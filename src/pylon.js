@@ -265,13 +265,13 @@ Start with pyl list, then pyl memo <conn>. Details: pyl <command> help; pyl help
 Connections:
   pyl list [<words>] [--json]                connections and apps, with what each is for
   pyl memo <conn> [add | remove | about]     what's known about one: read it first, add as you learn
-  pyl add web | api | ssh <address>          add one; pyl remove <conn> takes it back
-  pyl setup <conn> now | done | problem …    while you set one up: how it goes, on its page (pyl setup help)
+  pyl connect <address> --for "<use>"        one you need and don't have: a connection task sets it up
+  pyl add web | api | ssh <address>          only save one; pyl remove <conn> takes it back
+  pyl setup <conn> now | done | problem …    for a connection task: how it goes (pyl setup help)
 
 Using them:
-  pyl web <conn> <action>                    its website, in a tab the user can watch: open, read,
-                                             text, click, type, select, key, scroll, screenshot,
-                                             wait, requests, fetch, guide, download… (pyl web help)
+  pyl web <conn> <action>                    its website, in a tab the user can watch: open, read, click,
+                                             type, screenshot, requests, guide… (pyl web help)
   pyl api <conn> <METHOD> <path>             an API; Pylon adds the sign-in
   pyl ssh <conn> -- <command>                a server; also put and get files
   pyl run <conn> <script | function>         your code, with Pylon signing every call
@@ -652,6 +652,16 @@ Only pages of your own workspace. Pages Pylon can't show you are listed without 
 A question stays on its card until it's answered, also when your command stops waiting, your turn ends
 or Pylon restarts: the answer then comes to you as a message. The user finds it in Needs you, at the top
 of the left panel. pyl agents says who has one open; name one in your answer, and its card is under it.`,
+
+  connect: `pyl connect — a website, API or server you need that isn't in pyl list, or one there that lacks what you need.
+
+  pyl connect <address> --for "<what you need it for>"
+                                             starts a connection task: it signs in (with the user),
+                                             makes the key, tests it and writes the memo. Say all you
+                                             need: "push code and publish releases with files"
+  pyl connect <connection> --for "…"         one that's there: more access, or another address of the
+                                             same service
+Then do what doesn't depend on it and end your turn: its result comes to you as a message, and you go on.`,
 
   setup: `pyl setup — while you set up a connection, the user follows it on the connection's page. Say how it goes there.
 
@@ -1953,6 +1963,7 @@ function makePylon(o) {
       return x;
     })();
     if (r === 'saved') return null;
+    if (r === 'create' && ctx.task && !ctx.setup) return { out: `${conn.name} ${refused ? 'refused its key' : 'has no key yet'}. Don't ask the user, and don't make one here: pyl connect ${conn.id} --for "<what you need it for>" starts a connection task that does. Then end your turn; you go on when it's connected.`, code: 7, make: true };
     if (r === 'create') {
       // The agent makes a new key on the service's site, signed in as the user.
       const t = (conn.auth || {}).type;
@@ -1965,7 +1976,7 @@ function makePylon(o) {
       const keep = t === 'aws'
         ? `When the site offers the new access key as a .csv download, take it with pyl web <conn> download "<the download button>" --for ${conn.id}; if it only shows the key, save the secret with pyl web <conn> save-secret <ref> --as password --user <access key ID> --for ${conn.id}.`
         : `When the site shows the new key, save it with pyl web <conn> save-secret <ref of the field or text that holds it, or of its Copy button> --as token --for ${conn.id}.`;
-      return { out: `${conn.name} ${refused ? `refused its ${t === 'aws' ? 'AWS access key' : 'API key'} (first check that this address takes it this way, or in a header of its own: --auth header). If it's wrong, revoked or expired` : `has no ${t === 'aws' ? 'AWS access key' : 'API key'} yet`}: make one yourself, don't ask the user for it. Do it ${on}: find the API keys page and create a key named "Pylon". ${KEY_ACCESS} Never copy, print or type the key yourself. ${keep} Then run your call again. If the site has no way to make a key, or you can't get to it, say so plainly: the user can paste one on ${conn.name}'s page in Pylon.`, code: 7, make: true };
+      return { out: `${conn.name} ${refused ? `refused its ${t === 'aws' ? 'AWS access key' : 'API key'} (first check that this address takes it this way, or in a header of its own: --auth header). If it's wrong, revoked or expired` : `has no ${t === 'aws' ? 'AWS access key' : 'API key'} yet`}: make one yourself, don't ask the user for it.${!refused && t !== 'aws' ? ` (An API that needs no key: pyl add api ${conn.baseUrl} --auth none, and call again.)` : ''} Do it ${on}: find the API keys page and create a key named "Pylon". ${KEY_ACCESS} Never copy, print or type the key yourself. ${keep} Then run your call again. If the site has no way to make a key, or you can't get to it, say so plainly: the user can paste one on ${conn.name}'s page in Pylon.`, code: 7, make: true };
     }
     return r === 'none'
       ? { out: `No answer from the user about ${conn.name}'s key (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 }
@@ -2123,7 +2134,7 @@ function makePylon(o) {
     if (req.masks && req.masks.length) text = handover.mask(text, req.masks);
     let head = `HTTP ${res.status} ${res.statusText} · ${ms} ms · ${buf.length} bytes${ct ? ' · ' + ct.split(';')[0] : ''}`;
     if (waited) head += `\n(The API said to slow down; waited ${Math.round(waited / 1000)} s and sent it again${throttled(res, buf) ? ', and it still says so: wait a minute before the next call' : ''}.)`;
-    if ((res.status === 401 || res.status === 403) && worked) head += `\nThe key works for other calls, so it isn't allowed this one. Don't ask the user for a new key.${ctx.userTask && conn.secretId ? ' If the job needs it, give the key that access yourself: open its settings on the site (its website connection) and add it, or make a key with full read and write in its place (pyl web <conn> save-secret … --for ' + conn.id + ').' : ''}`;
+    if ((res.status === 401 || res.status === 403) && worked) head += `\nThe key works for other calls, so it isn't allowed this one. Don't ask the user for a new key.${ctx.userTask && conn.secretId ? (ctx.setup ? ' Give the key that access yourself: open its settings on the site (its website connection) and add it, or make another in its place (pyl web <conn> save-secret … --for ' + conn.id + ').' : ` If the job needs it: pyl connect ${conn.id} --for "<the access you need>" gets it.`) : ''}`;
     else if (res.status === 401 && sameKey(conn)) head += `\n${otherWay(conn, sameKey(conn))}`;
     else if (res.status === 401 || res.status === 403) head += `\nThe sign-in was refused. Tell the user ${conn.name}'s token may need replacing.`;
     if (out) { fs.writeFileSync(out, /json|text|xml|csv/.test(ct) ? text : buf); return { out: `${head}\nBody saved to ${out}`, code: res.ok ? 0 : 1 }; }
@@ -4394,6 +4405,33 @@ function makePylon(o) {
       return `${host} couldn't be reached (${c})`;
     }
   }
+  // pyl connect: a task that needs a connection gets one from a connection task, and goes on when it's there.
+  async function connect(argv, who, ctx) {
+    const use = String(valueOf(argv, '--for') || ''), where = argv.filter((a, i, l) => a !== '--for' && l[i - 1] !== '--for');
+    if (where.length !== 1 || !use.trim()) return { out: 'Say what, and what you need it for: pyl connect <address or connection> --for "<what you need it for>"', code: 64 };
+    if (ctx.setup) return { out: 'You are the one setting this up: add what it needs with pyl add (pyl add help).', code: 2 };
+    if (!o.connectTask) return { out: 'Connecting isn’t available here.', code: 3 };
+    const at = where[0], ws = wsOf(ctx);
+    let c = conns.find(at), fresh = false;
+    if (c && !inWs(c, ws)) c = null;
+    if (c && c.kind === 'app') return { out: `${c.name} is one of Pylon's apps: it's always there (pyl ${c.app} help).`, code: 0 };
+    if (!c) {
+      if (!/[.:@]/.test(at)) return { out: `No connection “${at}”. For a new one give its address, like github.com.`, code: 64 };
+      const kind = /^[^/\s]+@[^/\s]+$/.test(at) ? 'ssh' : /^(https?:\/\/)?api\./i.test(at) ? 'api' : 'web';
+      const r = await add([kind, kind === 'api' && !/^https?:/i.test(at) ? 'https://' + at : at].concat(kind === 'api' ? ['--key-later'] : []), who, ctx);
+      const id = (/^(?:Added|Already a connection:) ([\w-]+) \(/.exec(r.out) || [])[1];
+      c = id && conns.get(id);
+      fresh = /^Added/.test(r.out);
+      if (!c || !inWs(c, ws)) return r;
+    }
+    // One that had a use already keeps it: this one comes with it, and is what the task is told to see to.
+    const now = use.replace(/\s+/g, ' ').trim().slice(0, 600), had = c.usedFor || '';
+    if (!had.includes(now)) conns.update(c.id, { usedFor: [had, now].filter(Boolean).join('; ').slice(0, 1200) });
+    const t = o.connectTask(conns.get(c.id), ctx.task || '', ws, had ? `Needed now: ${now}` : '');
+    if (fresh && !t.busy) addedIn.set(c.id, t.id); // that task's own to take back, when the address turns out wrong
+    if (t.busy) return { out: `${c.name} is being set up already, in the task ${t.id}. Tell it what you need too, and it answers you: pyl agents message ${t.id} "…". Then end your turn.`, code: 0 };
+    return { out: `Connecting ${c.name}: the task ${t.id} does it, and asks the user to sign in if that's needed.${ctx.task ? ' Do what doesn\'t depend on it, then end your turn: when it\'s connected you get a message, and go on from there. Don\'t wait for it or look in between.' : ''}`, code: 0 };
+  }
   async function add(argv, who, ctx) {
     const kind = argv[0];
     if (!['web', 'api', 'ssh'].includes(kind)) return { out: `Say what kind of connection: web, api or ssh.\n${ADD_USAGE}`, code: 64 };
@@ -4458,6 +4496,13 @@ function makePylon(o) {
       detail = `${spec.user ? spec.user + '@' : ''}${spec.host}${spec.port !== 22 ? ':' + spec.port : ''}${spec.keyPath ? ' · key ' + spec.keyPath : ''}${spec.production ? ' · production' : ''}`;
     }
     if (existing && !inWs(existing, wsOf(ctx))) return { out: `Already a connection: ${existing.id} (${existing.name}), but in another workspace. To use it here too, add “${wsName(wsOf(ctx))}” to “workspaces” in ${conns.infoPath(existing.id)}.`, code: 2 };
+    // The task that sets an API up may correct how it signs in (no key needed, a header of its own): nothing to
+    // remove and add again. A key it has stays, and still goes only to that address.
+    if (existing && kind === 'api' && ctx.setup && (f.auth || f.header) && (existing.secretId ? ['bearer', 'header', 'basic'] : ['none', 'bearer', 'header', 'basic']).includes(spec.authType)) {
+      conns.update(existing.id, { authType: spec.authType, authHeader: spec.authHeader });
+      if (seen) seen();
+      return { out: `${existing.id} (${existing.name}) was there already; now ${spec.authType === 'none' ? 'it needs no key' : `its key goes ${spec.authType === 'basic' ? 'as a password' : spec.authHeader ? 'in ' + spec.authHeader : 'as ' + spec.authType}`}. Try your call again.`, code: 0 };
+    }
     if (existing) return { out: `Already a connection: ${existing.id} (${existing.name}). Nothing added.${kind === 'web' ? ` For another account of this site, add it with --name "<a name of its own>": it gets its own sign-in.` : ''}`, code: 0 };
     spec.ws = [wsOf(ctx)];
     // A website or API that can't be reached (a typo, a retired address) isn't added: say why.
@@ -4473,7 +4518,7 @@ function makePylon(o) {
     conns.markUsed(c.id, who);
     if (ctx.task) addedIn.set(c.id, ctx.task);
     const by = ctx.task && conns.task(ctx.task);
-    if (by && settingUp && ['running', 'needs'].includes(by.status)) { settingUp.begin(c, ctx.task); if (seen) seen(); } // it sets it up, here: its page says so
+    if (by && by.setup && settingUp && ['running', 'needs'].includes(by.status)) { settingUp.begin(c, ctx.task); if (seen) seen(); } // it sets it up, here: its page says so
     const notes = [];
     let works = true;
     if (kind === 'ssh') {
@@ -4507,7 +4552,7 @@ function makePylon(o) {
       if (!k) notes.push(`The user added its ${spec.authType === 'aws' ? 'AWS access key' : spec.authType === 'basic' ? 'username and password' : spec.authType === 'client' ? 'client ID and secret' : 'key'}; it's in the vault. Try a read to check it works.`);
       else { works = false; notes.push(k.code === 7 ? k.out : k.code === 6 ? `The user didn't answer about its key yet; calls will ask again.` : `The user chose Not now for its key; calls will ask again. Say so.`); }
     }
-    return { out: `Added ${c.id} (${c.name}).${notes.length ? '\n' + notes.join('\n') : ''}\nSet it up here, in this conversation: look around with reads only, test what it's for, write what you learn into its memo (pyl memo ${c.id} add tip "…"), and say how it goes: pyl setup ${c.id} now "<what you're doing>", and last pyl setup ${c.id} done --works "…" --untested "…" (pyl setup help). Only saved for later? Then this is all.`, code: works ? 0 : 5 };
+    return { out: `Added ${c.id} (${c.name}).${notes.length ? '\n' + notes.join('\n') : ''}\n${ctx.setup ? `Look around with reads, test what it's for, write its memo (pyl memo ${c.id}), and report it by its own name: pyl setup ${c.id} now "…", and last pyl setup ${c.id} done --works "…"` : `Saved. To have it set up and tested: pyl connect ${c.id} --for "<what it's for>".`}`, code: works ? 0 : 5 };
   }
 
   // Connections that shouldn't be there (added by mistake, a wrong or retired address): removed once the
@@ -4733,6 +4778,7 @@ function makePylon(o) {
     if (verb === 'call' || verb === 'call-start') { try { return await callCmd(name, rest[0], who, ctx, verb === 'call-start'); } catch (e) { return { out: e.message, code: 1 }; } }
     if (verb === 'run') return { out: 'pyl run starts the script from the pyl command itself: pyl run <conn> <script>', code: 64 };
     if (verb === 'add') return logged(() => add(argv.slice(1), who, ctx));
+    if (verb === 'connect') return logged(() => connect(argv.slice(1), who, ctx), '', 64);
     if (verb === 'remove' || verb === 'rm') return logged(() => removeCmd([name, ...rest].filter(Boolean), who, ctx));
     if (verb === 'vault') return logged(() => vaultCmd(argv.slice(1), who, ctx));
     if (verb === 'hooks' || verb === 'hook' || verb === 'watch') return logged(() => verb === 'watch' ? watchCmd(argv.slice(1), who, ctx) : hooksCmd(argv.slice(1), who, ctx), verb === 'watch' ? String(argv[1] || '') : '');

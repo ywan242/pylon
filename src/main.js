@@ -4437,23 +4437,42 @@ const TASK_SYSTEM = [
   'file, attach that (--attach "<name>" or <path>): they decide with it before their eyes.',
   'Several connections can be the same site, each another account (Gmail and Gmail work): pick the one the task means by its name and what it is',
   'used for (pyl list), and when you can\'t tell which account, ask with pyl ask, naming the connections as the answers.',
-  'When the user asks you to save websites, APIs or servers you found as connections, use `pyl add web|api|ssh …` (see `pyl add help`),',
-  'one per command. When they ask to set up or connect a service, decide the details yourself and don\'t ask: its API when it has one (add the',
-  'website too when that\'s where its key is made), and make the key on the site yourself with full read and write for everything of theirs there (only billing, deleting the account and managing who gets in left out), so no later job stops for a missing permission;',
-  'say what you picked in your answer. Never put a password, token or key contents in it: an SSH key is only a path the user gives or that you saw.',
-  'For a server, find its key first: `pyl vault list` (maybe it is there: --key vault:<id>), else the key file (the console names its key pair; look in ~/.ssh), or',
-  'when the site offers the key to download, `pyl web <conn> download "<the download button>" --for <server>`: Pylon catches it into its vault.',
-  'A secret a page shows once (a new password, an API token, an AWS secret access key) goes in with `pyl web <conn> save-secret <ref|"its label"> --as … --for <conn>`',
-  '(an AWS access key: --as password --user <access key id>), or download its .csv file the same way. Never read, copy, print or write down a secret yourself,',
-  'and never reveal one on a page (a "Show" button) to read it: Pylon reads it. A server that takes a password: `pyl vault use <id> --for <server>`',
-  'when it is in the vault; else the user adds it on the server\'s page.',
-  'To sign up for a service, `pyl email signup <conn>`: with the user\'s name and email, accepting its terms for them (pyl email help).',
+  'A website, API or server you need that `pyl list` doesn\'t have, or one there that lacks what you need (an access, another address of the service): `pyl connect <its address, or the connection> --for "<what you need it for>"`',
+  'starts a connection task, which signs in, makes the key and tests it. The same when the user asks you to connect something. Don\'t set it up yourself, and don\'t ask the user for keys. Do what doesn\'t depend on it, then end your turn:',
+  'when it\'s connected you get a message, and go on from there. Never read, copy, print or write down a password, token or key, and never reveal one on a page (a "Show" button).',
   'A step on a page that only the user can take (an "I\'m not a robot" check, details only they know) you hand them with',
   '`pyl web <conn> guide <ref|"words"> "<what to do>" …`, not in a message: it marks each control on the page, numbered, and waits until they have',
   'done them all, then you carry on. Read the page first for refs; one page\'s steps per guide.',
-  'A connection is set up only when it works: `pyl add` checks an SSH host and exits 5 when it does not work yet. Then say plainly that it does',
-  'not work and why, and never report it as done. Write into a memo only what you saw or tested; mark anything else as a guess.',
+  'Write into a memo only what you saw or tested; mark anything else as a guess.',
 ].join(' ');
+// A connection task's instructions, in place of TASK_SYSTEM: only what setting one up takes. Keep it short, and
+// true of any service: what holds for one goes in that connection's memo, how a command works in pyl help.
+const SETUP_SYSTEM = `You set up one connection in the user's Pylon, so that any later task can use it at once. Pylon keeps their sign-ins for websites, APIs and servers; you reach those only through the \`pyl\` command (\`pyl help\`; \`pyl web help\`, \`pyl api help\`, \`pyl add help\`, \`pyl vault help\`; \`pyl help <words>\` searches them). You are done when what it's for works, its memo says how, and its page says what it can do.
+
+The user asked for a connection, not for the steps. Decide the rest yourself: which addresses, which kind of key, its name, its access. They are asked only for what nobody else can do: signing in, proving they're human, paying. Never for a key, never whether to go on.
+
+1. Read the memo (\`pyl memo <conn>\`) and what's there already (\`pyl list\`, \`pyl vault list\`).
+2. Get in. A website: \`pyl web <conn> open\`; when a sign-in is needed Pylon asks the user and your command waits. An account that doesn't exist yet: \`pyl email signup <conn>\`.
+3. Prefer the API. When the service has one that covers the use, add it: \`pyl add api <base address> --of <website conn> --name … --about … --key-later\` (an API connection without its website: add the website, that's where the key is made). Services often split an API over addresses (uploads, git over https, a data host): add each one the use needs, with the same key (\`pyl vault use <id> --for <conn>\`). No usable API: the website is enough.
+4. Make the key on the site, signed in as the user: name it "Pylon" (taken: another name; leave the old one alone), full read and write for everything of theirs, no end date or the longest there is. Leave out only billing, deleting the account and managing who gets in. When the page shows the key, \`pyl web <conn> save-secret <ref> --as token --for <api conn>\` (a key ID and its secret: \`--as password --user <the ID>\`; a file: \`pyl web <conn> download "<button>" --for <conn>\`). A service that gives an app a client ID and secret instead: \`pyl add api … --auth client --token-url …\`.
+5. A server: find its key first (\`pyl vault list\`, ~/.ssh, the console's download), then \`pyl ssh <conn> -- uptime\`. \`pyl add ssh\` exits 5 when it doesn't work yet.
+6. Test every part the use needs with reads. Changes (create, send, push, delete, pay) you don't try and don't ask to: write down how they're done and report them as untested. A dry run is fine.
+7. Write the memo as you go; it's a file, edit it directly: what to know first, where things are, functions (commands that worked, with the date), pitfalls. Only what you saw; a guess is marked as one. Set the line people find it by: \`pyl memo <conn> about "<what it holds, whose>"\`. Read it back at the end and cut what repeats.
+
+Secrets: never read, print, type or write one down, and never reveal one to look at it. Pylon takes it from the page.
+
+When a page gets in the way:
+- Read before you click (\`pyl web <conn> read --interactive\`) and click by ref: words may match a menu first. Click, type and select say what changed; don't look twice.
+- Opening a form's address with its fields in the query often fills it in. Else set them one by one, and check before you submit.
+- "Confirm it's you", a password again, a code, a captcha: \`pyl web <conn> guide <ref> "<what to do>"\` marks it for the user and waits.
+- A dialog, a cookie banner or a welcome tour: close it. A page that changed under you: read it again.
+- The same step failed twice: another way (the address directly, the site's own calls in \`pyl web <conn> requests\`, its docs with \`pyl browse <url>\`), not a third time.
+- A key refused (401): the wrong form, address or header, before a wrong key. A 403: an access missing; add it to the key on the site. A 429: slower.
+- It needs a paid plan or an admin's approval: leave that part out, and say so.
+
+Say at each new step what you're doing, in the user's words: \`pyl setup <conn> now "<Making the key>"\`. At the end, for every connection you added: \`pyl setup <conn> done --works "<something it can do now>" … --untested "…" …\`, or \`pyl setup <conn> problem "<why, and what would fix it>"\`. Never report as working what you didn't see work. One you added by mistake: \`pyl remove <conn>\`. Then answer in two or three lines: what works, what access the key has, what's missing. If a task asked for it (its message says which), send it those lines as soon as you're done, or stuck for good: \`pyl agents message <its id> "…"\`; it's waiting for them to go on.
+
+Commands that wait for the user may take hours: give them the longest timeout (600000 ms), and run the same one again if it runs out. If the user says no, stop there. Working files go in your folder, and away when you're done; Pylon's own data folder and the Keychain are closed to you.`;
 // Each workspace's memory: ~/Pylon/<Workspace>/Memory.md (src/memory.js).
 const memPath = (ws) => path.join(workspaces.dir(ws), 'Memory.md');
 const memOf = (ws) => new MEM.Memory(memPath(ws));
@@ -4472,6 +4491,7 @@ function taskSystem(task) {
       + `(The workspace's own name is in ${path.join(workspaces.dir(wsOfTask(task)), '.pylon', 'workspace.json')}.)\n`
       + `It says now:\n${body}`;
   } catch (e) { /* without */ }
+  if (isSetup(task)) return [SETUP_SYSTEM, mem].filter(Boolean).join('\n\n');
   return [TASK_SYSTEM, mem, agentSystem(task), idx].filter(Boolean).join('\n\n');
 }
 // A conversation keeps the instructions it began with: a resumed one never sees them again (Claude
@@ -5082,26 +5102,11 @@ const mentionsIn = (text, ws) => {
   for (const c of conns.list().filter((x) => inWs(x, ws || wsNow()))) if (new RegExp(`@${c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])|@${c.id}(?![\\w-])`, 'i').test(text)) out.push(c.id);
   return out;
 };
-// Setting up a connection is a task with this prompt: sign in, look around, write the memo.
+// Setting up a connection is a task of its own, with instructions of its own (SETUP_SYSTEM) in place of every
+// other task's. Its first message says only which connection, and what for.
+const isSetup = (task) => !!(conns.task(task.id) || task).setup;
 function setupPrompt(c) {
-  const id = c.id;
-  const reach = c.kind === 'web' ? `Open the site: pyl web ${id} open. If it needs a sign-in, say in one line that the user should sign in; your next pyl command waits until they have.`
-    : c.kind === 'api' ? `Try a harmless read: pyl api ${id} GET <a path that lists something>. If you don't know the paths, look for the API's docs or try / and common ones.`
-      : `Run a harmless command: pyl ssh ${id} -- uptime. If it waits, the user is signing in in the terminal beside this conversation.`;
-  return [`[This is the setup task for a connection the user just added: “${c.name}” (pyl name: ${id}, ${c.kind === 'web' ? 'a website at ' + c.url : c.kind === 'api' ? 'an API at ' + c.baseUrl : 'an SSH host'}).${c.usedFor ? ` They will use it for: ${c.usedFor}.` : ''}`,
-    'Set it up so later tasks can use it without exploring again. The user follows it on the connection\'s page, where you report with pyl setup (below):',
-    `1. Read its memo: pyl memo ${id}.`,
-    `2. ${reach} Never ask for passwords, tokens or codes.`,
-    `3. Look around without changing anything${c.usedFor ? ', focused on what it is used for' : ''}. Note where things are.`,
-    '4. Work out the functions those uses need and test each one with reads. Changes (create, edit, cancel, delete, send, pay) work later, when a task needs them: don\'t try one now and don\'t ask to; write in the memo how it\'s done, and report it as untested.',
-    `5. Write what you learn into the memo as you go, not at the end: it is a file (pyl memo ${id} prints its path), so edit it directly: tips, where things are, functions (how, and whether tested) and pitfalls.`,
-    '   If you added a connection that turns out wrong (a retired address, a duplicate), remove it yourself with pyl remove <conn>; don\'t leave it for the user.',
-    `6. Say what it is for in one line, the way the user would look for it (what it is, whose, what it holds): pyl memo ${id} about "<line>". Later tasks find it by that line.`,
-    ...(c.kind === 'web' ? [
-      '7. Its API: if the site has a public API that covers what it is used for (or, with no uses given, the user\'s own things there), and pyl list shows no API connection for the site yet, add it, without asking: it\'s faster and more reliable than the website.',
-      `   pyl add api <its base address> --of ${id} --name <site>-api --about "<what it's for>", make its key on the site as pyl says, then set it up like this one (steps 3 to 6, its own memo). A site that gives an app a client ID and secret instead of a key (Shopify's Dev Dashboard, and other OAuth client credentials) is fine: add it with --auth client --token-url <where tokens come from> (and --header <name> if the token doesn't go as Bearer); Pylon gets the tokens and renews them. If a key needs what only the user can do (a paid plan, an admin), say so in a line and leave the API out. No such API: skip this.`] : []),
-    `${c.kind === 'web' ? 8 : 7}. Last, read the memo back (pyl memo ${id}), add what is missing, remove what is repeated or no longer true (pyl memo ${id} remove "<words>"), and report: pyl setup ${id} done --works "<something it can do now>" … --untested "<something you didn't test>" … (up to 6 each, a few plain words about what the user gets, not commands: “Menu: prices and sizes, for all four stores”). They are shown on its page. An API you added is reported the same way, by its own name. If it doesn't work, say why instead: pyl setup ${id} problem "<why, and what would fix it>". Then answer in a line or two, with anything the user should know.`,
-    `At each new step, say what you're doing: pyl setup ${id} now "<Reading the menu pages>". The user sees that line on its page, not this conversation.]`].join('\n');
+  return `[The connection to set up: “${c.name}” (pyl name: ${c.id}), ${c.kind === 'web' ? 'a website at ' + c.url : c.kind === 'api' ? 'an API at ' + c.baseUrl : 'a server: ' + (c.user ? c.user + '@' : '') + c.host}. ${c.usedFor ? `What it's for: ${c.usedFor}` : 'What it\'s for wasn\'t said: cover what people commonly do with it.'}]`;
 }
 // One of a task's files, by name: only directly in its folder (or its Attached), and only if it's there.
 function taskFilePath(id, name) {
@@ -9233,12 +9238,15 @@ function dropSecret(sid) {
 // Set it up: a task like any other, whose prompt is written for the user. The connection's page says
 // who is at it (src/settingup.js); a click there opens the conversation. more: what the user asked
 // for on that page, when there's no conversation to carry on.
-function setUp(c, more) {
+// from: the task that needs it (pyl connect): its result goes back to that one, which goes on.
+function setUp(c, more, { ws, from } = {}) {
   const lower = (x) => (/^[A-Z][a-z]/.test(x) ? x[0].toLowerCase() + x.slice(1) : x);
-  const task = conns.addTask({ connId: c.id, setup: true, name: `Set up ${c.name}`, agent: settings.get('agent'), mode: settings.get('mode'), ws: wsNow(),
+  const task = conns.addTask({ connId: c.id, setup: true, name: `Set up ${c.name}`, agent: settings.get('agent'), mode: settings.get('mode'), ws: ws || wsNow(),
     prompt: `Set up ${c.name}${c.usedFor ? ' for ' + lower(c.usedFor).replace(/[.\s]+$/, '') : ''}.${more ? ' ' + more : ''}` });
+  if (from) conns.updateTask(task.id, { from: fromOf(from) });
+  if (from && from.assistant) conns.updateTask(from.id, { gave: AS.giveTo(task.id, from.reach || wsOfTask(from), from.gave) }); // (as agentNewTask)
   settingUp.begin(c, task.id);
-  runTask(task, task.prompt, true);
+  runTask(task, from ? messageFor(fromOf(from), task.prompt) : task.prompt, true);
   pushState();
   return task;
 }
@@ -11610,7 +11618,7 @@ async function start() {
     // The other workspaces' folders, closed to a task's agent (one that changes Pylon reads them all).
     shutTo,
     conns, vault, settings, approve, approveWhy, askUser, askShow, cancelAsk, calledOff, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
-    newTask: agentNewTask, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
+    newTask: agentNewTask, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
     usable, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
     buildsPylon: (t) => buildsPylon(t), reachGone, pylonAgent,

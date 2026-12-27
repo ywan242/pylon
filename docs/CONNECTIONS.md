@@ -1,7 +1,11 @@
 # Setting up a connection
 
-Adding one starts a task that sets it up (`setUp`, src/main.js); an agent that adds one itself
-(`pyl add`) sets it up in its own conversation. Either way the connection keeps who is at it and how
+Adding one starts a connection task that sets it up (`setUp`, src/main.js). A task that needs a connection
+doesn't set it up itself: `pyl connect <address or connection> --for "…"` starts a connection task, and the
+result comes back to it as a message, so it goes on. `pyl add` only saves one. The two have instructions of
+their own: `SETUP_SYSTEM` for a connection task (signing in, keys, APIs, pages that get in the way), and
+`TASK_SYSTEM` for every other (one line about `pyl connect`). Keep `SETUP_SYSTEM` short and true of any
+service: what holds for one goes in its memo, how a command works in `pyl help`. The connection keeps who is at it and how
 far it is (`c.setup`, src/settingup.js), and its page, the Connections list and the left panel show that.
 
 - Whoever sets it up reports with `pyl setup <conn> now | done --works … --untested … | problem`.
@@ -9,8 +13,7 @@ far it is (`c.setup`, src/settingup.js), and its page, the Connections list and 
   its page or conversation is opened. A click opens the conversation.
 - A setup that ends ready, with nothing failed, signed out or left over, archives its conversation.
   "Ask for more" on the page (or a reply in it) brings it back and goes on with it.
-- A turn that ends without a report leaves it "not finished", with Carry on. An agent that only saved
-  a connection, and never reported, isn't setting it up any more.
+- A turn that ends without a report leaves it "not finished", with Carry on.
 
 ## Speed: an agent's turns cost more than the page
 
