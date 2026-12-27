@@ -1306,18 +1306,19 @@ function settle() {
 }
 // The whole page left moved up with no keyboard there (seen 2026-12-27: 68 points, from its start on, so every tap
 // missed the message box): put back by itself. Only once it has stood like that: a keyboard that opens moves it first.
-let offAt = 0, offT = 0;
+let offAt = 0, offT = 0, offN = 0; // offN: tries that changed nothing; after three it's left, until the page has been right or comes back
 const pageOff = () => !!vv && !keys() && (Math.abs(window.scrollY) > 1 || (Math.abs(vv.offsetTop) > 1 && Math.abs((vv.scale || 1) - 1) < 0.01));
 function putBack() {
   clearTimeout(offT);
-  if (name !== 'iPhone' || document.hidden || !pageOff()) { offAt = 0; return; }
+  if (name !== 'iPhone' || document.hidden || !pageOff()) { offAt = 0; offN = 0; return; }
+  if (offN > 2) return;
   if (!offAt) offAt = Date.now();
   const left = 1200 - (Date.now() - offAt);
   if (left > 0) { offT = setTimeout(putBack, left + 20); return; }
   const a = inBox();
   if (finger || (a && (own || Date.now() - Math.max(since, used) < 1200))) { offT = setTimeout(putBack, 300); return; }
   const was = `${Math.round(vv.offsetTop)}+${Math.round(window.scrollY)}`;
-  offAt = 0;
+  offAt = 0; offN++;
   if (a) a.blur(); // (it has the focus, and no keyboard)
   settle();
   window.scrollTo(0, 1); window.scrollTo(0, 0); // (also under a sheet, where settle does nothing)
