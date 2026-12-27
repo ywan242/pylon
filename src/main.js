@@ -3548,6 +3548,16 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
     }
     return n;
   };
+  // While they sign in there: brought over whenever what the browser has for the site changes.
+  const watch = async (last) => {
+    const mine = chrome;
+    while (open && chrome === mine) {
+      await sleep(2500);
+      const now = await CHROME.mark(browser, site());
+      if (!open || chrome !== mine) break;
+      if (now !== last) { T('chrome changed', { cookies: now ? now.split('\n').length : 0 }); last = now; await sleep(1500); if (open && chrome === mine) await bringOver('chrome changed'); }
+    }
+  };
   const withChrome = async (reopen) => {
     if (!browser || !open) return;
     try {
@@ -3559,14 +3569,26 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
       // Signed in there already: that may be all it takes.
       if (before && !reopen) await bringOver('already signed in there?');
       await CHROME.open(browser, startUrl());
-      let last = before;
-      while (open && chrome && chrome.state === 'waiting') {
-        await sleep(2500);
-        const now = await CHROME.mark(browser, site());
-        if (!open) break;
-        if (now !== last) { T('chrome changed', { cookies: now ? now.split('\n').length : 0 }); last = now; await sleep(1500); if (open) await bringOver('chrome changed'); }
-      }
+      await watch(before);
     } catch (e) { T('with chrome failed', e.message); if (open) { chrome = { state: 'failed', message: e.message }; const old = id; show(); answer(old, 'refresh'); } }
+  };
+  // "I'm signed in": what they have there now, not what the browser has got round to saving. Not in after
+  // all: the same window again, where they left it, and the card says so.
+  const saidIn = async () => {
+    if (chrome.state === 'checking') return;
+    chrome = { state: 'checking' }; show();
+    try {
+      const closed = await CHROME.settle(browser);
+      await bringOver('the user said signed in');
+      const ok = !tab.wc.isDestroyed() && await pylon.signedIn(tab);
+      T('said in', { closed, ok });
+      if (!open || ok) return; // the wait sees it, and ends this
+      const had = await CHROME.mark(browser, site());
+      if (closed && open) await CHROME.open(browser, startUrl());
+      if (!open) return;
+      chrome = { state: 'waiting', message: `Not signed in to ${conn.name} yet. Finish in the ${browser.name} window.` }; show();
+      await watch(had);
+    } catch (e) { if (open) { chrome = { state: 'failed', message: e.message }; show(); } }
   };
   // The site sent the sign-in to a page that refuses Pylon: remembered, and Chrome comes first.
   const refused = () => {
@@ -3607,8 +3629,8 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
       id = prompt(card = { task: taskId || '', tab: !taskId && tab && tabs.get(tab.id) ? tab.id : '',
         type: 'signin', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
         title: failed ? `Couldn’t bring the sign-in over from ${browser.name}` : `Finish signing in to ${conn.name} in ${browser.name}`,
-        detail: failed ? chrome.message : browser.fresh ? `In the new ${browser.name} window. It closes once you’re in.` : `If macOS asks about ${browser.name}’s sign-ins, choose Always Allow.`,
-        watching: failed ? '' : 'Brings it over once you’re in',
+        detail: chrome.message ? chrome.message : browser.fresh ? `In the new ${browser.name} window. It closes once you’re in.` : `If macOS asks about ${browser.name}’s sign-ins, choose Always Allow.`,
+        watching: failed ? '' : chrome.state === 'checking' ? 'Checking' : 'Brings it over once you’re in',
         why: 'Pylon copies only this site’s sign-in. Agents never see it.',
         buttons: failed ? [{ id: 'chrome', label: 'Try again', primary: true }, { id: 'stop', label: 'Stop waiting' }]
           : [{ id: 'chrome-done', label: 'I’m signed in', primary: true }, { id: 'chrome-open', label: 'Open again' }, { id: 'stop', label: 'Stop' }],
@@ -3638,7 +3660,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
       if (choice === 'chrome' && open) { withChrome(); return; }
       if (choice === 'chrome-open' && open) { CHROME.open(browser, startUrl()).catch(() => {}); show(); return; }
       if (choice !== 'refresh') T('choice', choice);
-      if (choice === 'chrome-done' && open) { bringOver('the user said signed in').catch((e) => { chrome = { state: 'failed', message: e.message }; }).finally(() => { if (open) show(); }); return; }
+      if (choice === 'chrome-done' && open) { saidIn(); return; }
       if (taskId) signWaits.drop(taskId, mine);
       if (choice === 'google' && open) {
         // The page beside the task, or its tab, so the Google window that opens is in view.

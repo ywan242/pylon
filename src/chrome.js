@@ -114,6 +114,15 @@ async function done(b) {
   freshOnes.delete(b);
   rid(b.dir);
 }
+// The browser writes its cookies down up to half a minute late, but all of them as it quits. So when the user
+// says they're in, their window (a fresh one only) closes, and what's read then is what they have. → whether it did.
+async function settle(b) {
+  const pid = b && b.fresh && !b.gone ? holder(b.dir) : 0;
+  if (!pid) return false;
+  end(pid, 'SIGTERM');
+  for (let i = 0; i < 40 && holder(b.dir); i++) await sleep(200);
+  return !holder(b.dir);
+}
 // Pylon quits: none stays open. (Their folders go when it next starts.)
 function doneAll() { for (const b of freshOnes) { b.gone = true; const pid = holder(b.dir); if (pid) end(pid, 'SIGTERM'); } }
 
@@ -263,4 +272,4 @@ async function copy(b, site, ses, on) {
   return st;
 }
 
-module.exports = { pick, installed, open, fresh, done, doneAll, keepIn, mark, copy, siteOf, decrypt, BROWSERS };
+module.exports = { pick, installed, open, fresh, settle, done, doneAll, keepIn, mark, copy, siteOf, decrypt, BROWSERS };
