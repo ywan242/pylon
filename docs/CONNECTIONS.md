@@ -15,6 +15,14 @@ far it is (`c.setup`, src/settingup.js), and its page, the Connections list and 
   "Ask for more" on the page (or a reply in it) brings it back and goes on with it.
 - A turn that ends without a report leaves it "not finished", with Carry on.
 
+## Signing in and signing up: always in Chrome
+
+The user signs in, or makes the account, in Chrome (`signInCard`, src/main.js; src/chrome.js), and Pylon brings
+that site's sign-in over. Not in Pylon's own browser first: some sites refuse it, and trying one way and then the
+other is what confused people. A connection task never fills in a sign-up. A password the vault has can be filled in
+from the card. The page in Pylon is used only without such a browser, from another Mac, for a one-time code, or when
+Chrome's sign-in didn't take ("Sign in here instead").
+
 ## Speed: an agent's turns cost more than the page
 
 An agent takes about 3 s for each turn; a click takes a fraction of one. So `pyl web` saves turns:

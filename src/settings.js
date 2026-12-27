@@ -52,8 +52,8 @@ const DEFAULTS = {
   svcOpen: {},             // the sidebar's services (a website and its APIs) open: { 'github.com': true }
   svcNames: {},            // services the user renamed: { 'amazon.com': 'AWS' }
   shareRelay: '',         // another relay than Pylon's own (relay/server.js); empty: Pylon's
-  signInWith: 'auto',      // auto (Pylon with the vault; Chrome when a site refuses Pylon or there's no saved password) | chrome | pylon
-  chromeSites: [],         // sites that refused a sign-in in Pylon: they go to Chrome straight away
+  signInWith: 'auto',      // auto and chrome: in Chrome, when it's there; pylon: on the page in Pylon
+  chromeSites: [],         // not used any more: every sign-in goes to Chrome
   imageWith: 'auto',       // what makes pictures (src/images.js): auto | openai (through Codex) | nanobanana (through Antigravity)
 };
 

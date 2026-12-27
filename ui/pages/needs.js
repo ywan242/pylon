@@ -99,7 +99,7 @@ function needCard(c, o) {
     : `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" inputmode="numeric" maxlength="4" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`)).join('')}</div>`
     + `<div class="opts">${btn('pay', c.title.replace(/^Pay (.*) to .*\?$/, 'Pay $1'), 'primary')}${btn('stop', 'Not now')}</div>${c.note ? `<div class="paynote">${esc(c.note)}</div>` : ''}`, 'form');
   if (c.k === 'signin' && c.plain) return box('', `${q}${detail}<div class="opts">${c.buttons.map((b) => btn(b.id, b.label, b.primary ? 'primary' : '')).join('')}</div>`);
-  if (c.k === 'signin') return box('', `<div class="askq">${from}${esc(c.title)}${c.watching ? `. ${esc(c.watching)}.` : ''}</div>${detail}<div class="opts">${btn('go', 'Show the page', 'primary')}${c.buttons.map((b) => btn(b.id, b.label)).join('')}</div>`);
+  if (c.k === 'signin') return box('', `<div class="askq">${from}${esc(c.title)}${c.watching ? `. ${esc(c.watching)}.` : ''}</div>${detail}<div class="opts">${c.noPage ? '' : btn('go', 'Show the page', 'primary')}${c.buttons.map((b) => btn(b.id, b.label, c.noPage && b.primary ? 'primary' : '')).join('')}</div>`);
   return box('', `${q}${detail}<div class="opts">${btn('go', c.go || 'Open', 'primary')}</div>`);
 }
 // Under an agent's words: the cards of those it names. One that's over is a line, in its place.

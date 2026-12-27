@@ -460,7 +460,6 @@ function lookAgain(c, minMs) {
 const lastOkAt = new Map(); // connection id → when its last signed-in page was written
 function learnHome(t) {
   if (kindOf(t) !== 'web' || !/^https?:/.test(t.url)) return;
-  if (REFUSES.test(t.url) && signCards.get(t.id)) signCards.get(t.id).refused();
   // A window a page opened to sign in somewhere else ("Continue with Google", "Connect Slack"),
   // and the page it hands the answer to: not this site's own sign-in, nor its home.
   if (t.opener && tabs.get(t.opener.id)) {
@@ -3504,7 +3503,9 @@ function deviceCard(taskId, signal) {
   });
 }
 const signCards = new Map(); // tab id → its open sign-in card's { chrome(), browser() }
-function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
+// with: the browser the user signs in with (signInWith), or null: then on the page in Pylon.
+async function signInWith() { return usedThere() || settings.get('signInWith') === 'pylon' ? null : CHROME.pick().catch(() => null); }
+function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given }) {
   const T = (...a) => trace('sign-in ' + conn.id, ...a);
   T('card', { task: taskId || '', tab: tab ? tab.id : '', url: tab && !tab.wc.isDestroyed() ? tab.wc.getURL().split('?')[0] : '', want: want ? String(want).split('?')[0] : '', mode: settings.get('signInWith'), terminal: !!terminal });
   let open = true;
@@ -3523,10 +3524,11 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
     try { return vault.load().find((i) => i.kind === 'login' && i.fields.password && sameSite(hostOf(tab.url), i.site)) || null; } catch (e) { return null; }
   };
   let id = '';
-  // Signing in with Chrome (src/chrome.js): in Automatic, Pylon signs in itself when the vault has
-  // the password and the site takes it; otherwise the user signs in in Chrome and Pylon copies that
-  // site's sign-in over. chrome: null, or { state: 'waiting' | 'failed', message }.
-  let browser = null, chrome = null;
+  // Signing in, or up, is always done in Chrome (src/chrome.js), and Pylon copies that site's sign-in over:
+  // one way that every site takes, not Pylon's own page first and Chrome once that fails. A password the
+  // vault has can still be filled in here. Without such a browser, or used from another Mac: on the page
+  // in Pylon. chrome: null, or { state: 'waiting' | 'failed', message }.
+  let browser = given || null, chrome = null;
   // The card over Chrome (src/chromecard.js), while Pylon isn't in front: there the conversation shows the
   // same. Not for a sign-in used from another Mac: Chrome opens on this one's screen.
   let over = null, clicked = false;
@@ -3547,8 +3549,6 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
   const floatEnd = () => { if (!over) return; over.close(); over = null; if (win && !win.isDestroyed()) { win.removeListener('focus', front); win.removeListener('blur', front); } };
   const back = () => { if (usedThere()) return; bringUp(); if (taskId) openTask(taskId); else if (tab && !tab.wc.isDestroyed()) showTab(tab, ''); };
   const site = () => CHROME.siteOf(hostOf(tab && !tab.wc.isDestroyed() && !REFUSES.test(tab.url) ? tab.url : conn.url || conn.home || ''));
-  const mode = () => settings.get('signInWith');
-  if (!terminal && tab && mode() !== 'pylon') CHROME.pick().then((b) => { if (b && open && !browser) { browser = b; const old = id; show(); answer(old, 'refresh'); } }).catch(() => {});
   const startUrl = () => (tab && !tab.wc.isDestroyed() && /^https?:/.test(tab.url) && !REFUSES.test(tab.url) ? tab.url : conn.home || conn.url || 'https://' + site());
   // Copies what Chrome has for the site into this tab's session, and loads the site again.
   // Then the page the agent asked for, not the sign-in page it was sent to (a sign-in address is
@@ -3635,19 +3635,13 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
       await watch(had);
     } catch (e) { T('said in failed', e.message); if (open) { clicked = false; chrome = { state: 'failed', message: e.message }; again(); back(); } }
   };
-  // The site sent the sign-in to a page that refuses Pylon: remembered, and Chrome comes first.
-  const refused = () => {
-    const s = site();
-    if (s && !settings.get('chromeSites').includes(s)) settings.set('chromeSites', settings.get('chromeSites').concat(s));
-    if (open && browser && !chrome) { const old = id; show(); answer(old, 'refresh'); }
-  };
-  if (tab) signCards.set(tab.id, { chrome: () => withChrome(), browser: () => browser, refused });
+  if (tab) signCards.set(tab.id, { chrome: () => withChrome(), browser: () => browser });
   // A "Continue with Google" button on the page: the card offers it. Looked for again as the page
   // loads (sign-in buttons often come a moment after the page).
   let google = false;
   const look4google = async () => {
     for (const ms of [0, 1500, 4000]) {
-      if (!open || terminal) return;
+      if (!open || terminal || browser) return;
       if (ms) await sleep(ms);
       const found = !!(await googleButton(tab));
       if (found !== google && open) { google = found; const old = id; show(); answer(old, 'refresh'); }
@@ -3665,21 +3659,20 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
   const show = () => {
     const item = saved();
     let card;
-    // Which way first: Chrome when it's chosen, when there's no saved password, or when the site
-    // refused Pylon before (or is about to: a Google button).
-    const viaChrome = !!browser && mode() !== 'pylon';
-    const chromeFirst = viaChrome && (mode() === 'chrome' || !item || google || settings.get('chromeSites').includes(site()));
+    const viaChrome = !!browser;
+    // Chrome didn't do it: the page in Pylon is the other way, so nobody is stuck.
+    const here = { id: 'here', label: 'Sign in here instead' };
     if (viaChrome && chrome) {
       const s = chrome.state, b = browser.name, stop = { id: 'stop', label: 'Stop' };
       id = prompt(card = { task: taskId || '', tab: !taskId && tab && tabs.get(tab.id) ? tab.id : '',
-        type: 'signin', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
+        type: 'signin', noPage: s !== 'code', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
         title: s === 'failed' ? `Couldn’t bring the sign-in over from ${b}` : s === 'checking' ? 'Checking your sign-in…' : s === 'code' ? `One more step to sign in to ${called}` : s === 'closed' || chrome.notYet ? `Not signed in to ${called} yet` : `Sign in to ${called} in ${b}`,
         detail: s === 'failed' ? chrome.message : s === 'checking' ? (browser.fresh ? `The ${b} window closes by itself.` : '') : s === 'code' ? 'Enter the code on the page open here. Pylon goes on once you’re in.' : s === 'closed' ? `The ${b} window was closed before you were in.` : chrome.notYet ? (browser.fresh ? 'The page is open again. Finish there first.' : 'Finish there first.')
           : browser.fresh ? 'Pylon goes on once you’re in.' : `Pylon goes on once you’re in. If macOS asks about ${b}’s sign-ins, choose Always Allow.`,
         watching: '',
         why: 'Pylon copies only this site’s sign-in. Agents never see it.',
-        buttons: s === 'failed' ? [{ id: 'chrome', label: 'Try again', primary: true }, stop] : s === 'checking' ? [] : s === 'code' ? [Object.assign({ primary: true }, stop)] : s === 'closed' ? [{ id: 'chrome', label: `Open ${b} again`, primary: true }, stop]
-          : [{ id: 'chrome-done', label: 'I’m signed in', primary: true }, { id: 'chrome-open', label: `Show ${b}` }, stop],
+        buttons: s === 'failed' ? [{ id: 'chrome', label: 'Try again', primary: true }, here, stop] : s === 'checking' ? [] : s === 'code' ? [Object.assign({ primary: true }, stop)] : s === 'closed' ? [{ id: 'chrome', label: `Open ${b} again`, primary: true }, stop]
+          : [{ id: 'chrome-done', label: 'I’m signed in', primary: true }, chrome.notYet ? here : { id: 'chrome-open', label: `Show ${b}` }, stop],
       }, onChoice);
       float();
       if (taskId) { signWaits.set(taskId, { id, card, key: mine }); sendPages('tasks', null); }
@@ -3687,14 +3680,13 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
     }
     id = prompt(card = { task: taskId || '', tab: !taskId && !terminal && tab && tabs.get(tab.id) ? tab.id : '',
       // Three lines: who's waiting, what to do, and that it carries on by itself.
-      type: 'signin', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
-      title: terminal ? `Sign in to ${conn.name} in the terminal` : `Sign in to ${conn.name}`,
-      detail: item ? `Your password${item.fields.username ? ' for ' + item.fields.username : ''} is saved.` : '',
+      type: 'signin', noPage: viaChrome, tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
+      title: terminal ? `Sign in to ${conn.name} in the terminal` : `Sign in to ${viaChrome ? called : conn.name}`,
+      detail: item ? `Your password${item.fields.username ? ' for ' + item.fields.username : ''} is saved.` : viaChrome && !conn.home ? `No account yet? Sign up in ${browser.name}.` : '',
       watching: 'Continues once you’re in',
       why: 'Agents never see your password or codes.',
       buttons: viaChrome
-        ? (chromeFirst ? [{ id: 'chrome', label: `Sign in with ${browser.name}`, primary: true }] : [])
-          .concat(item ? [{ id: 'fill', label: 'Fill it in', primary: !chromeFirst }] : [], chromeFirst ? [] : [{ id: 'chrome', label: `Sign in with ${browser.name}` }], [{ id: 'stop', label: 'Stop waiting' }])
+        ? [{ id: 'chrome', label: `Sign in with ${browser.name}`, primary: true }].concat(item ? [{ id: 'fill', label: 'Fill it in' }] : [], [{ id: 'stop', label: 'Stop waiting' }])
         : (google ? [{ id: 'google', label: 'Continue with Google', primary: true }] : [])
           .concat(item ? [{ id: 'fill', label: 'Fill it in', primary: !google }] : [], [{ id: 'stop', label: 'Stop waiting' }]),
     }, onChoice);
@@ -3708,6 +3700,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
       if (choice === 'chrome-open' && open) { const pid = CHROME.pidOf(browser); (pid ? CHROMECARD.toFront(pid) : Promise.resolve(false)).then((ok) => ok || CHROME.open(browser, startUrl())).catch(() => {}); show(); return; }
       if (choice !== 'refresh') T('choice', choice);
       if (choice === 'chrome-done' && open) { saidIn('click'); return; }
+      if (choice === 'here' && open) { floatEnd(); CHROME.done(browser); browser = null; chrome = null; if (tab && tabs.get(tab.id)) showTab(tab, taskId); show(); look4google(); return; }
       if (taskId) signWaits.drop(taskId, mine);
       if (choice === 'google' && open) {
         // The page beside the task, or its tab, so the Google window that opens is in view.
@@ -4452,7 +4445,7 @@ const SETUP_SYSTEM = `You set up one connection in the user's Pylon, so that any
 The user asked for a connection, not for the steps. Decide the rest yourself: which addresses, which kind of key, its name, its access. They are asked only for what nobody else can do: signing in, proving they're human, paying. (One more: which account or organisation, when there are several and nothing says which: \`pyl ask\`.) Never for a key, never whether to go on.
 
 1. Read the memo (\`pyl memo <conn>\`) and what's there already (\`pyl list\`, \`pyl vault list\`).
-2. Get in. A website: \`pyl web <conn> open\`; when a sign-in is needed Pylon asks the user and your command waits. No account there yet (they say so, or stop the sign-in for that reason): make one, \`pyl email signup <conn>\`. A price to start is theirs to say yes to: \`pyl web <conn> pay\` asks them, with the amount.
+2. Get in. A website: \`pyl web <conn> open\`; when it needs an account, Pylon asks the user, who signs in or signs up in their own browser, and your command waits, then carries on signed in. Never fill in a sign-up yourself.
 3. Prefer the API. When the service has one that covers the use, add it: \`pyl add api <base address> --of <website conn> --name … --about … --key-later\` (an API connection without its website: add the website, that's where the key is made). Services often split an API over addresses (uploads, git over https, a data host): add each one the use needs, with the same key (\`pyl vault use <id> --for <conn>\`). No usable API: the website is enough.
 4. Make the key on the site, signed in as the user: name it "Pylon" (taken: another name; leave the old one alone), full read and write for everything of theirs, no end date or the longest there is. Leave out only billing, deleting the account and managing who gets in. When the page shows the key, \`pyl web <conn> save-secret <ref> --as token --for <api conn>\` (a key ID and its secret: \`--as password --user <the ID>\`; a file: \`pyl web <conn> download "<button>" --for <conn>\`). A service that gives an app a client ID and secret instead: \`pyl add api … --auth client --token-url …\`.
 5. A server: find its key first (\`pyl vault list\`, ~/.ssh, the console's download), then \`pyl ssh <conn> -- uptime\`. \`pyl add ssh\` exits 5 when it doesn't work yet.
@@ -5784,7 +5777,7 @@ function tellStuck() {
     if (taskOnShow(t.id)) { x.at = Date.now(); continue; }
     if (Date.now() - x.at < STUCK_MS) continue;
     x.told = true;
-    x.to = askers(t, (a) => (conns.task(a) || {}).parent || '').filter((id) => conns.task(id) && !conns.task(id).archived);
+    x.to = askers(t, (a) => (conns.task(a) || {}).parent || '', (a) => ((conns.task(a) || {}).from || {}).id).filter((id) => conns.task(id) && !conns.task(id).archived);
     const q = asks.one(t.id, c.q);
     if (q) q.told = x.to;
     if (openOf(t.id).some((y) => y.id === c.q)) conns.updateTask(t.id, { open: openOf(t.id).map((y) => (y.id === c.q ? Object.assign({}, y, { told: x.to }) : y)) });
@@ -7125,7 +7118,7 @@ async function suggestNext(id) {
   const asked = String((you && you.text) || t.prompt || '').slice(0, 2000);
   const n = (t.steps || []).length;
   // On a job another agent gave it, what it asks there is for that one: no card for the user.
-  const theirs = !!(you && you.from && askers(t, (a) => (conns.task(a) || {}).parent || '').includes(you.from.id));
+  const theirs = !!(you && you.from && askers(t, (a) => (conns.task(a) || {}).parent || '', (a) => ((conns.task(a) || {}).from || {}).id).includes(you.from.id));
   const had = asks.line(id).filter((q) => q.type === 'question').map((q) => q.ask);
   const input = `<asked by="${you && you.from ? 'another agent' : 'the person'}">\n${asked}\n</asked>\n<already>\n${had.join('\n')}\n</already>\n<agent>\n${String(t.answer).slice(-3000)}\n</agent>`;
   let out = '';
@@ -9559,7 +9552,7 @@ async function pageCommand(t, cmd, arg) {
         pay: waitShown(payWaits, task) ? (({ id, fields, title, detail, note, left }) => ({ id, fields, title, detail, note, left }))(waitShown(payWaits, task)) : null,
         ran: Object.fromEntries(Object.entries(runsNow(task)).map(([k, v]) => [k, { state: v.state, code: v.code, stopped: v.stopped, asks: !!v.ask }])),
         ...(task.assistant ? { assist: assistantView(task) } : {}), ...stepUses(task), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, hookCount: task.kind === 'agent' ? bundle(wsOfTask(task)).hooks.list('agent:' + task.id).length : 0, files: ((l) => l.concat(shownFiles(task).filter((f) => !l.some((x) => x.name === f.name))))(taskFiles(task)), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
-        signin: task.status === 'needs' && signWaits.get(task.id) ? (({ title, detail, watching, buttons, plain }) => ({ title, detail, watching, plain: !!plain, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
+        signin: task.status === 'needs' && signWaits.get(task.id) ? (({ title, detail, watching, buttons, plain, noPage }) => ({ title, detail, watching, plain: !!plain, noPage: !!noPage, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
         pages, focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
         waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null,
         ai: aiView().find((v) => v.agent === aiKey(task)) || null });
@@ -11642,7 +11635,7 @@ async function start() {
     email: Object.assign(EMAIL, { ask: emailCard, code: mailCode, signedUp }),
     // The other workspaces' folders, closed to a task's agent (one that changes Pylon reads them all).
     shutTo,
-    conns, vault, settings, approve, approveWhy, askUser, askShow, cancelAsk, calledOff, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
+    conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
     usable, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,

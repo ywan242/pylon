@@ -1168,9 +1168,10 @@ function makePylon(o) {
     if (tab.wc.isDestroyed()) return false;
     if (tab.dialog && !tab.dialog.done) return true; // it stopped to ask something: no answer now
     if (tab.wc.isLoading()) await tab.waitLoad(8000);
+    if (conn && o.email && o.email.signingUp(conn.id)) return true; // it signs up there itself: no sign-in to wait for
     if (signInUrl(tab.wc.getURL())) return false;
     if (tab.wc.isLoadingMainFrame()) return true; // the next page hasn't answered yet: nothing to ask it
-    if (conn && (Date.now() - (freshSignIn.get(conn.id) || 0) < 10 * 60 * 1000 || (o.email && o.email.signingUp(conn.id)))) return true;
+    if (conn && (Date.now() - (freshSignIn.get(conn.id) || 0) < 10 * 60 * 1000)) return true;
     try {
       return !(await Promise.race([tab.evalIsolated(ASKS_PASSWORD, 'pylon-signin'), sleep(10000).then(() => false)])); // (a page busy with its own work: can't tell)
     } catch (e) { return true; }
@@ -1202,7 +1203,9 @@ function makePylon(o) {
   }
   async function waitForSignIn(conn, tab, who, ctx, opened) {
     // A site that refuses a browser an agent drives: the user signs in with the tab in manual mode.
-    if (conn.manual) { tab.setManual(true); return waitManual(conn, tab, who, ctx); }
+    // With Chrome there to sign in in, that does it.
+    const via = o.signInWith ? await o.signInWith() : null;
+    if (conn.manual && !via) { tab.setManual(true); return waitManual(conn, tab, who, ctx); }
     // Run again straight after the user said Stop waiting: no new card.
     if (userStopped(conn) && !signInWaits.get(conn.id)) return false;
     if (ctx.onWait) ctx.onWait('sign-in');
@@ -1213,8 +1216,8 @@ function makePylon(o) {
       want.join(ctx);
       w = (async () => {
         conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' });
-        showTab(tab, ctx.task || '');
-        const card = signInCard({ conn, who, task: ctx.taskTitle || '', taskId: ctx.task || '', tab, want: opened || '' });
+        if (!via || !ctx.task) showTab(tab, ctx.task || ''); // (in Chrome: this page isn't the one to use. With no conversation to show the card in, it's over this page)
+        const card = signInCard({ with: via, conn, who, task: ctx.taskTitle || '', taskId: ctx.task || '', tab, want: opened || '' });
         const T = (...a) => trace('sign-in ' + conn.id, ...a);
         T('waiting', { task: ctx.task || '', url: bare(tab.wc.getURL()), opened: bare(opened || '') });
         let lastUrl = '';
