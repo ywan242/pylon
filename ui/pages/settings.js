@@ -493,7 +493,7 @@ function renderAbout() {
   if (!A) return;
   const u = A.update || {};
   const pc = Math.floor((u.progress || 0) * 100);
-  const st = u.downloading ? (pc < 100 ? `Downloading ${esc(u.latest)} <span class="ui-progress" role="progressbar" aria-label="Downloading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pc}"><div style="width:${pc}%"></div></span><span class="pc">${pc}%</span>` : 'Installing…') : u.checking ? 'Checking…' : u.ready ? `${esc(u.ready)} is ready` : `${esc(A.version)}${u.latest ? ' · up to date' : ''}`;
+  const st = u.downloading ? (pc < 100 ? `Downloading ${esc(u.latest)} <span class="ui-progress" role="progressbar" aria-label="Downloading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pc}"><div style="width:${pc}%"></div></span><span class="pc">${pc}%</span>` : 'Installing…') : u.checking ? 'Checking…' : u.ready ? `${esc(u.ready)} is ready` : `${esc(A.version)}${u.latest && !u.error ? ' · up to date' : ''}`;
   const b = u.checking || u.downloading ? '' : u.ready ? btn('Restart to update', 'update-now', {}, 'primary small') : btn('Check for updates', 'update-now', {}, 'small quiet');
   $('about').innerHTML = head('About') + '<div class="group">'
     + `<div class="row"><div class="l"><div class="t" title="Electron ${esc(A.electron)} · Chromium ${esc(A.chrome)}">Pylon</div></div><div class="r"><span class="st">${st}</span>${b}</div></div>`

@@ -22,7 +22,7 @@ const newer = (a, b) => { // is version a above b?
 // Fetches url, given up when nothing comes for a while; got(bytes, of): as it comes in.
 async function get(url, headers, got) {
   const stop = new AbortController();
-  let t = null, late = false;
+  let t = null, late = false, n = 0;
   const alive = () => { clearTimeout(t); t = setTimeout(() => { late = true; stop.abort(); }, STALL); };
   alive();
   try {
@@ -31,14 +31,17 @@ async function get(url, headers, got) {
     const r = await net.fetch(url, { cache: 'no-store', headers: headers || {}, signal: stop.signal });
     if (!r.ok) throw new Error(`GitHub said ${r.status}`);
     const of = +r.headers.get('content-length') || 0, parts = [], body = r.body.getReader();
-    for (let n = 0; ;) {
+    for (;;) {
       const { done, value } = await body.read();
       if (done) break;
       alive(); parts.push(value); n += value.length;
       if (got) got(n, of);
     }
     return Buffer.concat(parts);
-  } catch (e) { throw late ? new Error('GitHub stopped answering. Try again.') : e; } finally { clearTimeout(t); }
+  } catch (e) {
+    if (late) throw new Error('GitHub stopped answering. Try again.');
+    throw /^net::/.test(e.message) ? new Error(n ? 'The download broke off. Try again.' : 'Couldn’t reach GitHub. Try again.') : e;
+  } finally { clearTimeout(t); }
 }
 const run = (cmd, args) => new Promise((resolve, reject) => execFile(cmd, args, { timeout: 120000 }, (e) => (e ? reject(e) : resolve())));
 
