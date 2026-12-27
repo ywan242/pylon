@@ -83,7 +83,7 @@ class Home extends EventEmitter {
   // → the seat it's shown on, when the copy here is asleep. One not on screen yet goes on here: nothing of it is there.
   asleep(wc) {
     const seat = this.whose.get(wc.id);
-    if (!seat || wc.isDestroyed()) return null;
+    if (!seat || seat.agent || wc.isDestroyed()) return null; // (an agent's window is here, only not shown)
     if (seat.slept.has(wc)) return seat;
     const v = this.mine(seat, wc);
     if (!v || (v.kind !== 'shell' && (!v.view || !v.view.getVisible()))) return null;
@@ -99,7 +99,7 @@ class Home extends EventEmitter {
     const send = wc.send.bind(wc), focus = wc.focus.bind(wc), exec = wc.executeJavaScript.bind(wc), iso = wc.executeJavaScriptInIsolatedWorld.bind(wc), shot = wc.capturePage.bind(wc);
     const there = (a, b) => { const s = this.asleep(wc); return s ? a(s) : b(); };
     wc.send = (ch, ...a) => there((s) => s.out('send', { v: id, ch, a: pack(a) }), () => send(ch, ...a));
-    wc.focus = () => there((s) => s.out('focus', { v: id }), focus);
+    wc.focus = () => { const s = this.whose.get(id); if (s && s.agent) return undefined; return there((x) => x.out('focus', { v: id }), focus); }; // (an agent's page never takes the user's keyboard)
     wc.executeJavaScript = (code, g) => there((s) => s.ask('exec', { v: id, code, g: !!g }).catch(() => exec(code, g)), () => exec(code, g));
     wc.executeJavaScriptInIsolatedWorld = (w, s, g) => there((t) => t.ask('exec', { v: id, w, code: s.map((x) => x.code).join('\n;') }).catch(() => iso(w, s, g)), () => iso(w, s, g));
     wc.capturePage = (r, x) => there((s) => s.ask('shot', { v: id, r }).then((d) => nativeImage.createFromBuffer(Buffer.from(d, 'base64')), () => shot(r, x)), () => shot(r, x));

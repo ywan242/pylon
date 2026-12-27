@@ -287,32 +287,34 @@ function cardsOf(m) {
   const KINDS = { design: 'Design', note: 'Note', sheet: 'Sheet', doc: 'File', shown: 'File' }, t = T.task || {};
   const things = (m.things || []).map((x) => {
     const key = `${x.kind}|${x.ws}|${x.item}`, now = (t.thingNow || {})[`${key}|${x.at}`] || { title: x.title, state: '', away: '' };
-    const src = x.pic ? cardGet('pic:' + x.pic, 'thing-pic', x.pic) : '';
+    const pk = x.pic ? 'pic:' + x.pic : '', src = pk ? T.cards[pk] : '';
+    if (pk && !(pk in T.cards)) WANTS.set(pk, () => cardGet(pk, 'thing-pic', x.pic));
     const pic = src ? `<img src="${esc(src)}" alt="">` : x.kind === 'note' ? `<span class="pvnote"><b>${esc(x.title)}</b>${esc(x.snip || '')}</span>` : x.kind === 'sheet' && x.rows && x.rows.length ? `<table class="pvsheet">${x.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>` : x.kind === 'doc' || x.kind === 'shown' ? `<span class="pvfile">${esc(((/\.([a-z0-9]{1,5})$/i.exec(x.name || x.item) || [])[1] || 'File').toUpperCase())}</span>` : '';
     const sub = [KINDS[x.kind], now.state === 'gone' ? 'can’t be found' : now.state === 'arch' ? 'archived' : now.away || (now.state === 'changed' ? 'changed since' : x.sub)].filter(Boolean).join(' · ');
     const icon = (t.thingIcons || {})[x.kind];
-    return { name: now.title, sub, pic, pin: m.pin && now.state !== 'gone' ? { key, on: !!now.pinned } : null, mini: src ? pic : '', icon: icon ? chipOf(small(icon), 18) : CARD_ICON.file, cls: now.state === 'arch' ? ' arch' : now.state === 'gone' ? ' gone' : '', attrs: now.state === 'gone' ? 'disabled' : `data-thing="${esc(key)}"${now.state === 'arch' ? ' data-arch' : ''}` };
+    return { want: pk, name: now.title, sub, pic, pin: m.pin && now.state !== 'gone' ? { key, on: !!now.pinned } : null, mini: src ? pic : '', icon: icon ? chipOf(small(icon), 18) : CARD_ICON.file, cls: now.state === 'arch' ? ' arch' : now.state === 'gone' ? ' gone' : '', attrs: now.state === 'gone' ? 'disabled' : `data-thing="${esc(key)}"${now.state === 'arch' ? ' data-arch' : ''}` };
   });
   const files = (m.files || []).map((p) => {
-    const name = p.split('/').pop(), img = IS_IMG.test(p), k = 'file:' + p, c = img ? T.cards[k] : cardGet(k, 'attach-card', p), gone = c === null;
-    if (img && !(k in T.cards)) WANTS.set(k, () => cardGet(k, 'attach-card', p));
+    const name = p.split('/').pop(), img = IS_IMG.test(p), k = 'file:' + p, c = T.cards[k], gone = c === null;
+    if (!(k in T.cards)) WANTS.set(k, () => cardGet(k, 'attach-card', p));
     const ext = (/\.([a-z0-9]{1,5})$/i.exec(name) || [])[1];
     const pic = c && c.pic ? `<img src="${esc(c.pic)}" alt="">` : img && !gone ? '' : `<span class="pvfile">${esc((ext || 'File').toUpperCase())}</span>`;
     if (c && c.pic) T.thumbs[p] = T.thumbs[p] || c.pic;
-    return { want: img ? k : '', name, sub: [img ? 'Picture' : 'File', gone ? 'can’t be found' : c ? c.sub : ''].filter(Boolean).join(' · '), pic, mini: c && c.pic ? pic : '', icon: img ? CARD_ICON.pic : CARD_ICON.file, cls: gone ? ' gone' : '', attrs: gone ? 'disabled' : img ? `data-attview="${esc(p)}"` : `data-attopen="${esc(p)}"` };
+    return { want: k, name, sub: [img ? 'Picture' : 'File', gone ? 'can’t be found' : c ? c.sub : ''].filter(Boolean).join(' · '), pic, mini: c && c.pic ? pic : '', icon: img ? CARD_ICON.pic : CARD_ICON.file, cls: gone ? ' gone' : '', attrs: gone ? 'disabled' : img ? `data-attview="${esc(p)}"` : `data-attopen="${esc(p)}"` };
   });
   return things.concat(files);
 }
 const PINI = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6z"/><path d="M8 8.5V14"/></svg>';
 // One the agent suggests pinning: the card opens it, its button pins it (and takes the pin back).
-const pinCard = (c) => `<div class="thing withpin${c.cls}"><button class="open" ${c.attrs} title="${esc(c.name)}"><span class="pv">${c.pic}</span><span class="lb">${c.icon}<span class="ln"><b>${esc(c.name)}</b><small>${esc(c.sub)}</small></span></span></button><button class="ui-button sm" data-pin="${esc(c.pin.key)}" aria-pressed="${c.pin.on}">${c.pin.on ? 'Pinned' : `${PINI}Pin`}</button></div>`;
+const pinCard = (c) => `<div class="thing withpin${c.cls}"${want(c.want)}><button class="open" ${c.attrs} title="${esc(c.name)}"><span class="pv">${c.pic}</span><span class="lb">${c.icon}<span class="ln"><b>${esc(c.name)}</b><small>${esc(c.sub)}</small></span></span></button><button class="ui-button sm" data-pin="${esc(c.pin.key)}" aria-pressed="${c.pin.on}">${c.pin.on ? 'Pinned' : `${PINI}Pin`}</button></div>`;
 const cardHtml = (c) => c.pin ? pinCard(c) : `<button class="thing${c.cls}"${want(c.want)} ${c.attrs} title="${esc(c.name)}"><span class="pv">${c.pic}</span><span class="lb">${c.icon}<span class="ln"><b>${esc(c.name)}</b><small>${esc(c.sub)}</small></span></span></button>`;
 function thingsHtml(m, key, all) {
   // Its sounds as rows of their own, over the cards; one that's gone is a card that says so.
-  const file = (p) => IS_SOUND.test(p) && cardGet('file:' + p, 'attach-card', p) !== null;
-  const own = (m.files || []).filter(file);
+  const file = (p) => IS_SOUND.test(p) && T.cards['file:' + p] !== null;
+  const own = (m.files || []).filter(file), ask = own.filter((p) => !(('file:' + p) in T.cards)), sk = 'sounds:' + own.join('|');
+  if (ask.length) WANTS.set(sk, () => ask.forEach((p) => cardGet('file:' + p, 'attach-card', p)));
   for (const p of own) soundAt[`file:${p}`] = ['attach-hear', p];
-  const heard = soundBox(own.map((p) => soundRow(`file:${p}`, p, (T.cards['file:' + p] || {}).sound, { open: `data-attopen="${esc(p)}"`, full: twins(own, p) })));
+  const heard = soundBox(own.map((p) => soundRow(`file:${p}`, p, (T.cards['file:' + p] || {}).sound, { open: `data-attopen="${esc(p)}"`, full: twins(own, p) }))).replace(/^<\w+/, (x) => x + want(sk));
   const l = cardsOf(Object.assign({}, m, { files: (m.files || []).filter((p) => !file(p)) }));
   if (!l.length) return heard;
   const few = !all && l.length > 3 && !T.allCards.has(key);

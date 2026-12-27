@@ -520,6 +520,16 @@ The user's steps:
                                              the steps in your answer; your next pyl web command
                                              waits until they're signed in or hand it back.
 
+Pylon itself, as a site: pyl web pylon <open, read, text, find, do, click, type, select, key, scroll, screenshot, wait, back, reload, dialog>
+  pyl web pylon open settings[/<section>] | connections | apps | agent/<name> | connection/<id>
+                                             in a window of your own, which the user doesn't see; what
+                                             you change there is changed for them. read --panel and
+                                             screenshot --panel: the left panel, whose rows click finds
+                                             too (click <ref> --menu: its ⋯). What removes something or
+                                             changes what agents may do asks the user on a card; answers
+                                             to Pylon's cards, passwords, payments, new devices and
+                                             messages in their name are only theirs
+
 Files and secrets:
   pyl web <conn> download <ref|"text"> [--for <conn> | --for files [--into <folder>]] [--name <name>]
                                              click what downloads a file; Pylon catches it.
@@ -4729,6 +4739,7 @@ function makePylon(o) {
       const near = CC.nearest(verb, all.filter((w) => w !== verb), 3);
       return { out: near.length ? `No command “${verb}”. Did you mean ${near.map((w) => 'pyl ' + w).join(' or ')}? (pyl help: all of them)` : `No command “${verb}”.\n\n${helpMap()}`, code: 64 };
     }
+    if (verb === 'web' && name === 'pylon') return ctx.crew ? { out: 'Pylon itself is for the agent that leads the crew.', code: 64 } : logged(() => o.uiCmd(rest, who, ctx), 'pylon');
     const conn = conns.find(name);
     // pyl web text: a command of web's own where the connection goes, so no connection was named.
     const own = verb === 'web' && /^(open|read|text|find|click|type|select|key|scroll|screenshot|shot|wait|requests|request|fetch|guide|download|do|dialog|pay|save-secret)$/.test(name || '');
