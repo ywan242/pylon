@@ -29,7 +29,7 @@ section h2, .ui-section-head h2 { margin: 0; font-size: var(--t-sm); line-height
 .ui-dot.new { background: var(--accent); }
 .gmark { display: grid; flex: none; } .gmark svg { width: 18px; height: 18px; display: block; }
 /* An AI: its mark, its name, its state in two words. */
-.aimark { display: grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 5px; color: #fff; font: 600 10px/1 var(--font); }
+.aimark { flex: none; width: 18px; height: 18px; }
 .row .st { display: inline-flex; align-items: center; gap: 6px; color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; }
 .row .st .ok { color: var(--ok); display: grid; }
 .row.open { cursor: default; } .row.open:hover { background: var(--hover); } .row.open.on .chev { transform: rotate(90deg); }

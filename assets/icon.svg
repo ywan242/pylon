@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <!-- The app icon: a faceted crystal on a dark tile, its four faces in shades of one blue.
+  <!-- (icon.png is this, drawn at 512 px: draw it again after a change.) The app icon: a faceted crystal on a dark tile, its four faces in shades of one blue.
        Drawn on the macOS icon grid: an 824 px tile inside 1024, with room for the shadow. -->
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">

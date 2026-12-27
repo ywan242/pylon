@@ -86,7 +86,7 @@ function makeEmail(o) {
   const G = Object.assign({}, GOOGLE, o.google || {});
   const { settings, conns } = o, CHROME = o.chrome || C;
   const T = o.trace || (() => {}); // each step, for pyl pylon log: hosts and counts, never who
-  let state = null; // the sign-in under way: { at: 'looking' | 'waiting' | 'pick' | 'failed' | 'blocked', … }
+  let state = null; // the sign-in under way: { at: 'looking' | 'waiting' | 'pick' | 'failed', … }
   let turn = 0, browser = null;
   /* Google's sign-in here, as cookies: brought over only for the time of asking, until an account is
      chosen. Stopped before that, what there was goes back. One change at a time, in order. */
@@ -96,12 +96,12 @@ function makeEmail(o) {
   const cookies = async () => (await o.session().cookies.get({})).filter((c) => isGoogle(c.domain));
   const addr = (c) => `http${c.secure ? 's' : ''}://${c.domain.replace(/^\./, '')}${c.path || '/'}`;
   async function clear() { for (const c of await cookies()) await o.session().cookies.remove(addr(c), c.name).catch(() => {}); }
-  const bring = (on) => alone(async () => {
+  const bring = (b, on) => alone(async () => {
     if (!on()) return { copied: 0 };
     if (!before) before = await cookies();
     settings.set('emailHalf', true); // until one is chosen or it's put back: Pylon may quit in between
-    const st = await CHROME.copy(browser, 'google.com', o.session());
-    T('copied', st);
+    const st = await CHROME.copy(b, 'google.com', o.session(), on);
+    T('copied', { fresh: !!b.fresh, rows: st.rows, asked: st.asked, copied: st.copied, badDecrypt: st.badDecrypt, refused: (st.refused || []).length, ms: st.keyMs });
     return st;
   });
   const putBack = () => { for (const w of pages) if (!w.isDestroyed()) w.destroy(); return alone(async () => {
@@ -117,7 +117,7 @@ function makeEmail(o) {
   const pages = new Set(); // Google's pages open out of sight
   const me = () => settings.get('email') || null;
   const put = (s) => { state = s; T('state', s ? s.at : 'none', (s && s.message) || ''); o.changed(); };
-  const view = () => ({ me: me(), state, browser: browser ? browser.name : '', confirm: settings.get('emailConfirm'), mail: settings.get('emailMail') });
+  const view = () => ({ me: me(), state, browser: browser ? browser.name : '', fresh: !!(browser && browser.fresh), confirm: settings.get('emailConfirm'), mail: settings.get('emailMail') });
 
   // A page of Google's, opened out of sight in the user's sign-ins; what `js` finds on it, or null.
   async function onPage(url, js, ms, stop) {
@@ -154,8 +154,11 @@ function makeEmail(o) {
     T('accounts here', out.length);
     return out;
   }
+  // The window Pylon opened for this sign-in, if it did, closes with it.
+  const shutWindow = () => { if (browser && browser.fresh) { CHROME.done(browser); browser = null; } };
   function finish(a) {
     turn++;
+    shutWindow();
     alone(() => { before = null; settings.set('emailHalf', false); }); // chosen: this sign-in stays
     settings.set('email', { name: a.name, address: a.address, at: Date.now() });
     settings.set('emailWas', '');
@@ -173,6 +176,7 @@ function makeEmail(o) {
   }
   async function start(other) {
     const mine = ++turn, on = () => mine === turn;
+    shutWindow();
     put({ at: 'looking' });
     try {
       // Signed in to Google in Pylon already (a Gmail connection), or in the user's browser: no more to do.
@@ -180,9 +184,11 @@ function makeEmail(o) {
       if (!on()) return;
       browser = await CHROME.pick(true);
       if (!browser) return put({ at: 'failed', message: 'Pylon signs in to Google with Chrome, Arc, Brave or Edge. Install one of them, then try again.' });
-      const over = async () => { const st = await bring(on); if (!st.copied || !on()) return false; const l = await accounts(); return on() && found(l); };
-      let last = await CHROME.mark(browser, 'google.com');
-      T('with', browser.name, { cookies: last ? last.split('\n').length : 0, other: !!other });
+      const over = async () => { const st = await bring(browser, on); if (!st.copied || !on()) return false; const l = await accounts(); return on() && found(l); };
+      // macOS keeps Pylon out of the browser's own sign-ins: a window of its own to sign in in.
+      let last = '';
+      try { last = await CHROME.mark(browser, 'google.com'); } catch (e) { if (!e.blocked) throw e; if (!on()) return; browser = CHROME.fresh(browser); }
+      T('with', browser.name, { fresh: !!browser.fresh, cookies: last ? last.split('\n').length : 0, other: !!other });
       if (!other && last && await over()) return;
       if (!on()) return;
       put({ at: 'waiting' });
@@ -207,8 +213,8 @@ function makeEmail(o) {
         await sleep(1500);
         if (on() && await over()) return;
       }
-      if (on()) { putBack(); put(null); }
-    } catch (e) { if (on()) putBack(); if (on()) put(e.blocked ? { at: 'blocked' } : { at: 'failed', message: e.message }); }
+      if (on()) { shutWindow(); putBack(); put(null); }
+    } catch (e) { if (on()) { shutWindow(); putBack(); put({ at: 'failed', message: e.message }); } }
   }
   const openIn = (other) => CHROME.open(browser, `${G.signin}/${other ? 'AddSession' : 'ServiceLogin'}?continue=${encodeURIComponent(G.account + '/')}`);
   // Google ended the sign-in here: brought over again from the browser, with nothing for the user to do. → worked or not.
@@ -219,18 +225,19 @@ function makeEmail(o) {
     const has = async () => on() && (await accounts()).some((x) => me() && x.address === me().address) && on();
     try {
       if (await has()) return true;
-      browser = await CHROME.pick(true);
-      if (!browser || !on() || !(await bring(on)).copied) return false;
+      const b = await CHROME.pick(true); // its own: a sign-in the user starts meanwhile has `browser`
+      if (!b || !on() || !(await bring(b, on)).copied) return false;
       if (await has()) { await alone(() => { if (on()) { before = null; settings.set('emailHalf', false); } }); return true; }
     } catch (e) { /* as not signed in */ }
     if (on()) await putBack();
     return false;
   }
   function choose(address) { const a = state && state.at === 'pick' && state.accounts.find((x) => x.address === address); if (a) finish(a); }
-  function cancel() { turn++; putBack(); if (state) put(null); }
+  function cancel() { turn++; shutWindow(); putBack(); if (state) put(null); }
   // Signed out: Pylon forgets who it was, and Google's sign-in here goes (the browser's own stays).
   async function signOut() {
     turn++;
+    shutWindow();
     const was = me();
     if (was) settings.set('emailWas', was.address);
     unmail(was);

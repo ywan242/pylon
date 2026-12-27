@@ -3373,6 +3373,7 @@ const REFUSES = /^https:\/\/accounts\.google\.com\//;
    agent's sign-up raises when there's none yet. */
 let EMAIL = null;
 function makeMail() {
+  CHROME.keepIn(path.join(app.getPath('userData'), 'Sign-in windows'));
   const { makeEmail } = require('./email');
   // A test copy's own Google: pages on this Mac, and a browser that's only a file.
   let fake = null;
@@ -3402,11 +3403,11 @@ function makeMail() {
   });
 }
 // where: from another Mac, the browser to finish in is on this one, and the page says so.
-const emailView = () => Object.assign(EMAIL.view(), { privacy: privacyName(), where: usedThere() ? ` on ${require('./link').deviceName()}` : '' });
+const emailView = () => Object.assign(EMAIL.view(), { where: usedThere() ? ` on ${require('./link').deviceName()}` : '' });
 // What the sign-in's buttons do, in Settings and on the card.
 function emailDo(what, arg) {
   if (what === 'start') EMAIL.start(); else if (what === 'other') EMAIL.start(true); else if (what === 'choose') EMAIL.choose(String(arg || ''));
-  else if (what === 'again') EMAIL.again(); else if (what === 'cancel') EMAIL.cancel(); else if (what === 'privacy') openPrivacy(); else if (what === 'signout') return EMAIL.signOut();
+  else if (what === 'again') EMAIL.again(); else if (what === 'cancel') EMAIL.cancel(); else if (what === 'signout') return EMAIL.signOut();
   return true;
 }
 // "Parcelane needs an account": the one card before a sign-up, while there's no email. The sign-in goes
@@ -3426,9 +3427,8 @@ function emailCard(name, taskId, again, signal) {
     const btn = (i, label, primary) => ({ id: i, label, primary: !!primary });
     const [title, detail, buttons] = !s ? [again ? 'Sign in to your email again' : `${name} needs an account`, again ? 'Google signed Pylon out.' : `Sign in to your email once. Agents sign up for services with it, accept their terms, and can read and write your mail. This brings over every Google account in that browser, and agents can open Drive, Photos and other Google sites too.`, [btn('start', 'Sign in with Google', true), btn('self', 'I’ll sign up myself')]]
       : s.at === 'looking' ? ['Looking for your Google sign-in…', '', [btn('cancel', 'Stop')]]
-      : s.at === 'waiting' ? [`Finish signing in to Google in ${b}${v.where}`, `If macOS asks about ${b}’s sign-ins, choose Always Allow.`, [btn('again', 'Open again', true), btn('cancel', 'Stop')]]
+      : s.at === 'waiting' ? [`Finish signing in to Google in ${b}${v.where}`, v.fresh ? `In the new ${b} window. It closes once you’re in.` : `If macOS asks about ${b}’s sign-ins, choose Always Allow.`, [btn('again', 'Open again', true), btn('cancel', 'Stop')]]
       : s.at === 'pick' ? ['Which email should agents use?', '', s.accounts.map((a, i) => btn('use:' + a.address, a.address, !i)).concat(btn('other', 'Another account'))]
-      : s.at === 'blocked' ? [`macOS doesn’t let Pylon read ${b}’s sign-ins`, `In Full Disk Access, turn on ${v.privacy} (or add it with +), then Try again.`, [btn('privacy', 'Open Settings', true), btn('start', 'Try again'), btn('self', 'I’ll sign up myself')]]
       : ['Couldn’t sign in to Google', s.message, [btn('start', 'Try again', true), btn('self', 'I’ll sign up myself')]];
     const old = id, card = { task: taskId, type: 'signin', tone: 'needs', from: '', state: '', title, detail, buttons, plain: true, mac: 'Sign in to your email on {mac}, in Settings. The agent carries on once you’re in.' };
     id = prompt(card, (c) => {
@@ -3503,10 +3503,6 @@ function deviceCard(taskId, signal) {
   });
 }
 const signCards = new Map(); // tab id → its open sign-in card's { chrome(), browser() }
-// macOS's Full Disk Access list, where the user lets Pylon read another browser's sign-ins; the
-// name Pylon has there (its .app, or Electron when it runs from its source).
-const openPrivacy = () => shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles').catch(() => {});
-const privacyName = () => { const m = process.execPath.match(/([^/]+)\.app\//); return m ? m[1] : app.getName(); };
 function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
   const T = (...a) => trace('sign-in ' + conn.id, ...a);
   T('card', { task: taskId || '', tab: tab ? tab.id : '', url: tab && !tab.wc.isDestroyed() ? tab.wc.getURL().split('?')[0] : '', want: want ? String(want).split('?')[0] : '', mode: settings.get('signInWith'), terminal: !!terminal });
@@ -3541,10 +3537,10 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
   const bringOver = async (why) => {
     T('bring over', why || '', { from: browser.name, site: site() });
     let st;
-    try { st = await CHROME.copy(browser, site(), tab.wc.session); } catch (e) { T('bring over failed', e.message); throw e; }
+    try { st = await CHROME.copy(browser, site(), tab.wc.session, () => open); } catch (e) { T('bring over failed', e.message); throw e; }
     T('copied', st);
     const n = st.copied;
-    if (n && !tab.wc.isDestroyed()) {
+    if (n && open && !tab.wc.isDestroyed()) {
       const go = after();
       T('load', go.split('?')[0]);
       await tab.wc.loadURL(go).catch((e) => T('load failed', e.message));
@@ -3556,7 +3552,9 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
     if (!browser || !open) return;
     try {
       chrome = { state: 'waiting' }; show();
-      const before = await CHROME.mark(browser, site());
+      // macOS keeps Pylon out of the browser's own sign-ins: a window of its own to sign in in.
+      let before = '';
+      try { before = await CHROME.mark(browser, site()); } catch (e) { if (!e.blocked) throw e; if (!open) return; browser = CHROME.fresh(browser); const old = id; show(); answer(old, 'refresh'); }
       T('with chrome', { browser: browser.name, site: site(), cookiesBefore: before ? before.split('\n').length : 0, reopen: !!reopen });
       // Signed in there already: that may be all it takes.
       if (before && !reopen) await bringOver('already signed in there?');
@@ -3565,9 +3563,10 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
       while (open && chrome && chrome.state === 'waiting') {
         await sleep(2500);
         const now = await CHROME.mark(browser, site());
-        if (now !== last) { T('chrome changed', { cookies: now ? now.split('\n').length : 0 }); last = now; await sleep(1500); await bringOver('chrome changed'); }
+        if (!open) break;
+        if (now !== last) { T('chrome changed', { cookies: now ? now.split('\n').length : 0 }); last = now; await sleep(1500); if (open) await bringOver('chrome changed'); }
       }
-    } catch (e) { T('with chrome failed', e.message); if (open) { chrome = { state: 'failed', message: e.message, blocked: !!e.blocked }; show(); } }
+    } catch (e) { T('with chrome failed', e.message); if (open) { chrome = { state: 'failed', message: e.message }; const old = id; show(); answer(old, 'refresh'); } }
   };
   // The site sent the sign-in to a page that refuses Pylon: remembered, and Chrome comes first.
   const refused = () => {
@@ -3605,15 +3604,13 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
     const chromeFirst = viaChrome && (mode() === 'chrome' || !item || google || settings.get('chromeSites').includes(site()));
     if (viaChrome && chrome) {
       const failed = chrome.state === 'failed';
-      const blocked = failed && chrome.blocked;
       id = prompt(card = { task: taskId || '', tab: !taskId && tab && tabs.get(tab.id) ? tab.id : '',
         type: 'signin', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
-        title: blocked ? `macOS doesn’t let Pylon read ${browser.name}’s sign-ins` : failed ? `Couldn’t bring the sign-in over from ${browser.name}` : `Finish signing in to ${conn.name} in ${browser.name}`,
-        detail: blocked ? `In Full Disk Access, turn on ${privacyName()} (or add it with +), then Try again. Or stop waiting and sign in here.` : failed ? chrome.message : `If macOS asks about ${browser.name}’s sign-ins, choose Always Allow.`,
+        title: failed ? `Couldn’t bring the sign-in over from ${browser.name}` : `Finish signing in to ${conn.name} in ${browser.name}`,
+        detail: failed ? chrome.message : browser.fresh ? `In the new ${browser.name} window. It closes once you’re in.` : `If macOS asks about ${browser.name}’s sign-ins, choose Always Allow.`,
         watching: failed ? '' : 'Brings it over once you’re in',
         why: 'Pylon copies only this site’s sign-in. Agents never see it.',
-        buttons: blocked ? [{ id: 'privacy', label: 'Open Settings', primary: true }, { id: 'chrome', label: 'Try again' }, { id: 'stop', label: 'Stop waiting' }]
-          : failed ? [{ id: 'chrome', label: 'Try again', primary: true }, { id: 'stop', label: 'Stop waiting' }]
+        buttons: failed ? [{ id: 'chrome', label: 'Try again', primary: true }, { id: 'stop', label: 'Stop waiting' }]
           : [{ id: 'chrome-done', label: 'I’m signed in', primary: true }, { id: 'chrome-open', label: 'Open again' }, { id: 'stop', label: 'Stop' }],
       }, onChoice);
       if (taskId) { signWaits.set(taskId, { id, card, key: mine }); sendPages('tasks', null); }
@@ -3641,8 +3638,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
       if (choice === 'chrome' && open) { withChrome(); return; }
       if (choice === 'chrome-open' && open) { CHROME.open(browser, startUrl()).catch(() => {}); show(); return; }
       if (choice !== 'refresh') T('choice', choice);
-      if (choice === 'chrome-done' && open) { bringOver('the user said signed in').catch((e) => { chrome = { state: 'failed', message: e.message, blocked: !!e.blocked }; }).finally(() => { if (open) show(); }); return; }
-      if (choice === 'privacy' && open) { openPrivacy(); show(); return; }
+      if (choice === 'chrome-done' && open) { bringOver('the user said signed in').catch((e) => { chrome = { state: 'failed', message: e.message }; }).finally(() => { if (open) show(); }); return; }
       if (taskId) signWaits.drop(taskId, mine);
       if (choice === 'google' && open) {
         // The page beside the task, or its tab, so the Google window that opens is in view.
@@ -3657,6 +3653,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
       }
       T('closed', choice || 'no answer');
       open = false;
+      CHROME.done(browser);
   }
   show();
   look4google();
@@ -3665,6 +3662,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
     close: (ok) => {
       if (tab) signCards.delete(tab.id);
       if (ok && chrome) chrome = null;
+      CHROME.done(browser);
       if (notice) { try { notice.close(); } catch (e) { /* gone */ } notice = null; }
       if (open) { open = false; answer(id, ok ? 'done' : 'stop'); }
       if (taskId) signWaits.drop(taskId, mine);
@@ -7132,7 +7130,7 @@ async function setupState() {
     agent: { ok: !!(d && d.signedIn), agents },
     terminal: { ok: !!cli.onPath, taken: cli.taken || '', other: cli.other || '' },
     images: { ok: img.openai.signedIn || img.nanobanana.signedIn, openai: img.openai, nanobanana: img.nanobanana },
-    chrome: { ok: !!br && CHROME.readable(br), found: !!br, blocked: !!br && !CHROME.readable(br), name: br ? br.name : '', app: privacyName() },
+    chrome: { ok: !!br, name: br ? br.name : '' },
     tools: { ok: !missing.length, missing: missing.map((t) => t.name), installed: tools.filter((t) => t.ok).length, busy: tools.some((t) => t.state === 'installing' || t.state === 'waiting') },
   };
   s.needs = ['agent', 'terminal', 'images', 'tools'].filter((k) => !s[k].ok).length;
@@ -9342,7 +9340,6 @@ async function pageCommand(t, cmd, arg) {
       return connView(c.id);
     }
     // Keys handed over from it: take one back, or stop letting a place get them without asking.
-    case 'open-privacy': openPrivacy(); return true;
     case 'conn-takeback': { await pylon.handover.takeBack(String(a.id), String(a.key)); pushState(); return connView(String(a.id)); }
     case 'conn-handover-forget': { pylon.handover.forget(String(a.id), String(a.site)); return connView(String(a.id)); }
     case 'conn-production': { const c = conns.get(String(a.id)); if (!c || c.kind !== 'ssh') return null; conns.update(c.id, { production: !!a.on }); pushState(); return connView(c.id); }
@@ -10202,6 +10199,7 @@ const shownWin = () => (devices && devices.there ? devices.there.win : win);
 const viewsInOrder = () => viewsIn(shownWin().contentView, 0, 0);
 async function testCommand(cmd, arg) {
   // Pylon held up for a while, as by heavy work: what the window does meanwhile (its menus, a click).
+  if (cmd === 'test-log') return TRACE.filter((l) => !arg || l.includes(String(arg))).slice(-60); // what pyl pylon log shows of the Pylon in use
   if (cmd === 'test-hold') { const until = Date.now() + Math.min(5000, Number(arg) || 1000); while (Date.now() < until); return true; }
   if (cmd === 'test-fake-ai') {
     // Shown as signed out: {claude: false, codex: false, antigravity: false}; null shows them as they are.
@@ -11605,6 +11603,7 @@ app.on('before-quit', (e) => {
   if (conns) try { conns.flushTasks(); } catch (e) { console.error('Saving tasks:', e.message); }
   for (const s of Object.values(signIns)) s.cancel();
   if (PRODUCTS) PRODUCTS.stopAll();
+  CHROME.doneAll();
   for (const tm of terms.values()) if (tm.proc) tm.proc.kill('SIGHUP');
 });
 // Pages see plain Chrome: Google's sign-in refuses a browser that says it's Electron (or an
@@ -11630,4 +11629,10 @@ function keepSignIns(ses) {
     ses.cookies.set(o).catch(() => {});
   });
 }
-app.whenReady().then(plainUserAgent).then(start).catch((e) => { console.error(e); app.quit(); });
+// Run from its source, macOS shows Electron's icon in the Dock: Pylon's own instead (assets/icon.png is
+// icon.svg, drawn). A test copy says so, as it's not the Pylon in use.
+function dockIcon() {
+  if (!app.dock || !/\/Electron\.app\//.test(process.execPath)) return;
+  try { app.dock.setIcon(path.join(__dirname, '..', 'assets', 'icon.png')); if (TEST_COPY) app.dock.setBadge('Test'); } catch (e) { console.error('The Dock icon:', e.message); }
+}
+app.whenReady().then(dockIcon).then(plainUserAgent).then(start).catch((e) => { console.error(e); app.quit(); });
