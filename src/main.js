@@ -11578,4 +11578,10 @@ function keepSignIns(ses) {
     ses.cookies.set(o).catch(() => {});
   });
 }
-app.whenReady().then(plainUserAgent).then(start).catch((e) => { console.error(e); app.quit(); });
+// Run from its source, macOS shows Electron's icon in the Dock: Pylon's own instead (assets/icon.png is
+// icon.svg, drawn). A test copy says so, as it's not the Pylon in use.
+function dockIcon() {
+  if (!app.dock || !/\/Electron\.app\//.test(process.execPath)) return;
+  try { app.dock.setIcon(path.join(__dirname, '..', 'assets', 'icon.png')); if (TEST_COPY) app.dock.setBadge('Test'); } catch (e) { console.error('The Dock icon:', e.message); }
+}
+app.whenReady().then(dockIcon).then(plainUserAgent).then(start).catch((e) => { console.error(e); app.quit(); });
