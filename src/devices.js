@@ -64,10 +64,12 @@ class Devices extends EventEmitter {
 
   /* ---------- This Pylon, on another device ---------- */
   // say(what): { code } (a new one after too many wrong), { asking: name, phone: it's one }, { done: name }, { end: why }
-  async offerStart(say) {
+  // card: one of its own in a conversation: { ask(device) → its yes, for this offer alone; ended() when another code takes its place }.
+  async offerStart(say, card) {
     this.offerEnd();
     if (!this.o.safe.isEncryptionAvailable() || this.shut) throw new Error('Pylon can’t open its Keychain, where the connection’s key is kept.');
-    const f = this.offer = new Offer({ relay: this.o.relay(), name: this.name(), kind: 'mac', ask: (d) => new Promise((res) => { this.answer = res; say({ asking: d.name, phone: d.kind === 'phone' }); }) });
+    const f = this.offer = new Offer({ relay: this.o.relay(), name: this.name(), kind: 'mac', ask: card ? card.ask : (d) => new Promise((res) => { this.answer = res; say({ asking: d.name, phone: d.kind === 'phone' }); }) });
+    f.card = card || null;
     f.on('code', (code) => say({ code }));
     f.on('end', (why) => { if (this.offer === f) { this.offer = null; this.answer = null; say({ end: why || 'ended' }); } });
     f.on('done', (r) => {
@@ -101,7 +103,9 @@ class Devices extends EventEmitter {
     return { code: r.code, qr: at.map((y) => at.map((x) => (q.isDark(y, x) ? '1' : '0')).join('')) };
   }
   offerAnswer(yes) { const a = this.answer; this.answer = null; if (a) a(!!yes); return !!a; }
-  offerEnd() { const f = this.offer; this.offer = null; if (this.answer) { this.answer(false); this.answer = null; } if (f) f.end(); return true; }
+  offerEnd() { const f = this.offer; this.offer = null; if (this.answer) { this.answer(false); this.answer = null; } if (f) f.end(); if (f && f.card) f.card.ended(); return true; }
+  cardWaits() { return !!(this.offer && this.offer.card); }
+  cardEnd(card) { if (this.offer && this.offer.card === card) this.offerEnd(); }
   // (A second iPhone is “iPhone 2”: they don't say whose they are.)
   called(name) { const has = (x) => this.data.devices.some((d) => d.name === x); let x = name; for (let n = 2; has(x); n++) x = `${name} ${n}`; return x; }
   added(r) {
