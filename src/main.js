@@ -36,6 +36,7 @@ const { Connections, APPS, isEssential, inWs, wsOf, seesAll } = require('./conne
 const { Workspaces, moveIntoFirst, FIRST } = require('./workspaces');
 const UPD = require('./updater');
 const CHROME = require('./chrome');
+const CHROMECARD = require('./chromecard');
 const SETUP = require('./setup');
 const IMAGES = require('./images');
 const SOUNDS = require('./sounds');
@@ -3526,6 +3527,25 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
   // the password and the site takes it; otherwise the user signs in in Chrome and Pylon copies that
   // site's sign-in over. chrome: null, or { state: 'waiting' | 'failed', message }.
   let browser = null, chrome = null;
+  // The card over Chrome (src/chromecard.js), while Pylon isn't in front: there the conversation shows the
+  // same. Not for a sign-in used from another Mac: Chrome opens on this one's screen.
+  let over = null, clicked = false;
+  const called = /\./.test(conn.name) ? SV.defaultName(SV.siteOf('https://' + conn.name) || conn.name) : conn.name;
+  const again = () => { const old = id; show(); answer(old, 'refresh'); };
+  const front = () => { if (over) over.hide(inFront()); };
+  const float = () => {
+    if (!chrome || !open || usedThere() || !['waiting', 'checking'].includes(chrome.state)) { if (over) over.hide(true); return; }
+    if (!over) {
+      over = CHROMECARD.card({ css: designCss, on: (c) => { if (c === 'stop') { bringUp(); if (taskId) openTask(taskId); } answer(id, c); } });
+      win.on('focus', front); win.on('blur', front);
+    }
+    over.hidden = inFront();
+    const busy = chrome.state === 'checking', b = browser.name;
+    over.show(busy ? { title: 'Checking your sign-in…', sub: browser.fresh ? `The ${b} window closes by itself.` : '', busy }
+      : { title: chrome.notYet ? `Not signed in to ${called} yet` : `Sign in to ${called} in ${b}`, sub: chrome.notYet ? (browser.fresh ? 'The page is open again. Finish there first.' : 'Finish there first.') : 'When you’re in, click “I’m signed in”.', buttons: [{ id: 'stop', label: 'Stop' }, { id: 'chrome-done', label: 'I’m signed in', primary: true }] }).catch(() => {});
+  };
+  const floatEnd = () => { if (!over) return; over.close(); over = null; if (win && !win.isDestroyed()) { win.removeListener('focus', front); win.removeListener('blur', front); } };
+  const back = () => { if (usedThere()) return; bringUp(); if (taskId) openTask(taskId); else if (tab && !tab.wc.isDestroyed()) showTab(tab, ''); };
   const site = () => CHROME.siteOf(hostOf(tab && !tab.wc.isDestroyed() && !REFUSES.test(tab.url) ? tab.url : conn.url || conn.home || ''));
   const mode = () => settings.get('signInWith');
   if (!terminal && tab && mode() !== 'pylon') CHROME.pick().then((b) => { if (b && open && !browser) { browser = b; const old = id; show(); answer(old, 'refresh'); } }).catch(() => {});
@@ -3548,11 +3568,17 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
     }
     return n;
   };
-  // While they sign in there: brought over whenever what the browser has for the site changes.
+  // While they sign in there: brought over whenever what the browser has for the site changes. Closing its
+  // window counts as "I'm signed in": many people will do just that.
   const watch = async (last) => {
     const mine = chrome;
+    let had = false, none = 0;
     while (open && chrome === mine) {
-      await sleep(2500);
+      await sleep(2000);
+      const pid = CHROME.pidOf(browser);
+      if (pid) { const s = await CHROMECARD.look(pid); if (s.windows) { had = true; none = 0; } else if (had && s.seen) none++; } else if (had) none = 2;
+      if (!open || chrome !== mine) break;
+      if (none >= 2) { T('window closed'); saidIn('closed'); break; }
       const now = await CHROME.mark(browser, site());
       if (!open || chrome !== mine) break;
       if (now !== last) { T('chrome changed', { cookies: now ? now.split('\n').length : 0 }); last = now; await sleep(1500); if (open && chrome === mine) await bringOver('chrome changed'); }
@@ -3570,25 +3596,32 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
       if (before && !reopen) await bringOver('already signed in there?');
       await CHROME.open(browser, startUrl());
       await watch(before);
-    } catch (e) { T('with chrome failed', e.message); if (open) { chrome = { state: 'failed', message: e.message }; const old = id; show(); answer(old, 'refresh'); } }
+    } catch (e) { T('with chrome failed', e.message); if (open) { chrome = { state: 'failed', message: e.message }; again(); back(); } }
   };
   // "I'm signed in": what they have there now, not what the browser has got round to saving. Not in after
-  // all: the same window again, where they left it, and the card says so.
-  const saidIn = async () => {
-    if (chrome.state === 'checking') return;
-    chrome = { state: 'checking' }; show();
+  // all: the same page again, and the card says so (their window closed: Pylon says so, and opens none).
+  const saidIn = async (how) => {
+    if (!chrome || chrome.state !== 'waiting') { if (open) again(); return; }
+    const mine = chrome = { state: 'checking' }; clicked = true; again();
     try {
       const closed = await CHROME.settle(browser);
-      await bringOver('the user said signed in');
-      const ok = !tab.wc.isDestroyed() && await pylon.signedIn(tab);
-      T('said in', { closed, ok });
-      if (!open || ok) return; // the wait sees it, and ends this
+      let ok = false;
+      // A browser of the user's own can't be closed: it may take half a minute to save the sign-in.
+      for (let i = 0; !ok && open && chrome === mine && i < (browser.fresh ? 1 : 12); i++) {
+        if (i) await sleep(2500);
+        await bringOver('the user said signed in');
+        ok = !tab.wc.isDestroyed() && await pylon.signedIn(tab);
+      }
+      T('said in', { how: how || 'click', closed, ok });
+      if (!open || ok || chrome !== mine) return; // the wait sees it, and ends this
+      clicked = false;
+      if (how === 'closed') { chrome = { state: 'closed' }; again(); back(); return; }
       const had = await CHROME.mark(browser, site());
-      if (closed && open) await CHROME.open(browser, startUrl());
+      if (closed) await CHROME.open(browser, startUrl());
       if (!open) return;
-      chrome = { state: 'waiting', message: `Not signed in to ${conn.name} yet. Finish in the ${browser.name} window.` }; show();
+      chrome = { state: 'waiting', notYet: true }; again();
       await watch(had);
-    } catch (e) { if (open) { chrome = { state: 'failed', message: e.message }; show(); } }
+    } catch (e) { T('said in failed', e.message); if (open) { clicked = false; chrome = { state: 'failed', message: e.message }; again(); back(); } }
   };
   // The site sent the sign-in to a page that refuses Pylon: remembered, and Chrome comes first.
   const refused = () => {
@@ -3625,16 +3658,18 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
     const viaChrome = !!browser && mode() !== 'pylon';
     const chromeFirst = viaChrome && (mode() === 'chrome' || !item || google || settings.get('chromeSites').includes(site()));
     if (viaChrome && chrome) {
-      const failed = chrome.state === 'failed';
+      const s = chrome.state, b = browser.name, stop = { id: 'stop', label: 'Stop' };
       id = prompt(card = { task: taskId || '', tab: !taskId && tab && tabs.get(tab.id) ? tab.id : '',
         type: 'signin', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
-        title: failed ? `Couldn’t bring the sign-in over from ${browser.name}` : `Finish signing in to ${conn.name} in ${browser.name}`,
-        detail: chrome.message ? chrome.message : browser.fresh ? `In the new ${browser.name} window. It closes once you’re in.` : `If macOS asks about ${browser.name}’s sign-ins, choose Always Allow.`,
-        watching: failed ? '' : chrome.state === 'checking' ? 'Checking' : 'Brings it over once you’re in',
+        title: s === 'failed' ? `Couldn’t bring the sign-in over from ${b}` : s === 'checking' ? 'Checking your sign-in…' : s === 'closed' || chrome.notYet ? `Not signed in to ${called} yet` : `Sign in to ${called} in ${b}`,
+        detail: s === 'failed' ? chrome.message : s === 'checking' ? (browser.fresh ? `The ${b} window closes by itself.` : '') : s === 'closed' ? `The ${b} window was closed before you were in.` : chrome.notYet ? (browser.fresh ? 'The page is open again. Finish there first.' : 'Finish there first.')
+          : browser.fresh ? 'Pylon goes on once you’re in.' : `Pylon goes on once you’re in. If macOS asks about ${b}’s sign-ins, choose Always Allow.`,
+        watching: '',
         why: 'Pylon copies only this site’s sign-in. Agents never see it.',
-        buttons: failed ? [{ id: 'chrome', label: 'Try again', primary: true }, { id: 'stop', label: 'Stop waiting' }]
-          : [{ id: 'chrome-done', label: 'I’m signed in', primary: true }, { id: 'chrome-open', label: 'Open again' }, { id: 'stop', label: 'Stop' }],
+        buttons: s === 'failed' ? [{ id: 'chrome', label: 'Try again', primary: true }, stop] : s === 'checking' ? [] : s === 'closed' ? [{ id: 'chrome', label: `Open ${b} again`, primary: true }, stop]
+          : [{ id: 'chrome-done', label: 'I’m signed in', primary: true }, { id: 'chrome-open', label: `Show ${b}` }, stop],
       }, onChoice);
+      float();
       if (taskId) { signWaits.set(taskId, { id, card, key: mine }); sendPages('tasks', null); }
       return;
     }
@@ -3660,7 +3695,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
       if (choice === 'chrome' && open) { withChrome(); return; }
       if (choice === 'chrome-open' && open) { CHROME.open(browser, startUrl()).catch(() => {}); show(); return; }
       if (choice !== 'refresh') T('choice', choice);
-      if (choice === 'chrome-done' && open) { saidIn(); return; }
+      if (choice === 'chrome-done' && open) { saidIn('click'); return; }
       if (taskId) signWaits.drop(taskId, mine);
       if (choice === 'google' && open) {
         // The page beside the task, or its tab, so the Google window that opens is in view.
@@ -3675,6 +3710,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
       }
       T('closed', choice || 'no answer');
       open = false;
+      floatEnd();
       CHROME.done(browser);
   }
   show();
@@ -3683,8 +3719,17 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
     open: () => open,
     close: (ok) => {
       if (tab) signCards.delete(tab.id);
+      floatEnd();
+      // In: back to Pylon, where the agent goes on. Noticed while they were in some other app, that Chrome
+      // still open behind it: only told.
+      if (ok && chrome && open) {
+        const told = `Signed in to ${called}`, pid = CHROME.pidOf(browser);
+        const come = () => { back(); toast(told); };
+        if (clicked || inFront()) { come(); CHROME.done(browser); }
+        else CHROMECARD.look(pid || 0).then((s) => { if (!pid || s.front === pid || (s.seen && !s.windows)) come(); else tellAway(told, 'The agent goes on.', () => { if (taskId) openTask(taskId); }); }).catch(() => {}).finally(() => CHROME.done(browser));
+      }
+      else CHROME.done(browser);
       if (ok && chrome) chrome = null;
-      CHROME.done(browser);
       if (notice) { try { notice.close(); } catch (e) { /* gone */ } notice = null; }
       if (open) { open = false; answer(id, ok ? 'done' : 'stop'); }
       if (taskId) signWaits.drop(taskId, mine);

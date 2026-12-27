@@ -116,6 +116,8 @@ async function done(b) {
 }
 // The browser writes its cookies down up to half a minute late, but all of them as it quits. So when the user
 // says they're in, their window (a fresh one only) closes, and what's read then is what they have. → whether it did.
+// The number of the browser that has a fresh folder open; 0 when it isn't running.
+const pidOf = (b) => (b && b.fresh && !b.gone ? holder(b.dir) : 0);
 async function settle(b) {
   const pid = b && b.fresh && !b.gone ? holder(b.dir) : 0;
   if (!pid) return false;
@@ -272,4 +274,4 @@ async function copy(b, site, ses, on) {
   return st;
 }
 
-module.exports = { pick, installed, open, fresh, settle, done, doneAll, keepIn, mark, copy, siteOf, decrypt, BROWSERS };
+module.exports = { pick, installed, open, fresh, settle, pidOf, done, doneAll, keepIn, mark, copy, siteOf, decrypt, BROWSERS };
