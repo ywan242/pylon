@@ -94,7 +94,20 @@ function inPage(what, a, b, c) {
     return out.join('').split('\n').map(flat).filter(Boolean).join(' · ');
   };
   // What a press is about, for the user's card: what its menu or dialog says, or its row.
-  const about = (e) => { const o = e.closest('[role=menu], [role=dialog], dialog, #rowMenu, .sheet'); return o && !o.matches('[role=menu], #rowMenu') ? says(o).slice(0, 400) : o ? W.opener || '' : row(e); }; // (a menu: what it was opened on)
+  const about = (e) => { const o = e.closest('[role=menu], [role=dialog], dialog, #rowMenu, .sheet'); return o && !o.matches('[role=menu], #rowMenu') ? says(o).slice(0, 400) : o ? W.opener || '' : form(e) || row(e); }; // (a menu: what it was opened on)
+  // Beside a field, or in its form: what's filled in there. A switch: which way it goes.
+  const form = (e) => {
+    const on = e.getAttribute('aria-checked') || e.getAttribute('aria-pressed') || (e.type === 'checkbox' ? String(e.checked) : '');
+    if (on) return `${row(e) || name(e)}: ${on === 'true' ? 'on → off' : 'off → on'}`;
+    const typed = 'textarea, select, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=hidden])';
+    let o = e.matches(typed) ? e : null;
+    for (let x = e.parentElement, n = 0; !o && x && x !== document.body && n < 6; x = x.parentElement, n++) if ([...x.querySelectorAll(typed)].some(seen)) o = x;
+    if (!o) return '';
+    return [...(o === e ? [e] : o.querySelectorAll(typed))].filter(seen).slice(0, 8).map((x) => {
+      const v = x.type === 'password' ? '(hidden)' : x.tagName === 'SELECT' ? (x.selectedOptions[0] || {}).text : x.value, was = x.tagName === 'SELECT' || x.type === 'password' ? '' : x.defaultValue;
+      return `${name(x)}: ${was && was !== v ? `“${flat(was).slice(0, 150)}” → ` : ''}${v ? `“${flat(v).slice(0, 300)}”` : '(empty)'}`;
+    }).join('\n');
+  };
   if (what === 'key') {
     const at = document.activeElement || document.body, none = at === document.body || at === document.documentElement;
     const box = none && [...document.querySelectorAll('dialog[open], [role=dialog], [role=menu]')].filter(seen).pop();

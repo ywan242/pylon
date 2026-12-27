@@ -11206,16 +11206,25 @@ async function uiAsked(P, ch, e, cmd, arg) {
   trace('ui ' + P.task, m.no ? 'refused' : 'asks', cmd);
   if (m.no) { if (press) P.no = m.no; throw new Error('Not for an agent.'); }
   if (!press) throw new Error('Not for an agent.');
-  if (!await uiYes(P, press) || uiPlaces.get(P.task) !== P) throw new Error('Not without the user’s yes.');
+  if (!await uiYes(P, press, cmd, arg) || uiPlaces.get(P.task) !== P) throw new Error('Not without the user’s yes.');
   return askedHere(ch, e, cmd, arg, true);
 }
-// One card for each press, however much it sets off.
-function uiYes(P, press) {
+// What a page asks for, for the card: whose it is, and the words in it that the page's fields didn't show.
+function uiSays(arg, said) {
+  const a = arg && typeof arg === 'object' ? arg : { id: arg }, id = String(a.id || ''), x = id && (conns.task(id) || conns.get(id) || projects().get(id) || workspaces.get(id));
+  const more = Object.entries(a).filter(([k, v]) => typeof v === 'string' && v && !/^(id|key|kind|op|what|ws)$|pass|secret|token/i.test(k)).map(([k, v]) => { const y = v.length < 40 && (conns.task(v) || conns.get(v)); return y ? y.name : v.replace(/\s+/g, ' ').slice(0, 300); });
+  return [x ? x.name || taskName(x) : ''].concat(more).filter((v) => v && !said.includes(v));
+}
+// One card for each press, however much it sets off. The yes is for exactly this, what's filled in too,
+// and however the button was named (its ref changes): a late one lets nothing else through.
+function uiYes(P, press, cmd, arg) {
   if (press.yes) return press.yes;
   P.waits++;
+  const row = press.row && press.row !== press.label ? press.row : '', about = uiSays(arg, `${press.label}\n${row}`).concat(row, `In ${press.page}`).filter(Boolean).join('\n');
+  const exact = JSON.stringify(cmd ? [cmd, arg, about] : ['press', press.label, about]);
   // (In the command that pressed it, as any card of one: it goes when the user stops the agent, and a yes after the
   // command has gone counts for the next try. SCR.outside: asked on the user's screen, not in this window.)
-  return (press.yes = SCR.outside(() => cmdScope.run(P.scope, () => approveWhy({ kind: 'change', who: P.who, task: P.task, ask: `Press “${press.label || 'this'}” in Pylon?`, what: [press.row && press.row !== press.label ? press.row : '', `In ${press.page}`].filter(Boolean).join('\n'), yes: 'Press it', no: 'Don’t' }))).then((r) => { if (r !== 'allow') P.no = r === 'deny' ? 'The user said no to that. Don’t press it again.' : 'No answer from the user yet. That isn’t a no: press it again later.'; return r === 'allow'; }, () => false).finally(() => { P.waits--; }));
+  return (press.yes = SCR.outside(() => cmdScope.run(P.scope, () => approveWhy({ kind: 'change', who: P.who, task: P.task, ask: `Press “${press.label || 'this'}” in Pylon?`, what: about, exact, yes: 'Press it', no: 'Don’t' }))).then((r) => { if (r !== 'allow') P.no = r === 'deny' ? 'The user said no to that. Don’t press it again.' : 'No answer from the user yet. That isn’t a no: press it again later.'; return r === 'allow'; }, () => false).finally(() => { P.waits--; }));
 }
 // The pages in it: the one in front, the one beside a conversation (s), and the left panel (p).
 function uiPages(P, ctx) {
