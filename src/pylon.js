@@ -324,7 +324,8 @@ Only reads. For the agents that change Pylon; that Pylon shows that you look. Li
   pyl remote "<Mac>" state                   its connections, apps, tasks and what needs the user
   pyl remote "<Mac>" report                  all of it at once: macOS, its agents' programs and tools, failures, crashes, log
 
-<Mac>: its name or part of it. Pylon must be open there, 0.1.20 or later. Keys and passwords are taken out.
+<Mac>: its name or part of it. Pylon must be open there, 0.1.20 or later. Keys and passwords are taken out, as
+far as Pylon can tell them: one you still see, never repeat or write down.
 Times are UTC. Long answers: > <file>, then search it.`,
   devices: `pyl devices — the user's other Macs and phones that use this Pylon.
 

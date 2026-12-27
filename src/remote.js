@@ -69,7 +69,7 @@ function look(o, argv) {
     for (const [s, i] of part) {
       const did = s.kind === 'cmd' ? `$ ${String(s.cmd || '').slice(0, 300)}` : s.kind === 'you' ? `[user] ${first(s.text).slice(0, 300)}` : s.kind === 'text' ? `[agent] ${first(s.text).slice(0, 300)}` : `[${s.kind}] ${first(s.title || s.text).slice(0, 200)}`;
       out.push(`  ${i}. ${when(s.at)} ${bad(s) ? 'FAILED ' : ''}${did.replace(/\n/g, '\n      ')}`); // (said first: clean may take the rest of a line)
-      if (s.out) out.push(`      → ${bad(s) ? String(s.out).trim().slice(-800).replace(/\n/g, '\n        ') : first(s.out).slice(0, 160)}`);
+      if (s.out) out.push(`      → ${bad(s) ? clean(String(s.out).slice(-20000)).trim().slice(-800).replace(/\n/g, '\n        ') : first(s.out).slice(0, 160)}`);
     }
     const last = part.length ? part[part.length - 1][1] : 0, more = n.filter(([, i]) => i > last).length;
     if (more) out.push(`  … ${more} more: --from ${last + 1}`);

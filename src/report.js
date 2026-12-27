@@ -43,8 +43,15 @@ const NAMED = String.raw`(?:pass(?:word|wd|phrase|code)?|pwd|secret|token|api[-_
 const RULES = [
   [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, '(a private key)'],
   [/\b(authorization|(?:set-)?cookie)(\\?["']?\s*[:=]).*/gi, '$1$2 (hidden)'], // all of its line
+  [new RegExp(`(${NAMED}["']?\\s*:\\s*[{[])[^}\\]]{0,2000}`, 'gi'), '$1 (hidden) '], // JSON, its value on a later line
   [new RegExp(`(${NAMED})(\\\\?["']?\\s*[:=]).*`, 'gi'), '$1$2 (hidden)'],
   [new RegExp(`(--?[\\w-]{0,40}${NAMED})\\s+\\S.*`, 'gi'), '$1 (hidden)'],
+  [/\b([\w-]*_key|[A-Z_]*(?:AUTH|PIN)|session_?id)(\\?["']?\s*[:=]).*/g, '$1$2 (hidden)'],
+  [/\b([A-Za-z]\w*_KEY|[Ss]ession_?[Ii]d|SESSION_?ID)(\\?["']?\s*[:=]).*/g, '$1$2 (hidden)'],
+  [/(["']key\\?["']\s*:).*/gi, '$1 (hidden)'],
+  [new RegExp(`(${NAMED}["']?[ ]*[\\t|]).*`, 'gi'), '$1 (hidden)'], // a table
+  [/\b(login\s+\S+\s+password)\s+\S+/gi, '$1 (hidden)'], // .netrc
+  [/(\s--(?:proxy-)?user)[\s=]+\S+/g, '$1 (hidden)'],
   [/\b(bearer|basic)\s+\S{8,}/gi, '$1 (hidden)'],
   [/\b(mysql\w*|sshpass|curl|wget|psql|redis-cli)\b[^\n]{0,400}?\s-[a-zA-Z]*[puUa][^\n]*/g, '$1 (its arguments hidden)'],
   [/\b([a-z][a-z0-9+.-]{1,20}:\/\/)[^\s/@"']{1,200}@/gi, '$1'],
