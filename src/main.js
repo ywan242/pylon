@@ -11243,8 +11243,8 @@ function windowIn(S) {
   });
   // Pylon's own panel, cards and voice bar: one that crashes opens again, or it'd be gone until Pylon restarts.
   const whose = seat ? { query: { device: seat.id } } : {}; // (tells its copies from this Mac's own)
-  const layer = () => {
-    const v = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true } });
+  const layer = (partition) => {
+    const v = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, ...(partition ? { partition } : {}) } });
     if (seat) devices.home.owns(v.webContents, seat);
     v.webContents.on('render-process-gone', (e, d) => {
       if (d.reason === 'clean-exit') return;
@@ -11258,48 +11258,51 @@ function windowIn(S) {
     return v;
   };
   // One of them that never arrives left Pylon with an empty side panel until it was opened again (seen after an
-  // update, on a Mac where every other page loaded): not here in 5 s, it's loaded again, then in a new process.
-  const loads = (v, name) => {
+  // update, on a Mac where every other page loaded): not here in 5 s, it's loaded again, then in a new process, then
+  // anew where Pylon's other pages are (anew: in their session, by their way, internal's shell).
+  const loads = (v, name, anew) => {
     const wc = v.webContents, at = Date.now();
     let here = false, tries = 0, timer = null;
-    // (From the third try on the way Pylon's other pages come: internal, shell.)
-    v.load = () => { if (wc.isDestroyed()) return; if (tries > 2 && !wc.session.protocol.isProtocolHandled('browser')) wc.session.protocol.handle('browser', (req) => internal(req)); (tries > 2 ? wc.loadURL(`browser://shell/${name}${whose.query ? `?device=${encodeURIComponent(whose.query.device)}` : ''}`) : wc.loadFile(path.join(ROOT, 'ui', name), whose)).catch((e) => { if (!here && !/ERR_ABORTED/.test(e.message)) console.error(`Pylon's own page ${name}:`, e.message); }); };
+    v.load = () => { if (!wc.isDestroyed()) (anew ? wc.loadFile(path.join(ROOT, 'ui', name), whose) : wc.loadURL(`browser://shell/${name}${seat ? `?device=${encodeURIComponent(seat.id)}` : ''}`)).catch((e) => { if (!here && !/ERR_ABORTED/.test(e.message)) console.error(`Pylon's own page ${name}:`, e.message); }); };
     const look = () => {
       if (here || wc.isDestroyed() || quitting) return;
-      if (++tries > 6) { console.error(`Pylon's own page ${name} doesn't load: given up after ${tries - 1} tries`); return; }
+      if (++tries > 3) { console.error(`Pylon's own page ${name} doesn't load: given up after ${tries - 1} tries`); return; }
       let p = null; try { const pid = wc.getOSProcessId(); p = pid ? app.getAppMetrics().find((x) => x.pid === pid) : null; } catch (e) { /* none */ }
-      console.error(`Pylon's own page ${name} hasn't loaded after ${Math.round((Date.now() - at) / 1000)} s (${p ? `its process runs, cpu ${Math.round(p.cpu.percentCPUUsage)}%` : 'it has no process'}, ${wc.isLoading() ? 'loading' : 'not loading'}): ${tries === 1 ? 'loading it again' : 'again, in a new process'}`);
+      console.error(`Pylon's own page ${name} hasn't loaded after ${Math.round((Date.now() - at) / 1000)} s (${p ? `its process runs, cpu ${Math.round(p.cpu.percentCPUUsage)}%` : 'it has no process'}, ${wc.isLoading() ? 'loading' : 'not loading'}): ${tries === 1 ? 'loading it again' : tries === 3 && anew ? 'made anew' : 'again, in a new process'}`);
       wc.stop();
+      if (tries === 3 && anew) { anew(); return; }
       if (tries > 1 && p) wc.forcefullyCrashRenderer(); // (loaded again once that's gone, above)
       else v.load();
       timer = setTimeout(look, 3000);
     };
-    wc.on('dom-ready', () => { if (!here && tries) trace('own page', name, `here at try ${tries + 1}`); here = true; clearTimeout(timer); });
+    wc.on('dom-ready', () => { if (!here && tries) trace('own page', name, `here at try ${tries + 1}`); if (!here && !anew) trace('own page', name, 'here, made anew'); here = true; clearTimeout(timer); });
     v.load();
     timer = setTimeout(look, 5000);
   };
   // (What a view's own events do is this screen's too: they come from outside any.)
   const styled = (v) => v.webContents.on('dom-ready', () => S.run(() => designShell(v.webContents)));
-  ui = layer();
-  ui.setBackgroundColor('#00000000');
+  const own = (name, put, ready) => {
+    const make = (partition, anew) => {
+      const v = layer(partition);
+      v.setBackgroundColor('#00000000');
+      v.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      v.webContents.on('will-navigate', (e) => e.preventDefault());
+      styled(v); ready(v); put(v);
+      loads(v, name, anew);
+      return v;
+    };
+    const v = make('', () => S.run(() => {
+      const at = win.contentView.children.indexOf(v), n = make(PARTITION);
+      n.setBounds(v.getBounds()); n.setVisible(v.getVisible());
+      if (at >= 0) { win.contentView.removeChildView(v); win.contentView.addChildView(n, at); }
+      v.webContents.close();
+      layout(); stack(); pushState();
+    }));
+  };
+  own('index.html', (v) => { ui = v; }, (v) => v.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) S.run(() => tabs.open(url)); return { action: 'deny' }; }));
   win.contentView.addChildView(ui);
-  styled(ui);
-  loads(ui, 'index.html');
-  ui.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) S.run(() => tabs.open(url)); return { action: 'deny' }; });
-  ui.webContents.on('will-navigate', (e) => e.preventDefault());
-  note = layer();
-  note.setBackgroundColor('#00000000');
-  styled(note);
-  loads(note, 'note.html');
-  note.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  note.webContents.on('will-navigate', (e) => e.preventDefault());
-  vbar = layer();
-  vbar.setBackgroundColor('#00000000');
-  vbar.setBounds({ x: 0, y: 0, width: 900, height: 120 }); // room to measure itself before it shows
-  styled(vbar);
-  loads(vbar, 'voicebar.html');
-  vbar.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  vbar.webContents.on('will-navigate', (e) => e.preventDefault());
+  own('note.html', (v) => { if (note) v.webContents.once('did-finish-load', () => S.run(notesAgain)); note = v; }, () => {}); // (made anew: with the cards it had)
+  own('voicebar.html', (v) => { vbar = v; }, (v) => v.setBounds({ x: 0, y: 0, width: 900, height: 120 })); // room to measure itself before it shows
 
   const opts = {
     prefix: seat ? `d${seat.id}-` : 't',
