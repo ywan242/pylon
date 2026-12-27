@@ -122,7 +122,7 @@ function setupApps(M) {
     if (sp === M.wsNow()) toPages(app.cmd, { event, values });
     // The task that caused it, so what an agent did doesn't set off its own hooks.
     const data = Object.assign({}, values || {}, caller && caller.task ? { task: caller.task } : {});
-    try { M.bundle(sp).hooks.event('app:' + app.cmd, event, data); } catch (e) { /* no hooks for it */ }
+    try { M.bundle(sp).tell('app:' + app.cmd, event, data); } catch (e) { /* no hooks for it */ }
   }
   function notify(sp, app, title, body, item) {
     if (store(sp).local(app.cmd).quiet) return;

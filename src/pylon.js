@@ -3113,16 +3113,18 @@ function makePylon(o) {
       return { out: `${lines.length ? `What sends events:\n${lines.join('\n')}` : 'Nothing sends events yet.'}\n\nA connection sends events once it has a watch: pyl watch <conn> <function> (pyl hooks help).`, code: 0 };
     }
     if (!me) return { out: 'Hooks belong to an agent: only an agent adds and lists its own (pyl agents).', code: 64 };
-    const owner = 'agent:' + me.id, reach = (me.assistant && me.reach) || '';
+    // Assistant's: a turn for another agent sees and changes only those made in turns like it, never the user's.
+    const owner = 'agent:' + me.id, reach = (me.assistant && me.reach) || '', all = !me.assistant || (o.seesEvery && o.seesEvery(ctx));
+    const its = () => store.list(owner).filter((h) => all || (h.reach || me.ws || 'personal') === reach), made = reach ? { reach, of: wsOf(ctx) } : {};
     const find = (x) => {
-      const l = store.list(owner), k = String(x || '').toLowerCase();
+      const l = its(), k = String(x || '').toLowerCase();
       const t = l.find((h) => h.id === x) || l.find((h) => nameOf(h).toLowerCase() === k) || (/^keep[ -]going$/.test(k) ? l.find((h) => h.when.event === 'done') : null);
       if (!t) throw Object.assign(new Error(`No hook “${x || ''}” of yours. pyl hooks lists them.`), { code: 64 });
       return t;
     };
     try {
       if (sub === 'list' || sub === 'ls') {
-        const l = store.list(owner);
+        const l = its();
         if (rest.includes('--json') || argv.includes('--json')) return { out: JSON.stringify(l.map((t) => ({ id: t.id, name: nameOf(t), line: hookLine(t, nameOf(t)).trim(), on: !t.off && !t.userOff, next: t.next ? new Date(t.next).toISOString() : undefined })), null, 2), code: 0 };
         return { out: (l.length ? l.map((t) => hookLine(t, nameOf(t))).join('\n') : 'No hooks yet.') + `\n\n${HOOKS_USAGE}`, code: 0 };
       }
@@ -3132,18 +3134,19 @@ function makePylon(o) {
         if (src && src.kind !== 'app' && !usable(src, ctx)) return notHere(src, ctx, `pyl hooks add`, who);
         const cond = HK.parseIf(valueOf(rest, '--if'));
         // One the user switched off isn't made again under another id.
-        const same = store.list(owner).find((h) => h.userOff && JSON.stringify(Object.assign({}, h.when, { next: 0 })) === JSON.stringify(Object.assign({}, when, { next: 0 })));
+        const same = its().find((h) => h.userOff && JSON.stringify(Object.assign({}, h.when, { next: 0 })) === JSON.stringify(Object.assign({}, when, { next: 0 })) && (!made.of || (h.of || me.ws || 'personal') === made.of));
         if (same) return { out: USER_OFF(same), code: 2 };
-        const t = store.add({ owner, when, cond, act: { kind: 'message', text: pos.slice(1).join(' ') }, name: valueOf(rest, '--name'), by: who, reach });
+        const t = store.add({ owner, when, cond, act: { kind: 'message', text: pos.slice(1).join(' ') }, name: valueOf(rest, '--name'), by: who, ...made });
         return { out: `Added ${t.id}: ${nameOf(t)}${cond ? ` (if ${HK.ifWords(cond)})` : ''} → ${HK.doWords(t.do)}.${t.next ? ` First: ${new Date(t.next).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}.` : ''} It comes as a message in your conversation; the user sees it under Hooks.`, code: 0 };
       }
       if (sub === 'keep-going' || sub === 'keepgoing') {
         const goal = pos.join(' ').trim();
         if (!goal) return { out: 'Say the goal: pyl hooks keep-going "<goal>"', code: 64 };
-        const had = store.list(owner).find((h) => h.when.event === 'done');
-        const t = had || store.add({ owner, when: { kind: 'event', event: 'done', from: owner }, act: { kind: 'message', text: '', goal }, by: who, reach });
+        const had = its().find((h) => h.when.event === 'done');
+        if (!had && store.list(owner).some((h) => h.when.event === 'done' && h.on)) return { out: 'Keep going isn’t free in this turn.', code: 2 };
+        const t = had || store.add({ owner, when: { kind: 'event', event: 'done', from: owner }, act: { kind: 'message', text: '', goal }, by: who, ...made });
         if (had && t.userOff) return { out: USER_OFF(t), code: 2 };
-        if (had) { store.set(t.id, { goal, reach }); if (!t.on) store.set(t.id, { on: true }); }
+        if (had) { store.set(t.id, { goal }); if (!t.on) store.set(t.id, { on: true }); }
         return { out: `Keep going is on (${t.id}): each time you finish, you're asked what more there is toward “${goal}”, up to ${HK.ROUNDS} rounds without the user. It stops when you run pyl hooks off ${t.id}, or the user writes.`, code: 0 };
       }
       if (['on', 'off', 'remove', 'rm', 'change'].includes(sub)) {
@@ -3154,7 +3157,7 @@ function makePylon(o) {
         if (sub === 'change') {
           const tell = valueOf(rest, '--tell'), goal = valueOf(rest, '--goal');
           if (!tell && !goal) return { out: `pyl hooks change ${t.id} --tell "<what to tell you>" (Keep going: --goal "<goal>")`, code: 64 };
-          store.set(t.id, Object.assign({}, tell ? { text: tell } : {}, goal ? { goal } : {}, { reach }));
+          store.set(t.id, Object.assign({}, tell ? { text: tell } : {}, goal ? { goal } : {}));
           return { out: `Changed ${t.id}: ${hookLine(store.get(t.id), nameOf(t))}`, code: 0 };
         }
         if (t.when.once && t.when.once <= Date.now()) return { out: `${t.id} was for ${nameOf(t)}, which has passed. Add a new one.`, code: 64 };
@@ -4561,6 +4564,7 @@ function makePylon(o) {
     if (/^(agent|task|workspace)$/.test(argv[0] || '')) argv = [argv[0] + 's', ...argv.slice(1)];
     // pyl agents --json: the list, as JSON.
     if (argv[1] === '--json' && /^(agents|tasks|workspaces|hooks|hook|notes?|designs?|sheets?)$/.test(argv[0] || '')) argv = [argv[0], 'list', ...argv.slice(1)];
+    if (o.reachGone && o.reachGone(ctx.task && conns.task(ctx.task))) return { out: 'This turn was for a workspace that’s archived now, so nothing is open to it. Say so and stop.', code: 2 };
     if (ctx.stray) return { out: 'This command isn’t from Assistant’s own turn, so it isn’t run. An agent uses its own pyl, as it was given it.', code: 77 };
     // --ws "<workspace>": where it works, for Assistant, which works in all of them. A script's own
     // words (pyl run, pyl call) are left as they are.

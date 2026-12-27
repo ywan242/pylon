@@ -104,9 +104,11 @@ class Hooks extends EventEmitter {
   // run(hook, events, why) → Promise<{ ok, result }>; busy(hook) → its last message not read yet;
   // cause() → { task, trigger } of the command being carried out, for events that don't say;
   // startedBy(task) → the hooks that led to a task.
-  constructor(dir, { run, busy, cause, startedBy }) {
+  // ws: the workspace these hooks are kept in.
+  constructor(dir, { run, busy, cause, startedBy, ws }) {
     super();
     this.dir = dir;
+    this.ws = ws || '';
     this.run = run;
     this.busy = busy || (() => false);
     this.cause = cause || (() => null);
@@ -127,11 +129,13 @@ class Hooks extends EventEmitter {
   // The hooks listening to a source (a connection, an app).
   listening(from) { return this.list().filter((t) => t.when.kind === 'event' && t.when.from === from); }
   get(id) { const t = this.items.get(String(id)); return t && !t.archived ? t : null; }
-  // reach: Assistant's, how far the turn that made it (or last changed its words) reached: it comes with that.
-  add({ owner, when, cond, act, name, by, reach }) {
+  // Assistant's, which works in every workspace: reach, how far the turn that made it reached (it comes
+  // with that); of, the workspace whose apps it listens to.
+  add({ owner, when, cond, act, name, by, reach, of }) {
     const t = { id: 'hk_' + crypto.randomBytes(4).toString('hex'), owner, name: String(name || '').slice(0, 80), when, if: cond || null, do: act,
       on: true, by: by || 'You', created: Date.now(), last: null, history: [] };
     if (reach) t.reach = reach;
+    if (of) t.of = of;
     if (when.kind === 'time') t.next = nextAt(when, Date.now());
     this.items.set(t.id, t);
     this.save(t);
@@ -143,7 +147,6 @@ class Hooks extends EventEmitter {
     const t = this.get(id);
     if (!t) return null;
     if (patch.text !== undefined) t.do = Object.assign({}, t.do, { text: String(patch.text) });
-    if (patch.reach) t.reach = patch.reach;
     if (patch.goal !== undefined) t.do = Object.assign({}, t.do, { goal: String(patch.goal) });
     if (patch.on !== undefined && !!patch.on !== t.on) {
       t.on = !!patch.on; t.rounds = 0;
@@ -175,12 +178,14 @@ class Hooks extends EventEmitter {
   // Something happened in an app, a connection or an agent (source). data.task / data.trigger: what
   // caused it, so what an agent changes never sets off its own hooks (but Keep going, which is about
   // its own finish), nor two hooks each other, round and round.
-  event(source, name, data) {
+  // ws: the workspace it happened in, for an app's (a connection's is everyone's).
+  event(source, name, data, ws) {
     const from = data && data.task !== undefined ? data : this.cause() || {};
     data = Object.assign({}, data, { task: from.task || '', trigger: from.trigger || '' });
     let behind = null;
     for (const t of this.items.values()) {
       if (!t.on || t.archived || t.when.kind !== 'event' || t.when.from !== source || t.when.event !== name) continue;
+      if (ws && (t.of || this.ws) !== ws) continue;
       if (data.task && t.owner === 'agent:' + data.task && name !== 'done') continue;
       if ((behind = behind || [...this.behind(data)]).includes(t.id) && name !== 'done') continue;
       if (!holds(t.if, data)) continue;
