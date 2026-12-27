@@ -5326,12 +5326,12 @@ function toQueue(id, m) {
   if (!m.from && !m.by) stepAside(id);
 }
 // The user's message doesn't wait for a command that's running: that goes to the background, and the
-// agent reads the message now (takeInbox). A command that waits for the user (a card) stays as it is.
+// agent reads the message now (takeInbox). One that waits for the user too: its card stays open.
 const asideT = new Map();
 function stepAside(id) {
   const r = taskRunners.get(id), t = conns.task(id);
   if (!t || !r || !r.busy || !r.aside || !(t.queue || []).some((m) => !m.from && !m.by)) return;
-  if (t.status !== 'needs' && r.aside()) trace('aside ' + id, 'a command went to the background for a message');
+  if (r.aside()) trace('aside ' + id, 'a command went to the background for a message');
   clearTimeout(asideT.get(id)); asideT.set(id, setTimeout(() => stepAside(id), 2000));
 }
 // Its agent only waits for a command of its own in the background, which may take hours: what's queued
@@ -5602,7 +5602,10 @@ function replyTask(task, text, files, more) {
   files = files || [];
   userWrote(task);
   // (An answer to a card it left open is only that: what it waits for now stays. And those left stay as well.)
-  if (!(more && more.late)) {
+  // An agent that can read this while its command waits (stepAside) keeps its cards: a message isn't a no.
+  // The others are stuck on the card until it's gone.
+  const at = taskRunners.get(task.id), reads = !!(at && at.busy && at.aside && !at.stopped);
+  if (!(more && more.late) && !reads) {
     for (const W of [signWaits, keyWaits, payWaits]) for (const w of W.line(task.id)) if (!w.left) answer(w.id, 'stop', { wrote: true });
     for (const q of asks.line(task.id)) if (q.type !== 'question' && !q.left) answer(q.id, 'deny', { wrote: true });
     const g = pylon && pylon.guideOf(task.id);
