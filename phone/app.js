@@ -1286,6 +1286,7 @@ function fit() {
   // Put away: the box is let go too, or an iPhone takes it for one still being written in, and a tap brings no keyboard.
   if (up && !keys()) { letGo(); setTimeout(settle, 60); setTimeout(settle, 700); }
   up = keys();
+  putBack();
   if (up) { own = false; dead = 0; tried = false; hadKeys = true; }
 }
 let wide = 0, tall = 0, low = 0, up = false, hadKeys = false;
@@ -1303,13 +1304,36 @@ function settle() {
   for (const [x, y] of at1) x.scrollTop = y;
   window.scrollTo(0, 0);
 }
+// The whole page left moved up with no keyboard there (seen 2026-12-27: 68 points, from its start on, so every tap
+// missed the message box): put back by itself. Only once it has stood like that: a keyboard that opens moves it first.
+let offAt = 0, offT = 0;
+const pageOff = () => !!vv && !keys() && (Math.abs(window.scrollY) > 1 || (Math.abs(vv.offsetTop) > 1 && Math.abs((vv.scale || 1) - 1) < 0.01));
+function putBack() {
+  clearTimeout(offT);
+  if (name !== 'iPhone' || document.hidden || !pageOff()) { offAt = 0; return; }
+  if (!offAt) offAt = Date.now();
+  const left = 1200 - (Date.now() - offAt);
+  if (left > 0) { offT = setTimeout(putBack, left + 20); return; }
+  const a = inBox();
+  if (finger || (a && (own || Date.now() - Math.max(since, used) < 1200))) { offT = setTimeout(putBack, 300); return; }
+  const was = `${Math.round(vv.offsetTop)}+${Math.round(window.scrollY)}`;
+  offAt = 0;
+  if (a) a.blur(); // (it has the focus, and no keyboard)
+  settle();
+  window.scrollTo(0, 1); window.scrollTo(0, 0); // (also under a sheet, where settle does nothing)
+  setTimeout(() => {
+    told = told.filter((t) => Date.now() - t < 600000);
+    if (told.length < 40) { told.push(Date.now()); call('nokeys', { tap: `moved ${was}, now ${Math.round(vv.offsetTop)}+${Math.round(window.scrollY)}` }).catch(() => {}); }
+  }, 300);
+}
 // Where a tap down there landed, and where the finger was, in numbers only, for pyl pylon log: the two differ when touches are misplaced.
 let even = null, told = [], settleT = 0; // told: when, the last ten minutes'
 function tapped(e) {
   const f = e.changedTouches && e.changedTouches[0];
   if (!f || name !== 'iPhone' || keys() || Math.hypot(f.clientX - downX, f.clientY - downY) > 10) return;
   const by = Math.round(f.screenY - f.clientY);
-  if (even === null && !hadKeys) even = by; // before any keyboard: right
+  if (even === null && !hadKeys && !pageOff()) even = by; // before any keyboard: right
+  if (pageOff()) putBack();
   const off = even === null ? 0 : by - even;
   if (Math.abs(off) > 5) setTimeout(settle, 400);
   told = told.filter((t) => Date.now() - t < 600000);
@@ -1375,6 +1399,7 @@ app.addEventListener('touchend', (e) => {
 }, { passive: false });
 fit();
 if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
+window.addEventListener('scroll', putBack, { passive: true });
 /* ---------- Its own updates ---------- */
 // The relay says which app it has now. Another than this one is loaded when the person comes back to Pylon, into
 // the same conversation, and never under their hands: while something would be lost or cut off, it waits.
@@ -1430,6 +1455,7 @@ setInterval(() => {
   const gap = Date.now() - ticked, on = navigator.onLine;
   ticked = Date.now();
   if (document.hidden) return;
+  putBack();
   if (gap > 8000) wake(true); else if (on && !wasOn) wake(true, true); else if (on !== wasOn && !S.up) { if (lostSaid) sayLost(); else if (S.page === 'far') draw(); }
   wasOn = on;
 }, 2000);
