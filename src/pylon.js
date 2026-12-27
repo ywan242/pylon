@@ -282,6 +282,7 @@ The user:
   pyl screen [selection | --shot]            what they have open and selected: when they say “this”, “these rows”
   pyl show <file> …                          files for them to see, under your answer (pyl show help)
   pyl email signup <conn>                    sign up for a service with their name and email (pyl email help)
+  pyl devices connect                        let their laptop use this Pylon: a card shows them the code
 
 More:
   pyl tasks [<words>]                        earlier tasks here: what they were asked, found and saved
@@ -309,6 +310,12 @@ something first · 4 the page changed · 5 added, not working · 6 no answer yet
 // Where the map's list of apps ends: the apps installed here go in before it.
 const HELP_APPS_END = '\n\nSome commands wait for the user';
 const AREA_HELP = {
+  devices: `pyl devices — the user's other Macs and phones that use this Pylon.
+
+  pyl devices                                which are connected
+  pyl devices connect                        when the user wants to use this Pylon on another Mac (a laptop): a card
+                                             shows them the code to type there (on their phone too), then
+                                             asks whether to let it in. You don't see the code`,
   email: `pyl email — sign up for services as the user, with their own name and email address.
 
   pyl email                                  who that is, and what's on
@@ -4526,7 +4533,7 @@ function makePylon(o) {
   // A crew member has the task agent's own rights (connections, keys, questions to the user), all
   // but running a crew of its own: the moderator runs the table.
   const CREW_NO = 'Only the agent itself makes, archives or restores agents.';
-  const CREW_OFF = new Set(['crew', 'screen']);
+  const CREW_OFF = new Set(['crew', 'screen', 'devices']);
   const CONN_VERBS = new Set(['memo', 'setup', 'web', 'api', 'ssh', 'limit', 'about', 'remove', 'rm', 'on', 'call', 'call-start', 'run-start']);
   // Agents without hooks (Codex, Antigravity): the apps' files they changed are checked on each
   // pyl command they run, and what's wrong is added to its output. Claude Code's hooks do this
@@ -4671,6 +4678,7 @@ function makePylon(o) {
     if (verb === 'vault') return logged(() => vaultCmd(argv.slice(1), who, ctx));
     if (verb === 'hooks' || verb === 'hook' || verb === 'watch') return logged(() => verb === 'watch' ? watchCmd(argv.slice(1), who, ctx) : hooksCmd(argv.slice(1), who, ctx), verb === 'watch' ? String(argv[1] || '') : '');
     if (verb === 'on' || verb === 'triggers' || verb === 'trigger') return { out: 'Triggers are now hooks: an agent’s own. pyl hooks help.', code: 64 };
+    if (verb === 'devices') return logged(() => devicesCmd(argv.slice(1), who, ctx), '');
     if (verb === 'email') return logged(() => emailCmd(argv.slice(1), who, ctx), String(argv[2] || ''));
     if (verb === 'workspaces') return logged(() => workspacesCmd(argv.slice(1), who, ctx));
     if (verb === 'projects' || verb === 'project') return logged(() => projectsCmd(argv.slice(1), who, ctx));
@@ -4789,6 +4797,19 @@ function makePylon(o) {
   }
   const mailShut = (conn, url) => !!o.email && o.email.shut(conn, url);
   const MAIL_SHUT = 'The user keeps their mail closed to agents (Settings › Email). Codes and links that confirm a sign-up: pyl email confirm <conn>.';
+  // The user's other Macs and phones on this Pylon, and letting one more in (they do, on a card).
+  async function devicesCmd(argv, who, ctx) {
+    const l = o.devices(), kind = (d) => (d.kind === 'phone' ? 'phone' : 'Mac');
+    if (!argv.length) return { out: l.length ? l.map((d) => `${d.name} · ${kind(d)}${d.last ? ` · last used ${new Date(d.last).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}`).join('\n') : 'No other device is connected.', code: 0 };
+    if (argv[0] !== 'connect' || argv.length > 1) return { out: AREA_HELP.devices, code: 64 };
+    if (!ctx.task) return { out: 'The user connects one in Settings › Devices.', code: 3 };
+    if (ctx.onWait) ctx.onWait('sign-in');
+    const r = await o.deviceCard(ctx.task, ctx.signal);
+    if (ctx.onResume) ctx.onResume();
+    return r.in ? { out: `Connected: ${r.in} uses this Pylon now. The user can disconnect it in Settings › Devices.`, code: 0 }
+      : r.no ? { out: 'The user didn’t connect it. Don’t ask again unless they do.', code: 2 }
+        : { out: r.end === 'old' ? 'The code ran out after 10 minutes, unused. Run it again when the user is at the laptop.' : `Not connected: ${r.end}`, code: r.end === 'old' ? 6 : 1 };
+  }
   // Signing up as the user: with their name and address, confirmed from their mail (src/email.js).
   async function emailCmd(argv, who, ctx) {
     const E = o.email, [what, name] = argv, me = () => E.me();
@@ -4880,7 +4901,7 @@ function helpAll(map, more) {
 
 // The commands at a glance, read from the helps (so the list in Settings can't fall behind them):
 // one part per area, its commands folded into one line each (pyl web <conn> open | read …).
-const AREA_TITLE = { look: 'Look', email: 'Signing up', tasks: 'Past tasks', workspaces: 'Workspaces', memo: 'Memos', ask: 'Asking you', web: 'Websites', browse: 'Any web page', run: 'Scripts', api: 'APIs', ssh: 'Servers', hooks: 'Hooks', add: 'Add and remove', vault: 'Vault', crew: 'Crew', apps: 'Apps', image: 'Images', tools: 'Tools' };
+const AREA_TITLE = { look: 'Look', email: 'Signing up', devices: 'Your devices', tasks: 'Past tasks', workspaces: 'Workspaces', memo: 'Memos', ask: 'Asking you', web: 'Websites', browse: 'Any web page', run: 'Scripts', api: 'APIs', ssh: 'Servers', hooks: 'Hooks', add: 'Add and remove', vault: 'Vault', crew: 'Crew', apps: 'Apps', image: 'Images', tools: 'Tools' };
 function formsOf(help) {
   const forms = [];
   for (const l of help.split('\n')) {

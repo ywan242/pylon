@@ -42,7 +42,7 @@ for (const k of Object.keys(AREA_HELP)) {
   if (!verbs.includes(k)) problems.push(`AREA_HELP.${k} is for a command pyl doesn't take`);
   if (!new RegExp(`^  pyl ${k}\\b`, 'm').test(HELP)) problems.push(`pyl help (the map) doesn't point at pyl ${k}`);
 }
-if (HELP.split('\n').length > 46) problems.push(`pyl help is ${HELP.split('\n').length} lines: keep the map short and put details in an area's help`);
+if (HELP.split('\n').length > 47) problems.push(`pyl help is ${HELP.split('\n').length} lines: keep the map short and put details in an area's help`);
 if (!commandList().length) problems.push('commandList() found no commands in HELP');
 
 // What Pylon itself tells agents (their instructions, the lines it adds to messages, its answers)
