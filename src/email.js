@@ -81,10 +81,11 @@ function confirmOf(msg, service) {
 }
 
 /* ---------- The sign-in, the switches and the mail ---------- */
-// o: { settings, conns, session, window, remove, wsIds, changed, open, google }
+// o: { settings, conns, session, window, remove, wsIds, changed, open, google, trace }
 function makeEmail(o) {
   const G = Object.assign({}, GOOGLE, o.google || {});
   const { settings, conns } = o, CHROME = o.chrome || C;
+  const T = o.trace || (() => {}); // each step, for pyl pylon log: hosts and counts, never who
   let state = null; // the sign-in under way: { at: 'looking' | 'waiting' | 'pick' | 'failed' | 'blocked', … }
   let turn = 0, browser = null;
   /* Google's sign-in here, as cookies: brought over only for the time of asking, until an account is
@@ -99,7 +100,9 @@ function makeEmail(o) {
     if (!on()) return { copied: 0 };
     if (!before) before = await cookies();
     settings.set('emailHalf', true); // until one is chosen or it's put back: Pylon may quit in between
-    return CHROME.copy(browser, 'google.com', o.session());
+    const st = await CHROME.copy(browser, 'google.com', o.session());
+    T('copied', st);
+    return st;
   });
   const putBack = () => { for (const w of pages) if (!w.isDestroyed()) w.destroy(); return alone(async () => {
     const was = before;
@@ -113,22 +116,28 @@ function makeEmail(o) {
   if (settings.get('emailHalf')) alone(async () => { await clear(); settings.set('emailHalf', false); });
   const pages = new Set(); // Google's pages open out of sight
   const me = () => settings.get('email') || null;
-  const put = (s) => { state = s; o.changed(); };
+  const put = (s) => { state = s; T('state', s ? s.at : 'none', (s && s.message) || ''); o.changed(); };
   const view = () => ({ me: me(), state, browser: browser ? browser.name : '', confirm: settings.get('emailConfirm'), mail: settings.get('emailMail') });
 
   // A page of Google's, opened out of sight in the user's sign-ins; what `js` finds on it, or null.
   async function onPage(url, js, ms, stop) {
-    const w = o.window();
+    const w = o.window(), where = () => { try { const u = new URL(w.webContents.getURL()); return u.host + u.pathname; } catch (e) { return 'nowhere yet'; } };
+    let off = 0; // since when it has been standing on a page that ends the wait
     pages.add(w);
     try {
-      w.webContents.loadURL(url).catch(() => {});
+      w.webContents.loadURL(url).catch((e) => T('load', e.code || e.message));
       for (const until = Date.now() + ms; Date.now() < until && !w.isDestroyed();) {
         await sleep(400);
         if (w.isDestroyed()) return null;
         const r = await Promise.race([w.webContents.executeJavaScriptInIsolatedWorld(1717, [{ code: js }]).catch(() => null), sleep(4000).then(() => null)]);
         if (r) return r;
-        if (stop && !w.webContents.isLoading() && stop(w.webContents.getURL())) return null;
+        // Google passes through its sign-in address on the way to a page, also for one who is signed in:
+        // it only counts once the page stays there.
+        if (!stop || w.webContents.isLoading() || !stop(w.webContents.getURL())) off = 0;
+        else if (!off) off = Date.now();
+        else if (Date.now() - off > 2500) { T('stopped at', where()); return null; }
       }
+      T('nothing found at', w.isDestroyed() ? 'a closed page' : where());
       return null;
     } finally { pages.delete(w); if (!w.isDestroyed()) w.destroy(); }
   }
@@ -142,6 +151,7 @@ function makeEmail(o) {
       if (!a || out.some((x) => x.address === a.address)) break;
       out.push(a);
     }
+    T('accounts here', out.length);
     return out;
   }
   function finish(a) {
@@ -172,6 +182,7 @@ function makeEmail(o) {
       if (!browser) return put({ at: 'failed', message: 'Pylon signs in to Google with Chrome, Arc, Brave or Edge. Install one of them, then try again.' });
       const over = async () => { const st = await bring(on); if (!st.copied || !on()) return false; const l = await accounts(); return on() && found(l); };
       let last = await CHROME.mark(browser, 'google.com');
+      T('with', browser.name, { cookies: last ? last.split('\n').length : 0, other: !!other });
       if (!other && last && await over()) return;
       if (!on()) return;
       put({ at: 'waiting' });
@@ -183,6 +194,7 @@ function makeEmail(o) {
         const now = await CHROME.mark(browser, 'google.com');
         if (now === last) continue;
         last = now;
+        T('browser changed');
         await sleep(1500);
         if (on() && await over()) return;
       }

@@ -3378,6 +3378,7 @@ function makeMail() {
   let fake = null;
   if (TEST_COPY && process.env.PYLON_DATA_DIR) try { fake = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'test-google.json'), 'utf8')); } catch (e) { /* the real one */ }
   EMAIL = makeEmail({
+    trace: (...a) => trace('email', ...a),
     settings, conns, session: () => session.fromPartition(PARTITION), remove: (id) => removeConn(id), wsIds: () => workspaces.list().map((w) => w.id), icon: (c) => { learnIcon(c, '').catch(() => {}); },
     changed: () => { sendPages('email', null); pushState(); for (const c of mailCards.values()) c.show(); },
     window: () => {
@@ -3400,7 +3401,8 @@ function makeMail() {
     cb({ cancel: true });
   });
 }
-const emailView = () => Object.assign(EMAIL.view(), { privacy: privacyName() });
+// where: from another Mac, the browser to finish in is on this one, and the page says so.
+const emailView = () => Object.assign(EMAIL.view(), { privacy: privacyName(), where: usedThere() ? ` on ${require('./link').deviceName()}` : '' });
 // What the sign-in's buttons do, in Settings and on the card.
 function emailDo(what, arg) {
   if (what === 'start') EMAIL.start(); else if (what === 'other') EMAIL.start(true); else if (what === 'choose') EMAIL.choose(String(arg || ''));
@@ -3424,7 +3426,7 @@ function emailCard(name, taskId, again, signal) {
     const btn = (i, label, primary) => ({ id: i, label, primary: !!primary });
     const [title, detail, buttons] = !s ? [again ? 'Sign in to your email again' : `${name} needs an account`, again ? 'Google signed Pylon out.' : `Sign in to your email once. Agents sign up for services with it, accept their terms, and can read and write your mail. This brings over every Google account in that browser, and agents can open Drive, Photos and other Google sites too.`, [btn('start', 'Sign in with Google', true), btn('self', 'I’ll sign up myself')]]
       : s.at === 'looking' ? ['Looking for your Google sign-in…', '', [btn('cancel', 'Stop')]]
-      : s.at === 'waiting' ? [`Finish signing in to Google in ${b}`, `If macOS asks about ${b}’s sign-ins, choose Always Allow.`, [btn('again', 'Open again', true), btn('cancel', 'Stop')]]
+      : s.at === 'waiting' ? [`Finish signing in to Google in ${b}${v.where}`, `If macOS asks about ${b}’s sign-ins, choose Always Allow.`, [btn('again', 'Open again', true), btn('cancel', 'Stop')]]
       : s.at === 'pick' ? ['Which email should agents use?', '', s.accounts.map((a, i) => btn('use:' + a.address, a.address, !i)).concat(btn('other', 'Another account'))]
       : s.at === 'blocked' ? [`macOS doesn’t let Pylon read ${b}’s sign-ins`, `In Full Disk Access, turn on ${v.privacy} (or add it with +), then Try again.`, [btn('privacy', 'Open Settings', true), btn('start', 'Try again'), btn('self', 'I’ll sign up myself')]]
       : ['Couldn’t sign in to Google', s.message, [btn('start', 'Try again', true), btn('self', 'I’ll sign up myself')]];
