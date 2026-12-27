@@ -9187,6 +9187,8 @@ function signOutOf(c) {
     const origins = new Set([...hosts].filter(Boolean).map((h) => 'https://' + h));
     try { origins.add(new URL(c.url).origin); } catch (e) { /* none */ }
     for (const o of origins) await ses.clearStorageData({ origin: o }).catch(() => {});
+    // A page of it still open would go on showing what it did, signed in.
+    for (const x of allTabs()) if (!x.partition || x.partition === PARTITION) if (!x.wc.isDestroyed() && /^https?:/.test(x.wc.getURL()) && at(x.wc.getURL()) === site) x.wc.reload();
   }).catch((e) => console.error('Signing out of', site, e.message));
 }
 // Removing a connection (from its page, or an agent's pyl remove the user approved): its sign-in, token
