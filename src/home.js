@@ -116,6 +116,7 @@ class Home extends EventEmitter {
     l.handle('get', using((a) => this.get(a)));
     l.handle('drafts', using((a) => { seat.drafts(a.drafts); return true; }));
     l.handle('css', using(() => this.o.css()));
+    l.handle('report', () => this.o.report(d.name)); // (with no window of it open there, too)
     l.handle('put', using((a) => this.put(a)));
     l.on('event', (name, a) => { if (seat.on) seat.screen.run(() => this.got(seat, name, a || {})); });
     l.on('open', () => {

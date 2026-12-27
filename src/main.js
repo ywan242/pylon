@@ -58,10 +58,11 @@ let improve = null; // src/improve.js: how an agent of a workspace that changes 
 let improveOpts = null; // what it was made with: an agent that changes Pylon gets one of its own the same way
 // What went wrong in Pylon lately (the errors it printed): pyl pylon errors.
 const RECENT_ERRORS = [];
+const REPORT = require('./report'), LOG = new REPORT.Log(), STARTED = Date.now(); // the same, in a file; and the report on it for a connected Mac
 {
   const orig = console.error.bind(console);
   console.error = (...a) => {
-    try { RECENT_ERRORS.push(`${new Date().toISOString().slice(5, 19).replace('T', ' ')}  ${a.map((x) => (x && x.stack) || (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')}`.slice(0, 3000)); if (RECENT_ERRORS.length > 300) RECENT_ERRORS.shift(); } catch (e) { /* */ }
+    try { RECENT_ERRORS.push(`${new Date().toISOString().slice(5, 19).replace('T', ' ')}  ${a.map((x) => (x && x.stack) || (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')}`.slice(0, 3000)); LOG.add('error', RECENT_ERRORS[RECENT_ERRORS.length - 1].slice(16)); if (RECENT_ERRORS.length > 300) RECENT_ERRORS.shift(); } catch (e) { /* */ }
     orig(...a);
   };
 }
@@ -69,7 +70,7 @@ const RECENT_ERRORS = [];
 // Chrome, waiting for a sign-in): pyl pylon log. Never a value: names, hosts, counts, addresses.
 const TRACE = [];
 function trace(what, ...a) {
-  try { TRACE.push(`${new Date().toISOString().slice(5, 19).replace('T', ' ')}  [${what}] ${a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')}`.slice(0, 2000)); if (TRACE.length > 500) TRACE.shift(); } catch (e) { /* */ }
+  try { TRACE.push(`${new Date().toISOString().slice(5, 19).replace('T', ' ')}  [${what}] ${a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')}`.slice(0, 2000)); LOG.add('did', TRACE[TRACE.length - 1].slice(16)); if (TRACE.length > 500) TRACE.shift(); } catch (e) { /* */ }
 }
 const { Asks } = require('./asks');
 const { setupApps } = require('./apps-main');
@@ -162,6 +163,12 @@ const inFront = () => (usedThere() ? usedThere().focused && usedThere().link.isO
 function bringUp() { if (usedThere()) return; if (devices && devices.there) { devices.showHere().catch((e) => console.error('Devices:', e.message)); return; } win.show(); win.focus(); }
 
 const file = (name) => path.join(app.getPath('userData'), name);
+try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); LOG.open(file('pylon.log')); trace('start', app.getVersion(), process.getSystemVersion()); } catch (e) { /* without the file */ }
+// What would only have gone to a terminal: in the log too. (The monitor changes nothing about what happens next.)
+process.on('uncaughtExceptionMonitor', (e) => LOG.add('crash', (e && e.stack) || String(e)));
+process.on('unhandledRejection', (e) => console.error('Unhandled:', (e && e.stack) || String(e)));
+for (const ev of ['render-process-gone', 'child-process-gone']) app.on(ev, (...a) => { const d = a[a.length - 1] || {}; if (d.reason !== 'clean-exit') trace(ev, { type: d.type || 'page', name: d.name || '', reason: d.reason, code: d.exitCode }); });
+app.on('will-quit', () => trace('quit'));
 function readJson(name, fallback) { return KEEP.readJson(file(name), fallback); }
 function writeJson(name, value) {
   fs.mkdirSync(app.getPath('userData'), { recursive: true });
@@ -5318,6 +5325,9 @@ const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, by an agent of a
   pyl pylon state                            the status of everything
   pyl pylon errors [--n 80]                  what Pylon printed as errors lately
   pyl pylon log [--n 120] [--grep <words>]   what Pylon did lately, step by step (sign-ins, Chrome)
+  pyl pylon report [<Mac>]                   why things go wrong on a connected Mac (pyl devices names them): its version,
+                                             agents and tools, what failed in its tasks, crashes, its log; without a
+                                             name, this one's. It needs Pylon open there. Long: > <file>, then search it
   pyl pylon sync                             bring your copy up to date with the Pylon in use
   pyl pylon test start [--fresh] | restart | stop | pages | logs [--n 80]
   pyl pylon test shot <page> | window [--js "<js>"] [--width 1200 --height 820]
@@ -5336,7 +5346,15 @@ const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, by an agent of a
   pyl pylon update "<what it changes>"       ask the user to put it in (and on GitHub); Pylon reopens
   pyl pylon versions                         the latest changes in the Pylon in use
   pyl pylon undo <id>                        take one back (asks the user)`;
-function pylonState(im) {
+// What a connected Mac asks for (pyl pylon report): never without it showing here.
+async function pylonReport(who) {
+  if (who) { trace('report', `read by ${who}`); toast(`${who} read this Pylon’s log`); }
+  return REPORT.report({ log: LOG, version: `${app.getVersion()}${improve && improve.available() ? ' (from its source)' : ''}`, started: STARTED, state: () => pylonState(null, true), tasks: () => conns.tasks,
+    env: async () => (await findClaude().catch(() => null) || {}).env || process.env,
+    agents: async () => { const s = await agentStatus(), o = {}; for (const k of ['claude', 'codex', 'antigravity']) { const a = s[k] || {}; o[k] = { found: a.found, version: a.version, path: a.path, signedIn: !!(a.auth && a.auth.signedIn) }; } return o; } });
+}
+// bare: for another Mac, without what tasks are called (it comes from what the user wrote).
+function pylonState(im, bare) {
   const out = [];
   const head = (h) => out.push('', h);
   out.push(`Pylon ${app.getVersion()} · ${improve && improve.available() ? 'run from ' + improve.root.replace(os.homedir(), '~') : 'packaged'} · agent: ${settings.get('agent')} · approval: ${settings.get('mode')}`);
@@ -5353,7 +5371,7 @@ function pylonState(im) {
   for (const t of conns.tasks) by[t.status] = (by[t.status] || 0) + 1;
   out.push('  ' + Object.entries(by).map(([k, v]) => `${v} ${k}`).join(', '));
   for (const t of conns.tasks.filter((x) => ['running', 'needs', 'failed'].includes(x.status)).sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 20))
-    out.push(`  ${t.id}  ${t.status.padEnd(8)} ${(t.name || String(t.prompt || '').split('\n')[0]).slice(0, 70)}${t.error ? '  — ' + String(t.error).split('\n')[0].slice(0, 120) : ''}`);
+    out.push(`  ${t.id}  ${t.status.padEnd(8)} ${bare ? t.agent : (t.name || String(t.prompt || '').split('\n')[0]).slice(0, 70)}${t.error ? '  — ' + String(t.error).split('\n')[0].slice(0, 120) : ''}`);
   const w = conns.list().filter((c) => c.state === 'needs');
   if (w.length) { head('Needs the user:'); for (const c of w) out.push(`  ${c.name}: ${c.stateNote || 'needs you'}`); }
   head(`Errors lately: ${RECENT_ERRORS.length} (pyl pylon errors)`);
@@ -5408,6 +5426,7 @@ async function pylonCmd(argv, who, ctx) {
     if (sub === 'state' || sub === 'status') return { out: pylonState(im), code: 0 };
     if (sub === 'errors') return { out: RECENT_ERRORS.slice(-(Number(flag('n')) || 80)).join('\n') || 'No errors since Pylon started.', code: 0 };
     if (sub === 'log') { const g = flag('grep'); return { out: TRACE.filter((l) => !g || l.toLowerCase().includes(String(g).toLowerCase())).slice(-(Number(flag('n')) || 120)).join('\n') || 'Nothing traced since Pylon started.', code: 0 }; }
+    if (sub === 'report') { const to = words([]); return { out: to ? await devices.report(to) : await pylonReport(''), code: 0 }; }
     if (sub === 'sync') return await im.sync();
     if (sub === 'versions') return { out: await im.versions(), code: 0 };
     if (sub === 'update') return await im.update(words([]), ctx, who);
@@ -10339,6 +10358,7 @@ const viewsInOrder = () => viewsIn(shownWin().contentView, 0, 0);
 async function testCommand(cmd, arg) {
   // Pylon held up for a while, as by heavy work: what the window does meanwhile (its menus, a click).
   if (cmd === 'test-log') return TRACE.filter((l) => !arg || l.includes(String(arg))).slice(-60); // what pyl pylon log shows of the Pylon in use
+  if (cmd === 'test-report') return arg ? devices.report(String(arg)) : pylonReport(''); // as pyl pylon report does
   if (cmd === 'test-hold') { const until = Date.now() + Math.min(5000, Number(arg) || 1000); while (Date.now() < until); return true; }
   if (cmd === 'test-fake-ai') {
     // Shown as signed out: {claude: false, codex: false, antigravity: false}; null shows them as they are.
@@ -11162,7 +11182,7 @@ function makeDevices() {
       touched: () => { touchedAt = Date.now(); touched(); },
       focused: (on) => { if (on) { giveKeys(tabs.active); seenTask(); shelfStale('', 'shown'); } },
       open: (url, wc) => { const t = tabs.all().find((x) => x.wc === wc); if (/^(https?|browser|app):/.test(url)) tabs.open(url, t ? { after: t, opener: t } : {}); },
-      say: (text) => toast(text),
+      say: (text) => toast(text), report: (name) => pylonReport(name),
       // Back, on the page that stands for a website: the panel closes; a tab of its own closes.
       webBack: (wc) => { const a = tabs.active, t = tabs.all().find((x) => x.wc === wc); if (t && a === t) closeTab(t.id); else if (a && isTask(a)) a.wc.send('page:pane', { act: 'hide' }); },
       pageFor: async (url) => {
@@ -11648,7 +11668,7 @@ async function start() {
     conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
-    usable, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
+    usable, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
     buildsPylon: (t) => buildsPylon(t), reachGone, pylonAgent,
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
     // Each command uses its workspace's apps (its task's, else the one shown). What it opens is

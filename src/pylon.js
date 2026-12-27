@@ -4913,7 +4913,8 @@ function makePylon(o) {
   // The user's other Macs and phones on this Pylon, and letting one more in (they do, on a card).
   async function devicesCmd(argv, who, ctx) {
     const l = o.devices(), kind = (d) => (d.kind === 'phone' ? 'phone' : 'Mac');
-    if (!argv.length) return { out: l.length ? l.map((d) => `${d.name} · ${kind(d)}${d.last ? ` · last used ${new Date(d.last).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}`).join('\n') : 'No other device is connected.', code: 0 };
+    const homes = o.homes ? o.homes() : [];
+    if (!argv.length) return { out: (l.length ? l.map((d) => `${d.name} · ${kind(d)}${d.last ? ` · last used ${new Date(d.last).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}`).join('\n') : 'No other device is connected.') + (homes.length ? `\nThis Mac can open the Pylon on: ${homes.map((h) => h.name).join(', ')}` : ''), code: 0 };
     if (argv[0] !== 'connect' || argv.length > 1) return { out: AREA_HELP.devices, code: 64 };
     if (!ctx.task) return { out: 'The user connects one in Settings › Devices.', code: 3 };
     if (ctx.onWait) ctx.onWait('sign-in');

@@ -6,7 +6,7 @@ const { EventEmitter } = require('events');
 const crypto = require('crypto');
 const fs = require('fs');
 const KEEP = require('./keep');
-const { Offer, join, LinkOffer, joinLink, makeLink, parseConnect, deviceName } = require('./link');
+const { Offer, join, LinkOffer, joinLink, makeLink, parseConnect, deviceName, Link } = require('./link');
 const { Home } = require('./home');
 const { There } = require('./there');
 const { Phones } = require('./phone');
@@ -249,6 +249,27 @@ class Devices extends EventEmitter {
     await this.close();
     win.setBounds(b); win.show(); win.focus();
     this.o.changed();
+  }
+  // What that Mac's Pylon says about itself (report.js): over the window's connection when it's shown here, else one
+  // made for this. name: as in its list, or part of it.
+  async report(name) {
+    const k = String(name).toLowerCase(), l = this.data.homes, h = l.find((x) => x.id === name || x.name.toLowerCase() === k) || l.find((x) => x.name.toLowerCase().includes(k));
+    if (!h) throw new Error(`No connected Pylon “${name}”. ${l.length ? `This Mac can open: ${l.map((x) => x.name).join(', ')}.` : 'This Mac isn’t connected to another Pylon: + › Connect a device.'}${this.data.devices.some((d) => d.name.toLowerCase().includes(k)) ? ' That one uses this Pylon, not the other way round: to read its own log, connect this Mac to it.' : ''}`);
+    const own = this.there && this.there.home.id === h.id ? this.there.link : null, link = own || new Link(Object.assign({ home: false }, h)).start();
+    try {
+      let gone = false;
+      const off = () => { gone = true; };
+      link.on('gone', off);
+      for (let i = 0; i < 100 && !link.isOpen && !gone; i++) await new Promise((r) => setTimeout(r, 250));
+      link.off('gone', off);
+      if (gone) throw new Error(`${h.name} no longer lets this Mac in. Connect it again: + › Connect a device.`);
+      if (!link.isOpen) throw new Error(`${h.name} doesn't answer: Pylon isn't open there, the Mac sleeps, or it's offline. Last reached ${h.last ? new Date(h.last).toLocaleString() : 'never'}.`);
+      const r = await Promise.race([link.call('report', {}), new Promise((x, no) => setTimeout(() => no(new Error(`${h.name} took over 90 seconds.`)), 90000))]);
+      return `The Pylon on ${h.name}:\n\n${r}`;
+    } catch (e) {
+      if (/^Unknown: report/.test(e.message)) throw new Error(`The Pylon on ${h.name} is too old for this: it needs 0.1.19 or later. It updates itself when it's opened again, or with the install command.`);
+      throw e;
+    } finally { if (!own) link.end(); }
   }
   async close() { const T = this.there; this.there = null; if (!T) return; T.win.hide(); await T.end(); nativeTheme.themeSource = this.o.settings.get('theme'); }
   // The row at the bottom of the side panel: which Pylon is shown.

@@ -42,3 +42,12 @@ Worth knowing when you change something:
 - To test: one test copy can connect to itself. Run `relay/server.js`, set it as the relay in
   Settings, show a code, and `api.invoke('device-join', code)` in the same window. A link: open it in a
   tab; the window says it's for another Mac, so `DV.fault = ''; dvDraw()` there, then Connect.
+
+## Finding out why things go wrong on another Mac
+
+`pyl pylon report "<Mac>"` (an agent of a workspace that changes Pylon) asks a Pylon this Mac can open what's
+the matter there: `src/report.js` gathers it on that Mac (its version, macOS, the agents' programs and whether
+they're signed in, missing tools, what failed in its tasks, crash reports, its log) and it comes over the sealed
+link, `report`, whether or not its window is open here. That Pylon shows who read it. What people wrote isn't in
+it; keys, passwords and what addresses carry after ? are taken out (`clean`). Pylon must be open there, 0.1.19 or
+later. The log is `pylon.log` in Pylon's data, over restarts, 2 MB at most.
