@@ -177,9 +177,8 @@ function emailRow() {
   const line = (t, d, r) => `<div class="row"><span class="gmark">${GOOGLE}</span><div class="l"><div class="t">${esc(t)}</div>${d ? `<div class="d">${esc(d)}</div>` : ''}</div><div class="r">${r}</div></div>`;
   if (!E) return line('Your email', '', '');
   if (s && s.at === 'looking') return line('Your email', '', '<span class="st">Checking…</span>' + does('Stop', 'cancel'));
-  if (s && s.at === 'waiting') return line(`Finish signing in in ${b}`, `If macOS asks about ${b}’s sign-ins, choose Always Allow.`, does('Open again', 'again') + does('Stop', 'cancel'));
+  if (s && s.at === 'waiting') return line(`Finish signing in in ${b}`, E.fresh ? `In the new ${b} window. It closes once you’re in.` : `If macOS asks about ${b}’s sign-ins, choose Always Allow.`, does('Open again', 'again') + does('Stop', 'cancel'));
   if (s && s.at === 'pick') return line('Which email should agents use?', '', does('Another account', 'other')) + s.accounts.map((a) => row(esc(a.address), esc(a.name), does('Use', 'choose', a.address))).join('');
-  if (s && s.at === 'blocked') return line(`macOS doesn’t let Pylon read ${b}’s sign-ins`, `In Full Disk Access, turn on ${E.privacy} (or add it with +), then Try again.`, does('Open Settings', 'privacy') + does('Try again', 'start'));
   if (s && s.at === 'failed') return line('Couldn’t sign in to Google', s.message, does('Try again', 'start'));
   if (!E.me) return line('Your email', '', does('Sign in with Google', 'start'));
   return line(E.me.name || E.me.address, E.me.name ? `${E.me.address}. Agents fill in sign-up forms with both.` : 'Agents fill in sign-up forms with it.', does('Sign out', 'signout'));

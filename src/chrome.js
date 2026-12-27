@@ -6,7 +6,14 @@
 //
 // Chrome keeps cookies in a SQLite file, their values encrypted with a key in the login Keychain
 // ("Chrome Safe Storage"). Reading that key is the user's choice: macOS asks them the first time.
-const { execFile } = require('child_process');
+//
+// Newer macOS (27) keeps other apps out of Chrome's folder. Then the user signs in in a window of the
+// same browser that Pylon opens with a folder of its own (fresh()): macOS lets Pylon read that one.
+// It knows none of the user's sign-ins, and is closed and deleted once the sign-in is over.
+//
+// Newer Chrome (159) locks its cookies in a way of its own ("v11"). Those the browser itself hands
+// over: started out of sight on a copy of them (askBrowser), for a second or two.
+const { execFile, spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
@@ -50,7 +57,49 @@ function profileDir(b) {
   return fs.existsSync(p) ? p : path.join(b.dir, 'Default');
 }
 
-function open(b, url) { return run('/usr/bin/open', ['-a', appPath(b) || b.app, url]); }
+/* A window of the browser with a folder of its own, for one sign-in. It uses no Keychain, so
+   macOS asks nothing; the folder is only the user's to read. */
+let freshRoot = path.join(os.tmpdir(), 'pylon-sign-in');
+const freshOnes = new Set();
+// Where those folders go. What a Pylon that ended badly left there is deleted.
+function keepIn(dir) { freshRoot = dir; fs.rmSync(dir, { recursive: true, force: true }); }
+function fresh(b) {
+  // Arc has no window with a folder of its own: another browser here, when there is one.
+  const own = b.id === 'arc' ? installed().find((x) => x.id !== 'arc') || b : b;
+  fs.mkdirSync(freshRoot, { recursive: true, mode: 0o700 });
+  const f = Object.assign({}, own, { id: own.id + '-fresh', fresh: true, dir: fs.mkdtempSync(path.join(freshRoot, own.id + '-')), kids: new Set(), gone: false });
+  freshOnes.add(f);
+  return f;
+}
+function openFresh(b, url) {
+  if (b.gone) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    // With one open already, this only shows it the page, and ends.
+    const p = spawn(path.join(appPath(b), 'Contents', 'MacOS', b.app), [`--user-data-dir=${b.dir}`, '--use-mock-keychain', '--no-first-run', '--no-default-browser-check', '--new-window', url], { stdio: 'ignore' });
+    b.kids.add(p);
+    p.once('exit', () => b.kids.delete(p));
+    p.once('error', (e) => { b.kids.delete(p); reject(new Error(`${b.name} didn’t open: ${e.message}`)); });
+    p.once('spawn', resolve);
+  });
+}
+// The sign-in is over: its window closes, and its folder goes once it has.
+function done(b) {
+  if (!b || !b.fresh || b.gone) return;
+  b.gone = true; freshOnes.delete(b);
+  const rid = () => { try { fs.rmSync(b.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { /* deleted when Pylon next starts */ } };
+  const kids = [...b.kids];
+  if (!kids.length) return rid();
+  let left = kids.length;
+  for (const p of kids) {
+    const t = setTimeout(() => p.kill('SIGKILL'), 5000);
+    p.once('exit', () => { clearTimeout(t); if (!--left) rid(); });
+    p.kill('SIGTERM');
+  }
+}
+// Pylon quits: none stays open. (Their folders go when it next starts.)
+function doneAll() { for (const b of [...freshOnes]) { done(b); for (const p of b.kids) p.kill('SIGKILL'); } }
+
+function open(b, url) { return b.fresh ? openFresh(b, url) : run('/usr/bin/open', ['-a', appPath(b) || b.app, url]); }
 
 // The site: its registrable part (notion.so, app.example.co.uk → example.co.uk), letters only.
 function siteOf(host) {
@@ -98,7 +147,7 @@ async function mark(b, site) {
 const keys = new Map(); // browser id → key, for as long as Pylon runs
 async function key(b) {
   if (keys.has(b.id)) return keys.get(b.id);
-  const r = await run('/usr/bin/security', ['find-generic-password', '-w', '-s', b.keychain], { timeout: 120000 });
+  const r = b.fresh ? { ok: true, out: 'mock_password' } : await run('/usr/bin/security', ['find-generic-password', '-w', '-s', b.keychain], { timeout: 120000 });
   if (!r.ok || !r.out.trim()) throw new Error(`Pylon couldn’t read ${b.name}’s sign-ins: macOS didn’t allow it.`);
   const k = crypto.pbkdf2Sync(r.out.trim(), 'saltysalt', 1003, 16, 'sha1');
   keys.set(b.id, k);
@@ -117,14 +166,59 @@ const SAME = { 0: 'no_restriction', 1: 'lax', 2: 'strict' };
 // Chrome's time: microseconds since 1601. Electron's: seconds since 1970.
 const unix = (t) => (t ? t / 1e6 - 11644473600 : 0);
 
+// The site's cookies as the browser itself reads them, from a copy of its file: rows as rows() gives,
+// with their values open. Asked over a pipe, which nothing else on the Mac can listen to.
+async function askBrowser(b, site) {
+  site = siteOf(site);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-ck-')), from = profileDir(b), to = path.join(dir, 'Default');
+  let p = null, timer = null;
+  try {
+    fs.mkdirSync(to);
+    for (const ext of ['', '-wal', '-journal']) if (fs.existsSync(path.join(from, 'Cookies' + ext))) fs.copyFileSync(path.join(from, 'Cookies' + ext), path.join(to, 'Cookies' + ext));
+    try { fs.copyFileSync(path.join(b.dir, 'Local State'), path.join(dir, 'Local State')); } catch (e) { /* it makes one */ }
+    // Only this site's. Those that last until the browser closes it would drop as it starts: they get
+    // an end, to be told apart by after.
+    const far = (Math.floor(Date.now() / 1000) + 11644473600 + 86400) * 1e6 + 424242;
+    const cut = await run('/usr/bin/sqlite3', [path.join(to, 'Cookies'), `DELETE FROM cookies WHERE NOT (host_key = '${site}' OR host_key LIKE '%.${site}'); UPDATE cookies SET is_persistent = 1, has_expires = 1, expires_utc = ${far} WHERE is_persistent = 0 OR has_expires = 0;`]);
+    if (!cut.ok) throw new Error(`Couldn’t read ${b.name}’s sign-ins: ${cut.err.trim().slice(0, 200)}`);
+    p = spawn(path.join(appPath(b), 'Contents', 'MacOS', b.app), ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', ...(b.fresh ? ['--use-mock-keychain'] : []), 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+    const list = await new Promise((resolve, reject) => {
+      const no = (why) => reject(new Error(`${b.name} didn’t hand its sign-in over${why ? ': ' + why : '.'}`));
+      timer = setTimeout(() => no('it took too long'), 30000);
+      p.once('error', (e) => no(e.message));
+      p.once('exit', () => no('it closed'));
+      p.stdio[3].on('error', () => {});
+      let got = Buffer.alloc(0);
+      p.stdio[4].on('data', (d) => {
+        got = Buffer.concat([got, d]);
+        for (let z; (z = got.indexOf(0)) >= 0;) {
+          let m = null;
+          try { m = JSON.parse(got.slice(0, z).toString('utf8')); } catch (e) { /* not for us */ }
+          got = got.slice(z + 1);
+          if (m && m.id === 1) { if (m.error) no(m.error.message); else resolve(m.result.cookies); }
+        }
+      });
+      p.stdio[3].write(JSON.stringify({ id: 1, method: 'Storage.getCookies' }) + '\0');
+    });
+    const end = unix(far);
+    return list.filter((c) => { const h = c.domain.replace(/^\./, ''); return h === site || h.endsWith('.' + site); })
+      .map((c) => ({ host: c.domain, name: c.name, path: c.path, expires: c.session || Math.abs(c.expires - end) < 0.001 ? 0 : (c.expires + 11644473600) * 1e6, secure: c.secure, httpOnly: c.httpOnly, sameSite: { None: 0, Lax: 1, Strict: 2 }[c.sameSite], enc: '', value: c.value }));
+  } finally {
+    clearTimeout(timer);
+    if (p && p.pid && p.exitCode === null && !p.signalCode) await new Promise((r) => { p.once('exit', r); p.kill('SIGKILL'); setTimeout(r, 3000); });
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { /* the Mac clears it */ }
+  }
+}
+
 // Copies the site's cookies into an Electron session. Returns what happened, for the sign-in's
 // trace: how many rows, copied, ended, undecryptable or refused (names and hosts, never values).
 async function copy(b, site, ses) {
   const st = { rows: 0, copied: 0, expired: 0, badDecrypt: 0, refused: [], hosts: {}, version: 0, keyMs: 0 };
-  const { rows: list, version } = await rows(b, site);
+  let { rows: list, version } = await rows(b, site);
   st.rows = list.length; st.version = version;
   if (!list.length) return st;
   const t0 = Date.now();
+  if (list.some((x) => x.enc && !x.enc.startsWith('763130'))) { list = await askBrowser(b, site); st.asked = list.length; } // not "v10"
   const k = list.some((x) => x.enc) ? await key(b) : null;
   st.keyMs = Date.now() - t0;
   let n = 0;
@@ -147,10 +241,4 @@ async function copy(b, site, ses) {
   return st;
 }
 
-// Whether macOS lets Pylon read the browser's sign-ins (Full Disk Access, on newer macOS).
-function readable(b) {
-  const f = path.join(profileDir(b), 'Cookies');
-  try { fs.closeSync(fs.openSync(f, 'r')); return true; } catch (e) { return !(e.code === 'EPERM' || e.code === 'EACCES'); }
-}
-
-module.exports = { pick, installed, open, mark, copy, siteOf, decrypt, readable, BROWSERS };
+module.exports = { pick, installed, open, fresh, done, doneAll, keepIn, mark, copy, siteOf, decrypt, BROWSERS };
