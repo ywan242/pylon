@@ -95,11 +95,11 @@ function makeEmail(o) {
   const cookies = async () => (await o.session().cookies.get({})).filter((c) => isGoogle(c.domain));
   const addr = (c) => `http${c.secure ? 's' : ''}://${c.domain.replace(/^\./, '')}${c.path || '/'}`;
   async function clear() { for (const c of await cookies()) await o.session().cookies.remove(addr(c), c.name).catch(() => {}); }
-  const bring = (on) => alone(async () => {
+  const bring = (b, on) => alone(async () => {
     if (!on()) return { copied: 0 };
     if (!before) before = await cookies();
     settings.set('emailHalf', true); // until one is chosen or it's put back: Pylon may quit in between
-    const b = browser, st = await CHROME.copy(b, 'google.com', o.session());
+    const st = await CHROME.copy(b, 'google.com', o.session(), on);
     if (o.trace) o.trace('copied', { fresh: !!b.fresh, rows: st.rows, asked: st.asked, copied: st.copied, badDecrypt: st.badDecrypt, refused: (st.refused || []).length, ms: st.keyMs });
     return st;
   });
@@ -176,7 +176,7 @@ function makeEmail(o) {
       if (!on()) return;
       browser = await CHROME.pick(true);
       if (!browser) return put({ at: 'failed', message: 'Pylon signs in to Google with Chrome, Arc, Brave or Edge. Install one of them, then try again.' });
-      const over = async () => { const st = await bring(on); if (!st.copied || !on()) return false; const l = await accounts(); return on() && found(l); };
+      const over = async () => { const st = await bring(browser, on); if (!st.copied || !on()) return false; const l = await accounts(); return on() && found(l); };
       // macOS keeps Pylon out of the browser's own sign-ins: a window of its own to sign in in.
       let last = '';
       try { last = await CHROME.mark(browser, 'google.com'); } catch (e) { if (!e.blocked) throw e; if (!on()) return; browser = CHROME.fresh(browser); }
@@ -206,8 +206,8 @@ function makeEmail(o) {
     const has = async () => on() && (await accounts()).some((x) => me() && x.address === me().address) && on();
     try {
       if (await has()) return true;
-      browser = await CHROME.pick(true);
-      if (!browser || !on() || !(await bring(on)).copied) return false;
+      const b = await CHROME.pick(true); // its own: a sign-in the user starts meanwhile has `browser`
+      if (!b || !on() || !(await bring(b, on)).copied) return false;
       if (await has()) { await alone(() => { if (on()) { before = null; settings.set('emailHalf', false); } }); return true; }
     } catch (e) { /* as not signed in */ }
     if (on()) await putBack();

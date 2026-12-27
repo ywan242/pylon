@@ -3487,10 +3487,10 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
   const bringOver = async (why) => {
     T('bring over', why || '', { from: browser.name, site: site() });
     let st;
-    try { st = await CHROME.copy(browser, site(), tab.wc.session); } catch (e) { T('bring over failed', e.message); throw e; }
+    try { st = await CHROME.copy(browser, site(), tab.wc.session, () => open); } catch (e) { T('bring over failed', e.message); throw e; }
     T('copied', st);
     const n = st.copied;
-    if (n && !tab.wc.isDestroyed()) {
+    if (n && open && !tab.wc.isDestroyed()) {
       const go = after();
       T('load', go.split('?')[0]);
       await tab.wc.loadURL(go).catch((e) => T('load failed', e.message));
@@ -3514,9 +3514,9 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want }) {
         await sleep(2500);
         const now = await CHROME.mark(browser, site());
         if (!open) break;
-        if (now !== last) { T('chrome changed', { cookies: now ? now.split('\n').length : 0 }); last = now; await sleep(1500); await bringOver('chrome changed'); }
+        if (now !== last) { T('chrome changed', { cookies: now ? now.split('\n').length : 0 }); last = now; await sleep(1500); if (open) await bringOver('chrome changed'); }
       }
-    } catch (e) { T('with chrome failed', e.message); if (open) { chrome = { state: 'failed', message: e.message }; show(); } }
+    } catch (e) { T('with chrome failed', e.message); if (open) { chrome = { state: 'failed', message: e.message }; const old = id; show(); answer(old, 'refresh'); } }
   };
   // The site sent the sign-in to a page that refuses Pylon: remembered, and Chrome comes first.
   const refused = () => {

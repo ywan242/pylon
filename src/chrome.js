@@ -64,8 +64,9 @@ const freshOnes = new Set();
 // Where those folders go. What a Pylon that ended badly left there is deleted.
 function keepIn(dir) { freshRoot = dir; fs.rmSync(dir, { recursive: true, force: true }); }
 function fresh(b) {
-  // Arc has no window with a folder of its own: another browser here, when there is one.
-  const own = b.id === 'arc' ? installed().find((x) => x.id !== 'arc') || b : b;
+  // Arc has no window with a folder of its own: another browser here.
+  const own = b.id === 'arc' ? installed().find((x) => x.id !== 'arc') : b;
+  if (!own) throw new Error('macOS doesn’t let Pylon read Arc’s sign-ins. Install Chrome, Brave or Edge to sign in with, then try again.');
   fs.mkdirSync(freshRoot, { recursive: true, mode: 0o700 });
   const f = Object.assign({}, own, { id: own.id + '-fresh', fresh: true, dir: fs.mkdtempSync(path.join(freshRoot, own.id + '-')), kids: new Set(), gone: false });
   freshOnes.add(f);
@@ -212,7 +213,8 @@ async function askBrowser(b, site) {
 
 // Copies the site's cookies into an Electron session. Returns what happened, for the sign-in's
 // trace: how many rows, copied, ended, undecryptable or refused (names and hosts, never values).
-async function copy(b, site, ses) {
+// on: still wanted? Asked last before the first is set: stopped by then, none is.
+async function copy(b, site, ses, on) {
   const st = { rows: 0, copied: 0, expired: 0, badDecrypt: 0, refused: [], hosts: {}, version: 0, keyMs: 0 };
   let { rows: list, version } = await rows(b, site);
   st.rows = list.length; st.version = version;
@@ -221,6 +223,7 @@ async function copy(b, site, ses) {
   if (list.some((x) => x.enc && !x.enc.startsWith('763130'))) { list = await askBrowser(b, site); st.asked = list.length; } // not "v10"
   const k = list.some((x) => x.enc) ? await key(b) : null;
   st.keyMs = Date.now() - t0;
+  if (on && !on()) { st.stopped = true; return st; }
   let n = 0;
   for (const x of list) {
     let value = x.value;
