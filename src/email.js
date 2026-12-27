@@ -98,6 +98,7 @@ function makeEmail(o) {
   const bring = (on) => alone(async () => {
     if (!on()) return { copied: 0 };
     if (!before) before = await cookies();
+    settings.set('emailHalf', true); // until one is chosen or it's put back: Pylon may quit in between
     return CHROME.copy(browser, 'google.com', o.session());
   });
   const putBack = () => { for (const w of pages) if (!w.isDestroyed()) w.destroy(); return alone(async () => {
@@ -105,8 +106,11 @@ function makeEmail(o) {
     before = null;
     if (!was) return;
     await clear();
+    settings.set('emailHalf', false);
     for (const c of was) await o.session().cookies.set(Object.assign({ url: addr(c), name: c.name, value: c.value, path: c.path, secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite }, c.hostOnly ? {} : { domain: c.domain }, c.expirationDate ? { expirationDate: c.expirationDate } : {})).catch(() => {});
   }); };
+  // Pylon quit while an account was being chosen: what was there before is gone with it, so all of it goes.
+  if (settings.get('emailHalf')) alone(async () => { await clear(); settings.set('emailHalf', false); });
   const pages = new Set(); // Google's pages open out of sight
   const me = () => settings.get('email') || null;
   const put = (s) => { state = s; o.changed(); };
@@ -142,7 +146,7 @@ function makeEmail(o) {
   }
   function finish(a) {
     turn++;
-    alone(() => { before = null; }); // chosen: this sign-in stays
+    alone(() => { before = null; settings.set('emailHalf', false); }); // chosen: this sign-in stays
     settings.set('email', { name: a.name, address: a.address, at: Date.now() });
     settings.set('emailWas', '');
     mail();
@@ -196,7 +200,7 @@ function makeEmail(o) {
       if (await has()) return true;
       browser = await CHROME.pick(true);
       if (!browser || !on() || !(await bring(on)).copied) return false;
-      if (await has()) { await alone(() => { if (on()) before = null; }); return true; }
+      if (await has()) { await alone(() => { if (on()) { before = null; settings.set('emailHalf', false); } }); return true; }
     } catch (e) { /* as not signed in */ }
     if (on()) await putBack();
     return false;
@@ -212,7 +216,7 @@ function makeEmail(o) {
     settings.set('email', null);
     put(null);
     for (const w of pages) if (!w.isDestroyed()) w.destroy();
-    await alone(async () => { before = null; await clear(); });
+    await alone(async () => { before = null; await clear(); settings.set('emailHalf', false); });
   }
 
   // Agents can work with the mail: its Gmail connection, in every workspace. Off, it goes from
@@ -245,8 +249,8 @@ function makeEmail(o) {
   }
   // Agents kept out of the mail here: the switch is off, or no account is chosen yet. A Gmail
   // connection of the user's own stays theirs to use.
-  const barred = () => (me() ? !settings.get('emailMail') : !!state);
-  const shut = (conn, url) => isMail(url) && barred() && !(conn && conn.id !== settings.get('emailConn') && isMail(conn.url));
+  const barred = () => !settings.get('emailMail') || !!settings.get('emailHalf') || (!me() && !!state);
+  const shut = (conn, url) => isMail(url) && barred() && !(conn && conn.partition) && !(conn && conn.id !== settings.get('emailConn') && isMail(conn.url));
   function unmail(a) {
     const c = gmail();
     if (!c) return;

@@ -3290,7 +3290,9 @@ async function webTabOf(conn) {
   const shut = (x) => !!EMAIL && EMAIL.shut(conn, x.url || '');
   let t = tabs.all().find((x) => x.conn === conn.id && x.agentTab && !x.wc.isDestroyed());
   if (t && !shut(t)) return t;
-  if (t) letGo(t);
+  // The user has it before them: theirs. Else it goes back to the connection's own page.
+  if (t && (t.mgr.active === t || paneNow() === t)) letGo(t);
+  else if (t) { t.wc.loadURL(EMAIL.shut(conn, conn.home || '') ? conn.url : conn.home || conn.url).catch(() => {}); await sleep(200); await t.waitLoad(20000); return t; }
   t = tabs.all().find((x) => kindOf(x) === 'web' && x.url && !shut(x) && (!x.conn || x.conn === conn.id) && x.partition === (conn.partition || PARTITION) && connOfTab(x) === conn);
   if (!t) {
     t = tabs.open(conn.home || conn.url, { activate: !tabs.active, src: conn.id });
@@ -9986,7 +9988,7 @@ async function pageCommand(t, cmd, arg) {
     }
     // Settings
     case 'settings-get': return { settings: settings.all, search: Object.entries(SEARCH).map(([id, s]) => ({ id, name: s.name })), kinds: KINDS };
-    case 'settings-set': { if (['pylonWs', 'email', 'emailWas', 'emailHad', 'emailConn'].includes(String(a.key).split('.')[0])) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'emailMail') { EMAIL.mail(); pushState(); } if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
+    case 'settings-set': { if (['pylonWs', 'email', 'emailWas', 'emailHad', 'emailConn', 'emailHalf'].includes(String(a.key).split('.')[0])) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'emailMail') { EMAIL.mail(); pushState(); } if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
     case 'status': return agentStatus();
     case 'login-start': { const s = signIns[a]; if (!s) throw new Error('No agent ' + a); return s.start(); }
     // Connect: one button for an AI that isn't on this Mac yet. Installs it (setup.js, no password

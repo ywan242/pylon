@@ -1863,6 +1863,8 @@ function makePylon(o) {
       if (action === 'open') r = await tools.call(spec.tool, args, { who, task: ctx.taskTitle });
       else return { out: `${conn.name} asked for a sign-in, and the user has signed in now. The page changed: read it again, then repeat “${action}”.`, code: 4 };
     } else conns.setState(conn.id, { state: 'ok', note: 'Signed in' });
+    // It led to the user's mail (a link, a redirect), which is closed: nothing opened.
+    if (mailShut(conn, tab.wc.isDestroyed() ? '' : tab.url)) return { out: MAIL_SHUT, code: 2 };
     let out = moved + textOf(r);
     if (action === 'wait') { const x = await later(); if (x) out += '\n' + x.trim(); }
     // A file it sent down: where that is.
@@ -4780,7 +4782,7 @@ function makePylon(o) {
     const added = await filesCmd(['add', kept.file].concat(f.into ? ['--into', f.into] : []), who, ctx);
     return { out: `${kept.out}\n${added.out}`, code: added.code };
   }
-  const mailShut = (conn, url) => !conn.partition && !!o.email && o.email.shut(conn, url);
+  const mailShut = (conn, url) => !!o.email && o.email.shut(conn, url);
   const MAIL_SHUT = 'The user keeps their mail closed to agents (Settings › Email). Codes and links that confirm a sign-up: pyl email confirm <conn>.';
   // Signing up as the user: with their name and address, confirmed from their mail (src/email.js).
   async function emailCmd(argv, who, ctx) {

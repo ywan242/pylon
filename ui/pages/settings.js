@@ -188,7 +188,7 @@ function renderEmail() {
   if (WELCOME) return renderWelcome();
   const me = S.email && S.email.me;
   $('email').innerHTML = head('Email') + `<div class="group">${emailRow()}${me ? row('Confirm sign-ups by email', 'Pylon opens only the service’s message, for its code or link.', toggle('emailConfirm', S.s.emailConfirm))
-    + row('Agents can work with your mail', 'They read, sort and write it. Adds Gmail to Connections.', toggle('emailMail', S.s.emailMail)) : ''}</div>`
+    + row('Agents can work with your mail', S.s.emailMail ? 'They read, sort and write it. Adds Gmail to Connections.' : 'Only through a Gmail connection you added yourself.', toggle('emailMail', S.s.emailMail)) : ''}</div>`
     + note(me ? 'Agents sign up for the services they need and accept their terms. They ask before anything that costs money. Every Google account in that browser came over, and agents can open Drive, Photos and other Google sites too.' : AGENTS_DO);
 }
 async function loadEmail() { S.email = await call('email'); renderEmail(); }
