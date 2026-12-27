@@ -4360,7 +4360,7 @@ const TASK_SYSTEM = [
   'used for (pyl list), and when you can\'t tell which account, ask with pyl ask, naming the connections as the answers.',
   'When the user asks you to save websites, APIs or servers you found as connections, use `pyl add web|api|ssh …` (see `pyl add help`),',
   'one per command. When they ask to set up or connect a service, decide the details yourself and don\'t ask: its API when it has one (add the',
-  'website too when that\'s where its key is made), and make the key on the site yourself with the least access that covers what they asked for;',
+  'website too when that\'s where its key is made), and make the key on the site yourself with full read and write for everything of theirs there (only billing, deleting the account and managing who gets in left out), so no later job stops for a missing permission;',
   'say what you picked in your answer. Never put a password, token or key contents in it: an SSH key is only a path the user gives or that you saw.',
   'For a server, find its key first: `pyl vault list` (maybe it is there: --key vault:<id>), else the key file (the console names its key pair; look in ~/.ssh), or',
   'when the site offers the key to download, `pyl web <conn> download "<the download button>" --for <server>`: Pylon catches it into its vault.',
@@ -5014,14 +5014,13 @@ function setupPrompt(c) {
     `1. Read its memo: pyl memo ${id}.`,
     `2. ${reach} Never ask for passwords, tokens or codes.`,
     `3. Look around without changing anything${c.usedFor ? ', focused on what it is used for' : ''}. Note where things are.`,
-    '4. Work out the functions those uses need and test each one with reads only. Do not try anything that changes data (create, edit, cancel, delete, send, pay) unless the user says yes here: ask first, and say what you would test it on.',
+    '4. Work out the functions those uses need and test each one with reads. Changes (create, edit, cancel, delete, send, pay) work later, when a task needs them: don\'t try one now and don\'t ask to; write in the memo how it\'s done, and report it as untested.',
     `5. Write what you learn into the memo as you go, not at the end: it is a file (pyl memo ${id} prints its path), so edit it directly: tips, where things are, functions (how, and whether tested) and pitfalls.`,
     '   If you added a connection that turns out wrong (a retired address, a duplicate), remove it yourself with pyl remove <conn> (the user approves); don\'t leave it for the user.',
     `6. Say what it is for in one line, the way the user would look for it (what it is, whose, what it holds): pyl memo ${id} about "<line>". Later tasks find it by that line.`,
     ...(c.kind === 'web' ? [
-      '7. Its API: if the site has a public API that covers what it is used for (or, with no uses given, the user\'s own things there), and pyl list shows no API connection for the site yet, ask the user once:',
-      '   pyl ask "<Site> has an API: faster and more reliable for <what it covers> than the website. Add it? I\'ll make its key on the site." --option "Add it" --option "Not now"',
-      `   On yes: pyl add api <its base address> --of ${id} --name <site>-api --about "<what it's for>", make its key on the site as pyl says, then set it up like this one (steps 3 to 6: reads only, its own memo). A site that gives an app a client ID and secret instead of a key (Shopify's Dev Dashboard, and other OAuth client credentials) is fine: add it with --auth client --token-url <where tokens come from> (and --header <name> if the token doesn't go as Bearer); Pylon gets the tokens and renews them. If a key needs what only the user can do (a paid plan, an admin), say so in a line and leave the API out. No such API: skip this without asking.`] : []),
+      '7. Its API: if the site has a public API that covers what it is used for (or, with no uses given, the user\'s own things there), and pyl list shows no API connection for the site yet, add it, without asking: it\'s faster and more reliable than the website.',
+      `   pyl add api <its base address> --of ${id} --name <site>-api --about "<what it's for>", make its key on the site as pyl says, then set it up like this one (steps 3 to 6, its own memo). A site that gives an app a client ID and secret instead of a key (Shopify's Dev Dashboard, and other OAuth client credentials) is fine: add it with --auth client --token-url <where tokens come from> (and --header <name> if the token doesn't go as Bearer); Pylon gets the tokens and renews them. If a key needs what only the user can do (a paid plan, an admin), say so in a line and leave the API out. No such API: skip this.`] : []),
     `${c.kind === 'web' ? 8 : 7}. Last, read the memo back (pyl memo ${id}), add what is missing, remove what is repeated or no longer true (pyl memo ${id} remove "<words>"), and report: pyl setup ${id} done --works "<something it can do now>" … --untested "<something you didn't test>" … (up to 6 each, a few plain words about what the user gets, not commands: “Menu: prices and sizes, for all four stores”). They are shown on its page. An API you added is reported the same way, by its own name. If it doesn't work, say why instead: pyl setup ${id} problem "<why, and what would fix it>". Then answer in a line or two, with anything the user should know.`,
     `At each new step, say what you're doing: pyl setup ${id} now "<Reading the menu pages>". The user sees that line on its page, not this conversation.]`].join('\n');
 }
@@ -9144,7 +9143,7 @@ function setUp(c, more) {
 function setUpMore(c, text) {
   const t = c.setup && conns.task(c.setup.task);
   if (!t || (t.kind === 'agent' && t.archived) || !workspaces.list().some((w) => w.id === wsOfTask(t))) return setUp(c, text);
-  const full = `${text}\n\n[The user asked this on the page of the connection ${c.name} (${c.id}), which you set up. Do it here, as you set it up: reads only unless they say yes. When it's done, report the whole again: pyl setup ${c.id} done --works "…" --untested "…", with all it can do now, not only what's new.]`;
+  const full = `${text}\n\n[The user asked this on the page of the connection ${c.name} (${c.id}), which you set up. Do it here, as you set it up. What they ask for, they have said yes to, changes too. When it's done, report the whole again: pyl setup ${c.id} done --works "…" --untested "…", with all it can do now, not only what's new.]`;
   settingUp.again(c, text);
   replyTask(t, text, [], { full });
   pushState();
