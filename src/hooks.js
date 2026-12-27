@@ -127,9 +127,11 @@ class Hooks extends EventEmitter {
   // The hooks listening to a source (a connection, an app).
   listening(from) { return this.list().filter((t) => t.when.kind === 'event' && t.when.from === from); }
   get(id) { const t = this.items.get(String(id)); return t && !t.archived ? t : null; }
-  add({ owner, when, cond, act, name, by }) {
+  // reach: Assistant's, how far the turn that made it (or last changed its words) reached: it comes with that.
+  add({ owner, when, cond, act, name, by, reach }) {
     const t = { id: 'hk_' + crypto.randomBytes(4).toString('hex'), owner, name: String(name || '').slice(0, 80), when, if: cond || null, do: act,
       on: true, by: by || 'You', created: Date.now(), last: null, history: [] };
+    if (reach) t.reach = reach;
     if (when.kind === 'time') t.next = nextAt(when, Date.now());
     this.items.set(t.id, t);
     this.save(t);
@@ -141,6 +143,7 @@ class Hooks extends EventEmitter {
     const t = this.get(id);
     if (!t) return null;
     if (patch.text !== undefined) t.do = Object.assign({}, t.do, { text: String(patch.text) });
+    if (patch.reach) t.reach = patch.reach;
     if (patch.goal !== undefined) t.do = Object.assign({}, t.do, { goal: String(patch.goal) });
     if (patch.on !== undefined && !!patch.on !== t.on) {
       t.on = !!patch.on; t.rounds = 0;

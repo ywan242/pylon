@@ -3113,7 +3113,7 @@ function makePylon(o) {
       return { out: `${lines.length ? `What sends events:\n${lines.join('\n')}` : 'Nothing sends events yet.'}\n\nA connection sends events once it has a watch: pyl watch <conn> <function> (pyl hooks help).`, code: 0 };
     }
     if (!me) return { out: 'Hooks belong to an agent: only an agent adds and lists its own (pyl agents).', code: 64 };
-    const owner = 'agent:' + me.id;
+    const owner = 'agent:' + me.id, reach = (me.assistant && me.reach) || '';
     const find = (x) => {
       const l = store.list(owner), k = String(x || '').toLowerCase();
       const t = l.find((h) => h.id === x) || l.find((h) => nameOf(h).toLowerCase() === k) || (/^keep[ -]going$/.test(k) ? l.find((h) => h.when.event === 'done') : null);
@@ -3134,16 +3134,16 @@ function makePylon(o) {
         // One the user switched off isn't made again under another id.
         const same = store.list(owner).find((h) => h.userOff && JSON.stringify(Object.assign({}, h.when, { next: 0 })) === JSON.stringify(Object.assign({}, when, { next: 0 })));
         if (same) return { out: USER_OFF(same), code: 2 };
-        const t = store.add({ owner, when, cond, act: { kind: 'message', text: pos.slice(1).join(' ') }, name: valueOf(rest, '--name'), by: who });
+        const t = store.add({ owner, when, cond, act: { kind: 'message', text: pos.slice(1).join(' ') }, name: valueOf(rest, '--name'), by: who, reach });
         return { out: `Added ${t.id}: ${nameOf(t)}${cond ? ` (if ${HK.ifWords(cond)})` : ''} → ${HK.doWords(t.do)}.${t.next ? ` First: ${new Date(t.next).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}.` : ''} It comes as a message in your conversation; the user sees it under Hooks.`, code: 0 };
       }
       if (sub === 'keep-going' || sub === 'keepgoing') {
         const goal = pos.join(' ').trim();
         if (!goal) return { out: 'Say the goal: pyl hooks keep-going "<goal>"', code: 64 };
         const had = store.list(owner).find((h) => h.when.event === 'done');
-        const t = had || store.add({ owner, when: { kind: 'event', event: 'done', from: owner }, act: { kind: 'message', text: '', goal }, by: who });
+        const t = had || store.add({ owner, when: { kind: 'event', event: 'done', from: owner }, act: { kind: 'message', text: '', goal }, by: who, reach });
         if (had && t.userOff) return { out: USER_OFF(t), code: 2 };
-        if (had) { store.set(t.id, { goal }); if (!t.on) store.set(t.id, { on: true }); }
+        if (had) { store.set(t.id, { goal, reach }); if (!t.on) store.set(t.id, { on: true }); }
         return { out: `Keep going is on (${t.id}): each time you finish, you're asked what more there is toward “${goal}”, up to ${HK.ROUNDS} rounds without the user. It stops when you run pyl hooks off ${t.id}, or the user writes.`, code: 0 };
       }
       if (['on', 'off', 'remove', 'rm', 'change'].includes(sub)) {
@@ -3154,7 +3154,7 @@ function makePylon(o) {
         if (sub === 'change') {
           const tell = valueOf(rest, '--tell'), goal = valueOf(rest, '--goal');
           if (!tell && !goal) return { out: `pyl hooks change ${t.id} --tell "<what to tell you>" (Keep going: --goal "<goal>")`, code: 64 };
-          store.set(t.id, Object.assign({}, tell ? { text: tell } : {}, goal ? { goal } : {}));
+          store.set(t.id, Object.assign({}, tell ? { text: tell } : {}, goal ? { goal } : {}, { reach }));
           return { out: `Changed ${t.id}: ${hookLine(store.get(t.id), nameOf(t))}`, code: 0 };
         }
         if (t.when.once && t.when.once <= Date.now()) return { out: `${t.id} was for ${nameOf(t)}, which has passed. Add a new one.`, code: 64 };
