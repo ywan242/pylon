@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const SSHKEYS = require('./ssh-keys');
+const { siteOf } = require('./services');
 
 // What a downloaded (or given) file holds: an SSH private key, an AWS access key file (the .csv
 // the console offers when an access key is made), or something else.
@@ -47,6 +48,16 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     const t = (c.auth || {}).type;
     return `${c.name} signs in with ${t === 'aws' ? 'an AWS access key (a sign-in: key ID and secret)' : t === 'client' ? 'a client ID and secret (save it --as password --user <client ID>)' : t === 'basic' ? 'a username and password' : t === 'none' ? 'nothing' : 'a token'}, not ${/^[aeiou]|^SSH/i.test(KIND_NAME[item.kind] || item.kind) ? 'an' : 'a'} ${KIND_NAME[item.kind] || item.kind}.`;
   }
+  // A key for another address of the service it's already used for (GitHub's API, its uploads, its git), in a
+  // task the user started: part of what they asked for, so no card. By the addresses themselves, never by
+  // what an agent said it belongs to, and only where the service's own API is at its domain (api.github.com):
+  // on a domain its customers share (amazonaws.com, myshopify.com) the next address may be someone else's.
+  const hostAt = (c) => { try { const u = new URL(c.baseUrl); return u.protocol === 'https:' ? u.hostname.toLowerCase() : ''; } catch (e) { return ''; } };
+  const ownSite = (c) => { const h = hostAt(c).replace(/^api\./, ''); return h && siteOf('https://' + h) === h ? h : ''; };
+  const sameService = (item, c) => c.kind === 'api' && !c.secretId && conns.list().some((x) => {
+    const s = x.id !== c.id && x.kind === 'api' && x.secretId === item.id ? ownSite(x) : '';
+    return !!s && (hostAt(c) === s || hostAt(c).endsWith('.' + s));
+  });
   async function tie(item, c) {
     const slot = slotFor(item, c);
     const patch = { [slot]: item.id };
@@ -74,7 +85,7 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     if (existing) {
       if (!c) return { out: `Already in the vault: ${describe(existing)}. Nothing new kept.`, code: 0, item: existing };
       if ([c.keyId, c.passwordId, c.secretId].includes(existing.id)) return { out: `Already in the vault, and ${c.name} already uses it: ${describe(existing)}.`, code: 0, item: existing };
-      const r = await approve({ kind: 'vault-keep', who, task, host: '', conn: c.id, ask: `Use your ${KIND_NAME[existing.kind] || 'item'} for ${c.name}?`, what: `“${existing.title}” (already in your vault)`, yes: 'Use it', no: 'Don’t use' });
+      const r = asked && sameService(existing, c) ? 'allow' : await approve({ kind: 'vault-keep', who, task, host: '', conn: c.id, ask: `Use your ${KIND_NAME[existing.kind] || 'item'} for ${c.name}?`, what: `“${existing.title}” (already in your vault)`, yes: 'Use it', no: 'Don’t use' });
       if (r !== 'allow') return refused(r, `using ${existing.title} for ${c.name}`);
       const out = `Already in the vault: ${describe(existing)}.\n` + await tie(existing, c);
       return { out, code: /does NOT work/.test(out) ? 5 : 0, item: existing };
@@ -149,13 +160,13 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
   }
 
   // An item already in the vault, for a connection.
-  async function use({ id, forConn, who, task }) {
+  async function use({ id, forConn, who, task, asked }) {
     let item;
     try { item = vault.get(id); } catch (e) { throw new Error(`No vault item ${id}. See pyl vault list.`); }
     const c = conns.find(forConn);
     if (!c) throw new Error(`No connection “${forConn}”. See pyl list.`);
     if (!slotFor(item, c)) return { out: cantUse(item, c), code: 1 };
-    const ok = await approve({ kind: 'vault-keep', who, task, host: '', conn: c.id, ask: `Use your ${KIND_NAME[item.kind] || 'item'} for ${c.name}?`, what: `“${item.title}”`, yes: 'Use it', no: 'Don’t use' });
+    const ok = asked && sameService(item, c) ? 'allow' : await approve({ kind: 'vault-keep', who, task, host: '', conn: c.id, ask: `Use your ${KIND_NAME[item.kind] || 'item'} for ${c.name}?`, what: `“${item.title}”`, yes: 'Use it', no: 'Don’t use' });
     if (ok !== 'allow') return refused(ok, `using ${item.title} for ${c.name}`);
     const out = await tie(item, c);
     return { out, code: /does NOT work/.test(out) ? 5 : 0 };

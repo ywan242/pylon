@@ -708,8 +708,8 @@ twice; an address that doesn't answer isn't added.
                                              set aside`,
 
   vault: `pyl vault — secrets Pylon keeps. You see names, ids and fingerprints, never values. Each
-save and each use for a connection asks the user, except a new connection's first key in a
-task the user started.
+save and each use for a connection asks the user, except, in a task the user started, a
+new connection's first key, and a key for another address of the service it's used for.
 
   pyl vault list                             what's in it, and which connections use each item
   pyl vault import <file> [--for <conn>] [--name <name>]
@@ -4799,7 +4799,7 @@ function makePylon(o) {
     }
     if (sub === 'use') {
       if (!pos[1] || !f.for) return { out: VAULT_USAGE, code: 64 };
-      return keeper.use({ id: pos[1], forConn: f.for, who, task: ctx.task });
+      return keeper.use({ id: pos[1], forConn: f.for, who, task: ctx.task, asked: !!ctx.userTask });
     }
     return { out: VAULT_USAGE, code: 64 };
   }
