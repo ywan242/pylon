@@ -2684,6 +2684,9 @@ function keepAsk(task, q) {
   conns.updateTask(task, { open: openOf(task).filter((x) => !sameAsk(x, q)).concat([{ id: q.id, ask: q.ask, ...its, from: q.from, at: q.at || Date.now(), ...(q.told ? { told: q.told } : {}) }]) });
 }
 // The user stopped the agent themself: they're done with what it asked.
+// Its command was cut off because nobody wants it any more: the user pressed Stop, or the agent itself just stopped it
+// (told no in a message, say). Its card goes then; one whose command only ran out of time stays.
+const calledOff = (task) => userStopped(task) || Date.now() - ((taskRunners.get(task) || {}).tookBack || 0) < 5000;
 const userStopped = (task) => !!(taskRunners.get(task) || {}).stopped && !sendNowAt.has(task);
 /* What an approval is for, to the letter: the card's words, where it goes, and the whole command as it
    was typed, with what's in the files it names (`exact` instead, for a step on a page or a script's
@@ -2853,7 +2856,7 @@ function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what,
     const id = prompt(p, (c) => {
       const x = okey && asks.line(task).find((y) => y.id === id);
       // No answer (out of time, or its command was cut off): the card stays.
-      if (x && !['always', 'allow', 'deny'].includes(c) && !userStopped(task)) { x.left = true; x.ran = false; scope.kept = true; sendPages('tasks', null); } else if (x && !quitting) { dropAsk(task, id); sendPages('tasks', null); }
+      if (x && !['always', 'allow', 'deny'].includes(c) && !calledOff(task)) { x.left = true; x.ran = false; scope.kept = true; sendPages('tasks', null); } else if (x && !quitting) { dropAsk(task, id); sendPages('tasks', null); }
       waitDone(task, ran);
       resolve(say(c === 'always' && alwaysLabel ? 'always' : c === 'allow' || c === 'always' ? 'allow' : c === 'deny' ? 'deny' : 'none'));
     }, ms || approvalWait());
@@ -2927,7 +2930,7 @@ function askUser({ task, who, question, options, multi, ms, auto, keep, things, 
       if (count) { count.stop(); counting.delete(count); }
       const q = task && asks.line(task).find((x) => x.id === id);
       // Stopped by the user themself: they're done with it.
-      const stays = q && keep && (c === 'timeout' || (c === 'gone' && !userStopped(task)));
+      const stays = q && keep && (c === 'timeout' || (c === 'gone' && !calledOff(task)));
       if (stays) { q.left = true; q.ran = false; sendPages('tasks', null); } else if (q && !quitting) { dropAsk(task, id); sendPages('tasks', null); }
       waitDone(task, ran);
       if (c !== 'answer' || !values) return resolve(c === 'timeout' || c === 'gone' ? { none: true } : null);
@@ -3689,7 +3692,7 @@ function pylContext(body, note) {
     crew: task && typeof body.crew === 'string' ? body.crew.slice(0, 24) : '', quiet: !!body.quiet,
     onWait: (why) => {
       if (task) conns.updateTask(task.id, { status: 'needs', waiting: why });
-      if (note) note(why === 'sign-in' ? 'Waiting for the user to sign in…' : why === 'manual' ? 'Waiting for you: you’re driving the page in Pylon…' : why === 'guide' ? 'Waiting for you to do the steps shown on the page, in Pylon…' : 'Waiting for your OK in Pylon…');
+      if (note) note(why === 'check' ? 'Checking that it connects…' : why === 'sign-in' ? 'Waiting for the user to sign in…' : why === 'manual' ? 'Waiting for you: you’re driving the page in Pylon…' : why === 'guide' ? 'Waiting for you to do the steps shown on the page, in Pylon…' : 'Waiting for your OK in Pylon…');
     },
     onResume: (signedIn) => {
       const now = task && conns.task(task.id);
@@ -8661,7 +8664,7 @@ function whileWaited(leave) {
 // Its card (W) stays, when it's an agent's and the user didn't stop it. → whether it does.
 function leaveOpen(W, task, id) {
   const w = task && W.one(task, id);
-  if (!w || userStopped(task) || quitting) { answer(id, null); return false; }
+  if (!w || calledOff(task) || quitting) { answer(id, null); return false; }
   w.left = true;
   const s = cmdScope.getStore();
   if (s) s.kept = true;

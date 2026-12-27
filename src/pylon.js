@@ -2341,6 +2341,15 @@ function makePylon(o) {
       await sleep(wait);
     }
   }
+  // A server marked production is one under its other names too (localhost and 127.0.0.1, a name and its address).
+  async function isProduction(s) {
+    const ips = async (h) => { try { return (await require('dns').promises.lookup(h, { all: true })).map((x) => x.address); } catch (e) { return [h]; } };
+    const l = conns.list().filter((c) => c.kind === 'ssh' && c.production && (c.port || 22) === s.port);
+    if (!l.length) return false;
+    const mine = await ips(s.host);
+    for (const c of l) if ((await ips(c.host)).some((x) => mine.includes(x))) return true;
+    return false;
+  }
   // pyl limit <conn> [careful|normal|fast|off|<n>/min [--parallel <n>]]: how fast scripts may call it (too fast, and a site may block the account).
   async function limitCmd(conn, argv, who, ctx) {
     const cur = paceOf(conn);
@@ -4337,7 +4346,7 @@ function makePylon(o) {
         try { text = fs.readFileSync(kp, 'utf8'); } catch (e) { return { out: `There is no key file at ${spec.keyPath}. Find the right one (look in ~/.ssh), or ask the user where it is; don't add the host without it.`, code: 64 }; }
         if (!/-----BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY-----/.test(text)) return { out: `${spec.keyPath} isn't a private key.`, code: 64 };
       }
-      spec.production = !!f.production;
+      spec.production = !!f.production || await isProduction(spec);
       existing = conns.list().find((c) => c.kind === 'ssh' && c.host.toLowerCase() === spec.host.toLowerCase() && (c.user || '') === spec.user && (c.port || 22) === spec.port);
       detail = `${spec.user ? spec.user + '@' : ''}${spec.host}${spec.port !== 22 ? ':' + spec.port : ''}${spec.keyPath ? ' · key ' + spec.keyPath : ''}${spec.production ? ' · production' : ''}`;
     }

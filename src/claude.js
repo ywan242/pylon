@@ -308,7 +308,7 @@ class Runner extends Base {
       for (const c of ev.message.content || []) {
         if (c.type === 'text' && c.text.trim()) this.emit('item', { kind: 'text', text: c.text, parent });
         else if (c.type === 'tool_use' && PLAN_TOOLS.has(c.name)) { if (!parent) this.planOp(c); }
-        else if (c.type === 'tool_use') { if (!parent && /^(Bash|Task|Agent)$/.test(c.name)) this.fg.set(c.id, false); if (c.name === 'Bash' && c.input) this.cmds.set(c.id, { cmd: String(c.input.command || ''), desc: String(c.input.description || '').slice(0, 140) }); this.emit('item', { kind: 'tool', id: c.id, parent, name: String(c.name).replace(/^mcp__browser__/, ''), input: c.input || {}, command: c.name === 'Bash' && c.input ? String(c.input.command || '') : '' }); }
+        else if (c.type === 'tool_use') { if (/^(TaskStop|KillShell|KillBash)$/.test(c.name)) this.tookBack = Date.now(); if (!parent && /^(Bash|Task|Agent)$/.test(c.name)) this.fg.set(c.id, false); if (c.name === 'Bash' && c.input) this.cmds.set(c.id, { cmd: String(c.input.command || ''), desc: String(c.input.description || '').slice(0, 140) }); this.emit('item', { kind: 'tool', id: c.id, parent, name: String(c.name).replace(/^mcp__browser__/, ''), input: c.input || {}, command: c.name === 'Bash' && c.input ? String(c.input.command || '') : '' }); }
       }
     } else if (ev.type === 'user' && ev.message && Array.isArray(ev.message.content)) {
       for (const c of ev.message.content) {
