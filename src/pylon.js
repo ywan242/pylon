@@ -1493,7 +1493,7 @@ function makePylon(o) {
     const rest = argv.filter((a, i, all) => a !== '--title' && all[i - 1] !== '--title');
     if (!rest.length || rest.length % 2) throw new Error(USAGE);
     // A site whose sign-ins are manual: no marks drawn on its sign-in page; the user drives it.
-    if (conn.manual) { const t = await ensureWebTab(conn); if (!(await signedIn(t, conn))) { manualOn(conn, t, Object.assign({ who }, ctx)); return { out: `This site refuses a browser an agent drives, so its sign-in is done in manual mode. ${manualTold(conn)}`, code: 0 }; } }
+    if (conn.manual) { const t = await ensureWebTab(conn); if (!(await signedIn(t, conn))) { if (o.signInWith && await o.signInWith()) { const ok = await waitForSignIn(conn, t, who, ctx); return ok ? { out: `${conn.name} needed a sign-in, and the user has signed in now. Read the page again.`, code: 4 } : { out: notSignedIn(conn), code: 3 }; } manualOn(conn, t, Object.assign({ who }, ctx)); return { out: `This site refuses a browser an agent drives, so its sign-in is done in manual mode. ${manualTold(conn)}`, code: 0 }; } }
     const tab = await ensureWebTab(conn);
     watchSecrets(tab);
     const steps = [];
@@ -1754,7 +1754,10 @@ function makePylon(o) {
   async function webNow(conn, argv, who, ctx) {
     const action = argv[0] === 'shot' ? 'screenshot' : argv[0] || 'open'; // shot: what apps, designs and notes call it
     if (action === 'do') return doSteps(conn, argv.slice(1), who, ctx);
-    if (action === 'manual') { const t = await ensureWebTab(conn); manualOn(conn, t, Object.assign({ who }, ctx)); return { out: manualTold(conn), code: 0 }; }
+    if (action === 'manual') { const t = await ensureWebTab(conn);
+      // Not signed in: Chrome does that, on a site that refuses Pylon too.
+      if (!(await signedIn(t, conn)) && o.signInWith && await o.signInWith()) { const ok = await waitForSignIn(conn, t, who, ctx); return ok ? { out: `The user signed in to ${conn.name}, in Chrome. Read the page again.`, code: 0 } : { out: notSignedIn(conn), code: 3 }; }
+      manualOn(conn, t, Object.assign({ who }, ctx)); return { out: manualTold(conn), code: 0 }; }
     // The user is driving it: wait until they hand it back (or are signed in), then go on.
     const mt = await ensureWebTab(conn);
     if (ctx && ctx.task) mt.usedBy = { task: ctx.task, at: Date.now() }; // (the phone shows it there: main.js phoneSite)
@@ -1890,7 +1893,7 @@ function makePylon(o) {
     // A page that wants a sign-in: wait for the user, then try once more.
     let waited = false;
     const isIn = await signedIn(tab, conn);
-    if (!isIn && conn.manual) {
+    if (!isIn && conn.manual && !(o.signInWith && await o.signInWith())) { // (with Chrome: the wait below)
       manualOn(conn, tab, Object.assign({ who }, ctx));
       return { out: `${conn.name} needs a sign-in, and this site refuses a browser an agent drives. ${manualTold(conn)}`, code: 0 };
     }

@@ -1550,6 +1550,7 @@ function taskPages(task) {
   for (const c of order) {
     const t = tabOf(c);
     if (!t || shut('conn:' + c.id, used[c.id])) continue;
+    if (signCards.has(t.id) && signCards.get(t.id).inChrome()) continue; // its sign-in is in Chrome: no form here to type in by mistake
     pages.push(page(t, c, { key: 'conn:' + c.id }));
     // Pages it opened (a sign-in popup, a new tab), named by their site.
     for (const x of t.mgr.all()) {
@@ -3504,7 +3505,10 @@ function deviceCard(taskId, signal) {
 }
 const signCards = new Map(); // tab id → its open sign-in card's { chrome(), browser() }
 // with: the browser the user signs in with (signInWith), or null: then on the page in Pylon.
-async function signInWith() { return usedThere() || settings.get('signInWith') === 'pylon' ? null : CHROME.pick().catch(() => null); }
+// (An agent's command comes from no screen: the device touched last says where the user is.)
+const lastUsedThere = () => { const l = devices ? devices.home.using().sort((a, b) => b.used - a.used)[0] : null; return !!l && Date.now() - l.used < macIdle(); };
+const userThere = () => !!usedThere() || lastUsedThere();
+async function signInWith() { return userThere() || settings.get('signInWith') === 'pylon' ? null : CHROME.pick().catch(() => null); }
 function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given }) {
   const T = (...a) => trace('sign-in ' + conn.id, ...a);
   T('card', { task: taskId || '', tab: tab ? tab.id : '', url: tab && !tab.wc.isDestroyed() ? tab.wc.getURL().split('?')[0] : '', want: want ? String(want).split('?')[0] : '', mode: settings.get('signInWith'), terminal: !!terminal });
@@ -3514,7 +3518,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given 
   if (allAway()) {
     try {
       notice = tellAway(`Sign in to ${conn.name}`, `${task ? `The task “${task}”` : agentName(who)} is waiting. ${terminal ? 'Sign in in its terminal.' : 'Click to sign in.'}`,
-        () => { if (tab && !tab.wc.isDestroyed()) { if (usedThere() && taskId) openTask(taskId); showTab(tab, taskId); } });
+        () => { if (tab && !tab.wc.isDestroyed()) { if ((usedThere() || inChrome()) && taskId) openTask(taskId); if (!inChrome() || !taskId) showTab(tab, taskId); } });
     } catch (e) { /* no notifications */ }
     if (app.dock) app.dock.bounce('informational');
   }
@@ -3528,7 +3532,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given 
   // one way that every site takes, not Pylon's own page first and Chrome once that fails. A password the
   // vault has can still be filled in here. Without such a browser, or used from another Mac: on the page
   // in Pylon. chrome: null, or { state: 'waiting' | 'failed', message }.
-  let browser = given || null, chrome = null;
+  let browser = given || null, chrome = null, onPage = false; // onPage: a password was filled in on the page in Pylon, which shows from then on
   // The card over Chrome (src/chromecard.js), while Pylon isn't in front: there the conversation shows the
   // same. Not for a sign-in used from another Mac: Chrome opens on this one's screen.
   let over = null, clicked = false;
@@ -3635,7 +3639,9 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given 
       await watch(had);
     } catch (e) { T('said in failed', e.message); if (open) { clicked = false; chrome = { state: 'failed', message: e.message }; again(); back(); } }
   };
-  if (tab) signCards.set(tab.id, { chrome: () => withChrome(), browser: () => browser });
+  // The page in Pylon isn't the one to use then: it isn't shown beside the conversation (taskPages).
+  function inChrome() { return !!browser && !onPage && !(chrome && chrome.state === 'code'); }
+  if (tab) signCards.set(tab.id, { inChrome });
   // A "Continue with Google" button on the page: the card offers it. Looked for again as the page
   // loads (sign-in buttons often come a moment after the page).
   let google = false;
@@ -3665,7 +3671,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given 
     if (viaChrome && chrome) {
       const s = chrome.state, b = browser.name, stop = { id: 'stop', label: 'Stop' };
       id = prompt(card = { task: taskId || '', tab: !taskId && tab && tabs.get(tab.id) ? tab.id : '',
-        type: 'signin', noPage: s !== 'code', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
+        type: 'signin', noPage: inChrome(), tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
         title: s === 'failed' ? `Couldn’t bring the sign-in over from ${b}` : s === 'checking' ? 'Checking your sign-in…' : s === 'code' ? `One more step to sign in to ${called}` : s === 'closed' || chrome.notYet ? `Not signed in to ${called} yet` : `Sign in to ${called} in ${b}`,
         detail: s === 'failed' ? chrome.message : s === 'checking' ? (browser.fresh ? `The ${b} window closes by itself.` : '') : s === 'code' ? 'Enter the code on the page open here. Pylon goes on once you’re in.' : s === 'closed' ? `The ${b} window was closed before you were in.` : chrome.notYet ? (browser.fresh ? 'The page is open again. Finish there first.' : 'Finish there first.')
           : browser.fresh ? 'Pylon goes on once you’re in.' : `Pylon goes on once you’re in. If macOS asks about ${b}’s sign-ins, choose Always Allow.`,
@@ -3680,7 +3686,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given 
     }
     id = prompt(card = { task: taskId || '', tab: !taskId && !terminal && tab && tabs.get(tab.id) ? tab.id : '',
       // Three lines: who's waiting, what to do, and that it carries on by itself.
-      type: 'signin', noPage: viaChrome, tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
+      type: 'signin', noPage: inChrome(), tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
       title: terminal ? `Sign in to ${conn.name} in the terminal` : `Sign in to ${viaChrome ? called : conn.name}`,
       detail: item ? `Your password${item.fields.username ? ' for ' + item.fields.username : ''} is saved.` : viaChrome && !conn.home ? `No account yet? Sign up in ${browser.name}.` : '',
       watching: 'Continues once you’re in',
@@ -3696,11 +3702,13 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given 
   function onChoice(choice) {
       if (choice === 'refresh') return; // replaced by a newer card
       const item = saved();
-      if (choice === 'chrome' && open) { withChrome(); return; }
+      // On another Mac since the card came: Chrome would open where they aren't.
+      if (choice === 'chrome' && open && userThere()) choice = 'here';
+      if (choice === 'chrome' && open) { onPage = false; withChrome(); return; }
       if (choice === 'chrome-open' && open) { const pid = CHROME.pidOf(browser); (pid ? CHROMECARD.toFront(pid) : Promise.resolve(false)).then((ok) => ok || CHROME.open(browser, startUrl())).catch(() => {}); show(); return; }
       if (choice !== 'refresh') T('choice', choice);
       if (choice === 'chrome-done' && open) { saidIn('click'); return; }
-      if (choice === 'here' && open) { floatEnd(); CHROME.done(browser); browser = null; chrome = null; if (tab && tabs.get(tab.id)) showTab(tab, taskId); show(); look4google(); return; }
+      if (choice === 'here' && open) { floatEnd(); CHROME.done(browser); browser = null; chrome = null; if (conn.manual) tab.setManual(true); show(); if (tab && !tab.wc.isDestroyed()) showTab(tab, taskId); look4google(); return; }
       if (taskId) signWaits.drop(taskId, mine);
       if (choice === 'google' && open) {
         // The page beside the task, or its tab, so the Google window that opens is in view.
@@ -3709,6 +3717,8 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given 
         return;
       }
       if (choice === 'fill' && item && open) {
+        // Filled in where they see it: the rest (its Sign in button, a code) is on that page.
+        if (inChrome()) { onPage = true; showTab(tab, taskId); }
         tools.call('vault_fill', { tab_id: tab.id, item_id: item.id }, { who: 'You', user: true, gate: true })
           .catch(() => {}).finally(() => { if (open) show(); });
         return;
