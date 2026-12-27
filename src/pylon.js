@@ -3113,9 +3113,10 @@ function makePylon(o) {
       return { out: `${lines.length ? `What sends events:\n${lines.join('\n')}` : 'Nothing sends events yet.'}\n\nA connection sends events once it has a watch: pyl watch <conn> <function> (pyl hooks help).`, code: 0 };
     }
     if (!me) return { out: 'Hooks belong to an agent: only an agent adds and lists its own (pyl agents).', code: 64 };
-    // Assistant's: a turn for another agent sees and changes only those made in turns like it, never the user's.
+    // Assistant's: a turn for another agent sees and changes only those made in turns like it, never the user's
+    // (one from before reach was kept counts as the user's). In the user's turn the new words are theirs, so it reaches as far.
     const owner = 'agent:' + me.id, reach = (me.assistant && me.reach) || '', all = !me.assistant || (o.seesEvery && o.seesEvery(ctx));
-    const its = () => store.list(owner).filter((h) => all || (h.reach || me.ws || 'personal') === reach), made = reach ? { reach, of: wsOf(ctx) } : {};
+    const its = () => store.list(owner).filter((h) => all || h.reach === reach), made = reach ? { reach, of: wsOf(ctx) } : {};
     const find = (x) => {
       const l = its(), k = String(x || '').toLowerCase();
       const t = l.find((h) => h.id === x) || l.find((h) => nameOf(h).toLowerCase() === k) || (/^keep[ -]going$/.test(k) ? l.find((h) => h.when.event === 'done') : null);
@@ -3146,7 +3147,7 @@ function makePylon(o) {
         if (!had && store.list(owner).some((h) => h.when.event === 'done' && h.on)) return { out: 'Keep going isn’t free in this turn.', code: 2 };
         const t = had || store.add({ owner, when: { kind: 'event', event: 'done', from: owner }, act: { kind: 'message', text: '', goal }, by: who, ...made });
         if (had && t.userOff) return { out: USER_OFF(t), code: 2 };
-        if (had) { store.set(t.id, { goal }); if (!t.on) store.set(t.id, { on: true }); }
+        if (had) { store.set(t.id, Object.assign({ goal }, all ? made : {})); if (!t.on) store.set(t.id, { on: true }); }
         return { out: `Keep going is on (${t.id}): each time you finish, you're asked what more there is toward “${goal}”, up to ${HK.ROUNDS} rounds without the user. It stops when you run pyl hooks off ${t.id}, or the user writes.`, code: 0 };
       }
       if (['on', 'off', 'remove', 'rm', 'change'].includes(sub)) {
@@ -3157,7 +3158,7 @@ function makePylon(o) {
         if (sub === 'change') {
           const tell = valueOf(rest, '--tell'), goal = valueOf(rest, '--goal');
           if (!tell && !goal) return { out: `pyl hooks change ${t.id} --tell "<what to tell you>" (Keep going: --goal "<goal>")`, code: 64 };
-          store.set(t.id, Object.assign({}, tell ? { text: tell } : {}, goal ? { goal } : {}));
+          store.set(t.id, Object.assign({}, tell ? { text: tell } : {}, goal ? { goal } : {}, all && reach ? { reach } : {}));
           return { out: `Changed ${t.id}: ${hookLine(store.get(t.id), nameOf(t))}`, code: 0 };
         }
         if (t.when.once && t.when.once <= Date.now()) return { out: `${t.id} was for ${nameOf(t)}, which has passed. Add a new one.`, code: 64 };

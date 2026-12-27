@@ -147,6 +147,8 @@ class Hooks extends EventEmitter {
     const t = this.get(id);
     if (!t) return null;
     if (patch.text !== undefined) t.do = Object.assign({}, t.do, { text: String(patch.text) });
+    if (patch.reach) t.reach = patch.reach;
+    if (patch.of) t.of = patch.of;
     if (patch.goal !== undefined) t.do = Object.assign({}, t.do, { goal: String(patch.goal) });
     if (patch.on !== undefined && !!patch.on !== t.on) {
       t.on = !!patch.on; t.rounds = 0;
