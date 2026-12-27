@@ -45,7 +45,8 @@ function setUp({ prompt, feed, changed }) {
     if (!installed || state.checking) return state;
     state.checking = true; state.error = ''; tell();
     try {
-      const r = await net.fetch(url, { headers: { accept: 'application/vnd.github+json' } });
+      // Asked every time: GitHub's answer may be kept a minute, and a release that has just come out was missed.
+      const r = await net.fetch(url, { cache: 'no-store', headers: { accept: 'application/vnd.github+json' } });
       if (!r.ok) throw new Error(`GitHub said ${r.status}`);
       const rel = await r.json();
       state.latest = String(rel.tag_name || '').replace(/^v/, '');
@@ -99,7 +100,7 @@ function setUp({ prompt, feed, changed }) {
   async function fetchBuild(buildUrl) {
     const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'pylon-update-'));
     try {
-      const r = await net.fetch(buildUrl);
+      const r = await net.fetch(buildUrl, { cache: 'no-store' }); // (100 MB, needed once: not into the cache of the session Pylon's own window loads in)
       if (!r.ok) throw new Error(`The download failed (${r.status}).`);
       fs.writeFileSync(path.join(dir, 'pylon.tar.xz'), Buffer.from(await r.arrayBuffer()));
       fs.mkdirSync(path.join(dir, 'x'));
