@@ -332,7 +332,6 @@ class Connections extends EventEmitter {
     if (!c) throw new Error('No connection ' + id);
     for (const k of ['name', 'url', 'baseUrl', 'testPath', 'host', 'user', 'port', 'keyPath', 'keyId', 'production', 'secretId', 'askBefore', 'always', 'sshOpts', 'icon', 'iconFrom', 'checkedAt', 'passwordId', 'home', 'lastOk', 'pace', 'about', 'ws', 'of', 'manual', 'handover', 'handed', 'setup', 'watch']) if (patch[k] !== undefined) c[k] = patch[k];
     if (patch.authType) c.auth = Object.assign({}, c.auth, { type: patch.authType });
-    if (patch.authPw) c.auth = Object.assign({}, c.auth, { pw: true });
     if (patch.authHeader) c.auth = Object.assign({}, c.auth, { header: patch.authHeader });
     if (patch.url) c.hosts = [hostOf(patch.url)];
     this.save();

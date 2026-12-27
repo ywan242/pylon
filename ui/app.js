@@ -903,17 +903,17 @@ document.addEventListener('drop', (e) => {
 function renderSide() {
   // Home, then Apps and Connections: each a page of its own (a view of Home), lit while one of its
   // own is shown. Beside Connections, how many wait for you; under it, each service being set up (its
-  // website and APIs are one row), until it's ready and you've seen it: a click opens the conversation that does it.
+  // website and APIs, set up by one task, are one row), until it's ready and you've seen it: a click opens the conversation that does it.
   const cs = S.conns.filter((x) => x.kind !== 'app');
   const busy = [], rowOf = new Map(), FIRST = ['needs', 'running', 'stopped', 'ready'];
   for (const c of cs.filter((x) => x.setup && (['running', 'needs'].includes(x.setup.state) || x.setup.unseen)).sort((a, b) => a.setup.at - b.setup.at)) {
-    const svc = (S.svcs || {})[c.svc], k = svc ? 'svc:' + c.svc : c.id, r = rowOf.get(k);
+    const svc = (S.svcs || {})[c.svc], k = svc ? `svc:${c.svc}:${c.setup.task || ''}` : c.id, r = rowOf.get(k);
     if (!r) { const n = Object.assign({}, c, svc ? { name: svc } : {}); rowOf.set(k, n); busy.push(n); continue; }
     // Where it is: the part that needs the most says it, and a click opens that one's.
     if (FIRST.indexOf(c.setup.state) < FIRST.indexOf(r.setup.state)) Object.assign(r, { id: c.id, setup: c.setup });
   }
   // (One whose row under it says so already isn't counted on Connections too.)
-  const said = new Set(busy.slice(0, 5).filter((x) => x.setup.state !== 'running').map((x) => ((S.svcs || {})[x.svc] ? x.svc : x.id)));
+  const said = new Set(busy.slice(0, 5).filter((x) => ['needs', 'stopped'].includes(x.setup.state)).map((x) => ((S.svcs || {})[x.svc] ? x.svc : x.id)));
   const waits = new Set(cs.filter((x) => x.need).map((x) => ((S.svcs || {})[x.svc] ? x.svc : x.id)).filter((k) => !said.has(k))).size;
   const setupRow = (c) => {
     const s = c.setup, run = s.state === 'running', words = run ? (s.agent ? s.who : 'Setting up') : s.state === 'needs' && s.agent ? s.who : '';

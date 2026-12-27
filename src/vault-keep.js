@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const SSHKEYS = require('./ssh-keys');
 const { siteOf } = require('./services');
+const { wsOf } = require('./connections');
 
 // What a downloaded (or given) file holds: an SSH private key, an AWS access key file (the .csv
 // the console offers when an access key is made), or something else.
@@ -52,10 +53,15 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
   // task the user started: part of what they asked for, so no card. By the addresses themselves, never by
   // what an agent said it belongs to, and only where the service's own API is at its domain (api.github.com):
   // on a domain its customers share (amazonaws.com, myshopify.com) the next address may be someone else's.
+  // Only from a connection in one of its own workspaces: a client's key doesn't slip into the user's own.
+  const SHARED = /^((co|com|org|net|gov|gob|gouv|edu|ac|or|ne|go)\.[a-z]{2}|vercel\.app|netlify\.app|herokuapp\.com|onrender\.com|fly\.dev|pages\.dev|workers\.dev|web\.app|run\.app|railway\.app|github\.io|gitlab\.io|deno\.dev|replit\.app|ngrok\.(io|app|dev)|ngrok-free\.(app|dev)|firebaseapp\.com|azurewebsites\.net|cloudfront\.net)$/;
+  const together = (a, b) => wsOf(a).some((w) => wsOf(b).includes(w));
+  // Pylon itself saw its key turned down: another in its place takes nothing away (the old one stays in the vault).
+  const keyRefused = (c) => c.kind === 'api' && !!c.secretId && /refused/i.test(c.stateNote || '');
   const hostAt = (c) => { try { const u = new URL(c.baseUrl); return u.protocol === 'https:' ? u.hostname.toLowerCase() : ''; } catch (e) { return ''; } };
-  const ownSite = (c) => { const h = hostAt(c).replace(/^api\./, ''); return h && siteOf('https://' + h) === h ? h : ''; };
-  const sameService = (item, c) => c.kind === 'api' && !c.secretId && conns.list().some((x) => {
-    const s = x.id !== c.id && x.kind === 'api' && x.secretId === item.id ? ownSite(x) : '';
+  const ownSite = (c) => { const h = hostAt(c).replace(/^api\./, ''); return h && siteOf('https://' + h) === h && !SHARED.test(h) ? h : ''; };
+  const sameService = (item, c) => c.kind === 'api' && (!c.secretId || keyRefused(c)) && conns.list().some((x) => {
+    const s = x.id !== c.id && x.kind === 'api' && x.secretId === item.id && together(x, c) ? ownSite(x) : '';
     return !!s && (hostAt(c) === s || hostAt(c).endsWith('.' + s));
   });
   async function tie(item, c) {
@@ -93,8 +99,8 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     // "Save this SSH key?" — what it is, and what it's for, in one line.
     const thing = what.replace(/^an? /, '').replace(/ \(.*\)$/, '');
     // The first key of a connection, made in a task the user started (setting it up): saving it
-    // is what they asked for, so no card. Replacing a key it has still asks.
-    const first = asked && c && !c[slotFor({ kind }, c)];
+    // is what they asked for, so no card; nor for one in place of a key that was refused. Replacing a key that works asks.
+    const first = asked && c && (!c[slotFor({ kind }, c)] || keyRefused(c));
     const ok = first ? 'allow' : await approve({ kind: 'vault-keep', who, task, host: '', conn: c ? c.id : '',
       ask: `Save this ${thing} to your vault?`, what: `${title ? `“${title}”` : `From ${from || 'this Mac'}`}${c ? ` · for ${c.name}` : ''}`, yes: 'Save', no: 'Don’t save' });
     if (ok !== 'allow') return refused(ok, `keeping ${what}`);
