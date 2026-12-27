@@ -1208,10 +1208,13 @@ function makePylon(o) {
   // → the tabs whose cards stay
   function letGo(task) {
     const kept = new Set();
-    for (const w of signInWaits.values()) for (const g of [...w.go]) if (g.task && g.task === task) { w.go.delete(g); w.late.add(task); kept.add(w.tab); setTimeout(g.free, 60); } // (once the message is in the queue)
+    for (const w of signInWaits.values()) {
+      if (w.late.has(task)) kept.add(w.tab); // let go before, and not back yet: another message is no stop either
+      for (const g of [...w.go]) if (g.task && g.task === task) { w.go.delete(g); w.late.add(task); kept.add(w.tab); setTimeout(g.free, 60); } // (once the message is in the queue)
+    }
     return kept;
   }
-  const notSignedIn = (conn, ctx) => (asideNow.has(`${(ctx || {}).task} ${conn.id}`)
+  const notSignedIn = (conn, ctx) => (asideNow.has(`${(ctx || {}).task || ''} ${conn.id}`) && signInWaits.has(conn.id)
     ? `The user wrote to you (their message comes with this) while you waited for their sign-in to ${conn.name}. The sign-in goes on: its card is still open, and they may be in the middle of it. Answer them in a line if they asked something, then run the same command again: it waits on, or carries on at once if they're in. Not if they said to stop.`
     : userStopped(conn)
     ? `The user stopped waiting for the sign-in to ${conn.name}. Don't run it again: say in your answer that ${conn.name} needs them to sign in, and stop there.`
@@ -1237,6 +1240,7 @@ function makePylon(o) {
     // With Chrome there to sign in in, that does it.
     const via = o.signInWith ? await o.signInWith() : null;
     if (conn.manual && !via) { tab.setManual(true); return waitManual(conn, tab, who, ctx); }
+    if (!signInWaits.has(conn.id)) asideNow.delete(`${ctx.task || ''} ${conn.id}`); // over since: what it's told is how it ended
     // Run again straight after the user said Stop waiting: no new card.
     if (userStopped(conn) && !signInWaits.get(conn.id)) return false;
     const key = `${ctx.task || ''} ${conn.id}`;
@@ -1270,7 +1274,7 @@ function makePylon(o) {
         let ok = false, yes = 0;
         while (Date.now() < until && !tab.wc.isDestroyed()) {
           await sleep(2000);
-          if (want.none() || (late.size && calledOff && [...late].every(calledOff))) { T('called off'); break; }
+          if (want.none() || (late.size && !w.go.size && calledOff && [...late].every(calledOff))) { T('called off'); break; }
           if (!card.open()) { signInStopped.set(conn.id, Date.now()); T('stopped', 'the card was closed (Stop waiting, or its X)'); break; } // the user closed it: stop waiting
           // Twice in a row: between two steps of a sign-in, a page can briefly look signed in.
           // (A page that asks for a one-time code has no password box either, and isn't through.)

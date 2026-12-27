@@ -2758,8 +2758,9 @@ function dropAsk(task, id) {
 }
 const busyTask = (id) => !!(taskRunners.get(id) || {}).busy;
 const atRest = (t) => !!t && !t.archived && ['done', 'failed', 'stopped'].includes(t.status) && !busyTask(t.id);
-const openNow = (t) => atRest(t) && (asks.has(t.id) || keyWaits.has(t.id) || payWaits.has(t.id));
-const openKind = (t) => (!openNow(t) ? '' : asks.has(t.id) ? (asks.get(t.id).type === 'question' ? 'question' : 'approval') : keyWaits.has(t.id) ? 'key' : 'pay');
+// (A sign-in goes on when its agent's turn has ended: pylon.js letGo.)
+const openNow = (t) => atRest(t) && (signWaits.has(t.id) || asks.has(t.id) || keyWaits.has(t.id) || payWaits.has(t.id));
+const openKind = (t) => (!openNow(t) ? '' : asks.has(t.id) ? (asks.get(t.id).type === 'question' ? 'question' : 'approval') : keyWaits.has(t.id) ? 'key' : payWaits.has(t.id) ? 'pay' : 'sign-in');
 // The key or payment card its own page shows (W): as askShown, below.
 const waitShown = (W, t) => (t.status === 'needs' && W.live(t.id)) || (atRest(t) && W.get(t.id)) || null;
 // The question or approval its own page shows: one a command waits for, else one left open while it's at rest.
@@ -9610,7 +9611,7 @@ async function pageCommand(t, cmd, arg) {
         pay: waitShown(payWaits, task) ? (({ id, fields, title, detail, note, left }) => ({ id, fields, title, detail, note, left }))(waitShown(payWaits, task)) : null,
         ran: Object.fromEntries(Object.entries(runsNow(task)).map(([k, v]) => [k, { state: v.state, code: v.code, stopped: v.stopped, asks: !!v.ask }])),
         ...(task.assistant ? { assist: assistantView(task) } : {}), ...stepUses(task), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, hookCount: task.kind === 'agent' ? bundle(wsOfTask(task)).hooks.list('agent:' + task.id).length : 0, files: ((l) => l.concat(shownFiles(task).filter((f) => !l.some((x) => x.name === f.name))))(taskFiles(task)), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
-        signin: task.status === 'needs' && signWaits.get(task.id) ? (({ title, detail, watching, buttons, plain, noPage }) => ({ title, detail, watching, plain: !!plain, noPage: !!noPage, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
+        signin: (task.status === 'needs' || atRest(task)) && signWaits.get(task.id) ? (({ title, detail, watching, buttons, plain, noPage }) => ({ title, detail, watching, plain: !!plain, noPage: !!noPage, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
         pages, focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
         waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null,
         ai: aiView().find((v) => v.agent === aiKey(task)) || null });
