@@ -58,7 +58,7 @@ let improve = null; // src/improve.js: how an agent of a workspace that changes 
 let improveOpts = null; // what it was made with: an agent that changes Pylon gets one of its own the same way
 // What went wrong in Pylon lately (the errors it printed): pyl pylon errors.
 const RECENT_ERRORS = [];
-const REPORT = require('./report'), LOG = new REPORT.Log(), STARTED = Date.now(); // the same, in a file; and the report on it for a connected Mac
+const REMOTE = require('./remote'), REPORT = require('./report'), LOG = new REPORT.Log(), STARTED = Date.now(); // the same, in a file; and the report on it for a connected Mac
 {
   const orig = console.error.bind(console);
   console.error = (...a) => {
@@ -5327,7 +5327,7 @@ const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, by an agent of a
   pyl pylon log [--n 120] [--grep <words>]   what Pylon did lately, step by step (sign-ins, Chrome)
   pyl pylon report [<Mac>]                   why things go wrong on a connected Mac (pyl devices names them): its version,
                                              agents and tools, what failed in its tasks, crashes, its log; without a
-                                             name, this one's. It needs Pylon open there. Long: > <file>, then search it
+                                             name, this one's. Long: > <file>, then search it. Its agents and tasks: pyl remote
   pyl pylon sync                             bring your copy up to date with the Pylon in use
   pyl pylon test start [--fresh] | restart | stop | pages | logs [--n 80]
   pyl pylon test shot <page> | window [--js "<js>"] [--width 1200 --height 820]
@@ -5346,9 +5346,25 @@ const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, by an agent of a
   pyl pylon update "<what it changes>"       ask the user to put it in (and on GitHub); Pylon reopens
   pyl pylon versions                         the latest changes in the Pylon in use
   pyl pylon undo <id>                        take one back (asks the user)`;
-// What a connected Mac asks for (pyl pylon report): never without it showing here.
+// What a connected Mac asks for (pyl pylon report, pyl remote): never without it showing here. Each is in the log;
+// a word on the screen once an hour, as looking for a fault takes many.
+const LOOKED = new Map();
+function lookedBy(who, what) {
+  trace('remote', `${who} read ${what}`);
+  if (Date.now() - (LOOKED.get(who) || 0) > 3600000) { LOOKED.set(who, Date.now()); toast(`${who} is looking into this Pylon: its agents, tasks and log`); }
+}
+function pylonRemote(who, argv) {
+  if (argv[0] !== 'hi') lookedBy(who, argv.slice(0, 3).join(' ') || 'list');
+  const r = REMOTE.look({ tasks: () => conns.tasks, wsName: (id) => (workspaces.list().find((w) => w.id === id) || { name: id }).name, state: () => pylonState(null), log: LOG, version: app.getVersion() }, argv);
+  return { out: tools.redact(r.out), code: r.code };
+}
+// pyl remote, here: only for the agents that change Pylon.
+async function remoteCmd(argv, ctx) {
+  if (!buildsPylon(ctx.task && conns.task(ctx.task))) return { out: 'pyl remote is for the agents of a workspace that changes Pylon (its ⋯ › Can change Pylon).', code: 3 };
+  try { return await devices.remote(argv[0] || '', argv.slice(1)); } catch (e) { return { out: e.message, code: 1 }; }
+}
 async function pylonReport(who) {
-  if (who) { trace('report', `read by ${who}`); toast(`${who} read this Pylon’s log`); }
+  if (who) lookedBy(who, 'the report');
   return tools.redact(await REPORT.report({ log: LOG, version: `${app.getVersion()}${improve && improve.available() ? ' (from its source)' : ''}`, started: STARTED, state: () => pylonState(null, true), tasks: () => conns.tasks,
     env: async () => (await findClaude().catch(() => null) || {}).env || process.env,
     agents: async () => { const s = await agentStatus(), o = {}; for (const k of ['claude', 'codex', 'antigravity']) { const a = s[k] || {}; o[k] = { found: a.found, version: a.version, path: a.path, signedIn: !!(a.auth && a.auth.signedIn) }; } return o; } }));
@@ -10358,6 +10374,7 @@ const viewsInOrder = () => viewsIn(shownWin().contentView, 0, 0);
 async function testCommand(cmd, arg) {
   // Pylon held up for a while, as by heavy work: what the window does meanwhile (its menus, a click).
   if (cmd === 'test-log') return TRACE.filter((l) => !arg || l.includes(String(arg))).slice(-60); // what pyl pylon log shows of the Pylon in use
+  if (cmd === 'test-remote') return devices.remote(...(Array.isArray(arg) ? [arg[0], arg.slice(1)] : ['', []])); // as pyl remote does
   if (cmd === 'test-report') return arg ? devices.report(String(arg)) : pylonReport(''); // as pyl pylon report does
   if (cmd === 'test-hold') { const until = Date.now() + Math.min(5000, Number(arg) || 1000); while (Date.now() < until); return true; }
   if (cmd === 'test-fake-ai') {
@@ -11182,7 +11199,7 @@ function makeDevices() {
       touched: () => { touchedAt = Date.now(); touched(); },
       focused: (on) => { if (on) { giveKeys(tabs.active); seenTask(); shelfStale('', 'shown'); } },
       open: (url, wc) => { const t = tabs.all().find((x) => x.wc === wc); if (/^(https?|browser|app):/.test(url)) tabs.open(url, t ? { after: t, opener: t } : {}); },
-      say: (text) => toast(text), report: (name) => pylonReport(name),
+      say: (text) => toast(text), report: (name) => pylonReport(name), remote: (name, argv) => pylonRemote(name, argv),
       // Back, on the page that stands for a website: the panel closes; a tab of its own closes.
       webBack: (wc) => { const a = tabs.active, t = tabs.all().find((x) => x.wc === wc); if (t && a === t) closeTab(t.id); else if (a && isTask(a)) a.wc.send('page:pane', { act: 'hide' }); },
       pageFor: async (url) => {
@@ -11692,7 +11709,7 @@ async function start() {
     // A workspace's apps, for pyl check-edits; and an app's own check of its data.
     appsStores: (ctx) => { const B = bundle(wsFor(ctx)); return [{ store: B.apps, sp: B.id }]; },
     appsCheckData: (sp, cmd, files) => (apps ? apps.checkData(sp, cmd, files) : []),
-    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), screenCmd: (...a) => screenCmd(...a), uiCmd: (...a) => uiCmd(...a), toolsCmd: (...a) => toolsCmd(...a), imageCmd: (...a) => imageCmd(...a), soundCmd: (...a) => soundCmd(...a), crewCmd: (...a) => crewCmd(...a), pylonCmd: (...a) => pylonCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
+    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), screenCmd: (...a) => screenCmd(...a), uiCmd: (...a) => uiCmd(...a), remoteCmd: (...a) => remoteCmd(...a), toolsCmd: (...a) => toolsCmd(...a), imageCmd: (...a) => imageCmd(...a), soundCmd: (...a) => soundCmd(...a), crewCmd: (...a) => crewCmd(...a), pylonCmd: (...a) => pylonCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
     filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
     tools: {
       call: (name, args, ctx) => {

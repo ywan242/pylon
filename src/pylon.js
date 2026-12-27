@@ -286,7 +286,7 @@ The user:
 
 More:
   pyl tasks [<words>]                        earlier tasks here: what they were asked, found and saved
-  pyl agents [list | new | message …]        the user's agents: write to one, or make a new one
+  pyl agents [list | new | message …]        the user's agents: write to one, or make one (pylon: asks for a change to Pylon)
   pyl workspaces [new "<name>"]              the user's workspaces; make one when they ask
   pyl projects [new]                         what's being made here: its files, changes and agents
   pyl products [add …]                       what the user can open or play on your project's page
@@ -300,8 +300,8 @@ More:
   pyl crew add | say | end …                 agents to debate, review or test your work (pyl crew help)
   pyl <app> …                                each app: ${Object.values(APPS).filter((x) => x.cmd && x.cmd !== 'apps').map((x) => x.cmd).join(', ')} (pyl <app> help)
   pyl skills                                 when each app fits; pyl <app> guide: how to use one
-  pyl agents message pylon "<what and why>"  ask for a change to Pylon itself (its agent answers)
   pyl pylon …                                changing Pylon itself (only for its agents)
+  pyl remote ["<Mac>" list | show | log …]   look into the Pylon on another Mac (only for those agents)
 
 Some commands wait for the user (an approval, a sign-in), then carry on. Write what you learn into
 the memo as you go. Exit codes (the first line says why): 0 done · 1 failed · 2 the user said no · 3 needs
@@ -310,6 +310,22 @@ something first · 4 the page changed · 5 added, not working · 6 no answer yet
 // Where the map's list of apps ends: the apps installed here go in before it.
 const HELP_APPS_END = '\n\nSome commands wait for the user';
 const AREA_HELP = {
+  remote: `pyl remote — look into the Pylon on another Mac this one can open, to find out why things go wrong there.
+Only reads. For the agents that change Pylon; that Pylon shows that you look. List first, then fetch what you need.
+
+  pyl remote                                 the Macs, whether each answers, and its version
+  pyl remote "<Mac>" list [<words>]          its agents and tasks: id, when, status, how many steps failed
+                                             (--failed: only those with failures; --all: archived too)
+  pyl remote "<Mac>" show <id or name>       one: what it was asked, the user's last messages, its answer, its error
+  pyl remote "<Mac>" show <id> --steps       every step, with what failed ones said (--failed: only those; --from <n>)
+  pyl remote "<Mac>" step <id> <n>           one step whole: the command and all it printed
+  pyl remote "<Mac>" failed [<id>] [--days 7]  what failed, alike ones together, the most often first
+  pyl remote "<Mac>" log [<words>] [--n 200]   what Pylon did there, kept over restarts; errors: only those
+  pyl remote "<Mac>" state                   its connections, apps, tasks and what needs the user
+  pyl remote "<Mac>" report                  all of it at once: macOS, its agents' programs and tools, failures, crashes, log
+
+<Mac>: its name or part of it. Pylon must be open there, 0.1.20 or later. Keys and passwords are taken out.
+Times are UTC. Long answers: > <file>, then search it.`,
   devices: `pyl devices — the user's other Macs and phones that use this Pylon.
 
   pyl devices                                which are connected
@@ -4790,6 +4806,7 @@ function makePylon(o) {
     if (verb === 'vault') return logged(() => vaultCmd(argv.slice(1), who, ctx));
     if (verb === 'hooks' || verb === 'hook' || verb === 'watch') return logged(() => verb === 'watch' ? watchCmd(argv.slice(1), who, ctx) : hooksCmd(argv.slice(1), who, ctx), verb === 'watch' ? String(argv[1] || '') : '');
     if (verb === 'on' || verb === 'triggers' || verb === 'trigger') return { out: 'Triggers are now hooks: an agent’s own. pyl hooks help.', code: 64 };
+    if (verb === 'remote') return logged(() => (o.remoteCmd ? o.remoteCmd(argv.slice(1), ctx) : { out: 'Not available here.', code: 3 }), '');
     if (verb === 'devices') return logged(() => devicesCmd(argv.slice(1), who, ctx), '');
     if (verb === 'email') return logged(() => emailCmd(argv.slice(1), who, ctx), String(argv[2] || ''));
     if (verb === 'workspaces') return logged(() => workspacesCmd(argv.slice(1), who, ctx));

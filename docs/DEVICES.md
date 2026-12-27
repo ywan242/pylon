@@ -45,6 +45,13 @@ Worth knowing when you change something:
 
 ## Finding out why things go wrong on another Mac
 
+`pyl remote` (an agent of a workspace that changes Pylon) looks into a Pylon this Mac can open: first what's
+there (`pyl remote "<Mac>" list`: agents and tasks), then one of them (`show`, `--steps`, `step`), what failed,
+its log. `src/remote.js` answers on that Mac, reading only, over the sealed link (`remote`), whether or not its
+window is open here. New things to look at go in there: no new handler. Unlike the report below, it gives what
+people and agents wrote there, as that Pylon's window does; keys, passwords and addresses beyond the host are taken
+out (`clean`, `redact`). Each look is in that Pylon's log, and it says so on its screen, once an hour. 0.1.20 or later.
+
 `pyl pylon report "<Mac>"` (an agent of a workspace that changes Pylon) asks a Pylon this Mac can open what's
 the matter there: `src/report.js` gathers it on that Mac (its version, macOS, the agents' programs and whether
 they're signed in, missing tools, what failed in its tasks, crash reports, its log) and it comes over the sealed
