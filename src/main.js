@@ -3451,6 +3451,37 @@ function emailCard(name, taskId, again, signal) {
 // A code from the service's message, into its page's own box: the way a phone's goes in, unseen.
 const mailCode = (tab, name, text) => PP.pages({ tab: () => ({ tab }), awake: (t) => (t.away || tabs.active === t || paneNow() === t ? null : SCR.here.run(() => behind(t))), guide: () => null, signin: () => ({ id: 'e', tab, name, went: () => {} }), marks: () => null, said: (t) => { t.touched = Date.now(); }, mac: () => 'this Mac' }).code('e', { q: 'e', text });
 const signedUp = (taskId, name) => { const t = taskId && conns.task(taskId); if (t) conns.updateTask(taskId, { steps: t.steps.concat([{ kind: 'signup', name, as: EMAIL.me() ? EMAIL.me().address : '', at: Date.now() }]) }); };
+// "Connect your laptop": the code to type there on a card in the conversation, so it can be done from a
+// phone too, then the question whether to let that Mac in. The agent is told neither the code nor what it
+// opens; without the user's yes a code opens nothing. → { in: its name }, { no }, { end: why }
+function deviceCard(taskId, signal) {
+  const key = { name: 'the other Mac' };
+  let id = '', code = '';
+  const close = (c) => { signWaits.drop(taskId, key); const old = id; id = ''; if (old) answer(old, c); };
+  return new Promise((resolve) => {
+    let over = false;
+    const end = (r) => { if (over) return; over = true; close(r.in || r.asked ? 'done' : 'stop'); if (!r.in && !r.told) devices.offerEnd(); resolve(r); };
+    const show = () => {
+      const c = `${code.slice(0, 4)}-${code.slice(4)}`, how = `Type ${c} on the laptop. In Pylon there: +, “Connect a device”, “Use another Mac’s Pylon here”. It works once, for 10 minutes.`;
+      const old = id, card = { task: taskId, type: 'signin', tone: 'needs', from: '', state: '', title: 'Connect your laptop', detail: how, mac: how, plain: true, buttons: [{ id: 'stop', label: 'Not now' }], said: { done: 'The laptop typed the code', stop: 'Not connected' } };
+      id = prompt(card, (x) => { if (x !== 'refresh' && id) { id = ''; end({ no: true }); } });
+      signWaits.set(taskId, { id, card, key });
+      if (old) answer(old, 'refresh');
+      sendPages('tasks', null);
+    };
+    if (signal) signal.addEventListener('abort', () => { if (calledOff(taskId)) end({ no: true }); });
+    devices.offerStart((x) => {
+      if (over) return;
+      if (x.code) { code = x.code; show(); }
+      else if (x.asking) {
+        close('done');
+        askUser({ task: taskId, who: 'Pylon', question: `Let ${x.asking} use this Pylon?`, options: [{ label: 'Let it in', desc: x.phone ? 'It can talk to every agent here, and answer what they ask' : 'It can do everything you can do here: agents, files, sign-ins and approvals' }, { label: 'No', desc: 'Nothing is connected' }] })
+          .then((r) => { const yes = !!r && r.picked && r.picked[0] === 'Let it in'; const told = devices.offerAnswer(yes); if (!told || !yes) end({ no: true, asked: true, told }); }); // (told: the laptop hears the no itself)
+      } else if (x.done) end({ in: x.done });
+      else if (x.end && x.end !== 'done') end({ end: x.end });
+    }).catch((e) => end({ end: e.message }));
+  });
+}
 const signCards = new Map(); // tab id → its open sign-in card's { chrome(), browser() }
 // macOS's Full Disk Access list, where the user lets Pylon read another browser's sign-ins; the
 // name Pylon has there (its .app, or Electron when it runs from its source).
@@ -11241,7 +11272,8 @@ async function start() {
     conns, vault, settings, approve, approveWhy, askUser, askShow, cancelAsk, calledOff, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
-    usable, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, buildsPylon: (t) => buildsPylon(t), reachGone, pylonAgent,
+    usable, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
+    buildsPylon: (t) => buildsPylon(t), reachGone, pylonAgent,
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
     // Each command uses its workspace's apps (its task's, else the one shown). What it opens is
     // that workspace's, beside its task even while another workspace is shown.

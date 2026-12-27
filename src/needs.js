@@ -41,6 +41,7 @@ function wordsOf(p, choice, values) {
     return [l.length ? `You chose ${cut(l.join(', '), 160)}` : '', own ? `${l.length ? 'and wrote' : 'You wrote'} “${cut(own, 160)}”` : ''].filter(Boolean).join(' ') || (v.files ? 'You sent files' : '');
   }
   if (v.wrote) return 'You wrote to it instead';
+  if (p.said) return p.said[choice] || '';
   if (p.type === 'signin') return choice === 'done' ? 'You signed in' : choice === 'stop' ? 'You didn’t sign in' : choice === 'self' ? 'You sign up yourself' : '';
   if (choice === 'save') return 'You saved the key';
   if (choice === 'create') return 'It makes one for you';
