@@ -13,7 +13,7 @@
 //
 // Newer Chrome (159) locks its cookies in a way of its own ("v11"). Those the browser itself hands
 // over: started out of sight on a copy of them (askBrowser), for a second or two.
-const { execFile, spawn } = require('child_process');
+const { execFile, execFileSync, spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
@@ -31,8 +31,12 @@ function run(cmd, args, opts) {
   return new Promise((resolve) => execFile(cmd, args, Object.assign({ timeout: 20000, maxBuffer: 32e6 }, opts || {}), (err, stdout, stderr) =>
     resolve({ ok: !err, out: String(stdout || ''), err: String(stderr || '') })));
 }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const appPath = (b) => [path.join('/Applications', b.app + '.app'), path.join(os.homedir(), 'Applications', b.app + '.app')].find((p) => fs.existsSync(p)) || '';
-const installed = () => BROWSERS.filter((b) => appPath(b) && fs.existsSync(b.dir));
+// Newer macOS (27) keeps other apps out of a browser's folder, and shows the user a notice at every try,
+// however small: there it's never tried.
+const mayRead = () => (parseInt(process.getSystemVersion ? process.getSystemVersion() : os.release(), 10) || 0) < 27;
+const installed = () => BROWSERS.filter((b) => appPath(b) && (!mayRead() || fs.existsSync(b.dir)));
 
 // The Mac's default browser for web links, if it's one of these; else Chrome; else the first found.
 async function defaultBundle() {
@@ -61,44 +65,57 @@ function profileDir(b) {
    macOS asks nothing; the folder is only the user's to read. */
 let freshRoot = path.join(os.tmpdir(), 'pylon-sign-in');
 const freshOnes = new Set();
-// Where those folders go. What a Pylon that ended badly left there is deleted.
-function keepIn(dir) { freshRoot = dir; fs.rmSync(dir, { recursive: true, force: true }); }
+// The browser that has a folder open, from the lock it keeps there ("<this Mac>-<its number>"): 0 when none.
+function holder(dir) {
+  let pid = 0;
+  try { pid = Number(/-(\d+)$/.exec(fs.readlinkSync(path.join(dir, 'SingletonLock')))[1]); } catch (e) { return 0; }
+  // Really that one: a number is given out again once its program has ended.
+  try { return pid > 1 && execFileSync('/bin/ps', ['-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 5000 }).includes(dir) ? pid : 0; } catch (e) { return 0; }
+}
+const end = (pid, how) => { try { process.kill(pid, how); } catch (e) { /* ended already */ } };
+const rid = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { /* deleted when Pylon next starts */ } };
+// Where those folders go. What a Pylon that ended badly left there is closed and deleted.
+function keepIn(dir) {
+  freshRoot = dir;
+  let left = [];
+  try { left = fs.readdirSync(dir); } catch (e) { /* none */ }
+  for (const d of left) { const pid = holder(path.join(dir, d)); if (pid) end(pid, 'SIGKILL'); }
+  rid(dir);
+}
 function fresh(b) {
   // Arc has no window with a folder of its own: another browser here.
   const own = b.id === 'arc' ? installed().find((x) => x.id !== 'arc') : b;
   if (!own) throw new Error('macOS doesn’t let Pylon read Arc’s sign-ins. Install Chrome, Brave or Edge to sign in with, then try again.');
   fs.mkdirSync(freshRoot, { recursive: true, mode: 0o700 });
-  const f = Object.assign({}, own, { id: own.id + '-fresh', fresh: true, dir: fs.mkdtempSync(path.join(freshRoot, own.id + '-')), kids: new Set(), gone: false });
+  const f = Object.assign({}, own, { id: own.id + '-fresh', fresh: true, dir: fs.mkdtempSync(path.join(freshRoot, own.id + '-')), opened: 0, gone: false });
   freshOnes.add(f);
   return f;
 }
-function openFresh(b, url) {
-  if (b.gone) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    // With one open already, this only shows it the page, and ends.
-    const p = spawn(path.join(appPath(b), 'Contents', 'MacOS', b.app), [`--user-data-dir=${b.dir}`, '--use-mock-keychain', '--no-first-run', '--no-default-browser-check', '--new-window', url], { stdio: 'ignore' });
-    b.kids.add(p);
-    p.once('exit', () => b.kids.delete(p));
-    p.once('error', (e) => { b.kids.delete(p); reject(new Error(`${b.name} didn’t open: ${e.message}`)); });
-    p.once('spawn', resolve);
-  });
+// Opened by macOS, as from the Finder, not as a part of Pylon: what the browser does to itself (its
+// updates) would else be said of Pylon. With one open already, this only shows it the page, and ends.
+async function openFresh(b, url) {
+  if (b.gone) return;
+  b.opened = Date.now();
+  const r = await run('/usr/bin/open', ['-n', '-a', appPath(b), '--args', `--user-data-dir=${b.dir}`, '--use-mock-keychain', '--no-first-run', '--no-default-browser-check', '--new-window', url]);
+  if (!r.ok) throw new Error(`${b.name} didn’t open: ${r.err.trim().slice(0, 200)}`);
 }
 // The sign-in is over: its window closes, and its folder goes once it has.
-function done(b) {
+async function done(b) {
   if (!b || !b.fresh || b.gone) return;
-  b.gone = true; freshOnes.delete(b);
-  const rid = () => { try { fs.rmSync(b.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { /* deleted when Pylon next starts */ } };
-  const kids = [...b.kids];
-  if (!kids.length) return rid();
-  let left = kids.length;
-  for (const p of kids) {
-    const t = setTimeout(() => p.kill('SIGKILL'), 5000);
-    p.once('exit', () => { clearTimeout(t); if (!--left) rid(); });
-    p.kill('SIGTERM');
+  b.gone = true;
+  // Opened a moment ago, it may not have its lock yet.
+  let pid = holder(b.dir);
+  while (!pid && Date.now() - b.opened < 8000) { await sleep(250); pid = holder(b.dir); }
+  if (pid) {
+    end(pid, 'SIGTERM');
+    for (let i = 0; i < 20 && holder(b.dir); i++) await sleep(250);
+    if (holder(b.dir)) { end(pid, 'SIGKILL'); await sleep(500); }
   }
+  freshOnes.delete(b);
+  rid(b.dir);
 }
 // Pylon quits: none stays open. (Their folders go when it next starts.)
-function doneAll() { for (const b of [...freshOnes]) { done(b); for (const p of b.kids) p.kill('SIGKILL'); } }
+function doneAll() { for (const b of freshOnes) { b.gone = true; const pid = holder(b.dir); if (pid) end(pid, 'SIGTERM'); } }
 
 function open(b, url) { return b.fresh ? openFresh(b, url) : run('/usr/bin/open', ['-a', appPath(b) || b.app, url]); }
 
@@ -111,10 +128,12 @@ function siteOf(host) {
   return parts.slice(two ? -3 : -2).join('.');
 }
 
+const blocked = (b) => Object.assign(new Error(`macOS doesn’t let Pylon read ${b.name}’s sign-ins.`), { blocked: true });
 // The site's rows, read from a copy of the file (Chrome keeps it open and locked).
 async function rows(b, site) {
   site = siteOf(site);
   if (!site) return { rows: [], version: 0 };
+  if (!b.fresh && !mayRead()) throw blocked(b);
   const src = path.join(profileDir(b), 'Cookies');
   if (!fs.existsSync(src)) return { rows: [], version: 0 };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-ck-'));
@@ -123,7 +142,7 @@ async function rows(b, site) {
       for (const ext of ['', '-wal', '-journal']) if (fs.existsSync(src + ext)) fs.copyFileSync(src + ext, path.join(dir, 'Cookies' + ext));
     } catch (e) {
       // macOS's privacy protection: Pylon may not read another app's data until the user allows it.
-      if (e.code === 'EPERM' || e.code === 'EACCES') throw Object.assign(new Error(`macOS doesn’t let Pylon read ${b.name}’s sign-ins.`), { blocked: true });
+      if (e.code === 'EPERM' || e.code === 'EACCES') throw blocked(b);
       throw e;
     }
     const db = path.join(dir, 'Cookies');
@@ -182,7 +201,7 @@ async function askBrowser(b, site) {
     const far = (Math.floor(Date.now() / 1000) + 11644473600 + 86400) * 1e6 + 424242;
     const cut = await run('/usr/bin/sqlite3', [path.join(to, 'Cookies'), `DELETE FROM cookies WHERE NOT (host_key = '${site}' OR host_key LIKE '%.${site}'); UPDATE cookies SET is_persistent = 1, has_expires = 1, expires_utc = ${far} WHERE is_persistent = 0 OR has_expires = 0;`]);
     if (!cut.ok) throw new Error(`Couldn’t read ${b.name}’s sign-ins: ${cut.err.trim().slice(0, 200)}`);
-    p = spawn(path.join(appPath(b), 'Contents', 'MacOS', b.app), ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', ...(b.fresh ? ['--use-mock-keychain'] : []), 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+    p = spawn(path.join(appPath(b), 'Contents', 'MacOS', b.app), ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-component-update', ...(b.fresh ? ['--use-mock-keychain'] : []), 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
     const list = await new Promise((resolve, reject) => {
       const no = (why) => reject(new Error(`${b.name} didn’t hand its sign-in over${why ? ': ' + why : '.'}`));
       timer = setTimeout(() => no('it took too long'), 30000);
