@@ -6,10 +6,12 @@
 // came in this turn. Not an answer to something it asked them, and never the agents under it: they
 // work for it, not the other way round. Once one has given it a job, what it sends them is taken for
 // a report (there can be several for a job), never a question: better told once too often than not.
-// task: { id, steps, turnAt }; parentOf: an agent's id → the id of the one it sits under, or ''.
+// task: { id, from, steps, turnAt }; parentOf: an agent's id → the id of the one it sits under, or ''.
 function askers(task, parentOf) {
   const at = new Map(); // id → { jobs: how many not answered; gave: gave one, ever; asked: this task waits on an answer from it; now: wrote in this turn }
   const of = (id) => { if (!at.has(id)) at.set(id, { jobs: 0, gave: false, asked: false, now: false }); return at.get(id); };
+  // Who started it (pyl tasks new, pyl connect): that message is its prompt, not a step.
+  if (task.from) Object.assign(of(task.from.id), { jobs: 1, gave: true });
   for (const s of task.steps || []) {
     if (s.kind === 'you' && s.hand) continue; // the handover it was made with: no job
     if (s.kind === 'you' && s.from && !s.wait) {

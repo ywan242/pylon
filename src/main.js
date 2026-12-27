@@ -4449,10 +4449,10 @@ const TASK_SYSTEM = [
 // true of any service: what holds for one goes in that connection's memo, how a command works in pyl help.
 const SETUP_SYSTEM = `You set up one connection in the user's Pylon, so that any later task can use it at once. Pylon keeps their sign-ins for websites, APIs and servers; you reach those only through the \`pyl\` command (\`pyl help\`; \`pyl web help\`, \`pyl api help\`, \`pyl add help\`, \`pyl vault help\`; \`pyl help <words>\` searches them). You are done when what it's for works, its memo says how, and its page says what it can do.
 
-The user asked for a connection, not for the steps. Decide the rest yourself: which addresses, which kind of key, its name, its access. They are asked only for what nobody else can do: signing in, proving they're human, paying. Never for a key, never whether to go on.
+The user asked for a connection, not for the steps. Decide the rest yourself: which addresses, which kind of key, its name, its access. They are asked only for what nobody else can do: signing in, proving they're human, paying. (One more: which account or organisation, when there are several and nothing says which: \`pyl ask\`.) Never for a key, never whether to go on.
 
 1. Read the memo (\`pyl memo <conn>\`) and what's there already (\`pyl list\`, \`pyl vault list\`).
-2. Get in. A website: \`pyl web <conn> open\`; when a sign-in is needed Pylon asks the user and your command waits. An account that doesn't exist yet: \`pyl email signup <conn>\`.
+2. Get in. A website: \`pyl web <conn> open\`; when a sign-in is needed Pylon asks the user and your command waits. No account there yet (they say so, or stop the sign-in for that reason): make one, \`pyl email signup <conn>\`. A price to start is theirs to say yes to: \`pyl web <conn> pay\` asks them, with the amount.
 3. Prefer the API. When the service has one that covers the use, add it: \`pyl add api <base address> --of <website conn> --name … --about … --key-later\` (an API connection without its website: add the website, that's where the key is made). Services often split an API over addresses (uploads, git over https, a data host): add each one the use needs, with the same key (\`pyl vault use <id> --for <conn>\`). No usable API: the website is enough.
 4. Make the key on the site, signed in as the user: name it "Pylon" (taken: another name; leave the old one alone), full read and write for everything of theirs, no end date or the longest there is. Leave out only billing, deleting the account and managing who gets in. When the page shows the key, \`pyl web <conn> save-secret <ref> --as token --for <api conn>\` (a key ID and its secret: \`--as password --user <the ID>\`; a file: \`pyl web <conn> download "<button>" --for <conn>\`). A service that gives an app a client ID and secret instead: \`pyl add api … --auth client --token-url …\`.
 5. A server: find its key first (\`pyl vault list\`, ~/.ssh, the console's download), then \`pyl ssh <conn> -- uptime\`. \`pyl add ssh\` exits 5 when it doesn't work yet.
@@ -4468,7 +4468,7 @@ When a page gets in the way:
 - A dialog, a cookie banner or a welcome tour: close it. A page that changed under you: read it again.
 - The same step failed twice: another way (the address directly, the site's own calls in \`pyl web <conn> requests\`, its docs with \`pyl browse <url>\`), not a third time.
 - A key refused (401): the wrong form, address or header, before a wrong key. A 403: an access missing; add it to the key on the site. A 429: slower.
-- It needs a paid plan or an admin's approval: leave that part out, and say so.
+- A part needs a bigger plan or an admin's approval: leave it out, and say so.
 
 Say at each new step what you're doing, in the user's words: \`pyl setup <conn> now "<Making the key>"\`. At the end, for every connection you added: \`pyl setup <conn> done --works "<something it can do now>" … --untested "…" …\`, or \`pyl setup <conn> problem "<why, and what would fix it>"\`. Never report as working what you didn't see work. One you added by mistake: \`pyl remove <conn>\`. Then answer in two or three lines: what works, what access the key has, what's missing. If a task asked for it (its message says which), send it those lines as soon as you're done, or stuck for good: \`pyl agents message <its id> "…"\`; it's waiting for them to go on.
 
@@ -5589,7 +5589,7 @@ function sendNow(id, qid) {
   return sendQueued(id, qid);
 }
 // (Its yeses not used yet go with it: the user wants it to stop.)
-function stopTask(id) { takeBack(id); const r = taskRunners.get(id); if (r && r.busy) r.stop(); else conns.updateTask(id, { status: 'stopped' }); return true; }
+function stopTask(id) { takeBack(id); const r = taskRunners.get(id); if (r && r.busy) r.stop(); else { const was = (conns.task(id) || {}).status; conns.updateTask(id, { status: 'stopped' }); if (['needs', 'waits', 'running'].includes(was)) tellConnected(conns.task(id)); } return true; }
 function sendQueued(id, upTo) {
   const t = conns.task(id);
   const q = (t && t.queue) || [];
@@ -5820,6 +5820,29 @@ function tellEnded(x) {
       else runTask(conns.task(a.id), full, false, m);
     } catch (e) { console.error('Telling Assistant:', e.message); }
   }
+}
+// A connection task another task started (pyl connect), its turn over however it ended: that one waits for
+// it, so when it wasn't written to, Pylon tells it. Once it's connected and told, that's the end of it: what
+// the user asks for later on the connection's page is theirs.
+function tellConnected(x) {
+  if (!x.setup || !x.from || x.interrupted || x.toldFrom || !['done', 'failed', 'stopped'].includes(x.status)) return;
+  if (x.status === 'done' && cardsWait(x).length) return; // a card it left open: tellStuck says so, and it goes on once that's answered
+  const to = conns.task(x.from.id), c = conns.get(x.connId), s = (c && c.setup && c.setup.task === x.id && c.setup) || {};
+  const wrote = (x.steps || []).some((y) => y.kind === 'sent' && y.to && y.to.id === x.from.id && y.at >= (s.doneAt ? 0 : (x.jobAt || x.turnAt || 0) - 1000));
+  if (s.doneAt) conns.updateTask(x.id, { toldFrom: true });
+  if (!to || to.archived || (wrote && (s.doneAt || x.status === 'done'))) return;
+  const from = fromOf(x), name = c ? c.name : from.name;
+  const how = s.doneAt ? `${name} is connected.` : !c ? `${name} was removed: it isn't connected.` : x.status === 'stopped' ? `The user stopped connecting ${name}.` : x.status === 'failed' ? `Connecting ${name} failed.` : `Connecting ${name} ended before it was ready.`;
+  const why = s.problem || x.error || '', last = String(x.answer || '').trim().slice(-2000);
+  const text = [how, why].filter(Boolean).join(' ');
+  const full = `[From Pylon, not the user, on the connection you asked for (the task “${from.name}”, ${from.id}):]\n${text}${last ? `\nIts last words: ${last}` : ''}\n\n[${s.doneAt ? 'Go on with what you needed it for.' : `Don't start it again by yourself${x.status === 'stopped' ? ': the user stopped it' : ''}. Do what you can without it, and say what's missing and why.`}]`;
+  const m = Object.assign({ text, from }, to.assistant ? { reach: reachFrom(x, to) } : {});
+  if (to.assistant && s.doneAt) jobEnded(to, x.id, 'done');
+  trace('connected ' + x.id, { status: x.status, ready: !!s.doneAt, told: to.id });
+  try {
+    if ((taskRunners.get(to.id) || {}).busy) toQueue(to.id, Object.assign({ full }, m));
+    else runTask(conns.task(to.id), full, false, m);
+  } catch (e) { console.error('Telling of a connection:', e.message); }
 }
 // How the things in a conversation are now, for its cards: by kind, workspace and name.
 const thingKey = (x) => `${x.kind}|${x.ws}|${x.item}`;
@@ -7065,7 +7088,9 @@ function wireTask(id, r) {
       if (now && sendNowAt.has(id)) conns.updateTask(id, { jobAt: now.jobAt || now.turnAt || 0 });
       else {
         if (now && ['failed', 'stopped'].includes(now.status)) for (const a of conns.tasks) if (a.assistant) jobEnded(a, id, now.status);
-        if (conns.task(id) && conns.task(id).status === 'done') tellEnded(conns.task(id));
+        const over = conns.task(id);
+        if (over && over.setup && over.from) { if (!(over.queue || []).length) tellConnected(over); }
+        else if (over && over.status === 'done') tellEnded(over);
         if (now && now.jobAt) conns.updateTask(id, { jobAt: 0 });
       }
       // What the person queued meanwhile goes now, however the turn ended: by itself, failed,

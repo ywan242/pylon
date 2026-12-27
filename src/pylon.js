@@ -659,6 +659,7 @@ of the left panel. pyl agents says who has one open; name one in your answer, an
                                              starts a connection task: it signs in (with the user),
                                              makes the key, tests it and writes the memo. Say all you
                                              need: "push code and publish releases with files"
+                                             (a server: user@host)
   pyl connect <connection> --for "…"         one that's there: more access, or another address of the
                                              same service
 Then do what doesn't depend on it and end your turn: its result comes to you as a message, and you go on.`,
@@ -3275,9 +3276,9 @@ function makePylon(o) {
     const all = agentsAll().filter((t) => !t.archived === !archived);
     return all.find((t) => t.id === k) || all.find((t) => String(t.name || '').toLowerCase() === k) || null;
   };
-  // Whether one conversation may write to an agent. It may always answer who wrote to it lately.
+  // Whether one conversation may write to an agent. It may always answer who started it, or wrote to it lately.
   const WROTE_MS = 7 * 86400000;
-  const wroteMe = (me, id) => !!me && (me.steps || []).concat(me.queue || []).some((x) => x.from && x.from.id === id && (x.at || x.on || Date.now()) > Date.now() - WROTE_MS);
+  const wroteMe = (me, id) => !!me && ((me.from && me.from.id === id) || (me.steps || []).concat(me.queue || []).some((x) => x.from && x.from.id === id && (x.at || x.on || Date.now()) > Date.now() - WROTE_MS));
   const near = (me, t) => {
     const lead = (x) => { const up = x.parent && conns.task(x.parent); return up && !up.archived ? up.id : ''; };
     const mine = me && me.kind === 'agent' ? lead(me) : '';
@@ -4498,7 +4499,7 @@ function makePylon(o) {
     if (existing && !inWs(existing, wsOf(ctx))) return { out: `Already a connection: ${existing.id} (${existing.name}), but in another workspace. To use it here too, add “${wsName(wsOf(ctx))}” to “workspaces” in ${conns.infoPath(existing.id)}.`, code: 2 };
     // The task that sets an API up may correct how it signs in (no key needed, a header of its own): nothing to
     // remove and add again. A key it has stays, and still goes only to that address.
-    if (existing && kind === 'api' && ctx.setup && (f.auth || f.header) && (existing.secretId ? ['bearer', 'header', 'basic'] : ['none', 'bearer', 'header', 'basic']).includes(spec.authType)) {
+    if (existing && kind === 'api' && ctx.setup && (existing.setup || {}).task === ctx.task && (f.auth || f.header) && (existing.secretId ? ['bearer', 'header', 'basic'] : ['none', 'bearer', 'header', 'basic']).includes(spec.authType)) {
       conns.update(existing.id, { authType: spec.authType, authHeader: spec.authHeader });
       if (seen) seen();
       return { out: `${existing.id} (${existing.name}) was there already; now ${spec.authType === 'none' ? 'it needs no key' : `its key goes ${spec.authType === 'basic' ? 'as a password' : spec.authHeader ? 'in ' + spec.authHeader : 'as ' + spec.authType}`}. Try your call again.`, code: 0 };
