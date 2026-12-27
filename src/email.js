@@ -121,7 +121,7 @@ function makeEmail(o) {
 
   // A page of Google's, opened out of sight in the user's sign-ins; what `js` finds on it, or null.
   async function onPage(url, js, ms, stop) {
-    const w = o.window(), where = () => { try { const u = new URL(w.webContents.getURL()); return u.host + u.pathname; } catch (e) { return 'nowhere yet'; } };
+    const w = o.window(), where = () => { try { const u = new URL(w.webContents.getURL()); return u.host + u.pathname.replace(/\/u\/(?!\d+(\/|$))[^/]*/, '/u/…'); } catch (e) { return 'nowhere yet'; } };
     let off = 0; // since when it has been standing on a page that ends the wait
     pages.add(w);
     try {
@@ -188,11 +188,20 @@ function makeEmail(o) {
       put({ at: 'waiting' });
       await openIn(other);
       const until = Date.now() + 30 * 60000;
+      let looked = Date.now();
       while (on() && Date.now() < until) {
         await sleep(2500);
         if (!on()) return;
         const now = await CHROME.mark(browser, 'google.com');
-        if (now === last) continue;
+        if (now === last) {
+          // Nothing new in the browser: what came over before may be good all the same (a slow page of
+          // Google's), so who is signed in here is looked at again now and then.
+          if (other || Date.now() - looked < 20000) continue;
+          const l = await accounts();
+          looked = Date.now();
+          if (on() && found(l)) return;
+          continue;
+        }
         last = now;
         T('browser changed');
         await sleep(1500);
@@ -310,7 +319,7 @@ function makeEmail(o) {
     }
   }
   const theirs = (conn, url) => { const s = C.siteOf(hostOf(url)); return !s || serviceOf(conn).sites.includes(s); };
-  return { shut, isMail, theirs, own, mailUrl: G.mail, view, me, start, renew, choose, cancel, signOut, mail, gone, begin, signingUp, end: (id) => began.delete(id), find, unuse: (id) => used.delete(id), again: () => browser && openIn(!!settings.get('emailWas')), gmail };
+  return { shut, isMail, theirs, own, mailUrl: G.mail, view, me, start, renew, choose, cancel, signOut, isGoogle, forget: () => alone(clear), mail, gone, begin, signingUp, end: (id) => began.delete(id), find, unuse: (id) => used.delete(id), again: () => browser && openIn(!!settings.get('emailWas')), gmail };
 }
 
 module.exports = { makeEmail, accountOf, feedOf, isFrom, serviceOf, confirmOf };

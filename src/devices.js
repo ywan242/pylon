@@ -111,7 +111,9 @@ class Devices extends EventEmitter {
   added(r) {
     const d = { id: crypto.randomBytes(6).toString('hex'), name: this.called(r.name || 'Another Mac'), kind: r.kind || 'mac', key: r.key, room: r.room, owner: r.owner, relay: r.relay, added: Date.now(), last: 0 };
     this.data.devices.push(d); this.save();
-    this.on_(d).add(d); this.awake();
+    // Its connection lives on after what let it in: added by an agent's command (pyl devices connect), all
+    // that's done on it later would count as that agent's, and no page it opens would come to its screen.
+    this.o.outside(() => this.on_(d).add(d)); this.awake();
     return d;
   }
 
