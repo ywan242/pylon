@@ -48,7 +48,7 @@ Worth knowing when you change something:
 `pyl remote` (an agent of a workspace that changes Pylon) looks into a Pylon this Mac can open: first what's
 there (`pyl remote "<Mac>" list`: agents and tasks), then one of them (`show`, `--steps`, `step`), what failed,
 its log. `src/remote.js` answers on that Mac, reading only, over the sealed link (`remote`), whether or not its
-window is open here. New things to look at go in there: no new handler. (`panel`: the left panel as it's drawn, main.js; the window's own errors are in the log.) Unlike the report below, it gives what
+window is open here. New things to look at go in there: no new handler. (`panel`: the left panel as it's drawn, main.js; the window's own errors are in the log.  An empty side panel: its page never arrived (`loads`, main.js, loads it again and logs it).) Unlike the report below, it gives what
 people and agents wrote there, as that Pylon's window does; keys, passwords and addresses beyond the host are taken
 out (`clean`, `redact`). Each look is in that Pylon's log, and it says so on its screen, once an hour. 0.1.20 or later.
 

@@ -11063,7 +11063,7 @@ function internal(req) {
     if (u.hostname === 'shell') {
       const f = path.join(ROOT, 'ui', path.normalize(u.pathname));
       if (!/^\/(system\/)?[a-z0-9-]+\.(html|js|css|svg|png|woff2)$/i.test(u.pathname) || !fs.existsSync(f)) return new Response('Not found', { status: 404 });
-      return net.fetch(pathToFileURL(f).toString());
+      return new Response(fs.readFileSync(f), { headers: { 'content-type': { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2' }[path.extname(f).slice(1).toLowerCase()] } });
     }
     // A PDF being drawn for a phone, by its own address (phoneView).
     if (u.hostname === 'file' && u.pathname.startsWith('/lent/')) {
@@ -11251,11 +11251,32 @@ function windowIn(S) {
       console.error(`Pylon's own page crashed (${d.reason}):`, path.basename(v.webContents.getURL()));
       // The cards it had on show come back with it.
       if (v === S.note) v.webContents.once('did-finish-load', () => S.run(notesAgain));
-      setTimeout(() => { if (!v.webContents.isDestroyed()) v.webContents.reload(); }, 500);
+      setTimeout(() => { if (!v.webContents.isDestroyed()) { if (v.webContents.getURL()) v.webContents.reload(); else if (v.load) v.load(); } }, 500);
     });
     // What goes wrong in it is in the log too: from afar (pyl remote) there's no other way to know.
     v.webContents.on('console-message', (e, level, text, line, src) => { if (level >= 3) console.error(`Pylon's own page ${path.basename(String(src || v.webContents.getURL()).split('?')[0])}:${line}: ${String(text).slice(0, 1000)}`); });
     return v;
+  };
+  // One of them that never arrives left Pylon with an empty side panel until it was opened again (seen after an
+  // update, on a Mac where every other page loaded): not here in 5 s, it's loaded again, then in a new process.
+  const loads = (v, name) => {
+    const wc = v.webContents, at = Date.now();
+    let here = false, tries = 0, timer = null;
+    // (From the third try on the way Pylon's other pages come: internal, shell.)
+    v.load = () => { if (wc.isDestroyed()) return; if (tries > 2 && !wc.session.protocol.isProtocolHandled('browser')) wc.session.protocol.handle('browser', (req) => internal(req)); (tries > 2 ? wc.loadURL(`browser://shell/${name}${whose.query ? `?device=${encodeURIComponent(whose.query.device)}` : ''}`) : wc.loadFile(path.join(ROOT, 'ui', name), whose)).catch((e) => { if (!here && !/ERR_ABORTED/.test(e.message)) console.error(`Pylon's own page ${name}:`, e.message); }); };
+    const look = () => {
+      if (here || wc.isDestroyed() || quitting) return;
+      if (++tries > 6) { console.error(`Pylon's own page ${name} doesn't load: given up after ${tries - 1} tries`); return; }
+      let p = null; try { const pid = wc.getOSProcessId(); p = pid ? app.getAppMetrics().find((x) => x.pid === pid) : null; } catch (e) { /* none */ }
+      console.error(`Pylon's own page ${name} hasn't loaded after ${Math.round((Date.now() - at) / 1000)} s (${p ? `its process runs, cpu ${Math.round(p.cpu.percentCPUUsage)}%` : 'it has no process'}, ${wc.isLoading() ? 'loading' : 'not loading'}): ${tries === 1 ? 'loading it again' : 'again, in a new process'}`);
+      wc.stop();
+      if (tries > 1 && p) wc.forcefullyCrashRenderer(); // (loaded again once that's gone, above)
+      else v.load();
+      timer = setTimeout(look, 3000);
+    };
+    wc.on('dom-ready', () => { if (!here && tries) trace('own page', name, `here at try ${tries + 1}`); here = true; clearTimeout(timer); });
+    v.load();
+    timer = setTimeout(look, 5000);
   };
   // (What a view's own events do is this screen's too: they come from outside any.)
   const styled = (v) => v.webContents.on('dom-ready', () => S.run(() => designShell(v.webContents)));
@@ -11263,20 +11284,20 @@ function windowIn(S) {
   ui.setBackgroundColor('#00000000');
   win.contentView.addChildView(ui);
   styled(ui);
-  ui.webContents.loadFile(path.join(ROOT, 'ui', 'index.html'), whose);
+  loads(ui, 'index.html');
   ui.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) S.run(() => tabs.open(url)); return { action: 'deny' }; });
   ui.webContents.on('will-navigate', (e) => e.preventDefault());
   note = layer();
   note.setBackgroundColor('#00000000');
   styled(note);
-  note.webContents.loadFile(path.join(ROOT, 'ui', 'note.html'), whose);
+  loads(note, 'note.html');
   note.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   note.webContents.on('will-navigate', (e) => e.preventDefault());
   vbar = layer();
   vbar.setBackgroundColor('#00000000');
   vbar.setBounds({ x: 0, y: 0, width: 900, height: 120 }); // room to measure itself before it shows
   styled(vbar);
-  vbar.webContents.loadFile(path.join(ROOT, 'ui', 'voicebar.html'), whose);
+  loads(vbar, 'voicebar.html');
   vbar.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   vbar.webContents.on('will-navigate', (e) => e.preventDefault());
 
