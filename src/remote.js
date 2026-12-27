@@ -4,7 +4,7 @@
 // Only reads. Keys, passwords and addresses past the host are taken out (report.js clean) before anything leaves.
 const { clean, failures } = require('./report');
 
-const USAGE = `list [<words>] [--failed] [--all] | show <id or name> [--steps] [--failed] [--from <n>] | step <id or name> <n> | failed [<id or name>] [--days 7] | log [<words>] [--n 200] | errors [<words>] [--n 100] | state | report`;
+const USAGE = `list [<words>] [--failed] [--all] | show <id or name> [--steps] [--failed] [--from <n>] | step <id or name> <n> | failed [<id or name>] [--days 7] | log [<words>] [--n 200] | errors [<words>] [--n 100] | state | panel | report`;
 const VALUED = ['--n', '--from', '--days'];
 const MOST = 300000; // characters in one answer
 const when = (ms) => (ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') : '?');

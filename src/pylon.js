@@ -322,6 +322,7 @@ Only reads. For the agents that change Pylon; that Pylon shows that you look. Li
   pyl remote "<Mac>" failed [<id>] [--days 7]  what failed, alike ones together, the most often first
   pyl remote "<Mac>" log [<words>] [--n 200]   what Pylon did there, kept over restarts; errors: only those
   pyl remote "<Mac>" state                   its connections, apps, tasks and what needs the user
+  pyl remote "<Mac>" panel                   the left panel as it's drawn there now, and whether its page works
   pyl remote "<Mac>" report                  all of it at once: macOS, its agents' programs and tools, failures, crashes, log
 
 <Mac>: its name or part of it. Pylon must be open there, 0.1.20 or later. Keys and passwords are taken out, as
@@ -531,6 +532,8 @@ The user's steps:
                                              on the step that shows the card boxes, once. Quote
                                              --to and --what in single quotes, so a "$" stays.
 
+  (A sign-in)                               the user does it in Chrome, from the card open shows: nothing
+                                             to set up. They ask to use Chrome: run open, and say so.
   pyl web <conn> manual                     the site refuses a browser an agent drives ("your
                                              browser is unusual", a bot check): the user drives the
                                              tab instead and Pylon keeps out of the page. Tell them
@@ -1199,7 +1202,18 @@ function makePylon(o) {
   const signInWaits = new Map(); // connection id → promise of signed in or not
   const signInStopped = new Map(); // connection id → when the user pressed Stop waiting
   const userStopped = (conn) => Date.now() - (signInStopped.get(conn.id) || 0) < 30 * 1000;
-  const notSignedIn = (conn) => (userStopped(conn)
+  // The user wrote while a command waits for their sign-in, to an agent that can't read it until the command ends:
+  // the command ends, the card and the wait stay. (It was taken for “stop waiting” once: a sign-in half done was lost.)
+  const asideNow = new Map(); // task + connection → when its command ended so
+  // → the tabs whose cards stay
+  function letGo(task) {
+    const kept = new Set();
+    for (const w of signInWaits.values()) for (const g of [...w.go]) if (g.task && g.task === task) { w.go.delete(g); w.late.add(task); kept.add(w.tab); setTimeout(g.free, 60); } // (once the message is in the queue)
+    return kept;
+  }
+  const notSignedIn = (conn, ctx) => (asideNow.has(`${(ctx || {}).task} ${conn.id}`)
+    ? `The user wrote to you (their message comes with this) while you waited for their sign-in to ${conn.name}. The sign-in goes on: its card is still open, and they may be in the middle of it. Answer them in a line if they asked something, then run the same command again: it waits on, or carries on at once if they're in. Not if they said to stop.`
+    : userStopped(conn)
     ? `The user stopped waiting for the sign-in to ${conn.name}. Don't run it again: say in your answer that ${conn.name} needs them to sign in, and stop there.`
     : `${conn.name} needs the user to sign in, and they haven't yet. Try again later.`);
   // Who still wants what several commands wait for together. One the agent took back (or the user stopped) no longer does,
@@ -1225,11 +1239,15 @@ function makePylon(o) {
     if (conn.manual && !via) { tab.setManual(true); return waitManual(conn, tab, who, ctx); }
     // Run again straight after the user said Stop waiting: no new card.
     if (userStopped(conn) && !signInWaits.get(conn.id)) return false;
+    const key = `${ctx.task || ''} ${conn.id}`;
+    // The rest of the same command line (open; read): it ends as well, or the agent wouldn't get to read.
+    if (Date.now() - (asideNow.get(key) || 0) < 1500 && signInWaits.get(conn.id)) return false;
+    asideNow.delete(key);
     if (ctx.onWait) ctx.onWait('sign-in');
     let w = signInWaits.get(conn.id);
-    if (w) w.want.join(ctx);
+    if (w) { w.want.join(ctx); w.late.delete(ctx.task); }
     else {
-      const want = wanting();
+      const want = wanting(), late = new Set(); // late: tasks whose command was let go (letGo), and that haven't come back
       want.join(ctx);
       w = (async () => {
         conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' });
@@ -1252,7 +1270,7 @@ function makePylon(o) {
         let ok = false, yes = 0;
         while (Date.now() < until && !tab.wc.isDestroyed()) {
           await sleep(2000);
-          if (want.none()) { T('called off'); break; }
+          if (want.none() || (late.size && calledOff && [...late].every(calledOff))) { T('called off'); break; }
           if (!card.open()) { signInStopped.set(conn.id, Date.now()); T('stopped', 'the card was closed (Stop waiting, or its X)'); break; } // the user closed it: stop waiting
           // Twice in a row: between two steps of a sign-in, a page can briefly look signed in.
           // (A page that asks for a one-time code has no password box either, and isn't through.)
@@ -1270,12 +1288,21 @@ function makePylon(o) {
         try {
           rememberSignIn(conn, { opened, pages: seen.pages, ok, landed: ok && !tab.wc.isDestroyed() ? bare(tab.wc.getURL()) : '', passkey: (tab.passkeyAt || 0) >= started });
         } catch (e) { /* the memo is a help, not a must */ }
+        if (ok && o.signedInLate) for (const id of late) o.signedInLate(id, conn.name);
         return ok;
       })().finally(() => signInWaits.delete(conn.id));
-      w.want = want;
+      Object.assign(w, { want, late, tab, go: new Set() });
       signInWaits.set(conn.id, w);
     }
-    const ok = await w;
+    let g = null;
+    const free = new Promise((r) => { g = { task: ctx.task || '', free: () => r('aside') }; w.go.add(g); });
+    const ok = await Promise.race([w, free]);
+    w.go.delete(g);
+    if (ok === 'aside') {
+      asideNow.set(key, Date.now());
+      if (ctx.onResume) ctx.onResume();
+      return false;
+    }
     if (ctx.onResume) ctx.onResume(ok);
     return ok;
   }
@@ -1510,7 +1537,7 @@ function makePylon(o) {
     const rest = argv.filter((a, i, all) => a !== '--title' && all[i - 1] !== '--title');
     if (!rest.length || rest.length % 2) throw new Error(USAGE);
     // A site whose sign-ins are manual: no marks drawn on its sign-in page; the user drives it.
-    if (conn.manual) { const t = await ensureWebTab(conn); if (!(await signedIn(t, conn))) { if (o.signInWith && await o.signInWith()) { const ok = await waitForSignIn(conn, t, who, ctx); return ok ? { out: `${conn.name} needed a sign-in, and the user has signed in now. Read the page again.`, code: 4 } : { out: notSignedIn(conn), code: 3 }; } manualOn(conn, t, Object.assign({ who }, ctx)); return { out: `This site refuses a browser an agent drives, so its sign-in is done in manual mode. ${manualTold(conn)}`, code: 0 }; } }
+    if (conn.manual) { const t = await ensureWebTab(conn); if (!(await signedIn(t, conn))) { if (o.signInWith && await o.signInWith()) { const ok = await waitForSignIn(conn, t, who, ctx); return ok ? { out: `${conn.name} needed a sign-in, and the user has signed in now. Read the page again.`, code: 4 } : { out: notSignedIn(conn, ctx), code: 3 }; } manualOn(conn, t, Object.assign({ who }, ctx)); return { out: `This site refuses a browser an agent drives, so its sign-in is done in manual mode. ${manualTold(conn)}`, code: 0 }; } }
     const tab = await ensureWebTab(conn);
     watchSecrets(tab);
     const steps = [];
@@ -1773,7 +1800,7 @@ function makePylon(o) {
     if (action === 'do') return doSteps(conn, argv.slice(1), who, ctx);
     if (action === 'manual') { const t = await ensureWebTab(conn);
       // Not signed in: Chrome does that, on a site that refuses Pylon too.
-      if (!(await signedIn(t, conn)) && o.signInWith && await o.signInWith()) { const ok = await waitForSignIn(conn, t, who, ctx); return ok ? { out: `The user signed in to ${conn.name}, in Chrome. Read the page again.`, code: 0 } : { out: notSignedIn(conn), code: 3 }; }
+      if (!(await signedIn(t, conn)) && o.signInWith && await o.signInWith()) { const ok = await waitForSignIn(conn, t, who, ctx); return ok ? { out: `The user signed in to ${conn.name}, in Chrome. Read the page again.`, code: 0 } : { out: notSignedIn(conn, ctx), code: 3 }; }
       manualOn(conn, t, Object.assign({ who }, ctx)); return { out: manualTold(conn), code: 0 }; }
     // The user is driving it: wait until they hand it back (or are signed in), then go on.
     const mt = await ensureWebTab(conn);
@@ -1916,7 +1943,7 @@ function makePylon(o) {
     }
     if (!isIn) {
       waited = true;
-      if (!(await waitForSignIn(conn, tab, who, ctx, action === 'open' ? args.url : ''))) return { out: notSignedIn(conn), code: 3 };
+      if (!(await waitForSignIn(conn, tab, who, ctx, action === 'open' ? args.url : ''))) return { out: notSignedIn(conn, ctx), code: 3 };
       if (action === 'open') r = await tools.call(spec.tool, args, { who, task: ctx.taskTitle });
       else return { out: `${conn.name} asked for a sign-in, and the user has signed in now. The page changed: read it again, then repeat “${action}”.`, code: 4 };
     } else conns.setState(conn.id, { state: 'ok', note: 'Signed in' });
@@ -5025,7 +5052,7 @@ function makePylon(o) {
 
   // A connection that's gone: one added again by its name starts afresh.
   const forget = (id) => { freshSignIn.delete(id); signInStopped.delete(id); keyWorked.delete(id); };
-  return { forget, mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

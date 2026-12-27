@@ -4463,8 +4463,8 @@ The user asked for a connection, not for the steps. Decide the rest yourself: wh
 
 1. Read the memo (\`pyl memo <conn>\`) and what's there already (\`pyl list\`, \`pyl vault list\`).
 2. Get in. A website: \`pyl web <conn> open\`; when it needs an account, Pylon asks the user, who signs in or signs up in their own browser, and your command waits, then carries on signed in. Never fill in a sign-up yourself.
-3. Prefer the API. When the service has one that covers the use, add it: \`pyl add api <base address> --of <website conn> --name … --about … --key-later\` (an API connection without its website: add the website, that's where the key is made). Services often split an API over addresses (uploads, git over https, a data host): add each one the use needs, with the same key (\`pyl vault use <id> --for <conn>\`). No usable API: the website is enough.
-4. Make the key on the site, signed in as the user: name it "Pylon" (taken: another name; leave the old one alone), full read and write for everything of theirs, no end date or the longest there is. Leave out only billing, deleting the account and managing who gets in. When the page shows the key, \`pyl web <conn> save-secret <ref> --as token --for <api conn>\` (a key ID and its secret: \`--as password --user <the ID>\`; a file: \`pyl web <conn> download "<button>" --for <conn>\`). A service that gives an app a client ID and secret instead: \`pyl add api … --auth client --token-url …\`.
+3. Prefer the API. When the service has one that covers the use, add it: \`pyl add api <base address> --of <website conn> --name … --about … --key-later\` (an API connection without its website: add the website, that's where the key is made). Services often split an API over addresses (uploads, git over https, a data host): add each one the use needs, with the same key (\`pyl vault use <id> --for <conn>\`). No usable API, or one that only takes a sign-in Pylon can't do (Google's consent for an app): connect the service's website instead and say so; that's no problem to report.
+4. Make the key on the site, signed in as the user: name it "Pylon" (taken: another name; leave the old one alone), full read and write for everything of theirs (also when you were asked for one part: the next task needs another), no end date or the longest there is. Leave out only billing, deleting the account and managing who gets in. When the page shows the key, \`pyl web <conn> save-secret <ref> --as token --for <api conn>\` (a key ID and its secret: \`--as password --user <the ID>\`; a file: \`pyl web <conn> download "<button>" --for <conn>\`). A service that gives an app a client ID and secret instead: \`pyl add api … --auth client --token-url …\`.
 5. A server: find its key first (\`pyl vault list\`, ~/.ssh, the console's download), then \`pyl ssh <conn> -- uptime\`. \`pyl add ssh\` exits 5 when it doesn't work yet.
 6. Test every part the use needs with reads. Changes (create, send, push, delete, pay) you don't try and don't ask to: write down how they're done and report them as untested. A dry run is fine.
 7. Write the memo as you go; it's a file, edit it directly: what to know first, where things are, functions (commands that worked, with the date), pitfalls. Only what you saw; a guess is marked as one. Set the line people find it by: \`pyl memo <conn> about "<what it holds, whose>"\`. Read it back at the end and cut what repeats.
@@ -5353,9 +5353,19 @@ function lookedBy(who, what) {
   trace('remote', `${who} read ${what}`);
   if (Date.now() - (LOOKED.get(who) || 0) > 3600000) { LOOKED.set(who, Date.now()); toast(`${who} is looking into this Pylon: its agents, tasks and log`); }
 }
-function pylonRemote(who, argv) {
+// The left panel as it's drawn there: whether it's there at all, how big, and what it says.
+async function panelNow() {
+  const v = SCR.here.run(() => ui);
+  if (!v || v.webContents.isDestroyed()) return 'Pylon’s window has no panel now.';
+  const js = `(() => { const s = document.getElementById('side'), r = s && s.getBoundingClientRect(); return { cls: document.body.className, state: typeof S !== 'undefined' && !!S, w: r && r.width, h: r && r.height, text: s ? s.innerText : '(no panel)' }; })()`;
+  const p = await Promise.race([v.webContents.executeJavaScript(js), new Promise((r, no) => setTimeout(() => no(new Error('the page doesn’t answer')), 5000))]).catch((e) => ({ err: e.message }));
+  const b = v.getBounds();
+  return [`Window: ${win && !win.isDestroyed() ? `${win.isVisible() ? 'open' : 'hidden'}, ${win.getBounds().width}×${win.getBounds().height}` : 'none'} · its page: ${b.width}×${b.height}, ${path.basename(v.webContents.getURL().split('?')[0])}${v.webContents.isCrashed() ? ', CRASHED' : ''}${v.webContents.isLoading() ? ', loading' : ''}`,
+    p.err ? `Couldn't be read: ${p.err}` : `Panel: ${Math.round(p.w)}×${Math.round(p.h)} · classes: ${p.cls || 'none'} · has its data: ${p.state ? 'yes' : 'NO'} · hidden: ${sideHidden() ? 'yes' : 'no'} · welcome: ${welcoming ? 'yes' : 'no'}\nIt says:\n${p.text || '(nothing)'}`].join('\n');
+}
+async function pylonRemote(who, argv) {
   if (argv[0] !== 'hi') lookedBy(who, argv.slice(0, 3).join(' ') || 'list');
-  const r = REMOTE.look({ tasks: () => conns.tasks, wsName: (id) => (workspaces.list().find((w) => w.id === id) || { name: id }).name, state: () => pylonState(null), log: LOG, version: app.getVersion() }, argv);
+  const r = argv[0] === 'panel' ? { out: REPORT.clean(await panelNow()), code: 0 } : REMOTE.look({ tasks: () => conns.tasks, wsName: (id) => (workspaces.list().find((w) => w.id === id) || { name: id }).name, state: () => pylonState(null), log: LOG, version: app.getVersion() }, argv);
   return { out: tools.redact(r.out), code: r.code };
 }
 // pyl remote, here: only for the agents that change Pylon.
@@ -5659,7 +5669,7 @@ function takeInbox(id) {
 // the sender's name. While the task works it waits, as the person's messages do, and a task that
 // is done starts again with it. The user's cards (a sign-in, an approval) are left as they are.
 const fromOf = (t) => ({ id: t.id, name: taskName(t) });
-const messageFor = (from, text) => `[A message from the task “${from.name}” (${from.id}), not from the user:]\n${text}\n\n[Answer it with: pyl agents message ${from.id} "<your answer>" (--attach "<name>" or --attach <path> sends a design, note, sheet, picture or file with it; put the outcome in the first line). It goes to that task, not to the user. When it asked for a job, send the result once it's done.]`;
+const messageFor = (from, text) => `[A message from the task “${from.name}” (${from.id}), not from the user:]\n${text}\n\n[Answer it with: pyl agents message ${from.id} "<your answer>" (--attach "<name>" or --attach <path> sends a design, note, sheet, picture or file with it; put the outcome in the first line). It goes to that task, not to the user. When it asked for a job, send the result once it's done. When it only says how something went, or thanks you, there's nothing to answer: never write just to acknowledge, each message costs the other a turn.]`;
 // The first message an agent gets, from the one that made it. Its answer is for the user.
 const handoverFor = (from, text) => `[You were just made, by “${from.name}” (${from.id}). This is its handover to you, not a message from the user:]\n${text}\n\n[Now write your first message to the user, who finds it when they open this conversation: a few short lines, plain and friendly. What you look after; what you already know and have; what you need from them, if anything; and one or two good first jobs they could give you. Only say what's above or what you were told of your workspace. Don't start on a job, change anything or ask for a sign-in yet. Whether any of this belongs in your memory is up to you. “${from.name}” needs no answer.]`;
 // Designs, notes and sheets attached to one (things.js).
@@ -5760,7 +5770,8 @@ async function messageTask(fromTask, task, text, sent, attach, chosen, hand) {
   if (found.length && away) attachedDir(task);
   const list = found.length ? await THINGS.ready(found, away) : [];
   task = conns.task(task.id);
-  if (!task || task.archived) { for (const x of list) fs.rmSync(x.dir, { recursive: true, force: true }); throw new Error('That conversation was archived meanwhile. Nothing was sent.'); }
+  // (A connection task is put away once it's ready: a message brings it back, runTask.)
+  if (!task || (task.archived && !(task.setup && conns.get(task.connId)))) { for (const x of list) fs.rmSync(x.dir, { recursive: true, force: true }); throw new Error('That conversation was archived meanwhile. Nothing was sent.'); }
   let files;
   try {
     files = attachSent(task, sent);
@@ -5905,7 +5916,9 @@ function replyTask(task, text, files, more) {
   // The others are stuck on the card until it's gone.
   const at = taskRunners.get(task.id), reads = !!(at && at.busy && at.aside && !at.stopped);
   if (!(more && more.late) && !reads) {
-    for (const W of [signWaits, keyWaits, payWaits]) for (const w of W.line(task.id)) if (!w.left) answer(w.id, 'stop', { wrote: true });
+    // A website's sign-in goes on: only its command ends, so that the agent reads this (pylon.js letGo).
+    const goesOn = pylon ? pylon.letGo(task.id) : new Set();
+    for (const W of [signWaits, keyWaits, payWaits]) for (const w of W.line(task.id)) if (!w.left && !(W === signWaits && w.key && w.key.tab && goesOn.has(w.key.tab))) answer(w.id, 'stop', { wrote: true });
     for (const q of asks.line(task.id)) if (q.type !== 'question' && !q.left) answer(q.id, 'deny', { wrote: true });
     const g = pylon && pylon.guideOf(task.id);
     if (g) g.end = 'closed';
@@ -10374,6 +10387,7 @@ const viewsInOrder = () => viewsIn(shownWin().contentView, 0, 0);
 async function testCommand(cmd, arg) {
   // Pylon held up for a while, as by heavy work: what the window does meanwhile (its menus, a click).
   if (cmd === 'test-log') return TRACE.filter((l) => !arg || l.includes(String(arg))).slice(-60); // what pyl pylon log shows of the Pylon in use
+  if (cmd === 'test-panel') return panelNow();
   if (cmd === 'test-remote') return devices.remote(...(Array.isArray(arg) ? [arg[0], arg.slice(1)] : ['', []])); // as pyl remote does
   if (cmd === 'test-report') return arg ? devices.report(String(arg)) : pylonReport(''); // as pyl pylon report does
   if (cmd === 'test-hold') { const until = Date.now() + Math.min(5000, Number(arg) || 1000); while (Date.now() < until); return true; }
@@ -11238,6 +11252,8 @@ function windowIn(S) {
       if (v === S.note) v.webContents.once('did-finish-load', () => S.run(notesAgain));
       setTimeout(() => { if (!v.webContents.isDestroyed()) v.webContents.reload(); }, 500);
     });
+    // What goes wrong in it is in the log too: from afar (pyl remote) there's no other way to know.
+    v.webContents.on('console-message', (e, level, text, line, src) => { if (level >= 3) console.error(`Pylon's own page ${path.basename(String(src || v.webContents.getURL()).split('?')[0])}:${line}: ${String(text).slice(0, 1000)}`); });
     return v;
   };
   // (What a view's own events do is this screen's too: they come from outside any.)
@@ -11682,6 +11698,7 @@ async function start() {
     email: Object.assign(EMAIL, { ask: emailCard, code: mailCode, signedUp }),
     // The other workspaces' folders, closed to a task's agent (one that changes Pylon reads them all).
     shutTo,
+    signedInLate: (id, name) => lateSaid(id, `Signed in to ${name}`, `[The user signed in to ${name}, from the card that stayed open.]\n\n[From Pylon: carry on with what needed it.]`),
     conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },

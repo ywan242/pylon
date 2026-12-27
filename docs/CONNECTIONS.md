@@ -23,6 +23,10 @@ other is what confused people. A connection task never fills in a sign-up. A pas
 from the card. The page in Pylon is used only without such a browser, from another Mac, for a one-time code, or when
 Chrome's sign-in didn't take ("Sign in here instead").
 
+A message from the user never ends a sign-in: they often write while they're at it ("I'm in, why don't you see
+it?"). For an agent that can't read while its command waits (Codex, Antigravity), the command ends, the card and the
+wait stay, and it's told to run the command again (`letGo`, src/pylon.js); in without that, it's told (`signedInLate`).
+
 ## Speed: an agent's turns cost more than the page
 
 An agent takes about 3 s for each turn; a click takes a fraction of one. So `pyl web` saves turns:
