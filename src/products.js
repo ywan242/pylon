@@ -136,6 +136,7 @@ class Products {
     let x = list.find((y) => same(y.name, name));
     if (!x) list.push(x = { id: 'm' + crypto.randomBytes(4).toString('hex'), name, what: '', main: '', versions: [] });
     if (a.what !== undefined) x.what = line(a.what, 90);
+    if (a.first) p.products = [x].concat(list.filter((y) => y !== x));
     const i = x.versions.findIndex((y) => y.id === next.id), before = i < 0 ? null : x.versions[i];
     if (i < 0) x.versions.push(next); else x.versions[i] = next;
     if (a.main || !x.versions.some((y) => y.id === x.main)) x.main = next.id;
@@ -162,13 +163,6 @@ class Products {
     this.save(p);
     for (const y of gone) { this.stop(y.id); this.failed.delete(y.id); if (y.dir && !y.live) await this.clear(id, y.dir, true); }
     return { x, v };
-  }
-  main(id, product, version) { const { x, v } = this.which(id, product, version); x.main = v.id; this.save(this.P.get(id)); return { x, v }; }
-  order(id, names) {
-    const p = this.P.get(id), l = names.map((n) => this.which(id, n).x);
-    p.products = [...new Set(l.concat(p.products))];
-    this.save(p);
-    return p.products;
   }
 
   /* ---------- Its files ---------- */

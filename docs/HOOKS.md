@@ -39,7 +39,7 @@ are archived there (`archived`), never deleted.
 nothing waiting, it's asked: "You finished. Anything more toward the goal: <goal>? If not, say so and
 I'll stop." It stops, with a quiet line in the conversation saying why, when:
 
-- the agent says nothing's left (it runs `pyl hooks off keep-going`);
+- the agent says nothing's left (it runs `pyl hooks remove keep-going`);
 - the user writes (their message goes first; the agent carries on only if they ask);
 - 10 rounds in a row go by without the user.
 
@@ -67,4 +67,4 @@ Kept on the connection (`watch: { fn, every, event, on, by, seen, lately, last }
   opens the agent. You add entries only to your own calendars.
 
 The switch is the user's: a hook they turned off says so in `pyl hooks` (off (by the user)), and the
-agent can't turn it on again (`pyl hooks on`, `keep-going`); it asks them.
+agent can't turn it on again (`pyl hooks keep-going`); it asks them.

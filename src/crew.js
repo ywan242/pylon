@@ -18,9 +18,7 @@ const RV = require('./review');
 
 const RESERVED = new Set(['moderator', 'you', 'all', 'everyone', 'table', 'pylon', 'user']);
 const TIERS = ['talk', 'read', 'make', 'work'];
-const LIMIT = 0; // member turns in one crew: none, unless the moderator sets one (pyl crew limit)
 const USER = 'You'; // the user, in a crew's messages (from or to)
-const MAX_LIMIT = 1000;
 const MSG = 24000; // characters in one message or brief
 const clip = (s) => { s = String(s || ''); return s.length > MSG ? `${s.slice(0, MSG)}\n\n(Cut here by Pylon: ${s.length - MSG} characters more.)` : s; };
 
@@ -56,9 +54,7 @@ tries to break what was made, a panel of reviewers. Not for work you can just do
   pyl crew round [<name> …] [--rounds <n>]   let them talk on with nothing new from you, in the
                                              order named (the one with news first: a playtester
                                              before the designer who judges its report)
-  pyl crew list                              who is at the table, what each can do, turns left
-  pyl crew limit <n>                         cap the member turns this crew may take (none by default)
-  pyl crew remove <name>                     a member leaves
+  pyl crew list                              who is at the table, and what each can do
   pyl crew end ["<result>"]                  end it; then tell the user the result in your own words
 
 A member's brief is private to it: put there what only it should know. A member answers
@@ -81,7 +77,6 @@ function createCrew(o) {
     const t = conns.task(id);
     conns.updateTask(id, { crew, ...(add && add.length ? { steps: t.steps.concat(add) } : {}) });
   };
-  const turnsLeft = (c) => (c.limit ? Math.max(0, c.limit - (c.turns || 0)) : Infinity);
 
   // Words after the flags, and the flags: --x value, repeated ones collected.
   function parse(rest, flags, many) {
@@ -275,7 +270,6 @@ function createCrew(o) {
         if (!c) return { said };
         const m = named(c, n);
         if (!m) continue;
-        if (!turnsLeft(c)) return { said, limit: true };
         let text;
         try { text = await turn(t, c, m, signal, note); } catch (e) { if (e.stopped) return { said, stopped: true }; text = ''; said.push({ from: m.name, error: e.message }); }
         const now = conns.task(id), c2 = crewOf(now);
@@ -303,9 +297,8 @@ function createCrew(o) {
       : x.pass ? `[${x.from} passed]`
         : `[From crew member ${x.from}${x.to ? `, to ${x.to} only` : ''}; their words, not the user's]\n${x.text}${x.next ? `\n\n${x.next}` : ''}`)));
     if (!r.said.length && !heard.length) lines.push('Nobody answered.');
-    if (r.limit) lines.push(`The crew has used all ${c.limit} of its turns. End it with pyl crew end, or raise it with pyl crew limit <n>.`);
     if (r.stopped) lines.push('Stopped.');
-    if (c) lines.push(c.limit ? `(${turnsLeft(c)} member turns left)` : `(${c.turns || 0} member ${c.turns === 1 ? 'turn' : 'turns'} so far)`);
+    if (c) lines.push(`(${c.turns || 0} member ${c.turns === 1 ? 'turn' : 'turns'} so far)`);
     return lines.join('\n\n');
   };
 
@@ -330,7 +323,7 @@ function createCrew(o) {
         const sees = (f.sees || []).map((p) => seen(p, ctx, task));
         let c = crewOf(task);
         const fresh = !c;
-        if (!c) c = { members: [], msgs: [], turns: 0, limit: LIMIT, started: Date.now() };
+        if (!c) c = { members: [], msgs: [], turns: 0, started: Date.now() };
         if (named(c, name)) return { out: `${name} is already at the table.`, code: 64 };
         if (c.members.length >= 24) return { out: 'A crew has at most 24 members.', code: 64 };
         const m = { name, role: String(f.role).slice(0, 120), brief: clip(f.brief), can, sees, model: f.model ? String(f.model).slice(0, 80) : '', joined: Date.now() };
@@ -349,7 +342,7 @@ function createCrew(o) {
         const text = rest.filter((x) => x !== '--background').join(' ').trim();
         if (!text || /^--/.test(text)) return { out: 'pyl crew review [--background] "<what you did, or are about to do, and what you’re unsure of>"', code: 64 };
         if (!access) return { out: 'The reviewer isn’t available here.', code: 64 };
-        const c = crewOf(task) || { members: [], msgs: [], turns: 0, limit: LIMIT, started: Date.now() };
+        const c = crewOf(task) || { members: [], msgs: [], turns: 0, started: Date.now() };
         let m = c.members.find((x) => x.review) || named(c, 'reviewer');
         const add = [];
         if (!m) { m = { name: 'reviewer', role: RV.ROLE, brief: '', can: 'work', sees: [], model: '', joined: Date.now() }; c.members.push(m); add.push({ kind: 'crew', op: 'join', names: [m.name], at: Date.now() }); }
@@ -374,7 +367,7 @@ function createCrew(o) {
       const c = crewOf(task);
       if (sub === 'list') {
         if (!c) return { out: 'No crew in this task. Bring one in with pyl crew add.', code: 0 };
-        return { out: c.members.map((m) => `${m.name} — ${m.role} · ${m.can}${m.sees.length ? ` (${m.sees.join(', ')})` : ''}${m.dir ? ` · writes in ${m.dir}` : ''}${m.model ? ` · ${m.model}` : ''}`).join('\n') + `\n\n${c.msgs.length} messages · ${c.turns || 0} member ${c.turns === 1 ? 'turn' : 'turns'}${c.limit ? ` of ${c.limit}` : ''}`, code: 0 };
+        return { out: c.members.map((m) => `${m.name} — ${m.role} · ${m.can}${m.sees.length ? ` (${m.sees.join(', ')})` : ''}${m.dir ? ` · writes in ${m.dir}` : ''}${m.model ? ` · ${m.model}` : ''}`).join('\n') + `\n\n${c.msgs.length} messages · ${c.turns || 0} member ${c.turns === 1 ? 'turn' : 'turns'}`, code: 0 };
       }
       if (!c) return { out: 'No crew in this task yet: pyl crew add <name> --role … --brief …', code: 64 };
       if (sub === 'say' || sub === 'round') {
@@ -395,21 +388,6 @@ function createCrew(o) {
         }
         const r = await run(id, names, rounds, ctx.signal);
         return { out: report(r, crewOf(conns.task(id)), id), code: 0 };
-      }
-      if (sub === 'limit') {
-        const n = Math.round(Number(rest[0]));
-        if (!(n >= 0)) return { out: `pyl crew limit <n>: cap the member turns for this crew (0: no cap).`, code: 64 };
-        c.limit = Math.min(MAX_LIMIT, n);
-        save(id, c);
-        if (!c.limit) return { out: 'No cap on this crew’s turns.', code: 0 };
-        return { out: `This crew may take ${c.limit} member turns (${turnsLeft(c)} left).`, code: 0 };
-      }
-      if (sub === 'remove' || sub === 'rm') {
-        const m = named(c, rest.join(' '));
-        if (!m) return { out: `No ${rest.join(' ')} at the table.`, code: 64 };
-        c.members = c.members.filter((x) => x !== m);
-        save(id, c, [{ kind: 'crew', op: 'leave', names: [m.name], at: Date.now() }]);
-        return { out: `${m.name} left. ${c.members.length} at the table.`, code: 0 };
       }
       if (sub === 'end') {
         const result = rest.join(' ').trim().slice(0, 2000);

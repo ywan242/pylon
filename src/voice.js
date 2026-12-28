@@ -1,7 +1,7 @@
 'use strict';
 // Voice: talking to Pylon. GPT-Live listens and speaks, through the user's own Codex sign-in
 // (ChatGPT Plus or more); behind it, a Codex conversation, the desk, routes what's asked to tasks
-// with Pylon's tools (pyl tasks status, show, new, reply). The audio is WebRTC in the window's page
+// with Pylon's tools (pyl tasks, its show, new, reply). The audio is WebRTC in the window's page
 // (ui/voice.js): it makes the offer, this side starts the session with it and hands back the answer.
 // Codex marks this part of its protocol experimental: see docs/VOICE.md for what was tested.
 const { spawn } = require('child_process');

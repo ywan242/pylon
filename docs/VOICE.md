@@ -13,7 +13,7 @@ microphone ⇄ WebRTC (ui/voice.js) ⇄ GPT-Live (ChatGPT's servers)
                          the desk: a Codex thread (codex app-server)
                                         │ its tools, answered by Pylon
                                         ▼
-                  pyl tasks status | <words> | show [--steps] | new | reply, pyl list,
+                  pyl tasks [<words>] | show [--steps] | new | reply, pyl list,
                   on_screen (what's in front in Pylon), show (bring one to the front)
 ```
 

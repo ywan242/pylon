@@ -113,10 +113,9 @@ agent, but only after the user keeps it: a tile you add or change shows as New u
                                              Fix it and run this again until it shows the right thing
   pyl dashboards run <dashboard> <tile>      run a tile again and print its data
   pyl dashboards open <dashboard>            show it (beside the task)
-  pyl dashboards remove <dashboard> <tile>   take a tile off
   pyl dashboards delete <dashboard>          it goes to Dashboards' trash
 
-For anything these don't cover (reorder or resize many tiles, change several scripts, copy a dashboard),
+For anything these don't cover (take a tile off, reorder or resize tiles, change several scripts, copy a dashboard),
 edit its files yourself, with any tool, then check:
   pyl dashboards files <dashboard>           its folder: dashboard.json and tiles/<id>.js|py
   pyl dashboards check <dashboard>           checks them and shows the result; a tile whose script or
@@ -264,7 +263,7 @@ Start with pyl list, then pyl memo <conn>. Details: pyl <command> help; pyl help
 
 Connections:
   pyl list [<words>] [--json]                connections and apps, with what each is for
-  pyl memo <conn> [add | remove | about]     what's known about one: read it first, add as you learn
+  pyl memo <conn> [add]                      what's known about one: read it first, add as you learn
   pyl connect <address> --for "<use>"        one you need and don't have: a connection task sets it up
   pyl add web | api | ssh <address>          only save one; pyl remove <conn> takes it back
   pyl setup <conn> now | done | problem …    for a connection task: how it goes (pyl setup help)
@@ -460,7 +459,7 @@ Change it only when the user asks. Text has to stay readable (4.5:1); Pylon refu
   pyl look reset                           back to Pylon's own look`,
 
   memo: `pyl memo — what's known about a connection. Read it before you start; add to it as you learn.
-The memo is a file, MEMO.md in the connection's folder: edit it directly. The commands below are shortcuts.
+The memo is a file, MEMO.md in the connection's folder: edit it directly. add is a shortcut.
 
   pyl memo <conn>                            read it (it also prints its file and the folder)
   pyl memo <conn> add tip "<text>"           something to know before you start (a rule, a quirk)
@@ -469,10 +468,8 @@ The memo is a file, MEMO.md in the connection's folder: edit it directly. The co
                                              a way of doing something; say if you tried it
   pyl memo <conn> add pitfall "<text>"       something that went wrong, and how to avoid it
       … add … --replaces "<words>"           the new line takes the place of an out-of-date one
-  pyl memo <conn> remove "<words>"           remove a line that is wrong or out of date (a few
-                                             words from it, or a function's name)
-  pyl memo <conn> about ["<what it's for>"]  read or set its one line on what it's for (pyl list
-                                             shows it, and finds connections by it)`,
+  To change or take out a line, edit the file. What the connection is for (pyl list shows it, and finds it
+  by it) is "about" in connection.json, beside it.`,
 
   web: `pyl web — a connection's website, in its own tab, signed in. The user can watch.
 
@@ -830,11 +827,13 @@ keeping. Yours to keep true, without asking. With one product, the page lists it
 
   pyl products [list] [--json]               what's on the page now
   pyl products add "<product>" [--version "<name>"] <how it opens> [--what "<few words>"]
-      [--about "<few words>"] [--button Open|Play|Run] [--main]
+      [--about "<few words>"] [--button Open|Play|Run] [--main] [--first]
                                              put it on the page, or renew what's there under that name.
                                              --what is the product ("What guests see"), --about this
                                              version ("The one to play, from start to end"). --main: the
-                                             one its button opens. How it opens, one of:
+                                             one its button opens; --first: it comes first on the page.
+                                             For what's there already, only what you give changes, so
+                                             leave out how it opens. Else one of:
       --url <https://…>                      it's online
       --page <folder | file.html>            a website or web game that needs no program: a folder of
                                              Code with an index.html (for one that's built, the built
@@ -853,8 +852,6 @@ keeping. Yours to keep true, without asking. With one product, the page lists it
                                              pyl apps play (pyl apps help); it ends with a picture and what
                                              the page printed. What it saves there isn't the user's
                                              (no full screen, camera or microphone there)
-  pyl products main "<product>" "<version>"  which one its button opens
-  pyl products order "<product>" …           which come first on the page
   pyl products remove "<product>" [--version "<name>"]
                                              off the page; its copy goes to the project's Set aside`,
 
@@ -865,7 +862,8 @@ keeping. Yours to keep true, without asking. With one product, the page lists it
 
   tasks: `pyl tasks — the tasks in this workspace: what they did and where they're at; start one, or write to one.
 
-  pyl tasks [list] [<words>] [--json]        newest first: id, when, status, name, its answer's first line;
+  pyl tasks [list] [<words>] [--json]        what waits for the user or works first, then the newest: id,
+                                             status, name, and where it's at or its answer's first line;
                                              with words, the ones whose prompt or answer has them
   pyl tasks show [<id>] [--steps]            what it was asked, its answer, and the files it saved
                                              (read them from its folder); --steps: the commands it ran
@@ -874,8 +872,6 @@ keeping. Yours to keep true, without asking. With one product, the page lists it
                                              where it stands, what's still open, the files changed and
                                              the connections used. Save it and point the subagent at
                                              it: pyl tasks brief > .brief.md
-  pyl tasks status                           what's working, waiting for the user, or just done, a
-                                             line each, with where it's at
   pyl tasks new "<prompt>" [--conn <conn>]   start a task, as the user would (their agent and mode)
   To write to a task (one you started, or that wrote to you): pyl agents message <its id> "<text>".
   Its answer, and a task's result, come back to you as a message.
@@ -895,10 +891,10 @@ hooks beside it, under Hooks, with a switch each. What you change yourself never
                                              come as one message; while you work it waits.
   pyl hooks keep-going "<goal>"              each time you finish, you're asked what more there is
                                              toward the goal, up to 10 rounds without the user. It
-                                             stops when you run pyl hooks off keep-going, or the
+                                             stops when you run pyl hooks remove keep-going, or the
                                              user writes.
-  pyl hooks on | off | remove <hook>         by id or name
-  pyl hooks change <hook> --tell "…"         what it tells you (Keep going: --goal "…")
+  pyl hooks remove <hook>                    by id or name. To change one: remove it, add it anew. One the
+                                             user switched off is theirs to turn on again
   pyl hooks events [<conn>]                  what sends events, and what --if can look at
 
 A connection sends events once it has a watch: one of its functions (pyl run <conn>), which Pylon
@@ -979,7 +975,7 @@ const QUIET_OPTS = {
   notes: ['md'], designs: ['html', 'task-ask', 'with', 'reply'], tasks: ['hook', 'file', 'attach'], agents: ['file', 'attach', 'handover-file'],
   sheets: ['limit', 'italic', 'underline', 'no-bold'], files: ['limit', 'page', 'rel', 'count', 'pinned', 'about', 'summary'],
   browse: ['max-chars', 'links', 'screenshot'], add: [...VALUED, 'production', 'key-later'], web: ['max-chars', 'limit', 'data', 'header', 'for'],
-  api: ['header', 'text', 'masks'], ssh: ['text', 'masks'], memo: ['name', 'about'], tools: ['name'], look: ['title'], crew: ['sees'],
+  api: ['header', 'text', 'masks'], ssh: ['text', 'masks'], memo: ['name', 'about'], tools: ['name'], look: ['title'], crew: ['sees'], hooks: ['tell', 'goal'],
 };
 // Not checked: scripts' own words (run, call), Pylon's own (pylon, check-edits), and apps made here.
 const UNCHECKED = new Set(['run', 'call', 'run-start', 'call-start', 'run-end', 'limit', 'pylon', 'check-edits', 'ping', 'skills', 'skill', 'on', 'triggers', 'trigger']);
@@ -3220,11 +3216,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         return { out: ctx.task ? `${store.meta(it).title} is open beside the task.` : `${store.meta(it).title} is open in Pylon.`, code: 0 };
       }
       if (sub === 'remove' || sub === 'rm') {
-        const it = find();
-        const t = tileOf(it, pos[1]);
-        if (!(await change(`Remove the tile “${t.title}” from ${store.meta(it).title}`))) return no;
-        store.removeTile(it, t.id, who);
-        return { out: `Removed ${t.title} from ${store.meta(it).title}.`, code: 0 };
+        return { out: `Take it out of "tiles" in its dashboard.json (pyl dashboards files says where), then pyl dashboards check.`, code: 64 };
       }
       if (sub === 'delete') {
         const it = find();
@@ -3262,7 +3254,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     return { when: HK.parseWhen(text, []), src: null };
   }
   const USER_OFF = (t) => `The user turned ${t.id} off, so it stays off. If you think it should be on, ask them: they turn it on beside your conversation, under Hooks.`;
-  const HOOKS_USAGE = 'pyl hooks [list] | add "<when>" "<what to tell you>" [--if "<key>=<value>"] [--name "<name>"] | keep-going "<goal>" | on | off | remove <hook> | change <hook> --tell "…" | events [<conn>]';
+  const HOOKS_USAGE = 'pyl hooks [list] | add "<when>" "<what to tell you>" [--if "<key>=<value>"] [--name "<name>"] | keep-going "<goal>" | remove <hook> | events [<conn>]';
   async function hooksCmd(argv, who, ctx) {
     const store = o.hooks && o.hooks(ctx);
     if (!store) return { out: 'Hooks aren’t ready yet.', code: 1 };
@@ -3314,23 +3306,16 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         const t = had || store.add({ owner, when: { kind: 'event', event: 'done', from: owner }, act: { kind: 'message', text: '', goal }, by: who, ...made });
         if (had && t.userOff) return { out: USER_OFF(t), code: 2 };
         if (had) { store.set(t.id, Object.assign({ goal }, all ? made : {})); if (!t.on) store.set(t.id, { on: true }); }
-        return { out: `Keep going is on (${t.id}): each time you finish, you're asked what more there is toward “${goal}”, up to ${HK.ROUNDS} rounds without the user. It stops when you run pyl hooks off ${t.id}, or the user writes.`, code: 0 };
+        return { out: `Keep going is on (${t.id}): each time you finish, you're asked what more there is toward “${goal}”, up to ${HK.ROUNDS} rounds without the user. It stops when you run pyl hooks remove ${t.id}, or the user writes.`, code: 0 };
       }
-      if (['on', 'off', 'remove', 'rm', 'change'].includes(sub)) {
+      if (sub === 'on' || sub === 'change') return { out: 'Remove it, and add it anew as it should be: pyl hooks remove <hook>, then pyl hooks add.', code: 64 };
+      if (['remove', 'rm', 'off'].includes(sub)) { // (off: as it was called)
         const t = find(pos.join(' ') || pos[0]);
-        if (sub === 'off') { store.set(t.id, { on: false, why: t.when.event === 'done' ? 'nothing left toward the goal' : `turned off by ${me.name}` }); return { out: `Turned off ${t.id} (${nameOf(t)}).`, code: 0 }; }
-        if ((sub === 'remove' || sub === 'rm') && t.userOff) return { out: USER_OFF(t), code: 2 };
-        if (sub === 'remove' || sub === 'rm') { store.remove(t.id); return { out: `Removed ${t.id} (${nameOf(t)}).`, code: 0 }; }
-        if (sub === 'change') {
-          const tell = valueOf(rest, '--tell'), goal = valueOf(rest, '--goal');
-          if (!tell && !goal) return { out: `pyl hooks change ${t.id} --tell "<what to tell you>" (Keep going: --goal "<goal>")`, code: 64 };
-          store.set(t.id, Object.assign({}, tell ? { text: tell } : {}, goal ? { goal } : {}, all && reach ? { reach } : {}));
-          return { out: `Changed ${t.id}: ${hookLine(store.get(t.id), nameOf(t))}`, code: 0 };
-        }
-        if (t.when.once && t.when.once <= Date.now()) return { out: `${t.id} was for ${nameOf(t)}, which has passed. Add a new one.`, code: 64 };
         if (t.userOff) return { out: USER_OFF(t), code: 2 };
-        store.set(t.id, { on: true });
-        return { out: `Turned on ${t.id} (${nameOf(t)}).`, code: 0 };
+        // Keep going stays in the user's list, off, so they can turn it on again.
+        if (t.when.event === 'done') store.set(t.id, { on: false, why: 'nothing left toward the goal' }); else store.remove(t.id);
+        if (t.when.event === 'done') return { out: 'Keep going is off.', code: 0 };
+        return { out: `Removed ${t.id} (${nameOf(t)}).`, code: 0 };
       }
       return { out: HOOKS_USAGE, code: 64 };
     } catch (e) { return { out: e.message, code: e.code === 64 ? 64 : 1 }; }
@@ -3516,13 +3501,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
       return t.answer ? firstLine(t.answer).slice(0, 160) : t.error ? 'failed: ' + firstLine(t.error).slice(0, 140) : '';
     };
-    if (sub === 'status') {
-      const since = Date.now() - 24 * 3600 * 1000;
-      const live = mine.filter((t) => !t.hidden && (t.status === 'running' || t.status === 'needs' || (t.updated || 0) > since))
-        .sort((a, b) => ({ needs: 0, running: 1 }[a.status] ?? 2) - ({ needs: 0, running: 1 }[b.status] ?? 2) || (b.updated || 0) - (a.updated || 0)).slice(0, 15);
-      if (!live.length) return { out: `Nothing running${where}, and nothing done in the last day.`, code: 0 };
-      return { out: live.map((t) => `${t.id} · ${t.name || firstLine(t.prompt).slice(0, 50)}${inOne(t)} · ${t.status === 'needs' ? 'needs the user' : t.status}${(t.updated || 0) > 0 ? ' · ' + day(t.updated) : ''}\n    ${atNow(t)}`).join('\n'), code: 0 };
-    }
     if (sub === 'new' || sub === 'start') {
       const conn = valueOf(argv, '--conn');
       const prompt = argv.slice(1).filter((a, i, l) => a !== '--conn' && l[i - 1] !== '--conn').join(' ').trim();
@@ -3532,7 +3510,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       // Started by a task: the new one knows who asked, and sends its result back as a message.
       const from = ctx.task && conns.task(ctx.task) ? ctx.task : '';
       const t = o.newTask(prompt, conn || '', ws, from);
-      return { out: `Started ${t.id}: ${firstLine(prompt).slice(0, 100).replace(/[.!?]+$/, "")}.${from ? ' Its result comes back to this task as a message when it’s done.' : ''} Its progress: pyl tasks status, or pyl tasks show ${t.id}.`, code: 0 };
+      return { out: `Started ${t.id}: ${firstLine(prompt).slice(0, 100).replace(/[.!?]+$/, "")}.${from ? ' Its result comes back to this task as a message when it’s done.' : ''} Its progress: pyl tasks, or pyl tasks show ${t.id}.`, code: 0 };
     }
     // Messages that came while this task works, handed to its agent between steps (Claude Code's
     // PostToolUse hook runs pyl tasks inbox --hook after every tool), as Claude Code does with what
@@ -3556,7 +3534,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const t = toPylon ? o.pylonAgent() : here.find((x) => x.id === argv[1])
         || conns.tasks.find((x) => x.id === argv[1] && !x.archived && (x.kind === 'agent' || wroteMe(me, x.id))) || agentBy(argv[1]) || null; // an agent by its name too
       const text = argv.slice(2).join(' ').trim();
-      if (!t) return { out: argv[1] ? `No task or agent “${argv[1]}”${where}. pyl tasks status and pyl agents list them.` : 'Say which: pyl agents message <agent or task id> "<text>"', code: 64 };
+      if (!t) return { out: argv[1] ? `No task or agent “${argv[1]}”${where}. pyl tasks and pyl agents list them.` : 'Say which: pyl agents message <agent or task id> "<text>"', code: 64 };
       if (t.id === ctx.task) return { out: 'That’s this task: say it in your answer instead.', code: 64 };
       const no = toPylon ? '' : mayWrite(me, t); // (a change to Pylon: anyone may ask)
       if (no) return { out: no, code: 77 };
@@ -3626,13 +3604,14 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       } else out.push('', `Its steps (commands run, and what came back): pyl tasks show ${t.id} --steps`);
       return { out: out.join('\n'), code: 0 };
     }
-    // pyl tasks [<words>]: newest first; with words, the ones whose name, prompt or answer has them all.
+    // pyl tasks [<words>]: what waits for the user, what works, then the newest; with words, the ones whose name, prompt or answer has them all.
+    if (sub === 'status') argv = argv.slice(1); // (as it was called: the same list now)
     const words = argv.filter((a) => !a.startsWith('--')).join(' ').toLowerCase().split(/\s+/).filter(Boolean);
     const hits = mine.filter((t) => { const hay = `${t.name} ${t.prompt} ${t.answer}`.toLowerCase(); return words.every((w) => hay.includes(w)); })
-      .sort((a, b) => (b.created || 0) - (a.created || 0));
+      .sort((a, b) => ({ needs: 0, running: 1 }[a.status] ?? 2) - ({ needs: 0, running: 1 }[b.status] ?? 2) || (b.created || 0) - (a.created || 0));
     if (argv.includes('--json')) return { out: JSON.stringify(hits.slice(0, 100).map((t) => ({ id: t.id, name: t.name || firstLine(t.prompt).slice(0, 80), created: t.created ? new Date(t.created).toISOString() : undefined, status: t.status, workspace: all ? wsName(t.ws || 'personal') : undefined, at: atNow(t) || undefined })), null, 2), code: 0 };
     if (!hits.length) return { out: words.length ? `No task${where} mentions “${words.join(' ')}”.` : `No other tasks${where} yet.`, code: 0 };
-    const rows = hits.slice(0, 25).map((t) => `${t.id}  ${day(t.created).padEnd(20)} ${String(t.status).padEnd(8)} ${t.name || firstLine(t.prompt).slice(0, 40)}${inOne(t)}${t.answer ? '\n            ' + firstLine(t.answer).slice(0, 110) : ''}`);
+    const rows = hits.slice(0, 25).map((t) => `${t.id}  ${day(t.created).padEnd(20)} ${String(t.status).padEnd(8)} ${t.name || firstLine(t.prompt).slice(0, 40)}${inOne(t)}${atNow(t) ? '\n            ' + atNow(t).slice(0, 160) : ''}`);
     return { out: rows.join('\n') + (hits.length > 25 ? `\n… ${hits.length - 25} more: narrow with words (pyl tasks <words>)` : '') + `\n\nOne task's prompt, answer and files: pyl tasks show <id>`, code: 0 };
   }
 
@@ -3921,7 +3900,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     for (let i = 1; i < argv.length; i++) {
       const w = argv[i];
       if (takes.includes(w)) { if (argv[i + 1] === undefined) return { out: `${w} needs a value.`, code: 64 }; a[w.slice(2)] = argv[++i]; } else if (w === '--web') a.web = (argv[i + 1] || '').startsWith('/') ? argv[++i] : '/';
-      else if (w === '--live' || w === '--main' || w === '--new') a[w.slice(2)] = true;
+      else if (w === '--live' || w === '--main' || w === '--first' || w === '--new') a[w.slice(2)] = true;
       else if (w.startsWith('--') && w !== '--json') return { out: `No option ${w}: pyl products help.`, code: 64 };
       else if (w !== '--json') said.push(w);
     }
@@ -3936,12 +3915,11 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         const { x, v, fresh } = await M.add(p, Object.assign({ product: said[0] }, a), ctx);
         return { out: `${v.name || x.name} is ${fresh ? 'on the project’s page' : 'renewed on the project’s page'}: ${v.word} ${v.kind === 'url' ? 'goes to' : 'opens'} ${openedBy(v)}.${v.dir && !v.live ? ` Its copy: ${v.dir}.` : ''}${x.versions.length > 1 && x.main === v.id ? ' It’s the main one.' : ''}`, code: 0 };
       }
-      if (sub === 'main') { if (said.length !== 2) return { out: 'pyl products main "<product>" "<version>"', code: 64 }; const { x, v } = M.main(p, said[0], said[1]); return { out: `${x.name} opens ${v.name || 'its only version'} now.`, code: 0 }; }
+      if (sub === 'main' || sub === 'order') return { out: `That’s part of add now: pyl products add "<product>" ${sub === 'main' ? '--version "<version>" --main' : '--first'}`, code: 64 };
       if (sub === 'play' || sub === 'open') {
         if (!said.length || said.length > 2) return { out: 'pyl products play "<product>" [--version "<name>"] "<steps>" (the steps are those of pyl apps play: pyl apps help)', code: 64 };
         return await M.play(p, said[0], a.version, said[1] || '', { fresh: !!a.new, width: a.width, height: a.height }, ctx);
       }
-      if (sub === 'order') { if (!said.length) return { out: 'pyl products order "<product>" "<product>" …', code: 64 }; return { out: M.order(p, said).map((x) => x.name).join(', '), code: 0 }; }
       if (sub === 'remove' || sub === 'rm') { if (said.length !== 1) return { out: 'pyl products remove "<product>" [--version "<name>"]', code: 64 }; const { x, v } = await M.remove(p, said[0], a.version); return { out: `${v ? `${v.name} of ${x.name}` : x.name} is off the page.`, code: 0 }; }
     } catch (e) { return { out: e.message, code: Number(e.code) || 1 }; }
     return { out: AREA_HELP.products, code: 64 };
@@ -4381,11 +4359,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   }
 
   function memo(conn, argv, who) {
-    if (argv[0] === 'remove') {
-      if (!argv[1]) return { out: 'Say which line: pyl memo <conn> remove "<a few words from it, or a function’s name>"', code: 64 };
-      const gone = conns.removeFromMemo(conn.id, argv.slice(1).join(' '));
-      return { out: `Removed from ${conn.name}'s memo: ${gone}`, code: 0, memo: true };
-    }
+    if (argv[0] === 'remove') return { out: `Take it out of the file: ${conns.memoPath(conn.id)}`, code: 64 };
     if (argv[0] !== 'add') {
       const fns = fnList(conn);
       const code = fns.length ? `\n\nFunctions kept as code (run one: pyl run ${conn.id} <name> [args]):\n${fns.map((f) => `  ${f.name}${f.about ? ' — ' + f.about : ''}`).join('\n')}` : '';
