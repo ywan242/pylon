@@ -134,7 +134,7 @@ function stateOf(c) {
     const [words, label] = q.question ? ['Has a question', 'Answer'] : q.why === 'sign-in' ? ['Not signed in', 'Sign in'] : ['Waits for you', 'Open'];
     return { mark: dot('agent'), words, btn: b('talk', label) };
   }
-  if (s && s.state === 'stopped' && s.list) return { mark: dot('agent'), words: s.short || 'Not finished', title: s.problem, btn: b('again', 'Retry') };
+  if (s && s.state === 'stopped' && (s.list || (!s.was && c.state !== 'ok'))) return { mark: dot('agent'), words: s.short || 'Not finished', title: s.problem, btn: b('again', 'Retry') };
   if (s && s.state === 'ready' && !c.state) return { mark: dot('ok'), words: 'Ready', btn: '' }; // it works as it is, signed in or not
   const word = STATE_WORD(c), m = SHORT.find(([re]) => re.test(word));
   return { mark: dot(c.state === 'ok' ? 'ok' : c.state === 'needs' && c.need ? 'agent' : 'off'), words: m ? m[1] : word,
@@ -161,7 +161,7 @@ function unitHtml(u) {
   if (!u.members) return connRowHtml(u);
   const m = u.members, open = !!((S.prefs || {}).svcOpen || {})[u.svc], ids = m.map((x) => x.id);
   const lead = m.find((x) => x.kind === 'web') || m[0];
-  const busy = m.find((x) => x.setup && x.setup.state === 'needs') || m.find((x) => x.need) || m.find(setting);
+  const busy = m.find((x) => x.setup && x.setup.state === 'needs') || m.find((x) => x.setup && x.setup.state === 'running') || m.find((x) => x.need) || m.find(setting);
   // Its API works, only the website is signed out: agents can go on.
   const part = !busy && m.some((x) => x.kind !== 'web' && fine(x)) && m.every((x) => fine(x) || (x.kind === 'web' && x.state === 'needs'));
   const st = busy ? stateOf(busy) : part && !m.every(fine) ? { mark: '<span class="ui-dot ok"></span>', words: 'Ready', note: 'Website signed out', btn: '' } : m.every(fine) ? { mark: '<span class="ui-dot ok"></span>', words: 'Ready', btn: '' } : stateOf(m.find((x) => !fine(x)));

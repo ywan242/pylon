@@ -2966,7 +2966,7 @@ function askUser({ task, who, question, options, multi, ms, auto, keep, things, 
     }, ms || approvalWait());
     if (task && conns.task(task)) {
       const ask = { id, ran, type: 'question', ask: question, options: opts, multi: !!multi, from: p.from, why: p.why, things: things || [], files: files || [] };
-      for (const x of asks.line(task)) if (x.left && !x.okey && x.ask === question) { ask.told = x.told; asks.drop(task, x.id); } // asked again
+      for (const x of asks.line(task)) if (x.left && !x.okey && x.ask === question) { ask.told = x.told; ask.at = x.at; asks.drop(task, x.id); } // asked again: still the same question, since then
       asks.set(task, ask);
       if (keep) keepAsk(task, ask);
       if (auto) {
@@ -9479,7 +9479,9 @@ function termFor(c, taskId) {
 function setUpAsks(t) {
   const q = askShown(t.id), why = t.waiting || '';
   const text = q ? q.ask || q.title || '' : '';
-  return { question: !!q && q.type === 'question', text: String(text).replace(/\s+/g, ' ').slice(0, 200), why };
+  // at: when each thing it waits for was first asked: the same words later in the setup are a new question.
+  const at = [signWaits, asks, keyWaits, payWaits].map((W) => (W.get(t.id) || {}).at || '').join(' ');
+  return { question: !!q && q.type === 'question', text: String(text).replace(/\s+/g, ' ').slice(0, 200), why, at };
 }
 function connView(id) {
   const c = conns.get(id);
@@ -10724,7 +10726,7 @@ async function command(cmd, arg) {
     case 'conn-setup-go': { const c = conns.get(String(arg)); return !!c && setUpGo(c); }
     // Its row put away (×), or ready and on show for a while: every part of the service that row stood for.
     case 'conn-setup-aside': for (const id of [].concat(arg)) { const c = conns.get(String(id)); if (c && c.setup) settingUp.putAway(c); } pushState(); return true;
-    case 'conn-setup-seen': { const l = [].concat(arg).map(String); if (!awayNow() && settingUp.seen((c) => l.includes(c.id) && settingUp.stateOf(c) === 'ready')) pushState(); return true; }
+    case 'conn-setup-seen': { const l = [].concat(arg).map(String); if (!awayNow() && !sideHidden() && settingUp.seen((c) => l.includes(c.id) && settingUp.stateOf(c) === 'ready')) pushState(); return true; }
     case 'open-task': { // from the left panel: a task or agent of another workspace shows that workspace
       const t = conns.task(String(arg)), w = t && wsOfTask(t);
       if (w && w !== wsNow() && workspaces.list().some((x) => x.id === w)) switchWs(w);
@@ -11530,6 +11532,7 @@ function uiHere(P, cmd, a) {
   if (cmd === 'project-new') return String(a.ws || '') === P.ws;
   if (cmd === 'project-rename') { const p = projects().get(String(a.id)); return !!p && p.ws === P.ws; }
   if (cmd === 'row-task-rename') { const x = conns.task(String(a.id)); return !!x && wsOfTask(x) === P.ws; }
+  if (cmd === 'conn-setup-go') { const x = conns.get(String(a)); return !!x && usable(x, P.ctx) && settingUp.stateOf(x) !== 'stopped'; } // (one that stopped: a click tells its agent to go on)
   if (cmd === 'cal-pause') return [...WS.values()].some((B) => { const h = B.hooks.get(String(a.id)); return !!h && h.owner === 'agent:' + P.task; });
   return c(a.id);
 }

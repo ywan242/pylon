@@ -38,7 +38,7 @@ const NEVER = new Map([
 const LOOKS = list('theme uiText pageZoom tabsAt tabs newTab search suggest restoreTabs agent models efforts crewModel subagentModel panelHidden keepAwake yourName unpinnedApps imageWith');
 
 // Free where the agent works, asked elsewhere: what each is about is in `here` (main.js, uiHere), as for pyl's own commands.
-const HERE = list('agent-new project-new project-rename conn-rename conn-about row-conn-rename row-task-rename cal-pause');
+const HERE = list('agent-new project-new project-rename conn-rename conn-about row-conn-rename row-task-rename cal-pause conn-setup-go');
 
 // → { ok }, { skip } (nothing done, nothing said), { no: why } or { ask }
 function may(cmd, arg, here) {

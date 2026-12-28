@@ -7,6 +7,8 @@
 const MOST = 6; // lines in "What it can do now" and "Not tested"
 const line = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n || 160);
 
+const few = (s) => { const t = line(s); return t.length <= 24 ? t : t.slice(0, 25).replace(/\s+\S*$/, '').slice(0, 24); }; // whole words
+
 module.exports = ({ conns, who, asks }) => {
   const set = (c, patch) => conns.update(c.id, { setup: patch && Object.assign({}, c.setup, patch) });
   const of = (task) => conns.list().filter((c) => c.setup && c.setup.task === task);
@@ -22,7 +24,7 @@ module.exports = ({ conns, who, asks }) => {
     return t.status === 'needs' ? 'needs' : working(t) ? 'running' : 'stopped';
   }
   // What it asks of the user now, to tell a new question from one they put away.
-  const asked = (c) => { const a = asks(conns.task(c.setup.task)) || {}; return [a.why, a.question, a.text].join('|'); };
+  const asked = (c) => { const a = asks(conns.task(c.setup.task)) || {}; return [a.why, a.question, a.text, a.at].join('|'); };
   function view(c) {
     const s = c.setup, state = stateOf(c);
     if (!state) return null;
@@ -30,7 +32,7 @@ module.exports = ({ conns, who, asks }) => {
     return { state, task: s.task, who: t ? who(t) : 'An agent', agent: !!t && t.kind === 'agent', open: !!t, unseen: !!s.unseen, was: (s.works || []).length > 0, at: s.at, doneAt: s.doneAt || 0, now: s.now || '', more: s.more || '',
       ask: state === 'needs' ? asks(t) : null, short: state === 'stopped' ? s.short || '' : '',
       aside: state === 'needs' && !!s.aside && s.aside === asked(c), // put away in the left panel
-      list: ['running', 'needs'].includes(state) || (state === 'stopped' && (!!s.unseen || (!(s.works || []).length && c.state !== 'ok'))), // under Being set up on the Connections page
+      list: ['running', 'needs'].includes(state) || (state === 'stopped' && !!s.unseen), // under Being set up on the Connections page (one that stopped: until it's opened or put away)
       works: s.works || [], untested: s.untested || [],
       problem: state === 'stopped' ? s.problem || (t && t.error) || (t && t.status === 'stopped' ? 'It was stopped.' : '') : '' };
   }
@@ -46,7 +48,7 @@ module.exports = ({ conns, who, asks }) => {
         this.begin(c, task);
       }
       if (what === 'now') set(c, { said: true, over: false, now: line(words.text), problem: '', short: '', ...(c.setup.doneAt ? { doneAt: 0, at: Date.now() } : {}) });
-      else if (what === 'problem') set(c, { said: true, problem: line(words.text, 240), short: line(words.short, 24), doneAt: 0 });
+      else if (what === 'problem') set(c, { said: true, over: false, problem: line(words.text, 240), short: few(words.short), doneAt: 0 });
       else set(c, { said: true, works: words.works.map((x) => line(x)).slice(0, MOST), untested: words.untested.map((x) => line(x)).slice(0, MOST), over: false, problem: '', short: '', now: '', more: '', doneAt: Date.now(), unseen: true });
       return conns.get(c.id);
     },

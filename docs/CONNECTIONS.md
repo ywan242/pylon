@@ -15,8 +15,9 @@ far it is (`c.setup`, src/settingup.js), and its page, the Connections list and 
   (the short words stand on the Connections page).
 - A row of one line under Connections in the left panel while it goes on, its last word what it waits for:
   Setting up, Sign in, Answer, Open, Retry (it stopped; a click goes on with it), Ready. Ready goes by itself after
-  ten seconds in view. × puts one that waits away, until it asks something else or stops again; it stays on the
-  Connections page, first, under Being set up.
+  ten seconds in view. × puts one that waits away, until it asks again or stops again. On the
+  Connections page these stand first, under Being set up; one that stopped goes back among the rest, with
+  Retry, once it's opened or put away.
 - A service whose API works isn't under Needs you because its website is signed out: its row says Ready, and
   "Website signed out" small beside it.
 - A setup that ends ready, with nothing failed, signed out or left over, archives its conversation.
