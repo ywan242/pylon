@@ -69,7 +69,7 @@ const SICON = {
   tools: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.8 2.3a3.2 3.2 0 0 0-3.9 4.1L2.3 10a1.3 1.3 0 0 0 1.8 1.8L7.7 8.2a3.2 3.2 0 0 0 4.1-3.9L10 6.1 8.6 5.7 8.2 4.3z"/></svg>',
 };
 function renderSetup() {
-  let h = head('Set up', '') + '<div class="hbody setup">';
+  let h = head('Set up', '', true) + '<div class="hbody setup">';
   if (!U) { $('main').innerHTML = h + '<p class="ui-hint">Checking…</p></div>'; return; }
   const st = (ok, words, cls) => `<div class="sust"><span class="ui-dot ${cls || (ok ? 'ok' : 'agent')}"></span>${esc(words)}</div>`;
   const btn = (act, label, primary) => `<button class="ui-button${primary ? ' primary' : ' quiet'} sm" data-act="${act}">${esc(label)}</button>`;

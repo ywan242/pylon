@@ -851,7 +851,8 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 .ptab.on { flex-shrink: 0; max-width: 200px; }
 
 /* Set up (Home): what Pylon needs on this Mac, each with its state and one button (home.js renderSetup). */
-.setup { max-width: var(--page-read); width: 100%; }
+/* (The width is its parts', not its own: .hbody's sides grow with the window, and would leave them nothing.) */
+.setup > * { max-width: var(--page-read); width: 100%; }
 .setup .lead { color: var(--text-dim); margin: 0 0 var(--s-4); }
 .suprog { display: flex; align-items: center; gap: 10px; margin-bottom: var(--s-5); color: var(--text-dim); font-size: var(--t-sm); white-space: nowrap; }
 .subar { flex: 1; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
