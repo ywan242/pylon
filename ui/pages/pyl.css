@@ -873,11 +873,18 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 .sumore { margin-top: var(--s-4); }
 .sumore a { color: var(--text-dim); }
 
-/* An agent's page before its first turn: who it is and what it's for. */
-.aintro { padding: 22vh 0 0; text-align: center; }
-.aintro h2 { margin: 0; font-size: var(--t-lg); line-height: 24px; font-weight: var(--w-title); }
-.aintro p { margin: var(--s-2) 0 0; color: var(--text-dim); }
-.aintro.first1 { padding-top: 15vh; } .aintro .try { width: 480px; max-width: 100%; margin: var(--s-6) auto 0; text-align: left; } .try .rrow svg { flex: none; color: var(--text-faint); }
+/* An agent's page before its first message: what it's for and what to begin with, in the middle; the box stays at the foot. */
+.convo:has(> .ftry) { min-height: calc(100vh - 200px); justify-content: center; align-items: center; }
+.ftry { display: flex; flex-direction: column; width: 380px; max-width: 100%; }
+.ftry p { margin: 0 0 16px; padding: 0 10px; font-size: calc(var(--t-base) + 4px); line-height: 26px; letter-spacing: -.01em; color: var(--text); text-wrap: pretty; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.frows { min-height: 108px; }
+.frow { width: 100%; display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border: 0; border-radius: var(--r-md); background: none; color: var(--text-dim); font: inherit; text-align: left; cursor: default; animation: frowin 200ms ease-out; }
+.frow:hover, .frow:focus-visible { background: var(--hover); color: var(--text); }
+.frow span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frow .ft { width: 18px; height: 18px; flex: none; }
+.frow .fgo { flex: none; color: var(--text-off, var(--text-faint)); } .frow:hover .fgo { color: var(--text); }
+@keyframes frowin { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .frow { animation: none; } }
 
 /* Apps (?view=apps): two groups of rows in a 640px column, no bar (the left panel says Apps). */
 .acol { max-width: calc(640px + 2 * var(--page-pad)); margin: 0 auto; padding-top: var(--s-10); }

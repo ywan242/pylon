@@ -5,7 +5,7 @@
 // being written, and messages that wait to go. scripts/build-phone.js makes relay/phone/app.js of it.
 const { Link, joinLink, join } = require('../src/link.js');
 const { esc, md } = require('../ui/pages/md.js');
-const { gist, isLong, loose, shells, lasting } = require('../ui/pages/steps.js');
+const { gist, isLong, loose, shells, lasting, makesIcon, goIcon } = require('../ui/pages/steps.js');
 const { twins, soundRow, soundBox, soundPlayer } = require('../ui/pages/sounds.js');
 const { steady } = require('../ui/pages/steady.js');
 const { talker } = require('./voice.js');
@@ -595,6 +595,7 @@ function drawTalk(from) {
   box.append(...t.items.slice(from).map(group));
   stay();
   $('[data-do="earlier"]').hidden = !t.more;
+  drawFirst();
   $('.tb b').textContent = t.name;
   drawRuns(); drawTail(); drawCard(); fillPics(); fillSounds();
   if (S.see && S.see.out) { outWords(); outLoad(S.see); }
@@ -799,15 +800,26 @@ async function attach(list, own) {
   if (own) ownDraw(own); else if (S.page === 'talk' && S.talk && S.talk.id === id) drawPics();
 }
 const saveDrafts = () => keep('pylon-drafts', S.drafts);
-function send() {
-  const t = S.talk, text = draft().trim(), files = (S.files[t.id] || []).map(({ name: n, type, data }) => ({ name: n, type, data }));
+// Before its first message: what the agent is for, and a few things to begin with, sent as they stand.
+function drawFirst() {
+  const f = S.talk.first, cv = $('.cv'), on = !!f && !S.out.some((m) => m.id === S.talk.id);
+  cv.classList.toggle('first', on);
+  const was = $('.cv > .pw'), h = on ? `<p>${esc(f.about)}</p><div class="prs">${f.starts.map((x) => `<button class="pr" data-try="${esc(x.say)}">${makesIcon(x.makes)}<span>${esc(x.say)}</span>${goIcon}</button>`).join('')}</div>` : '';
+  if (!on) { if (was) was.remove(); return; }
+  const el = was || cv.insertBefore(Object.assign(document.createElement('div'), { className: 'pw' }), cv.firstChild);
+  if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; }
+}
+function send(say) {
+  const t = S.talk, text = say || draft().trim(), files = (say ? [] : S.files[t.id] || []).map(({ name: n, type, data }) => ({ name: n, type, data }));
   if (!text && !files.length) return;
   const m = { mid: rand(9), id: t.id, text, files, q: t.card && t.card.k === 'question' ? t.card.q : '', at: Date.now() };
+  if (!say) {
   for (const f of S.files[t.id] || []) if (f.url) URL.revokeObjectURL(f.url);
   delete S.files[t.id]; delete S.drafts[t.id]; saveDrafts();
   $('#text').value = ''; grow(); drawPics();
+  }
   S.out.push(m); db('readwrite', (s) => s.put(m)).then((k) => { m.safe = k === m.mid; });
-  S.end = true; drawTail();
+  S.end = true; drawFirst(); drawTail();
   pump();
 }
 const b64 = (buf) => { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
@@ -1296,6 +1308,7 @@ app.addEventListener('click', (e) => {
     return;
   }
   if ((b = q('[data-open]'))) { const k = b.dataset.open; if (S.open.has(k)) S.open.delete(k); else S.open.add(k); S.end = false; const g = b.closest('.list-in'), x = S.talk.items.find((y) => y.k === k); g.replaceWith(group(x)); fillPics(); return; }
+  if ((b = q('[data-try]'))) { send(b.dataset.try); return; }
   if ((b = q('[data-now]'))) { b.disabled = true; call('now', { id: S.talk.id, qid: b.dataset.now }).catch((err) => drop(err.message)); return; }
   if ((b = q('.pown'))) {
     const o = b.dataset.own, x = q('[data-orm]');

@@ -895,7 +895,7 @@ function ensureAssistant() {
   const w = workspaces.list().find((x) => x.id === FIRST) || workspaces.list()[0];
   let name = 'Assistant';
   for (let n = 2; agentsLive().some((t) => t.name.toLowerCase() === name.toLowerCase()); n++) name = `Assistant ${n}`;
-  const t = agentAdd(w, name, 'Does anything, in every workspace', '');
+  const t = agentAdd(w, name, ASSISTANT_ABOUT, '');
   conns.updateTask(t.id, { assistant: true });
   settings.set('assistantMade', true);
 }
@@ -921,7 +921,7 @@ async function welcomeReady() {
   const st = await agentStatus(), ok = (id) => !!(st[id] && st[id].found && st[id].auth && st[id].auth.signedIn);
   return [settings.get('agent'), 'claude', 'codex', 'antigravity'].find(ok) || '';
 }
-// Start: that AI thinks for agents, Assistant is made and opened, and says hello first.
+// Start: that AI thinks for agents, Assistant is made and opened (its first page: firstOf).
 async function welcomeStart() {
   if (!welcoming) return { ok: true };
   const agent = await welcomeReady();
@@ -932,11 +932,7 @@ async function welcomeStart() {
   checkSetup();
   ensureAssistant();
   const a = assistant();
-  if (a && !(a.steps || []).length) {
-    const name = AI_NAME[agent] || 'your AI';
-    const hi = `Hi, I'm Assistant. I work on this Mac for you, with ${name}. I can:\n\n- Look things up on websites you sign in to, and do things there\n- Write notes, fill in sheets, keep your calendar\n- Sort through your files and documents\n\nWhat would you like to start with?`;
-    conns.updateTask(a.id, { agent, steps: [{ kind: 'text', text: hi, at: Date.now(), hello: true }], answer: hi, status: 'done' });
-  }
+  if (a && !(a.steps || []).length) conns.updateTask(a.id, { agent });
   const ws = tabs.all().filter((t) => /^browser:\/\/settings\/\?welcome=1/.test(t.wc.getURL() || t.wanted || t.url || ''));
   if (a) openTask(a.id); else openHome();
   for (const w of ws) tabs.close(w.id);
@@ -4994,7 +4990,7 @@ const team = () => theTeam || (theTeam = new (require('./team').Team)({
   agents: (ws) => teamOf(ws).map((t) => ({ id: t.id, name: t.name, about: t.about, lead: t.moveTo ? t.moveTo.lead : (conns.task(t.parent) || { archived: 1 }).archived ? '' : t.parent, project: t.moveTo ? t.moveTo.project : t.parent ? '' : (projectOf(t) || { id: '' }).id })),
   projects: (ws) => projects().live(ws).map((p) => ({ id: p.id, name: p.name })),
   rename: (id, name) => renameTask(id, name.replace(/[/\\:]/g, ' ')).name,
-  about: (id, about) => { conns.updateTask(id, { about }); pushState(); },
+  about: (id, about) => { conns.updateTask(id, { about, starts: null }); pushState(); writeStarts(id); },
   move: (id, { lead, project }) => conns.updateTask(id, { moveTo: { lead, project } }),
   moved: movesDue,
 }));
@@ -5148,6 +5144,30 @@ function agentAdd(w, name, about, parent, project) {
   try { fs.mkdirSync(path.join(base, dir), { recursive: true }); fs.writeFileSync(agentMemPath(t), AGENT_HEAD(name)); } catch (e) { console.error('Agent folder:', e.message); }
   return t;
 }
+// An agent's page until its first message (src/starts.js): what it's for, and what to begin with.
+const STARTS = require('./starts');
+const ASSISTANT_ABOUT = 'Does anything, in every workspace';
+function firstOf(t) {
+  if (t.kind !== 'agent' || (t.steps || []).length || t.prompt) return null;
+  return t.assistant ? { about: t.about && t.about !== ASSISTANT_ABOUT ? t.about : STARTS.ASSISTANT.about, starts: STARTS.ASSISTANT.starts } : { about: t.about || '', starts: t.starts || [] };
+}
+// Written by the user's AI as the agent is made, whoever makes it. Without an answer the page has only what it's for.
+async function writeStarts(id) {
+  const t = conns.task(id);
+  if (!t || t.assistant || !t.about || (t.steps || []).length) return;
+  const p = projectOf(t), about = t.about;
+  let files = [];
+  if (p) { try { files = projects().list(p.id, '').items.slice(0, 20).map((f) => f.name); } catch (e) { /* none */ } }
+  const input = STARTS.input({ name: t.name, about, project: p ? p.name : '', files, conns: accessConns(t).filter((c) => ACC.said(t.access, 'conns', c.id) !== false).slice(0, 20).map((c) => c.name) });
+  const ask = { claude: () => think(STARTS.RULES, input, { model: FAST_MODEL.claude.model, effort: FAST_MODEL.claude.effort, ms: 60000 }), codex: () => codexThink(STARTS.RULES, input, { ms: 60000 }) };
+  let l = [];
+  // (Gemini has no way to be asked one thing without a conversation: another AI that's connected writes them.)
+  for (const k of settings.get('agent') === 'codex' ? ['codex', 'claude'] : ['claude', 'codex']) { try { l = STARTS.read(await ask[k]()); } catch (e) { trace('starts ' + id, { by: k, no: String(e.message).slice(0, 200) }); } if (l.length) break; }
+  const now = conns.task(id);
+  if (!l.length || !now || now.about !== about) return; // (said anew meanwhile: that has its own on the way)
+  conns.updateTask(id, { starts: l });
+  sendPages('tasks', null);
+}
 // From the left panel (the user's own click, so no card): a new agent in a workspace, maybe under one.
 function agentMake({ ws, name, about, parent, project, quiet }) {
   name = String(name || '').replace(/[\u0000-\u001f/\\:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -5157,6 +5177,7 @@ function agentMake({ ws, name, about, parent, project, quiet }) {
   const w = workspaces.get(String(ws || '')) || workspaces.of(wsNow());
   const up = parent && conns.task(parent), p = project && projects().get(String(project));
   const t = agentAdd(w, name, String(about || '').trim().slice(0, 300), up && up.kind === 'agent' && wsOfTask(up) === w.id ? up.id : '', p && !p.archived && p.ws === w.id ? p.id : '');
+  writeStarts(t.id);
   if (!quiet) { if (w.id !== wsNow()) switchWs(w.id); openTask(t.id); } // (quiet: made on a phone, so the Mac's screen stays)
   pushState();
   return { id: t.id };
@@ -5244,7 +5265,7 @@ const AGENTS = {
     pushState();
     const made = `Made the agent “${name}” (${t.id}) ${where.replace(/^In/, 'in').replace(/\.$/, '')}.`;
     const job = `If the user asked for a first job, give it: pyl agents message "${name}" "<the job>"`;
-    if (!handover || !maker) return { out: `${made} ${job}`, code: 0 };
+    if (!handover || !maker) { writeStarts(t.id); return { out: `${made} ${job}`, code: 0 }; } // (with a handover it's at work already)
     // It always gets the words: when a design, note or sheet can't go, they go with the files alone;
     // when those can't either, alone. The maker hears why.
     const files = ctx.files || [], attach = ctx.attach || [], why = [];
@@ -6320,7 +6341,7 @@ function linkedDesign(task, to) {
 const phoneMay = (id) => { const t = conns.task(id); return t && !t.hidden && !t.archived && !t.improve && workspaces.list().some((w) => w.id === wsOfTask(t)) ? t : null; };
 function phoneTask(id) {
   const t = phoneMay(id), w = (W) => (t.status === 'needs' && W.get(id)) || null;
-  return t && Object.assign({}, t, { name: taskName(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, left: leftOf(id), leftOut: (x) => leftOut(id, x), ask: askShown(id), needsIn: needsIn(t), key: waitShown(keyWaits, t), pay: waitShown(payWaits, t),
+  return t && Object.assign({}, t, { name: taskName(t), first: firstOf(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, left: leftOf(id), leftOut: (x) => leftOut(id, x), ask: askShown(id), needsIn: needsIn(t), key: waitShown(keyWaits, t), pay: waitShown(payWaits, t),
     signin: w(signWaits) && { id: w(signWaits).id, mac: w(signWaits).card.mac || '', title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went }, thingNow: thingsNow(t), runs: runsNow(t), runAsk: runAsk(id), outOf: (cmd) => runOut(id, cmd), guide: t.status === 'needs' && pylon ? pylon.guideOf(id) : null, site: phoneSite(t) });
 }
 // The website a conversation is on now: the one its agent used last in this turn, or the one it waits for the user on.
@@ -9943,7 +9964,7 @@ async function pageCommand(t, cmd, arg) {
         key: waitShown(keyWaits, task) ? (({ id, fields, title, detail, create, left }) => ({ id, fields, title, detail, create, left }))(waitShown(keyWaits, task)) : null,
         pay: waitShown(payWaits, task) ? (({ id, fields, title, detail, note, left }) => ({ id, fields, title, detail, note, left }))(waitShown(payWaits, task)) : null,
         ran: Object.fromEntries(Object.entries(runsNow(task)).map(([k, v]) => [k, { state: v.state, code: v.code, stopped: v.stopped, asks: !!v.ask }])),
-        ...(task.assistant ? { assist: assistantView(task) } : {}), ...stepUses(task), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, hookCount: task.kind === 'agent' ? bundle(wsOfTask(task)).hooks.list('agent:' + task.id).length : 0, files: ((l) => l.concat(shownFiles(task).filter((f) => !l.some((x) => x.name === f.name))))(taskFiles(task)), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
+        ...(task.assistant ? { assist: assistantView(task) } : {}), first: firstOf(task), ...stepUses(task), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, hookCount: task.kind === 'agent' ? bundle(wsOfTask(task)).hooks.list('agent:' + task.id).length : 0, files: ((l) => l.concat(shownFiles(task).filter((f) => !l.some((x) => x.name === f.name))))(taskFiles(task)), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
         signin: (task.status === 'needs' || atRest(task)) && signWaits.get(task.id) ? (({ title, detail, watching, buttons, plain, noPage }) => ({ title, detail, watching, plain: !!plain, noPage: !!noPage, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
         pages, earlier, hands, fresh: paneFresh(task, pages, earlier), focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
         waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null,
@@ -10842,7 +10863,6 @@ async function testCommand(cmd, arg) {
     conns.updateTask(id, { steps: before });
     return { ok: out.every((x) => x.ok), checks: out };
   }
-  if (cmd === 'test-starts') { const ST = require('./starts'), t0 = Date.now(); return Promise.all(arg.map((x) => think(ST.RULES, ST.input(x), { model: x.model || FAST_MODEL.claude.model, effort: FAST_MODEL.claude.effort, ms: 60000 }).then((o) => ({ n: x.name, ms: Date.now() - t0, l: ST.read(o), raw: ST.read(o).length < 3 ? o : '' }), (e) => e.message))); }
   if (cmd === 'test-countdown') {
     // Update Pylon's card with its countdown, on a task, updating nothing: shows how it went.
     const id = String((arg && arg.task) || '');

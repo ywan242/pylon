@@ -408,13 +408,9 @@ function startRows(st) {
       : st.any ? line(PLUGI, 'Choose connections', 'Agents here can’t use any yet.', 'first-conns', 'Choose')
       : line(PLUGI, 'Add a connection', 'A website, an API or a server for agents here to use.', 'add', 'Add')) + '</div>';
 }
-// Assistant's first screen: what it's for, and a few things to ask.
-const SHEETI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="1.8"/><path d="M2.5 6.2h11M6.4 6.2v7.3"/></svg>';
-function firstHtml(a) {
-  const sheet = [SHEETI, 'Put my subscriptions and what they cost in a sheet'];
-  const list = a.solo ? [[CHATI, 'Make an agent that keeps my books'], [PLUGI, 'Connect a site I use and show me what you can do there'], sheet] : [[TASKI, 'What needs me right now?'], [CHATI, 'What did my agents get done this week?'], sheet];
-  return `<div class="aintro first1"><h2>${a.solo ? 'Ask for anything' : 'Ask for anything, in any workspace'}</h2><p>${a.solo ? 'It uses your connections, files and notes, here and in any workspace you add.' : `It sits in ${esc(a.home)} but works everywhere: itself, or through the agent that knows the topic.`}</p><div class="try"><div class="pfoot">Try one</div><div class="rlist">${list.map(([i, x]) => `<button class="rrow" data-try="${esc(x)}">${i}<span class="nm">${esc(x)}</span></button>`).join('')}</div></div></div>`;
-}
+// An agent's page before its first message: what it's for, and a few things to begin with (src/starts.js). A click sends
+// one as it stands. Room for three is kept from the start, so the words don't move when they come.
+const firstHtml = (f) => (f && f.about ? `<div class="ftry"><p title="${esc(f.about)}">${esc(f.about)}</p><div class="frows">${f.starts.map((x) => `<button class="frow" data-try="${esc(x.say)}">${makesIcon(x.makes)}<span>${esc(x.say)}</span>${goIcon}</button>`).join('')}</div></div>` : '');
 function renderPick() {
   const st = T.start;
   document.title = st.name;
@@ -1139,10 +1135,10 @@ function drawTask() {
   // The conversation
   const scroller = $('scroller');
   const atEnd = T.atEnd;
-  // An agent that has had no turn yet: a word on how it works (its header says who it is).
+  // An agent that has had no turn yet: what it's for, in the middle (its header says who it is).
   const fresh = t.kind === 'agent' && !(t.steps || []).length;
   let h = t.kind === 'agent' && !t.prompt
-    ? (fresh ? (t.assist ? firstHtml(t.assist) : '<div class="aintro"><h2>What should it do first?</h2><p>It keeps one conversation and remembers what matters, so you can come back any time.</p></div>') : '')
+    ? (fresh ? firstHtml(t.first) : '')
     : t.from ? msgHtml({ text: t.prompt, at: t.created, files: t.attached }, t.from, 'first')
     : youFiles(t.attached) + `<div class="you">${esc(t.prompt)}</div>`;
   h += stepsHtml(t);
@@ -1478,7 +1474,7 @@ document.addEventListener('click', async (e) => {
   if (heard.click(e)) return;
   // An artboard an agent speaks of: there, beside the conversation.
   if ((b = el('[data-dlink]'))) { e.preventDefault(); call('design-link', { task: T.id, to: b.dataset.dlink }).catch((err) => toast(String(err.message || err).replace(/^Error invoking remote method '\w+': (Error: )?/, ''))); return; }
-  if ((b = el('[data-try]'))) { const p = $('replyText'); p.value = b.dataset.try; grow(p); sendState(p); p.focus(); p.setSelectionRange(p.value.length, p.value.length); return; }
+  if ((b = el('[data-try]'))) { if (T.sending) return; T.sending = true; T.stick = true; call('task-reply', { id: T.id, text: b.dataset.try, files: [] }).then(loadTask).catch(() => {}).finally(() => { T.sending = false; }); return; }
   if ((b = el('[data-how]'))) { setHow(b.dataset.how, b.dataset.v || '', b.dataset.agent || ''); return; }
   if ((b = el('[data-manual]'))) { call('tab-manual', { id: b.dataset.manual, on: b.dataset.on === '1', back: b.dataset.back === '1' }).then(reload).catch(() => {}); return; }
   if ((b = el('[data-unatt]'))) { T.att.splice(Number(b.dataset.unatt), 1); drawAtt(); return; }

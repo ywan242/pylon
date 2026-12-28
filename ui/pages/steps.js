@@ -277,4 +277,18 @@ function shellLine(l) {
 // The shell blocks in what it said, in order, as md.js marks them (data-sh) → [{ shown, cmd }]
 const SH = /^(sh|bash|zsh|shell|console)\n/i;
 const shells = (text) => String(text || '').split(/```/).filter((b, i) => i % 2 && SH.test(b)).map((b) => { const shown = b.replace(/^\w*\n/, '').trim(); return { shown, cmd: runnable(shown) }; });
-if (typeof module !== 'undefined') module.exports = { SHOT, IS_SHOT, words, short, tidy, parts, pylPart, describe, sentHere, didList, KIND, sumText, ing, plain, gist, isLong, loose, runnable, shells, lasting, runningOf, nowOf, beforeOf };
+// What an agent's first starts make (src/starts.js), each with its icon: here and on the phone.
+const MAKES = {
+  project: ['#4F5BD5', 'M11.25 3.7a1.5 1.5 0 0 1 1.5 0l6 3.45a1.5 1.5 0 0 1 .75 1.3v7.1a1.5 1.5 0 0 1-.75 1.3l-6 3.45a1.5 1.5 0 0 1-1.5 0l-6-3.45a1.5 1.5 0 0 1-.75-1.3v-7.1a1.5 1.5 0 0 1 .75-1.3zM4.75 7.6 12 11.75l7.25-4.15M12 11.75v8.6'],
+  agent: ['#D9692B', 'M6 4.500h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6.500L7 20v-3.500H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z'],
+  connection: ['#2E8A94', 'M8.500 3.500V8M15.500 3.500V8M5.500 8h13v2.500a6.500 6.500 0 0 1-13 0zM12 17v3.500'],
+  note: ['#D9692B', 'M7 3.5h7.25L19 8.25V18.5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2zM8.5 13h7M8.5 16.5h4.5'],
+  sheet: ['#3B8A55', 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM4 9.500h16M10 9.500V20'],
+  design: ['#C2477F', 'M8.75 7.5h6.5a1.25 1.25 0 0 1 1.25 1.25v6.5a1.25 1.25 0 0 1-1.25 1.25h-6.5A1.25 1.25 0 0 1 7.5 15.25v-6.5A1.25 1.25 0 0 1 8.75 7.5zM7.5 3.5v1.5M16.5 19v1.5M3.5 7.5H5M19 16.5h1.5'],
+  picture: ['#8457C7', 'M5.5 8.5h9a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-7.5a2 2 0 0 1 2-2zM7.5 5h10a2.5 2.5 0 0 1 2.5 2.5V15M3.5 17.25l3.5-3.25 2.5 2.25 2-1.75 3.5 3.25'],
+  repeats: ['#2E8A94', 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4.300l2.800 1.700'],
+};
+MAKES.app = MAKES.project;
+const makesIcon = (k) => { const [c, d] = Object.prototype.hasOwnProperty.call(MAKES, k) ? MAKES[k] : MAKES.note; return `<svg class="ft" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="24" height="24" rx="6" fill="${c}" stroke="none"/><path transform="translate(3 3) scale(.75)" d="${d}"/></svg>`; };
+const goIcon = '<svg class="fgo" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 8h9M8.800 4.300L12.500 8l-3.700 3.700"/></svg>';
+if (typeof module !== 'undefined') module.exports = { makesIcon, goIcon, SHOT, IS_SHOT, words, short, tidy, parts, pylPart, describe, sentHere, didList, KIND, sumText, ing, plain, gist, isLong, loose, runnable, shells, lasting, runningOf, nowOf, beforeOf };
