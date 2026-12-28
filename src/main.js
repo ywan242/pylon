@@ -6115,7 +6115,7 @@ async function messageTask(fromTask, task, text, sent, attach, chosen, hand) {
 // not while they have this task in front, whoever gave the job gets a message from it and tells them.
 // Only the user answers the card. One answered before the message was read is taken back.
 const STUCK_MS = 30000;
-const stuck = new Map(); // a card (waitKey) → { id: whose, at: since when, told, to: whom }
+const stuck = new Map(); // a card (waitKey) → { id: whose, at: since when (or last in front of the user), from: since when, told, to: whom }
 const over = new Map(); // task id → the agents it was told of whose card has gone since
 // Read as it's said: one that waits for something else by then isn't "no longer waiting".
 function overNote(id) {
@@ -6150,12 +6150,12 @@ function tellStuck() {
   for (const [key, { t, c }] of now) {
     const x = stuck.get(key);
     // (One told of before Pylon restarted isn't told again.)
-    if (!x) { stuck.set(key, { id: t.id, at: Date.now(), told: !!c.told, to: c.told || [] }); continue; }
+    if (!x) { stuck.set(key, { id: t.id, at: Date.now(), from: Date.now(), told: !!c.told, to: c.told || [] }); continue; }
     if (x.told) continue;
     if (taskOnShow(t.id)) { x.at = Date.now(); continue; }
     if (Date.now() - x.at < STUCK_MS) continue;
     x.told = true;
-    x.to = askers(t, (a) => (conns.task(a) || {}).parent || '', (a) => ((conns.task(a) || {}).from || {}).id).filter((id) => conns.task(id) && !conns.task(id).archived);
+    x.to = askers(t, (a) => (conns.task(a) || {}).parent || '', (a) => ((conns.task(a) || {}).from || {}).id, x.from).filter((id) => conns.task(id) && !conns.task(id).archived);
     const q = asks.one(t.id, c.q);
     if (q) q.told = x.to;
     if (openOf(t.id).some((y) => y.id === c.q)) conns.updateTask(t.id, { open: openOf(t.id).map((y) => (y.id === c.q ? Object.assign({}, y, { told: x.to }) : y)) });
