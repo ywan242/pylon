@@ -3347,7 +3347,7 @@ function makePylon(o) {
   };
   // '' when it may, else why not, and whom to ask instead.
   function mayWrite(me, t) {
-    if (near(me, t) || wroteMe(me, t.id)) return '';
+    if (near(me, t) || wroteMe(me, t.id) || (me && t.madeBy === me.id)) return ''; // (madeBy: one it made for another's team, to give it its first job)
     const up = me.kind === 'agent' && me.parent && conns.task(me.parent);
     if (up && !up.archived) return `${t.name} isn’t in your team. ${up.name} leads it, and is the one to ask: pyl agents message "${up.name}" "<what you need, and from whom>". Nothing was sent.`;
     let top = t; const seen = new Set();

@@ -4958,11 +4958,19 @@ const AGENTS = {
   },
   // Under another agent of its workspace, or (up: null) on its own.
   under(t, up) {
+    if (t.assistant) return { out: `${t.name} is there for every workspace, so it stays on its own.`, code: 64 };
     if (up && up.id === t.id) return { out: 'An agent can’t be under itself.', code: 64 };
     if (up && wsOfTask(up) !== wsOfTask(t)) return { out: `${t.name} and ${up.name} are in different workspaces. The user can move one: right-click it in the left panel.`, code: 64 };
     if (up && agentTeam(t.id).includes(up)) return { out: `${up.name} is in ${t.name}’s own team. Take it out first: pyl agents under "${up.name}" none`, code: 64 };
-    try { if (!(up ? agentUnder(t.id, up.id) : agentUnder(t.id, ''))) return { out: 'Nothing changed.', code: 1 }; } catch (e) { return { out: e.message, code: 1 }; }
-    return { out: up ? `${t.name} is under ${up.name} now, which gives it its jobs.` : `${t.name} is on its own now.`, code: 0 };
+    if (!up) { // (it stays on the project it's on, with its team)
+      if (!t.parent) return { out: `${t.name} is on its own already.`, code: 0 };
+      const p = projectOf(t);
+      conns.updateTask(t.id, { parent: '', project: p ? p.id : '' });
+      pushState();
+      return { out: `${t.name} is on its own now${p ? `, still on the project ${p.name}` : ''}.`, code: 0 };
+    }
+    try { if (!agentUnder(t.id, up.id)) return { out: 'Nothing changed.', code: 1 }; } catch (e) { return { out: e.message, code: 1 }; }
+    return { out: `${t.name} is under ${up.name} now, which gives it its jobs.`, code: 0 };
   },
   async archive(t, who, ctx) {
     const all = [t].concat(agentTeam(t.id).filter((x) => !x.archived));
