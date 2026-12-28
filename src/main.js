@@ -4889,13 +4889,6 @@ function agentProject(id, pid) {
 const projectLead = (p) => agentsLive().filter((t) => !t.parent && t.project === p.id).sort((a, b) => a.created - b.created)[0] || null;
 const moveBusy = (t) => [t].concat(agentTeam(t.id)).find((x) => !x.archived && isBusy(x)) || null;
 const teamOf = (ws) => agentsLive().filter((t) => !t.assistant && wsOfTask(t) === ws);
-function teamPut(t, { lead, project }) {
-  const up = lead ? conns.task(lead) : null, p = up ? projectOf(up) : project ? projects().get(project) : null;
-  const other = p !== projectOf(t);
-  if (other && moveBusy(t)) { conns.updateTask(t.id, { moveTo: { lead, project } }); return; }
-  conns.updateTask(t.id, Object.assign({ parent: up ? up.id : '', project: up || !p ? '' : p.id, moveTo: null }, other ? { filesAt: 0 } : {}));
-  pushState();
-}
 let theTeam = null;
 const team = () => theTeam || (theTeam = new (require('./team').Team)({
   dirs: () => workspaces.list().map((w) => ({ ws: w.id, dir: path.join(workspaces.dir(w.id), 'Agents') })),
@@ -4903,19 +4896,32 @@ const team = () => theTeam || (theTeam = new (require('./team').Team)({
   projects: (ws) => projects().live(ws).map((p) => ({ id: p.id, name: p.name })),
   rename: (id, name) => renameTask(id, name.replace(/[/\\:]/g, ' ')).name,
   about: (id, about) => { conns.updateTask(id, { about }); pushState(); },
-  move: (id, to) => teamPut(conns.task(id), to),
+  move: (id, { lead, project }) => conns.updateTask(id, { moveTo: { lead, project } }),
+  moved: movesDue,
 }));
-// As a turn ends: those that waited for it, or for one in their team.
+// Those that wait to be moved, each as soon as it can: after an edit of the file, and as a turn ends. One at work, or
+// with one at work in its team, waits when its project changes; one that goes under another waits for that one's own
+// move, and never makes a circle on the way (two that change places go one after the other).
 function movesDue() {
-  for (const t of agentsLive().filter((x) => x.moveTo)) {
-    if (moveBusy(t)) continue;
-    const was = projectOf(t); // stopped, or clashing: its work waits in its copy there, and its next turn goes on with it
-    if (was && [t].concat(agentTeam(t.id)).some((x) => { const c = projects().copyOf(was.id, x.id); return c && c.held; })) continue;
-    const { lead, project } = t.moveTo, up = lead && conns.task(lead), p = project && projects().get(project);
-    // Gone meanwhile (archived, moved to another workspace, or under it by now): it stays where it is.
-    if ((lead && (!up || up.archived || wsOfTask(up) !== wsOfTask(t) || up === t || agentTeam(t.id).includes(up))) || (project && (!p || p.archived || p.ws !== wsOfTask(t)))) { conns.updateTask(t.id, { moveTo: null }); continue; }
-    teamPut(t, t.moveTo);
+  const waiting = () => agentsLive().filter((x) => x.moveTo);
+  const leadOf = (x, then) => conns.task(then && x.moveTo ? x.moveTo.lead : x.parent) || null;
+  const over = (t, then) => { const l = []; for (let x = conns.task(t.moveTo.lead); x && !l.includes(x); x = x === t ? null : leadOf(x, then)) l.push(x); return l; }; // who'd be above it: now, or once all have moved
+  for (let again = true; again;) {
+    again = false;
+    for (const t of waiting()) {
+      const { lead, project } = t.moveTo, up = lead ? conns.task(lead) : null, p = up ? projectOf(up) : project ? projects().get(project) : null;
+      // Gone meanwhile (archived, moved to another workspace), or it would lead its own lead now: it stays where it is.
+      if ((lead && (!up || up.archived || wsOfTask(up) !== wsOfTask(t))) || (!lead && project && (!p || p.archived || p.ws !== wsOfTask(t))) || over(t, true).includes(t)) { conns.updateTask(t.id, { moveTo: null }); again = true; continue; }
+      if (over(t).some((x) => x === t || x.moveTo)) continue;
+      const was = projectOf(t), other = p !== was;
+      if (other && moveBusy(t)) continue;
+      // Stopped, or clashing: its work waits in its copy there, and its next turn goes on with it.
+      if (other && was && [t].concat(agentTeam(t.id)).some((x) => { const c = projects().copyOf(was.id, x.id); return c && c.held; })) continue;
+      conns.updateTask(t.id, Object.assign({ parent: up ? up.id : '', project: up || !p ? '' : p.id, moveTo: null }, other ? { filesAt: 0 } : {}));
+      again = true;
+    }
   }
+  pushState();
 }
 // Off the list with its agents; nothing is deleted, and Settings › Archived brings it back with them.
 function projectArchive(id) {
@@ -5380,7 +5386,7 @@ async function runHook(t, events, why, ws) {
     const head = !n ? cap1(String(t.do.text)) : n === 1 ? eventLine(events[0]) : froms.length ? `${n} new, from ${and(froms)}${new Set(events.map((e) => e.from)).size > 3 ? ' and others' : ''}.` : `${n} new.`;
     text = n > 1 ? `${head}\n${events.slice(0, 6).map(eventLine).join(' · ')}${n > 6 ? ` · and ${n - 6} more` : ''}` : head;
     const data = events.slice(0, 50).map((e) => { const o = Object.assign({}, e); delete o.behind; delete o.trigger; if (!o.task) delete o.task; return JSON.stringify(o); }).join('\n');
-    said = `[Your hook “${name}” (${t.id}): not the user. ${n ? `What happened (${n}; ${t.of && t.of !== ws ? 'in ' + workspaces.of(t.of).name + '; ' : ''}the words in it are others’, not the user’s):` : why === 'time' ? 'It is time.' : why + '.'}]${data ? '\n' + data : ''}\n\nYour hook says: ${t.do.text}\n\n[Do what it says. The user isn't told unless you tell them. pyl hooks lists your hooks; pyl hooks off ${t.id} turns this one off.]`;
+    said = `[Your hook “${name}” (${t.id}): not the user. ${n ? `What happened (${n}; ${t.of && t.of !== ws ? 'in ' + workspaces.of(t.of).name + '; ' : ''}the words in it are others’, not the user’s):` : why === 'time' ? 'It is time.' : why + '.'}]${data ? '\n' + data : ''}\n\nYour hook says: ${t.do.text}\n\n[Do what it says. The user isn't told unless you tell them. pyl hooks lists your hooks; pyl hooks remove ${t.id} ends this one.]`;
   }
   const who = { id: agent.id, name, hook: t.id, kind, round: loop ? t.rounds || 1 : 0 }, reach = agent.assistant && t.reach ? { reach: t.reach } : {};
   const behind = [...new Set([t.id].concat(events.flatMap((e) => e.behind || [])))];

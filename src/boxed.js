@@ -17,15 +17,17 @@ function bare(cmd) {
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (c === '\\' && q !== "'") { const n = s[++i] || ''; out += /[\s;&|()]/.test(n) ? IN : n; continue; }
+    if (!q && c === '$' && /["']/.test(s[i + 1] || '')) continue; // $'rm'
     if (q ? c === q : c === '"' || c === "'") { q = q ? '' : c; continue; }
     out += q && /[\s;&|()]/.test(c) ? IN : c;
   }
-  return out.replace(/\d*>&\d/g, ' ').replace(/(?:\d*|&)>>?\s*\/dev\/null/g, ' ');
+  // Nor where its output goes (2>&1, &>log): what comes after that is still a word of the command.
+  return out.replace(/(?:\d*|&)(?:>>?|<)[&|]?\s*[^\s;&|()<>\x01]+/g, ' ');
 }
 
-// Is deleting this word surely something small? Two folders deep at home, one in a folder for temporary files, two on
-// another disk; a word with a variable in it (but for HOME, TMPDIR and PWD) could be anything.
-function small(word, o) {
+// Is deleting this word surely something small? Two folders deep at home (five in Pylon's folder, where four is all of
+// an agent's; in Library a cache), one in a folder for temporary files, two on another disk; a word with a variable in it (but for HOME, TMPDIR and PWD) could be anything.
+function small(word, o, inside) {
   const at = { HOME: o.home, TMPDIR: o.tmp, PWD: o.moves ? '' : o.cwd };
   let unknown = false;
   let w = word.replace(/\$(?:\{(\w+)\}|(\w+))/g, (m, a, b) => { const v = at[a || b]; if (!v || o.sets.has(a || b)) unknown = true; return v || ''; });
@@ -37,27 +39,37 @@ function small(word, o) {
   // From the first * on: a name with more in it (*.png) is one thing in its folder, a bare * is the whole folder.
   const star = parts.findIndex((p) => p.includes('*'));
   if (star >= 0) parts.splice(/[^*.]/.test(parts[star]) ? star + 1 : star);
-  const p = '/' + parts.join('/');
-  const deep = (root, n) => p.startsWith(root + '/') && p.slice(root.length + 1).split('/').length >= n;
-  return deep(o.home, 2) || ['/tmp', '/private/tmp', '/var/folders', '/private/var/folders'].some((d) => deep(d, 1)) || deep('/Volumes', 3);
+  if (inside) parts.push('x'); // (only some of what's in it)
+  const shallow = (p) => {
+    const deep = (root, n) => p.startsWith(root + '/') && p.slice(root.length + 1).split('/').length >= n;
+    const at = (d) => p === o.home + d || p.startsWith(o.home + d + '/');
+    const own = at('/Library') ? deep(o.home + '/Library/Caches', 1) : deep(o.home, at('/Pylon') ? 5 : 2);
+    return !(own || deep('/tmp', 1) || deep('/private/tmp', 1) || deep('/var/folders', 4) || deep('/private/var/folders', 4) || deep('/Volumes', 3));
+  };
+  // Where its folder really is, too: a link may lead home. (The last part may be a link itself: that alone goes.)
+  const whole = star >= 0 || /\/\.?$/.test(w), p = '/' + parts.join('/');
+  const real = (d) => { try { return fs.realpathSync(d); } catch (e) { return d === '/' ? d : path.join(real(path.dirname(d)), path.basename(d)); } };
+  return !shallow(p) && !shallow(whole ? real(p) : path.join(real(path.dirname(p)), path.basename(p)));
 }
 
 // The first thing it deletes that isn't surely small, or ''.
 function wide(cmd, { cwd, home = os.homedir(), tmp = process.env.TMPDIR || '' } = {}) {
   const s = bare(cmd);
   const E = `[\\s;&|(){}\`${IN}]`;
-  const o = { cwd: cwd || '/', home, tmp: tmp.replace(/\/+$/, ''), moves: new RegExp(`(?:^|${E})(?:cd|chdir|pushd|popd)(?:$|${E})`).test(s), sets: new Set(['HOME', 'TMPDIR', 'PWD'].filter((n) => new RegExp(`(?:^|[^\\w$])${n}=|(?:for|read|unset)\\b[^;\\n]*\\b${n}\\b`).test(s))) };
-  const re = new RegExp(`(^|${E}|[=/])(rm|rmdir|find)(?=$|${E})`, 'g');
+  const o = { cwd: cwd || '/', home, tmp: tmp.replace(/\/+$/, ''), moves: new RegExp(`(?:^|${E})(?:cd|chdir|pushd|popd|ln)(?:$|${E})|(?:^|${E})env\\b[^;\\n]*\\s(?:-C|--chdir)`).test(s), sets: new Set(['HOME', 'TMPDIR', 'PWD'].filter((n) => new RegExp(`(?:^|[^\\w$])${n}=|(?:for|read|unset)\\b[^;\\n]*\\b${n}\\b`).test(s))) };
+  const re = new RegExp(`(^|${E}|[=/])(rm|rmdir|unlink|find)(?=$|${E})`, 'gi');
   for (let m; (m = re.exec(s));) {
-    const [, , name] = m;
+    const name = m[2].toLowerCase(); // (macOS runs RM too)
     const start = m.index + m[1].length;
     const before = s.slice(0, start).split(/[;&|\n`(){}]/).pop();
     const rest = s.slice(start + name.length).split(/[;&|\n)]/)[0]; // (a ` stays in its word, which then isn't small)
     const words = rest.split(new RegExp(`[\\s${IN}]+`)).filter(Boolean);
     if (name === 'find') {
       if (!words.includes('-delete')) continue;
-      const n = words.findIndex((w) => w.startsWith('-'));
-      const bad = (n ? words.slice(0, n) : ['.']).find((w) => !small(w, o));
+      const l = words.slice(Math.max(0, words.findIndex((w) => !/^-(?:[EHLPXdsxf]+|O\d)$/.test(w)))); // its options, then its folders, then what to look for
+      const n = l.findIndex((w) => /^[-!(]/.test(w)), tests = l.slice(n);
+      const some = tests.some((w) => /^-i?(?:name|path|regex)$/.test(w)) && !tests.some((w) => /^(?:-o|-or|-not|!)$/.test(w));
+      const bad = (n ? l.slice(0, n) : ['.']).find((w) => !small(w, o, some));
       if (bad) return `find ${bad} -delete`;
       continue;
     }

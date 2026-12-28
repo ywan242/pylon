@@ -3474,7 +3474,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // What earlier tasks in this workspace did, for an agent that builds on one: the list, then one
   // task's prompt, answer and files (its steps with --steps). Not the agent's raw conversation:
   // what it found is in the answer, the files and the connections' memos.
-  const TASKS_USAGE = 'pyl tasks [list] [<words>] | show [<id>] [--steps] (no id: this task) | status | new "<prompt>" [--conn <conn>] | message <id> "<text>" [--attach "<name>"|<path>]';
+  const TASKS_USAGE = 'pyl tasks [list] [<words>] | show [<id>] [--steps] (no id: this task) | new "<prompt>" [--conn <conn>] | message <id> "<text>" [--attach "<name>"|<path>]';
   const day = (ms) => new Date(Number(ms) || 0).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
   const firstLine = (t) => String(t || '').split('\n').map((l) => l.replace(/^[#*\->\s]+|\*\*/g, '').trim()).find(Boolean) || '';
   async function tasksCmd(argv, who, ctx) {
@@ -3604,14 +3604,14 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       } else out.push('', `Its steps (commands run, and what came back): pyl tasks show ${t.id} --steps`);
       return { out: out.join('\n'), code: 0 };
     }
-    // pyl tasks [<words>]: what waits for the user, what works, then the newest; with words, the ones whose name, prompt or answer has them all.
+    // pyl tasks [<words>]: what waits for the user, what works, then what did something last; with words, the ones whose name, prompt or answer has them all.
     if (sub === 'status') argv = argv.slice(1); // (as it was called: the same list now)
     const words = argv.filter((a) => !a.startsWith('--')).join(' ').toLowerCase().split(/\s+/).filter(Boolean);
     const hits = mine.filter((t) => { const hay = `${t.name} ${t.prompt} ${t.answer}`.toLowerCase(); return words.every((w) => hay.includes(w)); })
-      .sort((a, b) => ({ needs: 0, running: 1 }[a.status] ?? 2) - ({ needs: 0, running: 1 }[b.status] ?? 2) || (b.created || 0) - (a.created || 0));
+      .sort((a, b) => ({ needs: 0, running: 1 }[a.status] ?? 2) - ({ needs: 0, running: 1 }[b.status] ?? 2) || (b.updated || b.created || 0) - (a.updated || a.created || 0));
     if (argv.includes('--json')) return { out: JSON.stringify(hits.slice(0, 100).map((t) => ({ id: t.id, name: t.name || firstLine(t.prompt).slice(0, 80), created: t.created ? new Date(t.created).toISOString() : undefined, status: t.status, workspace: all ? wsName(t.ws || 'personal') : undefined, at: atNow(t) || undefined })), null, 2), code: 0 };
     if (!hits.length) return { out: words.length ? `No task${where} mentions “${words.join(' ')}”.` : `No other tasks${where} yet.`, code: 0 };
-    const rows = hits.slice(0, 25).map((t) => `${t.id}  ${day(t.created).padEnd(20)} ${String(t.status).padEnd(8)} ${t.name || firstLine(t.prompt).slice(0, 40)}${inOne(t)}${atNow(t) ? '\n            ' + atNow(t).slice(0, 160) : ''}`);
+    const rows = hits.slice(0, 25).map((t) => `${t.id}  ${day(t.updated || t.created).padEnd(20)} ${String(t.status).padEnd(8)} ${t.name || firstLine(t.prompt).slice(0, 40)}${inOne(t)}${atNow(t) ? '\n            ' + atNow(t).slice(0, 160) : ''}`);
     return { out: rows.join('\n') + (hits.length > 25 ? `\n… ${hits.length - 25} more: narrow with words (pyl tasks <words>)` : '') + `\n\nOne task's prompt, answer and files: pyl tasks show <id>`, code: 0 };
   }
 
@@ -4385,7 +4385,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const line = section === 'function' ? conns.addToMemo(conn.id, 'function', how, a[2], '', replaces) : conns.addToMemo(conn.id, section, a.slice(2).join(' '), '', '', replaces);
     // Lines close to the new one: ask the agent to remove what is now repeated or out of date.
     const near = key ? conns.similarInMemo(conn.id, key, line) : [];
-    const also = near.length ? `\n\nThe memo already has ${near.length === 1 ? 'a line' : 'lines'} close to this:\n${near.join('\n')}\nIf ${near.length === 1 ? 'it repeats' : 'one repeats'} the new line or is now wrong, remove it: pyl memo ${conn.id} remove "<a few words from it>"` : '';
+    const also = near.length ? `\n\nThe memo already has ${near.length === 1 ? 'a line' : 'lines'} close to this:\n${near.join('\n')}\nIf ${near.length === 1 ? 'it repeats' : 'one repeats'} the new line or is now wrong, take it out of the file: ${conns.memoPath(conn.id)}` : '';
     return { out: `${replaces ? 'Replaced in' : 'Added to'} ${conn.name}'s memo: ${line}${also}`, code: 0, memo: true };
   }
   // What a connection is for, in a line: an app's own, else the one written for it (pyl about, or
