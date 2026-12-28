@@ -2864,9 +2864,10 @@ function takeBack(task, words) {
   return gone;
 }
 // What came of a card after its command had gone, told to the agent: the user's click, as their message.
-function lateSaid(task, words, full) {
+// re: what the card asked, shown above the answer: by now it can stand far from it.
+function lateSaid(task, words, full, re) {
   const t = conns.task(task);
-  if (t && !t.archived) replyTask(t, words, [], { full, late: true });
+  if (t && !t.archived) replyTask(t, words, [], { full, late: true, ...(re ? { re } : {}) });
 }
 function dropAsk(task, id) {
   asks.drop(task, id);
@@ -5979,7 +5980,7 @@ function takeInbox(id) {
   const q = t && t.assistant ? all.filter((m) => AS.reachOf(m, t.reach, wsOfTask(t)) === t.reach) : all;
   if (!(taskRunners.get(id) || {}).busy) return '';
   if (!q.length) return overNote(id).trim();
-  conns.updateTask(id, { queue: all.filter((m) => !q.includes(m)), steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.files && m.files.length ? { files: m.files } : {}, m.things ? { things: m.things } : {}, m.comments ? { comments: m.comments } : {}, m.from ? { from: m.from } : {}, m.by ? { by: m.by } : {}, m.wait ? { wait: m.wait } : {}))) });
+  conns.updateTask(id, { queue: all.filter((m) => !q.includes(m)), steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.re ? { re: m.re } : {}, m.files && m.files.length ? { files: m.files } : {}, m.things ? { things: m.things } : {}, m.comments ? { comments: m.comments } : {}, m.from ? { from: m.from } : {}, m.by ? { by: m.by } : {}, m.wait ? { wait: m.wait } : {}))) });
   trace('inbox ' + id, { messages: q.length });
   return overNote(id) + q.map(queuedText).join('\n\n');
 }
@@ -6256,7 +6257,7 @@ function replyTask(task, text, files, more) {
     toQueue(task.id, Object.assign({ text, files }, more));
     return true;
   }
-  if (more && more.full) { runTask(task, more.full, false, { text, comments: more.comments, ...(files.length ? { files } : {}) }); return true; }
+  if (more && more.full) { runTask(task, more.full, false, { text, re: more.re, comments: more.comments, ...(files.length ? { files } : {}) }); return true; }
   if (more) { runTask(task, files.length ? (text || 'See the attached files.') + '\n\n' + attachLines(files) : text, false, Object.assign({ text, files }, more)); return true; }
   if (files.length) runTask(task, (text || 'See the attached files.') + '\n\n' + attachLines(files), false, { text, files });
   else runTask(task, text, false);
@@ -6281,10 +6282,10 @@ function answerTask(a, phone) {
           const names = new Set(q.options.map((o) => o.label)), picked = [].concat(a.picked || []).map(String).filter((l) => names.has(l)), own = String(a.text || '').trim();
           const full = [`[The user answered your question “${q.ask}”]`, picked.length ? `They ${q.multi ? 'picked' : 'chose'}: ${picked.join('; ')}` : '', own ? `${picked.length ? 'And wrote' : 'They wrote'}: ${own}` : '', files.length ? attachLines(files) : ''].filter(Boolean).join('\n');
           closed(t.id, q.id, 'question', NEEDS.wordsOf({ type: 'question' }, 'answer', { picked, text: own, files: files.length }));
-          if (picked.length || own || files.length) replyTask(conns.task(t.id), said, files, { full, late: true });
+          if (picked.length || own || files.length) replyTask(conns.task(t.id), said, files, { full, late: true, re: q.ask });
           return true;
         }
-        if (t && (said || files.length)) conns.updateTask(t.id, { steps: t.steps.concat([{ kind: 'you', text: said, answer: true, ...(files.length ? { files } : {}), at: Date.now() }]) });
+        if (t && (said || files.length)) conns.updateTask(t.id, { steps: t.steps.concat([{ kind: 'you', text: said, answer: true, re: q.ask, ...(files.length ? { files } : {}), at: Date.now() }]) });
         const text = [String(a.text || '').trim(), files.length ? attachLines(files) : ''].filter(Boolean).join('\n\n');
         answer(q.id, 'answer', { picked: a.picked, text, own: String(a.text || ''), files: files.length });
       }
@@ -6299,7 +6300,7 @@ function answerTask(a, phone) {
       if (yes) keepOk(id, q.okey, a.choice === 'always' && q.alwaysFirst ? 'always' : 'allow', on);
       lateSaid(id, (opts.find((o) => o.id === a.choice) || opts[0]).label, yes
         ? `[The user said yes to the card you left open:]\n${on}\n\n[From Pylon: do it now, just as it was (the same command, or the same step on the same page): it goes through without asking, once. Anything else asks again. Then carry on with what waited for it.]`
-        : `[The user said no to the card you left open:]\n${on}\n\n[From Pylon: don't do it, nor another way. Say so in a line, and carry on with what doesn't need it.]`);
+        : `[The user said no to the card you left open:]\n${on}\n\n[From Pylon: don't do it, nor another way. Say so in a line, and carry on with what doesn't need it.]`, q.ask);
       return true;
     }
     // Its own third answer (Always allow Runpod) is the caller's to keep.
@@ -7143,7 +7144,7 @@ function runTaskNow(task, text, first, shown) {
   const on = !first && !!(conns.task(task.id) || {}).interrupted && !!(conns.task(task.id) || {}).turnAt;
   if (!first) {
     const t = conns.task(task.id);
-    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), at: Date.now() });
+    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.re ? { re: x.re } : {}), ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), at: Date.now() });
     const add = Array.isArray(shown) ? shown.map(youStep) : [shown ? youStep(shown) : { kind: 'you', text, at: Date.now() }];
     conns.updateTask(task.id, { status: 'running', steps: t.steps.concat(add), answer: '', error: '', interrupted: false, cut: null, next: '' });
   }

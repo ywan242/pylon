@@ -551,13 +551,15 @@ function changedHtml(s, t) {
   const names = n.length > 3 ? `<b>${n.length} parts</b>` : n.map((x) => `<b>${esc(x)}</b>`).join(', ').replace(/, (?=[^,]*$)/, ' and ');
   return `<div class="did">${TICK}<span class="dw">${names} ${c.undone ? 'put back' : 'changed'}</span><span class="ui-spacer"></span>${c.undo ? `<button class="ui-button quiet sm" data-cback="${esc(s.comment)}">Undo</button>` : s.why ? `<span class="ui-count">${esc(s.why)}</span>` : ''}</div>`;
 }
+// What the user's words are on: the question they answer, or the thing.
+const youOn = (on) => (on ? `<span class="youon" title="${esc(on)}">${esc(on)}</span>` : '');
 function stepHtml(s, i, t, n, one, inws) {
   if (s.kind === 'you' && s.comments) return partsHtml(s.comments);
   if (s.kind === 'changed') return changedHtml(s, t);
   if (s.kind === 'signup') return `<div class="did"><span class="ok">${TICK}</span><span class="dw">Signed up to ${esc(s.name)}${s.as ? ` as ${esc(s.as)}` : ''}</span></div>`;
   if (s.kind === 'hooknote') return `<div class="hooknote">${esc(s.text)}</div>`;
   if (s.kind === 'you' && s.from) return msgHtml(s, s.from, 'm' + i);
-  if (s.kind === 'you') return youFiles(s.files) + (s.text || s.on ? `<div class="you">${s.on ? `<span class="youon">${esc(s.on)}</span>` : ''}${esc(s.text)}</div>` : '');
+  if (s.kind === 'you') return youFiles(s.files) + (s.text || s.on || s.re ? `<div class="you">${youOn(s.on || s.re)}${esc(s.text)}</div>` : '');
   if (s.kind === 'text') return `<div class="say">${sayHtml(s.text, t)}</div>${needsUnder((t.needsIn || {})[i])}`;
   if (s.kind === 'sent') { const j = t.assist && t.assist.jobs[i]; return j ? jobHtml(s, 'm' + i, j) : sentHtml(s, 'm' + i); }
   if (s.kind === 'made') return thingsHtml(s, 'm' + i, true);
@@ -1156,7 +1158,7 @@ function drawTask() {
   else if (t.status === 'running' && !T.liveAt) { h += doingRow(t); T.liveAt = 'end'; }
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
   // Sent while it worked: waiting for the turn to end (or Send now).
-  for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : m.comments ? partsHtml(m.comments, m.id) : `<div class="queued">${youFiles(m.files)}${m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">${T.task && T.task.ai ? `Waits for ${esc(T.task.ai.name)}` : 'Queued'}<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button></div></div>`;
+  for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : m.comments ? partsHtml(m.comments, m.id) : `<div class="queued">${youFiles(m.files)}${m.text || m.re ? `<div class="you">${youOn(m.re)}${esc(m.text)}</div>` : ''}<div class="qfoot">${T.task && T.task.ai ? `Waits for ${esc(T.task.ai.name)}` : 'Queued'}<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button></div></div>`;
   // What it shows: each turn's are under that turn's answer (its 'files' step). A task that
   // hasn't had a turn since turns kept them (no turnAt): all its files under the last answer.
   if (t.files && t.files.length && !working && !t.turnAt && t.kind !== 'agent') h += outFiles(t.files, kbOf);
