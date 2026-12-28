@@ -1,16 +1,34 @@
 # Setting up a connection
 
-Adding one starts a task that sets it up (`setUp`, src/main.js); an agent that adds one itself
-(`pyl add`) sets it up in its own conversation. Either way the connection keeps who is at it and how
+Adding one starts a connection task that sets it up (`setUp`, src/main.js). A task that needs a connection
+doesn't set it up itself: `pyl connect <address or connection> --for "…"` starts a connection task, and the
+result comes back to it as a message, so it goes on. `pyl add` only saves one. The two have instructions of
+their own: `SETUP_SYSTEM` for a connection task (signing in, keys, APIs, pages that get in the way), and
+`TASK_SYSTEM` for every other (one line about `pyl connect`). Keep `SETUP_SYSTEM` short and true of any
+service: what holds for one goes in its memo, how a command works in `pyl help`. The connection keeps who is at it and how
 far it is (`c.setup`, src/settingup.js), and its page, the Connections list and the left panel show that.
 
+- A connection task signs in and makes a key with full access, nothing more: what's done there (creating,
+  deploying, checking a page) stays with the task that asked, and the connection task hands it back.
+- Asked again for the same connection, it's told only what's needed now, not the earlier requests.
 - Whoever sets it up reports with `pyl setup <conn> now | done --works … --untested … | problem`.
 - A row under Connections in the left panel while it goes on; with a blue dot once it's ready, until
   its page or conversation is opened. A click opens the conversation.
 - A setup that ends ready, with nothing failed, signed out or left over, archives its conversation.
   "Ask for more" on the page (or a reply in it) brings it back and goes on with it.
-- A turn that ends without a report leaves it "not finished", with Carry on. An agent that only saved
-  a connection, and never reported, isn't setting it up any more.
+- A turn that ends without a report leaves it "not finished", with Carry on.
+
+## Signing in and signing up: always in Chrome
+
+The user signs in, or makes the account, in Chrome (`signInCard`, src/main.js; src/chrome.js), and Pylon brings
+that site's sign-in over. Not in Pylon's own browser first: some sites refuse it, and trying one way and then the
+other is what confused people. A connection task never fills in a sign-up. A password the vault has can be filled in
+from the card. The page in Pylon is used only without such a browser, from another Mac, for a one-time code, or when
+Chrome's sign-in didn't take ("Sign in here instead").
+
+A message from the user never ends a sign-in: they often write while they're at it ("I'm in, why don't you see
+it?"). For an agent that can't read while its command waits (Codex, Antigravity), the command ends, the card and the
+wait stay, and it's told to run the command again (`letGo`, src/pylon.js); in without that, it's told (`signedInLate`).
 
 ## Speed: an agent's turns cost more than the page
 

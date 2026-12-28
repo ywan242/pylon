@@ -6,7 +6,7 @@ const { EventEmitter } = require('events');
 const crypto = require('crypto');
 const fs = require('fs');
 const KEEP = require('./keep');
-const { Offer, join, LinkOffer, joinLink, makeLink, parseConnect, deviceName } = require('./link');
+const { Offer, join, LinkOffer, joinLink, makeLink, parseConnect, deviceName, Link } = require('./link');
 const { Home } = require('./home');
 const { There } = require('./there');
 const { Phones } = require('./phone');
@@ -249,6 +249,38 @@ class Devices extends EventEmitter {
     await this.close();
     win.setBounds(b); win.show(); win.focus();
     this.o.changed();
+  }
+  // Asks that Mac's Pylon (home.js: report, remote): over the window's connection when it's shown here, else one
+  // made for this. name: as in its list, or part of it. secs: how long to try to reach it.
+  async ask(name, fn, arg, secs = 25) {
+    const k = String(name).toLowerCase(), l = this.data.homes, h = l.find((x) => x.id === name || x.name.toLowerCase() === k) || l.find((x) => x.name.toLowerCase().includes(k));
+    if (!h) throw new Error(`No connected Pylon “${name}”. ${l.length ? `This Mac can open: ${l.map((x) => x.name).join(', ')}.` : 'This Mac isn’t connected to another Pylon: + › Connect a device.'}${this.data.devices.some((d) => d.name.toLowerCase().includes(k)) ? ' That one uses this Pylon, not the other way round: to read its own log, connect this Mac to it.' : ''}`);
+    const own = this.there && this.there.home.id === h.id ? this.there.link : null, link = own || new Link(Object.assign({ home: false }, h)).start();
+    let late;
+    try {
+      let gone = false;
+      const off = () => { gone = true; };
+      link.on('gone', off);
+      for (let i = 0; i < secs * 4 && !link.isOpen && !gone; i++) await new Promise((r) => setTimeout(r, 250));
+      link.off('gone', off);
+      if (gone) throw new Error(`${h.name} no longer lets this Mac in. Connect it again: + › Connect a device.`);
+      if (!link.isOpen) throw new Error(`${h.name} doesn't answer: Pylon isn't open there, the Mac sleeps, or it's offline. Last reached ${h.last ? new Date(h.last).toLocaleString() : 'never'}.`);
+      return { name: h.name, got: await Promise.race([link.call(fn, arg), new Promise((x, no) => { late = setTimeout(() => no(new Error(`${h.name} took over 90 seconds.`)), 90000); })]) };
+    } catch (e) {
+      if (/^Unknown: /.test(e.message)) throw new Error(`The Pylon on ${h.name} is too old for this: it needs ${fn === 'report' ? '0.1.19' : '0.1.20'} or later. Update it there: Settings › About › Check for updates, or the install command.`);
+      throw e;
+    } finally { clearTimeout(late); if (!own) link.end(); }
+  }
+  async report(name) { const r = await this.ask(name, 'report', {}); return `The Pylon on ${r.name}:\n\n${r.got}`; }
+  // pyl remote: with no name, the Pylons this Mac can open and whether they answer. → { out, code }
+  async remote(name, argv) {
+    if (name) {
+      if (argv[0] === 'report') return { out: await this.report(name), code: 0 }; // (0.1.19 has this one already)
+      return (await this.ask(name, 'remote', { argv })).got;
+    }
+    if (!this.data.homes.length) return { out: 'This Mac isn’t connected to another Pylon: + › Connect a device.', code: 0 };
+    const l = await Promise.all(this.data.homes.map(async (h) => `${h.name} · ${await this.ask(h.id, 'remote', { argv: ['hi'] }, 10).then((r) => `answers · ${r.got.out}`, (e) => e.message)}`));
+    return { out: `${l.join('\n')}\n\nWhat's on one: pyl remote "<Mac>" list`, code: 0 };
   }
   async close() { const T = this.there; this.there = null; if (!T) return; T.win.hide(); await T.end(); nativeTheme.themeSource = this.o.settings.get('theme'); }
   // The row at the bottom of the side panel: which Pylon is shown.

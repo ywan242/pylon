@@ -211,7 +211,7 @@ function explainCodex(s) {
   s = String(s || '').trim();
   if (/not logged in|login|unauthori[sz]ed|401/i.test(s)) return 'Codex isn’t signed in. Sign in from Settings › Agents, then try again.';
   if (/model.*(not supported|does not exist|not available)|unsupported model/i.test(s)) return 'Codex says: ' + s + '\nPick another model in Settings › Agents.';
-  return explain(s);
+  return explain(s).replace(/^Claude Code says: /, 'Codex says: ');
 }
 
 // One answer, no tools (see claude.js think): codex exec, read-only, its last message.

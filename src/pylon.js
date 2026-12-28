@@ -265,13 +265,13 @@ Start with pyl list, then pyl memo <conn>. Details: pyl <command> help; pyl help
 Connections:
   pyl list [<words>] [--json]                connections and apps, with what each is for
   pyl memo <conn> [add | remove | about]     what's known about one: read it first, add as you learn
-  pyl add web | api | ssh <address>          add one; pyl remove <conn> takes it back
-  pyl setup <conn> now | done | problem …    while you set one up: how it goes, on its page (pyl setup help)
+  pyl connect <address> --for "<use>"        one you need and don't have: a connection task sets it up
+  pyl add web | api | ssh <address>          only save one; pyl remove <conn> takes it back
+  pyl setup <conn> now | done | problem …    for a connection task: how it goes (pyl setup help)
 
 Using them:
-  pyl web <conn> <action>                    its website, in a tab the user can watch: open, read,
-                                             text, click, type, select, key, scroll, screenshot,
-                                             wait, requests, fetch, guide, download… (pyl web help)
+  pyl web <conn> <action>                    its website, in a tab the user can watch: open, read, click,
+                                             type, screenshot, requests, guide… (pyl web help)
   pyl api <conn> <METHOD> <path>             an API; Pylon adds the sign-in
   pyl ssh <conn> -- <command>                a server; also put and get files
   pyl run <conn> <script | function>         your code, with Pylon signing every call
@@ -286,7 +286,7 @@ The user:
 
 More:
   pyl tasks [<words>]                        earlier tasks here: what they were asked, found and saved
-  pyl agents [list | new | message …]        the user's agents: write to one, or make a new one
+  pyl agents [list | new | message …]        the user's agents: write to one, or make one (pylon: asks for a change to Pylon)
   pyl workspaces [new "<name>"]              the user's workspaces; make one when they ask
   pyl projects [new]                         what's being made here: its files, changes and agents
   pyl products [add …]                       what the user can open or play on your project's page
@@ -300,8 +300,8 @@ More:
   pyl crew add | say | end …                 agents to debate, review or test your work (pyl crew help)
   pyl <app> …                                each app: ${Object.values(APPS).filter((x) => x.cmd && x.cmd !== 'apps').map((x) => x.cmd).join(', ')} (pyl <app> help)
   pyl skills                                 when each app fits; pyl <app> guide: how to use one
-  pyl agents message pylon "<what and why>"  ask for a change to Pylon itself (its agent answers)
   pyl pylon …                                changing Pylon itself (only for its agents)
+  pyl remote ["<Mac>" list | show | log …]   look into the Pylon on another Mac (only for those agents)
 
 Some commands wait for the user (an approval, a sign-in), then carry on. Write what you learn into
 the memo as you go. Exit codes (the first line says why): 0 done · 1 failed · 2 the user said no · 3 needs
@@ -310,6 +310,24 @@ something first · 4 the page changed · 5 added, not working · 6 no answer yet
 // Where the map's list of apps ends: the apps installed here go in before it.
 const HELP_APPS_END = '\n\nSome commands wait for the user';
 const AREA_HELP = {
+  remote: `pyl remote — look into the Pylon on another Mac this one can open, to find out why things go wrong there.
+Only reads. For the agents that change Pylon; that Pylon shows that you look. List first, then fetch what you need.
+
+  pyl remote                                 the Macs, whether each answers, and its version
+  pyl remote "<Mac>" list [<words>]          its agents and tasks: id, when, status, how many steps failed
+                                             (--failed: only those with failures; --all: archived too)
+  pyl remote "<Mac>" show <id or name>       one: what it was asked, the user's last messages, its answer, its error
+  pyl remote "<Mac>" show <id> --steps       every step, with what failed ones said (--failed: only those; --from <n>)
+  pyl remote "<Mac>" step <id> <n>           one step whole: the command and all it printed
+  pyl remote "<Mac>" failed [<id>] [--days 7]  what failed, alike ones together, the most often first
+  pyl remote "<Mac>" log [<words>] [--n 200]   what Pylon did there, kept over restarts; errors: only those
+  pyl remote "<Mac>" state                   its connections, apps, tasks and what needs the user
+  pyl remote "<Mac>" panel                   the left panel as it's drawn there now, and whether its page works
+  pyl remote "<Mac>" report                  all of it at once: macOS, its agents' programs and tools, failures, crashes, log
+
+<Mac>: its name or part of it. Pylon must be open there, 0.1.20 or later. Keys and passwords are taken out, as
+far as Pylon can tell them: one you still see, never repeat or write down.
+Times are UTC. Long answers: > <file>, then search it.`,
   devices: `pyl devices — the user's other Macs and phones that use this Pylon.
 
   pyl devices                                which are connected
@@ -514,6 +532,8 @@ The user's steps:
                                              on the step that shows the card boxes, once. Quote
                                              --to and --what in single quotes, so a "$" stays.
 
+  (A sign-in)                               the user does it in Chrome, from the card open shows: nothing
+                                             to set up. They ask to use Chrome: run open, and say so.
   pyl web <conn> manual                     the site refuses a browser an agent drives ("your
                                              browser is unusual", a bot check): the user drives the
                                              tab instead and Pylon keeps out of the page. Tell them
@@ -653,6 +673,21 @@ A question stays on its card until it's answered, also when your command stops w
 or Pylon restarts: the answer then comes to you as a message. The user finds it in Needs you, at the top
 of the left panel. pyl agents says who has one open; name one in your answer, and its card is under it.`,
 
+  connect: `pyl connect — a website, API or server you need that isn't in pyl list, or one there that lacks what you need.
+
+  pyl connect <address> --for "<what you need it for>"
+                                             starts a connection task: it signs in (with the user),
+                                             makes the key, tests it and writes the memo. Say all you
+                                             need: "push code and publish releases with files"
+                                             (a server: user@host)
+  pyl connect <connection> --for "…"         one that's there: more access, or another address of the
+                                             same service
+It gets you in, with a key that may do everything there; it doesn't do your job. What you do there is yours:
+creating or changing things, deploying, looking whether a page works. Something the key can't do, do on the
+service's website, when that's a connection here, signed in (pyl web <conn>). A page you put online yourself
+you look at yourself: pyl browse <address>, or, behind a sign-in, pyl add web <address>, then pyl web <conn> open.
+Then do what doesn't depend on it and end your turn: its result comes to you as a message, and you go on.`,
+
   setup: `pyl setup — while you set up a connection, the user follows it on the connection's page. Say how it goes there.
 
   pyl setup <conn> now "<what you're doing>"  one line, at each new step: "Reading the menu pages"
@@ -671,7 +706,8 @@ of the left panel. pyl agents says who has one open; name one in your answer, an
                                              (its subfolders too)
   pyl show --none                            take back what you picked this turn`,
 
-  add: `pyl add / pyl remove — an add needs no OK; a remove asks the user (its sign-in goes with it). An existing one is reported, not added
+  add: `pyl add / pyl remove — an add needs no OK; a remove asks the user (its sign-in goes with it), but not for one you
+added in this task that has no sign-in or key of its own yet. An existing one is reported, not added
 twice; an address that doesn't answer isn't added.
 
   pyl add web <address> [--name <name>] [--about "<what it's for>"]
@@ -686,6 +722,9 @@ twice; an address that doesn't answer isn't added.
                                              (a project's own address): they're listed together.
                                              --key-later: you'll give it its key yourself (a download
                                              --for it), so the user isn't asked for one.
+                                             One it shares with another connection: pyl vault use
+                                             (git over https takes the same token: Pylon sends it as
+                                             the password).
                                              --auth client --token-url <address> [--scope …]: a client
                                              ID and secret (OAuth client credentials, like a Shopify
                                              Dev Dashboard app); Pylon gets the tokens and renews them.
@@ -701,12 +740,12 @@ twice; an address that doesn't answer isn't added.
                                              --production: every change there asks the user first.
                                              A host with a password: the user adds it on its page
                                              (or pyl vault use <id> --for <conn>); Pylon types it.
-  pyl remove <conn>                          one added by mistake, or a wrong address; its memo is
-                                             set aside`,
+  pyl remove <conn> [<conn> …]               ones added by mistake, or a wrong address; memos are
+                                             set aside. Several at once: one card for all`,
 
   vault: `pyl vault — secrets Pylon keeps. You see names, ids and fingerprints, never values. Each
-save and each use for a connection asks the user, except a new connection's first key in a
-task the user started.
+save and each use for a connection asks the user, except, in a task the user started, a
+new connection's first key, one in place of a key that was refused, and a key for another address of the service it's used for.
 
   pyl vault list                             what's in it, and which connections use each item
   pyl vault import <file> [--for <conn>] [--name <name>]
@@ -749,6 +788,9 @@ any other, in any workspace.
                                              it to a file with your Write tool, not in the
                                              shell (a command with it in can be refused), and
                                              give --handover-file <path> instead
+                                             On a project, the first agent leads; the next ones made for
+                                             it with --project go under that one, as its team
+  pyl agents under <agent> <lead>|none       put one that's there under another (none: on its own)
   pyl agents archive <agent>                 take an agent (and those under it) off the list; the user
                                              approves (not for one you made
                                              under yourself). Nothing is deleted: its conversation, memory and
@@ -952,6 +994,8 @@ function optionSlip(argv) {
   const verbs = [verb, ...new Set([key, (APPS[key] || {}).cmd].filter(Boolean))];
   return CC.unknownOption({ argv: conned ? argv.slice(1) : argv, known, said: 'pyl ' + words.join(' '), help, verbs });
 }
+// The access a key gets when an agent makes it: enough that a later job never stops for want of it.
+const KEY_ACCESS = `Pick its access yourself, without asking: full read and write for everything of the user's there (all their repositories, projects, stores…, every kind of thing the site lists), not only what this job needs, so that no later job stops for a missing permission; never read-only when it can write. No end date, or the longest the site gives. Leave out only paying and billing, deleting the account, and managing who gets in (members, sign-ins, other keys), unless the user asked for that. Say in your answer in a few words what it can do.`;
 function makePylon(o) {
   const trace = o.trace || (() => {});
   const { conns, vault, settings, tools, approveWhy, cmdStamp, cancelAsk, calledOff, asking, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser, pay, settingUp, seen } = o;
@@ -1151,9 +1195,10 @@ function makePylon(o) {
     if (tab.wc.isDestroyed()) return false;
     if (tab.dialog && !tab.dialog.done) return true; // it stopped to ask something: no answer now
     if (tab.wc.isLoading()) await tab.waitLoad(8000);
+    if (conn && o.email && o.email.signingUp(conn.id)) return true; // it signs up there itself: no sign-in to wait for
     if (signInUrl(tab.wc.getURL())) return false;
     if (tab.wc.isLoadingMainFrame()) return true; // the next page hasn't answered yet: nothing to ask it
-    if (conn && (Date.now() - (freshSignIn.get(conn.id) || 0) < 10 * 60 * 1000 || (o.email && o.email.signingUp(conn.id)))) return true;
+    if (conn && (Date.now() - (freshSignIn.get(conn.id) || 0) < 10 * 60 * 1000)) return true;
     try {
       return !(await Promise.race([tab.evalIsolated(ASKS_PASSWORD, 'pylon-signin'), sleep(10000).then(() => false)])); // (a page busy with its own work: can't tell)
     } catch (e) { return true; }
@@ -1164,7 +1209,21 @@ function makePylon(o) {
   const signInWaits = new Map(); // connection id → promise of signed in or not
   const signInStopped = new Map(); // connection id → when the user pressed Stop waiting
   const userStopped = (conn) => Date.now() - (signInStopped.get(conn.id) || 0) < 30 * 1000;
-  const notSignedIn = (conn) => (userStopped(conn)
+  // The user wrote while a command waits for their sign-in, to an agent that can't read it until the command ends:
+  // the command ends, the card and the wait stay. (It was taken for “stop waiting” once: a sign-in half done was lost.)
+  const asideNow = new Map(); // task + connection → when its command ended so
+  // → the tabs whose cards stay
+  function letGo(task) {
+    const kept = new Set();
+    for (const w of signInWaits.values()) {
+      if (w.late.has(task)) kept.add(w.tab); // let go before, and not back yet: another message is no stop either
+      for (const g of [...w.go]) if (g.task && g.task === task) { w.go.delete(g); w.late.add(task); kept.add(w.tab); setTimeout(g.free, 60); } // (once the message is in the queue)
+    }
+    return kept;
+  }
+  const notSignedIn = (conn, ctx) => (asideNow.has(`${(ctx || {}).task || ''} ${conn.id}`) && signInWaits.has(conn.id)
+    ? `The user wrote to you (their message comes with this) while you waited for their sign-in to ${conn.name}. The sign-in goes on: its card is still open, and they may be in the middle of it. Answer them in a line if they asked something, then run the same command again: it waits on, or carries on at once if they're in. Not if they said to stop.`
+    : userStopped(conn)
     ? `The user stopped waiting for the sign-in to ${conn.name}. Don't run it again: say in your answer that ${conn.name} needs them to sign in, and stop there.`
     : `${conn.name} needs the user to sign in, and they haven't yet. Try again later.`);
   // Who still wants what several commands wait for together. One the agent took back (or the user stopped) no longer does,
@@ -1185,19 +1244,26 @@ function makePylon(o) {
   }
   async function waitForSignIn(conn, tab, who, ctx, opened) {
     // A site that refuses a browser an agent drives: the user signs in with the tab in manual mode.
-    if (conn.manual) { tab.setManual(true); return waitManual(conn, tab, who, ctx); }
+    // With Chrome there to sign in in, that does it.
+    const via = o.signInWith ? await o.signInWith() : null;
+    if (conn.manual && !via) { tab.setManual(true); return waitManual(conn, tab, who, ctx); }
+    if (!signInWaits.has(conn.id)) asideNow.delete(`${ctx.task || ''} ${conn.id}`); // over since: what it's told is how it ended
     // Run again straight after the user said Stop waiting: no new card.
     if (userStopped(conn) && !signInWaits.get(conn.id)) return false;
+    const key = `${ctx.task || ''} ${conn.id}`;
+    // The rest of the same command line (open; read): it ends as well, or the agent wouldn't get to read.
+    if (Date.now() - (asideNow.get(key) || 0) < 1500 && signInWaits.get(conn.id)) return false;
+    asideNow.delete(key);
     if (ctx.onWait) ctx.onWait('sign-in');
     let w = signInWaits.get(conn.id);
-    if (w) w.want.join(ctx);
+    if (w) { w.want.join(ctx); w.late.delete(ctx.task); }
     else {
-      const want = wanting();
+      const want = wanting(), late = new Set(); // late: tasks whose command was let go (letGo), and that haven't come back
       want.join(ctx);
       w = (async () => {
         conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' });
-        showTab(tab, ctx.task || '');
-        const card = signInCard({ conn, who, task: ctx.taskTitle || '', taskId: ctx.task || '', tab, want: opened || '' });
+        if (!via || !ctx.task) showTab(tab, ctx.task || ''); // (in Chrome: this page isn't the one to use. With no conversation to show the card in, it's over this page)
+        const card = signInCard({ with: via, conn, who, task: ctx.taskTitle || '', taskId: ctx.task || '', tab, want: opened || '' });
         const T = (...a) => trace('sign-in ' + conn.id, ...a);
         T('waiting', { task: ctx.task || '', url: bare(tab.wc.getURL()), opened: bare(opened || '') });
         let lastUrl = '';
@@ -1215,7 +1281,7 @@ function makePylon(o) {
         let ok = false, yes = 0;
         while (Date.now() < until && !tab.wc.isDestroyed()) {
           await sleep(2000);
-          if (want.none()) { T('called off'); break; }
+          if (want.none() || (late.size && !w.go.size && calledOff && [...late].every(calledOff))) { T('called off'); break; }
           if (!card.open()) { signInStopped.set(conn.id, Date.now()); T('stopped', 'the card was closed (Stop waiting, or its X)'); break; } // the user closed it: stop waiting
           // Twice in a row: between two steps of a sign-in, a page can briefly look signed in.
           // (A page that asks for a one-time code has no password box either, and isn't through.)
@@ -1233,12 +1299,21 @@ function makePylon(o) {
         try {
           rememberSignIn(conn, { opened, pages: seen.pages, ok, landed: ok && !tab.wc.isDestroyed() ? bare(tab.wc.getURL()) : '', passkey: (tab.passkeyAt || 0) >= started });
         } catch (e) { /* the memo is a help, not a must */ }
+        if (ok && o.signedInLate) for (const id of late) o.signedInLate(id, conn.name);
         return ok;
       })().finally(() => signInWaits.delete(conn.id));
-      w.want = want;
+      Object.assign(w, { want, late, tab, go: new Set() });
       signInWaits.set(conn.id, w);
     }
-    const ok = await w;
+    let g = null;
+    const free = new Promise((r) => { g = { task: ctx.task || '', free: () => r('aside') }; w.go.add(g); });
+    const ok = await Promise.race([w, free]);
+    w.go.delete(g);
+    if (ok === 'aside') {
+      asideNow.set(key, Date.now());
+      if (ctx.onResume) ctx.onResume();
+      return false;
+    }
     if (ctx.onResume) ctx.onResume(ok);
     return ok;
   }
@@ -1473,7 +1548,7 @@ function makePylon(o) {
     const rest = argv.filter((a, i, all) => a !== '--title' && all[i - 1] !== '--title');
     if (!rest.length || rest.length % 2) throw new Error(USAGE);
     // A site whose sign-ins are manual: no marks drawn on its sign-in page; the user drives it.
-    if (conn.manual) { const t = await ensureWebTab(conn); if (!(await signedIn(t, conn))) { manualOn(conn, t, Object.assign({ who }, ctx)); return { out: `This site refuses a browser an agent drives, so its sign-in is done in manual mode. ${manualTold(conn)}`, code: 0 }; } }
+    if (conn.manual) { const t = await ensureWebTab(conn); if (!(await signedIn(t, conn))) { if (o.signInWith && await o.signInWith()) { const ok = await waitForSignIn(conn, t, who, ctx); return ok ? { out: `${conn.name} needed a sign-in, and the user has signed in now. Read the page again.`, code: 4 } : { out: notSignedIn(conn, ctx), code: 3 }; } manualOn(conn, t, Object.assign({ who }, ctx)); return { out: `This site refuses a browser an agent drives, so its sign-in is done in manual mode. ${manualTold(conn)}`, code: 0 }; } }
     const tab = await ensureWebTab(conn);
     watchSecrets(tab);
     const steps = [];
@@ -1734,7 +1809,10 @@ function makePylon(o) {
   async function webNow(conn, argv, who, ctx) {
     const action = argv[0] === 'shot' ? 'screenshot' : argv[0] || 'open'; // shot: what apps, designs and notes call it
     if (action === 'do') return doSteps(conn, argv.slice(1), who, ctx);
-    if (action === 'manual') { const t = await ensureWebTab(conn); manualOn(conn, t, Object.assign({ who }, ctx)); return { out: manualTold(conn), code: 0 }; }
+    if (action === 'manual') { const t = await ensureWebTab(conn);
+      // Not signed in: Chrome does that, on a site that refuses Pylon too.
+      if (!(await signedIn(t, conn)) && o.signInWith && await o.signInWith()) { const ok = await waitForSignIn(conn, t, who, ctx); return ok ? { out: `The user signed in to ${conn.name}, in Chrome. Read the page again.`, code: 0 } : { out: notSignedIn(conn, ctx), code: 3 }; }
+      manualOn(conn, t, Object.assign({ who }, ctx)); return { out: manualTold(conn), code: 0 }; }
     // The user is driving it: wait until they hand it back (or are signed in), then go on.
     const mt = await ensureWebTab(conn);
     if (ctx && ctx.task) mt.usedBy = { task: ctx.task, at: Date.now() }; // (the phone shows it there: main.js phoneSite)
@@ -1870,13 +1948,13 @@ function makePylon(o) {
     // A page that wants a sign-in: wait for the user, then try once more.
     let waited = false;
     const isIn = await signedIn(tab, conn);
-    if (!isIn && conn.manual) {
+    if (!isIn && conn.manual && !(o.signInWith && await o.signInWith())) { // (with Chrome: the wait below)
       manualOn(conn, tab, Object.assign({ who }, ctx));
       return { out: `${conn.name} needs a sign-in, and this site refuses a browser an agent drives. ${manualTold(conn)}`, code: 0 };
     }
     if (!isIn) {
       waited = true;
-      if (!(await waitForSignIn(conn, tab, who, ctx, action === 'open' ? args.url : ''))) return { out: notSignedIn(conn), code: 3 };
+      if (!(await waitForSignIn(conn, tab, who, ctx, action === 'open' ? args.url : ''))) return { out: notSignedIn(conn, ctx), code: 3 };
       if (action === 'open') r = await tools.call(spec.tool, args, { who, task: ctx.taskTitle });
       else return { out: `${conn.name} asked for a sign-in, and the user has signed in now. The page changed: read it again, then repeat “${action}”.`, code: 4 };
     } else conns.setState(conn.id, { state: 'ok', note: 'Signed in' });
@@ -1937,15 +2015,17 @@ function makePylon(o) {
   }
   // The user's answer about a key: null once it's saved, else what to tell the agent.
   async function askKey(conn, who, ctx, refused) {
-    // In a task the user started, making the key is the agent's job: no card. The user can still
-    // paste one of their own on the connection's page.
-    const r = ctx.userTask && !refused ? 'create' : await (async () => {
+    // In a task the user started, the key is the agent's job, the first and one in place of a key that's
+    // refused: no card. The user can still paste one of their own on the connection's page. (A username
+    // and password of theirs can't be made, so a refused one is asked for.)
+    const r = ctx.userTask && !(refused && (conn.auth || {}).type === 'basic') ? 'create' : await (async () => {
       if (ctx.onWait) ctx.onWait('key');
       const x = await keyWait({ conn, who, task: ctx.taskTitle || '', taskId: ctx.task || '', refused });
       if (ctx.onResume) ctx.onResume();
       return x;
     })();
     if (r === 'saved') return null;
+    if (r === 'create' && ctx.task && !ctx.setup) return { out: `${conn.name} ${refused ? 'refused its key' : 'has no key yet'}. Don't ask the user, and don't make one here: pyl connect ${conn.id} --for "<what you need it for>" starts a connection task that does. Then end your turn; you go on when it's connected.`, code: 7, make: true };
     if (r === 'create') {
       // The agent makes a new key on the service's site, signed in as the user.
       const t = (conn.auth || {}).type;
@@ -1953,12 +2033,12 @@ function makePylon(o) {
       const all = conns.list();
       const site = SV.serviceOf(conn, all) || (() => { try { return new URL(conn.baseUrl).hostname.split('.').slice(-2).join('.'); } catch (e) { return ''; } })();
       const web = (conn.of && conns.get(conn.of)) || all.find((c) => c.kind === 'web' && SV.serviceOf(c) === site);
-      const on = web ? `on the ${web.id} connection (pyl memo ${web.id}; pyl web ${web.id} …)` : `on ${site}: there's no website connection for it yet, so add one first (pyl add web ${site}; the user approves, and signs in if needed)`;
-      if (t === 'client') return { out: `${conn.name} has no client ID and secret yet: get them yourself, don't ask the user. Do it ${on}: they're on the settings or credentials page of an app or API client made for Pylon. If there's none, make one named "Pylon" (for Shopify: an app in the Dev Dashboard, released and installed on the store). Pick its access yourself, without asking: the least that covers what the user asked for (for a general setup, reading and writing their own things; never admin, billing or deleting the account), and say in your answer what you picked. The client ID isn't secret: read it. Never copy, print or type the secret yourself: save both with pyl web <conn> save-secret <ref of the secret, or of its Copy button> --as password --user <the client ID> --for ${conn.id}. Then run your call again. If you can't get to them, say so plainly: the user can paste them on ${conn.name}'s page in Pylon.`, code: 7 };
+      const on = web ? `on the ${web.id} connection (pyl memo ${web.id}; pyl web ${web.id} …)` : `on ${site}: there's no website connection for it yet, so add one first (pyl add web ${site}; the user signs in if needed)`;
+      if (t === 'client') return { out: `${conn.name} ${refused ? 'refused its client ID and secret' : 'has no client ID and secret yet'}: get them yourself, don't ask the user. Do it ${on}: they're on the settings or credentials page of an app or API client made for Pylon. If there's none, make one named "Pylon" (for Shopify: an app in the Dev Dashboard, released and installed on the store). ${KEY_ACCESS} The client ID isn't secret: read it. Never copy, print or type the secret yourself: save both with pyl web <conn> save-secret <ref of the secret, or of its Copy button> --as password --user <the client ID> --for ${conn.id}. Then run your call again. If you can't get to them, say so plainly: the user can paste them on ${conn.name}'s page in Pylon.`, code: 7, make: true };
       const keep = t === 'aws'
         ? `When the site offers the new access key as a .csv download, take it with pyl web <conn> download "<the download button>" --for ${conn.id}; if it only shows the key, save the secret with pyl web <conn> save-secret <ref> --as password --user <access key ID> --for ${conn.id}.`
         : `When the site shows the new key, save it with pyl web <conn> save-secret <ref of the field or text that holds it, or of its Copy button> --as token --for ${conn.id}.`;
-      return { out: `${conn.name} has no ${t === 'aws' ? 'AWS access key' : 'API key'} yet: make one yourself, don't ask the user for it. Do it ${on}: find the API keys page and create a key named "Pylon". Pick its access yourself, without asking: the least that covers what the user asked for (for a general setup, reading and writing their own things; never admin, billing or deleting the account), and say in your answer what you picked. Never copy, print or type the key yourself. ${keep} Then run your call again. If the site has no way to make a key, or you can't get to it, say so plainly: the user can paste one on ${conn.name}'s page in Pylon.`, code: 7 };
+      return { out: `${conn.name} ${refused ? `refused its ${t === 'aws' ? 'AWS access key' : 'API key'} (first check that this address takes it this way, or in a header of its own: --auth header). If it's wrong, revoked or expired` : `has no ${t === 'aws' ? 'AWS access key' : 'API key'} yet`}: make one yourself, don't ask the user for it.${!refused && t !== 'aws' ? ` (An API that needs no key: pyl add api ${conn.baseUrl} --auth none, and call again.)` : ''} Do it ${on}: find the API keys page and create a key named "Pylon". ${KEY_ACCESS} Never copy, print or type the key yourself. ${keep} Then run your call again. If the site has no way to make a key, or you can't get to it, say so plainly: the user can paste one on ${conn.name}'s page in Pylon.`, code: 7, make: true };
     }
     return r === 'none'
       ? { out: `No answer from the user about ${conn.name}'s key (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 }
@@ -1971,6 +2051,19 @@ function makePylon(o) {
   // connection id → the saved key a call has gone through with. A refusal after that is about the
   // one call (a token not allowed that endpoint, like GoDaddy's 401 for /v1/orders), not the key.
   const keyWorked = new Map();
+  // Another connection with the same key, which wasn't refused there: then it's this address, not the key.
+  const sameKey = (conn) => (conn.secretId ? conns.list().find((c) => c.id !== conn.id && c.secretId === conn.secretId && !/refused/i.test(c.stateNote || '')) : null) || null;
+  const otherWay = (conn, c) => `${c.name} uses the same key${keyWorked.get(c.id) === c.secretId ? ', and it works there, so the key is fine' : `: make a call there to see whether the key still works. If it does, the key is fine`}: don't make another, and don't ask the user for one. This address doesn't take it: it may need access the key doesn't have, or another address.`;
+  // A token sent as Bearer to an address that answers "Basic" (git over https: GitHub's, GitLab's):
+  // it wants the token as a password. Tried that way once, and remembered for that path
+  // when it's let in (the same host's API may take it only as Bearer: gitlab.com).
+  const pwPaths = new Set();
+  const pwKey = (conn, url) => `${conn.id} ${conn.secretId} ${String(url).split('?')[0]}`;
+  const withPw = (conn) => Object.assign({}, conn, { auth: Object.assign({}, conn.auth, { pw: true }) });
+  const signedAs = (conn, url) => (pwPaths.has(pwKey(conn, url)) ? withPw(conn) : conn);
+  const asPassword = (conn, res, secret) => (res.status === 401 && (conn.auth || {}).type === 'bearer' && !conn.auth.pw && secret
+    && /\bbasic\b/i.test(res.headers.get('www-authenticate') || '') && !/\bbearer\b/i.test(res.headers.get('www-authenticate') || '')
+    ? withPw(conn) : null);
   async function clientToken(conn, secret, fresh) {
     const a = conn.auth || {};
     const had = clientTokens.get(conn.id);
@@ -2018,7 +2111,9 @@ function makePylon(o) {
     const a = conn.auth || {};
     let secret = null;
     if (a.type !== 'none' && conn.secretId) { try { secret = vault.get(conn.secretId); } catch (e) { throw new Error(`${conn.name}'s token isn't in the vault any more. The user can set it on the connection's page.`); } }
-    if (a.type === 'bearer' && secret) headers.Authorization = 'Bearer ' + secret.fields.value;
+    // (pw: this address takes the token as a password: git over https. x-access-token is GitHub's name
+    // for its user; GitLab and others take any.)
+    if (a.type === 'bearer' && secret) headers.Authorization = a.pw ? 'Basic ' + Buffer.from('x-access-token:' + secret.fields.value).toString('base64') : 'Bearer ' + secret.fields.value;
     else if (a.type === 'header' && secret) headers[a.header || 'X-API-Key'] = secret.fields.value;
     else if (a.type === 'basic' && secret) headers.Authorization = 'Basic ' + Buffer.from(`${secret.fields.username}:${secret.fields.password}`).toString('base64');
     else if (a.type === 'client' && secret) {
@@ -2049,12 +2144,12 @@ function makePylon(o) {
     const a = conn.auth || {};
     let secret = null;
     const t0 = Date.now();
-    let res, buf, waited = 0;
+    let res, buf, waited = 0, as = signedAs(conn, url);
     // A "slow down" (429, a 503 with Retry-After, or AWS's throttling, which comes as a 400) is
     // waited out and sent again, signed afresh: Retry-After when given, else 2 s, 4 s, 8 s, 16 s.
     for (let i = 0; ; i++) {
       const h = Object.assign({}, req.headers);
-      try { secret = await signApi(conn, method, url, h, body); } catch (e) {
+      try { secret = await signApi(as, method, url, h, body); } catch (e) {
         if (e.refused && again && keyWait) { const k = await askKey(conn, who, ctx, true); if (!k) return send(conns.get(conn.id), req, who, ctx, false); return k; }
         return { out: e.message, code: e.refused ? 3 : 1 };
       }
@@ -2062,6 +2157,8 @@ function makePylon(o) {
         res = await fetch(url, { method, headers: h, body: ['GET', 'HEAD'].includes(method) ? undefined : body, signal: AbortSignal.timeout(60000) });
         buf = Buffer.from(await res.arrayBuffer());
       } catch (e) { return { out: `${method} ${url} failed: ${(e.cause && e.cause.message) || e.message}`, code: 1 }; }
+      const pw = asPassword(as, res, secret);
+      if (pw) { as = pw; continue; }
       if (i >= 4 || !throttled(res, buf)) break;
       const ra = Number(res.headers.get('retry-after'));
       const wait = ra > 0 ? Math.min(ra * 1000, 60000) : 2000 * 2 ** i;
@@ -2069,6 +2166,7 @@ function makePylon(o) {
       await sleep(wait);
     }
     const ms = Date.now() - t0;
+    if (as !== conn && res.ok) pwPaths.add(pwKey(conn, url));
     // A token got from a client ID that's refused: it may have just run out, so a fresh one, once.
     if (res.status === 401 && a.type === 'client' && !req.renewed) {
       clientTokens.delete(conn.id);
@@ -2081,9 +2179,10 @@ function makePylon(o) {
       // Only when the key itself is wrong: a 401, or AWS saying the key is unknown or doesn't sign
       // (a 403 can mean only that this key may not do this one thing).
       const wrongKey = res.status === 401 || (a.type === 'aws' && /InvalidAccessKeyId|SignatureDoesNotMatch|InvalidClientTokenId|UnrecognizedClient/.test(buf.toString('utf8')));
-      if (again && secret && keyWait && wrongKey) {
+      if (again && secret && keyWait && wrongKey && !sameKey(conn)) {
         const k = await askKey(conn, who, ctx, true);
         if (!k) return send(conns.get(conn.id), req, who, ctx, false);
+        if (k.make) return k;
       }
     } else if (res.ok || !(res.status === 401 || res.status === 403)) {
       if (res.ok && conn.secretId) keyWorked.set(conn.id, conn.secretId);
@@ -2097,7 +2196,8 @@ function makePylon(o) {
     if (req.masks && req.masks.length) text = handover.mask(text, req.masks);
     let head = `HTTP ${res.status} ${res.statusText} · ${ms} ms · ${buf.length} bytes${ct ? ' · ' + ct.split(';')[0] : ''}`;
     if (waited) head += `\n(The API said to slow down; waited ${Math.round(waited / 1000)} s and sent it again${throttled(res, buf) ? ', and it still says so: wait a minute before the next call' : ''}.)`;
-    if ((res.status === 401 || res.status === 403) && worked) head += `\nThe key works for other calls, so it isn't allowed this one. Don't ask the user for a new key.`;
+    if ((res.status === 401 || res.status === 403) && worked) head += `\nThe key works for other calls, so it isn't allowed this one. Don't ask the user for a new key.${ctx.userTask && conn.secretId ? (ctx.setup ? ' Give the key that access yourself: open its settings on the site (its website connection) and add it, or make another in its place (pyl web <conn> save-secret … --for ' + conn.id + ').' : ` If the job needs it, do it on the service's website when that's a connection here, signed in. Or: pyl connect ${conn.id} --for "<the access you need>" gets the key that access; the job stays yours.`) : ''}`;
+    else if (res.status === 401 && sameKey(conn)) head += `\n${otherWay(conn, sameKey(conn))}`;
     else if (res.status === 401 || res.status === 403) head += `\nThe sign-in was refused. Tell the user ${conn.name}'s token may need replacing.`;
     if (out) { fs.writeFileSync(out, /json|text|xml|csv/.test(ct) ? text : buf); return { out: `${head}\nBody saved to ${out}`, code: res.ok ? 0 : 1 }; }
     return { out: `${head}\n\n${/json|text|xml|csv|javascript|html/.test(ct) || !ct ? clip(text, 60000) : `(${ct} body not shown; use --out <file>)`}`, code: res.ok ? 0 : 1 };
@@ -2513,11 +2613,11 @@ function makePylon(o) {
     if (body && handover.has(body.toString('utf8'))) {
       try { const f = await handover.fill(body.toString('utf8'), conn, `${method} ${url.slice(base.length).split('?')[0] || '/'}`, Object.assign({ who: run.who }, run.ctx)); body = Buffer.from(f.text); masks = f.masks; } catch (e) { if (e.code === 6 && run.ctx.task) { run.late = `${method} ${url}`; return refused(method, url, run); } return ans(e.code === 2 ? 403 : 400, { error: e.message }); }
     }
-    let secret = null;
+    let secret = null, as = signedAs(conn, url);
     const send = async () => {
       const headers = {};
       for (const [k, v] of Object.entries(rq.headers || {})) if (!HOP.test(k) && !/^authorization$/i.test(k)) headers[k] = String(v);
-      try { secret = await signApi(conn, method, url, headers, body ? body.toString('utf8') : ''); } catch (e) { return { status: 0, error: e.message }; }
+      try { secret = await signApi(as, method, url, headers, body ? body.toString('utf8') : ''); } catch (e) { return { status: 0, error: e.message }; }
       try {
         const res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(120000) });
         return { status: res.status, res, buf: Buffer.from(await res.arrayBuffer()), retryAfter: res.headers.get('retry-after') || '' };
@@ -2526,6 +2626,8 @@ function makePylon(o) {
     let r = await politely(conn, run, send);
     // A token got from a client ID: a 401 may mean it just ran out, so a fresh one, once.
     if (r.status === 401 && (conn.auth || {}).type === 'client') { clientTokens.delete(conn.id); r = await politely(conn, run, send); }
+    const pw = r.res && asPassword(as, r.res, secret);
+    if (pw) { as = pw; r = await politely(conn, run, send); if (r.res && r.res.ok) pwPaths.add(pwKey(conn, url)); }
     if (r.error) return ans(502, { error: `${method} ${url} failed: ${r.error}` });
     let buf = r.buf;
     if (r.status === 401) { conns.setState(conn.id, { state: 'needs', note: `Token refused (${r.status})` }); clientTokens.delete(conn.id); }
@@ -3220,7 +3322,7 @@ function makePylon(o) {
   // workspace, maybe under another agent. An agent reaches its peers (on its own: every other agent on
   // its own, in any workspace; in a team: the others in it), its lead and its own team. Another agent's
   // team is reached through that agent, which leads it (mayWrite).
-  const AGENTS_USAGE = 'pyl agents [list] | message <agent> "<text>" [--attach "<name>"|<path>] | new "<name>" --about "<what it\'s for>" --handover "<what it should know>" [--in <workspace>] [--under <agent> | --project <project>] [--attach "<name>"|<path>] | archive <agent> | restore <agent>';
+  const AGENTS_USAGE = 'pyl agents [list] | message <agent> "<text>" [--attach "<name>"|<path>] | new "<name>" --about "<what it\'s for>" --handover "<what it should know>" [--in <workspace>] [--under <agent> | --project <project>] [--attach "<name>"|<path>] | under <agent> <lead>|none | archive <agent> | restore <agent>';
   // pyl reads a message's files itself; one that left --file in the words is older than that.
   const OLD_PYL = 'Nothing was sent: this pyl can’t send files (it’s older than this Pylon). Use the pyl of this Pylon, or send the message without --file and --attach.';
   const withFiles = (ctx, got) => {
@@ -3235,9 +3337,9 @@ function makePylon(o) {
     const all = agentsAll().filter((t) => !t.archived === !archived);
     return all.find((t) => t.id === k) || all.find((t) => String(t.name || '').toLowerCase() === k) || null;
   };
-  // Whether one conversation may write to an agent. It may always answer who wrote to it lately.
+  // Whether one conversation may write to an agent. It may always answer who started it, or wrote to it lately.
   const WROTE_MS = 7 * 86400000;
-  const wroteMe = (me, id) => !!me && (me.steps || []).concat(me.queue || []).some((x) => x.from && x.from.id === id && (x.at || x.on || Date.now()) > Date.now() - WROTE_MS);
+  const wroteMe = (me, id) => !!me && ((me.from && me.from.id === id) || (me.steps || []).concat(me.queue || []).some((x) => x.from && x.from.id === id && (x.at || x.on || Date.now()) > Date.now() - WROTE_MS));
   const near = (me, t) => {
     const lead = (x) => { const up = x.parent && conns.task(x.parent); return up && !up.archived ? up.id : ''; };
     const mine = me && me.kind === 'agent' ? lead(me) : '';
@@ -3245,7 +3347,7 @@ function makePylon(o) {
   };
   // '' when it may, else why not, and whom to ask instead.
   function mayWrite(me, t) {
-    if (near(me, t) || wroteMe(me, t.id)) return '';
+    if (near(me, t) || wroteMe(me, t.id) || (me && t.madeBy === me.id)) return ''; // (madeBy: one it made for another's team, to give it its first job)
     const up = me.kind === 'agent' && me.parent && conns.task(me.parent);
     if (up && !up.archived) return `${t.name} isn’t in your team. ${up.name} leads it, and is the one to ask: pyl agents message "${up.name}" "<what you need, and from whom>". Nothing was sent.`;
     let top = t; const seen = new Set();
@@ -3305,6 +3407,15 @@ function makePylon(o) {
         return { out: `No agent was made yet: hand over what you know, as “${name}” begins knowing only that. Run it again with --handover "<text>": a first line that says what it's about, then what the user asked for, in their own words; what you found (connections and what each can do, files, limits); what's decided; what's still open. A long one: write it to a file with your Write tool (not in the shell: a command with it in can be refused), then --handover-file handover.md. --attach sends a design, note, sheet or file with it.`, code: 64 };
       }
       return o.agents.create({ name, about, ws: inWs || '', parent: up ? up.id : '', project: project || '', handover }, who, ctx);
+    }
+    if (sub === 'under') {
+      if (ctx.crew) return { out: CREW_NO, code: 3 };
+      const t = agentBy(argv[1]), alone = /^(none|--none)$/i.test(argv[2] || ''), up = alone ? null : agentBy(argv[2]);
+      if (!argv[1] || !argv[2]) return { out: 'Say which agent, and whom it goes under: pyl agents under "<agent>" "<lead>" (none: on its own)', code: 64 };
+      if (!t || (!up && !alone)) return { out: `No agent “${t ? argv[2] : argv[1]}”. pyl agents lists them.`, code: 64 };
+      const far = [t, up].find((x) => x && !near(me, x));
+      if (far) return { out: `${far.name} works for ${(conns.task(far.parent) || far).name}: that’s for ${(conns.task(far.parent) || far).name}, or the user, to do.`, code: 77 };
+      return o.agents.under(t, up);
     }
     if (sub === 'archive' || sub === 'restore') {
       if (ctx.crew) return { out: CREW_NO, code: 3 };
@@ -4365,6 +4476,34 @@ function makePylon(o) {
       return `${host} couldn't be reached (${c})`;
     }
   }
+  // pyl connect: a task that needs a connection gets one from a connection task, and goes on when it's there.
+  async function connect(argv, who, ctx) {
+    const use = String(valueOf(argv, '--for') || ''), where = argv.filter((a, i, l) => a !== '--for' && l[i - 1] !== '--for');
+    if (where.length !== 1 || !use.trim()) return { out: 'Say what, and what you need it for: pyl connect <address or connection> --for "<what you need it for>"', code: 64 };
+    if (ctx.setup) return { out: 'You are the one setting this up: add what it needs with pyl add (pyl add help).', code: 2 };
+    if (!o.connectTask) return { out: 'Connecting isn’t available here.', code: 3 };
+    const at = where[0], ws = wsOf(ctx);
+    let c = conns.find(at), fresh = false;
+    if (c && !inWs(c, ws)) c = null;
+    if (c && c.kind === 'app') return { out: `${c.name} is one of Pylon's apps: it's always there (pyl ${c.app} help).`, code: 0 };
+    if (!c) {
+      if (!/[.:@]/.test(at)) return { out: `No connection “${at}”. For a new one give its address, like github.com.`, code: 64 };
+      const kind = /^[^/\s]+@[^/\s]+$/.test(at) ? 'ssh' : /^(https?:\/\/)?api\./i.test(at) ? 'api' : 'web';
+      const r = await add([kind, kind === 'api' && !/^https?:/i.test(at) ? 'https://' + at : at].concat(kind === 'api' ? ['--key-later'] : []), who, ctx);
+      const id = (/^(?:Added|Already a connection:) ([\w-]+) \(/.exec(r.out) || [])[1];
+      c = id && conns.get(id);
+      fresh = /^Added/.test(r.out);
+      if (!c || !inWs(c, ws)) return r;
+    }
+    // One that had a use already keeps it; the task is told only what's needed now (earlier requests, with
+    // limits that no longer hold, stay out of it: the memo says what's there).
+    const now = use.replace(/\s+/g, ' ').trim().slice(0, 600), had = c.usedFor || '';
+    if (!had) conns.update(c.id, { usedFor: now });
+    const t = o.connectTask(conns.get(c.id), ctx.task || '', ws, had ? `Needed now: ${now}` : '');
+    if (fresh && !t.busy) addedIn.set(c.id, t.id); // that task's own to take back, when the address turns out wrong
+    if (t.busy) return { out: `${c.name} is being set up already, in the task ${t.id}. Tell it what you need too, and it answers you: pyl agents message ${t.id} "…". Then end your turn.`, code: 0 };
+    return { out: `Connecting ${c.name}: the task ${t.id} does it, and asks the user to sign in if that's needed.${ctx.task ? ' Do what doesn\'t depend on it, then end your turn: when it\'s connected you get a message, and go on from there. Don\'t wait for it or look in between.' : ''}`, code: 0 };
+  }
   async function add(argv, who, ctx) {
     const kind = argv[0];
     if (!['web', 'api', 'ssh'].includes(kind)) return { out: `Say what kind of connection: web, api or ssh.\n${ADD_USAGE}`, code: 64 };
@@ -4429,6 +4568,13 @@ function makePylon(o) {
       detail = `${spec.user ? spec.user + '@' : ''}${spec.host}${spec.port !== 22 ? ':' + spec.port : ''}${spec.keyPath ? ' · key ' + spec.keyPath : ''}${spec.production ? ' · production' : ''}`;
     }
     if (existing && !inWs(existing, wsOf(ctx))) return { out: `Already a connection: ${existing.id} (${existing.name}), but in another workspace. To use it here too, add “${wsName(wsOf(ctx))}” to “workspaces” in ${conns.infoPath(existing.id)}.`, code: 2 };
+    // The task that sets an API up may correct how it signs in (no key needed, a header of its own): nothing to
+    // remove and add again. A key it has stays, and still goes only to that address.
+    if (existing && kind === 'api' && ctx.setup && (existing.setup || {}).task === ctx.task && (f.auth || f.header) && (existing.secretId ? ['bearer', 'header', 'basic'] : ['none', 'bearer', 'header', 'basic']).includes(spec.authType)) {
+      conns.update(existing.id, { authType: spec.authType, authHeader: spec.authHeader });
+      if (seen) seen();
+      return { out: `${existing.id} (${existing.name}) was there already; now ${spec.authType === 'none' ? 'it needs no key' : `its key goes ${spec.authType === 'basic' ? 'as a password' : spec.authHeader ? 'in ' + spec.authHeader : 'as ' + spec.authType}`}. Try your call again.`, code: 0 };
+    }
     if (existing) return { out: `Already a connection: ${existing.id} (${existing.name}). Nothing added.${kind === 'web' ? ` For another account of this site, add it with --name "<a name of its own>": it gets its own sign-in.` : ''}`, code: 0 };
     spec.ws = [wsOf(ctx)];
     // A website or API that can't be reached (a typo, a retired address) isn't added: say why.
@@ -4442,8 +4588,9 @@ function makePylon(o) {
     try { const r = addConn(spec); c = r.conn || r; keyNote = r.keyNote || ''; } catch (e) { return { out: e.message, code: 1 }; }
     if (spec.of && !c.of) c = conns.update(c.id, { of: spec.of }) || conns.get(c.id);
     conns.markUsed(c.id, who);
+    if (ctx.task) addedIn.set(c.id, ctx.task);
     const by = ctx.task && conns.task(ctx.task);
-    if (by && settingUp && ['running', 'needs'].includes(by.status)) { settingUp.begin(c, ctx.task); if (seen) seen(); } // it sets it up, here: its page says so
+    if (by && by.setup && settingUp && ['running', 'needs'].includes(by.status)) { settingUp.begin(c, ctx.task); if (seen) seen(); } // it sets it up, here: its page says so
     const notes = [];
     let works = true;
     if (kind === 'ssh') {
@@ -4477,23 +4624,42 @@ function makePylon(o) {
       if (!k) notes.push(`The user added its ${spec.authType === 'aws' ? 'AWS access key' : spec.authType === 'basic' ? 'username and password' : spec.authType === 'client' ? 'client ID and secret' : 'key'}; it's in the vault. Try a read to check it works.`);
       else { works = false; notes.push(k.code === 7 ? k.out : k.code === 6 ? `The user didn't answer about its key yet; calls will ask again.` : `The user chose Not now for its key; calls will ask again. Say so.`); }
     }
-    return { out: `Added ${c.id} (${c.name}).${notes.length ? '\n' + notes.join('\n') : ''}\nSet it up here, in this conversation: look around with reads only, test what it's for, write what you learn into its memo (pyl memo ${c.id} add tip "…"), and say how it goes: pyl setup ${c.id} now "<what you're doing>", and last pyl setup ${c.id} done --works "…" --untested "…" (pyl setup help). Only saved for later? Then this is all.`, code: works ? 0 : 5 };
+    return { out: `Added ${c.id} (${c.name}).${notes.length ? '\n' + notes.join('\n') : ''}\n${ctx.setup ? `Look around with reads, test what it's for, write its memo (pyl memo ${c.id}), and report it by its own name: pyl setup ${c.id} now "…", and last pyl setup ${c.id} done --works "…"` : `Saved. To have it set up and tested: pyl connect ${c.id} --for "<what it's for>".`}`, code: works ? 0 : 5 };
   }
 
-  // A connection that shouldn't be there (added by mistake, a wrong or retired address): removed
-  // once the user says yes on a card. Its memo is set aside, not deleted.
-  async function removeCmd(name, rest, who, ctx) {
-    if (!name) return { out: 'Say which: pyl remove <conn>', code: 64 };
-    const c = conns.find(name);
-    if (!c) return { out: noConn(name, ctx), code: 64 };
-    if (isEssential(c)) return { out: `${c.name} is one of Pylon's own apps: it's always there and can't be removed.`, code: 2 };
-    const where = c.kind === 'web' ? c.url : c.kind === 'api' ? c.baseUrl : `${c.user ? c.user + '@' : ''}${c.host}`;
-    if (ctx.onWait) ctx.onWait('approval');
-    const r = await approveWhy({ kind: 'remove', who, host: '', conn: c.id, ask: `Remove ${c.name}?`, what: `${c.kind === 'web' ? 'Website' : c.kind === 'api' ? 'API' : 'Server'} · ${where}`, yes: 'Remove', no: 'Keep it', ms: waitMs(), task: ctx.task });
-    if (ctx.onResume) ctx.onResume();
-    if (!said(ctx, r)) return ctx.noAnswer ? { out: `No answer from the user about removing ${c.id} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no: ${c.id} stays.`, code: 2 };
-    if (!removeConn || !removeConn(c.id, ctx.task || '')) return { out: `Couldn't remove ${c.id}.`, code: 1 };
-    return { out: `Removed ${c.id} (${c.name}). Its memo was set aside.`, code: 0 };
+  // Connections that shouldn't be there (added by mistake, a wrong or retired address): removed once the
+  // user says yes, on one card for all of them. Memos are set aside, not deleted.
+  // One the same task added a moment ago goes without a card, while it holds nothing that would be lost:
+  // no sign-in, and no key but one another connection has too.
+  const addedIn = new Map(); // connection id → the task that added it, until Pylon restarts
+  const ownSlip = (c, task) => !!task && addedIn.get(c.id) === task && !c.home && !c.keyId && !c.passwordId
+    && !/signed in$/i.test((c.stateNote || '').replace(/^not signed in.*/i, '')) && c.stateNote !== 'Session open'
+    && (!c.secretId || conns.list().some((x) => x.id !== c.id && x.secretId === c.secretId));
+  async function removeCmd(names, who, ctx) {
+    if (!names.length) return { out: 'Say which: pyl remove <conn> [<conn> …]', code: 64 };
+    const list = [];
+    for (const name of names) {
+      const c = conns.find(name);
+      if (!c) return { out: noConn(name, ctx), code: 64 };
+      if (isEssential(c)) return { out: `${c.name} is one of Pylon's own apps: it's always there and can't be removed.`, code: 2 };
+      if (!list.includes(c)) list.push(c);
+    }
+    const where = (c) => `${c.kind === 'web' ? 'Website' : c.kind === 'api' ? 'API' : 'Server'} · ${c.kind === 'web' ? c.url : c.kind === 'api' ? c.baseUrl : `${c.user ? c.user + '@' : ''}${c.host}`}`;
+    const slips = new Set(list.filter((c) => ownSlip(c, ctx.task)).map((c) => c.id)); // (told now: removing one can change the next)
+    const ask = list.filter((c) => !slips.has(c.id)), one = ask.length === 1;
+    if (ask.length) {
+      if (ctx.onWait) ctx.onWait('approval');
+      const r = await approveWhy({ kind: 'remove', who, host: '', conn: ask[0].id, ask: one ? `Remove ${ask[0].name}?` : `Remove these ${ask.length} connections?`, what: one ? where(ask[0]) : ask.map((c) => `${c.name} · ${where(c)}`).join('\n'), yes: 'Remove', no: one ? 'Keep it' : 'Keep them', ms: waitMs(), task: ctx.task });
+      if (ctx.onResume) ctx.onResume();
+      const ids = ask.map((c) => c.id).join(', ');
+      if (!said(ctx, r)) return ctx.noAnswer ? { out: `No answer from the user about removing ${ids} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no: ${ids} ${one ? 'stays' : 'stay'}.`, code: 2 };
+    }
+    const out = [];
+    let code = 0;
+    for (const c of list) {
+      if (removeConn && removeConn(c.id, ctx.task || '', slips.has(c.id))) { addedIn.delete(c.id); out.push(`Removed ${c.id} (${c.name}). Its memo was set aside.`); } else { code = 1; out.push(`Couldn't remove ${c.id}.`); }
+    }
+    return { out: out.join('\n'), code };
   }
 
   // pyl ask: a question for the user, with a few answers to pick from (they can type their own).
@@ -4684,10 +4850,12 @@ function makePylon(o) {
     if (verb === 'call' || verb === 'call-start') { try { return await callCmd(name, rest[0], who, ctx, verb === 'call-start'); } catch (e) { return { out: e.message, code: 1 }; } }
     if (verb === 'run') return { out: 'pyl run starts the script from the pyl command itself: pyl run <conn> <script>', code: 64 };
     if (verb === 'add') return logged(() => add(argv.slice(1), who, ctx));
-    if (verb === 'remove' || verb === 'rm') return logged(() => removeCmd(name, rest, who, ctx));
+    if (verb === 'connect') return logged(() => connect(argv.slice(1), who, ctx), '', 64);
+    if (verb === 'remove' || verb === 'rm') return logged(() => removeCmd([name, ...rest].filter(Boolean), who, ctx));
     if (verb === 'vault') return logged(() => vaultCmd(argv.slice(1), who, ctx));
     if (verb === 'hooks' || verb === 'hook' || verb === 'watch') return logged(() => verb === 'watch' ? watchCmd(argv.slice(1), who, ctx) : hooksCmd(argv.slice(1), who, ctx), verb === 'watch' ? String(argv[1] || '') : '');
     if (verb === 'on' || verb === 'triggers' || verb === 'trigger') return { out: 'Triggers are now hooks: an agent’s own. pyl hooks help.', code: 64 };
+    if (verb === 'remote') return logged(() => (o.remoteCmd ? o.remoteCmd(argv.slice(1), ctx) : { out: 'Not available here.', code: 3 }), '');
     if (verb === 'devices') return logged(() => devicesCmd(argv.slice(1), who, ctx), '');
     if (verb === 'email') return logged(() => emailCmd(argv.slice(1), who, ctx), String(argv[2] || ''));
     if (verb === 'workspaces') return logged(() => workspacesCmd(argv.slice(1), who, ctx));
@@ -4774,11 +4942,11 @@ function makePylon(o) {
       const p = file.replace(/^~(?=$|\/)/, require('os').homedir());
       let buf;
       try { buf = fs.readFileSync(p); } catch (e) { return { out: `Can't read ${file}: ${e.code === 'ENOENT' ? 'there is no file there' : e.message}.`, code: 1 }; }
-      return keeper.keepFile({ name: path.basename(p), buf, from: 'this Mac (' + file + ')', who, task: ctx.task, forConn: f.for, title: f.name });
+      return keeper.keepFile({ name: path.basename(p), buf, from: 'this Mac (' + file + ')', who, task: ctx.task, asked: !!ctx.userTask, forConn: f.for, title: f.name });
     }
     if (sub === 'use') {
       if (!pos[1] || !f.for) return { out: VAULT_USAGE, code: 64 };
-      return keeper.use({ id: pos[1], forConn: f.for, who, task: ctx.task });
+      return keeper.use({ id: pos[1], forConn: f.for, who, task: ctx.task, asked: !!ctx.userTask });
     }
     return { out: VAULT_USAGE, code: 64 };
   }
@@ -4811,7 +4979,8 @@ function makePylon(o) {
   // The user's other Macs and phones on this Pylon, and letting one more in (they do, on a card).
   async function devicesCmd(argv, who, ctx) {
     const l = o.devices(), kind = (d) => (d.kind === 'phone' ? 'phone' : 'Mac');
-    if (!argv.length) return { out: l.length ? l.map((d) => `${d.name} · ${kind(d)}${d.last ? ` · last used ${new Date(d.last).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}`).join('\n') : 'No other device is connected.', code: 0 };
+    const homes = o.homes ? o.homes() : [];
+    if (!argv.length) return { out: (l.length ? l.map((d) => `${d.name} · ${kind(d)}${d.last ? ` · last used ${new Date(d.last).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}`).join('\n') : 'No other device is connected.') + (homes.length ? `\nThis Mac can open the Pylon on: ${homes.map((h) => h.name).join(', ')}` : ''), code: 0 };
     if (argv[0] !== 'connect' || argv.length > 1) return { out: AREA_HELP.devices, code: 64 };
     if (!ctx.task) return { out: 'The user connects one in Settings › Devices.', code: 3 };
     if (ctx.onWait) ctx.onWait('sign-in');
@@ -4902,7 +5071,9 @@ function makePylon(o) {
     return keeper.keepText({ value: String(value || ''), as, user: f.user || '', from: hostOf(tab.url) || conn.name, who, task: ctx.task, asked: !!ctx.userTask, forConn: f.for, title: f.name });
   }
 
-  return { mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  // A connection that's gone: one added again by its name starts afresh.
+  const forget = (id) => { freshSignIn.delete(id); signInStopped.delete(id); keyWorked.delete(id); };
+  return { forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

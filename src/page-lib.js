@@ -173,6 +173,17 @@ function lib() {
     for (let i = 0; i < d.length; i++) { let n = Number(d[d.length - 1 - i]); if (i % 2) { n *= 2; if (n > 9) n -= 9; } sum += n; }
     return sum % 10 === 0;
   }
+  // A key the site shows to be copied: a field that can't be typed in, called a key, token or secret, holding one
+  // long run (not its ID, nor an address). Never read out either, whatever form this service's keys have.
+  function keyBox(el) {
+    if (!(el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') || !(el.readOnly || el.disabled)) return false;
+    const v = String(el.value || '').trim();
+    if (v.length < 16 || /\s/.test(v) || /^https?:\/\//i.test(v)) return false;
+    const by = (el.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map((i) => document.getElementById(i));
+    const said = [...(el.labels || []), ...by].map((x) => (x ? x.textContent : ''));
+    const hay = [el.name, el.id, el.getAttribute('placeholder'), el.getAttribute('aria-label'), ...said].join(' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase();
+    return /\b(api ?key|key|token|secret|password)\b/.test(hay) && !/\b(key|token|secret|client|public) ?(id|key id)\b|\bpublic key\b/.test(hay.replace(/client secret/g, 'secret'));
+  }
   function extra(el, role) {
     const bits = [];
     if (role === 'heading') {
@@ -188,6 +199,7 @@ function lib() {
         if (vaulted.has(el) && el.value) bits.push('value=(filled from the vault)');
         else if (el.value && cardBox(el)) bits.push('value=(card details, hidden)');
         else if (el.type === 'password') { if (el.value) bits.push('value=(hidden)'); }
+        else if (keyBox(el)) bits.push('value=(a key, hidden: keep it with save-secret)');
         else if (el.value) bits.push('value=' + q(clip(el.value, 80)));
         if (el.type && !['text', 'search', 'textarea'].includes(el.type)) bits.push('type=' + el.type);
         if (el.readOnly) bits.push('read-only');
@@ -601,7 +613,7 @@ function lib() {
   // Kinds of field that take a whole value in one form only: they refuse anything else without a word.
   const WHOLE = { date: '2026-12-24', time: '14:30', 'datetime-local': '2026-12-24T14:30', month: '2026-12', week: '2026-W52', color: '#ff8800', range: 'a number' };
   // A field's value, when it may be read out.
-  const readable = (el) => !vaulted.has(el) && el.type !== 'password' && !cardBox(el);
+  const readable = (el) => !vaulted.has(el) && el.type !== 'password' && !cardBox(el) && !keyBox(el);
   function setValue(r, value) {
     const el = get(r);
     const fire = () => { el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };

@@ -30,7 +30,7 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 say "Downloading Pylon…"
 case $BUILD_URL in
-  http*) curl -fL --progress-bar "$BUILD_URL" -o "$TMP/pylon.tar.xz" || fail "Couldn't download $BUILD_URL" ;;
+  http*) curl -fL --retry 5 --progress-bar "$BUILD_URL" -o "$TMP/pylon.tar.xz" || fail "Couldn't download $BUILD_URL" ;;
   *) cp "$BUILD_URL" "$TMP/pylon.tar.xz" ;;
 esac
 mkdir "$TMP/x" && tar -xJf "$TMP/pylon.tar.xz" -C "$TMP/x" || fail "The download isn't a Pylon build."

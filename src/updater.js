@@ -11,6 +11,7 @@ const path = require('path');
 const REPO = 'ywan242/pylon';
 const ASSET = 'Pylon-mac-arm64.tar.xz';
 const EVERY = 60 * 60 * 1000;
+const STALL = 60 * 1000; // nothing from GitHub for this long: given up, to try again
 
 const newer = (a, b) => { // is version a above b?
   const p = (v) => String(v).replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -18,6 +19,30 @@ const newer = (a, b) => { // is version a above b?
   for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
   return false;
 };
+// Fetches url, given up when nothing comes for a while; got(bytes, of): as it comes in.
+async function get(url, headers, got) {
+  const stop = new AbortController();
+  let t = null, late = false, n = 0;
+  const alive = () => { clearTimeout(t); t = setTimeout(() => { late = true; stop.abort(); }, STALL); };
+  alive();
+  try {
+    // no-store: GitHub's answer may be kept a minute, and a release that has just come out was
+    // missed; and 100 MB, needed once, don't go into the cache of the session Pylon's window loads in.
+    const r = await net.fetch(url, { cache: 'no-store', headers: headers || {}, signal: stop.signal });
+    if (!r.ok) throw new Error(`GitHub said ${r.status}`);
+    const of = +r.headers.get('content-length') || 0, parts = [], body = r.body.getReader();
+    for (;;) {
+      const { done, value } = await body.read();
+      if (done) break;
+      alive(); parts.push(value); n += value.length;
+      if (got) got(n, of);
+    }
+    return Buffer.concat(parts);
+  } catch (e) {
+    if (late) throw new Error('GitHub stopped answering. Try again.');
+    throw /^net::/.test(e.message) ? new Error(n ? 'The download broke off. Try again.' : 'Couldn’t reach GitHub. Try again.') : e;
+  } finally { clearTimeout(t); }
+}
 const run = (cmd, args) => new Promise((resolve, reject) => execFile(cmd, args, { timeout: 120000 }, (e) => (e ? reject(e) : resolve())));
 
 // The Apple team that signed an app with Developer ID, or ''. whole: its signature checked first.
@@ -32,59 +57,91 @@ function teamOf(bundle, whole) {
   });
 }
 
-function setUp({ prompt, feed, changed }) {
+function setUp({ prompt, feed, changed, loginEnv }) { // loginEnv: the user's shell's, for npm: opened from the Dock, Pylon doesn't have its PATH
   const bundle = path.resolve(process.execPath, '..', '..', '..'); // …/Pylon.app
   let installed = false;
   try { installed = /\.app$/.test(bundle) && !fs.lstatSync(path.join(process.resourcesPath, 'app')).isSymbolicLink(); } catch (e) { /* not an app */ }
   const url = feed || process.env.PYLON_UPDATE_FEED || `https://api.github.com/repos/${REPO}/releases/latest`;
-  const state = { installed, version: app.getVersion(), latest: '', ready: '', checking: false, error: '' };
+  const state = { installed, version: app.getVersion(), latest: '', ready: '', restarting: false, checking: false, downloading: false, progress: 0, error: '' }; // progress: of the download, 0 to 1
   let staged = '', swapOnQuit = false;
   const tell = () => { try { if (changed) changed(Object.assign({}, state)); } catch (e) { /* the window may be gone */ } };
 
-  async function check() {
-    if (!installed || state.checking) return state;
+  // One at a time: a click while the hourly one runs waits for that one's answer.
+  let checking = null;
+  function check() {
+    if (!installed) return Promise.resolve(state);
+    if (!checking) checking = look().finally(() => { checking = null; });
+    return checking;
+  }
+  async function look() {
     state.checking = true; state.error = ''; tell();
     try {
-      const r = await net.fetch(url, { headers: { accept: 'application/vnd.github+json' } });
-      if (!r.ok) throw new Error(`GitHub said ${r.status}`);
-      const rel = await r.json();
+      const rel = JSON.parse(await get(url, { accept: 'application/vnd.github+json' }));
       state.latest = String(rel.tag_name || '').replace(/^v/, '');
       const asset = (rel.assets || []).find((a) => a.name === ASSET);
-      if (state.latest && asset && newer(state.latest, state.ready || state.version)) await fetchUpdate(asset.browser_download_url);
+      if (state.latest && asset && newer(state.latest, state.ready || state.version)) await fetchUpdate(asset);
     } catch (e) { state.error = e.message; }
     state.checking = false; tell();
     return state;
   }
 
-  // One click: download the newest if it isn't here yet, then restart into it.
-  async function updateNow() {
-    if (!installed) return fromSource();
+  // A click looks and downloads; with one ready, a click restarts into it. Never both at once: the user
+  // says when Pylon closes. (go: from Restart to update only, never guessed from what's ready.) One at a time.
+  let going = null, closing = false;
+  function updateNow(go) {
+    if (going && go && !closing) return going.then(() => updateNow(true)); // (a look still under way: after it)
+    if (!going) closing = !!go;
+    if (!going) going = (go ? restartNow() : lookNow()).finally(() => { going = null; });
+    return going;
+  }
+  async function lookNow() {
+    if (!installed) return fromSource(false);
     if (!state.ready) await check();
-    if (!state.ready) return { ok: false, message: state.error || 'Pylon is up to date.' };
-    restart();
-    return { ok: true };
+    return state.ready ? { ok: true } : { ok: false, message: state.error || 'Pylon is up to date.' };
+  }
+  async function restartNow() {
+    if (!state.ready) return { ok: false, message: 'Check for updates first.' };
+    state.restarting = true; tell();
+    if (installed) { restart(); return { ok: true }; }
+    const r = await fromSource(true).catch((e) => ({ ok: false, message: e.message }));
+    if (!r.ok) { state.restarting = false; tell(); }
+    return r;
   }
 
   // A Pylon run from a checkout: the newest code is a git pull away (and npm install, when the
-  // packages changed); then it reopens on it.
-  async function fromSource() {
+  // packages changed); then it reopens on it. The first click only looks (git fetch): the code under a
+  // running Pylon changes just before it closes, not while it waits.
+  let needNpm = false; // (kept: one that failed is run again at the next click)
+  async function fromSource(go) {
+    let own = {};
     const { execFile } = require('child_process');
-    const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { cwd: dir, timeout: 5 * 60 * 1000, env: Object.assign({}, process.env, { PATH: [process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].join(':') }) },
+    const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { cwd: dir, timeout: 5 * 60 * 1000, env: Object.assign({}, process.env, { PATH: [own.PATH, process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].filter(Boolean).join(':') }) },
       (err, out, errOut) => resolve({ ok: !err, out: String(out || ''), err: String(errOut || err && err.message || '') })));
     let dir = '';
     try { dir = fs.realpathSync(app.getAppPath()); } catch (e) { return { ok: false, message: 'Couldn’t find Pylon’s folder.' }; }
-    state.checking = true; tell();
+    const versionOf = (text) => { try { return JSON.parse(text).version || ''; } catch (e) { return ''; } };
+    state.checking = true; state.error = ''; tell();
     try {
+      if (!go) {
+        const got = await run('git', ['fetch', '--quiet']), more = await run('git', ['rev-list', '--count', 'HEAD..@{u}']);
+        if (!got.ok || !more.ok) { state.error = 'Couldn’t look for updates: ' + ((got.ok ? more : got).err.trim().split('\n').pop() || 'git fetch failed'); return { ok: false, message: state.error }; }
+        const here = fs.readFileSync(path.join(dir, 'package.json'), 'utf8');
+        if (!+more.out && versionOf(here) === app.getVersion()) { state.latest = app.getVersion(); return { ok: false, message: 'Pylon is up to date.' }; }
+        state.ready = state.latest = versionOf(+more.out ? (await run('git', ['show', '@{u}:package.json'])).out : here) || 'A newer Pylon';
+        return { ok: true };
+      }
       const before = (await run('git', ['rev-parse', 'HEAD'])).out.trim();
       const pull = await run('git', ['pull', '--ff-only']);
       if (!pull.ok) return { ok: false, message: 'Couldn’t update: ' + (pull.err.trim().split('\n').pop() || 'git pull failed') };
       const after = (await run('git', ['rev-parse', 'HEAD'])).out.trim();
-      // Nothing new: it stays as it is.
-      if (before && before === after && require(path.join(dir, 'package.json')).version === app.getVersion()) { state.latest = app.getVersion(); return { ok: false, message: 'Pylon is up to date.' }; }
-      const changedPkgs = before !== after && (await run('git', ['diff', '--name-only', before, after])).out.split('\n').some((f) => /^package(-lock)?\.json$/.test(f));
-      if (changedPkgs) {
+      // What it's made with changed, not only its version.
+      const madeWith = (text) => { try { const x = JSON.parse(text); return JSON.stringify([x.dependencies, x.devDependencies, x.optionalDependencies]); } catch (e) { return text; } };
+      if (before !== after && madeWith((await run('git', ['show', `${before}:package.json`])).out) !== madeWith((await run('git', ['show', `${after}:package.json`])).out)) needNpm = true;
+      if (needNpm) {
+        own = await Promise.resolve(loginEnv ? loginEnv() : null).catch(() => null) || {};
         const npm = await run('npm', ['install', '--no-audit', '--no-fund']);
         if (!npm.ok) return { ok: false, message: 'Updated the code, but npm install failed: ' + npm.err.trim().split('\n').pop() };
+        needNpm = false;
       }
       app.relaunch();
       app.quit();
@@ -92,16 +149,16 @@ function setUp({ prompt, feed, changed }) {
     } finally { state.checking = false; tell(); }
   }
 
-  async function fetchUpdate(buildUrl) {
-    state.downloading = true; tell();
-    try { await fetchBuild(buildUrl); } finally { state.downloading = false; tell(); }
+  async function fetchUpdate(asset) {
+    state.downloading = true; state.progress = 0; tell();
+    try { await fetchBuild(asset); } finally { state.downloading = false; tell(); }
   }
-  async function fetchBuild(buildUrl) {
+  async function fetchBuild(asset) {
     const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'pylon-update-'));
     try {
-      const r = await net.fetch(buildUrl);
-      if (!r.ok) throw new Error(`The download failed (${r.status}).`);
-      fs.writeFileSync(path.join(dir, 'pylon.tar.xz'), Buffer.from(await r.arrayBuffer()));
+      const all = await get(asset.browser_download_url, null, (n, of) => { state.progress = Math.min(1, n / (asset.size || of || Infinity)); });
+      if (asset.size && all.length !== asset.size) throw new Error('The download broke off. Try again.');
+      fs.writeFileSync(path.join(dir, 'pylon.tar.xz'), all);
       fs.mkdirSync(path.join(dir, 'x'));
       await run('/usr/bin/tar', ['-xJf', path.join(dir, 'pylon.tar.xz'), '-C', path.join(dir, 'x')]);
       if (!fs.existsSync(path.join(dir, 'x', 'Pylon.app', 'Contents', 'MacOS', 'Pylon'))) throw new Error('The download isn’t a Pylon build.');
@@ -150,7 +207,7 @@ function setUp({ prompt, feed, changed }) {
     setTimeout(check, 30 * 1000);
     setInterval(check, EVERY).unref();
   }
-  return { check, updateNow, state: () => Object.assign({}, state), restart: () => (state.ready ? (restart(), true) : false) };
+  return { check, updateNow, state: () => Object.assign({}, state), restart: () => (state.ready ? (updateNow(true), true) : false) };
 }
 
 module.exports = { setUp, newer };

@@ -42,3 +42,20 @@ Worth knowing when you change something:
 - To test: one test copy can connect to itself. Run `relay/server.js`, set it as the relay in
   Settings, show a code, and `api.invoke('device-join', code)` in the same window. A link: open it in a
   tab; the window says it's for another Mac, so `DV.fault = ''; dvDraw()` there, then Connect.
+
+## Finding out why things go wrong on another Mac
+
+`pyl remote` (an agent of a workspace that changes Pylon) looks into a Pylon this Mac can open: first what's
+there (`pyl remote "<Mac>" list`: agents and tasks), then one of them (`show`, `--steps`, `step`), what failed,
+its log. `src/remote.js` answers on that Mac, reading only, over the sealed link (`remote`), whether or not its
+window is open here. New things to look at go in there: no new handler. (`panel`: the left panel as it's drawn, main.js; the window's own errors are in the log.  An empty side panel: its page never arrived (`loads`, main.js, loads it again and logs it).) Unlike the report below, it gives what
+people and agents wrote there, as that Pylon's window does; keys, passwords and addresses beyond the host are taken
+out (`clean`, `redact`). Each look is in that Pylon's log, and it says so on its screen, once an hour. 0.1.20 or later.
+
+`pyl pylon report "<Mac>"` (an agent of a workspace that changes Pylon) asks a Pylon this Mac can open what's
+the matter there: `src/report.js` gathers it on that Mac (its version, macOS, the agents' programs and whether
+they're signed in, missing tools, what failed in its tasks, crash reports, its log) and it comes over the sealed
+link, `report`, whether or not its window is open here. That Pylon shows who read it. Of a command that
+failed there's only its shape and the lines that say what went wrong (`shape`, `wrong`); keys, passwords and
+addresses beyond the host are taken out (`clean`). A name in an error's own words can still be there. Pylon must be open there, 0.1.19 or
+later. The log is `pylon.log` in Pylon's data, over restarts, 2 MB at most.

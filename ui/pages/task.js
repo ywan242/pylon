@@ -773,7 +773,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     T.opts = null;
     // On show beside it: the page, or one it opened to sign in with (a "Continue with Google").
     const onIt = signPage && cur && (cur.tab === signPage.tab || cur.parent === signPage.tab);
-    const go = signPage ? (onIt ? '' : `<button class="ui-button primary opt" data-ptab="${esc(signPage.tab)}">Show the page</button>`)
+    const go = t.signin.noPage ? '' : signPage ? (onIt ? '' : `<button class="ui-button primary opt" data-ptab="${esc(signPage.tab)}">Show the page</button>`)
       : w ? `<button class="ui-button primary opt" data-conn="${esc(w.id)}">Go to ${esc(w.name)}</button>` : '';
     // The same words and buttons as the card outside a task (Fill it in, Sign in with Chrome…).
     const si = t.signin;

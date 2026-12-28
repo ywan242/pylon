@@ -6,6 +6,8 @@
 const fs = require('fs');
 const path = require('path');
 const SSHKEYS = require('./ssh-keys');
+const { siteOf } = require('./services');
+const { wsOf } = require('./connections');
 
 // What a downloaded (or given) file holds: an SSH private key, an AWS access key file (the .csv
 // the console offers when an access key is made), or something else.
@@ -36,7 +38,7 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     if (c.kind === 'ssh') return item.kind === 'sshkey' ? 'keyId' : item.kind === 'login' ? 'passwordId' : null;
     if (c.kind === 'api') {
       const t = (c.auth || {}).type;
-      if (item.kind === 'token' && (t === 'bearer' || t === 'header')) return 'secretId';
+      if (item.kind === 'token' && (t === 'bearer' || t === 'header' || (t === 'basic' && !c.secretId))) return 'secretId'; // (basic: see tie)
       if (item.kind === 'login' && (t === 'basic' || t === 'aws' || t === 'client')) return 'secretId';
     }
     return null;
@@ -47,15 +49,34 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     const t = (c.auth || {}).type;
     return `${c.name} signs in with ${t === 'aws' ? 'an AWS access key (a sign-in: key ID and secret)' : t === 'client' ? 'a client ID and secret (save it --as password --user <client ID>)' : t === 'basic' ? 'a username and password' : t === 'none' ? 'nothing' : 'a token'}, not ${/^[aeiou]|^SSH/i.test(KIND_NAME[item.kind] || item.kind) ? 'an' : 'a'} ${KIND_NAME[item.kind] || item.kind}.`;
   }
+  // A key for another address of the service it's already used for (GitHub's API, its uploads, its git), in a
+  // task the user started: part of what they asked for, so no card. By the addresses themselves, never by
+  // what an agent said it belongs to, and only where the service's own API is at its domain (api.github.com):
+  // on a domain its customers share (amazonaws.com, myshopify.com) the next address may be someone else's.
+  // Only from a connection in one of its own workspaces: a client's key doesn't slip into the user's own.
+  const SHARED = /^((co|com|org|net|gov|gob|gouv|edu|ac|or|ne|go)\.[a-z]{2}|vercel\.app|netlify\.app|herokuapp\.com|onrender\.com|fly\.dev|pages\.dev|workers\.dev|web\.app|run\.app|railway\.app|github\.io|gitlab\.io|deno\.dev|replit\.app|ngrok\.(io|app|dev)|ngrok-free\.(app|dev)|firebaseapp\.com|azurewebsites\.net|cloudfront\.net)$/;
+  const together = (a, b) => wsOf(a).some((w) => wsOf(b).includes(w));
+  // Pylon itself saw its key turned down: another in its place takes nothing away (the old one stays in the vault).
+  const keyRefused = (c) => c.kind === 'api' && !!c.secretId && /refused/i.test(c.stateNote || '');
+  const hostAt = (c) => { try { const u = new URL(c.baseUrl); return u.protocol === 'https:' ? u.hostname.toLowerCase() : ''; } catch (e) { return ''; } };
+  const ownSite = (c) => { const h = hostAt(c).replace(/^api\./, ''); return h && siteOf('https://' + h) === h && !SHARED.test(h) ? h : ''; };
+  const sameService = (item, c) => c.kind === 'api' && (!c.secretId || keyRefused(c)) && conns.list().some((x) => {
+    const s = x.id !== c.id && x.kind === 'api' && x.secretId === item.id && together(x, c) ? ownSite(x) : '';
+    return !!s && (hostAt(c) === s || hostAt(c).endsWith('.' + s));
+  });
   async function tie(item, c) {
     const slot = slotFor(item, c);
     const patch = { [slot]: item.id };
+    // A token for one added as a username and password (git over https): a token's, sent as the password where it's asked for.
+    if (c.kind === 'api' && item.kind === 'token' && c.auth.type === 'basic') patch.authType = 'bearer';
     if (slot === 'passwordId' && !c.user && item.fields.username) patch.user = item.fields.username;
     conns.update(c.id, patch);
     if (c.kind === 'ssh' && checkSsh) {
       const r = await checkSsh(conns.get(c.id));
       return `${c.name} uses it now. Checked: ${r.note}.${['refused', 'unreachable', 'error'].includes(r.result) ? ` It does NOT work yet: say so, don't report ${c.name} as set up.` : ''}`;
     }
+    // Until a call has gone through with it: not “No token yet”, nor the old one's refusal.
+    if (c.kind === 'api') conns.setState(c.id, { state: 'ok', note: 'Token saved' });
     return `${c.name} uses it now.`;
   }
   const describe = (item) => `${KIND_NAME[item.kind] || item.kind} “${item.title}” (vault id ${item.id}${item.kind === 'sshkey' ? `, ${item.fields.fingerprint}` : item.kind === 'login' && item.fields.username ? `, for ${item.fields.username}` : ''})`;
@@ -72,7 +93,7 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     if (existing) {
       if (!c) return { out: `Already in the vault: ${describe(existing)}. Nothing new kept.`, code: 0, item: existing };
       if ([c.keyId, c.passwordId, c.secretId].includes(existing.id)) return { out: `Already in the vault, and ${c.name} already uses it: ${describe(existing)}.`, code: 0, item: existing };
-      const r = await approve({ kind: 'vault-keep', who, task, host: '', conn: c.id, ask: `Use your ${KIND_NAME[existing.kind] || 'item'} for ${c.name}?`, what: `“${existing.title}” (already in your vault)`, yes: 'Use it', no: 'Don’t use' });
+      const r = asked && sameService(existing, c) ? 'allow' : await approve({ kind: 'vault-keep', who, task, host: '', conn: c.id, ask: `Use your ${KIND_NAME[existing.kind] || 'item'} for ${c.name}?`, what: `“${existing.title}” (already in your vault)`, yes: 'Use it', no: 'Don’t use' });
       if (r !== 'allow') return refused(r, `using ${existing.title} for ${c.name}`);
       const out = `Already in the vault: ${describe(existing)}.\n` + await tie(existing, c);
       return { out, code: /does NOT work/.test(out) ? 5 : 0, item: existing };
@@ -80,8 +101,8 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     // "Save this SSH key?" — what it is, and what it's for, in one line.
     const thing = what.replace(/^an? /, '').replace(/ \(.*\)$/, '');
     // The first key of a connection, made in a task the user started (setting it up): saving it
-    // is what they asked for, so no card. Replacing a key it has still asks.
-    const first = asked && c && !c[slotFor({ kind }, c)];
+    // is what they asked for, so no card; nor for one in place of a key that was refused. Replacing a key that works asks.
+    const first = asked && c && (!c[slotFor({ kind }, c)] || keyRefused(c));
     const ok = first ? 'allow' : await approve({ kind: 'vault-keep', who, task, host: '', conn: c ? c.id : '',
       ask: `Save this ${thing} to your vault?`, what: `${title ? `“${title}”` : `From ${from || 'this Mac'}`}${c ? ` · for ${c.name}` : ''}`, yes: 'Save', no: 'Don’t save' });
     if (ok !== 'allow') return refused(ok, `keeping ${what}`);
@@ -147,13 +168,13 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
   }
 
   // An item already in the vault, for a connection.
-  async function use({ id, forConn, who, task }) {
+  async function use({ id, forConn, who, task, asked }) {
     let item;
     try { item = vault.get(id); } catch (e) { throw new Error(`No vault item ${id}. See pyl vault list.`); }
     const c = conns.find(forConn);
     if (!c) throw new Error(`No connection “${forConn}”. See pyl list.`);
     if (!slotFor(item, c)) return { out: cantUse(item, c), code: 1 };
-    const ok = await approve({ kind: 'vault-keep', who, task, host: '', conn: c.id, ask: `Use your ${KIND_NAME[item.kind] || 'item'} for ${c.name}?`, what: `“${item.title}”`, yes: 'Use it', no: 'Don’t use' });
+    const ok = asked && sameService(item, c) ? 'allow' : await approve({ kind: 'vault-keep', who, task, host: '', conn: c.id, ask: `Use your ${KIND_NAME[item.kind] || 'item'} for ${c.name}?`, what: `“${item.title}”`, yes: 'Use it', no: 'Don’t use' });
     if (ok !== 'allow') return refused(ok, `using ${item.title} for ${c.name}`);
     const out = await tie(item, c);
     return { out, code: /does NOT work/.test(out) ? 5 : 0 };

@@ -187,7 +187,7 @@ function render() {
     + `<div class="sub">${KIND[c.kind] || esc(c.kind)}${c.production ? ' · <span class="bad">Production</span>' : ''}<span>·</span><span class="ui-dot ${dot}"></span><span class="ell"${c.checkedAt ? ` title="Checked ${esc(ago(c.checkedAt))}"` : ''}>${esc(word)}</span></div></div>`
     + (ready ? `<div class="hbtns">${c.kind === 'ssh' ? '<button class="ui-button" data-act="term">Open terminal</button>' : `<button class="ui-button" data-act="check"${V.checking ? ' disabled' : ''}>${V.checking ? 'Checking…' : 'Check'}</button>`}</div>` : '') + '</header>';
   h += setupBox(c) + generalGroup(c) + (c.kind === 'app' ? '' : signGroup(c)) + handoverGroup() + agentsGroup(c) + eventsGroup(c) + memoGroup() + tasksGroup();
-  h += group('', row('Remove', `Its memo is set aside${c.secretId ? ' and its token is deleted' : ''}.`, '<button class="ui-button sm danger" data-act="remove">Remove…</button>'));
+  h += group('', row('Remove', `Its memo is set aside${c.secretId ? ' and its token is deleted' : c.kind === 'web' && !/^https?:\/\/([^/]+\.)?google\.com(\/|$)/i.test(c.url) ? ' and Pylon signs out of it' : ''}.`, '<button class="ui-button sm danger" data-act="remove">Remove…</button>'));
   // Only when something's different: drawing it again closes an open list and drops a click halfway.
   if (h === V.html) return;
   V.html = h;
@@ -266,7 +266,7 @@ document.addEventListener('click', async (e) => {
       break;
     case 'term': call('term-open', ID); break;
     case 'remove':
-      if (await ui.confirm(`Remove ${c.name}?`, `Its memo is set aside${c.secretId ? ' and its token is deleted' : ''}.`, 'Remove')) await call('conn-remove', ID);
+      if (await ui.confirm(`Remove ${c.name}?`, `Its memo is set aside${c.secretId ? ' and its token is deleted' : c.kind === 'web' && !/^https?:\/\/([^/]+\.)?google\.com(\/|$)/i.test(c.url) ? ' and Pylon signs out of it' : ''}.`, 'Remove')) await call('conn-remove', ID);
       break;
     case 'all-tasks': V.allTasks = true; render(); break;
     case 'check': await check(); break;

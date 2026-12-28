@@ -95,6 +95,9 @@ made at once, taking room only for what changes, with what's installed in it. No
   together; at the end of a turn Pylon asks it to, twice at most, then the project's page says so.
 - What no change keeps (below) isn't joined: it stays in the copy.
 
+A project's agents are one team: the first made for it leads, and those made after with --project go under it.
+`pyl agents under` (or the left panel) changes who is under whom.
+
 Agents make new ones without a card (only in another workspace is the user asked), and archive those they made under
 themselves (`madeBy` in src/main.js): the work goes as fast as the parts that go at once.
 

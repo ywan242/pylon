@@ -129,7 +129,7 @@ function renderNeeds() {
   let h = '';
   if (x.need === 'install') h += `<div class="row">${'<span class="ui-dot agent"></span>'}<div class="l"><div class="t">${esc(AI_NAME[id])} isn’t installed</div><div class="d">Agents wait until it’s back.</div></div><div class="r">${btn('Connect', 'connect', { id }, 'primary small')}</div></div>`;
   if (x.need === 'signin') h += `<div class="row"><span class="ui-dot agent"></span><div class="l"><div class="t">${esc(AI_NAME[id])} is signed out</div><div class="d">Agents wait until you sign in again.</div></div><div class="r">${btn('Sign in', 'login', { id }, 'primary small')}</div></div>`;
-  if (u && u.ready) h += `<div class="row"><span class="ui-dot new"></span><div class="l"><div class="t">Pylon ${esc(u.ready)} is ready</div><div class="d">Your agents carry on after.</div></div><div class="r">${btn('Restart to update', 'update-now', {}, 'small')}</div></div>`;
+  if (u && u.ready && !u.restarting) h += `<div class="row"><span class="ui-dot new"></span><div class="l"><div class="t">Pylon ${esc(u.ready)} is ready</div><div class="d">Your agents carry on after.</div></div><div class="r">${btn('Restart to update', 'update-now', { go: 1 }, 'small')}</div></div>`;
   $('needs').innerHTML = h ? `<div class="group">${h}</div>` : '';
   $('flagAi').hidden = !x.need;
   $('flagAbout').hidden = !(u && u.ready);
@@ -481,15 +481,24 @@ function renderPrivacy() {
     + '</div>';
 }
 
-function renderAbout() {
+// While it checks or downloads, About follows it.
+let aboutTimer = null;
+function followUpdate() {
+  clearTimeout(aboutTimer);
+  aboutTimer = setTimeout(async () => { try { S.about = await call('about'); } catch (e) { return; } renderAbout(true); }, 400);
+}
+
+function renderAbout(following) { // following: only its own row is drawn again, while the download goes on
   const A = S.about;
   if (!A) return;
   const u = A.update || {};
-  const st = u.downloading ? `Downloading ${esc(u.latest)}…` : u.checking ? 'Checking…' : u.ready ? `${esc(u.ready)} is ready` : `${esc(A.version)}${u.latest ? ' · up to date' : ''}`;
-  const b = u.checking || u.downloading ? '' : u.ready ? btn('Restart to update', 'update-now', {}, 'primary small') : btn('Check for updates', 'update-now', {}, 'small quiet');
+  const pc = Math.floor((u.progress || 0) * 100);
+  const st = u.downloading ? (pc < 100 ? `Downloading ${esc(u.latest)} <span class="ui-progress" role="progressbar" aria-label="Downloading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pc}"><div style="width:${pc}%"></div></span><span class="pc">${pc}%</span>` : 'Installing…') : u.restarting ? 'Restarting…' : u.checking ? 'Checking…' : u.ready ? `${esc(u.ready)} is ready` : `${esc(A.version)}${u.latest && !u.error ? ' · up to date' : ''}`;
+  const b = u.checking || u.downloading || u.restarting ? '' : u.ready ? btn('Restart to update', 'update-now', { go: 1 }, 'primary small') : btn('Check for updates', 'update-now', {}, 'small quiet');
   $('about').innerHTML = head('About') + '<div class="group">'
     + `<div class="row"><div class="l"><div class="t" title="Electron ${esc(A.electron)} · Chromium ${esc(A.chrome)}">Pylon</div></div><div class="r"><span class="st">${st}</span>${b}</div></div>`
     + '</div>';
+  if (u.checking || u.downloading) { followUpdate(); if (following) return; }
   renderNeeds();
   // For developers: the design system and the data folder.
   $('devmore').innerHTML = head('More') + '<div class="group">'
@@ -552,8 +561,10 @@ document.addEventListener('click', async (e) => {
     case 'update-check': S.about.update = Object.assign({}, S.about.update, { checking: true }); renderAbout(); S.about.update = await call('update-check'); renderAbout(); break;
     case 'update-restart': await call('update-restart'); break;
     case 'update-now': {
-      S.about.update = Object.assign({}, S.about.update, { checking: true }); renderAbout();
-      const r = await call('update-now');
+      const go = !!d.go; // (Restart to update, not Check for updates)
+      S.about.update = Object.assign({}, S.about.update, go ? { restarting: true } : { checking: true }); renderAbout();
+      const r = await call('update-now', { restart: go });
+      if (go && r && r.ok) break;
       S.about.update = await call('about').then((a) => a.update);
       renderAbout();
       if (r && !r.ok) toast(r.message || 'Pylon is up to date');

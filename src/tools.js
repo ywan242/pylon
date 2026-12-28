@@ -34,7 +34,6 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
   // Keys a site has just made (shown once, for the user to copy) look like these: hidden too, so an
   // agent never sees one, even before it's saved (pyl web <conn> save-secret keeps it unseen).
   // Not an AWS access key ID (AKIA…): it isn't secret, and it's needed as --user.
-  const KEYLIKE = /\b(?:sbp_|sb_secret_|sk-(?:proj-|ant-)?|sk_live_|sk_test_|rk_live_|rk_test_|whsec_|ghp_|gho_|ghs_|ghu_|github_pat_|glpat-|xox[abposr]-|AIza|ya29\.|npm_|pypi-|shpat_|shpss_|dop_v1_|hf_|vercel_|lin_api_|pk_live_|key-)[A-Za-z0-9_\-.]{16,}|\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g;
   const redact = (s) => {
     let out = String(s);
     for (const v of secrets) if (out.includes(v)) out = out.split(v).join('•••• (from the vault)');
@@ -989,6 +988,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
       t.vaultFilled = true;
       return v;
     },
+    redact, // without what the vault filled in since Pylon started, and what looks like a key
     hideSecret: (v) => { if (v && String(v).length >= 4) secrets.add(String(v)); },
     inPage: page,
     // A control's own words (asking the user about a click by ref), and what Enter would press.
@@ -1017,4 +1017,6 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
   };
 }
 
-module.exports = { makeTools };
+// What keys look like (used above, by redact).
+const KEYLIKE = /\b(?:sbp_|sb_secret_|sk-(?:proj-|ant-)?|sk_live_|sk_test_|rk_live_|rk_test_|whsec_|ghp_|gho_|ghs_|ghu_|github_pat_|glpat-|xox[abposr]-|AIza|ya29\.|npm_|pypi-|shpat_|shpss_|dop_v1_|hf_|vercel_|lin_api_|pk_live_|key-)[A-Za-z0-9_\-.]{16,}|\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g;
+module.exports = { makeTools, KEYLIKE };
