@@ -493,8 +493,8 @@ function renderAbout(following) { // following: only its own row is drawn again,
   if (!A) return;
   const u = A.update || {};
   const pc = Math.floor((u.progress || 0) * 100);
-  const st = u.downloading ? (pc < 100 ? `Downloading ${esc(u.latest)} <span class="ui-progress" role="progressbar" aria-label="Downloading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pc}"><div style="width:${pc}%"></div></span><span class="pc">${pc}%</span>` : 'Installing…') : u.checking ? 'Checking…' : u.ready ? `${esc(u.ready)} is ready` : `${esc(A.version)}${u.latest && !u.error ? ' · up to date' : ''}`;
-  const b = u.checking || u.downloading ? '' : u.ready ? btn('Restart to update', 'update-now', {}, 'primary small') : btn('Check for updates', 'update-now', {}, 'small quiet');
+  const st = u.downloading ? (pc < 100 ? `Downloading ${esc(u.latest)} <span class="ui-progress" role="progressbar" aria-label="Downloading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pc}"><div style="width:${pc}%"></div></span><span class="pc">${pc}%</span>` : 'Installing…') : u.restarting ? 'Restarting…' : u.checking ? 'Checking…' : u.ready ? `${esc(u.ready)} is ready` : `${esc(A.version)}${u.latest && !u.error ? ' · up to date' : ''}`;
+  const b = u.checking || u.downloading || u.restarting ? '' : u.ready ? btn('Restart to update', 'update-now', {}, 'primary small') : btn('Check for updates', 'update-now', {}, 'small quiet');
   $('about').innerHTML = head('About') + '<div class="group">'
     + `<div class="row"><div class="l"><div class="t" title="Electron ${esc(A.electron)} · Chromium ${esc(A.chrome)}">Pylon</div></div><div class="r"><span class="st">${st}</span>${b}</div></div>`
     + '</div>';
@@ -561,8 +561,10 @@ document.addEventListener('click', async (e) => {
     case 'update-check': S.about.update = Object.assign({}, S.about.update, { checking: true }); renderAbout(); S.about.update = await call('update-check'); renderAbout(); break;
     case 'update-restart': await call('update-restart'); break;
     case 'update-now': {
-      S.about.update = Object.assign({}, S.about.update, { checking: true }); renderAbout();
+      const go = !!(S.about.update || {}).ready; // (ready: this click restarts)
+      S.about.update = Object.assign({}, S.about.update, go ? { restarting: true } : { checking: true }); renderAbout();
       const r = await call('update-now');
+      if (go && r && r.ok) break;
       S.about.update = await call('about').then((a) => a.update);
       renderAbout();
       if (r && !r.ok) toast(r.message || 'Pylon is up to date');
