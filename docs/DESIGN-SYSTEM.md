@@ -543,7 +543,9 @@ One place has all of it: **Needs you** (`browser://home/?view=needs`), a row ove
 while something waits. `needsList` in `src/main.js` is the list (every agent, every workspace, every kind of
 card), `src/needs.js` makes the cards, `ui/pages/needs.js` draws and answers them. The same card goes under an
 agent's words when it names another one that waits (`cardsNamed`, kept in the step as `needs`); answered, a line
-says so in its place. Never send the user to look for a card: name the agent, and it's there.
+says so in its place. Never send the user to look for a card: name the agent, and it's there. Pylon tells
+no other agent that one waits, not its lead either. A no, words instead, or no answer yet is no failure: the step that
+asked isn't red (`theirs` in `src/needs.js`).
 
 A card shows what it's about. A question whose answers can be seen has a picture for each (`--option "<answer>|<note>|<picture>"`,
 all of them or none): three side by side, two or four in rows of two, cropped 16:9, whole when opened. The picture

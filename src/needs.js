@@ -19,7 +19,7 @@ function cardsOf(w) {
   const out = [];
   for (const s of w.signs) out.push({ q: s.id, k: 'signin', what: 'a sign-in', title: s.card.title || 'Sign in', ...(s.card.plain ? { plain: true } : {}), ...(s.card.noPage ? { noPage: true } : {}), watching: s.card.watching || '', detail: s.card.detail || '', buttons: s.card.buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })), at: s.at });
   for (const a of w.asks) out.push(a.type === 'question'
-    ? { q: a.id, k: 'question', what: 'an answer to a question', ...(a.told ? { told: a.told } : {}), title: a.ask, options: (a.options || []).map((o) => ({ label: o.label, desc: o.desc || '', ...(o.pic ? { pic: o.pic } : {}) })), multi: !!a.multi, ...aboutOf(a), ...(a.auto ? { auto: a.auto } : {}), at: a.at }
+    ? { q: a.id, k: 'question', what: 'an answer to a question', title: a.ask, options: (a.options || []).map((o) => ({ label: o.label, desc: o.desc || '', ...(o.pic ? { pic: o.pic } : {}) })), multi: !!a.multi, ...aboutOf(a), ...(a.auto ? { auto: a.auto } : {}), at: a.at }
     : { q: a.id, k: 'approve', what: 'an approval', title: a.ask || a.title, detail: a.detail || '', mono: !!a.mono, risky: !!a.risky, why: a.why || '', opts: optsOf(a), ...aboutOf(a), at: a.at });
   for (const k of w.keys) out.push({ q: k.id, k: 'key', what: 'a key', title: k.title, detail: k.detail || '', fields: k.fields, create: !!k.create, at: k.at });
   for (const p of w.pays) out.push({ q: p.id, k: 'pay', what: 'a payment', title: p.title, detail: p.detail || '', note: p.note || '', fields: p.fields, at: p.at });
@@ -94,4 +94,12 @@ function late(r) {
   return Object.assign({}, r, { out: `${out.trim()}\n${LATE}`, code: 6 });
 }
 
-module.exports = { cardsOf, optsOf, wordsOf, named, late, LATE, ASK_RULES, readAsk };
+// A command that ended on the user's own answer to a card (a no, words of theirs, none yet): that's no failure, so its
+// step isn't shown as one. out: what came back; pyl ends such a command with 2 or 6. Something else that failed says another number.
+const THEIRS = /^(?:(?:Not updated: |Kept: )?[Tt]he user (?:said no|said not now|didn[’']t|hasn[’']t|closed the guide|signs up to|doesn[’']t want)|No answer (?:yet )?from the user|No answer yet\. The question stays|Not updated(?:\. The user wrote|: nobody answered|\.?$))/m;
+function theirs(out) {
+  const s = String(out || ''), code = (s.match(/^(?:Error: )?Exit code (\d+)/) || [])[1];
+  return (code === undefined || code === '2' || code === '6') && THEIRS.test(s);
+}
+
+module.exports = { theirs, cardsOf, optsOf, wordsOf, named, late, LATE, ASK_RULES, readAsk };

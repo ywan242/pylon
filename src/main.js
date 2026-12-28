@@ -22,7 +22,7 @@ const { startMcp, INSTRUCTIONS, VERSION } = require('./mcp');
 const agents = require('./agents');
 const SV = require('./services');
 const AS = require('./assistant');
-const { askers } = require('./stuck');
+const { askers } = require('./jobs');
 const { countdown } = require('./countdown');
 const { ran } = require('./ran');
 const { Runner, findClaude, nameTask, think, look: claudeLook, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv } = require('./claude');
@@ -2811,7 +2811,7 @@ const openOf = (task) => (conns.task(task) || {}).open || [];
 const sameAsk = (x, q) => x.id === q.id || (q.okey || x.okey ? x.okey === q.okey : x.ask === q.ask);
 function keepAsk(task, q) {
   const its = q.okey ? Object.fromEntries(['type', 'okey', 'title', 'detail', 'mono', 'yes', 'no', 'why', 'kind', 'conn', 'always', 'alwaysFirst', 'risky', 'things'].map((k) => [k, q[k]])) : { options: q.options, multi: q.multi, things: q.things, files: q.files };
-  conns.updateTask(task, { open: openOf(task).filter((x) => !sameAsk(x, q)).concat([{ id: q.id, ask: q.ask, ...its, from: q.from, at: q.at || Date.now(), ...(q.told ? { told: q.told } : {}) }]) });
+  conns.updateTask(task, { open: openOf(task).filter((x) => !sameAsk(x, q)).concat([{ id: q.id, ask: q.ask, ...its, from: q.from, at: q.at || Date.now() }]) });
 }
 // The user stopped the agent themself: they're done with what it asked.
 // Its command was cut off because nobody wants it any more: the user pressed Stop, or the agent itself just stopped it
@@ -2882,7 +2882,8 @@ const askShown = (id) => asks.line(id).find((x) => !x.left) || (atRest(conns.tas
 function openAsks() {
   for (const t of conns.tasks) for (const q of t.open || []) if (!asks.line(t.id).some((x) => x.id === q.id)) asks.set(t.id, q.okey ? { ...q, left: true } : { ...q, type: 'question', options: q.options || [], why: '', left: true });
 }
-/* Everything that waits for the user, newest first: every card of every agent, in every workspace. */
+/* Everything that waits for the user, newest first: every card of every agent, in every workspace. It's between the
+   agent and the user: no other agent is told of it, not its lead either (the user, 28 Dec 2026). */
 const openSince = new Map(); // what has no card of its own (steps on a page, a command): since when
 function cardsWait(t) {
   const on = t.status === 'needs', l = (W) => W.line(t.id); // (a card there waits, whatever its agent is at)
@@ -2998,7 +2999,7 @@ function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what,
       const x = { id, ran, type: 'approve', okey, title: p.title, ask: q, detail: p.detail, mono: p.mono, yes: yes || '', no: no || '', why: p.why, kind, conn: conn || '', always, alwaysFirst: !!alwaysLabel, from: p.from, risky, things: (shows || []).slice(0, 3).map(fileShown).filter(Boolean) };
       // Asked again (or the same to the user's eye: its script or file has changed since): the new card takes the old one's place.
       const asSeen = (y) => y.okey && y.conn === x.conn && y.ask === q && y.detail === p.detail && !/… \(cut at \d+/.test(p.detail);
-      for (const y of asks.line(task)) if (y.left && (y.okey === okey || asSeen(y))) { x.told = y.told; x.at = y.at; dropAsk(task, y.id); }
+      for (const y of asks.line(task)) if (y.left && (y.okey === okey || asSeen(y))) { x.at = y.at; dropAsk(task, y.id); }
       asks.set(task, x);
       keepAsk(task, x);
       sendPages('tasks', null);
@@ -3073,7 +3074,7 @@ function askUser({ task, who, question, options, multi, ms, auto, keep, things, 
     }, ms || approvalWait());
     if (task && conns.task(task)) {
       const ask = { id, ran, type: 'question', ask: question, options: opts, multi: !!multi, from: p.from, why: p.why, things: things || [], files: files || [] };
-      for (const x of asks.line(task)) if (x.left && !x.okey && x.ask === question) { ask.told = x.told; ask.at = x.at; asks.drop(task, x.id); } // asked again: still the same question, since then
+      for (const x of asks.line(task)) if (x.left && !x.okey && x.ask === question) { ask.at = x.at; asks.drop(task, x.id); } // asked again: still the same question, since then
       asks.set(task, ask);
       if (keep) keepAsk(task, ask);
       if (auto) {
@@ -6004,10 +6005,10 @@ function takeInbox(id) {
   // Assistant: only what reaches as far as the turn going on; the rest waits for one of its own.
   const q = t && t.assistant ? all.filter((m) => AS.reachOf(m, t.reach, wsOfTask(t)) === t.reach) : all;
   if (!(taskRunners.get(id) || {}).busy) return '';
-  if (!q.length) return overNote(id).trim();
+  if (!q.length) return '';
   conns.updateTask(id, { queue: all.filter((m) => !q.includes(m)), steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.re ? { re: m.re } : {}, m.files && m.files.length ? { files: m.files } : {}, m.things ? { things: m.things } : {}, m.comments ? { comments: m.comments } : {}, m.from ? { from: m.from } : {}, m.by ? { by: m.by } : {}, m.wait ? { wait: m.wait } : {}))) });
   trace('inbox ' + id, { messages: q.length });
-  return overNote(id) + q.map(queuedText).join('\n\n');
+  return q.map(queuedText).join('\n\n');
 }
 // A message from one task to another (pyl agents message): the job asked of it, or the result
 // sent back. The agent gets it with who sent it and how to answer; the conversation shows it under
@@ -6136,68 +6137,6 @@ async function messageTask(fromTask, task, text, sent, attach, chosen, hand) {
   } else runTask(task, full, false, Object.assign({ text, from }, withIt, hand ? { hand: true } : {}));
   return got;
 }
-// A task waiting on the user (a question, an approval, a sign-in) whose job came from another task:
-// the user may be in that one's conversation, not this one's. After half a minute with no answer, and
-// not while they have this task in front, whoever gave the job gets a message from it and tells them.
-// Only the user answers the card. One answered before the message was read is taken back.
-const STUCK_MS = 30000;
-const stuck = new Map(); // a card (waitKey) → { id: whose, at: since when (or last in front of the user), from: since when, told, to: whom }
-const over = new Map(); // task id → the agents it was told of whose card has gone since
-// Read as it's said: one that waits for something else by then isn't "no longer waiting".
-function overNote(id) {
-  const l = [...new Set(over.get(id) || [])].map((x) => conns.task(x)).filter((t) => t && !t.archived && !cardsWait(t).length).map(taskName);
-  over.delete(id);
-  return l.length ? `[From Pylon: ${l.join(' and ')} no longer wait${l.length > 1 ? '' : 's'} for the user. Don't send them there for it.]\n\n` : '';
-}
-// (A sign-in, a key or a payment asked again is the same wait.)
-const waitKey = (t, c) => `${t.id} ${['signin', 'key', 'pay'].includes(c.k) ? c.k : c.q}`;
-// What it waits on, for another task to read: in another workspace, only what kind of thing it is.
-function waitWords(c, away) {
-  const what = away ? '' : [c.title, c.k === 'approve' ? c.detail : ''].filter(Boolean).join(': ').replace(/\?: /g, '? ').replace(/\s+/g, ' ').trim().slice(0, 300);
-  return { kind: c.what || 'an answer', what };
-}
-function tellStuck() {
-  const now = new Map();
-  for (const t of conns.tasks) {
-    if (t.archived || (t.status !== 'needs' && !asks.has(t.id))) continue;
-    const l = cardsWait(t);
-    // (A sign-in tried without them first has no card yet.)
-    for (const c of l.length || t.status !== 'needs' ? l : [{ q: '', k: 'signin', title: '', what: 'a sign-in' }]) now.set(waitKey(t, c), { t, c });
-  }
-  for (const [key, x] of stuck) {
-    if (now.has(key)) continue;
-    stuck.delete(key);
-    // Told, and not read yet: taken back. Read: it hears it's over, before it sends the user there.
-    if (x.told) for (const o of conns.tasks) {
-      if ((o.queue || []).some((m) => m.wait === key)) conns.updateTask(o.id, { queue: o.queue.filter((m) => m.wait !== key) });
-      else if (x.to.includes(o.id)) over.set(o.id, (over.get(o.id) || []).concat(x.id));
-    }
-  }
-  for (const [key, { t, c }] of now) {
-    const x = stuck.get(key);
-    // (One told of before Pylon restarted isn't told again.)
-    if (!x) { stuck.set(key, { id: t.id, at: Date.now(), from: Date.now(), told: !!c.told, to: c.told || [] }); continue; }
-    if (x.told) continue;
-    if (taskOnShow(t.id)) { x.at = Date.now(); continue; }
-    if (Date.now() - x.at < STUCK_MS) continue;
-    x.told = true;
-    x.to = askers(t, (a) => (conns.task(a) || {}).parent || '', (a) => ((conns.task(a) || {}).from || {}).id, x.from).filter((id) => conns.task(id) && !conns.task(id).archived);
-    const q = asks.one(t.id, c.q);
-    if (q) q.told = x.to;
-    if (openOf(t.id).some((y) => y.id === c.q)) conns.updateTask(t.id, { open: openOf(t.id).map((y) => (y.id === c.q ? Object.assign({}, y, { told: x.to }) : y)) });
-    for (const id of x.to) {
-      const to = conns.task(id), from = fromOf(t), w = waitWords(c, wsOfTask(t) !== wsOfTask(to));
-      const text = `Waiting for the user: ${w.what || w.kind}`;
-      const full = `[From Pylon, not the user: “${from.name}” (${from.id}), on a job you gave it, waits for the user and can't go on until they answer.]\nIt needs ${w.kind}${w.what ? `: ${w.what}` : ''}\n\n[Tell the user now, in a line or two: that ${from.name} waits for them, for what, and what it holds up. Say its name just so: Pylon puts the card to answer right under your words. Don't send them anywhere to find it. When you can judge it, say what you would answer and why. Only the user answers it: don't do that step yourself or find a way around it. If this is part of a job another agent gave you, tell that one too. Then end your turn, or carry on with what doesn't depend on it.]`;
-      const m = Object.assign({ text, from, wait: key }, to.assistant ? { reach: reachFrom(t, to, true) } : {});
-      trace('stuck ' + t.id, { waiting: t.waiting || '', told: id });
-      try {
-        if ((taskRunners.get(id) || {}).busy) toQueue(id, Object.assign({ full }, m));
-        else runTask(to, full, false, m);
-      } catch (e) { console.error('Telling of a wait:', e.message); }
-    }
-  }
-}
 // An agent that ends its turn on a job of Assistant's without writing back: Assistant gets its last
 // words, so the user hears what came of it. Not when it wrote to another one and may still wait for that.
 function tellEnded(x) {
@@ -6223,7 +6162,7 @@ function tellEnded(x) {
 // the user asks for later on the connection's page is theirs.
 function tellConnected(x) {
   if (!x.setup || !x.from || x.interrupted || x.toldFrom || !['done', 'failed', 'stopped'].includes(x.status)) return;
-  if (x.status === 'done' && cardsWait(x).length) return; // a card it left open: tellStuck says so, and it goes on once that's answered
+  if (x.status === 'done' && cardsWait(x).length) return; // a card it left open: it goes on once that's answered
   const to = conns.task(x.from.id), c = conns.get(x.connId), s = (c && c.setup && c.setup.task === x.id && c.setup) || {};
   const wrote = (x.steps || []).some((y) => y.kind === 'sent' && y.to && y.to.id === x.from.id && y.at >= (s.doneAt ? 0 : (x.jobAt || x.turnAt || 0) - 1000));
   if (s.doneAt) conns.updateTask(x.id, { toldFrom: true });
@@ -7181,7 +7120,7 @@ function runTaskNow(task, text, first, shown) {
   // Pylon once had a Review switch under the box: an agent told it was on hears once that it's gone.
   if (now.reviewSaid && now.reviewSaid !== 'off') { conns.updateTask(task.id, { reviewSaid: 'off' }); text = '[Review is off: Pylon no longer has that switch. No reviewer is needed from here on, unless the user asks for one.]\n\n' + text; }
   const files = filesNote(now, first, text);
-  text = sysChanges(now, r, first) + planNote(now) + leadNote(now, shown, text) + overNote(task.id) + wordsNote(now) + text;
+  text = sysChanges(now, r, first) + planNote(now) + leadNote(now, shown, text) + wordsNote(now) + text;
   lastTurn.set(task.id, text); // (without what's in Files: worked out again when it's told again)
   text = files + text;
   const pj = now.kind === 'agent' && !/^\/[\w:-]+(\s|$)/.test(text) && projectOf(now), ready = pj && projects().copies(pj.id)[now.id] ? { ready: () => copyReady(pj, now.id) } : {};
@@ -7395,7 +7334,7 @@ function wireTask(id, r) {
         }
         // Cut short by Stop (or Send now): Claude Code's "The user doesn't want to proceed…" is just that.
         const cut = it.isError && (taskRunners.get(id) || {}).stopped && /^The user doesn.t want to proceed with this tool use/.test(String(it.text || ''));
-        steps[i] = Object.assign({}, steps[i], { state: it.isError ? 'error' : 'ok', out: cut ? 'Stopped.' : (agentStep ? subReport(it.text).slice(0, 8000) : bothEnds(String(it.text || ''))), ...(agentStep ? {} : { ms: Date.now() - (steps[i].at || Date.now()), lines: String(it.text || '').trim().split('\n').length }), image: it.image ? true : undefined }, agentStep ? { ms: Date.now() - (steps[i].at || Date.now()) } : {});
+        steps[i] = Object.assign({}, steps[i], { state: it.isError && (agentStep || !NEEDS.theirs(it.text)) ? 'error' : 'ok', out: cut ? 'Stopped.' : (agentStep ? subReport(it.text).slice(0, 8000) : bothEnds(String(it.text || ''))), ...(agentStep ? {} : { ms: Date.now() - (steps[i].at || Date.now()), lines: String(it.text || '').trim().split('\n').length }), image: it.image ? true : undefined }, agentStep ? { ms: Date.now() - (steps[i].at || Date.now()) } : {});
         conns.updateTask(id, { steps });
       }
     } else if (it.kind === 'bg-end') {
@@ -12243,7 +12182,6 @@ async function start() {
   conns.on('change', pushState);
   conns.on('tasks', () => M.time('on tasks', () => { M.time('voiceTasks', voiceTasks); M.time('watchTasks', watchTasks); M.time('syncChanges', syncChanges); M.time('syncAsks', syncAsks); M.time('syncDashTasks', syncDashTasks); M.time('syncComments', syncComments); team().changed(); pushState(); sendPages('tasks', null); }));
   setInterval(() => M.time('dashTick', () => SCR.each(dashTick)), 20000); // (what each screen shows)
-  setInterval(() => M.time('tellStuck', tellStuck), 5000);
   // Test copies still open from before Pylon started anew: nobody is using them, so they close.
   setTimeout(() => { for (const im of [improve].concat(conns.tasks.filter((t) => t.agent && buildsPylon(t)).map(improverOf))) if (im) im.sweep().catch((e) => console.error('Test copies:', e.message)); }, 5000);
   // Saving tasks: how long, and how much is written (tasks.json and the steps files).

@@ -1,9 +1,9 @@
 'use strict';
-// An agent waiting on the user, in a conversation they may not be looking at: whoever gave it the
-// job hears of it, so it can tell them (main.js, tellStuck). This says who that is.
+// Whose job an agent is on, when other agents wrote to it: what it asks in its last words is for that one, not a
+// card for the user (main.js, suggestNext). No agent is told that another one waits for the user.
 
 // Whoever started it, and the agents it sits under: they wrote to it more often than it wrote back, or
-// what they wrote came in this turn. Told once too often is better than not.
+// what they wrote came in this turn.
 // Any other agent: only the last one that wrote, as long as it's that job which goes on. A report looks
 // just like a job here, so it ends early: with an answer to it, or with the user's own next message
 // (counted on, one report had its sender told of every later card, about ten of them). What came into a
@@ -11,8 +11,7 @@
 // Never the agents under it (they work for it), nor an answer to something it asked.
 // task: { id, from, steps, turnAt }; parentOf: an agent's id → the id of the one it sits under, or ''.
 // startedBy: a task's id → who started it: what a task this one started writes is its result, no job.
-// till: since when it waits: what came later can't be what the card is for.
-function askers(task, parentOf, startedBy = () => '', till = Infinity) {
+function askers(task, parentOf, startedBy = () => '') {
   const sits = (id, top) => { for (let p = parentOf(id), n = 0; p && n < 50; p = parentOf(p), n++) if (p === top) return true; return false; };
   const lead = (id) => (task.from && task.from.id === id) || sits(task.id, id);
   const mine = (id) => id === task.id || startedBy(id) === task.id || sits(id, task.id);
@@ -20,7 +19,7 @@ function askers(task, parentOf, startedBy = () => '', till = Infinity) {
   const of = (id) => { if (!at.has(id)) at.set(id, { jobs: 0, gave: false, asked: false, now: false }); return at.get(id); };
   // Who started it (pyl tasks new, pyl connect): that message is its prompt, not a step.
   if (task.from) Object.assign(of(task.from.id), { jobs: 1, gave: true });
-  const steps = (task.steps || []).filter((s) => !(s.at > till));
+  const steps = task.steps || [];
   const inTurn = (s) => !!task.turnAt && s.at >= task.turnAt - 1000;
   const first = steps.find((s) => s.kind === 'you' && inTurn(s)); // what began this turn
   let last = ''; // the other agent whose job goes on
