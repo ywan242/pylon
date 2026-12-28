@@ -24,13 +24,103 @@ function askPics(c, attr, keys, on) {
 }
 // Answers in words: one list, each with what it means under it, its number (or the seconds it still has) at the end.
 const NBOX = '<span class="abox" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg></span>';
-function askRows(c, attr, keys, on, time) {
+// own: the row to type in, at the end of the list.
+function askRows(c, attr, keys, on, time, own) {
   return `<div class="qlist">${c.options.map((x, i) => {
     const its = !!on && on.has(i), auto = c.auto && c.auto.pick === x.label;
     return `<button type="button" class="qi${its ? ' on' : ''}" ${attr}="${i}"${c.multi ? ` role="checkbox" aria-checked="${its}"` : ''}>${auto && keys ? '<span class="qfill"></span>' : ''}${c.multi ? NBOX : ''}`
       + `<span class="qx"><span class="ql">${esc(x.label)}</span>${x.desc ? `<span class="d">${esc(x.desc)}</span>` : ''}</span>${auto ? time || '<span class="qt"></span>' : ''}${keys ? `<span class="k">${i + 1}</span>` : ''}</button>`;
-  }).join('')}</div>`;
+  }).join('')}${own || ''}</div>`;
 }
+/* In your own words, on the card itself: the last row of its answers, or on its own under pictures and
+   where there's nothing to pick. What's in it is kept here by its card (the page is drawn again and again),
+   and goes with an answer that's clicked. */
+const OWN = new Map(); // needKey → { text, files, wait }
+const OPLUS = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
+const OUP = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3.5M4 7.3L8 3.3l4 4"/></svg>';
+function ownRow(c, key) {
+  const n = c.options.length, hint = n ? 'Or reply in your own words' : 'Your answer';
+  return `<div class="qown${!n || withPics(c) ? ' alone' : c.multi ? ' many' : ''}" data-own="${esc(key)}"><div class="oatt"></div><div class="oln"><textarea class="otx" rows="1" spellcheck="true" placeholder="${hint}" aria-label="${hint}"></textarea>`
+    + `<button type="button" class="opl" aria-label="Add files or photos" data-tip="Add files or photos">${OPLUS}</button><button type="button" class="osd" aria-label="Send" data-tip="Send (↵)" hidden>${OUP}</button></div></div>`;
+}
+const ownOf = (key) => OWN.get(key) || { text: '', files: [], wait: 0 };
+const ownHas = (key) => { const o = ownOf(key); return !!(o.text.trim() || o.files.length || o.wait); };
+const ownKeep = (key) => { if (!OWN.has(key)) OWN.set(key, { text: '', files: [], wait: 0 }); return OWN.get(key); };
+const ownIn = (box) => box && box.querySelector('.qown');
+function ownDraw(row) {
+  const o = ownOf(row.dataset.own), t = row.querySelector('.otx'), a = row.querySelector('.oatt');
+  if (t.value !== o.text) t.value = o.text;
+  t.style.height = ''; if (o.text && t.scrollHeight > t.clientHeight) t.style.height = `${Math.min(t.scrollHeight, 148)}px`;
+  row.querySelector('.osd').hidden = !ownHas(row.dataset.own);
+  const h = o.files.map((f, i) => (f.thumb ? `<span class="att img" title="${esc(f.name)}"><img src="${esc(f.thumb)}" alt="${esc(f.name)}">` : `<span class="att file" title="${esc(f.name)}"><span class="afi">${NFILE}</span><span class="an"><span class="nm">${esc(f.name)}</span></span>`)
+    + `<button type="button" class="attx" data-unown="${i}" aria-label="Remove ${esc(f.name)}">${NX}</button></span>`).join('') + '<span class="att wait"><span class="ui-spinner sm"></span></span>'.repeat(o.wait);
+  if (a._h !== h) { a._h = h; a.innerHTML = h; }
+}
+// Before the page is drawn again: where the keyboard is, when that's in one of these; after it: there again.
+const ownAt = () => { const t = document.activeElement; return t && t.matches('.otx') ? { key: t.closest('.qown').dataset.own, a: t.selectionStart, b: t.selectionEnd } : null; };
+function ownFill(at) {
+  const there = new Set();
+  for (const row of document.querySelectorAll('.qown')) {
+    ownDraw(row); there.add(row.dataset.own);
+    const t = row.querySelector('.otx');
+    if (at && row.dataset.own === at.key && document.activeElement !== t) { t.focus({ preventScroll: true }); t.setSelectionRange(at.a, at.b); }
+  }
+  return there;
+}
+// A card that answers itself waits while something is being written on it.
+function ownTold(row) {
+  const box = row.closest('.needc');
+  if (box && box.querySelector('.qt')) window.browser.invoke('ask-writing', { id: box.dataset.nt, on: ownHas(row.dataset.own), at: 'needs' }).catch(() => {});
+}
+const ownNow = (key) => { for (const row of document.querySelectorAll(`.qown[data-own="${CSS.escape(key)}"]`)) { ownDraw(row); ownTold(row); } };
+async function ownAdd(key, list) {
+  const o = ownKeep(key);
+  for (const f of Array.from(list || [])) {
+    if (o.files.length + o.wait >= 20) { toast('Up to 20 files a message.'); break; }
+    const where = window.browser.pathOf ? window.browser.pathOf(f) : '';
+    if (!where && f.size > 50 * 1024 * 1024) { toast(`${f.name} is over 50 MB.`); continue; }
+    o.wait++; ownNow(key);
+    try { o.files.push(await call('attach-add', where ? { path: where } : { name: f.name || 'Pasted', type: f.type, data: new Uint8Array(await f.arrayBuffer()) })); } catch (e) { /* call() said why */ } finally { o.wait--; ownNow(key); }
+  }
+}
+async function ownPick(row) {
+  const key = row.dataset.own, got = await call('attach-pick').catch(() => []), o = ownKeep(key);
+  for (const f of got || []) { if (f.error) toast(f.error); else if (o.files.length < 20) o.files.push(f); }
+  ownNow(key);
+  const t = document.querySelector(`.qown[data-own="${CSS.escape(key)}"] .otx`);
+  if (t) t.focus();
+}
+// Sent from the row: its words, with what's ticked. (sendQ: the card on the agent's own page, task.js.)
+function ownSend(row) { const box = row.closest('.ask'); if (box.matches('.needc')) needDo(box, 'own'); else sendQ(); }
+document.addEventListener('input', (e) => {
+  if (!e.target.matches('.otx')) return;
+  const row = e.target.closest('.qown');
+  ownKeep(row.dataset.own).text = e.target.value;
+  ownDraw(row); ownTold(row);
+});
+document.addEventListener('keydown', (e) => {
+  if (!e.target.matches || !e.target.matches('.otx') || e.isComposing) return;
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.stopImmediatePropagation(); ownSend(e.target.closest('.qown')); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); e.target.blur(); } // (out of the row; the question stays)
+});
+document.addEventListener('click', (e) => {
+  const row = e.target.closest('.qown');
+  if (!row) return;
+  e.stopImmediatePropagation();
+  const x = e.target.closest('[data-unown]');
+  if (x) { ownKeep(row.dataset.own).files.splice(Number(x.dataset.unown), 1); ownNow(row.dataset.own); } else if (e.target.closest('.opl')) ownPick(row);
+  else if (e.target.closest('.osd')) ownSend(row); else row.querySelector('.otx').focus();
+});
+// Files dropped on the card, or pasted in its row, go with that answer. (Elsewhere on the page: the message box.)
+const ownDrop = (e) => { const row = ownIn(e.target.closest && e.target.closest('.ask.qcard')); return row && e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files') ? row : null; };
+const ownLit = (row) => { for (const x of document.querySelectorAll('.qown.drop')) if (x !== row) x.classList.remove('drop'); if (row) row.classList.add('drop'); };
+document.addEventListener('dragover', (e) => { const row = ownDrop(e); ownLit(row); if (row) { e.preventDefault(); e.stopImmediatePropagation(); e.dataTransfer.dropEffect = 'copy'; document.body.classList.remove('dropping'); } });
+document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) ownLit(null); });
+document.addEventListener('drop', (e) => { const row = ownDrop(e); ownLit(null); if (row) { e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); ownAdd(row.dataset.own, e.dataTransfer.files); row.querySelector('.otx').focus(); } });
+document.addEventListener('paste', (e) => {
+  const files = e.target.matches && e.target.matches('.otx') && e.clipboardData ? Array.from(e.clipboardData.files || []) : [];
+  if (files.length) { e.preventDefault(); e.stopImmediatePropagation(); ownAdd(e.target.closest('.qown').dataset.own, files); }
+});
 const NPIC = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><circle cx="6" cy="6.3" r="1.2"/><path d="M2.5 12l3.8-3.6 2.7 2.4 2-1.8 2.5 2.4"/></svg>';
 const NFILE = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M4 2h5l3 3v9H4z"/><path d="M9 2v3h3"/></svg>';
 function askAbout(c) {
@@ -95,10 +185,10 @@ function needCard(c, o) {
   const box = (cls, inner, tag) => `<${tag || 'div'} class="ask needc${cls ? ' ' + cls : ''}" role="group" aria-label="${esc(c.title)}" data-nt="${esc(c.task)}" data-nq="${esc(c.q)}" data-nk="${esc(c.k)}">${inner}</${tag || 'div'}>`;
   if (o.said) return box('', `${q}<div class="answered" role="status">${NTICK}<span>${esc(o.said)}</span></div>`);
   if (c.k === 'question') {
-    const on = NC.on.get(needKey(c)) || new Set();
+    const on = NC.on.get(needKey(c)) || new Set(), own = ownRow(c, needKey(c)), rows = !withPics(c) && c.options.length;
     return box(`qcard${withPics(c) ? ' withpics' : ''}`, `<button type="button" class="askx" data-nd="skip" aria-label="Skip" data-tip="Skip: let the agent decide">${NX}</button>${q}${askAbout(c)}`
-      + (withPics(c) ? askPics(c, 'data-ni', false, on) : c.options.length ? askRows(c, 'data-ni', false, on, c.auto && `<span class="qt" data-until="${c.auto.until || 0}">${c.auto.until ? '' : `waits for ${esc(c.auto.waits)}`}</span>`) : '')
-      + (c.multi ? `<div class="opts">${btn('done', 'Done', 'primary')}</div>` : c.options.length ? '' : `<div class="needown"><input class="ui-field" name="own" placeholder="Your answer" autocomplete="off">${btn('own', 'Send', 'primary')}</div>`), 'form');
+      + (withPics(c) ? askPics(c, 'data-ni', false, on) : rows ? askRows(c, 'data-ni', false, on, c.auto && `<span class="qt" data-until="${c.auto.until || 0}">${c.auto.until ? '' : `waits for ${esc(c.auto.waits)}`}</span>`, own) : '') + (rows ? '' : own)
+      + (c.multi ? `<div class="opts">${btn('done', 'Done', 'primary')}</div>` : ''));
   }
   if (c.k === 'approve') return box(c.risky ? 'risky' : '', `${q}${detail}${askAbout(c)}<div class="opts">${c.opts.map((x, i) => btn(x.v, x.label, i ? '' : `primary${c.risky ? ' danger' : ''}`)).join('')}</div>`);
   if (c.k === 'key') return box('', `${q}${detail}<div class="keyfields">${c.fields.map((f) => `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`).join('')}</div>`
@@ -130,18 +220,19 @@ function needDo(box, v, i) {
       return;
     }
     if (v !== 'skip') {
-      const own = String(values.own || '').trim(), picked = i !== undefined ? [labels[i]] : [...on].sort((x, y) => x - y).map((n) => labels[n]);
-      if (!picked.length && !own) { const f = box.querySelector('[name="own"]'); if (f) f.focus(); return; }
-      a = { choice: 'answer', picked, text: own };
+      const o = ownOf(key), own = o.text.trim(), picked = i !== undefined ? [labels[i]] : [...on].sort((x, y) => x - y).map((n) => labels[n]);
+      if (o.wait) { toast('Still adding files.'); return; }
+      if (!picked.length && !own && !o.files.length) { const f = box.querySelector('.otx'); if (f) f.focus(); return; }
+      a = { choice: 'answer', picked, text: own, files: o.files.map((f) => f.path) };
     }
   } else if (k === 'key') { cmd = 'task-key'; a.values = v === 'save' ? values : {}; }
   else if (k === 'pay') { cmd = 'task-pay'; a.values = v === 'pay' ? values : {}; }
   else if (k === 'signin') cmd = 'task-signin';
-  const bs = [...box.querySelectorAll('button')];
+  const bs = [...box.querySelectorAll('button, .otx')];
   for (const b of bs) b.disabled = true;
   // (Still there after a moment, as a sign-in's is: it can be used again.)
   setTimeout(() => { for (const b of bs) b.disabled = false; }, 2500);
-  window.browser.invoke(cmd, Object.assign({ id, q }, a)).catch((e) => toast(String((e && e.message) || e)));
+  window.browser.invoke(cmd, Object.assign({ id, q }, a)).then(() => { OWN.delete(key); }).catch((e) => toast(String((e && e.message) || e)));
 }
 document.addEventListener('click', (e) => {
   const box = e.target.closest('.needc'), b = box && e.target.closest('[data-nd], [data-ni]');
@@ -153,7 +244,7 @@ document.addEventListener('submit', (e) => {
   const box = e.target.closest('.needc');
   if (!box) return;
   e.preventDefault(); e.stopImmediatePropagation();
-  const b = box.querySelector('.opts .primary, [data-nd="own"]');
+  const b = box.querySelector('.opts .primary');
   if (b && !b.disabled) needDo(box, b.dataset.nd);
 });
 // One that answers itself (Update Pylon): the seconds left.

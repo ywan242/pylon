@@ -657,7 +657,8 @@ Only pages of your own workspace. Pages Pylon can't show you are listed without 
 
   pyl ask "<question>" --option "<answer>" --option "<answer>" […]
                                              two to four likely answers, the one you'd pick first;
-                                             the user can always type their own instead. An answer
+                                             the card has a line to type their own on, so none like
+                                             "Change something" or "Something else". An answer
                                              can carry a note after |: --option "staging|safe to try"
       --option "<answer>|<note>|<picture>"   what they choose between can be seen: a picture for every
                                              answer (a path to its file), shown on the card. For a

@@ -480,18 +480,49 @@ const opsHtml = (c, id, on, attr, wait) => `<div class="ops">${c.options.map((o,
   const k = cardPic(id, c.q, i, 'answer');
   return `<div class="op fop${sel ? ' on' : ''}"><button class="fpc" data-csee="${k}" data-name="${esc(o.label)}" data-cpic="${k}" aria-label="Show ${esc(o.label)} large"></button><button class="fw" ${press}>${t}</button></div>`;
 }).join('')}</div>`;
+// In your own words, on the card itself. Kept like the message box's: words with the drafts, files beside them,
+// under the question's own key. They go with an answer that's tapped. (c.own: a Mac that takes them so.)
+const ownKey = (q) => `q:${q}`, ownHas = (q) => !!((S.drafts[ownKey(q)] || '').trim() || (S.files[ownKey(q)] || []).length);
+const ownPics = (q) => (S.files[ownKey(q)] || []).map((f, i) => `<div>${f.url ? `<img src="${esc(f.url)}" alt="">` : `<span>${esc(f.name)}</span>`}<button class="rm" data-orm="${i}" aria-label="Remove ${esc(f.name)}"><i>${I.x(14)}</i></button></div>`).join('');
+function ownHtml(c, wait) {
+  if (!c.own) return '';
+  const hint = c.options.length ? 'Or reply in your own words' : 'Your answer', l = ownPics(c.q);
+  return `<div class="pown" data-own="${esc(c.q)}"><div class="pics"${l ? '' : ' hidden'}>${l}</div><div class="pln"><textarea class="ptx" rows="1" placeholder="${hint}" aria-label="${hint}" enterkeyhint="enter" ${wait || ''}>${esc(S.drafts[ownKey(c.q)] || '')}</textarea><button class="ib" data-oadd aria-label="Add a photo or file" ${wait || ''}>${I.plus}</button><button class="snd" data-osend aria-label="Send"${ownHas(c.q) ? '' : ' hidden'} ${wait || ''}><span>${I.send}</span></button></div></div>`;
+}
+const ownGrow = (t) => { t.style.height = '44px'; if (t.value) t.style.height = `${Math.min(160, Math.max(44, t.scrollHeight))}px`; };
+function ownDraw(q) { for (const b of app.querySelectorAll(`.pown[data-own="${CSS.escape(q)}"]`)) { const l = ownPics(q), x = b.querySelector('.pics'); x.innerHTML = l; x.hidden = !l; b.querySelector('.snd').hidden = !ownHas(q); ownGrow(b.querySelector('textarea')); } }
+// Words, files and what was picked, as one message: it waits like any other while the Mac is away.
+function ownSend(id, q, picked) {
+  const k = ownKey(q), files = S.files[k] || [], m = { mid: rand(9), id, own: true, picked, text: (S.drafts[k] || '').trim(), files: files.map(({ name: n, type, data }) => ({ name: n, type, data })), q, at: Date.now() };
+  for (const f of files) if (f.url) URL.revokeObjectURL(f.url);
+  delete S.files[k]; delete S.drafts[k]; saveDrafts();
+  NEAR.delete(q);
+  S.out.push(m); db('readwrite', (st) => st.put(m)).then((x) => { m.safe = x === m.mid; });
+  const here = S.page === 'talk' && S.talk && S.talk.id === id;
+  if (here && S.talk.card && S.talk.card.q === q) { S.busy = q; drawCard(); setTimeout(() => { if (S.busy === q) { S.busy = ''; drawCard(); } }, 1500); } else ownDraw(q);
+  if (here) { S.end = true; drawTail(); }
+  pump();
+}
 const NEAR = new Map(); // the question → what's ticked, in one with several to pick
 function needHtml(x) {
   const c = x.card, on = NEAR.get(x.card && x.card.q) || new Set();
   if (!c) return `<div class="did said">${I.tick(16)}<span><b>${esc(x.who)}</b> · ${esc(x.said)}</span></div>`;
   let h = `<div class="ask near" data-q="${esc(c.q)}"><div class="in"><div class="q"><span>${esc(x.who)} · </span>${c.risky ? '<i>Risky</i><span> · </span>' : ''}${esc(c.title)}</div>${c.detail && c.k !== 'mac' ? `<div class="d${c.mono ? ' mono' : ''}">${esc(c.detail)}</div>` : ''}`;
   h += aboutHtml(c, x.id);
-  if (c.k === 'question') h += opsHtml(c, x.id, on, 'data-near');
+  if (c.k === 'question') h += opsHtml(c, x.id, on, 'data-near') + ownHtml(c);
   h += '</div>';
   if (c.k === 'approve') h += `<div class="bs"><button class="bt soft" data-near="deny">${esc(c.no)}</button><button class="bt p${c.risky ? ' risk' : ''}" data-near="allow">${esc(c.yes)}</button></div>`;
   else if (c.k === 'question' && c.multi) h += '<div class="bs"><button class="bt p" data-near="send">Send</button></div>';
-  else if (c.k !== 'question' || !c.options.length) h += `<div class="bs"><button class="bt p" data-visit="${esc(x.id)}">Open</button></div>`;
+  else if (c.k !== 'question' || (!c.options.length && !c.own)) h += `<div class="bs"><button class="bt p" data-visit="${esc(x.id)}">Open</button></div>`;
   return h + '</div>';
+}
+// The row's own arrow: whose card it's on, and what's ticked there.
+function ownGo(b) {
+  const q = b.dataset.own;
+  if (!ownHas(q)) return;
+  if (!b.closest('.near')) { const c = S.talk.card; if (c && c.q === q) ownSend(S.talk.id, q, [...S.picked].sort((m, n) => m - n).map((n) => c.options[n].label)); return; }
+  const li = b.closest('.list-in'), x = li ? S.talk.items.find((y) => y.k === li.dataset.k) : (voice.V.call || {}).card, c = x && x.card;
+  if (c) ownSend(x.id, q, [...(NEAR.get(q) || [])].sort((m, n) => m - n).map((n) => c.options[n].label));
 }
 const nearHeld = steady('.near', (x) => x.dataset.q);
 async function nearDo(b) {
@@ -501,8 +532,9 @@ async function nearDo(b) {
   let a = { choice: v };
   if (c.k === 'question') {
     if (c.multi && v !== 'send') { if (on.has(i)) on.delete(i); else on.add(i); NEAR.set(c.q, on); b.closest('.op').classList.toggle('on', on.has(i)); b.setAttribute('aria-pressed', on.has(i)); return; }
-    if (c.multi && !on.size) { drop('Pick at least one.'); return; }
+    if (c.multi && !on.size && !ownHas(c.q)) { drop('Pick at least one.'); return; }
     a = { choice: 'answer', picked: c.multi ? [...on].sort((p, q) => p - q).map((n) => c.options[n].label) : [c.options[i].label] };
+    if (ownHas(c.q)) { ownSend(x.id, c.q, a.picked); return; }
   }
   if (!S.up) { drop(`Not connected to ${mac()}. Your answer wasn’t sent.`); return; }
   const bs = [...b.closest('.ask').querySelectorAll('button')];
@@ -572,7 +604,7 @@ function drawTail() {
   if (t.site) h += '<div id="sitehere"></div>';
   if (t.error) h += `<div class="meta bad">${esc(gist(t.error).first)}</div>`;
   for (const m of t.queue) h += `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>${m.text ? `<div class="you">${m.who ? `<small>${esc(m.who)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}<div class="meta r1">Goes when this step is done<button data-now="${esc(m.id)}">Send now</button></div>`;
-  for (const m of mine) h += `${m.files.length ? `<div class="yf">${m.files.map((f) => `<span class="fl">${I.file}<span>${esc(f.name)}</span></span>`).join('')}</div>` : ''}${m.text ? `<div class="you">${esc(m.text)}</div>` : ''}${S.up ? '' : `<div class="meta r1">Goes when ${esc(mac())} is back</div>`}`;
+  for (const m of mine) { const said = [...(m.picked || []), m.text].filter(Boolean).join('\n'); h += `${m.files.length ? `<div class="yf">${m.files.map((f) => `<span class="fl">${I.file}<span>${esc(f.name)}</span></span>`).join('')}</div>` : ''}${said ? `<div class="you">${esc(said)}</div>` : ''}${S.up ? '' : `<div class="meta r1">Goes when ${esc(mac())} is back</div>`}`; }
   if (t.status === 'stopped') h += `<div class="meta">${t.cut ? 'Stopped when Pylon restarted.' : 'Stopped.'}</div>`;
   $('#tail').innerHTML = h;
   // The website's card stays the one it was: its picture doesn't blink with every step.
@@ -669,7 +701,7 @@ function drawCard() {
     const cmd = c.k === 'run' || c.run, who = cmd ? '' : `<span>${esc(S.talk.name)} · </span>${c.risky ? '<i>Risky</i><span> · </span>' : ''}`, wait = S.busy === c.q ? 'disabled' : '';
     let h = `<div class="ask"><div class="in"><div class="q">${who}${esc(c.title)}</div>${c.detail ? `<div class="d${c.mono ? ' mono' : ''}">${esc(c.detail)}</div>` : ''}`;
     if (!S.done) h += aboutHtml(c, S.talk.id);
-    if (c.k === 'question' && !S.done) h += opsHtml(c, S.talk.id, S.picked, 'data-op', wait);
+    if (c.k === 'question' && !S.done) h += opsHtml(c, S.talk.id, S.picked, 'data-op', wait) + ownHtml(c, wait);
     h += '</div>';
     if (S.done) h += `<div class="done">${I.tick()}Answered on ${esc(S.done.by)}</div>`;
     else if (c.k === 'approve') h += `<div class="bs"><button class="bt soft" data-say="deny" ${wait}>${esc(c.no)}</button><button class="bt p${c.risky ? ' risk' : ''}" data-say="allow" ${wait}>${esc(c.yes)}</button></div>`;
@@ -679,9 +711,12 @@ function drawCard() {
     else if (c.k === 'page') h += `<div class="bs"><button class="bt soft" data-do="pagenot" ${wait}>${esc(c.no)}</button><button class="bt p" data-do="site">Open the page</button></div>`;
     else if (c.multi) h += `<div class="bs"><button class="bt p" data-do="picked" ${wait}>Send</button></div>`;
     const had = c.k === 'code' && $('#otp'), v = had ? had.value : '', here = had && document.activeElement === had;
+    const t0 = document.activeElement, mine = t0 && t0.matches('.pown textarea') && box.contains(t0) && t0.closest('.pown').dataset.own === c.q && [t0.selectionStart, t0.selectionEnd];
     box.innerHTML = h + '</div>';
     fillPics(); voiceTick();
     if (c.k === 'code' && !S.done) { $('#otp').value = v; otp(); if (here) $('#otp').focus(); }
+    const t1 = box.querySelector('.pown textarea');
+    if (t1 && mine && !t1.disabled) { t1.focus({ preventScroll: true }); t1.setSelectionRange(...mine); }
   }
   drawSend();
 }
@@ -715,14 +750,14 @@ const draft = () => $('#text').value;
 function grow() { const t = $('#text'); t.style.height = '44px'; t.style.height = `${Math.min(160, Math.max(44, t.scrollHeight))}px`; }
 function drawSend() {
   if (S.page !== 'talk' || !S.talk) return;
-  const t = S.talk, c = t.card, has = !!(draft().trim() || (S.files[t.id] || []).length), stop = !has && t.status === 'running' && t.working, b = $('.snd');
-  $('#text').placeholder = c && c.k !== 'run' && !c.run && !(c.left && c.k !== 'question') ? (c.k === 'question' ? 'Or reply in your own words' : 'Or tell it what to do instead') : t.stops ? 'A message stops what’s running' : t.status === 'running' ? 'Add a message' : `Message ${t.name}`;
+  const t = S.talk, c = t.card, has = !!(draft().trim() || (S.files[t.id] || []).length), stop = !has && t.status === 'running' && t.working, b = $('.box .snd');
+  $('#text').placeholder = c && c.k !== 'run' && !c.run && !(c.left && c.k !== 'question') ? (c.k === 'question' && !c.own ? 'Or reply in your own words' : c.k === 'question' ? `Message ${t.name}` : 'Or tell it what to do instead') : t.stops ? 'A message stops what’s running' : t.status === 'running' ? 'Add a message' : `Message ${t.name}`;
   if (b.dataset.do !== (stop ? 'stop' : 'send')) { b.dataset.do = stop ? 'stop' : 'send'; b.setAttribute('aria-label', stop ? 'Stop' : 'Send'); b.firstElementChild.innerHTML = stop ? I.stop : I.send; }
   b.classList.toggle('o', !has && !stop);
   $('.mc').hidden = has || voice.V.state !== 'off' || !!voice.V.why; // (its card has a button of its own)
 }
 function drawPics() {
-  const l = S.files[S.talk.id] || [], box = $('.pics');
+  const l = S.files[S.talk.id] || [], box = $('.box .pics');
   box.hidden = !l.length;
   box.innerHTML = l.map((f, i) => `<div>${f.url ? `<img src="${esc(f.url)}" alt="">` : `<span>${esc(f.name)}</span>`}<button class="rm" data-rm="${i}" aria-label="Remove ${esc(f.name)}"><i>${I.x(14)}</i></button></div>`).join('');
   drawSend();
@@ -741,9 +776,10 @@ async function shrink(f) {
     return b ? new File([b], f.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : f;
   } catch (e) { return f; }
 }
+let adds = ''; // the question whose card files are picked for; '': the message box
 const FILES = 20; // in one message: what the Mac takes
-async function attach(list) {
-  const id = S.talk.id, room = FILES - (S.files[id] || []).length;
+async function attach(list, own) {
+  const id = own ? ownKey(own) : S.talk.id, room = FILES - (S.files[id] || []).length;
   if (list.length > room) { drop(`Up to ${FILES} files in one message.`); list = list.slice(0, Math.max(0, room)); }
   for (const f0 of list) {
     const f = await shrink(f0);
@@ -754,7 +790,7 @@ async function attach(list) {
     if ((S.files[id] || []).length >= FILES) { drop(`Up to ${FILES} files in one message.`); break; }
     (S.files[id] = S.files[id] || []).push({ name: f.name || 'Photo.jpg', type: f.type, data, url: /^image\//.test(f.type) ? URL.createObjectURL(f) : '' });
   }
-  if (S.page === 'talk' && S.talk && S.talk.id === id) drawPics();
+  if (own) ownDraw(own); else if (S.page === 'talk' && S.talk && S.talk.id === id) drawPics();
 }
 const saveDrafts = () => keep('pylon-drafts', S.drafts);
 function send() {
@@ -784,7 +820,7 @@ async function pump() {
             const id = rand(6); ids.push(id);
             for (let i = 0; i === 0 || i < f.data.byteLength; i += PIECE) await call('file', { f: id, first: !i, last: i + PIECE >= f.data.byteLength, name: f.name, type: f.type, d: b64(f.data.slice(i, i + PIECE)) });
           }
-          const r = await call('say', { id: m.id, mid: m.mid, text: m.text, q: m.q, files: ids });
+          const r = await call('say', { id: m.id, mid: m.mid, text: m.text, q: m.q, files: ids, ...(m.own ? { picked: m.picked, own: true } : {}) });
           if (!r || !r.files) break;
           if (again) throw new Error('Those files didn’t arrive. Send it again.');
         }
@@ -794,9 +830,10 @@ async function pump() {
         end = true;
         drop(e.message);
         // Back in the box, words and files: nothing written is lost.
-        S.drafts[m.id] = [m.text, S.drafts[m.id]].filter(Boolean).join('\n'); saveDrafts();
-        S.files[m.id] = m.files.map((f) => Object.assign({ url: /^image\//.test(f.type) ? URL.createObjectURL(new Blob([f.data], { type: f.type })) : '' }, f)).concat(S.files[m.id] || []);
-        if (S.page === 'talk' && S.talk && S.talk.id === m.id) { $('#text').value = S.drafts[m.id]; grow(); drawPics(); }
+        const box = m.own ? ownKey(m.q) : m.id;
+        S.drafts[box] = [m.text, S.drafts[box]].filter(Boolean).join('\n'); saveDrafts();
+        S.files[box] = m.files.map((f) => Object.assign({ url: /^image\//.test(f.type) ? URL.createObjectURL(new Blob([f.data], { type: f.type })) : '' }, f)).concat(S.files[box] || []);
+        if (m.own) { for (const t of app.querySelectorAll(`.pown[data-own="${CSS.escape(m.q)}"] textarea`)) t.value = S.drafts[box]; ownDraw(m.q); } else if (S.page === 'talk' && S.talk && S.talk.id === m.id) { $('#text').value = S.drafts[m.id]; grow(); drawPics(); }
         S.out = S.out.filter((x) => x !== m);
       }
       if (end) { m.gone = true; await db('readwrite', (s) => s.delete(m.mid)); setTimeout(() => { if (S.out.includes(m)) { S.out = S.out.filter((x) => x !== m); drawTail(); } }, 1500); }
@@ -817,6 +854,7 @@ function pic(key, big) {
   return S.pics.get(k);
 }
 function fillPics() {
+  for (const t of app.querySelectorAll('.pown textarea:not([data-on])')) { t.dataset.on = '1'; ownGrow(t); }
   for (const b of app.querySelectorAll('[data-cpic]:not([data-on])')) {
     b.dataset.on = '1';
     const k = `card:${b.dataset.cpic}`, [id, q, n, what] = b.dataset.cpic.split('|');
@@ -1208,7 +1246,7 @@ const DO = {
   pjadd: () => { picking = Date.now(); $('#pfile').click(); }, pjnew: newPjAgent,
   back: () => history.back(), doing: running, mac: () => sheet(), sheetoff: closeSheet, sure: () => sheet(true),
   disconnect: async () => { closeSheet(); if (!S.up) { drop(`Not connected. Disconnect it on ${mac()}, in Settings, Devices.`); return; } try { await call('off', {}); } catch (e) { /* it's gone there */ } off(); },
-  earlier: () => { S.end = false; S.want += MORE; look(); }, renew: () => { if (newer && !busyNow()) renew(); else drawNew(); }, attach: () => { picking = Date.now(); $('#file').click(); }, send, bigoff: closeBig, open: openFile, site: () => { history.pushState({ talk: at(), see: { site: true } }, '', location.href); moved(); }, siteback: () => handBack(true), siteback1: () => handBack(false), sitetype: siteType, code: sendOtp, pagenot: () => answer('page', { does: 'back', not: true }), rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
+  earlier: () => { S.end = false; S.want += MORE; look(); }, renew: () => { if (newer && !busyNow()) renew(); else drawNew(); }, attach: () => { adds = ''; picking = Date.now(); $('#file').click(); }, send, bigoff: closeBig, open: openFile, site: () => { history.pushState({ talk: at(), see: { site: true } }, '', location.href); moved(); }, siteback: () => handBack(true), siteback1: () => handBack(false), sitetype: siteType, code: sendOtp, pagenot: () => answer('page', { does: 'back', not: true }), rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
   stop: () => call('stop', { id: S.talk.id }).catch((e) => drop(e.message)),
   voice: () => {
     if (voice.V.state !== 'off') { voice.stop(); return; }
@@ -1216,7 +1254,7 @@ const DO = {
     if (document.activeElement) document.activeElement.blur();
     heard.stop();
     voice.start(S.page === 'talk' && S.talk ? { id: S.talk.id, name: S.talk.name } : null);
-  }, take: () => voice.take(), voicex: () => voice.close(), decline: () => answer('decline', {}), picked: () => { const o = S.talk.card.options; if (!S.picked.size) { drop('Pick at least one, or reply in your own words.'); return; } answer('answer', { choice: 'answer', picked: [...S.picked].sort((a, b) => a - b).map((i) => o[i].label) }); },
+  }, take: () => voice.take(), voicex: () => voice.close(), decline: () => answer('decline', {}), picked: () => { const o = S.talk.card.options; if (ownHas(S.talk.card.q)) { ownSend(S.talk.id, S.talk.card.q, [...S.picked].sort((p, q) => p - q).map((i) => o[i].label)); return; } if (!S.picked.size) { drop('Pick at least one, or reply in your own words.'); return; } answer('answer', { choice: 'answer', picked: [...S.picked].sort((a, b) => a - b).map((i) => o[i].label) }); },
 };
 app.addEventListener('click', (e) => {
   const q = (s) => e.target.closest(s);
@@ -1245,6 +1283,7 @@ app.addEventListener('click', (e) => {
   if ((b = q('[data-say]'))) { answer('answer', { choice: b.dataset.say }); return; }
   if ((b = q('[data-op]'))) {
     const i = Number(b.dataset.op), c = S.talk.card;
+    if (!c.multi && ownHas(c.q)) { ownSend(S.talk.id, c.q, [c.options[i].label]); return; }
     if (!c.multi) { answer('answer', { choice: 'answer', picked: [c.options[i].label] }); return; }
     if (S.picked.has(i)) S.picked.delete(i); else S.picked.add(i);
     b.closest('.op').classList.toggle('on'); b.setAttribute('aria-pressed', S.picked.has(i));
@@ -1252,6 +1291,11 @@ app.addEventListener('click', (e) => {
   }
   if ((b = q('[data-open]'))) { const k = b.dataset.open; if (S.open.has(k)) S.open.delete(k); else S.open.add(k); S.end = false; const g = b.closest('.list-in'), x = S.talk.items.find((y) => y.k === k); g.replaceWith(group(x)); fillPics(); return; }
   if ((b = q('[data-now]'))) { b.disabled = true; call('now', { id: S.talk.id, qid: b.dataset.now }).catch((err) => drop(err.message)); return; }
+  if ((b = q('.pown'))) {
+    const o = b.dataset.own, x = q('[data-orm]');
+    if (x) { const [f] = (S.files[ownKey(o)] || []).splice(Number(x.dataset.orm), 1); if (f && f.url) URL.revokeObjectURL(f.url); ownDraw(o); } else if (q('[data-oadd]')) { adds = o; picking = Date.now(); $('#file').click(); } else if (q('[data-osend]')) ownGo(b); else b.querySelector('textarea').focus();
+    return;
+  }
   if ((b = q('[data-rm]'))) { const [f] = S.files[S.talk.id].splice(Number(b.dataset.rm), 1); if (f && f.url) URL.revokeObjectURL(f.url); drawPics(); return; }
   if ((b = q('[data-csee]'))) { const [id, c, n, what] = b.dataset.csee.split('|'); see(`${c}:${n}:${what}`, b.dataset.name, '', id); return; }
   if ((b = q('[data-see]'))) { see(b.dataset.see, b.dataset.name || (b.querySelector('b') || b.querySelector('span')).textContent); return; }
@@ -1265,11 +1309,12 @@ app.addEventListener('click', (e) => {
 app.addEventListener('input', (e) => {
   if (e.target.id === 'code') { const v = typed(); e.target.value = v; boxes(); $('.err').hidden = true; if (v.length === 8) { e.target.blur(); sendCode(v); } }
   if (e.target.id === 'otp') { const c = S.talk.card, v = otp(); if (c.n && v.length === c.n) sendOtp(); }
+  if (e.target.matches('.pown textarea')) { const o = e.target.closest('.pown').dataset.own, v = e.target.value; if (v) S.drafts[ownKey(o)] = v; else delete S.drafts[ownKey(o)]; saveDrafts(); ownGrow(e.target); e.target.closest('.pown').querySelector('.snd').hidden = !ownHas(o); }
   if (e.target.id === 'text') { const v = e.target.value; if (v) S.drafts[S.talk.id] = v; else delete S.drafts[S.talk.id]; saveDrafts(); grow(); drawSend(); }
 });
 app.addEventListener('keydown', (e) => { if (e.target.id === 'otp' && e.key === 'Enter') { e.preventDefault(); sendOtp(); } if (e.target.id === 'field' && e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); siteType(); } });
 app.addEventListener('submit', (e) => { e.preventDefault(); if (e.target.className === 'pjnew') makePjAgent(); });
-app.addEventListener('change', (e) => { if (e.target.id === 'pfile') { const l = [...e.target.files]; e.target.value = ''; picking = 0; addPjFiles(l); return; } if (e.target.id === 'file') { const l = [...e.target.files]; e.target.value = ''; adding++; picking = 0; attach(l).finally(() => { adding--; }); } });
+app.addEventListener('change', (e) => { if (e.target.id === 'pfile') { const l = [...e.target.files]; e.target.value = ''; picking = 0; addPjFiles(l); return; } if (e.target.id === 'file') { const l = [...e.target.files]; e.target.value = ''; adding++; picking = 0; attach(l, adds).finally(() => { adding--; }); } });
 
 /* ---------- The phone itself ---------- */
 // The keyboard covers the page instead of making it smaller: the page gets as high as what's left.

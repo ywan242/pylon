@@ -141,7 +141,7 @@ function renderQuestion(body) {
   other.className = 'qother';
   const i = document.createElement('input');
   i.id = 'qOther';
-  i.placeholder = (p.options || []).length ? 'Other answer' : 'Your answer';
+  i.placeholder = (p.options || []).length ? 'Or reply in your own words' : 'Your answer';
   i.autocomplete = 'off';
   other.appendChild(i);
   other.onsubmit = (e) => { e.preventDefault(); if (i.value.trim()) submitQ(i.value.trim()); else if (p.multi && Q.on.size) submitQ(); };

@@ -718,15 +718,16 @@ function renderDock(t, cur, busy, working, w, signPage) {
   // Who asks: a muted prefix to the question ("Claude Code · "), never a header of its own.
   const from = (who, risky) => (who || risky ? `<span class="askfrom">${who ? esc(String(who).replace(/\s+(asks|wants to)\b/i, '')) + ' · ' : ''}${risky ? '<b>Risky</b> · ' : ''}</span>` : '');
   // The agent's question (pyl ask): a card above the box, its answers as rows. Click or press a
-  // number; with several to pick, numbers tick and Done sends. Writing in the box instead answers
-  // in your own words.
-  let qhtml = '';
+  // number; with several to pick, numbers tick and Done sends. Its last row takes your own words
+  // (needs.js), and so does the box.
+  let qhtml = '', fresh = false; // fresh: one with nothing to pick has just come, ready to type in
   if (qq) {
-    if (T.qFor !== qq.id) { T.qFor = qq.id; T.q = { sel: 0, on: new Set(), q: qq }; }
+    if (T.qFor !== qq.id) { T.qFor = qq.id; T.q = { sel: 0, on: new Set(), q: qq }; fresh = !qq.options.length; }
+    const own = ownRow(qq, `${T.id} ${qq.id}`);
     qhtml = `<div class="ask qcard${withPics(qq) ? ' withpics' : ''}" role="dialog" aria-label="${esc(qq.ask)}" data-qid="${esc(qq.id)}">`
       + `<button class="askx" data-q="skip" aria-label="Skip" data-tip="Skip: let the agent decide (esc)">${ICONS.x}</button>`
       + `<div class="askq">${from(qq.from)}${esc(qq.ask)}</div>${askAbout(qq)}`
-      + (withPics(qq) ? askPics(qq, 'data-qi', true, T.q && T.q.on) : qq.options.length ? askRows(qq, 'data-qi', true, T.q && T.q.on) : '')
+      + (withPics(qq) ? askPics(qq, 'data-qi', true, T.q && T.q.on) : qq.options.length ? askRows(qq, 'data-qi', true, T.q && T.q.on, '', own) : '') + (withPics(qq) || !qq.options.length ? own : '')
       + (qq.multi ? '<div class="opts"><button class="ui-button primary" data-q="submit">Done</button></div>' : '')
       + '</div>';
   }
@@ -806,12 +807,12 @@ function renderDock(t, cur, busy, working, w, signPage) {
   T.waitCard = qq ? '' : q ? (q.left ? '' : 'approve') : t.key ? (t.key.left ? '' : 'key') : t.pay ? (t.pay.left ? '' : 'pay') : t.signin ? 'signin' : ''; // (one whose command has gone stays when they write)
   {
     const keep = $('replyText') ? $('replyText').value : '';
-    const focused = document.activeElement && document.activeElement.id === 'replyText';
+    const focused = document.activeElement && document.activeElement.id === 'replyText', idle = !document.activeElement || document.activeElement === document.body || (focused && !keep);
     // Replying to a change: the box says which; it goes to that change, even while the task works.
     const rt = T.replyTo && (t.changes || []).find((c) => ckey(c) === T.replyTo.key);
     if (T.replyTo && !rt) T.replyTo = null;
     if (rt || qq) busy = false;
-    const hint = rt ? `Reply about change ${rt.n}` : qq ? 'Or reply in your own words' : T.waitCard ? 'Or tell it what to do instead' : T.saidNo && !busy ? 'Tell it what to do instead' : busy && t.left && t.left.stops ? 'A message stops what’s running' : busy ? 'Add a message. It goes when this step is done' : working ? 'Reply' : t.kind === 'agent' ? `Message ${t.name}` : 'Ask a follow-up';
+    const hint = rt ? `Reply about change ${rt.n}` : qq ? (t.kind === 'agent' ? `Message ${t.name}` : 'Reply') : T.waitCard ? 'Or tell it what to do instead' : T.saidNo && !busy ? 'Tell it what to do instead' : busy && t.left && t.left.stops ? 'A message stops what’s running' : busy ? 'Add a message. It goes when this step is done' : working ? 'Reply' : t.kind === 'agent' ? `Message ${t.name}` : 'Ask a follow-up';
     // The card and the chip each have a place of their own, so the box stays put as they come and go.
     // Its AI has trouble (signed out, its limit…): one quiet line says so, with what helps.
     const ai = t.ai, aiAct = ai && ai.act ? `<button type="button" class="ailink" data-act="ai" data-ai="${esc(ai.act === 'Sign in' || ai.act === 'Install' ? 'settings' : 'try')}">${esc(ai.act)}</button>` : '';
@@ -826,6 +827,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     if (T.ghost && T.suggested !== t.id + '|' + t.next) { T.suggested = t.id + '|' + t.next; r.focus(); }
     if (focused || (T.saidNo && !busy && T.focusReply)) { r.focus(); T.focusReply = false; }
     sendState(r);
+    if (fresh && idle) document.querySelector('.qcard[data-qid] .otx').focus({ preventScroll: true });
     markQ();
     countQ(qq && qq.auto);
   }
@@ -1043,7 +1045,9 @@ function stepsHtml(t) {
   }
   return html + cards.map(changeCard).join('');
 }
-function renderTask() {
+// (What's being written on a card stays, and the keyboard with it: needs.js.)
+function renderTask() { const was = ownAt(); drawTask(); ownFill(was); }
+function drawTask() {
   lookWants(); // (a moment later, when it's drawn)
   const t = T.task;
   if (!t) { $('main').innerHTML = '<div class="ui-empty"><h2>Task not found</h2><p>It may have been removed.</p></div>'; T.built = ''; return; }
@@ -1398,9 +1402,10 @@ async function loadTask(told) {
 }
 function markQ() {
   if (!T.q) return;
+  const inRow = !!document.activeElement && document.activeElement.matches('.qcard[data-qid] .otx'); // (Return sends that, not an answer)
   for (const b of document.querySelectorAll('.qcard[data-qid] [data-qi]')) {
     const i = Number(b.dataset.qi);
-    b.classList.toggle('sel', i === T.q.sel && (b.classList.contains('qi') || !!T.q.moved)); // (under pictures: once the arrows are used)
+    b.classList.toggle('sel', !inRow && i === T.q.sel && (b.classList.contains('qi') || !!T.q.moved)); // (under pictures: once the arrows are used)
     b.classList.toggle('on', T.q.on.has(i));
     // (Answered by voice: ticked for the moment it can still be changed.)
     const said = T.said && T.said.q === T.q.q.id && T.said.picked.includes((T.q.q.options[i] || {}).label), k = b.querySelector('.k');
@@ -1419,7 +1424,7 @@ function countQ(auto) {
   const draw = () => {
     const f = document.querySelector('.qcard[data-qid] .qfill'), t = document.querySelector('.qcard[data-qid] .qt');
     if (!f || !t) { clearInterval(T.qTimer); return; }
-    const writing = !!(($('replyText') && $('replyText').value.trim()) || T.att.length);
+    const writing = !!(($('replyText') && $('replyText').value.trim()) || T.att.length || (T.q && ownHas(`${T.id} ${T.q.q.id}`)));
     if (writing !== said) { said = writing; call('ask-writing', { id: T.id, on: writing, float: FLOAT }); }
     if (!auto.until) { f.style.width = '0'; t.textContent = `waits for ${auto.waits}`; return; }
     const left = Math.max(0, auto.until - Date.now());
@@ -1436,15 +1441,19 @@ function pickQ(i) {
   T.q.sel = i;
   markQ();
 }
+// What's ticked or clicked, with what's written on the card and in the box: they go together.
 function sendQ(picked, skip, words, files) {
   if (!T.q) return;
-  const idx = picked || Array.from(T.q.on).sort((a, b) => a - b);
-  const text = String(words || '').trim();
-  if (!skip && !idx.length && !text && !(files && files.length)) { if ($('replyText')) $('replyText').focus(); return; }
-  for (const b of document.querySelectorAll('.qcard[data-qid] button')) b.disabled = true;
-  const q = T.q.q;
+  const was = T.q, q = was.q, key = `${T.id} ${q.id}`, own = ownOf(key);
+  if (!skip && own.wait) { toast('Still adding files.'); return; }
+  const idx = picked || Array.from(was.on).sort((a, b) => a - b);
+  const text = [own.text.trim(), String(words || '').trim()].filter(Boolean).join('\n'), all = own.files.map((f) => f.path).concat(files || []);
+  if (!skip && !idx.length && !text && !all.length) { const o = document.querySelector('.qcard[data-qid] .otx') || $('replyText'); if (o) o.focus(); return; }
+  const bs = document.querySelectorAll('.qcard[data-qid] button, .qcard[data-qid] .otx');
+  for (const b of bs) b.disabled = true;
   T.q = null;
-  call('task-answer', skip ? { id: T.id, q: q.id, choice: 'skip' } : { id: T.id, q: q.id, choice: 'answer', picked: idx.map((i) => q.options[i].label), text, files: files || [] });
+  call('task-answer', skip ? { id: T.id, q: q.id, choice: 'skip' } : { id: T.id, q: q.id, choice: 'answer', picked: idx.map((i) => q.options[i].label), text, files: all })
+    .then(() => { OWN.delete(key); }, () => { if (T.qFor === q.id && !T.q) T.q = was; for (const b of bs) b.disabled = false; }); // (it didn't go: all of it is still there)
 }
 function answer(v) {
   if (!T.task || !T.task.ask) return;
@@ -1624,7 +1633,7 @@ document.addEventListener('submit', async (e) => {
   // A question waiting: what's written in the box is the answer, in the user's own words.
   // Files with it go with the answer.
   if (T.q && document.querySelector('.qcard')) {
-    sendQ([], false, text, T.att.map((f) => f.path));
+    sendQ(undefined, false, text, T.att.map((f) => f.path));
     T.att = [];
     emptyBox('replyText');
     T.stick = true;
@@ -1657,6 +1666,7 @@ document.addEventListener('paste', (e) => {
   const files = e.clipboardData && Array.from(e.clipboardData.files || []);
   if (files && files.length && e.target === attBox()) { e.preventDefault(); addFiles(files); }
 });
+for (const ev of ['focusin', 'focusout']) document.addEventListener(ev, (e) => { if (e.target.matches('.qcard[data-qid] .otx')) setTimeout(markQ); });
 document.addEventListener('mouseover', (e) => { const b = e.target.closest && e.target.closest('.qcard .qi'); if (b && T.q && T.q.sel !== Number(b.dataset.qi)) { T.q.sel = Number(b.dataset.qi); markQ(); } });
 document.addEventListener('input', (e) => { if (e.target.id === 'mtalkText') grow(e.target); if (e.target.id === 'replyText') { grow(e.target); sendState(e.target); } });
 // Send is dimmed with nothing to send; while the task works (Stop beside it) it's hidden instead.
@@ -1674,21 +1684,27 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && T.member && !document.querySelector('.ask')) { T.member = null; T.stick = true; renderTask(); return; }
   // The agent's question: numbers pick (or tick), ↑/↓ move, return answers, esc skips.
   if (T.q && document.querySelector('.qcard')) {
-    const n = T.q.q.options.length;
+    const n = T.q.q.options.length, otx = document.querySelector('.qcard[data-qid] .otx');
     if (e.target.id === 'replyText') {
-      // In the box: ↑ from an empty box goes up to the answers.
-      if (e.key === 'ArrowUp' && n && !e.target.value) { e.preventDefault(); e.target.blur(); T.q.sel = n - 1; T.q.moved = true; markQ(); }
+      // In the box: ↑ from an empty box goes up to the card's row, and from that one, empty, to the answers.
+      if (e.key === 'ArrowUp' && !e.target.value) { e.preventDefault(); otx.focus(); }
+      return;
+    }
+    if (e.target === otx) {
+      if (e.key === 'ArrowUp' && n && !otx.value) { e.preventDefault(); otx.blur(); T.q.sel = n - 1; T.q.moved = true; markQ(); }
+      else if (e.key === 'ArrowDown' && !otx.value) { e.preventDefault(); $('replyText').focus(); }
       return;
     }
     if (/^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
     if (/^[1-9]$/.test(e.key) && Number(e.key) <= n) { e.preventDefault(); pickQ(Number(e.key) - 1); }
     else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) {
       e.preventDefault();
-      if (e.key === 'ArrowDown' && T.q.sel === n - 1) { $('replyText').focus(); return; }
+      if (e.key === 'ArrowDown' && T.q.sel === n - 1) { otx.focus(); return; }
       T.q.sel = (T.q.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; T.q.moved = true; markQ();
     } else if (/^Arrow(Left|Right)$/.test(e.key) && withPics(T.q.q)) { e.preventDefault(); T.q.sel = (T.q.sel + (e.key === 'ArrowRight' ? 1 : n - 1)) % n; T.q.moved = true; markQ(); }
     else if (e.key === 'Enter' && n) { e.preventDefault(); if (T.q.q.multi && T.q.on.size) sendQ(); else pickQ(T.q.sel); }
     else if (e.key === 'Escape') { e.preventDefault(); sendQ(undefined, true); }
+    else if (e.key.length === 1 && e.key !== ' ') otx.focus(); // a letter: it's typed there
     return;
   }
   // Answering a question from the keyboard: 1, 2, 3, the arrows and Enter, Esc for no.

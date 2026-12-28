@@ -3077,7 +3077,7 @@ function askUser({ task, who, question, options, multi, ms, auto, keep, things, 
         let until = 0, waits = '';
         const show = () => { ask.auto = until || waits ? { until, waits, ms: auto.ms, pick: auto.pick } : null; sendPages('tasks', null); };
         count = countdown({ ms: auto.ms, canCount: () => {
-          const w = (ask.writing && (ask.writing.page || (ask.writing.float && floatView))) ? 'your message' : Date.now() - typedAt < TYPING_MS ? 'your typing' : auto.waits();
+          const w = (ask.writing && (ask.writing.page || ask.writing.needs || (ask.writing.float && floatView))) ? 'your message' : Date.now() - typedAt < TYPING_MS ? 'your typing' : auto.waits();
           if (w !== waits) { waits = w; show(); }
           return !w && askShown(task) === ask && (conns.task(task) || {}).status === 'needs' && (auto.seen ? auto.seen() : taskUp(task) || leftAlone());
         },
@@ -6422,7 +6422,7 @@ const forPhones = () => ({
   rows: () => taskList().map((r) => Object.assign(r, { name: r.title, task: phoneTask(r.id) }, r.status !== 'needs' && runAsk(r.id) ? { status: 'needs', waiting: 'command' } : {})).filter((r) => r.task), task: phoneTask,
   run: { start: (id, cmd) => runInTaskTerm(phoneMay(id), cmd, true), stop: runStop, answer: runAnswer, out: runOut },
   say: (id, text, files) => { const t = phoneMay(id); if (t) screenPhone(t); return replyTask(t, text, attachMove(t, files)); },
-  answer: (id, a, phone) => answerTask(Object.assign({ id }, a), phone),
+  answer: (id, a, phone) => answerTask(Object.assign({ id }, a), phone), asked: (id, q) => { const x = asks.one(id, q); return !!x && x.type === 'question'; },
   decline: (id, q, phone) => { for (const W of [keyWaits, payWaits, signWaits]) if (q && W.one(id, q)) { answeredHere(id, q, phone); answer(q, 'stop'); return true; } return true; },
   stop: (id) => stopTask(id), now: (id, qid) => sendNow(id, qid),
   seen: (id) => { const t = phoneMay(id); if (t && t.unseen) conns.updateTask(id, { unseen: false }); },
@@ -10529,7 +10529,7 @@ async function pageCommand(t, cmd, arg) {
       return true;
     }
     // A message being written in its reply box (or no longer): Update Pylon's countdown waits for it.
-    case 'ask-writing': { const q = asks.get(String(a.id)); if (q) q.writing = Object.assign({}, q.writing, { [a.float ? 'float' : 'page']: !!a.on }); return true; }
+    case 'ask-writing': { const q = asks.get(String(a.id)); if (q) q.writing = Object.assign({}, q.writing, { [a.float ? 'float' : a.at === 'needs' ? 'needs' : 'page']: !!a.on }); return true; }
     case 'task-doing': { const task = conns.task(String(a.id)); return task ? PH.doingOf(Object.assign({}, task, { left: leftOf(task.id), leftOut: (x) => leftOut(task.id, x) }), String(a.one || '')) : null; }
     case 'task-show': { const task = conns.task(String(a.id)); return task ? showUse(task, String(a.use || '')) : null; }
     case 'task-answer': return answerTask(a);

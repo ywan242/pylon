@@ -188,6 +188,8 @@ button.did::after { content: ""; position: absolute; inset: -6px 0; } /* 44 to t
 .op { display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 0 -8px; width: calc(100% + 16px); padding: 8px 10px; }
 .op + .op { box-shadow: 0 -1px 0 var(--line); }
 .op .c { flex: 1; min-width: 0; } .op b { display: block; font-weight: 500; } .op small { display: block; color: var(--ask-dim); font-size: 14px; line-height: 19px; }
+.pown { margin: 6px -4px 0; border-radius: 22px; box-shadow: inset 0 0 0 1px var(--line-strong); padding-left: 14px; } .pown .pics { padding: 10px 8px 0 0; } .pln { display: flex; align-items: flex-end; }
+.ptx { flex: 1; min-width: 0; height: 44px; max-height: 160px; padding: 11px 0 10px; margin: 0; border: 0; outline: 0; resize: none; background: none; color: var(--ask-text, var(--text)); font: 16px/23px var(--font); border-radius: 0; } .ptx::placeholder { color: var(--text-faint); opacity: 1; } .snd[hidden] { display: none; }
 .op .ck { width: 22px; height: 22px; border-radius: 6px; flex: none; display: grid; place-items: center; box-shadow: inset 0 0 0 1.5px var(--line-strong); color: transparent; } .op.on .ck { background: var(--solid); color: var(--on-solid); box-shadow: none; }
 
 /* Talk to Pylon: its button, and the card while it's on */

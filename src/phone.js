@@ -123,7 +123,7 @@ function cardOf(t, mac) {
   const a = t.ask;
   // What it's about, as a row: a design, a note, a sheet, a picture or a file (an answer's picture: only that there is one).
   const about = a ? (a.things || []).map((x) => ({ kind: x.kind, name: x.title, sub: [{ design: 'Design', note: 'Note', sheet: 'Sheet' }[x.kind], x.kind === 'pic' ? x.sub : ''].filter(Boolean).join(' · '), pic: !!x.pic, still: x.kind === 'pic' && !x.pic })).concat((a.files || []).map((f) => ({ kind: 'file', name: String(f).split('/').pop(), sub: 'File', pic: false }))) : [];
-  if (a && a.type === 'question') return { q: a.id, k: 'question', title: a.ask, options: (a.options || []).map((o) => ({ label: o.label, what: o.desc || '', ...(o.pic ? { pic: true } : {}) })), multi: !!a.multi, ...(about.length ? { about } : {}) };
+  if (a && a.type === 'question') return { q: a.id, k: 'question', title: a.ask, options: (a.options || []).map((o) => ({ label: o.label, what: o.desc || '', ...(o.pic ? { pic: true } : {}) })), multi: !!a.multi, own: true, ...(about.length ? { about } : {}) };
   if (a) return { q: a.id, k: 'approve', title: a.ask || a.title, detail: String(a.detail || '').length > 4000 ? `${cut(a.detail, 4000)}\n\nAll of it is on ${mac}.` : a.detail || '', mono: !!a.mono, yes: a.yes || 'Allow', no: a.no || 'Don’t allow', risky: !!a.risky, ...(a.left ? { left: true } : {}), ...(about.length ? { about } : {}) };
   const NEVER = 'Keys, passwords and cards are never typed on a phone.';
   if (t.key) return { q: t.key.id, k: 'mac', title: t.key.title, ...(t.key.left ? { left: true } : {}), detail: `Add it on ${mac}. ${NEVER}`, no: 'Not now' };
@@ -189,7 +189,7 @@ class Phone {
   inUse() { return this.on && this.link.isOpen && Date.now() - this.used < IN_USE; }
 }
 
-// o: { name(), rows(), spaces(), task(id) (null: not one a phone may see), say(id, text, files), answer(id, a, name), decline(id, q, name),
+// o: { name(), rows(), spaces(), task(id) (null: not one a phone may see), say(id, text, files), answer(id, a, name), asked(id, q): that question still waits, decline(id, q, name),
 //      run: { start(id, cmd), stop(id, force), answer(id, q, yes), out(id, cmd) }, stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, view(id, a), bytes(id, a) (phone-view.js), page(id, does, a) (phone-page.js), keep(device), off(device), pushKeys() }
 // 'change' (phone): it began or stopped using this Pylon.
 class Phones extends EventEmitter {
@@ -350,14 +350,16 @@ class Phones extends EventEmitter {
     if (!mid || (d.said || []).includes(mid)) return true;
     const list = (Array.isArray(a.files) ? a.files : []).map((f) => (p.files.get(String(f)) || {}).path);
     if (list.some((x) => !x)) return { files: true }; // Pylon started anew since they came: they come again
-    if (!text && !list.length) return false;
+    const picked = (Array.isArray(a.picked) ? a.picked : []).map(String);
+    if (!text && !list.length && !picked.length) return false;
     if (list.length > 20) throw new Error('Up to 20 files in one message.');
     d.said = (d.said || []).concat(mid).slice(-KEPT);
     try {
       const card = t.ask;
       // Words while a question waits are its answer.
-      if (card && card.type === 'question' && a.q === card.id) await this.o.answer(t.id, { q: card.id, choice: 'answer', picked: [], text, files: list }, p.name);
-      else await this.o.say(t.id, text, list);
+      // (Written on a card, it's for that question wherever it stands in line; one that's over by now is told as a message.)
+      if (a.own ? this.o.asked(t.id, String(a.q)) : card && card.type === 'question' && a.q === card.id) await this.o.answer(t.id, { q: String(a.q), choice: 'answer', picked, text, files: list }, p.name);
+      else await this.o.say(t.id, picked.concat(text || []).join('\n'), list);
     } catch (e) { d.said = d.said.filter((x) => x !== mid); throw e; }
     this.o.keep(d);
     for (const f of a.files || []) p.files.delete(String(f));

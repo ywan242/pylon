@@ -320,7 +320,7 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .askx { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--ask-dim); display: grid; place-items: center; transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); }
 .askx:hover { background: var(--ask-soft); color: var(--ask-text); }
 .askx svg { width: 12px; height: 12px; }
-.qcard .askq { padding-right: 26px; }
+.qcard .askq { padding-right: 26px; } .ask.qcard { min-width: min(100%, 440px); } /* (room to type in) */
 .ask.wide { width: min(100%, 440px); }
 .askq { padding: 0 2px; line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; white-space: pre-wrap; }
 .askq.wait { display: flex; align-items: center; gap: var(--s-2); white-space: normal; }
@@ -352,6 +352,15 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .qcard .qi.said .k { color: var(--ask-text); }
 .abox { flex: none; width: 16px; height: 16px; margin-top: 2px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--line-strong); display: grid; place-items: center; } .abox svg { visibility: hidden; }
 .qi:is(.on, .said) .abox { background: var(--accent); color: #FFFFFF; box-shadow: none; } .qi:is(.on, .said) .abox svg { visibility: visible; }
+/* The last row takes your own words; under pictures, or with nothing to pick, it stands alone. */
+.qcard .qown { padding: 6px 6px 6px 12px; cursor: text; transition: background-color var(--d-fast) var(--ease-out); } .qcard .qi + .qown { border-top: 1px solid var(--line); } .qcard .qown.many { padding-left: 38px; }
+.qcard .qown.alone { margin-top: var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--r-lg); transition: border-color var(--d-fast) var(--ease-out), box-shadow var(--d-fast) var(--ease-out); }
+.qcard .qown.alone:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); } .qcard .qown.drop { background: var(--accent-soft); }
+.oln { display: flex; align-items: flex-end; gap: 2px; }
+.otx { flex: 1; min-width: 0; box-sizing: border-box; height: 28px; max-height: 148px; padding: 4px 0; border: 0; outline: none; background: none; resize: none; font: inherit; line-height: 20px; color: var(--ask-text); user-select: text; } .otx:focus-visible { outline: none; } .otx::placeholder { color: var(--ask-dim); }
+.opl, .osd { flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: none; color: var(--ask-dim); transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); } .osd[hidden] { display: none; }
+.opl:hover { background: var(--ask-soft); color: var(--ask-text); } .osd { margin-left: 4px; background: var(--solid); color: var(--on-solid); }
+.oatt { display: flex; flex-wrap: wrap; gap: var(--s-2); padding: 8px 6px 6px 0; } .oatt:empty { display: none; } .oatt .att.wait { height: 56px; }
 /* Update Pylon counting down: the row fills behind its words, the seconds left on the right. */
 .qcard .qi { position: relative; overflow: hidden; }
 .qcard .qi > :not(.qfill) { position: relative; }
@@ -370,7 +379,7 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .ask .qpics .ui-button.sel, .ask .qpics .ui-button.on { background: var(--ask-hover); box-shadow: inset 0 0 0 1px var(--ask-dim); }
 .qpics small { display: block; margin-top: 5px; font-size: var(--t-sm); line-height: 16px; text-align: center; color: var(--ask-dim); overflow-wrap: anywhere; }
 /* What it's about: the small card a message has, between the question and its answers. */
-.ask .things { margin: 10px 0 0; } .ask .thing { box-shadow: none; } .ask .things + .opts, .ask .things + .qlist { margin-top: 14px; }
+.ask .things { margin: 10px 0 0; } .ask .thing { box-shadow: none; } .ask .things + .opts, .ask .things + .qlist, .ask .things + .qown { margin-top: 14px; }
 body.float .ask { margin-bottom: 6px; padding: 10px 12px; } body.float .qpics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* Under the box: the model, then its effort lighter (as Claude Code shows it). */
 .modebtn .agn { color: var(--text-dim); margin-right: 2px; }
@@ -387,7 +396,6 @@ body.float .ask { margin-bottom: 6px; padding: 10px 12px; } body.float .qpics { 
 .ask.needc { width: 100%; max-width: none; margin: 0; box-shadow: 0 0 0 1px var(--line-strong); animation: none; }
 .needc.qcard .qi:hover:not(:disabled) { background: var(--ask-soft); }
 .convo .needc { margin: 2px 0 6px; }
-.needown { display: flex; gap: var(--s-2); margin-top: var(--s-2); } .needown .ui-field { flex: 1; min-width: 0; height: 30px; }
 /* Needs you: everything that waits, each with whose it is (home.js, renderNeeds). */
 .needspage { --page-max: 600px; }
 .hbody.needs { padding-top: 4px; }
