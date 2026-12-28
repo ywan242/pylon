@@ -10336,7 +10336,7 @@ async function pageCommand(t, cmd, arg) {
     case 'clear': return clearData(String(a));
     case 'update-check': return updater ? updater.check() : null;
     case 'update-restart': return updater ? updater.restart() : false;
-    case 'update-now': return updater ? updater.updateNow() : { ok: false, message: 'Updates aren’t on.' };
+    case 'update-now': return updater ? updater.updateNow(!!(a && a.restart)) : { ok: false, message: 'Updates aren’t on.' };
     case 'images-ready': return images.ready();
     case 'setup-list': return arg ? setup.refresh() : setup.list();
     case 'setup-install': return a && a.runs ? setup.install(String(a.id), String(a.runs)) : setup.install(String(a)); // (runs: the command the user read on its row)
@@ -10619,7 +10619,7 @@ async function command(cmd, arg) {
     case 'tab-manual': return tabManual(arg);
     case 'app-comment': { const t = tabs.get(String(arg)); if (t && kindOf(t) === 'app') commentToggle(t); return !!t; }
     case 'conns-ws-check': return connsWsCheck(arg || {});
-    case 'update-now': return updater ? updater.updateNow() : { ok: false };
+    case 'update-now': return updater ? updater.updateNow(!!(arg && arg.restart)) : { ok: false };
     case 'tab-select': selectTab(arg); return true;
     case 'tab-close': closeTab(arg); return true;
     case 'open-conn': openConn(String(arg)); return true;

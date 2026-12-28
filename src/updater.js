@@ -62,7 +62,7 @@ function setUp({ prompt, feed, changed, loginEnv }) { // loginEnv: the user's sh
   let installed = false;
   try { installed = /\.app$/.test(bundle) && !fs.lstatSync(path.join(process.resourcesPath, 'app')).isSymbolicLink(); } catch (e) { /* not an app */ }
   const url = feed || process.env.PYLON_UPDATE_FEED || `https://api.github.com/repos/${REPO}/releases/latest`;
-  const state = { installed, version: app.getVersion(), latest: '', ready: '', checking: false, downloading: false, progress: 0, error: '' }; // progress: of the download, 0 to 1
+  const state = { installed, version: app.getVersion(), latest: '', ready: '', restarting: false, checking: false, downloading: false, progress: 0, error: '' }; // progress: of the download, 0 to 1
   let staged = '', swapOnQuit = false;
   const tell = () => { try { if (changed) changed(Object.assign({}, state)); } catch (e) { /* the window may be gone */ } };
 
@@ -86,27 +86,40 @@ function setUp({ prompt, feed, changed, loginEnv }) { // loginEnv: the user's sh
   }
 
   // A click looks and downloads; with one ready, a click restarts into it. Never both at once: the user
-  // says when Pylon closes.
-  async function updateNow() {
-    if (!installed) return fromSource();
-    if (state.ready) { restart(); return { ok: true }; }
-    await check();
+  // says when Pylon closes. (go: from Restart to update only, never guessed from what's ready.) One at a time.
+  let going = null, closing = false;
+  function updateNow(go) {
+    if (going && go && !closing) return going.then(() => updateNow(true)); // (a look still under way: after it)
+    if (!going) closing = !!go;
+    if (!going) going = (go ? restartNow() : lookNow()).finally(() => { going = null; });
+    return going;
+  }
+  async function lookNow() {
+    if (!installed) return fromSource(false);
+    if (!state.ready) await check();
     return state.ready ? { ok: true } : { ok: false, message: state.error || 'Pylon is up to date.' };
+  }
+  async function restartNow() {
+    if (!state.ready) return { ok: false, message: 'Check for updates first.' };
+    state.restarting = true; tell();
+    if (installed) { restart(); return { ok: true }; }
+    const r = await fromSource(true).catch((e) => ({ ok: false, message: e.message }));
+    if (!r.ok) { state.restarting = false; tell(); }
+    return r;
   }
 
   // A Pylon run from a checkout: the newest code is a git pull away (and npm install, when the
   // packages changed); then it reopens on it. The first click only looks (git fetch): the code under a
   // running Pylon changes just before it closes, not while it waits.
   let needNpm = false; // (kept: one that failed is run again at the next click)
-  async function fromSource() {
-    const own = await Promise.resolve(loginEnv ? loginEnv() : null).catch(() => null) || {};
+  async function fromSource(go) {
+    let own = {};
     const { execFile } = require('child_process');
-    const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { cwd: dir, timeout: 5 * 60 * 1000, env: Object.assign({}, process.env, { PATH: [own.PATH, process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].join(':') }) },
+    const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { cwd: dir, timeout: 5 * 60 * 1000, env: Object.assign({}, process.env, { PATH: [own.PATH, process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].filter(Boolean).join(':') }) },
       (err, out, errOut) => resolve({ ok: !err, out: String(out || ''), err: String(errOut || err && err.message || '') })));
     let dir = '';
     try { dir = fs.realpathSync(app.getAppPath()); } catch (e) { return { ok: false, message: 'Couldn’t find Pylon’s folder.' }; }
     const versionOf = (text) => { try { return JSON.parse(text).version || ''; } catch (e) { return ''; } };
-    const go = !!state.ready;
     state.checking = true; state.error = ''; tell();
     try {
       if (!go) {
@@ -125,6 +138,7 @@ function setUp({ prompt, feed, changed, loginEnv }) { // loginEnv: the user's sh
       const madeWith = (text) => { try { const x = JSON.parse(text); return JSON.stringify([x.dependencies, x.devDependencies, x.optionalDependencies]); } catch (e) { return text; } };
       if (before !== after && madeWith((await run('git', ['show', `${before}:package.json`])).out) !== madeWith((await run('git', ['show', `${after}:package.json`])).out)) needNpm = true;
       if (needNpm) {
+        own = await Promise.resolve(loginEnv ? loginEnv() : null).catch(() => null) || {};
         const npm = await run('npm', ['install', '--no-audit', '--no-fund']);
         if (!npm.ok) return { ok: false, message: 'Updated the code, but npm install failed: ' + npm.err.trim().split('\n').pop() };
         needNpm = false;
@@ -193,7 +207,7 @@ function setUp({ prompt, feed, changed, loginEnv }) { // loginEnv: the user's sh
     setTimeout(check, 30 * 1000);
     setInterval(check, EVERY).unref();
   }
-  return { check, updateNow, state: () => Object.assign({}, state), restart: () => (state.ready ? (updateNow(), true) : false) };
+  return { check, updateNow, state: () => Object.assign({}, state), restart: () => (state.ready ? (updateNow(true), true) : false) };
 }
 
 module.exports = { setUp, newer };
