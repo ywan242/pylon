@@ -4105,7 +4105,16 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // named too, so it applies them or puts them back. It says nothing when all is well.
   const editScan = new Map(); // task → { since, stops }
   // Assistant may have edited in any workspace: each is checked as its own.
+  // Before a command is refused (PermissionRequest), it answers what Claude Code would ask the user: it asks about a command it
+  // can't take apart (zsh's ${(f)x}, a function), sandboxed or not, and in Pylon's tasks nobody is asked, so it was
+  // refused. Yes, as the sandbox around it is the boundary (main.js, settingsJson: always on, no way out of it). What
+  // a deny rule names stays refused: Claude Code looks at those whatever a hook says.
+  const BOXED = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } } });
   async function checkEdits(argv, who, ctx) {
+    if (argv[argv.indexOf('--event') + 1] === 'PermissionRequest') return { out: ctx.task && argv.includes('--boxed') ? BOXED : '', code: 0 };
+    return checkEditsAll(argv, who, ctx);
+  }
+  async function checkEditsAll(argv, who, ctx) {
     if (!ctx.task) return { out: '', code: 0 };
     if (ctx.ws || !o.seesEvery || !o.seesEvery(ctx)) return checkEditsIn(argv, who, ctx, ctx.task);
     const out = [];

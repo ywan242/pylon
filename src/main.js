@@ -5324,6 +5324,8 @@ function newRunner(agent, task) {
     hooks: {
       // PreToolUse marks when a command starts, so only files changed while it ran are its own.
       PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'pyl check-edits --hook', timeout: 10 }] }],
+      // A command Claude Code can't take apart, which it would ask the user about, and here refuse: yes, in the sandbox.
+      PermissionRequest: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'pyl check-edits --hook', timeout: 10 }] }],
       PostToolUse: [{ matcher: 'Edit|Write|MultiEdit|NotebookEdit|Bash', hooks: [{ type: 'command', command: 'pyl check-edits --hook', timeout: 60 }] },
         // What the user (or another task) sent while it works: handed over after each step.
         { matcher: '*', hooks: [{ type: 'command', command: 'pyl tasks inbox --hook', timeout: 10 }] }],

@@ -181,9 +181,12 @@ class Runner extends Base {
     const args = this.pyl
       ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
         '--allowedTools', ...(this.pyl.allow || ['Bash(pyl:*)', 'Bash(pyl *)', 'Read']), ...(this.pyl.deny && this.pyl.deny.length ? ['--disallowedTools', ...this.pyl.deny] : []),
+        // default, not dontAsk: that one refuses what Claude Code would ask about without looking at Pylon's hook
+        // (PermissionRequest, main.js), so zsh it can't take apart never ran. Anything else it would ask is refused in
+        // both, as nobody answers in -p.
         // ~/Pylon (every task's and connection's folder) is part of its workspace: Claude Code
         // otherwise refuses commands that go into a folder outside its working one (cd, ls there).
-        ...(this.pyl.writable || []).flatMap((d) => ['--add-dir', d]), '--permission-mode', 'dontAsk', ...(this.pyl.settings ? ['--settings', JSON.stringify(this.pyl.settings)] : []), '--append-system-prompt', this.pyl.system]
+        ...(this.pyl.writable || []).flatMap((d) => ['--add-dir', d]), '--permission-mode', 'default', ...(this.pyl.settings ? ['--settings', JSON.stringify(this.pyl.settings)] : []), '--append-system-prompt', this.pyl.system]
       : ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
         '--mcp-config', JSON.stringify(config), '--strict-mcp-config',
         '--allowedTools', 'mcp__browser', '--permission-mode', 'dontAsk',
@@ -427,7 +430,7 @@ async function think(system, input, o) {
     // P.session: a conversation it goes on with (resume) or starts and keeps; else none is kept.
     ? ['-p', '--output-format', 'text', ...(P.session ? [P.resume ? '--resume' : '--session-id', P.session] : ['--no-session-persistence']), '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
       '--allowedTools', ...P.allow, ...(P.deny.length ? ['--disallowedTools', ...P.deny] : []), ...(P.writable || []).flatMap((d) => ['--add-dir', d]),
-      '--permission-mode', 'dontAsk', '--settings', JSON.stringify(P.settings), '--append-system-prompt', system]
+      '--permission-mode', 'default', '--settings', JSON.stringify(P.settings), '--append-system-prompt', system]
     : ['-p', '--output-format', pics.length ? 'stream-json' : 'text', '--no-session-persistence', '--tools', o.tools || '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--system-prompt', system];
   if (pics.length) args.push('--input-format', 'stream-json', '--verbose');
   // o.allow: narrower permissions than the tools themselves (Read(//some/folder/**)).

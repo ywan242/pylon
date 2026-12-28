@@ -274,6 +274,7 @@ function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null')
       const ti = h.tool_input || {};
       if (h.hook_event_name) argv.push('--event', String(h.hook_event_name));
       if (h.tool_name) argv.push('--tool', String(h.tool_name));
+      if (h.tool_name === 'Bash' && !ti.dangerouslyDisableSandbox) argv.push('--boxed'); // (runs in the sandbox)
       if (h.tool_use_id) argv.push('--id', String(h.tool_use_id));
       for (const f of [ti.file_path, ti.notebook_path]) if (f) argv.push('--path', path.resolve(h.cwd || process.cwd(), String(f)));
     } catch (e) { /* no details: Pylon checks by time, as for other agents */ }
