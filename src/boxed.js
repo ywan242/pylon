@@ -9,6 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+const GT = '\x02'; // a > or < inside quotes: mostly text ("=>"), not where output goes
 const IN = '\x01'; // a space or separator inside quotes: parts words, doesn't end the command
 // Without its quotes and backslashes: 'r'm is rm.
 function bare(cmd) {
@@ -16,14 +17,16 @@ function bare(cmd) {
   const s = String(cmd).replace(/\\\r?\n/g, ' ');
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
-    if (c === '\\' && q !== "'") { const n = s[++i] || ''; out += /[\s;&|()]/.test(n) ? IN : n; continue; }
+    if (c === '\\' && q !== "'") { const n = s[++i] || ''; out += /[\s;&|()]/.test(n) ? IN : /[<>]/.test(n) ? GT : n; continue; }
     if (!q && c === '$' && /["']/.test(s[i + 1] || '')) continue; // $'rm'
     if (q ? c === q : c === '"' || c === "'") { q = q ? '' : c; continue; }
-    out += q && /[\s;&|()]/.test(c) ? IN : c;
+    out += q && /[\s;&|()]/.test(c) ? IN : q && /[<>]/.test(c) ? GT : c;
   }
-  // Nor where its output goes (2>&1, &>log): what comes after that is still a word of the command.
-  return out.replace(/(?:\d*|&)(?:>>?|<)[&|]?\s*[^\s;&|()<>\x01]+/g, ' ');
+  return out;
 }
+// What follows a command's name, without where its output goes (2>&1, &>log): what comes after that is still a word of it.
+// Only here, once the command is found: taken out of the whole text, it could take a command along.
+const noOut = (s) => s.replace(/(?:\d*|&)(?:>>?|<)[&|]?[ \t]*[^\s;&|()<>\x01\x02]+/g, ' ').replace(/\d*\x02+(?:\x01\d|\x01?\/dev\/null)(?=[\s\x01]|$)/g, ' ');
 
 // Is deleting this word surely something small? Two folders deep at home (five in Pylon's folder, where four is all of
 // an agent's; in Library a cache), one in a folder for temporary files, two on another disk; a word with a variable in it (but for HOME, TMPDIR and PWD) could be anything.
@@ -62,13 +65,13 @@ function wide(cmd, { cwd, home = os.homedir(), tmp = process.env.TMPDIR || '' } 
     const name = m[2].toLowerCase(); // (macOS runs RM too)
     const start = m.index + m[1].length;
     const before = s.slice(0, start).split(/[;&|\n`(){}]/).pop();
-    const rest = s.slice(start + name.length).split(/[;&|\n)]/)[0]; // (a ` stays in its word, which then isn't small)
+    const rest = noOut(s.slice(start + name.length)).split(/[;&|\n)]/)[0]; // (a ` stays in its word, which then isn't small)
     const words = rest.split(new RegExp(`[\\s${IN}]+`)).filter(Boolean);
     if (name === 'find') {
       if (!words.includes('-delete')) continue;
       const l = words.slice(Math.max(0, words.findIndex((w) => !/^-(?:[EHLPXdsxf]+|O\d)$/.test(w)))); // its options, then its folders, then what to look for
       const n = l.findIndex((w) => /^[-!(]/.test(w)), tests = l.slice(n);
-      const some = tests.some((w) => /^-i?(?:name|path|regex)$/.test(w)) && !tests.some((w) => /^(?:-o|-or|-not|!)$/.test(w));
+      const some = tests.some((w, i) => /^-i?(?:name|path|regex)$/.test(w) && /[^*?.\/]/.test(tests[i + 1] || '')) && !tests.some((w) => /^(?:-o|-or|-not|!)$/.test(w));
       const bad = (n ? l.slice(0, n) : ['.']).find((w) => !small(w, o, some));
       if (bad) return `find ${bad} -delete`;
       continue;
@@ -84,7 +87,7 @@ function wide(cmd, { cwd, home = os.homedir(), tmp = process.env.TMPDIR || '' } 
 
 // Does a rule of the user's own ask about this command? Where a rule's words are anywhere in it, yes.
 function asked(cmd, { cwd, env = process.env } = {}) {
-  const s = bare(cmd).replace(new RegExp(IN, 'g'), ' ');
+  const s = bare(cmd).replace(new RegExp(IN, 'g'), ' ').replace(new RegExp(GT, 'g'), '>');
   const own = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
   const dirs = [...new Set([cwd, env.CLAUDE_PROJECT_DIR].filter(Boolean))];
   const files = [path.join(own, 'settings.json'), '/Library/Application Support/ClaudeCode/managed-settings.json', ...dirs.flatMap((d) => ['settings.json', 'settings.local.json'].map((f) => path.join(d, '.claude', f)))];

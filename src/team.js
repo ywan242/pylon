@@ -122,6 +122,10 @@ class Team {
       }
     }
     for (const t of was) if (!rootOf(t.id)) { const w = want.get(t.id); if (w.lead !== (t.lead || '')) { bad.push(`${t.name} would lead its own lead, so it stays where it was.`); w.lead = t.lead || ''; w.project = t.project || ''; } }
+    for (const { t, e } of rows) {
+      const w = want.get(t.id), q = w.lead && text(e.project || ''), p = q && pj.find((x) => x.id === q || same(x.name, q));
+      if (q && !(p && p.id === (want.get(rootOf(t.id)) || {}).project)) bad.push(`${t.name} is under ${was.find((x) => x.id === w.lead).name}, so it's on that one's project, not on “${q}”. Give it no lead ("") to put it on one of its own.`);
+    }
     for (const t of was) { const w = want.get(t.id); if (w.lead !== (t.lead || '') || w.project !== (t.project || '')) { try { this.o.move(t.id, w); } catch (x) { bad.push(`${t.name}: ${x.message}`); } } }
     if (this.o.moved) this.o.moved();
     return bad;
