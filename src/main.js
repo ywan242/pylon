@@ -3603,13 +3603,15 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given 
   // While they sign in there: Pylon sees by the page they come to that they're in (a window of its own), and
   // brings the sign-in over whenever what the browser has for the site changes. Closing its window counts as
   // "I'm signed in": many people will do just that.
+  // Known to be behind the sign-in: the page that was asked for, and where the site landed before, signed in.
+  const behind = (url) => [want, conn.home, conn.lastOk, conn.url].some((x) => x && CHROME.samePage(x, url));
   let guessed = false; // once: a page taken wrongly for "in" would be closed again and again
   const watch = async (last) => {
     const mine = chrome;
     let had = false, none = 0;
     const came = async () => {
       const at = guessed ? [] : await CHROME.trail(browser);
-      if (!open || chrome !== mine || !CHROME.landed(at, sites(), signInUrl)) return false;
+      if (!open || chrome !== mine || !CHROME.landed(at, behind, signInUrl)) return false;
       guessed = true;
       T('came to', at[at.length - 1].url.split('?')[0]);
       saidIn('landed');
@@ -3661,7 +3663,9 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given 
     const mine = chrome = { state: 'checking' }; again();
     try {
       const pid = CHROME.pidOf(browser), was = pid ? await CHROMECARD.look(pid) : { front: 0, windows: 0 };
+      if (how === 'landed' && !pid) how = 'closed'; // they quit it that very moment
       clicked = how !== 'landed' || was.front === pid; elsewhere = !clicked;
+      const elsewhereWas = elsewhere;
       const closed = await CHROME.settle(browser);
       let ok = false, code = false;
       // A browser of the user's own can't be closed: it may take half a minute to save the sign-in.
@@ -3680,7 +3684,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given 
       clicked = elsewhere = false;
       if (how === 'closed') { chrome = { state: 'closed' }; again(); back(); return; }
       const had = await marks();
-      if (closed) await (was.windows || !was.seen ? CHROME.reopen(browser) : CHROME.open(browser, startUrl()));
+      if (closed) await (was.windows || !was.seen ? CHROME.reopen(browser, elsewhereWas) : CHROME.open(browser, startUrl()));
       if (!open) return;
       chrome = { state: 'waiting', notYet: how !== 'landed' }; again();
       await watch(had);

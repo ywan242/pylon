@@ -95,10 +95,10 @@ let behind = false; // a test copy's windows open behind what the user is doing
 const quiet = () => { behind = true; };
 // Opened by macOS, as from the Finder, not as a part of Pylon: what the browser does to itself (its
 // updates) would else be said of Pylon. With one open already, this only shows it the page, and ends.
-async function openFresh(b, url) { // url '': where it was
+async function openFresh(b, url, away) { // url '': where it was
   if (b.gone) return;
   b.opened = Date.now();
-  const r = await run('/usr/bin/open', [...(behind ? ['-g'] : []), '-n', '-a', appPath(b), '--args', `--user-data-dir=${b.dir}`, '--use-mock-keychain', '--no-first-run', '--no-default-browser-check', ...(url ? ['--new-window', url] : ['--restore-last-session'])]);
+  const r = await run('/usr/bin/open', [...(behind || away ? ['-g'] : []), '-n', '-a', appPath(b), '--args', `--user-data-dir=${b.dir}`, '--use-mock-keychain', '--no-first-run', '--no-default-browser-check', ...(url ? ['--new-window', url] : ['--restore-last-session'])]);
   if (!r.ok) throw new Error(`${b.name} didn’t open: ${r.err.trim().slice(0, 200)}`);
 }
 // The sign-in is over: its window closes, and its folder goes once it has.
@@ -133,7 +133,8 @@ function doneAll() { for (const b of freshOnes) { b.gone = true; const pid = hol
 // In their own browser: a window with only that page, not one more tab among theirs. (Arc takes no such option.)
 function open(b, url) { return b.fresh ? openFresh(b, url) : run('/usr/bin/open', b.id === 'arc' ? ['-a', appPath(b) || b.app, url] : ['-n', '-a', appPath(b) || b.app, '--args', '--new-window', url]); }
 // A fresh window that settle() closed, open again as it was: the same page, and what it was signed in to so far.
-const reopen = (b) => openFresh(b, '');
+// away: they've gone on to another app (their mail, for a code), so it comes back behind that.
+const reopen = (b, away) => openFresh(b, '', away);
 
 // The site: its registrable part (notion.so, app.example.co.uk → example.co.uk), letters only.
 function siteOf(host) {
@@ -187,16 +188,16 @@ async function trail(b) {
     return (r.out.trim() ? JSON.parse(r.out) : []).reverse().map((x) => ({ url: x.url, at: unix(Number(x.at)) * 1000 }));
   } catch (e) { return []; } finally { fs.rmSync(dir, { recursive: true, force: true }); } // (caught as it was being written: read again soon)
 }
-// Steps of signing in or up that aren't "in" yet, by a part of their path (/verify-email, /two-factor, /signup).
-const STEP = /(^|[/_.-])(sign-?_?up|register|registration|join|verify|verified|verification|confirm|code|otp|[2m]fa|totp|two-?_?(factor|step)|challenge|checkpoint|password|passkey|reset|forgot|recover|captcha|consent|authorize|oauth2?|callback|logout|sign-?_?out)([/_.-]|$)/i;
-// In, by where they are: on one of the sites, for a moment now, at no step of signing in, after having been at
-// one or at another site (Google's). signing(url): an address of signing in. A guess: the sign-in is looked at then.
-function landed(list, sites, signing, now = Date.now()) {
-  const at = (x) => { try { const u = new URL(x.url); return { site: siteOf(u.hostname), step: signing(x.url) || STEP.test(u.pathname) }; } catch (e) { return { site: '', step: true }; } };
-  const last = list[list.length - 1];
-  if (!last || now - last.at < 1000) return false;
-  const here = at(last);
-  return sites.includes(here.site) && !here.step && list.slice(0, -1).some((x) => { const p = at(x); return p.step || !sites.includes(p.site); });
+// Two addresses of the same page: www. and a last slash don't count, what comes after ? and # does (/?step=code).
+const plain = (url) => { try { const u = new URL(url); return u.host.replace(/^www\./, '') + u.pathname.replace(/\/+$/, '') + u.search + u.hash; } catch (e) { return ''; } };
+const samePage = (a, b) => !!plain(a) && plain(a) === plain(b);
+// In, by where they are: for a moment now at a page behind the sign-in (behind(url)), after having been at one of
+// signing in (signing(url)) or at another site (Google's). Only at a page known to be behind it: the window is closed
+// then, and one closed at a page in between (a code just sent, an account to choose) can lose that step.
+function landed(list, behind, signing, now = Date.now()) {
+  const last = list[list.length - 1], site = (x) => { try { return siteOf(new URL(x.url).hostname); } catch (e) { return ''; } };
+  if (!last || now - last.at < 1000 || !behind(last.url) || signing(last.url)) return false;
+  return list.slice(0, -1).some((x) => signing(x.url) || (site(x) && site(x) !== site(last)));
 }
 
 const blocked = (b) => Object.assign(new Error(`macOS doesn’t let Pylon read ${b.name}’s sign-ins.`), { blocked: true });
@@ -334,4 +335,4 @@ async function copy(b, site, ses, on) {
   return st;
 }
 
-module.exports = { pick, installed, open, reopen, trail, pagesIn, landed, fresh, settle, quiet, pidOf, done, doneAll, keepIn, mark, copy, siteOf, decrypt, BROWSERS };
+module.exports = { pick, installed, open, reopen, trail, pagesIn, landed, samePage, fresh, settle, quiet, pidOf, done, doneAll, keepIn, mark, copy, siteOf, decrypt, BROWSERS };

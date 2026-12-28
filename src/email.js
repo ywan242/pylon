@@ -200,7 +200,7 @@ function makeEmail(o) {
         if (!on()) return;
         // At their account's page: they're in. The window closes, so that all of the sign-in is written down;
         // if they aren't after all, it's back as it was. Once: a wrong guess would close it again and again.
-        if (!guessed && browser.fresh && CHROME.trail && CHROME.landed(await CHROME.trail(browser), ['google.com'], (u) => hostOf(u) !== hostOf(G.account))) {
+        if (!guessed && browser.fresh && CHROME.trail && CHROME.landed(await CHROME.trail(browser), (u) => hostOf(u) === hostOf(G.account), (u) => hostOf(u) !== hostOf(G.account))) {
           guessed = true;
           T('landed');
           if (!on()) return;
