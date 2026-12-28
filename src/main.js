@@ -2797,6 +2797,10 @@ function waitDone(task, ran) {
   if (left) { if (now.waiting !== left) conns.updateTask(task, { waiting: left }); }
   else if (ran && ['approval', 'question'].includes(now.waiting)) conns.updateTask(task, { status: 'running', waiting: '' });
 }
+// Something is being written for it: on a page that's still there (a closed one took its words with it), or in the floating one.
+// (Beside the question, not in it: a question goes to its pages whole.)
+const writings = new WeakMap();
+const writingOn = (q) => { const w = writings.get(q); return !!w && ((w.float && !!floatView) || [...w.on].some(([wc, url]) => !wc.isDestroyed() && wc.getURL() === url)); };
 const asks = new Waits(); // task id → { id, title, ask, detail, why, kind, conn, always }
 /* A question (pyl ask) and an approval outlive the command that asked: when that one runs out of
    time, is cut off, or Pylon restarts, the card stays (left) until the user answers it, or the
@@ -3077,7 +3081,7 @@ function askUser({ task, who, question, options, multi, ms, auto, keep, things, 
         let until = 0, waits = '';
         const show = () => { ask.auto = until || waits ? { until, waits, ms: auto.ms, pick: auto.pick } : null; sendPages('tasks', null); };
         count = countdown({ ms: auto.ms, canCount: () => {
-          const w = (ask.writing && (ask.writing.page || ask.writing.needs || (ask.writing.float && floatView))) ? 'your message' : Date.now() - typedAt < TYPING_MS ? 'your typing' : auto.waits();
+          const w = writingOn(ask) ? 'your message' : Date.now() - typedAt < TYPING_MS ? 'your typing' : auto.waits();
           if (w !== waits) { waits = w; show(); }
           return !w && askShown(task) === ask && (conns.task(task) || {}).status === 'needs' && (auto.seen ? auto.seen() : taskUp(task) || leftAlone());
         },
@@ -6280,7 +6284,7 @@ function answerTask(a, phone) {
         }
         if (t && (said || files.length)) conns.updateTask(t.id, { steps: t.steps.concat([{ kind: 'you', text: said, answer: true, ...(files.length ? { files } : {}), at: Date.now() }]) });
         const text = [String(a.text || '').trim(), files.length ? attachLines(files) : ''].filter(Boolean).join('\n\n');
-        answer(q.id, 'answer', { picked: a.picked, text });
+        answer(q.id, 'answer', { picked: a.picked, text, own: String(a.text || ''), files: files.length });
       }
       else if (a.choice === 'skip') { if (q.left) { closed(String(a.id), q.id, 'question', 'You skipped it'); dropAsk(String(a.id), q.id); sendPages('tasks', null); } else answer(q.id, null); }
       return true;
@@ -10529,7 +10533,14 @@ async function pageCommand(t, cmd, arg) {
       return true;
     }
     // A message being written in its reply box (or no longer): Update Pylon's countdown waits for it.
-    case 'ask-writing': { const q = asks.get(String(a.id)); if (q) q.writing = Object.assign({}, q.writing, { [a.float ? 'float' : a.at === 'needs' ? 'needs' : 'page']: !!a.on }); return true; }
+    case 'ask-writing': {
+      const q = asks.one(String(a.id), a.q);
+      if (!q) return true;
+      const w = writings.get(q) || { float: false, on: new Map() };
+      writings.set(q, w);
+      if (a.float) w.float = !!a.on; else if (a.on && t && t.wc) w.on.set(t.wc, t.wc.getURL()); else if (t) w.on.delete(t.wc);
+      return true;
+    }
     case 'task-doing': { const task = conns.task(String(a.id)); return task ? PH.doingOf(Object.assign({}, task, { left: leftOf(task.id), leftOut: (x) => leftOut(task.id, x) }), String(a.one || '')) : null; }
     case 'task-show': { const task = conns.task(String(a.id)); return task ? showUse(task, String(a.use || '')) : null; }
     case 'task-answer': return answerTask(a);

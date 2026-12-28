@@ -489,6 +489,11 @@ function ownHtml(c, wait) {
   const hint = c.options.length ? 'Or reply in your own words' : 'Your answer', l = ownPics(c.q);
   return `<div class="pown" data-own="${esc(c.q)}"><div class="pics"${l ? '' : ' hidden'}>${l}</div><div class="pln"><textarea class="ptx" rows="1" placeholder="${hint}" aria-label="${hint}" enterkeyhint="enter" ${wait || ''}>${esc(S.drafts[ownKey(c.q)] || '')}</textarea><button class="ib" data-oadd aria-label="Add a photo or file" ${wait || ''}>${I.plus}</button><button class="snd" data-osend aria-label="Send"${ownHas(c.q) ? '' : ' hidden'} ${wait || ''}><span>${I.send}</span></button></div></div>`;
 }
+// Around drawing cards anew: the keyboard stays where it was. → what puts it back.
+function ownStay() {
+  const t = document.activeElement, q = t && t.matches('.pown textarea') && t.closest('.pown').dataset.own, a = q && t.selectionStart, b = q && t.selectionEnd;
+  return () => { const n = q && document.activeElement !== t && app.querySelector(`.pown[data-own="${CSS.escape(q)}"] textarea`); if (n && !n.disabled) { n.focus({ preventScroll: true }); n.setSelectionRange(a, b); } };
+}
 const ownGrow = (t) => { t.style.height = '44px'; if (t.value) t.style.height = `${Math.min(160, Math.max(44, t.scrollHeight))}px`; };
 function ownDraw(q) { for (const b of app.querySelectorAll(`.pown[data-own="${CSS.escape(q)}"]`)) { const l = ownPics(q), x = b.querySelector('.pics'); x.innerHTML = l; x.hidden = !l; b.querySelector('.snd').hidden = !ownHas(q); ownGrow(b.querySelector('textarea')); } }
 // Words, files and what was picked, as one message: it waits like any other while the Mac is away.
@@ -500,7 +505,7 @@ function ownSend(id, q, picked) {
   S.out.push(m); db('readwrite', (st) => st.put(m)).then((x) => { m.safe = x === m.mid; });
   const here = S.page === 'talk' && S.talk && S.talk.id === id;
   if (here && S.talk.card && S.talk.card.q === q) { S.busy = q; drawCard(); setTimeout(() => { if (S.busy === q) { S.busy = ''; drawCard(); } }, 1500); } else ownDraw(q);
-  if (here) { S.end = true; drawTail(); }
+  if (here) { S.end = true; drawTail(); } else if (!S.up) drop(`Your answer goes when ${mac()} is back.`);
   pump();
 }
 const NEAR = new Map(); // the question → what's ticked, in one with several to pick
@@ -585,8 +590,10 @@ function drawTalk(from) {
   const below = sc.scrollHeight - sc.scrollTop, kids = box.children;
   // Earlier ones put in front: what's being read stays where it is.
   const front = from === 0 && kids.length && t.items.length > kids.length && kids[0].dataset.k !== t.items[0].k;
+  const stay = ownStay();
   while (kids.length > from) kids[from].remove();
   box.append(...t.items.slice(from).map(group));
+  stay();
   $('[data-do="earlier"]').hidden = !t.more;
   $('.tb b').textContent = t.name;
   drawRuns(); drawTail(); drawCard(); fillPics(); fillSounds();
@@ -711,12 +718,11 @@ function drawCard() {
     else if (c.k === 'page') h += `<div class="bs"><button class="bt soft" data-do="pagenot" ${wait}>${esc(c.no)}</button><button class="bt p" data-do="site">Open the page</button></div>`;
     else if (c.multi) h += `<div class="bs"><button class="bt p" data-do="picked" ${wait}>Send</button></div>`;
     const had = c.k === 'code' && $('#otp'), v = had ? had.value : '', here = had && document.activeElement === had;
-    const t0 = document.activeElement, mine = t0 && t0.matches('.pown textarea') && box.contains(t0) && t0.closest('.pown').dataset.own === c.q && [t0.selectionStart, t0.selectionEnd];
+    const stay = ownStay();
     box.innerHTML = h + '</div>';
     fillPics(); voiceTick();
     if (c.k === 'code' && !S.done) { $('#otp').value = v; otp(); if (here) $('#otp').focus(); }
-    const t1 = box.querySelector('.pown textarea');
-    if (t1 && mine && !t1.disabled) { t1.focus({ preventScroll: true }); t1.setSelectionRange(...mine); }
+    stay();
   }
   drawSend();
 }
@@ -1194,7 +1200,7 @@ function drawVoice() {
     const [t, d, b] = canCall(V);
     h = `<div class="vb" role="alert"><div class="v1"><span class="h">${esc(t)}</span><button class="x" data-do="voicex" aria-label="Close">${I.x(16)}</button></div><p class="d">${esc(d)}</p>${b ? `<div class="bs"><button class="bt${V.why === 'mic' ? '' : ' p'}" data-do="voice">${V.why === 'mic' ? '' : I.mic(18)}${b}</button></div>` : ''}</div>`;
   } else if (home) h = `<button class="talk" data-do="voice" aria-label="Talk to Pylon">${I.mic(20)}Talk</button>`;
-  if (box._h !== h) { box._h = h; box.innerHTML = h; fillPics(); }
+  if (box._h !== h) { const stay = ownStay(); box._h = h; box.innerHTML = h; fillPics(); stay(); }
   voiceTick();
   if (home) $('.scroll').style.paddingBottom = on || h.startsWith('<div') ? `${box.offsetHeight + 44}px` : '';
   else drawSend();

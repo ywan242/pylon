@@ -700,7 +700,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
   const mem = T.member && t.crew && (t.crew.members || []).find((m) => m.name === T.member);
   if (mem && !FLOAT) {
     // Its question isn't drawn here, so it doesn't count down.
-    if (t.ask && t.ask.auto) { clearInterval(T.qTimer); call('ask-writing', { id: T.id, on: true }); }
+    if (t.ask && t.ask.auto) { clearInterval(T.qTimer); call('ask-writing', { id: T.id, q: t.ask.id, on: true }); }
     const keep = $('mtalkText') ? $('mtalkText').value : '';
     const focused = document.activeElement && document.activeElement.id === 'mtalkText';
     put($('dock'), `<form class="bar2" id="mtalk"><textarea id="mtalkText" rows="1" spellcheck="true"></textarea><button class="send" aria-label="Send" data-tip="Send (↵)"${mem.now ? ' disabled' : ''}>${ICONS.up}</button></form>`);
@@ -714,6 +714,13 @@ function renderDock(t, cur, busy, working, w, signPage) {
   const q0 = t.ask; // (one a command waits for, or a question left open while it's at rest)
   const qq = q0 && q0.type === 'question' ? q0 : null;
   const q = qq ? null : q0;
+  // Answered elsewhere while something was being written on it: that goes on in the box.
+  const lost = T.qFor && (!qq || (qq.id !== T.qFor && (t.closed || []).some((x) => x.id === T.qFor))) && OWN.get(`${T.id} ${T.qFor}`);
+  if (lost && !lost.sent && $('replyText')) {
+    const r = $('replyText'), on = document.activeElement && document.activeElement.matches('.qcard[data-qid] .otx');
+    r.value = [r.value, lost.text].filter((x) => x.trim()).join('\n'); T.att.push(...lost.files.slice(0, 20 - T.att.length));
+    OWN.delete(`${T.id} ${T.qFor}`); grow(r); if (on) r.focus();
+  }
   if (!qq) T.qFor = '';
   // Who asks: a muted prefix to the question ("Claude Code · "), never a header of its own.
   const from = (who, risky) => (who || risky ? `<span class="askfrom">${who ? esc(String(who).replace(/\s+(asks|wants to)\b/i, '')) + ' · ' : ''}${risky ? '<b>Risky</b> · ' : ''}</span>` : '');
@@ -1425,7 +1432,7 @@ function countQ(auto) {
     const f = document.querySelector('.qcard[data-qid] .qfill'), t = document.querySelector('.qcard[data-qid] .qt');
     if (!f || !t) { clearInterval(T.qTimer); return; }
     const writing = !!(($('replyText') && $('replyText').value.trim()) || T.att.length || (T.q && ownHas(`${T.id} ${T.q.q.id}`)));
-    if (writing !== said) { said = writing; call('ask-writing', { id: T.id, on: writing, float: FLOAT }); }
+    if (writing !== said) { said = writing; call('ask-writing', { id: T.id, q: T.qFor, on: writing, float: FLOAT }); }
     if (!auto.until) { f.style.width = '0'; t.textContent = `waits for ${auto.waits}`; return; }
     const left = Math.max(0, auto.until - Date.now());
     f.style.width = `${Math.min(100, 100 * (1 - left / auto.ms)).toFixed(1)}%`;
@@ -1442,18 +1449,19 @@ function pickQ(i) {
   markQ();
 }
 // What's ticked or clicked, with what's written on the card and in the box: they go together.
-function sendQ(picked, skip, words, files) {
-  if (!T.q) return;
+// → whether it went.
+async function sendQ(picked, skip, words, files) {
+  if (!T.q) return false;
   const was = T.q, q = was.q, key = `${T.id} ${q.id}`, own = ownOf(key);
-  if (!skip && own.wait) { toast('Still adding files.'); return; }
+  if (!skip && own.wait) { toast('Still adding files.'); return false; }
   const idx = picked || Array.from(was.on).sort((a, b) => a - b);
   const text = [own.text.trim(), String(words || '').trim()].filter(Boolean).join('\n'), all = own.files.map((f) => f.path).concat(files || []);
-  if (!skip && !idx.length && !text && !all.length) { const o = document.querySelector('.qcard[data-qid] .otx') || $('replyText'); if (o) o.focus(); return; }
+  if (!skip && !idx.length && !text && !all.length) { const o = document.querySelector('.qcard[data-qid] .otx') || $('replyText'); if (o) o.focus(); return false; }
   const bs = document.querySelectorAll('.qcard[data-qid] button, .qcard[data-qid] .otx');
   for (const b of bs) b.disabled = true;
-  T.q = null;
-  call('task-answer', skip ? { id: T.id, q: q.id, choice: 'skip' } : { id: T.id, q: q.id, choice: 'answer', picked: idx.map((i) => q.options[i].label), text, files: all })
-    .then(() => { OWN.delete(key); }, () => { if (T.qFor === q.id && !T.q) T.q = was; for (const b of bs) b.disabled = false; }); // (it didn't go: all of it is still there)
+  T.q = null; own.sent = true;
+  return call('task-answer', skip ? { id: T.id, q: q.id, choice: 'skip' } : { id: T.id, q: q.id, choice: 'answer', picked: idx.map((i) => q.options[i].label), text, files: all })
+    .then(() => { OWN.delete(key); return true; }, () => { own.sent = false; if (T.qFor === q.id && !T.q) T.q = was; for (const b of bs) b.disabled = false; return false; }); // (it didn't go: all of it is still there)
 }
 function answer(v) {
   if (!T.task || !T.task.ask) return;
@@ -1627,15 +1635,19 @@ document.addEventListener('submit', async (e) => {
   }
   if (e.target.id !== 'reply') return;
   const text = $('replyText').value.trim();
-  if (!text && !T.att.length) return;
+  if (T.sending || (!text && !T.att.length)) return;
   if (T.attWait) { toast('Still adding files.'); return; }
   const t = T.task;
   // A question waiting: what's written in the box is the answer, in the user's own words.
   // Files with it go with the answer.
   if (T.q && document.querySelector('.qcard')) {
-    sendQ(undefined, false, text, T.att.map((f) => f.path));
-    T.att = [];
-    emptyBox('replyText');
+    const with0 = T.att.slice();
+    T.sending = true;
+    let went = false;
+    try { went = await sendQ(undefined, false, text, with0.map((f) => f.path)); } finally { T.sending = false; }
+    if (!went) return;
+    T.att = T.att.filter((f) => !with0.includes(f));
+    if ($('replyText').value.trim() === text) emptyBox('replyText');
     T.stick = true;
     setTimeout(loadTask, 150);
     return;
@@ -1703,7 +1715,7 @@ document.addEventListener('keydown', (e) => {
       T.q.sel = (T.q.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; T.q.moved = true; markQ();
     } else if (/^Arrow(Left|Right)$/.test(e.key) && withPics(T.q.q)) { e.preventDefault(); T.q.sel = (T.q.sel + (e.key === 'ArrowRight' ? 1 : n - 1)) % n; T.q.moved = true; markQ(); }
     else if (e.key === 'Enter' && n) { e.preventDefault(); if (T.q.q.multi && T.q.on.size) sendQ(); else pickQ(T.q.sel); }
-    else if (e.key === 'Escape') { e.preventDefault(); sendQ(undefined, true); }
+    else if (e.key === 'Escape') { e.preventDefault(); if (!ownHas(`${T.id} ${T.q.q.id}`)) sendQ(undefined, true); } // (not over something written: × does)
     else if (e.key.length === 1 && e.key !== ' ') otx.focus(); // a letter: it's typed there
     return;
   }

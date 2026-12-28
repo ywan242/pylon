@@ -67,11 +67,18 @@ function ownFill(at) {
   }
   return there;
 }
-// A card that answers itself waits while something is being written on it.
+// A card may answer itself (Update Pylon), also later on: Pylon hears when something is being written on one,
+// and when it no longer is, or goes with the page. (The agent's own page tells it itself: countQ in task.js.)
+const OTOLD = new Map(); // needKey → { id, q }, those it was told of
+const ownSay = (x, on) => window.browser.invoke('ask-writing', { id: x.id, q: x.q, on }).catch(() => {});
 function ownTold(row) {
-  const box = row.closest('.needc');
-  if (box && box.querySelector('.qt')) window.browser.invoke('ask-writing', { id: box.dataset.nt, on: ownHas(row.dataset.own), at: 'needs' }).catch(() => {});
+  const box = row.closest('.needc'), key = row.dataset.own, on = ownHas(key);
+  if (!box || on === OTOLD.has(key)) return;
+  const x = { id: box.dataset.nt, q: box.dataset.nq };
+  if (on) OTOLD.set(key, x); else OTOLD.delete(key);
+  ownSay(x, on);
 }
+window.addEventListener('pagehide', () => { for (const x of OTOLD.values()) ownSay(x, false); OTOLD.clear(); });
 const ownNow = (key) => { for (const row of document.querySelectorAll(`.qown[data-own="${CSS.escape(key)}"]`)) { ownDraw(row); ownTold(row); } };
 async function ownAdd(key, list) {
   const o = ownKeep(key);
@@ -232,7 +239,7 @@ function needDo(box, v, i) {
   for (const b of bs) b.disabled = true;
   // (Still there after a moment, as a sign-in's is: it can be used again.)
   setTimeout(() => { for (const b of bs) b.disabled = false; }, 2500);
-  window.browser.invoke(cmd, Object.assign({ id, q }, a)).then(() => { OWN.delete(key); }).catch((e) => toast(String((e && e.message) || e)));
+  window.browser.invoke(cmd, Object.assign({ id, q }, a)).then(() => { OWN.delete(key); OTOLD.delete(key); }).catch((e) => toast(String((e && e.message) || e)));
 }
 document.addEventListener('click', (e) => {
   const box = e.target.closest('.needc'), b = box && e.target.closest('[data-nd], [data-ni]');
