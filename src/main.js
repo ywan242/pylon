@@ -4,6 +4,8 @@
 // a connection's page, tasks, SSH terminals, settings).
 const { app, BaseWindow, WebContentsView, Menu, ipcMain, globalShortcut, clipboard, shell, protocol, session, net, nativeTheme, nativeImage, safeStorage, systemPreferences, dialog, webContents } = require('electron');
 const path = require('path');
+// Opened from its download: it goes to Applications and opens there (src/place.js), and this one ends here, before it has touched anything.
+if (require('./place').settle(path.resolve(process.execPath, '..', '..', '..'))) { app.exit(0); return; }
 const fs = require('fs');
 const KEEP = require('./keep');
 const DISKS = require('./disks');
