@@ -83,4 +83,4 @@ async function why(pid) {
 // How much it holds, in a line (MB).
 const size = () => { const m = app.getAppMetrics().find((x) => x.type === 'GPU'); return m ? Math.round(m.memory.workingSetSize / 1024) : 0; };
 
-module.exports = { stuck, close, restart, endedSince, size, traceTo: (f) => { trace = f; }, onEnd: (f) => told.push(f) };
+module.exports = { pid: pidOf, stuck, close, restart, endedSince, size, traceTo: (f) => { trace = f; }, onEnd: (f) => told.push(f) };

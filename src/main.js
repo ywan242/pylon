@@ -83,6 +83,7 @@ const NOTICE = require('./notice');
 const NEEDS = require('./needs');
 const HK = require('./hooks');
 const M = require('./meter');
+let stillKid = null; // sees to it that Pylon doesn't stand still (still.js)
 const WATCH = require('./watch');
 let watches = null; // connections' watches, once Pylon is up
 const CAL = require('./calendar');
@@ -11771,6 +11772,7 @@ async function start() {
     openHome();
   }
 
+  stillKid = require('./still').start({ dir: app.getPath('userData'), args: process.argv.slice(1), gpu: require('./gpu').pid, trace, told: (t) => setTimeout(() => toast(t), 4000) });
   devices.on('link', (x) => SCR.each(() => send('devices', { link: x })));
   devices.on('notice', connectedNotice);
   // It stopped using Pylon: what it said aloud ends with it.
@@ -11817,6 +11819,7 @@ app.on('before-quit', (e) => {
   // Stopped by the user a moment ago: it stays stopped, though its agent hasn't ended yet.
   for (const [id, r] of taskRunners) if (r.busy && r.stopped && !sendNowAt.has(id)) conns.updateTask(id, { status: 'stopped' });
   quitting = true;
+  if (stillKid) stillKid.stop();
   for (const B of WS.values()) try { B.hooks.flush(); } catch (e) { console.error('Hooks:', e.message); }
   for (const r of taskRunners.values()) r.stop();
   if (conns) try { conns.flushTasks(); } catch (e) { console.error('Saving tasks:', e.message); }

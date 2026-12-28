@@ -400,7 +400,7 @@ function setupApps(M) {
       note = await cardFree(cmd, ctx);
       p = plays.get(key); // (as another call may have left it)
     }
-    if (p && (o.fresh || gone(p) || p.width !== o.width)) { clearTimeout(p.timer); try { p.w.destroy(); } catch (e) { /* gone */ } plays.delete(key); p = null; }
+    if (p && (o.fresh || gone(p) || p.width !== o.width)) { clearTimeout(p.timer); gpu.close(p.w); plays.delete(key); p = null; }
     const started = !p;
     if (!p) {
       const w = shutWindows(new BrowserWindow({ show: false, width: o.width, height: o.height, useContentSize: true, webPreferences: { disableDialogs: true, partition: ownSession(ws, (ctx && ctx.task) || 'me', !!o.url), sandbox: true, contextIsolation: true, backgroundThrottling: false, ...(o.url ? {} : { preload: path.join(__dirname, 'page-preload.js') }) } }));
