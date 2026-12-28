@@ -1356,6 +1356,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   const manualTold = (conn) => `${conn.name}'s tab is in manual mode now: the user drives it and Pylon keeps out of the page, so the site sees a person, not an agent. You can't read or use the page until they hand it back. Pylon tells them to sign in on the page. If there's more to it than a plain sign-in (an account or company to pick, a page to get to), write them those steps first, numbered. Don't use pyl web guide, which draws on the page. Then run pyl web ${conn.id} text: it waits until they're signed in or hand the tab back, and then reads the page.`;
   function manualOn(conn, tab, ctx) {
     tab.setManual(true);
+    if (ctx && ctx.task) tab.handed = { task: ctx.task, at: Date.now() }; // (the panel opens for it: paneHands)
     showTab(tab, (ctx && ctx.task) || '');
     if (!conn.manual) {
       conns.update(conn.id, { manual: true });

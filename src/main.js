@@ -1514,13 +1514,21 @@ function paneSaid(task) { // since when it counts as now: the turn of the user's
   return Math.min(at || task.created || 0, task.turnAt || Infinity);
 }
 // A page the user has something to do on now: { id, tab }.
+const signHeld = new Map(); // task id → its sign-in's wait while Pylon fills it in: no card for a moment, the same page
 function paneHands(task) {
-  if (task.status !== 'needs') return null;
-  const g = pylon && pylon.guideOf(task.id), w = signWaits.get(task.id), of = (x) => (x && typeof x === 'object' ? x.id : x) || '';
+  // Handed to them by its agent (pyl web … manual), also once its turn is over: it asked for that in its answer.
+  const given = SCR.here.tabs.all().find((x) => x.manual && x.handed && x.handed.task === task.id && !x.wc.isDestroyed());
+  if (task.status !== 'needs') return given ? { id: `m${given.id}:${given.handed.at}`, tab: given.id } : null;
+  const g = pylon && pylon.guideOf(task.id), w = signWaits.get(task.id) || signHeld.get(task.id), of = (x) => (x && typeof x === 'object' ? x.id : x) || '';
   if (g && !g.end) return { id: 'g' + (g.id || ''), tab: of(g.tab) };
-  if (w && w.key && w.key.tab && !w.card.noPage) return { id: 's' + (w.at || ''), tab: of(w.key.tab) };
+  if (w && w.key && w.key.tab && !w.card.noPage) return { id: 's' + (w.key.at || w.at || ''), tab: of(w.key.tab) };
+  if (w && w.key && w.key.term) { // a server's, in its terminal
+    const url = `browser://term/?id=${encodeURIComponent(w.key.term)}`, at = (l) => l.find((x) => !x.wc.isDestroyed() && (x.wc.getURL() || x.wanted) === url), x = at(tabs.all()) || at(SCR.here.tabs.all());
+    if (x) return { id: 's' + w.key.at, tab: x.id };
+  }
   const p = payWaits.live(task.id), pt = p && SCR.here.tabs.all().find((x) => x.conn === p.conn && x.agentTab && !x.wc.isDestroyed());
   if (pt) return { id: 'p' + (p.at || ''), tab: pt.id };
+  if (given) return { id: `m${given.id}:${given.handed.at}`, tab: given.id };
   const m = task.waiting === 'manual' && SCR.here.tabs.all().find((x) => x.manual && !x.wc.isDestroyed() && x.usedBy && x.usedBy.task === task.id);
   return m ? { id: 'm' + m.id, tab: m.id } : null;
 }
@@ -1566,6 +1574,9 @@ function taskPages(task, o) {
     const c = x.paneFor === task.id && !x.wc.isDestroyed() && x.conn && conns.get(x.conn);
     if (c && c.kind === 'web') { if (!order.includes(c)) order.push(c); used[c.id] = Math.max(used[c.id] || 0, x.paneAt || 0); }
   }
+  // What the user opened from a card or a message stays known here, also when no command names it.
+  const mineOf = (kind) => Object.keys((task.panel || {}).mine || {}).filter((k) => k.startsWith(kind + ':')).map((k) => k.slice(kind.length + 1));
+  { const w = signWaits.get(task.id); for (const id of mineOf('conn').concat((w && w.key && w.key.term) || [])) { const c = conns.get(id); if (c && !order.includes(c)) order.push(c); } }
   // Websites are this Mac's, whichever screen asks: a device's panel says where the page is (paneSite).
   const tabOf = (c) => {
     if (c.kind === 'web') return SCR.here.tabs.all().find((x) => x.conn === c.id && (x.agentTab || x.paneFor === task.id) && !x.wc.isDestroyed());
@@ -1598,6 +1609,7 @@ function taskPages(task, o) {
     const rels = [], at = {};
     named('note', (q) => TB.notes.resolve(q), rels, at);
     for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'note' && !x.ownOf && x.taskOf === task.id && sameWs(x, tw) && !rels.includes(param(x, 'f'))) rels.push(param(x, 'f'));
+    for (const rel of mineOf('note')) if (!rels.includes(rel) && TB.notes.resolve(rel) === rel) rels.push(rel);
     for (const rel of rels) {
       const x = noteTab(rel, tw);
       add('note:' + rel, at[rel], x, mine(noteUrl(rel, tw)), Object.assign({ kind: 'note', conn: '', name: x && x.title && !/^browser:/.test(x.title) ? x.title : rel.replace(/^.*\//, '').replace(/\.md$/, ''), title: (x && x.title) || '' }, look(notesConn())));
@@ -1628,6 +1640,7 @@ function taskPages(task, o) {
     const seen = [], at = {}, sc = sheetsConn();
     named('sheet', (q) => TB.sheets.resolve(q, pylon.taskDir(task.id)), seen, at);
     for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'file' && x.taskOf === task.id && param(x, 'sheet') && sameWs(x, tw) && !seen.includes(param(x, 'sheet'))) seen.push(param(x, 'sheet'));
+    for (const p of mineOf('sheet')) if (!seen.includes(p) && TB.sheets.resolve(p, pylon.taskDir(task.id))) seen.push(p);
     for (const p of seen) add('sheet:' + p, at[p], sheetTab(p, tw), mine(sheetUrl(p, tw)), Object.assign({ kind: 'sheet', conn: '', name: path.basename(p).replace(/\.(xlsx|csv|tsv)$/i, ''), title: path.basename(p) }, sc ? look(sc) : {}));
   }
   // Designs it made or worked on, and dashboards it made tiles on.
@@ -1636,6 +1649,7 @@ function taskPages(task, o) {
     const seen = [], at = {};
     named(kind, (q) => S.resolve(q), seen, at);
     for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === kind && x.taskOf === task.id && sameWs(x, tw) && !seen.includes(param(x, 'd'))) seen.push(param(x, 'd'));
+    for (const it of mineOf(kind)) if (!seen.includes(it)) seen.push(it);
     for (const it of seen) if (S.exists(it)) add(`${kind}:${it}`, at[it], tabFor(it, tw), mine(url(it, tw)), Object.assign({ kind, conn: '', name: (() => { try { return S.meta(it).title; } catch (e) { return it; } })(), title: it }, c ? look(c) : {}));
   }
   // Apps it made or opened (pyl apps new|open|check <cmd>, pyl <cmd> …), each in its tab: the app
@@ -1644,6 +1658,7 @@ function taskPages(task, o) {
     const seen = [], at = {}, own = new Map();
     named('app', (q) => q, seen, at);
     for (const x of tabs.all()) { const c = !x.wc.isDestroyed() && x.taskOf === task.id && apps.hostOf(x.wc.getURL() || x.wanted || ''); if (c) { own.set(c, x); if (!seen.includes(c)) seen.push(c); } }
+    for (const c of mineOf('app')) if (!seen.includes(c)) seen.push(c);
     for (const c of seen) {
       if (!apps.isUserApp(c, { ws: wsOfTask(task) })) continue;
       let name = c;
@@ -1658,14 +1673,17 @@ function taskPages(task, o) {
     add(key, at, x, open, Object.assign({ kind, conn: '', name, title: `${name} · ${workspaces.of(ws).name}` }, c ? look(c) : {}));
   };
   const awayTab = (kind, ws, item) => (kind === 'note' ? noteTab(item, ws) : kind === 'sheet' ? sheetTab(item, ws) : kind === 'design' ? designTab(item, ws) : dashTab(item, ws));
-  if (task.assistant) for (const { kind, ws, item, at } of awayThings(task, tw)) {
-    awayAdd(`away:${kind}:${ws}:${item}`, kind, ws, item, at, awayTab(kind, ws, item), mine(kind === 'note' ? noteUrl(item, ws) : kind === 'sheet' ? sheetUrl(item, ws) : kind === 'design' ? designUrl(item, ws) : dashUrl(item, ws)));
-  }
+  const awayUrl = (kind, ws, item) => (kind === 'note' ? noteUrl : kind === 'sheet' ? sheetUrl : kind === 'design' ? designUrl : dashUrl)(item, ws);
+  if (task.assistant) for (const { kind, ws, item, at } of awayThings(task, tw)) awayAdd(`away:${kind}:${ws}:${item}`, kind, ws, item, at, awayTab(kind, ws, item), mine(awayUrl(kind, ws, item)));
   for (const x of tabs.all()) {
     const k = !x.wc.isDestroyed() && !x.ownOf && x.taskOf === task.id && !sameWs(x, tw) && (['design', 'note', 'dashboard'].includes(kindOf(x)) ? kindOf(x) : kindOf(x) === 'file' && param(x, 'sheet') ? 'sheet' : '');
     if (!k) continue;
     const item = param(x, k === 'note' ? 'f' : k === 'sheet' ? 'sheet' : 'd');
-    awayAdd(task.assistant ? `away:${k}:${pageWs(x)}:${item}` : 'tab:' + x.id, k, pageWs(x), item, 0, x, null);
+    awayAdd(`away:${k}:${pageWs(x)}:${item}`, k, pageWs(x), item, 0, x, null);
+  }
+  for (const k of mineOf('away')) {
+    const [kind, ws] = k.split(':'), item = k.slice(kind.length + ws.length + 2);
+    if (workspaces.get(ws)) awayAdd('away:' + k, kind, ws, item, 0, null, mine(awayUrl(kind, ws, item))); // (open already: it's in, above)
   }
   // Its memory, hooks and files, opened from its header.
   for (const what of ['memory', 'hooks', 'made']) {
@@ -1677,17 +1695,22 @@ function taskPages(task, o) {
   // Files the user opened from its Files list.
   for (const x of tabs.all()) {
     if (x.wc.isDestroyed() || kindOf(x) !== 'file' || viewerOf(x) !== task.id) continue;
-    const name = path.basename(param(x, 'name') || '');
-    add('tab:' + x.id, 0, x, null, { kind: 'file', conn: '', name, title: name });
+    const file = param(x, 'name') || '', name = path.basename(file);
+    add(fileKey(x), 0, x, null, { kind: 'file', conn: '', name, title: name });
+  }
+  for (const k of mineOf('file')) {
+    const [own, file] = fileOf('file:' + k), name = path.basename(file);
+    if (taskFilePath(own, file)) add('file:' + k, 0, null, mine(fileUrl(own, file)), { kind: 'file', conn: '', name, title: name });
   }
   // Which are tabs now.
   const K = task.panel || {}, closed = task.closedPanes || {}, now = Date.now(), since = paneSaid(task), hands = paneHands(task);
   const shown = pane && pane.open && tabs.active && pane.owner === tabs.active.id && isTask(tabs.active) && param(tabs.active, 'id') === task.id ? pane.tab : '';
+  const front = (id, shut) => !!id && id === shown && shut < (pane.at || 0); // (closed since it came in front: no longer)
   const pages = [], earlier = [];
   for (const c of all) {
     const id = c.x ? c.x.id : '', opened = Math.max((K.mine || {})[c.key] || 0, (c.x && c.x.mineAt) || 0), shut = closed[c.key] || 0, when = Math.max(opened, c.at);
     if (id && id === o.tab && (!opened || now - opened > 60000 || shut >= opened)) paneMine(task, c.key, c.x);
-    const stays = (id && (id === o.tab || id === shown || (hands && id === hands.tab) || (c.popups || []).some((p) => p.tab === shown || p.tab === o.tab))) || c.key === o.key || (K.open && c.key === K.key && shut < (K.at || 0));
+    const stays = (id && (id === o.tab || front(id, shut) || (hands && id === hands.tab) || (c.popups || []).some((p) => front(p.tab, shut) || p.tab === o.tab))) || c.key === o.key || (K.open && c.key === K.key && shut < (K.at || 0));
     const on = stays || (now - when < PANE_DAY && (opened > shut || (c.at > shut && c.at >= since)));
     const x = on ? c.x || (c.open ? c.open() : null) : null;
     if (x) pages.push(Object.assign({}, c.e, { key: c.key, tab: x.id, at: Math.max(when, id === o.tab ? now : 0) }), ...(c.popups || []));
@@ -1709,20 +1732,37 @@ function taskPages(task, o) {
   // usedAt: when its agent last began something there; 0 while that still runs.
   return { pages, earlier, hands, focus: f ? f.tab : '', usedAt: lastCmd && lastCmd.state === 'run' && (lastCmd.at || 0) >= (task.turnAt || 0) ? 0 : (lastCmd && lastCmd.at) || 1 };
 }
-// The user opened it: its tab stays a day from now. A page that's only a tab (a file, its memory) keeps it itself.
+// The user opened it: its tab stays a day from now, and after that it's under Earlier. A page that's only a tab (its
+// memory, a popup) keeps it itself.
 function paneMine(task, key, x) {
   const at = Date.now();
   if (key.startsWith('tab:')) { if (x) x.mineAt = at; return; }
   const K = paneKept(task);
-  K.mine = Object.fromEntries(Object.entries(K.mine || {}).filter(([, t]) => at - t < PANE_DAY).concat([[key, at]]));
+  K.mine = Object.assign({}, K.mine, { [key]: at });
   conns.saveTasks();
 }
 // One of them opened, by its key: from Earlier, or asked for by voice. → its tab's id
 async function paneTab(task, key) {
   if (/^conn:/.test(key)) { const c = conns.get(key.slice(5)); if (c && c.kind === 'web') { const t = await ensureWebTab(c); t.paneFor = task.id; paneMine(task, key, t); return t.id; } }
+  if (key.startsWith('file:') && taskFilePath(...fileOf(key))) { const x = await fileView(task.id, ...fileOf(key)); paneMine(task, key, x); return x.id; }
   const p = taskPages(task, { key }).pages.find((x) => x.key === key);
   if (p) paneMine(task, key, tabs.get(p.tab));
   return p ? p.tab : '';
+}
+// A file in the panel, by whose it is (a card's may be another agent's) and its name.
+const fileKey = (x) => `file:${param(x, 'task')}:${param(x, 'name') || ''}`;
+const fileOf = (key) => { const [, own] = key.split(':'); return [own, key.slice(own.length + 6)]; };
+// One viewer per task: a file opened takes the place of the one shown, which goes under Earlier.
+async function fileView(id, own, name) {
+  const url = fileUrl(own, name), task = conns.task(String(id));
+  let x = tabs.all().find((y) => !y.wc.isDestroyed() && kindOf(y) === 'file' && viewerOf(y) === String(id));
+  if (!x) x = tabs.open(url, { activate: false });
+  else if ((x.wc.getURL() || x.wanted) !== url) {
+    if (task) { task.closedPanes = Object.assign({}, task.closedPanes, { [fileKey(x)]: Date.now() }); conns.saveTasks(); }
+    await x.go(url);
+  }
+  x.taskOf = String(id);
+  return x;
 }
 // The newest thing the agent has for the user, not seen yet: the dot on the panel's button, which opens it.
 function paneFresh(task, pages, earlier) {
@@ -3784,7 +3824,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
       if (found) return;
     }
   };
-  const mine = { tab, name: conn.name, code: null, went: 0 }; // this card, however often it's shown afresh; code: what the page's box for a one-time code takes (phone-page.js), went: when one from a phone went in
+  const mine = { tab, name: conn.name, code: null, went: 0, at: Date.now(), term: terminal ? conn.id : '' }; // this card, however often it's shown afresh; code: what the page's box for a one-time code takes (phone-page.js), went: when one from a phone went in
   const codeLook = setInterval(async () => {
     if (!open) { clearInterval(codeLook); return; }
     if (terminal || !taskId || !tab || tab.wc.isDestroyed() || chrome || mine.looking || !devices || !devices.phones.all.size) return;
@@ -3839,18 +3879,19 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
       if (choice !== 'refresh') T('choice', choice);
       if (choice === 'chrome-done' && open) { saidIn('click'); return; }
       if (choice === 'here' && open) { floatEnd(); CHROME.done(browser); browser = null; chrome = null; if (conn.manual) tab.setManual(true); show(); if (tab && !tab.wc.isDestroyed()) showTab(tab, taskId); look4google(); return; }
+      if (taskId && open && (choice === 'google' || (choice === 'fill' && item))) signHeld.set(taskId, { card: {}, key: mine }); // (the page stays the one that needs them)
       if (taskId) signWaits.drop(taskId, mine);
       if (choice === 'google' && open) {
         // The page beside the task, or its tab, so the Google window that opens is in view.
         if (tab && tabs.get(tab.id) && tabs.active !== tab) showTab(tab, taskId);
-        pressGoogle(tab).catch(() => false).then((ok) => { if (open) { if (!ok) google = false; show(); } });
+        pressGoogle(tab).catch(() => false).then((ok) => { signHeld.delete(taskId); if (open) { if (!ok) google = false; show(); } });
         return;
       }
       if (choice === 'fill' && item && open) {
         // Filled in where they see it: the rest (its Sign in button, a code) is on that page.
         if (inChrome()) { onPage = true; showTab(tab, taskId); }
         tools.call('vault_fill', { tab_id: tab.id, item_id: item.id }, { who: 'You', user: true, gate: true })
-          .catch(() => {}).finally(() => { if (open) show(); });
+          .catch(() => {}).finally(() => { signHeld.delete(taskId); if (open) show(); });
         return;
       }
       T('closed', choice || 'no answer');
@@ -7087,6 +7128,7 @@ function tabManual(a) {
   if (a.on) { t.setManual(true); if (c && c.kind === 'web' && !c.manual) conns.update(c.id, { manual: true }); }
   else { t.setManual(false); if (c && c.manual && !a.back) conns.update(c.id, { manual: false }); }
   pushState();
+  sendPages('tasks', null); // (its conversation: the page no longer needs them, or does)
   return true;
 }
 const usesDesigns = (t) => !!t && (t.steps.some((s) => s.kind === 'cmd' && /^pyl designs\b/.test(s.cmd || '')) || /\bdesign/i.test(t.prompt || ''));
@@ -9827,7 +9869,8 @@ async function pageCommand(t, cmd, arg) {
       if (tabs.active && t.id !== tabs.active.id) return false;
       const r = a.rect;
       const ok = r && [r.x, r.y, r.width, r.height].every((n) => Number.isFinite(n));
-      pane = { owner: t.id, tab: String(a.tab || ''), open: !!a.open && !!ok, expand: !!a.expand && !!ok, rect: ok ? { x: r.x, y: r.y, width: r.width, height: r.height } : null, vw: Number(a.vw) || 0 };
+      const same = pane && pane.owner === t.id && pane.open === (!!a.open && !!ok) && pane.tab === String(a.tab || '');
+      pane = { at: same ? pane.at : Date.now(), owner: t.id, tab: String(a.tab || ''), open: !!a.open && !!ok, expand: !!a.expand && !!ok, rect: ok ? { x: r.x, y: r.y, width: r.width, height: r.height } : null, vw: Number(a.vw) || 0 };
       placePane();
       placeFloat();
       stack();
@@ -10012,9 +10055,7 @@ async function pageCommand(t, cmd, arg) {
       const f = staged(a.path) ? '' : inAtt(a.path), own = f && attachedOf(f), task = conns.task(String(a.id || ''));
       if (own && a.alone) { tabs.open(fileUrl(own.id, own.name), {}); return {}; } // (from Needs you)
       if (!own || !task) throw new Error('That file isn’t there any more.');
-      const x = tabs.open(fileUrl(own.id, own.name), { activate: false });
-      for (const y of tabs.all().slice()) if (y.id !== x.id && !y.wc.isDestroyed() && kindOf(y) === 'file' && viewerOf(y) === task.id) tabs.close(y.id); // one viewer per task
-      x.taskOf = task.id;
+      const x = await fileView(task.id, own.id, own.name);
       pushState();
       return { tab: x.id };
     }
@@ -10345,12 +10386,7 @@ async function pageCommand(t, cmd, arg) {
         if (!fmt) throw new Error('Export as PNG, JPEG, HEIC, TIFF or PDF.');
         return saveTo(base, as, (out) => (ext === as || (ext === 'jpeg' && as === 'jpg') ? fs.copyFileSync(p, out) : runFile('/usr/bin/sips', ['-s', 'format', fmt, p, '--out', out])));
       }
-      // One viewer per task: a file opened replaces the one shown, so the panel's tabs don't pile up.
-      const url = fileUrl(a.id, a.name);
-      const f = tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'file' && viewerOf(x) === String(a.id));
-      if (!f) return { tab: tabs.open(url, { activate: false }).id };
-      if ((f.wc.getURL() || f.wanted) !== url) await f.go(url);
-      return { tab: f.id };
+      return { tab: (await fileView(a.id, String(a.id), String(a.name))).id };
     }
     // Closing a page in a task's panel: the task's own copies (its Calendar, Files, sheets, notes it
     // opened, popups) close; a connection's tab stays among that connection's tabs, out of the panel.

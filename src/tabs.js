@@ -130,6 +130,7 @@ class Tab {
     on = !!on;
     if (on === !!this.manual || this.wc.isDestroyed()) return;
     this.manual = on;
+    this.handed = null; // { task, at } when an agent handed it to the user (pylon.js manualOn)
     this.worlds = {}; this.fworlds = {};
     if (on) {
       try { if (this.wc.debugger.isAttached()) this.wc.debugger.detach(); } catch (e) { /* not attached */ }

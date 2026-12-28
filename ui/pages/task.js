@@ -1469,7 +1469,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-allcards]'))) { T.allCards.add(b.dataset.allcards); renderTask(); return; }
   if ((b = el('[data-msg]'))) { foldMsg(b.dataset.msg); return; }
   if (T.howOpen && !el('.howwrap')) { toggleHow(); }
-  if ((b = el('[data-pclose]'))) { if (T.pane.pick === b.dataset.pclose) T.pane.pick = ''; call('task-pane-close', { task: T.id, tab: b.dataset.pclose, key: b.dataset.pkey }).then(reload); return; }
+  if ((b = el('[data-pclose]'))) { const tab = b.dataset.pclose; if (T.task.hands && T.task.hands.tab === tab) { paneHide(); return; } /* still needs them: only shut, with its dot */ if (T.pane.pick === tab) T.pane.pick = ''; if (T.pane.mine === tab) T.pane.mine = ''; call('task-pane-close', { task: T.id, tab: b.dataset.pclose, key: b.dataset.pkey }).then(reload); return; }
   if ((b = el('[data-runcmd]'))) {
     b.disabled = true;
     call('task-run-cmd', { id: T.id, cmd: b.closest('[data-run]').dataset.run }).then((r) => {
