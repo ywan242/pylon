@@ -697,7 +697,9 @@ Then do what doesn't depend on it and end your turn: its result comes to you as 
                                              it's ready: what it can do now, and what you didn't test. A
                                              few plain words each, at most 6 of each: what the user gets
                                              ("Menu: prices and sizes, for all four stores"), not commands
-  pyl setup <conn> problem "<why>"           it doesn't work: why, and what would fix it`,
+  pyl setup <conn> problem "<why>" --short "<two or three words>"
+                                             it doesn't work: why, and what would fix it. --short: the
+                                             why for the list of connections ("Key refused")`,
 
   show: `pyl show — put files under your answer: pictures as pictures, others as links the user opens.
 
@@ -1062,8 +1064,10 @@ function makePylon(o) {
     if (!task) return { out: 'pyl setup works in a task: it says how setting a connection up goes.', code: 64 };
     const c = conns.find(name);
     if (!c || c.kind === 'app') return { out: c ? `${c.name} is an app: there's nothing to set up.` : `No connection “${name}” (pyl list).`, code: 64 };
-    const words = { text: '', works: [], untested: [] };
+    const words = { text: '', short: '', works: [], untested: [] };
     for (let i = 1; i < rest.length; i++) {
+      const sh = what === 'problem' && String(rest[i]).match(/^--short(?:=([\s\S]*))?$/);
+      if (sh) { words.short = String((sh[1] !== undefined ? sh[1] : rest[++i]) || ''); continue; }
       const m = String(rest[i]).match(/^--(works|untested)(?:=([\s\S]*))?$/);
       if (m && what === 'done') {
         const v = m[2] !== undefined ? m[2] : rest[++i];

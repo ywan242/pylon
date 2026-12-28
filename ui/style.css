@@ -125,7 +125,11 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 .row.svc[aria-expanded="false"] .chev { transform: rotate(-90deg); }
 .row.sub { padding-left: 34px; }
 .row.on .count { color: var(--side-on-ico); }
-/* A connection being set up, under Connections: who is at it, then the mark. */
+/* A connection being set up, under Connections: what to press or how far it is, then the mark (× while pointed at). */
+.row.setup { padding-left: 24px; }
+.sutick { color: var(--side-faint); display: grid; place-items: center; flex: none; }
+.sux { display: none; place-items: center; width: 16px; height: 16px; margin: 0 -3px 0 -2px; border-radius: 4px; flex: none; color: var(--side-faint); } .sux:hover { color: var(--side-text, inherit); background: var(--side-hover, var(--hover)); }
+#homeNav .row.setup.act:hover .cue { display: none; } .row.setup.act:hover .sux { display: grid; }
 .row.setup .ico { display: grid; place-items: center; } .row.setup .slab { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--side-faint); font-size: calc(var(--fs) - 1.5px); }
 #homeNav .row:hover .cue { display: block; }
 .row .caret { width: 4px; height: 11px; border-radius: 1px; background: var(--ember); flex: none; animation: ui-blink 1s steps(1) infinite; }

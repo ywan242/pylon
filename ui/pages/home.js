@@ -134,16 +134,16 @@ function stateOf(c) {
     const [words, label] = q.question ? ['Has a question', 'Answer'] : q.why === 'sign-in' ? ['Not signed in', 'Sign in'] : ['Waits for you', 'Open'];
     return { mark: dot('agent'), words, btn: b('talk', label) };
   }
-  if (s && s.state === 'stopped' && s.unseen) return { mark: dot('agent'), words: 'Not finished', btn: b('page', 'Open') };
+  if (s && s.state === 'stopped' && s.list) return { mark: dot('agent'), words: s.short || 'Not finished', title: s.problem, btn: b('again', 'Try again') };
   if (s && s.state === 'ready' && !c.state) return { mark: dot('ok'), words: 'Ready', btn: '' }; // it works as it is, signed in or not
   const word = STATE_WORD(c), m = SHORT.find(([re]) => re.test(word));
-  return { mark: dot(c.state === 'ok' ? 'ok' : c.state === 'needs' ? 'agent' : 'off'), words: m ? m[1] : word,
+  return { mark: dot(c.state === 'ok' ? 'ok' : c.state === 'needs' && c.need ? 'agent' : 'off'), words: m ? m[1] : word,
     btn: c.state !== 'needs' ? '' : c.kind === 'web' ? b('open', /driving/.test(word) ? 'Open' : 'Sign in') : b('page', 'Open') };
 }
 const whereOf = (c) => (c.where || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
 // One row: its name and kind, where it is, its state, and its workspaces. Picked rows can be dragged
 // onto a workspace.
-const rowHtml = (cls, attrs, box, icon, name, kind, where, st, ws) => `<div class="crow${cls}" ${attrs} role="button" tabindex="0" draggable="${wsList().length > 1}">${box}${icon}<span class="cn"><span class="nm">${name}</span>${kind}</span><span class="where">${esc(where)}</span><span class="stt">${st.mark}<span class="ell" title="${esc(st.words)}">${esc(st.words)}</span>${st.btn}</span>${ws}</div>`;
+const rowHtml = (cls, attrs, box, icon, name, kind, where, st, ws) => `<div class="crow${cls}" ${attrs} role="button" tabindex="0" draggable="${wsList().length > 1}">${box}${icon}<span class="cn"><span class="nm">${name}</span>${kind}</span><span class="where">${esc(where)}</span><span class="stt">${st.mark}<span class="ell" title="${esc(st.title || st.words)}">${esc(st.words)}${st.note ? `<span class="sttn">${esc(st.note)}</span>` : ''}</span>${st.btn}</span>${ws}</div>`;
 const kindHtml = (k) => `<span class="ckind">${esc(k)}</span>`;
 const inUse = (m) => (m.some((x) => x.working && !(x.setup && x.setup.state === 'running')) ? '<span class="ui-caret" title="In use by a task"></span>' : '');
 function connRowHtml(c, sub) {
@@ -155,13 +155,16 @@ function kindsOf(m) {
   const bit = (k, one, many) => n[k] && (n[k] === 1 ? one : `${n[k]} ${many}`);
   return [bit('web', 'Website', 'websites'), bit('api', 'API', 'APIs'), bit('ssh', 'SSH', 'servers')].filter(Boolean).join(' and ');
 }
+const setting = (x) => !!x.setup && x.setup.list; // being set up, or stopped before it was ready
 const fine = (x) => x.state === 'ok' || (!x.state && !!x.setup && x.setup.state === 'ready');
 function unitHtml(u) {
   if (!u.members) return connRowHtml(u);
   const m = u.members, open = !!((S.prefs || {}).svcOpen || {})[u.svc], ids = m.map((x) => x.id);
   const lead = m.find((x) => x.kind === 'web') || m[0];
-  const busy = m.find((x) => x.need) || m.find((x) => x.setup && x.setup.state === 'running');
-  const st = busy ? stateOf(busy) : m.every(fine) ? { mark: '<span class="ui-dot ok"></span>', words: 'Ready', btn: '' } : stateOf(m.find((x) => !fine(x)));
+  const busy = m.find((x) => x.setup && x.setup.state === 'needs') || m.find((x) => x.need) || m.find(setting);
+  // Its API works, only the website is signed out: agents can go on.
+  const part = !busy && m.some((x) => x.kind !== 'web' && fine(x)) && m.every((x) => fine(x) || (x.kind === 'web' && x.state === 'needs'));
+  const st = busy ? stateOf(busy) : part && !m.every(fine) ? { mark: '<span class="ui-dot ok"></span>', words: 'Ready', note: 'Website signed out', btn: '' } : m.every(fine) ? { mark: '<span class="ui-dot ok"></span>', words: 'Ready', btn: '' } : stateOf(m.find((x) => !fine(x)));
   return rowHtml(` svc${ids.every((id) => SEL.has(id)) ? ' picked' : ''}${ids.some((id) => FLASH.has(id)) ? ' flash' : ''}`, `data-svc="${esc(u.svc)}" data-ids="${esc(ids.join(' '))}" aria-expanded="${open}"`, pickBox(ids, u.name), iconOf(lead, 18), esc(u.name),
     kindHtml(kindsOf(m)) + CHEV + inUse(m), open ? '' : whereOf(lead), st, wsNames(m))
     + (open ? m.map((x) => connRowHtml(x, true)).join('') : '');
@@ -181,15 +184,15 @@ function renderConns() {
   }
   const wordsOf = (x) => [x.name, KIND_WORD[x.kind], whereOf(x), x.site, (x.ws || []).map(wsName).join(' ')].join(' ').toLowerCase();
   const hit = (u) => !q || q.split(/\s+/).every((w) => ((u.svc && u.members ? u.name.toLowerCase() + ' ' : '') + (u.members || [u]).map(wordsOf).join(' ')).includes(w));
-  const shown = units.filter(hit), need = shown.filter((u) => (u.members || [u]).some((x) => x.need)), rest = shown.filter((u) => !need.includes(u));
-  ORDER = need.concat(rest).flatMap((u) => (u.members || [u]).map((x) => x.id));
+  const shown = units.filter(hit), setUp = shown.filter((u) => (u.members || [u]).some(setting)), need = shown.filter((u) => !setUp.includes(u) && (u.members || [u]).some((x) => x.need)), rest = shown.filter((u) => !setUp.includes(u) && !need.includes(u));
+  ORDER = setUp.concat(need, rest).flatMap((u) => (u.members || [u]).map((x) => x.id));
   for (const id of [...SEL]) if (!ORDER.includes(id)) SEL.delete(id);
   const rows = (l) => `<div class="ui-rows conns${SEL.size ? ' picking' : ''}">${l.map(unitHtml).join('')}</div>`;
   const section = (title, n, l) => (l.length ? `<section class="ui-section">${title ? `<div class="ui-section-head"><h2>${title}</h2>${n ? `<span class="ui-count">${n}</span>` : ''}</div>` : ''}${rows(l)}</section>` : '');
   const none = q ? `No connection matches “${esc(H.q.trim())}”.` : F && all.length ? `None in ${esc(wsName(F))} yet.` : 'No connections yet. Add a website, an API or a server for your agents to use.';
   paint(`<header class="ui-page-head hhead chh"><h1>Connections</h1>${c.length && wsList().length < 2 ? `<span class="ui-count">${c.length}</span>` : ''}<span class="ui-spacer"></span><label class="ui-search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L13.5 13.5"/></svg><input class="ui-field" id="cq" type="search" placeholder="Search connections" aria-label="Search connections" value="${esc(H.q)}" autocomplete="off" spellcheck="false"></label><button class="ui-button primary" data-act="add">${PLUS}Add</button></header>`
     + `<div class="hbody cbody${wsList().length > 1 ? '' : ' onews'}">${wsRow(all, F)}`
-    + (shown.length ? section('Needs you', need.length, need) + section(need.length ? 'Everything else' : '', 0, rest) : `<p class="ui-hint">${none}</p>`)
+    + (shown.length ? section('Being set up', setUp.length, setUp) + section('Needs you', need.length, need) + section(setUp.length || need.length ? 'Everything else' : '', 0, rest) : `<p class="ui-hint">${none}</p>`)
     // Tabs on sites with no connection: one row, below the connections, that opens them.
     + (S.looseCount && !q ? `<section class="ui-section"><div class="ui-rows conns"><div class="crow loose" data-act="loose" role="button" tabindex="0"><span class="lico">${LOOSE}</span><span class="cn"><span class="nm">Not connected</span><span class="ckind">Pages on sites with no connection</span></span><span class="ccount">${S.looseCount}</span></div></div></section>` : '')
     + '</div>');
@@ -402,7 +405,7 @@ document.addEventListener('click', (e) => {
   const nm = e.target.closest('[data-open]');
   if (nm) { call('open-task', nm.dataset.open); return; }
   const go = e.target.closest('[data-go]');
-  if (go && !SEL.size) { call({ talk: 'conn-setup-open', page: 'open-conn', open: 'conn-open' }[go.dataset.go], go.dataset.id); return; }
+  if (go && !SEL.size) { call({ talk: 'conn-setup-open', again: 'conn-setup-go', page: 'open-conn', open: 'conn-open' }[go.dataset.go], go.dataset.id); return; }
   const pb = e.target.closest('[data-pick]');
   if (pb) { e.preventDefault(); pick(pb.dataset.pick.split(' '), e); return; }
   // While picking (or with ⌘ or ⇧), a click on a row picks it rather than opening it.

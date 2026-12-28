@@ -1789,7 +1789,12 @@ function inUse(task) {
 function connNeeds(c) {
   if (c.kind === 'app') return false;
   const s = settingUp ? settingUp.stateOf(c) : '';
-  return s === 'needs' || (s === 'stopped' && !!c.setup.unseen) || (s !== 'running' && c.state === 'needs');
+  if (s === 'needs' || (s === 'stopped' && !!c.setup.unseen)) return true;
+  if (s === 'running' || c.state !== 'needs') return false;
+  // A website signed out while the service's API works: agents can go on, and ask when they need the site.
+  if (c.kind !== 'web') return true;
+  const list = conns.list(), svc = SV.serviceOf(c, list);
+  return !svc || !list.some((x) => x.kind === 'api' && x.state === 'ok' && SV.serviceOf(x, list) === svc && wsOf(x).some((w) => wsOf(c).includes(w)));
 }
 // Your apps, in every workspace: this one's first, then the latest used.
 const appKey = (ws, cmd) => `${ws}/${cmd}`;
@@ -9439,6 +9444,11 @@ function setUpMore(c, text) {
   pushState();
   return t;
 }
+// The one click on its row or button: goes on when it stopped; its conversation shows either way.
+function setUpGo(c) {
+  if (settingUp.stateOf(c) === 'stopped') { const t = setUpMore(c, 'Carry on setting it up.'); if (t) openTask(t.id); return true; }
+  return setUpOpen(c);
+}
 // Opens the conversation that sets it up, in its own workspace, archived or not.
 function setUpOpen(c) {
   const t = c.setup && conns.task(c.setup.task);
@@ -9681,6 +9691,7 @@ async function pageCommand(t, cmd, arg) {
     case 'conn-setup': { const c = conns.get(String(a)); if (c) setUp(c); return true; }
     case 'conn-setup-more': { const c = conns.get(String(a.id)), text = String(a.text || '').trim(); if (!c || !text) return false; setUpMore(c, text); return connView(c.id); }
     case 'conn-setup-open': { const c = conns.get(String(a)); return !!c && setUpOpen(c); }
+    case 'conn-setup-go': { const c = conns.get(String(a)); return !!c && setUpGo(c); }
     case 'term-open': { const c = conns.get(String(a)); if (c && c.kind === 'ssh') openTermTab(c); return true; }
     case 'memo-reveal': shell.showItemInFolder(conns.memoPath(String(a))); return true;
     // Tasks
@@ -10703,7 +10714,10 @@ async function command(cmd, arg) {
     case 'tab-select': selectTab(arg); return true;
     case 'tab-close': closeTab(arg); return true;
     case 'open-conn': openConn(String(arg)); return true;
-    case 'conn-setup-open': { const c = conns.get(String(arg)); return !!c && setUpOpen(c); }
+    case 'conn-setup-go': { const c = conns.get(String(arg)); return !!c && setUpGo(c); }
+    // Its row put away (×), or ready and on show for a while: every part of the service that row stood for.
+    case 'conn-setup-aside': for (const id of [].concat(arg)) { const c = conns.get(String(id)); if (c && c.setup) settingUp.putAway(c); } pushState(); return true;
+    case 'conn-setup-seen': { const l = [].concat(arg).map(String); if (!awayNow() && settingUp.seen((c) => l.includes(c.id) && settingUp.stateOf(c) === 'ready')) pushState(); return true; }
     case 'open-task': { // from the left panel: a task or agent of another workspace shows that workspace
       const t = conns.task(String(arg)), w = t && wsOfTask(t);
       if (w && w !== wsNow() && workspaces.list().some((x) => x.id === w)) switchWs(w);

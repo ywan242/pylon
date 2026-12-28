@@ -900,26 +900,42 @@ document.addEventListener('drop', (e) => {
   else if (me && me.ws !== t.dataset.wsl) api.invoke('agent-move', { id, ws: t.dataset.wsl }).catch((err) => sideToast(String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '')));
   else api.invoke('agent-under', { id, parent: '' }).catch((err) => sideToast(plainErr(err)));
 });
+const SUX = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 2l6 6M8 2l-6 6"/></svg>';
+const SUTICK = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.5l2.3 2.3 4.7-5.3"/></svg>';
+// Set up and ready: its row goes by itself after ten seconds, once someone is there to see it (main.js looks).
+let readyT = null, readyIds = '';
+function readyRows(ids) {
+  const k = ids.join(' ');
+  if (k === readyIds) return;
+  readyIds = k;
+  clearInterval(readyT);
+  if (ids.length) readyT = setInterval(() => api.invoke('conn-setup-seen', ids), 10000);
+}
 function renderSide() {
   // Home, then Apps and Connections: each a page of its own (a view of Home), lit while one of its
   // own is shown. Beside Connections, how many wait for you; under it, each service being set up (its
-  // website and APIs, set up by one task, are one row), until it's ready and you've seen it: a click opens the conversation that does it.
+  // website and APIs, set up by one task, are one row), until it's ready, and some seconds more. A click
+  // goes where it needs you, or on with one that stopped; × puts it away.
   const cs = S.conns.filter((x) => x.kind !== 'app');
-  const busy = [], rowOf = new Map(), FIRST = ['needs', 'running', 'stopped', 'ready'];
-  for (const c of cs.filter((x) => x.setup && (['running', 'needs'].includes(x.setup.state) || x.setup.unseen)).sort((a, b) => a.setup.at - b.setup.at)) {
+  const busy = [], rowOf = new Map(), FIRST = ['needs', 'stopped', 'running', 'ready'];
+  for (const c of cs.filter((x) => x.setup && (x.setup.state === 'running' || (x.setup.state === 'needs' && !x.setup.aside) || x.setup.unseen)).sort((a, b) => a.setup.at - b.setup.at)) {
     const svc = (S.svcs || {})[c.svc], k = svc ? `svc:${c.svc}:${c.setup.task || ''}` : c.id, r = rowOf.get(k);
-    if (!r) { const n = Object.assign({}, c, svc ? { name: svc } : {}); rowOf.set(k, n); busy.push(n); continue; }
+    if (!r) { const n = Object.assign({}, c, { ids: [c.id] }, svc ? { name: svc } : {}); rowOf.set(k, n); busy.push(n); continue; }
+    r.ids.push(c.id);
     // Where it is: the part that needs the most says it, and a click opens that one's.
     if (FIRST.indexOf(c.setup.state) < FIRST.indexOf(r.setup.state)) Object.assign(r, { id: c.id, setup: c.setup });
   }
+  busy.sort((a, b) => FIRST.indexOf(a.setup.state) - FIRST.indexOf(b.setup.state)); // those that need you first
+  readyRows(busy.slice(0, 5).filter((x) => x.setup.state === 'ready').flatMap((x) => x.ids));
   // (One whose row under it says so already isn't counted on Connections too.)
   const said = new Set(busy.slice(0, 5).filter((x) => ['needs', 'stopped'].includes(x.setup.state)).map((x) => ((S.svcs || {})[x.svc] ? x.svc : x.id)));
   const waits = new Set(cs.filter((x) => x.need).map((x) => ((S.svcs || {})[x.svc] ? x.svc : x.id)).filter((k) => !said.has(k))).size;
   const setupRow = (c) => {
-    const s = c.setup, run = s.state === 'running', words = run ? (s.agent ? s.who : 'Setting up') : s.state === 'needs' && s.agent ? s.who : '';
-    const cue = run ? 'run' : s.state === 'needs' ? 'needs' : s.state === 'ready' ? 'new' : 'bad';
-    const why = { run: `${s.who} is setting it up`, needs: 'It needs you', new: 'Ready', bad: 'The setup isn’t finished' }[cue];
-    return `<button class="row setup${!s.agent && S.activeTask === s.task ? ' on' : ''}" data-setup="${esc(c.id)}" title="${esc(`${c.name}: ${why}`)}"><span class="ico">${chip(c)}</span><span class="name">${esc(c.name)}</span>${words ? `<span class="slab">${esc(words)}</span>` : ''}<span class="cue ${cue}"></span></button>`;
+    const s = c.setup, st = s.state, q = s.ask || {};
+    const words = { running: s.agent ? s.who : 'Setting up', needs: q.question ? 'Answer' : q.why === 'sign-in' ? 'Sign in' : 'Open', stopped: 'Try again', ready: 'Ready' }[st];
+    const why = { running: s.now || `${s.who} is setting it up`, needs: q.question ? 'It has a question for you' : q.why === 'sign-in' ? 'It needs you to sign in' : 'It waits for you', stopped: s.problem || 'The setup isn’t finished', ready: 'Ready' }[st];
+    const away = ['needs', 'stopped'].includes(st) ? `<span class="sux" data-aside="${esc(c.ids.join(' '))}" role="button" aria-label="Put away" title="Put away">${SUX}</span>` : '';
+    return `<button class="row setup${away ? ' act' : ''}${!s.agent && S.activeTask === s.task ? ' on' : ''}" data-setup="${esc(c.id)}" title="${esc(`${c.name}: ${why}`)}"><span class="ico">${chip(c)}</span><span class="name">${esc(c.name)}</span><span class="slab">${esc(words)}</span>${st === 'ready' ? `<span class="sutick">${SUTICK}</span>` : `<span class="cue ${st === 'running' ? 'run' : 'needs'}"></span>`}${away}</button>`;
   };
   const srcConn = S.conns.find((x) => x.id === S.src);
   // A file's own row here, or its workspace's Files, is lit instead of Apps.
@@ -1316,7 +1332,8 @@ document.addEventListener('click', async (e) => {
   if ((el = q('[data-task]'))) { api.invoke('open-task', el.dataset.task); return; }
   // Connections at the top: all of them, in every workspace.
   if ((el = q('[data-src]'))) { if (el.dataset.src === 'allconns') api.invoke('conns-filter', ''); api.invoke('show-src', el.dataset.src); return; }
-  if ((el = q('[data-setup]'))) { api.invoke('conn-setup-open', el.dataset.setup); return; }
+  if ((el = q('[data-aside]'))) { api.invoke('conn-setup-aside', el.dataset.aside.split(' ')); return; }
+  if ((el = q('[data-setup]'))) { api.invoke('conn-setup-go', el.dataset.setup); return; }
   if ((el = q('[data-conn]'))) { api.invoke('open-conn', el.dataset.conn); return; }
   if (q('#addConn') || q('#emptyAdd')) { openAdd(); return; }
   if (q('#newTab')) { api.invoke('strip-plus'); return; }
