@@ -1058,7 +1058,7 @@ function renderTask() {
   // (docs/PANEL.md: it opens for the user's click, or a page they have something to do on.)
   if (T.pane.open === null) T.pane.open = t.paneOpen === null || t.paneOpen === undefined ? !!(t.panel && t.panel.open) : !!t.paneOpen;
   if (t.hands) handsUp(t.hands.id, t.hands.tab);
-  else if (T.pane.hands) handsDown();
+  else { if (T.pane.hands) handsDown(); T.pane.up = ''; } // (needed again, for a code after Chrome, say: it opens again)
   const { pages, earlier } = paneFit(t);
   const valid = (id) => pages.some((p) => p.tab === id);
   const last = t.panel && pages.find((p) => p.key === t.panel.key);

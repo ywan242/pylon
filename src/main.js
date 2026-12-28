@@ -1053,11 +1053,7 @@ async function shelfOpen(key) {
     if ((task.closedPanes || {})[pk]) { task.closedPanes = Object.assign({}, task.closedPanes); delete task.closedPanes[pk]; conns.saveTasks(); }
     const o = { task: task.id, ws: x.ws };
     if (x.kind === 'note' || x.kind === 'design' || x.kind === 'sheet') { const t = x.kind === 'note' ? openNote(x.item, o) : x.kind === 'design' ? openDesign(x.item, o) : openSheet(p, o); return { tab: t ? t.id : '' }; }
-    // One viewer per task, as for its own files.
-    const url = shelfUrl(x, task.id);
-    let f = tabs.all().find((y) => !y.wc.isDestroyed() && kindOf(y) === 'file' && viewerOf(y) === task.id);
-    if (!f) f = tabs.open(url, { activate: false }); else if ((f.wc.getURL() || f.wanted) !== url) await f.go(url);
-    f.taskOf = task.id;
+    const f = await fileView(task.id, shelfUrl(x, task.id));
     pushState();
     setTimeout(() => beside(f, task.id), 300);
     return { tab: f.id };
@@ -1699,8 +1695,8 @@ function taskPages(task, o) {
     add(fileKey(x), 0, x, null, { kind: 'file', conn: '', name, title: name });
   }
   for (const k of mineOf('file')) {
-    const [own, file] = fileOf('file:' + k), name = path.basename(file);
-    if (taskFilePath(own, file)) add('file:' + k, 0, null, mine(fileUrl(own, file)), { kind: 'file', conn: '', name, title: name });
+    const url = fileAt('file:' + k, task.id), name = url && path.basename(new URL(url).searchParams.get('name') || '');
+    if (url) add('file:' + k, 0, null, mine(url), { kind: 'file', conn: '', name, title: name });
   }
   // Which are tabs now.
   const K = task.panel || {}, closed = task.closedPanes || {}, now = Date.now(), since = paneSaid(task), hands = paneHands(task);
@@ -1744,17 +1740,22 @@ function paneMine(task, key, x) {
 // One of them opened, by its key: from Earlier, or asked for by voice. → its tab's id
 async function paneTab(task, key) {
   if (/^conn:/.test(key)) { const c = conns.get(key.slice(5)); if (c && c.kind === 'web') { const t = await ensureWebTab(c); t.paneFor = task.id; paneMine(task, key, t); return t.id; } }
-  if (key.startsWith('file:') && taskFilePath(...fileOf(key))) { const x = await fileView(task.id, ...fileOf(key)); paneMine(task, key, x); return x.id; }
+  if (key.startsWith('file:') && fileAt(key, task.id)) { const x = await fileView(task.id, fileAt(key, task.id)); paneMine(task, key, x); return x.id; }
   const p = taskPages(task, { key }).pages.find((x) => x.key === key);
   if (p) paneMine(task, key, tabs.get(p.tab));
   return p ? p.tab : '';
 }
-// A file in the panel, by whose it is (a card's may be another agent's) and its name.
-const fileKey = (x) => `file:${param(x, 'task')}:${param(x, 'name') || ''}`;
-const fileOf = (key) => { const [, own] = key.split(':'); return [own, key.slice(own.length + 6)]; };
+// A file in the panel: whose it is (a card's may be another agent's) and its name, or one kept in Files.
+const fileKey = (x) => (param(x, 'f') ? `file:doc:doc|${pageWs(x) || wsOfTask(conns.task(viewerOf(x)) || {})}|${param(x, 'f')}` : `file:${param(x, 'task')}:${param(x, 'name') || ''}`);
+// → its page's address beside this conversation; '' once it's gone
+function fileAt(key, id) {
+  const [, own] = key.split(':'), name = key.slice(own.length + 6);
+  if (own === 'doc') { const x = shelf().get(name); return x ? shelfUrl(x, id) : ''; }
+  return taskFilePath(own, name) ? fileUrl(own, name) : '';
+}
 // One viewer per task: a file opened takes the place of the one shown, which goes under Earlier.
-async function fileView(id, own, name) {
-  const url = fileUrl(own, name), task = conns.task(String(id));
+async function fileView(id, url) {
+  const task = conns.task(String(id));
   let x = tabs.all().find((y) => !y.wc.isDestroyed() && kindOf(y) === 'file' && viewerOf(y) === String(id));
   if (!x) x = tabs.open(url, { activate: false });
   else if ((x.wc.getURL() || x.wanted) !== url) {
@@ -4896,6 +4897,8 @@ function projectPut(t, p) {
 function movesDue() {
   for (const t of agentsLive().filter((x) => x.moveTo)) {
     if (moveBusy(t)) continue;
+    const was = projectOf(t); // stopped, or clashing: its work waits in its copy there, and its next turn goes on with it
+    if (was && [t].concat(agentTeam(t.id)).some((x) => { const c = projects().copyOf(was.id, x.id); return c && c.held; })) continue;
     const p = t.moveTo.project ? projects().get(t.moveTo.project) : null;
     if (t.moveTo.project && (!p || p.archived || p.ws !== wsOfTask(t))) { conns.updateTask(t.id, { moveTo: null }); continue; } // (gone meanwhile)
     try { projectPut(t, p); } catch (e) { console.error('Moving', t.name, e.message); }
@@ -10055,7 +10058,7 @@ async function pageCommand(t, cmd, arg) {
       const f = staged(a.path) ? '' : inAtt(a.path), own = f && attachedOf(f), task = conns.task(String(a.id || ''));
       if (own && a.alone) { tabs.open(fileUrl(own.id, own.name), {}); return {}; } // (from Needs you)
       if (!own || !task) throw new Error('That file isn’t there any more.');
-      const x = await fileView(task.id, own.id, own.name);
+      const x = await fileView(task.id, fileUrl(own.id, own.name));
       pushState();
       return { tab: x.id };
     }
@@ -10386,7 +10389,7 @@ async function pageCommand(t, cmd, arg) {
         if (!fmt) throw new Error('Export as PNG, JPEG, HEIC, TIFF or PDF.');
         return saveTo(base, as, (out) => (ext === as || (ext === 'jpeg' && as === 'jpg') ? fs.copyFileSync(p, out) : runFile('/usr/bin/sips', ['-s', 'format', fmt, p, '--out', out])));
       }
-      return { tab: (await fileView(a.id, String(a.id), String(a.name))).id };
+      return { tab: (await fileView(a.id, fileUrl(a.id, a.name))).id };
     }
     // Closing a page in a task's panel: the task's own copies (its Calendar, Files, sheets, notes it
     // opened, popups) close; a connection's tab stays among that connection's tabs, out of the panel.
