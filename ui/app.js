@@ -932,7 +932,7 @@ function renderSide() {
   const waits = new Set(cs.filter((x) => x.need).map((x) => ((S.svcs || {})[x.svc] ? x.svc : x.id)).filter((k) => !said.has(k))).size;
   const setupRow = (c) => {
     const s = c.setup, st = s.state, q = s.ask || {};
-    const words = { running: s.agent ? s.who : 'Setting up', needs: q.question ? 'Answer' : q.why === 'sign-in' ? 'Sign in' : 'Open', stopped: 'Try again', ready: 'Ready' }[st];
+    const words = { running: s.agent ? s.who : 'Setting up', needs: q.question ? 'Answer' : q.why === 'sign-in' ? 'Sign in' : 'Open', stopped: 'Retry', ready: 'Ready' }[st];
     const why = { running: s.now || `${s.who} is setting it up`, needs: q.question ? 'It has a question for you' : q.why === 'sign-in' ? 'It needs you to sign in' : 'It waits for you', stopped: s.problem || 'The setup isn’t finished', ready: 'Ready' }[st];
     const away = ['needs', 'stopped'].includes(st) ? `<span class="sux" data-aside="${esc(c.ids.join(' '))}" role="button" aria-label="Put away" title="Put away">${SUX}</span>` : '';
     return `<button class="row setup${away ? ' act' : ''}${!s.agent && S.activeTask === s.task ? ' on' : ''}" data-setup="${esc(c.id)}" title="${esc(`${c.name}: ${why}`)}"><span class="ico">${chip(c)}</span><span class="name">${esc(c.name)}</span><span class="slab">${esc(words)}</span>${st === 'ready' ? `<span class="sutick">${SUTICK}</span>` : `<span class="cue ${st === 'running' ? 'run' : 'needs'}"></span>`}${away}</button>`;

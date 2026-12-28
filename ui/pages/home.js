@@ -134,7 +134,7 @@ function stateOf(c) {
     const [words, label] = q.question ? ['Has a question', 'Answer'] : q.why === 'sign-in' ? ['Not signed in', 'Sign in'] : ['Waits for you', 'Open'];
     return { mark: dot('agent'), words, btn: b('talk', label) };
   }
-  if (s && s.state === 'stopped' && s.list) return { mark: dot('agent'), words: s.short || 'Not finished', title: s.problem, btn: b('again', 'Try again') };
+  if (s && s.state === 'stopped' && s.list) return { mark: dot('agent'), words: s.short || 'Not finished', title: s.problem, btn: b('again', 'Retry') };
   if (s && s.state === 'ready' && !c.state) return { mark: dot('ok'), words: 'Ready', btn: '' }; // it works as it is, signed in or not
   const word = STATE_WORD(c), m = SHORT.find(([re]) => re.test(word));
   return { mark: dot(c.state === 'ok' ? 'ok' : c.state === 'needs' && c.need ? 'agent' : 'off'), words: m ? m[1] : word,
