@@ -147,7 +147,7 @@ function siteOf(host) {
 
 // The pages in what a browser keeps to open its tabs again ("SNSS": a length, a kind, the rest), in the order they
 // were gone to, the one showing last. [] when it's kept another way. Kind 6: a page of a tab (a size, the tab, its
-// place there, the address), written again when its title comes, also after it was left. Kind 7: the tab, the place showing.
+// place there, the address), written again later, also after it was left. Kind 7: the tab, the place showing.
 function pagesIn(buf) {
   const out = [], page = new Map();
   let now = '';
@@ -166,17 +166,22 @@ function pagesIn(buf) {
   if (last && out[out.length - 1] !== last) out.push(last);
   return out;
 }
-// Where the user went in a fresh window, the oldest first: [{ url, at }]. The browser writes an address down
+// Where the user went in a fresh window, the oldest first: [{ url, title, at }]. The browser writes an address down
 // for its tabs within three seconds, in its history within ten, the sign-in itself only after thirty: so this
 // tells first that they're in. Only there: it holds nothing but this sign-in. What the user visits in their
 // own browser is never read.
 async function trail(b) {
   if (!b || !b.fresh || b.gone) return [];
+  const past = await visits(b);
   try {
     const at = path.join(profileDir(b), 'Sessions'), f = fs.readdirSync(at).filter((x) => /^Session_\d+$/.test(x)).sort().pop();
     const list = f ? pagesIn(fs.readFileSync(path.join(at, f))) : [];
-    if (list.length) { const when = fs.statSync(path.join(at, f)).mtimeMs; return list.map((url) => ({ url, at: when })); }
+    // (a page's title is only in the history)
+    if (list.length) { const when = fs.statSync(path.join(at, f)).mtimeMs; return list.map((url) => ({ url, title: (past.filter((x) => x.url === url).pop() || { title: '' }).title, at: when })); }
   } catch (e) { /* its history then */ }
+  return past;
+}
+async function visits(b) {
   const src = path.join(profileDir(b), 'History');
   if (!fs.existsSync(src)) return [];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-ck-'));
@@ -184,8 +189,8 @@ async function trail(b) {
     const db = path.join(dir, 'History');
     for (const ext of ['', '-wal', '-journal']) if (fs.existsSync(src + ext)) fs.copyFileSync(src + ext, db + ext);
     // (3 and 4: a frame inside a page)
-    const r = await run('/usr/bin/sqlite3', ['-json', db, 'SELECT u.url AS url, v.visit_time AS at FROM visits v JOIN urls u ON u.id = v.url WHERE (v.transition & 255) NOT IN (3, 4) ORDER BY v.id DESC LIMIT 200;']);
-    return (r.out.trim() ? JSON.parse(r.out) : []).reverse().map((x) => ({ url: x.url, at: unix(Number(x.at)) * 1000 }));
+    const r = await run('/usr/bin/sqlite3', ['-json', db, 'SELECT u.url AS url, u.title AS title, v.visit_time AS at FROM visits v JOIN urls u ON u.id = v.url WHERE (v.transition & 255) NOT IN (3, 4) ORDER BY v.id DESC LIMIT 200;']);
+    return (r.out.trim() ? JSON.parse(r.out) : []).reverse().map((x) => ({ url: x.url, title: x.title || '', at: unix(Number(x.at)) * 1000 }));
   } catch (e) { return []; } finally { fs.rmSync(dir, { recursive: true, force: true }); } // (caught as it was being written: read again soon)
 }
 // Two addresses of the same page: www. and a last slash don't count, what comes after ? and # does (/?step=code).

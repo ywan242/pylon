@@ -3519,7 +3519,8 @@ const signCards = new Map(); // tab id → its open sign-in card's { chrome(), b
 const lastUsedThere = () => { const l = devices ? devices.home.using().sort((a, b) => b.used - a.used)[0] : null; return !!l && Date.now() - l.used < macIdle(); };
 const userThere = () => !!usedThere() || lastUsedThere();
 async function signInWith() { return userThere() || settings.get('signInWith') === 'pylon' ? null : CHROME.pick().catch(() => null); }
-function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given }) {
+// ask: ({ title, url, known }): the agent it's for says whether that page of the sign-in window is behind the sign-in (pylon.js).
+function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given, ask }) {
   const T = (...a) => trace('sign-in ' + conn.id, ...a);
   T('card', { task: taskId || '', tab: tab ? tab.id : '', url: tab && !tab.wc.isDestroyed() ? tab.wc.getURL().split('?')[0] : '', want: want ? String(want).split('?')[0] : '', mode: settings.get('signInWith'), terminal: !!terminal });
   let open = true;
@@ -3605,12 +3606,25 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given 
   // "I'm signed in": many people will do just that.
   // Known to be behind the sign-in: the page that was asked for, and where the site landed before, signed in.
   const behind = (url) => [want, conn.home, conn.lastOk, conn.url].some((x) => x && CHROME.samePage(x, url));
+  const asked = new Set();
+  let page = { url: '', since: 0 };
   let guessed = false; // once: a page taken wrongly for "in" would be closed again and again
   const watch = async (last) => {
     const mine = chrome;
     let had = false, none = 0;
     const came = async () => {
-      const at = guessed ? [] : await CHROME.trail(browser);
+      const at = guessed && !ask ? [] : await CHROME.trail(browser);
+      // An agent waits for it: it judges, by the page's title and address, at each page once. (The one they begin
+      // at, and those whose address says signing in, aren't asked about.)
+      if (ask && browser.fresh) {
+        const p = at[at.length - 1], on = p && p.url.split(/[?#]/)[0] + ' ' + p.title;
+        if (!open || chrome !== mine || at.length < 2 || !/^https?:/.test(p.url) || signInUrl(p.url) || asked.has(on)) return false;
+        if (page.url !== p.url) page = { url: p.url, since: Date.now() };
+        // Its title says the most, and comes up to ten seconds after it; a page they were signed in at before needs none.
+        const known = behind(p.url);
+        if (p.title || known || Date.now() - page.since > 9000) { asked.add(on); T('asks the agent', p.url.split(/[?#]/)[0]); ask({ title: p.title, url: p.url, known }); }
+        return false;
+      }
       if (!open || chrome !== mine || !CHROME.landed(at, behind, signInUrl)) return false;
       guessed = true;
       T('came to', at[at.length - 1].url.split('?')[0]);
@@ -3655,7 +3669,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given 
       await watch(before);
     } catch (e) { T('with chrome failed', e.message); if (open) { chrome = { state: 'failed', message: e.message }; again(); back(); } }
   };
-  // In, as they say or as the page they came to tells (how: 'landed'): what they have there now, not what the
+  // In, as they say or as the page they came to tells (how: 'landed'), or as the agent judged by it ('agent'): what they have there now, not what the
   // browser has got round to saving. Not in after all: their window again as it was, and the card says so if
   // they had said it (their window closed: Pylon says so, and opens none).
   const saidIn = async (how) => {
@@ -3663,15 +3677,16 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given 
     const mine = chrome = { state: 'checking' }; again();
     try {
       const pid = CHROME.pidOf(browser), was = pid ? await CHROMECARD.look(pid) : { front: 0, windows: 0 };
-      if (how === 'landed' && !pid) how = 'closed'; // they quit it that very moment
-      clicked = how !== 'landed' || was.front === pid; elsewhere = !clicked;
+      const auto = how === 'landed' || how === 'agent';
+      if (auto && !pid) how = 'closed'; // they quit it that very moment
+      clicked = !auto || was.front === pid; elsewhere = !clicked;
       const elsewhereWas = elsewhere;
       const closed = await CHROME.settle(browser);
       let ok = false, code = false;
       // A browser of the user's own can't be closed: it may take half a minute to save the sign-in.
       for (let i = 0; !ok && open && chrome === mine && i < (browser.fresh ? 1 : 12); i++) {
         if (i) await sleep(2500);
-        await bringOver(how === 'landed' ? 'the page they came to' : 'the user said signed in');
+        await bringOver(how === 'landed' || how === 'agent' ? 'the page they came to' : 'the user said signed in');
         ({ ok = false, code = false } = await isIn());
         if (code) break;
       }
@@ -3783,6 +3798,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given 
   look4google();
   return {
     open: () => open,
+    agentSaysIn: () => { if (open && chrome && chrome.state === 'waiting') { saidIn('agent'); return true; } return false; },
     close: (ok) => {
       if (tab) signCards.delete(tab.id);
       floatEnd();

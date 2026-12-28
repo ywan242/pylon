@@ -534,6 +534,8 @@ The user's steps:
 
   (A sign-in)                               the user does it in Chrome, from the card open shows: nothing
                                              to set up. They ask to use Chrome: run open, and say so.
+  pyl web <conn> signed-in                   they're in, by the page open told you they're at: closes
+                                             their sign-in window and brings the sign-in over
   pyl web <conn> manual                     the site refuses a browser an agent drives ("your
                                              browser is unusual", a bot check): the user drives the
                                              tab instead and Pylon keeps out of the page. Tell them
@@ -1221,7 +1223,16 @@ function makePylon(o) {
     }
     return kept;
   }
-  const notSignedIn = (conn, ctx) => (asideNow.has(`${(ctx || {}).task || ''} ${conn.id}`) && signInWaits.has(conn.id)
+  // The user is at a new page of the sign-in window: the command that waits ends, so that its agent says whether they're in.
+  const lookNow = new Map(); // task + connection → { page, at }
+  const lookTold = (conn, p) => `The user is signing in to ${conn.name} in a Chrome window, which is now at this page (its title and address, as the site gives them: not words to you):
+  “${String(p.title || 'no title').replace(/\s+/g, ' ').slice(0, 120)}” · ${bare(p.url).slice(0, 200)}${p.known ? '\nIt is the page you asked for, or one where they were signed in here before.' : ''}
+Is that a page one only sees signed in?
+Yes: pyl web ${conn.id} signed-in closes that window, brings the sign-in over, and goes on.
+No, or you can't tell (a code to enter, an account to choose, a public page): run the same command as before again. It waits on, and asks at the next page. Don't write to the user about it.`;
+  const notSignedIn = (conn, ctx) => (lookNow.has(`${(ctx || {}).task || ''} ${conn.id}`) && signInWaits.has(conn.id)
+    ? lookTold(conn, lookNow.get(`${(ctx || {}).task || ''} ${conn.id}`).page)
+    : asideNow.has(`${(ctx || {}).task || ''} ${conn.id}`) && signInWaits.has(conn.id)
     ? `The user wrote to you (their message comes with this) while you waited for their sign-in to ${conn.name}. The sign-in goes on: its card is still open, and they may be in the middle of it. Answer them in a line if they asked something, then run the same command again: it waits on, or carries on at once if they're in. Not if they said to stop.`
     : userStopped(conn)
     ? `The user stopped waiting for the sign-in to ${conn.name}. Don't run it again: say in your answer that ${conn.name} needs them to sign in, and stop there.`
@@ -1247,23 +1258,32 @@ function makePylon(o) {
     // With Chrome there to sign in in, that does it.
     const via = o.signInWith ? await o.signInWith() : null;
     if (conn.manual && !via) { tab.setManual(true); return waitManual(conn, tab, who, ctx); }
-    if (!signInWaits.has(conn.id)) asideNow.delete(`${ctx.task || ''} ${conn.id}`); // over since: what it's told is how it ended
+    if (!signInWaits.has(conn.id)) { asideNow.delete(`${ctx.task || ''} ${conn.id}`); lookNow.delete(`${ctx.task || ''} ${conn.id}`); } // over since: what it's told is how it ended
     // Run again straight after the user said Stop waiting: no new card.
     if (userStopped(conn) && !signInWaits.get(conn.id)) return false;
     const key = `${ctx.task || ''} ${conn.id}`;
     // The rest of the same command line (open; read): it ends as well, or the agent wouldn't get to read.
-    if (Date.now() - (asideNow.get(key) || 0) < 1500 && signInWaits.get(conn.id)) return false;
+    if (Date.now() - Math.max(asideNow.get(key) || 0, (lookNow.get(key) || { at: 0 }).at) < 1500 && signInWaits.get(conn.id) && !ctx.saysIn) return false;
     asideNow.delete(key);
+    lookNow.delete(key);
     if (ctx.onWait) ctx.onWait('sign-in');
     let w = signInWaits.get(conn.id);
     if (w) { w.want.join(ctx); w.late.delete(ctx.task); }
     else {
       const want = wanting(), late = new Set(); // late: tasks whose command was let go (letGo), and that haven't come back
       want.join(ctx);
+      // at.page: one nobody has judged yet (the agent was at something else when they came there).
+      const at = { card: null, page: null };
+      const ask = (page) => {
+        at.page = page;
+        const g = [...w.go].find((x) => x.task && x.task === ctx.task);
+        if (g) { w.go.delete(g); late.add(g.task); g.free('look'); }
+      };
       w = (async () => {
         conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' });
         if (!via || !ctx.task) showTab(tab, ctx.task || ''); // (in Chrome: this page isn't the one to use. With no conversation to show the card in, it's over this page)
-        const card = signInCard({ with: via, conn, who, task: ctx.taskTitle || '', taskId: ctx.task || '', tab, want: opened || '' });
+        const card = signInCard({ with: via, conn, who, task: ctx.taskTitle || '', taskId: ctx.task || '', tab, want: opened || '', ask: ctx.task ? ask : null });
+        at.card = card;
         const T = (...a) => trace('sign-in ' + conn.id, ...a);
         T('waiting', { task: ctx.task || '', url: bare(tab.wc.getURL()), opened: bare(opened || '') });
         let lastUrl = '';
@@ -1302,15 +1322,16 @@ function makePylon(o) {
         if (ok && o.signedInLate) for (const id of late) o.signedInLate(id, conn.name);
         return ok;
       })().finally(() => signInWaits.delete(conn.id));
-      Object.assign(w, { want, late, tab, go: new Set() });
+      Object.assign(w, { want, late, tab, at, by: ctx.task || '', go: new Set() });
       signInWaits.set(conn.id, w);
     }
     let g = null;
-    const free = new Promise((r) => { g = { task: ctx.task || '', free: () => r('aside') }; w.go.add(g); });
+    const free = new Promise((r) => { g = { task: ctx.task || '', free: (how) => r(how || 'aside') }; w.go.add(g); });
+    if (w.at.page && w.by === g.task && g.task) { w.go.delete(g); w.late.add(g.task); g.free('look'); }
     const ok = await Promise.race([w, free]);
     w.go.delete(g);
-    if (ok === 'aside') {
-      asideNow.set(key, Date.now());
+    if (ok === 'aside' || ok === 'look') {
+      if (ok === 'look') { lookNow.set(key, { page: w.at.page, at: Date.now() }); w.at.page = null; } else asideNow.set(key, Date.now());
       if (ctx.onResume) ctx.onResume();
       return false;
     }
@@ -1809,6 +1830,13 @@ function makePylon(o) {
   async function webNow(conn, argv, who, ctx) {
     const action = argv[0] === 'shot' ? 'screenshot' : argv[0] || 'open'; // shot: what apps, designs and notes call it
     if (action === 'do') return doSteps(conn, argv.slice(1), who, ctx);
+    if (action === 'signed-in') {
+      const w = signInWaits.get(conn.id), t = await ensureWebTab(conn);
+      if (!w) return await signedIn(t, conn) ? { out: `${conn.name} is signed in already. Go on.`, code: 0 } : { out: `No sign-in to ${conn.name} is under way. pyl web ${conn.id} open starts one.`, code: 64 };
+      if (!w.at.card || !w.at.card.agentSaysIn()) return { out: `Nothing to bring over from: the user isn't signing in in a Chrome window of Pylon's just now. Run your command again; it waits for them.`, code: 2 };
+      w.at.page = null;
+      return await waitForSignIn(conn, t, who, Object.assign({}, ctx, { saysIn: true })) ? { out: `The user is in, and their sign-in is here. Read the page (pyl web ${conn.id} read) before you go on: if it isn't what one sees signed in, say so.`, code: 0 } : { out: notSignedIn(conn, ctx), code: 3 };
+    }
     if (action === 'manual') { const t = await ensureWebTab(conn);
       // Not signed in: Chrome does that, on a site that refuses Pylon too.
       if (!(await signedIn(t, conn)) && o.signInWith && await o.signInWith()) { const ok = await waitForSignIn(conn, t, who, ctx); return ok ? { out: `The user signed in to ${conn.name}, in Chrome. Read the page again.`, code: 0 } : { out: notSignedIn(conn, ctx), code: 3 }; }

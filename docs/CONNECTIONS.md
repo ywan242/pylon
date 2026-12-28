@@ -27,8 +27,11 @@ from the card. The page in Pylon is used only without such a browser, from anoth
 Chrome's sign-in didn't take ("Sign in here instead").
 
 Nobody has to say they're in. In a Chrome window of Pylon's own (macOS 27 on), Pylon reads which page that window
-is at (`trail`, src/chrome.js). At one it knows is behind the sign-in (the page asked for, where the site landed
-before: `landed`), it closes the window, brings the sign-in over and looks. At any other page the window stays: it may
+is at (`trail`, src/chrome.js): its title and address, never what's on it (Chrome gives that only when told it is
+automated, and then says so to every site, and Google refuses). The agent that waits judges: at each new page its command ends
+with that page (`lookTold`, src/pylon.js), and it runs `pyl web <conn> signed-in`, or the same command again to wait on.
+With no agent waiting, only a page known to be behind the sign-in counts (the page asked for, where the site landed
+before: `landed`). In, it closes the window, brings the sign-in over and looks. At any other page the window stays: it may
 be a step in between, and a code page closed can be lost. There it waits until Chrome writes the sign-in down, up to
 half a minute, or for "I'm signed in". Not in after all, once: the window opens again as it was. In the
 user's own Chrome (older macOS) their pages are never read: it takes up to that half minute. It opens there in a
