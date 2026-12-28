@@ -56,7 +56,7 @@ function watch(pid, file, args) {
   const left = () => { gone = true; if (!busy) process.exit(0); }; // Pylon has gone, however it went (busy: once that's done)
   process.stdin.on('data', (d) => {
     const s = String(d).trim();
-    if (s.endsWith('bye')) process.exit(0);
+    if (s.endsWith('bye')) { left(); return; }
     gpu = Number(s.split('\n').pop()) || gpu; last = Date.now(); moving();
   });
   process.stdin.on('end', left); process.stdin.on('error', left); process.stdout.on('error', () => {});
