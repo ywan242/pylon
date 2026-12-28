@@ -71,7 +71,7 @@ body { min-height: 100vh; }
 .crow .where { color: var(--text-faint); font: var(--t-sm) var(--mono); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crow .stt { display: flex; align-items: center; gap: var(--s-2); min-width: 0; padding-left: var(--s-2); color: var(--text-dim); white-space: nowrap; }
 .crow .stt > .ui-dot { flex: none; } .crow .stt > .ui-caret { flex: none; margin: 0 1px; } .crow .stt .ell { min-width: 0; }
-.crow .stt .ui-button { margin-left: auto; flex: none; }
+.crow .stt .ui-button { margin-left: auto; flex: none; } .crow .sttn { margin-left: var(--s-2); color: var(--text-faint); font-size: var(--t-sm); }
 /* Its workspaces, by name: text that turns into a button under the pointer. */
 .cws { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-width: 0; height: 28px; padding: 0 var(--s-2); border: 0; border-radius: var(--r-md); background: none; color: var(--text-dim); font: inherit; text-align: left; }
 .cws span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cws svg { flex: none; opacity: 0; }
@@ -323,15 +323,25 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .ask .ui-button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--ask-text) 88%, var(--ask)); }
 .ask .ui-button.primary.danger { background: var(--bad); color: #FFFFFF; }
 .opt.sel { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* A question's answers: rows with quiet digits; the one under the pointer or the keys is lit. */
-.qcard .qlist { display: flex; flex-direction: column; gap: 2px; margin: var(--s-2) -4px 0; }
-.qcard .qi { display: flex; align-items: baseline; gap: 10px; padding: 6px var(--s-2); border: 0; border-radius: var(--r-lg); background: none; color: var(--ask-text); text-align: left; transition: background-color var(--d-fast) var(--ease-out); }
+/* A question's answers: one list with a line between them, what each means under it, its number at the
+   end; the one under the pointer or the keys is lit. Several to pick: a box in front. */
+.qcard .qlist { margin-top: var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--r-lg); overflow: hidden; }
+.qcard .qi { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px 10px 8px 12px; border: 0; background: none; color: var(--ask-text); line-height: 20px; text-align: left; transition: background-color var(--d-fast) var(--ease-out); }
+.qcard .qi + .qi { border-top: 1px solid var(--line); }
+.qcard .qi:focus-visible { outline-offset: -2px; }
 .qcard .qi.sel { background: var(--ask-soft); }
+.qcard .qx { flex: 1; min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+.qcard .ql { display: block; font-weight: var(--w-label); }
+.qcard .qi .d { display: block; color: var(--ask-dim); font-size: 12px; line-height: 17px; }
+.qcard .qi .k { flex: none; min-width: 12px; margin-left: 6px; text-align: right; color: var(--ask-dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+.qcard .qi.said .k { color: var(--ask-text); }
+.abox { flex: none; width: 16px; height: 16px; margin-top: 2px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--line-strong); display: grid; place-items: center; } .abox svg { visibility: hidden; }
+.qi:is(.on, .said) .abox { background: var(--accent); color: #FFFFFF; box-shadow: none; } .qi:is(.on, .said) .abox svg { visibility: visible; }
 /* Update Pylon counting down: the row fills behind its words, the seconds left on the right. */
 .qcard .qi { position: relative; overflow: hidden; }
 .qcard .qi > :not(.qfill) { position: relative; }
 .qcard .qfill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--ask-hover); transition: width 200ms linear; }
-.qcard .qt { margin-left: auto; padding-left: var(--s-3); flex: none; color: var(--ask-dim); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+.qcard .qt { flex: none; margin-left: 6px; color: var(--ask-dim); font-size: 12px; font-variant-numeric: tabular-nums; }
 .qcard .qi:disabled { opacity: 0.4; }
 /* A picture for each answer: it opens large, the name under it answers. */
 .ask.withpics { width: 100%; max-width: none; }
@@ -346,9 +356,6 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .qpics small { display: block; margin-top: 5px; font-size: var(--t-sm); line-height: 16px; text-align: center; color: var(--ask-dim); overflow-wrap: anywhere; }
 /* What it's about: the small card a message has, between the question and its answers. */
 .ask .things { margin: 10px 0 0; } .ask .thing { box-shadow: none; } .ask .things + .opts, .ask .things + .qlist { margin-top: 14px; }
-.qcard .qi .k { flex: none; width: 10px; color: var(--ask-dim); font-variant-numeric: tabular-nums; }
-.qcard .qi.sel .k, .qcard .qi.on .k { color: var(--ask-text); }
-.qcard .qi .d { color: var(--ask-dim); font-size: var(--t-sm); }
 body.float .ask { margin-bottom: 6px; padding: 10px 12px; } body.float .qpics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* Under the box: the model, then its effort lighter (as Claude Code shows it). */
 .modebtn .agn { color: var(--text-dim); margin-right: 2px; }

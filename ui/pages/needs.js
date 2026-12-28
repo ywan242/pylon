@@ -22,6 +22,15 @@ function askPics(c, attr, keys, on) {
   return `<div class="qpics n${c.options.length}">${c.options.map((x, i) => `<div><button type="button" class="qpic" data-npic="${esc(x.pic)}" data-ni2="${i}" title="Show it large" aria-label="Show ${esc(x.label)} large">${askPic(x.pic)}</button>`
     + `<button type="button" class="ui-button${on && on.has(i) ? ' on' : ''}" ${attr}="${i}"${c.multi ? ` aria-pressed="${!!on && on.has(i)}"` : ''}>${c.multi ? `<span class="k">${on && on.has(i) ? '✓' : ''}</span>` : keys ? `<span class="k">${i + 1}</span>` : ''}<span class="ql">${esc(x.label)}</span></button>${x.desc ? `<small>${esc(x.desc)}</small>` : ''}</div>`).join('')}</div>`;
 }
+// Answers in words: one list, each with what it means under it, its number (or the seconds it still has) at the end.
+const NBOX = '<span class="abox" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg></span>';
+function askRows(c, attr, keys, on, time) {
+  return `<div class="qlist">${c.options.map((x, i) => {
+    const its = !!on && on.has(i), auto = c.auto && c.auto.pick === x.label;
+    return `<button type="button" class="qi${its ? ' on' : ''}" ${attr}="${i}"${c.multi ? ` role="checkbox" aria-checked="${its}"` : ''}>${auto && keys ? '<span class="qfill"></span>' : ''}${c.multi ? NBOX : ''}`
+      + `<span class="qx"><span class="ql">${esc(x.label)}</span>${x.desc ? `<span class="d">${esc(x.desc)}</span>` : ''}</span>${auto ? time || '<span class="qt"></span>' : ''}${keys ? `<span class="k">${i + 1}</span>` : ''}</button>`;
+  }).join('')}</div>`;
+}
 const NPIC = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><circle cx="6" cy="6.3" r="1.2"/><path d="M2.5 12l3.8-3.6 2.7 2.4 2-1.8 2.5 2.4"/></svg>';
 const NFILE = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M4 2h5l3 3v9H4z"/><path d="M9 2v3h3"/></svg>';
 function askAbout(c) {
@@ -86,9 +95,9 @@ function needCard(c, o) {
   const box = (cls, inner, tag) => `<${tag || 'div'} class="ask needc${cls ? ' ' + cls : ''}" role="group" aria-label="${esc(c.title)}" data-nt="${esc(c.task)}" data-nq="${esc(c.q)}" data-nk="${esc(c.k)}">${inner}</${tag || 'div'}>`;
   if (o.said) return box('', `${q}<div class="answered" role="status">${NTICK}<span>${esc(o.said)}</span></div>`);
   if (c.k === 'question') {
-    const on = NC.on.get(needKey(c)) || new Set(), auto = c.auto && c.auto.pick;
+    const on = NC.on.get(needKey(c)) || new Set();
     return box(`qcard${withPics(c) ? ' withpics' : ''}`, `<button type="button" class="askx" data-nd="skip" aria-label="Skip" data-tip="Skip: let the agent decide">${NX}</button>${q}${askAbout(c)}`
-      + (withPics(c) ? askPics(c, 'data-ni', false, on) : c.options.length ? `<div class="qlist">${c.options.map((x, i) => `<button type="button" class="qi${on.has(i) ? ' on' : ''}" data-ni="${i}"${c.multi ? ` aria-pressed="${on.has(i)}"` : ''}>${c.multi ? `<span class="k">${on.has(i) ? '✓' : ''}</span>` : ''}<span class="ql">${esc(x.label)}</span>${x.desc ? `<span class="d">${esc(x.desc)}</span>` : ''}${auto === x.label ? `<span class="qt" data-until="${c.auto.until || 0}">${c.auto.until ? '' : `waits for ${esc(c.auto.waits)}`}</span>` : ''}</button>`).join('')}</div>` : '')
+      + (withPics(c) ? askPics(c, 'data-ni', false, on) : c.options.length ? askRows(c, 'data-ni', false, on, c.auto && `<span class="qt" data-until="${c.auto.until || 0}">${c.auto.until ? '' : `waits for ${esc(c.auto.waits)}`}</span>`) : '')
       + (c.multi ? `<div class="opts">${btn('done', 'Done', 'primary')}</div>` : c.options.length ? '' : `<div class="needown"><input class="ui-field" name="own" placeholder="Your answer" autocomplete="off">${btn('own', 'Send', 'primary')}</div>`), 'form');
   }
   if (c.k === 'approve') return box(c.risky ? 'risky' : '', `${q}${detail}${askAbout(c)}<div class="opts">${c.opts.map((x, i) => btn(x.v, x.label, i ? '' : `primary${c.risky ? ' danger' : ''}`)).join('')}</div>`);
@@ -117,7 +126,7 @@ function needDo(box, v, i) {
       if (on.has(i)) on.delete(i); else on.add(i);
       NC.on.set(key, on);
       const b = box.querySelector(`[data-ni="${i}"]`);
-      b.classList.toggle('on', on.has(i)); b.setAttribute('aria-pressed', on.has(i)); b.querySelector('.k').textContent = on.has(i) ? '✓' : '';
+      b.classList.toggle('on', on.has(i)); b.setAttribute(b.classList.contains('qi') ? 'aria-checked' : 'aria-pressed', on.has(i)); const k = b.querySelector('.k'); if (k) k.textContent = on.has(i) ? '✓' : '';
       return;
     }
     if (v !== 'skip') {

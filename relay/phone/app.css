@@ -167,7 +167,7 @@ button.did::after { content: ""; position: absolute; inset: -6px 0; } /* 44 to t
 .pics img { width: 72px; height: 72px; object-fit: cover; display: block; }
 .pics .rm { position: absolute; right: 0; top: 0; width: 34px; height: 34px; display: grid; place-items: center; } .pics .rm i { width: 22px; height: 22px; border-radius: 50%; background: rgba(0,0,0,.62); color: #fff; display: grid; place-items: center; }
 .ask { margin: 0 0 10px; padding: 14px 16px 16px; border-radius: 18px; background: var(--ask); color: var(--ask-text); box-shadow: 0 0 0 1px var(--ask-edge), 0 8px 28px rgba(0,0,0,.12); overflow-wrap: anywhere; }
-.ask .in { margin: 0 -8px; padding: 0 8px; max-height: 34vh; overflow: hidden auto; overscroll-behavior: contain; }
+.ask .in { margin: 0 -8px; padding: 0 8px; max-height: 60vh; overflow: hidden auto; overscroll-behavior: contain; }
 .ask .q { font-weight: 500; white-space: pre-line; } .ask .q span { color: var(--ask-dim); font-weight: 400; }
 .ask .d { color: var(--ask-dim); font-size: 15px; line-height: 21px; margin-top: 2px; white-space: pre-line; } .ask .d.mono { font: 13px/19px var(--mono); margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--ask-soft); color: var(--ask-text); white-space: pre-wrap; }
 .ask .q i { font-style: normal; font-weight: 500; color: var(--bad); } .ask .bs { margin-top: 14px; } .bt.p.risk { background: var(--bad); color: var(--bg); }
@@ -187,7 +187,7 @@ button.did::after { content: ""; position: absolute; inset: -6px 0; } /* 44 to t
 .thing.fth { width: 100%; margin-top: 10px; text-align: left; }
 .op { display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 0 -8px; width: calc(100% + 16px); padding: 8px 10px; }
 .op + .op { box-shadow: 0 -1px 0 var(--line); }
-.op .c { flex: 1; min-width: 0; } .op b { display: block; font-weight: 400; } .op small { display: block; color: var(--ask-dim); font-size: 14px; line-height: 19px; }
+.op .c { flex: 1; min-width: 0; } .op b { display: block; font-weight: 500; } .op small { display: block; color: var(--ask-dim); font-size: 14px; line-height: 19px; }
 .op .ck { width: 22px; height: 22px; border-radius: 6px; flex: none; display: grid; place-items: center; box-shadow: inset 0 0 0 1.5px var(--line-strong); color: transparent; } .op.on .ck { background: var(--solid); color: var(--on-solid); box-shadow: none; }
 
 /* Talk to Pylon: its button, and the card while it's on */
@@ -202,7 +202,7 @@ button.did::after { content: ""; position: absolute; inset: -6px 0; } /* 44 to t
 .vb.on { padding-left: 12px; } .vb.on .v1 { gap: 11px; } .vb.on .s2 b { display: block; font-weight: 500; line-height: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .vb.on .s2 small.s { flex: none; font-size: 14px; line-height: 18px; }
 .vb.on p { padding: 6px 12px 12px 6px; } .vb .to { display: flex; align-items: center; gap: 11px; width: calc(100% - 4px); min-height: 58px; margin-right: 4px; border-top: 1px solid var(--line); } .vb .to .c { flex: 1; min-width: 0; } .vb .to b { display: block; font-weight: 500; line-height: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vb .to small { display: flex; align-items: center; gap: 7px; font-size: 14px; line-height: 18px; color: var(--text-dim); } .vb .to .bt { min-height: 44px; border-radius: 22px; } .vb .to > svg { color: var(--text-faint); flex: none; }
-.vcard { margin-top: 10px; } .dock .vcard { margin: 0 0 10px; } .vcard .ask.near { border-radius: 18px; box-shadow: 0 0 0 1px var(--ask-edge), 0 8px 28px rgba(0,0,0,.12); } .vcard .ask.near .in { max-height: 34vh; }
+.vcard { margin-top: 10px; } .dock .vcard { margin: 0 0 10px; } .vcard .ask.near { border-radius: 18px; box-shadow: 0 0 0 1px var(--ask-edge), 0 8px 28px rgba(0,0,0,.12); } .vcard .ask.near .in { max-height: 60vh; }
 .op .sd { display: none; color: var(--ok); flex: none; } .op.said .sd { display: grid; }
 .end { height: 44px; padding: 0 18px; border-radius: 22px; background: var(--ask-soft); font-weight: 500; flex: none; } .x { width: 44px; height: 44px; display: grid; place-items: center; color: var(--text-dim); flex: none; }
 .lv { display: inline-flex; gap: 3px; align-items: center; height: 24px; width: 27px; flex: none; } .lv b { width: 3px; height: 3px; border-radius: 2px; background: var(--me); transition: height .12s ease-out; } .lv.it b { background: var(--it); } .lv.idle b { background: var(--text-faint); }

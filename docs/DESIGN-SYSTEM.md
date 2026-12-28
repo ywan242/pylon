@@ -271,6 +271,8 @@ try, as rows that put their words in the box (nothing is sent until the person d
 **Action card** `ask`: the one form for anything that asks the person to decide or do something:
 an agent's question, an approval, a key or a card to give, a sign-in to finish, a command to run.
 A new kind of ask uses this card; it never gets a card, banner or box of its own.
+- *Answers* (`askRows`, needs.js): one outlined list, a line between them, what each means under it,
+  its number at the end; the lit row is where the keys are. Several to pick: a box in front of each.
 - *Look:* `--ask` with `--ask-text`, `--r-xl`, 12px 14px padding, `--e-2` plus the `--ask-ring`.
   In light, the shadow makes it stand out, and nothing else in a conversation has one; its main
   button is its only dark part. In dark, it's one step brighter than what's around it.

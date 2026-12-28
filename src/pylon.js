@@ -1850,6 +1850,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       // About the page it was told of, while the user is still at it.
       const key = `${ctx.task || ''} ${conn.id}`, told = lookNow.get(key), said = w.at.card ? await w.at.card.agentSaysIn(told ? told.page.n : 0) : '';
       if (said === 'on') return { out: `The user has gone on to another step of the sign-in, so nothing was closed. Run the same command as before again; it waits on.`, code: 2 };
+      if (said === 'no') return { out: `You said so at this page before, and they weren't in: nothing was closed. Run the same command as before again; it waits on.`, code: 2 };
       if (said && said.page) { w.at.page = null; lookNow.set(key, { page: said.page, at: Date.now() }); return { out: `${told ? 'The user has gone on to another page since, so nothing was closed.\n' : ''}${lookTold(conn, said.page)}`, code: 3 }; }
       if (!said) return { out: `Nothing to bring over from: the user isn't signing in in a Chrome window of Pylon's just now. Run your command again; it waits for them.`, code: 2 };
       w.at.page = null;

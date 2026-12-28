@@ -30,7 +30,8 @@ module.exports = ({ conns, who, asks }) => {
     return { state, task: s.task, who: t ? who(t) : 'An agent', agent: !!t && t.kind === 'agent', open: !!t, unseen: !!s.unseen, was: (s.works || []).length > 0, at: s.at, doneAt: s.doneAt || 0, now: s.now || '', more: s.more || '',
       ask: state === 'needs' ? asks(t) : null, short: state === 'stopped' ? s.short || '' : '',
       aside: state === 'needs' && !!s.aside && s.aside === asked(c), // put away in the left panel
-      list: ['running', 'needs'].includes(state) || (state === 'stopped' && (!!s.unseen || (!(s.works || []).length && c.state !== 'ok'))), // under Being set up on the Connections page works: s.works || [], untested: s.untested || [],
+      list: ['running', 'needs'].includes(state) || (state === 'stopped' && (!!s.unseen || (!(s.works || []).length && c.state !== 'ok'))), // under Being set up on the Connections page
+      works: s.works || [], untested: s.untested || [],
       problem: state === 'stopped' ? s.problem || (t && t.error) || (t && t.status === 'stopped' ? 'It was stopped.' : '') : '' };
   }
   return {
@@ -50,9 +51,9 @@ module.exports = ({ conns, who, asks }) => {
       return conns.get(c.id);
     },
     // Asked for more on its page: the same conversation goes on, and the lists stay until it's done.
-    again(c, text) { set(c, { said: true, over: false, doneAt: 0, now: '', problem: '', short: '', more: line(text, 240), at: Date.now(), unseen: false }); },
+    again(c, text) { set(c, { said: true, over: false, doneAt: 0, now: '', problem: '', short: '', more: line(text, 240), at: Date.now(), unseen: false, aside: '' }); },
     // Its own conversation goes on (a reply there, or Pylon carrying on after a restart).
-    goesOn(task) { for (const c of of(task)) if (c.setup.over) set(c, { over: false, problem: '', short: '', unseen: false }); },
+    goesOn(task) { for (const c of of(task)) if (c.setup.over) set(c, { over: false, problem: '', short: '', unseen: false, aside: '' }); },
     // A turn ended, with nothing queued. An agent that only added a connection, and never said it was
     // setting it up, isn't setting it up any more. True when the task's own job is done with no
     // problem, so its conversation can be archived.
@@ -60,9 +61,9 @@ module.exports = ({ conns, who, asks }) => {
       const t = conns.task(task), mine = of(task);
       if (!t || t.interrupted) return false;
       for (const c of mine) {
-        if (c.setup.doneAt) continue;
+        if (c.setup.doneAt || c.setup.over) continue; // (over: it stopped in an earlier turn; this one was about something else)
         if (!t.setup && !c.setup.said) set(c, null);
-        else set(c, { over: true, unseen: true });
+        else set(c, { over: true, unseen: true, aside: '' });
       }
       const own = t.setup && conns.get(t.connId);
       return !!own && t.status === 'done' && !t.error && own.state !== 'needs' && mine.some((c) => c.id === own.id) && mine.every((c) => c.setup && c.setup.doneAt);

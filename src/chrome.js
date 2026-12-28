@@ -198,7 +198,8 @@ async function visits(b) {
 const told = {
   title: (t) => String(t || '').replace(/[“”„‟«»"‘’‚‛`]/g, ' ').replace(/\S+@\S+/g, '…').replace(/\d(?:[\s.-]?\d){3,}/g, '…')
     .replace(/\b(?=\w*\d)(?=\w*[a-z])\w{5,}\b/gi, '…').replace(/\s+/g, ' ').trim().slice(0, 120),
-  url: (url) => { try { const u = new URL(url); return u.origin + u.pathname.split('/').map((x) => (secretish(x) ? '…' : x)).join('/').replace(/\/+$/, '').slice(0, 200); } catch (e) { return ''; } },
+  // (after ? only the names; after # a path is the page in some apps: /app#/enter-code)
+  url: (url) => { try { const u = new URL(url), hide = (s) => s.split('/').map((x) => (secretish(x) ? '…' : x)).join('/'), names = [...new Set(u.searchParams.keys())].filter((k) => !secretish(k)).slice(0, 6).join('&'), at = u.hash.split(/[?&=]/)[0]; return (u.origin + hide(u.pathname).replace(/\/+$/, '') + (names ? '?' + names : '') + (at.length > 1 ? '#' + hide(at.slice(1)) : '')).slice(0, 200); } catch (e) { return ''; } },
 };
 const secretish = (x) => /\d{4}|@|%40/.test(x) || x.length >= 32 || (x.length >= 8 && ((/\d/.test(x) && /[a-z]/i.test(x)) || (/[a-z]/.test(x) && /[A-Z]/.test(x))));
 // Two addresses of the same page: www. and a last slash don't count, what comes after ? and # does (/?step=code).

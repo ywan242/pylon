@@ -3611,27 +3611,34 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
   // "I'm signed in": many people will do just that.
   // Known to be behind the sign-in: the page that was asked for, and where the site landed before, signed in.
   const behind = (url) => [want, conn.home, conn.lastOk, conn.url].some((x) => x && CHROME.samePage(x, url));
-  const asked = new Map(); // a page → its number, by which the agent's answer is about that one
+  const asked = new Map(); // a page, as the agent is told of it → { n: its number, by which the answer is about that one, url, title }
+  const wrong = new Set(); // addresses where the agent said yes and they weren't in: not asked about again, whatever the title (Chrome puts its own on a page it can't show again)
   let page = { url: '', since: 0 };
-  const pageKey = (p) => p.url.split(/[?#]/)[0] + ' ' + p.title;
+  const pageKey = (p) => CHROME.told.url(p.url) + ' ' + CHROME.told.title(p.title);
   const judged = (p) => /^https?:/.test(p.url) && !signInUrl(p.url) && sites().includes(CHROME.siteOf(hostOf(p.url)));
   const askAbout = (p, quiet) => {
-    if (!asked.has(pageKey(p))) asked.set(pageKey(p), asked.size + 1);
-    const x = { n: asked.get(pageKey(p)), title: CHROME.told.title(p.title), url: CHROME.told.url(p.url), known: behind(p.url) };
+    const was = asked.get(pageKey(p)), a = Object.assign(was || { n: asked.size + 1 }, { url: p.url, title: p.title });
+    asked.set(pageKey(p), a);
+    const x = { n: a.n, title: CHROME.told.title(p.title), url: CHROME.told.url(p.url), known: behind(p.url) };
     T('asks the agent', x.url);
     if (!quiet) ask(x);
     return x;
   };
   // The agent says they're in, at page n: only while they're still there. An agent takes some seconds, and the page they
-  // went on to may be one to enter a code at. → 'in', { page } the one they're at now, 'on' at a step of signing in, or ''.
+  // went on to may be one to enter a code at. → 'in', { page } the one they're at now, 'on' at a step of signing in,
+  // 'no' when a yes at that page was wrong before, or ''.
   const agentSaysIn = async (n) => {
     if (!open || !chrome || chrome.state !== 'waiting' || !browser || !browser.fresh) return '';
-    const mine = chrome, p = (await CHROME.trail(browser)).pop();
+    const mine = chrome;
+    await sleep(3000); // Chrome writes down where they went up to three seconds later
+    const p = (await CHROME.trail(browser)).pop();
     if (!open || chrome !== mine) return '';
     if (p && !judged(p)) return 'on';
     // (its title may have come since)
-    const same = p && n && [...asked].some(([k, v]) => v === n && (k === pageKey(p) || k === pageKey({ url: p.url, title: '' })));
+    const a = [...asked.values()].find((x) => x.n === n), same = p && a && a.url === p.url && (a.title === p.title || !a.title);
+    if (p && wrong.has(p.url)) return 'no';
     if (p && !same) return { page: askAbout(p, true) };
+    if (p) wrong.add(p.url); // (in, this is over; else a second yes there would close their window again)
     saidIn('agent');
     return 'in';
   };
@@ -3645,7 +3652,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
       // begin at, those whose address says signing in, and other sites': their mail, where they look for a code.)
       if (ask && ask.there() && browser.fresh) {
         const p = at[at.length - 1];
-        if (!open || chrome !== mine || at.length < 2 || !judged(p) || asked.has(pageKey(p))) return false;
+        if (!open || chrome !== mine || at.length < 2 || !judged(p) || wrong.has(p.url) || asked.has(pageKey(p))) return false;
         if (page.url !== p.url) page = { url: p.url, since: Date.now() };
         // Its title says the most, and comes up to ten seconds after it; a page they were signed in at before needs none.
         if (p.title || behind(p.url) || Date.now() - page.since > 9000) askAbout(p);
@@ -4569,7 +4576,7 @@ When a page gets in the way:
 - A key refused (401): the wrong form, address or header, before a wrong key. A 403: an access missing; add it to the key on the site. A 429: slower.
 - A part needs a bigger plan or an admin's approval: leave it out, and say so.
 
-Say at each new step what you're doing, in the user's words: \`pyl setup <conn> now "<Making the key>"\`. At the end, for every connection you added: \`pyl setup <conn> done --works "<something it can do now>" … --untested "…" …\`, or \`pyl setup <conn> problem "<why, and what would fix it>"\`. Never report as working what you didn't see work. One you added by mistake: \`pyl remove <conn>\`. Then answer in two or three lines: what works, what access the key has, what's missing. If a task asked for it (its message says which), send it those lines as soon as you're done, or stuck for good: \`pyl agents message <its id> "…"\`; it's waiting for them to go on.
+Say at each new step what you're doing, in the user's words: \`pyl setup <conn> now "<Making the key>"\`. At the end, for every connection you added: \`pyl setup <conn> done --works "<something it can do now>" … --untested "…" …\`, or \`pyl setup <conn> problem "<why, and what would fix it>" --short "<two or three words>"\`. Never report as working what you didn't see work. One you added by mistake: \`pyl remove <conn>\`. Then answer in two or three lines: what works, what access the key has, what's missing. If a task asked for it (its message says which), send it those lines as soon as you're done, or stuck for good: \`pyl agents message <its id> "…"\`; it's waiting for them to go on.
 
 Commands that wait for the user may take hours: give them the longest timeout (600000 ms), and run the same one again if it runs out. If the user says no, stop there. Working files go in your folder, and away when you're done; Pylon's own data folder and the Keychain are closed to you.`;
 // Each workspace's memory: ~/Pylon/<Workspace>/Memory.md (src/memory.js).

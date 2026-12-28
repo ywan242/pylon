@@ -11,9 +11,14 @@ far it is (`c.setup`, src/settingup.js), and its page, the Connections list and 
 - A connection task signs in and makes a key with full access, nothing more: what's done there (creating,
   deploying, checking a page) stays with the task that asked, and the connection task hands it back.
 - Asked again for the same connection, it's told only what's needed now, not the earlier requests.
-- Whoever sets it up reports with `pyl setup <conn> now | done --works … --untested … | problem`.
-- A row under Connections in the left panel while it goes on; with a blue dot once it's ready, until
-  its page or conversation is opened. A click opens the conversation.
+- Whoever sets it up reports with `pyl setup <conn> now | done --works … --untested … | problem "<why>" --short "<two or three words>"`
+  (the short words stand on the Connections page).
+- A row of one line under Connections in the left panel while it goes on, its last word what it waits for:
+  Setting up, Sign in, Answer, Open, Retry (it stopped; a click goes on with it), Ready. Ready goes by itself after
+  ten seconds in view. × puts one that waits away, until it asks something else or stops again; it stays on the
+  Connections page, first, under Being set up.
+- A service whose API works isn't under Needs you because its website is signed out: its row says Ready, and
+  "Website signed out" small beside it.
 - A setup that ends ready, with nothing failed, signed out or left over, archives its conversation.
   "Ask for more" on the page (or a reply in it) brings it back and goes on with it.
 - A turn that ends without a report leaves it "not finished", with Carry on.

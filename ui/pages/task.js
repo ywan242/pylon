@@ -722,7 +722,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     qhtml = `<div class="ask qcard${withPics(qq) ? ' withpics' : ''}" role="dialog" aria-label="${esc(qq.ask)}" data-qid="${esc(qq.id)}">`
       + `<button class="askx" data-q="skip" aria-label="Skip" data-tip="Skip: let the agent decide (esc)">${ICONS.x}</button>`
       + `<div class="askq">${from(qq.from)}${esc(qq.ask)}</div>${askAbout(qq)}`
-      + (withPics(qq) ? askPics(qq, 'data-qi', true, T.q && T.q.on) : qq.options.length ? `<div class="qlist">${qq.options.map((o, i) => `<button class="qi" data-qi="${i}">${qq.auto && qq.auto.pick === o.label ? '<span class="qfill"></span>' : ''}<span class="k">${qq.multi ? '' : i + 1}</span><span class="ql">${esc(o.label)}</span>${o.desc ? `<span class="d">${esc(o.desc)}</span>` : ''}${qq.auto && qq.auto.pick === o.label ? '<span class="qt"></span>' : ''}</button>`).join('')}</div>` : '')
+      + (withPics(qq) ? askPics(qq, 'data-qi', true, T.q && T.q.on) : qq.options.length ? askRows(qq, 'data-qi', true, T.q && T.q.on) : '')
       + (qq.multi ? '<div class="opts"><button class="ui-button primary" data-q="submit">Done</button></div>' : '')
       + '</div>';
   }
@@ -1319,7 +1319,9 @@ function markQ() {
     // (Answered by voice: ticked for the moment it can still be changed.)
     const said = T.said && T.said.q === T.q.q.id && T.said.picked.includes((T.q.q.options[i] || {}).label), k = b.querySelector('.k');
     b.classList.toggle('said', !!said);
-    if (k && (T.q.q.multi || said || k.textContent === '✓')) k.textContent = said || T.q.on.has(i) ? '✓' : T.q.q.multi ? '' : i + 1;
+    const row = b.classList.contains('qi'); // (rows have a box to tick; under pictures the tick stands where the number does)
+    if (row && T.q.q.multi) b.setAttribute('aria-checked', T.q.on.has(i));
+    else if (k && (T.q.q.multi || said || k.textContent === '✓')) k.textContent = said || T.q.on.has(i) ? '✓' : T.q.q.multi ? '' : i + 1;
   }
 }
 // A question that answers itself (Update Pylon): its row fills as the time runs out. Main keeps
@@ -1399,7 +1401,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-conn]'))) { call('open-conn', b.dataset.conn); return; }
   if ((b = el('[data-open]'))) { call('open-task', b.dataset.open); return; }
   if ((b = el('[data-answer]'))) { answer(b.dataset.answer); return; }
-  if ((b = el('[data-qi]'))) { pickQ(Number(b.dataset.qi)); return; }
+  if ((b = el('[data-qi]'))) { b.blur(); pickQ(Number(b.dataset.qi)); return; } // (the lit row says where the keys are, not a ring left by the click)
   if ((b = el('[data-q]'))) { sendQ(undefined, b.dataset.q === 'skip'); return; }
   if ((b = el('[data-pay]'))) {
     e.preventDefault();
