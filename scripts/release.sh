@@ -61,8 +61,9 @@ if [[ -n $DEVID ]]; then
   notarize "$STAGE/Pylon.zip"
   xcrun stapler staple dist/Pylon.app
   # The download for people: a disk image with the app and Applications to drag it to.
-  mkdir "$STAGE/dmg" && ditto dist/Pylon.app "$STAGE/dmg/Pylon.app" && ln -s /Applications "$STAGE/dmg/Applications"
-  hdiutil create -volname Pylon -srcfolder "$STAGE/dmg" -fs HFS+ -format ULFO -ov dist/Pylon.dmg >/dev/null
+  # Its window says what to do (assets/dmg). dmgbuild lays it out without the Finder, so nothing opens while it works.
+  python3 -m venv "$STAGE/py" && "$STAGE/py/bin/pip" install -q --disable-pip-version-check dmgbuild==2.0.0
+  "$STAGE/py/bin/dmgbuild" -s assets/dmg/settings.py -D here="$ROOT/assets/dmg" -D app="$ROOT/dist/Pylon.app" Pylon dist/Pylon.dmg >/dev/null
   codesign --force --sign "$DEVID" --timestamp dist/Pylon.dmg
   notarize dist/Pylon.dmg
   xcrun stapler staple dist/Pylon.dmg
