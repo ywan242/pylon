@@ -10842,6 +10842,7 @@ async function testCommand(cmd, arg) {
     conns.updateTask(id, { steps: before });
     return { ok: out.every((x) => x.ok), checks: out };
   }
+  if (cmd === 'test-starts') { const ST = require('./starts'), t0 = Date.now(); return Promise.all(arg.map((x) => think(ST.RULES, ST.input(x), { model: x.model || FAST_MODEL.claude.model, effort: FAST_MODEL.claude.effort, ms: 60000 }).then((o) => ({ n: x.name, ms: Date.now() - t0, l: ST.read(o), raw: ST.read(o).length < 3 ? o : '' }), (e) => e.message))); }
   if (cmd === 'test-countdown') {
     // Update Pylon's card with its countdown, on a task, updating nothing: shows how it went.
     const id = String((arg && arg.task) || '');
