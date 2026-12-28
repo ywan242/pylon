@@ -4880,28 +4880,41 @@ function agentProject(id, pid) {
   const busy = [t].concat(agentTeam(t.id)).find((x) => !x.archived && isBusy(x));
   if (busy) throw new Error(`${busy.name} is working. Move it once it’s done.`);
   if (p && p.ws !== wsOfTask(t)) agentMove(t.id, p.ws);
-  conns.updateTask(t.id, { project: p ? p.id : '', parent: '', filesAt: 0 }); // (filesAt: it's told all that's there now)
+  conns.updateTask(t.id, { project: p ? p.id : '', parent: '', moveTo: null, filesAt: 0 }); // (filesAt: it's told all that's there now)
   pushState();
   return true;
 }
-// The same for pyl agents project. Onto a project with a lead it goes under that one, as one made for it does
-// (AGENTS_API.create). One at work (itself, often: it asks in its own turn) moves once its turn is over: moveTo.
+// The team's file (src/team.js): who leads whom, and which project, moved there. One at work (itself, often: it edits
+// the file in its own turn) moves once its turn is over, when its project changes with it: moveTo { lead, project }.
 const projectLead = (p) => agentsLive().filter((t) => !t.parent && t.project === p.id).sort((a, b) => a.created - b.created)[0] || null;
 const moveBusy = (t) => [t].concat(agentTeam(t.id)).find((x) => !x.archived && isBusy(x)) || null;
-function projectPut(t, p) {
-  conns.updateTask(t.id, { moveTo: null });
-  const lead = p && projectLead(p);
-  return lead && lead.id !== t.id ? agentUnder(t.id, lead.id) : agentProject(t.id, p ? p.id : '');
+const teamOf = (ws) => agentsLive().filter((t) => !t.assistant && wsOfTask(t) === ws);
+function teamPut(t, { lead, project }) {
+  const up = lead ? conns.task(lead) : null, p = up ? projectOf(up) : project ? projects().get(project) : null;
+  const other = p !== projectOf(t);
+  if (other && moveBusy(t)) { conns.updateTask(t.id, { moveTo: { lead, project } }); return; }
+  conns.updateTask(t.id, Object.assign({ parent: up ? up.id : '', project: up || !p ? '' : p.id, moveTo: null }, other ? { filesAt: 0 } : {}));
+  pushState();
 }
+let theTeam = null;
+const team = () => theTeam || (theTeam = new (require('./team').Team)({
+  dirs: () => workspaces.list().map((w) => ({ ws: w.id, dir: path.join(workspaces.dir(w.id), 'Agents') })),
+  agents: (ws) => teamOf(ws).map((t) => ({ id: t.id, name: t.name, about: t.about, lead: t.moveTo ? t.moveTo.lead : (conns.task(t.parent) || { archived: 1 }).archived ? '' : t.parent, project: t.moveTo ? t.moveTo.project : t.parent ? '' : (projectOf(t) || { id: '' }).id })),
+  projects: (ws) => projects().live(ws).map((p) => ({ id: p.id, name: p.name })),
+  rename: (id, name) => renameTask(id, name.replace(/[/\\:]/g, ' ')).name,
+  about: (id, about) => { conns.updateTask(id, { about }); pushState(); },
+  move: (id, to) => teamPut(conns.task(id), to),
+}));
 // As a turn ends: those that waited for it, or for one in their team.
 function movesDue() {
   for (const t of agentsLive().filter((x) => x.moveTo)) {
     if (moveBusy(t)) continue;
     const was = projectOf(t); // stopped, or clashing: its work waits in its copy there, and its next turn goes on with it
     if (was && [t].concat(agentTeam(t.id)).some((x) => { const c = projects().copyOf(was.id, x.id); return c && c.held; })) continue;
-    const p = t.moveTo.project ? projects().get(t.moveTo.project) : null;
-    if (t.moveTo.project && (!p || p.archived || p.ws !== wsOfTask(t))) { conns.updateTask(t.id, { moveTo: null }); continue; } // (gone meanwhile)
-    try { projectPut(t, p); } catch (e) { console.error('Moving', t.name, e.message); }
+    const { lead, project } = t.moveTo, up = lead && conns.task(lead), p = project && projects().get(project);
+    // Gone meanwhile (archived, moved to another workspace, or under it by now): it stays where it is.
+    if ((lead && (!up || up.archived || wsOfTask(up) !== wsOfTask(t) || up === t || agentTeam(t.id).includes(up))) || (project && (!p || p.archived || p.ws !== wsOfTask(t)))) { conns.updateTask(t.id, { moveTo: null }); continue; }
+    teamPut(t, t.moveTo);
   }
 }
 // Off the list with its agents; nothing is deleted, and Settings › Archived brings it back with them.
@@ -5077,7 +5090,7 @@ function agentUnder(id, parent) {
   if (wsOfTask(up) !== wsOfTask(t)) agentMove(t.id, wsOfTask(up));
   const other = projectOf(up) !== projectOf(t), busy = other && [t].concat(agentTeam(t.id)).find((x) => !x.archived && isBusy(x));
   if (busy) throw new Error(`${busy.name} is working. Move it once it’s done.`);
-  conns.updateTask(t.id, Object.assign({ parent: up.id, project: '' }, other ? { filesAt: 0 } : {})); // (it's on the project of the one it's under)
+  conns.updateTask(t.id, Object.assign({ parent: up.id, project: '', moveTo: null }, other ? { filesAt: 0 } : {})); // (it's on the project of the one it's under)
   pushState();
   return true;
 }
@@ -5141,41 +5154,6 @@ const AGENTS = {
     const lost = why.length ? ` ${sent[0].length ? 'The files went with it, the rest of what you attached didn\'t' : 'What you attached didn\'t go with it'} (${why.join(' ').replace(/[.\s]+$/, '')}): send that with pyl agents message "${name}" "…" --attach …` : '';
     if (mine) return { out: `${made} It’s at work on what you handed over, and its answer comes back to you as a message.${lost}`, code: 0 };
     return { out: `${made} It has your handover, and says hello to the user in its own conversation; nothing comes back to you.${lost} ${job}`, code: 0 };
-  },
-  // Under another agent of its workspace, or (up: null) on its own.
-  under(t, up) {
-    if (t.assistant) return { out: `${t.name} is there for every workspace, so it stays on its own.`, code: 64 };
-    if (up && up.id === t.id) return { out: 'An agent can’t be under itself.', code: 64 };
-    if (up && wsOfTask(up) !== wsOfTask(t)) return { out: `${t.name} and ${up.name} are in different workspaces. The user can move one: right-click it in the left panel.`, code: 64 };
-    if (up && agentTeam(t.id).includes(up)) return { out: `${up.name} is in ${t.name}’s own team. Take it out first: pyl agents under "${up.name}" none`, code: 64 };
-    if (!up) { // (it stays on the project it's on, with its team)
-      if (!t.parent) return { out: `${t.name} is on its own already.`, code: 0 };
-      const p = projectOf(t);
-      conns.updateTask(t.id, { parent: '', project: p ? p.id : '' });
-      pushState();
-      return { out: `${t.name} is on its own now${p ? `, still on the project ${p.name}` : ''}.`, code: 0 };
-    }
-    try { if (!agentUnder(t.id, up.id)) return { out: 'Nothing changed.', code: 1 }; } catch (e) { return { out: e.message, code: 1 }; }
-    return { out: `${t.name} is under ${up.name} now, which gives it its jobs.`, code: 0 };
-  },
-  // Onto a project of its workspace, with those under it, or (name: '') off the one it's on.
-  project(t, name) {
-    if (t.assistant) return { out: `${t.name} is there for every workspace, so it stays on its own.`, code: 64 };
-    const p = name ? projects().named(name, wsOfTask(t)) : null, was = projectOf(t);
-    if (name && !p) return { out: `No project “${name}” in ${workspaces.of(wsOfTask(t)).name}, where ${t.name} is. pyl projects lists them; pyl projects new "<name>" makes one.`, code: 64 };
-    if (was === p) { // (also takes back a move that still waits)
-      if (t.moveTo) conns.updateTask(t.id, { moveTo: null });
-      return { out: p ? `${t.name} is on ${p.name} already.` : `${t.name} isn’t on a project.`, code: 0 };
-    }
-    const team = agentTeam(t.id).filter((x) => !x.archived).length, all = `${t.name}${team ? `, with the ${team === 1 ? 'agent' : team + ' agents'} under it,` : ''}`;
-    const busy = moveBusy(t);
-    if (busy) {
-      conns.updateTask(t.id, { moveTo: { project: p ? p.id : '' } });
-      return { out: `${all} goes ${p ? `onto the project ${p.name}` : `off the project ${was.name}`} by itself once ${busy.name}’s turn is over: what it may read changes with it. Nothing more to do.`, code: 0 };
-    }
-    try { if (!projectPut(t, p)) return { out: 'Nothing changed.', code: 1 }; } catch (e) { return { out: e.message, code: 1 }; }
-    const up = conns.task(t.id).parent && conns.task(conns.task(t.id).parent);
-    return { out: p ? `${all} is on the project ${p.name} now${up ? `, under ${up.name}, which leads it` : ', and leads it'}.` : `${all} is off the project ${was.name} now, on its own.`, code: 0 };
   },
   async archive(t, who, ctx) {
     const all = [t].concat(agentTeam(t.id).filter((x) => !x.archived));
@@ -11992,7 +11970,7 @@ async function start() {
     conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
-    usable, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
+    usable, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), teamFile: { path: (ctx) => team().file(wsFor(ctx)), heard: (ctx) => team().heard(wsFor(ctx)) }, wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
     buildsPylon: (t) => buildsPylon(t), reachGone, pylonAgent,
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
     // Each command uses its workspace's apps (its task's, else the one shown). What it opens is
@@ -12105,7 +12083,7 @@ async function start() {
   } catch (err) { /* none */ }
   Object.assign(keeperRef, makeKeeper({ vault, conns, approve: approveWhy, sshDir: pylon.sshDir, downloadsDir: () => path.join(workspaces.dir(wsNow()), 'Downloads'), checkSsh, onVault: () => sendPages('vault', vault.forUser()) }));
   conns.on('change', pushState);
-  conns.on('tasks', () => M.time('on tasks', () => { M.time('voiceTasks', voiceTasks); M.time('watchTasks', watchTasks); M.time('syncChanges', syncChanges); M.time('syncAsks', syncAsks); M.time('syncDashTasks', syncDashTasks); M.time('syncComments', syncComments); pushState(); sendPages('tasks', null); }));
+  conns.on('tasks', () => M.time('on tasks', () => { M.time('voiceTasks', voiceTasks); M.time('watchTasks', watchTasks); M.time('syncChanges', syncChanges); M.time('syncAsks', syncAsks); M.time('syncDashTasks', syncDashTasks); M.time('syncComments', syncComments); team().changed(); pushState(); sendPages('tasks', null); }));
   setInterval(() => M.time('dashTick', () => SCR.each(dashTick)), 20000); // (what each screen shows)
   setInterval(() => M.time('tellStuck', tellStuck), 5000);
   // Test copies still open from before Pylon started anew: nobody is using them, so they close.
@@ -12139,6 +12117,7 @@ async function start() {
   conns.on('info', (id, d) => applyConnInfo(id, d));
   for (const c of conns.list()) { const d = c.kind === 'app' ? null : conns.readInfo(c.id); if (d) applyConnInfo(c.id, d); }
   conns.writeInfos();
+  team().writeAll();
   // Each workspace's apps (bundle), the shown one's as notes, sheets, files, calendar, hooks.
   for (const w of workspaces.list()) bundle(w.id);
   useWs(wsNow());

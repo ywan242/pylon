@@ -794,10 +794,6 @@ any other, in any workspace.
                                              give --handover-file <path> instead
                                              On a project, the first agent leads; the next ones made for
                                              it with --project go under that one, as its team
-  pyl agents under <agent> <lead>|none       put one that's there under another (none: on its own)
-  pyl agents project <agent> <project>|none  put one that's there on a project, with those under it (under the
-                                             project's lead, when it has one), or take it off. One at work, you
-                                             too, moves once its turn is over
   pyl agents archive <agent>                 take an agent (and those under it) off the list; the user
                                              approves (not for one you made
                                              under yourself). Nothing is deleted: its conversation, memory and
@@ -3417,7 +3413,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         const q = asking ? asking(t.id) : '', said = q && (!me || (t.ws || '') === (me.ws || '')), state = `${t.status === 'running' ? ' · working' : ''}${t.status === 'needs' || q ? ' · waiting for the user' + (said ? ` (asks: “${firstLine(q).slice(0, 80)}”)` : q ? ' (a question)' : '') : ''}`;
         return `${t.name} (${t.id}) · ${o.wsName ? o.wsName(t.ws) : t.ws}${up ? ' · under ' + up.name : ''}${o.project && o.project.ofAgent(t) ? ' · on ' + o.project.ofAgent(t) : ''}${me && t.id !== me.id && !live.some((x) => x.parent === t.id) && every.some((x) => x.parent === t.id) ? ' · leads ' + every.filter((x) => x.parent === t.id).length : ''}${state}${t.id === ctx.task ? ' · you' : ''}\n    ${firstLine(t.about) || '(no about line)'}`;
       };
-      return { out: live.map(line).join('\n'), code: 0 };
+      return { out: live.map(line).join('\n') + (o.teamFile ? `\n\nTheir names, what they're for, who leads whom and their projects: ${o.teamFile.path(ctx)} (edit it to change them)` : ''), code: 0 };
     }
     if (sub === 'message' || sub === 'msg' || sub === 'say') {
       // pylon is always the agent that changes Pylon, as with pyl tasks message (even with one named Pylon).
@@ -3459,23 +3455,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
       return o.agents.create({ name, about, ws: inWs || '', parent: up ? up.id : '', project: project || '', handover }, who, ctx);
     }
-    if (sub === 'under') {
-      if (ctx.crew) return { out: CREW_NO, code: 3 };
-      const t = agentBy(argv[1]), alone = /^(none|--none)$/i.test(argv[2] || ''), up = alone ? null : agentBy(argv[2]);
-      if (!argv[1] || !argv[2]) return { out: 'Say which agent, and whom it goes under: pyl agents under "<agent>" "<lead>" (none: on its own)', code: 64 };
-      if (!t || (!up && !alone)) return { out: `No agent “${t ? argv[2] : argv[1]}”. pyl agents lists them.`, code: 64 };
-      const far = [t, up].find((x) => x && !near(me, x));
-      if (far) return { out: `${far.name} works for ${(conns.task(far.parent) || far).name}: that’s for ${(conns.task(far.parent) || far).name}, or the user, to do.`, code: 77 };
-      return o.agents.under(t, up);
-    }
-    if (sub === 'project') {
-      if (ctx.crew) return { out: CREW_NO, code: 3 };
-      if (!argv[1] || !argv[2]) return { out: 'Say which agent, and the project: pyl agents project "<agent>" "<project>" (none: off the one it\'s on)', code: 64 };
-      const t = agentBy(argv[1]);
-      if (!t) return { out: `No agent “${argv[1]}”. pyl agents lists them.`, code: 64 };
-      if (!near(me, t)) return { out: `${t.name} works for ${(conns.task(t.parent) || t).name}: that’s for ${(conns.task(t.parent) || t).name}, or the user, to do.`, code: 77 };
-      return o.agents.project(t, /^(none|--none)$/i.test(argv[2]) ? '' : argv[2]);
-    }
+    // (as commands, from before the file)
+    if (sub === 'under' || sub === 'project') return { out: `Who leads whom, and which project an agent is on, is in a file now: ${o.teamFile.path(ctx)}. Edit it there.`, code: 64 };
     if (sub === 'archive' || sub === 'restore') {
       if (ctx.crew) return { out: CREW_NO, code: 3 };
       const t = agentBy(argv[1], sub === 'restore');
@@ -4204,6 +4185,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         else st.touched.delete('design:' + d.item);
       }
     }
+    // The agents (src/team.js): an edit counts at once; what in it didn't is said.
+    if (o.teamFile && newer && !ctx.crew) { const f = o.teamFile.path(ctx); if (f && newer(f)) { const l = o.teamFile.heard(ctx); if (l.length) problems.push(`The agents (${f}). What isn't named here counts; this didn't:\n${l.slice(0, 8).map((x) => '  - ' + x).join('\n')}`); } }
     // Sheets edited as files: read again (shown live); one that can't be read is said.
     const sh = o.sheets && o.sheets(ctx);
     if (sh) {

@@ -1,0 +1,106 @@
+'use strict';
+// A workspace's agents as a file, <workspace>/Agents/agents.json: what each is called, what it's for, who leads it and
+// which project it's on. How things are arranged is a file anyone may edit; commands are for what happens (a
+// message, a new agent, archiving one).
+// Pylon writes it whenever one of these changes, and applies an edit: what's right counts, the rest is put back, and
+// who edited it hears why (pyl check-edits). A file that isn't JSON is left as it is, to be put right.
+const fs = require('fs');
+const path = require('path');
+const KEEP = require('./keep');
+
+const NOTE = 'Edit this to rename an agent, say what it is for, or put it under a lead (its name, or "" for none) or on a project (its name, or ""; those under a lead are on the lead\'s). One at work moves once its turn is over. New ones: pyl agents new. To take one off: pyl agents archive.';
+const FIELDS = ['id', 'name', 'about', 'lead', 'project'];
+const text = (v) => String(v).replace(/\s+/g, ' ').trim();
+const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+
+class Team {
+  // o: { dirs(): [{ ws, dir }], agents(ws): [{ id, name, about, lead: id, project: id }] (as it is, or will be once a
+  // move that waits is through), projects(ws): [{ id, name }], rename(id, name), about(id, text), move(id, { lead, project }) }
+  constructor(o) {
+    this.o = o;
+    this.wrote = new Map(); // file → what we last wrote in it
+    this.watched = new Map(); // folder → its watch
+    this.said = new Map(); // file → what was wrong with the last edit, until it's told
+  }
+  file(ws) { const d = this.o.dirs().find((x) => x.ws === ws); return d ? path.join(d.dir, 'agents.json') : ''; }
+  body(ws) {
+    const all = this.o.agents(ws), pj = this.o.projects(ws), name = (l, id) => (l.find((x) => x.id === id) || { name: '' }).name;
+    const list = all.map((t) => Object.assign({ id: t.id, name: t.name, about: t.about || '', lead: name(all, t.lead) }, t.lead ? {} : { project: name(pj, t.project) }));
+    return JSON.stringify({ note: NOTE, agents: list }, null, 2) + '\n';
+  }
+  // Soon after something changed: an edit not applied yet first, then the file as things are now.
+  changed() { if (!this.t) this.t = setTimeout(() => { this.t = null; this.writeAll(); }, 300); }
+  writeAll() { for (const { ws } of this.o.dirs()) { try { this.look(ws); this.write(ws); } catch (e) { console.error('agents.json:', e.message); } } }
+  write(ws) {
+    const f = this.file(ws), body = this.body(ws);
+    let now = null;
+    try { now = fs.readFileSync(f, 'utf8'); } catch (e) { /* not yet */ }
+    if (now !== null && this.wrote.has(f) && this.broken(now)) return; // being put right
+    if (now !== body && (now !== null || this.o.agents(ws).length)) { fs.mkdirSync(path.dirname(f), { recursive: true }); KEEP.write(f, body); }
+    this.wrote.set(f, body);
+    const dir = path.dirname(f);
+    if (!this.watched.has(dir) && fs.existsSync(dir)) this.watched.set(dir, KEEP.watch(dir, {}, (ev, n) => { if (n === 'agents.json') this.changed(); }));
+  }
+  broken(s) { try { const d = JSON.parse(s); return !d || !Array.isArray(d.agents); } catch (e) { return true; } }
+  // An edit in it, applied. Told once, to who edited it (heard).
+  look(ws) {
+    const f = this.file(ws);
+    let now = '';
+    try { now = fs.readFileSync(f, 'utf8'); } catch (e) { return; }
+    const last = this.wrote.get(f);
+    // As Pylon opens, what it has counts, not the file: that may be older (nobody edits it while Pylon is closed).
+    if (last === undefined || now === last) return;
+    let d = null;
+    try { d = JSON.parse(now); } catch (e) { this.said.set(f, [`It isn't valid JSON (${e.message}). Nothing in it counts until it is.`]); return; }
+    if (!d || !Array.isArray(d.agents)) { this.said.set(f, ['It needs a list called "agents". Nothing in it counts until it has one.']); return; }
+    const bad = this.apply(ws, d.agents);
+    if (bad.length) this.said.set(f, bad); else this.said.delete(f);
+    this.write(ws);
+  }
+  heard(ws) { this.look(ws); const f = this.file(ws), l = this.said.get(f) || []; if (l.length && !this.isBroken(f)) this.said.delete(f); return l; }
+  isBroken(f) { try { return this.broken(fs.readFileSync(f, 'utf8')); } catch (e) { return false; } }
+  apply(ws, list) {
+    const bad = [], was = this.o.agents(ws), rows = [];
+    for (const e of list) {
+      if (!e || typeof e !== 'object') { bad.push('Each agent is { "id", "name", "about", "lead", "project" }.'); continue; }
+      const t = was.find((x) => x.id === e.id) || (!e.id && was.find((x) => same(x.name, e.name)));
+      if (!t) { bad.push(`“${text(e.name || e.id || '')}” isn't an agent here. Make one with pyl agents new.`); continue; }
+      if (rows.some((r) => r.t === t)) { bad.push(`${t.name} is in it twice: the first counts.`); continue; }
+      const odd = Object.keys(e).filter((k) => !FIELDS.includes(k));
+      if (odd.length) bad.push(`${t.name}: “${odd.join('”, “')}” isn't kept here.`);
+      rows.push({ t, e });
+    }
+    const gone = was.filter((t) => !rows.some((r) => r.t === t));
+    if (gone.length) bad.push(`Left out, but still here: ${gone.map((t) => t.name).join(', ')}. To take one off the list: pyl agents archive "<agent>".`);
+    // Names first, so a lead can be given by its old name or its new one.
+    const called = new Map(was.map((t) => [t.id, [t.name]]));
+    for (const { t, e } of rows) {
+      const name = typeof e.name === 'string' ? text(e.name) : t.name;
+      if (name === t.name) continue;
+      try { called.get(t.id).push(this.o.rename(t.id, name) || name); } catch (x) { bad.push(`${t.name}: ${x.message}`); }
+    }
+    for (const { t, e } of rows) if (typeof e.about === 'string' && e.about.trim() !== (t.about || '').trim()) this.o.about(t.id, e.about.trim());
+    // Who leads whom, and the project of those without a lead: as wanted, all together, so two can change places.
+    const pj = this.o.projects(ws), want = new Map(was.map((t) => [t.id, { lead: t.lead || '', project: t.project || '' }]));
+    const rootOf = (id) => { const seen = new Set(); while (want.get(id) && want.get(id).lead && !seen.has(id)) { seen.add(id); id = want.get(id).lead; } return seen.has(id) ? '' : id; };
+    const under = new Map(was.map((t) => [t.id, (want.get(rootOf(t.id)) || {}).project || '']));
+    for (const { t, e } of rows) {
+      const w = want.get(t.id);
+      if (typeof e.lead === 'string' || e.lead === null) {
+        const q = text(e.lead || ''), up = q && was.find((x) => x.id === q || called.get(x.id).some((n) => same(n, q)));
+        if (q && !up) bad.push(`${t.name}: there's no agent “${q}” here to lead it.`);
+        else if (up && up.id === t.id) bad.push(`${t.name} can't lead itself.`);
+        else if ((up ? up.id : '') !== w.lead) { w.lead = up ? up.id : ''; w.project = up ? '' : under.get(t.id); } // (taken from under a lead, it stays on its project)
+      }
+      if (!w.lead && (typeof e.project === 'string' || e.project === null)) {
+        const q = text(e.project || ''), p = q && pj.find((x) => x.id === q || same(x.name, q));
+        if (q && !p) bad.push(`${t.name}: there's no project “${q}” here. pyl projects new "<name>" makes one.`);
+        else w.project = p ? p.id : '';
+      }
+    }
+    for (const t of was) if (!rootOf(t.id)) { const w = want.get(t.id); if (w.lead !== (t.lead || '')) { bad.push(`${t.name} would lead its own lead, so it stays where it was.`); w.lead = t.lead || ''; w.project = t.project || ''; } }
+    for (const t of was) { const w = want.get(t.id); if (w.lead !== (t.lead || '') || w.project !== (t.project || '')) { try { this.o.move(t.id, w); } catch (x) { bad.push(`${t.name}: ${x.message}`); } } }
+    return bad;
+  }
+}
+module.exports = { Team };
