@@ -286,6 +286,7 @@ The user:
 More:
   pyl tasks [<words>]                        earlier tasks here: what they were asked, found and saved
   pyl agents [list | new | message …]        the user's agents: write to one, or make one (pylon: asks for a change to Pylon)
+  pyl access [off | on "<name>"]              what you may use, when the user says to stop or start using it
   pyl workspaces [new "<name>"]              the user's workspaces; make one when they ask
   pyl projects [new]                         what's being made here: its files, changes and agents
   pyl products [add …]                       what the user can open or play on your project's page
@@ -302,8 +303,7 @@ More:
   pyl pylon …                                changing Pylon itself (only for its agents)
   pyl remote ["<Mac>" list | show | log …]   look into the Pylon on another Mac (only for those agents)
 
-Some commands wait for the user (an approval, a sign-in), then carry on. Write what you learn into
-the memo as you go. Exit codes (the first line says why): 0 done · 1 failed · 2 the user said no · 3 needs
+Some commands wait for the user, then carry on. Exit codes: 0 done · 1 failed · 2 the user said no · 3 needs
 something first · 4 the page changed · 5 added, not working · 6 no answer yet · 64 wrong command · 77 not allowed.`;
 
 // Where the map's list of apps ends: the apps installed here go in before it.
@@ -855,6 +855,10 @@ keeping. Yours to keep true, without asking. With one product, the page lists it
   pyl products remove "<product>" [--version "<name>"]
                                              off the page; its copy goes to the project's Set aside`,
 
+  access: `pyl access — what an agent may use: connections, folders, other agents. All of it, but for what the user turned off.
+  pyl access [<agent>]                       yours, or that of an agent you lead
+  pyl access off "<name or folder>" [--view] when the user says not to use it (--view: a folder only to look at)
+  pyl access on "<name or folder>" [--view]  asks the user first (--for <agent>: one you lead)`,
   workspaces: `pyl workspaces — the user's workspaces. Each has its own agents, files, notes and connections.
 
   pyl workspaces [list] [--json]             every workspace, and the agents in it
@@ -1024,8 +1028,9 @@ function makePylon(o) {
   }
   // A task works only with the connections in its workspace: what it's told, and the log line.
   function notHere(c, ctx, cmd, who) {
-    const ws = wsOf(ctx);
-    log({ who, task: (ctx && ctx.task) || '', conn: c.id, cmd: String(cmd).slice(0, 300), code: 2, result: 'Not in this workspace' });
+    const ws = wsOf(ctx), me = ctx && ctx.task && conns.task(ctx.task), off = me && o.access && o.access.said(me, 'conns', c.id) === false;
+    log({ who, task: (ctx && ctx.task) || '', conn: c.id, cmd: String(cmd).slice(0, 300), code: 2, result: off ? 'Turned off (Access)' : 'Not in this workspace' });
+    if (off) return { out: `The user turned ${c.name} off for ${o.access.of(me).name || 'this task'}. If the job can't be done without it, ask them: pyl access on "${c.name}".`, code: 2 };
     return { out: `${c.name} isn't in the workspace “${wsName(ws)}”, so it can't be used here yet. If the task is about it, add this workspace to “workspaces” in ${conns.infoPath(c.id)}. pyl list shows the ones here.`, code: 2 };
   }
   // A task's folder is in its workspace's: ~/Pylon/<workspace>/Tasks/<id>.
@@ -3375,10 +3380,13 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   const near = (me, t) => {
     const lead = (x) => { const up = x.parent && conns.task(x.parent); return up && !up.archived ? up.id : ''; };
     const mine = me && me.kind === 'agent' ? lead(me) : '';
+    const said = me && t.kind === 'agent' && t.id !== me.id && o.access ? o.access.said(me, 'agents', t.id) : undefined; // turned off for it by the user, or added
+    if (said !== undefined) return said;
     return !me || t.kind !== 'agent' || t.id === me.id || lead(t) === mine || lead(t) === me.id || t.id === mine;
   };
   // '' when it may, else why not, and whom to ask instead.
   function mayWrite(me, t) {
+    if (me && !wroteMe(me, t.id) && o.access && o.access.said(me, 'agents', t.id) === false) return `The user turned ${t.name} off for ${o.access.of(me).name || 'this task'}. Nothing was sent. If the job can't be done without it, ask them: pyl access on "${t.name}".`;
     if (near(me, t) || wroteMe(me, t.id) || (me && t.madeBy === me.id)) return ''; // (madeBy: one it made for another's team, to give it its first job)
     const up = me.kind === 'agent' && me.parent && conns.task(me.parent);
     if (up && !up.archived) return `${t.name} isn’t in your team. ${up.name} leads it, and is the one to ask: pyl agents message "${up.name}" "<what you need, and from whom>". Nothing was sent.`;
@@ -3450,6 +3458,56 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       return o.agents[sub](t, who, ctx);
     }
     return { out: AGENTS_USAGE, code: 64 };
+  }
+
+  /* ---------- Access: pyl access ---------- */
+  // What an agent may use (src/access.js). A command, not a file: off is free, on is the user's to say.
+  const ACCESS_USAGE = 'pyl access [<agent>] | off "<connection, folder or agent>" [--view] | on "<…>" [--for <agent>]';
+  function offLine(ctx) {
+    const me = ctx.task && conns.task(ctx.task);
+    if (!me || !o.access) return '';
+    const l = conns.list().filter((c) => o.access.said(me, 'conns', c.id) === false).map((c) => c.name);
+    return l.length ? `\n\nTurned off for you by the user: ${l.join(', ')}. (pyl access on "<name>" asks them.)` : '';
+  }
+  async function accessCmd(argv, who, ctx) {
+    const me = ctx.task && conns.task(ctx.task) && o.access.of(conns.task(ctx.task)), sub = argv[0], forWhom = valueOf(argv, '--for');
+    if (!me && !forWhom && !/^(on|off)$/.test(sub || '') && !sub) return { out: ACCESS_USAGE, code: 64 };
+    const q = forWhom || (sub && !/^(on|off|list)$/.test(sub) ? sub : ''), t = q ? agentBy(q) : me;
+    if (!t || t.kind !== 'agent') return { out: q ? `No agent “${q}”. pyl agents lists them.` : 'Only an agent has access of its own: a task has that of the agent it works for.', code: 64 };
+    // Its own, and that of those it leads.
+    const leads = (x) => { const seen = new Set(); for (let y = x; y && y.parent && !seen.has(y.id); y = conns.task(y.parent)) { seen.add(y.id); if (me && y.parent === me.id) return true; } return false; };
+    if (me && t.id !== me.id && !leads(t)) return { out: `${t.name}’s access is the user's to change (its header › Access).`, code: 77 };
+    const v = o.access.view(t);
+    if (!/^(on|off)$/.test(sub || '')) {
+      const can = (x) => (!x.on ? 'off' : x.can === 'view' ? 'can view' : 'can edit'), all = (l) => (l.length ? l.map((x) => `  ${x.name}${x.on ? '' : ': off'}`).join('\n') : '  none');
+      return { out: `What ${t.name} may use. Off: pyl access off "<name>". On again asks the user.\n\nConnections\n${all(v.conns)}\n\nFolders\n  This Mac: ${can(v.mac)}${v.folders.map((f) => `\n  ${f.where}: ${can(f)}`).join('')}\n\nAgents\n${all(v.agents)}`, code: 0 };
+    }
+    const on = sub === 'on', view = argv.includes('--view'), name = argv.slice(1).filter((x, i, l) => !x.startsWith('--') && l[i - 1] !== '--for').join(' ').trim();
+    if (!name) return { out: ACCESS_USAGE, code: 64 };
+    const is = (x) => x.id === name || x.name.toLowerCase() === name.toLowerCase();
+    let what, key = '', said;
+    // (A path, or a folder's own name that's on the list; else a connection, else an agent.)
+    const p = /^[~/.]/.test(name) ? path.resolve(ctx.cwd || require('os').homedir(), name.replace(/^~(?=\/|$)/, require('os').homedir())) : '';
+    const f = v.folders.find((x) => x.path === p || is(x));
+    if (/^this mac$/i.test(name) || p === require('os').homedir()) { what = 'mac'; said = 'This Mac'; }
+    else if (p || f) {
+      const d = f ? f.path : p;
+      if (!f && !(fs.existsSync(d) && fs.statSync(d).isDirectory())) return { out: `There's no folder ${name}.`, code: 64 };
+      what = 'folder'; key = d; said = d.replace(require('os').homedir(), '~');
+    } else {
+      const c = v.conns.find(is) || (on && conns.list().find((x) => x.kind !== 'app' && is(x))), a = !c && (v.agents.find(is) || (on && agentBy(name)));
+      if (!c && !a) return { out: `“${name}” is no connection, folder or agent ${t.name} uses. pyl access lists them; a folder goes by its path.`, code: 64 };
+      what = c ? 'conns' : 'agents'; key = (c || a).id; said = (c || a).name;
+    }
+    const file = what === 'folder' || what === 'mac', whose = me && t.id === me.id ? 'you' : t.name;
+    if (!on) {
+      o.access.set(t, what, key, file ? (view ? { can: 'view' } : { on: false }) : false);
+      return { out: `${said} is ${file && view ? 'only to look at' : 'off'} for ${whose} now${file ? ', from the next message on' : ''}. The user can turn it on in the header › Access.`, code: 0 };
+    }
+    const to = file ? (view ? { on: true, can: 'view' } : { on: true, can: 'edit' }) : true;
+    if (ctx.task && !(await o.access.ask(ctx, who, `turn ${said} ${file && view ? 'on for looking' : 'on'} for ${t.name}`, ''))) return { out: `The user didn't turn ${said} on. Go on without it, or say what can't be done.`, code: 2 };
+    o.access.set(t, what, key, to);
+    return { out: `${said} is on for ${whose}${file ? ', from the next message on' : ''}.`, code: 0 };
   }
 
   /* ---------- Workspaces: pyl workspaces ---------- */
@@ -4854,7 +4912,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (name === 'guide' && !rest.length && verb !== 'apps') { const k = skillFind(ctx, verb); if (k && !k.app) return { out: await skillBody(k, ctx), code: 0 }; }
     const slip = optionSlip(argv);
     if (slip) return { out: slip, code: 64 };
-    if (verb === 'list' || verb === 'ls') { const a = [name, ...rest].filter(Boolean); return list(a.filter((x) => x !== '--json').join(' '), ctx, a.includes('--json')); }
+    if (verb === 'list' || verb === 'ls') { const a = [name, ...rest].filter(Boolean), r = list(a.filter((x) => x !== '--json').join(' '), ctx, a.includes('--json')); if (!a.includes('--json')) r.out += offLine(ctx); return r; }
     // A crew member: apps, pictures, public pages and earlier tasks, not the user's connections,
     // keys, schedules or the user (those go through the moderator, the task's own agent).
     if (ctx.crew && CREW_OFF.has(verb)) {
@@ -4886,6 +4944,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (verb === 'remote') return logged(() => (o.remoteCmd ? o.remoteCmd(argv.slice(1), ctx) : { out: 'Not available here.', code: 3 }), '');
     if (verb === 'devices') return logged(() => devicesCmd(argv.slice(1), who, ctx), '');
     if (verb === 'email') return logged(() => emailCmd(argv.slice(1), who, ctx), String(argv[2] || ''));
+    if (verb === 'access') return logged(() => accessCmd(argv.slice(1), who, ctx));
     if (verb === 'workspaces') return logged(() => workspacesCmd(argv.slice(1), who, ctx));
     if (verb === 'projects' || verb === 'project') return logged(() => projectsCmd(argv.slice(1), who, ctx));
     if (verb === 'changes' || verb === 'versions' || verb === 'version') return logged(() => versionsCmd(argv.slice(1), who, ctx));
@@ -5101,7 +5160,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
 
   // A connection that's gone: one added again by its name starts afresh.
   const forget = (id) => { freshSignIn.delete(id); signInStopped.delete(id); keyWorked.delete(id); };
-  return { forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { near, forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

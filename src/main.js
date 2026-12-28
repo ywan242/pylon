@@ -782,11 +782,25 @@ function placesFor(t) {
   return { shut: open === own ? shut : shut.concat(kids(own, agentsOf(own), WS_PARTS), kids(agentsOf(own), mine)), readOnly: [] };
 }
 // The workspaces' folders closed to who runs a command (writing: to write in).
-function shutTo(ctx, writing) { const t = ctx && ctx.task && conns.task(ctx.task); if (!t) return []; if (t.assistant) { const p = placesFor(t); return writing ? p.shut.concat(p.readOnly) : p.shut; } const mine = workspaces.dir(wsOfTask(t)); return !writing && buildsPylon(t) ? [] : workspaces.folders().filter((x) => x !== mine).concat(projectsShut(t)); }
+function shutTo(ctx, writing) { const t = ctx && ctx.task && conns.task(ctx.task); if (!t) return []; const c = closedFor(t); return shutBy(t, writing).concat(c.shut, writing ? c.readOnly : []); }
+function shutBy(t, writing) { if (t.assistant) { const p = placesFor(t); return writing ? p.shut.concat(p.readOnly) : p.shut; } const mine = workspaces.dir(wsOfTask(t)); return !writing && buildsPylon(t) ? [] : workspaces.folders().filter((x) => x !== mine).concat(projectsShut(t)); }
 // Which connections a task uses: its workspace's; Assistant, every one, or (--ws) one workspace's.
+// And what the user turned off for it, or added (its header › Access, src/access.js): a task's is that of the agent it works for.
+const ACC = require('./access');
+const accessOf = (t) => (t && workOf(t).access) || null;
 function usable(c, ctx) {
-  const t = ctx && ctx.task && conns.task(ctx.task);
+  const t = ctx && ctx.task && conns.task(ctx.task), said = c && c.kind !== 'app' ? ACC.said(accessOf(t), 'conns', c.id) : undefined;
+  if (said !== undefined && c) return said;
   return seesEvery(t) && !ctx.ws ? !!c : inWs(c, wsFor(ctx));
+}
+// Pylon's own program: its source and the Electron it runs in.
+const PROGRAM = [path.join(__dirname, '..'), path.join(process.execPath, '..', '..', '..')];
+// The folders it closes, for the sandbox and for what Pylon reads or writes for it.
+function closedFor(t) {
+  const a = accessOf(t);
+  if (!a) return { shut: [], readOnly: [], tight: [] };
+  const im = improverOf(t), w = workspaces.dir(wsOfTask(t));
+  return ACC.closing(a, { home: os.homedir(), disks: DISKS.external(), runs: PROGRAM, own: [pylon.taskDir(t.id), pylon.taskDir(workOf(t).id), path.join(pylon.filesRoot, 'Connections'), path.join(w, 'Memory.md'), path.join(w, '.pylon')].concat(im ? [im.src, im.base, im.gitDir()] : []) });
 }
 // --ws "<workspace>" on a command: which, if this one may.
 function pickWs(ctx, name) {
@@ -1003,7 +1017,7 @@ function openFiles(ws, of, open) {
   return t;
 }
 // An agent's memory, hooks or files (what) as a tab in the panel beside its conversation, opened there.
-const OWN_TABS = { memory: (x) => `browser://memo/?agent=${encodeURIComponent(x.id)}`, hooks: (x) => `browser://hooks/?for=${encodeURIComponent(x.id)}`,
+const OWN_TABS = { memory: (x) => `browser://memo/?agent=${encodeURIComponent(x.id)}`, hooks: (x) => `browser://hooks/?for=${encodeURIComponent(x.id)}`, access: (x) => `browser://access/?for=${encodeURIComponent(x.id)}`,
   made: (x) => { const c = filesConn() || conns.add({ kind: 'app', app: 'files' }); return `browser://files/?id=${encodeURIComponent(c.id)}&for=${encodeURIComponent(x.id)}&of=${encodeURIComponent(x.id)}`; } };
 function ownBeside(x, what, open) {
   const url = OWN_TABS[what](x) + (open ? `&open=${encodeURIComponent(open)}` : ''); // a hook to open, from its message
@@ -1682,11 +1696,11 @@ function taskPages(task, o) {
     if (workspaces.get(ws)) awayAdd('away:' + k, kind, ws, item, 0, null, mine(awayUrl(kind, ws, item))); // (open already: it's in, above)
   }
   // Its memory, hooks and files, opened from its header.
-  for (const what of ['memory', 'hooks', 'made']) {
+  for (const what of ['memory', 'hooks', 'made', 'access']) {
     const x = tabs.all().find((y) => !y.wc.isDestroyed() && y.ownOf === task.id && y.ownWhat === what);
     if (!x) continue;
-    const name = what === 'memory' ? 'Memory' : what === 'hooks' ? 'Hooks' : 'Files', c = what === 'made' ? filesConn() : null;
-    add('tab:' + x.id, 0, x, null, Object.assign({ kind: what === 'made' ? 'files' : what === 'memory' ? 'memo' : 'hooks', conn: '', name, title: name, own: what }, c ? look(c) : {}));
+    const name = { memory: 'Memory', hooks: 'Hooks', made: 'Files', access: 'Access' }[what], c = what === 'made' ? filesConn() : null;
+    add('tab:' + x.id, 0, x, null, Object.assign({ kind: { memory: 'memo', hooks: 'hooks', made: 'files', access: 'access' }[what], conn: '', name, title: name, own: what }, c ? look(c) : {}));
   }
   // Files the user opened from its Files list.
   for (const x of tabs.all()) {
@@ -1801,6 +1815,7 @@ function tabView(t) {
   else if (k === 'term') v.title = 'Terminal';
   else if (k === 'memo') v.title = param(t, 'agent') ? 'Memory' : 'Memo';
   else if (k === 'hooks') v.title = 'Hooks';
+  else if (k === 'access') v.title = 'Access';
   else if (k === 'project') v.title = (projects().get(param(t, 'id')) || { name: 'Project' }).name;
   else if (APP_PAGES.has(k)) v.title = c ? c.name : k[0].toUpperCase() + k.slice(1);
   else if (k === 'note') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Note';
@@ -4889,6 +4904,58 @@ function agentProject(id, pid) {
 const projectLead = (p) => agentsLive().filter((t) => !t.parent && t.project === p.id).sort((a, b) => a.created - b.created)[0] || null;
 const moveBusy = (t) => [t].concat(agentTeam(t.id)).find((x) => !x.archived && isBusy(x)) || null;
 const teamOf = (ws) => agentsLive().filter((t) => !t.assistant && wsOfTask(t) === ws);
+// Access: what an agent may use, as its page and pyl access show it. Agents: those it writes to by itself, and those added.
+const accessAgents = (t) => agentsLive().filter((x) => x !== t && (ACC.said(t.access, 'agents', x.id) !== undefined || pylon.near(Object.assign({}, t, { access: null }), x)));
+const accessConns = (t) => conns.list().filter((c) => c.kind !== 'app' && (ACC.said(t.access, 'conns', c.id) !== undefined || t.assistant || inWs(c, wsOfTask(t))));
+function accessView(id) {
+  const t = conns.task(id);
+  if (!t || t.kind !== 'agent') return null;
+  const a = t.access || {}, on = (what, x) => ACC.said(a, what, x) !== false, tight = closedFor(t).tight, home = os.homedir();
+  return { id: t.id, name: t.name, busy: isBusy(t), mac: Object.assign({ on: true, can: 'edit' }, a.mac),
+    conns: accessConns(t).sort((x, y) => x.name.localeCompare(y.name)).map((c) => Object.assign({ id: c.id, name: c.name, kind: c.kind, on: on('conns', c.id) }, look(c))),
+    folders: (a.folders || []).map((f) => ({ path: f.path, name: path.basename(f.path), where: f.path.replace(home, '~'), on: f.on !== false, can: f.can || 'edit', gone: !fs.existsSync(f.path), tight: tight.includes(KEEP.real(f.path)) })),
+    agents: accessAgents(t).map((x) => ({ id: x.id, name: x.name, on: on('agents', x.id) })) };
+}
+function accessSet(id, what, key, to) {
+  const t = conns.task(id);
+  if (!t || t.kind !== 'agent' || !['conns', 'agents', 'folder', 'mac'].includes(what)) return false;
+  if (what === 'conns' ? !conns.get(key) : what === 'agents' ? !conns.task(key) || key === id : what === 'folder' ? !path.isAbsolute(key) : false) return false;
+  if ((what === 'folder' || what === 'mac') && to !== null) { const x = to || {}; to = {}; if (typeof x.on === 'boolean') to.on = x.on; if (['edit', 'view'].includes(x.can)) to.can = x.can; }
+  // On again, and there by itself: nothing to keep.
+  if (to === true && ((what === 'conns' && (t.assistant || inWs(conns.get(key), wsOfTask(t)))) || (what === 'agents' && pylon.near(Object.assign({}, t, { access: null }), conns.task(key))))) to = null;
+  conns.updateTask(id, { access: ACC.change(t.access, what, key, to) });
+  sendPages('access', id); pushState();
+  return true;
+}
+// Its menus: a folder's (Can edit, Can view), and what can be added.
+async function accessMenu(tab, a) {
+  const t = conns.task(String(a.id || ''));
+  if (!t || t.kind !== 'agent') return false;
+  const z = tab.wc.getZoomFactor() || 1, b = pageBounds(tab), r = a.rect || {}, set = (what, key, to) => () => accessSet(t.id, what, key, to);
+  const show = (items) => { Menu.buildFromTemplate(items).popup({ window: win, x: Math.round(b.x + (Number(r.x) || 0) * z), y: Math.round(b.y + ((Number(r.y) || 0) + (Number(r.height) || 0) + 4) * z) }); return true; };
+  if (a.menu === 'can') {
+    const key = String(a.key || ''), f = key ? ((t.access || {}).folders || []).find((x) => x.path === key) : (t.access || {}).mac || {};
+    if (!f) return false;
+    const can = f.can || 'edit', what = key ? 'folder' : 'mac';
+    return show([['edit', 'Can edit'], ['view', 'Can view']].map(([k, label]) => ({ label, type: 'checkbox', checked: can === k, click: set(what, key, { can: k }) })).concat(key ? [{ type: 'separator' }, { label: 'Take off the list', click: set('folder', key, null) }] : []));
+  }
+  if (a.menu === 'folders') {
+    const got = await dialog.showOpenDialog(win, { title: 'Choose a folder', buttonLabel: 'Add', properties: ['openDirectory', 'multiSelections'] });
+    if (!got.canceled) for (const p of got.filePaths) accessSet(t.id, 'folder', p, {});
+    return true;
+  }
+  const list = a.menu === 'conns' ? conns.list().filter((c) => c.kind !== 'app' && !accessConns(t).includes(c)) : a.menu === 'agents' ? agentsLive().filter((x) => x !== t && !accessAgents(t).includes(x)) : null;
+  if (!list) return false;
+  return show(list.length ? list.sort((x, y) => x.name.localeCompare(y.name)).map((x) => ({ label: x.name, sublabel: a.menu === 'agents' ? workspaces.of(wsOfTask(x)).name : '', click: set(a.menu, x.id, true) })) : [{ label: a.menu === 'conns' ? 'Every connection is here' : 'Every agent is here', enabled: false }]);
+}
+// For pyl (pylon.js): what a command's agent has turned off or added, and changing it.
+const ACCESS_API = {
+  said: (me, what, id) => ACC.said(accessOf(me), what, id),
+  of: (me) => workOf(me),
+  view: (t) => accessView(t.id),
+  set: (t, what, key, to) => accessSet(t.id, what, key, to),
+  ask: (ctx, who, title, detail) => approve({ kind: 'change', who, host: 'Pylon', task: ctx.task, title, detail, yes: 'Turn on', no: 'Not now' }),
+};
 let theTeam = null;
 const team = () => theTeam || (theTeam = new (require('./team').Team)({
   dirs: () => workspaces.list().map((w) => ({ ws: w.id, dir: path.join(workspaces.dir(w.id), 'Agents') })),
@@ -5261,6 +5328,9 @@ function newRunner(agent, task) {
   const reads = as ? as.readOnly : [];
   // One that changes Pylon reads every workspace, to see what tasks did; writes in its own.
   const readAll = buildsPylon(conns.task(task.id) || task);
+  // What the user turned off for it (Access). Its tools go by these too: they don't run in the sandbox.
+  const acc = closedFor(conns.task(task.id) || task), files = (d) => { try { return !fs.statSync(d).isDirectory(); } catch (e) { return false; } };
+  const accRule = (d, ...tools) => tools.map((x) => (files(d) ? `${x}(/${d})` : `${x}(/${d}/**)`));
   fs.mkdirSync(dir, { recursive: true });
   fs.mkdirSync(cdir, { recursive: true });
   // One that changes Pylon works in its copy of Pylon's source, and may write there (and in the
@@ -5280,6 +5350,7 @@ function newRunner(agent, task) {
   const deny = ['AskUserQuestion', `Read(/${data}/**)`, `Write(/${data}/**)`, `Edit(/${data}/**)`, ...[path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].flatMap((d) => [`Write(/${d}/**)`, `Edit(/${d}/**)`]), `Bash(*${data.replace(home, '')}/*)`, `Bash(*${data.replace(home, '')})`, `Bash(*${pylon.sshDir}*)`,
     ...others.flatMap((d) => (readAll ? [`Write(/${d}/**)`, `Edit(/${d}/**)`] : [`Read(/${d}/**)`, `Write(/${d}/**)`, `Edit(/${d}/**)`, `Bash(*${d.replace(home, '')}/*)`].concat(as ? [`Read(/${d})`, `Write(/${d})`, `Edit(/${d})`] : []))),
     ...reads.flatMap((d) => [`Write(/${d}/**)`, `Edit(/${d}/**)`]),
+    ...acc.shut.flatMap((d) => accRule(d, 'Read', 'Write', 'Edit')), ...acc.readOnly.flatMap((d) => accRule(d, 'Write', 'Edit')),
     'Bash(ssh:*)', 'Bash(scp:*)', 'Bash(sftp:*)', 'Bash(security:*)',
     // Claude Code's own list of its other sessions: a message sent there lands in an inbox Pylon
     // never reads (a task that's done has no one reading it). Tasks reach each other with pyl tasks.
@@ -5293,8 +5364,8 @@ function newRunner(agent, task) {
   // run any command; closed are Pylon's data, its SSH sessions and other workspaces, and writing
   // in ~/.ssh or the Keychain.
   const real = (d) => { try { return fs.realpathSync(d); } catch (e) { return d; } };
-  const closed = [data, pylon.sshDir, ...(readAll ? [] : others)].map(real);
-  const noWrite = closed.concat((readAll ? others : reads).map(real), [path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].map(real), sourcesShut(im).map(real));
+  const closed = [data, pylon.sshDir, ...(readAll ? [] : others), ...acc.shut].map(real);
+  const noWrite = closed.concat((readAll ? others : reads).concat(acc.readOnly).map(real), [path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].map(real), sourcesShut(im).map(real));
   const settingsJson = {
     // enableWeakerNetworkIsolation: commands may ask macOS's certificate service (trustd) whether a
     // site's certificate is good; without it gh, pip and other tools fail every https check.
@@ -5369,8 +5440,9 @@ async function runHook(t, events, why, ws) {
   // what it listens to is still one this workspace may use.
   if (agent.kind !== 'agent' || wsOfTask(agent) !== ws) return { ok: false, result: 'Its agent isn’t in this workspace.' };
   if (agent.assistant && reachGone({ assistant: true, reach: t.reach })) return { ok: false, result: 'The workspace it was for is archived.' };
-  const from = String(t.when.from || '');
-  if (from && !/^agent:|^app:/.test(from) && !(conns.get(from) && (inWs(conns.get(from), ws) || (agent.assistant && t.reach && (t.reach === AS.ALL || inWs(conns.get(from), t.reach)))))) return { ok: false, result: 'What it listens to isn’t in this workspace.' };
+  const from = String(t.when.from || ''), added = ACC.said(accessOf(agent), 'conns', from);
+  if (added === false) return { ok: false, result: `${(conns.get(from) || { name: 'What it listens to' }).name} is turned off for this agent (Access).` };
+  if (from && !/^agent:|^app:/.test(from) && !(conns.get(from) && (added || inWs(conns.get(from), ws) || (agent.assistant && t.reach && (t.reach === AS.ALL || inWs(conns.get(from), t.reach)))))) return { ok: false, result: 'What it listens to isn’t in this workspace.' };
   if (/^agent:/.test(from) && from !== t.owner) return { ok: false, result: 'It listens to another agent.' };
   const name = hookName(t), loop = t.when.event === 'done';
   const kind = loop ? 'loop' : t.when.kind === 'time' ? 'time' : 'event';
@@ -7014,7 +7086,7 @@ function runTaskNow(task, text, first, shown) {
   // What it may read and write is set as its runner is made, so a new one is made when that changed:
   // Can change Pylon turned on or off, a workspace made, renamed or moved since
   // (closed to it only then), or an external disk plugged in or taken out.
-  const power = JSON.stringify([buildsPylon(conns.task(task.id) || task), wsOfTask(conns.task(task.id) || task), workspaces.folders(), projectsShut(conns.task(task.id) || task), task.agent === 'claude' ? DISKS.external() : []]);
+  const power = JSON.stringify([buildsPylon(conns.task(task.id) || task), wsOfTask(conns.task(task.id) || task), workspaces.folders(), projectsShut(conns.task(task.id) || task), task.agent === 'claude' ? DISKS.external() : [], closedFor(conns.task(task.id) || task)]);
   if (r && !r.busy && r.power !== power) { taskRunners.delete(task.id); r = null; }
   if (!r) {
     r = newRunner(task.agent, task);
@@ -9896,7 +9968,7 @@ async function pageCommand(t, cmd, arg) {
       const x = conns.task(String((a && a.id) || ''));
       if (!x || (x.kind !== 'agent' && (a.what !== 'files' || !x.folder))) return false;
       // Its memory, hooks and files: in the panel beside its conversation, each a tab there.
-      if (['memory', 'hooks', 'made'].includes(a.what) && x.kind === 'agent') { agentSystem(x); ownBeside(x, a.what, a.open ? String(a.open) : ''); return true; }
+      if (['memory', 'hooks', 'made', 'access'].includes(a.what) && x.kind === 'agent') { agentSystem(x); ownBeside(x, a.what, a.open ? String(a.open) : ''); return true; }
       if (a.what === 'memory-reveal') { shell.showItemInFolder(agentMemPath(x)); return true; }
       if (a.what === 'memory') { agentSystem(x); openOwn(agentMemPath(x)); } else if (a.what === 'made') agentFiles(x.id); else openOwn(pylon.taskDir(x.id));
       return true;
@@ -10327,6 +10399,10 @@ async function pageCommand(t, cmd, arg) {
     case 'cal-task': openTask(String(a)); return true;
     // Hooks: an agent's, beside its conversation; who listens to a connection, on its page.
     case 'hooks-list': return hooksOf(String(a));
+    // What an agent may use, beside its conversation.
+    case 'access-get': return accessView(String(a));
+    case 'access-set': return accessSet(String(a.id), String(a.what), String(a.key || ''), a.to);
+    case 'access-menu': return accessMenu(t, a || {});
     case 'hook-set': hookSet(String(a.id), !!a.on); return true;
     case 'conn-hooks': return connHooks(String(a));
     // The Design page (look.html): the tokens, a change waiting, the history.
@@ -11358,7 +11434,7 @@ function saveSession() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     const list = tabs.all().map((t) => ({ url: linkBare(t.wc.getURL()), conn: t.agentTab ? t.conn || '' : '', src: t.src || '' }))
-      .filter((x) => x.url && !x.url.startsWith('data:') && x.url !== 'about:blank' && !/^browser:\/\/(task|file|hooks)\//.test(x.url) && !/^browser:\/\/memo\/\?agent=|^browser:\/\/files\/.*[?&]of=/.test(x.url));
+      .filter((x) => x.url && !x.url.startsWith('data:') && x.url !== 'about:blank' && !/^browser:\/\/(task|file|hooks|access)\//.test(x.url) && !/^browser:\/\/memo\/\?agent=|^browser:\/\/files\/.*[?&]of=/.test(x.url));
     const active = Math.max(0, list.findIndex((x) => tabs.active && x.url === linkBare(tabs.active.wc.getURL())));
     writeJson('session.json', { v: 2, tabs: list, active });
   }, 500);
@@ -11976,7 +12052,7 @@ async function start() {
     conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
-    usable, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), teamFile: { path: (ctx) => team().file(wsFor(ctx)), heard: (ctx) => team().heard(wsFor(ctx)) }, wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
+    usable, access: ACCESS_API, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), teamFile: { path: (ctx) => team().file(wsFor(ctx)), heard: (ctx) => team().heard(wsFor(ctx)) }, wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
     buildsPylon: (t) => buildsPylon(t), reachGone, pylonAgent,
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
     // Each command uses its workspace's apps (its task's, else the one shown). What it opens is

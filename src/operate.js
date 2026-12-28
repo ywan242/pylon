@@ -17,7 +17,7 @@ const FREE = list(`
   attach-full attach-open cards-list apps-glance sheets-list share-get sheets-show sheet-open sheet-data sheet-op sheet-undo sheet-copy cal-state cal-parse cal-add cal-change cal-show
   cal-new-calendar files-list shelf-list shelf-search shelf-open shelf-view shelf-pin shelf-rename shelf-files shelf-key files-history files-undo files-pin files-search files-parts
   files-open files-close notes-search notes-list note-get note-save unsaved note-open notes-folder designs-list design-get design-change-point design-change-focus comment-show
-  comment-point design-open dashboards-list dash-get dash-open dash-discard dash-tile-set dash-refresh dash-stop hooks-list conn-hooks look-show look-open file-info
+  comment-point design-open dashboards-list dash-get dash-open dash-discard dash-tile-set dash-refresh dash-stop access-get hooks-list conn-hooks look-show look-open file-info
   task-pane-close task-doing task-show ask-writing needs-list agents-ready settings-get status cli-info setup-state memos open-conn open-list open-task vault-list privacy-info
   update-check images-ready setup-list about welcome-icon copy row-copy
   note-layout vbar-size overlay side-keys navigate back forward reload tab-select tab-close row-conn-go row-task-files devices-menu voice-times site-suggest

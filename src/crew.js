@@ -342,11 +342,15 @@ function createCrew(o) {
         const text = rest.filter((x) => x !== '--background').join(' ').trim();
         if (!text || /^--/.test(text)) return { out: 'pyl crew review [--background] "<what you did, or are about to do, and what you’re unsure of>"', code: 64 };
         if (!access) return { out: 'The reviewer isn’t available here.', code: 64 };
-        const c = crewOf(task) || { members: [], msgs: [], turns: 0, started: Date.now() };
+        // Still on something: the review begins when that's done (nine minutes: what one command may take). Looked up
+        // each time: what is said meanwhile is saved on the crew.
+        const at0 = () => { const k = crewOf(conns.task(id)); return (k && (k.members.find((x) => x.review) || named(k, 'reviewer'))) || {}; };
+        for (const until = Date.now() + 540000; at0().now && Date.now() < until;) await new Promise((r) => setTimeout(r, 500));
+        if (at0().now) return { out: `${at0().name} is still at work after nine minutes. Its answer comes first: run this again after it.`, code: 6 };
+        const c = crewOf(conns.task(id)) || { members: [], msgs: [], turns: 0, started: Date.now() };
         let m = c.members.find((x) => x.review) || named(c, 'reviewer');
         const add = [];
         if (!m) { m = { name: 'reviewer', role: RV.ROLE, brief: '', can: 'work', sees: [], model: '', joined: Date.now() }; c.members.push(m); add.push({ kind: 'crew', op: 'join', names: [m.name], at: Date.now() }); }
-        if (m.now) return { out: `${m.name} is still at work. Wait for its answer.`, code: 64 };
         m.review = true;
         const msg = { from: 'Moderator', to: m.name, text: clip(text), at: Date.now() };
         c.msgs.push(msg);

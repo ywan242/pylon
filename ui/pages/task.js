@@ -16,6 +16,7 @@ const T = {
 // over the page; it draws the pill or the card, and the same dock as here.
 const FLOAT = params.get('float') === '1';
 const ICONS = {
+  shield: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.9l5 1.8v4c0 3.1-2.1 5.3-5 6.4-2.9-1.1-5-3.3-5-6.4v-4z"/></svg>',
   bolt: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M9 1.8L3.5 9h4l-1 5.2L12.5 7h-4z"/></svg>',
   clock: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.4"/></svg>',
   loop: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.8 6.5A5 5 0 0 0 3.6 5.2M3.2 9.5a5 5 0 0 0 9.2 1.3"/><path d="M3.4 2.6v2.8h2.8M12.6 13.4v-2.8H9.8"/></svg>',
@@ -1081,9 +1082,9 @@ function renderTask() {
   put($('twho'), `<h1 class="ttl"${ag && t.about ? ` title="${esc(t.about)}"` : ''}>${esc(ttl)}</h1>`);
   $('tlinks').hidden = !ag;
   // Each opens in the panel beside, as a tab there; lit while it's the one shown.
-  const ownOn = (w) => !!(cur && cur.own === w);
-  const own = (w, act, icon, label, title, n) => `<button class="ui-button quiet sm${ownOn(w) ? ' on' : ''}" data-act="${act}" aria-pressed="${ownOn(w)}" title="${title}">${ICONS[icon]}${label}${n ? `<span class="n">${n}</span>` : ''}</button>`;
-  if (ag) put($('tlinks'), own('memory', 'amem', 'mem', 'Memory', `What ${esc(ttl)} keeps`) + own('hooks', 'ahooks', 'bolt', 'Hooks', 'This agent’s hooks', t.hookCount) + own('made', 'afiles', 'folder', 'Files', 'What it made'));
+  const ownOn = (w) => !!(cur && cur.own === w), ttlOf = (label, title) => `${label}: ${title}`; // (narrow, only their icons show)
+  const own = (w, act, icon, label, title, n) => `<button class="ui-button quiet sm${ownOn(w) ? ' on' : ''}" data-act="${act}" aria-pressed="${ownOn(w)}" title="${ttlOf(label, title)}" aria-label="${label}">${ICONS[icon]}<span class="lb">${label}</span>${n ? `<span class="n">${n}</span>` : ''}</button>`;
+  if (ag) put($('tlinks'), own('memory', 'amem', 'mem', 'Memory', `What ${esc(ttl)} keeps`) + own('hooks', 'ahooks', 'bolt', 'Hooks', 'This agent’s hooks', t.hookCount) + own('made', 'afiles', 'folder', 'Files', 'What it made') + own('access', 'aaccess', 'shield', 'Access', 'What it may use'));
   const crewOn = t.crew && !t.crew.ended && t.crew.members && t.crew.members.length;
   $('tfaces').hidden = !crewOn;
   $('tfaces').innerHTML = crewOn ? t.crew.members.map((m) => crewWho(m.name, crewFace(m.name, m.now ? 'busy' : ''))).join('') : '';
@@ -1114,7 +1115,7 @@ function renderTask() {
     clearTimeout(T.tabT);
     if (busy && t.usedAt) T.tabT = setTimeout(() => { if (T.task) renderTask(); }, TAB_LATELY - since + 50);
     const on = cur ? cur.tab : '';
-    put($('ptabs'), pages.map((p) => `<button class="ptab ${p.tab === on ? 'on' : ''}" data-ptab="${esc(p.tab)}" title="${esc((p.title || p.name) + (p.tab === busy ? ` · ${t.agentName} is working here` : ''))}">${p.kind === 'term' ? '<span class="chip termchip">›</span>' : p.own ? `<span class="fic">${ICONS[{ memory: 'mem', hooks: 'bolt', made: 'folder' }[p.own]]}</span>` : p.kind === 'file' ? `<span class="fic">${ICONS.file}</span>` : chipOf(small(p)) /* the connection's own icon: this page can't load the site's from the web */}<span class="pn">${esc(p.name)}</span>${p.tab === busy ? '<span class="ui-caret" aria-label="The agent is working here"></span>' : ''}${p.key ? `<span class="pclose" role="button" data-pclose="${esc(p.tab)}" data-pkey="${esc(p.key)}" aria-label="Close ${esc(p.name)}" title="Close">${ICONS.x}</span>` : ''}</button>`).join(''));
+    put($('ptabs'), pages.map((p) => `<button class="ptab ${p.tab === on ? 'on' : ''}" data-ptab="${esc(p.tab)}" title="${esc((p.title || p.name) + (p.tab === busy ? ` · ${t.agentName} is working here` : ''))}">${p.kind === 'term' ? '<span class="chip termchip">›</span>' : p.own ? `<span class="fic">${ICONS[{ memory: 'mem', hooks: 'bolt', made: 'folder', access: 'shield' }[p.own]]}</span>` : p.kind === 'file' ? `<span class="fic">${ICONS.file}</span>` : chipOf(small(p)) /* the connection's own icon: this page can't load the site's from the web */}<span class="pn">${esc(p.name)}</span>${p.tab === busy ? '<span class="ui-caret" aria-label="The agent is working here"></span>' : ''}${p.key ? `<span class="pclose" role="button" data-pclose="${esc(p.tab)}" data-pkey="${esc(p.key)}" aria-label="Close ${esc(p.name)}" title="Close">${ICONS.x}</span>` : ''}</button>`).join(''));
     const eb = $('pearl');
     eb.hidden = !earlier.length; eb.classList.toggle('on', old); eb.setAttribute('aria-pressed', old);
     $('pold').hidden = !old;
@@ -1584,6 +1585,7 @@ document.addEventListener('click', async (e) => {
   else if (act === 'amem') ownOpen('memory');
   else if (act === 'afiles') ownOpen('made');
   else if (act === 'ahooks') ownOpen('hooks');
+  else if (act === 'aaccess') ownOpen('access');
   else if (act === 'playout') { const r = b.getBoundingClientRect(); call('pane-menu', { x: r.left, y: r.top, height: r.height, vw: window.innerWidth, expand: T.expand, tab: T.cur && !T.cur.away ? T.cur.tab : '' }); }
   else if (act === 'ptab') { if (T.cur && !T.cur.away) call('pane-open', T.cur.tab); }
   else if (act === 'fopen') { T.fopen = true; renderTask(); }

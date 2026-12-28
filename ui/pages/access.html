@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Access</title>
+<link rel="stylesheet" href="system.css">
+<link rel="stylesheet" href="page.css">
+<style>
+  /* What an agent may use, in the panel beside its conversation (src/access.js): a row and a switch each. */
+  html, body { height: 100%; }
+  body { background: var(--bg); }
+  .abody { padding: var(--s-4) var(--s-5) var(--s-8); }
+  .abody .ui-section { gap: 6px; }
+  .abody .ui-section + .ui-section { margin-top: var(--s-5); }
+  .ar { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px 0 12px; }
+  .ar .chip, .ar .ui-mark { width: 18px; height: 18px; border-radius: 5px; font-size: 10px; flex: none; }
+  .ar .ai { width: 18px; display: grid; place-items: center; color: var(--text-dim); flex: none; }
+  .ar .aw { flex: 1; min-width: 0; padding: 8px 0; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ar .aw small { color: var(--text-faint); font-size: var(--t-sm); margin-left: 6px; }
+  .ar .can { color: var(--text-dim); margin-right: -6px; }
+  .ar .can svg { width: 12px; height: 12px; }
+  .ar .can + .ui-switch { margin-left: 4px; }
+  .ar.off .aw { color: var(--text-faint); }
+  .ar.off .chip, .ar.off .ui-mark, .ar.off .ai { opacity: .45; }
+  .anone { color: var(--text-dim); margin: 0; }
+  .anote { color: var(--text-faint); font-size: var(--t-sm); margin: 0; }
+  body.framed .pgbar { display: none; } /* beside a conversation the panel's bar has the name */
+</style>
+</head>
+<body>
+<header class="ui-page-head pgbar"><h1 id="name">Access</h1><span class="ui-spacer"></span></header>
+<div class="abody" id="body"></div>
+<script src="ui.js"></script>
+<script src="md.js"></script>
+<script src="common.js"></script>
+<script src="access.js"></script>
+</body>
+</html>

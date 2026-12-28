@@ -640,6 +640,8 @@ button.phead:hover { background: var(--hover); }
 .tlinks { display: flex; align-items: center; gap: 2px; margin-left: var(--s-2); flex: none; }
 .tlinks .ui-button { gap: 5px; color: var(--text-dim); }
 .tlinks .ui-button svg { color: var(--text-faint); }
+.thead { container-type: inline-size; }
+@container (max-width: 560px) { .tlinks .ui-button:not(.on) { padding: 0 6px; } .tlinks .ui-button:not(.on) .lb { display: none; } }
 .tlinks .ui-button.on { background: var(--selected); color: var(--text); }
 .tlinks .n { color: var(--text-faint); font-variant-numeric: tabular-nums; margin-left: 2px; }
 /* Hooks beside the conversation: it takes the panel's place while open. */

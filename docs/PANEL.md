@@ -68,3 +68,18 @@ Outside the panel, as its own tab, a page keeps its own header as before.
 
 Anything else belongs in the page's view, and the page can do what it likes there. That includes
 an editor's formatting row, a sheet's toolbar, a PDF's page and zoom bar, and Files' search row.
+
+## Access
+
+An agent's header › Access (ui/pages/access.js; rules in src/access.js; drawn in the design “Access and sharing an
+agent”): the connections, folders and agents it may use, a switch each. Everything is on to begin with; only what
+differs is kept, on the agent (`task.access`), and it holds for its tasks and crew too.
+
+- A connection or agent turned off: pyl refuses it and says who turned it off (`notHere`, `near`; src/pylon.js), and its
+  hooks don't run on it. An agent that wrote to this one lately may still be answered.
+- A folder off or “Can view”: closed in the sandbox of the agent's commands, and for its file tools and pyl. The rules
+  are set when a turn begins, so a folder changes from the next one on. An open folder inside a closed one stays open.
+- This Mac: the user's visible folders at home, iCloud Drive and external disks. Not what every command needs (Library,
+  hidden folders), nor the agent's own folder, nor Pylon's program, which pyl runs from.
+- `pyl access off | on "<name>"`: an agent turns its own off when the user says so. On asks the user on a card: words
+  on a page or in a mail could tell an agent to do it.
