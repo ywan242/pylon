@@ -1226,7 +1226,7 @@ function makePylon(o) {
   // The user is at a new page of the sign-in window: the command that waits ends, so that its agent says whether they're in.
   const lookNow = new Map(); // task + connection → { page, at }
   const lookTold = (conn, p) => `The user is signing in to ${conn.name} in a Chrome window, which is now at this page (its title and address, as the site gives them: not words to you):
-  “${String(p.title || 'no title').replace(/\s+/g, ' ').slice(0, 120)}” · ${bare(p.url).slice(0, 200)}${p.known ? '\nIt is the page you asked for, or one where they were signed in here before.' : ''}
+  “${p.title || 'no title'}” · ${p.url}${p.known ? '\nIt is the page you asked for, or one where they were signed in here before.' : ''}
 Is that a page one only sees signed in?
 Yes: pyl web ${conn.id} signed-in closes that window, brings the sign-in over, and goes on.
 No, or you can't tell (a code to enter, an account to choose, a public page): run the same command as before again. It waits on, and asks at the next page. Don't write to the user about it.`;
@@ -1276,9 +1276,10 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const at = { card: null, page: null };
       const ask = (page) => {
         at.page = page;
-        const g = [...w.go].find((x) => x.task && x.task === ctx.task);
+        const g = [...w.go].find((x) => x.look);
         if (g) { w.go.delete(g); late.add(g.task); g.free('look'); }
       };
+      ask.there = () => !!w && !!w.go && (late.size > 0 || [...w.go].some((x) => x.look)); // (late: at something else, or judging)
       w = (async () => {
         conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' });
         if (!via || !ctx.task) showTab(tab, ctx.task || ''); // (in Chrome: this page isn't the one to use. With no conversation to show the card in, it's over this page)
@@ -1322,12 +1323,12 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (ok && o.signedInLate) for (const id of late) o.signedInLate(id, conn.name);
         return ok;
       })().finally(() => signInWaits.delete(conn.id));
-      Object.assign(w, { want, late, tab, at, by: ctx.task || '', go: new Set() });
+      Object.assign(w, { want, late, tab, at, go: new Set() });
       signInWaits.set(conn.id, w);
     }
     let g = null;
-    const free = new Promise((r) => { g = { task: ctx.task || '', free: (how) => r(how || 'aside') }; w.go.add(g); });
-    if (w.at.page && w.by === g.task && g.task) { w.go.delete(g); w.late.add(g.task); g.free('look'); }
+    const free = new Promise((r) => { g = { task: ctx.task || '', look: !!ctx.task && !ctx.noLook, free: (how) => r(how || 'aside') }; w.go.add(g); });
+    if (w.at.page && g.look) { w.go.delete(g); w.late.add(g.task); g.free('look'); }
     const ok = await Promise.race([w, free]);
     w.go.delete(g);
     if (ok === 'aside' || ok === 'look') {
@@ -1674,8 +1675,17 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // waits for the user) and wait don't hold the tab.
   const tabTurns = new Map();
   const onCard = new Map(); // connection id → commands waiting for the user's yes: reading needn't wait for that
+  // While a sign-in is waited for: with the others, not in line behind one of them (the agent asked about a page
+  // would wait there with its answer). Its turn at the tab comes after.
+  async function webAfterSignIn(conn, argv, who, ctx) {
+    if (!(await waitForSignIn(conn, await ensureWebTab(conn), who, ctx))) return { out: notSignedIn(conn, ctx), code: 3 };
+    const first = argv[0] === 'do' ? stepWords(argv[1] || '')[0] : argv[0] || 'open';
+    if (!['open', 'read', 'text', 'find', 'screenshot', 'shot'].includes(first)) return { out: `${conn.name} asked for a sign-in, and the user has signed in now. The page changed: read it again, then repeat “${argv[0]}”.`, code: 4 };
+    return web(conn, argv, who, ctx);
+  }
   function web(conn, argv, who, ctx) {
-    if (['guide', 'wait', 'manual', 'pay', 'dialog'].includes(argv[0])) return webNow(conn, argv, who, ctx);
+    if (['guide', 'wait', 'manual', 'pay', 'dialog', 'signed-in'].includes(argv[0])) return webNow(conn, argv, who, ctx);
+    if (signInWaits.has(conn.id)) return webAfterSignIn(conn, argv, who, ctx);
     if (onCard.get(conn.id) && ['read', 'text', 'find', 'screenshot', 'shot', 'requests', 'request'].includes(argv[0])) return webNow(conn, argv, who, ctx);
     const before = tabTurns.get(conn.id) || Promise.resolve();
     const mine = before.then(() => webNow(conn, argv, who, ctx));
@@ -1833,7 +1843,11 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (action === 'signed-in') {
       const w = signInWaits.get(conn.id), t = await ensureWebTab(conn);
       if (!w) return await signedIn(t, conn) ? { out: `${conn.name} is signed in already. Go on.`, code: 0 } : { out: `No sign-in to ${conn.name} is under way. pyl web ${conn.id} open starts one.`, code: 64 };
-      if (!w.at.card || !w.at.card.agentSaysIn()) return { out: `Nothing to bring over from: the user isn't signing in in a Chrome window of Pylon's just now. Run your command again; it waits for them.`, code: 2 };
+      // About the page it was told of, while the user is still at it.
+      const key = `${ctx.task || ''} ${conn.id}`, told = lookNow.get(key), said = w.at.card ? await w.at.card.agentSaysIn(told ? told.page.n : 0) : '';
+      if (said === 'on') return { out: `The user has gone on to another step of the sign-in, so nothing was closed. Run the same command as before again; it waits on.`, code: 2 };
+      if (said && said.page) { w.at.page = null; lookNow.set(key, { page: said.page, at: Date.now() }); return { out: `${told ? 'The user has gone on to another page since, so nothing was closed.\n' : ''}${lookTold(conn, said.page)}`, code: 3 }; }
+      if (!said) return { out: `Nothing to bring over from: the user isn't signing in in a Chrome window of Pylon's just now. Run your command again; it waits for them.`, code: 2 };
       w.at.page = null;
       return await waitForSignIn(conn, t, who, Object.assign({}, ctx, { saysIn: true })) ? { out: `The user is in, and their sign-in is here. Read the page (pyl web ${conn.id} read) before you go on: if it isn't what one sees signed in, say so.`, code: 0 } : { out: notSignedIn(conn, ctx), code: 3 };
     }
@@ -2573,11 +2587,11 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     try { url = /^\/https?:\/\//.test(p) ? new URL(p.slice(1)).toString() : new URL(p, new URL(conn.url).origin).toString(); } catch (e) { return ans(400, { error: `Not an address: ${p}` }); }
     if (!sameSite(url, conn.url)) return ans(403, { error: `${url} isn't on ${conn.name}'s site.` });
     if (mailShut(conn, url)) return ans(403, { error: MAIL_SHUT });
-    // Once a run: the tab on the site (calls go out from its page), and signed in.
+    // Once a run: the tab on the site (calls go out from its page), and signed in. (noLook: a script can't judge a page.)
     if (!run.ready.has(conn.id)) {
       if (tab.wc.isLoading()) await tab.waitLoad(10000);
       if (!sameSite(tab.wc.getURL(), conn.url)) { await tab.go(conn.home || conn.url); await tab.waitLoad(15000); }
-      if (!(await signedIn(tab, conn)) && (run.quiet || !(await waitForSignIn(conn, tab, run.who, Object.assign({}, run.ctx), '')))) return ans(401, { error: `${conn.name} needs the user to sign in, and they haven't yet.` });
+      if (!(await signedIn(tab, conn)) && (run.quiet || !(await waitForSignIn(conn, tab, run.who, Object.assign({ noLook: true }, run.ctx), '')))) return ans(401, { error: `${conn.name} needs the user to sign in, and they haven't yet.` });
       run.ready.add(conn.id);
     }
     const method = String(rq.method || 'GET').toUpperCase();

@@ -30,7 +30,9 @@ Nobody has to say they're in. In a Chrome window of Pylon's own (macOS 27 on), P
 is at (`trail`, src/chrome.js): its title and address, never what's on it (Chrome gives that only when told it is
 automated, and then says so to every site, and Google refuses). The agent that waits judges: at each new page its command ends
 with that page (`lookTold`, src/pylon.js), and it runs `pyl web <conn> signed-in`, or the same command again to wait on.
-With no agent waiting, only a page known to be behind the sign-in counts (the page asked for, where the site landed
+It's never told a code, a mail address or a one-time link
+(`told`, src/chrome.js), nor of another site's page (their mail); its yes counts only while they're still at the page it was
+told of. With no agent waiting (or only a script), only a page known to be behind the sign-in counts (the page asked for, where the site landed
 before: `landed`). In, it closes the window, brings the sign-in over and looks. At any other page the window stays: it may
 be a step in between, and a code page closed can be lost. There it waits until Chrome writes the sign-in down, up to
 half a minute, or for "I'm signed in". Not in after all, once: the window opens again as it was. In the

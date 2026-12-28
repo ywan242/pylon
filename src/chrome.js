@@ -193,6 +193,14 @@ async function visits(b) {
     return (r.out.trim() ? JSON.parse(r.out) : []).reverse().map((x) => ({ url: x.url, title: x.title || '', at: unix(Number(x.at)) * 1000 }));
   } catch (e) { return []; } finally { fs.rmSync(dir, { recursive: true, force: true }); } // (caught as it was being written: read again soon)
 }
+// What an agent may be told of a page someone signs in at: never a code, a mail address or a one-time link, which
+// titles and paths do hold (“482913 is your code”, /magic-login/z-8Kq…). Nor marks that would close Pylon's quote of it.
+const told = {
+  title: (t) => String(t || '').replace(/[“”„‟«»"‘’‚‛`]/g, ' ').replace(/\S+@\S+/g, '…').replace(/\d(?:[\s.-]?\d){3,}/g, '…')
+    .replace(/\b(?=\w*\d)(?=\w*[a-z])\w{5,}\b/gi, '…').replace(/\s+/g, ' ').trim().slice(0, 120),
+  url: (url) => { try { const u = new URL(url); return u.origin + u.pathname.split('/').map((x) => (secretish(x) ? '…' : x)).join('/').replace(/\/+$/, '').slice(0, 200); } catch (e) { return ''; } },
+};
+const secretish = (x) => /\d{4}|@|%40/.test(x) || x.length >= 32 || (x.length >= 8 && ((/\d/.test(x) && /[a-z]/i.test(x)) || (/[a-z]/.test(x) && /[A-Z]/.test(x))));
 // Two addresses of the same page: www. and a last slash don't count, what comes after ? and # does (/?step=code).
 const plain = (url) => { try { const u = new URL(url); return u.host.replace(/^www\./, '') + u.pathname.replace(/\/+$/, '') + u.search + u.hash; } catch (e) { return ''; } };
 const samePage = (a, b) => !!plain(a) && plain(a) === plain(b);
@@ -340,4 +348,4 @@ async function copy(b, site, ses, on) {
   return st;
 }
 
-module.exports = { pick, installed, open, reopen, trail, pagesIn, landed, samePage, fresh, settle, quiet, pidOf, done, doneAll, keepIn, mark, copy, siteOf, decrypt, BROWSERS };
+module.exports = { pick, installed, open, reopen, trail, pagesIn, landed, samePage, told, fresh, settle, quiet, pidOf, done, doneAll, keepIn, mark, copy, siteOf, decrypt, BROWSERS };
