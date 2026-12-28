@@ -44,16 +44,16 @@ function start(o) {
 
 /* ---------- Beside it ---------- */
 function watch(pid, file, args) {
-  let last = Date.now(), tick = last, gpu = 0, busy = false;
+  let last = Date.now(), tick = last, gpu = 0, busy = false, gone = false;
   let at = 0, from = 0, sample = ''; // when its graphics process was ended, since when it stood still, and where
-  const run = (cmd, a) => new Promise((r) => execFile(cmd, a, { timeout: 15000, maxBuffer: 5e7 }, (e, out) => r(String(out || ''))));
+  const run = (cmd, a) => new Promise((r) => execFile(cmd, a, { timeout: 60000, maxBuffer: 5e7 }, (e, out) => r(String(out || ''))));
   const isIt = async (p, what) => (await run('/bin/ps', ['-ww', '-o', 'command=', '-p', String(p)])).includes(what); // (a number may be another program's by now)
   const moving = () => { // it answers again
     if (!at || busy || last <= at) return;
     process.stdout.write(`${JSON.stringify({ from, at: last, did: 'it went on once its graphics process was ended', sample })}\n`);
     at = 0;
   };
-  const left = () => { if (!busy) process.exit(0); }; // Pylon has gone, however it went (busy: it's being started again)
+  const left = () => { gone = true; if (!busy) process.exit(0); }; // Pylon has gone, however it went (busy: once that's done)
   process.stdin.on('data', (d) => {
     const s = String(d).trim();
     if (s.endsWith('bye')) process.exit(0);
@@ -63,18 +63,37 @@ function watch(pid, file, args) {
 
   async function free() { // first: the graphics process
     const was = last, s = await run('/usr/bin/sample', [String(pid), '1', '-mayDie']);
-    sample = ((s.split('Call graph:')[1] || '').split(/\n {4}(?=\d+ Thread_)/)[1] || s).split('\n').map((l) => l.replace(/^[\s+!:|]+/, '').replace(/ +\[0x.*$/, '').slice(0, 160)).filter((l) => l && !/in Electron/.test(l)).slice(-40).join('\n'); // (Electron's own names there are wrong; macOS's tell)
-    if (last !== was) return; // it went on by itself meanwhile
-    // A menu or a question of the Mac's held open: that's someone using it.
-    if (/NSMenu|MenuTracking|runModal|NSAlert/.test(sample)) { last = Date.now(); return; }
+    const main = (s.split('Call graph:')[1] || '').split(/\n {4}(?=\d+ Thread_)/)[1] || s;
+    sample = main.split('\n').map((l) => l.replace(/^[\s+!:|]+/, '').replace(/ +\[0x.*$/, '').slice(0, 160)).filter((l) => l && !/in Electron/.test(l)).slice(-40).join('\n'); // (Electron's own names there are wrong; macOS's tell)
+    if (gone || last !== was) return; // it went on by itself meanwhile
+    // A menu or a question of the Mac's held open (its Keychain's too): that's for someone to answer.
+    if (/NSMenu|MenuTracking|runModal|NSAlert|SecItem|SecKeychain/.test(main)) { last = Date.now(); return; }
     from = was; at = Date.now();
-    if (gpu && await isIt(gpu, '--type=gpu-process')) try { process.kill(gpu, 'SIGKILL'); } catch (e) { /* gone */ }
+    if (gpu && await isIt(gpu, '--type=gpu-process') && !gone) try { process.kill(gpu, 'SIGKILL'); } catch (e) { /* gone */ }
+  }
+  // All it started, and what those started: held still first, so none starts another meanwhile. Left alone, an agent
+  // goes on without Pylon, beside the one that takes up its work after the start, and does things twice.
+  async function under() {
+    const all = new Set();
+    for (let i = 0, more = true; more && i < 10; i++) {
+      more = false;
+      const l = (await run('/bin/ps', ['-axo', 'pid=,ppid='])).split('\n').map((x) => x.trim().split(/\s+/).map(Number));
+      for (let found = true; found;) {
+        found = false;
+        for (const [p, up] of l) if (p > 1 && p !== process.pid && up !== process.pid && !all.has(p) && (up === pid || all.has(up))) { all.add(p); found = more = true; try { process.kill(p, 'SIGSTOP'); } catch (e) { /* gone */ } }
+      }
+    }
+    return [...all];
   }
   async function again() { // then: all of it
-    if (last > at || !await isIt(pid, args[0])) return;
+    if (last > at) return;
+    if (gone || !await isIt(pid, args[0])) process.exit(0);
+    const kids = await under();
+    if (gone || last > at) { for (const p of kids) try { process.kill(p, 'SIGCONT'); } catch (e) { /* gone */ } return; } // it went on after all
     fs.writeFileSync(file, JSON.stringify({ from, at: Date.now(), did: 'ending its graphics process didn’t help, so it was started again', sample }));
-    process.kill(pid, 'SIGKILL');
-    await new Promise((r) => setTimeout(r, 2000));
+    for (const p of [pid].concat(kids)) try { process.kill(p, 'SIGKILL'); } catch (e) { /* gone */ }
+    // Only once it's really gone: the new one would find the old one's lock, and quit.
+    do await new Promise((r) => setTimeout(r, 1000)); while (await isIt(pid, args[0]));
     const env = Object.assign({}, process.env);
     delete env.ELECTRON_RUN_AS_NODE;
     if (!env.PYLON_TEST_COPY) spawn(args[0], args.slice(1), { env, detached: true, stdio: 'ignore' }).unref(); // (a test copy only ends: who started it wouldn't know the new one)
@@ -88,7 +107,7 @@ function watch(pid, file, args) {
     if (gap > BEAT * 3) { last = Math.max(last, now); return; } // the Mac slept: Pylon gets its time anew
     if (now - (at || last) < (at ? AGAIN : STILL)) return;
     busy = true;
-    try { await (at ? again() : free()); } catch (e) { /* the next round */ } finally { busy = false; moving(); }
+    try { await (at ? again() : free()); } catch (e) { /* the next round */ } finally { busy = false; if (gone) process.exit(0); moving(); }
   }, BEAT);
 }
 
