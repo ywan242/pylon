@@ -11910,7 +11910,7 @@ async function start() {
     changed: (c) => sendPages('hooks', c.id),
   });
   watches.start();
-  updater = UPD.setUp({ prompt, changed: () => pushState() });
+  updater = UPD.setUp({ prompt, changed: () => pushState(), loginEnv: () => loginEnv() });
   // Setup (Settings › Tools and the agents' Install): a tool installed changes what agents find.
   let agentsWere = '';
   setTimeout(() => { updateAgents(); setInterval(updateAgents, 3600 * 1000); }, 60 * 1000);

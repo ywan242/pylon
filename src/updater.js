@@ -57,7 +57,7 @@ function teamOf(bundle, whole) {
   });
 }
 
-function setUp({ prompt, feed, changed }) {
+function setUp({ prompt, feed, changed, loginEnv }) { // loginEnv: the user's shell's, for npm: opened from the Dock, Pylon doesn't have its PATH
   const bundle = path.resolve(process.execPath, '..', '..', '..'); // …/Pylon.app
   let installed = false;
   try { installed = /\.app$/.test(bundle) && !fs.lstatSync(path.join(process.resourcesPath, 'app')).isSymbolicLink(); } catch (e) { /* not an app */ }
@@ -97,9 +97,11 @@ function setUp({ prompt, feed, changed }) {
   // A Pylon run from a checkout: the newest code is a git pull away (and npm install, when the
   // packages changed); then it reopens on it. The first click only looks (git fetch): the code under a
   // running Pylon changes just before it closes, not while it waits.
+  let needNpm = false; // (kept: one that failed is run again at the next click)
   async function fromSource() {
+    const own = await Promise.resolve(loginEnv ? loginEnv() : null).catch(() => null) || {};
     const { execFile } = require('child_process');
-    const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { cwd: dir, timeout: 5 * 60 * 1000, env: Object.assign({}, process.env, { PATH: [process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].join(':') }) },
+    const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { cwd: dir, timeout: 5 * 60 * 1000, env: Object.assign({}, process.env, { PATH: [own.PATH, process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].join(':') }) },
       (err, out, errOut) => resolve({ ok: !err, out: String(out || ''), err: String(errOut || err && err.message || '') })));
     let dir = '';
     try { dir = fs.realpathSync(app.getAppPath()); } catch (e) { return { ok: false, message: 'Couldn’t find Pylon’s folder.' }; }
@@ -119,10 +121,13 @@ function setUp({ prompt, feed, changed }) {
       const pull = await run('git', ['pull', '--ff-only']);
       if (!pull.ok) return { ok: false, message: 'Couldn’t update: ' + (pull.err.trim().split('\n').pop() || 'git pull failed') };
       const after = (await run('git', ['rev-parse', 'HEAD'])).out.trim();
-      const changedPkgs = before !== after && (await run('git', ['diff', '--name-only', before, after])).out.split('\n').some((f) => /^package(-lock)?\.json$/.test(f));
-      if (changedPkgs) {
+      // What it's made with changed, not only its version.
+      const madeWith = (text) => { try { const x = JSON.parse(text); return JSON.stringify([x.dependencies, x.devDependencies, x.optionalDependencies]); } catch (e) { return text; } };
+      if (before !== after && madeWith((await run('git', ['show', `${before}:package.json`])).out) !== madeWith((await run('git', ['show', `${after}:package.json`])).out)) needNpm = true;
+      if (needNpm) {
         const npm = await run('npm', ['install', '--no-audit', '--no-fund']);
         if (!npm.ok) return { ok: false, message: 'Updated the code, but npm install failed: ' + npm.err.trim().split('\n').pop() };
+        needNpm = false;
       }
       app.relaunch();
       app.quit();
