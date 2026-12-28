@@ -22,7 +22,7 @@ const PROGRAMS = /^\/(usr|opt|bin|sbin|etc|nix|System|Library|Applications|priva
 function places(home, disks) {
   let l = [];
   const own = KEEP.real(home), names = /^(\..*|Library|Applications|Pylon)$/;
-  const theirs = (p) => { const to = KEEP.real(p); return under(to, own) ? !names.test(path.relative(own, to).split(path.sep)[0]) : to !== own && !PROGRAMS.test(to); };
+  const theirs = (p) => { const to = KEEP.real(p); return under(to, own) ? !names.test(path.relative(own, to).split(path.sep)[0]) : to !== own && !under(own, to) && !PROGRAMS.test(to); };
   try { l = kids(home).filter((p) => !names.test(path.basename(p)) && theirs(p)); } catch (e) { l = ['Desktop', 'Documents', 'Downloads', 'Movies', 'Music', 'Pictures'].map((n) => path.join(home, n)); }
   return l.concat(['Mobile Documents', 'CloudStorage'].map((n) => path.join(home, 'Library', n)).filter((p) => fs.existsSync(p)), disks || []);
 }
