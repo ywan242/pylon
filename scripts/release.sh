@@ -60,7 +60,7 @@ if [[ -n $DEVID ]]; then
   ditto -c -k --keepParent dist/Pylon.app "$STAGE/Pylon.zip"
   notarize "$STAGE/Pylon.zip"
   xcrun stapler staple dist/Pylon.app
-  # The download for people: a disk image with the app and Applications to drag it to.
+  # The download for people: a disk image with the app; a double-click there installs it.
   # Its window says what to do (assets/dmg). dmgbuild lays it out without the Finder, so nothing opens while it works.
   python3 -m venv "$STAGE/py" && "$STAGE/py/bin/pip" install -q --disable-pip-version-check dmgbuild==2.0.0
   "$STAGE/py/bin/dmgbuild" -s assets/dmg/settings.py -D here="$ROOT/assets/dmg" -D app="$ROOT/dist/Pylon.app" Pylon dist/Pylon.dmg >/dev/null
