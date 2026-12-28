@@ -4842,6 +4842,24 @@ function agentProject(id, pid) {
   pushState();
   return true;
 }
+// The same for pyl agents project. Onto a project with a lead it goes under that one, as one made for it does
+// (AGENTS_API.create). One at work (itself, often: it asks in its own turn) moves once its turn is over: moveTo.
+const projectLead = (p) => agentsLive().filter((t) => !t.parent && t.project === p.id).sort((a, b) => a.created - b.created)[0] || null;
+const moveBusy = (t) => [t].concat(agentTeam(t.id)).find((x) => !x.archived && isBusy(x)) || null;
+function projectPut(t, p) {
+  conns.updateTask(t.id, { moveTo: null });
+  const lead = p && projectLead(p);
+  return lead && lead.id !== t.id ? agentUnder(t.id, lead.id) : agentProject(t.id, p ? p.id : '');
+}
+// As a turn ends: those that waited for it, or for one in their team.
+function movesDue() {
+  for (const t of agentsLive().filter((x) => x.moveTo)) {
+    if (moveBusy(t)) continue;
+    const p = t.moveTo.project ? projects().get(t.moveTo.project) : null;
+    if (t.moveTo.project && (!p || p.archived || p.ws !== wsOfTask(t))) { conns.updateTask(t.id, { moveTo: null }); continue; } // (gone meanwhile)
+    try { projectPut(t, p); } catch (e) { console.error('Moving', t.name, e.message); }
+  }
+}
 // Off the list with its agents; nothing is deleted, and Settings › Archived brings it back with them.
 function projectArchive(id) {
   const p = projects().get(String(id));
@@ -5042,7 +5060,7 @@ const AGENTS = {
     let up = parent ? conns.task(parent) : null, p = null;
     if (project && !up) { p = projects().named(project, ws ? (wsByName(ws) || {}).id : wsFor(ctx)); if (!p) return { out: `No project “${project}” here. pyl projects lists them.`, code: 64 }; }
     // A project's agents are one team: the first on it leads, those made after are under it. (The user moves them as they like.)
-    const lead = p && agentsLive().filter((t) => !t.parent && t.project === p.id).sort((a, b) => a.created - b.created)[0];
+    const lead = p && projectLead(p);
     if (lead) { up = lead; p = null; }
     const w = ws ? wsByName(ws) : workspaces.of(up ? up.ws : wsFor(ctx));
     if (!w) return { out: `No workspace “${ws}”. Workspaces: ${workspaces.list().map((x) => x.name).join(', ')}.`, code: 64 };
@@ -5095,6 +5113,25 @@ const AGENTS = {
     }
     try { if (!agentUnder(t.id, up.id)) return { out: 'Nothing changed.', code: 1 }; } catch (e) { return { out: e.message, code: 1 }; }
     return { out: `${t.name} is under ${up.name} now, which gives it its jobs.`, code: 0 };
+  },
+  // Onto a project of its workspace, with those under it, or (name: '') off the one it's on.
+  project(t, name) {
+    if (t.assistant) return { out: `${t.name} is there for every workspace, so it stays on its own.`, code: 64 };
+    const p = name ? projects().named(name, wsOfTask(t)) : null, was = projectOf(t);
+    if (name && !p) return { out: `No project “${name}” in ${workspaces.of(wsOfTask(t)).name}, where ${t.name} is. pyl projects lists them; pyl projects new "<name>" makes one.`, code: 64 };
+    if (was === p) { // (also takes back a move that still waits)
+      if (t.moveTo) conns.updateTask(t.id, { moveTo: null });
+      return { out: p ? `${t.name} is on ${p.name} already.` : `${t.name} isn’t on a project.`, code: 0 };
+    }
+    const team = agentTeam(t.id).filter((x) => !x.archived).length, all = `${t.name}${team ? `, with the ${team === 1 ? 'agent' : team + ' agents'} under it,` : ''}`;
+    const busy = moveBusy(t);
+    if (busy) {
+      conns.updateTask(t.id, { moveTo: { project: p ? p.id : '' } });
+      return { out: `${all} goes ${p ? `onto the project ${p.name}` : `off the project ${was.name}`} by itself once ${busy.name}’s turn is over: what it may read changes with it. Nothing more to do.`, code: 0 };
+    }
+    try { if (!projectPut(t, p)) return { out: 'Nothing changed.', code: 1 }; } catch (e) { return { out: e.message, code: 1 }; }
+    const up = conns.task(t.id).parent && conns.task(conns.task(t.id).parent);
+    return { out: p ? `${all} is on the project ${p.name} now${up ? `, under ${up.name}, which leads it` : ', and leads it'}.` : `${all} is off the project ${was.name} now, on its own.`, code: 0 };
   },
   async archive(t, who, ctx) {
     const all = [t].concat(agentTeam(t.id).filter((x) => !x.archived));
@@ -7264,10 +7301,10 @@ function wireTask(id, r) {
       // Its plan, with steps still open: stopped, not spinning, until the agent takes it up again (told once).
       if (now && !sendNowAt.has(id) && !now.planTold && (now.plan || []).some((x) => x.state !== 'done')) conns.updateTask(id, { planLeft: true });
       // On a project: what it changed in Code is a version.
-      { const p = now && now.kind === 'agent' && projectOf(now); if (p) copySave(p, now).catch((e) => {
+      { const p = now && now.kind === 'agent' && projectOf(now); (p ? copySave(p, now) : Promise.resolve()).catch((e) => {
         console.error('A version of', p.name, e.message);
         projects().failed(p.id, id, `${taskName(now)}’s couldn’t be put in: ${e.message.replace(/^(fatal|error): |\.$/g, '')}. Its next turn tries again.`, `What you changed in your last turn couldn't be put in Code (${e.message}). It's in your copy: save it again.`);
-      }); }
+      }).then(movesDue); } // (its work is in the old project's Code first)
       // What its memory says now, it wrote or saw this turn: not told it again as a change.
       if (now) sysSeen(now);
       // Under its answer: the files it picked to show (pyl show). None picked: only how many it saved.

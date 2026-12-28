@@ -795,6 +795,9 @@ any other, in any workspace.
                                              On a project, the first agent leads; the next ones made for
                                              it with --project go under that one, as its team
   pyl agents under <agent> <lead>|none       put one that's there under another (none: on its own)
+  pyl agents project <agent> <project>|none  put one that's there on a project, with those under it (under the
+                                             project's lead, when it has one), or take it off. One at work, you
+                                             too, moves once its turn is over
   pyl agents archive <agent>                 take an agent (and those under it) off the list; the user
                                              approves (not for one you made
                                              under yourself). Nothing is deleted: its conversation, memory and
@@ -3463,6 +3466,14 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const far = [t, up].find((x) => x && !near(me, x));
       if (far) return { out: `${far.name} works for ${(conns.task(far.parent) || far).name}: that’s for ${(conns.task(far.parent) || far).name}, or the user, to do.`, code: 77 };
       return o.agents.under(t, up);
+    }
+    if (sub === 'project') {
+      if (ctx.crew) return { out: CREW_NO, code: 3 };
+      if (!argv[1] || !argv[2]) return { out: 'Say which agent, and the project: pyl agents project "<agent>" "<project>" (none: off the one it\'s on)', code: 64 };
+      const t = agentBy(argv[1]);
+      if (!t) return { out: `No agent “${argv[1]}”. pyl agents lists them.`, code: 64 };
+      if (!near(me, t)) return { out: `${t.name} works for ${(conns.task(t.parent) || t).name}: that’s for ${(conns.task(t.parent) || t).name}, or the user, to do.`, code: 77 };
+      return o.agents.project(t, /^(none|--none)$/i.test(argv[2]) ? '' : argv[2]);
     }
     if (sub === 'archive' || sub === 'restore') {
       if (ctx.crew) return { out: CREW_NO, code: 3 };
