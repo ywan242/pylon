@@ -4915,9 +4915,11 @@ const AGENTS = {
     name = String(name).replace(/[\u0000-\u001f/\\:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
     if (!name) return { out: 'Give the agent a name.', code: 64 };
     if (agentsLive().some((t) => t.name.toLowerCase() === name.toLowerCase())) return { out: `There is an agent “${name}” already. pyl agents lists them; pick another name.`, code: 64 };
-    const up = parent ? conns.task(parent) : null;
-    let p = null;
+    let up = parent ? conns.task(parent) : null, p = null;
     if (project && !up) { p = projects().named(project, ws ? (wsByName(ws) || {}).id : wsFor(ctx)); if (!p) return { out: `No project “${project}” here. pyl projects lists them.`, code: 64 }; }
+    // A project's agents are one team: the first on it leads, those made after are under it. (The user moves them as they like.)
+    const lead = p && agentsLive().filter((t) => !t.parent && t.project === p.id).sort((a, b) => a.created - b.created)[0];
+    if (lead) { up = lead; p = null; }
     const w = ws ? wsByName(ws) : workspaces.of(up ? up.ws : wsFor(ctx));
     if (!w) return { out: `No workspace “${ws}”. Workspaces: ${workspaces.list().map((x) => x.name).join(', ')}.`, code: 64 };
     // Under an agent, it's where that one is: its project and files come with it.
@@ -4953,6 +4955,14 @@ const AGENTS = {
     const lost = why.length ? ` ${sent[0].length ? 'The files went with it, the rest of what you attached didn\'t' : 'What you attached didn\'t go with it'} (${why.join(' ').replace(/[.\s]+$/, '')}): send that with pyl agents message "${name}" "…" --attach …` : '';
     if (mine) return { out: `${made} It’s at work on what you handed over, and its answer comes back to you as a message.${lost}`, code: 0 };
     return { out: `${made} It has your handover, and says hello to the user in its own conversation; nothing comes back to you.${lost} ${job}`, code: 0 };
+  },
+  // Under another agent of its workspace, or (up: null) on its own.
+  under(t, up) {
+    if (up && up.id === t.id) return { out: 'An agent can’t be under itself.', code: 64 };
+    if (up && wsOfTask(up) !== wsOfTask(t)) return { out: `${t.name} and ${up.name} are in different workspaces. The user can move one: right-click it in the left panel.`, code: 64 };
+    if (up && agentTeam(t.id).includes(up)) return { out: `${up.name} is in ${t.name}’s own team. Take it out first: pyl agents under "${up.name}" none`, code: 64 };
+    try { if (!(up ? agentUnder(t.id, up.id) : agentUnder(t.id, ''))) return { out: 'Nothing changed.', code: 1 }; } catch (e) { return { out: e.message, code: 1 }; }
+    return { out: up ? `${t.name} is under ${up.name} now, which gives it its jobs.` : `${t.name} is on its own now.`, code: 0 };
   },
   async archive(t, who, ctx) {
     const all = [t].concat(agentTeam(t.id).filter((x) => !x.archived));
@@ -5014,7 +5024,7 @@ const PROJECT_API = {
     if (!w) return { out: `No workspace “${ws}”. Workspaces: ${workspaces.list().map((x) => x.name).join(', ')}.`, code: 64 };
     let n = '';
     try { n = projects().fresh(name, w.id); } catch (e) { return { out: e.message, code: 64 }; }
-    try { const p = projectNew(w.id, n); return { out: `Made the project “${p.name}” in ${w.name}. An agent for it: pyl agents new "<name>"${ws ? ` --in "${w.name}"` : ''} --project "${p.name}" --about "…" --handover "…"`, code: 0 }; } catch (e) { return { out: e.message, code: 1 }; }
+    try { const p = projectNew(w.id, n); return { out: `Made the project “${p.name}” in ${w.name}. An agent for it: pyl agents new "<name>"${ws ? ` --in "${w.name}"` : ''} --project "${p.name}" --about "…" --handover "…". The first one leads; those you make after it are its team.`, code: 0 }; } catch (e) { return { out: e.message, code: 1 }; }
   },
 };
 const taskRunners = new Map(); // task id → runner

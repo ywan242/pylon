@@ -788,6 +788,9 @@ any other, in any workspace.
                                              it to a file with your Write tool, not in the
                                              shell (a command with it in can be refused), and
                                              give --handover-file <path> instead
+                                             On a project, the first agent leads; the next ones made for
+                                             it with --project go under that one, as its team
+  pyl agents under <agent> <lead>|none       put one that's there under another (none: on its own)
   pyl agents archive <agent>                 take an agent (and those under it) off the list; the user
                                              approves (not for one you made
                                              under yourself). Nothing is deleted: its conversation, memory and
@@ -3319,7 +3322,7 @@ function makePylon(o) {
   // workspace, maybe under another agent. An agent reaches its peers (on its own: every other agent on
   // its own, in any workspace; in a team: the others in it), its lead and its own team. Another agent's
   // team is reached through that agent, which leads it (mayWrite).
-  const AGENTS_USAGE = 'pyl agents [list] | message <agent> "<text>" [--attach "<name>"|<path>] | new "<name>" --about "<what it\'s for>" --handover "<what it should know>" [--in <workspace>] [--under <agent> | --project <project>] [--attach "<name>"|<path>] | archive <agent> | restore <agent>';
+  const AGENTS_USAGE = 'pyl agents [list] | message <agent> "<text>" [--attach "<name>"|<path>] | new "<name>" --about "<what it\'s for>" --handover "<what it should know>" [--in <workspace>] [--under <agent> | --project <project>] [--attach "<name>"|<path>] | under <agent> <lead>|none | archive <agent> | restore <agent>';
   // pyl reads a message's files itself; one that left --file in the words is older than that.
   const OLD_PYL = 'Nothing was sent: this pyl can’t send files (it’s older than this Pylon). Use the pyl of this Pylon, or send the message without --file and --attach.';
   const withFiles = (ctx, got) => {
@@ -3404,6 +3407,15 @@ function makePylon(o) {
         return { out: `No agent was made yet: hand over what you know, as “${name}” begins knowing only that. Run it again with --handover "<text>": a first line that says what it's about, then what the user asked for, in their own words; what you found (connections and what each can do, files, limits); what's decided; what's still open. A long one: write it to a file with your Write tool (not in the shell: a command with it in can be refused), then --handover-file handover.md. --attach sends a design, note, sheet or file with it.`, code: 64 };
       }
       return o.agents.create({ name, about, ws: inWs || '', parent: up ? up.id : '', project: project || '', handover }, who, ctx);
+    }
+    if (sub === 'under') {
+      if (ctx.crew) return { out: CREW_NO, code: 3 };
+      const t = agentBy(argv[1]), alone = /^(none|--none)$/i.test(argv[2] || ''), up = alone ? null : agentBy(argv[2]);
+      if (!argv[1] || !argv[2]) return { out: 'Say which agent, and whom it goes under: pyl agents under "<agent>" "<lead>" (none: on its own)', code: 64 };
+      if (!t || (!up && !alone)) return { out: `No agent “${t ? argv[2] : argv[1]}”. pyl agents lists them.`, code: 64 };
+      const far = [t, up].find((x) => x && !near(me, x));
+      if (far) return { out: `${far.name} works for ${(conns.task(far.parent) || far).name}: that’s for ${(conns.task(far.parent) || far).name}, or the user, to do.`, code: 77 };
+      return o.agents.under(t, up);
     }
     if (sub === 'archive' || sub === 'restore') {
       if (ctx.crew) return { out: CREW_NO, code: 3 };
