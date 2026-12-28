@@ -83,7 +83,7 @@ document.addEventListener('click', (e) => {
   if (b.dataset.npic) { askLarge(b); return; }
   const { id, q } = askOf(b.closest('.ask')), here = typeof T !== 'undefined' ? T.id : '';
   (b.dataset.nfile ? window.browser.invoke('attach-open', { id: here, path: b.dataset.nfile, alone: !here }) : window.browser.invoke('thing-open', { id, q, key: b.dataset.nthing, beside: here }))
-    .then((r) => { if (here && r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; } if (here) reload(); })
+    .then((r) => { if (here && r && r.tab) { paneShow(r.tab); } if (here) reload(); })
     .catch((err) => toast(String((err && err.message) || err).replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '')));
 });
 // c: one card; o.from: whose it is, in front of its words (in a message); o.said: what came of it.

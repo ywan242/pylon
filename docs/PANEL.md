@@ -15,6 +15,23 @@ same for every kind of page. A page only owns what is under it.
 └──────────────────────────────────────────────────────────────┘
 ```
 
+## When it's open, and which tabs
+
+Drawn in the design “The panel beside a conversation”. taskPages, paneHands and beside (src/main.js) decide; the
+page (ui/pages/task.js, paneFit to handsDown) draws.
+
+- It opens for the user's click (a card, a chip, Memory, the button), and for a page they have something to do on
+  now (a sign-in, marked steps, a payment, driving a page): `hands`. After that it shuts, if it was shut. Shut by
+  the user while the page waits, it doesn't open for that again.
+- It never opens because an agent used or made something. That puts a blue dot on the button (`fresh`), which then
+  opens it. An orange dot: a page needs them and the panel is shut.
+- Open or shut is kept with the conversation (`task.panel`), also after a restart.
+- Tabs: what the user opened, and what the agent worked with since their last message; for a day after either. The
+  one on screen stays. No more than fit at 120px: the ones used longest ago stand under Earlier.
+- Earlier: all else the conversation used, and tabs that were closed. A list in the panel (a website lies over the
+  page, so a menu would be behind it). No page is opened for it until it's clicked.
+- Under 720px it covers the conversation, and never opens by itself.
+
 ## The bar
 
 It has three parts, always in this order:

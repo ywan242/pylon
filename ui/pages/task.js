@@ -7,7 +7,7 @@ const T = {
   member: null, // the crew member whose view is open (its name), or null for the task
   id: params.get('id'), task: null, ready: null,
   recent: [], start: null, expanded: new Set(), groups: new Set(), cmds: new Set(), shots: {}, opt: 0, saidNo: false,
-  pane: { open: null, pick: '', sent: '' }, built: '', expand: false, fopen: true, fneeds: false,
+  pane: { open: null, pick: '', sent: '', earlier: false, find: '', mine: '', hands: null }, built: '', expand: false, fopen: true, fneeds: false,
   msgs: new Set(), allCards: new Set(), cards: {}, // messages from agents: the open ones, those with all their cards out, and the cards' pictures
   doing: { open: false, on: new Set(), cmds: new Set(), got: {} }, // what runs now, opened (doingRow)
   openChanges: new Set(), att: [], attWait: 0, thumbs: {}, // files for the message being written, and their thumbnails
@@ -377,7 +377,7 @@ async function openThing(b) {
   if (back && !(await ui.confirm('Bring it back?', `“${b.title}” is archived. It goes back where it was, and opens.`, 'Bring back'))) return;
   try {
     const r = await call('thing-open', { id: T.id, key: b.dataset.thing, restore: back });
-    if (r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; }
+    if (r && r.tab) { paneShow(r.tab); }
   } catch (e) { toast(e.message); }
   reload();
 }
@@ -445,12 +445,15 @@ function buildTask() {
     <button class="ui-button ui-icon-button ptoggle" id="ptoggle" data-act="show" aria-label="Show the panel" hidden>${ICONS.split}</button>
     <div class="resizer" id="resizer" role="separator" aria-orientation="vertical" aria-label="Resize the panel"></div>
     <div class="pane" id="pane">
-      <div class="ptop"><div class="ptablist" id="ptabs"></div><span class="dragfill"></span><button class="ui-button ui-icon-button" id="playout" data-act="playout" aria-haspopup="menu" aria-label="Panel layout">${ICONS.expand}</button></div>
+      <div class="ptop"><div class="ptablist" id="ptabs"></div><button class="ptab pearl" id="pearl" data-act="earlier" title="Earlier in this conversation" hidden>${ICONS.clock}<span class="pn">Earlier</span></button><span class="dragfill"></span><button class="ui-button ui-icon-button" id="playout" data-act="playout" aria-haspopup="menu" aria-label="Panel layout">${ICONS.expand}</button></div>
       <div class="paddr"><div class="pbar" id="pbar"></div></div>
-      <div class="pbody" id="pbody"><div class="paway" id="paway" hidden></div></div>
+      <div class="pbody" id="pbody"><div class="pold" id="pold" hidden><label class="ui-search" id="poldfind">${BAR_ICONS.search}<input class="ui-field" placeholder="Search" aria-label="Search what was used earlier" autocomplete="off" spellcheck="false"></label><div id="poldlist"></div></div><div class="paway" id="paway" hidden></div></div>
     </div>
   </div>`;
   new ResizeObserver(sendPane).observe($('pbody'));
+  let fits = 0; // more or less room: more or fewer tabs
+  new ResizeObserver(() => { const n = paneRoom(); if (n !== fits) { fits = n; if (T.pane.open && T.task) renderTask(); } }).observe($('ptabs').parentElement);
+  $('poldfind').querySelector('input').addEventListener('input', (e) => { T.pane.find = e.target.value; renderTask(); });
   // The divider: drag it to give the conversation or the panel more room (kept for next time);
   // double-click puts it back. The page in the panel is hidden while it moves, and shown after.
   const tp = $('main').querySelector('.tp'), rz = $('resizer');
@@ -1052,12 +1055,17 @@ function renderTask() {
   // The panel beside it: everything the task works with, as tabs (its websites, notes, a terminal,
   // the file open). The task's files are in the conversation, not here. One button shows or hides
   // it. It shows the tab picked, else the one the agent used last.
-  const pages = t.pages || [];
-  if (T.pane.open === null) T.pane.open = t.paneOpen === null || t.paneOpen === undefined ? true : !!t.paneOpen;
+  // (docs/PANEL.md: it opens for the user's click, or a page they have something to do on.)
+  if (T.pane.open === null) T.pane.open = t.paneOpen === null || t.paneOpen === undefined ? !!(t.panel && t.panel.open) : !!t.paneOpen;
+  if (t.hands) handsUp(t.hands.id, t.hands.tab);
+  else if (T.pane.hands) handsDown();
+  const { pages, earlier } = paneFit(t);
   const valid = (id) => pages.some((p) => p.tab === id);
-  const want = valid(T.pane.pick) ? T.pane.pick : valid(t.paneTab) ? t.paneTab : t.focus;
-  const paneOpen = T.pane.open && pages.length > 0;
-  const cur = !paneOpen ? null : pages.find((p) => p.tab === want) || pages[pages.length - 1] || null;
+  const last = t.panel && pages.find((p) => p.key === t.panel.key);
+  const want = valid(T.pane.pick) ? T.pane.pick : valid(t.paneTab) ? t.paneTab : last ? last.tab : t.focus;
+  const paneOpen = T.pane.open && pages.length + earlier.length > 0;
+  const old = paneOpen && (T.pane.earlier || !pages.length) && earlier.length > 0; // Earlier's list is what's shown
+  const cur = !paneOpen || old ? null : pages.find((p) => p.tab === want) || pages[pages.length - 1] || null;
   // Opening and closing slide; the page itself (a view laid over the panel) shows once it's there.
   const tp = $('main').querySelector('.tp');
   if (tp.classList.contains('open') !== paneOpen) {
@@ -1081,13 +1089,16 @@ function renderTask() {
   $('tfaces').innerHTML = crewOn ? t.crew.members.map((m) => crewWho(m.name, crewFace(m.name, m.now ? 'busy' : ''))).join('') : '';
   const member = T.member && t.crew && (t.crew.members || []).find((m) => m.name === T.member);
   if (T.member && !member) T.member = null;
-  const toggle = pages.length ? `<button class="ui-button ui-icon-button" data-act="${paneOpen ? 'hide' : 'show'}" aria-label="${paneOpen ? 'Hide the panel' : 'Show the panel'}">${ICONS.split}</button>` : '';
+  const toggle = pages.length || earlier.length ? `<button class="ui-button ui-icon-button" data-act="${paneOpen ? 'hide' : 'show'}" aria-label="${paneOpen ? 'Hide the panel' : 'Show the panel'}">${ICONS.split}</button>` : '';
   // The switch: always in the same place, at the top right.
   const tg = $('ptoggle');
   tg.hidden = !toggle;
   tg.dataset.act = paneOpen ? 'hide' : 'show';
   tg.setAttribute('aria-label', paneOpen ? 'Hide the panel' : 'Show the panel');
   tg.classList.toggle('on', paneOpen);
+  const dot = paneOpen ? '' : t.hands ? 'hands' : t.fresh ? 'new' : '';
+  if (dot) tg.setAttribute('aria-label', dot === 'hands' ? 'Show the page that needs you' : 'Show what’s new');
+  put(tg, ICONS.split + (dot ? `<span class="pdot ${dot}"></span>` : ''));
   // The panel's layout button, in its own bar: Expand, Open in new window, Open as a tab.
   const lb = $('playout');
   if (lb.dataset.x !== String(T.expand)) { lb.dataset.x = String(T.expand); lb.innerHTML = T.expand ? ICONS.shrink : ICONS.expand; lb.classList.toggle('on', T.expand); }
@@ -1104,6 +1115,10 @@ function renderTask() {
     if (busy && t.usedAt) T.tabT = setTimeout(() => { if (T.task) renderTask(); }, TAB_LATELY - since + 50);
     const on = cur ? cur.tab : '';
     put($('ptabs'), pages.map((p) => `<button class="ptab ${p.tab === on ? 'on' : ''}" data-ptab="${esc(p.tab)}" title="${esc((p.title || p.name) + (p.tab === busy ? ` · ${t.agentName} is working here` : ''))}">${p.kind === 'term' ? '<span class="chip termchip">›</span>' : p.own ? `<span class="fic">${ICONS[{ memory: 'mem', hooks: 'bolt', made: 'folder' }[p.own]]}</span>` : p.kind === 'file' ? `<span class="fic">${ICONS.file}</span>` : chipOf(small(p)) /* the connection's own icon: this page can't load the site's from the web */}<span class="pn">${esc(p.name)}</span>${p.tab === busy ? '<span class="ui-caret" aria-label="The agent is working here"></span>' : ''}${p.key ? `<span class="pclose" role="button" data-pclose="${esc(p.tab)}" data-pkey="${esc(p.key)}" aria-label="Close ${esc(p.name)}" title="Close">${ICONS.x}</span>` : ''}</button>`).join(''));
+    const eb = $('pearl');
+    eb.hidden = !earlier.length; eb.classList.toggle('on', old); eb.setAttribute('aria-pressed', old);
+    $('pold').hidden = !old;
+    if (old) { $('poldfind').hidden = earlier.length < 10; oldList(earlier); }
     { const on = $('ptabs').querySelector('.ptab.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } // the one in front stays in view
   }
 
@@ -1168,8 +1183,8 @@ function renderTask() {
   // The bar under the tabs: one for every page beside the task (docs/PANEL.md). A website's is its
   // address; any other page says what goes in it (Frame.set in common.js); this task's own files list
   // is named here. Pages don't draw a header of their own in here.
-  put($('pbar'), paneOpen ? barHtml(cur) : '');
-  $('pbar').hidden = !paneOpen;
+  put($('pbar'), cur ? barHtml(cur) : '');
+  $('pbar').hidden = !cur;
   T.cur = cur;
   if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; glide(T.stick || !T.drawnOnce || !grew ? 0 : scroller.scrollHeight - tall); T.stick = false; T.atEnd = true; }
   T.drawnOnce = true;
@@ -1258,10 +1273,78 @@ function barHtml(cur) {
 // Where the page beside it goes, in this page's own coordinates.
 /* ---------- An agent's memory, hooks and files, in the panel beside ---------- */
 // Shown already: picked there. Else Pylon opens it beside (agent-open), and it comes as a tab.
+function paneShow(tab) {
+  T.pane.pick = T.pane.mine = tab; T.pane.open = true; T.pane.earlier = false; T.pane.hands = null;
+}
+// The user opened or shut it: so it stays for this conversation. (Shut while a page needs them: it doesn't open for that again.)
+function paneKeep(tab, seen) {
+  const t = T.task, p = t && (t.pages || []).find((x) => x.tab === (tab || (T.cur && T.cur.tab)));
+  if (!t) return;
+  const no = !T.pane.open && t.hands ? t.hands.id : '', F = t.fresh;
+  t.panel = Object.assign({}, t.panel, { open: T.pane.open, no }, p ? { key: p.key } : {});
+  if (F && (seen || (p && p.key === F.key))) { t.fresh = null; seen = true; } else seen = false;
+  call('pane-keep', { id: T.id, open: T.pane.open, no, seen, ...(p ? { key: p.key } : {}) }).catch(() => {});
+}
+function paneHide() {
+  T.pane.open = false; T.pane.hands = null; T.pane.earlier = false; T.expand = false;
+  const tp = $('main').querySelector('.tp'); if (tp) tp.classList.remove('expand');
+  paneKeep(); renderTask();
+}
+// The button: the page that needs them, what's new, else where it was.
+function paneOn() {
+  const t = T.task, F = t.fresh;
+  T.pane.hands = null;
+  if (t.hands && (t.pages || []).some((p) => p.tab === t.hands.tab)) { paneShow(t.hands.tab); reload(); return; }
+  if (F && F.file) { call('task-file', { id: T.id, name: F.file, act: 'open' }).then((r) => { if (r && r.tab) paneShow(r.tab); else T.pane.open = true; paneKeep('', true); reload(); }).catch(() => { T.pane.open = true; paneKeep('', true); renderTask(); }); return; }
+  const p = F && (t.pages || []).find((x) => x.key === F.key);
+  if (p) { paneShow(p.tab); reload(); return; }
+  if (F) { oldOpen(F.key); return; }
+  T.pane.open = true; paneKeep(); renderTask();
+}
+const paneNarrow = () => window.innerWidth < 720; // it covers the conversation there, so it never opens by itself
+// A page needs the user's hands: it opens for that, once, and shuts after if it was shut.
+function handsUp(id, tab) {
+  const H = T.pane.hands, no = (T.task.panel || {}).no;
+  if (H && (H.id === id || H.tab === tab)) { H.id = id; return; }
+  if (T.pane.up === id || no === id || paneNarrow()) return;
+  if (!(T.task.pages || []).some((p) => p.tab === tab)) return;
+  T.pane.up = id;
+  T.pane.hands = { id, tab, was: T.pane.open };
+  T.pane.pick = tab; T.pane.earlier = false; T.pane.open = true;
+}
+function handsDown() {
+  const was = T.pane.hands.was;
+  T.pane.hands = null;
+  if (!was) { T.pane.open = false; T.expand = false; $('main').querySelector('.tp').classList.remove('expand'); }
+}
+// As many tabs as fit at a readable width; those used longest ago stand under Earlier.
+const paneRoom = () => { const w = $('ptabs') && $('ptabs').parentElement.offsetWidth; return w ? Math.max(1, Math.floor((w - 100 - 44 - 44 - 20) / 124)) : 99; }; // (Earlier, two buttons, room to drag; that row has its full width also while the panel slides)
+function paneFit(t) {
+  const all = t.pages || [], n = T.pane.open ? paneRoom() : 99;
+  if (all.length <= n) return { pages: all, earlier: t.earlier || [] };
+  const want = [T.pane.pick, t.paneTab, t.focus].find((id) => all.some((p) => p.tab === id));
+  const keep = new Set(all.slice().sort((a, b) => (b.tab === want) - (a.tab === want) || (b.at || Infinity) - (a.at || Infinity)).slice(0, n));
+  return { pages: all.filter((p) => keep.has(p)), earlier: all.filter((p) => !keep.has(p) && p.key && !p.own).concat(t.earlier || []).sort((a, b) => (b.at || 0) - (a.at || 0)) };
+}
+const OLD_KIND = { web: 'Website', term: 'Server', note: 'Note', sheet: 'Sheet', design: 'Design', dashboard: 'Dashboard', userapp: 'App', app: 'Calendar', files: 'Files', file: 'File' };
+function oldWhen(at) {
+  if (!at) return '';
+  const d = new Date(at), day = (x) => new Date(x).setHours(0, 0, 0, 0), n = Math.round((day(Date.now()) - day(at)) / 864e5);
+  return n < 1 ? ago(at) : n === 1 ? 'Yesterday' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+}
+function oldList(l) {
+  const q = l.length < 10 ? '' : T.pane.find.trim().toLowerCase(), hit = l.filter((p) => !q || `${p.name} ${OLD_KIND[p.kind] || ''}`.toLowerCase().includes(q));
+  put($('poldlist'), hit.map((p) => `<button class="poldrow" data-pold="${esc(p.key)}" title="${esc(p.title || p.name)}">${p.kind === 'term' ? '<span class="chip termchip">›</span>' : p.kind === 'file' ? `<span class="fic">${ICONS.file}</span>` : chipOf(small(p))}<span class="nm">${esc(p.name)}</span>${(OLD_KIND[p.kind] || '') === p.name || (p.kind === 'term' && !p.conn) ? '' : `<span class="kd">${OLD_KIND[p.kind] || ''}</span>`}<span class="wh">${esc(oldWhen(p.at))}</span></button>`).join('') || '<p class="ui-hint">Nothing by that name.</p>');
+}
+function oldOpen(key) {
+  const p = (T.task.pages || []).find((x) => x.key === key); // (one that only didn't fit)
+  if (p) { paneShow(p.tab); reload(); return; }
+  call('pane-earlier', { id: T.id, key }).then((r) => { if (r && r.tab) { paneShow(r.tab); reload(); } else toast('That isn’t there any more.'); }).catch((e) => toast(String((e && e.message) || e)));
+}
 function ownOpen(what) {
   const p = ((T.task && T.task.pages) || []).find((x) => x.own === what);
   if (!p) { call('agent-open', { id: T.id, what }); return; }
-  T.pane.pick = p.tab; T.pane.open = true; T.pane.sent = '';
+  paneShow(p.tab); T.pane.sent = '';
   renderTask(); sendPane();
 }
 function sendPane() {
@@ -1290,7 +1373,7 @@ function sendPane() {
 // Expand: the panel takes the whole task page; the conversation floats over it (FLOAT above).
 function setExpand(on) {
   if (!T.task || T.built !== 'task') return;
-  if (on && !T.pane.open) T.pane.open = true;
+  if (on && !T.pane.open) { T.pane.open = true; paneKeep(); }
   T.expand = !!on;
   $('main').querySelector('.tp').classList.toggle('expand', T.expand);
   T.pane.sent = '';
@@ -1302,11 +1385,13 @@ async function loadTask(told) {
   if (loading) { again = again === 'draw' || told !== 'told' ? 'draw' : 'told'; return; }
   loading = true;
   try {
-    const r = await call('task-get', { id: T.id, have: T.have }), same = r && T.task && r.keep === T.task.steps.length && !r.steps.length;
+    const pick = T.pane.mine; // what the user just opened
+    const r = await call('task-get', { id: T.id, have: T.have, pick }), same = r && T.task && r.keep === T.task.steps.length && !r.steps.length;
     if (r) { T.have = r.have; r.steps = same ? T.task.steps : (T.task ? T.task.steps.slice(0, r.keep) : []).concat(r.steps); delete r.have; delete r.keep; }
     const rest = r ? JSON.stringify(Object.assign({}, r, { steps: 0 })) : '';
     const draw = told !== 'told' || !same || rest !== T.rest;
     T.task = r; T.rest = rest;
+    if (pick && T.pane.mine === pick) { T.pane.mine = ''; paneKeep(pick); }
     if (draw) renderTask();
   } finally { loading = false; if (again) { const x = again; again = ''; loadTask(x); } }
 }
@@ -1379,7 +1464,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-unatt]'))) { T.att.splice(Number(b.dataset.unatt), 1); drawAtt(); return; }
   if ((b = el('[data-outpic]'))) { const name = b.dataset.outpic; viewPic('', T.thumbs[b.dataset.thumbkey] || '', name, () => call('task-file', { id: T.id, name, act: 'full' })); return; }
   if ((b = el('[data-attview]'))) { viewPic(b.dataset.attview, b.dataset.thumb || T.thumbs[b.dataset.attview] || '', b.getAttribute('title') || ''); return; }
-  if ((b = el('[data-attopen]'))) { call('attach-open', { id: T.id, path: b.dataset.attopen }).then((r) => { if (r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; reload(); } }).catch(() => {}); return; }
+  if ((b = el('[data-attopen]'))) { call('attach-open', { id: T.id, path: b.dataset.attopen }).then((r) => { if (r && r.tab) { paneShow(r.tab); reload(); } }).catch(() => {}); return; }
   if ((b = el('[data-thing]'))) { openThing(b); return; }
   if ((b = el('[data-allcards]'))) { T.allCards.add(b.dataset.allcards); renderTask(); return; }
   if ((b = el('[data-msg]'))) { foldMsg(b.dataset.msg); return; }
@@ -1390,14 +1475,15 @@ document.addEventListener('click', async (e) => {
     call('task-run-cmd', { id: T.id, cmd: b.closest('[data-run]').dataset.run }).then((r) => {
       b.disabled = false; // the card stays as it is when nothing in it changed
       if (r && r.busy) toast('The terminal is still running a command.');
-      if (r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; }
+      if (r && r.tab) { paneShow(r.tab); }
       reload();
     }).catch(() => { b.disabled = false; });
     return;
   }
-  if ((b = el('[data-runshow]'))) { const p = (T.task.pages || []).find((x) => x.key === 'term'); if (p) { T.pane.pick = p.tab; T.pane.open = true; renderTask(); } return; }
+  if ((b = el('[data-runshow]'))) { const p = (T.task.pages || []).find((x) => x.key === 'term'); if (p) { paneShow(p.tab); renderTask(); } return; }
   if ((b = el('[data-runcopy]'))) { call('copy', b.closest('[data-run]').dataset.copy); b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); return; }
-  if ((b = el('[data-ptab]'))) { T.pane.pick = b.dataset.ptab; T.pane.open = true; renderTask(); return; }
+  if ((b = el('[data-pold]'))) { oldOpen(b.dataset.pold); return; }
+  if ((b = el('[data-ptab]'))) { paneShow(b.dataset.ptab); renderTask(); reload(); return; }
   if ((b = el('[data-conn]'))) { call('open-conn', b.dataset.conn); return; }
   if ((b = el('[data-open]'))) { call('open-task', b.dataset.open); return; }
   if ((b = el('[data-answer]'))) { answer(b.dataset.answer); return; }
@@ -1422,8 +1508,9 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if ((b = el('[data-file]')) && !b.matches('.aud')) {
+    if (T.task.fresh && T.task.fresh.file === b.dataset.file) { paneKeep('', true); renderTask(); }
     const act = b.dataset.fact;
-    call('task-file', { id: T.id, name: b.dataset.file, act }).then((r) => { if (act === 'open' && r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; reload(); } }).catch(() => {});
+    call('task-file', { id: T.id, name: b.dataset.file, act }).then((r) => { if (act === 'open' && r && r.tab) { paneShow(r.tab); reload(); } }).catch(() => {});
     return;
   }
   if ((b = el('[data-signin]'))) { const x = b; x.disabled = true; setTimeout(() => { x.disabled = false; }, 2500); call('task-signin', { id: T.id, choice: x.dataset.signin }); return; }
@@ -1432,7 +1519,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-member]'))) { T.member = b.dataset.member; T.stick = true; renderTask(); const r = $('mtalkText'); if (r) r.focus(); return; }
   if ((b = el('[data-cgrp]'))) { const g = b.dataset.cgrp; if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
   // An app's or site's icon in a row of steps: its page, beside the task.
-  if ((b = el('[data-use]'))) { call('task-show', { id: T.id, use: b.dataset.use }).then((r) => { if (r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; reload(); } }).catch((err) => toast(String((err && err.message) || err))); return; }
+  if ((b = el('[data-use]'))) { call('task-show', { id: T.id, use: b.dataset.use }).then((r) => { if (r && r.tab) { paneShow(r.tab); reload(); } }).catch((err) => toast(String((err && err.message) || err))); return; }
   if ((b = el('[data-grp]'))) {
     const g = Number(b.dataset.grp), on = !T.groups.has(g);
     if (on) T.groups.add(g); else { T.groups.delete(g); T.expanded.delete(g); }
@@ -1477,7 +1564,7 @@ document.addEventListener('click', async (e) => {
     }).catch(() => {}).then(() => { b.disabled = false; loadTask(); });
     return;
   }
-  if ((b = el('[data-part]'))) { call('comment-show', { task: T.id, id: b.dataset.part }).then((r) => { if (r && r.tab) { T.pane.pick = r.tab; T.pane.open = true; renderTask(); reload(); } }).catch(() => {}); return; }
+  if ((b = el('[data-part]'))) { call('comment-show', { task: T.id, id: b.dataset.part }).then((r) => { if (r && r.tab) { paneShow(r.tab); renderTask(); reload(); } }).catch(() => {}); return; }
   if ((b = el('[data-sendnow]'))) { b.disabled = true; T.stick = true; call('task-send-now', { id: T.id, qid: b.dataset.sendnow }).catch(() => { b.disabled = false; }).then(loadTask); return; }
   if ((b = el('[data-cstop]'))) { const [item, id] = b.dataset.cstop.split('|'); b.disabled = true; call('design-change-stop', { item, id }).then(reload); return; }
   if ((b = el('[data-cundo]'))) { const [item, id] = b.dataset.cundo.split('|'); b.disabled = true; call('design-change-undo', { item, id, msg: Number(b.dataset.msg) }).then(() => { toast('Undone'); reload(); }).catch(reload); return; }
@@ -1491,7 +1578,8 @@ document.addEventListener('click', async (e) => {
   if (act === 'crewback') { T.member = null; T.stick = true; renderTask(); return; }
   if (act === 'stop') call('task-stop', T.id);
   else if (act === 'resume') { b.disabled = true; call('task-reply', { id: T.id, text: 'Pylon restarted. Continue where you left off (a sign-in you were waiting for may be done by now).' }).catch(() => { b.disabled = false; }); }
-  else if (act === 'hide') { T.pane.open = false; T.expand = false; $('main').querySelector('.tp').classList.remove('expand'); renderTask(); }
+  else if (act === 'hide') paneHide();
+  else if (act === 'earlier') { T.pane.earlier = true; T.pane.find = ''; $('poldfind').querySelector('input').value = ''; renderTask(); }
   else if (act === 'saved') call('agent-open', { id: T.id, what: 'files' });
   else if (act === 'amem') ownOpen('memory');
   else if (act === 'afiles') ownOpen('made');
@@ -1502,7 +1590,7 @@ document.addEventListener('click', async (e) => {
   else if (act === 'fmin') { T.fopen = false; renderTask(); }
   else if (act === 'pback') { if (T.awayTab) call('pane-back', T.awayTab); }
   else if (act === 'pwin') { if (T.awayTab) call('pane-show-window', T.awayTab); }
-  else if (act === 'show') { T.pane.open = true; renderTask(); }
+  else if (act === 'show') paneOn();
   else if (act === 'tab') { if (T.cur) call('pane-open', T.cur.tab); }
   else if (act === 'how') toggleHow('model');
   else if (act === 'effort') toggleHow('effort');
@@ -1723,10 +1811,13 @@ api.on('pane', (p) => {
   if (p && p.act === 'expand-off') { setExpand(false); return; }
   if (p && p.act === 'window') { if (T.cur) call('pane-away', T.cur.tab); return; }
   if (p && p.act === 'tab') { if (T.cur && !T.cur.away) call('pane-open', T.cur.tab); return; }
-  if (p && p.act === 'hide') { T.pane.open = false; T.expand = false; const tp = $('main').querySelector('.tp'); if (tp) tp.classList.remove('expand'); renderTask(); return; }
-  if (p && p.act === 'show') { T.pane.open = true; renderTask(); return; }
+  if (p && p.act === 'hide') { paneHide(); return; }
+  if (p && p.act === 'show') { paneOn(); return; }
   if (p && p.again) { T.pane.sent = ''; sendPane(); return; }
-  if (T.task && p && p.tab) { T.pane.pick = p.tab; if (p.open) T.pane.open = true; reload(); }
+  if (!T.task || !p || !p.tab) return;
+  if (p.open) paneShow(p.tab);
+  else { T.pane.pick = p.tab; T.pane.earlier = false; }
+  reload();
 });
 window.addEventListener('resize', () => { if (T.built === 'task') sendPane(); });
 

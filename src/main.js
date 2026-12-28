@@ -1502,24 +1502,47 @@ function namesOf(st) {
   namesOfStep.set(st, x);
   return x;
 }
-function taskPages(task) {
+// What's beside a conversation (docs/PANEL.md): `pages`, a tab each, is what's in use now: what the user
+// opened, and what the agent worked with since their last message, for a day at most; the one on screen
+// stays. `earlier` is the rest of what the conversation used, newest first: no page is opened for it.
+// o.tab: the one the user just opened; o.key: the one to open now.
+const PANE_DAY = 24 * 3600e3;
+const paneKept = (task) => task.panel || (task.panel = {}); // { open, key: shown last, mine: { key: when the user opened it }, no: what needed them when they shut it, fresh }
+function paneSaid(task) { // since when it counts as now: the turn of the user's last message
+  let at = 0;
+  for (const st of task.steps) if (st.kind === 'you' && !st.from && !st.by && !st.answer && (st.at || 0) > at) at = st.at;
+  return Math.min(at || task.created || 0, task.turnAt || Infinity);
+}
+// A page the user has something to do on now: { id, tab }.
+function paneHands(task) {
+  if (task.status !== 'needs') return null;
+  const g = pylon && pylon.guideOf(task.id), w = signWaits.get(task.id), of = (x) => (x && typeof x === 'object' ? x.id : x) || '';
+  if (g && !g.end) return { id: 'g' + (g.id || ''), tab: of(g.tab) };
+  if (w && w.key && w.key.tab && !w.card.noPage) return { id: 's' + (w.at || ''), tab: of(w.key.tab) };
+  const p = payWaits.live(task.id), pt = p && SCR.here.tabs.all().find((x) => x.conn === p.conn && x.agentTab && !x.wc.isDestroyed());
+  if (pt) return { id: 'p' + (p.at || ''), tab: pt.id };
+  const m = task.waiting === 'manual' && SCR.here.tabs.all().find((x) => x.manual && !x.wc.isDestroyed() && x.usedBy && x.usedBy.task === task.id);
+  return m ? { id: 'm' + m.id, tab: m.id } : null;
+}
+function taskPages(task, o) {
+  o = o || {};
   // Its workspace's notes, sheets, designs and dashboards, whichever workspace is shown.
   const TB = bundle(wsOfTask(task)), tw = TB.id;
   const order = [];
   let last = null;
-  // Pages the user closed in the panel stay closed, until the task uses them again.
-  const closed = task.closedPanes || {};
-  const shut = (key, at) => !!closed[key] && closed[key] >= (at || 0);
+  const all = []; // { key, at: last used by the agent, x: its tab, open(): its tab, made now, e: what's said of it, popups }
+  const add = (key, at, x, open, e, more) => { if (!all.some((y) => y.key === key)) all.push(Object.assign({ key, at: at || 0, x: x || null, open, e }, more)); };
+  const mine = (url, how) => () => { const x = tabs.open(url, { activate: false }); x.taskOf = task.id; if (how) how(x); return x; };
   const elsewhere = (st) => !!st.places && st.places.length > 0 && !st.places.includes(tw); // Assistant's, in another workspace (below)
   // What its commands named, of a kind, each thing looked up once: into seen (in the order first
   // named) and at (thing → when it was last).
   const named = (kind, find, seen, at) => {
-    const all = new Map();
+    const names = new Map();
     for (const st of task.steps) {
       const x = namesOf(st);
-      if (x && x[kind] && !elsewhere(st)) for (const q of x[kind]) all.set(q, Math.max(all.get(q) || 0, st.at || 0));
+      if (x && x[kind] && !elsewhere(st)) for (const q of x[kind]) names.set(q, Math.max(names.get(q) || 0, st.at || 0));
     }
-    for (const [q, when] of all) { const it = find(q); if (it) { at[it] = Math.max(at[it] || 0, when); if (!seen.includes(it)) seen.push(it); } }
+    for (const [q, when] of names) { const it = find(q); if (it) { at[it] = Math.max(at[it] || 0, when); if (!seen.includes(it)) seen.push(it); } }
   };
   const used = {}, found = new Map();
   let calAt = 0;
@@ -1541,7 +1564,7 @@ function taskPages(task) {
   // A site it's waiting on the user for (a sign-in), even before its steps say so.
   for (const x of SCR.here.tabs.all()) {
     const c = x.paneFor === task.id && !x.wc.isDestroyed() && x.conn && conns.get(x.conn);
-    if (c && c.kind === 'web' && !order.includes(c)) { order.push(c); used[c.id] = Date.now(); }
+    if (c && c.kind === 'web') { if (!order.includes(c)) order.push(c); used[c.id] = Math.max(used[c.id] || 0, x.paneAt || 0); }
   }
   // Websites are this Mac's, whichever screen asks: a device's panel says where the page is (paneSite).
   const tabOf = (c) => {
@@ -1549,7 +1572,6 @@ function taskPages(task) {
     const url = `browser://term/?id=${encodeURIComponent(c.id)}`, at = (l) => l.find((x) => (x.wc.getURL() || x.wanted) === url);
     return at(tabs.all()) || (usedThere() && at(SCR.here.tabs.all()) ? tabs.open(url, { activate: false }) : undefined);
   };
-  const pages = [];
   const page = (t, c, extra) => {
     const h = t.history();
     return Object.assign({ tab: t.id, kind: c.kind === 'web' ? 'web' : 'term', conn: c.id, name: c.name, url: t.url, title: t.title, favicon: t.favicon,
@@ -1557,140 +1579,121 @@ function taskPages(task) {
   };
   for (const c of order) {
     const t = tabOf(c);
-    if (!t || shut('conn:' + c.id, used[c.id])) continue;
-    if (signCards.has(t.id) && signCards.get(t.id).inChrome()) continue; // its sign-in is in Chrome: no form here to type in by mistake
-    pages.push(page(t, c, { key: 'conn:' + c.id }));
+    if (t && signCards.has(t.id) && signCards.get(t.id).inChrome()) continue; // its sign-in is in Chrome: no form here to type in by mistake
     // Pages it opened (a sign-in popup, a new tab), named by their site.
-    for (const x of t.mgr.all()) {
-      if (x.paneOf !== t.id || x.wc.isDestroyed()) continue;
+    const popups = !t ? [] : t.mgr.all().filter((x) => x.paneOf === t.id && !x.wc.isDestroyed()).map((x) => {
       const host = hostOf(x.url).replace(/^www\./, '') || 'New tab';
-      pages.push(page(x, { id: host, name: host, kind: 'web' }, { conn: '', parent: t.id, key: 'tab:' + x.id }));
-    }
+      return page(x, { id: host, name: host, kind: 'web' }, { conn: '', parent: t.id, key: 'tab:' + x.id });
+    });
+    add('conn:' + c.id, used[c.id], t, c.kind === 'web' ? null : () => termTab(c), t ? page(t, c) : Object.assign({ kind: c.kind === 'web' ? 'web' : 'term', conn: c.id, name: c.name, title: '' }, look(c)), { popups });
   }
   // Its own terminal, where the person ran a command it suggested.
   {
     const x = tabs.all().find((y) => !y.wc.isDestroyed() && (y.wc.getURL() || y.wanted) === localTermUrl(task.id));
     const ran = Object.values(task.ran || {}).reduce((m, r) => Math.max(m, r.at || 0), 0);
-    if (x && !shut('term', ran)) pages.push({ key: 'term', tab: x.id, kind: 'term', conn: '', name: 'Terminal', title: 'Terminal' });
+    if (x) add('term', ran, x, null, { kind: 'term', conn: '', name: 'Terminal', title: 'Terminal' });
   }
-  // Notes it wrote or opened, from its pyl notes commands (so they're found again after a restart),
-  // each in its tab, opened quietly when it isn't.
-  const rels = [];
-  const noteAt = {};
+  // Notes it wrote or opened, from its pyl notes commands (so they're found again after a restart).
   if (TB.notes) {
-    named('note', (q) => TB.notes.resolve(q), rels, noteAt);
+    const rels = [], at = {};
+    named('note', (q) => TB.notes.resolve(q), rels, at);
     for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'note' && !x.ownOf && x.taskOf === task.id && sameWs(x, tw) && !rels.includes(param(x, 'f'))) rels.push(param(x, 'f'));
-  }
-  for (const rel of rels) {
-    if (shut('note:' + rel, noteAt[rel])) continue;
-    let x = noteTab(rel, tw);
-    if (!x) { x = tabs.open(noteUrl(rel, tw), { activate: false }); x.taskOf = task.id; }
-    pages.push(Object.assign({ key: 'note:' + rel, tab: x.id, kind: 'note', conn: '', name: x.title && !/^browser:/.test(x.title) ? x.title : rel.replace(/^.*\//, '').replace(/\.md$/, ''), title: x.title || '' }, look(notesConn())));
+    for (const rel of rels) {
+      const x = noteTab(rel, tw);
+      add('note:' + rel, at[rel], x, mine(noteUrl(rel, tw)), Object.assign({ kind: 'note', conn: '', name: x && x.title && !/^browser:/.test(x.title) ? x.title : rel.replace(/^.*\//, '').replace(/\.md$/, ''), title: (x && x.title) || '' }, look(notesConn())));
+    }
   }
   // Calendar, when it used pyl calendar: a copy of Calendar's page of its own, beside it.
   const cc = calConn();
-  if (cc && calAt && !shut('cal', calAt)) {
+  if (cc && calAt) {
     const url = `browser://calendar/?id=${encodeURIComponent(cc.id)}&for=${encodeURIComponent(task.id)}`;
-    let x = tabs.all().find((y) => !y.wc.isDestroyed() && (y.wc.getURL() || y.wanted) === url);
-    if (!x) { x = tabs.open(url, { activate: false }); x.taskOf = task.id; }
-    pages.push(Object.assign({ key: 'cal', tab: x.id, kind: 'app', conn: cc.id, name: cc.name, title: cc.name }, look(cc)));
+    add('cal', calAt, tabs.all().find((y) => !y.wc.isDestroyed() && (y.wc.getURL() || y.wanted) === url), mine(url), Object.assign({ kind: 'app', conn: cc.id, name: cc.name, title: cc.name }, look(cc)));
   }
   // Files, when it added to or used the user's files: a Files page of its own beside it, open at the
   // folder where what it added went (from the "… → Folder/name" lines pyl printed).
   const fc = filesConn();
-  if (fc && fsteps.length && !shut('files', Math.max(...fsteps.map((st) => st.at || 0)))) {
-    const dests = [];
-    for (const st of fsteps) for (const m of String(st.out || '').matchAll(/ → (.+?\/)[^/\n]+$/gm)) dests.push(m[1].replace(/\/$/, '').split('/'));
-    let at = dests[0] || [];
-    for (const d of dests) { let i = 0; while (i < at.length && at[i] === d[i]) i++; at = at.slice(0, i); }
+  if (fc && fsteps.length) {
     const base = `browser://files/?id=${encodeURIComponent(fc.id)}&for=${encodeURIComponent(task.id)}`;
-    let x = tabs.all().find((y) => !y.wc.isDestroyed() && !y.ownOf && (y.wc.getURL() || y.wanted || '').startsWith(base));
-    if (!x) { x = tabs.open(base + (at.length ? `&at=${encodeURIComponent(at.join('/'))}` : ''), { activate: false }); x.taskOf = task.id; }
-    pages.push(Object.assign({ key: 'files', tab: x.id, kind: 'files', conn: fc.id, name: fc.name, title: fc.name }, look(fc)));
+    const open = () => {
+      const dests = [];
+      for (const st of fsteps) for (const m of String(st.out || '').matchAll(/ → (.+?\/)[^/\n]+$/gm)) dests.push(m[1].replace(/\/$/, '').split('/'));
+      let at = dests[0] || [];
+      for (const d of dests) { let i = 0; while (i < at.length && at[i] === d[i]) i++; at = at.slice(0, i); }
+      return mine(base + (at.length ? `&at=${encodeURIComponent(at.join('/'))}` : ''))();
+    };
+    add('files', Math.max(...fsteps.map((st) => st.at || 0)), tabs.all().find((y) => !y.wc.isDestroyed() && !y.ownOf && (y.wc.getURL() || y.wanted || '').startsWith(base)), open, Object.assign({ kind: 'files', conn: fc.id, name: fc.name, title: fc.name }, look(fc)));
   }
-  // Sheets it made, read or changed (from its pyl sheet commands), each in a tab of its own.
+  // Sheets it made, read or changed (from its pyl sheet commands).
   if (TB.sheets) {
-    const seen = [];
-    const sheetAt = {};
-    named('sheet', (q) => TB.sheets.resolve(q, pylon.taskDir(task.id)), seen, sheetAt);
+    const seen = [], at = {}, sc = sheetsConn();
+    named('sheet', (q) => TB.sheets.resolve(q, pylon.taskDir(task.id)), seen, at);
     for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'file' && x.taskOf === task.id && param(x, 'sheet') && sameWs(x, tw) && !seen.includes(param(x, 'sheet'))) seen.push(param(x, 'sheet'));
-    for (const p of seen) {
-      if (shut('sheet:' + p, sheetAt[p])) continue;
-      let x = sheetTab(p, tw);
-      if (!x) { x = tabs.open(sheetUrl(p, tw), { activate: false }); x.taskOf = task.id; }
-      const sc = sheetsConn();
-      pages.push(Object.assign({ key: 'sheet:' + p, tab: x.id, kind: 'sheet', conn: '', name: path.basename(p).replace(/\.(xlsx|csv|tsv)$/i, ''), title: path.basename(p) }, sc ? look(sc) : {}));
-    }
+    for (const p of seen) add('sheet:' + p, at[p], sheetTab(p, tw), mine(sheetUrl(p, tw)), Object.assign({ kind: 'sheet', conn: '', name: path.basename(p).replace(/\.(xlsx|csv|tsv)$/i, ''), title: path.basename(p) }, sc ? look(sc) : {}));
   }
-  // Designs it made or worked on (from its pyl designs commands), each in a tab of its own.
-  if (TB.designs) {
+  // Designs it made or worked on, and dashboards it made tiles on.
+  for (const [kind, S, url, tabFor, c] of [['design', TB.designs, designUrl, designTab, TB.designs && designsConn()], ['dashboard', TB.dashboards, dashUrl, dashTab, TB.dashboards && dashboardsConn()]]) {
+    if (!S) continue;
     const seen = [], at = {};
-    named('design', (q) => TB.designs.resolve(q), seen, at);
-    for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'design' && x.taskOf === task.id && sameWs(x, tw) && !seen.includes(param(x, 'd'))) seen.push(param(x, 'd'));
-    for (const it of seen) {
-      if (!TB.designs.exists(it) || shut('design:' + it, at[it])) continue;
-      let x = designTab(it, tw);
-      if (!x) { x = tabs.open(designUrl(it, tw), { activate: false }); x.taskOf = task.id; }
-      const dc = designsConn();
-      pages.push(Object.assign({ key: 'design:' + it, tab: x.id, kind: 'design', conn: '', name: (() => { try { return TB.designs.meta(it).title; } catch (e) { return it; } })(), title: it }, dc ? look(dc) : {}));
-    }
-  }
-  // Dashboards it made tiles on, each in a tab of its own.
-  if (TB.dashboards) {
-    const seen = [], at = {};
-    named('dashboard', (q) => TB.dashboards.resolve(q), seen, at);
-    for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === 'dashboard' && x.taskOf === task.id && sameWs(x, tw) && !seen.includes(param(x, 'd'))) seen.push(param(x, 'd'));
-    for (const it of seen) {
-      if (!TB.dashboards.exists(it) || shut('dashboard:' + it, at[it])) continue;
-      let x = dashTab(it, tw);
-      if (!x) { x = tabs.open(dashUrl(it, tw), { activate: false }); x.taskOf = task.id; }
-      const dc = dashboardsConn();
-      pages.push(Object.assign({ key: 'dashboard:' + it, tab: x.id, kind: 'dashboard', conn: '', name: (() => { try { return TB.dashboards.meta(it).title; } catch (e) { return it; } })(), title: it }, dc ? look(dc) : {}));
-    }
+    named(kind, (q) => S.resolve(q), seen, at);
+    for (const x of tabs.all()) if (!x.wc.isDestroyed() && kindOf(x) === kind && x.taskOf === task.id && sameWs(x, tw) && !seen.includes(param(x, 'd'))) seen.push(param(x, 'd'));
+    for (const it of seen) if (S.exists(it)) add(`${kind}:${it}`, at[it], tabFor(it, tw), mine(url(it, tw)), Object.assign({ kind, conn: '', name: (() => { try { return S.meta(it).title; } catch (e) { return it; } })(), title: it }, c ? look(c) : {}));
   }
   // Apps it made or opened (pyl apps new|open|check <cmd>, pyl <cmd> …), each in its tab: the app
   // running as it does anywhere in Pylon, where the person can comment on a part.
   if (apps) {
-    const seen = [], at = {};
+    const seen = [], at = {}, own = new Map();
     named('app', (q) => q, seen, at);
-    for (const x of tabs.all()) { const c = !x.wc.isDestroyed() && x.taskOf === task.id && apps.hostOf(x.wc.getURL() || x.wanted || ''); if (c && !seen.includes(c)) seen.push(c); }
+    for (const x of tabs.all()) { const c = !x.wc.isDestroyed() && x.taskOf === task.id && apps.hostOf(x.wc.getURL() || x.wanted || ''); if (c) { own.set(c, x); if (!seen.includes(c)) seen.push(c); } }
     for (const c of seen) {
-      if (!apps.isUserApp(c, { ws: wsOfTask(task) }) || shut('app:' + c, at[c])) continue;
-      const x = apps.openApp(c, { quiet: true, task: task.id });
-      if (x.taskOf !== task.id) continue; // beside another task now
+      if (!apps.isUserApp(c, { ws: wsOfTask(task) })) continue;
       let name = c;
       try { name = bundle(wsOfTask(task)).apps.get(c).name; } catch (e) { /* has problems */ }
-      pages.push(Object.assign({ key: 'app:' + c, tab: x.id, kind: 'userapp', conn: '', name, title: name }, look({ id: 'app:' + c, name })));
+      add('app:' + c, at[c], own.get(c), () => { const x = apps.openApp(c, { quiet: true, task: task.id }); return x && x.taskOf === task.id ? x : null; /* else beside another task now */ }, Object.assign({ kind: 'userapp', conn: '', name, title: name }, look({ id: 'app:' + c, name })));
     }
   }
-  // Assistant's notes, sheets, designs and dashboards in other workspaces, from its commands there.
-  const awayKey = (kind, ws, item) => (task.assistant ? `away:${kind}:${ws}:${item}` : '');
+  // Things of another workspace: Assistant's, from its commands there, and those opened from a message's card.
+  const awayName = (kind, ws, item) => (kind === 'dashboard' ? (() => { try { return bundle(ws).dashboards.meta(item).title; } catch (e) { return item; } })() : kind === 'design' ? (() => { try { return THINGS.store('design', ws).meta(item).title; } catch (e) { return item; } })() : path.basename(item).replace(/\.[^.]+$/, ''));
+  const awayAdd = (key, kind, ws, item, at, x, open) => {
+    const c = kind === 'design' ? designsConn() : kind === 'note' ? notesConn() : kind === 'dashboard' ? dashboardsConn() : sheetsConn(), name = awayName(kind, ws, item);
+    add(key, at, x, open, Object.assign({ kind, conn: '', name, title: `${name} · ${workspaces.of(ws).name}` }, c ? look(c) : {}));
+  };
+  const awayTab = (kind, ws, item) => (kind === 'note' ? noteTab(item, ws) : kind === 'sheet' ? sheetTab(item, ws) : kind === 'design' ? designTab(item, ws) : dashTab(item, ws));
   if (task.assistant) for (const { kind, ws, item, at } of awayThings(task, tw)) {
-    if (shut(awayKey(kind, ws, item), at) || (kind === 'note' ? noteTab(item, ws) : kind === 'sheet' ? sheetTab(item, ws) : kind === 'design' ? designTab(item, ws) : dashTab(item, ws))) continue;
-    tabs.open(kind === 'note' ? noteUrl(item, ws) : kind === 'sheet' ? sheetUrl(item, ws) : kind === 'design' ? designUrl(item, ws) : dashUrl(item, ws), { activate: false }).taskOf = task.id;
+    awayAdd(`away:${kind}:${ws}:${item}`, kind, ws, item, at, awayTab(kind, ws, item), mine(kind === 'note' ? noteUrl(item, ws) : kind === 'sheet' ? sheetUrl(item, ws) : kind === 'design' ? designUrl(item, ws) : dashUrl(item, ws)));
   }
-  // A design, note or sheet of another workspace, opened from a message's card.
   for (const x of tabs.all()) {
     const k = !x.wc.isDestroyed() && !x.ownOf && x.taskOf === task.id && !sameWs(x, tw) && (['design', 'note', 'dashboard'].includes(kindOf(x)) ? kindOf(x) : kindOf(x) === 'file' && param(x, 'sheet') ? 'sheet' : '');
     if (!k) continue;
-    const c = k === 'design' ? designsConn() : k === 'note' ? notesConn() : k === 'dashboard' ? dashboardsConn() : sheetsConn();
-    const name = k === 'dashboard' ? (() => { try { return bundle(pageWs(x)).dashboards.meta(param(x, 'd')).title; } catch (e) { return param(x, 'd'); } })() : k === 'design' ? (() => { try { return THINGS.store('design', pageWs(x)).meta(param(x, 'd')).title; } catch (e) { return param(x, 'd'); } })() : path.basename(param(x, k === 'note' ? 'f' : 'sheet')).replace(/\.[^.]+$/, '');
-    pages.push(Object.assign({ key: awayKey(k, pageWs(x), param(x, k === 'note' ? 'f' : k === 'sheet' ? 'sheet' : 'd')) || 'tab:' + x.id, tab: x.id, kind: k, conn: '', name, title: `${name} · ${workspaces.of(pageWs(x)).name}` }, c ? look(c) : {}));
+    const item = param(x, k === 'note' ? 'f' : k === 'sheet' ? 'sheet' : 'd');
+    awayAdd(task.assistant ? `away:${k}:${pageWs(x)}:${item}` : 'tab:' + x.id, k, pageWs(x), item, 0, x, null);
   }
   // Its memory, hooks and files, opened from its header.
   for (const what of ['memory', 'hooks', 'made']) {
     const x = tabs.all().find((y) => !y.wc.isDestroyed() && y.ownOf === task.id && y.ownWhat === what);
     if (!x) continue;
-    const name = what === 'memory' ? 'Memory' : what === 'hooks' ? 'Hooks' : 'Files';
-    const c = what === 'made' ? filesConn() : null;
-    pages.push(Object.assign({ key: 'tab:' + x.id, tab: x.id, kind: what === 'made' ? 'files' : what === 'memory' ? 'memo' : 'hooks', conn: '', name, title: name, own: what }, c ? look(c) : {}));
+    const name = what === 'memory' ? 'Memory' : what === 'hooks' ? 'Hooks' : 'Files', c = what === 'made' ? filesConn() : null;
+    add('tab:' + x.id, 0, x, null, Object.assign({ kind: what === 'made' ? 'files' : what === 'memory' ? 'memo' : 'hooks', conn: '', name, title: name, own: what }, c ? look(c) : {}));
   }
   // Files the user opened from its Files list.
   for (const x of tabs.all()) {
     if (x.wc.isDestroyed() || kindOf(x) !== 'file' || viewerOf(x) !== task.id) continue;
     const name = path.basename(param(x, 'name') || '');
-    pages.push({ key: 'tab:' + x.id, tab: x.id, kind: 'file', conn: '', name, title: name });
+    add('tab:' + x.id, 0, x, null, { kind: 'file', conn: '', name, title: name });
   }
+  // Which are tabs now.
+  const K = task.panel || {}, closed = task.closedPanes || {}, now = Date.now(), since = paneSaid(task), hands = paneHands(task);
+  const shown = pane && pane.open && tabs.active && pane.owner === tabs.active.id && isTask(tabs.active) && param(tabs.active, 'id') === task.id ? pane.tab : '';
+  const pages = [], earlier = [];
+  for (const c of all) {
+    const id = c.x ? c.x.id : '', opened = Math.max((K.mine || {})[c.key] || 0, (c.x && c.x.mineAt) || 0), shut = closed[c.key] || 0, when = Math.max(opened, c.at);
+    if (id && id === o.tab && (!opened || now - opened > 60000 || shut >= opened)) paneMine(task, c.key, c.x);
+    const stays = (id && (id === o.tab || id === shown || (hands && id === hands.tab) || (c.popups || []).some((p) => p.tab === shown || p.tab === o.tab))) || c.key === o.key || (K.open && c.key === K.key && shut < (K.at || 0));
+    const on = stays || (now - when < PANE_DAY && (opened > shut || (c.at > shut && c.at >= since)));
+    const x = on ? c.x || (c.open ? c.open() : null) : null;
+    if (x) pages.push(Object.assign({}, c.e, { key: c.key, tab: x.id, at: Math.max(when, id === o.tab ? now : 0) }), ...(c.popups || []));
+    else if (!c.e.own) earlier.push(Object.assign({}, c.e, { key: c.key, tab: '', at: when || (c.x && c.x.created) || 0 }));
+  }
+  earlier.sort((a, b) => b.at - a.at);
   // The one it used last: a note when its last pyl command was about notes.
   const lastCmd = [...task.steps].reverse().find((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl (web|ssh|notes|calendar|cal|sheets?|files|designs|dashboards?|apps)\b/.test(ran(s.cmd)));
   const lastRan = lastCmd ? ran(lastCmd.cmd) : '';
@@ -1704,7 +1707,29 @@ function taskPages(task) {
   const f = appFocus || designFocus || dashFocus || sheetFocus || noteFocus || calFocus || filesFocus || (last && pages.find((p) => p.conn === last.id));
   for (const p of pages) { const x = tabs.get(p.tab); if (x && x.frame && p.kind !== 'web') p.frame = x.frame; }
   // usedAt: when its agent last began something there; 0 while that still runs.
-  return { pages, focus: f ? f.tab : '', usedAt: lastCmd && lastCmd.state === 'run' && (lastCmd.at || 0) >= (task.turnAt || 0) ? 0 : (lastCmd && lastCmd.at) || 1 };
+  return { pages, earlier, hands, focus: f ? f.tab : '', usedAt: lastCmd && lastCmd.state === 'run' && (lastCmd.at || 0) >= (task.turnAt || 0) ? 0 : (lastCmd && lastCmd.at) || 1 };
+}
+// The user opened it: its tab stays a day from now. A page that's only a tab (a file, its memory) keeps it itself.
+function paneMine(task, key, x) {
+  const at = Date.now();
+  if (key.startsWith('tab:')) { if (x) x.mineAt = at; return; }
+  const K = paneKept(task);
+  K.mine = Object.fromEntries(Object.entries(K.mine || {}).filter(([, t]) => at - t < PANE_DAY).concat([[key, at]]));
+  conns.saveTasks();
+}
+// One of them opened, by its key: from Earlier, or asked for by voice. → its tab's id
+async function paneTab(task, key) {
+  if (/^conn:/.test(key)) { const c = conns.get(key.slice(5)); if (c && c.kind === 'web') { const t = await ensureWebTab(c); t.paneFor = task.id; paneMine(task, key, t); return t.id; } }
+  const p = taskPages(task, { key }).pages.find((x) => x.key === key);
+  if (p) paneMine(task, key, tabs.get(p.tab));
+  return p ? p.tab : '';
+}
+// The newest thing the agent has for the user, not seen yet: the dot on the panel's button, which opens it.
+function paneFresh(task, pages, earlier) {
+  const F = (task.panel || {}).fresh;
+  if (!F || F.at < paneSaid(task)) return null;
+  if (F.file) return taskFilePath(task.id, F.file) ? F : null;
+  return pages.concat(earlier).some((p) => p.key === F.key) ? F : null;
 }
 // The panel's Tasks: those that need you first, then the newest.
 function taskList(keep) {
@@ -2035,10 +2060,10 @@ async function onStage(t) {
   const seen = () => t.away || tabs.active === t || paneNow() === t;
   if (seen()) return;
   const a = tabs.active, task = commandTask();
-  if (a && task && isTask(a) && param(a, 'id') === task.id && !a.wc.isDestroyed()) {
-    // Its panel goes to this page, opening if the user hasn't closed it.
+  if (a && task && isTask(a) && param(a, 'id') === task.id && !a.wc.isDestroyed() && pane && pane.open && pane.owner === a.id) {
+    // Its panel, when it's open, goes to this page.
     if (!reveal(t)) a.wc.send('page:pane', { tab: t.id });
-    // (Closed by the user, it stays closed: waited for once, not at each of an agent's steps.)
+    // (It may be turned to something else: waited for once, not at each of an agent's steps.)
     for (let i = 0; i < 8 && !seen() && t.notBeside !== a.id; i++) await new Promise((r) => setTimeout(r, 50));
     t.notBeside = seen() ? '' : a.id;
     if (seen()) { await new Promise((r) => setTimeout(r, 120)); return; }
@@ -2073,8 +2098,9 @@ app.on('web-contents-created', (e, wc) => wc.on('focus', () => {
 function showTab(t, taskId) {
   if (taskId && conns.task(taskId)) {
     t.paneFor = taskId;
+    t.paneAt = Date.now();
     pushState();
-    beside(t, taskId);
+    beside(t, taskId, true);
     return;
   }
   if (!reveal(t)) tabs.select(t.id);
@@ -2089,30 +2115,35 @@ async function showUse(task, use) {
   if (!c) return null;
   const key = c.kind === 'app' ? USE_KEYS[c.app] || 'app:' + c.app : 'conn:' + c.id;
   const its = (k) => k === key || (key.endsWith(':') && k.startsWith(key));
-  const find = () => { const { pages, focus } = taskPages(task), l = pages.filter((p) => its(p.key)); return l.find((p) => p.tab === focus) || l[l.length - 1]; };
-  let p = find();
-  if (!p) {
-    const shut = Object.keys(task.closedPanes || {}).filter(its).sort((x, y) => task.closedPanes[y] - task.closedPanes[x])[0];
-    if (shut) { task.closedPanes = Object.assign({}, task.closedPanes); delete task.closedPanes[shut]; conns.saveTasks(); }
-    if (c.kind === 'web') await ensureWebTab(c);
-    p = find();
-  }
-  if (p) return { tab: p.tab };
+  const { pages, earlier, focus } = taskPages(task), l = pages.filter((p) => its(p.key)), p = l.find((x) => x.tab === focus) || l[l.length - 1] || earlier.find((x) => its(x.key));
+  const tab = p ? p.tab || await paneTab(task, p.key) : c.kind === 'web' ? await paneTab(task, key) : '';
+  if (tab) return { tab };
   openConn(c.id);
   return { opened: true };
 }
-// What an agent opened for its task (a design, a sheet, a note, a dashboard): shown beside it, the
-// panel opening if it was closed, while that task is what's on screen.
+// Something for a task (a design, a sheet, a note, a dashboard, a site): beside it, while that task is what's on
+// screen. The panel opens for what the user clicked, and for a page they have something to do on (hands).
+// What an agent opened shows in a panel that's open; else it's the dot on the panel's button (fresh).
 // On every screen that shows the task: each has a page of its own for it (a website is this Mac's).
 // What a person opened themselves shows on their screen only.
-function beside(t, taskId) {
+function beside(t, taskId, hands) {
   const by = SCR.asked();
+  if (!by && !hands) paneNew(taskId, t);
   SCR.each(() => {
     const a = tabs && tabs.active;
     if (!a || !isTask(a) || param(a, 'id') !== taskId || a.wc.isDestroyed()) return;
     const x = ownOf(t, taskId);
-    if (!reveal(x)) a.wc.send('page:pane', { tab: x.id, open: true });
+    if (by) a.wc.send('page:pane', { tab: x.id, open: true });
+    else reveal(x); // (a page that needs them: paneHands)
   }, by ? [by] : undefined);
+}
+// An agent has something new to show: a page (t), or a file it shows under its answer.
+function paneNew(taskId, t, file) {
+  const task = conns.task(taskId), p = !task ? null : file ? { key: '' } : (({ pages, earlier }) => pages.concat(earlier).find((x) => x.tab === t.id))(taskPages(task, { tab: '' }));
+  if (!p || (t && paneNow() === t)) return;
+  paneKept(task).fresh = file ? { file, at: Date.now() } : { key: p.key, at: Date.now() };
+  conns.saveTasks();
+  sendPages('tasks', null);
 }
 function ownOf(t, taskId) {
   if (tabs.get(t.id) || kindOf(t) === 'web') return t;
@@ -5385,7 +5416,7 @@ function improvePrompt(im) {
 2. Bring the copy up to date before you change it: pyl pylon sync.
 3. Change the code here, the way it's already written (its style and comments; docs/DESIGN-SYSTEM.md for anything on screen). For a change the user will see, show a mockup first and wait for a yes.
 4. Test it in a test Pylon run from your copy, with data of its own (none of the user's data, sign-ins or keys): pyl pylon test start [--fresh]; pyl pylon test pages; pyl pylon test shot <page> [--js "<javascript>"] [--width 1200 --height 820] for a picture (look at it), or pyl pylon test shot window for the whole window as the user sees it; pyl pylon test click | hover <page|window> (<x> <y> | "<selector or words>"), pyl pylon test key <page|window> "Cmd+W", pyl pylon test type <page|window> "<text>" to use it with a real mouse and keys, as a person does; pyl pylon test eval <page> "<javascript>"; pyl pylon test text <page> for what it says; pyl pylon test wait <page> "<words>" (or --js "<javascript>") until it's there, never a sleep; pyl pylon test logs. Do the steps you already know in one command, pyl pylon test do '<step>' '<step>' …: each turn of yours takes longer than all of them, and text is quicker than a picture when the look isn't the question. A page's JavaScript calls Pylon as its UI does: await window.browser.invoke('<command>', <arg>), and Pylon's pyl works on it with PYLON_DATA_DIR set to its data (pyl pylon test start says where). After changing src/ (the main process): pyl pylon test restart. Its pictures go in Test pictures in your folder, which the user doesn't see. To show them what changed, pick one or two, name them Before and After, and put them under your answer with pyl show.
-   Anything that opens pages or moves tabs (tabs, the panel beside a task, sign-ins, apps' pages): run the panel check too, in the test copy with one of its tasks: pyl pylon test eval index "api.invoke('test-pane', {task: '<task id>'})" — every check must say ok (pages for a task land beside it, the panel opening, and the user stays on the task). And "api.invoke('test-stay', {task: '<task id>', conn: '<a website connection>'})": an agent's clicks and pictures leave the user's screen and keyboard alone, wherever they are.
+   Anything that opens pages or moves tabs (tabs, the panel beside a task, sign-ins, apps' pages): run the panel check too, in the test copy with one of its tasks: pyl pylon test eval index "api.invoke('test-pane', {task: '<task id>'})" — every check must say ok (the panel opens for the user's click and a page that needs them, never for the agent, and the user stays on the task). And "api.invoke('test-stay', {task: '<task id>', conn: '<a website connection>'})": an agent's clicks and pictures leave the user's screen and keyboard alone, wherever they are.
 5. When it works, ask to put it in: pyl pylon update "<what it changes, in a line>". That asks the user; on yes it goes into the Pylon they use and to GitHub, and Pylon reopens. You get a note after, to check it started right. Never change the Pylon in use any other way.
 6. To take one back: pyl pylon versions, then pyl pylon undo <id> (asks the user too).
 Don't change src/boot.js: it brings Pylon back when an update doesn't start. Pylon's vault, keys and the user's data stay out of your reach here too.]`;
@@ -6569,7 +6600,7 @@ async function onScreen(text) {
   const side = isTask(t) && pane && pane.open && pane.owner === t.id ? tabs.get(pane.tab) : null;
   if (side && !side.wc.isDestroyed()) lines.push(`Beside it: ${viewLine(side)}.`);
   const ft = isTask(t) ? conns.task(param(t, 'id')) : null;
-  const pgs = ft ? taskPages(ft).pages : [];
+  const pgs = ft ? (({ pages, earlier }) => pages.concat(earlier.slice(0, 12)))(taskPages(ft)) : [];
   if (pgs.length) lines.push(`The task's pages (shown one at a time beside it${pane && pane.owner === t.id && !pane.open ? '; the panel is hidden now' : ''}): ${pgs.map((p) => `${p.name}${p.title ? ' – ' + p.title : ''}`).join('; ')}.`);
   if (!text) return lines.join('\n');
   // A task's own words come from task_show; any other page, from the page.
@@ -6608,14 +6639,15 @@ const VOICE_ACTS = {
     return voiceSay({ id: task.id, text: String(a.text || '').trim(), go: true });
   },
   // One of a task's pages, in the panel beside it (the task comes to the front first).
-  beside: (a) => {
+  beside: async (a) => {
     const task = conns.task(String(a.id || '')) || frontTask();
     if (!task) return 'No task in front: say which.';
-    const pages = taskPages(task).pages;
+    const R = taskPages(task), pages = R.pages.concat(R.earlier);
     const w = String(a.page || '').toLowerCase().trim();
     const p = pages.find((x) => [x.name, x.title, x.url, x.conn].some((v) => v && String(v).toLowerCase().includes(w))) || (!w && pages[0]);
     if (!p) return pages.length ? `No page like “${a.page}”. Its pages: ${pages.map((x) => x.name + (x.title ? ' – ' + x.title : '')).join('; ')}.` : `${taskName(task)} has no pages.`;
-    const go = () => { const t = taskTab(task.id); if (t) t.wc.send('page:pane', { tab: p.tab, open: true }); };
+    const tab = p.tab || await paneTab(task, p.key);
+    const go = () => { const t = taskTab(task.id); if (t) t.wc.send('page:pane', { tab, open: true }); };
     if (!frontTask() || frontTask().id !== task.id) { openTask(task.id); setTimeout(go, 900); } else go();
     return `Showing ${p.name}${p.title ? ' – ' + p.title : ''} beside ${taskName(task)}.`;
   },
@@ -7242,6 +7274,7 @@ function wireTask(id, r) {
       if (now && now.turnAt) {
         const show = (now.show || []).filter((n) => taskFilePath(id, n));
         const made = show.length ? 0 : savedSince(now, now.turnAt - 1000);
+        if (show.length) paneNew(id, null, show[show.length - 1]);
         if (show.length || made) conns.updateTask(id, { show: [], steps: conns.task(id).steps.concat([Object.assign({ kind: 'files', at: Date.now() }, show.length ? { names: show, shown: true } : { names: [], saved: made })]) });
       }
       if (now) cardsNamed(conns.task(id));
@@ -9722,7 +9755,7 @@ async function pageCommand(t, cmd, arg) {
       const task = conns.task(String(a.id));
       if (!task) return null;
       const r = taskRunners.get(task.id);
-      const { pages, focus, usedAt } = taskPages(task);
+      const { pages, earlier, hands, focus, usedAt } = taskPages(task, { tab: String(a.pick || '') });
       // What it's waiting on: the connection of the command still running.
       const run = task.status === 'needs' && task.steps.slice().reverse().find((x) => x.kind === 'cmd' && x.state === 'run');
       const m = run && ran(run.cmd).match(PYL_CMD);
@@ -9733,10 +9766,23 @@ async function pageCommand(t, cmd, arg) {
         ran: Object.fromEntries(Object.entries(runsNow(task)).map(([k, v]) => [k, { state: v.state, code: v.code, stopped: v.stopped, asks: !!v.ask }])),
         ...(task.assistant ? { assist: assistantView(task) } : {}), ...stepUses(task), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, hookCount: task.kind === 'agent' ? bundle(wsOfTask(task)).hooks.list('agent:' + task.id).length : 0, files: ((l) => l.concat(shownFiles(task).filter((f) => !l.some((x) => x.name === f.name))))(taskFiles(task)), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
         signin: (task.status === 'needs' || atRest(task)) && signWaits.get(task.id) ? (({ title, detail, watching, buttons, plain, noPage }) => ({ title, detail, watching, plain: !!plain, noPage: !!noPage, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
-        pages, focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
+        pages, earlier, hands, fresh: paneFresh(task, pages, earlier), focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
         waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null,
         ai: aiView().find((v) => v.agent === aiKey(task)) || null });
     }
+    // The user opened or shut the panel, or turned it to another tab: kept with the conversation.
+    case 'pane-keep': {
+      const task = conns.task(String(a.id || ''));
+      if (!task) return false;
+      const K = paneKept(task);
+      K.open = !!a.open; K.at = Date.now(); K.no = a.open ? '' : String(a.no || '');
+      if (a.key !== undefined) K.key = String(a.key);
+      if (a.seen) K.fresh = null;
+      conns.saveTasks();
+      return true;
+    }
+    // One from Earlier: a tab again.
+    case 'pane-earlier': { const task = conns.task(String(a.id || '')); return task ? { tab: await paneTab(task, String(a.key || '')) } : null; }
     // The task's page says where the page beside it goes, and which; or that it's hidden.
     case 'pane': {
       // Only the page in front says what's beside it: a page shown in a task's panel (Files has a
@@ -10074,7 +10120,7 @@ async function pageCommand(t, cmd, arg) {
         let f = tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'file' && param(x, 'task') === task);
         if (!f) f = tabs.open(url, { activate: false });
         else if ((f.wc.getURL() || f.wanted) !== url) await f.go(url);
-        if (!owner.wc.isDestroyed()) owner.wc.send('page:pane', { tab: f.id });
+        if (!owner.wc.isDestroyed()) owner.wc.send('page:pane', { tab: f.id, open: true });
         return { tab: f.id, beside: true };
       }
       return { tab: await filesView(t, String(a.rel), String(a.loc || '')) };
@@ -10548,20 +10594,36 @@ async function testCommand(cmd, arg) {
     await wait(1200);
     const a = tabs.active;
     const out = [];
-    const check = async (name, open) => {
+    // want: does the panel open for it?
+    const check = async (name, open, want) => {
       a.wc.send('page:pane', { act: 'hide' });
       await wait(700);
       let t = null;
       try { t = await open(); } catch (e) { out.push({ name, ok: false, error: e.message }); return; }
       if (!t) { out.push({ name, ok: false, error: 'nothing to open' }); return; }
       await wait(1500);
-      const ok = !!(pane && pane.open && pane.owner === a.id && pane.tab === t.id && tabs.active === a);
-      out.push({ name, ok, pane: pane ? { open: pane.open, tab: pane.tab } : null, want: t.id, stayedOnTask: tabs.active === a });
+      const beside = !!(pane && pane.open && pane.owner === a.id && pane.tab === t.id), dot = await a.wc.executeJavaScript("(document.querySelector('.pdot') || {}).className || ''");
+      out.push({ name, ok: tabs.active === a && (want ? beside : !(pane && pane.open) && /new/.test(dot)), beside, dot, stayedOnTask: tabs.active === a });
     };
-    const B = bundle(wsOfTask(task));
-    await check('page waiting on the user', async () => { const c = conns.list().find((x) => x.kind === 'web' && inWs(x, wsOfTask(task))); if (!c) return null; const t = await ensureWebTab(c); showTab(t, id); return t; });
-    await check('design', async () => { const d = B.designs && B.designs.list()[0]; return d ? openDesign(d.item, { task: id, ws: B.id }) : null; });
-    await check('note', async () => { const n = B.notes && B.notes.list()[0]; return n ? openNote(n.rel, { task: id, ws: B.id }) : null; });
+    const B = bundle(wsOfTask(task)), step = (cmd) => conns.updateTask(id, { steps: conns.task(id).steps.concat([{ kind: 'cmd', cmd, state: 'ok', at: Date.now() }]) }), steps0 = task.steps, status0 = task.status;
+    const d = B.designs && B.designs.list()[0], n = B.notes && B.notes.list()[0], agent = (fn) => SCR.outside(fn);
+    try {
+      await check('a page that needs the user', async () => {
+        const c = conns.list().find((x) => x.kind === 'web' && inWs(x, wsOfTask(task)));
+        if (!c) return null;
+        const t = await ensureWebTab(c);
+        signWaits.set(id, { id: 'test', card: { title: 'A test', detail: '', buttons: [] }, key: { tab: t.id, name: c.name } });
+        conns.updateTask(id, { status: 'needs', waiting: 'sign-in' });
+        agent(() => showTab(t, id));
+        return t;
+      }, true);
+      signWaits.drop(id, 'test'); conns.updateTask(id, { status: status0, waiting: '' }); sendPages('tasks', null);
+      await wait(900);
+      out.push({ name: 'shut again once it’s done', ok: !(pane && pane.open) });
+      if (d) await check('a design the agent opened', async () => { step(`pyl designs open "${d.item}"`); return agent(() => openDesign(d.item, { task: id, ws: B.id })); }, false);
+      if (d) await check('a design the user clicked', async () => SCR.here.run(() => openDesign(d.item, { task: id, ws: B.id })), true);
+      if (n) await check('a note the user clicked', async () => SCR.here.run(() => openNote(n.rel, { task: id, ws: B.id })), true);
+    } finally { signWaits.drop(id, 'test'); conns.updateTask(id, { steps: steps0, status: status0, waiting: '' }); }
     return { ok: out.every((x) => x.ok), checks: out };
   }
   if (cmd === 'test-stay') {

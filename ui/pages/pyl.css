@@ -204,6 +204,21 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .tp .pane > .pbody { flex: 1; }
 .ptoggle { position: fixed; top: 8px; right: 8px; z-index: var(--z-sticky); -webkit-app-region: no-drag; }
 .ptoggle.on { color: var(--text); }
+/* On the button while the panel is shut: something new (blue), or a page that needs the user (orange). */
+.pdot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); } .pdot.hands { background: var(--agent); }
+/* No room for both: the panel covers the conversation; the button shuts it. */
+@media (max-width: 719px) {
+  .tp.open .pane { position: absolute; inset: 0; width: 100%; border-left: 0; z-index: 1; background: var(--bg); } .tp .pane { transition: none; } .tp .pane > * { width: 100vw; } .tp.open .resizer { display: none; }
+  .ptab.pearl .pn { display: none; }
+}
+/* Earlier: what the conversation used before, one line each. */
+.pold { position: absolute; inset: 0; overflow: auto; padding: var(--s-3) var(--s-2); } .pold[hidden], .pearl[hidden], .pold .ui-search[hidden] { display: none; }
+.pold .ui-search { margin: 0 4px var(--s-2); width: auto; display: flex; } .paddr:has(> .pbar[hidden]) { display: none; }
+.poldrow { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 var(--s-3); border: 0; border-radius: var(--r-md); background: none; color: var(--text); text-align: left; white-space: nowrap; }
+.poldrow:hover { background: var(--hover); } .poldrow:focus-visible { outline-offset: -2px; }
+.poldrow .chip { width: 16px; height: 16px; border-radius: var(--r-sm); font-size: var(--t-xs); flex: none; } .poldrow .fic { display: inline-flex; width: 16px; justify-content: center; color: var(--text-faint); }
+.poldrow .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .poldrow .kd { flex: none; color: var(--text-faint); } .poldrow .wh { margin-left: auto; flex: none; color: var(--text-faint); font-size: var(--t-sm); }
+.ptab.pearl { flex: none; min-width: 0; } .ptab.pearl svg { flex: none; }
 @media (prefers-reduced-motion: reduce) { .tp .pane { transition: none; } }
 .scroller { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
 /* the voice bar is over the conversation: its last line stops above it */
