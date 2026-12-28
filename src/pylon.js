@@ -1108,7 +1108,9 @@ function makePylon(o) {
     return { out: `Under your answer: ${all.join(', ')}`, code: 0 };
   }
   function mayReach(file, ctx, writing) {
-    const p = mayTouch(file, writing);
+    const p = mayTouch(file, writing), acc = o.access ? o.access.shut(ctx, writing) : { off: [], view: [] }, hit = (l) => l.some((d) => within(p, real(d)));
+    if (hit(acc.off)) throw new Error(`The user turned off the folder ${file} is in (Access). If the job can't be done without it, ask them: pyl access on "${path.dirname(p)}".`);
+    if (hit(acc.view)) throw new Error(`${file} is in a folder the user lets you only look at (Access). To write there, ask them: pyl access on "${path.dirname(p)}".`);
     if (o.shutTo && o.shutTo(ctx, writing).some((d) => within(p, real(d)))) throw new Error(`${file} is in ${/\/Projects\//.test(p) ? 'a project you’re not on, or ' : ''}another workspace, which this one's agents can't ${writing ? 'write to' : 'read'}.`);
     return p;
   }
@@ -2182,7 +2184,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (typeof v !== 'string' || !v.startsWith('@') || v.length < 2) return v;
     const c = ctx || {};
     const f = path.resolve(c.task && !(c.cwd && path.isAbsolute(c.cwd)) ? taskDir(c.task) : c.cwd || process.cwd(), v.slice(1).replace(/^~(?=$|\/)/, require('os').homedir()));
-    const at = mayTouch(f); // never Pylon's own data (its vault, sign-ins, settings) into a request
+    const at = mayReach(f, c); // never Pylon's own data (its vault, sign-ins, settings) into a request, nor what's closed to the agent
     try { return fs.readFileSync(at, 'utf8'); } catch (e) { throw new Error(`Couldn't read ${f}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`); }
   };
   const throttled = (res, buf) => res.status === 429 || (res.status === 503 && res.headers.get('retry-after'))
@@ -2277,7 +2279,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (pos.length !== 2) throw new Error('pyl ssh <conn> put <local file> <remote path> [--sudo] | get <remote path> <local file>');
       [local, remote] = copy === 'put' ? pos : [pos[1], pos[0]];
       local = path.resolve(ctx.cwd || process.cwd(), local);
-      mayTouch(local, copy === 'get');
+      mayReach(local, ctx, copy === 'get');
       if (copy === 'put') {
         try { data = fs.readFileSync(local); } catch (e) { return { out: `Can't read ${local}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`, code: 66 }; }
         if (data.length > 100e6) return { out: `${local} is over 100 MB; copy it another way.`, code: 1 };
@@ -2384,12 +2386,15 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // A dashboard tile's run: read-only, and (once the user kept the tile) quiet: it never asks, opens
   // a sign-in or waits; what it can't do, it fails with. Ended with runEnd.
   // ws: the dashboard's workspace; a tile reads only connections in it.
+  // One the user turned off for the agent this is for (Access): a tile or an app doesn't reach it for that agent either.
+  function onFor(c, ctx, cmd, who) { const me = ctx && ctx.task && conns.task(ctx.task); if (me && o.access && o.access.said(me, 'conns', c.id) === false) throw new Error(notHere(c, ctx, cmd, who).out); }
   function tileRun(names, label, who, ctx, quiet, ws) {
     const cs = [];
     for (const name of names) {
       const c = conns.find(name);
       if (!c || c.kind === 'app') throw new Error(`No connection “${name}”. pyl list shows them.`);
       if (ws && !inWs(c, ws)) throw new Error(`${c.name} isn't in the workspace “${wsName(ws)}”, so this tile can't read it. Add it to this workspace from its page in Pylon.`);
+      onFor(c, ctx, label, who);
       if (!cs.includes(c)) cs.push(c);
     }
     const key = require('crypto').randomBytes(16).toString('hex');
@@ -2402,7 +2407,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // the function changes things and the role may write. Ended with end().
   function appRun(ids, label, who, ctx, readOnly) {
     const cs = [];
-    for (const id of ids) { const c = conns.find(id); if (c && c.kind !== 'app' && !cs.includes(c)) cs.push(c); }
+    for (const id of ids) { const c = conns.find(id); if (c && c.kind !== 'app' && !cs.includes(c)) { onFor(c, ctx, label, who); cs.push(c); } }
     const key = require('crypto').randomBytes(16).toString('hex');
     runs.set(key, { key, conns: new Set(cs.map((c) => c.id)), who, ctx: ctx || {}, label, started: Date.now(), calls: 0, failed: 0, ok: new Set(), asking: new Map(), ready: new Set(), readOnly: !!readOnly,
       deniedWhy: readOnly ? `${label} only reads, so it can't make this call. A function that changes things says "does": "change" in app.json, and its role "access": "write".` : '' });
@@ -3488,8 +3493,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     let what, key = '', said;
     // (A path, or a folder's own name that's on the list; else a connection, else an agent.)
     const p = /^[~/.]/.test(name) ? path.resolve(ctx.cwd || require('os').homedir(), name.replace(/^~(?=\/|$)/, require('os').homedir())) : '';
-    const f = v.folders.find((x) => x.path === p || is(x));
-    if (/^this mac$/i.test(name) || p === require('os').homedir()) { what = 'mac'; said = 'This Mac'; }
+    const f = v.folders.find((x) => x.path === p || (p && x.path === real(p)) || is(x));
+    if (/^this mac$/i.test(name) || (p && !f && within(real(require('os').homedir()), real(p)))) { what = 'mac'; said = 'This Mac'; }
     else if (p || f) {
       const d = f ? f.path : p;
       if (!f && !(fs.existsSync(d) && fs.statSync(d).isDirectory())) return { out: `There's no folder ${name}.`, code: 64 };
@@ -3501,6 +3506,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     const file = what === 'folder' || what === 'mac', whose = me && t.id === me.id ? 'you' : t.name;
     if (!on) {
+      // Only to look at is less than all, never more than nothing.
+      if (view && what === 'folder' && o.access.stateAt(t, key) === 'off') return { out: `${said} is off for ${whose} already. To look at it, ask the user: pyl access on "${name}" --view`, code: 2 };
       o.access.set(t, what, key, file ? (view ? { can: 'view' } : { on: false }) : false);
       return { out: `${said} is ${file && view ? 'only to look at' : 'off'} for ${whose} now${file ? ', from the next message on' : ''}. The user can turn it on in the header › Access.`, code: 0 };
     }

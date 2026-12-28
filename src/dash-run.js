@@ -5,6 +5,8 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
+const BELT = require('./seatbelt');
+const KEEP = require('./keep');
 const { checkData, fromRows, rangeDates } = require('./dashboards');
 
 const RUN_MS = 60000;
@@ -40,6 +42,7 @@ function errorOf(err) {
 }
 
 function makeRunner(o) {
+  // box(ws, ctx, tile): what the script can't reach, as the sandbox of the agents' own commands (main.js scriptBox).
   // o: tileRun (pylon's), sheetsFor(store) → the Sheets store of the dashboard's workspace, base (folder for sheet paths)
   async function runScript(store, item, tile, range, run, ws) {
     const f = store.script(item, tile);
@@ -54,7 +57,7 @@ function makeRunner(o) {
     if (!py) env.ELECTRON_RUN_AS_NODE = '1';
     if (!env.TZ) delete env.TZ;
     try {
-      const out = await new Promise((res) => execFile(bin, [f], { cwd: path.dirname(f), env, timeout: RUN_MS, maxBuffer: MAX_OUT, killSignal: 'SIGKILL' },
+      const out = await new Promise((res) => execFile(...BELT.wrap(bin, [f], o.box(ws, run.ctx, tile)), { cwd: path.dirname(f), env, timeout: RUN_MS, maxBuffer: MAX_OUT, killSignal: 'SIGKILL' },
         (e, stdout, stderr) => res({ e, stdout: String(stdout || ''), stderr: String(stderr || '') })));
       const used = r.end() || {};
       if (out.e) {
@@ -66,12 +69,13 @@ function makeRunner(o) {
       return { data, calls: used.calls || 0, denied: used.denied || '' };
     } finally { r.end(); }
   }
-  async function runSheet(tile, ws) {
+  async function runSheet(tile, ws, run) {
     const S = require('./sheets');
     const sheets = o.sheetsFor(ws);
     if (!sheets) throw new Error('Sheets isn’t added.');
     const p = sheets.resolve(tile.src.sheet, o.base());
     if (!p) throw new Error(`No sheet “${tile.src.sheet}”.`);
+    if (o.box(ws, run.ctx, tile).closed.some((d) => KEEP.within(KEEP.real(p), d))) throw new Error(`${tile.src.sheet} is in a folder that's closed to it.`);
     const book = await sheets.get(p);
     let g = tile.src.range ? S.parseRange(tile.src.range) : null;
     if (tile.src.range && !g) throw new Error(`“${tile.src.range}” isn’t a range.`);
@@ -89,7 +93,7 @@ function makeRunner(o) {
     let out;
     try {
       if (tile.src.kind === 'sheet') {
-        const r = await runSheet(tile, ws);
+        const r = await runSheet(tile, ws, run || {});
         out = { at: Date.now(), okAt: Date.now(), ms: Date.now() - started, range, file: r.file, data: fromRows(tile.as, r.data, tile.src.unit) };
       } else {
         const r = await runScript(store, item, tile, range, run || {}, ws);

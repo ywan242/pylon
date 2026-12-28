@@ -794,13 +794,30 @@ function usable(c, ctx) {
   return seesEvery(t) && !ctx.ws ? !!c : inWs(c, wsFor(ctx));
 }
 // Pylon's own program: its source and the Electron it runs in.
-const PROGRAM = [path.join(__dirname, '..'), path.join(process.execPath, '..', '..', '..')];
+const PROGRAM = [path.join(__dirname, '..'), path.join(process.execPath, '..', '..', '..')].map(KEEP.real);
+// Its own places, but not one that is a link: an agent may have put that there, to open what it leads to.
+let FILES_AT = '';
+function straight(p) {
+  if (!FILES_AT) FILES_AT = KEEP.real(pylon.filesRoot);
+  const base = KEEP.within(p, pylon.filesRoot) ? pylon.filesRoot : path.dirname(p), want = path.join(base === pylon.filesRoot ? FILES_AT : KEEP.real(base), path.relative(base, p)), at = KEEP.real(p);
+  return KEEP.within(at, want) && KEEP.within(want, at);
+}
 // The folders it closes, for the sandbox and for what Pylon reads or writes for it.
 function closedFor(t) {
   const a = accessOf(t);
   if (!a) return { shut: [], readOnly: [], tight: [] };
   const im = improverOf(t), w = workspaces.dir(wsOfTask(t));
-  return ACC.closing(a, { home: os.homedir(), disks: DISKS.external(), runs: PROGRAM, own: [pylon.taskDir(t.id), pylon.taskDir(workOf(t).id), path.join(pylon.filesRoot, 'Connections'), path.join(w, 'Memory.md'), path.join(w, '.pylon')].concat(im ? [im.src, im.base, im.gitDir()] : []) });
+  return ACC.closing(a, { home: os.homedir(), disks: DISKS.external(), runs: PROGRAM, own: [pylon.taskDir(t.id), pylon.taskDir(workOf(t).id), path.join(pylon.filesRoot, 'Connections'), path.join(w, 'Memory.md'), path.join(w, '.pylon')].concat(im ? [im.src, im.base, im.gitDir()] : []).filter(straight) });
+}
+// What a script Pylon runs for its agents (a dashboard's tile, a connection's watch) may not reach: the sandbox their own
+// commands have. wss: whose workspace it's for. ctx: the agent that runs it. by: who made it, for one that runs by
+// itself: what it prints is there for them.
+function scriptBox(wss, ctx, by) {
+  const home = os.homedir(), of = (by || []).map((id) => conns.task(id)).filter(Boolean).map((t) => ({ t, c: closedFor(t) }));
+  const shut = shutTo(ctx).concat(of.flatMap(({ t, c }) => c.shut.concat(t.assistant ? [] : projectsShut(t))));
+  return { noOpen: true,
+    closed: [...new Set([app.getPath('userData'), pylon.sshDir].concat(workspaces.folders().filter((d) => !wss.some((w) => workspaces.dir(w) === d)), shut).map(KEEP.real))],
+    noWrite: [...new Set([path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].concat(sourcesShut(null), shutTo(ctx, true), of.flatMap(({ c }) => c.readOnly)).map(KEEP.real))] };
 }
 // --ws "<workspace>" on a command: which, if this one may.
 function pickWs(ctx, name) {
@@ -4812,7 +4829,9 @@ const products = () => PRODUCTS || (PRODUCTS = new Products({
     let there = [];
     try { there = fs.readdirSync(base).map((n) => path.join(base, n)); } catch (e) { /* none */ }
     const closed = [app.getPath('userData'), pylon.sshDir].concat(workspaces.folders().filter((d) => d !== workspaces.dir(p.ws)), there.filter((d) => d !== own)).map(KEEP.real);
-    return { closed, noWrite: [path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].concat(sourcesShut()).map(KEEP.real) };
+    // What's off for an agent on the project (Access): it wrote the program, and reads what it prints.
+    const acc = agentsLive().filter((t) => t.access && (projectOf(t) || {}).id === id).map(closedFor);
+    return { closed: closed.concat(acc.flatMap((c) => c.shut)), noWrite: [path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].concat(sourcesShut(), acc.flatMap((c) => c.readOnly)).map(KEEP.real) };
   },
   // The tab it was opened in counts wherever it went meanwhile (a sign-in on another site); an agent's try, while its page is open.
   shown: (it) => [...(it.tries || [])].some((w) => !w.isDestroyed()) || SCR.all().some((S) => S.tabs && S.tabs.all().some((t) => { if (it.tab === t.id) return true; try { const u = new URL(t.wc.getURL() || t.wanted); return ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname) && Number(u.port) === it.port; } catch (e) { return false; } })),
@@ -4918,6 +4937,10 @@ function accessView(id) {
 }
 function accessSet(id, what, key, to) {
   const t = conns.task(id);
+  if (what === 'folder' && path.isAbsolute(key) && !((t && t.access && t.access.folders) || []).some((f) => f.path === key)) {
+    key = KEEP.real(key);
+    if (KEEP.within(KEEP.real(os.homedir()), key)) { what = 'mac'; key = ''; } // the home folder, or one it's in: This Mac, which leaves the programs' folders
+  }
   if (!t || t.kind !== 'agent' || !['conns', 'agents', 'folder', 'mac'].includes(what)) return false;
   if (what === 'conns' ? !conns.get(key) : what === 'agents' ? !conns.task(key) || key === id : what === 'folder' ? !path.isAbsolute(key) : false) return false;
   if ((what === 'folder' || what === 'mac') && to !== null) { const x = to || {}; to = {}; if (typeof x.on === 'boolean') to.on = x.on; if (['edit', 'view'].includes(x.can)) to.can = x.can; }
@@ -4953,6 +4976,8 @@ const ACCESS_API = {
   said: (me, what, id) => ACC.said(accessOf(me), what, id),
   of: (me) => workOf(me),
   view: (t) => accessView(t.id),
+  shut: (ctx, writing) => { const t = ctx && ctx.task && conns.task(ctx.task), c = t && closedFor(t); return c ? { off: c.shut, view: writing ? c.readOnly : [] } : { off: [], view: [] }; },
+  stateAt: (t, p) => ACC.stateAt(t.access, p, { home: os.homedir(), disks: DISKS.external() }),
   set: (t, what, key, to) => accessSet(t.id, what, key, to),
   ask: (ctx, who, title, detail) => approve({ kind: 'change', who, host: 'Pylon', task: ctx.task, title, detail, yes: 'Turn on', no: 'Not now' }),
 };
@@ -5207,7 +5232,8 @@ const AGENTS = {
     if (ok === 'none') return { out: 'No answer from the user about the new agent (the card ran out of time). That isn’t a no: ask them, then try again.', code: 6 };
     if (ok !== 'allow') return { out: 'The user said no to the new agent.', code: 2 };
     const t = agentAdd(w, name, about, up ? up.id : '', p ? p.id : '');
-    if (maker) conns.updateTask(t.id, { madeBy: maker.id });
+    // It starts with its maker's access: what's off for one isn't open to the one it hands the job to.
+    if (maker) conns.updateTask(t.id, { madeBy: maker.id, access: accessOf(maker) ? JSON.parse(JSON.stringify(accessOf(maker))) : null });
     pushState();
     const made = `Made the agent “${name}” (${t.id}) ${where.replace(/^In/, 'in').replace(/\.$/, '')}.`;
     const job = `If the user asked for a first job, give it: pyl agents message "${name}" "<the job>"`;
@@ -5329,8 +5355,11 @@ function newRunner(agent, task) {
   // One that changes Pylon reads every workspace, to see what tasks did; writes in its own.
   const readAll = buildsPylon(conns.task(task.id) || task);
   // What the user turned off for it (Access). Its tools go by these too: they don't run in the sandbox.
+  // RP: a path in a rule is a pattern, where [Draft] is one letter. Such a sign becomes ?, any one letter: it closes that name, and
+  // at most one that differs just there.
+  const RP = (d) => String(d).replace(/[[\]{}*?\\!]/g, '?');
   const acc = closedFor(conns.task(task.id) || task), files = (d) => { try { return !fs.statSync(d).isDirectory(); } catch (e) { return false; } };
-  const accRule = (d, ...tools) => tools.map((x) => (files(d) ? `${x}(/${d})` : `${x}(/${d}/**)`));
+  const accRule = (d, ...tools) => tools.map((x) => (files(d) ? `${x}(/${RP(d)})` : `${x}(/${RP(d)}/**)`));
   fs.mkdirSync(dir, { recursive: true });
   fs.mkdirSync(cdir, { recursive: true });
   // One that changes Pylon works in its copy of Pylon's source, and may write there (and in the
@@ -5347,14 +5376,14 @@ function newRunner(agent, task) {
     'grep', 'rg', 'sed', 'awk', 'sort', 'uniq', 'cut', 'tr', 'find', 'xargs', 'diff', 'cmp', 'cp', 'mv', 'rm', 'mkdir', 'touch', 'ln', 'chmod', 'echo', 'printf',
     'date', 'tee', 'tar', 'zip', 'unzip', 'gzip', 'gunzip', 'which', 'file', 'stat', 'du', 'basename', 'dirname', 'realpath', 'test', 'true', 'sleep'];
   const allow = CMDS.flatMap((c) => [`Bash(${c}:*)`, `Bash(${c} *)`]).concat(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch', 'NotebookEdit', 'Task', 'Agent']);
-  const deny = ['AskUserQuestion', `Read(/${data}/**)`, `Write(/${data}/**)`, `Edit(/${data}/**)`, ...[path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].flatMap((d) => [`Write(/${d}/**)`, `Edit(/${d}/**)`]), `Bash(*${data.replace(home, '')}/*)`, `Bash(*${data.replace(home, '')})`, `Bash(*${pylon.sshDir}*)`,
-    ...others.flatMap((d) => (readAll ? [`Write(/${d}/**)`, `Edit(/${d}/**)`] : [`Read(/${d}/**)`, `Write(/${d}/**)`, `Edit(/${d}/**)`, `Bash(*${d.replace(home, '')}/*)`].concat(as ? [`Read(/${d})`, `Write(/${d})`, `Edit(/${d})`] : []))),
-    ...reads.flatMap((d) => [`Write(/${d}/**)`, `Edit(/${d}/**)`]),
+  const deny = ['AskUserQuestion', `Read(/${RP(data)}/**)`, `Write(/${RP(data)}/**)`, `Edit(/${RP(data)}/**)`, ...[path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].flatMap((d) => [`Write(/${RP(d)}/**)`, `Edit(/${RP(d)}/**)`]), `Bash(*${data.replace(home, '')}/*)`, `Bash(*${data.replace(home, '')})`, `Bash(*${pylon.sshDir}*)`,
+    ...others.flatMap((d) => (readAll ? [`Write(/${RP(d)}/**)`, `Edit(/${RP(d)}/**)`] : [`Read(/${RP(d)}/**)`, `Write(/${RP(d)}/**)`, `Edit(/${RP(d)}/**)`, `Bash(*${d.replace(home, '')}/*)`].concat(as ? [`Read(/${RP(d)})`, `Write(/${RP(d)})`, `Edit(/${RP(d)})`] : []))),
+    ...reads.flatMap((d) => [`Write(/${RP(d)}/**)`, `Edit(/${RP(d)}/**)`]),
     ...acc.shut.flatMap((d) => accRule(d, 'Read', 'Write', 'Edit')), ...acc.readOnly.flatMap((d) => accRule(d, 'Write', 'Edit')),
     'Bash(ssh:*)', 'Bash(scp:*)', 'Bash(sftp:*)', 'Bash(security:*)',
     // Claude Code's own list of its other sessions: a message sent there lands in an inbox Pylon
     // never reads (a task that's done has no one reading it). Tasks reach each other with pyl tasks.
-    'ListAgents', ...sourcesShut(im).flatMap((d) => [`Write(/${d}/**)`, `Edit(/${d}/**)`])];
+    'ListAgents', ...sourcesShut(im).flatMap((d) => [`Write(/${RP(d)}/**)`, `Edit(/${RP(d)}/**)`])];
   // The real boundary: Claude Code's sandbox (macOS's own), around every shell command. It can't
   // read or write Pylon's data folder (the vault, cookies, settings), other workspaces or the SSH
   // sessions, and writes only in the home folder, on external disks (those there as its turn begins) and temp; so any
@@ -5978,6 +6007,8 @@ const THINGS = TH.things({
   },
   shrink: (f, side) => { const img = nativeImage.createFromPath(f), { width } = img.getSize(); return (width > side ? img.resize({ width: side, quality: 'best' }) : img).toJPEG(82); },
 });
+// Those an agent attaches: not from a folder that's off for it (Access).
+function openTo(t, list) { for (const x of list) pylon.mayReach(x.file, { task: t.id }); return list; }
 // What a question shows (pyl ask): each answer's picture, and the one thing it's about. pics, c.files: read by pyl,
 // as the agent; c.attach: the name of a design, a note or a sheet. A picture is kept by Pylon (THINGS.keep); another
 // file goes in the agent's Attached folder, to open from there. → { pics: their ids, things, files }
@@ -5995,7 +6026,7 @@ async function askShow(c, pics) {
   for (const f of c.files || []) { const x = IMG_EXT.test(f.name) ? await keep(f) : null; if (x) out.things.push(x); else out.files.push(...attachSent(t, [f])); }
   if ((c.attach || []).length) {
     const ws = (t.assistant && c.ws) || wsOfTask(t);
-    try { out.things.push(...(await THINGS.ready(c.attach.map((n) => THINGS.find(n, ws)), false)).map((x) => x.thing)); } catch (e) { throw no(String(e.message).replace(/\s*Nothing was sent\./, '')); }
+    try { out.things.push(...(await THINGS.ready(openTo(t, c.attach.map((n) => THINGS.find(n, ws))), false)).map((x) => x.thing)); } catch (e) { throw no(String(e.message).replace(/\s*Nothing was sent\./, '')); }
   }
   return out;
 }
@@ -6049,7 +6080,8 @@ async function messageTask(fromTask, task, text, sent, attach, chosen, hand) {
   const away = ws !== wsOfTask(task);
   const all = (attach && attach.length) || (!away && /["“]/.test(text)) ? THINGS.all(ws) : [];
   const found = [];
-  for (const x of (attach || []).map((n) => THINGS.find(n, ws, all)).concat(away ? [] : THINGS.named(fromTask, text, all))) if (!found.includes(x)) found.push(x);
+  openTo(fromTask, (attach || []).map((n) => THINGS.find(n, ws, all)));
+  for (const x of (attach || []).map((n) => THINGS.find(n, ws, all)).concat(away ? [] : THINGS.named(fromTask, text, all).filter((x) => { try { openTo(fromTask, [x]); return true; } catch (e) { return false; } }))) if (!found.includes(x)) found.push(x);
   if (found.length > TH.MOST) throw Object.assign(new Error(`At most ${TH.MOST} things in a message. Nothing was sent.`), { code: 64 });
   if (found.length && away) attachedDir(task);
   const list = found.length ? await THINGS.ready(found, away) : [];
@@ -8254,7 +8286,7 @@ const dashBusy = new Map(); // workspace|dashboard|tile → its run
 function dashRefresh(B, item, t, run) {
   const k = `${B.id}|${item}|${t.id}`;
   if (dashBusy.has(k)) return dashBusy.get(k);
-  if (!dashRunner) dashRunner = makeRunner({ tileRun: (...a) => pylon.tileRun(...a), sheetsFor: (ws) => bundle(ws).sheets, base: () => os.homedir() });
+  if (!dashRunner) dashRunner = makeRunner({ tileRun: (...a) => pylon.tileRun(...a), sheetsFor: (ws) => bundle(ws).sheets, base: () => os.homedir(), box: (ws, ctx, tile) => scriptBox([ws], ctx, [tile.task]) });
   if (wsShown(B.id)) sendPages('dashboards', { item, what: 'busy', tile: t.id });
   const p = dashRunner.refresh(B.dashboards, item, t, run || { who: 'Dashboards', ctx: {}, quiet: true }, B.id).finally(() => dashBusy.delete(k));
   dashBusy.set(k, p);
@@ -12041,7 +12073,12 @@ async function start() {
     const d = app.getPath('userData'), home = os.homedir(), at = pylon && pylon.filesRoot;
     return [{ dir: d, but: at ? [at, path.join(d, 'downloads')] : [path.join(d, 'downloads')] }, ...(pylon ? [{ dir: pylon.sshDir }] : []), { dir: path.join(home, '.ssh') }, { dir: path.join(home, 'Library', 'Keychains') },
       ...workspaces.folders().flatMap((dir) => [{ dir }, { dir: path.join(dir, 'Projects') }]), // (a project: only for those on it)
-      ...(pylon ? sourcesShut(null) : []).map((x) => ({ dir: x }))];
+      ...(pylon ? sourcesShut(null) : []).map((x) => ({ dir: x })),
+      // What the user turned off for an agent (Access): for links where that agent writes. Links elsewhere are the user's own.
+      ...(pylon ? agentsLive().filter((t) => t.access) : []).flatMap((t) => {
+        const c = closedFor(t), only = [workspaces.dir(wsOfTask(t)), path.join(at, 'Connections')];
+        return c.shut.map((dir) => ({ dir, only })).concat(c.readOnly.map((dir) => ({ dir, only, view: true })));
+      })];
   });
   makeMail();
   pylon = makePylon({
@@ -12210,6 +12247,8 @@ async function start() {
   // Connections' watches (src/watch.js): what's new on them, as events for agents' hooks.
   watches = WATCH.makeWatches({
     conns, run: (c, label) => pylon.tileRun([c.id], label, 'Watch', {}, true),
+    // (Its function lies where any agent in the connection's workspaces may write it: what's off for one of them is off here.)
+    box: (c) => { const wss = workspaces.list().map((w) => w.id).filter((w) => inWs(c, w)); return scriptBox(wss, {}, agentsLive().filter((t) => t.access && wss.includes(wsOfTask(t))).map((t) => t.id)); },
     fnFile: (c, fn) => { const f = pylon.fnList(c).find((x) => x.name === fn); return f ? f.file : ''; },
     emit: (c, event, data) => { for (const B of WS.values()) B.hooks.event(c.id, event, data); },
     changed: (c) => sendPages('hooks', c.id),

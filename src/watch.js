@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const { parseOut, errorOf, python } = require('./dash-run');
+const BELT = require('./seatbelt');
 
 const MIN_EVERY = 5; // minutes: at most every 5 minutes
 const RUN_MS = 120000;
@@ -61,7 +62,7 @@ function makeWatches(o) {
         PYL_SINCE: String((w.last && w.last.okAt) || 0) }, r.env);
       if (!py && bin === process.execPath) env.ELECTRON_RUN_AS_NODE = '1';
       try {
-        const out = await new Promise((res) => execFile(bin, [f], { cwd: path.dirname(f), env, timeout: RUN_MS, maxBuffer: MAX_OUT, killSignal: 'SIGKILL' },
+        const out = await new Promise((res) => execFile(...BELT.wrap(bin, [f], o.box(c)), { cwd: path.dirname(f), env, timeout: RUN_MS, maxBuffer: MAX_OUT, killSignal: 'SIGKILL' },
           (e, stdout, stderr) => res({ e, stdout: String(stdout || ''), stderr: String(stderr || '') })));
         const used = r.end() || {};
         if (out.e) throw new Error(out.e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'It printed over 2 MB.' : out.e.killed ? `It ran over ${RUN_MS / 1000} s and was stopped.` : errorOf(out.stderr) || out.e.message);

@@ -83,3 +83,9 @@ differs is kept, on the agent (`task.access`), and it holds for its tasks and cr
   hidden folders), nor the agent's own folder, nor Pylon's program, which pyl runs from.
 - `pyl access off | on "<name>"`: an agent turns its own off when the user says so. On asks the user on a card: words
   on a page or in a mail could tell an agent to do it.
+- Pylon keeps to it as well, where it runs or reads something for an agent: a dashboard tile's script and a watch's
+  run in the same sandbox (`scriptBox`, src/main.js), a program on a project's page goes by what's off for the agents on it, and a
+  link in the agent's workspace doesn't lead Pylon into a closed folder (src/guard.js).
+- An agent made by another starts with its maker's access.
+- What isn't covered: with an open folder inside a closed one, the closed one is closed by what's in it as the turn
+  begins. A new file right in it can still be made, and read, until the next turn.
