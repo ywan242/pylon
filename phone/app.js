@@ -804,7 +804,7 @@ const saveDrafts = () => keep('pylon-drafts', S.drafts);
 function drawFirst() {
   const f = S.talk.first, cv = $('.cv'), on = !!f && !S.out.some((m) => m.id === S.talk.id);
   cv.classList.toggle('first', on);
-  const was = $('.cv > .pw'), h = on ? `<p>${esc(f.about)}</p><div class="prs">${f.starts.map((x) => `<button class="pr" data-try="${esc(x.say)}">${makesIcon(x.makes)}<span>${esc(x.say)}</span>${goIcon}</button>`).join('')}</div>` : '';
+  const was = $('.cv > .pw'), h = on ? `<p>${esc(f.about)}</p>${f.starts.length || f.wait ? `<div class="prs">${f.starts.map((x) => `<button class="pr" data-try="${esc(x.say)}">${makesIcon(x.makes)}<span>${esc(x.say)}</span>${goIcon}</button>`).join('')}</div>` : ''}` : '';
   if (!on) { if (was) was.remove(); return; }
   const el = was || cv.insertBefore(Object.assign(document.createElement('div'), { className: 'pw' }), cv.firstChild);
   if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; }
@@ -1308,7 +1308,7 @@ app.addEventListener('click', (e) => {
     return;
   }
   if ((b = q('[data-open]'))) { const k = b.dataset.open; if (S.open.has(k)) S.open.delete(k); else S.open.add(k); S.end = false; const g = b.closest('.list-in'), x = S.talk.items.find((y) => y.k === k); g.replaceWith(group(x)); fillPics(); return; }
-  if ((b = q('[data-try]'))) { send(b.dataset.try); return; }
+  if ((b = q('[data-try]'))) { if (!S.out.some((m) => m.id === S.talk.id)) send(b.dataset.try); return; } // (tapped twice: once)
   if ((b = q('[data-now]'))) { b.disabled = true; call('now', { id: S.talk.id, qid: b.dataset.now }).catch((err) => drop(err.message)); return; }
   if ((b = q('.pown'))) {
     const o = b.dataset.own, x = q('[data-orm]');

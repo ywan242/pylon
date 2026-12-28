@@ -5147,15 +5147,17 @@ function agentAdd(w, name, about, parent, project) {
 // An agent's page until its first message (src/starts.js): what it's for, and what to begin with.
 const STARTS = require('./starts');
 const ASSISTANT_ABOUT = 'Does anything, in every workspace';
+const startsDue = new Map(); // agent → what it's for, while its starts are being written: their room on the page is kept only then
 function firstOf(t) {
   if (t.kind !== 'agent' || (t.steps || []).length || t.prompt) return null;
-  return t.assistant ? { about: t.about && t.about !== ASSISTANT_ABOUT ? t.about : STARTS.ASSISTANT.about, starts: STARTS.ASSISTANT.starts } : { about: t.about || '', starts: t.starts || [] };
+  return t.assistant ? { about: t.about && t.about !== ASSISTANT_ABOUT ? t.about : STARTS.ASSISTANT.about, starts: STARTS.ASSISTANT.starts } : { about: t.about || '', starts: t.starts || [], wait: startsDue.has(t.id) };
 }
 // Written by the user's AI as the agent is made, whoever makes it. Without an answer the page has only what it's for.
 async function writeStarts(id) {
   const t = conns.task(id);
   if (!t || t.assistant || !t.about || (t.steps || []).length) return;
   const p = projectOf(t), about = t.about;
+  startsDue.set(id, about);
   let files = [];
   if (p) { try { files = projects().list(p.id, '').items.slice(0, 20).map((f) => f.name); } catch (e) { /* none */ } }
   const input = STARTS.input({ name: t.name, about, project: p ? p.name : '', files, conns: accessConns(t).filter((c) => ACC.said(t.access, 'conns', c.id) !== false).slice(0, 20).map((c) => c.name) });
@@ -5164,8 +5166,10 @@ async function writeStarts(id) {
   // (Gemini has no way to be asked one thing without a conversation: another AI that's connected writes them.)
   for (const k of settings.get('agent') === 'codex' ? ['codex', 'claude'] : ['claude', 'codex']) { try { l = STARTS.read(await ask[k]()); } catch (e) { trace('starts ' + id, { by: k, no: String(e.message).slice(0, 200) }); } if (l.length) break; }
   const now = conns.task(id);
-  if (!l.length || !now || now.about !== about) return; // (said anew meanwhile: that has its own on the way)
-  conns.updateTask(id, { starts: l });
+  if (startsDue.get(id) !== about) return; // (said anew meanwhile: that has its own on the way)
+  startsDue.delete(id);
+  if (!now || now.about !== about) return;
+  if (l.length) conns.updateTask(id, { starts: l });
   sendPages('tasks', null);
 }
 // From the left panel (the user's own click, so no card): a new agent in a workspace, maybe under one.

@@ -410,7 +410,7 @@ function startRows(st) {
 }
 // An agent's page before its first message: what it's for, and a few things to begin with (src/starts.js). A click sends
 // one as it stands. Room for three is kept from the start, so the words don't move when they come.
-const firstHtml = (f) => (f && f.about ? `<div class="ftry"><p title="${esc(f.about)}">${esc(f.about)}</p><div class="frows">${f.starts.map((x) => `<button class="frow" data-try="${esc(x.say)}">${makesIcon(x.makes)}<span>${esc(x.say)}</span>${goIcon}</button>`).join('')}</div></div>` : '');
+const firstHtml = (f) => (f && f.about ? `<div class="ftry"><p title="${esc(f.about)}">${esc(f.about)}</p>${f.starts.length || f.wait ? `<div class="frows">${f.starts.map((x) => `<button class="frow" data-try="${esc(x.say)}">${makesIcon(x.makes)}<span>${esc(x.say)}</span>${goIcon}</button>`).join('')}</div>` : ''}</div>` : '');
 function renderPick() {
   const st = T.start;
   document.title = st.name;
