@@ -171,7 +171,7 @@ function renderWelcome() {
     + head('Connect your AI') + `<div class="group">${st ? welcomeRow('claude') + welcomeRow('codex') + welcomeRow('antigravity') : '<div class="empty">Checking…</div>'}</div>`
     + head('Email') + `<div class="group">${emailRow()}</div>` + note((S.email && S.email.me ? '' : 'Optional. ') + AGENTS_DO)
     + head('This Mac') + '<div class="group">' + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + '</div>'
-    + (ready ? `<div class="go">${btn('Start', 'welcome-start', {}, 'primary')}</div>` : '') + '</div>';
+    + `<div class="go">${ready ? btn('Start', 'welcome-start', {}, 'primary') : ''}</div></div>`;
 }
 
 /* ---------- Email ----------
