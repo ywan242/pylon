@@ -8,6 +8,9 @@ their own: `SETUP_SYSTEM` for a connection task (signing in, keys, APIs, pages t
 service: what holds for one goes in its memo, how a command works in `pyl help`. The connection keeps who is at it and how
 far it is (`c.setup`, src/settingup.js), and its page, the Connections list and the left panel show that.
 
+- A connection task signs in and makes a key with full access, nothing more: what's done there (creating,
+  deploying, checking a page) stays with the task that asked, and the connection task hands it back.
+- Asked again for the same connection, it's told only what's needed now, not the earlier requests.
 - Whoever sets it up reports with `pyl setup <conn> now | done --works … --untested … | problem`.
 - A row under Connections in the left panel while it goes on; with a blue dot once it's ready, until
   its page or conversation is opened. A click opens the conversation.

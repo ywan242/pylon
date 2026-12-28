@@ -682,6 +682,10 @@ of the left panel. pyl agents says who has one open; name one in your answer, an
                                              (a server: user@host)
   pyl connect <connection> --for "…"         one that's there: more access, or another address of the
                                              same service
+It gets you in, with a key that may do everything there; it doesn't do your job. What you do there is yours:
+creating or changing things, deploying, looking whether a page works. Something the key can't do, do on the
+service's website, when that's a connection here, signed in (pyl web <conn>). A page you put online yourself
+you look at yourself: pyl browse <address>, or, behind a sign-in, pyl add web <address>, then pyl web <conn> open.
 Then do what doesn't depend on it and end your turn: its result comes to you as a message, and you go on.`,
 
   setup: `pyl setup — while you set up a connection, the user follows it on the connection's page. Say how it goes there.
@@ -2189,7 +2193,7 @@ function makePylon(o) {
     if (req.masks && req.masks.length) text = handover.mask(text, req.masks);
     let head = `HTTP ${res.status} ${res.statusText} · ${ms} ms · ${buf.length} bytes${ct ? ' · ' + ct.split(';')[0] : ''}`;
     if (waited) head += `\n(The API said to slow down; waited ${Math.round(waited / 1000)} s and sent it again${throttled(res, buf) ? ', and it still says so: wait a minute before the next call' : ''}.)`;
-    if ((res.status === 401 || res.status === 403) && worked) head += `\nThe key works for other calls, so it isn't allowed this one. Don't ask the user for a new key.${ctx.userTask && conn.secretId ? (ctx.setup ? ' Give the key that access yourself: open its settings on the site (its website connection) and add it, or make another in its place (pyl web <conn> save-secret … --for ' + conn.id + ').' : ` If the job needs it: pyl connect ${conn.id} --for "<the access you need>" gets it.`) : ''}`;
+    if ((res.status === 401 || res.status === 403) && worked) head += `\nThe key works for other calls, so it isn't allowed this one. Don't ask the user for a new key.${ctx.userTask && conn.secretId ? (ctx.setup ? ' Give the key that access yourself: open its settings on the site (its website connection) and add it, or make another in its place (pyl web <conn> save-secret … --for ' + conn.id + ').' : ` If the job needs it, do it on the service's website when that's a connection here, signed in. Or: pyl connect ${conn.id} --for "<the access you need>" gets the key that access; the job stays yours.`) : ''}`;
     else if (res.status === 401 && sameKey(conn)) head += `\n${otherWay(conn, sameKey(conn))}`;
     else if (res.status === 401 || res.status === 403) head += `\nThe sign-in was refused. Tell the user ${conn.name}'s token may need replacing.`;
     if (out) { fs.writeFileSync(out, /json|text|xml|csv/.test(ct) ? text : buf); return { out: `${head}\nBody saved to ${out}`, code: res.ok ? 0 : 1 }; }
@@ -4479,9 +4483,10 @@ function makePylon(o) {
       fresh = /^Added/.test(r.out);
       if (!c || !inWs(c, ws)) return r;
     }
-    // One that had a use already keeps it: this one comes with it, and is what the task is told to see to.
+    // One that had a use already keeps it; the task is told only what's needed now (earlier requests, with
+    // limits that no longer hold, stay out of it: the memo says what's there).
     const now = use.replace(/\s+/g, ' ').trim().slice(0, 600), had = c.usedFor || '';
-    if (!had.includes(now)) conns.update(c.id, { usedFor: [had, now].filter(Boolean).join('; ').slice(0, 1200) });
+    if (!had) conns.update(c.id, { usedFor: now });
     const t = o.connectTask(conns.get(c.id), ctx.task || '', ws, had ? `Needed now: ${now}` : '');
     if (fresh && !t.busy) addedIn.set(c.id, t.id); // that task's own to take back, when the address turns out wrong
     if (t.busy) return { out: `${c.name} is being set up already, in the task ${t.id}. Tell it what you need too, and it answers you: pyl agents message ${t.id} "…". Then end your turn.`, code: 0 };
