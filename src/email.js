@@ -194,10 +194,21 @@ function makeEmail(o) {
       put({ at: 'waiting' });
       await openIn(other);
       const until = Date.now() + 30 * 60000;
-      let looked = Date.now();
+      let looked = Date.now(), guessed = false;
       while (on() && Date.now() < until) {
         await sleep(2500);
         if (!on()) return;
+        // At their account's page: they're in. The window closes, so that all of the sign-in is written down;
+        // if they aren't after all, it's back as it was. Once: a wrong guess would close it again and again.
+        if (!guessed && browser.fresh && CHROME.trail && CHROME.landed(await CHROME.trail(browser), ['google.com'], (u) => hostOf(u) !== hostOf(G.account))) {
+          guessed = true;
+          T('landed');
+          if (!on()) return;
+          const closed = await CHROME.settle(browser);
+          if (on() && await over()) return;
+          if (!on()) return;
+          if (closed) await CHROME.reopen(browser);
+        }
         const now = await CHROME.mark(browser, 'google.com');
         if (now === last) {
           // Nothing new in the browser: what came over before may be good all the same (a slow page of

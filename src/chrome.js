@@ -91,12 +91,14 @@ function fresh(b) {
   freshOnes.add(f);
   return f;
 }
+let behind = false; // a test copy's windows open behind what the user is doing
+const quiet = () => { behind = true; };
 // Opened by macOS, as from the Finder, not as a part of Pylon: what the browser does to itself (its
 // updates) would else be said of Pylon. With one open already, this only shows it the page, and ends.
-async function openFresh(b, url) {
+async function openFresh(b, url) { // url '': where it was
   if (b.gone) return;
   b.opened = Date.now();
-  const r = await run('/usr/bin/open', ['-n', '-a', appPath(b), '--args', `--user-data-dir=${b.dir}`, '--use-mock-keychain', '--no-first-run', '--no-default-browser-check', '--new-window', url]);
+  const r = await run('/usr/bin/open', [...(behind ? ['-g'] : []), '-n', '-a', appPath(b), '--args', `--user-data-dir=${b.dir}`, '--use-mock-keychain', '--no-first-run', '--no-default-browser-check', ...(url ? ['--new-window', url] : ['--restore-last-session'])]);
   if (!r.ok) throw new Error(`${b.name} didn’t open: ${r.err.trim().slice(0, 200)}`);
 }
 // The sign-in is over: its window closes, and its folder goes once it has.
@@ -114,10 +116,10 @@ async function done(b) {
   freshOnes.delete(b);
   rid(b.dir);
 }
-// The browser writes its cookies down up to half a minute late, but all of them as it quits. So when the user
-// says they're in, their window (a fresh one only) closes, and what's read then is what they have. → whether it did.
 // The number of the browser that has a fresh folder open; 0 when it isn't running.
 const pidOf = (b) => (b && b.fresh && !b.gone ? holder(b.dir) : 0);
+// The browser writes its cookies down up to half a minute late, but all of them as it quits. So when they're in,
+// their window (a fresh one only) closes, and what's read then is what they have. → whether it did.
 async function settle(b) {
   const pid = b && b.fresh && !b.gone ? holder(b.dir) : 0;
   if (!pid) return false;
@@ -128,7 +130,10 @@ async function settle(b) {
 // Pylon quits: none stays open. (Their folders go when it next starts.)
 function doneAll() { for (const b of freshOnes) { b.gone = true; const pid = holder(b.dir); if (pid) end(pid, 'SIGTERM'); } }
 
-function open(b, url) { return b.fresh ? openFresh(b, url) : run('/usr/bin/open', ['-a', appPath(b) || b.app, url]); }
+// In their own browser: a window with only that page, not one more tab among theirs. (Arc takes no such option.)
+function open(b, url) { return b.fresh ? openFresh(b, url) : run('/usr/bin/open', b.id === 'arc' ? ['-a', appPath(b) || b.app, url] : ['-n', '-a', appPath(b) || b.app, '--args', '--new-window', url]); }
+// A fresh window that settle() closed, open again as it was: the same page, and what it was signed in to so far.
+const reopen = (b) => openFresh(b, '');
 
 // The site: its registrable part (notion.so, app.example.co.uk → example.co.uk), letters only.
 function siteOf(host) {
@@ -137,6 +142,61 @@ function siteOf(host) {
   const parts = h.split('.');
   const two = /^(co|com|org|net|gov|ac|edu)\.[a-z]{2}$/.test(parts.slice(-2).join('.'));
   return parts.slice(two ? -3 : -2).join('.');
+}
+
+// The pages in what a browser keeps to open its tabs again ("SNSS": a length, a kind, the rest), in the order they
+// were gone to, the one showing last. [] when it's kept another way. Kind 6: a page of a tab (a size, the tab, its
+// place there, the address), written again when its title comes, also after it was left. Kind 7: the tab, the place showing.
+function pagesIn(buf) {
+  const out = [], page = new Map();
+  let now = '';
+  if (buf.length < 8 || buf.toString('latin1', 0, 4) !== 'SNSS') return out;
+  for (let i = 8; i + 3 <= buf.length;) {
+    const n = buf.readUInt16LE(i), end = i + 2 + n, kind = buf[i + 2];
+    if (!n || end > buf.length) break; // (the last one, half written)
+    if (kind === 7 && n >= 9) now = buf.readUInt32LE(i + 3) + ' ' + buf.readInt32LE(i + 7);
+    if (kind === 6 && n > 17) {
+      const key = buf.readUInt32LE(i + 7) + ' ' + buf.readInt32LE(i + 11), len = buf.readUInt32LE(i + 15), url = i + 19 + len <= end ? buf.toString('utf8', i + 19, i + 19 + len) : '';
+      if (url && page.get(key) !== url) { page.set(key, url); out.push(url); }
+    }
+    i = end;
+  }
+  const last = page.get(now);
+  if (last && out[out.length - 1] !== last) out.push(last);
+  return out;
+}
+// Where the user went in a fresh window, the oldest first: [{ url, at }]. The browser writes an address down
+// for its tabs within three seconds, in its history within ten, the sign-in itself only after thirty: so this
+// tells first that they're in. Only there: it holds nothing but this sign-in. What the user visits in their
+// own browser is never read.
+async function trail(b) {
+  if (!b || !b.fresh || b.gone) return [];
+  try {
+    const at = path.join(profileDir(b), 'Sessions'), f = fs.readdirSync(at).filter((x) => /^Session_\d+$/.test(x)).sort().pop();
+    const list = f ? pagesIn(fs.readFileSync(path.join(at, f))) : [];
+    if (list.length) { const when = fs.statSync(path.join(at, f)).mtimeMs; return list.map((url) => ({ url, at: when })); }
+  } catch (e) { /* its history then */ }
+  const src = path.join(profileDir(b), 'History');
+  if (!fs.existsSync(src)) return [];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-ck-'));
+  try {
+    const db = path.join(dir, 'History');
+    for (const ext of ['', '-wal', '-journal']) if (fs.existsSync(src + ext)) fs.copyFileSync(src + ext, db + ext);
+    // (3 and 4: a frame inside a page)
+    const r = await run('/usr/bin/sqlite3', ['-json', db, 'SELECT u.url AS url, v.visit_time AS at FROM visits v JOIN urls u ON u.id = v.url WHERE (v.transition & 255) NOT IN (3, 4) ORDER BY v.id DESC LIMIT 200;']);
+    return (r.out.trim() ? JSON.parse(r.out) : []).reverse().map((x) => ({ url: x.url, at: unix(Number(x.at)) * 1000 }));
+  } catch (e) { return []; } finally { fs.rmSync(dir, { recursive: true, force: true }); } // (caught as it was being written: read again soon)
+}
+// Steps of signing in or up that aren't "in" yet, by a part of their path (/verify-email, /two-factor, /signup).
+const STEP = /(^|[/_.-])(sign-?_?up|register|registration|join|verify|verified|verification|confirm|code|otp|[2m]fa|totp|two-?_?(factor|step)|challenge|checkpoint|password|passkey|reset|forgot|recover|captcha|consent|authorize|oauth2?|callback|logout|sign-?_?out)([/_.-]|$)/i;
+// In, by where they are: on one of the sites, for a moment now, at no step of signing in, after having been at
+// one or at another site (Google's). signing(url): an address of signing in. A guess: the sign-in is looked at then.
+function landed(list, sites, signing, now = Date.now()) {
+  const at = (x) => { try { const u = new URL(x.url); return { site: siteOf(u.hostname), step: signing(x.url) || STEP.test(u.pathname) }; } catch (e) { return { site: '', step: true }; } };
+  const last = list[list.length - 1];
+  if (!last || now - last.at < 1000) return false;
+  const here = at(last);
+  return sites.includes(here.site) && !here.step && list.slice(0, -1).some((x) => { const p = at(x); return p.step || !sites.includes(p.site); });
 }
 
 const blocked = (b) => Object.assign(new Error(`macOS doesn’t let Pylon read ${b.name}’s sign-ins.`), { blocked: true });
@@ -274,4 +334,4 @@ async function copy(b, site, ses, on) {
   return st;
 }
 
-module.exports = { pick, installed, open, fresh, settle, pidOf, done, doneAll, keepIn, mark, copy, siteOf, decrypt, BROWSERS };
+module.exports = { pick, installed, open, reopen, trail, pagesIn, landed, fresh, settle, quiet, pidOf, done, doneAll, keepIn, mark, copy, siteOf, decrypt, BROWSERS };

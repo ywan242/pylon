@@ -26,6 +26,13 @@ other is what confused people. A connection task never fills in a sign-up. A pas
 from the card. The page in Pylon is used only without such a browser, from another Mac, for a one-time code, or when
 Chrome's sign-in didn't take ("Sign in here instead").
 
+Nobody has to say they're in. In a Chrome window of Pylon's own (macOS 27 on), Pylon reads which page that window
+is at (`trail`, src/chrome.js); on the site, past its sign-in pages (`landed`), it closes the window, brings the
+sign-in over and looks. Chrome itself writes a sign-in down only after half a minute, or as it closes. Not in after
+all, once: the window opens again as it was, and from then on Pylon waits for Chrome or for "I'm signed in". In the
+user's own Chrome (older macOS) their pages are never read: it takes up to that half minute. It opens there in a
+window with only that page, and not at all when they were signed in there already.
+
 A message from the user never ends a sign-in: they often write while they're at it ("I'm in, why don't you see
 it?"). For an agent that can't read while its command waits (Codex, Antigravity), the command ends, the card and the
 wait stay, and it's told to run the command again (`letGo`, src/pylon.js); in without that, it's told (`signedInLate`).

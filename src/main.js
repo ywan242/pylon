@@ -3384,6 +3384,7 @@ const REFUSES = /^https:\/\/accounts\.google\.com\//;
 let EMAIL = null;
 function makeMail() {
   CHROME.keepIn(path.join(app.getPath('userData'), 'Sign-in windows'));
+  if (TEST_COPY) CHROME.quiet();
   const { makeEmail } = require('./email');
   // A test copy's own Google: pages on this Mac, and a browser that's only a file.
   let fake = null;
@@ -3544,7 +3545,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given 
   let browser = given || null, chrome = null, onPage = false; // onPage: a password was filled in on the page in Pylon, which shows from then on
   // The card over Chrome (src/chromecard.js), while Pylon isn't in front: there the conversation shows the
   // same. Not for a sign-in used from another Mac: Chrome opens on this one's screen.
-  let over = null, clicked = false;
+  let over = null, clicked = false, elsewhere = false; // elsewhere: in, but they had gone on to some other app
   const called = /\./.test(conn.name) ? SV.defaultName(SV.siteOf('https://' + conn.name) || conn.name) : conn.name;
   const again = () => { const old = id; show(); answer(old, 'refresh'); };
   const front = () => { if (over) over.hide(inFront()); };
@@ -3557,22 +3558,29 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given 
     over.hidden = inFront();
     const busy = chrome.state === 'checking', b = browser.name;
     over.show(busy ? { title: 'Checking your sign-in…', sub: browser.fresh ? `The ${b} window closes by itself.` : '', busy }
-      : { title: chrome.notYet ? `Not signed in to ${called} yet` : `Sign in to ${called} in ${b}`, sub: chrome.notYet ? (browser.fresh ? 'The page is open again. Finish there first.' : 'Finish there first.') : 'When you’re in, click “I’m signed in”.', buttons: [{ id: 'stop', label: 'Stop' }, { id: 'chrome-done', label: 'I’m signed in', primary: true }] }).catch(() => {});
+      : { title: chrome.notYet ? `Not signed in to ${called} yet` : `Sign in to ${called} in ${b}`, sub: chrome.notYet ? (browser.fresh ? 'The page is open again. Finish there first.' : 'Finish there first.') : browser.fresh ? 'Pylon goes on by itself once you’re in.' : 'Pylon goes on by itself, up to half a minute after you’re in.', buttons: [{ id: 'stop', label: 'Stop' }, { id: 'chrome-done', label: 'I’m signed in', primary: true }] }).catch(() => {});
   };
   const floatEnd = () => { if (!over) return; over.close(); over = null; if (win && !win.isDestroyed()) { win.removeListener('focus', front); win.removeListener('blur', front); } };
   const back = () => { if (usedThere()) return; bringUp(); if (taskId) openTask(taskId); else if (tab && !tab.wc.isDestroyed()) showTab(tab, ''); };
   const site = () => CHROME.siteOf(hostOf(tab && !tab.wc.isDestroyed() && !REFUSES.test(tab.url) ? tab.url : conn.url || conn.home || ''));
-  const startUrl = () => (tab && !tab.wc.isDestroyed() && /^https?:/.test(tab.url) && !REFUSES.test(tab.url) ? tab.url : conn.home || conn.url || 'https://' + site());
+  // Its own too, when the page went on to another's to sign in (Auth0, Microsoft): what lets them in is there.
+  const sites = () => [...new Set([site(), CHROME.siteOf(hostOf(conn.url || ''))].filter(Boolean))];
+  const marks = async () => { const out = []; for (const s of sites()) out.push(await CHROME.mark(browser, s)); return out.filter(Boolean).join('\n'); };
+  // Where they begin: the page here, unless it's another site's: a sign-in half way there goes on only in the browser it began in.
+  const startUrl = () => (tab && !tab.wc.isDestroyed() && /^https?:/.test(tab.url) && !REFUSES.test(tab.url) && (!conn.url || sameSite(hostOf(tab.url), hostOf(conn.url))) ? tab.url : conn.home || conn.url || 'https://' + site());
   // Copies what Chrome has for the site into this tab's session, and loads the site again.
   // Then the page the agent asked for, not the sign-in page it was sent to (a sign-in address is
   // often good once: reloaded, it shows the sign-in again).
   const after = () => (want && /^https?:/.test(want) ? want : tab && !tab.wc.isDestroyed() && !signInUrl(tab.wc.getURL()) && !REFUSES.test(tab.wc.getURL()) ? tab.wc.getURL() : conn.home || conn.url || startUrl());
   const bringOver = async (why) => {
-    T('bring over', why || '', { from: browser.name, site: site() });
-    let st;
-    try { st = await CHROME.copy(browser, site(), tab.wc.session, () => open); } catch (e) { T('bring over failed', e.message); throw e; }
-    T('copied', st);
-    const n = st.copied;
+    T('bring over', why || '', { from: browser.name, sites: sites() });
+    let n = 0;
+    for (const s of sites()) {
+      let st;
+      try { st = await CHROME.copy(browser, s, tab.wc.session, () => open); } catch (e) { T('bring over failed', e.message); throw e; }
+      T('copied', st);
+      n += st.copied;
+    }
     if (n && open && !tab.wc.isDestroyed()) {
       const go = after();
       T('load', go.split('?')[0]);
@@ -3581,20 +3589,52 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given 
     }
     return n;
   };
-  // While they sign in there: brought over whenever what the browser has for the site changes. Closing its
-  // window counts as "I'm signed in": many people will do just that.
+  // In as the wait sees it (pylon.js): twice, and not at a page that asks for a one-time code.
+  const isIn = async () => {
+    for (let k = 0, yes = 0; k < 4 && open && !tab.wc.isDestroyed(); k++) {
+      if (k) await sleep(700);
+      if (await PP.asksCode(tab).catch(() => null)) return { code: true };
+      yes = await pylon.signedIn(tab) ? yes + 1 : 0;
+      if (yes >= 2) return { ok: true };
+      if (!yes && k >= 1) break;
+    }
+    return {};
+  };
+  // While they sign in there: Pylon sees by the page they come to that they're in (a window of its own), and
+  // brings the sign-in over whenever what the browser has for the site changes. Closing its window counts as
+  // "I'm signed in": many people will do just that.
+  let guessed = false; // once: a page taken wrongly for "in" would be closed again and again
   const watch = async (last) => {
     const mine = chrome;
     let had = false, none = 0;
+    const came = async () => {
+      const at = guessed ? [] : await CHROME.trail(browser);
+      if (!open || chrome !== mine || !CHROME.landed(at, sites(), signInUrl)) return false;
+      guessed = true;
+      T('came to', at[at.length - 1].url.split('?')[0]);
+      saidIn('landed');
+      return true;
+    };
     while (open && chrome === mine) {
-      await sleep(2000);
+      await sleep(1000);
+      if (await came()) break;
+      await sleep(1000);
+      if (await came() || !open || chrome !== mine) break;
       const pid = CHROME.pidOf(browser);
       if (pid) { const s = await CHROMECARD.look(pid); if (s.windows) { had = true; none = 0; } else if (had && s.seen) none++; } else if (had) none = 2;
       if (!open || chrome !== mine) break;
       if (none >= 2) { T('window closed'); saidIn('closed'); break; }
-      const now = await CHROME.mark(browser, site());
+      const now = await marks();
       if (!open || chrome !== mine) break;
       if (now !== last) { T('chrome changed', { cookies: now ? now.split('\n').length : 0 }); last = now; await sleep(1500); if (open && chrome === mine) await bringOver('chrome changed'); }
+    }
+  };
+  // macOS may leave a new window behind the others: the one to use comes in front.
+  const inFrontSoon = async () => {
+    for (let i = 0; i < 20 && open && chrome && chrome.state === 'waiting'; i++) {
+      await sleep(400);
+      const pid = CHROME.pidOf(browser), s = pid ? await CHROMECARD.look(pid) : {};
+      if (s.windows) { if (s.front !== pid) CHROMECARD.toFront(pid); return; }
     }
   };
   const withChrome = async (reopen) => {
@@ -3603,34 +3643,32 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given 
       chrome = { state: 'waiting' }; show();
       // macOS keeps Pylon out of the browser's own sign-ins: a window of its own to sign in in.
       let before = '';
-      try { before = await CHROME.mark(browser, site()); } catch (e) { if (!e.blocked) throw e; if (!open) return; browser = CHROME.fresh(browser); const old = id; show(); answer(old, 'refresh'); }
+      try { before = await marks(); } catch (e) { if (!e.blocked) throw e; if (!open) return; browser = CHROME.fresh(browser); const old = id; show(); answer(old, 'refresh'); }
       T('with chrome', { browser: browser.name, site: site(), cookiesBefore: before ? before.split('\n').length : 0, reopen: !!reopen });
       // Signed in there already: that may be all it takes.
-      if (before && !reopen) await bringOver('already signed in there?');
+      if (before && !reopen && await bringOver('already signed in there?') && (await isIn()).ok) { for (let i = 0; open && i < 20; i++) await sleep(500); } // (the wait sees it too, and ends this)
+      if (!open) return;
       await CHROME.open(browser, startUrl());
+      if (browser.fresh && !TEST_COPY) inFrontSoon();
       await watch(before);
     } catch (e) { T('with chrome failed', e.message); if (open) { chrome = { state: 'failed', message: e.message }; again(); back(); } }
   };
-  // "I'm signed in": what they have there now, not what the browser has got round to saving. Not in after
-  // all: the same page again, and the card says so (their window closed: Pylon says so, and opens none).
+  // In, as they say or as the page they came to tells (how: 'landed'): what they have there now, not what the
+  // browser has got round to saving. Not in after all: their window again as it was, and the card says so if
+  // they had said it (their window closed: Pylon says so, and opens none).
   const saidIn = async (how) => {
     if (!chrome || chrome.state !== 'waiting') { if (open) again(); return; }
-    const mine = chrome = { state: 'checking' }; clicked = true; again();
+    const mine = chrome = { state: 'checking' }; again();
     try {
+      const pid = CHROME.pidOf(browser), was = pid ? await CHROMECARD.look(pid) : { front: 0, windows: 0 };
+      clicked = how !== 'landed' || was.front === pid; elsewhere = !clicked;
       const closed = await CHROME.settle(browser);
       let ok = false, code = false;
       // A browser of the user's own can't be closed: it may take half a minute to save the sign-in.
       for (let i = 0; !ok && open && chrome === mine && i < (browser.fresh ? 1 : 12); i++) {
         if (i) await sleep(2500);
-        await bringOver('the user said signed in');
-        // In as the wait sees it (pylon.js): twice, and not at a page that asks for a one-time code.
-        for (let k = 0, yes = 0; k < 4 && open && !ok && !tab.wc.isDestroyed(); k++) {
-          if (k) await sleep(700);
-          if (await PP.asksCode(tab).catch(() => null)) { code = true; break; }
-          yes = await pylon.signedIn(tab) ? yes + 1 : 0;
-          ok = yes >= 2;
-          if (!yes && k >= 1) break;
-        }
+        await bringOver(how === 'landed' ? 'the page they came to' : 'the user said signed in');
+        ({ ok = false, code = false } = await isIn());
         if (code) break;
       }
       T('said in', { how: how || 'click', closed, ok, code });
@@ -3639,14 +3677,14 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given 
       // The wait sees it too, and ends this. If it doesn't (in for a moment only), they aren't in.
       for (let i = 0; ok && open && chrome === mine && i < 20; i++) await sleep(500);
       if (!open || chrome !== mine) return;
-      clicked = false;
+      clicked = elsewhere = false;
       if (how === 'closed') { chrome = { state: 'closed' }; again(); back(); return; }
-      const had = await CHROME.mark(browser, site());
-      if (closed) await CHROME.open(browser, startUrl());
+      const had = await marks();
+      if (closed) await (was.windows || !was.seen ? CHROME.reopen(browser) : CHROME.open(browser, startUrl()));
       if (!open) return;
-      chrome = { state: 'waiting', notYet: true }; again();
+      chrome = { state: 'waiting', notYet: how !== 'landed' }; again();
       await watch(had);
-    } catch (e) { T('said in failed', e.message); if (open) { clicked = false; chrome = { state: 'failed', message: e.message }; again(); back(); } }
+    } catch (e) { T('said in failed', e.message); if (open) { clicked = elsewhere = false; chrome = { state: 'failed', message: e.message }; again(); back(); } }
   };
   // The page in Pylon isn't the one to use then: it isn't shown beside the conversation (taskPages).
   function inChrome() { return !!browser && !onPage && !(chrome && chrome.state === 'code'); }
@@ -3750,7 +3788,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given 
         const told = `Signed in to ${called}`, pid = CHROME.pidOf(browser);
         const come = () => { back(); toast(told); };
         if (clicked || inFront()) { come(); CHROME.done(browser); }
-        else CHROMECARD.look(pid || 0).then((s) => { if (!pid || s.front === pid || (s.seen && !s.windows)) come(); else tellAway(told, 'The agent goes on.', () => { if (taskId) openTask(taskId); }); }).catch(() => {}).finally(() => CHROME.done(browser));
+        else CHROMECARD.look(pid || 0).then((s) => { if ((pid && s.front === pid) || (!elsewhere && (!pid || (s.seen && !s.windows)))) come(); else tellAway(told, 'The agent goes on.', () => { if (taskId) openTask(taskId); }); }).catch(() => {}).finally(() => CHROME.done(browser));
       }
       else CHROME.done(browser);
       if (ok && chrome) chrome = null;
