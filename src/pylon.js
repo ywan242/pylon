@@ -4066,12 +4066,15 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // Assistant may have edited in any workspace: each is checked as its own.
   // Before a command is refused (PermissionRequest), it answers what Claude Code would ask the user: it asks about a command it
   // can't take apart (zsh's ${(f)x}, a function), sandboxed or not, and in Pylon's tasks nobody is asked, so it was
-  // refused. Yes, as the sandbox around it is the boundary (main.js, settingsJson: always on, no way out of it). What
-  // a deny rule names stays refused: Claude Code looks at those whatever a hook says.
-  const BOXED = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } } });
+  // refused. Yes, as the sandbox around it is the boundary (main.js, settingsJson: always on, no way out of it), but
+  // for what the sandbox wouldn't stop: deleting the home folder, or what can't be told (src/boxed.js, in bin/pyl.js).
+  // What a deny rule names stays refused: Claude Code looks at those whatever a hook says.
+  const decide = (decision) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } });
   async function checkEdits(argv, who, ctx) {
-    if (argv[argv.indexOf('--event') + 1] === 'PermissionRequest') return { out: ctx.task && argv.includes('--boxed') ? BOXED : '', code: 0 };
-    return checkEditsAll(argv, who, ctx);
+    if (argv[argv.indexOf('--event') + 1] !== 'PermissionRequest') return checkEditsAll(argv, who, ctx);
+    const wide = argv.includes('--wide') ? argv[argv.indexOf('--wide') + 1] : '';
+    if (ctx.task && wide) return { out: decide({ behavior: 'deny', message: `Not run: it deletes something that can’t be told to be small (${wide}). Name what to delete by its full path, without a variable or cd, in a command of its own; the rest of this command can run without it.` }), code: 0 };
+    return { out: ctx.task && argv.includes('--boxed') ? decide({ behavior: 'allow' }) : '', code: 0 };
   }
   async function checkEditsAll(argv, who, ctx) {
     if (!ctx.task) return { out: '', code: 0 };
