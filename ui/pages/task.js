@@ -7,6 +7,7 @@ const T = {
   from: null, // the step its page begins with (stepsHtml); null: to be chosen
   member: null, // the crew member whose view is open (its name), or null for the task
   id: params.get('id'), task: null, ready: null,
+  card: null, cardKey: '', qs: new Map(), vals: new Map(), sent: new Set(), // the card that's open; by card: what's ticked, what's typed in its fields, those answered
   recent: [], start: null, expanded: new Set(), groups: new Set(), cmds: new Set(), shots: {}, opt: 0, saidNo: false,
   pane: { open: null, pick: '', sent: '', earlier: false, find: '', mine: '', hands: null }, built: '', expand: false, fopen: true, fneeds: false,
   msgs: new Set(), allCards: new Set(), cards: {}, // messages from agents: the open ones, those with all their cards out, and the cards' pictures
@@ -64,7 +65,7 @@ function buildStart() {
 function toBox() { const b = attBox(); if (b && !b.disabled) b.focus(); }
 // A page shown with the keyboard on nothing: the box gets it, unless a question is up (its answers
 // take 1, 2, 3 and Return).
-function keysToBox() { if (!FLOAT && (!document.activeElement || document.activeElement === document.body) && !T.q && !T.opts) toBox(); }
+function keysToBox() { if (!FLOAT && (!document.activeElement || document.activeElement === document.body) && !(T.card && T.card.task === T.id && (T.q || T.opts))) toBox(); }
 window.addEventListener('focus', keysToBox);
 // Under the box: the model and effort this task uses. Settings › Agents has the defaults; a change
 // here is for this task only.
@@ -442,7 +443,7 @@ function buildTask() {
   $('main').innerHTML = `<div class="tp">
     <div class="left" id="left" data-tips>
       <div class="thead on"><span class="twho" id="twho"></span><span class="tof" id="tof" hidden></span><span class="tlinks" id="tlinks" hidden></span><span class="faces crew-top" id="tfaces" hidden></span><span class="dragfill"></span></div>
-      <div class="scroller" id="scroller"><div class="cclip"><div class="convo" id="convo"></div></div></div>
+      <div class="scroller" id="scroller"><div class="cclip"><div class="convo" id="convo"></div></div><div id="room"></div></div>
       <div class="plandock" id="plandock"></div>
       <div class="dock" id="dock"></div>
     </div>
@@ -496,13 +497,17 @@ function buildTask() {
   // Stay at the end while it's there, also when a screenshot comes in and makes it longer.
   const sc = $('scroller');
   T.atEnd = true;
-  sc.addEventListener('scroll', () => { if (!T.jump) T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; if (T.from && sc.scrollTop < 1500) showMore(); });
+  T.room = deckScroll(sc, $('room'), {
+    may: () => !!T.card && !T.heldCard && !(document.activeElement && document.activeElement.matches('#dcard :is(textarea, input, select)')),
+    fold: () => { T.atEnd = false; deckDo('fold'); }, end: () => { const top = sc.scrollTop; T.atEnd = true; sc.scrollTop = sc.scrollHeight; glide(sc.scrollTop - top); },
+  });
+  sc.addEventListener('scroll', () => { if (!T.jump) T.atEnd = !T.room.on() && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; if (T.from && sc.scrollTop < 1500) showMore(); });
   sc.addEventListener('load', (e) => { if (T.atEnd) sc.scrollTop = sc.scrollHeight; if (e.target.matches('.thumb img')) comeIn(e.target, 0, 240); }, true);
   sc.addEventListener('wheel', glideHeld, { passive: true });
   sc.addEventListener('scrollend', jumped);
   new ResizeObserver(() => { if (T.atEnd) sc.scrollTop = sc.scrollHeight; }).observe(sc);
   // (For the voice bar, which keeps clear of a card.)
-  new ResizeObserver(() => { const h = Math.round([...$('dock').querySelectorAll('.ask')].reduce((n, x) => n + x.offsetHeight + 10, 0)); if (h !== T.cardH) { T.cardH = h; api.invoke('dock-card', h); } }).observe($('dock'));
+  new ResizeObserver(() => { const x = $('dcard') && $('dcard').firstElementChild, h = x ? x.offsetHeight + 10 : 0; if (h !== T.cardH) { T.cardH = h; api.invoke('dock-card', h); } }).observe($('dock'));
   T.built = 'task';
 }
 // A step, said in a few plain words with an icon, from its pyl command and what it printed:
@@ -710,8 +715,10 @@ function renderDock(t, cur, busy, working, w, signPage) {
   // A crew member's view: the box talks to that member.
   const mem = T.member && t.crew && (t.crew.members || []).find((m) => m.name === T.member);
   if (mem && !FLOAT) {
+    T.card = T.q = T.boxQ = T.opts = null; T.cardKey = '';
     // Its question isn't drawn here, so it doesn't count down.
-    if (t.ask && t.ask.auto) { clearInterval(T.qTimer); call('ask-writing', { id: T.id, q: t.ask.id, on: true }); }
+    clearInterval(T.qTimer);
+    if (t.ask && t.ask.auto) { call('ask-writing', { id: T.id, q: t.ask.id, on: true }); }
     const keep = $('mtalkText') ? $('mtalkText').value : '';
     const focused = document.activeElement && document.activeElement.id === 'mtalkText';
     put($('dock'), `<form class="bar2" id="mtalk"><textarea id="mtalkText" rows="1" spellcheck="true"></textarea><button class="send" aria-label="Send" data-tip="Send (↵)"${mem.now ? ' disabled' : ''}>${ICONS.up}</button></form>`);
@@ -721,110 +728,16 @@ function renderDock(t, cur, busy, working, w, signPage) {
     if (focused) r.focus();
     return;
   }
-  // The dock: its question, when it has one; else the reply box.
-  const q0 = t.ask; // (one a command waits for, or a question left open while it's at rest)
-  const qq = q0 && q0.type === 'question' ? q0 : null;
-  const q = qq ? null : q0;
-  // Answered elsewhere while something was being written on it: that goes on in the box.
-  const lost = T.qFor && (!qq || (qq.id !== T.qFor && (t.closed || []).some((x) => x.id === T.qFor))) && OWN.get(`${T.id} ${T.qFor}`);
-  if (lost && !lost.sent && $('replyText')) {
-    const r = $('replyText'), on = document.activeElement && document.activeElement.matches('.qcard[data-qid] .otx');
-    r.value = [r.value, lost.text].filter((x) => x.trim()).join('\n'); T.att.push(...lost.files.slice(0, 20 - T.att.length));
-    OWN.delete(`${T.id} ${T.qFor}`); grow(r); if (on) r.focus();
-  }
-  if (!qq) T.qFor = '';
-  // Who asks: a muted prefix to the question ("Claude Code · "), never a header of its own.
-  const from = (who, risky) => (who || risky ? `<span class="askfrom">${who ? esc(String(who).replace(/\s+(asks|wants to)\b/i, '')) + ' · ' : ''}${risky ? '<b>Risky</b> · ' : ''}</span>` : '');
-  // The agent's question (pyl ask): a card above the box, its answers as rows. Click or press a
-  // number; with several to pick, numbers tick and Done sends. Its last row takes your own words
-  // (needs.js), and so does the box.
-  let qhtml = '', fresh = false; // fresh: one with nothing to pick has just come, ready to type in
-  if (qq) {
-    if (T.qFor !== qq.id) { T.qFor = qq.id; T.q = { sel: 0, on: new Set(), q: qq }; fresh = !qq.options.length; }
-    const own = ownRow(qq, `${T.id} ${qq.id}`);
-    qhtml = `<div class="ask qcard${withPics(qq) ? ' withpics' : ''}" role="dialog" aria-label="${esc(qq.ask)}" data-qid="${esc(qq.id)}">`
-      + `<button class="askx" data-q="skip" aria-label="Skip" data-tip="Skip: let the agent decide (esc)">${ICONS.x}</button>`
-      + `<div class="askq">${from(qq.from)}${esc(qq.ask)}</div>${askAbout(qq)}`
-      + (withPics(qq) ? askPics(qq, 'data-qi', true, T.q && T.q.on) : qq.options.length ? askRows(qq, 'data-qi', true, T.q && T.q.on, '', own) : '') + (withPics(qq) || !qq.options.length ? own : '')
-      + (qq.multi ? '<div class="opts"><button class="ui-button primary" data-q="submit">Done</button></div>' : '')
-      + '</div>';
-  }
-  // The card (a key, a payment, a sign-in, an approval) sits above the reply box; the box is always
-  // there, so the user can write instead (that answers the card with Not now, and the message goes).
+  // The dock: the card that's open, with an edge above it for the next one (deck.js); the reply box is always there, so the
+  // user can write instead (that answers its own approval, key or payment with Not now, and the message goes).
   const dock = $('dock');
   dock.hidden = !!(t.there && t.there.over); // (not shared with the user any more: to read)
   if (dock.hidden) return;
-  if (!dock.querySelector(':scope > #dcard')) { dock.innerHTML = '<div id="dcard"></div><div id="dbox"></div>'; delete dock.dataset.h; T.keyFor = ''; }
-  const card = $('dcard');
-  // A change in a card is drawn in place; its buttons, switched off by a click, work again then.
-  const draw = (html) => { if (T.heldCard || card._html === html) return; patch(card, html); for (const x of card.querySelectorAll('button:disabled')) x.disabled = false; };
-  if (!qq && !q && t.key) {
-    // Waiting for an API's key: typed here, it goes straight to the vault.
-    T.opts = null;
-    const k = t.key;
-    // (Asked again, the words may be the same: it's another card.)
-    if (!T.heldCard && T.keyFor !== k.id) {
-      T.keyFor = k.id;
-      const old = $('keyForm'), typed = old && old.getAttribute('aria-label') === k.title ? Object.fromEntries([...old.querySelectorAll('input')].map((i) => [i.name, i.value])) : {};
-      draw(`<form class="ask wide" id="keyForm" data-qid="${esc(k.id)}" role="dialog" aria-label="${esc(k.title)}">`
-        + `<div class="askq">${esc(k.title)}</div>${k.detail ? `<div class="askwhat">${esc(k.detail)}</div>` : ''}`
-        + `<div class="keyfields">${k.fields.map((f) => `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`).join('')}</div>`
-        + `<div class="opts"><button class="ui-button primary opt" data-key="save">Save</button>${k.create ? '<button type="button" class="ui-button opt" data-key="create">Create one for me</button>' : ''}<button type="button" class="ui-button opt" data-key="stop">Not now</button></div></form>`);
-      for (const i of document.querySelectorAll('#keyForm input')) if (typed[i.name]) i.value = typed[i.name];
-      const first = document.querySelector('#keyForm input');
-      if (first) first.focus();
-    }
-  } else if (!qq && !q && t.pay) {
-    // Paying at a checkout: who is paid and how much, which card, Pay. The card's number goes from
-    // the vault into the page; only a security code, when the card asks for one, is typed here.
-    T.opts = null;
-    const p = t.pay;
-    const was = p.id + '|' + p.title + '|' + p.detail;
-    if (!T.heldCard && T.keyFor !== was) {
-      T.keyFor = was;
-      const field = (f) => (f.options
-        ? `<label class="paypick"><span>${esc(f.label)}</span><select class="ui-field lg" name="${esc(f.name)}">${f.options.map((o) => `<option value="${esc(o.value)}"${o.value === f.value ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>`
-        : `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" inputmode="numeric" maxlength="4" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`);
-      draw(`<form class="ask wide" id="payForm" data-qid="${esc(p.id)}" role="dialog" aria-label="${esc(p.title)}">`
-        + `<div class="askq">${esc(p.title)}</div>${p.detail ? `<div class="askwhat">${esc(p.detail)}</div>` : ''}`
-        + `<div class="keyfields">${p.fields.map(field).join('')}</div>`
-        + `<div class="opts"><button class="ui-button primary opt" data-pay="pay">${esc(p.title.replace(/^Pay (.*) to .*\?$/, 'Pay $1'))}</button><button type="button" class="ui-button opt" data-pay="stop">Not now</button></div>`
-        + `<div class="paynote">${esc(p.note)}</div></form>`);
-    }
-  } else if (!qq && !q && t.signin) {
-    T.keyFor = '';
-    // Waiting for a sign-in: the same card as a question. Where to sign in, and that it goes on
-    // by itself; a saved password fills in with one click.
-    T.opts = null;
-    // On show beside it: the page, or one it opened to sign in with (a "Continue with Google").
-    const onIt = signPage && cur && (cur.tab === signPage.tab || cur.parent === signPage.tab);
-    const go = t.signin.noPage ? '' : signPage ? (onIt ? '' : `<button class="ui-button primary opt" data-ptab="${esc(signPage.tab)}">Show the page</button>`)
-      : w ? `<button class="ui-button primary opt" data-conn="${esc(w.id)}">Go to ${esc(w.name)}</button>` : '';
-    // The same words and buttons as the card outside a task (Fill it in, Sign in with Chrome…).
-    const si = t.signin;
-    const say = (si.title || `Sign in${w ? ` to ${w.name}` : ''}`) + (si.watching ? `. ${si.watching}.` : '');
-    if (si.plain) draw(`<div class="ask" role="dialog" aria-label="${esc(si.title)}"><div class="askq">${esc(si.title)}</div>${si.detail ? `<div class="askwhat">${esc(si.detail)}</div>` : ''}`
-      + `<div class="opts">${si.buttons.map((b) => `<button class="ui-button opt${b.primary ? ' primary' : ''}" data-signin="${esc(b.id)}">${esc(b.label)}</button>`).join('')}</div></div>`);
-    else draw(`<div class="ask" role="dialog" aria-label="Sign in">`
-      + `<div class="askq wait"><span class="ui-spinner sm"></span><span>${esc(say)}</span></div>${si.detail ? `<div class="askwhat">${esc(si.detail)}</div>` : ''}`
-      + `<div class="opts">${go}${(si.buttons || []).map((b) => `<button class="ui-button opt${b.primary && !go ? ' primary' : ''}" data-signin="${esc(b.id)}">${esc(b.label)}</button>`).join('')}</div></div>`);
-  } else if (q) {
-    T.keyFor = '';
-    const opts = (q.alwaysFirst ? [{ v: 'always', label: q.always }, { v: 'allow', label: q.yes || 'Yes' }] : [{ v: 'allow', label: q.yes || 'Yes' }].concat(q.always ? [{ v: 'always', label: q.always }] : [])).concat([{ v: 'deny', label: q.no || 'No' }]);
-    T.opts = opts;
-    if (T.opt >= opts.length) T.opt = 0;
-    // The same card as the one in the corner of the window: who asks, the question, the one thing
-    // it's about, and buttons that say what they do. Keys: 1–3, ←/→ and Return, Esc for no.
-    draw(`<div class="ask ${q.risky ? 'risky' : ''}" role="dialog" aria-label="${esc(q.ask || q.title)}" title="${esc(q.why || '')}" data-qid="${esc(q.id)}">`
-      + `<div class="askq">${from(q.from, q.risky)}${esc(q.ask || q.title)}</div>${q.detail ? (q.mono ? `<div class="askcmd">${esc(q.detail)}</div>` : `<div class="askwhat">${esc(q.detail)}</div>`) : ''}${askAbout(q)}`
-      + `<div class="opts">${opts.map((o, i) => `<button class="ui-button opt ${i === 0 ? `primary${q.risky ? ' danger' : ''}` : ""} ${i === T.opt && T.opt !== 0 ? "sel" : ""}" data-answer="${o.v}" data-tip="${i + 1}${o.v === 'deny' ? ' or esc' : ''}">${esc(o.label)}</button>`).join('')}</div></div>`);
-  } else {
-    T.keyFor = '';
-    T.opts = null;
-    T.opt = 0;
-    draw('');
-  }
-  T.waitCard = qq ? '' : q ? (q.left ? '' : 'approve') : t.key ? (t.key.left ? '' : 'key') : t.pay ? (t.pay.left ? '' : 'pay') : t.signin ? 'signin' : ''; // (one whose command has gone stays when they write)
+  if (!dock.querySelector(':scope > #dcard')) { dock.innerHTML = '<div id="dcard"></div><div id="dbox"></div>'; delete dock.dataset.h; T.cardKey = ''; }
+  const came = drawDeck(t, cur, w, signPage), q0 = t.ask && t.ask.type !== 'question' ? t.ask : null;
+  // The question its box answers too: its own, when it's the first card, open or folded.
+  const qq = !!T.boxQ || T.card && T.card.k === 'question' && T.card.task === T.id && t.ask && t.ask.id === T.card.q;
+  T.waitCard = qq ? '' : q0 ? (q0.left ? '' : 'approve') : t.key ? (t.key.left ? '' : 'key') : t.pay ? (t.pay.left ? '' : 'pay') : t.signin ? 'signin' : ''; // (one whose command has gone stays when they write)
   {
     const keep = $('replyText') ? $('replyText').value : '';
     const focused = document.activeElement && document.activeElement.id === 'replyText', idle = !document.activeElement || document.activeElement === document.body || (focused && !keep);
@@ -832,11 +745,11 @@ function renderDock(t, cur, busy, working, w, signPage) {
     const rt = T.replyTo && (t.changes || []).find((c) => ckey(c) === T.replyTo.key);
     if (T.replyTo && !rt) T.replyTo = null;
     if (rt || qq) busy = false;
-    const hint = rt ? `Reply about change ${rt.n}` : qq ? (t.kind === 'agent' ? `Message ${t.name}` : 'Reply') : T.waitCard ? 'Or tell it what to do instead' : T.saidNo && !busy ? 'Tell it what to do instead' : busy && t.left && t.left.stops ? 'A message stops what’s running' : busy ? 'Add a message. It goes when this step is done' : working ? 'Reply' : t.kind === 'agent' ? `Message ${t.name}` : 'Ask a follow-up';
+    const hint = rt ? `Reply about change ${rt.n}` : qq || (t.ask && t.ask.type === 'question') ? (t.kind === 'agent' ? `Message ${t.name}` : 'Reply') : T.waitCard ? 'Or tell it what to do instead' : T.saidNo && !busy ? 'Tell it what to do instead' : busy && t.left && t.left.stops ? 'A message stops what’s running' : busy ? 'Add a message. It goes when this step is done' : working ? 'Reply' : t.kind === 'agent' ? `Message ${t.name}` : 'Ask a follow-up';
     // The card and the chip each have a place of their own, so the box stays put as they come and go.
     // Its AI has trouble (signed out, its limit…): one quiet line says so, with what helps.
     const ai = t.ai, aiAct = ai && ai.act ? `<button type="button" class="ailink" data-act="ai" data-ai="${esc(ai.act === 'Sign in' || ai.act === 'Install' ? 'settings' : 'try')}">${esc(ai.act)}</button>` : '';
-    patch($('dbox'), `<div>${qhtml}</div><div>` + (ai ? `<div class="ailine">${ai.needs ? '<span class="ui-dot agent"></span>' : ''}<span>${esc(ai.line)}</span>${aiAct}</div>` : '') + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `</div><form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button>${t.nostop ? '' : '<button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>'}` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
+    patch($('dbox'), `<div>` + (ai ? `<div class="ailine">${ai.needs ? '<span class="ui-dot agent"></span>' : ''}<span>${esc(ai.line)}</span>${aiAct}</div>` : '') + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `</div><form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button>${t.nostop ? '' : '<button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>'}` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
       + (T.built === 'task' && !t.there ? `<div class="under"><span class="sp"></span><span class="howwrap">${howPicker(t.agent || 'claude', t.model || '', t.effort || '')}</span></div>` : ''));
     const r = $('replyText');
     // A task done: a likely next task, gray in the empty box. Tab puts it in; typing replaces it.
@@ -847,10 +760,132 @@ function renderDock(t, cur, busy, working, w, signPage) {
     if (T.ghost && T.suggested !== t.id + '|' + t.next) { T.suggested = t.id + '|' + t.next; r.focus(); }
     if (focused || (T.saidNo && !busy && T.focusReply)) { r.focus(); T.focusReply = false; }
     sendState(r);
-    if (fresh && idle) document.querySelector('.qcard[data-qid] .otx').focus({ preventScroll: true });
+    // A card that has just come and takes words: ready to type in.
+    const field = came && idle && T.card && (T.card.k === 'key' || (T.card.k === 'question' && !T.card.options.length)) && $('dcard').querySelector('.otx, .ui-field');
+    if (field) field.focus({ preventScroll: true });
     markQ();
-    countQ(qq && qq.auto);
+    countQ();
   }
+}
+/* The cards over the box: this agent's, and those of the agents it speaks of (main.js, cardsOver). One is open; the edge says which
+   is next; folded, one row says what waits. Every one is drawn here, whoever's it is, and its answer goes to whose it is. */
+const asks1 = (c) => esc(c.k === 'question' ? deckSplit(c.title).ask : c.title); // (in one row: what it asks)
+const FOLD = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>';
+const deckAt = () => `deck ${T.id}`;
+function deckHere() {
+  if (T.deck && T.deck.id === T.id) return T.deck;
+  T.deck = Object.assign(deckNew(), { id: T.id });
+  try { const was = JSON.parse(sessionStorage.getItem(deckAt()) || 'null'); if (was) Object.assign(T.deck, { order: was.order, fold: was.fold }); } catch (e) { /* none kept */ }
+  return T.deck;
+}
+// (Its own step on a page is no card: the conversation says it, and the page is beside it.) → whether another card is on show now.
+function drawDeck(t, cur, w, signPage) {
+  const D = deckHere(), all = (t.cards || []).filter((c) => c.k !== 'open' || c.task !== T.id), box = $('dcard');
+  let l = deckOrder(D, all);
+  if (t.front && t.front.at !== T.frontAt) { T.frontAt = t.front.at; const was = D.fold; deckFront(D, T.id, t.front.q); l = deckOrder(D, all); if (was) T.unfolded = true; }
+  try { sessionStorage.setItem(deckAt(), JSON.stringify({ order: D.order, fold: D.fold })); } catch (e) { /* kept in the page */ }
+  const there = new Set(l.map(deckKey));
+  // Answered elsewhere while something was being written on it: that goes on in the box.
+  for (const [k, name] of T.cardsWere || []) {
+    if (there.has(k)) continue;
+    const lost = OWN.get(k), r = $('replyText');
+    if (lost && !lost.sent && r && ownHas(k)) {
+      const on = document.activeElement && document.activeElement.matches('.qcard[data-qid] .otx') && T.cardKey === k;
+      const words = k.startsWith(`${T.id} `) ? lost.text : `For ${name}: ${lost.text.trim()}`; // (another agent's: whose they were)
+      r.value = [r.value, words].filter((x) => x.trim()).join('\n'); T.att.push(...lost.files.slice(0, 20 - T.att.length));
+      grow(r); if (on) r.focus();
+    }
+    if (!lost || !lost.sent) OWN.delete(k);
+    T.qs.delete(k); T.vals.delete(k); T.sent.delete(k);
+  }
+  T.cardsWere = new Map(l.map((c) => [deckKey(c), c.name]));
+  T.boxQ = null;
+  if (T.heldCard) return false; // (it says how it was answered, for a moment)
+  const c = D.fold ? null : l[0] || null, key = c ? deckKey(c) : '', came = key !== T.cardKey;
+  if (came) { box._html = box._was = null; box.replaceChildren(); T.opt = 0; }
+  T.card = c; T.cardKey = key; T.q = null; T.opts = null;
+  // The first one, its own question: the box answers it, also while it's folded.
+  const c0 = l[0], k0 = c0 && c0.k === 'question' && !T.sent.has(deckKey(c0)) ? asked(c0, deckKey(c0)) : null;
+  if (k0 && c0.task === T.id && t.ask && t.ask.id === c0.q) T.boxQ = k0;
+  if (!c) { patch(box, l.length ? foldHtml(l) : ''); return came; }
+  T.q = k0;
+  if (c.k === 'approve') { T.opts = c.opts; if (T.opt >= T.opts.length) T.opt = 0; }
+  const n = l[1], html = `<div class="stk${c.k === 'question' && withPics(c) ? ' withpics' : ''}">${n ? `<button type="button" class="nx" data-act="dnext" aria-label="Show the next: ${esc(n.name)}, ${asks1(n)}"><span class="t"><span>${esc(n.name)} · </span>${asks1(n)}</span>${l.length > 2 ? `<i>${l.length - 2} more</i>` : ''}<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.500L10.500 8L6 12.500"/></svg></button>` : ''}${dockCard(c, cur, w, signPage)}</div>`;
+  if (box._html !== html) { patch(box, html); for (const x of box.querySelectorAll('button:disabled')) x.disabled = false; }
+  // What was typed in its fields.
+  const v = T.vals.get(key);
+  if (came && v) for (const i of box.querySelectorAll('.keyfields [name]')) if (v[i.name] !== undefined) i.value = v[i.name];
+  cutWords();
+  return came;
+}
+// A question's answer as it's being made: what's ticked, and where it goes.
+function asked(c, key) {
+  if (!T.qs.has(key)) T.qs.set(key, { sel: 0, on: new Set() });
+  return Object.assign(T.qs.get(key), { task: c.task, q: { id: c.q, ask: c.title, options: c.options, multi: c.multi, auto: c.auto } });
+}
+const foldHtml = (l) => `<button type="button" class="fd" data-act="dopen" aria-expanded="false" aria-label="Show what waits: ${esc(l[0].name)}, ${asks1(l[0])}"><span class="ui-dot agent"></span><span class="t"><span>${esc(l[0].name)} · </span>${asks1(l[0])}</span>${l.length > 1 ? `<i>${l.length - 1} more</i>` : ''}<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg></button>`;
+// c: a card (src/needs.js, cardsOf). A long question: what it asks first, the rest in two lines with More.
+function dockCard(c, cur, w, signPage) {
+  const own = c.task === T.id, from = `<span class="askfrom">${esc(c.name)} · ${c.risky ? '<b>Risky</b> · ' : ''}</span>`;
+  const fold = `<button type="button" class="askx fo" data-act="dfold" aria-label="Fold" data-tip="Fold">${FOLD}</button>`;
+  const box = (cls, inner, foot, more) => `<div class="ask dk${cls}" role="dialog" aria-label="${esc(c.title)}" data-qid="${esc(c.q)}"${own ? '' : ` data-nt="${esc(c.task)}"`}${more || ''}>${fold}${inner[0]}<div class="in">${inner.slice(1).join('')}</div>${foot}</div>`;
+  const form = (id, html) => `<form class="ask dk" id="${id}" data-qid="${esc(c.q)}" role="dialog" aria-label="${esc(c.title)}">${fold}${html}</form>`;
+  const q = `<div class="askq">${from}${esc(c.title)}</div>`, detail = c.detail ? `<div class="${c.mono ? 'askcmd' : 'askwhat'}">${esc(c.detail)}</div>` : '';
+  if (c.k === 'question') {
+    // Answers as rows: click or press a number; with several to pick, numbers tick and Done sends. Its last row takes your own words
+    // (needs.js), and for its own so does the box.
+    const mine = ownRow(c, deckKey(c)), on = T.q && T.q.on, { ask, rest } = deckSplit(c.title), long = !rest && (c.title.length > DECK_LONG / 2 || c.title.includes('\n'));
+    return box(` qcard${withPics(c) ? ' withpics' : ''}`, [`<button type="button" class="askx" data-q="skip" aria-label="Skip" data-tip="Skip: let the agent decide (esc)">${ICONS.x}</button>`,
+      `<div class="askq${long ? ' cut3' : ''}">${from}${long ? `<span data-full="${esc(c.title)}"></span>` : esc(ask)}</div>${rest ? `<div class="askrest"><span data-full="${esc(rest)}"></span></div>` : ''}${askAbout(c)}`,
+      withPics(c) ? askPics(c, 'data-qi', true, on) : c.options.length ? askRows(c, 'data-qi', true, on, '', mine) : '', withPics(c) || !c.options.length ? mine : ''],
+    c.multi ? '<div class="opts"><button class="ui-button primary" data-q="submit">Done</button></div>' : '');
+  }
+  // The same card as the one in the corner of the window: the question, the one thing it's about, and buttons that say what they
+  // do. Keys: 1–3, ←/→ and Return, Esc for no.
+  if (c.k === 'approve') return box(c.risky ? ' risky' : '', ['', q, detail, askAbout(c)], `<div class="opts">${c.opts.map((o, i) => `<button class="ui-button opt ${i === 0 ? `primary${c.risky ? ' danger' : ''}` : ''} ${i === T.opt && T.opt !== 0 ? 'sel' : ''}" data-answer="${o.v}" data-tip="${i + 1}${o.v === 'deny' ? ' or esc' : ''}">${esc(o.label)}</button>`).join('')}</div>`, ` title="${esc(c.why || '')}"`);
+  // An API's key: typed here, it goes straight to the vault.
+  if (c.k === 'key') return form('keyForm', `<div class="in">${q}${detail}<div class="keyfields">${c.fields.map((f) => `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`).join('')}</div></div>`
+    + `<div class="opts"><button class="ui-button primary opt" data-key="save">Save</button>${c.create ? '<button type="button" class="ui-button opt" data-key="create">Create one for me</button>' : ''}<button type="button" class="ui-button opt" data-key="stop">Not now</button></div>`);
+  // Paying at a checkout: who is paid and how much, which card, Pay. The card's number goes from the vault into the page; only a
+  // security code, when the card asks for one, is typed here.
+  if (c.k === 'pay') {
+    const field = (f) => (f.options
+      ? `<label class="paypick"><span>${esc(f.label)}</span><select class="ui-field lg" name="${esc(f.name)}">${f.options.map((o) => `<option value="${esc(o.value)}"${o.value === f.value ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>`
+      : `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" inputmode="numeric" maxlength="4" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`);
+    return form('payForm', `<div class="in">${q}${detail}<div class="keyfields">${c.fields.map(field).join('')}</div></div>`
+      + `<div class="opts"><button class="ui-button primary opt" data-pay="pay">${esc(c.title.replace(/^Pay (.*) to .*\?$/, 'Pay $1'))}</button><button type="button" class="ui-button opt" data-pay="stop">Not now</button></div>${c.note ? `<div class="paynote">${esc(c.note)}</div>` : ''}`);
+  }
+  if (c.k === 'signin') {
+    // Where to sign in, and that it goes on by itself; a saved password fills in with one click. On show beside it: the page, or one
+    // it opened to sign in with (a "Continue with Google"). Another agent's page is in its own conversation.
+    const onIt = signPage && cur && (cur.tab === signPage.tab || cur.parent === signPage.tab);
+    const go = c.noPage || c.plain ? '' : !own ? `<button class="ui-button primary opt" data-dgo="${esc(c.task)}">Show the page</button>` : signPage ? (onIt ? '' : `<button class="ui-button primary opt" data-ptab="${esc(signPage.tab)}">Show the page</button>`)
+      : w ? `<button class="ui-button primary opt" data-conn="${esc(w.id)}">Go to ${esc(w.name)}</button>` : '';
+    const say = c.title + (c.watching ? `. ${c.watching}.` : '');
+    return box('', ['', c.plain ? q : `<div class="askq wait"><span class="ui-spinner sm"></span><span>${from}${esc(say)}</span></div>`, detail],
+      `<div class="opts">${go}${c.buttons.map((b) => `<button class="ui-button opt${b.primary && !go ? ' primary' : ''}" data-signin="${esc(b.id)}">${esc(b.label)}</button>`).join('')}</div>`);
+  }
+  // Only its own page can settle it.
+  return box('', ['', q, detail], `<div class="opts"><button class="ui-button primary opt" data-dgo="${esc(c.task)}">${esc(c.go || 'Open')}</button></div>`);
+}
+function cutWords() {
+  const b = $('dcard'), full = !!T.deck && T.deck.more.has(T.cardKey);
+  if (!b) return;
+  deckCut(b.querySelector('.askrest'), 2, full); deckCut(b.querySelector('.askq.cut3'), 3, full);
+}
+window.addEventListener('resize', cutWords);
+// Folded or open, the next one: what's read in the conversation stays where it is.
+function deckDo(what) {
+  if (what === 'next') deckTurn(T.deck); else T.deck.fold = what === 'fold';
+  const at = document.activeElement;
+  if (at && $('dcard').contains(at)) at.blur();
+  if (what === 'open') T.unfolded = true;
+  if (what === 'fold' && !T.atEnd && T.room) T.room.stay(renderTask); else renderTask();
+}
+// It says how it was answered for a moment, then the next one is there.
+function holdCard(ms, anew) {
+  clearTimeout(T.heldT); T.heldCard = T.cardKey; T.q = T.boxQ = null; T.opts = null;
+  T.heldT = setTimeout(() => { T.heldCard = ''; if (anew) T.cardKey = ''; if (T.task) renderTask(); }, ms);
 }
 const TAB_LATELY = 15000; // a tab's working mark stays this long between two commands there
 // The floating conversation (FLOAT): a pill with how it's going, or a card with its latest words,
@@ -865,7 +900,7 @@ function renderFloat() {
   document.body.className = 'float';
   const want = T.fopen ? 'fcard' : 'fpill';
   if (T.built !== want) {
-    T.built = want; T.qFor = ''; T.keyFor = '';
+    T.built = want; T.cardKey = '';
     $('main').innerHTML = T.fopen
       ? `<div class="fcard" id="fbox"><div class="fhead" id="fhead"></div><div class="fsay" id="fsay"></div><div class="fplan" id="fplan"></div><div class="dock" id="dock"></div></div>`
       : `<button class="fpill" id="fbox" data-act="fopen" aria-label="Show the conversation"></button>`;
@@ -1238,13 +1273,15 @@ function drawTask() {
   put($('plandock'), !member && planPinned(t) ? planHtml(t, true) : '');
 
   // The card above the box: one that leaves fades out where it was, one that comes is there after it.
-  const card = askOn(), had1 = moves && card && !member ? $('dock').querySelector('.ask') : null, was1 = had1 && { box: had1.getBoundingClientRect(), c: ghost(had1) };
+  const card = askOn(), had1 = moves && card && !member ? cardEl() : null, was1 = had1 && { box: had1.getBoundingClientRect(), c: ghost(had1) }, edge = !!$('dock').querySelector('.nx');
   renderDock(t, cur, busy, working, w, signPage);
   if (moves && askOn() !== card) {
-    const c = $('dock').querySelector('.ask');
+    const c = cardEl(), e = $('dock').querySelector('.nx');
     if (was1) goAway(was1.c, was1.box, $('left'));
-    if (c) comeIn(c, 4, 240, 100);
+    if (c) comeIn(c, 4, 240, was1 ? 100 : 0);
+    if (e && !edge) comeIn(e, 0, 240, was1 ? 100 : 0);
   }
+  if (T.unfolded) { T.unfolded = false; deckFresh(); }
   largeStays();
 
   // The bar under the tabs: one for every page beside the task (docs/PANEL.md). A website's is its
@@ -1253,14 +1290,17 @@ function drawTask() {
   put($('pbar'), cur ? barHtml(cur) : '');
   $('pbar').hidden = !cur;
   T.cur = cur;
+  if (T.stick || (atEnd && !T.still)) T.room.none();
   if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; if (moves && (grew || scroller.clientHeight !== high)) glide(scroller.scrollTop - top); T.stick = false; T.atEnd = true; }
   T.drawnOnce = true;
+  T.room.trim();
   if (T.from && !T.moreT && scroller.clientHeight && scroller.scrollHeight - scroller.clientHeight < 1500) T.moreT = setTimeout(() => { T.moreT = null; showMore(); }, 0); // (many steps can be one row)
   sendPane();
   if (T.howOpen) fitMenu();
 }
 // Which card is above the box, if any.
-const askOn = () => { const c = $('dock').querySelector('.ask'); return c ? c.dataset.qid || c.getAttribute('aria-label') || 'card' : ''; };
+const cardEl = () => $('dock') && $('dock').querySelector('.ask, .fd');
+const askOn = () => { const c = cardEl(); return !c ? '' : c.matches('.fd') ? 'folded' : `${c.dataset.nt || T.id} ${c.dataset.qid}`; };
 // The first row in view, and a way to put it back there when the conversation is laid out at another width.
 function topRow() {
   const sc = $('scroller'), y = sc.getBoundingClientRect().top, row = [...$('convo').children].find((x) => x.getBoundingClientRect().bottom > y);
@@ -1461,7 +1501,7 @@ function markQ() {
     b.classList.toggle('sel', !inRow && i === T.q.sel && (b.classList.contains('qi') || !!T.q.moved)); // (under pictures: once the arrows are used)
     b.classList.toggle('on', T.q.on.has(i));
     // (Answered by voice: ticked for the moment it can still be changed.)
-    const said = T.said && T.said.q === T.q.q.id && T.said.picked.includes((T.q.q.options[i] || {}).label), k = b.querySelector('.k');
+    const said = T.voted && T.voted.q === T.q.q.id && T.voted.picked.includes((T.q.q.options[i] || {}).label), k = b.querySelector('.k');
     b.classList.toggle('said', !!said);
     const row = b.classList.contains('qi'); // (rows have a box to tick; under pictures the tick stands where the number does)
     if (row && T.q.q.multi) b.setAttribute('aria-checked', T.q.on.has(i));
@@ -1469,16 +1509,21 @@ function markQ() {
   }
 }
 // A question that answers itself (Update Pylon): its row fills as the time runs out. Main keeps
-// the clock and decides; any key or click starts it over, and a message being written holds it.
-function countQ(auto) {
+// the clock and decides, also while it's folded or behind another; any key or click starts it over. What's written on it holds it,
+// and what's in the box holds the first one.
+function countQ() {
   clearInterval(T.qTimer);
-  if (!auto) return;
-  let said = null;
+  const l = deckOrder(deckHere(), (T.task.cards || []).filter((c) => c.k !== 'open' || c.task !== T.id)), autos = l.filter((c) => c.auto), said = new Map();
+  if (!autos.length) return;
+  const auto = T.q && T.q.q.auto;
   const draw = () => {
+    const box = !!(($('replyText') && $('replyText').value.trim()) || T.att.length);
+    for (const c of autos) {
+      const key = deckKey(c), on = ownHas(key) || (box && c === l[0]);
+      if (on !== said.get(key)) { said.set(key, on); call('ask-writing', { id: c.task, q: c.q, on, float: FLOAT }); }
+    }
     const f = document.querySelector('.qcard[data-qid] .qfill'), t = document.querySelector('.qcard[data-qid] .qt');
-    if (!f || !t) { clearInterval(T.qTimer); return; }
-    const writing = !!(($('replyText') && $('replyText').value.trim()) || T.att.length || (T.q && ownHas(`${T.id} ${T.q.q.id}`)));
-    if (writing !== said) { said = writing; call('ask-writing', { id: T.id, q: T.qFor, on: writing, float: FLOAT }); }
+    if (!f || !t || !auto) return;
     if (!auto.until) { f.style.width = '0'; t.textContent = `waits for ${auto.waits}`; return; }
     const left = Math.max(0, auto.until - Date.now());
     f.style.width = `${Math.min(100, 100 * (1 - left / auto.ms)).toFixed(1)}%`;
@@ -1496,24 +1541,30 @@ function pickQ(i) {
 }
 // What's ticked or clicked, with what's written on the card and in the box: they go together.
 // → whether it went.
-async function sendQ(picked, skip, words, files) {
-  if (!T.q) return false;
-  const was = T.q, q = was.q, key = `${T.id} ${q.id}`, own = ownOf(key);
+// box: from the box, so its own question, which may be folded.
+async function sendQ(picked, skip, words, files, box) {
+  const was = box ? T.boxQ : T.q;
+  if (!was) return false;
+  const q = was.q, id = was.task, key = `${id} ${q.id}`, own = ownOf(key);
   if (!skip && own.wait) { toast('Still adding files.'); return false; }
   const idx = picked || Array.from(was.on).sort((a, b) => a - b);
   const text = [own.text.trim(), String(words || '').trim()].filter(Boolean).join('\n'), all = own.files.map((f) => f.path).concat(files || []);
   if (!skip && !idx.length && !text && !all.length) { const o = document.querySelector('.qcard[data-qid] .otx') || $('replyText'); if (o) o.focus(); return false; }
   const bs = document.querySelectorAll('.qcard[data-qid] button, .qcard[data-qid] .otx');
   for (const b of bs) b.disabled = true;
-  T.q = null; own.sent = true;
-  return call('task-answer', skip ? { id: T.id, q: q.id, choice: 'skip' } : { id: T.id, q: q.id, choice: 'answer', picked: idx.map((i) => q.options[i].label), text, files: all })
-    .then(() => { OWN.delete(key); return true; }, () => { own.sent = false; if (T.qFor === q.id && !T.q) T.q = was; for (const b of bs) b.disabled = false; return false; }); // (it didn't go: all of it is still there)
+  T.sent.add(key); own.sent = true;
+  // (The one picked says so, for a moment.)
+  for (const i of skip ? [] : idx) { const b = document.querySelector(`.qcard[data-qid] [data-qi="${i}"]`), k = b && b.querySelector('.k'); if (b) b.classList.add('took'); if (k) k.textContent = '✓'; }
+  holdCard(skip ? 0 : 400);
+  return call('task-answer', skip ? { id, q: q.id, choice: 'skip' } : { id, q: q.id, choice: 'answer', picked: idx.map((i) => q.options[i].label), text, files: all })
+    .then(() => { OWN.delete(key); return true; }, () => { own.sent = false; T.sent.delete(key); for (const b of bs) { b.disabled = false; b.classList.remove('took'); } if (T.task) renderTask(); return false; }); // (it didn't go: all of it is still there)
 }
 function answer(v) {
-  if (!T.task || !T.task.ask) return;
-  if (v === 'deny') { T.saidNo = true; T.focusReply = true; }
+  const c = T.card;
+  if (!c || !T.opts) return;
+  if (v === 'deny' && c.task === T.id) { T.saidNo = true; T.focusReply = true; }
   for (const b of document.querySelectorAll('[data-answer]')) b.disabled = true;
-  call('task-answer', { id: T.id, q: T.task.ask.id, choice: v });
+  call('task-answer', { id: c.task, q: c.q, choice: v });
 }
 
 document.addEventListener('click', async (e) => {
@@ -1558,8 +1609,7 @@ document.addEventListener('click', async (e) => {
     const f = $('payForm');
     const values = b.dataset.pay === 'pay' && f ? Object.fromEntries([...f.querySelectorAll('input, select')].map((i) => [i.name, i.value])) : {};
     b.disabled = true;
-    T.keyFor = '';
-    call('task-pay', { id: T.id, q: f ? f.dataset.qid : '', choice: b.dataset.pay, values });
+    call('task-pay', { id: T.card.task, q: f ? f.dataset.qid : '', choice: b.dataset.pay, values });
     return;
   }
   if ((b = el('[data-key]'))) {
@@ -1567,8 +1617,7 @@ document.addEventListener('click', async (e) => {
     const f = $('keyForm');
     const values = b.dataset.key === 'save' && f ? Object.fromEntries([...f.querySelectorAll('input')].map((i) => [i.name, i.value])) : {};
     b.disabled = true;
-    T.keyFor = '';
-    call('task-key', { id: T.id, q: f ? f.dataset.qid : '', choice: b.dataset.key, values });
+    call('task-key', { id: T.card.task, q: f ? f.dataset.qid : '', choice: b.dataset.key, values });
     return;
   }
   if ((b = el('[data-file]')) && !b.matches('.aud')) {
@@ -1577,7 +1626,9 @@ document.addEventListener('click', async (e) => {
     call('task-file', { id: T.id, name: b.dataset.file, act }).then((r) => { if (act === 'open' && r && r.tab) { paneShow(r.tab); reload(); } }).catch(() => {});
     return;
   }
-  if ((b = el('[data-signin]'))) { const x = b; x.disabled = true; setTimeout(() => { x.disabled = false; }, 2500); call('task-signin', { id: T.id, choice: x.dataset.signin }); return; }
+  if ((b = el('[data-signin]'))) { const x = b; x.disabled = true; setTimeout(() => { x.disabled = false; }, 2500); call('task-signin', { id: T.card.task, q: T.card.q, choice: x.dataset.signin }); return; }
+  if ((b = el('[data-dgo]'))) { call('open-task', { id: b.dataset.dgo, q: T.card.q }); return; }
+  if (el('#dcard [data-more]')) { T.deck.more.add(T.cardKey); cutWords(); return; }
   if ((b = el('[data-plan]'))) { if (T.groups.has('plan')) T.groups.delete('plan'); else T.groups.add('plan'); renderTask(); return; }
   if ((b = el('[data-agent]'))) { const g = 'a' + b.dataset.agent; if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
   if ((b = el('[data-member]'))) { T.member = b.dataset.member; T.stick = true; renderTask(); const r = $('mtalkText'); if (r) r.focus(); return; }
@@ -1643,6 +1694,9 @@ document.addEventListener('click', async (e) => {
   if (act === 'crewback') { T.member = null; T.stick = true; renderTask(); return; }
   if (act === 'stop') call('task-stop', T.id);
   else if (act === 'resume') { b.disabled = true; call('task-reply', { id: T.id, text: 'Pylon restarted. Continue where you left off (a sign-in you were waiting for may be done by now).' }).catch(() => { b.disabled = false; }); }
+  else if (act === 'dnext') deckDo('next');
+  else if (act === 'dfold') deckDo('fold');
+  else if (act === 'dopen') deckDo('open');
   else if (act === 'hide') paneHide();
   else if (act === 'earlier') { T.pane.earlier = true; T.pane.find = ''; $('poldfind').querySelector('input').value = ''; renderTask(); }
   else if (act === 'saved') call('agent-open', { id: T.id, what: 'files' });
@@ -1696,11 +1750,11 @@ document.addEventListener('submit', async (e) => {
   const t = T.task;
   // A question waiting: what's written in the box is the answer, in the user's own words.
   // Files with it go with the answer.
-  if (T.q && document.querySelector('.qcard')) {
+  if (T.boxQ) {
     const with0 = T.att.slice();
     T.sending = true;
     let went = false;
-    try { went = await sendQ(undefined, false, text, with0.map((f) => f.path)); } finally { T.sending = false; }
+    try { went = await sendQ(undefined, false, text, with0.map((f) => f.path), true); } finally { T.sending = false; }
     if (!went) return;
     T.att = T.att.filter((f) => !with0.includes(f));
     if ($('replyText').value.trim() === text) emptyBox('replyText');
@@ -1736,7 +1790,8 @@ document.addEventListener('paste', (e) => {
 });
 for (const ev of ['focusin', 'focusout']) document.addEventListener(ev, (e) => { if (e.target.matches('.qcard[data-qid] .otx')) setTimeout(markQ); });
 document.addEventListener('mouseover', (e) => { const b = e.target.closest && e.target.closest('.qcard .qi'); if (b && T.q && T.q.sel !== Number(b.dataset.qi)) { T.q.sel = Number(b.dataset.qi); markQ(); } });
-document.addEventListener('input', (e) => { if (e.target.id === 'mtalkText') grow(e.target); if (e.target.id === 'replyText') { grow(e.target); sendState(e.target); } });
+// (What's typed in a card's fields stays with it, in this page only, until it's settled.)
+document.addEventListener('input', (e) => { if (e.target.matches('#dcard .keyfields [name]') && T.cardKey) T.vals.set(T.cardKey, Object.assign(T.vals.get(T.cardKey) || {}, { [e.target.name]: e.target.value })); if (e.target.id === 'mtalkText') grow(e.target); if (e.target.id === 'replyText') { grow(e.target); sendState(e.target); } });
 // Send is dimmed with nothing to send; while the task works (Stop beside it) it's hidden instead.
 function sendState(r) {
   const b = $('sendBtn');
@@ -1773,8 +1828,8 @@ document.addEventListener('keydown', (e) => {
       T.q.sel = (T.q.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; T.q.moved = true; markQ();
     } else if (/^Arrow(Left|Right)$/.test(e.key) && withPics(T.q.q)) { e.preventDefault(); T.q.sel = (T.q.sel + (e.key === 'ArrowRight' ? 1 : n - 1)) % n; T.q.moved = true; markQ(); }
     else if (e.key === 'Enter' && n) { e.preventDefault(); if (T.q.q.multi && T.q.on.size) sendQ(); else pickQ(T.q.sel); }
-    else if (e.key === 'Escape') { e.preventDefault(); if (!ownHas(`${T.id} ${T.q.q.id}`)) sendQ(undefined, true); } // (not over something written: × does)
-    else if (e.key.length === 1 && e.key !== ' ') otx.focus(); // a letter: it's typed there
+    else if (e.key === 'Escape') { e.preventDefault(); if (!ownHas(T.cardKey)) sendQ(undefined, true); } // (not over something written: × does)
+    else if (e.key.length === 1 && e.key !== ' ') { if (T.q.task === T.id) otx.focus(); else toBox(); } // a letter: it's typed there
     return;
   }
   // Answering a question from the keyboard: 1, 2, 3, the arrows and Enter, Esc for no.
@@ -1785,7 +1840,7 @@ document.addEventListener('keydown', (e) => {
   else if (['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].includes(e.key)) { e.preventDefault(); T.opt = (T.opt + (/Down|Right/.test(e.key) ? 1 : T.opts.length - 1)) % T.opts.length; renderTask(); }
   else if (e.key === 'Enter') { e.preventDefault(); answer(T.opts[T.opt].v); }
 });
-nextCard(() => $('dock') && $('dock').querySelector('.ask'), askOn);
+const deckFresh = nextCard(() => { const c = $('dock') && $('dock').querySelector('.ask'); return c && (c.closest('.stk') || c); }, askOn);
 let soon = null;
 // A workspace with no agent yet: its recent conversations, as they go on, until it has one.
 const recent = () => { clearTimeout(soon); soon = setTimeout(async () => { const [r, st] = await Promise.all([call('tasks-recent'), call('ws-start')]); if (!st) { call('ws-home'); return; } T.recent = r; T.start = st; renderPick(); }, 300); };
@@ -1796,11 +1851,10 @@ const told = () => reload('told');
 api.on('tasks', told);
 // Its card was answered on another Mac: it says so where its buttons were, for a moment, then goes.
 api.on('answered', (x) => {
-  let c = x && x.task === T.id && document.querySelector(`#dock .ask[data-qid="${CSS.escape(x.q)}"]`);
+  const c = x && T.cardKey === `${x.task} ${x.q}` && document.querySelector(`#dock .ask[data-qid="${CSS.escape(x.q)}"]`);
   if (!c) return;
   const w = c.offsetWidth, h = c.offsetHeight; // it keeps its size
-  // (A question is drawn with the reply box, which goes on: what's said stands where it was.)
-  if (!$('dcard').contains(c)) { const k = c.cloneNode(true); c.style.display = 'none'; $('dcard').replaceChildren(k); c = k; c.style.animation = 'none'; }
+  c.style.animation = 'none';
   Object.assign(c.style, { boxSizing: 'border-box', width: `${w}px`, minHeight: `${h}px` });
   for (const e of c.querySelectorAll('button, input, select')) e.disabled = true;
   const d = document.createElement('div');
@@ -1808,8 +1862,7 @@ api.on('answered', (x) => {
   d.innerHTML = `${ICONS.check || ''}<span>Answered on ${esc(x.by)}</span>`;
   for (const e of c.querySelectorAll('.qlist, .opts, .askx')) e.remove();
   c.append(d);
-  T.heldCard = x.q; T.opts = null; T.q = null;
-  setTimeout(() => { T.heldCard = ''; const k = $('dcard'); if (k) k._html = k._was = null; if (T.task) renderTask(); }, 2000);
+  holdCard(2000, true);
 });
 api.on('designs', reload);
 api.on('asks', reload);
@@ -1876,7 +1929,7 @@ api.on('changefocus', (m) => {
 // What the agent is doing right now, and for how long: so a long step (writing a whole page)
 // doesn't look stuck. The line ticks every second.
 api.on('barover', (on) => { const sc = $('scroller'), end = T.atEnd; sc.classList.toggle('barover', !!on); if (end) sc.scrollTop = sc.scrollHeight; });
-api.on('picked', (m) => { if (T.task && m && m.id === T.task.id) { T.said = m.picked ? m : null; markQ(); } });
+api.on('picked', (m) => { if (T.task && m && m.id === T.task.id) { T.voted = m.picked ? m : null; markQ(); } });
 api.on('tasklive', (m) => { if (T.task && m && m.id === T.task.id) { T.task.live = m.live; if (m.left !== undefined) { T.task.left = m.left; renderTask(); } tickLive(); } });
 setInterval(tickLive, 1000);
 // "5 min" on a job handed over, "2 min ago" on a change: they go on though nothing happens.

@@ -1599,6 +1599,7 @@ function paneHands(task) {
 }
 // A conversation, for its page. a: { have (what of its steps it has: stepsSince), pick (the tab the user just opened) }; t: the page's own tab
 function taskGet(task, a, t) {
+  const near = needsIn(task);
   const r = taskRunners.get(task.id);
   const { pages, earlier, hands, focus, usedAt } = taskPages(task, { tab: String(a.pick || '') });
   // What it's waiting on: the connection of the command still running.
@@ -1606,7 +1607,7 @@ function taskGet(task, a, t) {
   const m = run && ran(run.cmd).match(PYL_CMD);
   // (Or a card left open while it's at rest.)
   const sw = !run && atRest(task) && signWaits.get(task.id), on = sw && sw.key ? conns.get(sw.key.term || (sw.key.tab || {}).conn) : m && conns.find(m[2]);
-  return Object.assign({}, task, stepsSince(task.steps || [], a.have), { live: taskLive.get(task.id) || null, left: leftOf(task.id), mode: modeOf(task), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: askShown(task.id), needsIn: needsIn(task),
+  return Object.assign({}, task, stepsSince(task.steps || [], a.have), { live: taskLive.get(task.id) || null, left: leftOf(task.id), mode: modeOf(task), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: askShown(task.id), needsIn: near, cards: cardsOver(task, near), front: frontOf(task.id),
     key: waitShown(keyWaits, task) ? (({ id, fields, title, detail, create, left }) => ({ id, fields, title, detail, create, left }))(waitShown(keyWaits, task)) : null,
     pay: waitShown(payWaits, task) ? (({ id, fields, title, detail, note, left }) => ({ id, fields, title, detail, note, left }))(waitShown(payWaits, task)) : null,
     ran: Object.fromEntries(Object.entries(runsNow(task)).map(([k, v]) => [k, { state: v.state, code: v.code, stopped: v.stopped, asks: !!v.ask }])),
@@ -2840,7 +2841,7 @@ function notifyAway(title, body, taskId) {
   try {
     tellAway(title, body, () => {
       const t = taskId && conns.task(taskId);
-      if (t) { if (t.ws && t.ws !== wsNow() && workspaces.get(t.ws)) switchWs(t.ws); openTask(t.id); }
+      if (t) { if (t.ws && t.ws !== wsNow() && workspaces.get(t.ws)) switchWs(t.ws); openTask(t.id); cardFront(t.id); }
     });
   } catch (e) { /* no notifications */ }
 }
@@ -3102,6 +3103,22 @@ function needsIn(task) {
   }
   return out;
 }
+// The cards over the box of a conversation: its own, the oldest first, then those of the agents it speaks of (near: needsIn's).
+function cardsOver(task, near) {
+  const by = (l) => l.sort((a, b) => a.at - b.at), name = task.kind === 'agent' || task.there ? taskName(task) : AGENT_LABEL[task.agent] || taskName(task);
+  const left = (c) => [asks, keyWaits, payWaits].some((W) => W.line(task.id).some((x) => x.id === c.q && x.left));
+  return by(cardsWait(task).map((c) => Object.assign(c, { task: task.id, name, ...(left(c) ? { left: true } : {}) })))
+    .concat(by(Object.values(near || {}).flat().filter((n) => n.card).map((n) => Object.assign({}, n.card, { task: n.task, name: n.name }))));
+}
+// Which card the user comes for, from Needs you or a notification: open there, whatever was (task.js, a moment long).
+const fronts = new Map(); // task → { q, at }
+function cardFront(id, q) {
+  const t = conns.task(id), c = t && (q || (cardsWait(t).sort((a, b) => b.at - a.at)[0] || {}).q);
+  if (!c) return;
+  fronts.set(id, { q: String(c), at: Date.now() });
+  sendPages('tasks', null);
+}
+const frontOf = (id) => { const f = fronts.get(id); if (f && Date.now() - f.at > 15000) fronts.delete(id); return fronts.get(id) || null; };
 // pyl ask --cancel: the agent takes one back (its words), or all of its questions (an approval only by its words).
 function cancelAsk(task, words) {
   const w = String(words || '').trim().toLowerCase(), l = asks.line(task).filter((x) => x.left && (w ? `${x.ask} ${x.detail || ''}`.toLowerCase().includes(w) : !x.okey));
@@ -6961,9 +6978,9 @@ function linkedDesign(task, to) {
 /* What a phone may see and do (phone.js): conversations the left panel lists, and their cards. */
 const phoneMay = (id) => { const t = conns.task(id); return t && !t.hidden && !t.archived && !t.improve && workspaces.list().some((w) => w.id === wsOfTask(t)) ? t : null; };
 function phoneTask(id) {
-  { const t = phoneMay(id); if (t && t.there) return Object.assign({}, t, { first: firstOf(t), live: null, left: null, leftOut: () => '', needsIn: null, key: null, pay: null, signin: null, runs: {}, runAsk: null, outOf: () => '', guide: null, name: taskName(t) }, thereView(t)); }
-  const t = phoneMay(id), w = (W) => ((t.status === 'needs' || atRest(t)) && W.get(id)) || null;
-  return t && Object.assign({}, t, { name: taskName(t), first: firstOf(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, left: leftOf(id), leftOut: (x) => leftOut(id, x), ask: askShown(id), needsIn: needsIn(t), key: waitShown(keyWaits, t), pay: waitShown(payWaits, t),
+  { const t = phoneMay(id); if (t && t.there) return Object.assign({}, t, { cards: cardsOver(t), first: firstOf(t), live: null, left: null, leftOut: () => '', needsIn: null, key: null, pay: null, signin: null, runs: {}, runAsk: null, outOf: () => '', guide: null, name: taskName(t) }, thereView(t)); }
+  const t = phoneMay(id), near = t && needsIn(t), w = (W) => ((t.status === 'needs' || atRest(t)) && W.get(id)) || null;
+  return t && Object.assign({}, t, { name: taskName(t), first: firstOf(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, left: leftOf(id), leftOut: (x) => leftOut(id, x), ask: askShown(id), needsIn: near, cards: cardsOver(t, near), key: waitShown(keyWaits, t), pay: waitShown(payWaits, t),
     signin: w(signWaits) && { id: w(signWaits).id, mac: w(signWaits).card.mac || '', title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went }, thingNow: thingsNow(t), runs: runsNow(t), runAsk: runAsk(id), outOf: (cmd) => runOut(id, cmd), guide: t.status === 'needs' && pylon ? pylon.guideOf(id) : null, site: phoneSite(t) }, forThem(t));
 }
 // The website a conversation is on now: the one its agent used last in this turn, or the one it waits for the user on.
@@ -11472,7 +11489,8 @@ async function pageCommand(t, cmd, arg) {
       if (l) tabs.select(l.id); else if (c) openConn(c.id);
       return true;
     }
-    case 'open-task': openTask(String(a)); return true;
+    // (With q: come for that card.)
+    case 'open-task': openTask(String(a && a.id || a)); if (a && a.q) cardFront(String(a.id), String(a.q)); return true;
     case 'vault-list': {
       if (!vault.available()) return { available: false, items: [] };
       return { available: true, items: vault.forUser(), never: settings.get('vaultNever') };

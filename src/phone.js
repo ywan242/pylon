@@ -146,12 +146,22 @@ function cardOf(t, mac) {
 // The same for a card in another agent's words, from what main.js makes of it (needs.js).
 function nearCard(c, mac) {
   if (c.k === 'question') return cardOf({ ask: { id: c.q, type: 'question', ask: c.title, options: c.options, multi: c.multi, things: c.things, files: c.files } }, mac);
-  if (c.k === 'approve') { const l = (v) => (c.opts.find((x) => x.v === v) || {}).label; return cardOf({ ask: { id: c.q, ask: c.title, detail: c.detail, mono: c.mono, risky: c.risky, yes: l('allow'), no: l('deny'), things: c.things } }, mac); }
+  if (c.k === 'approve') { const l = (v) => (c.opts.find((x) => x.v === v) || {}).label; return cardOf({ ask: { id: c.q, ask: c.title, detail: c.detail, mono: c.mono, risky: c.risky, yes: l('allow'), no: l('deny'), things: c.things, files: c.files, left: c.left } }, mac); }
   return { q: c.q, k: 'mac', title: c.title, detail: '' };
+}
+// All that wait over its message box (main.js, cardsOver), each with whose it is. Its own key, sign-in or step on a page says
+// what to do about it; another agent's is settled in that one's conversation.
+function cardsOf(t, mac) {
+  return (t.cards || []).map((c) => {
+    const own = c.task === t.id, is = (x) => x && x.id === c.q, one = (o) => cardOf(o, mac);
+    const x = !own || c.k === 'question' || c.k === 'approve' ? nearCard(c, mac) : c.k === 'key' ? one({ key: { id: c.q, title: c.title, left: c.left } }) : c.k === 'pay' ? one({ pay: { id: c.q, title: c.title, left: c.left } })
+      : c.k === 'signin' ? one({ signin: is(t.signin) ? t.signin : { id: c.q, title: c.title } }) : is(t.guide) ? one({ guide: t.guide }) : is(t.runAsk) ? one({ runAsk: t.runAsk }) : Object.assign(one({ status: 'needs' }), { q: c.q });
+    return Object.assign(x, { id: c.task, who: c.name, at: c.at });
+  });
 }
 function talkOf(t, want, mac) {
   const l = itemsOf(t, want, mac);
-  return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working && !(t.there && t.nostop), now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), site: t.site ? { conn: t.site.conn, name: t.site.name } : null, error: t.error || '', cut: t.status === 'stopped' && !!t.interrupted,
+  return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working && !(t.there && t.nostop), now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), cards: cardsOf(t, mac), site: t.site ? { conn: t.site.conn, name: t.site.name } : null, error: t.error || '', cut: t.status === 'stopped' && !!t.interrupted,
     first: t.first && t.first.about ? { about: t.first.about.replace('on this Mac', 'on your Mac'), starts: t.first.starts, wait: !!t.first.wait } : null,
     took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
     queue: (t.queue || []).filter((m) => !m.ran).map((m) => ({ id: m.id, k: 'q' + m.id, who: m.from ? m.from.name : '', ...(m.who ? { by: m.who.name } : {}), ...(((m.who || {}).id || '') !== ((t.turnOf || {}).id || '') ? { after: t.turnOf ? `${t.turnOf.name}’s` : 'yours' } : {}), text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.text, re: m.re || '', files: files(m.files) })), runs: runsOf(t, l.items) }, l);
@@ -160,7 +170,7 @@ const WAITS = { guide: 'your turn', approval: 'approval', question: 'question', 
 // rows: main.js's list, each with its task. → what needs the user first, then every agent by workspace, as a tree.
 function homeOf(rows, spaces, mac, projects) {
   const word = (r) => WAITS[r.waiting] || 'needs you';
-  const needs = rows.filter((r) => r.status === 'needs').map((r) => { const c = cardOf(r.task, mac); return { id: r.id, name: r.name, title: cut((c && c.title) || r.name, 160), kind: word(r), at: (r.task.ask && r.task.ask.at) || r.updated }; }).sort((a, b) => b.at - a.at);
+  const needs = rows.filter((r) => r.status === 'needs').map((r) => { const c = cardOf(r.task, mac); return { id: r.id, q: (c && c.q) || '', name: r.name, title: cut((c && c.title) || r.name, 160), kind: word(r), at: (r.task.ask && r.task.ask.at) || r.updated }; }).sort((a, b) => b.at - a.at);
   const groups = spaces.map((w) => {
     const mine = rows.filter((r) => r.ws === w.id && r.agent), ids = new Set(mine.map((r) => r.id)), out = [];
     const walk = (p, d) => { for (const r of mine.filter((x) => (ids.has(x.parent) ? x.parent : '') === p).sort((a, b) => !!b.assistant - !!a.assistant || (a.created || 0) - (b.created || 0))) { out.push({ id: r.id, name: r.name, d, ...(r.project ? { pj: r.project } : {}), line: lineOf(r.task), mark: r.status === 'needs' ? 'needs' : r.status === 'running' ? 'work' : r.unseen ? 'new' : '' }); walk(r.id, d + 1); } };
@@ -364,7 +374,7 @@ class Phones extends EventEmitter {
       const card = t.ask;
       // Words while a question waits are its answer.
       // (Written on a card, it's for that question wherever it stands in line; one that's over by now is told as a message.)
-      if (a.own ? this.o.asked(t.id, String(a.q)) : card && card.type === 'question' && a.q === card.id) await this.o.answer(t.id, { q: String(a.q), choice: 'answer', picked, text, files: list }, p.name);
+      if ((a.q && this.o.asked(t.id, String(a.q))) || (card && card.type === 'question' && a.q === card.id)) await this.o.answer(t.id, { q: String(a.q), choice: 'answer', picked, text, files: list }, p.name);
       else await this.o.say(t.id, picked.concat(text || []).join('\n'), list);
     } catch (e) { d.said = d.said.filter((x) => x !== mid); throw e; }
     this.o.keep(d);

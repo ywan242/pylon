@@ -21,7 +21,7 @@ function steady(sel, key) {
 }
 // A card in the place of one just answered takes no click or key for its first half second: the second click of a double click
 // on the one before, or its key pressed twice or held down, would answer this one too, unread. One that comes by itself can be
-// answered at once. card(): the one on show, or null; key(el): which one it is.
+// answered at once. card(): the one on show, or null; key(el): which one it is. → fresh(): as if it had just come (a folded one, opened)
 const NEXT_MS = 500, LATELY_MS = 1000; // (the next one may come a moment after the last has gone)
 function nextCard(card, key) {
   let was = '', left = -1e9, since = -1e9;
@@ -44,5 +44,6 @@ function nextCard(card, key) {
     e.preventDefault(); e.stopImmediatePropagation();
   };
   for (const ev of ['click', 'submit', 'keydown']) document.addEventListener(ev, hold, true);
+  return () => { since = performance.now(); };
 }
 if (typeof module !== 'undefined') module.exports = { steady, nextCard };

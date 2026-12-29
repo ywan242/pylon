@@ -288,6 +288,21 @@ A new kind of ask uses this card; it never gets a card, banner or box of its own
 - *Where:* in a task, a blocking ask sits above the reply box; one that doesn't block (a command to
   run) sits in the agent's answer, where it was said. Outside a task: bottom center of the page,
   nothing dimmed.
+- *Several at once* (`ui/pages/deck.js`, the Mac and the phone; drawn in "Several open cards"): one place over the message
+  box holds this agent's cards, the oldest first, then those of the agents it speaks of (`cardsOver` in `src/main.js`).
+  One is open. The edge of the next (`.nx`, `--ask-next`) stands above it, as wide, and says how many more there are.
+  A tap on it opens that one, and the open one goes to the end; a new one goes to the end too, so the open one
+  never changes by itself. What's typed or ticked stays with its card; answered elsewhere
+  meanwhile, the words go to the message box ("For Art: …" when they were another agent's).
+- *Folded* (`.fd`): one row, by its arrow, by a swipe down on the phone, or by 40px of reading back by hand (never while
+  something is typed on it). What's read stays where it is. It stays folded until it's tapped, or the person comes from Needs
+  you or a notification; a new card only raises the count. Once all are settled the next one comes open. The message box
+  answers this agent's own question when that is the first card, open or folded; one that answers itself counts on, seen or not.
+- *Long:* at most half the window high; its words and answers scroll inside, its buttons stay. A long question shows the
+  sentence that asks first, the rest gray in two lines with "More"; one that doesn't end in a question, three lines. What an
+  approval is about is never cut.
+- *Keys:* numbers, arrows, Return and Esc go to the open card only, to none while it's folded. No tap or key counts
+  for half a second after a card gave its place to another, or was opened again.
 - *After:* once acted on, the card says so in its prefix ("Ran in Terminal") and stays as it was
   said; a blocking one goes, and the answer shows as the person's message.
 
@@ -572,9 +587,9 @@ Each step is checked in a test copy (`PYLON_DATA_DIR`), light and dark, at the t
 
 One place has all of it: **Needs you** (`browser://home/?view=needs`), a row over Apps in the left panel only
 while something waits. `needsList` in `src/main.js` is the list (every agent, every workspace, every kind of
-card), `src/needs.js` makes the cards, `ui/pages/needs.js` draws and answers them. The same card goes under an
-agent's words when it names another one that waits (`cardsNamed`, kept in the step as `needs`); answered, a line
-says so in its place. Never send the user to look for a card: name the agent, and it's there. Pylon tells
+card), `src/needs.js` makes the cards, `ui/pages/needs.js` draws and answers them. When an agent's words name
+another one that waits (`cardsNamed`, kept in the step as `needs`), its card is over the message box there too, with the
+agent's own (Action card, *Several at once*); answered, a line under those words says so. Never send the user to look for a card: name the agent, and it's there. Pylon tells
 no other agent that one waits, not its lead either. A no, words instead, or no answer yet is no failure: the step that
 asked isn't red (`theirs` and `endedOn` in `src/needs.js`, by what pyl itself answered).
 

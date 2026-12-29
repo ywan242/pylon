@@ -1,7 +1,7 @@
 'use strict';
-// What waits for the user, away from the agent's own page: on Needs you (home.js), and inside the message
-// of an agent that speaks of another one (task.js). Main says what's there (needs-list, needsIn); a card
-// here answers as the one on its own page does, with nothing picked beforehand and no number keys.
+// What waits for the user, away from the agent's own page: on Needs you (home.js). Main says what's there
+// (needs-list); a card here answers as the one over the message box does (task.js), with nothing picked
+// beforehand and no number keys.
 const NC = { on: new Map(), at: new Map() }; // what's ticked in one with several to pick; the counting ones
 const needKey = (c) => `${c.task} ${c.q}`;
 const NTICK = '<svg class="ok" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
@@ -183,10 +183,10 @@ document.addEventListener('click', (e) => {
     .then((r) => { if (here && r && r.tab) { paneShow(r.tab); } if (here) reload(); })
     .catch((err) => toast(String((err && err.message) || err).replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '')));
 });
-// c: one card; o.from: whose it is, in front of its words (in a message); o.said: what came of it.
+// c: one card; o.said: what came of it.
 function needCard(c, o) {
   o = o || {};
-  const from = `<span class="askfrom">${o.from ? `${esc(o.from)} · ` : ''}${c.risky ? '<b>Risky</b> · ' : ''}</span>`, q = `<div class="askq">${from}${esc(c.title)}</div>`;
+  const from = `<span class="askfrom">${c.risky ? '<b>Risky</b> · ' : ''}</span>`, q = `<div class="askq">${from}${esc(c.title)}</div>`;
   const detail = c.detail ? `<div class="${c.mono ? 'askcmd' : 'askwhat'}">${esc(c.detail)}</div>` : '';
   const btn = (v, label, cls) => `<button type="button" class="ui-button${cls ? ' ' + cls : ''}" data-nd="${esc(v)}">${esc(label)}</button>`;
   const box = (cls, inner, tag) => `<${tag || 'div'} class="ask needc${cls ? ' ' + cls : ''}" role="group" aria-label="${esc(c.title)}" data-nt="${esc(c.task)}" data-nq="${esc(c.q)}" data-nk="${esc(c.k)}">${inner}</${tag || 'div'}>`;
@@ -208,9 +208,8 @@ function needCard(c, o) {
   if (c.k === 'signin') return box('', `<div class="askq">${from}${esc(c.title)}${c.watching ? `. ${esc(c.watching)}.` : ''}</div>${detail}<div class="opts">${c.noPage ? '' : btn('go', 'Show the page', 'primary')}${c.buttons.map((b) => btn(b.id, b.label, c.noPage && b.primary ? 'primary' : '')).join('')}</div>`);
   return box('', `${q}${detail}<div class="opts">${btn('go', c.go || 'Open', 'primary')}</div>`);
 }
-// Under an agent's words: the cards of those it names. One that's over is a line, in its place.
-const needsUnder = (l) => (l || []).map((n) => (n.card ? needCard(Object.assign({}, n.card, { task: n.task }), { from: n.name })
-  : `<div class="did needsaid">${NTICK}<span class="dw"><b>${esc(n.name)}</b> · ${esc(n.said)}</span></div>`)).join('');
+// Under an agent's words: how the cards of those it named ended, a line each. (While one waits, it's over the message box: task.js.)
+const needsUnder = (l) => (l || []).filter((n) => !n.card).map((n) => `<div class="did needsaid">${NTICK}<span class="dw"><b>${esc(n.name)}</b> · ${esc(n.said)}</span></div>`).join('');
 
 const needHeld = steady('.needc', (x) => `${x.dataset.nt} ${x.dataset.nq}`);
 function needDo(box, v, i) {

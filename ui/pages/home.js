@@ -369,7 +369,7 @@ document.addEventListener('click', (e) => {
   const wb = e.target.closest('.cws');
   if (wb && !SEL.size) { wsPick(wb); return; }
   const nm = e.target.closest('[data-open]');
-  if (nm) { call('open-task', nm.dataset.open); return; }
+  if (nm) { const c = nm.closest('.nyi') && nm.closest('.nyi').querySelector('.needc'); call('open-task', c ? { id: nm.dataset.open, q: c.dataset.nq } : nm.dataset.open); return; }
   const go = e.target.closest('[data-go]');
   if (go && !SEL.size) { call({ talk: 'conn-setup-open', again: 'conn-setup-go', page: 'open-conn', open: 'conn-open' }[go.dataset.go], go.dataset.id); return; }
   const pb = e.target.closest('[data-pick]');
