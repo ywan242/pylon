@@ -2,7 +2,7 @@
 // An answer as it's being written, on the phone: as on the Mac (ui/pages/saying.js), its words come in at an even pace, each
 // fading in where it stays, and the conversation glides along at its end. It's drawn in one element, which stands after what's
 // there (#writing) and, once the answer itself has come, in its place (place); when all of it shows, the item is drawn as ever.
-const { WORDS, still, spring, paced, stopsOf, soFar, Fade, fadeWords } = require('../ui/pages/words.js');
+const { WORDS, still, spring, beat, paced, stopsOf, soFar, Fade, fadeWords } = require('../ui/pages/words.js');
 
 // o: { $, S (app.js), html(text) → as HTML, now() (the Mac's clock), drawn(k): that item is all there }
 function writer({ $, S, html, now, drawn }) {
@@ -113,17 +113,18 @@ function writer({ $, S, html, now, drawn }) {
     if (S.end) { sc.scrollTop = sc.scrollHeight; glide(sc.scrollTop - top); }
   }
   function glide(by) {
-    const at = performance.now();
+    const at = beat();
     if (!by) return;
     if (still() || (G.raf && at - G.at > 200)) { rest(); return; } // (no frames for a while: it's simply there)
+    if (G.raf) go(at);
     const most = $('.scroll').clientHeight;
     G.y = Math.max(-most, Math.min(most, G.y + by));
     if (!G.raf) { G.at = at; G.v = 0; G.raf = requestAnimationFrame(on); }
     move();
   }
+  function go(at) { [G.y, G.v] = spring(G.y, G.v, Math.max(0, at - G.at) / 1000); G.at = Math.max(G.at, at); }
   function on(at) {
-    [G.y, G.v] = spring(G.y, G.v, Math.max(0, at - G.at) / 1000);
-    G.at = at;
+    go(at);
     if (Math.abs(G.y) < 0.3) { rest(); return; }
     move();
     G.raf = requestAnimationFrame(on);
@@ -133,6 +134,10 @@ function writer({ $, S, html, now, drawn }) {
   // A finger on it: it stops where it is on screen, and the scroll goes on from there.
   function held() { if (!G.raf) return; const y = G.y; rest(); $('.scroll').scrollTop -= y; }
 
-  return { more, came, place, picked, stop: () => { stop(); rest(); }, glide, held, W };
+  // Under a finger (a card pulled down): so many pixels lower; let go, it runs on from there.
+  function pull(y) { cancelAnimationFrame(G.raf); Object.assign(G, { y, v: 0, raf: 0 }); move(); }
+  function drop(v) { if (!G.y || G.raf) return; G.v = v; G.at = beat(); G.raf = requestAnimationFrame(on); }
+
+  return { pull, drop, more, came, place, picked, stop: () => { stop(); rest(); }, glide, held, W };
 }
 module.exports = { writer };

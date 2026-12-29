@@ -481,12 +481,18 @@ where it ends up; a transform brings it there.
 - **Your message**: fades in, rising 12px, 240ms; the box's top edge comes down on the same spring.
 - **The row at work**: one for the whole turn, always last. It comes in 160ms, its words change twice
   a second at most, and it's away (100ms) while an answer's words come in or once the turn ends.
-- **Words**: whole ones, each fading in over 240ms, linear. What waits is out in 0.6s, at 14 to 90 a
+- **Words**: whole ones, each fading in over 240ms, linear, in the colour it ends up in. What waits is out in 0.6s, at 14 to 90 a
   second; once the turn has ended, within 400ms. A table or a code block comes whole.
-- **Anything else new** (a message, a file, a question's card): what's there makes way first, 100ms,
+- **Anything else new** (a message, a file): what's there makes way first, 100ms,
   then it fades in rising 4px, 240ms.
-- **What leaves** (the row at work, the card above the box): fades out where it was, 100ms. The next card
-  comes after it.
+- **What leaves** (the row at work): fades out where it was, 100ms.
+- **A card** over the box, and its row when folded (`cardmove.js`, the Mac and the phone; drawn in "Cards, moving"): one sheet.
+  Its bottom stays put and only its top edge travels, on the conversation's spring and in step with it, so the last row
+  keeps its distance. The new card is laid out at once, where it ends up, and takes clicks there; its paper is drawn behind it
+  in pieces that slide, and afterwards it's the plain card again. Words cross-fade: out in 220ms folding, in 100ms
+  (sinking 8px) when the next comes up; in over 240ms. The one picked shows its tick for 160ms first; what was answered comes into the
+  conversation rising 12px. A click midway turns it from where it is. On the phone a swipe down takes the edge with
+  the finger.
 - **The panel**: slides over from the right by transform, 360ms on the spring; the conversation is laid
   out once at its new width, and only the box changes width along the way. It shuts in 240ms.
 - **Drawn again, or another conversation opened**: simply there.

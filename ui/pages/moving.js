@@ -7,11 +7,12 @@ const EASE = { out: 'cubic-bezier(0.2, 0.8, 0.2, 1)', move: 'cubic-bezier(0.4, 0
 // adds to y, and the speed carries on: it never starts over. box: the same for the height of the box, as it gets smaller.
 const Go = { y: 0, v: 0, box: 0, bv: 0, raf: 0, at: 0 };
 function glide(by, box = 0) {
-  const el = $('convo'), now = performance.now();
+  const el = $('convo'), now = beat();
   if (!el || (!by && !box)) return;
   if (T.still || still()) { glideEnd(); return; }
   // No frame for a while: the page is off screen (none are drawn there). It's simply where it should be when it's back.
   if (Go.raf && now - Go.at > 200) { glideEnd(); return; }
+  if (Go.raf) glideStep(now); // (what's on its way gets to now first, then this is added)
   // More than a window's height: it glides the last window's height.
   const most = $('scroller').clientHeight;
   Go.y = Math.max(-most, Math.min(most, Go.y + by));
@@ -19,10 +20,13 @@ function glide(by, box = 0) {
   if (!Go.raf) { Go.at = now; Go.v = Go.bv = 0; Go.raf = requestAnimationFrame(glideOn); }
   glidePut();
 }
-function glideOn(now) {
+function glideStep(now) {
   const dt = Math.max(0, now - Go.at) / 1000;
-  Go.at = now;
+  Go.at = Math.max(Go.at, now); // (a frame's own time may be a little before what was added since)
   [Go.y, Go.v] = spring(Go.y, Go.v, dt); [Go.box, Go.bv] = spring(Go.box, Go.bv, dt);
+}
+function glideOn(now) {
+  glideStep(now);
   if (Math.abs(Go.y) < 0.3 && Go.box < 0.3) { glideEnd(); return; }
   glidePut();
   Go.raf = requestAnimationFrame(glideOn);
@@ -57,7 +61,7 @@ function rowsCome(was) {
     if (x.dataset.saying !== undefined || x.matches('.sgroup, .srow, .act') || said.has(textOf(x))) continue;
     if (x.matches('.say') && was.saying) continue; // (its words came one by one)
     if (x.matches('.cline.meta')) { comeIn(x, 0, 160); continue; }
-    const mine = x.matches('.you, .queued') || !!x.querySelector(':scope > .you');
+    const mine = x.matches('.you, .queued, .needsaid') || !!x.querySelector(':scope > .you');
     comeIn(x, mine ? 12 : 4, 240, mine ? 0 : 100);
   }
 }

@@ -8,6 +8,10 @@ const still = () => document.hidden || less();
 // 99% there in 360 ms.
 const spring = (y, v, dt) => { const a = v + 18 * y, e = Math.exp(-18 * dt); return [(y + a * dt) * e, (v - 18 * a * dt) * e]; };
 
+// What starts in one go (the conversation's glide, a card's edge) starts at one moment, and so stays in step.
+let beatAt = 0;
+const beat = () => { if (!beatAt) { beatAt = performance.now(); queueMicrotask(() => { beatAt = 0; }); } return beatAt; };
+
 // An answer being written. text: what has come; stops: where it may be cut (stopsOf); n: how many of those show, and a part of the
 // next; shown: how many were drawn, moved: when; pace: words a second; whole: all of it has come; until: when all of it must show
 // (the turn has ended).
@@ -54,44 +58,50 @@ function soFar(text, n) {
 }
 
 // Words fade in where they stand. Drawn as highlights over the text, so the text itself is never cut into pieces.
-// Fade.on: from which letter to which, and when they came.
-const Fade = { on: [], raf: 0, el: null, n: 14, hl: null };
-function fadeMade() {
-  if (Fade.hl !== null) return Fade.hl;
-  Fade.hl = [];
-  if (typeof Highlight !== 'function' || !CSS.highlights) return Fade.hl;
+// Fade.on: in what, from which letter to which, and when they came. inks: a colour's own highlights, one for each step on the way
+// (in a highlight, Chromium takes currentColor for black: in the dark, words came in through black).
+const Fade = { on: [], raf: 0, n: 14, inks: new Map(), can: typeof Highlight === 'function' && typeof CSS === 'object' && !!CSS.highlights };
+function inkOf(color) {
+  let hl = Fade.inks.get(color);
+  if (hl) return hl;
+  hl = [];
   let css = '';
   for (let i = 0; i < Fade.n; i++) {
-    const h = new Highlight();
-    CSS.highlights.set('word' + i, h); Fade.hl.push(h);
-    css += `::highlight(word${i}) { color: color-mix(in srgb, currentColor ${Math.round(i / Fade.n * 100)}%, transparent); }\n`;
+    const name = `word${Fade.inks.size}-${i}`, h = new Highlight();
+    CSS.highlights.set(name, h); hl.push(h);
+    css += `::highlight(${name}) { color: color-mix(in srgb, ${color} ${Math.round(i / Fade.n * 100)}%, transparent); }\n`;
   }
   const s = new CSSStyleSheet(); s.replaceSync(css);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, s];
-  return Fade.hl;
+  Fade.inks.set(color, hl);
+  return hl;
 }
 function fadeWords(el, from, to) {
-  if (still() || to <= from || !fadeMade().length) return;
-  Fade.el = el; Fade.on.push({ from, to, at: performance.now() });
+  if (still() || to <= from || !Fade.can) return;
+  Fade.on.push({ el, from, to, at: performance.now() });
   fadePaint();
 }
 function fadePaint() {
   cancelAnimationFrame(Fade.raf); Fade.raf = 0;
   const now = performance.now();
-  for (const h of Fade.hl) h.clear();
-  Fade.on = Fade.on.filter((w) => now - w.at < 240);
-  if (!Fade.on.length || !Fade.el || !Fade.el.isConnected) { Fade.on = []; Fade.el = null; return; }
-  const walk = document.createTreeWalker(Fade.el, NodeFilter.SHOW_TEXT), first = Fade.on[0].from;
-  let at = Fade.el.textContent.length, node = walk.lastChild();
+  for (const hl of Fade.inks.values()) for (const h of hl) h.clear();
+  Fade.on = Fade.on.filter((w) => now - w.at < 240 && w.el.isConnected);
+  if (!Fade.on.length) return;
+  for (const el of new Set(Fade.on.map((w) => w.el))) fadeIn(el, Fade.on.filter((w) => w.el === el), now);
+  Fade.raf = requestAnimationFrame(fadePaint);
+}
+function fadeIn(el, on, now) {
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), first = on[0].from;
+  let at = el.textContent.length, node = walk.lastChild();
   while (node && walk.lastChild()) node = walk.currentNode;
   for (; node && at > first; node = walk.previousNode()) {
     const a = at - node.length;
-    for (const w of Fade.on) {
+    let hl = null;
+    for (const w of on) {
       const s = Math.max(w.from, a), e = Math.min(w.to, at);
-      if (s < e) { const r = new StaticRange({ startContainer: node, startOffset: s - a, endContainer: node, endOffset: e - a }); Fade.hl[Math.min(Fade.n - 1, Math.floor((now - w.at) / 240 * Fade.n))].add(r); }
+      if (s < e) { const r = new StaticRange({ startContainer: node, startOffset: s - a, endContainer: node, endOffset: e - a }); (hl = hl || inkOf(getComputedStyle(node.parentElement).color))[Math.min(Fade.n - 1, Math.floor((now - w.at) / 240 * Fade.n))].add(r); }
     }
     at = a;
   }
-  Fade.raf = requestAnimationFrame(fadePaint);
 }
-if (typeof module !== 'undefined') module.exports = { WORDS, less, still, spring, paced, stopsOf, soFar, Fade, fadeWords };
+if (typeof module !== 'undefined') module.exports = { WORDS, less, still, spring, beat, paced, stopsOf, soFar, Fade, fadeWords };

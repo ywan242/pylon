@@ -400,6 +400,14 @@ body.float .ask { margin-bottom: 6px; padding: 10px 12px; } body.float .qpics { 
 .nx { display: flex; align-items: center; gap: 8px; width: 0; min-width: 100%; box-sizing: border-box; height: 46px; margin: 0 0 -12px; padding: 0 10px 12px 14px; border: 0; border-radius: var(--r-xl) var(--r-xl) 0 0; background: var(--ask-next); box-shadow: 0 0 0 1px var(--ask-ring); color: var(--ask-dim); font: inherit; text-align: left; }
 .nx .t, .fd .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .nx .t { color: var(--text); } .nx .t span, .nx i, .fd .t span, .fd i { color: var(--ask-dim); font-style: normal; } .nx i, .fd i, .nx svg, .fd svg { flex: none; } .nx svg { margin-right: 1px; color: var(--text-faint); } .fd svg { color: var(--ask-dim); }
 .fd { display: flex; align-items: center; gap: 8px; width: min(100%, 440px); box-sizing: border-box; height: 36px; margin: 0 0 10px; padding: 0 11px 0 14px; border: 0; border-radius: var(--r-xl); background: var(--ask); color: var(--ask-text); box-shadow: 0 0 0 1px var(--ask-ring), var(--e-2); font: inherit; text-align: left; } .fd .ui-dot { flex: none; animation: none; }
+/* A card on its way (ui/pages/cardmove.js): its paper is drawn behind it, its words are over that. */
+#dmove { position: relative; pointer-events: none; } .cmv #dmove { z-index: 1; } .cmv #dcard { position: relative; z-index: 2; }
+.cm-s { position: absolute; left: 0; bottom: 10px; } .cm-c, .cm-w { position: absolute; overflow: clip; } .cm-w { left: 0; bottom: 0; } .cm-p { position: absolute; box-sizing: border-box; will-change: transform; }
+.cm-i, .cm-g { position: absolute; left: 0; } .cm-g { top: 0; } .cm-i { width: 100%; will-change: transform; }
+.cm-h { position: absolute; bottom: 0; left: calc(-1 * var(--page-side)); right: calc(-1 * var(--page-side)); overflow: clip; } .cm-f { position: absolute; left: 0; right: 0; background: var(--bg); will-change: transform; }
+.side2 .cm-h { left: calc(-1 * var(--s-5)); right: calc(-1 * var(--s-5)); }
+.cmv #dcard :is(.ask, .fd), .cm-g > * { background: none; box-shadow: none; } .cmv #dcard .nx { opacity: 0; } .cmv-free #dcard .in { overflow: visible; }
+.cmv #dcard .stk { clip-path: inset(-100vh 0 0 0 round 0 0 var(--r-xl) var(--r-xl)); }
 /* Under the box: the model, then its effort lighter (as Claude Code shows it). */
 .modebtn .agn { color: var(--text-dim); margin-right: 2px; }
 .keyfields { display: flex; flex-direction: column; gap: 6px; margin-top: var(--s-2); }

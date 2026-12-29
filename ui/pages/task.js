@@ -733,7 +733,7 @@ function renderDock(t, cur, busy, working) {
   const dock = $('dock');
   dock.hidden = !!(t.there && t.there.over); // (not shared with the user any more: to read)
   if (dock.hidden) return;
-  if (!dock.querySelector(':scope > #dcard')) { dock.innerHTML = '<div id="dcard"></div><div id="dbox"></div>'; delete dock.dataset.h; T.cardKey = ''; }
+  if (!dock.querySelector(':scope > #dcard')) { dock.innerHTML = '<div id="dcard"></div><div id="dmove" aria-hidden="true"></div><div id="dbox"></div>'; delete dock.dataset.h; T.cardKey = ''; }
   const came = drawDeck(t, cur), q0 = t.ask && t.ask.type !== 'question' ? t.ask : null;
   // The question its box answers too: its own, when it's the first card, open or folded.
   const qq = !!T.boxQ || T.card && T.card.k === 'question' && T.card.task === T.id && t.ask && t.ask.id === T.card.q;
@@ -810,7 +810,7 @@ function drawDeck(t, cur) {
   if (!c) { patch(box, l.length ? foldHtml(l) : ''); return came; }
   T.q = k0;
   if (c.k === 'approve') { T.opts = c.opts; if (T.opt >= T.opts.length) T.opt = 0; }
-  const n = l[1], html = `<div class="stk${c.k === 'question' && withPics(c) ? ' withpics' : ''}">${n ? `<button type="button" class="nx" data-act="dnext" aria-label="Show the next: ${esc(n.name)}, ${asks1(n)}"><span class="t"><span>${esc(n.name)} · </span>${asks1(n)}</span>${l.length > 2 ? `<i>${l.length - 2} more</i>` : ''}<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.500L10.500 8L6 12.500"/></svg></button>` : ''}${dockCard(c, cur)}</div>`;
+  const n = l[1], html = `<div class="stk${c.k === 'question' && withPics(c) ? ' withpics' : ''}" data-k="${esc(key)}">${n ? `<button type="button" class="nx" data-k="${esc(deckKey(n))}" data-act="dnext" aria-label="Show the next: ${esc(n.name)}, ${asks1(n)}"><span class="t"><span>${esc(n.name)} · </span>${asks1(n)}</span>${l.length > 2 ? `<i>${l.length - 2} more</i>` : ''}<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.500L10.500 8L6 12.500"/></svg></button>` : ''}${dockCard(c, cur)}</div>`;
   if (box._html !== html) { patch(box, html); for (const x of box.querySelectorAll('button:disabled')) x.disabled = false; }
   // What was typed in its fields.
   const v = T.vals.get(key);
@@ -823,7 +823,7 @@ function asked(c, key) {
   if (!T.qs.has(key)) T.qs.set(key, { sel: 0, on: new Set() });
   return Object.assign(T.qs.get(key), { task: c.task, q: { id: c.q, ask: c.title, options: c.options, multi: c.multi, auto: c.auto } });
 }
-const foldHtml = (l) => `<button type="button" class="fd" data-act="dopen" aria-expanded="false" aria-label="Show what waits: ${esc(l[0].name)}, ${asks1(l[0])}"><span class="ui-dot agent"></span><span class="t"><span>${esc(l[0].name)} · </span>${asks1(l[0])}</span>${l.length > 1 ? `<i>${l.length - 1} more</i>` : ''}<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg></button>`;
+const foldHtml = (l) => `<button type="button" class="fd" data-k="${esc(deckKey(l[0]))}" data-act="dopen" aria-expanded="false" aria-label="Show what waits: ${esc(l[0].name)}, ${asks1(l[0])}"><span class="ui-dot agent"></span><span class="t"><span>${esc(l[0].name)} · </span>${asks1(l[0])}</span>${l.length > 1 ? `<i>${l.length - 1} more</i>` : ''}<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg></button>`;
 // c: a card (src/needs.js, cardsOf). A long question: what it asks first, the rest in two lines with More.
 function dockCard(c, cur) {
   const own = c.task === T.id, from = `<span class="askfrom">${esc(c.name)} · ${c.risky ? '<b>Risky</b> · ' : ''}</span>`;
@@ -871,6 +871,14 @@ function cutWords() {
   deckCut(b.querySelector('.askrest'), 2, full); deckCut(b.querySelector('.askq.cut3'), 3, full);
 }
 window.addEventListener('resize', cutWords);
+// More: all its words. The card gets as high as they need, and the new ones fade in.
+function moreWords() {
+  const was = FLOAT ? null : cards.was(), el = $('dcard').querySelector('[data-full]:has(.mo)'), n = el ? el.firstChild.length - 2 : 0, sc = $('scroller'), top = sc ? sc.scrollTop : 0;
+  T.deck.more.add(T.cardKey); cutWords();
+  if (el) fadeWords(el, n, el.textContent.length);
+  if (sc && T.atEnd) { sc.scrollTop = sc.scrollHeight; glide(sc.scrollTop - top); }
+  cards.go(was);
+}
 // Folded or open, the next one: what's read in the conversation stays where it is.
 function deckDo(what) {
   if (what === 'next') deckTurn(T.deck); else T.deck.fold = what === 'fold';
@@ -1122,7 +1130,14 @@ function stepsHtml(t) {
   return html + cards.map(changeCard).join('');
 }
 // (What's being written on a card stays, and the keyboard with it: needs.js.)
-function renderTask() { const was = ownAt(); drawTask(); ownFill(was); }
+function renderTask() {
+  const was = ownAt(), card = FLOAT ? null : cards.was();
+  T.cardMoves = false;
+  drawTask(); ownFill(was);
+  if (T.cardMoves) cards.go(card); else cards.end();
+}
+// How the card over the box moves (cardmove.js).
+const cards = cardMover({ card: () => $('dcard'), at: () => $('dmove'), dock: () => $('dock'), scroller: () => $('scroller'), clip: () => $('convo') && $('convo').parentElement, over: () => [$('plandock')].filter((x) => x && x.firstChild), spring, beat, less });
 function drawTask() {
   lookWants(); // (a moment later, when it's drawn)
   const t = T.task;
@@ -1268,15 +1283,8 @@ function drawTask() {
   // earlier message stays where it was in the conversation.
   put($('plandock'), !member && planPinned(t) ? planHtml(t, true) : '');
 
-  // The card above the box: one that leaves fades out where it was, one that comes is there after it.
-  const card = askOn(), had1 = moves && card && !member ? cardEl() : null, was1 = had1 && { box: had1.getBoundingClientRect(), c: ghost(had1) }, edge = !!$('dock').querySelector('.nx');
   renderDock(t, cur, busy, working);
-  if (moves && askOn() !== card) {
-    const c = cardEl(), e = $('dock').querySelector('.nx');
-    if (was1) goAway(was1.c, was1.box, $('left'));
-    if (c) comeIn(c, 4, 240, was1 ? 100 : 0);
-    if (e && !edge) comeIn(e, 0, 240, was1 ? 100 : 0);
-  }
+  T.cardMoves = moves && !member; // (once it's all drawn: renderTask)
   if (T.unfolded) { T.unfolded = false; deckFresh(); }
   largeStays();
 
@@ -1295,7 +1303,7 @@ function drawTask() {
   if (T.howOpen) fitMenu();
 }
 // Which card is above the box, if any.
-const cardEl = () => $('dock') && $('dock').querySelector('.ask, .fd');
+const cardEl = () => $('dcard') && $('dcard').querySelector('.ask, .fd');
 const askOn = () => { const c = cardEl(); return !c ? '' : c.matches('.fd') ? 'folded' : `${c.dataset.nt || T.id} ${c.dataset.qid}`; };
 // The first row in view, and a way to put it back there when the conversation is laid out at another width.
 function topRow() {
@@ -1551,7 +1559,7 @@ async function sendQ(picked, skip, words, files, box) {
   T.sent.add(key); own.sent = true;
   // (The one picked says so, for a moment.)
   for (const i of skip ? [] : idx) { const b = document.querySelector(`.qcard[data-qid] [data-qi="${i}"]`), k = b && b.querySelector('.k'); if (b) b.classList.add('took'); if (k) k.textContent = '✓'; }
-  holdCard(skip ? 0 : 400);
+  holdCard(skip ? 0 : 160);
   return call('task-answer', skip ? { id, q: q.id, choice: 'skip' } : { id, q: q.id, choice: 'answer', picked: idx.map((i) => q.options[i].label), text, files: all })
     .then(() => { OWN.delete(key); return true; }, () => { own.sent = false; T.sent.delete(key); for (const b of bs) { b.disabled = false; b.classList.remove('took'); } if (T.task) renderTask(); return false; }); // (it didn't go: all of it is still there)
 }
@@ -1627,7 +1635,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-dgo]'))) { call('open-task', { id: b.dataset.dgo, q: T.card.q }); return; }
   // The card of something to do on a page: that page beside this conversation, also another agent's.
   if (T.card && onTurn(e)) { call('card-page', { id: T.card.task, q: T.card.q, beside: FLOAT ? '' : T.id }).then((r) => { if (r && r.tab) { paneShow(r.tab); renderTask(); reload(); } }).catch((err) => toast(String((err && err.message) || err).replace(/^Error invoking remote method '[\w-]+': (Error: )?/, ''))); return; }
-  if (el('#dcard [data-more]')) { T.deck.more.add(T.cardKey); cutWords(); return; }
+  if (el('#dcard [data-more]')) { moreWords(); return; }
   if ((b = el('[data-plan]'))) { if (T.groups.has('plan')) T.groups.delete('plan'); else T.groups.add('plan'); renderTask(); return; }
   if ((b = el('[data-agent]'))) { const g = 'a' + b.dataset.agent; if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
   if ((b = el('[data-member]'))) { T.member = b.dataset.member; T.stick = true; renderTask(); const r = $('mtalkText'); if (r) r.focus(); return; }
@@ -1839,7 +1847,7 @@ document.addEventListener('keydown', (e) => {
   else if (['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].includes(e.key)) { e.preventDefault(); T.opt = (T.opt + (/Down|Right/.test(e.key) ? 1 : T.opts.length - 1)) % T.opts.length; renderTask(); }
   else if (e.key === 'Enter') { e.preventDefault(); answer(T.opts[T.opt].v); }
 });
-const deckFresh = nextCard(() => { const c = $('dock') && $('dock').querySelector('.ask'); return c && (c.closest('.stk') || c); }, askOn);
+const deckFresh = nextCard(() => { const c = $('dcard') && $('dcard').querySelector('.ask'); return c && (c.closest('.stk') || c); }, askOn);
 let soon = null;
 // A workspace with no agent yet: its recent conversations, as they go on, until it has one.
 const recent = () => { clearTimeout(soon); soon = setTimeout(async () => { const [r, st] = await Promise.all([call('tasks-recent'), call('ws-start')]); if (!st) { call('ws-home'); return; } T.recent = r; T.start = st; renderPick(); }, 300); };
@@ -1852,6 +1860,7 @@ api.on('tasks', told);
 api.on('answered', (x) => {
   const c = x && T.cardKey === `${x.task} ${x.q}` && document.querySelector(`#dock .ask[data-qid="${CSS.escape(x.q)}"]`);
   if (!c) return;
+  const was = FLOAT ? null : cards.was();
   const w = c.offsetWidth, h = c.offsetHeight; // it keeps its size
   c.style.animation = 'none';
   Object.assign(c.style, { boxSizing: 'border-box', width: `${w}px`, minHeight: `${h}px` });
@@ -1861,6 +1870,7 @@ api.on('answered', (x) => {
   d.innerHTML = `${ICONS.check || ''}<span>Answered on ${esc(x.by)}</span>`;
   for (const e of c.querySelectorAll('.qlist, .opts, .askx')) e.remove();
   c.append(d);
+  if (was) cards.go(was);
   holdCard(2000, true);
 });
 api.on('designs', reload);

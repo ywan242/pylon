@@ -60,7 +60,7 @@ function ownDraw(row) {
 const ownAt = () => { const t = document.activeElement; return t && t.matches('.otx') ? { key: t.closest('.qown').dataset.own, a: t.selectionStart, b: t.selectionEnd } : null; };
 function ownFill(at) {
   const there = new Set();
-  for (const row of document.querySelectorAll('.qown')) {
+  for (const row of document.querySelectorAll('.qown[data-own]')) {
     ownDraw(row); there.add(row.dataset.own);
     const t = row.querySelector('.otx');
     if (at && row.dataset.own === at.key && document.activeElement !== t) { t.focus({ preventScroll: true }); t.setSelectionRange(at.a, at.b); }

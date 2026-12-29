@@ -175,12 +175,19 @@ button.did::after { content: ""; position: absolute; inset: -6px 0; } /* 44 to t
 .ask .q i { font-style: normal; font-weight: 500; color: var(--bad); } .ask .bs { margin-top: 14px; } .bt.p.risk { background: var(--bad); color: var(--bg); }
 /* Several over one box (ui/pages/deck.js): one is open, the edge of the next above it. At most half the screen high, its words and
    answers scroll inside. Folded, one row says what waits. */
-#card { position: relative; } .stk { margin: 0 0 10px; transition: transform .16s ease-out; } .stk .ask, #card > .ask { position: relative; display: flex; flex-direction: column; max-height: 50vh; margin: 0; } #app.kb .stk .ask { max-height: 30vh; }
-#card .ask .in { flex: 0 1 auto; min-height: 0; max-height: none; } #card .ask > :not(.in) { flex: none; } #card .q { padding-right: 34px; } #card .q b { font-weight: inherit; } #card .rest b { font-weight: 400; }
+#card { position: relative; } .stk { margin: 0 0 10px; } .stk .ask, #card > .ask { position: relative; display: flex; flex-direction: column; max-height: 50vh; margin: 0; } #app.kb .stk .ask { max-height: 30vh; }
+#card .ask .in, #dmove .ask .in { flex: 0 1 auto; min-height: 0; max-height: none; } #card .ask > :not(.in), #dmove .ask > :not(.in) { flex: none; } #card .q, #dmove .q { padding-right: 34px; } #card .q b, #dmove .q b { font-weight: inherit; } #card .rest b, #dmove .rest b { font-weight: 400; }
 .nx { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; height: 62px; margin-bottom: -18px; padding: 0 12px 18px 16px; border-radius: 18px 18px 0 0; background: var(--nx); color: var(--ask-dim); font-size: 15px; line-height: 20px; text-align: left; box-shadow: 0 0 0 1px var(--ask-edge); }
 .nx .t, .fd .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .nx .t { color: var(--text); } .nx .t span, .nx i, .fd .t span, .fd i { color: var(--ask-dim); font-style: normal; } .nx i, .fd i, .nx svg, .fd svg, .fd .dot { flex: none; } .nx svg { color: var(--text-faint); } .fd svg { color: var(--ask-dim); }
 .fo { position: absolute; z-index: 1; top: 3px; right: 0; width: 44px; height: 44px; display: grid; place-items: center; color: var(--ask-dim); } .mo { padding: 0; min-height: 0; color: var(--link); font: inherit; font-weight: 400; }
 .fd { display: flex; align-items: center; gap: 9px; width: 100%; height: 46px; margin-bottom: 10px; padding: 0 15px 0 16px; border-radius: 18px; background: var(--ask); color: var(--ask-text); font-size: 15px; line-height: 20px; text-align: left; box-shadow: 0 0 0 1px var(--ask-edge), 0 8px 28px rgba(0,0,0,.12); } .fd .dot { animation: none; }
+/* A card on its way (ui/pages/cardmove.js): its paper is drawn behind it, its words are over that. */
+#dmove { position: relative; pointer-events: none; } .dock.cmv { background: none; } .cmv #dmove { z-index: 1; } .cmv #card { position: relative; z-index: 2; }
+.cm-s { position: absolute; left: 0; bottom: 10px; } .cm-c, .cm-w { position: absolute; overflow: clip; } .cm-w { left: 0; bottom: 0; } .cm-p { position: absolute; box-sizing: border-box; will-change: transform; }
+.cm-i, .cm-g { position: absolute; left: 0; } .cm-g { top: 0; } .cm-i { width: 100%; will-change: transform; }
+.cm-h { position: absolute; bottom: 0; left: -12px; right: -12px; overflow: clip; } .cm-f { position: absolute; left: 0; right: 0; background: var(--bg); will-change: transform; }
+.cmv #card :is(.ask, .fd), .cm-g > * { background: none; box-shadow: none; } .cmv #card .nx { opacity: 0; } .cmv-free #card .in { overflow: visible; }
+.cmv #card .stk { clip-path: inset(-100vh 0 0 0 round 0 0 18px 18px); }
 /* Another agent's card under a voice call: flat. */
 .ask.near { margin: 0; width: 100%; box-shadow: 0 0 0 1px var(--line-strong); } .ask.near .in { max-height: none; }
 .did.said b { font-weight: 500; color: var(--text); } .did.said svg { color: var(--ok); }
