@@ -1,0 +1,10 @@
+[Unit]
+Description=Pylon's updates, every ten minutes
+
+[Timer]
+OnActiveSec=5min
+OnUnitActiveSec=10min
+RandomizedDelaySec=2min
+
+[Install]
+WantedBy=timers.target

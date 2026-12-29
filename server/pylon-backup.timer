@@ -1,0 +1,11 @@
+[Unit]
+Description=A backup of Pylon every night
+
+[Timer]
+OnCalendar=*-*-* 03:30
+RandomizedDelaySec=30m
+# Off at that time: as soon as it's on again.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

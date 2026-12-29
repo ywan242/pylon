@@ -1,0 +1,6 @@
+[Unit]
+Description=Pylon's updates
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/pylon-root tend

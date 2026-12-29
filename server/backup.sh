@@ -1,0 +1,71 @@
+#!/bin/bash
+# A backup of the Pylon on this server, while it runs (docs/SERVER-BACKUP.md). Only by its service, which hands it the
+# two keys: systemctl start pylon-backup. How it went is in its log and in $STATE/last.json.
+set -uo pipefail
+umask 077
+USER_=${PYLON_USER:-pylon} APP=${PYLON_APP:-/opt/pylon/current} STATE=${PYLON_BACKUP_STATE:-/var/lib/pylon-backup}
+export RESTIC_REPOSITORY=${PYLON_BACKUPS:-/var/backups/pylon} RESTIC_CACHE_DIR=$STATE/cache
+mkdir -p "$STATE"; chmod 755 "$STATE"
+last=$STATE/last.json began=$(date +%s) errors=$STATE/errors
+
+# say <ok> <why> [<size> <added> <id>]: "good" is when the last good one was made, kept through those that fail.
+say() {
+  local good; good=$(jq -r '.good // empty' "$last" 2>/dev/null)
+  [ "$1" = true ] && good=$(date -Is)
+  jq -n --argjson ok "$1" --arg why "$2" --arg when "$(date -Is)" --arg good "$good" --argjson took $(($(date +%s) - began)) \
+    --argjson size "${3:-0}" --argjson added "${4:-0}" --arg id "${5:-}" '{$ok, $why, $when, $good, $took, $size, $added, $id}' > "$last.new" &&
+    chmod 644 "$last.new" && mv "$last.new" "$last"
+}
+fail() { say false "$1"; echo "The backup failed: $1" >&2; exit 1; }
+words() { tail -n 3 "$errors" | tr '\n' ' ' | cut -c1-400; }
+
+# From pylon-backup-failed.service: it was stopped, or never began (a key that's missing).
+if [ "${1:-}" = ended ]; then
+  if [ "$(jq -r '.ok' "$last" 2>/dev/null)" != false ] || [ "$(jq -r '.why' "$last")" = "It hasn’t finished." ]; then
+    say false "It didn’t start, or was stopped before its end: journalctl -u ${PYLON_BACKUP_UNIT:-pylon-backup}"
+  fi
+  exit 0
+fi
+
+# (Said first: one that's cut off leaves this, not the good one of the day before.)
+say false "It hasn’t finished."
+keys=${CREDENTIALS_DIRECTORY:-/none}
+[ -s "$keys/vault-key" ] && [ -s "$keys/backup-key" ] || fail "It wasn’t handed its keys: run it as its service."
+export RESTIC_PASSWORD_FILE=$keys/backup-key
+home=$(getent passwd "$USER_" | cut -d: -f6); data=$home/.config/Pylon copies=$home/.config/Pylon/backup-copies
+[ -n "$home" ] || fail "There’s no user $USER_ here."
+as_user() { runuser -u "$USER_" -- env -i HOME="$home" ELECTRON_RUN_AS_NODE=1 "$APP/node_modules/electron/dist/electron" "$APP/server/backup-parts.js" "$@"; }
+trap 'runuser -u "$USER_" -- rm -rf "$copies"' EXIT
+trap 'exit 143' TERM INT
+
+# Where the backups are. Made once: gone later (a disk that isn't there), an empty new one would look like all is well.
+if ! restic cat config >/dev/null 2>"$errors"; then
+  [ ! -e "$STATE/made" ] || fail "The backups can’t be opened: $(words)"
+  restic init -q 2>"$errors" || fail "The place for backups can’t be made: $(words)"
+fi
+touch "$STATE/made"
+restic unlock -q 2>/dev/null # (one that was cut off left its lock)
+
+as_user copy "$home" 2>"$errors" || fail "Its databases couldn’t be copied: $(words)"
+wrong=$(head -c 400 "$copies/wrong")
+out=$(restic backup --json --host pylon --group-by host --files-from-raw "$copies/take" --exclude-file "$copies/leave" "$keys/vault-key" 2>"$errors" | tail -n 1)
+code=$? # (restic's: pipefail)
+# 3: it couldn't read some. Those that were gone by then (Pylon is at work) are no fault.
+if [ "$code" = 3 ]; then
+  missed=$(jq -rR 'fromjson? | select(.message_type == "error" and .error.Err != 2) | .item' "$errors" | head -n 5 | tr '\n' ' ')
+  [ -z "$missed" ] || wrong="$wrong couldn’t be read: $missed"
+elif [ "$code" != 0 ]; then fail "$(words)"; fi
+id=$(jq -r '.snapshot_id // empty' <<<"$out")
+[ -n "$id" ] || fail "restic didn’t say what it made."
+
+# Is it one that can be put back? Its key is in it, the vault too, and what's kept is whole.
+restic dump "$id" "$keys/vault-key" 2>"$errors" | cmp -s - "$keys/vault-key" || fail "The vault’s key isn’t in it."
+[ ! -e "$data/vault.bin" ] || [ "$(restic dump "$id" "$data/vault.bin" 2>"$errors" | wc -c)" -gt 0 ] || fail "The vault isn’t in it."
+restic check -q --read-data-subset=5% >/dev/null 2>"$errors" || fail "It’s made, but what’s kept isn’t whole: $(words)"
+[ -z "$wrong" ] || fail "It’s made, but not whole: $wrong"
+# (Only now: one that isn't good never takes an older one's place.)
+restic forget -q --host pylon --group-by host --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune 2>"$errors" || fail "It’s made, but the old ones couldn’t be cleared: $(words)"
+
+size=$(jq .total_bytes_processed <<<"$out") added=$(jq .data_added <<<"$out")
+say true "" "$size" "$added" "$id"
+echo "Backup made: $(numfmt --to=iec "$size"), $(numfmt --to=iec "$added") of it new, in $(($(date +%s) - began)) seconds."

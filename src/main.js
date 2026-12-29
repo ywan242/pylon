@@ -39,6 +39,7 @@ const MEM = require('./memory');
 const { Connections, APPS, isEssential, inWs, wsOf } = require('./connections');
 const { Workspaces, moveIntoFirst, FIRST } = require('./workspaces');
 const UPD = require('./updater');
+const SERVER = require('./on-server');
 const CHROME = require('./chrome');
 const CHROMECARD = require('./chromecard');
 const SETUP = require('./setup');
@@ -12882,7 +12883,9 @@ async function start() {
     changed: (c) => sendPages('hooks', c.id),
   });
   watches.start();
-  updater = UPD.setUp({ prompt, comesBack: () => { comesBack = true; }, changed: () => pushState(), loginEnv: () => loginEnv() });
+  updater = SERVER.on ? SERVER.setUp({ dir: app.getPath('userData'), devices, changed: () => pushState(),
+    busy: () => inCall() || devices.home.using().length > 0 || devices.phones.using().length > 0 || [...taskRunners.values()].some((r) => r.busy) })
+    : UPD.setUp({ prompt, comesBack: () => { comesBack = true; }, changed: () => pushState(), loginEnv: () => loginEnv() });
   // Setup (Settings › Tools and the agents' Install): a tool installed changes what agents find.
   let agentsWere = '';
   setTimeout(() => { updateAgents(); setInterval(updateAgents, 3600 * 1000); }, 60 * 1000);
@@ -13014,6 +13017,7 @@ async function start() {
   stack();
   buildMenu();
   pushState();
+  if (SERVER.on) { updater.up(); comesBack = true; } // (closed on a server, it's always to open again: its service sees to that)
   console.log(`Pylon at http://127.0.0.1:${mcp.port} (pyl: ${path.join(PYL_BIN, 'pyl')})`);
 }
 

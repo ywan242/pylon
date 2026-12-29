@@ -1,0 +1,10 @@
+# Someone clicked Check for updates (src/on-server.js).
+[Unit]
+Description=Pylon's updates, asked for
+
+[Path]
+PathChanged=/home/pylon/.config/Pylon/server/look
+Unit=pylon-tend.service
+
+[Install]
+WantedBy=paths.target

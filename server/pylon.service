@@ -1,0 +1,30 @@
+# Pylon on its own server (docs/SERVER-SETUP.md).
+[Unit]
+Description=Pylon
+Wants=network-online.target
+After=network-online.target pylon-screen.service
+Requires=pylon-screen.service
+StartLimitIntervalSec=0
+
+[Service]
+User=pylon
+WorkingDirectory=/home/pylon
+Environment=PYLON_SERVER=/opt/pylon DISPLAY=:90 XAUTHORITY=/run/pylon-screen/auth SHELL=/bin/bash LANG=C.UTF-8 NPM_CONFIG_PREFIX=/home/pylon/.npm-global
+Environment=PATH=/home/pylon/.local/bin:/home/pylon/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
+LoadCredentialEncrypted=vault-key
+ExecStartPre=+/usr/local/sbin/pylon-root start
+ExecStart=/opt/pylon/current/node_modules/electron/dist/electron /opt/pylon/current
+ExecStartPost=+/usr/local/sbin/pylon-root started
+Restart=always
+RestartSec=1
+TimeoutStartSec=150
+# Only Pylon is stopped: its agents work on, each under a holder (docs/RUNS.md), and the next one takes them up.
+KillMode=process
+TimeoutStopSec=40
+# An agent's program that takes all the memory is stopped alone, not Pylon with it.
+OOMPolicy=continue
+# Where clouds hand a machine its own keys. No agent asks there.
+IPAddressDeny=169.254.169.254/32 fd00:ec2::254/128
+
+[Install]
+WantedBy=multi-user.target

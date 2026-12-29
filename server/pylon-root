@@ -1,0 +1,152 @@
+#!/bin/bash
+# What root does for the Pylon on this server (docs/SERVER-SETUP.md). Pylon itself can't: its code is root's, so no
+# agent changes it. On a new machine:
+#   curl -fsSL https://raw.githubusercontent.com/ywan242/pylon/main/server/pylon-root -o /usr/local/sbin/pylon-root
+#   chmod 755 /usr/local/sbin/pylon-root && pylon-root install
+#
+#   install   the newest Pylon and all it needs, started
+#   tend      every ten minutes: looks for a newer one (hourly), and restarts into it once nobody is at work
+#   start     before each start of Pylon: puts in the version that's ready, or goes back from one that didn't start
+#   started   after it: waits until Pylon says it's up
+#   link      the link the first device connects with
+#
+# In /opt/pylon: a folder for each version, current (a link to one), next (the version that's ready), good (the last
+# one that came up), bad (those that didn't: never tried again), state.json (what Pylon reads: src/on-server.js).
+# PYLON_FEED in /etc/pylon.conf: where releases are looked for; a test's own.
+set -uo pipefail
+umask 022
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin # (Pylon's service has one of its own, with folders agents write in)
+D=/opt/pylon U=pylon
+FEED=https://api.github.com/repos/ywan242/pylon/releases/latest
+[ -f /etc/pylon.conf ] && . /etc/pylon.conf
+FEED=${PYLON_FEED:-$FEED}
+SAID=/home/$U/.config/Pylon/server
+WAIT=$((12 * 60)) # minutes a new version waits for a quiet moment; then it goes in anyway: agents work on meanwhile (docs/RUNS.md)
+REBOOT=$((3 * 24 * 60)) # and a restart of the machine, which cuts them off (they're told, and carry on)
+
+say() { echo "$*"; }
+# Pylon's folder is read as Pylon's user: a link put there leads root nowhere.
+said() { runuser -u $U -- head -c 300 "$SAID/$1" 2>/dev/null; }
+word() { head -c 100 "$D/$1" 2>/dev/null; }
+now() { local l; l=$(readlink "$D/current" 2>/dev/null) && basename "$l"; }
+# (sync: a new file is empty after a power cut until it's on the disk, and this one says which Pylon starts.)
+put() { printf '%s\n' "$2" > "$D/$1.new" && sync "$D/$1.new" && mv "$D/$1.new" "$D/$1"; }
+use() { ln -sfn "$1" "$D/current.new" && mv -T "$D/current.new" "$D/current"; }
+tell() { # latest, error
+  put state.json "$(jq -cn --arg l "$1" --arg r "$(word next)" --arg e "$2" --argjson at "$(date +%s%3N)" '{at: $at, latest: $l, ready: $r, error: $e}')"
+}
+newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; }
+
+look() {
+  local rel v asset url sum T have a
+  touch "$D/looked"
+  a=$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/')
+  rel=$(curl -fsSL --retry 3 --max-time 60 -H 'accept: application/vnd.github+json' "$FEED") || { tell '' 'Couldn’t reach GitHub.'; return 1; }
+  v=$(jq -r '.tag_name // ""' <<<"$rel" | sed 's/^v//')
+  [[ $v =~ ^[0-9]+(\.[0-9]+)+$ ]] || { tell '' 'GitHub’s answer has no version.'; return 1; }
+  if grep -qxF "$v" "$D/bad" 2>/dev/null; then tell "$v" "Pylon $v didn’t start on this server. The next version will be tried."; return 0; fi
+  have=$(word next); have=${have:-$(now)}
+  if [ -n "$have" ] && ! newer "$v" "$have"; then tell "$v" ''; return 0; fi
+  asset=$(jq -c --arg n "Pylon-linux-$a.tar.xz" '.assets[]? | select(.name == $n)' <<<"$rel")
+  # A release can be without one for servers, or it's still being uploaded.
+  [ -n "$asset" ] || { tell "$v" "Pylon $v has no build for servers yet."; return 1; }
+  url=$(jq -r .browser_download_url <<<"$asset"); sum=$(jq -r '.digest // ""' <<<"$asset")
+  [[ $sum == sha256:* ]] || { tell "$v" 'The download can’t be checked: GitHub gives no checksum.'; return 1; }
+  T=$(mktemp -d "$D/.get-XXXXXX") || return 1
+  if ! curl -fsSL --retry 3 --speed-limit 1000 --speed-time 60 "$url" -o "$T/p.tar.xz"; then rm -rf "$T"; tell "$v" 'The download broke off.'; return 1; fi
+  if [ "$(sha256sum "$T/p.tar.xz" | cut -d' ' -f1)" != "${sum#sha256:}" ]; then rm -rf "$T"; tell "$v" 'The download isn’t the one GitHub has, so it wasn’t installed.'; return 1; fi
+  mkdir "$T/x"
+  if ! tar -xJf "$T/p.tar.xz" -C "$T/x" --no-same-owner || [ "$(jq -r .version "$T/x/package.json" 2>/dev/null)" != "$v" ] || [ ! -x "$T/x/node_modules/electron/dist/electron" ]; then
+    rm -rf "$T"; tell "$v" 'The download isn’t a Pylon build.'; return 1
+  fi
+  chown -R root:root "$T/x"; chmod -R go-w "$T/x"; chmod 755 "$T/x"
+  chmod 4755 "$T/x/node_modules/electron/dist/chrome-sandbox"
+  # What this version needs of the system and the one before didn't: there before it starts.
+  if ! bash "$T/x/server/setup.sh" packages; then rm -rf "$T"; tell "$v" 'What it needs couldn’t be installed.'; return 1; fi
+  sync -f "$D"; rm -rf "${D:?}/$v"; mv "$T/x" "$D/$v"; rm -rf "$T"
+  put next "$v"; tell "$v" ''
+  say "Pylon $v is ready."
+}
+
+# Nothing would be cut off: Pylon said so in the last minute and a half.
+quiet() { local t; t=$(said idle); [[ $t =~ ^[0-9]{13}$ ]] && [ $(($(date +%s%3N) - t)) -lt 90000 ]; }
+old() { [ -n "$(find "$1" -maxdepth 0 -mmin +$2 2>/dev/null)" ]; }
+
+tend() {
+  exec 9>"$D/.lock"; flock -n 9 || return 0
+  local want; want=$(said look)
+  if [ -z "$(find "$D/looked" -mmin -60 2>/dev/null)" ] || { [[ $want =~ ^[0-9]{13}$ ]] && [ $((want / 1000)) -ge "$(stat -c %Y "$D/looked")" ]; }; then look; fi
+  # Ubuntu's own security fixes that need the machine started again; or a new Pylon.
+  if [ -f /run/reboot-required ] && { quiet || old /run/reboot-required $REBOOT; }; then say 'Restarting the server for Ubuntu’s updates.'; systemctl reboot; return; fi
+  if [ -n "$(word next)" ] && { quiet || old "$D/next" $WAIT; }; then say "Restarting into Pylon $(word next)."; systemctl try-restart pylon; fi
+}
+
+# What the Pylon before left running, but for agents at work: those are each under a holder (src/holder.js).
+leftover() {
+  local p c
+  for p in $(cat /sys/fs/cgroup/system.slice/pylon.service/cgroup.procs 2>/dev/null); do
+    c=$p
+    while [ "${c:-0}" -gt 1 ]; do
+      [ "$c" = $$ ] && continue 2
+      tr '\0' ' ' 2>/dev/null < "/proc/$c/cmdline" | grep -q '/src/holder\.js ' && continue 2
+      c=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$c/status" 2>/dev/null)
+    done
+    kill -9 "$p" 2>/dev/null
+  done
+}
+
+start() {
+  local v n tries good
+  leftover
+  runuser -u $U -- rm -f "$SAID/up" "$SAID/idle"
+  n=$(word next); v=$(now); good=$(word good)
+  if [ -n "$n" ] && [ -d "$D/$n" ]; then use "$n"; v=$n; put tries 0; fi
+  rm -f "$D/next"
+  [ "$v" = "$good" ] && return 0
+  tries=$(($(word tries) + 1)); put tries "$tries"
+  if [ "$tries" -gt 2 ] && [ -n "$good" ] && [ -d "$D/$good" ]; then
+    echo "$v" >> "$D/bad"; use "$good"; put tries 0
+    say "Pylon $v didn’t start twice: back to $good."
+    tell "$v" "Pylon $v didn’t start on this server, so it went back to $good."
+  fi
+  return 0
+}
+
+started() {
+  local v i was d; v=$(now); was=$(word good)
+  for i in $(seq 1 180); do
+    if [ "$(said up)" = "$v" ]; then
+      [ "$v" = "$was" ] && return 0
+      put good "$v"; put tries 0; tell "$v" ''
+      # The one before stays, to go back to by hand; older ones go, once no agent begun under one still uses it.
+      for d in "$D"/[0-9]*; do case $(basename "$d") in "$v" | "$was") ;; *) pgrep -f "$d/" >/dev/null || rm -rf "$d" ;; esac; done
+      # This file and the services as this version has them, from the next start on.
+      bash "$D/$v/server/setup.sh" services
+      return 0
+    fi
+    sleep 0.5
+  done
+  say "Pylon $v isn’t up after 90 seconds."
+  return 1
+}
+
+install() {
+  local v
+  export DEBIAN_FRONTEND=noninteractive
+  mkdir -p "$D"
+  # Another apt may be at work on a new machine (its first updates): waited for.
+  { apt-get -qq -o DPkg::Lock::Timeout=600 update && apt-get -qq -o DPkg::Lock::Timeout=600 install -y --no-install-recommends curl ca-certificates jq xz-utils; } >/var/log/pylon-setup.log 2>&1 || { say 'Ubuntu’s packages couldn’t be installed: /var/log/pylon-setup.log'; return 1; }
+  if [ -z "$(now)" ] && [ -z "$(word next)" ]; then look || { jq -r .error "$D/state.json"; return 1; }; fi
+  v=$(word next); v=${v:-$(now)}
+  bash "$D/$v/server/setup.sh" || return 1
+  systemctl start pylon || { say 'Pylon didn’t start: journalctl -u pylon'; return 1; }
+  say "Pylon $(now) runs."
+}
+
+link() {
+  local l i
+  for i in $(seq 1 60); do l=$(said link); [ -n "$l" ] && { echo "$l"; return 0; }; sleep 0.5; done
+  say 'No link: a device is connected already, or the relay can’t be reached.'; return 1
+}
+
+case ${1:-} in install | tend | start | started | link) "$1" ;; *) sed -n '2,11p' "$0"; exit 2 ;; esac

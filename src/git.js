@@ -17,7 +17,7 @@ function onMac(PATH) {
   for (const d of String(PATH || '').split(':')) {
     if (!d || d === OWN || !path.isAbsolute(d)) continue;
     const f = path.join(d, 'git');
-    if (there(f) && (d !== '/usr/bin' || apple())) return f;
+    if (there(f) && (d !== '/usr/bin' || process.platform !== 'darwin' || apple())) return f;
   }
   return '';
 }

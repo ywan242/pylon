@@ -97,7 +97,7 @@ function watch(pid, file, args) {
     do await new Promise((r) => setTimeout(r, 1000)); while (await isIt(pid, args[0]));
     const env = Object.assign({}, process.env);
     delete env.ELECTRON_RUN_AS_NODE;
-    if (!env.PYLON_TEST_COPY) spawn(args[0], args.slice(1), { env, detached: true, stdio: 'ignore' }).unref(); // (a test copy only ends: who started it wouldn't know the new one)
+    if (!env.PYLON_TEST_COPY && !env.PYLON_SERVER) spawn(args[0], args.slice(1), { env, detached: true, stdio: 'ignore' }).unref(); // (a test copy only ends: who started it wouldn't know the new one; on a server its service starts it)
     setTimeout(() => process.exit(0), 1000);
     await new Promise(() => {});
   }

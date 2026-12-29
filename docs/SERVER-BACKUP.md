@@ -1,0 +1,53 @@
+# Backups of a Pylon on a server: `server/backup.sh`, `server/restore.sh`
+
+Every night (`pylon-backup.timer`), while Pylon runs, with restic: encrypted on the machine before it's written anywhere,
+and only what changed. Kept: 7 days, 4 weeks, 6 months. By hand: `systemctl start pylon-backup`.
+
+How it went is in its log (`journalctl -u pylon-backup`) and in `/var/lib/pylon-backup/last.json`: `ok`, `why` not, `when`,
+`good` (when the last good one was), `size`, `added`. It says "not ok" before it begins, so one that's cut off never
+leaves yesterday's yes; `pylon-backup-failed` says it for one that couldn't start. Whoever shows it: also look at how old
+`good` is, as a machine that's off says nothing. One that misses something of Pylon's is made all the same, and not ok.
+
+## What's in it (`server/backup-parts.js`)
+
+- All that isn't hidden in the home folder, Pylon's data (`~/.config/Pylon`), and the vault's key.
+- Of Claude Code, Codex and Antigravity only their conversations, memories and skills, by name. Never a sign-in, their
+  settings (a key may be in them), or the cookies of Claude's and OpenAI's websites: after putting one back, the person
+  signs in to those again. Google's cookies are in it, as Gmail's are the same.
+- Not: caches, sockets, locks, other hidden files (`~/.ssh`, `~/.bashrc`).
+
+Copied while they're written, databases break. So those are copied first, to `~/.config/Pylon/backup-copies` (closed to
+agents), and the live ones left out: SQLite (cookies, `index.sqlite`, any of the user's) by its own backup, which waits
+for its turn; websites' storage (LevelDB) until no file came or went meanwhile. Chromium holds two others locked (`DIPS`,
+`declarative_performance_observer.db`), and makes them again. A cookie set in the last moments may not be on the disk yet.
+
+## Its key
+
+`backup-key` opens a backup, and the vault's key is inside: one key for both. It's kept as the vault's is (SERVER-KEY.md);
+setup makes it:
+
+    openssl rand -hex 32 | systemd-creds encrypt --name=backup-key - /etc/credstore.encrypted/backup-key
+
+That copy is gone with the machine, so another must be somewhere else, or no backup can be opened. Who keeps it isn't
+decided. It can change without making the backups again (`restic key add`, `restic key remove`; not tried yet).
+
+- The person's paired laptop: nothing to do, and we don't hold it. Lost with the laptop, unless there are two.
+- The person, on paper: we don't hold it, and it outlives every device. Many won't write it down, and then it's all gone.
+- We: always works, nothing to do. We could open every customer's vault, and so could who breaks in to us: say so to them.
+
+## Putting one back
+
+On a new machine with Pylon installed, the same user name and home folder, and the backups within reach:
+
+    /opt/pylon/current/server/restore.sh --over < key-file        (or without a file: it asks)
+
+It puts all of it beside the home folder, tries whether the key opens the vault, and only then moves it in place and starts
+Pylon. Where there's a Pylon with data it refuses (a new one has some already); with `--over` that one goes to `/home/<user>.before-<time>` (root's, as
+cookies are in it) and its keys stay beside the new. `--which <id>` takes an older one (`restic snapshots`).
+The old machine must stay off: two of one Pylon answer the same devices and do the same work.
+
+## Where
+
+A folder now (`PYLON_BACKUPS`, `/var/backups/pylon`). On the same disk it's no help when the machine is lost: before a
+customer relies on it, it must be elsewhere (restic writes to S3; not tried yet).
+Needs `restic` and `jq` from Ubuntu. Other places and names: the `PYLON_…` lines at the top of both scripts.

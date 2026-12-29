@@ -1,0 +1,77 @@
+'use strict';
+// Pylon on a server of its own (docs/SERVER-SETUP.md): what nobody sits there to click. Its service starts it with
+// PYLON_SERVER, the folder with its versions (/opt/pylon). That's root's, as is what puts a new version in
+// (server/pylon-root): Pylon only reads it. They tell each other through small files:
+//   <data>/server/up     Pylon is up, and which version: the service waits for it, or goes back to the version before
+//   <data>/server/idle   a restart now cuts nothing off (new each half minute; not there while someone's at work)
+//   <data>/server/link   the link the first device connects with, as long as none is connected
+//   <data>/server/look   someone clicked Check for updates: root's looks now
+//   /opt/pylon/state.json   what root's found: { at, latest, ready, error }
+// Pylon's data folder is closed to agents, so none of this comes from one.
+const { app } = require('electron');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = process.env.PYLON_SERVER || '';
+const on = process.platform === 'linux' && !!ROOT;
+const EVERY = 30 * 1000, LOOK = 5 * 60 * 1000; // LOOK: a download is 110 MB
+
+// o: { dir (Pylon's data), busy() → something a restart would cut off, devices, changed(state) }
+function setUp({ dir, busy, devices, changed }) {
+  const own = path.join(dir, 'server');
+  fs.mkdirSync(own, { recursive: true, mode: 0o700 });
+  const put = (name, words) => { const f = path.join(own, name); fs.writeFileSync(f + '.new', words, { mode: 0o600 }); fs.renameSync(f + '.new', f); };
+  const gone = (name) => fs.rmSync(path.join(own, name), { force: true });
+  const state = { installed: true, version: app.getVersion(), latest: '', ready: '', restarting: false, checking: false, downloading: false, progress: 0, error: '' };
+  const tell = () => { try { changed(Object.assign({}, state)); } catch (e) { /* the window may be gone */ } };
+  let at = 0;
+  function read() {
+    let s;
+    try { s = JSON.parse(fs.readFileSync(path.join(ROOT, 'state.json'), 'utf8')); } catch (e) { return; } // not looked yet
+    if (s.at === at) return;
+    at = s.at;
+    Object.assign(state, { latest: String(s.latest || ''), ready: s.ready && s.ready !== state.version ? String(s.ready) : '', error: String(s.error || '') });
+    tell();
+  }
+  let checking = null;
+  const check = () => checking || (checking = look().finally(() => { checking = null; }));
+  async function look() {
+    const was = at, until = Date.now() + LOOK;
+    state.checking = true; state.error = ''; tell();
+    put('look', String(Date.now()));
+    while (at === was && Date.now() < until) { await new Promise((r) => setTimeout(r, 500)); read(); }
+    state.checking = false;
+    if (at === was) state.error = 'The server didn’t look for updates. Try again later.';
+    tell();
+    return Object.assign({}, state);
+  }
+  // Quitting is enough: the service starts the version that's ready.
+  function restart() { state.restarting = true; tell(); app.quit(); }
+  async function updateNow(go) {
+    if (go) { if (!state.ready) return { ok: false, message: 'Check for updates first.' }; restart(); return { ok: true }; }
+    if (!state.ready) await check();
+    return state.ready ? { ok: true } : { ok: false, message: state.error || 'Pylon is up to date.' };
+  }
+
+  // The first device's link: a new one each time one has run out, until a device is connected.
+  let linking = false;
+  async function link() {
+    if (linking) return;
+    linking = true;
+    try {
+      const v = devices.view();
+      if (v.devices.length) gone('link');
+      else if (!v.link || !fs.existsSync(path.join(own, 'link'))) put('link', (await devices.link()).url + '\n');
+    } catch (e) { console.error('The first device’s link:', e.message); } finally { linking = false; }
+  }
+  function tick() {
+    read();
+    try { if (busy()) gone('idle'); else put('idle', String(Date.now())); } catch (e) { console.error('Idle:', e.message); }
+    link();
+  }
+  gone('idle');
+  return { check, updateNow, state: () => Object.assign({}, state), restart: () => (state.ready ? (restart(), true) : false),
+    up() { put('up', state.version); tick(); setInterval(tick, EVERY).unref(); } };
+}
+
+module.exports = { on, setUp };

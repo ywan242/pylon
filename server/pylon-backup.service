@@ -1,0 +1,16 @@
+[Unit]
+Description=A backup of Pylon
+After=network-online.target
+Wants=network-online.target
+OnFailure=pylon-backup-failed.service
+
+[Service]
+Type=oneshot
+# The key the backup is sealed with, and the vault's, which goes in it.
+LoadCredentialEncrypted=backup-key
+LoadCredentialEncrypted=vault-key
+ExecStart=/opt/pylon/current/server/backup.sh
+# At night there may be an agent at work: it goes first.
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=6h

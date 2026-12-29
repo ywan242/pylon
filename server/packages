@@ -1,0 +1,10 @@
+# What Pylon needs of Ubuntu 24.04. Its screen and its agents' sandbox:
+xvfb xauth bubblewrap socat ufw unattended-upgrades
+# Electron:
+libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libxss1 libnotify4 libsecret-1-0 libatspi2.0-0t64 libxtst6
+# Fonts, so websites look as they do elsewhere:
+fonts-liberation fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji
+# Backups:
+restic
+# What agents work with:
+git ripgrep jq curl ca-certificates python3 python3-venv unzip zip xz-utils openssh-client build-essential imagemagick poppler-utils sqlite3
