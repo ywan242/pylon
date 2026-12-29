@@ -8,6 +8,7 @@ const path = require('path');
 if (require('./place').settle(path.resolve(process.execPath, '..', '..', '..'))) { app.exit(0); return; }
 const fs = require('fs');
 const KEEP = require('./keep');
+const KEY_PLACE = require('./key-place');
 const DISKS = require('./disks');
 const COMMENTS = require('./comments');
 const GUARD = require('./guard');
@@ -351,27 +352,8 @@ async function learnIcon(c, pageUrl) {
   } finally { iconBusy.delete(c.id); }
 }
 
-// A copy run with its own data folder (PYLON_DATA_DIR: a test, a second profile) keeps its
-// vault key in a file there (0600) instead of in the Mac's Keychain: it never asks for the
-// Keychain password, and can't open the real vault's key.
-function folderKey(dir) {
-  const f = path.join(dir, 'vault.key');
-  let key;
-  try { key = fs.readFileSync(f); } catch (e) { key = crypto.randomBytes(32); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(f, key, { mode: 0o600 }); }
-  return {
-    isEncryptionAvailable: () => true,
-    encryptString(text) {
-      const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', key, iv);
-      const body = Buffer.concat([c.update(String(text), 'utf8'), c.final()]);
-      return Buffer.concat([iv, c.getAuthTag(), body]);
-    },
-    decryptString(buf) {
-      const d = crypto.createDecipheriv('aes-256-gcm', key, buf.subarray(0, 12));
-      d.setAuthTag(buf.subarray(12, 28));
-      return Buffer.concat([d.update(buf.subarray(28)), d.final()]).toString('utf8');
-    },
-  };
-}
+// What seals the vault and the devices' keys (src/key-place.js: where its key is).
+const sealer = () => KEY_PLACE.place({ dir: app.getPath('userData'), own: !!process.env.PYLON_DATA_DIR, safeStorage });
 
 // A website connection's signed-in page: where a tab of it lands when it leaves the sign-in
 // pages (the AWS console, after its sign-in). Its tab opens there, and the check looks there.
@@ -5681,7 +5663,7 @@ function makeGuests() {
   const theirs = (d) => { const p = must(d), g = SHARE.guestOf(p, d.id); return g ? onProject(p).filter((t) => SHARE.has(g, t, upOn(p))).sort((a, b) => a.created - b.created) : []; };
   const whoIs = (d) => { const g = SHARE.guestOf(must(d), d.id); return { id: g.id, name: SHARE.short(must(d), g), n: g.n }; };
   const G = new (require('./guests').Guests)({
-    file: file('guests.json'), safe: process.env.PYLON_DATA_DIR ? folderKey(app.getPath('userData')) : safeStorage, relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, outside, me: hostName,
+    file: file('guests.json'), safe: sealer(), relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, outside, me: hostName,
     changed: (id) => sendPages('project', id),
     project: (id) => { const p = live(id); return p && { id: p.id, name: p.name }; },
     kept: (d) => { const p = projects().get(d.project); return !!p && !!SHARE.guestOf(p, d.id); }, guest: (d) => !!live(d.project),
@@ -5721,7 +5703,7 @@ let thereSoon = null;
 const thereMoved = () => { if (!thereSoon) thereSoon = setTimeout(() => { thereSoon = null; if (!quitting) { pushState(); sendPages('tasks', null); needsMoved(); } }, 60); };
 function makeVisits() {
   return new (require('./visit').Visits)({
-    file: file('joined.json'), safe: process.env.PYLON_DATA_DIR ? folderKey(app.getPath('userData')) : safeStorage, me: hostName, outside,
+    file: file('joined.json'), safe: sealer(), me: hostName, outside,
     tasks: { of: visitTasks, add: (v, agent) => conns.addTask({ kind: 'there', there: { v: v.id, agent }, prompt: '', ws: workspaces.of(v.ws).id, name: 'Agent' }),
       set: (id, patch) => { conns.updateTask(id, patch); thereMoved(); }, dir: (id) => pylon.taskDir(id) },
     // One that's off now leaves the panel; on again, it's back with all that was said.
@@ -12054,7 +12036,7 @@ const notesAgain = () => { inNote.clear(); for (const p of prompts.values()) if 
 function makeDevices() {
   const D = require('./devices');
   return new D.Devices({
-    file: file('devices.json'), safe: process.env.PYLON_DATA_DIR ? folderKey(app.getPath('userData')) : safeStorage, settings,
+    file: file('devices.json'), safe: sealer(), settings,
     relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, win: () => SCR.here.win, changed: () => { pushState(); sendPages('devices', null); if (mcp) buildMenu(); },
     say: (text) => toast(text), phone: forPhones(),
     // Before another Mac's Pylon takes this window's place: what's typed is saved, the call ends.
@@ -12471,7 +12453,7 @@ async function start() {
   writeJson('connect.json', conf);
   innerToken = crypto.randomBytes(24).toString('hex');
   settings = new Settings(app.getPath('userData'));
-  vault = new Vault(app.getPath('userData'), process.env.PYLON_DATA_DIR ? folderKey(app.getPath('userData')) : safeStorage);
+  vault = new Vault(app.getPath('userData'), sealer());
   cards = new Cards({ vault, dir: app.getPath('userData') });
   cards.onChange = () => sendPages('cards', null);
   // Memory is a file in each workspace (src/memory.js); agents over MCP use the shown one's.
