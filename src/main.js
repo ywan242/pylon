@@ -1630,7 +1630,8 @@ function taskPages(task, o) {
   }
   // What the user opened from a card or a message stays known here, also when no command names it.
   const mineOf = (kind) => Object.keys((task.panel || {}).mine || {}).filter((k) => k.startsWith(kind + ':')).map((k) => k.slice(kind.length + 1));
-  { const w = signWaits.get(task.id); for (const id of mineOf('conn').concat((w && w.key && w.key.term) || [])) { const c = conns.get(id); if (c && !order.includes(c)) order.push(c); } }
+  const asked = mineOf('conn').concat(((signWaits.get(task.id) || {}).key || {}).term || []);
+  for (const id of asked) { const c = conns.get(id); if (c && !order.includes(c)) order.push(c); }
   // Websites are this Mac's, whichever screen asks: a device's panel says where the page is (paneSite).
   const tabOf = (c) => {
     if (c.kind === 'web') return SCR.here.tabs.all().find((x) => x.conn === c.id && (x.agentTab || x.paneFor === task.id) && !x.wc.isDestroyed());
@@ -1643,6 +1644,8 @@ function taskPages(task, o) {
       back: h.canGoBack(), loading: t.wc.isLoading(), manual: !!t.manual, handBack: !!(t.manual && pylon && pylon.manualWaiting(c.id)) }, look(c), extra || {});
   };
   for (const c of order) {
+    // A server's terminal is for signing in: signed in, what its agent runs there is in the conversation, and there's nothing to see.
+    if (c.kind === 'ssh' && !asked.includes(c.id) && (c.state === 'ok' || !(terms.get(c.id) || {}).proc)) continue;
     const t = tabOf(c);
     if (t && signCards.has(t.id) && signCards.get(t.id).inChrome()) continue; // its sign-in is in Chrome: no form here to type in by mistake
     // Pages it opened (a sign-in popup, a new tab), named by their site.
