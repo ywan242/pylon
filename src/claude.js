@@ -1,7 +1,7 @@
 'use strict';
 // Finds the user's own Claude Code and runs it in print mode, with this browser as its only MCP server.
 const { Runner: Base } = require('./runner');
-const { startAgent } = require('./crowd');
+const { startAgent, modelOf } = require('./crowd');
 const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -198,7 +198,8 @@ class Runner extends Base {
         '--mcp-config', JSON.stringify(config), '--strict-mcp-config',
         '--allowedTools', 'mcp__browser', '--permission-mode', 'dontAsk',
         '--append-system-prompt', SYSTEM];
-    if (o.model) args.push('--model', o.model);
+    const model = modelOf(o.model);
+    if (model) args.push('--model', model);
     if (o.effort) args.push('--effort', o.effort);
     if (this.sessionId) args.push('--resume', this.sessionId);
 
@@ -447,7 +448,8 @@ async function think(system, input, o) {
   if (pics.length) args.push('--input-format', 'stream-json', '--verbose');
   // o.allow: narrower permissions than the tools themselves (Read(//some/folder/**)).
   if (o.tools && !P) args.push('--allowedTools', o.allow || o.tools);
-  if (o.model) args.push('--model', o.model);
+  const model = modelOf(o.model);
+  if (model) args.push('--model', model);
   if (o.effort) args.push('--effort', o.effort);
   const stdin = pics.length
     ? JSON.stringify({ type: 'user', message: { role: 'user', content: [

@@ -25,6 +25,11 @@ function startAgent(ai, program, cmd, args, opts, start = spawn) {
   }
   return counts(start(cmd, args, Object.assign({ real: true }, opts)));
 }
+// The model of a test copy's Claude agents that were given none. Left out, it's the user's own default in Claude Code, which can
+// be the dearest there is: on 28 Dec 2026 the test copies, all on Fable that way, were 40% of all that Pylon's agents used.
+// A test about how a model behaves picks its own, as the user does.
+const modelOf = (model, env = process.env) => model || (process.env.PYLON_TEST_COPY === '1' && !isHere(env.ANTHROPIC_BASE_URL) ? 'sonnet' : '');
+
 // One at work, also one that worked on while Pylon was away.
 function counts(p) {
   const over = () => on.delete(p);
@@ -32,4 +37,4 @@ function counts(p) {
   p.once('close', over); p.once('error', () => { if (!p.pid) over(); });
   return p;
 }
-module.exports = { startAgent, counts, MOST };
+module.exports = { startAgent, counts, modelOf, MOST };
