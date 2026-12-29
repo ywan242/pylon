@@ -3529,13 +3529,14 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (sub === 'message' || sub === 'msg' || sub === 'reply' || sub === 'say') {
       // The agent that changes Pylon, from any workspace: by "pylon" ("improve", or the id Improve Pylon had, before).
       const old = conns.tasks.find((x) => x.improve), toPylon = /^(improve|pylon)$/i.test(argv[1] || '') || !!(old && argv[1] === old.id);
-      if (toPylon && !(o.pylonAgent && o.pylonAgent())) return { out: 'No agent here changes Pylon. The user can turn it on for a workspace: its ⋯ › Can change Pylon.', code: 3 };
       // From another workspace: an agent, or a task that wrote to this one, so it gets its answer.
       // Only to write to; its record (show) stays its workspace's.
       const me = ctx.task && conns.task(ctx.task);
-      const t = toPylon ? o.pylonAgent() : here.find((x) => x.id === argv[1])
+      let t = toPylon ? o.pylonAgent() : here.find((x) => x.id === argv[1])
         || conns.tasks.find((x) => x.id === argv[1] && !x.archived && (x.kind === 'agent' || wroteMe(me, x.id))) || agentBy(argv[1]) || null; // an agent by its name too
       const text = argv.slice(2).join(' ').trim();
+      if (toPylon && !t && text) { const made = o.pylonMake(ctx); if (!made.t) return made; t = made.t; } // (the first change asked for)
+      if (toPylon && !t) return { out: 'Say what to change, and why: pyl agents message pylon "<text>"', code: 64 };
       if (!t) return { out: argv[1] ? `No task or agent “${argv[1]}”${where}. pyl tasks and pyl agents list them.` : 'Say which: pyl agents message <agent or task id> "<text>"', code: 64 };
       if (t.id === ctx.task) return { out: 'That’s this task: say it in your answer instead.', code: 64 };
       const no = toPylon ? '' : mayWrite(me, t); // (a change to Pylon: anyone may ask)
@@ -3898,6 +3899,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   async function productsCmd(argv, who, ctx) {
     const p = o.project && o.project.of(ctx), sub = argv[0] || 'list', M = o.project && o.project.products;
     if (!p) return NO_PROJECT;
+    if (o.project.isPylon(p)) return { out: 'Your project makes Pylon itself, which the user has open: no products to add.', code: 3 };
     const a = {}, said = [], takes = ['--version', '--what', '--about', '--url', '--page', '--run', '--in', '--button', '--width', '--height'];
     for (let i = 1; i < argv.length; i++) {
       const w = argv[i];
@@ -3929,6 +3931,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   async function versionsCmd(argv, who, ctx) {
     const p = o.project && o.project.of(ctx), sub = argv[0] || 'list';
     if (!p) return NO_PROJECT;
+    if (o.project.isPylon(p)) return { out: 'Your project is Pylon itself: pyl pylon update puts a change in, pyl pylon versions lists them, pyl pylon undo takes one back.', code: 3 };
     try {
       if (sub === 'save' || sub === 'name' || sub === 'join') {
         const about = valueOf(argv, '--about') || '', name = argv.slice(1).filter((a, i, l) => a !== '--about' && l[i - 1] !== '--about').join(' ').trim();
@@ -4751,10 +4754,11 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       .concat(mine.filter((a) => a.ok && (a.skill || a.guide)).map((a) => ({ id: a.cmd, name: a.name, cmd: a.cmd, when: a.skill || a.about, app: a })));
   }
   const skillLine = (k) => `- ${k.name} (pyl ${k.cmd}): ${k.when}`;
-  // For a task's prompt: a line each.
+  // For a task's prompt: a line each. (Not of the apps made here for one that changes Pylon: their makers wrote those lines.)
   function skillIndex(ctx) {
+    const builds = !!(o.buildsPylon && ctx && ctx.task && o.buildsPylon(conns.task(ctx.task)));
     return 'Skills: how to use Pylon\'s apps. Each line says when one fits; use the ones the task needs and leave the rest. The first time you use one in a task, pyl prints its guide with the answer: read it before going on (pyl <app> guide prints it again).\n'
-      + skillsOf(ctx).map(skillLine).join('\n');
+      + skillsOf(ctx).filter((k) => !k.app || !builds).map(skillLine).join('\n');
   }
   const skillFind = (ctx, w) => { w = String(w || '').toLowerCase(); return skillsOf(ctx).find((k) => k.id === w || k.cmd === w || k.name.toLowerCase() === w || (w === 'cal' && k.id === 'calendar') || (w === 'sheet' && k.id === 'sheets')); };
   async function skillBody(k, ctx) {

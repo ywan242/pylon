@@ -264,7 +264,7 @@ function drawHome() {
   const tell = canPush && S.vapid && !S.push && !kept('pylon-tell') && Notification.permission === 'default' ? '<div class="tell"><b>Know when an agent needs you</b><p>Or when it finishes what you asked, with the first words of its answer.</p><div class="bs"><button class="bt" data-do="tellno">Not now</button><button class="bt p" data-do="tellyes">Turn on</button></div></div>' : '';
   const row = (r, d) => `<button class="r d${Math.min(d, 3)}" data-go="${esc(r.id)}">${mark(r.name)}<span class="c"><b>${esc(r.name)}</b><small>${esc(r.line)}</small></span>${MARK[r.mark] || ''}</button>`;
   // A project, the agents on it under it; then those on none.
-  const of = (g) => { const pj = g.projects || [], on = (r) => pj.some((p) => p.id === r.pj); return pj.map((p) => `<button class="r" data-pj="${esc(p.id)}">${plainIcon(PI.box)}<span class="c"><b>${esc(p.name)}</b></span>${I.right}</button>${g.rows.filter((r) => r.pj === p.id).map((r) => row(r, r.d + 1)).join('')}`).join('') + g.rows.filter((r) => !on(r)).map((r) => row(r, r.d)).join(''); };
+  const of = (g) => { const pj = g.projects || [], on = (r) => pj.some((p) => p.id === r.pj); return pj.map((p) => `<button class="r" data-pj="${esc(p.id)}">${plainIcon(p.pylon ? PI.pylon : PI.box)}<span class="c"><b>${esc(p.name)}</b></span>${I.right}</button>${g.rows.filter((r) => r.pj === p.id).map((r) => row(r, r.d + 1)).join('')}`).join('') + g.rows.filter((r) => !on(r)).map((r) => row(r, r.d)).join(''); };
   const list = h.groups.map((g, i) => `<h2 class="g${!need && !tell && !i ? ' first' : ''}">${esc(g.name)}</h2>${of(g)}`).join('');
   $('.scroll').innerHTML = `${tell}${need}<div class="list">${list || `<p class="empty">No agents yet. Make one on ${esc(mac())}.</p>`}</div>`;
   clearNotes().catch(() => {});
@@ -272,7 +272,7 @@ function drawHome() {
 }
 
 /* ---------- A project: what it makes, its files, its agents, its changes (docs/PROJECTS.md) ---------- */
-const PI = { made: 'M3.5 3h9A1.5 1.5 0 0 1 14 4.5v7a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7A1.5 1.5 0 0 1 3.500 3z M2 6h12', box: 'M8 2.2l5 2.9v5.8l-5 2.9-5-2.9V5.1z M3 5.1l5 2.9 5-2.9 M8 8v5.8', file: 'M4 2.5h5l3 3v8H4z M9 2.5v3h3', folder: 'M2 4.7c0-.7.5-1.2 1.2-1.2h2.9l1.5 1.7h5.2c.7 0 1.2.5 1.2 1.2v5.1c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2z', version: 'M2.8 8a5.2 5.2 0 1 0 1.7-3.85M2.8 2.8v2.4h2.4M8 5.2V8l2 1.3' };
+const PI = { pylon: 'M8 1.7L3.1 8 8 14.3 12.9 8z M3.1 8L8 9.8 12.9 8', made: 'M3.5 3h9A1.5 1.5 0 0 1 14 4.5v7a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7A1.5 1.5 0 0 1 3.500 3z M2 6h12', box: 'M8 2.2l5 2.9v5.8l-5 2.9-5-2.9V5.1z M3 5.1l5 2.9 5-2.9 M8 8v5.8', file: 'M4 2.5h5l3 3v8H4z M9 2.5v3h3', folder: 'M2 4.7c0-.7.5-1.2 1.2-1.2h2.9l1.5 1.7h5.2c.7 0 1.2.5 1.2 1.2v5.1c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2z', version: 'M2.8 8a5.2 5.2 0 1 0 1.7-3.85M2.8 2.8v2.4h2.4M8 5.2V8l2 1.3' };
 const plainIcon = (d) => `<span class="fpl"><svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg></span>`;
 const pjRel = () => (history.state && history.state.rel) || '';
 const pjCall = (does, o) => call('project', Object.assign({ does, id: inPj() }, o));
@@ -321,13 +321,13 @@ function drawPj() {
   const files = d.rel === pjRel() ? d.items : [];
   $('.list').innerHTML = (inside || !d.products ? '' : madeRows(d.products)) + head('Resources', d.missing ? '' : 'pjadd', S.pjAdding ? 'Adding…' : 'Add')
     + (d.missing ? none(`Its folder on ${esc(mac())} was renamed or moved. Put it back there, and everything is here again.`) : files.map((f) => row(`${f.folder ? 'data-pjd' : 'data-pjf'}="${esc(f.rel)}"`, plainIcon(f.folder ? PI.folder : PI.file), f.name, f.folder ? (f.count === 1 ? '1 file' : `${f.count || 0} files`) : dayWord(f.at), f.folder ? I.right : '')).join('') || (d.rel === pjRel() ? none(inside ? 'Nothing in this folder.' : 'No files yet.') : ''))
-    + (inside ? '' : head('Agents', 'pjnew', 'New') + (d.agents.map((a) => row(`data-go="${esc(a.id)}"`, mark(a.name), a.name, a.status === 'needs' ? 'Needs you' : a.line, MARK[a.status === 'needs' ? 'needs' : a.busy ? 'work' : a.unseen ? 'new' : ''])).join('') || none('No agents yet.')) + head('Changes') + (d.trouble ? none(`The last changes aren’t saved yet: ${esc(d.trouble)}`) : '') + (d.versions.slice(0, S.pjAll === d.id || d.versions.length === 3 ? undefined : 2).map((v) => row(`data-pjv="${esc(v.id)}"`, plainIcon(PI.version), v.name, `${v.by}, ${timeWord(v.at)}`)).join('') || none('No changes yet.')) + (S.pjAll !== d.id && d.versions.length > 3 ? row('data-pjall="1"', plainIcon(PI.version), `Show all ${d.versions.length}`, '', I.right) : ''));
+    + (inside ? '' : head('Agents', 'pjnew', 'New') + (d.agents.map((a) => row(`data-go="${esc(a.id)}"`, mark(a.name), a.name, a.status === 'needs' ? 'Needs you' : a.line, MARK[a.status === 'needs' ? 'needs' : a.busy ? 'work' : a.unseen ? 'new' : ''])).join('') || none('No agents yet.')) + head('Changes') + (d.trouble ? none(`The last changes aren’t saved yet: ${esc(d.trouble)}`) : '') + (d.versions.slice(0, S.pjAll === d.id || d.versions.length === 3 ? undefined : 2).map((v) => row(`data-pjv="${esc(v.id)}"`, plainIcon(PI.version), v.name, [v.by, timeWord(v.at)].filter(Boolean).join(', '))).join('') || none('No changes yet.')) + (S.pjAll !== d.id && d.versions.length > 3 ? row('data-pjall="1"', plainIcon(PI.version), `Show all ${d.versions.length}`, '', I.right) : ''));
 }
 // A change, tapped: what it was for, and going back to it.
 function openVersion(id) {
   const d = S.pj, i = d.versions.findIndex((x) => x.id === id), v = d.versions[i];
   if (!v) return;
-  upSheet(`<h3>${esc(v.name)}</h3><p>${esc(v.by)}, ${esc(timeWord(v.at))}${v.about ? `<br><br>${esc(v.about)}` : ''}</p>${i ? `<div class="bs"><button class="bt soft" data-pjback="${esc(v.id)}"${d.busy ? ' disabled' : ''}>${d.busy ? `When ${esc(d.busy)} is done` : 'Go back to this'}</button></div>` : ''}`);
+  upSheet(`<h3>${esc(v.name)}</h3><p>${esc([v.by, timeWord(v.at)].filter(Boolean).join(', '))}${v.about ? `<br><br>${esc(v.about)}` : ''}</p>${i || d.pylon ? `<div class="bs"><button class="bt soft" data-pjback="${esc(v.id)}"${d.busy ? ' disabled' : ''}>${d.busy ? `When ${esc(d.busy)} is done` : d.pylon ? 'Undo and reopen Pylon' : 'Go back to this'}</button></div>` : ''}`);
 }
 // A file, tapped: brought here first, then Open hands it to the phone.
 async function openPjFile(f) {
@@ -1290,7 +1290,7 @@ app.addEventListener('click', (e) => {
   if ((b = q('[data-pjm]'))) { openMade(b.dataset.pjm); return; }
   if (q('[data-pjall]')) { S.pjAll = inPj(); drawPj(); return; }
   if ((b = q('[data-pjv]'))) { openVersion(b.dataset.pjv); return; }
-  if ((b = q('[data-pjback]'))) { b.disabled = true; b.textContent = 'Going back…'; pjCall('back', { to: b.dataset.pjback }).then((r) => { closeSheet(); drop(`Went back. The newer changes are still in the list.${r && r.aside ? ` ${r.aside === 1 ? 'One file that wasn’t saved is' : `${r.aside} files that weren’t saved are`} in the project’s “Set aside” folder on ${mac()}.` : ''}`); lookPj(); }, (err) => { closeSheet(); drop(err.message); }); return; }
+  if ((b = q('[data-pjback]'))) { b.disabled = true; const own = S.pj && S.pj.pylon; b.textContent = own ? 'Undoing…' : 'Going back…'; pjCall('back', { to: b.dataset.pjback }).then((r) => { closeSheet(); if (own) { drop('Undone. Pylon reopens in a moment.'); return; } drop(`Went back. The newer changes are still in the list.${r && r.aside ? ` ${r.aside === 1 ? 'One file that wasn’t saved is' : `${r.aside} files that weren’t saved are`} in the project’s “Set aside” folder on ${mac()}.` : ''}`); lookPj(); }, (err) => { closeSheet(); drop(err.message); }); return; }
   if ((b = q('[data-rgo]'))) { runDo(b.dataset.rgo, 'start'); return; }
   if ((b = q('[data-rstop]'))) { const { r } = cardAt(b.dataset.rstop); if (r) { b.disabled = true; runDo(b.dataset.rstop, r.force ? 'force' : 'stop').finally(() => { b.disabled = false; }); } return; }
   if ((b = q('[data-rsay]'))) { runSay(b.dataset.rsay === 'yes'); return; }

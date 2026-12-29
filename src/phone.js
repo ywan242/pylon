@@ -163,7 +163,7 @@ function homeOf(rows, spaces, mac, projects) {
     const mine = rows.filter((r) => r.ws === w.id && r.agent), ids = new Set(mine.map((r) => r.id)), out = [];
     const walk = (p, d) => { for (const r of mine.filter((x) => (ids.has(x.parent) ? x.parent : '') === p).sort((a, b) => !!b.assistant - !!a.assistant || (a.created || 0) - (b.created || 0))) { out.push({ id: r.id, name: r.name, d, ...(r.project ? { pj: r.project } : {}), line: lineOf(r.task), mark: r.status === 'needs' ? 'needs' : r.status === 'running' ? 'work' : r.unseen ? 'new' : '' }); walk(r.id, d + 1); } };
     walk('', 0);
-    const pj = (projects || []).filter((x) => x.ws === w.id).map(({ id, name }) => ({ id, name }));
+    const pj = (projects || []).filter((x) => x.ws === w.id).map(({ id, name, pylon }) => ({ id, name, ...(pylon ? { pylon } : {}) }));
     return Object.assign({ name: w.name, rows: out }, pj.length ? { projects: pj } : {});
   }).filter((g) => g.rows.length || g.projects);
   return { mac, needs, groups };

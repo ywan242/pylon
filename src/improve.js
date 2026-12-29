@@ -1,5 +1,5 @@
 'use strict';
-// Changing Pylon itself, by the agents of a workspace that may (⋯ › Can change Pylon). Each works in a copy of
+// Changing Pylon itself, by the agents on its project (pylonProject in Pylon's settings). Each works in a copy of
 // Pylon's source of its own (a git worktree on a branch agent/<id>, in ~/Pylon/.Builders/<id>/source), runs that
 // copy as a test Pylon with its own data and looks at it through its debug port. Only the user puts a change into
 // the Pylon they use: Update (a question in the conversation) merges it, pushes it to GitHub and reopens Pylon.
@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile, spawn } = require('child_process');
+const KEEP = require('./keep');
 
 const ROOT = (() => { try { return fs.realpathSync(path.join(__dirname, '..')); } catch (e) { return path.join(__dirname, '..'); } })();
 const DEFAULT_BRANCH = 'pylon-improve';
@@ -374,7 +375,39 @@ function makeImprove(o) {
     }
     return bad;
   }
-  function relaunchSoon(mark) {
+  // Every update that went in, newest first: { from, to, name, by, at }, for the project's page. Those from before this was
+  // kept are read from git, one a commit.
+  const updatesFile = path.join(o.dataDir, 'pylon-updates.json');
+  const kept = () => { try { const l = JSON.parse(fs.readFileSync(updatesFile, 'utf8')); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
+  const keep = (l) => { try { KEEP.writeJson(updatesFile, l.slice(0, 200)); } catch (e) { console.error('Updates:', e.message); } };
+  async function updates(n) {
+    if (!available()) return [];
+    const l = kept().slice(0, n || 30), left = (n || 30) - l.length, start = l.length ? l[l.length - 1].from : 'HEAD';
+    const out = l.map((x) => ({ id: x.to.slice(0, 10), name: x.name, about: x.about || '', by: x.by || '', at: x.at }));
+    const old = left > 0 ? await git(['log', '--no-merges', `-${left}`, '--format=%h%x1f%ct%x1f%s', start]) : { code: 1 };
+    return old.code ? out : out.concat(old.out.split('\n').filter(Boolean).map((r) => { const [id, at, name] = r.split('\x1f'); return { id, name, about: '', by: '', at: Number(at) * 1000 }; }));
+  }
+  // Taken back in one commit, whatever came after it staying: what it changed, turned round and put into the Pylon in use
+  // (a merge made apart, so nothing there is touched unless it fits).
+  async function takeBack(id, by) {
+    if (!available()) throw new Error(why());
+    const x = /^[0-9a-f]{6,40}$/i.test(String(id)) && kept().find((u) => u.to.startsWith(String(id))), c = (await git(['rev-parse', '--verify', '--quiet', '--end-of-options', `${x ? x.to : id}^{commit}`])).out;
+    if (!c) throw new Error('That change isn’t there.');
+    const name = x ? x.name : (await git(['log', '-1', '--format=%s', c])).out, was = x ? x.from : `${c}^`, from = await head();
+    const m = await git(['merge-tree', '--write-tree', '--name-only', '--no-messages', `--merge-base=${c}`, from, was]);
+    if (m.code) throw new Error(m.code === 1 ? 'Later changes build on this one, so it can’t be undone by itself. Ask an agent on this project to.' : `It couldn’t be undone: ${m.err || m.out}`);
+    const tree = m.out.split('\n')[0];
+    if (tree === (await git(['rev-parse', `${from}^{tree}`])).out) throw new Error('It’s undone already.');
+    const k = await git(['commit-tree', tree, '-p', from, '-m', `Undo: ${name}`]);
+    const g = k.code ? k : await git(['merge', '--ff-only', k.out]);
+    if (g.code) throw new Error(`It couldn’t be undone: ${g.err || g.out}`);
+    const p = await git(['push', 'origin', 'HEAD'], ROOT, 90000);
+    relaunchSoon({ from, to: k.out, task: by.task || '', summary: `Undo: ${name}`, pushed: !p.code }, by.who);
+    return { name, pushed: !p.code };
+  }
+  function relaunchSoon(mark, by) {
+    const all = String(mark.summary), first = (/^.*?[.!?](?=\s|$)/.exec(all) || [all])[0].replace(/[.:]$/, '');
+    keep([{ from: mark.from, to: mark.to, name: first, ...(first.length < all.length - 1 ? { about: all } : {}), by: by || '', at: Date.now() }].concat(kept()));
     fs.writeFileSync(path.join(o.dataDir, MARK), JSON.stringify(Object.assign({ tries: 0, at: Date.now() }, mark), null, 1));
     stop();
     setTimeout(() => { o.app.relaunch(); o.app.quit(); }, 2500);
@@ -419,28 +452,22 @@ function makeImprove(o) {
     if (m.code) { await git(['merge', '--abort']); return { out: `It doesn't merge into the Pylon in use: ${m.err || m.out}\nBring the copy up to date (pyl pylon sync), fix what clashes, and update again.`, code: 1 }; }
     const to = await head();
     const p = await git(['push', 'origin', 'HEAD'], ROOT, 90000);
-    relaunchSoon({ from, to, task: ctx.task || '', summary, pushed: !p.code });
+    relaunchSoon({ from, to, task: ctx.task || '', summary, pushed: !p.code }, who);
     return { out: `${r.auto ? 'Nobody answered in 30 seconds, so it went in by itself. ' : ''}Updated (${to.slice(0, 7)}, ${files.length} file${files.length === 1 ? '' : 's'})${p.code ? `, but pushing to GitHub failed: ${(p.err || p.out).split('\n').slice(-2).join(' ')}` : ' and pushed to GitHub'}. Pylon reopens in a moment; this conversation goes on after it, with a note to check it.`, code: 0 };
   }
   async function undo(commit, ctx, who) {
     if (!available()) throw new Error(why());
-    const c = (await git(['rev-parse', '--verify', '--quiet', `${commit}^{commit}`])).out;
-    if (!c) return { out: `No change “${commit}”: pyl pylon versions lists them.`, code: 64 };
-    const subj = (await git(['log', '-1', '--format=%s', c])).out;
-    const r = await o.askUser({ task: ctx.task || '', who, question: `Undo “${subj}”? It goes to GitHub too, and Pylon reopens.`, options: [{ label: 'Undo it' }, { label: 'Keep it' }] });
+    const l = await updates(50), x = l.find((u) => u.id.startsWith(String(commit)) || (String(commit).length > u.id.length && String(commit).startsWith(u.id)));
+    const name = x ? x.name : (await git(['log', '-1', '--format=%s', '--end-of-options', String(commit)])).out;
+    if (!commit || !name) return { out: `No change “${commit}”: pyl pylon versions lists them.`, code: 64 };
+    const r = await o.askUser({ task: ctx.task || '', who, question: `Undo “${name}”? It goes to GitHub too, and Pylon reopens.`, options: [{ label: 'Undo it' }, { label: 'Keep it' }] });
     if (!r || r.none || !(r.picked || []).includes('Undo it')) return { out: 'Kept: the user said no.', code: 2 };
-    const from = await head();
-    const v = await git(['revert', '--no-edit', c]);
-    if (v.code) { await git(['revert', '--abort']); return { out: `It doesn't undo cleanly (later changes build on it): ${v.err || v.out}`, code: 1 }; }
-    const to = await head();
-    const p = await git(['push', 'origin', 'HEAD'], ROOT, 90000);
-    relaunchSoon({ from, to, task: ctx.task || '', summary: `Undo: ${subj}`, pushed: !p.code });
-    return { out: `Undone${p.code ? ', but pushing to GitHub failed' : ' and pushed to GitHub'}. Pylon reopens in a moment.`, code: 0 };
+    try { const d = await takeBack(x ? x.id : commit, { who, task: ctx.task || '' }); return { out: `Undone${d.pushed ? ' and pushed to GitHub' : ', but pushing to GitHub failed'}. Pylon reopens in a moment.`, code: 0 }; } catch (e) { return { out: e.message, code: 1 }; }
   }
   async function versions() {
     if (!available()) throw new Error(why());
-    const l = await git(['log', '-20', '--format=%h  %ad  %s', '--date=format:%b %d %H:%M']);
-    return `The Pylon in use (${ROOT}, ${await branchName()}), newest first:\n${l.out}\n\nUndo one: pyl pylon undo <its id>`;
+    const l = await updates(20), day = (t) => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return `The Pylon in use (${ROOT}, ${await branchName()}), newest first:\n${l.map((x) => `${x.id}  ${day(x.at)}  ${x.name}${x.by ? ` (${x.by})` : ''}`).join('\n')}\n\nUndo one: pyl pylon undo <its id>`;
   }
   async function sync() {
     await ensure();
@@ -451,13 +478,13 @@ function makeImprove(o) {
   // After a restart: what happened to the last update, once (boot.js left it).
   function afterStart() {
     const f = path.join(o.dataDir, FAILED);
-    try { const m = JSON.parse(fs.readFileSync(f, 'utf8')); fs.unlinkSync(f); setHold({ failed: true }); return Object.assign({ failed: true }, m); } catch (e) { /* none */ }
+    try { const m = JSON.parse(fs.readFileSync(f, 'utf8')); fs.unlinkSync(f); setHold({ failed: true }); keep(kept().filter((x) => x.to !== m.to)); return Object.assign({ failed: true }, m); } catch (e) { /* none */ }
     return null;
   }
   function started(m) { return m; }
 
   return { available, ensure, ensureSync, src, base, branch: BRANCH, gitDir, root: ROOT, start, stop, stopAll, sweep, used, evaluate, text, waitFor, shot, click, key, type, pagesText, logs: (n) => T.logs.slice(-(n || 80)).join('\n') || '(nothing yet)', running: () => !!T.proc,
-    update, undo, versions, sync, afterStart, started };
+    update, undo, takeBack, updates, versions, sync, afterStart, started };
 }
 
 module.exports = { makeImprove, ROOT, BRANCH: DEFAULT_BRANCH, MARK, FAILED };

@@ -17,6 +17,17 @@ no conversation and nothing answers in its name. The user talks to agents, as ev
 changes' own data is there as well, out of the agents' reach (src/projects.js). An agent is on a project
 through its task's `project`; the agents under it are on it with it (projectOf in src/main.js).
 
+## The project Pylon
+
+The one whose agents change Pylon itself (`pylonProject` in Pylon's settings, which no agent writes; Pylon's own mark in
+the left panel). Its agents have copies of Pylon's source (src/improve.js) instead of Code, read every workspace and use
+every connection. Its page has no Products; its Changes are the updates that went in, each with “Undo and reopen Pylon”.
+A wish for Pylon (`pyl agents message pylon`) goes to the first agent on it. With none yet, Assistant's first such message
+makes the project and its agent, Builder. An agent put on it by the file agents.json waits for the user's yes, for it
+and those then under it; the user's own click in the left panel is one. So does one an agent brings back from the archive, and
+a new name or “about” in the file. What its agents go by (their own folders, the project's) no other agent, script or program
+writes, and the workspace's Memory.md, which every agent there writes, isn't in their instructions. A downloaded Pylon has no source, so none of this.
+
 ## Who can read it
 
 The agents on it. Any other agent, in the same workspace too, is refused, as with another workspace's
@@ -24,7 +35,7 @@ folder: everything in `Projects/` but its own is closed to it, also a project re
 nobody may rename a folder above a closed one (src/seatbelt.js). The same goes for conversations: `pyl
 tasks show` and `brief` read those of agents it may write to, and a project's only for those on it.
 Assistant reads every project, as it reads every workspace: it works for the user everywhere. So does an
-agent of a workspace that can change Pylon.
+agent on the project Pylon.
 
 Pylon's own git and copies run shut in (wrapHelper in src/seatbelt.js): they read nothing closed and write
 only in the project and its versions, so a link swapped in while they work leads nowhere.

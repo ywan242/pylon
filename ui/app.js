@@ -79,6 +79,7 @@ const MI = {
   plug: '<path d="M5.5 2v3M10.5 2v3M3 5h10v2a5 5 0 0 1-10 0zM8 12v2"/>',
   memo: '<path d="M5 2h4.5L13 5.5V12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM6 8h4M6 10.5h4"/>',
   box: '<path d="M8 2.2l5 2.9v5.8l-5 2.9-5-2.9V5.1zM3 5.1l5 2.9 5-2.9M8 8v5.8"/>',
+  pylon: '<path d="M8 1.7 3.1 8 8 14.3 12.9 8z"/><path d="M3.1 8 8 9.8 12.9 8"/>', // Pylon's own mark: the project whose agents change it
   chat: '<path d="M4 2.5h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7.5L4.5 14v-2.5H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z"/>',
   agent: '<circle cx="8" cy="4.5" r="2.5"/><path d="M3 14a5 4.5 0 0 1 10 0"/>',
   archive: '<rect x="2" y="3" width="12" height="3" rx="1"/><path d="M3 6v5a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V6M6.5 9h3"/>',
@@ -112,10 +113,8 @@ function menuItems() {
   if (RM.kind === 'ws') {
     const w = S.ws && S.ws.list.find((x) => x.id === RM.id);
     if (!w) return '';
-    if (RM.confirm === 'pylon') return conf(`Let agents in <b>${esc(w.name)}</b> change Pylon? Each gets its own copy of Pylon's source and a test Pylon, sees every workspace and connection, and can put changes into the Pylon you use.`, 'ws-pylon-yes', 'Allow');
     if (RM.confirm) return conf(`Archive <b>${esc(w.name)}</b>? It leaves the list with its agents and tasks. Nothing is deleted: its folder stays where it is, and Settings › Archived brings it back.`, 'ws-archive-yes', 'Archive');
     return mi('agent-new', 'plus', 'New agent here') + mi('project-new', 'box', 'New project here') + mi('rename', 'pen', 'Rename') + mi('ws-conns', 'plug', 'Connections') + mi('ws-memory', 'memo', 'Memory') + mi('ws-reveal', 'folder', 'Show in Finder')
-      + sep + mi('ws-pylon', 'code', 'Can change Pylon', w.pylon ? '✓' : '')
       + (S.ws.list.length > 1 ? sep + mi('delete', 'archive', 'Archive workspace…') : '');
   }
   if (RM.kind === 'project') {
@@ -264,7 +263,7 @@ function agentSubItems() {
   if (!me) return '';
   if (RM.sub === 'move') return S.ws.list.filter((w) => w.id !== me.ws).map((w) => `<button class="wsi" role="menuitem" data-ract="move:${esc(w.id)}">${mark(w.name, 'sm')}<span class="name">${esc(w.name)}</span></button>`).join('');
   if (RM.sub === 'project') return (me.project ? '<button class="wsi" role="menuitem" data-ract="project:"><span class="name">No project</span></button><div class="sep"></div>' : '')
-    + projectsOf(me.ws).map((p) => `<button class="wsi" role="menuitem" data-ract="project:${esc(p.id)}"${p.id === me.project && !me.parent ? ' disabled' : ''}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI.box}</svg><span class="name">${esc(p.name)}</span>${p.id === me.project ? '<span class="k">Now</span>' : ''}</button>`).join('');
+    + projectsOf(me.ws).map((p) => `<button class="wsi" role="menuitem" data-ract="project:${esc(p.id)}"${p.id === me.project && !me.parent ? ' disabled' : ''}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p.pylon ? MI.pylon : MI.box}</svg><span class="name">${esc(p.name)}</span>${p.id === me.project ? '<span class="k">Now</span>' : ''}</button>`).join('');
   const team = new Set([me.id]);
   for (let grew = true; grew;) { grew = false; for (const x of all) if (x.agent && team.has(x.parent) && !team.has(x.id)) { team.add(x.id); grew = true; } }
   const can = all.filter((x) => x.agent && x.ws === me.ws && !team.has(x.id));
@@ -380,8 +379,6 @@ async function rowAct(act) {
   if (ok === 'project' && act.includes(':')) { closeMenu(); api.invoke('agent-project', { id, project: v || '' }).catch(err); return; }
   if (ok === 'under') { closeMenu(); api.invoke('agent-under', { id, parent: v || '' }).catch(err); return; }
   if (act === 'cancel') { RM.confirm = false; renderRowMenu(); return; }
-  // Letting a workspace's agents change Pylon asks first; taking it back doesn't.
-  if (act === 'ws-pylon' && !(S.ws.list.find((w) => w.id === id) || {}).pylon) { RM.confirm = 'pylon'; renderRowMenu(); return; }
   closeMenu();
   if (act === 'unpin') api.invoke('app-pin', { id, on: false });
   else if (act === 'go') api.invoke('row-conn-go', id);
@@ -408,7 +405,6 @@ async function rowAct(act) {
   else if (act === 'new-conn') openAdd();
   else if (act === 'device') deviceDialog('');
   else if (act === 'ws-archive-yes') api.invoke('ws-archive', id).catch(err);
-  else if (act === 'ws-pylon' || act === 'ws-pylon-yes') api.invoke('ws-pylon', { id, on: act === 'ws-pylon-yes' }).catch(err);
 }
 document.addEventListener('input', (e) => { if (e.target.id === 'rnInput') { RN.value = e.target.value; if (RN.err) { RN.err = ''; const x = e.target.parentNode.nextElementSibling; if (x && x.classList.contains('rerr')) x.remove(); } } });
 document.addEventListener('keydown', (e) => {
@@ -478,7 +474,7 @@ const projectBy = (id) => (S.projects || []).find((p) => p.id === id) || null;
 const projectsOf = (ws) => (S.projects || []).filter((p) => p.ws === ws);
 // A project's row: a place, so a plain icon as Apps has, no letter and no working mark (docs/PROJECTS.md).
 function projectRow(p) {
-  const on = S.src === 'project:' + p.id, ico = `<span class="pico">${ic16(MI.box, 16)}</span>`;
+  const on = S.src === 'project:' + p.id, ico = `<span class="pico">${ic16(p.pylon ? MI.pylon : MI.box, 16)}</span>`;
   if (RN.kind === 'project' && RN.id === p.id) return renameRow('trow' + (on ? ' on' : ''), ico);
   return `<button class="trow prow ${on ? 'on' : ''} ${menuOn('project', p.id) ? 'menu' : ''}" data-project="${esc(p.id)}" title="${esc(p.name)}">${ico}<span class="name">${esc(p.name)}</span>${dots('project', p.id)}</button>`;
 }

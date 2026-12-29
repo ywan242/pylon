@@ -101,7 +101,7 @@ class Team {
     for (const { t, e } of rows) if (typeof e.about === 'string') {
       const about = e.about.trim();
       if (about.length > ABOUT) bad.push(`${t.name}: “about” is a line of at most ${ABOUT} characters: the rest was left out. What it should know in full goes in its memory or a message.`);
-      this.o.about(t.id, about.slice(0, ABOUT).trim());
+      try { this.o.about(t.id, about.slice(0, ABOUT).trim()); } catch (x) { bad.push(`${t.name}: ${x.message}`); }
     }
     // Who leads whom, and the project of those without a lead: as wanted, all together, so two can change places.
     const pj = this.o.projects(ws), want = new Map(was.map((t) => [t.id, { lead: t.lead || '', project: t.project || '' }]));
