@@ -12,14 +12,17 @@
 #
 # In /opt/pylon: a folder for each version, current (a link to one), next (the version that's ready), good (the last
 # one that came up), bad (those that didn't: never tried again), state.json (what Pylon reads: src/on-server.js).
-# PYLON_FEED in /etc/pylon.conf: where releases are looked for; a test's own.
+# In /etc/pylon.conf, for a test: PYLON_FEED, where releases are looked for, and PYLON_SIGNERS, whose it takes.
 set -uo pipefail
 umask 022
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin # (Pylon's service has one of its own, with folders agents write in)
 D=/opt/pylon U=pylon
+# Whose builds are taken: the public halves of the key that signs and of its spare (scripts/server-sign.js).
+SIGNERS=''
 FEED=https://api.github.com/repos/ywan242/pylon/releases/latest
 [ -f /etc/pylon.conf ] && . /etc/pylon.conf
 FEED=${PYLON_FEED:-$FEED}
+SIGNERS=${PYLON_SIGNERS:-$SIGNERS}
 SAID=/home/$U/.config/Pylon/server
 WAIT=$((12 * 60)) # minutes a new version waits for a quiet moment; then it goes in anyway: agents work on meanwhile (docs/RUNS.md)
 REBOOT=$((3 * 24 * 60)) # and a restart of the machine, which cuts them off (they're told, and carry on)
@@ -37,8 +40,23 @@ tell() { # latest, error
 }
 newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; }
 
+# signed <build> <its .sig> <version> <arch>: by one of the signers, and for just this: so nobody who gets into GitHub can
+# give servers a build of their own, nor an old one of ours as if it were new.
+signed() {
+  local words k t ok=1
+  words="pylon-linux-$4 $3 $(sha256sum "$1" | cut -d' ' -f1)"
+  [ "$(head -n 1 "$2")" = "$words" ] || return 1
+  t=$(mktemp -d) || return 1
+  printf '%s' "$words" > "$t/words"; sed -n 2p "$2" | base64 -d > "$t/sig" 2>/dev/null
+  for k in $SIGNERS; do
+    base64 -d <<<"$k" > "$t/key" 2>/dev/null
+    openssl pkeyutl -verify -pubin -keyform DER -inkey "$t/key" -rawin -in "$t/words" -sigfile "$t/sig" >/dev/null 2>&1 && ok=0 && break
+  done
+  rm -rf "$t"; return $ok
+}
+
 look() {
-  local rel v asset url sum T have a
+  local rel v asset url sum T have a sig
   touch "$D/looked"
   a=$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/')
   rel=$(curl -fsSL --retry 3 --max-time 60 -H 'accept: application/vnd.github+json' "$FEED") || { tell '' 'Couldn’t reach GitHub.'; return 1; }
@@ -52,9 +70,13 @@ look() {
   [ -n "$asset" ] || { tell "$v" "Pylon $v has no build for servers yet."; return 1; }
   url=$(jq -r .browser_download_url <<<"$asset"); sum=$(jq -r '.digest // ""' <<<"$asset")
   [[ $sum == sha256:* ]] || { tell "$v" 'The download can’t be checked: GitHub gives no checksum.'; return 1; }
+  sig=$(jq -r --arg n "Pylon-linux-$a.tar.xz.sig" '.assets[]? | select(.name == $n) | .browser_download_url' <<<"$rel")
+  [ -n "$sig" ] || { tell "$v" "Pylon $v isn’t signed by its maker, so it wasn’t installed."; return 1; }
   T=$(mktemp -d "$D/.get-XXXXXX") || return 1
   if ! curl -fsSL --retry 3 --speed-limit 1000 --speed-time 60 "$url" -o "$T/p.tar.xz"; then rm -rf "$T"; tell "$v" 'The download broke off.'; return 1; fi
   if [ "$(sha256sum "$T/p.tar.xz" | cut -d' ' -f1)" != "${sum#sha256:}" ]; then rm -rf "$T"; tell "$v" 'The download isn’t the one GitHub has, so it wasn’t installed.'; return 1; fi
+  if ! curl -fsSL --retry 3 --max-time 60 --max-filesize 4096 "$sig" -o "$T/sig"; then rm -rf "$T"; tell "$v" 'The download broke off.'; return 1; fi
+  if ! signed "$T/p.tar.xz" "$T/sig" "$v" "$a"; then rm -rf "$T"; tell "$v" "Pylon $v isn’t signed by its maker, so it wasn’t installed."; return 1; fi
   mkdir "$T/x"
   if ! tar -xJf "$T/p.tar.xz" -C "$T/x" --no-same-owner || [ "$(jq -r .version "$T/x/package.json" 2>/dev/null)" != "$v" ] || [ ! -x "$T/x/node_modules/electron/dist/electron" ]; then
     rm -rf "$T"; tell "$v" 'The download isn’t a Pylon build.'; return 1
@@ -135,7 +157,7 @@ install() {
   export DEBIAN_FRONTEND=noninteractive
   mkdir -p "$D"
   # Another apt may be at work on a new machine (its first updates): waited for.
-  { apt-get -qq -o DPkg::Lock::Timeout=600 update && apt-get -qq -o DPkg::Lock::Timeout=600 install -y --no-install-recommends curl ca-certificates jq xz-utils; } >/var/log/pylon-setup.log 2>&1 || { say 'Ubuntu’s packages couldn’t be installed: /var/log/pylon-setup.log'; return 1; }
+  { apt-get -qq -o DPkg::Lock::Timeout=600 update && apt-get -qq -o DPkg::Lock::Timeout=600 install -y --no-install-recommends curl ca-certificates jq xz-utils openssl; } >/var/log/pylon-setup.log 2>&1 || { say 'Ubuntu’s packages couldn’t be installed: /var/log/pylon-setup.log'; return 1; }
   if [ -z "$(now)" ] && [ -z "$(word next)" ]; then look || { jq -r .error "$D/state.json"; return 1; }; fi
   v=$(word next); v=${v:-$(now)}
   bash "$D/$v/server/setup.sh" || return 1
