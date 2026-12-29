@@ -329,11 +329,27 @@ document.addEventListener('keydown', (e) => {
 });
 // The memo, the tasks and the state change as agents work; not while you type.
 let again = null;
-const soon = () => { const a = document.activeElement; if (V.replacing || V.pwForm || V.addr || (a && FIELDS[a.id])) return; clearTimeout(again); again = setTimeout(load, 150); };
+const filling = () => V.replacing || V.pwForm || V.addr || !!FIELDS[(document.activeElement || {}).id];
+// Meanwhile only the box at the top is kept up to date: it says when the setup needs them.
+async function loadBox() {
+  const d = await call('conn-get', ID), was = document.querySelector('.subox');
+  if (!d || !V.d || !filling()) { load(); return; }
+  V.d.setup = d.setup;
+  if (DOWN || !was || was.contains(document.activeElement)) return;
+  const t = document.createElement('div');
+  t.innerHTML = setupBox(V.d.conn);
+  if (t.firstElementChild) was.replaceWith(t.firstElementChild);
+}
+const soon = () => { clearTimeout(again); again = setTimeout(() => (filling() ? loadBox() : load()), 150); };
+// They're at something here: Pylon asks before it brings the conversation forward (comeForward, main.js).
+function atIt() {
+  const a = document.activeElement;
+  return !!(filling() || V.edit || V.checking || V.connecting || V.more.trim() || (a && a.matches('input:not([type=checkbox]), textarea, select')) || document.querySelector('dialog[open], [role=dialog]:not([hidden]), [role=menu]:not([hidden])'));
+}
 api.on('memo', (id) => { if (id === ID) soon(); });
 api.on('hooks', () => soon()); // a watch looked, or a hook on it changed
 api.on('tasks', soon);
 api.on('pyl', (st) => { const c = st.conns.find((x) => x.id === ID); if (V.d && c && (c.state !== V.d.conn.state || c.stateNote !== V.d.conn.stateNote || c.name !== V.d.conn.name || JSON.stringify(c.setup) !== JSON.stringify(V.d.setup))) soon(); });
-setInterval(() => { if (V.d && V.d.setup && V.d.setup.state === 'running' && !FIELDS[(document.activeElement || {}).id]) render(); }, 20000); // “4 min so far”
+setInterval(() => { if (V.d && V.d.setup && V.d.setup.state === 'running' && !filling()) render(); }, 20000); // “4 min so far”
 api.on('gate', soon);
 load();

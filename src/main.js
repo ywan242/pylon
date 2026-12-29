@@ -10134,10 +10134,26 @@ function signInAtOnce(c, task, door) {
   const scope = { prompts: new Set(), task: task.id, trigger: '' };
   SCR.outside(() => cmdScope.run(scope, () => pylon.signInFirst(c, ctx, { door, there: () => {
     if (off()) return false; // (Stop pressed since the last look: nothing comes forward)
-    const on = tabs.active;
-    if (door && on && kindOf(on) === 'connection' && param(on, 'id') === c.id) cmdScope.exit(() => SCR.here.run(() => openTask(task.id))); // (not an agent's doing, which leaves the screen as it is: their own “+” leads here)
+    if (door) cmdScope.exit(() => comeForward(c, task.id, off)); // (not an agent's doing, which leaves the screen as it is: their own “+” leads here)
     return true;
   } }))).catch((e) => trace('sign-in ' + c.id, 'not at once', e.message)).finally(() => clearInterval(look));
+}
+// The conversation, for one still on the page of the connection they added. Not while they're filling something in there: the
+// letters would go on in the message box, a password too. That page says it needs them (its box); it comes once they're done.
+async function comeForward(c, taskId, off) {
+  const S = SCR.here;
+  for (let waited = false; ; waited = true) {
+    const on = S.run(() => tabs.active);
+    if (off() || !on || on.wc.isDestroyed() || kindOf(on) !== 'connection' || param(on, 'id') !== c.id) return;
+    if (waited && (!signWaits.has(taskId) || (conns.get(c.id) || {}).state === 'ok')) return; // in meanwhile, or stopped
+    // (loading: nothing is filled in yet)
+    const busy = !on.wc.isLoading() && await on.wc.executeJavaScript('atIt()').catch(() => false);
+    if (!busy) {
+      if (S.run(() => tabs.active) === on && !off()) S.run(() => openTask(taskId));
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
 }
 // "Ask for more" on a connection's page: the conversation that set it up goes on, back from the
 // archive; without one, a new setup.
