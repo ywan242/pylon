@@ -77,12 +77,15 @@ function passkeyScript(touchID) {
 }
 
 const PRINT_HELD = '(its print box, which was kept closed)';
+// A page that loads leaves the keyboard where it is (Electron would hand it over at each load, an agent's too, and what someone
+// was typing would go on in that page). It gets it when the user goes there: giveKeys and keysHere, main.js.
+const KEYS_STAY = { focusOnNavigation: false };
 class Tab {
   // `adopt`: the options Chromium made for a page's popup (window.open), whose page it already
   // holds; the tab shows that page, so the popup keeps its link to the page that opened it.
   // `partition`: the cookie store its pages use. Every tab shares one, but a second account of a
   // site (a connection of its own beside the first) keeps its own; a tab can't change stores.
-  constructor(mgr, id, adopt, partition, manual, behind) {
+  constructor(mgr, id, adopt, partition, manual) {
     this.mgr = mgr;
     this.manual = !!manual;
     this.born = Date.now();
@@ -90,14 +93,20 @@ class Tab {
     this.partition = partition || PARTITION;
     this.view = new WebContentsView(adopt || {
       webPreferences: { partition: this.partition, sandbox: true, contextIsolation: true, backgroundThrottling: false, preload: PAGE_PRELOAD,
-        // One opened behind what's on screen leaves the keyboard where it is as it loads (Electron hands it over, and what
-        // someone was typing would go on in a page they don't see). Shown, it gets it then (giveKeys, main.js).
-        focusOnNavigation: !behind },
+        ...KEYS_STAY },
     });
     this.view.setBackgroundColor(mgr.background());
     // Pages sit in a card with rounded corners (see the window's layer).
     if (mgr.radius && typeof this.view.setBorderRadius === 'function') this.view.setBorderRadius(mgr.radius);
     this.wc = this.view.webContents;
+    this.wcId = this.wc.id; // (known once it's closed, too)
+    // A link to a new tab: Chromium itself starts its first load, and hands it the keyboard whatever KEYS_STAY says. That
+    // once it goes back (main.js, where the keyboard is noted), unless it was given (toKeys).
+    this.opening = !!adopt;
+    if (adopt) {
+      this.wc.once('did-start-navigation', () => setImmediate(() => { this.opening = false; }));
+      setTimeout(() => { this.opening = false; }, 300);
+    }
     mgr.made(this.wc);
     this.title = '';
     this.favicon = '';
@@ -416,6 +425,8 @@ class Tab {
       this.crashedAt = Date.now();
       setTimeout(() => {
         if (wc.isDestroyed() || this.mgr.get(this.id) !== this) return;
+        const back = this.mgr.onBack(this);
+        if (back) wc.once('did-navigate', () => back());
         if (!again) { wc.loadURL(url).catch(() => {}); return; }
         wc.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(errorPage(d.reason, 'The page keeps crashing', url))).catch(() => {});
       }, 300);
@@ -427,10 +438,11 @@ class Tab {
     wc.setWindowOpenHandler(({ disposition }) => ({
       action: 'allow',
       outlivesOpener: true,
+      overrideBrowserWindowOptions: { webPreferences: KEYS_STAY },
       createWindow: (options) => this.mgr.open(null, { adopt: options, activate: disposition !== 'background-tab', after: this, opener: this }).wc,
     }));
     // The page closed itself (window.close), or its opener did.
-    wc.once('destroyed', () => { if (!this.mgr.win.isDestroyed() && this.mgr.get(this.id) === this) this.mgr.close(this.id, this.opener && this.mgr.get(this.opener.id) ? this.opener.id : undefined); });
+    wc.once('destroyed', () => { if (!this.mgr.win.isDestroyed() && this.mgr.get(this.id) === this) this.mgr.along(this, () => this.mgr.close(this.id, this.opener && this.mgr.get(this.opener.id) ? this.opener.id : undefined)); });
     wc.on('context-menu', (e, p) => this.menu(p));
     wc.debugger.on('message', (e, method, params, session) => {
       if (method === 'Target.attachedToTarget' || method === 'Target.detachedFromTarget') this.onKid(method, params, session);
@@ -563,7 +575,7 @@ class Tab {
 }
 
 class TabManager {
-  constructor({ win, onChange, onActivate, onNavigate, onVisit, onLoaded, onFavicon, onPasskey, touchID, background, inherit, radius, place, onPlaced, onClosed, onEmpty, onAway, partitionOf, onSession, mayShow, onScreen, prefix, made, webAs }) {
+  constructor({ win, onChange, onActivate, onNavigate, onVisit, onLoaded, onFavicon, onPasskey, touchID, background, inherit, radius, place, onPlaced, onClosed, onEmpty, onAway, onBack, along, partitionOf, onSession, mayShow, onScreen, prefix, made, webAs }) {
     this.prefix = prefix || 't'; // of its tabs' ids: no two screens share one
     this.made = made || (() => {}); // a tab's page, before it loads anything
     this.webAs = webAs || null; // a device's screen: websites stay on this Mac, and this is the page shown for one
@@ -576,6 +588,8 @@ class TabManager {
     this.onPlaced = onPlaced || (() => {});
     this.onClosed = onClosed || (() => {});
     this.onEmpty = onEmpty || (() => {}); // the last tab closed: what to show instead
+    this.along = along || ((t, fn) => fn()); // what a page does by itself: the keyboard goes along only from there
+    this.onBack = onBack || (() => {}); // it's there again after a crash
     this.onAway = onAway || (() => {}); // a tab in a window of its own was picked
     this.win = win;
     this.onPasskey = onPasskey || (() => {});
@@ -607,7 +621,7 @@ class TabManager {
     const src = o.src || (o.opener ? this.inherit(o.opener) : '');
     const partition = (o.opener && o.opener.partition) || this.partitionOf(src) || PARTITION;
     if (!o.adopt) this.onSession(partition);
-    const t = new Tab(this, this.prefix + (++this.n), o.adopt, partition, !!(o.opener && o.opener.manual), o.activate === false); // a popup of a manual tab is manual too
+    const t = new Tab(this, this.prefix + (++this.n), o.adopt, partition, !!(o.opener && o.opener.manual)); // a popup of a manual tab is manual too
     t.opener = o.adopt ? o.opener : null;
     t.openedBy = o.opener ? o.opener.id : ''; // which tab it came from (a link opened from an app stays with the app)
     // Opened from a page that sits somewhere else (beside a task): it goes there too.
@@ -620,7 +634,7 @@ class TabManager {
     if (!o.adopt) t.go(url || NEWTAB);
     if (placed) this.onPlaced(t);
     // (A page that isn't on screen doesn't bring what it opens on screen.)
-    else if (!this.active || (o.activate !== false && this.mayShow() && !(o.opener && !this.onScreen(o.opener)))) this.select(t.id);
+    else if (!this.active || (o.activate !== false && this.mayShow() && !(o.opener && !this.onScreen(o.opener)))) { if (o.adopt) this.along(o.opener, () => this.select(t.id)); else this.select(t.id); }
     else this.onActivate();
     this.changed(true);
     return t;

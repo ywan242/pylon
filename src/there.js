@@ -65,7 +65,11 @@ class There extends EventEmitter {
         this.later = {}; this.state = 'on';
         try { const drafts = loose ? await this.settle() : this.unsent; this.unsent = null; await this.link.call('drafts', { drafts }); } catch (e) { console.error('There:', e.message); }
       }
+      const had = this.at && this.views.get(this.at);
       for (const id of [...this.views.keys()]) this.forget(id);
+      // (Its numbers are other ones now: the page they were in is known by its address.)
+      if (this.at) this.want = had && had.kind === 'page' ? { url: had.url, at: Date.now() } : null;
+      this.at = this.page = 0;
       this.kept.clear(); this.early.clear();
       const s = this.later && this.later.s;
       this.later = null;
@@ -213,7 +217,10 @@ class There extends EventEmitter {
       else { const l = this.early.get(d.v) || []; l.push(Object.assign({ at: Date.now() }, d)); this.early.set(d.v, l.slice(-200)); }
     }
     else if (name === 'pages') { const v = unpack(d.d); if (d.ch === 'design') { this.kept.clear(); this.css(); } for (const y of this.views.values()) if (y.kind === 'page' && !y.view.webContents.isDestroyed()) y.view.webContents.send('page:' + d.ch, v); }
-    else if (name === 'focus') { if (wc && this.win.isFocused()) wc.focus(); }
+    // back: a dialog closed, so to the page it was in before Pylon's own layer took it; gone or not known, to none.
+    else if (name === 'focus' && d.back) { const p = this.views.get(this.page); if (p && p.view.getVisible()) { this.want = { v: this.page, at: Date.now() }; this.hand(); } }
+    // from: only if it's in that view now (-1: in none yet). What they type elsewhere goes on there.
+    else if (name === 'focus') { if (!d.from || d.from === (this.at || -1)) { this.want = { v: d.v, at: Date.now() }; this.hand(); } }
     else if (name === 'copy') { if (d.t) real.write.call(require('electron').clipboard, d.t); else real.clear.call(require('electron').clipboard); }
     else if (name === 'browse') { if (/^(https?|mailto):/i.test(d.u)) real.external.call(shell, d.u); }
     else if (name === 'theme') nativeTheme.themeSource = d.t;
@@ -242,15 +249,26 @@ class There extends EventEmitter {
     const cv = this.win.contentView, kids = cv.children.filter((v) => want.includes(v));
     if (!(kids.length === want.length && kids.every((v, i) => v === want[i]))) for (const v of want) cv.addChildView(v);
     this.fitOver();
+    this.hand();
+  }
+  // Where the keyboard goes, as the home says: no view takes it by loading (an agent's page comes on screen too). One
+  // that isn't here yet gets it when it is.
+  hand() {
+    const w = this.want, x = w && (w.url ? [...this.views.values()].find((y) => y.kind === 'page' && y.url === w.url) : this.views.get(w.v));
+    if (w && Date.now() - w.at > EARLY_MS) { this.want = null; return; }
+    if (!x || x.view.webContents.isDestroyed() || !x.view.getVisible()) return;
+    this.want = null;
+    if (this.win.isFocused()) x.view.webContents.focus();
   }
   make(it) {
     const web = it.k === 'web';
-    const view = new WebContentsView({ webPreferences: { partition: web ? this.o.partition : this.partition, sandbox: true, contextIsolation: true, backgroundThrottling: false, preload: path.join(__dirname, it.k === 'shell' ? 'preload.js' : 'page-preload.js') } });
+    const view = new WebContentsView({ webPreferences: { partition: web ? this.o.partition : this.partition, sandbox: true, contextIsolation: true, backgroundThrottling: false, focusOnNavigation: false, preload: path.join(__dirname, it.k === 'shell' ? 'preload.js' : 'page-preload.js') } });
     const x = { view, kind: it.k, boot: this.boot, n: -1, url: '', files: new Set(), at: 0, loading: true, q: (this.early.get(it.v) || []).filter((d) => Date.now() - d.at < EARLY_MS) }, wc = view.webContents;
     this.views.set(it.v, x); this.early.delete(it.v);
     view.setBackgroundColor(it.k === 'shell' || /[?&]float=1/.test(it.u || '') || /^browser:\/\/comment\//.test(it.u || '') ? '#00000000' : this.o.bg());
     // Someone is using it: that Pylon then counts this Mac in, and tells it what needs them.
-    wc.on('input-event', (e, input) => { if (input && /^(mouseDown|mouseWheel|keyDown|rawKeyDown)$/.test(input.type) && Date.now() - this.usedAt > 5000) { this.usedAt = Date.now(); this.tell('used', {}); } });
+    wc.on('focus', () => { this.at = it.v; if (it.k !== 'shell') this.page = it.v; });
+    wc.on('input-event', (e, input) => { if (input && /^(mouseDown|keyDown|rawKeyDown)$/.test(input.type)) this.want = null; if (input && /^(mouseDown|mouseWheel|keyDown|rawKeyDown)$/.test(input.type) && Date.now() - this.usedAt > 5000) { this.usedAt = Date.now(); this.tell('used', {}); } });
     if (web) return x;
     wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) x.loading = true; });
     wc.on('did-finish-load', () => { x.loading = false; for (const d of x.q.splice(0)) wc.send(d.ch, ...unpack(d.a)); });
@@ -260,7 +278,7 @@ class There extends EventEmitter {
     wc.on('page-title-updated', (e, title) => { if (it.k === 'page') this.tell('title', { v: it.v, title }); });
     wc.on('did-finish-load', () => { if (it.k !== 'shell') return; if (this.state === 'on') this.tell('loaded', { v: it.v }); else x.asked = true; });
     if (it.k === 'shell') wc.on('dom-ready', () => this.css(x));
-    wc.on('render-process-gone', (e, g) => { if (g.reason !== 'clean-exit' && !wc.isDestroyed()) setTimeout(() => { if (!wc.isDestroyed()) wc.reload(); }, 500); });
+    wc.on('render-process-gone', (e, g) => { if (g.reason !== 'clean-exit' && !wc.isDestroyed()) setTimeout(() => { if (wc.isDestroyed()) return; const had = this.at; wc.once('did-navigate', () => { this.want = { v: had, at: Date.now() }; this.hand(); }); wc.reload(); }, 500); });
     wc.on('context-menu', (e, p) => {
       const m = [];
       if (p.linkURL) m.push({ label: 'Copy link address', click: () => real.write.call(require('electron').clipboard, p.linkURL) }, { type: 'separator' });
@@ -288,6 +306,7 @@ class There extends EventEmitter {
   forget(v) {
     const x = this.views.get(v);
     if (!x) return;
+    if (this.at === v && !this.want) this.want = { v, at: Date.now() }; // (made again: it has it again)
     this.views.delete(v);
     try { this.win.contentView.removeChildView(x.view); } catch (e) { /* not there */ }
     if (!x.view.webContents.isDestroyed()) x.view.webContents.close();

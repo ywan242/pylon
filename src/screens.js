@@ -32,11 +32,13 @@ class Screen {
       inPane: null, // the tab laid over it now
       floatView: null, floatFor: '', floatSize: { w: 0, h: 0 }, // the conversation over an expanded page
       lastFocus: null, // the page the keyboard was on last, of those the user can see
+      lastPage: null, // the same, Pylon's own layer (the side panel, a dialog, a card) left out
+      overFrom: null, // where that was as a dialog opened: { wc, tab, on show then }
     });
   }
   run(fn) { return scope.run(this, fn); }
 }
-const NAMES = ['win', 'ui', 'note', 'tabs', 'vbar', 'vbarBox', 'overlay', 'noteBox', 'inNote', 'lastTab', 'curSrc', 'prevSrc', 'keysTo', 'connsFilter', 'slide', 'pane', 'inPane', 'floatView', 'floatFor', 'floatSize', 'lastFocus'];
+const NAMES = ['win', 'ui', 'note', 'tabs', 'vbar', 'vbarBox', 'overlay', 'noteBox', 'inNote', 'lastTab', 'curSrc', 'prevSrc', 'keysTo', 'connsFilter', 'slide', 'pane', 'inPane', 'floatView', 'floatFor', 'floatSize', 'lastFocus', 'lastPage', 'overFrom'];
 const APPS = ['notes', 'hooks', 'calendar', 'files', 'sheets', 'designs', 'dashboards'];
 
 const here = new Screen('');

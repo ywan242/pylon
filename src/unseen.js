@@ -16,7 +16,10 @@ if (on) {
     this.setOpacity(0); this.setIgnoreMouseEvents(true); this.setHiddenInMissionControl(true);
     inactive.call(this);
   };
-  for (const P of [BaseWindow.prototype, BrowserWindow.prototype]) Object.assign(P, { show: up, showInactive: up, focus() {}, moveTop() {} });
+  // The window that would be in front counts as such: what Pylon does only there (the keyboard, cards) is tested too.
+  let first = null;
+  const front = (w) => { if (first === w || w.isDestroyed()) return; const was = first; first = w; if (was && !was.isDestroyed()) was.emit('blur'); w.emit('focus'); };
+  for (const P of [BaseWindow.prototype, BrowserWindow.prototype]) Object.assign(P, { show() { up.call(this); front(this); }, showInactive: up, focus() { front(this); }, moveTop() {}, isFocused() { return !this.isDestroyed() && first === this; } });
 
   // A page's focus() would bring its window to the front of the Mac: who has the keys is kept here instead.
   let keys = null;

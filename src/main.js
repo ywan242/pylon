@@ -605,11 +605,56 @@ function srcTabs(src) {
 // The page just opened gets the keyboard, so typing goes into it without a click
 // first. Once for each page shown: not when the same one is drawn again, never for an agent's
 // command, and not from under a card that asks.
+const keysFree = () => !cmdScope.getStore() && !!win && !win.isDestroyed() && inFront() && !overlay && !(noteBox.visible && noteBox.mode === 'modal');
 function giveKeys(t) {
-  if (!t || t.id === keysTo || t.wc.isDestroyed() || cmdScope.getStore()) return;
-  if (!win || win.isDestroyed() || !inFront() || overlay || (noteBox.visible && noteBox.mode === 'modal')) return;
+  if (!t || t.id === keysTo || t.wc.isDestroyed()) return;
+  if (hush) { keysTo = t.id; return; } // (nor later, as the window comes in front again)
+  if (!keysFree()) return;
   keysTo = t.id;
-  t.wc.focus();
+  toKeys(t);
+}
+// (A website used on a device: its picture there.)
+function toKeys(t) {
+  const seat = usedThere(), s = seat && (SCR.here.tabs.get(t.id) === t ? t : farSite(t));
+  t.opening = false;
+  if (s || (seat && keysFrom)) seat.out('focus', { v: (s || t).wc.id, ...(keysFrom ? { from: keysFrom } : {}) }); else t.wc.focus();
+}
+// What comes on screen by itself (a window a page opened, one that closed itself, an agent's click): the keyboard goes
+// along only if it was in t, the page it comes from. In doubt nobody gets it: one more click is better than the rest
+// of a password in another page. Where it is on a device only that knows: it's told which page to ask for (hand, there.js).
+let hush = false, keysFrom = 0;
+function along(t, fn) {
+  const was = [hush, keysFrom], seat = usedThere();
+  hush = t.byAgent() || (!seat && lastFocus !== t.wc); // (in this screen: one page can close on two)
+  if (seat) keysFrom = t.wcId;
+  try { return fn(); } finally { [hush, keysFrom] = was; }
+}
+function quietly(fn) { const was = hush; hush = true; try { return fn(); } finally { hush = was; } }
+// A dialog closed: back to the page they were in before it, or to one it opened. Not known which of two: nobody gets it.
+function dialogShut() {
+  const a = tabs.active, was = overFrom || {}, seat = usedThere(), p = paneNow();
+  overFrom = null;
+  if (!a) return;
+  if (was.tab && was.tab !== a.id) toKeys(a);
+  else if (seat) seat.out('focus', { v: (farSite(a) || a).wc.id, back: true });
+  else if (p && was.wc === p.wc) p.wc.focus();
+  else if (floatView && floatView.getVisible() && was.wc === floatView.webContents) was.wc.focus();
+  else if (!p || was.wc === a.wc) a.wc.focus();
+}
+// A card has been answered: back to the page the keyboard was in (was.wc), or to one the answer opened.
+function keysBack(was) {
+  const a = tabs && tabs.active, wc = was && was.wc;
+  if (!was || !a || !keysFree()) return;
+  if (a.id !== was.tab && (a.shownAt || 0) >= was.done) { keysHere(a); return; }
+  if (!wc || wc.isDestroyed()) return;
+  const t = tabs.all().find((x) => x.wc === wc);
+  if (t) keysHere(t); else if (!floatView || wc !== floatView.webContents || floatView.getVisible()) wc.focus();
+}
+// The same for a page they were on already, or one beside the conversation, that they sent somewhere themselves (Back,
+// Reload, an address): no page takes the keyboard by loading (KEYS_STAY, tabs.js).
+function keysHere(t) {
+  if (!t || t.wc.isDestroyed() || hush || !keysFree()) return;
+  if (tabs.active === t) { keysTo = ''; giveKeys(t); } else if (paneNow() === t || (paneSite() || {}).t === t) toKeys(t);
 }
 // The workspace a website or an app was last gone to in, for pyl screen (screenWhose): by the user, or when it's
 // opened. One that only comes forward, as the page before it closed or the workspace changed, stays as it was.
@@ -1069,7 +1114,7 @@ function openFiles(ws, of, open) {
   const t = tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'files' && !param(x, 'for') && !pageWs(x));
   if (!t) return tabs.open(url);
   tabs.select(t.id);
-  if ((t.wc.getURL() || t.wanted) !== url) t.go(url); else if (open) t.wc.send('page:files', { open });
+  if ((t.wc.getURL() || t.wanted) !== url) { t.go(url); keysHere(t); } else if (open) t.wc.send('page:files', { open });
   return t;
 }
 // An agent's memory, hooks or files (what) as a tab in the panel beside its conversation, opened there.
@@ -2118,7 +2163,8 @@ function siteOpened(t, opener) {
   for (const S of farScreens()) S.run(() => {
     const a = tabs.active;
     if (!a) return;
-    if (farSite(a) === opener) { const n = tabs.open(farUrl('', connOfTab(opener)), { after: a, src: a.src, activate: false }); n.site = t.id; t.forTab = n.id; n.siteFrom = a.id; tabs.select(n.id); return; }
+    setImmediate(() => S.run(() => along(opener, () => keysHere(t)))); // (once it's among the tabs)
+    if (farSite(a) === opener) { const n = tabs.open(farUrl('', connOfTab(opener)), { after: a, src: a.src, activate: false }); n.site = t.id; t.forTab = n.id; n.siteFrom = a.id; quietly(() => tabs.select(n.id)); return; }
     if (!pane || !pane.open || pane.owner !== a.id || pane.tab !== opener.id || !isTask(a)) return;
     t.paneOf = opener.paneOf && SCR.here.tabs.get(opener.paneOf) ? opener.paneOf : opener.id;
     pane.tab = t.id;
@@ -2128,11 +2174,12 @@ function siteOpened(t, opener) {
 // It closed (such a window does by itself when it's done): back to the page it came from.
 function siteGone(t) {
   for (const S of farScreens()) S.run(() => {
-    for (const x of tabs.all().filter((y) => y.site === t.id)) tabs.close(x.id, x.siteFrom);
+    for (const x of tabs.all().filter((y) => y.site === t.id)) along(t, () => tabs.close(x.id, x.siteFrom));
     const a = tabs.active;
     if (!a || !pane || pane.owner !== a.id || pane.tab !== t.id || !t.paneOf || !SCR.here.tabs.get(t.paneOf)) return;
     pane.tab = t.paneOf;
     if (!a.wc.isDestroyed()) a.wc.send('page:pane', { tab: t.paneOf });
+    along(t, () => keysHere(SCR.here.tabs.get(t.paneOf)));
   });
 }
 const farUrl = (url, c) => `browser://away/?state=web&back=1&by=${encodeURIComponent(devices.name())}&what=${encodeURIComponent(c ? c.name : '')}&id=${encodeURIComponent(c ? c.id : '')}&url=${encodeURIComponent(url)}`;
@@ -2284,8 +2331,9 @@ app.on('web-contents-created', (e, wc) => wc.on('focus', () => {
   if (OUT.isOut(wc)) return; // never where the user types
   if (SCR.here.tabs && !SCR.here.tabs.all().some((x) => x.wc === wc) && (screenOf(wc) || SCR.here) !== SCR.here) return; // a device's: its keyboard is there
   const t = tabs && tabs.all().find((x) => x.wc === wc);
+  if (t && t.opening && lastFocus && lastFocus !== wc && !lastFocus.isDestroyed()) { lastFocus.focus(); return; } // (its first load took it: tabs.js)
   const agents = t && Date.now() - (t.touched || 0) < 2500;
-  if (!t || t.away || tabs.active === t || (paneNow() === t && !agents)) { lastFocus = wc; return; }
+  if (!t || t.away || tabs.active === t || (paneNow() === t && !agents)) { lastFocus = wc; if (t || (floatView && wc === floatView.webContents)) lastPage = wc; return; }
   const a = tabs.active, w = lastFocus && !lastFocus.isDestroyed() && lastFocus !== wc ? lastFocus : a && a.wc;
   if (w && !w.isDestroyed()) w.focus();
 }));
@@ -2771,6 +2819,7 @@ function answer(id, choice, values) {
   // Answered on another screen: it says so there for a moment.
   const by = !e.of && choice !== null && choice !== undefined ? SCR.asked() : null;
   SCR.each((s) => sendNote('prompt-done', by && s !== by ? { id, by: macOf(by) } : id), e.of && [e.of]);
+  SCR.each(() => { if (noteBox.was) noteBox.was.done = Date.now(); });
   try { e.onAnswer(choice, values); } catch (err) { console.error(err); }
 }
 /* An app's cards: in its page while that page is on show (the note view placed over it), waiting
@@ -3740,7 +3789,7 @@ function makeMail() {
       if (T0) { t.signFor = T0; showTab(t, T0); }
       const show = () => { if (gone()) return; if (T0) { openTask(T0); showTab(t, T0); } else tabs.select(t.id); };
       return { tab: t, url: () => (gone() ? null : t.wc.getURL()), loading: () => gone() || t.wc.isLoadingMainFrame(), show,
-        close: () => { if (gone()) return; const on = tabs.active === t; tabs.close(t.id); if (on && from && !from.wc.isDestroyed()) tabs.select(from.id); } };
+        close: () => { if (gone()) return; const on = tabs.active === t; along(t, () => { tabs.close(t.id); if (on && from && !from.wc.isDestroyed()) tabs.select(from.id); }); } };
     },
     ...(fake ? { google: fake, chrome: { siteOf: CHROME.siteOf, pick: async () => (fake.none ? null : { name: 'Chrome' }), mark: async () => { try { return fs.readFileSync(fake.jar, 'utf8'); } catch (e) { return ''; } }, copy: async (b, site, ses) => { await ses.cookies.set({ url: 'https://accounts.google.com', domain: '.google.com', name: 'SID', value: 'pretend', secure: true }); return { copied: 1 }; }, open: async () => {} } } : {}),
   });
@@ -5252,7 +5301,7 @@ async function productOpen(id, vid) {
   if (!r.url) return true;
   const was = tabs.all().find((t) => (t.wc.getURL() || t.wanted) === r.url), t = openPage(r.url, { src: `project:${id}` }), l = products().live.get(vid);
   if (l && t) l.tab = t.id;
-  if (was && r.fresh) t.wc.reload();
+  if (was && r.fresh) { t.wc.reload(); keysHere(t); }
   return true;
 }
 // One on the list, opened by an agent where nobody looks, and used: pyl products play.
@@ -10531,15 +10580,15 @@ async function comeForward(S, c, site, taskId, off) {
     const busy = !on.wc.isLoading() && await on.wc.executeJavaScript('atIt()').catch(() => false);
     if (busy) free = 0; else if (waited && !free) free = Date.now();
     if (!busy && (!waited || Date.now() - free >= 1000)) {
-      if (S.run(() => tabs.active) === on && !off()) S.run(() => { openTask(taskId); if (c.kind === 'ssh') keysToTerm(S, c, taskId); });
+      if (S.run(() => tabs.active) === on && !off()) S.run(() => { if (c.kind === 'ssh') keysToTerm(S, c, taskId, on); along(on, () => openTask(taskId)); });
       return;
     }
     await new Promise((r) => setTimeout(r, 250));
   }
 }
 // The terminal that came with their own "+" asks for a password: the keyboard goes to it, or what they type would land in
-// the message box, for the agent to read. Not once they've begun to write there, or gone elsewhere.
-async function keysToTerm(S, c, taskId) {
+// the message box, for the agent to read. Not once they've begun to write there, or gone elsewhere (from: where they were).
+async function keysToTerm(S, c, taskId, from) {
   const url = `browser://term/?id=${encodeURIComponent(c.id)}`;
   for (let i = 0; i < 40; i++) {
     await new Promise((r) => setTimeout(r, 100));
@@ -10547,7 +10596,7 @@ async function keysToTerm(S, c, taskId) {
     if (!at.on || at.on.wc.isDestroyed() || !isTask(at.on) || param(at.on, 'id') !== taskId) { if (i > 10) return; continue; }
     if (!at.x || at.x.wc.isDestroyed() || at.x.wc.getURL() !== url || at.x.wc.isLoading()) continue;
     const wrote = await at.on.wc.executeJavaScript("(document.getElementById('replyText') || {}).value || ''").catch(() => '');
-    if (!wrote && !at.x.wc.isDestroyed()) at.x.wc.focus();
+    if (!wrote && !at.x.wc.isDestroyed()) S.run(() => along(lastFocus === from.wc ? from : at.on, () => { if (!hush) { keysTo = at.on.id; toKeys(at.x); } }));
     return;
   }
 }
@@ -10905,6 +10954,7 @@ async function pageCommand(t, cmd, arg) {
       if (!p || p.id !== a.tab) return false;
       if (a.what === 'back') p.step(-1);
       if (a.what === 'reload') { if (p.wc.isLoading()) p.wc.stop(); else p.wc.reload(); }
+      keysHere(p);
       return true;
     }
     case 'pane-open': { const p = tabs.get(String(a)), s = !p && usedThere() && SCR.here.tabs.get(String(a)); if (p) tabs.select(p.id); else if (s) showWeb(s); return true; }
@@ -11643,13 +11693,18 @@ async function confirmOwner(reason) {
 /* ---------- The window's own layer, and the note ---------- */
 async function noteCommand(cmd, arg) {
   switch (cmd) {
-    case 'note-layout':
-      noteBox = { visible: !!(arg && arg.visible), height: Math.max(0, Number(arg && arg.height) || 0), mode: arg && ['toast', 'corner', 'line'].includes(arg.mode) ? arg.mode : 'modal' };
+    case 'note-layout': {
+      const asked = noteBox.visible && noteBox.mode === 'modal' && note && !note.webContents.isDestroyed() && note.webContents.isFocused();
+      const from = { tab: (tabs && tabs.active || {}).id, wc: null, done: Infinity, ...(noteBox.visible && noteBox.mode === 'modal' && noteBox.was) };
+      if (lastFocus && !(note && lastFocus === note.webContents)) from.wc = lastFocus;
+      noteBox = { was: from, visible: !!(arg && arg.visible), height: Math.max(0, Number(arg && arg.height) || 0), mode: arg && ['toast', 'corner', 'line'].includes(arg.mode) ? arg.mode : 'modal' };
       placeNote();
       stack();
       // A popup takes the keys (its numbers, return, esc) while it's up.
       if (noteBox.visible && noteBox.mode === 'modal' && note && !note.webContents.isDestroyed()) note.webContents.focus();
+      else if (asked) keysBack(from);
       return true;
+    }
     case 'prompt-answer': answer(arg && arg.id, arg && arg.choice, arg && arg.values); return true;
     case 'prefs': return prefs();
     default: return null;
@@ -11885,10 +11940,10 @@ async function command(cmd, arg) {
     case 'voice-stop': return !voicePhone && voiceAt === SCR.now() ? voice.stop() : true;
     // How long each part of a start took, from the click (ui/voice.js): for pyl pylon log.
     case 'voice-times': { const m = arg || {}; trace('voice', `start: microphone ${m.mic} ms, call answered ${m.answer} ms, sound through ${m.connected} ms, listening ${m.ready} ms`); return true; }
-    case 'navigate': if (!String(arg || '').trim()) return false; if (t && kindOf(t) === 'web') { goneTo(t); t.go(normalize(arg)); t.wc.focus(); } else tabs.open(normalize(arg)); return true;
-    case 'back': if (t) t.step(-1); return true;
-    case 'forward': if (t) t.step(1); return true;
-    case 'reload': if (t) { if (t.wc.isLoading()) t.wc.stop(); else t.wc.reload(); } return true;
+    case 'navigate': if (!String(arg || '').trim()) return false; if (t && kindOf(t) === 'web') { goneTo(t); t.go(normalize(arg)); keysHere(t); } else tabs.open(normalize(arg)); return true;
+    case 'back': if (t && t.step(-1)) keysHere(t); return true;
+    case 'forward': if (t && t.step(1)) keysHere(t); return true;
+    case 'reload': if (t) { if (t.wc.isLoading()) t.wc.stop(); else { t.wc.reload(); keysHere(t); } } return true;
     case 'strip-plus': newTab(); return true;
     case 'show-src': showSource(String(arg)); return true;
     // Several connections into (or out of) workspaces at once, from the sidebar. One is never left in none.
@@ -11941,7 +11996,7 @@ async function command(cmd, arg) {
     case 'shelf-drop': { const w = workspaces.get(String((arg || {}).ws || '')), l = ((arg || {}).paths || []).map(String).filter(Boolean); if (!w || !l.length) return 0; return bundle(w.id).files.add(l, { by: 'You' }).items.length; }
     case 'row-task-delete': return deleteTask(String(arg));
     // A field in the left panel (a name being typed): the keys come here, then go back to the page.
-    case 'side-keys': if (arg === false) { if (tabs.active) giveKeys(tabs.active); } else { keysTo = ''; ui.webContents.focus(); } return true;
+    case 'side-keys': if (arg === false) along({ wc: ui.webContents, wcId: ui.webContents.id, byAgent: () => false }, () => giveKeys(tabs.active)); else { keysTo = 'side'; ui.webContents.focus(); } return true;
     case 'agent-new': {
       const r = agentMake(arg || {});
       // Made from a comment's picker: it's the one that page's comments go to, with the page beside it.
@@ -11975,10 +12030,10 @@ async function command(cmd, arg) {
     }
     case 'overlay': {
       const on = arg && typeof arg === 'object' ? !!arg.on : !!arg;
+      if (on && !overlay) overFrom = { wc: lastPage, tab: (tabs.active || {}).id };
       overlay = on; stack();
       if (on && arg && arg.keys) ui.webContents.focus(); // a dialog over the window: typing goes in it
-      if (!on && tabs.active && !(arg && arg.keep)) tabs.active.wc.focus();
-      else if (!on) giveKeys(tabs.active);
+      if (!on && arg && arg.keep) giveKeys(tabs.active); else if (!on) dialogShut();
       return true;
     }
     case 'conn-add': return connAdd(arg || {});
@@ -12511,18 +12566,20 @@ function makeDevices() {
       // A device's window opened (or came back): the screen it had, or a new one, at home in this Mac's workspace.
       sit: (seat, again) => {
         const s = seat.screen;
-        if (!s) { seat.screen = new SCR.Screen(seat.id, seat); seat.screen.ws = workspaces.current; SCR.others.set(seat.id, seat.screen); openScreen(seat.screen); watchDesign(); return; }
+        const first = (fn) => { keysFrom = -1; try { fn(); } finally { keysFrom = 0; } }; // (where it was there, if it was in one, stays)
+        if (!s) { seat.screen = new SCR.Screen(seat.id, seat); seat.screen.ws = workspaces.current; SCR.others.set(seat.id, seat.screen); first(() => openScreen(seat.screen)); watchDesign(); return; }
         s.run(() => {
           // Its pages load anew there: nothing is open over them, and the cards say themselves when they're to show.
           if (!again) { overlay = false; keysTo = ''; noteBox = Object.assign({}, noteBox, { visible: false }); vbarBox = { visible: false, w: 0, h: 0 }; }
           layout(); stack();
+          first(() => giveKeys(tabs.active));
         });
         pushState();
       },
       gone: (seat) => { const s = seat.screen; SCR.others.delete(seat.id); closeScreen(s); watchDesign(); },
       fresh: (wc) => { if (note && wc === note.webContents) notesAgain(); else pushState(); },
       touched: () => { touchedAt = Date.now(); touched(); },
-      focused: (on) => { if (on) { giveKeys(tabs.active); seenTask(); shelfStale('', 'shown'); } },
+      focused: (on) => { if (on) { if (keysTo !== 'side') giveKeys(tabs.active); seenTask(); shelfStale('', 'shown'); } },
       open: (url, wc) => { const t = tabs.all().find((x) => x.wc === wc); if (/^(https?|browser|app):/.test(url)) tabs.open(url, t ? { after: t, opener: t } : {}); },
       say: (text) => toast(text), report: (name) => pylonReport(name), remote: (name, argv) => pylonRemote(name, argv),
       // Back, on the page that stands for a website: the panel closes; a tab of its own closes.
@@ -12649,7 +12706,11 @@ function windowIn(S) {
       t.paneOf = root.id;
       return true;
     },
-    onPlaced: (t) => { reveal(t); pushState(); },
+    // (From a click of theirs in that page, the keyboard goes along; and back again when it closes, below.)
+    onPlaced: (t) => { const o = tabs.get(t.openedBy), along = o && lastFocus === o.wc && !o.byAgent(); reveal(t); pushState(); if (along) keysHere(t); },
+    // A page that crashed loads again, and Chromium gives it the keyboard for that: back to where it was.
+    onBack: (t) => { const was = lastFocus; return () => { if (was === t.wc) keysHere(t); else if (lastFocus === t.wc && was && !was.isDestroyed()) was.focus(); }; },
+    along: (t, fn) => along(t, fn),
     onEmpty: () => openHome(),
     // One of those closed (a sign-in popup closes itself when it's done): back to its page.
     onAway: (t) => { const w = awayWins.get(t.id); if (w && !w.isVisible()) w.showInactive(); },
@@ -12660,10 +12721,10 @@ function windowIn(S) {
       else { const h = t.site && SCR.here.tabs.get(t.site); if (h && h.forTab === t.id && !h.agentTab) SCR.here.run(() => tabs.close(h.id)); }
       setImmediate(syncCards);
       if (!pane || pane.tab !== t.id || !t.paneOf || !tabs.get(t.paneOf)) return;
-      const a = tabs.get(pane.owner);
+      const a = tabs.get(pane.owner), back = lastFocus === t.wc;
       pane.tab = t.paneOf;
       if (a && !a.wc.isDestroyed()) a.wc.send('page:pane', { tab: t.paneOf });
-      setImmediate(() => { placePane(); stack(); });
+      setImmediate(() => { placePane(); stack(); if (back) keysHere(paneNow()); });
     },
     radius: RADIUS,
     home: HOME,
@@ -13355,7 +13416,7 @@ async function start() {
   connectedNotice();
   for (const u of linksEarly.splice(0)) linkOpened(u);
   win.on('resize', layout);
-  win.on('focus', () => { giveKeys(tabs && tabs.active); shelfStale('', 'shown'); /* one may have been deleted in Finder */ checkPath().catch(() => {}); if (Date.now() - setupAt > 60000) checkSetup(); checkTools(); seenTask(); });
+  win.on('focus', () => { if (keysTo !== 'side') giveKeys(tabs && tabs.active); /* (a name being typed in the side panel) */ shelfStale('', 'shown'); /* one may have been deleted in Finder */ checkPath().catch(() => {}); if (Date.now() - setupAt > 60000) checkSetup(); checkTools(); seenTask(); });
   // What blocks agents shows as a number on the gear (settingsNeeds): nothing opens by itself.
   setTimeout(() => checkSetup(), 3000);
   checkPath().catch(() => {});

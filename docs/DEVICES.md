@@ -35,6 +35,12 @@ Worth knowing when you change something:
   answered (`answered`). Send the card's id with an answer (`q`), so a late click does nothing.
 - A website's tab is always the home's (`ensureWebTab`, `SCR.here.tabs`), also when a device's click is what asks:
   `tabs.get(id)` finds nothing there. A device's own tab of one stands for it (`farSite(tab)`).
+- No view takes the keyboard there by loading (`focusOnNavigation: false`): it goes where the home says (`giveKeys`, `keysHere`, `toKeys`
+  → `hand` in there.js), to a view not made yet once it is. A website's is its picture's.
+  Only the device knows where the keyboard is (`at`): with `from`, it's given only if it was in that view. With `back` (a dialog closed), to
+  the page it was in before Pylon's own layer took it. A home older than
+  this names the page under a website that's a tab: a click first, as it's opened or come back to, in a window it opens, and
+  when that closes.
 - A new native menu, file window, clipboard or Finder call works through home.js's `patch()`. A
   notification is made with `tellAway`: it goes to the device used last, if that's after this Mac was; with nobody
   at this Mac, to all of them; else here.

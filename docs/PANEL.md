@@ -32,6 +32,11 @@ page (ui/pages/task.js, paneFit to handsDown) draws.
 - Earlier: all else the conversation used, and tabs that were closed. A list in the panel (a website lies over the
   page, so a menu would be behind it). What the user opened (`task.panel.mine`) stays known there, also when no command names it. No page is opened for it until it's clicked.
 - Under 720px it covers the conversation, and never opens by itself.
+- The keyboard: no page takes it by loading, here or as a tab (`KEYS_STAY`, src/tabs.js). What the user does gives it: a tab
+  they show (`giveKeys`), Back, Reload, an address, a window their click opened and its page when that closes
+  (`keysHere`). Something new that sends a page somewhere for the user calls `keysHere(t)`; for an agent, nothing.
+  What comes by itself (a window that opened or closed, a sign-in that's done) goes through `along(page, fn)`: the keyboard
+  only goes along if it was in that page. In doubt nobody gets it: a click is better than half a password elsewhere.
 
 ## The bar
 
