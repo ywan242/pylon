@@ -8,7 +8,7 @@
 //
 // o: { mount (where its element goes), area() (the screen rect it may draw in), hit(x, y) → { anchor,
 //   rect, label, board, boardTitle } | null (or a promise of it), drag(x0, y0, x1, y1) → the same, or null where areas
-//   aren't a thing, rect(item) → the part's screen rect now, or null, call(op, args), bar({ on, label,
+//   aren't a thing, rect(item) → the part's screen rect now (bare: its words only on pointing), or null, call(op, args), bar({ on, label,
 //   key }), pans (the page under it takes the scroll wheel itself), wheel(e) (it's scrolled elsewhere),
 //   apart (its marks aren't in the page's picture), write(draft) (a draft is written on elsewhere) }
 // What a part is called: “Buy now button”, “Text “Free delivery””, an image.
@@ -135,7 +135,8 @@ function pylonComments(o) {
     const used = new Map(), first = new Map();
     for (const T of things.values()) {
       const r = o.rect(T.it), off = !r;
-      for (const e of [T.pin, T.part, T.said]) if (e && e.hidden !== off) e.hidden = off;
+      for (const e of [T.pin, T.part]) if (e && e.hidden !== off) e.hidden = off;
+      if (T.said) { const no = off || !!r.bare; if (T.said.hidden !== no) { T.said.hidden = no; if (T.pin) T.pin.title = no ? T.it.text : ''; } }
       T.at = r;
       if (off) continue;
       const x = r.x - A.left, y = r.y - A.top;

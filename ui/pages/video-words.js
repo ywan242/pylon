@@ -80,8 +80,10 @@ function place(g, P, k) {
 // The part of the picture some words take, for a comment on them: [x, y, w, h] as shares.
 export function wordsBox(g, P, k) {
   g.save();
-  const [x, y, w, h] = place(g, P, k).box, [W, H] = P.size;
+  let { box: [x, y, w, h], L, size } = place(g, P, k);
+  const [W, H] = P.size;
   g.restore();
+  if (!L.tile) { const a = size * 0.12; x -= a; y -= a; w += a * 2; h += a + size * 0.28; } // (what hangs under the line too)
   return [x / W, y / H, w / W, h / H];
 }
 

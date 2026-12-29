@@ -319,7 +319,7 @@ function rect(it) {
   const t = Number(it.board) || 0, a = it.anchor || {};
   if (a.w && !player.playing && Math.abs(player.t - t) < 0.06) { const p = picRect(); return { x: p.x + a.x * p.k, y: p.y + a.y * p.k, w: a.w * p.k, h: a.h * p.k }; }
   const r = $('strip').getBoundingClientRect();
-  return r.height ? { x: xAt(Math.min(t, S.P.length)) + 4, y: r.top + 20, w: 0, h: 0 } : null;
+  return r.height ? { x: xAt(Math.min(t, S.P.length)) + 4, y: r.top + 20, w: 0, h: 0, bare: true } : null;
 }
 const C = pylonComments({
   mount: () => document.body,

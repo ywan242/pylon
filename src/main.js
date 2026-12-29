@@ -9641,7 +9641,7 @@ async function commentCommand(t, a, on) {
     if (!a.id && id) { try { thumb = commentThumb(path.join(C.picDir, id + '.png')); } catch (e) { /* without one */ } }
     const board = P.kind === 'design' ? P.B.designs.boardOf(P.item, String(a.board || '')) : null;
     if (P.kind === 'design' && !a.id && !board) throw new Error('That artboard isn’t there any more.');
-    const x = C.draft(P.key, { id: String(a.id || ''), text: a.text, board: board ? board.id : '', boardTitle: board ? board.title : '', anchor: a.anchor, label: a.label, pic: id, thumb });
+    const x = C.draft(P.key, { id: String(a.id || ''), text: a.text, board: board ? board.id : P.kind === 'video' ? a.board : '', boardTitle: board ? board.title : P.kind === 'video' ? a.boardTitle : '', anchor: a.anchor, label: a.label, pic: id, thumb });
     return x ? { id: x.id, n: x.n } : null;
   }
   if (op === 'to') {

@@ -33,6 +33,7 @@
 .said { width: 320px; flex: none; border-left: 1px solid var(--line); padding: 12px 8px; overflow-y: auto; }
 .said[hidden] { display: none; }
 .sl, .vl { display: flex; gap: 12px; width: 100%; padding: 5px 12px; border-radius: 6px; line-height: 20px; }
+.vl { text-align: left; }
 .sl i { flex: none; min-width: 30px; font-style: normal; font-size: var(--t-sm); color: var(--text-faint); }
 .sl:not(.cut):hover, .vl:hover { background: var(--hover); }
 .sl.on, .vl.on { background: var(--pressed); }
