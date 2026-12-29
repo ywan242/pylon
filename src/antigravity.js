@@ -17,6 +17,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const seatbelt = require('./seatbelt');
+const LEAN = require('./lean');
 const { loginEnv, cleanEnv, sh, explain } = require('./claude');
 
 const SETTINGS = process.env.AGY_SETTINGS || path.join(os.homedir(), '.gemini', 'antigravity-cli', 'settings.json');
@@ -62,6 +63,19 @@ function modelsFrom(text) {
     if (m && /\d|gemini|claude|gpt/.test(m[1]) && !out.some((x) => x.id === m[1])) out.push({ id: m[1], name: (m[2] || m[1]).trim() });
   }
   return out;
+}
+
+// In a test copy with no model picked: Hydrogen at low effort, half the price of agy's own default, Neon (as crowd.js's
+// modelOf for Claude, liveModel for Codex). '' when agy doesn't offer it, or anywhere else.
+let cheap = null;
+async function testModel(c) {
+  if (process.env.PYLON_TEST_COPY !== '1') return '';
+  if (cheap === null) {
+    const r = await sh(c.path, ['models'], { env: c.env, cwd: os.homedir(), timeout: 20000 });
+    if (r.code !== 0) return '';
+    cheap = (modelsFrom(r.stdout).find((m) => /hydrogen-low$/.test(m.id)) || { id: '' }).id;
+  }
+  return cheap;
 }
 
 // agy's settings: the one rule that lets it run pyl, added if it isn't there.
@@ -121,14 +135,16 @@ class AntigravityRunner extends Base {
     if (own && c.alone) args.push('--no-server');
     if (own) args.push('--settings', JSON.stringify({ toolPermission: 'always-proceed', allowNonWorkspaceAccess: true, enableTerminalSandbox: false,
       permissions: { allow: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)'], deny: ['command(ssh)', 'command(scp)', 'command(sftp)', 'command(security)'] } }));
-    if (o.model) args.push('--model', o.model);
+    const model = o.model || await testModel(c);
+    if (model) args.push('--model', model);
     if (o.effort) args.push('--effort', o.effort);
     if (this.conversationId) args.push('--conversation', this.conversationId);
     // The task's folder first: agy runs its commands in a workspace folder, not where it started.
     for (const d of this.pyl ? [this.cwd].concat(this.pyl.writable || []) : []) args.push('--add-dir', d);
 
     const started = Date.now();
-    const env = this.pyl ? Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
+    const env = this.pyl ? Object.assign({}, c.env, { AGY_CLI_AUTO_COMPACT_OVERRIDE: String(LEAN.other.at) }, this.pyl.env, { // (shortened there: src/lean.js)
+      PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
     const [cmd, argv] = own ? seatbelt.wrap(c.path, args, this.pyl) : [c.path, args];
     if (this.halted()) return;
     const proc = startAgent('antigravity', c.path, cmd, argv, { cwd: this.cwd, env, stdio: ['ignore', 'pipe', 'pipe'] }, this.start.bind(this));

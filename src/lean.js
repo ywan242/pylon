@@ -5,7 +5,10 @@
 //
 // Not here: a lower bashOutputMaxChars. At 10,000 agents ran twice the commands for the same answers, and used more.
 //
-// Claude Code's own settings do it (tried with 2.1.358). Codex and Antigravity keep theirs small by themselves.
+// Claude Code's own settings do it (tried with 2.1.358). Codex and Antigravity begin small by themselves (15,000 to 17,000
+// tokens, 5,000 of them Pylon's), but were shortened late: Codex at 90% of its model's window (232,000, on Sol 427,000),
+// Antigravity at 512,000. They are now at the size Claude Code does it at: other.at, their own count of tokens.
+const other = { at: 165000 };
 
 // Tools no agent used. ScheduleWakeup can't work here (nothing runs on between turns: Pylon's hooks do that), and what
 // ReportFindings gives, Pylon doesn't show. They come with the user's asking for a workflow or a skill, and when the
@@ -33,4 +36,4 @@ const claude = (t) => ({
   deny: t && t.allTools ? [] : RARE,
 });
 
-module.exports = { claude, asks, RARE, PUT_AWAY };
+module.exports = { other, claude, asks, RARE, PUT_AWAY };

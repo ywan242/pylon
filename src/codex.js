@@ -7,6 +7,7 @@ const { startAgent } = require('./crowd');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const seatbelt = require('./seatbelt');
+const LEAN = require('./lean');
 const os = require('os');
 const path = require('path');
 const { loginEnv, cleanEnv, sh, explain, SYSTEM } = require('./claude');
@@ -141,6 +142,7 @@ class CodexRunner extends Base {
     const args = ['exec', '--json', '--skip-git-repo-check', '--sandbox', own ? 'danger-full-access' : this.pyl ? 'workspace-write' : 'read-only', '-C', this.cwd];
     for (const x of pylConf || conf) args.push('-c', x);
     if (this.pyl) args.push(...await hookArgs(c));
+    if (this.pyl) args.push('-c', `model_auto_compact_token_limit=${LEAN.other.at}`); // (shortened there: src/lean.js)
     const model = o.model || await liveModel(c);
     if (model) args.push('-m', model);
     if (o.effort) args.push('-c', `model_reasoning_effort="${o.effort}"`);
