@@ -269,6 +269,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'f') full();
   else if (k === 'm') { player.mute(!player.quiet); keys(player.playing); }
   else if (k === 'c' || k === 'C') act('comment');
+  else if (k === 'Escape' && document.fullscreenElement) document.exitFullscreen();
   else if (k === 'Escape' && S.vers) closeVersions();
   else return;
   e.preventDefault();
