@@ -322,7 +322,7 @@ class Runner extends Base {
       for (const c of ev.message.content || []) {
         if (c.type === 'text' && c.text.trim()) this.emit('item', { kind: 'text', text: c.text, parent });
         else if (c.type === 'tool_use' && PLAN_TOOLS.has(c.name)) { if (!parent) this.planOp(c); }
-        else if (c.type === 'tool_use') { if (/^(TaskStop|KillShell|KillBash)$/.test(c.name)) this.tookBack = Date.now(); if (!parent && /^(Bash|Task|Agent)$/.test(c.name)) this.fg.set(c.id, false); if (c.name === 'Bash' && c.input) this.cmds.set(c.id, { cmd: String(c.input.command || ''), desc: String(c.input.description || '').slice(0, 140) }); this.emit('item', { kind: 'tool', id: c.id, parent, name: String(c.name).replace(/^mcp__browser__/, ''), input: c.input || {}, command: c.name === 'Bash' && c.input ? String(c.input.command || '') : '' }); }
+        else if (c.type === 'tool_use') { if (/^(TaskStop|KillShell|KillBash)$/.test(c.name)) this.tookBack = Date.now(); if (!parent && /^(Bash|Task|Agent)$/.test(c.name)) this.fg.set(c.id, false); if (/^(Bash|Task|Agent)$/.test(c.name) && c.input) this.cmds.set(c.id, { cmd: c.name === 'Bash' ? String(c.input.command || '') : '', desc: c.name === 'Bash' ? String(c.input.description || '').slice(0, 140) : '', at: this.at || Date.now() }); this.emit('item', { kind: 'tool', id: c.id, parent, name: String(c.name).replace(/^mcp__browser__/, ''), input: c.input || {}, command: c.name === 'Bash' && c.input ? String(c.input.command || '') : '' }); }
       }
     } else if (ev.type === 'user' && ev.isReplay && this.told && ev.message && ev.message.content === this.told) {
       this.told = ''; this.emit('item', { kind: 'got' });
@@ -370,12 +370,13 @@ class Runner extends Base {
   }
   bgAdd(id, x) { this.bgOf.set(id, Object.assign(this.bgOf.get(id) || {}, x)); }
   // What it left running in the background: { over: its turn is over, stops: a message stops them (queueNow),
-  // list: [{ id, tool: the call that started it, helper, cmd, desc, since, file: what it prints }] }, or null.
+  // failed: that turn ended in error, list: [{ id, tool: the call that started it, helper, cmd, desc, since,
+  // begun: when that call was made, file: what it prints }] }, or null.
   get left() {
     if (!this.proc || !this.bg.length) return null;
-    return { over: !!this.ended, stops: this.idle && !this.hears, list: this.bg.map((x) => {
+    return { over: !!this.ended, failed: !!(this.ended && this.ended.isError), stops: this.idle && !this.hears, list: this.bg.map((x) => {
       const b = this.bgOf.get(x.task_id) || {}, c = this.cmds.get(b.tool) || {};
-      return { id: String(x.task_id), tool: b.tool || '', helper: x.task_type !== 'local_bash', cmd: c.cmd || '', desc: c.desc || String(x.description || '').slice(0, 140), since: x.start_time || 0, file: b.file || '' };
+      return { id: String(x.task_id), tool: b.tool || '', helper: x.task_type !== 'local_bash', cmd: c.cmd || '', desc: c.desc || String(x.description || '').slice(0, 140), since: x.start_time || 0, begun: c.at || x.start_time || 0, file: b.file || '' };
     }) };
   }
   // Told ('left') when that changes.

@@ -50,6 +50,10 @@ tile being made, the app's ring, the Look page's line. Nobody responsible: the s
 the words in it, to choose who gets it (`C.ask` in comment.js). A tile being made ends with its
 message: made, or saying why not (`tileEnd`).
 
+A message ends with the turn it was in, also while the agent still has a command running in the
+background from before (a training: hours). One begun since the message came may be for it: then it
+ends with that (`turnEnd`).
+
 Until 2026-12-29 these, and changes on a design, had a task each. Their cards still show in the
 conversation, with Undo; a reply on one goes to the agent responsible, with what was said (`oldReply`).
 

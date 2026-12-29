@@ -8092,7 +8092,7 @@ function subReport(t) {
 // its page ("Drawing an artboard · 14 KB"), and an artboard it's writing, drawn on its design as
 // it comes. The page gets 'tasklive' events; a design's page 'designlive'.
 // What its agent left running in the background (src/claude.js, left), for its page and a phone: not where its output is.
-const leftOf = (id) => { const l = (taskRunners.get(id) || {}).left; return l ? { over: l.over, stops: l.stops, list: l.list.map(({ file, ...x }) => x) } : null; };
+const leftOf = (id) => { const l = (taskRunners.get(id) || {}).left; return l ? { over: l.over, stops: l.stops, list: l.list.map(({ file, begun, ...x }) => x) } : null; };
 // What one of those printed, the end of it. Claude Code keeps it in a file of its own among its temporary ones, where
 // the agent may write too: only that very file is read, never what a link there leads to.
 const LEFT_MAX = 128 * 1024;
@@ -8224,7 +8224,7 @@ let comesBack = false; // Pylon closes to open again (an update): the agents at 
 const calling = new Set(); // the calls of agents' scripts at work
 let goesAway = false; // and takes no new command of theirs any more
 function wireTask(id, r) {
-  r.on('left', () => sendPages('tasklive', { id, live: taskLive.get(id) || null, left: leftOf(id) }));
+  r.on('left', () => { sendPages('tasklive', { id, live: taskLive.get(id) || null, left: leftOf(id) }); if (!quitting) syncComments(); });
   r.on('idle', () => queueNow(id));
   const pending = new Map(); // tool use id → step index
   let gone = false;
@@ -8632,12 +8632,16 @@ async function agentAsk(wc, sp, cmd, a) {
   if (askTo(P)) return go(text);
   if (!tab) throw new Error(`No agent works on ${A.name}. Open it and choose one with Comment.`);
   return new Promise((resolve, reject) => {
-    const ask = { text, send: (words) => go(words).then(resolve), stop: () => reject(new Error('Not sent: no agent was chosen.')) };
+    // Closed while it's on its way (its picture takes a moment): it's sent all the same, and the app hears that.
+    let going = false, shut = false;
+    const ask = { text, send: async (words) => { going = true; try { resolve(await go(words)); } catch (e) { going = false; if (shut) reject(e); throw e; } },
+      stop: () => { shut = true; if (!going) reject(new Error('Not sent: no agent was chosen.')); } };
     if (commentOver.has(tab.id) || !commentWrite(tab, '', ask)) reject(new Error('Choose an agent first, with Comment.'));
   });
 }
 // Sonnet, not Haiku: in tests Haiku stopped early and judged results poorly, and Sonnet, taking
-// fewer steps, finished sooner (16–30 s a search).
+// fewer steps, finished sooner. (An app's quick asks ran on it too, 16–30 s a search, until they went to
+// the agent responsible, which works on its own model.)
 const FAST_MODEL = { claude: { model: 'sonnet', effort: 'low' } };
 function askOf(id) { for (const w of workspaces.list()) { let B; try { B = bundle(w.id); } catch (e) { continue; } const x = B.appAsks.get(id); if (x) return { S: B.appAsks, x, ws: B.id }; } return null; }
 // The changes asked on an app's page before they were messages, shown in a task as a design's are.
@@ -9742,18 +9746,26 @@ function syncComments() {
       if ((t.queue || []).some(has)) { if (b.state !== 'waiting') B.comments.edit(b.id, (x) => { x.state = 'waiting'; }); continue; }
       // In neither: between its queue and its turn, or gone (taken out of the queue).
       if (!t.steps.some(has)) {
-        if (!commentLost.has(b.id)) commentLost.set(b.id, Date.now());
+        if (!commentLost.has(b.id)) { commentLost.set(b.id, Date.now()); setTimeout(syncComments, 60500); } // (also when nothing else goes on)
         if (Date.now() - commentLost.get(b.id) > 60000) gone('It wasn’t sent.');
         continue;
       }
       commentLost.delete(b.id);
-      if (t.status === 'running' || t.status === 'needs') {
+      const end = t.status === 'running' && turnEnd(t, t.steps.find(has).at);
+      if (end) { if (b.state === 'waiting') commentStart(B, b); commentEnd(B, b, Object.assign({}, t, { status: end })); } else if (t.status === 'running' || t.status === 'needs') {
         const st = t.status === 'needs' ? 'needs' : 'working';
         if (b.state === 'waiting') commentStart(B, b);
         if (b.state !== st) B.comments.edit(b.id, (x) => { x.state = st; });
       } else if (!t.interrupted && t.status !== 'waits') commentEnd(B, b, t); // (waits: its AI has trouble, and the turn goes on after)
     }
   }
+}
+// Its agent has answered, and only commands or helpers of its own still run in the background (a training, a
+// watch: hours): 'done' or 'failed', though the task still says running. Not when one of them was begun since the
+// message came (at): it may be for that, and the agent goes on with it after. (aiHit: its AI has trouble, and the turn goes on after.)
+function turnEnd(t, at) {
+  const r = taskRunners.get(t.id) || {}, l = r.left;
+  return l && l.over && !r.aiHit && !l.list.some((x) => x.begun >= at) ? (l.failed ? 'failed' : 'done') : '';
 }
 // What's there before the work, for Undo. An app's files: only the first message of a turn keeps them.
 function commentStart(B, b) {
