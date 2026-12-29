@@ -10133,8 +10133,24 @@ function setUp(c, more, { ws, from } = {}) {
   if (from && from.assistant) conns.updateTask(from.id, { gave: AS.giveTo(task.id, from.reach || wsOfTask(from), from.gave) }); // (as agentNewTask)
   settingUp.begin(c, task.id);
   runTask(task, from ? messageFor(fromOf(from), task.prompt) : task.prompt, true);
+  if (c.kind === 'web' && !more) signInAtOnce(c, task, !from);
   pushState();
   return task;
+}
+// Its sign-in page at once. Still on the page of the connection they just added: the conversation comes, with the
+// sign-in beside it. door: also from its front page (added by the user: a website is added to be signed in to; one an
+// agent asked for may need none, and that agent finds out).
+function signInAtOnce(c, task, door) {
+  const ac = new AbortController(), ctx = Object.assign(pylContext({ task: task.id }), { signal: ac.signal, noLook: true });
+  const off = () => { const t = conns.task(task.id); return !t || t.archived || !conns.get(c.id) || calledOff(task.id); };
+  const look = setInterval(() => { if (off()) ac.abort(); }, 1500);
+  const scope = { prompts: new Set(), task: task.id, trigger: '' };
+  SCR.outside(() => cmdScope.run(scope, () => pylon.signInFirst(c, ctx, { door, there: () => {
+    if (off()) return false; // (Stop pressed since the last look: nothing comes forward)
+    const on = tabs.active;
+    if (door && on && kindOf(on) === 'connection' && param(on, 'id') === c.id) cmdScope.exit(() => SCR.here.run(() => openTask(task.id))); // (not an agent's doing, which leaves the screen as it is: their own “+” leads here)
+    return true;
+  } }))).catch((e) => trace('sign-in ' + c.id, 'not at once', e.message)).finally(() => clearInterval(look));
 }
 // "Ask for more" on a connection's page: the conversation that set it up goes on, back from the
 // archive; without one, a new setup.

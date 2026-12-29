@@ -8,6 +8,9 @@ their own: `SETUP_SYSTEM` for a connection task (signing in, keys, APIs, pages t
 service: what holds for one goes in its memo, how a command works in `pyl help`. The connection keeps who is at it and how
 far it is (`c.setup`, src/settingup.js), and its page, the Connections list and the left panel show that.
 
+- A website's sign-in page is there a few seconds after "+", before the agent has started (`signInAtOnce`,
+  src/main.js; `signInFirst`, src/pylon.js), also from a front page, by its "Log in" link. The conversation comes up
+  with the page beside it if the user is still on the new connection's page; the agent's first command joins the wait.
 - A connection task signs in and makes a key with full access, nothing more: what's done there (creating,
   deploying, checking a page) stays with the task that asked, and the connection task hands it back.
 - Asked again for the same connection, it's told only what's needed now, not the earlier requests.

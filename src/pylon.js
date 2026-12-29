@@ -1369,6 +1369,28 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     return ok;
   }
 
+  // A connection just added: its sign-in page is there for the user at once, while the agent that sets it up is still
+  // starting (that took 15 to 30 s). door: from its front page to where its “Log in” goes. The agent's first command on
+  // it joins the wait. there(): it's ready for them → false when they stopped it.
+  async function signInFirst(conn, ctx, { door, there }) {
+    const tab = await ensureWebTab(conn);
+    const go = (async () => {
+      if (!sameSite(tab.wc.getURL(), conn.url)) await tab.go(conn.url);
+      await tab.waitLoad(15000);
+      if (tab.wc.isDestroyed() || !(await signedIn(tab))) return;
+      for (let i = 0, to = ''; door && !to && i < 6 && !tab.wc.isDestroyed(); i++) { // (a front page drawn by scripts has it a moment later)
+        to = await SIGNING.doorOf(tab);
+        if (to) { await tab.go(to); await tab.waitLoad(15000); await sleep(600); } else await sleep(500);
+      }
+    })().catch(() => {});
+    const turn = Promise.all([tabTurns.get(conn.id), go]).then(() => {}, () => {});
+    tabTurns.set(conn.id, turn); // the agent's commands come after
+    await go;
+    if (tab.wc.isDestroyed() || (ctx.signal && ctx.signal.aborted) || signInWaits.has(conn.id) || await signedIn(tab)) return false;
+    if (!there()) return false;
+    return waitForSignIn(conn, tab, ctx.who || '', ctx, conn.url);
+  }
+
   // Manual mode (tabs.js): the user drives the connection's tab and Pylon keeps out of the page, for
   // a site that refuses a browser an agent drives (GoDaddy's sign-in). The agent tells them the
   // steps in its answer; its next pyl web command waits until they hand the tab back, or until
@@ -5162,7 +5184,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
 
   // A connection that's gone: one added again by its name starts afresh.
   const forget = (id) => { freshSignIn.delete(id); signInStopped.delete(id); keyWorked.delete(id); };
-  return { near, forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { signInFirst, near, forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

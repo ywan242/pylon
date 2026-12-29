@@ -32,6 +32,15 @@ async function at(tab, home) {
   clearTimeout(timer);
   return says || (home && siteOf(home) !== siteOf(url) ? 'step' : ''); // (another site's page: where they sign in for this one)
 }
+// Where a front page's “Log in” leads: a link, shown. '' when it has none, or a way to sign out.
+const DOOR = String.raw`(() => {
+  const shown = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+  const label = (e) => String(e.innerText || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+  if ([...document.querySelectorAll('a, button, [role=button], [role=menuitem]')].some((e) => /^(sign|log) ?(out|off)$/i.test(label(e) || e.textContent.trim()))) return '';
+  const a = [...document.querySelectorAll('a[href^="http"], a[href^="/"]')].find((e) => shown(e) && /^(sign|log) ?in$/i.test(label(e)));
+  return a ? a.href : '';
+})()`;
+const doorOf = (tab) => Promise.race([tab.evalIsolated(DOOR, 'pylon-signin').catch(() => ''), new Promise((r) => setTimeout(r, 4000, ''))]);
 // Google's page that says no to a browser → 'Google', or ''. (/signin/rejected; an app's sign-in: disallowed_useragent.)
 function refusedBy(url) {
   let u;
@@ -43,4 +52,4 @@ function refusedBy(url) {
   try { why += Buffer.from(why, 'base64').toString('latin1'); } catch (e) { /* as it is */ }
   return /disallowed_useragent/.test(why) ? 'Google' : '';
 }
-module.exports = { at, refusedBy, stepUrl, siteOf, LOOK };
+module.exports = { at, doorOf, refusedBy, stepUrl, siteOf, LOOK };
