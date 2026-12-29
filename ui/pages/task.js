@@ -444,6 +444,7 @@ function buildTask() {
     <div class="left" id="left" data-tips>
       <div class="thead on"><span class="twho" id="twho"></span><span class="tof" id="tof" hidden></span><span class="tlinks" id="tlinks" hidden></span><span class="faces crew-top" id="tfaces" hidden></span><span class="dragfill"></span></div>
       <div class="scroller" id="scroller"><div class="cclip"><div class="convo" id="convo"></div></div><div id="room"></div></div>
+      <div class="rowdock" id="rowdock"><div id="rowat"></div></div>
       <div class="plandock" id="plandock"></div>
       <div class="dock" id="dock"></div>
     </div>
@@ -504,6 +505,8 @@ function buildTask() {
   sc.addEventListener('scroll', () => { if (!T.jump) T.atEnd = !T.room.on() && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; if (T.from && sc.scrollTop < 1500) showMore(); });
   sc.addEventListener('load', (e) => { if (T.atEnd) sc.scrollTop = sc.scrollHeight; if (e.target.matches('.thumb img')) comeIn(e.target, 0, 240); }, true);
   sc.addEventListener('wheel', glideHeld, { passive: true });
+  // The row at work isn't in what scrolls: the wheel over it scrolls the conversation all the same.
+  $('rowat').addEventListener('wheel', (e) => { if (e.ctrlKey || !e.deltaY) return; sc.dispatchEvent(new WheelEvent('wheel', { deltaY: e.deltaY, deltaMode: e.deltaMode })); sc.scrollTop += e.deltaY; }, { passive: true });
   sc.addEventListener('scrollend', jumped);
   new ResizeObserver(() => { if (T.atEnd) sc.scrollTop = sc.scrollHeight; }).observe(sc);
   // (For the voice bar, which keeps clear of a card.)
@@ -641,18 +644,17 @@ function sumParts(items) {
   const top = order.length > 4 ? order.slice(0, 3) : order, more = order.slice(top.length).reduce((a, k) => a + n[k], 0);
   return top.map((k) => { const [one, many] = NOUN[k] || KIND[k].slice(1); return `<span class="akind">${iconSvg(k)}${k === 'memo' ? '' : `<b>${n[k]}</b> `}<span>${n[k] === 1 ? one : many}</span></span>`; }).join('') + (more ? `<span class="akind">+${more} more</span>` : '');
 }
-// The row itself: what the work going on is (filled in by tickLive, in place), or what it came to.
 const CHEV = `<span class="schev">${iconSvg('chev')}</span>`;
-const liveRow = (attr) => `<${attr ? 'button' : 'div'} class="act live" ${attr || ''}><span class="amk"><i></i></span><span class="alv"></span><span class="atm"></span>${attr ? CHEV : ''}</${attr ? 'button' : 'div'}>`;
-// The same row under its words, while something runs: opened, each of those, what it printed so far, and its command
+// What the row at work opens (rowmove.js; the row itself is tickLive's), while something runs: each of those, what it printed so far, and its command
 // (T.doing: { open, on: which are open, cmds: whose command shows, got: what came, by key }). Kept up while it's open.
 // A message to an agent on someone else's Mac, not there yet.
 const outHtml = (m, th) => `<div class="queued">${youFiles(m.files)}${m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">${m.out === 'going' ? 'Sending' : `${m.no ? `Not sent: ${esc(m.no)}` : `Goes when ${esc(th.from)}’s Mac is on again`}<button class="ui-button quiet sm" data-takeback="${esc(m.id)}">Take back</button>`}</div></div>`;
 function doingRow(t) {
   if (t.waitsFor) return `<div class="cline wait"><span class="ui-dot"></span><span>Waiting for ${esc(t.waitsFor)}</span>${t.there ? '' : '<button class="ui-button quiet sm" data-act="stop">Stop</button>'}</div>`;
   const D = T.doing, l = runningOf(t), open = D.open;
-  if (!l.length) { D.open = false; D.on.clear(); D.cmds.clear(); D.got = {}; return `<div class="sgroup now"><div class="ahd">${liveRow('')}</div></div>`; }
-  return `<div class="sgroup now${open ? ' gopen' : ''}"><div class="ahd">${liveRow(`data-doing="" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} what’s running"`)}</div>${open ? `<div class="sbox">${l.map((x) => {
+  if (!l.length) { D.open = false; D.on.clear(); D.cmds.clear(); D.got = {}; }
+  if (!open || !l.length) return '';
+  return `<div class="sgroup now gopen"><div class="sbox">${l.map((x) => {
     const on = D.on.has(x.key), g = D.got[x.key];
     let b = '';
     if (on) {
@@ -665,7 +667,7 @@ function doingRow(t) {
       b += '</div>';
     }
     return `<div class="srow${on ? ' open' : ''}"><button class="srb" data-doing="${esc(x.key)}" aria-expanded="${on}"><span class="amk on"><i></i></span><span class="stx">${esc(x.text)}</span><span class="sgist">${esc(x.sub || '')}</span><span class="atm" data-took="${x.since}">${x.since ? lasting(Date.now() - x.since) : ''}</span>${CHEV}</button>${b}</div>`;
-  }).join('')}</div>` : ''}</div>`;
+  }).join('')}</div></div>`;
 }
 // What's open there, asked for again: only while it shows.
 async function doingLoad() {
@@ -1116,15 +1118,15 @@ function stepsHtml(t) {
     while (j < items.length && items[j].cmd) run.push(items[j++]);
     const gid = run[0].i;
     const open = T.groups.has(gid);
-    // The last steps of a task at work: one row of the same height all along. It says what's going
-    // on (also between steps), and settles where it is into what it came to.
+    // The last steps of a task at work are the row over the box: it says what's going on (also between
+    // steps). Once words follow, they are a row here of what they came to.
     const live = t.status === 'running' && !t.waitsFor && j >= items.length;
     if (live) T.liveAt = String(gid);
-    if (live || run.length > 1) {
+    const box = () => (open ? `<div class="sbox">${run.map((it) => stepHtml(it.s, it.i, t, it.n)).join('')}</div>` : '');
+    if (live) html += open ? `<div class="sgroup now gopen">${box()}</div>` : ''; // (its row is over the box: tickLive)
+    else if (run.length > 1) {
       const n = run.filter((it) => it.s.state === 'error').length;
-      const tip = `data-grp="${gid}" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} steps"`;
-      html += `<div class="sgroup${live ? ' now' : ''}${open ? ' gopen' : ''}"><div class="ahd">${live ? liveRow(tip) : `<button class="act" ${tip} aria-label="${esc(sumText(run))}" data-kinds="${new Set(run.map((it) => it.d.icon)).size}">${useChips(t, run.map((it) => it.i))}${sumParts(run)}${n ? `<span class="sbad">${n} failed</span>` : ''}${inWs(run)}${CHEV}</button>`}</div>`
-        + (open ? `<div class="sbox">${run.map((it) => stepHtml(it.s, it.i, t, it.n)).join('')}</div>` : '') + '</div>';
+      html += `<div class="sgroup${open ? ' gopen' : ''}"><div class="ahd"><button class="act" data-grp="${gid}" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} steps" aria-label="${esc(sumText(run))}" data-kinds="${new Set(run.map((it) => it.d.icon)).size}">${useChips(t, run.map((it) => it.i))}${sumParts(run)}${n ? `<span class="sbad">${n} failed</span>` : ''}${inWs(run)}${CHEV}</button></div>${box()}</div>`;
     } else html += stepHtml(run[0].s, run[0].i, t, run[0].n, true, inWs(run));
   }
   return html + cards.map(changeCard).join('');
@@ -1137,7 +1139,9 @@ function renderTask() {
   if (T.cardMoves) cards.go(card); else cards.end();
 }
 // How the card over the box moves (cardmove.js).
-const cards = cardMover({ card: () => $('dcard'), at: () => $('dmove'), dock: () => $('dock'), scroller: () => $('scroller'), clip: () => $('convo') && $('convo').parentElement, over: () => [$('plandock')].filter((x) => x && x.firstChild), spring, beat, less });
+const cards = cardMover({ card: () => $('dcard'), at: () => $('dmove'), dock: () => $('dock'), scroller: () => $('scroller'), clip: () => $('convo') && $('convo').parentElement, over: () => [$('rowdock'), $('plandock')].filter((x) => x && x.firstChild), spring, beat, less });
+// The row at work, over the box (rowmove.js).
+const rowLive = rowMover({ kind: 'mac', at: () => $('rowat'), arrow: iconSvg('chev'), less, still });
 function drawTask() {
   lookWants(); // (a moment later, when it's drawn)
   const t = T.task;
@@ -1267,6 +1271,7 @@ function drawTask() {
     const lastStep = (t.steps || []).filter((x) => !x.sub && (x.kind === 'text' || x.kind === 'you')).pop();
     h += `<div class="cline meta${lastStep && lastStep.kind === 'you' && !lastStep.from && !lastStep.who ? ' mine' : ''}">${agoHtml}</div>`;
   }
+  if (t.status === 'running' && T.liveAt && !t.waitsFor) h += '<div class="rowroom"></div>'; // (the row at work stands over it, always last)
   if (member) h = memberHtml(t, member);
   $('convo').classList.toggle('mview', !!member);
   if (member || t.status !== 'running') T.liveAt = '';
@@ -1277,7 +1282,7 @@ function drawTask() {
   const moves = T.drawnOnce && !T.still && !cut;
   patch($('convo'), h);
   heard.paint();
-  if (moves) { rowsMove(was); rowMoves(had); if (grew) rowsCome(had); } else T.liveWas = T.liveAt;
+  if (moves) { rowsMove(was); if (grew) rowsCome(had); } else T.liveWas = T.liveAt;
   tickLive();
   // Pinned over the box while it works: a plan of this turn, or one still open. A finished plan from an
   // earlier message stays where it was in the conversation.
@@ -1331,6 +1336,14 @@ function foldStep(b, sel, on) {
   T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; // (what opened may have put the end far below: new steps don't pull you there)
   const box = on && (now.closest('.srow') ? now.nextElementSibling : now.closest('.sgroup').querySelector('.sbox'));
   if (box && !still()) box.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+}
+// What the row at work opens is the last thing there, right above it: it shows whole, not behind the message box.
+function foldLive(on) {
+  T.still = true; renderTask(); T.still = false;
+  if (!on) return;
+  const sc = $('scroller'), box = document.querySelector('.sgroup.now > .sbox');
+  T.atEnd = true; sc.scrollTop = sc.scrollHeight;
+  if (box && !still()) box.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE.out });
 }
 const BAR_ICONS = {
   comment: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/></svg>',
@@ -1645,15 +1658,15 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-grp]'))) {
     const g = Number(b.dataset.grp), on = !T.groups.has(g);
     if (on) T.groups.add(g); else { T.groups.delete(g); T.expanded.delete(g); }
+    if (b === rowLive.el()) { foldLive(on); return; }
     foldStep(b, `[data-grp="${g}"], .act[data-exp="${g}"]`, on);
     return;
   }
   if ((b = el('[data-doing]'))) {
     const k = b.dataset.doing, D = T.doing, on = k ? !D.on.has(k) : !D.open;
     if (!k) { D.open = on; const l = runningOf(T.task); if (on && l.length === 1) D.on.add(l[0].key); } else if (on) D.on.add(k); else D.on.delete(k);
-    foldStep(b, `[data-doing="${k}"]`, on);
-    // It's the last thing there: what opened shows whole, not behind the message box.
-    if (on) { const sc = $('scroller'); T.atEnd = true; sc.scrollTop = sc.scrollHeight; }
+    if (k) foldStep(b, `[data-doing="${k}"]`, on); else foldLive(on);
+    if (k && on) { const sc = $('scroller'); T.atEnd = true; sc.scrollTop = sc.scrollHeight; } // (it's near the end too: what opened shows whole)
     doingLoad();
     return;
   }
@@ -1944,32 +1957,18 @@ setInterval(tickLive, 1000);
 // "5 min" on a job handed over, "2 min ago" on a change: they go on though nothing happens.
 setInterval(() => { if (T.task) renderTask(); }, 30000);
 function tickLive() {
-  if (!T.task || T.task.status !== 'running') return;
+  if (!T.task || FLOAT) return;
+  if (T.task.status !== 'running') { rowNow(); return; }
   for (const e of document.querySelectorAll('[data-took]')) { const a = Number(e.dataset.took); if (a) e.textContent = lasting(Date.now() - a); }
-  const row = document.querySelector('.act.live');
-  if (!row) return;
-  const now = nowText(T.task), tx = row.querySelector('.alv'), tm = row.querySelector('.atm');
-  // Words that go by too fast to read only flicker: each stays a moment.
-  const wait = T.liveSaid && now.text !== T.liveSaid ? 500 - (Date.now() - T.liveSaidAt) : 0;
-  clearTimeout(T.liveT);
-  if (wait > 0) T.liveT = setTimeout(tickLive, wait);
-  const text = wait > 0 ? T.liveSaid : now.text;
-  const from = row.offsetWidth, had = tx.textContent, mk = row.querySelector('.amk');
-  const mark = wait > 0 ? T.liveMark || '' : now.mark || '';
-  if (mk._mark !== mark) {
-    mk._mark = T.liveMark = mark;
-    mk.innerHTML = mark || '<i></i>';
-    mk.classList.toggle('in', !!mark);
-    if (had && mark && !still()) mk.firstChild.animate([{ opacity: 0, transform: 'scale(0.6)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.3, 1.4, 0.5, 1)' });
-  }
-  row.classList.toggle('over', !!now.over); // its turn is over: a ring, as it only waits
-  if (tm.textContent !== (wait > 0 ? '' : now.time)) tm.textContent = wait > 0 ? '' : now.time;
-  if (had === text) return;
-  tx.textContent = text;
-  if (text !== T.liveSaid) { T.liveSaid = text; T.liveSaidAt = Date.now(); }
-  if (!had) return;
-  comeIn(tx, 0, 160);
-  if (!still() && Math.abs(row.offsetWidth - from) > 2) row.animate([{ width: from + 'px' }, { width: row.offsetWidth + 'px' }], { duration: 160, easing: EASE.out });
+  rowNow();
+}
+// The row at work, over the box: there while the conversation keeps room for it, and away while an answer's words come in.
+function rowNow() {
+  const t = T.task, c = $('convo');
+  if (!t || !c) return;
+  if (!c.querySelector(':scope > .rowroom') || c.classList.contains('saying')) { rowLive.set(T.id, null); return; }
+  const now = nowText(t), grp = T.liveAt !== 'end' ? Number(T.liveAt) : null, runs = grp === null && runningOf(t).length, open = grp === null ? T.doing.open : T.groups.has(grp);
+  rowLive.set(T.id, Object.assign(now, { open, data: grp !== null ? { grp } : runs ? { doing: '' } : null, tip: `${open ? 'Hide' : 'Show'} ${grp !== null ? 'steps' : 'what’s running'}` }));
 }
 api.on('pyl', told);
 // The agent moved on to another of its pages: show that one.

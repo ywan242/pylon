@@ -5,7 +5,7 @@ conversations and cards, and sends what the person writes and answers. Drawn in 
 
 | Where | What |
 | --- | --- |
-| `phone/app.js` | The app: first time, Home, a conversation, its cards (several over one box: `ui/pages/deck.js`, how they move: `ui/pages/cardmove.js`, as on the Mac), the message box |
+| `phone/app.js` | The app: first time, Home, a conversation, its cards (several over one box: `ui/pages/deck.js`, how they move: `ui/pages/cardmove.js`; the row at work: `ui/pages/rowmove.js`; as on the Mac), the message box |
 | `phone/saying.js` | An answer as it's being written: its words, and the glide at the end |
 | `phone/node.js`, `shim-*.js`, `globals.js` | What `src/link.js` needs of Node, for a browser |
 | `relay/phone/` | What the relay serves at `/phone/`: `index.html`, `app.css`, and `app.js`, **built** from `phone/app.js` by `scripts/build-phone.js`. Never edit that one |

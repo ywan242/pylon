@@ -10,7 +10,8 @@ const { twins, soundRow, soundBox, soundPlayer } = require('../ui/pages/sounds.j
 const { steady, nextCard } = require('../ui/pages/steady.js');
 const { deckNew, deckOrder, deckTurn, deckFront, deckSplit, deckCut, deckScroll } = require('../ui/pages/deck.js');
 const { cardMover } = require('../ui/pages/cardmove.js');
-const { spring, beat, less, fadeWords } = require('../ui/pages/words.js');
+const { rowMover } = require('../ui/pages/rowmove.js');
+const { spring, beat, less, still, fadeWords } = require('../ui/pages/words.js');
 const { talker } = require('./voice.js');
 const { writer } = require('./saying.js');
 const liveSite = require('./live.js');
@@ -579,9 +580,9 @@ function itemHtml(x) {
 }
 const group = (x) => { const d = document.createElement('div'); d.className = 'list-in'; d.dataset.k = x.k; d.innerHTML = itemHtml(x); return d; };
 // Its words as they're written (phone/saying.js).
-const writing = writer({ $, S, html: (text) => md(loose(text)), now, drawn: (k) => { const g = $(`#items > [data-k="${CSS.escape(k)}"]`), x = S.talk && S.talk.items.find((y) => y.k === k); if (!g || !x) return; const d = document.createElement('div'); d.innerHTML = itemHtml(x); if (g.innerHTML !== d.innerHTML) { g.replaceChildren(...d.childNodes); drawRuns(); fillPics(); fillSounds(); } } });
+const writing = writer({ $, S, row: () => drawRow(), html: (text) => md(loose(text)), now, drawn: (k) => { const g = $(`#items > [data-k="${CSS.escape(k)}"]`), x = S.talk && S.talk.items.find((y) => y.k === k); if (!g || !x) return; const d = document.createElement('div'); d.innerHTML = itemHtml(x); if (g.innerHTML !== d.innerHTML) { g.replaceChildren(...d.childNodes); drawRuns(); fillPics(); fillSounds(); } } });
 function buildTalk() {
-  page('talk', `${bar(S.talk.name)}<div class="scroll"><div class="cvc"><div class="cv"><button class="bt q earlier" data-do="earlier" hidden>Show earlier</button><div class="list-in" id="items"></div><div class="list-in" id="writing"></div><div class="list-in" id="tail"></div></div></div><div id="room"></div></div><div class="dock"><button class="talk mc" data-do="voice" aria-label="Talk to ${esc(S.talk.name)}">${I.mic(20)}Talk</button><div id="vb"></div><div id="card"></div><div id="dmove" aria-hidden="true"></div><div class="box"><div class="pics" hidden></div><div class="ln"><button class="ib" data-do="attach" aria-label="Add a photo or file">${I.plus}</button><textarea id="text" rows="1" enterkeyhint="enter"></textarea><button class="snd o" data-do="send" aria-label="Send"><span>${I.send}</span></button></div></div><input type="file" id="file" multiple hidden></div>`);
+  page('talk', `${bar(S.talk.name)}<div class="scroll"><div class="cvc"><div class="cv"><button class="bt q earlier" data-do="earlier" hidden>Show earlier</button><div class="list-in" id="items"></div><div class="list-in" id="writing"></div><div class="list-in" id="tail"></div></div></div><div id="room"></div></div><div class="dock"><div id="rowat"></div><button class="talk mc" data-do="voice" aria-label="Talk to ${esc(S.talk.name)}">${I.mic(20)}Talk</button><div id="vb"></div><div id="card"></div><div id="dmove" aria-hidden="true"></div><div class="box"><div class="pics" hidden></div><div class="ln"><button class="ib" data-do="attach" aria-label="Add a photo or file">${I.plus}</button><textarea id="text" rows="1" enterkeyhint="enter"></textarea><button class="snd o" data-do="send" aria-label="Send"><span>${I.send}</span></button></div></div><input type="file" id="file" multiple hidden></div>`);
   app.dataset.id = S.talk.id;
   $('#text').value = S.drafts[S.talk.id] || '';
   const sc = $('.scroll');
@@ -592,7 +593,7 @@ function buildTalk() {
     may: () => !!S.card && !S.held && !S.done && !(document.activeElement && document.activeElement.matches('#card :is(textarea, input)')),
     fold: () => { S.end = false; deckDo('fold'); }, end: () => { const y = sc.scrollTop; S.end = true; sc.scrollTop = sc.scrollHeight; writing.glide(sc.scrollTop - y); },
   });
-  swipes($('#card'));
+  swipes($('#card')); rowTaps(sc);
   sc.addEventListener('scroll', () => {
     const n = sc.scrollHeight - sc.clientHeight;
     if (n - sc.scrollTop < 60) S.end = !S.room.on(); else if (n === size && sc.scrollTop < top) S.end = false;
@@ -638,14 +639,13 @@ function drawTail() {
   if (S.page !== 'talk' || !S.talk) return;
   const t = S.talk, mine = S.out.filter((m) => m.id === t.id);
   let h = '';
-  // Tapped, it shows what runs (a Mac with an older Pylon can't say).
-  if (t.now) { const w = `<span class="dot${t.now.over ? ' bg' : ''}"></span><span>${esc(t.now.text)}</span><i data-since="${t.now.since || ''}"></i>`; h += t.now.look ? `<button class="act" data-do="doing">${w}${I.right}</button>` : `<div class="act">${w}</div>`; }
   const had = $('#site'), kept1 = had && t.site && had.dataset.c === t.site.conn ? had : null;
   if (t.site) h += '<div id="sitehere"></div>';
   if (t.error) h += `<div class="meta bad">${esc(gist(t.error).first)}</div>`;
   for (const m of t.queue) h += `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>${m.text ? `<div class="you">${m.by ? `<small>${esc(m.by)}</small>` : ''}${m.who || m.re ? `<small>${esc(m.who || m.re)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}<div class="meta r1">${m.after ? `Queued after ${esc(m.after)}` : 'Goes when this step is done'}${m.after || m.by ? '' : `<button data-now="${esc(m.id)}">Send now</button>`}</div>`;
   for (const m of mine) { const said = [...(m.picked || []), m.text].filter(Boolean).join('\n'); h += `${m.files.length ? `<div class="yf">${m.files.map((f) => `<span class="fl">${I.file}<span>${esc(f.name)}</span></span>`).join('')}</div>` : ''}${said ? `<div class="you">${esc(said)}</div>` : ''}${S.up ? '' : `<div class="meta r1">Goes when ${esc(mac())} is back</div>`}`; }
   if (t.status === 'stopped') h += `<div class="meta">${t.cut ? 'Stopped when Pylon restarted.' : 'Stopped.'}</div>`;
+  if (t.now) h += '<div class="rowroom"></div>'; // (the row at work stands over it, always last)
   $('#tail').innerHTML = h;
   // The website's card stays the one it was: its picture doesn't blink with every step.
   if (t.site) {
@@ -657,7 +657,24 @@ function drawTail() {
   siteWords();
   ticks(); drawSend(); fillPics();
 }
+// The row at work, over the box (ui/pages/rowmove.js): there while the conversation keeps room for it, and away while an answer's
+// words come in. Tapped, it shows what runs (a Mac with an older Pylon can't say).
+const rowLive = rowMover({ kind: 'phone', at: () => $('#rowat'), arrow: I.right, less, still });
+function drawRow() {
+  if (S.page !== 'talk' || !S.talk || !$('#rowat')) return;
+  const n = S.talk.now, ms = n && n.since ? now() - n.since : 0;
+  rowLive.set(S.talk.id, n && !$('.cv').classList.contains('saying') ? { text: n.text, over: n.over, time: ms > 2000 ? lasting(ms) : '', data: n.look ? { do: 'doing' } : null } : null);
+}
+// A finger on it is the conversation's, so it scrolls from there too (app.css); a tap there is its own.
+function rowTaps(sc) {
+  const on = (e) => { const r = rowLive.el(), b = r && !r.disabled && r.getBoundingClientRect(); return b && e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom ? r : null; };
+  const up = () => { const r = $('.rowm.down'); if (r) r.classList.remove('down'); };
+  sc.addEventListener('pointerdown', (e) => { const r = on(e); if (r) r.classList.add('down'); }, true);
+  for (const k of ['pointerup', 'pointercancel', 'pointerleave']) sc.addEventListener(k, up, true);
+  sc.addEventListener('click', (e) => { const r = on(e); if (!r) return; e.preventDefault(); e.stopPropagation(); r.click(); }, true);
+}
 function ticks() {
+  drawRow();
   for (const i of app.querySelectorAll('[data-since]')) { const a = Number(i.dataset.since), ms = a ? now() - a : 0; i.textContent = ms > 2000 ? lasting(ms) : ''; }
   for (const i of app.querySelectorAll('[data-run]')) i.textContent = span(now() - Number(i.dataset.run));
 }
@@ -827,7 +844,7 @@ function moreWords() {
   cards.go(was);
 }
 // How it moves (ui/pages/cardmove.js, as on the Mac).
-const cards = cardMover({ card: () => $('#card'), at: () => $('#dmove'), dock: () => $('.dock'), scroller: () => $('.scroll'), clip: () => $('.cvc'), over: () => [$('.mc'), $('#vb:not(.at)')].filter((x) => x && x.offsetHeight), spring, beat, less });
+const cards = cardMover({ card: () => $('#card'), at: () => $('#dmove'), dock: () => $('.dock'), scroller: () => $('.scroll'), clip: () => $('.cvc'), over: () => [$('#rowat'), ...[$('.mc'), $('#vb:not(.at)')].filter((x) => x && x.offsetHeight)].filter(Boolean), spring, beat, less });
 // The edge tapped, folded, or opened again: what's read in the conversation stays where it is.
 function deckDo(what) {
   const D = deck(), a = document.activeElement;

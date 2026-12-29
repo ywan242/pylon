@@ -44,9 +44,8 @@ function followed(fn) {
 function sayRow(on) {
   const c = $('convo');
   if (!c || c.classList.contains('saying') === on) return;
-  const was = rowsNow();
   c.classList.toggle('saying', on);
-  rowMoves(was);
+  rowNow();
   if (!on) comeIn(c.querySelector(':scope > .cline.meta'), 0, 160);
 }
 function sayTick(all) {
