@@ -17,7 +17,7 @@ function askers(task, parentOf, startedBy = () => '') {
   const mine = (id) => id === task.id || startedBy(id) === task.id || sits(id, task.id);
   const at = new Map(); // id → { jobs: how many not answered; gave: gave one, ever; asked: this task waits on an answer from it; now: wrote in this turn }
   const of = (id) => { if (!at.has(id)) at.set(id, { jobs: 0, gave: false, asked: false, now: false }); return at.get(id); };
-  // Who started it (pyl tasks new, pyl connect): that message is its prompt, not a step.
+  // Who started it (pyl agents new --once, pyl connect): that message is its prompt, not a step.
   if (task.from) Object.assign(of(task.from.id), { jobs: 1, gave: true });
   const steps = task.steps || [];
   const inTurn = (s) => !!task.turnAt && s.at >= task.turnAt - 1000;

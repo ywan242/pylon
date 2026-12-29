@@ -33,7 +33,7 @@ writes, and the workspace's Memory.md, which every agent there writes, isn't in 
 The agents on it. Any other agent, in the same workspace too, is refused, as with another workspace's
 folder: everything in `Projects/` but its own is closed to it, also a project renamed in the Finder, and
 nobody may rename a folder above a closed one (src/seatbelt.js). The same goes for conversations: `pyl
-tasks show` and `brief` read those of agents it may write to, and a project's only for those on it.
+agents show`, `find` and `brief` read those of agents it may write to, and a project's only for those on it.
 Assistant reads every project, as it reads every workspace: it works for the user everywhere. So does an
 agent on the project Pylon.
 

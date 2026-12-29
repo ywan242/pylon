@@ -9,13 +9,14 @@
 
 // Tools no agent used. ScheduleWakeup can't work here (nothing runs on between turns: Pylon's hooks do that), and what
 // ReportFindings gives, Pylon doesn't show. They come with the user's asking for a workflow or a skill, and when the
-// agent asks for them itself (pyl tasks tools), as no list of words has every way to say it. Taken wide: one yes too
+// agent asks for them itself (pyl tools workflow), as no list of words has every way to say it. Taken wide: one yes too
 // many costs some tokens until the conversation is shortened, one no too many loses what was asked.
 const RARE = ['Workflow', 'ScheduleWakeup', 'ReportFindings'];
 const WORDS = /ultracode|work-?\s?flow|orchestrat|orquest|multi-?\s?agent|sub-?agent|fan(ning)?[ -]?(it |them |this )?out|agents? (in parallel|at once)|arbeitsabl|flujos? de trabajo|flux de travail|fluxos? de trabalho|fluss[io] di lavoro|工作流|ワークフロー|워크플로/i;
 const SLASH = /(?:^|[\s("“'`])\/(?!(?:compact|clear)\b)[a-z][\w:-]*(?![\w:/-])/i;
-const asks = (text) => WORDS.test(String(text || '')) || SLASH.test(String(text || ''));
-const PUT_AWAY = 'To save tokens your Workflow tool (many agents run by a script) and ReportFindings are put away. When the user asks for a workflow in any words, or a skill needs one of them, run `pyl tasks tools` and end your turn: the next one begins by itself, with them.';
+// (Naming the command that brings them back isn't asking for them: agents who change Pylon write about it.)
+const asks = (text) => { const s = String(text || '').replace(/\bpyl (?:tools workflow|tasks tools)\b/g, ''); return WORDS.test(s) || SLASH.test(s); };
+const PUT_AWAY = 'To save tokens your Workflow tool (many agents run by a script) and ReportFindings are put away. When the user asks for a workflow in any words, or a skill needs one of them, run `pyl tools workflow` and end your turn: the next one begins by itself, with them.';
 
 const claude = (t) => ({
   env: {

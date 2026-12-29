@@ -1,7 +1,7 @@
 'use strict';
 // Voice: talking to Pylon. GPT-Live listens and speaks, through the user's own Codex sign-in
 // (ChatGPT Plus or more); behind it, a Codex conversation, the desk, routes what's asked to tasks
-// with Pylon's tools (pyl tasks, its show, new, reply). The audio is WebRTC in the window's page
+// with Pylon's tools (pyl agents: list, show, new --once, message). The audio is WebRTC in the window's page
 // (ui/voice.js): it makes the offer, this side starts the session with it and hands back the answer.
 // Codex marks this part of its protocol experimental: see docs/VOICE.md for what was tested.
 const { spawn } = require('child_process');
@@ -69,11 +69,11 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
     tool('close_tab', 'Close the page in front.'),
     tool('connections', "The user's connections (websites, APIs, servers) and apps, with what each is for. words: to find the ones that fit.", { words: { type: 'string' } }),
   ];
-  const argvOf = (name, a) => (name === 'tasks_status' ? ['tasks', 'status']
-    : name === 'find_tasks' ? ['tasks'].concat(String(a.words || '').split(/\s+/).filter(Boolean))
-    : name === 'task_show' ? ['tasks', 'show', String(a.id || '')].concat(a.steps ? ['--steps'] : [])
-      : name === 'new_task' ? ['tasks', 'new', String(a.prompt || '')].concat(a.conn ? ['--conn', String(a.conn)] : [])
-        : name === 'reply_task' ? ['tasks', 'reply', String(a.id || ''), String(a.text || '')]
+  const argvOf = (name, a) => (name === 'tasks_status' ? ['agents', '--recent']
+    : name === 'find_tasks' ? ['agents', '--recent'].concat(String(a.words || '').split(/\s+/).filter(Boolean))
+    : name === 'task_show' ? ['agents', 'show', String(a.id || '')].concat(a.steps ? ['--steps'] : [])
+      : name === 'new_task' ? ['agents', 'new', '--once', String(a.prompt || '')].concat(a.conn ? ['--conn', String(a.conn)] : [])
+        : name === 'reply_task' ? ['agents', 'message', String(a.id || ''), String(a.text || '')]
           : name === 'connections' ? ['list'].concat(a.words ? String(a.words).split(/\s+/) : []) : null);
 
   async function onToolCall(m) {

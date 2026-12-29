@@ -1,7 +1,7 @@
 # Setting up a connection
 
 Adding one starts a connection task that sets it up (`setUp`, src/main.js). A task that needs a connection
-doesn't set it up itself: `pyl connect <address or connection> --for "…"` starts a connection task, and the
+doesn't set it up itself: `pyl connect <address or connection> --for "…"` starts one, and the
 result comes back to it as a message, so it goes on. `pyl add` only saves one. The two have instructions of
 their own: `SETUP_SYSTEM` for a connection task (signing in, keys, APIs, pages that get in the way), and
 `TASK_SYSTEM` for every other (one line about `pyl connect`). Keep `SETUP_SYSTEM` short and true of any

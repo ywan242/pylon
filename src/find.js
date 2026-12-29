@@ -1,4 +1,4 @@
-// What was said and done earlier in an agent's own conversation, also after it was shortened (pyl tasks find). Read from
+// What was said and done earlier in an agent's own conversation, also after it was shortened (pyl agents find). Read from
 // the file its AI program keeps, which grows to 800 MB: from its end back, a part at a time, on a thread of its own, and
 // only as far as the newest matches.
 //
@@ -10,7 +10,7 @@ const os = require('os');
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 
 const PART = 4 << 20, MOST = 8, AROUND = 150, LONG = 32 << 20;
-const TOP = 'Newest first, in ', END = 'One of them whole: pyl tasks find --open <number>';
+const TOP = 'Newest first, in ', END = 'One of them whole: pyl agents find --open <number>';
 const MID = '[New message(s) while you work.';
 
 /* ---------- Where each keeps it ---------- */
@@ -38,11 +38,11 @@ function fileOf(agent, id, env = process.env) {
 }
 
 /* ---------- The pieces of a line ---------- */
-// Without what this command itself was asked and gave before.
+// Without what this command itself was asked and gave before (it was pyl tasks find).
 const bare = (s) => String(s || '')
-  .replace(/^Newest first, in [^\n]*:$[\s\S]*?(?:^One of them whole: pyl tasks find [^\n]*$|(?![\s\S]))/gm, '')
+  .replace(/^Newest first, in [^\n]*:$[\s\S]*?(?:^One of them whole: pyl (?:agents|tasks) find [^\n]*$|(?![\s\S]))/gm, '')
   .replace(/^\[Piece \S+ · [^\n]*\]$[\s\S]*?(?:^\[End of piece \S+\]$|(?![\s\S]))/gm, '')
-  .replace(/\bpyl(?:\.js)? tasks find\b(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\n;&|])*/g, '').trim();
+  .replace(/\bpyl(?:\.js)? (?:agents|tasks) find\b(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\n;&|])*/g, '').trim();
 const texts = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (typeof b === 'string' ? b : (b && b.text) || '')).filter(Boolean).join('\n') : '');
 const strings = (x) => (typeof x === 'string' ? [x] : x && typeof x === 'object' ? Object.values(x).flatMap(strings) : []);
 const ran = (name, input) => ({ who: 'a command', text: bare((input && (input.command || input.CommandLine)) || `${name} ${strings(input).join('\n')}`) });
@@ -86,10 +86,10 @@ function said(text) {
     put(who || (/^\[Pylon\b/.test(t) ? 'Pylon' : by ? by[1].replace(/^The user$/, 'the user') : /^\[[^\n]*\](?:\n|$)/.test(t) && !USERS.test(t) ? 'not known who' : 'the user'), t);
   };
   let at = 0;
-  // (Up to the line that says how to answer that task: its words can hold another's message.)
-  for (let m; (m = /^\[A message from the task “(.*?)” \((\w+)\)[^\n]*\]\n/m.exec(s.slice(at))); ) {
+  // (Up to the line that says how to answer that one: its words can hold another's message. It was "from the task “…”".)
+  for (let m; (m = /^\[A message from (?:the task )?“(.*?)” \((\w+)\)[^\n]*\]\n/m.exec(s.slice(at))); ) {
     const from = at + m.index + m[0].length, rest = s.slice(from);
-    const end = new RegExp(`^\\[Answer it with: pyl agents message ${m[2]}\\b`, 'm').exec(rest) || /^\[Answer it with: |^\[A message from the task “/m.exec(rest);
+    const end = new RegExp(`^\\[Answer it with: pyl agents message ${m[2]}\\b`, 'm').exec(rest) || /^\[Answer it with: |^\[A message from (?:the task )?“/m.exec(rest);
     add(s.slice(at, at + m.index)); put(m[1], end ? rest.slice(0, end.index) : rest);
     at = end ? from + end.index : s.length;
   }

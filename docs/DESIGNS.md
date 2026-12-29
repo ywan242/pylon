@@ -43,7 +43,7 @@ this way rather than redrawing the artboard. No image maker ready: the agent lea
   A change's run writing the design doesn't make it the design's task, and the design stays
   beside the design's task.
 - The run is told how to read the whole design (`pyl designs read` / `shot` with no artboard) and
-  the design task's conversation (`pyl tasks show <id>`).
+  the design task's conversation (`pyl agents show <id>`).
 - Replying sends the reply to the same task, or starts a new one with the thread so far if that
   task is gone or belongs to another Pylon.
 - Changes on one artboard take turns, so two agents never rewrite the same page at once.

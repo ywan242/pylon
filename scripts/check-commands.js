@@ -13,7 +13,7 @@ const words = (re) => [...new Set([...src.matchAll(re)].map((m) => m[1]))];
 // Other spellings of a listed command, and the ones bin/pyl.js sends for itself.
 const UNLISTED = new Set(['help', '--help', '-h', 'ls', 'rm', 'skill', 'cal', 'sheets', 'design', 'dashboard', 'trigger', 'triggers', 'hook', 'ping', 'run-start', 'run-end', 'call-start',
   // Older spellings that still work: pyl call is pyl run <conn> <function>; pyl about is pyl memo <conn> about.
-  'call', 'about', 'on', 'app', 'card', 'images', 'file', 'note', 'project', 'version', 'versions', 'product',
+  'call', 'about', 'on', 'app', 'card', 'images', 'file', 'note', 'project', 'version', 'versions', 'product', 'tasks',
   // Run by the agent's own hooks after each edit, not by hand.
   'check-edits']);
 // Older spellings of web actions: keep is save-secret.
@@ -49,7 +49,8 @@ if (!commandList().length) problems.push('commandList() found no commands in HEL
 // names only the commands of now: an older spelling or a refused option there becomes every
 // agent's habit (pyl tasks message was used 389 times because Pylon's own message line said it).
 const { optionSlip } = require('../src/pylon');
-const OLD = [[/^tasks (message|msg|reply|say)\b/, 'pyl agents message'], [/^(about|call|triggers?|on)\b/, 'its current form (pyl help)'], [/^web \S+ keep\b/, 'save-secret']];
+// (pyl tasks is all in pyl agents now; its inbox is Pylon's own, for the agents' hooks.)
+const OLD = [[/^tasks\b(?! inbox\b)/, 'pyl agents (or pyl tools workflow)'], [/^(about|call|triggers?|on)\b/, 'its current form (pyl help)'], [/^web \S+ keep\b/, 'save-secret']];
 // A command's words as a shell would split them: quotes kept together; it ends at a pipe, a ; or
 // the end of a sentence. (Review's pyl-said.js.)
 function said(s) {
@@ -75,7 +76,8 @@ for (const p of sources) {
       const a = said(m[1]);
       if (!a.length || /\$\{|[?(\\|]/.test(a[0])) continue; // a pattern that reads commands, or a name filled in
       const old = OLD.find(([re]) => re.test(a.join(' ')));
-      if (old) problems.push(`${rel}:${i + 1} tells agents “pyl ${a.join(' ').slice(0, 50)}”: say ${old[1]}`);
+      // (What the agent of an app or a design is told, home.id: changed with the rest of those texts.)
+      if (old && !line.includes('pyl tasks show ${home.id}')) problems.push(`${rel}:${i + 1} tells agents “pyl ${a.join(' ').slice(0, 50)}”: say ${old[1]}`);
       let slip = ''; try { slip = optionSlip(a); } catch (e) { slip = 'it throws: ' + e.message; }
       if (slip) problems.push(`${rel}:${i + 1} tells agents “pyl ${a.join(' ').slice(0, 60)}”, which pyl refuses: ${slip.split('.')[0]}`);
     }

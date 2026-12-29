@@ -123,7 +123,10 @@ function describe(cmd, out, desc) {
     const to = w.includes('--to') ? w[w.indexOf('--to') + 1] : 'the crew';
     return { icon: 'read', text: { add: `Brought in ${short(act, 24)}`, say: `Asked ${short(to, 24)}`, round: 'Let the crew talk on', end: 'Ended the crew', remove: `${short(act, 24)} left` }[conn] || 'Looked at the crew' };
   }
-  if (verb === 'tasks') return { icon: 'read', text: { new: 'Started another task', message: 'Wrote to another task' }[conn] || 'Looked at past tasks' };
+  if (verb === 'agents' || verb === 'tasks') { // (tasks: as it was called)
+    const did = conn === 'new' ? (verb === 'tasks' || w.includes('--once') ? 'Gave out a one-off job' : 'Made an agent') : { message: 'Wrote to another agent', find: 'Looked for what was said earlier', brief: 'Wrote down what a subagent should know', archive: 'Archived an agent', restore: 'Brought an agent back', show: 'Looked at what an agent did', tools: 'Asked for more tools' }[conn];
+    return { icon: 'read', text: did || 'Looked at the agents' };
+  }
   if (verb === 'pylon') return { icon: 'run', text: { test: 'Tried it in the test copy', sync: 'Got Pylon’s latest', update: 'Asked to update Pylon', errors: 'Looked at Pylon’s errors', log: 'Looked at Pylon’s log' }[conn] || 'Looked at Pylon' };
   if (verb === 'run') return { icon: 'run', text: `Ran ${short(act || 'a script', 32)}`, where: conn };
   if (PYL_AREA[verb]) return /^(list|ls|show|read|find|search|guide|shot)$/.test(conn || 'list') ? { icon: 'read', text: `Looked at ${PYL_AREA[verb]}` } : { icon: 'run', text: `Worked on ${PYL_AREA[verb]}` };

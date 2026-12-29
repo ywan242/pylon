@@ -24,7 +24,7 @@ const { LATE } = require('./needs');
 // What each mode asks before (see allowed).
 const MODE_ASKS = { auto: [], risky: ['danger', 'sudo'], changes: ['change', 'danger', 'sudo'] };
 // How messages that came while it works are put to the agent.
-const inboxWords = (text) => `[New message(s) while you work. Read them now and take them into account in what you do next (change course if they ask; answer messages from tasks as they say):]\n${text}`;
+const inboxWords = (text) => `[New message(s) while you work. Read them now and take them into account in what you do next (change course if they ask; answer messages from agents as they say):]\n${text}`;
 const said = (ctx, r) => { if (ctx) ctx.noAnswer = r === 'none'; return r === 'allow'; };
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch (e) { return ''; } };
 
@@ -269,9 +269,9 @@ Start with pyl list, then pyl memo <conn>. Details: pyl <command> help; pyl help
 Connections:
   pyl list [<words>] [--json]                connections and apps, with what each is for
   pyl memo <conn> [add]                      what's known about one: read it first, add as you learn
-  pyl connect <address> --for "<use>"        one you need and don't have: a connection task sets it up
+  pyl connect <address> --for "<use>"        one you need and don't have: another agent sets it up
   pyl add web | api | ssh <address>          only save one; pyl remove <conn> takes it back
-  pyl setup <conn> now | done | problem …    for a connection task: how it goes (pyl setup help)
+  pyl setup <conn> now | done | problem …    when you set one up: how it goes (pyl setup help)
 
 Using them:
   pyl web <conn> <action>                    its website, in a tab the user can watch: open, read, click,
@@ -289,8 +289,8 @@ The user:
   pyl devices connect                        let their laptop use this Pylon: a card shows them the code
 
 More:
-  pyl tasks [<words>]                        earlier tasks here: what they were asked, found and saved
-  pyl agents [list | new | message …]        the user's agents: write to one, or make one (pylon: asks for a change to Pylon)
+  pyl agents [<words>]                       the user's agents; with words, those and past one-off jobs that match
+  pyl agents show | find | message | new …   what one did, what was said, write to one (pylon: change Pylon), make one
   pyl access [off | on "<name>"]              what you may use, when the user says to stop or start using it
   pyl workspaces [new "<name>"]              the user's workspaces; make one when they ask
   pyl projects [new]                         what's being made here: its files, changes and agents
@@ -447,7 +447,9 @@ only about money, an account of theirs, or a result they may not freely use.
   pyl tools add <command> --install "<how>" [--about "<what it's for>"]
                                              you installed a tool the task needed: put it on the list,
                                              so the next Mac gets it too (--install "brew install ffmpeg")
-  pyl tools remove <command>                 take one you added off the list`,
+  pyl tools remove <command>                 take one you added off the list
+  pyl tools workflow                         Claude Code's Workflow and ReportFindings, put away to save
+                                             tokens: you have them from your next turn`,
 
   look: `pyl look — Pylon's look: colors, type, corners, shadows and motion, for every page and app.
 Change it only when the user asks. Text has to stay readable (4.5:1); Pylon refuses changes that don't.
@@ -682,7 +684,7 @@ of the left panel. pyl agents says who has one open; name one in your answer, an
   connect: `pyl connect — a website, API or server you need that isn't in pyl list, or one there that lacks what you need.
 
   pyl connect <address> --for "<what you need it for>"
-                                             starts a connection task: it signs in (with the user),
+                                             starts an agent for it: it signs in (with the user),
                                              makes the key, tests it and writes the memo. Say all you
                                              need: "push code and publish releases with files"
                                              (a server: user@host). Several Google accounts here: say
@@ -769,12 +771,28 @@ new connection's first key, one in place of a key that was refused, and a key fo
 
   agents: `pyl agents — the user's agents. Each is one long conversation about one topic, with its own
 memory and folder, in a workspace; some sit under another agent, as its team. Any agent can write to
-any other, in any workspace.
+any other, in any workspace. A one-off job is an agent for just that job, not in the user's list.
 
   pyl agents [list] [--json]                 every agent: its name, workspace, who it sits under, what
                                              it's for, and whether it's working
+  pyl agents <words> [--json]                the agents and one-off jobs here, past ones too, whose name,
+                                             job or answer has the words: id, when, status, where it's at.
+                                             --recent, without words: all, what waits or works first
+  pyl agents show [<agent>] [--steps]        what one was asked, its answer, and the files it saved (read
+                                             them from its folder); --steps: the commands it ran and what
+                                             came back. <agent>: a name or id; without it, yourself
+  pyl agents find "<words>" [--in <agent>]   what was said, run and printed earlier in your own
+                                             conversation, also before it was shortened (--in: in
+                                             another's): the newest pieces with all the words, each with
+                                             a number; pyl agents find --open <number> gives it whole
+  pyl agents new --once "<job>" [--conn <conn>]
+                                             have one job done, in a context of its own; the result comes
+                                             back to you as a message. A long job: --handover-file <path>
+  pyl agents brief [<agent>]                 what a subagent should know first: the user's own words,
+                                             where it stands, what's still open, the files changed and
+                                             the connections used: pyl agents brief > .brief.md
   pyl agents message <agent> "<text>" [--attach "<name>"|<path>]
-                                             write to an agent (its name or id), a task (its id), or
+                                             write to an agent (its name or id; a one-off job: its id), or
                                              pylon (to ask for a change to Pylon). It gets the message
                                              with your name and sends its answer back the same way.
                                              --attach: what it's about, once for each: a design, note
@@ -875,30 +893,6 @@ keeping. Yours to keep true, without asking. With one product, the page lists it
   pyl workspaces [list] [--json]             every workspace, and the agents in it
   pyl workspaces new "<name>"                make one: then it can have agents (pyl agents help)`,
 
-  tasks: `pyl tasks — the tasks in this workspace: what they did and where they're at; start one, or write to one.
-
-  pyl tasks [list] [<words>] [--json]        what waits for the user or works first, then the newest: id,
-                                             status, name, and where it's at or its answer's first line;
-                                             with words, the ones whose prompt or answer has them
-  pyl tasks show [<id>] [--steps]            what it was asked, its answer, and the files it saved
-                                             (read them from its folder); --steps: the commands it ran
-                                             and what came back
-  pyl tasks find "<words>" [--in <id>]       what was said, run and printed earlier in your own
-                                             conversation, also before it was shortened (--in: in
-                                             another task's): the newest pieces with all the words,
-                                             each with a number; pyl tasks find --open <number>
-                                             gives that one whole
-  pyl tasks brief [<id>]                     what a subagent should know first: the user's own words,
-                                             where it stands, what's still open, the files changed and
-                                             the connections used. Save it and point the subagent at
-                                             it: pyl tasks brief > .brief.md
-  pyl tasks tools                            Claude Code's Workflow and ReportFindings, put away to save
-                                             tokens: you have them from your next turn
-  pyl tasks new "<prompt>" [--conn <conn>]   start a task, as the user would (their agent and mode)
-  To write to a task (one you started, or that wrote to you): pyl agents message <its id> "<text>".
-  Its answer, and a task's result, come back to you as a message.
-  What it learned about a connection is in that connection's memo (pyl memo <conn>).`,
-
   hooks: `pyl hooks — an agent's own "when this happens, or at this time, tell me …". Each comes as
 a message in your conversation (the user sees it folded, under the hook's name); the user sees your
 hooks beside it, under Hooks, with a switch each. What you change yourself never sets off your own.
@@ -928,7 +922,7 @@ each item with an "id" that stays the same (and a "title"; its other keys come w
   pyl watch <conn> [off | on | run]          show it, turn it off or on, or look now`,
 };
 // Other words for an area's help: pyl help watch, pyl remove help, pyl limit help.
-const AREA_OF = { workspace: 'workspaces', project: 'projects', versions: 'projects', version: 'projects', changes: 'projects', product: 'products', agent: 'agents', task: 'tasks', watch: 'hooks', hook: 'hooks', triggers: 'hooks', trigger: 'hooks', on: 'hooks', remove: 'add', rm: 'add', limit: 'run', call: 'run' };
+const AREA_OF = { workspace: 'workspaces', project: 'projects', versions: 'projects', version: 'projects', changes: 'projects', product: 'products', agent: 'agents', task: 'agents', tasks: 'agents', watch: 'hooks', hook: 'hooks', triggers: 'hooks', trigger: 'hooks', on: 'hooks', remove: 'add', rm: 'add', limit: 'run', call: 'run' };
 
 // What an action does, for the approval rules: read, change, danger (delete, refund, pay, send), sudo.
 // A control whose press is one of those: a button that says it; a link only when it starts with it
@@ -994,7 +988,7 @@ const VALUED = new Set(['name', 'about', 'for', 'auth', 'header', 'port', 'key',
 // An option the command doesn't take is refused, with the ones it does (an agent that gets no word
 // believes it worked). Known: what its help names, and these it takes without saying (kept short).
 const QUIET_OPTS = {
-  notes: ['md'], designs: ['html', 'task-ask', 'with', 'reply'], tasks: ['hook', 'got', 'file', 'attach'], agents: ['file', 'attach', 'handover-file'],
+  notes: ['md'], designs: ['html', 'task-ask', 'with', 'reply'], agents: ['file', 'attach', 'handover-file', 'hook', 'got'],
   sheets: ['limit', 'italic', 'underline', 'no-bold'], files: ['limit', 'page', 'rel', 'count', 'pinned', 'about', 'summary'],
   browse: ['max-chars', 'links', 'screenshot'], add: [...VALUED, 'production', 'key-later'], web: ['max-chars', 'limit', 'data', 'header', 'for'],
   api: ['header', 'text', 'masks'], ssh: ['text', 'masks'], memo: ['name', 'about'], tools: ['name'], look: ['title'], crew: ['sees'], hooks: ['tell', 'goal'],
@@ -2346,7 +2340,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       return x;
     })();
     if (r === 'saved') return null;
-    if (r === 'create' && ctx.task && !ctx.setup) return { out: `${conn.name} ${refused ? 'refused its key' : 'has no key yet'}. Don't ask the user, and don't make one here: pyl connect ${conn.id} --for "<what you need it for>" starts a connection task that does. Then end your turn; you go on when it's connected.`, code: 7, make: true };
+    if (r === 'create' && ctx.task && !ctx.setup) return { out: `${conn.name} ${refused ? 'refused its key' : 'has no key yet'}. Don't ask the user, and don't make one here: pyl connect ${conn.id} --for "<what you need it for>" starts an agent that does. Then end your turn; you go on when it's connected.`, code: 7, make: true };
     if (r === 'create') {
       // The agent makes a new key on the service's site, signed in as the user.
       const t = (conn.auth || {}).type;
@@ -3801,7 +3795,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // workspace, maybe under another agent. An agent reaches its peers (on its own: every other agent on
   // its own, in any workspace; in a team: the others in it), its lead and its own team. Another agent's
   // team is reached through that agent, which leads it (mayWrite).
-  const AGENTS_USAGE = 'pyl agents [list] | message <agent> "<text>" [--attach "<name>"|<path>] | new "<name>" --about "<what it\'s for>" --handover "<what it should know>" [--in <workspace>] [--under <agent> | --project <project>] [--attach "<name>"|<path>] | under <agent> <lead>|none | archive <agent> | restore <agent>';
+  const AGENTS_USAGE = 'pyl agents [list] | <words> | show [<agent>] [--steps] | find "<words>" [--in <agent>] | new --once "<job>" [--conn <conn>] | message <agent> "<text>" [--attach "<name>"|<path>] | new "<name>" --about "<what it\'s for>" --handover "<what it should know>" [--in <workspace>] [--under <agent> | --project <project>] [--attach "<name>"|<path>] | under <agent> <lead>|none | archive <agent> | restore <agent>';
   // pyl reads a message's files itself; one that left --file in the words is older than that.
   const OLD_PYL = 'Nothing was sent: this pyl can’t send files (it’s older than this Pylon). Use the pyl of this Pylon, or send the message without --file and --attach.';
   const withFiles = (ctx, got) => {
@@ -3839,7 +3833,11 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   async function agentsCmd(argv, who, ctx) {
     let sub = argv[0];
     const me = ctx.task ? conns.task(ctx.task) : null;
-    if (!sub || sub === 'list' || sub === 'ls') {
+    // What one did or said, and those that match some words: agents and one-off jobs alike.
+    if (/^(show|view|find|brief)$/.test(sub || '')) return tasksCmd(argv, who, ctx);
+    if (!sub || sub.startsWith('--') || /^(list|ls|search)$/.test(sub)) {
+      const l = argv.filter((a, i) => (i || a.startsWith('--')) && a !== '--recent');
+      if (argv.includes('--recent') || l.some((a) => !a.startsWith('--'))) return tasksCmd(['list', ...l], who, ctx);
       const every = agentsAll().filter((t) => !t.archived), live = every.filter((t) => near(me, t));
       if (argv.includes('--json')) return { out: JSON.stringify(live.map((t) => { const up = t.parent && conns.task(t.parent); return { id: t.id, name: t.name, workspace: o.wsName ? o.wsName(t.ws) : t.ws, under: up ? up.name : undefined, project: (o.project && o.project.ofAgent(t)) || undefined, leads: every.filter((x) => x.parent === t.id).length || undefined, state: t.status === 'running' ? 'working' : t.status === 'needs' || (asking && asking(t.id)) ? 'waiting for the user' : 'idle', asks: (asking && (!me || (t.ws || '') === (me.ws || '')) && asking(t.id)) || undefined, about: firstLine(t.about) || undefined, you: t.id === ctx.task || undefined }; }), null, 2), code: 0 };
       if (!live.length) return { out: 'No agents yet. Make one with: pyl agents new "<name>" --about "<what it\'s for>" --handover "<what it should know>"', code: 0 };
@@ -3851,10 +3849,10 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       return { out: live.map(line).join('\n') + (o.teamFile ? `\n\nTheir names, what they're for, who leads whom and their projects: ${o.teamFile.path(ctx)} (edit it to change them)` : ''), code: 0 };
     }
     if (sub === 'message' || sub === 'msg' || sub === 'say') {
-      // pylon is always the agent that changes Pylon, as with pyl tasks message (even with one named Pylon).
+      // pylon is always the agent that changes Pylon, even with one named Pylon.
       const t = /^(improve|pylon)$/i.test(argv[1] || '') ? null : agentBy(argv[1]);
-      // A task's id (one you started, or that wrote to you), or pylon (the agent that changes Pylon):
-      // the one way to write to anyone. (pyl tasks message, as it was, still works, out of help.)
+      // A one-off job's id (one you gave out, or that wrote to you), or pylon (the agent that changes Pylon):
+      // the one way to write to anyone.
       if (!t && (/^t[0-9a-f]{8}$/.test(argv[1] || '') || /^(improve|pylon)$/i.test(argv[1] || ''))) return tasksCmd(argv, who, ctx);
       const text = argv.slice(2).join(' ').trim();
       if (!t) return { out: argv[1] ? `No agent “${argv[1]}”. pyl agents lists them.` : 'Say which agent: pyl agents message <agent> "<text>"', code: 64 };
@@ -3868,12 +3866,22 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const busy = t.status === 'running';
       let got = [];
       if (sender && o.messageTask) { try { got = await o.messageTask(sender, t, text, ctx.files, ctx.attach, ctx.ws); } catch (e) { return { out: e.message, code: e.code || 1 }; } }
-      else if (ctx.attach && ctx.attach.length) return { out: 'Only an agent or a task can attach a design, a note or a sheet. Nothing was sent.', code: 64 };
+      else if (ctx.attach && ctx.attach.length) return { out: 'Only an agent can attach a design, a note or a sheet. Nothing was sent.', code: 64 };
       else o.replyTask(t, text, ctx.files);
       return { out: `Sent to ${t.name}${withFiles(ctx, got)}${busy ? ': it reads it when this step is done' : ''}.${sender ? ' Its answer comes back to you as a message.' : ''}`, code: 0 };
     }
-    if (!o.agents) return { out: 'Agents aren’t available here.', code: 3 };
-    if (sub === 'new' || sub === 'add' || sub === 'create') {
+    // For one job only: a task of its own, which isn't in the user's list of agents.
+    const makes = /^(new|add|create)$/.test(sub);
+    if (makes && argv.includes('--once')) {
+      const extra = ['--about', '--in', '--under', '--project'].find((x) => argv.includes(x)), conn = valueOf(argv, '--conn');
+      if (extra) return { out: `Nothing was started: ${extra} is for an agent that stays, and --once for one job. One of the two.`, code: 64 };
+      if ((ctx.files && ctx.files.length) || (ctx.attach && ctx.attach.length)) return { out: 'Nothing was started: say in the job where the files are (their paths), or what the design, note or sheet is called.', code: 64 };
+      const job = argv.slice(1).filter((a, i, l) => !/^--(once|conn|handover)$/.test(a) && !/^--(conn|handover)$/.test(l[i - 1] || '')).join(' ').trim();
+      return tasksCmd(['new', [job, valueOf(argv, '--handover')].filter(Boolean).join('\n\n'), ...(conn ? ['--conn', conn] : [])], who, ctx);
+    }
+    if (makes && argv.includes('--conn')) return { out: 'No agent was made: --conn goes with --once, for one job (pyl agents new --once "<job>" --conn <conn>).', code: 64 };
+    if (makes) {
+      if (!o.agents) return { out: 'Agents aren’t available here.', code: 3 };
       if (ctx.crew) return { out: CREW_NO, code: 3 };
       const about = valueOf(argv, '--about'), inWs = valueOf(argv, '--in'), under = valueOf(argv, '--under'), project = valueOf(argv, '--project'), handover = String(valueOf(argv, '--handover') || '').trim().replace(/^--[a-z]+$/, ''); // (a flag isn't one)
       const opt = /^--(about|in|under|project|handover)$/;
@@ -3890,16 +3898,22 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
       return o.agents.create({ name, about, ws: inWs || '', parent: up ? up.id : '', project: project || '', handover }, who, ctx);
     }
-    // (as commands, from before the file)
-    if (sub === 'under' || sub === 'project') return { out: `Who leads whom, and which project an agent is on, is in a file now: ${o.teamFile.path(ctx)}. Edit it there.`, code: 64 };
     if (sub === 'archive' || sub === 'restore') {
+      if (!o.agents) return { out: 'Agents aren’t available here.', code: 3 };
       if (ctx.crew) return { out: CREW_NO, code: 3 };
       const t = agentBy(argv[1], sub === 'restore');
       if (!t) return { out: argv[1] ? `No ${sub === 'restore' ? 'archived ' : ''}agent “${argv[1]}”.` : `Say which agent: pyl agents ${sub} <agent>`, code: 64 };
       if (!near(me, t)) return { out: `${t.name} works for ${(conns.task(t.parent) || t).name}: that’s for ${(conns.task(t.parent) || t).name}, or the user, to do.`, code: 77 };
       return o.agents[sub](t, who, ctx);
     }
-    return { out: AGENTS_USAGE, code: 64 };
+    // Else words to find some by; when none has them, maybe a command that isn't one.
+    const r = await tasksCmd(['list', ...argv], who, ctx);
+    if (!r.none) return r;
+    // (as commands, from before the file)
+    if (sub === 'under' || sub === 'project') return { out: `Who leads whom, and which project an agent is on, is in a file now: ${o.teamFile.path(ctx)}. Edit it there.`, code: 64 };
+    const meant = { ask: 'message', tell: 'message', write: 'message', send: 'message', reply: 'message', start: 'new', run: 'new', delete: 'archive', remove: 'archive', stop: 'message', read: 'show', status: 'show', steps: 'show' }[sub]
+      || CC.nearest(sub, ['message', 'new', 'show', 'find', 'brief', 'archive', 'restore', 'list'], 1).find((x) => Math.abs(x.length - sub.length) <= 2);
+    return meant && !argv.includes('--json') ? { out: `There’s no pyl agents ${sub}: did you mean pyl agents ${meant}? As words to search for: ${r.out}`, code: 64 } : r;
   }
 
   /* ---------- Access: pyl access ---------- */
@@ -3915,7 +3929,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const me = ctx.task && conns.task(ctx.task) && o.access.of(conns.task(ctx.task)), sub = argv[0], forWhom = valueOf(argv, '--for');
     if (!me && !forWhom && !/^(on|off)$/.test(sub || '') && !sub) return { out: ACCESS_USAGE, code: 64 };
     const q = forWhom || (sub && !/^(on|off|list)$/.test(sub) ? sub : ''), t = q ? agentBy(q) : me;
-    if (!t || t.kind !== 'agent') return { out: q ? `No agent “${q}”. pyl agents lists them.` : 'Only an agent has access of its own: a task has that of the agent it works for.', code: 64 };
+    if (!t || t.kind !== 'agent') return { out: q ? `No agent “${q}”. pyl agents lists them.` : 'Only an agent has access of its own: a one-off job has that of the agent it works for.', code: 64 };
     // Its own, and that of those it leads.
     const leads = (x) => { const seen = new Set(); for (let y = x; y && y.parent && !seen.has(y.id); y = conns.task(y.parent)) { seen.add(y.id); if (me && y.parent === me.id) return true; } return false; };
     if (me && t.id !== me.id && !leads(t)) return { out: `${t.name}’s access is the user's to change (its header › Access).`, code: 77 };
@@ -3972,11 +3986,10 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     return { out: 'pyl workspaces [list] [--json] | new "<name>"', code: 64 };
   }
 
-  /* ---------- Past tasks: pyl tasks ---------- */
-  // What earlier tasks in this workspace did, for an agent that builds on one: the list, then one
-  // task's prompt, answer and files (its steps with --steps). Not the agent's raw conversation:
-  // what it found is in the answer, the files and the connections' memos.
-  const TASKS_USAGE = 'pyl tasks [list] [<words>] | show [<id>] [--steps] (no id: this task) | find "<words>" [--in <id>] | find --open <number> | new "<prompt>" [--conn <conn>] | message <id> "<text>" [--attach "<name>"|<path>]';
+  /* ---------- What agents and one-off jobs did: pyl agents <words>, show, find, brief, new --once ---------- */
+  // Every conversation is a task here: an agent's (kind 'agent'), or a one-off job's. This does what's the same for
+  // both. pyl tasks was a command of its own for it, and still works, out of help: what it prints names pyl agents.
+  // (pyl tasks inbox is Pylon's own, for the agents' hooks.)
   const day = (ms) => new Date(Number(ms) || 0).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
   const firstLine = (t) => String(t || '').split('\n').map((l) => l.replace(/^[#*\->\s]+|\*\*/g, '').trim()).find(Boolean) || '';
   async function tasksCmd(argv, who, ctx) {
@@ -3989,10 +4002,14 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // One it may write to (near), and of a project only for those on it: a conversation says what's in it.
     const asks = ctx.task && conns.task(ctx.task), mayRead = (t) => all || !asks || t.id === asks.id || (near(asks, t) && (!o.project || o.project.same(asks, t)));
     const here = conns.tasks.filter((t) => all || (t.ws || 'personal') === ws), seen = here.filter(mayRead);
-    const shutOne = (id) => { const t = here.find((x) => x.id === id && !mayRead(x)); return t ? { out: `${t.name || t.id}’s conversation is for ${near(asks, t) ? 'those on its project' : 'its team'}. Ask it, or who leads it, for what you need (pyl agents).`, code: 77 } : null; };
+    const shutOne = (t) => (t && !mayRead(t) ? { out: `${t.name || t.id}’s conversation is for ${near(asks, t) ? 'those on its project' : 'its team'}. Ask it, or who leads it, for what you need (pyl agents).`, code: 77 } : null);
+    // One by its id, or its name: of several, one that's still in the list.
+    const oneOf = (q) => { const k = String(q || '').trim().replace(/^@/, '').toLowerCase(), of = (l) => l.find((t) => t.id === k) || l.filter((t) => t.name && t.name.toLowerCase() === k).sort((a, b) => !!a.archived - !!b.archived || (b.kind === 'agent') - (a.kind === 'agent'))[0]; return k ? of(seen) || of(here) : undefined; };
+    const inId = (t) => (t.kind === 'agent' && oneOf(t.name) === t ? `"${t.name}"` : t.id);
+    const noOne = (q) => ({ out: `No agent or one-off job “${q}”${where}. pyl agents lists the agents; pyl agents <words> finds past jobs too.`, code: 64 });
     const mine = seen.filter((t) => t.id !== ctx.task && (!t.archived || t.improve)); // archived: show still finds them (and words, what Improve Pylon did)
     let sub = argv[0];
-    if (sub === 'list' || sub === 'ls') { argv = argv.slice(1); sub = argv[0]; }
+    if (sub === 'list' || sub === 'ls') { argv = argv.slice(1); sub = ''; } // (the rest is words, also “new”)
     // One of someone else's shared project: it works there, and its words are theirs.
     const elsewhere = (t) => (t.there ? ` · on ${o.thereFrom ? o.thereFrom(t) : 'someone'}’s Mac` : '');
     // Where a task is at, in a line: what it's waiting for, its last words or command, or its answer.
@@ -4005,16 +4022,17 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
       return t.answer ? firstLine(t.answer).slice(0, 160) : t.error ? 'failed: ' + firstLine(t.error).slice(0, 140) : '';
     };
+    const named = argv.slice(1).filter((a) => !a.startsWith('--')).join(' ').trim(); // (a name of two words, without quotes)
     if (sub === 'new' || sub === 'start') {
       const conn = valueOf(argv, '--conn');
       const prompt = argv.slice(1).filter((a, i, l) => a !== '--conn' && l[i - 1] !== '--conn').join(' ').trim();
-      if (!prompt) return { out: 'Say what the task is: pyl tasks new "<prompt>" [--conn <conn>]', code: 64 };
+      if (!prompt) return { out: 'Say what the job is: pyl agents new --once "<job>" [--conn <conn>]', code: 64 };
       if (conn && !conns.get(conn)) return { out: `No connection “${conn}”. pyl list shows them.`, code: 64 };
-      if (!o.newTask) return { out: 'Starting tasks isn’t available here.', code: 3 };
+      if (!o.newTask) return { out: 'Starting a job isn’t available here.', code: 3 };
       // Started by a task: the new one knows who asked, and sends its result back as a message.
       const from = ctx.task && conns.task(ctx.task) ? ctx.task : '';
       const t = o.newTask(prompt, conn || '', ws, from);
-      return { out: `Started ${t.id}: ${firstLine(prompt).slice(0, 100).replace(/[.!?]+$/, "")}.${from ? ' Its result comes back to this task as a message when it’s done.' : ''} Its progress: pyl tasks, or pyl tasks show ${t.id}.`, code: 0 };
+      return { out: `Started ${t.id}: ${firstLine(prompt).slice(0, 100).replace(/[.!?]+$/, "")}.${from ? ' Its result comes back to you as a message when it’s done.' : ''} Its progress: pyl agents show ${t.id}.`, code: 0 };
     }
     // Messages that came while this task works, handed to its agent between steps (Claude Code's
     // PostToolUse hook runs pyl tasks inbox --hook after every tool), as Claude Code does with what
@@ -4043,46 +4061,46 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const text = argv.slice(2).join(' ').trim();
       if (toPylon && !t && text) { const made = o.pylonMake(ctx); if (!made.t) return made; t = made.t; } // (the first change asked for)
       if (toPylon && !t) return { out: 'Say what to change, and why: pyl agents message pylon "<text>"', code: 64 };
-      if (!t) return { out: argv[1] ? `No task or agent “${argv[1]}”${where}. pyl tasks and pyl agents list them.` : 'Say which: pyl agents message <agent or task id> "<text>"', code: 64 };
-      if (t.id === ctx.task) return { out: 'That’s this task: say it in your answer instead.', code: 64 };
+      if (!t) return { out: argv[1] ? `No agent or one-off job “${argv[1]}”${where}. pyl agents lists the agents; pyl agents <words> finds past jobs too.` : 'Say which: pyl agents message <agent> "<text>"', code: 64 };
+      if (t.id === ctx.task) return { out: 'That’s you: say it in your answer instead.', code: 64 };
       const no = toPylon ? '' : mayWrite(me, t); // (a change to Pylon: anyone may ask)
       if (no) return { out: no, code: 77 };
       if (argv.includes('--file') || argv.includes('--attach')) return { out: OLD_PYL, code: 64 };
       if (!text) return { out: `Say what to write: pyl agents message ${t.id} "<text>"`, code: 64 };
-      if (!o.replyTask) return { out: 'Writing to tasks isn’t available here.', code: 3 };
+      if (!o.replyTask) return { out: 'Writing to agents isn’t available here.', code: 3 };
       const sender = ctx.task && conns.task(ctx.task);
       const busy = t.status === 'running';
       let got = [];
       if (sender && o.messageTask) { try { got = await o.messageTask(sender, t, text, ctx.files, ctx.attach, ctx.ws); } catch (e) { return { out: e.message, code: e.code || 1 }; } }
-      else if (ctx.attach && ctx.attach.length) return { out: 'Only an agent or a task can attach a design, a note or a sheet. Nothing was sent.', code: 64 };
+      else if (ctx.attach && ctx.attach.length) return { out: 'Only an agent can attach a design, a note or a sheet. Nothing was sent.', code: 64 };
       else o.replyTask(t, text, ctx.files);
-      return { out: `Sent to ${t.id} (${t.name || firstLine(t.prompt).slice(0, 50)})${withFiles(ctx, got)}${busy ? ': it reads it when this step is done' : ''}.${sender ? ' Its answer comes back to this task as a message.' : ''}`, code: 0 };
+      return { out: `Sent to ${t.id} (${t.name || firstLine(t.prompt).slice(0, 50)})${withFiles(ctx, got)}${busy ? ': it reads it when this step is done' : ''}.${sender ? ' Its answer comes back to you as a message.' : ''}`, code: 0 };
     }
-    if (sub === 'tools') return ctx.task && o.agentTools ? { out: o.agentTools(ctx.task), code: 0 } : { out: 'pyl tasks tools is for an agent, from its own task.', code: 64 };
+    if (sub === 'tools') return ctx.task && o.agentTools ? { out: o.agentTools(ctx.task), code: 0 } : { out: 'pyl tools workflow is for an agent, from its own conversation.', code: 64 };
     // Its conversation as its AI program keeps it, all of it (find.js): what was in it before it was shortened too.
     if (sub === 'find') {
-      const USE = 'pyl tasks find "<words>" [--in <task id>], then pyl tasks find --open <number>';
+      const USE = 'pyl agents find "<words>" [--in <agent>], then pyl agents find --open <number>';
       const id = valueOf(argv, '--in') || ctx.task, n = valueOf(argv, '--open');
       if (argv.includes('--in') && !valueOf(argv, '--in')) return { out: USE, code: 64 };
-      const t = seen.find((x) => x.id === id);
-      if (!t && shutOne(id)) return shutOne(id);
-      if (!t) return { out: id ? `No task “${id}”${where}. pyl tasks lists them.` : `From a task, or with a task's id: ${USE}`, code: 64 };
+      const t = oneOf(id);
+      if (!t) return id ? noOne(id) : { out: `Say whose, with --in <agent>: ${USE}`, code: 64 };
+      if (shutOne(t)) return shutOne(t);
       const words = argv.slice(1).filter((a, i, l) => !['--in', '--open'].includes(a) && !['--in', '--open'].includes(l[i - 1])).join(' ').toLowerCase().split(/\s+/).filter(Boolean);
       if (argv.includes('--open') ? !n || words.length : !words.length) return { out: USE, code: 64 };
-      const own = t.id === ctx.task, whose = own ? 'your conversation' : `the conversation of ${t.name || t.id}`, inIt = own ? '' : ` --in ${t.id}`;
+      const own = t.id === ctx.task, whose = own ? 'your conversation' : `the conversation of ${t.name || t.id}`, inIt = own ? '' : ` --in ${inId(t)}`;
       const { env } = t.agent === 'codex' ? await require('./codex').findCodex() : await require('./claude').findClaude();
       const r = t.session && !t.there ? await FIND.look({ agent: t.agent || 'claude', session: t.session, env, ...(n ? { n } : { words }) }) : null;
-      if (!r) return { out: `What was said in ${whose} isn’t on this Mac${t.session ? '' : ' yet, or its AI no longer has it'}. pyl tasks show${own ? '' : ' ' + t.id} --steps has its steps.`, code: 1 };
-      if (n) return r.piece ? { out: `[Piece ${n} · ${day(r.piece.at)} · ${r.piece.who}]\n${r.piece.text}\n[End of piece ${n}]`, code: 0 } : { out: `No piece ${n} in ${whose}. pyl tasks find "<words>"${inIt} gives the numbers.`, code: 1 };
+      if (!r) return { out: `What was said in ${whose} isn’t on this Mac${t.session ? '' : ' yet, or its AI no longer has it'}. pyl agents show${own ? '' : ' ' + inId(t)} --steps has its steps.`, code: 1 };
+      if (n) return r.piece ? { out: `[Piece ${n} · ${day(r.piece.at)} · ${r.piece.who}]\n${r.piece.text}\n[End of piece ${n}]`, code: 0 } : { out: `No piece ${n} in ${whose}. pyl agents find "<words>"${inIt} gives the numbers.`, code: 1 };
       if (!r.hits.length) return { out: `Nothing in ${whose} has ${words.length > 1 ? 'all of these words in one piece. Try fewer, or others.' : `“${words[0]}”.`}`, code: 0 };
       return { out: `${FIND.TOP}${whose}:\n${r.hits.map((h) => `${h.n} · ${day(h.at)} · ${h.who}\n  ${h.some}`).join('\n')}\n${FIND.END}${inIt}${r.hits.length >= FIND.MOST ? ' (older ones: add a word)' : ''}`, code: 0 };
     }
     if (sub === 'brief') {
       // For a subagent, which starts knowing nothing: the task as its agent knows it, short. The
       // user's own words in full (the latest when there are many), not the agent's summary of them.
-      const t = seen.find((x) => x.id === (argv[1] || ctx.task)) || (!argv[1] && ctx.task && conns.task(ctx.task));
-      if (!t && shutOne(argv[1])) return shutOne(argv[1]);
-      if (!t) return { out: argv[1] ? `No task “${argv[1]}”${where}.` : 'pyl tasks brief [<id>]: from a task, or with a task\'s id.', code: 64 };
+      const t = named ? oneOf(named) : ctx.task && conns.task(ctx.task);
+      if (!t) return named ? noOne(named) : { out: 'Say whose: pyl agents brief <agent>', code: 64 };
+      if (shutOne(t)) return shutOne(t);
       const RV = require('./review');
       const said = RV.entries(t, 0).filter((e) => e.user).map((e) => (e.text.length > 3000 ? e.text.slice(0, 3000) + ' …' : e.text));
       let words = said.join('\n\n');
@@ -4091,21 +4109,19 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const used = [...new Set(t.steps.filter((x) => x.kind === 'cmd').flatMap((x) => [...String(x.cmd || '').matchAll(/\bpyl\s+(?:web|api|run|ssh|memo)\s+([\w.-]+)/g)].map((m) => m[1])))].map((c) => conns.get(c)).filter(Boolean);
       const st = t.reviewState;
       const open = st && st.musts && st.musts.length && st.v !== 'complete' ? st.musts.map((m) => '- ' + m).join('\n') : '';
-      const out = [`# Brief: ${t.name || firstLine(t.prompt).slice(0, 80)} (${t.id})`, 'What the task you are helping with is about. The user\'s own words decide; do only the job you were given, and report what you found.',
+      const out = [`# Brief: ${t.name || firstLine(t.prompt).slice(0, 80)} (${t.id})`, 'What the agent you are helping is working on. The user\'s own words decide; do only the job you were given, and report what you found.',
         '## What the user asked, in their own words (oldest first)', words || '(nothing yet)',
         '## Where it stands: the agent\'s last answer', String(t.answer || '(none yet)').slice(0, 4000)];
       if (open) out.push('## Still open (the reviewer\'s last word)', open);
-      if (files.length) out.push('## Files changed in this task', files.map((f) => '- ' + f).join('\n'));
+      if (files.length) out.push('## Files changed', files.map((f) => '- ' + f).join('\n'));
       if (used.length) out.push('## Connections it uses', used.map((c) => `- ${c.id}: ${c.name}${c.about ? ' · ' + firstLine(c.about).slice(0, 140) : ''}`).join('\n'));
-      out.push('## Working here', `- Websites, APIs and servers behind the user's sign-ins only through pyl (pyl help). Read a connection's memo first (pyl memo <conn>).\n- The task's folder: ${taskDir(t.id)}.`);
+      out.push('## Working here', `- Websites, APIs and servers behind the user's sign-ins only through pyl (pyl help). Read a connection's memo first (pyl memo <conn>).\n- Its folder: ${taskDir(t.id)}.`);
       return { out: out.join('\n\n'), code: 0 };
     }
     if (sub === 'show' || sub === 'view') {
-      // No id (or only --steps): the task asking.
-      if (!argv[1] || argv[1].startsWith('--')) argv = [sub, ctx.task || '', ...argv.slice(1)];
-      const t = seen.find((x) => x.id === argv[1]);
-      if (!t && shutOne(argv[1])) return shutOne(argv[1]);
-      if (!t) return { out: argv[1] ? `No task “${argv[1]}”${where}. pyl tasks lists them.` : TASKS_USAGE, code: 64 };
+      const t = oneOf(named || ctx.task); // (none named: the one asking)
+      if (!t) return named ? noOne(named) : { out: 'Say which: pyl agents show <agent> [--steps]', code: 64 };
+      if (shutOne(t)) return shutOne(t);
       const dir = t.folder ? taskDir(t.id) : '';
       let files = [];
       try { if (dir) files = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => !d.name.startsWith('.')).map((d) => d.name + (d.isDirectory() ? '/' : '')); } catch (e) { /* none */ }
@@ -4114,7 +4130,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (t.error) out.push('', 'Error: ' + t.error);
       const later = t.steps.filter((x) => x.kind === 'you').slice(1);
       if (later.length) out.push('', `Written since: ` + later.map((x) => `${x.from ? `${x.from.name}: ` : x.who ? `${x.who.name} (a guest): ` : ''}“${firstLine(x.text).slice(0, 80)}”`).join(', '));
-      out.push('', dir ? `Files (${dir}):` : 'Files: none (a task from before tasks had folders)');
+      out.push('', dir ? `Files (${dir}):` : 'Files: none (it’s from before jobs had folders)');
       if (dir) out.push(files.length ? files.slice(0, 60).map((f) => '  ' + f).join('\n') + (files.length > 60 ? `\n  … ${files.length - 60} more` : '') : '  (none)');
       if (argv.includes('--steps')) {
         out.push('', 'Steps:');
@@ -4129,18 +4145,18 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
           else if (x.kind === 'agent') out.push(`${pad}[subagent: ${x.title}]${x.state === 'error' ? '   (failed)' : ''}${x.out ? '\n      → ' + firstLine(x.out).slice(0, 160) : ''}`);
           else if (x.kind === 'cmd') out.push(`${pad}$ ${String(x.cmd).slice(0, 200)}${x.state === 'error' ? '   (failed)' : ''}${x.out ? '\n' + pad + '    → ' + firstLine(x.out).slice(0, 160) : ''}`);
         }
-      } else out.push('', `Its steps (commands run, and what came back): pyl tasks show ${t.id} --steps`);
+      } else out.push('', `Its steps (commands run, and what came back): pyl agents show ${inId(t)} --steps`);
       return { out: out.join('\n'), code: 0 };
     }
-    // pyl tasks [<words>]: what waits for the user, what works, then what did something last; with words, the ones whose name, prompt or answer has them all.
+    // pyl agents <words>, or --recent: what waits for the user, what works, then what did something last; with words, the ones whose name, prompt or answer has them all.
     if (sub === 'status') argv = argv.slice(1); // (as it was called: the same list now)
     const words = argv.filter((a) => !a.startsWith('--')).join(' ').toLowerCase().split(/\s+/).filter(Boolean);
-    const hits = mine.filter((t) => { const hay = `${t.name} ${t.prompt} ${t.answer}`.toLowerCase(); return words.every((w) => hay.includes(w)); })
+    const hits = mine.filter((t) => { const hay = `${t.name} ${t.about || ''} ${t.prompt} ${t.answer}`.toLowerCase(); return words.every((w) => hay.includes(w)); })
       .sort((a, b) => ({ needs: 0, running: 1 }[a.status] ?? 2) - ({ needs: 0, running: 1 }[b.status] ?? 2) || (b.updated || b.created || 0) - (a.updated || a.created || 0));
     if (argv.includes('--json')) return { out: JSON.stringify(hits.slice(0, 100).map((t) => ({ id: t.id, name: t.name || firstLine(t.prompt).slice(0, 80), created: t.created ? new Date(t.created).toISOString() : undefined, status: t.status, workspace: all ? wsName(t.ws || 'personal') : undefined, at: atNow(t) || undefined })), null, 2), code: 0 };
-    if (!hits.length) return { out: words.length ? `No task${where} mentions “${words.join(' ')}”.` : `No other tasks${where} yet.`, code: 0 };
-    const rows = hits.slice(0, 25).map((t) => `${t.id}  ${day(t.updated || t.created).padEnd(20)} ${String(t.status).padEnd(8)} ${t.name || firstLine(t.prompt).slice(0, 40)}${elsewhere(t)}${inOne(t)}${atNow(t) ? '\n            ' + atNow(t).slice(0, 160) : ''}`);
-    return { out: rows.join('\n') + (hits.length > 25 ? `\n… ${hits.length - 25} more: narrow with words (pyl tasks <words>)` : '') + `\n\nOne task's prompt, answer and files: pyl tasks show <id>`, code: 0 };
+    if (!hits.length) return { out: words.length ? `No agent or one-off job${where} mentions “${words.join(' ')}”.` : `No other agents or one-off jobs${where} yet.`, code: 0, none: true };
+    const rows = hits.slice(0, 25).map((t) => `${t.id}  ${day(t.updated || t.created).padEnd(20)} ${String(t.status).padEnd(8)} ${t.name || firstLine(t.prompt).slice(0, 40)}${t.kind === 'agent' ? ' · agent' : ''}${elsewhere(t)}${inOne(t)}${atNow(t) ? '\n            ' + atNow(t).slice(0, 160) : ''}`);
+    return { out: rows.join('\n') + (hits.length > 25 ? `\n… ${hits.length - 25} more: narrow with words (pyl agents <words>)` : '') + `\n\nWhat one was asked, its answer and files: pyl agents show <id>`, code: 0 };
   }
 
   /* ---------- Files: pyl files ---------- */
@@ -5034,7 +5050,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       return `${host} couldn't be reached (${c})`;
     }
   }
-  // pyl connect: a task that needs a connection gets one from a connection task, and goes on when it's there.
+  // pyl connect: a task that needs a connection gets one from an agent that sets it up, and goes on when it's there.
   async function connect(argv, who, ctx) {
     const use = String(valueOf(argv, '--for') || ''), account = String(valueOf(argv, '--account') || ''), own = ['--for', '--account'], where = argv.filter((a, i, l) => !own.includes(a) && !own.includes(l[i - 1]));
     if (where.length !== 1 || !use.trim()) return { out: 'Say what, and what you need it for: pyl connect <address or connection> --for "<what you need it for>"', code: 64 };
@@ -5062,8 +5078,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (!had) conns.update(c.id, { usedFor: now });
     const t = o.connectTask(conns.get(c.id), ctx.task || '', ws, had ? `Needed now: ${now}` : '');
     if (fresh && !t.busy) addedIn.set(c.id, t.id); // that task's own to take back, when the address turns out wrong
-    if (t.busy) return { out: `${c.name} is being set up already, in the task ${t.id}. Tell it what you need too, and it answers you: pyl agents message ${t.id} "…". Then end your turn.`, code: 0 };
-    return { out: `Connecting ${c.name}: the task ${t.id} does it, and asks the user to sign in if that's needed.${said ? ' ' + said : ''}${ctx.task ? ' Do what doesn\'t depend on it, then end your turn: when it\'s connected you get a message, and go on from there. Don\'t wait for it or look in between.' : ''}`, code: 0 };
+    if (t.busy) return { out: `${c.name} is being set up already, by the agent ${t.id}. Tell it what you need too, and it answers you: pyl agents message ${t.id} "…". Then end your turn.`, code: 0 };
+    return { out: `Connecting ${c.name}: the agent ${t.id} does it, and asks the user to sign in if that's needed.${said ? ' ' + said : ''}${ctx.task ? ' Do what doesn\'t depend on it, then end your turn: when it\'s connected you get a message, and go on from there. Don\'t wait for it or look in between.' : ''}`, code: 0 };
   }
   async function add(argv, who, ctx) {
     const kind = argv[0];
@@ -5362,7 +5378,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // Not after an app's own check: that has just said the same.
     const t = ctx.task && !['check-edits', 'ask'].includes(argv[0]) && argv[1] !== 'check' && conns.task(ctx.task);
     // Agents without hooks (Codex, Antigravity) get new messages with their next pyl command's answer.
-    if (t && t.agent !== 'claude' && r && typeof r.out === 'string' && !r.run && argv[0] !== 'tasks' && !ctx.crew && !ctx.quiet && o.takeInbox) {
+    if (t && t.agent !== 'claude' && r && typeof r.out === 'string' && !r.run && !(argv[0] === 'tasks' && argv[1] === 'inbox') && !ctx.crew && !ctx.quiet && o.takeInbox) {
       const inbox = o.takeInbox(t.id);
       if (inbox) r = Object.assign({}, r, { inbox: inboxWords(inbox), got: o.handings() });
     }
@@ -5665,7 +5681,7 @@ function helpAll(map, more) {
 
 // The commands at a glance, read from the helps (so the list in Settings can't fall behind them):
 // one part per area, its commands folded into one line each (pyl web <conn> open | read …).
-const AREA_TITLE = { look: 'Look', email: 'Signing up', devices: 'Your devices', tasks: 'Past tasks', workspaces: 'Workspaces', memo: 'Memos', ask: 'Asking you', web: 'Websites', browse: 'Any web page', run: 'Scripts', api: 'APIs', ssh: 'Servers', hooks: 'Hooks', add: 'Add and remove', vault: 'Vault', crew: 'Crew', apps: 'Apps', image: 'Images', tools: 'Tools' };
+const AREA_TITLE = { look: 'Look', email: 'Signing up', devices: 'Your devices', workspaces: 'Workspaces', memo: 'Memos', ask: 'Asking you', web: 'Websites', browse: 'Any web page', run: 'Scripts', api: 'APIs', ssh: 'Servers', hooks: 'Hooks', add: 'Add and remove', vault: 'Vault', crew: 'Crew', apps: 'Apps', image: 'Images', tools: 'Tools' };
 function formsOf(help) {
   const forms = [];
   for (const l of help.split('\n')) {
