@@ -1,6 +1,7 @@
 'use strict';
 // browser://away/?state=…: opening, lost, far, gone (another Mac's Pylon, shown here), taken (in use
-// on a third), connected (said for a moment over it), web (a website, which stays on its Mac).
+// on a third), connected (said for a moment over it), web (a website: seen only until its page, site.html, is over it,
+// or for good when the Pylon there is older than that).
 const q = new URLSearchParams(location.search), state = q.get('state');
 const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const name = esc(q.get('name')), by = esc(q.get('by')), what = esc(q.get('what'));

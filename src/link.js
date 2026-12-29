@@ -401,6 +401,7 @@ async function joinLink(L, o) {
 
 /* ---------- The channel ---------- */
 const PIECE = 480 * 1024, AT_ONCE = 4, RESEND_MS = 4000, PING_MS = 8000, LOST_MS = 20000, STALE_MS = 12000, DOWN_MS = 5000;
+const ACK_MS = 100; // what came is said in one: a request for each picture of a page would be half of all (relay/server.js, FAIR)
 // o: { key, room, relay, home: true | false }. 'open' (connected, or again), 'lost', 'gone' (the home
 // disconnected this device), 'event' (name, data). handle(name, fn): answers the other's calls.
 class Link extends EventEmitter {
@@ -486,7 +487,7 @@ class Link extends EventEmitter {
     this.had();
     this.emit('open', was);
   }
-  ack() { const S = this.S; if (S.ackT) return; S.ackT = setTimeout(() => { S.ackT = null; if (this.S === S) this.room.post({ t: 'a', s: S.s, a: S.in }).catch(() => {}); }, 40); }
+  ack() { const S = this.S; if (S.ackT) return; S.ackT = setTimeout(() => { S.ackT = null; if (this.S === S) this.room.post({ t: 'a', s: S.s, a: S.in }).catch(() => {}); }, ACK_MS); }
   // First byte: what it is (1: more pieces follow, 2: packed).
   take(S, b) {
     S.parts.push(b.subarray(1));
@@ -504,6 +505,7 @@ class Link extends EventEmitter {
       return;
     }
     if (o.ev) { if (o.n <= this.evin) return; this.evin = o.n; this.emit('event', o.ev, o.d); return; }
+    if (o.lo) { this.emit('event', o.lo, o.d); return; }
     if (o.call) {
       const fn = this.fns.get(o.fn), S = this.S;
       Promise.resolve().then(() => { if (!fn) throw new Error(`Unknown: ${o.fn}`); return fn(o.d); })
@@ -518,6 +520,8 @@ class Link extends EventEmitter {
     return new Promise((yes, no) => { const call = this.nextCall++; this.calls.set(call, { yes, no }); this.send({ call, fn, d }); });
   }
   event(ev, d) { if (!this.isOpen) return; const e = { ev, d, n: ++this.evn }; this.evs.push(e); if (this.synced) this.send(e); }
+  // Only worth something now (a picture of a page, a move of the mouse): not kept for after a lost connection.
+  loose(ev, d) { if (this.isOpen) this.send({ lo: ev, d }); }
   had() { this.send({ had: { me: this.inst, of: this.peer, n: this.evin } }); }
   send(o) {
     const S = this.S;

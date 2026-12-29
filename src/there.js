@@ -77,6 +77,7 @@ class There extends EventEmitter {
     this.emit('reached', r.name);
     if (['light', 'dark', 'system'].includes(r.theme)) nativeTheme.themeSource = r.theme;
     this.say('on');
+    for (const x of this.views.values()) if (x.kind === 'web' && !x.view.webContents.isDestroyed()) x.view.webContents.send('page:site', { again: true });
     if (this.o.said) { this.o.said = false; this.hello(); }
     if (r.again) for (const [v, x] of this.views) if (x.asked) { x.asked = false; this.tell('loaded', { v }); }
   }
@@ -204,6 +205,7 @@ class There extends EventEmitter {
     if (name === 'bye') { this.emit('bye'); return; }
     if (name === 'taken') { if (this.state !== 'taken') { this.by = d.by; this.say('taken'); } return; }
     const x = d && d.v ? this.views.get(d.v) : null, wc = x && !x.view.webContents.isDestroyed() ? x.view.webContents : null;
+    if (name === 'site') { if (wc && x.kind === 'web') { if (d.d) d.d = Buffer.from(d.d, 'base64'); wc.send('page:site', d); } return; }
     if (name === 'scene') this.scene(d);
     else if (name === 'send') {
       if (wc && !x.loading) wc.send(d.ch, ...unpack(d.a));
@@ -274,8 +276,9 @@ class There extends EventEmitter {
     const wc = x.view.webContents;
     if (it.k === 'shell') { if (x.n < 0) { x.n = 0; wc.loadURL(`browser://shell/${it.f}`).catch(() => {}); } }
     else if (it.k === 'web') {
-      const url = `browser://away/?state=web&by=${encodeURIComponent(this.home.name)}&what=${encodeURIComponent(it.what || '')}&url=${encodeURIComponent(it.url || '')}&back=${it.back ? 1 : ''}`;
-      if (x.url !== url) { x.url = url; wc.loadURL(url).catch(() => {}); }
+      // (Its address there isn't in this one: it changes as the site is used, and this page stays.)
+      const url = `browser://site/?state=web&by=${encodeURIComponent(this.home.name)}&what=${encodeURIComponent(it.what || '')}&back=${it.back ? 1 : ''}`;
+      if (!x.url) { x.url = url; wc.loadURL(url).catch(() => {}); }
     } else {
       if (x.n !== it.n) { x.n = it.n; x.url = it.u; x.files.clear(); wc.loadURL(it.u).catch(() => {}); }
       if (x.z !== it.z) { x.z = it.z; wc.setZoomFactor(it.z || 1); }
@@ -288,6 +291,15 @@ class There extends EventEmitter {
     this.views.delete(v);
     try { this.win.contentView.removeChildView(x.view); } catch (e) { /* not there */ }
     if (!x.view.webContents.isDestroyed()) x.view.webContents.close();
+  }
+  // A website of the home's, looked at and used here (ui/pages/site.js): looking is asked for, and lasts while it's on
+  // screen; what's done on it goes at once or not at all.
+  site(wc, cmd, a) {
+    const f = this.of(wc);
+    if (!f || f.x.kind !== 'web') return null;
+    if (cmd === 'site-on') return this.link.call('site-on', { v: f.v, g: a.g, k: a.k });
+    if (cmd === 'site-do' && this.state === 'on') this.link.loose('site', { v: f.v, g: a.g, l: a.l, drew: a.drew });
+    return true;
   }
   // The design system's styles, in Pylon's own layer (its pages link them).
   async css(only) {

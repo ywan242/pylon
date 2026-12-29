@@ -26,8 +26,10 @@ fs.mkdirSync(DIR, { recursive: true });
 
 // Fair use, per address (Caddy passes the sender's on; only trusted from this machine), so one
 // Pylon, or someone not Pylon, can't take the relay from everyone else. Far above what a Mac and
-// its phone and other Macs use: several Pylons behind one office address must fit too.
-const FAIR = { perSec: 100, burst: 1000, bytesPerMin: 256 << 20, live: 64, sharesPerDay: 500 };
+// its phone and other Macs use: several Pylons behind one office address must fit too. A website used from another Mac
+// is the most: some 25 pictures a second one way while it scrolls, and 30 bundles of input the other (with what each
+// side says it got, up to 80 requests), and two Macs at home share one address.
+const FAIR = { perSec: 300, burst: 1000, bytesPerMin: 256 << 20, live: 64, sharesPerDay: 500 };
 const users = new Map(); // address → {tokens, at, bytes, minute, live, shares, day}
 function addrOf(req) {
   const own = req.socket.remoteAddress;

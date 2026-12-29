@@ -22,7 +22,8 @@ shared (conversations, agents, approvals, connections, files).
   lost or can't be reached. What was typed and not sent is given back after either side started again.
 - `src/devices.js`: what's kept (devices.json, sealed with the vault's protection), pairing for the
   window, which Pylon is shown, Keep this Mac awake.
-- `ui/pages/away.*`: the full-window states, and the page in a website's place.
+- `src/site-far.js`: a website of the home's, shown and used on a device, whose side is `ui/pages/site.*`. See below.
+- `ui/pages/away.*`: the full-window states (and the page in a website's place, when the home is older than that).
 
 Worth knowing when you change something:
 - A new way for main to talk to a page: use `wc.send`, `sendPages`, `send`; they find the copy in use.
@@ -32,16 +33,32 @@ Worth knowing when you change something:
   or it stays in that screen.
 - A card that asks shows on every screen with its task. The first answer counts; the others say who
   answered (`answered`). Send the card's id with an answer (`q`), so a late click does nothing.
-- A website's tab is always the home's (`ensureWebTab`); a device has a page in its place that says
-  where it is.
+- A website's tab is always the home's (`ensureWebTab`, `SCR.here.tabs`), also when a device's click is what asks:
+  `tabs.get(id)` finds nothing there. A device's own tab of one stands for it (`farSite(tab)`).
 - A new native menu, file window, clipboard or Finder call works through home.js's `patch()`. A
   notification is made with `tellAway`: it goes to the device used last, if that's after this Mac was; with nobody
   at this Mac, to all of them; else here.
-- Not over the connection yet: websites (a page says where they are), windows of their own, Touch ID
+- Not over the connection yet: windows of their own, Touch ID
   (it's asked on the home; a card there says so).
 - To test: one test copy can connect to itself. Run `relay/server.js`, set it as the relay in
   Settings, show a code, and `api.invoke('device-join', code)` in the same window. A link: open it in a
   tab; the window says it's for another Mac, so `DV.fault = ''; dvDraw()` there, then Connect.
+
+## A website, used from a device
+
+The page stays on the home, and runs there. While a device has it on screen, and only then:
+- Chromium hands over each new picture of it (`beginFrameSubscription`), what changed since the last goes to the device
+  as a JPEG, and what's done there goes into the page as real input (`sendInputEvent`). While much of it moves, half as
+  sharp. A device that hasn't drawn the last pictures yet gets no more, so what it shows is never old.
+- Both go as `link.loose()`: said again after a lost connection, a click would land on a page that has moved on.
+- The page's view moves into a window on the home that nobody sees (opacity 0), as large as the device has room for: a
+  page draws only in a window that's shown, and Pylon's may be hidden. Shown on the home as well, it stays there.
+- What it would open on the home's screen (a select's list, its questions, a file window, the menu of a right click)
+  opens on the device (`t.far`, `where`). Pop-ups come as a tab there, or in the panel (`siteOpened`).
+- Nothing typed is kept or logged, a password can't be copied out, and an agent sees no more of the page than when the
+  user signs in on the home. No debugger is needed, so a tab Pylon leaves alone (manual) works too.
+- Not there: files and selects inside another site's frame in a tab left alone, a list of suggestions under a box
+  (`datalist`), calendars for dates (they are typed), a picture pasted into a page.
 
 ## Finding out why things go wrong on another Mac
 

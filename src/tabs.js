@@ -175,7 +175,7 @@ class Tab {
       d.box = new AbortController();
       let host = '';
       try { host = new URL(this.wc.getURL()).host; } catch (e) { /* none */ }
-      dialog.showMessageBox(this.mgr.win, { message: d.message || ' ', detail: host ? `From ${host}` : '', buttons: d.type === 'confirm' ? ['OK', 'Cancel'] : ['OK'], defaultId: 0, cancelId: d.type === 'confirm' ? 1 : 0, signal: d.box.signal })
+      this.there(() => dialog.showMessageBox(this.mgr.win, { message: d.message || ' ', detail: host ? `From ${host}` : '', buttons: d.type === 'confirm' ? ['OK', 'Cancel'] : ['OK'], defaultId: 0, cancelId: d.type === 'confirm' ? 1 : 0, signal: d.box.signal }))
         .then((r) => { d.box = null; d.answer(r.response === 0); }, () => {});
     };
     this.dialog = d;
@@ -438,6 +438,8 @@ class Tab {
     });
   }
 
+  // Used on another device (site-far.js): what it opens or asks shows there.
+  there(fn) { return this.far ? this.far(fn) : fn(); }
   menu(p) {
     const wc = this.wc, h = this.history();
     const sep = { type: 'separator' };
@@ -453,10 +455,9 @@ class Tab {
       { label: 'Back', enabled: h.canGoBack(), click: () => this.step(-1) },
       { label: 'Forward', enabled: h.canGoForward(), click: () => this.step(1) },
       { label: 'Reload', click: () => wc.reload() },
-      sep,
-      { label: 'Inspect', click: () => wc.inspectElement(p.x, p.y) },
     );
-    Menu.buildFromTemplate(items).popup();
+    if (!this.far) items.push(sep, { label: 'Inspect', click: () => wc.inspectElement(p.x, p.y) }); // (its tools open here)
+    this.there(() => Menu.buildFromTemplate(items).popup());
   }
 
   log(level, text) {
@@ -512,10 +513,10 @@ class Tab {
   onStay(e) {
     if (this.leaveOk) { e.preventDefault(); return; }
     this.stayed = true;
-    if (this.byAgent() || this.staying || this.mgr.win.isDestroyed() || !this.mgr.onScreen(this)) return;
+    if (this.byAgent() || this.staying || this.mgr.win.isDestroyed() || !(this.far || this.mgr.onScreen(this))) return;
     this.staying = true;
     const to = this.going && Date.now() - this.going.at < 3000 ? this.going : null;
-    dialog.showMessageBox(this.mgr.win, { message: 'Leave this page?', detail: 'What you changed on it may not be saved.', buttons: ['Leave', 'Stay'], defaultId: 0, cancelId: 1 }).then((r) => {
+    this.there(() => dialog.showMessageBox(this.mgr.win, { message: 'Leave this page?', detail: 'What you changed on it may not be saved.', buttons: ['Leave', 'Stay'], defaultId: 0, cancelId: 1 })).then((r) => {
       this.staying = false;
       if (r.response !== 0 || this.wc.isDestroyed()) return;
       this.leaveOk = true;

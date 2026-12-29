@@ -16,6 +16,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { Link, pack, unpack } = require('./link');
 const SCR = require('./screens');
+const { Sites } = require('./site-far');
 
 const TICK = 40; // how often a device's screen is looked at, while it uses this Pylon
 const TMP = path.join(os.tmpdir(), 'pylon-there');
@@ -67,6 +68,7 @@ class Home extends EventEmitter {
     this.nav = new Map(); // webContents id → { n: loads so far, url }
     this.saves = new Map(); // a folder here → where on the other Mac its files go
     this.waits = [];
+    this.far = new Sites(o.far); // websites of this Mac, shown on a device
     app.on('web-contents-created', (e, wc) => this.watch(wc));
     this.patch();
     fs.promises.rm(TMP, { recursive: true, force: true }).catch(() => {});
@@ -116,6 +118,8 @@ class Home extends EventEmitter {
     l.handle('get', using((a) => this.get(a)));
     l.handle('drafts', using((a) => { seat.drafts(a.drafts); return true; }));
     l.handle('css', using(() => this.o.css()));
+    // A website, looked at there: only one its screen shows now.
+    l.handle('site-on', using((a) => { const s = this.o.sites(seat.screen).find((x) => x.wc.id === Number(a.v)); if (!s) throw new Error('Not shown'); return this.far.on(seat, a, s); }));
     // (these two with no window of it open there, too)
     l.handle('report', () => this.o.report(d.name));
     l.handle('remote', (a) => this.o.remote(d.name, a && Array.isArray(a.argv) ? a.argv.slice(0, 50) : []));
@@ -127,7 +131,7 @@ class Home extends EventEmitter {
       for (const [n, x] of held) l.event(n, x);
       this.emit('change', null);
     });
-    l.on('lost', () => { if (seat.on) this.emit('change', null); });
+    l.on('lost', () => { this.far.gone(seat); if (seat.on) this.emit('change', null); });
     // Its place on the relay went (the relay lost it): made again, so the device finds it.
     l.room.on('gone', () => l.room.make(d.owner).catch(() => {}));
     l.start();
@@ -138,6 +142,7 @@ class Home extends EventEmitter {
     if (name === 'size') { seat.size = sizeOf(a); this.o.layout(); return; }
     if (name === 'used') { this.touched(seat); return; }
     if (name === 'focus') { seat.focused = !!a.on; if (a.on) this.touched(seat); this.o.focused(seat.focused); return; }
+    if (name === 'site') { this.touched(seat); this.far.got(seat, a); return; }
     if (name === 'menu') { this.emit('menu', a.path); return; }
     const wc = a.v ? webContents.fromId(a.v) : null;
     if (name === 'webback' && wc) { this.o.webBack(wc); return; }
@@ -177,6 +182,7 @@ class Home extends EventEmitter {
   }
   left(seat) {
     if (!seat.on) return;
+    this.far.gone(seat);
     seat.on = false; seat.focused = false; seat.hold = [];
     clearInterval(seat.timer);
     this.emit('change', seat);
@@ -189,6 +195,7 @@ class Home extends EventEmitter {
     const win = seat.screen.win;
     if (!seat.link.isOpen || win.isDestroyed()) return;
     const mine = new Map(this.o.views(seat.screen).map((v) => [v.wc, v])), list = [], sites = this.o.sites(seat.screen);
+    this.far.look(seat, sites);
     const walk = (parent, x, y) => {
       for (const v of parent.children) {
         if (!v.webContents || v.webContents.isDestroyed() || !v.getVisible()) continue;

@@ -1862,7 +1862,8 @@ function tabView(t) {
   if (mine) v.made = it ? [it.x.name, it.v.name].filter(Boolean).join(', ') : 'Gone from its project';
   if (k === 'web') { v.title = !t.url && (t.wanted || 'about:blank') === 'about:blank' ? 'New tab' : t.title || v.made || t.url; v.note = t.agentNote || null; v.manual = !!t.manual; v.handBack = !!(t.manual && c && pylon && pylon.manualWaiting(c.id)); }
   else if (k === 'connection') v.title = c ? c.name : 'Connection';
-  else if (k === 'away') v.title = hostOf(param(t, 'url')).replace(/^www\./, '') || 'Website';
+  // A website on a device's screen: the tab of this Mac it stands for.
+  else if (k === 'away') { const s = farSite(t); if (s) return Object.assign(SCR.here.run(() => tabView(s)), { id: t.id }); v.title = hostOf(param(t, 'url')).replace(/^www\./, '') || 'Website'; }
   else if (k === 'term') v.title = 'Terminal';
   else if (k === 'memo') v.title = param(t, 'agent') ? 'Memory' : 'Memo';
   else if (k === 'hooks') v.title = 'Hooks';
@@ -2047,7 +2048,7 @@ function layout() {
   // back there resized the page twice on every refresh, and pages that lay out again on resize
   // (the AWS console, carousels) flashed while an agent worked.
   const p = paneNow();
-  for (const t of tabs.all()) if (t !== p && !t.away && (!slide || t === tabs.active)) setBounds(t.view, pageBounds(t));
+  for (const t of tabs.all()) if (t !== p && !t.away && !drawnFar(t) && (!slide || t === tabs.active)) setBounds(t.view, pageBounds(t));
   placePane();
   placeFloat();
   placeNote();
@@ -2064,9 +2065,47 @@ function paneNow() {
 }
 // On a device: the website its panel would show, which is on this Mac; and where. It says so there (home.js, look).
 function paneSite() {
-  const a = usedThere() && tabs && tabs.active, t = a && pane && pane.open && pane.rect && pane.owner === a.id && SCR.here.tabs.get(pane.tab);
+  const a = usedThere() && tabs && tabs.active, whole = a && farSite(a);
+  if (whole) return { t: whole, b: pageBounds(a) };
+  const t = a && pane && pane.open && pane.rect && pane.owner === a.id && SCR.here.tabs.get(pane.tab);
   return t && !t.wc.isDestroyed() ? { t, b: paneRect() } : null;
 }
+// A device's tab of a website stands for one of this Mac's (its page: ui/pages/away.js, with the site over it): which.
+// A link opened there has none yet: it's made, behind, and closes with it.
+function farSite(a) {
+  if (!a || kindOf(a) !== 'away') return null;
+  const has = a.site && SCR.here.tabs.get(a.site);
+  if (has || a.site) return has && !has.wc.isDestroyed() ? has : null; // (gone: siteGone closes the tab)
+  const url = param(a, 'url');
+  if (!/^https?:/i.test(url)) return null;
+  const t = SCR.here.run(() => tabs.open(url, { activate: false, src: a.src }));
+  a.site = t.id; t.forTab = a.id;
+  return t;
+}
+const farScreens = () => [...SCR.others.values()].filter((s) => s.seat && !s.seat.agent && s.tabs);
+// A page opened from one shown on a device (a "Continue with Google" window, a link to a new tab): it shows there too.
+function siteOpened(t, opener) {
+  for (const S of farScreens()) S.run(() => {
+    const a = tabs.active;
+    if (!a) return;
+    if (farSite(a) === opener) { const n = tabs.open(farUrl('', connOfTab(opener)), { after: a, src: a.src, activate: false }); n.site = t.id; t.forTab = n.id; n.siteFrom = a.id; tabs.select(n.id); return; }
+    if (!pane || !pane.open || pane.owner !== a.id || pane.tab !== opener.id || !isTask(a)) return;
+    t.paneOf = opener.paneOf && SCR.here.tabs.get(opener.paneOf) ? opener.paneOf : opener.id;
+    pane.tab = t.id;
+    a.wc.send('page:pane', { tab: t.id });
+  });
+}
+// It closed (such a window does by itself when it's done): back to the page it came from.
+function siteGone(t) {
+  for (const S of farScreens()) S.run(() => {
+    for (const x of tabs.all().filter((y) => y.site === t.id)) tabs.close(x.id, x.siteFrom);
+    const a = tabs.active;
+    if (!a || !pane || pane.owner !== a.id || pane.tab !== t.id || !t.paneOf || !SCR.here.tabs.get(t.paneOf)) return;
+    pane.tab = t.paneOf;
+    if (!a.wc.isDestroyed()) a.wc.send('page:pane', { tab: t.paneOf });
+  });
+}
+const farUrl = (url, c) => `browser://away/?state=web&back=1&by=${encodeURIComponent(devices.name())}&what=${encodeURIComponent(c ? c.name : '')}&id=${encodeURIComponent(c ? c.id : '')}&url=${encodeURIComponent(url)}`;
 // The page's own scale: its width on screen over its width in CSS pixels (its zoom factor can
 // say otherwise, and then the page beside it landed off its spot).
 function paneRect() {
@@ -2086,9 +2125,11 @@ function setBounds(view, b) {
     if (typeof view.getVisible === 'function' && !view.getVisible() && b.width && b.height) { view.setVisible(true); view.setVisible(false); }
   }
 }
+// In the unseen window a device looks at it through (site-far.js): that one says its size.
+const drawnFar = (t) => !!(t.far && t.far.inside());
 function placePane() {
   const p = paneNow();
-  if (inPane && inPane !== p && tabs.get(inPane.id) && !inPane.away) { round(inPane, RADIUS); setBounds(inPane.view, pageBounds(inPane)); inPane.view.setVisible(inPane === tabs.active); }
+  if (inPane && inPane !== p && tabs.get(inPane.id) && !inPane.away && !drawnFar(inPane)) { round(inPane, RADIUS); setBounds(inPane.view, pageBounds(inPane)); inPane.view.setVisible(inPane === tabs.active); }
   // The panel's frame draws the page's bar (docs/PANEL.md): a page leaves its own header out while
   // it's in there, and puts it back when it's a tab of its own again.
   if (inPane !== p) {
@@ -2097,7 +2138,7 @@ function placePane() {
   }
   if (inPane !== p) setImmediate(() => { syncCards(); placeNote(); pushState(); }); // its cards show with it, or wait on it
   inPane = p;
-  if (!p) return;
+  if (!p || drawnFar(p)) return;
   setBounds(p.view, paneRect());
   round(p, 0);
   if (!p.view.getVisible()) p.view.setVisible(true);
@@ -2180,7 +2221,7 @@ function reveal(t) {
 // clicks unseen. What's on screen never changes for it, nor where the keyboard is.
 const commandTask = () => { const s = cmdScope.getStore(); const t = s && s.task ? conns.task(s.task) : null; return t && t.under && conns.task(t.under) ? conns.task(t.under) : t; };
 async function onStage(t) {
-  const seen = () => t.away || tabs.active === t || paneNow() === t;
+  const seen = () => t.far || t.away || tabs.active === t || paneNow() === t;
   if (seen()) return;
   const a = tabs.active, task = commandTask();
   if (a && task && isTask(a) && param(a, 'id') === task.id && !a.wc.isDestroyed() && pane && pane.open && pane.owner === a.id) {
@@ -2195,10 +2236,11 @@ async function onStage(t) {
 }
 const BEHIND_MS = 4000; // kept drawn this long after its last use: an agent's next step is soon
 async function behind(t) {
+  if (t.far) return; // drawn where a device looks at it (site-far.js)
   clearTimeout(t.behindTimer);
   t.behindTimer = setTimeout(() => {
     t.behindTimer = null;
-    if (t.wc.isDestroyed() || t.away || tabs.active === t || paneNow() === t) return;
+    if (t.wc.isDestroyed() || t.far || t.away || tabs.active === t || paneNow() === t) return;
     t.view.setVisible(false);
   }, BEHIND_MS);
   const cv = win.contentView;
@@ -2226,7 +2268,7 @@ function showTab(t, taskId) {
     beside(t, taskId, true);
     return;
   }
-  if (!reveal(t)) tabs.select(t.id);
+  if (!reveal(t)) showWeb(t);
 }
 // Something a task uses, shown because the user asked (its icon in a row of steps): its page beside
 // the task, opened again if it was closed; what has no page there (an API) opens as its own.
@@ -3575,7 +3617,7 @@ const GOOGLE_BUTTON = String.raw`(() => {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 })()`;
 async function googleButton(tab) {
-  if (!tab || !tabs.get(tab.id) || tab.wc.isDestroyed() || kindOf(tab) !== 'web') return null;
+  if (!tab || !SCR.here.tabs.get(tab.id) || tab.wc.isDestroyed() || kindOf(tab) !== 'web') return null;
   try { return await Promise.race([tab.evalIsolated(GOOGLE_BUTTON, 'pyl-google'), sleep(3000).then(() => null)]); } catch (e) { return null; }
 }
 // Pressed as a real click (a popup it opens is allowed, as for the user's own click).
@@ -3762,7 +3804,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
   }
   // A sign-in the vault has for this page: one click fills it in (the card stays, for a code next).
   const saved = () => {
-    if (terminal || !tab || !tabs.get(tab.id)) return null;
+    if (terminal || !tab || !SCR.here.tabs.get(tab.id)) return null; // (also when it's a device that clicks: the page is this Mac's)
     try { return accountsOf().loginFor(conns.get(conn.id) || conn, hostOf(tab.url)); } catch (e) { return null; }
   };
   let id = '';
@@ -4033,7 +4075,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
       if (choice === 'chrome' && open && userThere()) choice = 'here';
       if (choice === 'chrome' && open) {
         onPage = false;
-        if (!browser) { T('to chrome', refused || (passkey ? 'passkey' : 'chosen')); browser = other; if (tab) for (const x of tabs.all().filter((y) => y.opener === tab)) tabs.close(x.id); } // (its Google window goes)
+        if (!browser) { T('to chrome', refused || (passkey ? 'passkey' : 'chosen')); browser = other; if (tab) for (const x of SCR.here.tabs.all().filter((y) => y.opener === tab)) SCR.here.tabs.close(x.id); } // (its Google window goes)
         withChrome(); return;
       }
       if (choice === 'page-done' && open) { said = true; show(); return; }
@@ -4045,7 +4087,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
       if (taskId) signWaits.drop(taskId, mine);
       if (choice === 'google' && open) {
         // The page beside the task, or its tab, so the Google window that opens is in view.
-        if (tab && tabs.get(tab.id) && tabs.active !== tab) showTab(tab, taskId);
+        if (tab && SCR.here.tabs.get(tab.id) && tabs.active !== tab) showTab(tab, taskId);
         pressGoogle(tab).catch(() => false).then((ok) => { signHeld.delete(taskId); if (open) { if (!ok) google = false; show(); } });
         return;
       }
@@ -7815,7 +7857,7 @@ const unq = (x) => String(x || '').replace(/^(["'])([\s\S]*)\1$/, '$2');
 // back: handed back to the agent, so the site stays one whose sign-ins are manual. Turned off
 // otherwise, the site is no longer one: its sign-ins go back to the agent.
 function tabManual(a) {
-  const t = tabs.get(String((a && a.id) || ''));
+  const own = tabs.get(String((a && a.id) || '')), t = own ? farSite(own) || own : usedThere() ? SCR.here.tabs.get(String((a && a.id) || '')) : null;
   if (!t || typeof t.setManual !== 'function') return false;
   const c = connOfTab(t);
   if (a.on) { t.setManual(true); if (c && c.kind === 'web' && !c.manual) conns.update(c.id, { manual: true }); }
@@ -10168,7 +10210,12 @@ function deleteTask(id) {
   return true;
 }
 // On a device, a page that says where it is.
-function showWeb(t) { if (!usedThere()) tabs.select(t.id); else { const c = connOfTab(t); tabs.open(t.url || t.wanted, { src: c ? c.id : '' }); } }
+function showWeb(t) {
+  if (!usedThere()) { tabs.select(t.id); return; }
+  const c = connOfTab(t), has = tabs.all().find((x) => x.site === t.id);
+  if (has) { tabs.select(has.id); return; }
+  tabs.open(t.url || t.wanted, { src: c ? c.id : '' }).site = t.id;
+}
 // A connection's quick way in: a website's tab (where you sign in), a server's terminal, an API checked.
 async function connGo(id) {
   const c = conns.get(id);
@@ -10269,24 +10316,25 @@ function signInAtOnce(c, task, door) {
   const scope = { prompts: new Set(), task: task.id, trigger: '' };
   SCR.outside(() => cmdScope.run(scope, () => (c.kind === 'ssh' ? pylon.serverFirst : pylon.signInFirst)(c, ctx, { door, there: () => {
     if (off()) return false; // (Stop pressed since the last look: nothing comes forward)
-    if (door) cmdScope.exit(() => comeForward(c, task.id, off)); // (not an agent's doing, which leaves the screen as it is: their own “+” leads here)
+    // (On each screen that's there, a device's too. Not an agent's doing, which leaves the screen as it is: their own “+” leads here.)
+    if (door) cmdScope.exit(() => { for (const S of SCR.open()) comeForward(S, c, task.id, off); });
     return true;
   } }))).catch((e) => trace('sign-in ' + c.id, 'not at once', e.message)).finally(() => clearInterval(look));
 }
 // The conversation, for one still on the page of the connection they added. Not while they're filling something in there: the
 // letters would go on in the message box, a password too. That page says it needs them (its box); it comes once they're done: free
 // for a second, as nothing is open on the way from one box to the next.
-async function comeForward(c, taskId, off) {
-  const S = SCR.here, from = Date.now(); // (its card is there a moment after this begins)
+async function comeForward(S, c, taskId, off) {
+  const from = Date.now(); // (its card is there a moment after this begins)
   for (let waited = false, free = 0; ; waited = true) { // free: since when, once it was busy
-    const on = S.run(() => tabs.active);
+    const on = S.run(() => tabs && tabs.active);
     if (off() || !on || on.wc.isDestroyed() || kindOf(on) !== 'connection' || param(on, 'id') !== c.id) return;
     if (waited && ((!signWaits.has(taskId) && Date.now() - from > 1000) || (conns.get(c.id) || {}).state === 'ok')) return; // in meanwhile, or stopped
     // (loading: nothing is filled in yet)
     const busy = !on.wc.isLoading() && await on.wc.executeJavaScript('atIt()').catch(() => false);
     if (busy) free = 0; else if (waited && !free) free = Date.now();
     if (!busy && (!waited || Date.now() - free >= 1000)) {
-      if (S.run(() => tabs.active) === on && !off()) S.run(() => { openTask(taskId); if (c.kind === 'ssh') keysToTerm(c, taskId); });
+      if (S.run(() => tabs.active) === on && !off()) S.run(() => { openTask(taskId); if (c.kind === 'ssh') keysToTerm(S, c, taskId); });
       return;
     }
     await new Promise((r) => setTimeout(r, 250));
@@ -10294,8 +10342,8 @@ async function comeForward(c, taskId, off) {
 }
 // The terminal that came with their own "+" asks for a password: the keyboard goes to it, or what they type would land in
 // the message box, for the agent to read. Not once they've begun to write there, or gone elsewhere.
-async function keysToTerm(c, taskId) {
-  const S = SCR.here, url = `browser://term/?id=${encodeURIComponent(c.id)}`;
+async function keysToTerm(S, c, taskId) {
+  const url = `browser://term/?id=${encodeURIComponent(c.id)}`;
   for (let i = 0; i < 40; i++) {
     await new Promise((r) => setTimeout(r, 100));
     const at = S.run(() => ({ on: tabs.active, x: paneNow() }));
@@ -10632,13 +10680,13 @@ async function pageCommand(t, cmd, arg) {
     // How tall the card above its message box is: the voice bar keeps clear of it.
     case 'dock-card': t.dockCard = Math.max(0, Math.min(600, Number(a) || 0)); placeVbar(); return true;
     case 'pane-nav': {
-      const p = paneNow();
+      const p = paneNow() || (paneSite() || {}).t;
       if (!p || p.id !== a.tab) return false;
       if (a.what === 'back') p.step(-1);
       if (a.what === 'reload') { if (p.wc.isLoading()) p.wc.stop(); else p.wc.reload(); }
       return true;
     }
-    case 'pane-open': { const p = tabs.get(String(a)); if (p) tabs.select(p.id); return true; }
+    case 'pane-open': { const p = tabs.get(String(a)), s = !p && usedThere() && SCR.here.tabs.get(String(a)); if (p) tabs.select(p.id); else if (s) showWeb(s); return true; }
     // The panel's layout menu: Expand, and Open in new window.
     case 'pane-menu': {
       const r = a || {}, b = pageBounds(t), z = Number(r.vw) > 0 ? b.width / Number(r.vw) : 1;
@@ -11570,7 +11618,7 @@ async function testCommand(cmd, arg) {
 }
 async function command(cmd, arg) {
   if (/^test-/.test(cmd)) return TEST_COPY ? testCommand(cmd, arg) : null;
-  const t = tabs.active;
+  const t = farSite(tabs.active) || tabs.active;
   switch (cmd) {
     case 'state': return pylState();
     case 'device-offer': return devices.offerStart((x) => send('devices', x)).catch((e) => ({ error: e.message }));
@@ -12152,6 +12200,7 @@ function saveSession() {
 function asked(ch, e, cmd, arg) {
   if (TEST_COPY && /^test-/.test(cmd)) return testCommand(cmd, arg);
   const T = devices && devices.there;
+  if (T && ch === 'page' && /^site-/.test(cmd)) return T.site(e.sender, cmd, arg);
   const away = T && e.sender === T.over.webContents;
   if (T && T.owns(e.sender)) {
     if (/^away-/.test(cmd)) return awayCommand(e.sender, cmd);
@@ -12225,6 +12274,14 @@ function makeDevices() {
     home: {
       views: mineViews, name: () => devices.name(), theme: () => settings.get('theme'), css: () => designCss(),
       sites: (s) => s.run(() => { const x = paneSite(); if (!x) return []; const c = connOfTab(x.t), b = x.b; return [{ wc: x.t.wc, over: tabs.active.view, b: [b.x, b.y, b.width, b.height], what: c ? c.name : '', url: x.t.url }]; }),
+      // Websites shown on a device: drawn in a window of their own meanwhile (site-far.js).
+      far: {
+        tab: (id) => { const t = SCR.here.tabs.all().find((x) => x.wc.id === id); return t && kindOf(t) === 'web' ? t : null; },
+        shown: (t) => !!t.away || SCR.here.run(() => (tabs.active === t || paneNow() === t) && win.isVisible() && !win.isMinimized()),
+        take: (t) => { clearTimeout(t.behindTimer); SCR.here.win.contentView.removeChildView(t.view); round(t, 0); },
+        back: (t) => { if (!t.away && SCR.here.tabs.get(t.id)) SCR.here.run(() => { win.contentView.addChildView(t.view, 0); t.view.setVisible(tabs.active === t); round(t, RADIUS); layout(); stack(); }); },
+        here: (fn) => SCR.here.run(fn),
+      },
       radius: (v) => (v === floatView ? (v.getBounds().height <= 44 ? Math.floor(v.getBounds().height / 2) : 8) : radii.has(v) ? radii.get(v) : tabs.all().some((t) => t.view === v) ? RADIUS : 0),
       invoke: (ch, e, cmd, arg) => asked(ch, e, cmd, arg),
       get: (scheme, req) => (scheme === 'app' ? (apps ? apps.serve(req) : new Response('', { status: 404 })) : internal(req)),
@@ -12338,7 +12395,7 @@ function windowIn(S) {
   const opts = {
     prefix: seat ? `d${seat.id}-` : 't',
     made: (wc) => { if (seat) devices.home.owns(wc, seat); },
-    webAs: seat ? (url, t) => { const c = (t.src && conns.get(t.src)) || conns.forUrl(url); return `browser://away/?state=web&back=1&by=${encodeURIComponent(devices.name())}&what=${encodeURIComponent(c ? c.name : '')}&id=${encodeURIComponent(c ? c.id : '')}&url=${encodeURIComponent(url)}`; } : null,
+    webAs: seat ? (url, t) => farUrl(url, (t.src && conns.get(t.src)) || conns.forUrl(url)) : null,
     partitionOf: (id) => conns.partitionOf(id),
     onSession: readySession,
     // An agent's command for a task (pyl) never changes the tab on show, whatever it opens: its
@@ -12360,6 +12417,7 @@ function windowIn(S) {
     // A popup or new tab from a page beside the open task (a "Continue with Google" sign-in, a
     // link that opens a new tab) stays beside the task, as another of its pages.
     place: (t, opener) => {
+      if (!seat) siteOpened(t, opener);
       const a = tabs.active;
       if (!a || !isTask(a) || !pane || !pane.open || pane.owner !== a.id) return false;
       const task = conns.task(param(a, 'id'));
@@ -12375,6 +12433,8 @@ function windowIn(S) {
     onClosed: (t) => {
       const aw = awayWins.get(t.id);
       if (aw) { awayWins.delete(t.id); aw.destroy(); }
+      if (!seat) siteGone(t);
+      else { const h = t.site && SCR.here.tabs.get(t.site); if (h && h.forTab === t.id && !h.agentTab) SCR.here.run(() => tabs.close(h.id)); }
       setImmediate(syncCards);
       if (!pane || pane.tab !== t.id || !t.paneOf || !tabs.get(t.paneOf)) return;
       const a = tabs.get(pane.owner);

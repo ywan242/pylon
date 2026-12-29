@@ -10,6 +10,9 @@
   html, body { height: 100%; }
   body { -webkit-app-region: drag; user-select: none; }
   body.web { -webkit-app-region: no-drag; }
+  /* (The site itself lies over it in a moment: this is seen where it doesn't come.) */
+  body.web .away { animation: later 1ms 1s both; }
+  @keyframes later { from { visibility: hidden; } }
   .away { position: absolute; inset: 0; display: grid; place-items: center; background: var(--bg); text-align: center; padding: var(--s-6); }
   .away > div { max-width: 380px; }
   .away svg.mac { width: 40px; height: 40px; color: var(--text-faint); --icon: 1.1px; }
