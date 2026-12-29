@@ -818,7 +818,7 @@ const SHARE = require('./shared'); // what the project shares with them
 const accessOf = (t) => (t && workOf(t).access) || null;
 function usable(c, ctx) {
   const t = ctx && ctx.task && conns.task(ctx.task);
-  if (t && t.guest) { const p = projectOf(t); return !!c && c.kind !== 'app' && !!p && inWs(c, p.ws) && SHARE.connOn(p, c.id); } // on, on the project's Share page
+  if (t && t.guest) { const p = projectOf(t); return !!c && c.kind !== 'app' && !!p && inWs(c, p.ws) && SHARE.connOn(p, c.id) && ACC.said(accessOf(conns.task(t.guest.agent)), 'conns', c.id) !== false; } // on, on the project's Share page, and not off for this agent
   const said = c && c.kind !== 'app' ? ACC.said(accessOf(t), 'conns', c.id) : undefined;
   if (said !== undefined && c) return said;
   return (seesEvery(t) && !ctx.ws) || buildsPylon(t) ? !!c : inWs(c, wsFor(ctx));
@@ -5523,7 +5523,11 @@ function guestShut(p, t) {
 // A project as it's first shared: with the connections its agents have worked with, but for one that's off for them.
 function shareNew(p) {
   const used = new Set();
-  for (const t of onProject(p)) for (const id of taskUses(t)) { const c = conns.get(id); if (c && c.kind !== 'app' && inWs(c, p.ws) && usable(c, { task: t.id })) used.add(id); }
+  for (const t of onProject(p)) {
+    const steps = (t.steps || []).filter((s) => s.kind === 'cmd' && s.state !== 'error'), ids = taskUses(Object.assign({}, t, { steps })); // (not what failed, or was refused)
+    for (const s of steps) for (const m of ran(s.cmd).matchAll(/(?:^|[\s/;&|(])pyl run (\S+)/g)) { const c = conns.find(m[1]); if (c) ids.add(c.id); }
+    for (const id of ids) { const c = conns.get(id); if (c && c.kind !== 'app' && inWs(c, p.ws) && usable(c, { task: t.id })) used.add(id); }
+  }
   return SHARE.begin(null, Date.now(), [...used]);
 }
 // The Share page (ui/pages/project.js), and a guest's own under it.
