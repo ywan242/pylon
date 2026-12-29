@@ -86,7 +86,8 @@ function makeImprove(o) {
     if (T.gone) await Promise.race([T.gone, sleep(5000)]);
     await sweep();
     if (fresh) fs.rmSync(testData, { recursive: true, force: true }), fs.rmSync(testData + '-files', { recursive: true, force: true });
-    T.port = 9400 + Math.floor(Math.random() * 400);
+    // One nobody has: with a number drawn by lot, two agents' copies got the same, and what one agent ran went into the other's copy.
+    T.port = await new Promise((yes, no) => { const n = require('net').createServer(); n.on('error', no); n.listen(0, '127.0.0.1', () => { const { port } = n.address(); n.close(() => yes(port)); }); });
     T.logs = [];
     const env = Object.assign({}, process.env, { PYLON_DATA_DIR: testData, PYLON_TEST_COPY: '1' });
     for (const k of Object.keys(env)) if (/^(PYL_|PYLON_TEST_AGENTS|ELECTRON_RUN_AS_NODE)/.test(k)) delete env[k];
