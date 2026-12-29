@@ -89,7 +89,8 @@ class Devices extends EventEmitter {
     try { L = await LinkOffer.make(this.o.relay()); } catch (e) { this.offerEnd(); throw new Error('Pylon’s relay can’t be reached. Check the internet connection and try again.'); }
     L.until = Date.now() + PHONE_MS;
     const w = new LinkOffer({ link: L, name: this.name(), done: (d) => {
-      const x = this.added(d);
+      // Always a phone, whatever it says it is: a QR code seen over the user's shoulder must not give a whole Mac's screen.
+      const x = this.added(Object.assign({}, d, { kind: 'phone' }));
       say({ done: x.name }); this.o.changed();
       if (!off()) { this.offer = null; f.end('done'); }
     } });
