@@ -57,7 +57,8 @@ function teamOf(bundle, whole) {
   });
 }
 
-function setUp({ prompt, feed, changed, loginEnv }) { // loginEnv: the user's shell's, for npm: opened from the Dock, Pylon doesn't have its PATH
+// comesBack(): said before Pylon closes to open again, so its agents go on meanwhile.
+function setUp({ prompt, feed, changed, loginEnv, comesBack }) { // loginEnv: the user's shell's, for npm: opened from the Dock, Pylon doesn't have its PATH
   const bundle = path.resolve(process.execPath, '..', '..', '..'); // …/Pylon.app
   let installed = false;
   try { installed = /\.app$/.test(bundle) && !fs.lstatSync(path.join(process.resourcesPath, 'app')).isSymbolicLink(); } catch (e) { /* not an app */ }
@@ -143,6 +144,7 @@ function setUp({ prompt, feed, changed, loginEnv }) { // loginEnv: the user's sh
         if (!npm.ok) return { ok: false, message: 'Updated the code, but npm install failed: ' + npm.err.trim().split('\n').pop() };
         needNpm = false;
       }
+      if (comesBack) comesBack();
       app.relaunch();
       app.quit();
       return { ok: true };
@@ -195,7 +197,7 @@ function setUp({ prompt, feed, changed, loginEnv }) { // loginEnv: the user's sh
     spawn('/bin/sh', [sh], { detached: true, stdio: 'ignore' }).unref();
     staged = ''; swapOnQuit = false;
   }
-  function restart() { swap(true); app.quit(); }
+  function restart() { if (comesBack) comesBack(); swap(true); app.quit(); }
   app.on('will-quit', () => { if (swapOnQuit) swap(false); });
 
   if (installed) {

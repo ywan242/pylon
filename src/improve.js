@@ -79,7 +79,8 @@ function makeImprove(o) {
   const log = (s) => { for (const l of String(s).split('\n')) if (l.trim()) T.logs.push(l); if (T.logs.length > 600) T.logs.splice(0, T.logs.length - 600); };
   async function json(p) { const r = await fetch(`http://127.0.0.1:${T.port}${p}`); return r.json(); }
   async function targets() { return (await json('/json')).filter((t) => t.type === 'page'); }
-  async function start(fresh) {
+  // agents: how many real ones may work at once in it (src/crowd.js); not said: as before, in a restart, else its own number.
+  async function start(fresh, agents) {
     await ensure();
     if (T.proc) return `The test copy is already running (since ${new Date(T.started).toLocaleTimeString()}). pyl pylon test restart to start it again with your latest changes.`;
     if (T.gone) await Promise.race([T.gone, sleep(5000)]);
@@ -88,7 +89,9 @@ function makeImprove(o) {
     T.port = 9400 + Math.floor(Math.random() * 400);
     T.logs = [];
     const env = Object.assign({}, process.env, { PYLON_DATA_DIR: testData, PYLON_TEST_COPY: '1' });
-    for (const k of Object.keys(env)) if (/^(PYL_|ELECTRON_RUN_AS_NODE)/.test(k)) delete env[k];
+    for (const k of Object.keys(env)) if (/^(PYL_|PYLON_TEST_AGENTS|ELECTRON_RUN_AS_NODE)/.test(k)) delete env[k];
+    if (agents !== undefined) env.PYLON_TEST_AGENTS = String(agents);
+    T.agents = agents;
     const bin = path.join(ROOT, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron');
     const exe = fs.existsSync(bin) ? bin : path.join(ROOT, 'node_modules', '.bin', 'electron');
     T.proc = spawn(exe, [src, `--remote-debugging-port=${T.port}`], { cwd: src, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -119,7 +122,12 @@ function makeImprove(o) {
     const tell = (sig) => { for (const x of left.filter(ours)) { try { process.kill(x.pid, sig); } catch (e) { /* gone */ } } };
     tell('SIGTERM');
     for (let i = 0; i < 50 && left.some(ours); i++) await sleep(100);
-    if (left.some(ours)) { tell('SIGKILL'); await sleep(500); }
+    if (left.some(ours)) {
+      tell('SIGKILL'); await sleep(500);
+      // (Its agents would go on without it: holder.js.)
+      const H = require('./holder'), R = new H.Runs({ dir: path.join(testData, 'runs'), sock: () => '', trace: () => {} });
+      for (const run of R.names()) R.drop(run);
+    }
     keepPids(pids().filter(ours));
     return left.map((x) => x.pid);
   }
@@ -410,7 +418,7 @@ function makeImprove(o) {
     keep([{ from: mark.from, to: mark.to, name: first, ...(first.length < all.length - 1 ? { about: all } : {}), by: by || '', at: Date.now() }].concat(kept()));
     fs.writeFileSync(path.join(o.dataDir, MARK), JSON.stringify(Object.assign({ tries: 0, at: Date.now() }, mark), null, 1));
     stop();
-    setTimeout(() => { o.app.relaunch(); o.app.quit(); }, 2500);
+    setTimeout(() => { if (o.comesBack) o.comesBack(); o.app.relaunch(); o.app.quit(); }, 2500);
   }
   // An update that waits for a click: { sha } the user said no to, or { failed } after one that
   // didn't start, until the user clicks Update themselves.
@@ -483,7 +491,7 @@ function makeImprove(o) {
   }
   function started(m) { return m; }
 
-  return { available, ensure, ensureSync, src, base, branch: BRANCH, gitDir, root: ROOT, start, stop, stopAll, sweep, used, evaluate, text, waitFor, shot, click, key, type, pagesText, logs: (n) => T.logs.slice(-(n || 80)).join('\n') || '(nothing yet)', running: () => !!T.proc,
+  return { available, ensure, ensureSync, src, base, branch: BRANCH, gitDir, root: ROOT, start, agents: () => T.agents, stop, stopAll, sweep, used, evaluate, text, waitFor, shot, click, key, type, pagesText, logs: (n) => T.logs.slice(-(n || 80)).join('\n') || '(nothing yet)', running: () => !!T.proc,
     update, undo, takeBack, updates, versions, sync, afterStart, started };
 }
 

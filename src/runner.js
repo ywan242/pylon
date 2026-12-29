@@ -4,9 +4,52 @@
 // the program can take a while, and a message or Stop that came then would start a second one, or
 // be lost. Each runner's launch() does the starting; it calls fail() or began().
 const { EventEmitter } = require('events');
+const { spawn } = require('child_process');
 
+// A program Pylon left at work and found again (holder.js) says all it said once more, from the start: what was done with
+// already (past) only brings back what's known in memory. Each line has its place in what it says, so each thing that came
+// of it has a name of its own (item.k), the same one every time.
 class Runner extends EventEmitter {
-  constructor() { super(); this.proc = null; this.starting = false; this.stopped = false; }
+  // hold(cmd, args, options): starts it so that it outlives Pylon; without, it ends with Pylon.
+  constructor() { super(); this.proc = null; this.starting = false; this.stopped = false; this.hold = null; this.past = false; this.catching = false; }
+  emit(what, it, ...more) {
+    if (what === 'item' && it && this.lineAt && !it.k) it.k = `${this.proc && this.proc.run ? this.proc.run : ''}.${this.lineAt}.${this.lineN++}`;
+    return super.emit(what, it, ...more);
+  }
+  start(cmd, args, opts) { return this.hold ? this.hold(cmd, args, opts) : spawn(cmd, args, opts); }
+  // It was at work when Pylon went, and is still, or ended meanwhile. upTo: how far what it said was done with.
+  again(proc, upTo) {
+    const was = proc.told();
+    Object.assign(this, { stopped: was.stopped, goesOn: was.on, catching: true, upTo: upTo || 0 });
+    this.began(proc);
+    proc.once('caught', () => { this.past = this.catching = false; super.emit('caught'); });
+    this.wire(proc, proc.meta.at || Date.now());
+    if (was.words) this.toldAgain(was.words);
+    proc.watch();
+  }
+  toldAgain() {}
+  // What it prints, a line of JSON at a time: on(ev).
+  lines(proc, on) {
+    let rest = '', off = 0;
+    proc.stdout.on('data', (d) => {
+      const s = rest + d;
+      let from = 0;
+      for (let i; (i = s.indexOf('\n', from)) >= 0; from = i + 1) {
+        const raw = s.slice(from, i), text = raw.trim();
+        off += Buffer.byteLength(raw) + 1;
+        if (!text) continue;
+        this.past = this.catching && off <= this.upTo;
+        if (!(this.catching && this.skips && this.skips(text))) {
+          let ev = null;
+          try { ev = JSON.parse(text); } catch (e) { /* not for us */ }
+          this.lineAt = off; this.lineN = 0; this.at = this.catching && proc.when ? proc.when(off) : 0;
+          try { if (ev) on(ev); } finally { this.lineAt = 0; this.at = 0; }
+        }
+        if (!this.past) super.emit('line', off);
+      }
+      rest = s.slice(from);
+    });
+  }
   get busy() { return this.starting || !!this.proc; }
   async run(prompt, opts) {
     if (this.busy) return;
@@ -44,7 +87,7 @@ class Runner extends EventEmitter {
     this.stopped = true;
     const p = this.proc;
     if (!p) return; // launch() sees it
-    p.kill('SIGINT');
+    p.kill('SIGINT', this.goesOn);
     setTimeout(() => { if (this.proc === p) p.kill('SIGKILL'); }, 3000);
   }
 }

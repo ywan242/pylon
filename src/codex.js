@@ -3,6 +3,7 @@
 // Built to the event format Codex prints with --json (thread.started, item.started/completed with
 // mcp_tool_call and agent_message items, turn.completed, turn.failed, error).
 const { Runner: Base } = require('./runner');
+const { startAgent } = require('./crowd');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const seatbelt = require('./seatbelt');
@@ -79,7 +80,7 @@ const imageOf = (result) => {
 // tool, and before the next one (not while one runs: Codex has no hook then). Codex runs only hooks
 // it was told to trust, by their hash: it's asked for those of these two, once for each version, and no
 // others are trusted. An older Codex, or no answer: none, and messages wait for the end of the turn.
-const HOOKS = ['PostToolUse', 'PreToolUse'].flatMap((e) => ['-c', `hooks.${e}=[{matcher="",hooks=[{type="command",command="pyl tasks inbox --hook ${e}",timeout=10}]}]`]);
+const HOOKS = ['PostToolUse', 'PreToolUse'].flatMap((e) => ['-c', `hooks.${e}=[{matcher="",hooks=[{type="command",command="pyl tasks inbox --hook ${e}",timeout=130}]}]`]);
 let hooked = null;
 function hookArgs(c) {
   if (hooked && hooked.of === c.version) return hooked.args;
@@ -145,24 +146,19 @@ class CodexRunner extends Base {
     const env = this.pyl ? Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : Object.assign({}, c.env, { PYLON_MCP_TOKEN: this.token });
     const [cmd, argv] = own ? seatbelt.wrap(c.path, args, this.pyl) : [c.path, args];
     if (this.halted()) return;
-    const proc = spawn(cmd, argv, { cwd: this.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const proc = startAgent('codex', c.path, cmd, argv, { cwd: this.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] }, this.start.bind(this));
     this.began(proc);
-    let buf = '', err = '', answered = false, failed = false;
-    this.open = new Set();
+    this.wire(proc, started);
     proc.stdin.end(prompt);
-    proc.stdout.on('data', (d) => {
-      buf += d;
-      let i;
-      while ((i = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, i).trim();
-        buf = buf.slice(i + 1);
-        if (!line) continue;
-        let ev;
-        try { ev = JSON.parse(line); } catch (e) { continue; }
-        const r = this.onEvent(ev, started);
-        if (r === 'answer') answered = true;
-        if (r === 'failed') failed = true;
-      }
+  }
+
+  wire(proc, started) {
+    let err = '', answered = false, failed = false;
+    this.open = new Set();
+    this.lines(proc, (ev) => {
+      const r = this.onEvent(ev, started);
+      if (r === 'answer') answered = true;
+      if (r === 'failed') failed = true;
     });
     proc.stderr.on('data', (d) => { err += d; if (err.length > 20000) err = err.slice(-20000); });
     proc.on('error', (e) => { err += e.message; });

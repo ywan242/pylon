@@ -2644,8 +2644,11 @@ function prompt(p, onAnswer, ms) {
   // A sign-in outlives the command that asked for it (the agent's call ran out of time, or was
   // stopped): the user may be halfway through, and the next command joins the same wait.
   if (scope && p.type !== 'signin' && !p.lasts) scope.prompts.add(id);
+  // Its command waits for the user, so it's asked again after a restart (did.js): not for a notice, nor a card a website raised.
+  const waited = scope && scope.waits && p.task && p.type !== 'ack' ? scope : null;
+  if (waited) waited.waits(true);
   // of: the screen it's on: the one that asked, or the one with its tab. None: every one, and the first answer counts.
-  const entry = { onAnswer, p, timer: null, of: p.tab ? SCR.all().find((s) => s.tabs && s.tabs.get(p.tab)) || SCR.here : SCR.asked() };
+  const entry = { onAnswer, p, waited, timer: null, of: p.tab ? SCR.all().find((s) => s.tabs && s.tabs.get(p.tab)) || SCR.here : SCR.asked() };
   prompts.set(id, entry);
   // A note that fades closes itself in the note's own time; this is the backstop for when the
   // note can't count (its layer off screen, the window hidden), so it never comes back later.
@@ -2686,6 +2689,7 @@ function answer(id, choice, values) {
   prompts.delete(id);
   clearTimeout(e.timer);
   if (e.card) { e.of.inNote.delete(id); pushState(); }
+  if (e.waited && !['timeout', 'gone', null, undefined].includes(choice)) e.waited.waits(false); // it does something with that now
   if (e.p.task) closed(e.p.task, id, KIND_OF[e.p.type] || e.p.type, NEEDS.wordsOf(e.p, choice, values));
   // Answered on another screen: it says so there for a moment.
   const by = !e.of && choice !== null && choice !== undefined ? SCR.asked() : null;
@@ -3123,10 +3127,11 @@ function leftAlone() {
 // (After an error it's neither: that call is over.)
 const inCall = () => !!voice && ['starting', 'live'].includes(voice.state());
 // Other tasks at work, a crew member answering the user on a task's page too. And a call: its voice would go on
-// without Pylon behind it.
+// without Pylon behind it. (A task whose agent goes on by itself loses nothing: src/holder.js.)
+const cutOff = (t) => ((t.status === 'running' || t.status === 'needs') && !t.run) || (t.crew && (t.crew.members || []).some((m) => m.now));
 function othersBusy(task) {
   if (inCall()) return 'your call';
-  const l = conns.tasks.filter((t) => (t.id !== task && (t.status === 'running' || t.status === 'needs')) || (t.crew && (t.crew.members || []).some((m) => m.now)));
+  const l = conns.tasks.filter((t) => cutOff(t) && (t.id !== task || t.crew));
   return !l.length ? '' : l.length > 1 ? `${l.length} tasks` : taskName(l[0]).slice(0, 28);
 }
 function asksLive(id) { return [...asks.m.values()].some((l) => l.some((x) => x.id === id && x.type === 'question')); }
@@ -4232,6 +4237,21 @@ function openTerminal(conn, info) {
   openTermTab(conn, true);
   return signInCard({ conn, who: info.who, task: info.task, taskId: info.taskId, terminal: true });
 }
+// One pyl command, in a scope of its own. waits: told as it begins and ends to wait for the user (did.js).
+function pylDo(body, signal, note, waits) {
+  const scope = { prompts: new Set(), task: body.task && conns.task(body.task) ? String(body.task) : '', trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '', argv: Array.isArray(body.argv) ? body.argv.map(String) : [], cwd: typeof body.cwd === 'string' ? body.cwd : '', signal, waits };
+  if (signal) signal.addEventListener('abort', () => { for (const id of scope.prompts) answer(id, asksLive(id) ? 'gone' : null); });
+  const ended = (r) => {
+    if (scope.task && NEEDS.theirs(r, scope.argv[0], scope.no || scope.kept)) refusals.set(scope.task, (refusals.get(scope.task) || []).slice(-19).concat([{ out: r.out, code: r.code, at: Date.now() }]));
+    return r;
+  };
+  return cmdScope.run(scope, () => pylon.command(scope.argv, Object.assign(pylContext(body, note), { signal }))).then((r) => {
+    if (!scope.kept) return ended(r);
+    // (One it did get a yes for on the way counts for the next try: nothing was done with it yet.)
+    for (const x of scope.oks || []) keepOk(...x);
+    return ended(!scope.no && r && r.code ? NEEDS.late(r) : r);
+  });
+}
 function pylContext(body, note) {
   const task = body.task ? conns.task(body.task) : null;
   return {
@@ -4247,10 +4267,12 @@ function pylContext(body, note) {
     // A crew member of that task (pyl crew, --can work): pyl keeps the outward commands from it.
     crew: task && typeof body.crew === 'string' ? body.crew.slice(0, 24) : '', quiet: !!body.quiet,
     onWait: (why) => {
+      { const s = cmdScope.getStore(); if (s && s.waits) s.waits(true); }
       if (task) conns.updateTask(task.id, { status: 'needs', waiting: why });
       if (note) note(why === 'check' ? 'Checking that it connects…' : why === 'sign-in' ? 'Waiting for the user to sign in…' : why === 'manual' ? 'Waiting for you: you’re driving the page in Pylon…' : why === 'guide' ? 'Waiting for you to do what the page asks, in Pylon…' : 'Waiting for your OK in Pylon…');
     },
     onResume: (signedIn) => {
+      { const s = cmdScope.getStore(); if (s && s.waits) s.waits(false); }
       const now = task && conns.task(task.id);
       if (!now) return;
       const r = taskRunners.get(task.id);
@@ -5800,10 +5822,10 @@ function newRunner(agent, task) {
       // PreToolUse marks when a command starts, so only files changed while it ran are its own.
       PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'pyl check-edits --hook', timeout: 10 }] }],
       // A command Claude Code can't take apart, which it would ask the user about, and here refuse: yes, in the sandbox.
-      PermissionRequest: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'pyl check-edits --hook', timeout: 10 }] }],
+      PermissionRequest: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'pyl check-edits --hook', timeout: 130 }] }], // (it waits for a Pylon that restarts)
       PostToolUse: [{ matcher: 'Edit|Write|MultiEdit|NotebookEdit|Bash', hooks: [{ type: 'command', command: 'pyl check-edits --hook', timeout: 60 }] },
         // What the user (or another task) sent while it works: handed over after each step.
-        { matcher: '*', hooks: [{ type: 'command', command: 'pyl tasks inbox --hook', timeout: 10 }] }],
+        { matcher: '*', hooks: [{ type: 'command', command: 'pyl tasks inbox --hook', timeout: 130 }] }],
       Stop: [{ hooks: [{ type: 'command', command: 'pyl check-edits --end --hook', timeout: 60 }] }],
     },
   };
@@ -6035,7 +6057,7 @@ const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, by the agents on
                                              agents and tools, what failed in its tasks, crashes, its log; without a
                                              name, this one's. Long: > <file>, then search it. Its agents and tasks: pyl remote
   pyl pylon sync                             bring your copy up to date with the Pylon in use
-  pyl pylon test start [--fresh] | restart | stop | pages | logs [--n 80]
+  pyl pylon test start [--fresh] [--agents 12] | restart | stop | pages | logs [--n 80]
   pyl pylon test shot <page> | window [--js "<js>"] [--width 1200 --height 820]
                                              a picture of a page, or of the whole window as it's seen
   pyl pylon test text <page>                 what the page says (quicker than a picture)
@@ -6130,8 +6152,11 @@ async function testCmd(im, rest, t) {
   const mflag = (k) => { const i = more.indexOf('--' + k); return i >= 0 ? more[i + 1] || '' : ''; };
   const plain = more.filter((a, i) => !a.startsWith('--') && !['--width', '--height', '--for'].includes(more[i - 1]));
   const ok = (out) => ({ out, code: 0 });
-  if (what === 'start') return ok(await im.start(rest.includes('--fresh')));
-  if (what === 'restart') { im.stop(); return ok(await im.start(rest.includes('--fresh'))); }
+  // How many real agents may work in it at once (src/crowd.js); a restart keeps the number.
+  const many = !/^(re)?start$/.test(what) ? -1 : rest.findIndex((x) => /^--agents(=|$)/.test(x)), agents = many < 0 ? undefined : rest[many].split('=')[1] || rest[many + 1] || '';
+  if (agents !== undefined && !/^\d{1,3}$/.test(agents)) return { out: '--agents takes a number: pyl pylon test start --agents 12', code: 64 };
+  if (what === 'start') return ok(await im.start(rest.includes('--fresh'), agents));
+  if (what === 'restart') { im.stop(); return ok(await im.start(rest.includes('--fresh'), agents === undefined ? im.agents() : agents)); }
   if (what === 'stop') return ok(await im.stopAll());
   if (what === 'pages') return ok(await im.pagesText());
   if (what === 'logs') { const i = rest.indexOf('--n'); return ok(im.logs(Number(i >= 0 && rest[i + 1]) || 80)); }
@@ -6310,9 +6335,12 @@ function queueReply(task, text, files, more) {
   toQueue(task.id, Object.assign({ text, files }, more));
   return true;
 }
+// A message taken in is on disk before whoever sent it hears so: it isn't lost, whatever happens to Pylon next.
+function saveNow() { try { conns.flushTasks(); } catch (e) { console.error('Saving tasks:', e.message); conns.saveTasks(); } }
 // Every message that waits for an agent at work goes in here.
 function toQueue(id, m) {
   conns.updateTask(id, { queue: ((conns.task(id) || {}).queue || []).concat([Object.assign({ id: crypto.randomBytes(4).toString('hex'), at: Date.now() }, m)]) });
+  saveNow();
   pushState();
   queueNow(id);
   stepAside(id);
@@ -6379,9 +6407,11 @@ function sendQueued(id, upTo) {
 // before: they come with a step that's still to be done, so what it does next isn't about them yet.
 // Claude Code shows an agent only the start of what a hook hands it over about 10,000 letters: a longer one comes in parts,
 // one with each step (from, to: which part), and is read once the last one is.
-const handed = new Map(); // task id → Map(queued message → { n: which handing over, at, told: straight, not by pyl, got: it arrived, before, from, to })
-let handings = 0;
-const HOOK_MS = 12000; // (its hook has 10 s)
+// Kept with the task (its `handed`: queued message → { n: which handing over, at, told: straight, not by pyl, got: it arrived,
+// before, from, to }), for a turn that goes on through a restart of Pylon.
+const handedOf = (id) => (conns.task(id) || {}).handed || {};
+let handings = Date.now();
+const HOOK_MS = 12000; // (pyl takes no longer than 9 s to hand it over)
 const HOOK_MAX = 9000;
 const GOES_ON = '\n[It goes on: the rest comes with your next step.]';
 // The next part of it that fits, up to the end of a line where there's one near. → its end
@@ -6391,26 +6421,27 @@ function partOf(text, from, room) {
   return nl > most - 2000 && nl > from ? nl + 1 : /[\uD800-\uDBFF]/.test(text[most - 1]) ? most - 1 : most;
 }
 function takeInbox(id, idle, before) {
-  const t = conns.task(id), has = handed.get(id) || new Map();
-  const all = ((t && t.queue) || []).filter((m) => { const h = has.get(m.id); return !h || (!h.got && (!idle || !h.at) && Date.now() - h.at > HOOK_MS); });
+  const t = conns.task(id), has = handedOf(id);
+  const all = ((t && t.queue) || []).filter((m) => { const h = has[m.id]; return !h || (!h.got && (!idle || !h.at) && Date.now() - h.at > HOOK_MS); });
   // Assistant: only what reaches as far as the turn going on; the rest waits for one of its own.
   const may = t && t.assistant ? all.filter((m) => AS.reachOf(m, t.reach, wsOfTask(t)) === t.reach) : inTurn(t, all, idle);
   if (!(taskRunners.get(id) || {}).busy) return '';
   const q = [], words = [];
   let room = idle ? Infinity : HOOK_MAX;
   for (const m of may) {
-    const text = queuedText(m), from = (has.get(m.id) || {}).from || 0;
+    const text = queuedText(m), from = (has[m.id] || {}).from || 0;
     if (room < Math.min(1000, text.length - from)) break; // (with its next step)
     const to = partOf(text, from, room);
     room -= to - from + 100;
     q.push(m); words.push((from ? '[The message goes on:]\n' : '') + text.slice(from, to) + (to < text.length ? GOES_ON : ''));
-    has.set(m.id, { n: handings + 1, at: Date.now(), told: !!idle, got: false, before: !!before, from, to });
+    has[m.id] = { n: handings + 1, at: Date.now(), told: !!idle, got: false, before: !!before, from, to };
   }
   const say = idle ? '' : sysAgain(id, handings + 1, room);
   if (!q.length && !say) return '';
   handings++;
   if (!q.length) return say;
-  handed.set(id, has);
+  conns.updateTask(id, { handed: has });
+  saveNow();
   trace('inbox ' + id, { messages: q.length });
   const now = firstOne(q), was = t.turnOf || null, mine = q.some((m) => !m.from && !m.by);
   const moved = idle && q.some((m) => m.by !== 'pylon') && !sameOne(now, was);
@@ -6418,15 +6449,21 @@ function takeInbox(id, idle, before) {
   return say + (moved && mine ? again(was, now) : '') + words.join('\n\n');
 }
 // They arrived: pyl says so once it has printed them, and Claude Code of what it was told (n: which handing over).
-function inboxGot(id, n) { for (const h of (handed.get(id) || new Map()).values()) if (n ? h.n === n : h.told) h.got = true; const g = sysGiven.get(id); if (g && n && g.n === n) g.got = true; }
+function inboxGot(id, n) {
+  let some = false;
+  for (const h of Object.values(handedOf(id))) if (!h.got && (n ? h.n === n : h.told)) h.got = some = true;
+  if (some) { conns.saveTasks(); saveNow(); }
+  const g = sysGiven.get(id);
+  if (g && n && g.n === n) g.got = true;
+}
 // The agent goes on: what had arrived by then, it has read.
 function inboxRead(id) {
-  const has = handed.get(id), t = has && conns.task(id);
-  if (!t) return;
-  const q = (t.queue || []).filter((m) => { const h = has.get(m.id); return h && h.got && !h.before; });
-  for (const m of q.slice()) { const h = has.get(m.id); if (h.to < queuedText(m).length) { Object.assign(h, { from: h.to, at: 0, got: false }); q.splice(q.indexOf(m), 1); } }
+  const t = conns.task(id), has = t && t.handed;
+  if (!has) return;
+  const q = (t.queue || []).filter((m) => { const h = has[m.id]; return h && h.got && !h.before; });
+  for (const m of q.slice()) { const h = has[m.id]; if (h.to < queuedText(m).length) { Object.assign(h, { from: h.to, at: 0, got: false }); q.splice(q.indexOf(m), 1); } }
   if (!q.length) return;
-  for (const m of q) has.delete(m.id);
+  for (const m of q) delete has[m.id];
   conns.updateTask(id, { queue: t.queue.filter((m) => !q.includes(m)), steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.re ? { re: m.re } : {}, m.files && m.files.length ? { files: m.files } : {}, m.things ? { things: m.things } : {}, m.comments ? { comments: m.comments } : {}, m.from ? { from: m.from } : {}, m.from && m.forWho ? { whose: m.forWho.id } : {}, m.over ? { over: true } : {}, m.ans === undefined ? {} : { ans: m.ans }, m.by ? { by: m.by } : {}, m.wait ? { wait: m.wait } : {}, m.who ? { who: m.who } : {}))) });
   trace('inbox read ' + id, { messages: q.length });
 }
@@ -7585,6 +7622,74 @@ function planNote(t) {
   if (!open.length) return '';
   return `[Your plan from before still has open steps: ${open.map((x) => `"${x.text}"`).join(', ')}. Mark the ones that are done as completed, or carry on with them.]\n\n`;
 }
+function runnerOf(task, power) {
+  const r = newRunner(task.agent, task), id = task.id;
+  r.power = power;
+  // The agent's own conversation, kept with the task: a reply after Pylon restarted (or the
+  // agent stopped) carries on the same conversation instead of starting over.
+  const saved = (conns.task(id) || task).session;
+  if (saved) { if (task.agent === 'codex') r.threadId = saved; else if (task.agent === 'antigravity') r.conversationId = saved; else r.sessionId = saved; }
+  r.hold = (cmd, args, opts) => holdRun(id, r, cmd, args, opts);
+  taskRunners.set(id, r);
+  wireTask(id, r);
+  return r;
+}
+/* An agent at work outlives Pylon (src/holder.js): an update, a crash or the watchdog leaves it going, and the Pylon that
+   comes back takes it up where it was. Its task says which run is its (run), and how far what it said is done with (runAt),
+   written down together with what came of it. The user's own Quit ends it, as ever. */
+let RUNS = null, DID = null;
+const takenUp = new Map(); // task id → a promise: all it said meanwhile is read
+const pagesAnew = new Set(); // task ids: Pylon restarted under it, and it hasn't used a website since
+const CROWD = require('./crowd'); // (a test copy's limit)
+function holdRun(id, r, cmd, args, opts) {
+  try {
+    const p = RUNS.start(cmd, args, opts, { task: id, agent: conns.task(id).agent, key: taskKey(id), turn: turnKeys.get(id) || '', power: r.power, ...(opts.real ? { real: true } : {}) }, (run) => { conns.updateTask(id, { run, runAt: 0 }); conns.flushTasks(); });
+    p.once('over', () => runOver(id, p.run));
+    return p;
+  } catch (e) { // (no room on the disk, say: it works all the same, and ends with Pylon)
+    console.error('An agent that would outlive Pylon:', e.message);
+    conns.updateTask(id, { run: '' });
+    return require('child_process').spawn(cmd, args, opts);
+  }
+}
+// Its turn is over, and that's written down: only then does what it said go.
+function runOver(id, run) {
+  if (quitting) return;
+  const t = conns.task(id);
+  if (t && t.run === run) conns.updateTask(id, { run: '', runAt: 0 });
+  try { conns.flushTasks(); } catch (e) { console.error('Saving tasks:', e.message); return; } // (the next start reads it again)
+  DID.forget(run); RUNS.drop(run);
+}
+// As Pylon starts, before it answers pyl: the agents left at work.
+function takeUp() {
+  const keep = new Set();
+  for (const t of conns.tasks) {
+    if (!t.run) continue;
+    const run = t.run, m = RUNS.meta(run) || {};
+    try {
+      if (m.key) taskKeys.set(m.key, t.id);
+      if (m.turn) turnKeys.set(t.id, m.turn);
+      const r = runnerOf(t, m.power), p = RUNS.take(run);
+      p.once('over', () => runOver(t.id, run));
+      if (m.real) CROWD.counts(p);
+      DID.take(run);
+      for (const x of DID.scripts(run)) pylon.runBack(x, pylContext({ task: t.id }));
+      takenUp.set(t.id, new Promise((ok) => r.once('caught', () => { takenUp.delete(t.id); ok(); pushState(); sendPages('tasks', null); })));
+      r.again(p, t.runAt);
+      if (r.stopped && r.goesOn) sendNowAt.set(t.id, undefined);
+      // What it's told since: with its next step (Pylon's own instructions may have changed with the update).
+      if (t.kind === 'agent' && t.session) { sysFrom(t); const was = sysRead(t); if (was !== null && was !== taskSystem(t)) sysLost.add(t.id); }
+      pagesAnew.add(t.id);
+      keep.add(run);
+      trace('run ' + t.id, 'its agent went on without Pylon, and is taken up again');
+    } catch (e) {
+      console.error('Taking up', t.id, e);
+      taskRunners.delete(t.id); takenUp.delete(t.id);
+      conns.updateTask(t.id, { run: '' }); conns.cutOff(t); conns.saveTasks();
+    }
+  }
+  for (const run of RUNS.names()) if (!keep.has(run)) RUNS.drop(run);
+}
 function runTask(...a) { return outside(() => runTaskNow(...a)); }
 function runTaskNow(task, text, first, shown) {
   if (task.there) throw new Error('That agent works on another Mac.');
@@ -7606,18 +7711,9 @@ function runTaskNow(task, text, first, shown) {
   // (closed to it only then), or an external disk plugged in or taken out.
   const power = JSON.stringify([buildsPylon(conns.task(task.id) || task), wsOfTask(conns.task(task.id) || task), workspaces.folders(), projectsShut(conns.task(task.id) || task), pylonFolders(), task.agent === 'claude' ? DISKS.external() : [], closedFor(conns.task(task.id) || task)]);
   if (r && !r.busy && r.power !== power) { taskRunners.delete(task.id); r = null; }
-  if (!r) {
-    r = newRunner(task.agent, task);
-    r.power = power;
-    // The agent's own conversation, kept with the task: a reply after Pylon restarted (or the
-    // agent stopped) carries on the same conversation instead of starting over.
-    const saved = (conns.task(task.id) || task).session;
-    if (saved) { if (task.agent === 'codex') r.threadId = saved; else if (task.agent === 'antigravity') r.conversationId = saved; else r.sessionId = saved; }
-    taskRunners.set(task.id, r);
-    wireTask(task.id, r);
-  }
+  if (!r) r = runnerOf(task, power);
   if (quitting) throw new Error('Pylon is closing.');
-  if (r.busy) throw new Error('This task is still working.');
+  if (r.busy || (conns.task(task.id) || {}).run) throw new Error('This task is still working.'); // (run: as Pylon starts, before it's taken up)
   if (task.setup) { settingUp.goesOn(task.id); if ((conns.task(task.id) || {}).archived) conns.updateTask(task.id, { archived: 0 }); } // a setup's conversation goes on
   // Carrying on a turn a restart of Pylon cut off: what it picked to show so far, and since when, stay.
   const on = !first && !!(conns.task(task.id) || {}).interrupted && !!(conns.task(task.id) || {}).turnAt;
@@ -7626,6 +7722,7 @@ function runTaskNow(task, text, first, shown) {
     const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.re ? { re: x.re } : {}), ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.from && x.forWho ? { whose: x.forWho.id } : {}), ...(x.over ? { over: true } : {}), ...(x.ans === undefined ? {} : { ans: x.ans }), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), ...(x.who ? { who: x.who } : {}), at: Date.now() });
     const add = Array.isArray(shown) ? shown.map(youStep) : [shown ? youStep(shown) : { kind: 'you', text, at: Date.now() }];
     conns.updateTask(task.id, { status: 'running', stopBy: '', steps: t.steps.concat(add), answer: '', error: '', interrupted: false, cut: null, next: '' });
+    saveNow();
   }
   // A fast task (an app's quick job, like a search the person is watching): Sonnet at low
   // effort, where the agent has one; otherwise the person's own choice.
@@ -7785,22 +7882,38 @@ async function endCheck(id) {
   try { runTask(now, `[From Pylon, not the user] ${c.out}\nFix this, then finish with your answer as before.`, false, { text: `Pylon: ${c.out.split('\n')[0]}`, by: 'pylon', fresh: true }); } catch (e) { /* busy */ }
 }
 let quitting = false;
+let comesBack = false; // Pylon closes to open again (an update): the agents at work go on meanwhile
+const calling = new Set(); // the calls of agents' scripts at work
+let goesAway = false; // and takes no new command of theirs any more
 function wireTask(id, r) {
   r.on('left', () => sendPages('tasklive', { id, live: taskLive.get(id) || null, left: leftOf(id) }));
   r.on('idle', () => queueNow(id));
   const pending = new Map(); // tool use id → step index
   let gone = false;
+  const at = () => r.at || Date.now(); // (when it did it, for what it did without Pylon)
+  // A step's own name (runner.js), for one that's written down already as its agent is taken up again.
+  const has = (t, it) => (it.k && r.catching ? (t.steps || []).findIndex((s) => s.k === it.k) : -1);
+  r.on('line', (off) => { const t = conns.task(id); if (t && !quitting && r.proc && r.proc.run === t.run) t.runAt = off; });
   r.on('item', (it) => {
     const t = conns.task(id);
     if (!t) return;
     if (quitting) return; // cut off by Pylon closing: kept as working, so it goes on after (resumeInterrupted)
+    if (r.past) { // done with before Pylon restarted: only what's known in memory
+      if (it.kind === 'tool') { const i = has(t, it); if (i >= 0) pending.set(it.id, i); }
+      else if (it.kind === 'lost') gone = true;
+      else if (it.kind === 'note' && it.tone === 'error') { const tr = TROUBLE.classify(it.text, { exitedEmpty: false }); if (tr && AI_NAME[aiKey(t)]) r.aiHit = { tr, text: it.text }; }
+      else if (it.kind === 'done' && !it.isError) r.aiHit = null;
+      return;
+    }
+    { const i = ['tool', 'text'].includes(it.kind) ? has(t, it) : -1; if (i >= 0) { if (it.kind === 'tool') pending.set(it.id, i); return; } }
+    const k = r.proc && r.proc.run && it.k ? { k: it.k } : {};
     if (it.kind === 'live') { onLive(id, it); return; }
     if (it.kind === 'got') { inboxGot(id); return; }
     if (it.kind === 'goes') { inboxRead(id); sysTold(id); return; }
     if (it.kind === 'compact') { sysShort(id); return; }
     if (it.kind === 'tool' || it.kind === 'result') sysStep(id, it);
-    if (it.kind === 'result' && !it.parent) for (const h of (handed.get(id) || new Map()).values()) h.before = false;
-    if (it.kind === 'end') handed.delete(id); // not read: back in the queue, where they stood
+    if (it.kind === 'result' && !it.parent) for (const h of Object.values(handedOf(id))) h.before = false;
+    if (it.kind === 'end' && t.handed) conns.updateTask(id, { handed: undefined }); // not read: back in the queue, where they stood
     if (it.kind === 'say') { sendPages('tasksay', { id, text: it.text }); return; } // the words of its answer as they come: ui/pages/saying.js
     // Its conversation is gone: begun again with what was said, once, when this turn has ended.
     if (it.kind === 'lost') { conns.updateTask(id, { session: '' }); gone = true; return; }
@@ -7832,7 +7945,7 @@ function wireTask(id, r) {
     if (it.kind === 'tool' && (it.name === 'Task' || it.name === 'Agent')) {
       const inp = it.input || {};
       pending.set(it.id, steps.length);
-      steps.push(Object.assign({ kind: 'agent', id: it.id, title: String(inp.description || String(inp.prompt || '').split('\n')[0] || 'Subagent').slice(0, 80), type: String(inp.subagent_type || ''), at: Date.now(), state: 'run' }, sub));
+      steps.push(Object.assign({ kind: 'agent', id: it.id, title: String(inp.description || String(inp.prompt || '').split('\n')[0] || 'Subagent').slice(0, 80), type: String(inp.subagent_type || ''), at: at(), state: 'run' }, k, sub));
       conns.updateTask(id, { steps });
     } else if (it.kind === 'tool') {
       const inp = it.input || {};
@@ -7842,7 +7955,7 @@ function wireTask(id, r) {
       pending.set(it.id, steps.length);
       // What the command is for, in the agent's words (Claude Code's description), shown instead of the command itself.
       const desc = it.command && inp.description ? String(inp.description).slice(0, 140) : '';
-      steps.push(Object.assign({ kind: 'cmd', cmd: cmd.replace(/^(\/bin\/)?(bash|zsh|sh) -l?c '([\s\S]*)'$/, '$3'), at: Date.now(), state: 'run' }, desc ? { desc } : {}, sub, t.assistant && /pyl /.test(cmd) ? { places: placesIn(t, cmd) } : {}));
+      steps.push(Object.assign({ kind: 'cmd', cmd: cmd.replace(/^(\/bin\/)?(bash|zsh|sh) -l?c '([\s\S]*)'$/, '$3'), at: at(), state: 'run' }, k, desc ? { desc } : {}, sub, t.assistant && /pyl /.test(cmd) ? { places: placesIn(t, cmd) } : {}));
       conns.updateTask(id, { steps });
     } else if (it.kind === 'result') {
       const i = pending.get(it.id);
@@ -7857,7 +7970,7 @@ function wireTask(id, r) {
         }
         // Cut short by Stop (or Send now): Claude Code's "The user doesn't want to proceed…" is just that.
         const cut = it.isError && (taskRunners.get(id) || {}).stopped && /^The user doesn.t want to proceed with this tool use/.test(String(it.text || ''));
-        steps[i] = Object.assign({}, steps[i], { state: it.isError && (agentStep || !NEEDS.endedOn(refusals.get(id), it, steps[i].at || 0)) ? 'error' : 'ok', out: cut ? 'Stopped.' : (agentStep ? subReport(it.text).slice(0, 8000) : bothEnds(String(it.text || ''))), ...(agentStep ? {} : { ms: Date.now() - (steps[i].at || Date.now()), lines: String(it.text || '').trim().split('\n').length }), image: it.image ? true : undefined }, agentStep ? { ms: Date.now() - (steps[i].at || Date.now()) } : {});
+        steps[i] = Object.assign({}, steps[i], { state: it.isError && (agentStep || !NEEDS.endedOn(refusals.get(id), it, steps[i].at || 0)) ? 'error' : 'ok', out: cut ? 'Stopped.' : (agentStep ? subReport(it.text).slice(0, 8000) : bothEnds(String(it.text || ''))), ...(agentStep ? {} : { ms: at() - (steps[i].at || at()), lines: String(it.text || '').trim().split('\n').length }), image: it.image ? true : undefined }, agentStep ? { ms: at() - (steps[i].at || at()) } : {});
         conns.updateTask(id, { steps });
       }
     } else if (it.kind === 'bg-end') {
@@ -7865,7 +7978,7 @@ function wireTask(id, r) {
       if (i < 0) return;
       // Its answer: the last thing it said.
       const said = [...steps].reverse().find((x) => x.sub === it.id && x.kind === 'text');
-      steps[i] = Object.assign({}, steps[i], { state: it.failed ? 'error' : 'ok', out: subReport((said && said.text) || it.summary || '').slice(0, 8000), ms: Date.now() - (steps[i].at || Date.now()) });
+      steps[i] = Object.assign({}, steps[i], { state: it.failed ? 'error' : 'ok', out: subReport((said && said.text) || it.summary || '').slice(0, 8000), ms: at() - (steps[i].at || at()) });
       conns.updateTask(id, { steps });
     } else if (it.kind === 'plan') {
       // The agent's plan: t.plan, the list as it is now, and one step kind 'plan' where it was made
@@ -7890,10 +8003,10 @@ function wireTask(id, r) {
       conns.updateTask(id, { steps, plan, planLeft: false, planTold: false });
     } else if (it.kind === 'text' && it.parent) {
       // A subagent's own words: inside its step, never the task's answer.
-      steps.push({ kind: 'text', text: it.text, at: Date.now(), sub: it.parent });
+      steps.push({ kind: 'text', text: it.text, at: at(), ...k, sub: it.parent });
       conns.updateTask(id, { steps });
     } else if (it.kind === 'text') {
-      steps.push({ kind: 'text', text: it.text, at: Date.now() });
+      steps.push({ kind: 'text', text: it.text, at: at(), ...k });
       conns.updateTask(id, { steps, answer: it.text });
     } else if (it.kind === 'note' && it.tone === 'error') {
       // The AI's trouble (signed out, its limit, offline…): the task waits for it, not failed.
@@ -12475,7 +12588,9 @@ async function start() {
   // Memory is a file in each workspace (src/memory.js); agents over MCP use the shown one's.
   memory = { text: (...x) => memOf(wsNow()).text(...x), forHost: (h) => memOf(wsNow()).forHost(h), sites: () => memOf(wsNow()).sites(), add: (...x) => memOf(wsNow()).add(...x), remove: (id) => memOf(wsNow()).remove(id) };
   // Connections' folders: ~/Pylon/Connections (a test copy keeps its own, beside its data folder).
-  conns = new Connections(app.getPath('userData'), path.join(process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon'), 'Connections'));
+  RUNS = new (require('./holder').Runs)({ dir: file('runs'), sock: () => conf.sock, trace });
+  DID = new (require('./did').Did)({ dir: file('runs'), closing: () => quitting });
+  conns = new Connections(app.getPath('userData'), path.join(process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon'), 'Connections'), (t) => !!RUNS.state(t.run));
   settingUp = SETTING_UP({ conns, asks: setUpAsks,
     who: (t) => (t.kind === 'agent' ? taskName(t) : t.setup ? AGENT_LABEL[t.agent] || t.agent : `“${taskName(t)}”`) });
   // Signed-in websites, looked at quietly soon after start and every half hour after, so the
@@ -12551,7 +12666,7 @@ async function start() {
   // workspace has a folder in it; what was there before workspaces moves into the first one's.
   const filesRoot = process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon');
   fs.mkdirSync(filesRoot, { recursive: true });
-  improveOpts = { app, filesRoot, dataDir: app.getPath('userData'), askUser: (q) => askUser(q), running: () => conns.tasks.filter((t) => t.status === 'running').length,
+  improveOpts = { app, comesBack: () => { comesBack = true; }, filesRoot, dataDir: app.getPath('userData'), askUser: (q) => askUser(q), running: () => conns.tasks.filter((t) => t.status !== 'needs' && cutOff(t)).length,
     // What a reopen would cut off: the other tasks working, or waiting on the user.
     busyWith: (task) => othersBusy(task) };
   improve = makeImprove(improveOpts);
@@ -12602,7 +12717,7 @@ async function start() {
     // The other workspaces' folders, closed to a task's agent (one that changes Pylon reads them all).
     shutTo,
     signedInLate: (id, name) => lateSaid(id, `Signed in to ${name}`, `[The user signed in to ${name}, from the card that stayed open.]\n\n[From Pylon: carry on with what needed it.]`),
-    conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, inboxGot, handings: () => handings, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
+    conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, keepRun: (id, x) => { const run = (conns.task(id) || {}).run; if (run) DID.script(run, x); }, runOver: (id, key) => { const run = (conns.task(id) || {}).run; if (run) DID.scriptOver(run, key); }, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, inboxGot, handings: () => handings, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, thereFrom, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
     usable, access: ACCESS_API, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), teamFile: { path: (ctx) => team().file(wsFor(ctx)), heard: (ctx) => team().heard(wsFor(ctx)) }, wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
@@ -12767,7 +12882,7 @@ async function start() {
     changed: (c) => sendPages('hooks', c.id),
   });
   watches.start();
-  updater = UPD.setUp({ prompt, changed: () => pushState(), loginEnv: () => loginEnv() });
+  updater = UPD.setUp({ prompt, comesBack: () => { comesBack = true; }, changed: () => pushState(), loginEnv: () => loginEnv() });
   // Setup (Settings › Tools and the agents' Install): a tool installed changes what agents find.
   let agentsWere = '';
   setTimeout(() => { updateAgents(); setInterval(updateAgents, 3600 * 1000); }, 60 * 1000);
@@ -12788,30 +12903,36 @@ async function start() {
   // pyl's way in from a task's sandbox, which allows this one socket and no other local port.
   // Outside the data folder (the sandbox can't read that) and short enough for a socket path.
   const sock = path.join(os.homedir(), 'Library', 'Caches', 'Pylon', 'pyl-' + crypto.createHash('sha256').update(app.getPath('userData')).digest('hex').slice(0, 10) + '.sock');
+  takeUp();
   mcp = await startMcp({ port: conf.port, sock, tokens: { [conf.token]: 'terminal', [innerToken]: 'browser' }, taskOf: (k) => taskKeys.get(k) || '', tools, onCall: onToolCall, dev: DEV ? dev : null,
     // Each command runs in its own scope, so the cards it opens can be withdrawn if its caller
     // goes away: a card nobody is waiting on any more only gets in the way.
-    pyl: (body, src, signal, note) => {
+    pyl: async (body, src, signal, note) => {
       if (src === 'task' && !conns.task(body.task)) return { out: 'This task isn’t there any more.', code: 77 };
-      const scope = { prompts: new Set(), task: body.task && conns.task(body.task) ? String(body.task) : '', trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '', argv: Array.isArray(body.argv) ? body.argv.map(String) : [], cwd: typeof body.cwd === 'string' ? body.cwd : '', signal };
-      if (signal) signal.addEventListener('abort', () => { for (const id of scope.prompts) answer(id, asksLive(id) ? 'gone' : null); });
-      const ended = (r) => {
-        if (scope.task && NEEDS.theirs(r, scope.argv[0], scope.no || scope.kept)) refusals.set(scope.task, (refusals.get(scope.task) || []).slice(-19).concat([{ out: r.out, code: r.code, at: Date.now() }]));
-        return r;
-      };
-      return cmdScope.run(scope, () => pylon.command(scope.argv, Object.assign(pylContext(body, note), { signal }))).then((r) => {
-        if (!scope.kept) return ended(r);
-        // (One it did get a yes for on the way counts for the next try: nothing was done with it yet.)
-        for (const x of scope.oks || []) keepOk(...x);
-        return ended(!scope.no && r && r.code ? NEEDS.late(r) : r);
+      if (goesAway && src === 'task') return { out: 'Pylon is restarting.', code: 75, again: true }; // it asks again, once Pylon is back
+      if (takenUp.has(body.task)) await takenUp.get(body.task);
+      const run = src === 'task' && typeof body.n === 'string' && /^[\w-]{8,40}$/.test(body.n) ? conns.task(body.task).run : '';
+      if (!run) return pylDo(body, signal, note);
+      return DID.once(run, body.n, Array.isArray(body.argv) ? body.argv.map(String) : [], (waits) => pylDo(body, signal, note, waits)).then((r) => {
+        if (!pagesAnew.has(body.task) || (body.argv || [])[0] !== 'web') return r;
+        pagesAnew.delete(body.task);
+        return Object.assign({}, r, { skill: ['[Pylon restarted while you worked. The websites’ pages were opened anew: what was typed or opened on one before may be gone, so look at it before you go on.]', r.skill].filter(Boolean).join('\n\n') });
       });
     },
     // A script's call under pyl run (see pylon.proxy).
     // (Its script gone, a card it opened is one nobody waits for: it stays, as a command's does.)
     proxy: (key, conn, rq) => {
+      const waits = !!rq.headers['x-pyl-waits']; // an agent's script, whose pyl asks again once Pylon is back (bin/pyl.js, callsOf)
+      const n = String(rq.headers['x-pyl-call'] || '');
+      delete rq.headers['x-pyl-waits']; delete rq.headers['x-pyl-call'];
+      if (goesAway && waits) return { status: 503, headers: { 'x-pyl-again': '1' }, body: Buffer.alloc(0) };
+      const run = waits && /^[\w-]{8,40}$/.test(n) ? (conns.task(pylon.taskOfRun(key)) || {}).run : '';
+      if (run && !DID.call(run, n)) return { status: 409, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ error: 'Pylon restarted in the middle of this call. It may or may not have been done: look before you make it again.' })) };
       const scope = { prompts: new Set(), signal: rq.signal };
       if (rq.signal) rq.signal.addEventListener('abort', () => { for (const id of scope.prompts) answer(id, asksLive(id) ? 'gone' : null); });
-      return cmdScope.run(scope, () => pylon.proxy(key, conn, rq));
+      const p = cmdScope.run(scope, () => pylon.proxy(key, conn, rq));
+      if (waits) { calling.add(p); const over = () => calling.delete(p); p.then(over, over); }
+      return p;
     } });
   // For pyl and the stdio bridge: where Pylon is listening, and its tools for when it's closed.
   conf.livePort = mcp.port; conf.sock = mcp.sock;
@@ -12907,12 +13028,15 @@ app.on('before-quit', (e) => {
   const un = tabs && !leftSaved ? tabs.all().filter((t) => t.unsaved).concat([...tabs.leaving]) : [];
   const books = leftSaved ? [] : [...WS.values()].map((B) => B.sheets).filter((s) => s && s.unsaved().length);
   const talks = !leftSaved && inCall();
-  if (un.length || books.length || T || used || talks) {
+  // The agents go on without it: what they have Pylon do at this moment is done first (one that waits for the user isn't: it asks again).
+  if (comesBack) goesAway = true;
+  const doing = comesBack && !leftSaved && DID && (DID.busy() || calling.size) ? [new Promise((ok) => { const from = Date.now(), t = setInterval(() => { if ((DID.busy() || calling.size) && Date.now() - from < 14000) return; clearInterval(t); setTimeout(ok, 100); }, 50); })] : [];
+  if (un.length || books.length || T || used || talks || doing.length) {
     e.preventDefault();
     leftSaved = true;
     // A call ends first, and the phone hears so: its sound goes past Pylon, and would go on without it.
     const hung = talks ? [Promise.race([voice.stop('quit'), new Promise((r) => setTimeout(r, 1500))]).then(() => new Promise((r) => setTimeout(r, voicePhone ? 700 : 0)))] : [];
-    Promise.race([Promise.all(hung.concat(un.map((t) => tabs.leave(t)), books.map((s) => s.saveAll()), T ? [T.end()] : [], used ? [devices.home.quit().then(() => Promise.all([...WS.values()].map((B) => B.sheets && B.sheets.unsaved().length && B.sheets.saveAll())))] : [])), new Promise((r) => setTimeout(r, 15000))]).finally(() => app.quit());
+    Promise.race([Promise.all(hung.concat(doing, un.map((t) => tabs.leave(t)), books.map((s) => s.saveAll()), T ? [T.end()] : [], used ? [devices.home.quit().then(() => Promise.all([...WS.values()].map((B) => B.sheets && B.sheets.unsaved().length && B.sheets.saveAll())))] : [])), new Promise((r) => setTimeout(r, 15000))]).finally(() => app.quit());
     return;
   }
   if (voice) voice.quit();
@@ -12922,7 +13046,11 @@ app.on('before-quit', (e) => {
   quitting = true;
   if (stillKid) stillKid.stop();
   for (const B of WS.values()) try { B.hooks.flush(); } catch (e) { console.error('Hooks:', e.message); }
-  for (const r of taskRunners.values()) r.stop();
+  for (const [id, r] of taskRunners) {
+    if (comesBack && r.proc && r.proc.leave && !r.stopped) { r.proc.leave(); continue; }
+    r.stop();
+    if ((conns.task(id) || {}).run) conns.updateTask(id, { run: '' }); // (cut off, as the next start finds it)
+  }
   if (conns) try { conns.closeTasks(); } catch (e) { console.error('Saving tasks:', e.message); }
   for (const s of Object.values(signIns)) s.cancel();
   if (guests) guests.quit();

@@ -1,6 +1,7 @@
 'use strict';
 // Finds the user's own Claude Code and runs it in print mode, with this browser as its only MCP server.
 const { Runner: Base } = require('./runner');
+const { startAgent } = require('./crowd');
 const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -204,33 +205,32 @@ class Runner extends Base {
     const started = Date.now();
     const env = this.pyl ? Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
     if (this.halted()) return;
-    const proc = spawn(c.path, args, { cwd: this.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const proc = startAgent('claude', c.path, c.path, args, { cwd: this.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] }, this.start.bind(this));
     this.began(proc);
-    this.bg = []; this.bgOf = new Map(); this.cmds = new Map(); this.ended = this.said = null; this.spent = 0;
-    let buf = '', err = '', gotResult = false;
-    this.fg = new Map();
-    proc.stdin.on('error', () => { /* it ended first: its close says why */ });
+    this.wire(proc, started);
     // For a task it stays open until the turn is over and nothing of its own runs in the background, so
     // it can be asked to step aside, and told more (aside, tell, below).
     if (this.pyl) this.write(prompt);
     else proc.stdin.end(prompt);
-    proc.stdout.on('data', (d) => {
-      buf += d;
-      let i;
-      while ((i = buf.indexOf('\n')) >= 0) {
-        const lineText = buf.slice(0, i).trim();
-        buf = buf.slice(i + 1);
-        if (!lineText) continue;
-        let ev;
-        try { ev = JSON.parse(lineText); } catch (e) { continue; }
-        if (ev.type === 'result') gotResult = true;
-        this.onEvent(ev);
-        if (this.pyl && ev.type === 'result' && !this.bg.length) proc.stdin.end();
-        // The last of them ended: it goes on by itself with that. If it doesn't, it's over.
-        else if (this.pyl && this.ended && !this.bg.length) { clearTimeout(this.overT); this.overT = setTimeout(() => { if (this.ended && !this.bg.length) proc.stdin.end(); }, 5000); }
-        this.bgSay();
-      }
+  }
+
+  // Again after a restart: what's streamed word by word isn't shown any more (only that it goes on counts).
+  skips(text) { return text.startsWith('{"type":"stream_event"') && !text.includes('"message_start"'); }
+  toldAgain(line) { try { this.told = JSON.parse(line).message.content; } catch (e) { /* it was something else: aside() */ } }
+  wire(proc, started) {
+    this.bg = []; this.bgOf = new Map(); this.cmds = new Map(); this.ended = this.said = null; this.spent = 0;
+    let err = '', gotResult = false;
+    this.fg = new Map();
+    proc.stdin.on('error', () => { /* it ended first: its close says why */ });
+    this.lines(proc, (ev) => {
+      if (ev.type === 'result') gotResult = true;
+      this.onEvent(ev);
+      if (this.pyl && ev.type === 'result' && !this.bg.length) proc.stdin.end();
+      // The last of them ended: it goes on by itself with that. If it doesn't, it's over.
+      else if (this.pyl && this.ended && !this.bg.length) { clearTimeout(this.overT); this.overT = setTimeout(() => { if (this.ended && !this.bg.length) proc.stdin.end(); }, 5000); }
+      if (!this.catching) this.bgSay();
     });
+    proc.once('caught', () => { this.bgSay(); if (this.idle || this.hears) this.emit('idle'); });
     proc.stderr.on('data', (d) => { err += d; if (err.length > 20000) err = err.slice(-20000); });
     proc.on('error', (e) => { err += e.message; });
     proc.on('close', (code) => {
@@ -364,7 +364,7 @@ class Runner extends Base {
       if (ev.is_error) this.emit('item', { kind: 'note', tone: 'error', text: explain(ev.result || ev.subtype) || String(ev.result || ev.subtype) });
       this.spent += ev.duration_ms || 0;
       this.ended = this.said = { kind: 'done', ms: this.spent, cost: ev.total_cost_usd, turns: ev.num_turns, isError: !!ev.is_error };
-      if (this.idle || this.hears) this.emit('idle');
+      if (!this.catching && (this.idle || this.hears)) this.emit('idle');
     }
   }
   bgAdd(id, x) { this.bgOf.set(id, Object.assign(this.bgOf.get(id) || {}, x)); }
@@ -465,7 +465,8 @@ async function think(system, input, o) {
     let out = '', err = '';
     let proc;
     const env = P ? Object.assign({}, c.env, P.env, { PATH: P.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
-    try { proc = spawn(c.path, args, { cwd: (P && P.cwd) || o.cwd || os.homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) { reject(e); return; }
+    const how = { cwd: (P && P.cwd) || o.cwd || os.homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] };
+    try { proc = P ? startAgent('claude', c.path, c.path, args, how) : spawn(c.path, args, how); } catch (e) { reject(e); return; }
     let late = false;
     // o.signal: whoever asked stopped waiting (Stop): so does this.
     const quit = () => { try { proc.kill(); } catch (e) { /* gone */ } };

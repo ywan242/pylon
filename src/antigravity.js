@@ -12,7 +12,7 @@
 // - A known agy bug where print mode never says the turn is over: once the answer is complete
 //   and nothing more comes, the turn is ended here.
 const { Runner: Base } = require('./runner');
-const { spawn } = require('child_process');
+const { startAgent } = require('./crowd');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -85,7 +85,7 @@ function hookIn(cwd) {
     if (fs.existsSync(path.join(cwd, '.git'))) return;
     const dir = path.join(cwd, '.agents'), f = path.join(dir, 'hooks.json');
     const have = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {};
-    const ours = { PreInvocation: [{ type: 'command', command: 'pyl tasks inbox --hook PreInvocation', timeout: 10 }] };
+    const ours = { PreInvocation: [{ type: 'command', command: 'pyl tasks inbox --hook PreInvocation', timeout: 130 }] };
     if (JSON.stringify(have.pylon) === JSON.stringify(ours)) return;
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(f, JSON.stringify(Object.assign({}, have, { pylon: ours }), null, 2) + '\n');
@@ -131,9 +131,13 @@ class AntigravityRunner extends Base {
     const env = this.pyl ? Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
     const [cmd, argv] = own ? seatbelt.wrap(c.path, args, this.pyl) : [c.path, args];
     if (this.halted()) return;
-    const proc = spawn(cmd, argv, { cwd: this.cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const proc = startAgent('antigravity', c.path, cmd, argv, { cwd: this.cwd, env, stdio: ['ignore', 'pipe', 'pipe'] }, this.start.bind(this));
     this.began(proc);
-    const S = { quietMs: o.quietMs, buf: '', err: '', answered: false, failed: false, texts: new Map(), tools: new Map(), on: new Set(), finished: false, quiet: null };
+    this.wire(proc, started, o.quietMs);
+  }
+
+  wire(proc, started, quietMs) {
+    const S = { quietMs, err: '', answered: false, failed: false, texts: new Map(), tools: new Map(), on: new Set(), finished: false, quiet: null };
     this.S = S;
     // agy can stay running after its answer is complete (its print mode doesn't notice the turn
     // ended): when the answer is in and no tool is running, a few quiet seconds end the turn.
@@ -144,19 +148,10 @@ class AntigravityRunner extends Base {
       if (!S.lastAnswer || S.tools.size || S.finished) return;
       S.quiet = setTimeout(() => { if (this.proc === proc && !S.finished) { S.ended = true; proc.kill('SIGTERM'); setTimeout(() => { if (this.proc === proc) proc.kill('SIGKILL'); }, 3000); } }, S.quietMs || 90000);
     };
-    proc.stdout.on('data', (d) => {
-      S.buf += d;
-      let i;
-      while ((i = S.buf.indexOf('\n')) >= 0) {
-        const line = S.buf.slice(0, i).trim();
-        S.buf = S.buf.slice(i + 1);
-        if (!line) continue;
-        let ev;
-        try { ev = JSON.parse(line); } catch (e) { continue; }
-        S.lastAnswer = false;
-        this.onEvent(ev, started);
-        settle();
-      }
+    this.lines(proc, (ev) => {
+      S.lastAnswer = false;
+      this.onEvent(ev, started);
+      settle();
     });
     proc.stderr.on('data', (d) => { S.err += d; if (S.err.length > 20000) S.err = S.err.slice(-20000); });
     proc.on('error', (e) => { S.err += e.message; });

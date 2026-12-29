@@ -96,7 +96,8 @@ function tidy(md) {
 class Connections extends EventEmitter {
   // connsDir: the connections' own folders (~/Pylon/Connections), where each memo is a file, MEMO.md,
   // that agents read and edit directly.
-  constructor(dir, connsDir) {
+  // goesOn(task): its agent was left at work, and is taken up again (main.js, takeUp).
+  constructor(dir, connsDir, goesOn) {
     super();
     this.dir = dir;
     this.connsDir = connsDir || path.join(dir, 'Connections');
@@ -148,17 +149,14 @@ class Connections extends EventEmitter {
     // middle of (a command, a wait for a sign-in) ended too, and marked so its page offers to go on.
     let cut = false;
     for (const t of this.tasks) {
+      if (t.run) {
+        if (goesOn && goesOn(t)) { if (t.status === 'needs') { t.status = 'running'; delete t.waiting; cut = true; } continue; } // (what it waited for, its command asks again)
+        t.run = ''; cut = true;
+      }
       if (t.status !== 'running' && t.status !== 'needs') continue;
       // It was at rest, with a question open: that comes back (main's openAsks).
       if (t.status === 'needs' && t.waiting === 'question' && (t.open || []).length && !(t.steps || []).some((st) => st.state === 'run')) { t.status = 'done'; delete t.waiting; cut = true; continue; }
-      // For going on by itself (main's resumeInterrupted): what it was waiting on, and the
-      // commands cut off midway (they may or may not have done their work).
-      t.cut = { at: Date.now(), waiting: t.waiting || '', cmds: (t.steps || []).filter((st) => st.state === 'run' && st.cmd).map((st) => String(st.cmd).slice(0, 300)).slice(-3) };
-      t.status = 'stopped';
-      t.interrupted = true;
-      delete t.waiting;
-      for (const st of t.steps || []) if (st.state === 'run') st.state = 'error', st.out = (st.out ? st.out + '\n' : '') + 'Pylon restarted.';
-      this.stepsSaid.delete(t.id); // altered in place
+      this.cutOff(t);
       cut = true;
     }
     // (A disk that can't be written now doesn't keep Pylon from opening: tried again in a moment.)
@@ -168,6 +166,17 @@ class Connections extends EventEmitter {
     let fixed = false;
     for (const c of this.items) if (c.auth) for (const k of ['region', 'service']) if (c.auth[k] === 'true' || c.auth[k] === true) { delete c.auth[k]; fixed = true; }
     if (fixed) KEEP.writeJson(this.file, this.items, { mode: 0o600 });
+  }
+
+  // Its agent was cut off with Pylon. For going on by itself (main's resumeInterrupted): what it was waiting on, and the
+  // commands cut off midway (they may or may not have done their work).
+  cutOff(t) {
+    t.cut = { at: Date.now(), waiting: t.waiting || '', cmds: (t.steps || []).filter((st) => st.state === 'run' && st.cmd).map((st) => String(st.cmd).slice(0, 300)).slice(-3) };
+    t.status = 'stopped';
+    t.interrupted = true;
+    delete t.waiting;
+    for (const st of t.steps || []) if (st.state === 'run') st.state = 'error', st.out = (st.out ? st.out + '\n' : '') + 'Pylon restarted.';
+    this.stepsSaid.delete(t.id); // altered in place
   }
 
   save() { KEEP.writeJson(this.file, this.items, { mode: 0o600 }); this.writeInfos(); this.emit('change'); }

@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
 
+const HOLDER = path.join(__dirname, 'holder.js');
 const num = (k, d) => Number(process.env[k]) || d; // (shorter, in a test)
 const BEAT = num('PYLON_STILL_BEAT', 5000), STILL = num('PYLON_STILL_STILL', 90000), AGAIN = num('PYLON_STILL_AGAIN', 45000);
 
@@ -71,13 +72,13 @@ function watch(pid, file, args) {
     from = was; at = Date.now();
     if (gpu && await isIt(gpu, '--type=gpu-process') && !gone) try { process.kill(gpu, 'SIGKILL'); } catch (e) { /* gone */ }
   }
-  // All it started, and what those started: held still first, so none starts another meanwhile. Left alone, an agent
-  // goes on without Pylon, beside the one that takes up its work after the start, and does things twice.
+  // All it started, and what those started: held still first, so none starts another meanwhile. Not its agents, each under
+  // a holder (holder.js): those go on, and the Pylon that opens again takes them up.
   async function under() {
     const all = new Set();
     for (let i = 0, more = true; more && i < 10; i++) {
       more = false;
-      const l = (await run('/bin/ps', ['-axo', 'pid=,ppid='])).split('\n').map((x) => x.trim().split(/\s+/).map(Number));
+      const l = (await run('/bin/ps', ['-axwwo', 'pid=,ppid=,command='])).split('\n').filter((x) => !x.includes(HOLDER)).map((x) => x.trim().split(/\s+/, 2).map(Number));
       for (let found = true; found;) {
         found = false;
         for (const [p, up] of l) if (p > 1 && p !== process.pid && up !== process.pid && !all.has(p) && (up === pid || all.has(up))) { all.add(p); found = more = true; try { process.kill(p, 'SIGSTOP'); } catch (e) { /* gone */ } }

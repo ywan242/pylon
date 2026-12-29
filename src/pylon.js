@@ -2385,9 +2385,21 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     const key = require('crypto').randomBytes(16).toString('hex');
     runs.set(key, { key, stamp: cmdStamp ? cmdStamp() : '', conns: new Set(cs.map((c) => c.id)), who, ctx, label, started: Date.now(), calls: 0, failed: 0, ok: new Set(), asking: new Map(), ready: new Set() });
+    keepRun(runs.get(key));
     const env = { PYL_CONN: cs[0].id, PYL_URL: proxyUrl(key, cs[0].id) };
     for (const c of cs) env[envName(c.id)] = proxyUrl(key, c.id);
     return { out: '', code: 0, run: { key, env } };
+  }
+  // An agent's script goes on while Pylon restarts, as the agent does: its run is kept beside what the agent does (did.js),
+  // with what the user allowed it, and taken back after.
+  function keepRun(r) {
+    if (!r.ctx.task || !o.keepRun) return;
+    const plain = {}; // (what its caller sent along, and what only this Pylon can call, isn't kept)
+    for (const [k, v] of Object.entries(r.ctx)) if (['string', 'boolean', 'number'].includes(typeof v)) plain[k] = v;
+    o.keepRun(r.ctx.task, { key: r.key, stamp: r.stamp, conns: [...r.conns], who: r.who, label: r.label, started: r.started, ok: [...r.ok], ctx: plain });
+  }
+  function runBack(x, ctx) {
+    runs.set(x.key, { key: x.key, stamp: x.stamp, conns: new Set(x.conns), who: x.who, ctx: Object.assign({}, ctx, x.ctx), label: x.label, started: x.started, calls: 0, failed: 0, ok: new Set(x.ok), asking: new Map(), ready: new Set() });
   }
   // A dashboard tile's run: read-only, and (once the user kept the tile) quiet: it never asks, opens
   // a sign-in or waits; what it can't do, it fails with. Ended with runEnd.
@@ -2429,6 +2441,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const r = runs.get(key);
     if (!r) return { out: '', code: 0 };
     runs.delete(key);
+    if (r.ctx.task && o.runOver) o.runOver(r.ctx.task, key);
     log({ who: r.who, task: r.ctx.task || '', conn: [...r.conns].join(','), cmd: `pyl run ${[...r.conns].join(',')} ${r.label}`.slice(0, 300), code: Number(code) || 0,
       result: `${r.calls} call${r.calls === 1 ? '' : 's'}${r.failed ? `, ${r.failed} not OK` : ''}, ${Math.round((Date.now() - r.started) / 1000)} s${r.waited ? `, waited ${Math.round(r.waited / 1000)} s for the site` : ''}${r.reloads ? `, page reloaded ${r.reloads}×` : ''}` });
     return { out: '', code: 0 };
@@ -2483,7 +2496,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       ? { ask: `Let a script change things on ${conn.name}?`, what, mono: true, yes: 'Allow for this run', no: 'Don’t allow' }
       : { ask: `Send to ${conn.name}?`, what, mono: true, yes: 'Send', no: 'Don’t send' };
     card.exact = cls === 'change' ? ['run', run.stamp || run.key, cls] : ['run', run.stamp || run.key, method, url, body && body.length ? require('crypto').createHash('sha256').update(body).digest('hex') : ''];
-    const p = allowed(conn, cls, run.who, card, ctx).then((ok) => { if (ok && cls === 'change') run.ok.add(k); if (!ok && ctx.noAnswer) run.late = `${method} ${url}`; return ok; });
+    const p = allowed(conn, cls, run.who, card, ctx).then((ok) => { if (ok && cls === 'change') { run.ok.add(k); if (runs.has(run.key)) keepRun(run); } if (!ok && ctx.noAnswer) run.late = `${method} ${url}`; return ok; });
     if (cls === 'change') { run.asking.set(k, p); p.finally(() => run.asking.delete(k)); }
     return p;
   }
@@ -4952,7 +4965,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (verb === 'screen') return logged(() => o.screenCmd ? o.screenCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 });
     if (verb === 'ask') return logged(() => askCmd(argv.slice(1), who, ctx), '', 64);
     if (verb === 'about' || (verb === 'memo' && rest[0] === 'about')) return about(name, verb === 'memo' ? rest.slice(1) : rest, who);
-    if (verb === 'ping') return { out: 'pong', code: 0 };
+    if (verb === 'ping') return { out: 'pong', code: 0, numbers: true }; // numbers: it knows a command by its number (did.js)
     // pyl run / pyl call: bin/pyl.js asks for a run (its key and PYL_URL), runs the script itself, then
     // says when it's done.
     if (verb === 'run-start') { try { return await runStart(name, rest.join(' ').slice(0, 200) || 'a script', who, ctx); } catch (e) { return { out: e.message, code: 1 }; } }
@@ -5184,7 +5197,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
 
   // A connection that's gone: one added again by its name starts afresh.
   const forget = (id) => { freshSignIn.delete(id); signInStopped.delete(id); keyWorked.delete(id); };
-  return { signInFirst, near, forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { signInFirst, near, forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, runBack, taskOfRun: (key) => ((runs.get(key) || {}).ctx || {}).task || '', tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

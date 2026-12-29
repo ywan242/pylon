@@ -54,15 +54,43 @@ function unreached(e) {
   process.exit(69);
 }
 
+// An agent works on while Pylon restarts (src/holder.js), and so does its command: it waits for Pylon to be back, and asks
+// again with the same number, by which Pylon knows what it did already (src/did.js). AWAY: how long it waits. A hook has
+// less time, and says nothing when it's over (its program goes on without).
+const AWAY = Number(process.env.PYL_AWAY) || 120000;
+const given = () => { try { return JSON.parse(process.env.PYL_CONNECT || 'null'); } catch (e) { return null; } };
+const mine = () => { const g = given(); return !!(process.env.PYL_TASK && g && g.sock && (!process.env.PYLON_DATA_DIR || path.resolve(g.data || '/') === path.resolve(DATA))); };
+async function post(body, away = AWAY) {
+  if (!mine()) return once(body);
+  const b = Object.assign({ n: require('crypto').randomUUID() }, body);
+  let since = 0, said = false, cut = false;
+  for (;;) {
+    let e;
+    try {
+      // Cut off in the middle: asked again only of a Pylon that knows its commands by number.
+      if (cut && !(await once({ argv: ['ping'], task: b.task })).numbers) throw Object.assign(new Error('it closed'), { cut: true, end: true });
+      const r = await once(b);
+      if (!r.again) return r;
+      e = Object.assign(new Error('it is restarting'), { down: true });
+    } catch (x) { e = x; }
+    if (e.end || !(e.down || e.cut)) throw e;
+    cut = cut || !!e.cut;
+    since = since || Date.now();
+    if (Date.now() - since > away) throw Object.assign(e, cut ? { cut: true, down: false } : { down: true });
+    if (!said && Date.now() - since > 3000 && away === AWAY) { said = true; process.stderr.write('pyl: Pylon is restarting. This waits for it, and goes on.\n'); }
+    await sleep(300);
+  }
+}
+
 // Plain http, not fetch: fetch gives up after 5 minutes without an answer, and a command can
 // wait much longer than that for the user.
-function post(body) {
+function once(body) {
   const c = conf();
   if (!c || !c.token) return Promise.reject(Object.assign(new Error('not set up'), { down: true }));
   const data = JSON.stringify(body);
   return new Promise((resolve, reject) => {
     // The socket when there is one: inside a task's sandbox it's the only way to Pylon.
-    const at = c.sock && fs.existsSync(c.sock) ? { socketPath: c.sock } : { host: '127.0.0.1', port: c.livePort || c.port };
+    const at = c.sock && (mine() || fs.existsSync(c.sock)) ? { socketPath: c.sock } : { host: '127.0.0.1', port: c.livePort || c.port };
     const req = http.request(Object.assign(at, { path: '/pyl', method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data), Authorization: 'Bearer ' + c.token, 'X-Pyl-Progress': '1' } }), (res) => {
       let raw = '';
@@ -146,9 +174,56 @@ async function runScript(argv, body, capture) {
   if (call) cmd = [...r.run.cmd, ...argv.slice(3)];
   return runWith(body, r, cmd, capture);
 }
+// An agent's script goes on while Pylon restarts, as the agent does. Its calls go to a small server here, which passes them on
+// and waits for Pylon to be back. One that changes something has a number, so it's never made twice: cut off in the middle, it's
+// asked for again, and Pylon says when it had begun (409).
+// → its environment, with this address in place of Pylon's.
+async function callsOf(env) {
+  if (!mine()) return env;
+  const c = given(), READS = /^(GET|HEAD|OPTIONS)$/;
+  const pass = (q, body) => new Promise((resolve, reject) => {
+    const req = http.request({ socketPath: c.sock, path: q.url, method: q.method, headers: Object.assign({}, q.headers, { host: '127.0.0.1', 'x-pyl-waits': '1' }, q.n ? { 'x-pyl-call': q.n } : {}), agent: false }, (res) => {
+      const parts = [], cut = () => reject(Object.assign(new Error('it closed'), { cut: true }));
+      res.on('data', (d) => parts.push(d));
+      res.on('end', () => (res.complete ? resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(parts) }) : cut()));
+      res.on('error', cut); res.on('aborted', cut);
+    });
+    q.gone = () => req.destroy();
+    req.on('error', (e) => { if (e.syscall !== 'connect') e.cut = true; reject(e); });
+    req.end(body);
+  });
+  const server = http.createServer(async (q, a) => {
+    const parts = [];
+    try { for await (const d of q) parts.push(d); } catch (e) { return; }
+    let gone = false, since = 0, cut = false;
+    if (!READS.test(q.method)) q.n = require('crypto').randomUUID();
+    a.on('close', () => { if (!a.writableEnded) { gone = true; if (q.gone) q.gone(); } }); // the script gave up on it
+    const say = (status, error) => { a.writeHead(status, { 'content-type': 'application/json' }); a.end(JSON.stringify({ error })); };
+    for (;;) {
+      let why = 'it is restarting';
+      try {
+        const r = await pass(q, Buffer.concat(parts));
+        if (!r.headers['x-pyl-again']) { delete r.headers['transfer-encoding']; a.writeHead(r.status, r.headers); a.end(r.body); return; }
+      } catch (e) {
+        if (gone) return;
+        why = e.message; cut = cut || (!!e.cut && !!q.n);
+      }
+      if (gone) return;
+      since = since || Date.now();
+      if (Date.now() - since > AWAY) return say(503, `Can’t reach Pylon (${why}). ${cut ? 'This call may or may not have been made.' : 'This call wasn’t made.'}`);
+      await sleep(300);
+    }
+  });
+  server.requestTimeout = 0; server.headersTimeout = 0; server.timeout = 0;
+  // (A sandbox that allows no server: the script calls Pylon itself.)
+  const port = await new Promise((ok) => { server.on('error', () => ok(0)); server.listen(0, '127.0.0.1', () => ok(server.address().port)); });
+  server.unref();
+  return !port ? env : Object.fromEntries(Object.entries(env).map(([k, v]) => [k, /^PYL_URL/.test(k) ? String(v).replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${port}`) : v]));
+}
 async function runWith(body, r, cmd, capture) {
+  const env = Object.assign({}, process.env, await callsOf(r.run.env));
   // capture (--until): its output is kept to look in, and shown only at the end.
-  const child = spawn(cmd[0], cmd.slice(1), { stdio: capture ? ['inherit', 'pipe', 'pipe'] : 'inherit', env: Object.assign({}, process.env, r.run.env) });
+  const child = spawn(cmd[0], cmd.slice(1), { stdio: capture ? ['inherit', 'pipe', 'pipe'] : 'inherit', env });
   let out = '';
   if (capture) for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { out = (out + d).slice(-200000); });
   // A stop (Ctrl-C, a tool's timeout) is passed on to it. Under --until, runUntil's own handlers do
@@ -327,7 +402,13 @@ function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null')
     }
   }
   let r;
-  try { r = await post(body); } catch (e) {
+  // (Its hook has far longer, for the word below that they're out, which waits for a Pylon that restarts.)
+  if (argv[0] === 'tasks' && argv[1] === 'inbox' && argv.includes('--hook')) setTimeout(() => { if (!r) process.exit(0); }, 9000).unref();
+  const hook = argv.includes('--hook') && (argv[0] === 'check-edits' || argv[0] === 'tasks');
+  // (A message can't have come while Pylon is away; an answer to PermissionRequest is needed, or the command is refused.)
+  const away = !hook ? AWAY : argv[0] === 'tasks' ? 1 : argv.includes('PermissionRequest') ? AWAY : argv.includes('PreToolUse') ? 6000 : 45000;
+  try { r = await post(body, away); } catch (e) {
+    if (hook && mine() && (e.down || e.cut)) process.exit(0);
     if (!e.down || !(await launch())) unreached(e);
     try { r = await post(body); } catch (e2) { unreached(e2); }
   }
@@ -338,7 +419,8 @@ function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null')
   if (r.inbox) process.stderr.write('\n' + String(r.inbox) + '\n');
   const to = r.code ? process.stderr : process.stdout, all = out.endsWith('\n') || !out ? out : out + '\n';
   if (!r.got) to.write(all);
-  // Messages for the agent were in it: Pylon hears that they're out (a hook that ran out of time never gets here).
+  // Messages for the agent were in it: Pylon hears that they're out (a hook that ran out of time never gets here). The
+  // agent goes on only once Pylon has that on disk, so none comes twice.
   else {
     await new Promise((ok) => to.write(all, ok));
     if (r.inbox) await new Promise((ok) => process.stderr.write('', ok));
