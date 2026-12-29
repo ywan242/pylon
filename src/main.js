@@ -4195,7 +4195,7 @@ async function pylonPasskey(t, m) {
   const auth = await passkeyAuth(t);
   let have = [];
   try { have = vault.passkeys(rpId); } catch (e) { /* the vault can't open */ }
-  if (!auth || !vault.available() || (!create && !have.length)) {
+  if (!auth || !vault.available() || process.platform !== 'darwin' || (!create && !have.length)) { // (a server can't check that it's the user)
     await passkeyGo(t, m, false);
     passkeyCard(t, create ? 'create-unavailable' : 'none');
     return;
@@ -4230,7 +4230,7 @@ function passkeyCard(t, kind) {
   // Short, and what to do now; the longer story is on hover.
   const [title, detail, why] = kind === 'none' || !create && kind !== 'create-unavailable'
     ? [`Use another way to verify`, `On the page, choose a code instead of a passkey.`, 'Passkeys in iCloud, on a phone or on a security key don’t work here.']
-    : kind === 'create-unavailable' ? [`Can’t save a passkey`, 'Your Mac’s Keychain isn’t available.', '']
+    : kind === 'create-unavailable' ? [`Can’t save a passkey`, process.platform === 'darwin' ? 'Your Mac’s Keychain isn’t available.' : 'This Pylon runs on a server. Use another way to sign in to this site.', '']
       : [`Passkey not saved`, 'Touch ID was cancelled. Try again on the site.', ''];
   prompt({ tab: t.id, type: 'ack', tone: 'needs', from: site, state: '', title, detail, why, buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
 }
@@ -11317,6 +11317,7 @@ async function touchId(reason, tab) {
 }
 // Showing a saved secret asks for Touch ID (or the Mac's password) first, where the Mac can.
 async function confirmOwner(reason) {
+  if (process.platform !== 'darwin') throw new Error('This Pylon runs on a server, which can’t check that it’s you. So saved secrets can’t be shown or copied here yet.');
   try { if (systemPreferences.canPromptTouchID()) return await touchId(reason); } catch (e) { return false; }
   return true;
 }
