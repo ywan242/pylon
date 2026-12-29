@@ -1,0 +1,20 @@
+'use strict';
+// npm run check: every script reads as JavaScript (all that git knows, and new ones), then the two checks that run something.
+// It finds the files itself: a list in package.json was one line that everybody working at once changed, and it missed some.
+const { execFile, execFileSync } = require('child_process');
+const os = require('os');
+const path = require('path');
+const root = path.join(__dirname, '..');
+const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '*.js'], { cwd: root, encoding: 'utf8' })
+  .split('\0').filter((f) => f && require('fs').existsSync(path.join(root, f)));
+let bad = 0;
+const run = (args, name) => new Promise((done) => execFile(process.execPath, args, { cwd: root, maxBuffer: 16e6 }, (e, out, err) => {
+  if (e) { bad++; console.error(`${name}\n${(out + err).trim()}\n`); }
+  done();
+}));
+const jobs = files.map((f) => () => run(['--check', f], f)).concat(['scripts/check-voice-call.js', 'scripts/check-commands.js'].map((f) => () => run([f], f)));
+const next = async () => { while (jobs.length) await jobs.shift()(); };
+Promise.all(Array.from({ length: Math.min(8, os.cpus().length) }, next)).then(() => {
+  console.log(bad ? `${bad} failed.` : `${files.length} files, all right.`);
+  process.exit(bad ? 1 : 0);
+});
