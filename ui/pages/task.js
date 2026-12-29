@@ -1784,6 +1784,7 @@ document.addEventListener('keydown', (e) => {
   else if (['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].includes(e.key)) { e.preventDefault(); T.opt = (T.opt + (/Down|Right/.test(e.key) ? 1 : T.opts.length - 1)) % T.opts.length; renderTask(); }
   else if (e.key === 'Enter') { e.preventDefault(); answer(T.opts[T.opt].v); }
 });
+nextCard(() => $('dock') && $('dock').querySelector('.ask'), askOn);
 let soon = null;
 // A workspace with no agent yet: its recent conversations, as they go on, until it has one.
 const recent = () => { clearTimeout(soon); soon = setTimeout(async () => { const [r, st] = await Promise.all([call('tasks-recent'), call('ws-start')]); if (!st) { call('ws-home'); return; } T.recent = r; T.start = st; renderPick(); }, 300); };

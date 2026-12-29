@@ -228,6 +228,7 @@ function stopFade() { clearTimeout(fadeTimer); fadeTimer = null; $('nFade').text
 $('note').addEventListener('mouseenter', () => { if (fadeTimer) clearTimeout(fadeTimer); });
 $('note').addEventListener('mouseleave', () => { const p = shownP()[0]; if (fadeTimer && (!p || (p.fade && p.id === fadeId))) startFade(); });
 
+nextCard(() => ($('note').hidden ? null : $('note')), () => (shownP()[0] || { id: '' }).id);
 function hide() {
   // Closing an approval says no (as its second button does); closing anything else is “not now”.
   if (shownP().length) { const p = shownP()[0]; settle(p.id, p.type === 'approve' ? 'deny' : null); return; }

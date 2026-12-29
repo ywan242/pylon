@@ -7,7 +7,7 @@ const { Link, joinLink, join } = require('../src/link.js');
 const { esc, md } = require('../ui/pages/md.js');
 const { gist, isLong, loose, shells, lasting, makesIcon, goIcon } = require('../ui/pages/steps.js');
 const { twins, soundRow, soundBox, soundPlayer } = require('../ui/pages/sounds.js');
-const { steady } = require('../ui/pages/steady.js');
+const { steady, nextCard } = require('../ui/pages/steady.js');
 const { talker } = require('./voice.js');
 
 const app = document.getElementById('app');
@@ -529,6 +529,7 @@ function ownGo(b) {
   const li = b.closest('.list-in'), x = li ? S.talk.items.find((y) => y.k === li.dataset.k) : (voice.V.call || {}).card, c = x && x.card;
   if (c) ownSend(x.id, q, [...(NEAR.get(q) || [])].sort((m, n) => m - n).map((n) => c.options[n].label));
 }
+nextCard(() => $('#card .ask'), () => $('#card').dataset.q);
 const nearHeld = steady('.near', (x) => x.dataset.q);
 async function nearDo(b) {
   const li = b.closest('.list-in'), x = li ? S.talk.items.find((y) => y.k === li.dataset.k) : (voice.V.call || {}).card, c = x && x.card, v = b.dataset.near;

@@ -11877,7 +11877,7 @@ function internal(req) {
     // Pylon's own layer, for another Mac that shows it (there.js): the window's files.
     if (u.hostname === 'shell') {
       const f = path.join(ROOT, 'ui', path.normalize(u.pathname));
-      if (!/^\/(system\/)?[a-z0-9-]+\.(html|js|css|svg|png|woff2)$/i.test(u.pathname) || !fs.existsSync(f)) return new Response('Not found', { status: 404 });
+      if ((!/^\/(system\/)?[a-z0-9-]+\.(html|js|css|svg|png|woff2)$/i.test(u.pathname) && u.pathname !== '/pages/steady.js') || !fs.existsSync(f)) return new Response('Not found', { status: 404 });
       return new Response(fs.readFileSync(f), { headers: { 'content-type': { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2' }[path.extname(f).slice(1).toLowerCase()] } });
     }
     // A PDF being drawn for a phone, by its own address (phoneView).
