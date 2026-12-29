@@ -1,8 +1,9 @@
 'use strict';
 // What a project shares with its guests (docs/PROJECTS.md, Sharing), kept on the project (projects.json, out of every agent's reach):
 //   share: { at, agents: { <id>: false }, conns: { <id>: true }, guests: [{ id, name, at }] }
-// Agents are on unless turned off, also those that come later: the project is what's shared, and they do its work. A
-// connection is off unless turned on: it reaches the host's accounts, which aren't the project. Only the user turns either.
+// Agents are on unless turned off, also those that come later: the project is what's shared, and they do its work. Of the
+// connections, those its agents have worked with are on from the start (used), or they couldn't do that work for a guest; any
+// other is off until the user turns it on: it reaches accounts of theirs the project hasn't needed. Only the user turns either.
 const uniq = (name, guests) => { const has = (n) => guests.some((g) => g.name.toLowerCase() === n.toLowerCase()); let n = name; for (let i = 2; has(n); i++) n = `${name} ${i}`; return n; };
 
 const of = (p) => (p && p.share) || null;
@@ -14,7 +15,7 @@ const agentOn = (p, t, upOf) => ((of(p) || {}).agents || {})[headOf(t, upOf).id]
 const connOn = (p, id) => ((of(p) || {}).conns || {})[id] === true;
 
 // Each gives the share as it is after it.
-const begin = (s, at) => s || { at, agents: {}, conns: {}, guests: [] };
+const begin = (s, at, used = []) => s || { at, agents: {}, conns: Object.fromEntries(used.map((id) => [id, true])), guests: [] };
 function set(s, what, id, on, at) {
   const n = begin(s, at), m = Object.assign({}, n[what]);
   if (on === (what === 'agents')) delete m[id]; else m[id] = !!on; // (as it is by itself: nothing kept)

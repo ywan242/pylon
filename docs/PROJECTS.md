@@ -144,7 +144,7 @@ sandbox), the file tools (`--restricted`) and pyl (`mayPyl`). Always Claude Code
 commands could read. `test-guest` starts one without a link, in the test copy.
 
 What's shared is kept on the project (`share`, src/shared.js) and set on its Share page (`shareView`, `shareSet`): agents,
-on by themselves, a team by its lead's switch; connections, off by themselves; the guests. It's asked at every turn and
+on by themselves, a team by its lead's switch; connections, on from the start those its agents have worked with (`shareNew`), the others off; the guests. It's asked at every turn and
 every command (`guestShut`), and what isn't shared any more stops at once. Sharing makes `Resources/Project memory.md`: with
 a guest an agent has only that memory.
 

@@ -5520,17 +5520,23 @@ function guestShut(p, t) {
   if (!SHARE.guestOf(p, t.guest.id)) return `${p.name} isn’t shared with ${t.guest.name} any more.`;
   return a && !a.archived && projectOf(a) === p && SHARE.agentOn(p, a, upOn(p)) ? '' : `${(a && a.name) || 'That agent'} isn’t shared any more.`;
 }
+// A project as it's first shared: with the connections its agents have worked with, but for one that's off for them.
+function shareNew(p) {
+  const used = new Set();
+  for (const t of onProject(p)) for (const id of taskUses(t)) { const c = conns.get(id); if (c && c.kind !== 'app' && inWs(c, p.ws) && usable(c, { task: t.id })) used.add(id); }
+  return SHARE.begin(null, Date.now(), [...used]);
+}
 // The Share page (ui/pages/project.js), and a guest's own under it.
 const guestTasks = (p, id) => conns.tasks.filter((t) => t.guest && t.guest.project === p.id && (!id || t.guest.id === id));
 function shareView(id) {
   const p = projects().get(String(id || ''));
   if (!p || p.archived) return null;
-  const s = SHARE.of(p) || { guests: [] }, heads = onProject(p).filter((t) => !upOn(p)(t)).sort((a, b) => a.created - b.created), nameOf = (t) => (conns.task(t.guest.agent) || {}).name || t.name;
-  return { shared: !!s.at, invited: !!guests && !!guests.invited(p.id),
+  const has = SHARE.of(p), s = has || shareNew(p), heads = onProject(p).filter((t) => !upOn(p)(t)).sort((a, b) => a.created - b.created), nameOf = (t) => (conns.task(t.guest.agent) || {}).name || t.name;
+  return { shared: !!has, invited: !!guests && !!guests.invited(p.id),
     guests: s.guests.map((g) => { const l = guestTasks(p, g.id).filter((t) => !t.archived).sort((a, b) => (b.updated || 0) - (a.updated || 0)), on = l.filter(isBusy);
       return { here: !!guests && guests.here(g.id), id: g.id, name: g.name, at: g.at, busy: [...new Set(on.map(nameOf))], talks: l.map((t) => ({ id: t.id, name: nameOf(t), at: t.updated || t.created, busy: isBusy(t) })) }; }),
     agents: heads.map((t) => ({ id: t.id, name: t.name, with: agentTeam(t.id).filter((x) => !x.archived).map((x) => x.name), on: SHARE.agentOn(p, t, upOn(p)) })),
-    conns: conns.list().filter((c) => c.kind !== 'app' && inWs(c, p.ws)).sort((x, y) => x.name.localeCompare(y.name)).map((c) => Object.assign({ id: c.id, name: c.name, on: SHARE.connOn(p, c.id) }, look(c))) };
+    conns: conns.list().filter((c) => c.kind !== 'app' && inWs(c, p.ws)).sort((x, y) => x.name.localeCompare(y.name)).map((c) => Object.assign({ id: c.id, name: c.name, on: SHARE.connOn({ share: s }, c.id) }, look(c))) };
 }
 // The project's own memory: the only one an agent has with a guest, as its own is the host's. One that's there stays as it is.
 const PROJECT_MEMORY = 'Project memory.md';
@@ -5555,7 +5561,7 @@ function shareSet(a) {
   if (a.what === 'invite') return guests ? guests.uninvite(p.id) : false; // (taken back)
   if (a.what === 'guest') return SHARE.guestOf(p, key) ? shareTo(p, SHARE.leave(s, key)) : false;
   const there = a.what === 'agents' ? onProject(p).some((t) => t.id === key && !upOn(p)(t)) : a.what === 'conns' && conns.list().some((c) => c.id === key && c.kind !== 'app' && inWs(c, p.ws));
-  return there ? shareTo(p, SHARE.set(s, a.what, key, !!a.on, Date.now())) : false;
+  return there ? shareTo(p, SHARE.set(s || shareNew(p), a.what, key, !!a.on, Date.now())) : false;
 }
 // A guest's conversation (src/guest.js): what's open to it, by the project it's on. Its copy of Code has its place before it's made.
 function guestBox(t) {
@@ -5659,7 +5665,7 @@ const startsFor = (p, a) => { const off = conns.list().filter((c) => c.kind !== 
 async function inviteCopy(id) {
   const p = projects().get(id);
   if (!guests || !p || p.archived) return false;
-  if (!SHARE.of(p)) shareTo(p, SHARE.begin(null, Date.now()));
+  if (!SHARE.of(p)) shareTo(p, shareNew(p));
   const L = await guests.invite(p.id);
   clipboard.writeText(L.url);
   return true;
