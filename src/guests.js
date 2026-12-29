@@ -11,6 +11,7 @@ const fs = require('fs');
 const KEEP = require('./keep');
 const { LinkOffer, Link, makeInvite } = require('./link');
 const { WordsOut } = require('./words-out');
+const { SHOWN, cardsOut, commentsOut, itemsIn } = require('./theirs');
 
 const V = 2; // what's said between the two: the guest's Pylon may be newer or older
 const SOON = 200, FILE_MAX = 50 * 1024 * 1024, KEPT = 60, OUT = 20000;
@@ -30,6 +31,9 @@ function stepOf(s, bare) {
   if (s.files) o.files = s.files.map(base);
   if (s.who) o.who = whoOf(s.who);
   if (s.from) o.from = fromOf(s.from);
+  // (Those on what the agent sent another one aren't in the guest's conversation: src/theirs.js, Parts.of.)
+  if (s.things && SHOWN.includes(s.kind)) o.things = cardsOut(s.things);
+  if (s.comments && SHOWN.includes(s.kind)) o.comments = commentsOut(s.comments);
   return o;
 }
 // The same step is the same words: written once, however often its conversation changes.
@@ -40,7 +44,7 @@ function headOf(a, t, id, o) {
   const turn = t.turnOf || null;
   return { agent: a.id, name: a.name, about: a.about || '', starts: a.starts || [], under: a.under || '', status: (t.steps || []).length || t.prompt ? t.status : 'new', waits: o.waits || '', mine: !!turn && turn.id === id, nostop: !turn || turn.id !== id || (t.alsoOf || []).some((x) => x !== id), turn: turn && whoOf(turn),
     prompt: t.prompt, ...(t.from ? { from: fromOf(t.from) } : {}), attached: (t.attached || []).map(base), created: t.created, updated: t.updated, turnAt: t.turnAt || 0, ms: t.ms || 0, error: t.error || '', answer: t.answer || '',
-    queue: (t.queue || []).filter((m) => !m.ran).map((m) => ({ id: m.id, text: m.text, files: (m.files || []).map(base), ...(m.who ? { who: whoOf(m.who) } : {}), ...(m.from ? { from: fromOf(m.from) } : {}) })),
+    queue: (t.queue || []).filter((m) => !m.ran).map((m) => ({ id: m.id, text: m.text, files: (m.files || []).map(base), ...(m.who ? { who: whoOf(m.who) } : {}), ...(m.from ? { from: fromOf(m.from) } : {}), ...(m.things ? { things: cardsOut(m.things) } : {}), ...(m.comments ? { comments: commentsOut(m.comments) } : {}) })),
     ask: o.q ? { id: o.q.id, type: 'question', ask: o.q.ask, options: (o.q.options || []).map((x) => ({ label: x.label, desc: x.desc || '' })), multi: !!o.q.multi } : null };
 }
 
@@ -49,7 +53,8 @@ function headOf(a, t, id, o) {
 //   guest(d): they have an agent there now, kept(d): or will again (it's archived), names(id, agents) → their names, each with its team, or [],
 //   join(id, { id, name }, agents) → their name here, left(id, guest),
 //   steps(agent id) → its conversation's, agents(link) → theirs, may(link, agent) → that agent, or throws; talk(link, agent) → { t, q, waits },
-//   say(link, agent, text, files), answer(link, agent, a), stop(link, agent), now(link, agent, qid), save(name, type, data) → a path, shown(link, agent, name, from) }
+//   things(agent) → what's part of its conversation, look(agent, a) → one of those, in pieces (src/theirs.js),
+//   say(link, agent, text, files, on: { k, items } or null, the thing its comments are on), answer(link, agent, a), stop(link, agent), now(link, agent, qid), save(name, type, data) → a path, shown(link, agent, name, from) }
 class Guests extends EventEmitter {
   constructor(o) {
     super();
@@ -105,7 +110,7 @@ class Guests extends EventEmitter {
 
   /* What a guest may ask. */
   add(d) {
-    const l = new Link({ key: d.key, room: d.room, relay: d.relay, home: true }), g = { d, link: l, on: false, sent: new Map(), files: new Map() };
+    const l = new Link({ key: d.key, room: d.room, relay: d.relay, home: true }), g = { d, link: l, on: false, sent: new Map(), things: new Map(), files: new Map() };
     this.on_.set(d.id, g);
     // The words of an answer as they're written: { agent, at, from, text }, only of what's shared with them now.
     g.words = new WordsOut({ steps: this.o.steps, first: () => this.send(g), send: (agent, x) => { if (g.on && this.o.kept(d) && this.o.guest(d) && this.o.agents(d).some((y) => y.id === agent)) l.event('say', Object.assign({ agent }, x)); } });
@@ -118,13 +123,15 @@ class Guests extends EventEmitter {
     };
     const need = (fn) => did((a, x) => { if (!x) throw new Error('Say which agent.'); return fn(a, x); });
     // They're there: all they may see is sent, then what changes.
-    l.handle('hi', did(() => { g.on = true; g.sent.clear(); g.words.clear(); g.ids = null; d.last = Date.now(); this.save(); setImmediate(() => this.send(g)); return { v: V, id: d.id, from: this.o.me(), project: this.o.project(d.project).name }; }));
+    l.handle('hi', did(() => { g.on = true; g.sent.clear(); g.things.clear(); g.words.clear(); g.ids = null; d.last = Date.now(); this.save(); setImmediate(() => this.send(g)); return { v: V, look: true, id: d.id, from: this.o.me(), project: this.o.project(d.project).name }; }));
     l.handle('say', need((a, x) => this.say(g, x, a)));
     l.handle('answer', need((a, x) => (['answer', 'skip'].includes(a.choice) ? this.o.answer(d, x, { q: String(a.q), choice: a.choice, picked: (Array.isArray(a.picked) ? a.picked : []).map(String).slice(0, 10), text: cut(a.text, 20000), files: this.took(g, a.files) }) : false)));
     l.handle('stop', need((a, x) => this.o.stop(d, x)));
     l.handle('now', need((a, x) => this.o.now(d, x, String(a.qid))));
     l.handle('file', did((a) => this.file(g, a)));
     l.handle('shown', need((a, x) => this.o.shown(d, x, cut(a.name, 1000), Math.max(0, a.from | 0))));
+    // A thing of the conversation, to look at: this side says each time whether it's part of it.
+    l.handle('look', need((a, x) => this.o.look(x, { k: a.k, pic: a.pic === undefined ? undefined : String(a.pic), from: a.from, id: a.id })));
     l.handle('leave', () => { setImmediate(() => { this.o.left(d.project, d.id); }); return true; });
     l.on('lost', () => { g.on = false; });
     l.room.on('gone', () => l.room.make(d.owner).catch(() => {}));
@@ -154,13 +161,13 @@ class Guests extends EventEmitter {
       const agents = this.o.agents(d);
       // First which are theirs: a conversation of any other isn't taken there.
       const ids = agents.map((a) => a.id), s = ids.join();
-      for (const id of g.sent.keys()) if (!ids.includes(id)) g.sent.delete(id);
+      for (const id of g.sent.keys()) if (!ids.includes(id)) { g.sent.delete(id); g.things.delete(id); }
       if (g.ids !== s) { g.ids = s; l.event('agents', { ids }); }
       for (const a of agents) {
         const { t, q, waits } = this.o.talk(d, a), h = JSON.stringify(headOf(a, t, d.id, { q, waits })), steps = t.steps || [];
         // Where it begins stays while it grows, or every new step would be all of them anew.
         let was = g.sent.get(a.id);
-        if (was && was.h === h && was.steps === steps) continue;
+        if (was && was.h === h && was.steps === steps) { this.things(g, a, t); continue; }
         if (!was || steps.length - was.from > STEPS + MORE || steps.length < was.from) was = { h: '', all: [], from: Math.max(0, steps.length - STEPS), outs: Math.max(0, steps.length - OUTS) };
         const all = steps.slice(was.from).map((x, i) => wordsOf(x, was.from + i < was.outs));
         let same = 0;
@@ -168,8 +175,18 @@ class Guests extends EventEmitter {
         const news = was.h !== h || same < all.length || same < was.all.length;
         g.sent.set(a.id, { h, all, steps, from: was.from, outs: was.outs });
         if (news) l.event('talk', { head: JSON.parse(h), clock: Date.now(), keep: same, steps: all.slice(same).map((x) => JSON.parse(x)) });
+        this.things(g, a, t);
       }
     } catch (e) { console.error('Guests:', e); }
+  }
+
+  // What's part of its conversation, as it is now: which can be opened, and when each was changed last. (An event of its own: an older
+  // Pylon there leaves it, and a design that changed isn't the whole conversation again.)
+  things(g, a, t) {
+    const l = this.o.things(t), s = JSON.stringify(l);
+    if ((g.things.get(a.id) || '[]') === s) return;
+    g.things.set(a.id, s);
+    g.link.event('things', { agent: a.id, clock: Date.now(), things: l });
   }
 
   /* A file for a message, in pieces: kept here until what it's for comes. */
@@ -196,10 +213,10 @@ class Guests extends EventEmitter {
   async say(g, x, a) {
     const d = g.d, mid = cut(a.mid, 40), text = cut(a.text, 200000).trim();
     if (!mid || d.said.includes(mid)) return true;
-    const files = this.took(g, a.files);
+    const files = this.took(g, a.files), items = a.on && typeof a.on === 'object' ? itemsIn(a.on.items) : [];
     if (!text && !files.length) return false;
     d.said = d.said.concat(mid).slice(-KEPT);
-    try { await this.o.say(d, x, text, files); } catch (e) { d.said = d.said.filter((m) => m !== mid); throw e; }
+    try { await this.o.say(d, x, text, files, items.length ? { k: String(a.on.k), items } : null); } catch (e) { d.said = d.said.filter((m) => m !== mid); throw e; }
     this.save();
     return true;
   }

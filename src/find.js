@@ -201,7 +201,7 @@ function findIn({ agent, file, words, of }, { hits, seen }) {
   const take = (p) => {
     const low = p.text.toLowerCase();
     if (!words.every((w) => low.includes(w))) return;
-    const some = around(p.text, words), key = some.replace(/\W*…|…\W*/g, '').toLowerCase();
+    const some = around(p.text, words), key = some.replace(/[^\p{L}\p{M}\p{N}_]*…|…[^\p{L}\p{M}\p{N}_]*/gu, '').toLowerCase();
     if (seen.has(key)) return;
     seen.add(key); hits.push({ n: p.n + of, at: p.at, who: p.who, some });
   };

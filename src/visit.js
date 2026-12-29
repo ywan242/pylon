@@ -14,11 +14,12 @@ const KEEP = require('./keep');
 const { joinLink, Link } = require('./link');
 const { first } = require('./shared');
 const { execFile } = require('child_process');
+const THEIRS = require('./theirs');
 
 const PIECE = 240 * 1024, MAX = 50 * 1024 * 1024, STEPS = 4100;
 // How much of one project is kept here without the user asking for it: what's sent is the owner's to say, the disk isn't.
 // Files past it come when they're opened; of longer conversations the oldest steps lose what came back, then their words.
-const FILES = 200 * 1024 * 1024, TALK = 8e6, TALKS = 60e6, MANY = 300;
+const FILES = 200 * 1024 * 1024, TALK = 8e6, TALKS = 60e6, LIST = 1e6, MANY = 300;
 const str = (s, n) => (typeof s === 'string' ? s.slice(0, n) : '');
 const num = (n) => (Number.isFinite(n) ? n : 0);
 const list = (l, n) => (Array.isArray(l) ? l : []).slice(0, n).filter((x) => x && typeof x === 'object');
@@ -27,10 +28,11 @@ const whoIn = (w) => (w && typeof w === 'object' && str(w.name, 100) ? { id: str
 const fromIn = (f) => (f && typeof f === 'object' && str(f.name, 100) ? { id: '', name: str(f.name, 100), ...(f.hook ? { hook: 'hook', kind: str(f.kind, 10) } : {}) } : null);
 // A step, each field of the type its page takes it for: an odd one would keep the page, or a phone's whole list, from being drawn.
 // A kind that isn't drawn here stands as an empty one: the owner's side counts the steps.
-const KINDS = new Set(['text', 'you', 'cmd', 'files', 'agent', 'hooknote', 'plan']);
+const KINDS = new Set(['text', 'you', 'cmd', 'files', 'agent', 'hooknote', 'plan', 'made']);
 const WORDS = { text: 200000, cmd: 20000, desc: 2000, out: 20000, state: 20, sub: 100, id: 100, title: 300, re: 2000, tone: 20 };
 // v: whose agent it is. A message with nobody's name is the owner's; the user's own has none here.
 const said = (x, v) => { const from = fromIn(x.from), who = whoIn(x.who); return from ? { from } : x.by === 'pylon' ? { by: 'pylon' } : who && who.id === v.me ? {} : { who: who || { id: 'o', name: v.from, n: 0 } }; };
+const withIn = (m) => { const things = THEIRS.cardsIn(m.things), comments = THEIRS.commentsIn(m.comments); return { ...(things.length ? { things } : {}), ...(comments ? { comments } : {}) }; };
 function stepIn(x, v) {
   if (!KINDS.has(x.kind)) return { kind: 'plan' };
   const o = { kind: x.kind };
@@ -39,11 +41,12 @@ function stepIn(x, v) {
   for (const k of ['names', 'files']) if (Array.isArray(x[k])) o[k] = x[k].slice(0, 200).map(below).filter(Boolean);
   if (x.shown) o.shown = true;
   if (o.kind === 'you') Object.assign(o, said(x, v));
+  if (['you', 'made'].includes(o.kind)) { const l = THEIRS.cardsIn(x.things), c = o.kind === 'you' && THEIRS.commentsIn(x.comments); if (l.length) o.things = l; else if (o.kind === 'made') return { kind: 'plan' }; if (c) o.comments = c; }
   if (o.kind === 'cmd') o.cmd = o.cmd || ''; else if (o.kind === 'files') o.names = o.names || []; else if (o.kind === 'agent') o.title = o.title || 'Subagent'; else if (o.kind !== 'plan') o.text = o.text || '';
   return o;
 }
 // The steps, with no more words in them than there's room for: the newest keep theirs.
-const long = (s) => (s.text || '').length + (s.cmd || '').length + (s.desc || '').length + (s.title || '').length + (s.re || '').length + (s.names || []).concat(s.files || []).join('').length + 40;
+const long = (s) => (s.text || '').length + (s.cmd || '').length + (s.desc || '').length + (s.title || '').length + (s.re || '').length + (s.names || []).concat(s.files || []).join('').length + (s.things ? JSON.stringify(s.things).length : 0) + (s.comments ? JSON.stringify(s.comments).length : 0) + 40;
 function fit(steps, room) {
   const l = steps.slice();
   for (let i = l.length - 1; i >= 0; i--) if ((room -= long(l[i])) < 0) { room = 0; l[i] = { kind: 'plan' }; }
@@ -59,7 +62,8 @@ function below(rel) {
 }
 
 // o: { file, safe, me() (this user's name, as the owner reads it), outside,
-//   tasks: { of(v) → its conversations, add(v, agent), set(id, patch), dir(id) }, agents(v) (which are shared now: v.agents), changed(v), over(v, why), say(id, text): what one is writing, so far }
+//   tasks: { of(v) → its conversations, add(v, agent), set(id, patch), dir(id) }, agents(v) (which are shared now: v.agents), changed(v), over(v, why), say(id, text): what one is writing, so far,
+//   things(id): what's part of it changed, or a copy came, looking(id) → the keys of those on a page now }
 class Visits extends EventEmitter {
   constructor(o) {
     super();
@@ -73,6 +77,8 @@ class Visits extends EventEmitter {
   quit() { if (this.saveT) this.save(); for (const g of this.links.values()) g.link.end(); }
   live() { return this.data.list.filter((v) => !v.over); }
   get(id) { return this.data.list.find((v) => v.id === id) || null; }
+  // Its Pylon is from before its things could be looked at: it doesn’t say what's part of a conversation.
+  older(id) { const g = this.links.get(id); return !!g && !!g.older; }
   on_(id) { const g = this.links.get(id); return !!g && g.on && g.link.isOpen; }
 
   /* An invitation, taken: L from parseInvite. → the project here. */
@@ -93,13 +99,13 @@ class Visits extends EventEmitter {
     const safely = (fn) => (d) => { try { if (this.links.get(v.id) === g) fn(d && typeof d === 'object' ? d : {}); } catch (e) { console.error('Visits:', e.message); } };
     const hi = () => l.call('hi', { v: 2 }).then((r) => {
       if (this.links.get(v.id) !== g) return;
-      g.on = true; v.me = str(r.id, 40); v.from = first(str(r.from, 100)) || v.from; v.name = str(r.project, 100) || v.name; this.later();
+      g.on = true; g.older = !r.look; v.me = str(r.id, 40); v.from = first(str(r.from, 100)) || v.from; v.name = str(r.project, 100) || v.name; this.later();
       this.o.changed(v); this.pump(v);
     }, (e) => { if (l.isOpen && /isn’t shared/.test(e.message)) this.end(v, 'stopped'); });
     l.on('open', hi);
     l.on('lost', () => { g.on = false; g.words.clear(); this.o.changed(v); });
     l.on('gone', () => this.end(v, 'stopped'));
-    l.on('event', (ev, d) => ({ talk: safely((x) => this.talk(v, x)), say: safely((x) => this.words(v, g, x)), agents: safely((x) => this.agents(v, x)), bye: () => this.end(v, 'stopped'),
+    l.on('event', (ev, d) => ({ talk: safely((x) => this.talk(v, x)), say: safely((x) => this.words(v, g, x)), things: safely((x) => this.things(v, x)), agents: safely((x) => this.agents(v, x)), bye: () => this.end(v, 'stopped'),
       // Its owner put it away, or has it back.
       away: safely((x) => { if (x.on) { g.on = false; this.o.changed(v); } else hi(); }) }[ev] || (() => {}))(d));
     l.start();
@@ -111,6 +117,7 @@ class Visits extends EventEmitter {
     const g = this.links.get(v.id);
     this.links.delete(v.id);
     if (g) g.link.end();
+    for (const t of this.o.tasks.of(v)) this.forget(t);
     this.o.over(v, why);
   }
   async leave(v) {
@@ -127,6 +134,8 @@ class Visits extends EventEmitter {
 
   /* What comes. */
   task(v, agent) { return this.o.tasks.of(v).find((t) => t.there.agent === agent) || null; }
+  // The room its other conversations take: their words, and what's said of their things.
+  others(v, t) { return this.o.tasks.of(v).reduce((n, x) => n + (x === t ? 0 : (x.there.size || 0) + (x.there.listed || 0)), 0); }
   talk(v, d) {
     const h = d.head || {}, id = str(h.agent, 40);
     if (!id) return;
@@ -134,11 +143,11 @@ class Visits extends EventEmitter {
     let t = this.task(v, id);
     if (!t) { if (!(v.agents || []).includes(id) || this.o.tasks.of(v).length >= MANY) return; t = this.o.tasks.add(v, id); this.o.agents(v); }
     const by = Date.now() - num(d.clock), off = Math.abs(by) > 2000 && num(d.clock) ? by : 0, here = (x) => (x ? num(x) + off : 0);
-    const others = this.o.tasks.of(v).reduce((n, x) => n + (x === t ? 0 : x.there.size || 0), 0), left = Math.min(TALK, TALKS - others), room = Math.max(5e4, left);
+    const others = this.others(v, t), left = Math.min(TALK, TALKS - others - (t.there.listed || 0)), room = Math.max(5e4, left);
     // (What's around the steps counts too, and past the room only its beginning is kept.)
-    const most = left > 0 ? 200000 : 2000, prompt = str(h.prompt, most), answer = str(h.answer, most), queue = list(h.queue, 50).map((m) => ({ id: str(m.id, 40), text: str(m.text, most / 10), ...said(m, v), files: (Array.isArray(m.files) ? m.files : []).slice(0, 200).map(below).filter(Boolean) }));
+    const most = left > 0 ? 200000 : 2000, prompt = str(h.prompt, most), answer = str(h.answer, most), queue = list(h.queue, 50).map((m) => ({ id: str(m.id, 40), text: str(m.text, most / 10), ...said(m, v), files: (Array.isArray(m.files) ? m.files : []).slice(0, 200).map(below).filter(Boolean), ...withIn(m) }));
     const steps = fit((t.steps || []).slice(0, Math.max(0, d.keep | 0)).concat(list(d.steps, STEPS).map((s) => { const x = stepIn(s, v); if (x.at) x.at = here(x.at); return x; })).slice(-STEPS), room);
-    const size = steps.reduce((n, s) => n + long(s) + (s.out || '').length, prompt.length + answer.length + queue.reduce((n, m) => n + m.text.length + m.files.join('').length, 0));
+    const size = steps.reduce((n, s) => n + long(s) + (s.out || '').length, prompt.length + answer.length + queue.reduce((n, m) => n + long(m), 0));
     const q = h.ask && { id: str(h.ask.id, 40), type: 'question', ask: str(h.ask.ask, 2000), options: list(h.ask.options, 20).map((o) => ({ label: str(o.label, 300), desc: str(o.desc, 500) })), multi: !!h.ask.multi };
     const status = ['running', 'needs', 'done', 'stopped', 'failed', 'waits'].includes(h.status) ? h.status : 'done', first = !t.there.seen;
     this.o.tasks.set(t.id, { name: str(h.name, 100) || t.name, about: str(h.about, 1000), starts: list(h.starts, 5).map((s) => ({ say: str(s.say, 200), makes: str(s.makes, 40) })), prompt, from: fromIn(h.from), attached: (Array.isArray(h.attached) ? h.attached : []).slice(0, 200).map(below).filter(Boolean),
@@ -158,13 +167,33 @@ class Visits extends EventEmitter {
   // Those that are shared now, in their order. One that isn't any more leaves the panel, as the project would.
   agents(v, d) {
     v.agents = [...new Set((Array.isArray(d.ids) ? d.ids : []).map((x) => str(x, 40)).filter(Boolean))].slice(0, 100); this.later();
+    for (const t of this.o.tasks.of(v)) if (!v.agents.includes(t.there.agent)) this.forget(t);
     this.o.agents(v);
     this.o.changed(v);
   }
+  // What's part of a conversation: which can be opened, and when each was changed last.
+  things(v, d) {
+    const t = this.task(v, str(d.agent, 40));
+    if (!t) return;
+    const by = num(d.clock) ? Date.now() - num(d.clock) : 0, off = Math.abs(by) > 2000 ? by : 0, l = THEIRS.entriesIn(d.things).map((x) => Object.assign(x, { v: x.at, at: x.at && x.at + off }));
+    // One that was there and isn't said any more is gone (a dashboard is only known by its name).
+    const has = new Set(l.map((x) => x.k)), gone = l.length >= THEIRS.MANY ? [] : (t.there.things || []).filter((x) => !has.has(x.k) && ['', 'gone', 'arch'].includes(x.state)).slice(0, 50).map((x) => Object.assign({}, x, x.state ? {} : { state: 'gone' }));
+    // (It has its own room, in that of all: past it the sites' icons go first, then the oldest.)
+    const all = l.concat(gone), long = (x) => JSON.stringify(x).length, room = Math.max(5e4, Math.min(LIST, TALKS - this.others(v, t) - (t.there.size || 0)));
+    let listed = all.reduce((n, x) => n + long(x), 0);
+    for (let i = all.length - 1; i >= 0 && listed > room; i--) if (all[i].look && all[i].look.icon) { listed -= all[i].look.icon.length; all[i].look.icon = ''; }
+    while (listed > room) listed -= long(all.pop());
+    this.o.tasks.set(t.id, { there: Object.assign({}, t.there, { things: all, listed }) });
+    this.o.things(t.id);
+    this.fetch(v, t.id);
+  }
 
   /* What goes. A message waits here until the owner's Mac has it. */
-  say(t, text, files) {
-    this.o.tasks.set(t.id, { there: Object.assign({}, t.there, { out: (t.there.out || []).concat({ id: crypto.randomBytes(8).toString('hex'), text, files: files || [], at: Date.now() }) }) });
+  // on: comments on one of its things: { k, name, items: [{ text, label, board, boardTitle, anchor }] }
+  say(t, text, files, on) {
+    const id = crypto.randomBytes(8).toString('hex'), items = on ? THEIRS.itemsIn(on.items) : [];
+    const more = items.length ? { on: { k: on.k, items }, comments: { id, on: on.name, items: items.map((x) => ({ n: x.n, text: x.text, label: x.label, spot: '' })) } } : {};
+    this.o.tasks.set(t.id, { there: Object.assign({}, t.there, { out: (t.there.out || []).concat({ id, text: items.length ? THEIRS.itemsText(on.name, items) : text, files: files || [], at: Date.now(), ...more }) }) });
     const v = this.get(t.there.v);
     if (v) this.pump(v);
     return true;
@@ -187,7 +216,7 @@ class Visits extends EventEmitter {
         try {
           this.going = m.id;
           const fs_ = await this.send(v, m.files);
-          await this.call(v, 'say', { agent: t.there.agent, mid: m.id, text: m.text, files: fs_ });
+          await this.call(v, 'say', { agent: t.there.agent, mid: m.id, text: m.text, files: fs_, ...(m.on ? { on: m.on } : {}) });
           note(t, m, { sent: Date.now() }); // (shown until its conversation comes with it)
           setTimeout(() => { const y = (t.there.out || []).filter((z) => z.id !== m.id); if (y.length !== (t.there.out || []).length) this.o.tasks.set(t.id, { there: Object.assign({}, t.there, { out: y }) }); }, 3000);
         } catch (e) {
@@ -238,7 +267,85 @@ class Visits extends EventEmitter {
     return to;
   }
   // What the files kept without asking come to.
-  held(v) { let n = 0; for (const t of this.o.tasks.of(v)) for (const f of Object.keys(t.there.got || {})) try { n += fs.statSync(path.join(this.o.tasks.dir(t.id), f)).size; } catch (e) { /* not here */ } return n; }
+  held(v) { let n = 0; for (const t of this.o.tasks.of(v)) for (const f of Object.keys(t.there.got || {})) try { n += fs.statSync(path.join(this.o.tasks.dir(t.id), f)).size; } catch (e) { /* not here */ } for (const t of this.o.tasks.of(v)) for (const f of this.kept(t)) n += f.size; return n; }
+
+  /* Its designs, notes, sheets and dashboards, to look at: copies of them, in a folder of the conversation's that isn't shown. */
+  kept(t) { const d = path.join(this.o.tasks.dir(t.id), '.there'); try { return fs.readdirSync(d).map((n) => ({ f: path.join(d, n), n, size: fs.statSync(path.join(d, n)).size })); } catch (e) { return []; } }
+  forget(t) {
+    if (!t.there.copies && !this.kept(t).length) return;
+    fs.rmSync(path.join(this.o.tasks.dir(t.id), '.there'), { recursive: true, force: true });
+    const there = Object.assign({}, t.there); delete there.copies;
+    this.o.tasks.set(t.id, { there });
+  }
+  thing(t, k) { return (t.there.things || []).find((x) => x.k === k) || null; }
+  copyAt(t, k) { return path.join(this.o.tasks.dir(t.id), '.there', `${k}.json`); }
+  // One as the user opens it, as new as can be had. → { state, name, kind, at, from, off, got: when its copy came }: with
+  // state '' its copy is here; 'off' and 'over' are this side's own (src/theirs.js, line).
+  async look(t, k) {
+    const v = this.get(t.there.v), from = v ? v.from : 'Someone', x = this.thing(t, k) || { name: 'It', kind: 'note', state: 'not', at: 0 }, as = (state, o) => Object.assign({ state, name: x.name, kind: x.kind, look: x.look, at: x.at, from, off: !v || !this.on_(v.id), got: 0 }, o);
+    if (!v || v.over || t.archived) return as('over');
+    if (x.state) return as(x.state);
+    let why = '';
+    if (this.on_(v.id) && ((t.there.copies || {})[k] || {}).v !== x.v) try { const state = await this.copy(v, t, k, MAX); if (state) return as(state); } catch (e) { if (this.on_(v.id)) why = e.message; }
+    const c = (t.there.copies || {})[k];
+    if (c && fs.existsSync(this.copyAt(t, k))) return as('', { got: c.got, at: c.at });
+    if (why) throw new Error(why);
+    return as('off');
+  }
+  // Its contents, fetched; one at a time of each. → '' or why not
+  copy(v, t, k, room) {
+    const g = this.links.get(v.id), id = t.id + k;
+    g.copying = g.copying || new Map();
+    if (!g.copying.has(id)) g.copying.set(id, this.copy_(v, t, k, room).finally(() => g.copying.delete(id)));
+    return g.copying.get(id);
+  }
+  async copy_(v, t, k, room) {
+    const x = this.thing(t, k), dir = this.o.tasks.dir(t.id);
+    let id = '', state = '', at = 0;
+    const ask = () => this.take(v, async (from) => {
+        const r = await this.call(v, 'look', { agent: t.there.agent, k, from, id });
+        state = r && ['not', 'gone', 'arch'].includes(r.state) ? r.state : '';
+        if (state) throw new Error(state);
+        id = str(r.id, 60); at = num(r.at);
+        return r;
+      }, this.copyAt(t, k), dir, room);
+    // (Changed while it came: once more, from its start.)
+    try { await ask().catch((e) => { if (!/changed just now/.test(e.message)) throw e; id = ''; return ask(); }); } catch (e) { if (state) return state; if (/No such|Unknown/i.test(e.message)) throw new Error(THEIRS.line({ state: 'older' }, v.from)); throw e; }
+    try { THEIRS.open(fs.readFileSync(this.copyAt(t, k))); } catch (e) { fs.rmSync(this.copyAt(t, k), { force: true }); throw new Error('That can’t be shown here.'); }
+    this.o.tasks.set(t.id, { there: Object.assign({}, t.there, { copies: Object.assign({}, t.there.copies, { [k]: { v: at, at: x && x.v === at ? x.at : at, got: Date.now() } }) }) });
+    this.spare(v, t.id + k);
+    return '';
+  }
+  // More than there's room for: the copies that came longest ago go, but those on a page now.
+  spare(v, but) {
+    let over = this.held(v) - FILES;
+    if (over <= 0) return;
+    const l = this.o.tasks.of(v).flatMap((t) => { const on = this.o.looking(t.id); return Object.entries(t.there.copies || {}).filter(([k]) => t.id + k !== but && !on.includes(k)).map(([k, c]) => ({ t, k, got: c.got })); }).sort((a, b) => a.got - b.got);
+    for (const { t, k } of l) {
+      if (over <= 0) return;
+      try { over -= fs.statSync(this.copyAt(t, k)).size; } catch (e) { /* gone */ }
+      fs.rmSync(this.copyAt(t, k), { force: true });
+      const copies = Object.assign({}, t.there.copies); delete copies[k];
+      this.o.tasks.set(t.id, { there: Object.assign({}, t.there, { copies }) });
+    }
+  }
+  // Those that changed and have a copy here: one on a page now at once, the others when its agent is done.
+  async renew(v, t) {
+    const on = this.o.looking(t.id), rest = !['running', 'waits'].includes(t.there.status);
+    for (const k of Object.keys(t.there.copies || {})) {
+      const x = this.thing(t, k), c = t.there.copies[k];
+      if (!x || x.state || !c || c.v === x.v || !this.on_(v.id) || !(on.includes(k) || rest)) continue;
+      try { await this.copy(v, t, k, on.includes(k) ? MAX : Math.max(0, Math.min(MAX, FILES - this.held(v)))); if (on.includes(k)) this.o.things(t.id); } catch (e) { if (!e.size) console.error('Visits, a copy:', e.message); }
+    }
+  }
+  // A card's picture. → its file, or ''
+  async pic(t, id) {
+    const v = this.get(t.there.v), f = path.join(this.o.tasks.dir(t.id), '.there', `${id}.pic`);
+    if (!/^[a-f0-9]{16}$/.test(id) || !v) return '';
+    if (fs.existsSync(f)) return f;
+    if (!this.on_(v.id) || t.archived || this.held(v) > FILES) return '';
+    try { return await this.take(v, (from) => this.call(v, 'look', { agent: t.there.agent, pic: id, from }), f, this.o.tasks.dir(t.id), 2e6); } catch (e) { return ''; }
+  }
   // One that's still over there (there.later: its size), as it's opened.
   async shown(t, name) {
     if (!Object.hasOwn(t.there.later || {}, name)) return;
@@ -268,6 +375,7 @@ class Visits extends EventEmitter {
           try { await this.take(v, (from) => this.call(v, 'shown', { agent: t.there.agent, name: n, from }), path.join(dir, n), dir, Math.max(0, Math.min(room, MAX))); room -= fs.statSync(path.join(dir, n)).size; delete later[n]; } catch (e) { if (!this.on_(v.id)) break; if (e.size) later[n] = e.size; else console.error('Visits, a file:', e.message); }
           got[n] = at; this.o.tasks.set(one, { there: Object.assign({}, t.there, { got: Object.assign({}, got), later: Object.assign({}, later) }) });
         }
+        await this.renew(v, t);
       }
     } finally { g.fetching = false; }
   }

@@ -181,6 +181,6 @@ function things(o) {
     S.emit('change', t.kind === 'design' ? { item: t.item, by: 'You', what: 'created' } : t.item);
     return true;
   }
-  return { all, find, named, ready, now, restore, keep, kept, pic: (id, big) => { const f = kept(id, big); return f ? `data:image/${f.endsWith('.png') ? 'png' : 'jpeg'};base64,` + fs.readFileSync(f).toString('base64') : ''; }, store };
+  return { all, find, named, ready, snap, now, restore, keep, kept, pic: (id, big) => { const f = kept(id, big); return f ? `data:image/${f.endsWith('.png') ? 'png' : 'jpeg'};base64,` + fs.readFileSync(f).toString('base64') : ''; }, store };
 }
 module.exports = { things, MOST };

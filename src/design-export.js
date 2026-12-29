@@ -23,15 +23,22 @@ const fileName = (s, fallback) => String(s || '').replace(/[\\/:*?"<>|]+/g, ' ')
 const MAX_PX = 16000;
 // The tallest picture made, in pixels (JPEG's own limit is 65535).
 const TALLEST = 60000;
+// And the most of them in one: it's put together in memory, four bytes each.
+const MOST_PX = 250e6;
 
 // An artboard loaded in a hidden window at its own width: { w (the window), b, full (its height) }.
 async function load(html, b, csp) {
   const { BrowserWindow } = require('electron');
   // 800 tall to start with, as the Designs canvas draws it, then as tall as its content.
-  const vh = b.h || 800;
-  const w = new BrowserWindow({ show: false, width: b.w, height: vh, useContentSize: true, enableLargerThanScreen: true,
+  const vh = Math.min(b.h || 800, MAX_PX / 2); // (a taller window is never drawn; what's below comes in strips)
+  // One so wide that a Retina screen's double is past Chromium's limit would never be drawn: a small window acts as wide, at one to one.
+  const wide = b.w * 2 > MAX_PX;
+  const w = new BrowserWindow({ show: false, width: wide ? 1200 : b.w, height: vh, useContentSize: true, enableLargerThanScreen: true,
     webPreferences: { sandbox: true, partition: 'pyl-design-render' } });
-  try { await loadHtml(w, csp(html)); } catch (e) { w.destroy(); throw e; }
+  try {
+    await loadHtml(w, csp(html));
+    if (wide) { w.webContents.debugger.attach('1.3'); await w.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: b.w, height: vh, deviceScaleFactor: 1, mobile: false }); }
+  } catch (e) { w.destroy(); throw e; }
   await w.webContents.insertCSS('::-webkit-scrollbar { display: none; } html, body { scroll-behavior: auto !important; }');
   // Fonts and pictures (data: URLs) settle before anything is drawn.
   await w.webContents.executeJavaScript('document.fonts.ready.then(() => Promise.all([...document.images].map((i) => i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; })))).then(() => 1)').catch(() => 0);
@@ -45,9 +52,9 @@ async function load(html, b, csp) {
 async function picture(wc, b, full, kind, scale) {
   // clip.scale multiplies the screen's own (2 on Retina): scale is in CSS pixels, so divide by it.
   const dpr = (await wc.executeJavaScript('devicePixelRatio').catch(() => 1)) || 1;
-  const s = Math.max(0.25, Math.min(scale || 2, (kind === 'webp' ? MAX_PX : TALLEST) / full));
+  const s = Math.max(0.25, Math.min(scale || 2, (kind === 'webp' ? MAX_PX : TALLEST) / full, MAX_PX / b.w, Math.sqrt(MOST_PX / (b.w * full))));
   const dbg = wc.debugger;
-  dbg.attach('1.3');
+  if (!dbg.isAttached()) dbg.attach('1.3');
   const shot = async (y, h, format) => Buffer.from((await dbg.sendCommand('Page.captureScreenshot', {
     format, quality: format === 'png' ? undefined : 92, captureBeyondViewport: true,
     fromSurface: true, clip: { x: 0, y, width: b.w, height: h, scale: s / dpr },
@@ -273,7 +280,8 @@ async function exportDesign(store, item, o) {
     let f = target(b);
     // Two artboards with the same title don't overwrite each other.
     if (!single) { const k = f.toLowerCase(); names.set(k, (names.get(k) || 0) + 1); if (names.get(k) > 1) f = f.replace(/(\.[a-z]+)$/, ` ${names.get(k)}$1`); }
-    if (as === 'html') { fs.writeFileSync(f, store.shown(item, b.id)); files.push(f); continue; }
+    // (Someone else's opens in a browser as shut in as it is here: nothing in it runs, asks the web or leads elsewhere by itself.)
+    if (as === 'html') { const h = store.shown(item, b.id); fs.writeFileSync(f, store.theirs ? o.csp(h.replace(/http-equiv/gi, 'data-was')) : h); files.push(f); continue; }
     const { w, full } = await load(store.shown(item, b.id), b, o.csp);
     try {
       if (as === 'svg') fs.writeFileSync(f, '<?xml version="1.0" encoding="UTF-8"?>\n' + await svgOf(w, b, full));

@@ -135,7 +135,7 @@ An agent checks what it listed with `pyl products play "<product>" "<steps>"`: o
 hidden window with a store of its own and no bridge to Pylon, that never leaves the product's address
 (`productPlay` in src/main.js, `playPage` in src/apps-main.js).
 
-## Sharing (src/shared.js, src/guests.js, src/visit.js)
+## Sharing (src/shared.js, src/guests.js, src/visit.js, src/theirs.js)
 
 The user shares agents, as one shares a document: Sharing on the project's page has a row per person with the agents they have,
 and Invite makes a link for one more. Nothing else is chosen. An agent comes as it is, with all it may use (its Access), and those
@@ -167,8 +167,24 @@ owner's Mac is off, and carried out there, so nothing of them runs here. Such a 
 again; until then it can be taken back. Whatever takes any conversation by its id has to say what it does with one of these: most
 refuse, or pass it on.
 
+**What a guest can open** (src/theirs.js, ui/pages/theirs.js). The designs, notes, sheets and dashboards that are part of the
+conversation: on a card in it, linked in the agent's words, or made or opened by its commands (`Parts`; one it only read is not).
+The owner's Mac decides, each time: a `look` for anything else gets `not`, never the thing. It says in the event `things` which
+there are and when each was changed, by a key that tells nothing of where it is; the contents come only once the guest opens one
+(`browser://theirs/`), then again when it changes. The copies are in `.there` in the conversation's folder, within what a guest's
+Pylon keeps for one person's agents (`FILES` in src/visit.js), and go when the sharing ends. Files, apps, the calendar and
+servers aren't among them; a website is only named when it's one of the conversation's own workspace and the command worked.
+
+The page is to look at: artboards shut in as in Designs, a note as text, a sheet's values, a dashboard's last numbers (no scripts
+or sources). A sheet is read in a process of its own, with a limit on time and memory (src/theirs-sheet.js): a small file can unpack
+to more than the Mac holds. A design exported as a web page is as shut in as it is here. Comments on it go as a message of the guest's (`on` in `say`; the owner's Mac writes the words the agent gets).
+What can't be opened has one line instead (`line`): a site with the owner's sign-in, one that isn't part of the conversation,
+was deleted or archived, one not here yet while the owner's Mac is off, or no longer shared. A site nobody signed in to opens in
+the guest's own Pylon. The phone shows a guest the same copies and lines (`phoneThere`).
+
 What comes over the link is someone else's, both ways: only what's named in `stepIn` and `talk` is taken from it, each field
 of its type, and only so much. Its files are marked as downloads are, and a command its agent suggests has no Run.
 
 To try both sides in one test copy: a relay of your own (`PORT=… RELAY_DIR=… node relay/server.js`, `settings.shareRelay`), and
-join with `visits.join`, as Pylon doesn't let its own user in as a guest.
+join with `visits.join`, as Pylon doesn't let its own user in as a guest. For what crosses the link, use two: a second one started
+with a `PYLON_DATA_DIR` of its own.

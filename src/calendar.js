@@ -109,7 +109,10 @@ class Calendar extends EventEmitter {
     rawCals.forEach((c, i) => {
       const name = String((c && c.name) || '').trim().slice(0, 40);
       if (!name) { errors.push(`calendars.json [${i}]: give it a "name".`); return; }
-      let id = String(c.id || '').trim() || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cal';
+      const own = String(c.id || '').trim(), base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cal';
+      const taken = (x) => seenCal.has(x) || rawCals.some((o) => o && String(o.id || '').trim() === x);
+      let id = own || base;
+      for (let n = 2; !own && taken(id); n++) id = `${base}-${n}`; // two names in other letters both come to "cal"
       if (seenCal.has(id)) { errors.push(`calendars.json [${i}]: the id "${id}" is used twice.`); return; }
       seenCal.add(id);
       const was = this.cal(id);
