@@ -44,4 +44,6 @@ function wrap(cmd, args, rules) {
 // The same for one of Pylon's own helpers.
 const wrapHelper = (cmd, args, rules) => (!available() || !rules ? [cmd, args] : [EXEC, ['-p', helper(rules), cmd, ...args]]);
 
-module.exports = { wrap, wrapHelper, profile, available, EXEC };
+// On Linux, one made with bubblewrap (bubble.js). Here a Mac's own: always there, so there's nothing to say about it (why).
+const none = () => '';
+module.exports = process.platform === 'linux' ? require('./bubble') : { wrap, wrapHelper, profile, available, EXEC, why: none, claudeWhy: none, forClaude: (s) => s };

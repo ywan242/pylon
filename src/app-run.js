@@ -18,6 +18,8 @@ const IDLE_MS = 10 * 60000;
 // No network for an app's functions: what they reach outside, they reach through ctx.conn.
 const SANDBOX = '(version 1)(allow default)(deny network*)';
 const hasSandbox = fs.existsSync('/usr/bin/sandbox-exec');
+// → [program, its arguments]: Node, shut in. On Linux where that can't be, one that says why and ends.
+const boxed = (args) => (process.platform === 'linux' ? require('./bubble').noNet(process.execPath, args) : hasSandbox ? ['/usr/bin/sandbox-exec', ['-p', SANDBOX, process.execPath, ...args]] : [process.execPath, args]);
 
 function makeAppRunner(o) {
   // o: store(ws) → Apps; conn(app, role, method, path, body, call) → the parsed answer;
@@ -30,10 +32,9 @@ function makeAppRunner(o) {
     const S = o.store(ws);
     const app = S.get(cmd);
     const code = fs.readFileSync(path.join(S.folder(cmd), 'functions.js'), 'utf8');
-    const execArgv = ['--permission', `--allow-fs-read=${HOST}`];
+    const [execPath, execArgv] = boxed(['--permission', `--allow-fs-read=${HOST}`]);
     const child = fork(HOST, [], {
-      execPath: hasSandbox ? '/usr/bin/sandbox-exec' : process.execPath,
-      execArgv: hasSandbox ? ['-p', SANDBOX, process.execPath, ...execArgv] : execArgv,
+      execPath, execArgv,
       env: { ELECTRON_RUN_AS_NODE: '1', HOME: '/var/empty', PATH: '/usr/bin:/bin', TZ: process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || '', LANG: 'en_US.UTF-8' },
       cwd: '/', serialization: 'advanced', stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     });

@@ -90,7 +90,7 @@ function asked(cmd, { cwd, env = process.env } = {}) {
   const s = bare(cmd).replace(new RegExp(IN, 'g'), ' ').replace(new RegExp(GT, 'g'), '>');
   const own = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
   const dirs = [...new Set([cwd, env.CLAUDE_PROJECT_DIR].filter(Boolean))];
-  const files = [path.join(own, 'settings.json'), '/Library/Application Support/ClaudeCode/managed-settings.json', ...dirs.flatMap((d) => ['settings.json', 'settings.local.json'].map((f) => path.join(d, '.claude', f)))];
+  const files = [path.join(own, 'settings.json'), process.platform === 'darwin' ? '/Library/Application Support/ClaudeCode/managed-settings.json' : '/etc/claude-code/managed-settings.json', ...dirs.flatMap((d) => ['settings.json', 'settings.local.json'].map((f) => path.join(d, '.claude', f)))];
   return files.some((f) => {
     let ask;
     try { ask = JSON.parse(fs.readFileSync(f, 'utf8')).permissions.ask; } catch (e) { return false; } // none, or not readable: Claude Code has no rule from it either

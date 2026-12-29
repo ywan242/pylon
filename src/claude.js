@@ -5,6 +5,7 @@ const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const seatbelt = require('./seatbelt');
 
 const SYSTEM = [
   'You are Claude Code, running inside the user\'s web browser. You act on it only through the `browser` MCP tools:',
@@ -179,6 +180,8 @@ class Runner extends Base {
   async launch(prompt, o) {
     const c = await findClaude();
     if (!c.ok) { this.fail('Claude Code isn’t installed. Install it from https://claude.com/claude-code, then press Check again in Settings › Agents.'); return; }
+    const no = this.pyl ? seatbelt.claudeWhy() : ''; // (on a server: Claude Code itself only says that it failed)
+    if (no) { this.fail(no); return; }
     fs.mkdirSync(this.cwd, { recursive: true });
     const config = { mcpServers: { browser: { type: 'http', url: this.mcpUrl, headers: { Authorization: `Bearer ${this.token}` } } } };
     const args = this.pyl

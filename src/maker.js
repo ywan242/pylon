@@ -41,7 +41,7 @@ function rules(c, dir, own, past) {
 }
 // { cmd, args, env } to start it with, shut in.
 function shut(c, args, dir, own, past) {
-  if (!seatbelt.available()) throw new Error('This Mac has no sandbox to make it in.');
+  if (!seatbelt.available() || !seatbelt.EXEC) throw new Error(process.platform === 'darwin' ? 'This Mac has no sandbox to make it in.' : 'Pictures and sounds can’t be made on a server yet: there’s no sandbox for it there.');
   return { cmd: seatbelt.EXEC, args: ['-p', rules(c, dir, own, past), c.path, ...args], env: Object.assign({}, c.env, { TMPDIR: real(dir) + '/' }) };
 }
 const inside = (d) => { try { return fs.readdirSync(d).map((n) => path.join(d, n)); } catch (e) { return []; } };

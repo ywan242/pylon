@@ -11,6 +11,7 @@ const KEEP = require('./keep');
 const DISKS = require('./disks');
 const COMMENTS = require('./comments');
 const GUARD = require('./guard');
+const SEATBELT = require('./seatbelt');
 GUARD.install(fs); // no link leads Pylon into a closed place
 const os = require('os');
 const crypto = require('crypto');
@@ -5825,6 +5826,7 @@ function newRunner(agent, task) {
     },
   };
   const opts = { cwd: wdir, pyl: { system: taskSystem(task), env, allow: allow.concat(['Bash']), deny, writable: (as ? workspaces.list().map((w) => workspaces.dir(w.id)).filter((d) => seesEvery(conns.task(task.id)) || d === workspaces.dir(wsHome(conns.task(task.id)))).concat(dir) : [mine]).concat([cdir], imp ? [im.src, im.base] : []), home, closed, noWrite, cmds: CMDS, settings: settingsJson } };
+  SEATBELT.forClaude(settingsJson.sandbox); // (on Linux: Pylon's socket opened, others' places closed)
   return agent === 'codex' ? new CodexRunner(opts) : agent === 'antigravity' ? new AntigravityRunner(opts) : new Runner(opts);
 }
 const mentionsIn = (text, ws) => {
