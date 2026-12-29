@@ -135,7 +135,7 @@ function cardOf(t, mac) {
   if (t.signin && t.signin.mac) return { q: t.signin.id, k: 'mac', title: t.signin.title, detail: t.signin.mac.replace('{mac}', mac), no: 'Not now' };
   if (t.signin) return { q: t.signin.id, k: 'mac', title: t.signin.title, detail: `Sign in on ${mac}. ${NEVER}`, no: 'Not now' };
   // A step on a page, for the user: done there, or from here.
-  if (t.guide) return { q: t.guide.id, k: 'page', title: cut(t.guide.say, 1200), site: t.guide.name, at: t.guide.at || null, no: 'Not now' };
+  if (t.guide) return { q: t.guide.id, k: 'page', title: cut(t.guide.say, 1200), site: t.guide.name, mark: t.guide.at || null, no: 'Not now' };
   // A command they ran asks something. A password is never typed, or shown, on a phone.
   const r = t.runAsk;
   if (r && r.kind === 'yesno') return { q: r.id, k: 'run', title: 'The command asks', detail: r.lines, mono: true, yes: 'Yes', no: 'No' };

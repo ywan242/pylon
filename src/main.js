@@ -499,9 +499,19 @@ function learnHome(t) {
   }
   if (signInUrl(t.url)) {
     t.wasSignIn = true;
-    // Its sign-in page: whatever the status said, it needs signing in now.
-    const c = connOfTab(t);
-    if (c && c.kind === 'web' && c.state !== 'needs') conns.setState(c.id, { state: 'needs', note: 'Needs you to sign in' });
+    // Its sign-in page: whatever the status said, it needs signing in now. Not when it only passes by (a site that sends
+    // one through its sign-in and back).
+    clearTimeout(t.signSoon);
+    t.signSoon = setTimeout(() => {
+      if (t.wc.isDestroyed() || !signInUrl(t.url) || (t.private && !t.leftOff)) return;
+      const c = connOfTab(t);
+      if (c && c.kind === 'web' && c.state !== 'needs') conns.setState(c.id, { state: 'needs', note: 'Needs you to sign in' });
+    }, 1500);
+    // The page after it may load for good (one that keeps asking its server): it counts once it's drawn, and has stayed.
+    if (!t.signNext) {
+      t.signNext = true;
+      t.wc.once('dom-ready', () => { t.signNext = false; const at = t.url; setTimeout(() => { if (t.wasSignIn && !t.wc.isDestroyed() && t.url === at) learnHome(t); }, 2000); });
+    }
     return;
   }
   if (!t.wasSignIn) {
@@ -3429,6 +3439,12 @@ async function checkPending(t, last) {
   if (ok && p.signs && t.signName) { const c = connOfTab(t); if (c && c.kind === 'web') pylon.signedInAs(c.id, t.signName); }
   if (ok) { dropPending(t.id); try { offerForm(p.host, p.fields, null, t); } catch (err) { console.error(err); } } else if (last) dropPending(t.id);
 }
+// A tab's very first page asks for its passkey help itself: the debugger, which gives it to every later one, comes too late for
+// that one (src/tabs.js). None in manual mode, where nothing of Pylon's is in the page.
+ipcMain.on('passkey-help', (e) => {
+  const t = allTabs().find((x) => x.wc === e.sender);
+  e.returnValue = t ? t.passkeyHelp() : '';
+});
 ipcMain.on('form-sent', (e, data) => {
   const t = tabs && tabs.all().find((x) => x.wc === e.sender);
   if (!t || t.isInternal() || !data || !Array.isArray(data.fields)) return;
@@ -3767,18 +3783,27 @@ async function pressGoogle(tab) {
 // Sign in, on the card: the saved sign-in goes into the page's form and Return sends it, as the user would. A site that
 // asks for the name first and the password on its next page gets both; what comes after (a code, a wrong password) is theirs.
 async function fillAndSend(tab, item) {
-  const asks = () => tab.evalIsolated("[...document.querySelectorAll('input[type=password]')].some((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !e.disabled && getComputedStyle(e).visibility !== 'hidden'; })", 'pyl-asks').catch(() => false);
+  // on: the page's password box, or else the box just filled in, gets the keyboard for Enter (filling alone gives it to none).
+  const SEEN = "const see = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !e.disabled && getComputedStyle(e).visibility !== 'hidden'; }, box = [...document.querySelectorAll('input')].filter(see), pw = box.find((e) => e.type === 'password')";
+  const asks = () => tab.evalIsolated(`(() => { ${SEEN}; return !!pw; })()`, 'pyl-asks').catch(() => false);
+  const on = () => tab.evalIsolated(`(() => { ${SEEN}, e = pw || box.find((x) => x.value && /^(text|email|tel)$/.test(x.type)); if (e) { e.focus(); window.pylEnter = false; e.addEventListener('keydown', () => { window.pylEnter = true; }, { capture: true, once: true }); } return !!e && document.activeElement === e; })()`, 'pyl-asks').catch(() => false);
   for (let i = 0; i < 2 && !tab.wc.isDestroyed(); i++) {
     const r = await tools.call('vault_fill', { tab_id: tab.id, item_id: item.id }, { who: 'You', user: true, gate: true });
     const put = r && !r.isError ? ((r.content || [])[0] || {}).text || '' : '';
     if (!/ → ref_/.test(put)) return;
     const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
-    await tab.cdp('Input.dispatchKeyEvent', Object.assign({ type: 'keyDown', text: '\r' }, key));
-    await tab.cdp('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp' }, key));
+    // A page only just on show loses the key: pressed again only while the box never got it, so a form is never sent twice.
+    for (let n = 0, got = false; n < 4 && !got; n++) {
+      if (!(await on())) return;
+      await tab.cdp('Input.dispatchKeyEvent', Object.assign({ type: 'keyDown', text: '\r' }, key));
+      await tab.cdp('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp' }, key));
+      await sleep(300);
+      got = await tab.evalIsolated('window.pylEnter !== false', 'pyl-asks').catch(() => true);
+    }
     if (/^password → /m.test(put)) return;
-    let on = false;
-    for (let n = 0; n < 20 && !on; n++) { await sleep(400); on = await asks(); }
-    if (!on) return;
+    let next = false;
+    for (let n = 0; n < 20 && !next; n++) { await sleep(400); next = await asks(); }
+    if (!next) return;
   }
 }
 // Google's own sign-in pages: never where Chrome begins, nor what's loaded again after (the site's own page is).

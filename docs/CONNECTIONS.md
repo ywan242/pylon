@@ -35,7 +35,8 @@ far it is (`c.setup`, src/settingup.js), and its page, the Connections list and 
 
 The user signs in, or makes the account, on the site's own page beside the conversation (`waitForSignIn`,
 src/pylon.js; the card: `signInCard`, src/main.js). The panel opens at it, and the agent's command goes on by itself
-once they're in. A connection task never fills in a sign-up. A password the vault has can be filled in from the card.
+once they're in. A connection task never fills in a sign-up. The card says what to do on that page, and a click on it opens the page;
+with a password in the vault, its Sign in fills it in and sends it (`fillAndSend`, src/main.js).
 Sign-ins are shared by all pages, so after signing in to Google once, a site's "Continue with Google" is a click.
 
 - Google takes Pylon because it's told what Pylon is: requests to its sign-in say Electron, those to other sites
@@ -57,7 +58,15 @@ Sign-ins are shared by all pages, so after signing in to Google once, a site's "
 - The page is the user's meanwhile, with any window it opened (`private`, src/tabs.js): every tool of an agent's is
   refused there (src/tools.js), and its requests are noted without what was sent, their answers never shown.
 - A site known to refuse a browser an agent drives (`manual`): the same, with nothing of Pylon's in the page.
+- The first page an agent opens after a sign-in is looked at until it stays (`arrive`, src/arrive.js): when the site sent it
+  by its sign-in and on to another page, it's opened once more. Not when the site's own answer is another page,
+  also after renewing its session on the way.
+- Signed out, an address can lead to a page for anyone on another host (Google Calendar): `pyl web … open` follows its
+  "Sign in" (`door`), when that leads back to the address, or it's the page they were in at before.
+  When the user stops that sign-in, the agent gets the page for anyone, and isn't led to a sign-in from it again until they've signed in.
+- "Needs you to sign in" comes once a page has stayed at a sign-in for 1.5 s: many only pass by one (`learnHome`).
 - Passkeys: those in Pylon's vault work. For one kept elsewhere (iCloud, a phone, Chrome) the sign-in's card says so, never a box over the page.
+  The debugger gives each page its help for them; a tab's or a window's very first page asks for it (page-preload.js, popup-preload.js).
 
 The user's email (Settings, or the card before an agent's first sign-up) is signed in to the same way: Google's page
 opens in a tab in front, or beside that conversation, and closes once they're in (`onPaper`, src/email.js). Stopped,

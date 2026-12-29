@@ -6,6 +6,7 @@ const PARTITION = 'persist:browser';
 // Pylon's own pages are served on browser:// (see main.js); home is where an empty window starts.
 const NEWTAB = 'about:blank'; // a tab an agent opens without an address
 const PAGE_PRELOAD = path.join(__dirname, 'page-preload.js');
+const POPUP_PRELOAD = path.join(__dirname, 'popup-preload.js');
 const MAX_LOGS = 500, MAX_REQS = 600;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -262,6 +263,9 @@ class Tab {
     }
   }
 
+  // For its first page, which the script added above misses (page-preload.js).
+  passkeyHelp() { return this.manual || this.isInternal() ? '' : passkeyScript(this.mgr.touchID); }
+
   cdp(method, params, session) {
     if (this.manual) return Promise.reject(Object.assign(new Error('The user is driving this tab (manual mode).'), { manual: true }));
     this.attach();
@@ -438,7 +442,7 @@ class Tab {
     wc.setWindowOpenHandler(({ disposition }) => ({
       action: 'allow',
       outlivesOpener: true,
-      overrideBrowserWindowOptions: { webPreferences: KEYS_STAY },
+      overrideBrowserWindowOptions: { webPreferences: { ...KEYS_STAY, preload: POPUP_PRELOAD } },
       createWindow: (options) => this.mgr.open(null, { adopt: options, activate: disposition !== 'background-tab', after: this, opener: this }).wc,
     }));
     // The page closed itself (window.close), or its opener did.

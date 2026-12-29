@@ -288,6 +288,10 @@ A new kind of ask uses this card; it never gets a card, banner or box of its own
 - *Where:* in a task, a blocking ask sits above the reply box; one that doesn't block (a command to
   run) sits in the agent's answer, where it was said. Outside a task: bottom center of the page,
   nothing dimmed.
+- *Something to do on a page* (`.ask.turn`, drawn in "Your turn on a page"; signing in, a check, a detail only they have): its first
+  line says what to do, in the page's own words. Under it, plain: the site ("Open Paperhouse ›"), the other ways, "Not now", and
+  last the likeliest one. A click anywhere on the card opens the page beside the conversation; with the page there, the row
+  names the site only, and Done comes. Nothing is ever put over a page, and no page of Pylon's has tips.
 - *Several at once* (`ui/pages/deck.js`, the Mac and the phone; drawn in "Several open cards"): one place over the message
   box holds this agent's cards, the oldest first, then those of the agents it speaks of (`cardsOver` in `src/main.js`).
   One is open. The edge of the next (`.nx`, `--ask-next`) stands above it, as wide, and says how many more there are.

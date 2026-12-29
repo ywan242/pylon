@@ -4,6 +4,7 @@
 // so, stops for the user when a sign-in needs a person, and never hands a secret to the agent.
 const { watchSecrets, asksCode } = require('./phone-page');
 const SIGNING = require('./signing');
+const ARRIVE = require('./arrive');
 const { makeEnded, SAYS, ASKS_WHO } = require('./ended');
 const { sameName, nameIn } = require('./signed-as');
 const { hasWords } = require('./words');
@@ -352,7 +353,7 @@ Times are UTC. Long answers: > <file>, then search it.`,
 The user is signed in to Google, so a site's "Continue with Google" works too, with no password or
 email to confirm. They accepted, once, that agents accept services' terms. Anything that costs money
 still asks them (pyl web <conn> pay). An "I'm not a robot" check or a code sent to their phone:
-pyl web <conn> guide "Parcelane checks that you're a person: tick the box, then press Continue".`,
+pyl web <conn> guide "Tick “I'm not a robot”, then press Continue".`,
   crew: require('./crew').HELP,
   apps: `pyl apps — apps made for Pylon: each one a folder with app.json, page/ and functions.js.
 pyl apps guide has the whole spec.
@@ -1227,6 +1228,8 @@ function makePylon(o) {
   // A connection the user just signed in to: a password box on its pages for a while after is
   // something else (a secret shown masked, a settings form), not the session gone.
   const freshSignIn = new Map(); // connection id → when
+  const arrivedFor = new Map(); // connection id → the sign-in after which a page was opened (webNow): the ones after it need no second look
+  const doorShut = new Map(); // connection id → when they stopped a sign-in that a page for anyone led to (webNow): that page will do, until they've signed in
   async function signedIn(tab, conn) {
     if (tab.wc.isDestroyed()) return false;
     if (tab.dialog && !tab.dialog.done) return true; // it stopped to ask something: no answer now
@@ -2043,6 +2046,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const more = see && !open && code !== 3 && !(['read', 'text'].includes(last) && !code) ? whatChanged(was, await outlineOf(tab, who, ctx), await docOf(tab) === doc, conn.id) : '';
     return { out: said.join('\n') + more, code };
   }
+  const forAnyone = (conn) => `This is a page for anyone: nobody is signed in to ${conn.name}, and the user stopped the sign-in it was asked for. Go on with this page if it will do. Only when the user wants to sign in after all, click its “Sign in”.`;
   async function webNow(conn, argv, who, ctx) {
     const action = argv[0] === 'shot' ? 'screenshot' : argv[0] || 'open'; // shot: what apps, designs and notes call it
     stillHas(conn, ctx, argv.join(' ') || 'open', who); // (it may have waited for its turn)
@@ -2080,6 +2084,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
     }
     if (ctx && ctx.task) mt.usedBy = { task: ctx.task, at: Date.now() }; // (the phone shows it there: main.js phoneSite)
+    const drove = !!mt.manual;
     if (mt.manual) {
       if (!(await waitManual(conn, mt, who, ctx))) return { out: `The user is still driving ${conn.name}'s tab (manual mode) and hasn't handed it back. Ask them in your answer, then try again.`, code: 3 };
       stillHas(conn, ctx, action, who);
@@ -2208,7 +2213,11 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (!/^https?:/.test(at) || !(at === args.url || (signInUrl(args.url) && !signInUrl(at)) || (SIGNING.samePage(at, args.url) && (tab.took === args.url || SIGNING.stepUrl(args.url) || query(at) === query(args.url))))) return null;
       return { content: [{ type: 'text', text: `Now at ${tab.title || '(no title)'} · ${at}` }] };
     };
-    let r = (justIn && action === 'open' && await landed()) || await busyIn(conn, tab, () => tools.call(spec.tool, args, { who, task: ctx.taskTitle }));
+    // (Right after a sign-in, a site may still be going on to a page of its own: src/arrive.js.)
+    const act = () => tools.call(spec.tool, args, { who, task: ctx.taskTitle });
+    const inAt = freshSignIn.get(conn.id) || 0, lately = justIn || drove || (Date.now() - inAt < 120000 && arrivedFor.get(conn.id) !== inAt);
+    const openIt = () => { arrivedFor.set(conn.id, freshSignIn.get(conn.id) || 0); return ARRIVE.arrive(tab, args.url, signInUrl, act, () => stillHas(conn, ctx, action, who, 'The page wasn\'t opened again.')); };
+    let r = (justIn && action === 'open' && await landed()) || await busyIn(conn, tab, action === 'open' && lately ? openIt : act);
     if (r.asking) return { out: r.out, code: 4 };
     // It opened a new tab: say so, and go on there.
     let opened = null;
@@ -2226,7 +2235,14 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     let waited = false;
     const wasDone = action === 'open' ? 'The page wasn\'t opened again.' : spec.cls === 'read' ? '' : `Whether “${action}” was done before that isn't known; it wasn't done again.`;
     // (In by a tab of their own, with words left on this page: it's theirs now, and the connection's is the one beside it.)
-    const goOn = async () => { tab = await ensureWebTab(conn); args.tab_id = tab.id; return await landed() || await tools.call(spec.tool, args, { who, task: ctx.taskTitle }); };
+    const goOn = async () => { tab = await ensureWebTab(conn); args.tab_id = tab.id; return await landed() || await openIt(); };
+    // Signed out, and sent to a page for anyone: on to its “Sign in”, which asks them (or lets them in at once).
+    let door = '', front = ''; // front: that page
+    const shut = () => (doorShut.get(conn.id) || 0) > (freshSignIn.get(conn.id) || 0);
+    if (action === 'open' && !shut() && !r.isError && conn.url && !(Date.now() - (freshSignIn.get(conn.id) || 0) < 10 * 60 * 1000) && sameSite(args.url, conn.url)) {
+      door = await ARRIVE.door(tab, args.url, !!conn.home && SIGNING.samePage(args.url, conn.home), signInUrl);
+      if (door) { front = tab.frontSeen = tab.wc.getURL(); await tab.go(door); await tab.waitLoad(15000); await sleep(600); if (!tab.wc.isDestroyed()) await tab.waitLoad(15000); }
+    }
     const isIn = await signedIn(tab, conn) && !(sameSite(action === 'open' ? args.url : conn.url, conn.url) && await asksElsewhere(tab, conn));
     // The page stays, and what it asks its server for is turned away.
     if (isIn && conn.url && !tab.wc.isDestroyed()) {
@@ -2241,20 +2257,30 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         else { waited = true; if (action === 'open' && asOther(conn, ctx.givenAt)) return otherStop(conn, action); if (action !== 'open') return { out: `${conn.name}'s sign-in had run out, and the user has signed in now.${asOther(conn, since) ? ' It is another account than before.' : ''}${refused.every((x) => x.sure) ? ' What the page sent was refused' : ' Whether what the page sent was done isn’t known'} (${refused.slice(0, 3).map((x) => `${x.method} ${x.url.split('?')[0]}`).join(', ')}), and what was typed on it is gone. Read the page, then ${refused.every((x) => x.sure) ? 'do it again from there' : 'look, and do it again only if it wasn’t'}.`, code: 4 }; }
       }
     }
-    if (waited) r = await goOn();
+    if (waited || (door && isIn)) r = await goOn();
     else if (!isIn) {
       waited = true;
-      const ok = await waitForSignIn(conn, tab, who, ctx, action === 'open' ? args.url : '');
+      const asked = Date.now(), ok = await waitForSignIn(conn, tab, who, ctx, action === 'open' ? args.url : '');
       stillHas(conn, ctx, action, who, wasDone);
+      // (They stopped it: the page for anyone may be all that's needed, so back to that one, and it isn't asked for again.)
+      if (!ok && front && (signInStopped.get(conn.id) || 0) >= asked && !tab.wc.isDestroyed()) {
+        doorShut.set(conn.id, Date.now());
+        await tab.go(front); await tab.waitLoad(15000);
+        if (!tab.wc.isDestroyed() && !signInUrl(tab.wc.getURL())) tab.setSigning(false); // (off their sign-in: the agent may read again)
+        if (mailShut(conn, tab.wc.isDestroyed() ? '' : tab.url)) return { out: mailNo(conn, tab.url), code: 2 };
+        return { out: `${moved}Loaded ${tab.title || '(no title)'} · ${tab.url}\n${forAnyone(conn)}`, code: 0 };
+      }
       if (!ok) return { out: notSignedIn(conn, ctx), code: 3 };
       if (action === 'open' && asOther(conn, ctx.givenAt)) return otherStop(conn, action);
       // (Asked for the sign-in page itself: the page they landed on. Opened again, many show their form as if nobody were in.)
       if (action === 'open') r = await goOn();
       else return { out: `${conn.name} asked for a sign-in, and the user has signed in now${asOther(conn, since) ? ', as another account than before' : ''}. The page changed: read it again${spec.cls === 'read' ? `, then repeat “${action}”` : `. Whether “${action}” was done before that isn’t known: look, and repeat it only if it wasn’t`}.`, code: 4 };
     } else conns.setState(conn.id, { state: 'ok', note: 'Signed in' });
+    if ((waited || (door && SIGNING.samePage(tab.wc.isDestroyed() ? '' : tab.wc.getURL(), args.url))) && !tab.wc.isDestroyed() && !signInUrl(tab.wc.getURL())) conns.setState(conn.id, { state: 'ok', note: 'Signed in' }); // (a sign-in page it passed by may have said otherwise)
     // It led to the user's mail (a link, a redirect), which is closed: nothing opened.
     if (mailShut(conn, tab.wc.isDestroyed() ? '' : tab.url)) return { out: mailNo(conn, tab.url), code: 2 };
     let out = moved + textOf(r);
+    if (action === 'open' && !r.isError && shut() && sameSite(args.url, conn.url) && ARRIVE.elsewhere(tab, args.url, signInUrl)) out += `\n${forAnyone(conn)}`;
     if (action === 'wait') { const x = await later(); if (x) out += '\n' + x.trim(); }
     // A file it sent down: where that is.
     if (action !== 'open' && tab.got && tab.got.at >= since) out += `\nThat downloaded ${tab.got.name}${tab.got.path ? ` to the user's Downloads folder (${tab.got.path})` : ''}. To have a file in your own folder, use: pyl web ${conn.id} download <ref>`;
@@ -5628,7 +5654,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   }
 
   // A connection that's gone: one added again by its name starts afresh.
-  const forget = (id) => { freshSignIn.delete(id); signInStopped.delete(id); keyWorked.delete(id); keyGood.delete(id); lookedIn.delete(id); otherIn.delete(id); sentBy.delete(id); signedInAs.delete(id); ended.forget(id); };
+  const forget = (id) => { freshSignIn.delete(id); doorShut.delete(id); signInStopped.delete(id); keyWorked.delete(id); keyGood.delete(id); lookedIn.delete(id); otherIn.delete(id); sentBy.delete(id); signedInAs.delete(id); ended.forget(id); };
   return { signedInAs: (id, as) => { signedInAs.set(id, as); }, waitForWatch, maybeIn: (id) => { const w = signInWaits.get(id); if (w) w.told = true; }, signInFirst, serverFirst, addedBy: (id, task) => addedIn.set(id, task), near, forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, runBack, taskOfRun: (key) => ((runs.get(key) || {}).ctx || {}).task || '', tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
