@@ -80,7 +80,8 @@ function makeImprove(o) {
   async function json(p) { const r = await fetch(`http://127.0.0.1:${T.port}${p}`); return r.json(); }
   async function targets() { return (await json('/json')).filter((t) => t.type === 'page'); }
   // agents: how many real ones may work at once in it (src/crowd.js); not said: as before, in a restart, else its own number.
-  async function start(fresh, agents) {
+  // show: its window is seen, for a test that needs the user (else out of their sight: src/unseen.js).
+  async function start(fresh, agents, show) {
     await ensure();
     if (T.proc) return `The test copy is already running (since ${new Date(T.started).toLocaleTimeString()}). pyl pylon test restart to start it again with your latest changes.`;
     if (T.gone) await Promise.race([T.gone, sleep(5000)]);
@@ -90,9 +91,10 @@ function makeImprove(o) {
     T.port = await new Promise((yes, no) => { const n = require('net').createServer(); n.on('error', no); n.listen(0, '127.0.0.1', () => { const { port } = n.address(); n.close(() => yes(port)); }); });
     T.logs = [];
     const env = Object.assign({}, process.env, { PYLON_DATA_DIR: testData, PYLON_TEST_COPY: '1' });
-    for (const k of Object.keys(env)) if (/^(PYL_|PYLON_TEST_AGENTS|ELECTRON_RUN_AS_NODE)/.test(k)) delete env[k];
+    for (const k of Object.keys(env)) if (/^(PYL_|PYLON_TEST_AGENTS|PYLON_TEST_SHOW|ELECTRON_RUN_AS_NODE)/.test(k)) delete env[k];
     if (agents !== undefined) env.PYLON_TEST_AGENTS = String(agents);
-    T.agents = agents;
+    if (show) env.PYLON_TEST_SHOW = '1';
+    T.agents = agents; T.show = !!show;
     const bin = path.join(ROOT, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron');
     const exe = fs.existsSync(bin) ? bin : path.join(ROOT, 'node_modules', '.bin', 'electron');
     T.proc = spawn(exe, [src, `--remote-debugging-port=${T.port}`], { cwd: src, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -492,7 +494,7 @@ function makeImprove(o) {
   }
   function started(m) { return m; }
 
-  return { available, ensure, ensureSync, src, base, branch: BRANCH, gitDir, root: ROOT, start, agents: () => T.agents, stop, stopAll, sweep, used, evaluate, text, waitFor, shot, click, key, type, pagesText, logs: (n) => T.logs.slice(-(n || 80)).join('\n') || '(nothing yet)', running: () => !!T.proc,
+  return { available, ensure, ensureSync, src, base, branch: BRANCH, gitDir, root: ROOT, start, agents: () => T.agents, shown: () => !!T.show, stop, stopAll, sweep, used, evaluate, text, waitFor, shot, click, key, type, pagesText, logs: (n) => T.logs.slice(-(n || 80)).join('\n') || '(nothing yet)', running: () => !!T.proc,
     update, undo, takeBack, updates, versions, sync, afterStart, started };
 }
 

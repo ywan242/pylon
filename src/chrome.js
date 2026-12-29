@@ -91,14 +91,14 @@ function fresh(b) {
   freshOnes.add(f);
   return f;
 }
-let behind = false; // a test copy's windows open behind what the user is doing
+let behind = false; // a test copy's browser opens without a window: asked to open hidden, it was on screen all the same
 const quiet = () => { behind = true; };
 // Opened by macOS, as from the Finder, not as a part of Pylon: what the browser does to itself (its
 // updates) would else be said of Pylon. With one open already, this only shows it the page, and ends.
 async function openFresh(b, url, away) { // url '': where it was
   if (b.gone) return;
   b.opened = Date.now();
-  const r = await run('/usr/bin/open', [...(behind || away ? ['-g'] : []), '-n', '-a', appPath(b), '--args', `--user-data-dir=${b.dir}`, '--use-mock-keychain', '--no-first-run', '--no-default-browser-check', ...(url ? ['--new-window', url] : ['--restore-last-session'])]);
+  const r = await run('/usr/bin/open', [...(behind || away ? ['-g'] : []), '-n', '-a', appPath(b), '--args', `--user-data-dir=${b.dir}`, '--use-mock-keychain', '--no-first-run', '--no-default-browser-check', ...(behind ? ['--headless=new'] : []), ...(url ? ['--new-window', url] : ['--restore-last-session'])]);
   if (!r.ok) throw new Error(`${b.name} didn’t open: ${r.err.trim().slice(0, 200)}`);
 }
 // The sign-in is over: its window closes, and its folder goes once it has.

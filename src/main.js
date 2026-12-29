@@ -4,6 +4,7 @@
 // a connection's page, tasks, SSH terminals, settings).
 const { app, BaseWindow, WebContentsView, Menu, ipcMain, globalShortcut, clipboard, shell, protocol, session, net, nativeTheme, nativeImage, safeStorage, systemPreferences, dialog, webContents } = require('electron');
 const path = require('path');
+const UNSEEN = require('./unseen'); // (before the others: they keep macOS's own menus and dialogs for themselves)
 // Opened from its download: it goes to Applications and opens there (src/place.js), and this one ends here, before it has touched anything.
 if (require('./place').settle(path.resolve(process.execPath, '..', '..', '..'))) { app.exit(0); return; }
 const fs = require('fs');
@@ -3716,7 +3717,7 @@ let EMAIL = null, emailNamed = '';
 const emailNames = () => (EMAIL ? JSON.stringify(EMAIL.view().others) : ''); // emailNamed: as Settings last heard them
 function makeMail() {
   CHROME.keepIn(path.join(app.getPath('userData'), 'Sign-in windows'));
-  if (TEST_COPY) CHROME.quiet();
+  if (UNSEEN.on) CHROME.quiet();
   const { makeEmail } = require('./email');
   // A test copy's own Google: pages on this Mac, and a browser that's only a file.
   let fake = null;
@@ -6274,7 +6275,8 @@ const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, by the agents on
                                              agents and tools, what failed in its tasks, crashes, its log; without a
                                              name, this one's. Long: > <file>, then search it. Its agents and tasks: pyl remote
   pyl pylon sync                             bring your copy up to date with the Pylon in use
-  pyl pylon test start [--fresh] [--agents 12] | restart | stop | pages | logs [--n 80]
+  pyl pylon test start [--fresh] [--agents 12] [--show] | restart | stop | pages | logs [--n 80]
+                                             the user doesn't see it; --show only for a test they take part in
   pyl pylon test shot <page> | window [--js "<js>"] [--width 1200 --height 820]
                                              a picture of a page, or of the whole window as it's seen
   pyl pylon test text <page>                 what the page says (quicker than a picture)
@@ -6372,8 +6374,8 @@ async function testCmd(im, rest, t) {
   // How many real agents may work in it at once (src/crowd.js); a restart keeps the number.
   const many = !/^(re)?start$/.test(what) ? -1 : rest.findIndex((x) => /^--agents(=|$)/.test(x)), agents = many < 0 ? undefined : rest[many].split('=')[1] || rest[many + 1] || '';
   if (agents !== undefined && !/^\d{1,3}$/.test(agents)) return { out: '--agents takes a number: pyl pylon test start --agents 12', code: 64 };
-  if (what === 'start') return ok(await im.start(rest.includes('--fresh'), agents));
-  if (what === 'restart') { im.stop(); return ok(await im.start(rest.includes('--fresh'), agents === undefined ? im.agents() : agents)); }
+  if (what === 'start') return ok(await im.start(rest.includes('--fresh'), agents, rest.includes('--show')));
+  if (what === 'restart') { im.stop(); return ok(await im.start(rest.includes('--fresh'), agents === undefined ? im.agents() : agents, rest.includes('--show') || im.shown())); }
   if (what === 'stop') return ok(await im.stopAll());
   if (what === 'pages') return ok(await im.pagesText());
   if (what === 'logs') { const i = rest.indexOf('--n'); return ok(im.logs(Number(i >= 0 && rest[i + 1]) || 80)); }
@@ -12547,8 +12549,9 @@ function windowIn(S) {
   const seat = S.seat;
   win = new BaseWindow({
     width: 1440, height: 900, minWidth: 960, minHeight: 600, title: 'Pylon',
-    backgroundColor: frameBg(), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 20 }, show: !seat,
+    backgroundColor: frameBg(), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 20 }, show: !seat && !UNSEEN.on,
   });
+  if (!seat && UNSEEN.on) win.show();
   // Pylon's own panel, cards and voice bar: one that crashes opens again, or it'd be gone until Pylon restarts.
   const whose = seat ? { query: { device: seat.id } } : {}; // (tells its copies from this Mac's own)
   const layer = (partition) => {
