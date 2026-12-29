@@ -32,6 +32,7 @@ const { createCrew } = require('./crew');
 const { CodexRunner, findCodex, codexAuth, codexThink, codexLook, forgetModels: forgetCodexModels, liveModel: codexLiveModel } = require('./codex');
 const { AntigravityRunner, findAgy, agyAuth } = require('./antigravity');
 const { SignIn } = require('./signin');
+const FAR = require('./signin-far'); // the same on a server, whose person is elsewhere
 const { Settings, SEARCH } = require('./settings');
 const { Vault, KINDS, fromForm, guess, hostOf, sameSite } = require('./vault');
 const { Cards, money, WORDS: CARD_WORDS, shows, moving, still, moved, otherTotal } = require('./cards');
@@ -208,6 +209,7 @@ function tellLater(t) {
 function pagesHere(channel, data) {
   if (!tabs) return;
   const seat = usedThere();
+  if (seat && seat.agent && ['login', 'status'].includes(channel)) data = FAR.veil(data);
   if (seat) seat.out('pages', { ch: channel, d: require('./link').pack(data) });
   for (const t of tabs.all()) if (t.isInternal() && !t.wc.isDestroyed() && !(seat && devices.home.asleep(t.wc))) {
     if ((channel === 'tasks' || channel === 'pyl') && isTask(t) && tabs.active !== t && !t.away) tellLater(t);
@@ -915,7 +917,8 @@ function ensureAssistant() {
    be closed until an AI is connected; closed after, it's Start. The page: Settings in its welcome
    mode (ui/pages/settings.js renderWelcome), so installing and signing in work as they do there. */
 let welcoming = false;
-const welcomeDue = () => !settings.get('welcomed') && !settings.get('assistantMade') && !conns.tasks.some((t) => t.kind === 'agent');
+// (On a server Assistant is there before it, for who has only a phone: Welcome goes on until someone has written to it.)
+const welcomeDue = () => !settings.get('welcomed') && (FAR.on || !settings.get('assistantMade')) && !conns.tasks.some((t) => t.kind === 'agent' && !(FAR.on && t.assistant && !(t.steps || []).length));
 const WELCOME_URL = 'browser://settings/?welcome=1';
 // By where it is or, not loaded yet (a tab brought back at start), where it's going.
 const welcomeTab = () => tabs.all().find((t) => !t.wc.isDestroyed() && /^browser:\/\/settings\/\?welcome=1/.test(t.wc.getURL() || t.wanted || ''));
@@ -3482,9 +3485,9 @@ async function agentStatus() {
   if (testAuth) for (const [id, f] of [['claude', c], ['codex', x], ['antigravity', g]]) if (testAuth[id] === 'missing') f.ok = false;
   return {
     agent: settings.get('agent'), models: settings.get('models'), efforts: settings.get('efforts'), options: await agentOptions(c, x),
-    claude: { found: c.ok, path: c.path, version: c.version, auth, link, signingIn: signIns.claude.busy ? { url: signIns.claude.url } : null, command: addCommand(url, conf.token) },
-    codex: { found: x.ok, path: x.path, version: x.version, auth: xauth, added: !!codexOther.added, signingIn: signIns.codex.busy ? { url: signIns.codex.url } : null },
-    antigravity: { found: g.ok, path: g.path, version: g.version, auth: { signedIn: gauth.signedIn, method: gauth.method }, signingIn: signIns.antigravity.busy ? { url: signIns.antigravity.url } : null, app: fs.existsSync('/Applications/Antigravity.app') },
+    claude: { found: c.ok, path: c.path, version: c.version, auth, link, signingIn: signIns.claude.now(), said: signIns.claude.said || '', command: addCommand(url, conf.token) },
+    codex: { found: x.ok, path: x.path, version: x.version, auth: xauth, added: !!codexOther.added, signingIn: signIns.codex.now(), said: signIns.codex.said || '' },
+    antigravity: { found: g.ok, path: g.path, version: g.version, auth: { signedIn: gauth.signedIn, method: gauth.method }, signingIn: signIns.antigravity.now(), no: FAR.on ? 'Not on a server yet' : '', app: fs.existsSync('/Applications/Antigravity.app') },
     others: others.filter((a) => a.id !== 'codex'),
     bridge: bridgePath(), url, port: mcp.port, movedPort: mcp.port !== conf.port,
     httpSetup: `URL: ${url}\nHeader: Authorization: Bearer ${conf.token}`,
@@ -3497,8 +3500,9 @@ async function agentStatus() {
 // line finishes it by itself (its page sends the user back to it on this Mac).
 function onSignInOpen(id, url) {
   signInTabs[id] = { url };
-  shell.openExternal(url).catch(() => {});
-  sendPages('login', { id, state: 'waiting', url });
+  const now = signIns[id].now();
+  if (!now.type && !now.quiet) shell.openExternal(url).catch(() => {}); // (a code to type there is read first, and a phone opens it itself: a button there does)
+  sendPages('login', Object.assign({ id, state: 'waiting', url }, now));
 }
 function onSignInDone(id, r) {
   delete signInTabs[id];
@@ -6927,7 +6931,26 @@ async function phoneSound(id, a) {
   const { data, type } = await soundFor.get(k);
   return { size: data.length, type, d: data.subarray(a.from, a.from + 600 * 1024).toString('base64') };
 }
+// Signing in to an AI from a phone, on a server (signin-far.js): the owner's phones only, never a guest.
+const aiWaits = () => (FAR.on ? [...aiTrouble].filter(([id, t]) => FAR.NAMES[id] && ['signedout', 'missing'].includes(t.kind)) : []);
+// Its page's address is there before anyone presses: installed if it's missing, and begun, as soon as the card shows.
+const aiReadying = new Set();
+function aiReady(id) {
+  const s = signIns[id];
+  if (s.busy || aiReadying.has(id) || Date.now() < s.notBefore) return;
+  aiReadying.add(id);
+  outside(() => pageCommand(null, 'ai-connect', { id, quiet: true })).then((r) => { if (r.signedIn) aiLook(id); else if (!r.ok) s.failed(r.message); }, (e) => s.failed(e.message)).finally(() => { aiReadying.delete(id); devices.phones.tell(); });
+}
+const phoneAi = {
+  // Rows for the list, one for each AI someone waits for.
+  needs: () => aiWaits().map(([id, t]) => { const l = [...t.tasks.keys()].map((x) => conns.task(x)).filter((x) => x && !x.hidden && !x.archived && phoneMay(x.id)); return l.length ? FAR.needOf(id, l.map(taskName), l[0].id, t.since) : null; }).filter(Boolean),
+  // The card of a conversation that waits for its AI; null: it doesn't.
+  card: (task) => { const t = phoneMay(task), id = t && !t.there && aiKey(t); if (!id || !aiWaits().some(([k]) => k === id)) return null; aiReady(id); return signIns[id].card(); },
+  opened: (id) => { if (FAR.on && FAR.NAMES[id]) signIns[id].open(); return true; },
+  code: (id, code) => FAR.on && !!FAR.NAMES[id] && signIns[id].code(code),
+};
 const forPhones = () => ({
+  ai: phoneAi,
   name: () => devices.name(), spaces: () => workspaces.list().map((w) => ({ id: w.id, name: w.name })),
   rows: () => taskList().map((r) => Object.assign(r, { name: r.title, task: phoneTask(r.id) }, r.status !== 'needs' && runAsk(r.id) ? { status: 'needs', waiting: 'command' } : {})).filter((r) => r.task), task: phoneTask, steps: stepsNow,
   run: { start: (id, cmd) => runInTaskTerm(phoneMay(id), cmd, true), stop: runStop, answer: runAnswer, out: runOut },
@@ -11198,14 +11221,14 @@ async function pageCommand(t, cmd, arg) {
       return true;
     }
     // Settings
-    case 'settings-get': return { settings: settings.all, search: Object.entries(SEARCH).map(([id, s]) => ({ id, name: s.name })), kinds: KINDS };
+    case 'settings-get': return { server: FAR.on, settings: settings.all, search: Object.entries(SEARCH).map(([id, s]) => ({ id, name: s.name })), kinds: KINDS };
     case 'settings-set': { if (['pylonProject', 'email', 'emailWas', 'emailHad', 'emailConn', 'emailHalf'].includes(String(a.key).split('.')[0])) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'emailMail') { EMAIL.mail(); pushState(); } if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
-    case 'status': return agentStatus();
+    case 'status': { const st = await agentStatus(); return (usedThere() || {}).agent ? FAR.veil(st) : st; }
     case 'login-start': { const s = signIns[a]; if (!s) throw new Error('No agent ' + a); return s.start(); }
     // Connect: one button for an AI that isn't on this Mac yet. Installs it (setup.js, no password
     // needed), then opens its sign-in, unless it's signed in already.
     case 'ai-connect': {
-      const id = String(a), find = { claude: findClaude, codex: findCodex, antigravity: findAgy }[id];
+      const quiet = !!a.quiet, id = String(a.id || a), find = { claude: findClaude, codex: findCodex, antigravity: findAgy }[id];
       if (!find || !signIns[id]) throw new Error('No agent ' + a);
       if (!(await find(true)).ok) {
         const r = await setup.install(id);
@@ -11225,11 +11248,11 @@ async function pageCommand(t, cmd, arg) {
       const st = await agentStatus();
       sendPages('status', st); checkSetup();
       if (st[id].auth.signedIn) return { ok: true, signedIn: true };
-      return signIns[id].start();
+      return signIns[id].start(quiet);
     }
     case 'login-code': if (signIns[a.id]) signIns[a.id].code(a.code); return true;
     case 'login-cancel': if (signIns[a]) signIns[a].cancel(); return true;
-    case 'login-tab': { const at = signInTabs[a]; if (at && at.url) shell.openExternal(at.url).catch(() => {}); return true; }
+    case 'login-tab': { const at = signInTabs[a]; if (at && at.url) { const { type } = signIns[a].now() || {}; if (type) clipboard.writeText(type); shell.openExternal(at.url).catch(() => {}); } return true; }
     case 'connect-add': { const url = `http://127.0.0.1:${mcp.port}/mcp`; const r = await addToClaude(url, conf.token); return Object.assign(r, { status: await agentStatus() }); }
     case 'agent-add': case 'agent-remove': {
       const c = await findClaude();
@@ -12402,14 +12425,14 @@ async function uiAsked(P, ch, e, cmd, arg) {
   const m = OP.may(cmd, arg, (c, a) => uiHere(P, c, a));
   P.from = cmd;
   if (m.skip) return true;
-  if (m.ok) return askedHere(ch, e, cmd, arg, true);
+  if (m.ok) return FAR.veil(await askedHere(ch, e, cmd, arg, true));
   // (What a page asks by itself, with nothing pressed, is only refused: no card for the user.)
   const press = P.press && Date.now() - P.press.at < 4000 ? P.press : null;
   trace('ui ' + P.task, m.no ? 'refused' : 'asks', cmd);
   if (m.no) { if (press) P.no = m.no; throw new Error('Not for an agent.'); }
   if (!press) throw new Error('Not for an agent.');
   if (!await uiYes(P, press, cmd, arg) || uiPlaces.get(P.task) !== P) throw new Error('Not without the user’s yes.');
-  return askedHere(ch, e, cmd, arg, true);
+  return FAR.veil(await askedHere(ch, e, cmd, arg, true));
 }
 // What a page asks for, for the card: whose it is, and the words in it that the page's fields didn't show.
 function uiSays(arg, said) {
@@ -12871,7 +12894,7 @@ async function start() {
   for (const w of workspaces.list()) bundle(w.id);
   useWs(wsNow());
   if (welcomeDue()) welcoming = true;
-  else try { ensureAssistant(); } catch (e) { console.error('Assistant:', e); }
+  if (!welcoming || FAR.on) try { ensureAssistant(); } catch (e) { console.error('Assistant:', e); }
   // A website signing out can set off hooks in any workspace that has it.
   conns.on('state', (c, was) => { if (c.kind === 'web' && was === 'ok' && c.state === 'needs') for (const B of WS.values()) B.hooks.event(c.id, 'signed_out', { name: c.name, note: c.stateNote || '' }); });
   // Connections' watches (src/watch.js): what's new on them, as events for agents' hooks.
@@ -12943,13 +12966,15 @@ async function start() {
   writeJson('connect.json', conf);
   writeJson('tools.json', { version: VERSION, instructions: INSTRUCTIONS, tools: tools.list });
   const openScript = path.join(app.getAppPath(), 'bin', 'pylon-open');
-  signIns.claude = new SignIn({ id: 'claude', name: 'Claude Code', args: ['auth', 'login'], find: findClaude, openScript });
-  signIns.codex = new SignIn({ id: 'codex', name: 'Codex', args: ['login'], find: findCodex, openScript });
+  const signIn = (o) => (FAR.on ? new FAR.FarSignIn(Object.assign(o, { file: file(`signing-in-${o.id}.json`) })) : new SignIn(Object.assign(o, { openScript })));
+  signIns.claude = signIn({ id: 'claude', name: 'Claude Code', args: ['auth', 'login'], find: findClaude });
+  signIns.codex = signIn({ id: 'codex', name: 'Codex', args: ['login'], find: findCodex });
   signIns.antigravity = new SignIn({ id: 'antigravity', name: 'Antigravity', args: ['login'], find: findAgy, openScript });
   for (const [id, s] of Object.entries(signIns)) {
     s.on('open', (url) => onSignInOpen(id, url));
-    s.on('note', (n) => sendPages('login', { id, state: 'waiting', url: s.url, note: n }));
-    s.on('done', (r) => onSignInDone(id, r));
+    s.on('note', (n) => sendPages('login', Object.assign({ id, state: 'waiting', url: s.url }, s.now(), { note: n })));
+    s.on('done', (r) => { onSignInDone(id, r); if (FAR.on && r.ok) aiLook(id); });
+    if (FAR.on) for (const e of ['open', 'note', 'done', 'again']) s.on(e, () => { if (devices) devices.phones.tell(); });
   }
 
   ipcMain.handle('app', (e, op, arg) => asked('app', e, op, arg));
@@ -13057,7 +13082,7 @@ app.on('before-quit', (e) => {
     if ((conns.task(id) || {}).run) conns.updateTask(id, { run: '' }); // (cut off, as the next start finds it)
   }
   if (conns) try { conns.closeTasks(); } catch (e) { console.error('Saving tasks:', e.message); }
-  for (const s of Object.values(signIns)) s.cancel();
+  for (const s of Object.values(signIns)) s.quit();
   if (guests) guests.quit();
   if (visits) visits.quit();
   if (PRODUCTS) PRODUCTS.stopAll();

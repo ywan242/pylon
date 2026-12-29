@@ -50,8 +50,20 @@ function renderAppearance() {
 }
 
 /* ---------- Coding agents ---------- */
+// On a server (src/signin-far.js): the page is on this device, so a code goes from it to here, or from here to it.
+function farBlock(id, w, note) {
+  if (!w.url) return `<div class="sub">${state('warn', 'Opening sign-in…')}</div>`;
+  if (w.way === 'type') return `<div class="sub"><div>${state('warn', `Type this code on ${AI_NAME[id]}’s page`)}</div>
+<div class="codebox"><code>${esc(w.type)}</code>${btn('Copy code and open the page', 'login-tab', { id }, 'primary small')}${btn('Cancel', 'login-cancel', { id }, 'small quiet')}</div>
+<p class="note">The code works for 15 minutes. If the page refuses it, turn on device code login in ChatGPT’s security settings.</p></div>`;
+  return `<div class="sub"><div>${state('warn', `Sign in on ${AI_NAME[id]}’s page. Then paste the code it shows here.`)}</div>
+<div class="codebox"><input class="ui-field" id="code-${id}" aria-label="Code" placeholder="Code" autocomplete="off" spellcheck="false">${btn('Continue', 'login-code', { id }, 'primary small')}</div>
+${note ? `<div class="msg bad">${esc(note)}</div>` : ''}
+<div class="codebox">${btn('Open the page again', 'login-tab', { id }, 'small')}${btn('Cancel', 'login-cancel', { id }, 'small quiet')}</div></div>`;
+}
 function signInBlock(id, a) {
-  const L = S.login[id];
+  const L = S.login[id], far = L && L.state === 'waiting' && L.way ? L : a.signingIn && a.signingIn.way ? a.signingIn : null;
+  if (far && !(L && ['failed', 'done-ok'].includes(L.state))) return farBlock(id, far, far.note);
   if (L && L.state === 'starting') return `<div class="sub">${state('warn', 'Opening sign-in…')}</div>`;
   if (a.signingIn || (L && L.state === 'waiting')) {
     return `<div class="sub"><div>${state('warn', 'Finish signing in in your browser')}</div>
@@ -61,6 +73,7 @@ ${L && L.note ? `<div class="msg bad">${esc(L.note)}</div>` : ''}
   }
   if (L && L.state === 'failed') return `<div class="sub"><div class="msg bad">${esc(L.message)}</div></div>`;
   if (L && L.state === 'done-ok') return `<div class="sub"><div class="msg ok">Signed in.</div></div>`;
+  if (!L && a.said && !(a.auth && a.auth.signedIn)) return `<div class="sub"><div class="msg bad">${esc(a.said)}</div></div>`; // (cut off by a restart)
   return '';
 }
 
@@ -108,6 +121,7 @@ function aiState(id) {
   const a = (S.status || {})[id];
   const inst = (S.setup || []).find((t) => t.id === id) || {};
   if (!a) return { words: '…' };
+  if (a.no) return { words: a.no };
   if (!a.found && (inst.state === 'installing' || inst.state === 'waiting')) return { words: 'Installing…' };
   if (!a.found) return { words: 'Not installed', act: btn('Connect', 'connect', { id }, 'small'), need: 'install', failed: inst.state === 'failed' ? inst.message : '' };
   if (!a.auth.signedIn) return { words: 'Not signed in', act: btn('Sign in', 'login', { id }, 'small'), need: 'signin' };
@@ -167,10 +181,10 @@ function welcomeRow(id) {
 function renderWelcome() {
   if (!S.s) return;
   const st = S.status, ready = !!st && ['claude', 'codex', 'antigravity'].some((id) => aiState(id).ok);
-  $('welcome').innerHTML = `<div class="ob">${S.icon ? `<span class="ic">${S.icon}</span>` : '<span class="ic"></span>'}<h1>Welcome to Pylon</h1><p class="lead">Agents that work on this Mac for you.</p>`
+  $('welcome').innerHTML = `<div class="ob">${S.icon ? `<span class="ic">${S.icon}</span>` : '<span class="ic"></span>'}<h1>Welcome to Pylon</h1><p class="lead">Agents that work ${S.server ? 'on your server' : 'on this Mac for you'}.</p>`
     + head('Connect your AI') + `<div class="group">${st ? welcomeRow('claude') + welcomeRow('codex') + welcomeRow('antigravity') : '<div class="empty">Checking…</div>'}</div>`
     + head('Email') + `<div class="group">${emailRow()}</div>` + note((S.email && S.email.me ? '' : 'Optional. ') + AGENTS_DO)
-    + head('This Mac') + '<div class="group">' + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + '</div>'
+    + (S.server ? '' : head('This Mac') + '<div class="group">' + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + '</div>')
     + `<div class="go">${ready ? btn('Start', 'welcome-start', {}, 'primary') : ''}</div></div>`;
 }
 
@@ -579,7 +593,7 @@ document.addEventListener('click', async (e) => {
       try {
         const r = await call('login-start', d.id);
         if (!r.ok) S.login[d.id] = { state: 'failed', message: r.message };
-        else if (S.login[d.id].state === 'starting') S.login[d.id] = { state: 'waiting' };
+        else if (S.login[d.id].state === 'starting') S.login[d.id] = { state: 'waiting', way: r.way, url: r.url, type: r.type };
       } catch (err) { S.login[d.id] = { state: 'failed', message: String(err.message || err) }; }
       renderAgents();
       break;
@@ -589,7 +603,7 @@ document.addEventListener('click', async (e) => {
       try {
         const r = await call('ai-connect', d.id);
         if (!r.ok) S.login[d.id] = { state: 'failed', message: r.message || 'It didn’t install.' };
-        else if (!r.signedIn && !r.installing && (!S.login[d.id] || S.login[d.id].state === 'starting')) S.login[d.id] = { state: 'waiting' };
+        else if (!r.signedIn && !r.installing && (!S.login[d.id] || S.login[d.id].state === 'starting')) S.login[d.id] = { state: 'waiting', way: r.way, url: r.url, type: r.type };
       } catch (err) { S.login[d.id] = { state: 'failed', message: String(err.message || err) }; }
       await loadStatus();
       break;
@@ -788,7 +802,7 @@ api.on('pyl', (st) => { if (st && typeof st.pylOnPath === 'boolean' && S.cli && 
 let memosTimer = null;
 api.on('focus', (f) => { if (f && f.section) goTo(f.section); });
 api.on('login', (m) => {
-  if (m.state === 'waiting') S.login[m.id] = { state: 'waiting', url: m.url, note: m.note || '' };
+  if (m.state === 'waiting') S.login[m.id] = { state: 'waiting', url: m.url, note: m.note || '', way: m.way, type: m.type };
   else if (m.state === 'done') S.login[m.id] = m.ok ? { state: 'done-ok' } : m.cancelled ? null : { state: 'failed', message: m.message };
   renderAgents();
   if (m.state === 'done' && m.ok) setTimeout(() => { if (S.login[m.id] && S.login[m.id].state === 'done-ok') { S.login[m.id] = null; renderAgents(); } }, 8000);
@@ -797,7 +811,7 @@ api.on('login', (m) => {
 $('devFold').addEventListener('toggle', () => { $('devNote').hidden = $('devFold').open; });
 (async () => {
   const g = await call('settings-get');
-  S.s = g.settings; S.search = g.search; S.kinds = g.kinds;
+  S.s = g.settings; S.search = g.search; S.kinds = g.kinds; S.server = g.server;
   prefs(await call('prefs'));
   renderAll(); loadEmail();
   S.about = await call('about'); renderAbout();
