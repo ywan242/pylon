@@ -133,7 +133,7 @@ class AntigravityRunner extends Base {
     if (this.halted()) return;
     const proc = spawn(cmd, argv, { cwd: this.cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     this.began(proc);
-    const S = { quietMs: o.quietMs, buf: '', err: '', answered: false, failed: false, texts: new Map(), tools: new Map(), finished: false, quiet: null };
+    const S = { quietMs: o.quietMs, buf: '', err: '', answered: false, failed: false, texts: new Map(), tools: new Map(), on: new Set(), finished: false, quiet: null };
     this.S = S;
     // agy can stay running after its answer is complete (its print mode doesn't notice the turn
     // ended): when the answer is in and no tool is running, a few quiet seconds end the turn.
@@ -180,6 +180,9 @@ class AntigravityRunner extends Base {
     if (ev.event === 'step_update' && ev.step_update) {
       const u = ev.step_update;
       const key = `${u.conversation_id || ''}:${u.step_index}`;
+      // It goes on (see claude.js): a new step or words, with no step still open.
+      if ((u.step_type === 'agent_response' ? !S.texts.has(key) : u.step_type === 'tool' && u.state !== 'DONE' && !S.on.has(key)) && !S.on.size) this.emit('item', { kind: 'goes' });
+      if (u.step_type === 'tool') { if (u.state === 'DONE') S.on.delete(key); else S.on.add(key); }
       if (u.step_type === 'agent_response') {
         S.texts.set(key, (S.texts.get(key) || '') + String(u.text_delta || ''));
         if (u.state === 'DONE') {

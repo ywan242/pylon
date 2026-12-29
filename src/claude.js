@@ -154,7 +154,10 @@ function addCommand(url, token) {
   return `claude mcp add --scope user --transport http browser ${url} --header "Authorization: Bearer ${token}"`;
 }
 
-// One conversation at a time. Follow-ups resume the same Claude Code session.
+// One conversation at a time. Its items for the task (main.js, wireTask) say when messages handed over
+// mid-turn were read: 'got' (what it was told arrived), 'goes' (the agent itself begins to think again,
+// with all that had come by then). A step isn't that: it may be of a reply begun before.
+// Follow-ups resume the same Claude Code session.
 // Tools for the agent's own plan: drawn as the task's plan, not as steps.
 const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch']);
 
@@ -179,7 +182,7 @@ class Runner extends Base {
     fs.mkdirSync(this.cwd, { recursive: true });
     const config = { mcpServers: { browser: { type: 'http', url: this.mcpUrl, headers: { Authorization: `Bearer ${this.token}` } } } };
     const args = this.pyl
-      ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+      ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
         '--allowedTools', ...(this.pyl.allow || ['Bash(pyl:*)', 'Bash(pyl *)', 'Read']), ...(this.pyl.deny && this.pyl.deny.length ? ['--disallowedTools', ...this.pyl.deny] : []),
         // default, not dontAsk: that one refuses what Claude Code would ask about without looking at Pylon's hook
         // (PermissionRequest, main.js), so zsh it can't take apart never ran. Anything else it would ask is refused in
@@ -288,7 +291,7 @@ class Runner extends Base {
   write(text) { this.proc.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null }) + '\n'); }
   // Its turn is over and it only waits for commands or subagents of its own: a message goes straight in, and they go on.
   get hears() { return !!(this.pyl && this.proc && this.ended && this.bg.length && !this.stopped && this.proc.stdin.writable); }
-  tell(text) { this.ended = null; this.write(text); }
+  tell(text) { this.ended = null; this.told = text; this.write(text); }
   // A message came while a command runs: Claude Code moves what its turn waits for to the background
   // (as Ctrl+B does there), so the agent reads the message now. The command goes on, and it hears
   // when it ends. Only one Claude Code says has started (a few seconds in): asked sooner, it does nothing.
@@ -300,11 +303,13 @@ class Runner extends Base {
 
   onEvent(ev) {
     if (ev.session_id) this.sessionId = ev.session_id;
-    if (ev.type === 'stream_event' && ev.event) { if (ev.event.type === 'message_start' && !ev.parent_tool_use_id) this.ended = null; this.onStream(ev.event, ev.parent_tool_use_id || ''); return; }
+    if (ev.type === 'stream_event' && ev.event) { if (ev.event.type === 'message_start' && !ev.parent_tool_use_id) { this.ended = null; this.emit('item', { kind: 'goes' }); } this.onStream(ev.event, ev.parent_tool_use_id || ''); return; }
     if (ev.type === 'system' && ev.subtype === 'init') {
       const b = (ev.mcp_servers || []).find((s) => s.name === 'browser');
       if (b && b.status !== 'connected') this.emit('item', { kind: 'note', tone: 'error', text: `Claude Code can’t reach Pylon’s tools (${b.status}).` });
       this.emit('item', { kind: 'session', id: ev.session_id, model: ev.model });
+    } else if (ev.type === 'system' && ev.subtype === 'compact_boundary') {
+      if (!ev.parent_tool_use_id) this.emit('item', { kind: 'compact' }); // its conversation was shortened, by itself or with /compact
     } else if (ev.type === 'assistant' && ev.message) {
       if (!ev.parent_tool_use_id) this.ended = null; // it goes on
       if (ev.message.model === '<synthetic>') return; // the CLI's own error stand-in; the result explains it
@@ -315,6 +320,8 @@ class Runner extends Base {
         else if (c.type === 'tool_use' && PLAN_TOOLS.has(c.name)) { if (!parent) this.planOp(c); }
         else if (c.type === 'tool_use') { if (/^(TaskStop|KillShell|KillBash)$/.test(c.name)) this.tookBack = Date.now(); if (!parent && /^(Bash|Task|Agent)$/.test(c.name)) this.fg.set(c.id, false); if (c.name === 'Bash' && c.input) this.cmds.set(c.id, { cmd: String(c.input.command || ''), desc: String(c.input.description || '').slice(0, 140) }); this.emit('item', { kind: 'tool', id: c.id, parent, name: String(c.name).replace(/^mcp__browser__/, ''), input: c.input || {}, command: c.name === 'Bash' && c.input ? String(c.input.command || '') : '' }); }
       }
+    } else if (ev.type === 'user' && ev.isReplay && this.told && ev.message && ev.message.content === this.told) {
+      this.told = ''; this.emit('item', { kind: 'got' });
     } else if (ev.type === 'user' && ev.message && Array.isArray(ev.message.content)) {
       for (const c of ev.message.content) {
         if (c.type !== 'tool_result') continue;

@@ -22,7 +22,7 @@ const { startMcp, INSTRUCTIONS, VERSION } = require('./mcp');
 const agents = require('./agents');
 const SV = require('./services');
 const AS = require('./assistant');
-const { askers } = require('./jobs');
+const JOBS = require('./jobs'), { askers } = JOBS;
 const { countdown } = require('./countdown');
 const { ran } = require('./ran');
 const { Runner, findClaude, nameTask, think, look: claudeLook, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv } = require('./claude');
@@ -4817,31 +4817,95 @@ function taskSystem(task) {
 // instructions after an update, a memory's lines, its team. What it was told is kept beside its
 // steps (agents/<id>.sys.txt in Pylon's data folder); a new conversation starts from the new ones.
 const sysUnits = (x) => String(x || '').split(/\n+|(?<=[.!?])\s+(?=[A-Z`(\[“"*-])/).map((u) => u.trim()).filter((u) => u.length > 1);
-const sysFile = (t) => path.join(conns.stepsDir, t.id + '.sys.txt');
-function sysSeen(t) {
-  if (t.kind !== 'agent' || !t.session) return;
-  try { fs.mkdirSync(conns.stepsDir, { recursive: true }); fs.writeFileSync(sysFile(t), taskSystem(t), { mode: 0o600 }); } catch (e) { console.error('Instructions of', t.id, e.message); }
+// Shortened (compact_boundary), a conversation has lost what it was told on the way: that's told again, all since it
+// began (agents/<id>.sys0.txt), with its next step. One from before Pylon kept that gets them whole.
+const sysFile = (t, began) => path.join(conns.stepsDir, t.id + (began ? '.sys0.txt' : '.sys.txt'));
+const sysRead = (t, began) => { try { return fs.readFileSync(sysFile(t, began), 'utf8'); } catch (e) { return null; } };
+const sysWrite = (t, text, began) => { try { fs.mkdirSync(conns.stepsDir, { recursive: true }); fs.writeFileSync(sysFile(t, began), text, { mode: 0o600 }); } catch (e) { console.error('Instructions of', t.id, e.message); } };
+const sysBegin = (t, text) => { if (t.kind === 'agent') { sysWrite(t, text, true); sysWrite(t, text); } };
+const sysGiven = new Map(); // task id → { text: its instructions as it's being told them, n, at, got, say, from, to: which part of what's said }: told once it goes on
+const sysLost = new Set(); // shortened in this turn, and not told again yet
+const sysOwn = new Map(); // task id → { mem: its own memory's lines when it was last told, said: what it wrote to a memory or read in one since, of: those steps }
+const ownUnits = (t) => new Set(sysUnits(memRead(agentMemPath(t))));
+const sysFrom = (t) => { let mem = new Set(); try { mem = ownUnits(t); } catch (e) { /* none yet */ } sysOwn.set(t.id, { mem, said: '', of: new Set() }); };
+// What it does with a memory in this turn: what it writes there and reads there, it knows.
+function sysStep(id, it) {
+  const o = sysOwn.get(id);
+  if (!o || it.parent) return;
+  const strings = (x) => (typeof x === 'string' ? [x] : x && typeof x === 'object' ? Object.values(x).flatMap(strings) : []);
+  let add = '';
+  if (it.kind === 'tool') { const l = strings(it.input).concat(it.command || ''); if (l.some((x) => /Memory\.md/.test(x))) { o.of.add(it.id); add = l.join('\n'); } }
+  else if (o.of.has(it.id)) add = String(it.text || '');
+  if (add) o.said = (o.said + '\n' + add).slice(-400000);
 }
-function sysChanges(task, r, first) {
+// Its turn is over: what it changed in a memory itself, or read there, isn't told it as a change. What others saved
+// there meanwhile, and what else changed (its team), is: with its next turn.
+function sysSeen(t) {
+  const was = t.kind === 'agent' && t.session ? sysRead(t) : null, o = sysOwn.get(t.id);
+  sysGiven.delete(t.id);
+  if (was === null || !o) return;
+  const now = taskSystem(t);
+  if (was === now) return;
+  let mine = new Set(); try { mine = ownUnits(t); } catch (e) { /* none */ }
+  const old = sysUnits(was), had = new Set(old), fresh = new Set(sysUnits(now));
+  const added = [...fresh].filter((u) => !had.has(u) && ((mine.has(u) && !o.mem.has(u)) || o.said.includes(u)));
+  const kept = old.filter((u) => fresh.has(u) || !((o.mem.has(u) && !mine.has(u)) || o.said.includes(u)));
+  if (added.length || kept.length < old.length) sysWrite(t, kept.concat(added).join('\n'));
+}
+// Claude Code shortened its conversation.
+function sysShort(id) {
+  const t = conns.task(id);
+  if (!t || t.kind !== 'agent') return;
+  trace('shortened ' + id, 'what changed in its instructions since it began is told again');
+  sysGiven.delete(id); sysLost.add(id); sysFrom(t);
+  sysWrite(t, sysRead(t, true) || '');
+}
+// It goes on: what it was told with this, it knows.
+function sysTold(id) {
+  const g = sysGiven.get(id), t = g && g.got && conns.task(id);
+  if (!t) return;
+  if (g.say && g.to < g.say.length) { Object.assign(g, { from: g.to, at: 0, got: false }); return; } // (the rest: with its next step)
+  sysGiven.delete(id); sysLost.delete(id);
+  sysWrite(t, g.text);
+}
+function sysChanges(task, r, first, text) {
   const t = conns.task(task.id) || task;
   const now = taskSystem(t);
   if (r.pyl) r.pyl.system = now; // a new conversation begins with them as they are
   if (t.kind !== 'agent') return '';
-  const f = sysFile(t);
-  let was = null;
-  try { was = fs.readFileSync(f, 'utf8'); } catch (e) { /* none yet */ }
-  const write = () => { try { fs.mkdirSync(conns.stepsDir, { recursive: true }); fs.writeFileSync(f, now, { mode: 0o600 }); } catch (e) { console.error('Instructions of', t.id, e.message); } };
+  sysGiven.delete(t.id); sysFrom(t);
   // A new conversation (the first turn, a hand-over, or one never kept): it gets them whole.
-  if (first || !t.session || t.handoff || was === null) { if (was !== now) write(); return ''; }
+  if (first || !t.session || t.handoff) { sysLost.delete(t.id); sysBegin(t, now); return ''; }
+  if (/^\/[\w:-]+(\s|$)/.test(text)) return ''; // (/compact and the like go as they are; the next turn tells it)
+  const was = sysRead(t);
+  if (was === null) { sysWrite(t, now); return ''; }
+  const say = sysSay(t, was, now);
+  if (say) sysGiven.set(t.id, { text: now, got: true }); else if (was !== now) sysWrite(t, now);
+  return say;
+}
+// Told again in the middle of a turn, with what its next steps bring: a long one in parts (HOOK_MAX). A turn that ends
+// before the last of them leaves it all for the next one's message.
+function sysAgain(id, n, room) {
+  const t = sysLost.has(id) && conns.task(id);
+  let g = sysGiven.get(id);
+  if (!t || room < 2000 || (g && (g.got || Date.now() - g.at < HOOK_MS))) return '';
+  if (!g) {
+    const now = taskSystem(t), say = sysSay(t, sysRead(t) || '', now);
+    if (!say) { sysLost.delete(id); return ''; }
+    sysGiven.set(id, g = { text: now, say, from: 0 });
+  }
+  Object.assign(g, { n, at: Date.now(), got: false, to: partOf(g.say, g.from, room - 100) });
+  return (g.from ? '[Pylon: your instructions go on:]\n' : '') + g.say.slice(g.from, g.to) + (g.to < g.say.length ? GOES_ON + '\n\n' : '');
+}
+function sysSay(t, was, now) {
   if (was === now) return '';
-  write();
   const old = new Set(sysUnits(was)), fresh = new Set(sysUnits(now));
   // A line of a long memory that's only no longer shown (MEM.given) still holds.
   const kept = new Set(); for (const p of [memPath(wsOfTask(t)), agentMemPath(t)]) try { for (const u of sysUnits(memRead(p))) kept.add(u); } catch (e) { /* none */ }
   const added = [...fresh].filter((u) => !old.has(u)), gone = [...old].filter((u) => !fresh.has(u) && !kept.has(u));
   if (!added.length && !gone.length) return '';
   const head = '[Pylon: your instructions changed since this conversation began (Pylon was updated, or a memory or your team changed). From now on they hold, over what you were told before.]';
-  if (added.join('').length > 20000) return `${head}\nThey are now, in full:\n${now}\n\n`;
+  if (!was || added.join('').length > 20000) return `${head}\nThey are now, in full:\n${now}\n\n`;
   return [head, added.length ? 'New or changed:\n' + added.map((u) => '- ' + u).join('\n') : '', gone.length ? 'No longer holds:\n' + gone.slice(0, 80).map((u) => '- ' + u.slice(0, 400)).join('\n') : ''].filter(Boolean).join('\n') + '\n\n';
 }
 // An agent with a team gives the first request to it, and then does the follow-ups itself: what it was
@@ -5549,11 +5613,13 @@ function shareView(p) {
 }
 // After a change: what someone doesn't have any more stops at once, and what they had waiting there goes. The conversation stays.
 function shareTo(p, s) {
+  const were = new Set(SHARE.guestsOf(p).map((g) => g.id));
   const had = new Map(onProject(p).map((t) => [t.id, SHARE.guestsOf(p).filter((g) => guestOn(t, g)).map((g) => g.id)]));
   projects().share(p.id, s);
   // Lost to whom: the agent was theirs and isn't now, or they're no guest at all (also a job of theirs another agent was handed).
-  for (const t of onProject(p)) {
-    const lost = (w) => !!w && (!SHARE.guestOf(p, w.id) || ((had.get(t.id) || []).includes(w.id) && !guestOn(t, w)));
+  const on = onProject(p), away = conns.tasks.filter((t) => !on.includes(t) && !t.there && [t.turnOf].concat((t.queue || []).map(personOf)).some((w) => w && were.has(w.id)));
+  for (const t of on.concat(away)) {
+    const lost = (w) => !!w && (on.includes(t) || were.has(w.id)) && (!SHARE.guestOf(p, w.id) || ((had.get(t.id) || []).includes(w.id) && !guestOn(t, w)));
     const queue = (t.queue || []).filter((m) => !lost(personOf(m)));
     if (queue.length !== (t.queue || []).length) conns.updateTask(t.id, { queue });
     if (!lost(t.turnOf) || !isBusy(t)) continue;
@@ -5593,7 +5659,7 @@ function makeGuests() {
     talk: (d, a) => { const t = conns.task(a.id), l = asks.line(a.id), g = waitsFor(t), q = l.find((x) => (!x.left || atRest(t)) && sameOne(guestsAsk(t, x), d) && x.type === 'question'); return { t, q: q || null, waits: q ? '' : g ? SHARE.short(projectOf(t), g) : t.status === 'needs' ? SHARE.first(hostName()) : '' }; },
     say: (d, a, text, files) => { const t = conns.task(a.id), who = whoIs(d), at = attachMove(t, files); replyTask(t, text, at, { who, full: forGuest(who, text, at) }); },
     answer: (d, a, x) => { const q = asks.one(a.id, x.q); return !!q && sameOne(guestsAsk(conns.task(a.id), q), d) && answerTask(Object.assign({ id: a.id }, x, { q: q.id }), '', whoIs(d)); },
-    stop: (d, a) => { const t = conns.task(a.id); return mayStop(t, d) && stopTask(a.id); },
+    stop: (d, a) => { const t = conns.task(a.id); return mayStop(t, d) && stopTask(a.id, whoIs(d).name); },
     now: (d, a, qid) => { const t = conns.task(a.id), m = (t.queue || []).find((x) => x.id === qid); return !!m && sameOne(m.who, d) && (!isBusy(t) || mayStop(t, d)) && sendNow(a.id, qid); },
     save: (name, type, data) => attachPut({ name, type, data }),
     shown: (d, a, name, from) => { const t = conns.task(a.id), at = shownFiles(t).some((f) => f.name === name) ? taskFilePath(t.id, name) : ''; if (!at) throw new Error('That isn’t there any more.'); return phoneOpen({ file: at, root: pylon.taskDir(t.id) }, (fd, size) => phonePiece(fd, size, from)); },
@@ -6263,7 +6329,8 @@ function sendNow(id, qid) {
   return sendQueued(id, qid);
 }
 // (Its yeses not used yet go with it: the user wants it to stop.)
-function stopTask(id) { const th = conns.task(id); if (th && th.there) return thereOn(th) ? visits.stop(th) : false; takeBack(id); const r = taskRunners.get(id); if (r && r.busy) r.stop(); else { const was = (conns.task(id) || {}).status; conns.updateTask(id, { status: 'stopped' }); if (['needs', 'waits', 'running'].includes(was)) tellConnected(conns.task(id)); } return true; }
+// by: who stopped it, when it's a guest.
+function stopTask(id, by) { const th = conns.task(id); if (th && !th.there) conns.updateTask(id, { stopBy: by || '' }); if (th && th.there) return thereOn(th) ? visits.stop(th) : false; takeBack(id); const r = taskRunners.get(id); if (r && r.busy) r.stop(); else { const was = (conns.task(id) || {}).status; conns.updateTask(id, { status: 'stopped' }); if (['needs', 'waits', 'running'].includes(was)) { tellConnected(conns.task(id)); jobOver(id); } } return true; }
 // Whose turn a message may be in: its own person's. (Pylon's own notes go with anyone's.)
 const goesIn = (m, who) => m.by === 'pylon' || sameOne(personOf(m), who);
 const firstOne = (l) => personOf(l.find((m) => m.by !== 'pylon'));
@@ -6284,25 +6351,66 @@ function sendQueued(id, upTo) {
   if ((taskRunners.get(id) || {}).busy) return false; // it goes when that turn ends
   conns.updateTask(id, { queue: rest });
   const text = take.map(queuedText).join('\n\n');
-  runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files, things: m.things, comments: m.comments, from: m.from, by: m.by, wait: m.wait, ran: m.ran, reach: m.reach, who: m.who, forWho: m.forWho })));
+  runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files, things: m.things, comments: m.comments, from: m.from, by: m.by, wait: m.wait, ran: m.ran, reach: m.reach, who: m.who, forWho: m.forWho, over: m.over, ans: m.ans })));
   return true;
 }
-// Queued messages handed to the agent mid-turn (pyl tasks inbox): shown in the conversation where
-// they were taken, and gone from the queue. Only while its agent is working.
-// idle: its turn only waits for a command in the background, so it may be anyone's now.
-function takeInbox(id, idle) {
-  const t = conns.task(id);
-  const all = (t && t.queue) || [];
+// Queued messages handed to the agent mid-turn (pyl tasks inbox). They stay in the queue until it goes on with
+// them (inboxRead), and only then stand in the conversation, as read. A turn that ends before (stopped, or its hook
+// ran out of time) leaves them where they were: they go again. So now and then one comes twice, but none is lost.
+// Only while its agent is working. idle: its turn only waits for a command in the background, so it may be anyone's now.
+// before: they come with a step that's still to be done, so what it does next isn't about them yet.
+// Claude Code shows an agent only the start of what a hook hands it over about 10,000 letters: a longer one comes in parts,
+// one with each step (from, to: which part), and is read once the last one is.
+const handed = new Map(); // task id → Map(queued message → { n: which handing over, at, told: straight, not by pyl, got: it arrived, before, from, to })
+let handings = 0;
+const HOOK_MS = 12000; // (its hook has 10 s)
+const HOOK_MAX = 9000;
+const GOES_ON = '\n[It goes on: the rest comes with your next step.]';
+// The next part of it that fits, up to the end of a line where there's one near. → its end
+function partOf(text, from, room) {
+  if (text.length - from <= room) return text.length;
+  const most = from + room - GOES_ON.length, nl = text.lastIndexOf('\n', most);
+  return nl > most - 2000 && nl > from ? nl + 1 : /[\uD800-\uDBFF]/.test(text[most - 1]) ? most - 1 : most;
+}
+function takeInbox(id, idle, before) {
+  const t = conns.task(id), has = handed.get(id) || new Map();
+  const all = ((t && t.queue) || []).filter((m) => { const h = has.get(m.id); return !h || (!h.got && (!idle || !h.at) && Date.now() - h.at > HOOK_MS); });
   // Assistant: only what reaches as far as the turn going on; the rest waits for one of its own.
-  const q = t && t.assistant ? all.filter((m) => AS.reachOf(m, t.reach, wsOfTask(t)) === t.reach) : inTurn(t, all, idle);
+  const may = t && t.assistant ? all.filter((m) => AS.reachOf(m, t.reach, wsOfTask(t)) === t.reach) : inTurn(t, all, idle);
   if (!(taskRunners.get(id) || {}).busy) return '';
-  if (!q.length) return '';
-  conns.updateTask(id, { queue: all.filter((m) => !q.includes(m)), steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.re ? { re: m.re } : {}, m.files && m.files.length ? { files: m.files } : {}, m.things ? { things: m.things } : {}, m.comments ? { comments: m.comments } : {}, m.from ? { from: m.from } : {}, m.by ? { by: m.by } : {}, m.wait ? { wait: m.wait } : {}, m.who ? { who: m.who } : {}))) });
+  const q = [], words = [];
+  let room = idle ? Infinity : HOOK_MAX;
+  for (const m of may) {
+    const text = queuedText(m), from = (has.get(m.id) || {}).from || 0;
+    if (room < Math.min(1000, text.length - from)) break; // (with its next step)
+    const to = partOf(text, from, room);
+    room -= to - from + 100;
+    q.push(m); words.push((from ? '[The message goes on:]\n' : '') + text.slice(from, to) + (to < text.length ? GOES_ON : ''));
+    has.set(m.id, { n: handings + 1, at: Date.now(), told: !!idle, got: false, before: !!before, from, to });
+  }
+  const say = idle ? '' : sysAgain(id, handings + 1, room);
+  if (!q.length && !say) return '';
+  handings++;
+  if (!q.length) return say;
+  handed.set(id, has);
   trace('inbox ' + id, { messages: q.length });
   const now = firstOne(q), was = t.turnOf || null, mine = q.some((m) => !m.from && !m.by);
   const moved = idle && q.some((m) => m.by !== 'pylon') && !sameOne(now, was);
-  if (moved) conns.updateTask(id, { turnOf: now, alsoOf: [...new Set((t.alsoOf || []).concat((was || {}).id || ''))] });
-  return (moved && mine ? again(was, now) : '') + q.map(queuedText).join('\n\n');
+  if (moved) conns.updateTask(id, { jobs: jobOn(t, { said: t.answer || '', status: 'done' }), turnOf: now, alsoOf: [...new Set((t.alsoOf || []).concat((was || {}).id || ''))] });
+  return say + (moved && mine ? again(was, now) : '') + words.join('\n\n');
+}
+// They arrived: pyl says so once it has printed them, and Claude Code of what it was told (n: which handing over).
+function inboxGot(id, n) { for (const h of (handed.get(id) || new Map()).values()) if (n ? h.n === n : h.told) h.got = true; const g = sysGiven.get(id); if (g && n && g.n === n) g.got = true; }
+// The agent goes on: what had arrived by then, it has read.
+function inboxRead(id) {
+  const has = handed.get(id), t = has && conns.task(id);
+  if (!t) return;
+  const q = (t.queue || []).filter((m) => { const h = has.get(m.id); return h && h.got && !h.before; });
+  for (const m of q.slice()) { const h = has.get(m.id); if (h.to < queuedText(m).length) { Object.assign(h, { from: h.to, at: 0, got: false }); q.splice(q.indexOf(m), 1); } }
+  if (!q.length) return;
+  for (const m of q) has.delete(m.id);
+  conns.updateTask(id, { queue: t.queue.filter((m) => !q.includes(m)), steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.re ? { re: m.re } : {}, m.files && m.files.length ? { files: m.files } : {}, m.things ? { things: m.things } : {}, m.comments ? { comments: m.comments } : {}, m.from ? { from: m.from } : {}, m.from && m.forWho ? { whose: m.forWho.id } : {}, m.over ? { over: true } : {}, m.ans === undefined ? {} : { ans: m.ans }, m.by ? { by: m.by } : {}, m.wait ? { wait: m.wait } : {}, m.who ? { who: m.who } : {}))) });
+  trace('inbox read ' + id, { messages: q.length });
 }
 // What waits that may go into the turn that's on. (An agent's message is of the one it works for.)
 function inTurn(t, all, idle) {
@@ -6433,8 +6541,8 @@ async function messageTask(fromTask, task, text, sent, attach, chosen, hand) {
   const full = (hand ? handoverFor : messageFor)(from, [text, thingLines(list, from.name), attachLines(files, from.name)].filter(Boolean).join('\n\n'));
   const got = list.map((x) => x.thing);
   const forWho = (conns.task(fromTask.id) || fromTask).turnOf; // (a guest's job, handed on, is still theirs: also what's asked in it)
-  const withIt = Object.assign({}, forWho ? { forWho } : {}, files.length ? { files } : {}, got.length ? { things: got } : {});
-  conns.updateTask(fromTask.id, { steps: (conns.task(fromTask.id) || fromTask).steps.concat([Object.assign({ kind: 'sent', to: fromOf(task), text, at: Date.now() }, withIt, { forWho: undefined }, job ? { job: true } : {})]) });
+  const withIt = Object.assign({ ans: JOBS.answers(conns.task(fromTask.id) || fromTask, task.id) }, forWho ? { forWho } : {}, files.length ? { files } : {}, got.length ? { things: got } : {});
+  conns.updateTask(fromTask.id, { steps: (conns.task(fromTask.id) || fromTask).steps.concat([Object.assign({ kind: 'sent', to: fromOf(task), text, at: Date.now() }, withIt, { forWho: undefined, ans: undefined }, job ? { job: true } : {})]) });
   if (fromTask.assistant) { const g = (conns.task(fromTask.id) || fromTask).gave; conns.updateTask(fromTask.id, { gave: reply ? AS.goesOn(task.id, fromTask.reach || wsOfTask(fromTask), g) : job ? AS.giveTo(task.id, fromTask.reach || wsOfTask(fromTask), g) : g }); }
   if (task.assistant) { Object.assign(withIt, { reach: reachFrom(fromTask, task) }); jobEnded(task, fromTask.id, 'done'); }
   if ((taskRunners.get(task.id) || {}).busy) {
@@ -6442,36 +6550,86 @@ async function messageTask(fromTask, task, text, sent, attach, chosen, hand) {
   } else runTask(task, full, false, Object.assign({ text, from }, withIt, hand ? { hand: true } : {}));
   return got;
 }
-// An agent that ends its turn on a job of Assistant's without writing back: Assistant gets its last
-// words, so the user hears what came of it. Not when it wrote to another one and may still wait for that.
-function tellEnded(x) {
-  const since = (x.jobAt || x.turnAt || 0) - 1000; // (jobAt: the turn a message cut in on)
-  if ((x.steps || []).some((s) => s.kind === 'sent' && s.at >= since)) return;
-  for (const a of conns.tasks) {
-    if (!a.assistant || a.archived || a.id === x.id) continue;
-    if (!(x.steps || []).some((s) => s.kind === 'you' && s.from && s.from.id === a.id && !s.wait && !s.hand && s.at >= since)) continue;
-    if ((x.queue || []).some((m) => m.from && m.from.id === a.id && !m.wait)) continue; // more of it waits: it isn't done yet
-    if (!(a.steps || []).some((s) => s.kind === 'sent' && s.job && s.to.id === x.id && !s.end)) continue;
-    const from = fromOf(x), text = String(x.answer || '').trim() || 'Ended without a word.';
-    const full = `[From Pylon: “${from.name}” (${from.id}) ended its turn on the job you gave it without writing back. Its last words there, not the user's:]\n${text}\n\n[Tell whoever the job was for what came of it: it may not have been done.]`;
-    const m = { text, from, reach: reachFrom(x, a) };
-    jobEnded(a, x.id, 'done');
-    try {
-      if ((taskRunners.get(a.id) || {}).busy) toQueue(a.id, Object.assign({ full }, m));
-      else runTask(conns.task(a.id), full, false, m);
-    } catch (e) { console.error('Telling Assistant:', e.message); }
-  }
+// An agent's turn on a job another gave it is over, and that one didn't hear from it: it failed, was stopped, or ended without
+// writing back. The one that gave the job is told, once, with its last words. Not yet while the job goes on (its `jobs`):
+// a card it left open (that's between it and the user: no agent is told of it), its AI's limit (status 'waits'), messages that go
+// to it now, or another agent whose answer it waits for in turn.
+// jobs: one for each person it worked for (the user, a guest), as an agent can have turns of several while one is held:
+// { at: since when, who, and how their last turn ended: said (its last words), status, error, by (who stopped it) }.
+const telling = new Set(); // whose end is being told
+const upOf = (id) => (conns.task(id) || {}).parent || '', startedBy = (id) => ((conns.task(id) || {}).from || {}).id;
+const jobOn = (t, how) => { const l = t.jobs || [], was = l.find((j) => sameOne(j.who, t.turnOf)); return l.filter((j) => j !== was).concat([Object.assign({ at: (was && was.at) || t.turnAt || 0, who: t.turnOf || null }, how)]); };
+const sameJob = (a, b) => a.at === b.at && sameOne(a.who, b.who);
+// Someone whose agent `t` was and isn't now, or who is no guest at all any more: nothing goes on in their name.
+const guestGone = (who, t) => !!who && (!projects().live().some((p) => SHARE.guestOf(p, who.id)) || (!guestOn(t, who) && (t.steps || []).some((s) => s.who && s.who.id === who.id)));
+function toHear(x, j) {
+  const all = JOBS.givers(x, j.at - 1000, upOf, startedBy, (j.who || {}).id || '');
+  return { all, to: all.filter((g) => {
+    const a = conns.task(g.id);
+    if (!a || a.archived || a.there || (j.status === 'done' && g.said.length) || guestGone(j.who, a)) return false;
+    return !a.assistant || (a.steps || []).some((s) => s.kind === 'sent' && s.job && s.to.id === x.id && (!s.end || s.end.state !== 'done')) || g.started;
+  }) };
 }
-// A job whose end wasn't told yet, for a card left open (jobAt), and the card is gone without a turn: skipped, closed,
-// or one that doesn't outlive a restart. Looked at a moment later, as an answer begins a turn, which tells it.
+// held: no turn of its ended, what held a job may be gone (heldEnds).
+function jobOver(id, held) {
+  const x = conns.task(id);
+  if (!x || x.setup) return;
+  const l = (held ? x.jobs || [] : jobOn(x, { said: x.answer || '', status: x.status, error: x.error || '', by: x.stopBy || '' })).map((j) => Object.assign({ j }, toHear(x, j))).filter((y) => y.to.length);
+  const jobs = l.map((y) => y.j);
+  if (JSON.stringify(jobs) !== JSON.stringify(x.jobs || [])) conns.updateTask(id, { jobs });
+  if (telling.has(id) || busyTask(id) || (x.queue || []).length) return; // heldEnds looks again
+  const now = l.filter(({ j, all }) => j.status !== 'done' || !(cardsWait(x).length || awaits(x, j.at - 1000, all)));
+  if (!now.length) return;
+  telling.add(id);
+  Promise.all(now.map(({ j, to }) => tellEnded(id, j, to))).catch((e) => console.error('Telling of a job’s end:', e.message)).finally(() => telling.delete(id));
+}
+// Whether it waits for another agent, or a task it started: one it wrote to that's still on it.
+function awaits(x, since, givers) {
+  const on = (b) => !!b && !b.archived && (isBusy(b) || b.status === 'waits' || !!(b.jobs || []).length || !!b.interrupted || (b.queue || []).some((m) => m.from && m.from.id === x.id));
+  const heard = (id, at) => (x.steps || []).some((s) => s.kind === 'you' && s.from && s.from.id === id && s.at >= at);
+  return (x.steps || []).some((s) => s.kind === 'sent' && s.to && s.at >= since && !givers.some((g) => g.id === s.to.id) && !heard(s.to.id, s.at) && on(conns.task(s.to.id)))
+    || conns.tasks.some((b) => b.from && b.from.id === x.id && (b.created || 0) >= since && !heard(b.id, b.created) && on(b));
+}
+async function tellEnded(id, j, to) {
+  const x = conns.task(id), last = String(j.said || '').trim(), by = j.by || 'The user', how = { failed: 'It failed', stopped: `${by} stopped it` }[j.status] || 'It ended by itself';
+  const [tell] = await Promise.all([Promise.all(to.map(async (g) => {
+    if (g.started || conns.task(g.id).assistant) return true;
+    const input = `<written>\n${g.asked.join('\n\n').slice(-6000)}\n</written>\n<back>\n${g.said.join('\n\n').slice(-3000)}\n</back>\n<ended>${how}</ended>\n<last>\n${last.slice(-2000)}\n</last>`;
+    try { return JOBS.waits(x.agent === 'codex' ? await codexThink(JOBS.RULES, input) : await think(JOBS.RULES, input, { model: FAST_MODEL.claude.model, effort: FAST_MODEL.claude.effort, ms: 60000 })); } catch (e) { return true; }
+  })), new Promise((ok) => setTimeout(ok, 1500))]);
+  // It went on meanwhile (a check of its work, a hook, a message): how that ends is told then.
+  const now = conns.task(id);
+  if (quitting || !now || now.archived || busyTask(id) || (now.queue || []).length || !(now.jobs || []).some((y) => sameJob(y, j))) return;
+  conns.updateTask(id, { jobs: now.jobs.filter((y) => !sameJob(y, j)), told: Object.assign({}, now.told, ...to.map((g) => ({ [g.id]: Date.now() }))) });
+  to.forEach((g, i) => {
+    const a = conns.task(g.id);
+    trace('job over ' + id, { status: j.status, from: g.id, told: tell[i] });
+    if (!tell[i] || !a || a.archived || guestGone(j.who, a)) return;
+    const from = fromOf(x), near = a.assistant || wsOfTask(a) === wsOfTask(x); // (its last words stay in its workspace)
+    const said = `${{ failed: `It failed on this job${j.error ? ': ' + String(j.error).trim().slice(0, 600) : '.'}`, stopped: `${by} stopped it before the job was done.` }[j.status] || 'It ended its turn on this job without writing back.'}`;
+    const text = [said, near && last ? last.slice(-4000) : ''].filter(Boolean).join('\n\n');
+    const next = j.status === 'stopped' ? by + ' stopped it: don\'t start it again by yourself, nor do the same another way. Go on with what doesn\'t need it, and tell whoever the job was for what\'s missing.'
+      : j.status === 'failed' ? `See what the job needs now: give it again (pyl agents message ${id} "…"), do it another way, or tell whoever it was for what's missing.`
+        : `It may be done or not.${near ? ` What it did: pyl tasks show ${id} --steps.` : ''} Go on with that, or ask it for what you need; and whoever the job was for hears what came of it.`;
+    const full = `[From Pylon, not the user, on the job you gave “${from.name}” (${from.id}):]\n${said}${near && last ? `\nIts last words, not written to you:\n${last.slice(-4000)}` : ''}\n\n[${next}]`;
+    const m = Object.assign({ text, from, over: true }, j.who ? { forWho: j.who } : {}, a.assistant ? { reach: reachFrom(x, a) } : {});
+    if (a.assistant && j.status === 'done') jobEnded(a, id, 'done');
+    try {
+      if (busyTask(a.id)) toQueue(a.id, Object.assign({ full }, m));
+      else runTask(conns.task(a.id), full, false, m);
+    } catch (e) { console.error('Telling of a job’s end:', e.message); }
+  });
+}
+// Jobs held open whose hold may be gone without a turn of theirs (a card skipped or closed, another agent done without an
+// answer, one that doesn't outlive a restart). Looked at a moment later, as an answer begins a turn, which tells it.
 let endsT = null;
 function heldEnds() {
-  const held = () => conns.tasks.filter((t) => t.jobAt && t.status === 'done' && !t.setup && !t.archived);
+  const held = () => conns.tasks.filter((t) => (t.jobs || []).length && ['done', 'failed', 'stopped'].includes(t.status) && !t.interrupted && !t.setup && !t.archived && !telling.has(t.id));
   if (endsT || !held().length) return;
   endsT = setTimeout(() => {
     endsT = null;
     if (quitting) return;
-    for (const t of held()) if (!busyTask(t.id) && !(t.queue || []).length && !cardsWait(t).length) { tellEnded(t); conns.updateTask(t.id, { jobAt: 0 }); }
+    for (const t of held()) if (!busyTask(t.id)) jobOver(t.id, true);
   }, 1500);
 }
 // A connection task another task started (pyl connect), its turn over however it ended: that one waits for
@@ -6481,7 +6639,7 @@ function tellConnected(x) {
   if (!x.setup || !x.from || x.interrupted || x.toldFrom || !['done', 'failed', 'stopped'].includes(x.status)) return;
   if (x.status === 'done' && cardsWait(x).length) return; // a card it left open: it goes on once that's answered
   const to = conns.task(x.from.id), c = conns.get(x.connId), s = (c && c.setup && c.setup.task === x.id && c.setup) || {};
-  const wrote = (x.steps || []).some((y) => y.kind === 'sent' && y.to && y.to.id === x.from.id && y.at >= (s.doneAt ? 0 : (x.jobAt || x.turnAt || 0) - 1000));
+  const wrote = (x.steps || []).some((y) => y.kind === 'sent' && y.to && y.to.id === x.from.id && y.at >= (s.doneAt ? 0 : (((x.jobs || [])[0] || {}).at || x.turnAt || 0) - 1000));
   if (s.doneAt) conns.updateTask(x.id, { toldFrom: true });
   if (!to || to.archived || (wrote && (s.doneAt || x.status === 'done'))) return;
   const from = fromOf(x), name = c ? c.name : from.name;
@@ -7262,9 +7420,10 @@ function agentNewTask(prompt, connId, ws, fromId) {
   const c = conns.get(connId || '');
   const sender = fromId && conns.task(fromId);
   const task = conns.addTask({ connId: c && inWs(c, ws || wsNow()) ? c.id : '', prompt, mentions: mentionsIn(prompt), agent: settings.get('agent'), mode: settings.get('mode'), ws: ws || wsNow() });
-  if (sender) conns.updateTask(task.id, { from: fromOf(sender) });
+  const forWho = (sender && sender.turnOf) || null; // (started for a guest: theirs, as a job handed on is)
+  if (sender) conns.updateTask(task.id, { from: fromOf(sender), ...(forWho ? { whose: forWho.id } : {}) });
   if (sender && sender.assistant) conns.updateTask(sender.id, { gave: AS.giveTo(task.id, sender.reach || wsOfTask(sender), sender.gave) });
-  runTask(task, sender ? messageFor(fromOf(sender), prompt) : prompt, true);
+  runTask(task, sender ? messageFor(fromOf(sender), prompt) : prompt, true, forWho ? { text: prompt, from: fromOf(sender), forWho } : undefined);
   return task;
 }
 const lastTurn = new Map(); // task id → what its agent was told this turn, to tell it again when its conversation is gone
@@ -7444,9 +7603,9 @@ function runTaskNow(task, text, first, shown) {
   const on = !first && !!(conns.task(task.id) || {}).interrupted && !!(conns.task(task.id) || {}).turnAt;
   if (!first) {
     const t = conns.task(task.id);
-    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.re ? { re: x.re } : {}), ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), ...(x.who ? { who: x.who } : {}), at: Date.now() });
+    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.re ? { re: x.re } : {}), ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.from && x.forWho ? { whose: x.forWho.id } : {}), ...(x.over ? { over: true } : {}), ...(x.ans === undefined ? {} : { ans: x.ans }), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), ...(x.who ? { who: x.who } : {}), at: Date.now() });
     const add = Array.isArray(shown) ? shown.map(youStep) : [shown ? youStep(shown) : { kind: 'you', text, at: Date.now() }];
-    conns.updateTask(task.id, { status: 'running', steps: t.steps.concat(add), answer: '', error: '', interrupted: false, cut: null, next: '' });
+    conns.updateTask(task.id, { status: 'running', stopBy: '', steps: t.steps.concat(add), answer: '', error: '', interrupted: false, cut: null, next: '' });
   }
   // A fast task (an app's quick job, like a search the person is watching): Sonnet at low
   // effort, where the agent has one; otherwise the person's own choice.
@@ -7456,7 +7615,7 @@ function runTaskNow(task, text, first, shown) {
   // Pylon once had a Review switch under the box: an agent told it was on hears once that it's gone.
   if (now.reviewSaid && now.reviewSaid !== 'off') { conns.updateTask(task.id, { reviewSaid: 'off' }); text = '[Review is off: Pylon no longer has that switch. No reviewer is needed from here on, unless the user asks for one.]\n\n' + text; }
   const files = filesNote(now, first, text);
-  text = sysChanges(now, r, first) + planNote(now) + leadNote(now, shown, text) + wordsNote(now) + back + text;
+  text = sysChanges(now, r, first, text) + planNote(now) + leadNote(now, shown, text) + wordsNote(now) + back + text;
   lastTurn.set(task.id, text); // (without what's in Files: worked out again when it's told again)
   text = files + text;
   const pj = now.kind === 'agent' && !/^\/[\w:-]+(\s|$)/.test(text) && codeOf(now), ready = pj && projects().copies(pj.id)[now.id] ? { ready: () => copyReady(pj, now.id) } : {};
@@ -7616,6 +7775,12 @@ function wireTask(id, r) {
     if (!t) return;
     if (quitting) return; // cut off by Pylon closing: kept as working, so it goes on after (resumeInterrupted)
     if (it.kind === 'live') { onLive(id, it); return; }
+    if (it.kind === 'got') { inboxGot(id); return; }
+    if (it.kind === 'goes') { inboxRead(id); sysTold(id); return; }
+    if (it.kind === 'compact') { sysShort(id); return; }
+    if (it.kind === 'tool' || it.kind === 'result') sysStep(id, it);
+    if (it.kind === 'result' && !it.parent) for (const h of (handed.get(id) || new Map()).values()) h.before = false;
+    if (it.kind === 'end') handed.delete(id); // not read: back in the queue, where they stood
     if (it.kind === 'say') { sendPages('tasksay', { id, text: it.text }); return; } // the words of its answer as they come: ui/pages/saying.js
     // Its conversation is gone: begun again with what was said, once, when this turn has ended.
     if (it.kind === 'lost') { conns.updateTask(id, { session: '' }); gone = true; return; }
@@ -7627,6 +7792,7 @@ function wireTask(id, r) {
         const now = conns.task(id);
         if (!now || r.busy || now.status !== 'running') return;
         const again = lastTurn.get(id) || 'Carry on.';
+        if (r.pyl) sysBegin(now, r.pyl.system);
         r.run(taskPrompt(now, filesNote(now, false, again) + again, false), { model: now.model || settings.get('models')[now.agent] || (now.agent === 'claude' ? claudeDefaultModel() : ''), effort: now.effort || settings.get('efforts')[now.agent] });
         pushState();
       }, 0);
@@ -7730,7 +7896,7 @@ function wireTask(id, r) {
       // It ended on the AI's trouble: the task waits (what's queued too), and goes on once it's over.
       const h = r.aiHit;
       r.aiHit = null;
-      conns.updateTask(id, { status: 'waits', waiting: 'ai', error: '', steps: steps.map((x) => (x.state === 'run' ? Object.assign({}, x, { state: 'error', out: x.out || 'Stopped.' }) : x)) });
+      conns.updateTask(id, { status: 'waits', waiting: 'ai', error: '', jobs: jobOn(t, { said: t.answer || '', status: 'done' }), steps: steps.map((x) => (x.state === 'run' ? Object.assign({}, x, { state: 'error', out: x.out || 'Stopped.' }) : x)) });
       sendNowAt.delete(id);
       { const p = t.kind === 'agent' && codeOf(t); if (p) projects().hold(p.id, id, `${taskName(t)} waits for its AI. Its next turn goes on with them.`).catch((e) => console.error('A copy of', p.name, e.message)); }
       aiHit(aiKey(t), h.tr, id, h.text);
@@ -7749,7 +7915,7 @@ function wireTask(id, r) {
         console.error('A version of', p.name, e.message);
         projects().failed(p.id, id, `${taskName(now)}’s couldn’t be put in: ${e.message.replace(/^(fatal|error): |\.$/g, '')}. Its next turn tries again.`, `What you changed in your last turn couldn't be put in Code (${e.message}). It's in your copy: save it again.`);
       }).then(movesDue); } // (its work is in the old project's Code first)
-      // What its memory says now, it wrote or saw this turn: not told it again as a change.
+      // What it wrote or read in a memory this turn isn't told it as a change.
       if (now) sysSeen(now);
       // Under its answer: the files it picked to show (pyl show). None picked: only how many it saved.
       if (now && now.turnAt) {
@@ -7762,18 +7928,15 @@ function wireTask(id, r) {
       shelfStale(wsOfTask(conns.task(id) || {}), 'shown');
       if (now && (now.pinAsk || []).length) pinCards(now).catch((e) => console.error('A pin it suggests:', e.message));
       if (now && now.assistant) madeCards(now).catch((e) => console.error('What Assistant made:', e.message));
-      // A job Assistant gave it, not done: its row there says so. Stopped for a message that goes now, it
-      // goes on: how the job ended is told when that turn is over.
-      if (now && sendNowAt.has(id)) conns.updateTask(id, { jobAt: now.jobAt || now.turnAt || 0 });
+      // How a job another agent gave it ended (jobOver); not done, Assistant's row says so at once. Stopped for a
+      // message that goes now, it goes on: that's told when that turn is over.
+      if (now && sendNowAt.has(id)) conns.updateTask(id, { jobs: jobOn(now, { said: now.answer || '', status: 'done' }) });
       else {
-        if (now && ['failed', 'stopped'].includes(now.status)) for (const a of conns.tasks) if (a.assistant) jobEnded(a, id, now.status);
         const over = conns.task(id);
         if (over && over.setup && over.from) { if (!(over.queue || []).length) tellConnected(over); }
-        // (A card it left open is between it and the user: how the job ended is told once that's answered, too.)
-        const left = !!over && !over.setup && over.status === 'done' && cardsWait(over).length > 0;
-        if (over && !over.setup && over.status === 'done' && !left) tellEnded(over);
-        if (left) conns.updateTask(id, { jobAt: over.jobAt || over.turnAt || 0 });
-        else if (now && now.jobAt) conns.updateTask(id, { jobAt: 0 });
+        if (over && over.setup && (over.jobs || []).length) conns.updateTask(id, { jobs: [] });
+        jobOver(id);
+        if (over && ['failed', 'stopped'].includes(over.status)) for (const a of conns.tasks) if (a.assistant) jobEnded(a, id, over.status);
       }
       // What the person queued meanwhile goes now, however the turn ended: by itself, failed,
       // stopped, or waiting for them.
@@ -12387,7 +12550,7 @@ async function start() {
     // The other workspaces' folders, closed to a task's agent (one that changes Pylon reads them all).
     shutTo,
     signedInLate: (id, name) => lateSaid(id, `Signed in to ${name}`, `[The user signed in to ${name}, from the card that stayed open.]\n\n[From Pylon: carry on with what needed it.]`),
-    conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
+    conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, inboxGot, handings: () => handings, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, thereFrom, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
     usable, access: ACCESS_API, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), teamFile: { path: (ctx) => team().file(wsFor(ctx)), heard: (ctx) => team().heard(wsFor(ctx)) }, wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,

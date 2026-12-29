@@ -83,6 +83,7 @@ function startMcp({ port, sock, tokens: initial, taskOf, tools, onCall, dev, pyl
       let note = null;
       if (req.headers['x-pyl-progress']) {
         res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.flushHeaders(); // it hears that its command was taken: if Pylon goes now, it may have been done
         note = (line) => { if (!res.writableEnded) res.write('# ' + String(line).replace(/\n/g, ' ') + '\n'); };
       }
       let r;

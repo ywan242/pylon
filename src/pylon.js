@@ -977,7 +977,7 @@ const VALUED = new Set(['name', 'about', 'for', 'auth', 'header', 'port', 'key',
 // An option the command doesn't take is refused, with the ones it does (an agent that gets no word
 // believes it worked). Known: what its help names, and these it takes without saying (kept short).
 const QUIET_OPTS = {
-  notes: ['md'], designs: ['html', 'task-ask', 'with', 'reply'], tasks: ['hook', 'file', 'attach'], agents: ['file', 'attach', 'handover-file'],
+  notes: ['md'], designs: ['html', 'task-ask', 'with', 'reply'], tasks: ['hook', 'got', 'file', 'attach'], agents: ['file', 'attach', 'handover-file'],
   sheets: ['limit', 'italic', 'underline', 'no-bold'], files: ['limit', 'page', 'rel', 'count', 'pinned', 'about', 'summary'],
   browse: ['max-chars', 'links', 'screenshot'], add: [...VALUED, 'production', 'key-later'], web: ['max-chars', 'limit', 'data', 'header', 'for'],
   api: ['header', 'text', 'masks'], ssh: ['text', 'masks'], memo: ['name', 'about'], tools: ['name'], look: ['title'], crew: ['sees'], hooks: ['tell', 'goal'],
@@ -3541,10 +3541,14 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // you type while it works: they no longer wait for the end of a turn that may take an hour.
     if (sub === 'inbox') {
       // A crew member's steps never take the moderator's messages.
-      const text = ctx.task && !ctx.crew && o.takeInbox ? o.takeInbox(ctx.task) : '';
-      if (!argv.includes('--hook')) return { out: text || 'No new messages.', code: 0 };
-      if (argv.includes('PreInvocation')) return { out: text ? JSON.stringify({ injectSteps: [{ userMessage: inboxWords(text) }] }) : '', code: 0 }; // Antigravity's
-      return { out: text ? JSON.stringify({ hookSpecificOutput: { hookEventName: argv.includes('PreToolUse') ? 'PreToolUse' : 'PostToolUse', additionalContext: inboxWords(text) } }) : '', code: 0 };
+      // --got <n>: pyl itself, once it has printed what it was given (r.got): the agent has them.
+      const gotAt = argv.indexOf('--got');
+      if (gotAt > 0) { if (ctx.task && !ctx.crew && o.inboxGot) o.inboxGot(ctx.task, Number(argv[gotAt + 1]) || 0); return { out: '', code: 0 }; }
+      const text = ctx.task && !ctx.crew && o.takeInbox ? o.takeInbox(ctx.task, false, argv.includes('PreToolUse')) : '';
+      const got = text ? { got: o.handings() } : {};
+      if (!argv.includes('--hook')) return { out: text || 'No new messages.', code: 0, ...got };
+      if (argv.includes('PreInvocation')) return { out: text ? JSON.stringify({ injectSteps: [{ userMessage: inboxWords(text) }] }) : '', code: 0, ...got }; // Antigravity's
+      return { ...got, out: text ? JSON.stringify({ hookSpecificOutput: { hookEventName: argv.includes('PreToolUse') ? 'PreToolUse' : 'PostToolUse', additionalContext: inboxWords(text) } }) : '', code: 0 };
     }
     // A message to another task: the user's words from a script, or from a task, a job for it or
     // the result of one (it's told who sent it and answers with pyl agents message). reply: the old name.
@@ -4842,7 +4846,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // Agents without hooks (Codex, Antigravity) get new messages with their next pyl command's answer.
     if (t && t.agent !== 'claude' && r && typeof r.out === 'string' && !r.run && argv[0] !== 'tasks' && !ctx.crew && !ctx.quiet && o.takeInbox) {
       const inbox = o.takeInbox(t.id);
-      if (inbox) r = Object.assign({}, r, { inbox: inboxWords(inbox) });
+      if (inbox) r = Object.assign({}, r, { inbox: inboxWords(inbox), got: o.handings() });
     }
     if (!t || t.agent === 'claude' || !r || typeof r.out !== 'string' || r.run) return r;
     let c;

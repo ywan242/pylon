@@ -37,6 +37,23 @@ function agent() {
   return 'Terminal';
 }
 
+// What Pylon answered: its words (out), an exit code, or a run to start. Anything else is no answer to the
+// command: a refusal by the door before it (a key it doesn't know, too much sent), or nothing. Said, and a failure:
+// an agent that gets silence and exit 0 takes it for done.
+function answerOf(status, raw) {
+  let r = null;
+  try { r = JSON.parse(raw); } catch (e) { return { out: `Pylon answered HTTP ${status}.`, code: 1 }; }
+  if (r && (typeof r.out === 'string' || typeof r.code === 'number' || r.run || r.nofn)) return r;
+  if (status === 401) return { out: process.env.PYL_TASK ? 'Pylon doesn’t know this task’s key, so the command wasn’t run. The key was made before Pylon last opened, or for another Pylon. Trying again won’t help: say so, and end your turn.' : 'Pylon doesn’t know this key, so the command wasn’t run. Run it again: it reads the key anew each time.', code: 77 };
+  const why = String((r && r.error) || '').trim().replace(/[.]$/, '');
+  return status === 200 ? { out: `Pylon gave no answer to this command${why ? `: ${why}` : ''}. Look whether it was done before you run it again.`, code: 1 } : { out: `Pylon refused this command${why ? `: ${why}` : ''} (HTTP ${status}). It wasn’t run.`, code: 77 };
+}
+// Pylon couldn't be reached, or it went away in the middle of a command (cut), which may have been done.
+function unreached(e) {
+  process.stderr.write(e.cut ? 'pyl: Pylon closed before it answered. The command may or may not have been done: look before you run it again.\n' : `pyl: can’t reach Pylon (${e.message}). Open it and try again.\n`);
+  process.exit(69);
+}
+
 // Plain http, not fetch: fetch gives up after 5 minutes without an answer, and a command can
 // wait much longer than that for the user.
 function post(body) {
@@ -56,9 +73,13 @@ function post(body) {
         let nl;
         while (raw.startsWith('# ') && (nl = raw.indexOf('\n')) >= 0) { process.stderr.write('pyl: ' + raw.slice(2, nl) + '\n'); raw = raw.slice(nl + 1); }
       });
-      res.on('end', () => { try { resolve(JSON.parse(raw)); } catch (e) { resolve({ out: `Pylon answered HTTP ${res.statusCode}.`, code: 1 }); } });
+      res.on('end', () => resolve(answerOf(res.statusCode, raw)));
+      // (Without these nothing settles: node then ends by itself, with exit 0.)
+      const cut = () => reject(Object.assign(new Error('it closed'), { cut: true }));
+      res.on('error', cut); res.on('aborted', cut); res.on('close', () => { if (!res.complete) cut(); });
     });
-    req.on('error', (e) => { if (/ECONNREFUSED|ECONNRESET|ENOENT/.test(e.code || '')) e.down = true; reject(e); });
+    // Not there: it can be started, and the command sent. Hung up on: the command may have been taken, so it isn't sent again.
+    req.on('error', (e) => { if (/ECONNREFUSED|ENOENT/.test(e.code || '')) e.down = true; else if (e.syscall !== 'connect') e.cut = true; reject(e); });
     req.end(data);
   });
 }
@@ -296,25 +317,32 @@ function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null')
   }
   const until = (argv[0] === 'run' || argv[0] === 'call') && takeUntil(argv);
   if (until) {
-    try { await runUntil(until, body); } catch (e) { process.stderr.write(`pyl: can’t reach Pylon (${e.message}). Open it and try again.\n`); process.exit(69); }
+    try { await runUntil(until, body); } catch (e) { unreached(e); }
     return;
   }
   if (argv[0] === 'run' || argv[0] === 'call') {
     try { if ((await runScript(argv, body)) !== false) return; } catch (e) {
-      if (!e.down || !(await launch())) { process.stderr.write(`pyl: can’t reach Pylon (${e.message}). Open it and try again.\n`); process.exit(69); }
+      if (!e.down || !(await launch())) unreached(e);
       if ((await runScript(argv, body)) !== false) return;
     }
   }
   let r;
   try { r = await post(body); } catch (e) {
-    if (!e.down || !(await launch())) { process.stderr.write(`pyl: can’t reach Pylon (${e.message}). Open it and try again.\n`); process.exit(69); }
-    try { r = await post(body); } catch (e2) { process.stderr.write(`pyl: can’t reach Pylon (${e2.message}).\n`); process.exit(69); }
+    if (!e.down || !(await launch())) unreached(e);
+    try { r = await post(body); } catch (e2) { unreached(e2); }
   }
   const out = String(r.out || '');
   // An app's guide, the first time it's used in a task: on stderr, so output sent to a file stays clean.
   if (r.skill) process.stderr.write(String(r.skill) + '\n\n');
   // Messages for the agent too: in a pipe or a file they'd spoil what it asked for.
   if (r.inbox) process.stderr.write('\n' + String(r.inbox) + '\n');
-  (r.code ? process.stderr : process.stdout).write(out.endsWith('\n') || !out ? out : out + '\n');
+  const to = r.code ? process.stderr : process.stdout, all = out.endsWith('\n') || !out ? out : out + '\n';
+  if (!r.got) to.write(all);
+  // Messages for the agent were in it: Pylon hears that they're out (a hook that ran out of time never gets here).
+  else {
+    await new Promise((ok) => to.write(all, ok));
+    if (r.inbox) await new Promise((ok) => process.stderr.write('', ok));
+    try { await post(Object.assign({}, body, { argv: ['tasks', 'inbox', '--got', String(r.got)] })); } catch (e) { /* they go again */ }
+  }
   process.exit(typeof r.code === 'number' ? r.code : 0);
 })();

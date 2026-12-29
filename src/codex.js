@@ -148,6 +148,7 @@ class CodexRunner extends Base {
     const proc = spawn(cmd, argv, { cwd: this.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
     this.began(proc);
     let buf = '', err = '', answered = false, failed = false;
+    this.open = new Set();
     proc.stdin.end(prompt);
     proc.stdout.on('data', (d) => {
       buf += d;
@@ -178,6 +179,12 @@ class CodexRunner extends Base {
 
   onEvent(ev, started) {
     const item = ev.item || {};
+    // It goes on (see claude.js), with what came between its steps: a new step or words, with no step still open.
+    // (Its exec holds commands of its own: it reads what came with those only when that's over.)
+    if (/^item\.(started|completed)$/.test(ev.type) && item.type !== 'error') {
+      if (!this.open.has(item.id) && !this.open.size) this.emit('item', { kind: 'goes' });
+      if (ev.type === 'item.started') this.open.add(item.id); else this.open.delete(item.id);
+    }
     if (ev.type === 'thread.started' && ev.thread_id) { this.threadId = ev.thread_id; this.emit('item', { kind: 'session', id: ev.thread_id }); }
     else if (item.type === 'todo_list' && Array.isArray(item.items)) {
       // Codex's plan: the whole list each time; the first not done is the one it's on.
