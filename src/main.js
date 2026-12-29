@@ -5212,14 +5212,22 @@ function sysSay(t, was, now) {
 // model, one memory at a time. A sorted one is put in its files between turns, never under an agent at work on it;
 // what was added meanwhile stays.
 const TIDY = require('./tidy');
-const TIDY_WAIT = 60000, TIDY_AGAIN = 6 * 3600000; // (one that didn't work is tried again after six hours, not with each turn)
-const tidyAt = new Map(), tidyDone = new Map(), tidyNot = new Map(), tidyOn = new Set(); // by file: its timer; sorted, to be put in; when it didn't work; being sorted
+const TIDY_WAIT = 60000, TIDY_AGAIN = 6 * 3600000, TIDY_MOST = 3, TIDY_GROWN = 3000;
+const tidyAt = new Map(), tidyOn = new Set(); // by file: its timer; being sorted
+// By file, also after a restart: how often it was sorted without coming to its size (n), when last (at) and how long it was
+// then (size); a sorted one that waits to be put in (s). Each time costs the user: the second right away, as its lines may
+// have changed meanwhile, the third after six hours, and then only once it has grown.
+const tidyFile = () => path.join(app.getPath('userData'), 'memory-sorted.json');
+let tidySeen = null;
+function tidyTries() { if (!tidySeen) try { tidySeen = JSON.parse(fs.readFileSync(tidyFile(), 'utf8')) || {}; } catch (e) { tidySeen = {}; } return tidySeen; }
+function tidyNote(p, x) { const all = tidyTries(); if (x) all[p] = x; else delete all[p]; try { KEEP.writeJson(tidyFile(), all, { mode: 0o600 }); } catch (e) { console.error('Sorting', p, e.message); } }
+const tidyMay = (p, size) => { const x = tidyTries()[p]; return !x || !!x.s || (x.n < TIDY_MOST ? Date.now() - x.at >= (x.changed ? 0 : TIDY_AGAIN) : size > x.size + TIDY_GROWN); };
 let tidyLine = Promise.resolve();
 const tidyBusy = (p, id) => { const t = conns.task(id); return !t || t.archived || (t.kind === 'agent' && p === agentMemPath(t) && ACTIVE.has(t.status)); };
 function tidySoon(t) {
   for (const p of [t.kind === 'agent' && agentMemPath(t), memPath(wsOfTask(t))]) {
-    if (!p || tidyOn.has(p) || Date.now() - (tidyNot.get(p) || 0) < TIDY_AGAIN) continue;
-    try { if (fs.lstatSync(p).size <= TIDY.LIMIT || !memPlain(p) || memRead(p).length <= TIDY.LIMIT) continue; } catch (e) { continue; }
+    if (!p || tidyOn.has(p)) continue;
+    try { if (fs.lstatSync(p).size <= TIDY.LIMIT || !memPlain(p) || memRead(p).length <= TIDY.LIMIT || !tidyMay(p, memRead(p).length)) continue; } catch (e) { continue; }
     clearTimeout(tidyAt.get(p));
     tidyAt.set(p, setTimeout(() => { tidyAt.delete(p); if (!tidyBusy(p, t.id) && !tidyOn.has(p)) { tidyOn.add(p); tidyLine = tidyLine.then(() => tidyNow(p, t.id)).finally(() => tidyOn.delete(p)); } }, TIDY_WAIT));
   }
@@ -5233,17 +5241,18 @@ function tidyKeep(p, text) {
 async function tidyNow(p, id) {
   try {
     if (tidyBusy(p, id)) return;
-    let s = tidyDone.get(p);
+    const was = tidyTries()[p] || { n: 0 }, text = memRead(p), x = { n: was.n + (was.s ? 0 : 1), at: Date.now(), size: text.length };
+    let s = was.s;
     if (!s) {
-      s = await TIDY.sort(memRead(p), tidyAsk);
-      tidyDone.set(p, s);
-      if (tidyBusy(p, id)) return; // (at work again: put in after that turn)
+      tidyNote(p, x); // (before it's asked: a restart in the middle counts too)
+      s = await TIDY.sort(text, (a, b) => tidyAsk(a, b).catch((e) => { x.n = was.n; throw e; }), TIDY.beside(p).filter(memPlain)); // (no answer, as without the internet: not one of its times)
+      if (tidyBusy(p, id)) { tidyNote(p, Object.assign({}, x, { s })); return; } // (at work again: put in after that turn)
     }
-    tidyDone.delete(p);
+    tidyNote(p, x);
     if (!memPlain(p)) return;
     const got = TIDY.put(p, memRead(p), s, { plain: memPlain, write: memWrite, keep: (x) => tidyKeep(p, x) });
-    if (!got) { const t = conns.task(id); if (t) setTimeout(() => tidySoon(t), 0); return; } // (lines changed meanwhile: sorted again)
-    if (got.next.length > TIDY.LIMIT) tidyNot.set(p, Date.now());
+    if (!got) { tidyNote(p, Object.assign({}, x, { changed: x.n === 1 })); const t = conns.task(id); if (t) setTimeout(() => tidySoon(t), 0); return; } // (lines changed meanwhile: sorted again)
+    tidyNote(p, got.next.length > TIDY.LIMIT ? Object.assign({}, x, { size: got.next.length }) : null);
     trace('memory sorted ' + p, `${s.text.length} → ${got.next.length}`);
     // Its agents had these lines whole: told only where the rest is now.
     const at = new Set(got.more), short = sysUnits(got.next).filter((u) => !at.has(u));
@@ -5252,7 +5261,7 @@ async function tidyNow(p, id) {
       const was = sysRead(t);
       if (was !== null) sysWrite(t, was + '\n' + short.join('\n'));
     }
-  } catch (e) { tidyDone.delete(p); tidyNot.set(p, Date.now()); console.error('Sorting', p, e.message); }
+  } catch (e) { tidyNote(p, Object.assign({ n: 1, at: Date.now(), size: 0 }, tidyTries()[p], { s: undefined })); console.error('Sorting', p, e.message); }
 }
 // The AI the user picked for Pylon's own work, or the other one when that isn't there.
 async function tidyAsk(system, input) {
