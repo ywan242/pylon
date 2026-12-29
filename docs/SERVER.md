@@ -24,3 +24,8 @@ gives it out on Linux, so its callers don't know the difference.
 
 Electron draws nothing without one (`--ozone-platform=headless` starts, and every picture is 1 × 1). So Xvfb runs beside
 it, with `-nolisten tcp -nolisten local`; its socket in `/tmp/.X11-unix` is closed to agents.
+
+## Terminals: `src/terminal.js`
+
+`script` and `stty` take other words there; the rest is one code. The shell is bash 5, which says when a command starts
+(`PS0`), as zsh does and a Mac's own bash doesn't. A terminal doesn't get the names of Pylon's screen and key.
