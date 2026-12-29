@@ -473,6 +473,7 @@ function lookAgain(c, minMs) {
 const lastOkAt = new Map(); // connection id → when its last signed-in page was written
 function learnHome(t) {
   if (kindOf(t) !== 'web' || !/^https?:/.test(t.url)) return;
+  if (t.private && !t.leftOff) return; // a step of signing in: where that ends is noted when it's over (rememberSignIn)
   // A window a page opened to sign in somewhere else ("Continue with Google", "Connect Slack"),
   // and the page it hands the answer to: not this site's own sign-in, nor its home.
   if (t.opener && tabs.get(t.opener.id)) {
@@ -1668,6 +1669,8 @@ function taskPages(task, o) {
     });
     add('conn:' + c.id, used[c.id], t, c.kind === 'web' ? null : () => termTab(c), t ? page(t, c) : Object.assign({ kind: c.kind === 'web' ? 'web' : 'term', conn: c.id, name: c.name, title: '' }, look(c)), { popups });
   }
+  // Google's sign-in, from its card about the user's email.
+  for (const x of SCR.here.tabs.all()) if (x.signFor === task.id && !x.wc.isDestroyed()) add('tab:' + x.id, Date.now(), x, null, page(x, { id: 'google', name: 'Google', kind: 'web' }, { conn: '' }));
   // Its own terminal, where the person ran a command it suggested.
   {
     const x = tabs.all().find((y) => !y.wc.isDestroyed() && (y.wc.getURL() || y.wanted) === localTermUrl(task.id));
@@ -3590,7 +3593,7 @@ async function pressGoogle(tab) {
   await ev('mouseReleased', { button: 'left', buttons: 0, clickCount: 1 });
   return true;
 }
-// Sites that refuse to sign in inside an app's browser, whatever it says it is: sent to Chrome.
+// Google's own sign-in pages: never where Chrome begins, nor what's loaded again after (the site's own page is).
 const REFUSES = /^https:\/\/accounts\.google\.com\//;
 /* The user's email (src/email.js): signed in to in Settings, on the first page, or from the card an
    agent's sign-up raises when there's none yet. */
@@ -3613,6 +3616,15 @@ function makeMail() {
       w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       return w;
     },
+    // A tab in front; or beside the conversation whose card it's for. Theirs alone, as any sign-in's (setSigning).
+    page: (url, task) => {
+      const from = tabs.active, T0 = task && conns.task(task) ? task : '', t = tabs.open(url, { activate: !T0 }), gone = () => t.wc.isDestroyed();
+      t.setSigning(true);
+      if (T0) { t.signFor = T0; showTab(t, T0); }
+      const show = () => { if (gone()) return; if (T0) { openTask(T0); showTab(t, T0); } else tabs.select(t.id); };
+      return { tab: t, url: () => (gone() ? null : t.wc.getURL()), loading: () => gone() || t.wc.isLoadingMainFrame(), show,
+        close: () => { if (gone()) return; const on = tabs.active === t; tabs.close(t.id); if (on && from && !from.wc.isDestroyed()) tabs.select(from.id); } };
+    },
     ...(fake ? { google: fake, chrome: { siteOf: CHROME.siteOf, pick: async () => (fake.none ? null : { name: 'Chrome' }), mark: async () => { try { return fs.readFileSync(fake.jar, 'utf8'); } catch (e) { return ''; } }, copy: async (b, site, ses) => { await ses.cookies.set({ url: 'https://accounts.google.com', domain: '.google.com', name: 'SID', value: 'pretend', secure: true }); return { copied: 1 }; }, open: async () => {} } } : {}),
   });
   // The mail closed to agents (the switch is off): what their tabs ask of it goes nowhere, whichever
@@ -3629,8 +3641,8 @@ function makeMail() {
 // where: from another Mac, the browser to finish in is on this one, and the page says so.
 const emailView = () => Object.assign(EMAIL.view(), { where: usedThere() ? ` on ${require('./link').deviceName()}` : '' });
 // What the sign-in's buttons do, in Settings and on the card.
-function emailDo(what, arg) {
-  if (what === 'start') EMAIL.start(); else if (what === 'other') EMAIL.start(true); else if (what === 'choose') EMAIL.choose(String(arg || ''));
+function emailDo(what, arg, task) {
+  if (what === 'start') EMAIL.start(false, { task }); else if (what === 'chrome') EMAIL.start(false, { chrome: true }); else if (what === 'other') EMAIL.start(true, { task }); else if (what === 'choose') EMAIL.choose(String(arg || ''));
   else if (what === 'again') EMAIL.again(); else if (what === 'cancel') EMAIL.cancel(); else if (what === 'signout') return EMAIL.signOut();
   return true;
 }
@@ -3649,18 +3661,22 @@ function emailCard(name, taskId, again, signal) {
     const v = emailView(), s = v.state, b = v.browser;
     if (v.me && v.me.at !== before) return end('in');
     const btn = (i, label, primary) => ({ id: i, label, primary: !!primary });
-    const [title, detail, buttons] = !s ? [again ? 'Sign in to your email again' : `${name} needs an account`, again ? 'Google signed Pylon out.' : `Sign in to your email once. Agents sign up for services with it, accept their terms, and can read and write your mail. This brings over every Google account in that browser, and agents can open Drive, Photos and other Google sites too.`, [btn('start', 'Sign in with Google', true), btn('self', 'I’ll sign up myself')]]
+    const [title, detail, buttons] = !s ? [again ? 'Sign in to your email again' : `${name} needs an account`, again ? 'Google signed Pylon out.' : `Sign in to your email once. Agents sign up for services with it, accept their terms, and can read and write your mail. They can open Drive, Photos and other Google sites too.`, [btn('start', 'Sign in with Google', true), btn('self', 'I’ll sign up myself')]]
       : s.at === 'looking' ? ['Looking for your Google sign-in…', '', [btn('cancel', 'Stop')]]
+      : s.at === 'waiting' && v.here ? ['Sign in to Google on the page', 'The agent goes on once you’re in.', [btn('cancel', 'Stop')]]
+      : s.at === 'refused' ? ['Google didn’t let you sign in here', s.browser ? `Sign in with ${s.browser} instead. Pylon brings the sign-in over.` : 'Install Chrome to sign in with, then try again.', [s.browser ? btn('chrome', `Sign in with ${s.browser}`, true) : btn('start', 'Try again', true), btn('self', 'I’ll sign up myself')]]
       : s.at === 'waiting' ? [`Finish signing in to Google in ${b}${v.where}`, v.fresh ? `In the new ${b} window. It closes once you’re in.` : `If macOS asks about ${b}’s sign-ins, choose Always Allow.`, [btn('again', 'Open again', true), btn('cancel', 'Stop')]]
       : s.at === 'pick' ? ['Which email should agents use?', '', s.accounts.map((a, i) => btn('use:' + a.address, a.address, !i)).concat(btn('other', 'Another account'))]
       : ['Couldn’t sign in to Google', s.message, [btn('start', 'Try again', true), btn('self', 'I’ll sign up myself')]];
     const old = id, card = { task: taskId, type: 'signin', tone: 'needs', from: '', state: '', title, detail, buttons, plain: true, mac: 'Sign in to your email on {mac}, in Settings. The agent carries on once you’re in.' };
+    const mineTab = SCR.here.tabs.all().find((x) => x.signFor === taskId && !x.wc.isDestroyed());
+    key.tab = s && s.at === 'waiting' && v.here ? mineTab || null : null;
+    if (key.tab) key.at = key.at || Date.now();
     id = prompt(card, (c) => {
       if (c === 'refresh' || !id) return;
       if (c === 'self') return end('self');
       if (c === 'stop' || c === null || c === undefined) return end('no');
-      if (c === 'start' || c === 'cancel') return emailDo(c); // (shown afresh as it changes)
-      if (c === 'other') return emailDo(c);
+      if (['start', 'cancel', 'other', 'chrome'].includes(c)) return emailDo(c, '', taskId); // (shown afresh as it changes)
       if (String(c).startsWith('use:')) return emailDo('choose', c.slice(4));
       emailDo(c); show();
     });
@@ -3727,11 +3743,11 @@ function deviceCard(taskId, signal) {
   });
 }
 const signCards = new Map(); // tab id → its open sign-in card's { chrome(), browser() }
-// with: the browser the user signs in with (signInWith), or null: then on the page in Pylon.
+// with: the browser the user signs in with (signInWith), or null: on the page in Pylon, as it is unless they set or choose it otherwise.
 // (An agent's command comes from no screen: the device touched last says where the user is.)
 const lastUsedThere = () => { const l = devices ? devices.home.using().sort((a, b) => b.used - a.used)[0] : null; return !!l && Date.now() - l.used < macIdle(); };
 const userThere = () => !!usedThere() || lastUsedThere();
-async function signInWith() { return userThere() || settings.get('signInWith') === 'pylon' ? null : CHROME.pick().catch(() => null); }
+async function signInWith() { return userThere() || settings.get('signInWith') !== 'chrome' ? null : CHROME.pick().catch(() => null); }
 // ask: ({ n, title, url, known }), and ask.there(), whether there is one to ask: the agent it's for says whether that page of the sign-in window is behind the sign-in (pylon.js).
 function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given, ask }) {
   const T = (...a) => trace('sign-in ' + conn.id, ...a);
@@ -3752,10 +3768,11 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
     try { return vault.load().find((i) => i.kind === 'login' && i.fields.password && sameSite(hostOf(tab.url), i.site)) || null; } catch (e) { return null; }
   };
   let id = '';
-  // Signing in, or up, is always done in Chrome (src/chrome.js), and Pylon copies that site's sign-in over:
-  // one way that every site takes, not Pylon's own page first and Chrome once that fails. A password the
-  // vault has can still be filled in here. Without such a browser, or used from another Mac: on the page
-  // in Pylon. chrome: null, or { state: 'waiting' | 'failed', message }.
+  // Signing in, or up, is done on the page here, beside the conversation. Chrome is the other way, a button on the
+  // card: for what only Chrome has (a saved password, a passkey), and the first one when the site turned Pylon away.
+  // There (src/chrome.js) Pylon copies that site's sign-in over after. Not from another Mac: Chrome opens on this one.
+  // chrome: null, or { state: 'waiting' | 'failed', message }.
+  let other = null, refused = '', passkey = false, unsure = false, said = false, notYet = false; // other: the browser that button opens
   let browser = given || null, chrome = null, onPage = false; // onPage: a password was filled in on the page in Pylon, which shows from then on
   // The card over Chrome (src/chromecard.js), while Pylon isn't in front: there the conversation shows the
   // same. Not for a sign-in used from another Mac: Chrome opens on this one's screen.
@@ -3948,7 +3965,9 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
   };
   // The page in Pylon isn't the one to use then: it isn't shown beside the conversation (taskPages).
   function inChrome() { return !!browser && !onPage && !(chrome && chrome.state === 'code'); }
-  if (tab) signCards.set(tab.id, { inChrome });
+  // It wants a passkey Pylon hasn't got: said on this card, not on one more.
+  if (tab) signCards.set(tab.id, { inChrome, passkey: () => { if (open && !passkey) { passkey = true; if (!browser) again(); } } });
+  if (!terminal && !browser && tab) CHROME.pick().then((b) => { other = b; if (b && open && !browser && !userThere()) again(); }).catch(() => {});
   // A "Continue with Google" button on the page: the card offers it. Looked for again as the page
   // loads (sign-in buttons often come a moment after the page).
   let google = false;
@@ -3994,14 +4013,15 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
     id = prompt(card = { task: taskId || '', tab: !taskId && !terminal && tab && tabs.get(tab.id) ? tab.id : '',
       // Three lines: who's waiting, what to do, and that it carries on by itself.
       type: 'signin', noPage: inChrome(), tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
-      title: terminal ? `Sign in to ${conn.name} in the terminal` : `Sign in to ${viaChrome ? called : conn.name}`,
-      detail: item ? `Your password${item.fields.username ? ' for ' + item.fields.username : ''} is saved.` : viaChrome && !conn.home ? `No account yet? Sign up in ${browser.name}.` : '',
-      watching: 'Continues once you’re in',
+      title: terminal ? `Sign in to ${conn.name} in the terminal` : notYet && !viaChrome && !refused ? `Not signed in to ${called} yet` : refused && !viaChrome ? `${refused} didn’t let you sign in here` : `Sign in to ${viaChrome ? called : conn.name}`,
+      detail: refused ? (other && !userThere() ? `Sign in with ${other.name} instead. Pylon brings the sign-in over.` : 'Try another way to sign in on the page.') : passkey ? `Your passkey isn’t in Pylon. Choose another way on the page${other && !userThere() ? `, or use ${other.name}` : ''}.` : item ? `Your password${item.fields.username ? ' for ' + item.fields.username : ''} is saved.` : viaChrome && !conn.home ? `No account yet? Sign up in ${browser.name}.` : '',
+      watching: refused && !viaChrome ? '' : 'Continues once you’re in',
       why: 'Agents never see your password or codes.',
       buttons: viaChrome
         ? [{ id: 'chrome', label: `Sign in with ${browser.name}`, primary: true }].concat(item ? [{ id: 'fill', label: 'Fill it in' }] : [], [{ id: 'stop', label: 'Stop waiting' }])
-        : (google ? [{ id: 'google', label: 'Continue with Google', primary: true }] : [])
-          .concat(item ? [{ id: 'fill', label: 'Fill it in', primary: !google }] : [], [{ id: 'stop', label: 'Stop waiting' }]),
+        : refused && other && !userThere() ? [{ id: 'chrome', label: `Sign in with ${other.name}`, primary: true }].concat(unsure ? [{ id: 'page-done', label: 'I’m signed in' }] : [], [{ id: 'stop', label: 'Stop waiting' }])
+          : (google ? [{ id: 'google', label: 'Continue with Google', primary: true }] : [])
+            .concat(item ? [{ id: 'fill', label: 'Fill it in', primary: !google }] : [], unsure ? [{ id: 'page-done', label: 'I’m signed in' }] : [], other && !userThere() ? [{ id: 'chrome', label: `Use ${other.name}` }] : [], [{ id: 'stop', label: 'Stop waiting' }]),
     }, onChoice);
     // The task's page shows the same card: its words and buttons.
     if (taskId) { signWaits.set(taskId, { id, card, key: mine }); sendPages('tasks', null); }
@@ -4011,11 +4031,16 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
       const item = saved();
       // On another Mac since the card came: Chrome would open where they aren't.
       if (choice === 'chrome' && open && userThere()) choice = 'here';
-      if (choice === 'chrome' && open) { onPage = false; withChrome(); return; }
+      if (choice === 'chrome' && open) {
+        onPage = false;
+        if (!browser) { T('to chrome', refused || (passkey ? 'passkey' : 'chosen')); browser = other; if (tab) for (const x of tabs.all().filter((y) => y.opener === tab)) tabs.close(x.id); } // (its Google window goes)
+        withChrome(); return;
+      }
+      if (choice === 'page-done' && open) { said = true; show(); return; }
       if (choice === 'chrome-open' && open) { const pid = CHROME.pidOf(browser); (pid ? CHROMECARD.toFront(pid) : Promise.resolve(false)).then((ok) => ok || CHROME.open(browser, startUrl())).catch(() => {}); show(); return; }
       if (choice !== 'refresh') T('choice', choice);
       if (choice === 'chrome-done' && open) { saidIn('click'); return; }
-      if (choice === 'here' && open) { floatEnd(); CHROME.done(browser); browser = null; chrome = null; if (conn.manual) tab.setManual(true); show(); if (tab && !tab.wc.isDestroyed()) showTab(tab, taskId); look4google(); return; }
+      if (choice === 'here' && open) { floatEnd(); CHROME.done(browser); browser = null; chrome = null; refused = ''; if (conn.manual) tab.setManual(true); show(); if (tab && !tab.wc.isDestroyed()) showTab(tab, taskId); look4google(); return; }
       if (taskId && open && (choice === 'google' || (choice === 'fill' && item))) signHeld.set(taskId, { card: {}, key: mine }); // (the page stays the one that needs them)
       if (taskId) signWaits.drop(taskId, mine);
       if (choice === 'google' && open) {
@@ -4041,6 +4066,11 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
   return {
     open: () => open,
     agentSaysIn,
+    onPage: () => !!tab && !inChrome(),
+    notYet: () => { notYet = true; unsure = false; if (open) again(); },
+    saidIn: () => { const s = said; said = false; return s; },
+    // What the wait saw on the page: a site that turned Pylon away stays so on the card; unsure: it can't tell whether they're in.
+    sees: (x) => { const r = refused || x.refused; if (!open || browser || (r === refused && x.unsure === unsure)) return; if (r !== refused) T('refused by', r); refused = r; unsure = x.unsure; again(); },
     close: (ok) => {
       if (tab) signCards.delete(tab.id);
       floatEnd();
@@ -4202,6 +4232,7 @@ async function pylonPasskey(t, m) {
 function passkeyCard(t, kind) {
   if (Date.now() - (t.passkeyAt || 0) < 30000) return;
   t.passkeyAt = Date.now();
+  if (!/^create/.test(kind)) for (let x = t; x; x = x.opener) { const c = signCards.get(x.id); if (c) { x.passkeyAt = t.passkeyAt; c.passkey(); return; } }
   const url = t.wc.getURL();
   const c = conns.forUrl(url);
   const site = c ? c.name : hostOf(url) || 'This site';
@@ -4766,7 +4797,7 @@ const SETUP_SYSTEM = `You set up one connection in the user's Pylon, so that any
 The user asked for a connection, not for the steps. Decide the rest yourself: which addresses, which kind of key, its name, its access. They are asked only for what nobody else can do: signing in, proving they're human, paying. (One more: which account or organisation, when there are several and nothing says which: \`pyl ask\`.) Never for a key, never whether to go on.
 
 1. Read the memo (\`pyl memo <conn>\`) and what's there already (\`pyl list\`, \`pyl vault list\`).
-2. Get in. A website: \`pyl web <conn> open\`; when it needs an account, Pylon asks the user, who signs in or signs up in their own browser, and your command waits, then carries on signed in. Never fill in a sign-up yourself.
+2. Get in. A website: \`pyl web <conn> open\`; when it needs an account, Pylon asks the user, who signs in or signs up on that page, in Pylon, and your command waits, then carries on signed in. Never fill in a sign-up yourself.
 3. Prefer the API. When the service has one that covers the use, add it: \`pyl add api <base address> --of <website conn> --name … --about … --key-later\` (an API connection without its website: add the website, that's where the key is made). Services often split an API over addresses (uploads, git over https, a data host): add each one the use needs, with the same key (\`pyl vault use <id> --for <conn>\`). No usable API, or one that only takes a sign-in Pylon can't do (Google's consent for an app): connect the service's website instead and say so; that's no problem to report.
 4. Make the key on the site, signed in as the user: name it "Pylon" (taken: another name; leave the old one alone), full read and write for everything of theirs (also when a task asked for one part, or for "only" that: the next one needs another; a limit the user set themselves holds), no end date or the longest there is. Leave out only billing, deleting the account and managing who gets in. When the page shows the key, \`pyl web <conn> save-secret <ref> --as token --for <api conn>\` (a key ID and its secret: \`--as password --user <the ID>\`; a file: \`pyl web <conn> download "<button>" --for <conn>\`). A service that gives an app a client ID and secret instead: \`pyl add api … --auth client --token-url …\`.
 5. A server: find its key first (\`pyl vault list\`, ~/.ssh, the console's download), then \`pyl ssh <conn> -- uptime\`. \`pyl add ssh\` exits 5 when it doesn't work yet.
@@ -7056,6 +7087,7 @@ const CALL_ACTS = {
 // What the user is looking at in Pylon: the page in front, and with a task, the page beside it.
 // text: also what those pages say (the desk's on_screen tool); without it, a line for each.
 function viewLine(t) {
+  if (t.private) return 'a page the user is signing in on, theirs alone';
   const v = tabView(t);
   const k = v.kind;
   const what = k === 'task' ? (v.task ? `the task “${v.title}” (id ${v.task}, ${v.status === 'needs' ? 'waiting for the user' : v.status})` : 'the first page of a workspace with no agent yet')
@@ -7095,7 +7127,7 @@ function screenLook() {
     const p = Object.assign({ tab: t.id, at, line: viewLine(t), sel: null }, screenWhose(t));
     // A website by its name and address: the site and path; only the site when it isn't a connection.
     // Never what follows (a ? or a #), nor a name and password in it.
-    if (p.kind === 'web') {
+    if (p.kind === 'web' && !t.private) {
       let u = null;
       try { u = new URL(t.wc.getURL()); } catch (e) { /* none yet */ }
       const c = conns.get(p.conn);
@@ -7107,7 +7139,7 @@ function screenLook() {
       if (P.title) p.name = P.title;
       if (P.item && ['note', 'sheet', 'file', 'design', 'dashboard'].includes(P.kind)) p.line = `the ${P.kind} “${P.title}”`;
     }
-    if (!SEEN_KINDS.has(p.kind) || t.manual) return p;
+    if (!SEEN_KINDS.has(p.kind) || t.manual || t.private) return p;
     p.sel = await SCREEN.read(t.wc, !['web', 'app'].includes(p.kind), t.vaultFilled);
     // Files, with a file open beside the list: what's selected in the file.
     const f = p.sel && p.sel.tab && tabs.get(p.sel.tab);
@@ -7176,7 +7208,8 @@ async function screenCmd(argv, who, ctx) {
     const f = p.file && tabs.get(p.file), at = f && f.filesOf === t.id && !f.wc.isDestroyed() ? f : t;
     const shut = () => (t.wc.isDestroyed() || at.wc.isDestroyed() ? 'That page was closed.'
       : [t, at].some((x) => screenMay(screenWhose(x), ctx) !== 'all') ? no
-        : t.vaultFilled || t.manual ? 'Pylon filled in something private on that page, or the user took it over, so there’s no picture of it now.' : '');
+        : t.private || at.private ? 'The user is signing in on that page, so there’s no picture of it.'
+          : t.vaultFilled || t.manual ? 'Pylon filled in something private on that page, or the user took it over, so there’s no picture of it now.' : '');
     if (shut()) return { out: shut(), code: 77 };
     const url = at.wc.getURL(), img = await screenShot(at);
     if (shut()) return { out: shut(), code: 77 };
@@ -7230,7 +7263,7 @@ async function onScreen(text) {
   if (!text) return lines.join('\n');
   // A task's own words come from task_show; any other page, from the page.
   for (const [label, x] of [['The page in front says', isTask(t) ? null : t], ['The page beside it says', side]]) {
-    if (!x || x.wc.isDestroyed()) continue;
+    if (!x || x.wc.isDestroyed() || x.private) continue;
     const s = await x.wc.executeJavaScript('document.body ? document.body.innerText : ""').catch(() => '');
     if (String(s).trim()) lines.push(`${label}:\n${String(s).replace(/\n{3,}/g, '\n\n').trim().slice(0, 6000)}`);
   }
@@ -12879,12 +12912,11 @@ app.on('before-quit', (e) => {
   CHROME.doneAll();
   for (const tm of terms.values()) if (tm.proc) tm.proc.kill('SIGHUP');
 });
-// Pages see plain Chrome: Google's sign-in refuses a browser that says it's Electron (or an
-// unknown "Browser/0.1.0") as an embedded app.
+// What pages are told the browser is (src/says-who.js): Chrome, and to Google's sign-in what it is, Electron.
 function plainUserAgent() {
-  const plain = (ua) => ua.replace(/ (Electron|Browser|Pylon)\/\S+/g, '');
-  app.userAgentFallback = plain(app.userAgentFallback);
-  eachSession((ses) => ses.setUserAgent(plain(ses.getUserAgent())));
+  const WHO = require('./says-who'), own = WHO.bare(app.userAgentFallback);
+  app.userAgentFallback = WHO.toSites(own);
+  eachSession((ses) => { ses.setUserAgent(app.userAgentFallback); WHO.tellGoogle(ses, own); });
   eachSession(keepSignIns);
   readySession(PARTITION);
 }

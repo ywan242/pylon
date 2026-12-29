@@ -212,5 +212,6 @@ function pages(o) {
   return { code, look, tap, scroll, type, choose, box, back };
 }
 // The box for a one-time code the page asks for, if it does (a sign-in that isn't through yet).
-const asksCode = async (t) => (t.manual || t.wc.isDestroyed() ? null : run(t, CODE).catch(() => null));
+// (also: in manual mode too, where Pylon only looks)
+const asksCode = async (t, also) => ((t.manual && !also) || t.wc.isDestroyed() ? null : run(t, CODE).catch(() => null));
 module.exports = { pages, watchSecrets, asksCode };

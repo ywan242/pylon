@@ -3,6 +3,7 @@
 // in for them (cookies, tokens, SSH sessions it keeps), asks the user where the approval rules say
 // so, stops for the user when a sign-in needs a person, and never hands a secret to the agent.
 const { watchSecrets, asksCode } = require('./phone-page');
+const SIGNING = require('./signing');
 const { execFile } = require('child_process');
 const GUIDE = require('./page-guide');
 const fs = require('fs');
@@ -529,10 +530,11 @@ The user's part:
                                              on the step that shows the card boxes, once. Quote
                                              --to and --what in single quotes, so a "$" stays.
 
-  (A sign-in)                               the user does it in Chrome, from the card open shows: nothing
-                                             to set up. They ask to use Chrome: run open, and say so.
-  pyl web <conn> signed-in                   they're in, by the page open told you they're at: closes
-                                             their sign-in window and brings the sign-in over
+  (A sign-in)                               the user does it on the page in Pylon, beside the
+                                             conversation: open waits, and goes on once they're in.
+                                             They'd rather use Chrome: a button on that card does it.
+  pyl web <conn> signed-in                   in Chrome only: they're in, by the page open told you they're
+                                             at: closes their sign-in window and brings the sign-in over
   pyl web <conn> manual                     the site refuses a browser an agent drives ("your
                                              browser is unusual", a bot check): the user drives the
                                              tab instead and Pylon keeps out of the page. Tell them
@@ -1260,11 +1262,11 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       none: () => !on.size,
     };
   }
+  // The site that turned Pylon away, on the page or in a window it opened (“Continue with Google”); '' when none did.
+  const refusedOn = (tab) => [tab, ...tab.mgr.all().filter((x) => x.opener === tab && !x.wc.isDestroyed())].map((x) => SIGNING.refusedBy(x.wc.getURL())).find(Boolean) || '';
   async function waitForSignIn(conn, tab, who, ctx, opened) {
-    // A site that refuses a browser an agent drives: the user signs in with the tab in manual mode.
-    // With Chrome there to sign in in, that does it.
+    // On the page here; in Chrome first only when the user set it so.
     const via = o.signInWith ? await o.signInWith() : null;
-    if (conn.manual && !via) { tab.setManual(true); return waitManual(conn, tab, who, ctx); }
     if (!signInWaits.has(conn.id)) { asideNow.delete(`${ctx.task || ''} ${conn.id}`); lookNow.delete(`${ctx.task || ''} ${conn.id}`); } // over since: what it's told is how it ended
     // Run again straight after the user said Stop waiting: no new card.
     if (userStopped(conn) && !signInWaits.get(conn.id)) return false;
@@ -1290,6 +1292,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       w = (async () => {
         conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' });
         if (!via || !ctx.task) showTab(tab, ctx.task || ''); // (in Chrome: this page isn't the one to use. With no conversation to show the card in, it's over this page)
+        tab.setSigning(true);
+        if (conn.manual && !via) tab.setManual(true); // (it refuses a browser an agent drives: nothing of Pylon's is in the page)
         const card = signInCard({ with: via, conn, who, task: ctx.taskTitle || '', taskId: ctx.task || '', tab, want: opened || '', ask: ctx.task ? ask : null });
         at.card = card;
         const T = (...a) => trace('sign-in ' + conn.id, ...a);
@@ -1306,20 +1310,38 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         };
         pointOut();
         const until = Date.now() + waitMs();
-        let ok = false, yes = 0;
+        let ok = false, yes = 0, unsure = 0;
         while (Date.now() < until && !tab.wc.isDestroyed()) {
-          await sleep(2000);
+          await sleep(1200);
           if (want.none() || (late.size && !w.go.size && calledOff && [...late].every(calledOff))) { T('called off'); break; }
           if (!card.open()) { signInStopped.set(conn.id, Date.now()); T('stopped', 'the card was closed (Stop waiting, or its X)'); break; } // the user closed it: stop waiting
           // Twice in a row: between two steps of a sign-in, a page can briefly look signed in.
           // (A page that asks for a one-time code has no password box either, and isn't through.)
-          yes = (await signedIn(tab)) && !(await asksCode(tab)) ? yes + 1 : 0;
+          // On the page here, one between two steps (“check your phone”, the site's front page) isn't in either: what
+          // can't be told from one, the user says, with a button the card has then.
+          const maybe = (await signedIn(tab)) && !(await asksCode(tab, true));
+          if (tab.wc.isDestroyed()) break;
+          const step = maybe && card.onPage() ? await SIGNING.at(tab, conn.url || conn.home) : '';
+          yes = maybe && step !== 'step' ? yes + 1 : 0;
+          unsure = maybe && step === 'step' ? unsure + 1 : 0;
+          if (card.onPage()) card.sees({ refused: refusedOn(tab), unsure: unsure >= 8 });
+          // They say so: the page that was asked for tells. Sent back to signing in, they aren't.
+          if (card.saidIn() && maybe) {
+            T('the user says in', bare(tab.wc.getURL()));
+            await tab.wc.loadURL(opened && /^https?:/.test(opened) ? opened : conn.url || conn.home || tab.wc.getURL()).catch(() => {});
+            await sleep(800);
+            if (tab.wc.isDestroyed()) break;
+            if (await signedIn(tab) && !(await asksCode(tab, true))) { ok = true; break; }
+            unsure = 0;
+            card.notYet();
+          }
           const u = tab.wc.isDestroyed() ? '' : bare(tab.wc.getURL());
           if (u !== lastUrl) { lastUrl = u; T('page', { url: u, signedIn: !!yes, signInAddress: !!signInUrl(tab.wc.getURL()) }); }
           if (yes >= 2) { ok = true; break; }
           if (!yes) pointOut();
         }
         card.close(ok);
+        if (!tab.wc.isDestroyed()) tab.setSigning(!ok, !ok);
         T('done', { ok, url: tab.wc.isDestroyed() ? 'closed' : bare(tab.wc.getURL()), waited: Math.round((Date.now() - started) / 1000) + ' s' });
         if (ok) freshSignIn.set(conn.id, Date.now());
         if (ok && tab.manual) tab.setManual(false); // signed in by hand (Manual on its bar): back to the agent
@@ -1358,12 +1380,15 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     tab.setManual(true);
     if (ctx && ctx.task) tab.handed = { task: ctx.task, at: Date.now() }; // (the panel opens for it: paneHands)
     showTab(tab, (ctx && ctx.task) || '');
+    refusesAgents(conn);
+    log({ who: (ctx && ctx.who) || '', task: (ctx && ctx.task) || '', conn: conn.id, cmd: `pyl web ${conn.id} manual`, code: 0, result: 'Manual mode' });
+  }
+  function refusesAgents(conn) {
     if (!conn.manual) {
       conns.update(conn.id, { manual: true });
       const when = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-      try { conns.addToMemo(conn.id, 'pitfall', `Sign-in refuses a browser an agent drives (noted by Pylon, ${when}). Pylon puts its tab in manual mode for the user to sign in: tell them the steps, then wait with any pyl web command.`, '', 'Sign-in refuses a browser an agent drives'); } catch (e) { /* the memo is a help */ }
+      try { conns.addToMemo(conn.id, 'pitfall', `Sign-in refuses a browser an agent drives (noted by Pylon, ${when}). Pylon keeps out of the page while the user signs in: any pyl web command waits for them.`, '', 'Sign-in refuses a browser an agent drives'); } catch (e) { /* the memo is a help */ }
     }
-    log({ who: (ctx && ctx.who) || '', task: (ctx && ctx.task) || '', conn: conn.id, cmd: `pyl web ${conn.id} manual`, code: 0, result: 'Manual mode' });
   }
   async function waitManual(conn, tab, who, ctx) {
     if (ctx.onWait) ctx.onWait('manual');
@@ -1409,7 +1434,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         s.passkey ? 'it asks for a passkey' : '',
         s.landed ? `once signed in it lands on ${s.landed}: open that directly next time` : '',
       ].filter(Boolean);
-      if (s.landed && /^https?:/.test(s.landed)) conns.update(conn.id, { home: s.landed }); // where its tab opens from now on
+      if (s.landed && /^https?:/.test(s.landed) && (!conn.url || SIGNING.siteOf(conn.url) === SIGNING.siteOf(s.landed))) conns.update(conn.id, { home: s.landed }); // where its tab opens from now on
       conns.addToMemo(conn.id, 'before', `Sign-in (noted by Pylon, ${when}): ${bits.join('; ')}. When pyl says the user needs to sign in, wait for it; the user does it on the page, and the session is kept.`, '', 'Sign-in (noted by Pylon');
       // A sign-in that worked makes Pylon's note that it couldn't out of date.
       try { conns.removeFromMemo(conn.id, 'Sign-in asks for a passkey (noted by Pylon'); } catch (e) { /* none */ }
@@ -1458,6 +1483,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (action === 'request') {
       const id = argv.find((a) => !a.startsWith('--'));
       const x = id && tab.reqs.get(id);
+      if (x && x.kept) return { out: 'That request was part of the user’s sign-in, so it isn’t shown. Load the page again for its own.', code: 1 };
       if (!x) return { out: `No request “${id || ''}” on ${conn.name}'s page now (requests are kept for the page that's open). List them: pyl web ${conn.id} requests`, code: 1 };
       const heads = Object.entries(x.headers || {}).map(([k, v]) => `  ${k}: ${SECRET_HEADER.test(k) ? '(kept by Pylon; fetch --like uses it)' : v}`).join('\n');
       let body = '', buf = null;
@@ -1473,7 +1499,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     // fetch <url|path> [--like <id>] [--method M] [--data|--json '<body>'] [-H 'K: V'] [--out file]
     const like = valueOf(argv, '--like');
-    const base = like ? tab.reqs.get(like) : null;
+    const base = like && !(tab.reqs.get(like) || {}).kept ? tab.reqs.get(like) : null;
     if (like && !base) return { out: `No request “${like}” on the page now. List them: pyl web ${conn.id} requests`, code: 1 };
     const valuedNames = ['--like', '--method', '--data', '--json', '--out', '-H', '--header'];
     const positional = argv.filter((a, i) => !a.startsWith('-') && !valuedNames.includes(argv[i - 1]));
@@ -1574,7 +1600,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const say = String(argv[0] || '').trim();
     if (argv.length !== 1 || !say || /^(ref_\d+|--\S*)$/.test(say)) throw new Error(`pyl web ${conn.id} guide "<what to do>"\nOne box over the page says it, in your words: nothing on the page is marked, so name the button or box as the page does.`);
     // A site whose sign-ins are manual: nothing drawn on its sign-in page; the user drives it.
-    if (conn.manual) { const t = await ensureWebTab(conn); if (!(await signedIn(t, conn))) { if (o.signInWith && await o.signInWith()) { const ok = await waitForSignIn(conn, t, who, ctx); return ok ? { out: `${conn.name} needed a sign-in, and the user has signed in now. Read the page again.`, code: 4 } : { out: notSignedIn(conn, ctx), code: 3 }; } manualOn(conn, t, Object.assign({ who }, ctx)); return { out: `This site refuses a browser an agent drives, so its sign-in is done in manual mode. ${manualTold(conn)}`, code: 0 }; } }
+    if (conn.manual) { const t = await ensureWebTab(conn); if (!(await signedIn(t, conn))) { const ok = await waitForSignIn(conn, t, who, ctx); return ok ? { out: `${conn.name} needed a sign-in, and the user has signed in now. Read the page again.`, code: 4 } : { out: notSignedIn(conn, ctx), code: 3 }; } }
     const tab = await ensureWebTab(conn);
     watchSecrets(tab);
     // One box on a page at a time: another agent's there first, this one's comes after it.
@@ -1624,12 +1650,12 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   async function webAfterSignIn(conn, argv, who, ctx) {
     if (!(await waitForSignIn(conn, await ensureWebTab(conn), who, ctx))) return { out: notSignedIn(conn, ctx), code: 3 };
     const first = argv[0] === 'do' ? stepWords(argv[1] || '')[0] : argv[0] || 'open';
-    if (!['open', 'read', 'text', 'find', 'screenshot', 'shot'].includes(first)) return { out: `${conn.name} asked for a sign-in, and the user has signed in now. The page changed: read it again, then repeat “${argv[0]}”.`, code: 4 };
+    if (!['open', 'read', 'text', 'find', 'screenshot', 'shot', 'wait'].includes(first)) return { out: `${conn.name} asked for a sign-in, and the user has signed in now. The page changed: read it again, then repeat “${argv[0]}”.`, code: 4 };
     return web(conn, argv, who, ctx);
   }
   function web(conn, argv, who, ctx) {
+    if (signInWaits.has(conn.id) && !['manual', 'signed-in'].includes(argv[0])) return webAfterSignIn(conn, argv, who, ctx); // (also wait and guide: the page is the user's)
     if (['guide', 'wait', 'manual', 'pay', 'dialog', 'signed-in'].includes(argv[0])) return webNow(conn, argv, who, ctx);
-    if (signInWaits.has(conn.id)) return webAfterSignIn(conn, argv, who, ctx);
     if (onCard.get(conn.id) && ['read', 'text', 'find', 'screenshot', 'shot', 'requests', 'request'].includes(argv[0])) return webNow(conn, argv, who, ctx);
     const before = tabTurns.get(conn.id) || Promise.resolve();
     const mine = before.then(() => webNow(conn, argv, who, ctx));
@@ -1792,16 +1818,21 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (said === 'on') return { out: `The user has gone on to another step of the sign-in, so nothing was closed. Run the same command as before again; it waits on.`, code: 2 };
       if (said === 'no') return { out: `You said so at this page before, and they weren't in: nothing was closed. Run the same command as before again; it waits on.`, code: 2 };
       if (said && said.page) { w.at.page = null; lookNow.set(key, { page: said.page, at: Date.now() }); return { out: `${told ? 'The user has gone on to another page since, so nothing was closed.\n' : ''}${lookTold(conn, said.page)}`, code: 3 }; }
-      if (!said) return { out: `Nothing to bring over from: the user isn't signing in in a Chrome window of Pylon's just now. Run your command again; it waits for them.`, code: 2 };
+      if (!said) return { out: `There's no Chrome window to judge: the user signs in on the page in Pylon, which sees for itself when they're in. Run your command again; it waits for them.`, code: 2 };
       w.at.page = null;
       return await waitForSignIn(conn, t, who, Object.assign({}, ctx, { saysIn: true })) ? { out: `The user is in, and their sign-in is here. Read the page (pyl web ${conn.id} read) before you go on: if it isn't what one sees signed in, say so.`, code: 0 } : { out: notSignedIn(conn, ctx), code: 3 };
     }
     if (action === 'manual') { const t = await ensureWebTab(conn);
-      // Not signed in: Chrome does that, on a site that refuses Pylon too.
-      if (!(await signedIn(t, conn)) && o.signInWith && await o.signInWith()) { const ok = await waitForSignIn(conn, t, who, ctx); return ok ? { out: `The user signed in to ${conn.name}, in Chrome. Read the page again.`, code: 0 } : { out: notSignedIn(conn, ctx), code: 3 }; }
+      // Not signed in: that comes first, on the page with Pylon out of it.
+      if (!(await signedIn(t, conn))) { refusesAgents(conn); const ok = await waitForSignIn(conn, t, who, ctx); return ok ? { out: `The user signed in to ${conn.name}. Read the page again.`, code: 0 } : { out: notSignedIn(conn, ctx), code: 3 }; }
       manualOn(conn, t, Object.assign({ who }, ctx)); return { out: manualTold(conn), code: 0 }; }
     // The user is driving it: wait until they hand it back (or are signed in), then go on.
     const mt = await ensureWebTab(conn);
+    // Their sign-in was given up before they were in, and the page has been theirs since: in by now?
+    if (mt.leftOff) {
+      if (action === 'open' || (await signedIn(mt) && !(await asksCode(mt, true)) && await SIGNING.at(mt, conn.url || conn.home) !== 'step')) mt.setSigning(false);
+      else return await waitForSignIn(conn, mt, who, ctx) ? { out: `${conn.name} asked for a sign-in, and the user has signed in now. Read the page again.`, code: 4 } : { out: notSignedIn(conn, ctx), code: 3 };
+    }
     if (ctx && ctx.task) mt.usedBy = { task: ctx.task, at: Date.now() }; // (the phone shows it there: main.js phoneSite)
     if (mt.manual) {
       if (!(await waitManual(conn, mt, who, ctx))) return { out: `The user is still driving ${conn.name}'s tab (manual mode) and hasn't handed it back. Ask them in your answer, then try again.`, code: 3 };
@@ -1935,10 +1966,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // A page that wants a sign-in: wait for the user, then try once more.
     let waited = false;
     const isIn = await signedIn(tab, conn);
-    if (!isIn && conn.manual && !(o.signInWith && await o.signInWith())) { // (with Chrome: the wait below)
-      manualOn(conn, tab, Object.assign({ who }, ctx));
-      return { out: `${conn.name} needs a sign-in, and this site refuses a browser an agent drives. ${manualTold(conn)}`, code: 0 };
-    }
     if (!isIn) {
       waited = true;
       if (!(await waitForSignIn(conn, tab, who, ctx, action === 'open' ? args.url : ''))) return { out: notSignedIn(conn, ctx), code: 3 };

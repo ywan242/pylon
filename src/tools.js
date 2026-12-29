@@ -169,7 +169,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     return s;
   }
 
-  const where = (t) => `${t.id} · ${t.isNewTab() ? 'New tab' : (t.title || '(no title)')} · ${t.url || 'new tab'}`;
+  const where = (t) => t.private ? `${t.id} · the user is signing in` : `${t.id} · ${t.isNewTab() ? 'New tab' : (t.title || '(no title)')} · ${t.url || 'new tab'}`;
 
   // Input waits for the page to acknowledge it. If the page is slow to, carry on: the event is already queued.
   const soon = (p, ms) => Promise.race([p.catch((e) => { throw new ToolError(e.message); }), sleep(ms || 2500)]);
@@ -767,6 +767,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     const t = pick(a); tabs.touch(t);
     if (a.request_id) {
       const x = t.reqs.get(a.request_id);
+      if (x && x.kept) throw new ToolError('That request was part of the user’s sign-in, so it isn’t shown.');
       let r;
       try { r = await t.cdp('Network.getResponseBody', { requestId: a.request_id }); }
       catch (e) { throw new ToolError(`No body for ${a.request_id}: ${e.message}. Bodies are kept only for recent requests on the current page.`); }
@@ -947,6 +948,12 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
       const a = args || {};
       if (!d) return { content: txt(`There is no tool called ${name}.`), isError: true };
       try {
+        // (vault_fill by the user's own click on the card: c.user)
+        if (!c.user && (!ANY_PAGE.has(name) || ['navigate', 'wait', 'tab_close'].includes(name))) {
+          let t = null;
+          try { t = a.tab_id ? tabs.get(a.tab_id) : tabs.active; } catch (e) { /* none */ }
+          if (t && t.private) throw new ToolError('The user is signing in on this page. Nobody reads or uses it until they’re in.');
+        }
         if (!ANY_PAGE.has(name)) {
           let t = null;
           try { t = a.tab_id ? tabs.get(a.tab_id) : tabs.active; } catch (e) { /* none */ }

@@ -109,6 +109,7 @@ class Tab {
     this.agentAt = 0;
     this.said = []; // what the page's alerts said to an agent
     this.dialog = null; // a question of the page's (confirm) waiting for its answer
+    this.signing = false; // the user signs in on it: no agent reads it (private, setSigning)
     this.src = ''; // the connection whose tabs this one is among, when its address doesn't say
     this.wire();
     this.attach();
@@ -140,11 +141,22 @@ class Tab {
     this.mgr.changed(true);
   }
 
+  // The user is signing in on this page, or in a window it opened (Google's): what they type and what the page sends
+  // is theirs. Agents' tools keep off it (tools.js), and what's noted of its requests is only that they were made.
+  get private() { for (let t = this, n = 0; t && n < 5; t = t.opener, n++) if (t.signing) return true; return false; }
+  // left: the wait is over and they aren't in. They may sign in all the same, so it stays theirs until an agent's next
+  // command finds them in, or opens another page (pylon.js webNow).
+  setSigning(on, left) {
+    if (on && !this.signing) this.signingAt = Date.now();
+    this.signing = !!on; this.leftOff = !!left;
+    if (on) { this.logs = []; for (const x of this.reqs.values()) Object.assign(x, { post: '', kept: true }); }
+  }
+
   /* A page's own boxes (alert, confirm) stop everything on it until they're answered.
      Yours show as usual. One an agent's command brought up is the agent's: an alert is closed and
      told to it, a question waits for its answer (pyl web <conn> dialog), and after a minute
      without one it's shown to you. (Electron has no prompt(): pages that ask that way get an error.) */
-  byAgent() { return this.agents > 0 || Date.now() - this.agentAt < 4000; }
+  byAgent() { return !this.private && (this.agents > 0 || Date.now() - this.agentAt < 4000); }
   onDialog(info, callback) {
     const d = { type: info.dialogType || 'alert', message: String(info.messageText || '') };
     d.answer = (ok) => {
@@ -445,6 +457,7 @@ class Tab {
   }
 
   log(level, text) {
+    if (this.private) return;
     this.logs.push({ level, text: String(text || '').slice(0, 4000), time: Date.now() });
     if (this.logs.length > MAX_LOGS) this.logs.splice(0, this.logs.length - MAX_LOGS);
   }
@@ -471,11 +484,11 @@ class Tab {
       const en = p.entry || {};
       this.log(en.level === 'warning' ? 'warn' : en.level, (en.text || '') + (en.url ? `  (${en.url})` : ''));
     } else if (method === 'Network.requestWillBeSent') {
-      const r = p.request || {};
+      const r = p.request || {}, kept = this.private;
       const prev = this.reqs.get(p.requestId);
       this.reqs.set(p.requestId, Object.assign(prev || {}, {
-        id: p.requestId, method: r.method, url: r.url, type: p.type || '', time: Date.now(),
-        post: r.postData ? r.postData.slice(0, 20000) : '', status: 0, mime: '', size: 0, done: false, failed: '',
+        id: p.requestId, method: r.method, url: kept ? String(r.url).split(/[?#]/)[0] : r.url, kept, type: p.type || '', time: Date.now(),
+        post: r.postData && !kept ? r.postData.slice(0, 20000) : '', status: 0, mime: '', size: 0, done: false, failed: '',
         headers: r.headers || {}, // the ones the page set (pyl web fetch --like copies them; cookies are the browser's)
       }));
       if (this.reqs.size > MAX_REQS) this.reqs.delete(this.reqs.keys().next().value);

@@ -24,15 +24,35 @@ far it is (`c.setup`, src/settingup.js), and its page, the Connections list and 
   "Ask for more" on the page (or a reply in it) brings it back and goes on with it.
 - A turn that ends without a report leaves it "not finished", with Carry on.
 
-## Signing in and signing up: always in Chrome
+## Signing in and signing up: on the page in Pylon
 
-The user signs in, or makes the account, in Chrome (`signInCard`, src/main.js; src/chrome.js), and Pylon brings
-that site's sign-in over. Not in Pylon's own browser first: some sites refuse it, and trying one way and then the
-other is what confused people. A connection task never fills in a sign-up. A password the vault has can be filled in
-from the card. The page in Pylon is used only without such a browser, from another Mac, for a one-time code, or when
-Chrome's sign-in didn't take ("Sign in here instead").
+The user signs in, or makes the account, on the site's own page beside the conversation (`waitForSignIn`,
+src/pylon.js; the card: `signInCard`, src/main.js). The panel opens at it, and the agent's command goes on by itself
+once they're in. A connection task never fills in a sign-up. A password the vault has can be filled in from the card.
+Sign-ins are shared by all pages, so after signing in to Google once, a site's "Continue with Google" is a click.
 
-Nobody has to say they're in. In a Chrome window of Pylon's own (macOS 27 on), Pylon reads which page that window
+- Google takes Pylon because it's told what Pylon is: requests to its sign-in say Electron, those to other sites
+  plain Chrome (src/says-who.js). Nothing pretends to be something else to Google; when it was plain Chrome, it refused.
+- In, by what the page shows (`at`, src/signing.js): not while it loads, a password or a code is asked for, its window
+  for Google is open, its address or words are a step's ("check your phone", a sign-up, an account to choose), it's
+  another site's, or it still offers to log in (a front page). When Pylon can't tell for some ten seconds, the card has
+  "I'm signed in" too; then the page that was asked for is opened, and that decides.
+- The page is the user's meanwhile, with any window it opened (`private`, src/tabs.js): every tool of an agent's is
+  refused there (src/tools.js), and its requests are noted without what was sent, their answers never shown.
+- A site known to refuse a browser an agent drives (`manual`): the same, with nothing of Pylon's in the page.
+- Passkeys: those in Pylon's vault work. For one kept elsewhere (iCloud, a phone, Chrome) the card says so.
+
+The user's email (Settings, or the card before an agent's first sign-up) is signed in to the same way: Google's page
+opens in a tab in front, or beside that conversation, and closes once they're in (`onPaper`, src/email.js). Stopped,
+closed or refused, the Google sign-ins that were there before come back.
+
+### Chrome, the other way
+
+A button on the card: for what only Chrome has (a saved password, a passkey). It's the first one when Google turns
+Pylon away, which the wait sees by itself (`refusedBy`, src/signing.js). `signInWith: 'chrome'` in the settings starts
+there. Not from another Mac. "Sign in here instead" goes back. Pylon brings that site's sign-in over (src/chrome.js).
+
+Nobody has to say they're in there either. In a Chrome window of Pylon's own (macOS 27 on), Pylon reads which page that window
 is at (`trail`, src/chrome.js): its title and address, never what's on it (Chrome gives that only when told it is
 automated, and then says so to every site, and Google refuses). The agent that waits judges: at each new page its command ends
 with that page (`lookTold`, src/pylon.js), and it runs `pyl web <conn> signed-in`, or the same command again to wait on.
