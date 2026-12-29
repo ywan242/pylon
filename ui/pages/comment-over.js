@@ -37,4 +37,10 @@ const C = pylonComments({
   }
 })();
 window.browser.on('comments', (m) => { if (!m) return; if (m.toggle) C.setMode(false); else if ('point' in m) C.point(m.point); else C.get(); });
-C.start(new URLSearchParams(location.search).get('id') || '');
+const q = new URLSearchParams(location.search);
+// Asked on the app's page, with nobody working on the app: only who gets it is chosen here.
+if (q.get('ask')) {
+  C.setMode(true); // (off, Pylon takes this view away)
+  const rect = { x: Math.max(8, innerWidth / 2 - 160), y: 8, w: 320, h: 0 };
+  window.browser.invoke('comments', { op: 'asked' }).then((r) => (r ? C.ask({ anchor: Object.assign({ kind: 'area', sx: 0, sy: 0 }, rect), rect }, r.text, (text) => window.browser.invoke('comments', { op: 'ask', text })) : window.browser.invoke('comment-close')));
+} else C.start(q.get('id') || '');

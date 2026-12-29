@@ -2,7 +2,7 @@
 // The Design page: Pylon's look as tokens (yours over Pylon's), a change an agent suggests with a
 // preview to apply or discard, and the history to undo. The preview uses the same components,
 // with the change set on it, so you see it before every view takes it.
-let S = null, cat = 'Colors', scheme = 'light', askTask = '', askAt = 0;
+let S = null, cat = 'Colors', scheme = 'light';
 
 const CATS = ['Colors', 'Type', 'Space', 'Corners', 'Shadows', 'Motion'];
 const USE = {
@@ -46,9 +46,8 @@ function render() {
     $('propNote').textContent = p.problems && p.problems.length ? p.problems[0] : `${n} value${n === 1 ? '' : 's'} · text stays readable`;
     $('propNote').classList.toggle('bad', !!(p.problems && p.problems.length));
     $('apply').disabled = !!(p.problems && p.problems.length);
-    if (askAt && p.at >= askAt) { askTask = ''; askAt = 0; }
   }
-  $('working').hidden = !askTask;
+  $('working').hidden = !S.ask || !!(p && p.at >= S.ask.at); // (asked for, and not there yet)
   $('prevNote').textContent = p ? 'With the change' : 'Pylon’s look now';
 
   // Categories, then the tokens in the chosen one (colors and shadows for the scheme shown).
@@ -87,7 +86,7 @@ document.addEventListener('click', async (e) => {
   if (b.dataset.undo) { await call('look-undo', b.dataset.undo); toast('Undone'); return load(); }
   if (b.id === 'apply') { await call('look-apply'); toast('Applied everywhere'); return load(); }
   if (b.id === 'discard') { await call('look-discard'); return load(); }
-  if (b.id === 'workingOpen' && askTask) { call('look-task-open', askTask); return; }
+  if (b.id === 'workingOpen' && S.ask) { call('look-task-open', S.ask.task); return; }
   if (b.id === 'reset') {
     if (!(await ui.confirm('Go back to Pylon’s look?', 'Your changes stay in the history, so you can undo this.', 'Reset'))) return;
     await call('look-reset'); toast('Back to Pylon’s look'); return load();
@@ -97,10 +96,8 @@ $('ask').addEventListener('submit', async (e) => {
   e.preventDefault();
   const text = $('askText').value.trim();
   if (!text) return $('askText').focus();
-  askAt = Date.now();
-  askTask = await call('look-ask', text);
-  $('askText').value = '';
-  render();
+  if (await call('look-ask', text)) $('askText').value = '';
+  load();
 });
 // A value changed by hand: checked, then applied (and kept in the history).
 document.addEventListener('change', async (e) => {
@@ -113,4 +110,5 @@ document.addEventListener('change', async (e) => {
 });
 document.addEventListener('keydown', (e) => { const i = e.target.closest && e.target.closest('input[data-k]'); if (i && e.key === 'Escape') { i.value = i.defaultValue; i.blur(); } if (i && e.key === 'Enter') i.blur(); });
 api.on('design', load);
+api.on('comments', (m) => { if (m && m.key === 'look:') load(); });
 load();

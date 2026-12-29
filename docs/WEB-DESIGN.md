@@ -177,8 +177,7 @@ kinds of samples, all written by us, all live:
   sections and effects, each one a link). Effects add Replay, ¼ speed and Reduced motion.
   Buttons: **Use it** and **Ask for a variant**.
 - **Use it** turns on Ask for a change with the sample attached as a chip. From there it's an
-  ordinary change (DESIGNS.md, How a change runs): a hidden task under the design's task, one
-  line there with Reply, and a ring on the part (or the new artboard) while it runs.
+  ordinary change (DESIGNS.md, How a change runs): a message to the agent that made the design.
   **Start a design from it** makes a new design and its task, and asks for one line: what
   it's for.
 - **Made yours, not pasted:** the agent keeps the sample's structure, spacing and signature,

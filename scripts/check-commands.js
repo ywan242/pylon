@@ -76,8 +76,7 @@ for (const p of sources) {
       const a = said(m[1]);
       if (!a.length || /\$\{|[?(\\|]/.test(a[0])) continue; // a pattern that reads commands, or a name filled in
       const old = OLD.find(([re]) => re.test(a.join(' ')));
-      // (What the agent of an app or a design is told, home.id: changed with the rest of those texts.)
-      if (old && !line.includes('pyl tasks show ${home.id}')) problems.push(`${rel}:${i + 1} tells agents “pyl ${a.join(' ').slice(0, 50)}”: say ${old[1]}`);
+      if (old) problems.push(`${rel}:${i + 1} tells agents “pyl ${a.join(' ').slice(0, 50)}”: say ${old[1]}`);
       let slip = ''; try { slip = optionSlip(a); } catch (e) { slip = 'it throws: ' + e.message; }
       if (slip) problems.push(`${rel}:${i + 1} tells agents “pyl ${a.join(' ').slice(0, 60)}”, which pyl refuses: ${slip.split('.')[0]}`);
     }

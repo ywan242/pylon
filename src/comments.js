@@ -8,6 +8,8 @@
 //   message only). last: page key → the last comment's number.
 // list: the messages sent: { id, key, title, to, at, state, items: [a draft, as it was sent],
 //   edits (what the agent changed for it: src/main.js, commentEdits), undone, seen }.
+//   ask: asked with the page's own button, not Comment (a new tile, pylon.agent.ask, the look): one
+//   item, no pin; files, about: what an app said it's on; tile: the one being made on a dashboard.
 //   state: waiting (the agent is on something else) | working | needs | done | failed.
 // A page's key: design:<item>, app:<cmd>, dash:<item>.
 const fs = require('fs');
@@ -86,6 +88,24 @@ class Comments extends EventEmitter {
     this.save(key);
     return b;
   }
+  // Something asked with the page's own button: a message of one, never a draft.
+  // after: numbers taken before there were comments.
+  ask(key, o) {
+    const n = Math.max(this.last[key] || 0, Number(o.after) || 0, ...this.draftsOf(key).map((x) => x.n)) + 1;
+    const a = o.anchor && typeof o.anchor === 'object' ? o.anchor : {};
+    // A ring the page moves itself: a selector of its own to follow.
+    const anchor = Object.assign(anchorOf(a), a.kind === 'area' && a.path ? { path: str(a.path, 600), follow: true } : {});
+    const x = { id: crypto.randomBytes(5).toString('hex'), n, board: str(o.board, 120), boardTitle: str(o.boardTitle, 120), anchor, label: str(o.label, 120), text: str(o.text, 4000), pic: '', thumb: str(o.thumb, 60000) };
+    const b = { id: crypto.randomBytes(5).toString('hex'), key, title: o.title, to: o.to, at: Date.now(), state: 'waiting', ask: true, items: [x] };
+    if (o.about) b.about = str(o.about, 80);
+    if ((o.files || []).length) b.files = o.files.slice(0, 20).map((f) => str(f, 300));
+    if (o.tile) b.tile = str(o.tile, 120);
+    this.last[key] = n;
+    this.list.push(b);
+    this.save(key);
+    return b;
+  }
+  drop(b) { this.list = this.list.filter((x) => x !== b); this.save(b.key); }
   // Not sent after all: the comments are drafts again.
   unsend(b) {
     this.list = this.list.filter((x) => x !== b);
@@ -101,7 +121,7 @@ class Comments extends EventEmitter {
   }
   open() { return this.list.filter((b) => OPEN.has(b.state)); }
   // Those with a pin on the page: not finished, or finished and not seen yet.
-  pins(key) { return this.list.filter((b) => b.key === key && !b.seen); }
+  pins(key) { return this.list.filter((b) => b.key === key && !b.seen && !b.ask); }
 }
 
 /* What an app was before a message's work began, for Undo: its own files (not its data or assets),

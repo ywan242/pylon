@@ -284,9 +284,9 @@ function setupApps(M) {
     // written or sent from here: that's in a view of Pylon's own (commentWrite in main.js).
     if (op === 'beside') return M.commentOn(e.sender);
     if (op === 'comments') return M.commentPins(e.sender, a || {});
-    // Its changes, for the rings on what's being changed; a click on one shows its card in the task.
+    // Its changes, for the rings on what's being changed; a click on one shows it in its agent's conversation.
     if (op === 'asks') { M.sendAsks(ws, cmd); return true; }
-    if (op === 'ask-focus') return M.askFocus(cmd, String(a && a.id || ''));
+    if (op === 'ask-focus') return M.askFocus(e.sender, cmd, String(a && a.id || ''));
     // pylon.agent.ask: the person hands something to an agent (see M.agentAsk).
     if (op === 'agent-ask') return M.agentAsk(e.sender, ws, cmd, a || {});
     if (op === 'share') throw new Error('Sharing an app’s items isn’t here yet.');
@@ -779,19 +779,12 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
       if (!l.length) return { out: `No apps here yet. pyl apps new <cmd> makes one (folder: ${St.dir}).`, code: 0 };
       return { out: l.map((a) => `  ${a.cmd.padEnd(16)} ${a.name}${a.about ? ' — ' + a.about : ''}${a.ok ? '' : `\n${' '.repeat(19)}Has problems: pyl apps check ${a.cmd}`}`).join('\n') + `\n\nFolder: ${St.dir}`, code: 0 };
     }
-    // A change asked on its page (pylon.agent.ask): what was asked, and the
-    // agent's reply in its thread; --ask leaves it waiting on the person.
+    // What was asked on its page before that went as a message to its agent, with the replies.
     if (sub === 'changes') {
       if (!cmd) return { out: 'pyl apps changes <cmd> [<n>]', code: 64 };
       const all = M.bundle(M.wsFor(ctx)).appAsks.ofApp(cmd).filter((x) => !rest[0] || String(x.n) === String(rest[0]).replace(/^#/, ''));
       if (!all.length) return { out: rest[0] ? `No change ${rest[0]} on ${cmd}.` : `No changes asked on ${cmd}.`, code: rest[0] ? 64 : 0 };
       return { out: all.slice(-20).map((x) => `#${x.n} [${x.state}] ${x.on}\n    ${x.extra}\n` + x.msgs.map((m) => `    ${m.note ? '·' : m.by + ':'} ${String(m.text).replace(/\n/g, '\n      ')}`).join('\n')).join('\n'), code: 0 };
-    }
-    if (sub === 'reply') {
-      const text = rest[1];
-      if (!cmd || !rest[0] || !text) return { out: 'pyl apps reply <cmd> <n> "<text>" [--ask]', code: 64 };
-      const x = M.askAgentReply(M.wsFor(ctx), cmd, rest[0], text, rest.includes('--ask'), who, ctx);
-      return { out: rest.includes('--ask') ? `Asked in change #${x.n}. Stop here: the user's answer comes back to you.` : `Replied in change #${x.n}.`, code: 0 };
     }
     if (sub === 'guide' && cmd === 'design') return { out: DESIGN_GUIDE, code: 0 };
     if (sub === 'guide') { try { return { out: fs.readFileSync(path.join(M.ROOT, 'docs', 'APPS.md'), 'utf8'), code: 0 }; } catch (e) { return { out: 'The guide is missing.', code: 1 }; } }

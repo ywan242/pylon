@@ -41,12 +41,24 @@ would take it off the dashboard), a changed tile kept since (it's refused, and s
 too big for it (the line says so). Undo on an app works only in the folder it was in when the work
 began: moved, or a link now, nothing is touched.
 
+## Asked with a page's own button
+
+A new tile on a dashboard, an app's `pylon.agent.ask` (docs/APPS.md) and a change asked on the
+Look page go the same way: a message of one (`ask` in what's kept), to the agent that made it
+(Look: Assistant), followed and undone as one. It has no pin; the page shows it its own way: the
+tile being made, the app's ring, the Look page's line. Nobody responsible: the same box opens with
+the words in it, to choose who gets it (`C.ask` in comment.js). A tile being made ends with its
+message: made, or saying why not (`tileEnd`).
+
+Until 2026-12-29 these, and changes on a design, had a task each. Their cards still show in the
+conversation, with Undo; a reply on one goes to the agent responsible, with what was said (`oldReply`).
+
 ## The code
 
 - `src/comments.js`: what's kept, per workspace, in Pylon's data folder (`comments/`): drafts,
   messages sent and their state, who was picked, pictures not sent yet, an app's files for Undo.
 - `src/main.js`, "Comments": who it goes to, the pictures, the agent's text, the state
-  (`syncComments`, with the agent's turns), Undo.
+  (`syncComments`, with the agent's turns), Undo. `askSend`: what's asked with a page's own button.
 - `ui/pages/comment.js`: pointing, the box, the pins, in a closed shadow root. `design.js` and
   `dashboard.js` say what a part is; Pylon's other pages use `pylonPageComments` (its `part`, and
   `C.on(el)` to begin on one), and `ownPage` in main.js says whose they are. On an app's page Pylon runs it in the preload's own world for the

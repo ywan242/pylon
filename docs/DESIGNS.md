@@ -37,28 +37,16 @@ this way rather than redrawing the artboard. No image maker ready: the agent lea
 
 ## How a change runs
 
-- Asking starts a task for that change. It's hidden (`hidden`, `under`: the design's task) and
-  shows only as the change's card in the design's task, which shows as working while it runs.
-  With no design task here (gone, or another workspace), the change's own task is shown instead.
-  A change's run writing the design doesn't make it the design's task, and the design stays
-  beside the design's task.
-- The run is told how to read the whole design (`pyl designs read` / `shot` with no artboard) and
-  the design task's conversation (`pyl agents show <id>`).
-- Replying sends the reply to the same task, or starts a new one with the thread so far if that
-  task is gone or belongs to another Pylon.
-- Changes on one artboard take turns, so two agents never rewrite the same page at once.
-  Changes on different artboards run side by side.
-- The change's status follows its task. When the task ends, the agent's last words become its
-  reply, unless it replied itself with `pyl designs reply`. `--ask` leaves it waiting on the person.
-- Undo on an agent's reply puts back each artboard it wrote as it was before that run.
-- Replying to a finished change runs it again. Nothing is resolved: a change that looks right is
-  left alone.
+- What's asked on a design is a comment: a message to the agent that made it (docs/COMMENTS.md).
+- Changes asked before there were comments had a task each, hidden under the design's. They still
+  show as cards in its conversation, with Undo (each artboard as it was before that run). A reply
+  goes to the agent that made the design, as a message with the thread.
 
 ## For agents
 
 `pyl designs` (see `pyl designs --help`): `new`, `write` (adds or replaces an artboard), `read`
 (an artboard's HTML only, so `read > page.html`, edit, `write --file page.html` round-trips),
-`shot` (a PNG of each artboard), `changes [<n>]`, `reply <n> "<text>" [--ask]`, `open`, `remove`,
+`shot` (a PNG of each artboard), `changes [<n>]` (from before there were comments), `open`, `remove`,
 `delete`, `picture` and `pictures`. Artboards are complete pages with no scripts and nothing from
 the network: system fonts, inline SVG, and pictures from the design's `pictures/`.
 

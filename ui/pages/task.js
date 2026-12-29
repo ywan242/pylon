@@ -994,7 +994,7 @@ function memberHtml(t, m) {
   const c = t.crew;
   const seen = c.msgs.filter((x) => !x.to || x.to === m.name || x.from === m.name);
   const said = seen.filter((x) => x.from === m.name).length;
-  const sub = [m.role, m.can === 'read' ? 'Reads files' : m.can === 'make' ? 'Makes files' : m.can === 'work' ? 'Works in the task' : '', said ? `${said} ${said === 1 ? 'message' : 'messages'}` : ''].filter(Boolean).join(' · ');
+  const sub = [m.role, m.can === 'read' ? 'Reads files' : m.can === 'make' ? 'Makes files' : m.can === 'work' ? 'Works along' : '', said ? `${said} ${said === 1 ? 'message' : 'messages'}` : ''].filter(Boolean).join(' · ');
   const others = c.members.filter((x) => x.name !== m.name);
   let h = `<div class="mhead"><button class="ui-button quiet sm" data-act="crewback">${ICONS.back}Back</button><span class="sp"></span>${others.length ? `<span class="faces">${others.map((x) => crewWho(x.name, crewFace(x.name))).join('')}</span>` : ''}</div>`
     + `<div class="mwho">${crewFace(m.name, 'lg')}<div><div class="mname">${esc(m.name)}</div><div class="msub">${esc(sub)}</div></div></div>`;
@@ -1126,7 +1126,7 @@ function renderTask() { const was = ownAt(); drawTask(); ownFill(was); }
 function drawTask() {
   lookWants(); // (a moment later, when it's drawn)
   const t = T.task;
-  if (!t) { $('main').innerHTML = '<div class="ui-empty"><h2>Task not found</h2><p>It may have been removed.</p></div>'; T.built = ''; return; }
+  if (!t) { $('main').innerHTML = '<div class="ui-empty"><h2>Conversation not found</h2><p>It may have been removed.</p></div>'; T.built = ''; return; }
   if (FLOAT) { renderFloat(); return; }
   if (T.built !== 'task') buildTask();
   document.title = t.name || t.prompt.split('\n')[0].slice(0, 60);

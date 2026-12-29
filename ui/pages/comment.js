@@ -102,7 +102,7 @@ function pylonComments(o) {
   function draw() {
     const list = all(), many = list.length > 1;
     const want = [];
-    for (const d of list) want.push({ key: 'd' + d.n, it: d, cls: 'draft', face: d.n, part: d === S.cur ? 'part' : 'part wait', said: d === S.cur ? '' : d.text, pin: d !== S.cur || many });
+    for (const d of list) want.push({ key: 'd' + d.n, it: d, cls: 'draft', face: d.n, part: d.ask ? '' : d === S.cur ? 'part' : 'part wait', said: d === S.cur ? '' : d.text, pin: d !== S.cur || (many && !d.ask) });
     for (const p of S.pins) want.push({ key: p.id, it: p, cls: p.state, face: p.state === 'done' ? TICK : p.state === 'failed' ? '!' : p.n, part: S.point === p.id ? 'part' : '', said: '', pin: true, hot: S.point === p.id });
     const s = JSON.stringify(want.map((w) => [w.key, w.cls, w.part, w.said, w.pin, w.hot]));
     if (s !== sig) {
@@ -202,7 +202,7 @@ function pylonComments(o) {
   let line = Promise.resolve(), soon = 0;
   function save(d) {
     clearTimeout(soon);
-    if (!d) return line;
+    if (!d || d.ask) return line;
     return (line = line.then(async () => {
       if (!d.id && !d.text.trim()) return;
       if (d.saved === d.text) return;
@@ -227,7 +227,7 @@ function pylonComments(o) {
       ta.addEventListener('input', () => { d.text = ta.value; S.err = ''; grow(ta); boxes(); clearTimeout(soon); soon = setTimeout(() => save(d).then(draw), 400); });
       requestAnimationFrame(() => { grow(ta); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); });
     }
-    const n = all().filter((x) => x.text.trim()).length;
+    const n = (d.ask ? [d] : all()).filter((x) => x.text.trim()).length;
     const to = `<span>To</span>${S.to ? `<span class="mark">${esc(S.to.name.slice(0, 1).toUpperCase())}</span>` : ''}<b>${esc(S.to ? S.to.name : 'Choose an agent')}</b>${CHEV}`;
     const tb = box.querySelector('#to'), sb = box.querySelector('#send'), eb = box.querySelector('.err');
     if (tb._h !== to) tb.innerHTML = tb._h = to;
@@ -255,6 +255,7 @@ function pylonComments(o) {
     const d = S.cur;
     if (!d) return;
     S.cur = null; S.menu = false; S.err = '';
+    if (d.ask) { S.mode = false; boxes(); draw(); return; }
     const i = S.drafts.findIndex((x) => x === d || (d.id && x.id === d.id));
     if (d.text.trim()) { if (i < 0) S.drafts.push(d); else S.drafts[i] = d; } else if (i >= 0) S.drafts.splice(i, 1);
     boxes(); draw();
@@ -285,10 +286,17 @@ function pylonComments(o) {
   }
   async function send() {
     if (S.sending || !S.cur) return;
-    if (!all().some((x) => x.text.trim())) return;
+    const ask = S.cur.ask;
+    if (!(ask ? [S.cur] : all()).some((x) => x.text.trim())) return;
     if (!S.to) { setMenu(true); return; }
     S.sending = true; boxes();
     try {
+      if (ask) {
+        await ask(S.cur.text);
+        S.cur = null; S.menu = false; S.mode = false;
+        draw();
+        return;
+      }
       await save(S.cur);
       if (S.err) return;
       const r = await o.call('send', { to: S.to.id });
@@ -328,7 +336,7 @@ function pylonComments(o) {
   let aim = null, aiming = false;
   layer.addEventListener('mousemove', async (e) => {
     aim = { x: e.clientX, y: e.clientY };
-    if (aiming) return;
+    if (aiming || (S.cur && S.cur.ask)) return;
     aiming = true;
     while (aim && !drag && !busy) {
       const p = aim;
@@ -343,7 +351,7 @@ function pylonComments(o) {
   layer.addEventListener('mouseleave', () => { aim = null; if (!drag) $('hover').innerHTML = ''; });
   layer.addEventListener('mousedown', (e) => { if (e.button !== 0) return; e.preventDefault(); drag = { x: e.clientX, y: e.clientY, h: null }; });
   addEventListener('mousemove', (e) => {
-    if (!drag || (!drag.h && Math.abs(e.clientX - drag.x) < 6 && Math.abs(e.clientY - drag.y) < 6)) return;
+    if (!drag || (S.cur && S.cur.ask) || (!drag.h && Math.abs(e.clientX - drag.x) < 6 && Math.abs(e.clientY - drag.y) < 6)) return;
     const h = o.drag ? o.drag(drag.x, drag.y, e.clientX, e.clientY) : null;
     if (h) { drag.h = h; show(h, ''); }
   }, true);
@@ -352,6 +360,7 @@ function pylonComments(o) {
     const d = drag;
     drag = null;
     if (!S.mode) return;
+    if (S.cur && S.cur.ask) { close(); return; }
     let h = d.h && d.h.rect.w >= 8 && d.h.rect.h >= 8 ? d.h : null;
     if (!h) { try { h = await o.hit(e.clientX, e.clientY); } catch (er) { /* the page is loading */ } }
     if (!S.mode) return;
@@ -409,6 +418,9 @@ function pylonComments(o) {
     // Pointing, with one written before opened again.
     start: async (id) => { setMode(true); if (!id) return; await get(); const d = S.drafts.find((x) => x.id === id); if (d && S.mode && !S.cur) open(d); },
     point: (id) => { if (S.point !== (id || '')) { S.point = id || ''; draw(); } },
+    // Something asked on the page (a new tile, an app's pylon.agent.ask) that no agent is responsible
+    // for: the same box, to choose who gets it. send(words) sends it; closed without, it isn't sent.
+    ask: async (h, text, send) => { await close(); await open({ id: '', n: 0, text, anchor: h.anchor, rect: h.rect, label: '', ask: send }); },
     // A comment begun by the page itself (a tile that fails: Fix).
     begin: async (h, text) => { S.mode = true; draw(); await pick(h); if (S.cur) { S.cur.text = text || ''; const ta = $('boxes').querySelector('textarea'); if (ta) { ta.value = S.cur.text; ta.dispatchEvent(new Event('input')); } } },
   };

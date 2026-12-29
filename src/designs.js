@@ -3,13 +3,13 @@
 // a folder in ~/Pylon/<workspace>/Designs:
 //   design.json   its title, artboards (id, title, width, height), version, who
 //   boards/<id>.html   one artboard: a whole HTML page, with its own CSS
-//   changes.json  what people asked to change: each change is on an element or an area of one
+//   changes.json  what people asked to change before there were comments: each change is on an element or an area of one
 //                 artboard, and is a thread with the agent that works on it
 //   history/<id>.v<n>.html   an artboard as it was before version n changed it
 //   pictures/<name>   the pictures its artboards show (src="pictures/hero.jpg"), put in as data:
 //                 URLs wherever an artboard is shown or exported. A picture is never replaced: a
 //                 changed one is a new file, so every version of an artboard keeps its own
-// Agents write artboards (pyl designs); people ask for changes, and each one runs as its own task.
+// Agents write artboards (pyl designs); people ask for changes with comments (comments.js).
 const fs = require('fs');
 const KEEP = require('./keep');
 const path = require('path');

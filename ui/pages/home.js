@@ -111,7 +111,7 @@ const whereOf = (c) => (c.where || '').replace(/^https?:\/\//, '').replace(/\/$/
 // onto a workspace.
 const rowHtml = (cls, attrs, box, icon, name, kind, where, st, ws) => `<div class="crow${cls}" ${attrs} role="button" tabindex="0" draggable="${wsList().length > 1}">${box}${icon}<span class="cn"><span class="nm">${name}</span>${kind}</span><span class="where">${esc(where)}</span><span class="stt">${st.mark}<span class="ell" title="${esc(st.title || st.words)}">${esc(st.words)}${st.note ? `<span class="sttn">${esc(st.note)}</span>` : ''}</span>${st.btn}</span>${ws}</div>`;
 const kindHtml = (k) => `<span class="ckind">${esc(k)}</span>`;
-const inUse = (m) => (m.some((x) => x.working && !(x.setup && x.setup.state === 'running')) ? '<span class="ui-caret" title="In use by a task"></span>' : '');
+const inUse = (m) => (m.some((x) => x.working && !(x.setup && x.setup.state === 'running')) ? '<span class="ui-caret" title="In use by an agent"></span>' : '');
 function connRowHtml(c, sub) {
   return rowHtml(`${sub ? ' csub' : ''}${SEL.has(c.id) ? ' picked' : ''}${FLASH.has(c.id) ? ' flash' : ''}`, `data-conn="${esc(c.id)}"`, pickBox([c.id], c.name), iconOf(c, 18), esc(c.name), kindHtml(KIND_WORD[c.kind] || c.kind) + inUse([c]), whereOf(c), stateOf(c), wsNames([c]));
 }

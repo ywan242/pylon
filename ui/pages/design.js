@@ -93,7 +93,7 @@ function boards() {
   if (sig === S.sig) return;
   S.sig = sig;
   // S.h, the heights measured, stays until each artboard is measured again: the place you're at holds.
-  if (!d.boards.length) { stage.innerHTML = S.live ? '' : emptyState(FRAME, 'No artboards yet', 'Ask an agent in a task to draw one.'); drawDraft(); layout(); return; }
+  if (!d.boards.length) { stage.innerHTML = S.live ? '' : emptyState(FRAME, 'No artboards yet', 'Ask an agent to draw one.'); drawDraft(); layout(); return; }
   stage.innerHTML = d.boards.map((b) => `<section class="board" data-b="${esc(b.id)}" style="width:${b.w}px">
     <div class="bt"><b>${esc(b.title)}</b><span>${b.w}${b.h ? ' × ' + b.h : ''}</span></div>
     <div class="bframe" style="width:${b.w}px;height:${heightOf(b)}px"><iframe sandbox="allow-same-origin" tabindex="-1" title="${esc(b.title)}" src="board?d=${encodeURIComponent(ITEM)}&amp;b=${encodeURIComponent(b.id)}&amp;v=${d.version}${WSQ}"></iframe></div></section>`).join('');

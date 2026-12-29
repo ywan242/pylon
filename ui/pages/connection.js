@@ -162,7 +162,7 @@ function tasksGroup() {
   const task = (t) => `<button class="setrow item" data-task="${esc(t.id)}">${MARK(t.status)}<span class="ttl ell">${esc(t.title)}</span><span class="st ${esc(t.status)}">${esc(STATUS[t.status] || t.status)}${t.status === 'needs' && t.waiting ? ' · ' + esc(t.waiting) : ''}</span><span class="w">${esc(ago(t.created))}</span></button>`;
   const shown = V.allTasks ? T : T.slice(0, 8);
   const body = shown.map(task).join('') + (T.length > shown.length ? `<button class="setrow item more" data-act="all-tasks">Show all ${T.length}</button>` : '');
-  return group('Tasks', body || '<div class="setrow item none">No tasks yet.</div>', bits.join(' · '));
+  return group('Agents', body || '<div class="setrow item none">No agent has used it yet.</div>', bits.join(' · '));
 }
 
 // While the mouse is down the page stays as it is: a button drawn again between press and release

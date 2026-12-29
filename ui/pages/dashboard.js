@@ -136,13 +136,13 @@ function tileHtml(t) {
   if (making) {
     h += `<div class="tnote">You asked: “${esc(t.ask)}”</div>`;
     const steps = (t.work && t.work.steps) || [];
-    h += `<div class="steps">${steps.length ? steps.map((s, i) => `<div><b>${i === steps.length - 1 ? '…' : '✓'}</b><span>${esc(s)}</span></div>`).join('') : `<div><b>…</b><span>${esc(S.d.agent)} is looking for the data</span></div>`}</div>`;
-    h += `<div class="tbar"><span class="why"></span>${t.task ? `<button class="ui-button sm" data-act="task" data-task="${esc(t.task)}">Open its task</button>` : ''}<button class="ui-button sm" data-act="stop" data-id="${esc(t.id)}">Stop</button></div>`;
+    h += `<div class="steps">${steps.length ? steps.map((s, i) => `<div><b>${i === steps.length - 1 ? '…' : '✓'}</b><span>${esc(s)}</span></div>`).join('') : `<div><b>…</b><span>${esc((t.work && t.work.name) || 'The agent')} is looking for the data</span></div>`}</div>`;
+    h += `<div class="tbar"><span class="why"></span>${t.task ? `<button class="ui-button sm" data-act="task" data-task="${esc(t.task)}">Open conversation</button>` : ''}<button class="ui-button sm" data-act="stop" data-id="${esc(t.id)}">Stop</button></div>`;
     return h + '</section>';
   }
   if (failed) {
     h += `<div class="tnote">You asked: “${esc(t.ask)}”</div><div class="terr">${esc(t.note || 'The agent didn’t make it.')}</div>`;
-    h += `<div class="tbar"><span class="why"></span>${t.task ? `<button class="ui-button sm" data-act="task" data-task="${esc(t.task)}">Open its task</button>` : ''}<button class="ui-button sm" data-act="discard" data-id="${esc(t.id)}">Discard</button><button class="ui-button sm primary" data-act="again" data-id="${esc(t.id)}">Ask again</button></div>`;
+    h += `<div class="tbar"><span class="why"></span>${t.task ? `<button class="ui-button sm" data-act="task" data-task="${esc(t.task)}">Open conversation</button>` : ''}<button class="ui-button sm" data-act="discard" data-id="${esc(t.id)}">Discard</button><button class="ui-button sm primary" data-act="again" data-id="${esc(t.id)}">Ask again</button></div>`;
     return h + '</section>';
   }
   h += body(t);
@@ -153,7 +153,7 @@ function tileHtml(t) {
   }
   // Being changed: a ring turns around the tile; its number shows the change in the task.
   if (work) h += `<svg class="ring" aria-hidden="true"><rect width="100%" height="100%" rx="8" pathLength="100"/><rect class="run" width="100%" height="100%" rx="8" pathLength="100"/></svg>` +
-    (t.change.id ? `<button class="rn" data-act="askfocus" data-id="${esc(t.change.id)}" title="Change ${esc(t.change.n)}: show it in the task">${esc(t.change.n)}</button>` : '');
+    (t.change.id ? `<button class="rn" data-act="askfocus" data-id="${esc(t.change.id)}" title="Change ${esc(t.change.n)}: show it in the conversation">${esc(t.change.n)}</button>` : '');
   if (!making && !failed) h += `<span class="grip" data-grip="${esc(t.id)}" title="Drag to resize · double-click for its usual size" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M9 3L3 9M9 6.5L6.5 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>`;
   return h + '</section>';
 }
@@ -402,7 +402,7 @@ function renderSet() {
   how += `<dt>Shows as</dt><dd>${esc({ number: 'A number', line: 'A line chart', bar: 'A bar chart', table: 'A table' }[t.as] || t.as)}</dd>`;
   how += `<dt>Access</dt><dd>Read only: it can't change anything</dd>`;
   if (t.at) how += `<dt>Last run</dt><dd>${esc(ago(t.at))}${t.ms ? '' : ''}${t.error ? ' · failed' : ''}</dd>`;
-  how += `<dt>Made by</dt><dd>${esc(t.by || 'An agent')}${t.at ? '' : ''}${t.task ? ` · <button class="link" data-act="task" data-task="${esc(t.task)}">Open its task</button>` : ''}</dd>`;
+  how += `<dt>Made by</dt><dd>${esc(t.by || 'An agent')}${t.at ? '' : ''}${t.task ? ` · <button class="link" data-act="task" data-task="${esc(t.task)}">Open conversation</button>` : ''}</dd>`;
   how += '</dl>';
   if (script && t.code) how += `<span class="ui-label">Its script (${esc((t.src.ext || '.js').slice(1))})</span><pre>${esc(t.code)}</pre>`;
   if (t.error) how += `<span class="ui-label">Last error</span><pre>${esc(t.error)}</pre>`;
@@ -464,7 +464,7 @@ function openAsk(anchor) {
     <p>Say what you want to see. An agent finds the data in your connections or sheets and makes the tile.</p>
     <textarea id="askText" class="ui-field" rows="3" placeholder="Like: revenue by day, from Stripe"></textarea>
     <div class="chips">${IDEAS.map((x) => `<button type="button" class="ui-button sm" data-idea="${esc(x)}">${esc(x)}</button>`).join('')}</div>
-    <div class="row"><span>${esc(S.d.agent)} makes it. It can only read.</span><button class="ui-button sm quiet" data-act="askcancel">Cancel</button><button class="ui-button sm primary" data-act="asksend">Make it</button></div>`;
+    <div class="row"><span>It can only read.</span><button class="ui-button sm quiet" data-act="askcancel">Cancel</button><button class="ui-button sm primary" data-act="asksend">Make it</button></div>`;
   document.body.appendChild(p);
   S.asking = { el: p, anchor };
   const r = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: innerWidth / 2 - 200, right: innerWidth / 2 + 200, bottom: 80 };
@@ -488,7 +488,21 @@ async function sendAsk() {
   const text = $('askText').value.trim();
   if (!text) { $('askText').focus(); return; }
   closeAsk();
-  try { await call('dash-ask', { item: ITEM, text }); } catch (e) { toast(e.message); }
+  askTile(text).catch((e) => toast(e.message));
+}
+// then: once it's sent. Nobody made this dashboard: the person chooses who gets it, in Comment's box.
+async function askTile(text, then) {
+  const r = await call('dash-ask', { item: ITEM, text });
+  if (r && r.pick) {
+    const top = document.querySelector('.dtop').getBoundingClientRect().bottom;
+    return C.ask({ anchor: { kind: 'board' }, rect: { x: Math.max(8, innerWidth / 2 - 160), y: top + 8, w: 320, h: 0 } }, text, async (words) => {
+      const x = await api.invoke('dash-ask', { item: ITEM, text: words });
+      if (x && x.pick) throw new Error('Choose an agent first.');
+      if (then) await then();
+      load();
+    });
+  }
+  if (then) await then();
   load();
 }
 document.addEventListener('keydown', (e) => { if (e.target.id === 'askText' && e.key === 'Enter' && (e.metaKey || !e.shiftKey)) { e.preventDefault(); sendAsk(); } });
@@ -531,7 +545,7 @@ document.addEventListener('click', async (e) => {
     case 'stop': go('dash-stop'); break;
     case 'askfocus': call('design-change-focus', { item: 'app:dash:' + ITEM, id: a.dataset.id }); break;
     case 'comment': if (t) C.begin(tileHit(tileEl(id)), ''); break;
-    case 'again': if (t) { const text = t.ask; await call('dash-discard', { item: ITEM, id }).catch(() => {}); await call('dash-ask', { item: ITEM, text }).catch((err) => toast(err.message)); load(); } break;
+    case 'again': if (t) { await askTile(t.ask, () => call('dash-discard', { item: ITEM, id }).catch(() => {})).catch((err) => toast(err.message)); } break;
     case 'fix': if (t) C.begin(tileHit(tileEl(id)), `It fails with: ${t.error.split('\n')[0].slice(0, 200)}\nFix it so it shows the data again.`); break;
     case 'now': S.busy.add(id); render(); await call('dash-refresh', { item: ITEM, id }).catch((err) => toast(err.message)); S.busy.delete(id); load(); break;
     case 'remove': if (t && await window.ui.confirm(`Remove “${t.title}”?`, 'It comes off this dashboard.', 'Remove', { danger: true })) { S.open = ''; go('dash-tile-remove'); } break;

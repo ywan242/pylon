@@ -76,8 +76,6 @@ in your conversation, each with the part's element, artboard and picture.
                                              folder with a file each
   pyl designs changes <design> [<n>] [--all] changes asked for before there were comments, and their
                                              threads (--all: resolved ones too)
-  pyl designs reply <design> <n> "<text>" [--ask]
-                                             say something in change n's thread; --ask: a question
   pyl designs open <design> ["<artboard>"]   show it (beside the task), at that artboard
   pyl designs remove <design> "<artboard>"   remove an artboard
   pyl designs delete <design>                it goes to Designs' trash
@@ -392,8 +390,7 @@ pyl apps guide has the whole spec.
   pyl apps files <cmd>                       an app's own data (data/), to edit yourself when its
                                              functions don't do what's needed;
                                              its open pages show the change
-  pyl apps changes <cmd> [<n>]               changes asked on its page, with their threads
-  pyl apps reply <cmd> <n> "<text>" [--ask]  say something in change n's thread; --ask: a question
+  pyl apps changes <cmd> [<n>]               changes asked on its page before those came as messages
   pyl apps guide                             how apps work: app.json, the page, functions
   pyl apps guide design                      how an app follows Pylon's look: tokens and ui- components
   pyl <cmd> help                             an app's functions, as pyl commands`,
@@ -988,7 +985,7 @@ const VALUED = new Set(['name', 'about', 'for', 'auth', 'header', 'port', 'key',
 // An option the command doesn't take is refused, with the ones it does (an agent that gets no word
 // believes it worked). Known: what its help names, and these it takes without saying (kept short).
 const QUIET_OPTS = {
-  notes: ['md'], designs: ['html', 'task-ask', 'with', 'reply'], agents: ['file', 'attach', 'handover-file', 'hook', 'got'],
+  notes: ['md'], designs: ['html', 'task-ask', 'with'], agents: ['file', 'attach', 'handover-file', 'hook', 'got'],
   sheets: ['limit', 'italic', 'underline', 'no-bold'], files: ['limit', 'page', 'rel', 'count', 'pinned', 'about', 'summary'],
   browse: ['max-chars', 'links', 'screenshot'], add: [...VALUED, 'production', 'key-later'], web: ['max-chars', 'limit', 'data', 'header', 'for'],
   api: ['header', 'text', 'masks'], ssh: ['text', 'masks'], memo: ['name', 'about'], tools: ['name'], look: ['title'], crew: ['sees'], hooks: ['tell', 'goal'],
@@ -3272,7 +3269,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
 
   /* ---------- Designs: pyl designs ---------- */
   // Screens agents make as HTML pages (designs.js); the user reviews them and sends notes back.
-  const DESIGNS_USAGE = 'pyl designs list | new "<title>" | write <design> "<artboard>" --file <page.html> [--width 480] [--height <px>] | read <design> [<artboard>] | shot <design> [<artboard>] | export <design> [<artboard>] --as png|jpg|webp|pdf|svg|html [--out <file|folder>] [--scale 2] | changes <design> [<n>] [--all] | reply <design> <n> "<text>" [--ask] | open <design> | remove <design> "<artboard>" | delete <design>';
+  const DESIGNS_USAGE = 'pyl designs list | new "<title>" | write <design> "<artboard>" --file <page.html> [--width 480] [--height <px>] | read <design> [<artboard>] | shot <design> [<artboard>] | export <design> [<artboard>] --as png|jpg|webp|pdf|svg|html [--out <file|folder>] [--scale 2] | changes <design> [<n>] [--all] | open <design> | remove <design> "<artboard>" | delete <design>';
   async function designsCmd(argv, who, ctx) {
     const D = o.designs && o.designs(ctx);
     if (!D) return { out: 'Designs isn’t added yet. The user adds it from Home (Apps you can add).', code: 3 };
@@ -3453,14 +3450,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (!all.length) return { out: `No open changes on ${m.title}.`, code: 0 };
         return { out: `Changes on ${m.title} (v${m.version || 0}):\n` + all.map((c) => `#${c.n} [${STATES[c.state] || c.state}] asked by ${c.by} on v${c.v}\n    on ${where(m, c)}\n` +
           c.msgs.map((x) => `    ${x.note ? '·' : x.by + ':'} ${String(x.text).replace(/\n/g, '\n      ')}${x.undone ? ' (undone)' : ''}`).join('\n')).join('\n'), code: 0 };
-      }
-      if (sub === 'reply' || sub === 'done') {
-        const it = find();
-        const text = pos[2] !== undefined ? pos[2] : valueOf(rest, '--reply');
-        if (!pos[1] || !text) return { out: 'pyl designs reply <design> <n> "<text>" [--ask]', code: 64 };
-        locked(it);
-        const c = D.reply(it, pos[1], text, rest.includes('--ask'), who, ctx);
-        return { out: rest.includes('--ask') ? `Asked in change #${c.n}. Stop here: the user's answer comes back to you.` : `Replied in change #${c.n}.`, code: 0 };
       }
       if (sub === 'open' || sub === 'show') {
         const it = find();

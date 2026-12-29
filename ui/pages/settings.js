@@ -227,10 +227,10 @@ function renderDevAI() {
     const sel = (key, cur, extra, label) => {
       const opt = (v, l) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`;
       const known = !cur || cur === 'task' || o.models.some((m) => m.id === cur);
-      return `<select class="ui-field" data-set-select="${key}" aria-label="${label}">${opt('', 'Sonnet · default')}${o.models.filter((m) => m.id !== 'sonnet').map((m) => opt(m.id, m.name)).join('')}${extra ? opt('task', 'Same as the task') : ''}${known ? '' : opt(cur, cur)}</select>`;
+      return `<select class="ui-field" data-set-select="${key}" aria-label="${label}">${opt('', 'Sonnet · default')}${o.models.filter((m) => m.id !== 'sonnet').map((m) => opt(m.id, m.name)).join('')}${extra ? opt('task', 'Same as the agent') : ''}${known ? '' : opt(cur, cur)}</select>`;
     };
-    h += row('Crew members', 'Agents a task brings in to debate, review or test.', sel('crewModel', S.s.crewModel || '', false, 'Crew members’ model'))
-      + row('Subagents', 'Side jobs a Claude Code task hands out.', sel('subagentModel', S.s.subagentModel || '', true, 'Subagents’ model'));
+    h += row('Crew members', 'Members an agent brings in to debate, review or test.', sel('crewModel', S.s.crewModel || '', false, 'Crew members’ model'))
+      + row('Subagents', 'Side jobs a Claude Code agent hands out.', sel('subagentModel', S.s.subagentModel || '', true, 'Subagents’ model'));
   }
   const g = st.antigravity;
   if (g) {
@@ -257,7 +257,7 @@ function renderSetup() {
   if (missing.length || S.toolsAll) for (const t of L) {
     const cls = t.ok ? 'ok' : t.state === 'installing' || t.state === 'waiting' ? 'warn' : 'off';
     const d = t.state === 'installing' ? 'Installing…' : t.state === 'waiting' ? esc(t.message) : t.state === 'failed' ? `<span style="color:var(--bad)">${esc(t.message)}</span>${t.asks ? ` · runs <code>${esc(t.runs)}</code>` : ''}`
-      : (t.ok ? esc(t.version || 'Installed') : t.onDemand ? 'Installed when a task needs it' : t.needs.length ? `Needs ${esc(t.needs.join(', '))} first` : 'Not installed') + (t.asks && !t.ok ? ` · runs <code>${esc(t.runs)}</code>` : t.about ? ' · ' + esc(t.about) : '') + (t.added ? ` · added${t.by ? ' by ' + esc(t.by) : ''}` : '');
+      : (t.ok ? esc(t.version || 'Installed') : t.onDemand ? 'Installed when an agent needs it' : t.needs.length ? `Needs ${esc(t.needs.join(', '))} first` : 'Not installed') + (t.asks && !t.ok ? ` · runs <code>${esc(t.runs)}</code>` : t.about ? ' · ' + esc(t.about) : '') + (t.added ? ` · added${t.by ? ' by ' + esc(t.by) : ''}` : '');
     const r = t.ok ? (t.added ? btn('Remove', 'setup-remove', { id: t.id }, 'small quiet') : '') : t.state === 'installing' || t.state === 'waiting' ? '' : btn(t.state === 'failed' ? 'Try again' : 'Install', 'setup-install', { id: t.id, ...(t.added ? { runs: t.runs } : {}) }, 'small') + (t.added ? btn('Remove', 'setup-remove', { id: t.id }, 'small quiet') : '');
     h += `<div class="row agent"><div class="l"><span class="ui-dot ${DOT[cls] || ''}"></span><div><div class="t">${esc(t.name)}</div><div class="d">${d}</div></div></div><div class="r">${r}</div></div>`;
   }

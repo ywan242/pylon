@@ -215,7 +215,7 @@ class Dashboards extends EventEmitter {
   addMaking(item, ask, task, by) {
     let id;
     this.edit(item, (m) => {
-      id = 'tile-' + Date.now().toString(36);
+      for (let n = Date.now(); !id || m.tiles.some((t) => t.id === id); n++) id = 'tile-' + n.toString(36);
       m.tiles.push({ id, title: String(ask).replace(/\s+/g, ' ').slice(0, 60), as: 'number', w: 2, state: 'making', ask: String(ask).slice(0, 2000), task, by: by || 'You', at: Date.now() });
     }, by, 'making');
     return id;

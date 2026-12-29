@@ -160,21 +160,19 @@ change, a new project, an approval that means "go on"), the page hands it to an 
 ```js
 button.onclick = async () => {
   const r = await pylon.agent.ask(note.value, { files: [`projects/${id}/`], title: project.title, picture: true });
-  // r: { id, n, task, started }: the change, its number, and the task it shows in
+  // r: { id, n, task, started }: the ask, its number, and the agent it went to
 };
 ```
 
-- **Each ask is a change of its own.** It runs as a task of its own, hidden under the task that
-  works on the app, so several run at once. That task shows it as one line: a picture, its number,
-  what was asked and how it's going. Clicking the line opens the agent's reply and Reply. It
-  opens by itself when the agent asks something.
-- **Which task it shows in:** the one the page is beside; else the task that last worked on those
-  files (called its functions or edited them); else a new
-  task, with the person's default agent and approval mode.
+- **Each ask is a message** to the agent responsible, in its own conversation, as a comment is
+  (docs/COMMENTS.md): a picture, its number, what was asked, and Undo when the app's own files
+  changed. While the agent is busy it waits in its line.
+- **Who gets it:** the agent that last worked on those files (called the app's functions on them
+  or edited them); else the one that last worked on the app; else the person chooses, in Comment's
+  box over the page, and `ask` answers once it's sent (or fails: not sent).
 - **What the agent gets:** the person's words, the app, its files (`files`: paths or folders in
   `data/`), and a picture of the page (`picture: true`) or of a part of it (`{ x, y, w, h }`).
-  `pyl apps changes <cmd>` shows the change and its thread; the agent's last words are its reply;
-  it asks the person with `pyl apps reply <cmd> <n> "<question>" --ask`.
+  `fast: true`: a quick job the person watches (a search): with the app's commands, not a change to it.
 - **Only after a click or a key:** it fails otherwise, so a page can't start agents on its own.
 
 **How the page shows it** (Pylon's own comments on a page are another thing: docs/COMMENTS.md):
@@ -183,11 +181,11 @@ button.onclick = async () => {
   the row, the picture): `pylon.on('asks', ({ list }) => …)` gives the changes waiting or being
   made (`{ id, n, state, title, files }`, `state` `queued`, `working` or `needs`); match them
   to your parts by `files` or `title`, and draw the ring while `state` is `working`. A click on the
-  ring calls `pylon.agent.show(id)`, which shows its card in the task.
+  ring calls `pylon.agent.show(id)`, which shows its message in the agent's conversation.
 - No "Working…" or "Sent" labels, spinners in buttons, or status text on the page. The ring is
-  enough, and the conversation is in the task.
+  enough, and the conversation is the agent's.
 - No Resolve, Done or check marks. A change is done when it looks right; the person leaves it.
-- No thread, reply box or history of asks on the page: Reply is on the change's line in the task.
+- No thread, reply box or history of asks on the page: that's the agent's conversation.
 - After asking, close the box and leave the page as it was, so the person sees it change.
 - **A part that moves** (a part of a 3D object that turns, a layer that scrolls): pass `ring`, a CSS
   selector for an element over the part, and keep that element over it (`left`, `top`, `width`,
