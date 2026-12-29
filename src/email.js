@@ -82,7 +82,7 @@ function confirmOf(msg, service) {
 }
 
 /* ---------- The sign-in, the switches and the mail ---------- */
-// o: { settings, conns, session, window, page, remove, wsIds, changed, open, google, trace }
+// o: { settings, conns, session, aside (a store of its own, where Google's cookies wait), window, page, remove, wsIds, changed, open, google, trace }
 // page(url, task): Google's sign-in where the user sees it → { url(), loading(), show(), close() }, or null once it's closed.
 function makeEmail(o) {
   const G = Object.assign({}, GOOGLE, o.google || {});
@@ -98,7 +98,21 @@ function makeEmail(o) {
   const cookies = async () => (await o.session().cookies.get({})).filter((c) => isGoogle(c.domain));
   const addr = (c) => `http${c.secure ? 's' : ''}://${c.domain.replace(/^\./, '')}${c.path || '/'}`;
   async function clear() { for (const c of await cookies()) await o.session().cookies.remove(addr(c), c.name).catch(() => {}); }
-  const hold = async () => { if (!before) before = await cookies(); settings.set('emailHalf', true); }; // until one is chosen or it's put back: Pylon may quit in between
+  const fill = async (ses, list) => { for (const c of list) await ses.cookies.set(Object.assign({ url: addr(c), name: c.name, value: c.value, path: c.path, secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite }, c.hostOnly ? {} : { domain: c.domain }, c.expirationDate ? { expirationDate: c.expirationDate } : {})).catch(() => {}); };
+  // Until one is chosen or it's put back. Pylon may quit in between: what was there is kept on disk too, in a cookie store of its own.
+  const hold = async () => {
+    if (!before) before = await cookies();
+    if (settings.get('emailHalf')) return;
+    await o.aside().clearStorageData({ storages: ['cookies'] });
+    await fill(o.aside(), before.map((c) => (c.expirationDate ? c : Object.assign({}, c, { expirationDate: Date.now() / 1000 + 86400 })))); // (one without an end would go as Pylon quits)
+    await o.aside().cookies.flushStore();
+    settings.set('emailHalf', true);
+  };
+  // (Written to disk first: Pylon ending right after would lose what only the store set aside still had.)
+  const settled = async () => { before = null; await o.session().cookies.flushStore().catch(() => {}); settings.set('emailHalf', false); await o.aside().clearStorageData({ storages: ['cookies'] }).catch(() => {}); };
+  // The user's own Google connections in the store all pages share: their sign-in there isn't only the email's.
+  const inGoogle = (c) => c.kind === 'web' && !c.partition && (isGoogle(hostOf(c.url)) || isMail(c.url));
+  const others = () => conns.list().filter((c) => inGoogle(c) && c.id !== settings.get('emailConn'));
   const bring = (b, on) => alone(async () => {
     if (!on()) return { copied: 0 };
     await hold();
@@ -106,20 +120,21 @@ function makeEmail(o) {
     T('copied', { fresh: !!b.fresh, rows: st.rows, asked: st.asked, copied: st.copied, badDecrypt: st.badDecrypt, refused: (st.refused || []).length, ms: st.keyMs });
     return st;
   });
+  const restore = async () => { await clear(); await fill(o.session(), before); if (!before.length) settings.set('emailShut', []); await settled(); }; // (no one was in: Google is signed out)
   const putBack = () => { for (const w of pages) if (!w.isDestroyed()) w.destroy(); return alone(async () => {
-    const was = before;
-    before = null;
-    if (!was) return;
-    await clear();
-    settings.set('emailHalf', false);
-    for (const c of was) await o.session().cookies.set(Object.assign({ url: addr(c), name: c.name, value: c.value, path: c.path, secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite }, c.hostOnly ? {} : { domain: c.domain }, c.expirationDate ? { expirationDate: c.expirationDate } : {})).catch(() => {});
+    if (!before) return;
+    await restore();
   }); };
-  // Pylon quit while an account was being chosen: what was there before is gone with it, so all of it goes.
-  if (settings.get('emailHalf')) alone(async () => { await clear(); settings.set('emailHalf', false); });
+  // Pylon quit while an account was being chosen: what was there before comes back. Else nothing may be left set aside.
+  if (!settings.get('emailHalf')) alone(() => o.aside().clearStorageData({ storages: ['cookies'] }).catch(() => {}));
+  else alone(async () => { before = (await o.aside().cookies.get({})).filter((c) => isGoogle(c.domain)); await restore(); });
   const pages = new Set(); // Google's pages open out of sight
   const me = () => settings.get('email') || null;
   const put = (s) => { state = s; T('state', s ? s.at : 'none', (s && s.message) || ''); o.changed(); };
-  const view = () => ({ me: me(), state, browser: browser ? browser.name : '', fresh: !!(browser && browser.fresh), here: !!paper, confirm: settings.get('emailConfirm'), mail: settings.get('emailMail') });
+  // others: the names of those the sign-in is shared with; once the email is signed out, those it was kept for (not one
+  // the user has signed out since, on its own page).
+  const shared = () => (me() ? others() : settings.get('emailKept') ? others().filter((c) => c.state !== 'needs') : []).map((c) => c.name);
+  const view = () => ({ me: me(), others: shared(), state, browser: browser ? browser.name : '', fresh: !!(browser && browser.fresh), here: !!paper, confirm: settings.get('emailConfirm'), mail: settings.get('emailMail') });
 
   // A page of Google's, opened out of sight in the user's sign-ins; what `js` finds on it, or null.
   async function onPage(url, js, ms, stop) {
@@ -127,10 +142,11 @@ function makeEmail(o) {
     let off = 0; // since when it has been standing on a page that ends the wait
     pages.add(w);
     try {
-      w.webContents.loadURL(url).catch((e) => T('load', e.code || e.message));
+      let failed = false; // offline, say (one page leading on to another isn't: ERR_ABORTED)
+      w.webContents.loadURL(url).catch((e) => { T('load', e.code || e.message); failed = e.code !== 'ERR_ABORTED'; });
       for (const until = Date.now() + ms; Date.now() < until && !w.isDestroyed();) {
         await sleep(400);
-        if (w.isDestroyed()) return null;
+        if (w.isDestroyed() || failed) return null;
         const r = await Promise.race([w.webContents.executeJavaScriptInIsolatedWorld(1717, [{ code: js }]).catch(() => null), sleep(4000).then(() => null)]);
         if (r) return r;
         // Google passes through its sign-in address on the way to a page, also for one who is signed in:
@@ -161,9 +177,11 @@ function makeEmail(o) {
   function finish(a) {
     turn++;
     shutWindow();
-    alone(() => { before = null; settings.set('emailHalf', false); }); // chosen: this sign-in stays
+    settings.set('emailHalf', false); // chosen: this sign-in stays, also should Pylon quit now
+    alone(settled);
     settings.set('email', { name: a.name, address: a.address, at: Date.now() });
     settings.set('emailWas', '');
+    if (closed().includes(a.address)) settings.set('emailShut', closed().filter((x) => x !== a.address));
     mail();
     put(null);
   }
@@ -178,8 +196,7 @@ function makeEmail(o) {
   }
   // On Google's own page in Pylon: they're in once it goes on to their account.
   async function onPaper(other, task, on) {
-    // (No emailHalf: they sign in here themselves, so there's nothing half brought over to clear should Pylon quit meanwhile.)
-    await alone(async () => { if (on() && !before) before = await cookies(); });
+    await alone(async () => { if (on()) await hold(); });
     if (!on()) return;
     const p = paper = o.page(signinAt(other), task);
     put({ at: 'waiting' });
@@ -266,19 +283,22 @@ function makeEmail(o) {
   const renew = () => renewing || (renewing = bringAgain().finally(() => { renewing = null; }));
   async function bringAgain() {
     const mine = turn, on = () => mine === turn && !!me();
-    const has = async () => on() && (await accounts()).some((x) => me() && x.address === me().address) && on();
+    let here = [];
+    const has = async () => on() && (here = await accounts()).some((x) => me() && x.address === me().address) && on();
     try {
       if (await has()) return true;
+      if (here.length && others().length) return false; // the user's own connections are in with another account: the browser's would take its place
       const b = await CHROME.pick(true); // its own: a sign-in the user starts meanwhile has `browser`
       if (!b || !on() || !(await bring(b, on)).copied) return false;
-      if (await has()) { await alone(() => { if (on()) { before = null; settings.set('emailHalf', false); } }); return true; }
+      if (await has()) { await alone(async () => { if (on()) await settled(); }); return true; }
     } catch (e) { /* as not signed in */ }
     if (on()) await putBack();
     return false;
   }
   function choose(address) { const a = state && state.at === 'pick' && state.accounts.find((x) => x.address === address); if (a) finish(a); }
   function cancel() { turn++; shutWindow(); putBack(); if (state) put(null); }
-  // Signed out: Pylon forgets who it was, and Google's sign-in here goes (the browser's own stays).
+  // Signed out: Pylon forgets who it was, and Google's sign-in here goes (the browser's own stays). Not while the user's
+  // own Google connections are in it, as when one of those is removed: then only the email goes, and its mail stays closed.
   async function signOut() {
     turn++;
     shutWindow();
@@ -288,8 +308,47 @@ function makeEmail(o) {
     settings.set('email', null);
     put(null);
     for (const w of pages) if (!w.isDestroyed()) w.destroy();
-    await alone(async () => { before = null; await clear(); settings.set('emailHalf', false); });
+    const keep = others().length > 0;
+    settings.set('emailKept', keep);
+    if (!keep || !keeping()) { settings.set('emailOwn', Object.fromEntries((keep ? own() : []).map((c) => [c.id, '']))); settings.set('emailThen', 'unknown'); }
+    settings.set('emailShut', keep ? [...new Set(closed().concat(was ? was.address : []))] : []);
+    if (keep) {
+      await putBack();
+      if (settings.get('emailThen') === 'unknown') settings.set('emailThen', mark(await keyNow()));
+      look().catch(() => {});
+      return;
+    }
+    await alone(async () => { await clear(); await settled(); });
   }
+  // Every website is being signed out of (wipe empties the cookie stores): a sign-in under way ends, and what was set
+  // aside for it goes. Once more in turn: what was already putting cookies in (brought over, put back) is done by then.
+  // Only then is the list emptied. (That can wait for macOS asking about the browser's sign-ins: not longer than 5 seconds.)
+  async function everyOut(wipe) {
+    turn++;
+    shutWindow();
+    for (const w of pages) if (!w.isDestroyed()) w.destroy();
+    settings.set('emailHalf', false); // nothing comes back, also should Pylon quit now
+    if (state) put(null);
+    await wipe();
+    const rest = alone(async () => {
+      before = null;
+      await clear();
+      await settled();
+      settings.set('emailShut', []);
+      settings.set('emailKept', false);
+      o.changed();
+    });
+    await Promise.race([rest, sleep(5000)]);
+  }
+  // A connection was removed: with the last one in Google's sign-in here, and no email chosen, nothing in Pylon shows that
+  // sign-in any more, so it goes. While the user is choosing an email it stays, and goes if they stop. → signed out or not.
+  const left = (c) => (!inGoogle(c) ? Promise.resolve(false) : alone(async () => {
+    if (me() || others().length) return false;
+    const choosing = !!state && ['looking', 'waiting', 'pick'].includes(state.at);
+    if (choosing) { settings.set('emailHalf', false); before = []; await hold(); } else { await clear(); settings.set('emailShut', []); }
+    settings.set('emailKept', false);
+    return !choosing;
+  }));
 
   // Agents can work with the mail: its Gmail connection, in every workspace. Off, it goes from
   // Connections; what was learned about it (its memo) is kept for when it's on again.
@@ -321,8 +380,99 @@ function makeEmail(o) {
   }
   // Agents kept out of the mail here: the switch is off, or no account is chosen yet. A Gmail
   // connection of the user's own stays theirs to use.
-  const barred = () => !settings.get('emailMail') || !!paper || (!!state && state.at === 'pick') || !!settings.get('emailHalf') || (!me() && !!state);
-  const shut = (conn, url) => isMail(url) && barred() && !(conn && conn.partition) && !(conn && conn.id !== settings.get('emailConn') && isMail(conn.url));
+  const barred = () => !settings.get('emailMail') || !!paper || (!!state && state.at === 'pick') || !!settings.get('emailHalf') || (!me() && (!!state || !!settings.get('emailKept')));
+  const theirOwn = (conn) => !!conn && conn.id !== settings.get('emailConn') && isMail(conn.url);
+  function shut(conn, url) {
+    if (!isMail(url) || (conn && conn.partition)) return false;
+    return (!theirOwn(conn) && barred()) || (keeping() && !opens(conn, url));
+  }
+  /* Signed out of, with Google still signed in for the user's own connections: the mail of those addresses (emailShut)
+     is closed to every connection, also while another email is in use, until the address is chosen again or Google is
+     signed out. Not to a Gmail connection of their own that was for that address already (emailOwn). A Gmail address says
+     whose mail it is by number (/u/1), so who is which is looked up (look), and again when Google's sign-in changes. Not
+     known: closed. */
+  const closed = () => settings.get('emailShut') || [];
+  const keeping = () => closed().length > 0;
+  // (Signed out of before emailShut was there.)
+  if (!keeping() && settings.get('emailKept') && settings.get('emailWas') && !me()) settings.set('emailShut', [settings.get('emailWas')]);
+  let known = null, looking = null, gaveUp = 0; // known: { list: the addresses in Google's order, key, until }
+  const MARKS = /^(SID|LSID|HSID|SSID|APISID|SAPISID|__Secure-[13]PSID|ACCOUNT_CHOOSER)$/; // which accounts are in: these change with them
+  async function keyNow() { // '' when no one is signed in
+    const g = await o.session().cookies.get({ domain: 'google.com' }), pretend = G.account === GOOGLE.account ? [] : await o.session().cookies.get({ url: G.account });
+    const l = g.filter((c) => MARKS.test(c.name)).concat(pretend);
+    return !l.some((c) => /SID$/.test(c.name)) ? '' : l.map((c) => `${c.domain} ${c.name} ${c.value}`).sort().join('\n');
+  }
+  // Before an agent's call to the mail: who is signed in here is known (nothing to do most of the time). Google slow or
+  // out of reach: it waits 10 seconds at most, and the lookup goes on by itself.
+  async function look() {
+    for (const end = Date.now() + 10000; keeping() && Date.now() < end;) {
+      const key = await keyNow();
+      if (!key) known = { list: [], key, until: Infinity };
+      if (known && (known.key !== key || (!known.list.length && Date.now() > known.until))) known = null;
+      if (known && Date.now() > known.until && !looking) lookUp(key).catch(() => {}); // once more, now and then
+      if (known) return whose();
+      const p = looking || lookUp(key);
+      if (Date.now() - gaveUp < 5000) { p.catch(() => {}); return; }
+      if (!(await Promise.race([p.then(() => true), sleep(end - Date.now()).then(() => false)]))) { gaveUp = Date.now(); return; }
+      // (it changed meanwhile: again)
+    }
+  }
+  // Whose mail each Gmail connection of their own is for: said once, so it holds when the numbers change. One that was
+  // there at the sign-out ('' until it's known) only while Google's sign-in is as it was then: later it may be another's.
+  const mark = (key) => require('crypto').createHash('sha256').update(key).digest('hex');
+  function whose() {
+    const box = Object.assign({}, settings.get('emailOwn')), was = JSON.stringify(box), then = settings.get('emailThen');
+    for (const c of own()) if (!box[c.id] && (box[c.id] === undefined || !then || then === mark(known.key))) { const a = boxes(c.url); if (a && a[0]) box[c.id] = a[0]; }
+    if (JSON.stringify(box) !== was) settings.set('emailOwn', box);
+  }
+  const lookUp = (key) => (looking = (async () => {
+    const mine = turn;
+    let list = [];
+    for (let n = 0; n < 3 && !list.length && mine === turn; n++) { if (n) await sleep(1500); list = (await accounts()).map((a) => a.address); } // (none: offline, say)
+    if (mine !== turn || !keeping() || key !== await keyNow()) return;
+    known = { list, key, until: Date.now() + (list.length ? 10 * 60000 : 5000) };
+    whose();
+  })().finally(() => { looking = null; }));
+  if (keeping()) alone(() => {}).then(look).catch(() => {});
+  const plain1 = (s) => { try { return decodeURIComponent(s); } catch (e) { return null; } };
+  // The accounts an address names, by number or address; null for one that can't be read.
+  function named(url) {
+    const u = new URL(url), p = plain1(u.pathname);
+    if (p === null || /\/\.\.?(\/|$)|\\/.test(p)) return null;
+    return [...p.matchAll(/\/u\/([^/]*)/gi)].map((m) => m[1]).concat([...u.searchParams].filter(([k]) => /^authuser$/i.test(k)).map(([, v]) => v));
+  }
+  // Whose mail an address shows: every account it names, else the first. '' for one that isn't known, null for a mailbox
+  // shared by someone, or a form of address that isn't one of these.
+  function boxes(url) {
+    const said = named(url);
+    if (!said || /\/(a|b|d|mu)\/[^/]/i.test(plain1(new URL(url).pathname))) return null;
+    const l = known ? known.list : [];
+    return (said.length ? said : ['0']).map((s) => (/^\d+$/.test(s) ? l[+s] || '' : l.find((a) => a === s.toLowerCase()) || ''));
+  }
+  function opens(conn, url) {
+    if ((known && !known.key) || (named(url) && /^\/_\/scs\//.test(new URL(url).pathname))) return true; // no one is signed in; Gmail's own scripts and styles
+    const mine = conn && (settings.get('emailOwn') || {})[conn.id], a = boxes(url);
+    return !!a && a.every((x) => x && (!closed().includes(x) || mine === x));
+  }
+  // Closed only because Pylon can't tell whose mail it is: 'later' when who is signed in couldn't be looked up, 'never' for the address itself.
+  function unsure(conn, url) {
+    if (!shut(conn, url) || (!theirOwn(conn) && barred())) return '';
+    const a = boxes(url);
+    return a && a.some((x) => closed().includes(x)) ? '' : known && known.list.length ? 'never' : 'later';
+  }
+  // Their own Gmail connection, kept as an address that names no one (/mail) or a number: once Google counts the accounts
+  // another way, it's someone else's. Then the same page, by the address it was for.
+  function place(conn, url) {
+    if (!theirOwn(conn) || conn.partition || !keeping() || !shut(conn, url)) return url;
+    const mine = (settings.get('emailOwn') || {})[conn.id], said = named(url), u = new URL(url);
+    if (!mine || !said || (said.length && url !== conn.url && url !== conn.home)) return url;
+    const m = /^(.*?\/mail)(?:\/u\/[^/]*)?(\/.*)?$/.exec(u.pathname);
+    if (m) u.pathname = `${m[1]}/u/${encodeURIComponent(mine)}${m[2] || '/'}`;
+    else if (u.pathname !== '/') return url;
+    for (const k of [...u.searchParams.keys()]) if (/^authuser$/i.test(k)) u.searchParams.delete(k);
+    const to = m ? u.toString() : `${G.mail}/mail/u/${encodeURIComponent(mine)}/`;
+    return shut(conn, to) ? url : to;
+  }
   function unmail(a) {
     const c = gmail();
     if (!c) return;
@@ -333,7 +483,7 @@ function makeEmail(o) {
   }
   let taking = false;
   // The user removed it in Connections: the same as switching it off.
-  function gone(c) { const g = gmail(); if (!taking && me() && g && c && g.id === c.id) { settings.set('emailHad', { id: c.id, name: c.name, usedFor: c.usedFor || '', address: me().address }); settings.set('emailConn', ''); settings.set('emailMail', false); } }
+  function gone(c) { const box = settings.get('emailOwn') || {}, g = gmail(); if (c.id in box) settings.set('emailOwn', Object.fromEntries(Object.entries(box).filter(([k]) => k !== c.id))); if (!taking && me() && g && c && g.id === c.id) { settings.set('emailHad', { id: c.id, name: c.name, usedFor: c.usedFor || '', address: me().address }); settings.set('emailConn', ''); settings.set('emailMail', false); } }
 
   /* Confirming a sign-up: only the service's own new message is opened. */
   const began = new Map(), used = new Set(); // connection id → when its sign-up began; messages already used
@@ -370,7 +520,7 @@ function makeEmail(o) {
     }
   }
   const theirs = (conn, url) => { const s = C.siteOf(hostOf(url)); return !s || serviceOf(conn).sites.includes(s); };
-  return { shut, isMail, theirs, own, mailUrl: G.mail, view, me, start, renew, choose, cancel, signOut, isGoogle, forget: () => alone(clear), mail, gone, begin, signingUp, end: (id) => began.delete(id), find, unuse: (id) => used.delete(id), again: () => (paper ? paper.show() : browser && openIn(!!settings.get('emailWas'))), gmail };
+  return { shut, look, unsure, place, isMail, theirs, own, mailUrl: G.mail, view, me, start, renew, choose, cancel, signOut, everyOut, isGoogle, forget: () => alone(clear), mail, gone, left, begin, signingUp, end: (id) => began.delete(id), find, unuse: (id) => used.delete(id), again: () => (paper ? paper.show() : browser && openIn(!!settings.get('emailWas'))), gmail };
 }
 
 module.exports = { makeEmail, accountOf, feedOf, isFrom, serviceOf, confirmOf };

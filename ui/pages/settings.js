@@ -189,8 +189,10 @@ function emailRow() {
   if (s && s.at === 'waiting') return line(`Finish signing in in ${b}${E.where || ''}`, E.fresh ? `In the new ${b} window. It closes once you’re in.` : `If macOS asks about ${b}’s sign-ins, choose Always Allow.`, does('Open again', 'again') + does('Stop', 'cancel'));
   if (s && s.at === 'pick') return line('Which email should agents use?', '', does('Another account', 'other')) + s.accounts.map((a) => row(esc(a.address), esc(a.name), does('Use', 'choose', a.address))).join('');
   if (s && s.at === 'failed') return line('Couldn’t sign in to Google', s.message, does('Try again', 'start'));
-  if (!E.me) return line('Your email', '', does('Sign in with Google', 'start'));
-  return line(E.me.name || E.me.address, E.me.name ? `${E.me.address}. Agents fill in sign-up forms with both.` : 'Agents fill in sign-up forms with it.', does('Sign out', 'signout'));
+  // The user's own Google connections in the same sign-in: signing out of the email leaves Google signed in for them.
+  const o = E.others || [], names = o.length > 2 ? `${o[0]}, ${o[1]} and ${o.length - 2} more` : o.join(' and ');
+  if (!E.me) return line('Your email', names && `Google stays signed in for ${names}.`, does('Sign in with Google', 'start'));
+  return line(E.me.name || E.me.address, E.me.name ? `${E.me.address}. Agents fill in sign-up forms with both.` : 'Agents fill in sign-up forms with it.', does(o.length ? 'Stop using it' : 'Sign out', 'signout'));
 }
 function renderEmail() {
   if (WELCOME) return renderWelcome();

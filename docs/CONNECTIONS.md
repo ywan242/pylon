@@ -49,6 +49,19 @@ The user's email (Settings, or the card before an agent's first sign-up) is sign
 opens in a tab in front, or beside that conversation, and closes once they're in (`onPaper`, src/email.js). Stopped,
 closed or refused, the Google sign-ins that were there before come back.
 
+Google connections of the user's own in the shared store share the email's sign-in. With one there, Settings says
+"Stop using it" in place of "Sign out": Google stays signed in for them, and they're named under it (`others`). Once
+the last one is removed and no email is chosen, Pylon signs Google out (`left`), as nothing would show that sign-in.
+Other sites stay signed in; their next "Continue with Google" asks for Google again.
+
+The mail of every address signed out of that way (`emailShut`) stays closed to agents, through any connection, also while
+another email is in use: until that address is chosen again or Pylon signs Google out. The user's own Gmail connection
+that was for the same address stays open (`emailOwn`). Whose mail a Gmail address is goes by number (/u/1), so Pylon
+looks up who is signed in (`look`), and again when the sign-in changes; one it can't tell stays closed, and says so.
+When the numbers change, the user's own Gmail opens by its address instead (`place`). A Gmail the user adds with "+"
+themselves opens the account Google shows first, also one signed out of: they added it.
+"Sign out of every website" ends a sign-in under way first, so nothing set aside for it comes back (`everyOut`).
+
 ### Several accounts of one site
 
 The first connection of a site is in the cookie store all pages share. One more at the same address is another account:

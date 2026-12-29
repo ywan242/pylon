@@ -44,6 +44,10 @@ const DEFAULTS = {
   emailWas: '',            // the one last signed out of: signing in again asks which
   emailConn: '',           // the Gmail connection Pylon made for it (its id)
   emailHalf: false,        // Google's sign-in is here, and no account chosen yet
+  emailShut: [],           // the addresses signed out of while Google stays signed in: closed to agents until chosen again
+  emailOwn: {},            // then: connection id → the address each Gmail connection of their own is for
+  emailThen: '',           // Google's sign-in as it was at that sign-out, as a fingerprint
+  emailKept: false,        // signed out of, with Google still signed in for the user's own connections: their mail stays closed to agents
   emailHad: null,          // its Gmail connection while the switch is off: { id, name, usedFor, address }
   yourName: '',           // what people you share with see; empty: your Mac's user name
   panelHidden: false,      // the side panel hidden (its button at the top, or ⌘\)

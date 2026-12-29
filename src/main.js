@@ -3560,16 +3560,19 @@ function onSignInDone(id, r) {
 // (A website's tab is always this Mac's, whichever screen needs it.)
 const ensureWebTab = (conn) => SCR.here.run(() => webTabOf(conn));
 async function webTabOf(conn) {
+  if (EMAIL && EMAIL.isMail(conn.url)) await EMAIL.look();
   // A tab showing the user's mail, while that's closed to agents, isn't one to work in.
   const shut = (x) => !!EMAIL && EMAIL.shut(conn, x.url || '');
+  const home = () => { if (!EMAIL) return conn.home || conn.url; const l = [conn.home || conn.url, conn.url].map((u) => EMAIL.place(conn, u)); return l.find((u) => !EMAIL.shut(conn, u)) || conn.url; };
   let t = tabs.all().find((x) => x.conn === conn.id && x.agentTab && !x.wc.isDestroyed());
   if (t && !shut(t)) return t;
   // The user has it before them: theirs. Else it goes back to the connection's own page.
-  if (t && (t.mgr.active === t || paneNow() === t)) letGo(t);
-  else if (t) { t.wc.loadURL(EMAIL.shut(conn, conn.home || '') ? conn.url : conn.home || conn.url).catch(() => {}); await sleep(200); await t.waitLoad(20000); return t; }
+  if (t && (t.far || t.mgr.active === t || paneNow() === t)) letGo(t); // (far: on another Mac)
+  else if (t) { t.wc.loadURL(home()).catch(() => {}); await sleep(200); await t.waitLoad(20000); return t; }
   t = tabs.all().find((x) => kindOf(x) === 'web' && x.url && !shut(x) && (!x.conn || x.conn === conn.id) && x.partition === (conn.partition || PARTITION) && connOfTab(x) === conn);
   if (!t) {
-    t = tabs.open(conn.home || conn.url, { activate: !tabs.active, src: conn.id });
+    t = tabs.open(home(), { activate: !tabs.active, src: conn.id });
+    Object.assign(t, { conn: conn.id, agentTab: true }); // an agent's from its first request (the mail closed to agents)
     await new Promise((r) => setTimeout(r, 200));
     await t.waitLoad(20000);
   }
@@ -3634,7 +3637,8 @@ async function pressGoogle(tab) {
 const REFUSES = /^https:\/\/accounts\.google\.com\//;
 /* The user's email (src/email.js): signed in to in Settings, on the first page, or from the card an
    agent's sign-up raises when there's none yet. */
-let EMAIL = null;
+let EMAIL = null, emailNamed = '';
+const emailNames = () => (EMAIL ? JSON.stringify(EMAIL.view().others) : ''); // emailNamed: as Settings last heard them
 function makeMail() {
   CHROME.keepIn(path.join(app.getPath('userData'), 'Sign-in windows'));
   if (TEST_COPY) CHROME.quiet();
@@ -3644,8 +3648,8 @@ function makeMail() {
   if (TEST_COPY && process.env.PYLON_DATA_DIR) try { fake = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'test-google.json'), 'utf8')); } catch (e) { /* the real one */ }
   EMAIL = makeEmail({
     trace: (...a) => trace('email', ...a),
-    settings, conns, session: () => session.fromPartition(PARTITION), remove: (id) => removeConn(id), wsIds: () => workspaces.list().map((w) => w.id), icon: (c) => { learnIcon(c, '').catch(() => {}); },
-    changed: () => { sendPages('email', null); pushState(); for (const c of mailCards.values()) c.show(); },
+    settings, conns, session: () => session.fromPartition(PARTITION), aside: () => session.fromPartition('persist:email-before'), remove: (id) => removeConn(id), wsIds: () => workspaces.list().map((w) => w.id), icon: (c) => { learnIcon(c, '').catch(() => {}); },
+    changed: () => { emailNamed = emailNames(); sendPages('email', null); pushState(); for (const c of mailCards.values()) c.show(); },
     window: () => {
       const { BrowserWindow } = require('electron');
       const w = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
@@ -3670,9 +3674,14 @@ function makeMail() {
   session.fromPartition(PARTITION).webRequest.onBeforeRequest({ urls: [...new Set(['https://mail.google.com/*', 'https://inbox.google.com/*', 'https://gmail.com/*', 'https://www.gmail.com/*', new URL(EMAIL.mailUrl).origin + '/*'])] }, (d, cb) => {
     const t = d.webContentsId && allTabs().find((x) => !x.wc.isDestroyed() && x.wc.id === d.webContentsId);
     const by = t && !t.letGo && (t.agentTab ? t : t.opener && t.opener.agentTab ? t.opener : null);
-    if (!by || !EMAIL.shut(conns.get(by.conn), d.url)) return cb({});
-    if (d.resourceType === 'mainFrame' && (t.mgr.active === t || paneNow() === t) && Date.now() - Math.max(t.touched || 0, by.touched || 0) > 10000) { letGo(t); return cb({}); }
-    cb({ cancel: true });
+    if (!by) return cb({});
+    const at = Date.now(), conn = conns.get(by.conn);
+    EMAIL.look().catch(() => {}).then(() => {
+      // (Google's hop on the way into the mail shows none; where it goes on to is asked about again.)
+      if (!EMAIL.shut(conn, d.url) || (conn && EMAIL.isMail(conn.url) && /^\/accounts\//.test(new URL(d.url).pathname))) return cb({});
+      if (d.resourceType === 'mainFrame' && !t.wc.isDestroyed() && (t.far || t.mgr.active === t || paneNow() === t) && at - Math.max(t.touched || 0, by.touched || 0, t.born || 0) > 10000) { letGo(t); return cb({}); }
+      cb({ cancel: true });
+    });
   });
 }
 // where: from another Mac, the browser to finish in is on this one, and the page says so.
@@ -10248,6 +10257,13 @@ function signOutOf(c) {
     for (const x of allTabs()) if ((x.partition || PARTITION) === part) if (!x.wc.isDestroyed() && /^https?:/.test(x.wc.getURL()) && at(x.wc.getURL()) === site) x.wc.reload();
   }).catch((e) => console.error('Signing out of', site, e.message));
 }
+// Google's sign-in went with its last connection (src/email.js): what its pages kept goes too, and one still open shows it.
+function googleGone(c) {
+  const ses = session.fromPartition(PARTITION), open = allTabs().filter((x) => (x.partition || PARTITION) === PARTITION && !x.wc.isDestroyed() && /^https?:/.test(x.wc.getURL()) && EMAIL.isGoogle(hostOf(x.wc.getURL())));
+  const origins = new Set(open.map((x) => new URL(x.wc.getURL()).origin).concat('https://accounts.google.com'));
+  try { origins.add(new URL(c.url).origin); } catch (e) { /* none */ }
+  Promise.all([...origins].map((origin) => ses.clearStorageData({ origin }).catch(() => {}))).then(() => { for (const x of open) if (!x.wc.isDestroyed()) x.wc.reload(); });
+}
 // Removing a connection (from its page, or an agent's pyl remove the user approved): its sign-in, token
 // or password goes from the vault, its pages close, its memo is set aside (<id>.md.removed).
 // slip: an agent takes back what it only just added: the user's own sign-in to the site stays.
@@ -10273,6 +10289,7 @@ function removeConn(id, keep, by, slip) {
   const t = c.setup && conns.task(c.setup.task);
   if (EMAIL) EMAIL.gone(c);
   conns.remove(id);
+  if (EMAIL && !slip) EMAIL.left(c).then((out) => { if (out) googleGone(c); }).catch((e) => console.error('Signing out of Google:', e.message));
   if (t && t.setup && t.connId === id && !t.archived && t.id !== by) deleteTask(t.id);
   dropSecret(c.secretId);
   pushState();
@@ -11295,7 +11312,7 @@ async function pageCommand(t, cmd, arg) {
     }
     // Settings
     case 'settings-get': return { settings: settings.all, search: Object.entries(SEARCH).map(([id, s]) => ({ id, name: s.name })), kinds: KINDS };
-    case 'settings-set': { if (['pylonProject', 'email', 'emailWas', 'emailHad', 'emailConn', 'emailHalf'].includes(String(a.key).split('.')[0])) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'emailMail') { EMAIL.mail(); pushState(); } if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
+    case 'settings-set': { if (['pylonProject', 'email', 'emailWas', 'emailHad', 'emailConn', 'emailHalf', 'emailKept', 'emailShut', 'emailOwn', 'emailThen'].includes(String(a.key).split('.')[0])) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'emailMail') { EMAIL.mail(); pushState(); } if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
     case 'status': return agentStatus();
     case 'login-start': { const s = signIns[a]; if (!s) throw new Error('No agent ' + a); return s.start(); }
     // Connect: one button for an AI that isn't on this Mac yet. Installs it (setup.js, no password
@@ -11390,7 +11407,7 @@ async function pageCommand(t, cmd, arg) {
 async function clearData(what) {
   const stores = allStores().map((p) => session.fromPartition(p));
   if (what === 'cache') { for (const ses of stores) await ses.clearCache(); return 'Cleared the cache.'; }
-  if (what === 'cookies') { for (const ses of stores) await ses.clearStorageData({ storages: ['cookies'] }); for (const c of conns.list()) if (c.kind === 'web') conns.setState(c.id, { state: '', note: 'Signed out' }); pushState(); return 'Signed out of every website.'; }
+  if (what === 'cookies') { await EMAIL.everyOut(async () => { for (const ses of stores) await ses.clearStorageData({ storages: ['cookies'] }); }); for (const c of conns.list()) if (c.kind === 'web') conns.setState(c.id, { state: '', note: 'Signed out' }); pushState(); return 'Signed out of every website.'; }
   if (what === 'storage') { for (const ses of stores) await ses.clearStorageData({ storages: ['localstorage', 'indexdb', 'serviceworkers', 'cachestorage', 'websql'] }); return 'Cleared what sites keep on this Mac.'; }
   // Settings › Privacy: two at once.
   if (what === 'browsing') { await clearData('storage'); await clearData('cache'); return 'Cleared browsing data.'; }
@@ -12944,6 +12961,8 @@ async function start() {
   } catch (err) { /* none */ }
   Object.assign(keeperRef, makeKeeper({ vault, conns, approve: approveWhy, sshDir: pylon.sshDir, downloadsDir: () => path.join(workspaces.dir(wsNow()), 'Downloads'), checkSsh, onVault: () => sendPages('vault', vault.forUser()) }));
   conns.on('change', pushState);
+  // Settings names the connections that share the email's sign-in: added, renamed, removed or signed out.
+  conns.on('change', () => { if (emailNames() !== emailNamed) { emailNamed = emailNames(); sendPages('email', null); } });
   conns.on('tasks', () => M.time('on tasks', () => { M.time('voiceTasks', voiceTasks); M.time('watchTasks', watchTasks); M.time('syncChanges', syncChanges); M.time('syncAsks', syncAsks); M.time('syncDashTasks', syncDashTasks); M.time('syncComments', syncComments); heldEnds(); team().changed(); pushState(); sendPages('tasks', null); }));
   setInterval(() => M.time('dashTick', () => SCR.each(dashTick)), 20000); // (what each screen shows)
   // Test copies still open from before Pylon started anew: nobody is using them, so they close.

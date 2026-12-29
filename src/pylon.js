@@ -1903,8 +1903,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const to = rest[0] || '';
       args.url = !to ? conn.home || conn.url : /^https?:\/\//.test(to) ? to : new URL(to, conn.url).toString();
       if (!/^https?:\/\//i.test(args.url)) throw new Error('pyl web opens http and https addresses only.');
+      args.url = mailPlace(conn, args.url);
       detail = args.url;
-      if (mailShut(conn, args.url)) return { out: MAIL_SHUT, code: 2 };
+      if (mailShut(conn, args.url)) return { out: mailNo(conn, args.url), code: 2 };
       if (flags.includes('--leave')) args.leave = true;
     } else if (['back', 'forward', 'reload'].includes(action)) { args.url = action; if (flags.includes('--leave')) args.leave = true; }
     else if (action === 'read') { if (flags.includes('--interactive')) args.filter = 'interactive'; }
@@ -1999,7 +2000,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       else return { out: `${conn.name} asked for a sign-in, and the user has signed in now. The page changed: read it again, then repeat “${action}”.`, code: 4 };
     } else conns.setState(conn.id, { state: 'ok', note: 'Signed in' });
     // It led to the user's mail (a link, a redirect), which is closed: nothing opened.
-    if (mailShut(conn, tab.wc.isDestroyed() ? '' : tab.url)) return { out: MAIL_SHUT, code: 2 };
+    if (mailShut(conn, tab.wc.isDestroyed() ? '' : tab.url)) return { out: mailNo(conn, tab.url), code: 2 };
     let out = moved + textOf(r);
     if (action === 'wait') { const x = await later(); if (x) out += '\n' + x.trim(); }
     // A file it sent down: where that is.
@@ -2659,11 +2660,12 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     let url;
     try { url = /^\/https?:\/\//.test(p) ? new URL(p.slice(1)).toString() : new URL(p, new URL(conn.url).origin).toString(); } catch (e) { return ans(400, { error: `Not an address: ${p}` }); }
     if (!sameSite(url, conn.url)) return ans(403, { error: `${url} isn't on ${conn.name}'s site.` });
-    if (mailShut(conn, url)) return ans(403, { error: MAIL_SHUT });
+    url = mailPlace(conn, url);
+    if (mailShut(conn, url)) return ans(403, { error: mailNo(conn, url) });
     // Once a run: the tab on the site (calls go out from its page), and signed in. (noLook: a script can't judge a page.)
     if (!run.ready.has(conn.id)) {
       if (tab.wc.isLoading()) await tab.waitLoad(10000);
-      if (!sameSite(tab.wc.getURL(), conn.url)) { await tab.go(conn.home || conn.url); await tab.waitLoad(15000); }
+      if (!sameSite(tab.wc.getURL(), conn.url)) { await tab.go(mailPlace(conn, conn.home || conn.url)); await tab.waitLoad(15000); }
       if (!(await signedIn(tab, conn)) && (run.quiet || !(await waitForSignIn(conn, tab, run.who, Object.assign({ noLook: true }, run.ctx), '')))) return ans(401, { error: `${conn.name} needs the user to sign in, and they haven't yet.` });
       run.ready.add(conn.id);
     }
@@ -5159,6 +5161,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     return { out: `${kept.out}\n${added.out}`, code: added.code };
   }
   const mailShut = (conn, url) => !!o.email && o.email.shut(conn, url);
+  const mailPlace = (conn, url) => (o.email ? o.email.place(conn, url) : url);
+  const mailNo = (conn, url) => ({ later: 'Pylon couldn’t check whose mail this is, so it stays closed. Is this Mac online? Try again in a minute.', never: 'Pylon can’t tell whose mail this address shows, so it stays closed. Open the mail by its address: …/mail/u/<email>/' }[o.email.unsure(conn, url)] || MAIL_SHUT);
   const MAIL_SHUT = 'The user keeps their mail closed to agents (Settings › Email). Codes and links that confirm a sign-up: pyl email confirm <conn>.';
   // The user's other Macs and phones on this Pylon, and letting one more in (they do, on a card).
   async function devicesCmd(argv, who, ctx) {

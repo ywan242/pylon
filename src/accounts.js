@@ -38,10 +38,11 @@ function makeAccounts({ conns, vault, uses = () => new Map(), email = () => null
   return {
     // The user has another account of this site here.
     several: (c) => c.kind === 'web' && !!c.url && others(c).length > 0,
-    // The saved sign-in for a connection at this page: the one it was signed in with last, never one the other account was.
+    // The saved sign-in for a connection at this page. With another account of the site here: only one it, or another
+    // connection in its account, was signed in with; whose any other is isn't known.
     loginFor(c, host) {
-      const fit = logins(host), its = web().filter((x) => site(x) === site(c) && store(x) === store(c)).map((x) => x.login), theirs = new Set(others(c).map((x) => x.login).filter(Boolean));
-      return fit.find((i) => i.id === c.login) || fit.find((i) => its.includes(i.id)) || fit.find((i) => !theirs.has(i.id)) || null;
+      const fit = logins(host), its = web().filter((x) => site(x) === site(c) && store(x) === store(c)).map((x) => x.login);
+      return fit.find((i) => i.id === c.login) || fit.find((i) => its.includes(i.id)) || (others(c).length ? null : fit[0]) || null;
     },
     // A sign-in on its page worked, with this name: the saved one with that name is its own from now on.
     signedInWith(c, host, username) {
