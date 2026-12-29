@@ -29,3 +29,10 @@ it, with `-nolisten tcp -nolisten local`; its socket in `/tmp/.X11-unix` is clos
 
 `script` and `stty` take other words there; the rest is one code. The shell is bash 5, which says when a command starts
 (`PS0`), as zsh does and a Mac's own bash doesn't. A terminal doesn't get the names of Pylon's screen and key.
+
+## Files made into others: `src/convert.js`, `src/convert-linux.js`
+
+What sips, PDFKit and textutil do on a Mac: ImageMagick, poppler, catdoc and pandoc. Each runs in the sandbox, without a
+network and with the person's folder closed: it gets the file as its input and gives the other as its output, and is told
+what kind it is by its first bytes. It needs of Ubuntu: `imagemagick libheif-plugin-libde265 poppler-utils catdoc pandoc`
+(the second reads an iPhone's HEIC). Not there: making a HEIC, and reading a Mac's web archive.

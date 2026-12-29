@@ -21,6 +21,7 @@ const { KINDS } = require('./vault');
 const SHUT = require('./shut');
 const crypto = require('crypto');
 const { VERSION } = require('./mcp');
+const CONVERT = require('./convert');
 // Handed in (main.js, give):
 //   agents-main: AGENTS
 //   ai-main: aiTry agentOptions agentStatus testAuthNow installed
@@ -941,14 +942,14 @@ async function pageCommand(t, cmd, arg) {
       if (a.act === 'sound') return IS_SOUND.test(p) ? soundOf(p, a.id, a.name) : null;
       if (a.act === 'hear') return IS_SOUND.test(p) ? rawUrl(a.id, a.name, p) : ''; // (at once: the shape of a long one takes a while)
       if (a.act === 'thumb' || a.act === 'full') return IMG_EXT.test(p) ? attachThumb(p, a.act === 'full' ? 2400 : 640) : '';
-      // A picture as PNG, JPEG, HEIC, TIFF or PDF (macOS's sips converts it); anything else as it is.
+      // A picture as PNG, JPEG, HEIC, TIFF or PDF (converted); anything else as it is.
       if (a.act === 'export') {
         const ext = path.extname(p).slice(1).toLowerCase(), as = String(a.as || '');
         const base = safeName(path.basename(p, path.extname(p)), 'File');
         if (as === 'copy' || !as) return saveTo(base, ext, (out) => fs.copyFileSync(p, out));
         const fmt = { png: 'png', jpg: 'jpeg', heic: 'heic', tiff: 'tiff', pdf: 'pdf' }[as];
         if (!fmt) throw new Error('Export as PNG, JPEG, HEIC, TIFF or PDF.');
-        return saveTo(base, as, (out) => (ext === as || (ext === 'jpeg' && as === 'jpg') ? fs.copyFileSync(p, out) : runFile('/usr/bin/sips', ['-s', 'format', fmt, p, '--out', out])));
+        return saveTo(base, as, (out) => (ext === as || (ext === 'jpeg' && as === 'jpg') ? fs.copyFileSync(p, out) : runFile(...CONVERT.picture(p, out, { kind: fmt }))));
       }
       return { tab: (await fileView(a.id, fileUrl(a.id, a.name))).id };
     }

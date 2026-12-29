@@ -1,16 +1,17 @@
 'use strict';
-// Small pictures of files, for cards and grids. A conversation can carry hundreds: made by the Mac's own
-// sips, a few at a time, so Pylon itself never waits for one (made in here, each held every click for
+// Small pictures of files, for cards and grids. A conversation can carry hundreds: made by the system's
+// own program (convert.js), a few at a time, so Pylon itself never waits for one (made in here, each held every click for
 // some 40 ms), and kept, so each is made once. get(file, side) → { src, w, h }: its address to draw, and
 // how big the picture itself is; null when it can't be read.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
+const AS = require('./convert');
 
 const AT_ONCE = 3, KEEP_FILES = 4000;
 const RAW = /\.(png|jpe?g|webp)$/i, RAW_MAX = 400 * 1024; // one this light and small enough goes as it is
-const sips = (args) => new Promise((res) => execFile('/usr/bin/sips', args, { timeout: 30000 }, (e, out) => res(e ? '' : String(out))));
+const run = (argv) => new Promise((res) => execFile(...argv, { timeout: 30000 }, (e, out) => res(e ? '' : String(out))));
 const url = (kind, b) => `data:image/${kind};base64,${b.toString('base64')}`;
 
 class Thumbs {
@@ -45,16 +46,15 @@ class Thumbs {
         return { src: url(x.kind, await fs.promises.readFile(base)), w: x.w, h: x.h };
       } catch (e) { /* not made yet */ }
     }
-    const info = await sips(['-g', 'pixelWidth', '-g', 'pixelHeight', '-g', 'hasAlpha', file]), num = (k) => Number((new RegExp(k + ': (\\d+)').exec(info) || [])[1]) || 0;
-    const w = num('pixelWidth'), h = num('pixelHeight');
+    const { w, h, alpha } = AS.readInfo(await run(AS.info(file)));
     if (!w || !h) return null;
     const small = Math.max(w, h) <= side;
     if (small && st.size <= RAW_MAX && RAW.test(file)) return { src: url(path.extname(file).slice(1).toLowerCase().replace('jpg', 'jpeg'), await fs.promises.readFile(file)), w, h };
-    const kind = /hasAlpha: yes/.test(info) ? 'png' : 'jpeg';
+    const kind = alpha ? 'png' : 'jpeg';
     await fs.promises.mkdir(this.dir, { recursive: true });
     const tmp = `${base}.${crypto.randomBytes(3).toString('hex')}.${kind}`;
     try {
-      await sips(['-s', 'format', kind, ...(kind === 'jpeg' ? ['-s', 'formatOptions', '85'] : []), ...(small ? [] : ['-Z', String(side)]), file, '--out', tmp]);
+      await run(AS.picture(file, tmp, { kind, quality: kind === 'jpeg' ? 85 : 0, side: small ? 0 : side }));
       const b = await fs.promises.readFile(tmp);
       if (keep) { await fs.promises.rename(tmp, base); await fs.promises.writeFile(base + '.json', JSON.stringify({ w, h, kind })); }
       return { src: url(kind, b), w, h };
