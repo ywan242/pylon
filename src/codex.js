@@ -57,9 +57,12 @@ function configModel() {
     return m ? m[1] : '';
   } catch (e) { return ''; }
 }
-// The newest model Codex offers ('' when it can't say: then its own default).
+// The newest model Codex offers ('' when it can't say: then its own default). In a test copy the newest Sol, not the
+// dearest, which is listed first (as crowd.js, modelOf, for Claude).
 async function liveModel(c) {
   const list = await codexModels(c).catch(() => []);
+  const sol = process.env.PYLON_TEST_COPY === '1' && list.find((m) => /\bsol\b/i.test(m.id));
+  if (sol) return sol.id;
   return list.length ? list[0].id : '';
 }
 // After Codex updates: its list may have new models.
