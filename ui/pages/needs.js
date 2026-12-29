@@ -206,7 +206,7 @@ function needCard(c, o) {
     + `<div class="opts">${btn('pay', c.title.replace(/^Pay (.*) to .*\?$/, 'Pay $1'), 'primary')}${btn('stop', 'Not now')}</div>${c.note ? `<div class="paynote">${esc(c.note)}</div>` : ''}`, 'form');
   if (c.k === 'signin' && c.plain) return box('', `${q}${detail}<div class="opts">${c.buttons.map((b) => btn(b.id, b.label, b.primary ? 'primary' : '')).join('')}</div>`);
   if (c.k === 'signin') return box('', `<div class="askq">${from}${esc(c.title)}${c.watching ? `. ${esc(c.watching)}.` : ''}</div>${detail}<div class="opts">${c.noPage ? '' : btn('go', 'Show the page', 'primary')}${c.buttons.map((b) => btn(b.id, b.label, c.noPage && b.primary ? 'primary' : '')).join('')}</div>`);
-  return box('', `${q}${detail}<div class="opts">${btn('go', c.go || 'Open', 'primary')}</div>`);
+  return box('', `${q}${detail}<div class="opts">${btn('go', c.go || 'Open', 'primary')}${(c.acts || []).map((b) => btn(b.id, b.label)).join('')}</div>`);
 }
 // Under an agent's words: how the cards of those it named ended, a line each. (While one waits, it's over the message box: task.js.)
 const needsUnder = (l) => (l || []).filter((n) => !n.card).map((n) => `<div class="did needsaid">${NTICK}<span class="dw"><b>${esc(n.name)}</b> · ${esc(n.said)}</span></div>`).join('');
@@ -234,6 +234,7 @@ function needDo(box, v, i) {
   } else if (k === 'key') { cmd = 'task-key'; a.values = v === 'save' ? values : {}; }
   else if (k === 'pay') { cmd = 'task-pay'; a.values = v === 'pay' ? values : {}; }
   else if (k === 'signin') cmd = 'task-signin';
+  else if (k === 'open') cmd = 'task-guide';
   const bs = [...box.querySelectorAll('button, .otx')];
   for (const b of bs) b.disabled = true;
   // (Still there after a moment, as a sign-in's is: it can be used again.)

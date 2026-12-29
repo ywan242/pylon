@@ -31,6 +31,8 @@ function renderPrompt(p) {
   document.body.classList.toggle('corner', place === 'corner');
   // Only saying how it went: one slim line, no buttons; it fades by itself.
   note.classList.toggle('info', !!p.fade);
+  note.classList.toggle('bad', !!p.tells && p.tone === 'needs'); // something didn't work: no tick
+  note.classList.toggle('long', !!p.tells && !!p.detail);
   // One plain question, the one thing it's about, and buttons that say what they do. Who asks and
   // where is the small line on top; why it asks is there on hover, not in the way.
   $('nFrom').textContent = p.from || '';
@@ -50,7 +52,7 @@ function renderPrompt(p) {
     if (risky || p.state) { const b = document.createElement(risky ? 'b' : 'span'); b.textContent = risky ? (p.state || 'Risky') : p.state; f.append(b, ' · '); }
     t.appendChild(f);
   }
-  t.append(p.title || '');
+  t.append((p.title || '') + (p.tells && p.detail ? `. ${p.detail}` : ''));
   // Agents someone shares: a row each, with those that come along.
   for (const a of p.agents || []) {
     const r = add('div', 'pagent', ''), m = document.createElement('span');

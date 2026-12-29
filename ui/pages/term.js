@@ -54,7 +54,7 @@ function show() {
   const open = info.open;
   $('dot').className = 'ui-dot ' + (open ? 'ok' : info.running ? 'agent' : 'off');
   $('state').textContent = open ? `Signed in · ${info.target}` : info.running ? `Signing in to ${info.target}…` : `Not signed in · ${info.target}`;
-  $('hint').innerHTML = open ? 'Agents use this session.' : info.running ? 'Answer the prompts below.' : '';
+  $('hint').innerHTML = '';
   const idle = !info.running && !info.buf; // (signed in before Pylon was opened anew: nothing was written here since)
   $('signin').hidden = open || info.running || idle; // the big button in the middle says it then
   $('close').hidden = !open;

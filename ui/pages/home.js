@@ -167,7 +167,7 @@ function renderConns() {
 // picked rows dropped on one are added to it. Picking says what it's for, at the row's end.
 function wsRow(all, F) {
   const many = wsList().length > 1;
-  const n = SEL.size, hint = `<span class="cwhint">${n ? `<b>${n} selected.</b> ${many ? 'Drag onto a workspace to add.': 'Right-click for more.'} <span class="ui-kbd">Esc</span> clears` : ''}</span>`;
+  const n = SEL.size, hint = `<span class="cwhint">${n ? `<b>${n} selected</b>` : ''}</span>`;
   if (!many) return n ? `<nav class="cwsr">${hint}</nav>` : '';
   const chip = (id, name, k) => `<button class="${id === F ? 'on' : ''}${GREW.has(id) ? ' grew' : ''}" data-wsf="${esc(id)}" aria-pressed="${id === F}">${esc(name)}<span class="n">${k}</span></button>`;
   return `<nav class="cwsr" aria-label="Workspaces"><div class="ui-tabs cwtabs">${chip('', 'All', all.length)}${wsList().map((w) => chip(w.id, w.name, all.filter((x) => (x.ws || []).includes(w.id)).length)).join('')}</div>${hint}</nav>`;
@@ -289,8 +289,6 @@ document.addEventListener('dragstart', (e) => {
   for (const r of document.querySelectorAll('.conns [data-conn], .conns [data-ids]')) { const on = rowIds(r).every((id) => SEL.has(id)); r.classList.toggle('picked', on); r.classList.toggle('lift', on); const box = r.querySelector('.cpick'); if (box) box.checked = on; }
   for (const l of document.querySelectorAll('.conns')) l.classList.add('picking', 'dragging');
   for (const b of document.querySelectorAll('[data-wsf]')) if (b.dataset.wsf) b.classList.add('can');
-  const hint = document.querySelector('.cwhint');
-  if (hint) hint.textContent = 'Drop on a workspace to add them there';
 });
 document.addEventListener('dragover', (e) => {
   if (!DRAG) return;
@@ -342,7 +340,7 @@ function renderApps() {
   if (!MINE) { MINE = { mine: [], more: [], ws: '' }; mineAgain(); }
   const all = apps().filter((a) => !a.userApp), pylons = PYLONS.map((id) => all.find((a) => a.id === id)).filter(Boolean).concat(all.filter((a) => !PYLONS.includes(a.id)));
   const group = (title, l, row, note) => (l.length ? `<section class="ui-section"><div class="ui-section-head"><h2>${title}</h2>${note ? `<span class="aws">${esc(note)}</span>` : ''}</div><div class="ui-rows apps">${l.map(row).join('')}</div></section>` : '');
-  paint(`<div class="hbody acol">${group('Pylon’s', pylons, pylonRow, MINE.ws && `${MINE.ws} workspace`)}${group('Your apps', MINE.mine, mineRow)}${group('Get more', MINE.more, moreRow)}<p class="ui-hint anote">Ask any agent for a new app, or a change to one.</p></div>`);
+  paint(`<div class="hbody acol">${group('Pylon’s', pylons, pylonRow, MINE.ws && `${MINE.ws} workspace`)}${group('Your apps', MINE.mine, mineRow)}${group('Get more', MINE.more, moreRow)}</div>`);
 }
 // Asked at most once a second (a page behind another may still count as visible), and not while hidden.
 let mineSoon = null, mineAt = 0;

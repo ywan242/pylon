@@ -2764,6 +2764,11 @@ const cmdScope = new (require('async_hooks').AsyncLocalStorage)();
 // For what goes on by itself (an agent's run, a trigger, a watcher): no command's, and no screen's.
 const outside = (fn) => cmdScope.exit(() => SCR.outside(fn));
 function prompt(p, onAnswer, ms) {
+  // One that only tells (nothing to choose but OK) is no box to click away: a slim line that fades by itself.
+  if (!p.task && (p.buttons || []).length === 1 && p.buttons[0].id === 'ok' && !(p.fields || []).length) {
+    p = Object.assign({}, p, { fade: true, tells: true });
+    if (p.tone === 'needs') delete p.tab; // (what went wrong is said wherever they are, not only on that page)
+  }
   const id = 'p' + crypto.randomBytes(4).toString('hex');
   const scope = cmdScope.getStore();
   // A sign-in outlives the command that asked for it (the agent's call ran out of time, or was
@@ -4405,27 +4410,12 @@ async function pylonPasskey(t, m) {
 }
 
 // A page asked for a passkey and it can't be done here. Without Touch ID (tabs.js says no to the
-// page at once), or with it when no passkey of this app answered. Once per tab in a while.
+// page at once), or with it when no passkey of this app answered. Said on its sign-in's card in the conversation
+// when there is one; nothing is put over the page, which has its own other ways in (the user, 2026-12-29).
 function passkeyCard(t, kind) {
   if (Date.now() - (t.passkeyAt || 0) < 30000) return;
   t.passkeyAt = Date.now();
   if (!/^create/.test(kind)) for (let x = t; x; x = x.opener) { const c = signCards.get(x.id); if (c) { x.passkeyAt = t.passkeyAt; c.passkey(); return; } }
-  const url = t.wc.getURL();
-  const c = connOfTab(t);
-  const site = c ? c.name : hostOf(url) || 'This site';
-  const create = /^create/.test(kind);
-  // Short, and what to do now; the longer story is on hover.
-  const [title, detail, why] = kind === 'none' || !create && kind !== 'create-unavailable'
-    ? [`Your passkey isn’t in Pylon`, `Choose another way on the page, such as a code.`, 'Passkeys in iCloud, on a phone or on a security key don’t work here.']
-    : kind === 'create-unavailable' ? [`Can’t save a passkey`, process.platform === 'darwin' ? 'Your Mac’s Keychain isn’t available.' : 'This Pylon runs on a server. Use another way to sign in to this site.', '']
-      : [`Passkey not saved`, 'Touch ID was cancelled. Try again on the site.', ''];
-  // It's about the step the page is at: at the next one (they found another way, or are in) it goes by itself.
-  const wc = t.wc, bare = (u) => String(u || '').split('#')[0], from = bare(url);
-  const gone = () => answer(id, null), next = (e, to) => { if (bare(to) !== from) gone(); }, inPage = (e, to, main) => { if (main) next(e, to); };
-  const id = prompt({ tab: t.id, type: 'ack', tone: 'needs', from: site, state: '', title, detail, why, buttons: [] }, () => {
-    if (!wc.isDestroyed()) { wc.off('did-navigate', next); wc.off('did-navigate-in-page', inPage); wc.off('destroyed', gone); }
-  });
-  wc.on('did-navigate', next); wc.on('did-navigate-in-page', inPage); wc.on('destroyed', gone);
 }
 function openTerminal(conn, info) {
   if (info.rests) termTab(conn); else openTermTab(conn, true); // (there for its card, and nothing comes forward)
@@ -4463,7 +4453,7 @@ function pylContext(body, note) {
     onWait: (why) => {
       { const s = cmdScope.getStore(); if (s && s.waits) s.waits(true); }
       if (task) conns.updateTask(task.id, { status: 'needs', waiting: why });
-      if (note) note(why === 'check' ? 'Checking that it connects…' : why === 'sign-in' ? 'Waiting for the user to sign in…' : why === 'manual' ? 'Waiting for you: you’re driving the page in Pylon…' : why === 'guide' ? 'Waiting for you to do what the page asks, in Pylon…' : 'Waiting for your OK in Pylon…');
+      if (note) note(why === 'check' ? 'Checking that it connects…' : why === 'sign-in' ? 'Waiting for the user to sign in…' : why === 'manual' ? 'Waiting for you: you’re driving the page in Pylon…' : why === 'guide' ? 'Waiting for you to do your part on the page, in Pylon…' : 'Waiting for your OK in Pylon…');
     },
     onResume: (signedIn) => {
       { const s = cmdScope.getStore(); if (s && s.waits) s.waits(false); }
@@ -4992,7 +4982,7 @@ const TASK_SYSTEM = [
   'when it\'s connected you get a message, and go on from there. Never read, copy, print or write down a password, token or key, and never reveal one on a page (a "Show" button).',
   'That is about the user\'s own sign-ins and keys. Passwords and PINs of other people that are part of the user\'s data (their staff\'s PINs in a sheet, the accounts of an app of theirs) are data: when the user asks you to import, move or change them, do it yourself, all of it, with a script that doesn\'t print them; where people sign in with them, store them hashed. Don\'t leave them out unasked, or hand the user the steps.',
   'A step on a page that only the user can take (an "I\'m not a robot" check, details only they know) you hand them with',
-  '`pyl web <conn> guide "<what to do>"`, not in a message: one box over the page says it, and it waits until they have',
+  '`pyl web <conn> guide "<what to do>"`: they read it on a card in this conversation, the page beside it, and it waits until they have',
   'done it, then you carry on. Say it short, naming what to press as the page does.',
   'Write into a memo only what you saw or tested; mark anything else as a guess.',
 ].join(' ');
@@ -5017,7 +5007,7 @@ Secrets: never read, print, type or write one down, and never reveal one to look
 When a page gets in the way:
 - Read before you click (\`pyl web <conn> read --interactive\`) and click by ref: words may match a menu first. Click, type and select say what changed; don't look twice.
 - Opening a form's address with its fields in the query often fills it in. Else set them one by one, and check before you submit.
-- "Confirm it's you", a password again, a code, a captcha: \`pyl web <conn> guide "<what to do>"\` says it to the user on the page, and waits.
+- "Confirm it's you", a password again, a code, a captcha: \`pyl web <conn> guide "<what to do>"\` says it to the user in the conversation, and waits.
 - A dialog, a cookie banner or a welcome tour: close it. A page that changed under you: read it again.
 - The same step failed twice: another way (the address directly, the site's own calls in \`pyl web <conn> requests\`, its docs with \`pyl browse <url>\`), not a third time.
 - A key refused (401): the wrong form, address or header, before a wrong key. A 403: an access missing; add it to the key on the site. A 429: slower.
@@ -7030,7 +7020,7 @@ function replyTask(task, text, files, more) {
     for (const W of [signWaits, keyWaits, payWaits]) for (const w of W.line(task.id)) if (!w.left && !(W === signWaits && w.key && w.key.tab && goesOn.has(w.key.tab))) answer(w.id, 'stop', { wrote: true });
     for (const q of asks.line(task.id)) if (q.type !== 'question' && !q.left) answer(q.id, 'deny', { wrote: true });
     const g = pylon && pylon.guideOf(task.id);
-    if (g) g.end = 'closed';
+    if (g) g.end = 'wrote';
   }
   if (more) delete more.late;
   if (task.improve) throw new Error('This conversation is archived, to read. Write to an agent in the workspace that changes Pylon.');
@@ -11516,6 +11506,8 @@ async function pageCommand(t, cmd, arg) {
       return { name: path.basename(p), size: st.size, at: st.mtimeMs, ext: path.extname(name).slice(1).toLowerCase(), path: p,
         raw: rawUrl(id, name, p) };
     }
+    // Done, or not now, on what its agent asked them to do on a page.
+    case 'task-guide': return PAGES_SEEN.back(String(a.id), { q: a.q, not: a.choice !== 'said' });
     case 'task-signin': {
       const w = signWaits.one(String(a.id), a.q);
       if (w && w.card.buttons.some((b) => b.id === a.choice)) answer(w.id, a.choice);
@@ -13191,7 +13183,7 @@ async function start() {
       if (seen && seen.asked && !seen.task && code) {
         const short = seen.label || (one.length > 140 ? one.slice(0, 140) + '…' : one);
         const last = String(seen.output || '').trim().split('\n').slice(-3).join('\n').slice(-300);
-        prompt({ type: 'ack', tone: 'done', from: `${agentName(who)} · ${c.name}`, state: `Exit ${code}`, title: `Failed on ${c.name}`, detail: last || short, mono: true, buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
+        prompt({ type: 'ack', tone: 'needs', from: '', state: '', title: `Failed on ${c.name}`, detail: last || short, buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
       }
       const tm = terms.get(c.id);
       if (!tm || !tm.proc) return;

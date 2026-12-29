@@ -105,4 +105,7 @@ body.toast .ptitle, body.corner .ptitle { padding-right: 20px; }
 #note.info .nbody { padding: 7px 12px 7px 30px; position: relative; color: var(--on-float); }
 #note.info .nbody::before { content: ''; position: absolute; left: 12px; top: 50%; width: 9px; height: 4.5px; margin-top: -4px; border-left: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); }
 @media (prefers-color-scheme: light) { #note.info .nbody::before { color: var(--float-ok); } }
+#note.info.long .ptitle { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; }
+#note.info.bad .nbody { padding-left: 12px; }
+#note.info.bad .nbody::before { display: none; }
 #note.info .ptitle { margin: 0; padding: 0; font-size: var(--fs); font-weight: var(--w-label); color: var(--on-float); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

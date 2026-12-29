@@ -143,7 +143,7 @@ function renderAgents() {
   const ids = ['claude', 'codex', 'antigravity'];
   const pick = `<select class="ui-field" data-set-select="agent" aria-label="Agents think with">${ids.map((id) => `<option value="${id}"${id === S.s.agent ? ' selected' : ''}>${esc(AI_NAME[id])}</option>`).join('')}</select>`;
   h += '<div class="group">' + row('Agents think with', '', pick) + ids.map(aiRow).join('') + '</div>'
-    + note('Agents work on their own. They come to you only for sign-ins, codes, the vault and servers marked production. Pictures need ChatGPT or Gemini.');
+    + note('Pictures need ChatGPT or Gemini.');
   $('ai').innerHTML = h;
   renderDevAI();
 }
@@ -206,7 +206,7 @@ async function loadEmail() { S.email = await call('email'); renderEmail(); }
 /* ---------- This Mac ---------- */
 function renderMac() {
   if (WELCOME) renderWelcome();
-  $('mac').innerHTML = head('This Mac') + '<div class="group">' + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + '</div>' + note('The screen still sleeps.');
+  $('mac').innerHTML = head('This Mac') + '<div class="group">' + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + '</div>';
 }
 
 /* ---------- For developers: the AIs' tools, models and the rest ---------- */

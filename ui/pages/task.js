@@ -737,7 +737,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
   const came = drawDeck(t, cur, w, signPage), q0 = t.ask && t.ask.type !== 'question' ? t.ask : null;
   // The question its box answers too: its own, when it's the first card, open or folded.
   const qq = !!T.boxQ || T.card && T.card.k === 'question' && T.card.task === T.id && t.ask && t.ask.id === T.card.q;
-  T.waitCard = qq ? '' : q0 ? (q0.left ? '' : 'approve') : t.key ? (t.key.left ? '' : 'key') : t.pay ? (t.pay.left ? '' : 'pay') : t.signin ? 'signin' : ''; // (one whose command has gone stays when they write)
+  T.waitCard = qq ? '' : q0 ? (q0.left ? '' : 'approve') : t.key ? (t.key.left ? '' : 'key') : t.pay ? (t.pay.left ? '' : 'pay') : t.signin ? 'signin' : (t.cards || []).some((c) => c.acts && c.task === T.id) ? 'guide' : ''; // (one whose command has gone stays when they write)
   {
     const keep = $('replyText') ? $('replyText').value : '';
     const focused = document.activeElement && document.activeElement.id === 'replyText', idle = !document.activeElement || document.activeElement === document.body || (focused && !keep);
@@ -778,9 +778,9 @@ function deckHere() {
   try { const was = JSON.parse(sessionStorage.getItem(deckAt()) || 'null'); if (was) Object.assign(T.deck, { order: was.order, fold: was.fold }); } catch (e) { /* none kept */ }
   return T.deck;
 }
-// (Its own step on a page is no card: the conversation says it, and the page is beside it.) → whether another card is on show now.
+// (Of its own, a page or a terminal that only waits is no card: the conversation says so, and it's beside it.) → whether another card is on show now.
 function drawDeck(t, cur, w, signPage) {
-  const D = deckHere(), all = (t.cards || []).filter((c) => c.k !== 'open' || c.task !== T.id), box = $('dcard');
+  const D = deckHere(), all = (t.cards || []).filter((c) => c.k !== 'open' || c.acts || c.task !== T.id), box = $('dcard');
   let l = deckOrder(D, all);
   if (t.front && t.front.at !== T.frontAt) { T.frontAt = t.front.at; const was = D.fold; deckFront(D, T.id, t.front.q); l = deckOrder(D, all); if (was) T.unfolded = true; }
   try { sessionStorage.setItem(deckAt(), JSON.stringify({ order: D.order, fold: D.fold })); } catch (e) { /* kept in the page */ }
@@ -864,6 +864,11 @@ function dockCard(c, cur, w, signPage) {
     const say = c.title + (c.watching ? `. ${c.watching}.` : '');
     return box('', ['', c.plain ? q : `<div class="askq wait"><span class="ui-spinner sm"></span><span>${from}${esc(say)}</span></div>`, detail],
       `<div class="opts">${go}${c.buttons.map((b) => `<button class="ui-button opt${b.primary && !go ? ' primary' : ''}" data-signin="${esc(b.id)}">${esc(b.label)}</button>`).join('')}</div>`);
+  }
+  // Something only they can do on the page beside it: what it is, then Done.
+  if (c.acts) {
+    const go = !own ? `<button class="ui-button primary opt" data-dgo="${esc(c.task)}">Show the page</button>` : cur && (cur.tab === c.tab || cur.parent === c.tab) ? '' : `<button class="ui-button primary opt" data-ptab="${esc(c.tab)}">Show the page</button>`;
+    return box('', ['', q, detail], `<div class="opts">${go}${c.acts.map((b, i) => `<button class="ui-button opt${!i && !go ? ' primary' : ''}" data-guide="${esc(b.id)}">${esc(b.label)}</button>`).join('')}</div>`);
   }
   // Only its own page can settle it.
   return box('', ['', q, detail], `<div class="opts"><button class="ui-button primary opt" data-dgo="${esc(c.task)}">${esc(c.go || 'Open')}</button></div>`);
@@ -1234,7 +1239,7 @@ function drawTask() {
   } else if (t.status === 'needs' && t.waiting === 'manual') {
     const mp = (t.pages || []).find((p) => p.manual && (!t.waitingOn || p.conn === t.waitingOn.id));
     h += `<div class="cline wait"><span class="ui-dot agent"></span><span>You’re driving${t.waitingOn ? ` <b>${esc(t.waitingOn.name)}</b>` : ' the page'}: sign in on the page. The agent carries on once you’re signed in.</span>${mp ? `<button class="ui-button sm" data-manual="${esc(mp.tab)}" data-on="0" data-back="1">Hand back to agent</button>` : ''}</div>`;
-  } else if (t.status === 'needs' && !t.ask && !t.key && !t.pay) h += '<div class="cline wait"><span class="ui-dot agent"></span><span>Waiting for you on the page.</span></div>';
+  } else if (t.status === 'needs' && !t.ask && !t.key && !t.pay && !(t.cards || []).some((c) => c.acts && c.task === T.id)) h += '<div class="cline wait"><span class="ui-dot agent"></span><span>Waiting for you on the page.</span></div>';
   else if (t.status === 'running' && !T.liveAt) { h += doingRow(t); T.liveAt = 'end'; }
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
   // Sent while it worked: waiting for the turn to end (or Send now).
@@ -1513,7 +1518,7 @@ function markQ() {
 // and what's in the box holds the first one.
 function countQ() {
   clearInterval(T.qTimer);
-  const l = deckOrder(deckHere(), (T.task.cards || []).filter((c) => c.k !== 'open' || c.task !== T.id)), autos = l.filter((c) => c.auto), said = new Map();
+  const l = deckOrder(deckHere(), (T.task.cards || []).filter((c) => c.k !== 'open' || c.acts || c.task !== T.id)), autos = l.filter((c) => c.auto), said = new Map();
   if (!autos.length) return;
   const auto = T.q && T.q.q.auto;
   const draw = () => {
@@ -1627,6 +1632,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if ((b = el('[data-signin]'))) { const x = b; x.disabled = true; setTimeout(() => { x.disabled = false; }, 2500); call('task-signin', { id: T.card.task, q: T.card.q, choice: x.dataset.signin }); return; }
+  if ((b = el('[data-guide]'))) { b.disabled = true; call('task-guide', { id: T.card.task, q: T.card.q, choice: b.dataset.guide }); return; }
   if ((b = el('[data-dgo]'))) { call('open-task', { id: b.dataset.dgo, q: T.card.q }); return; }
   if (el('#dcard [data-more]')) { T.deck.more.add(T.cardKey); cutWords(); return; }
   if ((b = el('[data-plan]'))) { if (T.groups.has('plan')) T.groups.delete('plan'); else T.groups.add('plan'); renderTask(); return; }

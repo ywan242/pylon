@@ -8,7 +8,6 @@ const { makeEnded, SAYS, ASKS_WHO } = require('./ended');
 const { sameName, nameIn } = require('./signed-as');
 const { hasWords } = require('./words');
 const { execFile } = require('child_process');
-const GUIDE = require('./page-guide');
 const fs = require('fs');
 const KEEP = require('./keep');
 const path = require('path');
@@ -519,9 +518,9 @@ The page's own API calls:
 
 The user's part:
   pyl web <conn> guide "<what to do>"        something only the user can do (a robot check, details
-                                             only they know): one box over the page says it, and the
-                                             command waits until they've done it. Use it instead of
-                                             telling them in your answer. Short, naming what to press
+                                             only they know): they read it on a card in the
+                                             conversation, and the command waits until they've done
+                                             it, so don't end your turn to tell them. Short, naming what to press
                                              as the page does; one page at a time
 
   pyl web <conn> pay --amount <39.00> --to '<who>' [--what '<what for>'] [--currency USD] [--button <ref|"text">]
@@ -1569,7 +1568,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // they're signed in (seen signed out, then in), when the tab goes back to the agent by itself.
   // conn.manual: the site's sign-ins are done this way from now on, until the user turns it off.
   const manualWaits = new Map(); // connection id → promise of handed back or not
-  const manualTold = (conn) => `${conn.name}'s tab is in manual mode now: the user drives it and Pylon keeps out of the page, so the site sees a person, not an agent. You can't read or use the page until they hand it back. Pylon tells them to sign in on the page. If there's more to it than a plain sign-in (an account or company to pick, a page to get to), write them those steps first, numbered. Don't use pyl web guide, which draws on the page. Then run pyl web ${conn.id} text: it waits until they're signed in or hand the tab back, and then reads the page.`;
+  const manualTold = (conn) => `${conn.name}'s tab is in manual mode now: the user drives it and Pylon keeps out of the page, so the site sees a person, not an agent. You can't read or use the page until they hand it back. Pylon tells them to sign in on the page. If there's more to it than a plain sign-in (an account or company to pick, a page to get to), write them those steps first, numbered. Don't use pyl web guide for it. Then run pyl web ${conn.id} text: it waits until they're signed in or hand the tab back, and then reads the page.`;
   function manualOn(conn, tab, ctx) {
     tab.setManual(true);
     if (ctx && ctx.task) tab.handed = { task: ctx.task, at: Date.now() }; // (the panel opens for it: paneHands)
@@ -1812,51 +1811,56 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     return pay({ conn, tab, amount, currency: valueOf(argv, '--currency') || 'USD', to, what: valueOf(argv, '--for') || '', who, ctx, press, button });
   }
 
-  // What only the user can do on a page (a robot check, their own details): said in one box on the page itself, and
+  // What only the user can do on a page (a robot check, their own details): said on a card in the conversation, the page
+  // beside it with nothing drawn on it (the user, 2026-12-29: "it should just say it in the conversation"), and
   // waited for, so the agent carries on once it's done, without the user coming back to say so.
-  const guides = new Map(); // task → what the user is asked to do on a page now: { id, tab, conn, name, say, end: how it was ended elsewhere (a phone, a message) }
+  const guides = new Map(); // task → what the user is asked to do on a page now: { id, tab, conn, name, say, end: how it was ended: on its card, on a phone, by a message }
   async function guideUser(conn, argv, who, ctx) {
     const say = String(argv[0] || '').trim();
-    if (argv.length !== 1 || !say || /^(ref_\d+|--\S*)$/.test(say)) throw new Error(`pyl web ${conn.id} guide "<what to do>"\nOne box over the page says it, in your words: nothing on the page is marked, so name the button or box as the page does.`);
-    // A site whose sign-ins are manual: nothing drawn on its sign-in page; the user drives it.
+    if (argv.length !== 1 || !say || /^(ref_\d+|--\S*)$/.test(say)) throw new Error(`pyl web ${conn.id} guide "<what to do>"\nThe user reads it on a card in the conversation, in your words, with the page beside it: name the button or box as the page does.`);
+    // A site whose sign-ins are manual: the user drives its sign-in page.
     if (conn.manual) { const t = await ensureWebTab(conn); if (!(await signedIn(t, conn))) { const ok = await waitForSignIn(conn, t, who, ctx); stillHas(conn, ctx, 'guide', who); return ok ? { out: `${conn.name} needed a sign-in, and the user has signed in now. Read the page again.`, code: 4 } : { out: notSignedIn(conn, ctx), code: 3 }; } }
     const tab = await ensureWebTab(conn);
     watchSecrets(tab);
-    // One box on a page at a time: another agent's there first, this one's comes after it.
+    // One thing at a time on a page: another agent's there first, this one's comes after it.
     while ([...guides.values()].some((g) => g.tab === tab)) { await sleep(400); if (ctx.signal && ctx.signal.aborted) return { out: 'Stopped.', code: 130 }; }
     if (tab.wc.isDestroyed()) return { out: 'The tab was closed. Open the page again (pyl web … open), then guide.', code: 4 };
     showTab(tab, (ctx && ctx.task) || '');
-    const run = (code, ms) => Promise.race([tab.evalIsolated(code, 'pylon-tools'), sleep(ms).then(() => false)]).catch(() => false); // false: loading, or no answer
+    // An agent outside Pylon has no conversation here: it says it in its own.
+    if (!ctx.task) return { out: `The page is open in Pylon. Tell the user yourself: “${say}”. Once they say it’s done, read the page.`, code: 0 };
     const place = () => { try { const u = new URL(tab.wc.getURL()); return u.origin + u.pathname; } catch (e) { return ''; } };
-    const at = place();
+    for (const t0 = Date.now(); !tab.wc.isDestroyed() && tab.wc.isLoadingMainFrame() && Date.now() - t0 < 5000;) await sleep(200);
+    if (tab.wc.isDestroyed()) return { out: 'The tab was closed. Open the page again (pyl web … open), then guide.', code: 4 };
+    if (tab.wc.isLoadingMainFrame()) return { out: 'The page is still loading. Wait for it (pyl web … wait), then guide again.', code: 1 };
+    const at = place(), wc = tab.wc;
     const G = { id: require('crypto').randomBytes(6).toString('hex'), tab, conn: conn.id, name: conn.name, say, end: '' };
-    const key = ctx.task || G.id;
+    const key = ctx.task;
     guides.set(key, G);
-    if (!(await run(GUIDE.start({ say, who: who || 'An agent' }), 5000))) { guides.delete(key); return { out: 'The page is still loading. Wait for it (pyl web … wait), then guide again.', code: 1 }; }
+    // The page went on to another one or loaded again (they sent the form, a robot check let them by): the agent sees whether something is left.
+    let went = false;
+    const on = () => { went = true; };
+    wc.on('did-navigate', on);
     if (ctx.onWait) ctx.onWait('guide');
     const until = Date.now() + waitMs();
     let end = '';
     while (Date.now() < until && !end) {
-      const t0 = Date.now(), st = await run(GUIDE.state(700), 3700);
+      await sleep(300);
       if (ctx.signal && ctx.signal.aborted) end = 'stopped';
-      else if (tab.wc.isDestroyed()) end = 'gone';
+      else if (wc.isDestroyed()) end = 'gone';
       else if (G.end) end = G.end;
-      else if (st === false) { if (Date.now() - t0 < 100) await sleep(700); }
-      else if (st && st.closed) end = 'closed';
-      else if (st && st.said) end = 'said';
-      // The page went on to another one or loaded again (they sent the form, a robot check let them by): the agent sees whether something is left.
-      else if (!st || place() !== at) end = 'moved';
+      else if (went || place() !== at) end = 'moved';
     }
-    if (end !== 'gone') await run(GUIDE.stop(), 2000);
+    if (!wc.isDestroyed()) wc.off('did-navigate', on);
     if (guides.get(key) === G) guides.delete(key);
-    if (ctx.task && o.closed && ['said', 'closed', 'moved'].includes(end)) o.closed(ctx.task, G.id, 'open', end === 'closed' ? 'You chose Not now' : end === 'moved' ? 'The page went on' : 'You did it');
+    if (ctx.task && o.closed && ['said', 'closed', 'moved', 'wrote'].includes(end)) o.closed(ctx.task, G.id, 'open', end === 'wrote' ? 'You wrote instead' : end === 'closed' ? 'You chose Not now' : end === 'moved' ? 'The page went on' : 'You did it');
     if (ctx.onResume) ctx.onResume();
     if (end === 'said') return { out: 'The user pressed Done. Read the page to see where it is now.', code: 0 };
     if (end === 'moved') return { out: 'The page loaded again or went on to another one. Read it to see where it is now; guide again if something is left for the user.', code: 0 };
-    if (end === 'closed') return { out: "The user closed the guide without doing it. Ask them how they'd like to go on.", code: 2 };
+    if (end === 'closed') return { out: "The user chose Not now. Ask them how they'd like to go on.", code: 2 };
+    if (end === 'wrote') return { out: "The user hasn't pressed Done: they wrote to you instead. Go on from their message.", code: 2 };
     if (end === 'stopped') return { out: 'Stopped.', code: 130 };
     if (end === 'gone') return { out: "The tab was closed before the user pressed Done. Ask them how they'd like to go on.", code: 4 };
-    return { out: "The user hasn't done it yet (the guide ran out of time). That isn't a no: ask them, then guide again.", code: 6 };
+    return { out: "The user hasn't done it yet (it ran out of time). That isn't a no: ask them, then guide again.", code: 6 };
   }
 
   // One action at a time on a connection's tab: two agents (or a task's subagents) acting on it at
@@ -5547,7 +5551,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       return { out: `${as()}\nSign up to ${conn.name} with these, or with its “Continue with Google”. Its terms are yours to accept. Password: pyl web ${conn.id} new-password. A code or link by email: pyl email confirm ${conn.id}. Once the account works: pyl email done ${conn.id}.`, code: 0 };
     }
     if (what === 'done') { E.end(conn.id); E.signedUp(ctx.task, conn.name); return { out: `Signed up to ${conn.name} as ${me().address}. The user sees that line in the conversation.`, code: 0 }; }
-    if (!E.view().confirm) return { out: `The user confirms sign-ups themselves. Show them the box for the code: pyl web ${conn.id} guide "Type the code from ${conn.name}’s email"; for a link, tell them to open it.`, code: 3 };
+    if (!E.view().confirm) return { out: `The user confirms sign-ups themselves. Ask them for the code: pyl web ${conn.id} guide "Type the code from ${conn.name}’s email"; for a link, tell them to open it.`, code: 3 };
     let got;
     try { got = await E.find(conn, 90000); } catch (e) {
       if (!e.out) throw e;

@@ -173,7 +173,6 @@ function itemRow(x, last) {
 function foundFolders() { const low = F.q.toLowerCase().split(/\s+/).filter(Boolean); return F.shelf.folders.filter((f) => low.every((w) => `${f.name} ${f.about}`.toLowerCase().includes(w))); }
 function shelfHtml() {
   const sh = F.shelf, of = !!F.of, q = !!F.q;
-  const DROP = '<p class="hint">Drop files on Pylon and they’re sorted here.</p>';
   if (!sh.list.length && !sh.folders.length) {
     return of ? emptyState(KIND_ICON.folder, 'No files yet', `The notes, sheets, designs and files ${sh.of.name} makes for you show here.`) : emptyState(KIND_ICON.folder, 'No files yet', 'Drop files on Pylon and they’re sorted here. What your agents make shows here too.');
   }
@@ -194,7 +193,7 @@ function shelfHtml() {
   const few = !F.all && made.length > 4;
   h += group(pins.length ? 'Pinned' : '', pins) + group(pins.length ? 'Folders' : '', fs) + group('Not in a folder', loose)
     + group('Made by agents', few ? made.slice(0, 3) : made, few ? `<button class="irow all" data-act="all"><span class="nm">Show all ${made.length}</span>${CHEVRON}</button>` : '');
-  return h + DROP + '</div>';
+  return h + '</div>';
 }
 const inOrder = (l) => l.sort((a, b) => F.shelf.pins.indexOf(a.key) - F.shelf.pins.indexOf(b.key));
 // Searching as you type: names and what's inside. Return asks (an answer from the documents).

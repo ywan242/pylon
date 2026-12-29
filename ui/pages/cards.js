@@ -36,11 +36,11 @@ function drawList() {
   $('list').innerHTML = C.cards.length ? C.cards.map((c) => `<button class="ccard ui-card open${c.id === C.pick ? ' on' : ''}" data-card="${esc(c.id)}">${mark(c)}`
     + `<span class="grow"><div class="t">${esc(c.title)} ·· ${esc(c.last4)}</div><div class="s">${c.exp ? 'Expires ' + esc(c.exp) : 'No expiry saved'}${c.rules.perPay ? ' · up to ' + money(c.rules.perPay) + ' a payment' : ''}</div></span>`
     + `<span class="ui-badge${c.rules.agents ? ' ok' : ''}">${c.rules.agents ? 'Agents can use' : 'Only you'}</span></button>`).join('')
-    : '<div class="ui-hint">No cards yet. Add one, and agents can pay at a checkout when you say yes.</div>';
+    : '<div class="ui-hint">No cards yet.</div>';
   $('pays').innerHTML = C.payments.length ? `<div class="ui-rows">${C.payments.slice(0, 20).map((p) => `<div class="pay" title="${esc(new Date(p.at).toLocaleString())}">`
     + `<span class="w">${esc(p.to)}${p.what ? ' · ' + esc(p.what) : ''}</span><span class="k">${esc(p.task || p.who || '')}</span>`
     + `<span class="a">${esc(cur(p))}</span><span class="k c">${esc(p.cardLabel || '')}</span><span class="st ${esc(p.status)}">${esc(PAY_STATUS[p.status] || p.status)}</span></div>`).join('')}</div>`
-    : '<div class="ui-hint">None yet. When an agent pays, it shows here.</div>';
+    : '<div class="ui-hint">None yet.</div>';
 }
 function drawSide() {
   const c = C.cards.find((x) => x.id === C.pick);
@@ -60,7 +60,7 @@ function drawSide() {
     + `<div class="rule"><label for="rCvc">Ask me for the security code</label><input type="checkbox" class="ui-switch" id="rCvc" data-rule="askCvc"${r.askCvc || !c.hasCvc ? ' checked' : ''}${c.hasCvc ? '' : ' disabled title="None saved, so you type it each time"'}></div>`
     + `</div><div class="bill ui-rows"><div class="grow"><div class="k">Billing address</div>${c.address ? `<div>${esc(c.address.title)} · ${esc(c.address.line)}</div>` : '<div class="dim">None yet. Checkouts often ask for the ZIP.</div>'}</div>`
     + `<button class="ui-button sm" data-cact="bill">${c.address ? 'Change' : 'Add'}</button></div>`
-    + `<p class="ui-hint">You confirm every payment. Over a limit, agents are told no without asking you.${r.perMonth ? ` Spent this month: ${money(c.spent) || '$0.00'}.` : ''}</p>`
+    + `<p class="ui-hint">Over a limit, agents are told no without asking you.${r.perMonth ? ` Spent this month: ${money(c.spent) || '$0.00'}.` : ''}</p>`
     + `<div class="acts"><button class="ui-button" data-cact="edit">Edit card</button><button class="ui-button danger" data-cact="remove">Remove</button></div>`;
 }
 // Saving shows: a "Saved" tag by the title, and a tick by the amount just changed. Kept in C.flash

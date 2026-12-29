@@ -23,7 +23,7 @@ function cardsOf(w) {
     : { q: a.id, k: 'approve', what: 'an approval', title: a.ask || a.title, detail: a.detail || '', mono: !!a.mono, risky: !!a.risky, why: a.why || '', opts: optsOf(a), ...aboutOf(a), at: a.at });
   for (const k of w.keys) out.push({ q: k.id, k: 'key', what: 'a key', title: k.title, detail: k.detail || '', fields: k.fields, create: !!k.create, at: k.at });
   for (const p of w.pays) out.push({ q: p.id, k: 'pay', what: 'a payment', title: p.title, detail: p.detail || '', note: p.note || '', fields: p.fields, at: p.at });
-  if (w.guide) out.push({ q: w.guide.id, k: 'open', what: 'something for them to do on a page', title: `Your turn on ${w.guide.name}`, detail: w.guide.say, go: 'Show the page' });
+  if (w.guide) out.push({ q: w.guide.id, k: 'open', what: 'something for them to do on a page', title: `Your turn on ${w.guide.name}`, detail: w.guide.say, go: 'Show the page', tab: (w.guide.tab || {}).id || '', acts: [{ id: 'said', label: 'Done' }, { id: 'closed', label: 'Not now' }] });
   if (w.runAsk) out.push({ q: w.runAsk.id, k: 'open', what: 'an answer to a command in the terminal', title: w.runAsk.kind === 'password' ? 'A command asks for your password' : 'A command asks you something', detail: w.runAsk.kind === 'password' ? '' : w.runAsk.lines || '', mono: true, go: 'Open' });
   if (!out.length && w.page) out.push({ q: 'needs', k: 'open', what: 'the page they are driving, handed back', title: w.page, detail: '', go: 'Open' });
   return out;

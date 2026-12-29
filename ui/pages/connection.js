@@ -65,7 +65,7 @@ function generalGroup(c) {
 function signGroup(c) {
   const test = V.test ? row('Last check', esc(V.test)) : '';
   if (c.kind === 'web') {
-    const hint = V.d.twin ? `Separate from ${esc(V.d.twin)}. Sign in with this connection’s account.` : c.state === 'needs' ? 'Sign in on its tab.' : 'You sign in on its tab; agents use that sign-in.';
+    const hint = V.d.twin ? `Separate from ${esc(V.d.twin)}. Sign in with this connection’s account.` : c.state === 'needs' ? 'Signed out.' : '';
     return group('Sign-in', row('Account', hint, c.state === 'needs' ? btn('open', 'Sign in', true) : '') + test);
   }
   let rows = '';
@@ -119,7 +119,7 @@ function handoverGroup() {
   const live = H.handed.filter((r) => !r.taken && r.until > now);
   const ended = H.handed.filter((r) => r.taken || r.until <= now).slice(0, 5);
   const chips = H.to.map((t) => `<span class="hochip">${esc(t.name)}<button class="ui-button ui-icon-button sm" data-forget="${esc(t.site)}" aria-label="Ask again before keys go to ${esc(t.name)}">${XMARK}</button></span>`).join('');
-  let h = row('Can receive keys', H.to.length ? 'Agents may send keys from here to these without asking. Anywhere else asks you first.' : 'Nowhere yet. Agents ask you the first time keys from here go somewhere.', chips);
+  let h = row('Can receive keys', H.to.length ? 'Without asking you. Anywhere else asks first.' : 'Nowhere yet.', chips);
   const rec = (r, on) => `<div class="setrow${on ? '' : ' gone'}"><div class="l"><div class="t">${esc(r.toName)} <span class="mono">${esc(r.via)}</span></div>`
     + `<div class="d">Temporary · ${esc(r.what)}${r.taskName ? ` · by <button class="linkish" data-task="${esc(r.task)}">${esc(r.taskName)}</button>` : ''}, ${esc(ago(r.at))} · ${on ? 'ends in ' + left(r.until) : r.taken ? 'taken back' : 'ended'}</div></div>`
     + (on ? `<div class="r"><button class="ui-button sm" data-takeback="${esc(r.id)}">Take back</button></div>` : '') + '</div>';

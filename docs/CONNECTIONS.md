@@ -57,7 +57,7 @@ Sign-ins are shared by all pages, so after signing in to Google once, a site's "
 - The page is the user's meanwhile, with any window it opened (`private`, src/tabs.js): every tool of an agent's is
   refused there (src/tools.js), and its requests are noted without what was sent, their answers never shown.
 - A site known to refuse a browser an agent drives (`manual`): the same, with nothing of Pylon's in the page.
-- Passkeys: those in Pylon's vault work. For one kept elsewhere (iCloud, a phone, Chrome) the card says so.
+- Passkeys: those in Pylon's vault work. For one kept elsewhere (iCloud, a phone, Chrome) the sign-in's card says so, never a box over the page.
 
 The user's email (Settings, or the card before an agent's first sign-up) is signed in to the same way: Google's page
 opens in a tab in front, or beside that conversation, and closes once they're in (`onPaper`, src/email.js). Stopped,

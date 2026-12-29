@@ -393,7 +393,7 @@ function renderSet() {
   const script = t.src && t.src.kind === 'script', range = t.range || 'follow';
   const next = t.state === 'kept' && !t.paused && t.okAt ? Math.max(0, (t.every || 900) * 1000 - (Date.now() - (t.at || t.okAt))) : 0;
   const hint = t.state !== 'kept' ? 'It refreshes once you keep it.' : t.paused ? 'Paused: it keeps its last data.' :
-    `${t.okAt ? `Updated ${ago(t.okAt)}` : 'Not updated yet'}${next ? `, next in ${Math.max(1, Math.round(next / 60000))} min` : ''}. Only while this dashboard is open.`;
+    `${t.okAt ? `Updated ${ago(t.okAt)}` : 'Not updated yet'}${next ? `, next in ${Math.max(1, Math.round(next / 60000))} min` : ''}.`;
   const ranges = Object.entries(S.d.ranges);
   let how = '<dl>';
   if (script) how += `<dt>Reads</dt><dd>${t.conns && t.conns.length ? t.conns.map((c) => `${chipOf(c)} ${esc(c.name)}`).join('<br>') : 'Nothing outside the script'}</dd>`;
@@ -406,7 +406,6 @@ function renderSet() {
   how += '</dl>';
   if (script && t.code) how += `<span class="ui-label">Its script (${esc((t.src.ext || '.js').slice(1))})</span><pre>${esc(t.code)}</pre>`;
   if (t.error) how += `<span class="ui-label">Last error</span><pre>${esc(t.error)}</pre>`;
-  how += '<p class="hint">To change what it shows, comment on the tile: an agent edits the script.</p>';
   const openDetails = p.querySelector('details') ? p.querySelector('details').open : false;
   // The title being typed stays as typed, and where the caret was.
   const f = p.dataset.id === t.id && document.activeElement && document.activeElement.id === 'tTitle' ? { v: document.activeElement.value, a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
