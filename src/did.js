@@ -13,7 +13,7 @@ const isHelp = (w) => /^(help|--help|-h|guide)$/.test(w || '');
 const LOOKS = {
   web: /^(open|goto|text|read|find|screenshot|shot|wait|requests|request|tabs|reload|scroll|links|state)$/,
   tasks: /^(list|show|inbox|brief)?$/, agents: /^(list)?$/, hooks: /^(list)?$/, notes: /^(list|read|search|files|check)?$/, files: /^(tree|list|search|read|path|folder)?$/,
-  sheet: /^(list|read|show|files|check)?$/, sheets: /^(list|read|show|files|check)?$/, calendar: /^(list|show|files|check)?$/, designs: /^(list|read|shot|files|check)?$/, dashboards: /^(list|read|shot|files|check)?$/,
+  sheet: /^(list|read|show|files|check)?$/, sheets: /^(list|read|show|files|check)?$/, calendar: /^(list|show|files|check)?$/, designs: /^(list|read|shot|files|check)?$/, dashboards: /^(list|read|shot|files|check)?$/, video: /^(list|look|words|files|check|versions)?$/,
   pylon: /^(state|errors|log|versions)$/, connections: /^/, screen: /^/, list: /^/, ls: /^/, help: /^/, ping: /^/, browse: /^/, tools: /^$/, skills: /^/, ask: /^/, 'check-edits': /^/, 'run-start': /^/, 'call-start': /^/, 'run-end': /^/, call: /^$/,
 };
 function looks(argv) {

@@ -4,7 +4,7 @@
 // agent looks at and the export all use this. Plain JavaScript, for Pylon (require) and its pages.
 const VideoPlan = (() => {
   const KINDS = ['picture', 'words', 'zoom', 'sound'];
-  const STYLES = ['caption', 'title', 'number', 'chapter', 'label'];
+  const STYLES = ['caption', 'title', 'number', 'chapter'], LOOKS = ['bold', 'plain', 'label'], ALIGN = ['left', 'center', 'right'];
   const IMAGE = /\.(png|jpe?g|webp|gif|avif)$/i;
   const SIZE = { min: 64, max: 4096 };
   const isNum = (v) => typeof v === 'number' && isFinite(v);
@@ -26,11 +26,11 @@ const VideoPlan = (() => {
     video: ['title', 'size', 'fps', 'back', 'tracks', 'chapters', 'about'],
     picture: ['id', 'kind', 'name', 'level', 'clips'],
     sound: ['id', 'kind', 'name', 'level', 'under', 'clips'],
-    words: ['id', 'kind', 'name', 'style', 'said', 'fix', 'color', 'accent', 'size', 'y', 'clips'],
+    words: ['id', 'kind', 'name', 'style', 'look', 'said', 'fix', 'color', 'accent', 'back', 'align', 'size', 'x', 'y', 'clips'],
     zoom: ['id', 'kind', 'name', 'of', 'clips'],
     'picture clip': ['id', 'file', 'color', 'from', 'to', 'at', 'speed', 'zoom', 'x', 'y', 'fit', 'box', 'round', 'mix', 'fade', 'level', 'about'],
     'sound clip': ['id', 'file', 'from', 'to', 'at', 'on', 'level', 'fade', 'about'],
-    'words clip': ['id', 'text', 'style', 'at', 'to', 'on', 'x', 'y', 'color', 'accent', 'size', 'about'],
+    'words clip': ['id', 'text', 'style', 'look', 'at', 'to', 'on', 'x', 'y', 'align', 'color', 'accent', 'back', 'size', 'about'],
     'zoom clip': ['id', 'at', 'to', 'on', 'x', 'y', 'by', 'about'],
   };
 
@@ -46,6 +46,10 @@ const VideoPlan = (() => {
     const extra = (o, what, label) => { for (const k of Object.keys(o)) if (!FIELDS[what].includes(k)) err(`${label}: "${k}" isn't a field of a ${what}. Its fields: ${FIELDS[what].join(', ')}.`); };
     const within = (o, k, lo, hi, label, why) => { if (o[k] === undefined) return; if (!isNum(o[k]) || o[k] < lo || o[k] > hi) err(`${label}: "${k}" is a number from ${lo} to ${hi}${why ? ` (${why})` : ''}.`); };
     const color = (o, k, label) => { if (o[k] !== undefined && !/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(String(o[k]))) err(`${label}: "${k}" is a color like "#1F2024".`); };
+    const looks = (o, label) => {
+      for (const [k, l] of [['style', STYLES], ['look', LOOKS], ['align', ALIGN]]) if (o[k] !== undefined && !l.includes(o[k])) err(`${label}: "${k}" is ${l.join(', ')}.`);
+      for (const k of ['color', 'accent', 'back']) color(o, k, label);
+    };
     extra(m, 'video', 'The video');
     if (typeof m.title !== 'string' || !m.title.trim()) err('Give the video a "title".');
     out.title = String(m.title || '').trim();
@@ -94,8 +98,7 @@ const VideoPlan = (() => {
       const T = { id: idOf(t, label, `${t.kind}${i}`), kind: t.kind, name: String(t.name || ''), raw: t, label, clips: [] };
       within(t, 'level', 0, 4, label, '1 is as recorded, 0 is silent');
       if (t.kind === 'words') {
-        if (t.style !== undefined && !STYLES.includes(t.style)) err(`${label}: "style" is ${STYLES.join(', ')}.`);
-        color(t, 'color', label); color(t, 'accent', label); within(t, 'size', 0.2, 5, label, '1 is the style\'s own'); within(t, 'y', 0, 1, label, '0 is the top, 1 the bottom');
+        looks(t, label); within(t, 'size', 0.2, 5, label, '1 is the style\'s own'); within(t, 'x', 0, 1, label, '0 is the left, 1 the right'); within(t, 'y', 0, 1, label, '0 is the top, 1 the bottom');
         T.style = STYLES.includes(t.style) ? t.style : 'caption';
         if (t.fix !== undefined && !(isMap(t.fix) && Object.values(t.fix).every((v) => typeof v === 'string'))) err(`${label}: "fix" is {"what was heard": "what to write"}.`);
       }
@@ -195,7 +198,7 @@ const VideoPlan = (() => {
     }
 
     for (const T of list.filter((x) => x.kind === 'words')) {
-      const r = T.raw, base = { style: T.style, color: r.color || '', accent: r.accent || '', size: r.size || 1, y: isNum(r.y) ? r.y : null };
+      const r = T.raw, base = { style: T.style, look: r.look || (out.size[1] > out.size[0] ? 'bold' : 'plain'), align: r.align || '', back: r.back || '', color: r.color || '', accent: r.accent || '', size: r.size || 1, x: isNum(r.x) ? r.x : null, y: isNum(r.y) ? r.y : null };
       if (r.said !== undefined) {
         if (isMap(r.fix)) Object.assign(out.fix, r.fix);
         const src = list.find((x) => x.id === r.said && (x.kind === 'sound' || x.kind === 'picture'));
@@ -212,9 +215,8 @@ const VideoPlan = (() => {
         extra(c, 'words clip', label);
         const id = idOf(c, label, `${T.id}-c${i + 1}`);
         if (typeof c.text !== 'string' || !c.text.trim()) { err(`${label}: it has no "text".`); return; }
-        if (c.style !== undefined && !STYLES.includes(c.style)) err(`${label}: "style" is ${STYLES.join(', ')}.`);
-        color(c, 'color', label); color(c, 'accent', label); within(c, 'size', 0.2, 5, label); within(c, 'x', 0, 1, label); within(c, 'y', 0, 1, label);
-        for (const q of place(c, label)) T.clips.push({ id, i, text: c.text, at: q.at, end: q.end, style: c.style || base.style, color: c.color || base.color, accent: c.accent || base.accent, size: c.size || base.size, x: isNum(c.x) ? c.x : null, y: isNum(c.y) ? c.y : base.y });
+        looks(c, label); within(c, 'size', 0.2, 5, label); within(c, 'x', 0, 1, label); within(c, 'y', 0, 1, label);
+        for (const q of place(c, label)) T.clips.push({ id, i, text: c.text, at: q.at, end: q.end, style: c.style || base.style, look: c.look || base.look, align: c.align || base.align, back: c.back || base.back, color: c.color || base.color, accent: c.accent || base.accent, size: c.size || base.size, x: isNum(c.x) ? c.x : base.x, y: isNum(c.y) ? c.y : base.y });
       });
       T.clips.sort((a, b) => a.at - b.at);
     }
@@ -304,6 +306,13 @@ const VideoPlan = (() => {
     const rank = { chapter: 0, cut: 1, words: 2, said: 3 };
     return rows.map((r, i) => [r, i]).sort(([a, i], [b, j]) => a.at - b.at || rank[a.kind] - rank[b.kind] || i - j).map(([r]) => r);
   }
-  return { plan, heard, captions, lines, script, clock, secs, KINDS, STYLES, IMAGE };
+  // What's said, as a file of captions (SRT), in the video's time.
+  function srt(P, said) {
+    const shown = P.tracks.filter((T) => T.kind === 'words').flatMap((T) => T.clips.filter((k) => k.words));
+    const l = shown.length ? shown : P.tracks.filter((T) => (T.kind === 'sound' && !(T.under < 1)) || T.kind === 'picture').flatMap((T) => captions(heard(T.clips, said, P.fix), [16, 9]));
+    const at = (t) => { const ms = Math.round(t * 1000), p = (n, w) => String(n).padStart(w, '0'); return `${p(Math.floor(ms / 3600000), 2)}:${p(Math.floor(ms / 60000) % 60, 2)}:${p(Math.floor(ms / 1000) % 60, 2)},${p(ms % 1000, 3)}`; };
+    return l.slice().sort((a, b) => a.at - b.at).map((k, i) => `${i + 1}\n${at(k.at)} --> ${at(k.end)}\n${k.text}\n`).join('\n');
+  }
+  return { plan, heard, captions, srt, lines, script, clock, secs, KINDS, STYLES, LOOKS, IMAGE };
 })();
 if (typeof module !== 'undefined') module.exports = VideoPlan;

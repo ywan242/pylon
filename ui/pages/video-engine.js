@@ -308,10 +308,10 @@ async function framesAt(P, files, t) {
 }
 
 /* ---------- Pictures of moments, and the file ---------- */
-// One picture with all these moments, each with its time. → a JPEG
+// One picture with all these moments, each with its time (bare: without). → a JPEG
 export async function look(P, url, times, o) {
   const files = new Files(url), n = times.length, tall = P.size[1] > P.size[0];
-  const cols = Math.min(n, o.cols || (tall ? 6 : n <= 4 ? 2 : 3)), w = Math.min(P.size[0], Math.floor((o.width || (n === 1 ? 900 : 1500)) / cols)), h = Math.round(w * P.size[1] / P.size[0]), BAR = 22, rows = Math.ceil(n / cols);
+  const cols = Math.min(n, o.cols || (tall ? 6 : n <= 4 ? 2 : 3)), w = Math.min(P.size[0], Math.floor((o.width || (n === 1 ? 900 : 1500)) / cols)), h = Math.round(w * P.size[1] / P.size[0]), BAR = o.bare ? 0 : 22, rows = Math.ceil(n / cols);
   const sheet = new OffscreenCanvas(w * cols, (h + BAR) * rows), sg = sheet.getContext('2d'), c = new OffscreenCanvas(...P.size), g = c.getContext('2d', { alpha: false });
   sg.fillStyle = '#fff'; sg.fillRect(0, 0, sheet.width, sheet.height); sg.imageSmoothingQuality = 'high';
   for (let i = 0; i < n; i++) {
@@ -320,7 +320,7 @@ export async function look(P, url, times, o) {
     for (const s of frames.values()) s.close();
     const x = (i % cols) * w, y = Math.floor(i / cols) * (h + BAR);
     sg.drawImage(c, x, y + BAR, w, h);
-    sg.fillStyle = '#111'; sg.font = '13px -apple-system, system-ui'; sg.fillText(window.VideoPlan.clock(t), x + 4, y + 15);
+    if (BAR) { sg.fillStyle = '#111'; sg.font = '13px -apple-system, system-ui'; sg.fillText(VideoPlan.clock(t), x + 4, y + 15); }
   }
   files.close();
   return sheet.convertToBlob({ type: 'image/jpeg', quality: 0.86 });
@@ -369,18 +369,4 @@ export async function make(P, url, said, o) {
     await out.finalize();
   } catch (e) { try { await out.cancel(); } catch (x) { /* over */ } throw e; } finally { for (const r of readers.values()) r.close(); files.close(); }
   return { frames: n, w: W, h: H, fps, codec, peak: Math.round(peak * 100) / 100 };
-}
-
-// A file's sound for writing down what's said: 16 kHz, one channel, as 16-bit samples, a stretch at a time.
-export async function voice(url, file, each) {
-  const files = new Files(url), len = await files.input(file).computeDuration(), R = 16000;
-  for (let n = 0; n * PIECE < len; n++) {
-    const ac = new OfflineAudioContext(1, Math.round(Math.min(PIECE, len - n * PIECE) * R) || 1, R), s = ac.createBufferSource();
-    s.buffer = await files.sound(file, n); s.connect(ac.destination); s.start(0);
-    const d = (await ac.startRendering()).getChannelData(0), o = new Int16Array(d.length);
-    for (let i = 0; i < d.length; i++) o[i] = clamp(d[i], -1, 1) * 32767;
-    await each(new Uint8Array(o.buffer));
-    files.pieces.clear();
-  }
-  files.close();
 }

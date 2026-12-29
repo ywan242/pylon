@@ -316,7 +316,7 @@ document.addEventListener('dragend', () => { if (!DRAG) return; DRAG = null; pai
 // agents make and change apps when asked.
 let G = null; // apps-glance: what's in each of Pylon's apps
 const CHEVR = '<svg class="go" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>';
-const PYLONS = ['notes', 'sheets', 'files', 'calendar', 'designs', 'dashboards'];
+const PYLONS = ['notes', 'sheets', 'files', 'calendar', 'designs', 'dashboards', 'videos'];
 function glanceOf(a) {
   const g = (G || {})[a.id];
   if (!g) return { line: a.about || '', st: '' };

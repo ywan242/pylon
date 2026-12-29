@@ -62,6 +62,8 @@ const { Files } = require('./files');
 const SH = require('./sheets');
 const { Designs } = require('./designs');
 const DB = require('./dashboards');
+const { Videos } = require('./videos');
+const VM = require('./video-main');
 const { Apps } = require('./apps');
 const { makeImprove } = require('./improve');
 let improve = null; // src/improve.js: how an agent of a workspace that changes Pylon does it (its copy, the test copy, an update)
@@ -106,7 +108,7 @@ const { makeAppShare } = require('./app-share');
 const { makeCatalog } = require('./catalog');
 const RELAY = 'https://relay.pylonapp.dev'; // Pylon's own relay (relay/server.js on Pylon's server)
 // Pylon's apps that have a page of their own (browser://<app>/?id=…), pinned like a connection's.
-const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'cards']);
+const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'videos', 'cards']);
 const { makePylon, stepWords, signInUrl, commandList, AREA_HELP } = require('./pylon');
 const VOICE = require('./voice');
 const CALL = require('./voice-call');
@@ -253,6 +255,7 @@ function connOfTab(t) {
   if (k === 'note') return notesConn();
   if (k === 'design') return designsConn();
   if (k === 'dashboard') return dashboardsConn();
+  if (k === 'video') return videosConn();
   if (k === 'task') return isTask(t) ? null : conns.get(param(t, 'conn'));
   return null;
 }
@@ -577,7 +580,7 @@ async function siteSuggest(q) {
 // Every tab belongs to a source: a connection, Home, Settings, Tasks, or 'loose' (pages of no
 // connection). The left panel picks the source and the strip shows only its tabs, the source's own
 // page pinned first. Tasks belong to no connection: a task's page is the only tab while it's open.
-const PINNED = new Set(['home', 'project', 'connection', 'settings', 'notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'cards']);
+const PINNED = new Set(['home', 'project', 'connection', 'settings', 'notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'videos', 'cards']);
 const pinned = (t) => PINNED.has(kindOf(t)) || isTask(t);
 function srcOf(t) {
   if (!t) return 'home';
@@ -597,6 +600,7 @@ function srcOf(t) {
   if (k === 'note') { const c = notesConn(); return c ? c.id : 'home'; }
   if (k === 'design') { const c = designsConn(); return c ? c.id : 'home'; }
   if (k === 'dashboard') { const c = dashboardsConn(); return c ? c.id : 'home'; }
+  if (k === 'video') { const c = videosConn(); return c ? c.id : 'home'; }
   const c = connOfTab(t);
   if (c) return c.id;
   // A page opened from an app (a result's link) stays beside it, in the app's tabs.
@@ -861,7 +865,7 @@ const seesEvery = (t) => !!t && !!t.assistant && t.reach === AS.ALL;
 const wsHome = (t) => (t.assistant && reachWs(t)) || wsOfTask(t);
 // What a workspace's folder has, or may get while a turn goes on.
 // ('App Builder': what App Builder left, gone since.)
-const WS_PARTS = ['Projects', 'Notes', 'Sheets', 'Files', 'Calendar', 'Designs', 'Dashboards', 'Apps', 'App Builder', 'Triggers', 'Tasks', 'Downloads', 'Memory.md'];
+const WS_PARTS = ['Projects', 'Notes', 'Sheets', 'Files', 'Calendar', 'Designs', 'Dashboards', 'Videos', 'Apps', 'App Builder', 'Triggers', 'Tasks', 'Downloads', 'Memory.md'];
 // The own folders of the agents that change Pylon, archived ones too: no other agent writes there, as what they go by ends up
 // in Pylon itself.
 const pylonFolders = () => conns.tasks.filter((t) => t.kind === 'agent' && onPylon(t)).map((t) => pylon.taskDir(t.id));
@@ -1399,6 +1403,9 @@ function openBundle(w) {
   B.dashboards = new DB.Dashboards(path.join(dir, 'Dashboards'), path.join(app.getPath('userData'), 'dash-kept', B.id));
   B.dashboards.watch();
   B.dashboards.on('change', (ev) => { if (open()) sendPages('dashboards', ev); if (here() && ev.what !== 'data') pushState(); });
+  B.videos = new Videos(path.join(dir, 'Videos'));
+  B.videos.watch();
+  B.videos.on('change', (ev) => { if (open()) sendPages('videos', Object.assign({ ws: B.id }, ev)); if (here() && ev.what !== 'edited') pushState(); });
   B.apps = new Apps(path.join(dir, 'Apps'));
   B.apps.watch();
   B.apps.on('files', (ev) => { if (apps) apps.onFiles(B.id, ev); });
@@ -1422,7 +1429,7 @@ function useWs(id) { SCR.now().apps = bundle(id); }
 const wsq = (ws) => (ws && ws !== wsNow() ? `&ws=${encodeURIComponent(ws)}` : '');
 const pageWs = (t) => { const w = t && param(t, 'ws'); return w && workspaces.get(w) ? w : ''; };
 const sameWs = (t, ws) => (pageWs(t) || wsNow()) === (ws || wsNow());
-const WS_PAGES = new Set(['home', 'project', 'task', 'notes', 'note', 'sheets', 'file', 'files', 'calendar', 'designs', 'design', 'dashboards', 'dashboard', 'app']);
+const WS_PAGES = new Set(['home', 'project', 'task', 'notes', 'note', 'sheets', 'file', 'files', 'calendar', 'designs', 'design', 'dashboards', 'dashboard', 'videos', 'video', 'app']);
 function switchWs(id) {
   if (!workspaces.get(id) || workspaces.isHidden(id) || id === wsNow()) return false;
   if (SCR.now() === SCR.here) workspaces.setCurrent(id); else SCR.now().ws = id;
@@ -1527,7 +1534,7 @@ function stepsSince(steps, have) {
 }
 const usesOfStep = new WeakMap();
 function stepUses(task) {
-  const apps = { notes: notesConn, sheet: sheetsConn, sheets: sheetsConn, cal: calConn, calendar: calConn, files: filesConn, designs: designsConn, dashboards: dashboardsConn, dashboard: dashboardsConn };
+  const apps = { notes: notesConn, sheet: sheetsConn, sheets: sheetsConn, cal: calConn, calendar: calConn, files: filesConn, designs: designsConn, dashboards: dashboardsConn, dashboard: dashboardsConn, videos: videosConn, video: videosConn };
   const at = {}, used = {};
   task.steps.forEach((s, i) => {
     if (s.kind !== 'cmd') return;
@@ -1535,7 +1542,7 @@ function stepUses(task) {
     if (!names) {
       names = [];
       // Every pyl call in it, in order (one shell line may run several).
-      if (/pyl /.test(s.cmd)) for (const m of ran(s.cmd).matchAll(/(?:^|[\s/;&|(])pyl (?:(web|api|ssh|memo) (\S+)|(notes|sheets?|cal(?:endar)?|files|designs|dashboards?)\b)/g)) names.push(m[1] ? { conn: m[2] } : { app: m[3] });
+      if (/pyl /.test(s.cmd)) for (const m of ran(s.cmd).matchAll(/(?:^|[\s/;&|(])pyl (?:(web|api|ssh|memo) (\S+)|(notes|sheets?|cal(?:endar)?|files|designs|dashboards?|videos?)\b)/g)) names.push(m[1] ? { conn: m[2] } : { app: m[3] });
       usesOfStep.set(s, names);
     }
     for (const n of names) {
@@ -1578,7 +1585,7 @@ function cleanFrame(a) {
   };
 }
 // The notes, sheets, designs and dashboards Assistant's commands named in workspaces other than its own.
-const THING_CMD = /(?:^|[\s/;&|(])pyl (notes|sheets?|designs|dashboards?) (?!list|help|guide|files|move|remove|rm|delete)[a-z]+\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/g;
+const THING_CMD = /(?:^|[\s/;&|(])pyl (notes|sheets?|designs|dashboards?|videos?) (?!list|help|guide|files|move|remove|rm|delete)[a-z]+\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/g;
 function awayThings(task, own) {
   const out = new Map();
   for (const st of task.steps) {
@@ -1587,7 +1594,7 @@ function awayThings(task, own) {
       if (ws === own || !workspaces.list().some((w) => w.id === ws)) continue;
       const B = bundle(ws);
       for (const m of ran(st.cmd).matchAll(THING_CMD)) {
-        const kind = m[1].replace(/s$/, ''), S = { note: B.notes, sheet: B.sheets, design: B.designs, dashboard: B.dashboards }[kind];
+        const kind = m[1].replace(/s$/, ''), S = { note: B.notes, sheet: B.sheets, design: B.designs, dashboard: B.dashboards, video: B.videos }[kind];
         const item = S && (kind === 'sheet' ? S.resolve(m[2] || m[3] || m[4], pylon.taskDir(task.id)) : S.resolve(m[2] || m[3] || m[4]));
         if (item && (!S.exists || S.exists(item))) out.set(kind + ws + item, { kind, ws, item, at: st.at || 0 });
       }
@@ -1602,6 +1609,7 @@ const NAMED = {
   sheet: /pyl sheets? (?:new|info|read|set|append|clear|insert|delete|fill|sort|format|tab|tabs|find|calc|undo|redo|open|show)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g,
   design: /pyl designs (?:new|add|write|board|open|show|shot|read|changes|notes|done|reply)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g,
   dashboard: /pyl dashboards? (?:new|add|tile|open|show|read|info|run|test|remove|rm)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g,
+  video: /pyl videos? (?:new|open|show|check|look|words|export|restore|files)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g,
   app: /pyl apps (?:new|open|check|logs|use)\s+([a-z][a-z0-9-]*)/g,
 };
 const namesOfStep = new WeakMap();
@@ -1788,8 +1796,8 @@ function taskPages(task, o) {
     for (const p of mineOf('sheet')) if (!seen.includes(p) && TB.sheets.resolve(p, pylon.taskDir(task.id))) seen.push(p);
     for (const p of seen) add('sheet:' + p, at[p], sheetTab(p, tw), mine(sheetUrl(p, tw)), Object.assign({ kind: 'sheet', conn: '', name: path.basename(p).replace(/\.(xlsx|csv|tsv)$/i, ''), title: path.basename(p) }, sc ? look(sc) : {}));
   }
-  // Designs it made or worked on, and dashboards it made tiles on.
-  for (const [kind, S, url, tabFor, c] of [['design', TB.designs, designUrl, designTab, TB.designs && designsConn()], ['dashboard', TB.dashboards, dashUrl, dashTab, TB.dashboards && dashboardsConn()]]) {
+  // Designs and videos it made or worked on, and dashboards it made tiles on.
+  for (const [kind, S, url, tabFor, c] of [['design', TB.designs, designUrl, designTab, TB.designs && designsConn()], ['dashboard', TB.dashboards, dashUrl, dashTab, TB.dashboards && dashboardsConn()], ['video', TB.videos, videoUrl, videoTab, TB.videos && videosConn()]]) {
     if (!S) continue;
     const seen = [], at = {};
     named(kind, (q) => S.resolve(q), seen, at);
@@ -1812,16 +1820,16 @@ function taskPages(task, o) {
     }
   }
   // Things of another workspace: Assistant's, from its commands there, and those opened from a message's card.
-  const awayName = (kind, ws, item) => (kind === 'dashboard' ? (() => { try { return bundle(ws).dashboards.meta(item).title; } catch (e) { return item; } })() : kind === 'design' ? (() => { try { return THINGS.store('design', ws).meta(item).title; } catch (e) { return item; } })() : path.basename(item).replace(/\.[^.]+$/, ''));
+  const awayName = (kind, ws, item) => (kind === 'dashboard' ? (() => { try { return bundle(ws).dashboards.meta(item).title; } catch (e) { return item; } })() : kind === 'video' ? (() => { try { return bundle(ws).videos.meta(item).title; } catch (e) { return item; } })() : kind === 'design' ? (() => { try { return THINGS.store('design', ws).meta(item).title; } catch (e) { return item; } })() : path.basename(item).replace(/\.[^.]+$/, ''));
   const awayAdd = (key, kind, ws, item, at, x, open) => {
-    const c = kind === 'design' ? designsConn() : kind === 'note' ? notesConn() : kind === 'dashboard' ? dashboardsConn() : sheetsConn(), name = awayName(kind, ws, item);
+    const c = kind === 'design' ? designsConn() : kind === 'note' ? notesConn() : kind === 'dashboard' ? dashboardsConn() : kind === 'video' ? videosConn() : sheetsConn(), name = awayName(kind, ws, item);
     add(key, at, x, open, Object.assign({ kind, conn: '', name, title: `${name} · ${workspaces.of(ws).name}` }, c ? look(c) : {}));
   };
-  const awayTab = (kind, ws, item) => (kind === 'note' ? noteTab(item, ws) : kind === 'sheet' ? sheetTab(item, ws) : kind === 'design' ? designTab(item, ws) : dashTab(item, ws));
-  const awayUrl = (kind, ws, item) => (kind === 'note' ? noteUrl : kind === 'sheet' ? sheetUrl : kind === 'design' ? designUrl : dashUrl)(item, ws);
+  const awayTab = (kind, ws, item) => (kind === 'note' ? noteTab(item, ws) : kind === 'sheet' ? sheetTab(item, ws) : kind === 'design' ? designTab(item, ws) : kind === 'video' ? videoTab(item, ws) : dashTab(item, ws));
+  const awayUrl = (kind, ws, item) => (kind === 'note' ? noteUrl : kind === 'sheet' ? sheetUrl : kind === 'design' ? designUrl : kind === 'video' ? videoUrl : dashUrl)(item, ws);
   if (task.assistant) for (const { kind, ws, item, at } of awayThings(task, tw)) awayAdd(`away:${kind}:${ws}:${item}`, kind, ws, item, at, awayTab(kind, ws, item), mine(awayUrl(kind, ws, item)));
   for (const x of tabs.all()) {
-    const k = !x.wc.isDestroyed() && !x.ownOf && x.taskOf === task.id && !sameWs(x, tw) && (['design', 'note', 'dashboard'].includes(kindOf(x)) ? kindOf(x) : kindOf(x) === 'file' && param(x, 'sheet') ? 'sheet' : '');
+    const k = !x.wc.isDestroyed() && !x.ownOf && x.taskOf === task.id && !sameWs(x, tw) && (['design', 'note', 'dashboard', 'video'].includes(kindOf(x)) ? kindOf(x) : kindOf(x) === 'file' && param(x, 'sheet') ? 'sheet' : '');
     if (!k) continue;
     const item = param(x, k === 'note' ? 'f' : k === 'sheet' ? 'sheet' : 'd');
     awayAdd(`away:${k}:${pageWs(x)}:${item}`, k, pageWs(x), item, 0, x, null);
@@ -1863,16 +1871,17 @@ function taskPages(task, o) {
   }
   earlier.sort((a, b) => b.at - a.at);
   // The one it used last: a note when its last pyl command was about notes.
-  const lastCmd = [...task.steps].reverse().find((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl (web|ssh|notes|calendar|cal|sheets?|files|designs|dashboards?|apps)\b/.test(ran(s.cmd)));
+  const lastCmd = [...task.steps].reverse().find((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl (web|ssh|notes|calendar|cal|sheets?|files|designs|dashboards?|videos?|apps)\b/.test(ran(s.cmd)));
   const lastRan = lastCmd ? ran(lastCmd.cmd) : '';
   const appFocus = lastCmd && /pyl apps (open|new|check)\b/.test(lastRan) && [...pages].reverse().find((p) => p.kind === 'userapp');
   const designFocus = lastCmd && /pyl designs\b/.test(lastRan) && [...pages].reverse().find((p) => p.kind === 'design');
   const dashFocus = lastCmd && /pyl dashboards?\b/.test(lastRan) && [...pages].reverse().find((p) => p.kind === 'dashboard');
+  const videoFocus = lastCmd && /pyl videos?\b/.test(lastRan) && [...pages].reverse().find((p) => p.kind === 'video');
   const sheetFocus = lastCmd && /pyl sheets?\b/.test(lastRan) && [...pages].reverse().find((p) => p.kind === 'sheet');
   const noteFocus = lastCmd && /pyl notes\b/.test(lastRan) && [...pages].reverse().find((p) => p.kind === 'note');
   const calFocus = lastCmd && /pyl cal(endar)?\b/.test(lastRan) && pages.find((p) => p.kind === 'app');
   const filesFocus = lastCmd && (/pyl files\b/.test(lastRan) || /--for files\b/.test(lastRan)) && pages.find((p) => p.kind === 'files');
-  const f = appFocus || designFocus || dashFocus || sheetFocus || noteFocus || calFocus || filesFocus || (last && pages.find((p) => p.conn === last.id));
+  const f = appFocus || designFocus || dashFocus || videoFocus || sheetFocus || noteFocus || calFocus || filesFocus || (last && pages.find((p) => p.conn === last.id));
   for (const p of pages) { const x = tabs.get(p.tab); if (x && x.frame && p.kind !== 'web') p.frame = x.frame; }
   // usedAt: when its agent last began something there; 0 while that still runs.
   return { pages, earlier, hands, focus: f ? f.tab : '', usedAt: lastCmd && lastCmd.state === 'run' && (lastCmd.at || 0) >= (task.turnAt || 0) ? 0 : (lastCmd && lastCmd.at) || 1 };
@@ -1957,6 +1966,7 @@ function tabView(t) {
   else if (k === 'note') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Note';
   else if (k === 'design') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Design';
   else if (k === 'dashboard') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Dashboard';
+  else if (k === 'video') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Video';
   else if (k === 'file') v.title = (param(t, 'name') || '').split('/').pop() || (param(t, 'f') || '').split('/').pop() || 'File';
   else if (k === 'settings') v.title = 'Settings';
   else if (k === 'look') v.title = 'Design';
@@ -2109,7 +2119,7 @@ function setSideHidden(on) {
 // connection's own page, or an app's list, while nothing else of it is open (a site, a memo, a
 // terminal, a note bring the row).
 const BARE = new Set(['home', 'task', 'calendar', 'files', 'sheets', 'settings']);
-const BARE_ALONE = new Set(['project', 'connection', 'notes', 'designs', 'dashboards']);
+const BARE_ALONE = new Set(['project', 'connection', 'notes', 'designs', 'dashboards', 'videos']);
 const bare = (t) => !!t && (BARE.has(kindOf(t)) || (BARE_ALONE.has(kindOf(t)) && srcTabs(srcOf(t)).length <= 1));
 function pageBounds(t) {
   const [w, h] = winSize();
@@ -2360,7 +2370,7 @@ function showTab(t, taskId) {
 }
 // Something a task uses, shown because the user asked (its icon in a row of steps): its page beside
 // the task, opened again if it was closed; what has no page there (an API) opens as its own.
-const USE_KEYS = { notes: 'note:', sheets: 'sheet:', designs: 'design:', dashboards: 'dashboard:', calendar: 'cal', files: 'files' };
+const USE_KEYS = { notes: 'note:', sheets: 'sheet:', designs: 'design:', dashboards: 'dashboard:', videos: 'video:', calendar: 'cal', files: 'files' };
 async function showUse(task, use) {
   const c = conns.get(use);
   const term = termFor(c, task.id);
@@ -7366,7 +7376,7 @@ function viewLine(t) {
 /* pyl screen: what the user has open and selected, for an agent that asks (src/screen.js). */
 const SCREEN = require('./screen');
 const screenSaw = new Map(); // task id → { at, said, pages }: when the user last wrote to it
-const SEEN_KINDS = new Set(['task', 'notes', 'note', 'sheets', 'file', 'files', 'calendar', 'designs', 'design', 'dashboards', 'dashboard', 'app', 'web']);
+const SEEN_KINDS = new Set(['task', 'notes', 'note', 'sheets', 'file', 'files', 'calendar', 'designs', 'design', 'dashboards', 'dashboard', 'videos', 'video', 'app', 'web']);
 // The pages that count, first the likeliest: what's beside the conversation or in front, the last
 // page before the conversation, and the conversation itself.
 function screenTabs() {
@@ -7405,7 +7415,7 @@ function screenLook() {
     if (P) {
       p.how = String(P.how || '').split(/ The (?:element|part) (?:is|names) /)[0]; // (how to change it; the rest is about comments)
       if (P.title) p.name = P.title;
-      if (P.item && ['note', 'sheet', 'file', 'design', 'dashboard'].includes(P.kind)) p.line = `the ${P.kind} “${P.title}”`;
+      if (P.item && ['note', 'sheet', 'file', 'design', 'dashboard', 'video'].includes(P.kind)) p.line = `the ${P.kind} “${P.title}”`;
     }
     if (!SEEN_KINDS.has(p.kind) || t.manual || t.private) return p;
     p.sel = await SCREEN.read(t.wc, !['web', 'app'].includes(p.kind), t.vaultFilled);
@@ -9018,6 +9028,27 @@ function openDashboard(item, o) {
   if (o.task) { t.taskOf = o.task; pushState(); setTimeout(() => beside(t, o.task), 300); }
   return t;
 }
+/* ---------- Video ---------- */
+// The store is src/videos.js, what draws, hears and exports src/video-main.js, pyl video src/video-cmd.js.
+const videosConn = () => conns.list().find((c) => c.kind === 'app' && c.app === 'videos') || null;
+const videoUrl = (item, ws) => `browser://video/?d=${encodeURIComponent(item)}${wsq(ws)}`;
+const videoTab = (item, ws) => tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'video' && param(x, 'd') === item && sameWs(x, ws));
+const videoGo = new Map(); // tab → the moment to go to, for a page still opening
+function openVideo(item, o) {
+  o = o || {};
+  let t = videoTab(item, o.ws);
+  if (o.go !== undefined && t) sendPages('videos', { ws: o.ws || wsNow(), item, what: 'go', at: o.go });
+  if (!t) { t = tabs.open(videoUrl(item, o.ws), { activate: !o.quiet && !o.task }); if (o.go !== undefined) videoGo.set(t.id, o.go); }
+  else if (!o.quiet && !o.task) tabs.select(t.id);
+  const under = o.task && (conns.task(o.task) || {}).under;
+  if (under) { t.taskOf = under; pushState(); return t; }
+  if (o.task) { t.taskOf = o.task; pushState(); setTimeout(() => beside(t, o.task), 300); }
+  return t;
+}
+let videoWork = null;
+const videoMain = () => videoWork || (videoWork = VM.setUp({ key: FILE_KEY, partition: PARTITION, bundle, has: (ws) => !!workspaces.get(ws), shots: path.join(app.getPath('userData'), 'screenshots'),
+  send: (ev) => sendPages('videos', ev), env: async () => cleanEnv(await loginEnv()) }));
+
 let dashRunner = null;
 const dashBusy = new Map(); // workspace|dashboard|tile → its run
 function dashRefresh(B, item, t, run) {
@@ -9317,6 +9348,7 @@ const OWN_PAGES = {
   notes: { what: 'list of notes', title: 'Notes', how: 'pyl notes help has the commands (list, read, new, edit, delete).' },
   sheets: { what: 'list of sheets', title: 'Sheets', how: 'pyl sheet help has the commands.' },
   designs: { what: 'list of designs', title: 'Designs', how: 'pyl designs help has the commands.' },
+  videos: { what: 'list of videos', title: 'Videos', how: 'pyl video help has the commands.' },
   dashboards: { what: 'list of dashboards', title: 'Dashboards', how: 'pyl dashboards help has the commands.' },
   calendar: { what: 'calendar', title: 'Calendar', how: 'pyl calendar help has the commands (list, add, change, remove).' },
   look: { what: 'look', title: 'Pylon’s look', where: 'on the Design page', how: 'pyl look show gives the tokens; then pyl look try "<a short name for the change>" <token> <value> … (with --dark for the dark values too, if they should change), so that the user can preview it on the Design page and apply it there. Change as few tokens as needed, and keep text readable.' },
@@ -9334,6 +9366,14 @@ function ownPage(t, k) {
     return { key: 'note:' + rel, kind: 'note', item: rel, B, t, title, what: 'note', where: 'in the note',
       how: `pyl notes read ${shq(title)} gives it as Markdown; pyl notes edit ${shq(title)} (--section "<heading>" for one part) changes it. The element is a CSS path to the part on the page.`,
       maker: byName(B.notes.info(rel).by) || byName(B.notes.info(rel).lastAgent) || first() }; // typing by you keeps it the agent's
+  }
+  if (k === 'video') {
+    const item = param(t, 'd');
+    if (!item || !B.videos.exists(item)) return null;
+    const m = B.videos.meta(item), title = m.title;
+    return { key: 'video:' + item, kind: 'video', item, B, t, title, what: 'video', where: 'in the video', m,
+      how: `Its folder is ${B.videos.full(item)}: edit video.json there, then pyl video check ${shq(title)}, and look at what changed with pyl video look ${shq(title)} <time>. A comment is on a moment (its time) and what plays then.`,
+      maker: alive(m.task) || byName(m.by) || first() };
   }
   const book = (k === 'file' && param(t, 'sheet')) || (k === 'sheets' && param(t, 'file'));
   if (book) {
@@ -9420,6 +9460,7 @@ function commentThumb(f) {
   return 'data:image/jpeg;base64,' + img.crop(cut).resize({ width: Math.min(336, cut.width), quality: 'best' }).toJPEG(80).toString('base64');
 }
 function commentWhere(P, x) {
+  if (P.kind === 'video' && x.boardTitle) return x.anchor.kind === 'board' ? `At ${x.boardTitle}` : `${x.label || 'A part'}, at ${x.boardTitle}`;
   const on = P.kind === 'design' ? `on the artboard “${x.boardTitle || x.board}”` : P.kind === 'dash' ? 'on the dashboard' : P.where || 'on its page';
   return x.anchor.kind === 'board' ? on.replace(/^on /, 'The whole of ').replace('The whole of its page', 'Its whole page') : `${x.label || 'A part'}, ${on}`;
 }
@@ -9630,7 +9671,7 @@ async function commentCommand(t, a, on) {
     syncComments();
     // Designs, dashboards, apps and notes open beside the agent; Pylon's lists, Calendar and a sheet's
     // own tab have no place in its panel, so you stay on the page, and it says where it went.
-    const stays = !['design', 'dash', 'app', 'note'].includes(P.kind);
+    const stays = !['design', 'dash', 'app', 'note', 'video'].includes(P.kind);
     if (!open && !stays) showBeside(t, conns.task(to.id), paneKey(P));
     else if (talkingTo(to)) sendPages('commentfocus', { task: to.id, sent: true });
     // Beside another conversation: you stay there, and it says where they went.
@@ -9797,6 +9838,7 @@ function commentShow(task, id) {
   if ((task.closedPanes || {})[key]) { task.closedPanes = Object.assign({}, task.closedPanes); delete task.closedPanes[key]; conns.saveTasks(); }
   if (kind === 'design') { if (!B.designs.exists(item)) throw new Error('That design isn’t there any more.'); tab = openDesign(item, { task: task.id, ws: B.id, go: x.board && B.designs.boardOf(item, x.board) ? x.board : '' }); }
   else if (kind === 'dash') { if (!B.dashboards.exists(item)) throw new Error('That dashboard isn’t there any more.'); tab = openDashboard(item, { task: task.id, ws: B.id }); }
+  else if (kind === 'video') { if (!B.videos.exists(item)) throw new Error('That video isn’t there any more.'); tab = openVideo(item, { task: task.id, ws: B.id, go: Number(x.board) || 0 }); }
   else if (kind === 'look') showDesignPage();
   else { if (!B.apps.exists(item)) throw new Error('That app isn’t there any more.'); tab = apps.openApp(item, { task: task.id, quiet: true, claim: true }); }
   return { tab: tab ? tab.id : '' };
@@ -11004,6 +11046,7 @@ async function pageCommand(t, cmd, arg) {
         const l = dashboards.list(), fresh = l.find((d) => d.fresh);
         g.dashboards = { n: l.length, at: l[0] ? l[0].at : 0, line: fresh ? `${fresh.title}: ${fresh.fresh} new ${fresh.fresh === 1 ? 'tile' : 'tiles'} to keep` : names(l, 'title') };
       } catch (e) { /* none */ }
+      try { const l = bundle(wsNow()).videos.list(); g.videos = { n: l.length, at: l[0] ? l[0].at : 0, line: names(l, 'title') }; } catch (e) { /* none */ }
       try { const r = files ? files.list('') : null; if (r) g.files = { n: r.folders.length + r.files.length, at: Math.max(0, ...r.folders.map((f) => f.updated || 0), ...r.files.map((f) => f.mtime || 0)), line: r.folders.map((f) => f.name).slice(0, 3).join(', ') || names(r.files, 'name') }; } catch (e) { /* none */ }
       try {
         const now = new Date(), week = calendar.occurrences(now, new Date(now.getTime() + 7 * 86400000)).sort((x, y) => x.start - y.start);
@@ -11164,6 +11207,15 @@ async function pageCommand(t, cmd, arg) {
       if (board && !b) throw new Error('That artboard isn’t in the design any more.');
       return true;
     }
+    // Video's pages. A video's are its own workspace's, whichever is shown.
+    case 'videos-list': { const S = bundle(wsNow()).videos; return { list: S.list(), dir: S.dir, ws: wsNow(), conn: videosConn() }; }
+    case 'video-cover': return videoMain().cover(wsNow(), String(a));
+    case 'video-get': { const ws = pageWs(t) || wsNow(), v = await videoMain().view(ws, String(a || '')); if (v && t && videoGo.has(t.id)) { v.go = videoGo.get(t.id); videoGo.delete(t.id); } return v; }
+    case 'video-open': openVideo(String(a)); return true;
+    case 'video-reveal': { const S = bundle(pageWs(t) || wsNow()).videos, p = a && a.item ? S.full(String(a.item)) : S.dir; if (fs.existsSync(p)) openOwn(p); return true; }
+    case 'video-export': { const ws = pageWs(t) || wsNow(), item = String(a.item); return saveTo(safeName(bundle(ws).videos.meta(item).title, 'Video'), 'mp4', (f) => videoMain().make(ws, item, f)); }
+    case 'video-export-stop': return videoMain().stop(pageWs(t) || wsNow(), String(a.item));
+    case 'video-restore': return bundle(pageWs(t) || wsNow()).videos.restore(String(a.item), Number(a.v), me()).then((r) => r.version);
     // Dashboards' pages.
     case 'dashboards-list': return { list: dashboards.list(), dir: dashboards.dir, conn: dashboardsConn() };
     case 'dash-get': return dashView(String(a || ''));
@@ -11968,7 +12020,7 @@ async function dev(req) {
 
 // browser://settings/ → ui/pages/settings.html; browser://settings/settings.js → ui/pages/settings.js.
 // The terminal's xterm.js comes from node_modules.
-const VENDOR = { 'xterm.js': '@xterm/xterm/lib/xterm.js', 'xterm.css': '@xterm/xterm/css/xterm.css', 'addon-fit.js': '@xterm/addon-fit/lib/addon-fit.js',
+const VENDOR = { 'mediabunny.js': '../lib/mediabunny/mediabunny.min.mjs', 'xterm.js': '@xterm/xterm/lib/xterm.js', 'xterm.css': '@xterm/xterm/css/xterm.css', 'addon-fit.js': '@xterm/addon-fit/lib/addon-fit.js',
   'xlsx.js': 'xlsx/dist/xlsx.full.min.js', 'mammoth.js': 'mammoth/mammoth.browser.min.js',
   'marked.js': 'marked/lib/marked.esm.js', 'turndown.js': 'turndown/lib/turndown.browser.es.js', 'turndown-gfm.js': 'turndown-plugin-gfm/lib/turndown-plugin-gfm.browser.es.js' };
 // A task's file, for the file viewer: browser://file/raw/<name>?task=&name=&k= (the name in the path
@@ -12278,6 +12330,8 @@ function internal(req) {
       const type = /\.mjs$/.test(f) ? 'text/javascript' : /\.css$/.test(f) ? 'text/css' : /\.svg$/.test(f) ? 'image/svg+xml' : /\.wasm$/.test(f) ? 'application/wasm' : 'application/octet-stream';
       return new Response(fs.readFileSync(f), { headers: { 'content-type': type } });
     }
+    const vid = videoMain().respond(u, req); // a video's recordings, and what's being drawn of it
+    if (vid) return vid;
     // A design's artboard: same origin as the design's page (which reads it to place notes), with
     // no scripts and nothing from the network.
     if (u.hostname === 'design' && u.pathname === '/board' && designs) return boardResponse(u.searchParams.get('ws') && workspaces.get(u.searchParams.get('ws')) ? bundle(u.searchParams.get('ws')).designs : designs, u.searchParams.get('d') || '', u.searchParams.get('b') || '');
@@ -12968,6 +13022,8 @@ async function start() {
       image: (prompt, out, o) => images.make(prompt, out, o) } : null; },
     dashboards: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return dashboardsConn() ? { store: B.dashboards, conn: dashboardsConn(), open: (item, c) => openDashboard(item, { task: c.task || '', ws: B.id }),
       run: (item, t, who, c) => dashRefresh(B, item, t, { who, ctx: c, quiet: false }) } : null; },
+    video: (ctx) => { const B = bundle(wsFor(ctx)), V = videoMain(); return videosConn() ? { store: B.videos, conn: videosConn(), open: (item) => openVideo(item, { task: ctx.task || '', ws: B.id }),
+      look: (item, a) => V.look(B.id, item, a), make: (item, out, a) => V.make(B.id, item, out, a), hear: (item, f, a) => V.hear(B.id, item, f, a) } : null; },
     notesUi: { open: (rel, ctx) => openNote(rel, { task: ctx.task || '', quiet: !ctx.task, ws: wsFor(ctx) }), shot: shotNote, exportTo: exportNote },
     appsStore: (ctx) => bundle(wsFor(ctx)).apps,
     // A workspace's apps, for pyl check-edits; and an app's own check of its data.

@@ -257,6 +257,8 @@ const SKILLS = [
     how: 'Add entries in plain words (pyl calendar add "Dentist Thursday 3pm"). Agent work on a schedule is an agent’s hook (pyl hooks), and shows on the Agents calendar.' },
   { id: 'designs', when: 'a screen, a page, a layout or a mockup for the user to look at and comment on',
     how: 'Each artboard is one HTML page with its own CSS. Look at it with pyl designs shot and fix what looks wrong before you say it\'s ready. The user then comments on parts of it; their comments come to you as one message.' },
+  { id: 'videos', when: 'a video to make or cut: a short for social, a product demo, the best of a long recording',
+    how: 'You edit it, the user views, plays and comments. Edit its video.json with any tool, run pyl video check, and look at it with pyl video look before you say it\'s ready. Cut talk by its words (pyl video words).' },
   { id: 'dashboards', when: 'numbers the user wants to keep an eye on (sales, sign-ups, a server\'s disk, a sheet\'s totals)',
     how: 'A tile is a small script that reads one of their connections and prints JSON; Pylon refreshes it by itself once the user keeps it.' },
 ];
@@ -3530,6 +3532,12 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const last = t.last ? ` · last ${new Date(t.last.at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}` : ' · never yet';
     return `${t.id}  ${t.on ? 'on ' : t.userOff ? 'off (by the user)' : 'off'}  ${name}${t.if ? ` (if ${HK.ifWords(t.if)})` : ''} → ${t.when.event === 'done' ? `Keep going toward: ${t.do.goal}${t.on ? ` (round ${t.rounds || 0} of ${HK.ROUNDS})` : ''}` : HK.doWords(t.do)}${last}`;
   };
+  // Videos: pyl video (src/video-cmd.js).
+  async function videoCmd(argv, who, ctx) {
+    const D = o.video && o.video(ctx);
+    return D ? require('./video-cmd').run(D, { allowed, outPath, seeable, valueOf }, argv, who, ctx) : { out: 'Videos isn’t there. pyl list shows Pylon’s apps.', code: 3 };
+  }
+
   /* ---------- Dashboards: pyl dashboards ---------- */
   const DASH_USAGE = 'pyl dashboards list | files <dashboard> | check <dashboard> | new "<title>" | read <dashboard> [<tile>] [--json] | tile <dashboard> "<title>" --as number|line|bar|table (--script <file> [--conn a,b] | --sheet <sheet> [--range A1:D8] [--tab <tab>] [--unit $]) [--every 15m] [--width 1-4] [--range follow|today|7d|30d|month|year] [--about "…"] [--id <tile>] | run <dashboard> <tile> | open <dashboard> | remove <dashboard> <tile> | delete <dashboard>';
   async function dashboardsCmd(argv, who, ctx) {
@@ -4766,6 +4774,18 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (r.errors) problems.push(`Dashboard “${d.title}”:\n${r.errors.slice(0, 8).map((e) => '  - ' + e).join('\n')}`);
       }
     }
+    // Videos: checked without making versions; unapplied edits named at the end.
+    const vid = o.video && o.video(ctx);
+    if (vid) {
+      for (const d of vid.store.list()) {
+        if (changed(vid.store.full(d.item), 1, (r) => r === 'video.json').length) st.touched.add('video:' + d.item);
+        if (!st.touched.has('video:' + d.item)) continue;
+        const r = await vid.store.check(d.item, who, ctx, true);
+        if (r.errors) problems.push(`Video “${d.title}”:\n${r.errors.slice(0, 8).map((e) => '  - ' + e).join('\n')}`);
+        else if (r.pending) pending.push(`the video “${d.title}”: run pyl video check "${d.title}" to keep your edits as a version`);
+        else st.touched.delete('video:' + d.item);
+      }
+    }
     // Designs: checked without making versions; unapplied edits named at the end.
     const des = o.designs && o.designs(ctx);
     if (des) {
@@ -5546,6 +5566,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     if (verb === 'calendar' || verb === 'cal') return logged(() => calendarCmd(argv.slice(1), who, ctx), 'calendar');
     if (verb === 'dashboards' || verb === 'dashboard') return logged(() => dashboardsCmd(argv.slice(1), who, ctx), () => ((o.dashboards && o.dashboards(ctx)) || { conn: {} }).conn.id);
+    if (verb === 'video' || verb === 'videos') return logged(() => videoCmd(argv.slice(1), who, ctx), () => ((o.video && o.video(ctx)) || { conn: {} }).conn.id);
     if (verb === 'designs' || verb === 'design') return logged(() => designsCmd(argv.slice(1), who, ctx), () => ((o.designs && o.designs(ctx)) || { conn: {} }).conn.id);
     if (verb === 'notes' || verb === 'note') return logged(() => notesCmd(argv.slice(1), who, ctx), () => (notesApp() || {}).id);
     if (verb === 'limit') {
@@ -5788,4 +5809,5 @@ function commandList() {
 
 // The Apps page's help is pyl apps'.
 APP_HELP.builder = AREA_HELP.apps;
+APP_HELP.videos = require('./video-cmd').HELP;
 module.exports = { optionSlip, makePylon, stepWords, classifySsh, classifyApi, signInUrl, HELP, APP_HELP, AREA_HELP, commandList };

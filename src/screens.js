@@ -39,7 +39,7 @@ class Screen {
   run(fn) { return scope.run(this, fn); }
 }
 const NAMES = ['win', 'ui', 'note', 'tabs', 'vbar', 'vbarBox', 'overlay', 'noteBox', 'inNote', 'lastTab', 'curSrc', 'prevSrc', 'keysTo', 'connsFilter', 'slide', 'pane', 'inPane', 'floatView', 'floatFor', 'floatSize', 'lastFocus', 'lastPage', 'overFrom'];
-const APPS = ['notes', 'hooks', 'calendar', 'files', 'sheets', 'designs', 'dashboards'];
+const APPS = ['notes', 'hooks', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'videos'];
 
 const here = new Screen('');
 const others = new Map(); // device id → its screen

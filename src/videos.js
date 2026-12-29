@@ -113,7 +113,8 @@ class Videos extends EventEmitter {
   }
   // Checks the file, and when it's right and not the last version, makes it one.
   // dry: only says; nothing is written.
-  async check(item, by, ctx, dry) {
+  // what: what changed, in a few words, for its line in Earlier versions.
+  async check(item, by, ctx, dry, what) {
     const x = await this.read(item);
     if (x.P.errors.length) return { errors: x.P.errors, notes: x.P.notes };
     const log = this.log(item), last = log[log.length - 1], hist = path.join(this.full(item), 'history');
@@ -124,7 +125,7 @@ class Videos extends EventEmitter {
     if (!same) {
       const v = (last ? last.v : 0) + 1;
       KEEP.write(path.join(hist, `v${v}.json`), x.text);
-      log.push({ v, at: Date.now(), by: by || 'You', length: x.P.length });
+      log.push({ v, at: Date.now(), by: by || 'You', length: x.P.length, what: String(what || '').trim().slice(0, 120) });
       for (const o of log.splice(0, Math.max(0, log.length - MOST))) fs.rmSync(path.join(hist, `v${o.v}.json`), { force: true });
       KEEP.writeJson(path.join(hist, 'log.json'), log);
       this.saveAbout(item, Object.assign({ by: by || 'You', at: Date.now() }, ctx && ctx.task ? { task: ctx.task } : {}));
@@ -168,12 +169,12 @@ class Videos extends EventEmitter {
     return item;
   }
   // A version put back: it becomes the file, and the newest version.
-  async restore(item, v, by) {
+  async restore(item, v, by, ctx) {
     const f = path.join(this.full(item), 'history', `v${Number(v)}.json`);
     if (!fs.existsSync(f)) throw new Error(`There’s no version ${v}.`);
     const text = fs.readFileSync(f, 'utf8'), was = KEEP.readText(this.file(item));
     KEEP.write(this.file(item), text);
-    const r = await this.check(item, by);
+    const r = await this.check(item, by, ctx, false, ((this.log(item).find((x) => x.v === v) || {}).what || `Version ${v}`) + ' again');
     if (r.errors) { KEEP.write(this.file(item), was); throw new Error(`Version ${v} can’t be put back: ${r.errors[0]}`); }
     return r;
   }

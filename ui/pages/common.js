@@ -169,7 +169,7 @@ function shareBadge(sh) {
 // which, and a click picks another (Pylon switches to it and opens the same app there).
 (function wsPicker() {
   const k = location.host;
-  if (!['notes', 'sheets', 'files', 'calendar', 'designs', 'dashboards'].includes(k) || !api) return;
+  if (!['notes', 'sheets', 'files', 'calendar', 'designs', 'dashboards', 'videos'].includes(k) || !api) return;
   let W = null;
   const mount = () => {
     const h = document.querySelector('.ui-page-head h1');
@@ -197,7 +197,7 @@ const PB_ICON = {
   search: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.25"/><path d="M10.25 10.25 13.5 13.5"/></svg>',
   more: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12" cy="8" r="1.1"/></svg>',
 };
-const PB_APP = { note: 'notes', design: 'designs', dashboard: 'dashboards', file: 'files' }[location.host] || location.host;
+const PB_APP = { note: 'notes', design: 'designs', dashboard: 'dashboards', video: 'videos', file: 'files' }[location.host] || location.host;
 // o: { back: true, app (whose icon, when not the page's), title, count, meta, comment: true, more: true, extra: '<html before Comment>' }
 function pageBar(o) {
   return `<header class="ui-page-head pgbar">${o.back ? `<button class="ui-button ui-icon-button quiet back" id="pbBack" aria-label="Back">${PB_ICON.back}</button>` : ''}<img class="appi" src="app-${o.app || PB_APP}.svg" alt="" draggable="false"><h1 id="pbName">${esc(o.title || '')}</h1>${o.count ? `<span class="ui-count">${esc(o.count)}</span>` : ''}<span class="meta" id="pbMeta">${esc(o.meta || '')}</span><span class="ui-spacer"></span>${o.extra || ''}`

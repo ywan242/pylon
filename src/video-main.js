@@ -1,0 +1,189 @@
+'use strict';
+// Videos in the main process (docs/VIDEO.md): their pages, the hidden window that draws their pictures
+// and files, what's said in a recording, and what pyl video asks. The store is src/videos.js.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+const { BrowserWindow } = require('electron');
+const { serveFile, mediaType, TYPES } = require('./serve-file');
+const KEEP = require('./keep');
+const PLAN = require('../ui/pages/video-plan');
+
+const HEAR = ['faster-whisper==1.2.1', 'av==19.1.0'];
+const MODELS = path.join(os.homedir(), 'Library', 'Caches', 'Pylon', 'speech');
+const typeOf = (p) => mediaType(p) || TYPES[path.extname(p).toLowerCase()] || 'application/octet-stream';
+
+// o: { key (Pylon's own pages' key for files), partition, bundle(ws), has(ws), wsNow(), shots (folder), send(what), env() }
+function setUp(o) {
+  const jobs = new Map(); // id → { fd, to, end, progress }
+  // Where a page finds a video's files; the file's name goes after it.
+  const mediaAt = (ws, item) => `/media?k=${o.key}&ws=${encodeURIComponent(ws)}&d=${encodeURIComponent(item)}&f=`;
+
+  // browser://video/media and browser://videowork/…: null when it isn't one of these.
+  function respond(u, req) {
+    if (!['video', 'videos', 'videowork'].includes(u.hostname)) return null;
+    const no = (status) => new Response('', { status });
+    if (u.pathname === '/media') {
+      const q = u.searchParams, ws = q.get('ws') || '';
+      if (q.get('k') !== o.key || !o.has(ws)) return no(404);
+      let p = '';
+      try { p = o.bundle(ws).videos.media(q.get('d') || '', q.get('f') || ''); } catch (e) { /* not a video */ }
+      return p ? serveFile(p, typeOf(p), req, { 'cache-control': 'no-store' }) : no(404);
+    }
+    if (u.hostname === 'videowork' && u.pathname === '/out') {
+      const j = jobs.get(u.searchParams.get('job'));
+      if (!j || req.method !== 'POST') return no(410);
+      if (u.searchParams.has('p')) { if (j.progress) j.progress(Number(u.searchParams.get('p')) || 0); return no(200); }
+      const at = Number(u.searchParams.get('at'));
+      if (!Number.isSafeInteger(at) || at < 0) return no(400);
+      return req.arrayBuffer().then((b) => new Promise((res) => {
+        const buf = Buffer.from(b);
+        fs.write(j.fd, buf, 0, buf.length, at, (e, n) => { if (e || n !== buf.length) { j.failed = e ? e.message : 'The disk is full.'; res(no(507)); } else res(no(200)); });
+      }));
+    }
+    return null;
+  }
+
+  // One job in a hidden window of its own. to: the file it makes, there only once it's whole.
+  async function work(x, to, progress, signal) {
+    const job = crypto.randomBytes(12).toString('hex'), tmp = `${to}.${job.slice(0, 6)}.part`;
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    const j = { fd: fs.openSync(tmp, 'w'), progress };
+    jobs.set(job, j);
+    const w = new BrowserWindow({ show: false, width: 320, height: 200, webPreferences: { partition: o.partition, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+    let done = false;
+    try {
+      w.webContents.setAudioMuted(true);
+      const over = new Promise((res, rej) => {
+        w.webContents.once('render-process-gone', (e, d) => rej(new Error(`the page that draws it ended (${d.reason})`)));
+        w.once('closed', () => rej(new Error('stopped')));
+        if (signal) signal.stop = () => rej(new Error('stopped'));
+      });
+      over.catch(() => {});
+      const r = await Promise.race([over, (async () => {
+        await w.loadURL('browser://videowork/');
+        await w.webContents.executeJavaScript('new Promise((r) => { const f = () => (window.ready ? r(1) : setTimeout(f, 20)); f(); })');
+        return w.webContents.executeJavaScript(`work(${JSON.stringify(Object.assign({ job }, x))})`);
+      })()]);
+      if (r.error) throw new Error(j.failed || r.error);
+      done = true;
+      return r;
+    } finally {
+      jobs.delete(job);
+      fs.closeSync(j.fd);
+      if (!w.isDestroyed()) w.destroy();
+      if (done) fs.renameSync(tmp, to); else fs.rmSync(tmp, { force: true });
+    }
+  }
+
+  const shot = () => { fs.mkdirSync(o.shots, { recursive: true }); return path.join(o.shots, `video-${Date.now()}-${crypto.randomBytes(2).toString('hex')}.jpg`); };
+  const right = async (S, item) => { const x = await S.read(item); if (x.P.errors.length) throw Object.assign(new Error(`video.json isn’t right yet:\n${x.P.errors.slice(0, 20).map((e) => '- ' + e).join('\n')}`), { code: 1 }); return x; };
+  // Pictures of moments, on one sheet. a: { times | every, from, to, file (one of its files, instead of the video) }
+  async function look(ws, item, a) {
+    const S = o.bundle(ws).videos;
+    let P;
+    if (a.file) {
+      const media = await S.mediaOf(item), f = media[a.file];
+      if (!f) throw Object.assign(new Error(`${a.file} isn’t in ${item}’s media folder. It has: ${Object.keys(media).join(', ') || 'nothing yet'}.`), { code: 64 });
+      if (f.error || !f.picture) throw Object.assign(new Error(`${a.file} ${f.error || 'has no picture.'}`), { code: 64 });
+      const k = f.w ? Math.min(1, 1280 / Math.max(f.w, f.h)) : 1, even = (n) => Math.max(64, Math.round(n * k / 2) * 2), still = PLAN.IMAGE.test(a.file);
+      P = PLAN.plan({ title: a.file, size: f.w ? [even(f.w), even(f.h)] : [1280, 720], tracks: [{ id: 'p', kind: 'picture', clips: [Object.assign({ file: a.file, from: 0, fit: 'whole' }, still ? { to: 1 } : {})] }] }, { [a.file]: f }, {});
+      if (P.errors.length) throw new Error(P.errors[0]);
+    } else P = (await right(S, item)).P;
+    if (!P.length) throw Object.assign(new Error('Nothing is in it yet.'), { code: 64 });
+    let times = a.times && a.times.length ? a.times : null;
+    const from = Math.min(a.from || 0, P.length), to = Math.min(a.to || P.length, P.length);
+    if (!times) {
+      let step = a.every;
+      if (!step && !a.file) times = [...new Set(P.tracks.filter((T) => T.kind === 'picture').flatMap((T) => T.clips.map((k) => Math.round((k.at + (k.end - k.at) / 2) * 10) / 10)))].filter((t) => t >= from && t <= to).sort((x, y) => x - y); // the middle of each clip
+      if (!times || !times.length || times.length > 24) { step = step || (to - from) / 12; times = []; for (let t = from + (a.every ? 0 : step / 2); t < to; t += step) times.push(t); }
+    }
+    const MOST = 48;
+    const more = times.length - MOST;
+    times = times.slice(0, MOST);
+    const f = shot();
+    await work({ do: 'look', P, times, media: mediaAt(ws, item), o: { width: a.width } }, f);
+    return { file: f, times, more: Math.max(0, more), length: P.length };
+  }
+
+  const making = new Map(); // ws|item → { p, signal, file }
+  async function make(ws, item, out, a) {
+    a = a || {};
+    const S = o.bundle(ws).videos, key = `${ws}|${item}`;
+    if (making.has(key)) throw new Error('It’s being exported already.');
+    const m = { p: 0, signal: {}, file: out };
+    making.set(key, m);
+    const tell = () => o.send({ item, ws, what: 'export', p: m.p });
+    tell();
+    try {
+      const x = await right(S, item);
+      if (!x.P.length) throw Object.assign(new Error('Nothing is in it yet.'), { code: 64 });
+      const r = await work({ do: 'make', P: x.P, said: x.said, media: mediaAt(ws, item), o: { height: a.height, fps: a.fps, codec: a.codec } }, out, (p) => { m.p = p; tell(); }, m.signal);
+      return Object.assign(r, { file: out, length: x.P.length, bytes: fs.statSync(out).size });
+    } finally { making.delete(key); o.send({ item, ws, what: 'export', p: null }); }
+  }
+  const stop = (ws, item) => { const m = making.get(`${ws}|${item}`); if (m && m.signal.stop) m.signal.stop(); return !!m; };
+
+  // What's said in one of its files, written to words/. Asked for again while it's at it: the same run.
+  const hearing = new Map();
+  function hear(ws, item, name, a) {
+    const S = o.bundle(ws).videos, p = S.media(item, name), key = `${p}|${(a && a.language) || ''}`;
+    if (!p) return Promise.reject(Object.assign(new Error(`${name} isn’t in its media folder.`), { code: 64 }));
+    if (hearing.has(key)) return hearing.get(key);
+    const run = (async () => {
+      const env = await o.env();
+      fs.mkdirSync(MODELS, { recursive: true });
+      const text = await new Promise((res, rej) => {
+        const c = spawn('uv', ['run', '--no-project', '--quiet', '--python', '3.12', ...HEAR.flatMap((x) => ['--with', x]), path.join(__dirname, 'hear.py'), p, MODELS, (a && a.language) || ''], { env, cwd: MODELS, stdio: ['ignore', 'pipe', 'pipe'] });
+        let line = '', last = '', err = '';
+        c.stdout.setEncoding('utf8');
+        c.stdout.on('data', (d) => {
+          const l = (line + d).split('\n');
+          line = l.pop();
+          for (const s of l) { const at = /^at ([\d.]+) ([\d.]+)$/.exec(s); if (at) o.send({ item, ws, what: 'hearing', file: name, p: Number(at[1]) / (Number(at[2]) || 1) }); else if (s.startsWith('{')) last = s; }
+        });
+        c.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
+        c.on('error', (e) => rej(e.code === 'ENOENT' ? Object.assign(new Error('It needs uv: pyl tools install uv, then run this again.'), { code: 3 }) : e));
+        c.on('close', (code) => (last ? res(last) : rej(new Error(`Writing down what’s said in ${name} didn’t work (${code}): ${err.trim().split('\n').slice(-3).join(' ')}`))));
+      });
+      const d = JSON.parse(text);
+      S.saveWords(item, name, d);
+      return d;
+    })().finally(() => { hearing.delete(key); o.send({ item, ws, what: 'hearing', file: name, p: null }); });
+    hearing.set(key, run);
+    return run;
+  }
+
+  // What the page shows: the video worked out, what's said, its versions.
+  async function view(ws, item) {
+    const S = o.bundle(ws).videos;
+    if (!S.exists(item)) return null;
+    const x = await S.get(item), s = S.summary(item);
+    return Object.assign(s, { ws, P: x.P, wrong: x.wrong, said: x.said, media: mediaAt(ws, item), dir: S.full(item), versions: S.log(item).slice().reverse().slice(0, 50), exporting: (making.get(`${ws}|${item}`) || { p: null }).p });
+  }
+  // A small picture of it for its card in the list, made again when it changes.
+  const covers = new Map();
+  function cover(ws, item) {
+    const S = o.bundle(ws).videos, dir = S.full(item), f = path.join(dir, 'history', 'cover.jpg');
+    let now = '', was = '';
+    try { now = KEEP.readText(path.join(dir, 'history', 'now.json')); } catch (e) { return Promise.resolve(''); }
+    const sum = crypto.createHash('sha1').update(now).digest('hex').slice(0, 16);
+    try { was = fs.readFileSync(f + '.of', 'utf8'); } catch (e) { /* none yet */ }
+    const give = () => 'data:image/jpeg;base64,' + fs.readFileSync(f).toString('base64');
+    if (was === sum && fs.existsSync(f)) return Promise.resolve(give());
+    const k = `${dir}|${sum}`;
+    if (!covers.has(k)) covers.set(k, (async () => {
+      const { P } = await S.get(item);
+      if (!P || !P.length) return '';
+      await work({ do: 'look', P, times: [Math.min(P.length * 0.2, 3)], media: mediaAt(ws, item), o: { width: P.size[1] > P.size[0] ? 360 : 640, bare: true } }, f);
+      fs.writeFileSync(f + '.of', sum);
+      return give();
+    })().catch((e) => { console.error('A video’s cover:', e.message); return ''; }).finally(() => covers.delete(k)));
+    return covers.get(k);
+  }
+  return { respond, look, make, stop, hear, view, cover, making };
+}
+
+module.exports = { setUp };
