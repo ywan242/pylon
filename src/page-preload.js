@@ -207,6 +207,11 @@ if (location.protocol !== 'app:' && location.protocol !== 'browser:') {
     return (el.getAttribute('aria-label') || '').slice(0, 80);
   };
   const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  // Boxes that were for a password once: “show password” makes one an ordinary text box. Seen before the page's own
+  // scripts hear of the press or the key.
+  const secret = new WeakSet();
+  const seen = () => { for (const el of document.querySelectorAll('input[type=password]')) secret.add(el); };
+  for (const k of ['pointerdown', 'click', 'keydown', 'focusin', 'input', 'change']) addEventListener(k, seen, true);
   function fieldsIn(root) {
     const out = [];
     for (const el of (root || document).querySelectorAll('input, select')) {
@@ -214,7 +219,7 @@ if (location.protocol !== 'app:' && location.protocol !== 'browser:') {
       if (['hidden', 'submit', 'button', 'reset', 'checkbox', 'radio', 'file', 'image', 'search', 'range', 'color'].includes(type)) continue;
       const value = el.tagName === 'SELECT' ? ((el.selectedOptions[0] || {}).text || '') : el.value;
       if (!value || !shown(el)) continue;
-      out.push({ tag: el.tagName.toLowerCase(), type, name: el.name || '', id: el.id || '', ac: el.getAttribute('autocomplete') || '', label: label(el), placeholder: el.placeholder || '', value: String(value).slice(0, 500) });
+      out.push({ tag: el.tagName.toLowerCase(), type, name: el.name || '', id: el.id || '', ac: el.getAttribute('autocomplete') || '', label: label(el), placeholder: el.placeholder || '', pw: type === 'password' || secret.has(el), value: String(value).slice(0, 500) });
     }
     return out;
   }

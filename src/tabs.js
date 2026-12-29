@@ -491,7 +491,7 @@ class Tab {
       const r = p.request || {}, kept = this.private;
       const prev = this.reqs.get(p.requestId);
       this.reqs.set(p.requestId, Object.assign(prev || {}, {
-        id: p.requestId, method: r.method, url: kept ? String(r.url).split(/[?#]/)[0] : r.url, kept, type: p.type || '', time: Date.now(),
+        id: p.requestId, method: r.method, from: prev && !kept ? prev.from || prev.url : '', how: prev ? prev.how || prev.method : '', url: kept ? String(r.url).split(/[?#]/)[0] : r.url, kept, type: p.type || '', time: Date.now(),
         post: r.postData && !kept ? r.postData.slice(0, 20000) : '', status: 0, mime: '', size: 0, done: false, failed: '',
         headers: r.headers || {}, // the ones the page set (pyl web fetch --like copies them; cookies are the browser's)
       }));

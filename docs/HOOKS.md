@@ -53,7 +53,26 @@ an item may name its own `event`. Each item not seen before is an event; the fir
 remembers what's there. `PYL_SINCE` is the time of the last good look.
 
 `pyl watch <conn> <function> [--every 5m] [--event mail.received]`, `pyl watch <conn> off|on|run`.
-Kept on the connection (`watch: { fn, every, event, on, by, seen, lately, last }`; src/watch.js).
+Kept on the connection (`watch: { fn, every, event, on, by, task, seen, lately, last, out }`; src/watch.js).
+
+**Signed out, or its key refused, while nobody is there** (src/watch-wait.js): the user is told once and waited for, for as
+long as it takes. The wait is the agent's whose watch it is (the one that set it up, else the first with a hook on it): the
+usual card, on its page, in Needs you and on the phone, and one message that says there's nothing to do. With no agent it's on
+the connection. Nothing comes forward on screen. No look is made meanwhile; once they're in, one is at once, and `seen` keeps
+anything from coming twice. A restart brings back the card, not the message (`watch.out`). "Stop waiting": not asked again,
+but the looks go on and find out when it works.
+
+- Words on the connection's page (any, however old: src/words.js) are never lost to a watch: the sign-in comes on a page beside
+  it (`pageBeside`, src/main.js), behind what's on screen, and takes no keys. In: that page is the connection's from then on, and the
+  one with the words is the user's. Stopped: it closes.
+- In by another way (another tab of the site, another connection to it with the same cookies): the wait looks out of sight
+  (`insideOf`: src/really-in.js, in doubt "not yet") as the state turns ok, else every 5 minutes, and the watch goes on. A look
+  whose page still stands on a sign-in no longer needed goes to the connection's own page first.
+- A look that went through sets the connection's state right. Removed, the connection takes its card with it. An agent the user
+  turned the connection off for isn't asked: the next with a hook on it is, or the connection shows it.
+
+No page of the site asks for a sign-in: the agent is told, and there's no card.
+Back as another account: what's there then counts as seen, and the agent is told.
 
 ## Where it shows
 

@@ -5,6 +5,7 @@
 // what is there now as JSON, a list of items each with an "id"; every item not seen before is an
 // event (watch.event, or the item's own "event") that any agent's hook on it gets.
 // The watch is kept on the connection ({ watch: { fn, every, event, on, seen, lately, last } }).
+// Signed out, or its key refused, while it looks: src/watch-wait.js.
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
@@ -41,7 +42,7 @@ function itemsOf(data) {
 }
 
 // o: conns, run(conn) → { key, env, end } (pylon.tileRun), fnFile(conn, fn) → its file or '',
-// emit(conn, event, data), changed(conn)
+// emit(conn, event, data), changed(conn), waits() (watch-wait.js)
 function makeWatches(o) {
   const running = new Set();
   // Runs it once. first: what's there now is only remembered (it isn't new to anyone).
@@ -50,7 +51,7 @@ function makeWatches(o) {
     if (!w || running.has(c.id)) return null;
     running.add(c.id);
     const started = Date.now();
-    let found = [], error = '';
+    let found = [], error = '', used = {};
     try {
       const f = o.fnFile(c, w.fn);
       if (!f) throw new Error(`Its function “${w.fn}” isn't there any more.`);
@@ -64,7 +65,9 @@ function makeWatches(o) {
       try {
         const out = await new Promise((res) => execFile(...BELT.wrap(bin, [f], o.box(c)), { cwd: path.dirname(f), env, timeout: RUN_MS, maxBuffer: MAX_OUT, killSignal: 'SIGKILL' },
           (e, stdout, stderr) => res({ e, stdout: String(stdout || ''), stderr: String(stderr || '') })));
-        const used = r.end() || {};
+        used = r.end() || {};
+        // (Whatever it printed: what it was refused isn't “nothing new”.)
+        if (used.out) throw new Error(errorOf(out.stderr) || `${c.name} needs the user to sign in.`);
         if (out.e) throw new Error(out.e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'It printed over 2 MB.' : out.e.killed ? `It ran over ${RUN_MS / 1000} s and was stopped.` : errorOf(out.stderr) || out.e.message);
         if (used.denied) throw new Error(`A watch only reads: ${used.denied} was refused.`);
         found = itemsOf(parseOut(out.stdout));
@@ -85,6 +88,9 @@ function makeWatches(o) {
     // What's new is nobody's doing, even when an agent asked for the look (pyl watch <conn> run).
     for (const e of events) o.emit(c, e.event, Object.assign({}, e.data, { id: String(e.data.id), task: '', trigger: '' }));
     o.changed(c);
+    const refused = error && (used.out || used.maybe);
+    if (refused) o.waits().refused(c.id, used.out || 'signin', !used.out);
+    else if (!error) o.waits().worked(c.id, used.calls > 0 && !used.failed);
     return { found: found.length, fresh: first ? 0 : fresh.length, first, error };
   }
   let timer = null;
@@ -92,7 +98,7 @@ function makeWatches(o) {
     const now = Date.now();
     for (const c of o.conns.list()) {
       const w = c.watch;
-      if (!w || !w.on || running.has(c.id)) continue;
+      if (!w || running.has(c.id) || o.waits().waiting(c) || !w.on) continue;
       if (now - ((w.last && w.last.at) || 0) >= w.every * 60000) run(c, 'time').catch((e) => console.error('Watch:', e.message));
     }
   }

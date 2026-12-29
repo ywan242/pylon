@@ -1190,7 +1190,8 @@ function drawTask() {
     : t.from ? msgHtml({ text: t.prompt, at: t.created, files: t.attached }, t.from, 'first')
     : byHtml(t.there ? { id: 'o', name: t.there.from, n: 0 } : null, youFiles(t.attached) + `<div class="you">${esc(t.prompt)}</div>`);
   h += steps;
-  const w = t.status === 'needs' && t.waiting === 'sign-in' ? t.waitingOn : null;
+  // (Its sign-in's card may stay while it's at rest: a watch's.)
+  const w = (t.status === 'needs' ? t.waiting === 'sign-in' : t.signin) ? t.waitingOn : null;
   const signPage = w && pages.find((p) => p.conn === w.id);
   if (t.status === 'needs' && t.waiting === 'sign-in') {
     // The sign-in itself is the card in the dock; here, only while there's no card.

@@ -4,6 +4,9 @@
 // so, stops for the user when a sign-in needs a person, and never hands a secret to the agent.
 const { watchSecrets, asksCode } = require('./phone-page');
 const SIGNING = require('./signing');
+const { makeEnded, SAYS, ASKS_WHO } = require('./ended');
+const { sameName, nameIn } = require('./signed-as');
+const { hasWords } = require('./words');
 const { execFile } = require('child_process');
 const GUIDE = require('./page-guide');
 const fs = require('fs');
@@ -1040,6 +1043,16 @@ function makePylon(o) {
     if (off) return { out: `The user turned ${c.name} off for ${o.access.of(me).name || 'this task'}. If the job can't be done without it, ask them: pyl access on "${c.name}".`, code: 2 };
     return { out: `${c.name} isn't in the workspace “${wsName(ws)}”, so it can't be used here yet. If the task is about it, add this workspace to “workspaces” in ${conns.infoPath(c.id)}. pyl list shows the ones here.`, code: 2 };
   }
+  // Asked again after every wait (a sign-in, a key, a yes, its turn), right before anything goes on: the user may have turned
+  // the connection off for this agent meanwhile, taken it out of the workspace, or removed it. Then it ends there (gone: what
+  // it's told; end: what became of the thing it asked for). ctx.loose: a tile's or an app's run, which works across workspaces.
+  function stillHas(c, ctx, what, who, end) {
+    const now = conns.get(c.id), me = ctx && ctx.task && conns.task(ctx.task);
+    const off = me && o.access && o.access.said(me, 'conns', c.id) === false;
+    if (now && !off && (!me || ctx.loose || usable(now, ctx))) return;
+    const no = now ? notHere(now, ctx, what, who).out : `The user removed ${c.name} from Pylon, so it can't be used any more.`;
+    throw Object.assign(new Error(`${no} ${end || `“${String(what).slice(0, 200)}” wasn't done.`}`), { gone: true, code: 2 });
+  }
   // A task's folder is in its workspace's: ~/Pylon/<workspace>/Tasks/<id>.
   // A task's folder: ~/Pylon/<Workspace>/Tasks/<id>; an agent's: ~/Pylon/<Workspace>/Agents/<its name>.
   const taskDir = (id) => {
@@ -1181,6 +1194,7 @@ function makePylon(o) {
     if (ctx.onWait) ctx.onWait('approval');
     const ok = said(ctx, await approveWhy(Object.assign({ kind: cls, who, host: '', ms: waitMs(), task: ctx.task, conn: conn.id }, card)));
     if (ctx.onResume) ctx.onResume();
+    if (ok && ['web', 'api', 'ssh'].includes(conn.kind)) stillHas(conn, ctx, card.ask, who, 'What the user was asked about wasn\'t done.');
     return ok;
   }
   // Deleting a note or a design (it goes to the trash): one this conversation made, and nobody else
@@ -1215,13 +1229,84 @@ function makePylon(o) {
     if (tab.wc.isLoadingMainFrame()) return true; // the next page hasn't answered yet: nothing to ask it
     if (conn && (Date.now() - (freshSignIn.get(conn.id) || 0) < 10 * 60 * 1000)) return true;
     try {
-      return !(await Promise.race([tab.evalIsolated(ASKS_PASSWORD, 'pylon-signin'), sleep(10000).then(() => false)])); // (a page busy with its own work: can't tell)
+      return !(await Promise.race([tab.evalIsolated(`${ASKS_PASSWORD} || ${SAYS}`, 'pylon-signin'), sleep(10000).then(() => false)])); // (a page busy with its own work: can't tell)
     } catch (e) { return true; }
   }
+  // Its page went to another site's (a company's own sign-in), which asks who they are.
+  const asksElsewhere = async (tab, conn) => !tab.wc.isDestroyed() && /^https?:/.test(tab.wc.getURL()) && !sameSite(tab.wc.getURL(), conn.url)
+    && !!(await Promise.race([tab.evalIsolated(ASKS_WHO, 'pylon-signin').catch(() => false), sleep(4000).then(() => false)]));
+  const ended = makeEnded({ signInUrl, sameSite: (a, b) => sameSite(a, b) });
+  // One call from the signed-in page, to see how it's answered now: only for Pylon, only one that reads.
+  // null: it didn't get through (offline, an address this page can't call), which says nothing. Sent on to another site, a call fails too, but that shows.
+  const askPage = async (conn, tab, url, headers, own) => (await Promise.race([tab.evalIsolated(`fetch(${JSON.stringify(url)}, { headers: ${JSON.stringify(own ? headers : pageHeaders(conn, tab, url))}, credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(10000) })
+    .then(async (r) => ({ status: r.status, url: r.url, type: r.headers.get('content-type') || '', text: (await r.text()).slice(0, 4000) })).catch(() => fetch(${JSON.stringify(url)}, { credentials: 'include', cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(10000) }).then((r) => (r.type === 'opaqueredirect' ? { status: 0, error: 'sent on' } : null)).catch(() => null))`, 'pyl-run').catch(() => null), sleep(22000)])) || null;
+  // A call was turned away while an agent worked: is the sign-in over? When it surely is, the page is loaded again, which
+  // brings its sign-in up, and the user is waited for as anywhere else. Only a page that asks for a sign-in gets a card,
+  // and until one does the tab stays as it is, with what's typed there. about: the page's own calls that were turned away.
+  // (only the page's own, which go on all day: a minute's rest after a look that said they're in. A call of an agent's or a script's is always looked into.)
+  // began: when the call was made. → 'in' (it isn't over), 'shut' (it seems to be, and no page of the site asks for a sign-in), 'again' (it was; they're in now) or 'no' (they aren't, or nobody is there to ask).
+  const gone = new Map(); // connection id → the look under way: several calls turned away at once are one sign-in
+  const lookedIn = new Map(); // connection id → when a look said they're in: a page may keep asking for what it never gets
+  const REST_MS = 60000;
+  const asksNow = (conn, url) => (o.asksSignIn ? o.asksSignIn(conn, url, (at) => (sameSite(at, conn.url) ? `${ASKS_PASSWORD} || ${SAYS}` : ASKS_WHO)).catch(() => null) : Promise.resolve(null));
+  async function sessionGone(conn, tab, who, ctx, began, quiet, about) {
+    if ((freshSignIn.get(conn.id) || 0) > began) return 'again'; // (in since the call was made)
+    if (signInWaits.has(conn.id)) return quiet ? 'no' : (await waitForSignIn(conn, tab, who, ctx)) ? 'again' : 'no';
+    if (about && Date.now() - (lookedIn.get(conn.id) || 0) < REST_MS && !about.some((x) => ended.before(conn.id, x.url))) return 'in';
+    const at = freshSignIn.get(conn.id) || 0;
+    const look = () => {
+      const g = (async () => {
+        ended.fromPage(conn, tab, 0); // (what its page got before)
+        const was = tab.wc.getURL(), home = conn.home || conn.url;
+        // An address with a question mark may do something each time it's opened (/add?item=1): not opened again. The home page always is.
+        const asks = (x) => /\?/.test(String(x || '').split('#')[0]);
+        const pages = [...new Set([asks(was) ? '' : was, home, asks(conn.url) ? '' : conn.url])].filter((x) => /^https?:/.test(x || '') && sameSite(x, conn.url)).map((x) => mailPlace(conn, x)).filter((x) => !mailShut(conn, x));
+        let over = await ended.look(conn, home, (url, headers, own) => askPage(conn, tab, url, headers, own));
+        if (['maybe', 'refused'].includes(over)) over = (await Promise.all(pages.slice(0, 2).map((x) => asksNow(conn, x)))).includes(true) ? 'out' : over === 'refused' ? 'shut' : 'in';
+        if (over !== 'out' || tab.wc.isDestroyed()) return { over: over === 'shut' ? 'shut' : 'in' };
+        if (quiet) return { over }; // (nobody there: the page stays as it is)
+        // (nobody asked for this now, and there are words on the page: the sign-in comes on a page of its own)
+        const own = ctx.rests && await hasWords(tab) ? o.pageBeside(conn, tab) : null, on = own ? own.tab : tab;
+        for (const to of pages) {
+          on.leaveOk = true; // what was typed there can't be sent any more
+          try { await Promise.race([on.go(to), sleep(15000)]); await on.waitLoad(15000); } finally { on.leaveOk = false; }
+          // (a page drawn by scripts finds out a moment after it loaded)
+          for (let i = 0; i < 8 && !on.wc.isDestroyed(); i++) { if (!(await signedIn(on)) || await asksElsewhere(on, conn)) return { over: 'out', was: asks(was) ? '' : was, own }; await sleep(250); }
+          if (on.wc.isDestroyed()) break;
+        }
+        if (own) own.over(false);
+        return { over: 'shut' };
+      })().finally(() => gone.delete(conn.id));
+      gone.set(conn.id, g);
+      return g;
+    };
+    const under = gone.get(conn.id);
+    let r = await (under || look());
+    // (one that began before this call was turned away may have been answered before the sign-in ended)
+    if (under && r.over === 'in' && !about) r = await (gone.get(conn.id) || look());
+    if (r.over === 'in') lookedIn.set(conn.id, Date.now());
+    if (r.over === 'in' || r.over === 'shut') return r.over;
+    if (quiet) { conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' }); lookedIn.delete(conn.id); return 'no'; }
+    // (another call turned away at the same time may have waited it out by now)
+    const ok = (freshSignIn.get(conn.id) || 0) > at || await waitForSignIn(conn, r.own ? r.own.tab : tab, who, ctx, r.was, r.own);
+    if (r.own && !signInWaits.has(conn.id)) r.own.over(ok);
+    if (ok) learned.delete(conn.id); // what its page sent along was the old session's
+    return ok ? 'again' : 'no';
+  }
+  const shutWords = (conn) => `${conn.name} refuses calls it answered before, so its sign-in has probably run out, but none of its pages asked for one. Open its sign-in page (pyl web ${conn.id} open <address>): the user is asked there.`;
   // Wait for the user to sign in, with a card on the tab; carry on by itself once they have.
   // One wait per connection: commands that arrive meanwhile (or an agent running the same command
   // again after its own time limit) join it, rather than each opening a card of its own.
   const signInWaits = new Map(); // connection id → promise of signed in or not
+  // Signed in midway as another account than before (src/signed-as.js): what an agent has from before may be the other's.
+  // After a restart: the saved sign-in it was last in with, when that's known (src/accounts.js).
+  const savedName = (conn) => { try { const i = conn.login && vault.get(conn.login), u = i && i.fields && i.fields.username; return u ? nameIn(conn.url, [{ type: 'text', ac: 'username', value: u }]) : null; } catch (e) { return null; } };
+  const signedInAs = new Map(); // connection id → the name's marks (in memory only)
+  const otherIn = new Map(); // connection id → when
+  const asOther = (conn, since) => (otherIn.get(conn.id) || 0) >= since;
+  const otherWords = (conn) => `The user signed in to ${conn.name} as another account than before.`;
+  // A command from before that, whatever it waited for (that sign-in, its turn, a yes): it was meant for the other account.
+  const otherStop = (conn, action) => ({ out: `${otherWords(conn)} “${action}” was asked for before that, and isn't done now: look whether it's still what they want.`, code: 4 });
   const signInStopped = new Map(); // connection id → when the user pressed Stop waiting
   const userStopped = (conn) => Date.now() - (signInStopped.get(conn.id) || 0) < 30 * 1000;
   // The user wrote while a command waits for their sign-in, to an agent that can't read it until the command ends:
@@ -1268,7 +1353,21 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   }
   // The site that turned Pylon away, on the page or in a window it opened (“Continue with Google”); '' when none did.
   const refusedOn = (tab) => [tab, ...tab.mgr.all().filter((x) => x.opener === tab && !x.wc.isDestroyed())].map((x) => SIGNING.refusedBy(x.wc.getURL())).find(Boolean) || '';
-  async function waitForSignIn(conn, tab, who, ctx, opened) {
+  // Are they in at the site, by what's sure (src/really-in.js)? → the address of a page they're in at, or ''.
+  const plain = (u) => (u && /^https?:/.test(u) && !signInUrl(u) ? u : '');
+  const sentBy = new Map(); // connection id → the page that sent them to sign in, until they're in
+  const insideOf = (conn, tab, x) => { const c = conns.get(conn.id) || conn, by = sentBy.get(conn.id) || ''; return o.peek ? require('./really-in').reallyIn(Object.assign({ tab, opened: by, sent: !!by, seen: tab.frontSeen || '', home: plain(c.home), front: plain(c.url), start: signInUrl(tab.wc.getURL()) ? tab.wc.getURL() : '', signInUrl, asksCode, peek: o.peek, others: (y) => { const z = o.connOfTab(y); return !!z && z.id !== conn.id; }, leads: () => {}, over: () => false }, x)).catch(() => '') : Promise.resolve(''); };
+  // Off a page it can't work from (a sign-in no longer needed, another site): to its own, or with words on it, in a page beside it.
+  async function toOwnPage(conn, tab, to) {
+    const beside = await hasWords(tab) ? o.pageBeside(conn, tab) : null, on = beside ? beside.tab : tab;
+    if (beside) beside.over(true); else await Promise.race([on.go(mailPlace(conn, to || conn.home || conn.url)), sleep(15000)]);
+    await sleep(200);
+    await on.waitLoad(15000);
+    return on;
+  }
+  const ELSEWHERE_MS = 5 * 60000; // as often as a watch looks at most
+  // own: the page beside the connection's that it's asked on (pageBeside).
+  async function waitForSignIn(conn, tab, who, ctx, opened, own) {
     const asked = opened || '';
     const start = opened && signInUrl(opened) ? opened : signInUrl(tab.wc.getURL()) ? tab.wc.getURL() : '';
     if (opened && signInUrl(opened)) opened = ''; // the sign-in page itself: not where they go once in (many show their form again), nor a sign that they are
@@ -1298,10 +1397,11 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       ask.there = () => !!w && !!w.go && (late.size > 0 || [...w.go].some((x) => x.look)); // (late: at something else, or judging)
       w = (async () => {
         conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' });
-        if (!via || !ctx.task) showTab(tab, ctx.task || ''); // (in Chrome: this page isn't the one to use. With no conversation to show the card in, it's over this page)
+        if (ctx.rests) { if (ctx.task) { tab.paneFor = ctx.task; tab.paneAt = Date.now(); } } // (nobody asked for it now: it's among that agent's pages, and nothing comes forward)
+        else if (!via || !ctx.task) showTab(tab, ctx.task || ''); // (in Chrome: this page isn't the one to use. With no conversation to show the card in, it's over this page)
         tab.setSigning(true);
         if (conn.manual && !via) tab.setManual(true); // (it refuses a browser an agent drives: nothing of Pylon's is in the page)
-        const card = signInCard({ with: via, conn, who, task: ctx.taskTitle || '', taskId: ctx.task || '', tab, want: opened || '', ask: ctx.task ? ask : null });
+        const card = signInCard({ with: via, conn, who, task: ctx.taskTitle || '', taskId: ctx.task || '', tab, want: opened || '', ask: ctx.task && !ctx.rests ? ask : null, rests: ctx.rests, still: ctx.still });
         at.card = card;
         const T = (...a) => trace('sign-in ' + conn.id, ...a);
         T('waiting', { task: ctx.task || '', url: bare(tab.wc.getURL()), opened: bare(opened || '') });
@@ -1316,12 +1416,15 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
           if (u && !seen.pages.includes(u)) seen.pages.push(u);
         };
         pointOut();
-        const until = Date.now() + waitMs();
-        let ok = false, yes = 0, unsure = 0, away = false, led = null; // away: from the page that was asked for, at a sign-in or a sign-up. led: SIGNING.at
+        const until = ctx.rests ? Infinity : Date.now() + waitMs(), asBefore = signedInAs.get(conn.id) || savedName(conn);
+        let ok = false, yes = 0, unsure = 0, elsewhere = '', lookAt = Date.now() + ELSEWHERE_MS, away = false, led = null; // away: from the page that was asked for, at a sign-in or a sign-up. led: SIGNING.at. elsewhere: the page they're in at, signed in by another way
         const sent = !!opened && !SIGNING.samePage(tab.wc.getURL(), opened);
+        if (sent && plain(opened)) sentBy.set(conn.id, opened);
         tab.took = '';
         while (Date.now() < until && !tab.wc.isDestroyed()) {
           await sleep(1200);
+          if (ctx.rests && ctx.signal.aborted && !w.go.size) { T('no longer wanted'); break; }
+          if (!conns.get(conn.id)) { T('removed'); break; }
           if (want.none() || (late.size && !w.go.size && calledOff && [...late].every(calledOff))) { T('called off'); break; }
           if (!card.open()) { signInStopped.set(conn.id, Date.now()); T('stopped', 'the card was closed (Stop waiting, or its X)'); break; } // the user closed it: stop waiting
           // Twice in a row: between two steps of a sign-in, a page can briefly look signed in.
@@ -1331,6 +1434,16 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
           if (opened && !SIGNING.samePage(tab.wc.getURL(), opened)) away = true;
           const maybe = (await signedIn(tab)) && !(await asksCode(tab, true));
           if (tab.wc.isDestroyed()) break;
+          // In by another way (another tab of the site, which the connection's state tells; else looked at now and then): the page waited on shows nothing of it.
+          const told = (conns.get(conn.id) || {}).state === 'ok' || !!w.told;
+          w.told = false;
+          if (!maybe && (told || (ctx.rests && Date.now() > lookAt))) {
+            elsewhere = await insideOf(conn, tab, { opened: plain(opened), sent, start, over: () => !card.open() || want.none() || !conns.get(conn.id) || (ctx.rests && ctx.signal.aborted) });
+            if (elsewhere) { T('in elsewhere'); ok = true; break; }
+            lookAt = Date.now() + ELSEWHERE_MS;
+            if (told && conns.get(conn.id)) conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' });
+            if (tab.wc.isDestroyed()) break;
+          }
           const step = maybe && card.onPage() ? await SIGNING.at(tab, conn.url || conn.home, opened, away, led) : '';
           yes = maybe && step !== 'step' ? yes + 1 : 0;
           unsure = maybe && step === 'step' ? unsure + 1 : 0;
@@ -1338,8 +1451,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
           // They say so: the page that was asked for tells. Sent back to signing in, they aren't.
           if (card.saidIn() && maybe) {
             T('the user says in', bare(tab.wc.getURL()));
-            const c = conns.get(conn.id) || conn, plain = (u) => (u && /^https?:/.test(u) && !signInUrl(u) ? u : '');
-            const inside = o.peek ? await require('./really-in').reallyIn({ tab, opened: plain(opened), sent, seen: tab.frontSeen || '', home: plain(c.home), front: plain(c.url), start, signInUrl, asksCode, peek: o.peek, others: (x) => { const y = o.connOfTab(x); return !!y && y.id !== conn.id; }, leads: (x) => { led = x; }, over: () => !card.open() || want.none() }).catch(() => '') : '';
+            const inside = await insideOf(conn, tab, { opened: plain(opened), sent, start, leads: (x) => { led = x; }, over: () => !card.open() || want.none() });
             if (tab.wc.isDestroyed()) break;
             if (!card.open()) continue; // (stopped meanwhile: said above)
             if (inside) { tab.took = asked; await Promise.race([tab.wc.loadURL(inside).catch(() => {}), sleep(10000)]); ok = true; break; }
@@ -1355,7 +1467,15 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         card.close(ok);
         if (!tab.wc.isDestroyed()) tab.setSigning(!ok, !ok);
         T('done', { ok, url: tab.wc.isDestroyed() ? 'closed' : bare(tab.wc.getURL()), waited: Math.round((Date.now() - started) / 1000) + ' s' });
-        if (ok) freshSignIn.set(conn.id, Date.now());
+        if (ok) {
+          const from = elsewhere ? tab.mgr.all().filter((x) => !x.wc.isDestroyed() && x.partition === tab.partition && x.signName && sameSite(x.wc.getURL(), conn.url)).sort((a, b) => b.signName.at - a.signName.at)[0] : tab;
+          const as = from && !from.wc.isDestroyed() && from.signName && from.signName.at >= started ? from.signName : null;
+          if (sameName(asBefore, as) === false) { otherIn.set(conn.id, Date.now()); learned.delete(conn.id); ended.forget(conn.id); T('another account'); }
+          if (as) signedInAs.set(conn.id, as); else signedInAs.delete(conn.id);
+          freshSignIn.set(conn.id, Date.now());
+          sentBy.delete(conn.id);
+        }
+        if (elsewhere && !tab.wc.isDestroyed()) await toOwnPage(conn, tab, elsewhere);
         if (ok && tab.manual) tab.setManual(false); // signed in by hand (Manual on its bar): back to the agent
         conns.setState(conn.id, ok ? { state: 'ok', note: 'Signed in' } : { state: 'needs', note: 'Needs you to sign in' });
         try {
@@ -1363,14 +1483,18 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         } catch (e) { /* the memo is a help, not a must */ }
         if (ok && o.signedInLate) for (const id of late) o.signedInLate(id, conn.name);
         return ok;
-      })().finally(() => signInWaits.delete(conn.id));
-      Object.assign(w, { want, late, tab, at, go: new Set() });
+      })().then((ok) => { if (own) own.over(ok); return ok; }).finally(() => signInWaits.delete(conn.id));
+      Object.assign(w, { want, late, tab, at, go: new Set(), rests: !!ctx.rests });
       signInWaits.set(conn.id, w);
     }
     let g = null;
-    const free = new Promise((r) => { g = { task: ctx.task || '', look: !!ctx.task && !ctx.noLook, free: (how) => r(how || 'aside') }; w.go.add(g); });
+    const free = new Promise((r) => { g = { task: ctx.rests ? '' : ctx.task || '', look: !!ctx.task && !ctx.noLook, free: (how) => r(how || 'aside') }; w.go.add(g); });
     if (w.at.page && g.look) { w.go.delete(g); w.late.add(g.task); g.free('look'); }
-    const ok = await Promise.race([w, free]);
+    // A watch's wait goes on for as long as it takes; a command that joined it has its own time. (And the other way round.)
+    let timer = null;
+    const left = ctx.rests ? new Promise((r) => ctx.signal.addEventListener('abort', () => r(false))) : w.rests ? new Promise((r) => { timer = setTimeout(() => r(false), waitMs()); }) : null;
+    const ok = await Promise.race([w, free].concat(left || []));
+    clearTimeout(timer);
     w.go.delete(g);
     if (ok === 'aside' || ok === 'look') {
       if (ok === 'look') { lookNow.set(key, { page: w.at.page, at: Date.now() }); w.at.page = null; } else asideNow.set(key, Date.now());
@@ -1379,6 +1503,39 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     if (ctx.onResume) ctx.onResume(ok);
     return ok;
+  }
+
+  // A watch found the user signed out, or its key refused (src/watch-wait.js): asked and waited for with nobody's command
+  // waiting. On its agent's card; with no agent, on the connection. w: { task, title, signal, still (told before), asked() }.
+  async function waitForWatch(conn, kind, w) {
+    const ctx = { task: w.task, taskTitle: w.title, who: 'Watch', rests: true, noLook: true, still: w.still, signal: w.signal, onWait: w.asked };
+    const began = Date.now();
+    if (kind !== 'signin' && !w.task) { w.asked(); return 'stop'; } // (its page says so, and has the way in: once that works, the watch looks again)
+    if (kind === 'key') {
+      const r = keyWait({ conn, who: 'Watch', task: w.title, taskId: w.task, refused: true, rests: true, signal: w.signal });
+      w.asked();
+      return { saved: 'in', none: '' }[await r] ?? 'stop';
+    }
+    if (kind === 'server') {
+      const card = openTerminal(conn, { who: 'Watch', task: w.title, taskId: w.task, rests: true, still: w.still });
+      w.asked();
+      let ok = false;
+      while (!ok && card.open() && !w.signal.aborted) { await sleep(3000); ok = await sessionOpen(conn); }
+      const stopped = !ok && !card.open();
+      card.close(ok);
+      if (ok) conns.setState(conn.id, { state: 'ok', note: 'Session open' });
+      return ok ? 'in' : stopped ? 'stop' : '';
+    }
+    let tab = await ensureWebTab(conn), g;
+    if (tab.wc.isLoading()) await tab.waitLoad(10000);
+    if (!sameSite(tab.wc.getURL(), conn.url) && !signInWaits.has(conn.id)) tab = await toOwnPage(conn, tab);
+    const home = conn.home || conn.url;
+    // (Its home page is what sent them there, when it asks for a sign-in: it tells once they're in.)
+    if (signInWaits.has(conn.id) || !(await signedIn(tab, conn))) g = await waitForSignIn(conn, tab, ctx.who, ctx, !signInWaits.has(conn.id) && await asksNow(conn, home) ? home : '') ? 'again' : 'no';
+    else if (w.busy(tab)) return ''; // its page has to be loaded again, and the user is at it: the next look asks
+    else g = await sessionGone(conn, tab, ctx.who, ctx, Date.now(), false);
+    if (g === 'again' && asOther(conn, began)) return 'other';
+    return { in: 'fine', shut: 'shut', again: 'in' }[g] || (userStopped(conn) ? 'stop' : '');
   }
 
   // A connection just added: its sign-in page is there for the user at once, while the agent that sets it up is still
@@ -1499,6 +1656,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   const SKIP_HEADER = /^(cookie|host|content-length|connection|origin|referer|user-agent|accept-encoding|sec-|:)/i;
   // Text to read, or a file (a PDF, a picture) whose bytes must stay as they are.
   const isText = (type, buf) => /json|text|xml|javascript|html|csv|urlencoded|graphql/i.test(type || '') || (!/^(image|audio|video|font)\/|pdf|zip|office/i.test(type || '') && !buf.subarray(0, 4000).includes(0) && Buffer.from(buf.toString('utf8'), 'utf8').equals(buf));
+  // What became of a call that met the end of a sign-in, when it isn't made again.
+  const notAgain = (verdict, method, url) => (verdict === 'maybe' && !/^(GET|HEAD|OPTIONS)$/.test(method) ? `Whether ${method} ${url} was done before that isn't known; it wasn't made again.` : `${method} ${url} was refused before that, and wasn't made again.`);
   async function pageApi(conn, action, argv, who, ctx) {
     const tab = await ensureWebTab(conn);
     if (!(await allowed(conn, 'read', who, { ask: `Read ${conn.name}?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx))) return { out: `The user said no to reading ${conn.name}.`, code: 2 };
@@ -1551,14 +1710,37 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (body === undefined && base && base.post && !positional[0]) body = base.post;
     const cls = /^(GET|HEAD|OPTIONS)$/.test(method) ? 'read' : method === 'DELETE' ? 'danger' : 'change';
     if (cls !== 'read' && !(await allowed(conn, cls, who, { ask: `Send to ${conn.name}?`, what: `${method} ${url}${body ? '\n' + clip(String(body), 300) : ''}`, mono: true, yes: 'Send', no: 'Don’t send' }, ctx))) return { out: `The user said no to: ${method} ${url}`, code: 2 };
-    const code = `fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(method)}, headers: ${JSON.stringify(headers)}, credentials: 'include', signal: AbortSignal.timeout(120000)${body !== undefined && !/^(GET|HEAD)$/.test(method) ? `, body: ${JSON.stringify(String(body))}` : ''} }).then(async (r) => {
+    if (asOther(conn, ctx.givenAt)) return otherStop(conn, action);
+    const call = (heads) => `fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(method)}, headers: ${JSON.stringify(heads)}, credentials: 'include', signal: AbortSignal.timeout(120000)${body !== undefined && !/^(GET|HEAD)$/.test(method) ? `, body: ${JSON.stringify(String(body))}` : ''} }).then(async (r) => {
       const u = new Uint8Array(await r.arrayBuffer());
       let s = '';
       for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
-      return { status: r.status, type: r.headers.get('content-type') || '', b64: btoa(s) };
+      return { status: r.status, url: r.url, type: r.headers.get('content-type') || '', b64: btoa(s) };
     }).catch((e) => ({ status: 0, error: e && e.name === 'TimeoutError' ? 'no answer in 2 minutes' : String(e && e.message || e) }))`;
+    const began = Date.now();
     let r;
-    try { r = await tab.evalIsolated(code, 'pyl-fetch'); } catch (e) { return { out: `The page couldn't make the call: ${e.message}`, code: 1 }; }
+    try { r = await tab.evalIsolated(call(headers), 'pyl-fetch'); } catch (e) { return { out: `The page couldn't make the call: ${e.message}`, code: 1 }; }
+    // Turned away for want of a sign-in: the user signs in, and it's made again. One that may have been done isn't.
+    const verdict = r && sameSite(url, conn.url) ? ended.judge(url, Object.assign({}, r, { text: Buffer.from((r.b64 || '').slice(0, 8000), 'base64').toString('utf8') }), method) : '';
+    let again = '';
+    if (!verdict && r && method === 'GET' && r.status === 200 && /json/.test(r.type)) ended.worked(conn.id, url, headers);
+    if (verdict && !ended.known(conn.id, { method, url })) {
+      const g = await sessionGone(conn, tab, who, ctx, began, false);
+      stillHas(conn, ctx, `${method} ${url}`, who, notAgain(verdict, method, url));
+      if (g === 'no') return { out: notSignedIn(conn, ctx), code: 3 };
+      if (g === 'shut') return { out: shutWords(conn), code: 3 };
+      if (g === 'in') { if (verdict === 'out') ended.alone(conn.id, { method, url }); } else if (verdict === 'maybe' && cls !== 'read') return { out: `${conn.name} asked for a sign-in, and the user has signed in now${asOther(conn, ctx.givenAt) ? ', as another account than before' : ''}. Whether ${method} ${url} was done before that isn't known: look, and make the call again only if it wasn't.`, code: 4 };
+      else if (asOther(conn, ctx.givenAt)) return { out: `${otherWords(conn)} ${method} ${url} was refused before that, and isn't made again: look whether it's still what they want.`, code: 4 };
+      else {
+        again = `(The user signed in to ${conn.name} again in between.)\n`;
+        // (its headers were the old session's: a token there is taken from the page as it is now)
+        const now = await ensureWebTab(conn), fresh = Object.assign({}, headers);
+        stillHas(conn, ctx, `${method} ${url}`, who, notAgain(verdict, method, url));
+        if (mailShut(conn, url)) return { out: mailNo(conn, url), code: 2 }; // (whose mail it is may be another's now)
+        for (const [k, v] of Object.entries(pageHeaders(conn, now, url))) for (const h of Object.keys(fresh)) if (h.toLowerCase() === k) fresh[h] = v;
+        try { r = await now.evalIsolated(call(fresh), 'pyl-fetch'); } catch (e) { return { out: `The page couldn't make the call: ${e.message}`, code: 1 }; }
+      }
+    }
     if (!r || r.error) return { out: `${method} ${url} failed in the page: ${(r && r.error) || 'no answer'}${r && /2 minutes/.test(r.error) ? '' : ` (a page on another site can't call this one: open a page of ${conn.name} first)`}.`, code: 1 };
     // The values Pylon added are never echoed back.
     let buf = Buffer.from(r.b64 || '', 'base64');
@@ -1570,7 +1752,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (hid) buf = Buffer.from(text);
     }
     const out = valueOf(argv, '--out');
-    const head = `HTTP ${r.status} · ${plain ? `${text.length} chars` : `${buf.length} bytes`}${r.type ? ' · ' + r.type.split(';')[0] : ''}`;
+    const head = `${again}HTTP ${r.status} · ${plain ? `${text.length} chars` : `${buf.length} bytes`}${r.type ? ' · ' + r.type.split(';')[0] : ''}`;
     if (!plain && !out) return { out: `${head}\n\nNot text, so not shown. Save it with --out <file>.`, code: r.status >= 200 && r.status < 400 ? 0 : 1 };
     if (out) { const p = outPath(out, ctx); fs.writeFileSync(p, buf); return { out: `${head}\nSaved to ${p}`, code: r.status >= 200 && r.status < 400 ? 0 : 1, file: p }; }
     let s = text;
@@ -1635,7 +1817,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const say = String(argv[0] || '').trim();
     if (argv.length !== 1 || !say || /^(ref_\d+|--\S*)$/.test(say)) throw new Error(`pyl web ${conn.id} guide "<what to do>"\nOne box over the page says it, in your words: nothing on the page is marked, so name the button or box as the page does.`);
     // A site whose sign-ins are manual: nothing drawn on its sign-in page; the user drives it.
-    if (conn.manual) { const t = await ensureWebTab(conn); if (!(await signedIn(t, conn))) { const ok = await waitForSignIn(conn, t, who, ctx); return ok ? { out: `${conn.name} needed a sign-in, and the user has signed in now. Read the page again.`, code: 4 } : { out: notSignedIn(conn, ctx), code: 3 }; } }
+    if (conn.manual) { const t = await ensureWebTab(conn); if (!(await signedIn(t, conn))) { const ok = await waitForSignIn(conn, t, who, ctx); stillHas(conn, ctx, 'guide', who); return ok ? { out: `${conn.name} needed a sign-in, and the user has signed in now. Read the page again.`, code: 4 } : { out: notSignedIn(conn, ctx), code: 3 }; } }
     const tab = await ensureWebTab(conn);
     watchSecrets(tab);
     // One box on a page at a time: another agent's there first, this one's comes after it.
@@ -1683,13 +1865,17 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // While a sign-in is waited for: with the others, not in line behind one of them (the agent asked about a page
   // would wait there with its answer). Its turn at the tab comes after.
   async function webAfterSignIn(conn, argv, who, ctx) {
-    if (!(await waitForSignIn(conn, await ensureWebTab(conn), who, ctx))) return { out: notSignedIn(conn, ctx), code: 3 };
+    const ok = await waitForSignIn(conn, await ensureWebTab(conn), who, ctx);
+    stillHas(conn, ctx, argv[0] || 'open', who);
+    if (!ok) return { out: notSignedIn(conn, ctx), code: 3 };
+    if (asOther(conn, ctx.givenAt)) return otherStop(conn, argv[0] || 'open');
     const first = argv[0] === 'do' ? stepWords(argv[1] || '')[0] : argv[0] || 'open';
     if (!['open', 'read', 'text', 'find', 'screenshot', 'shot', 'wait'].includes(first)) return { out: `${conn.name} asked for a sign-in, and the user has signed in now. The page changed: read it again, then repeat “${argv[0]}”.`, code: 4 };
     ctx.justIn = conn.id; // (the sign-in page itself isn't opened again: webNow)
     return web(conn, argv, who, ctx);
   }
   function web(conn, argv, who, ctx) {
+    ctx.givenAt = Date.now(); // (when it was given: its turn may come after another account's sign-in)
     if (signInWaits.has(conn.id) && !['manual', 'signed-in'].includes(argv[0])) return webAfterSignIn(conn, argv, who, ctx); // (also wait and guide: the page is the user's)
     if (['guide', 'wait', 'manual', 'pay', 'dialog', 'signed-in'].includes(argv[0])) return webNow(conn, argv, who, ctx);
     if (onCard.get(conn.id) && ['read', 'text', 'find', 'screenshot', 'shot', 'requests', 'request'].includes(argv[0])) return webNow(conn, argv, who, ctx);
@@ -1728,7 +1914,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     while (n < max) {
       if (Date.now() - started > 15 * 60000) { end = 'it ran 15 minutes, the most one command does'; break; }
       let r;
-      try { r = await webNow(conn, [...one, '--quiet'], who, ctx); } catch (e) { r = { out: e.message, code: 1 }; }
+      try { r = await webNow(conn, [...one, '--quiet'], who, ctx); } catch (e) { r = { out: e.message, code: e.gone ? 2 : 1 }; }
       if (r.code) { if (n && /Nothing on the page matches|no longer on the page/.test(r.out)) { end = 'gone'; break; } return n ? { out: `Clicked “${target}” ${n} time${n === 1 ? '' : 's'}, then: ${r.out}`, code: r.code } : r; }
       n++;
       if (n >= max) break;
@@ -1812,6 +1998,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // The user is driving it: first they hand it back, and nothing of what they did there is told.
     if (tab0.manual) {
       if (!(await waitManual(conn, tab0, who, ctx))) return { out: `The user is still driving ${conn.name}'s tab (manual mode) and hasn't handed it back. Ask them in your answer, then try again.`, code: 3 };
+      stillHas(conn, ctx, 'do', who);
       if (list[0][0] !== 'open') return { out: `Nothing was done: the user drove ${conn.name}'s tab and handed it back. The page has changed: read it again, then give the steps.`, code: 4 };
     }
     const refs = new Map(); // each ref named, and the page it was read on (before reading it again here)
@@ -1828,7 +2015,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       // What a step needs may still be on its way: looked for again, for up to 5 s.
       ctx.carded = false;
       for (const until = Date.now() + 5000; ;) {
-        try { r = await webNow(conn, a, who, Object.assign(ctx, { steps: true })); } catch (e) { r = { out: e.message, code: 1, none: /^Nothing on the page matches/.test(e.message) }; } finally { ctx.steps = false; }
+        try { r = await webNow(conn, a, who, Object.assign(ctx, { steps: true })); } catch (e) { r = { out: e.message, code: e.gone ? 2 : 1, gone: e.gone, none: /^Nothing on the page matches/.test(e.message) }; } finally { ctx.steps = false; }
         // The page changed right before: nothing was done, so what's named by its words is looked for on the new one.
         if (r.code && /so nothing was/.test(r.out) && !/^ref_\d+$/.test(a[1] || '')) r.none = true;
         if (!r.none || ctx.carded || Date.now() > until) break;
@@ -1837,6 +2024,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       said.push(at + String(r.out || '').trim());
       code = r.code || 0;
       if (code && i + 1 < list.length) said.push(`Stopped there: ${list.length - i - 1 === 1 ? 'the step after it wasn’t' : `the ${list.length - i - 1} steps after it weren’t`} done.`);
+      if (r.gone) return { out: said.join('\n'), code }; // (nor is the page told any more)
     }
     tab = await ensureWebTab(conn);
     const last = list[list.length - 1][0], open = tab.dialog && !tab.dialog.done;
@@ -1845,6 +2033,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   }
   async function webNow(conn, argv, who, ctx) {
     const action = argv[0] === 'shot' ? 'screenshot' : argv[0] || 'open'; // shot: what apps, designs and notes call it
+    stillHas(conn, ctx, argv.join(' ') || 'open', who); // (it may have waited for its turn)
+    if (asOther(conn, ctx.givenAt)) return otherStop(conn, action);
     if (action === 'do') return doSteps(conn, argv.slice(1), who, ctx);
     const justIn = !!ctx && ctx.justIn === conn.id;
     if (justIn) ctx.justIn = ''; // for the step that waited only
@@ -1858,22 +2048,29 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (said && said.page) { w.at.page = null; lookNow.set(key, { page: said.page, at: Date.now() }); return { out: `${told ? 'The user has gone on to another page since, so nothing was closed.\n' : ''}${lookTold(conn, said.page)}`, code: 3 }; }
       if (!said) return { out: `There's no Chrome window to judge: the user signs in on the page in Pylon, which sees for itself when they're in. Run your command again; it waits for them.`, code: 2 };
       w.at.page = null;
-      return await waitForSignIn(conn, t, who, Object.assign({}, ctx, { saysIn: true })) ? { out: `The user is in, and their sign-in is here. Read the page (pyl web ${conn.id} read) before you go on: if it isn't what one sees signed in, say so.`, code: 0 } : { out: notSignedIn(conn, ctx), code: 3 };
+      const ok = await waitForSignIn(conn, t, who, Object.assign({}, ctx, { saysIn: true }));
+      stillHas(conn, ctx, action, who);
+      return ok ? { out: `The user is in, and their sign-in is here. Read the page (pyl web ${conn.id} read) before you go on: if it isn't what one sees signed in, say so.`, code: 0 } : { out: notSignedIn(conn, ctx), code: 3 };
     }
     if (action === 'manual') { const t = await ensureWebTab(conn);
       // Not signed in: that comes first, on the page with Pylon out of it.
-      if (!(await signedIn(t, conn))) { refusesAgents(conn); const ok = await waitForSignIn(conn, t, who, ctx); return ok ? { out: `The user signed in to ${conn.name}. Read the page again.`, code: 0 } : { out: notSignedIn(conn, ctx), code: 3 }; }
+      if (!(await signedIn(t, conn))) { refusesAgents(conn); const ok = await waitForSignIn(conn, t, who, ctx); stillHas(conn, ctx, action, who); return ok ? { out: `The user signed in to ${conn.name}. Read the page again.`, code: 0 } : { out: notSignedIn(conn, ctx), code: 3 }; }
       manualOn(conn, t, Object.assign({ who }, ctx)); return { out: manualTold(conn), code: 0 }; }
     // The user is driving it: wait until they hand it back (or are signed in), then go on.
     const mt = await ensureWebTab(conn);
     // Their sign-in was given up before they were in, and the page has been theirs since: in by now?
     if (mt.leftOff) {
       if (action === 'open' || (await signedIn(mt) && !(await asksCode(mt, true)) && await SIGNING.at(mt, conn.url || conn.home) !== 'step')) mt.setSigning(false);
-      else return await waitForSignIn(conn, mt, who, ctx) ? { out: `${conn.name} asked for a sign-in, and the user has signed in now. Read the page again.`, code: 4 } : { out: notSignedIn(conn, ctx), code: 3 };
+      else {
+        const ok = await waitForSignIn(conn, mt, who, ctx);
+        stillHas(conn, ctx, action, who);
+        return ok ? { out: `${conn.name} asked for a sign-in, and the user has signed in now. Read the page again.`, code: 4 } : { out: notSignedIn(conn, ctx), code: 3 };
+      }
     }
     if (ctx && ctx.task) mt.usedBy = { task: ctx.task, at: Date.now() }; // (the phone shows it there: main.js phoneSite)
     if (mt.manual) {
       if (!(await waitManual(conn, mt, who, ctx))) return { out: `The user is still driving ${conn.name}'s tab (manual mode) and hasn't handed it back. Ask them in your answer, then try again.`, code: 3 };
+      stillHas(conn, ctx, action, who);
       if (!['open', 'read', 'text', 'screenshot', 'wait'].includes(action)) return { out: `The user drove ${conn.name}'s tab and handed it back. The page has changed: read it again, then repeat “${action}”.`, code: 4 };
     }
     if (action === 'dialog') return dialogNow(conn, mt, argv.slice(1), who, ctx);
@@ -1908,7 +2105,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const valued = new Set([outFile, valueOf(argv, '--max-chars'), fromFile].filter((x) => x !== undefined));
     const flags = argv.filter((a) => a.startsWith('--'));
     const rest = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !(valued.has(a) && /^--(out|max-chars|file)$/.test(all[i - 1] || '')));
-    const tab = await ensureWebTab(conn);
+    let tab = await ensureWebTab(conn);
     const args = { tab_id: tab.id };
     let cls = spec.cls, detail = '', l = null;
     if (action === 'open') {
@@ -1984,6 +2181,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // (What a later yes is for: this step on this page. Not the ref: it may be another thing's by then.)
     card.exact = [tab.wc.getURL(), action, card.ask, card.what, detail, args.text || '', args.keys || '', args.value || '', args.sig ? Object.assign({}, args.sig, { at: 0 }) : '', action === 'upload' && cmdStamp ? cmdStamp() : ''];
     if (!(await cardFirst(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${action} ${detail} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${action} ${detail}`, code: 2 });
+    if (asOther(conn, ctx.givenAt)) return otherStop(conn, action);
     if (action === 'upload' && ctx.asked && sumsOf(args.files) !== sums) return { out: 'A file changed while the user was asked, so nothing was uploaded: they said yes to what it was. Upload it again, and they are asked about it as it is now.', code: 4 };
     // Where an act leads is told with it, so it needn't be read in a turn of its own (in do, once, at its end).
     const tell = !ctx.steps && ['click', 'type', 'key', 'select'].includes(action) && maySee(conn, ctx) && !flags.includes('--quiet');
@@ -2014,13 +2212,33 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (tab.wc.isDestroyed()) { const back = await ensureWebTab(conn); return { out: `${textOf(r)}\nThat closed the tab. Your pyl web ${conn.id} commands work in ${back.id} · ${back.title || '(no title)'} · ${back.url} again.`, code: r.isError ? 1 : 0 }; }
     // A page that wants a sign-in: wait for the user, then try once more.
     let waited = false;
-    const isIn = await signedIn(tab, conn);
-    if (!isIn) {
+    const wasDone = action === 'open' ? 'The page wasn\'t opened again.' : spec.cls === 'read' ? '' : `Whether “${action}” was done before that isn't known; it wasn't done again.`;
+    // (In by a tab of their own, with words left on this page: it's theirs now, and the connection's is the one beside it.)
+    const goOn = async () => { tab = await ensureWebTab(conn); args.tab_id = tab.id; return await landed() || await tools.call(spec.tool, args, { who, task: ctx.taskTitle }); };
+    const isIn = await signedIn(tab, conn) && !(sameSite(action === 'open' ? args.url : conn.url, conn.url) && await asksElsewhere(tab, conn));
+    // The page stays, and what it asks its server for is turned away.
+    if (isIn && conn.url && !tab.wc.isDestroyed()) {
+      const refused = ended.fromPage(conn, tab, tab.callsAt || 0).filter((x) => !ended.known(conn.id, x));
+      tab.callsAt = since;
+      if (refused.length) {
+        const g = await sessionGone(conn, tab, who, ctx, since, false, refused);
+        stillHas(conn, ctx, action, who, wasDone);
+        if (g === 'no') return { out: notSignedIn(conn, ctx), code: 3 };
+        if (g === 'shut') return { out: shutWords(conn), code: 3 };
+        if (g === 'in') refused.forEach((x) => ended.alone(conn.id, x));
+        else { waited = true; if (action === 'open' && asOther(conn, ctx.givenAt)) return otherStop(conn, action); if (action !== 'open') return { out: `${conn.name}'s sign-in had run out, and the user has signed in now.${asOther(conn, since) ? ' It is another account than before.' : ''}${refused.every((x) => x.sure) ? ' What the page sent was refused' : ' Whether what the page sent was done isn’t known'} (${refused.slice(0, 3).map((x) => `${x.method} ${x.url.split('?')[0]}`).join(', ')}), and what was typed on it is gone. Read the page, then ${refused.every((x) => x.sure) ? 'do it again from there' : 'look, and do it again only if it wasn’t'}.`, code: 4 }; }
+      }
+    }
+    if (waited) r = await goOn();
+    else if (!isIn) {
       waited = true;
-      if (!(await waitForSignIn(conn, tab, who, ctx, action === 'open' ? args.url : ''))) return { out: notSignedIn(conn, ctx), code: 3 };
+      const ok = await waitForSignIn(conn, tab, who, ctx, action === 'open' ? args.url : '');
+      stillHas(conn, ctx, action, who, wasDone);
+      if (!ok) return { out: notSignedIn(conn, ctx), code: 3 };
+      if (action === 'open' && asOther(conn, ctx.givenAt)) return otherStop(conn, action);
       // (Asked for the sign-in page itself: the page they landed on. Opened again, many show their form as if nobody were in.)
-      if (action === 'open') r = await landed() || await tools.call(spec.tool, args, { who, task: ctx.taskTitle });
-      else return { out: `${conn.name} asked for a sign-in, and the user has signed in now. The page changed: read it again, then repeat “${action}”.`, code: 4 };
+      if (action === 'open') r = await goOn();
+      else return { out: `${conn.name} asked for a sign-in, and the user has signed in now${asOther(conn, since) ? ', as another account than before' : ''}. The page changed: read it again${spec.cls === 'read' ? `, then repeat “${action}”` : `. Whether “${action}” was done before that isn’t known: look, and repeat it only if it wasn’t`}.`, code: 4 };
     } else conns.setState(conn.id, { state: 'ok', note: 'Signed in' });
     // It led to the user's mail (a link, a redirect), which is closed: nothing opened.
     if (mailShut(conn, tab.wc.isDestroyed() ? '' : tab.url)) return { out: mailNo(conn, tab.url), code: 2 };
@@ -2031,7 +2249,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (tell && !r.isError && !waited) out += whatChanged(seenAs, await outlineOf(tab, who, ctx), await docOf(tab) === doc, conn.id);
     const left = ((r.content || [])).left || 0;
     // Say so, or the agent takes the site for one that needs no sign-in.
-    if (waited) out = `${conn.name} asked for a sign-in; the user signed in, and Pylon keeps the session.\n` + out;
+    if (waited) out = `${conn.name} asked for a sign-in; the user signed in${asOther(conn, since) ? ', as another account than before' : ''}, and Pylon keeps the session.\n` + out;
     let file = '';
     if (outFile && (action === 'text' || action === 'read') && !r.isError) {
       const p = outPath(outFile, ctx);
@@ -2086,6 +2304,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (ctx.onWait) ctx.onWait('key');
       const x = await keyWait({ conn, who, task: ctx.taskTitle || '', taskId: ctx.task || '', refused });
       if (ctx.onResume) ctx.onResume();
+      stillHas(conn, ctx, 'a call', who, refused ? 'The call it refused wasn\'t made again.' : 'The call wasn\'t made.');
       return x;
     })();
     if (r === 'saved') return null;
@@ -2167,6 +2386,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     clientTokens.set(conn.id, { wait });
     try { return await wait; } catch (e) { if ((clientTokens.get(conn.id) || {}).wait === wait) clientTokens.delete(conn.id); throw e; }
   }
+  // Refused: dropped, unless another call has got a new one since.
+  const dropToken = (conn, secret) => { const t = clientTokens.get(conn.id); if (t && t.token && (!secret || t.token === secret.fields.token)) clientTokens.delete(conn.id); };
   // When its token was got, and how long it lasts (for its page). Never the token.
   const tokenInfo = (id) => { const t = clientTokens.get(id); return t && t.token ? { at: t.at, until: t.until } : null; };
   // The sign-in for one call to an API, added to its headers here, never shown. What it returns
@@ -2224,6 +2445,20 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if ((res.status === 303 && method !== 'HEAD') || (res.status < 303 && method === 'POST')) { method = 'GET'; body = undefined; headers = Object.fromEntries(Object.entries(headers).filter(([k]) => !/^content-/i.test(k))); }
     }
   }
+  // A key that worked is refused now: is it the key, or only this call? The last call that went through with it is made again.
+  // → true: it still works (this call isn't allowed), false: it doesn't any more, null: nothing to tell it by.
+  const keyGood = new Map(); // connection id → { sid, url, at: when it was last seen to work }
+  const wentThrough = (conn, method, url) => { if (!conn.secretId) return; keyWorked.set(conn.id, conn.secretId); if (method === 'GET') keyGood.set(conn.id, { sid: conn.secretId, url, at: Date.now() }); };
+  async function keyStillWorks(conn) {
+    const g = keyGood.get(conn.id);
+    if (!g || g.sid !== conn.secretId) return null;
+    if (g.known && Date.now() - g.known < 60000) return true; // (a script making many calls it isn't allowed)
+    let r;
+    try { r = await callApi(signedAs(conn, g.url), { method: 'GET', url: g.url, headers: {} }); } catch (e) { return e.refused ? false : null; }
+    if (r.res.ok) { g.known = Date.now(); return true; }
+    return r.res.status === 401 || awsKeyWrong(conn, r.buf) ? false : null;
+  }
+  const awsKeyWrong = (conn, buf) => (conn.auth || {}).type === 'aws' && /InvalidAccessKeyId|SignatureDoesNotMatch|InvalidClientTokenId|UnrecognizedClient/.test(buf.toString('utf8'));
   const throttled = (res, buf) => res.status === 429 || (res.status === 503 && res.headers.get('retry-after'))
     || ([400, 403, 503].includes(res.status) && /Throttl|TooManyRequests|RequestLimitExceeded|SlowDown|Rate exceeded|PriorRequestNotComplete/.test(buf.slice(0, 4000).toString('utf8')));
   async function send(conn, req, who, ctx, again) {
@@ -2235,6 +2470,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // A "slow down" (429, a 503 with Retry-After, or AWS's throttling, which comes as a 400) is
     // waited out and sent again, signed afresh: Retry-After when given, else 2 s, 4 s, 8 s, 16 s.
     for (let i = 0; ; i++) {
+      stillHas(conn, ctx, `${method} ${url}`, who, i || !again ? `${method} ${url} wasn't made again.` : '');
       try { ({ res, buf, secret, hidden } = await callApi(as, { method, url, headers: req.headers || {}, body })); } catch (e) {
         if (e.refused && again && keyWait) { const k = await askKey(conn, who, ctx, true); if (!k) return send(conns.get(conn.id), req, who, ctx, false); return k; }
         return { out: e.refused || e.sign ? e.message : `${method} ${url} failed: ${(e.cause && e.cause.message) || e.message}`, code: e.refused ? 3 : 1 };
@@ -2251,23 +2487,24 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (as !== conn && res.ok) pwPaths.add(pwKey(conn, url));
     // A token got from a client ID that's refused: it may have just run out, so a fresh one, once.
     if (res.status === 401 && a.type === 'client' && !req.renewed) {
-      clientTokens.delete(conn.id);
+      dropToken(conn, secret);
       return send(conn, Object.assign({}, req, { renewed: true }), who, ctx, again);
     }
-    const worked = !!conn.secretId && keyWorked.get(conn.id) === conn.secretId;
+    let worked = !!conn.secretId && keyWorked.get(conn.id) === conn.secretId, still = null;
+    if (worked && (res.status === 401 || awsKeyWrong(conn, buf))) { still = await keyStillWorks(conn); if (still === false) { keyWorked.delete(conn.id); worked = false; } } // it ran out, or was revoked
     if ((res.status === 401 || res.status === 403) && !worked) {
       conns.setState(conn.id, { state: 'needs', note: `Token refused (${res.status})` });
       // A key that's refused (wrong, revoked, expired): ask for a new one, then try once more.
       // Only when the key itself is wrong: a 401, or AWS saying the key is unknown or doesn't sign
       // (a 403 can mean only that this key may not do this one thing).
-      const wrongKey = res.status === 401 || (a.type === 'aws' && /InvalidAccessKeyId|SignatureDoesNotMatch|InvalidClientTokenId|UnrecognizedClient/.test(buf.toString('utf8')));
+      const wrongKey = res.status === 401 || awsKeyWrong(conn, buf);
       if (again && secret && keyWait && wrongKey && !sameKey(conn)) {
         const k = await askKey(conn, who, ctx, true);
         if (!k) return send(conns.get(conn.id), req, who, ctx, false);
-        if (k.make) return k;
+        return k;
       }
     } else if (res.ok || !(res.status === 401 || res.status === 403)) {
-      if (res.ok && conn.secretId) keyWorked.set(conn.id, conn.secretId);
+      if (res.ok) wentThrough(conn, method, url);
       conns.setState(conn.id, { state: 'ok', note: 'Token works' });
     }
     const ct = res.headers.get('content-type') || '';
@@ -2280,7 +2517,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (req.masks && req.masks.length) text = handover.mask(text, req.masks);
     let head = `HTTP ${res.status} ${hide(res.statusText)} · ${ms} ms · ${buf.length} bytes${ct ? ' · ' + ct.split(';')[0] : ''}`;
     if (waited) head += `\n(The API said to slow down; waited ${Math.round(waited / 1000)} s and sent it again${throttled(res, buf) ? ', and it still says so: wait a minute before the next call' : ''}.)`;
-    if ((res.status === 401 || res.status === 403) && worked) head += `\nThe key works for other calls, so it isn't allowed this one. Don't ask the user for a new key.${ctx.userTask && conn.secretId ? (ctx.setup ? ' Give the key that access yourself: open its settings on the site (its website connection) and add it, or make another in its place (pyl web <conn> save-secret … --for ' + conn.id + ').' : ` If the job needs it, do it on the service's website when that's a connection here, signed in. Or: pyl connect ${conn.id} --for "<the access you need>" gets the key that access; the job stays yours.`) : ''}`;
+    if (res.status === 401 && worked && still === null) head += `\nThe key worked before. It may have run out since, or it isn't allowed this one: make a call that reads, and that it's allowed, to see which.`;
+    else if ((res.status === 401 || res.status === 403) && worked) head += `\nThe key works for other calls, so it isn't allowed this one. Don't ask the user for a new key.${ctx.userTask && conn.secretId ? (ctx.setup ? ' Give the key that access yourself: open its settings on the site (its website connection) and add it, or make another in its place (pyl web <conn> save-secret … --for ' + conn.id + ').' : ` If the job needs it, do it on the service's website when that's a connection here, signed in. Or: pyl connect ${conn.id} --for "<the access you need>" gets the key that access; the job stays yours.`) : ''}`;
     else if (res.status === 401 && sameKey(conn)) head += `\n${otherWay(conn, sameKey(conn))}`;
     else if (res.status === 401 || res.status === 403) head += `\nThe sign-in was refused. Tell the user ${conn.name}'s token may need replacing.`;
     if (out) { fs.writeFileSync(out, plain ? text : buf); return { out: `${head}\nBody saved to ${out}`, code: res.ok ? 0 : 1 }; }
@@ -2375,6 +2613,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         : (at >= 0 ? argv.slice(at + 1) : argv).join(' ').trim();
     if (!cmd) throw new Error('pyl ssh <conn> -- <command>');
     const got = await serverIn(conn, who, ctx);
+    stillHas(conn, ctx, cmd || 'ssh', who, ctx.dropped ? 'It wasn\'t run again.' : '');
     if (got.why) return { out: noWayIn(conn, got.why), code: 5 };
     if (!got.ok) return { out: `${conn.name} needs the user to sign in, in its terminal tab, and they haven't yet.`, code: 3 };
     conns.setState(conn.id, { state: 'ok', note: 'Session open' });
@@ -2394,9 +2633,15 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (masks.length && !copy) { r.stdout = handover.mask(r.stdout, masks); r.stderr = handover.mask(r.stderr, masks); }
     if (onAgentSsh) onAgentSsh(conn, who, cmd, r.code || 0, Object.assign(seen, { output: copy === 'get' ? '' : (r.stdout + r.stderr) }));
     if (copy) {
+      if (r.code === 255 && copy === 'get' && !ctx.dropped && !(await sessionOpen(conn))) return ssh(conn, argv, who, Object.assign({}, ctx, { dropped: true }));
       if (r.code) return { out: (r.stderr.trim() || `Couldn't copy (exit ${r.code}).`) + `\n(exit ${r.code})`, code: 1 };
       if (copy === 'get') { fs.mkdirSync(path.dirname(local), { recursive: true }); fs.writeFileSync(local, r.stdout); }
       return { out: copy === 'put' ? `Copied ${data.length} bytes to ${conn.name}:${remote}` : `Copied ${r.stdout.length} bytes to ${local}`, code: 0 };
+    }
+    // The connection went, not the command: signed in again (by itself with a key or a saved password, else by the user). What only reads is run again.
+    if (r.code === 255 && !r.killed && !(await sessionOpen(conn))) {
+      if (cls === 'read' && !ctx.dropped) return ssh(conn, argv, who, Object.assign({}, ctx, { dropped: true }));
+      r.stderr = `${r.stderr.trim()}\nThe connection to ${conn.name} dropped during this command. It may have been done, wholly or in part: look before you run it again. The next command signs in again.`.trim();
     }
     const text = (r.stdout + (r.stderr ? (r.stdout ? '\n' : '') + r.stderr : '')).trimEnd();
     return { out: clip(text, 60000) + (r.killed ? '\n(stopped after 15 minutes)' : '') + (r.code ? `\n(exit ${r.code})` : ''), code: r.code ? 1 : 0 };
@@ -2483,7 +2728,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (!cs.includes(c)) cs.push(c);
     }
     const key = require('crypto').randomBytes(16).toString('hex');
-    runs.set(key, { key, conns: new Set(cs.map((c) => c.id)), who, ctx: ctx || {}, label, started: Date.now(), calls: 0, failed: 0, ok: new Set(), asking: new Map(), ready: new Set(), readOnly: true, quiet: !!quiet, tile: true });
+    runs.set(key, { key, conns: new Set(cs.map((c) => c.id)), who, ctx: Object.assign({}, ctx, { loose: true }), label, started: Date.now(), calls: 0, failed: 0, ok: new Set(), asking: new Map(), ready: new Set(), readOnly: true, quiet: !!quiet, tile: true });
     const env = cs.length ? { PYL_CONN: cs[0].id, PYL_URL: proxyUrl(key, cs[0].id) } : {};
     for (const c of cs) env[envName(c.id)] = proxyUrl(key, c.id);
     return { key, env, end: () => { const r = runs.get(key); runs.delete(key); return r; } };
@@ -2494,7 +2739,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const cs = [];
     for (const id of ids) { const c = conns.find(id); if (c && c.kind !== 'app' && !cs.includes(c)) { onFor(c, ctx, label, who); cs.push(c); } }
     const key = require('crypto').randomBytes(16).toString('hex');
-    runs.set(key, { key, conns: new Set(cs.map((c) => c.id)), who, ctx: ctx || {}, label, started: Date.now(), calls: 0, failed: 0, ok: new Set(), asking: new Map(), ready: new Set(), readOnly: !!readOnly,
+    runs.set(key, { key, conns: new Set(cs.map((c) => c.id)), who, ctx: Object.assign({}, ctx, { loose: true }), label, started: Date.now(), calls: 0, failed: 0, ok: new Set(), asking: new Map(), ready: new Set(), readOnly: !!readOnly,
       deniedWhy: readOnly ? `${label} only reads, so it can't make this call. A function that changes things says "does": "change" in app.json, and its role "access": "write".` : '' });
     return { key, end: () => { const r = runs.get(key); runs.delete(key); return r; } };
   }
@@ -2511,7 +2756,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (r.ctx.task && o.runOver) o.runOver(r.ctx.task, key);
     log({ who: r.who, task: r.ctx.task || '', conn: [...r.conns].join(','), cmd: `pyl run ${[...r.conns].join(',')} ${r.label}`.slice(0, 300), code: Number(code) || 0,
       result: `${r.calls} call${r.calls === 1 ? '' : 's'}${r.failed ? `, ${r.failed} not OK` : ''}, ${Math.round((Date.now() - r.started) / 1000)} s${r.waited ? `, waited ${Math.round(r.waited / 1000)} s for the site` : ''}${r.reloads ? `, page reloaded ${r.reloads}×` : ''}` });
-    return { out: '', code: 0 };
+    const was = r.again ? [...r.conns].map((id) => conns.get(id)).filter((c) => c && c.kind === 'web').map((c) => c.name).join(', ') : '';
+    return { out: was ? `(The user signed in to ${was} again while this ran.)` : '', code: 0 };
   }
   async function callCmd(name, fn, who, ctx, start) {
     const conn = conns.find(name);
@@ -2531,15 +2777,18 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // One call a script made: { method, path (with its query), headers, body (a Buffer) } in, the
   // answer out: { status, headers, body }.
   const ans = (status, obj) => ({ status, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify(obj)) });
+  // Each call of a script, and again after whatever it waited for: is the connection still this agent's to use?
+  const runHas = (conn, run, rq, end) => stillHas(conn, run.ctx, `${String(rq.method || 'GET').toUpperCase()} ${String(rq.path || '/').split('?')[0]}`, run.who, `${end || 'This call wasn\'t made.'} Stop the script here.`);
   async function proxy(key, id, rq) {
     const run = runs.get(key);
     if (!run || Date.now() - run.started > RUN_MS) return ans(401, { error: 'This run is over. Start the script with pyl run <conn> …' });
     const conn = conns.find(id);
+    if (!conn && run.conns.has(id)) return ans(403, { error: `The user removed ${id} from Pylon, so this call wasn't made. Stop the script here.` });
     if (!conn || !run.conns.has(conn.id)) return ans(403, { error: `This run uses ${[...run.conns].join(', ')} only. Name every connection the script needs: pyl run a,b script.py` });
     run.calls++;
     let r;
-    try { r = conn.kind === 'web' ? await proxyWeb(conn, run, rq) : conn.kind === 'api' ? await proxyApi(conn, run, rq) : await proxySsh(conn, run, rq); }
-    catch (e) { r = ans(502, { error: e.message }); }
+    try { runHas(conn, run, rq); r = conn.kind === 'web' ? await proxyWeb(conn, run, rq) : conn.kind === 'api' ? await proxyApi(conn, run, rq) : await proxySsh(conn, run, rq); }
+    catch (e) { r = ans(e.gone ? 403 : 502, { error: e.message }); }
     if (!(r.status >= 200 && r.status < 400)) run.failed++;
     return r;
   }
@@ -2564,7 +2813,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       : { ask: `Send to ${conn.name}?`, what, mono: true, yes: 'Send', no: 'Don’t send' };
     card.exact = cls === 'change' ? ['run', run.stamp || run.key, cls] : ['run', run.stamp || run.key, method, url, body && body.length ? require('crypto').createHash('sha256').update(body).digest('hex') : ''];
     const p = allowed(conn, cls, run.who, card, ctx).then((ok) => { if (ok && cls === 'change') { run.ok.add(k); if (runs.has(run.key)) keepRun(run); } if (!ok && ctx.noAnswer) run.late = `${method} ${url}`; return ok; });
-    if (cls === 'change') { run.asking.set(k, p); p.finally(() => run.asking.delete(k)); }
+    if (cls === 'change') { run.asking.set(k, p); p.finally(() => run.asking.delete(k)).catch(() => {}); }
     return p;
   }
   const refused = (method, url, run) => ans(403, { error: run && run.late && run.ctx.task ? `No answer yet from the user about: ${run.late}. Stop the script here. ${LATE}` : run && run.deniedWhy ? run.deniedWhy : run && run.readOnly ? `A dashboard tile only reads: ${method} ${url} isn't allowed. Use a GET (or a read-only command).` : `The user said no to: ${method} ${url}` });
@@ -2678,7 +2927,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
 
   const HOP = /^(host|connection|content-length|transfer-encoding|keep-alive|accept-encoding|cookie|origin|referer|user-agent|proxy-.*|te|trailer|upgrade)$/i;
   async function proxyWeb(conn, run, rq) {
-    const tab = await ensureWebTab(conn);
+    let tab = await ensureWebTab(conn);
     const p = rq.path || '/';
     let url;
     try { url = /^\/https?:\/\//.test(p) ? new URL(p.slice(1)).toString() : new URL(p, new URL(conn.url).origin).toString(); } catch (e) { return ans(400, { error: `Not an address: ${p}` }); }
@@ -2686,17 +2935,35 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     url = mailPlace(conn, url);
     if (mailShut(conn, url)) return ans(403, { error: mailNo(conn, url) });
     // Once a run: the tab on the site (calls go out from its page), and signed in. (noLook: a script can't judge a page.)
+    const noSignIn = () => {
+      if (run.quiet) run.out = 'signin';
+      return ans(401, { error: run.quiet ? `${conn.name} needs the user to sign in, and nobody is there to ask.` : `${notSignedIn(conn, run.ctx)} Stop the script here: what it got so far isn't everything.` });
+    };
+    const rctx = Object.assign({ noLook: true }, run.ctx);
+    // (The connection's tab may be another one after it.)
+    const signIn = async (opened) => { const ok = await waitForSignIn(conn, tab, run.who, rctx, opened); runHas(conn, run, rq); if (ok) tab = await ensureWebTab(conn); return ok; };
+    // (Rows of two accounts in one file, or a change made in the wrong one: worse than a script that stops.)
+    const stopOther = () => ans(401, { error: `${otherWords(conn)} This script began before that, so none of its calls are made any more: stop it here, and look whether to start it again.` });
+    if ((run.shut || (run.shut = new Set())).has(conn.id)) return noSignIn(); // they said so once in this run
+    if (signInWaits.has(conn.id) && (run.quiet || !(await signIn()))) { if (!run.quiet) run.shut.add(conn.id); return noSignIn(); } // the page is the user's meanwhile
     if (!run.ready.has(conn.id)) {
       if (tab.wc.isLoading()) await tab.waitLoad(10000);
-      if (!sameSite(tab.wc.getURL(), conn.url)) { await tab.go(mailPlace(conn, conn.home || conn.url)); await tab.waitLoad(15000); }
-      if (!(await signedIn(tab, conn)) && (run.quiet || !(await waitForSignIn(conn, tab, run.who, Object.assign({ noLook: true }, run.ctx), '')))) return ans(401, { error: `${conn.name} needs the user to sign in, and they haven't yet.` });
+      if (!sameSite(tab.wc.getURL(), conn.url)) { if (run.quiet) tab = await toOwnPage(conn, tab); else { await tab.go(mailPlace(conn, conn.home || conn.url)); await tab.waitLoad(15000); } }
+      // (Its page may stand on the sign-in still, though they're in by another tab.)
+      if (run.quiet && !(await signedIn(tab, conn))) { const at = await insideOf(conn, tab); if (at) tab = await toOwnPage(conn, tab, at); }
+      if (!(await signedIn(tab, conn)) && (run.quiet || !(await signIn('')))) { if (!run.quiet) run.shut.add(conn.id); return noSignIn(); }
       run.ready.add(conn.id);
     }
+    if (asOther(conn, run.started)) return stopOther();
     const method = String(rq.method || 'GET').toUpperCase();
-    if (!(await runAllowed(conn, run, method, url, rq.body))) return refused(method, url, run);
+    if (!rq.mayGo && !(await runAllowed(conn, run, method, url, rq.body))) return refused(method, url, run);
     const b64 = rq.body && rq.body.length && !/^(GET|HEAD)$/.test(method) ? rq.body.toString('base64') : null;
-    let added = {};
+    let added = {}, began = 0, end = '';
     const send = async () => {
+      runHas(conn, run, rq, end);
+      // (It waited for its turn meanwhile: a sign-in under way is waited for first, and one as another account isn't given this.)
+      if (signInWaits.has(conn.id) || asOther(conn, run.started) || mailShut(conn, url)) return { status: 0, held: true };
+      began = Date.now();
       added = pageHeaders(conn, tab, url);
       const headers = Object.assign({}, added);
       for (const [k, v] of Object.entries(rq.headers || {})) if (!HOP.test(k)) headers[k.toLowerCase()] = String(v);
@@ -2707,7 +2974,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
           const u = new Uint8Array(await r.arrayBuffer());
           let s = '';
           for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
-          return { status: r.status, type: r.headers.get('content-type') || '', retryAfter: r.headers.get('retry-after') || '', b64: btoa(s) };
+          return { status: r.status, url: r.url, type: r.headers.get('content-type') || '', retryAfter: r.headers.get('retry-after') || '', b64: btoa(s) };
         } catch (e) { return { status: 0, error: String(e && e.message || e) }; }
       })()`;
       try { return (await tab.evalIsolated(code, 'pyl-run')) || { status: 0, error: 'no answer' }; } catch (e) { return { status: 0, error: e.message }; }
@@ -2723,7 +2990,21 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       run.reloads = (run.reloads || 0) + 1;
       r = await politely(conn, run, send);
     }
-    if (r.error) return ans(502, { error: `${method} ${url} failed in ${conn.name}'s page: ${r.error}` });
+    if (r.held) return proxyWeb(conn, run, Object.assign({}, rq, { mayGo: true }));
+    // The sign-in ended in the middle: the user signs in, and this call is made again, so the script goes on where it was.
+    const verdict = ended.judge(url, Object.assign({}, r, { text: Buffer.from((r.b64 || '').slice(0, 8000), 'base64').toString('utf8') }), method);
+    if (!verdict && method === 'GET' && r.status === 200 && /json/.test(r.type)) ended.worked(conn.id, url, Object.assign({}, added, rq.headers && rq.headers.accept ? { accept: String(rq.headers.accept) } : {}));
+    if (verdict && !ended.known(conn.id, { method, url })) {
+      const g = await sessionGone(conn, tab, run.who, rctx, began, run.quiet);
+      end = notAgain(verdict, method, url);
+      runHas(conn, run, rq, end);
+      if (g === 'no') { if (!run.quiet) run.shut.add(conn.id); return noSignIn(); }
+      if (g === 'shut') { run.maybe = true; return ans(401, { error: shutWords(conn) }); }
+      if (g === 'in') { if (verdict === 'out') ended.alone(conn.id, { method, url }); } else if (verdict === 'maybe' && !/^(GET|HEAD|OPTIONS)$/.test(method)) return ans(409, { error: `${conn.name}'s sign-in ran out, and the user has signed in now${asOther(conn, run.started) ? ', as another account than before' : ''}. Whether ${method} ${url} was done before that isn't known: look, and make it again only if it wasn't.` });
+      else if (asOther(conn, run.started)) return stopOther();
+      else { run.again = (run.again || 0) + 1; tab = await ensureWebTab(conn); r = await politely(conn, run, send); if (r.held) return proxyWeb(conn, run, Object.assign({}, rq, { mayGo: true })); }
+    }
+    if (r.error) return ans(502, { error: `${method} ${url} failed in ${conn.name}'s page: ${r.error}${run.quiet ? ' (its sign-in may have run out)' : ''}` });
     let body = Buffer.from(r.b64 || '', 'base64');
     // The values Pylon added are never handed back, even when a site echoes them.
     if (/json|text|xml|html|javascript/.test(r.type)) {
@@ -2734,6 +3015,12 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const out = { 'content-type': r.type || 'application/octet-stream' };
     if (r.retryAfter) out['retry-after'] = r.retryAfter;
     return { status: r.status, headers: out, body };
+  }
+  // One card for a run's calls refused at once, and none again after its answer: → null once there's a new key, else what to say.
+  function newKey(conn, run) {
+    const m = run.keys || (run.keys = new Map()), id = `${conn.id} ${conn.secretId}`;
+    if (!m.has(id)) m.set(id, askKey(conn, run.who, Object.assign({}, run.ctx), true).catch((e) => { m.delete(id); throw e; }));
+    return m.get(id);
   }
   async function proxyApi(conn, run, rq) {
     const p = rq.path || '/';
@@ -2755,9 +3042,10 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     let secret = null, as = signedAs(conn, url);
     const send = async () => {
+      runHas(conn, run, rq);
       const headers = {};
       for (const [k, v] of Object.entries(rq.headers || {})) if (!HOP.test(k) && !/^authorization$/i.test(k)) headers[k] = String(v);
-      try { secret = await signApi(as, method, url, headers, body ? body.toString('utf8') : ''); } catch (e) { return { status: 0, error: e.message }; }
+      try { secret = await signApi(as, method, url, headers, body ? body.toString('utf8') : ''); } catch (e) { return { status: 0, error: e.message, refused: !!e.refused }; }
       try {
         const res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(120000) });
         return { status: res.status, res, buf: Buffer.from(await res.arrayBuffer()), retryAfter: res.headers.get('retry-after') || '' };
@@ -2765,12 +3053,32 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     };
     let r = await politely(conn, run, send);
     // A token got from a client ID: a 401 may mean it just ran out, so a fresh one, once.
-    if (r.status === 401 && (conn.auth || {}).type === 'client') { clientTokens.delete(conn.id); r = await politely(conn, run, send); }
+    if (r.status === 401 && (conn.auth || {}).type === 'client') { dropToken(conn, secret); r = await politely(conn, run, send); }
     const pw = r.res && asPassword(as, r.res, secret);
     if (pw) { as = pw; r = await politely(conn, run, send); if (r.res && r.res.ok) pwPaths.add(pwKey(conn, url)); }
-    if (r.error) return ans(502, { error: `${method} ${url} failed: ${r.error}` });
+    if (r.error && !r.refused) return ans(502, { error: `${method} ${url} failed: ${r.error}` });
+    if (r.res && r.res.ok) wentThrough(conn, method, url);
+    // The key ran out, or was revoked, in the middle: a new one, and this call again. (Refused, it wasn't done.)
+    else if (r.refused || (secret && (r.status === 401 || awsKeyWrong(conn, r.buf)))) {
+      const latest = conns.get(conn.id) || conn, had = conn.secretId, before = keyWorked.get(conn.id) === had;
+      if (!r.refused && latest.secretId === had && (sameKey(conn) || (before && (await keyStillWorks(conn)) !== false))) { /* this call isn't allowed, or this address: the script hears it as it is */ }
+      else {
+        if (latest.secretId === had) {
+          keyWorked.delete(conn.id);
+          dropToken(conn, secret);
+          conns.setState(conn.id, { state: 'needs', note: `Token refused (${r.status})` });
+          if (run.quiet) { run.out = 'key'; return ans(401, { error: `${conn.name} refused its key, and nobody is there to ask for a new one.` }); }
+          const k = await newKey(conn, run);
+          if (k) return ans(401, { error: `${k.out}\nStop the script here: what it got so far isn't everything.` });
+        }
+        conn = conns.get(conn.id);
+        as = signedAs(conn, url);
+        r = await politely(conn, run, send);
+        if (r.error) return ans(502, { error: `${method} ${url} failed: ${r.error}` });
+        if (r.res.ok) wentThrough(conn, method, url);
+      }
+    }
     let buf = r.buf;
-    if (r.status === 401) { conns.setState(conn.id, { state: 'needs', note: `Token refused (${r.status})` }); clientTokens.delete(conn.id); }
     const ct = r.res.headers.get('content-type') || '';
     if (secret && /json|text|xml|html/.test(ct)) {
       let t = buf.toString('utf8'), hit = false;
@@ -2790,7 +3098,11 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (!cmd.trim()) return ans(400, { error: 'No command.' });
     if (run.readOnly && classifySsh(cmd, conn.production) !== 'read') { run.denied = cmd; return ans(403, { error: `A dashboard tile only reads: “${cmd}” isn't a read-only command (ls, cat, df, uptime, free, ps, systemctl status, docker ps…).` }); }
     if (run.quiet && asksFirst(null, conn, 'read')) { run.denied = cmd; return ans(403, { error: `${conn.name} asks before reads: open the dashboard's tile settings and press ↻ Now.` }); }
-    if (run.quiet && !(await sessionOpen(conn)) && !(sshConnect && (await sshConnect(conn)) === 'open')) return ans(401, { error: `${conn.name} needs the user to sign in, in its terminal tab.` });
+    if (run.quiet && !(await sessionOpen(conn)) && !(sshConnect && (await sshConnect(conn)) === 'open')) {
+      run.out = 'server';
+      conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' });
+      return ans(401, { error: `${conn.name} needs the user to sign in, in its terminal tab.` });
+    }
     const r = await paced(conn, () => ssh(conn, ['--', cmd], run.who, Object.assign({}, run.ctx)));
     return ans(200, { code: r.code, output: String(r.out || '') });
   }
@@ -3439,11 +3751,11 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     try { every = WATCH.parseEvery(valueOf(rest, '--every') || (w && w.every) || 5); } catch (e) { return { out: e.message, code: 64 }; }
     if (!WATCH.EVENT_RE.test(event)) return { out: `An event is a name like mail.received or new: “${event}” isn't.`, code: 64 };
     const same = w && w.fn === f.name;
-    conns.update(c.id, { watch: Object.assign({ seen: [], lately: [] }, same ? w : {}, { fn: f.name, every, event, on: true, by: who }, same ? {} : { last: null }) });
+    conns.update(c.id, { watch: Object.assign({ seen: [], lately: [] }, same ? w : {}, { fn: f.name, every, event, on: true, by: who, task: ctx.task || '' }, same ? {} : { last: null }) });
     if (o.watchChanged) o.watchChanged(c);
     // The first look only remembers what's there: it is new to nobody.
     const r = same ? null : await o.watches().run(conns.get(c.id), 'set up');
-    return { out: `${c.name} watches with ${f.name}, ${WATCH.everyWords(every)}, and sends ${event} for each new item.${r ? r.error ? `\nIts first look failed: ${r.error}\nFix the function and run pyl watch ${c.id} run.` : `\nFirst look: ${r.found} item${r.found === 1 ? '' : 's'}, remembered as seen.` : ''}\nA hook on it: pyl hooks add "${c.id} ${event}" "<what to tell you>"`, code: r && r.error ? 1 : 0 };
+    return { out: `${c.name} watches with ${f.name}, ${WATCH.everyWords(every)}, and sends ${event} for each new item.${r ? r.error ? `\nIts first look failed: ${r.error}\n${(conns.get(c.id).watch || {}).out ? 'The user is asked, and it looks by itself once that works.' : `Fix the function and run pyl watch ${c.id} run.`}` : `\nFirst look: ${r.found} item${r.found === 1 ? '' : 's'}, remembered as seen.` : ''}\nA hook on it: pyl hooks add "${c.id} ${event}" "<what to tell you>"`, code: r && r.error ? 1 : 0 };
   }
 
   /* ---------- Agents: pyl agents ---------- */
@@ -5009,7 +5321,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // Runs a command and keeps it in the activity log: conn is what it was for (a function when only known after).
     const logged = async (run, conn = '', failed = 1) => {
       let r;
-      try { r = await run(); } catch (e) { r = { out: e.message, code: failed }; }
+      try { r = await run(); } catch (e) { r = { out: e.message, code: e.gone ? 2 : failed }; }
       log({ who, task: ctx.task || '', conn: (typeof conn === 'function' ? conn() : conn) || '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       return r;
     };
@@ -5285,8 +5597,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   }
 
   // A connection that's gone: one added again by its name starts afresh.
-  const forget = (id) => { freshSignIn.delete(id); signInStopped.delete(id); keyWorked.delete(id); };
-  return { signInFirst, serverFirst, addedBy: (id, task) => addedIn.set(id, task), near, forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, runBack, taskOfRun: (key) => ((runs.get(key) || {}).ctx || {}).task || '', tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  const forget = (id) => { freshSignIn.delete(id); signInStopped.delete(id); keyWorked.delete(id); keyGood.delete(id); lookedIn.delete(id); otherIn.delete(id); sentBy.delete(id); signedInAs.delete(id); ended.forget(id); };
+  return { signedInAs: (id, as) => { signedInAs.set(id, as); }, waitForWatch, maybeIn: (id) => { const w = signInWaits.get(id); if (w) w.told = true; }, signInFirst, serverFirst, addedBy: (id, task) => addedIn.set(id, task), near, forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, runBack, taskOfRun: (key) => ((runs.get(key) || {}).ctx || {}).task || '', tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

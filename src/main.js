@@ -39,6 +39,7 @@ const { Vault, KINDS, fromForm, guess, hostOf, sameSite } = require('./vault');
 const { makeAccounts } = require('./accounts');
 const { Cards, money, WORDS: CARD_WORDS, shows, moving, still, moved, otherTotal } = require('./cards');
 const MEM = require('./memory');
+const { nameIn, signsIn } = require('./signed-as');
 const { Connections, APPS, isEssential, inWs, wsOf } = require('./connections');
 const { Workspaces, moveIntoFirst, FIRST } = require('./workspaces');
 const UPD = require('./updater');
@@ -95,7 +96,8 @@ const HK = require('./hooks');
 const M = require('./meter');
 let stillKid = null; // sees to it that Pylon doesn't stand still (still.js)
 const WATCH = require('./watch');
-let watches = null; // connections' watches, once Pylon is up
+const WATCHWAIT = require('./watch-wait');
+let watches = null, watchWaits = null; // connections' watches, once Pylon is up, and what they wait for the user for
 const CAL = require('./calendar');
 const { Share, parseLink } = require('./share');
 const { linkBare, parseConnect, parseInvite } = require('./link');
@@ -431,6 +433,27 @@ async function stillSignedIn(c) {
 }
 // A page out of sight with a store's sign-in, for a look (src/really-in.js).
 const peek = (partition) => { readySession(partition); return OUT.openOut(partition || PARTITION, guardSignIn); };
+// Does this page of the connection ask for a sign-in now? Looked at out of sight, so that the tab, with what's typed in it,
+// stays as it is until that's sure. code(url): what says so on a page. → true, false, or null: it didn't load.
+async function asksSignIn(c, url, code) {
+  const part = c.partition || PARTITION;
+  let still = Date.now(), failed = false, held = false; // (held for good: once stopped, the page it was on can start another)
+  readySession(part);
+  const p = OUT.openOut(part, (wc, fn) => guardSignIn(wc, (to) => { held = true; return fn(to); })), wc = p.wc;
+  wc.on('did-start-navigation', () => { still = Date.now(); });
+  try {
+    wc.loadURL(url).catch((e) => { if (!/ABORTED/.test(e.message) || !wc.getURL()) failed = true; }); // (aborted with no page: the address was a file)
+    for (const until = Date.now() + 15000; Date.now() < until;) {
+      await new Promise((r) => setTimeout(r, 200));
+      if (held) return true;
+      if (failed) return null;
+      if (wc.isLoadingMainFrame() || !/^https?:/.test(wc.getURL())) { still = Date.now(); continue; }
+      if (await Promise.race([wc.executeJavaScriptInIsolatedWorld(1200, [{ code: code(wc.getURL()) }]).catch(() => false), new Promise((r) => setTimeout(() => r(false), 3000))])) return true;
+      if (!wc.isLoading() && Date.now() - still > 2000) return false; // (a page drawn by scripts finds out a moment after it loaded)
+    }
+    return held;
+  } catch (e) { return null; } finally { p.close(); }
+}
 // A page Pylon opens by itself, not one the person is looking at: when a site's sign-in page
 // answers in it (the page itself, not a pass through one and back), fn(url) says whether it's held
 // back before anything on it runs. Only while one is watched does a store see its responses.
@@ -1581,7 +1604,8 @@ function taskGet(task, a, t) {
   // What it's waiting on: the connection of the command still running.
   const run = task.status === 'needs' && task.steps.slice().reverse().find((x) => x.kind === 'cmd' && x.state === 'run');
   const m = run && ran(run.cmd).match(PYL_CMD);
-  const on = m && conns.find(m[2]);
+  // (Or a card left open while it's at rest.)
+  const sw = !run && atRest(task) && signWaits.get(task.id), on = sw && sw.key ? conns.get(sw.key.term || (sw.key.tab || {}).conn) : m && conns.find(m[2]);
   return Object.assign({}, task, stepsSince(task.steps || [], a.have), { live: taskLive.get(task.id) || null, left: leftOf(task.id), mode: modeOf(task), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: askShown(task.id), needsIn: needsIn(task),
     key: waitShown(keyWaits, task) ? (({ id, fields, title, detail, create, left }) => ({ id, fields, title, detail, create, left }))(waitShown(keyWaits, task)) : null,
     pay: waitShown(payWaits, task) ? (({ id, fields, title, detail, note, left }) => ({ id, fields, title, detail, note, left }))(waitShown(payWaits, task)) : null,
@@ -2716,7 +2740,7 @@ function prompt(p, onAnswer, ms) {
     entry.card = Object.assign({ id }, p, { place: p.fade || p.tone === 'done' ? 'line' : 'corner' });
     entry.of.run(syncCards);
     pushState();
-    if (p.tone !== 'done' && p.type !== 'save') notifyAway(p.title || 'Pylon needs you', p.from || '', null);
+    if (!p.still && p.tone !== 'done' && p.type !== 'save') notifyAway(p.title || 'Pylon needs you', p.from || '', null);
     return id;
   }
   entry.said = Object.assign({ id }, p);
@@ -2924,7 +2948,7 @@ class Waits {
   drop(task, which) { const l = this.line(task), left = l.filter((x) => x.id !== which && x.key !== which); if (left.length) this.m.set(task, left); else this.m.delete(task); if (left.length < l.length) needsMoved(); return left.length < l.length; }
 }
 // What a task still waits on, if anything: one wait ending doesn't end the others.
-const stillWaiting = (task) => (signWaits.has(task) ? 'sign-in' : asks.line(task).some((x) => !x.left) ? (asks.get(task).type === 'question' ? 'question' : 'approval') : keyWaits.live(task) ? 'key' : payWaits.live(task) ? 'pay' : '');
+const stillWaiting = (task) => (signWaits.live(task) ? 'sign-in' : asks.line(task).some((x) => !x.left) ? (asks.get(task).type === 'question' ? 'question' : 'approval') : keyWaits.live(task) ? 'key' : payWaits.live(task) ? 'pay' : '');
 function waitDone(task, ran) {
   const now = task && conns.task(task);
   if (!now || now.status !== 'needs') return;
@@ -3016,6 +3040,8 @@ const openKind = (t) => (!openNow(t) ? '' : myAsks(t).length ? (myAsks(t)[0].typ
 const waitShown = (W, t) => (t.status === 'needs' && W.live(t.id)) || (atRest(t) && W.get(t.id)) || null;
 // The question or approval its own page shows: one a command waits for, else one left open while it's at rest.
 const askShown = (id) => { const t = conns.task(id); return t && t.there ? thereAsk(t) : askHere(id); };
+// A card a watch waits for (src/watch-wait.js), not what its agent was doing: its work is done all the same.
+const restsOn = (task, q) => [signWaits, keyWaits].some((W) => W.line(task).some((w) => w.id === q && w.rests));
 const askHere = (id) => { const t = conns.task(id), l = t ? myAsks(t) : asks.line(id); return l.find((x) => !x.left) || (atRest(t) && l[0]) || null; };
 // As Pylon starts: the questions still open, back on their cards.
 function openAsks() {
@@ -3327,12 +3353,18 @@ async function checkPending(t, last) {
   let ok = false;
   try { ok = await formWorked(t, p); } finally { p.checking = false; }
   if (pendingForms.get(t.id) !== p) return; // a newer form was sent meanwhile
+  if (ok && p.signs && t.signName) { const c = connOfTab(t); if (c && c.kind === 'web') pylon.signedInAs(c.id, t.signName); }
   if (ok) { dropPending(t.id); try { offerForm(p.host, p.fields, null, t); } catch (err) { console.error(err); } } else if (last) dropPending(t.id);
 }
 ipcMain.on('form-sent', (e, data) => {
-  if (!settings || !settings.get('vaultOffer')) return;
   const t = tabs && tabs.all().find((x) => x.wc === e.sender);
   if (!t || t.isInternal() || !data || !Array.isArray(data.fields)) return;
+  // Who signs in, for whether it's the same account as before (in a window the page opened too).
+  // Only a form one signs in with, while a sign-in is waited for there or on a sign-in page: one inside the site has other people's names.
+  const chain = []; for (let x = t; x && chain.length < 5; x = x.opener) chain.push(x);
+  const signs = signsIn(data.fields) && (chain.some((x) => x.signing && !x.leftOff) || !!signInUrl(data.url || t.url)), name = signs ? nameIn(data.url || t.url, data.fields) : null;
+  if (name) for (const x of chain) x.signName = Object.assign({ at: Date.now() }, name);
+  if (!settings || !settings.get('vaultOffer')) return;
   const host = hostOf(data.url || t.url);
   if (!host) return;
   // A step after the password (a code, "trust this device") doesn't replace it: the password
@@ -3343,6 +3375,7 @@ ipcMain.on('form-sent', (e, data) => {
   const p = { host, fields: data.fields.slice(0, 60), timers: [] };
   pendingForms.set(t.id, p);
   const login = p.fields.some((f) => f.type === 'password');
+  p.signs = signs && p.fields.some((f) => f.type === 'password' || f.pw);
   for (const ms of [1500, 4000, 8000]) p.timers.push(setTimeout(() => checkPending(t, false), ms));
   if (login) p.timers.push(setInterval(() => checkPending(t, false), 3000));
   p.timers.push(setTimeout(() => checkPending(t, true), login ? 5 * 60 * 1000 : 15000));
@@ -3589,6 +3622,26 @@ async function webTabOf(conn) {
 }
 // The user's from now on: agents work in another.
 function letGo(t) { t.conn = ''; t.src = ''; t.agentTab = false; t.letGo = true; pushState(); }
+// A page of its own for a connection, when the one it has is the user's to finish (words in it, src/words.js) and nobody
+// asked for it now. over(keep): it stays the connection's, and the other is the user's; or it goes, and all is as before.
+function pageBeside(conn, tab) {
+  return SCR.here.run(() => {
+    const at = conn.home || conn.url, n = tabs.open(EMAIL ? EMAIL.place(conn, at) : at, { activate: false, src: conn.id }); // (behind what's on screen: it takes no keys)
+    n.conn = conn.id;
+    n.agentTab = true;
+    tab.agentTab = false;
+    pushState();
+    let done = false;
+    return { tab: n, over(keep) {
+      if (done) return;
+      done = true;
+      if (keep && !n.wc.isDestroyed()) { letGo(tab); return; }
+      if (!tab.wc.isDestroyed() && conns.get(conn.id)) tab.agentTab = true;
+      if (!n.wc.isDestroyed()) n.mgr.close(n.id);
+      pushState();
+    } };
+  });
+}
 // A click in a connection's tab opened another (a link to a new tab, a window.open): the agent's
 // commands go on in that one, or it would carry on in the old page not knowing (Shopify's Create
 // store ran a whole sign-up in a tab no one was watching). When it closes, back to the first.
@@ -3803,13 +3856,14 @@ const lastUsedThere = () => { const l = devices ? devices.home.using().sort((a, 
 const userThere = () => !!usedThere() || lastUsedThere();
 async function signInWith() { return userThere() || settings.get('signInWith') !== 'chrome' ? null : CHROME.pick().catch(() => null); }
 // ask: ({ n, title, url, known }), and ask.there(), whether there is one to ask: the agent it's for says whether that page of the sign-in window is behind the sign-in (pylon.js).
-function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given, ask }) {
+// rests: no command waits for it, a watch does (src/watch-wait.js); still: told of it before Pylon restarted.
+function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given, ask, rests, still }) {
   const T = (...a) => trace('sign-in ' + conn.id, ...a);
   T('card', { task: taskId || '', tab: tab ? tab.id : '', url: tab && !tab.wc.isDestroyed() ? tab.wc.getURL().split('?')[0] : '', want: want ? String(want).split('?')[0] : '', mode: settings.get('signInWith'), terminal: !!terminal });
   let open = true;
   // Not looking at Pylon: a notification that opens the page, and a bounce in the Dock.
   let notice = null;
-  if (allAway()) {
+  if (allAway() && !still) {
     try {
       notice = tellAway(`Sign in to ${conn.name}`, `${task ? `The task “${task}”` : agentName(who)} is waiting. ${terminal ? 'Sign in in its terminal.' : 'Click to sign in.'}`,
         () => { if (tab && !tab.wc.isDestroyed()) { if ((usedThere() || inChrome()) && taskId) openTask(taskId); if (!inChrome() || !taskId) showTab(tab, taskId); } });
@@ -4063,12 +4117,12 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
           : [{ id: 'chrome-done', label: 'I’m signed in', primary: true }, chrome.notYet ? here : { id: 'chrome-open', label: `Show ${b}` }, stop],
       }, onChoice);
       float();
-      if (taskId) { signWaits.set(taskId, { id, card, key: mine }); sendPages('tasks', null); }
+      if (taskId) { signWaits.set(taskId, { id, card, key: mine, left: !!rests, rests }); sendPages('tasks', null); }
       return;
     }
     id = prompt(card = { task: taskId || '', tab: !taskId && !terminal && tab && tabs.get(tab.id) ? tab.id : '',
       // Three lines: who's waiting, what to do, and that it carries on by itself.
-      type: 'signin', noPage: inChrome(), tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
+      type: 'signin', still, noPage: inChrome(), tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
       title: terminal ? `Sign in to ${conn.name} in the terminal` : notYet && !viaChrome && !refused ? `Not signed in to ${called} yet` : refused && !viaChrome ? `${refused} didn’t let you sign in here` : `Sign in to ${viaChrome ? called : conn.name}`,
       detail: refused ? (other && !userThere() ? `Sign in with ${other.name} instead. Pylon brings the sign-in over.` : 'Try another way to sign in on the page.') : passkey ? `Your passkey isn’t in Pylon. Choose another way on the page${other && !userThere() ? `, or use ${other.name}` : ''}.` : item ? `Your password${item.fields.username ? ' for ' + item.fields.username : ''} is saved.` : viaChrome && !conn.home ? `No account yet? Sign up in ${browser.name}.` : '',
       watching: refused && !viaChrome ? '' : 'Continues once you’re in',
@@ -4080,7 +4134,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
             .concat(item ? [{ id: 'fill', label: 'Fill it in', primary: !google }] : [], unsure ? [{ id: 'page-done', label: 'I’m signed in' }] : [], other && !userThere() ? [{ id: 'chrome', label: `Use ${other.name}` }] : [], [{ id: 'stop', label: 'Stop waiting' }]),
     }, onChoice);
     // The task's page shows the same card: its words and buttons.
-    if (taskId) { signWaits.set(taskId, { id, card, key: mine }); sendPages('tasks', null); }
+    if (taskId) { signWaits.set(taskId, { id, card, key: mine, left: !!rests, rests }); sendPages('tasks', null); }
   };
   function onChoice(choice) {
       if (choice === 'refresh') return; // replaced by a newer card
@@ -4301,8 +4355,8 @@ function passkeyCard(t, kind) {
   prompt({ tab: t.id, type: 'ack', tone: 'needs', from: site, state: '', title, detail, why, buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
 }
 function openTerminal(conn, info) {
-  openTermTab(conn, true);
-  return signInCard({ conn, who: info.who, task: info.task, taskId: info.taskId, terminal: true });
+  if (info.rests) termTab(conn); else openTermTab(conn, true); // (there for its card, and nothing comes forward)
+  return signInCard({ conn, who: info.who, task: info.task, taskId: info.taskId, terminal: true, rests: info.rests, still: info.still });
 }
 // One pyl command, in a scope of its own. waits: told as it begins and ends to wait for the user (did.js).
 function pylDo(body, signal, note, waits) {
@@ -6021,6 +6075,20 @@ function hooksOf(id) {
 function hookSet(id, on) {
   for (const B of WS.values()) { const t = B.hooks.get(id); if (t) { if (on && t.when.once && t.when.once <= Date.now()) throw new Error('Its time has passed.'); B.hooks.set(id, { on, by: 'user' }); return; } }
 }
+// Whose watch it is: the agent that set it up, else the first one with a hook on it. Null when there's none at hand.
+function watchOwner(c) {
+  // (Not one the user turned this connection off for: it gets no card about it.)
+  const live = (id) => { const t = id && conns.task(id); return t && t.kind === 'agent' && !t.archived && !t.there && usable(c, { task: t.id }) ? t : null; };
+  const l = [...WS.values()].flatMap((B) => B.hooks.listening(c.id)).filter((t) => t.on);
+  return live((c.watch || {}).task) || l.map((t) => live(hookAgent(t))).find(Boolean) || null;
+}
+// The one message about it (src/watch-wait.js). With no agent, a notification at most: the connection shows that it waits.
+function tellWatch(c, agent, kind) {
+  if (!agent) { if (kind === 'key') notifyAway(`${c.name} refused its key`, 'Its watch waits for a new one.', null); return; }
+  const { text, full } = WATCHWAIT.wordsOf(c.name, kind);
+  if ((taskRunners.get(agent.id) || {}).busy) { toQueue(agent.id, { text, full, by: 'pylon' }); return; }
+  try { runTask(conns.task(agent.id), full, false, { text, by: 'pylon' }); } catch (e) { console.error('Watch, telling its agent:', e.message); }
+}
 // A connection's page: its watch, the events it sends, and the agents' hooks that listen.
 function connHooks(id) {
   const c = conns.get(id);
@@ -6706,7 +6774,7 @@ function jobOver(id, held) {
   const jobs = l.map((y) => y.j);
   if (JSON.stringify(jobs) !== JSON.stringify(x.jobs || [])) conns.updateTask(id, { jobs });
   if (telling.has(id) || busyTask(id) || (x.queue || []).length) return; // heldEnds looks again
-  const now = l.filter(({ j, all }) => j.status !== 'done' || !(cardsWait(x).length || awaits(x, j.at - 1000, all)));
+  const now = l.filter(({ j, all }) => j.status !== 'done' || !(cardsWait(x).some((c) => !restsOn(x.id, c.q)) || awaits(x, j.at - 1000, all)));
   if (!now.length) return;
   telling.add(id);
   Promise.all(now.map(({ j, to }) => tellEnded(id, j, to))).catch((e) => console.error('Telling of a job’s end:', e.message)).finally(() => telling.delete(id));
@@ -6894,7 +6962,7 @@ function linkedDesign(task, to) {
 const phoneMay = (id) => { const t = conns.task(id); return t && !t.hidden && !t.archived && !t.improve && workspaces.list().some((w) => w.id === wsOfTask(t)) ? t : null; };
 function phoneTask(id) {
   { const t = phoneMay(id); if (t && t.there) return Object.assign({}, t, { first: firstOf(t), live: null, left: null, leftOut: () => '', needsIn: null, key: null, pay: null, signin: null, runs: {}, runAsk: null, outOf: () => '', guide: null, name: taskName(t) }, thereView(t)); }
-  const t = phoneMay(id), w = (W) => (t.status === 'needs' && W.get(id)) || null;
+  const t = phoneMay(id), w = (W) => ((t.status === 'needs' || atRest(t)) && W.get(id)) || null;
   return t && Object.assign({}, t, { name: taskName(t), first: firstOf(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, left: leftOf(id), leftOut: (x) => leftOut(id, x), ask: askShown(id), needsIn: needsIn(t), key: waitShown(keyWaits, t), pay: waitShown(payWaits, t),
     signin: w(signWaits) && { id: w(signWaits).id, mac: w(signWaits).card.mac || '', title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went }, thingNow: thingsNow(t), runs: runsNow(t), runAsk: runAsk(id), outOf: (cmd) => runOut(id, cmd), guide: t.status === 'needs' && pylon ? pylon.guideOf(id) : null, site: phoneSite(t) }, forThem(t));
 }
@@ -10103,18 +10171,22 @@ function keyFields(c) {
   if (t === 'client') return [{ name: 'username', label: 'Client ID' }, { name: 'password', label: 'Client secret', secret: true }];
   return [{ name: 'token', label: 'API key', secret: true }];
 }
-function keyCard({ conn, who, task, taskId, refused }) {
-  if (lateMakes.delete(`${taskId} ${conn.id}`)) return Promise.resolve('create');
+// rests: a watch waits for it, no command (src/watch-wait.js): left open from the start, until signal.
+function keyCard({ conn, who, task, taskId, refused, rests, signal }) {
+  if (!rests && lateMakes.delete(`${taskId} ${conn.id}`)) return Promise.resolve('create');
+  if (rests && keyWaits.line(taskId).some((w) => !w.left && w.conn === conn.id)) return Promise.resolve('none'); // (its agent has that card already)
   if (taskId) for (const w of keyWaits.line(taskId)) if (w.left && w.conn === conn.id) answer(w.id, null); // asked again
   return new Promise((done) => {
     let gone = false;
-    const off = whileWaited(() => { if (!gone && leaveOpen(keyWaits, taskId, id)) { gone = true; off(); done('none'); } });
+    const off = rests ? () => {} : whileWaited(() => { if (!gone && leaveOpen(keyWaits, taskId, id)) { gone = true; off(); done('none'); } });
+    if (rests) signal.addEventListener('abort', () => answer(id, null));
     const resolve = (r) => {
-      if (!gone) { off(); done(r); return; }
+      if (!gone) { off(); done(r); }
+      if (!gone && !(rests && r === 'create')) return;
       if (r === 'none') return;
       if (r === 'create') lateMakes.add(`${taskId} ${conn.id}`);
       lateSaid(taskId, r === 'saved' ? 'Key saved' : r === 'create' ? 'Create one for me' : 'Not now', r === 'saved' ? `[The user saved the key for ${conn.name}, from the card you left open.]\n\n[From Pylon: run your call again, and carry on.]`
-        : r === 'create' ? `[The user wants you to make the key for ${conn.name} yourself.]\n\n[From Pylon: run your call again: it says how.]` : `[The user chose Not now for ${conn.name}'s key.]\n\n[From Pylon: don't ask them to add it somewhere else. Say so in a line, and carry on with what doesn't need it.]`);
+        : r === 'create' ? `[The user wants you to make the key for ${conn.name} yourself.]\n\n[From Pylon: ${rests ? `call it (pyl api ${conn.id} …)` : 'run your call again'}: it says how.]` : `[The user chose Not now for ${conn.name}'s key.]\n\n[From Pylon: don't ask them to add it somewhere else. Say so in a line, and carry on with what doesn't need it.]`);
     };
     const fields = keyFields(conn);
     const t = (conn.auth || {}).type;
@@ -10148,7 +10220,7 @@ function keyCard({ conn, who, task, taskId, refused }) {
         }
         resolve(choice === null || choice === undefined ? 'none' : 'stop');
       });
-      if (taskId) { keyWaits.set(taskId, { id, conn: conn.id, left: gone, name: conn.name, refused: !!refused, fields, title, detail, create: canCreate }); sendPages('tasks', null); }
+      if (taskId) { keyWaits.set(taskId, { id, conn: conn.id, left: gone || !!rests, rests, name: conn.name, refused: !!refused, fields, title, detail, create: canCreate }); sendPages('tasks', null); }
     };
     show();
   });
@@ -10294,6 +10366,7 @@ function removeConn(id, keep, by, slip) {
   const t = c.setup && conns.task(c.setup.task);
   if (EMAIL) EMAIL.gone(c);
   conns.remove(id);
+  if (watchWaits) watchWaits.gone(id);
   if (EMAIL && !slip) EMAIL.left(c).then((out) => { if (out) googleGone(c); }).catch((e) => console.error('Signing out of Google:', e.message));
   if (t && t.setup && t.connId === id && !t.archived && t.id !== by) deleteTask(t.id);
   dropSecret(c.secretId);
@@ -12877,7 +12950,7 @@ async function start() {
     // The other workspaces' folders, closed to a task's agent (one that changes Pylon reads them all).
     shutTo,
     signedInLate: (id, name) => lateSaid(id, `Signed in to ${name}`, `[The user signed in to ${name}, from the card that stayed open.]\n\n[From Pylon: carry on with what needed it.]`),
-    peek, connOfTab, conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, keepRun: (id, x) => { const run = (conns.task(id) || {}).run; if (run) DID.script(run, x); }, runOver: (id, key) => { const run = (conns.task(id) || {}).run; if (run) DID.scriptOver(run, key); }, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, inboxGot, handings: () => handings, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
+    peek, connOfTab, conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, keepRun: (id, x) => { const run = (conns.task(id) || {}).run; if (run) DID.script(run, x); }, runOver: (id, key) => { const run = (conns.task(id) || {}).run; if (run) DID.scriptOver(run, key); }, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, inboxGot, handings: () => handings, ensureWebTab, pageBeside, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, thereFrom, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
     usable, access: ACCESS_API, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), teamFile: { path: (ctx) => team().file(wsFor(ctx)), heard: (ctx) => team().heard(wsFor(ctx)) }, wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
@@ -12934,6 +13007,7 @@ async function start() {
     },
     checkSsh,
     sshConnect,
+    asksSignIn,
     sshWhy: (c) => (terms.get(c.id) || {}).why || null,
     // An agent's command on a host whose terminal is open: shown there as it runs, in the agent's
     // color, so the user sees what's being done on their server. (Its output goes to the agent.)
@@ -13043,9 +13117,18 @@ async function start() {
     box: (c) => { const wss = workspaces.list().map((w) => w.id).filter((w) => inWs(c, w)); return scriptBox(wss, {}, agentsLive().filter((t) => t.access && wss.includes(wsOfTask(t))).map((t) => t.id)); },
     fnFile: (c, fn) => { const f = pylon.fnList(c).find((x) => x.name === fn); return f ? f.file : ''; },
     emit: (c, event, data) => { for (const B of WS.values()) B.hooks.event(c.id, event, data); },
-    changed: (c) => sendPages('hooks', c.id),
+    changed: (c) => sendPages('hooks', c.id), waits: () => watchWaits,
   });
+  watchWaits = WATCHWAIT.makeWatchWaits({
+    conns, owner: watchOwner, tell: tellWatch, run: (c, why) => watches.run(c, why).catch((e) => console.error('Watch:', e.message)),
+    wait: (c, kind, w) => outside(() => pylon.waitForWatch(c, kind, { task: w.agent ? w.agent.id : '', title: w.agent ? taskName(w.agent) : '', signal: w.signal, still: w.still, asked: w.asked,
+      busy: (t) => !!t.far || (inFront() && macIdle() < 60000 && (tabs.active === t || paneNow() === t)) })), // (far: on another Mac)
+  });
+  // In at a website: another connection to the same site, with the same cookies, may be too. Its wait looks, and its watch.
+  const besides = (c) => (c.kind === 'web' ? conns.list().filter((x) => x.id !== c.id && x.kind === 'web' && (x.partition || '') === (c.partition || '') && x.state === 'needs' && SV.siteOf(x.url) === SV.siteOf(c.url)) : []);
+  conns.on('state', (c, was) => { if (c.state === 'ok' && was !== 'ok') for (const x of [c, ...besides(c)]) { pylon.maybeIn(x.id); watchWaits.signedIn(x); } });
   watches.start();
+  watchWaits.start();
   updater = SERVER.on ? SERVER.setUp({ dir: app.getPath('userData'), devices, changed: () => pushState(),
     busy: () => inCall() || devices.home.using().length > 0 || devices.phones.using().length > 0 || [...taskRunners.values()].some((r) => r.busy) })
     : UPD.setUp({ prompt, comesBack: () => { comesBack = true; }, changed: () => pushState(), loginEnv: () => loginEnv() });

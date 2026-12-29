@@ -165,6 +165,8 @@ class Connections extends EventEmitter {
     // was fixed): dropped, so they come from the address again.
     let fixed = false;
     for (const c of this.items) if (c.auth) for (const k of ['region', 'service']) if (c.auth[k] === 'true' || c.auth[k] === true) { delete c.auth[k]; fixed = true; }
+    // A mark of who signed in, kept for a short while: it's in memory only now (signed-as.js).
+    for (const c of this.items) if ('signedAs' in c) { delete c.signedAs; fixed = true; }
     if (fixed) KEEP.writeJson(this.file, this.items, { mode: 0o600 });
   }
 

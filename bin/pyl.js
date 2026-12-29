@@ -234,7 +234,7 @@ async function runWith(body, r, cmd, capture) {
     child.on('error', (e) => { process.stderr.write(`pyl: couldn’t start ${cmd[0]}: ${e.message}\n`); resolve(127); });
     child.on('exit', (c, sig) => resolve(typeof c === 'number' ? c : sig ? 128 + (os.constants.signals[sig] || 1) : 1));
   });
-  try { await post(Object.assign({}, body, { argv: ['run-end', r.run.key, String(code)] })); } catch (e) { /* the key runs out by itself */ }
+  try { const e = await post(Object.assign({}, body, { argv: ['run-end', r.run.key, String(code)] })); if (e && e.out) process.stderr.write(e.out + '\n'); } catch (e) { /* the key runs out by itself */ }
   if (capture) { current = null; return { code, out }; }
   process.exit(code);
 }

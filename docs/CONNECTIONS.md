@@ -127,6 +127,34 @@ A message from the user never ends a sign-in: they often write while they're at 
 it?"). For an agent that can't read while its command waits (Codex, Antigravity), the command ends, the card and the
 wait stay, and it's told to run the command again (`letGo`, src/pylon.js); in without that, it's told (`signedInLate`).
 
+## A sign-in that runs out while an agent works
+
+- A website (`sessionGone`, src/pylon.js; src/ended.js): seen by its page (sent to a sign-in, also another site's; a box
+  over it; "Your session has expired"), or by a call that's refused, the page's own, a `fetch` or a script's. A refusal
+  alone says little (a 403 is also a right that's missing, a 401 a call with a token or a ticket of its own). The home page
+  sent to a sign-in says it's over. Else, when calls that worked before are refused too (or none is known), the site's pages are loaded out of
+  sight (`asksSignIn`, src/main.js), and only one that asks for a sign-in gets a card. Until then the tab stays as it is, with
+  what's typed there. Nothing is downloaded from a page out of sight, and an address with a question mark isn't opened again
+  (`/add?item=1`); the home page always is looked at. After a look that said "in", a minute's rest for the page's own calls,
+  but for one that worked before; a call of the agent's or a script's is always looked into.
+- Once they're in, a refused call is made again and a script goes on where it was; the answer says they signed in again in
+  between. One that may have been done isn't made again, and the agent is told: a change that failed, or was answered with the
+  sign-in page ("sign out everywhere"). Only a 401, or a 403 that says so, was surely not done. After a click it reads the page.
+- Back as another account (src/signed-as.js: the name typed in the form differs from the one before): nothing is made again,
+  every command given before that stops, a script's calls are refused from then on, and the agent is told. Told only by two
+  e-mail addresses or two user names; two kinds, or phone numbers, can't tell, and then it goes on. Only a form one signs in
+  with counts, while a sign-in is waited for or on a sign-in page, and never a box that is or was for a password. The mark is
+  in memory only: after a restart the saved sign-in it was last in with tells (`login`), else nothing does until they sign in again.
+- Turned off for that agent, taken out of the workspace or removed while something waits (a sign-in, a key, a yes, its turn at
+  the tab): asked again after every wait, right before anything goes on (`stillHas`), and at each call of a script. The agent is
+  told as when a command is refused, and that its call wasn't made again. A tile's or an app's run goes on across workspaces.
+- Stopped, a script hears 401 for the rest of its run, and no second card comes.
+- With nobody there (a watch, a tile): no card and the page stays; the script gets a 401, never the sign-in page as if it were
+  data, and the connection says it needs a sign-in. For a watch the user is told and waited for (docs/HOOKS.md, Watches).
+- An API's key that worked and is refused: the last call that read is made again with it. It still works: only this call isn't
+  allowed. It doesn't: a new key, as at the start, and the call again. A client ID's token is renewed without a word.
+- A server's connection that drops during a command: signed in again; what only reads is run again, anything else is told.
+
 ## Speed: an agent's turns cost more than the page
 
 An agent takes about 3 s for each turn; a click takes a fraction of one. So `pyl web` saves turns:

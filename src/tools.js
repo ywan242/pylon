@@ -295,7 +295,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     await sleep(60);
     while (!t.wc.isDestroyed()) {
       if (t.wc.isLoading()) { await t.waitLoad(12000); if (!t.wc.isDestroyed() && Date.now() < until) await Promise.race([t.evalIsolated(QUIET, 'pylon-tools').catch(() => 0), sleep(400)]); break; }
-      const out = () => [...t.reqs.values()].some((r) => !r.done && r.time >= since && /^(fetch|xhr)$/i.test(r.type));
+      const out = () => [...t.reqs.values()].some((r) => !r.done && !(r.status >= 400) && r.time >= since && /^(fetch|xhr)$/i.test(r.type));
       if (!out()) { await Promise.race([t.evalIsolated(QUIET, 'pylon-tools').catch(() => 0), sleep(400)]); if (t.wc.isDestroyed() || (!t.wc.isLoading() && !out())) break; }
       if (Date.now() > until) break;
       await sleep(40);
