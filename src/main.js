@@ -5016,7 +5016,7 @@ function sysStep(id, it) {
   if (!o || it.parent) return;
   const strings = (x) => (typeof x === 'string' ? [x] : x && typeof x === 'object' ? Object.values(x).flatMap(strings) : []);
   let add = '';
-  if (it.kind === 'tool') { const l = strings(it.input).concat(it.command || ''); if (l.some((x) => /Memory\.md/.test(x))) { o.of.add(it.id); add = l.join('\n'); } }
+  if (it.kind === 'tool') { const l = strings(it.input).concat(it.command || ''); if (l.some((x) => /Memory[^/\n]*\.md/.test(x))) { o.of.add(it.id); add = l.join('\n'); } }
   else if (o.of.has(it.id)) add = String(it.text || '');
   if (add) o.said = (o.said + '\n' + add).slice(-400000);
 }
@@ -5085,13 +5085,65 @@ function sysAgain(id, n, room) {
 function sysSay(t, was, now) {
   if (was === now) return '';
   const old = new Set(sysUnits(was)), fresh = new Set(sysUnits(now));
-  // A line of a long memory that's only no longer shown (MEM.given) still holds.
-  const kept = new Set(); for (const p of [memPath(wsOfTask(t)), agentMemPath(t)]) try { for (const u of sysUnits(memRead(p))) kept.add(u); } catch (e) { /* none */ }
+  // A line of a long memory that's only no longer shown (MEM.given), or was moved to a file beside it (tidy.js), still holds.
+  const kept = new Set(); for (const p of [memPath(wsOfTask(t)), agentMemPath(t)].flatMap((f) => [f, ...TIDY.beside(f)])) try { for (const u of sysUnits(memRead(p))) kept.add(u); } catch (e) { /* none */ }
   const added = [...fresh].filter((u) => !old.has(u)), gone = [...old].filter((u) => !fresh.has(u) && !kept.has(u));
   if (!added.length && !gone.length) return '';
   const head = '[Pylon: your instructions changed since this conversation began (Pylon was updated, or a memory or your team changed). From now on they hold, over what you were told before.]';
   if (!was || added.join('').length > 20000) return `${head}\nThey are now, in full:\n${now}\n\n`;
   return [head, added.length ? 'New or changed:\n' + added.map((u) => '- ' + u).join('\n') : '', gone.length ? 'No longer holds:\n' + gone.slice(0, 80).map((u) => '- ' + u.slice(0, 400)).join('\n') : ''].filter(Boolean).join('\n') + '\n\n';
+}
+// A memory that grew too long is sorted (tidy.js) a minute after a turn of its agent, once that agent is idle: by a small
+// model, one memory at a time. A sorted one is put in its files between turns, never under an agent at work on it;
+// what was added meanwhile stays.
+const TIDY = require('./tidy');
+const TIDY_WAIT = 60000, TIDY_AGAIN = 6 * 3600000; // (one that didn't work is tried again after six hours, not with each turn)
+const tidyAt = new Map(), tidyDone = new Map(), tidyNot = new Map(), tidyOn = new Set(); // by file: its timer; sorted, to be put in; when it didn't work; being sorted
+let tidyLine = Promise.resolve();
+const tidyBusy = (p, id) => { const t = conns.task(id); return !t || t.archived || (t.kind === 'agent' && p === agentMemPath(t) && ACTIVE.has(t.status)); };
+function tidySoon(t) {
+  for (const p of [t.kind === 'agent' && agentMemPath(t), memPath(wsOfTask(t))]) {
+    if (!p || tidyOn.has(p) || Date.now() - (tidyNot.get(p) || 0) < TIDY_AGAIN) continue;
+    try { if (fs.lstatSync(p).size <= TIDY.LIMIT || !memPlain(p) || memRead(p).length <= TIDY.LIMIT) continue; } catch (e) { continue; }
+    clearTimeout(tidyAt.get(p));
+    tidyAt.set(p, setTimeout(() => { tidyAt.delete(p); if (!tidyBusy(p, t.id) && !tidyOn.has(p)) { tidyOn.add(p); tidyLine = tidyLine.then(() => tidyNow(p, t.id)).finally(() => tidyOn.delete(p)); } }, TIDY_WAIT));
+  }
+}
+// The memory as it was before it was sorted: memory-before/<its folder's name> <when>.md in Pylon's data folder.
+function tidyKeep(p, text) {
+  const dir = path.join(app.getPath('userData'), 'memory-before');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(dir, `${path.basename(path.dirname(p))} ${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.md`), text, { flag: 'wx', mode: 0o600 });
+}
+async function tidyNow(p, id) {
+  try {
+    if (tidyBusy(p, id)) return;
+    let s = tidyDone.get(p);
+    if (!s) {
+      s = await TIDY.sort(memRead(p), tidyAsk);
+      tidyDone.set(p, s);
+      if (tidyBusy(p, id)) return; // (at work again: put in after that turn)
+    }
+    tidyDone.delete(p);
+    if (!memPlain(p)) return;
+    const got = TIDY.put(p, memRead(p), s, { plain: memPlain, write: memWrite, keep: (x) => tidyKeep(p, x) });
+    if (!got) { const t = conns.task(id); if (t) setTimeout(() => tidySoon(t), 0); return; } // (lines changed meanwhile: sorted again)
+    if (got.next.length > TIDY.LIMIT) tidyNot.set(p, Date.now());
+    trace('memory sorted ' + p, `${s.text.length} → ${got.next.length}`);
+    // Its agents had these lines whole: told only where the rest is now.
+    const at = new Set(got.more), short = sysUnits(got.next).filter((u) => !at.has(u));
+    for (const t of conns.tasks) {
+      if (t.kind !== 'agent' || (p !== agentMemPath(t) && p !== memPath(wsOfTask(t)))) continue;
+      const was = sysRead(t);
+      if (was !== null) sysWrite(t, was + '\n' + short.join('\n'));
+    }
+  } catch (e) { tidyDone.delete(p); tidyNot.set(p, Date.now()); console.error('Sorting', p, e.message); }
+}
+// The AI the user picked for Pylon's own work, or the other one when that isn't there.
+async function tidyAsk(system, input) {
+  const by = [(x) => think(system, x, { model: FAST_MODEL.claude.model, effort: FAST_MODEL.claude.effort, ms: 300000 }), (x) => codexThink(system, x, { ms: 300000 })];
+  if (settings.get('agent') === 'codex') by.reverse();
+  try { return await by[0](input); } catch (e) { try { return await by[1](input); } catch (e2) { throw e; } }
 }
 // An agent with a team gives the first request to it, and then does the follow-ups itself: what it was
 // told at the start is far behind by then. So what the user writes comes with a line about the team.
@@ -5138,7 +5190,7 @@ function agentSystem(task) {
   const up = t.parent && conns.task(t.parent), im = improverOf(t);
   const team = conns.tasks.filter((x) => x.kind === 'agent' && x.parent === t.id && !x.archived);
   return [`You are the agent “${t.name}”${t.about ? ': ' + t.about : ''}. You are one long conversation with the user about this topic: what was said before still holds, and they come back to you for anything on it. ${im ? `You start in your copy of Pylon's source (${im.src}), for code only: what's put there goes into Pylon and to GitHub. Your own folder, for your memory and everything that isn't code, is ${pylon.taskDir(t.id)}: name it by its full path, as a bare file name lands in the source.` : `Your working folder is ${pylon.taskDir(t.id)}.`}`,
-    `Your own memory is the file ${f}${im ? ' (always by this full path)' : ''}. Add to it as you go what you learn about your topic and will need again (facts, decisions, the user's preferences for it), a line each, starting with the day's date (YYYY-MM-DD); fix or delete lines that turn out wrong. ${im ? '' : 'What holds for every agent in the workspace goes in the workspace\'s memory instead. '}It says now:\n${body}`,
+    `Your own memory is the file ${f}${im ? ' (always by this full path)' : ''}. You get it with every step, so it holds only what's true now and every job needs (the user's wishes, what's decided, how things work, what's open): a line each, starting with the day's date (YYYY-MM-DD). Add to it as you learn; change the line that's no longer right rather than add one beside it. What only some jobs need goes in a file by topic beside it (“Memory <topic>.md”), with one line in Memory.md saying what's in it: open it when a job needs it. What happened (progress, tests, finished work) goes in “Memory archive.md”: search it, never read it whole. Over ${TIDY.LIMIT.toLocaleString('en-US')} characters, Pylon sorts it this way itself while you're idle; no line is lost. ${im ? '' : 'What holds for every agent in the workspace goes in the workspace\'s memory instead. '}It says now:\n${body}`,
     up ? `You sit under the agent “${up.name}”: it may give you work; send it what it should know with pyl agents message "${up.name}" "…".` : '',
     team.length ? `Your team (agents under you; give one a job with pyl agents message "<name>" "…", and its answer comes back to you):\n${team.map((x) => `- ${x.name}: ${x.about || ''}`).join('\n')}${t.assistant ? '' : `\nYou lead: you split the work, put it together and check it; your team makes it, at the same time. Before you begin on anything the user asks, see which parts of it don't wait for each other, and give them all out at once, each to the member it fits best, in the user's own words. When the one it fits is at work on something else, or it fits nobody, make another under you (pyl agents new) rather than let it wait in line. The same for what every piece passes through, a review or a test: one agent for it holds up all the rest, so each builder gets its own. An agent stays in the user's list for good: one you made for a single piece, not for a topic that goes on, you take off again (pyl agents archive) once the piece is done, with what it learned in your own memory. While they work, see what else can start. A part is something that can be made and checked by itself: a small job is one part, for one member. Never the same part to two, and never a message only to keep the others informed: each one costs the user time and credits. A question, or why something doesn't work, you look into yourself or give to one; a second only when the first couldn't tell. Read what a member is for broadly: a kind of work it does is its job on a subject nobody named too. What comes later on something made (a follow-up, a change, "not good enough", a new angle) goes to the one who made it, not to the rest. (Only where the user wants the team's views, to every one of them again, before you give yours.) That it seems small, or quicker to do yourself, is no reason to keep it, and neither is an app's skill below or a subagent that could do it. Yours: where things stand, a question you can answer from what they told you, checking what comes back and putting it together. When the user wants it from you yourself, do it. When you do a member's job for another reason, say so in a line.`}` : '',
     projectSystem(t),
@@ -8234,6 +8286,7 @@ function wireTask(id, r) {
       }).then(movesDue); } // (its work is in the old project's Code first)
       // What it wrote or read in a memory this turn isn't told it as a change.
       if (now) sysSeen(now);
+      if (now) tidySoon(now);
       // Under its answer: the files it picked to show (pyl show). None picked: only how many it saved.
       if (now && now.turnAt) {
         const show = (now.show || []).filter((n) => taskFilePath(id, n));
