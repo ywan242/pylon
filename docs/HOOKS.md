@@ -59,7 +59,7 @@ Kept on the connection (`watch: { fn, every, event, on, by, task, seen, lately, 
 long as it takes. The wait is the agent's whose watch it is (the one that set it up, else the first with a hook on it): the
 usual card, on its page, in Needs you and on the phone, and one message that says there's nothing to do. With no agent it's on
 the connection. Nothing comes forward on screen. No look is made meanwhile; once they're in, one is at once, and `seen` keeps
-anything from coming twice. A restart brings back the card, not the message (`watch.out`). "Stop waiting": not asked again,
+anything from coming twice. A restart brings back the card, not the message (`watch.out`). "Not now": not asked again,
 but the looks go on and find out when it works.
 
 - Words on the connection's page (any, however old: src/words.js) are never lost to a watch: the sign-in comes on a page beside

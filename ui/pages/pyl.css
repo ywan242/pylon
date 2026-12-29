@@ -410,6 +410,11 @@ body.float .ask { margin-bottom: 6px; padding: 10px 12px; } body.float .qpics { 
 .keyfields .paypick span { color: var(--ask-dim); font-size: var(--t-sm); flex: none; }
 .keyfields .paypick select { flex: 1; min-width: 0; }
 .ask .paynote { color: var(--ask-dim); font-size: var(--t-sm); margin-top: var(--s-2); }
+/* Something to do on a page (needs.js, turnRow): the whole card opens it; its row: where, then plain words, the likeliest a button. */
+.ask.turn { padding: 12px 14px 9px; } .ask.turn .askq { font-size: 14px; line-height: 22px; } .turn.go { cursor: pointer; } .turn.go:hover { background: color-mix(in srgb, var(--ask-soft) 55%, var(--ask)); } .turn.go:hover .askx { background: none; }
+.tl { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; min-height: 30px; margin-top: 7px; padding: 0 0 0 2px; }
+.tl .tn { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 0; border: 0; background: none; color: var(--ask-dim); font: inherit; white-space: nowrap; } button.tn { color: var(--link); cursor: pointer; } .tn > span:not(.chip) { overflow: hidden; text-overflow: ellipsis; } .tn svg { flex: none; margin-left: -3px; }
+.tl .bs { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 7px; margin-left: auto; } .ask .tl .ui-button { height: 28px; padding: 0 12px; } .ask .tl .ui-button.plain { background: none; color: var(--ask-dim); padding: 0 8px; } .ask .tl .ui-button.plain:hover:not(:disabled) { color: var(--ask-text); } .tl .plain:last-child { margin-right: -6px; }
 /* A card away from its agent's own page (needs.js), on Needs you: as wide as what it's in, flat; nothing
    lit until it's pointed at. */
 .ask.needc { width: 100%; max-width: none; margin: 0; box-shadow: 0 0 0 1px var(--line-strong); animation: none; }

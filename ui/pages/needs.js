@@ -183,6 +183,19 @@ document.addEventListener('click', (e) => {
     .then((r) => { if (here && r && r.tab) { paneShow(r.tab); } if (here) reload(); })
     .catch((err) => toast(String((err && err.message) || err).replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '')));
 });
+// Something to do on a page, or a sign-in there: what to do is its first line; under it the page it's on, which a click
+// anywhere on the card opens, and what else there is, plain, the likeliest last. there: that page is on show now.
+const isTurn = (c) => (c.k === 'signin' ? !c.plain : !!c.acts);
+const NGO = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.500L10.500 8L6 12.500"/></svg>';
+// → { row, go: whether a click on it goes somewhere }; at: the attribute its buttons have
+function turnRow(c, there, at) {
+  const name = c.site ? c.site.name : '', go = c.link ? c.link.label : c.noPage || !name || there ? '' : `Open ${name}`;
+  const bs = (c.buttons || c.acts || []).filter((b) => b.id !== 'said' || there), chip = name ? chipOf(c.site, 16) : '';
+  const where = go ? `<button type="button" class="tn" data-turn>${chip}<span>${esc(go)}</span>${NGO}</button>` : there && name ? `<span class="tn">${chip}<span>${esc(c.watching || name)}</span></span>` : '';
+  return { go: !!go, row: where || bs.length ? `<div class="tl">${where}${bs.length ? `<span class="bs">${bs.map((b) => `<button type="button" class="ui-button${b.primary ? ' primary' : ['said', 'chrome-done'].includes(b.id) ? '' : ' plain'}" ${at}="${esc(b.id)}">${esc(b.label)}</button>`).join('')}</span>` : ''}</div>` : '' };
+}
+// A click on the card itself, not on a button in it or while its words are being selected.
+const onTurn = (e) => { const b = e.target.closest('.ask.turn.go'); return b && (e.target.closest('[data-turn]') || (!e.target.closest('button, a, input') && !(String(getSelection()) && b.contains(getSelection().anchorNode)))) ? b : null; };
 // c: one card; o.said: what came of it.
 function needCard(c, o) {
   o = o || {};
@@ -205,8 +218,8 @@ function needCard(c, o) {
     : `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" inputmode="numeric" maxlength="4" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`)).join('')}</div>`
     + `<div class="opts">${btn('pay', c.title.replace(/^Pay (.*) to .*\?$/, 'Pay $1'), 'primary')}${btn('stop', 'Not now')}</div>${c.note ? `<div class="paynote">${esc(c.note)}</div>` : ''}`, 'form');
   if (c.k === 'signin' && c.plain) return box('', `${q}${detail}<div class="opts">${c.buttons.map((b) => btn(b.id, b.label, b.primary ? 'primary' : '')).join('')}</div>`);
-  if (c.k === 'signin') return box('', `<div class="askq">${from}${esc(c.title)}${c.watching ? `. ${esc(c.watching)}.` : ''}</div>${detail}<div class="opts">${c.noPage ? '' : btn('go', 'Show the page', 'primary')}${c.buttons.map((b) => btn(b.id, b.label, c.noPage && b.primary ? 'primary' : '')).join('')}</div>`);
-  return box('', `${q}${detail}<div class="opts">${btn('go', c.go || 'Open', 'primary')}${(c.acts || []).map((b) => btn(b.id, b.label)).join('')}</div>`);
+  if (isTurn(c)) { const t = turnRow(c, false, 'data-nd'); return box(`turn${t.go ? ' go' : ''}`, q + t.row); }
+  return box('', `${q}${detail}<div class="opts">${btn('go', c.go || 'Open', 'primary')}</div>`);
 }
 // Under an agent's words: how the cards of those it named ended, a line each. (While one waits, it's over the message box: task.js.)
 const needsUnder = (l) => (l || []).filter((n) => !n.card).map((n) => `<div class="did needsaid">${NTICK}<span class="dw"><b>${esc(n.name)}</b> · ${esc(n.said)}</span></div>`).join('');
@@ -215,6 +228,7 @@ const needHeld = steady('.needc', (x) => `${x.dataset.nt} ${x.dataset.nq}`);
 function needDo(box, v, i) {
   const { nt: id, nq: q, nk: k } = box.dataset, key = `${id} ${q}`, on = NC.on.get(key) || new Set(), labels = [...box.querySelectorAll('.ql')].map((x) => x.textContent);
   if (v === 'go') { window.browser.invoke('open-task', id); return; }
+  if (v === 'turn') { window.browser.invoke('card-page', { id, q }).catch((e) => toast(String((e && e.message) || e))); return; }
   const values = Object.fromEntries([...box.querySelectorAll('input, select')].map((x) => [x.name, x.value]));
   let cmd = 'task-answer', a = { choice: v };
   if (k === 'question') {
@@ -246,6 +260,7 @@ document.addEventListener('click', (e) => {
   if (!box) return;
   e.stopImmediatePropagation();
   if (b && !needHeld(box)) needDo(box, b.dataset.nd, b.dataset.ni === undefined ? undefined : Number(b.dataset.ni));
+  else if (!b && onTurn(e) && !needHeld(box)) needDo(box, 'turn');
 });
 document.addEventListener('submit', (e) => {
   const box = e.target.closest('.needc');

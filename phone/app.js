@@ -762,7 +762,7 @@ function drawCard() {
   else if (!c) box.innerHTML = `<button class="fd" data-do="dopen" aria-expanded="false" aria-label="Show what waits"><span class="dot"></span><span class="t">${whose(l[0])}${asks1(l[0])}</span>${l.length > 1 ? `<i>${l.length - 1} more</i>` : ''}${I.up2}</button>`;
   else {
     const wait = S.busy === c.q ? 'disabled' : '', on = picks(c.q), { ask, rest } = c.k === 'question' ? deckSplit(c.title) : { ask: c.title, rest: '' }, long = c.k === 'question' && !rest && c.title.length > 60, more = stays ? box.querySelector('.nx') : null;
-    let h = `<div class="stk">${more ? more.outerHTML : n ? `<button class="nx" data-do="dnext" aria-label="Show the next"><span class="t">${whose(n)}${asks1(n)}</span>${l.length > 2 ? `<i>${l.length - 2} more</i>` : ''}${I.right}</button>` : ''}<div class="ask">${S.done ? '' : `<button class="fo" data-do="dfold" aria-label="Fold">${I.down}</button>`}<div class="in"><div class="q${long ? ' cut3' : ''}">${whose(c)}${c.risky ? '<i>Risky</i><span> · </span>' : ''}${long ? `<b data-full="${esc(c.title)}"></b>` : esc(ask)}</div>${rest ? `<div class="d rest"><b data-full="${esc(rest)}"></b></div>` : ''}${c.detail ? `<div class="d${c.mono ? ' mono' : ''}">${esc(c.detail)}</div>` : ''}`;
+    let h = `<div class="stk">${more ? more.outerHTML : n ? `<button class="nx" data-do="dnext" aria-label="Show the next"><span class="t">${whose(n)}${asks1(n)}</span>${l.length > 2 ? `<i>${l.length - 2} more</i>` : ''}${I.right}</button>` : ''}<div class="ask${c.k === 'page' && !S.done && c.id === S.talk.id ? ' turn" data-do="site' : ''}">${S.done ? '' : `<button class="fo" data-do="dfold" aria-label="Fold">${I.down}</button>`}<div class="in"><div class="q${long ? ' cut3' : ''}">${whose(c)}${c.risky ? '<i>Risky</i><span> · </span>' : ''}${long ? `<b data-full="${esc(c.title)}"></b>` : esc(ask)}</div>${rest ? `<div class="d rest"><b data-full="${esc(rest)}"></b></div>` : ''}${c.detail ? `<div class="d${c.mono ? ' mono' : ''}">${esc(c.detail)}</div>` : ''}`;
     if (!S.done) h += aboutHtml(c, c.id);
     if (c.k === 'question' && !S.done) h += opsHtml(c, c.id, on, 'data-op', wait) + ownHtml(c, wait);
     h += '</div>';
@@ -773,7 +773,7 @@ function drawCard() {
     else if (c.k === 'run') h += `<div class="bs"><button class="bt soft" data-rsay="no" ${wait}>${esc(c.no)}</button><button class="bt p" data-rsay="yes" ${wait}>${esc(c.yes)}</button></div>`;
     else if (c.k === 'code') h += `<div class="codein otp"><input id="otp" aria-label="Code" type="text" inputmode="${c.letters ? 'text' : 'numeric'}" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="14" ${wait}>${c.n ? '<div class="boxes" aria-hidden="true"></div>' : ''}</div><div class="bs"><button class="bt soft" data-do="decline" ${wait}>${esc(c.no)}</button><button class="bt p" data-do="code" ${wait}>${S.busy === c.q ? 'Signing in…' : 'Send'}</button></div>`;
     else if (c.k === 'mac' && c.no) h += `<div class="bs"><button class="bt soft" data-do="decline" ${wait}>${esc(c.no)}</button></div>`;
-    else if (c.k === 'page') h += `<div class="bs"><button class="bt soft" data-do="pagenot" ${wait}>${esc(c.no)}</button><button class="bt p" data-do="site">Open the page</button></div>`;
+    else if (c.k === 'page') h += `<div class="tl"><button class="tn" data-do="site"><span class="chip"${c.at && c.at.color ? ` style="background:${esc(c.at.color)};color:${esc(c.at.fg || '#fff')}"` : ''}>${esc(((c.at || {}).letter || c.site || '?').slice(0, 1).toUpperCase())}</span><span>Open ${esc(c.site)}</span>${I.right}</button><button class="qt" data-do="pagenot" ${wait}>${esc(c.no)}</button></div>`;
     else if (c.multi) h += `<div class="bs"><button class="bt p" data-do="picked" ${wait}>Send</button></div>`;
     const had = c.k === 'code' && $('#otp'), here = had && document.activeElement === had, v = c.k === 'code' && S.code && S.code.q === c.q ? S.code.v : '';
     const stay = ownStay(), y = was === now && box.querySelector('.in') ? box.querySelector('.in').scrollTop : 0;
@@ -1235,8 +1235,8 @@ function siteWords() {
   if (!V || !V.site || !b || !t) return;
   const mine = mineNow(), n = V.name || (t.site || {}).name || 'Website';
   b.classList.toggle('mine', mine);
-  b.querySelector('.tb b').textContent = mine ? 'You’re in control' : n;
-  b.querySelector('.tb small').textContent = mine ? `${n} · ${t.name} waits` : 'Website · View only';
+  b.querySelector('.tb b').textContent = n;
+  b.querySelector('.tb small').textContent = mine ? (t.site || {}).host || '' : 'Website · View only';
   const key = JSON.stringify([mine, V.field || 0, V.over || 0, mine ? [t.card.title, t.card.detail] : [doing(), t.status, t.working]]), bot = b.querySelector('.bot');
   if (bot.dataset.key === key) return;
   bot.dataset.key = key;
@@ -1245,7 +1245,7 @@ function siteWords() {
     const kind = { code: 'text', datetime: 'text' }[f.type] || f.type || 'text';
     bot.innerHTML = `<div class="ft"><span>${esc(f.name || 'Write here')}</span><button data-do="sitetype">Done</button></div>${f.lines ? '<textarea id="field" rows="3"></textarea>' : `<input id="field" type="${esc(kind)}" ${f.type === 'code' ? 'inputmode="numeric" autocomplete="one-time-code"' : 'autocomplete="off"'} ${f.type === 'email' ? 'autocapitalize="off"' : ''} enterkeyhint="done">`}`;
     const i = $('#field'); i.value = f.value; i.focus();
-  } else if (mine) bot.innerHTML = `<p>${t.card.detail && !/^On /.test(t.card.detail) ? esc(t.card.detail) : esc(t.card.title)}</p><button class="bt p big" data-do="siteback1">Hand back to ${esc(t.name)}</button>`;
+  } else if (mine) bot.innerHTML = `<div class="sb"><span>${esc(t.card.title)}</span><button class="bt soft" data-do="siteback1">Done</button></div>`;
   else bot.innerHTML = `<div class="who">${mark(t.name)}<span class="c"><b>${esc(t.name)}</b><small>${t.now ? '<i class="car"></i>' : ''}${esc(V.over ? (t.now ? t.now.text : 'It has gone on from this page') : doing())}</small></span>${t.status === 'running' && t.working ? `<button class="bt" data-do="stop">${I.stop}Stop</button>` : ''}</div>`;
 }
 // The page stopped to say or ask something: it goes on once that's answered.

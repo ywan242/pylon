@@ -711,7 +711,7 @@ function agentHtml(a, i, t) {
     + `<span class="atx"><span class="atl">${esc(a.title)}</span><span class="amt">${esc(meta)}</span></span><span class="schev">${iconSvg('chev')}</span></button>${body}</div>`;
 }
 // The dock, under the conversation (and in the floating card): its question, when it has one; else the reply box.
-function renderDock(t, cur, busy, working, w, signPage) {
+function renderDock(t, cur, busy, working) {
   // A crew member's view: the box talks to that member.
   const mem = T.member && t.crew && (t.crew.members || []).find((m) => m.name === T.member);
   if (mem && !FLOAT) {
@@ -734,7 +734,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
   dock.hidden = !!(t.there && t.there.over); // (not shared with the user any more: to read)
   if (dock.hidden) return;
   if (!dock.querySelector(':scope > #dcard')) { dock.innerHTML = '<div id="dcard"></div><div id="dbox"></div>'; delete dock.dataset.h; T.cardKey = ''; }
-  const came = drawDeck(t, cur, w, signPage), q0 = t.ask && t.ask.type !== 'question' ? t.ask : null;
+  const came = drawDeck(t, cur), q0 = t.ask && t.ask.type !== 'question' ? t.ask : null;
   // The question its box answers too: its own, when it's the first card, open or folded.
   const qq = !!T.boxQ || T.card && T.card.k === 'question' && T.card.task === T.id && t.ask && t.ask.id === T.card.q;
   T.waitCard = qq ? '' : q0 ? (q0.left ? '' : 'approve') : t.key ? (t.key.left ? '' : 'key') : t.pay ? (t.pay.left ? '' : 'pay') : t.signin ? 'signin' : (t.cards || []).some((c) => c.acts && c.task === T.id) ? 'guide' : ''; // (one whose command has gone stays when they write)
@@ -779,7 +779,7 @@ function deckHere() {
   return T.deck;
 }
 // (Of its own, a page or a terminal that only waits is no card: the conversation says so, and it's beside it.) → whether another card is on show now.
-function drawDeck(t, cur, w, signPage) {
+function drawDeck(t, cur) {
   const D = deckHere(), all = (t.cards || []).filter((c) => c.k !== 'open' || c.acts || c.task !== T.id), box = $('dcard');
   let l = deckOrder(D, all);
   if (t.front && t.front.at !== T.frontAt) { T.frontAt = t.front.at; const was = D.fold; deckFront(D, T.id, t.front.q); l = deckOrder(D, all); if (was) T.unfolded = true; }
@@ -810,7 +810,7 @@ function drawDeck(t, cur, w, signPage) {
   if (!c) { patch(box, l.length ? foldHtml(l) : ''); return came; }
   T.q = k0;
   if (c.k === 'approve') { T.opts = c.opts; if (T.opt >= T.opts.length) T.opt = 0; }
-  const n = l[1], html = `<div class="stk${c.k === 'question' && withPics(c) ? ' withpics' : ''}">${n ? `<button type="button" class="nx" data-act="dnext" aria-label="Show the next: ${esc(n.name)}, ${asks1(n)}"><span class="t"><span>${esc(n.name)} · </span>${asks1(n)}</span>${l.length > 2 ? `<i>${l.length - 2} more</i>` : ''}<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.500L10.500 8L6 12.500"/></svg></button>` : ''}${dockCard(c, cur, w, signPage)}</div>`;
+  const n = l[1], html = `<div class="stk${c.k === 'question' && withPics(c) ? ' withpics' : ''}">${n ? `<button type="button" class="nx" data-act="dnext" aria-label="Show the next: ${esc(n.name)}, ${asks1(n)}"><span class="t"><span>${esc(n.name)} · </span>${asks1(n)}</span>${l.length > 2 ? `<i>${l.length - 2} more</i>` : ''}<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.500L10.500 8L6 12.500"/></svg></button>` : ''}${dockCard(c, cur)}</div>`;
   if (box._html !== html) { patch(box, html); for (const x of box.querySelectorAll('button:disabled')) x.disabled = false; }
   // What was typed in its fields.
   const v = T.vals.get(key);
@@ -825,7 +825,7 @@ function asked(c, key) {
 }
 const foldHtml = (l) => `<button type="button" class="fd" data-act="dopen" aria-expanded="false" aria-label="Show what waits: ${esc(l[0].name)}, ${asks1(l[0])}"><span class="ui-dot agent"></span><span class="t"><span>${esc(l[0].name)} · </span>${asks1(l[0])}</span>${l.length > 1 ? `<i>${l.length - 1} more</i>` : ''}<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg></button>`;
 // c: a card (src/needs.js, cardsOf). A long question: what it asks first, the rest in two lines with More.
-function dockCard(c, cur, w, signPage) {
+function dockCard(c, cur) {
   const own = c.task === T.id, from = `<span class="askfrom">${esc(c.name)} · ${c.risky ? '<b>Risky</b> · ' : ''}</span>`;
   const fold = `<button type="button" class="askx fo" data-act="dfold" aria-label="Fold" data-tip="Fold">${FOLD}</button>`;
   const box = (cls, inner, foot, more) => `<div class="ask dk${cls}" role="dialog" aria-label="${esc(c.title)}" data-qid="${esc(c.q)}"${own ? '' : ` data-nt="${esc(c.task)}"`}${more || ''}>${fold}${inner[0]}<div class="in">${inner.slice(1).join('')}</div>${foot}</div>`;
@@ -855,20 +855,12 @@ function dockCard(c, cur, w, signPage) {
     return form('payForm', `<div class="in">${q}${detail}<div class="keyfields">${c.fields.map(field).join('')}</div></div>`
       + `<div class="opts"><button class="ui-button primary opt" data-pay="pay">${esc(c.title.replace(/^Pay (.*) to .*\?$/, 'Pay $1'))}</button><button type="button" class="ui-button opt" data-pay="stop">Not now</button></div>${c.note ? `<div class="paynote">${esc(c.note)}</div>` : ''}`);
   }
-  if (c.k === 'signin') {
-    // Where to sign in, and that it goes on by itself; a saved password fills in with one click. On show beside it: the page, or one
-    // it opened to sign in with (a "Continue with Google"). Another agent's page is in its own conversation.
-    const onIt = signPage && cur && (cur.tab === signPage.tab || cur.parent === signPage.tab);
-    const go = c.noPage || c.plain ? '' : !own ? `<button class="ui-button primary opt" data-dgo="${esc(c.task)}">Show the page</button>` : signPage ? (onIt ? '' : `<button class="ui-button primary opt" data-ptab="${esc(signPage.tab)}">Show the page</button>`)
-      : w ? `<button class="ui-button primary opt" data-conn="${esc(w.id)}">Go to ${esc(w.name)}</button>` : '';
-    const say = c.title + (c.watching ? `. ${c.watching}.` : '');
-    return box('', ['', c.plain ? q : `<div class="askq wait"><span class="ui-spinner sm"></span><span>${from}${esc(say)}</span></div>`, detail],
-      `<div class="opts">${go}${c.buttons.map((b) => `<button class="ui-button opt${b.primary && !go ? ' primary' : ''}" data-signin="${esc(b.id)}">${esc(b.label)}</button>`).join('')}</div>`);
-  }
-  // Something only they can do on the page beside it: what it is, then Done.
-  if (c.acts) {
-    const go = !own ? `<button class="ui-button primary opt" data-dgo="${esc(c.task)}">Show the page</button>` : cur && (cur.tab === c.tab || cur.parent === c.tab) ? '' : `<button class="ui-button primary opt" data-ptab="${esc(c.tab)}">Show the page</button>`;
-    return box('', ['', q, detail], `<div class="opts">${go}${c.acts.map((b, i) => `<button class="ui-button opt${!i && !go ? ' primary' : ''}" data-guide="${esc(b.id)}">${esc(b.label)}</button>`).join('')}</div>`);
+  if (c.k === 'signin' && c.plain) return box('', ['', q, detail], `<div class="opts">${c.buttons.map((b) => `<button class="ui-button opt${b.primary ? ' primary' : ''}" data-signin="${esc(b.id)}">${esc(b.label)}</button>`).join('')}</div>`);
+  // Something only they can do on a page, or a sign-in (needs.js). On show beside it: that page, or one it opened to sign in with.
+  if (isTurn(c)) {
+    const there = !!cur && ((!!c.tab && (cur.tab === c.tab || cur.parent === c.tab)) || (!!c.conn && cur.conn === c.conn)), long = c.title.length > DECK_LONG / 2 || c.title.includes('\n');
+    const r = turnRow(c, there, c.acts ? 'data-guide' : 'data-signin');
+    return box(` turn${r.go ? ' go' : ''}`, ['', `<div class="askq${long ? ' cut3' : ''}">${own ? '' : from}${long ? `<span data-full="${esc(c.title)}"></span>` : esc(c.title)}</div>`], r.row);
   }
   // Only its own page can settle it.
   return box('', ['', q, detail], `<div class="opts"><button class="ui-button primary opt" data-dgo="${esc(c.task)}">${esc(c.go || 'Open')}</button></div>`);
@@ -1232,7 +1224,6 @@ function drawTask() {
   h += steps;
   // (Its sign-in's card may stay while it's at rest: a watch's.)
   const w = (t.status === 'needs' ? t.waiting === 'sign-in' : t.signin) ? t.waitingOn : null;
-  const signPage = w && pages.find((p) => p.conn === w.id);
   if (t.status === 'needs' && t.waiting === 'sign-in') {
     // The sign-in itself is the card in the dock; here, only while there's no card.
     if (!t.signin) h += `<div class="cline wait"><span class="ui-dot agent"></span><span>Waiting for you to sign in${w ? ` to <b>${esc(w.name)}</b>` : ''}.</span></div>`;
@@ -1279,7 +1270,7 @@ function drawTask() {
 
   // The card above the box: one that leaves fades out where it was, one that comes is there after it.
   const card = askOn(), had1 = moves && card && !member ? cardEl() : null, was1 = had1 && { box: had1.getBoundingClientRect(), c: ghost(had1) }, edge = !!$('dock').querySelector('.nx');
-  renderDock(t, cur, busy, working, w, signPage);
+  renderDock(t, cur, busy, working);
   if (moves && askOn() !== card) {
     const c = cardEl(), e = $('dock').querySelector('.nx');
     if (was1) goAway(was1.c, was1.box, $('left'));
@@ -1634,6 +1625,8 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-signin]'))) { const x = b; x.disabled = true; setTimeout(() => { x.disabled = false; }, 2500); call('task-signin', { id: T.card.task, q: T.card.q, choice: x.dataset.signin }); return; }
   if ((b = el('[data-guide]'))) { b.disabled = true; call('task-guide', { id: T.card.task, q: T.card.q, choice: b.dataset.guide }); return; }
   if ((b = el('[data-dgo]'))) { call('open-task', { id: b.dataset.dgo, q: T.card.q }); return; }
+  // The card of something to do on a page: that page beside this conversation, also another agent's.
+  if (T.card && onTurn(e)) { call('card-page', { id: T.card.task, q: T.card.q, beside: FLOAT ? '' : T.id }).then((r) => { if (r && r.tab) { paneShow(r.tab); renderTask(); reload(); } }).catch((err) => toast(String((err && err.message) || err).replace(/^Error invoking remote method '[\w-]+': (Error: )?/, ''))); return; }
   if (el('#dcard [data-more]')) { T.deck.more.add(T.cardKey); cutWords(); return; }
   if ((b = el('[data-plan]'))) { if (T.groups.has('plan')) T.groups.delete('plan'); else T.groups.add('plan'); renderTask(); return; }
   if ((b = el('[data-agent]'))) { const g = 'a' + b.dataset.agent; if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }

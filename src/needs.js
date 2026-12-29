@@ -17,13 +17,13 @@ const aboutOf = (a) => ({ ...(a.things && a.things.length ? { things: a.things }
 // Ones only its page can settle (steps marked on a site, a command in its terminal) are k 'open'.
 function cardsOf(w) {
   const out = [];
-  for (const s of w.signs) out.push({ q: s.id, k: 'signin', what: 'a sign-in', title: s.card.title || 'Sign in', ...(s.card.plain ? { plain: true } : {}), ...(s.card.noPage ? { noPage: true } : {}), watching: s.card.watching || '', detail: s.card.detail || '', buttons: s.card.buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })), at: s.at });
+  for (const s of w.signs) out.push({ q: s.id, k: 'signin', what: 'a sign-in', title: s.card.title || 'Sign in', ...(s.card.plain ? { plain: true } : {}), ...(s.card.noPage ? { noPage: true } : {}), watching: s.card.watching || '', ...(s.card.link ? { link: s.card.link } : {}), conn: (s.key || {}).term || ((s.key || {}).tab || {}).conn || '', tab: ((s.key || {}).tab || {}).id || '', detail: s.card.detail || '', buttons: s.card.buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })), at: s.at });
   for (const a of w.asks) out.push(a.type === 'question'
     ? { q: a.id, k: 'question', what: 'an answer to a question', title: a.ask, options: (a.options || []).map((o) => ({ label: o.label, desc: o.desc || '', ...(o.pic ? { pic: o.pic } : {}) })), multi: !!a.multi, ...aboutOf(a), ...(a.auto ? { auto: a.auto } : {}), at: a.at }
     : { q: a.id, k: 'approve', what: 'an approval', title: a.ask || a.title, detail: a.detail || '', mono: !!a.mono, risky: !!a.risky, why: a.why || '', opts: optsOf(a), ...aboutOf(a), at: a.at });
   for (const k of w.keys) out.push({ q: k.id, k: 'key', what: 'a key', title: k.title, detail: k.detail || '', fields: k.fields, create: !!k.create, at: k.at });
   for (const p of w.pays) out.push({ q: p.id, k: 'pay', what: 'a payment', title: p.title, detail: p.detail || '', note: p.note || '', fields: p.fields, at: p.at });
-  if (w.guide) out.push({ q: w.guide.id, k: 'open', what: 'something for them to do on a page', title: `Your turn on ${w.guide.name}`, detail: w.guide.say, go: 'Show the page', tab: (w.guide.tab || {}).id || '', acts: [{ id: 'said', label: 'Done' }, { id: 'closed', label: 'Not now' }] });
+  if (w.guide) out.push({ q: w.guide.id, k: 'open', what: 'something for them to do on a page', title: w.guide.say, conn: w.guide.conn, tab: (w.guide.tab || {}).id || '', acts: [{ id: 'closed', label: 'Not now' }, { id: 'said', label: 'Done' }] });
   if (w.runAsk) out.push({ q: w.runAsk.id, k: 'open', what: 'an answer to a command in the terminal', title: w.runAsk.kind === 'password' ? 'A command asks for your password' : 'A command asks you something', detail: w.runAsk.kind === 'password' ? '' : w.runAsk.lines || '', mono: true, go: 'Open' });
   if (!out.length && w.page) out.push({ q: 'needs', k: 'open', what: 'the page they are driving, handed back', title: w.page, detail: '', go: 'Open' });
   return out;

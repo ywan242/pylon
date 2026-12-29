@@ -1314,7 +1314,7 @@ function makePylon(o) {
   const otherWords = (conn) => `The user signed in to ${conn.name} as another account than before.`;
   // A command from before that, whatever it waited for (that sign-in, its turn, a yes): it was meant for the other account.
   const otherStop = (conn, action) => ({ out: `${otherWords(conn)} “${action}” was asked for before that, and isn't done now: look whether it's still what they want.`, code: 4 });
-  const signInStopped = new Map(); // connection id → when the user pressed Stop waiting
+  const signInStopped = new Map(); // connection id → when the user pressed Not now
   const userStopped = (conn) => Date.now() - (signInStopped.get(conn.id) || 0) < 30 * 1000;
   // The user wrote while a command waits for their sign-in, to an agent that can't read it until the command ends:
   // the command ends, the card and the wait stay. (It was taken for “stop waiting” once: a sign-in half done was lost.)
@@ -1381,7 +1381,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // On the page here; in Chrome first only when the user set it so.
     const via = o.signInWith ? await o.signInWith() : null;
     if (!signInWaits.has(conn.id)) { asideNow.delete(`${ctx.task || ''} ${conn.id}`); lookNow.delete(`${ctx.task || ''} ${conn.id}`); } // over since: what it's told is how it ended
-    // Run again straight after the user said Stop waiting: no new card.
+    // Run again straight after the user said Not now: no new card.
     if (userStopped(conn) && !signInWaits.get(conn.id)) return false;
     const key = `${ctx.task || ''} ${conn.id}`;
     // The rest of the same command line (open; read): it ends as well, or the agent wouldn't get to read.
@@ -1433,7 +1433,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
           if (ctx.rests && ctx.signal.aborted && !w.go.size) { T('no longer wanted'); break; }
           if (!conns.get(conn.id)) { T('removed'); break; }
           if (want.none() || (late.size && !w.go.size && calledOff && [...late].every(calledOff))) { T('called off'); break; }
-          if (!card.open()) { signInStopped.set(conn.id, Date.now()); T('stopped', 'the card was closed (Stop waiting, or its X)'); break; } // the user closed it: stop waiting
+          if (!card.open()) { signInStopped.set(conn.id, Date.now()); T('stopped', 'the card was closed (Not now)'); break; } // the user closed it: stop waiting
           // Twice in a row: between two steps of a sign-in, a page can briefly look signed in.
           // (A page that asks for a one-time code has no password box either, and isn't through.)
           // On the page here, one between two steps (“check your phone”, the site's front page) isn't in either: what
@@ -1823,7 +1823,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   const guides = new Map(); // task → what the user is asked to do on a page now: { id, tab, conn, name, say, end: how it was ended: on its card, on a phone, by a message }
   async function guideUser(conn, argv, who, ctx) {
     const say = String(argv[0] || '').trim();
-    if (argv.length !== 1 || !say || /^(ref_\d+|--\S*)$/.test(say)) throw new Error(`pyl web ${conn.id} guide "<what to do>"\nThe user reads it on a card in the conversation, in your words, with the page beside it: name the button or box as the page does.`);
+    if (argv.length !== 1 || !say || /^(ref_\d+|--\S*)$/.test(say)) throw new Error(`pyl web ${conn.id} guide "<what to do>"\nIt's the user's card in the conversation, word for word, and a click on it opens the page: one short sentence that says what to do, naming the button or box as the page does (“Tick “I’m not a robot”, then press Continue.”).`);
     // A site whose sign-ins are manual: the user drives its sign-in page.
     if (conn.manual) { const t = await ensureWebTab(conn); if (!(await signedIn(t, conn))) { const ok = await waitForSignIn(conn, t, who, ctx); stillHas(conn, ctx, 'guide', who); return ok ? { out: `${conn.name} needed a sign-in, and the user has signed in now. Read the page again.`, code: 4 } : { out: notSignedIn(conn, ctx), code: 3 }; } }
     const tab = await ensureWebTab(conn);

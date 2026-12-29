@@ -3112,6 +3112,7 @@ function cardsWait(t) {
   const g = on && pylon && pylon.guideOf(t.id);
   const c = NEEDS.cardsOf({ asks: myAsks(t), signs: l(signWaits), keys: l(keyWaits), pays: l(payWaits), guide: g && !g.end ? g : null, runAsk: runAsk(t.id),
     page: on && !stillWaiting(t.id) && t.waiting !== 'sign-in' ? (t.waiting === 'manual' ? 'Waits for you to hand the page back' : 'Waits for you on its page') : '' });
+  for (const x of c) { const s = x.conn && conns.get(x.conn); if (s) x.site = Object.assign({ name: s.name }, look(s)); }
   for (const x of c) if (!x.at) { const k = `${t.id} ${x.q}`; if (!openSince.has(k)) openSince.set(k, Date.now()); x.at = openSince.get(k); }
   return c;
 }
@@ -3183,7 +3184,7 @@ function cancelAsk(task, words) {
   if (l.length || cards.length) sendPages('tasks', null);
   return l.map((q) => q.ask).concat(cards.map((x) => x.title), w ? takeBack(task, w) : []);
 }
-// A task waiting for a sign-in: its card, answered from the task's page instead (Fill it in, Stop).
+// A task waiting for a sign-in: its card, answered from the task's page instead.
 const signWaits = new Waits(); // task id → { id: the card's prompt id, card: its words and buttons }
 const modeOf = () => 'auto'; // every agent goes ahead on its own (the user, 20 Dec 2026)
 // Why a card asks: the vault, a trigger… always do; an action asks only on a production server.
@@ -3732,7 +3733,7 @@ function followTab(conn, tab, since) {
   return n;
 }
 // The card on a connection's tab while Pylon waits for the user to sign in. It goes away by
-// itself once they have; "Stop waiting" gives up and tells the agent.
+// itself once they have; "Not now" gives up and tells the agent.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // "Continue with Google" on a sign-in page: the button the site shows for it (its own, or
 // Google's, which sits in a frame from accounts.google.com), to press for the user from the card.
@@ -3762,6 +3763,23 @@ async function pressGoogle(tab) {
   await ev('mousePressed', { button: 'left', buttons: 1, clickCount: 1 });
   await ev('mouseReleased', { button: 'left', buttons: 0, clickCount: 1 });
   return true;
+}
+// Sign in, on the card: the saved sign-in goes into the page's form and Return sends it, as the user would. A site that
+// asks for the name first and the password on its next page gets both; what comes after (a code, a wrong password) is theirs.
+async function fillAndSend(tab, item) {
+  const asks = () => tab.evalIsolated("[...document.querySelectorAll('input[type=password]')].some((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !e.disabled && getComputedStyle(e).visibility !== 'hidden'; })", 'pyl-asks').catch(() => false);
+  for (let i = 0; i < 2 && !tab.wc.isDestroyed(); i++) {
+    const r = await tools.call('vault_fill', { tab_id: tab.id, item_id: item.id }, { who: 'You', user: true, gate: true });
+    const put = r && !r.isError ? ((r.content || [])[0] || {}).text || '' : '';
+    if (!/ → ref_/.test(put)) return;
+    const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
+    await tab.cdp('Input.dispatchKeyEvent', Object.assign({ type: 'keyDown', text: '\r' }, key));
+    await tab.cdp('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp' }, key));
+    if (/^password → /m.test(put)) return;
+    let on = false;
+    for (let n = 0; n < 20 && !on; n++) { await sleep(400); on = await asks(); }
+    if (!on) return;
+  }
 }
 // Google's own sign-in pages: never where Chrome begins, nor what's loaded again after (the site's own page is).
 const REFUSES = /^https:\/\/accounts\.google\.com\//;
@@ -4173,37 +4191,41 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
   const show = () => {
     const item = saved();
     let card;
-    const viaChrome = !!browser;
+    const viaChrome = !!browser, byChrome = refused && other && !userThere();
+    // What to do is the card's first line, whole; under it where (link: a click anywhere on the card, else its page in
+    // Pylon), then the other ways, plain, and last the one most likely (docs/DESIGN-SYSTEM.md).
     // Chrome didn't do it: the page in Pylon is the other way, so nobody is stuck.
-    const here = { id: 'here', label: 'Sign in here instead' };
+    const here = { id: 'here', label: 'Sign in here instead' }, stop = { id: 'stop', label: 'Not now' };
     if (viaChrome && chrome) {
-      const s = chrome.state, b = browser.name, stop = { id: 'stop', label: 'Stop' };
+      const s = chrome.state, b = browser.name;
       id = prompt(card = { task: taskId || '', tab: !taskId && tab && tabs.get(tab.id) ? tab.id : '',
-        type: 'signin', noPage: inChrome(), tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
-        title: s === 'failed' ? `Couldn’t bring the sign-in over from ${b}` : s === 'checking' ? 'Checking your sign-in…' : s === 'code' ? `One more step to sign in to ${called}` : s === 'closed' || chrome.notYet ? `Not signed in to ${called} yet` : `Sign in to ${called} in ${b}`,
-        detail: s === 'failed' ? chrome.message : s === 'checking' ? (browser.fresh ? `The ${b} window closes by itself.` : '') : s === 'code' ? 'Enter the code on the page open here. Pylon goes on once you’re in.' : s === 'closed' ? `The ${b} window was closed before you were in.` : chrome.notYet ? (browser.fresh ? 'The page is open again. Finish there first.' : 'Finish there first.')
-          : browser.fresh ? 'Pylon goes on once you’re in.' : `Pylon goes on once you’re in. If macOS asks about ${b}’s sign-ins, choose Always Allow.`,
+        type: 'signin', noPage: inChrome(), tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '', detail: '',
+        title: s === 'failed' ? `Couldn’t bring the sign-in over from ${b}. ${chrome.message}` : s === 'checking' ? `Checking your sign-in…${browser.fresh ? ` The ${b} window closes by itself.` : ''}` : s === 'code' ? `Enter the code on the page to sign in to ${called}` : s === 'closed' ? `Not signed in to ${called} yet. The ${b} window was closed.`
+          : `${chrome.notYet ? `Not signed in to ${called} yet. Finish in ${b}.` : `Sign in to ${called} in ${b}`}${browser.fresh || chrome.notYet ? '' : `. If macOS asks about ${b}’s sign-ins, choose Always Allow.`}`,
         watching: '',
         why: 'Pylon copies only this site’s sign-in. Agents never see it.',
-        buttons: s === 'failed' ? [{ id: 'chrome', label: 'Try again', primary: true }, here, stop] : s === 'checking' ? [] : s === 'code' ? [Object.assign({ primary: true }, stop)] : s === 'closed' ? [{ id: 'chrome', label: `Open ${b} again`, primary: true }, stop]
-          : [{ id: 'chrome-done', label: 'I’m signed in', primary: true }, chrome.notYet ? here : { id: 'chrome-open', label: `Show ${b}` }, stop],
+        ...(s === 'waiting' ? { link: { id: 'chrome-open', label: `Show ${b}` } } : {}),
+        buttons: s === 'failed' ? [here, stop, { id: 'chrome', label: 'Try again', primary: true }] : s === 'checking' ? [] : s === 'code' ? [stop] : s === 'closed' ? [stop, { id: 'chrome', label: `Open ${b} again`, primary: true }]
+          : (chrome.notYet ? [here] : []).concat(stop, { id: 'chrome-done', label: 'Done' }),
       }, onChoice);
       float();
       if (taskId) { signWaits.set(taskId, { id, card, key: mine, left: !!rests, rests }); sendPages('tasks', null); }
       return;
     }
     id = prompt(card = { task: taskId || '', tab: !taskId && !terminal && tab && tabs.get(tab.id) ? tab.id : '',
-      // Three lines: who's waiting, what to do, and that it carries on by itself.
-      type: 'signin', still, noPage: inChrome(), tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
-      title: terminal ? `Sign in to ${conn.name} in the terminal` : notYet && !viaChrome && !refused ? `Not signed in to ${called} yet` : refused && !viaChrome ? `${refused} didn’t let you sign in here` : `Sign in to ${viaChrome ? called : conn.name}`,
-      detail: refused ? (other && !userThere() ? `Sign in with ${other.name} instead. Pylon brings the sign-in over.` : 'Try another way to sign in on the page.') : passkey ? `Your passkey isn’t in Pylon. Choose another way on the page${other && !userThere() ? `, or use ${other.name}` : ''}.` : item ? `Your password${item.fields.username ? ' for ' + item.fields.username : ''} is saved.` : viaChrome && !conn.home ? `No account yet? Sign up in ${browser.name}.` : '',
+      type: 'signin', still, noPage: inChrome(), tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '', detail: '',
+      title: terminal ? `Sign in to ${conn.name} in the terminal`
+        : viaChrome ? `Sign in to ${called} in ${browser.name}${conn.home ? '' : '. No account yet? Sign up there.'}`
+          : refused ? (byChrome ? `Sign in to ${called} in ${other.name}. ${refused} doesn’t allow it here.` : `${refused} didn’t let you sign in here. Try another way to sign in on the page.`)
+            : passkey ? `Sign in to ${conn.name} another way: your passkey isn’t in Pylon.`
+              : notYet ? `Not signed in to ${called} yet. Finish on the page.` : `Sign in to ${conn.name}${item && item.fields.username ? ` as ${item.fields.username}` : ''}`,
       watching: refused && !viaChrome ? '' : 'Continues once you’re in',
       why: 'Agents never see your password or codes.',
-      buttons: viaChrome
-        ? [{ id: 'chrome', label: `Sign in with ${browser.name}`, primary: true }].concat(item ? [{ id: 'fill', label: 'Fill it in' }] : [], [{ id: 'stop', label: 'Stop waiting' }])
-        : refused && other && !userThere() ? [{ id: 'chrome', label: `Sign in with ${other.name}`, primary: true }].concat(unsure ? [{ id: 'page-done', label: 'I’m signed in' }] : [], [{ id: 'stop', label: 'Stop waiting' }])
-          : (google ? [{ id: 'google', label: 'Continue with Google', primary: true }] : [])
-            .concat(item ? [{ id: 'fill', label: 'Fill it in', primary: !google }] : [], unsure ? [{ id: 'page-done', label: 'I’m signed in' }] : [], other && !userThere() ? [{ id: 'chrome', label: `Use ${other.name}` }] : [], [{ id: 'stop', label: 'Stop waiting' }]),
+      buttons: viaChrome ? (item ? [{ id: 'fill', label: 'Sign in here' }] : []).concat(stop, { id: 'chrome', label: `Sign in with ${browser.name}`, primary: true })
+        : (unsure ? [{ id: 'page-done', label: 'I’m signed in' }] : [])
+          .concat(byChrome ? [stop, { id: 'chrome', label: `Sign in with ${other.name}`, primary: true }]
+            : [...(other && !userThere() ? [{ id: 'chrome', label: `Use ${other.name}` }] : []), ...(google && item ? [{ id: 'google', label: 'Continue with Google' }] : []), stop,
+              ...(item ? [{ id: 'fill', label: 'Sign in', primary: true }] : google ? [{ id: 'google', label: 'Continue with Google', primary: true }] : [])]),
     }, onChoice);
     // The task's page shows the same card: its words and buttons.
     if (taskId) { signWaits.set(taskId, { id, card, key: mine, left: !!rests, rests }); sendPages('tasks', null); }
@@ -4232,9 +4254,10 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
         return;
       }
       if (choice === 'fill' && item && open) {
-        // Filled in where they see it: the rest (its Sign in button, a code) is on that page.
-        if (inChrome()) { onPage = true; showTab(tab, taskId); }
-        tools.call('vault_fill', { tab_id: tab.id, item_id: item.id }, { who: 'You', user: true, gate: true })
+        // Filled in and sent, where they see it: a code, or a password that's wrong, is on that page.
+        if (inChrome()) onPage = true;
+        showTab(tab, taskId);
+        fillAndSend(tab, item)
           .catch(() => {}).finally(() => { signHeld.delete(taskId); if (open) show(); });
         return;
       }
@@ -7112,14 +7135,14 @@ function phoneTask(id) {
   { const t = phoneMay(id); if (t && t.there) return Object.assign({}, t, { cards: cardsOver(t), first: firstOf(t), live: null, left: null, leftOut: () => '', needsIn: null, key: null, pay: null, signin: null, runs: {}, runAsk: null, outOf: () => '', guide: null, name: taskName(t) }, thereView(t)); }
   const t = phoneMay(id), near = t && needsIn(t), w = (W) => ((t.status === 'needs' || atRest(t)) && W.get(id)) || null;
   return t && Object.assign({}, t, { name: taskName(t), first: firstOf(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, left: leftOf(id), leftOut: (x) => leftOut(id, x), ask: askShown(id), needsIn: near, cards: cardsOver(t, near), key: waitShown(keyWaits, t), pay: waitShown(payWaits, t),
-    signin: w(signWaits) && { id: w(signWaits).id, mac: w(signWaits).card.mac || '', title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went }, thingNow: thingsNow(t), runs: runsNow(t), runAsk: runAsk(id), outOf: (cmd) => runOut(id, cmd), guide: t.status === 'needs' && pylon ? pylon.guideOf(id) : null, site: phoneSite(t) }, forThem(t));
+    signin: w(signWaits) && { id: w(signWaits).id, mac: w(signWaits).card.mac || '', title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went }, thingNow: thingsNow(t), runs: runsNow(t), runAsk: runAsk(id), outOf: (cmd) => runOut(id, cmd), guide: t.status === 'needs' && pylon ? ((g) => g && Object.assign({}, g, { at: ((l) => ({ letter: l.letter, color: l.color, fg: l.fg }))(look(conns.get(g.conn))) }))(pylon.guideOf(id)) : null, site: phoneSite(t) }, forThem(t));
 }
 // The website a conversation is on now: the one its agent used last in this turn, or the one it waits for the user on.
 function phoneSite(t) {
   if (!['running', 'needs'].includes(t.status) || !pylon) return null;
   const g = pylon.guideOf(t.id), l = g ? [g.tab] : SCR.here.tabs.all().filter((x) => x.conn && x.usedBy && x.usedBy.task === t.id && x.usedBy.at >= (t.turnAt || 0) && !x.wc.isDestroyed()).sort((a, b) => b.usedBy.at - a.usedBy.at);
   const c = l[0] && !l[0].wc.isDestroyed() && conns.get(l[0].conn);
-  return c && c.kind === 'web' ? { tab: l[0], conn: c.id, name: c.name } : null;
+  return c && c.kind === 'web' ? { tab: l[0], conn: c.id, name: c.name, host: hostOf(l[0].wc.getURL()).replace(/^www\./, '') } : null;
 }
 const PAGES_SEEN = PP.pages({ tab: phoneSite, awake: (t) => (t.away || tabs.active === t || paneNow() === t ? null : SCR.here.run(() => behind(t))), guide: (id) => pylon.guideOf(id), signin: (id) => { const w = signWaits.get(id); return w ? { id: w.id, tab: w.key.tab, name: w.key.name, went: (on) => { w.key.went = on ? Date.now() : 0; sendPages('tasks', null); } } : null; }, said: (t) => { t.touched = Date.now(); }, mac: () => devices.name() });
 // What's shown in a conversation, by where it is there (at: its step, a queued message's id, or the first message), never by a path.
@@ -11519,9 +11542,22 @@ async function pageCommand(t, cmd, arg) {
     }
     // Done, or not now, on what its agent asked them to do on a page.
     case 'task-guide': return PAGES_SEEN.back(String(a.id), { q: a.q, not: a.choice !== 'said' });
+    // A click on the card of something to do on a page (needs.js, turnRow): that page beside the conversation it's clicked in
+    // (beside; from Needs you: its agent's), or what the card's line says (Show Chrome).
+    case 'card-page': {
+      const own = conns.task(String(a.id)), c = own && cardsWait(own).find((x) => x.q === a.q), at = conns.task(String(a.beside || '')) || own;
+      if (!c) return null;
+      if (c.link) { const w = signWaits.one(own.id, a.q); if (w) answer(w.id, c.link.id); return null; }
+      if (!a.beside) { openTask(own.id); cardFront(own.id, String(a.q)); }
+      const x = c.tab && SCR.here.tabs.get(c.tab);
+      if (!x || !c.conn || x.conn !== c.conn) return c.conn ? showUse(at, c.conn) : null;
+      paneMine(at, 'conn:' + c.conn, x);
+      showTab(x, at.id);
+      return { tab: x.id };
+    }
     case 'task-signin': {
       const w = signWaits.one(String(a.id), a.q);
-      if (w && w.card.buttons.some((b) => b.id === a.choice)) answer(w.id, a.choice);
+      if (w && w.card.buttons.concat(w.card.link || []).some((b) => b.id === a.choice)) answer(w.id, a.choice);
       return true;
     }
     // A message being written in its reply box (or no longer): Update Pylon's countdown waits for it.
