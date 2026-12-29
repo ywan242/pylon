@@ -341,6 +341,7 @@ body.nostrip #strip, body.nostrip #strip #tabs, body.nostrip #strip #tabs *, bod
 .seg button { height: calc(var(--h-md) - 4px); padding: 0 12px; border-radius: calc(var(--r-md) - 1px); color: var(--dim); font-weight: var(--w-label); font-size: var(--t-sm); }
 .seg button:hover { color: var(--text); }
 .seg button.on { background: var(--bg-raised); color: var(--text); box-shadow: var(--e-1); }
+#authSeg button { flex: auto; padding: 0 8px; white-space: nowrap; } /* six in the fields' width */
 .grid { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 12px 14px; align-items: center; }
 .grid label, .label { font-size: calc(var(--fs) - 1px); color: var(--faint); font-weight: var(--w-label); }
 .field { height: var(--h-lg); border-radius: var(--r-md); background: var(--bg); border: 1px solid var(--line-strong); color: var(--text); padding: 0 12px; outline: none; width: 100%; user-select: text; }

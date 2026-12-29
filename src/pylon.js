@@ -1269,6 +1269,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // The site that turned Pylon away, on the page or in a window it opened (“Continue with Google”); '' when none did.
   const refusedOn = (tab) => [tab, ...tab.mgr.all().filter((x) => x.opener === tab && !x.wc.isDestroyed())].map((x) => SIGNING.refusedBy(x.wc.getURL())).find(Boolean) || '';
   async function waitForSignIn(conn, tab, who, ctx, opened) {
+    const asked = opened || '';
+    const start = opened && signInUrl(opened) ? opened : signInUrl(tab.wc.getURL()) ? tab.wc.getURL() : '';
+    if (opened && signInUrl(opened)) opened = ''; // the sign-in page itself: not where they go once in (many show their form again), nor a sign that they are
     // On the page here; in Chrome first only when the user set it so.
     const via = o.signInWith ? await o.signInWith() : null;
     if (!signInWaits.has(conn.id)) { asideNow.delete(`${ctx.task || ''} ${conn.id}`); lookNow.delete(`${ctx.task || ''} ${conn.id}`); } // over since: what it's told is how it ended
@@ -1314,7 +1317,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         };
         pointOut();
         const until = Date.now() + waitMs();
-        let ok = false, yes = 0, unsure = 0;
+        let ok = false, yes = 0, unsure = 0, away = false, led = null; // away: from the page that was asked for, at a sign-in or a sign-up. led: SIGNING.at
+        const sent = !!opened && !SIGNING.samePage(tab.wc.getURL(), opened);
+        tab.took = '';
         while (Date.now() < until && !tab.wc.isDestroyed()) {
           await sleep(1200);
           if (want.none() || (late.size && !w.go.size && calledOff && [...late].every(calledOff))) { T('called off'); break; }
@@ -1323,19 +1328,22 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
           // (A page that asks for a one-time code has no password box either, and isn't through.)
           // On the page here, one between two steps (“check your phone”, the site's front page) isn't in either: what
           // can't be told from one, the user says, with a button the card has then.
+          if (opened && !SIGNING.samePage(tab.wc.getURL(), opened)) away = true;
           const maybe = (await signedIn(tab)) && !(await asksCode(tab, true));
           if (tab.wc.isDestroyed()) break;
-          const step = maybe && card.onPage() ? await SIGNING.at(tab, conn.url || conn.home) : '';
+          const step = maybe && card.onPage() ? await SIGNING.at(tab, conn.url || conn.home, opened, away, led) : '';
           yes = maybe && step !== 'step' ? yes + 1 : 0;
           unsure = maybe && step === 'step' ? unsure + 1 : 0;
           if (card.onPage()) card.sees({ refused: refusedOn(tab), unsure: unsure >= 8 });
           // They say so: the page that was asked for tells. Sent back to signing in, they aren't.
           if (card.saidIn() && maybe) {
             T('the user says in', bare(tab.wc.getURL()));
-            await tab.wc.loadURL(opened && /^https?:/.test(opened) ? opened : conn.url || conn.home || tab.wc.getURL()).catch(() => {});
-            await sleep(800);
+            const c = conns.get(conn.id) || conn, plain = (u) => (u && /^https?:/.test(u) && !signInUrl(u) ? u : '');
+            const inside = o.peek ? await require('./really-in').reallyIn({ tab, opened: plain(opened), sent, seen: tab.frontSeen || '', home: plain(c.home), front: plain(c.url), start, signInUrl, asksCode, peek: o.peek, others: (x) => { const y = o.connOfTab(x); return !!y && y.id !== conn.id; }, leads: (x) => { led = x; }, over: () => !card.open() || want.none() }).catch(() => '') : '';
             if (tab.wc.isDestroyed()) break;
-            if (await signedIn(tab) && !(await asksCode(tab, true))) { ok = true; break; }
+            if (!card.open()) continue; // (stopped meanwhile: said above)
+            if (inside) { tab.took = asked; await Promise.race([tab.wc.loadURL(inside).catch(() => {}), sleep(10000)]); ok = true; break; }
+            if (led && await SIGNING.at(tab, conn.url || conn.home, opened, away, led) !== 'step') { ok = true; break; } // (the page they're on is the site's, on another domain)
             unsure = 0;
             card.notYet();
           }
@@ -1378,13 +1386,14 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // it joins the wait. there(): it's ready for them → false when they stopped it.
   async function signInFirst(conn, ctx, { door, there }) {
     const tab = await ensureWebTab(conn);
+    let front = false; // its address opens for anyone: it doesn't tell who is in
     const go = (async () => {
       if (!sameSite(tab.wc.getURL(), conn.url)) await tab.go(conn.url);
       await tab.waitLoad(15000);
       if (tab.wc.isDestroyed() || !(await signedIn(tab))) return;
       for (let i = 0, to = ''; door && !to && i < 6 && !tab.wc.isDestroyed(); i++) { // (a front page drawn by scripts has it a moment later)
         to = await SIGNING.doorOf(tab);
-        if (to) { await tab.go(to); await tab.waitLoad(15000); await sleep(600); } else await sleep(500);
+        if (to) { front = true; tab.frontSeen = tab.wc.getURL(); await tab.go(to); await tab.waitLoad(15000); await sleep(600); } else await sleep(500);
       }
     })().catch(() => {});
     const turn = Promise.all([tabTurns.get(conn.id), go]).then(() => {}, () => {});
@@ -1392,7 +1401,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     await go;
     if (tab.wc.isDestroyed() || (ctx.signal && ctx.signal.aborted) || signInWaits.has(conn.id) || await signedIn(tab)) return false;
     if (!there()) return false;
-    return waitForSignIn(conn, tab, ctx.who || '', ctx, conn.url);
+    return waitForSignIn(conn, tab, ctx.who || '', ctx, front ? '' : conn.url);
   }
 
   // Manual mode (tabs.js): the user drives the connection's tab and Pylon keeps out of the page, for
@@ -1677,6 +1686,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (!(await waitForSignIn(conn, await ensureWebTab(conn), who, ctx))) return { out: notSignedIn(conn, ctx), code: 3 };
     const first = argv[0] === 'do' ? stepWords(argv[1] || '')[0] : argv[0] || 'open';
     if (!['open', 'read', 'text', 'find', 'screenshot', 'shot', 'wait'].includes(first)) return { out: `${conn.name} asked for a sign-in, and the user has signed in now. The page changed: read it again, then repeat “${argv[0]}”.`, code: 4 };
+    ctx.justIn = conn.id; // (the sign-in page itself isn't opened again: webNow)
     return web(conn, argv, who, ctx);
   }
   function web(conn, argv, who, ctx) {
@@ -1836,6 +1846,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   async function webNow(conn, argv, who, ctx) {
     const action = argv[0] === 'shot' ? 'screenshot' : argv[0] || 'open'; // shot: what apps, designs and notes call it
     if (action === 'do') return doSteps(conn, argv.slice(1), who, ctx);
+    const justIn = !!ctx && ctx.justIn === conn.id;
+    if (justIn) ctx.justIn = ''; // for the step that waited only
     if (action === 'signed-in') {
       const w = signInWaits.get(conn.id), t = await ensureWebTab(conn);
       if (!w) return await signedIn(t, conn) ? { out: `${conn.name} is signed in already. Go on.`, code: 0 } : { out: `No sign-in to ${conn.name} is under way. pyl web ${conn.id} open starts one.`, code: 64 };
@@ -1902,6 +1914,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (action === 'open') {
       const to = rest[0] || '';
       args.url = !to ? conn.home || conn.url : /^https?:\/\//.test(to) ? to : new URL(to, conn.url).toString();
+      if (justIn && signInUrl(args.url) && !signInUrl(tab.wc.getURL())) args.url = tab.wc.getURL(); // signed in while this waited: where they landed
       if (!/^https?:\/\//i.test(args.url)) throw new Error('pyl web opens http and https addresses only.');
       args.url = mailPlace(conn, args.url);
       detail = args.url;
@@ -1976,7 +1989,16 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const tell = !ctx.steps && ['click', 'type', 'key', 'select'].includes(action) && maySee(conn, ctx) && !flags.includes('--quiet');
     const doc = await docOf(tab), seenAs = tell ? await outlineOf(tab, who, ctx) : '';
     const since = Date.now();
-    let r = await busyIn(conn, tab, () => tools.call(spec.tool, args, { who, task: ctx.taskTitle }));
+    // Signed in just now, and at the page that was asked for: it isn't opened again. (A sign-up's next step would be gone,
+    // and what opening an address does would be done twice.)
+    const landed = async () => {
+      if (tab.wc.isDestroyed()) return null;
+      await tab.waitLoad(15000);
+      const at = tab.wc.isDestroyed() ? '' : tab.wc.getURL(), query = (u) => new URL(u).search;
+      if (!/^https?:/.test(at) || !(at === args.url || (signInUrl(args.url) && !signInUrl(at)) || (SIGNING.samePage(at, args.url) && (tab.took === args.url || SIGNING.stepUrl(args.url) || query(at) === query(args.url))))) return null;
+      return { content: [{ type: 'text', text: `Now at ${tab.title || '(no title)'} · ${at}` }] };
+    };
+    let r = (justIn && action === 'open' && await landed()) || await busyIn(conn, tab, () => tools.call(spec.tool, args, { who, task: ctx.taskTitle }));
     if (r.asking) return { out: r.out, code: 4 };
     // It opened a new tab: say so, and go on there.
     let opened = null;
@@ -1996,7 +2018,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (!isIn) {
       waited = true;
       if (!(await waitForSignIn(conn, tab, who, ctx, action === 'open' ? args.url : ''))) return { out: notSignedIn(conn, ctx), code: 3 };
-      if (action === 'open') r = await tools.call(spec.tool, args, { who, task: ctx.taskTitle });
+      // (Asked for the sign-in page itself: the page they landed on. Opened again, many show their form as if nobody were in.)
+      if (action === 'open') r = await landed() || await tools.call(spec.tool, args, { who, task: ctx.taskTitle });
       else return { out: `${conn.name} asked for a sign-in, and the user has signed in now. The page changed: read it again, then repeat “${action}”.`, code: 4 };
     } else conns.setState(conn.id, { state: 'ok', note: 'Signed in' });
     // It led to the user's mail (a link, a redirect), which is closed: nothing opened.
@@ -4700,7 +4723,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (inAccount) { spec.store = inAccount.store; if (f.account && existing) { spec.twin = existing; existing = null; } }
       }
       // Another account of a site it has: a name of its own makes it a second connection, with its own sign-in.
-      if (existing && spec.name && !conns.find(spec.name)) { spec.twin = existing; existing = null; }
+      // (Not the one its own setup has: that's the same site, called something else.)
+      const mine = existing && ctx.setup && existing.setup && existing.setup.task === ctx.task;
+      if (existing && !mine && spec.name && !conns.find(spec.name)) { spec.twin = existing; existing = null; }
       detail = urlish(where);
     } else if (kind === 'api') {
       if (!/^https?:\/\//i.test(where)) return { out: 'An API needs its base URL with http:// or https://, like https://api.example.com/v1.', code: 64 };
@@ -4816,7 +4841,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // no sign-in, and no key but one another connection has too.
   const addedIn = new Map(); // connection id → the task that added it, until Pylon restarts
   const ownSlip = (c, task) => !!task && addedIn.get(c.id) === task && !c.home && !c.keyId && !c.passwordId
-    && !/signed in$/i.test((c.stateNote || '').replace(/^not signed in.*/i, '')) && c.stateNote !== 'Session open'
+    && !freshSignIn.has(c.id) && c.stateNote !== 'Session open' // (its note says “Signed in” of any page that opens)
     && (!c.secretId || conns.list().some((x) => x.id !== c.id && x.secretId === c.secretId));
   async function removeCmd(names, who, ctx) {
     if (!names.length) return { out: 'Say which: pyl remove <conn> [<conn> …]', code: 64 };
@@ -5261,7 +5286,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
 
   // A connection that's gone: one added again by its name starts afresh.
   const forget = (id) => { freshSignIn.delete(id); signInStopped.delete(id); keyWorked.delete(id); };
-  return { signInFirst, serverFirst, near, forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, runBack, taskOfRun: (key) => ((runs.get(key) || {}).ctx || {}).task || '', tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { signInFirst, serverFirst, addedBy: (id, task) => addedIn.set(id, task), near, forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, runBack, taskOfRun: (key) => ((runs.get(key) || {}).ctx || {}).task || '', tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

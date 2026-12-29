@@ -22,15 +22,36 @@ const LOOK = String.raw`(() => {
   if (pressed.some((e) => shown(e) && /^((sign|log) ?(in|up)|create (an |your )?account|(continue|sign ?in|log ?in|sign ?up) (with|using) .{2,20})$/i.test(label(e)))) return 'step';
   return '';
 })()`;
-// → 'step', 'in' or '' (can't tell). home: the connection's own address.
-async function at(tab, home) {
+const way = (u) => u.host + u.pathname.replace(/\/+$/, '') + (/^#!?\//.test(u.hash) ? u.hash.replace(/\?.*|\/+$/g, '') : ''); // (an app's own addresses can come after the #)
+const samePage = (a, b) => { try { return way(new URL(a)) === way(new URL(b)); } catch (e) { return false; } };
+// Whether an address is at this one's site. A customer's own (acme.zendesk.com): only at that very one.
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+const isAt = (url, base) => (require('./key-site').isOwn(base) ? hostOf(url) === hostOf(base) : siteOf(url) === siteOf(base));
+// A service other sites sign in through: its pages say nothing of whether they're in at the site.
+const SERVICE = /(^|\.)((accounts|myaccount)\.google|accounts\.youtube|(login|account)\.(live|microsoft)|(appleid|account|idmsa)\.apple|microsoftonline|b2clogin|ciamlogin|okta|oktapreview|okta-emea|auth0|onelogin|pingidentity|pingone|duosecurity|amazoncognito|jumpcloud|workos|stytch|descope|frontegg|kinde|clerk)\.com$|\.(accounts\.dev|authkit\.app|microsoftonline\.us|pingone\.eu)$/;
+const isService = (url) => SERVICE.test(hostOf(url));
+// led: { sites, front }, where the site's own addresses lead by themselves on another domain (twitter.com → x.com), as
+// src/really-in.js saw it in this wait; front: where its front page does. That domain counts as the site's too, but not its front page, which opens for anyone.
+function ledTo(led, url) {
+  if (!led || !led.sites.some((x) => isAt(url, x)) || samePage(url, led.front)) return false;
+  const u = new URL(url);
+  return !/^\/([a-z]{2}(-[a-z]{2})?\/?)?$/i.test(u.pathname) || /^#!?\/./.test(u.hash);
+}
+// → 'step', 'in' or '' (can't tell). home: the connection's own address. asked: the page an agent
+// asked for, back: they've been away from it. One whose address reads as a step (/signup/app) is none once they're back
+// at it, or with a way to sign out; before, it can be a sign-up's own next step.
+async function at(tab, home, asked, back, led) {
+  const own = asked && samePage(tab.wc.getURL(), asked);
   const wc = tab.wc, url = wc.getURL();
-  if ((wc.isLoadingMainFrame() && !tab.domReady) || !/^https?:/.test(url) || stepUrl(url)) return 'step';
+  if ((wc.isLoadingMainFrame() && !tab.domReady) || !/^https?:/.test(url) || (stepUrl(url) && !own)) return 'step';
+  const other = !!home && siteOf(home) !== siteOf(url);
+  if (other && isService(url)) return 'step'; // (it can have a way to sign out: of the service. A firm's apps there: src/really-in.js tells)
   if (tab.mgr.all().some((x) => x.opener === tab && !x.wc.isDestroyed() && x.born >= (tab.signingAt || 0))) return 'step'; // a window it opened meanwhile (“Continue with Google”)
   let timer;
   const says = await Promise.race([tab.evalIsolated(LOOK, 'pylon-signin').catch(() => 'step'), new Promise((r) => { timer = setTimeout(r, 4000, 'step'); })]);
   clearTimeout(timer);
-  return says || (home && siteOf(home) !== siteOf(url) ? 'step' : ''); // (another site's page: where they sign in for this one)
+  if (stepUrl(url) && !back && says !== 'in') return 'step';
+  return says || (other && !ledTo(led, url) ? 'step' : ''); // (another site's page: where they sign in for this one)
 }
 // Where a front page's “Log in” leads: a link, shown. '' when it has none, or a way to sign out.
 const DOOR = String.raw`(() => {
@@ -52,4 +73,4 @@ function refusedBy(url) {
   try { why += Buffer.from(why, 'base64').toString('latin1'); } catch (e) { /* as it is */ }
   return /disallowed_useragent/.test(why) ? 'Google' : '';
 }
-module.exports = { at, doorOf, refusedBy, stepUrl, siteOf, LOOK };
+module.exports = { at, samePage, isAt, isService, doorOf, refusedBy, stepUrl, siteOf, LOOK };

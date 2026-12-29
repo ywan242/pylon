@@ -1165,7 +1165,7 @@ function renderAdd(keep) {
   if (A.kind === 'web') twinCheck();
   $('addHint').textContent = {
     web: 'You sign in once, then an agent writes its memo.',
-    api: 'The token is kept in your vault.',
+    api: ['bearer', 'header'].includes(A.auth) ? 'No token? Leave it empty: an agent makes one.' : 'The token is kept in your vault.', // (a client ID needs its token address, which can't be left empty)
     ssh: 'You sign in once, then an agent writes its memo.',
   }[A.kind];
 }

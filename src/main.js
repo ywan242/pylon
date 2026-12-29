@@ -23,6 +23,8 @@ const { makeTools } = require('./tools');
 const { startMcp, INSTRUCTIONS, VERSION } = require('./mcp');
 const agents = require('./agents');
 const SV = require('./services');
+const KEYSITE = require('./key-site');
+const OUT = require('./out-of-sight');
 const AS = require('./assistant');
 const JOBS = require('./jobs'), { askers } = JOBS;
 const { countdown } = require('./countdown');
@@ -391,7 +393,7 @@ async function stillSignedIn(c) {
   const part = c.partition || PARTITION;
   readySession(part);
   const v = new WebContentsView({ webPreferences: { partition: part, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
-  const wc = v.webContents;
+  const wc = OUT.mark(v.webContents);
   let unguard = () => {};
   wc.setAudioMuted(true);
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -427,6 +429,8 @@ async function stillSignedIn(c) {
     return /^https?:/.test(url) && !wc.isLoading() ? true : null;
   } catch (e) { return null; } finally { unguard(); try { wc.close(); } catch (e) { /* gone */ } }
 }
+// A page out of sight with a store's sign-in, for a look (src/really-in.js).
+const peek = (partition) => { readySession(partition); return OUT.openOut(partition || PARTITION, guardSignIn); };
 // A page Pylon opens by itself, not one the person is looking at: when a site's sign-in page
 // answers in it (the page itself, not a pass through one and back), fn(url) says whether it's held
 // back before anything on it runs. Only while one is watched does a store see its responses.
@@ -487,7 +491,7 @@ function learnHome(t) {
     // Never seen signing in here: if the page shows it's signed in already, that's its home.
     if (c && c.kind === 'web' && !c.home && !t.lookedSignedIn) {
       t.lookedSignedIn = true;
-      setTimeout(() => { looksSignedIn(t).then((yes) => { const n = conns.get(c.id); if (yes && n && !n.home && !t.wc.isDestroyed() && connOfTab(t) === n) homeFrom(t, n); }); }, 1500);
+      setTimeout(() => { looksSignedIn(t).then((yes) => { const n = conns.get(c.id); if (yes && n && !n.home && !t.wc.isDestroyed() && !(t.private && !t.leftOff) && connOfTab(t) === n) homeFrom(t, n); }); }, 1500);
     }
     return;
   }
@@ -2251,6 +2255,7 @@ async function behind(t) {
 // it): it goes straight back to where the user was typing. Nor one beside a task while an agent is
 // at work in it (touched, tabs.js): the user may be writing in the reply box.
 app.on('web-contents-created', (e, wc) => wc.on('focus', () => {
+  if (OUT.isOut(wc)) return; // never where the user types
   if (SCR.here.tabs && !SCR.here.tabs.all().some((x) => x.wc === wc) && (screenOf(wc) || SCR.here) !== SCR.here) return; // a device's: its keyboard is there
   const t = tabs && tabs.all().find((x) => x.wc === wc);
   const agents = t && Date.now() - (t.touched || 0) < 2500;
@@ -4868,7 +4873,7 @@ const TASK_SYSTEM = [
 // true of any service: what holds for one goes in that connection's memo, how a command works in pyl help.
 const SETUP_SYSTEM = `You set up one connection in the user's Pylon, so that any later task can use it at once. Pylon keeps their sign-ins for websites, APIs and servers; you reach those only through the \`pyl\` command (\`pyl help\`; \`pyl web help\`, \`pyl api help\`, \`pyl add help\`, \`pyl vault help\`; \`pyl help <words>\` searches them). You are done when what it's for works, its memo says how, and its page says what it can do.
 
-The user asked for a connection, not for the steps. Decide the rest yourself: which addresses, which kind of key, its name, its access. They are asked only for what nobody else can do: signing in, proving they're human, paying. (One more: which account or organisation, when there are several and nothing says which: \`pyl ask\`.) Never for a key, never whether to go on.
+The user asked for a connection, not for the steps. Decide the rest yourself: which addresses, which kind of key, its name, its access. They are asked only for what nobody else can do: signing in, proving they're human, paying. (Two more: whose service it is, when neither the address, its answers nor a search say, so there's no website to make the key on: ask for the website's address, with \`pyl ask\`, before you give up; and which account or organisation, when there are several and nothing says which.) Never for a key, never whether to go on.
 
 1. Read the memo (\`pyl memo <conn>\`) and what's there already (\`pyl list\`, \`pyl vault list\`).
 2. Get in. A website: \`pyl web <conn> open\`; when it needs an account, Pylon asks the user, who signs in or signs up on that page, in Pylon, and your command waits, then carries on signed in. Never fill in a sign-up yourself.
@@ -10320,13 +10325,15 @@ function setUp(c, more, { ws, from } = {}) {
   settingUp.begin(c, task.id);
   runTask(task, from ? messageFor(fromOf(from), task.prompt) : task.prompt, true);
   if (['web', 'ssh'].includes(c.kind) && !more) signInAtOnce(c, task, !from);
+  if (c.kind === 'api' && !more) keySiteAtOnce(c, task, !from).catch((e) => trace('sign-in ' + c.id, 'its website', e.message));
   pushState();
   return task;
 }
 // Its sign-in page at once (a server: Pylon signs in, and its terminal comes when it asks for something). Still on the page of the connection they just added: the conversation comes, with the
 // sign-in beside it. door: also from its front page (added by the user: a website is added to be signed in to; one an
 // agent asked for may need none, and that agent finds out).
-function signInAtOnce(c, task, door) {
+// added: the connection they added, when that's another (an API, whose key is made on this website).
+function signInAtOnce(c, task, door, added = c) {
   const ac = new AbortController(), ctx = Object.assign(pylContext({ task: task.id }), { signal: ac.signal, noLook: true, gone: () => off() });
   const off = () => { const t = conns.task(task.id); return !t || t.archived || !conns.get(c.id) || calledOff(task.id); };
   const look = setInterval(() => { if (off()) ac.abort(); }, 1500);
@@ -10334,19 +10341,19 @@ function signInAtOnce(c, task, door) {
   SCR.outside(() => cmdScope.run(scope, () => (c.kind === 'ssh' ? pylon.serverFirst : pylon.signInFirst)(c, ctx, { door, there: () => {
     if (off()) return false; // (Stop pressed since the last look: nothing comes forward)
     // (On each screen that's there, a device's too. Not an agent's doing, which leaves the screen as it is: their own “+” leads here.)
-    if (door) cmdScope.exit(() => { for (const S of SCR.open()) comeForward(S, c, task.id, off); });
+    if (door && added) cmdScope.exit(() => { for (const S of SCR.open()) comeForward(S, added, c, task.id, off); });
     return true;
   } }))).catch((e) => trace('sign-in ' + c.id, 'not at once', e.message)).finally(() => clearInterval(look));
 }
 // The conversation, for one still on the page of the connection they added. Not while they're filling something in there: the
 // letters would go on in the message box, a password too. That page says it needs them (its box); it comes once they're done: free
-// for a second, as nothing is open on the way from one box to the next.
-async function comeForward(S, c, taskId, off) {
+// for a second, as nothing is open on the way from one box to the next. site: what is signed in to, that one or the website its key is made on.
+async function comeForward(S, c, site, taskId, off) {
   const from = Date.now(); // (its card is there a moment after this begins)
   for (let waited = false, free = 0; ; waited = true) { // free: since when, once it was busy
     const on = S.run(() => tabs && tabs.active);
     if (off() || !on || on.wc.isDestroyed() || kindOf(on) !== 'connection' || param(on, 'id') !== c.id) return;
-    if (waited && ((!signWaits.has(taskId) && Date.now() - from > 1000) || (conns.get(c.id) || {}).state === 'ok')) return; // in meanwhile, or stopped
+    if (waited && ((!signWaits.has(taskId) && Date.now() - from > 1000) || (conns.get(site.id) || {}).state === 'ok' || (site !== c && (conns.get(c.id) || {}).secretId))) return; // in meanwhile, its key given there, or stopped
     // (loading: nothing is filled in yet)
     const busy = !on.wc.isLoading() && await on.wc.executeJavaScript('atIt()').catch(() => false);
     if (busy) free = 0; else if (waited && !free) free = Date.now();
@@ -10370,6 +10377,30 @@ async function keysToTerm(S, c, taskId) {
     if (!wrote && !at.x.wc.isDestroyed()) at.x.wc.focus();
     return;
   }
+}
+// An API without its key: the key is made on the service's website, so that one's sign-in comes at once too. The one
+// there is, or a new one (src/key-site.js), which this setup has as if its agent had added it. Left to the agent: a key
+// in the vault that may fit, several accounts of the site, a website that can't be told from the address.
+async function keySiteAtOnce(c, task, door) { // door: from their own “+”
+  if (c.secretId || !['bearer', 'header', 'client'].includes((c.auth || {}).type)) return;
+  const site = SV.serviceOf(c, conns.list()), ws = wsOfTask(task), at = KEYSITE.frontOf(c.baseUrl), own = KEYSITE.isOwn(at);
+  const theirs = () => conns.list().filter((x) => x.id !== c.id && SV.serviceOf(x, conns.list()) === site);
+  const websites = () => theirs().filter((x) => x.kind === 'web' && (!own || hostOf(x.url) === hostOf(at))); // (another customer's, on the same domain, isn't it)
+  if (!at || theirs().some((x) => x.kind === 'api' && x.secretId) || (vault.available() && vault.load().some((i) => i.kind === 'token' && KEYSITE.names(i.title, site)))) return;
+  const front = websites().length ? '' : await KEYSITE.find(c.baseUrl, { fetch, agent: app.userAgentFallback });
+  if (!conns.get(c.id) || conns.get(c.id).secretId || calledOff(task.id)) return; // (removed, given its key, or stopped meanwhile)
+  const webs = websites(); // (the agent may have added it meanwhile)
+  let web = webs[0];
+  if (webs.length > 1 || (web && !usable(web, { task: task.id }))) return; // (the user can have turned it off for this agent)
+  if (!web) {
+    if (!front || accountsOf().choose(front, { ws })) return; // (one of several Google accounts: the agent says which)
+    web = conns.add({ kind: 'web', url: front, name: own ? '' : SV.defaultName(site), usedFor: `Where the key of ${c.name} is made`, ws: [ws] });
+    learnIcon(web, '').catch(() => {});
+    pylon.addedBy(web.id, task.id);
+    settingUp.begin(web, task.id);
+    pushState();
+  }
+  signInAtOnce(web, task, true, door ? c : null);
 }
 // "Ask for more" on a connection's page: the conversation that set it up goes on, back from the
 // archive; without one, a new setup.
@@ -12749,6 +12780,7 @@ async function start() {
     cancel() { const p = dlWait.pending; if (p) { clearTimeout(p.timer); dlWait.pending = null; p.resolve(null); } },
   };
   eachSession((ses) => ses.on('will-download', (e, item, wc) => {
+    if (OUT.isOut(wc)) { e.preventDefault(); return; } // from a page nobody sees: nobody asked for it
     // An agent's only when it came from its page, or a window that page opened: what you download
     // meanwhile is yours.
     const from = tabs.all().find((x) => x.wc === wc);
@@ -12845,7 +12877,7 @@ async function start() {
     // The other workspaces' folders, closed to a task's agent (one that changes Pylon reads them all).
     shutTo,
     signedInLate: (id, name) => lateSaid(id, `Signed in to ${name}`, `[The user signed in to ${name}, from the card that stayed open.]\n\n[From Pylon: carry on with what needed it.]`),
-    conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, keepRun: (id, x) => { const run = (conns.task(id) || {}).run; if (run) DID.script(run, x); }, runOver: (id, key) => { const run = (conns.task(id) || {}).run; if (run) DID.scriptOver(run, key); }, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, inboxGot, handings: () => handings, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
+    peek, connOfTab, conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, keepRun: (id, x) => { const run = (conns.task(id) || {}).run; if (run) DID.script(run, x); }, runOver: (id, key) => { const run = (conns.task(id) || {}).run; if (run) DID.scriptOver(run, key); }, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, inboxGot, handings: () => handings, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, thereFrom, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
     usable, access: ACCESS_API, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), teamFile: { path: (ctx) => team().file(wsFor(ctx)), heard: (ctx) => team().heard(wsFor(ctx)) }, wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,

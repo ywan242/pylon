@@ -11,6 +11,10 @@ far it is (`c.setup`, src/settingup.js), and its page, the Connections list and 
 - A website's sign-in page is there a few seconds after "+", before the agent has started (`signInAtOnce`,
   src/main.js; `signInFirst`, src/pylon.js), also from a front page, by its "Log in" link. The conversation comes up
   with the page beside it if the user is still on the new connection's page; the agent's first command joins the wait.
+- An API added without its key: its key is made on the service's website, so that one's sign-in page comes at once
+  too (`keySiteAtOnce`, src/main.js; src/key-site.js): the website connection there is, or a new one, when the front page
+  at the API's own domain has a "Log in" link. The agent does it instead when a key in the vault may fit, the site has
+  several accounts, or the address doesn't say whose it is (then it asks the user for the website's address).
 - A connection task signs in and makes a key with full access, nothing more: what's done there (creating,
   deploying, checking a page) stays with the task that asked, and the connection task hands it back.
 - Asked again for the same connection, it's told only what's needed now, not the earlier requests.
@@ -39,7 +43,17 @@ Sign-ins are shared by all pages, so after signing in to Google once, a site's "
 - In, by what the page shows (`at`, src/signing.js): not while it loads, a password or a code is asked for, its window
   for Google is open, its address or words are a step's ("check your phone", a sign-up, an account to choose), it's
   another site's, or it still offers to log in (a front page). When Pylon can't tell for some ten seconds, the card has
-  "I'm signed in" too; then the page that was asked for is opened, and that decides.
+  "I'm signed in" too. Then Pylon looks in a page out of sight (`reallyIn`, src/really-in.js), so theirs stays as it is.
+  Only what's sure counts: the page that was asked for, which had sent them to sign in, opens at its own address now; so
+  does the one they landed on before, or the sign-in page sends them on there; or a page it comes to has a way to sign
+  out. All else (the front page without "Log in", too) is "not yet", and at the next page inside it goes on by itself.
+- The site's inside can be on another domain (twitter.com → x.com). Where the connection's address, the page asked for or
+  the sign-in page leads by itself in that look counts as the site's too (`led`), for this wait only: not a step, not a
+  service sites sign in through (Google, Okta…), but for a firm's apps there: its address or the page asked for leads to
+  them, and they have a way to sign out. Their page there is believed as on the site's own domain, but not the front page.
+- An agent that asked for a sign-up goes on when they're back at its address from another page, or it has a way to sign out:
+  a sign-up's next step is often at the same address. Where they are after signing in isn't opened again.
+- A page out of sight (src/out-of-sight.js) opens no sign-in page, window or dialog, and saves no file.
 - The page is the user's meanwhile, with any window it opened (`private`, src/tabs.js): every tool of an agent's is
   refused there (src/tools.js), and its requests are noted without what was sent, their answers never shown.
 - A site known to refuse a browser an agent drives (`manual`): the same, with nothing of Pylon's in the page.
