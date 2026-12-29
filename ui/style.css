@@ -344,6 +344,7 @@ body.nostrip #strip, body.nostrip #strip #tabs, body.nostrip #strip #tabs *, bod
 .grid { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 12px 14px; align-items: center; }
 .grid label, .label { font-size: calc(var(--fs) - 1px); color: var(--faint); font-weight: var(--w-label); }
 .field { height: var(--h-lg); border-radius: var(--r-md); background: var(--bg); border: 1px solid var(--line-strong); color: var(--text); padding: 0 12px; outline: none; width: 100%; user-select: text; }
+select.field { padding: 0 8px; } /* (a select puts 4px of its own before the words) */
 .field:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .field.mono { font-family: var(--mono); font-size: calc(var(--fs) - 1px); }
 .check { display: flex; align-items: center; gap: 8px; color: var(--dim); }

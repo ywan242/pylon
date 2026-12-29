@@ -681,7 +681,8 @@ of the left panel. pyl agents says who has one open; name one in your answer, an
                                              starts a connection task: it signs in (with the user),
                                              makes the key, tests it and writes the memo. Say all you
                                              need: "push code and publish releases with files"
-                                             (a server: user@host)
+                                             (a server: user@host). Several Google accounts here: say
+                                             which with --account "<a connection in it>"|another
   pyl connect <connection> --for "…"         one that's there: more access, or another address of the
                                              same service
 It gets you in, with a key that may do everything there; it doesn't do your job. What you do there is yours:
@@ -718,6 +719,9 @@ twice; an address that doesn't answer isn't added.
                                              another account of a site there is a connection for
                                              (a second Gmail): give it a --name of its own; it gets
                                              its own sign-in, apart from the first.
+                                             --account "<connection>"|another: with several Google
+                                             accounts, the one it's in (that connection's, or one the
+                                             user signs in to); else the one used most here. pyl connect too
   pyl add api <base-url> [--auth none|bearer|header|basic|aws|client] [--header <name>] [--of <website conn>] [--name …] [--about …]
                                              with no key yet, you make one on the site yourself
                                              (pyl says how); the user can also paste one on its page.
@@ -975,7 +979,7 @@ function classifyApi(method, p) {
 // A step in do, as its words: click "Sign in" → click, Sign in.
 const stepWords = (s) => [...String(s).matchAll(/"((?:\\.|[^"\\])*)"|'([^']*)'|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1].replace(/\\(["\\])/g, '$1') : m[2] !== undefined ? m[2] : m[3]));
 // pyl add's options that take a value (--name x).
-const VALUED = new Set(['name', 'about', 'for', 'auth', 'header', 'port', 'key', 'user', 'region', 'service', 'of', 'token-url', 'scope']);
+const VALUED = new Set(['name', 'about', 'for', 'auth', 'header', 'port', 'key', 'user', 'region', 'service', 'of', 'token-url', 'scope', 'account']);
 // An option the command doesn't take is refused, with the ones it does (an agent that gets no word
 // believes it worked). Known: what its help names, and these it takes without saying (kept short).
 const QUIET_OPTS = {
@@ -4638,18 +4642,21 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   }
   // pyl connect: a task that needs a connection gets one from a connection task, and goes on when it's there.
   async function connect(argv, who, ctx) {
-    const use = String(valueOf(argv, '--for') || ''), where = argv.filter((a, i, l) => a !== '--for' && l[i - 1] !== '--for');
+    const use = String(valueOf(argv, '--for') || ''), account = String(valueOf(argv, '--account') || ''), own = ['--for', '--account'], where = argv.filter((a, i, l) => !own.includes(a) && !own.includes(l[i - 1]));
     if (where.length !== 1 || !use.trim()) return { out: 'Say what, and what you need it for: pyl connect <address or connection> --for "<what you need it for>"', code: 64 };
     if (ctx.setup) return { out: 'You are the one setting this up: add what it needs with pyl add (pyl add help).', code: 2 };
     if (!o.connectTask) return { out: 'Connecting isn’t available here.', code: 3 };
     const at = where[0], ws = wsOf(ctx);
-    let c = conns.find(at), fresh = false;
+    let c = conns.find(at), fresh = false, said = '';
     if (c && !inWs(c, ws)) c = null;
+    // An address with an account: the one in that account, or a new one there (add), not the first that goes by the address.
+    if (c && account) { if (/[.:]/.test(at)) c = null; else return { out: `--account is for a new connection, by its address; ${c.name} is in the account it's in.`, code: 64 }; }
     if (c && c.kind === 'app') return { out: `${c.name} is one of Pylon's apps: it's always there (pyl ${c.app} help).`, code: 0 };
     if (!c) {
       if (!/[.:@]/.test(at)) return { out: `No connection “${at}”. For a new one give its address, like github.com.`, code: 64 };
       const kind = /^[^/\s]+@[^/\s]+$/.test(at) ? 'ssh' : /^(https?:\/\/)?api\./i.test(at) ? 'api' : 'web';
-      const r = await add([kind, kind === 'api' && !/^https?:/i.test(at) ? 'https://' + at : at].concat(kind === 'api' ? ['--key-later'] : []), who, ctx);
+      const r = await add([kind, kind === 'api' && !/^https?:/i.test(at) ? 'https://' + at : at].concat(kind === 'api' ? ['--key-later'] : [], account ? ['--account', account] : []), who, ctx);
+      said = r.account || '';
       const id = (/^(?:Added|Already a connection:) ([\w-]+) \(/.exec(r.out) || [])[1];
       c = id && conns.get(id);
       fresh = /^Added/.test(r.out);
@@ -4662,7 +4669,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const t = o.connectTask(conns.get(c.id), ctx.task || '', ws, had ? `Needed now: ${now}` : '');
     if (fresh && !t.busy) addedIn.set(c.id, t.id); // that task's own to take back, when the address turns out wrong
     if (t.busy) return { out: `${c.name} is being set up already, in the task ${t.id}. Tell it what you need too, and it answers you: pyl agents message ${t.id} "…". Then end your turn.`, code: 0 };
-    return { out: `Connecting ${c.name}: the task ${t.id} does it, and asks the user to sign in if that's needed.${ctx.task ? ' Do what doesn\'t depend on it, then end your turn: when it\'s connected you get a message, and go on from there. Don\'t wait for it or look in between.' : ''}`, code: 0 };
+    return { out: `Connecting ${c.name}: the task ${t.id} does it, and asks the user to sign in if that's needed.${said ? ' ' + said : ''}${ctx.task ? ' Do what doesn\'t depend on it, then end your turn: when it\'s connected you get a message, and go on from there. Don\'t wait for it or look in between.' : ''}`, code: 0 };
   }
   async function add(argv, who, ctx) {
     const kind = argv[0];
@@ -4675,10 +4682,21 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // --about: what it's for (--for is the older spelling here; elsewhere --for names a connection).
     const spec = { kind, usedFor: f.about || f.for || '' };
     if (f.name) spec.name = String(f.name);
-    let existing = null; let detail = '';
+    let existing = null; let detail = ''; let inAccount = null;
     if (kind === 'web') {
       spec.url = where;
-      existing = conns.list().find((c) => c.kind === 'web' && sameUrl(c.url, where));
+      const same = conns.list().filter((c) => c.kind === 'web' && sameUrl(c.url, where));
+      existing = same[0];
+      // Of Google's several accounts, the one it's in (src/accounts.js). Named: it can be there in another one already.
+      if (o.accounts && (f.account || !existing || (spec.name && !conns.find(spec.name)))) {
+        try { inAccount = o.accounts.choose(where, { ws: wsOf(ctx), said: f.account, may: (c) => usable(c, ctx) }); } catch (e) {
+          // There already in that account? Only of connections it may use: any other name is answered as one that isn't there.
+          const at = f.account && conns.find(f.account), had = at && usable(at, ctx) && same.find((c) => usable(c, ctx) && (c.partition || '') === (at.partition || ''));
+          if (!had) return { out: e.message, code: 64 };
+          existing = had;
+        }
+        if (inAccount) { spec.store = inAccount.store; if (f.account && existing) { spec.twin = existing; existing = null; } }
+      }
       // Another account of a site it has: a name of its own makes it a second connection, with its own sign-in.
       if (existing && spec.name && !conns.find(spec.name)) { spec.twin = existing; existing = null; }
       detail = urlish(where);
@@ -4752,6 +4770,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const by = ctx.task && conns.task(ctx.task);
     if (by && by.setup && settingUp && ['running', 'needs'].includes(by.status)) { settingUp.begin(c, ctx.task); if (seen) seen(); } // it sets it up, here: its page says so
     const notes = [];
+    const others = inAccount ? inAccount.names.filter((n) => n !== inAccount.name).map((n) => `"${n}"`).concat('another') : [];
+    const account = !inAccount ? '' : inAccount.name ? `Google account: the one of ${inAccount.name}${inAccount.picked ? `, used most here. If it should be a different one: pyl remove ${c.id}, then add it again with --account ${others.join(' or ')}` : ''}.` : 'Google account: another one, which the user signs in to.';
+    if (account) notes.push(account);
     let works = true;
     if (kind === 'ssh') {
       if (keyNote) notes.push(keyNote);
@@ -4784,7 +4805,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (!k) notes.push(`The user added its ${spec.authType === 'aws' ? 'AWS access key' : spec.authType === 'basic' ? 'username and password' : spec.authType === 'client' ? 'client ID and secret' : 'key'}; it's in the vault. Try a read to check it works.`);
       else { works = false; notes.push(k.code === 7 ? k.out : k.code === 6 ? `The user didn't answer about its key yet; calls will ask again.` : `The user chose Not now for its key; calls will ask again. Say so.`); }
     }
-    return { out: `Added ${c.id} (${c.name}).${notes.length ? '\n' + notes.join('\n') : ''}\n${ctx.setup ? `Look around with reads, test what it's for, write its memo (pyl memo ${c.id}), and report it by its own name: pyl setup ${c.id} now "…", and last pyl setup ${c.id} done --works "…"` : `Saved. To have it set up and tested: pyl connect ${c.id} --for "<what it's for>".`}`, code: works ? 0 : 5 };
+    return { out: `Added ${c.id} (${c.name}).${notes.length ? '\n' + notes.join('\n') : ''}\n${ctx.setup ? `Look around with reads, test what it's for, write its memo (pyl memo ${c.id}), and report it by its own name: pyl setup ${c.id} now "…", and last pyl setup ${c.id} done --works "…"` : `Saved. To have it set up and tested: pyl connect ${c.id} --for "<what it's for>".`}`, code: works ? 0 : 5, account };
   }
 
   // Connections that shouldn't be there (added by mistake, a wrong or retired address): removed once the

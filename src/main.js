@@ -34,6 +34,7 @@ const { AntigravityRunner, findAgy, agyAuth } = require('./antigravity');
 const { SignIn } = require('./signin');
 const { Settings, SEARCH } = require('./settings');
 const { Vault, KINDS, fromForm, guess, hostOf, sameSite } = require('./vault');
+const { makeAccounts } = require('./accounts');
 const { Cards, money, WORDS: CARD_WORDS, shows, moving, still, moved, otherTotal } = require('./cards');
 const MEM = require('./memory');
 const { Connections, APPS, isEssential, inWs, wsOf } = require('./connections');
@@ -241,7 +242,7 @@ function param(t, k) { try { return new URL(t.wc.getURL() || t.wanted).searchPar
 const isTask = (t) => !!t && kindOf(t) === 'task' && !!param(t, 'id');
 function connOfTab(t) {
   const k = kindOf(t);
-  if (k === 'web') return (t.conn && conns.get(t.conn)) || (t.src && conns.get(t.src)) || ownStore(t) || conns.forUrl(t.url) || null;
+  if (k === 'web') return (t.conn && conns.get(t.conn)) || (t.src && conns.get(t.src)) || ownStore(t) || sharedConn(t.url);
   if (k === 'connection' || k === 'term' || k === 'memo' || APP_PAGES.has(k)) return conns.get(param(t, 'id'));
   if (k === 'away') return conns.get(param(t, 'id')); // a website, on a device's screen
   if (k === 'note') return notesConn();
@@ -251,7 +252,9 @@ function connOfTab(t) {
   return null;
 }
 // A tab in a connection's own cookie store (a second account of a site) is that connection's.
-const ownStore = (t) => (t.partition && t.partition !== PARTITION ? conns.list().find((c) => c.partition === t.partition) || null : null);
+const ownStore = (t) => (t.partition && t.partition !== PARTITION ? conns.ofStore(t.partition, t.url) : null);
+// Any other page is of the connection in the store all share: a site whose only one has its own isn't signed in here.
+const sharedConn = (url) => { const c = conns.forUrl(url); return c && !c.partition ? c : null; };
 /* Cookie stores. Pages share one; a second account of a site has its own. Each gets the same set-up
    (Pylon's own pages, downloads, the user agent, passkeys): eachSession runs a set-up on every store
    there is and every one made later; readySession makes one ready before its first page. */
@@ -3208,7 +3211,8 @@ function offerForm(host, fields, who, tab) {
   for (const o of offers) {
     let c;
     try { c = vault.consider(o, host); } catch (e) { return e.message; }
-    if (!c) continue;
+    const its = () => { if (o.kind === 'login' && tab) accountsOf().signedInWith(connOfTab(tab), host, o.fields.username); };
+    if (!c) { its(); continue; }
     const key = host + o.kind;
     if (Date.now() - (offered.get(key) || 0) < 8000) continue;
     offered.set(key, Date.now());
@@ -3226,6 +3230,7 @@ function offerForm(host, fields, who, tab) {
         try {
           if (c.update) vault.update(c.update, { fields: { password: o.fields.password } });
           else vault.add(o.kind, o.fields, { site: host });
+          its();
           partial.delete(host);
           sendPages('vault', vault.forUser());
         } catch (e) { console.error(e); }
@@ -3732,6 +3737,9 @@ function deviceCard(taskId, signal) {
     }, card).catch((e) => end({ end: e.message }));
   });
 }
+// Several of one site (src/accounts.js).
+const accountsOf = () => makeAccounts({ conns, vault, email: () => (EMAIL && EMAIL.me() ? { conn: settings.get('emailConn'), address: EMAIL.me().address } : null),
+  uses: (ws) => { const n = new Map(); for (const t of conns.tasks) if (wsOfTask(t) === ws) for (const id of taskUses(t)) n.set(id, (n.get(id) || 0) + 1); return n; } });
 const signCards = new Map(); // tab id → its open sign-in card's { chrome(), browser() }
 // with: the browser the user signs in with (signInWith), or null: on the page in Pylon, as it is unless they set or choose it otherwise.
 // (An agent's command comes from no screen: the device touched last says where the user is.)
@@ -3755,7 +3763,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
   // A sign-in the vault has for this page: one click fills it in (the card stays, for a code next).
   const saved = () => {
     if (terminal || !tab || !tabs.get(tab.id)) return null;
-    try { return vault.load().find((i) => i.kind === 'login' && i.fields.password && sameSite(hostOf(tab.url), i.site)) || null; } catch (e) { return null; }
+    try { return accountsOf().loginFor(conns.get(conn.id) || conn, hostOf(tab.url)); } catch (e) { return null; }
   };
   let id = '';
   // Signing in, or up, is done on the page here, beside the conversation. Chrome is the other way, a button on the
@@ -3906,7 +3914,9 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
     try {
       chrome = { state: 'waiting' }; show();
       // macOS keeps Pylon out of the browser's own sign-ins: a window of its own to sign in in.
+      // Two accounts of the site: their own browser may be signed in to the other one, so a window of its own too.
       let before = '';
+      if (!browser.fresh && accountsOf().several(conn)) { browser = CHROME.fresh(browser); const old = id; show(); answer(old, 'refresh'); }
       try { before = await marks(); } catch (e) { if (!e.blocked) throw e; if (!open) return; browser = CHROME.fresh(browser); const old = id; show(); answer(old, 'refresh'); }
       T('with chrome', { browser: browser.name, site: site(), cookiesBefore: before ? before.split('\n').length : 0, reopen: !!reopen });
       // Signed in there already: that may be all it takes.
@@ -4224,7 +4234,7 @@ function passkeyCard(t, kind) {
   t.passkeyAt = Date.now();
   if (!/^create/.test(kind)) for (let x = t; x; x = x.opener) { const c = signCards.get(x.id); if (c) { x.passkeyAt = t.passkeyAt; c.passkey(); return; } }
   const url = t.wc.getURL();
-  const c = conns.forUrl(url);
+  const c = connOfTab(t);
   const site = c ? c.name : hostOf(url) || 'This site';
   const create = /^create/.test(kind);
   // Short, and what to do now; the longer story is on hover.
@@ -9864,6 +9874,8 @@ async function connAdd(spec) {
     s.secretId = apiSecret(s, s.name || hostOf(s.baseUrl));
   }
   delete s.token; delete s.password; delete s.username;
+  if (s.kind === 'web') { const a = accountsOf().choose(s.url, { ws: wsNow(), said: s.account }); if (a) s.store = a.store; }
+  delete s.account;
   if (s.kind === 'ssh') adoptKey(s);
   const c = conns.add(s);
   if (c.kind === 'ssh' && !spec.setup) checkSsh(c).catch((e) => console.error('SSH check:', e.message)); // (set up: signed in to at once, which tells the same)
@@ -10172,8 +10184,8 @@ async function connGo(id) {
 // to other sites (and the user's email) too.
 function signOutOf(c) {
   const at = (u) => SV.siteOf(u) || hostOf(u); // (an address by number has no site: itself)
-  const site = at(c.url), ses = session.fromPartition(PARTITION);
-  if (!site || site === 'google.com' || conns.list().some((x) => x.id !== c.id && x.kind === 'web' && !x.partition && at(x.url) === site)) return;
+  const site = at(c.url), part = c.partition || PARTITION, ses = session.fromPartition(part);
+  if (!site || site === 'google.com' || conns.list().some((x) => x.id !== c.id && x.kind === 'web' && (x.partition || PARTITION) === part && at(x.url) === site)) return;
   ses.cookies.get({}).then(async (all) => {
     const hosts = new Set([hostOf(c.url), site, 'www.' + site].concat((c.hosts || []).filter((h) => at('https://' + h) === site)));
     for (const k of all) {
@@ -10186,7 +10198,7 @@ function signOutOf(c) {
     try { origins.add(new URL(c.url).origin); } catch (e) { /* none */ }
     for (const o of origins) await ses.clearStorageData({ origin: o }).catch(() => {});
     // A page of it still open would go on showing what it did, signed in.
-    for (const x of allTabs()) if (!x.partition || x.partition === PARTITION) if (!x.wc.isDestroyed() && /^https?:/.test(x.wc.getURL()) && at(x.wc.getURL()) === site) x.wc.reload();
+    for (const x of allTabs()) if ((x.partition || PARTITION) === part) if (!x.wc.isDestroyed() && /^https?:/.test(x.wc.getURL()) && at(x.wc.getURL()) === site) x.wc.reload();
   }).catch((e) => console.error('Signing out of', site, e.message));
 }
 // Removing a connection (from its page, or an agent's pyl remove the user approved): its sign-in, token
@@ -10197,9 +10209,12 @@ function removeConn(id, keep, by, slip) {
   if (!c || isEssential(c)) return false;
   if (c.kind === 'ssh') { endSsh(c); terms.delete(id); }
   for (const x of allTabs()) if (x !== keep && /^browser:\/\/(connection|term|memo)/.test(x.wc.getURL()) && param(x, 'id') === id) x.mgr.close(x.id);
+  // Others are in its store (another account's Gmail and Calendar): only its own pages close, and the account stays.
+  const shares = !!c.partition && conns.list().some((x) => x.id !== id && x.partition === c.partition), its = shares ? allTabs().filter((x) => x !== keep && kindOf(x) === 'web' && connOfTab(x) === c) : [];
+  for (const x of its) x.mgr.close(x.id);
   for (const x of allTabs()) { if (x.conn === id) { x.conn = ''; x.agentTab = false; } if (x.src === id) x.src = ''; }
   // Another account's own cookie store: its pages close, and what it kept goes.
-  if (c.partition) {
+  if (c.partition && !shares) {
     for (const x of allTabs()) if (x !== keep && x.partition === c.partition) x.mgr.close(x.id);
     session.fromPartition(c.partition).clearStorageData().catch(() => {});
     session.fromPartition(c.partition).clearCache().catch(() => {});
@@ -11697,6 +11712,7 @@ async function command(cmd, arg) {
       return true;
     }
     case 'conn-add': return connAdd(arg || {});
+    case 'google-accounts': return accountsOf().choices(String(arg || ''), wsNow());
     case 'connect-tab': { // a page that isn't connected yet: start adding it
       const tab = tabs.get(arg);
       send('add-conn', { kind: 'web', url: tab ? tab.url : '' });
@@ -12757,6 +12773,7 @@ async function start() {
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
     usable, access: ACCESS_API, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), teamFile: { path: (ctx) => team().file(wsFor(ctx)), heard: (ctx) => team().heard(wsFor(ctx)) }, wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
     buildsPylon: (t) => buildsPylon(t), reachGone, pylonAgent, pylonMake,
+    accounts: { choose: (url, o) => accountsOf().choose(url, o) },
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
     // Each command uses its workspace's apps (its task's, else the one shown). What it opens is
     // that workspace's, beside its task even while another workspace is shown.
@@ -12800,7 +12817,7 @@ async function start() {
     addConn: (spec) => {
       const keyNote = spec.kind === 'ssh' ? adoptKey(spec) : '';
       // Gmail added by an agent has a sign-in of its own: the one in Settings › Email has its switch there.
-      const c = conns.add(spec.kind === 'web' && EMAIL.isMail(spec.url) ? Object.assign({}, spec, { own: true }) : spec);
+      const c = conns.add(spec.kind === 'web' && EMAIL.isMail(spec.url) ? Object.assign({ own: true }, spec) : spec);
       pushState();
       if (c.kind !== 'ssh') learnIcon(c, '').catch(() => {});
       if (c.kind !== 'ssh') connCheck(c).catch(() => {});

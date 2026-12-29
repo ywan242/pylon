@@ -49,6 +49,22 @@ The user's email (Settings, or the card before an agent's first sign-up) is sign
 opens in a tab in front, or beside that conversation, and closes once they're in (`onPaper`, src/email.js). Stopped,
 closed or refused, the Google sign-ins that were there before come back.
 
+### Several accounts of one site
+
+The first connection of a site is in the cookie store all pages share. One more at the same address is another account:
+a store of its own (`partition`, src/connections.js), so signing in, out or removing one leaves the other as it is.
+"Continue with Google" there asks for Google too: that store knows no Google account yet. What else goes with one
+account only is in src/accounts.js: the saved password a card offers (the one that connection was signed in with last,
+never the other's), and with "Use Chrome" always a window of its own, as the user's Chrome may be in the other account.
+A page in the shared store is never taken for a connection that has its own.
+
+Google's apps are many addresses with one sign-in, so a store there is an account, with several connections in it. With
+two or more accounts connected, "+" has a line "Google account" (`choices`, src/accounts.js), and `pyl add web` and
+`pyl connect` take `--account`: the connections' names, or another account, which signs in afresh. Without a choice it's
+the one used most in this workspace, else the first; an agent gets only accounts it gets into by a connection it may use, and never the
+store of the user's email for their mail. An account that has that app already isn't offered. Removing a connection
+closes its own pages; the store is emptied with the last one in it (`removeConn`), and its name isn't used again before.
+
 ### A server
 
 Pylon signs in to a server the moment it's added (`serverFirst`, `serverIn`, src/pylon.js; `sshConnect`, src/main.js): with its key

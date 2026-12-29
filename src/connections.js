@@ -284,6 +284,12 @@ class Connections extends EventEmitter {
     // Another account of a site (its own cookie store) has its own tabs; any other page of the site is the first's.
     return all.find((c) => !c.partition) || all[0] || null;
   }
+  // The connection a page in a store of its own belongs to: the one at that address (the closest: calendar.google.com before google.com), else the first there.
+  ofStore(partition, url) {
+    const h = hostOf(url), all = this.items.filter((c) => c.partition === partition);
+    const fits = (c) => Math.max(0, ...(c.hosts || []).filter((x) => h && (h === x || h.endsWith('.' + x))).map((x) => x.length));
+    return all.reduce((a, b) => (fits(b) > fits(a) ? b : a), all[0]) || null;
+  }
   // The cookie store of a connection's pages: its own for a second account of a site, else the shared one ('').
   partitionOf(id) { const c = this.get(id); return (c && c.partition) || ''; }
 
@@ -318,11 +324,14 @@ class Connections extends EventEmitter {
       if (!hostOf(url)) throw new Error('Give the website’s address, like admin.example.com.');
       // A site that has a connection already: this one is another account, with a cookie store of
       // its own, so signing in here leaves the other signed in as it was.
-      // (shared: Pylon's own, in the shared store all the same; own: always in a store of its own.)
-      const twin = !spec.shared && (spec.own || this.forUrl(url));
+      // (shared: Pylon's own, in the shared store all the same; own: always in a store of its own; store: the one of
+      // the account that was chosen, '' the shared one, 'new' its own: src/accounts.js.)
+      const at = spec.shared ? '' : spec.store !== undefined ? spec.store : spec.own || this.forUrl(url) ? 'new' : '';
       c.url = url;
       c.hosts = [hostOf(url)];
-      if (twin) c.partition = 'persist:conn-' + id;
+      // (named after it; one removed can have left that name to others still in its store)
+      if (at === 'new') for (let n = 1; !c.partition || this.items.some((x) => x.partition === c.partition); n++) c.partition = `persist:conn-${id}${n > 1 ? `.${n}` : ''}`;
+      else if (at) c.partition = at;
     } else if (kind === 'api') {
       if (!/^https?:\/\/[^\s]+$/i.test(String(spec.baseUrl || '').trim())) throw new Error('Give the API’s base URL, like https://api.example.com/v1.');
       c.baseUrl = String(spec.baseUrl).trim().replace(/\/+$/, '');
@@ -352,7 +361,7 @@ class Connections extends EventEmitter {
   update(id, patch) {
     const c = this.get(id);
     if (!c) throw new Error('No connection ' + id);
-    for (const k of ['name', 'url', 'baseUrl', 'testPath', 'host', 'user', 'port', 'keyPath', 'keyId', 'production', 'secretId', 'askBefore', 'always', 'sshOpts', 'icon', 'iconFrom', 'checkedAt', 'passwordId', 'home', 'lastOk', 'pace', 'about', 'usedFor', 'ws', 'of', 'manual', 'handover', 'handed', 'setup', 'watch']) if (patch[k] !== undefined) c[k] = patch[k];
+    for (const k of ['name', 'url', 'baseUrl', 'testPath', 'host', 'user', 'port', 'keyPath', 'keyId', 'production', 'secretId', 'askBefore', 'always', 'sshOpts', 'icon', 'iconFrom', 'checkedAt', 'passwordId', 'home', 'lastOk', 'pace', 'about', 'usedFor', 'ws', 'of', 'manual', 'handover', 'handed', 'setup', 'watch', 'login']) if (patch[k] !== undefined) c[k] = patch[k];
     if (patch.authType) c.auth = Object.assign({}, c.auth, { type: patch.authType });
     if (patch.authHeader) c.auth = Object.assign({}, c.auth, { header: patch.authHeader });
     if (patch.url) c.hosts = [hostOf(patch.url)];

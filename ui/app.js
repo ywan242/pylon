@@ -1145,6 +1145,7 @@ function renderAdd(keep) {
     h += field('aUrl', 'Address', { mono: true, value: v('aUrl'), ph: 'admin.example.com' });
     h += `<div class="twin" id="aTwin" hidden></div>`;
     h += `<label for="aName" class="twinrow" hidden>Name</label><input id="aName" name="aName" class="field twinrow" hidden value="${esc(v('aName'))}" spellcheck="false" autocomplete="off">`;
+    h += '<label for="aGoogle" class="googlerow" hidden>Google account</label><select id="aGoogle" class="field googlerow" hidden></select>';
   }
   else if (A.kind === 'api') {
     h += field('aBase', 'Base URL', { mono: true, value: v('aBase'), ph: 'https://api.example.com/v1' });
@@ -1160,6 +1161,7 @@ function renderAdd(keep) {
   }
   h += field('aFor', 'Used for', { value: v('aFor'), ph: 'Optional' });
   f.innerHTML = h;
+  A.google = null;
   if (A.kind === 'web') twinCheck();
   $('addHint').textContent = {
     web: 'You sign in once, then an agent writes its memo.',
@@ -1176,7 +1178,18 @@ function twinOf(url) {
   const all = (S ? S.conns : []).filter((c) => c.kind === 'web' && (c.hosts || []).some((x) => h === x || h.endsWith('.' + x)));
   return all.find((c) => !c.own) || all[0] || null;
 }
+// Several Google accounts connected: which one this app of Google's is in. Filled in already.
+async function googleCheck() {
+  const h = siteOf((($('aUrl') || {}).value || '').trim()), rows = () => document.querySelectorAll('.googlerow');
+  if (!rows().length || A.google === h) return; // (asked once for each address: what they chose stays)
+  A.google = h;
+  const r = /(^|\.)(google|gmail)\.com$/.test(h) ? await api.invoke('google-accounts', h).catch(() => null) : null;
+  if (A.google !== h || !$('aGoogle')) return; // typed on meanwhile
+  for (const x of rows()) x.hidden = !r;
+  $('aGoogle').innerHTML = r ? r.list.map((a) => `<option value="${esc(a.id)}"${a.id === r.pick ? ' selected' : ''}>${esc(a.name)}</option>`).join('') + '<option value="another">Another account</option>' : '';
+}
 function twinCheck() {
+  googleCheck();
   const t = twinOf(($('aUrl') || {}).value);
   const note = $('aTwin');
   if (!note) return;
@@ -1189,7 +1202,7 @@ function twinCheck() {
 function spec() {
   const val = (id) => (($(id) || {}).value || '').trim();
   const s = { kind: A.kind, usedFor: val('aFor') };
-  if (A.kind === 'web') { s.url = val('aUrl'); if (twinOf(s.url) && val('aName')) s.name = val('aName'); }
+  if (A.kind === 'web') { s.url = val('aUrl'); if (twinOf(s.url) && val('aName')) s.name = val('aName'); if ($('aGoogle') && !$('aGoogle').hidden) s.account = $('aGoogle').value; }
   else if (A.kind === 'api') Object.assign(s, { baseUrl: val('aBase'), authType: A.auth, authHeader: val('aHeader'), tokenUrl: val('aTokenUrl'), token: ($('aToken') || {}).value || '', username: val('aUser'), password: ($('aPass') || {}).value || '' });
   else {
     // user@host:port, the user and port optional
