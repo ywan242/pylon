@@ -8245,7 +8245,9 @@ async function suggestNext(id) {
   const n = (t.steps || []).length;
   // On a job another agent gave it, what it asks there is for that one: no card for the user.
   const theirs = !!(you && you.from && askers(t, (a) => (conns.task(a) || {}).parent || '', (a) => ((conns.task(a) || {}).from || {}).id).includes(you.from.id));
-  const had = asks.line(id).filter((q) => q.type === 'question').map((q) => q.ask);
+  // (Also what another agent it names waits for: that one's own card is right there under these words.)
+  const last = [...(t.steps || [])].reverse().find((x) => x.kind === 'text' && !x.sub);
+  const had = [id, ...new Set(((last && last.needs) || []).map((c) => c.task))].flatMap((x) => asks.line(x)).filter((q) => q.type === 'question' || q.type === 'approve').map((q) => q.ask);
   const input = `<asked by="${you && you.from ? 'another agent' : 'the person'}">\n${asked}\n</asked>\n<already>\n${had.join('\n')}\n</already>\n<agent>\n${String(t.answer).slice(-3000)}\n</agent>`;
   let out = '';
   try { out = t.agent === 'codex' ? await codexThink(NEEDS.ASK_RULES, input) : await think(NEEDS.ASK_RULES, input, { model: FAST_MODEL.claude.model, effort: FAST_MODEL.claude.effort, ms: 60000 }); } catch (e) { return; }
