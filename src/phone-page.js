@@ -54,11 +54,12 @@ const WATCH = `(from) => {
     const root = (r) => { if (W.roots.has(r)) return; W.roots.add(r); W.obs.observe(r, opts); W.see(r); };
     // One that took a password's place: the same words, or the same name just after.
     const took = (e) => e.autocomplete !== 'one-time-code' && W.gone.some((g) => ['name', 'id', 'placeholder'].some((k) => g[k] && g[k] === e[k]));
-    // One seen beside the password's, not over it, with other words in it or called a user's name: a box of its own, which may
-    // come to say the same (admin, admin). One kept hidden until "Show" isn't.
+    // The user's name, called so and in plain sight beside the password's: a box of its own, which may say the same (admin,
+    // admin). Any other may be the one "Show" puts the words in, also one that waits empty, off screen or clipped.
     const seen = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && e.getClientRects().length > 0;
     const over = (a, b) => { const p = a.getBoundingClientRect(), q = b.getBoundingClientRect(); return p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom; };
-    const user = (e) => { const s = [e.name, e.id, e.autocomplete, e.placeholder].join(' '); return /user|mail|login/i.test(s) && !/pass|pwd|psw/i.test(s); };
+    const inView = (e) => { const r = e.getBoundingClientRect(); return seen(e) && r.width > 20 && r.height > 8 && e.getRootNode().elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2).includes(e); };
+    const user = (e) => { const s = [e.name, e.id, e.autocomplete, e.placeholder].join(' '); return /user|mail|login/i.test(s) && !/pass|pw|psw|secret|show|plain|visible|clear/i.test(s); };
     W.check = (all) => {
       const l = inputs(), now = Date.now();
       if (all) for (const e of l) if (pw(e) || /disc|circle|square/.test(getComputedStyle(e).webkitTextSecurity || '')) add(e);
@@ -68,7 +69,7 @@ const WATCH = `(from) => {
       let on = false;
       for (const e of l) {
         if (!plain(e)) continue;
-        if (!ever.has(e) && !W.own.has(e) && hides.length && (user(e) || !words.has(e.value)) && seen(e) && !hides.some((h) => over(h, e))) W.own.add(e);
+        if (!ever.has(e) && !W.own.has(e) && hides.length && user(e) && inView(e) && !hides.some((h) => over(h, e))) W.own.add(e);
         if (!ever.has(e) && ((words.has(e.value) && !W.own.has(e)) || took(e))) add(e);
         if (ever.has(e) && e.value && seen(e) && !/disc|circle|square/.test(getComputedStyle(e).webkitTextSecurity || '')) on = true;
       }
