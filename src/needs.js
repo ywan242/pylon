@@ -110,7 +110,7 @@ const flat = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 function endedOn(said, it, since) {
   const text = String(it.text || ''), code = it.code !== undefined ? it.code : (text.match(/^(?:Error: )?Exit code (\d+)/) || [])[1], end = flat(it.end || text);
   // (Only the end of a long one comes along: then it's that end that's looked for in what pyl said.)
-  const cut = String(it.end || '').length >= 1000, same = (out) => end.endsWith(out) || (cut && out.length > end.length && out.endsWith(end));
+  const cut = String(it.end || '').length >= 1000, same = (out) => !!end && (end.endsWith(out) || (cut && out.length > end.length && out.endsWith(end)));
   return (said || []).some((x) => x.at >= since && (code === undefined || Number(code) === x.code) && same(flat(x.out)));
 }
 

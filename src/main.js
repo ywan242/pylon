@@ -12043,6 +12043,7 @@ async function start() {
   // (Told by an older Pylon that another agent waits: nobody is any more.)
   for (const t of conns.tasks) if ((t.queue || []).some((m) => m.wait)) conns.updateTask(t.id, { queue: t.queue.filter((m) => !m.wait) });
   setTimeout(() => resumeInterrupted(noted), 8000);
+  setTimeout(heldEnds, 12000);
   setTimeout(aiResume, 10000);
   // App Builder is gone: the conversations it kept out of the task list come back as tasks (not the
   // change threads under them), working on live apps as any task does (no build: no draft), and
