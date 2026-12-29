@@ -7718,6 +7718,7 @@ function wireTask(id, r) {
       seenTask();
     }
     else if (it.kind === 'end') {
+      conns.stepsFold.add(id);
       // Nothing runs any more: a command or subagent cut off midway isn't left spinning.
       if (steps.some((x) => x.state === 'run')) conns.updateTask(id, { steps: steps.map((x) => (x.state === 'run' ? Object.assign({}, x, { state: 'error', out: x.out || 'Stopped.' }) : x)) });
       const now = conns.task(id);
@@ -12677,7 +12678,7 @@ async function start() {
 app.on('second-instance', () => { if (win) shownWin().focus(); });
 app.on('window-all-closed', () => app.quit());
 let leftSaved = false;
-process.on('exit', () => { if (conns) try { conns.flushTasks(); } catch (e) { /* as it was */ } });
+process.on('exit', () => { if (conns) try { conns.closeTasks(); } catch (e) { /* as it was */ } });
 app.on('before-quit', (e) => {
   // Something typed and not saved yet: saved first, then Pylon quits.
   const T = devices && !leftSaved ? devices.there : null;
@@ -12701,7 +12702,7 @@ app.on('before-quit', (e) => {
   if (stillKid) stillKid.stop();
   for (const B of WS.values()) try { B.hooks.flush(); } catch (e) { console.error('Hooks:', e.message); }
   for (const r of taskRunners.values()) r.stop();
-  if (conns) try { conns.flushTasks(); } catch (e) { console.error('Saving tasks:', e.message); }
+  if (conns) try { conns.closeTasks(); } catch (e) { console.error('Saving tasks:', e.message); }
   for (const s of Object.values(signIns)) s.cancel();
   if (guests) guests.quit();
   if (visits) visits.quit();

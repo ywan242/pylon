@@ -22,22 +22,40 @@ function write(file, data, opts) {
     fs.renameSync(tmp, file);
   } catch (e) { try { fs.unlinkSync(tmp); } catch (x) { /* none */ } throw e; }
 }
+// Adds to the end of a file that is `at` long (0: a new one, whatever was there). Not the length it
+// should be: something else wrote in it, and nothing is added.
+function append(file, text, at) {
+  require('./guard').check(file, '', true);
+  const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | (at ? 0 : fs.constants.O_TRUNC) | (fs.constants.O_NOFOLLOW || 0), 0o600);
+  try {
+    if (fs.fstatSync(fd).size !== at) throw new Error(`${path.basename(file)} isn't as it was left`);
+    const b = Buffer.from(text);
+    for (let n = 0; n < b.length;) n += fs.writeSync(fd, b, n, b.length - n, at + n);
+  } finally { fs.closeSync(fd); }
+}
 const writeJson = (file, value, opts) => write(file, JSON.stringify(value, null, 2), opts);
-// ok: what it has to be (a list, say); anything else counts as damaged too.
-function readJson(file, fallback, ok) {
-  let text;
-  for (let n = 0; text === undefined; n++) {
-    try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
-      if (e.code === 'ENOENT') return fallback;
-      if (n < 3) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60); continue; } // too much open just then, say
-      console.error(`Couldn't read ${file}:`, e.message);
-      try { unread.add(fs.realpathSync.native(file)); } catch (x) { unread.add(file); }
-      return fallback;
+// A file's text, tried a few times: too much may be open just then, say. Not there: said at once.
+function readText(file) {
+  for (let n = 0; ; n++) {
+    try { return fs.readFileSync(file, 'utf8'); } catch (e) {
+      if (e.code === 'ENOENT' || n >= 3) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60);
     }
+  }
+}
+// ok: what it has to be (a list, say); anything else counts as damaged too. seen: gets the text it was read from.
+function readJson(file, fallback, ok, seen) {
+  let text;
+  try { text = readText(file); } catch (e) {
+    if (e.code === 'ENOENT') return fallback;
+    console.error(`Couldn't read ${file}:`, e.message);
+    try { unread.add(fs.realpathSync.native(file)); } catch (x) { unread.add(file); }
+    return fallback;
   }
   try {
     const v = JSON.parse(text);
     if (ok && !ok(v)) throw new Error('not what it should hold');
+    if (seen) seen(text);
     return v;
   } catch (e) {
     const to = aside(file);
@@ -69,4 +87,4 @@ function real(p) {
 const same = (s) => String(s).normalize('NFC').toLowerCase();
 const within = (p, dir) => same(p) === same(dir) || same(p).startsWith(same(dir) + path.sep);
 
-module.exports = { real, within, watch, write, writeJson, readJson, isList, isMap };
+module.exports = { real, within, watch, write, append, writeJson, readText, readJson, isList, isMap };

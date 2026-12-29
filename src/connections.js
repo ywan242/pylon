@@ -4,6 +4,7 @@
 const EventEmitter = require('events');
 const fs = require('fs');
 const KEEP = require('./keep');
+const { StepFile } = require('./stepfile');
 const path = require('path');
 const crypto = require('crypto');
 
@@ -123,18 +124,20 @@ class Connections extends EventEmitter {
     // An app's icon is always Pylon's current one (it was saved with the app when added).
     for (const c of this.items) if (c.kind === 'app' && APPS[c.app]) { c.icon = APPS[c.app].icon; c.iconSmall = APPS[c.app].iconSmall; if (c.app === 'builder') c.name = APPS.builder.name; }
     this.tasks = KEEP.readJson(this.tasksFile, [], KEEP.isList);
-    // Each task keeps its steps in a file of its own, agents/<id>.json here, written only when they
-    // change; tasks.json holds the rest of it. Steps still in tasks.json (from a Pylon that kept them
+    // Each task keeps its steps in a file of its own, agents/<id>.json here, with what changed since
+    // beside it (stepfile.js); tasks.json holds the rest of it. Steps still in tasks.json (from a Pylon that kept them
     // there, or whose file couldn't be written) go to their files at once.
     this.stepsDir = path.join(dir, 'agents');
+    this.stepsOn = new Map(); // task id → its StepFile
     this.stepsUnread = new Map(); // a task whose steps file couldn't be read → the empty list it has instead
     this.stepsSaid = new Map(); // task id → its list of steps as last written (a step added or changed makes a new list)
+    this.stepsFold = new Set(); // tasks whose turn has ended: one file again, with the next save
     this.stepsFailed = 0; // how many files couldn't be written the last time (said when it changes)
     let inOne = false;
     for (const t of this.tasks) {
       if (Array.isArray(t.steps)) { inOne = true; t.steps = this.goneOn(t); continue; }
       const none = [];
-      t.steps = KEEP.readJson(this.stepsFile(t.id), none, KEEP.isList);
+      t.steps = this.stepsAt(t.id).read(none);
       if (t.steps === none) this.stepsUnread.set(t.id, none); else this.stepsSaid.set(t.id, t.steps);
     }
     // Once, before the steps first leave it: the tasks with all of theirs.
@@ -202,26 +205,39 @@ class Connections extends EventEmitter {
     for (const t of this.tasks) {
       const said = t.steps || [];
       if (this.stepsSaid.get(t.id) === said || (this.stepsUnread.has(t.id) && this.stepsUnread.get(t.id) === said)) continue; // (not read: its file is tried again next time)
-      const f = this.stepsFile(t.id), body = JSON.stringify(said);
+      const f = this.stepsAt(t.id);
       try {
-        if (!this.stepsSaid.has(t.id)) { fs.mkdirSync(this.stepsDir, { recursive: true }); this.keepOther(f, said); }
-        KEEP.write(f, body, { mode: 0o600 });
-        this.wrote += body.length; this.wroteSteps += body.length;
+        if (!this.stepsSaid.has(t.id)) { fs.mkdirSync(this.stepsDir, { recursive: true }); this.keepOther(f.file, said); }
+        const n = f.save(said, this.stepsSaid.get(t.id));
+        this.wrote += n; this.wroteSteps += n;
         this.stepsSaid.set(t.id, said); this.stepsUnread.delete(t.id);
       } catch (e) { failed.add(t); why = e.message; }
     }
+    for (const id of this.stepsFold) { const t = this.task(id); if (t && !failed.has(t)) this.foldSteps(t); }
+    this.stepsFold.clear();
     if (failed.size && failed.size !== this.stepsFailed) console.error(`Saving the steps of ${failed.size} tasks (${[...failed][0].id}…), kept in tasks.json:`, why);
     this.stepsFailed = failed.size;
     const all = JSON.stringify(this.tasks.map((t) => (failed.has(t) ? t : Object.assign({}, t, { steps: undefined }))), null, 2);
     this.wrote += all.length;
     KEEP.write(this.tasksFile, all, { mode: 0o600 });
-    for (const t of gone) { this.stepsSaid.delete(t.id); this.stepsUnread.delete(t.id); try { fs.unlinkSync(this.stepsFile(t.id)); } catch (e) { /* none */ } }
+    for (const t of gone) { this.stepsSaid.delete(t.id); this.stepsUnread.delete(t.id); this.stepsAt(t.id).drop(); this.stepsOn.delete(t.id); }
+  }
+  // As Pylon quits: what waits is written, and each conversation is one file again (an older Pylon
+  // reads only that one).
+  closeTasks() {
+    this.flushTasks();
+    for (const t of this.tasks) this.foldSteps(t);
+  }
+  // Saved already, in two files: now in one. (Couldn't be: they stay as they are, and it's tried again.)
+  foldSteps(t) {
+    const f = this.stepsOn.get(t.id);
+    if (!f || !f.logged || this.stepsSaid.get(t.id) !== t.steps) return;
+    try { const n = f.whole(t.steps); this.wrote += n; this.wroteSteps += n; } catch (e) { console.error('Saving the steps of', t.id, e.message); }
   }
   // A task's steps in tasks.json, or its file's when that goes on from them (tasks.json couldn't be
   // written after the file was).
   goneOn(t) {
-    let was;
-    try { was = JSON.parse(fs.readFileSync(this.stepsFile(t.id), 'utf8')); } catch (e) { return t.steps; }
+    const was = fs.existsSync(this.stepsFile(t.id)) ? this.stepsAt(t.id).read(null) : null;
     return Array.isArray(was) && t.steps.length && was.length > t.steps.length && t.steps.every((x, i) => x.kind === was[i].kind && (x.at || 0) === (was[i].at || 0) && (x.text === was[i].text || i === t.steps.length - 1)) ? was : t.steps;
   }
   // A file already there that these steps don't go on from (it couldn't be read when they began) is
@@ -232,6 +248,7 @@ class Connections extends EventEmitter {
     if (Array.isArray(was) && (!was.length || (was.length <= said.length && (was[0].at || 0) === (said[0].at || 0) && was[0].kind === said[0].kind))) return;
     fs.renameSync(f, `${f}.other-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`);
   }
+  stepsAt(id) { let f = this.stepsOn.get(id); if (!f) this.stepsOn.set(id, f = new StepFile(this.stepsFile(id))); return f; }
   stepsFile(id) { return path.join(this.stepsDir, String(id).replace(/[^\w-]/g, '') + '.json'); }
   // The user's own tasks are kept, all of them. Ones nobody opened by hand (a trigger's runs, an
   // app's quick jobs) are kept to the latest 300, by when they last did something.
