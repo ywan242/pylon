@@ -493,8 +493,8 @@ class Connections extends EventEmitter {
   /* ---------- Tasks ---------- */
   addTask(spec) {
     const t = { id: 't' + crypto.randomBytes(4).toString('hex'), connId: spec.connId || '', prompt: String(spec.prompt || '').trim(), mentions: spec.mentions || [],
-      agent: spec.agent || 'claude', mode: spec.mode || 'risky', ws: spec.ws || 'personal', status: spec.kind === 'agent' && !spec.prompt ? 'done' : 'running',
-      ...(spec.kind === 'agent' ? { kind: 'agent', name: spec.name, about: spec.about || '', dir: spec.dir, ...(spec.parent ? { parent: spec.parent } : {}), ...(spec.project ? { project: spec.project } : {}), folder: true } : {}), ...(spec.setup && spec.kind !== 'agent' ? { setup: true, name: spec.name } : {}), ...(spec.byTrigger ? { byTrigger: spec.byTrigger } : {}), ...((spec.behind || []).length ? { behind: spec.behind } : {}), steps: [], answer: '', created: Date.now(), updated: Date.now() };
+      agent: spec.agent || 'claude', mode: spec.mode || 'risky', ws: spec.ws || 'personal', status: (spec.kind === 'agent' && !spec.prompt) || spec.there ? 'done' : 'running',
+      ...(spec.kind === 'agent' ? { kind: 'agent', name: spec.name, about: spec.about || '', dir: spec.dir, ...(spec.parent ? { parent: spec.parent } : {}), ...(spec.project ? { project: spec.project } : {}), folder: true } : {}), ...(spec.there ? { kind: 'there', there: spec.there, name: spec.name, folder: true } : {}), ...(spec.guest ? { guest: spec.guest, name: spec.name, folder: true } : {}), ...(spec.setup && spec.kind !== 'agent' ? { setup: true, name: spec.name } : {}), ...(spec.byTrigger ? { byTrigger: spec.byTrigger } : {}), ...((spec.behind || []).length ? { behind: spec.behind } : {}), steps: [], answer: '', created: Date.now(), updated: Date.now() };
     this.tasks.push(t);
     this.saveTasks();
     return t;

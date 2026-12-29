@@ -105,6 +105,7 @@ const markOf = (id, cmd, r) => crypto.createHash('sha256').update(JSON.stringify
 const said = (t, at) => { const s = /^\d+$/.test(String(at)) ? t.steps[Number(at)] : null; return s && s.kind === 'text' && !s.sub ? STEPS.shells(s.text) : []; };
 // → { at: which words, n: which block in them, h, state: '' | 'running' | 'waiting' | 'done' | 'failed' | 'stopped', … }
 function runsOf(t, items) {
+  if (t.there) return []; // (someone else's agent: nothing it says runs here with a tap)
   const out = [];
   for (const x of items) {
     if (x.t !== 'say') continue;

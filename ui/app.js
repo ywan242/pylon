@@ -120,6 +120,7 @@ function menuItems() {
   if (RM.kind === 'project') {
     const p = projectBy(RM.id);
     if (!p) return '';
+    if (p.there) return RM.confirm ? conf(`Archive <b>${esc(p.name)}</b>? It leaves the list with its agents, and ${esc(p.there.from)} would have to invite you again. Your conversations are kept in Settings › Archived.`, 'project-archive-yes', 'Archive') : mi('delete', 'archive', 'Archive project…');
     if (RM.confirm) return conf(`Archive <b>${esc(p.name)}</b>? It leaves the list with its agents. Nothing is deleted: its files and changes are kept, and Settings › Archived brings it back.`, 'project-archive-yes', 'Archive');
     return mi('project-agent', 'plus', 'New agent here') + mi('rename', 'pen', 'Rename') + mi('project-reveal', 'folder', 'Show in Finder') + sep + mi('delete', 'archive', 'Archive project…');
   }
@@ -133,7 +134,7 @@ function menuItems() {
     if (RM.confirm) return conf(`Archive <b>${esc(t.title)}</b>? It leaves the list${(S.tasks || []).some((x) => x.parent === t.id) ? ', with the agents under it' : ''}. Nothing is deleted: its conversation, memory and files are kept.`, 'delete-yes', 'Archive');
     const subm = (act, label) => `<button class="wsi${RM.sub === act ? ' on' : ''}" role="menuitem" aria-haspopup="menu" aria-expanded="${RM.sub === act}" data-ract="step:${act}" data-sub="${act}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI[act === 'move' ? 'go' : act === 'project' ? 'box' : 'agent']}</svg><span class="name">${esc(label)}</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>`;
     return mi('rename', 'pen', 'Rename') + mi('agent-memory', 'memo', 'Memory') + mi('files', 'folder', 'Show files')
-      + (S.ws.list.length > 1 ? subm('move', 'Move to workspace') : '') + (projectsOf(t.ws).length && !t.assistant ? subm('project', 'Put in a project') : '') + subm('under', 'Put under an agent') + mi('agent-sub', 'plus', 'New agent under it')
+      + (S.ws.list.length > 1 ? subm('move', 'Move to workspace') : '') + (ownProjects(t.ws).length && !t.assistant ? subm('project', 'Put in a project') : '') + subm('under', 'Put under an agent') + mi('agent-sub', 'plus', 'New agent under it')
       + sep + mi('delete', 'archive', 'Archive agent…');
   }
   return '';
@@ -263,7 +264,7 @@ function agentSubItems() {
   if (!me) return '';
   if (RM.sub === 'move') return S.ws.list.filter((w) => w.id !== me.ws).map((w) => `<button class="wsi" role="menuitem" data-ract="move:${esc(w.id)}">${mark(w.name, 'sm')}<span class="name">${esc(w.name)}</span></button>`).join('');
   if (RM.sub === 'project') return (me.project ? '<button class="wsi" role="menuitem" data-ract="project:"><span class="name">No project</span></button><div class="sep"></div>' : '')
-    + projectsOf(me.ws).map((p) => `<button class="wsi" role="menuitem" data-ract="project:${esc(p.id)}"${p.id === me.project && !me.parent ? ' disabled' : ''}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p.pylon ? MI.pylon : MI.box}</svg><span class="name">${esc(p.name)}</span>${p.id === me.project ? '<span class="k">Now</span>' : ''}</button>`).join('');
+    + ownProjects(me.ws).map((p) => `<button class="wsi" role="menuitem" data-ract="project:${esc(p.id)}"${p.id === me.project && !me.parent ? ' disabled' : ''}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p.pylon ? MI.pylon : MI.box}</svg><span class="name">${esc(p.name)}</span>${p.id === me.project ? '<span class="k">Now</span>' : ''}</button>`).join('');
   const team = new Set([me.id]);
   for (let grew = true; grew;) { grew = false; for (const x of all) if (x.agent && team.has(x.parent) && !team.has(x.id)) { team.add(x.id); grew = true; } }
   const can = all.filter((x) => x.agent && x.ws === me.ws && !team.has(x.id));
@@ -464,19 +465,20 @@ function agentRow(t, depth) {
   const title = t.status === 'needs' ? `Needs you${t.waiting ? ': ' + t.waiting : ''}` : t.status === 'running' ? 'Working' : '';
   const k = t.status === 'needs' ? 'needs' : t.status === 'running' ? 'running' : t.unseen && (t.status === 'done' || t.status === 'failed') ? t.status : '';
   const pad = `style="padding-left:${10 + depth * 16}px"`;
-  const av = mark(t.title);
+  const av = mark(t.title), own = !t.there; // (one of someone else's project stays where it is)
   if (RN.kind === 'agent' && RN.id === t.id) return renameRow('trow arow' + (on ? ' on' : ''), av).replace('class="trow', `${pad} class="trow`);
-  return `<button class="trow arow ${on ? 'on' : ''} ${menuOn('agent', t.id) ? 'menu' : ''}" ${pad} draggable="true" data-task="${esc(t.id)}" data-agent="${esc(t.id)}" title="${esc(t.about || t.title)}">${av}<span class="name">${esc(t.title)}</span>${cue(k, title)}${dots('agent', t.id)}</button>`;
+  return `<button class="trow arow ${on ? 'on' : ''} ${menuOn('agent', t.id) ? 'menu' : ''}" ${pad} ${own ? `draggable="true" data-agent="${esc(t.id)}" ` : ''}data-task="${esc(t.id)}" title="${esc(t.about || t.title)}">${av}<span class="name">${esc(t.title)}</span>${cue(k, title)}${own ? dots('agent', t.id) : ''}</button>`;
 }
 // A workspace's agents, each followed by its team, oldest first (an agent stays where you put it);
 // Assistant, the one Pylon comes with, before them.
 const projectBy = (id) => (S.projects || []).find((p) => p.id === id) || null;
 const projectsOf = (ws) => (S.projects || []).filter((p) => p.ws === ws);
+const ownProjects = (ws) => projectsOf(ws).filter((p) => !p.there); // not those of others, shared with the user: nobody is put on one here
 // A project's row: a place, so a plain icon as Apps has, no letter and no working mark (docs/PROJECTS.md).
 function projectRow(p) {
   const on = S.src === 'project:' + p.id, ico = `<span class="pico">${ic16(p.pylon ? MI.pylon : MI.box, 16)}</span>`;
   if (RN.kind === 'project' && RN.id === p.id) return renameRow('trow' + (on ? ' on' : ''), ico);
-  return `<button class="trow prow ${on ? 'on' : ''} ${menuOn('project', p.id) ? 'menu' : ''}" data-project="${esc(p.id)}" title="${esc(p.name)}">${ico}<span class="name">${esc(p.name)}</span>${dots('project', p.id)}</button>`;
+  return `<button class="trow prow ${on ? 'on' : ''} ${menuOn('project', p.id) ? 'menu' : ''}" data-project="${esc(p.id)}" title="${esc(p.name)}">${ico}<span class="name">${esc(p.name)}</span>${p.there ? `<span class="yof">${p.there.on ? `${esc(p.there.from)}’s` : 'Offline'}</span>` : ''}${dots('project', p.id)}</button>`;
 }
 // A workspace's projects, each followed by the agents on it; then the agents on none.
 const wsTree = (ws, agents) => projectsOf(ws).map((p) => projectRow(p) + agentTree(agents.filter((t) => t.project === p.id), 1)).join('') + agentTree(agents.filter((t) => !projectBy(t.project)));
@@ -506,8 +508,8 @@ const sideKeys = (on) => api.invoke('side-keys', on).catch(() => {});
 // A new agent: a form over the window. The + of a workspace and "New agent under it" fill in where it
 // goes; only the name is needed. Return creates it, wherever the keys are; Escape puts it away.
 function agUnder(ws, parent, project) {
-  const ps = projectsOf(ws), group = (label, h) => (ps.length ? `<optgroup label="${label}">${h}</optgroup>` : h);
-  const list = (S.tasks || []).filter((t) => t.agent && t.ws === ws).sort((a, b) => a.title.localeCompare(b.title));
+  const ps = ownProjects(ws), group = (label, h) => (ps.length ? `<optgroup label="${label}">${h}</optgroup>` : h);
+  const list = (S.tasks || []).filter((t) => t.agent && !t.there && t.ws === ws).sort((a, b) => a.title.localeCompare(b.title));
   $('agUnder').innerHTML = `<option value="">${ps.length ? 'Nothing' : 'No one'}</option>` + (ps.length ? group('Projects', ps.map((p) => `<option value="${esc(p.id)}"${p.id === project ? ' selected' : ''}>${esc(p.name)}</option>`).join('')) : '')
     + (list.length ? group('Agents', list.map((t) => `<option value="${esc(t.id)}"${t.id === parent ? ' selected' : ''}>${esc(t.title)}</option>`).join('')) : '');
 }
@@ -891,7 +893,7 @@ document.addEventListener('drop', (e) => {
   const id = dragId; dragId = '';
   document.querySelectorAll('.dropon').forEach((x) => x.classList.remove('dropon'));
   const me = (S.tasks || []).find((x) => x.id === id);
-  if (t.dataset.project) api.invoke('agent-project', { id, project: t.dataset.project }).catch((err) => sideToast(plainErr(err)));
+  if (t.dataset.project) { if ((projectBy(t.dataset.project) || {}).there) return; api.invoke('agent-project', { id, project: t.dataset.project }).catch((err) => sideToast(plainErr(err))); }
   else if (t.dataset.agent) api.invoke('agent-under', { id, parent: t.dataset.agent }).catch((err) => sideToast(String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '')));
   else if (me && me.ws !== t.dataset.wsl) api.invoke('agent-move', { id, ws: t.dataset.wsl }).catch((err) => sideToast(String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '')));
   else api.invoke('agent-under', { id, parent: '' }).catch((err) => sideToast(plainErr(err)));

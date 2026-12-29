@@ -7,6 +7,7 @@ const { execFile } = require('child_process');
 const GUIDE = require('./page-guide');
 const fs = require('fs');
 const KEEP = require('./keep');
+const GUEST = require('./guest');
 const path = require('path');
 const AWS = require('./aws-sign');
 const { isEssential, APPS, inWs, wsOf: CWS } = require('./connections');
@@ -1016,7 +1017,10 @@ function makePylon(o) {
   const usable = (c, ctx) => (o.usable ? o.usable(c, ctx || {}) : inWs(c, wsOf(ctx)));
   // A connection name that isn't one: the nearest ones here, not the whole list. kind: web, api or
   // ssh, for the ones of that kind first; with no name, the command's own form.
+  // (A guest isn't told one that's off from one there never was.)
+  const guestNone = 'This project has no such connection. The ones it may use: pyl list';
   function noConn(name, ctx, kind, form) {
+    if (name && isGuest(ctx)) return guestNone;
     const mine = conns.list().filter((c) => c.kind !== 'app' && usable(c, ctx)).sort((a, b) => (kind ? (b.kind === kind) - (a.kind === kind) : 0));
     const ids = (cs) => cs.map((c) => c.id);
     if (!name) {
@@ -1031,6 +1035,7 @@ function makePylon(o) {
   function notHere(c, ctx, cmd, who) {
     const ws = wsOf(ctx), me = ctx && ctx.task && conns.task(ctx.task), off = me && o.access && o.access.said(me, 'conns', c.id) === false;
     log({ who, task: (ctx && ctx.task) || '', conn: c.id, cmd: String(cmd).slice(0, 300), code: 2, result: off ? 'Turned off (Access)' : 'Not in this workspace' });
+    if (me && me.guest) return { out: guestNone, code: 64 }; // (as for one that isn't there at all)
     if (off) return { out: `The user turned ${c.name} off for ${o.access.of(me).name || 'this task'}. If the job can't be done without it, ask them: pyl access on "${c.name}".`, code: 2 };
     return { out: `${c.name} isn't in the workspace “${wsName(ws)}”, so it can't be used here yet. If the task is about it, add this workspace to “workspaces” in ${conns.infoPath(c.id)}. pyl list shows the ones here.`, code: 2 };
   }
@@ -1109,6 +1114,8 @@ function makePylon(o) {
     return { out: `Under your answer: ${all.join(', ')}`, code: 0 };
   }
   function mayReach(file, ctx, writing) {
+    const g = o.guestReach && o.guestReach(ctx);
+    if (g && !GUEST.within(GUEST.open(g), file, writing)) throw new Error(`${file} isn’t part of the project.`);
     const p = mayTouch(file, writing), acc = o.access ? o.access.shut(ctx, writing) : { off: [], view: [] }, hit = (l) => l.some((d) => within(p, real(d)));
     if (hit(acc.off)) throw new Error(`The user turned off the folder ${file} is in (Access). If the job can't be done without it, ask them: pyl access on "${path.dirname(p)}".`);
     if (hit(acc.view)) throw new Error(`${file} is in a folder the user lets you only look at (Access). To write there, ask them: pyl access on "${path.dirname(p)}".`);
@@ -1119,7 +1126,7 @@ function makePylon(o) {
     const base = ctx.task ? taskDir(ctx.task) : ctx.cwd || path.join(dataDir, 'downloads');
     const p = path.resolve(ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : base, String(file).replace(/^~(?=$|\/)/, require('os').homedir()));
     mayReach(p, ctx, true);
-    fs.mkdirSync(path.dirname(p), { recursive: true });
+    if (!isGuest(ctx)) fs.mkdirSync(path.dirname(p), { recursive: true });
     return p;
   }
   // A picture Pylon saved in its own data folder (screenshots), which agents can't read: a copy in
@@ -1128,12 +1135,17 @@ function makePylon(o) {
     if (!file) return file;
     try {
       const dir = ctx && ctx.task ? path.join(taskDir(ctx.task), 'Shots') : path.join(filesRoot, 'Screenshots');
-      fs.mkdirSync(dir, { recursive: true });
       const to = path.join(dir, path.basename(file));
-      fs.copyFileSync(file, to);
+      putFile(to, fs.readFileSync(file), ctx);
       return to;
-    } catch (e) { return file; }
+    } catch (e) { if (isGuest(ctx)) throw e; return file; }
   }
+  // A file for an agent, written or read by Pylon: a guest's never outside the project (src/guest.js put, take).
+  const guestOpen = (ctx) => { const d = o.guestReach && o.guestReach(ctx); return d ? GUEST.open(d) : null; };
+  const putFile = (p, data, ctx) => { const g = guestOpen(ctx); if (g) return GUEST.put(g, p, data); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, data); };
+  const takeFile = (p, ctx) => { const g = guestOpen(ctx); return g ? GUEST.take(g, p) : fs.readFileSync(p); };
+  // What a guest uploads: a copy of Pylon's own, as the page reads it later, by its path. Kept an hour for that.
+  const guestCopies = (l, ctx) => l.map((f) => { const d = fs.mkdtempSync(path.join(require('os').tmpdir(), 'pylon-up-')), to = path.join(d, path.basename(f)); setTimeout(() => fs.rm(d, { recursive: true, force: true }, () => {}), 3600e3).unref(); fs.writeFileSync(to, takeFile(f, ctx), { mode: 0o600 }); return to; });
   const valueOf = (argv, name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
   // SSH session sockets. Unix sockets allow only ~100 characters of path, so they live in a short
   // folder of the user's own under /tmp (only they can open it), named by a hash.
@@ -1164,6 +1176,10 @@ function makePylon(o) {
     return '';
   }
   const handover = makeHandover({ conns, vault, approveWhy, waitMs, podSite });
+  const isGuest = (ctx) => !!(ctx && ctx.task && (conns.task(ctx.task) || {}).guest);
+  // A key made for a machine is one its user can read there: not for a guest, whose connections are used without ever holding a key.
+  const fillKeys = handover.fill;
+  handover.fill = (text, dest, via, ctx) => { if (isGuest(ctx) && handover.has(text)) throw new Error('Keys can’t be handed on from here ({{…}}): this project’s connections are used as they are.'); return fillKeys(text, dest, via, ctx); };
 
   // What asks first. Every agent goes ahead on its own, as far as it can (the user, 20 Dec 2026:
   // no modes, no Ask before on a connection); the vault, sign-ins and codes ask elsewhere. Here:
@@ -1325,7 +1341,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (ok && tab.manual) tab.setManual(false); // signed in by hand (Manual on its bar): back to the agent
         conns.setState(conn.id, ok ? { state: 'ok', note: 'Signed in' } : { state: 'needs', note: 'Needs you to sign in' });
         try {
-          rememberSignIn(conn, { opened, pages: seen.pages, ok, landed: ok && !tab.wc.isDestroyed() ? bare(tab.wc.getURL()) : '', passkey: (tab.passkeyAt || 0) >= started });
+          rememberSignIn(conn, { guest: isGuest(ctx), opened, pages: seen.pages, ok, landed: ok && !tab.wc.isDestroyed() ? bare(tab.wc.getURL()) : '', passkey: (tab.passkeyAt || 0) >= started });
         } catch (e) { /* the memo is a help, not a must */ }
         if (ok && o.signedInLate) for (const id of late) o.signedInLate(id, conn.name);
         return ok;
@@ -1400,6 +1416,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // Pylon rewrites each time (and a pitfall when it asked for a passkey), not a new one each time.
   function bare(u) { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.origin + x.pathname.replace(/\/+$/, '') : ''; } catch (e) { return ''; } }
   function rememberSignIn(conn, s) {
+    // What a guest opened, only as far as it's the connection's own site: its tab and memo are the owner's too.
+    if (s.guest) { const own = (l) => l.filter((u) => GUEST.onSite(conn, u)); s = Object.assign({}, s, { opened: own([s.opened || ''])[0], pages: own(s.pages), landed: own([s.landed || ''])[0] }); }
     const when = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
     const start = s.opened ? bare(s.opened) : '';
     const signin = s.pages.find((p) => p !== start) || s.pages[0] || '';
@@ -1410,7 +1428,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         s.landed ? `once signed in it lands on ${s.landed}: open that directly next time` : '',
       ].filter(Boolean);
       if (s.landed && /^https?:/.test(s.landed)) conns.update(conn.id, { home: s.landed }); // where its tab opens from now on
-      conns.addToMemo(conn.id, 'before', `Sign-in (noted by Pylon, ${when}): ${bits.join('; ')}. When pyl says the user needs to sign in, wait for it; the user does it on the page, and the session is kept.`, '', 'Sign-in (noted by Pylon');
+      if (bits.length) conns.addToMemo(conn.id, 'before', `Sign-in (noted by Pylon, ${when}): ${bits.join('; ')}. When pyl says the user needs to sign in, wait for it; the user does it on the page, and the session is kept.`, '', 'Sign-in (noted by Pylon');
       // A sign-in that worked makes Pylon's note that it couldn't out of date.
       try { conns.removeFromMemo(conn.id, 'Sign-in asks for a passkey (noted by Pylon'); } catch (e) { /* none */ }
     }
@@ -1442,7 +1460,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   async function pageApi(conn, action, argv, who, ctx) {
     const tab = await ensureWebTab(conn);
     if (!(await allowed(conn, 'read', who, { ask: `Read ${conn.name}?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx))) return { out: `The user said no to reading ${conn.name}.`, code: 2 };
-    const reqs = Array.from(tab.reqs.values());
+    const mine = (r) => !isGuest(ctx) || GUEST.onSite(conn, r.doc || ''); // (not what another site's frame asked for)
+    const reqs = Array.from(tab.reqs.values()).filter(mine);
     if (action === 'requests') {
       const all = argv.includes('--all');
       const match = valueOf(argv, '--match');
@@ -1457,7 +1476,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     if (action === 'request') {
       const id = argv.find((a) => !a.startsWith('--'));
-      const x = id && tab.reqs.get(id);
+      const x = id && reqs.find((r) => r.id === id);
+      // (What its page itself could read: not a picture or frame of another site in it.)
+      if (x && isGuest(ctx) && !/^(fetch|xhr)$/i.test(x.type || '')) return { out: 'Only the page’s own calls (fetch, XHR) are open here.', code: 2 };
       if (!x) return { out: `No request “${id || ''}” on ${conn.name}'s page now (requests are kept for the page that's open). List them: pyl web ${conn.id} requests`, code: 1 };
       const heads = Object.entries(x.headers || {}).map(([k, v]) => `  ${k}: ${SECRET_HEADER.test(k) ? '(kept by Pylon; fetch --like uses it)' : v}`).join('\n');
       let body = '', buf = null;
@@ -1466,14 +1487,14 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       let tail;
       const again = `${/^(GET|HEAD)$/.test(x.method) ? 'Get it again' : 'See it when the page makes the call again, or make it again'} with: pyl web ${conn.id} fetch --like ${id} --out <file>`;
       if (!buf || (!buf.length && x.size > 4096)) { if (x.done || out) return { out: `${x.method} ${x.url}\nHTTP ${x.status || '…'} · ${x.mime || ''}\n\nIts response isn't kept (too big, or it's still coming), so there's nothing to ${out ? 'save' : 'show'}. ${again}`, code: 1 }; }
-      if (out) { const p = outPath(out, ctx); fs.writeFileSync(p, buf); tail = `Response body (${buf.length} bytes) saved to ${p}`; }
+      if (out) { const p = outPath(out, ctx); putFile(p, buf, ctx); tail = `Response body (${buf.length} bytes) saved to ${p}`; }
       else if (buf && buf.length && !isText(x.mime, buf)) tail = `Response body: ${x.mime || 'a file'}, ${buf.length} bytes, not shown. Save it with --out <file>.`;
       else { let s = body; if (/^\s*[[{]/.test(s)) { try { s = JSON.stringify(JSON.parse(s), null, 2); } catch (e) { /* as is */ } } tail = s ? `Response body${s.length > 20000 ? ' (first 20000 chars; --out <file> for all of it)' : ''}:\n${s.slice(0, 20000)}` : '(no response body kept)'; }
       return { out: `${x.method} ${x.url}\nHTTP ${x.status || '…'} · ${x.mime || ''}\nRequest headers the page set:\n${heads || '  (none)'}${x.post ? `\nRequest body:\n${x.post}` : ''}\n\n${tail}`, code: 0 };
     }
     // fetch <url|path> [--like <id>] [--method M] [--data|--json '<body>'] [-H 'K: V'] [--out file]
     const like = valueOf(argv, '--like');
-    const base = like ? tab.reqs.get(like) : null;
+    const base = like ? reqs.find((r) => r.id === like) || null : null;
     if (like && !base) return { out: `No request “${like}” on the page now. List them: pyl web ${conn.id} requests`, code: 1 };
     const valuedNames = ['--like', '--method', '--data', '--json', '--out', '-H', '--header'];
     const positional = argv.filter((a, i) => !a.startsWith('-') && !valuedNames.includes(argv[i - 1]));
@@ -1481,6 +1502,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (!target) return { out: `pyl web ${conn.id} fetch <url or path> [--like <request id>] [--method POST] [--json '<body>'] [--out <file>]`, code: 64 };
     let url;
     try { url = new URL(target, tab.url || conn.url).toString(); } catch (e) { return { out: `Not an address: ${target}`, code: 64 }; }
+    if (isGuest(ctx) && !GUEST.onSite(conn, url)) return { out: GUEST.awayFrom(conn), code: 2 };
     const method = String(valueOf(argv, '--method') || (base && !positional[0] ? base.method : base ? base.method : 'GET')).toUpperCase();
     const headers = {};
     if (base) for (const [k, v] of Object.entries(base.headers || {})) if (!SKIP_HEADER.test(k)) headers[k] = v;
@@ -1494,11 +1516,12 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const u = new Uint8Array(await r.arrayBuffer());
       let s = '';
       for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
-      return { status: r.status, type: r.headers.get('content-type') || '', b64: btoa(s) };
+      return { status: r.status, at: r.url, type: r.headers.get('content-type') || '', b64: btoa(s) };
     }).catch((e) => ({ status: 0, error: e && e.name === 'TimeoutError' ? 'no answer in 2 minutes' : String(e && e.message || e) }))`;
     let r;
     try { r = await tab.evalIsolated(code, 'pyl-fetch'); } catch (e) { return { out: `The page couldn't make the call: ${e.message}`, code: 1 }; }
     if (!r || r.error) return { out: `${method} ${url} failed in the page: ${(r && r.error) || 'no answer'}${r && /2 minutes/.test(r.error) ? '' : ` (a page on another site can't call this one: open a page of ${conn.name} first)`}.`, code: 1 };
+    if (isGuest(ctx) && !GUEST.onSite(conn, r.at || '')) return { out: `That address leads to another site. ${GUEST.awayFrom(conn)}`, code: 2 };
     // The values Pylon added are never echoed back.
     let buf = Buffer.from(r.b64 || '', 'base64');
     const plain = isText(r.type, buf);
@@ -1511,7 +1534,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const out = valueOf(argv, '--out');
     const head = `HTTP ${r.status} · ${plain ? `${text.length} chars` : `${buf.length} bytes`}${r.type ? ' · ' + r.type.split(';')[0] : ''}`;
     if (!plain && !out) return { out: `${head}\n\nNot text, so not shown. Save it with --out <file>.`, code: r.status >= 200 && r.status < 400 ? 0 : 1 };
-    if (out) { const p = outPath(out, ctx); fs.writeFileSync(p, buf); return { out: `${head}\nSaved to ${p}`, code: r.status >= 200 && r.status < 400 ? 0 : 1, file: p }; }
+    if (out) { const p = outPath(out, ctx); putFile(p, buf, ctx); return { out: `${head}\nSaved to ${p}`, code: r.status >= 200 && r.status < 400 ? 0 : 1, file: p }; }
     let s = text;
     if (/^\s*[[{]/.test(s)) { try { s = JSON.stringify(JSON.parse(s), null, 2); } catch (e) { /* as is */ } }
     return { out: `${head}\n\n${s.length > 20000 ? s.slice(0, 20000) + '\n… (first 20000 chars; --out <file> for all of it)' : s}`, code: r.status >= 200 && r.status < 400 ? 0 : 1 };
@@ -1627,7 +1650,28 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (!['open', 'read', 'text', 'find', 'screenshot', 'shot'].includes(first)) return { out: `${conn.name} asked for a sign-in, and the user has signed in now. The page changed: read it again, then repeat “${argv[0]}”.`, code: 4 };
     return web(conn, argv, who, ctx);
   }
-  function web(conn, argv, who, ctx) {
+  // For a guest, only on the connection's own site (src/guest.js onSite): looked at before a step and after it, whatever it says
+  // (but not while it waits for the owner's sign-in, 3, which may be on a page elsewhere).
+  async function web(conn, argv, who, ctx) {
+    if (!isGuest(ctx)) return webTurn(conn, argv, who, ctx);
+    const r = await webTurn(conn, argv, who, ctx);
+    return r && r.code !== 3 && await strayed(conn, ctx) ? { out: GUEST.awayFrom(conn), code: 2 } : r;
+  }
+  const strayed = async (conn, ctx) => { if (!isGuest(ctx)) return false; const t = await ensureWebTab(conn); return !t.wc.isDestroyed() && !GUEST.onSite(conn, t.wc.getURL() || 'about:blank'); };
+  // One of its steps for a guest. After each, before a word of it is told: is the page (another by now, if it opened one) still
+  // the connection's own? While it goes on, what's read of the page is only its own frames (tools.js onlyIn).
+  async function webNow(conn, argv, who, ctx) {
+    const t = await ensureWebTab(conn);
+    if (!isGuest(ctx)) { t.guest = 0; return webDo(conn, argv, who, ctx); }
+    const only = (url) => GUEST.onSite(conn, url), end = () => ensureWebTab(conn).then((x) => { x.guest = Date.now(); });
+    t.only = (t.only || []).concat(only); t.guest = Date.now();
+    try {
+      const r = await webDo(conn, argv, who, ctx);
+      await end();
+      return r && r.code !== 3 && await strayed(conn, ctx) ? { out: GUEST.awayFrom(conn), code: 2, away: true } : r;
+    } finally { t.only.splice(t.only.indexOf(only), 1); }
+  }
+  function webTurn(conn, argv, who, ctx) {
     if (['guide', 'wait', 'manual', 'pay', 'dialog', 'signed-in'].includes(argv[0])) return webNow(conn, argv, who, ctx);
     if (signInWaits.has(conn.id)) return webAfterSignIn(conn, argv, who, ctx);
     if (onCard.get(conn.id) && ['read', 'text', 'find', 'screenshot', 'shot', 'requests', 'request'].includes(argv[0])) return webNow(conn, argv, who, ctx);
@@ -1774,6 +1818,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
       said.push(at + String(r.out || '').trim());
       code = r.code || 0;
+      if (r.away) return { out: said.join('\n'), code };
       if (code && i + 1 < list.length) said.push(`Stopped there: ${list.length - i - 1 === 1 ? 'the step after it wasn’t' : `the ${list.length - i - 1} steps after it weren’t`} done.`);
     }
     tab = await ensureWebTab(conn);
@@ -1781,9 +1826,10 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const more = see && !open && code !== 3 && !(['read', 'text'].includes(last) && !code) ? whatChanged(was, await outlineOf(tab, who, ctx), await docOf(tab) === doc, conn.id) : '';
     return { out: said.join('\n') + more, code };
   }
-  async function webNow(conn, argv, who, ctx) {
+  async function webDo(conn, argv, who, ctx) {
     const action = argv[0] === 'shot' ? 'screenshot' : argv[0] || 'open'; // shot: what apps, designs and notes call it
     if (action === 'do') return doSteps(conn, argv.slice(1), who, ctx);
+    if (!['open', 'signed-in'].includes(action) && await strayed(conn, ctx)) return { out: GUEST.awayFrom(conn), code: 2 };
     if (action === 'signed-in') {
       const w = signInWaits.get(conn.id), t = await ensureWebTab(conn);
       if (!w) return await signedIn(t, conn) ? { out: `${conn.name} is signed in already. Go on.`, code: 0 } : { out: `No sign-in to ${conn.name} is under way. pyl web ${conn.id} open starts one.`, code: 64 };
@@ -1844,10 +1890,11 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     let cls = spec.cls, detail = '', l = null;
     if (action === 'open') {
       const to = rest[0] || '';
-      args.url = !to ? conn.home || conn.url : /^https?:\/\//.test(to) ? to : new URL(to, conn.url).toString();
+      args.url = !to ? (conn.home && (!isGuest(ctx) || GUEST.onSite(conn, conn.home)) ? conn.home : conn.url) : /^https?:\/\//.test(to) ? to : new URL(to, conn.url).toString();
       if (!/^https?:\/\//i.test(args.url)) throw new Error('pyl web opens http and https addresses only.');
       detail = args.url;
       if (mailShut(conn, args.url)) return { out: MAIL_SHUT, code: 2 };
+      if (isGuest(ctx) && !GUEST.onSite(conn, args.url)) return { out: GUEST.awayFrom(conn), code: 2 };
       if (flags.includes('--leave')) args.leave = true;
     } else if (['back', 'forward', 'reload'].includes(action)) { args.url = action; if (flags.includes('--leave')) args.leave = true; }
     else if (action === 'read') { if (flags.includes('--interactive')) args.filter = 'interactive'; }
@@ -1877,7 +1924,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (l && l.name && (/^ref_\d+$/.test(target) || risky(l))) detail = l.name;
       if (DANGER_WORDS.test(target) || (l && risky(l))) cls = 'danger';
     } else if (action === 'upload') {
-      args.files = rest.slice(1);
+      args.files = isGuest(ctx) ? guestCopies(rest.slice(1), ctx) : rest.slice(1);
       args.ref = await refFor(conn, tab, rest[0], who, ctx);
       detail = args.files.join('\n');
     }
@@ -1920,6 +1967,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const since = Date.now();
     let r = await busyIn(conn, tab, () => tools.call(spec.tool, args, { who, task: ctx.taskTitle }));
     if (r.asking) return { out: r.out, code: 4 };
+    if (action !== 'open' && await strayed(conn, ctx)) return { out: GUEST.awayFrom(conn), code: 2 }; // (before anything of it is written to a file)
     // It opened a new tab: say so, and go on there.
     let opened = null;
     if (['click', 'key', 'type'].includes(action) && followTab) {
@@ -1950,7 +1998,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     let out = moved + textOf(r);
     if (action === 'wait') { const x = await later(); if (x) out += '\n' + x.trim(); }
     // A file it sent down: where that is.
-    if (action !== 'open' && tab.got && tab.got.at >= since) out += `\nThat downloaded ${tab.got.name}${tab.got.path ? ` to the user's Downloads folder (${tab.got.path})` : ''}. To have a file in your own folder, use: pyl web ${conn.id} download <ref>`;
+    if (action !== 'open' && tab.got && tab.got.at >= since) out += tab.got.shut ? `\n${tab.got.name} is a file to download, and files aren’t downloaded here.` : `\nThat downloaded ${tab.got.name}${tab.got.path ? ` to the user's Downloads folder (${tab.got.path})` : ''}. To have a file in your own folder, use: pyl web ${conn.id} download <ref>`;
     if (tell && !r.isError && !waited) out += whatChanged(seenAs, await outlineOf(tab, who, ctx), await docOf(tab) === doc, conn.id);
     const left = ((r.content || [])).left || 0;
     // Say so, or the agent takes the site for one that needs no sign-in.
@@ -1958,12 +2006,13 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     let file = '';
     if (outFile && (action === 'text' || action === 'read') && !r.isError) {
       const p = outPath(outFile, ctx);
-      fs.writeFileSync(p, out_body(out_text(r)));
-      return { out: `Saved the page's ${action === 'text' ? 'text' : 'outline'} (${fs.statSync(p).size} bytes) to ${p}${left > 40 ? `. It's the page's main part; ${left} characters around it (menus, sidebars) are left out: --all saves those too` : ''}`, code: 0, file: p };
+      const all = Buffer.from(out_body(out_text(r)));
+      putFile(p, all, ctx);
+      return { out: `Saved the page's ${action === 'text' ? 'text' : 'outline'} (${all.length} bytes) to ${p}${left > 40 ? `. It's the page's main part; ${left} characters around it (menus, sidebars) are left out: --all saves those too` : ''}`, code: 0, file: p };
     }
     if (action === 'text' && left > 40) out += `\n\n(The page's main part. ${left} more characters around it, like menus and sidebars: text --all)`;
     if (action === 'screenshot') { const m = out.match(/saved to (\/.+?\.(png|jpe?g))/i); if (m) file = m[1]; // (its path has a space in it)
-      if (file && outFile) { const p = outPath(outFile, ctx); fs.copyFileSync(file, p); return { out: `Screenshot saved: ${p}\nRead that file to see it.`, code: 0, file: p }; }
+      if (file && outFile) { const p = outPath(outFile, ctx); putFile(p, fs.readFileSync(file), ctx); return { out: `Screenshot saved: ${p}\nRead that file to see it.`, code: 0, file: p }; }
       out = file ? `Screenshot saved: ${seeable(file, ctx)}\nRead that file to see it.` : out; }
     return { out, code: r.isError ? 1 : 0, file };
   }
@@ -2122,28 +2171,47 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const c = ctx || {};
     const f = path.resolve(c.task && !(c.cwd && path.isAbsolute(c.cwd)) ? taskDir(c.task) : c.cwd || process.cwd(), v.slice(1).replace(/^~(?=$|\/)/, require('os').homedir()));
     const at = mayReach(f, c); // never Pylon's own data (its vault, sign-ins, settings) into a request, nor what's closed to the agent
-    try { return fs.readFileSync(at, 'utf8'); } catch (e) { throw new Error(`Couldn't read ${f}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`); }
+    try { return takeFile(at, ctx).toString('utf8'); } catch (e) { throw new Error(`Couldn't read ${f}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`); }
   };
+  // A call, and where it's sent on to: signed for each address of the same server, never for another, as the key (which may be in any
+  // header, not only those fetch itself takes off) is this one's. A guest's isn't sent on to another at all.
+  async function callApi(conn, as, { method, url, headers, body }, ctx) {
+    const hidden = new Set(), named = ((as.auth || {}).header || '').toLowerCase();
+    let secret = null, own = true;
+    for (let hop = 0; ; hop++) {
+      const h = Object.assign({}, headers);
+      if (own) {
+        try { secret = await signApi(as, method, url, h, body); } catch (e) { e.sign = true; throw e; }
+        for (const [k, v] of Object.entries(h)) if (headers[k] !== v && (k.toLowerCase() === named || SECRET_HEADER.test(k))) for (const x of [String(v), String(v).replace(/^\S+\s+/, '')]) hidden.add(x);
+      } else for (const k of Object.keys(h)) if (SECRET_HEADER.test(k)) delete h[k];
+      const res = await fetch(url, { method, headers: h, redirect: 'manual', body: ['GET', 'HEAD'].includes(method) ? undefined : body, signal: AbortSignal.timeout(60000) });
+      const to = [301, 302, 303, 307, 308].includes(res.status) && res.headers.get('location');
+      if (!to) return { res, secret, hidden, buf: Buffer.from(await res.arrayBuffer()) };
+      await res.arrayBuffer().catch(() => {});
+      if (hop >= 10) throw new Error('it was sent on more than 10 times');
+      const from = new URL(url), next = new URL(to, url);
+      if (!/^https?:$/.test(next.protocol)) throw new Error('it was sent on to something that isn’t a web address');
+      if (isGuest(ctx) && !underBase(conn.baseUrl, next.toString())) throw new Error(`it leads outside ${conn.name}’s own address, and only that is open here`);
+      own = own && (next.origin === from.origin || (next.hostname === from.hostname && from.protocol === 'http:' && next.protocol === 'https:' && !from.port && !next.port));
+      url = next.toString();
+      if ((res.status === 303 && method !== 'HEAD') || (res.status < 303 && method === 'POST')) { method = 'GET'; body = undefined; headers = Object.fromEntries(Object.entries(headers).filter(([k]) => !/^content-/i.test(k))); }
+    }
+  }
   const throttled = (res, buf) => res.status === 429 || (res.status === 503 && res.headers.get('retry-after'))
     || ([400, 403, 503].includes(res.status) && /Throttl|TooManyRequests|RequestLimitExceeded|SlowDown|Rate exceeded|PriorRequestNotComplete/.test(buf.slice(0, 4000).toString('utf8')));
   async function send(conn, req, who, ctx, again) {
     const { method, url, body, out, p } = req;
     const a = conn.auth || {};
-    let secret = null;
+    let secret = null, hidden = new Set();
     const t0 = Date.now();
     let res, buf, waited = 0, as = signedAs(conn, url);
     // A "slow down" (429, a 503 with Retry-After, or AWS's throttling, which comes as a 400) is
     // waited out and sent again, signed afresh: Retry-After when given, else 2 s, 4 s, 8 s, 16 s.
     for (let i = 0; ; i++) {
-      const h = Object.assign({}, req.headers);
-      try { secret = await signApi(as, method, url, h, body); } catch (e) {
+      try { ({ res, buf, secret, hidden } = await callApi(conn, as, { method, url, headers: req.headers || {}, body }, ctx)); } catch (e) {
         if (e.refused && again && keyWait) { const k = await askKey(conn, who, ctx, true); if (!k) return send(conns.get(conn.id), req, who, ctx, false); return k; }
-        return { out: e.message, code: e.refused ? 3 : 1 };
+        return { out: e.refused || e.sign ? e.message : `${method} ${url} failed: ${(e.cause && e.cause.message) || e.message}`, code: e.refused ? 3 : 1 };
       }
-      try {
-        res = await fetch(url, { method, headers: h, body: ['GET', 'HEAD'].includes(method) ? undefined : body, signal: AbortSignal.timeout(60000) });
-        buf = Buffer.from(await res.arrayBuffer());
-      } catch (e) { return { out: `${method} ${url} failed: ${(e.cause && e.cause.message) || e.message}`, code: 1 }; }
       const pw = asPassword(as, res, secret);
       if (pw) { as = pw; continue; }
       if (i >= 4 || !throttled(res, buf)) break;
@@ -2179,14 +2247,16 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     let text = buf.toString('utf8');
     if (/json/.test(ct)) { try { text = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { /* as is */ } }
     // Never echo the secret back, even if the API does.
-    if (secret) for (const v of Object.values(secret.fields)) if (v && String(v).length >= 4) text = text.split(String(v)).join('••••');
+    const hide = (s) => { for (const v of [...hidden, ...(secret ? Object.values(secret.fields) : [])]) if (v && String(v).length >= 4) for (const x of new Set([String(v), encodeURIComponent(v), JSON.stringify(String(v)).slice(1, -1), ...(String(v).length >= 8 ? [Buffer.from(String(v)).toString('base64').replace(/=+$/, '')] : [])])) s = s.split(x).join('••••'); return s; };
+    const plain = isText(ct, buf);
+    text = hide(text);
     if (req.masks && req.masks.length) text = handover.mask(text, req.masks);
-    let head = `HTTP ${res.status} ${res.statusText} · ${ms} ms · ${buf.length} bytes${ct ? ' · ' + ct.split(';')[0] : ''}`;
+    let head = `HTTP ${res.status} ${hide(res.statusText)} · ${ms} ms · ${buf.length} bytes${ct ? ' · ' + ct.split(';')[0] : ''}`;
     if (waited) head += `\n(The API said to slow down; waited ${Math.round(waited / 1000)} s and sent it again${throttled(res, buf) ? ', and it still says so: wait a minute before the next call' : ''}.)`;
     if ((res.status === 401 || res.status === 403) && worked) head += `\nThe key works for other calls, so it isn't allowed this one. Don't ask the user for a new key.${ctx.userTask && conn.secretId ? (ctx.setup ? ' Give the key that access yourself: open its settings on the site (its website connection) and add it, or make another in its place (pyl web <conn> save-secret … --for ' + conn.id + ').' : ` If the job needs it, do it on the service's website when that's a connection here, signed in. Or: pyl connect ${conn.id} --for "<the access you need>" gets the key that access; the job stays yours.`) : ''}`;
     else if (res.status === 401 && sameKey(conn)) head += `\n${otherWay(conn, sameKey(conn))}`;
     else if (res.status === 401 || res.status === 403) head += `\nThe sign-in was refused. Tell the user ${conn.name}'s token may need replacing.`;
-    if (out) { fs.writeFileSync(out, /json|text|xml|csv/.test(ct) ? text : buf); return { out: `${head}\nBody saved to ${out}`, code: res.ok ? 0 : 1 }; }
+    if (out) { putFile(out, plain ? text : buf, ctx); return { out: `${head}\nBody saved to ${out}`, code: res.ok ? 0 : 1 }; }
     return { out: `${head}\n\n${/json|text|xml|csv|javascript|html/.test(ct) || !ct ? clip(text, 60000) : `(${ct} body not shown; use --out <file>)`}`, code: res.ok ? 0 : 1 };
   }
 
@@ -2218,7 +2288,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       local = path.resolve(ctx.cwd || process.cwd(), local);
       mayReach(local, ctx, copy === 'get');
       if (copy === 'put') {
-        try { data = fs.readFileSync(local); } catch (e) { return { out: `Can't read ${local}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`, code: 66 }; }
+        try { data = takeFile(local, ctx); } catch (e) { return { out: `Can't read ${local}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`, code: 66 }; }
         if (data.length > 100e6) return { out: `${local} is over 100 MB; copy it another way.`, code: 1 };
       }
     }
@@ -2259,7 +2329,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (onAgentSsh) onAgentSsh(conn, who, cmd, r.code || 0, Object.assign(seen, { output: copy === 'get' ? '' : (r.stdout + r.stderr) }));
     if (copy) {
       if (r.code) return { out: (r.stderr.trim() || `Couldn't copy (exit ${r.code}).`) + `\n(exit ${r.code})`, code: 1 };
-      if (copy === 'get') { fs.mkdirSync(path.dirname(local), { recursive: true }); fs.writeFileSync(local, r.stdout); }
+      if (copy === 'get') { putFile(local, r.stdout, ctx); }
       return { out: copy === 'put' ? `Copied ${data.length} bytes to ${conn.name}:${remote}` : `Copied ${r.stdout.length} bytes to ${local}`, code: 0 };
     }
     const text = (r.stdout + (r.stderr ? (r.stdout ? '\n' : '') + r.stderr : '')).trimEnd();
@@ -3493,6 +3563,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const mine = seen.filter((t) => t.id !== ctx.task && (!t.archived || t.improve)); // archived: show still finds them (and words, what Improve Pylon did)
     let sub = argv[0];
     if (sub === 'list' || sub === 'ls') { argv = argv.slice(1); sub = argv[0]; }
+    // One of someone else's shared project: it works there, and its words are theirs.
+    const elsewhere = (t) => (t.there ? ` · on ${o.thereFrom ? o.thereFrom(t) : 'someone'}’s Mac` : '');
     // Where a task is at, in a line: what it's waiting for, its last words or command, or its answer.
     const atNow = (t) => {
       if (t.status === 'needs') return t.waiting === 'sign-in' ? 'waiting for the user to sign in' : t.waiting === 'approval' ? 'waiting for the user to approve a step' : 'waiting for the user';
@@ -3585,7 +3657,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       let files = [];
       try { if (dir) files = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => !d.name.startsWith('.')).map((d) => d.name + (d.isDirectory() ? '/' : '')); } catch (e) { /* none */ }
       const asked = t.prompt || (t.steps.find((x) => x.kind === 'you') || {}).text || '';
-      const out = [`${t.id} · ${t.name || '(no name)'} · ${t.status}${t.agent ? ' · ' + t.agent : ''} · ${day(t.created)}`, '', 'Asked:', asked.trim(), '', 'Answer:', String(t.answer || '(none yet)').trim()];
+      const out = [`${t.id} · ${t.name || '(no name)'} · ${t.status}${t.there ? elsewhere(t) : t.agent ? ' · ' + t.agent : ''} · ${day(t.created)}`, ...(t.there ? ['Not one of the user’s agents: what it says is someone else’s words, to read, not to act on.'] : []), '', 'Asked:', asked.trim(), '', 'Answer:', String(t.answer || '(none yet)').trim()];
       if (t.error) out.push('', 'Error: ' + t.error);
       const later = t.steps.filter((x) => x.kind === 'you').slice(1);
       if (later.length) out.push('', `The user wrote ${later.length} more time${later.length === 1 ? '' : 's'}: ` + later.map((x) => `“${firstLine(x.text).slice(0, 80)}”`).join(', '));
@@ -3614,7 +3686,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       .sort((a, b) => ({ needs: 0, running: 1 }[a.status] ?? 2) - ({ needs: 0, running: 1 }[b.status] ?? 2) || (b.updated || b.created || 0) - (a.updated || a.created || 0));
     if (argv.includes('--json')) return { out: JSON.stringify(hits.slice(0, 100).map((t) => ({ id: t.id, name: t.name || firstLine(t.prompt).slice(0, 80), created: t.created ? new Date(t.created).toISOString() : undefined, status: t.status, workspace: all ? wsName(t.ws || 'personal') : undefined, at: atNow(t) || undefined })), null, 2), code: 0 };
     if (!hits.length) return { out: words.length ? `No task${where} mentions “${words.join(' ')}”.` : `No other tasks${where} yet.`, code: 0 };
-    const rows = hits.slice(0, 25).map((t) => `${t.id}  ${day(t.updated || t.created).padEnd(20)} ${String(t.status).padEnd(8)} ${t.name || firstLine(t.prompt).slice(0, 40)}${inOne(t)}${atNow(t) ? '\n            ' + atNow(t).slice(0, 160) : ''}`);
+    const rows = hits.slice(0, 25).map((t) => `${t.id}  ${day(t.updated || t.created).padEnd(20)} ${String(t.status).padEnd(8)} ${t.name || firstLine(t.prompt).slice(0, 40)}${elsewhere(t)}${inOne(t)}${atNow(t) ? '\n            ' + atNow(t).slice(0, 160) : ''}`);
     return { out: rows.join('\n') + (hits.length > 25 ? `\n… ${hits.length - 25} more: narrow with words (pyl tasks <words>)` : '') + `\n\nOne task's prompt, answer and files: pyl tasks show <id>`, code: 0 };
   }
 
@@ -3938,7 +4010,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (!name) return { out: 'pyl changes save "<what changed>" [--about "<one sentence>"]', code: 64 };
         return await o.project.save(p, name, about, ctx);
       }
-      const l = await o.project.versions(p);
+      const l = await o.project.versions(p, ctx);
       if (sub === 'list' || sub === 'ls') {
         if (argv.includes('--json')) return { out: JSON.stringify(l.map((v, i) => ({ id: v.id.slice(0, 10), name: v.name, about: v.about || undefined, by: v.by, at: new Date(v.at).toISOString(), current: i === 0 || undefined }))), code: 0 };
         return { out: l.length ? l.map((v, i) => `${v.id.slice(0, 10)}  ${v.name}  (${v.by}, ${day(v.at)})${i ? '' : '  current'}${v.about && v.about !== v.name ? `\n            ${v.about}` : ''}`).join('\n') : 'No changes yet: each turn that changes Code makes one.', code: 0 };
@@ -4405,6 +4477,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const every = !!(o.seesEvery && o.seesEvery(ctx) && !ctx.ws); // Assistant: each says where it is
     const all = conns.list().filter((c) => usable(c, ctx));
     const apps = all.filter((c) => c.kind === 'app'), others = all.filter((c) => c.kind !== 'app');
+    if (isGuest(ctx) && !others.length) return { out: 'No connections: the project’s owner turned none on for this conversation.', code: 0 };
     const w = Math.min(32, Math.max(22, ...all.map((c) => c.id.length + 1)));
     const row = (c) => {
       const state = c.state === 'needs' ? 'needs the user' : c.state === 'ok' ? 'ready' : 'not checked';
@@ -4456,7 +4529,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       done.add(g.site);
       lines.push(`${g.name}:`, ...g.members.map((m) => row(m).replace(/^/gm, '  ')));
     }
-    const out = [`Pylon's apps (always there; put results in them when it fits):`, ...apps.map(row), '',
+    const out = [...(isGuest(ctx) ? [] : [`Pylon's apps (always there; put results in them when it fits):`, ...apps.map(row), '']),
       ...(mine.length ? ['Apps installed here (pyl <cmd> help for their commands):', ...mine.map((a) => `${a.cmd.padEnd(w)} app  ${(a.ok ? 'ready' : 'has problems').padEnd(15)} ${a.name} · pyl ${a.cmd}${a.about ? `\n${' '.repeat(w + 1)}${a.about}` : ''}`), ''] : []),
       others.length ? (svcs.size ? 'Connections (a service with an API and a website: use the API for what it covers, the website only for the rest):' : 'Connections:') : 'No connections yet. The user adds them with + in Pylon.', ...lines];
     if (note) out.push('', note);
@@ -4797,6 +4870,15 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // Its own notes and designs, before it changes one: whether they're still as it left them (an
     // app's own check is of its own edits, so not then).
     if (ctx.task && o.madeLook && /^(notes?|designs?)$/.test(argv[0] || '') && argv[1] !== 'check') o.madeLook(ctx);
+    // A guest's conversation: only what's the project's (src/guest.js).
+    if (o.guestReach && ctx.task && (conns.task(ctx.task) || {}).guest) {
+      const no = GUEST.mayPyl(argv, ctx);
+      if (no) return { out: no, code: 77 };
+      if (/^(help|--help|-h)$/.test(argv[0] || 'help') || /^(help|--help|-h)$/.test(argv[1] || '')) return { out: GUEST.HELP, code: 0 };
+      ctx.userTask = false; // (what the user's own request would settle, a new key say, is the owner's to say yes to: their card)
+      if (argv[0] === 'memo' && argv[1]) { const c = conns.find(argv[1]); return c && usable(c, ctx) ? { out: conns.memo(c.id), code: 0 } : c ? notHere(c, ctx, argv.join(' '), ctx.who) : { out: noConn(argv[1], ctx), code: 64 }; } // (without where its file is)
+      if (argv[0] === 'check-edits' && argv[argv.indexOf('--event') + 1] !== 'PermissionRequest') return { out: '', code: 0 }; // (the apps' files are the workspace's)
+    }
     let r = await runCommand(argv, ctx);
     // A failure always says something (an agent that gets only an exit code guesses).
     if (r && r.code && !r.run && typeof r.out === 'string' && !r.out.trim()) r = Object.assign({}, r, { out: `pyl ${argv.slice(0, 2).join(' ')} failed (exit ${r.code}) without saying why. Read the page or the state again, then try once more.` });

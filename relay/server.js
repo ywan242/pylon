@@ -11,6 +11,7 @@
 //   DELETE /v1/s/:id            x-owner: token   stop sharing: the log is gone
 //   GET    /s/:id                                the page a link opens: “Open in Pylon”
 //   GET    /c/:id                                the same for a link that connects a Mac (src/link.js)
+//   GET    /g/:id                                and for an invitation to a project
 //   GET    /phone/<file>                         Pylon on the phone: the files in phone/
 const http = require('http');
 const fs = require('fs');
@@ -155,6 +156,14 @@ if(phone){document.body.className='phone';$('h').textContent='Open this on a Mac
 if(name)$('h').textContent='Connect to '+name;
 $('go').href='pylon://connect?u='+encodeURIComponent(location.href);$('cc').onclick=function(){copy($('cc'),$('sh').textContent)}})();</script>`;
 
+// The page an invitation to a project opens (/g/<where they meet>#<secret>.<until>.<project>~<whose>): the same, in its words.
+const INVITE = [['<title>Connect a Mac · Pylon', '<title>Join a project · Pylon'], ['id="h">Connect a Mac<', 'id="h">Join a project<'], ['Open this link in Pylon on the Mac you want to connect.', 'Open it in Pylon to work on it with its agents.'],
+  ['Works once. Whoever opens it gets that Mac’s whole Pylon.', 'Works once, for one person.'], ["Copy the whole link from the Mac it was made on, and open it again.", 'Ask for the whole link, and open it again.'],
+  ["try{name=decodeURIComponent(part.slice(2).join('.')).slice(0,60)}catch(e){}", "try{var two=part.slice(2).join('.').split('~').map(decodeURIComponent);name=(two[0]||'').slice(0,60);var from=(two[1]||'').slice(0,60)}catch(e){}"],
+  ["'This link connects a Mac to '+(name||'another Mac')+'. Send it to the Mac you want to connect.'", "'This link lets you into '+(name||'a project')+'. Send it to your Mac and open it there.'"],
+  ["if(name)$('h').textContent='Connect to '+name;", "if(name)$('h').textContent=name+(from?' from '+from:'');"], ['pylon://connect?u=', 'pylon://project?u=']]
+  .reduce((s, [a, b]) => { if (s.split(a).length !== 2) throw new Error('Not in the page: ' + a); return s.replace(a, () => b); }, CONNECT);
+
 // Pylon on the phone (phone/): a web app that talks to a Mac through the log above, sealed. Only the
 // files there when the relay starts. What's after the # in its address never comes here.
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
@@ -188,13 +197,13 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === '/' || u.pathname === '/health') return send(res, 200, { ok: true });
     const ph = /^\/phone(?:\/([a-z0-9.-]*))?$/.exec(u.pathname);
     if (ph) return phoneFile(req, res, ph[1] || '');
-    const c = /^\/c\/([^/]+)\/?$/.exec(u.pathname);
-    if (c && ID.test(c[1])) {
+    const c = /^\/([cg])\/([^/]+)\/?$/.exec(u.pathname);
+    if (c && ID.test(c[2])) {
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'No' });
       res.setHeader('referrer-policy', 'no-referrer');
       res.setHeader('x-frame-options', 'DENY');
       res.setHeader('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'");
-      return send(res, 200, CONNECT, 'text/html; charset=utf-8');
+      return send(res, 200, c[1] === 'g' ? INVITE : CONNECT, 'text/html; charset=utf-8');
     }
     if (!m || !ID.test(m[2])) return send(res, 404, { error: 'Not here' });
     const id = m[2], api = !!m[1], what = m[3] || '';

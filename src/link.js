@@ -282,8 +282,23 @@ function parseConnect(link) {
     return { relay: x.origin, room: m[1], secret, until: Number.isFinite(at) ? at : 0, name: plain(decodeURIComponent(name.join('.'))) || 'Another Mac' };
   } catch (e) { return null; }
 }
-const linkProof = (L, side, ...keys) => hmac(un(L.secret), 'pylon connect', side, L.room, ...keys);
-const linkKey = (L, priv, theirs, join, home) => derive(Buffer.concat([agree(priv, theirs), un(L.secret)]), join + home, 'pylon connect');
+// An invitation to a project (src/guests.js): another address, and other proofs, so that it can't be used to connect a device,
+// whatever is done to its words. Its name is the project's, and whose. L.kind: 'project'.
+const makeInvite = (o) => `${String(o.relay).replace(/\/+$/, '')}/g/${o.room}#${o.secret}.${Math.floor(o.until / 1000).toString(36)}.${[o.project, o.from].map((x) => encodeURIComponent(plain(x)).replace(/~/g, '%7E')).join('~')}`;
+// The link, or pylon://project?u=<link>. → { kind, relay, room, secret, until, project, from } or null
+function parseInvite(link) {
+  try {
+    let u = String(link || '').trim();
+    if (/^pylon:/i.test(u)) { const p = new URL(u); if (p.host !== 'project' || !/^\/?$/.test(p.pathname)) return null; u = p.searchParams.get('u') || ''; }
+    const x = new URL(u), m = /^\/g\/([^/]+)\/?$/.exec(x.pathname), L = m && parseConnect(`${x.origin}/c/${m[1]}${x.hash}`);
+    if (!L) return null;
+    const [project, from] = x.hash.slice(1).split('.').slice(2).join('.').split('~').map((s) => plain(decodeURIComponent(s)));
+    return { kind: 'project', relay: L.relay, room: L.room, secret: L.secret, until: L.until, project: project || 'A project', from: from || 'Someone' };
+  } catch (e) { return null; }
+}
+const linkFor = (L) => (L.kind === 'project' ? 'pylon project' : 'pylon connect');
+const linkProof = (L, side, ...keys) => hmac(un(L.secret), linkFor(L), side, L.room, ...keys);
+const linkKey = (L, priv, theirs, join, home) => derive(Buffer.concat([agree(priv, theirs), un(L.secret)]), join + home, linkFor(L));
 
 // The home's side: waits where the link points, also after a new start of Pylon (L is kept: devices.js).
 // o: { link: { relay, room, secret, owner, until }, name, done(device) (kept, before the other is told) }. 'end' (why: done, old, cancelled)
@@ -581,6 +596,6 @@ function unpack(v) {
 }
 
 // A link's address without what's after its #, for what's written down (tabs, history).
-const linkBare = (url) => (parseConnect(url) ? String(url).replace(/#.*$/, '') : url);
+const linkBare = (url) => (parseConnect(url) || parseInvite(url) ? String(url).replace(/#.*$/, '') : url);
 
-module.exports = { linkBare, pack, unpack, Offer, join, LinkOffer, joinLink, makeLink, parseConnect, LINK_MS, Link, Room, makeCode, cleanCode, isCode, deviceName };
+module.exports = { linkBare, pack, unpack, Offer, join, LinkOffer, joinLink, makeLink, parseConnect, makeInvite, parseInvite, LINK_MS, Link, Room, makeCode, cleanCode, isCode, deviceName };

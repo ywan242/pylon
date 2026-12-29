@@ -231,9 +231,9 @@ const heard = soundPlayer({ load: (k) => soundUrl(k) });
 api.on('quiet', () => heard.stop());
 document.addEventListener('keydown', (e) => { if (heard.keys(e)) e.stopPropagation(); }, true);
 function outFiles(files, kb) {
-  const pics = files.filter((f) => IS_IMG.test(f.name));
-  const heard = files.filter((f) => IS_SOUND.test(f.name));
-  const rest = files.filter((f) => !IS_IMG.test(f.name) && !IS_SOUND.test(f.name));
+  const pics = files.filter((f) => IS_IMG.test(f.name) && !f.away);
+  const heard = files.filter((f) => IS_SOUND.test(f.name) && !f.away);
+  const rest = files.filter((f) => f.away || (!IS_IMG.test(f.name) && !IS_SOUND.test(f.name)));
   const sound = (f) => {
     const k = `out:${T.id}/${f.name}:${f.size}:${f.at}`;
     soundAt[k] = ['task-file', { id: T.id, name: f.name, act: 'hear' }];
@@ -434,7 +434,7 @@ function buildTask() {
   document.body.className = 'taskpage';
   $('main').innerHTML = `<div class="tp">
     <div class="left" id="left" data-tips>
-      <div class="thead on"><span class="twho" id="twho"></span><span class="tlinks" id="tlinks" hidden></span><span class="faces crew-top" id="tfaces" hidden></span><span class="dragfill"></span></div>
+      <div class="thead on"><span class="twho" id="twho"></span><span class="tof" id="tof" hidden></span><span class="tlinks" id="tlinks" hidden></span><span class="faces crew-top" id="tfaces" hidden></span><span class="dragfill"></span></div>
       <div class="scroller" id="scroller"><div class="cclip"><div class="convo" id="convo"></div></div></div>
       <div class="plandock" id="plandock"></div>
       <div class="dock" id="dock"></div>
@@ -524,7 +524,7 @@ function sayHtml(text, t) {
   return md(text).replace(/<pre class="mdpre" data-sh>([\s\S]*?)<\/pre>/g, (all, code) => {
     const shown = unesc(code).trim();
     const cmd = runnable(shown);
-    if (!cmd) return all;
+    if (!cmd || t.there) return all; // (someone else's agent: nothing it says runs here with a click)
     const r = (t.ran || {})[cmd];
     const head = r && r.asks ? '<div class="askq wait"><span>Waiting for you in Terminal</span></div>'
       : r && r.state === 'running' ? `<div class="askq wait"><span class="ui-spinner sm"></span><span>Running in Terminal…</span></div>`
@@ -631,7 +631,10 @@ const CHEV = `<span class="schev">${iconSvg('chev')}</span>`;
 const liveRow = (attr) => `<${attr ? 'button' : 'div'} class="act live" ${attr || ''}><span class="amk"><i></i></span><span class="alv"></span><span class="atm"></span>${attr ? CHEV : ''}</${attr ? 'button' : 'div'}>`;
 // The same row under its words, while something runs: opened, each of those, what it printed so far, and its command
 // (T.doing: { open, on: which are open, cmds: whose command shows, got: what came, by key }). Kept up while it's open.
+// A message to an agent on someone else's Mac, not there yet.
+const outHtml = (m, th) => `<div class="queued">${youFiles(m.files)}${m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">${m.out === 'going' ? 'Sending' : `${m.no ? `Not sent: ${esc(m.no)}` : `Goes when ${esc(th.from)}’s Mac is on again`}<button class="ui-button quiet sm" data-takeback="${esc(m.id)}">Take back</button>`}</div></div>`;
 function doingRow(t) {
+  if (t.there && t.there.waits) return `<div class="cline wait"><span class="ui-dot"></span><span>Waiting for ${esc(t.there.from)}</span></div>`;
   const D = T.doing, l = runningOf(t), open = D.open;
   if (!l.length) { D.open = false; D.on.clear(); D.cmds.clear(); D.got = {}; return `<div class="sgroup now"><div class="ahd">${liveRow('')}</div></div>`; }
   return `<div class="sgroup now${open ? ' gopen' : ''}"><div class="ahd">${liveRow(`data-doing="" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} what’s running"`)}</div>${open ? `<div class="sbox">${l.map((x) => {
@@ -739,6 +742,8 @@ function renderDock(t, cur, busy, working, w, signPage) {
   // The card (a key, a payment, a sign-in, an approval) sits above the reply box; the box is always
   // there, so the user can write instead (that answers the card with Not now, and the message goes).
   const dock = $('dock');
+  dock.hidden = !!(t.there && t.there.over); // (not shared with the user any more: to read)
+  if (dock.hidden) return;
   if (!dock.querySelector(':scope > #dcard')) { dock.innerHTML = '<div id="dcard"></div><div id="dbox"></div>'; delete dock.dataset.h; T.keyFor = ''; }
   const card = $('dcard');
   // A change in a card is drawn in place; its buttons, switched off by a click, work again then.
@@ -822,7 +827,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     // Its AI has trouble (signed out, its limit…): one quiet line says so, with what helps.
     const ai = t.ai, aiAct = ai && ai.act ? `<button type="button" class="ailink" data-act="ai" data-ai="${esc(ai.act === 'Sign in' || ai.act === 'Install' ? 'settings' : 'try')}">${esc(ai.act)}</button>` : '';
     patch($('dbox'), `<div>${qhtml}</div><div>` + (ai ? `<div class="ailine">${ai.needs ? '<span class="ui-dot agent"></span>' : ''}<span>${esc(ai.line)}</span>${aiAct}</div>` : '') + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `</div><form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button><button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
-      + (T.built === 'task' ? `<div class="under"><span class="sp"></span><span class="howwrap">${howPicker(t.agent || 'claude', t.model || '', t.effort || '')}</span></div>` : ''));
+      + (T.built === 'task' && !t.there ? `<div class="under"><span class="sp"></span><span class="howwrap">${howPicker(t.agent || 'claude', t.model || '', t.effort || '')}</span></div>` : ''));
     const r = $('replyText');
     // A task done: a likely next task, gray in the empty box. Tab puts it in; typing replaces it.
     T.ghost = t.status === 'done' && !rt && t.next ? t.next : '';
@@ -1093,7 +1098,10 @@ function drawTask() {
   // Each opens in the panel beside, as a tab there; lit while it's the one shown.
   const ownOn = (w) => !!(cur && cur.own === w), ttlOf = (label, title) => `${label}: ${title}`; // (narrow, only their icons show)
   const own = (w, act, icon, label, title, n) => `<button class="ui-button quiet sm${ownOn(w) ? ' on' : ''}" data-act="${act}" aria-pressed="${ownOn(w)}" title="${ttlOf(label, title)}" aria-label="${label}">${ICONS[icon]}<span class="lb">${label}</span>${n ? `<span class="n">${n}</span>` : ''}</button>`;
-  if (ag) put($('tlinks'), own('memory', 'amem', 'mem', 'Memory', `What ${esc(ttl)} keeps`) + own('hooks', 'ahooks', 'bolt', 'Hooks', 'This agent’s hooks', t.hookCount) + own('made', 'afiles', 'folder', 'Files', 'What it made') + own('access', 'aaccess', 'shield', 'Access', 'What it may use'));
+  const of = t.there ? (t.there.over ? '' : t.there.on ? `${t.there.from}’s` : 'Offline') : ''; // an agent of someone else's project
+  put($('tof'), esc(of)); $('tof').hidden = !of;
+  if (t.there) put($('tlinks'), own('made', 'afiles', 'folder', 'Files', 'What it made'));
+  else if (ag) put($('tlinks'), own('memory', 'amem', 'mem', 'Memory', `What ${esc(ttl)} keeps`) + own('hooks', 'ahooks', 'bolt', 'Hooks', 'This agent’s hooks', t.hookCount) + own('made', 'afiles', 'folder', 'Files', 'What it made') + own('access', 'aaccess', 'shield', 'Access', 'What it may use'));
   const crewOn = t.crew && !t.crew.ended && t.crew.members && t.crew.members.length;
   $('tfaces').hidden = !crewOn;
   $('tfaces').innerHTML = crewOn ? t.crew.members.map((m) => crewWho(m.name, crewFace(m.name, m.now ? 'busy' : ''))).join('') : '';
@@ -1154,7 +1162,7 @@ function drawTask() {
   else if (t.status === 'running' && !T.liveAt) { h += doingRow(t); T.liveAt = 'end'; }
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
   // Sent while it worked: waiting for the turn to end (or Send now).
-  for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : m.comments ? partsHtml(m.comments, m.id) : `<div class="queued">${youFiles(m.files)}${m.text || m.re ? `<div class="you">${youOn(m.re)}${esc(m.text)}</div>` : ''}<div class="qfoot">${T.task && T.task.ai ? `Waits for ${esc(T.task.ai.name)}` : 'Queued'}<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button></div></div>`;
+  for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : m.comments ? partsHtml(m.comments, m.id) : m.out ? outHtml(m, t.there) : `<div class="queued">${youFiles(m.files)}${m.text || m.re ? `<div class="you">${youOn(m.re)}${esc(m.text)}</div>` : ''}<div class="qfoot">${T.task && T.task.ai ? `Waits for ${esc(T.task.ai.name)}` : 'Queued'}${m.fixed ? '' : `<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button>`}</div></div>`;
   // What it shows: each turn's are under that turn's answer (its 'files' step). A task that
   // hasn't had a turn since turns kept them (no turnAt): all its files under the last answer.
   if (t.files && t.files.length && !working && !t.turnAt && t.kind !== 'agent') h += outFiles(t.files, kbOf);
@@ -1164,7 +1172,7 @@ function drawTask() {
   // Under the last message: how long ago it was sent (kept fresh by tickAgo).
   const lastAt = (t.steps || []).reduce((m, x) => (!x.sub && (x.kind === 'text' || x.kind === 'you') && x.at > m ? x.at : m), 0);
   const agoHtml = lastAt ? `<span class="ago" data-ago="${lastAt}" title="${esc(new Date(lastAt).toLocaleString())}">${esc(ago(lastAt))}</span>` : '';
-  if ((t.status === 'done' || t.status === 'failed') && !fresh) {
+  if ((t.status === 'done' || t.status === 'failed') && !fresh && !(t.queue || []).some((m) => m.out)) {
     const bits = [t.status === 'done' ? 'Done' : 'Failed', t.ms ? took(t.ms) : '', t.agentName].filter(Boolean);
     h += `<div class="cline meta"><span>${esc(bits.join(' · '))}${agoHtml && !(t.queue || []).length ? ' · ' + agoHtml : ''}</span></div>`; // one span: the line's gap isn't between its words
   } else if (agoHtml && !working && t.status !== 'running' && !(t.queue || []).length) {
@@ -1581,6 +1589,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if ((b = el('[data-part]'))) { call('comment-show', { task: T.id, id: b.dataset.part }).then((r) => { if (r && r.tab) { paneShow(r.tab); renderTask(); reload(); } }).catch(() => {}); return; }
+  if ((b = el('[data-takeback]'))) { b.disabled = true; call('task-take-back', { id: T.id, qid: b.dataset.takeback }).then(async (m) => { for (const f of (m && m.files) || []) { try { T.att.push(await call('attach-add', { path: f })); } catch (e) { /* gone */ } } const r = $('replyText'); if (m && r) { r.value = [r.value.trim(), m.text].filter(Boolean).join('\n'); grow(r); sendState(r); r.focus(); } }).catch(() => {}).then(loadTask); return; }
   if ((b = el('[data-sendnow]'))) { b.disabled = true; T.stick = true; call('task-send-now', { id: T.id, qid: b.dataset.sendnow }).catch(() => { b.disabled = false; }).then(loadTask); return; }
   if ((b = el('[data-cstop]'))) { const [item, id] = b.dataset.cstop.split('|'); b.disabled = true; call('design-change-stop', { item, id }).then(reload); return; }
   if ((b = el('[data-cundo]'))) { const [item, id] = b.dataset.cundo.split('|'); b.disabled = true; call('design-change-undo', { item, id, msg: Number(b.dataset.msg) }).then(() => { toast('Undone'); reload(); }).catch(reload); return; }

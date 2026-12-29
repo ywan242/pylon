@@ -308,15 +308,18 @@ class Tab {
 
   // Tells the frame's owner element (the iframe, in the world named) which frame it is, so the
   // page tools reading the owner know where to look: el.__pylFrame = f.no.
-  async markOwner(f, name) {
+  markOwner(f, name) { return this.onOwner(f, name, 'function (n) { this.__pylFrame = n; }', [{ value: f.no }]); }
+  // A function run on that owner element, also when it's in a shadow root the page keeps closed. → what it returns
+  async onOwner(f, name, fn, args) {
     const { backendNodeId } = await this.cdp('DOM.getFrameOwner', { frameId: f.frameId }, f.ownerSession);
     const main = !f.ownerSession && (await this.cdp('Page.getFrameTree')).frameTree.frame.id === f.owner;
     let ctx;
     if (main) { await this.evalIsolated('1', name); ctx = this.worlds[name]; }
     else { const of = { frameId: f.owner, session: f.ownerSession }; await this.evalFrame(of, '1', name); ctx = this.fworlds[f.owner + '|' + name]; }
     const { object } = await this.cdp('DOM.resolveNode', { backendNodeId, executionContextId: ctx }, f.ownerSession);
-    await this.cdp('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: 'function (n) { this.__pylFrame = n; }', arguments: [{ value: f.no }] }, f.ownerSession);
+    const { result } = await this.cdp('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: fn, arguments: args || [], returnByValue: true }, f.ownerSession);
     this.cdp('Runtime.releaseObject', { objectId: object.objectId }, f.ownerSession).catch(() => {});
+    return result && result.value;
   }
 
   // Run code in an isolated world of the page (its own globals; the page can't see or change them).
@@ -476,6 +479,7 @@ class Tab {
       this.reqs.set(p.requestId, Object.assign(prev || {}, {
         id: p.requestId, method: r.method, url: r.url, type: p.type || '', time: Date.now(),
         post: r.postData ? r.postData.slice(0, 20000) : '', status: 0, mime: '', size: 0, done: false, failed: '',
+        doc: p.documentURL || '', // the page, or the frame in it, that made it
         headers: r.headers || {}, // the ones the page set (pyl web fetch --like copies them; cookies are the browser's)
       }));
       if (this.reqs.size > MAX_REQS) this.reqs.delete(this.reqs.keys().next().value);
