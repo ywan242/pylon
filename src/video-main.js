@@ -156,12 +156,14 @@ function setUp(o) {
     return run;
   }
 
-  // What the page shows: the video worked out, what's said, its versions.
-  async function view(ws, item) {
+  // What the page shows: the video worked out, what's said, its versions. v: an earlier version of it.
+  async function view(ws, item, v) {
     const S = o.bundle(ws).videos;
     if (!S.exists(item)) return null;
-    const x = await S.get(item), s = S.summary(item);
-    return Object.assign(s, { ws, P: x.P, wrong: x.wrong, said: x.said, media: mediaAt(ws, item), dir: S.full(item), versions: S.log(item).slice().reverse().slice(0, 50), exporting: (making.get(`${ws}|${item}`) || { p: null }).p });
+    const x = v ? await S.old(item, v) : await S.get(item), s = S.summary(item);
+    // Cut from one long recording: how long that is.
+    const pics = x.P ? [...new Set(x.P.tracks.filter((t) => t.kind === 'picture').slice(0, 1).flatMap((t) => t.clips.filter((k) => !k.still).map((k) => k.file)))] : [], whole = pics.length === 1 ? (x.media[pics[0]] || {}).length || 0 : 0;
+    return Object.assign(s, { ws, P: x.P, wrong: x.wrong, said: x.said, of: x.P && whole > x.P.length * 1.2 ? whole : 0, shown: v || 0, media: mediaAt(ws, item), dir: S.full(item), versions: S.log(item).slice().reverse().slice(0, 50), exporting: (making.get(`${ws}|${item}`) || { p: null }).p });
   }
   // A small picture of it for its card in the list, made again when it changes.
   const covers = new Map();

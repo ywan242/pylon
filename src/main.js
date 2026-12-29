@@ -9033,6 +9033,7 @@ function openDashboard(item, o) {
 const videosConn = () => conns.list().find((c) => c.kind === 'app' && c.app === 'videos') || null;
 const videoUrl = (item, ws) => `browser://video/?d=${encodeURIComponent(item)}${wsq(ws)}`;
 const videoTab = (item, ws) => tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'video' && param(x, 'd') === item && sameWs(x, ws));
+let videoSaved = ''; // the file last exported from a video's page
 const videoGo = new Map(); // tab → the moment to go to, for a page still opening
 function openVideo(item, o) {
   o = o || {};
@@ -11210,10 +11211,25 @@ async function pageCommand(t, cmd, arg) {
     // Video's pages. A video's are its own workspace's, whichever is shown.
     case 'videos-list': { const S = bundle(wsNow()).videos; return { list: S.list(), dir: S.dir, ws: wsNow(), conn: videosConn() }; }
     case 'video-cover': return videoMain().cover(wsNow(), String(a));
-    case 'video-get': { const ws = pageWs(t) || wsNow(), v = await videoMain().view(ws, String(a || '')); if (v && t && videoGo.has(t.id)) { v.go = videoGo.get(t.id); videoGo.delete(t.id); } return v; }
+    case 'video-get': { const ws = pageWs(t) || wsNow(), v = await videoMain().view(ws, String((a && a.item) || a || ''), a && a.v ? Number(a.v) : 0); if (v && t && videoGo.has(t.id)) { v.go = videoGo.get(t.id); videoGo.delete(t.id); } return v; }
     case 'video-open': openVideo(String(a)); return true;
-    case 'video-reveal': { const S = bundle(pageWs(t) || wsNow()).videos, p = a && a.item ? S.full(String(a.item)) : S.dir; if (fs.existsSync(p)) openOwn(p); return true; }
-    case 'video-export': { const ws = pageWs(t) || wsNow(), item = String(a.item); return saveTo(safeName(bundle(ws).videos.meta(item).title, 'Video'), 'mp4', (f) => videoMain().make(ws, item, f)); }
+    case 'video-reveal': {
+      const S = bundle(pageWs(t) || wsNow()).videos;
+      if (a && a.saved) { if (videoSaved && fs.existsSync(videoSaved)) shell.showItemInFolder(videoSaved); return true; } // the file last exported
+      const p = a && a.item ? S.full(String(a.item)) : S.dir;
+      if (fs.existsSync(p)) openOwn(p);
+      return true;
+    }
+    // as: mp4, or srt (what's said, as captions). Where to: the user says.
+    case 'video-export': {
+      const ws = pageWs(t) || wsNow(), S = bundle(ws).videos, item = String(a.item), srt = a.as === 'srt', x = srt ? await S.get(item) : null, text = x && x.P ? S.srt(x.P, x.said) : '';
+      if (srt && !text) return { error: 'Nothing is said in it.' };
+      const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), `${safeName(S.meta(item).title, 'Video')}.${srt ? 'srt' : 'mp4'}`) });
+      if (r.canceled || !r.filePath) return null;
+      try { if (srt) fs.writeFileSync(r.filePath, text); else await videoMain().make(ws, item, r.filePath); } catch (e) { return { error: e.message, stopped: e.message === 'stopped' }; }
+      videoSaved = r.filePath;
+      return { saved: r.filePath };
+    }
     case 'video-export-stop': return videoMain().stop(pageWs(t) || wsNow(), String(a.item));
     case 'video-restore': return bundle(pageWs(t) || wsNow()).videos.restore(String(a.item), Number(a.v), me()).then((r) => r.version);
     // Dashboards' pages.

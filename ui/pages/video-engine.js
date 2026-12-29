@@ -214,11 +214,15 @@ export class Player {
     if (!this.P) return;
     const [W, H] = this.P.size, w = this.c.clientWidth * devicePixelRatio, k = clamp(w ? w / W : 1, 0.1, 1), cw = Math.round(W * k), ch = Math.round(H * k);
     if (this.c.width === cw && this.c.height === ch) return;
+    // (Its picture goes along: a canvas is emptied by a new size, and would flash black.)
+    const was = this.drawn && new OffscreenCanvas(this.c.width, this.c.height);
+    if (was) was.getContext('2d', { alpha: false }).drawImage(this.c, 0, 0);
     this.c.width = cw; this.c.height = ch;
     this.g.imageSmoothingQuality = 'high';
+    if (was) this.g.drawImage(was, 0, 0, cw, ch);
     if (!this.playing) this.still();
   }
-  paint(frames, t) { this.g.setTransform(this.c.width / this.P.size[0], 0, 0, this.c.height / this.P.size[1], 0, 0); draw(this.g, this.P, t, frames); }
+  paint(frames, t) { this.g.setTransform(this.c.width / this.P.size[0], 0, 0, this.c.height / this.P.size[1], 0, 0); draw(this.g, this.P, t, frames); this.drawn = true; }
   // The moment it's at, drawn; asked again meanwhile, only the last one counts.
   still() {
     this.again = true;
@@ -370,3 +374,55 @@ export async function make(P, url, said, o) {
   } catch (e) { try { await out.cancel(); } catch (x) { /* over */ } throw e; } finally { for (const r of readers.values()) r.close(); files.close(); }
   return { frames: n, w: W, h: H, fps, codec, peak: Math.round(peak * 100) / 100 };
 }
+
+/* ---------- The strip under the video ---------- */
+export class Strip {
+  constructor(url) { this.files = new Files(url); this.kept = new Map(); this.heard = new Map(); }
+  // What one picture track shows at t, h pixels high (its zooms too, no words): a canvas, kept.
+  async picture(P, T, k, t, w, h) {
+    const key = JSON.stringify([k.file, k.color, k.zoom, k.x, k.y, k.fit, k.box, zoomAt(P, T.id, t), fileTime(k, t).toFixed(2), w, h]);
+    if (this.kept.has(key)) return this.kept.get(key);
+    const c = new OffscreenCanvas(w, h), g = c.getContext('2d', { alpha: false }), one = Object.assign({}, P, { tracks: [T, ...P.tracks.filter((x) => x.kind === 'zoom')] });
+    const frames = await framesAt(one, this.files, t);
+    g.setTransform(w / P.size[0], 0, 0, h / P.size[1], 0, 0); g.imageSmoothingQuality = 'high';
+    draw(g, one, t, frames);
+    for (const s of frames.values()) s.close();
+    if (this.kept.size > 600) this.kept.clear();
+    this.kept.set(key, c);
+    return c;
+  }
+  // How loud a file is from a to b: all of it, or of a long stretch a moment in its middle.
+  async loud(file, a, b) {
+    const key = `${file}|${a.toFixed(2)}|${b.toFixed(2)}`;
+    if (this.heard.has(key)) return this.heard.get(key);
+    let sum = 0, n = 0;
+    const add = (d) => { for (let i = 0; i < d.length; i += 4) { sum += d[i] * d[i]; n++; } };
+    if (b - a <= 0.6) {
+      const p = Math.floor(a / PIECE), buf = await this.files.sound(file, p), from = Math.floor((a - p * PIECE) * buf.sampleRate);
+      add(buf.getChannelData(0).subarray(from, from + Math.max(1, Math.floor((b - a) * buf.sampleRate))));
+    } else {
+      const m = (a + b) / 2;
+      for await (const { buffer } of new MB.AudioBufferSink(await this.files.input(file).getPrimaryAudioTrack()).buffers(m - 0.12, m + 0.12)) add(buffer.getChannelData(0));
+    }
+    const v = n ? Math.sqrt(sum / n) : 0;
+    this.heard.set(key, v);
+    return v;
+  }
+  // A track's loudness over the whole video, in n parts, the loudest 1. some(list): as it goes on.
+  async bars(P, T, said, n, some, live) {
+    const out = new Array(n).fill(0), D = P.length / n, pts = new Map();
+    const full = () => { const top = Math.max(1e-4, ...out); return out.map((v) => v / top); };
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) * D, k = T.clips.find((x) => x.level > 0 && t >= x.at && t < x.end);
+      if (!k) continue;
+      if (!pts.has(k)) pts.set(k, levels(P, T, k, said));
+      const a = fileTime(k, t - D / 2);
+      out[i] = await this.loud(k.file, Math.max(k.from, a), Math.max(k.from, a) + D * k.speed) * levelAt(pts.get(k), t);
+      if (!live()) return null;
+      if (i % 60 === 59) some(full());
+    }
+    return full();
+  }
+  close() { this.files.close(); this.kept.clear(); this.heard.clear(); }
+}
+export { wordsBox } from './video-words.js';

@@ -105,6 +105,12 @@ class Videos extends EventEmitter {
     } catch (e) { /* never was right yet */ }
     return Object.assign(x, { P: null, wrong });
   }
+  srt(P, said) { return PLAN.srt(P, said); }
+  // A version as it was, with the files as they are now.
+  async old(item, v) {
+    const m = JSON.parse(fs.readFileSync(path.join(this.full(item), 'history', `v${Number(v)}.json`), 'utf8')), media = await this.mediaOf(item), said = this.saidOf(item, Object.keys(media)), P = PLAN.plan(m, media, said);
+    return { P: P.errors.length ? null : P, wrong: P.errors, media, said };
+  }
   right(item, text) {
     const f = path.join(this.full(item), 'history', 'now.json');
     try { if (fs.readFileSync(f, 'utf8') === text) return; } catch (e) { /* the first */ }
