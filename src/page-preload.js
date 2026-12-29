@@ -46,7 +46,34 @@ if (location.protocol === 'browser:') {
   const fire = (name, v) => { for (const fn of ev[name] || []) { try { fn(v); } catch (e) { console.error(e); } } };
   ipcRenderer.on('app:event', (e, d) => { if (d && d.event) fire(d.event, d.values); });
   // Its data/ edited from outside: a page listening for data.changed reads it again; others reload.
-  ipcRenderer.on('app:data', (e, d) => { if ((ev['data.changed'] || []).length) fire('data.changed', { files: (d && d.files) || [] }); else location.reload(); });
+  ipcRenderer.on('app:data', (e, d) => { if ((ev['data.changed'] || []).length) fire('data.changed', { files: (d && d.files) || [] }); else ipcRenderer.invoke('app', 'again').catch(() => location.reload()); });
+  // Loaded again: what it showed stays over it until it's drawn, then fades out (src/old-page.js). In a root of its own,
+  // so the app's own code never finds it.
+  const was = ipcRenderer.sendSync('app:was');
+  if (was) {
+    const box = document.createElement('div'), c = document.createElement('canvas'), px = new Uint8ClampedArray(was.px);
+    for (let i = 0; i < px.length; i += 4) { const b = px[i]; px[i] = px[i + 2]; px[i + 2] = b; }
+    c.width = was.w; c.height = was.h;
+    c.getContext('2d').putImageData(new ImageData(px, was.w, was.h), 0, 0);
+    c.style.cssText = 'display:block;width:100%;height:100%';
+    box.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none';
+    box.attachShadow({ mode: 'closed' }).append(c);
+    const put = () => { if (document.documentElement) document.documentElement.append(box); return !!document.documentElement; };
+    if (!put()) new MutationObserver((l, o) => { if (put()) o.disconnect(); }).observe(document, { childList: true });
+    let quiet, left = false;
+    const leave = () => {
+      if (left) return;
+      left = true; clearTimeout(quiet); look.disconnect();
+      const a = box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 100 : 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: 'forwards' });
+      a.onfinish = a.oncancel = () => box.remove();
+    };
+    // Drawn: loaded, something in it, and nothing more put there for a moment. One that never rests, or stays empty, isn't waited for.
+    const some = () => { const b = document.body; return !!b && (!!b.innerText.trim() || !!b.querySelector('canvas, img, svg, video, input, button')); };
+    const rest = () => { clearTimeout(quiet); quiet = setTimeout(() => { if (some()) leave(); }, 80); }, look = new MutationObserver(rest);
+    addEventListener('load', () => { look.observe(document, { subtree: true, childList: true, characterData: true }); rest(); setTimeout(() => { if (some()) leave(); }, 1000); });
+    setTimeout(leave, 3000);
+    for (const e of ['pointerdown', 'keydown', 'wheel', 'resize']) addEventListener(e, leave, { capture: true, once: true, passive: true });
+  }
   // Its changes (asked with pylon.agent.ask): the app hears of them (asks), and
   // Pylon rings the part each was asked about while it's being made.
   let askList = [];

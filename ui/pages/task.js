@@ -1236,9 +1236,14 @@ function drawTask() {
   // earlier message stays where it was in the conversation.
   put($('plandock'), !member && planPinned(t) ? planHtml(t, true) : '');
 
-  const card = askOn();
+  // The card above the box: one that leaves fades out where it was, one that comes is there after it.
+  const card = askOn(), had1 = moves && card && !member ? $('dock').querySelector('.ask') : null, was1 = had1 && { box: had1.getBoundingClientRect(), c: ghost(had1) };
   renderDock(t, cur, busy, working, w, signPage);
-  if (moves && askOn() !== card) { const c = $('dock').querySelector('.ask'); if (c) comeIn(c, 4, 240, card ? 0 : 100); }
+  if (moves && askOn() !== card) {
+    const c = $('dock').querySelector('.ask');
+    if (was1) goAway(was1.c, was1.box, $('left'));
+    if (c) comeIn(c, 4, 240, 100);
+  }
   largeStays();
 
   // The bar under the tabs: one for every page beside the task (docs/PANEL.md). A website's is its

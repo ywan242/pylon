@@ -10,6 +10,7 @@ const { serveFile, TYPES } = require('./serve-file');
 const { argsOf, helpOf } = require('./apps');
 const AD = require('./app-data');
 const gpu = require('./gpu');
+const { loadAgain } = require('./old-page');
 
 const LOG_MAX = 400;
 
@@ -112,6 +113,7 @@ function setupApps(M) {
     for (const t of M.tabs().all()) if (!t.wc.isDestroyed() && hostIn(t.wc.getURL()) === cmd) out.push(t.wc);
     return out;
   }
+  const onShow = (wc) => { const t = M.tabs().all().find((x) => x.wc === wc); return !!t && t.view.getVisible(); };
   const hostIn = (u) => { try { const x = new URL(u); return x.protocol === 'app:' ? x.hostname : ''; } catch (e) { return ''; } };
   const hostOf = hostIn;
   // A page's app and where it runs.
@@ -205,7 +207,7 @@ function setupApps(M) {
     runner.reload(sp, ev.cmd);
     if (/^(page[\\/]|app\.json)/.test(ev.file) || !ev.file) stopJobs(ev.cmd, sp);
     if (sp !== M.wsNow()) return;
-    if (/^(page[\\/]|app\.json)/.test(ev.file) || !ev.file) for (const wc of appViews(ev.cmd)) wc.reloadIgnoringCache();
+    if (/^(page[\\/]|app\.json)/.test(ev.file) || !ev.file) for (const wc of appViews(ev.cmd)) loadAgain(wc, onShow(wc));
     M.pushState();
   }
 
@@ -273,6 +275,7 @@ function setupApps(M) {
       M.pushState();
       return true;
     }
+    if (op === 'again') { loadAgain(e.sender, onShow(e.sender)); return true; } // its data changed, and it doesn't listen for that
     if (op === 'toast') { M.toast(String(a || '').slice(0, 200)); return true; }
     // A page job's answer: only from the hidden page Pylon opened for jobs.
     if (op === 'job-done') { if (!e.sender.jobPage) throw new Error('Not allowed'); return jobDone(a); }

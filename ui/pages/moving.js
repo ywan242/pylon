@@ -76,18 +76,26 @@ function rowMoves(was) {
   const row = $('convo').querySelector('.act.live'), on = !!(row && row.offsetParent);
   if (on && row !== was.row) for (const a of row.getAnimations({ subtree: true })) a.startTime = 0; // (its light goes on where it was)
   if (on && !was.row) comeIn(row, 4, 160);
-  if (!on && was.row) goAway(was.row, was.box);
+  if (!on && was.row) goAway(ghost(was.row), was.box);
 }
-// The row at work gives its place to the first words: it fades out where it was, over them. box: where it was.
-function goAway(el, box) {
-  if (!el || document.hidden) return;
-  const c = el.cloneNode(true), at = $('convo').parentElement, r = at.getBoundingClientRect();
-  for (const x of [c, ...c.querySelectorAll('*')]) for (const a of [...x.attributes]) if (a.name === 'id' || a.name.startsWith('data-')) x.removeAttribute(a.name);
-  c.setAttribute('aria-hidden', 'true');
-  Object.assign(c.style, { position: 'absolute', top: box.top - r.top + 'px', left: box.left - r.left + 'px', width: box.width + 'px', margin: 0, pointerEvents: 'none' });
+// What leaves fades out where it was, over what's there now. c: a copy of it (ghost), as it may be drawn as something else by
+// then; box: where it was; at: what holds it there.
+function goAway(c, box, at = $('convo').parentElement) {
+  if (!c || !box.width || document.hidden) return;
+  const r = at.getBoundingClientRect();
+  Object.assign(c.style, { position: 'absolute', top: box.top - r.top + 'px', left: box.left - r.left + 'px', boxSizing: 'border-box', width: box.width + 'px', height: box.height + 'px', minWidth: 0, maxWidth: 'none', margin: 0, animation: 'none' });
   at.append(c);
   const a = c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' });
   a.onfinish = a.oncancel = () => c.remove();
+}
+// (Its fields keep what's typed in them; of a password only how long it is.)
+function ghost(el) {
+  const c = el.cloneNode(true), typed = [...c.querySelectorAll('input, textarea, select')];
+  el.querySelectorAll('input, textarea, select').forEach((x, i) => { typed[i].value = x.type === 'password' ? '•'.repeat(x.value.length) : x.value; });
+  for (const x of [c, ...c.querySelectorAll('*')]) for (const a of [...x.attributes]) if (a.name === 'id' || a.name.startsWith('data-')) x.removeAttribute(a.name);
+  c.inert = true;
+  c.setAttribute('aria-hidden', 'true');
+  return c;
 }
 
 // Words fade in where they stand. Drawn as highlights over the text, so the text itself is never cut into pieces.

@@ -465,9 +465,14 @@ where it ends up; a transform brings it there.
   second; once the turn has ended, within 400ms. A table or a code block comes whole.
 - **Anything else new** (a message, a file, a question's card): what's there makes way first, 100ms,
   then it fades in rising 4px, 240ms.
+- **What leaves** (the row at work, the card above the box): fades out where it was, 100ms. The next card
+  comes after it.
 - **The panel**: slides over from the right by transform, 360ms on the spring; the conversation is laid
   out once at its new width, and only the box changes width along the way. It shuts in 240ms.
 - **Drawn again, or another conversation opened**: simply there.
+- **An app's page that loads again**, as its files or data changed (`src/old-page.js`): a picture of the old one stays
+  over it until the new one is loaded, has something in it and rests for 80ms, then fades out, 240ms. It waits 3s
+  at most, and a click or a key ends it.
 
 ## Copy
 
