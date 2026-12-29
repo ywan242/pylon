@@ -4990,7 +4990,7 @@ function taskSystem(task) {
       + `It says now:\n${body}`;
   } catch (e) { /* without */ }
   if (isSetup(task)) return [SETUP_SYSTEM, mem].filter(Boolean).join('\n\n');
-  return [TASK_SYSTEM, mem, agentSystem(task), idx].filter(Boolean).join('\n\n');
+  return [TASK_SYSTEM, (conns.task(task.id) || task).agent === 'claude' ? LEAN.PUT_AWAY : '', mem, agentSystem(task), idx].filter(Boolean).join('\n\n');
 }
 // A conversation keeps the instructions it began with: a resumed one never sees them again (Claude
 // Code drops a new --append-system-prompt on --resume; Codex and Antigravity alike). So an agent,
@@ -4998,11 +4998,12 @@ function taskSystem(task) {
 // instructions after an update, a memory's lines, its team. What it was told is kept beside its
 // steps (agents/<id>.sys.txt in Pylon's data folder); a new conversation starts from the new ones.
 const sysUnits = (x) => String(x || '').split(/\n+|(?<=[.!?])\s+(?=[A-Z`(\[“"*-])/).map((u) => u.trim()).filter((u) => u.length > 1);
-// Shortened (compact_boundary), a conversation has lost what it was told on the way: that's told again, all since it
-// began (agents/<id>.sys0.txt), with its next step. One from before Pylon kept that gets them whole.
-const sysFile = (t, began) => path.join(conns.stepsDir, t.id + (began ? '.sys0.txt' : '.sys.txt'));
-const sysRead = (t, began) => { try { return fs.readFileSync(sysFile(t, began), 'utf8'); } catch (e) { return null; } };
-const sysWrite = (t, text, began) => { try { fs.mkdirSync(conns.stepsDir, { recursive: true }); fs.writeFileSync(sysFile(t, began), text, { mode: 0o600 }); } catch (e) { console.error('Instructions of', t.id, e.message); } };
+// Shortened (compact_boundary), it does take the new ones: those Claude Code was started with for this turn (tried with
+// 2.1.358; agents/<id>.sys1.txt). Only what changed since then is told, with its next step: all of it again was up to
+// 47,000 characters it had already.
+const sysFile = (t, started) => path.join(conns.stepsDir, t.id + (started ? '.sys1.txt' : '.sys.txt'));
+const sysRead = (t, started) => { try { return fs.readFileSync(sysFile(t, started), 'utf8'); } catch (e) { return null; } };
+const sysWrite = (t, text, started) => { try { fs.mkdirSync(conns.stepsDir, { recursive: true }); fs.writeFileSync(sysFile(t, started), text, { mode: 0o600 }); } catch (e) { console.error('Instructions of', t.id, e.message); } };
 const sysBegin = (t, text) => { if (t.kind === 'agent') { sysWrite(t, text, true); sysWrite(t, text); } };
 const sysGiven = new Map(); // task id → { text: its instructions as it's being told them, n, at, got, say, from, to: which part of what's said }: told once it goes on
 const sysLost = new Set(); // shortened in this turn, and not told again yet
@@ -5037,9 +5038,11 @@ function sysSeen(t) {
 function sysShort(id) {
   const t = conns.task(id);
   if (!t || t.kind !== 'agent') return;
-  trace('shortened ' + id, 'what changed in its instructions since it began is told again');
+  if (t.allTools && t.allTools < (t.turnAt || 0)) conns.updateTask(id, { allTools: 0 }); // (put away again: what's kept of the conversation is new to the AI's cache now anyway)
+  trace('shortened ' + id, 'it has the instructions this turn was started with');
   sysGiven.delete(id); sysLost.add(id); sysFrom(t);
-  sysWrite(t, sysRead(t, true) || '');
+  const has = sysRead(t, true); // (none: a turn begun before Pylon kept them, by an older Pylon: what it was told last)
+  if (has !== null) sysWrite(t, has);
 }
 // It goes on: what it was told with this, it knows.
 function sysTold(id) {
@@ -5054,6 +5057,7 @@ function sysChanges(task, r, first, text) {
   const now = taskSystem(t);
   if (r.pyl) r.pyl.system = now; // a new conversation begins with them as they are
   if (t.kind !== 'agent') return '';
+  sysWrite(t, now, true);
   sysGiven.delete(t.id); sysFrom(t);
   // A new conversation (the first turn, a hand-over, or one never kept): it gets them whole.
   if (first || !t.session || t.handoff) { sysLost.delete(t.id); sysBegin(t, now); return ''; }
@@ -5882,7 +5886,8 @@ function makeVisits() {
 function newRunner(agent, task) {
   // PYL_CONNECT: where pyl finds Pylon, as the sandbox keeps it from Pylon's connect.json.
   // Its key is its own (taskKey), so Pylon knows whose a command is.
-  const env = { PATH_PREFIX: PYL_BIN, PYL_TASK: task.id, PYL_AGENT: AGENT_LABEL[agent] || agent, PYL_CONNECT: JSON.stringify({ port: conf.livePort || conf.port, sock: conf.sock, token: taskKey(task.id), data: app.getPath('userData') }) };
+  const claude = agent === 'claude' ? LEAN.claude(conns.task(task.id) || task) : { env: {}, deny: [], settings: {} };
+  const env = { ...claude.env, PATH_PREFIX: PYL_BIN, PYL_TASK: task.id, PYL_AGENT: AGENT_LABEL[agent] || agent, PYL_CONNECT: JSON.stringify({ port: conf.livePort || conf.port, sock: conf.sock, token: taskKey(task.id), data: app.getPath('userData') }) };
   if (process.env.PYLON_DATA_DIR) env.PYLON_DATA_DIR = process.env.PYLON_DATA_DIR;
   if (task.assistant) env.PYL_TURN = turnKey(task.id);
   Object.assign(env, subagentEnv(agent));
@@ -5927,7 +5932,7 @@ function newRunner(agent, task) {
     'grep', 'rg', 'sed', 'awk', 'sort', 'uniq', 'cut', 'tr', 'find', 'xargs', 'diff', 'cmp', 'cp', 'mv', 'rm', 'mkdir', 'touch', 'ln', 'chmod', 'echo', 'printf',
     'date', 'tee', 'tar', 'zip', 'unzip', 'gzip', 'gunzip', 'which', 'file', 'stat', 'du', 'basename', 'dirname', 'realpath', 'test', 'true', 'sleep'];
   const allow = CMDS.flatMap((c) => [`Bash(${c}:*)`, `Bash(${c} *)`]).concat(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch', 'NotebookEdit', 'Task', 'Agent']);
-  const deny = ['AskUserQuestion', `Read(/${RP(data)}/**)`, `Write(/${RP(data)}/**)`, `Edit(/${RP(data)}/**)`, ...[path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].flatMap((d) => [`Write(/${RP(d)}/**)`, `Edit(/${RP(d)}/**)`]), `Bash(*${data.replace(home, '')}/*)`, `Bash(*${data.replace(home, '')})`, `Bash(*${pylon.sshDir}*)`,
+  const deny = ['AskUserQuestion', ...claude.deny, `Read(/${RP(data)}/**)`, `Write(/${RP(data)}/**)`, `Edit(/${RP(data)}/**)`, ...[path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].flatMap((d) => [`Write(/${RP(d)}/**)`, `Edit(/${RP(d)}/**)`]), `Bash(*${data.replace(home, '')}/*)`, `Bash(*${data.replace(home, '')})`, `Bash(*${pylon.sshDir}*)`,
     ...others.flatMap((d) => (readAll ? [`Write(/${RP(d)}/**)`, `Edit(/${RP(d)}/**)`] : [`Read(/${RP(d)}/**)`, `Write(/${RP(d)}/**)`, `Edit(/${RP(d)}/**)`, `Bash(*${d.replace(home, '')}/*)`].concat(as ? [`Read(/${RP(d)})`, `Write(/${RP(d)})`, `Edit(/${RP(d)})`] : []))),
     ...reads.flatMap((d) => [`Write(/${RP(d)}/**)`, `Edit(/${RP(d)}/**)`]),
     ...acc.shut.flatMap((d) => accRule(d, 'Read', 'Write', 'Edit')), ...acc.readOnly.flatMap((d) => accRule(d, 'Write', 'Edit')),
@@ -5952,6 +5957,7 @@ function newRunner(agent, task) {
   if (readAll) for (const from of new Set([wdir, KEEP.real(wdir)])) for (let d = path.dirname(from); ; d = path.dirname(d)) { above.push(path.join(d, 'CLAUDE.md'), path.join(d, 'CLAUDE.local.md')); if (d !== home && d !== KEEP.real(home)) above.push(path.join(d, '.claude', '**')); if (path.dirname(d) === d) break; }
   if (readAll) above.push(...workspaces.folders().concat(cdir).flatMap((d) => ['CLAUDE.md', 'CLAUDE.local.md', '.claude/**'].map((n) => path.join(d, '**', n)))); // (nor by one beside a file it reads)
   const settingsJson = {
+    ...claude.settings,
     ...(above.length ? { claudeMdExcludes: above } : {}),
     // enableWeakerNetworkIsolation: commands may ask macOS's certificate service (trustd) whether a
     // site's certificate is good; without it gh, pip and other tools fail every https check.
@@ -5977,6 +5983,7 @@ function newRunner(agent, task) {
   SEATBELT.forClaude(settingsJson.sandbox); // (on Linux: Pylon's socket opened, others' places closed)
   return agent === 'codex' ? new CodexRunner(opts) : agent === 'antigravity' ? new AntigravityRunner(opts) : new Runner(opts);
 }
+const LEAN = require('./lean');
 const mentionsIn = (text, ws) => {
   const out = [];
   for (const c of conns.list().filter((x) => inWs(x, ws || wsNow()))) if (new RegExp(`@${c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])|@${c.id}(?![\\w-])`, 'i').test(text)) out.push(c.id);
@@ -6520,7 +6527,7 @@ function queueNow(id) {
   // (One that isn't for this turn, an Assistant's from another workspace, waits for its end.)
   if (r.hears) { const text = takeInbox(id, true); if (text) r.tell(text); return; }
   // (Stopping it ends what runs in the background: for the user, or whoever's it all is.)
-  const t = conns.task(id), m = q.filter((x) => !personOf(x) || mayStop(t, personOf(x))).pop();
+  const t = conns.task(id), m = q.filter((x) => !x.alone && (!personOf(x) || mayStop(t, personOf(x)))).pop();
   if (!m) return;
   sendNowAt.set(id, m.id);
   r.stop(true);
@@ -6580,7 +6587,7 @@ function partOf(text, from, room) {
 }
 function takeInbox(id, idle, before) {
   const t = conns.task(id), has = handedOf(id);
-  const all = ((t && t.queue) || []).filter((m) => { const h = has[m.id]; return !h || (!h.got && (!idle || !h.at) && Date.now() - h.at > HOOK_MS); });
+  const all = ((t && t.queue) || []).filter((m) => { const h = has[m.id]; return !m.alone && (!h || (!h.got && (!idle || !h.at) && Date.now() - h.at > HOOK_MS)); });
   // Assistant: only what reaches as far as the turn going on; the rest waits for one of its own.
   const may = t && t.assistant ? all.filter((m) => AS.reachOf(m, t.reach, wsOfTask(t)) === t.reach) : inTurn(t, all, idle);
   if (!(taskRunners.get(id) || {}).busy) return '';
@@ -6598,13 +6605,27 @@ function takeInbox(id, idle, before) {
   if (!q.length && !say) return '';
   handings++;
   if (!q.length) return say;
+  // Asked for in the middle of a turn: this process can't get the tools any more.
+  const tools = t.agent === 'claude' && !t.allTools && q.some((m) => m.by !== 'pylon' && LEAN.asks(m.text)) ? `\n\n[Pylon: ${LEAN.PUT_AWAY}]` : '';
   conns.updateTask(id, { handed: has });
   saveNow();
   trace('inbox ' + id, { messages: q.length });
   const now = firstOne(q), was = t.turnOf || null, mine = q.some((m) => !m.from && !m.by);
   const moved = idle && q.some((m) => m.by !== 'pylon') && !sameOne(now, was);
   if (moved) conns.updateTask(id, { jobs: jobOn(t, { said: t.answer || '', status: 'done' }), turnOf: now, alsoOf: [...new Set((t.alsoOf || []).concat((was || {}).id || ''))] });
-  return say + (moved && mine ? again(was, now) : '') + words.join('\n\n');
+  return say + (moved && mine ? again(was, now) : '') + words.join('\n\n') + tools;
+}
+// The agent asked for the tools that are put away (pyl tasks tools): they come with a turn of their own, right after this one.
+function agentTools(id) {
+  const t = conns.task(id);
+  if (!t || t.agent !== 'claude') return 'Only an agent on Claude Code has these tools.';
+  const r = taskRunners.get(id);
+  if (r && r.pyl && !(r.pyl.deny || []).includes('Workflow')) return 'You have them already.';
+  if (!(t.queue || []).some((m) => m.alone)) {
+    conns.updateTask(id, { allTools: Date.now() });
+    toQueue(id, { text: 'Pylon: its other tools are there now.', full: '[From Pylon, not the user] You have Workflow and ReportFindings now. Go on with what you needed them for.', by: 'pylon', alone: true });
+  }
+  return 'They come with your next turn. End this one now, in a line: the next begins by itself.';
 }
 // They arrived: pyl says so once it has printed them, and Claude Code of what it was told (n: which handing over).
 function inboxGot(id, n) {
@@ -7888,6 +7909,11 @@ function runTaskNow(task, text, first, shown) {
   const fast = (conns.task(task.id) || task).fast && FAST_MODEL[task.agent];
   const now = conns.task(task.id) || task;
   // Pylon once had a Review switch under the box: an agent told it was on hears once that it's gone.
+  if (now.agent === 'claude') {
+    if (LEAN.asks(text) && !now.allTools) conns.updateTask(task.id, { allTools: Date.now() });
+    // (Its runner may be the last turn's, with that one's tools.)
+    if (r.pyl) r.pyl.deny = r.pyl.deny.filter((x) => !LEAN.RARE.includes(x)).concat(LEAN.claude(conns.task(task.id) || now).deny);
+  }
   if (now.reviewSaid && now.reviewSaid !== 'off') { conns.updateTask(task.id, { reviewSaid: 'off' }); text = '[Review is off: Pylon no longer has that switch. No reviewer is needed from here on, unless the user asks for one.]\n\n' + text; }
   const files = filesNote(now, first, text);
   text = sysChanges(now, r, first, text) + planNote(now) + leadNote(now, shown, text) + wordsNote(now) + back + text;
@@ -12971,7 +12997,7 @@ async function start() {
     shutTo,
     signedInLate: (id, name) => lateSaid(id, `Signed in to ${name}`, `[The user signed in to ${name}, from the card that stayed open.]\n\n[From Pylon: carry on with what needed it.]`),
     peek, connOfTab, conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, keepRun: (id, x) => { const run = (conns.task(id) || {}).run; if (run) DID.script(run, x); }, runOver: (id, key) => { const run = (conns.task(id) || {}).run; if (run) DID.scriptOver(run, key); }, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, inboxGot, handings: () => handings, ensureWebTab, pageBeside, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
-    newTask: agentNewTask, thereFrom, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
+    newTask: agentNewTask, agentTools, thereFrom, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
     usable, access: ACCESS_API, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), teamFile: { path: (ctx) => team().file(wsFor(ctx)), heard: (ctx) => team().heard(wsFor(ctx)) }, wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
     buildsPylon: (t) => buildsPylon(t), reachGone, pylonAgent, pylonMake,

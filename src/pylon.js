@@ -886,6 +886,8 @@ keeping. Yours to keep true, without asking. With one product, the page lists it
                                              where it stands, what's still open, the files changed and
                                              the connections used. Save it and point the subagent at
                                              it: pyl tasks brief > .brief.md
+  pyl tasks tools                            Claude Code's Workflow and ReportFindings, put away to save
+                                             tokens: you have them from your next turn
   pyl tasks new "<prompt>" [--conn <conn>]   start a task, as the user would (their agent and mode)
   To write to a task (one you started, or that wrote to you): pyl agents message <its id> "<text>".
   Its answer, and a task's result, come back to you as a message.
@@ -4020,6 +4022,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       else o.replyTask(t, text, ctx.files);
       return { out: `Sent to ${t.id} (${t.name || firstLine(t.prompt).slice(0, 50)})${withFiles(ctx, got)}${busy ? ': it reads it when this step is done' : ''}.${sender ? ' Its answer comes back to this task as a message.' : ''}`, code: 0 };
     }
+    if (sub === 'tools') return ctx.task && o.agentTools ? { out: o.agentTools(ctx.task), code: 0 } : { out: 'pyl tasks tools is for an agent, from its own task.', code: 64 };
     if (sub === 'brief') {
       // For a subagent, which starts knowing nothing: the task as its agent knows it, short. The
       // user's own words in full (the latest when there are many), not the agent's summary of them.
