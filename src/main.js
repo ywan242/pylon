@@ -212,7 +212,7 @@ function pagesHere(channel, data) {
 // Typed text → address. Phrases become a search.
 function normalize(input) {
   const s = String(input || '').trim();
-  if (!s) return HOME;
+  if (!s) return 'about:blank';
   if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[^:/\s]+:\d/.test(s)) return s;
   if (/^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)(:\d+)?(\/|$)/i.test(s)) return 'http://' + s;
   if (/^[^\s/]+\.(localhost|test|local|internal)(:\d+)?(\/|$)/i.test(s)) return 'http://' + s;
@@ -555,7 +555,7 @@ const pinned = (t) => PINNED.has(kindOf(t)) || isTask(t);
 function srcOf(t) {
   if (!t) return 'home';
   const k = kindOf(t);
-  if (k === 'home') return param(t, 'view') === 'apps' ? 'allapps' : param(t, 'view') === 'conns' ? 'allconns' : param(t, 'view') === 'needs' ? 'needs' : 'home'; // Needs you, All apps and Connections are views of Home
+  if (k === 'home') return param(t, 'view') === 'apps' ? 'allapps' : param(t, 'view') === 'needs' ? 'needs' : 'allconns'; // Needs you, All apps and Connections are views of Home
   if (k === 'settings' || k === 'look') return 'settings';
   if (k === 'project' || (k === 'file' && param(t, 'pj'))) return 'project:' + param(t, k === 'file' ? 'pj' : 'id'); // and a file of its Resources
   if (k === 'app') return 'app:' + (apps ? apps.hostOf(t.wc.getURL() || t.wanted || '') : '');
@@ -654,7 +654,7 @@ function showSource(src) {
 // Home (the connection's other tabs keep running; its name in the panel brings them back); closing
 // a task's page goes back to where you were. Home itself stays.
 function closeTab(id) {
-  if (/^pin:/.test(String(id))) { if (id !== 'pin:home') showSource('home'); return; } // a stand-in for a page not open
+  if (/^pin:/.test(String(id))) { showSource('home'); return; } // a stand-in for a page not open
   const t = tabs.get(id);
   if (!t || kindOf(t) === 'home') return;
   // Welcome stays until an AI is connected; closed after, it's Start.
@@ -688,14 +688,12 @@ function stripTabs() {
   const list = srcTabs(src).map(tabView);
   const c = conns.get(src);
   if (c && !list.some((v) => v.kind === 'connection' || APP_PAGES.has(v.kind))) list.unshift(Object.assign({ id: 'pin:' + c.id, kind: 'connection', title: c.name, conn: c.id }, look(c)));
-  if (src === 'home' && !list.some((v) => v.kind === 'home')) list.unshift({ id: 'pin:home', kind: 'home', title: 'Set up' });
   for (const v of list) v.pinned = PINNED.has(v.kind);
   return list;
 }
 function selectTab(id) {
   const s = String(id || '');
-  if (s === 'pin:home') openPage(HOME);
-  else if (s.startsWith('pin:')) openConn(s.slice(4));
+  if (s.startsWith('pin:')) openConn(s.slice(4));
   else if (awayWins.has(s)) awayWins.get(s).focus();
   else { tabs.select(s); if (tabs.active && tabs.active.id === s) goneTo(tabs.active); }
 }
@@ -1848,7 +1846,7 @@ function tabView(t) {
   // What a project makes: its name, never the address only Pylon knows.
   const mine = /^made:\/\/([^/]+)/.exec(t.url || ''), it = mine && products().find(mine[1]);
   if (mine) v.made = it ? [it.x.name, it.v.name].filter(Boolean).join(', ') : 'Gone from its project';
-  if (k === 'web') { v.title = t.url === 'about:blank' ? 'New tab' : t.title || v.made || t.url; v.note = t.agentNote || null; v.manual = !!t.manual; v.handBack = !!(t.manual && c && pylon && pylon.manualWaiting(c.id)); }
+  if (k === 'web') { v.title = !t.url && (t.wanted || 'about:blank') === 'about:blank' ? 'New tab' : t.title || v.made || t.url; v.note = t.agentNote || null; v.manual = !!t.manual; v.handBack = !!(t.manual && c && pylon && pylon.manualWaiting(c.id)); }
   else if (k === 'connection') v.title = c ? c.name : 'Connection';
   else if (k === 'away') v.title = hostOf(param(t, 'url')).replace(/^www\./, '') || 'Website';
   else if (k === 'term') v.title = 'Terminal';
@@ -1876,7 +1874,7 @@ function tabView(t) {
     v.by = P && P.maker ? taskName(P.maker) : '';
     v.commenting = !!(t.commentBar && t.commentBar.on);
   }
-  else if (k === 'home') v.title = param(t, 'view') === 'apps' ? 'Apps' : param(t, 'view') === 'conns' ? 'Connections' : param(t, 'view') === 'needs' ? 'Needs you' : 'Set up';
+  else if (k === 'home') v.title = param(t, 'view') === 'apps' ? 'Apps' : param(t, 'view') === 'needs' ? 'Needs you' : 'Connections';
   else if (k === 'task') {
     const task = conns.task(param(t, 'id'));
     v.title = task ? taskName(task) : workspaces.of(wsNow()).name;
@@ -1946,7 +1944,7 @@ function pylState() {
     conns: conns.list().filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, setup: settingUp ? settingUp.view(c) : null, need: connNeeds(c), here: inNow(c), name: c.name, kind: c.kind, where: whereIs(c), state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     files: shelfSide(act),
-    tasks: taskList(activeTask), needs: needsList().length, projects: projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, created: x.created, ...(ofPylon(x) ? { pylon: true } : {}) })), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setupNeeds, setNeeds: settingsNeeds + aiNeeds(), aiTrouble: aiView(), prefs: prefs(), ws: wsView(), pylOnPath,
+    tasks: taskList(activeTask), needs: needsList().length, projects: projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, created: x.created, ...(ofPylon(x) ? { pylon: true } : {}) })), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setNeeds: settingsNeeds + aiNeeds(), aiTrouble: aiView(), prefs: prefs(), ws: wsView(), pylOnPath,
     devices: devices ? devices.view(usedThere()) : null,
     update: updater && updater.state().ready ? updater.state().ready : '',
     // A website and its APIs, grouped in the sidebar: site → its name.
@@ -6972,10 +6970,11 @@ const phoneView1 = () => { const t = phoneMay(voicePhone.talk()); return t ? `Op
 function voiceShow(what) {
   let w = String(what || '').trim();
   const k = w.toLowerCase();
-  const page = { 'needs you': 'needs', apps: 'allapps', connections: 'allconns', setup: 'home', 'set up': 'home' }[k];
-  if (!page && k !== 'settings' && !conns.task(w) && !conns.get(w) && voiceAgent(w).t) w = voiceAgent(w).t.id;
+  const page = { 'needs you': 'needs', apps: 'allapps', connections: 'allconns' }[k];
+  if (!page && !['settings', 'setup', 'set up'].includes(k) && !conns.task(w) && !conns.get(w) && voiceAgent(w).t) w = voiceAgent(w).t.id;
   if (page) showSource(page);
   else if (k === 'settings') openSettings('');
+  else if (k === 'setup' || k === 'set up') openSettings('setup');
   else if (conns.task(w)) openTask(w);
   else if (conns.get(w)) showSource(w);
   else return `Nothing called “${w}”: use a connection's id (connections), a task's id, or needs you, apps, connections, settings, setup.`;
@@ -7651,35 +7650,19 @@ async function cliInstall(replace) {
 let pylOnPath = true;
 async function checkPath() {
   const i = await cliInfo();
-  if (pylOnPath !== !!i.onPath) { pylOnPath = !!i.onPath; pushState(); if (setupAt) checkSetup(); }
+  if (pylOnPath !== !!i.onPath) { pylOnPath = !!i.onPath; pushState(); }
   return i;
 }
-// Set up: what Pylon needs on this Mac (the coding agent signed in, pyl on the PATH,
-// images, the tools agents use), in one place for the Set up page and the side panel, which shows
-// Set up only while something is missing. 0 until known, so it doesn't flash on.
-let setupNeeds = 0, setupAt = 0, agentOk = true; // agentOk: the coding agent is signed in
 // What blocks agents until you act, for the number on the gear and the rows on top of Settings:
-// the AI they think with, not installed or signed out. Only that: the rest waits in Settings.
-let settingsNeeds = 0;
-const needsOf = (s) => (s.agent.ok ? 0 : 1);
-async function setupState() {
-  const [st, img, br, cli] = await Promise.all([agentStatus(), images.ready(), CHROME.pick().catch(() => null), cliInfo()]);
-  const tools = (setup ? setup.list() : []).filter((t) => t.kind === 'tool');
-  const def = settings.get('agent');
-  const agents = Object.keys(AGENT_LABEL).map((id) => { const a = st[id] || {}; return { id, name: AGENT_LABEL[id], found: !!a.found, signedIn: !!(a.found && a.auth && a.auth.signedIn), isDefault: id === def }; });
-  const d = agents.find((x) => x.isDefault);
-  const missing = tools.filter((t) => !t.ok && !t.onDemand && !t.asks);
-  const s = {
-    agent: { ok: !!(d && d.signedIn), agents },
-    terminal: { ok: !!cli.onPath, taken: cli.taken || '', other: cli.other || '' },
-    images: { ok: img.openai.signedIn || img.nanobanana.signedIn, openai: img.openai, nanobanana: img.nanobanana },
-    chrome: { ok: !!br, name: br ? br.name : '' },
-    tools: { ok: !missing.length, missing: missing.map((t) => t.name), installed: tools.filter((t) => t.ok).length, busy: tools.some((t) => t.state === 'installing' || t.state === 'waiting') },
-  };
-  s.needs = ['agent', 'terminal', 'images', 'tools'].filter((k) => !s[k].ok).length;
-  setupAt = Date.now(); agentOk = s.agent.ok;
-  if (s.needs !== setupNeeds || needsOf(s) !== settingsNeeds) { setupNeeds = s.needs; settingsNeeds = needsOf(s); pushState(); }
-  return s;
+// the AI they think with, not installed or signed out. Only that: the rest waits in Settings. 0
+// until known, so it doesn't flash on.
+let settingsNeeds = 0, setupAt = 0;
+async function checkSetup() {
+  try {
+    const a = (await agentStatus())[settings.get('agent')] || {}, n = a.found && a.auth && a.auth.signedIn ? 0 : 1;
+    setupAt = Date.now();
+    if (n !== settingsNeeds) { settingsNeeds = n; pushState(); }
+  } catch (e) { console.error('Set up:', e.message); }
 }
 // The tools found: looked at again when Pylon opens and, a minute on, when it comes to the front,
 // so one installed meanwhile (or a look that failed) doesn't stay "missing".
@@ -7689,7 +7672,6 @@ function checkTools(now) {
   toolsAt = Date.now();
   setup.refresh().catch((e) => console.error('Tools:', e.message));
 }
-const checkSetup = () => setupState().then((s) => { sendPages('setupstate', s); return s; }).catch((e) => { console.error('Set up:', e.message); return null; });
 
 /* ---------- Pylon's pages ---------- */
 function openPage(url, opts) {
@@ -10690,8 +10672,7 @@ async function pageCommand(t, cmd, arg) {
       return agentStatus();
     }
     case 'cli-info': return cliInfo();
-    case 'cli-install': { const r = await cliInstall(!!(a && a.replace)); checkSetup(); return r; }
-    case 'setup-state': return setupState();
+    case 'cli-install': { const r = await cliInstall(!!(a && a.replace)); return r; }
     case 'memos': return conns.list().map((c) => { const m = conns.memoParts(c.id); return Object.assign({ id: c.id, name: c.name, kind: c.kind, before: m.before.length, functions: m.functions.length, pitfalls: m.pitfalls.length }, look(c)); });
     case 'open-conn': showSource(String(a)); return true;
     // Back, from a note, a sheet, a design or a dashboard: its app's list (open-conn gives the app's last tab: this one).
@@ -11013,7 +10994,7 @@ async function command(cmd, arg) {
     case 'voice-stop': return !voicePhone && voiceAt === SCR.now() ? voice.stop() : true;
     // How long each part of a start took, from the click (ui/voice.js): for pyl pylon log.
     case 'voice-times': { const m = arg || {}; trace('voice', `start: microphone ${m.mic} ms, call answered ${m.answer} ms, sound through ${m.connected} ms, listening ${m.ready} ms`); return true; }
-    case 'navigate': if (t && kindOf(t) === 'web') { goneTo(t); t.go(normalize(arg)); } else tabs.open(normalize(arg)); return true;
+    case 'navigate': if (!String(arg || '').trim()) return false; if (t && kindOf(t) === 'web') { goneTo(t); t.go(normalize(arg)); } else tabs.open(normalize(arg)); return true;
     case 'back': if (t) t.step(-1); return true;
     case 'forward': if (t) t.step(1); return true;
     case 'reload': if (t) { if (t.wc.isLoading()) t.wc.stop(); else t.wc.reload(); } return true;
@@ -11766,6 +11747,7 @@ function windowIn(S) {
       return true;
     },
     onPlaced: (t) => { reveal(t); pushState(); },
+    onEmpty: () => openHome(),
     // One of those closed (a sign-in popup closes itself when it's done): back to its page.
     onAway: (t) => { const w = awayWins.get(t.id); if (w && !w.isVisible()) w.showInactive(); },
     onClosed: (t) => {
@@ -12412,8 +12394,8 @@ async function start() {
     // A site's sign-in page isn't brought back, and a tab whose sign-in page answers as it comes back
     // closes (passing through one and back is fine):
     // opening it can send a code nobody asked for (GoDaddy does). Its connection says to sign in.
-    // Welcome isn't brought back: it opens again by itself while it's still needed.
-    for (const x of saved.tabs.filter((y) => !/^browser:\/\/(build(er)?\/|task\/(?!\?(.*&)?id=)|settings\/\?welcome=1)/.test(y.url) && !signInUrl(y.url))) {
+    // Welcome isn't brought back: it opens again by itself while it's still needed. Nor is Set up, a page Pylon had.
+    for (const x of saved.tabs.filter((y) => !/^browser:\/\/(build(er)?\/|task\/(?!\?(.*&)?id=)|settings\/\?welcome=1|home\/(?!\?))/.test(y.url) && !signInUrl(y.url))) {
       const t = tabs.open(x.url, { activate: false, src: conns.get(x.src) ? x.src : conns.partitionOf(x.conn) ? x.conn : '' });
       t.before = true; // (whose workspace it was used in isn't known: goneTo)
       if (x.conn && conns.get(x.conn)) { t.conn = x.conn; t.agentTab = true; }

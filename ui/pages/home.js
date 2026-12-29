@@ -1,13 +1,12 @@
 'use strict';
-// Home is Set up: what Pylon needs on this Mac (shown in the side panel only while something's
-// missing). With ?view=apps it's Apps: Pylon's and the ones made for you, each with what's in it;
-// with ?view=conns, Connections: all of them in the table; with ?view=needs, Needs you: everything
-// that waits for you, in every workspace, to answer right there.
+// With ?view=apps it's Apps: Pylon's and the ones made for you, each with what's in it; with
+// ?view=conns, Connections: all of them in the table; with ?view=needs, Needs you: everything that
+// waits for you, in every workspace, to answer right there.
 let S = null;
 
 const STATE_WORD = (c) => c.stateNote || (c.state === 'ok' ? 'Ready' : c.state === 'needs' ? 'Needs you' : c.kind === 'ssh' ? 'No session' : 'Not checked yet');
 
-const VIEW = { apps: 'apps', conns: 'conns', needs: 'needs' }[new URLSearchParams(location.search).get('view')] || 'home';
+const VIEW = { apps: 'apps', needs: 'needs' }[new URLSearchParams(location.search).get('view')] || 'conns';
 const H = { q: '' };
 const apps = () => (S.conns || []).filter((c) => c.kind === 'app');
 // The page header (ui-page-head): the title, then on the right at most one primary button. With
@@ -27,8 +26,7 @@ function render() {
   if (!S) return;
   if (VIEW === 'needs') return renderNeeds();
   if (VIEW === 'apps') return renderApps();
-  if (VIEW === 'conns') return DRAG ? undefined : renderConns();
-  renderSetup();
+  if (!DRAG) renderConns();
 }
 /* Needs you: each card with whose it is, newest first. Answered, one says what you chose for two
    seconds, then goes; one that was taken back just goes. */
@@ -57,39 +55,6 @@ function renderNeeds() {
   patch($('main'), head('Needs you', '', true) + `<div class="hbody needs">${l.map(({ c, said }) => `<section class="nyi" data-key="${esc(needKey(c))}"><div class="nyh"><span class="ui-mark">${esc((c.name.trim()[0] || '?').toUpperCase())}</span><button class="nyn" data-open="${esc(c.task)}" title="Open the conversation">${esc(c.name)}</button><i>${esc(c.ws)}</i><time>${esc(dayAt(c.at))}</time></div>${needCard(c, { said })}</section>`).join('') || '<p class="ui-hint">Nothing needs you.</p>'}</div>`);
   ownFill(was);
   largeStays();
-}
-// Set up: what Pylon needs on this Mac, each with its state and one button. The side panel shows
-// it only while something's missing (main's setupState); the details stay in Settings.
-let U = null;
-const SICON = {
-  agent: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8l1.5 4.7L14.2 8l-4.7 1.5L8 14.2l-1.5-4.7L1.8 8l4.7-1.5z"/></svg>',
-  terminal: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2"/><path d="M4.8 6.2l2 1.8-2 1.8M8.6 10h2.6"/></svg>',
-  images: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><circle cx="6" cy="6.3" r="1.2"/><path d="M2.5 12l3.8-3.6 2.7 2.4 2-1.8 2.5 2.4"/></svg>',
-  chrome: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="2.4"/><path d="M8 5.6h5.4M5.9 9.2L3.2 4.6M10.1 9.2L7.4 13.9"/></svg>',
-  tools: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.8 2.3a3.2 3.2 0 0 0-3.9 4.1L2.3 10a1.3 1.3 0 0 0 1.8 1.8L7.7 8.2a3.2 3.2 0 0 0 4.1-3.9L10 6.1 8.6 5.7 8.2 4.3z"/></svg>',
-};
-function renderSetup() {
-  let h = head('Set up', '', true) + '<div class="hbody setup">';
-  if (!U) { $('main').innerHTML = h + '<p class="ui-hint">Checking…</p></div>'; return; }
-  const st = (ok, words, cls) => `<div class="sust"><span class="ui-dot ${cls || (ok ? 'ok' : 'agent')}"></span>${esc(words)}</div>`;
-  const btn = (act, label, primary) => `<button class="ui-button${primary ? ' primary' : ' quiet'} sm" data-act="${act}">${esc(label)}</button>`;
-  const item = (k, title, about, body, act) => `<div class="suitem"><span class="suic">${SICON[k]}</span><div class="sutx"><div class="sut">${title}</div><div class="sud">${about}</div>${body}</div><div class="suact">${act || ''}</div></div>`;
-  const a = U.agent, def = a.agents.find((x) => x.isDefault) || a.agents[0];
-  const agents = '<div class="subs">' + a.agents.map((x) => `<div class="sub"><span class="ui-dot ${x.signedIn ? 'ok' : x.found ? 'agent' : 'off'}"></span>${esc(x.name)}<span>${x.signedIn ? ' · signed in' : x.found ? ' · not signed in' : ' · not installed'}${x.isDefault ? ' · runs new agents' : ''}</span></div>`).join('') + '</div>';
-  const im = U.images, via = im.openai.signedIn ? 'OpenAI, through Codex' : im.nanobanana.signedIn ? 'Nano Banana, through Antigravity' : '';
-  const t = U.tools;
-  const done = 5 - U.needs - (U.chrome.ok ? 0 : 1);
-  h += `<p class="lead">${U.needs ? 'What Pylon needs on this Mac.' : 'Everything Pylon needs is set up.'}</p>`
-    + `<div class="suprog"><div class="subar"><i style="width:${Math.round(done / 5 * 100)}%"></i></div>${done} of 5 done</div>`
-    + '<div class="sugroup">'
-    + item('agent', 'Coding agent', 'The agent that runs your tasks.', agents + (a.ok ? '' : st(false, `${def.name} ${def.found ? 'isn’t signed in' : 'isn’t installed'}`)), btn('agent', a.ok ? 'Settings' : def.found ? 'Sign in' : 'Install', !a.ok))
-    + item('terminal', 'Your terminal', 'Lets agents in Terminal, Claude Code or Codex use Pylon with <code>pyl</code>.', st(U.terminal.ok, U.terminal.ok ? 'Connected' : U.terminal.other ? `pyl goes to another Pylon (${U.terminal.other})` : U.terminal.taken ? 'Another pyl is on your PATH' : 'Not connected'), U.terminal.ok ? '' : btn('terminal', U.terminal.other ? 'Use this Pylon' : U.terminal.taken ? 'Settings' : 'Connect', true))
-    + item('images', 'Images', 'Agents make pictures through your Codex or Antigravity sign-in. No keys.', st(im.ok, via || 'Needs Codex or Antigravity, signed in'), btn('images', im.ok ? 'Settings' : 'Set up', !im.ok))
-    + item('chrome', 'Sign in with Chrome', 'You sign in or sign up to sites in Chrome, and Pylon brings the sign-in over.', st(U.chrome.ok, U.chrome.ok ? `${U.chrome.name} found` : 'No Chrome found: sign-ins happen in Pylon', U.chrome.ok ? 'ok' : 'off'))
-    + item('tools', 'Tools', 'Commands agents use on this Mac. Agents add the ones they install.', st(t.ok, t.busy ? 'Installing…' : t.ok ? `${t.installed} installed` : `${t.missing.length} missing: ${t.missing.join(', ')}`), (t.ok || t.busy ? '' : btn('tools', 'Install all', true)) + btn('tools-show', 'Show'))
-    + '</div>'
-    + '<p class="ui-hint sumore">Models, approval and the rest are in <a href="#" data-act="settings">Settings</a>.</p></div>';
-  $('main').innerHTML = h;
 }
 
 /* ---------- Connections (?view=conns) ----------
@@ -427,12 +392,6 @@ document.addEventListener('click', (e) => {
   const act = b.dataset.act;
   if (act === 'add') call('add-conn', {});
   if (act === 'ws-more') popMenu(b, [{ id: 'reveal', label: 'Show in Finder' }], () => call('ws-reveal', S.ws.cur));
-  if (act === 'agent') call('settings', 'agents');
-  if (act === 'terminal') { if (U && U.terminal.taken && !U.terminal.other) call('settings', 'cli'); else { b.disabled = true; call('cli-install', { replace: !!(U && U.terminal.other) }).then((i) => { if (!i || !i.onPath) call('settings', 'cli'); }).catch(() => call('settings', 'cli')); } }
-  if (act === 'images') call('settings', 'images');
-  if (act === 'tools') { b.disabled = true; call('setup-install-all'); }
-  if (act === 'tools-show') call('settings', 'setup');
-  if (act === 'settings') { e.preventDefault(); call('settings', ''); }
   if (act === 'allapps') call('show-src', 'allapps');
   if (act === 'allconns') call('show-src', 'allconns');
   if (act === 'loose') call('show-src', 'loose');
@@ -446,6 +405,4 @@ let nSoon = null;
 for (const ev of VIEW === 'needs' ? ['needs', 'tasks', 'pyl'] : []) api.on(ev, () => { clearTimeout(nSoon); nSoon = setTimeout(loadNeeds, 60); });
 if (VIEW === 'needs') setInterval(renderNeeds, 30000);
 loadNeeds();
-api.on('setupstate', (u) => { U = u; if (VIEW === 'home') render(); });
 (async () => { S = await call('home'); render(); if (document.hasFocus()) toSearch(); })();
-if (VIEW === 'home') call('setup-state').then((u) => { U = u; render(); }).catch(() => {});

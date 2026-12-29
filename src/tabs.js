@@ -4,7 +4,7 @@ const path = require('path');
 
 const PARTITION = 'persist:browser';
 // Pylon's own pages are served on browser:// (see main.js); home is where an empty window starts.
-const NEWTAB = 'browser://home/';
+const NEWTAB = 'about:blank'; // a tab an agent opens without an address
 const PAGE_PRELOAD = path.join(__dirname, 'page-preload.js');
 const MAX_LOGS = 500, MAX_REQS = 600;
 
@@ -116,9 +116,9 @@ class Tab {
 
   get url() {
     const u = this.wc.isDestroyed() ? '' : this.wc.getURL();
-    return u.startsWith(NEWTAB) ? '' : u;
+    return u === NEWTAB ? '' : u;
   }
-  isNewTab() { const u = this.wc.getURL(); return !u || u.startsWith(NEWTAB); }
+  isNewTab() { const u = this.wc.getURL(); return !u || u === NEWTAB; }
   isInternal() { return /^browser:/.test(this.wc.getURL()); }
   history() { return this.wc.navigationHistory || this.wc; }
 
@@ -546,7 +546,7 @@ class Tab {
 }
 
 class TabManager {
-  constructor({ win, onChange, onActivate, onNavigate, onVisit, onLoaded, onFavicon, onPasskey, touchID, background, inherit, radius, place, onPlaced, onClosed, onAway, partitionOf, onSession, mayShow, onScreen, prefix, made, webAs }) {
+  constructor({ win, onChange, onActivate, onNavigate, onVisit, onLoaded, onFavicon, onPasskey, touchID, background, inherit, radius, place, onPlaced, onClosed, onEmpty, onAway, partitionOf, onSession, mayShow, onScreen, prefix, made, webAs }) {
     this.prefix = prefix || 't'; // of its tabs' ids: no two screens share one
     this.made = made || (() => {}); // a tab's page, before it loads anything
     this.webAs = webAs || null; // a device's screen: websites stay on this Mac, and this is the page shown for one
@@ -558,6 +558,7 @@ class TabManager {
     this.place = place || (() => false);
     this.onPlaced = onPlaced || (() => {});
     this.onClosed = onClosed || (() => {});
+    this.onEmpty = onEmpty || (() => {}); // the last tab closed: what to show instead
     this.onAway = onAway || (() => {}); // a tab in a window of its own was picked
     this.win = win;
     this.onPasskey = onPasskey || (() => {});
@@ -640,7 +641,7 @@ class TabManager {
     try { this.win.contentView.removeChildView(t.view); } catch (e) { /* already gone */ }
     try { if (t.wc.debugger.isAttached()) t.wc.debugger.detach(); } catch (e) { /* ignore */ }
     this.leave(t).then(() => { try { t.wc.close(); } catch (e) { /* ignore */ } });
-    if (!this.list.length) { this.activeId = null; this.open(NEWTAB); return; }
+    if (!this.list.length) { this.activeId = null; this.onEmpty(); if (!this.list.length) this.open(); return; }
     if (this.activeId === id) this.select(next && this.get(next) ? next : this.list[Math.min(i, this.list.length - 1)].id, true);
     this.changed(true);
   }

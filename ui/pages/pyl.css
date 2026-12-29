@@ -850,28 +850,8 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 
 .ptab.on { flex-shrink: 0; max-width: 200px; }
 
-/* Set up (Home): what Pylon needs on this Mac, each with its state and one button (home.js renderSetup). */
-/* (The width is its parts', not its own: .hbody's sides grow with the window, and would leave them nothing.) */
-.setup > * { max-width: var(--page-read); width: 100%; }
-.setup .lead { color: var(--text-dim); margin: 0 0 var(--s-4); }
-.suprog { display: flex; align-items: center; gap: 10px; margin-bottom: var(--s-5); color: var(--text-dim); font-size: var(--t-sm); white-space: nowrap; }
-.subar { flex: 1; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
-.subar i { display: block; height: 100%; background: var(--ok); border-radius: 2px; transition: width var(--d-base) var(--ease-out); }
-.sugroup { border-radius: var(--r-lg); box-shadow: var(--e-0), 0 0 0 1px var(--line); background: var(--bg-raised, var(--bg)); overflow: hidden; }
-.suitem { display: flex; gap: 14px; align-items: flex-start; padding: var(--s-4) var(--s-4) var(--s-4) 18px; }
-.suitem + .suitem { border-top: 1px solid var(--line); }
-.suic { width: 32px; height: 32px; border-radius: 9px; background: var(--bg-soft); display: grid; place-items: center; flex: none; color: var(--text-dim); }
-.suic svg { width: 17px; height: 17px; }
-.sutx { flex: 1; min-width: 0; }
-.sut { font-weight: var(--w-title); }
-.sud { color: var(--text-dim); margin-top: 2px; }
-.sust { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: var(--t-sm); margin-top: 8px; }
-.subs { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
 .sub { display: flex; align-items: center; gap: 8px; font-size: var(--t-sm); }
 .sub span { color: var(--text-faint); }
-.suact { display: flex; gap: var(--s-2); align-items: center; flex: none; }
-.sumore { margin-top: var(--s-4); }
-.sumore a { color: var(--text-dim); }
 
 /* An agent's page before its first message: what it's for and what to begin with, in the middle; the box stays at the foot. */
 .convo:has(> .ftry) { min-height: calc(100vh - 200px); justify-content: center; align-items: center; }
