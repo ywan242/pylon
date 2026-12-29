@@ -36,19 +36,23 @@ function guide() {
     root.querySelector('.done').addEventListener('click', (e) => { if (e.isTrusted) { said = true; remove(); } });
     // It may lie on what it asks for: dragged, it goes where the user wants it.
     let from = null;
+    const put = (x, y) => {
+      // Inside a dialog drawn with a transform, "fixed" is the dialog's box, not the window's.
+      const h = host.getBoundingClientRect(), n = note.getBoundingClientRect();
+      Object.assign(note.style, { right: 'auto', left: `${Math.max(0, Math.min(innerWidth - n.width, x)) - h.left}px`, top: `${Math.max(0, Math.min(innerHeight - n.height, y)) - h.top}px` });
+    };
+    // Dragged somewhere, and the page made smaller since: back inside.
+    const inside = () => { if (!note.style.left) return; const n = note.getBoundingClientRect(); if (n.right > innerWidth || n.bottom > innerHeight) put(n.left, n.top); };
     note.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) return; const n = note.getBoundingClientRect(); from = { x: e.clientX - n.left, y: e.clientY - n.top }; note.setPointerCapture(e.pointerId); e.preventDefault(); });
     note.addEventListener('pointermove', (e) => {
       if (!from) return;
-      // Inside a dialog drawn with a transform, "fixed" is the dialog's box, not the window's.
-      const h = host.getBoundingClientRect(), n = note.getBoundingClientRect();
-      const x = Math.max(0, Math.min(innerWidth - n.width, e.clientX - from.x)), y = Math.max(0, Math.min(innerHeight - n.height, e.clientY - from.y));
-      Object.assign(note.style, { right: 'auto', left: `${x - h.left}px`, top: `${y - h.top}px` });
+      put(e.clientX - from.x, e.clientY - from.y);
     });
     for (const k of ['pointerup', 'pointercancel']) note.addEventListener(k, () => { from = null; });
     // A modal dialog open on the page (a "verify it's you" box) sits above everything else, and
     // the rest of the page takes no clicks: the box goes inside it, so it shows and works.
     const home = () => Array.from(document.querySelectorAll('dialog')).filter((d) => { try { return d.matches(':modal'); } catch (e) { return false; } }).pop() || document.documentElement;
-    const settle = () => { const h = home(); if (host.parentNode !== h) h.appendChild(host); };
+    const settle = () => { const h = home(); if (host.parentNode !== h) h.appendChild(host); inside(); };
     settle();
     const timer = setInterval(settle, 150);
     const state = () => ({ closed, said });
