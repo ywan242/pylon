@@ -48,7 +48,7 @@ async function readLogin() {
   const base = ['HOME=' + os.homedir(), 'USER=' + os.userInfo().username, 'LOGNAME=' + os.userInfo().username,
     'SHELL=' + shell, 'TMPDIR=' + os.tmpdir(), 'LANG=' + (process.env.LANG || 'en_US.UTF-8'), 'TERM=xterm-256color'];
   for (const flags of ['-ilc', '-lc']) {
-    const r = await sh('/usr/bin/env', ['-i', ...base, shell, flags, "printf '\\n__BROWSER_ENV__\\n'; env -0"], { timeout: 8000 });
+    const r = await sh('/usr/bin/env', ['-i', ...base, shell, flags, "printf '\\n__BROWSER_ENV__\\n'; env -0"], { timeout: lastLogin ? 8000 : 25000 }); // (nothing to stand in yet: a busy Mac gets the time it needs, or agents start without the user's tools)
     const at = r.stdout.lastIndexOf('\n__BROWSER_ENV__\n');
     if (r.code !== 0 || at < 0) {
       // Only the interactive shell reads .zshrc, where nvm and the like put themselves on the PATH:
