@@ -29,6 +29,8 @@ async function findCodex(force) {
   return found;
 }
 
+const codexEnv = () => (found || {}).env || process.env; // (as last looked)
+
 async function codexAuth() {
   const c = await findCodex();
   if (!c.ok) return { signedIn: false };
@@ -257,4 +259,4 @@ function codexLook(system, input, images, o) {
   return codexThink(system, `${input}\n\nThe ${images.length} images attached, in order, are 1 to ${images.length}.`, Object.assign({}, o, { images }));
 }
 
-module.exports = { CodexRunner, findCodex, codexAuth, codexThink, codexLook, liveModel, configModel, forgetModels };
+module.exports = { CodexRunner, findCodex, codexEnv, codexAuth, codexThink, codexLook, liveModel, configModel, forgetModels };

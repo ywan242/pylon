@@ -418,7 +418,7 @@ function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null')
   // Messages for the agent too: in a pipe or a file they'd spoil what it asked for.
   if (r.inbox) process.stderr.write('\n' + String(r.inbox) + '\n');
   const to = r.code ? process.stderr : process.stdout, all = out.endsWith('\n') || !out ? out : out + '\n';
-  if (!r.got) to.write(all);
+  if (!r.got) await new Promise((ok) => { to.on('error', ok); to.write(all, ok); }); // (all of it: a pipe takes 64 KB at a time)
   // Messages for the agent were in it: Pylon hears that they're out (a hook that ran out of time never gets here). The
   // agent goes on only once Pylon has that on disk, so none comes twice.
   else {

@@ -7,6 +7,7 @@ const SIGNING = require('./signing');
 const { makeEnded, SAYS, ASKS_WHO } = require('./ended');
 const { sameName, nameIn } = require('./signed-as');
 const { hasWords } = require('./words');
+const FIND = require('./find');
 const { execFile } = require('child_process');
 const fs = require('fs');
 const KEEP = require('./keep');
@@ -881,6 +882,11 @@ keeping. Yours to keep true, without asking. With one product, the page lists it
   pyl tasks show [<id>] [--steps]            what it was asked, its answer, and the files it saved
                                              (read them from its folder); --steps: the commands it ran
                                              and what came back
+  pyl tasks find "<words>" [--in <id>]       what was said, run and printed earlier in your own
+                                             conversation, also before it was shortened (--in: in
+                                             another task's): the newest pieces with all the words,
+                                             each with a number; pyl tasks find --open <number>
+                                             gives that one whole
   pyl tasks brief [<id>]                     what a subagent should know first: the user's own words,
                                              where it stands, what's still open, the files changed and
                                              the connections used. Save it and point the subagent at
@@ -3944,7 +3950,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // What earlier tasks in this workspace did, for an agent that builds on one: the list, then one
   // task's prompt, answer and files (its steps with --steps). Not the agent's raw conversation:
   // what it found is in the answer, the files and the connections' memos.
-  const TASKS_USAGE = 'pyl tasks [list] [<words>] | show [<id>] [--steps] (no id: this task) | new "<prompt>" [--conn <conn>] | message <id> "<text>" [--attach "<name>"|<path>]';
+  const TASKS_USAGE = 'pyl tasks [list] [<words>] | show [<id>] [--steps] (no id: this task) | find "<words>" [--in <id>] | find --open <number> | new "<prompt>" [--conn <conn>] | message <id> "<text>" [--attach "<name>"|<path>]';
   const day = (ms) => new Date(Number(ms) || 0).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
   const firstLine = (t) => String(t || '').split('\n').map((l) => l.replace(/^[#*\->\s]+|\*\*/g, '').trim()).find(Boolean) || '';
   async function tasksCmd(argv, who, ctx) {
@@ -4027,6 +4033,24 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       return { out: `Sent to ${t.id} (${t.name || firstLine(t.prompt).slice(0, 50)})${withFiles(ctx, got)}${busy ? ': it reads it when this step is done' : ''}.${sender ? ' Its answer comes back to this task as a message.' : ''}`, code: 0 };
     }
     if (sub === 'tools') return ctx.task && o.agentTools ? { out: o.agentTools(ctx.task), code: 0 } : { out: 'pyl tasks tools is for an agent, from its own task.', code: 64 };
+    // Its conversation as its AI program keeps it, all of it (find.js): what was in it before it was shortened too.
+    if (sub === 'find') {
+      const USE = 'pyl tasks find "<words>" [--in <task id>], then pyl tasks find --open <number>';
+      const id = valueOf(argv, '--in') || ctx.task, n = valueOf(argv, '--open');
+      if (argv.includes('--in') && !valueOf(argv, '--in')) return { out: USE, code: 64 };
+      const t = seen.find((x) => x.id === id);
+      if (!t && shutOne(id)) return shutOne(id);
+      if (!t) return { out: id ? `No task “${id}”${where}. pyl tasks lists them.` : `From a task, or with a task's id: ${USE}`, code: 64 };
+      const words = argv.slice(1).filter((a, i, l) => !['--in', '--open'].includes(a) && !['--in', '--open'].includes(l[i - 1])).join(' ').toLowerCase().split(/\s+/).filter(Boolean);
+      if (argv.includes('--open') ? !n || words.length : !words.length) return { out: USE, code: 64 };
+      const own = t.id === ctx.task, whose = own ? 'your conversation' : `the conversation of ${t.name || t.id}`, inIt = own ? '' : ` --in ${t.id}`;
+      const { env } = t.agent === 'codex' ? await require('./codex').findCodex() : await require('./claude').findClaude();
+      const r = t.session && !t.there ? await FIND.look({ agent: t.agent || 'claude', session: t.session, env, ...(n ? { n } : { words }) }) : null;
+      if (!r) return { out: `What was said in ${whose} isn’t on this Mac${t.session ? '' : ' yet, or its AI no longer has it'}. pyl tasks show${own ? '' : ' ' + t.id} --steps has its steps.`, code: 1 };
+      if (n) return r.piece ? { out: `[Piece ${n} · ${day(r.piece.at)} · ${r.piece.who}]\n${r.piece.text}\n[End of piece ${n}]`, code: 0 } : { out: `No piece ${n} in ${whose}. pyl tasks find "<words>"${inIt} gives the numbers.`, code: 1 };
+      if (!r.hits.length) return { out: `Nothing in ${whose} has ${words.length > 1 ? 'all of these words in one piece. Try fewer, or others.' : `“${words[0]}”.`}`, code: 0 };
+      return { out: `${FIND.TOP}${whose}:\n${r.hits.map((h) => `${h.n} · ${day(h.at)} · ${h.who}\n  ${h.some}`).join('\n')}\n${FIND.END}${inIt}${r.hits.length >= FIND.MOST ? ' (older ones: add a word)' : ''}`, code: 0 };
+    }
     if (sub === 'brief') {
       // For a subagent, which starts knowing nothing: the task as its agent knows it, short. The
       // user's own words in full (the latest when there are many), not the agent's summary of them.

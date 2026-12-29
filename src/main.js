@@ -32,7 +32,7 @@ const { countdown } = require('./countdown');
 const { ran } = require('./ran');
 const { Runner, findClaude, nameTask, think, look: claudeLook, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv } = require('./claude');
 const { createCrew } = require('./crew');
-const { CodexRunner, findCodex, codexAuth, codexThink, codexLook, forgetModels: forgetCodexModels, liveModel: codexLiveModel } = require('./codex');
+const { CodexRunner, findCodex, codexEnv, codexAuth, codexThink, codexLook, forgetModels: forgetCodexModels, liveModel: codexLiveModel } = require('./codex');
 const { AntigravityRunner, findAgy, agyAuth } = require('./antigravity');
 const { SignIn } = require('./signin');
 const { Settings, SEARCH } = require('./settings');
@@ -5080,9 +5080,20 @@ function sysSeen(t) {
   const kept = old.filter((u) => fresh.has(u) || !((o.mem.has(u) && !mine.has(u)) || o.said.includes(u)));
   if (added.length || kept.length < old.length) sysWrite(t, kept.concat(added).join('\n'));
 }
+// Once after each time its conversation was shortened, with its next step or message: where the rest of it is.
+// Claude Code says when it does (sysShort); of Codex and Antigravity it's seen in their files.
+const FIND = require('./find');
+const shortTold = new Set(); // task ids still to be told
+function shortNote(id) {
+  const t = conns.task(id);
+  if (!t) return '';
+  if (['codex', 'antigravity'].includes(t.agent) && t.session && !t.there && FIND.shortened(t.agent, t.session, codexEnv())) shortTold.add(id);
+  return shortTold.delete(id) ? '[Pylon: your conversation was shortened. What’s no longer in it (what was said, a command’s output) you find in a moment: pyl tasks find "<words>".]\n\n' : '';
+}
 // Claude Code shortened its conversation.
 function sysShort(id) {
   const t = conns.task(id);
+  shortTold.add(id);
   if (!t || t.kind !== 'agent') return;
   if (t.allTools && t.allTools < (t.turnAt || 0)) conns.updateTask(id, { allTools: 0 }); // (put away again: what's kept of the conversation is new to the AI's cache now anyway)
   trace('shortened ' + id, 'it has the instructions this turn was started with');
@@ -5136,7 +5147,7 @@ function sysSay(t, was, now) {
   const added = [...fresh].filter((u) => !old.has(u)), gone = [...old].filter((u) => !fresh.has(u) && !kept.has(u));
   if (!added.length && !gone.length) return '';
   const head = '[Pylon: your instructions changed since this conversation began (Pylon was updated, or a memory or your team changed). From now on they hold, over what you were told before.]';
-  if (!was || added.join('').length > 20000) return `${head}\nThey are now, in full:\n${now}\n\n`;
+  if (!was || added.join('').length > 20000) return `${head}\nThey are now, in full:\n${now}\n[End of your instructions.]\n\n`;
   return [head, added.length ? 'New or changed:\n' + added.map((u) => '- ' + u).join('\n') : '', gone.length ? 'No longer holds:\n' + gone.slice(0, 80).map((u) => '- ' + u.slice(0, 400)).join('\n') : ''].filter(Boolean).join('\n') + '\n\n';
 }
 // A memory that grew too long is sorted (tidy.js) a minute after a turn of its agent, once that agent is idle: by a small
@@ -6700,7 +6711,7 @@ function takeInbox(id, idle, before) {
     q.push(m); words.push((from ? '[The message goes on:]\n' : '') + text.slice(from, to) + (to < text.length ? GOES_ON : ''));
     has[m.id] = { n: handings + 1, at: Date.now(), told: !!idle, got: false, before: !!before, from, to };
   }
-  const say = idle ? '' : sysAgain(id, handings + 1, room);
+  const say = idle ? '' : shortNote(id) + sysAgain(id, handings + 1, room - 200);
   if (!q.length && !say) return '';
   handings++;
   if (!q.length) return say;
@@ -8015,7 +8026,7 @@ function runTaskNow(task, text, first, shown) {
   }
   if (now.reviewSaid && now.reviewSaid !== 'off') { conns.updateTask(task.id, { reviewSaid: 'off' }); text = '[Review is off: Pylon no longer has that switch. No reviewer is needed from here on, unless the user asks for one.]\n\n' + text; }
   const files = filesNote(now, first, text);
-  text = sysChanges(now, r, first, text) + planNote(now) + leadNote(now, shown, text) + wordsNote(now) + back + text;
+  text = (first || /^\/[\w:-]+(\s|$)/.test(text) ? '' : shortNote(now.id)) + sysChanges(now, r, first, text) + planNote(now) + leadNote(now, shown, text) + wordsNote(now) + back + text;
   lastTurn.set(task.id, text); // (without what's in Files: worked out again when it's told again)
   text = files + text;
   const pj = now.kind === 'agent' && !/^\/[\w:-]+(\s|$)/.test(text) && codeOf(now), ready = pj && projects().copies(pj.id)[now.id] ? { ready: () => copyReady(pj, now.id) } : {};
