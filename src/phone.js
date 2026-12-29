@@ -31,7 +31,7 @@ const things = (t, l) => (l || []).map((x) => {
 });
 
 // What an agent at work is doing, in a few words, and since when. look: it can be opened (doing).
-const nowOf = (t) => { const n = STEPS.nowOf(t); return n && Object.assign(n, { look: true }); };
+const nowOf = (t) => { if (t.waitsFor) return { text: `Waiting for ${t.waitsFor}` }; const n = STEPS.nowOf(t); return n && Object.assign(n, { look: true }); };
 // Its last words, as a row of the list says them.
 function lineOf(t) {
   const now = nowOf(t);
@@ -52,9 +52,9 @@ function itemsOf(t, want, mac) {
   const you = (k, s) => {
     if (s.comments) out.push({ k, t: 'you', text: (s.comments.items || []).map((x) => `${x.n}. ${x.text}`).join('\n'), on: s.comments.on, at: s.at });
     else if (s.from) out.push({ k, t: 'msg', who: s.from.name, text: s.text, files: files(s.files), things: things(t, s.things), at: s.at });
-    else out.push({ k, t: 'you', text: s.text, on: s.on || '', re: s.re || '', files: files(s.files), at: s.at });
+    else out.push({ k, t: 'you', ...(s.who ? { by: s.who.name } : {}), text: s.text, on: s.on || '', re: s.re || '', files: files(s.files), at: s.at });
   };
-  if (!from && (t.kind !== 'agent' || t.prompt)) you('p', { text: t.prompt, from: t.from, files: t.attached, at: t.created });
+  if (!from && (t.kind !== 'agent' || t.prompt)) you('p', { text: t.prompt, from: t.from, ...(t.there ? { who: { name: t.there.from } } : {}), files: t.attached, at: t.created });
   let run = [];
   // Steps, one after another: one line for all of them, what each did behind it.
   const done = () => {
@@ -150,10 +150,10 @@ function nearCard(c, mac) {
 }
 function talkOf(t, want, mac) {
   const l = itemsOf(t, want, mac);
-  return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working, now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), site: t.site ? { conn: t.site.conn, name: t.site.name } : null, error: t.error || '', cut: t.status === 'stopped' && !!t.interrupted,
+  return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working && !(t.there && t.nostop), now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), site: t.site ? { conn: t.site.conn, name: t.site.name } : null, error: t.error || '', cut: t.status === 'stopped' && !!t.interrupted,
     first: t.first && t.first.about ? { about: t.first.about.replace('on this Mac', 'on your Mac'), starts: t.first.starts, wait: !!t.first.wait } : null,
     took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
-    queue: (t.queue || []).filter((m) => !m.ran).map((m) => ({ id: m.id, k: 'q' + m.id, who: m.from ? m.from.name : '', text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.text, re: m.re || '', files: files(m.files) })), runs: runsOf(t, l.items) }, l);
+    queue: (t.queue || []).filter((m) => !m.ran).map((m) => ({ id: m.id, k: 'q' + m.id, who: m.from ? m.from.name : '', ...(m.who ? { by: m.who.name } : {}), ...(((m.who || {}).id || '') !== ((t.turnOf || {}).id || '') ? { after: t.turnOf ? `${t.turnOf.name}’s` : 'yours' } : {}), text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.text, re: m.re || '', files: files(m.files) })), runs: runsOf(t, l.items) }, l);
 }
 const WAITS = { guide: 'your turn', approval: 'approval', question: 'question', 'sign-in': 'sign-in', manual: 'sign-in', key: 'key', pay: 'payment', command: 'command' };
 // rows: main.js's list, each with its task. → what needs the user first, then every agent by workspace, as a tree.

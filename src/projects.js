@@ -21,9 +21,6 @@ const BIG = 50e6; // bytes: a bigger file isn't kept in versions
 // Never kept: what's fetched or built again, and what may hold a key.
 const LEAVE = ['node_modules/', '.venv/', 'venv/', '__pycache__/', '.next/', '.nuxt/', '.turbo/', '.cache/', '.parcel-cache/', '.gradle/', '.DS_Store',
   '.env', '.env.*', '!.env.example', '!.env.sample', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa', 'id_ed25519', '.npmrc', '.netrc'];
-// The address a version is by: whether its agent named it, and the guest it was made for, by their id (names repeat).
-const addressOf = (named, guest) => `${named ? 'named' : 'versions'}${/^[\w-]+$/.test(guest || '') ? '+' + guest : ''}@pylon.local`;
-const madeFor = (a) => (/^\w+\+([\w-]+)@pylon\.local$/.exec(a) || [])[1] || '';
 const US = '\x1f', RS = '\x1e';
 const line = (s, n) => { const t = String(s || '').replace(/[\s\u0000-\u001f]+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };
 // The first words of an answer, for a version nobody named.
@@ -263,9 +260,8 @@ class Projects {
       : (await this.git(id, ['ls-files'])).trim() !== '';
   }
   // tree, on: that tree as a version on top of `on`, instead of what's in git's list.
-  // named: its agent wrote the name for it (pyl changes save), instead of its answer's first words. Kept as the address it's by.
-  async commit(id, by, name, about, tree, on, named, guest) {
-    const who = ['-c', `user.name=${line(by, 60).replace(/[<>]/g, '') || 'Pylon'}`, '-c', `user.email=${addressOf(named, guest)}`], said = `${line(name, 90) || 'A change'}\n\n${line(about, 400)}\n`;
+  async commit(id, by, name, about, tree, on) {
+    const who = ['-c', `user.name=${line(by, 60).replace(/[<>]/g, '') || 'Pylon'}`, '-c', 'user.email=versions@pylon.local'], said = `${line(name, 90) || 'A change'}\n\n${line(about, 400)}\n`;
     if (tree) await this.git(id, ['update-ref', 'HEAD', (await this.git(id, [...who, 'commit-tree', tree, '-p', on, '-F', '-'], said)).trim(), on]);
     else await this.git(id, [...who, 'commit', '-q', '--allow-empty', '--cleanup=verbatim', '-F', '-'], said);
     this.seen.delete(id);
@@ -274,33 +270,31 @@ class Projects {
   }
   // At the end of a turn, or when its agent says so (task: whose; answer: what it said): what it changed, as
   // a version. → { saved, came, clash, still, big } (join, below).
-  // direct: who works in Code itself now, if anyone. guest: the id of the one it was made for.
-  save(id, { task, by, answer, direct, guest }) {
+  // direct: who works in Code itself now, if anyone.
+  save(id, { task, by, answer, direct }) {
     const called = this.names.get(task);
     this.names.delete(task);
     return this.inLine(id, async () => {
-      if (this.copyOf(id, task)) return this.join(id, task, { by, guest, ...this.wordsFor(called, answer) }, direct);
+      if (this.copyOf(id, task)) return this.join(id, task, { by, name: (called && called.name) || words(answer).name, about: (called && called.about) || words(answer).about }, direct);
       if (!this.missing(id) && !fs.existsSync(this.code(id))) return {};
       if (!this.missing(id) && !fs.existsSync(this.gitDir(id)) && !fs.readdirSync(this.code(id)).some((x) => x !== '.DS_Store')) return {}; // nothing made yet
       await this.ready(id);
       if (!(await this.stage(id))) return {};
-      const w = this.wordsFor(called, answer);
-      await this.commit(id, by, w.name, w.about, undefined, undefined, w.named, guest);
+      const w = words(answer);
+      await this.commit(id, by, (called && called.name) || w.name, (called && called.about) || w.about);
       return { saved: true };
     }).then((x) => { if (this.trouble.delete(id)) this.o.changed(id, 'versions'); return x; }, (e) => {
       if (this.get(id) && !this.missing(id)) { this.trouble.set(id, e.message.replace(/^(fatal|error): /, '')); this.o.changed(id, 'versions'); } // (said on its page; the next turn tries again)
       throw e;
     });
   }
-  // What it's called: what its agent said (named), else the first words of its answer.
-  wordsFor(called, answer) { return called && called.name ? { name: called.name, about: called.about || '', named: true } : words(answer); }
-  // Newest first: { id, name, about, by, at, named, guest }.
+  // Newest first: { id, name, about, by, at }.
   async versions(id) {
     if (this.seen.has(id)) return this.seen.get(id);
     if (!fs.existsSync(path.join(this.gitDir(id), 'HEAD'))) return [];
     let out = '';
-    try { out = await this.git(id, ['log', '-300', `--format=%H${US}%an${US}%at${US}%s${US}%b${US}%ae${RS}`]); } catch (e) { if (e.code === 'NOGIT') throw e; /* none yet */ }
-    const l = out.split(RS).map((x) => x.replace(/^\n/, '').split(US)).filter((x) => x.length === 6).map(([h, by, at, name, about, how]) => ({ id: h, by, at: Number(at) * 1000, name, about: about.trim(), named: /^named[+@]/.test(how), guest: madeFor(how) }));
+    try { out = await this.git(id, ['log', '-300', `--format=%H${US}%an${US}%at${US}%s${US}%b${RS}`]); } catch (e) { if (e.code === 'NOGIT') throw e; /* none yet */ }
+    const l = out.split(RS).map((x) => x.replace(/^\n/, '').split(US)).filter((x) => x.length === 5).map(([h, by, at, name, about]) => ({ id: h, by, at: Number(at) * 1000, name, about: about.trim() }));
     this.seen.set(id, l);
     return l;
   }
@@ -455,7 +449,7 @@ class Projects {
     }
     const came = (await this.git(id, ['diff', '--name-only', '--no-renames', '-z', mine, both])).split('\0').filter(Boolean);
     const saved = !!put && !clash.length && both !== now;
-    if (saved) { this.tell(c, [await this.turn(id, null, now, both)]); await this.commit(id, put.by, put.name, put.about, both, main, put.named, put.guest); }
+    if (saved) { this.tell(c, [await this.turn(id, null, now, both)]); await this.commit(id, put.by, put.name, put.about, both, main); }
     this.tell(c, [await this.turn(id, at, mine, both)]);
     await this.git(id, ['update-ref', at.ref, saved ? 'HEAD' : main]);
     c.clash = clash.length ? clash : undefined;

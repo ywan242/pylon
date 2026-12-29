@@ -185,6 +185,9 @@ input[type="checkbox"].ui-check, input[type="radio"].ui-check { width: 14px; hei
 .ui-mark { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; flex: none; background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--line); color: var(--text-dim); font: 600 10px/1 var(--font); }
 .ui-mark.sm { width: 16px; height: 16px; border-radius: var(--r-sm); font-size: 9px; }
 .ui-mark.lg { width: 28px; height: 28px; border-radius: var(--r-lg); font-size: 13px; }
+/* ---------- Face: someone else who writes here (a guest, or whose agent it is), their first letter in a color that stays theirs. */
+.ui-face { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--c-teal); color: #fff; font: var(--w-label) 10px/1 var(--font); }
+.ui-face[data-n="1"] { background: var(--c-blue); } .ui-face[data-n="2"] { background: var(--c-pink); } .ui-face[data-n="3"] { background: var(--c-orange); } .ui-face[data-n="4"] { background: var(--c-purple); } .ui-face[data-n="5"] { background: var(--c-green); }
 
 /* ---------- Table, card */
 .ui-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }

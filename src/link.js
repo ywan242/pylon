@@ -283,17 +283,17 @@ function parseConnect(link) {
   } catch (e) { return null; }
 }
 // An invitation to a project (src/guests.js): another address, and other proofs, so that it can't be used to connect a device,
-// whatever is done to its words. Its name is the project's, and whose. L.kind: 'project'.
-const makeInvite = (o) => `${String(o.relay).replace(/\/+$/, '')}/g/${o.room}#${o.secret}.${Math.floor(o.until / 1000).toString(36)}.${[o.project, o.from].map((x) => encodeURIComponent(plain(x)).replace(/~/g, '%7E')).join('~')}`;
-// The link, or pylon://project?u=<link>. → { kind, relay, room, secret, until, project, from } or null
+// whatever is done to its words. Its name is the project's, whose, and the agents it gives, each with its team. L.kind: 'project'.
+const makeInvite = (o) => `${String(o.relay).replace(/\/+$/, '')}/g/${o.room}#${o.secret}.${Math.floor(o.until / 1000).toString(36)}.${[[o.project], [o.from]].concat((o.agents || []).slice(0, 12).map((l) => l.slice(0, 8))).map((l) => l.map((x) => encodeURIComponent(plain(x)).replace(/~/g, '%7E')).join(',')).join('~')}`;
+// The link, or pylon://project?u=<link>. → { kind, relay, room, secret, until, project, from, agents: [[name, …its team]] } or null
 function parseInvite(link) {
   try {
     let u = String(link || '').trim();
     if (/^pylon:/i.test(u)) { const p = new URL(u); if (p.host !== 'project' || !/^\/?$/.test(p.pathname)) return null; u = p.searchParams.get('u') || ''; }
     const x = new URL(u), m = /^\/g\/([^/]+)\/?$/.exec(x.pathname), L = m && parseConnect(`${x.origin}/c/${m[1]}${x.hash}`);
     if (!L) return null;
-    const [project, from] = x.hash.slice(1).split('.').slice(2).join('.').split('~').map((s) => plain(decodeURIComponent(s)));
-    return { kind: 'project', relay: L.relay, room: L.room, secret: L.secret, until: L.until, project: project || 'A project', from: from || 'Someone' };
+    const [[project] = [], [from] = [], ...agents] = x.hash.slice(1).split('.').slice(2).join('.').split('~').map((s) => s.split(',').map((x) => plain(decodeURIComponent(x))));
+    return { kind: 'project', relay: L.relay, room: L.room, secret: L.secret, until: L.until, project: project || 'A project', from: from || 'Someone', agents: agents.slice(0, 12).map((l) => l.filter(Boolean).slice(0, 8)).filter((l) => l.length) };
   } catch (e) { return null; }
 }
 const linkFor = (L) => (L.kind === 'project' ? 'pylon project' : 'pylon connect');

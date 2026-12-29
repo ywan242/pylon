@@ -1,9 +1,9 @@
 'use strict';
-// The projects of other people's Pylons that this one is a guest of: the other end of src/guests.js. Joined with an invitation,
-// each is a row in the left panel with its agents, whose conversations are kept here as conversations of their own
-// (kind 'there'): so all that was said can be read while the owner's Mac is off. Their work runs over there; here nothing runs.
+// The agents of other people's Pylons that are shared with this one: the other end of src/guests.js. Joined with an invitation, their
+// project is a row in the left panel with them under it. Each one's conversation is its owner's too; it's kept here as one of kind
+// 'there', so all that was said can be read while the owner's Mac is off. The work runs over there; here nothing runs.
 //
-// What comes over the link is someone else's: only what's named in talk(), stepIn and viewOf is taken from it, and a file's name
+// What comes over the link is someone else's: only what's named in talk() and stepIn is taken from it, and a file's name
 // is a place in the folder it's for, never one outside it.
 // Kept in joined.json, sealed as the vault is: it holds each connection's key.
 const { EventEmitter } = require('events');
@@ -12,35 +12,41 @@ const fs = require('fs');
 const path = require('path');
 const KEEP = require('./keep');
 const { joinLink, Link } = require('./link');
+const { first } = require('./shared');
 const { execFile } = require('child_process');
 
-const PIECE = 240 * 1024, MAX = 50 * 1024 * 1024, STEPS = 3000;
+const PIECE = 240 * 1024, MAX = 50 * 1024 * 1024, STEPS = 4100;
 // How much of one project is kept here without the user asking for it: what's sent is the owner's to say, the disk isn't.
 // Files past it come when they're opened; of longer conversations the oldest steps lose what came back, then their words.
 const FILES = 200 * 1024 * 1024, TALK = 8e6, TALKS = 60e6, MANY = 300;
 const str = (s, n) => (typeof s === 'string' ? s.slice(0, n) : '');
 const num = (n) => (Number.isFinite(n) ? n : 0);
 const list = (l, n) => (Array.isArray(l) ? l : []).slice(0, n).filter((x) => x && typeof x === 'object');
-const web = (u) => { try { return /^https?:$/.test(new URL(u).protocol) ? String(u).slice(0, 2000) : ''; } catch (e) { return ''; } };
+// Whose words: someone's (a number for their color), or an agent's or a hook's there.
+const whoIn = (w) => (w && typeof w === 'object' && str(w.name, 100) ? { id: str(w.id, 40), name: str(w.name, 100), n: num(w.n) } : null);
+const fromIn = (f) => (f && typeof f === 'object' && str(f.name, 100) ? { id: '', name: str(f.name, 100), ...(f.hook ? { hook: 'hook', kind: str(f.kind, 10) } : {}) } : null);
 // A step, each field of the type its page takes it for: an odd one would keep the page, or a phone's whole list, from being drawn.
 // A kind that isn't drawn here stands as an empty one: the owner's side counts the steps.
 const KINDS = new Set(['text', 'you', 'cmd', 'files', 'agent', 'hooknote', 'plan']);
 const WORDS = { text: 200000, cmd: 20000, desc: 2000, out: 20000, state: 20, sub: 100, id: 100, title: 300, re: 2000, tone: 20 };
-function stepIn(x) {
+// v: whose agent it is. A message with nobody's name is the owner's; the user's own has none here.
+const said = (x, v) => { const from = fromIn(x.from), who = whoIn(x.who); return from ? { from } : x.by === 'pylon' ? { by: 'pylon' } : who && who.id === v.me ? {} : { who: who || { id: 'o', name: v.from, n: 0 } }; };
+function stepIn(x, v) {
   if (!KINDS.has(x.kind)) return { kind: 'plan' };
   const o = { kind: x.kind };
   for (const [k, n] of Object.entries(WORDS)) if (typeof x[k] === 'string') o[k] = x[k].slice(0, n);
   for (const k of ['at', 'ms']) if (Number.isFinite(x[k])) o[k] = x[k];
   for (const k of ['names', 'files']) if (Array.isArray(x[k])) o[k] = x[k].slice(0, 200).map(below).filter(Boolean);
   if (x.shown) o.shown = true;
+  if (o.kind === 'you') Object.assign(o, said(x, v));
   if (o.kind === 'cmd') o.cmd = o.cmd || ''; else if (o.kind === 'files') o.names = o.names || []; else if (o.kind === 'agent') o.title = o.title || 'Subagent'; else if (o.kind !== 'plan') o.text = o.text || '';
   return o;
 }
 // The steps, with no more words in them than there's room for: the newest keep theirs.
-const said = (s) => (s.text || '').length + (s.cmd || '').length + (s.desc || '').length + (s.title || '').length + (s.re || '').length + (s.names || []).concat(s.files || []).join('').length + 40;
+const long = (s) => (s.text || '').length + (s.cmd || '').length + (s.desc || '').length + (s.title || '').length + (s.re || '').length + (s.names || []).concat(s.files || []).join('').length + 40;
 function fit(steps, room) {
   const l = steps.slice();
-  for (let i = l.length - 1; i >= 0; i--) if ((room -= said(l[i])) < 0) { room = 0; l[i] = { kind: 'plan' }; }
+  for (let i = l.length - 1; i >= 0; i--) if ((room -= long(l[i])) < 0) { room = 0; l[i] = { kind: 'plan' }; }
   for (let i = l.length - 1; i >= 0; i--) if (l[i].out && (room -= l[i].out.length) < 0) { room = 0; l[i] = Object.assign({}, l[i], { out: '' }); }
   return l;
 }
@@ -52,15 +58,7 @@ function below(rel) {
   return l.length && l.length < 12 && !l.some((x) => x.startsWith('.') || x.includes('\0')) ? l.join('/') : '';
 }
 
-function itemOf(x) { const rel = below(x.rel); return rel && { rel, name: rel.split('/').pop(), at: num(x.at), about: str(x.about, 300), ...(x.folder ? { folder: true, count: num(x.count) } : {}) }; }
-function viewOf(v) {
-  return { name: str(v.name, 100), missing: !!v.missing, busy: str(v.busy, 100), items: list(v.items, 1000).map(itemOf).filter(Boolean),
-    agents: list(v.agents, 100).map((a) => ({ id: str(a.id, 40), name: str(a.name, 100), under: !!a.under })),
-    versions: list(v.versions, 100).map((x) => ({ id: str(x.id, 100), name: str(x.name, 300), by: str(x.by, 200), at: num(x.at), about: str(x.about, 5000) })),
-    products: list(v.products, 50).map((p) => ({ name: str(p.name, 100), what: str(p.what, 300), versions: list(p.versions, 50).map((y) => ({ id: str(y.id, 100), name: str(y.name, 100), about: str(y.about, 300), at: num(y.at), word: 'Open', url: web(y.url) })).filter((y) => y.url) })).filter((p) => p.versions.length) };
-}
-
-// o: { file, safe, me() (this user's name, as the owner reads it), outside, dir(v) (where its files are kept here),
+// o: { file, safe, me() (this user's name, as the owner reads it), outside,
 //   tasks: { of(v) → its conversations, add(v, agent), set(id, patch), dir(id) }, agents(v) (which are shared now: v.agents), changed(v), over(v, why) }
 class Visits extends EventEmitter {
   constructor(o) {
@@ -83,7 +81,7 @@ class Visits extends EventEmitter {
     const was = this.data.list.find((v) => v.invite === L.room);
     if (was && !was.over) return was;
     const j = await joinLink(L, { name: this.o.me(), kind: 'mac', signal });
-    const v = { id: 'v' + crypto.randomBytes(5).toString('hex'), ws, invite: L.room, name: L.project, from: L.from, key: j.key, room: j.room, relay: j.relay, added: Date.now(), over: 0, agents: [], view: null, got: {} };
+    const v = { id: 'v' + crypto.randomBytes(5).toString('hex'), ws, invite: L.room, name: L.project, from: first(L.from), key: j.key, room: j.room, relay: j.relay, added: Date.now(), over: 0, agents: [] };
     this.data.list.push(v); this.save();
     this.o.outside(() => this.open(v));
     this.o.changed(v);
@@ -93,15 +91,15 @@ class Visits extends EventEmitter {
     const l = new Link({ key: v.key, room: v.room, relay: v.relay, home: false }), g = { link: l, on: false, talks: 0 };
     this.links.set(v.id, g);
     const safely = (fn) => (d) => { try { if (this.links.get(v.id) === g) fn(d && typeof d === 'object' ? d : {}); } catch (e) { console.error('Visits:', e.message); } };
-    const hi = () => l.call('hi', { v: 1 }).then((r) => {
+    const hi = () => l.call('hi', { v: 2 }).then((r) => {
       if (this.links.get(v.id) !== g) return;
-      g.on = true; v.from = str(r.from, 100) || v.from; v.name = str(r.project, 100) || v.name; this.later();
+      g.on = true; v.me = str(r.id, 40); v.from = first(str(r.from, 100)) || v.from; v.name = str(r.project, 100) || v.name; this.later();
       this.o.changed(v); this.pump(v);
     }, (e) => { if (l.isOpen && /isn’t shared/.test(e.message)) this.end(v, 'stopped'); });
     l.on('open', hi);
     l.on('lost', () => { g.on = false; this.o.changed(v); });
     l.on('gone', () => this.end(v, 'stopped'));
-    l.on('event', (ev, d) => ({ talk: safely((x) => this.talk(v, x)), agents: safely((x) => this.agents(v, x)), project: safely((x) => { v.view = viewOf(x); v.name = v.view.name || v.name; this.later(); this.o.changed(v); }), bye: () => this.end(v, 'stopped'),
+    l.on('event', (ev, d) => ({ talk: safely((x) => this.talk(v, x)), agents: safely((x) => this.agents(v, x)), bye: () => this.end(v, 'stopped'),
       // Its owner put it away, or has it back.
       away: safely((x) => { if (x.on) { g.on = false; this.o.changed(v); } else hi(); }) }[ev] || (() => {}))(d));
     l.start();
@@ -138,14 +136,14 @@ class Visits extends EventEmitter {
     const by = Date.now() - num(d.clock), off = Math.abs(by) > 2000 && num(d.clock) ? by : 0, here = (x) => (x ? num(x) + off : 0);
     const others = this.o.tasks.of(v).reduce((n, x) => n + (x === t ? 0 : x.there.size || 0), 0), left = Math.min(TALK, TALKS - others), room = Math.max(5e4, left);
     // (What's around the steps counts too, and past the room only its beginning is kept.)
-    const long = left > 0 ? 200000 : 2000, prompt = str(h.prompt, long), answer = str(h.answer, long), queue = list(h.queue, 50).map((m) => ({ id: str(m.id, 40), text: str(m.text, long / 10), files: (Array.isArray(m.files) ? m.files : []).slice(0, 200).map(below).filter(Boolean) }));
-    const steps = fit((t.steps || []).slice(0, Math.max(0, d.keep | 0)).concat(list(d.steps, STEPS).map((s) => { const x = stepIn(s); if (x.at) x.at = here(x.at); return x; })).slice(-STEPS), room);
-    const size = steps.reduce((n, s) => n + said(s) + (s.out || '').length, prompt.length + answer.length + queue.reduce((n, m) => n + m.text.length + m.files.join('').length, 0));
+    const most = left > 0 ? 200000 : 2000, prompt = str(h.prompt, most), answer = str(h.answer, most), queue = list(h.queue, 50).map((m) => ({ id: str(m.id, 40), text: str(m.text, most / 10), ...said(m, v), files: (Array.isArray(m.files) ? m.files : []).slice(0, 200).map(below).filter(Boolean) }));
+    const steps = fit((t.steps || []).slice(0, Math.max(0, d.keep | 0)).concat(list(d.steps, STEPS).map((s) => { const x = stepIn(s, v); if (x.at) x.at = here(x.at); return x; })).slice(-STEPS), room);
+    const size = steps.reduce((n, s) => n + long(s) + (s.out || '').length, prompt.length + answer.length + queue.reduce((n, m) => n + m.text.length + m.files.join('').length, 0));
     const q = h.ask && { id: str(h.ask.id, 40), type: 'question', ask: str(h.ask.ask, 2000), options: list(h.ask.options, 20).map((o) => ({ label: str(o.label, 300), desc: str(o.desc, 500) })), multi: !!h.ask.multi };
     const status = ['running', 'needs', 'done', 'stopped', 'failed', 'waits'].includes(h.status) ? h.status : 'done', first = !t.there.seen;
-    this.o.tasks.set(t.id, { name: str(h.name, 100) || t.name, about: str(h.about, 1000), starts: list(h.starts, 5).map((s) => ({ say: str(s.say, 200), makes: str(s.makes, 40) })), prompt, attached: (Array.isArray(h.attached) ? h.attached : []).slice(0, 200).map(below).filter(Boolean),
+    this.o.tasks.set(t.id, { name: str(h.name, 100) || t.name, about: str(h.about, 1000), starts: list(h.starts, 5).map((s) => ({ say: str(s.say, 200), makes: str(s.makes, 40) })), prompt, from: fromIn(h.from), attached: (Array.isArray(h.attached) ? h.attached : []).slice(0, 200).map(below).filter(Boolean),
       steps, answer, error: str(h.error, 2000), turnAt: here(h.turnAt), ms: num(h.ms),
-      there: Object.assign({}, t.there, { seen: true, size, under: str(h.under, 40), status, waits: !!h.waits, ask: q || null, queue, out: (t.there.out || []).filter((m) => !m.sent) }) }, first);
+      there: Object.assign({}, t.there, { seen: true, size, under: str(h.under, 40), status, waits: str(h.waits, 100), mine: !!h.mine, nostop: !!h.nostop, turn: whoIn(h.turn), ask: q || null, queue, out: (t.there.out || []).filter((m) => !m.sent) }) }, first);
     this.fetch(v, t.id);
   }
   // Those that are shared now, in their order. One that isn't any more leaves the panel, as the project would.
@@ -264,14 +262,5 @@ class Visits extends EventEmitter {
       }
     } finally { g.fetching = false; }
   }
-  // One of its Resources: from there, or the one kept here when their Mac is off.
-  async file(v, rel) {
-    const r = below(rel), dir = this.o.dir(v), to = r && path.join(dir, r);
-    if (!to) throw new Error('That isn’t there any more.');
-    if (!this.on_(v.id)) { if (fs.existsSync(to)) return to; throw new Error(`${v.from}’s Mac is off. This opens when it’s on again.`); }
-    return this.take(v, (from) => this.call(v, 'bytes', { rel: r, from }), to, dir);
-  }
-  kept(v, rel) { const r = below(rel), to = r && path.join(this.o.dir(v), r); return to && fs.existsSync(to) && KEEP.within(KEEP.real(to), KEEP.real(this.o.dir(v))) && fs.statSync(to).isFile() ? to : null; }
-  async list(v, rel) { const r = await this.call(v, 'list', { rel }); return { rel: r && r.rel ? below(r.rel) : '', items: list(r && r.items, 1000).map(itemOf).filter(Boolean) }; }
 }
-module.exports = { Visits, viewOf, below };
+module.exports = { Visits };

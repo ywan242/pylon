@@ -391,11 +391,9 @@ async function looksSignedIn(t) {
 function homeFrom(t, c) {
   let home = '';
   try { const u = new URL(t.url); home = u.origin + u.pathname; } catch (e) { return; }
-  if (c.home !== home && !astray(t, c)) conns.update(c.id, { home });
+  if (c.home !== home) conns.update(c.id, { home });
   conns.setState(c.id, { state: 'ok', note: 'Signed in' });
 }
-// A guest was last in this tab, or in the one that opened it, and it's somewhere off the connection's site: where they went isn't its home.
-const astray = (t, c) => !!(t.guest || (t.opener && t.opener.guest)) && !GUEST.onSite(c, t.url);
 // Still signed in? A quick look, without a tab: the connection's signed-in page, loaded in a
 // hidden page with Pylon's cookies, and where it ends up. Landing on a sign-in page means the
 // session ended (AWS's console signs out after hours, with a script that sends you on). Anything
@@ -495,7 +493,7 @@ function learnHome(t) {
     if (c && c.kind === 'web' && c.home && c.state === 'ok') {
       let at = '';
       try { const u = new URL(t.url); at = u.origin + u.pathname; } catch (e) { /* no address */ }
-      if (at && !astray(t, c) && at !== c.lastOk && at !== c.home && Date.now() - (lastOkAt.get(c.id) || 0) > 60000) { lastOkAt.set(c.id, Date.now()); conns.update(c.id, { lastOk: at }); }
+      if (at && at !== c.lastOk && at !== c.home && Date.now() - (lastOkAt.get(c.id) || 0) > 60000) { lastOkAt.set(c.id, Date.now()); conns.update(c.id, { lastOk: at }); }
     }
     // Never seen signing in here: if the page shows it's signed in already, that's its home.
     if (c && c.kind === 'web' && !c.home && !t.lookedSignedIn) {
@@ -813,13 +811,10 @@ function shutBy(t, writing) { if (t.assistant) { const p = placesFor(t); return 
 // Which connections a task uses: its workspace's; Assistant, every one, or (--ws) one workspace's.
 // And what the user turned off for it, or added (its header › Access, src/access.js): a task's is that of the agent it works for.
 const ACC = require('./access');
-const GUEST = require('./guest'); // a guest's conversation on a shared project (task.guest)
-const SHARE = require('./shared'); // what the project shares with them
+const SHARE = require('./shared'); // whom a project's agents are shared with
 const accessOf = (t) => (t && workOf(t).access) || null;
 function usable(c, ctx) {
-  const t = ctx && ctx.task && conns.task(ctx.task);
-  if (t && t.guest) { const p = projectOf(t); return !!c && c.kind !== 'app' && !!p && inWs(c, p.ws) && SHARE.connOn(p, c.id) && ACC.said(accessOf(conns.task(t.guest.agent)), 'conns', c.id) !== false; } // on, on the project's Share page, and not off for this agent
-  const said = c && c.kind !== 'app' ? ACC.said(accessOf(t), 'conns', c.id) : undefined;
+  const t = ctx && ctx.task && conns.task(ctx.task), said = c && c.kind !== 'app' ? ACC.said(accessOf(t), 'conns', c.id) : undefined;
   if (said !== undefined && c) return said;
   return (seesEvery(t) && !ctx.ws) || buildsPylon(t) ? !!c : inWs(c, wsFor(ctx));
 }
@@ -1839,7 +1834,7 @@ function taskList(keep) {
   // A design's task is working while one of its changes is (they run as hidden tasks under it).
   const kids = new Map();
   for (const t of conns.tasks) if (t.under && (t.status === 'running' || t.status === 'needs')) kids.set(t.under, t.status === 'needs' || kids.get(t.under) === 'needs' ? 'needs' : 'running');
-  const st = (t) => (t.there ? stOf(t) : t.status === 'running' || t.status === 'needs' ? t.status : openNow(t) ? 'needs' : kids.get(t.id) || t.status);
+  const st = (t) => (t.there ? stOf(t) : waitsFor(t) ? 'running' : t.status === 'running' || t.status === 'needs' ? t.status : openNow(t) ? 'needs' : kids.get(t.id) || t.status);
   // Every live workspace's: the left panel lists each under its workspace (agents as a tree).
   const live = new Set(workspaces.list().map((w) => w.id));
   return conns.tasks.filter((t) => (!t.hidden || t.id === keep) && !t.improve && !t.archived && live.has(wsOfTask(t))).sort((a, b) => rank(b) - rank(a) || b.created - a.created)
@@ -1863,7 +1858,7 @@ function tabView(t) {
   else if (k === 'memo') v.title = param(t, 'agent') ? 'Memory' : 'Memo';
   else if (k === 'hooks') v.title = 'Hooks';
   else if (k === 'access') v.title = 'Access';
-  else if (k === 'project') v.title = ((visits && visits.get(param(t, 'id'))) || projects().get(param(t, 'id')) || { name: 'Project' }).name;
+  else if (k === 'project') v.title = (projects().get(param(t, 'id')) || { name: 'Project' }).name;
   else if (APP_PAGES.has(k)) v.title = c ? c.name : k[0].toUpperCase() + k.slice(1);
   else if (k === 'note') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Note';
   else if (k === 'design') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Design';
@@ -1966,15 +1961,18 @@ let stateTimer = null;
    rest, so nothing here takes it for one of its own at work; what it's at is worked out here, for the screens. */
 const thereOn = (t) => !!visits && visits.on_(t.there.v);
 const thereFrom = (t) => ((visits && visits.get(t.there.v)) || { from: 'Someone' }).from;
-const thereRaw = (t) => (t.there.ask ? 'needs' : t.there.status || 'done');
-const stOf = (t) => { if (!t.there) return t.status; const s = thereRaw(t); return !thereOn(t) ? (['running', 'needs', 'waits'].includes(s) ? 'done' : s) : s === 'needs' && !t.there.ask || s === 'waits' ? 'running' : s; };
+const thereRaw = (t) => (t.there.ask ? 'needs' : t.there.waits ? 'running' : t.there.status || 'done');
+const stOf = (t) => { if (!t.there) return t.status; const s = thereRaw(t); return !thereOn(t) ? (['running', 'needs', 'waits'].includes(s) ? 'done' : s) : s === 'waits' ? 'running' : s; };
 const thereAsk = (t) => (t.there.ask && thereOn(t) && !t.archived ? t.there.ask : null);
 function thereView(t) {
-  const on = thereOn(t), st = stOf(t), from = thereFrom(t);
-  return { kind: 'agent', status: st, waiting: st === 'needs' ? 'question' : '', working: st === 'running', ask: thereAsk(t), agentName: '', hookCount: 0,
-    there: { from, on, over: !!t.archived, waits: st === 'running' && t.there.status !== 'running' },
-    queue: (t.there.queue || []).map((m) => Object.assign({}, m, on ? {} : { fixed: true })).concat((t.there.out || []).map((m) => ({ id: m.id, text: m.text, files: m.files, out: m.sent || (on && !m.no) ? 'going' : 'waits', no: m.no || '' }))) };
+  const on = thereOn(t), st = stOf(t), H = t.there, mine = !!H.mine;
+  return { kind: 'agent', status: st, waiting: st === 'needs' ? 'question' : '', working: st === 'running', ask: thereAsk(t), agentName: '', hookCount: 0, turnOf: mine ? null : H.turn || { id: 'o', name: thereFrom(t) }, nostop: !mine || !!H.nostop,
+    waitsFor: st !== 'running' ? '' : H.status === 'waits' ? thereFrom(t) : H.waits || '',
+    there: { from: thereFrom(t), on, over: !!t.archived },
+    queue: (H.queue || []).map((m) => Object.assign({}, m, on ? {} : { fixed: true })).concat((H.out || []).map((m) => ({ id: m.id, text: m.text, files: m.files, out: m.sent || (on && !m.no) ? 'going' : 'waits', no: m.no || '' }))) };
 }
+// The same of an agent here that waits for a guest's answer: it's at work, for whom it says.
+const forThem = (t) => { const g = waitsFor(t); return g ? { status: 'running', waiting: '', nostop: true, waitsFor: SHARE.short(projectOf(t), g) } : {}; };
 function pushState() {
   if (stateTimer) return;
   stateTimer = setTimeout(() => { stateTimer = null; if (!SCR.here.tabs) return; M.time('pushState', () => { SCR.each(() => { const st = M.time('pylState', pylState); M.time('pushState send', () => { send('pyl', st); pagesHere('pyl', st); }); layout(); }); voiceScreen(); }); }, 30);
@@ -2588,17 +2586,19 @@ function connectPage(t, url, clicked) {
 // address by itself, so only one on a relay Pylon uses. → true: it was one
 const JOIN_NO = { old: 'That link has run out', used: 'That link has been used', offline: (L) => `${L.from}’s Mac is off`, net: 'Pylon can’t reach the internet' };
 const JOIN_WHY = { old: (L) => `Ask ${L.from} for a new one.`, used: (L) => `It lets in one person. Ask ${L.from} for a new one.`, offline: () => 'Open the link again when it’s on.', net: () => 'Check the connection and open the link again.' };
+let openWhen = ''; // one just joined: its first agent opens once it has come
 function offerVisit(link, page) {
   const L = visits && parseInvite(link), own = String(process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY).replace(/\/+$/, '');
   if (!L) return false;
+  L.from = SHARE.first(L.from);
   if ((!/^https:/.test(L.relay) || page) && ![RELAY, own].includes(L.relay)) return false;
   if (Date.now() - (linksOffered.get(link) || 0) < 5000) return true;
   linksOffered.set(link, Date.now());
   if (!page) bringUp();
   const no = (title, detail) => prompt({ title, detail, tone: 'needs', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
-  if (guests && Object.values(guests.data.invites).some((x) => x.room === L.room)) { no('That’s your own project', 'Send the link to the person you want in it.'); return true; }
+  if (guests && Object.values(guests.data.invites).some((x) => x.room === L.room)) { no('That’s your own link', 'Send it to the person it’s for.'); return true; }
   const wl = workspaces.list();
-  prompt({ title: `Add ${L.project} from ${L.from}?`, detail: `${L.from}’s project joins your left panel, with its agents and files. ${L.from} can see your conversations with them.`,
+  prompt({ title: `${L.from} shares ${L.agents.length === 1 && L.agents[0].length === 1 ? 'an agent' : 'agents'} with you`, agents: L.agents.map(([name, ...team]) => ({ name, team })), detail: `${L.agents.length === 1 && L.agents[0].length === 1 ? 'It joins' : 'They join'} your left panel. You and ${L.from} write in the same conversations, and see all of them.`,
     fields: wl.length > 1 ? [{ name: 'ws', label: 'Into', options: wl.map((w) => ({ value: w.id, label: w.name })), value: wsNow() }] : [],
     buttons: [{ id: 'add', label: 'Add', primary: true }, { id: 'no', label: 'Not now' }] }, async (choice, values) => {
     if (choice !== 'add') return;
@@ -2606,7 +2606,7 @@ function offerVisit(link, page) {
       const v = await visits.join(L, workspaces.get(values && values.ws) ? values.ws : wsNow());
       // The link's own page, if it was opened here, has done its job.
       for (const t of tabs.all().slice()) if (t.wc.getURL().includes(`/g/${L.room}`)) tabs.close(t.id);
-      openProject(v.id);
+      if (!openProject(v.id)) openWhen = v.id;
     } catch (e) { const t = JOIN_NO[e.code]; if (t) no(typeof t === 'function' ? t(L) : t, JOIN_WHY[e.code](L)); else no('Couldn’t add it', e.message); }
   });
   return true;
@@ -2782,7 +2782,7 @@ function pingOut(list, done) {
 }
 // (In a moment: its card, with the words, comes just after it says it waits.)
 function pingSoon(id) { pings.set(id, Date.now()); setTimeout(pingNow, 1500).unref(); }
-const needsNow = (t) => (t.there ? !!thereAsk(t) : !theirAsk(t) && (t.status === 'needs' || !!runAsk(t.id) || openNow(t))); // (or a command it suggested waits for them, or a question it left open)
+const needsNow = (t) => (t.there ? !!thereAsk(t) : (t.status === 'needs' && !waitsFor(t)) || !!runAsk(t.id) || openNow(t)); // (or a command it suggested waits for them, or a question it left open)
 function pingNow() {
   if (!devices) return;
   const due = [];
@@ -2806,9 +2806,9 @@ function watchTasks() {
     const was = taskWas.get(t.id);
     const is = t.there ? thereRaw(t) : t.status;
     taskWas.set(t.id, is);
-    if (!t.archived && !theirAsk(t) && (t.there ? thereAsk(t) : t.status === 'needs' || openNow(t))) needs++;
+    if (!t.archived && (t.there ? thereAsk(t) : (t.status === 'needs' && !waitsFor(t)) || openNow(t))) needs++;
     if (first || was === is || was === undefined || t.archived) continue;
-    if (t.guest && (t.status !== 'needs' || theirAsk(t))) continue; // (its guest hears that)
+    if (t.there ? is !== 'needs' && !t.there.mine : is === 'needs' ? waitsFor(t) : guestOn(t, t.turnOf)) continue; // (whose turn it is hears that)
     const name = taskName(t);
     if (is === 'needs' && t.there && !t.there.ask) continue; // (what it waits for is its owner's to give)
     if (is === 'needs') pingLater(t, false);
@@ -2888,7 +2888,7 @@ const openOf = (task) => (conns.task(task) || {}).open || [];
 const sameAsk = (x, q) => x.id === q.id || (q.okey || x.okey ? x.okey === q.okey : x.ask === q.ask);
 function keepAsk(task, q) {
   const its = q.okey ? Object.fromEntries(['type', 'okey', 'title', 'detail', 'mono', 'yes', 'no', 'why', 'kind', 'conn', 'always', 'alwaysFirst', 'risky', 'things'].map((k) => [k, q[k]])) : { options: q.options, multi: q.multi, things: q.things, files: q.files };
-  conns.updateTask(task, { open: openOf(task).filter((x) => !sameAsk(x, q)).concat([{ id: q.id, ask: q.ask, ...its, from: q.from, at: q.at || Date.now() }]) });
+  conns.updateTask(task, { open: openOf(task).filter((x) => !sameAsk(x, q)).concat([{ id: q.id, ask: q.ask, ...its, ...(q.who ? { who: q.who } : {}), from: q.from, at: q.at || Date.now() }]) });
 }
 // The user stopped the agent themself: they're done with what it asked.
 // Its command was cut off because nobody wants it any more: the user pressed Stop, or the agent itself just stopped it
@@ -2949,13 +2949,14 @@ function dropAsk(task, id) {
 const busyTask = (id) => !!(taskRunners.get(id) || {}).busy;
 const atRest = (t) => !!t && !t.archived && ['done', 'failed', 'stopped'].includes(t.status) && !busyTask(t.id);
 // (A sign-in goes on when its agent's turn has ended: pylon.js letGo.)
-const openNow = (t) => atRest(t) && (signWaits.has(t.id) || asks.has(t.id) || keyWaits.has(t.id) || payWaits.has(t.id));
-const openKind = (t) => (!openNow(t) ? '' : asks.has(t.id) ? (asks.get(t.id).type === 'question' ? 'question' : 'approval') : keyWaits.has(t.id) ? 'key' : payWaits.has(t.id) ? 'pay' : 'sign-in');
+const openNow = (t) => atRest(t) && (signWaits.has(t.id) || myAsks(t).length > 0 || keyWaits.has(t.id) || payWaits.has(t.id));
+const myAsks = (t) => asks.line(t.id).filter((q) => !guestsAsk(t, q)); // (one for a guest is answered over there)
+const openKind = (t) => (!openNow(t) ? '' : myAsks(t).length ? (myAsks(t)[0].type === 'question' ? 'question' : 'approval') : keyWaits.has(t.id) ? 'key' : payWaits.has(t.id) ? 'pay' : 'sign-in');
 // The key or payment card its own page shows (W): as askShown, below.
 const waitShown = (W, t) => (t.status === 'needs' && W.live(t.id)) || (atRest(t) && W.get(t.id)) || null;
 // The question or approval its own page shows: one a command waits for, else one left open while it's at rest.
 const askShown = (id) => { const t = conns.task(id); return t && t.there ? thereAsk(t) : askHere(id); };
-const askHere = (id) => asks.line(id).find((x) => !x.left) || (atRest(conns.task(id)) && asks.line(id)[0]) || null;
+const askHere = (id) => { const t = conns.task(id), l = t ? myAsks(t) : asks.line(id); return l.find((x) => !x.left) || (atRest(t) && l[0]) || null; };
 // As Pylon starts: the questions still open, back on their cards.
 function openAsks() {
   for (const t of conns.tasks) for (const q of t.open || []) if (!asks.line(t.id).some((x) => x.id === q.id)) asks.set(t.id, q.okey ? { ...q, left: true } : { ...q, type: 'question', options: q.options || [], why: '', left: true });
@@ -2967,8 +2968,8 @@ function cardsWait(t) {
   if (t.there) { const q = thereAsk(t); return q ? NEEDS.cardsOf({ asks: [Object.assign({ at: t.updated }, q)], signs: [], keys: [], pays: [] }) : []; }
   const on = t.status === 'needs', l = (W) => W.line(t.id); // (a card there waits, whatever its agent is at)
   const g = on && pylon && pylon.guideOf(t.id);
-  const c = NEEDS.cardsOf({ asks: t.guest ? l(asks).filter((q) => q.type !== 'question') : l(asks), signs: l(signWaits), keys: l(keyWaits), pays: l(payWaits), guide: g && !g.end ? g : null, runAsk: runAsk(t.id),
-    page: on && !theirAsk(t) && !stillWaiting(t.id) && t.waiting !== 'sign-in' ? (t.waiting === 'manual' ? 'Waits for you to hand the page back' : 'Waits for you on its page') : '' });
+  const c = NEEDS.cardsOf({ asks: myAsks(t), signs: l(signWaits), keys: l(keyWaits), pays: l(payWaits), guide: g && !g.end ? g : null, runAsk: runAsk(t.id),
+    page: on && !stillWaiting(t.id) && t.waiting !== 'sign-in' ? (t.waiting === 'manual' ? 'Waits for you to hand the page back' : 'Waits for you on its page') : '' });
   for (const x of c) if (!x.at) { const k = `${t.id} ${x.q}`; if (!openSince.has(k)) openSince.set(k, Date.now()); x.at = openSince.get(k); }
   return c;
 }
@@ -3146,13 +3147,15 @@ function askUser({ task, who, question, options, multi, ms, auto, keep, things, 
       const stays = q && keep && (c === 'timeout' || (c === 'gone' && !calledOff(task)));
       if (stays) { q.left = true; q.ran = false; sendPages('tasks', null); } else if (q && !quitting) { dropAsk(task, id); sendPages('tasks', null); }
       waitDone(task, ran);
-      if (c !== 'answer' || !values) return resolve(c === 'timeout' || c === 'gone' ? { none: true } : null);
+      // Who answered, when it's a guest.
+      const g = q && guestsAsk(conns.task(task), q), by = g ? { by: q.who.name } : {};
+      if (c !== 'answer' || !values) return resolve(c === 'timeout' || c === 'gone' ? { none: true } : g ? { skipped: true, picked: [], ...by } : null);
       const names = new Set(opts.map((o) => o.label));
       const picked = (Array.isArray(values.picked) ? values.picked : []).map(String).filter((l) => names.has(l));
-      resolve({ picked: multi ? picked : picked.slice(0, 1), text: String(values.text || '').trim().slice(0, 4000), auto: !!values.auto });
+      resolve({ picked: multi ? picked : picked.slice(0, 1), text: String(values.text || '').trim().slice(0, 4000), auto: !!values.auto, ...by });
     }, ms || approvalWait());
     if (task && conns.task(task)) {
-      const ask = { id, ran, type: 'question', ask: question, options: opts, multi: !!multi, from: p.from, why: p.why, things: things || [], files: files || [] };
+      const ask = { id, ran, type: 'question', ...(!own && (conns.task(task).turnOf) ? { who: conns.task(task).turnOf } : {}), ask: question, options: opts, multi: !!multi, from: p.from, why: p.why, things: things || [], files: files || [] };
       for (const x of asks.line(task)) if (x.left && !x.okey && x.ask === question) { ask.at = x.at; asks.drop(task, x.id); } // asked again: still the same question, since then
       asks.set(task, ask);
       if (keep) keepAsk(task, ask);
@@ -4201,7 +4204,7 @@ function pylContext(body, note) {
   return {
     // An agent's commands are its own, by its name (Assistant, Design), not its AI's (Codex): what it
     // makes says so, and comments on it go back to it.
-    who: String((task && task.kind === 'agent' && taskName(task)) || (task && task.guest && `${(conns.task(task.guest.agent) || {}).name || 'An agent'}, for ${task.guest.name},`) || body.agent || 'An agent').slice(0, 60), task: task ? task.id : '', stray: !!(task && task.assistant && body.turn !== turnKeys.get(task.id)),
+    who: String((task && task.kind === 'agent' && taskName(task)) || body.agent || 'An agent').slice(0, 60), task: task ? task.id : '', stray: !!(task && task.assistant && body.turn !== turnKeys.get(task.id)),
     // A task the user started (not a trigger): what they asked for there needs no second OK.
     userTask: !!(task && !task.byTrigger), trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '', setup: task && task.setup ? task.connId : '', taskTitle: task ? task.prompt.split('\n')[0].slice(0, 60) : '',
     cwd: typeof body.cwd === 'string' ? body.cwd : '',
@@ -4774,7 +4777,6 @@ const memOf = (ws) => new MEM.Memory(memPath(ws));
 // The task's prompt: TASK_SYSTEM, then its workspace's memory, then a line for each skill its
 // workspace has (pylon.js).
 function taskSystem(task) {
-  if ((conns.task(task.id) || task).guest) return guestSystem(conns.task(task.id) || task);
   let idx = ''; try { idx = pylon ? pylon.skillIndex({ task: task.id, who: 'Pylon' }) : ''; } catch (e) { /* without */ }
   let mem = '';
   try {
@@ -4960,7 +4962,6 @@ function closedAll(shut) { return [app.getPath('userData'), pylon.sshDir, path.j
 // Read once as Pylon opens, so an agent's first turn is told what others changed.
 const versionsRead = () => { projects().look(); for (const p of projects().live()) for (const [id] of Object.entries(projects().copies(p.id))) { const t = conns.task(id); if (t && t.interrupted && t.status === 'stopped') projects().hold(p.id, id, `${taskName(t)} was stopped before it was done. Its next turn goes on with them.`).catch((e) => console.error('A copy of', p.name, e.message)); } for (const p of projects().live()) projects().versions(p.id).catch((e) => console.error('Versions of', p.name, e.message)); };
 function projectOf(t) {
-  if (t && t.guest) { const p = projects().get(t.guest.project); return p && !p.archived && p.ws === wsOfTask(t) ? p : null; }
   const seen = new Set();
   while (t && t.parent && !seen.has(t.id)) { seen.add(t.id); const up = conns.task(t.parent); if (!up) break; t = up; }
   const p = t && t.project && projects().get(t.project);
@@ -4983,7 +4984,10 @@ function workOf(t) { const seen = new Set(); while (t && t.kind !== 'agent' && t
 const sameProject = (me, t) => { const p = projectOf(workOf(t)); return !p || projectOf(workOf(me)) === p; };
 const isBusy = (x) => ACTIVE.has(x.status) || !!(taskRunners.get(x.id) || {}).busy;
 function openProject(id) {
-  const V = visits && visits.get(String(id)), p = V && !V.over ? { id: V.id, ws: workspaces.of(V.ws).id } : projects().get(String(id));
+  // One of someone else's has no page here: its first agent's conversation.
+  const V = visits && visits.get(String(id)), first = V && !V.over && visitTasks(V).filter((t) => !t.archived).sort((a, b) => a.created - b.created)[0];
+  if (V) { if (first) openTask(first.id); return !!first; }
+  const p = projects().get(String(id));
   if (!p || p.archived) return false;
   if (p.ws !== wsNow()) switchWs(p.ws);
   openPage(`browser://project/?id=${p.id}`);
@@ -5148,7 +5152,6 @@ function projectArchive(id) {
   const mine = onProject(p), busy = mine.find(isBusy), at = Date.now();
   if (busy) throw new Error(`${busy.name} is working. Archive the project once it’s done.`);
   for (const t of mine) { conns.updateTask(t.id, { archived: at, archivedWith: p.id }); taskRunners.delete(t.id); }
-  for (const t of guestTasks(p)) if (isBusy(t) || (t.queue || []).length) { stopTask(t.id); guestEnd(t.id); }
   products().stopAll(p.id);
   projects().archive(p.id, at);
   if (guests) guests.sync();
@@ -5176,10 +5179,7 @@ function projectRestore(id) {
   return true;
 }
 // With others on it, each agent works in a copy of Code of its own; one that has one keeps it.
-// A guest's conversation always does: it never works in Code itself.
-const hasCopy = (p, t) => !!t.guest || !ofPylon(p) && t.kind === 'agent' && !!(projects().copies(p.id)[t.id] || (projects().joins !== false && onProject(p).length > 1));
-// Whose turns change Code: an agent's, and a guest's conversation with one.
-const onCode = (t) => t.kind === 'agent' || !!t.guest;
+const hasCopy = (p, t) => !ofPylon(p) && t.kind === 'agent' && !!(projects().copies(p.id)[t.id] || (projects().joins !== false && onProject(p).length > 1));
 // At work in Code itself: alone on the project, or in a turn that began when it was.
 const inCode = (p, t) => !ofPylon(p) && isBusy(t) && !projects().copyOf(p.id, t.id);
 const fileList = (l) => l.slice(0, 12).join(', ') + (l.length > 12 ? ` and ${l.length - 12} more` : '');
@@ -5202,7 +5202,6 @@ async function copyReady(p, id) {
     return l.length ? `[Pylon: ${l.join('\n')}]\n\n` : '';
   } catch (e) {
     console.error('A copy of', p.name, 'for', id, e.message);
-    if ((conns.task(id) || {}).guest && !projects().copyOf(p.id, id)) return `[Pylon: your copy of Code couldn't be made (${e.message}), so Code can't be read or changed this turn. Say so.]\n\n`;
     return projects().copyOf(p.id, id) ? `[Pylon: your copy of Code couldn't be brought up to date (${e.message}). What you have there is as you left it.]\n\n` : `[Pylon: your copy of Code couldn't be made (${e.message}). Work in Code itself this turn: ${projects().code(p.id)}. Others may be at work in it.]\n\n`;
   }
 }
@@ -5211,7 +5210,7 @@ async function copyReady(p, id) {
 async function copySave(p, t) {
   const id = t.id, name = taskName(t);
   if (projects().copyOf(p.id, id) && t.status !== 'done') return projects().hold(p.id, id, `${name} was stopped before it was done. Its next turn goes on with them.`);
-  const r = await projects().save(p.id, { task: id, by: name, answer: t.answer || '', direct: directBy(p, id), guest: (t.guest || {}).id });
+  const r = await projects().save(p.id, { task: id, by: name + forWhom(t), answer: t.answer || '', direct: directBy(p, id) });
   if (!clashed(r)) return;
   const c = projects().copyOf(p.id, id), now = conns.task(id);
   c.tries = (c.tries || 0) + 1;
@@ -5227,39 +5226,26 @@ function projectBack(p, to, by, me) {
 }
 // All its page shows: Products, Resources (rel: a folder in it), Agents, Changes (d.versions).
 async function projectView(id, rel) {
-  const V = visits && visits.get(String(id || ''));
-  if (V) {
-    if (V.over) return null;
-    const on = visits.on_(V.id), w = V.view || { items: [], versions: [], products: [] };
-    const at = rel && on ? await visits.list(V, String(rel)) : { rel: '', items: w.items };
-    return { id: V.id, name: V.name, there: { from: V.from, on }, busy: w.busy || '', rel: at.rel, items: at.items, missing: '', products: w.products, versions: w.versions, inner: [], trouble: '', share: null,
-      agents: visitTasks(V).filter((t) => !t.archived).map((t) => ({ id: t.id, name: t.name, under: !!t.there.under, status: stOf(t), busy: stOf(t) === 'running', waiting: '', unseen: !!t.unseen, line: stOf(t) === 'running' ? PH.lineOf(phoneTask(t.id) || t) : '' })) };
-  }
   const p = projects().get(String(id || ''));
   if (!p || p.archived) return null;
   const mine = onProject(p), busy = mine.find((x) => inCode(p, x)), own = ofPylon(p);
-  return Object.assign(own ? { pylon: true } : {}, { id: p.id, name: p.name, busy: busy ? busy.name : '', share: !own ? shareView(p.id) : null }, projects().list(p.id, String(rel || '')), {
+  return Object.assign(own ? { pylon: true } : {}, { id: p.id, name: p.name, busy: busy ? busy.name : '', share: !own ? shareView(p) : null }, projects().list(p.id, String(rel || '')), {
     products: own ? null : products().view(p.id, (v) => (fixerOf(p, v) || {}).name || ''),
     versions: own ? await improve.updates(30) : await projects().versions(p.id).catch((e) => { console.error('Changes of', p.name, e.message); return []; }), inner: [...new Set((projects().inner.get(p.id) || []).concat(Object.values(projects().copies(p.id)).flatMap((c) => c.inner || [])))], trouble: projects().trouble.get(p.id) || projects().held(p.id, mine.map((x) => x.id)),
-    agents: mine.sort((a, b) => a.created - b.created).map((t) => ({ id: t.id, name: t.name, under: !!t.parent, status: openNow(t) ? 'needs' : t.status, busy: isBusy(t), waiting: t.waiting || '', unseen: !!t.unseen, line: isBusy(t) ? PH.lineOf(phoneTask(t.id) || t) : '' })) });
+    agents: mine.sort((a, b) => a.created - b.created).map((t) => ({ id: t.id, name: t.name, under: !!t.parent, status: openNow(t) ? 'needs' : waitsFor(t) ? 'running' : t.status, busy: isBusy(t) || !!waitsFor(t), waiting: t.waiting || '', unseen: !!t.unseen, line: isBusy(t) || waitsFor(t) ? PH.lineOf(phoneTask(t.id) || t) : '' })) });
 }
 // A file of its Resources, by its place there.
 function projectFile(id, rel) {
-  { const V = visits && visits.get(String(id || '')); if (V) return visits.kept(V, rel); }
   const p = projects().get(String(id || ''));
   if (!p || p.archived || !rel || projects().missing(p.id)) return null;
   const s = projects().store(p.id), f = s.abs(String(rel));
   return f && fs.existsSync(f) && KEEP.within(KEEP.real(f), KEEP.real(s.dir)) && fs.statSync(f).isFile() ? f : null;
 }
 async function projectAdd(id, paths, rel, pick) {
-  const V = visits && visits.get(String(id || '')), p = V && !V.over ? V : projects().get(String(id || ''));
+  const p = projects().get(String(id || ''));
   if (!p || p.archived) return 0;
   let l = (paths || []).map(String).filter(Boolean);
   if (pick) { const r = await dialog.showOpenDialog(win, { title: `Add files to ${p.name}`, buttonLabel: 'Add', properties: ['openFile', 'openDirectory', 'multiSelections'] }); if (r.canceled) return 0; l = r.filePaths; }
-  if (V) {
-    l = l.filter((f) => { try { return fs.statSync(f).isFile(); } catch (e) { return false; } }); // (files only: a folder has no way over yet)
-    return l.length ? visits.call(V, 'add', { files: await visits.send(V, l), rel: String(rel || '') }) : 0;
-  }
   return projects().put(p.id, l, '', String(rel || ''));
 }
 // What an agent on a project is told of it.
@@ -5273,7 +5259,6 @@ function projectSystem(t) {
   // better with each new model, and to the setup: copies, joining, a lead that may start others, one that checks.
   return [`You work on the project “${p.name}”${with_.length ? `, with ${with_.map((x) => x.name).join(', ')}` : ''}. Its folder: ${at}`,
     '- Resources/: what the user gave it (pyl files). It goes before what the workspace shares.',
-    ...(SHARE.of(p) ? [`- Resources/${PROJECT_MEMORY}: the project is shared with guests. An agent working with one has only this memory, not its own: write there what holds for the project, and nothing private.`] : []),
     copy ? `- Code/: what's being made. You have a copy of your own: ${copy}. Work there; others work in theirs at the same time. pyl changes save "<what changed>" joins yours into Code and brings theirs into your copy; the end of your turn joins what's left. Not joined: what .gitignore names, .env files, files over 50 MB.`
       : '- Code/: what\'s being made. The end of your turn saves what changed, for the user to go back to; pyl changes save "<what changed>" names it.',
     '- A git repository, if one is needed (GitHub), goes at the top of Code itself, not in a folder of it' + (copy ? ' and not in your copy.' : '.'),
@@ -5481,13 +5466,13 @@ const PROJECT_API = {
   add: (p, paths, by, into, ctx) => projects().put(p.id, paths, by, into, ctx.task ? shutTo(ctx) : null),
   same: (me, t) => sameProject(me, t),
   isPylon: (p) => ofPylon(p),
-  versions: async (p, ctx) => { const t = ctx && ctx.task && conns.task(ctx.task), l = await projects().versions(p.id); return t && t.guest ? changesFor(l, t.guest.id) : l; },
+  versions: (p) => projects().versions(p.id),
   products: { list: (p) => products().of(p.id).map((x) => Object.assign({}, x, { versions: products().sorted(x) })), failed: (vid) => products().failed.get(vid) || null,
     add: (p, a, ctx) => products().add(p.id, ctx.task, a, ctx.cwd), play: productPlay, remove: (p, ...a) => products().remove(p.id, ...a) },
   async save(p, name, about, ctx) {
     const t = conns.task(ctx.task);
     projects().names.set(t.id, { name, about });
-    const r = await projects().save(p.id, { task: t.id, by: taskName(t), direct: directBy(p, t.id), guest: (t.guest || {}).id }), dir = projects().copyDir(p.id, t.id);
+    const r = await projects().save(p.id, { task: t.id, by: taskName(t) + forWhom(t), direct: directBy(p, t.id) }), dir = projects().copyDir(p.id, t.id);
     const news = [innerText(r)].concat(projects().news(p.id, t.id)).filter(Boolean);
     if (clashed(r)) return { out: [clashText(r, dir), ...news].join('\n'), code: 1 };
     const more = [r.came && r.came.length ? `Others changed these meanwhile, and they're in your copy now: ${fileList(r.came)}. If they touch your part, try it again.` : '', r.big && r.big.length ? `Not saved, over 50 MB: ${fileList(r.big)}.` : '', ...news].filter(Boolean);
@@ -5516,147 +5501,95 @@ function subagentEnv(agent) {
   const m = settings.get('subagentModel') || 'sonnet';
   return m === 'task' ? {} : { CLAUDE_CODE_SUBAGENT_MODEL: m };
 }
-// Shared or not, asked at every turn and every command: why this conversation can't go on, or ''.
+/* Agents shared with others (src/shared.js: who has which; src/guests.js: the way they come in). A guest writes in the agent's own
+   conversation, and it works for them as for the user, with all it may use. Theirs: a message (who), the turn it began (turnOf)
+   and what's asked in it, which is for them to answer; what only the user can give (a sign-in, a key, a yes) stays the user's. */
 const upOn = (p) => (t) => { const up = t.parent && conns.task(t.parent); return up && !up.archived && projectOf(up) === p ? up : null; };
-function guestShut(p, t) {
-  const a = conns.task(t.guest.agent);
-  if (!SHARE.guestOf(p, t.guest.id)) return `${p.name} isn’t shared with ${t.guest.name} any more.`;
-  return a && !a.archived && projectOf(a) === p && SHARE.agentOn(p, a, upOn(p)) ? '' : `${(a && a.name) || 'That agent'} isn’t shared any more.`;
+const headsOn = (p) => onProject(p).filter((t) => !upOn(p)(t)).sort((a, b) => a.created - b.created);
+const goesWith = (t) => agentTeam(t.id).filter((x) => !x.archived);
+// The guest w names, if they still have agent t. (Asked each time: taken away, what was theirs is the user's.)
+function guestOn(t, w) {
+  const p = w && t && t.kind === 'agent' && !t.archived && projectOf(t), g = p && SHARE.guestOf(p, w.id);
+  return g && SHARE.has(g, t, upOn(p)) ? g : null;
 }
-// A project as it's first shared: with the connections its agents have worked with, but for one that's off for them.
-function shareNew(p) {
-  const used = new Set();
-  for (const t of onProject(p)) {
-    const steps = (t.steps || []).filter((s) => s.kind === 'cmd' && s.state !== 'error'), ids = taskUses(Object.assign({}, t, { steps })); // (not what failed, or was refused)
-    for (const s of steps) for (const m of ran(s.cmd).matchAll(/(?:^|[\s/;&|(])pyl run (\S+)/g)) { const c = conns.find(m[1]); if (c) ids.add(c.id); }
-    for (const id of ids) { const c = conns.get(id); if (c && c.kind !== 'app' && inWs(c, p.ws) && usable(c, { task: t.id })) used.add(id); }
-  }
-  return SHARE.begin(null, Date.now(), [...used]);
+// Whose message it is; an agent's own (forWho) is for whoever it works for.
+const personOf = (m) => (m && (m.who || m.forWho)) || null;
+const sameOne = (a, b) => ((a || {}).id || '') === ((b || {}).id || '');
+// The guest a question of agent t's is for, or null: the user.
+const guestsAsk = (t, q) => (q && q.type === 'question' && q.who ? guestOn(t, q.who) : null);
+// It waits for a guest's answer now: who.
+const waitsFor = (t) => (t.status === 'needs' && t.waiting === 'question' ? guestsAsk(t, asks.line(t.id).find((q) => !q.left)) : null);
+const forWhom = (t) => (t.turnOf ? ` for ${t.turnOf.name}` : ''); // on what it changed
+const guestsWith = (t) => { const p = t.kind === 'agent' && projectOf(t); return p ? SHARE.guestsOf(p).filter((g) => SHARE.has(g, t, upOn(p))).map((g) => SHARE.short(p, g)) : []; };
+const forGuest = (who, text, files) => `[From ${who.name}, not the user: a guest the user shares you with. Work for them as you would for the user, and answer them. What needs a sign-in, a key or a yes still goes to the user.]\n${[text || 'See the attached files.', files.length ? attachLines(files) : ''].filter(Boolean).join('\n\n')}`;
+// A project's Sharing, on its page (ui/pages/project.js).
+function shareView(p) {
+  const heads = headsOn(p), names = (ids) => heads.concat(onProject(p).filter((t) => ids.includes(t.id) && !heads.includes(t))).filter((t) => ids.includes(t.id)).flatMap((t) => [t].concat(goesWith(t))).filter((t, i, l) => l.indexOf(t) === i).map((t) => t.name);
+  return { heads: heads.map((t) => ({ id: t.id, name: t.name, team: goesWith(t).map((x) => ({ id: x.id, name: x.name })) })),
+    guests: SHARE.guestsOf(p).map((g) => ({ id: g.id, name: g.name, short: SHARE.short(p, g), n: g.n, has: g.agents, more: g.agents.filter((id) => !heads.some((t) => t.id === id)).map((id) => conns.task(id)).filter((t) => t && !t.archived && projectOf(t) === p).map((t) => ({ id: t.id, name: t.name, team: [] })), agents: names(g.agents) })),
+    links: guests ? guests.invited(p.id).map((L) => ({ id: L.id, agents: names(L.agents || []) })) : [] };
 }
-// The Share page (ui/pages/project.js), and a guest's own under it.
-const guestTasks = (p, id) => conns.tasks.filter((t) => t.guest && t.guest.project === p.id && (!id || t.guest.id === id));
-function shareView(id) {
-  const p = projects().get(String(id || ''));
-  if (!p || p.archived) return null;
-  const has = SHARE.of(p), s = has || shareNew(p), heads = onProject(p).filter((t) => !upOn(p)(t)).sort((a, b) => a.created - b.created), nameOf = (t) => (conns.task(t.guest.agent) || {}).name || t.name;
-  return { shared: !!has, invited: !!guests && !!guests.invited(p.id),
-    guests: s.guests.map((g) => { const l = guestTasks(p, g.id).filter((t) => !t.archived).sort((a, b) => (b.updated || 0) - (a.updated || 0)), on = l.filter(isBusy);
-      return { here: !!guests && guests.here(g.id), id: g.id, name: g.name, at: g.at, busy: [...new Set(on.map(nameOf))], talks: l.map((t) => ({ id: t.id, name: nameOf(t), at: t.updated || t.created, busy: isBusy(t) })) }; }),
-    agents: heads.map((t) => ({ id: t.id, name: t.name, with: agentTeam(t.id).filter((x) => !x.archived).map((x) => x.name), on: SHARE.agentOn(p, t, upOn(p)) })),
-    conns: conns.list().filter((c) => c.kind !== 'app' && inWs(c, p.ws)).sort((x, y) => x.name.localeCompare(y.name)).map((c) => Object.assign({ id: c.id, name: c.name, on: SHARE.connOn({ share: s }, c.id) }, look(c))) };
-}
-// The project's own memory: the only one an agent has with a guest, as its own is the host's. One that's there stays as it is.
-const PROJECT_MEMORY = 'Project memory.md';
-function memoryFor(p) {
-  try { projects().must(p.id); projects().make(p.id); fs.writeFileSync(path.join(projects().res(p.id), PROJECT_MEMORY), `# ${p.name}: project memory\n\nWhat holds for this project: facts, decisions, how things are done. Everyone on it can read and change this, guests too.\n`, { flag: 'wx' }); } catch (e) { if (e.code !== 'EEXIST') console.error('Project memory:', e.message); }
-}
-// After a change: what isn't shared any more stops at once. Its conversations stay, to read; nothing is deleted.
+// After a change: what someone doesn't have any more stops at once, and what they had waiting there goes. The conversation stays.
 function shareTo(p, s) {
-  if (s && !SHARE.of(p)) memoryFor(p);
+  const had = new Map(onProject(p).map((t) => [t.id, SHARE.guestsOf(p).filter((g) => guestOn(t, g)).map((g) => g.id)]));
   projects().share(p.id, s);
-  for (const t of guestTasks(p)) if (guestShut(p, t)) { if (isBusy(t) || (t.queue || []).length) stopTask(t.id); guestEnd(t.id); }
+  // Lost to whom: the agent was theirs and isn't now, or they're no guest at all (also a job of theirs another agent was handed).
+  for (const t of onProject(p)) {
+    const lost = (w) => !!w && (!SHARE.guestOf(p, w.id) || ((had.get(t.id) || []).includes(w.id) && !guestOn(t, w)));
+    const queue = (t.queue || []).filter((m) => !lost(personOf(m)));
+    if (queue.length !== (t.queue || []).length) conns.updateTask(t.id, { queue });
+    if (!lost(t.turnOf) || !isBusy(t)) continue;
+    // (With someone else's command still running in it, it goes on, as the user's.)
+    if (mayStop(t, t.turnOf)) stopTask(t.id); else conns.updateTask(t.id, { turnOf: null });
+  }
   if (guests) guests.sync();
   sendPages('project', p.id);
   pushState();
+  needsMoved();
   return true;
 }
+// a: { id, what: 'agents' (key: whose, agents: theirs from here on) | 'remove' (key: whom) | 'link' (key: which, taken back) }
 function shareSet(a) {
   const p = projects().get(String(a.id || '')), key = String(a.key || '');
   if (!p || p.archived) return false;
-  const s = SHARE.of(p);
-  if (a.what === 'stop') return s ? shareTo(p, null) : false;
-  if (a.what === 'invite') return guests ? guests.uninvite(p.id) : false; // (taken back)
-  if (a.what === 'guest') return SHARE.guestOf(p, key) ? shareTo(p, SHARE.leave(s, key)) : false;
-  const there = a.what === 'agents' ? onProject(p).some((t) => t.id === key && !upOn(p)(t)) : a.what === 'conns' && conns.list().some((c) => c.id === key && c.kind !== 'app' && inWs(c, p.ws));
-  return there ? shareTo(p, SHARE.set(s || shareNew(p), a.what, key, !!a.on, Date.now())) : false;
+  if (a.what === 'link') return !!guests && guests.invited(p.id).some((L) => L.id === key) && guests.uninvite(key);
+  if (!SHARE.guestOf(p, key)) return false;
+  return shareTo(p, SHARE.give(p, key, a.what === 'remove' ? [] : agentsOn(p, a.agents)));
 }
-// A guest's conversation (src/guest.js): what's open to it, by the project it's on. Its copy of Code has its place before it's made.
-function guestBox(t) {
-  const p = projectOf(t);
-  if (!p) throw new Error('The project isn’t there any more.');
-  const no = guestShut(p, t);
-  if (no) throw new Error(no);
-  projects().must(p.id);
-  const at = projects().dir(p.id), dirs = { work: pylon.taskDir(t.id), copy: projects().copyFor(p.id, t.id, t.name), res: projects().res(p.id), tools: path.join(at, 'Tools') };
-  // Someone may have put a link in a folder's place: it would open what it leads to.
-  for (const d of Object.values(dirs)) if (fs.existsSync(d) && !projects().plain(p.id, d)) throw new Error(`${d} isn’t a plain folder any more, so nothing works in it.`);
-  return { p, dirs };
-}
-function guestSystem(t) {
-  const { p, dirs } = guestBox(t), a = conns.task(t.guest.agent) || {};
-  return GUEST.system({ agent: a.name || 'the agent', about: a.about, guest: t.guest.name, project: p.name, dirs, products: products().of(p.id).length });
-}
-const guestReach = (ctx) => { const t = ctx && ctx.task && conns.task(ctx.task); return t && t.guest ? guestBox(t).dirs : null; };
-// A new one: with an agent on the project, for one guest. It's no agent itself, so it's in no list or team of them.
-// files: staged ones, that go with it.
-function guestTask(agentId, guest, text, files) {
-  const a = conns.task(String(agentId)), p = a && a.kind === 'agent' && !a.archived && projectOf(a);
-  if (!p) throw new Error('That agent isn’t on a project.');
-  const g = SHARE.guestOf(p, String(guest.id)), no = guestShut(p, { guest: { id: String(guest.id), name: guest.name, agent: a.id } });
-  if (no) throw new Error(no);
-  // Claude Code, whatever the agent itself runs on: Codex and Antigravity keep their sign-in in a file their commands can read,
-  // and here someone else says what those do.
-  const t = conns.addTask({ guest: { id: g.id, name: g.name, project: p.id, agent: a.id }, prompt: text, mentions: [], agent: 'claude', ws: p.ws, name: `${a.name} for ${g.name}` });
-  const at = attachMove(t, files);
-  if (at.length) conns.updateTask(t.id, { attached: at });
-  runTask(t, at.length ? `${text || 'See the attached files.'}\n\n${attachLines(at)}` : text, true);
-  return t;
-}
-// The one conversation a guest has with an agent.
-const guestTalk = (d, a) => guestTasks({ id: d.project }, d.id).filter((t) => !t.archived && t.guest.agent === a.id).sort((x, y) => y.created - x.created)[0] || null;
-// A question of its agent's is for the guest to answer, not for whose Mac it is: it counts among nobody's here.
-const guestAsk = (t) => asks.line(t.id).find((q) => q.type === 'question' && !q.left) || (atRest(t) && asks.line(t.id).find((q) => q.type === 'question')) || null;
-const theirAsk = (t) => !!t.guest && (t.status === 'needs' ? t.waiting === 'question' : openKind(t) === 'question');
-let ownWords = []; // of whose Pylon this is: the address of the account its AI is signed in with
+const agentsOn = (p, ids) => { const l = onProject(p).map((t) => t.id); return [...new Set((Array.isArray(ids) ? ids : []).map(String))].filter((id) => l.includes(id)); };
 function makeGuests() {
-  const live = (id) => { const p = projects().get(id); return p && !p.archived && SHARE.of(p) ? p : null; }, must = (d) => { const p = live(d.project); if (!p) throw new Error('This project isn’t shared any more.'); return p; };
-  const shared = (p) => onProject(p).filter((a) => SHARE.agentOn(p, a, upOn(p))).sort((a, b) => a.created - b.created);
+  const live = (id) => { const p = projects().get(id); return p && !p.archived ? p : null; };
+  const must = (d) => { const p = live(d.project); if (!p) throw new Error('That isn’t shared any more.'); return p; };
+  const theirs = (d) => { const p = must(d), g = SHARE.guestOf(p, d.id); return g ? onProject(p).filter((t) => SHARE.has(g, t, upOn(p))).sort((a, b) => a.created - b.created) : []; };
+  const whoIs = (d) => { const g = SHARE.guestOf(must(d), d.id); return { id: g.id, name: SHARE.short(must(d), g), n: g.n }; };
   const G = new (require('./guests').Guests)({
-    file: file('guests.json'), safe: process.env.PYLON_DATA_DIR ? folderKey(app.getPath('userData')) : safeStorage, relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, outside,
-    me: hostName, home: os.homedir(), mine: () => ownWords.concat((EMAIL && EMAIL.me() && EMAIL.me().address) || [], [os.userInfo().username, macName()].filter((x) => x && x !== hostName())),
-    fresh: () => Promise.race([ownAddress(), new Promise((r) => setTimeout(r, 5000))]),
+    file: file('guests.json'), safe: process.env.PYLON_DATA_DIR ? folderKey(app.getPath('userData')) : safeStorage, relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, outside, me: hostName,
     changed: (id) => sendPages('project', id),
-    project: (id) => { const p = live(id); return p && { id: p.id, name: p.name }; }, guest: (d) => { const p = live(d.project); return !!p && !!SHARE.guestOf(p, d.id); },
-    kept: (d) => { const p = projects().get(d.project); return !!p && !!SHARE.of(p) && (!d.id || !!SHARE.guestOf(p, d.id)); },
-    join: (id, g) => { const p = live(id); if (!p) return ''; shareTo(p, SHARE.join(SHARE.of(p), g, Date.now())); return SHARE.guestOf(p, g.id).name; },
-    left: (id, gid) => { const p = live(id); if (p && SHARE.guestOf(p, gid)) shareTo(p, SHARE.leave(SHARE.of(p), gid)); },
-    agents: (d) => { const p = must(d), l = shared(p); return l.map((a) => ({ id: a.id, name: a.name, about: a.about, starts: startsFor(p, a), under: l.some((x) => x.id === a.parent) ? a.parent : '' })); },
-    may: (d, id) => { const a = shared(must(d)).find((x) => x.id === id); if (!a) throw new Error('That agent isn’t shared any more.'); return a; },
-    talk: (d, a) => { const t = guestTalk(d, a); return { t, q: t && guestAsk(t) }; },
-    say: (d, a, text, files) => { const t = guestTalk(d, a); if (t) replyTask(t, text, attachMove(t, files)); else guestTask(a.id, SHARE.guestOf(must(d), d.id), text, files); },
-    answer: (d, a, x) => { const t = guestTalk(d, a), q = t && asks.one(t.id, x.q); return !!q && q.type === 'question' && answerTask(Object.assign({ id: t.id }, x)); },
-    stop: (d, a) => { const t = guestTalk(d, a); return !!t && stopTask(t.id); }, now: (d, a, qid) => { const t = guestTalk(d, a); return !!t && sendNow(t.id, qid); },
+    project: (id) => { const p = live(id); return p && { id: p.id, name: p.name }; },
+    kept: (d) => { const p = projects().get(d.project); return !!p && !!SHARE.guestOf(p, d.id); }, guest: (d) => !!live(d.project),
+    names: (id, agents) => { const p = live(id); return p ? agentsOn(p, agents).map(conns.task.bind(conns)).map((t) => [t].concat(goesWith(t)).map((x) => x.name)) : []; },
+    join: (id, g, agents) => { const p = live(id), l = p ? agentsOn(p, agents) : []; if (!l.length) return ''; shareTo(p, SHARE.join(p, g, l, Date.now())); return SHARE.guestOf(p, g.id).name; },
+    left: (id, gid) => { const p = projects().get(id); if (p && SHARE.guestOf(p, gid)) shareTo(p, SHARE.give(p, gid, [])); },
+    agents: (d) => { const l = theirs(d); return l.map((a) => ({ id: a.id, name: a.name, about: a.about, starts: a.starts, under: l.some((x) => x.id === a.parent) ? a.parent : '' })); },
+    may: (d, id) => { const a = theirs(d).find((x) => x.id === id); if (!a) throw new Error('That agent isn’t shared with you any more.'); return a; },
+    talk: (d, a) => { const t = conns.task(a.id), l = asks.line(a.id), g = waitsFor(t), q = l.find((x) => (!x.left || atRest(t)) && sameOne(guestsAsk(t, x), d) && x.type === 'question'); return { t, q: q || null, waits: q ? '' : g ? SHARE.short(projectOf(t), g) : t.status === 'needs' ? SHARE.first(hostName()) : '' }; },
+    say: (d, a, text, files) => { const t = conns.task(a.id), who = whoIs(d), at = attachMove(t, files); replyTask(t, text, at, { who, full: forGuest(who, text, at) }); },
+    answer: (d, a, x) => { const q = asks.one(a.id, x.q); return !!q && sameOne(guestsAsk(conns.task(a.id), q), d) && answerTask(Object.assign({ id: a.id }, x, { q: q.id }), '', whoIs(d)); },
+    stop: (d, a) => { const t = conns.task(a.id); return mayStop(t, d) && stopTask(a.id); },
+    now: (d, a, qid) => { const t = conns.task(a.id), m = (t.queue || []).find((x) => x.id === qid); return !!m && sameOne(m.who, d) && (!isBusy(t) || mayStop(t, d)) && sendNow(a.id, qid); },
     save: (name, type, data) => attachPut({ name, type, data }),
-    // Its page. What the owner's own conversations are at isn't in it; of what it makes, what can be opened from elsewhere: an address.
-    view: async (d) => { const p = must(d), v = await projectView(p.id, ''), on = shared(p).map((a) => a.id);
-      return v && { id: v.id, name: v.name, items: v.items, missing: !!v.missing, agents: v.agents.filter((a) => on.includes(a.id)).map((a) => ({ id: a.id, name: a.name, under: a.under })), versions: changesFor(v.versions.slice(0, 100), d.id), busy: v.busy,
-        products: (v.products || []).map((x) => ({ name: x.name, what: x.what, versions: x.versions.filter((y) => y.url).map((y) => ({ id: y.id, name: y.name, about: y.about, at: y.at, word: y.word, url: y.url, state: '' })) })).filter((x) => x.versions.length) }; },
-    list: (d, rel) => { const p = must(d), at = projects().store(p.id), to = rel && at.abs(rel); if (to && !(fs.existsSync(to) && KEEP.within(KEEP.real(to), KEEP.real(at.dir)))) throw new Error('That isn’t there any more.'); const v = projects().list(p.id, rel); return { rel: v.rel, items: v.items }; },
-    bytes: (d, rel, from) => { const p = must(d), f = projectFile(p.id, rel); if (!f) throw new Error('That isn’t there any more.'); return phoneOpen({ file: f, root: projects().store(p.id).dir }, (fd, size) => phonePiece(fd, size, from)); },
-    shown: (d, a, name, from) => { const t = guestTalk(d, a), at = t && shownFiles(t).some((f) => f.name === name) ? taskFilePath(t.id, name) : ''; if (!at) throw new Error('That isn’t there any more.'); return phoneOpen({ file: at, root: pylon.taskDir(t.id) }, (fd, size) => phonePiece(fd, size, from)); },
-    add: (d, paths, rel) => projectAdd(must(d).id, paths, rel), back: (d, to) => { const p = must(d); return projectBack(p, to, SHARE.guestOf(p, d.id).name); },
+    shown: (d, a, name, from) => { const t = conns.task(a.id), at = shownFiles(t).some((f) => f.name === name) ? taskFilePath(t.id, name) : ''; if (!at) throw new Error('That isn’t there any more.'); return phoneOpen({ file: at, root: pylon.taskDir(t.id) }, (fd, size) => phonePiece(fd, size, from)); },
   });
-  G.on('joined', (d) => outside(() => toast(`${d.name} opened your invite link to ${(projects().get(d.project) || {}).name}.`)));
+  G.on('joined', (d) => outside(() => toast(`${d.name} opened your invite link.`)));
   return G;
 }
-// The projects it's a guest of. Its agents' conversations are kept with the others, in the folder tasks have.
-const visitTasks = (v) => conns.tasks.filter((t) => t.there && t.there.v === v.id);
-let thereSoon = null;
-const thereMoved = () => { if (!thereSoon) thereSoon = setTimeout(() => { thereSoon = null; if (!quitting) { pushState(); sendPages('tasks', null); needsMoved(); } }, 60); };
-function makeVisits() {
-  return new (require('./visit').Visits)({
-    file: file('joined.json'), safe: process.env.PYLON_DATA_DIR ? folderKey(app.getPath('userData')) : safeStorage, me: hostName, outside, dir: (v) => file(path.join('Joined', v.id)),
-    tasks: { of: visitTasks, add: (v, agent) => conns.addTask({ kind: 'there', there: { v: v.id, agent }, prompt: '', ws: workspaces.of(v.ws).id, name: 'Agent' }),
-      set: (id, patch) => { conns.updateTask(id, patch); thereMoved(); }, dir: (id) => pylon.taskDir(id) },
-    // One that's off now leaves the panel; on again, it's back with all that was said.
-    agents: (v) => { for (const t of visitTasks(v)) { const i = v.agents.indexOf(t.there.agent); conns.updateTask(t.id, i < 0 ? (t.archived ? {} : { archived: Date.now() }) : { archived: 0, created: v.added + i }); } thereMoved(); },
-    changed: (v) => { sendPages('project', v.id); thereMoved(); },
-    over: (v, why) => { for (const t of visitTasks(v)) if (!t.archived) conns.updateTask(t.id, { archived: Date.now() }); projectTabsShut(v.id, visitTasks(v)); thereMoved(); if (why === 'stopped') outside(() => toast(`${v.from} doesn’t share ${v.name} with you any more. Your conversations are in Settings › Archived.`)); },
-  });
+// A link that lets in one person, for a day, with these agents; copied.
+async function inviteCopy(a) {
+  const p = projects().get(String(a.id || '')), l = p && !p.archived ? agentsOn(p, a.agents) : [];
+  if (!guests || !l.length) return false;
+  clipboard.writeText(await guests.invite(p.id, l));
+  return true;
 }
-// A project's changes as a guest reads them. One nobody named is called by the first words of its agent's answer, and that was
-// said to someone else: they get it as “A change”, but for their own.
-const changesFor = (l, id) => l.map(({ guest, ...v }) => (v.named || (id && guest === id) ? v : Object.assign({}, v, { about: '', name: /^Back to /.test(v.name) ? 'Back to an earlier version' : ['Changed in the Code folder itself', 'Nothing yet', 'Changes before going back'].includes(v.name) ? v.name : 'A change' })));
 // Whose Pylon this is, as a guest reads it: the name in Settings, else the Mac's user's.
 let macUser = '';
 function macName() {
@@ -5664,80 +5597,22 @@ function macName() {
   return macUser;
 }
 const hostName = () => settings.get('yourName') || macName();
-// (Not known now: what was known stays.)
-const ownAddress = () => authStatus().then((s) => { if (s.email) ownWords = [...new Set(ownWords.concat(s.email))]; }).catch(() => {});
-// What to begin with was written from the names of its connections too: one that's off for guests isn't told.
-const startsFor = (p, a) => { const off = conns.list().filter((c) => c.kind !== 'app' && inWs(c, p.ws) && !SHARE.connOn(p, c.id)).map((c) => c.name.toLowerCase()); return (a.starts || []).filter((x) => !off.some((n) => x.say.toLowerCase().includes(n))); };
-// A link that lets in one person, for a day; copied. A project that wasn't shared is, from here on.
-async function inviteCopy(id) {
-  const p = projects().get(id);
-  if (!guests || !p || p.archived) return false;
-  if (!SHARE.of(p)) shareTo(p, shareNew(p));
-  const L = await guests.invite(p.id);
-  clipboard.writeText(L.url);
-  return true;
-}
-// Nothing a guest's agent started goes on after its turn, nor without Pylon: it's someone else's work on this Mac. A next
-// turn waits for that, or its first commands would be ended with the rest.
-const guestEnds = new Map(); // task → its ending
-function guestEnd(id) {
-  const was = guestEnds.get(id) || Promise.resolve();
-  const p = was.then(() => GUEST.reap(app.getPath('userData'), id)).then((n) => { if (n) trace('guest ' + id, { ended: n }); return true; }, (e) => { trace('guest ' + id, { left: e.message.slice(0, 300) }); console.error('A guest’s programs:', e.message); return false; });
-  guestEnds.set(id, p);
-  p.then(() => { if (guestEnds.get(id) === p) guestEnds.delete(id); });
-  return p;
-}
-// As Pylon quits: first the agent, or it goes on and starts more, then what it started. Its turn counts as cut off by
-// Pylon closing, as any other's, and goes on after.
-const guestsLeft = new Set();
-async function guestLeave(id) {
-  const r = taskRunners.get(id);
-  guestsLeft.add(id);
-  if (r) { r.stop(); for (let i = 0; i < 80 && r.proc; i++) await new Promise((ok) => setTimeout(ok, 50)); }
-  return guestEnd(id);
-}
-const guestBusy = () => conns.tasks.filter((t) => t.guest && busyTask(t.id)).map((t) => t.id);
-class GuestRunner extends Runner {
-  // (Not begun while something of its last turn couldn't be ended: that would go on unseen.)
-  constructor(id, o) { super(o); this.guestId = id; }
-  async launch(prompt, o) { const p = guestEnds.get(this.guestId); if (p && !(await p) && !(await guestEnd(this.guestId))) throw new Error('something from its last turn is still running'); return super.launch(prompt, o); }
-}
-function guestRunner(task) {
-  const t = conns.task(task.id), { p, dirs } = guestBox(t), home = os.homedir(), tmp = path.join(dirs.work, '.tmp'), src = path.join(__dirname, '..');
-  if (!t.folder) conns.updateTask(t.id, { folder: true });
-  for (const d of [tmp, path.join(tmp, 'home'), dirs.res]) fs.mkdirSync(d, { recursive: true });
-  // What each command starts with. Claude Code keeps what looks like a key from the commands, and pyl's is one: so it's given here.
-  const start = path.join(app.getPath('userData'), `guest-${t.id}.sh`), q = (v) => `'${String(v).replace(/'/g, "'\\''")}'`;
-  const connect = JSON.stringify({ port: conf.livePort || conf.port, sock: conf.sock, token: taskKey(t.id), data: app.getPath('userData') });
-  // Claude Code's own folder for guests: their conversations aren't among the user's, and nothing of the user's is in theirs. The sign-in
-  // is the user's (its place in the Keychain is said apart). It still tells its agent the account's address, and fetches it anew when it's taken
-  // out: so what goes to a guest has to be looked through for it.
-  const claude = path.join(app.getPath('userData'), 'guest-claude');
-  const env = { PATH_PREFIX: PYL_BIN, PYL_TASK: t.id, PYL_AGENT: AGENT_LABEL.claude,
-    CLAUDE_CONFIG_DIR: claude, CLAUDE_SECURESTORAGE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR || '', CLAUDE_ENV_FILE: start, CLAUDE_CODE_TMPDIR: tmp, CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1' };
-  if (process.env.PYLON_DATA_DIR) env.PYLON_DATA_DIR = process.env.PYLON_DATA_DIR;
-  Object.assign(env, subagentEnv('claude'));
-  env.BASH_DEFAULT_TIMEOUT_MS = env.BASH_MAX_TIMEOUT_MS = String(Math.max(approvalWait(), 32 * 60000) + 60000);
-  const RP = (d) => String(d).replace(/[[\]{}*?\\!]/g, '?'); // (as in newRunner)
-  const TOOLS = ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'NotebookEdit', 'WebFetch', 'WebSearch', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'Task', 'Agent'];
-  const hook = (cmd, timeout) => [{ type: 'command', command: `. ${q(start)} && ${cmd}`, timeout }];
-  return new GuestRunner(t.id, { cwd: dirs.work, pyl: { system: guestSystem(t), env, guest: (PATH) => {
-    fs.writeFileSync(start, Object.entries(GUEST.starts({ PATH: `${PYL_BIN}:${PATH}`, tmp, connect })).map(([k, v]) => `export ${k}=${q(v)}`).join('\n') + '\n', { mode: 0o600 });
-    const b = GUEST.box({ home, ...dirs, sock: conf.sock, PATH, pylon: ['bin', 'src', 'package.json', 'node_modules/electron'].map((n) => path.join(src, n)).concat(app.isPackaged ? path.join(process.execPath, '..', '..') : []).map(KEEP.real) });
-    return { tools: TOOLS, dirs: b.write.concat(b.read).filter((d, i, l) => l.indexOf(d) === i && fs.existsSync(path.dirname(d))),
-      deny: ['AskUserQuestion', ...[KEEP.real(dirs.tools)].flatMap((d) => [`Write(/${RP(d)}/**)`, `Edit(/${RP(d)}/**)`]), 'Bash(security:*)', 'Bash(ssh:*)', ...['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].map((h) => `WebFetch(domain:${h})`)],
-      settings: {
-        sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, enableWeakerNetworkIsolation: true,
-          filesystem: { denyRead: b.shut, allowRead: b.read.concat(b.runs, GUEST.mark(app.getPath('userData'), t.id)), denyWrite: [KEEP.real(dirs.tools)], allowWrite: b.write },
-          // Nothing on this Mac: what listens here (a database, another app) often asks for no password, as only its user is thought to reach it.
-          network: { allowedDomains: ['*'], deniedDomains: ['localhost', '*.localhost', '127.0.0.1', '::1', '0.0.0.0'], allowLocalBinding: false, allowUnixSockets: conf.sock ? [conf.sock] : [] } },
-        permissions: { allow: ['WebFetch(domain:*)'] },
-        hooks: { PermissionRequest: [{ matcher: 'Bash', hooks: hook('pyl check-edits --hook', 10) }], PostToolUse: [{ matcher: '*', hooks: hook('pyl tasks inbox --hook', 10) }] },
-      } };
-  } } });
+// The projects it's a guest of. Its agents' conversations are kept with the others, in the folder tasks have.
+const visitTasks = (v) => conns.tasks.filter((t) => t.there && t.there.v === v.id);
+let thereSoon = null;
+const thereMoved = () => { if (!thereSoon) thereSoon = setTimeout(() => { thereSoon = null; if (!quitting) { pushState(); sendPages('tasks', null); needsMoved(); } }, 60); };
+function makeVisits() {
+  return new (require('./visit').Visits)({
+    file: file('joined.json'), safe: process.env.PYLON_DATA_DIR ? folderKey(app.getPath('userData')) : safeStorage, me: hostName, outside,
+    tasks: { of: visitTasks, add: (v, agent) => conns.addTask({ kind: 'there', there: { v: v.id, agent }, prompt: '', ws: workspaces.of(v.ws).id, name: 'Agent' }),
+      set: (id, patch) => { conns.updateTask(id, patch); thereMoved(); }, dir: (id) => pylon.taskDir(id) },
+    // One that's off now leaves the panel; on again, it's back with all that was said.
+    agents: (v) => { for (const t of visitTasks(v)) { const i = v.agents.indexOf(t.there.agent); conns.updateTask(t.id, i < 0 ? (t.archived ? {} : { archived: Date.now() }) : { archived: 0, created: v.added + i }); } thereMoved(); if (openWhen === v.id && openProject(v.id)) openWhen = ''; },
+    changed: (v) => { sendPages('project', v.id); thereMoved(); },
+    over: (v, why) => { for (const t of visitTasks(v)) if (!t.archived) conns.updateTask(t.id, { archived: Date.now() }); projectTabsShut(v.id, visitTasks(v)); thereMoved(); if (why === 'stopped') outside(() => toast(`${v.from} doesn’t share ${v.name} with you any more. Your conversations are in Settings › Archived.`)); },
+  });
 }
 function newRunner(agent, task) {
-  if ((conns.task(task.id) || task).guest) return guestRunner(task);
   // PYL_CONNECT: where pyl finds Pylon, as the sandbox keeps it from Pylon's connect.json.
   // Its key is its own (taskKey), so Pylon knows whose a command is.
   const env = { PATH_PREFIX: PYL_BIN, PYL_TASK: task.id, PYL_AGENT: AGENT_LABEL[agent] || agent, PYL_CONNECT: JSON.stringify({ port: conf.livePort || conf.port, sock: conf.sock, token: taskKey(task.id), data: app.getPath('userData') }) };
@@ -6299,10 +6174,10 @@ function taskPrompt(task, text, first) {
   const ho = !first && !(now.kind === 'agent' && !now.steps.some((x) => x.kind === 'text')) && (now.handoff || (!now.session && AGENT_LABEL[now.agent || 'claude'])); // a new agent's first message isn't a hand-over
   if (ho) {
     const said = (conns.task(task.id) || task).steps.filter((x) => (x.kind === 'you' || x.kind === 'text') && x.text).slice(0, -1).slice(-60)
-      .map((x) => `${x.kind === 'you' ? (x.from ? 'From ' + x.from.name : 'User') : ho}: ${String(x.text).slice(0, 3000)}`).join('\n\n');
-    return taskPrompt(task, `${now.handoff ? `[The user switched this task to you from ${ho}.` : '[Your earlier conversation of this task is gone, so you begin a new one.'} What was said so far (its files are in your working folder):]\nUser: ${String(task.prompt || '').slice(0, 20000)}\n\n${said.length > 60000 ? '…' + said.slice(-60000) : said}\n\n[Now the user says:]\n${text}`, true);
+      .map((x) => `${x.kind === 'you' ? (x.from ? 'From ' + x.from.name : x.who ? `${x.who.name} (a guest)` : 'User') : ho}: ${String(x.text).slice(0, 3000)}`).join('\n\n');
+    return taskPrompt(task, `${now.handoff ? `[The user switched this task to you from ${ho}.` : '[Your earlier conversation of this task is gone, so you begin a new one.'} What was said so far (its files are in your working folder):]\nUser: ${String(task.prompt || '').slice(0, 20000)}\n\n${said.length > 60000 ? '…' + said.slice(-60000) : said}\n\n${now.turnOf ? '[Now:]' : '[Now the user says:]'}\n${text}`, true);
   }
-  if (!first || now.guest) return text;
+  if (!first) return text;
   const sc = task.setup && conns.get(task.connId);
   if (sc) return setupPrompt(sc) + '\n\n' + text;
   const kind = (c) => (c.kind === 'web' ? 'a website' : c.kind === 'api' ? 'an API' : 'an SSH host');
@@ -6338,14 +6213,14 @@ function toQueue(id, m) {
   conns.updateTask(id, { queue: ((conns.task(id) || {}).queue || []).concat([Object.assign({ id: crypto.randomBytes(4).toString('hex'), at: Date.now() }, m)]) });
   pushState();
   queueNow(id);
-  if (!m.from && !m.by) stepAside(id);
+  stepAside(id);
 }
 // The user's message doesn't wait for a command that's running: that goes to the background, and the
 // agent reads the message now (takeInbox). One that waits for the user too: its card stays open.
 const asideT = new Map();
 function stepAside(id) {
   const r = taskRunners.get(id), t = conns.task(id);
-  if (!t || !r || !r.busy || !r.aside || !(t.queue || []).some((m) => !m.from && !m.by)) return;
+  if (!t || !r || !r.busy || !r.aside || !(t.queue || []).some((m) => !m.from && !m.by && sameOne(personOf(m), t.turnOf))) return;
   if (r.aside()) trace('aside ' + id, 'a command went to the background for a message');
   clearTimeout(asideT.get(id)); asideT.set(id, setTimeout(() => stepAside(id), 2000));
 }
@@ -6355,45 +6230,71 @@ function queueNow(id) {
   const r = taskRunners.get(id), q = (conns.task(id) || {}).queue || [];
   if (!r || !(r.idle || r.hears) || r.stopped || !q.length) return;
   // (One that isn't for this turn, an Assistant's from another workspace, waits for its end.)
-  if (r.hears) { const text = takeInbox(id); if (text) r.tell(text); return; }
-  sendNowAt.set(id, q[q.length - 1].id);
+  if (r.hears) { const text = takeInbox(id, true); if (text) r.tell(text); return; }
+  // (Stopping it ends what runs in the background: for the user, or whoever's it all is.)
+  const t = conns.task(id), m = q.filter((x) => !personOf(x) || mayStop(t, personOf(x))).pop();
+  if (!m) return;
+  sendNowAt.set(id, m.id);
   r.stop(true);
 }
 function sendNow(id, qid) {
   { const t = conns.task(id); if (t && t.there) return visits.now(t, qid); }
   if (!((conns.task(id) || {}).queue || []).some((m) => m.id === qid)) return false; // it went already (a second tap)
   const r = taskRunners.get(id);
-  if (r && r.busy) { sendNowAt.set(id, qid); r.stop(true); return true; }
+  if (r && r.busy) { const t = conns.task(id); if (!sameOne(personOf(t.queue.find((m) => m.id === qid)), t.turnOf)) return false; sendNowAt.set(id, qid); r.stop(true); return true; } // (never into someone else's turn: nobody's work is cut into)
   return sendQueued(id, qid);
 }
 // (Its yeses not used yet go with it: the user wants it to stop.)
 function stopTask(id) { const th = conns.task(id); if (th && th.there) return thereOn(th) ? visits.stop(th) : false; takeBack(id); const r = taskRunners.get(id); if (r && r.busy) r.stop(); else { const was = (conns.task(id) || {}).status; conns.updateTask(id, { status: 'stopped' }); if (['needs', 'waits', 'running'].includes(was)) tellConnected(conns.task(id)); } return true; }
+// Whose turn a message may be in: its own person's. (Pylon's own notes go with anyone's.)
+const goesIn = (m, who) => m.by === 'pylon' || sameOne(personOf(m), who);
+const firstOne = (l) => personOf(l.find((m) => m.by !== 'pylon'));
+// The next turn's messages, of the first n that wait: one person's, whose stand together; the others' have a turn of their own after.
+function oneAtATime(q, n, upTo) {
+  const who = upTo ? personOf(q[n - 1]) : firstOne(q), from = q.findIndex((m) => goesIn(m, who));
+  let end = from;
+  while (end < n && goesIn(q[end], who)) end++;
+  return [q.slice(from, end), q.slice(0, from).concat(q.slice(end))];
+}
 function sendQueued(id, upTo) {
   const t = conns.task(id);
   const q = (t && t.queue) || [];
   const n = upTo ? q.findIndex((x) => x.id === upTo) + 1 : q.length;
   if (!t || n <= 0) return false;
   // Assistant: what the user wrote and what an agent did go in turns of their own (their reach).
-  const [take, rest] = t.assistant ? AS.together(q, (m) => AS.reachOf(m, t.reach, wsOfTask(t)), upTo) : [q.slice(0, n), q.slice(n)];
+  const [take, rest] = t.assistant ? AS.together(q, (m) => AS.reachOf(m, t.reach, wsOfTask(t)), upTo) : oneAtATime(q, n, upTo);
   if ((taskRunners.get(id) || {}).busy) return false; // it goes when that turn ends
   conns.updateTask(id, { queue: rest });
   const text = take.map(queuedText).join('\n\n');
-  runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files, things: m.things, comments: m.comments, from: m.from, by: m.by, wait: m.wait, ran: m.ran, reach: m.reach })));
+  runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files, things: m.things, comments: m.comments, from: m.from, by: m.by, wait: m.wait, ran: m.ran, reach: m.reach, who: m.who, forWho: m.forWho })));
   return true;
 }
 // Queued messages handed to the agent mid-turn (pyl tasks inbox): shown in the conversation where
 // they were taken, and gone from the queue. Only while its agent is working.
-function takeInbox(id) {
+// idle: its turn only waits for a command in the background, so it may be anyone's now.
+function takeInbox(id, idle) {
   const t = conns.task(id);
   const all = (t && t.queue) || [];
   // Assistant: only what reaches as far as the turn going on; the rest waits for one of its own.
-  const q = t && t.assistant ? all.filter((m) => AS.reachOf(m, t.reach, wsOfTask(t)) === t.reach) : all;
+  const q = t && t.assistant ? all.filter((m) => AS.reachOf(m, t.reach, wsOfTask(t)) === t.reach) : inTurn(t, all, idle);
   if (!(taskRunners.get(id) || {}).busy) return '';
   if (!q.length) return '';
-  conns.updateTask(id, { queue: all.filter((m) => !q.includes(m)), steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.re ? { re: m.re } : {}, m.files && m.files.length ? { files: m.files } : {}, m.things ? { things: m.things } : {}, m.comments ? { comments: m.comments } : {}, m.from ? { from: m.from } : {}, m.by ? { by: m.by } : {}, m.wait ? { wait: m.wait } : {}))) });
+  conns.updateTask(id, { queue: all.filter((m) => !q.includes(m)), steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.re ? { re: m.re } : {}, m.files && m.files.length ? { files: m.files } : {}, m.things ? { things: m.things } : {}, m.comments ? { comments: m.comments } : {}, m.from ? { from: m.from } : {}, m.by ? { by: m.by } : {}, m.wait ? { wait: m.wait } : {}, m.who ? { who: m.who } : {}))) });
   trace('inbox ' + id, { messages: q.length });
-  return q.map(queuedText).join('\n\n');
+  const now = firstOne(q), was = t.turnOf || null, mine = q.some((m) => !m.from && !m.by);
+  const moved = idle && q.some((m) => m.by !== 'pylon') && !sameOne(now, was);
+  if (moved) conns.updateTask(id, { turnOf: now, alsoOf: [...new Set((t.alsoOf || []).concat((was || {}).id || ''))] });
+  return (moved && mine ? again(was, now) : '') + q.map(queuedText).join('\n\n');
 }
+// What waits that may go into the turn that's on. (An agent's message is of the one it works for.)
+function inTurn(t, all, idle) {
+  const l = all.filter((m) => goesIn(m, t.turnOf));
+  return l.length || !idle ? l : all.length ? oneAtATime(all, all.length)[0] : [];
+}
+// Whose background commands still run in this turn, besides the one's it is ('': the user's). It went on for another while they ran, so
+// only the user may stop it now: that would end them too.
+const mayStop = (t, d) => isBusy(t) && sameOne(t.turnOf, d) && !(t.alsoOf || []).some((id) => id !== d.id);
+const again = (was, now) => (was && !now ? `[This is the user again, not ${was.name}.]\n` : '');
 // A message from one task to another (pyl agents message): the job asked of it, or the result
 // sent back. The agent gets it with who sent it and how to answer; the conversation shows it under
 // the sender's name. While the task works it waits, as the person's messages do, and a task that
@@ -6513,8 +6414,9 @@ async function messageTask(fromTask, task, text, sent, attach, chosen, hand) {
   } finally { for (const x of list) fs.rmSync(x.dir, { recursive: true, force: true }); }
   const full = (hand ? handoverFor : messageFor)(from, [text, thingLines(list, from.name), attachLines(files, from.name)].filter(Boolean).join('\n\n'));
   const got = list.map((x) => x.thing);
-  const withIt = Object.assign({}, files.length ? { files } : {}, got.length ? { things: got } : {});
-  conns.updateTask(fromTask.id, { steps: (conns.task(fromTask.id) || fromTask).steps.concat([Object.assign({ kind: 'sent', to: fromOf(task), text, at: Date.now() }, withIt, job ? { job: true } : {})]) });
+  const forWho = (conns.task(fromTask.id) || fromTask).turnOf; // (a guest's job, handed on, is still theirs: also what's asked in it)
+  const withIt = Object.assign({}, forWho ? { forWho } : {}, files.length ? { files } : {}, got.length ? { things: got } : {});
+  conns.updateTask(fromTask.id, { steps: (conns.task(fromTask.id) || fromTask).steps.concat([Object.assign({ kind: 'sent', to: fromOf(task), text, at: Date.now() }, withIt, { forWho: undefined }, job ? { job: true } : {})]) });
   if (fromTask.assistant) { const g = (conns.task(fromTask.id) || fromTask).gave; conns.updateTask(fromTask.id, { gave: reply ? AS.goesOn(task.id, fromTask.reach || wsOfTask(fromTask), g) : job ? AS.giveTo(task.id, fromTask.reach || wsOfTask(fromTask), g) : g }); }
   if (task.assistant) { Object.assign(withIt, { reach: reachFrom(fromTask, task) }); jobEnded(task, fromTask.id, 'done'); }
   if ((taskRunners.get(task.id) || {}).busy) {
@@ -6595,7 +6497,10 @@ function thingsNow(task) {
 function replyTask(task, text, files, more) {
   files = files || [];
   if (task.there) { if (task.archived) throw new Error(`${thereFrom(task)} doesn’t share this with you any more.`); return visits.say(task, text, files); }
-  userWrote(task);
+  const who = (more && more.who) || null;
+  if (!who) userWrote(task);
+  // In someone else's turn it only waits: what that turn waits for is nothing this message says no to.
+  if ((taskRunners.get(task.id) || {}).busy && !sameOne(who, (conns.task(task.id) || task).turnOf)) return queueReply(task, text, files, more);
   // (An answer to a card it left open is only that: what it waits for now stays. And those left stay as well.)
   // An agent that can read this while its command waits (stepAside) keeps its cards: a message isn't a no.
   // The others are stuck on the card until it's gone.
@@ -6619,16 +6524,18 @@ function replyTask(task, text, files, more) {
     toQueue(task.id, Object.assign({ text, files }, more));
     return true;
   }
-  if (more && more.full) { runTask(task, more.full, false, { text, re: more.re, comments: more.comments, ...(files.length ? { files } : {}) }); return true; }
+  if (more && more.full) { runTask(task, more.full, false, { text, re: more.re, comments: more.comments, who: more.who, ...(files.length ? { files } : {}) }); return true; }
   if (more) { runTask(task, files.length ? (text || 'See the attached files.') + '\n\n' + attachLines(files) : text, false, Object.assign({ text, files }, more)); return true; }
   if (files.length) runTask(task, (text || 'See the attached files.') + '\n\n' + attachLines(files), false, { text, files });
   else runTask(task, text, false);
   return true;
 }
 // The card of a task, answered: on its page, or on a phone (its name).
-function answerTask(a, phone) {
+// who: the guest who answers, when it's not the user.
+function answerTask(a, phone, who) {
     { const t = conns.task(String(a.id)); if (t && t.there) return ['answer', 'skip'].includes(a.choice) && thereAsk(t) ? visits.answer(t, { q: a.q, choice: a.choice, picked: (Array.isArray(a.picked) ? a.picked : []).map(String), text: String(a.text || '') }, attachMove(t, a.files)) : true; }
     const q = a.q ? asks.one(String(a.id), a.q) : askShown(String(a.id));
+    const them = who ? who.name : 'The user';
     // A card that was answered on another screen meanwhile: what's there now isn't what was clicked.
     if (!q || (a.q && a.q !== q.id)) return true;
     if (!(q.type === 'question' ? ['answer', 'skip'] : ['allow', 'deny', 'always']).includes(a.choice)) return true;
@@ -6643,16 +6550,16 @@ function answerTask(a, phone) {
         if (q.left) {
           dropAsk(t.id, q.id);
           const names = new Set(q.options.map((o) => o.label)), picked = [].concat(a.picked || []).map(String).filter((l) => names.has(l)), own = String(a.text || '').trim();
-          const full = [`[The user answered your question “${q.ask}”]`, picked.length ? `They ${q.multi ? 'picked' : 'chose'}: ${picked.join('; ')}` : '', own ? `${picked.length ? 'And wrote' : 'They wrote'}: ${own}` : '', files.length ? attachLines(files) : ''].filter(Boolean).join('\n');
+          const full = [`[${them} answered your question “${q.ask}”]`, picked.length ? `They ${q.multi ? 'picked' : 'chose'}: ${picked.join('; ')}` : '', own ? `${picked.length ? 'And wrote' : 'They wrote'}: ${own}` : '', files.length ? attachLines(files) : ''].filter(Boolean).join('\n');
           closed(t.id, q.id, 'question', NEEDS.wordsOf({ type: 'question' }, 'answer', { picked, text: own, files: files.length }));
-          if (picked.length || own || files.length) replyTask(conns.task(t.id), said, files, { full, late: true, re: q.ask });
+          if (picked.length || own || files.length) replyTask(conns.task(t.id), said, files, { full, late: true, re: q.ask, ...(who ? { who } : {}) });
           return true;
         }
-        if (t && (said || files.length)) conns.updateTask(t.id, { steps: t.steps.concat([{ kind: 'you', text: said, answer: true, re: q.ask, ...(files.length ? { files } : {}), at: Date.now() }]) });
+        if (t && (said || files.length)) conns.updateTask(t.id, { steps: t.steps.concat([{ kind: 'you', text: said, answer: true, re: q.ask, ...(who ? { who } : {}), ...(files.length ? { files } : {}), at: Date.now() }]) });
         const text = [String(a.text || '').trim(), files.length ? attachLines(files) : ''].filter(Boolean).join('\n\n');
         answer(q.id, 'answer', { picked: a.picked, text, own: String(a.text || ''), files: files.length });
       }
-      else if (a.choice === 'skip') { if (q.left) { closed(String(a.id), q.id, 'question', 'You skipped it'); dropAsk(String(a.id), q.id); sendPages('tasks', null); } else answer(q.id, null); }
+      else if (a.choice === 'skip') { if (q.left) { closed(String(a.id), q.id, 'question', who ? `${who.name} skipped it` : 'You skipped it'); dropAsk(String(a.id), q.id); sendPages('tasks', null); } else answer(q.id, null); }
       return true;
     }
     // Its command has gone: the agent hears it, and after a yes its next try goes through.
@@ -6685,7 +6592,7 @@ function phoneTask(id) {
   { const t = phoneMay(id); if (t && t.there) return Object.assign({}, t, { first: firstOf(t), live: null, left: null, leftOut: () => '', needsIn: null, key: null, pay: null, signin: null, runs: {}, runAsk: null, outOf: () => '', guide: null, name: taskName(t) }, thereView(t)); }
   const t = phoneMay(id), w = (W) => (t.status === 'needs' && W.get(id)) || null;
   return t && Object.assign({}, t, { name: taskName(t), first: firstOf(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, left: leftOf(id), leftOut: (x) => leftOut(id, x), ask: askShown(id), needsIn: needsIn(t), key: waitShown(keyWaits, t), pay: waitShown(payWaits, t),
-    signin: w(signWaits) && { id: w(signWaits).id, mac: w(signWaits).card.mac || '', title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went }, thingNow: thingsNow(t), runs: runsNow(t), runAsk: runAsk(id), outOf: (cmd) => runOut(id, cmd), guide: t.status === 'needs' && pylon ? pylon.guideOf(id) : null, site: phoneSite(t) });
+    signin: w(signWaits) && { id: w(signWaits).id, mac: w(signWaits).card.mac || '', title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went }, thingNow: thingsNow(t), runs: runsNow(t), runAsk: runAsk(id), outOf: (cmd) => runOut(id, cmd), guide: t.status === 'needs' && pylon ? pylon.guideOf(id) : null, site: phoneSite(t) }, forThem(t));
 }
 // The website a conversation is on now: the one its agent used last in this turn, or the one it waits for the user on.
 function phoneSite(t) {
@@ -7452,7 +7359,6 @@ const filesAt = new Map(); // task id → up to when this turn's note goes
 function filesNote(t, first, text) {
   filesAt.delete(t.id);
   if (projectOf(t) && projects().missing(projectOf(t).id)) return '';
-  if (t.guest) { if (/^\/[\w:-]+(\s|$)/.test(text)) return ''; filesAt.set(t.id, Date.now()); return codeNote(projectOf(t), t, first || !t.filesAt); } // (Resources is a folder it opens itself; the workspace's files aren't its)
   if (t.fast || t.setup || /^\/[\w:-]+(\s|$)/.test(text)) return ''; // (/compact and the like go as they are)
   const whole = first || !t.session || !!t.handoff || !t.filesAt, at = Date.now(), p = projectOf(t);
   const note = (where, name, store) => {
@@ -7486,13 +7392,22 @@ function runTask(...a) { return outside(() => runTaskNow(...a)); }
 function runTaskNow(task, text, first, shown) {
   if (task.there) throw new Error('That agent works on another Mac.');
   // A turn the user didn't start (a hook, another agent): what was selected when they last wrote isn't meant.
-  { const from = [].concat(shown || []); if (from.length && from.every((m) => m && (m.from || (m.by && m.by !== 'pylon')))) screenSaw.delete(task.id); }
+  { const from = [].concat(shown || []); if (from.length && from.every((m) => m && (m.from || m.who || (m.by && m.by !== 'pylon')))) screenSaw.delete(task.id); }
   if (task.assistant && !quitting && !(taskRunners.get(task.id) || {}).busy) text = beginReach(task, Array.isArray(shown) ? shown[0] || { by: 'pylon' } : shown) + text;
+  // Whose turn it is. (Pylon goes on with one: it stays theirs.)
+  let back = '';
+  { const l = [].concat(shown || []), m = l.find((x) => x && x.by !== 'pylon'), t = conns.task(task.id) || task, was = t.turnOf || null;
+    if (m || !l.length) {
+      const now = personOf(m);
+      if (!(m && (m.from || m.by)) && !/^\/[\w:-]/.test(text)) back = again(was, now);
+      if (was || now) conns.updateTask(t.id, { turnOf: now });
+    }
+    if ((t.alsoOf || []).length) conns.updateTask(t.id, { alsoOf: [] }); }
   let r = taskRunners.get(task.id);
   // What it may read and write is set as its runner is made, so a new one is made when that changed:
   // put on the project Pylon or taken off it (itself, or another agent, whose folder is closed to it then), a workspace made, renamed or moved since
   // (closed to it only then), or an external disk plugged in or taken out.
-  const power = JSON.stringify([buildsPylon(conns.task(task.id) || task), wsOfTask(conns.task(task.id) || task), workspaces.folders(), projectsShut(conns.task(task.id) || task), pylonFolders(), task.agent === 'claude' ? DISKS.external() : [], closedFor(conns.task(task.id) || task), (conns.task(task.id) || task).guest ? guestBox(conns.task(task.id)).dirs : null]);
+  const power = JSON.stringify([buildsPylon(conns.task(task.id) || task), wsOfTask(conns.task(task.id) || task), workspaces.folders(), projectsShut(conns.task(task.id) || task), pylonFolders(), task.agent === 'claude' ? DISKS.external() : [], closedFor(conns.task(task.id) || task)]);
   if (r && !r.busy && r.power !== power) { taskRunners.delete(task.id); r = null; }
   if (!r) {
     r = newRunner(task.agent, task);
@@ -7504,14 +7419,14 @@ function runTaskNow(task, text, first, shown) {
     taskRunners.set(task.id, r);
     wireTask(task.id, r);
   }
-  if (quitting || guestsLeft.has(task.id)) throw new Error('Pylon is closing.');
+  if (quitting) throw new Error('Pylon is closing.');
   if (r.busy) throw new Error('This task is still working.');
   if (task.setup) { settingUp.goesOn(task.id); if ((conns.task(task.id) || {}).archived) conns.updateTask(task.id, { archived: 0 }); } // a setup's conversation goes on
   // Carrying on a turn a restart of Pylon cut off: what it picked to show so far, and since when, stay.
   const on = !first && !!(conns.task(task.id) || {}).interrupted && !!(conns.task(task.id) || {}).turnAt;
   if (!first) {
     const t = conns.task(task.id);
-    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.re ? { re: x.re } : {}), ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), at: Date.now() });
+    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.re ? { re: x.re } : {}), ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), ...(x.who ? { who: x.who } : {}), at: Date.now() });
     const add = Array.isArray(shown) ? shown.map(youStep) : [shown ? youStep(shown) : { kind: 'you', text, at: Date.now() }];
     conns.updateTask(task.id, { status: 'running', steps: t.steps.concat(add), answer: '', error: '', interrupted: false, cut: null, next: '' });
   }
@@ -7523,10 +7438,10 @@ function runTaskNow(task, text, first, shown) {
   // Pylon once had a Review switch under the box: an agent told it was on hears once that it's gone.
   if (now.reviewSaid && now.reviewSaid !== 'off') { conns.updateTask(task.id, { reviewSaid: 'off' }); text = '[Review is off: Pylon no longer has that switch. No reviewer is needed from here on, unless the user asks for one.]\n\n' + text; }
   const files = filesNote(now, first, text);
-  text = sysChanges(now, r, first) + planNote(now) + leadNote(now, shown, text) + wordsNote(now) + text;
+  text = sysChanges(now, r, first) + planNote(now) + leadNote(now, shown, text) + wordsNote(now) + back + text;
   lastTurn.set(task.id, text); // (without what's in Files: worked out again when it's told again)
   text = files + text;
-  const pj = onCode(now) && !/^\/[\w:-]+(\s|$)/.test(text) && codeOf(now), ready = pj && projects().copies(pj.id)[now.id] ? { ready: () => copyReady(pj, now.id) } : {};
+  const pj = now.kind === 'agent' && !/^\/[\w:-]+(\s|$)/.test(text) && codeOf(now), ready = pj && projects().copies(pj.id)[now.id] ? { ready: () => copyReady(pj, now.id) } : {};
   r.run(taskPrompt(task, text, first), Object.assign(ready, fast ? fast : { model: now.model || settings.get('models')[task.agent] || (task.agent === 'claude' ? claudeDefaultModel() : ''), effort: now.effort || settings.get('efforts')[task.agent] }));
   pushState();
 }
@@ -7675,13 +7590,13 @@ async function endCheck(id) {
 let quitting = false;
 function wireTask(id, r) {
   r.on('left', () => sendPages('tasklive', { id, live: taskLive.get(id) || null, left: leftOf(id) }));
-  r.on('idle', () => { if (!guestsLeft.has(id)) queueNow(id); });
+  r.on('idle', () => queueNow(id));
   const pending = new Map(); // tool use id → step index
   let gone = false;
   r.on('item', (it) => {
     const t = conns.task(id);
     if (!t) return;
-    if (quitting || guestsLeft.has(id)) return; // cut off by Pylon closing: kept as working, so it goes on after (resumeInterrupted)
+    if (quitting) return; // cut off by Pylon closing: kept as working, so it goes on after (resumeInterrupted)
     if (it.kind === 'live') { onLive(id, it); return; }
     // Its conversation is gone: begun again with what was said, once, when this turn has ended.
     if (it.kind === 'lost') { conns.updateTask(id, { session: '' }); gone = true; return; }
@@ -7798,12 +7713,11 @@ function wireTask(id, r) {
       r.aiHit = null;
       conns.updateTask(id, { status: 'waits', waiting: 'ai', error: '', steps: steps.map((x) => (x.state === 'run' ? Object.assign({}, x, { state: 'error', out: x.out || 'Stopped.' }) : x)) });
       sendNowAt.delete(id);
-      { const p = onCode(t) && codeOf(t); if (p) projects().hold(p.id, id, `${taskName(t)} waits for its AI. Its next turn goes on with them.`).catch((e) => console.error('A copy of', p.name, e.message)); }
+      { const p = t.kind === 'agent' && codeOf(t); if (p) projects().hold(p.id, id, `${taskName(t)} waits for its AI. Its next turn goes on with them.`).catch((e) => console.error('A copy of', p.name, e.message)); }
       aiHit(aiKey(t), h.tr, id, h.text);
       seenTask();
     }
     else if (it.kind === 'end') {
-      if ((conns.task(id) || {}).guest) guestEnd(id);
       // Nothing runs any more: a command or subagent cut off midway isn't left spinning.
       if (steps.some((x) => x.state === 'run')) conns.updateTask(id, { steps: steps.map((x) => (x.state === 'run' ? Object.assign({}, x, { state: 'error', out: x.out || 'Stopped.' }) : x)) });
       const now = conns.task(id);
@@ -7811,7 +7725,7 @@ function wireTask(id, r) {
       // Its plan, with steps still open: stopped, not spinning, until the agent takes it up again (told once).
       if (now && !sendNowAt.has(id) && !now.planTold && (now.plan || []).some((x) => x.state !== 'done')) conns.updateTask(id, { planLeft: true });
       // On a project: what it changed in Code is a version.
-      { const p = now && onCode(now) && codeOf(now); (p ? copySave(p, now) : Promise.resolve()).catch((e) => {
+      { const p = now && now.kind === 'agent' && codeOf(now); (p ? copySave(p, now) : Promise.resolve()).catch((e) => {
         console.error('A version of', p.name, e.message);
         projects().failed(p.id, id, `${taskName(now)}’s couldn’t be put in: ${e.message.replace(/^(fatal|error): |\.$/g, '')}. Its next turn tries again.`, `What you changed in your last turn couldn't be put in Code (${e.message}). It's in your copy: save it again.`);
       }).then(movesDue); } // (its work is in the old project's Code first)
@@ -7899,7 +7813,7 @@ function wordsAsk(id, n, r) {
   if (!t || t.archived || t.status !== 'done' || busyTask(id) || (t.steps || []).length !== n) return; // moved on since
   const same = (x) => String(x).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() === String(r.question).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   if (asks.line(id).some((q) => same(q.ask))) return;
-  const q = { id: 'p' + crypto.randomBytes(4).toString('hex'), type: 'question', left: true, ask: r.question, options: r.options, multi: r.multi, of: answerKey(t), from: `${taskName(t)} asks`, why: '' };
+  const q = { id: 'p' + crypto.randomBytes(4).toString('hex'), type: 'question', left: true, ...(t.turnOf ? { who: t.turnOf } : {}), ask: r.question, options: r.options, multi: r.multi, of: answerKey(t), from: `${taskName(t)} asks`, why: '' };
   trace('asked in words ' + id, { letters: String(r.question).length });
   asks.set(id, q);
   keepAsk(id, q);
@@ -9820,7 +9734,7 @@ function keyCard({ conn, who, task, taskId, refused }) {
     const show = (err) => {
       // Two ways: paste one you have, or the agent makes a new one on the site, signed in as you
       // (not for a username and password, which can't be made).
-      const canCreate = !(taskId && (conns.task(taskId) || {}).guest) && t !== 'basic' && !!site;
+      const canCreate = t !== 'basic' && !!site;
       const title = refused ? `${conn.name} refused its ${what}` : `${conn.name} needs ${t === 'basic' || t === 'client' ? 'a' : 'an'} ${what}`;
       const detail = err || (canCreate ? `Paste yours, or let the agent make one on ${site}.` : '');
       id = prompt({ lasts: true, task: taskId || '', type: 'key', tone: 'needs', from: task ? (task.length > 40 ? task.slice(0, 39) + '…' : task) : agentName(who), state: '',
@@ -10302,7 +10216,7 @@ async function pageCommand(t, cmd, arg) {
         signin: (task.status === 'needs' || atRest(task)) && signWaits.get(task.id) ? (({ title, detail, watching, buttons, plain, noPage }) => ({ title, detail, watching, plain: !!plain, noPage: !!noPage, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
         pages, earlier, hands, fresh: paneFresh(task, pages, earlier), focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
         waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null,
-        ai: task.there ? null : aiView().find((v) => v.agent === aiKey(task)) || null }, task.there ? thereView(task) : {});
+        ai: task.there ? null : aiView().find((v) => v.agent === aiKey(task)) || null }, task.there ? thereView(task) : Object.assign({ guests: guestsWith(task) }, forThem(task)));
     }
     // The user opened or shut the panel, or turned it to another tab: kept with the conversation.
     case 'pane-keep': {
@@ -10372,23 +10286,21 @@ async function pageCommand(t, cmd, arg) {
     case 'project-get': return projectView(a && a.id, a && a.rel);
     case 'project-add': return projectAdd(a.id, a.paths, a.rel, !!a.pick);
     case 'project-open': {
-      const V = visits && visits.get(String(a.id || ''));
-      if (V) { await visits.file(V, String(a.rel || '')); openPage(`browser://file/?pj=${V.id}&f=${encodeURIComponent(String(a.rel))}`); return true; }
       const p = projects().get(String(a.id || '')), f = p && !p.archived && (projectFile(p.id, a.rel) || (a.finder && projects().store(p.id).abs(String(a.rel || ''))));
       if (!f || !fs.existsSync(f)) throw new Error('That file isn’t there any more.');
       if (a.finder) { shell.showItemInFolder(f); return true; }
       openPage(`browser://file/?pj=${p.id}&f=${encodeURIComponent(String(a.rel))}`);
       return true;
     }
-    case 'project-play': { const V = visits && visits.get(String(a.id || '')), y = V && V.view && V.view.products.flatMap((x) => x.versions).find((x) => x.id === a.v); if (V) { if (y) openPage(y.url, { src: `project:${V.id}` }); return !!y; } }
+    case 'project-play':
       return a.stop ? products().stop(String(a.v || '')) : productOpen(String(a.id || ''), String(a.v || ''));
     case 'project-fix': return productFix(String(a.id || ''), String(a.v || ''));
     case 'pylon-undo': { if (!improve || !ofPylon(projects().get(String(a.id || '')))) return false; await improve.takeBack(String(a.to || ''), { who: 'You' }); return true; }
-    case 'project-back': { const V = visits && visits.get(String(a.id || '')); if (V) return visits.call(V, 'back', { to: String(a.to || '') }); const p = projects().get(String(a.id || '')); return p && !p.archived ? projectBack(p, String(a.to || ''), 'You') : false; }
+    case 'project-back': { const p = projects().get(String(a.id || '')); return p && !p.archived ? projectBack(p, String(a.to || ''), 'You') : false; }
     case 'project-agent': { const p = projects().get(String(a || '')); if (p) send('agent-window', { ws: p.ws, project: p.id }); return !!p; }
     case 'project-restore': return projectRestore(String(a || ''));
     case 'project-share': return shareSet(a || {});
-    case 'project-invite': return inviteCopy(String((a || {}).id || ''));
+    case 'project-invite': return inviteCopy(a || {});
     // An agent's memory, beside it (memo.js with ?agent=).
     case 'mem-get': {
       const x = conns.task(String(a || ''));
@@ -11129,12 +11041,6 @@ async function testCommand(cmd, arg) {
     r.emit('item', { kind: 'done', isError: true });
     r.emit('item', { kind: 'end' });
     return { status: conns.task(id).status, ai: aiView() };
-  }
-  // A guest's conversation, before anyone can be invited: {agent, name, text}.
-  if (cmd === 'test-guest') { // (as an invitation would let them in)
-    const p = projectOf(conns.task(arg.agent) || {}), id = String(arg.guest || 'g-test');
-    if (p && !SHARE.guestOf(p, id) && !arg.uninvited) shareTo(p, SHARE.join(SHARE.of(p), { id, name: String(arg.name || 'Ben') }, Date.now()));
-    return { id: guestTask(arg.agent, { id, name: String(arg.name || 'Ben') }, String(arg.text || '')).id };
   }
   if (cmd === 'test-pane') {
     // What's opened for a task (a page waiting on the user, a design, a note) must land beside it,
@@ -12382,9 +12288,6 @@ async function start() {
     // meanwhile is yours.
     const from = tabs.all().find((x) => x.wc === wc);
     if (from) from.got = { at: Date.now(), name: item.getFilename() || 'a file', path: '' }; // told to an agent whose click or address it was
-    // From a page a guest was in, up to a minute ago: it would go to the owner's Downloads, and nobody asked for that.
-    const g = from && [from, from.opener].map((x) => (x && x.guest) || 0).sort((a, b) => b - a)[0];
-    if (g && Date.now() - g < 60000) { from.got.shut = true; e.preventDefault(); return; }
     const p = dlWait.pending && (!from || !dlWait.pending.tab || [from, from.opener].some((x) => x && x.id === dlWait.pending.tab.id)) ? dlWait.pending : null;
     if (!p) {
       // Yours (not an agent's): straight to the Downloads folder, never a "where to save" dialog;
@@ -12436,7 +12339,6 @@ async function start() {
   openAsks();
   // (Told by an older Pylon that another agent waits: nobody is any more.)
   for (const t of conns.tasks) if ((t.queue || []).some((m) => m.wait)) conns.updateTask(t.id, { queue: t.queue.filter((m) => !m.wait) });
-  for (const t of conns.tasks) if (t.guest) guestEnd(t.id); // (Pylon was ended in the middle of a turn)
   setTimeout(() => resumeInterrupted(noted), 8000);
   setTimeout(heldEnds, 12000);
   setTimeout(aiResume, 10000);
@@ -12481,7 +12383,7 @@ async function start() {
     conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, ensureWebTab, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, thereFrom, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
-    usable, guestReach, access: ACCESS_API, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), teamFile: { path: (ctx) => team().file(wsFor(ctx)), heard: (ctx) => team().heard(wsFor(ctx)) }, wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
+    usable, access: ACCESS_API, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), teamFile: { path: (ctx) => team().file(wsFor(ctx)), heard: (ctx) => team().heard(wsFor(ctx)) }, wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
     buildsPylon: (t) => buildsPylon(t), reachGone, pylonAgent, pylonMake,
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
     // Each command uses its workspace's apps (its task's, else the one shown). What it opens is
@@ -12754,7 +12656,7 @@ async function start() {
   devices.home.on('change', (seat) => { if (seat && !seat.on && voice && !voicePhone && voiceAt === seat.screen) voice.stop(); });
   devices.start();
   visits = makeVisits(); visits.start();
-  guests = makeGuests(); ownAddress().then(() => { if (!quitting) guests.start(); }); // (first the words that no guest is sent)
+  guests = makeGuests(); guests.start();
   devices.began = true;
   connectedNotice();
   for (const u of linksEarly.splice(0)) linkOpened(u);
@@ -12782,13 +12684,13 @@ app.on('before-quit', (e) => {
   const used = !!devices && !leftSaved && devices.home.on().length > 0;
   const un = tabs && !leftSaved ? tabs.all().filter((t) => t.unsaved).concat([...tabs.leaving]) : [];
   const books = leftSaved ? [] : [...WS.values()].map((B) => B.sheets).filter((s) => s && s.unsaved().length);
-  const talks = !leftSaved && inCall(), forGuests = leftSaved || !conns ? [] : guestBusy();
-  if (un.length || books.length || T || used || talks || forGuests.length) {
+  const talks = !leftSaved && inCall();
+  if (un.length || books.length || T || used || talks) {
     e.preventDefault();
     leftSaved = true;
     // A call ends first, and the phone hears so: its sound goes past Pylon, and would go on without it.
     const hung = talks ? [Promise.race([voice.stop('quit'), new Promise((r) => setTimeout(r, 1500))]).then(() => new Promise((r) => setTimeout(r, voicePhone ? 700 : 0)))] : [];
-    Promise.race([Promise.all(hung.concat(forGuests.map(guestLeave), un.map((t) => tabs.leave(t)), books.map((s) => s.saveAll()), T ? [T.end()] : [], used ? [devices.home.quit().then(() => Promise.all([...WS.values()].map((B) => B.sheets && B.sheets.unsaved().length && B.sheets.saveAll())))] : [])), new Promise((r) => setTimeout(r, 15000))]).finally(() => app.quit());
+    Promise.race([Promise.all(hung.concat(un.map((t) => tabs.leave(t)), books.map((s) => s.saveAll()), T ? [T.end()] : [], used ? [devices.home.quit().then(() => Promise.all([...WS.values()].map((B) => B.sheets && B.sheets.unsaved().length && B.sheets.saveAll())))] : [])), new Promise((r) => setTimeout(r, 15000))]).finally(() => app.quit());
     return;
   }
   if (voice) voice.quit();

@@ -382,6 +382,12 @@ async function openThing(b) {
   } catch (e) { toast(e.message); }
   reload();
 }
+// Someone else's message (a guest's, or whose agent it is): their face and name over it. The user's own has none.
+const face = (w) => `<span class="ui-face" data-n="${w.n ? (w.n - 1) % 5 + 1 : 0}" aria-hidden="true">${esc((String(w.name).match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase())}</span>`;
+const byHtml = (w, h) => (w && h ? `<div class="by"><span class="byn">${face(w)}${esc(w.name)}</span>${h}</div>` : h);
+const sameOne = (a, b) => ((a || {}).id || '') === ((b || {}).id || '');
+// Under a message that waits: after whose turn. It's never sent into someone else's.
+const queuedFoot = (m, t) => (t.ai ? `Waits for ${esc(t.ai.name)}` : sameOne(m.who, t.turnOf) ? 'Queued' : `Queued after ${t.turnOf ? `${esc(t.turnOf.name)}’s` : 'yours'}`) + (m.fixed || m.who || t.turnOf ? '' : `<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button>`);
 function youFiles(list) {
   if (!list || !list.length) return '';
   return `<div class="youfiles">${list.map((p) => {
@@ -555,7 +561,7 @@ function stepHtml(s, i, t, n, one, inws) {
   if (s.kind === 'signup') return `<div class="did"><span class="ok">${TICK}</span><span class="dw">Signed up to ${esc(s.name)}${s.as ? ` as ${esc(s.as)}` : ''}</span></div>`;
   if (s.kind === 'hooknote') return `<div class="hooknote">${esc(s.text)}</div>`;
   if (s.kind === 'you' && s.from) return msgHtml(s, s.from, 'm' + i);
-  if (s.kind === 'you') return youFiles(s.files) + (s.text || s.on || s.re ? `<div class="you">${youOn(s.on || s.re)}${esc(s.text)}</div>` : '');
+  if (s.kind === 'you') return byHtml(s.who, youFiles(s.files) + (s.text || s.on || s.re ? `<div class="you">${youOn(s.on || s.re)}${esc(s.text)}</div>` : ''));
   if (s.kind === 'text') return `<div class="say">${sayHtml(s.text, t)}</div>${needsUnder((t.needsIn || {})[i])}`;
   if (s.kind === 'sent') { const j = t.assist && t.assist.jobs[i]; return j ? jobHtml(s, 'm' + i, j) : sentHtml(s, 'm' + i); }
   if (s.kind === 'made') return thingsHtml(s, 'm' + i, true);
@@ -634,7 +640,7 @@ const liveRow = (attr) => `<${attr ? 'button' : 'div'} class="act live" ${attr |
 // A message to an agent on someone else's Mac, not there yet.
 const outHtml = (m, th) => `<div class="queued">${youFiles(m.files)}${m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">${m.out === 'going' ? 'Sending' : `${m.no ? `Not sent: ${esc(m.no)}` : `Goes when ${esc(th.from)}’s Mac is on again`}<button class="ui-button quiet sm" data-takeback="${esc(m.id)}">Take back</button>`}</div></div>`;
 function doingRow(t) {
-  if (t.there && t.there.waits) return `<div class="cline wait"><span class="ui-dot"></span><span>Waiting for ${esc(t.there.from)}</span></div>`;
+  if (t.waitsFor) return `<div class="cline wait"><span class="ui-dot"></span><span>Waiting for ${esc(t.waitsFor)}</span>${t.there ? '' : '<button class="ui-button quiet sm" data-act="stop">Stop</button>'}</div>`;
   const D = T.doing, l = runningOf(t), open = D.open;
   if (!l.length) { D.open = false; D.on.clear(); D.cmds.clear(); D.got = {}; return `<div class="sgroup now"><div class="ahd">${liveRow('')}</div></div>`; }
   return `<div class="sgroup now${open ? ' gopen' : ''}"><div class="ahd">${liveRow(`data-doing="" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} what’s running"`)}</div>${open ? `<div class="sbox">${l.map((x) => {
@@ -826,7 +832,7 @@ function renderDock(t, cur, busy, working, w, signPage) {
     // The card and the chip each have a place of their own, so the box stays put as they come and go.
     // Its AI has trouble (signed out, its limit…): one quiet line says so, with what helps.
     const ai = t.ai, aiAct = ai && ai.act ? `<button type="button" class="ailink" data-act="ai" data-ai="${esc(ai.act === 'Sign in' || ai.act === 'Install' ? 'settings' : 'try')}">${esc(ai.act)}</button>` : '';
-    patch($('dbox'), `<div>${qhtml}</div><div>` + (ai ? `<div class="ailine">${ai.needs ? '<span class="ui-dot agent"></span>' : ''}<span>${esc(ai.line)}</span>${aiAct}</div>` : '') + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `</div><form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button><button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
+    patch($('dbox'), `<div>${qhtml}</div><div>` + (ai ? `<div class="ailine">${ai.needs ? '<span class="ui-dot agent"></span>' : ''}<span>${esc(ai.line)}</span>${aiAct}</div>` : '') + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `</div><form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button>${t.nostop ? '' : '<button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>'}` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
       + (T.built === 'task' && !t.there ? `<div class="under"><span class="sp"></span><span class="howwrap">${howPicker(t.agent || 'claude', t.model || '', t.effort || '')}</span></div>` : ''));
     const r = $('replyText');
     // A task done: a likely next task, gray in the empty box. Tab puts it in; typing replaces it.
@@ -1007,6 +1013,7 @@ function stepsHtml(t) {
     if (sentHere(t, s, i)) return;
     if (s.kind === 'plan') { last = null; items.push({ cmd: false, s, i }); return; }
     if (s.kind !== 'cmd') { last = null; items.push({ cmd: false, s, i }); return; }
+    if (t.waitsFor && s.state === 'run' && /^pyl ask\b/.test(s.cmd)) return; // (“Waiting for Ben” says it)
     const read = s.cmd.match(/^read (\S+)$/);
     if (read && (s.image || IS_SHOT.test(read[1]))) return;
     const d = describe(s.cmd, s.out, s.desc);
@@ -1044,7 +1051,7 @@ function stepsHtml(t) {
     const open = T.groups.has(gid);
     // The last steps of a task at work: one row of the same height all along. It says what's going
     // on (also between steps), and settles where it is into what it came to.
-    const live = t.status === 'running' && j >= items.length;
+    const live = t.status === 'running' && !t.waitsFor && j >= items.length;
     if (live) T.liveAt = String(gid);
     if (live || run.length > 1) {
       const n = run.filter((it) => it.s.state === 'error').length;
@@ -1098,7 +1105,7 @@ function drawTask() {
   // Each opens in the panel beside, as a tab there; lit while it's the one shown.
   const ownOn = (w) => !!(cur && cur.own === w), ttlOf = (label, title) => `${label}: ${title}`; // (narrow, only their icons show)
   const own = (w, act, icon, label, title, n) => `<button class="ui-button quiet sm${ownOn(w) ? ' on' : ''}" data-act="${act}" aria-pressed="${ownOn(w)}" title="${ttlOf(label, title)}" aria-label="${label}">${ICONS[icon]}<span class="lb">${label}</span>${n ? `<span class="n">${n}</span>` : ''}</button>`;
-  const of = t.there ? (t.there.over ? '' : t.there.on ? `${t.there.from}’s` : 'Offline') : ''; // an agent of someone else's project
+  const G = t.guests || [], of = t.there ? (t.there.over ? '' : t.there.on ? `${t.there.from}’s` : 'Offline') : !G.length ? '' : G.length > 2 ? `With ${G.length} guests` : `With ${G.join(' and ')}`; // someone else's agent, or one that's shared
   put($('tof'), esc(of)); $('tof').hidden = !of;
   if (t.there) put($('tlinks'), own('made', 'afiles', 'folder', 'Files', 'What it made'));
   else if (ag) put($('tlinks'), own('memory', 'amem', 'mem', 'Memory', `What ${esc(ttl)} keeps`) + own('hooks', 'ahooks', 'bolt', 'Hooks', 'This agent’s hooks', t.hookCount) + own('made', 'afiles', 'folder', 'Files', 'What it made') + own('access', 'aaccess', 'shield', 'Access', 'What it may use'));
@@ -1148,7 +1155,7 @@ function drawTask() {
   let h = t.kind === 'agent' && !t.prompt
     ? (fresh ? firstHtml(t.first) : '')
     : t.from ? msgHtml({ text: t.prompt, at: t.created, files: t.attached }, t.from, 'first')
-    : youFiles(t.attached) + `<div class="you">${esc(t.prompt)}</div>`;
+    : byHtml(t.there ? { id: 'o', name: t.there.from, n: 0 } : null, youFiles(t.attached) + `<div class="you">${esc(t.prompt)}</div>`);
   h += stepsHtml(t);
   const w = t.status === 'needs' && t.waiting === 'sign-in' ? t.waitingOn : null;
   const signPage = w && pages.find((p) => p.conn === w.id);
@@ -1162,7 +1169,7 @@ function drawTask() {
   else if (t.status === 'running' && !T.liveAt) { h += doingRow(t); T.liveAt = 'end'; }
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
   // Sent while it worked: waiting for the turn to end (or Send now).
-  for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : m.comments ? partsHtml(m.comments, m.id) : m.out ? outHtml(m, t.there) : `<div class="queued">${youFiles(m.files)}${m.text || m.re ? `<div class="you">${youOn(m.re)}${esc(m.text)}</div>` : ''}<div class="qfoot">${T.task && T.task.ai ? `Waits for ${esc(T.task.ai.name)}` : 'Queued'}${m.fixed ? '' : `<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button>`}</div></div>`;
+  for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : m.comments ? partsHtml(m.comments, m.id) : m.out ? outHtml(m, t.there) : `<div class="queued">${byHtml(m.who, youFiles(m.files) + (m.text || m.re ? `<div class="you">${youOn(m.re)}${esc(m.text)}</div>` : ''))}<div class="qfoot">${queuedFoot(m, t)}</div></div>`;
   // What it shows: each turn's are under that turn's answer (its 'files' step). A task that
   // hasn't had a turn since turns kept them (no turnAt): all its files under the last answer.
   if (t.files && t.files.length && !working && !t.turnAt && t.kind !== 'agent') h += outFiles(t.files, kbOf);
@@ -1178,7 +1185,7 @@ function drawTask() {
   } else if (agoHtml && !working && t.status !== 'running' && !(t.queue || []).length) {
     // Its own line (stopped, waiting): on the right when the last message is the user's own.
     const lastStep = (t.steps || []).filter((x) => !x.sub && (x.kind === 'text' || x.kind === 'you')).pop();
-    h += `<div class="cline meta${lastStep && lastStep.kind === 'you' && !lastStep.from ? ' mine' : ''}">${agoHtml}</div>`;
+    h += `<div class="cline meta${lastStep && lastStep.kind === 'you' && !lastStep.from && !lastStep.who ? ' mine' : ''}">${agoHtml}</div>`;
   }
   if (member) h = memberHtml(t, member);
   $('convo').classList.toggle('mview', !!member);
@@ -1693,7 +1700,8 @@ function sendState(r) {
   const b = $('sendBtn');
   if (!b) return;
   const empty = !r.value.trim() && !T.att.length;
-  b.classList.toggle(b.dataset.busy ? 'hid' : 'off', empty);
+  const stops = b.dataset.busy && b.nextElementSibling; // (empty, it gives its place to Stop, where there's one)
+  b.classList.toggle('hid', !!stops && empty); b.classList.toggle('off', !stops && empty);
 }
 document.addEventListener('keydown', (e) => {
   // Tab in the empty box: the suggested next task goes in, to send or change.

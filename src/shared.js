@@ -1,30 +1,27 @@
 'use strict';
-// What a project shares with its guests (docs/PROJECTS.md, Sharing), kept on the project (projects.json, out of every agent's reach):
-//   share: { at, agents: { <id>: false }, conns: { <id>: true }, guests: [{ id, name, at }] }
-// Agents are on unless turned off, also those that come later: the project is what's shared, and they do its work. Of the
-// connections, those its agents have worked with are on from the start (used), or they couldn't do that work for a guest; any
-// other is off until the user turns it on: it reaches accounts of theirs the project hasn't needed. Only the user turns either.
+// Who a project's agents are shared with (docs/PROJECTS.md, Sharing), kept on the project (projects.json, out of every agent's reach):
+//   share: { guests: [{ id, name, n, at, agents: [ids] }] }
+// Agents are what's shared, nothing else: each comes as it is, with its conversation and all it may use. The agents under
+// one go along, as a lead hands its work on. n: which color they are, the same on every screen. Only the user shares.
 const uniq = (name, guests) => { const has = (n) => guests.some((g) => g.name.toLowerCase() === n.toLowerCase()); let n = name; for (let i = 2; has(n); i++) n = `${name} ${i}`; return n; };
 
-const of = (p) => (p && p.share) || null;
-const guestOf = (p, id) => ((of(p) || {}).guests || []).find((g) => g.id === id) || null;
-// The one whose switch counts for an agent: the topmost over it that's on the same project. A team goes as one, as
-// a lead hands its work on.
-function headOf(t, upOf) { const seen = new Set([t.id]); for (let up = upOf(t); up && !seen.has(up.id); up = upOf(t)) { seen.add(up.id); t = up; } return t; }
-const agentOn = (p, t, upOf) => ((of(p) || {}).agents || {})[headOf(t, upOf).id] !== false;
-const connOn = (p, id) => ((of(p) || {}).conns || {})[id] === true;
-
-// Each gives the share as it is after it.
-const begin = (s, at, used = []) => s || { at, agents: {}, conns: Object.fromEntries(used.map((id) => [id, true])), guests: [] };
-function set(s, what, id, on, at) {
-  const n = begin(s, at), m = Object.assign({}, n[what]);
-  if (on === (what === 'agents')) delete m[id]; else m[id] = !!on; // (as it is by itself: nothing kept)
-  return Object.assign({}, n, { [what]: m });
+const guestsOf = (p) => (((p && p.share) || {}).guests || []).filter((g) => Array.isArray(g.agents)); // (one kept by 0.1.27 before agents were shared one by one had none)
+const guestOf = (p, id) => guestsOf(p).find((g) => g.id === id) || null;
+// Theirs: it, or one over it on the same project. upOf(t) → the one over it there, or null.
+function has(g, t, upOf) {
+  for (const seen = new Set(); t && !seen.has(t.id); t = upOf(t)) { if ((g.agents || []).includes(t.id)) return true; seen.add(t.id); }
+  return false;
 }
-function join(s, g, at) {
-  const n = begin(s, at), name = String(g.name || '').replace(/[\s\u0000-\u001f]+/g, ' ').trim().slice(0, 60) || 'Guest', was = n.guests.find((x) => x.id === g.id);
-  return was ? n : Object.assign({}, n, { guests: n.guests.concat([{ id: String(g.id), name: uniq(name, n.guests), at }]) });
+// What they're called in a conversation: the first name, unless two have it.
+const first = (name) => (/\s\d+$/.test(name) ? name : name.split(' ')[0]);
+const short = (p, g) => (guestsOf(p).some((x) => x.id !== g.id && first(x.name) === first(g.name)) ? g.name : first(g.name));
+// Each gives the share as it is after it; null: nobody any more.
+const as = (guests) => (guests.length ? { guests } : null);
+function join(p, g, agents, at) {
+  const l = guestsOf(p), name = String(g.name || '').replace(/[\s\u0000-\u001f]+/g, ' ').trim().slice(0, 60) || 'Guest';
+  return as(l.concat([{ id: String(g.id), name: uniq(name, l), n: 1 + Math.max(0, ...l.map((x) => x.n || 0)), at, agents }]));
 }
-const leave = (s, id) => (s ? Object.assign({}, s, { guests: s.guests.filter((g) => g.id !== id) }) : s);
+// (With none left, they're no guest any more.)
+const give = (p, id, agents) => as(guestsOf(p).map((g) => (g.id === id ? Object.assign({}, g, { agents }) : g)).filter((g) => (g.agents || []).length));
 
-module.exports = { of, begin, guestOf, headOf, agentOn, connOn, set, join, leave };
+module.exports = { guestsOf, guestOf, has, join, give, first, short };

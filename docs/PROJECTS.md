@@ -124,7 +124,7 @@ It needs git 2.38 or newer, Pylon's own or the Mac's; without, all work in Code 
 
 - Left panel: a box icon and a name, its agents under it. Drag an agent onto it to put it on the
   project, files onto it to add them.
-- The page (ui/pages/project.html): Products, Resources, Agents, Changes.
+- The page (ui/pages/project.html): Products, Resources, Agents, Sharing, Changes. Drag an agent onto a person there, or onto Invite, to share it.
 - Archiving takes its agents with it; Settings › Archived brings both back.
 
 ## Not yet
@@ -135,52 +135,40 @@ An agent checks what it listed with `pyl products play "<product>" "<steps>"`: o
 hidden window with a store of its own and no bridge to Pylon, that never leaves the product's address
 (`productPlay` in src/main.js, `playPage` in src/apps-main.js).
 
-## A guest's conversation (src/guest.js)
+## Sharing (src/shared.js, src/guests.js, src/visit.js)
 
-Someone the user invites to a project talks to its agents in conversations of their own (`task.guest`: who, which project,
-which agent). What they write is carried out on the user's Mac, so its box starts from closed: open are the conversation's
-own folder, its copy of Code, Resources, Tools (to read) and the programs commands need. The same for commands (the
-sandbox), the file tools (`--restricted`) and pyl (`mayPyl`). Always Claude Code: the other AIs' sign-ins lie in files their
-commands could read. `test-guest` starts one without a link, in the test copy.
+The user shares agents, as one shares a document: Sharing on the project's page has a row per person with the agents they have,
+and Invite makes a link for one more. Nothing else is chosen. An agent comes as it is, with all it may use (its Access), and those
+under it come along. Kept on the project (`share`: the guests, each with their agents) and asked each time (`guestOn`), so what's
+taken away stops at once; the conversation stays.
 
-What's shared is kept on the project (`share`, src/shared.js) and set on its Share page (`shareView`, `shareSet`): agents,
-on by themselves, a team by its lead's switch; connections, on from the start those its agents have worked with (`shareNew`), the others off; the guests. It's asked at every turn and
-every command (`guestShut`), and what isn't shared any more stops at once. Sharing makes `Resources/Project memory.md`: with
-a guest an agent has only that memory.
+**One conversation.** A guest writes in the agent's own conversation, and sees all of it, as the user sees what they write. Who
+doesn't want to share what was said makes a new agent and shares that. In main.js:
 
-**Connections** that are on work for a guest through `pyl list`, `memo` (read), `web`, `api` and `ssh`, never with a key in hand
-(`{{key …}}` is refused). A website is only its own address (`onSite`): every website connection shares one set of sign-ins, so a
-page of another site would be the owner's own there. One that's off is told as one that doesn't exist. Approvals, sign-ins and
-missing keys are cards for the owner, in the guest's conversation on their Mac. Not open: `pyl run` (its local address is closed
-in the guest's box), downloads, and what writes to the vault or takes the owner's screen.
+- `who` on a message (a step, a queued one): the guest it's from; none is the user's. `forWho` on one between agents: whom the
+  sender worked for, so a job handed on is still theirs.
+- `task.turnOf`: whose message the turn going on began with. A message waits for the end of someone else's turn, and never goes
+  into it (`oneAtATime`, `inTurn`). Stop is for whoever's turn it is, and always for the user. A turn that
+  only waits for a background command may go on for another (`alsoOf`: whose commands still run in it): then only the user may stop it.
+- `who` on a question (`pyl ask`): it goes to the one whose turn it is. Others read "Waiting for Ben" (`waitsFor`). What only the
+  user can give (a sign-in, a key, a payment, an approval) is always the user's card.
+- A change to the project's Code is named "Design for Ben".
 
-What a guest's agent started ends with its turn, also a program in a session of its own (`reap`: each conversation's sandbox may
-read one file no other may, and macOS says which processes can).
+A guest is trusted as someone with the user's agent in hand: it does for them what it does for the user.
 
-Known: the agent is given the address of the account it runs on, so what's sent to a guest has to be looked through for it.
-A server can't be started in the box, and a git repository can't be made in its own folder.
+**The invitation** is a link for one person, good once, for a day (`guests.invite`, `makeInvite` in src/link.js; the relay shows a
+page at `/g/`). Opened in the guest's Pylon it asks there, then the two talk over the sealed link devices use. A guest is no device:
+they reach only the calls in src/guests.js, each for an agent that's shared with them now.
 
-## Two Pylons (src/guests.js, src/visit.js)
+**On the guest's Mac** the agents stand in the left panel under the project's name with whose they are, or "Offline". Their
+conversations are of kind `there` (`task.there`; main.js, `thereOn` and what follows it): kept here, so they can be read while the
+owner's Mac is off, and carried out there, so nothing of them runs here. Such a conversation is always at rest here
+(`status: 'done'`); how it stands is `stOf(t)`. A message written meanwhile waits (`out`) and goes when the owner's Mac is on
+again; until then it can be taken back. Whatever takes any conversation by its id has to say what it does with one of these: most
+refuse, or pass it on.
 
-**The invitation** is a link for one person, good once (`guests.invite`, `makeInvite` in src/link.js; the relay shows a page at
-`/g/`). Opened in the guest's Pylon it asks there ("Add X from Alex?"), then the two talk over the sealed link devices use, but a guest
-is no device: they reach only the calls in src/guests.js. Each looks anew whether they're still a guest and the agent is still
-shared. All that's sent goes through `clean()`: not the owner's account, names, or where things are on the Mac.
-
-**On the owner's Mac** the guest's conversations are `task.guest`, seen from the project's Share page. A guest's question and
-`pyl ask` go to the guest; what needs the owner (an approval, a sign-in) is the owner's card.
-
-**On the guest's Mac** the project is a row in the left panel with whose it is, or "Offline", and its agents' conversations are of
-kind `there` (`task.there`; main.js, `thereOn` and what follows it): kept here, so they can be read while the owner's Mac is off,
-and carried out there, so nothing of them runs here. Such a conversation is always at rest here (`status: 'done'`); how it
-stands is `stOf(t)`. A message written meanwhile waits (`out`) and goes when the owner's Mac is on again; until then it can be taken back.
-Whatever takes any conversation by its id has to say what it does with one of these: most refuse, or pass it on.
-
-What comes over the link is someone else's, both ways: only what's named in `stepIn`, `talk` and `viewOf` is taken from it, each field
+What comes over the link is someone else's, both ways: only what's named in `stepIn` and `talk` is taken from it, each field
 of its type, and only so much. Its files are marked as downloads are, and a command its agent suggests has no Run.
-
-A guest is trusted as someone with write access to a repository is: what their agents put in Code and Resources, the owner's own
-agents on the project read, and may run, with all they may do. Their changes are named (“Maker for Ben”), and each can be gone back from.
 
 To try both sides in one test copy: a relay of your own (`PORT=… RELAY_DIR=… node relay/server.js`, `settings.shareRelay`), and
 join with `visits.join`, as Pylon doesn't let its own user in as a guest.

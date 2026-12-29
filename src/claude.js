@@ -128,7 +128,7 @@ async function authStatus() {
   const r = await sh(c.path, ['auth', 'status'], { env: c.env, cwd: os.homedir(), timeout: 15000 });
   try {
     const j = JSON.parse(r.stdout);
-    return { signedIn: !!j.loggedIn || (j.authMethod && j.authMethod !== 'none'), method: j.authMethod || '', email: String(j.email || '') };
+    return { signedIn: !!j.loggedIn || (j.authMethod && j.authMethod !== 'none'), method: j.authMethod || '' };
   } catch (e) { return { signedIn: true, unknown: true }; } // older CLIs: let a run say so
 }
 
@@ -178,14 +178,7 @@ class Runner extends Base {
     if (!c.ok) { this.fail('Claude Code isn’t installed. Install it from https://claude.com/claude-code, then press Check again in Settings › Agents.'); return; }
     fs.mkdirSync(this.cwd, { recursive: true });
     const config = { mcpServers: { browser: { type: 'http', url: this.mcpUrl, headers: { Authorization: `Bearer ${this.token}` } } } };
-    // A guest's conversation (src/guest.js): nothing of the user's own Claude Code (settings, skills, memory, MCP), its file tools only
-    // in the folders it has, and of their environment what's needed.
-    const g = this.pyl && this.pyl.guest && this.pyl.guest(c.env.PATH);
-    const args = g
-      ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
-        '--restricted', '--disable-slash-commands', '--tools', g.tools.join(','), '--allowedTools', ...g.tools, '--disallowedTools', ...g.deny, ...g.dirs.flatMap((d) => ['--add-dir', d]),
-        '--permission-mode', 'default', '--settings', JSON.stringify(g.settings), '--append-system-prompt', this.pyl.system]
-      : this.pyl
+    const args = this.pyl
       ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
         '--allowedTools', ...(this.pyl.allow || ['Bash(pyl:*)', 'Bash(pyl *)', 'Read']), ...(this.pyl.deny && this.pyl.deny.length ? ['--disallowedTools', ...this.pyl.deny] : []),
         // default, not dontAsk: that one refuses what Claude Code would ask about without looking at Pylon's hook
@@ -203,7 +196,7 @@ class Runner extends Base {
     if (this.sessionId) args.push('--resume', this.sessionId);
 
     const started = Date.now();
-    const env = this.pyl ? Object.assign({}, g ? require('./guest').env(c.env) : c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
+    const env = this.pyl ? Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
     if (this.halted()) return;
     const proc = spawn(c.path, args, { cwd: this.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
     this.began(proc);

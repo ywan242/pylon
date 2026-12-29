@@ -51,6 +51,13 @@ function renderPrompt(p) {
     t.appendChild(f);
   }
   t.append(p.title || '');
+  // Agents someone shares: a row each, with those that come along.
+  for (const a of p.agents || []) {
+    const r = add('div', 'pagent', ''), m = document.createElement('span');
+    m.className = 'ui-mark'; m.textContent = ((a.name.match(/[\p{L}\p{N}]/u) || ['?'])[0]).toUpperCase();
+    r.append(m, a.name);
+    if (a.team.length) { const w = document.createElement('span'); w.className = 'pwith'; w.textContent = `with ${a.team.join(', ')}`; r.append(w); }
+  }
   if (p.detail) add(p.mono ? 'code' : 'p', p.mono ? 'pcode' : 'pdetail', p.detail);
   if (p.rows && p.rows.length) {
     const dl = document.createElement('dl');

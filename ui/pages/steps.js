@@ -109,11 +109,11 @@ function describe(cmd, out, desc) {
     if (act === 'remove') return { icon: 'memo', text: 'Removed a memo note', where: conn };
     return { icon: 'memo', text: 'Read the memo', where: conn };
   }
-  if (verb === 'ask') {
+  if (verb === 'ask') { // (whom, its conversation says: it may be a guest)
     const q = [];
     for (let i = 2; i < w.length && !/^-/.test(w[i]); i++) q.push(w[i]);
-    const a = /^The user (?:chose|picked|wrote): (.*)$/.exec(first);
-    return { icon: 'read', text: a ? `Asked you: ${short(q.join(' '), 60)} → ${short(a[1], 40)}` : /skipped/.test(first) ? `Asked you: ${short(q.join(' '), 70)} (skipped)` : `Asked you: ${short(q.join(' '), 80)}` };
+    const a = /^[^:]{1,100} (?:chose|picked|wrote): (.*)$/.exec(first);
+    return { icon: 'read', text: a ? `Asked: ${short(q.join(' '), 60)} → ${short(a[1], 40)}` : /skipped/.test(first) ? `Asked: ${short(q.join(' '), 70)} (skipped)` : `Asked: ${short(q.join(' '), 80)}` };
   }
   if (verb === 'list' || verb === 'ls') return { icon: 'read', text: 'Listed connections' };
   if (verb === 'add') return { icon: 'add', text: `Added ${short((w[w.indexOf('--name') + 1] && w.includes('--name')) ? w[w.indexOf('--name') + 1] : w[3], 40)}` };

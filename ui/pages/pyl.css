@@ -277,6 +277,10 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .did b { font-weight: var(--w-label); color: var(--text); } .did .dw { min-width: 0; overflow-wrap: anywhere; } .did .ok { flex: none; color: var(--ok); }
 .queued { align-self: flex-end; max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-1); }
 .queued .you { max-width: 100%; }
+/* Someone else's message: their face and name over it. */
+.by { align-self: flex-end; max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.by .you, .queued .by { max-width: 100%; }
+.byn { display: flex; align-items: center; gap: 6px; font-size: var(--t-sm); line-height: 18px; color: var(--text-dim); }
 .queued .qfoot { display: flex; align-items: center; gap: var(--s-2); font-size: var(--t-sm); color: var(--text-dim); }
 .stopb span { width: 10px; height: 10px; border-radius: 2px; background: var(--on-solid); }
 .dock { container-type: inline-size; }

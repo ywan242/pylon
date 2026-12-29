@@ -337,6 +337,9 @@ in the header; "Show in Finder" lives in the ⋯ menu. Views (All, Mine, By agen
 **Mark** `ui-mark`: the first letter of an agent, a workspace or a person in an 18px gray tile (`sm`
 16px, in menus; `lg` 28px, on a page's header). Always gray: color is for what needs you.
 
+**Face** `ui-face`: someone else who writes here (a guest, or whose agent it is): their first letter in an 18px
+round, in a color that stays theirs (`data-n`: 0 the owner, 1 to 5 the guests in turn). Over their messages and in Sharing.
+
 **Form** `ui-form`: fields one under the other, 16px apart, each a `ui-label` over its `ui-field`;
 `.two` puts a pair side by side; `ui-note` is a line under a field, `ui-error` what's wrong with it
 (the field takes `.error`). In a dialog it's 480px wide (`ui-dialog form`), ends in `ui-actions`

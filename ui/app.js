@@ -877,14 +877,14 @@ document.addEventListener('drop', (e) => {
 });
 // Dragging an agent onto another puts it under that one; onto a project, on it; onto a workspace's label, at its top level.
 let dragId = '';
-document.addEventListener('dragstart', (e) => { const r = e.target.closest && e.target.closest('[data-agent]'); if (!r) return; dragId = r.dataset.agent; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); });
+document.addEventListener('dragstart', (e) => { const r = e.target.closest && e.target.closest('[data-agent]'); if (!r) return; dragId = r.dataset.agent; e.dataTransfer.effectAllowed = 'copyMove'; e.dataTransfer.setData('text/plain', dragId); e.dataTransfer.setData(`pylon/agent-${dragId}`, dragId); }); // (its number in the type too: a project's page, which it may be dropped on, reads only that before the drop)
 document.addEventListener('dragend', () => { dragId = ''; document.querySelectorAll('.dropon').forEach((x) => x.classList.remove('dropon')); });
 const dropAt = (e) => (dragId && e.target.closest ? e.target.closest('[data-agent], [data-project], [data-wsl]') : null);
 document.addEventListener('dragover', (e) => {
   const t = dropAt(e);
   document.querySelectorAll('.dropon').forEach((x) => { if (x !== t) x.classList.remove('dropon'); });
   if (!t || t.dataset.agent === dragId) return;
-  e.preventDefault(); t.classList.add('dropon');
+  e.preventDefault(); e.dataTransfer.dropEffect = 'move'; t.classList.add('dropon');
 });
 document.addEventListener('drop', (e) => {
   const t = dropAt(e);

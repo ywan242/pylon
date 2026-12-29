@@ -549,7 +549,7 @@ async function nearDo(b) {
 }
 function itemHtml(x) {
   const open = S.open.has(x.k);
-  if (x.t === 'you') return `${(x.files || []).length ? `<div class="yf">${x.files.map((f, n) => fileHtml(f, x.k, n)).join('')}</div>` : ''}${x.text || x.re ? `<div class="you">${x.on || x.re ? `<small>${esc(x.re || `On ${x.on}`)}</small>` : ''}${esc(x.text)}</div>` : ''}`;
+  if (x.t === 'you') return `${(x.files || []).length ? `<div class="yf">${x.files.map((f, n) => fileHtml(f, x.k, n)).join('')}</div>` : ''}${x.text || x.re ? `<div class="you">${x.by ? `<small>${esc(x.by)}</small>` : ''}${x.on || x.re ? `<small>${esc(x.re || `On ${x.on}`)}</small>` : ''}${esc(x.text)}</div>` : ''}`;
   if (x.t === 'say') return sayHtml(x);
   if (x.t === 'msg') {
     const g = gist(x.text), long = x.to || isLong(x.text);
@@ -611,7 +611,7 @@ function drawTail() {
   const had = $('#site'), kept1 = had && t.site && had.dataset.c === t.site.conn ? had : null;
   if (t.site) h += '<div id="sitehere"></div>';
   if (t.error) h += `<div class="meta bad">${esc(gist(t.error).first)}</div>`;
-  for (const m of t.queue) h += `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>${m.text ? `<div class="you">${m.who || m.re ? `<small>${esc(m.who || m.re)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}<div class="meta r1">Goes when this step is done<button data-now="${esc(m.id)}">Send now</button></div>`;
+  for (const m of t.queue) h += `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>${m.text ? `<div class="you">${m.by ? `<small>${esc(m.by)}</small>` : ''}${m.who || m.re ? `<small>${esc(m.who || m.re)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}<div class="meta r1">${m.after ? `Queued after ${esc(m.after)}` : 'Goes when this step is done'}${m.after || m.by ? '' : `<button data-now="${esc(m.id)}">Send now</button>`}</div>`;
   for (const m of mine) { const said = [...(m.picked || []), m.text].filter(Boolean).join('\n'); h += `${m.files.length ? `<div class="yf">${m.files.map((f) => `<span class="fl">${I.file}<span>${esc(f.name)}</span></span>`).join('')}</div>` : ''}${said ? `<div class="you">${esc(said)}</div>` : ''}${S.up ? '' : `<div class="meta r1">Goes when ${esc(mac())} is back</div>`}`; }
   if (t.status === 'stopped') h += `<div class="meta">${t.cut ? 'Stopped when Pylon restarted.' : 'Stopped.'}</div>`;
   $('#tail').innerHTML = h;

@@ -1,8 +1,9 @@
 'use strict';
-// A project (docs/PROJECTS.md): what it makes, to open; its Resources, the agents on it, and its changes. A place, not
+// A project (docs/PROJECTS.md): what it makes, to open; its Resources, the agents on it, whom they're shared with, and its changes. A place, not
 // someone to talk to: a click on an agent opens its conversation.
 const ID = params.get('id') || '';
-const P = { view: '', d: null, rel: '', open: '', going: false, more: new Set(), all: false };
+// who: whose panel shows in Sharing ('new': Invite's); ticks: the agents ticked in it.
+const P = { who: '', ticks: new Set(), d: null, rel: '', open: '', going: false, more: new Set(), all: false };
 const svg = (d, n) => `<svg width="${n || 16}" height="${n || 16}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 const I = {
   file: 'M4 2.500h5l3 3v8H4z M9 2.500v3h3',
@@ -11,10 +12,7 @@ const I = {
   version: 'M2.800 8a5.200 5.200 0 1 0 1.700-3.850M2.800 2.800v2.400h2.400M8 5.200V8l2 1.300',
   made: 'M3.500 3h9A1.500 1.500 0 0 1 14 4.500v7a1.500 1.500 0 0 1-1.500 1.500h-9A1.500 1.500 0 0 1 2 11.500v-7A1.500 1.500 0 0 1 3.500 3z M2 6h12',
   plus: 'M8 3v10M3 8h10',
-  back: 'M10 4L6 8l4 4',
-  x: 'M4 4l8 8M12 4l-8 8',
   link: 'M6.800 9.200a2.600 2.600 0 0 0 3.700 0l2-2a2.600 2.600 0 0 0-3.700-3.700l-.7.7M9.200 6.800a2.600 2.600 0 0 0-3.700 0l-2 2a2.600 2.600 0 0 0 3.700 3.700l.7-.7',
-  share: 'M6.200 7.500a2.300 2.300 0 1 0 0-4.600 2.300 2.300 0 0 0 0 4.600zM2 13c0-2.200 1.900-3.700 4.200-3.700s4.200 1.500 4.200 3.700M12.200 5.200v4M10.200 7.200h4',
 };
 const isToday = (t) => new Date(t).toDateString() === new Date().toDateString();
 const dayOf = (t) => (!t ? '' : isToday(t) ? 'Today' : new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric', ...(new Date(t).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }));
@@ -45,29 +43,36 @@ function madeSection(l) {
     return `<div>${openRow(v, { icon: true, name: x.name, about: x.what || v.about, more: n ? `<button class="more" data-more="${esc(x.name)}" aria-expanded="${on}">${v.name !== x.name ? `${esc(v.name)}, ` : ''}${n} more version${n === 1 ? '' : 's'}${svg(I.right, 12)}</button>` : '' })}${on && n ? `<div class="pjvers">${rest.map((y) => openRow(y, { name: y.name, about: y.about, day: dayOf(y.at) })).join('')}</div>` : ''}</div>`;
   }), ''));
 }
-// Share (src/shared.js): what guests get, each thing with its switch; and one guest's page under it. P.view: '' | 'share' | a guest's id.
+// Sharing (src/shared.js): a row per person with the agents they have, then the links nobody opened yet. One panel, for a
+// new link and for a person: the agents that stand on their own, a tick each; those under one go along.
 const letter = (n) => esc((n.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase());
-const head = (title, back, btn, of) => `${back ? `<button class="cback pjback" data-view="${esc(back.to)}">${svg(I.back)}${esc(back.name)}</button>` : ''}<header class="ui-page-head hhead"><h1>${esc(title)}${of ? `<span class="hof">${esc(of)}</span>` : ''}</h1>${btn ? `<span class="ui-spacer"></span>${btn}` : ''}</header>`;
-const switchRow = (what, x, icon, more) => `<div class="pjrow still${x.on ? '' : ' off'}">${icon}<span class="nm">${esc(x.name)}</span>${more ? `<span class="ab">${esc(more)}</span>` : ''}<button class="ui-switch wh2${x.on ? ' on' : ''}" role="switch" aria-checked="${x.on}" aria-label="${esc(x.name)}" data-share="${what}" data-key="${esc(x.id)}"></button></div>`;
-const caret = '<span class="ui-caret" role="img" aria-label="Working"></span>', more = `<span class="lico">${svg(I.right, 12)}</span>`;
-function shareHtml(d) {
-  const s = d.share;
-  return head('Share', { to: '', name: d.name }) + `<div class="pjbody"><p class="pjnone pjlead">Guests get this project’s files, versions and changes, and the agents and connections that are on here.</p>`
-    + section('', 'Guests', s.guests.length, `<button class="ui-button sm" id="invite"${P.inviting ? ' disabled' : ''}>${svg(I.link, 12)}${P.copied ? 'Copied' : 'Copy invite link'}</button>`, rowsOr(s.guests.map((g) => row(`data-view="${esc(g.id)}"`, `<span class="pjwho">${letter(g.name)}</span>`, g.name, g.busy.length ? `Working with ${g.busy.join(' and ')}` : g.talks.length ? dayOf(g.talks[0].at) : 'No conversations yet', (g.busy.length ? caret : '') + more)).concat(s.invited ? [`<div class="pjrow still"><span class="pjwho e">${svg(I.link, 13)}</span><span class="nm">Invite link</span><span class="wh">Not opened yet</span><button class="ui-button quiet sm" data-share="invite" data-key="" aria-label="Take the invite link back">${svg(I.x, 12)}</button></div>`] : []), 'Nobody yet. A link lets in one person.'))
-    + section('', 'Agents', 0, '', rowsOr(s.agents.map((a) => switchRow('agents', a, `<span class="ui-mark">${letter(a.name)}</span>`, a.with.length ? `with ${a.with.join(', ')}` : '')), 'No agents yet.'))
-    + section('', 'Connections', 0, '', rowsOr(s.conns.map((c) => switchRow('conns', c, chipOf(c, 18))), 'No connections in this workspace.'))
-    + (s.shared ? '<div><button class="ui-button danger quiet pjstop" data-share="stop">Stop sharing</button></div>' : '') + '</div>';
+const TICK = `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 8.300l3 3 6-6.500"/></svg>`;
+const guestOf = (id) => P.d && P.d.share && P.d.share.guests.find((g) => g.id === id);
+function panelHtml(d, g) {
+  const ticks = d.share.heads.concat(g ? g.more : []).map((a) => { const on = P.ticks.has(a.id); return `<button class="shr" role="menuitemcheckbox" aria-checked="${on}" data-tick="${esc(a.id)}"><span class="cbx${on ? ' on' : ''}">${on ? TICK : ''}</span><span class="ui-mark">${letter(a.name)}</span><span class="nm">${esc(a.name)}</span>${a.team.length ? `<span class="ab">with ${esc(a.team.map((x) => x.name).join(', '))}</span>` : ''}</button>`; }).join('') || '<p class="pjnone shno">No agents to share yet.</p>';
+  return `<div class="shp${g ? ' prs' : ''}" role="menu" aria-label="${g ? esc(g.name) : 'Invite'}">${ticks}${g ? `<hr><button class="shr" role="menuitem" data-remove="${esc(g.id)}">Remove ${esc(g.short)}</button>` : `<div class="cpf"><button class="ui-button primary" data-copy="1"${P.ticks.size && !P.copying ? '' : ' disabled'}>${svg(I.link, 14)}${P.copied ? 'Copied' : 'Copy invite link'}</button></div>`}</div>`;
 }
-function guestHtml(d, g) {
-  const end = ` for ${g.name}`, did = d.versions.filter((v) => v.by.endsWith(end));
-  return head(g.name, { to: 'share', name: 'Share' }, `<button class="ui-button danger quiet" data-share="guest" data-key="${esc(g.id)}">Remove</button>`) + '<div class="pjbody">'
-    + section('', 'Conversations', g.talks.length, '', rowsOr(g.talks.map((t) => row(`data-agent="${esc(t.id)}"`, `<span class="ui-mark">${letter(t.name)}</span>`, t.name, dayOf(t.at), (t.busy ? caret : '') + more)), 'None yet.'))
-    + section('', 'Changes', did.length, '', rowsOr(did.map((v) => `<div class="pjrow still">${ico(I.version)}<span class="nm">${esc(v.name)}</span><span class="wh">${esc(`${v.by.slice(0, -end.length)}, ${timeOf(v.at)}`)}</span></div>`), 'No changes yet.')) + '</div>';
+function sharingSection(d) {
+  const names = (l) => `<span class="ab" title="${esc(l.join(', '))}">${esc(l.join(', '))}</span>`;
+  const rows = d.share.guests.map((g) => `<div class="agr"><button class="pjrow gst${P.who === g.id ? ' on' : ''}" data-guest="${esc(g.id)}" aria-expanded="${P.who === g.id}"><span class="ui-face" data-n="${g.n ? (g.n - 1) % 5 + 1 : 0}">${letter(g.name)}</span><span class="nm" title="${esc(g.name)}">${esc(g.name)}</span>${names(g.agents)}</button>${P.who === g.id ? panelHtml(d, g) : ''}</div>`)
+    .concat(d.share.links.map((L) => `<div class="pjrow gst still"><span class="lico">${svg(I.link)}</span><span class="nm">Invite link</span>${names(L.agents)}<span class="wh">Not opened yet</span><button class="ui-button sm" data-unlink="${esc(L.id)}">Take back</button></div>`));
+  const on = P.who === 'new', n = d.share.guests.length;
+  return section('pjshare', 'Sharing', n, `<span class="shw"><button class="ui-button sm shb${on ? ' on' : ''}" data-invite="1" aria-expanded="${on}">${svg(I.plus, 12)}Invite</button>${on ? panelHtml(d) : ''}</span>`, rowsOr(rows, 'Nobody invited yet.'));
 }
+// Shut, or another one opened. (Whoever has nothing ticked by then is no guest any more: not before, as a tick may still come.)
+async function panel(who) {
+  const g = guestOf(P.who), none = g && !P.ticks.size;
+  P.who = who === P.who ? '' : who; P.copied = false;
+  const now = guestOf(P.who);
+  P.ticks = new Set(now ? now.has : []);
+  draw();
+  if (none) { await call('project-share', { id: ID, what: 'remove', key: g.id }); load(); }
+}
+const setAgents = (g, ids) => call('project-share', { id: ID, what: 'agents', key: g.id, agents: ids }).then(load);
 const FIRST = 2; // changes shown before Show all
 function versionRow(v, i, d) {
   const open = P.open === v.id;
-  const wait = d.there && !d.there.on ? `When ${d.there.from}’s Mac is on` : d.busy ? `When ${d.busy} is done` : '';
+  const wait = d.busy ? `When ${d.busy} is done` : '';
   const undo = d.pylon ? `<button class="ui-button sm" data-undo="${esc(v.id)}"${P.going ? ' disabled' : ''}>${P.going ? 'Undoing…' : 'Undo and reopen Pylon'}</button>` : '';
   const back = undo || (i ? `<button class="ui-button sm" data-back="${esc(v.id)}"${wait ? ` aria-disabled="true" data-tip="${esc(wait)}" style="opacity:.4"` : P.going ? ' disabled' : ''}>${P.going ? 'Going back…' : 'Go back to this'}</button>` : '');
   return `<div>${row(`data-version="${esc(v.id)}" aria-expanded="${open}"`, ico(I.version), v.name, [v.by, timeOf(v.at)].filter(Boolean).join(', '))}${open ? `<div class="pjopen">${d.pylon && !v.about ? (v.name.length > 60 ? `<p>${esc(v.name)}</p>` : '') : `<p>${esc(v.about || (i ? 'Nothing more was said about it.' : 'What you have now.'))}</p>`}${back}</div>` : ''}</div>`;
@@ -79,23 +84,15 @@ function draw() {
   const d = P.d;
   if (!d) { $('app').innerHTML = '<div class="pjbody"><p class="pjnone">This project isn’t here. It may be archived: Settings › Archived brings it back.</p></div>'; return; }
   document.title = d.name;
-  if (P.view && d.share) {
-    const g = d.share.guests.find((x) => x.id === P.view), key = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.key : '';
-    if (!g) P.view = 'share'; // (one that was removed too)
-    $('app').innerHTML = g ? guestHtml(d, g) : shareHtml(d);
-    const was = key && [...document.querySelectorAll('[data-key]')].find((x) => x.dataset.key === key);
-    if (was) was.focus({ preventScroll: true });
-    return;
-  }
   const files = d.items.map((f) => row(`${f.folder ? 'data-folder' : 'data-file'}="${esc(f.rel)}"${f.about ? ` title="${esc(f.about)}"` : ''}`, ico(f.folder ? I.folder : I.file), f.name, f.folder ? (f.count === 1 ? '1 file' : `${f.count || 0} files`) : dayOf(f.at), f.folder ? `<span class="lico">${svg(I.right, 12)}</span>` : ''));
   const up = d.rel ? `<div><button class="pjup" data-folder="${esc(d.rel.split('/').slice(0, -1).join('/'))}">Resources</button> <span style="color:var(--text-faint)">/ ${esc(d.rel.split('/').join(' / '))}</span></div>` : '';
   const lost = d.missing ? `<p class="pjnone">Its folder isn’t where it was: ${esc(d.missing)}. It may have been renamed or moved. Put it back, with its name, and everything is here again.</p>` : '';
   const at = document.scrollingElement.scrollTop, focus = document.activeElement && document.activeElement.dataset ? { ...document.activeElement.dataset } : {};
-  const T = d.there, off = !!T && !T.on; // someone else's, shared with the user: read-only while their Mac is off
-  $('app').innerHTML = head(d.name, null, d.share ? `<button class="ui-button sm" data-view="share">${svg(I.share, 14)}Share${d.share.guests.length ? `<span class="ui-count">${d.share.guests.length}</span>` : ''}</button>` : '', T && (off ? 'Offline' : `${T.from}’s`)) + '<div class="pjbody">'
+  $('app').innerHTML = `<header class="ui-page-head hhead"><h1>${esc(d.name)}</h1></header><div class="pjbody">`
     + (d.products ? madeSection(d.products) : '')
-    + section('pjres', 'Resources', d.items.length, d.missing || off ? '' : button('add', 'Add files'), lost || up + rowsOr(files, d.rel ? 'Nothing in this folder.' : 'No files yet. Drop them here, or add them.'))
-    + section('', 'Agents', d.agents.length, T ? '' : button('agent', 'New agent'), rowsOr(d.agents.map((a) => row(`data-agent="${esc(a.id)}"`, `<span class="ui-mark">${esc((a.name.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase())}</span>`, a.name, doing(a), working(a) ? '<span class="ui-caret" role="img" aria-label="Working"></span>' : '')), 'No agents yet.'))
+    + section('pjres', 'Resources', d.items.length, d.missing ? '' : button('add', 'Add files'), lost || up + rowsOr(files, d.rel ? 'Nothing in this folder.' : 'No files yet. Drop them here, or add them.'))
+    + section('', 'Agents', d.agents.length, button('agent', 'New agent'), rowsOr(d.agents.map((a) => row(`data-agent="${esc(a.id)}"${d.share ? ' draggable="true"' : ''}`, `<span class="ui-mark">${letter(a.name)}</span>`, a.name, doing(a), working(a) ? '<span class="ui-caret" role="img" aria-label="Working"></span>' : '')), 'No agents yet.'))
+    + (d.share ? sharingSection(d) : '')
     + section('', 'Changes', d.versions.length, '', (d.trouble ? `<p class="pjnone">The last changes aren’t saved yet: ${esc(d.trouble)}</p>` : '') + rowsOr(d.versions.slice(0, P.all || d.versions.length === FIRST + 1 ? undefined : FIRST).map((v, i) => versionRow(v, i, d))
       .concat(!P.all && d.versions.length > FIRST + 1 ? [`<button class="pjrow" data-all="1"><span class="pjall">Show all ${d.versions.length}</span><span class="wh"></span><span class="lico">${svg(I.right, 12)}</span></button>`] : []), 'No changes yet.'))
     + '</div>';
@@ -113,6 +110,7 @@ async function load() {
   if (n < shown || rel !== P.rel) return; // (an older answer; a newer question doesn't make this one wrong)
   shown = n;
   if (d) P.rel = d.rel;
+  if (P.who && P.who !== 'new' && !(d && d.share && d.share.guests.some((g) => g.id === P.who))) P.who = ''; // (gone meanwhile)
   const s = JSON.stringify(d);
   if (s === P.was) return;
   P.was = s; P.d = d;
@@ -142,23 +140,27 @@ document.addEventListener('click', async (e) => {
     if ((b = q('[data-stop]'))) { await call('project-play', { id: ID, v: b.dataset.stop, stop: true }); return; }
     if ((b = q('[data-fix]'))) { const n = await call('project-fix', { id: ID, v: b.dataset.fix }); if (n) toast(`Asked ${n}.`); return; }
     if ((b = q('[data-more]'))) { const k = b.dataset.more; if (!P.more.delete(k)) P.more.add(k); draw(); return; }
-    if ((b = q('[data-view]'))) { P.view = b.dataset.view; draw(); document.scrollingElement.scrollTop = 0; return; }
-    if (q('#invite')) {
-      if (P.inviting) return;
-      P.inviting = true; draw();
-      try { await call('project-invite', { id: ID }); P.copied = true; setTimeout(() => { P.copied = false; show(); }, 2000); } finally { P.inviting = false; show(); }
-      load();
+    if (q('[data-invite]')) { await panel('new'); return; }
+    if ((b = q('[data-tick]'))) {
+      const k = b.dataset.tick, g = guestOf(P.who);
+      if (!P.ticks.delete(k)) P.ticks.add(k);
+      P.copied = false; draw();
+      if (g && P.ticks.size) await setAgents(g, [...P.ticks]);
       return;
     }
-    if ((b = q('[data-share]'))) {
-      const what = b.dataset.share, key = b.dataset.key || '', l = P.d.share.guests, names = what === 'guest' ? l.filter((g) => g.id === key).map((g) => g.name) : l.map((g) => g.name), who = names.length > 2 ? 'Your guests' : names.join(' and ');
-      const stays = who ? `${who} can’t open it any more. What the agents did for ${names.length > 2 ? 'them' : who} stays in the project.` : 'What’s on here is forgotten.';
-      if (what === 'stop' && !(await ui.confirm(`Stop sharing ${P.d.name}?`, stays, 'Stop sharing'))) return;
-      if (what === 'guest' && !(await ui.confirm(`Remove ${who}?`, stays, 'Remove'))) return;
-      await call('project-share', { id: ID, what, key, on: b.getAttribute('aria-checked') !== 'true' });
-      if (what === 'stop') P.view = ''; else if (what === 'guest') P.view = 'share';
-      await load(); return;
+    if (q('[data-copy]')) {
+      P.copying = true; draw();
+      try { P.copied = !!(await call('project-invite', { id: ID, agents: [...P.ticks] })); } finally { P.copying = false; draw(); }
+      load(); return;
     }
+    if ((b = q('[data-remove]'))) {
+      const g = guestOf(b.dataset.remove);
+      if (!g || !(await ui.confirm(`Remove ${g.short}?`, `${g.short} can’t open these agents any more. What you both wrote stays.`, 'Remove'))) return;
+      P.who = '';
+      await call('project-share', { id: ID, what: 'remove', key: g.id }); await load(); return;
+    }
+    if ((b = q('[data-unlink]'))) { b.disabled = true; await call('project-share', { id: ID, what: 'link', key: b.dataset.unlink }); await load(); return; }
+    if ((b = q('[data-guest]'))) { await panel(b.dataset.guest); return; }
     if (q('[data-all]')) { P.all = true; draw(); return; }
     if ((b = q('[data-version]'))) { P.open = P.open === b.dataset.version ? '' : b.dataset.version; draw(); return; }
     if ((b = q('[data-folder]'))) { P.rel = b.dataset.folder; await load(); return; }
@@ -172,11 +174,52 @@ document.addEventListener('click', async (e) => {
   } catch (err) { toast(plainErr(err)); }
 });
 
+// A click beside an open panel, or Escape, shuts it.
+document.addEventListener('pointerdown', (e) => { if (P.who && !e.target.closest('.shp, .shb, .ui-dialog, dialog') && !(e.target.closest('[data-guest]') || { dataset: {} }).dataset.guest) panel(P.who).catch((err) => toast(plainErr(err))); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && P.who && !document.querySelector('dialog[open]')) { e.preventDefault(); panel(P.who).catch((err) => toast(plainErr(err))); } });
+
+// An agent dragged here, from its row or the left panel, onto a person gives it to them; onto Invite, ticks it for a new one.
+// One under another brings that one, as it's shared with it. Its number is in the type: all that can be read before the drop.
+const dragged = (e) => { const t = e.dataTransfer && [...e.dataTransfer.types].find((x) => x.startsWith('pylon/agent-')), id = t && t.slice(12); return (id && P.d && P.d.share && P.d.share.heads.find((h) => h.id === id || h.team.some((x) => x.id === id))) || null; };
+const takes = (e) => { const h = dragged(e), at = h && e.target.closest('[data-guest], .shw'), g = at && at.dataset.guest && guestOf(at.dataset.guest); return at && !(g && g.has.includes(h.id)) ? { h, g, at } : null; };
+const offTake = () => document.querySelectorAll('.take').forEach((x) => x.classList.remove('take'));
+document.addEventListener('dragstart', (e) => {
+  const b = e.target.closest && e.target.closest('[data-agent]'), h = b && P.d.share && P.d.share.heads.find((x) => x.id === b.dataset.agent || x.team.some((y) => y.id === b.dataset.agent));
+  if (!h) return;
+  const under = h.id !== b.dataset.agent, c = document.createElement('div');
+  c.className = 'drg';
+  c.innerHTML = `<span class="ui-mark">${letter(h.name)}</span>${esc(h.name)}${under ? `<span class="ab">with ${esc(b.querySelector('.nm').textContent)}</span>` : ''}`;
+  document.body.append(c); setTimeout(() => c.remove());
+  e.dataTransfer.setDragImage(c, 12, 16);
+  e.dataTransfer.effectAllowed = 'copy';
+  e.dataTransfer.setData(`pylon/agent-${b.dataset.agent}`, b.dataset.agent);
+  b.classList.add('drgs');
+});
+document.addEventListener('dragend', () => { down = false; offTake(); document.querySelectorAll('.drgs').forEach((x) => x.classList.remove('drgs')); if (late) show(); });
+document.addEventListener('dragover', (e) => {
+  const t = takes(e);
+  document.querySelectorAll('.take').forEach((x) => { if (!t || x !== t.at) x.classList.remove('take'); });
+  if (!t) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; t.at.classList.add('take');
+});
+document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) offTake(); });
+document.addEventListener('drop', async (e) => {
+  const t = takes(e);
+  offTake();
+  if (!t) return;
+  e.preventDefault();
+  try {
+    if (t.g) { if (P.who === t.g.id) P.ticks.add(t.h.id); await setAgents(t.g, t.g.has.concat(t.h.id)); return; }
+    if (P.who !== 'new') await panel('new');
+    P.ticks.add(t.h.id); P.copied = false; draw();
+  } catch (err) { toast(plainErr(err)); }
+});
+
 // Files dropped anywhere on the page go into the folder that shows.
 const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
 let off = null;
 document.addEventListener('dragover', (e) => {
-  if (!hasFiles(e) || !P.d || (P.d.there && !P.d.there.on)) return;
+  if (!hasFiles(e) || !P.d) return;
   e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
   document.body.classList.add('dropping');
   clearTimeout(off); off = setTimeout(() => document.body.classList.remove('dropping'), 200);

@@ -85,15 +85,10 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     catch (e) { throw new ToolError('The frame could not run that: ' + e.message); }
     return answer(r);
   };
-  // While a guest's command works in it (pylon.js webNow), or in the page that opened it: which addresses are open to them.
-  const onlyIn = (t) => { for (const seen = new Set(); t && !seen.has(t); t = t.opener) { seen.add(t); if (t.only && t.only.length) return t.only[0]; } return null; };
   // The frames, each told to its owner element, so the reader can say where each one sits.
   const framesOf = async (t) => {
     let fs = [];
     try { fs = await t.frames(); } catch (e) { return []; }
-    // For a guest, not another site's (nor what's in it): the owner may be signed in there.
-    const only = onlyIn(t);
-    if (only) { const ok = (f) => !!f && only(f.url) && (!fs.some((x) => x.frameId === f.owner) || ok(fs.find((x) => x.frameId === f.owner))); fs = fs.filter(ok); }
     for (const f of fs) await t.markOwner(f, 'pylon-tools').catch(() => {});
     // Only frames someone can see: not a tracker's 1×1 or a hidden one.
     for (const f of fs) { const b = await inOwner(t, fs, f, `__cb.frameBox(${f.no})`).catch(() => null); f.seen = !!b && b.w >= 30 && b.h >= 30; }
@@ -341,38 +336,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     await show(t);
     // The agent's pointer is for the user: out of the agent's screenshot.
     await POINTER.hide(t, true);
-    // For a guest, with no frames in it: which site one shows can change while the picture is taken.
-    const only = onlyIn(t), css = only ? await t.wc.insertCSS('iframe, frame, object, embed, fencedframe { visibility: hidden !important }', { cssOrigin: 'user' }) : '';
-    try {
-      if (css) await Promise.race([t.evalIsolated('new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(1))))', 'pylon-tools').catch(() => {}), sleep(1000)]);
-      if (!only) return await captureNow(t, full);
-      for (let i = 0; i < 3; i++) {
-        const shut = await shutFrames(t, only);
-        try { const r = shut.all && await captureNow(t, full); if (r && await shut.held()) return r; } finally { await shut.undo(); }
-      }
-      throw new ToolError('This page shows another site inside it, so there’s no picture of it here. Read it instead (text, read).');
-    } finally { POINTER.hide(t, false); if (css) t.wc.removeInsertedCSS(css).catch(() => {}); }
-  }
-  // That style doesn't reach into a shadow root. A frame of another site in one is emptied from inside, where the page around it
-  // has no say; all: that worked for each. held(): nothing came or changed since.
-  const SHUT = `(() => { const d = document.documentElement, s = d.style; if (!globalThis.__shut) globalThis.__shut = [s.getPropertyValue('display'), s.getPropertyPriority('display'), scrollX, scrollY]; s.setProperty('display', 'none', 'important'); return true; })()`;
-  const UNSHUT = `(() => { const w = globalThis.__shut; if (!w) return; globalThis.__shut = null; document.documentElement.style.setProperty('display', w[0], w[1]); scrollTo(w[2], w[3]); })()`;
-  async function shutFrames(t, only) {
-    const look = async () => {
-      const l = [], under = new Set(); // under: in a frame that's hidden with all in it
-      for (const f of await t.frames()) {
-        if (!under.has(f.owner) && (f.ownerSession || await inTime(t.onOwner(f, 'pylon-tools', 'function () { return this.getRootNode() !== document || top !== window; }')).catch(() => true))) {
-          l.push(f);
-          if (only(f.url)) continue;
-        }
-        under.add(f.frameId);
-      }
-      return l;
-    };
-    const said = (l) => l.map((f) => `${f.frameId} ${f.url}`).sort().join('\n'), l = await look(), away = l.filter((f) => !only(f.url));
-    const all = (await Promise.all(away.map((f) => inTime(t.evalFrame(f, SHUT, 'pylon-tools')).catch(() => false)))).every(Boolean);
-    return { all, undo: () => Promise.all(away.map((f) => inTime(t.evalFrame(f, UNSHUT, 'pylon-tools')).catch(() => {}))),
-      held: async () => said(await look()) === said(l) && (await Promise.all(away.map((f) => inTime(t.evalFrame(f, `!!globalThis.__shut && document.documentElement.style.display === 'none'`, 'pylon-tools')).catch(() => false)))).every(Boolean) };
+    try { return await captureNow(t, full); } finally { POINTER.hide(t, false); }
   }
   async function captureNow(t, full) {
     const vp = await page(t, '__cb.viewport()').catch(() => ({ w: 0, h: 0 }));
@@ -422,7 +386,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
       const err = await Promise.race([going, sleep(300)]);
       if (err && !t.error && t.url === was && !t.wc.isLoadingMainFrame()) {
         const d = t.got && t.got.at >= at ? t.got : null;
-        return txt(`${d ? `That address is a file, not a page: ${d.name} ${d.shut ? 'and files aren’t downloaded here' : `is downloading to the user's Downloads folder (${d.path})`}` : 'That address answered with no page to show'}. The tab is ${was ? `still on ${where(t)}` : 'still empty'}.`);
+        return txt(`${d ? `That address is a file, not a page: ${d.name} is downloading to the user's Downloads folder (${d.path})` : 'That address answered with no page to show'}. The tab is ${was ? `still on ${where(t)}` : 'still empty'}.`);
       }
     }
     if (['back', 'forward', 'reload'].includes(url)) { await sleep(150); await t.waitLoad(20000); if (t.stayed) throw stays(t); }
