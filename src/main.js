@@ -3781,7 +3781,9 @@ async function pressGoogle(tab) {
 }
 // Sign in, on the card: the saved sign-in goes into the page's form and Return sends it, as the user would. A site that
 // asks for the name first and the password on its next page gets both; what comes after (a code, a wrong password) is theirs.
+// → whether anything went in.
 async function fillAndSend(tab, item) {
+  let went = false;
   // on: the page's password box, or else the box just filled in, gets the keyboard for Enter (filling alone gives it to none).
   const SEEN = "const see = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !e.disabled && getComputedStyle(e).visibility !== 'hidden'; }, box = [...document.querySelectorAll('input')].filter(see), pw = box.find((e) => e.type === 'password')";
   const asks = () => tab.evalIsolated(`(() => { ${SEEN}; return !!pw; })()`, 'pyl-asks').catch(() => false);
@@ -3789,21 +3791,23 @@ async function fillAndSend(tab, item) {
   for (let i = 0; i < 2 && !tab.wc.isDestroyed(); i++) {
     const r = await tools.call('vault_fill', { tab_id: tab.id, item_id: item.id }, { who: 'You', user: true, gate: true });
     const put = r && !r.isError ? ((r.content || [])[0] || {}).text || '' : '';
-    if (!/ → ref_/.test(put)) return;
+    if (!/ → ref_/.test(put)) return went;
+    went = true;
     const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
     // A page only just on show loses the key: pressed again only while the box never got it, so a form is never sent twice.
     for (let n = 0, got = false; n < 4 && !got; n++) {
-      if (!(await on())) return;
+      if (!(await on())) return went;
       await tab.cdp('Input.dispatchKeyEvent', Object.assign({ type: 'keyDown', text: '\r' }, key));
       await tab.cdp('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp' }, key));
       await sleep(300);
       got = await tab.evalIsolated('window.pylEnter !== false', 'pyl-asks').catch(() => true);
     }
-    if (/^password → /m.test(put)) return;
+    if (/^password → /m.test(put)) return went;
     let next = false;
     for (let n = 0; n < 20 && !next; n++) { await sleep(400); next = await asks(); }
-    if (!next) return;
+    if (!next) return went;
   }
+  return went;
 }
 // Google's own sign-in pages: never where Chrome begins, nor what's loaded again after (the site's own page is).
 const REFUSES = /^https:\/\/accounts\.google\.com\//;
@@ -3963,6 +3967,7 @@ function deviceCard(taskId, signal) {
 // Several of one site (src/accounts.js).
 const accountsOf = () => makeAccounts({ conns, vault, email: () => (EMAIL && EMAIL.me() ? { conn: settings.get('emailConn'), address: EMAIL.me().address } : null),
   uses: (ws) => { const n = new Map(); for (const t of conns.tasks) if (wsOfTask(t) === ws) for (const id of taskUses(t)) n.set(id, (n.get(id) || 0) + 1); return n; } });
+const signedInAt = new Map(); // task id → when its last sign-in came through
 const signCards = new Map(); // tab id → its open sign-in card's { chrome(), browser() }
 // with: the browser the user signs in with (signInWith), or null: on the page in Pylon, as it is unless they set or choose it otherwise.
 // (An agent's command comes from no screen: the device touched last says where the user is.)
@@ -4204,7 +4209,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
       if (found) return;
     }
   };
-  const mine = { tab, name: conn.name, code: null, went: 0, at: Date.now(), term: terminal ? conn.id : '' }; // this card, however often it's shown afresh; code: what the page's box for a one-time code takes (phone-page.js), went: when one from a phone went in
+  const mine = { tab, conn: conn.id, name: conn.name, code: null, went: 0, at: Date.now(), term: terminal ? conn.id : '' }; // this card, however often it's shown afresh; code: what the page's box for a one-time code takes (phone-page.js), went: when one from a phone went in
   const codeLook = setInterval(async () => {
     if (!open) { clearInterval(codeLook); return; }
     if (terminal || !taskId || !tab || tab.wc.isDestroyed() || chrome || mine.looking || !devices || !devices.phones.all.size) return;
@@ -4290,6 +4295,56 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
       floatEnd();
       CHROME.done(browser);
   }
+  // What the page asks while a press from the phone goes on isn't for this Mac's screen: what it only says (a wrong
+  // password) goes in said and it goes on; a question is the phone's to answer, on the page: null.
+  const asksNow = () => !!(tab.dialog && !tab.dialog.done);
+  const fromPhone = async (said, job) => {
+    let on = true;
+    const watch = (async () => {
+      while (on && !tab.wc.isDestroyed()) {
+        tab.phoneAt = Date.now();
+        if (asksNow()) { const d = tab.dialog; if (d.type !== 'alert') return null; said.push(d.message); d.answer(true); }
+        await sleep(100);
+      }
+      return new Promise(() => {});
+    })();
+    return Promise.race([job, watch]).finally(() => { on = false; });
+  };
+  // “Sign in” and “Continue with Google” on the phone: as onChoice does, but nothing moves on this Mac's screen, and the phone
+  // hears what came of it. → why not, in words, or ''.
+  mine.signIn = async () => {
+    const item = saved(), no = 'The page has no boxes for it now. Open the page.';
+    if (!item) return 'Nothing saved fits this page.';
+    const ask = 'The page asks something. Open the page to answer.';
+    if (asksNow()) return ask;
+    await drawnHere(tab);
+    const said = [], went = await fromPhone(said, fillAndSend(tab, item).catch(() => false));
+    if (went === null) return ask;
+    if (!open || tab.wc.isDestroyed()) return '';
+    if (!went) return no;
+    // Still asked for a password once the page has had its time: the page says why.
+    const still = await fromPhone(said, (async () => {
+      for (let i = 0, end = 16, heard = false; i < end; i++) {
+        if (said.length && !heard) { heard = true; end = i + 4; } // (it said something: a moment to go on by itself)
+        await sleep(500);
+        if (!open || tab.wc.isDestroyed()) return false;
+        if (!tab.wc.isLoading() && !(await PP.asksPassword(tab))) return false;
+      }
+      return true;
+    })());
+    if (still === null) return ask;
+    if (!still || !open) return '';
+    notYet = true; show();
+    if (said.length) return `${conn.name} says: “${said[0].slice(0, 200)}”`;
+    return `${conn.name} still asks for the password. Open the page to see why.`;
+  };
+  mine.google = async () => {
+    if (asksNow()) return 'The page asks something. Open the page to answer.';
+    await drawnHere(tab);
+    if (await fromPhone([], pressGoogle(tab).catch(() => false)) !== false) return '';
+    if (open) { google = false; show(); }
+    return 'The page has no Google button now. Open the page.';
+  };
   show();
   look4google();
   return {
@@ -4315,6 +4370,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
       if (ok && chrome) chrome = null;
       if (notice) { try { notice.close(); } catch (e) { /* gone */ } notice = null; }
       if (open) { open = false; answer(id, ok ? 'done' : 'stop'); }
+      if (ok && taskId) signedInAt.set(taskId, Date.now()); // (the phone, with the page open, says so)
       if (taskId) signWaits.drop(taskId, mine);
       // No "Signed in" card: the page shows you're in, and the task carries on where you see it.
     },
@@ -6185,13 +6241,15 @@ function taskFiles(task) {
 }
 // How many files it saved since, in its folder's folders too. Not what Pylon puts there (messages'
 // files, screenshots, test pictures), an agent's memory, or what tools install.
+const MANY_SAVED = 100; // so many weren't written, they were unpacked: “4106 files saved” under an answer tells nobody anything
 function savedSince(task, at) {
   if (!task.folder) return 0;
-  const skip = new Set(['Attached', 'Shots', 'Test pictures', 'node_modules']);
+  const skip = new Set(['Attached', 'Shots', 'Test pictures', 'node_modules', 'site-packages', '__pycache__']);
   let n = 0, seen = 0;
   const walk = (dir, top) => {
     let l = [];
     try { l = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+    if (l.some((e) => e.name === 'CACHEDIR.TAG' || e.name === 'pyvenv.cfg')) return; // (a tool's cache, Python's packages)
     for (const e of l) {
       if (++seen > 5000) return;
       if (e.name.startsWith('.') || (top && e.name === 'GEMINI.md') || (top && task.kind === 'agent' && e.name === 'Memory.md')) continue;
@@ -6200,7 +6258,7 @@ function savedSince(task, at) {
     }
   };
   walk(pylon.taskDir(task.id), true);
-  return n;
+  return n > MANY_SAVED ? 0 : n;
 }
 // The files an agent showed (pyl show), in its answers: wherever in its folder, while they're there.
 function shownFiles(task) {
@@ -7063,20 +7121,32 @@ function linkedDesign(task, to) {
 }
 /* What a phone may see and do (phone.js): conversations the left panel lists, and their cards. */
 const phoneMay = (id) => { const t = conns.task(id); return t && !t.hidden && !t.archived && !t.improve && workspaces.list().some((w) => w.id === wsOfTask(t)) ? t : null; };
+const phoneMark = (id) => { const c = conns.get(id), l = c && look(c); return l ? { letter: l.letter, color: l.color, fg: l.fg } : null; };
 function phoneTask(id) {
   { const t = phoneMay(id); if (t && t.there) return Object.assign({}, t, { cards: cardsOver(t), first: firstOf(t), live: null, left: null, leftOut: () => '', needsIn: null, key: null, pay: null, signin: null, runs: {}, runAsk: null, outOf: () => '', guide: null, name: taskName(t) }, thereView(t)); }
   const t = phoneMay(id), near = t && needsIn(t), w = (W) => ((t.status === 'needs' || atRest(t)) && W.get(id)) || null;
   return t && Object.assign({}, t, { name: taskName(t), first: firstOf(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, left: leftOf(id), leftOut: (x) => leftOut(id, x), ask: askShown(id), needsIn: near, cards: cardsOver(t, near), key: waitShown(keyWaits, t), pay: waitShown(payWaits, t),
-    signin: w(signWaits) && { id: w(signWaits).id, mac: w(signWaits).card.mac || '', title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went }, thingNow: thingsNow(t), runs: runsNow(t), runAsk: runAsk(id), outOf: (cmd) => runOut(id, cmd), guide: t.status === 'needs' && pylon ? ((g) => g && Object.assign({}, g, { at: ((l) => ({ letter: l.letter, color: l.color, fg: l.fg }))(look(conns.get(g.conn))) }))(pylon.guideOf(id)) : null, site: phoneSite(t) }, forThem(t));
+    signin: w(signWaits) && { id: w(signWaits).id, mac: w(signWaits).card.mac || '', title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went, page: !!signPage(w(signWaits)), acts: signActs(w(signWaits)), chrome: w(signWaits).card.buttons.some((b) => b.id === 'chrome' && b.primary), at: phoneMark(w(signWaits).key.conn), going: !!w(signWaits).key.going }, signedIn: signedInAt.get(id) || 0, thingNow: thingsNow(t), runs: runsNow(t), runAsk: runAsk(id), outOf: (cmd) => runOut(id, cmd), guide: t.status === 'needs' && pylon ? ((g) => g && Object.assign({}, g, { at: phoneMark(g.conn) }))(pylon.guideOf(id)) : null, site: phoneSite(t) }, forThem(t));
 }
+// The page of a sign-in that waits: its tab, or the window it opened last ("Continue with Google").
+function signPage(w) {
+  let t = w && !w.card.noPage && w.key && w.key.tab;
+  if (!t || t.wc.isDestroyed()) return null;
+  for (let n = 0, x; n < 5 && (x = SCR.here.tabs.all().filter((y) => y.opener === t && !y.wc.isDestroyed()).pop()); n++) t = x;
+  return t;
+}
+const signActs = (w) => (w && signPage(w) ? w.card.buttons.filter((b) => ['fill', 'google', 'page-done'].includes(b.id)).map((b) => ({ id: b.id, label: b.label })) : []);
 // The website a conversation is on now: the one its agent used last in this turn, or the one it waits for the user on.
 function phoneSite(t) {
   if (!['running', 'needs'].includes(t.status) || !pylon) return null;
-  const g = pylon.guideOf(t.id), l = g ? [g.tab] : SCR.here.tabs.all().filter((x) => x.conn && x.usedBy && x.usedBy.task === t.id && x.usedBy.at >= (t.turnAt || 0) && !x.wc.isDestroyed()).sort((a, b) => b.usedBy.at - a.usedBy.at);
+  const g = pylon.guideOf(t.id), s = !g && t.status === 'needs' && signPage(signWaits.get(t.id));
+  if (s) { const w = signWaits.get(t.id); return { tab: s, conn: w.key.conn, name: w.key.name }; }
+  const l = g ? [g.tab] : SCR.here.tabs.all().filter((x) => x.conn && x.usedBy && x.usedBy.task === t.id && x.usedBy.at >= (t.turnAt || 0) && !x.wc.isDestroyed()).sort((a, b) => b.usedBy.at - a.usedBy.at);
   const c = l[0] && !l[0].wc.isDestroyed() && conns.get(l[0].conn);
   return c && c.kind === 'web' ? { tab: l[0], conn: c.id, name: c.name, host: hostOf(l[0].wc.getURL()).replace(/^www\./, '') } : null;
 }
-const PAGES_SEEN = PP.pages({ tab: phoneSite, awake: (t) => (t.away || tabs.active === t || paneNow() === t ? null : SCR.here.run(() => behind(t))), guide: (id) => pylon.guideOf(id), signin: (id) => { const w = signWaits.get(id); return w ? { id: w.id, tab: w.key.tab, name: w.key.name, went: (on) => { w.key.went = on ? Date.now() : 0; sendPages('tasks', null); } } : null; }, said: (t) => { t.touched = Date.now(); }, mac: () => devices.name() });
+const drawnHere = (t) => (t.away || tabs.active === t || paneNow() === t ? null : SCR.here.run(() => behind(t)));
+const PAGES_SEEN = PP.pages({ tab: phoneSite, awake: drawnHere, guide: (id) => pylon.guideOf(id), signin: (id) => { const w = signWaits.get(id); return w ? { id: w.id, tab: w.key.tab, page: signPage(w), name: w.key.name, went: (on) => { w.key.went = on ? Date.now() : 0; sendPages('tasks', null); } } : null; }, said: (t) => { t.touched = Date.now(); }, mac: () => devices.name() });
 // What's shown in a conversation, by where it is there (at: its step, a queued message's id, or the first message), never by a path.
 const phoneAt = (t, at) => (at === 'p' ? { files: t.attached } : at[0] === 'q' ? (t.queue || []).find((m) => 'q' + m.id === at) : (t.steps || [])[Number(at)]) || null;
 // A file of it: { file, root: the folder it must really be in, below which nothing is a link }.
@@ -7188,6 +7258,15 @@ const forPhones = () => ({
     add: (id, paths, rel) => projectAdd(id, paths, rel),
     back: (id, to) => { const p = projects().get(id); if (!p || p.archived) throw new Error('That project isn’t there any more.'); if (ofPylon(p)) return improve.takeBack(to, { who: 'You' }); return projectBack(p, to, 'You'); },
     agent: (id, name, about) => { const p = projects().get(id); if (!p || p.archived) throw new Error('That project isn’t there any more.'); return { id: agentMake({ ws: p.ws, name, about, project: p.id, quiet: true }).id }; },
+  },
+  livePage: (id) => { const t = phoneMay(id); return t && t.status === 'needs' ? PAGES_SEEN.live(id) : null; },
+  far: () => devices.home.far, touched: (t) => { t.touched = t.phoneAt = Date.now(); },
+  signAct: (id, q, act) => {
+    const w = signWaits.one(id, q); if (!w || !signActs(w).some((b) => b.id === act)) return {};
+    if (act === 'page-done') { answer(w.id, act); return {}; }
+    if (w.key.going) return {};
+    w.key.going = true; sendPages('tasks', null);
+    return w.key[act === 'google' ? 'google' : 'signIn']().then((why) => (why ? { why } : {})).finally(() => { w.key.going = false; sendPages('tasks', null); });
   },
   page: (id, does, a) => (does === 'look' ? PAGES_SEEN.look(phoneMay(id), a) : PAGES_SEEN[does](id, a)),
 });
@@ -12387,10 +12466,11 @@ function makeDevices() {
       // Websites shown on a device: drawn in a window of their own meanwhile (site-far.js).
       far: {
         tab: (id) => { const t = SCR.here.tabs.all().find((x) => x.wc.id === id); return t && kindOf(t) === 'web' ? t : null; },
-        shown: (t) => !!t.away || SCR.here.run(() => (tabs.active === t || paneNow() === t) && win.isVisible() && !win.isMinimized()),
+        shown: (t, phone) => !!t.away || (!(phone && macIdle() > 20000) && SCR.here.run(() => (tabs.active === t || paneNow() === t) && win.isVisible() && !win.isMinimized())),
         take: (t) => { clearTimeout(t.behindTimer); SCR.here.win.contentView.removeChildView(t.view); round(t, 0); },
         back: (t) => { if (!t.away && SCR.here.tabs.get(t.id)) SCR.here.run(() => { win.contentView.addChildView(t.view, 0); t.view.setVisible(tabs.active === t); round(t, RADIUS); layout(); stack(); }); },
         here: (fn) => SCR.here.run(fn),
+        shows: (t, at) => PP.shows(t, at), noFile: (t) => { t.phoneSays = `Choose the file on ${devices.name()}.`; },
       },
       radius: (v) => (v === floatView ? (v.getBounds().height <= 44 ? Math.floor(v.getBounds().height / 2) : 8) : radii.has(v) ? radii.get(v) : tabs.all().some((t) => t.view === v) ? RADIUS : 0),
       invoke: (ch, e, cmd, arg) => asked(ch, e, cmd, arg),

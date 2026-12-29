@@ -13,6 +13,7 @@ const { cardMover } = require('../ui/pages/cardmove.js');
 const { spring, beat, less, fadeWords } = require('../ui/pages/words.js');
 const { talker } = require('./voice.js');
 const { writer } = require('./saying.js');
+const liveSite = require('./live.js');
 
 const app = document.getElementById('app');
 const KEY = 'pylon', FAR_MS = 9000, MORE = 40, PIECE = 600 * 1024;
@@ -152,6 +153,7 @@ const voice = talker({ call: (does, d) => call('voice', Object.assign({ does }, 
 let called = false; // a call was on
 function got(ev, d) {
   if (ev === 'bye') return off();
+  if (ev === 'site') { if (S.see && S.see.live) S.see.live.got(d); return undefined; }
   if (ev === 'voice') { if (d.type === 'go') visit(d.task ? d.task.id : ''); else voice.event(d); return undefined; }
   if (d && d.clock) S.skew = Date.now() - d.clock;
   if (ev === 'home') { S.home = d; if (inPj()) lookPj(); else if (!at()) draw(); return undefined; }
@@ -164,6 +166,7 @@ function got(ev, d) {
     if (d.keep > was.length) { look(); return undefined; } // (not what it was said to)
     S.talk = Object.assign(d, { items: was.slice(0, d.keep).concat(d.items) });
     if (S.page === 'talk') writing.came(S.talk, was);
+    siteOver();
     S.out = S.out.filter((m) => !m.gone);
     S.busy = '';
     if (S.page === 'talk' && was.length) drawTalk(d.keep); else draw();
@@ -776,8 +779,8 @@ function drawCard(quiet) {
   if (!l.length && !c) box.innerHTML = '';
   else if (!c) box.innerHTML = `<button class="fd" ${at1(l[0])} data-do="dopen" aria-expanded="false" aria-label="Show what waits"><span class="dot"></span><span class="t">${whose(l[0])}${asks1(l[0])}</span>${l.length > 1 ? `<i>${l.length - 1} more</i>` : ''}${I.up2}</button>`;
   else {
-    const wait = S.busy === c.q ? 'disabled' : '', on = picks(c.q), { ask, rest } = c.k === 'question' ? deckSplit(c.title) : { ask: c.title, rest: '' }, long = c.k === 'question' && !rest && c.title.length > 60, more = stays ? box.querySelector('.nx') : null;
-    let h = `<div class="stk" ${at1(c)}>${more ? more.outerHTML : n ? `<button class="nx" ${at1(n)} data-do="dnext" aria-label="Show the next"><span class="t">${whose(n)}${asks1(n)}</span>${l.length > 2 ? `<i>${l.length - 2} more</i>` : ''}${I.right}</button>` : ''}<div class="ask${c.k === 'page' && !S.done && c.id === S.talk.id ? ' turn" data-do="site' : ''}">${S.done ? '' : `<button class="fo" data-do="dfold" aria-label="Fold">${I.down}</button>`}<div class="in"><div class="q${long ? ' cut3' : ''}">${l.length > 1 || c.id !== S.talk.id ? whose(c) : ''}${c.risky ? '<i>Risky</i><span> · </span>' : ''}${long ? `<b data-full="${esc(c.title)}"></b>` : esc(ask)}</div>${rest ? `<div class="d rest"><b data-full="${esc(rest)}"></b></div>` : ''}${c.detail ? `<div class="d${c.mono ? ' mono' : ''}">${esc(c.detail)}</div>` : ''}`;
+    const wait = S.busy === c.q || c.going ? 'disabled' : '', on = picks(c.q), { ask, rest } = c.k === 'question' ? deckSplit(c.title) : { ask: c.title, rest: '' }, long = c.k === 'question' && !rest && c.title.length > 60, more = stays ? box.querySelector('.nx') : null;
+    let h = `<div class="stk" ${at1(c)}>${more ? more.outerHTML : n ? `<button class="nx" ${at1(n)} data-do="dnext" aria-label="Show the next"><span class="t">${whose(n)}${asks1(n)}</span>${l.length > 2 ? `<i>${l.length - 2} more</i>` : ''}${I.right}</button>` : ''}<div class="ask${(c.k === 'page' || (c.page && c.k !== 'code')) && !S.done && c.id === S.talk.id ? ' turn" data-do="site' : ''}">${S.done ? '' : `<button class="fo" data-do="dfold" aria-label="Fold">${I.down}</button>`}<div class="in"><div class="q${long ? ' cut3' : ''}">${l.length > 1 || c.id !== S.talk.id ? whose(c) : ''}${c.risky ? '<i>Risky</i><span> · </span>' : ''}${long ? `<b data-full="${esc(c.title)}"></b>` : esc(ask)}</div>${rest ? `<div class="d rest"><b data-full="${esc(rest)}"></b></div>` : ''}${c.detail ? `<div class="d${c.mono ? ' mono' : ''}">${esc(c.detail)}</div>` : ''}`;
     if (!S.done) h += aboutHtml(c, c.id);
     if (c.k === 'question' && !S.done) h += opsHtml(c, c.id, on, 'data-op', wait) + ownHtml(c, wait);
     h += '</div>';
@@ -787,6 +790,12 @@ function drawCard(quiet) {
     else if (c.id !== S.talk.id && c.k !== 'question') h += `<div class="bs"><button class="bt p" data-go="${esc(c.id)}" data-q="${esc(c.q)}">Open</button></div>`;
     else if (c.k === 'run') h += `<div class="bs"><button class="bt soft" data-rsay="no" ${wait}>${esc(c.no)}</button><button class="bt p" data-rsay="yes" ${wait}>${esc(c.yes)}</button></div>`;
     else if (c.k === 'code') h += `<div class="codein otp"><input id="otp" aria-label="Code" type="text" inputmode="${c.letters ? 'text' : 'numeric'}" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="14" ${wait}>${c.n ? '<div class="boxes" aria-hidden="true"></div>' : ''}</div><div class="bs"><button class="bt soft" data-do="decline" ${wait}>${esc(c.no)}</button><button class="bt p" data-do="code" ${wait}>${S.busy === c.q ? 'Signing in…' : 'Send'}</button></div>`;
+    // The Mac's card (ui/pages/needs.js, turnRow): the site, the other ways, and last the likeliest.
+    else if (c.page) {
+      const big = ['google', 'fill'].filter((x) => act(c, x)), going = !!wait;
+      h += `<div class="tl"><button class="tn" data-do="site" ${wait}><span class="chip">${esc(((c.mark || {}).letter || c.site || '?').slice(0, 1).toUpperCase())}</span><span>Open ${esc(c.site)}</span>${I.right}</button>${act(c, 'page-done') ? `<button class="qt" data-act="page-done" ${wait}>I’m signed in</button>` : ''}<button class="qt" data-do="decline" ${wait}>${esc(c.no)}</button></div>`
+        + big.map((x, i) => `<button class="bt big sg ${i === big.length - 1 ? 'p' : 'soft'}" data-act="${x}" ${wait}>${going && i === big.length - 1 ? 'Signing in…' : x === 'fill' ? 'Sign in' : 'Continue with Google'}</button>`).join('');
+    }
     else if (c.k === 'mac' && c.no) h += `<div class="bs"><button class="bt soft" data-do="decline" ${wait}>${esc(c.no)}</button></div>`;
     else if (c.k === 'page') h += `<div class="tl"><button class="tn" data-do="site"><span class="chip">${esc(((c.mark || {}).letter || c.site || '?').slice(0, 1).toUpperCase())}</span><span>Open ${esc(c.site)}</span>${I.right}</button><button class="qt" data-do="pagenot" ${wait}>${esc(c.no)}</button></div>`;
     else if (c.multi) h += `<div class="bs"><button class="bt p" data-do="picked" ${wait}>Send</button></div>`;
@@ -1170,7 +1179,7 @@ async function openFile() {
 function zoomer(box, inner, o) {
   o = o || {};
   const side = o.side === undefined ? 32 : o.side;
-  let z = 1, y0 = 0, late = 0, used = 0, was = null, tapAt = 0, tap = null;
+  let z = 1, y0 = 0, late = 0, used = 0, was = null, tapAt = 0, tap = null, holdT = 0, held = null;
   const to = (n, x, y) => { // x, y: the point of the box that stays under the fingers
     const r = box.getBoundingClientRect(), k = Math.min(8, Math.max(1, n)), px = (box.scrollLeft + x - r.left - inner.offsetLeft) / inner.offsetWidth, py = (box.scrollTop + y - r.top - inner.offsetTop) / inner.offsetHeight;
     z = k; inner.style.width = z === 1 ? '' : side ? `calc((100% - ${side}px) * ${z})` : `${z * 100}%`;
@@ -1178,7 +1187,18 @@ function zoomer(box, inner, o) {
   };
   const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2], far = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   box.addEventListener('touchstart', (e) => { used = Date.now(); y0 = e.touches[0].clientY; tap = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; if (e.touches.length === 2) was = { d: far(e.touches), z, m: mid(e.touches) }; }, { passive: true });
+  // Held still: from then on it's a finger pressed on the page, until it leaves (press and hold, a slider drawn along).
+  const at1 = (t) => { const r = inner.getBoundingClientRect(); return [(t.clientX - r.left) / r.width, (t.clientY - r.top) / r.height]; };
+  const letGo = () => { clearTimeout(holdT); if (held) { const p = held; held = null; o.hold('up', ...p); return true; } return false; };
+  if (o.hold) box.addEventListener('touchstart', (e) => {
+    letGo();
+    if (e.touches.length !== 1) return;
+    const p = at1(e.touches[0]);
+    holdT = setTimeout(() => { if (tap && p.every((n) => n >= 0 && n < 1)) { tap = null; held = p; o.hold('down', ...p); } }, 260);
+  }, { passive: true });
+  if (o.hold) box.addEventListener('touchcancel', letGo);
   box.addEventListener('touchmove', (e) => {
+    if (held) { e.preventDefault(); used = Date.now(); held = at1(e.touches[0]); o.hold('move', ...held); return; }
     if (tap && Math.hypot(e.touches[0].clientX - tap.x, e.touches[0].clientY - tap.y) > 10) tap = null;
     used = Date.now();
     if (e.touches.length === 1 && o.past && !was) {
@@ -1194,7 +1214,9 @@ function zoomer(box, inner, o) {
     was = { d: far(e.touches), z, m };
   }, { passive: false });
   box.addEventListener('touchend', (e) => {
+    if (letGo()) { e.preventDefault(); return; }
     if (e.touches.length < 2) was = null;
+    if (o.lift && !e.touches.length && !tap) o.lift();
     if (!tap || e.touches.length) return;
     const p = e.changedTouches[0], now2 = Date.now();
     if (now2 - tapAt < 320) { e.preventDefault(); to(z > 1.05 ? 1 : 2.5, p.clientX, p.clientY); tapAt = 0; clearTimeout(late); } else { tapAt = now2; if (o.tap) { e.preventDefault(); one1(p.clientX, p.clientY); } }
@@ -1217,7 +1239,9 @@ function zoomer(box, inner, o) {
 /* ---------- The website an agent is on (src/phone-page.js) ---------- */
 // Pictures of it, one asked for when the last has come. Only while it waits for the user there can it be used from here.
 const pageAsk = () => (S.talk ? cardsHere().find((c) => c.k === 'page' && c.id === S.talk.id) : null);
-const mineNow = () => !!pageAsk() && !S.done;
+const signAsk = () => (S.talk ? cardsHere().find((c) => c.page && c.id === S.talk.id) : null); // a sign-in with a page
+const signing = () => !!signAsk() && !S.done;
+const mineNow = () => !!(pageAsk() || signAsk()) && !S.done;
 const doing = () => (S.talk.now ? S.talk.now.text : S.talk.status === 'needs' ? 'Waiting for you' : '');
 const pageCall = (does, a) => call('page', Object.assign({ id: at(), does }, a));
 // Its card in the conversation: a small one, again every few seconds.
@@ -1234,33 +1258,59 @@ setInterval(siteCard, 3000);
 function openSite() {
   const V = S.see = { x: { site: true }, site: true, is: '', used: false };
   app.append(el(`<div class="see st" role="dialog" aria-label="${esc((S.talk.site || {}).name || 'Website')}"><div class="tb"><button class="ib" data-do="siteback" aria-label="Back">${I.back}</button><span class="t2"><b></b><small></small></span></div><div class="lk v-site"><div class="zm"></div><span class="spin"></span></div><div class="bot"></div></div>`));
-  let by = 0, at0 = [0.5, 0.5], t = 0;
-  V.zoom = zoomer($('.lk'), $('.zm'), { side: 0, tap: (x, y) => { if (mineNow()) siteTap(V, x, y); }, past: (d, x, y) => {
+  // While it's theirs to use, it's live (live.js); else a picture each time the last has come.
+  V.live = liveSite({ begin: (a) => pageCall('live', a), say: (d) => S.link && S.link.loose('site', d), size: () => { const l = $('.see .lk'); return [l.clientWidth, l.clientHeight]; },
+    drawn: () => { const z = $('.see .zm'); if (S.see !== V || !z || V.live.el.parentNode === z) return; siteShows(); V.is = ''; z.replaceChildren(V.live.el); } });
+  let by = 0, at0 = [0.5, 0.5], t = 0, speed = 0, last = 0, glide = 0;
+  const wide = () => (V.vw || 800) / $('.lk').clientWidth / V.zoom.z, wheel = (d) => V.live.touch({ t: 'wheel', x: at0[0], y: at0[1], dx: 0, dy: d * wide() });
+  V.zoom = zoomer($('.lk'), $('.zm'), { side: 0, tap: (x, y) => { if (mineNow()) siteTap(V, x, y); },
+    hold: (what, x, y) => { cancelAnimationFrame(glide); if (!mineNow() || !V.live.tab) return; V.used = true; V.live.touch({ t: what, x, y, b: 0, c: 1, m: what === 'move' ? ['leftButtonDown'] : [] }); },
+    // It goes on by itself for a moment once the finger has left, as on any page.
+    lift: () => {
+      if (!V.live.tab || Date.now() - last > 60 || Math.abs(speed) < 0.2) { speed = 0; return; }
+      let was = performance.now();
+      const go = (now) => { const ms = Math.min(40, now - was); was = now; speed *= Math.exp(-ms / 325); if (S.see !== V || !V.live.tab || Math.abs(speed) < 0.03) { speed = 0; return; } wheel(speed * ms); glide = requestAnimationFrame(go); };
+      glide = requestAnimationFrame(go);
+    }, past: (d, x, y) => {
     if (!mineNow()) return;
+    if (V.live.tab) { const n = Date.now(), ms = Math.max(8, n - last); cancelAnimationFrame(glide); speed = n - last > 120 ? d / 16 : speed * 0.6 + (d / ms) * 0.4; last = n; at0 = [x, y]; V.used = true; wheel(d); return; }
     by += d; at0 = [x, y];
     if (!t) t = setTimeout(() => { t = 0; const n = by / V.zoom.z * ((V.vw || 800) / $('.lk').clientWidth); by = 0; V.used = true; pageCall('scroll', { x: at0[0], y: at0[1], by: n }).then(() => soonSite(V, 60)).catch(() => {}); }, 90);
   } });
-  siteWords(); siteLoop(V);
+  // The field that's written in stays in sight over the keyboard.
+  new ResizeObserver(() => { const l = $('.see .lk'), z = $('.see .zm'); if (S.see === V && V.field && z) l.scrollTop = z.offsetTop + V.tapY * z.offsetHeight - l.clientHeight / 2; }).observe($('.see .lk'));
+  siteOver(); siteWords(); siteLoop(V);
 }
+// Something of the page is there: no more waiting, nor why it wasn't.
+function siteShows() { for (const s of ['.see .lk > .spin', '.see .why']) { const e = $(s); if (e) e.remove(); } }
 const soonSite = (V, ms) => { clearTimeout(V.t); V.t = setTimeout(() => siteLoop(V), ms); };
 async function siteLoop(V) {
   if (S.see !== V) return;
   if (V.busy) { V.again = true; return; }
   if (document.hidden || !S.up) { soonSite(V, 1000); return; }
   V.busy = true;
-  let r = null;
-  try { r = await pageCall('look', { big: true, have: V.is }); } catch (e) { /* lost: again when it's back */ }
+  let r = null, f = null;
+  try {
+    const on = V.live.tab;
+    f = V.field;
+    if (mineNow() && !on) await V.live.begin(); else if (on && !mineNow()) { V.live.end(); await pageCall('live', { off: true }); }
+    r = await pageCall('look', { big: true, have: V.is, live: !!V.live.tab });
+    if (r && V.live.tab && (!r.live || r.tab !== V.live.tab)) V.live.end(); // (another page of it, or it ended: begun again)
+  } catch (e) { /* lost: again when it's back */ }
   V.busy = false;
   if (S.see !== V) return;
   if (r && r.none) { if (!V.over) { V.over = true; $('.see .bot').dataset.over = '1'; siteWords(); } soonSite(V, 1500); return; }
   if (r) {
-    V.over = false; V.name = r.name; V.vw = r.vw;
-    const z = $('.see .zm'), first = !V.is, sp = $('.see .lk > .spin');
-    if (sp) sp.remove();
-    const why = $('.see .why'); if (why) why.remove();
+    V.over = false; V.name = r.name; V.host = r.host; if (r.vw) V.vw = r.vw;
+    const z = $('.see .zm'), first = !V.is;
+    if (!r.live && !V.sign) siteShows();
     if (r.say) drop(r.say);
+    // The box tapped for a password is gone, or another has the keyboard: nothing more is typed for it.
+    if (r.held === false && f && f === V.field && f.kind === 'password') { V.field = null; drop('The page has changed. Tap the box again.'); }
     if (!r.box && V.box) { V.box = ''; closeSheet(); }
     if (r.box) siteBox(V, r.box);
+    else if (r.live) { if (r.why && !$('.see .why')) { siteShows(); z.replaceChildren(); $('.see .lk').append(el(`<div class="one why"><p>${esc(r.why)}</p></div>`)); } }
+    else if (V.sign) { /* a sign-in's page is only shown live: what's there stays until it's back, or shut */ if (r.why) drop(r.why); }
     else if (r.why) { V.is = ''; z.replaceChildren(); $('.see .lk').append(el(`<div class="one why"><p>${esc(r.why)}</p></div>`)); }
     else if (r.src) {
       const i = new Image(); i.alt = ''; i.src = r.src;
@@ -1279,19 +1329,47 @@ function siteWords() {
   const V = S.see, t = S.talk, b = $('.see.st');
   if (!V || !V.site || !b || !t) return;
   const mine = mineNow(), n = V.name || (t.site || {}).name || 'Website';
-  b.classList.toggle('mine', mine);
+  const sign = signing() || V.in, c = signAsk() || pageAsk() || {};
+  b.classList.toggle('mine', mine || !!V.in);
   b.querySelector('.tb b').textContent = n;
-  b.querySelector('.tb small').textContent = mine ? (t.site || {}).host || '' : 'Website · View only';
-  const key = JSON.stringify([mine, V.field || 0, V.over || 0, mine ? [t.card.title, t.card.detail] : [doing(), t.status, t.working]]), bot = b.querySelector('.bot');
+  b.querySelector('.tb small').textContent = sign ? V.host || (t.site || {}).host || '' : mine ? (t.site || {}).host || '' : 'Website · View only';
+  const key = JSON.stringify([mine, V.in || 0, V.field || 0, V.over || 0, mine ? (V.field ? 0 : [c.title, c.detail, c.acts]) : [doing(), t.status, t.working]]), bot = b.querySelector('.bot');
   if (bot.dataset.key === key) return;
   bot.dataset.key = key;
   const f = V.field;
-  if (mine && f) {
-    const kind = { code: 'text', datetime: 'text' }[f.type] || f.type || 'text';
-    bot.innerHTML = `<div class="ft"><span>${esc(f.name || 'Write here')}</span><button data-do="sitetype">Done</button></div>${f.lines ? '<textarea id="field" rows="3"></textarea>' : `<input id="field" type="${esc(kind)}" ${f.type === 'code' ? 'inputmode="numeric" autocomplete="one-time-code"' : 'autocomplete="off"'} ${f.type === 'email' ? 'autocapitalize="off"' : ''} enterkeyhint="done">`}`;
-    const i = $('#field'); i.value = f.value; i.focus();
-  } else if (mine) bot.innerHTML = `<div class="sb"><span>${esc(t.card.title)}</span><button class="bt soft" data-do="siteback1">Done</button></div>`;
+  if (V.in) bot.innerHTML = `<p class="in1">${I.tick()}You’re in</p>`;
+  else if (mine && f) {
+    const pw = f.kind === 'password', kind = pw ? 'password' : { code: 'text', datetime: 'text' }[f.type] || f.type || 'text';
+    bot.innerHTML = `<div class="ft"><span>${esc(f.name || (pw ? 'Password' : 'Write here'))}</span><button data-do="sitetype">Done</button></div>${f.lines ? '<textarea id="field" rows="3"></textarea>' : `<input id="field" type="${esc(kind)}" ${f.type === 'code' ? 'inputmode="numeric" autocomplete="one-time-code"' : 'autocomplete="off"'} ${f.type === 'email' ? 'autocapitalize="off"' : ''} enterkeyhint="done">`}`;
+    const i = $('#field'); i.value = f.value || ''; i.focus();
+  } else if (sign) bot.innerHTML = `<p>Continues once you’re in</p>${signing() && act(c, 'page-done') ? '<button class="bt big" data-act="page-done">I’m signed in</button>' : ''}`;
+  else if (mine) bot.innerHTML = `<div class="sb"><span>${esc(c.title)}</span><button class="bt soft" data-do="siteback1">Done</button></div>`;
   else bot.innerHTML = `<div class="who">${mark(t.name)}<span class="c"><b>${esc(t.name)}</b><small>${t.now ? '<i class="car"></i>' : ''}${esc(V.over ? (t.now ? t.now.text : 'It has gone on from this page') : doing())}</small></span>${t.status === 'running' && t.working ? `<button class="bt" data-do="stop">${I.stop}Stop</button>` : ''}</div>`;
+}
+const act = (c, id) => ((c && c.acts) || []).some((a) => a.id === id);
+// A sign-in's page: open while it waits, and shut by itself once they're in.
+function siteOver() {
+  const V = S.see;
+  if (!V || !V.site) return;
+  if (signing()) { if (!V.sign) { V.sign = true; V.was = S.talk.in || 0; } return; }
+  if (!V.sign || V.in) return;
+  if ((S.talk.in || 0) === V.was) { if (!mineNow()) history.back(); V.sign = false; return; } // (not now, or stopped)
+  V.in = true; V.field = null; siteWords();
+  setTimeout(() => { if (S.see === V) history.back(); }, 1200);
+}
+// A button of the sign-in's card, pressed for them at the home. “Sign in” fills in what the vault has and goes on from there.
+async function signAct(id) {
+  const c = signAsk(), t = at();
+  if (!c || S.busy === c.q) return;
+  if (!S.up) { drop(`Not connected to ${mac()}.`); return; }
+  S.busy = c.q; drawCard();
+  let r = null;
+  try { r = await call('page', { id: t, does: 'act', q: c.q, act: id }); } catch (e) { drop(S.up ? e.message : 'The connection was lost. Look whether it went.'); }
+  if (S.busy === c.q) S.busy = '';
+  if (r && r.why) drop(r.why);
+  // Google's own page is theirs to go on with.
+  else if (r && id === 'google' && S.page === 'talk' && at() === t && !S.see) DO.site();
+  drawCard();
 }
 // The page stopped to say or ask something: it goes on once that's answered.
 function siteBox(V, b) {
@@ -1301,28 +1379,34 @@ function siteBox(V, b) {
   app.append(el('<div class="scr"></div>'), el(`<div class="sh" role="alertdialog" aria-label="The page asks"><div class="grab"></div><h3>${esc(V.name || 'The page')} says</h3><p>${esc(b.message || ' ')}</p><div class="bs">${b.type === 'alert' ? '' : '<button class="bt soft" data-box="0">Cancel</button>'}<button class="bt p" data-box="1">OK</button></div></div>`));
 }
 async function siteTap(V, x, y) {
-  V.used = true; V.field = null; siteWords();
+  V.used = true; V.tapY = y; V.field = null; siteWords();
   const r0 = $('.see .zm').getBoundingClientRect(), dot = el('<i class="tapped"></i>');
   dot.style.left = `${x * 100}%`; dot.style.top = `${y * 100}%`; $('.see .zm').append(dot); setTimeout(() => dot.remove(), 600);
   let r;
   try { r = await pageCall('tap', { x, y }); } catch (e) { drop(e.message); return; }
   if (S.see !== V || !r0) return;
   if (r.kind === 'no') drop(r.why);
-  else if (r.kind === 'text') { V.field = r; siteWords(); }
+  else if (r.kind === 'text' || r.kind === 'password') { V.field = r; siteWords(); }
   else if (r.kind === 'choose') { closeSheet(); app.append(el('<div class="scr" data-do="sheetoff"></div>'), el(`<div class="sh" role="dialog"><div class="grab"></div><h3>${esc(r.name || 'Choose one')}</h3><div class="chs">${r.options.map((c, i) => `<button class="sr" data-choose="${i}" ${c.off ? 'disabled' : ''}><span>${esc(c.text)}</span>${i === r.at ? I.tick() : ''}</button>`).join('')}</div></div>`)); V.pick = [x, y]; }
   soonSite(V, 60);
 }
 async function siteType() {
   const V = S.see, i = $('#field');
   if (!V || !i) return;
-  const text = i.value;
+  if (!S.up) { drop(`Not connected to ${mac()}.`); return; } // (what they wrote stays)
+  const text = i.value, f = V.field || {}, pw = f.kind === 'password';
+  if (pw) i.value = ''; // (a password stays nowhere here)
   i.blur(); V.field = null; siteWords();
-  try { const r = await pageCall('type', { text }); if (r.kind === 'no') drop(r.why); } catch (e) { drop(e.message); }
+  try { const r = await pageCall('type', { text, pw }); if (r.kind === 'no') drop(r.why); } catch (e) {
+    drop(e.message);
+    if (S.see === V && !V.field && mineNow()) { V.field = Object.assign({}, f, { value: pw ? '' : text }); siteWords(); } // (it didn't get there: once more)
+  }
   soonSite(V, 60);
 }
 async function handBack(leaveIt) {
   const V = S.see;
-  if (mineNow() && (V.used || !leaveIt)) { try { await pageCall('back', { q: pageAsk().q }); } catch (e) { drop(e.message); return; } }
+  if (V.live) V.live.end();
+  if (mineNow() && !signing() && (V.used || !leaveIt)) { try { await pageCall('back', { q: pageAsk().q }); } catch (e) { drop(e.message); return; } }
   history.back();
 }
 
@@ -1428,6 +1512,7 @@ app.addEventListener('click', (e) => {
   const q = (s) => e.target.closest(s);
   let b;
   if (heard.click(e)) return;
+  if ((b = q('[data-act]'))) { signAct(b.dataset.act); return; }
   if ((b = q('a[data-href]'))) { e.preventDefault(); window.open(b.dataset.href, '_blank', 'noopener'); return; }
   if ((b = q('a[data-dlink]'))) { e.preventDefault(); const g = b.closest('.list-in'); if (g && g.dataset.k) see(`${g.dataset.k}:0:link`, b.textContent, b.dataset.dlink); return; }
   if ((b = q('[data-do]'))) { DO[b.dataset.do](); return; }

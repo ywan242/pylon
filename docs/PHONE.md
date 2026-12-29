@@ -76,12 +76,32 @@ while it asks just that; anything else = “Answer on” the Mac. The agent's ro
 `src/phone-page.js`. Pictures of the page its agent used last in this turn, one whenever the phone asks; none
 while Pylon fills in a password there, or while it's open by hand on the Mac. The phone can use it only while a
 guide waits for the user (`pyl web <conn> guide`): taps, scrolling, words in a field, a choice from a list.
-Passwords, keys, cards, and fields in another site's frame are refused, checked again before anything is typed;
+Secrets, and fields in another site's frame, are refused, checked again before anything is typed (a sign-in's password: below);
 so are files, which the Mac's own window would ask for. Done under the page ends it as Done on its card does, Not now as Not now.
 
 While a sign-in waits and its page asks for a one-time code, the card on the phone asks for it (`code`): the iPhone
 offers the one that just came in Messages. It goes straight into the page's box; the agent never gets it, and it's
-kept nowhere. Passwords are still typed on the Mac only.
+kept nowhere.
+
+### Signing in to a website
+The sign-in's card opens its page, live: `phone/live.js` on the phone, `src/site-far.js` at the home, as for another Mac.
+The page is as wide as the phone, unless someone is at the Mac with that page on screen (`shown`). In, it says so and
+closes by itself (`in`, `siteOver`), and the agent goes on.
+- "Sign in" fills in what the vault has and presses the site's button, "Continue with Google" presses that one
+  (`mine.signIn`, `mine.google` in src/main.js): nothing moves on the Mac's screen. Still asked for the password after 8 s,
+  the phone says so; "I'm signed in" is there when Pylon can't tell.
+- A password may be typed, in the phone's own box. It goes over the sealed link into the page's box, only while that sign-in
+  waits and only into a box that hides it (`pw`, `asPw` in src/phone-page.js; both sides must say it's a password). Kept
+  nowhere: not on the phone, in no log, not in the page's noted requests (`private`), and no agent reads the page meanwhile.
+  Refused: a new password, a key, a card or its code, a guide's page. A guest's phone has none of this.
+- What's typed goes into the box that was tapped and no other (`HOLD`, `HELD`): with that one gone, or another page there,
+  the phone's box shuts.
+- A password shown on the page (its "Show" button, also one held down, a plain box put in its place, one in a frame or a
+  shadow root): no pictures of it go to the phone until it's hidden (`WATCH`, `shows`). Not told: a closed shadow root, and
+  words a page draws outside a box. A frame that hangs counts, after 5 s, as it last answered.
+- What the page asks meanwhile (alert, confirm) is asked on the phone, never on the Mac's screen; on the Mac once the phone has
+  left the page. An alert while "Sign in" is at work: the phone says it, and it goes on.
+
 A page that asks for a code isn't signed in yet, whatever its address (`asksCode`): the sign-in goes on waiting.
 
 ## Talking to Pylon
