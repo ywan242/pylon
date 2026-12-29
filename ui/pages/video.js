@@ -160,7 +160,7 @@ function nameOf(T) {
   return s[0].toUpperCase() + s.slice(1);
 }
 const labelOf = (k) => (/-\d+$/.test(k.id) ? `${k.by}×` : k.id[0].toUpperCase() + k.id.slice(1).replace(/[-_]+/g, ' '));
-const spans = (l, D) => l.map((x) => `<span${x.id ? ` data-k="${esc(x.id)}"` : ''} style="left:${(x.at / D * 100).toFixed(3)}%;width:calc(${((x.end - x.at) / D * 100).toFixed(3)}% - 2px)">${x.text === undefined ? '' : esc(x.text)}</span>`).join('');
+const spans = (l, D) => l.map((x) => `<span${x.id ? ` data-k="${esc(x.id)}"` : ''}${x.of ? ` data-t="${esc(x.of)}"` : ''} style="left:${(x.at / D * 100).toFixed(3)}%;width:calc(${((x.end - x.at) / D * 100).toFixed(3)}% - 2px)">${x.text === undefined ? '' : esc(x.text)}</span>`).join('');
 let drawing = 0;
 async function drawStrip() {
   const P = S.P, my = ++drawing, el = $('strip'), live = () => my === drawing;
@@ -173,11 +173,24 @@ async function drawStrip() {
   const of = (kind) => P.tracks.filter((T) => T.kind === kind && T.clips.length), pics = of('picture'), cards = of('words').filter((T) => T.clips.some((k) => k.style !== 'caption'));
   // A recording that talks has a row for its sound; a clip that only has some noise in it doesn't.
   const talks = pics.filter((T) => T.clips.some((k) => k.level > 0 && (S.v.said[k.file] || []).length)), sounds = talks.map((T) => ({ T, name: 'Voice' })).concat(of('sound').map((T) => ({ T, name: nameOf(T) })));
+  // Words on several tracks share a row where they're never on at once.
+  const titles = [];
+  for (const T of cards) {
+    if (P.chapters.length && !T.clips.some((k) => k.style !== 'chapter' && k.style !== 'caption')) continue;
+    const l = T.clips.filter((k) => k.style !== 'caption').map((k) => ({ id: k.id, of: T.id, at: k.at, end: k.end, text: k.text.replace(/\n/g, ' ') })), r = titles.find((x) => !x.l.some((a) => l.some((b) => a.at < b.end - 0.01 && b.at < a.end - 0.01)));
+    if (r) { r.l = r.l.concat(l); r.name = KIND.words; } else titles.push({ name: nameOf(T), l });
+  }
   const html = row('', 'rul', marks) + pics.slice().reverse().map((T) => row(nameOf(T), 'pic', spans(T.clips, D), T.id)).join('') + of('zoom').map((T) => row(nameOf(T), 'wd', spans(T.clips.map((k) => ({ id: k.id, at: k.at, end: k.end, text: labelOf(k) })), D), T.id)).join('')
     + (P.chapters.length ? row('Chapters', 'wd', spans(P.chapters.map((c, i) => ({ at: c.at, end: (P.chapters[i + 1] || { at: D }).at, text: c.title })), D)) : '')
-    + cards.filter((T) => !P.chapters.length || T.clips.some((k) => k.style !== 'chapter' && k.style !== 'caption')).map((T) => row(nameOf(T), 'wd', spans(T.clips.filter((k) => k.style !== 'caption').map((k) => ({ id: k.id, at: k.at, end: k.end, text: k.text.replace(/\n/g, ' ') })), D), T.id)).join('')
+    + titles.map((r) => row(r.name, 'wd', spans(r.l, D))).join('')
     + sounds.map((x, i) => `<div class="vrow" data-t="${esc(x.T.id)}" data-snd="${i}"><u>${esc(x.name)}</u><div class="vtr vsnd"><svg aria-hidden="true"></svg></div></div>`).join('') + '<div class="vhd" id="head"></div>';
-  if (el._h !== html) { const was = el.offsetHeight; el.innerHTML = el._h = html; if (el.offsetHeight !== was) size(); }
+  if (el._h !== html) {
+    // (The pictures there stay till the new ones are drawn.)
+    const was = el.offsetHeight, had = new Map([...el.querySelectorAll('.vpic > [data-k] > canvas')].map((c) => [c.parentNode.dataset.k, c]));
+    el.innerHTML = el._h = html;
+    for (const x of el.querySelectorAll('.vpic > [data-k]')) if (had.has(x.dataset.k)) x.appendChild(had.get(x.dataset.k));
+    if (el.offsetHeight !== was) size();
+  }
   head = $('head');
   at(player.t, player.playing);
   if ($('pict').classList.contains('edge')) for (const r of el.querySelectorAll('.vpic')) r.classList.add('light');
@@ -307,7 +320,7 @@ function hit(x, y) {
   if (!el) return null;
   const row = el.closest('.strip .vrow');
   if (row && x >= xAt(0) - 1) {
-    const s = timeAt(x), T = S.P.tracks.find((q) => q.id === row.dataset.t), k = T && T.clips.find((q) => s >= q.at && s < q.end), of = row.querySelector('u').textContent || 'The video', on = k && row.querySelector(`[data-k="${CSS.escape(k.id)}"]`);
+    const s = timeAt(x), at0 = el.closest('.vtr > [data-t]'), T = S.P.tracks.find((q) => q.id === (at0 || row).dataset.t), k = T && T.clips.find((q) => s >= q.at && s < q.end), of = row.querySelector('u').textContent || 'The video', on = k && row.querySelector(`[data-k="${CSS.escape(k.id)}"]`);
     return Object.assign(moment(s), { anchor: { kind: 'el', path: k ? clipIs(T, k, s) : T ? `track ${T.id}` : 'the video at that time' }, rect: boxOf(on || el.closest('.vtr > span') || row.querySelector('.vtr')), label: of });
   }
   const line = el.closest('.said:not(.vers) > [data-i]');
