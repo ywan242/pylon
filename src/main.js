@@ -6158,6 +6158,18 @@ function tellEnded(x) {
     } catch (e) { console.error('Telling Assistant:', e.message); }
   }
 }
+// A job whose end wasn't told yet, for a card left open (jobAt), and the card is gone without a turn: skipped, closed,
+// or one that doesn't outlive a restart. Looked at a moment later, as an answer begins a turn, which tells it.
+let endsT = null;
+function heldEnds() {
+  const held = () => conns.tasks.filter((t) => t.jobAt && t.status === 'done' && !t.setup && !t.archived);
+  if (endsT || !held().length) return;
+  endsT = setTimeout(() => {
+    endsT = null;
+    if (quitting) return;
+    for (const t of held()) if (!busyTask(t.id) && !(t.queue || []).length && !cardsWait(t).length) { tellEnded(t); conns.updateTask(t.id, { jobAt: 0 }); }
+  }, 1500);
+}
 // A connection task another task started (pyl connect), its turn over however it ended: that one waits for
 // it, so when it wasn't written to, Pylon tells it. Once it's connected and told, that's the end of it: what
 // the user asks for later on the connection's page is theirs.
@@ -12186,7 +12198,7 @@ async function start() {
   } catch (err) { /* none */ }
   Object.assign(keeperRef, makeKeeper({ vault, conns, approve: approveWhy, sshDir: pylon.sshDir, downloadsDir: () => path.join(workspaces.dir(wsNow()), 'Downloads'), checkSsh, onVault: () => sendPages('vault', vault.forUser()) }));
   conns.on('change', pushState);
-  conns.on('tasks', () => M.time('on tasks', () => { M.time('voiceTasks', voiceTasks); M.time('watchTasks', watchTasks); M.time('syncChanges', syncChanges); M.time('syncAsks', syncAsks); M.time('syncDashTasks', syncDashTasks); M.time('syncComments', syncComments); team().changed(); pushState(); sendPages('tasks', null); }));
+  conns.on('tasks', () => M.time('on tasks', () => { M.time('voiceTasks', voiceTasks); M.time('watchTasks', watchTasks); M.time('syncChanges', syncChanges); M.time('syncAsks', syncAsks); M.time('syncDashTasks', syncDashTasks); M.time('syncComments', syncComments); heldEnds(); team().changed(); pushState(); sendPages('tasks', null); }));
   setInterval(() => M.time('dashTick', () => SCR.each(dashTick)), 20000); // (what each screen shows)
   // Test copies still open from before Pylon started anew: nobody is using them, so they close.
   setTimeout(() => { for (const im of [improve].concat(conns.tasks.filter((t) => t.agent && buildsPylon(t)).map(improverOf))) if (im) im.sweep().catch((e) => console.error('Test copies:', e.message)); }, 5000);

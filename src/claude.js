@@ -332,7 +332,7 @@ class Runner extends Base {
         const img = parts.find((p) => p.type === 'image');
         const image = img && img.source ? `data:${img.source.media_type};base64,${img.source.data}` : null;
         // A subagent's answer is its whole report; other results, the start of what came back.
-        this.emit('item', { kind: 'result', id: c.tool_use_id, parent: ev.parent_tool_use_id || '', isError: !!c.is_error, text: textOut.slice(0, 8000), image });
+        this.emit('item', { kind: 'result', id: c.tool_use_id, parent: ev.parent_tool_use_id || '', isError: !!c.is_error, text: textOut.slice(0, 8000), end: textOut.slice(-1000), image });
       }
     } else if (ev.type === 'system' && ev.subtype === 'task_notification' && ev.tool_use_id) {
       this.ended = null; // it's told, and goes on

@@ -109,7 +109,9 @@ function theirs(r, verb, carded) {
 const flat = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 function endedOn(said, it, since) {
   const text = String(it.text || ''), code = it.code !== undefined ? it.code : (text.match(/^(?:Error: )?Exit code (\d+)/) || [])[1], end = flat(it.end || text);
-  return (said || []).some((x) => x.at >= since && (code === undefined || Number(code) === x.code) && end.endsWith(flat(x.out)));
+  // (Only the end of a long one comes along: then it's that end that's looked for in what pyl said.)
+  const cut = String(it.end || '').length >= 1000, same = (out) => end.endsWith(out) || (cut && out.length > end.length && out.endsWith(end));
+  return (said || []).some((x) => x.at >= since && (code === undefined || Number(code) === x.code) && same(flat(x.out)));
 }
 
 module.exports = { theirs, endedOn, cardsOf, optsOf, wordsOf, named, late, LATE, ASK_RULES, readAsk };
