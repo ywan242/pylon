@@ -127,13 +127,15 @@ function cardOf(t, mac) {
   const about = a ? (a.things || []).map((x) => ({ kind: x.kind, name: x.title, sub: [{ design: 'Design', note: 'Note', sheet: 'Sheet' }[x.kind], x.kind === 'pic' ? x.sub : ''].filter(Boolean).join(' · '), pic: !!x.pic, still: x.kind === 'pic' && !x.pic })).concat((a.files || []).map((f) => ({ kind: 'file', name: String(f).split('/').pop(), sub: 'File', pic: false }))) : [];
   if (a && a.type === 'question') return { q: a.id, k: 'question', title: a.ask, options: (a.options || []).map((o) => ({ label: o.label, what: o.desc || '', ...(o.pic ? { pic: true } : {}) })), multi: !!a.multi, own: true, ...(about.length ? { about } : {}) };
   if (a) return { q: a.id, k: 'approve', title: a.ask || a.title, detail: String(a.detail || '').length > 4000 ? `${cut(a.detail, 4000)}\n\nAll of it is on ${mac}.` : a.detail || '', mono: !!a.mono, yes: a.yes || 'Allow', no: a.no || 'Don’t allow', risky: !!a.risky, ...(a.left ? { left: true } : {}), ...(about.length ? { about } : {}) };
-  const NEVER = 'Keys, passwords and cards are never typed on a phone.';
+  const NEVER = 'Keys and cards are never typed on a phone.';
   if (t.key) return { q: t.key.id, k: 'mac', title: t.key.title, ...(t.key.left ? { left: true } : {}), detail: `Add it on ${mac}. ${NEVER}`, no: 'Not now' };
   if (t.pay) return { q: t.pay.id, k: 'mac', title: t.pay.title, ...(t.pay.left ? { left: true } : {}), detail: `Pay on ${mac}. ${NEVER}`, no: 'Not now' };
+  // page: its page can be opened from here (site, mark: whose); acts: what its card offers that needs nothing typed.
+  const P = t.signin && t.signin.page ? { page: true, site: t.signin.name, mark: t.signin.at || null, ...(t.signin.going ? { going: true } : {}), ...(t.signin.acts.length ? { acts: t.signin.acts } : {}) } : {};
   if (t.signin && t.signin.went) return { q: t.signin.id, k: 'mac', title: `Signing in to ${t.signin.name}…`, detail: 'The code went in. The agent carries on by itself.' };
-  if (t.signin && t.signin.code) return { q: t.signin.id, k: 'code', title: `What’s the code from ${t.signin.name}?`, detail: 'It goes straight into the page. The agent doesn’t see it.', n: t.signin.code.n, letters: t.signin.code.letters, no: 'Not now' };
+  if (t.signin && t.signin.code) return { q: t.signin.id, k: 'code', title: `What’s the code from ${t.signin.name}?`, detail: 'It goes straight into the page. The agent doesn’t see it.', n: t.signin.code.n, letters: t.signin.code.letters, no: 'Not now', ...P };
   if (t.signin && t.signin.mac) return { q: t.signin.id, k: 'mac', title: t.signin.title, detail: t.signin.mac.replace('{mac}', mac), no: 'Not now' };
-  if (t.signin) return { q: t.signin.id, k: 'mac', title: t.signin.title, detail: `Sign in on ${mac}. ${NEVER}`, no: 'Not now' };
+  if (t.signin) return { q: t.signin.id, k: 'mac', title: t.signin.title, detail: !t.signin.page ? `Sign in on ${mac}.` : t.signin.chrome ? `That’s on ${mac}. Here, try another way to sign in on the page.` : '', no: 'Not now', ...P };
   // A step on a page, for the user: done there, or from here.
   if (t.guide) return { q: t.guide.id, k: 'page', title: cut(t.guide.say, 1200), site: t.guide.name, mark: t.guide.at || null, no: 'Not now' };
   // A command they ran asks something. A password is never typed, or shown, on a phone.
@@ -161,7 +163,7 @@ function cardsOf(t, mac) {
 }
 function talkOf(t, want, mac) {
   const l = itemsOf(t, want, mac);
-  return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working && !(t.there && t.nostop), now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), cards: cardsOf(t, mac), site: t.site ? { conn: t.site.conn, name: t.site.name, host: t.site.host || '' } : null, error: t.error || '', cut: t.status === 'stopped' && !!t.interrupted,
+  return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working && !(t.there && t.nostop), now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), cards: cardsOf(t, mac), ...(t.signedIn ? { in: t.signedIn } : {}), site: t.site ? { conn: t.site.conn, name: t.site.name, host: t.site.host || '' } : null, error: t.error || '', cut: t.status === 'stopped' && !!t.interrupted,
     first: t.first && t.first.about ? { about: t.first.about.replace('on this Mac', 'on your Mac'), starts: t.first.starts, wait: !!t.first.wait } : null,
     took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
     queue: (t.queue || []).filter((m) => !m.ran).map((m) => ({ id: m.id, k: 'q' + m.id, who: m.from ? m.from.name : '', ...(m.who ? { by: m.who.name } : {}), ...(((m.who || {}).id || '') !== ((t.turnOf || {}).id || '') ? { after: t.turnOf ? `${t.turnOf.name}’s` : 'yours' } : {}), text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.text, re: m.re || '', files: files(m.files) })), runs: runsOf(t, l.items) }, l);
@@ -197,13 +199,14 @@ function doingOf(t, one) {
 /* ---------- Each phone ---------- */
 class Phone {
   constructor(d, link) {
+    this.phone = true; this.live = null; // live: the page it uses (site-far.js): { id: the conversation, at: last asked for }
     Object.assign(this, { d, id: d.id, name: d.name, link, on: false, used: 0, talk: '', want: MORE, last: {}, files: new Map() });
   }
   inUse() { return this.on && this.link.isOpen && Date.now() - this.used < IN_USE; }
 }
 
 // o: { name(), rows(), spaces(), task(id) (null: not one a phone may see), steps(id) (its steps, as they are), say(id, text, files), answer(id, a, name), asked(id, q): that question still waits, decline(id, q, name),
-//      run: { start(id, cmd), stop(id, force), answer(id, q, yes), out(id, cmd) }, stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, view(id, a), bytes(id, a) (phone-view.js), page(id, does, a) (phone-page.js), keep(device), off(device), pushKeys() }
+//      run: { start(id, cmd), stop(id, force), answer(id, q, yes), out(id, cmd) }, stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, view(id, a), bytes(id, a) (phone-view.js), page(id, does, a) (phone-page.js), livePage(id) (the tab it may use now), far() (site-far.js), touched(tab), signAct(id, q, act) (a button of a sign-in's card), keep(device), off(device), pushKeys() }
 // 'change' (phone): it began or stopped using this Pylon.
 class Phones extends EventEmitter {
   constructor(o) {
@@ -239,7 +242,7 @@ class Phones extends EventEmitter {
     p.hush = () => Promise.resolve(this.o.voice(voice, { does: 'stop' })).catch(() => {});
     // The message box had been tapped and no keyboard came: it got a new box. Said in the log, as nobody sees it here.
     l.handle('nokeys', did((a) => { this.o.noKeys(String(a.tap || '').replace(/[^\w ,+-]/g, '').slice(0, 200)); return true; }));
-    l.handle('away', () => { p.hush(); if (p.on) { p.on = false; this.emit('change', p); } return true; });
+    l.handle('away', () => { p.hush(); this.unlive(p); if (p.on) { p.on = false; this.emit('change', p); } return true; });
     l.handle('say', did((a) => this.say(p, may(a.id), a)));
     l.handle('file', did((a) => this.file(p, a)));
     l.handle('answer', did((a) => { may(a.id); if (!['allow', 'deny', 'answer', 'skip'].includes(a.choice)) return false; return this.o.answer(String(a.id), { q: String(a.q), choice: String(a.choice), picked: (Array.isArray(a.picked) ? a.picked : []).map(String) }, p.name); }));
@@ -255,9 +258,13 @@ class Phones extends EventEmitter {
     // The website it's on: as it looks now; and, while it waits for the user there, used from here (phone-page.js).
     l.handle('page', did((a) => {
       may(a.id);
+      if (a.does === 'live') return this.live(p, String(a.id), a);
+      if (a.does === 'act') return this.o.signAct(String(a.id), String(a.q || ''), String(a.act || ''));
+      if (p.live && a.does === 'look' && a.live) p.live.at = Date.now();
       const does = ['look', 'tap', 'scroll', 'type', 'choose', 'back', 'code', 'box'].includes(a.does) ? a.does : 'look';
-      return this.o.page(String(a.id), does, { have: String(a.have || ''), big: !!a.big, x: a.x, y: a.y, by: a.by, n: a.n | 0, text: String(a.text || ''), q: String(a.q || ''), not: !!a.not, ok: !!a.ok });
+      return this.o.page(String(a.id), does, { live: !!(a.live && p.live), have: String(a.have || ''), big: !!a.big, x: a.x, y: a.y, by: a.by, n: a.n | 0, text: String(a.text || ''), pw: !!a.pw, q: String(a.q || ''), not: !!a.not, ok: !!a.ok });
     }));
+    l.on('event', (name, a) => { if (name === 'site' && p.live && a) this.touch(p, a); });
     l.handle('run', did((a) => this.run(may(a.id), a)));
     // A project (docs/PROJECTS.md): its page, a file of its Resources a piece at a time; files added, a version gone back to, a new agent on it.
     l.handle('project', did(async (a) => {
@@ -277,7 +284,7 @@ class Phones extends EventEmitter {
     l.handle('push', did((a) => { const was = JSON.stringify(d.push || null); d.push = a.sub ? cleanSub(a.sub) : null; if (JSON.stringify(d.push) !== was) this.o.keep(d); return !!d.push; }));
     l.handle('off', () => { setImmediate(() => this.o.off(d)); return true; });
     l.on('open', () => { p.last = {}; p.words.clear(); this.emit('change', p); });
-    l.on('lost', () => { if (p.on) { p.on = false; this.emit('change', p); } });
+    l.on('lost', () => { this.unlive(p); if (p.on) { p.on = false; this.emit('change', p); } });
     l.room.on('gone', () => l.room.make(d.owner).catch(() => {}));
     l.start();
     return l;
@@ -286,11 +293,30 @@ class Phones extends EventEmitter {
     const p = this.all.get(d.id);
     if (!p) return;
     this.all.delete(d.id);
-    p.hush();
+    p.hush(); this.unlive(p);
     p.link.event('bye', {});
     setTimeout(() => p.link.end(d.owner), 1500);
   }
   quit() { for (const p of this.all.values()) p.link.end(); }
+
+  /* ---------- A page used from it, live (site-far.js) ---------- */
+  live(p, id, a) {
+    this.unlive(p);
+    if (a.off) return true;
+    const t = this.o.livePage(id), size = (n) => Math.min(1400, Math.max(200, Math.round(Number(n) || 0)));
+    if (!t) return { live: false };
+    this.o.far().on(p, { g: a.g, k: a.k }, { wc: t.wc, b: [0, 0, size(a.w), size(a.h)] });
+    p.live = { id, at: Date.now(), tick: setInterval(() => { if (Date.now() - p.live.at > 6000 || this.o.livePage(id) !== t) this.unlive(p); else this.o.far().fits(p); }, 1000) };
+    return { live: true, tab: t.wc.id };
+  }
+  unlive(p) { if (!p.live) return; clearInterval(p.live.tick); p.live = null; this.o.far().gone(p); }
+  // Fingers only: words go by `type`, which looks at the box first.
+  touch(p, a) {
+    const t = this.o.livePage(p.live.id), l = (Array.isArray(a.l) ? a.l : []).filter((x) => x && ['down', 'up', 'move', 'wheel'].includes(x.t));
+    if (!t || t.wc.id !== a.v) return;
+    if (l.length) { p.used = Date.now(); this.o.touched(t); }
+    this.o.far().got(p, { v: a.v, g: a.g, drew: a.drew, l });
+  }
 
   /* ---------- What changed, to those looking ---------- */
   project(id) { for (const p of this.open()) if (p.on && !p.talk) p.link.event('project', { id }); }

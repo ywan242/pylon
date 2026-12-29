@@ -60,13 +60,14 @@ class Viewer {
     this.img = null; this.last = null; this.was = null; this.size = '';
     this.moving = false; this.bigAt = 0; this.sentAt = 0; this.rest = null; this.soon = null;
   }
-  picture(i) { this.img = i; this.go(); }
+  picture(i) { this.img = i; this.imgAt = Date.now(); this.go(); }
   drew(n) { for (const [k, b] of this.fly) if (k <= n) { this.fly.delete(k); this.bytes -= b; } this.go(); }
   full() { return this.fly.size >= FLY || (this.fly.size > 0 && this.bytes > FLY_BYTES); }
   go(sharp) {
     if ((!this.img && !sharp) || this.full() || this.soon) return;
     const now = Date.now();
     if (this.moving && !sharp && now - this.sentAt < EVERY) { this.soon = setTimeout(() => { this.soon = null; this.go(); }, EVERY - (now - this.sentAt)); return; }
+    if (this.img) this.at = this.imgAt; // when it was made
     const i = this.img || this.last, { width: w, height: h } = i.getSize(), px = i.toBitmap(), size = `${w}x${h}`;
     this.img = null; this.last = i;
     const all = { x: 0, y: 0, width: w, height: h };
@@ -89,10 +90,21 @@ class Viewer {
     const d = p.toJPEG(small ? 50 : r.width * r.height < 200000 ? 85 : 72);
     this.sentAt = Date.now();
     this.fly.set(++this.n, d.length); this.bytes += d.length;
-    this.seat.link.loose('site', { v: this.P.id, g: this.g, n: this.n, b: [r.x, r.y, r.width, r.height], s: [w, h], d: d.toString('base64') });
+    const say = { v: this.P.id, g: this.g, n: this.n, b: [r.x, r.y, r.width, r.height], s: [w, h], d: d.toString('base64') };
+    if (this.seat.phone) this.ifClear(say, this.at); else this.seat.link.loose('site', say);
+  }
+  // To a phone no picture goes while a password's words show on the page (phone-page.js), or while that can't be told:
+  // asked after the picture was made and before it goes. Then the whole of it again, once they're hidden.
+  async ifClear(say, at) {
+    const shows = await this.P.F.o.shows(this.P.t, at).catch(() => null);
+    if (this.ended) return;
+    if (shows === false) { this.seat.link.loose('site', say); return; }
+    this.drew(this.n); this.was = null;
+    clearTimeout(this.later);
+    this.later = setTimeout(() => { if (!this.ended && !this.P.wc.isDestroyed()) this.P.begin(); }, 400);
   }
   settle() { if (this.full()) { this.rest = setTimeout(() => this.settle(), 50); return; } this.moving = false; clearTimeout(this.soon); this.soon = null; this.go(true); }
-  end() { clearTimeout(this.rest); clearTimeout(this.soon); this.soon = this.rest = null; this.img = this.last = this.was = null; this.go = () => {}; }
+  end() { this.ended = true; clearTimeout(this.later); clearTimeout(this.rest); clearTimeout(this.soon); this.soon = this.rest = null; this.img = this.last = this.was = null; this.go = () => {}; }
 }
 
 // A page with someone looking.
@@ -112,13 +124,16 @@ class Page {
     const files = (e, m, p, s) => { if (m === 'Page.fileChooserOpened' && !t.agents) this.files(p, s).catch((x) => console.error('A file for a site:', x.message)); };
     wc.debugger.on('message', files); this.offs.push(() => wc.debugger.off('message', files));
     // Whatever the page opens or asks (a menu, its own question, a file) shows where it's used.
-    t.far = Object.assign((fn) => this.where(fn), { inside: () => !!this.box });
+    t.far = Object.assign((fn) => this.where(fn), { inside: () => !!this.box, phone: () => !!(this.user() || {}).phone });
     // Its pictures keep the size they were begun with: the page would stand in the middle of the old one, and a click land beside
     // what's seen. (Also when it's Pylon's window here that changed.)
     const size = () => { const b = t.view.getBounds(); return `${b.width}x${b.height}`; };
     let was = size();
     const sized = () => { const n = size(); if (n !== was) { was = n; this.begin(); } };
     t.view.on('bounds-changed', sized); this.offs.push(() => t.view.off('bounds-changed', sized));
+    // As wide as the phone, until the page says it needs more.
+    on('did-navigate', () => this.phoneFit());
+    on('dom-ready', () => this.phoneWide()); on('did-stop-loading', () => this.phoneWide());
     this.focus();
     this.boxes();
   }
@@ -134,7 +149,9 @@ class Page {
   }
   say(d) { for (const v of this.seen.values()) v.seat.link.loose('site', Object.assign({ v: this.id, g: v.g }, d)); }
   // Used at the home itself meanwhile (both have it open): there.
-  where(fn) { const v = this.by && Date.now() - this.byAt < 60000 && this.seen.get(this.by) ? this.seen.get(this.by) : this.box ? this.seen.values().next().value : null; return v && v.seat.screen ? v.seat.screen.run(fn) : this.F.o.here(fn); }
+  // On a phone nothing opens: its page asks what waits there (phone-page.js, look), and answers.
+  where(fn) { const s = this.user(); return s && s.phone ? new Promise(() => {}) : s && s.screen ? s.screen.run(fn) : this.F.o.here(fn); }
+  user() { const v = this.by && Date.now() - this.byAt < 60000 && this.seen.get(this.by) ? this.seen.get(this.by) : this.box ? this.seen.values().next().value : null; return v ? v.seat : null; }
   // The page takes keys, and shows where they go, though its window never has the keyboard.
   focus() { if (this.t.manual) { if (this.box) this.wc.focus(); } else this.t.cdp('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {}); }
 
@@ -144,7 +161,7 @@ class Page {
     if (this.ended || this.wc.isDestroyed()) return;
     this.b = b;
     const w = Math.max(200, b[2]), h = Math.max(150, b[3]), o = this.F.o;
-    if (o.shown(this.t)) { if (this.box) this.leave(); return; }
+    if (o.shown(this.t, !!this.phone())) { if (this.box) this.leave(); return; }
     if (!this.box) {
       const x = this.box = new BaseWindow({ width: w, height: h, show: false, frame: false, hasShadow: false, focusable: ALONE, skipTaskbar: true, hiddenInMissionControl: true, resizable: false, enableLargerThanScreen: true, title: 'Pylon' });
       x.setOpacity(0); x.setIgnoreMouseEvents(true);
@@ -159,6 +176,21 @@ class Page {
     if (cw !== w || ch !== h) this.box.setContentSize(w, h);
     if (v.x || v.y || v.width !== w || v.height !== h) { this.t.view.setBounds({ x: 0, y: 0, width: w, height: h }); this.wc.invalidate(); }
     if (!this.t.view.getVisible()) this.t.view.setVisible(true);
+  }
+  // For a phone the page is laid out as wide as the phone, as most sites have a layout for that. One that has none (it runs
+  // out at the side) gets the width it needs, and is seen smaller.
+  phone() { const v = [...this.seen.values()]; return v.length && v.every((x) => x.seat.phone) ? v[v.length - 1].place : null; }
+  async bars(hide) { if (!this.t.manual) await this.t.cdp('Emulation.setScrollbarsHidden', { hidden: hide }).catch(() => {}); } // (a phone has none; seen from the page's next size on)
+  phoneFit() { const p = this.phone(); if (p) this.fit([0, 0, p[0], p[1]]); }
+  async phoneWide() {
+    const p = this.phone();
+    if (!p || !this.box || this.t.dialog) return;
+    // Measured once it has the width it was just given (a moment later; one that never says so is measured as it is).
+    const z = this.wc.getZoomFactor(), has = Math.round(this.b[2] / z);
+    const need = z * await this.t.evalIsolated(`(async () => { for (let i = 0; i < 20 && Math.abs(innerWidth - ${has}) > 1; i++) await new Promise((r) => setTimeout(r, 25)); return Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0); })()`, 'pylon-far').catch(() => 0);
+    if (this.ended || this.phone() !== p || !(need > this.b[2] * 1.05)) return;
+    const w = Math.min(1100, Math.ceil(need));
+    this.fit([0, 0, w, Math.round(p[1] * w / p[0])]);
   }
   leave() {
     const x = this.box; this.box = null;
@@ -239,6 +271,7 @@ class Page {
     });
   }
   async files(p, session) {
+    if (this.t.far.phone()) { this.F.o.noFile(this.t); return; }
     const r = await this.where(() => dialog.showOpenDialog({ properties: ['openFile'].concat(p.mode === 'selectMultiple' ? ['multiSelections'] : []) }));
     if (!r.canceled && r.filePaths.length && !this.wc.isDestroyed()) await this.t.cdp('DOM.setFileInputFiles', { files: r.filePaths, backendNodeId: p.backendNodeId }, session || undefined);
   }
@@ -253,13 +286,16 @@ class Page {
     if (this.wc.isDestroyed()) { if (this.box) this.box.destroy(); this.box = null; return; }
     for (const f of this.offs) f();
     this.wc.endFrameSubscription();
+    this.bars(false);
     if (!t.manual) for (const [m, p] of [['Emulation.setFocusEmulationEnabled', { enabled: false }], ['Page.setInterceptFileChooserDialog', { enabled: false }]]) t.cdp(m, p).catch(() => {});
     // (Those it still waits for a list in are let go: the guard stays in the page, and does as Chromium would for the user here.)
     if (this.box) this.leave();
   }
 }
 
-// o: { tab(id) → this Mac's website tab by its page's number, shown(t) → it's on screen on this Mac, take(t) and back(t) (its view
+// (A phone is a seat too, with no screen of its own: phone.js.)
+// shows(t): a password's words show on the page; noFile(t): the phone is told that a file is chosen at the Mac.
+// o: { tab(id) → this Mac's website tab by its page's number, shown(t, phone) → it's on screen on this Mac (for a phone: and someone is at it, else the page takes the phone's size), take(t) and back(t) (its view
 //      leaves Pylon's window, and is put back), here(fn) (run on this Mac's own screen) }
 class Sites {
   constructor(o) { this.o = o; this.pages = new Map(); }
@@ -271,8 +307,11 @@ class Sites {
     if (!P) this.pages.set(t.wc.id, P = new Page(this, t));
     const was = P.seen.get(seat);
     if (was) was.end();
-    P.seen.set(seat, new Viewer(P, seat, a));
-    P.fit(s.b);
+    const V = new Viewer(P, seat, a);
+    P.seen.set(seat, V);
+    if (seat.phone) V.place = s.b.slice(2);
+    if (seat.phone) P.bars(true).then(() => { if (!P.ended) { P.phoneFit(); P.phoneWide(); } });
+    else P.fit(s.b);
     P.begin();
     if (P.cursor) P.say({ cursor: P.cursor });
     return true;
@@ -284,6 +323,8 @@ class Sites {
     if (P.by === seat) P.by = null;
     if (!P.seen.size) this.shut(P);
   }
+  // Someone may have come to this Mac, or left it, since: its size is theirs, or the phone's.
+  fits(seat) { for (const P of this.pages.values()) if (P.seen.has(seat) && !!P.box === this.o.shown(P.t, !!P.phone())) { P.phoneFit(); P.phoneWide(); } }
   shut(P) { if (this.pages.get(P.id) === P) this.pages.delete(P.id); P.end(); }
   got(seat, a) { const P = this.pages.get(a.v); if (P) P.got(seat, a); }
   // What a device has on screen now (home.js, look): the ones it left are over.

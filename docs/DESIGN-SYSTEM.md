@@ -479,13 +479,16 @@ where it ends up; a transform brings it there.
   meanwhile adds to what's left, and the speed carries on. Scrolled up, nothing in view moves; a hand
   on the wheel ends a glide.
 - **Your message**: fades in, rising 12px, 240ms; the box's top edge comes down on the same spring.
-- **The row at work**: one for the whole turn, always last. It comes in 160ms, its words change twice
-  a second at most, and it's away (100ms) while an answer's words come in or once the turn ends.
+- **The row at work** (`rowmove.js`, the Mac and the phone; drawn in "The running row, moving"): one line over the message box,
+  outside what scrolls, so its distance to the box never changes; the conversation keeps room for it at its end (`.rowroom`).
+  At most 360px wide (the phone 320), whole words, then "…". It comes in 160ms and is away (100ms) while an answer's words
+  come in or once the turn ends. Another message: the old words go up 6px in 100ms, the new ones come from 10px below, word by
+  word; those both start with stay. The width follows in 360ms on the spring, the dot beats once. Each message stays 800ms at
+  least, then the newest shows. Its list opens in the conversation, right above it (on the phone, over the page).
 - **Words**: whole ones, each fading in over 240ms, linear, in the colour it ends up in. What waits is out in 0.6s, at 14 to 90 a
   second; once the turn has ended, within 400ms. A table or a code block comes whole.
 - **Anything else new** (a message, a file): what's there makes way first, 100ms,
   then it fades in rising 4px, 240ms.
-- **What leaves** (the row at work): fades out where it was, 100ms.
 - **A card** over the box, and its row when folded (`cardmove.js`, the Mac and the phone; drawn in "Cards, moving"): one sheet.
   Its bottom stays put and only its top edge travels, on the conversation's spring and in step with it, so the last row
   keeps its distance. The new card is laid out at once, where it ends up, and takes clicks there; its paper is drawn behind it

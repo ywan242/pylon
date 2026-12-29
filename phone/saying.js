@@ -4,8 +4,8 @@
 // there (#writing) and, once the answer itself has come, in its place (place); when all of it shows, the item is drawn as ever.
 const { WORDS, still, spring, beat, paced, stopsOf, soFar, Fade, fadeWords } = require('../ui/pages/words.js');
 
-// o: { $, S (app.js), html(text) → as HTML, now() (the Mac's clock), drawn(k): that item is all there }
-function writer({ $, S, html, now, drawn }) {
+// o: { $, S (app.js), html(text) → as HTML, now() (the Mac's clock), drawn(k): that item is all there, row(): draws the row at work }
+function writer({ $, S, html, now, drawn, row: rowAt }) {
   const W = Object.assign({ k: '', el: null, raf: 0, t: null }, WORDS); // k: the item it is, '': none
   const goes = (t) => t.status === 'running' || t.status === 'needs'; // (a card waits for the user: the turn goes on after it)
   /* ---------- What comes ---------- */
@@ -65,7 +65,7 @@ function writer({ $, S, html, now, drawn }) {
     W.t = setTimeout(() => tick(true), 400);
   }
   // The row at work: away while words come in (app.css). Back when none come for a while.
-  function row(on) { const c = $('.cv'); if (c) c.classList.toggle('saying', on); }
+  function row(on) { const c = $('.cv'); if (!c || c.classList.contains('saying') === on) return; c.classList.toggle('saying', on); rowAt(); }
   // Only what changed is drawn again, and text that grew only grows: words selected in it stay so.
   function put(el, now) {
     const was = [...el.childNodes], is = [...now.childNodes];

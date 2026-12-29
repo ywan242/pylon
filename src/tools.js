@@ -866,7 +866,8 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     }
     const done = [], shut = t.vaultFilled;
     // No picture of the page from before the first box is filled (one taken between two would show it).
-    if (item.kind !== 'login' || plan.some((p) => p.key === 'password')) t.vaultFilled = true;
+    // ('login': only a password, which its box hides. The user's own phone may go on with that page: phone-page.js.)
+    if (item.kind !== 'login' || plan.some((p) => p.key === 'password')) t.vaultFilled = item.kind === 'login' && (!shut || shut === 'login') ? 'login' : true;
     for (const p of plan) {
       const ok = await page(t, `__cb.fill(${JSON.stringify(p.inp.ref)}, ${JSON.stringify(p.value)})`);
       if (ok) {

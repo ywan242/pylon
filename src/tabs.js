@@ -182,6 +182,8 @@ class Tab {
     };
     d.show = () => {
       if (d.done || d.box || this.mgr.win.isDestroyed()) return;
+      // Someone looks at it on a phone, where it's asked: here once they've gone.
+      if (this.far && this.far.phone()) { clearTimeout(d.timer); d.timer = setTimeout(d.show, 2000); return; }
       d.box = new AbortController();
       let host = '';
       try { host = new URL(this.wc.getURL()).host; } catch (e) { /* none */ }
@@ -284,7 +286,8 @@ class Tab {
   // The frames of the page whose content its own scripts can't reach (another site's), in page
   // order: [{ frameId, session (the debugger session it runs in), owner (the frame holding it),
   // ownerSession, no (a number of its own, for its refs) }].
-  async frames() {
+  // ms: how long each site's part may take to answer; one that doesn't is marked hung; when it's the page itself, this fails.
+  async frames(ms) {
     if (this.manual) return [];
     this.attach();
     this.frameNos = this.frameNos || new Map();
@@ -292,7 +295,17 @@ class Tab {
     const out = [];
     const walk = async (session, depth) => {
       let tree;
-      try { tree = (await this.cdp('Page.getFrameTree', {}, session)).frameTree; } catch (e) { return; }
+      try {
+        const asked = this.cdp('Page.getFrameTree', {}, session);
+        let timer;
+        const r = await (ms ? Promise.race([asked, new Promise((ok) => { timer = setTimeout(ok, ms, null); })]).finally(() => clearTimeout(timer)) : asked);
+        if (!r) {
+          if (!session) throw new Error('The page is busy.');
+          for (const f of out) if (f.session === session) f.hung = true;
+          return;
+        }
+        tree = r.frameTree;
+      } catch (e) { if (ms && !session) throw e; return; }
       const seen = new Set();
       const visit = async (node) => {
         for (const ch of node.childFrames || []) {
@@ -532,7 +545,8 @@ class Tab {
     if (this.byAgent() || this.staying || this.mgr.win.isDestroyed() || !(this.far || this.mgr.onScreen(this))) return;
     this.staying = true;
     const to = this.going && Date.now() - this.going.at < 3000 ? this.going : null;
-    this.there(() => dialog.showMessageBox(this.mgr.win, { message: 'Leave this page?', detail: 'What you changed on it may not be saved.', buttons: ['Leave', 'Stay'], defaultId: 0, cancelId: 1 })).then((r) => {
+    // (From a phone: a tap on a link means it.)
+    (this.far && this.far.phone() ? Promise.resolve({ response: 0 }) : this.there(() => dialog.showMessageBox(this.mgr.win, { message: 'Leave this page?', detail: 'What you changed on it may not be saved.', buttons: ['Leave', 'Stay'], defaultId: 0, cancelId: 1 }))).then((r) => {
       this.staying = false;
       if (r.response !== 0 || this.wc.isDestroyed()) return;
       this.leaveOk = true;

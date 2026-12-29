@@ -4163,7 +4163,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (argv.includes('--open') ? !n || words.length : !words.length) return { out: USE, code: 64 };
       const own = t.id === ctx.task, whose = own ? 'your conversation' : `the conversation of ${t.name || t.id}`, inIt = own ? '' : ` --in ${inId(t)}`;
       const { env } = t.agent === 'codex' ? await require('./codex').findCodex() : await require('./claude').findClaude();
-      const r = t.session && !t.there ? await FIND.look({ agent: t.agent || 'claude', session: t.session, env, ...(n ? { n } : { words }) }) : null;
+      const r = t.session && !t.there ? await FIND.look({ agent: t.agent || 'claude', sessions: [...(t.sessions || []), t.session], env, ...(n ? { n } : { words }) }) : null;
       if (!r) return { out: `What was said in ${whose} isn’t on this Mac${t.session ? '' : ' yet, or its AI no longer has it'}. pyl agents show${own ? '' : ' ' + inId(t)} --steps has its steps.`, code: 1 };
       if (n) return r.piece ? { out: `[Piece ${n} · ${day(r.piece.at)} · ${r.piece.who}]\n${r.piece.text}\n[End of piece ${n}]`, code: 0 } : { out: `No piece ${n} in ${whose}. pyl agents find "<words>"${inIt} gives the numbers.`, code: 1 };
       if (!r.hits.length) return { out: `Nothing in ${whose} has ${words.length > 1 ? 'all of these words in one piece. Try fewer, or others.' : `“${words[0]}”.`}`, code: 0 };

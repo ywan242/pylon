@@ -189,14 +189,21 @@ function around(text, words) {
   const a = Math.max(0, best.i - AROUND), b = Math.min(text.length, best.i + first.length + AROUND);
   return (a ? '…' : '') + text.slice(a, b).replace(/\s+/g, ' ').trim() + (b < text.length ? '…' : '');
 }
-function find({ agent, file, words }) {
-  const hits = [], seen = new Set(), re = rough(words);
+// (files: its conversation's files, the oldest first: Claude Code begins another when Pylon has it shortened between two
+// jobs, main.js. A piece of the second is number.1, of the third number.2.)
+function find({ agent, files, words }) {
+  const all = { hits: [], seen: new Set() };
+  for (let i = files.length - 1; i >= 0 && all.hits.length < MOST; i--) if (files[i]) findIn({ agent, file: files[i], words, of: i ? '.' + i : '' }, all);
+  return all.hits.sort((a, b) => b.at - a.at).slice(0, MOST);
+}
+function findIn({ agent, file, words, of }, { hits, seen }) {
+  const re = rough(words);
   const take = (p) => {
     const low = p.text.toLowerCase();
     if (!words.every((w) => low.includes(w))) return;
     const some = around(p.text, words), key = some.replace(/\W*…|…\W*/g, '').toLowerCase();
     if (seen.has(key)) return;
-    seen.add(key); hits.push({ n: p.n, at: p.at, who: p.who, some });
+    seen.add(key); hits.push({ n: p.n + of, at: p.at, who: p.who, some });
   };
   const fd = fs.openSync(file, 'r');
   try {
@@ -216,9 +223,10 @@ function find({ agent, file, words }) {
       if (hits.length > had && ++n >= MOST) break;
     }
   }
-  return hits.sort((a, b) => b.at - a.at).slice(0, MOST);
 }
-function open({ agent, file, n }) {
+function open({ agent, files, n: name }) {
+  const [, n, of] = /^(.*?)(?:\.(\d+))?$/.exec(name), file = files[Number(of || 0)];
+  if (!file) return null;
   if (!/^\d+$/.test(n)) {
     const f = path.join(file.slice(0, -6), 'tool-results', n + '.txt');
     return agent === 'claude' && /^[\w-]+$/.test(n) && fs.existsSync(f) ? { ...gave(fs.readFileSync(f, 'utf8')), at: fs.statSync(f).mtimeMs, n } : null;
@@ -229,7 +237,7 @@ function open({ agent, file, n }) {
     return Number(n) < size ? pieces(agent, fd, lineAt(fd, Number(n), size)).find((p) => p.n === n) || null : null;
   } finally { fs.closeSync(fd); }
 }
-// { agent, session, env, words } → pieces, or { agent, session, env, n } → that one, whole; null: its file isn't on this Mac.
+// { agent, sessions, env, words } → pieces, or { agent, sessions, env, n } → that one, whole; null: none of its files is on this Mac.
 function look({ env = process.env, ...o }) {
   o.env = { CODEX_HOME: env.CODEX_HOME, CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR };
   return new Promise((ok, no) => {
@@ -255,7 +263,7 @@ function shortened(agent, id, env) {
 }
 
 if (!isMainThread && workerData && workerData.find) {
-  const o = workerData.find, file = fileOf(o.agent, o.session, o.env);
-  parentPort.postMessage(!file ? null : o.words ? { hits: find({ ...o, file }) } : { piece: open({ ...o, file }) });
+  const o = workerData.find, files = o.sessions.map((id) => fileOf(o.agent, id, o.env));
+  parentPort.postMessage(!files.some(Boolean) ? null : o.words ? { hits: find({ ...o, files }) } : { piece: open({ ...o, files }) });
 }
 module.exports = { look, shortened, fileOf, find, open, said, bare, TOP, END, MOST };
