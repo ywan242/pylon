@@ -1581,6 +1581,24 @@ function paneHands(task) {
   const m = task.waiting === 'manual' && SCR.here.tabs.all().find((x) => x.manual && !x.wc.isDestroyed() && x.usedBy && x.usedBy.task === task.id);
   return m ? { id: 'm' + m.id, tab: m.id } : null;
 }
+// A conversation, for its page. a: { have (what of its steps it has: stepsSince), pick (the tab the user just opened) }; t: the page's own tab
+function taskGet(task, a, t) {
+  const r = taskRunners.get(task.id);
+  const { pages, earlier, hands, focus, usedAt } = taskPages(task, { tab: String(a.pick || '') });
+  // What it's waiting on: the connection of the command still running.
+  const run = task.status === 'needs' && task.steps.slice().reverse().find((x) => x.kind === 'cmd' && x.state === 'run');
+  const m = run && ran(run.cmd).match(PYL_CMD);
+  const on = m && conns.find(m[2]);
+  return Object.assign({}, task, stepsSince(task.steps || [], a.have), { live: taskLive.get(task.id) || null, left: leftOf(task.id), mode: modeOf(task), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: askShown(task.id), needsIn: needsIn(task),
+    key: waitShown(keyWaits, task) ? (({ id, fields, title, detail, create, left }) => ({ id, fields, title, detail, create, left }))(waitShown(keyWaits, task)) : null,
+    pay: waitShown(payWaits, task) ? (({ id, fields, title, detail, note, left }) => ({ id, fields, title, detail, note, left }))(waitShown(payWaits, task)) : null,
+    ran: Object.fromEntries(Object.entries(runsNow(task)).map(([k, v]) => [k, { state: v.state, code: v.code, stopped: v.stopped, asks: !!v.ask }])),
+    ...(task.assistant ? { assist: assistantView(task) } : {}), first: firstOf(task), ...stepUses(task), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, hookCount: task.kind === 'agent' ? bundle(wsOfTask(task)).hooks.list('agent:' + task.id).length : 0, files: ((l) => l.concat(shownFiles(task).filter((f) => !l.some((x) => x.name === f.name))))(taskFiles(task)), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
+    signin: (task.status === 'needs' || atRest(task)) && signWaits.get(task.id) ? (({ title, detail, watching, buttons, plain, noPage }) => ({ title, detail, watching, plain: !!plain, noPage: !!noPage, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
+    pages, earlier, hands, fresh: paneFresh(task, pages, earlier), focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
+    waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null,
+    ai: task.there ? null : aiView().find((v) => v.agent === aiKey(task)) || null }, task.there ? thereView(task) : Object.assign({ guests: guestsWith(task) }, forThem(task)));
+}
 function taskPages(task, o) {
   o = o || {};
   // Its workspace's notes, sheets, designs and dashboards, whichever workspace is shown.
@@ -7598,6 +7616,7 @@ function wireTask(id, r) {
     if (!t) return;
     if (quitting) return; // cut off by Pylon closing: kept as working, so it goes on after (resumeInterrupted)
     if (it.kind === 'live') { onLive(id, it); return; }
+    if (it.kind === 'say') { sendPages('tasksay', { id, text: it.text }); return; } // the words of its answer as they come: ui/pages/saying.js
     // Its conversation is gone: begun again with what was said, once, when this turn has ended.
     if (it.kind === 'lost') { conns.updateTask(id, { session: '' }); gone = true; return; }
     if (it.kind === 'tool' || it.kind === 'text') filesTold(id);
@@ -10203,21 +10222,8 @@ async function pageCommand(t, cmd, arg) {
     case 'task-get': {
       const task = conns.task(String(a.id));
       if (!task) return null;
-      const r = taskRunners.get(task.id);
-      const { pages, earlier, hands, focus, usedAt } = taskPages(task, { tab: String(a.pick || '') });
-      // What it's waiting on: the connection of the command still running.
-      const run = task.status === 'needs' && task.steps.slice().reverse().find((x) => x.kind === 'cmd' && x.state === 'run');
-      const m = run && ran(run.cmd).match(PYL_CMD);
-      const on = m && conns.find(m[2]);
-      return Object.assign({}, task, stepsSince(task.steps || [], a.have), { live: taskLive.get(task.id) || null, left: leftOf(task.id), mode: modeOf(task), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: askShown(task.id), needsIn: needsIn(task),
-        key: waitShown(keyWaits, task) ? (({ id, fields, title, detail, create, left }) => ({ id, fields, title, detail, create, left }))(waitShown(keyWaits, task)) : null,
-        pay: waitShown(payWaits, task) ? (({ id, fields, title, detail, note, left }) => ({ id, fields, title, detail, note, left }))(waitShown(payWaits, task)) : null,
-        ran: Object.fromEntries(Object.entries(runsNow(task)).map(([k, v]) => [k, { state: v.state, code: v.code, stopped: v.stopped, asks: !!v.ask }])),
-        ...(task.assistant ? { assist: assistantView(task) } : {}), first: firstOf(task), ...stepUses(task), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, hookCount: task.kind === 'agent' ? bundle(wsOfTask(task)).hooks.list('agent:' + task.id).length : 0, files: ((l) => l.concat(shownFiles(task).filter((f) => !l.some((x) => x.name === f.name))))(taskFiles(task)), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
-        signin: (task.status === 'needs' || atRest(task)) && signWaits.get(task.id) ? (({ title, detail, watching, buttons, plain, noPage }) => ({ title, detail, watching, plain: !!plain, noPage: !!noPage, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
-        pages, earlier, hands, fresh: paneFresh(task, pages, earlier), focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
-        waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null,
-        ai: task.there ? null : aiView().find((v) => v.agent === aiKey(task)) || null }, task.there ? thereView(task) : Object.assign({ guests: guestsWith(task) }, forThem(task)));
+      const S = bundle(wsOfTask(task));
+      return KEEP.once([S.notes, S.designs, S.dashboards, designs], () => taskGet(task, a, t));
     }
     // The user opened or shut the panel, or turned it to another tab: kept with the conversation.
     case 'pane-keep': {

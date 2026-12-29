@@ -264,18 +264,20 @@ class Runner extends Base {
     const L = this.live || (this.live = { doing: '', chars: 0, input: '', name: '' });
     if (e.type === 'content_block_start') {
       const b = e.content_block || {};
-      Object.assign(L, { doing: b.type === 'thinking' || b.type === 'redacted_thinking' ? 'think' : b.type === 'tool_use' ? 'tool' : b.type === 'text' ? 'text' : '', name: b.name || '', chars: 0, input: '', since: Date.now() });
+      Object.assign(L, { doing: b.type === 'thinking' || b.type === 'redacted_thinking' ? 'think' : b.type === 'tool_use' ? 'tool' : b.type === 'text' ? 'text' : '', name: b.name || '', chars: 0, input: '', text: String(b.text || ''), since: Date.now() });
       this.liveOut(true);
     } else if (e.type === 'content_block_delta' && e.delta) {
       const d = e.delta;
       if (d.type === 'input_json_delta') { L.input += d.partial_json || ''; L.chars = L.input.length; }
-      else if (d.type === 'text_delta') L.chars += (d.text || '').length;
+      else if (d.type === 'text_delta') { L.chars += (d.text || '').length; L.text += d.text || ''; this.sayOut(); }
       else if (d.type === 'thinking_delta') L.chars += (d.thinking || '').length;
       this.liveOut(false);
     } else if (e.type === 'message_stop') {
-      L.doing = ''; this.liveOut(true);
+      L.doing = ''; clearTimeout(this.sayT); this.sayT = null; this.liveOut(true);
     }
   }
+  // What it's writing, so far: an item kind 'say', { text }, a few times a second.
+  sayOut() { if (!this.sayT) this.sayT = setTimeout(() => { this.sayT = null; if (this.live.doing === 'text') this.emit('item', { kind: 'say', text: this.live.text }); }, 80); }
   liveOut(now) {
     const L = this.live;
     const send = () => { this.liveT = null; this.liveAt = Date.now(); this.emit('item', { kind: 'live', doing: L.doing, name: L.name, chars: L.chars, input: L.doing === 'tool' ? L.input : '', since: L.since }); };

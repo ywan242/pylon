@@ -433,8 +433,10 @@ cube), Inspiration (a picture in front of another), Cards (a card).
 
 ## Motion rules
 
-1. Animate only what appears, leaves, moves or changes state. Never text, numbers or whole lists
-   when data updates; a changed cell or row may flash `--accent-soft` once (600ms).
+1. Animate only what appears, leaves, moves or changes state. Words that arrive in a conversation
+   fade in where they stand, one after the other at a steady pace; words already there never move by
+   themselves or change place in their line. Never numbers or whole lists when data updates; a
+   changed cell or row may flash `--accent-soft` once (600ms).
 2. Arriving: fade plus a 4px rise (menus, toasts) or scale from 0.98 (dialogs), `--ease-out`.
    Leaving: fade only, `--d-fast`, `--ease-in`. Leaving is always faster than arriving.
 3. Moving (the side panel, a sheet, a reordered row): `--ease-move`, `--d-slow`; content inside
@@ -442,10 +444,30 @@ cube), Inspiration (a picture in front of another), Cards (a card).
 4. Hover and press change color only, at `--d-fast`, never size or position.
 5. Nothing waits on an animation: input works at once, and a second click while a menu opens
    closes it.
-6. Under 100ms the eye reads a change as instant; over 300ms it reads as slow. Stay between.
+6. Under 100ms the eye reads a change as instant; over 300ms it reads as slow. Stay between. The
+   conversation's spring takes 360ms to rest, and is nine tenths there after 215ms.
 7. **Reduced motion** (`prefers-reduced-motion: reduce`): no movement and no scale; fades stay but
    at `--d-fast`; the agent caret stays solid instead of blinking; spinners turn slower (1.6s)
    so you still see that something is going on. The shared file does this for every page and app.
+
+### A conversation
+
+`ui/pages/moving.js` (and `saying.js`, for an answer being written). Everything is laid out at once
+where it ends up; a transform brings it there.
+
+- **Following at the end**: one spring for all of it (critically damped, 18 a second). What comes in
+  meanwhile adds to what's left, and the speed carries on. Scrolled up, nothing in view moves; a hand
+  on the wheel ends a glide.
+- **Your message**: fades in, rising 12px, 240ms; the box's top edge comes down on the same spring.
+- **The row at work**: one for the whole turn, always last. It comes in 160ms, its words change twice
+  a second at most, and it's away (100ms) while an answer's words come in or once the turn ends.
+- **Words**: whole ones, each fading in over 240ms, linear. What waits is out in 0.6s, at 14 to 90 a
+  second; once the turn has ended, within 400ms. A table or a code block comes whole.
+- **Anything else new** (a message, a file, a question's card): what's there makes way first, 100ms,
+  then it fades in rising 4px, 240ms.
+- **The panel**: slides over from the right by transform, 360ms on the spring; the conversation is laid
+  out once at its new width, and only the box changes width along the way. It shuts in 240ms.
+- **Drawn again, or another conversation opened**: simply there.
 
 ## Copy
 

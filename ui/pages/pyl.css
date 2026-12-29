@@ -196,10 +196,11 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 /* A dialog, centered in the conversation: the page beside it is drawn over this one (sendPane). */
 .taskpage .ui-scrim { padding-right: var(--panew, 0px); } .taskpage .ui-dialog { max-width: calc(100vw - var(--panew, 0px) - 32px); }
 .left { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
-/* The panel beside a task slides open: its width, from nothing to the rest of the window. */
-.tp .pane { flex: none; width: 0; position: relative; overflow: hidden; border-left-color: transparent; transition: width var(--d-slow) var(--ease-move), border-color var(--d-slow) var(--ease-move); }
+/* The panel beside a task: it has its width at once, and slides over the conversation to its place (paneMove in moving.js). */
+.tp .pane { flex: none; width: 0; position: relative; z-index: 1; overflow: hidden; border-left-color: transparent; }
 .tp.open .pane { width: calc(100% - var(--leftw, clamp(340px, 40vw, 440px))); border-left-color: var(--line); }
-.tp.still .pane { transition: none; }
+/* Going: out of the row already, still there to be seen. */
+.tp.closing .pane { position: absolute; top: 0; right: 0; bottom: 0; width: var(--closew); border-left-color: var(--line); }
 /* Its contents keep their full width, pinned to the right: while it slides they stay still. */
 .tp .pane > * { flex: none; align-self: flex-end; width: calc(100vw - var(--leftw, clamp(340px, 40vw, 440px)) - 1px); }
 .tp .pane > .pbody { flex: 1; }
@@ -209,7 +210,7 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .pdot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); } .pdot.hands { background: var(--agent); }
 /* No room for both: the panel covers the conversation; the button shuts it. */
 @media (max-width: 719px) {
-  .tp.open .pane { position: absolute; inset: 0; width: 100%; border-left: 0; z-index: 1; background: var(--bg); } .tp .pane { transition: none; } .tp .pane > * { width: 100vw; } .tp.open .resizer { display: none; }
+  .tp.open .pane { position: absolute; inset: 0; width: 100%; border-left: 0; z-index: 1; background: var(--bg); } .tp .pane > * { width: 100vw; } .tp.open .resizer { display: none; }
   .ptab.pearl .pn { display: none; }
 }
 /* Earlier: what the conversation used before, one line each. */
@@ -220,7 +221,6 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .poldrow .chip { width: 16px; height: 16px; border-radius: var(--r-sm); font-size: var(--t-xs); flex: none; } .poldrow .fic { display: inline-flex; width: 16px; justify-content: center; color: var(--text-faint); }
 .poldrow .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .poldrow .kd { flex: none; color: var(--text-faint); } .poldrow .wh { margin-left: auto; flex: none; color: var(--text-faint); font-size: var(--t-sm); }
 .ptab.pearl { flex: none; min-width: 0; } .ptab.pearl svg { flex: none; }
-@media (prefers-reduced-motion: reduce) { .tp .pane { transition: none; } }
 .scroller { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
 /* the voice bar is over the conversation: its last line stops above it */
 .scroller.barover .convo { padding-bottom: 72px; }
@@ -228,7 +228,9 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .convo { --side: calc(var(--page-side) - 10px); max-width: calc(var(--page-read) + 2 * var(--side)); margin: 0 auto; padding: var(--s-6) var(--side); display: flex; flex-direction: column; gap: var(--s-3); }
 /* The glide (task.js) moves the conversation with a transform: clipped here, it never makes the
    page taller for a moment, so the end stays where it is and nothing bounces against it. */
-.cclip { overflow: clip; }
+.cclip { overflow: clip; position: relative; }
+/* An answer being written stands where the row at work was; the row, or "Done", comes once the words end. */
+.convo > [data-saying]:empty { display: none; } .convo.saying > [data-saying] ~ :is(.sgroup.now, .cline.meta) { display: none; }
 .side2 .convo { max-width: none; margin: 0; padding: var(--s-5) calc(var(--s-5) - 10px); }
 .you { align-self: flex-end; max-width: 80%; background: var(--bg-soft); box-shadow: var(--e-0); border-radius: var(--r-xl); padding: var(--s-2) var(--s-3); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .you .youon { display: block; color: var(--text-faint); font-size: var(--t-sm); margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -241,7 +243,7 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .cline.meta { color: var(--text-faint); font-size: var(--t-sm); }
 .thumb { display: block; margin: 6px 0 2px; padding: 0; width: 236px; border: 0; border-radius: var(--r-lg); overflow: hidden; background: var(--bg-soft); box-shadow: var(--e-0); transition: box-shadow var(--d-fast) var(--ease-out); }
 .thumb:hover { box-shadow: var(--e-1); }
-.thumb img { display: block; width: 100%; max-height: 160px; object-fit: cover; object-position: top; }
+.thumb img { display: block; width: 100%; height: 132px; object-fit: cover; object-position: top; }
 .thumb .ph { display: block; height: 132px; }
 
 /* The box to write in, at the bottom. */
@@ -668,12 +670,11 @@ button.phead:hover { background: var(--hover); }
 .resizer { position: absolute; top: 0; bottom: 0; left: var(--leftw, clamp(340px, 40vw, 440px)); width: 7px; margin-left: -6px; cursor: col-resize; z-index: var(--z-sticky); display: none; -webkit-app-region: no-drag; }
 .tp.open .resizer { display: block; }
 .resizer:hover, .resizer.drag { background: linear-gradient(to right, transparent 5px, var(--line-strong) 5px, var(--line-strong) 6px, transparent 6px); }
-.tp.sizing .pane, .tp.sizing .left { transition: none; }
 .tp.sizing { cursor: col-resize; user-select: none; }
 
 /* Expand: the panel takes the whole task page; the conversation floats over it (body.float). */
 .tp.open.expand .left, .tp.open.expand .resizer { display: none; }
-.tp.open.expand .pane { width: 100%; border-left-color: transparent; transition: none; }
+.tp.open.expand .pane { width: 100%; border-left-color: transparent; }
 .tp.open.expand .pane > * { width: 100%; }
 .paway { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-3); color: var(--text-dim); }
 .paway[hidden] { display: none; }

@@ -4,6 +4,7 @@
 // conversation, as in Claude Code, with an approval above the reply box when it asks, and
 // the page it works in beside it.
 const T = {
+  from: null, // the step its page begins with (stepsHtml); null: to be chosen
   member: null, // the crew member whose view is open (its name), or null for the task
   id: params.get('id'), task: null, ready: null,
   recent: [], start: null, expanded: new Set(), groups: new Set(), cmds: new Set(), shots: {}, opt: 0, saidNo: false,
@@ -495,8 +496,10 @@ function buildTask() {
   // Stay at the end while it's there, also when a screenshot comes in and makes it longer.
   const sc = $('scroller');
   T.atEnd = true;
-  sc.addEventListener('scroll', () => { T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; });
-  sc.addEventListener('load', () => { if (T.atEnd) sc.scrollTop = sc.scrollHeight; }, true);
+  sc.addEventListener('scroll', () => { if (!T.jump) T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; if (T.from && sc.scrollTop < 1500) showMore(); });
+  sc.addEventListener('load', (e) => { if (T.atEnd) sc.scrollTop = sc.scrollHeight; if (e.target.matches('.thumb img')) comeIn(e.target, 0, 240); }, true);
+  sc.addEventListener('wheel', glideHeld, { passive: true });
+  sc.addEventListener('scrollend', jumped);
   new ResizeObserver(() => { if (T.atEnd) sc.scrollTop = sc.scrollHeight; }).observe(sc);
   // (For the voice bar, which keeps clear of a card.)
   new ResizeObserver(() => { const h = Math.round([...$('dock').querySelectorAll('.ask')].reduce((n, x) => n + x.offsetHeight + 10, 0)); if (h !== T.cardH) { T.cardH = h; api.invoke('dock-card', h); } }).observe($('dock'));
@@ -562,6 +565,7 @@ function stepHtml(s, i, t, n, one, inws) {
   if (s.kind === 'hooknote') return `<div class="hooknote">${esc(s.text)}</div>`;
   if (s.kind === 'you' && s.from) return msgHtml(s, s.from, 'm' + i);
   if (s.kind === 'you') return byHtml(s.who, youFiles(s.files) + (s.text || s.on || s.re ? `<div class="you">${youOn(s.on || s.re)}${esc(s.text)}</div>` : ''));
+  if (s.kind === 'text' && sayOn(i)) return '<div class="say" data-saying></div>'; // being written: saying.js
   if (s.kind === 'text') return `<div class="say">${sayHtml(s.text, t)}</div>${needsUnder((t.needsIn || {})[i])}`;
   if (s.kind === 'sent') { const j = t.assist && t.assist.jobs[i]; return j ? jobHtml(s, 'm' + i, j) : sentHtml(s, 'm' + i); }
   if (s.kind === 'made') return thingsHtml(s, 'm' + i, true);
@@ -993,6 +997,23 @@ function crewHtml(g, t) {
   return `<div class="crew">${html}</div>`;
 }
 // The command that only sent a message: the message itself is there, right after it.
+// Where a part of it may begin, at step n or before: with someone's words, so no row of steps is cut in two.
+function startAt(steps, n) {
+  let i = Math.max(0, n);
+  while (i > 0 && !(['you', 'text'].includes(steps[i].kind) && !steps[i].sub)) i--;
+  return i;
+}
+// Near the top of what's drawn: the part before it comes in above, and what's on screen stays where it is.
+function showMore(all) {
+  if (!T.task || T.member || !T.from) return false;
+  const sc = $('scroller'), tall = sc.scrollHeight, top = sc.scrollTop;
+  T.from = all ? 0 : startAt(T.task.steps, T.from - 150);
+  sc.style.overflowAnchor = 'none'; // (the browser keeps its place too, now and then: not both)
+  T.still = true; renderTask(); T.still = false;
+  sc.scrollTop = top + sc.scrollHeight - tall;
+  requestAnimationFrame(() => requestAnimationFrame(() => { sc.style.overflowAnchor = ''; }));
+  return true;
+}
 function stepsHtml(t) {
   // The changes go in where they were asked, between the steps.
   const cards = (t.changes || []).slice();
@@ -1023,6 +1044,12 @@ function stepsHtml(t) {
     const it = { cmd: true, s, i, d, n: 1, sw: show(d), key };
     items.push(it); last = same ? it : null;
   });
+  if (sayOn(t.steps.length)) items.push({ cmd: false, s: { kind: 'text', text: '', at: Date.now() }, i: t.steps.length });
+  // Only its last part, and more as the user scrolls up (T.from: the step it begins with, showMore): a long
+  // conversation's page would take longer at every step otherwise.
+  if (T.from === null) T.from = startAt(t.steps, t.steps.length - 150);
+  const k0 = items.findIndex((x) => x.i >= T.from), a0 = T.from ? (k0 < 0 ? items.length : k0) : 0;
+  if (a0 && items[a0]) until(items[a0].s.at);
   let html = '';
   T.liveAt = '';
   // Assistant works in several workspaces: which these steps were in.
@@ -1031,7 +1058,7 @@ function stepsHtml(t) {
     const l = [...new Set(run.flatMap((it) => it.s.places || []))];
     return l.length ? `<span class="inws">${l.length > 1 ? `${l.length} workspaces` : esc(t.assist.places[l[0]] || '')}</span>` : '';
   };
-  for (let j = 0; j < items.length;) {
+  for (let j = a0; j < items.length;) {
     html += until(items[j].s.at);
     if (!items[j].cmd) {
       const s = items[j].s;
@@ -1088,14 +1115,15 @@ function drawTask() {
   const paneOpen = T.pane.open && pages.length + earlier.length > 0;
   const old = paneOpen && (T.pane.earlier || !pages.length) && earlier.length > 0; // Earlier's list is what's shown
   const cur = !paneOpen || old ? null : pages.find((p) => p.tab === want) || pages[pages.length - 1] || null;
-  // Opening and closing slide; the page itself (a view laid over the panel) shows once it's there.
+  // Opening and closing slide (moving.js); the page itself (a view laid over the panel) shows once it's there.
   const tp = $('main').querySelector('.tp');
   if (tp.classList.contains('open') !== paneOpen) {
-    const first = !T.pane.drawn;
-    tp.classList.toggle('still', first);
+    const from = T.pane.drawn && !T.still ? paneWas() : null, keep = from && !T.atEnd && topRow();
     tp.classList.toggle('open', paneOpen);
     $('left').classList.toggle('side2', paneOpen);
-    if (!first) { T.pane.moving = true; clearTimeout(T.pane.movingT); T.pane.movingT = setTimeout(() => { T.pane.moving = false; T.pane.sent = ''; sendPane(); }, 260); }
+    if (keep) keep();
+    else if (T.atEnd) $('scroller').scrollTop = $('scroller').scrollHeight;
+    if (from) { T.pane.moving = true; paneMove(from, paneOpen, () => { T.pane.moving = false; T.pane.sent = ''; sendPane(); }); }
   }
   T.pane.drawn = true;
   // An agent: its name (what it does on pointing at it), then its Memory, Hooks and Files. A task: its title.
@@ -1152,11 +1180,16 @@ function drawTask() {
   const atEnd = T.atEnd;
   // An agent that has had no turn yet: what it's for, in the middle (its header says who it is).
   const fresh = t.kind === 'agent' && !(t.steps || []).length;
-  let h = t.kind === 'agent' && !t.prompt
+  // Just sent, say, or grown long while it's followed at its end: only the last part again.
+  const cut = !T.still && T.from !== null && (T.atEnd || T.stick) && t.steps.length - T.from > (T.stick ? 300 : 500);
+  if (cut) T.from = null;
+  let h = '';
+  const steps = stepsHtml(t);
+  if (!T.from) h = t.kind === 'agent' && !t.prompt
     ? (fresh ? firstHtml(t.first) : '')
     : t.from ? msgHtml({ text: t.prompt, at: t.created, files: t.attached }, t.from, 'first')
     : byHtml(t.there ? { id: 'o', name: t.there.from, n: 0 } : null, youFiles(t.attached) + `<div class="you">${esc(t.prompt)}</div>`);
-  h += stepsHtml(t);
+  h += steps;
   const w = t.status === 'needs' && t.waiting === 'sign-in' ? t.waitingOn : null;
   const signPage = w && pages.find((p) => p.conn === w.id);
   if (t.status === 'needs' && t.waiting === 'sign-in') {
@@ -1190,19 +1223,22 @@ function drawTask() {
   if (member) h = memberHtml(t, member);
   $('convo').classList.toggle('mview', !!member);
   if (member || t.status !== 'running') T.liveAt = '';
-  // Only what came in glides: a picture arriving, or the page drawn again, just stays at the end.
+  // Only what came in glides (moving.js): a picture arriving, or the page drawn again, just stays at the end.
   const said = `${(t.steps || []).length}/${(t.queue || []).length}/${t.status}`, grew = said !== T.said;
   T.said = said;
-  const tall = scroller.scrollHeight, was = T.liveWas;
+  const top = scroller.scrollTop, high = scroller.clientHeight, was = T.liveWas, had = rowsNow();
+  const moves = T.drawnOnce && !T.still && !cut;
   patch($('convo'), h);
   heard.paint();
-  rowsMove(was);
+  if (moves) { rowsMove(was); rowMoves(had); if (grew) rowsCome(had); } else T.liveWas = T.liveAt;
   tickLive();
   // Pinned over the box while it works: a plan of this turn, or one still open. A finished plan from an
   // earlier message stays where it was in the conversation.
   put($('plandock'), !member && planPinned(t) ? planHtml(t, true) : '');
 
+  const card = askOn();
   renderDock(t, cur, busy, working, w, signPage);
+  if (moves && askOn() !== card) { const c = $('dock').querySelector('.ask'); if (c) comeIn(c, 4, 240, card ? 0 : 100); }
   largeStays();
 
   // The bar under the tabs: one for every page beside the task (docs/PANEL.md). A website's is its
@@ -1211,38 +1247,28 @@ function drawTask() {
   put($('pbar'), cur ? barHtml(cur) : '');
   $('pbar').hidden = !cur;
   T.cur = cur;
-  if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; glide(T.stick || !T.drawnOnce || !grew ? 0 : scroller.scrollHeight - tall); T.stick = false; T.atEnd = true; }
+  if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; if (moves && (grew || scroller.clientHeight !== high)) glide(scroller.scrollTop - top); T.stick = false; T.atEnd = true; }
   T.drawnOnce = true;
+  if (T.from && !T.moreT && scroller.clientHeight && scroller.scrollHeight - scroller.clientHeight < 1500) T.moreT = setTimeout(() => { T.moreT = null; showMore(); }, 0); // (many steps can be one row)
   sendPane();
   if (T.howOpen) fitMenu();
 }
-// At the end of the conversation, what comes in moves the rest up in one glide, not a jump.
-const still = () => document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches;
-function glide(by) {
-  const el = $('convo');
-  if (T.still || !by || Math.abs(by) < 2 || Math.abs(by) > 600 || still() || !el.animate) return;
-  // One that never started: the page is off screen (it draws no frames there). Glides would add up
-  // into one long slide when it's back; it's simply where it should be.
-  if (T.glide && T.glide.pending && performance.now() - T.glideAt > 100) { T.glide.cancel(); T.glide = null; return; }
-  const p = T.glide && T.glide.effect.getComputedTiming().progress;
-  const left = p == null ? 0 : T.glideBy * (1 - p);
-  if (T.glide) T.glide.cancel();
-  T.glide = null;
-  if (Math.abs(by + left) > 600) return; // too far to be one glide: it's simply there
-  T.glideBy = by + left;
-  T.glideAt = performance.now();
-  T.glide = el.animate([{ transform: `translateY(${T.glideBy}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+// Which card is above the box, if any.
+const askOn = () => { const c = $('dock').querySelector('.ask'); return c ? c.dataset.qid || c.getAttribute('aria-label') || 'card' : ''; };
+// The first row in view, and a way to put it back there when the conversation is laid out at another width.
+function topRow() {
+  const sc = $('scroller'), y = sc.getBoundingClientRect().top, row = [...$('convo').children].find((x) => x.getBoundingClientRect().bottom > y);
+  if (!row) return null;
+  const at = row.getBoundingClientRect().top;
+  return () => { sc.scrollTop += row.getBoundingClientRect().top - at; };
 }
-// The row that was going on settles into what it came to; a new one comes in.
+// The row that was going on settles into what it came to.
 function rowsMove(was) {
   const now = T.liveAt;
   T.liveWas = now;
-  if (still() || was === undefined || was === now) return;
+  if (was === undefined || was === now) return;
   const old = was && was !== 'end' && document.querySelector(`.act[data-grp="${was}"]:not(.live), .act[data-exp="${was}"]`);
-  if (old) for (const k of old.children) k.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
-  // (The row under what it just said, going on as the next steps' own, isn't a new one.)
-  const live = now && was !== 'end' && document.querySelector('.act.live');
-  if (live) live.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
+  if (old) comeIn(old, 0, 160);
 }
 // Steps opened or closed under a row: the row stays where it is on screen, also when it was held at
 // the top far down a long list; what opens comes in under it.
@@ -1415,6 +1441,7 @@ async function loadTask(told) {
     if (r) { T.have = r.have; r.steps = same ? T.task.steps : (T.task ? T.task.steps.slice(0, r.keep) : []).concat(r.steps); delete r.have; delete r.keep; }
     const rest = r ? JSON.stringify(Object.assign({}, r, { steps: 0 })) : '';
     const draw = told !== 'told' || !same || rest !== T.rest;
+    if (r && T.task && T.drawnOnce) saySteps(r, T.task.steps.length);
     T.task = r; T.rest = rest;
     if (pick && T.pane.mine === pick) { T.pane.mine = ''; paneKeep(pick); }
     if (draw) renderTask();
@@ -1633,7 +1660,16 @@ document.addEventListener('click', async (e) => {
   else if (act === 'attach') pickFiles();
 });
 // Sent: the box is empty and one line high again.
-const emptyBox = (id) => { const b = $(id); if (b) { b.value = ''; grow(b); } };
+const emptyBox = (id) => {
+  const b = $(id), bar = b && b.closest('.bar2'), h = bar ? bar.offsetHeight : 0, sc = $('scroller'), top = sc ? sc.scrollTop : 0;
+  if (!b) return;
+  b.value = ''; grow(b);
+  const less = h - bar.offsetHeight;
+  if (less <= 0 || !sc) return;
+  // (It's smaller at once; its top edge and the conversation above come down together.)
+  if (T.atEnd) sc.scrollTop = sc.scrollHeight;
+  glide(T.atEnd ? sc.scrollTop - top : 0, less);
+};
 document.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (e.target.id === 'payForm') { const b = e.target.querySelector('[data-pay=pay]'); if (b) b.click(); return; }
@@ -1700,8 +1736,9 @@ function sendState(r) {
   const b = $('sendBtn');
   if (!b) return;
   const empty = !r.value.trim() && !T.att.length;
-  const stops = b.dataset.busy && b.nextElementSibling; // (empty, it gives its place to Stop, where there's one)
+  const stops = b.dataset.busy && b.nextElementSibling, was = b.classList.contains('hid'); // (empty, it gives its place to Stop, where there's one)
   b.classList.toggle('hid', !!stops && empty); b.classList.toggle('off', !stops && empty);
+  if (was !== b.classList.contains('hid')) comeIn(was ? b : b.nextElementSibling, 0, 160);
 }
 document.addEventListener('keydown', (e) => {
   // Tab in the empty box: the suggested next task goes in, to send or change.
@@ -1795,20 +1832,37 @@ api.on('commentfocus', (m) => {
   if (!T.task || !m || m.task !== T.task.id) return;
   if (m.sent) { T.stick = true; loadTask(); return; } // just sent: the end, as with one sent from here
   T.hotPart = m.id;
-  renderTask();
+  if (!showMore(true)) renderTask();
   const el = document.querySelector(`[data-parts="${CSS.escape(String(m.id).split(':')[0])}"]`);
-  if (el) { T.stick = false; el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  if (el) jumpTo(el);
   clearTimeout(T.hotPT);
   T.hotPT = setTimeout(() => { T.hotPart = ''; renderTask(); }, 2600);
 });
+// Off to a place in the conversation (el): on its way (T.jump) the end isn't followed, or what comes in there meanwhile, words or
+// steps, would bring it back; near the end it's still off to there.
+function jumpTo(el) {
+  glideEnd();
+  T.stick = false; T.atEnd = false;
+  clearTimeout((T.jump || {}).t);
+  T.jump = { el, t: setTimeout(() => jumped(true), 2000) }; // (a hand on the wheel stopped it, say)
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+// (A scroll that ended may be the one before it, as the earlier part came in: there once it's in view.)
+function jumped(over) {
+  if (!T.jump) return;
+  const sc = $('scroller'), s = sc.getBoundingClientRect(), r = T.jump.el.getBoundingClientRect();
+  if (over !== true && T.jump.el.isConnected && (r.bottom < s.top || r.top > s.bottom)) return;
+  clearTimeout(T.jump.t); T.jump = null;
+  T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
+}
 // A change's pin clicked on the design: its card, brought into view and lit up for a moment.
 api.on('changefocus', (m) => {
   if (!T.task || !m || m.task !== T.task.id) return;
   T.hotChange = m.item + '|' + m.id;
   T.openChanges.add(T.hotChange);
-  renderTask();
+  if (!showMore(true)) renderTask();
   const el = document.querySelector(`[data-chg="${CSS.escape(T.hotChange)}"]`);
-  if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  if (el) jumpTo(el);
   clearTimeout(T.hotT);
   T.hotT = setTimeout(() => { T.hotChange = ''; renderTask(); }, 2200);
 });
@@ -1827,7 +1881,7 @@ function tickLive() {
   if (!row) return;
   const now = nowText(T.task), tx = row.querySelector('.alv'), tm = row.querySelector('.atm');
   // Words that go by too fast to read only flicker: each stays a moment.
-  const wait = T.liveSaid && now.text !== T.liveSaid ? 450 - (Date.now() - T.liveSaidAt) : 0;
+  const wait = T.liveSaid && now.text !== T.liveSaid ? 500 - (Date.now() - T.liveSaidAt) : 0;
   clearTimeout(T.liveT);
   if (wait > 0) T.liveT = setTimeout(tickLive, wait);
   const text = wait > 0 ? T.liveSaid : now.text;
@@ -1844,9 +1898,9 @@ function tickLive() {
   if (had === text) return;
   tx.textContent = text;
   if (text !== T.liveSaid) { T.liveSaid = text; T.liveSaidAt = Date.now(); }
-  if (!had || still()) return;
-  tx.animate([{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
-  if (Math.abs(row.offsetWidth - from) > 2) row.animate([{ width: from + 'px' }, { width: row.offsetWidth + 'px' }], { duration: 240, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' });
+  if (!had) return;
+  comeIn(tx, 0, 160);
+  if (!still() && Math.abs(row.offsetWidth - from) > 2) row.animate([{ width: from + 'px' }, { width: row.offsetWidth + 'px' }], { duration: 160, easing: EASE.out });
 }
 api.on('pyl', told);
 // The agent moved on to another of its pages: show that one.

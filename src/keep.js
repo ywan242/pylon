@@ -75,6 +75,21 @@ function watch(dir, opts, fn) {
   return w;
 }
 
+// While fn runs, what these stores (notes, designs, dashboards) read of the disk is read once: a conversation's page
+// asks for the same list and the same designs many times over. fn only reads, and waits for nothing.
+function once(stores, fn) {
+  const held = [];
+  try {
+    for (const S of new Set(stores)) for (const k of S ? ['list', 'meta', 'changes'] : []) {
+      if (typeof S[k] !== 'function' || Object.hasOwn(S, k)) continue;
+      const read = S[k], got = new Map();
+      S[k] = (x) => { if (!got.has(x)) got.set(x, read.call(S, x)); return got.get(x); };
+      held.push([S, k]);
+    }
+    return fn();
+  } finally { for (const [S, k] of held) delete S[k]; }
+}
+
 // Where a path really leads: links followed, and names spelled as on the disk (macOS opens ~/.SSH as
 // ~/.ssh). The end of it may not exist yet.
 function real(p) {
@@ -87,4 +102,4 @@ function real(p) {
 const same = (s) => String(s).normalize('NFC').toLowerCase();
 const within = (p, dir) => same(p) === same(dir) || same(p).startsWith(same(dir) + path.sep);
 
-module.exports = { real, within, watch, write, append, writeJson, readText, readJson, isList, isMap };
+module.exports = { once, real, within, watch, write, append, writeJson, readText, readJson, isList, isMap };
