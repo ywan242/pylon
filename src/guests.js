@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const KEEP = require('./keep');
 const { LinkOffer, Link, makeInvite } = require('./link');
+const { WordsOut } = require('./words-out');
 
 const V = 2; // what's said between the two: the guest's Pylon may be newer or older
 const SOON = 200, FILE_MAX = 50 * 1024 * 1024, KEPT = 60, OUT = 20000;
@@ -47,7 +48,7 @@ function headOf(a, t, id, o) {
 // o: { file, safe, relay(), outside, me() (the owner's name), changed(project), project(id) → { id, name } or null,
 //   guest(d): they have an agent there now, kept(d): or will again (it's archived), names(id, agents) → their names, each with its team, or [],
 //   join(id, { id, name }, agents) → their name here, left(id, guest),
-//   agents(link) → theirs, may(link, agent) → that agent, or throws; talk(link, agent) → { t, q, waits },
+//   steps(agent id) → its conversation's, agents(link) → theirs, may(link, agent) → that agent, or throws; talk(link, agent) → { t, q, waits },
 //   say(link, agent, text, files), answer(link, agent, a), stop(link, agent), now(link, agent, qid), save(name, type, data) → a path, shown(link, agent, name, from) }
 class Guests extends EventEmitter {
   constructor(o) {
@@ -106,6 +107,8 @@ class Guests extends EventEmitter {
   add(d) {
     const l = new Link({ key: d.key, room: d.room, relay: d.relay, home: true }), g = { d, link: l, on: false, sent: new Map(), files: new Map() };
     this.on_.set(d.id, g);
+    // The words of an answer as they're written: { agent, at, from, text }, only of what's shared with them now.
+    g.words = new WordsOut({ steps: this.o.steps, first: () => this.send(g), send: (agent, x) => { if (g.on && this.o.kept(d) && this.o.guest(d) && this.o.agents(d).some((y) => y.id === agent)) l.event('say', Object.assign({ agent }, x)); } });
     const did = (fn) => async (a) => {
       if (!this.o.kept(d)) { this.remove(d); throw new Error('That isn’t shared with you any more.'); }
       if (!this.o.guest(d)) throw new Error('That is put away for now.');
@@ -115,7 +118,7 @@ class Guests extends EventEmitter {
     };
     const need = (fn) => did((a, x) => { if (!x) throw new Error('Say which agent.'); return fn(a, x); });
     // They're there: all they may see is sent, then what changes.
-    l.handle('hi', did(() => { g.on = true; g.sent.clear(); g.ids = null; d.last = Date.now(); this.save(); setImmediate(() => this.send(g)); return { v: V, id: d.id, from: this.o.me(), project: this.o.project(d.project).name }; }));
+    l.handle('hi', did(() => { g.on = true; g.sent.clear(); g.words.clear(); g.ids = null; d.last = Date.now(); this.save(); setImmediate(() => this.send(g)); return { v: V, id: d.id, from: this.o.me(), project: this.o.project(d.project).name }; }));
     l.handle('say', need((a, x) => this.say(g, x, a)));
     l.handle('answer', need((a, x) => (['answer', 'skip'].includes(a.choice) ? this.o.answer(d, x, { q: String(a.q), choice: a.choice, picked: (Array.isArray(a.picked) ? a.picked : []).map(String).slice(0, 10), text: cut(a.text, 20000), files: this.took(g, a.files) }) : false)));
     l.handle('stop', need((a, x) => this.o.stop(d, x)));
@@ -141,6 +144,7 @@ class Guests extends EventEmitter {
     if (this.soon || ![...this.on_.values()].some((g) => g.on)) return;
     this.soon = setTimeout(() => { this.soon = null; for (const g of this.on_.values()) this.send(g); }, SOON);
   }
+  saying(id, text) { for (const g of this.on_.values()) if (g.on && g.sent.has(id)) g.words.more(id, text); }
   send(g) {
     const { d, link: l } = g;
     if (!g.on || !l.isOpen) return;

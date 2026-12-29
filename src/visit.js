@@ -59,7 +59,7 @@ function below(rel) {
 }
 
 // o: { file, safe, me() (this user's name, as the owner reads it), outside,
-//   tasks: { of(v) → its conversations, add(v, agent), set(id, patch), dir(id) }, agents(v) (which are shared now: v.agents), changed(v), over(v, why) }
+//   tasks: { of(v) → its conversations, add(v, agent), set(id, patch), dir(id) }, agents(v) (which are shared now: v.agents), changed(v), over(v, why), say(id, text): what one is writing, so far }
 class Visits extends EventEmitter {
   constructor(o) {
     super();
@@ -88,7 +88,7 @@ class Visits extends EventEmitter {
     return v;
   }
   open(v) {
-    const l = new Link({ key: v.key, room: v.room, relay: v.relay, home: false }), g = { link: l, on: false, talks: 0 };
+    const l = new Link({ key: v.key, room: v.room, relay: v.relay, home: false }), g = { link: l, on: false, talks: 0, words: new Map() };
     this.links.set(v.id, g);
     const safely = (fn) => (d) => { try { if (this.links.get(v.id) === g) fn(d && typeof d === 'object' ? d : {}); } catch (e) { console.error('Visits:', e.message); } };
     const hi = () => l.call('hi', { v: 2 }).then((r) => {
@@ -97,9 +97,9 @@ class Visits extends EventEmitter {
       this.o.changed(v); this.pump(v);
     }, (e) => { if (l.isOpen && /isn’t shared/.test(e.message)) this.end(v, 'stopped'); });
     l.on('open', hi);
-    l.on('lost', () => { g.on = false; this.o.changed(v); });
+    l.on('lost', () => { g.on = false; g.words.clear(); this.o.changed(v); });
     l.on('gone', () => this.end(v, 'stopped'));
-    l.on('event', (ev, d) => ({ talk: safely((x) => this.talk(v, x)), agents: safely((x) => this.agents(v, x)), bye: () => this.end(v, 'stopped'),
+    l.on('event', (ev, d) => ({ talk: safely((x) => this.talk(v, x)), say: safely((x) => this.words(v, g, x)), agents: safely((x) => this.agents(v, x)), bye: () => this.end(v, 'stopped'),
       // Its owner put it away, or has it back.
       away: safely((x) => { if (x.on) { g.on = false; this.o.changed(v); } else hi(); }) }[ev] || (() => {}))(d));
     l.start();
@@ -145,6 +145,15 @@ class Visits extends EventEmitter {
       steps, answer, error: str(h.error, 2000), turnAt: here(h.turnAt), ms: num(h.ms),
       there: Object.assign({}, t.there, { seen: true, size, under: str(h.under, 40), status, waits: str(h.waits, 100), mine: !!h.mine, nostop: !!h.nostop, turn: whoIn(h.turn), ask: q || null, queue, out: (t.there.out || []).filter((m) => !m.sent) }) }, first);
     this.fetch(v, t.id);
+  }
+  // The words of an answer as they're written, some at a time (src/words-out.js): put together here, for its page. Kept nowhere:
+  // the answer itself comes as a step.
+  words(v, g, d) {
+    const id = str(d.agent, 40), t = id && (v.agents || []).includes(id) && this.task(v, id), had = g.words.get(id) || '', from = num(d.from);
+    if (!t || typeof d.text !== 'string' || !d.text || (from && from !== had.length)) return; // (some are missing: the answer comes)
+    const text = str((from ? had : '') + str(d.text, 200000), 200000);
+    g.words.set(id, text);
+    this.o.say(t.id, text);
   }
   // Those that are shared now, in their order. One that isn't any more leaves the panel, as the project would.
   agents(v, d) {

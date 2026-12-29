@@ -12,6 +12,7 @@ const { Link } = require('./link');
 const { push, cleanSub } = require('./push');
 const STEPS = require('../ui/pages/steps.js');
 const { tail } = require('./suggested');
+const { WordsOut } = require('./words-out');
 
 const V = 1; // what's said between the two: the phone's app may be newer or older than this Pylon
 const IN_USE = 5 * 60000, SOON = 200;
@@ -80,7 +81,7 @@ function itemsOf(t, want, mac) {
     if (s.kind === 'you' && s.ran) continue; // (a command they ran: its card says so)
     if (s.kind === 'you') you(k, s);
     else if (s.kind === 'text') {
-      if (s.text.trim()) out.push({ k, t: 'say', text: s.text });
+      if (s.text.trim()) out.push({ k, t: 'say', text: s.text, at: s.at || 0 });
       // The cards of the agents it speaks of (main.js, needsIn): each to answer here, or how it ended.
       ((t.needsIn || {})[i] || []).forEach((n, j) => out.push({ k: `${k}n${j}`, t: 'need', id: n.task, who: n.name, text: `${n.name}${n.card ? `: ${n.card.title}` : ` · ${n.said}`}`, ...(n.card ? { card: nearCard(n.card, mac) } : { said: n.said }) }));
     }
@@ -191,7 +192,7 @@ class Phone {
   inUse() { return this.on && this.link.isOpen && Date.now() - this.used < IN_USE; }
 }
 
-// o: { name(), rows(), spaces(), task(id) (null: not one a phone may see), say(id, text, files), answer(id, a, name), asked(id, q): that question still waits, decline(id, q, name),
+// o: { name(), rows(), spaces(), task(id) (null: not one a phone may see), steps(id) (its steps, as they are), say(id, text, files), answer(id, a, name), asked(id, q): that question still waits, decline(id, q, name),
 //      run: { start(id, cmd), stop(id, force), answer(id, q, yes), out(id, cmd) }, stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, view(id, a), bytes(id, a) (phone-view.js), page(id, does, a) (phone-page.js), keep(device), off(device), pushKeys() }
 // 'change' (phone): it began or stopped using this Pylon.
 class Phones extends EventEmitter {
@@ -209,12 +210,14 @@ class Phones extends EventEmitter {
   add(d) {
     const l = new Link({ key: d.key, room: d.room, relay: d.relay, home: true }), p = new Phone(d, l);
     this.all.set(d.id, p);
+    // The words of an answer as they're written, in the conversation on its screen: { id, k (the item it will be), from, text }.
+    p.words = new WordsOut({ steps: this.o.steps, first: () => this.send(p), send: (id, { at, from, text }) => { if (p.on && p.talk === id) l.event('say', { id, k: String(at), from, text }); } });
     const may = (id) => { const t = this.o.task(String(id || '')); if (!t) throw new Error('That conversation isn’t there any more.'); return t; };
     const did = (fn) => async (a) => { p.used = Date.now(); if (!p.on) { p.on = true; this.emit('change', p); } return fn(a || {}); };
     // What's on its screen: the list, or one conversation (talk), so far back (want). It's sent as it is, then as it changes.
     l.handle('look', did((a) => {
       p.talk = a.talk && this.o.task(String(a.talk)) ? String(a.talk) : '';
-      p.want = Math.min(2000, Math.max(MORE, a.want | 0)); p.last = {};
+      p.want = Math.min(2000, Math.max(MORE, a.want | 0)); p.last = {}; p.words.clear();
       if (p.talk) this.o.seen(p.talk);
       this.o.looked();
       setImmediate(() => this.send(p));
@@ -263,7 +266,7 @@ class Phones extends EventEmitter {
     // Where its notifications go (none: it doesn't want them).
     l.handle('push', did((a) => { const was = JSON.stringify(d.push || null); d.push = a.sub ? cleanSub(a.sub) : null; if (JSON.stringify(d.push) !== was) this.o.keep(d); return !!d.push; }));
     l.handle('off', () => { setImmediate(() => this.o.off(d)); return true; });
-    l.on('open', () => { p.last = {}; this.emit('change', p); });
+    l.on('open', () => { p.last = {}; p.words.clear(); this.emit('change', p); });
     l.on('lost', () => { if (p.on) { p.on = false; this.emit('change', p); } });
     l.room.on('gone', () => l.room.make(d.owner).catch(() => {}));
     l.start();
@@ -285,6 +288,7 @@ class Phones extends EventEmitter {
     if (this.soon || !this.open().length) return;
     this.soon = setTimeout(() => { this.soon = null; for (const p of this.open()) this.send(p); }, SOON);
   }
+  saying(id, text) { for (const p of this.open()) if (p.talk === id) p.words.more(id, text); }
   send(p) {
     if (!p.on || !p.link.isOpen) return;
     try { if (p.talk) this.sendTalk(p); else this.sendHome(p); } catch (e) { console.error('Phone:', e); }

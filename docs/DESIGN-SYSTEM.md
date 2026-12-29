@@ -452,7 +452,8 @@ cube), Inspiration (a picture in front of another), Cards (a card).
 
 ### A conversation
 
-`ui/pages/moving.js` (and `saying.js`, for an answer being written). Everything is laid out at once
+`ui/pages/moving.js` (and `saying.js`, for an answer being written; on the phone `phone/saying.js`; what both share is in
+`words.js`). Everything is laid out at once
 where it ends up; a transform brings it there.
 
 - **Following at the end**: one spring for all of it (critically damped, 18 a second). What comes in

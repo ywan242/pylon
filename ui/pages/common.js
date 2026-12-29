@@ -253,6 +253,7 @@ function patchKids(live, was, now) {
     if (i >= n) L[i].remove();
     else if (i >= w) live.insertBefore(N[i].cloneNode(true), after);
     else if (W[i].isEqualNode(N[i])) continue;
+    else if (W[i].nodeType === 3 && N[i].nodeType === 3 && L[i].data === W[i].data && N[i].data.startsWith(W[i].data)) L[i].appendData(N[i].data.slice(W[i].data.length)); // (what's selected in it stays so)
     else if (W[i].nodeType === 1 && W[i].tagName !== 'BUTTON' && W[i].firstChild && N[i].nodeType === 1 && W[i].cloneNode(false).isEqualNode(N[i].cloneNode(false))) patchKids(L[i], W[i], N[i]);
     else L[i].replaceWith(N[i].cloneNode(true));
   }

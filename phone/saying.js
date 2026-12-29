@@ -1,0 +1,138 @@
+'use strict';
+// An answer as it's being written, on the phone: as on the Mac (ui/pages/saying.js), its words come in at an even pace, each
+// fading in where it stays, and the conversation glides along at its end. It's drawn in one element, which stands after what's
+// there (#writing) and, once the answer itself has come, in its place (place); when all of it shows, the item is drawn as ever.
+const { WORDS, still, spring, paced, stopsOf, soFar, Fade, fadeWords } = require('../ui/pages/words.js');
+
+// o: { $, S (app.js), html(text) → as HTML, now() (the Mac's clock), drawn(k): that item is all there }
+function writer({ $, S, html, now, drawn }) {
+  const W = Object.assign({ k: '', el: null, raf: 0, t: null }, WORDS); // k: the item it is, '': none
+  const goes = (t) => t.status === 'running' || t.status === 'needs'; // (a card waits for the user: the turn goes on after it)
+  /* ---------- What comes ---------- */
+  function set(text, whole) {
+    if (!W.whole && (text !== W.text || whole)) { W.text = text; W.whole = whole; W.stops = stopsOf(text, whole); }
+    if (!W.el) W.el = Object.assign(document.createElement('div'), { className: 'say' });
+    if (!W.raf) next();
+  }
+  // keep: what stands is the item's own now.
+  function stop(keep) {
+    cancelAnimationFrame(W.raf); clearTimeout(W.t);
+    const { k, el } = W;
+    Object.assign(W, WORDS, { k: '', el: null, raf: 0 });
+    if (el && !keep) el.remove();
+    row(false);
+    return k;
+  }
+  const finish = () => { if (!W.k) return; const at = W.el && W.el.parentElement; drawn(stop(true)); if (at && at.id === 'writing') at.replaceChildren(); };
+  // A few more words of what's being written. from: how many letters of it came before.
+  function more({ k, from, text }) {
+    if (typeof text !== 'string' || !S.talk) return;
+    const going = W.k && !W.whole;
+    if (from ? !going || from !== W.text.length : false) return; // (some are missing: the answer itself comes)
+    const all = from ? W.text + text : text;
+    if (!going || !all.startsWith(W.text)) { finish(); W.moved = performance.now(); }
+    W.k = String(k);
+    set(all, false);
+    place();
+  }
+  // The conversation came, was: its items before. The answer among the new ones, or it's still being written after them.
+  function came(t, was) {
+    if (!was.length) { stop(); return; }
+    if (document.hidden) { finish(); return; }
+    const had = new Set(was.map((x) => x.k)), last = t.items.filter((x) => x.t === 'say' && !had.has(x.k)).pop();
+    if (W.k && !W.whole) {
+      const x = t.items.find((y) => y.t === 'say' && y.k === W.k) || last;
+      if (x) { W.k = x.k; set(x.text, true); } else if (!goes(t)) stop();
+    } else if (last && now() - (last.at || 0) < 4000) { finish(); W.moved = performance.now(); W.k = last.k; set(last.text, true); } // (all at once: an older Mac, or Codex)
+  }
+  function place() {
+    if (!W.k || !$('#writing')) return;
+    const at = $(`#items > [data-k="${CSS.escape(W.k)}"]`) || $('#writing');
+    if (W.el.parentElement !== at || at.childNodes.length > 1) at.replaceChildren(W.el);
+  }
+  // Words selected in it stay so, though it's put elsewhere. → puts them back
+  function picked() {
+    const s = getSelection(), el = W.el;
+    if (!el || s.isCollapsed || !el.contains(s.anchorNode) || !el.contains(s.focusNode)) return () => {};
+    const l = [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset];
+    return () => { if (el.isConnected && l[0].isConnected && l[2].isConnected) s.setBaseAndExtent(...l); };
+  }
+  /* ---------- As it's drawn ---------- */
+  // At the next frame; where none are drawn, a moment later, all of it.
+  function next() {
+    cancelAnimationFrame(W.raf); clearTimeout(W.t);
+    W.raf = requestAnimationFrame(() => tick(false));
+    W.t = setTimeout(() => tick(true), 400);
+  }
+  // The row at work: away while words come in (app.css). Back when none come for a while.
+  function row(on) { const c = $('.cv'); if (c) c.classList.toggle('saying', on); }
+  // Only what changed is drawn again, and text that grew only grows: words selected in it stay so.
+  function put(el, now) {
+    const was = [...el.childNodes], is = [...now.childNodes];
+    for (let i = 0; i < Math.max(was.length, is.length); i++) {
+      const a = was[i], b = is[i];
+      if (!b) a.remove();
+      else if (!a) el.append(b);
+      else if (a.isEqualNode(b)) continue;
+      else if (a.nodeType === 3 && b.nodeType === 3 && b.data.startsWith(a.data)) a.appendData(b.data.slice(a.data.length));
+      else if (a.nodeType === 1 && b.nodeType === 1 && a.cloneNode(false).isEqualNode(b.cloneNode(false))) put(a, b);
+      else a.replaceWith(b);
+    }
+  }
+  function tick(all) {
+    W.raf = 0; clearTimeout(W.t);
+    if (!W.k) return;
+    if (!S.talk || !$('#writing')) { stop(); return; }
+    const at = performance.now(), el = W.el;
+    paced(W, at, !goes(S.talk), all || document.hidden);
+    const k = Math.floor(W.n);
+    if (k !== W.shown) {
+      const more_ = k - Math.max(0, W.shown);
+      W.shown = k; W.moved = at;
+      followed(() => {
+        row(k > 0);
+        const was = el.textContent.length, n = el.children.length;
+        const t = document.createElement('template');
+        t.innerHTML = html(soFar(W.text, k ? W.stops[k - 1] : 0));
+        put(el, t.content);
+        // A table or a code block comes in whole; words one by one.
+        const block = [...el.children].slice(n).filter((x) => x.matches('.mdtable, .mdpre'));
+        for (const x of block) if (!document.hidden) x.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+        if (!block.length && more_ > 0) fadeWords(el, was, el.textContent.length);
+      });
+    } else if (!W.whole && at - W.moved > 700) followed(() => row(false));
+    if (W.whole && W.n >= W.stops.length && !Fade.on.length) { followed(finish); return; }
+    if (W.n < W.stops.length || W.whole || $('.cv').classList.contains('saying')) next();
+  }
+
+  /* ---------- Following at the end ---------- */
+  const G = { y: 0, v: 0, raf: 0, at: 0 }; // how far it still has to go, and its speed
+  function followed(fn) {
+    const sc = $('.scroll'), top = sc.scrollTop;
+    fn();
+    if (S.end) { sc.scrollTop = sc.scrollHeight; glide(sc.scrollTop - top); }
+  }
+  function glide(by) {
+    const at = performance.now();
+    if (!by) return;
+    if (still() || (G.raf && at - G.at > 200)) { rest(); return; } // (no frames for a while: it's simply there)
+    const most = $('.scroll').clientHeight;
+    G.y = Math.max(-most, Math.min(most, G.y + by));
+    if (!G.raf) { G.at = at; G.v = 0; G.raf = requestAnimationFrame(on); }
+    move();
+  }
+  function on(at) {
+    [G.y, G.v] = spring(G.y, G.v, Math.max(0, at - G.at) / 1000);
+    G.at = at;
+    if (Math.abs(G.y) < 0.3) { rest(); return; }
+    move();
+    G.raf = requestAnimationFrame(on);
+  }
+  function move() { const c = $('.cv'); if (c) c.style.transform = G.y ? `translateY(${G.y.toFixed(2)}px)` : ''; }
+  function rest() { cancelAnimationFrame(G.raf); Object.assign(G, { y: 0, v: 0, raf: 0 }); move(); }
+  // A finger on it: it stops where it is on screen, and the scroll goes on from there.
+  function held() { if (!G.raf) return; const y = G.y; rest(); $('.scroll').scrollTop -= y; }
+
+  return { more, came, place, picked, stop: () => { stop(); rest(); }, glide, held, W };
+}
+module.exports = { writer };

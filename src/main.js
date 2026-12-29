@@ -190,6 +190,7 @@ function sendPages(channel, data) {
   M.time('send ' + channel, () => SCR.each(() => pagesHere(channel, data)));
   if (devices && (channel === 'tasks' || channel === 'tasklive')) devices.phones.tell();
   if (guests && ['tasks', 'tasklive', 'project'].includes(channel)) guests.tell();
+  if (channel === 'tasksay') { if (devices) devices.phones.saying(data.id, data.text); if (guests) guests.saying(data.id, data.text); }
 }
 // The pages that read what the left panel shows; the others are only told that something changed.
 const PYL_PAGES = new Set(['home', 'connection', 'settings', 'term']);
@@ -5672,6 +5673,7 @@ function shareSet(a) {
   return shareTo(p, SHARE.give(p, key, a.what === 'remove' ? [] : agentsOn(p, a.agents)));
 }
 const agentsOn = (p, ids) => { const l = onProject(p).map((t) => t.id); return [...new Set((Array.isArray(ids) ? ids : []).map(String))].filter((id) => l.includes(id)); };
+const stepsNow = (id) => (conns.task(id) || {}).steps || [];
 function makeGuests() {
   const live = (id) => { const p = projects().get(id); return p && !p.archived ? p : null; };
   const must = (d) => { const p = live(d.project); if (!p) throw new Error('That isn’t shared any more.'); return p; };
@@ -5685,7 +5687,7 @@ function makeGuests() {
     names: (id, agents) => { const p = live(id); return p ? agentsOn(p, agents).map(conns.task.bind(conns)).map((t) => [t].concat(goesWith(t)).map((x) => x.name)) : []; },
     join: (id, g, agents) => { const p = live(id), l = p ? agentsOn(p, agents) : []; if (!l.length) return ''; shareTo(p, SHARE.join(p, g, l, Date.now())); return SHARE.guestOf(p, g.id).name; },
     left: (id, gid) => { const p = projects().get(id); if (p && SHARE.guestOf(p, gid)) shareTo(p, SHARE.give(p, gid, [])); },
-    agents: (d) => { const l = theirs(d); return l.map((a) => ({ id: a.id, name: a.name, about: a.about, starts: a.starts, under: l.some((x) => x.id === a.parent) ? a.parent : '' })); },
+    steps: stepsNow, agents: (d) => { const l = theirs(d); return l.map((a) => ({ id: a.id, name: a.name, about: a.about, starts: a.starts, under: l.some((x) => x.id === a.parent) ? a.parent : '' })); },
     may: (d, id) => { const a = theirs(d).find((x) => x.id === id); if (!a) throw new Error('That agent isn’t shared with you any more.'); return a; },
     talk: (d, a) => { const t = conns.task(a.id), l = asks.line(a.id), g = waitsFor(t), q = l.find((x) => (!x.left || atRest(t)) && sameOne(guestsAsk(t, x), d) && x.type === 'question'); return { t, q: q || null, waits: q ? '' : g ? SHARE.short(projectOf(t), g) : t.status === 'needs' ? SHARE.first(hostName()) : '' }; },
     say: (d, a, text, files) => { const t = conns.task(a.id), who = whoIs(d), at = attachMove(t, files); replyTask(t, text, at, { who, full: forGuest(who, text, at) }); },
@@ -5724,6 +5726,7 @@ function makeVisits() {
     // One that's off now leaves the panel; on again, it's back with all that was said.
     agents: (v) => { for (const t of visitTasks(v)) { const i = v.agents.indexOf(t.there.agent); conns.updateTask(t.id, i < 0 ? (t.archived ? {} : { archived: Date.now() }) : { archived: 0, created: v.added + i }); } thereMoved(); if (openWhen === v.id && openProject(v.id)) openWhen = ''; },
     changed: (v) => { sendPages('project', v.id); thereMoved(); },
+    say: (id, text) => sendPages('tasksay', { id, text }),
     over: (v, why) => { for (const t of visitTasks(v)) if (!t.archived) conns.updateTask(t.id, { archived: Date.now() }); projectTabsShut(v.id, visitTasks(v)); thereMoved(); if (why === 'stopped') outside(() => toast(`${v.from} doesn’t share ${v.name} with you any more. Your conversations are in Settings › Archived.`)); },
   });
 }
@@ -6904,7 +6907,7 @@ async function phoneSound(id, a) {
 }
 const forPhones = () => ({
   name: () => devices.name(), spaces: () => workspaces.list().map((w) => ({ id: w.id, name: w.name })),
-  rows: () => taskList().map((r) => Object.assign(r, { name: r.title, task: phoneTask(r.id) }, r.status !== 'needs' && runAsk(r.id) ? { status: 'needs', waiting: 'command' } : {})).filter((r) => r.task), task: phoneTask,
+  rows: () => taskList().map((r) => Object.assign(r, { name: r.title, task: phoneTask(r.id) }, r.status !== 'needs' && runAsk(r.id) ? { status: 'needs', waiting: 'command' } : {})).filter((r) => r.task), task: phoneTask, steps: stepsNow,
   run: { start: (id, cmd) => runInTaskTerm(phoneMay(id), cmd, true), stop: runStop, answer: runAnswer, out: runOut },
   say: (id, text, files) => { const t = phoneMay(id); if (t) screenPhone(t); return replyTask(t, text, attachMove(t, files)); },
   answer: (id, a, phone) => answerTask(Object.assign({ id }, a), phone), asked: (id, q) => { const x = asks.one(id, q); return !!x && x.type === 'question'; },

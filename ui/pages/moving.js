@@ -1,8 +1,6 @@
 'use strict';
 // How a conversation moves (docs/DESIGN-SYSTEM.md, "Motion rules"; drawn in the design "Conversation, moving").
 // Everything is laid out at once where it ends up, and only comes there by a transform: nothing is laid out again on the way.
-const less = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const still = () => document.hidden || less();
 const EASE = { out: 'cubic-bezier(0.2, 0.8, 0.2, 1)', move: 'cubic-bezier(0.4, 0, 0.2, 1)', spring: 'cubic-bezier(0.25, 0.2, 0.15, 0.95)' };
 
 // At the end of the conversation, what comes in moves the rest up. y: how far it still has to go, v: its speed. More that comes
@@ -22,10 +20,9 @@ function glide(by, box = 0) {
   glidePut();
 }
 function glideOn(now) {
-  const dt = Math.max(0, now - Go.at) / 1000, e = Math.exp(-18 * dt);
-  const on = (y, v) => { const a = v + 18 * y; return [(y + a * dt) * e, (v - 18 * a * dt) * e]; }; // critically damped, 18 a second: 99% there in 360 ms
+  const dt = Math.max(0, now - Go.at) / 1000;
   Go.at = now;
-  [Go.y, Go.v] = on(Go.y, Go.v); [Go.box, Go.bv] = on(Go.box, Go.bv);
+  [Go.y, Go.v] = spring(Go.y, Go.v, dt); [Go.box, Go.bv] = spring(Go.box, Go.bv, dt);
   if (Math.abs(Go.y) < 0.3 && Go.box < 0.3) { glideEnd(); return; }
   glidePut();
   Go.raf = requestAnimationFrame(glideOn);
@@ -96,48 +93,6 @@ function ghost(el) {
   c.inert = true;
   c.setAttribute('aria-hidden', 'true');
   return c;
-}
-
-// Words fade in where they stand. Drawn as highlights over the text, so the text itself is never cut into pieces.
-// Fade.on: from which letter to which, and when they came.
-const Fade = { on: [], raf: 0, el: null, n: 14, hl: null };
-function fadeMade() {
-  if (Fade.hl !== null) return Fade.hl;
-  Fade.hl = [];
-  if (typeof Highlight !== 'function' || !CSS.highlights) return Fade.hl;
-  let css = '';
-  for (let i = 0; i < Fade.n; i++) {
-    const h = new Highlight();
-    CSS.highlights.set('word' + i, h); Fade.hl.push(h);
-    css += `::highlight(word${i}) { color: color-mix(in srgb, currentColor ${Math.round(i / Fade.n * 100)}%, transparent); }\n`;
-  }
-  const s = new CSSStyleSheet(); s.replaceSync(css);
-  document.adoptedStyleSheets = [...document.adoptedStyleSheets, s];
-  return Fade.hl;
-}
-function fadeWords(el, from, to) {
-  if (still() || to <= from || !fadeMade().length) return;
-  Fade.el = el; Fade.on.push({ from, to, at: performance.now() });
-  fadePaint();
-}
-function fadePaint() {
-  cancelAnimationFrame(Fade.raf); Fade.raf = 0;
-  const now = performance.now();
-  for (const h of Fade.hl) h.clear();
-  Fade.on = Fade.on.filter((w) => now - w.at < 240);
-  if (!Fade.on.length || !Fade.el || !Fade.el.isConnected) { Fade.on = []; Fade.el = null; return; }
-  const walk = document.createTreeWalker(Fade.el, NodeFilter.SHOW_TEXT), first = Fade.on[0].from;
-  let at = Fade.el.textContent.length, node = walk.lastChild();
-  while (node && walk.lastChild()) node = walk.currentNode;
-  for (; node && at > first; node = walk.previousNode()) {
-    const a = at - node.length;
-    for (const w of Fade.on) {
-      const s = Math.max(w.from, a), e = Math.min(w.to, at);
-      if (s < e) { const r = new StaticRange({ startContainer: node, startOffset: s - a, endContainer: node, endOffset: e - a }); Fade.hl[Math.min(Fade.n - 1, Math.floor((now - w.at) / 240 * Fade.n))].add(r); }
-    }
-    at = a;
-  }
-  Fade.raf = requestAnimationFrame(fadePaint);
 }
 
 // The panel comes over from the right and goes back there. The conversation is laid out once, at its new width, and slides to

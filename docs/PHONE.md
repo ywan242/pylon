@@ -6,6 +6,7 @@ conversations and cards, and sends what the person writes and answers. Drawn in 
 | Where | What |
 | --- | --- |
 | `phone/app.js` | The app: first time, Home, a conversation, its card, the message box |
+| `phone/saying.js` | An answer as it's being written: its words, and the glide at the end |
 | `phone/node.js`, `shim-*.js`, `globals.js` | What `src/link.js` needs of Node, for a browser |
 | `relay/phone/` | What the relay serves at `/phone/`: `index.html`, `app.css`, and `app.js`, **built** from `phone/app.js` by `scripts/build-phone.js`. Never edit that one |
 | `src/phone.js` | The Mac's side: all a phone may ask, and what it's sent |
@@ -23,6 +24,11 @@ Keys, passwords and payment cards are only said: the Mac asks for them, and the 
 ## What it's sent
 After `look`, an event `home` or `talk` whenever that changed. Of a conversation, only from the first item
 that did (`keep`: how many it has already). `clock` is the Mac's, as a phone's may differ.
+
+While an answer is written, `say` brings its words, about four times a second: `k` the item it will be, `text` what's new
+and `from` how many letters came before (`src/words-out.js`; a guest gets the same, `src/guests.js`). What's lost on the way
+is never missing for long: the answer comes as an item. How the words come in is `ui/pages/words.js`, the same as on the Mac.
+A Mac with an older Pylon sends no `say`, and an answer stands there at once.
 
 A message has a number of its own (`mid`). One cut off half way is sent again with it, and taken once.
 

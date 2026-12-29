@@ -9,6 +9,7 @@ const { gist, isLong, loose, shells, lasting, makesIcon, goIcon } = require('../
 const { twins, soundRow, soundBox, soundPlayer } = require('../ui/pages/sounds.js');
 const { steady, nextCard } = require('../ui/pages/steady.js');
 const { talker } = require('./voice.js');
+const { writer } = require('./saying.js');
 
 const app = document.getElementById('app');
 const KEY = 'pylon', FAR_MS = 9000, MORE = 40, PIECE = 600 * 1024;
@@ -154,10 +155,12 @@ function got(ev, d) {
   if (ev === 'project') { if (d.id === inPj()) lookPj(); return undefined; }
   if (ev === 'gone') { if (d.id === at()) { drop('That conversation isn’t there any more.'); leave(); } return undefined; }
   if (ev === 'answered' && d.id === at() && S.talk && S.talk.card && S.talk.card.q === d.q) { S.done = { card: S.talk.card, by: d.by }; setTimeout(() => { S.done = null; drawCard(); }, 2000); drawCard(); return undefined; }
+  if (ev === 'say') { if (d.id === at() && S.page === 'talk' && !document.hidden) writing.more(d); return undefined; }
   if (ev === 'talk' && d.id === at()) {
     const was = S.talk && S.talk.id === d.id ? S.talk.items : [];
     if (d.keep > was.length) { look(); return undefined; } // (not what it was said to)
     S.talk = Object.assign(d, { items: was.slice(0, d.keep).concat(d.items) });
+    if (S.page === 'talk') writing.came(S.talk, was);
     S.out = S.out.filter((m) => !m.gone);
     S.busy = '';
     if (S.page === 'talk' && was.length) drawTalk(d.keep); else draw();
@@ -222,7 +225,7 @@ const inPj = () => (history.state && history.state.pj) || ''; // or a project, a
 function go(id) { saveTop(); history.pushState({ talk: id }, '', location.href); moved(); }
 function moved() {
   if (S.talk && S.page === 'talk' && S.talk.id === at() && app.dataset.id === at()) { closeBig(); closeSheet(); drawSee(); return; } // something in it opened, or closed again
-  heard.stop();
+  heard.stop(); writing.stop();
   S.want = MORE; S.open.clear(); S.picked.clear(); S.done = null; S.busy = ''; S.talk = null; closeBig(); closeSheet(); closeSee(); draw(); if (inPj() && S.page === 'project') lookPj(); look();
 }
 // Where the voice takes them: an agent's conversation, or the list ('').
@@ -566,8 +569,10 @@ function itemHtml(x) {
   return `<div class="meta${x.bad ? ' bad' : ''}">${esc(x.text)}</div>`;
 }
 const group = (x) => { const d = document.createElement('div'); d.className = 'list-in'; d.dataset.k = x.k; d.innerHTML = itemHtml(x); return d; };
+// Its words as they're written (phone/saying.js).
+const writing = writer({ $, S, html: (text) => md(loose(text)), now, drawn: (k) => { const g = $(`#items > [data-k="${CSS.escape(k)}"]`), x = S.talk && S.talk.items.find((y) => y.k === k); if (!g || !x) return; const d = document.createElement('div'); d.innerHTML = itemHtml(x); if (g.innerHTML !== d.innerHTML) { g.replaceChildren(...d.childNodes); drawRuns(); fillPics(); fillSounds(); } } });
 function buildTalk() {
-  page('talk', `${bar(S.talk.name)}<div class="scroll"><div class="cv"><button class="bt q earlier" data-do="earlier" hidden>Show earlier</button><div class="list-in" id="items"></div><div class="list-in" id="tail"></div></div></div><div class="dock"><button class="talk mc" data-do="voice" aria-label="Talk to ${esc(S.talk.name)}">${I.mic(20)}Talk</button><div id="vb"></div><div id="card"></div><div class="box"><div class="pics" hidden></div><div class="ln"><button class="ib" data-do="attach" aria-label="Add a photo or file">${I.plus}</button><textarea id="text" rows="1" enterkeyhint="enter"></textarea><button class="snd o" data-do="send" aria-label="Send"><span>${I.send}</span></button></div></div><input type="file" id="file" multiple hidden></div>`);
+  page('talk', `${bar(S.talk.name)}<div class="scroll"><div class="cvc"><div class="cv"><button class="bt q earlier" data-do="earlier" hidden>Show earlier</button><div class="list-in" id="items"></div><div class="list-in" id="writing"></div><div class="list-in" id="tail"></div></div></div></div><div class="dock"><button class="talk mc" data-do="voice" aria-label="Talk to ${esc(S.talk.name)}">${I.mic(20)}Talk</button><div id="vb"></div><div id="card"></div><div class="box"><div class="pics" hidden></div><div class="ln"><button class="ib" data-do="attach" aria-label="Add a photo or file">${I.plus}</button><textarea id="text" rows="1" enterkeyhint="enter"></textarea><button class="snd o" data-do="send" aria-label="Send"><span>${I.send}</span></button></div></div><input type="file" id="file" multiple hidden></div>`);
   app.dataset.id = S.talk.id;
   $('#text').value = S.drafts[S.talk.id] || '';
   const sc = $('.scroll');
@@ -579,6 +584,7 @@ function buildTalk() {
     if (n - sc.scrollTop < 60) S.end = true; else if (n === size && sc.scrollTop < top) S.end = false;
     top = sc.scrollTop; size = n;
   }, { passive: true });
+  for (const e of ['touchmove', 'wheel']) sc.addEventListener(e, writing.held, { passive: true });
   // What grows later (a picture that comes, the card, the keyboard) keeps the last message in view.
   if (S.watch) S.watch.disconnect();
   S.watch = new ResizeObserver(() => { if (S.end) sc.scrollTop = sc.scrollHeight; });
@@ -588,19 +594,20 @@ function buildTalk() {
 }
 function drawTalk(from) {
   const t = S.talk, box = $('#items'), sc = $('.scroll');
-  const below = sc.scrollHeight - sc.scrollTop, kids = box.children;
+  const top = sc.scrollTop, below = sc.scrollHeight - top, kids = box.children;
   // Earlier ones put in front: what's being read stays where it is.
   const front = from === 0 && kids.length && t.items.length > kids.length && kids[0].dataset.k !== t.items[0].k;
-  const stay = ownStay();
+  const stay = ownStay(), sel = writing.picked();
   while (kids.length > from) kids[from].remove();
   box.append(...t.items.slice(from).map(group));
-  stay();
+  writing.place();
+  stay(); sel();
   $('[data-do="earlier"]').hidden = !t.more;
   drawFirst();
   $('.tb b').textContent = t.name;
   drawRuns(); drawTail(); drawCard(); fillPics(); fillSounds();
   if (S.see && S.see.out) { outWords(); outLoad(S.see); }
-  if (S.end) sc.scrollTop = sc.scrollHeight; else if (front) sc.scrollTop = sc.scrollHeight - below;
+  if (S.end) { sc.scrollTop = sc.scrollHeight; if (from) writing.glide(sc.scrollTop - top); } else if (front) sc.scrollTop = sc.scrollHeight - below;
 }
 // After the conversation itself: the work going on, what waits to go, how it ended.
 function drawTail() {
