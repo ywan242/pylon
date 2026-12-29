@@ -190,7 +190,7 @@ class CodexRunner extends Base {
     } else if (ev.type === 'item.completed' && (item.type === 'mcp_tool_call' || item.type === 'command_execution')) {
       const isError = item.status === 'failed' || !!item.error;
       const text = item.type === 'command_execution' ? String(item.aggregated_output || '') : (item.error && item.error.message) || textOf(item.result);
-      this.emit('item', { kind: 'result', id: item.id, isError, text: String(text).slice(0, 600), image: imageOf(item.result) });
+      this.emit('item', { kind: 'result', id: item.id, isError, text: String(text).slice(0, 600), end: String(text).slice(-1000), ...(typeof item.exit_code === 'number' ? { code: item.exit_code } : {}), image: imageOf(item.result) });
     } else if (ev.type === 'item.completed' && item.type === 'agent_message' && String(item.text || '').trim()) {
       this.emit('item', { kind: 'text', text: item.text });
       return 'answer';

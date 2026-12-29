@@ -94,12 +94,22 @@ function late(r) {
   return Object.assign({}, r, { out: `${out.trim()}\n${LATE}`, code: 6 });
 }
 
-// A command that ended on the user's own answer to a card (a no, words of theirs, none yet): that's no failure, so its
-// step isn't shown as one. out: what came back; pyl ends such a command with 2 or 6. Something else that failed says another number.
-const THEIRS = /^(?:(?:Not updated: |Kept: )?[Tt]he user (?:said no|said not now|didn[’']t|hasn[’']t|closed the guide|signs up to|doesn[’']t want)|No answer (?:yet )?from the user|No answer yet\. The question stays|Not updated(?:\. The user wrote|: nobody answered|\.?$))/m;
-function theirs(out) {
-  const s = String(out || ''), code = (s.match(/^(?:Error: )?Exit code (\d+)/) || [])[1];
-  return (code === undefined || code === '2' || code === '6') && THEIRS.test(s);
+// pyl's own answer (r) to a command that ended on what the user did with its card: a no, words of theirs, nothing yet.
+// That's no failure, so its step isn't shown as one (main.js, refusals). Asked of what pyl says, never of a step's
+// output, where any program may say such words. carded: a card of this very command got no yes; what a server's
+// command prints (pyl ssh) isn't pyl's, so there it takes that.
+const THEIRS = /^(?:(?:Not updated: |Kept: )?[Tt]he user (?:said no|said not|didn[’']t|hasn[’']t|closed the guide|chose Not now|stopped waiting|signs up to|doesn[’']t want|skipped|is still driving)|No answer (?:yet )?from the user|No answer yet\. The question stays|Not updated(?:\. The user wrote|: nobody answered|\.?$)|[^\n]{1,120} needs the user to sign in, (?:in its terminal tab, )?and they haven[’']t yet)/;
+function theirs(r, verb, carded) {
+  const out = String((r && r.out) || '').trim();
+  if (!r || ![2, 3, 6].includes(r.code) || !(THEIRS.test(out) || out.endsWith(LATE))) return false;
+  return verb !== 'ssh' || !!carded || /needs the user to sign in, in its terminal tab, and they haven[’']t yet\.$/.test(out);
+}
+// Whether a step ended on one of those: it's the last thing that came back, and the number is the same where it's known.
+// said: [{ out, code, at }]; it: the step's result; since: when the step began.
+const flat = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+function endedOn(said, it, since) {
+  const text = String(it.text || ''), code = it.code !== undefined ? it.code : (text.match(/^(?:Error: )?Exit code (\d+)/) || [])[1], end = flat(it.end || text);
+  return (said || []).some((x) => x.at >= since && (code === undefined || Number(code) === x.code) && end.endsWith(flat(x.out)));
 }
 
-module.exports = { theirs, cardsOf, optsOf, wordsOf, named, late, LATE, ASK_RULES, readAsk };
+module.exports = { theirs, endedOn, cardsOf, optsOf, wordsOf, named, late, LATE, ASK_RULES, readAsk };

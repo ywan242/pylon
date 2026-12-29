@@ -2556,6 +2556,7 @@ function connectedNotice() {
 
 /* ---------- The note's prompts: approvals, sign-ins, saving to the vault ---------- */
 const prompts = new Map(); // id → { onAnswer, timer }
+const refusals = new Map(); // task → its latest pyl commands that ended on the user's own answer (NEEDS.theirs): no failed steps
 const cmdScope = new (require('async_hooks').AsyncLocalStorage)();
 // For what goes on by itself (an agent's run, a trigger, a watcher): no command's, and no screen's.
 const outside = (fn) => cmdScope.exit(() => SCR.outside(fn));
@@ -7334,7 +7335,7 @@ function wireTask(id, r) {
         }
         // Cut short by Stop (or Send now): Claude Code's "The user doesn't want to proceed…" is just that.
         const cut = it.isError && (taskRunners.get(id) || {}).stopped && /^The user doesn.t want to proceed with this tool use/.test(String(it.text || ''));
-        steps[i] = Object.assign({}, steps[i], { state: it.isError && (agentStep || !NEEDS.theirs(it.text)) ? 'error' : 'ok', out: cut ? 'Stopped.' : (agentStep ? subReport(it.text).slice(0, 8000) : bothEnds(String(it.text || ''))), ...(agentStep ? {} : { ms: Date.now() - (steps[i].at || Date.now()), lines: String(it.text || '').trim().split('\n').length }), image: it.image ? true : undefined }, agentStep ? { ms: Date.now() - (steps[i].at || Date.now()) } : {});
+        steps[i] = Object.assign({}, steps[i], { state: it.isError && (agentStep || !NEEDS.endedOn(refusals.get(id), it, steps[i].at || 0)) ? 'error' : 'ok', out: cut ? 'Stopped.' : (agentStep ? subReport(it.text).slice(0, 8000) : bothEnds(String(it.text || ''))), ...(agentStep ? {} : { ms: Date.now() - (steps[i].at || Date.now()), lines: String(it.text || '').trim().split('\n').length }), image: it.image ? true : undefined }, agentStep ? { ms: Date.now() - (steps[i].at || Date.now()) } : {});
         conns.updateTask(id, { steps });
       }
     } else if (it.kind === 'bg-end') {
@@ -7431,8 +7432,11 @@ function wireTask(id, r) {
         if (now && ['failed', 'stopped'].includes(now.status)) for (const a of conns.tasks) if (a.assistant) jobEnded(a, id, now.status);
         const over = conns.task(id);
         if (over && over.setup && over.from) { if (!(over.queue || []).length) tellConnected(over); }
-        else if (over && over.status === 'done') tellEnded(over);
-        if (now && now.jobAt) conns.updateTask(id, { jobAt: 0 });
+        // (A card it left open is between it and the user: how the job ended is told once that's answered, too.)
+        const left = !!over && !over.setup && over.status === 'done' && cardsWait(over).length > 0;
+        if (over && !over.setup && over.status === 'done' && !left) tellEnded(over);
+        if (left) conns.updateTask(id, { jobAt: over.jobAt || over.turnAt || 0 });
+        else if (now && now.jobAt) conns.updateTask(id, { jobAt: 0 });
       }
       // What the person queued meanwhile goes now, however the turn ended: by itself, failed,
       // stopped, or waiting for them.
@@ -12024,6 +12028,8 @@ async function start() {
   // The agent that updated Pylon is told by a note of its own; closed for any other reason, it goes on as the others do.
   const noted = ['MARK', 'FAILED'].map((k) => { try { return (JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), require('./improve')[k]), 'utf8')) || {}).task; } catch (e) { return ''; } }).find(Boolean) || '';
   openAsks();
+  // (Told by an older Pylon that another agent waits: nobody is any more.)
+  for (const t of conns.tasks) if ((t.queue || []).some((m) => m.wait)) conns.updateTask(t.id, { queue: t.queue.filter((m) => !m.wait) });
   setTimeout(() => resumeInterrupted(noted), 8000);
   setTimeout(aiResume, 10000);
   // App Builder is gone: the conversations it kept out of the task list come back as tasks (not the
@@ -12259,11 +12265,15 @@ async function start() {
       if (src === 'task' && !conns.task(body.task)) return { out: 'This task isn’t there any more.', code: 77 };
       const scope = { prompts: new Set(), task: body.task && conns.task(body.task) ? String(body.task) : '', trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '', argv: Array.isArray(body.argv) ? body.argv.map(String) : [], cwd: typeof body.cwd === 'string' ? body.cwd : '', signal };
       if (signal) signal.addEventListener('abort', () => { for (const id of scope.prompts) answer(id, asksLive(id) ? 'gone' : null); });
+      const ended = (r) => {
+        if (scope.task && NEEDS.theirs(r, scope.argv[0], scope.no || scope.kept)) refusals.set(scope.task, (refusals.get(scope.task) || []).slice(-19).concat([{ out: r.out, code: r.code, at: Date.now() }]));
+        return r;
+      };
       return cmdScope.run(scope, () => pylon.command(scope.argv, Object.assign(pylContext(body, note), { signal }))).then((r) => {
-        if (!scope.kept) return r;
+        if (!scope.kept) return ended(r);
         // (One it did get a yes for on the way counts for the next try: nothing was done with it yet.)
         for (const x of scope.oks || []) keepOk(...x);
-        return !scope.no && r && r.code ? NEEDS.late(r) : r;
+        return ended(!scope.no && r && r.code ? NEEDS.late(r) : r);
       });
     },
     // A script's call under pyl run (see pylon.proxy).

@@ -210,7 +210,7 @@ class AntigravityRunner extends Base {
           const code = (raw.match(/Command exited with code (-?\d+)/) || [])[1];
           const body = raw.includes('Command output:') ? raw.slice(raw.indexOf('Command output:') + 15).replace(/^\s*\n/, '').replace(/\r/g, '') : raw;
           const err = info.error ? `${info.error.message || info.error.type || 'failed'}` : '';
-          this.emit('item', { kind: 'result', id: key, isError: !!err || (code !== undefined && code !== '0'), text: String(err || body).slice(0, 600) });
+          this.emit('item', { kind: 'result', id: key, isError: !!err || (code !== undefined && code !== '0'), text: String(err || body).slice(0, 600), end: String(err || body).slice(-1000), ...(code !== undefined ? { code: Number(code) } : {}) });
         }
       }
     } else if (ev.event === 'result' && ev.result) {
