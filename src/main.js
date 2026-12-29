@@ -4416,10 +4416,16 @@ function passkeyCard(t, kind) {
   const create = /^create/.test(kind);
   // Short, and what to do now; the longer story is on hover.
   const [title, detail, why] = kind === 'none' || !create && kind !== 'create-unavailable'
-    ? [`Use another way to verify`, `On the page, choose a code instead of a passkey.`, 'Passkeys in iCloud, on a phone or on a security key don’t work here.']
+    ? [`Your passkey isn’t in Pylon`, `Choose another way on the page, such as a code.`, 'Passkeys in iCloud, on a phone or on a security key don’t work here.']
     : kind === 'create-unavailable' ? [`Can’t save a passkey`, process.platform === 'darwin' ? 'Your Mac’s Keychain isn’t available.' : 'This Pylon runs on a server. Use another way to sign in to this site.', '']
       : [`Passkey not saved`, 'Touch ID was cancelled. Try again on the site.', ''];
-  prompt({ tab: t.id, type: 'ack', tone: 'needs', from: site, state: '', title, detail, why, buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
+  // It's about the step the page is at: at the next one (they found another way, or are in) it goes by itself.
+  const wc = t.wc, bare = (u) => String(u || '').split('#')[0], from = bare(url);
+  const gone = () => answer(id, null), next = (e, to) => { if (bare(to) !== from) gone(); }, inPage = (e, to, main) => { if (main) next(e, to); };
+  const id = prompt({ tab: t.id, type: 'ack', tone: 'needs', from: site, state: '', title, detail, why, buttons: [] }, () => {
+    if (!wc.isDestroyed()) { wc.off('did-navigate', next); wc.off('did-navigate-in-page', inPage); wc.off('destroyed', gone); }
+  });
+  wc.on('did-navigate', next); wc.on('did-navigate-in-page', inPage); wc.on('destroyed', gone);
 }
 function openTerminal(conn, info) {
   if (info.rests) termTab(conn); else openTermTab(conn, true); // (there for its card, and nothing comes forward)
