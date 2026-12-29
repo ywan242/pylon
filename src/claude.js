@@ -201,7 +201,7 @@ class Runner extends Base {
     const model = modelOf(o.model);
     if (model) args.push('--model', model);
     if (o.effort) args.push('--effort', o.effort);
-    if (this.sessionId) args.push('--resume', this.sessionId);
+    if (this.sessionId) args.push('--resume', this.sessionId, ...(this.copy ? ['--fork-session'] : [])); // (copy: what it does goes in a copy of the conversation)
 
     const started = Date.now();
     const env = this.pyl ? Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
@@ -313,10 +313,12 @@ class Runner extends Base {
       if (b && b.status !== 'connected') this.emit('item', { kind: 'note', tone: 'error', text: `Claude Code can’t reach Pylon’s tools (${b.status}).` });
       this.emit('item', { kind: 'session', id: ev.session_id, model: ev.model });
     } else if (ev.type === 'system' && ev.subtype === 'compact_boundary') {
-      if (!ev.parent_tool_use_id) this.emit('item', { kind: 'compact' }); // its conversation was shortened, by itself or with /compact
+      if (!ev.parent_tool_use_id) { this.size = 0; this.emit('item', { kind: 'compact' }); } // its conversation was shortened, by itself or with /compact (how long it is now, its next answer says)
     } else if (ev.type === 'assistant' && ev.message) {
       if (!ev.parent_tool_use_id) this.ended = null; // it goes on
       if (ev.message.model === '<synthetic>') return; // the CLI's own error stand-in; the result explains it
+      const u = !ev.parent_tool_use_id && ev.message.usage; // how long its conversation is now, in tokens
+      if (u) this.size = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0);
       // parent: the subagent's own tool call (Task) when a subagent said or did this; '' for the agent itself.
       const parent = ev.parent_tool_use_id || '';
       for (const c of ev.message.content || []) {

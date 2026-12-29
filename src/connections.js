@@ -541,6 +541,7 @@ class Connections extends EventEmitter {
     const t = this.task(id);
     if (!t) return null;
     Object.assign(t, patch, { updated: Date.now() });
+    if (patch.session === '') { delete t.sessions; delete t.shortened; } // (a new conversation: the earlier parts of the old one go with it)
     this.saveTasks();
     return t;
   }

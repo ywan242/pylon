@@ -5072,25 +5072,66 @@ function sysSeen(t) {
   if (added.length || kept.length < old.length) sysWrite(t, kept.concat(added).join('\n'));
 }
 // Once after each time its conversation was shortened, with its next step or message: where the rest of it is.
-// Claude Code says when it does (sysShort); of Codex and Antigravity it's seen in their files.
+// Claude Code says when it does (sysShort); of Codex and Antigravity it's seen in their files. Kept with the task
+// (shortened), as its next message may come hours later, after a restart of Pylon.
 const FIND = require('./find');
-const shortTold = new Set(); // task ids still to be told
 function shortNote(id) {
   const t = conns.task(id);
   if (!t) return '';
-  if (['codex', 'antigravity'].includes(t.agent) && t.session && !t.there && FIND.shortened(t.agent, t.session, codexEnv())) shortTold.add(id);
-  return shortTold.delete(id) ? '[Pylon: your conversation was shortened. What’s no longer in it (what was said, a command’s output) you find in a moment: pyl agents find "<words>".]\n\n' : '';
+  const now = ['codex', 'antigravity'].includes(t.agent) && t.session && !t.there && FIND.shortened(t.agent, t.session, codexEnv()), was = t.shortened;
+  if (was) conns.updateTask(id, { shortened: 0 });
+  return now || was ? '[Pylon: your conversation was shortened. What’s no longer in it (what was said, a command’s output) you find in a moment: pyl agents find "<words>".]\n\n' : '';
 }
 // Claude Code shortened its conversation.
 function sysShort(id) {
   const t = conns.task(id);
-  shortTold.add(id);
+  if (t) conns.updateTask(id, { shortened: Date.now() });
   if (!t || t.kind !== 'agent') return;
   if (t.allTools && t.allTools < (t.turnAt || 0)) conns.updateTask(id, { allTools: 0 }); // (put away again: what's kept of the conversation is new to the AI's cache now anyway)
   trace('shortened ' + id, 'it has the instructions this turn was started with');
   sysGiven.delete(id); sysLost.add(id); sysFrom(t);
   const has = sysRead(t, true); // (none: a turn begun before Pylon kept them, by an older Pylon: what it was told last)
   if (has !== null) sysWrite(t, has);
+}
+// Between two jobs (when, and why: src/lean.js): in a copy of the conversation, which takes its place once that's done. So a
+// message meanwhile goes at once, in the conversation as it was, and nothing of it is lost however the shortening ended.
+const shorts = new Map(); // task id → { timer } while it waits, { run } while it's done
+function shortOff(id) {
+  const s = shorts.get(id);
+  if (!s) return;
+  shorts.delete(id);
+  clearTimeout(s.timer);
+  if (s.run) { trace('shortening ' + id, 'called off'); s.run.stopped = true; if (s.run.proc) s.run.proc.kill('SIGKILL'); }
+}
+function shortSoon(id) {
+  shortOff(id);
+  const r = taskRunners.get(id), t = conns.task(id), wait = t && r && t.agent === 'claude' && t.kind === 'agent' && !t.there ? LEAN.shortIn(r.size || 0) : 0, ended = Date.now();
+  if (wait) shorts.set(id, { timer: setTimeout(() => shortNow(id, r, ended), wait) });
+}
+function shortNow(id, r, ended) {
+  shorts.delete(id);
+  const free = () => { const t = conns.task(id); return !quitting && t && t.status === 'done' && !t.archived && !t.run && !(t.queue || []).length && !r.busy && taskRunners.get(id) === r ? t : null; };
+  const t = free(), from = t && t.session;
+  if (!from || Date.now() - ended > LEAN.short.warm) return; // (the Mac slept)
+  const q = new Runner({ cwd: r.cwd, pyl: r.pyl }), s = { run: q };
+  Object.assign(q, { sessionId: from, copy: true });
+  let to = '', done = false;
+  q.on('item', (it) => {
+    if (it.kind === 'session') to = it.id;
+    else if (it.kind === 'compact') done = true;
+    else if (it.kind === 'note' && it.tone === 'error') console.error('Shortening', id, it.text);
+    if (it.kind !== 'end' || shorts.get(id) !== s) return;
+    shorts.delete(id);
+    const now = free();
+    if (!done || !to || to === from || !now || now.session !== from) return;
+    conns.updateTask(id, { session: to, sessions: [...(now.sessions || []), from], shortened: Date.now() }); // (a copy has what came since the shortening before: pyl agents find looks in all)
+    r.sessionId = to; r.size = 0;
+    sysShort(id);
+    saveNow();
+  });
+  shorts.set(id, s);
+  trace('shortening ' + id, `${r.size} tokens`);
+  q.run(LEAN.SHORTEN, thinksWith(t));
 }
 // It goes on: what it was told with this, it knows.
 function sysTold(id) {
@@ -8013,6 +8054,8 @@ function takeUp() {
   }
   for (const run of RUNS.names()) if (!keep.has(run)) RUNS.drop(run);
 }
+// The model a task's agent works with, and how hard it thinks.
+const thinksWith = (t) => ({ model: t.model || settings.get('models')[t.agent] || (t.agent === 'claude' ? claudeDefaultModel() : ''), effort: t.effort || settings.get('efforts')[t.agent] });
 function runTask(...a) { return outside(() => runTaskNow(...a)); }
 function runTaskNow(task, text, first, shown) {
   if (task.there) throw new Error('That agent works on another Mac.');
@@ -8036,6 +8079,7 @@ function runTaskNow(task, text, first, shown) {
   if (r && !r.busy && r.power !== power) { taskRunners.delete(task.id); r = null; }
   if (!r) r = runnerOf(task, power);
   if (quitting) throw new Error('Pylon is closing.');
+  shortOff(task.id);
   if (r.busy || (conns.task(task.id) || {}).run) throw new Error('This task is still working.'); // (run: as Pylon starts, before it's taken up)
   if (task.setup) { settingUp.goesOn(task.id); if ((conns.task(task.id) || {}).archived) conns.updateTask(task.id, { archived: 0 }); } // a setup's conversation goes on
   // Carrying on a turn a restart of Pylon cut off: what it picked to show so far, and since when, stay.
@@ -8061,7 +8105,7 @@ function runTaskNow(task, text, first, shown) {
   lastTurn.set(task.id, text); // (without what's in Files: worked out again when it's told again)
   text = files + text;
   const pj = now.kind === 'agent' && !/^\/[\w:-]+(\s|$)/.test(text) && codeOf(now), ready = pj && projects().copies(pj.id)[now.id] ? { ready: () => copyReady(pj, now.id) } : {};
-  r.run(taskPrompt(task, text, first), Object.assign(ready, { model: now.model || settings.get('models')[task.agent] || (task.agent === 'claude' ? claudeDefaultModel() : ''), effort: now.effort || settings.get('efforts')[task.agent] }));
+  r.run(taskPrompt(task, text, first), Object.assign(ready, thinksWith(now)));
   pushState();
 }
 // A subagent's report as Claude Code hands it back: without the framing around it (the hand-back
@@ -8251,7 +8295,7 @@ function wireTask(id, r) {
         if (!now || r.busy || now.status !== 'running') return;
         const again = lastTurn.get(id) || 'Carry on.';
         if (r.pyl) sysBegin(now, r.pyl.system);
-        r.run(taskPrompt(now, filesNote(now, false, again) + again, false), { model: now.model || settings.get('models')[now.agent] || (now.agent === 'claude' ? claudeDefaultModel() : ''), effort: now.effort || settings.get('efforts')[now.agent] });
+        r.run(taskPrompt(now, filesNote(now, false, again) + again, false), thinksWith(now));
         pushState();
       }, 0);
       return;
@@ -8402,6 +8446,7 @@ function wireTask(id, r) {
       const upTo = sendNowAt.get(id);
       sendNowAt.delete(id);
       const after = conns.task(id);
+      if (after && after.status === 'done' && !(after.queue || []).length) shortSoon(id);
       if (after && (after.queue || []).length) {
         setTimeout(() => { try { sendQueued(id, upTo); } catch (e) { console.error('queued message:', e.message); } }, 0);
       }
@@ -13369,6 +13414,7 @@ app.on('before-quit', (e) => {
   // Stopped by the user a moment ago: it stays stopped, though its agent hasn't ended yet.
   for (const [id, r] of taskRunners) if (r.busy && r.stopped && !sendNowAt.has(id)) conns.updateTask(id, { status: 'stopped' });
   quitting = true;
+  for (const id of [...shorts.keys()]) shortOff(id);
   if (stillKid) stillKid.stop();
   for (const B of WS.values()) try { B.hooks.flush(); } catch (e) { console.error('Hooks:', e.message); }
   for (const [id, r] of taskRunners) {
