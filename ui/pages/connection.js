@@ -344,7 +344,7 @@ const soon = () => { clearTimeout(again); again = setTimeout(() => (filling() ? 
 // They're at something here: Pylon asks before it brings the conversation forward (comeForward, main.js).
 function atIt() {
   const a = document.activeElement;
-  return !!(filling() || V.edit || V.checking || V.connecting || V.more.trim() || (a && a.matches('input:not([type=checkbox]), textarea, select')) || document.querySelector('dialog[open], [role=dialog]:not([hidden]), [role=menu]:not([hidden])'));
+  return !!(DOWN || filling() || V.edit || V.checking || V.connecting || V.more.trim() || (a && a.matches('input:not([type=checkbox]), textarea, select')) || document.querySelector('dialog[open], [role=dialog]:not([hidden]), [role=menu]:not([hidden])'));
 }
 api.on('memo', (id) => { if (id === ID) soon(); });
 api.on('hooks', () => soon()); // a watch looked, or a hook on it changed

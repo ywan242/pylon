@@ -82,14 +82,17 @@ class Tab {
   // holds; the tab shows that page, so the popup keeps its link to the page that opened it.
   // `partition`: the cookie store its pages use. Every tab shares one, but a second account of a
   // site (a connection of its own beside the first) keeps its own; a tab can't change stores.
-  constructor(mgr, id, adopt, partition, manual) {
+  constructor(mgr, id, adopt, partition, manual, behind) {
     this.mgr = mgr;
     this.manual = !!manual;
     this.born = Date.now();
     this.id = id;
     this.partition = partition || PARTITION;
     this.view = new WebContentsView(adopt || {
-      webPreferences: { partition: this.partition, sandbox: true, contextIsolation: true, backgroundThrottling: false, preload: PAGE_PRELOAD },
+      webPreferences: { partition: this.partition, sandbox: true, contextIsolation: true, backgroundThrottling: false, preload: PAGE_PRELOAD,
+        // One opened behind what's on screen leaves the keyboard where it is as it loads (Electron hands it over, and what
+        // someone was typing would go on in a page they don't see). Shown, it gets it then (giveKeys, main.js).
+        focusOnNavigation: !behind },
     });
     this.view.setBackgroundColor(mgr.background());
     // Pages sit in a card with rounded corners (see the window's layer).
@@ -603,7 +606,7 @@ class TabManager {
     const src = o.src || (o.opener ? this.inherit(o.opener) : '');
     const partition = (o.opener && o.opener.partition) || this.partitionOf(src) || PARTITION;
     if (!o.adopt) this.onSession(partition);
-    const t = new Tab(this, this.prefix + (++this.n), o.adopt, partition, !!(o.opener && o.opener.manual)); // a popup of a manual tab is manual too
+    const t = new Tab(this, this.prefix + (++this.n), o.adopt, partition, !!(o.opener && o.opener.manual), o.activate === false); // a popup of a manual tab is manual too
     t.opener = o.adopt ? o.opener : null;
     t.openedBy = o.opener ? o.opener.id : ''; // which tab it came from (a link opened from an app stays with the app)
     // Opened from a page that sits somewhere else (beside a task): it goes there too.

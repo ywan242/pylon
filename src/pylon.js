@@ -1256,7 +1256,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         on.add(me);
         if (ctx.signal) ctx.signal.addEventListener('abort', () => {
           me.cut = true;
-          if (calledOff && calledOff(me.task)) for (const x of [...on]) if (x === me || (x.cut && x.task === me.task)) on.delete(x);
+          if ((ctx.gone && ctx.gone()) || (calledOff && calledOff(me.task))) for (const x of [...on]) if (x === me || (x.cut && x.task === me.task)) on.delete(x);
         });
       },
       none: () => !on.size,
@@ -2274,6 +2274,57 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   const shq = (x) => `'${String(x).replace(/'/g, `'\\''`)}'`;
   const sessionOpen = async (conn) => (await run([...sshBase(conn), '-O', 'check', target(conn)], 8000)).code === 0;
 
+  // Signed in by Pylon itself when the key (or the vault's password) is enough; else the user signs in
+  // once, in its terminal tab (already showing what it asks), and agents use that. One wait for a server,
+  // whoever wants it. ssh gave up before asking anything: there's nothing to type, so no card: why says it.
+  // there(): it's ready for the user → false when they stopped it. → { ok, why }
+  const serverWaits = new Map(); // connection id → { done, want }
+  async function serverIn(conn, who, ctx, there) {
+    if (await sessionOpen(conn)) return { ok: true };
+    let w = serverWaits.get(conn.id);
+    if (!w) {
+      const how = sshConnect ? await sshConnect(conn) : 'needs';
+      if (how === 'open') return { ok: true };
+      if (how === 'failed') return { ok: false, why: (o.sshWhy && o.sshWhy(conn)) || { result: 'error', note: 'ssh ended', say: 'ssh ended before it was signed in, without saying why.' } };
+      w = serverWaits.get(conn.id); // (another command's, meanwhile)
+      if (!w && ((ctx.signal && ctx.signal.aborted) || userStopped(conn))) return { ok: false };
+    }
+    if (there && !there()) return { ok: false }; // (also when an agent's command was first)
+    if (ctx.onWait) ctx.onWait('sign-in');
+    if (w) w.want.join(ctx);
+    else {
+      const want = wanting();
+      want.join(ctx);
+      conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' });
+      const card = openTerminal(conn, { who, task: ctx.taskTitle || '', taskId: ctx.task || '' });
+      w = { want, done: (async () => {
+        const until = Date.now() + waitMs();
+        let ok = false;
+        while (Date.now() < until) {
+          await sleep(1000);
+          if (want.none() || !conns.get(conn.id)) break; // (nobody waits, or it was removed)
+          if (!card.open()) { signInStopped.set(conn.id, Date.now()); break; } // the user closed it: stop waiting
+          if (await sessionOpen(conn)) { ok = true; break; }
+        }
+        card.close(ok);
+        if (ok) conns.setState(conn.id, { state: 'ok', note: 'Session open' });
+        return ok;
+      })().finally(() => serverWaits.delete(conn.id)) };
+      serverWaits.set(conn.id, w);
+    }
+    const ok = await w.done;
+    if (ctx.onResume) ctx.onResume(ok);
+    return { ok };
+  }
+  // A server just added: signed in to at once, while the agent that sets it up is still starting (its first command joins this).
+  const serverFirst = async (conn, ctx, { there }) => (await serverIn(conn, ctx.who || '', ctx, there)).ok;
+  // What the agent is told when ssh gave up.
+  const noWayIn = (conn, why) => `Not signed in to ${conn.name}: ${why.say}\n` + (why.result === 'refused'
+    ? `It wants a key it accepts${conn.keyId ? ', and the one this connection has isn’t it' : ', and this connection has none'}. Find it (pyl vault list, ~/.ssh, the key pair the cloud console names) and give it: pyl vault use <id> --for ${conn.id}, or pyl vault import <file> --for ${conn.id}. Then run this again. Not there: the user chooses the key file on this connection's page (Key); say so.`
+    : why.result === 'unreachable' ? 'The user can’t fix that by signing in. Try once more; still so, say what is wrong: the address or port, the server being off, a firewall or a VPN.'
+      : why.result === 'changed' ? 'The server was set up anew, or it’s another machine. Only the user can say which: tell them, and don’t touch ~/.ssh/known_hosts yourself.'
+        : 'Try once more; still so, tell the user what it says.');
+
   async function ssh(conn, argv, who, ctx) {
     const at = argv.indexOf('--');
     // put / get: a file copied over the same session (no scp needed: cat on the other side).
@@ -2295,21 +2346,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       : copy === 'get' ? `${asAdmin ? 'sudo ' : ''}cat ${shq(remote)}`
         : (at >= 0 ? argv.slice(at + 1) : argv).join(' ').trim();
     if (!cmd) throw new Error('pyl ssh <conn> -- <command>');
-    // Signed in by Pylon itself when the key (or the vault's password) is enough; else the
-    // user signs in once, in its terminal tab (already showing what it asks), and agents use that.
-    if (!(await sessionOpen(conn)) && !(sshConnect && (await sshConnect(conn)) === 'open')) {
-      conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' });
-      const card = openTerminal(conn, { who, task: ctx.taskTitle || '', taskId: ctx.task || '' });
-      if (ctx.onWait) ctx.onWait('sign-in');
-      const until = Date.now() + waitMs();
-      let ok = false;
-      const want = wanting();
-      want.join(ctx);
-      while (Date.now() < until) { await sleep(2000); if (want.none() || !card.open()) break; if (await sessionOpen(conn)) { ok = true; break; } }
-      card.close(ok);
-      if (ctx.onResume) ctx.onResume();
-      if (!ok) return { out: `${conn.name} needs the user to sign in, in its terminal tab, and they haven't yet.`, code: 3 };
-    }
+    const got = await serverIn(conn, who, ctx);
+    if (got.why) return { out: noWayIn(conn, got.why), code: 5 };
+    if (!got.ok) return { out: `${conn.name} needs the user to sign in, in its terminal tab, and they haven't yet.`, code: 3 };
     conns.setState(conn.id, { state: 'ok', note: 'Session open' });
     const cls = copy === 'get' ? (asAdmin ? 'sudo' : 'read') : copy === 'put' ? (asAdmin ? 'sudo' : conn.production ? 'danger' : 'change') : classifySsh(cmd, conn.production);
     const card = copy === 'put' ? { ask: `Copy a file to ${conn.name}${asAdmin ? ' (as admin)' : ''}?`, what: `${path.basename(local)} (${data.length} bytes) → ${remote}`, mono: true, yes: 'Copy it', no: 'Don’t copy', also: hash(data.toString('latin1')), ...(IS_PICTURE.test(local) ? { shows: [{ name: path.basename(local), data }] } : {}) }
@@ -5197,7 +5236,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
 
   // A connection that's gone: one added again by its name starts afresh.
   const forget = (id) => { freshSignIn.delete(id); signInStopped.delete(id); keyWorked.delete(id); };
-  return { signInFirst, near, forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, runBack, taskOfRun: (key) => ((runs.get(key) || {}).ctx || {}).task || '', tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { signInFirst, serverFirst, near, forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, runBack, taskOfRun: (key) => ((runs.get(key) || {}).ctx || {}).task || '', tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

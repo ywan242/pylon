@@ -49,6 +49,18 @@ The user's email (Settings, or the card before an agent's first sign-up) is sign
 opens in a tab in front, or beside that conversation, and closes once they're in (`onPaper`, src/email.js). Stopped,
 closed or refused, the Google sign-ins that were there before come back.
 
+### A server
+
+Pylon signs in to a server the moment it's added (`serverFirst`, `serverIn`, src/pylon.js; `sshConnect`, src/main.js): with its key
+or its password from the vault nobody does anything. When ssh asks for something (a passphrase, a password, a code) its terminal comes
+beside the conversation, with the keyboard in it, and the card. When ssh gives up before asking (no key it accepts, not there, a host key
+that changed: `whyNot`, src/ssh-keys.js) there's nothing to type, so there's no card: the agent's command ends with exit 5 and why.
+A key or a password given on the connection's page then, that works: setting it up goes on by itself (`serverGoesOn`).
+Given while its terminal still asks, the sign-in begins again with it.
+
+The conversation that comes forward by itself after "+" (a website's too) waits while they're filling something in on the connection's
+page (`comeForward`, src/main.js; `atIt`, ui/pages/connection.js): the rest of what they type would land in the message box.
+
 ### Chrome, the other way
 
 A button on the card: for what only Chrome has (a saved password, a passkey). It's the first one when Google turns

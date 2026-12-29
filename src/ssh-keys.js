@@ -2,7 +2,7 @@
 // SSH keys Pylon keeps: imported once into the vault (encrypted with the Keychain), tied to
 // connections by the vault item's id, so no two can clash by file name and agents never see one.
 // For a sign-in or a check, the key is written to a private file in Pylon's own folder
-// (0700, the file 0600), named after the connection, and removed once ssh has used it.
+// (0700, the file 0600), one for each use, and removed once ssh has used it.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -55,13 +55,29 @@ function importKey(vault, file, dir, label, fromName) {
 function keyFile(vault, keyId, dir, connId) {
   let item;
   try { item = vault.get(keyId); } catch (e) { return ''; }
-  const f = path.join(dir, crypto.createHash('sha256').update(String(connId)).digest('hex').slice(0, 12) + '.key');
+  // (its own each time: two at once would take each other's away)
+  const f = path.join(dir, crypto.createHash('sha256').update(String(connId)).digest('hex').slice(0, 12) + '-' + crypto.randomBytes(4).toString('hex') + '.key');
   fs.writeFileSync(f, item.fields.key, { mode: 0o600 });
   fs.chmodSync(f, 0o600);
   return f;
 }
 function dropKeyFile(f) { if (f) try { fs.unlinkSync(f); } catch (e) { /* gone */ } }
 function dropAll(dir) { try { for (const f of fs.readdirSync(dir)) if (f.endsWith('.key') || /^(fp|pw|dl|in)-/.test(f)) dropKeyFile(path.join(dir, f)); } catch (e) { /* none */ } }
+
+// Why ssh gave up, from what it printed: { result, note, say: the line itself }, or null when it doesn't say.
+// Nothing the user could type would help: it isn't there, it wants another key, or it isn't the same machine.
+const ANSI = /\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07/g;
+function whyNot(text, host, hasKey) {
+  const lines = String(text || '').replace(ANSI, '').split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean);
+  const e = lines.join('\n'), hit = (re) => lines.filter((l) => re.test(l)).pop() || '';
+  const say = (l) => l.replace(/^ssh: /, '').slice(0, 200);
+  if (/Host key verification failed|HOST IDENTIFICATION HAS CHANGED/i.test(e)) return { result: 'changed', note: 'Not the same server as before', say: 'Its host key isn’t the one this Mac knows for that address.' };
+  const net = hit(/timed out|No route|Could not resolve|Connection refused|Network is unreachable|Host is down/i);
+  if (net) return { result: 'unreachable', note: `Can’t reach ${host}${/timed out/i.test(net) ? ' (timed out)' : /refused/i.test(net) ? ' (connection refused)' : /resolve/i.test(net) ? ' (unknown host)' : ''}`, say: say(net) };
+  const denied = hit(/Permission denied \(|Too many authentication failures/);
+  if (denied) return { result: 'refused', note: /(password|passphrase|code)[^\n]*:/i.test(e) ? 'Sign-in refused' : hasKey ? 'Key refused' : 'Needs a key', say: say(denied) };
+  return null;
+}
 
 // Can Pylon sign in with this key? ssh without asking anything (no password, no host-key
 // question: the host key isn't saved by a check), running `true`, which does nothing.
@@ -93,9 +109,10 @@ function check({ host, user, port, keyPath, passphrase, password, dir }) {
       if (/password|keyboard-interactive/.test(denied[1])) return resolve({ result: 'interactive', note: keyPath ? 'Key refused; it also takes a password or code' : 'Takes a password or code: sign in on its terminal' });
       return resolve({ result: 'refused', note: keyPath ? 'Key refused' : 'Needs a key' });
     }
-    if (err.killed || /timed out|No route|Could not resolve|Connection refused|Network is unreachable|Host is down/i.test(e)) return resolve({ result: 'unreachable', note: `Can’t reach ${host}${err.killed || /timed out/i.test(e) ? ' (timed out)' : /refused/i.test(e) ? ' (connection refused)' : /resolve/i.test(e) ? ' (unknown host)' : ''}` });
+    const why = err.killed ? { result: 'unreachable', note: `Can’t reach ${host} (timed out)` } : whyNot(e, host, !!keyPath);
+    if (why) return resolve({ result: why.result, note: why.note });
     return resolve({ result: 'error', note: (e.trim().split('\n').pop() || 'ssh failed').slice(0, 160) });
   }));
 }
 
-module.exports = { importKey, keyFile, dropKeyFile, dropAll, check, fingerprint, looksLikeKey };
+module.exports = { importKey, keyFile, dropKeyFile, dropAll, check, whyNot, fingerprint, looksLikeKey };

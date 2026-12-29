@@ -4355,6 +4355,7 @@ function sshArgs(c, keyFile) {
   const a = ['-M', '-S', pylon.sockOf(c), '-o', 'ControlPersist=yes', '-o', 'ServerAliveInterval=30', '-o', 'StrictHostKeyChecking=accept-new', '-p', String(c.port || 22)];
   if (keyFile) a.push('-o', 'IdentitiesOnly=yes', '-i', keyFile);
   for (const o of Array.isArray(c.sshOpts) ? c.sshOpts : []) a.push('-o', String(o)); // extra options, set in connections.json
+  a.push('-o', 'ConnectTimeout=10'); // (macOS waits 75 s for a machine that isn't there; ssh goes by the first it's given, so theirs holds)
   return a.concat([pylon.target(c)]);
 }
 const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
@@ -4391,11 +4392,13 @@ function termStart(c, cols, rows) {
       tm.write(pw.password + '\r');
       tm.say('\x1b[2m(typed by Pylon from the vault)\x1b[0m');
     }
-    // Refused for want of a key: say where to set one, once.
-    if (!tm.keyHint && /Permission denied \([^)]*publickey/.test(tm.buf.slice(-2000))) {
+    if (/(password|passphrase|code|token|verification|otp)[^\n]*[:?]\s*$/i.test(tm.recent.replace(ANSI, ''))) tm.asked = true;
+    // Refused, said once: what was typed wasn't right, or it wants a key: where to set one.
+    if (!tm.keyHint && /Permission denied \([^)]*(publickey|password|keyboard-interactive)/.test(tm.recent)) {
       tm.keyHint = true;
       const k = sshKey(c);
-      tm.say(`\r\n\x1b[33mPylon: ${c.host} wants a key it accepts${k ? `, and “${k.title}” (${k.fingerprint}) isn’t it` : ', and this connection has none'}. Choose the key file on this connection’s page (Key), then sign in again.\x1b[0m\r\n`);
+      if (tm.asked) tm.say(`\r\n\x1b[33mPylon: ${c.host} didn’t accept what was typed. Press Sign in to try again.\x1b[0m\r\n`);
+      else if (/publickey/.test(tm.recent)) tm.say(`\r\n\x1b[33mPylon: ${c.host} wants a key it accepts${k ? `, and “${k.title}” (${k.fingerprint}) isn’t it` : ', and this connection has none'}. Choose the key file on this connection’s page (Key), then sign in again.\x1b[0m\r\n`);
     }
   };
   proc.stdout.setEncoding('utf8'); proc.stderr.setEncoding('utf8');
@@ -4404,11 +4407,14 @@ function termStart(c, cols, rows) {
   proc.stdin.on('error', () => {});
   proc.on('exit', (code) => {
     tm.proc = null;
+    // Why it gave up, when it never got in (what a session printed isn't about signing in).
+    const was = conns.get(c.id);
+    tm.why = was && was.state !== 'ok' && code ? SSHKEYS.whyNot(tm.recent, c.host, !!c.keyId) : null;
     clearInterval(tm.keyTimer);
     SSHKEYS.dropKeyFile(keyFile);
     proc.stdin.end(); // and cat goes too
     sendPages('term', { id: c.id, exit: code });
-    pylon.sessionOpen(c).then((open) => { conns.setState(c.id, open ? { state: 'ok', note: 'Session open' } : { state: '', note: 'Signed out' }); pushState(); });
+    pylon.sessionOpen(c).then((open) => { conns.setState(c.id, open ? { state: 'ok', note: 'Session open' } : tm.why ? { state: 'needs', note: tm.why.note } : { state: '', note: 'Signed out' }); pushState(); });
   });
   terms.set(c.id, tm);
   return tm;
@@ -4423,7 +4429,7 @@ async function sshConnect(c) {
   const isOpen = async () => { if (await pylon.sessionOpen(c)) { conns.setState(c.id, { state: 'ok', note: 'Session open' }); pushState(); return true; } return false; };
   if (await isOpen()) return 'open';
   const tm = termStart(c, 120, 32);
-  const until = Date.now() + 15000;
+  const until = Date.now() + 25000; // (longer than ssh tries for)
   while (Date.now() < until) {
     await new Promise((r) => setTimeout(r, 400));
     if (await isOpen()) return 'open';
@@ -9860,7 +9866,7 @@ async function connAdd(spec) {
   delete s.token; delete s.password; delete s.username;
   if (s.kind === 'ssh') adoptKey(s);
   const c = conns.add(s);
-  if (c.kind === 'ssh') checkSsh(c).catch((e) => console.error('SSH check:', e.message));
+  if (c.kind === 'ssh' && !spec.setup) checkSsh(c).catch((e) => console.error('SSH check:', e.message)); // (set up: signed in to at once, which tells the same)
   if (c.kind !== 'ssh') learnIcon(c, '').catch(() => {});
   if (!spec.setup) {
     pushState();
@@ -10234,39 +10240,55 @@ function setUp(c, more, { ws, from } = {}) {
   if (from && from.assistant) conns.updateTask(from.id, { gave: AS.giveTo(task.id, from.reach || wsOfTask(from), from.gave) }); // (as agentNewTask)
   settingUp.begin(c, task.id);
   runTask(task, from ? messageFor(fromOf(from), task.prompt) : task.prompt, true);
-  if (c.kind === 'web' && !more) signInAtOnce(c, task, !from);
+  if (['web', 'ssh'].includes(c.kind) && !more) signInAtOnce(c, task, !from);
   pushState();
   return task;
 }
-// Its sign-in page at once. Still on the page of the connection they just added: the conversation comes, with the
+// Its sign-in page at once (a server: Pylon signs in, and its terminal comes when it asks for something). Still on the page of the connection they just added: the conversation comes, with the
 // sign-in beside it. door: also from its front page (added by the user: a website is added to be signed in to; one an
 // agent asked for may need none, and that agent finds out).
 function signInAtOnce(c, task, door) {
-  const ac = new AbortController(), ctx = Object.assign(pylContext({ task: task.id }), { signal: ac.signal, noLook: true });
+  const ac = new AbortController(), ctx = Object.assign(pylContext({ task: task.id }), { signal: ac.signal, noLook: true, gone: () => off() });
   const off = () => { const t = conns.task(task.id); return !t || t.archived || !conns.get(c.id) || calledOff(task.id); };
   const look = setInterval(() => { if (off()) ac.abort(); }, 1500);
   const scope = { prompts: new Set(), task: task.id, trigger: '' };
-  SCR.outside(() => cmdScope.run(scope, () => pylon.signInFirst(c, ctx, { door, there: () => {
+  SCR.outside(() => cmdScope.run(scope, () => (c.kind === 'ssh' ? pylon.serverFirst : pylon.signInFirst)(c, ctx, { door, there: () => {
     if (off()) return false; // (Stop pressed since the last look: nothing comes forward)
     if (door) cmdScope.exit(() => comeForward(c, task.id, off)); // (not an agent's doing, which leaves the screen as it is: their own “+” leads here)
     return true;
   } }))).catch((e) => trace('sign-in ' + c.id, 'not at once', e.message)).finally(() => clearInterval(look));
 }
 // The conversation, for one still on the page of the connection they added. Not while they're filling something in there: the
-// letters would go on in the message box, a password too. That page says it needs them (its box); it comes once they're done.
+// letters would go on in the message box, a password too. That page says it needs them (its box); it comes once they're done: free
+// for a second, as nothing is open on the way from one box to the next.
 async function comeForward(c, taskId, off) {
-  const S = SCR.here;
-  for (let waited = false; ; waited = true) {
+  const S = SCR.here, from = Date.now(); // (its card is there a moment after this begins)
+  for (let waited = false, free = 0; ; waited = true) { // free: since when, once it was busy
     const on = S.run(() => tabs.active);
     if (off() || !on || on.wc.isDestroyed() || kindOf(on) !== 'connection' || param(on, 'id') !== c.id) return;
-    if (waited && (!signWaits.has(taskId) || (conns.get(c.id) || {}).state === 'ok')) return; // in meanwhile, or stopped
+    if (waited && ((!signWaits.has(taskId) && Date.now() - from > 1000) || (conns.get(c.id) || {}).state === 'ok')) return; // in meanwhile, or stopped
     // (loading: nothing is filled in yet)
     const busy = !on.wc.isLoading() && await on.wc.executeJavaScript('atIt()').catch(() => false);
-    if (!busy) {
-      if (S.run(() => tabs.active) === on && !off()) S.run(() => openTask(taskId));
+    if (busy) free = 0; else if (waited && !free) free = Date.now();
+    if (!busy && (!waited || Date.now() - free >= 1000)) {
+      if (S.run(() => tabs.active) === on && !off()) S.run(() => { openTask(taskId); if (c.kind === 'ssh') keysToTerm(c, taskId); });
       return;
     }
-    await new Promise((r) => setTimeout(r, 500));
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
+// The terminal that came with their own "+" asks for a password: the keyboard goes to it, or what they type would land in
+// the message box, for the agent to read. Not once they've begun to write there, or gone elsewhere.
+async function keysToTerm(c, taskId) {
+  const S = SCR.here, url = `browser://term/?id=${encodeURIComponent(c.id)}`;
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    const at = S.run(() => ({ on: tabs.active, x: paneNow() }));
+    if (!at.on || at.on.wc.isDestroyed() || !isTask(at.on) || param(at.on, 'id') !== taskId) { if (i > 10) return; continue; }
+    if (!at.x || at.x.wc.isDestroyed() || at.x.wc.getURL() !== url || at.x.wc.isLoading()) continue;
+    const wrote = await at.on.wc.executeJavaScript("(document.getElementById('replyText') || {}).value || ''").catch(() => '');
+    if (!wrote && !at.x.wc.isDestroyed()) at.x.wc.focus();
+    return;
   }
 }
 // "Ask for more" on a connection's page: the conversation that set it up goes on, back from the
@@ -10279,6 +10301,17 @@ function setUpMore(c, text) {
   replyTask(t, text, [], { full });
   pushState();
   return t;
+}
+// A server's key or password, given on its page: checked, and when it was all that was missing, setting it up goes on. → what the check says.
+async function serverGoesOn(id, what) {
+  const r = await checkSsh(conns.get(id)), c = conns.get(id), tm = terms.get(id), proc = tm && tm.proc;
+  // Its terminal still asks, from before it was given: begun again, with it.
+  if (c && r.result === 'ok' && proc && !(await pylon.sessionOpen(c)) && tm.proc === proc) { // (still that one: given twice at once, the other may have begun it again)
+    await new Promise((done) => { const t = setTimeout(done, 3000); proc.once('exit', () => { clearTimeout(t); done(); }); proc.kill('SIGHUP'); });
+    await sshConnect(c);
+  }
+  if (c && ['ok', 'passphrase'].includes(r.result) && settingUp.stateOf(c) === 'stopped') setUpMore(c, `${what} Carry on setting it up.`);
+  return r.note;
 }
 // The one click on its row or button: goes on when it stopped; its conversation shows either way.
 function setUpGo(c) {
@@ -10493,7 +10526,7 @@ async function pageCommand(t, cmd, arg) {
       const item = vault.add('login', { username: user, password: String(a.password) }, { site: c.host, title: `${user ? user + '@' : ''}${c.host} (SSH)` });
       conns.update(c.id, Object.assign({ passwordId: item.id }, !c.user && user ? { user } : {}));
       sendPages('vault', vault.forUser());
-      const test = (await checkSsh(conns.get(c.id))).note;
+      const test = await serverGoesOn(c.id, 'Its password is there now.');
       return Object.assign(connView(c.id), { test });
     }
     // An SSH connection's key: the user picks the file; Pylon keeps it in the vault and checks it.
@@ -10505,7 +10538,7 @@ async function pageCommand(t, cmd, arg) {
       const s = { host: c.host, user: c.user, keyPath: r.filePaths[0] };
       adoptKey(s);
       conns.update(c.id, { keyId: s.keyId, keyPath: '' });
-      const test = (await checkSsh(conns.get(c.id))).note;
+      const test = await serverGoesOn(c.id, 'Its key is there now.');
       return Object.assign(connView(c.id), { test });
     }
     case 'conn-open': {
@@ -11567,7 +11600,7 @@ async function command(cmd, arg) {
     case 'voice-stop': return !voicePhone && voiceAt === SCR.now() ? voice.stop() : true;
     // How long each part of a start took, from the click (ui/voice.js): for pyl pylon log.
     case 'voice-times': { const m = arg || {}; trace('voice', `start: microphone ${m.mic} ms, call answered ${m.answer} ms, sound through ${m.connected} ms, listening ${m.ready} ms`); return true; }
-    case 'navigate': if (!String(arg || '').trim()) return false; if (t && kindOf(t) === 'web') { goneTo(t); t.go(normalize(arg)); } else tabs.open(normalize(arg)); return true;
+    case 'navigate': if (!String(arg || '').trim()) return false; if (t && kindOf(t) === 'web') { goneTo(t); t.go(normalize(arg)); t.wc.focus(); } else tabs.open(normalize(arg)); return true;
     case 'back': if (t) t.step(-1); return true;
     case 'forward': if (t) t.step(1); return true;
     case 'reload': if (t) { if (t.wc.isLoading()) t.wc.stop(); else t.wc.reload(); } return true;
@@ -12775,6 +12808,7 @@ async function start() {
     },
     checkSsh,
     sshConnect,
+    sshWhy: (c) => (terms.get(c.id) || {}).why || null,
     // An agent's command on a host whose terminal is open: shown there as it runs, in the agent's
     // color, so the user sees what's being done on their server. (Its output goes to the agent.)
     removeConn: (id, by, slip) => removeConn(id, undefined, by, slip),
