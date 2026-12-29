@@ -3577,7 +3577,7 @@ function emailCard(name, taskId, again, signal) {
   return wait;
 }
 // A code from the service's message, into its page's own box: the way a phone's goes in, unseen.
-const mailCode = (tab, name, text) => PP.pages({ tab: () => ({ tab }), awake: (t) => (t.away || tabs.active === t || paneNow() === t ? null : SCR.here.run(() => behind(t))), guide: () => null, signin: () => ({ id: 'e', tab, name, went: () => {} }), marks: () => null, said: (t) => { t.touched = Date.now(); }, mac: () => 'this Mac' }).code('e', { q: 'e', text });
+const mailCode = (tab, name, text) => PP.pages({ tab: () => ({ tab }), awake: (t) => (t.away || tabs.active === t || paneNow() === t ? null : SCR.here.run(() => behind(t))), guide: () => null, signin: () => ({ id: 'e', tab, name, went: () => {} }), said: (t) => { t.touched = Date.now(); }, mac: () => 'this Mac' }).code('e', { q: 'e', text });
 const signedUp = (taskId, name) => { const t = taskId && conns.task(taskId); if (t) conns.updateTask(taskId, { steps: t.steps.concat([{ kind: 'signup', name, as: EMAIL.me() ? EMAIL.me().address : '', at: Date.now() }]) }); };
 // "Connect your laptop": the code to type there on a card in the conversation, so it can be done from a
 // phone too, then the question whether to let that Mac in. The agent is told neither the code nor what it
@@ -4134,7 +4134,7 @@ function pylContext(body, note) {
     crew: task && typeof body.crew === 'string' ? body.crew.slice(0, 24) : '', quiet: !!body.quiet,
     onWait: (why) => {
       if (task) conns.updateTask(task.id, { status: 'needs', waiting: why });
-      if (note) note(why === 'check' ? 'Checking that it connects…' : why === 'sign-in' ? 'Waiting for the user to sign in…' : why === 'manual' ? 'Waiting for you: you’re driving the page in Pylon…' : why === 'guide' ? 'Waiting for you to do the steps shown on the page, in Pylon…' : 'Waiting for your OK in Pylon…');
+      if (note) note(why === 'check' ? 'Checking that it connects…' : why === 'sign-in' ? 'Waiting for the user to sign in…' : why === 'manual' ? 'Waiting for you: you’re driving the page in Pylon…' : why === 'guide' ? 'Waiting for you to do what the page asks, in Pylon…' : 'Waiting for your OK in Pylon…');
     },
     onResume: (signedIn) => {
       const now = task && conns.task(task.id);
@@ -4655,8 +4655,8 @@ const TASK_SYSTEM = [
   'when it\'s connected you get a message, and go on from there. Never read, copy, print or write down a password, token or key, and never reveal one on a page (a "Show" button).',
   'That is about the user\'s own sign-ins and keys. Passwords and PINs of other people that are part of the user\'s data (their staff\'s PINs in a sheet, the accounts of an app of theirs) are data: when the user asks you to import, move or change them, do it yourself, all of it, with a script that doesn\'t print them; where people sign in with them, store them hashed. Don\'t leave them out unasked, or hand the user the steps.',
   'A step on a page that only the user can take (an "I\'m not a robot" check, details only they know) you hand them with',
-  '`pyl web <conn> guide <ref|"words"> "<what to do>" …`, not in a message: it marks each control on the page, numbered, and waits until they have',
-  'done them all, then you carry on. Read the page first for refs; one page\'s steps per guide.',
+  '`pyl web <conn> guide "<what to do>"`, not in a message: one box over the page says it, and it waits until they have',
+  'done it, then you carry on. Say it short, naming what to press as the page does.',
   'Write into a memo only what you saw or tested; mark anything else as a guess.',
 ].join(' ');
 // A connection task's instructions, in place of TASK_SYSTEM: only what setting one up takes. Keep it short, and
@@ -4680,7 +4680,7 @@ Secrets: never read, print, type or write one down, and never reveal one to look
 When a page gets in the way:
 - Read before you click (\`pyl web <conn> read --interactive\`) and click by ref: words may match a menu first. Click, type and select say what changed; don't look twice.
 - Opening a form's address with its fields in the query often fills it in. Else set them one by one, and check before you submit.
-- "Confirm it's you", a password again, a code, a captcha: \`pyl web <conn> guide <ref> "<what to do>"\` marks it for the user and waits.
+- "Confirm it's you", a password again, a code, a captcha: \`pyl web <conn> guide "<what to do>"\` says it to the user on the page, and waits.
 - A dialog, a cookie banner or a welcome tour: close it. A page that changed under you: read it again.
 - The same step failed twice: another way (the address directly, the site's own calls in \`pyl web <conn> requests\`, its docs with \`pyl browse <url>\`), not a third time.
 - A key refused (401): the wrong form, address or header, before a wrong key. A 403: an access missing; add it to the key on the site. A 429: slower.
@@ -6307,7 +6307,7 @@ function phoneSite(t) {
   const c = l[0] && !l[0].wc.isDestroyed() && conns.get(l[0].conn);
   return c && c.kind === 'web' ? { tab: l[0], conn: c.id, name: c.name } : null;
 }
-const PAGES_SEEN = PP.pages({ tab: phoneSite, awake: (t) => (t.away || tabs.active === t || paneNow() === t ? null : SCR.here.run(() => behind(t))), guide: (id) => pylon.guideOf(id), signin: (id) => { const w = signWaits.get(id); return w ? { id: w.id, tab: w.key.tab, name: w.key.name, went: (on) => { w.key.went = on ? Date.now() : 0; sendPages('tasks', null); } } : null; }, marks: (t) => t.evalIsolated(require('./page-guide').at(), 'pylon-tools'), said: (t) => { t.touched = Date.now(); }, mac: () => devices.name() });
+const PAGES_SEEN = PP.pages({ tab: phoneSite, awake: (t) => (t.away || tabs.active === t || paneNow() === t ? null : SCR.here.run(() => behind(t))), guide: (id) => pylon.guideOf(id), signin: (id) => { const w = signWaits.get(id); return w ? { id: w.id, tab: w.key.tab, name: w.key.name, went: (on) => { w.key.went = on ? Date.now() : 0; sendPages('tasks', null); } } : null; }, said: (t) => { t.touched = Date.now(); }, mac: () => devices.name() });
 // What's shown in a conversation, by where it is there (at: its step, a queued message's id, or the first message), never by a path.
 const phoneAt = (t, at) => (at === 'p' ? { files: t.attached } : at[0] === 'q' ? (t.queue || []).find((m) => 'q' + m.id === at) : (t.steps || [])[Number(at)]) || null;
 // A file of it: { file, root: the folder it must really be in, below which nothing is a link }.
@@ -6533,7 +6533,7 @@ function voiceCard(t) {
   if (payWaits.live(t.id)) return 'a payment';
   if (keyWaits.live(t.id)) return 'a key';
   if (signWaits.get(t.id)) return 'a sign-in';
-  if (pylon.guideOf(t.id)) return 'a step the user does on the page';
+  if (pylon.guideOf(t.id)) return 'something the user does on the page';
   return t.status === 'needs' && !q ? 'the user on its page' : '';
 }
 // Something new, for Assistant: it never answers, or turns down, what Assistant waits for.
@@ -12118,8 +12118,6 @@ async function start() {
         if (t) { t.agentNote = { who: agentName(ctx.who), label: friendly(name, args), task: ctx.task || '', at: Date.now() }; pushState(); setTimeout(pushState, 2600); }
         return tools.call(name, args, Object.assign({ gate: true }, ctx));
       },
-      frameNo: (ref) => tools.frameNo(ref),
-      guideParts: (t, refs) => tools.guideParts(t, refs),
       labelOf: (t, ref) => tools.labelOf(t, ref),
       docNow: (t, ref) => tools.docNow(t, ref),
       docRead: (t, ref) => tools.docRead(t, ref),

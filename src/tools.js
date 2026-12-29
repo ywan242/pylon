@@ -995,25 +995,6 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     labelOf: (t, ref) => page(t, `__cb.label(${JSON.stringify(ref)})`).catch(() => null),
     docNow, docRead,
     enterPresses: (t, ref) => page(t, `__cb.enter(${JSON.stringify(ref || '')})`).catch(() => null),
-    // Where a guide runs: the tab itself (no 0) and each frame from another site holding a ref.
-    // run(code) runs code after the page tools in that part; show() brings the frame into view.
-    frameNo: (ref) => Math.floor(Number(String(ref).replace(/^ref_/, '')) / FRAME_BASE) || 0,
-    guideParts: async (t, refs) => {
-      const nos = [...new Set([0].concat(refs.map((r) => Math.floor(Number(String(r).replace(/^ref_/, '')) / FRAME_BASE) || 0)))];
-      const fs = nos.length > 1 ? await framesOf(t) : [];
-      const where = async (f, b) => { const o = await frameAt(t, fs, f); return { left: b.left + o.x, top: b.top + o.y, right: b.right + o.x, bottom: b.bottom + o.y }; };
-      return nos.map((no) => {
-        if (!no) return { no, run: (code) => t.evalIsolated(PAGE_LIB + '\n' + code, 'pylon-tools'), show: async () => {} };
-        const f = fs.find((x) => x.no === no);
-        if (!f) return { no, gone: true };
-        return {
-          no,
-          run: (code) => t.evalFrame(f, `window.__cbBase = ${no * FRAME_BASE};\n` + PAGE_LIB + '\n' + code, 'pylon-tools'),
-          where: (b) => where(f, b), // a box in the frame, in the tab's viewport
-          show: async () => { for (let cur = f; cur; cur = fs.find((u) => u.frameId === cur.owner)) await inOwner(t, fs, cur, `__cb.frameShow(${cur.no})`).catch(() => {}); },
-        };
-      });
-    },
   };
 }
 

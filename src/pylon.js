@@ -348,7 +348,7 @@ Times are UTC. Long answers: > <file>, then search it.`,
 The user is signed in to Google, so a site's "Continue with Google" works too, with no password or
 email to confirm. They accepted, once, that agents accept services' terms. Anything that costs money
 still asks them (pyl web <conn> pay). An "I'm not a robot" check or a code sent to their phone:
-pyl web <conn> guide, titled with what the service asks ("Parcelane checks that you're a person").`,
+pyl web <conn> guide "Parcelane checks that you're a person: tick the box, then press Continue".`,
   crew: require('./crew').HELP,
   apps: `pyl apps — apps made for Pylon: each one a folder with app.json, page/ and functions.js.
 pyl apps guide has the whole spec.
@@ -513,12 +513,12 @@ The page's own API calls:
                                              and tokens; --like <id> copies that request's headers.
                                              Many pages: pyl run a script.
 
-The user's steps:
-  pyl web <conn> guide <ref|"text"> "<what to do>" [<ref|"text"> "<what to do>"…] [--title "…"]
-                                             a step only the user can take (a robot check, details
-                                             only they know): shows them where on the page,
-                                             numbered, and waits until they've done it. Use it instead
-                                             of telling them in words; one page's steps at a time
+The user's part:
+  pyl web <conn> guide "<what to do>"        something only the user can do (a robot check, details
+                                             only they know): one box over the page says it, and the
+                                             command waits until they've done it. Use it instead of
+                                             telling them in your answer. Short, naming what to press
+                                             as the page does; one page at a time
 
   pyl web <conn> pay --amount <39.00> --to '<who>' [--what '<what for>'] [--currency USD] [--button <ref|"text">]
                                              pay at a checkout with one of the user's saved cards:
@@ -1570,112 +1570,45 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     return pay({ conn, tab, amount, currency: valueOf(argv, '--currency') || 'USD', to, what: valueOf(argv, '--for') || '', who, ctx, press, button });
   }
 
-  const guides = new Map(); // task → the guide the user is at now: { id, tab, conn, name, title, steps, done, end: how it was ended elsewhere (a phone, a message) }
-  const guided = new Map(); // tab → the steps of a guide cut short that were done
+  const guides = new Map(); // task → what the user is asked to do on a page now: { id, tab, conn, name, say, end: how it was ended elsewhere (a phone, a message) }
   async function guideUser(conn, argv, who, ctx) {
-    const USAGE = `pyl web ${conn.id} guide <ref|"text"> "<what to do>" [<ref|"text"> "<what to do>"…] [--title "<title>"]`;
-    const title = valueOf(argv, '--title') || '';
-    const rest = argv.filter((a, i, all) => a !== '--title' && all[i - 1] !== '--title');
-    if (!rest.length || rest.length % 2) throw new Error(USAGE);
-    // A site whose sign-ins are manual: no marks drawn on its sign-in page; the user drives it.
+    const say = String(argv[0] || '').trim();
+    if (argv.length !== 1 || !say || /^(ref_\d+|--\S*)$/.test(say)) throw new Error(`pyl web ${conn.id} guide "<what to do>"\nOne box over the page says it, in your words: nothing on the page is marked, so name the button or box as the page does.`);
+    // A site whose sign-ins are manual: nothing drawn on its sign-in page; the user drives it.
     if (conn.manual) { const t = await ensureWebTab(conn); if (!(await signedIn(t, conn))) { if (o.signInWith && await o.signInWith()) { const ok = await waitForSignIn(conn, t, who, ctx); return ok ? { out: `${conn.name} needed a sign-in, and the user has signed in now. Read the page again.`, code: 4 } : { out: notSignedIn(conn, ctx), code: 3 }; } manualOn(conn, t, Object.assign({ who }, ctx)); return { out: `This site refuses a browser an agent drives, so its sign-in is done in manual mode. ${manualTold(conn)}`, code: 0 }; } }
     const tab = await ensureWebTab(conn);
     watchSecrets(tab);
-    const steps = [];
-    for (let i = 0; i < rest.length; i += 2) steps.push({ ref: await refFor(conn, tab, rest[i], who, ctx, false, true), say: rest[i + 1] });
     showTab(tab, (ctx && ctx.task) || '');
-    // The tab itself draws the note and its own steps' rings; a frame from another site holding a
-    // step draws that step's rings (a part). Pylon reads every part and tells each what's done.
-    const parts = await tools.guideParts(tab, steps.map((s) => s.ref));
-    const main = parts[0], frames = parts.slice(1).filter((p) => !p.gone);
-    const partOf = (i) => tools.frameNo(steps[i].ref);
-    const stopAll = async () => { for (const p of [main].concat(frames)) await Promise.race([p.run(GUIDE.stop()), sleep(2000)]).catch(() => {}); };
-    const firstPart = parts.find((p) => p.no === partOf(0));
-    if (firstPart && firstPart.show) await firstPart.show();
-    // The same steps again (its command was cut short, or ran out of time): what was done stays done.
-    const key = JSON.stringify([argv, tab.url]), had = guided.get(tab.id), keep = (d) => { if (tab.wc.isDestroyed() || !d.some(Boolean)) guided.delete(tab.id); else guided.set(tab.id, { key, done: d, at: Date.now() }); };
-    const was = had && had.key === key && Date.now() - had.at < 30 * 60000 ? had.done : steps.map(() => false);
-    guided.delete(tab.id);
-    const missing = new Set();
-    steps.forEach((s, i) => { if (parts.find((p) => p.no === partOf(i)).gone) missing.add(i); });
-    for (const p of [main].concat(frames)) {
-      const own = steps.map((s, i) => (partOf(i) === p.no ? s : { ref: null, say: s.say }));
-      let r = null;
-      try { r = await p.run(GUIDE.start({ steps: own, title, who: who || 'An agent', why: ctx.taskTitle || '', part: p.no !== 0, done: was })); } catch (e) { r = null; }
-      if (!r) steps.forEach((s, i) => { if (partOf(i) === p.no) missing.add(i); });
-      else r.missing.forEach((i) => missing.add(i));
-    }
-    if (missing.size) {
-      await stopAll();
-      const which = [...missing].sort((x, y) => x - y).map((i) => `${rest[i * 2]} (“${steps[i].say}”)`).join(', ');
-      return { out: `Not on the page: ${which}. Read it again (pyl web ${conn.id} read --interactive), then guide with the refs it gives.`, code: 1 };
-    }
-    // The note keeps off the frames' own steps too.
-    let offs = '';
-    const within = (p, ms) => Promise.race([p, sleep(ms).then(() => false)]).catch(() => false); // a part that never answers (its frame went) doesn't hold up the rest
-    const left = steps.map(() => false);
-    const keepOff = async () => {
-      const l = [];
-      for (const p of frames) { try { for (const b of (await within(p.run(GUIDE.at()), 2000)) || []) if (b) { const at = await within(p.where(b), 2000); if (at) l.push(at); } } catch (e) { /* loading */ } }
-      if (JSON.stringify(l) !== offs) { offs = JSON.stringify(l); await within(main.run(GUIDE.avoid(l)), 2000); }
-    };
-    if (frames.length) await keepOff();
-    const G = { id: require('crypto').randomBytes(6).toString('hex'), tab, conn: conn.id, name: conn.name, title, steps: steps.map((s) => s.say), done: was.slice(), end: '' };
+    const run = (code, ms) => Promise.race([tab.evalIsolated(code, 'pylon-tools'), sleep(ms).then(() => false)]).catch(() => false); // false: loading, or no answer
+    const place = () => { try { const u = new URL(tab.wc.getURL()); return u.origin + u.pathname; } catch (e) { return ''; } };
+    const at = place();
+    if (!(await run(GUIDE.start({ say, who: who || 'An agent' }), 5000))) return { out: 'The page is still loading. Wait for it (pyl web … wait), then guide again.', code: 1 };
+    const G = { id: require('crypto').randomBytes(6).toString('hex'), tab, conn: conn.id, name: conn.name, say, end: '' };
     if (ctx.task) guides.set(ctx.task, G);
     if (ctx.onWait) ctx.onWait('guide');
     const until = Date.now() + waitMs();
-    let last = { done: was.slice() }, end = '', goneFor = 0, told = last.done.join();
+    let end = '';
     while (Date.now() < until && !end) {
-      // Each part answers as soon as something's done in it, before a click there can leave the page.
-      const ms = frames.length ? 300 : 700, t0 = Date.now();
-      const seen = await Promise.all([main].concat(frames).map((p) => within(p.run(GUIDE.state(ms)), ms + 3000)));
-      if (Date.now() - t0 < 100 && seen[0] === false) await sleep(ms); // loading
-      if (ctx.signal && ctx.signal.aborted) { end = 'stopped'; break; }
-      if (tab.wc.isDestroyed()) { end = 'gone'; break; }
-      if (G.end) { if (seen[0] && seen[0].done) last = { done: seen[0].done.slice() }; end = G.end; await stopAll(); break; }
-      const st = seen[0];
-      if (st === false) continue; // loading
-      if (!st) { end = 'moved'; break; }
-      // Every part's view put together: a step is done if any part saw it done.
-      (st.passed || []).forEach((x, i) => { if (partOf(i) === 0) left[i] = x; });
-      const done = st.done.slice(), here = (st.here || steps.map(() => null)).slice();
-      for (const [k, p] of frames.entries()) {
-        const fs = seen[k + 1];
-        // Loading: no news. Still silent after a few looks: it has gone, and its steps with it.
-        if (fs === false) { p.silent = (p.silent || 0) + 1; if (p.silent > 5) steps.forEach((s, i) => { if (partOf(i) === p.no && !done[i]) here[i] = false; }); continue; }
-        p.silent = 0;
-        if (!fs) { steps.forEach((s, i) => { if (partOf(i) === p.no && !done[i]) here[i] = false; }); continue; } // the frame loaded again
-        fs.done.forEach((d, i) => { if (d) done[i] = true; });
-        (fs.passed || []).forEach((x, i) => { if (partOf(i) === p.no) left[i] = x; });
-        (fs.here || []).forEach((h, i) => { if (h !== null && partOf(i) === p.no) here[i] = h; });
-      }
-      if (st.closed) { last = { done }; end = 'closed'; break; }
-      if (st.said) { last = { done }; end = done.every(Boolean) ? 'done' : 'said'; break; }
-      if (done.join() !== told) { told = done.join(); G.done = done; if (ctx.task) conns.updateTask(ctx.task, {}); for (const p of [main].concat(frames)) { await within(p.run(GUIDE.sync(done)), 2000); } }
-      last = { done }; G.done = done;
-      if (frames.length) await keepOff();
-      if (done.every(Boolean)) { end = 'done'; break; }
-      // The steps left went from the page and stayed gone (about 2 s): the page did them itself.
-      const gone = steps.every((s, i) => done[i] || here[i] === false);
-      if (gone && ++goneFor >= (frames.length ? 7 : 3)) end = 'went';
-      else if (!gone) goneFor = 0;
+      const t0 = Date.now(), st = await run(GUIDE.state(700), 3700);
+      if (ctx.signal && ctx.signal.aborted) end = 'stopped';
+      else if (tab.wc.isDestroyed()) end = 'gone';
+      else if (G.end) end = G.end;
+      else if (st === false) { if (Date.now() - t0 < 100) await sleep(700); }
+      else if (st && st.closed) end = 'closed';
+      else if (st && st.said) end = 'said';
+      // The page went on to another one (they sent the form, the code was right): that's their part done, or the agent sees what's left.
+      else if (!st || place() !== at) end = 'moved';
     }
     if (guides.get(ctx.task) === G) guides.delete(ctx.task);
-    if (ctx.task && o.closed && ['done', 'said', 'went', 'closed'].includes(end)) o.closed(ctx.task, G.id, 'open', end === 'closed' ? 'You chose Not now' : 'You did it');
+    if (ctx.task && o.closed && ['said', 'closed', 'moved'].includes(end)) o.closed(ctx.task, G.id, 'open', end === 'closed' ? 'You chose Not now' : 'You did it');
     if (ctx.onResume) ctx.onResume();
-    const list = (d) => steps.map((s, i) => `${i + 1}. ${s.say}${left[i] ? ': not touched (it was already filled in or ticked when the guide began). Check that it\'s as you wanted' : d[i] ? ' ✓' : ''}`).join('\n');
-    // The frames' rings go now; the note (in the tab) finishes on its own.
-    for (const p of frames) await within(p.run(GUIDE.stop()), 2000);
-    if (end === 'done') { await within(main.run(GUIDE.sync(steps.map(() => true))), 2000); return { out: `${left.some(Boolean) ? 'The user went through it, but didn\'t do every step' : 'The user did it'}:\n${list(steps.map(() => true))}\nRead the page to see how it went.`, code: 0 }; }
-    if (end === 'said') return { out: `The user pressed Done (Pylon saw ✓ only on the steps marked):\n${list(last.done)}\nRead the page to see where it is now.`, code: 0 };
-    if (end === 'closed') return { out: `The user closed the guide without finishing:\n${list(last.done)}\nAsk them how they'd like to go on.`, code: 2 };
-    if (end === 'stopped') { keep(last.done.map((d, i) => d && !left[i])); await stopAll(); return { out: 'Stopped.', code: 130 }; }
-    if (end === 'went') { await stopAll(); return { out: `The steps left went from the page before the user did them (it may have done them itself, like a code box that submits once it's full):\n${list(last.done)}\nRead the page to see where it is now.`, code: 4 }; }
-    if (end === 'gone') return { out: `The tab was closed before all the steps were done:\n${list(last.done)}\nAsk the user how they'd like to go on.`, code: 4 };
-    if (end === 'moved') return { out: `The page changed before Pylon saw all the steps done (✓ on the ones it saw; a page can also move on by itself, like after a code is filled in):\n${list(last.done)}\nRead the page to see where it is now, then guide what's left.`, code: 4 };
-    keep(last.done.map((d, i) => d && !left[i]));
-    await stopAll();
-    return { out: `The user hasn't done it yet (the guide ran out of time):\n${list(last.done)}\nThat isn't a no: ask them, then guide again.`, code: 6 };
+    if (end !== 'gone') await run(GUIDE.stop(), 2000);
+    if (end === 'said') return { out: 'The user pressed Done. Read the page to see where it is now.', code: 0 };
+    if (end === 'moved') return { out: 'The page went on to another one while the user was at it. Read it to see where it is now; guide again if something is left for them.', code: 0 };
+    if (end === 'closed') return { out: "The user closed the guide without doing it. Ask them how they'd like to go on.", code: 2 };
+    if (end === 'stopped') return { out: 'Stopped.', code: 130 };
+    if (end === 'gone') return { out: "The tab was closed before the user pressed Done. Ask them how they'd like to go on.", code: 4 };
+    return { out: "The user hasn't done it yet (the guide ran out of time). That isn't a no: ask them, then guide again.", code: 6 };
   }
 
   // One action at a time on a connection's tab: two agents (or a task's subagents) acting on it at
@@ -5114,7 +5047,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       return { out: `${as()}\nSign up to ${conn.name} with these, or with its “Continue with Google”. Its terms are yours to accept. Password: pyl web ${conn.id} new-password. A code or link by email: pyl email confirm ${conn.id}. Once the account works: pyl email done ${conn.id}.`, code: 0 };
     }
     if (what === 'done') { E.end(conn.id); E.signedUp(ctx.task, conn.name); return { out: `Signed up to ${conn.name} as ${me().address}. The user sees that line in the conversation.`, code: 0 }; }
-    if (!E.view().confirm) return { out: `The user confirms sign-ups themselves. Show them the box for the code: pyl web ${conn.id} guide <ref> "Type the code from ${conn.name}’s email"; for a link, tell them to open it.`, code: 3 };
+    if (!E.view().confirm) return { out: `The user confirms sign-ups themselves. Show them the box for the code: pyl web ${conn.id} guide "Type the code from ${conn.name}’s email"; for a link, tell them to open it.`, code: 3 };
     let got;
     try { got = await E.find(conn, 90000); } catch (e) {
       if (!e.out) throw e;

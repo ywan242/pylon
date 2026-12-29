@@ -76,7 +76,7 @@ const CODE = `(go) => {
 }`;
 const run = (t, fn, ...a) => within(t.evalIsolated(`(${fn})(${a.map((x) => JSON.stringify(x === undefined ? null : x)).join(',')})`, WORLD), 4000, null);
 
-// Its own errors are for the phone to say. o: { tab(task) → { tab, name, conn } or null, awake(tab) keeps it drawn, guide(id) → the guide waiting in that task, marks(tab) → where its steps show, said(tab) (the phone used it), mac() }
+// Its own errors are for the phone to say. o: { tab(task) → { tab, name, conn } or null, awake(tab) keeps it drawn, guide(id) → the guide waiting in that task, said(tab) (the phone used it), mac() }
 function pages(o) {
   const NO = { secret: () => `Passwords, keys and cards are typed on ${o.mac()}, never on a phone.`, closed: () => `This part of the page can only be written in on ${o.mac()}.`, file: () => `Choose the file on ${o.mac()}.` };
   // Whatever waits for the page also ends when the page stops to ask something (its alert or confirm).
@@ -105,11 +105,10 @@ function pages(o) {
     if (t.dialog && !t.dialog.done) return look(task, a);
     if (!img || img.isEmpty()) return Object.assign(out, { why: out.loading ? 'The page is loading.' : `No picture of the page. Pylon’s window may be hidden on ${o.mac()}.` });
     if (await run(t, WATCH)) return Object.assign(out, { why: SHOWS });
-    // Where to look: what the user is asked for, else where the agent just was.
-    const g = o.guide(task.id), marks = g && g.tab === t ? ((await within(o.marks(t).catch(() => null), 1500, null)) || []).filter(Boolean) : [], v = marks.length ? await run(t, '() => [innerWidth, innerHeight]') : null;
+    // Where to look: where the agent just was.
     const { width } = img.getSize(), wide = Math.min(width, a.big ? LARGE : SMALL), b = (wide < width ? img.resize({ width: wide, quality: a.big ? 'best' : 'good' }) : img).toJPEG(a.big ? 72 : 60);
     const is = crypto.createHash('sha1').update(b).digest('base64').slice(0, 12), at = t.agentSpot;
-    return Object.assign(out, { is, vw: t.view.getBounds().width / t.wc.getZoomFactor(), at: v ? [(marks[0].left + marks[0].right) / 2 / v[0], (marks[0].top + marks[0].bottom) / 2 / v[1]] : at && Date.now() - at.at < MINE_MS ? at.to : null }, is === a.have ? {} : { src: 'data:image/jpeg;base64,' + b.toString('base64') });
+    return Object.assign(out, { is, vw: t.view.getBounds().width / t.wc.getZoomFactor(), at: at && Date.now() - at.at < MINE_MS ? at.to : null }, is === a.have ? {} : { src: 'data:image/jpeg;base64,' + b.toString('base64') });
   }
   // Used from the phone: only while a guide waits there, and only its page.
   function mine(id) {

@@ -151,8 +151,8 @@ function wants(t) {
   if (t.pay) { const sum = plainly(String(t.pay.title || '').replace(/^Pay /, '').replace(/\?$/, '')), what = plainly(t.pay.detail); return { want: 'pay', text: sum ? cut(what ? `${sum}. ${what}` : `${sum}.`, TEXT) : 'Open it to see what for.' }; }
   if (s) return { want: 'sign-in', text: !on(s.name) ? 'Open it to see where.' : s.code ? `${on(s.name)} asks for the code it sent you.` : `Sign in to ${on(s.name)}. It goes on once you’re in.` };
   if (t.guide) {
-    const g = t.guide, left = g.steps.filter((x, i) => !(g.done || [])[i]), one = on(g.name) && plainly(left[0]), more = left.length - 1;
-    return { want: 'hand', text: one ? cut(`On ${g.name}: ${one}`, TEXT - 20) + (more > 0 ? ` (and ${more} more)` : '') : on(g.name) ? `A step on ${on(g.name)}.` : 'Open it to see the step.' };
+    const g = t.guide, one = on(g.name) && plainly(g.say);
+    return { want: 'hand', text: one ? cut(`On ${g.name}: ${one}`, TEXT) : on(g.name) ? `Your turn on ${on(g.name)}.` : 'Open it to see what for.' };
   }
   if (r) return r.kind === 'password' ? { want: 'password', text: 'The command you ran asks for it, on your Mac.' } : { want: 'hand', text: 'The command you ran asks something. Open it to answer.' };
   if (t.waiting === 'manual' || t.waiting === 'sign-in') return { want: 'sign-in', text: t.site && on(t.site.name) ? `On ${on(t.site.name)}.` : 'Open it to see where.' };
