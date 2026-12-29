@@ -1630,7 +1630,7 @@ function taskPages(task, o) {
   }
   // What the user opened from a card or a message stays known here, also when no command names it.
   const mineOf = (kind) => Object.keys((task.panel || {}).mine || {}).filter((k) => k.startsWith(kind + ':')).map((k) => k.slice(kind.length + 1));
-  const asked = mineOf('conn').concat(((signWaits.get(task.id) || {}).key || {}).term || []);
+  const asked = mineOf('conn').concat(signWaits.line(task.id).flatMap((w) => (w.key || {}).term || []));
   for (const id of asked) { const c = conns.get(id); if (c && !order.includes(c)) order.push(c); }
   // Websites are this Mac's, whichever screen asks: a device's panel says where the page is (paneSite).
   const tabOf = (c) => {
