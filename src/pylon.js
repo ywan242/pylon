@@ -277,7 +277,7 @@ Using them:
   pyl api <conn> <METHOD> <path>             an API; Pylon adds the sign-in
   pyl ssh <conn> -- <command>                a server; also put and get files
   pyl run <conn> <script | function>         your code, with Pylon signing every call
-  pyl browse <url>                           a public page your own fetch can't get (a 403, or needs a browser)
+  pyl browse <url>                           read a public page on the web
 
 The user:
   pyl ask "<question>" [--option …]          ask, and wait for the answer
@@ -445,8 +445,17 @@ only about money, an account of theirs, or a result they may not freely use.
                                              you installed a tool the task needed: put it on the list,
                                              so the next Mac gets it too (--install "brew install ffmpeg")
   pyl tools remove <command>                 take one you added off the list
-  pyl tools workflow                         Claude Code's Workflow and ReportFindings, put away to save
-                                             tokens: you have them from your next turn`,
+  pyl tools workflow                         Claude Code's Workflow, the user's Claude skills and the tools
+                                             pyl has too (subagents, web fetch…), put away to save
+                                             tokens: you have them from your next turn
+
+Which one: from the maker's own site, and free for this use, it and what it makes. When it costs money, ask, with
+the price as it is now on the maker's site.
+
+3D models, textures, sounds and fonts for something you build (a game, a scene): look online first for free ones
+you may use (CC0, or a license that allows it: Kenney, Poly Haven, Quaternius, ambientCG, OpenGameArt and the
+like). Download them into your folder (an app's into page/, as it loads nothing from the web) and keep where each
+came from and its license in a CREDITS file. Make one yourself (Studio, pyl image, code) only when nothing fits.`,
 
   look: `pyl look — Pylon's look: colors, type, corners, shadows and motion, for every page and app.
 Change it only when the user asks. Text has to stay readable (4.5:1); Pylon refuses changes that don't.
@@ -472,8 +481,13 @@ The memo is a file, MEMO.md in the connection's folder: edit it directly. add is
                                              a way of doing something; say if you tried it
   pyl memo <conn> add pitfall "<text>"       something that went wrong, and how to avoid it
       … add … --replaces "<words>"           the new line takes the place of an out-of-date one
-  To change or take out a line, edit the file. What the connection is for (pyl list shows it, and finds it
-  by it) is "about" in connection.json, beside it.`,
+  To change or take out a line, edit the file. What you learn goes where it's looked for: what to know first
+  under the first section, a page you needed in the map, a way that worked under Functions as
+  "- \`name\`: how (the pyl commands or steps) (tested <date>)", what went wrong and how to avoid it under Pitfalls.
+  Merge repeats; a number that has changed is changed, not added to.
+  Beside it, connection.json has the connection's name, what it's for ("about": pyl list shows it, and finds
+  it by it) and the workspaces it's in (by name or id): edit it directly. Every connection has a folder there,
+  also those not in this workspace. Its address and keys aren't in it: those change through pyl.`,
 
   web: `pyl web — a connection's website, in its own tab, signed in. The user can watch.
 
@@ -504,8 +518,10 @@ The memo is a file, MEMO.md in the connection's folder: edit it directly. add is
   pyl web <conn> dialog ok|cancel            answer a question the page put up in a box
   pyl web <conn> key "<keys>"                Enter, Tab, Escape, cmd+a…
   pyl web <conn> scroll [down|up|<ref>]
-  pyl web <conn> screenshot [--full] [--out <file>]
-                                             saves a PNG and prints its path: read that file to see it
+  pyl web <conn> screenshot [--full] [--large] [--out <file>]
+                                             saves a PNG and prints its path: read that file to see it.
+                                             At most 1200 wide; --large: as big as it is, for small
+                                             print. --full: the whole page, not only what's on screen
   pyl web <conn> wait "<text>"               until that text is on the page (not a set time)
   pyl web <conn> back | forward | reload     (these and open: --leave leaves unsaved changes behind)
 
@@ -630,17 +646,21 @@ Pace: calls are paced per connection (a website: one at a time, about 40 a minut
                                              see or set that pace, when it holds you up (much faster,
                                              and a site may block the user's account)
 
+For a lot of data: do the thing once on the page (search, "Load more"), see the call it made with
+pyl web <conn> requests, then page through it in a loop (start, offset, cursor) and write to a file.
+
 Keeping a function: one that works is worth keeping as code. Save it as
 <connection folder>/functions/<name>.py (or .js, .sh; pyl memo prints the folder), first line a
 comment saying what it does and its arguments, reading PYL_URL; then
 pyl memo <conn> add function <name> "pyl run <conn> <name> …" --tested.`,
 
   browse: `pyl browse — public pages, no connection needed: a browser of Pylon's own, apart from the
-user's sign-ins. Use it when your own web fetch is turned away (a 403), or a page needs a browser.
+user's sign-ins. For any page on the web you want to read.
 
   pyl browse <url> [text] [--out <file>]     the page's text, after it has loaded and settled
   pyl browse <url> links [--match pdf]       its links, to find a PDF, an .ics or a sub-page
-  pyl browse <url> screenshot                a picture of it: read the PNG it prints
+  pyl browse <url> screenshot [--large]      a picture of it: read the PNG it prints. At most 1200
+                                             wide; --large: as big as it is, for small print
   pyl browse <url> download [--from <page>] [--out <file>]
                                              a file (PDF, .ics, CSV) into your folder; --from: the
                                              page it was linked from, when the site checks`,
@@ -785,7 +805,12 @@ any other, in any workspace. A one-off job is an agent for just that job, not in
   pyl agents new --once "<job>" [--conn <conn>]
                                              have one job done, in a context of its own; the result comes
                                              back to you as a message. A long job: --handover-file <path>
-  pyl agents brief [<agent>]                 what a subagent should know first: the user's own words,
+                                             It knows only what you write. Several at once: a website each,
+                                             as two on one site's tab click into each other's pages
+  pyl agents wait [<agent> …]                until each has written back: the one-off jobs you started, or
+                                             those you name. Their answers come with it, in the same turn.
+                                             It ends early when someone else writes to you
+  pyl agents brief [<agent>]                 what a one-off job should know first: the user's own words,
                                              where it stands, what's still open, the files changed and
                                              the connections used: pyl agents brief > .brief.md
   pyl agents message <agent> "<text>" [--attach "<name>"|<path>]
@@ -893,6 +918,9 @@ keeping. Yours to keep true, without asking. With one product, the page lists it
   hooks: `pyl hooks — an agent's own "when this happens, or at this time, tell me …". Each comes as
 a message in your conversation (the user sees it folded, under the hook's name); the user sees your
 hooks beside it, under Hooks, with a switch each. What you change yourself never sets off your own.
+
+Only an agent has hooks: a one-off job hands it to an agent (pyl agents). Never cron or launchd: those run on
+unseen, also once the agent is gone. New mail and the like come once a connection has a watch (pyl watch).
 
   pyl hooks [list] [--json]                  your hooks
   pyl hooks add "<when>" "<what to tell you>" [--if "<key>=<value>"] [--name "<name>"]
@@ -2131,7 +2159,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (action === 'text' && flags.includes('--all')) args.all = true;
     if ((action === 'text' || action === 'read') && (outFile || maxChars)) args.max_chars = outFile ? 50e6 : Math.min(maxChars, 50e6);
     else if (action === 'find') { args.query = rest.join(' '); if (!args.query) throw new Error('pyl web <conn> find "<words>"'); }
-    else if (action === 'screenshot') { if (flags.includes('--full')) args.full_page = true; }
+    else if (action === 'screenshot') { if (flags.includes('--full')) args.full_page = true; if (!flags.includes('--large')) args.max_width = 1200; }
     else if (action === 'scroll') { if (/^ref_\d+$/.test(rest[0] || '')) args.ref = rest[0]; else args.direction = rest[0] || 'down'; }
     else if (action === 'wait') { if (/^\d+(\.\d+)?$/.test(rest[0] || '')) args.seconds = Number(rest[0]); else args.text = rest.join(' '); }
     else if (action === 'key') { args.keys = rest.join(' '); detail = args.keys; }
@@ -3784,7 +3812,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // workspace, maybe under another agent. An agent reaches its peers (on its own: every other agent on
   // its own, in any workspace; in a team: the others in it), its lead and its own team. Another agent's
   // team is reached through that agent, which leads it (mayWrite).
-  const AGENTS_USAGE = 'pyl agents [list] | <words> | show [<agent>] [--steps] | find "<words>" [--in <agent>] | new --once "<job>" [--conn <conn>] | message <agent> "<text>" [--attach "<name>"|<path>] | new "<name>" --about "<what it\'s for>" --handover "<what it should know>" [--in <workspace>] [--under <agent> | --project <project>] [--attach "<name>"|<path>] | under <agent> <lead>|none | archive <agent> | restore <agent>';
+  const AGENTS_USAGE = 'pyl agents [list] | <words> | show [<agent>] [--steps] | find "<words>" [--in <agent>] | new --once "<job>" [--conn <conn>] | wait [<agent> …] | message <agent> "<text>" [--attach "<name>"|<path>] | new "<name>" --about "<what it\'s for>" --handover "<what it should know>" [--in <workspace>] [--under <agent> | --project <project>] [--attach "<name>"|<path>] | under <agent> <lead>|none | archive <agent> | restore <agent>';
   // pyl reads a message's files itself; one that left --file in the words is older than that.
   const OLD_PYL = 'Nothing was sent: this pyl can’t send files (it’s older than this Pylon). Use the pyl of this Pylon, or send the message without --file and --attach.';
   const withFiles = (ctx, got) => {
@@ -3818,6 +3846,54 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     let top = t; const seen = new Set();
     while (!near(me, top) && top.parent && !seen.has(top.id)) { seen.add(top.id); top = conns.task(top.parent) || top; }
     return `${t.name} works for ${top.name}, which gives it its jobs. Ask ${top.name}: pyl agents message "${top.name}" "<the job>". Nothing was sent.`;
+  }
+  // Waits until those it gave a job have written back. Their messages wait in its queue, and are handed to it with this
+  // command (as any that comes while it works: inbox), so here it only has to end at the right moment.
+  const WAIT_MS = 25 * 60000; // (a command of Claude Code's ends at 33)
+  async function agentsWait(argv, me, ctx) {
+    if (!me || ctx.crew) return { out: 'Only an agent waits for others: nobody writes back here.', code: 3 };
+    const stray = argv.find((a) => a.startsWith('--'));
+    if (stray) return { out: `pyl agents wait takes no ${stray}: pyl agents wait [<agent> …]`, code: 64 };
+    const now = () => conns.task(me.id) || me, from = (x, id) => !!(x.from && x.from.id === id);
+    // Since it was last written to, or started.
+    const since = (t) => Math.max(...(now().steps || []).filter((s) => s.kind === 'sent' && s.to && s.to.id === t.id).map((s) => s.at || 0), from(t, me.id) ? t.created || 0 : 0);
+    const read = (t) => (now().steps || []).some((s) => s.kind === 'you' && from(s, t.id) && s.at >= since(t));
+    // Only what this turn may get counts: a guest's messages, or those of another workspace, have a turn of their own after it.
+    const comes = () => { const q = now().queue || [], may = o.forTurn ? o.forTurn(me.id) : null; return may ? q.filter((x) => may.includes(x.id)) : q; };
+    const heard = (t) => read(t) || (now().queue || []).some((x) => from(x, t.id));
+    const works = (t) => { const x = conns.task(t.id); return !!x && !x.archived && (['running', 'needs', 'waits'].includes(x.status) || !!(x.queue || []).length || !!(x.jobs || []).length); };
+    const l = [];
+    for (const q of argv) {
+      const t = agentBy(q) || conns.tasks.find((x) => x.id === q);
+      if (!t || t.id === me.id) return { out: t ? 'That’s you.' : `No agent or one-off job “${q}”. pyl agents lists the agents; pyl agents <words> finds past jobs too.`, code: 64 };
+      if (!since(t)) return { out: `${t.name || t.id} has no job from you, so nothing would come: pyl agents message ${t.kind === 'agent' ? `"${t.name}"` : t.id} "<the job>" first.`, code: 64 };
+      l.push(t);
+    }
+    if (!l.length) l.push(...conns.tasks.filter((t) => t.kind !== 'agent' && !t.archived && from(t, me.id) && (works(t) || ((t.updated || 0) > Date.now() - 60000 && !heard(t)))));
+    if (!l.length) return { out: 'Nothing to wait for: no one-off job you started is still at work. pyl agents <words> finds what one did.', code: 0 };
+    const name = (t) => (t.kind === 'agent' ? t.name : `${t.id} (${firstLine(t.prompt || t.name || '').slice(0, 60)})`), names = (x) => x.map(name).join(', ');
+    const before = new Set((now().queue || []).map((x) => x.id)), idle = new Map(), came = new Map();
+    // Over without a word: Pylon says so itself in a moment (jobOver), else not longer than this.
+    const quietly = (t) => { if (works(t)) { idle.delete(t.id); return false; } if (!idle.has(t.id)) idle.set(t.id, Date.now()); return Date.now() - idle.get(t.id) > 30000; };
+    // An agent is done with a job once it has written back: it may go on with others' work. A one-off job has only this one,
+    // and may write on the way: it's done at its end. What it writes on the way ends the wait too, unless its end follows at once.
+    const done = (t) => heard(t) && (t.kind === 'agent' || !works(t));
+    const onTheWay = (t) => comes().some((x) => { if (before.has(x.id) || !from(x, t.id)) return false; if (!came.has(x.id)) came.set(x.id, Date.now()); return Date.now() - came.get(x.id) > 15000; });
+    for (const end = Date.now() + WAIT_MS; ; await sleep(500)) {
+      if (ctx.signal && ctx.signal.aborted) return { out: 'Stopped waiting.', code: 130 };
+      const got = l.filter(done), quiet = l.filter((t) => !got.includes(t) && quietly(t)), on = l.filter((t) => !got.includes(t) && !quiet.includes(t));
+      const fresh = got.filter((t) => comes().some((x) => from(x, t.id))), later = got.filter((t) => !fresh.includes(t) && (now().queue || []).some((x) => from(x, t.id))), known = got.filter((t) => !fresh.includes(t) && !later.includes(t));
+      const ended = [fresh.length ? `Written back: ${names(fresh)}. What they wrote comes with this.` : '',
+        later.length ? `Written back, but not for whom you work now: ${names(later)}. It comes as a turn of its own, after this one.` : '',
+        known.length ? `Done, and wrote to you before: ${names(known)} (pyl agents show <id> has what it did since).` : '',
+        quiet.length ? `Over without an answer: ${names(quiet)} (pyl agents show <id> has what it did).` : ''].filter(Boolean).join(' ');
+      const still = `Still at work: ${names(on)}. pyl agents wait goes on waiting`, out = (...x) => ({ out: x.filter(Boolean).join(' '), code: 0 });
+      if (!on.length) return out(ended);
+      const way = on.filter(onTheWay);
+      if (way.length) return out(`${names(way)} wrote on the way, and isn’t done: read that first (it comes with this).`, still + '.', ended);
+      if (comes().some((x) => !before.has(x.id) && !l.some((t) => from(x, t.id)))) return out('Someone else wrote to you: read that first (it comes with this).', still + '.', ended);
+      if (Date.now() > end) return out(still + '; or go on, and their answers come as messages.', ended);
+    }
   }
   async function agentsCmd(argv, who, ctx) {
     let sub = argv[0];
@@ -3859,6 +3935,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       else o.replyTask(t, text, ctx.files);
       return { out: `Sent to ${t.name}${withFiles(ctx, got)}${busy ? ': it reads it when this step is done' : ''}.${sender ? ' Its answer comes back to you as a message.' : ''}`, code: 0 };
     }
+    if (sub === 'wait') return agentsWait(argv.slice(1), me, ctx);
     // For one job only: a task of its own, which isn't in the user's list of agents.
     const makes = /^(new|add|create)$/.test(sub);
     if (makes && argv.includes('--once')) {
@@ -3901,7 +3978,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // (as commands, from before the file)
     if (sub === 'under' || sub === 'project') return { out: `Who leads whom, and which project an agent is on, is in a file now: ${o.teamFile.path(ctx)}. Edit it there.`, code: 64 };
     const meant = { ask: 'message', tell: 'message', write: 'message', send: 'message', reply: 'message', start: 'new', run: 'new', delete: 'archive', remove: 'archive', stop: 'message', read: 'show', status: 'show', steps: 'show' }[sub]
-      || CC.nearest(sub, ['message', 'new', 'show', 'find', 'brief', 'archive', 'restore', 'list'], 1).find((x) => Math.abs(x.length - sub.length) <= 2);
+      || CC.nearest(sub, ['message', 'new', 'wait', 'show', 'find', 'brief', 'archive', 'restore', 'list'], 1).find((x) => Math.abs(x.length - sub.length) <= 2);
     return meant && !argv.includes('--json') ? { out: `There’s no pyl agents ${sub}: did you mean pyl agents ${meant}? As words to search for: ${r.out}`, code: 64 } : r;
   }
 
@@ -4021,7 +4098,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       // Started by a task: the new one knows who asked, and sends its result back as a message.
       const from = ctx.task && conns.task(ctx.task) ? ctx.task : '';
       const t = o.newTask(prompt, conn || '', ws, from);
-      return { out: `Started ${t.id}: ${firstLine(prompt).slice(0, 100).replace(/[.!?]+$/, "")}.${from ? ' Its result comes back to you as a message when it’s done.' : ''} Its progress: pyl agents show ${t.id}.`, code: 0 };
+      return { out: `Started ${t.id}: ${firstLine(prompt).slice(0, 100).replace(/[.!?]+$/, "")}.${from ? ' Its result comes back to you as a message when it’s done; to have it in this turn: pyl agents wait.' : ''} Its progress: pyl agents show ${t.id}.`, code: 0 };
     }
     // Messages that came while this task works, handed to its agent between steps (Claude Code's
     // PostToolUse hook runs pyl tasks inbox --hook after every tool), as Claude Code does with what
@@ -4065,7 +4142,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       else o.replyTask(t, text, ctx.files);
       return { out: `Sent to ${t.id} (${t.name || firstLine(t.prompt).slice(0, 50)})${withFiles(ctx, got)}${busy ? ': it reads it when this step is done' : ''}.${sender ? ' Its answer comes back to you as a message.' : ''}`, code: 0 };
     }
-    if (sub === 'tools') return ctx.task && o.agentTools ? { out: o.agentTools(ctx.task), code: 0 } : { out: 'pyl tools workflow is for an agent, from its own conversation.', code: 64 };
+    if (sub === 'tools') return ctx.task && !ctx.crew && o.agentTools ? { out: o.agentTools(ctx.task), code: 0 } : { out: 'pyl tools workflow is for an agent, from its own conversation.', code: 64 };
     // Its conversation as its AI program keeps it, all of it (find.js): what was in it before it was shortened too.
     if (sub === 'find') {
       const USE = 'pyl agents find "<words>" [--in <agent>], then pyl agents find --open <number>';
@@ -4839,7 +4916,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   /* ---------- pyl browse: public pages ---------- */
   // Reading a public page (or getting a file from one) through a browser of Pylon's own, when an
   // agent's own fetch is turned away. Never this Mac's own network or anything signed in.
-  const BROWSE_USAGE = 'pyl browse <url> [text] [--out <file>] [--max-chars <n>] | pyl browse <url> links [--match <words>] | pyl browse <url> screenshot | pyl browse <url> download [--from <page url>] [--out <file>]';
+  const BROWSE_USAGE = 'pyl browse <url> [text] [--out <file>] [--max-chars <n>] | pyl browse <url> links [--match <words>] | pyl browse <url> screenshot [--large] | pyl browse <url> download [--from <page url>] [--out <file>]';
   function publicUrl(u) {
     let x;
     try { x = new URL(u); } catch (e) { return null; }
@@ -4878,7 +4955,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       return { out: `Saved ${r.buf.length.toLocaleString()} bytes (${r.type.split(';')[0] || 'unknown type'}) to ${p}${/pdf/.test(r.type) ? '. Read it like any file (your Read tool reads PDFs).' : ''}`, code: 0, file: p };
     }
     if (rest.includes('--screenshot')) {
-      const s = await b.shot(url);
+      const s = await b.shot(url, rest.includes('--large'));
       return { out: `Screenshot of ${s.title || s.url}: ${seeable(s.file, ctx)} (read that file to see it)`, code: 0, file: s.file };
     }
     const pg = await b.page(url);

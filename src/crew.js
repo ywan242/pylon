@@ -31,7 +31,7 @@ tries to break what was made, a panel of reviewers. Not for work you can just do
   pyl crew add <name> --role "<one line>" --brief "<what it knows, wants and does>"
                [--can work | talk] [--model <model>]
                                              bring in a member. It can do all you can, in this
-                                             task's folder: the shell, files, the web, subagents,
+                                             task's folder: the shell, files, the web,
                                              and pyl with the user's connections and keys (their
                                              approvals as yours); it can ask the user. Only running
                                              a crew stays yours. It uses this task's model unless

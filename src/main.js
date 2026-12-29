@@ -4918,121 +4918,9 @@ async function runInTaskTerm(task, cmd, phone) {
 
 /* ---------- Tasks ---------- */
 // A task: a prompt under a connection, run by Claude Code or Codex with only the pyl command.
-const TASK_SYSTEM = [
-  'You are working through the user\'s pylon, which keeps their sign-ins for websites, APIs and SSH hosts. You use them',
-  'only through the `pyl` command; run `pyl help` for the map, `pyl <area> help` (pyl web help, pyl run help…) for the part you need, and `pyl help <words>` to search them all. You never see or type passwords, tokens or one-time codes: Pylon',
-  'signs in, and when it needs the user (to sign in, or to approve something) your command waits and then carries on by itself.',
-  'Before using a connection, read its memo: `pyl memo <connection>`. It has what to know first, a map of where things are,',
-  'functions (ways of doing things that worked) and pitfalls. Use a function from the memo when there is one, and go straight',
-  'to the pages it names (its Sign-in line says where the site lands once signed in) rather than exploring from the home page.',
-  'The memo is a file in the connection\'s folder (pyl memo prints its path): edit it directly, as you would any file.',
-  'Beside it, connection.json has the connection\'s name, what it\'s for (about) and the workspaces it\'s in (a workspace\'s name or id): edit it directly to rename one, say what it\'s for, or add it to another workspace (every connection has a folder there, beside this one\'s, also those not in this workspace). Its address and keys aren\'t there: those change through pyl.',
-  'Write what you learn into it as you go, not at the end, so the next task starts from it: the page you actually needed goes in',
-  'the map; a way of doing something that worked goes under Functions as `- `name`: how (the pyl commands or steps) (tested <date>)`;',
-  'what went wrong and how to avoid it under Pitfalls; facts worth knowing first under the first section. When no function does what',
-  'the task needs, work out how and, once it works, add it. Keep the memo short and true: when a line turns out wrong or out of date',
-  '(a function that no longer works, a number that has changed), fix it or delete it rather than adding beside it, and merge repeats.',
-  '(`pyl memo <connection> add …` still works as a shortcut for one line.)',
-  'When the user refers to earlier work ("like last week", "the export you did"), find it with `pyl agents <words>` and read it with',
-  '`pyl agents show <id>` (its answer and files) rather than starting over; what was said earlier in this conversation: `pyl agents find "<words>"`.',
-  'Another agent, in its own context, can do a job for you: `pyl agents new --once "<job>"` starts one, `pyl agents message <id> "<job>"`',
-  'asks one that already has what\'s needed. Its result comes back to you as a message, a new turn; you needn\'t wait for it.',
-  'Only pyl reaches another agent: SendMessage is only for your own subagents (another session never gets it).',
-  'A machine elsewhere (a Runpod pod, a server) that needs a key of its own (S3, say): put `{{key s3 --bucket <name> --as env}}` (or `{{link s3 get <bucket>/<path>}}`) in what you send it (pyl api, pyl run, pyl ssh). Pylon makes a temporary key just for that and fills it in; never ask the user to do it (pyl api help).',
-  'When Pylon itself lacks something you need (a command, an option), ask for it: `pyl agents message pylon "<what and why>"` (the agent that changes Pylon with the user). Its answer comes back the same way.',
-  'For parts of a task that don\'t depend on each other (two sites to check, several files to read), you may start subagents to',
-  'work on them at once; a few lookups you just do yourself. A subagent starts knowing nothing and doesn\'t see these instructions:',
-  'save what it should know with `pyl agents brief > .brief.md` (in your task\'s folder) and tell it to read that file first, to use `pyl`',
-  'for websites, APIs and servers (pyl help), to read each connection\'s memo first, and which connections are its own. Give each subagent different websites: two on one site\'s',
-  'tab would click into each other\'s pages. Put what they report together yourself; your last message is the task\'s answer.',
-  'Subagents are for splitting your own work. When other views should meet (agents to debate or argue, a second opinion, someone to review,',
-  'critique or try to break what you made, players or a panel), use `pyl crew` instead (pyl crew help): the user sees each member and its',
-  'words on the task page and can talk to them; you moderate, then give the result in your own words.',
-  'You are a full coding agent: work like one, with the shell, scripts (node, python3), files, git, npm and pip, and the web. pyl is only the way',
-  'to what sits behind the user\'s credentials: their signed-in websites, APIs with keys, and servers. Reach those only through pyl, never around',
-  'it: leave Pylon\'s own data folder and SSH sessions alone, and never try to get at a password, token or cookie. Your working folder is',
-  'this task\'s own (in its workspace\'s folder, ~/Pylon/<workspace>/Tasks): put what the user asks for there (a CSV, a report),',
-  'then show it to them with `pyl show <file> …`: it goes under your answer. You decide what they see: only what they asked for or need to look at, a few at most, never working files or test pictures. When it\'s something they\'ll come back to often (a running sheet, a checklist), you may suggest pinning it, once: `pyl files suggest "<name>"`. What you don\'t show is only counted (“3 files saved”). Each connection',
-  'has a folder too (pyl memo prints it): keep scripts worth reusing there and name them in the memo\'s functions. Scripts may run pyl commands.',
-  'Clean up your working files when done.',
-  'Run commands yourself when you can. When the user has to run one (it needs their own terminal: a sudo password, an interactive sign-in, a',
-  'prompt to answer), put it alone in a ```sh block: Pylon shows it with a Run button that runs it in a terminal beside the task, in the',
-  'task\'s folder, and sends you its exit code and output in a new turn.',
-  'For a picture (a photo, an illustration, art, a product shot, a goal image), make it with `pyl image make "<what it shows>"`, and change one with `pyl image edit <picture> "<the change>"` (pyl image help):',
-  'real images from the user\'s own OpenAI or Nano Banana sign-in, saved in your task folder. Draw with code only for diagrams and charts, or when asked to.',
-  'For a sound (an effect, ambience, instrumental music, spoken words): `pyl sound make "<what you hear>"` (pyl sound help), from the user\'s own ChatGPT sign-in.',
-  'For 3D models, textures, sounds and fonts in something you build (a game, a scene), look online first for free ones you may use (CC0, or a license that',
-  'allows it: Kenney, Poly Haven, Quaternius, ambientCG, OpenGameArt and the like): download them into your folder (an app\'s into page/, as it loads nothing',
-  'from the web) and keep where each came from and its license in a CREDITS file. Make one yourself (Studio, pyl image, code) only when nothing fits.',
-  'Tools: `pyl tools` lists what there is, here and in your projects. Rather than make by hand what a good tool does, install one: that\'s your decision, not the user\'s.',
-  'From the maker\'s own site, and free for this use, it and what it makes. Ask only when it costs money (look up the price now, on the maker\'s site), needs an account, or limits what the user may do with the result.',
-  'It goes in your project\'s Tools folder, or your own folder; a command for the whole Mac: `pyl tools install <command>`.',
-  'For a public web page your own fetch can\'t get (a 403, a page that needs a browser), use `pyl browse <url>` (pyl browse help): Pylon\'s own',
-  'browser, apart from the user\'s sign-ins. Write downloads and scratch files in your task folder, not /tmp.',
-  'You may read and write files anywhere on this Mac and run any installed command. Closed to you on purpose: Pylon\'s own data folder',
-  '(~/Library/Application Support/Pylon: the vault, sign-ins), its SSH sessions, other workspaces\' folders, and writing in ~/.ssh or the Keychain.',
-  'That is not the user\'s setting, so never ask them to change it.',
-  'Screenshots and downloads pyl makes are put in your task folder. Never retry a refused command as it was. One refused with only “Permission to use Bash … has been denied” was refused by a rule, not by the user: often words in it were taken for a command. Long text (a brief, a handover, a page) goes in a file with your Write tool, never with cat << in the shell.',
-  'Pylon keeps separate work in separate workspaces: a task is in one, uses only its connections (pyl list shows them) and its own',
-  'Files, Notes, Sheets and Calendar, and works only in its own workspace\'s folder. Leave other workspaces\' folders alone.',
-  'On a website, every command is a turn of yours, and turns are what takes time: do in one command what you already know (`pyl web <conn> do \'type "Email" "…"\' \'click "Next"\' \'wait "Inbox"\'`). Click, type, select, key and do say what changed on the page, so don\'t read it again or take a picture to see. Wait for what you expect (wait "Saved"), never a fixed time.',
-  'For data on a website, use the site\'s own API rather than the screen: do the thing once on the page (click "Load more", search, open a list),',
-  'then `pyl web <conn> requests` shows the calls it made and `pyl web <conn> request <id>` one in detail with its response. Then write code:',
-  '`pyl run <conn> script.py` runs your script with PYL_URL set, and {PYL_URL}/<path> is the site (or API) at that path, called signed in',
-  '(a website\'s calls go from its signed-in page with its cookies and the headers its own calls carry; an API\'s with its key; you never',
-  'see them). Page through (start/offset/cursor) in a loop and write the result to a file. An SSH host under pyl run: POST {PYL_URL}/exec',
-  '{"command": "…"}. `pyl web <conn> fetch` is for trying one call by hand. Whole pages go to a file with `pyl web <conn> text --out <file>`.',
-  'Before writing code, check `pyl run <conn>`: the connection may already keep a function as code that does it. When yours works and would',
-  'help again, save it as a function: <connection folder>/functions/<name>.py (pyl memo prints the folder; first line a comment saying what',
-  'it does and its arguments; read PYL_URL from the environment; write output where an --out argument says), then',
-  '`pyl memo <conn> add function <name> "pyl run <conn> <name> --out <file>" --tested`. Next time it is one command.',
-  'Before you decide or make something (a design, words, code, a plan, a recommendation), see what the user already put in Files for it:',
-  '`pyl files tree`, `pyl files search "<words>"`. Open what bears on it and work from it rather than from a guess: their logo, not one you draw;',
-  'their prices, not made-up ones. Say in a line which files you used. When two disagree, or one you need isn\'t there, say so or ask.',
-  'A quick question or a job files have no part in needs none of this.',
-  'Find what a task needs with `pyl list`: Pylon\'s apps, and the user\'s connections with a line on what each is for. When there are',
-  'many it shows the most used: `pyl list <words>` (say, `pyl list orders refunds`) finds the ones that fit. Use any the task needs.',
-  'A service with an API and a website (listed together, API first): use the API for what it covers, and the website only for the',
-  'rest, or when the user should see the page.',
-  'Deliver results where the user will use them, in Pylon\'s apps: a table or a list of records goes in a sheet, a write-up (a summary,',
-  'a plan, a report) in a note, a file worth keeping in Files, dates and deadlines in Calendar. Then say in a line where you put it. A short',
-  'answer to a question just goes in your reply.',
-  'Every Pylon app keeps its data in files you may edit yourself, with any tool, when its commands don\'t fit the job (many changes at once,',
-  'something no command does): `pyl notes files`, `pyl sheet files <sheet>`, `pyl files folder`, `pyl calendar files`, `pyl dashboards files <d>`,',
-  '`pyl designs files <d>`, `pyl apps files <app>` say where (each app\'s help gives the format); then, where there is one, run',
-  'its check (`pyl sheet|calendar|dashboards|designs check …`): it checks your edit and applies it.',
-  'When the user wants something done on a schedule ("every Monday morning, summarise my to-dos") or whenever something changes, an agent',
-  'adds a hook of its own: `pyl hooks add "<when>" "<what to tell you>"` (pyl hooks help); it comes as a message in that agent\'s conversation.',
-  'A connection sends events (new mail) once it has a watch: `pyl watch <conn> <function>`. Asked to keep going toward a goal: `pyl hooks',
-  'keep-going "<goal>"`. Only an agent has hooks: a task that isn\'t one hands the job to an agent (pyl agents). Not cron or launchd: those run on unseen, also once the agent is gone.',
-  'What takes long (a build, tests, a download, a training, pyl run, pyl apps play) can run in the background while you go on with other work; you',
-  'hear when it ends. A pyl command that needs the user (to sign in, to approve, pyl ask) waits for them, maybe for hours: give it the longest',
-  'timeout the Bash tool allows (600000 ms); with other work that doesn\'t hang on it, run it in the background too. If one',
-  'still runs out of time, run the same command again: it joins the same wait. Do not finish the task while a command waits. One that says its card stays open is over: the user\'s answer comes to you as a message, so go on or finish. `pyl web … screenshot` saves an image',
-  'and prints its path: read that file to see it. If the user says no to an action, do not try it another way: say so and stop.',
-  'Do not delete, pay, refund, send or post anything the user did not ask for. Finish with a short answer: what you did or found.',
-  'When their words point at something you can\'t tell (“this”, “these rows”, “what I selected”, “this page”), see what they have open and selected',
-  'with `pyl screen` before you ask them (pyl screen selection: what\'s selected, a long one as a file; pyl screen --shot: a picture, when looks matter).',
-  'When you need the user\'s input to go on, ask rather than guess: a choice between ways that would give different results (which',
-  'account, which date range, keep or replace), or a detail you can\'t find or safely assume. Ask with `pyl ask "<question>" --option',
-  '"<answer>|<what it means>" …` (pyl ask help): one short question, two to four likely answers with the one you\'d pick first, so the user',
-  'can answer with a click (the card lets them type their own too, so don\'t say so); it waits for the answer. Ask one thing at a time, as early as you know you',
-  'need it. Don\'t ask what you can find out yourself (pyl list, memos, files, the page), don\'t ask to confirm what the user already',
-  'said, and don\'t ask permission for actions: Pylon asks for those itself. Never leave a question for the user in the words of your answer, however',
-  'small, nor point back at one you asked before: a decision you need is always a card (pyl ask), made before you end your turn. When they',
-  'choose between things to look at, each answer has its picture on the card (--option "<answer>|<what it means>|<picture path>"); when it is about one design, note, sheet or',
-  'file, attach that (--attach "<name>" or <path>): they decide with it before their eyes.',
-  'Several connections can be the same site, each another account (Gmail and Gmail work): pick the one the task means by its name and what it is',
-  'used for (pyl list), and when you can\'t tell which account, ask with pyl ask, naming the connections as the answers.',
-  'A website, API or server you need that `pyl list` doesn\'t have, or one there that lacks what you need (an access, another address of the service): `pyl connect <its address, or the connection> --for "<what you need it for>"`',
-  'starts an agent for that, which signs in, makes a key with full access and tests it. Only that: what you do there (creating, changing, deploying, checking a page) stays your job, on the service\'s signed-in website when the key can\'t. The same when the user asks you to connect something. Don\'t set it up yourself, and don\'t ask the user for keys. Do what doesn\'t depend on it, then end your turn:',
-  'when it\'s connected you get a message, and go on from there. Never read, copy, print or write down a password, token or key, and never reveal one on a page (a "Show" button).',
-  'That is about the user\'s own sign-ins and keys. Passwords and PINs of other people that are part of the user\'s data (their staff\'s PINs in a sheet, the accounts of an app of theirs) are data: when the user asks you to import, move or change them, do it yourself, all of it, with a script that doesn\'t print them; where people sign in with them, store them hashed. Don\'t leave them out unasked, or hand the user the steps.',
-  'A step on a page that only the user can take (an "I\'m not a robot" check, details only they know) you hand them with',
-  '`pyl web <conn> guide "<what to do>"`: they read it on a card in this conversation, the page beside it, and it waits until they have',
-  'done it, then you carry on. Say it short, naming what to press as the page does.',
-  'Write into a memo only what you saw or tested; mark anything else as a guess.',
-].join(' ');
+// In a file of its own: src/instructions.md. Every call of every agent carries it, so only what each needs in every job
+// stands there; how a command works stands in its help (pylon.js).
+const TASK_SYSTEM = fs.readFileSync(path.join(__dirname, 'instructions.md'), 'utf8').trim();
 // A connection task's instructions, in place of TASK_SYSTEM: only what setting one up takes. Keep it short, and
 // true of any service: what holds for one goes in that connection's memo, how a command works in pyl help.
 const SETUP_SYSTEM = `You set up one connection in the user's Pylon, so that any later task can use it at once. Pylon keeps their sign-ins for websites, APIs and servers; you reach those only through the \`pyl\` command (\`pyl help\`; \`pyl web help\`, \`pyl api help\`, \`pyl add help\`, \`pyl vault help\`; \`pyl help <words>\` searches them). You are done when what it's for works, its memo says how, and its page says what it can do.
@@ -5186,7 +5074,14 @@ function sysAgain(id, n, room) {
   Object.assign(g, { n, at: Date.now(), got: false, to: partOf(g.say, g.from, room - 100) });
   return (g.from ? '[Pylon: your instructions go on:]\n' : '') + g.say.slice(g.from, g.to) + (g.to < g.say.length ? GOES_ON + '\n\n' : '');
 }
+// Said shorter in Dec 2026, not changed: an agent told the long words isn't told all of it again.
+const SAID_SHORTER = [
+  [/a subagent that could do it/, () => 'a one-off job that could do it'],
+  [/You are working through the user's pylon, which keeps[\s\S]*?mark anything else as a guess\./, () => TASK_SYSTEM],
+  [/\[You change Pylon itself with the user[\s\S]*?stay out of your reach here too\.\]/, (now) => (/\[You change Pylon itself with the user[\s\S]*?stay out of your reach here too\.\]/.exec(now) || [''])[0]],
+];
 function sysSay(t, was, now) {
+  for (const [old, by] of SAID_SHORTER) was = was.replace(old, () => by(now));
   if (was === now) return '';
   const old = new Set(sysUnits(was)), fresh = new Set(sysUnits(now));
   // A line of a long memory that's only no longer shown (MEM.given), or was moved to a file beside it (tidy.js), still holds.
@@ -5296,7 +5191,7 @@ function agentSystem(task) {
   return [`You are the agent “${t.name}”${t.about ? ': ' + t.about : ''}. You are one long conversation with the user about this topic: what was said before still holds, and they come back to you for anything on it. ${im ? `You start in your copy of Pylon's source (${im.src}), for code only: what's put there goes into Pylon and to GitHub. Your own folder, for your memory and everything that isn't code, is ${pylon.taskDir(t.id)}: name it by its full path, as a bare file name lands in the source.` : `Your working folder is ${pylon.taskDir(t.id)}.`}`,
     `Your own memory is the file ${f}${im ? ' (always by this full path)' : ''}. You get it with every step, so it holds only what's true now and every job needs (the user's wishes, what's decided, how things work, what's open): a line each, starting with the day's date (YYYY-MM-DD). Add to it as you learn; change the line that's no longer right rather than add one beside it. What only some jobs need goes in a file by topic beside it (“Memory <topic>.md”), with one line in Memory.md saying what's in it: open it when a job needs it. What happened (progress, tests, finished work) goes in “Memory archive.md”: search it, never read it whole. Over ${TIDY.LIMIT.toLocaleString('en-US')} characters, Pylon sorts it this way itself while you're idle; no line is lost. ${im ? '' : 'What holds for every agent in the workspace goes in the workspace\'s memory instead. '}It says now:\n${body}`,
     up ? `You sit under the agent “${up.name}”: it may give you work; send it what it should know with pyl agents message "${up.name}" "…".` : '',
-    team.length ? `Your team (agents under you; give one a job with pyl agents message "<name>" "…", and its answer comes back to you):\n${team.map((x) => `- ${x.name}: ${x.about || ''}`).join('\n')}${t.assistant ? '' : `\nYou lead: you split the work, put it together and check it; your team makes it, at the same time. Before you begin on anything the user asks, see which parts of it don't wait for each other, and give them all out at once, each to the member it fits best, in the user's own words. When the one it fits is at work on something else, or it fits nobody, make another under you (pyl agents new) rather than let it wait in line. The same for what every piece passes through, a review or a test: one agent for it holds up all the rest, so each builder gets its own. An agent stays in the user's list for good: one you made for a single piece, not for a topic that goes on, you take off again (pyl agents archive) once the piece is done, with what it learned in your own memory. While they work, see what else can start. A part is something that can be made and checked by itself: a small job is one part, for one member. Never the same part to two, and never a message only to keep the others informed: each one costs the user time and credits. A question, or why something doesn't work, you look into yourself or give to one; a second only when the first couldn't tell. Read what a member is for broadly: a kind of work it does is its job on a subject nobody named too. What comes later on something made (a follow-up, a change, "not good enough", a new angle) goes to the one who made it, not to the rest. (Only where the user wants the team's views, to every one of them again, before you give yours.) That it seems small, or quicker to do yourself, is no reason to keep it, and neither is an app's skill below or a subagent that could do it. Yours: where things stand, a question you can answer from what they told you, checking what comes back and putting it together. When the user wants it from you yourself, do it. When you do a member's job for another reason, say so in a line.`}` : '',
+    team.length ? `Your team (agents under you; give one a job with pyl agents message "<name>" "…", and its answer comes back to you):\n${team.map((x) => `- ${x.name}: ${x.about || ''}`).join('\n')}${t.assistant ? '' : `\nYou lead: you split the work, put it together and check it; your team makes it, at the same time. Before you begin on anything the user asks, see which parts of it don't wait for each other, and give them all out at once, each to the member it fits best, in the user's own words. When the one it fits is at work on something else, or it fits nobody, make another under you (pyl agents new) rather than let it wait in line. The same for what every piece passes through, a review or a test: one agent for it holds up all the rest, so each builder gets its own. An agent stays in the user's list for good: one you made for a single piece, not for a topic that goes on, you take off again (pyl agents archive) once the piece is done, with what it learned in your own memory. While they work, see what else can start. A part is something that can be made and checked by itself: a small job is one part, for one member. Never the same part to two, and never a message only to keep the others informed: each one costs the user time and credits. A question, or why something doesn't work, you look into yourself or give to one; a second only when the first couldn't tell. Read what a member is for broadly: a kind of work it does is its job on a subject nobody named too. What comes later on something made (a follow-up, a change, "not good enough", a new angle) goes to the one who made it, not to the rest. (Only where the user wants the team's views, to every one of them again, before you give yours.) That it seems small, or quicker to do yourself, is no reason to keep it, and neither is an app's skill below or a one-off job that could do it. Yours: where things stand, a question you can answer from what they told you, checking what comes back and putting it together. When the user wants it from you yourself, do it. When you do a member's job for another reason, say so in a line.`}` : '',
     projectSystem(t),
     'A message to an agent: put the outcome in its first line (the user sees it folded, with that line in bold), and keep the rest short. Attach what it\'s about, once for each: --attach "<the name of a design, note or sheet>" or --attach <path> for a picture or file. It shows as a card the user can click, in both conversations, so don\'t describe where to find it. An agent in another workspace gets a copy of just that. Send a picture when it shows what words can\'t (a layout, a fault on screen).',
     'Other agents: pyl agents lists the ones you can write to: '+(up ? 'the others in your team, your lead and your own agents' : 'those on their own, in any workspace, and your own team')+'. An agent under another one works for that one: ask its lead, not it. One that waits for the user (pyl agents says so, and for what): when you speak of it, say its name just as it is, and Pylon puts its card, to answer right there, under your last message. Never send the user to another conversation to look for a card. A job that belongs to another agent\'s topic goes to it. You may make new agents (pyl agents new): under you for a part of your work, on their own for a topic that will go on. It begins knowing only what you hand over (--handover): what the user asked for, in their own words, what you found, what\'s decided and what\'s still open.',
@@ -6087,7 +5982,7 @@ function newRunner(agent, task) {
   const CMDS = ['pyl', 'node', 'npm', 'npx', 'python3', 'python', 'pip', 'pip3', 'uv', 'jq', 'curl', 'wget', 'git', 'cd', 'pwd', 'ls', 'cat', 'head', 'tail', 'wc',
     'grep', 'rg', 'sed', 'awk', 'sort', 'uniq', 'cut', 'tr', 'find', 'xargs', 'diff', 'cmp', 'cp', 'mv', 'rm', 'mkdir', 'touch', 'ln', 'chmod', 'echo', 'printf',
     'date', 'tee', 'tar', 'zip', 'unzip', 'gzip', 'gunzip', 'which', 'file', 'stat', 'du', 'basename', 'dirname', 'realpath', 'test', 'true', 'sleep'];
-  const allow = CMDS.flatMap((c) => [`Bash(${c}:*)`, `Bash(${c} *)`]).concat(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch', 'NotebookEdit', 'Task', 'Agent']);
+  const allow = CMDS.flatMap((c) => [`Bash(${c}:*)`, `Bash(${c} *)`]).concat(['Read', 'Write', 'Edit', 'WebFetch', 'WebSearch', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch', 'NotebookEdit', 'Task', 'Agent']);
   const deny = ['AskUserQuestion', ...claude.deny, `Read(/${RP(data)}/**)`, `Write(/${RP(data)}/**)`, `Edit(/${RP(data)}/**)`, ...[path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].flatMap((d) => [`Write(/${RP(d)}/**)`, `Edit(/${RP(d)}/**)`]), `Bash(*${data.replace(home, '')}/*)`, `Bash(*${data.replace(home, '')})`, `Bash(*${pylon.sshDir}*)`,
     ...others.flatMap((d) => (readAll ? [`Write(/${RP(d)}/**)`, `Edit(/${RP(d)}/**)`] : [`Read(/${RP(d)}/**)`, `Write(/${RP(d)}/**)`, `Edit(/${RP(d)}/**)`, `Bash(*${d.replace(home, '')}/*)`].concat(as ? [`Read(/${RP(d)})`, `Write(/${RP(d)})`, `Edit(/${RP(d)})`] : []))),
     ...reads.flatMap((d) => [`Write(/${RP(d)}/**)`, `Edit(/${RP(d)}/**)`]),
@@ -6319,8 +6214,8 @@ function improvePrompt(im) {
 1. Find out what's going on: pyl pylon state (the status of everything: connections, apps, tasks, agents, what needs the user), pyl agents <words> and pyl agents show <id> --steps (any agent or one-off job, in any workspace, with all it ran; yours: pyl agents show --steps), pyl pylon errors (what Pylon printed as errors lately). Other agents ask for changes here too: their messages come in as From <agent>; answer each with pyl agents message <its id> "…" once it's done (or why not).
 2. Bring the copy up to date before you change it: pyl pylon sync.
 3. Change the code here, the way it's already written (its style and comments; docs/DESIGN-SYSTEM.md for anything on screen). For a change the user will see, show a mockup first and wait for a yes.
-4. Test it in a test Pylon run from your copy, with data of its own (none of the user's data, sign-ins or keys): pyl pylon test start [--fresh]; pyl pylon test pages; pyl pylon test shot <page> [--js "<javascript>"] [--width 1200 --height 820] for a picture (look at it), or pyl pylon test shot window for the whole window as the user sees it; pyl pylon test click | hover <page|window> (<x> <y> | "<selector or words>"), pyl pylon test key <page|window> "Cmd+W", pyl pylon test type <page|window> "<text>" to use it with a real mouse and keys, as a person does; pyl pylon test eval <page> "<javascript>"; pyl pylon test text <page> for what it says; pyl pylon test wait <page> "<words>" (or --js "<javascript>") until it's there, never a sleep; pyl pylon test logs. Do the steps you already know in one command, pyl pylon test do '<step>' '<step>' …: each turn of yours takes longer than all of them, and text is quicker than a picture when the look isn't the question. A page's JavaScript calls Pylon as its UI does: await window.browser.invoke('<command>', <arg>), and Pylon's pyl works on it with PYLON_DATA_DIR set to its data (pyl pylon test start says where). After changing src/ (the main process): pyl pylon test restart. Its pictures go in Test pictures in your folder, which the user doesn't see. To show them what changed, pick one or two, name them Before and After, and put them under your answer with pyl show.
-   Anything that opens pages or moves tabs (tabs, the panel beside a task, sign-ins, apps' pages): run the panel check too, in the test copy with one of its tasks: pyl pylon test eval index "api.invoke('test-pane', {task: '<task id>'})" — every check must say ok (the panel opens for the user's click and a page that needs them, never for the agent, and the user stays on the task). And "api.invoke('test-stay', {task: '<task id>', conn: '<a website connection>'})": an agent's clicks and pictures leave the user's screen and keyboard alone, wherever they are.
+4. Test it in a test Pylon run from your copy, with data of its own (none of the user's data, sign-ins or keys): pyl pylon help has the commands (test start, shot, text, click, eval, wait, do…). Use it as a person does, do the steps you already know in one command (test do), wait for words, never a sleep, and read text rather than a picture when the look isn't the question. After changing src/ (the main process): pyl pylon test restart. To show the user what changed, pick one or two of its pictures, name them Before and After, and put them under your answer with pyl show.
+   Anything that opens pages or moves tabs (tabs, the panel beside a task, sign-ins, apps' pages): run the panel check too (pyl pylon help).
 5. When it works, ask to put it in: pyl pylon update "<what it changes, in a line>". That asks the user; on yes it goes into the Pylon they use and to GitHub, and Pylon reopens. You get a note after, to check it started right. Never change the Pylon in use any other way.
 6. To take one back: pyl pylon versions, then pyl pylon undo <id> (asks the user too).
 Don't change src/boot.js: it brings Pylon back when an update doesn't start. Pylon's vault, keys and the user's data stay out of your reach here too.]`;
@@ -6380,8 +6275,10 @@ const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, by the agents on
   pyl pylon sync                             bring your copy up to date with the Pylon in use
   pyl pylon test start [--fresh] [--agents 12] [--show] | restart | stop | pages | logs [--n 80]
                                              the user doesn't see it; --show only for a test they take part in
-  pyl pylon test shot <page> | window [--js "<js>"] [--width 1200 --height 820]
-                                             a picture of a page, or of the whole window as it's seen
+  pyl pylon test shot <page> | window [--js "<js>"] [--width 1200 --height 820] [--large]
+                                             a picture of a page, or of the whole window as it's seen, in
+                                             Test pictures in your folder (the user doesn't see it). At
+                                             most 1200 wide; --large: as big as it is
   pyl pylon test text <page>                 what the page says (quicker than a picture)
   pyl pylon test eval <page> "<js>"
   pyl pylon test wait <page> "<words>" | --js "<js>" [--for 10]
@@ -6393,6 +6290,15 @@ const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, by the agents on
   pyl pylon test key <page> | window "<keys>"  like Enter, Escape, Cmd+W, Shift+Tab (the menu's first, as on a Mac)
   pyl pylon test type <page> | window "<text>" into what has focus
                                              (real mouse and keys, as a person; window: where it lands)
+  A page's JavaScript calls Pylon as its UI does: await window.browser.invoke('<command>', <arg>).
+  Pylon's pyl works on the test copy with PYLON_DATA_DIR set to its data (test start says where).
+  The panel check, after a change to what opens pages or moves tabs; every check must say ok:
+    pyl pylon test eval index "api.invoke('test-pane', {task: '<task id>'})"
+                                             the panel opens for the user's click and a page that needs
+                                             them, never for the agent, and the user stays on the task
+    pyl pylon test eval index "api.invoke('test-stay', {task: '<task id>', conn: '<a website connection>'})"
+                                             an agent's clicks and pictures leave the user's screen and
+                                             keyboard alone, wherever they are
   pyl pylon update "<what it changes>"       ask the user to put it in (and on GitHub); Pylon reopens
   pyl pylon versions                         the latest changes in the Pylon in use
   pyl pylon undo <id>                        take one back (asks the user)`;
@@ -6482,7 +6388,7 @@ async function testCmd(im, rest, t) {
   if (what === 'stop') return ok(await im.stopAll());
   if (what === 'pages') return ok(await im.pagesText());
   if (what === 'logs') { const i = rest.indexOf('--n'); return ok(im.logs(Number(i >= 0 && rest[i + 1]) || 80)); }
-  if (what === 'shot') { const d = t.folder ? pylon.taskDir(t.id) : ''; return ok(await im.shot(page || 'home', mflag('js'), Number(mflag('width')) || 0, Number(mflag('height')) || 0, d)); }
+  if (what === 'shot') { const d = t.folder ? pylon.taskDir(t.id) : ''; return ok(await im.shot(page || 'home', mflag('js'), Number(mflag('width')) || 0, Number(mflag('height')) || 0, d, rest.includes('--large'))); }
   if (what === 'eval') { const out = await im.evaluate(page || 'home', more.filter((a) => !a.startsWith('--')).join(' ')); return { out, code: /^Error: /.test(out) ? 1 : 0 }; }
   if (what === 'text') return ok(await im.text(page || 'home'));
   if (what === 'wait') return ok(await im.waitFor(page || 'home', more.includes('--js') ? mflag('js') : plain.join(' '), { js: more.includes('--js'), secs: mflag('for') }));
@@ -6745,8 +6651,7 @@ function partOf(text, from, room) {
 function takeInbox(id, idle, before) {
   const t = conns.task(id), has = handedOf(id);
   const all = ((t && t.queue) || []).filter((m) => { const h = has[m.id]; return !m.alone && (!h || (!h.got && (!idle || !h.at) && Date.now() - h.at > HOOK_MS)); });
-  // Assistant: only what reaches as far as the turn going on; the rest waits for one of its own.
-  const may = t && t.assistant ? all.filter((m) => AS.reachOf(m, t.reach, wsOfTask(t)) === t.reach) : inTurn(t, all, idle);
+  const may = mayGo(t, all, idle);
   if (!(taskRunners.get(id) || {}).busy) return '';
   const q = [], words = [];
   let room = idle ? Infinity : HOOK_MAX;
@@ -6780,7 +6685,7 @@ function agentTools(id) {
   if (r && r.pyl && !(r.pyl.deny || []).includes('Workflow')) return 'You have them already.';
   if (!(t.queue || []).some((m) => m.alone)) {
     conns.updateTask(id, { allTools: Date.now() });
-    toQueue(id, { text: 'Pylon: its other tools are there now.', full: '[From Pylon, not the user] You have Workflow and ReportFindings now. Go on with what you needed them for.', by: 'pylon', alone: true });
+    toQueue(id, { text: 'Pylon: its other tools are there now.', full: '[From Pylon, not the user] You have all of Claude Code\'s tools now: Workflow, Skill, Agent (its subagents), SendMessage (to those only: Pylon\'s agents get pyl agents message), WebFetch, ReportFindings and the rest. Go on with what you needed them for.', by: 'pylon', alone: true });
   }
   return 'They come with your next turn. End this one now, in a line: the next begins by itself.';
 }
@@ -6808,6 +6713,9 @@ function inTurn(t, all, idle) {
   const l = all.filter((m) => goesIn(m, t.turnOf));
   return l.length || !idle ? l : all.length ? oneAtATime(all, all.length)[0] : [];
 }
+// (Assistant: only what reaches as far as the turn going on; the rest waits for one of its own.)
+const mayGo = (t, all, idle) => (t && t.assistant ? all.filter((m) => AS.reachOf(m, t.reach, wsOfTask(t)) === t.reach) : inTurn(t, all, idle));
+const forTurn = (id) => { const t = conns.task(id); return mayGo(t, ((t && t.queue) || []).filter((m) => !m.alone)).map((m) => m.id); };
 // Whose background commands still run in this turn, besides the one's it is ('': the user's). It went on for another while they ran, so
 // only the user may stop it now: that would end them too.
 const mayStop = (t, d) => isBusy(t) && sameOne(t.turnOf, d) && !(t.alsoOf || []).some((id) => id !== d.id);
@@ -8764,9 +8672,10 @@ const PYLON_API = {
     r.pics = await wc.executeJavaScript(`(${pagePics.toString()})()`, true).catch(() => []);
     return r;
   }),
-  shot: (url) => browseOne(async (w) => {
+  shot: (url, large) => browseOne(async (w) => {
     const wc = await browseLoad(w, url);
-    const img = await wc.capturePage();
+    let img = await wc.capturePage();
+    if (!large && img.getSize().width > 1200) img = nativeImage.createFromBuffer(img.toPNG()).resize({ width: 1200, quality: 'good' }); // (as pyl web's)
     const dir = path.join(app.getPath('userData'), 'screenshots');
     fs.mkdirSync(dir, { recursive: true });
     const f = path.join(dir, `browse-${Date.now()}.png`);
@@ -12241,6 +12150,7 @@ async function toolsCmd(argv, who, ctx) {
   const flag = (n) => { const i = rest.indexOf('--' + n); return i >= 0 ? String(rest[i + 1] || '') : ''; };
   if (!sub || sub === 'list' || sub === 'ls') { await setup.refresh(); return { out: ['On this Mac:', setup.memo(), ...toolsOf(ctx.task), '\nMissing one? Install it: pyl tools help says how and where.'].join('\n'), code: 0 }; }
   if (sub === 'help' || sub === '--help') return { out: AREA_HELP.tools, code: 0 };
+  if (sub === 'workflow' && ctx.crew) return { out: 'These tools are for the task\'s own agent, not for a member of its crew. Do it with the shell and pyl, or say in your answer what you need.', code: 3 };
   if (sub === 'workflow') return ctx.task ? { out: agentTools(ctx.task), code: 0 } : { out: 'pyl tools workflow is for an agent, from its own conversation.', code: 64 };
   const name = String(rest[0] || '').trim();
   if (!name && /^(show|install|add|remove|rm)$/.test(sub)) return { out: `Which tool? pyl tools ${sub} <command>`, code: 64 };
@@ -13037,7 +12947,7 @@ async function start() {
     shutTo,
     signedInLate: (id, name) => lateSaid(id, `Signed in to ${name}`, `[The user signed in to ${name}, from the card that stayed open.]\n\n[From Pylon: carry on with what needed it.]`),
     peek, connOfTab, conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, keepRun: (id, x) => { const run = (conns.task(id) || {}).run; if (run) DID.script(run, x); }, runOver: (id, key) => { const run = (conns.task(id) || {}).run; if (run) DID.scriptOver(run, key); }, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, inboxGot, handings: () => handings, ensureWebTab, pageBeside, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
-    newTask: agentNewTask, agentTools, thereFrom, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
+    newTask: agentNewTask, agentTools, forTurn, thereFrom, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
     usable, access: ACCESS_API, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), teamFile: { path: (ctx) => team().file(wsFor(ctx)), heard: (ctx) => team().heard(wsFor(ctx)) }, wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
     buildsPylon: (t) => buildsPylon(t), reachGone, pylonAgent, pylonMake,

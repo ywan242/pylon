@@ -516,6 +516,11 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
   }, TAB), [], async (a) => {
     const t = pick(a); tabs.touch(t);
     const shot = await capture(t, !!a.full_page);
+    // For pyl, which clicks by words and refs, never by a point read from the picture.
+    if (a.max_width && shot.size.width > a.max_width) {
+      const img = nativeImage.createFromBuffer(shot.buf).resize({ width: a.max_width, quality: 'good' });
+      shot.buf = shot.mime === 'image/png' ? img.toPNG() : img.toJPEG(80); shot.size = img.getSize();
+    }
     // Always on disk too, for agents that can't take images from a tool result.
     const ext = shot.mime === 'image/png' ? 'png' : 'jpg';
     const p = a.save_to

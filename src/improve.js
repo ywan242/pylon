@@ -191,6 +191,8 @@ function makeImprove(o) {
   }
   // A picture needs the screen on: asleep or locked, macOS draws nothing, and waiting longer doesn't help.
   const drawn = (p) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('No picture in 10 s: the Mac\'s screen may be asleep or locked. What the page says still works: pyl pylon test text <page>.')), 10000); })]).finally(() => clearTimeout(t)); };
+  const smaller = (wide, what) => `\nIt's ${WIDE} wide, the ${what} ${wide}: a point in it × ${(wide / WIDE).toFixed(2)} is the one to click. --large for the size it has.`;
+  const WIDE = 1200; // a picture's width, unless asked larger: what one costs goes by its size, and 13 px words read well at it
   const shotPath = (dir) => {
     // A folder of their own: the conversation shows the user each file at the top of the task's.
     const to = dir ? path.join(dir, 'Test pictures') : shots;
@@ -209,27 +211,27 @@ function makeImprove(o) {
     return r === '(nothing)' ? null : (() => { try { return JSON.parse(r); } catch (e) { return r; } })();
   };
   // The whole window as the user sees it: each of its views drawn where it is, bottom to top.
-  async function windowShot(js, w, h, dir) {
+  async function windowShot(js, w, h, dir, large) {
     const out = shotPath(dir);
     let said = '';
     if (js) { const t = await chrome(); said = await evaluate(t.id, js); await sleep(700); }
     const c = await chrome();
-    const data = await cdp(c, async (send) => {
+    const { data, w: wide, by } = await cdp(c, async (send) => {
       const expr = `(async () => {
         const d = await window.browser.invoke('test-window', ${JSON.stringify(w && h ? { w, h } : null)});
         if (!d) return '';
-        const cv = document.createElement('canvas'); cv.width = d.w; cv.height = d.h;
-        const g = cv.getContext('2d'); g.fillStyle = d.bg || '#fff'; g.fillRect(0, 0, d.w, d.h);
+        const by = ${large ? 1 : `Math.min(1, ${WIDE} / d.w)`}, cv = document.createElement('canvas'); cv.width = Math.round(d.w * by); cv.height = Math.round(d.h * by);
+        const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high'; g.scale(by, by); g.fillStyle = d.bg || '#fff'; g.fillRect(0, 0, d.w, d.h);
         for (const p of d.parts) { const im = new Image(); im.src = p.img; await im.decode(); g.drawImage(im, p.x, p.y, p.width, p.height); }
-        return cv.toDataURL('image/png');
+        return { data: cv.toDataURL('image/png'), w: d.w, by };
       })()`;
       const r = await drawn(send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }));
       if (r.result && r.result.exceptionDetails) throw new Error('Error: ' + ((r.result.exceptionDetails.exception || {}).description || r.result.exceptionDetails.text));
-      return r.result && r.result.result ? r.result.result.value : '';
+      return (r.result && r.result.result && r.result.result.value) || {};
     });
     if (!data) throw new Error('This test copy can\'t picture its window: pyl pylon test restart, so it runs the latest code.');
     fs.writeFileSync(out, Buffer.from(String(data).split(',')[1], 'base64'));
-    return shotSaid(out, said);
+    return shotSaid(out, said) + (by < 1 ? smaller(wide, 'window') : '');
   }
 
   /* Real mouse and keys, as a person: DevTools input events on a page, or on the window (the view
@@ -357,21 +359,23 @@ function makeImprove(o) {
     return ts.find((x) => x.url === url) || ts.find((x) => !/\/ui\/(index|note)\.html$/.test(x.url)) || ts[0];
   }
 
-  async function shot(q, js, w, h, dir) {
-    if (q === 'window') return windowShot(js, w, h, dir);
+  async function shot(q, js, w, h, dir, large) {
+    if (q === 'window') return windowShot(js, w, h, dir, large);
     const t = await find(q);
-    const out = shotPath(dir);
+    const out = shotPath(dir), small = !large && w > WIDE;
     const said = await cdp(t, async (send) => {
       let v = '';
       if (js) { const r = await send('Runtime.evaluate', { expression: js, awaitPromise: true, returnByValue: true, userGesture: true }); v = r.result && r.result.exceptionDetails ? 'Error: ' + ((r.result.exceptionDetails.exception || {}).description || '') : JSON.stringify(r.result && r.result.result ? r.result.result.value : '') || ''; await sleep(700); }
       await send('Emulation.setDeviceMetricsOverride', { width: w || 1200, height: h || 820, deviceScaleFactor: 1, mobile: false });
-      const s = await drawn(send('Page.captureScreenshot', { format: 'png' }));
+      // (A clip is counted from the top of the page, not from where it's scrolled to.)
+      const at = small ? (((await send('Runtime.evaluate', { expression: '({ x: scrollX, y: scrollY })', returnByValue: true })).result || {}).result || {}).value || {} : {};
+      const s = await drawn(send('Page.captureScreenshot', { format: 'png', ...(small ? { clip: { x: at.x || 0, y: at.y || 0, width: w, height: h || 820, scale: WIDE / w } } : {}) }));
       await drawn(send('Emulation.clearDeviceMetricsOverride')).catch(() => {});
       if (!s.result || !s.result.data) throw new Error('No picture came back.');
       fs.writeFileSync(out, Buffer.from(s.result.data, 'base64'));
       return v;
     });
-    return shotSaid(out, said);
+    return shotSaid(out, said) + (small ? smaller(w, 'page') : '');
   }
 
   /* ---------- Updating the Pylon the user uses ---------- */
