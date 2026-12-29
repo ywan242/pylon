@@ -51,8 +51,13 @@ const idFor = (name) => slug(String(name).replace(/\.[a-z]{2,6}(?=$|[\s:])/i, ''
 
 // A memo line's words, to tell repeats apart from lines that only share a topic.
 const STOP = new Set('the and for with then that this from into when your you are is it to of on in a an or be not if by as at use pyl web'.split(' '));
-const words = (s) => new Set(String(s).toLowerCase().replace(/\(tested [^)]*\)|\(not tested\)/g, '').split(/[^a-z0-9/._-]+/).filter((w) => w.length > 2 && !STOP.has(w)));
-const norm = (s) => String(s).toLowerCase().replace(/\(tested [^)]*\)|\(not tested\)/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const words = (s) => new Set(String(s).toLowerCase().replace(/\(tested [^)]*\)|\(not tested\)/g, '').split(/[^\p{L}\p{M}\p{N}/._-]+/u).filter((w) => w.length > 2 && !STOP.has(w)));
+// A line without its punctuation, to find the same one twice: letters of every script count, and signs
+// that say something (+, <, €, %, an emoji). One of punctuation only is compared as it is.
+const norm = (s) => {
+  const t = String(s).normalize('NFC').toLowerCase().replace(/\(tested [^)]*\)|\(not tested\)/g, '');
+  return t.replace(/[^\p{L}\p{M}\p{N}\p{Sm}\p{Sc}\p{So}%#]+/gu, ' ').trim() || t.trim();
+};
 
 // Keeps a memo free of repeats, section by section: one entry per function (the newest, or the
 // tested one when the newest wasn't tried), one of each line Pylon keeps up to date
@@ -273,9 +278,13 @@ class Connections extends EventEmitter {
 
   list() { return this.items.slice(); }
   get(id) { return this.items.find((c) => c.id === id) || null; }
-  find(nameOrId) {
+  // (only: of which ones, when not of all)
+  find(nameOrId, only) {
     const q = String(nameOrId || '').trim().replace(/^@/, '').toLowerCase();
-    return this.items.find((c) => c.id === q) || this.items.find((c) => c.name.toLowerCase() === q) || this.items.find((c) => slug(c.name) === slug(q)) || null;
+    const l = only ? this.items.filter(only) : this.items;
+    // Spaces, dashes and the like don't matter; letters of every script do (a slug keeps only a-z).
+    const bare = (s) => String(s).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-+|-+$/g, ''), like = bare(q);
+    return l.find((c) => c.id === q) || l.find((c) => c.name.toLowerCase() === q) || (like && l.find((c) => bare(c.name) === like)) || null;
   }
 
   // The website connection a page belongs to, by its host (a subdomain belongs too).

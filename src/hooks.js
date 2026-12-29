@@ -153,10 +153,11 @@ class Hooks extends EventEmitter {
     if (patch.on !== undefined && !!patch.on !== t.on) {
       t.on = !!patch.on; t.rounds = 0;
       t.userOff = !t.on && patch.by === 'user';
-      if (!t.on) { t.waiting = null; this.drop(t.id); }
       if (t.on && t.when.kind === 'time') t.next = nextAt(t.when, Date.now());
       this.emit(t.on ? 'started' : 'stopped', t, patch.why || '');
     }
+    // Off: what still waited goes too. A one-time hook is off as soon as it's due, so also when it was already.
+    if (patch.on !== undefined && !t.on) { t.waiting = null; this.drop(t.id); }
     this.save(t);
     return t;
   }
@@ -165,6 +166,7 @@ class Hooks extends EventEmitter {
     if (!t) return false;
     if (t.on) this.set(t.id, { on: false, why: 'removed' });
     t.archived = Date.now();
+    t.waiting = null; // a one-time hook that came due while its agent was busy is off, but waits
     this.drop(t.id);
     this.save(t);
     return true;
@@ -252,6 +254,7 @@ class Hooks extends EventEmitter {
   tick() {
     const now = Date.now();
     for (const t of this.items.values()) {
+      if (t.archived) continue;
       // A run that waited for the last one to end.
       if ((t.on || t.when.once) && t.waiting && !this.running.has(t.id) && !this.busy(t)) { const ev = t.waiting; t.waiting = null; this.save(t); this.fire(t, ev, 'waited for its last run'); }
       if (!t.on || t.when.kind !== 'time' || !t.next || t.next > now) continue;

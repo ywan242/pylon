@@ -563,8 +563,8 @@ async function load(book) {
     book.xl = wb;
     book.sheets = wb.worksheets.map((ws) => {
       const sh = Book.newSheet(ws.name);
-      ws.eachRow({ includeEmpty: false }, (row, rn) => row.eachCell({ includeEmpty: true }, (cell, cn) => {
-        const r = rn - 1, c = cn - 1;
+      ws.eachRow({ includeEmpty: false }, (row, rn) => (row._cells || []).forEach((cell) => { // (those the file has: it can have one at each end of a row and none between)
+        const r = rn - 1, c = cell.col - 1;
         const out = {};
         // Under a merged cell there's nothing of its own (the file says its first cell's value again).
         if (cell.isMerged && cell.master !== cell) return;
@@ -623,6 +623,20 @@ function textRows(book, sh) {
     rows.push(row);
   }
   return rows;
+}
+// A sheet as a page, to print.
+function toHtml(book, sh, title) {
+  const { esc } = require('../ui/pages/md.js');
+  const td = (r, c, s) => {
+    const st = book.styleAt(sh, r, c) || {}, v = book.value(sh, r, c);
+    const css = [st.b && 'font-weight:600', st.i && 'font-style:italic', st.color && `color:${st.color}`, st.fill && `background:${st.fill}`,
+      `text-align:${st.align || (typeof v === 'number' ? 'right' : 'left')}`].filter(Boolean).join(';');
+    return `<td style="${esc(css)}">${esc(s)}</td>`;
+  };
+  return `<!doctype html><meta charset="utf-8"><style>
+    body{font:9.5pt -apple-system,system-ui,sans-serif;color:#111;margin:0}h1{font-size:12pt;margin:0 0 8pt}
+    table{border-collapse:collapse}td{border:0.5pt solid #ccc;padding:2pt 5pt;white-space:nowrap;vertical-align:top}
+    </style><h1>${esc(title || sh.name)}</h1><table>${textRows(book, sh).map((row, r) => `<tr>${row.map((x, c) => td(r, c, x)).join('')}</tr>`).join('')}</table>`;
 }
 function delimited(book, sh, sep) {
   // A cell read from the file and not changed goes back as it was written.
@@ -1229,6 +1243,6 @@ function editText(v, z) {
   return String(v);
 }
 
-module.exports = { Sheets, Book, tabName, load, save, exportBook, textRows, K, rOf, cOf, COLS, ROWS, colName, colIndex, addr, parseCell, parseRange, rangeName, quoteSheet,
+module.exports = { Sheets, Book, tabName, load, save, exportBook, textRows, toHtml, K, rOf, cOf, COLS, ROWS, colName, colIndex, addr, parseCell, parseRange, rangeName, quoteSheet,
   moveFormula, shiftFormula, renameInFormula, parseInput, display, plain, isErr, setRows, setCell, clearRange, formatRange, shift, sortRange, fillRange, pasteCells, moveCells,
   describe, readRange, findIn, snapshot, cellView, rangeIn, parseDelimited, READABLE };

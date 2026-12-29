@@ -108,7 +108,7 @@ async function view(x, part, want, o) {
     return { v: 'pic', name: m.title, type: 'Design', part: at, parts: n, label: b.title, w: b.w, src: await artboard(x.store, x.item, b, o.csp), live: playing(x.store.shown(x.item, b.id)) };
   }
   if (x.kind === 'note') { const n = x.store.get(x.item); return { v: 'text', name: n.title, type: 'Note', html: reading(n.text) }; }
-  if (x.kind === 'sheet') return Object.assign({ v: 'sheet', name: x.name, type: 'Sheet' }, table(await x.store.get(path.join(x.store.dir, x.item)), part, want));
+  if (x.kind === 'sheet') return Object.assign({ v: 'sheet', name: x.name, type: 'Sheet' }, x.store.table ? await x.store.table(part, want) : table(await x.store.get(path.join(x.store.dir, x.item)), part, want));
   const ext = extOf(x.file), file = { name: x.name, type: TYPE[ext] || ext.toUpperCase() || 'File' };
   return o.copy(x, async (f) => {
     const size = fs.statSync(f).size, head = Object.assign(file, { size });

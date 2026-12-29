@@ -198,7 +198,7 @@ class Settings extends EventEmitter {
       if (host.startsWith(low)) score = 100;
       else if (b.startsWith(low)) score = 90;
       else if (host.split('.').some((part) => part.startsWith(low))) score = 70;
-      else if (words.every((w) => title.includes(w) || b.includes(w))) score = title.split(/[^a-z0-9]+/).some((t) => t.startsWith(words[0])) ? 45 : 25;
+      else if (words.every((w) => title.includes(w) || b.includes(w))) score = title.split(/[^\p{L}\p{M}\p{N}]+/u).some((t) => t.startsWith(words[0])) ? 45 : 25;
       if (!score) continue;
       score += Math.min(30, Math.log2(1 + p.count) * 6) + 20 / (1 + (now - p.last) / 864e5);
       // The front page of a site over its deeper pages, when the site is what's typed.

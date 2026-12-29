@@ -291,7 +291,7 @@ function cardsOf(m) {
   const things = (m.things || []).map((x) => {
     const key = `${x.kind}|${x.ws}|${x.item}`, now = (t.thingNow || {})[`${key}|${x.at}`] || { title: x.title, state: '', away: '' };
     const pk = x.pic ? 'pic:' + x.pic : '', src = pk ? T.cards[pk] : '';
-    if (pk && !(pk in T.cards)) WANTS.set(pk, () => cardGet(pk, 'thing-pic', x.pic));
+    if (pk && !(pk in T.cards)) WANTS.set(pk, () => cardGet(pk, 'thing-pic', t.there ? { there: T.id, id: x.pic } : x.pic));
     const pic = src ? `<img src="${esc(src)}" alt="">` : x.kind === 'note' ? `<span class="pvnote"><b>${esc(x.title)}</b>${esc(x.snip || '')}</span>` : x.kind === 'sheet' && x.rows && x.rows.length ? `<table class="pvsheet">${x.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>` : x.kind === 'doc' || x.kind === 'shown' ? `<span class="pvfile">${esc(((/\.([a-z0-9]{1,5})$/i.exec(x.name || x.item) || [])[1] || 'File').toUpperCase())}</span>` : '';
     const sub = [KINDS[x.kind], now.state === 'gone' ? 'can’t be found' : now.state === 'arch' ? 'archived' : now.away || (now.state === 'changed' ? 'changed since' : x.sub)].filter(Boolean).join(' · ');
     const icon = (t.thingIcons || {})[x.kind];
@@ -567,7 +567,7 @@ function changedHtml(s, t) {
 // What the user's words are on: the question they answer, or the thing.
 const youOn = (on) => (on ? `<span class="youon" title="${esc(on)}">${esc(on)}</span>` : '');
 function stepHtml(s, i, t, n, one, inws) {
-  if (s.kind === 'you' && s.comments) return partsHtml(s.comments);
+  if (s.kind === 'you' && s.comments) return byHtml(s.who, partsHtml(s.comments));
   if (s.kind === 'changed') return changedHtml(s, t);
   if (s.kind === 'signup') return `<div class="did"><span class="ok">${TICK}</span><span class="dw">Signed up to ${esc(s.name)}${s.as ? ` as ${esc(s.as)}` : ''}</span></div>`;
   if (s.kind === 'hooknote') return `<div class="hooknote">${esc(s.text)}</div>`;
@@ -648,7 +648,7 @@ const CHEV = `<span class="schev">${iconSvg('chev')}</span>`;
 // What the row at work opens (rowmove.js; the row itself is tickLive's), while something runs: each of those, what it printed so far, and its command
 // (T.doing: { open, on: which are open, cmds: whose command shows, got: what came, by key }). Kept up while it's open.
 // A message to an agent on someone else's Mac, not there yet.
-const outHtml = (m, th) => `<div class="queued">${youFiles(m.files)}${m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">${m.out === 'going' ? 'Sending' : `${m.no ? `Not sent: ${esc(m.no)}` : `Goes when ${esc(th.from)}’s Mac is on again`}<button class="ui-button quiet sm" data-takeback="${esc(m.id)}">Take back</button>`}</div></div>`;
+const outHtml = (m, th) => `<div class="queued">${youFiles(m.files)}${m.comments ? partsHtml(m.comments) : m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">${m.out === 'going' ? 'Sending' : `${m.no ? `Not sent: ${esc(m.no)}` : `Goes when ${esc(th.from)}’s Mac is on again`}<button class="ui-button quiet sm" data-takeback="${esc(m.id)}">Take back</button>`}</div></div>`;
 function doingRow(t) {
   if (t.waitsFor) return `<div class="cline wait"><span class="ui-dot"></span><span>Waiting for ${esc(t.waitsFor)}</span>${t.there ? '' : '<button class="ui-button quiet sm" data-act="stop">Stop</button>'}</div>`;
   const D = T.doing, l = runningOf(t), open = D.open;
@@ -1253,7 +1253,7 @@ function drawTask() {
   else if (t.status === 'running' && !T.liveAt) { h += doingRow(t); T.liveAt = 'end'; }
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
   // Sent while it worked: waiting for the turn to end (or Send now).
-  for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : m.comments ? partsHtml(m.comments, m.id) : m.out ? outHtml(m, t.there) : `<div class="queued">${byHtml(m.who, youFiles(m.files) + (m.text || m.re ? `<div class="you">${youOn(m.re)}${esc(m.text)}</div>` : ''))}<div class="qfoot">${queuedFoot(m, t)}</div></div>`;
+  for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : m.out ? outHtml(m, t.there) : m.comments ? byHtml(m.who, partsHtml(m.comments, m.id)) : `<div class="queued">${byHtml(m.who, youFiles(m.files) + (m.text || m.re ? `<div class="you">${youOn(m.re)}${esc(m.text)}</div>` : ''))}<div class="qfoot">${queuedFoot(m, t)}</div></div>`;
   // What it shows: each turn's are under that turn's answer (its 'files' step). A task that
   // hasn't had a turn since turns kept them (no turnAt): all its files under the last answer.
   if (t.files && t.files.length && !working && !t.turnAt && t.kind !== 'agent') h += outFiles(t.files, kbOf);

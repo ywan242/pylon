@@ -1398,6 +1398,7 @@ function openBundle(w) {
   // What the user kept is recorded in Pylon's data folder, where agents can't write.
   B.dashboards = new DB.Dashboards(path.join(dir, 'Dashboards'), path.join(app.getPath('userData'), 'dash-kept', B.id));
   B.dashboards.watch();
+  for (const S of [B.notes, B.sheets, B.designs, B.dashboards]) S.on('change', () => { if (guestParts) guestParts.moved(); if (guests) guests.tell(); }); // (a guest may have it open)
   B.dashboards.on('change', (ev) => { if (open()) sendPages('dashboards', ev); if (here() && ev.what !== 'data') pushState(); });
   B.apps = new Apps(path.join(dir, 'Apps'));
   B.apps.watch();
@@ -1676,7 +1677,8 @@ function taskPages(task, o) {
   o = o || {};
   // Its workspace's notes, sheets, designs and dashboards, whichever workspace is shown.
   const TB = bundle(wsOfTask(task)), tw = TB.id;
-  const order = [];
+  // (Someone else's agent: what its commands name is on its Mac. Only what that Mac says is part of it, further on.)
+  const steps = task.there ? [] : task.steps, order = [];
   let last = null;
   const all = []; // { key, at: last used by the agent, x: its tab, open(): its tab, made now, e: what's said of it, popups }
   const add = (key, at, x, open, e, more) => { if (!all.some((y) => y.key === key)) all.push(Object.assign({ key, at: at || 0, x: x || null, open, e }, more)); };
@@ -1686,7 +1688,7 @@ function taskPages(task, o) {
   // named) and at (thing → when it was last).
   const named = (kind, find, seen, at) => {
     const names = new Map();
-    for (const st of task.steps) {
+    for (const st of steps) {
       const x = namesOf(st);
       if (x && x[kind] && !elsewhere(st)) for (const q of x[kind]) names.set(q, Math.max(names.get(q) || 0, st.at || 0));
     }
@@ -1695,7 +1697,7 @@ function taskPages(task, o) {
   const used = {}, found = new Map();
   let calAt = 0;
   const fsteps = [];
-  for (const s of task.steps) {
+  for (const s of steps) {
     const x = namesOf(s);
     if (!x) continue;
     if (x.cal) calAt = Math.max(calAt, s.at || 0);
@@ -1715,7 +1717,7 @@ function taskPages(task, o) {
     if (c && c.kind === 'web') { if (!order.includes(c)) order.push(c); used[c.id] = Math.max(used[c.id] || 0, x.paneAt || 0); }
   }
   // What the user opened from a card or a message stays known here, also when no command names it.
-  const mineOf = (kind) => Object.keys((task.panel || {}).mine || {}).filter((k) => k.startsWith(kind + ':')).map((k) => k.slice(kind.length + 1));
+  const mineOf = (kind) => (task.there && kind !== 'file' ? [] : Object.keys((task.panel || {}).mine || {})).filter((k) => k.startsWith(kind + ':')).map((k) => k.slice(kind.length + 1));
   const asked = mineOf('conn').concat(signWaits.line(task.id).flatMap((w) => (w.key || {}).term || []));
   for (const id of asked) { const c = conns.get(id); if (c && !order.includes(c)) order.push(c); }
   // Websites are this Mac's, whichever screen asks: a device's panel says where the page is (paneSite).
@@ -1830,6 +1832,13 @@ function taskPages(task, o) {
     const [kind, ws] = k.split(':'), item = k.slice(kind.length + ws.length + 2);
     if (workspaces.get(ws)) awayAdd('away:' + k, kind, ws, item, 0, null, mine(awayUrl(kind, ws, item))); // (open already: it's in, above)
   }
+  // Someone else's agent: its things, by the user's own click only. One that's open to anyone is the website itself.
+  for (const e of (task.there && task.there.things) || []) {
+    const x = tabs.all().find((y) => !y.wc.isDestroyed() && (e.state === 'open' ? y.theirsOf === task.id + e.k : kindOf(y) === 'theirs' && param(y, 't') === task.id && param(y, 'k') === e.k));
+    const own = { design: designsConn, note: notesConn, sheet: sheetsConn, dashboard: dashboardsConn }[e.kind], c = own && own();
+    const site = e.kind === 'site', open = e.state === 'open' ? mine(e.url, (y) => { y.theirsOf = task.id + e.k; }) : mine(theirsUrl(task.id, e.k));
+    add('there:' + e.k, 0, x, open, x && e.state === 'open' ? page(x, { id: e.k, name: e.name, kind: 'web' }, { conn: '', ...e.look }) : Object.assign({ kind: site ? 'web' : e.kind, conn: '', name: e.name, title: e.name, theirs: true }, site ? e.look : c ? look(c) : {}), { said: e.at });
+  }
   // Its memory, hooks and files, opened from its header.
   for (const what of ['memory', 'hooks', 'made', 'access']) {
     const x = tabs.all().find((y) => !y.wc.isDestroyed() && y.ownOf === task.id && y.ownWhat === what);
@@ -1859,11 +1868,11 @@ function taskPages(task, o) {
     const on = stays || (now - when < PANE_DAY && (opened > shut || (c.at > shut && c.at >= since)));
     const x = on ? c.x || (c.open ? c.open() : null) : null;
     if (x) pages.push(Object.assign({}, c.e, { key: c.key, tab: x.id, at: Math.max(when, id === o.tab ? now : 0) }), ...(c.popups || []));
-    else if (!c.e.own) earlier.push(Object.assign({}, c.e, { key: c.key, tab: '', at: when || (c.x && c.x.created) || 0 }));
+    else if (!c.e.own) earlier.push(Object.assign({}, c.e, { key: c.key, tab: '', at: when || c.said || (c.x && c.x.created) || 0 }));
   }
   earlier.sort((a, b) => b.at - a.at);
   // The one it used last: a note when its last pyl command was about notes.
-  const lastCmd = [...task.steps].reverse().find((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl (web|ssh|notes|calendar|cal|sheets?|files|designs|dashboards?|apps)\b/.test(ran(s.cmd)));
+  const lastCmd = [...steps].reverse().find((s) => s.kind === 'cmd' && /(?:^|[\s/])pyl (web|ssh|notes|calendar|cal|sheets?|files|designs|dashboards?|apps)\b/.test(ran(s.cmd)));
   const lastRan = lastCmd ? ran(lastCmd.cmd) : '';
   const appFocus = lastCmd && /pyl apps (open|new|check)\b/.test(lastRan) && [...pages].reverse().find((p) => p.kind === 'userapp');
   const designFocus = lastCmd && /pyl designs\b/.test(lastRan) && [...pages].reverse().find((p) => p.kind === 'design');
@@ -1873,7 +1882,7 @@ function taskPages(task, o) {
   const calFocus = lastCmd && /pyl cal(endar)?\b/.test(lastRan) && pages.find((p) => p.kind === 'app');
   const filesFocus = lastCmd && (/pyl files\b/.test(lastRan) || /--for files\b/.test(lastRan)) && pages.find((p) => p.kind === 'files');
   const f = appFocus || designFocus || dashFocus || sheetFocus || noteFocus || calFocus || filesFocus || (last && pages.find((p) => p.conn === last.id));
-  for (const p of pages) { const x = tabs.get(p.tab); if (x && x.frame && p.kind !== 'web') p.frame = x.frame; }
+  for (const p of pages) { const x = tabs.get(p.tab); if (x && x.frame && (p.kind !== 'web' || p.theirs)) p.frame = x.frame; }
   // usedAt: when its agent last began something there; 0 while that still runs.
   return { pages, earlier, hands, focus: f ? f.tab : '', usedAt: lastCmd && lastCmd.state === 'run' && (lastCmd.at || 0) >= (task.turnAt || 0) ? 0 : (lastCmd && lastCmd.at) || 1 };
 }
@@ -1885,6 +1894,15 @@ function paneMine(task, key, x) {
   const K = paneKept(task);
   K.mine = Object.assign({}, K.mine, { [key]: at });
   conns.saveTasks();
+}
+// Something of someone else's agent, beside the conversation. b: the artboard to show
+const theirsUrl = (id, k, b) => `browser://theirs/?t=${encodeURIComponent(id)}&k=${k}${b ? `&b=${encodeURIComponent(b)}` : ''}`;
+async function theirsOpen(task, k, b) {
+  const key = 'there:' + k, had = taskPages(task).pages.find((x) => x.key === key);
+  if ((task.closedPanes || {})[key]) { task.closedPanes = Object.assign({}, task.closedPanes); delete task.closedPanes[key]; conns.saveTasks(); }
+  const id = await paneTab(task, key), x = id && tabs.get(id);
+  if (x && b) { if (had && !x.wc.isLoading()) x.wc.send('page:theirs', { t: task.id, k, go: b }); else x.go(theirsUrl(task.id, k, b)); }
+  return { tab: id || '' };
 }
 // One of them opened, by its key: from Earlier, or asked for by voice. → its tab's id
 async function paneTab(task, key) {
@@ -1958,6 +1976,7 @@ function tabView(t) {
   else if (k === 'design') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Design';
   else if (k === 'dashboard') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Dashboard';
   else if (k === 'file') v.title = (param(t, 'name') || '').split('/').pop() || (param(t, 'f') || '').split('/').pop() || 'File';
+  else if (k === 'theirs') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Shared';
   else if (k === 'settings') v.title = 'Settings';
   else if (k === 'look') v.title = 'Design';
   else if (k === 'app') {
@@ -2063,7 +2082,7 @@ function thereView(t) {
   return { kind: 'agent', status: st, waiting: st === 'needs' ? 'question' : '', working: st === 'running', ask: thereAsk(t), agentName: '', hookCount: 0, turnOf: mine ? null : H.turn || { id: 'o', name: thereFrom(t) }, nostop: !mine || !!H.nostop,
     waitsFor: st !== 'running' ? '' : H.status === 'waits' ? thereFrom(t) : H.waits || '',
     there: { from: thereFrom(t), on, over: !!t.archived },
-    queue: (H.queue || []).map((m) => Object.assign({}, m, on ? {} : { fixed: true })).concat((H.out || []).map((m) => ({ id: m.id, text: m.text, files: m.files, out: m.sent || (on && !m.no) ? 'going' : 'waits', no: m.no || '' }))) };
+    queue: (H.queue || []).map((m) => Object.assign({}, m, on ? {} : { fixed: true })).concat((H.out || []).map((m) => ({ id: m.id, text: m.text, files: m.files, out: m.sent || (on && !m.no) ? 'going' : 'waits', no: m.no || '', ...(m.comments ? { comments: m.comments } : {}) }))) };
 }
 // The same of an agent here that waits for a guest's answer: it's at work, for whom it says.
 const forThem = (t) => { const g = waitsFor(t); return g ? { status: 'running', waiting: '', nostop: true, waitsFor: SHARE.short(projectOf(t), g) } : {}; };
@@ -5975,6 +5994,22 @@ function shareSet(a) {
 }
 const agentsOn = (p, ids) => { const l = onProject(p).map((t) => t.id); return [...new Set((Array.isArray(ids) ? ids : []).map(String))].filter((id) => l.includes(id)); };
 const stepsNow = (id) => (conns.task(id) || {}).steps || [];
+// What's part of a conversation a guest has, and its contents (src/theirs.js).
+const THEIRS = require('./theirs');
+let guestParts = null;
+const partsNow = () => guestParts || (guestParts = new THEIRS.Parts({
+  bundle: (ws) => bundle(ws), wsOf: (t) => wsOfTask(t), names: (st) => namesOf(st), ran: (c) => ran(c), find: (q, ws) => conns.find(q, (c) => inWs(c, ws)), look: (c) => look(c),
+  now: (x) => THINGS.now(x), dir: (t) => pylon.taskDir(t.id), pic: (id) => THINGS.kept(id), copy: (x, dir) => THINGS.snap(x, dir),
+}));
+// A guest's comments on one of them: as the user's own, for the agent they share, in their name.
+function guestComments(t, who, on) {
+  const x = partsNow().one(t, on.k);
+  if (!x || x.state) throw new Error('That isn’t part of this conversation any more.');
+  const B = bundle(x.own.ws), item = x.own.item;
+  const P = x.kind === 'design' ? designPage(B, item) : x.kind === 'dashboard' ? dashPage(B, item, {}) : x.kind === 'note' ? notePage(B, item) : sheetPage(B, path.join(B.sheets.dir, item));
+  const shown = { id: crypto.randomBytes(5).toString('hex'), on: P.title, items: on.items.map((y) => ({ n: y.n, text: y.text, label: commentWhere(P, y), spot: COMMENTS.spotOf(y.anchor), thumb: '' })) };
+  return { shown, full: commentFull(P, on.items, [], t, `${who.name}, the guest,`) };
+}
 function makeGuests() {
   const live = (id) => { const p = projects().get(id); return p && !p.archived ? p : null; };
   const must = (d) => { const p = live(d.project); if (!p) throw new Error('That isn’t shared any more.'); return p; };
@@ -5991,7 +6026,8 @@ function makeGuests() {
     steps: stepsNow, agents: (d) => { const l = theirs(d); return l.map((a) => ({ id: a.id, name: a.name, about: a.about, starts: a.starts, under: l.some((x) => x.id === a.parent) ? a.parent : '' })); },
     may: (d, id) => { const a = theirs(d).find((x) => x.id === id); if (!a) throw new Error('That agent isn’t shared with you any more.'); return a; },
     talk: (d, a) => { const t = conns.task(a.id), l = asks.line(a.id), g = waitsFor(t), q = l.find((x) => (!x.left || atRest(t)) && sameOne(guestsAsk(t, x), d) && x.type === 'question'); return { t, q: q || null, waits: q ? '' : g ? SHARE.short(projectOf(t), g) : t.status === 'needs' ? SHARE.first(hostName()) : '' }; },
-    say: (d, a, text, files) => { const t = conns.task(a.id), who = whoIs(d), at = attachMove(t, files); replyTask(t, text, at, { who, full: forGuest(who, text, at) }); },
+    things: (t) => partsNow().sent(t), look: (a, x) => partsNow().look(conns.task(a.id), x),
+    say: (d, a, text, files, on) => { const t = conns.task(a.id), who = whoIs(d), c = on && guestComments(t, who, on), at = attachMove(t, files); replyTask(t, text, at, { who, ...(c ? { comments: c.shown } : {}), full: forGuest(who, c ? c.full : text, at) }); },
     answer: (d, a, x) => { const q = asks.one(a.id, x.q); return !!q && sameOne(guestsAsk(conns.task(a.id), q), d) && answerTask(Object.assign({ id: a.id }, x, { q: q.id }), '', whoIs(d)); },
     stop: (d, a) => { const t = conns.task(a.id); return mayStop(t, d) && stopTask(a.id, whoIs(d).name); },
     now: (d, a, qid) => { const t = conns.task(a.id), m = (t.queue || []).find((x) => x.id === qid); return !!m && sameOne(m.who, d) && (!isBusy(t) || mayStop(t, d)) && sendNow(a.id, qid); },
@@ -6026,9 +6062,11 @@ function makeVisits() {
       set: (id, patch) => { conns.updateTask(id, patch); thereMoved(); }, dir: (id) => pylon.taskDir(id) },
     // One that's off now leaves the panel; on again, it's back with all that was said.
     agents: (v) => { for (const t of visitTasks(v)) { const i = v.agents.indexOf(t.there.agent); conns.updateTask(t.id, i < 0 ? (t.archived ? {} : { archived: Date.now() }) : { archived: 0, created: v.added + i }); } thereMoved(); if (openWhen === v.id && openProject(v.id)) openWhen = ''; },
-    changed: (v) => { sendPages('project', v.id); thereMoved(); },
+    changed: (v) => { sendPages('project', v.id); for (const t of visitTasks(v)) sendPages('theirs', { t: t.id }); thereMoved(); },
+    things: (id) => { sendPages('theirs', { t: id }); thereMoved(); },
+    looking: (id) => { const l = []; SCR.each(() => { for (const x of tabs ? tabs.all() : []) if (!x.wc.isDestroyed() && kindOf(x) === 'theirs' && param(x, 't') === id) l.push(param(x, 'k')); }); return l; },
     say: (id, text) => sendPages('tasksay', { id, text }),
-    over: (v, why) => { for (const t of visitTasks(v)) if (!t.archived) conns.updateTask(t.id, { archived: Date.now() }); projectTabsShut(v.id, visitTasks(v)); thereMoved(); if (why === 'stopped') outside(() => toast(`${v.from} doesn’t share ${v.name} with you any more. Your conversations are in Settings › Archived.`)); },
+    over: (v, why) => { for (const t of visitTasks(v)) if (!t.archived) conns.updateTask(t.id, { archived: Date.now() }); for (const t of visitTasks(v)) sendPages('theirs', { t: t.id }); projectTabsShut(v.id, visitTasks(v)); thereMoved(); if (why === 'stopped') outside(() => toast(`${v.from} doesn’t share ${v.name} with you any more. Your conversations are in Settings › Archived.`)); },
   });
 }
 function newRunner(agent, task) {
@@ -7057,6 +7095,14 @@ function tellConnected(x) {
 const thingKey = (x) => `${x.kind}|${x.ws}|${x.item}`;
 function thingsNow(task) {
   const out = {};
+  if (task.there) {
+    const by = new Map((task.there.things || []).map((x) => [x.k, x]));
+    for (const s of (task.steps || []).concat(task.queue || [], task.there.queue || [])) for (const x of s.things || []) {
+      const y = by.get(x.item);
+      out[thingKey(x) + '|' + x.at] = { title: (y && y.name) || x.title, state: y && y.v > x.at + 2000 && !y.state ? 'changed' : '', away: { gone: 'deleted', arch: 'archived' }[y && y.state] || '' };
+    }
+    return out;
+  }
   for (const s of (task.steps || []).concat(task.queue || [])) for (const x of s.things || []) {
     const k = thingKey(x) + '|' + x.at;
     if (!out[k] && (x.kind === 'doc' || x.kind === 'shown')) { const y = shelf().get(`${x.kind}|${x.ws}|${x.item}`); out[k] = { title: (y || x).title, state: y ? '' : 'gone', away: '', pinned: !!y && y.pin }; }
@@ -7070,7 +7116,7 @@ function thingsNow(task) {
 // more: comments on a page with it ({ comments, full: what the agent gets }).
 function replyTask(task, text, files, more) {
   files = files || [];
-  if (task.there) { if (task.archived) throw new Error(`${thereFrom(task)} doesn’t share this with you any more.`); return visits.say(task, text, files); }
+  if (task.there) { if (task.archived) throw new Error(`${thereFrom(task)} doesn’t share this with you any more.`); return visits.say(task, text, files, more && more.on); }
   const who = (more && more.who) || null;
   if (!who) userWrote(task);
   // In someone else's turn it only waits: what that turn waits for is nothing this message says no to.
@@ -7164,7 +7210,7 @@ function linkedDesign(task, to) {
 const phoneMay = (id) => { const t = conns.task(id); return t && !t.hidden && !t.archived && !t.improve && workspaces.list().some((w) => w.id === wsOfTask(t)) ? t : null; };
 const phoneMark = (id) => { const c = conns.get(id), l = c && look(c); return l ? { letter: l.letter, color: l.color, fg: l.fg } : null; };
 function phoneTask(id) {
-  { const t = phoneMay(id); if (t && t.there) return Object.assign({}, t, { cards: cardsOver(t), first: firstOf(t), live: null, left: null, leftOut: () => '', needsIn: null, key: null, pay: null, signin: null, runs: {}, runAsk: null, outOf: () => '', guide: null, name: taskName(t) }, thereView(t)); }
+  { const t = phoneMay(id); if (t && t.there) return Object.assign({}, t, { cards: cardsOver(t), first: firstOf(t), live: null, left: null, leftOut: () => '', needsIn: null, thingNow: thingsNow(t), key: null, pay: null, signin: null, runs: {}, runAsk: null, outOf: () => '', guide: null, name: taskName(t) }, thereView(t)); }
   const t = phoneMay(id), near = t && needsIn(t), w = (W) => ((t.status === 'needs' || atRest(t)) && W.get(id)) || null;
   return t && Object.assign({}, t, { name: taskName(t), first: firstOf(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, left: leftOf(id), leftOut: (x) => leftOut(id, x), ask: askShown(id), needsIn: near, cards: cardsOver(t, near), key: waitShown(keyWaits, t), pay: waitShown(payWaits, t),
     signin: w(signWaits) && { id: w(signWaits).id, mac: w(signWaits).card.mac || '', title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went, page: !!signPage(w(signWaits)), acts: signActs(w(signWaits)), chrome: w(signWaits).card.buttons.some((b) => b.id === 'chrome' && b.primary), at: phoneMark(w(signWaits).key.conn), going: !!w(signWaits).key.going }, signedIn: signedInAt.get(id) || 0, thingNow: thingsNow(t), runs: runsNow(t), runAsk: runAsk(id), outOf: (cmd) => runOut(id, cmd), guide: t.status === 'needs' && pylon ? ((g) => g && Object.assign({}, g, { at: phoneMark(g.conn) }))(pylon.guideOf(id)) : null, site: phoneSite(t) }, forThem(t));
@@ -7228,7 +7274,7 @@ async function phonePic(id, at, n, what, big) {
   if (what === 'answer' || what === 'about') { const x = phoneCard(id, at, n, what === 'about'); return (x && x.pic && THINGS.pic(x.pic, big)) || ''; }
   const t = phoneMay(id), s = t && phoneAt(t, at);
   if (!s) return '';
-  if (what === 'thing') { const x = (s.things || [])[n]; return (x && x.pic && THINGS.pic(x.pic)) || ''; }
+  if (what === 'thing') { const x = (s.things || [])[n]; return (x && x.pic && (t.there ? await theirsPic(t, x.pic) : THINGS.pic(x.pic))) || ''; }
   const x = phoneFile(t, s, n);
   return x && IMG_EXT.test(x.file) ? phoneCopy(x, (f) => attachThumb(f, big ? 2000 : 640, false)) : '';
 }
@@ -7238,6 +7284,7 @@ const VIEW = { csp: withCsp, partition: PARTITION, picture: (f) => attachThumb(f
 function phoneSeen(id, a) {
   const t = phoneMay(id), card = ['answer', 'about'].includes(a.what), s = t && !card && phoneAt(t, a.at), gone = () => { throw new Error('That isn’t there any more.'); };
   if (!s && !card) gone();
+  if (t && t.there && ['link', 'thing'].includes(a.what)) gone(); // (phoneThere)
   if (a.what === 'link') {
     if (!(s.kind === 'text' || s.kind === 'sent' || s.from) || !String(s.text || '').includes(`](design:${a.to})`)) gone(); // (an agent's words, not the user's)
     const { D, d, b } = linkedDesign(t, a.to);
@@ -7256,7 +7303,16 @@ function phoneSeen(id, a) {
   if (['arch', 'gone'].includes(THINGS.now(x).state)) throw new Error(THINGS.now(x).state === 'arch' ? `It’s in the archive. Bring it back on ${devices.name()}.` : 'That isn’t there any more.');
   return { kind: x.kind, store: THINGS.store(x.kind, x.ws), item: x.item, name: x.title };
 }
-const phoneView = (id, a) => PV.view(phoneSeen(id, a), a.part, a.want, VIEW);
+const phoneView = async (id, a) => { const t = phoneMay(id); return PV.view(t && t.there && ['link', 'thing'].includes(a.what) ? await phoneThere(t, a) : phoneSeen(id, a), a.part, a.want, VIEW); };
+// Something of someone else's agent, on the phone: the same copy, or the same line why not.
+async function phoneThere(t, a) {
+  const s = phoneAt(t, a.at), on = s && a.what === 'link' && s.kind === 'text' && String(s.text || '').includes(`](design:${a.to})`) ? theirsLink(t, a.to) : null, k = on ? on.k : s && a.what === 'thing' && (s.things || [])[a.n] ? s.things[a.n].item : '';
+  if (!k) throw new Error('That isn’t there any more.');
+  const { x, c } = await theirsCopy(t, k);
+  if (!c) throw new Error(THEIRS.line(x, x.from));
+  const store = THEIRS.store(c), b = on && on.board && !a.turned && c.kind === 'design' ? store.boardOf('', on.board) : null;
+  return { kind: c.kind, store, item: `${t.id}|${k}|${x.at}`, name: c.title, board: b ? b.id : '' };
+}
 // A file that opens on the phone itself: a piece of it at a time.
 function phoneBytes(id, a) {
   const x = phoneSeen(id, a);
@@ -9242,8 +9298,12 @@ function boardResponse(store, item, id) {
   return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': BOARD_CSP, 'cache-control': 'no-store' } });
 }
 function withCsp(html) {
-  const meta = `<meta http-equiv="Content-Security-Policy" content="${BOARD_CSP}">`;
-  return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (h) => h + meta) : meta + html;
+  // (First of all: a <head> looked for could be one in a comment, or have a script before it.)
+  // After the doctype, or the page is drawn as an old one: comments and white space may stand before it,
+  // but only what a browser takes as such (<!--> is a whole comment, and a hard space begins the body).
+  html = String(html).replace(/^\uFEFF/, '');
+  const type = (/^(?:[ \t\r\n\f]|<!--(?!-?>)(?:(?!--!?>)[^])*-->)*<!doctype[^>]*>/i.exec(html) || [''])[0];
+  return `${type}<meta http-equiv="Content-Security-Policy" content="${BOARD_CSP}">${html.slice(type.length)}`;
 }
 // A picture of an artboard (or each one), at its own width and as tall as its content.
 async function shotDesign(item, id, store) {
@@ -9405,13 +9465,15 @@ function undoChange(item, id, k) {
 // it goes as one message to the agent that made it, in its own conversation. The store: src/comments.js.
 const alive = (id) => { let t = id ? conns.task(id) : null; if (t && t.under) t = conns.task(t.under); return t && !t.archived ? t : null; };
 // The page a tab shows, as comments know it: its key, name, workspace and maker.
+function designPage(B, item, t) {
+  const m = B.designs.meta(item);
+  return { key: 'design:' + item, kind: 'design', item, B, t, title: m.title, m, maker: alive(m.task), locked: !!B.designs.lockOf(item) };
+}
 function commentPage(t) {
   const k = t && !t.wc.isDestroyed() ? kindOf(t) : '';
   if (k === 'design') {
     const item = param(t, 'd'), B = bundle(pageWs(t) || wsNow());
-    if (!B.designs.exists(item)) return null;
-    const m = B.designs.meta(item);
-    return { key: 'design:' + item, kind: 'design', item, B, t, title: m.title, m, maker: alive(m.task), locked: !!B.designs.lockOf(item) };
+    return B.designs.exists(item) ? designPage(B, item, t) : null;
   }
   if (k === 'dashboard') {
     const item = param(t, 'd'), B = bundle(pageWs(t) || wsNow());
@@ -9446,27 +9508,30 @@ const OWN_PAGES = {
   look: { what: 'look', title: 'Pylon’s look', where: 'on the Design page', how: 'pyl look show gives the tokens; then pyl look try "<a short name for the change>" <token> <value> … (with --dark for the dark values too, if they should change), so that the user can preview it on the Design page and apply it there. Change as few tokens as needed, and keep text readable.' },
   files: { what: 'files', title: 'Files', how: 'pyl files help has the commands. The element names a folder or a file on the page.' },
 };
+const firstIn = (B) => { const a = assistant(); return (a && wsOfTask(a) === B.id ? a : null) || wsAgents(B.id)[0] || null; };
+const agentNamed = (B, name) => (name && wsAgents(B.id).find((x) => taskName(x) === name)) || null;
+function notePage(B, rel, t) {
+  const title = path.basename(rel, '.md');
+  return { key: 'note:' + rel, kind: 'note', item: rel, B, t, title, what: 'note', where: 'in the note',
+    how: `pyl notes read ${shq(title)} gives it as Markdown; pyl notes edit ${shq(title)} (--section "<heading>" for one part) changes it. The element is a CSS path to the part on the page.`,
+    maker: agentNamed(B, B.notes.info(rel).by) || agentNamed(B, B.notes.info(rel).lastAgent) || firstIn(B) }; // typing by you keeps it the agent's
+}
+function sheetPage(B, f, t) {
+  const title = path.basename(f).replace(/\.[^.]+$/, ''), m = (B.sheets && B.sheets.meta && B.sheets.meta.books && B.sheets.meta.books[f]) || {};
+  return { key: 'sheet:' + f, kind: 'sheet', item: f, B, t, title, what: 'sheet', where: 'in the sheet',
+    how: `pyl sheet read ${shq(title)} shows it; pyl sheet help has the commands to change cells, formulas and sheets. The part is a cell (its address) or a range.`,
+    maker: agentNamed(B, m.by) || agentNamed(B, m.lastAgent) || firstIn(B) };
+}
 function ownPage(t, k) {
-  const B = bundle(pageWs(t) || wsNow());
-  const first = () => { const a = assistant(); return (a && wsOfTask(a) === B.id ? a : null) || wsAgents(B.id)[0] || null; };
-  const byName = (name) => (name && wsAgents(B.id).find((x) => taskName(x) === name)) || null;
+  const B = bundle(pageWs(t) || wsNow()), first = () => firstIn(B);
   if (k === 'note') {
     const rel = param(t, 'f');
     if (!rel) return null;
     try { B.notes.full(rel); } catch (e) { return null; }
-    const title = path.basename(rel, '.md');
-    return { key: 'note:' + rel, kind: 'note', item: rel, B, t, title, what: 'note', where: 'in the note',
-      how: `pyl notes read ${shq(title)} gives it as Markdown; pyl notes edit ${shq(title)} (--section "<heading>" for one part) changes it. The element is a CSS path to the part on the page.`,
-      maker: byName(B.notes.info(rel).by) || byName(B.notes.info(rel).lastAgent) || first() }; // typing by you keeps it the agent's
+    return notePage(B, rel, t);
   }
   const book = (k === 'file' && param(t, 'sheet')) || (k === 'sheets' && param(t, 'file'));
-  if (book) {
-    const f = book, title = path.basename(f).replace(/\.[^.]+$/, '');
-    const m = (B.sheets && B.sheets.meta && B.sheets.meta.books && B.sheets.meta.books[f]) || {};
-    return { key: 'sheet:' + f, kind: 'sheet', item: f, B, t, title, what: 'sheet', where: 'in the sheet',
-      how: `pyl sheet read ${shq(title)} shows it; pyl sheet help has the commands to change cells, formulas and sheets. The part is a cell (its address) or a range.`,
-      maker: byName(m.by) || byName(m.lastAgent) || first() };
-  }
+  if (book) return sheetPage(B, book, t);
   // A file in Files, or one a conversation made: its agent's, else the first agent's.
   if (k === 'file') {
     const rel = param(t, 'f'), id = rel ? '' : param(t, 'task'), name = rel || param(t, 'name');
@@ -9548,7 +9613,7 @@ function commentWhere(P, x) {
   return x.anchor.kind === 'board' ? on.replace(/^on /, 'The whole of ').replace('The whole of its page', 'Its whole page') : `${x.label || 'A part'}, ${on}`;
 }
 // The message as the agent gets it.
-function commentFull(P, items, pics, to) {
+function commentFull(P, items, pics, to, by) {
   const what = P.what || (P.kind === 'design' ? 'design' : P.kind === 'dash' ? 'dashboard' : 'app');
   const its = P.maker && P.maker.id === to.id && !P.how ? `the ${what} you made, “${P.title}”` : `the ${what} “${P.title}”`;
   const lines = items.map((x, i) => {
@@ -9561,7 +9626,7 @@ function commentFull(P, items, pics, to) {
     : P.kind === 'dash' ? `pyl dashboards read ${shq(P.title)} <tile> shows a tile: what it reads, its script and its last data. Change it with pyl dashboards tile ${shq(P.title)} "<its title>" --id <tile> … (pyl dashboards help). Real data only. The user keeps the changed tile, or not, on the dashboard.`
       : P.how ? P.how
       : `The app is ${P.item}, in ${P.dir}; pyl ${P.item} help has its commands. The element is a CSS selector on its page. Then pyl apps check ${P.item}, and look at it with pyl apps shot ${P.item}.`;
-  return `[The user commented on ${its}:]\n${lines}\n\n[Do ${items.length === 1 ? 'it' : 'all of them'}, touching only what ${items.length === 1 ? 'it asks' : 'they ask'}. ${how} End with a short answer saying what changed. If something has to be decided first, ask with pyl ask.]`;
+  return `[${by || 'The user'} commented on ${its}:]\n${lines}\n\n[Do ${items.length === 1 ? 'it' : 'all of them'}, touching only what ${items.length === 1 ? 'it asks' : 'they ask'}. ${how} End with a short answer saying what changed. If something has to be decided first, ask with pyl ask.]`;
 }
 // On an app's page beside an agent: the pins (comment.js, in the world its preload
 // has). Its button is in the bar over the page (the panel's); writing is in a view
@@ -9971,25 +10036,105 @@ async function saveTo(name, ext, write) {
 }
 const runFile = (cmd, args) => new Promise((res, rej) => execFile(cmd, args, { timeout: 60000 }, (e, out, err) => (e ? rej(new Error(String(err || e.message).trim())) : res(out))));
 // A sheet as a page to print: its cells as they show, bold and aligned as set, landscape when wide.
-async function sheetPdf(book, sh, out, title) {
-  const rows = SH.textRows(book, sh);
-  const wide = rows.reduce((m, r) => Math.max(m, r.length), 0) > 7;
-  const td = (r, c, s) => {
-    const st = book.styleAt(sh, r, c) || {}, v = book.value(sh, r, c);
-    const css = [st.b && 'font-weight:600', st.i && 'font-style:italic', st.color && `color:${st.color}`, st.fill && `background:${st.fill}`,
-      `text-align:${st.align || (typeof v === 'number' ? 'right' : 'left')}`].filter(Boolean).join(';');
-    return `<td style="${css}">${escHtml(s)}</td>`;
-  };
-  const html = `<!doctype html><meta charset="utf-8"><style>
-    body{font:9.5pt -apple-system,system-ui,sans-serif;color:#111;margin:0}h1{font-size:12pt;margin:0 0 8pt}
-    table{border-collapse:collapse}td{border:0.5pt solid #ccc;padding:2pt 5pt;white-space:nowrap;vertical-align:top}
-    </style><h1>${escHtml(title || sh.name)}</h1><table>${rows.map((row, r) => `<tr>${row.map((x, c) => td(r, c, x)).join('')}</tr>`).join('')}</table>`;
+async function pagePdf(html, out, wide) {
   const { BrowserWindow } = require('electron');
   const w = new BrowserWindow({ show: false, width: 1100, height: 800, webPreferences: { javascript: false, sandbox: true, partition: 'pyl-notes-render' } });
   try {
     await loadHtml(w, html);
     fs.writeFileSync(out, await w.webContents.printToPDF({ printBackground: true, landscape: wide, pageSize: 'A4', margins: { marginType: 'default' } }));
   } finally { w.destroy(); }
+}
+// A design out: one file (a PDF, or one artboard) to save, or a folder with a file for each.
+async function designOut(store, item, a) {
+  const as = DX.formatOf(a.as);
+  if (!as) return null;
+  const m = store.meta(item), b = a.board ? store.boardOf(item, String(a.board)) : null;
+  const n = b ? 1 : m.boards.length;
+  if (!n) return { error: `${m.title} has no artboards yet.` };
+  const name = safeName(b && m.boards.length > 1 ? `${m.title} · ${b.title}` : m.title, 'Design'), o = { as, board: b ? b.id : '', csp: withCsp };
+  if (as === 'pdf' || n === 1) return saveTo(name, DX.FORMATS[as].ext, (out) => DX.exportDesign(store, item, Object.assign(o, { out })));
+  const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), `${name} (${DX.FORMATS[as].label})`), buttonLabel: 'Export',
+    message: `A folder with each artboard as its own ${DX.FORMATS[as].label} file`, properties: ['createDirectory'] });
+  if (r.canceled || !r.filePath) return null;
+  const files = await DX.exportDesign(store, item, Object.assign(o, { out: r.filePath }));
+  shell.showItemInFolder(files[0] || r.filePath);
+  return { saved: r.filePath, files };
+}
+function sheetOut(book, title, sheet, as) {
+  if (!['xlsx', 'csv', 'tsv', 'pdf'].includes(as)) throw new Error('Export as Excel, CSV, TSV or PDF.');
+  const sh = book.sheets.find((x) => x.name === sheet) || book.sheets[0], base = safeName(title, 'Sheet');
+  const name = as === 'xlsx' || book.sheets.length < 2 ? base : `${base} - ${safeName(sh.name, 'Sheet')}`;
+  return saveTo(name, as, (out) => (as === 'pdf' ? pagePdf(SH.toHtml(book, sh, book.sheets.length < 2 ? base : `${base} · ${sh.name}`), out, book.extent(sh).c2 > 6) : SH.exportBook(book, out, as, sh.name)));
+}
+// Someone else's: read in a process of its own.
+async function theirSheetOut(c, sheet, as) {
+  if (!['xlsx', 'csv', 'tsv', 'pdf'].includes(as)) throw new Error('Export as Excel, CSV, TSV or PDF.');
+  const base = safeName(c.title, 'Sheet');
+  if (as === 'xlsx' && c.ext === '.xlsx') return saveTo(base, as, (out) => fs.writeFileSync(out, c.file)); // (as it came)
+  const r = await THEIRS.sheet(c, { op: as, sheet, title: base });
+  return saveTo(as === 'xlsx' || !r.many ? base : `${base} - ${safeName(r.sheet, 'Sheet')}`, as, (out) => (as === 'pdf' ? pagePdf(r.data, out, r.wide) : fs.writeFileSync(out, r.data)));
+}
+function noteOut(title, rel, as, store) {
+  if (!['pdf', 'docx', 'md', 'html'].includes(as)) throw new Error('Export as PDF, Word, Markdown or a web page.');
+  return saveTo(safeName(title, 'Note'), as, (out) => exportNote(rel, as, out, store));
+}
+
+/* ---------- Something of someone else's agent, looked at here (src/theirs.js, ui/pages/theirs.js) ---------- */
+// → { x: what's said of it (src/visit.js, look), c: its copy, or null when there's a line instead }
+async function theirsCopy(task, k) {
+  if (!THEIRS.isKey(k)) throw new Error('That isn’t there any more.');
+  const x = await visits.look(task, k);
+  return { x, c: x.state ? null : Object.assign(THEIRS.open(fs.readFileSync(visits.copyAt(conns.task(task.id), k))), { at: x.at }) };
+}
+async function theirsPic(task, id) { const f = await visits.pic(task, id); return f ? 'data:image/jpeg;base64,' + fs.readFileSync(f).toString('base64') : ''; }
+// A link to a design in its agent's words: which of its things that is, on its own Mac.
+function theirsLink(task, to) {
+  const { name, board } = THEIRS.linkTo(to), n = name.trim().toLowerCase(), l = (task.there.things || []).filter((x) => x.kind === 'design');
+  const x = l.find((y) => y.as === n) || l.find((y) => y.name.toLowerCase() === n);
+  if (!x) throw new Error(THEIRS.line({ state: task.archived ? 'over' : visits.older(task.there.v) ? 'older' : 'not', name: name.trim() }, thereFrom(task)));
+  return { k: x.k, board };
+}
+const theirsDrafts = new Map(); // conversation and thing → its comments not sent yet: { next, list }
+// Its page's commands. The page says which it is by its address.
+async function theirsCommand(t, a) {
+  const task = conns.task(param(t, 't')), k = param(t, 'k'), op = String(a.op || 'get');
+  if (!task || !task.there || kindOf(t) !== 'theirs') throw new Error('That isn’t there any more.');
+  const key = task.id + k, D = theirsDrafts.get(key) || { next: 1, list: [] }, name = (visits.thing(task, k) || {}).name || '';
+  if (op === 'get') {
+    const { x, c } = await theirsCopy(task, k), r = Object.assign({ line: x.state ? THEIRS.line(x, x.from) : '' }, x);
+    if (!c) return r;
+    r.name = c.title;
+    if (c.kind === 'design') r.boards = c.boards.map(({ html, ...b }) => b);
+    else if (c.kind === 'note') r.html = PV.reading(c.text);
+    else if (c.kind === 'sheet') r.table = await THEIRS.store(c).table(Math.max(0, a.tab | 0), a.want | 0);
+    else { r.tiles = c.tiles; r.range = c.range; }
+    return r;
+  }
+  if (op === 'export') {
+    const { x, c } = await theirsCopy(task, k), as = String(a.as || '');
+    if (!c) throw new Error(THEIRS.line(x, x.from));
+    if (c.kind === 'design') return designOut(THEIRS.store(c), '', { as, board: a.board });
+    if (c.kind === 'note') return noteOut(c.title, '', as, THEIRS.store(c));
+    if (c.kind === 'sheet') return theirSheetOut(c, a.sheet, as);
+    return null;
+  }
+  if (op === 'comments') return { drafts: D.list, pins: [], to: { id: task.id, name: taskName(task) }, agents: [], only: true, next: D.next, locked: !!task.archived };
+  if (op === 'draft') {
+    const text = String(a.text || '').slice(0, 4000).trim(), i = D.list.findIndex((x) => x.id === a.id);
+    if (!text) { if (i >= 0) D.list.splice(i, 1); if (!D.list.length) theirsDrafts.delete(key); return null; }
+    if (i < 0 && D.list.length >= 20) throw new Error('20 comments go in one message. Send these first.');
+    const d = Object.assign(i < 0 ? { id: crypto.randomBytes(6).toString('hex'), n: D.next++ } : D.list[i], { text, board: a.board || '', boardTitle: a.boardTitle || '', anchor: a.anchor || null, label: a.label || '' });
+    if (i < 0) D.list.push(d);
+    theirsDrafts.set(key, D);
+    return { id: d.id, n: d.n };
+  }
+  if (op === 'send') {
+    if (!D.list.length) return null;
+    replyTask(task, '', [], { on: { k, name, items: D.list } });
+    theirsDrafts.delete(key);
+    return { said: '' };
+  }
+  return null;
 }
 const escHtml = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Your calendars as an .ics file (iCalendar), for Apple Calendar, Google Calendar or Outlook. The
@@ -11051,13 +11196,14 @@ async function pageCommand(t, cmd, arg) {
       return { ...(sound ? { sound } : {}), pic: d ? d.src : '', sub: d ? `${d.w} × ${d.h}` : size >= 1048576 ? (size / 1048576).toFixed(1) + ' MB' : size >= 1024 ? Math.round(size / 1024) + ' KB' : size + ' B' };
     }
     case 'attach-hear': { const f = inAtt(a), own = f && !staged(f) && IS_SOUND.test(f) && attachedOf(f); return own ? rawUrl(own.id, own.name, f) : ''; }
-    case 'thing-pic': return a && typeof a === 'object' ? THINGS.pic(a.id, true) : THINGS.pic(a);
+    case 'thing-pic': if (a && a.there) { const x = conns.task(String(a.there)); return x && x.there ? theirsPic(x, String(a.id)) : ''; } return a && typeof a === 'object' ? THINGS.pic(a.id, true) : THINGS.pic(a);
     // A card of a design, a note or a sheet, clicked: the real one, beside the conversation it's in.
     case 'thing-open': {
       // (q: what a card is about, whoever's; beside: the conversation it's shown in, none on Needs you.)
       const task = conns.task(String((a.q ? a.beside : a.id) || ''));
-      const x = a.q ? ((asks.one(String(a.id), a.q) || {}).things || []).find((y) => thingKey(y) === a.key) : task && (task.steps || []).concat(task.queue || []).flatMap((s) => s.things || []).find((y) => thingKey(y) === a.key);
+      const x = a.q ? ((asks.one(String(a.id), a.q) || {}).things || []).find((y) => thingKey(y) === a.key) : task && (task.steps || []).concat(task.queue || [], (task.there || {}).queue || []).flatMap((s) => s.things || []).find((y) => thingKey(y) === a.key);
       if (!x) throw new Error('That isn’t there any more.');
+      if (task && task.there && !a.q) return theirsOpen(task, x.item);
       if (x.kind === 'doc' || x.kind === 'shown') return shelfOpen(a.key);
       if (a.restore) THINGS.restore(x);
       if (['arch', 'gone'].includes(THINGS.now(x).state)) throw new Error('That isn’t there any more.');
@@ -11169,11 +11315,7 @@ async function pageCommand(t, cmd, arg) {
       if (!p) throw new Error('That spreadsheet isn’t there any more.');
       if (!['xlsx', 'csv', 'tsv', 'pdf'].includes(as)) throw new Error('Export as Excel, CSV, TSV or PDF.');
       await sheets.flush(p);
-      const book = await sheets.get(p);
-      const sh = book.sheets.find((x) => x.name === a.sheet) || book.sheets[0];
-      const base = safeName(path.basename(p, path.extname(p)), 'Sheet');
-      const name = as === 'xlsx' || book.sheets.length < 2 ? base : `${base} - ${safeName(sh.name, 'Sheet')}`;
-      return saveTo(name, as, (out) => (as === 'pdf' ? sheetPdf(book, sh, out, book.sheets.length < 2 ? base : `${base} · ${sh.name}`) : SH.exportBook(book, out, as, sh.name)));
+      return sheetOut(await sheets.get(p), path.basename(p, path.extname(p)), a.sheet, as);
     }
     case 'cal-export': {
       const c = a && a.cal ? calendar.cal(String(a.cal)) : null;
@@ -11273,6 +11415,7 @@ async function pageCommand(t, cmd, arg) {
     case 'design-change-undo': undoChange(String(a.item), String(a.id), Number(a.msg)); return true;
     // Comments: from the page they're on; a message's own from its conversation.
     case 'comments': return commentCommand(t, a);
+    case 'theirs': return theirsCommand(t, a || {});
     case 'comment-undo': return commentUndo(String(a.id), !!a.force);
     case 'comment-show': { const x = conns.task(String(a.task)); return x ? commentShow(x, String(a.id)) : null; }
     case 'comment-point': { const f = commentOf(a.id); if (f) sendComments(f.B, f.b.key, { point: a.on ? String(a.id) : '' }); if (f && f.b.ask && f.b.key.startsWith('app:')) sendAsks(f.B.id, f.b.key.slice(4), a.on ? f.b.id : ''); return true; }
@@ -11283,6 +11426,7 @@ async function pageCommand(t, cmd, arg) {
     case 'design-link': {
       const x = conns.task(String((a && a.task) || ''));
       if (!x) return false;
+      if (x.there) { const l = theirsLink(x, a.to), r = await theirsOpen(x, l.k, l.board); if (r.tab) beside(tabs.get(r.tab), x.id); return true; }
       const { ws, d, b, board } = linkedDesign(x, a.to);
       openDesign(d.item, { task: x.id, ws, go: b ? b.id : '' });
       if (board && !b) throw new Error('That artboard isn’t in the design any more.');
@@ -11332,19 +11476,8 @@ async function pageCommand(t, cmd, arg) {
     // A design out as pictures, a PDF, SVG or HTML. One file (a PDF, or one artboard) to save; several
     // artboards as pictures, SVG or HTML go in a folder, a file each.
     case 'design-export': {
-      const item = String(a.item || ''), as = DX.formatOf(a.as);
-      if (!as || !designs.exists(item)) return null;
-      const m = designs.meta(item), b = a.board ? designs.boardOf(item, String(a.board)) : null;
-      const n = b ? 1 : m.boards.length;
-      if (!n) return { error: `${m.title} has no artboards yet.` };
-      const name = safeName(b && m.boards.length > 1 ? `${m.title} · ${b.title}` : m.title, 'Design'), o = { as, board: b ? b.id : '', csp: withCsp };
-      if (as === 'pdf' || n === 1) return saveTo(name, DX.FORMATS[as].ext, (out) => DX.exportDesign(designs, item, Object.assign(o, { out })));
-      const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), `${name} (${DX.FORMATS[as].label})`), buttonLabel: 'Export',
-        message: `A folder with each artboard as its own ${DX.FORMATS[as].label} file`, properties: ['createDirectory'] });
-      if (r.canceled || !r.filePath) return null;
-      const files = await DX.exportDesign(designs, item, Object.assign(o, { out: r.filePath }));
-      shell.showItemInFolder(files[0] || r.filePath);
-      return { saved: r.filePath, files };
+      const item = String(a.item || '');
+      return designs.exists(item) ? designOut(designs, item, a) : null;
     }
     // Calendar's page.
     case 'cal-state': return calState(a || {});
@@ -11386,9 +11519,7 @@ async function pageCommand(t, cmd, arg) {
       const rel = String(a.rel), as = String(a.as);
       if (as === 'copy') { clipboard.writeText(notes.read(rel)); return { copied: true }; }
       const n = notes.get(rel);
-      const ext = ['pdf', 'docx', 'md', 'html'].includes(as) ? as : '';
-      if (!ext) throw new Error('Export as PDF, Word, Markdown or a web page.');
-      return saveTo(safeName(n.title, 'Note'), ext, (out) => exportNote(rel, as, out));
+      return noteOut(n.title, rel, as);
     }
     // Opened beside the task (a tab in its right panel), exported, or shown in Finder.
     case 'task-file': {
@@ -12405,6 +12536,12 @@ function internal(req) {
     // A design's artboard: same origin as the design's page (which reads it to place notes), with
     // no scripts and nothing from the network.
     if (u.hostname === 'design' && u.pathname === '/board' && designs) return boardResponse(u.searchParams.get('ws') && workspaces.get(u.searchParams.get('ws')) ? bundle(u.searchParams.get('ws')).designs : designs, u.searchParams.get('d') || '', u.searchParams.get('b') || '');
+    // The same, of a design on someone else's Mac: from its copy here.
+    if (u.hostname === 'theirs' && u.pathname === '/board') {
+      const x = conns.task(u.searchParams.get('t') || ''), k = u.searchParams.get('k') || '';
+      try { if (x && x.there && !x.archived && THEIRS.isKey(k)) return new Response(THEIRS.store(THEIRS.open(fs.readFileSync(visits.copyAt(x, k)))).shown('', u.searchParams.get('b') || ''), { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': BOARD_CSP, 'cache-control': 'no-store' } }); } catch (e) { /* gone */ }
+      return new Response('Not found', { status: 404 });
+    }
     const name = u.pathname === '/' || u.pathname === '' ? u.hostname + '.html' : u.pathname.slice(1);
     if (name === 'system.css') return new Response(designCss(), { headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'no-store' } });
     const ic = /^app-([a-z]+)\.svg$/.exec(name); // an app's small icon, in its page's bar
@@ -12423,7 +12560,7 @@ function saveSession() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     const list = tabs.all().map((t) => ({ url: linkBare(t.wc.getURL()), conn: t.agentTab ? t.conn || '' : '', src: t.src || '' }))
-      .filter((x) => x.url && !x.url.startsWith('data:') && x.url !== 'about:blank' && !/^browser:\/\/(task|file|hooks|access)\//.test(x.url) && !/^browser:\/\/memo\/\?agent=|^browser:\/\/files\/.*[?&]of=/.test(x.url));
+      .filter((x) => x.url && !x.url.startsWith('data:') && x.url !== 'about:blank' && !/^browser:\/\/(task|file|hooks|access|theirs)\//.test(x.url) && !/^browser:\/\/memo\/\?agent=|^browser:\/\/files\/.*[?&]of=/.test(x.url));
     const active = Math.max(0, list.findIndex((x) => tabs.active && x.url === linkBare(tabs.active.wc.getURL())));
     writeJson('session.json', { v: 2, tabs: list, active });
   }, 500);

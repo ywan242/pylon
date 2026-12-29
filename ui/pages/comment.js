@@ -46,7 +46,7 @@ function scrollUnder(el, dx, dy) {
   return false;
 }
 function pylonComments(o) {
-  const S = { mode: false, drafts: [], pins: [], to: null, agents: [], next: 1, cur: null, menu: false, point: '', sending: false, err: '', seen: new Map() };
+  const S = { mode: false, drafts: [], pins: [], to: null, agents: [], next: 1, cur: null, menu: false, point: '', sending: false, only: false, err: '', seen: new Map() };
   const esc = (t) => String(t === undefined || t === null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const CHEV = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5"/></svg>';
   const UP = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3.5M4 7.5l4-4 4 4"/></svg>';
@@ -80,7 +80,7 @@ function pylonComments(o) {
     .box textarea::placeholder { color: var(--text-faint); }
     .ft { display: flex; align-items: center; gap: 6px; padding: 4px 8px 8px; }
     .to { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px; border-radius: 6px; font-size: 12px; color: var(--text-dim); min-width: 0; }
-    .to:hover { background: var(--hover); } .to.open { background: var(--pressed); } .to b { font-weight: var(--w-label, 450); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .to svg { color: var(--text-faint); flex: none; }
+    .to:enabled:hover { background: var(--hover); } .to.open { background: var(--pressed); } .to b { font-weight: var(--w-label, 450); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .to svg { color: var(--text-faint); flex: none; }
     .mark { width: 18px; height: 18px; flex: none; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--line-strong); background: var(--bg); color: var(--text-dim); display: grid; place-items: center; font: 600 10px/1 var(--font, system-ui); }
     .send { margin-left: auto; flex: none; height: 28px; min-width: 28px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; background: var(--solid); color: var(--on-solid); font: var(--w-label, 450) 12px/1 var(--font, system-ui); }
     .send.n { padding: 0 8px 0 11px; } .send:disabled { opacity: .3; }
@@ -228,9 +228,10 @@ function pylonComments(o) {
       requestAnimationFrame(() => { grow(ta); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); });
     }
     const n = (d.ask ? [d] : all()).filter((x) => x.text.trim()).length;
-    const to = `<span>To</span>${S.to ? `<span class="mark">${esc(S.to.name.slice(0, 1).toUpperCase())}</span>` : ''}<b>${esc(S.to ? S.to.name : 'Choose an agent')}</b>${CHEV}`;
+    const to = `<span>To</span>${S.to ? `<span class="mark">${esc(S.to.name.slice(0, 1).toUpperCase())}</span>` : ''}<b>${esc(S.to ? S.to.name : 'Choose an agent')}</b>${S.only ? '' : CHEV}`;
     const tb = box.querySelector('#to'), sb = box.querySelector('#send'), eb = box.querySelector('.err');
     if (tb._h !== to) tb.innerHTML = tb._h = to;
+    tb.disabled = S.only;
     tb.classList.toggle('open', S.menu);
     tb.setAttribute('aria-expanded', String(S.menu));
     const face = n > 1 ? `Send ${n}${UP}` : UP;
@@ -320,7 +321,7 @@ function pylonComments(o) {
     if (mine !== asked || !v) return;
     const d = S.cur;
     S.drafts = v.drafts.map((x) => (d && d.id === x.id ? d : Object.assign(x, { saved: x.text })));
-    S.pins = v.pins; S.to = v.to; S.agents = v.agents; S.next = v.next; S.locked = !!v.locked;
+    S.pins = v.pins; S.to = v.to; S.agents = v.agents; S.next = v.next; S.locked = !!v.locked; S.only = !!v.only; // (only: it goes to that one, nothing to choose)
     if (S.locked && S.mode) setMode(false);
     boxes(); draw();
   }
