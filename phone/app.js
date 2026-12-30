@@ -16,7 +16,7 @@ const { doWord, cardEnd, didRow, FAM_ICON, attOne, attRow, attFits, msgBox, famM
 const APPS = require('../src/app-icons.js');
 const { safely } = require('../src/typed-secret.js');
 const { runHtml, runMover, runCopied, runPicked } = require('../ui/pages/runcard.js');
-const { spring, beat, less, still, EVEN, cardPart, fadeWords } = require('../ui/pages/words.js');
+const { spring, beat, less, still, evenPace, cardPart, fadeWords } = require('../ui/pages/words.js');
 const { noHash } = require('../ui/pages/turns.js');
 const { talker } = require('./voice.js');
 const { writer } = require('./saying.js');
@@ -653,7 +653,7 @@ const group = (x) => { const d = document.createElement('div'); d.className = 'l
 // Its words as they're written (phone/saying.js).
 const writing = writer({ $, S, folds: () => folds, sent: () => sentMoves, box: (px) => boxHigh(px), html: (text) => md(loose(text)), now, rested: () => folds.soon(), drawn: (k) => { folds.soon(); const g = $(`#items > [data-k="${CSS.escape(k)}"]`), x = S.talk && S.talk.items.find((y) => y.k === k); if (!g || !x) return; const d = document.createElement('div'); d.innerHTML = itemHtml(x); const is = g.cloneNode(true); for (const y of is.children) { y.removeAttribute('style'); y.classList.remove('past'); } if (is.innerHTML !== d.innerHTML) { g.replaceChildren(...d.childNodes); folds.gray(); drawRuns(); fillPics(); fillSounds(); } } });
 // A message under words that are still coming in stays where it is.
-const sentMoves = sentMover({ holder: () => $('.cv'), rows: () => app.querySelectorAll('#items > :nth-last-child(-n+6) > :is(.you, .yf), #tail > :is(.you, .yf, .meta)'), now: () => writing.onNow(), even: () => writing.even(), ...EVEN, still });
+const sentMoves = sentMover({ holder: () => $('.cv'), rows: () => app.querySelectorAll('#items > :nth-last-child(-n+6) > :is(.you, .yf), #tail > :is(.you, .yf, .meta)'), now: () => writing.onNow(), even: () => writing.even(), pace: evenPace, still });
 // The box gets smaller from the top, and what stands on it comes down with it: the room it takes is already the smaller one.
 function boxHigh(px) {
   const b = $('.dock > .box'), n = px ? px.toFixed(2) : '';

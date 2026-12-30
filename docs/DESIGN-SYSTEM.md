@@ -496,7 +496,7 @@ Drawn in the design "Nimble and light"; every animation should feel nimble and l
 
 1. What appears fades in where it stands: `--d-fade`.
 2. What changes place moves: 720px a second, never longer than `--d-move` (what has further to go goes faster).
-   A conversation comes up at that speed in 167ms at most; what the user moves in it (a card, a line opened) is on a spring that rests after 360ms.
+   So does a conversation; what the user moves in it (a card, a line opened) is on a spring that rests after 360ms.
 3. Everything at an even speed (`--ease`): no slow end, no bounce, no scale.
 4. What the person closes is gone at once. What goes by itself (a toast) fades: `--d-fade`.
 5. One thing, one movement: all of it begins together, no delays, no word after word.
@@ -521,8 +521,8 @@ where it ends up; a transform brings it there.
 
 - **Following at the end** (`glider` in `words.js`, one for the Mac and the phone): what the agent adds, and a message sent, bring the
   conversation up at one even speed, 720px a second, and it simply stops: no slow end, no surge. By time, so it's 12px a frame at 60 a
-  second and 6 at 120, on whole pixels. What comes in meanwhile goes on at that speed. It's never more than 120px (167ms) behind: something
-  taller starts closer, it doesn't go faster. Never down. What the user does with a card or a line, and a turn that folds, is on the spring
+  second and 6 at 120, on whole pixels. What has further to go goes faster, just as evenly, to be there in 160ms (higher than the view: its last view's height);
+  what comes in meanwhile may make it faster, never slower, until it rests. It never starts with a jump. Never down. What the user does with a card or a line, and a turn that folds, is on the spring
   (critically damped, 18 a second); both can go on at once. While a turn goes on the conversation stays a layer of its own.
   Scrolled up, nothing in view moves; a hand on the wheel ends a move. On the phone a finger that moves it up ends the following at once; within 8px of the end, let go,
   it follows again.
