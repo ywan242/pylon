@@ -132,8 +132,8 @@ h2.g.first { padding-top: 4px; }
 .rowroom { flex: none; height: 44px; } #app:not(.kb) .scroll:has(+ .dock > .mc) .rowroom { display: none; }
 .rowm { position: absolute; left: 0; bottom: 0; height: 44px; padding: 0; border-radius: 12px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-strong), 0 1px 3px rgba(0,0,0,.06); color: var(--text); font: 15px/44px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: left; overflow: hidden; contain: layout paint; pointer-events: none; }
 .rowm:disabled { opacity: 1; } .rowm.down, .rowm.down .rar { background: linear-gradient(var(--pressed), var(--pressed)), var(--bg); }
-.rmk { position: absolute; left: 9px; top: 13px; }
-.rgem { display: block; position: relative; width: 18px; height: 18px; overflow: hidden; } .rgem i { position: absolute; left: 0; top: 0; width: 3700%; height: 100%; background-size: 100% 100%; animation: rowgem 1.8s steps(36) infinite; } /* 37 drawings, the first at rest */
+.rmk { position: absolute; left: 11px; top: 15px; }
+.rgem { display: block; position: relative; width: 14px; height: 14px; overflow: hidden; } .rgem i { position: absolute; left: 0; top: 0; width: 3700%; height: 100%; background-size: 100% 100%; animation: rowgem 1.8s steps(36) infinite; } /* 37 drawings, the first at rest */
 .rowm.over .rgem i { animation: none; } /* its turn is over: it only waits */
 .rly { position: absolute; left: 32px; top: 0; } .rw { display: inline-block; } .rti { position: absolute; left: 100%; top: 0; margin-left: 10px; color: var(--text-faint); }
 .rol { position: absolute; left: 0; top: 0; } .rol > * { position: absolute; left: 0; top: 0; margin: 0; } .rme { position: absolute; visibility: hidden; }

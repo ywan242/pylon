@@ -563,7 +563,7 @@ button.nhr:hover { background: var(--hover); } button.nhr:active { background: v
 .rowm:not(:disabled):hover { --row: color-mix(in srgb, var(--text) 5%, var(--bg)); color: var(--text); } /* --hover, but solid: words pass under the arrow */
 .rowm:focus-visible { outline-offset: -2px; }
 .rmk { position: absolute; left: 6px; top: 5px; width: 18px; height: 18px; display: grid; place-items: center; }
-.rgem { position: relative; width: 14px; height: 14px; overflow: hidden; } .rgem i { position: absolute; left: 0; top: 0; width: 3700%; height: 100%; background-size: 100% 100%; animation: rowgem 1.8s steps(36) infinite; } /* 37 drawings, the first at rest */
+.rgem { position: relative; width: 11px; height: 11px; overflow: hidden; } .rgem i { position: absolute; left: 0; top: 0; width: 3700%; height: 100%; background-size: 100% 100%; animation: rowgem 1.8s steps(36) infinite; } /* 37 drawings, the first at rest */
 .rowm.over .rgem i { animation: none; } @media (prefers-reduced-motion: reduce) { .rgem i { animation: none; } }
 .rmk.in::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 6px; height: 6px; border-radius: 50%; background: #3D8FDF; box-shadow: 0 0 0 1.5px var(--row); } /* (on a website's icon or a face: the crystal's blue) */
 .rly { position: absolute; left: 30px; top: 0; } .rw { display: inline-block; } .rti { position: absolute; left: 100%; top: 0; margin-left: var(--s-2); color: var(--text-faint); }
