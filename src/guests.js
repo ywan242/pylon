@@ -41,10 +41,10 @@ function stepOf(s, bare) {
 // The same step is the same words: written once, however often its conversation changes.
 const written = [new WeakMap(), new WeakMap()];
 function wordsOf(s, bare) { const m = written[bare ? 1 : 0]; let w = m.get(s); if (!w) { w = JSON.stringify(stepOf(s, bare)); m.set(s, w); } return w; }
-// How the conversation t of an agent stands, for guest id. o: { q: the question that waits for them, waits: who it waits for else }
+// How the conversation t of an agent stands, for guest id. o: { q: the question that waits for them, waits: who it waits for else, ai: why its AI can't go on (their-ai.js) }
 function headOf(a, t, id, o) {
   const turn = t.turnOf || null;
-  return { agent: a.id, name: a.name, about: a.about || '', starts: a.starts || [], under: a.under || '', status: (t.steps || []).length || t.prompt ? t.status : 'new', waits: o.waits || '', mine: !!turn && turn.id === id, nostop: !turn || turn.id !== id || (t.alsoOf || []).some((x) => x !== id), turn: turn && whoOf(turn),
+  return { agent: a.id, name: a.name, about: a.about || '', starts: a.starts || [], under: a.under || '', status: (t.steps || []).length || t.prompt ? t.status : 'new', waits: o.waits || '', ...(o.ai ? { ai: o.ai } : {}), mine: !!turn && turn.id === id, nostop: !turn || turn.id !== id || (t.alsoOf || []).some((x) => x !== id), turn: turn && whoOf(turn),
     prompt: t.prompt, ...(t.from ? { from: fromOf(t.from) } : {}), attached: (t.attached || []).map(base), created: t.created, updated: t.updated, turnAt: t.turnAt || 0, ms: t.ms || 0, error: t.error || '', answer: t.answer || '',
     queue: (t.queue || []).filter((m) => !m.ran).map((m) => ({ id: m.id, text: m.safe || m.text, files: (m.files || []).map(base), ...(m.who ? { who: whoOf(m.who) } : {}), ...(m.from ? { from: fromOf(m.from) } : {}), ...(m.things ? { things: cardsOut(m.things) } : {}), ...(m.comments ? { comments: commentsOut(m.comments) } : {}) })),
     ask: o.q ? { id: o.q.id, type: 'question', ask: o.q.ask, options: (o.q.options || []).map((x) => ({ label: x.label, desc: x.desc || '' })), multi: !!o.q.multi } : null };
@@ -54,7 +54,7 @@ function headOf(a, t, id, o) {
 // o: { file, safe, relay(), outside, me() (the owner's name), changed(project), project(id) → { id, name } or null,
 //   guest(d): they have an agent there now, kept(d): or will again (it's archived), names(id, agents) → their names, each with its team, or [],
 //   join(id, { id, name }, agents) → their name here, left(id, guest),
-//   steps(agent id) → its conversation's, agents(link) → theirs, may(link, agent, off) → that agent, or throws (off: one off the list too); talk(link, agent) → { t, q, waits },
+//   steps(agent id) → its conversation's, agents(link) → theirs, may(link, agent, off) → that agent, or throws (off: one off the list too); talk(link, agent) → { t, q, waits, ai },
 //   things(agent) → what's part of its conversation, look(agent, a) → one of those, in pieces (src/theirs.js),
 //   say(link, agent, text, files, on: { k, items } or null, the thing its comments are on), answer(link, agent, a), stop(link, agent), now(link, agent, qid), save(name, type, data) → a path, shown(link, agent, name, from) }
 class Guests extends EventEmitter {
@@ -170,7 +170,7 @@ class Guests extends EventEmitter {
       for (const id of g.sent.keys()) if (!ids.includes(id)) { g.sent.delete(id); g.things.delete(id); }
       if (g.ids !== s) { g.ids = s; l.event('agents', { ids }); for (const x of g.sent.values()) x.steps = null; } // (which jobs they may see goes by it)
       for (const a of agents) {
-        const { t, q, waits } = this.o.talk(d, a), h = JSON.stringify(headOf(a, t, d.id, { q, waits })), steps = t.steps || [];
+        const { t, q, waits, ai } = this.o.talk(d, a), h = JSON.stringify(headOf(a, t, d.id, { q, waits, ai })), steps = t.steps || [];
         // Where it begins stays while it grows, or every new step would be all of them anew.
         let was = g.sent.get(a.id);
         if (was && was.h === h && was.steps === steps) { this.things(g, a, t); continue; }

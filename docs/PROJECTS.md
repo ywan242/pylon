@@ -181,7 +181,9 @@ doesn't want to share what was said makes a new agent and shares that. In the pi
 - `task.turnOf`: whose message the turn going on began with. A message waits for the end of someone else's turn, and never goes
   into it (`oneAtATime`, `inTurn`). Stop is for whoever's turn it is, and always for the user. A turn that
   only waits for a background command may go on for another (`alsoOf`: whose commands still run in it): then only the user may stop it.
-- `who` on a question (`pyl ask`): it goes to the one whose turn it is. Others read "Waiting for Ben" (`waitsFor`). What only the
+- `who` on a question (`pyl ask`): it goes to the one whose turn it is. Others read "Waiting for Ben" (`waitsFor`), only while Ben has something to answer. When
+  the owner's AI can't go on (its limit, signed out…), a guest reads why: the kind, the AI's name and until when come over, the
+  words are made there (src/their-ai.js). What only the
   user can give (a sign-in, a key, a payment, an approval) is always the user's card.
 - A change to the project's Code is named "Design for Ben".
 
