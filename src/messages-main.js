@@ -223,7 +223,11 @@ function takeInbox(id, idle, before) {
     q.push(m); words.push((from ? '[The message goes on:]\n' : '') + text.slice(from, to) + (to < text.length ? GOES_ON : ''));
     has[m.id] = { n: handings + 1, at: Date.now(), told: !!idle, got: false, before: !!before, from, to };
   }
-  const say = idle ? '' : shortNote(id) + sysAgain(id, handings + 1, room - 200);
+  const short = idle ? '' : shortNote(id);
+  // (Shortened in the middle of a turn: the jobs' names are gone too. No room: with its next turn.)
+  let jobs = short ? projJobs.tell(conns.task(id), true) : '';
+  if (jobs.length > room - 400) jobs = ''; else if (jobs) projJobs.heard(id);
+  const say = idle ? '' : short + jobs + sysAgain(id, handings + 1, room - 200 - jobs.length);
   if (!q.length && !say) return '';
   handings++;
   if (!q.length) return say;

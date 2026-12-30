@@ -1,16 +1,18 @@
 'use strict';
-const { ProjectJobs, tidy } = require('./project-jobs');
+const { ProjectJobs, tidy, LONG } = require('./project-jobs');
+const SHARE = require('./shared');
 const { readJson, writeJson } = require('./ground');
 // Handed in (main.js, give):
 //   asks-main: cardsWait
 //   ground: sendPages taskName wsFor isQuitting
 //   main: conns devices
-//   projects-main: projects projectOf workOf
+//   projects-main: projects projectOf workOf onProject
 //   run-main: isBusy atRest
-let cardsWait, sendPages, taskName, wsFor, isQuitting, conns, devices, projects, projectOf, workOf, isBusy, atRest;
+let cardsWait, sendPages, taskName, wsFor, isQuitting, conns, devices, projects, projectOf, workOf, isBusy, atRest, onProject;
 function take(o) {
   ({ cardsWait = cardsWait, sendPages = sendPages, taskName = taskName, wsFor = wsFor, isQuitting = isQuitting, conns = conns,
-    devices = devices, projects = projects, projectOf = projectOf, workOf = workOf, isBusy = isBusy, atRest = atRest } = o);
+    devices = devices, projects = projects, projectOf = projectOf, workOf = workOf, isBusy = isBusy, atRest = atRest,
+    onProject = onProject } = o);
 }
 
 /* ---------- A project's jobs (src/project-jobs.js) ---------- */
@@ -30,6 +32,7 @@ function makeJobs() {
     later: () => setImmediate(() => { if (!isQuitting()) look(); }),
 mark: (ids, f) => { for (const t of ids.map((x) => conns.task(x)).filter(Boolean)) conns.updateTask(t.id, { steps: (t.steps || []).map((x) => mark(x, f)), queue: (t.queue || []).map((x) => mark(x, f)), ...(t.job ? { job: f(t.job) || undefined } : {}) }); },
   });
+  Object.assign(J, { tell: jobsNote, heard: jobsTold }); // (what a turn begins with: run-main.js)
   try { J.mend(); } catch (e) { console.error('The jobs after a crash:', e); }
   process.on('exit', () => { try { J.shut(); } catch (e) { console.error('Saving the jobs:', e.message); } });
   conns.on('tasks', soon);
@@ -54,20 +57,49 @@ const live = (id) => { const p = projects().get(String(id || '')); return p && !
 const projectJobs = (id) => (live(id) ? J.list(String(id)) : []);
 const projectJob = (id, job) => (live(id) ? J.one(String(id), String(job || '')) : null);
 
+/* ---------- What an agent is told ---------- */
+// With its turn: the open jobs by name, so what it gives out goes on under the one that's there. Only when there's one it hasn't
+// heard of (each line is read again at every step), and all of them again when its conversation is new or was shortened (whole).
+// It counts as told once it has done something with the turn (jobsTold). In a guest's turn: only what they see too.
+const toldNow = new Map(); // task id → { who, names }
+function jobsNote(t, whole) {
+  toldNow.delete(t.id);
+  if (whole && t.jobsTold) conns.updateTask(t.id, { jobsTold: null });
+  const p = t.kind === 'agent' && !t.there && projectOf(t), lead = (x) => { const up = x.parent && conns.task(x.parent); return up && !up.archived ? up.id : ''; };
+  if (!p || !J || !J.items.length) return '';
+  try {
+    const all = onProject(p), mates = all.filter((x) => x.id !== t.id && (lead(x) === t.id || lead(t) === x.id || lead(x) === lead(t)));
+    if (!mates.length) return ''; // (nobody to give work to)
+    const who = t.turnOf ? t.turnOf.id : '', g = who && SHARE.guestOf(p, who), ids = g ? all.filter((x) => SHARE.has(g, x, (y) => { const up = y.parent && conns.task(y.parent); return up && !up.archived && projectOf(up) === p ? up : null; })).map((x) => x.id) : [];
+    const l = J.names(t, all.filter((x) => lead(x) === t.id).map((x) => x.id), who ? (j) => !!J.forGuest(j, ids) : undefined);
+    const cut = (j) => (j.name.length > 120 ? j.name.slice(0, 120).replace(/\s+\S*$/, '') + '…' : j.name), had = ((t.jobsTold || {})[who] || []);
+    const names = l.open.concat(l.done).map(cut), list = (x) => x.map((j) => `“${cut(j)}”`).join(', ');
+    if (!l.open.concat(l.done).some((j) => !had.includes(cut(j)) && (whole || !had.length || j.by !== t.id))) return ''; // (what it named itself it knows)
+    toldNow.set(t.id, { who, names: [...new Set(had.concat(names))].slice(-60) });
+    return `[Pylon: ${[l.open.length ? `Open jobs: ${list(l.open)}${l.more ? ` and ${l.more} more` : ''}.` : '', l.done.length ? `Done lately: ${list(l.done)}.` : ''].filter(Boolean).join(' ')}]\n\n`;
+  } catch (e) { console.error('The jobs an agent is told:', e); return ''; }
+}
+function jobsTold(id) {
+  const n = toldNow.get(id), t = n && conns.task(id);
+  toldNow.delete(id);
+  if (t) conns.updateTask(id, { jobsTold: Object.assign({}, t.jobsTold, { [n.who]: n.names }) });
+}
+
 /* ---------- pyl agents jobs ---------- */
 const STATE = { needs: 'waits for the user', working: 'working', open: 'open', paused: 'paused until the user says go', done: 'done' };
 const long = (ms) => { const m = Math.round(ms / 60000); return m < 1 ? '' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };
 const when = (at) => new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const lineFor = (j) => [`“${j.name}”`, j.who.name, STATE[j.state], long(j.ms + (j.since ? Date.now() - j.since : 0))].filter(Boolean).join(' · ');
 function jobsCmd(argv, ctx) {
-  const at = argv.findIndex((a) => /^--into(=|$)/.test(a)), into = at < 0 ? null : tidy(argv[at].includes('=') ? argv[at].slice(7) : argv[at + 1]);
-  if (at >= 0) argv = argv.filter((a, i) => i !== at && (i !== at + 1 || argv[at].includes('=')));
+  const val = (f) => { const at = argv.findIndex((a) => a === f || a.startsWith(f + '=')), eq = at >= 0 && argv[at] !== f; if (at < 0) return null; const v = tidy(eq ? argv[at].slice(f.length + 1) : argv[at + 1]); argv = argv.filter((a, i) => i !== at && (eq || i !== at + 1)); return v; };
+  const into = val('--into'), call = val('--name');
   const me = ctx.task && conns.task(ctx.task), mine = me && projectOf(workOf(me)), flags = argv.filter((a) => /^--/.test(a)), name = argv.filter((a) => !/^--/.test(a)).join(' ').trim();
   const odd = flags.find((f) => !/^--(paused|done|go|new)$/.test(f)), what = flags.length ? flags[0].slice(2) : '';
-  if (odd || flags.length > 1 || (flags.length && into !== null)) return { out: `${odd ? `pyl agents jobs takes no ${odd}` : 'One at a time'}: pyl agents jobs ["<name>" [--paused|--go|--done|--new|--into "<another>"]]`, code: 64 };
+  if (odd || flags.length + (into !== null) + (call !== null) > 1) return { out: `${odd ? `pyl agents jobs takes no ${odd}` : 'One at a time'}: pyl agents jobs ["<name>" [--paused|--go|--done|--new|--name "<shorter>"|--into "<another>"]]`, code: 64 };
   const l = mine ? [mine] : me && !me.assistant ? [] : projects().live(wsFor(ctx));
   if (!l.length) return { out: 'Jobs are a project’s, and you’re on none.', code: 64 };
   if (into !== null && (!name || !into || /^--/.test(into))) return { out: 'Say which job goes into which: pyl agents jobs "<name>" --into "<the one that stays>"', code: 64 };
+  if (call !== null && (!name || !call || /^--/.test(call))) return { out: 'Say which job, and its new name: pyl agents jobs "<name>" --name "<3 to 6 words>"', code: 64 };
   if (!name) {
     if (what) return { out: `Say which job: pyl agents jobs "<name>" --${what}`, code: 64 };
     const out = l.map((p) => {
@@ -85,6 +117,13 @@ function jobsCmd(argv, ctx) {
     if (to === j) return { out: `“${name}” is in “${j.name}” already.`, code: 64 };
     J.into(to, j);
     return { out: `“${j.name}” is in “${to.name}” now, with its messages and its time. ${lineFor(J.row(to))}. To take it out again: pyl agents jobs "${j.name}" --new`, code: 0 };
+  }
+  if (call !== null) {
+    if (ctx.crew) return { out: 'Only the agent itself names a job.', code: 3 };
+    const has = J.named(j.project, call), was = j.name;
+    if (has && has !== j) return { out: `“${has.name}” is another job there. If it’s the same: pyl agents jobs "${j.name}" --into "${has.name}"`, code: 64 };
+    J.call(j, call);
+    return { out: `“${was}” is called “${j.name}” now; the old name still finds it.${j.name.length > LONG ? ' Still long for the list: 3 to 6 words are enough.' : ''}`, code: 0 };
   }
   if (what === 'new') {
     if (ctx.crew) return { out: 'Only the agent itself takes jobs apart.', code: 3 };
