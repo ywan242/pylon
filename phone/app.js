@@ -431,15 +431,17 @@ function drawRuns() {
     const key = b.dataset.rc, [k, n] = key.split(':'), r = runOf(k, Number(n)), x = S.talk.items.find((y) => y.k === k), c = x && shells(x.text)[Number(n)];
     if (!r || !c) continue;
     const at1 = esc(key), tail = b.querySelector('.rcout pre');
-    const { look, html } = runHtml({ shown: c.shown, cmd: c.cmd, state: r.state, open: S.open.has(`${r.state ? 'row' : 'card'} ${key}`), wait: S.running === key,
+    const { look, html } = runHtml({ shown: c.shown, cmd: c.cmd, state: r.state, open: S.open.has(`${r.state ? 'row' : 'card'} ${key}`), full: S.open.has(`at ${key}`), wait: S.running === key,
       when: r.state === 'running' ? `<time data-ran="${r.since}"></time>` : r.state === 'done' ? (r.since ? `<time data-ago="${r.since}"></time>` : '') : r.state && esc(runWord(r)), // (an older Pylon on the Mac doesn't say when)
-      copy: `data-rcopy="${at1}"`, run: `data-rgo="${at1}"`, more: `data-ropen="${at1}"`, act: `<button class="rcword" data-rstop="${at1}"${stopOff(r)}>${stopWord(r)}</button>`,
+      copy: `data-rcopy="${at1}"`, run: `data-rgo="${at1}"`, more: `data-ropen="${at1}"`, at: `data-rat="${at1}"`, act: `<button class="rcword" data-rstop="${at1}"${stopOff(r)}>${stopWord(r)}</button>`,
       out: r.tail ? `<button class="rcout" data-rout="${at1}"><pre></pre><span class="all">All output${I.right}</span></button>` : '' });
     let to = b;
     if (b._html !== html) {
       to = el(`<div class="runcard" data-rc="${at1}" data-look="${look}" data-state="${r.state}">${html}</div>`); to._html = html;
       const had = document.activeElement !== document.body && b.contains(document.activeElement);
+      const words = (y) => y.querySelector('.rcwords'), x0 = words(b) && words(b).textContent === words(to).textContent ? words(b).scrollLeft : 0;
       b.replaceWith(to);
+      if (x0) words(to).scrollLeft = x0; // (drawn again: it stays as far along as it was)
       if (had) { const f = to.querySelector('.rcwords[role=button], .rcgo'); if (f) f.focus({ preventScroll: true }); }
     }
     const pre = to === b ? tail : to.querySelector('.rcout pre');
@@ -451,8 +453,9 @@ function drawRuns() {
 const runTicks = () => { for (const i of app.querySelectorAll('[data-ran]')) i.textContent = lasting(now() - Number(i.dataset.ran)); };
 const runMoves = runMover({ holder: () => $('.cv'), scroller: () => $('.scroll'), key: (x) => x.dataset.rc, still, spring: 'cubic-bezier(0.25, 0.2, 0.15, 0.95)' });
 // Tapped: all of it, and the end of what it printed. The row stays where it is, and what's under it makes way.
-function openRun(key) {
-  const k = `${(cardAt(key).r || {}).state ? 'row' : 'card'} ${key}`, was = runMoves.was(), sc = $('.scroll');
+// what: 'at', its folder; else all of it.
+function openRun(key, what) {
+  const k = `${what || ((cardAt(key).r || {}).state ? 'row' : 'card')} ${key}`, was = runMoves.was(), sc = $('.scroll');
   if (S.open.has(k)) S.open.delete(k); else S.open.add(k);
   drawRuns();
   S.end = sc.scrollHeight - sc.clientHeight - sc.scrollTop < 60;
@@ -1607,6 +1610,7 @@ app.addEventListener('click', (e) => {
   if ((b = q('[data-doing]'))) { history.pushState({ talk: at(), see: { doing: b.dataset.doing } }, '', location.href); moved(); return; }
   if ((b = q('[data-rout]'))) { history.pushState({ talk: at(), see: { out: b.dataset.rout } }, '', location.href); moved(); return; }
   if ((b = q('[data-rcopy]'))) { const [k, n] = b.dataset.rcopy.split(':'), x = S.talk.items.find((y) => y.k === k); navigator.clipboard.writeText(shells(x.text)[Number(n)].shown).then(() => runCopied(b), () => drop('Couldn’t copy it.')); return; }
+  if ((b = q('[data-rat]'))) { openRun(b.dataset.rat, 'at'); return; }
   if ((b = q('[data-ropen]'))) { if (!runPicked(b)) openRun(b.dataset.ropen); return; }
   if ((b = q('[data-near]'))) { nearDo(b); return; }
   if ((b = q('[data-say]'))) { answer('answer', { choice: b.dataset.say }); return; }

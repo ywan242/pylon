@@ -311,14 +311,18 @@ Drawn in "Cards in a conversation, one family"; its parts are in `ui/pages/famil
   `.fm-did`): a sign (a tick, a cross, or turning while it goes on), what it was, what came of it in gray. What a subagent did,
   a plan, an account made and comments settled are the same row. A command becomes a row (below).
 
-**A command to run** (`.runcard`, `ui/pages/runcard.js`, the Mac and the phone; drawn in "The command card, lighter"): not a card
+**A command to run** (`.runcard`, `ui/pages/runcard.js`, the Mac and the phone; drawn in "The command card, one line"): not a card
 like those above, but a light one in the answer, where it was said. `--bg` with a `--line-strong` edge, 36px high (the phone 48),
-the command in mono, all of it, then Copy as a sign and **Run** as a plain word in `--act`, no fill. A script of more than five lines shows
-four and "6 more lines". From the moment it runs it's one row without a frame, 28px (the phone 44): how it goes as a sign, the
-command in one line (without the `cd … &&` before it), when, and Run again as a sign. While it runs: the time, and Show (the
-phone: Stop); when it asks something, "Waiting for you". Clicked, the row shows all of the command and Copy, on the phone also
-the end of what it printed. It tells only of runs started from it: suggested again in the same words, the new one is a card with
-Run, and the older one keeps its result (`runFor`, ui/pages/steps.js).
+the command in mono, on one line: it breaks only where it has line breaks of its own, is cut at the card's edge and scrolls
+sideways (on the Mac without a bar; that swipe never goes back a page). Copy as a sign and **Run** as a plain word in `--act`, no
+fill, stand still: beside a short command, else on the line under it. A script of more than five lines shows four and "6 more
+lines". A plain `cd <path> &&` at its beginning comes off the line and stands small as "in t8cdd077f/source", its last two names
+(`runAt`); a tap puts it back as written, "Less" takes it off. A path with anything in it the shell works out (`$`, a backtick, a
+star) stays as written. Copy and Run always take the command exactly as written. From the moment it runs it's one row without a
+frame, 28px (the phone 44): how it goes as a sign, the command in one line, when, and Run again as a sign. While it runs: the
+time, and Show (the phone: Stop); when it asks something, "Waiting for you". Clicked, the row's command scrolls too, with its
+folder, when, and Copy under it, on the phone also the end of what it printed. It tells only of runs started from it: suggested
+again in the same words, the new one is a card with Run, and the older one keeps its result (`runFor`, ui/pages/steps.js).
 - *Moving:* the card's frame shrinks to the row and fades in 240ms, its words go in 100ms, the row's come in 240ms; what's
   under it (over it, at the end of the conversation) comes along on the conversation's spring. Nothing moves with less motion.
 

@@ -1,6 +1,6 @@
 'use strict';
 // A command an agent suggests, in its answer (docs/DESIGN-SYSTEM.md, "A command to run"; drawn in the design "The command card,
-// lighter"), on the Mac (task.js) and the phone (phone/app.js) alike: a light card with Run while it waits, and one row without
+// one line"), on the Mac (task.js) and the phone (phone/app.js) alike: a light card with Run while it waits, and one row without
 // a frame from the moment it runs. Below, how one becomes the other.
 const RUN_LINES = 5; // a script longer than this shows its first lines, one fewer, and how many more there are
 const runEsc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -13,22 +13,34 @@ const RUN_ICON = {
   running: '<span class="rcspin"></span>', waiting: '<span class="rcdot"></span>',
 };
 const RUN_SAYS = { running: 'Running', waiting: 'Waiting for you', done: 'Done', failed: 'Failed', stopped: 'Stopped' };
-// In a row, the command in one line; going to a folder first says nothing about what it does.
-const runLine = (cmd) => { const l = String(cmd).replace(/\s+/g, ' ').trim(); return l.replace(/^cd (?:"[^"]*"|'[^']*'|(?:\\.|[^\s;&|"'\\])+) && (?=\S)/, ''); };
-// All of it, as it was written: a line wraps between words.
-const runWords = (text) => text.replace(/\t/g, '  ').split(/(\s+)/).map((w) => (!w || /^\s/.test(w) ? w : `<span class="w">${runEsc(w)}</span>`)).join('');
+// Going to a folder first says nothing about what it does: a plain `cd <path> &&` stands apart, small. Only a plain one: a path
+// with something in it that runs or is filled in ($, `) stays where it is. → { dir: '' when there's none, rest }
+const CD = /^cd +("[^"$`\\\n-][^"$`\\\n]*"|'[^'\n-][^'\n]*'|(?:\\[ ()&']|[^\s;&|"'\\$`()<>*?{}[\]#!-])(?:\\[ ()&']|[^\s;&|"'\\$`()<>*?{}[\]#!])*)[ \t]*&&\s+(?=[^\s\\])/;
+function runAt(text) {
+  const m = CD.exec(text);
+  return m ? { dir: m[1].replace(/^(["'])(.*)\1$/, '$2').replace(/\\(.)/g, '$1'), rest: text.slice(m[0].length) } : { dir: '', rest: text };
+}
+// Its last two names; a short path whole.
+const runDir = (d) => { const l = d.split('/').filter(Boolean); return l.length > (l[0] === '~' ? 3 : 2) ? l.slice(-2).join('/') : d; };
+const runLine = (cmd) => runAt(String(cmd).trim()).rest.replace(/\s+/g, ' ');
+// It breaks only where it was written so, and is scrolled sideways.
+const runWords = (text) => `<span class="rctext">${runEsc(text.replace(/\t/g, '  '))}</span>`;
 const runIcon = (kind, name, attrs) => `<button class="rcicon" ${attrs} aria-label="${name}" title="${name}">${RUN_ICON[kind]}</button>`;
 
-// o: { shown, cmd, state ('': not run yet, or one of RUN_SAYS), open, wait (Run was pressed), when: what stands after the command
-// (html), tip, copy, run, act: (html: what a running one has), more, out (html, under it when it's open) }; copy, run and more are
-// the attributes that say what those buttons do. → { look: card | more | row | open, html }
+// o: { shown, cmd, state ('': not run yet, or one of RUN_SAYS), open, full (with its folder, as it was written), wait (Run was
+// pressed), when: how it stands or since when (html), tip, copy, run, act: (html: what a running one has), more, at, out (html, under
+// it when it's open) }; copy, run, more and at are the attributes that say what those buttons do. → { look: card | more | row | open, html }
 function runHtml(o) {
+  const { dir, rest } = runAt(o.shown), text = o.full ? o.shown : rest;
+  const at = dir ? `<button class="rcat" ${o.at} aria-expanded="${!!o.full}" title="${o.full ? 'Without the folder' : runEsc(dir)}">${o.full ? 'Less' : `in ${runEsc(runDir(dir))}`}</button>` : '';
   if (!o.state) {
-    const l = o.shown.split('\n'), left = l.length > RUN_LINES && !o.open ? l.length - RUN_LINES + 1 : 0;
-    return { look: o.open ? 'more' : 'card', html: `<div class="rcwords">${runWords(left ? l.slice(0, -left).join('\n') : o.shown)}${left ? `<button class="rcmore" ${o.more}>${left} more lines</button>` : ''}</div><span class="rcbtns">${runIcon('copy', 'Copy', o.copy)}<button class="rcgo" ${o.run}${o.wait ? ' disabled' : ''}>Run</button></span>` };
+    const l = text.split('\n'), left = l.length > RUN_LINES && !o.open ? l.length - RUN_LINES + 1 : 0;
+    return { look: o.open ? 'more' : 'card', html: `<div class="rcwords${l.length > 1 ? ' ml' : ''}">${runWords(left ? l.slice(0, -left).join('\n') : text)}</div>${left ? `<button class="rcmore" ${o.more}>${left} more lines</button>` : ''}<div class="rcfoot"><span class="rcinfo">${at}</span><span class="rcbtns">${runIcon('copy', 'Copy', o.copy)}<button class="rcgo" ${o.run}${o.wait ? ' disabled' : ''}>Run</button></span></div>` };
   }
-  const on = o.state === 'running' || o.state === 'waiting';
-  return { look: o.open ? 'open' : 'row', html: `<div class="rcline"><span class="rcsign ${o.state}" role="img" aria-label="${RUN_SAYS[o.state]}">${RUN_ICON[o.state]}</span><span class="rcwords" ${o.more} role="button" tabindex="0" aria-expanded="${!!o.open}"${o.tip ? ` title="${runEsc(o.tip)}"` : ''}>${o.open ? runWords(o.shown) : runEsc(runLine(o.cmd))}</span>${o.when ? `<span class="rcwhen">${o.when}</span>` : ''}${o.open ? runIcon('copy', 'Copy', o.copy) : ''}${on ? o.act : runIcon('again', 'Run again', `${o.run}${o.wait ? ' disabled' : ''}`)}</div>${o.open && o.out ? o.out : ''}` };
+  const on = o.state === 'running' || o.state === 'waiting', does = on ? o.act : runIcon('again', 'Run again', `${o.run}${o.wait ? ' disabled' : ''}`), when = o.when ? `<span class="rcwhen">${o.when}</span>` : '';
+  const line = (words, more) => `<div class="rcline"><span class="rcsign ${o.state}" role="img" aria-label="${RUN_SAYS[o.state]}">${RUN_ICON[o.state]}</span><span class="rcwords" ${o.more} role="button" tabindex="0" aria-expanded="${!!o.open}"${o.tip ? ` title="${runEsc(o.tip)}"` : ''}>${words}</span>${more}</div>`;
+  if (!o.open) return { look: 'row', html: line(runEsc(runLine(o.cmd)), when + does) };
+  return { look: 'open', html: `${line(runWords(text), '')}<div class="rcunder"><span class="rcinfo">${at}${at && when ? '<span class="rcsep">·</span>' : ''}${when}</span><span class="rcbtns">${runIcon('copy', 'Copy', o.copy)}${does}</span></div>${o.out || ''}` };
 }
 // Copied: its sign says so for a moment.
 function runCopied(b) { b.innerHTML = RUN_ICON.done; b.classList.add('ok'); setTimeout(() => { b.innerHTML = RUN_ICON.copy; b.classList.remove('ok'); }, 1500); }
@@ -45,7 +57,8 @@ function runMover(o) {
   // Where something is laid out, whatever moves it right now.
   const top = (el) => { let y = 0; for (let e = el; e; e = e.offsetParent) y += e.offsetTop; return y; };
   const at = (el) => top(el) - top(o.holder()) - o.scroller().scrollTop;
-  const size = (el) => ({ el, look: el.dataset.look, state: el.dataset.state, y: at(el), h: el.offsetHeight, w: el.offsetWidth });
+  const full = (el) => !!el.querySelector('.rcat[aria-expanded="true"]'); // its folder is there too
+  const size = (el) => ({ el, look: el.dataset.look, state: el.dataset.state, full: full(el), y: at(el), h: el.offsetHeight, w: el.offsetWidth });
   // Before it's drawn. null: nothing here can move.
   function was() {
     if (o.still()) return null;
@@ -55,7 +68,7 @@ function runMover(o) {
   // After. by: how far the conversation glides by itself (it has set out already).
   function go(a, by = 0) {
     if (!a || o.still()) return;
-    const l = cards().map((x) => ({ a: a.l.get(o.key(x)), el: x })).filter((x) => x.a && (x.a.look !== x.el.dataset.look || x.a.state !== x.el.dataset.state));
+    const l = cards().map((x) => ({ a: a.l.get(o.key(x)), el: x })).filter((x) => x.a && (x.a.look !== x.el.dataset.look || x.a.state !== x.el.dataset.state || x.a.full !== full(x.el)));
     if (!l.length) return;
     for (const x of l) x.b = size(x.el);
     if (a.wide === o.holder().clientWidth) slide(new Map(l.map((x) => [x.el, x])), by); // (else the panel opens or shuts, and moves it all)
@@ -80,17 +93,17 @@ function runMover(o) {
   const comes = (el, wait = 0, ms = 240) => el && el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, delay: wait, easing: OUT, fill: 'backwards' });
   function turn({ a, b, el }) {
     const paper = (x) => x === 'card' || x === 'more';
-    if (a.look === b.look) { comes(el.querySelector('.rcsign')); comes(el.querySelector('.rcwhen')); return; } // (how it goes changed, no more)
+    if (a.look === b.look && a.full === b.full) { comes(el.querySelector('.rcsign')); comes(el.querySelector('.rcwhen')); return; } // (how it goes changed, no more)
     if (!paper(a.look)) { comes(el.querySelector('.rcwords')); comes(el.querySelector('.rcout')); return; } // opened or closed
     const g = document.createElement('div'), old = a.el, stays = paper(b.look), px = (n) => `${n}px`;
     g.className = 'rghost'; g.inert = true; g.setAttribute('aria-hidden', 'true');
     const p = document.createElement('div'); p.className = 'runcard'; p.dataset.paper = ''; g.append(p);
     const how = { duration: stays ? 360 : 240, easing: stays ? o.spring : OUT, fill: 'both' };
     p.animate([{ width: px(a.w), height: px(a.h), opacity: 1 }, { width: px(b.w), height: px(b.h), opacity: stays ? 1 : 0 }], how).onfinish = () => g.remove();
-    if (stays) el.animate([{ boxShadow: 'none' }, { boxShadow: 'none' }], how.duration); // (its frame is the paper's, on the way)
+    if (stays) el.animate([{ borderColor: 'transparent' }, { borderColor: 'transparent' }], how.duration); // (its frame is the paper's, on the way)
     else {
       for (const y of [old, ...old.querySelectorAll('*')]) for (const k of [...y.attributes]) if (k.name === 'id' || (k.name.startsWith('data-') && k.name !== 'data-look')) y.removeAttribute(k.name);
-      Object.assign(old.style, { position: 'absolute', left: 0, top: 0, width: px(a.w), minWidth: 0, maxWidth: 'none', margin: 0, boxShadow: 'none', background: 'none' });
+      Object.assign(old.style, { position: 'absolute', left: '-1px', top: '-1px', width: px(a.w), minWidth: 0, maxWidth: 'none', margin: 0, borderColor: 'transparent', background: 'none' });
       old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: IN, fill: 'forwards' });
       p.append(old);
     }
@@ -99,5 +112,5 @@ function runMover(o) {
   }
   return { was, go };
 }
-if (typeof module !== 'undefined') module.exports = { runHtml, runMover, runCopied, runPicked, runLine };
+if (typeof module !== 'undefined') module.exports = { runHtml, runMover, runCopied, runPicked, runLine, runAt, runDir };
 if (typeof document !== 'undefined') document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.runcard .rcwords[role=button]')) { e.preventDefault(); e.target.click(); } });

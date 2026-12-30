@@ -523,23 +523,24 @@ function sayHtml(text, t, said) {
     if (!cmd || t.there) return all; // (someone else's agent: nothing it says runs here with a click)
     const r = runFor((t.ran || {})[cmd], said), state = !r ? '' : r.asks ? 'waiting' : r.state === 'running' ? 'running' : r.stopped ? 'stopped' : r.code ? 'failed' : 'done';
     const on = state === 'running' || state === 'waiting', since = r ? `<span data-ago="${r.at}">${esc(ago(r.at))}</span>` : '';
-    const { look, html } = runHtml({ shown, cmd, state, open: T.runOpen.has(`${r ? 'row' : 'card'} ${said || 0} ${cmd}`),
+    const { look, html } = runHtml({ shown, cmd, state, open: T.runOpen.has(`${r ? 'row' : 'card'} ${said || 0} ${cmd}`), full: T.runOpen.has(`at ${said || 0} ${cmd}`),
       when: state === 'running' ? `<span data-ran="${r.at}">${lasting(Date.now() - r.at)}</span>` : state === 'waiting' ? 'Waiting for you' : state === 'done' ? since : state ? `${state === 'failed' ? 'Failed' : 'Stopped'} · ${since}` : '',
-      tip: state === 'failed' ? `Exit code ${r.code}` : '', copy: 'data-runcopy', run: 'data-runcmd', more: 'data-runopen', act: on ? '<button class="rcword" data-runshow>Show</button>' : '' });
+      tip: state === 'failed' ? `Exit code ${r.code}` : '', copy: 'data-runcopy', run: 'data-runcmd', more: 'data-runopen', at: 'data-runat', act: on ? '<button class="rcword" data-runshow>Show</button>' : '' });
     return `<div class="runcard" data-look="${look}" data-state="${state}" data-run="${esc(cmd)}" data-said="${said || 0}" data-copy="${esc(shown)}">${html}</div>`;
   });
 }
 const runMoves = runMover({ holder: () => $('convo'), scroller: () => $('scroller'), key: (x) => `${x.dataset.said} ${x.dataset.run}`, still, spring: EASE.spring });
 // Opened or closed: it stays where it is on screen, and what's under it makes way.
 function foldRun(b) {
-  const c = b.closest('[data-run]'), k = `${c.dataset.state ? 'row' : 'card'} ${c.dataset.said} ${c.dataset.run}`, was = runMoves.was(), sc = $('scroller'), y = c.getBoundingClientRect().top, held = document.activeElement === b;
+  const at = b.matches('[data-runat]'), c = b.closest('[data-run]'), k = `${at ? 'at' : c.dataset.state ? 'row' : 'card'} ${c.dataset.said} ${c.dataset.run}`, was = runMoves.was(), sc = $('scroller'), y = c.getBoundingClientRect().top, held = document.activeElement === b;
   if (T.runOpen.has(k)) T.runOpen.delete(k); else T.runOpen.add(k);
   T.still = true; renderTask(); T.still = false;
   const now = [...document.querySelectorAll('#convo [data-run]')].find((x) => x.dataset.said === c.dataset.said && x.dataset.run === c.dataset.run);
   if (!now) return;
+  if (at) now.querySelector('.rcwords').scrollLeft = 0; // (what came on or off stands at its beginning)
   sc.scrollTop += now.getBoundingClientRect().top - y;
   T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
-  if (held) { const f = now.querySelector('.rcwords[role=button], .rcgo'); if (f) f.focus({ preventScroll: true }); }
+  if (held) { const f = now.querySelector(at ? '.rcat' : '.rcwords[role=button], .rcgo'); if (f) f.focus({ preventScroll: true }); }
   runMoves.go(was);
 }
 // One line of the conversation for a step (n: how many like it in a row, shown as ×n).
@@ -1618,6 +1619,7 @@ document.addEventListener('click', async (e) => {
   }
   if ((b = el('[data-runshow]'))) { const p = (T.task.pages || []).find((x) => x.key === 'term'); if (p) { paneShow(p.tab); renderTask(); } return; }
   if ((b = el('[data-runcopy]'))) { call('copy', b.closest('[data-run]').dataset.copy); runCopied(b); return; }
+  if ((b = el('[data-runat]'))) { foldRun(b); return; }
   if ((b = el('[data-runopen]'))) { if (!runPicked(b)) foldRun(b); return; }
   if ((b = el('[data-pold]'))) { oldOpen(b.dataset.pold); return; }
   if ((b = el('[data-ptab]'))) { paneShow(b.dataset.ptab); renderTask(); reload(); return; }
