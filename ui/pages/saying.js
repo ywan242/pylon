@@ -12,12 +12,15 @@ const sayGoes = (t) => t.status === 'running' || t.status === 'needs';
 const goesOn = (t) => !!t && (sayGoes(t) || !!(t.queue || []).length);
 // What has come of the answer that would be step `at`.
 function sayMore(at, text, whole) {
+  if (Say.at !== at && Say.at >= 0) place.whole(Say.at); // (the ones before show all at once)
   if (Say.at !== at) Object.assign(Say, NOTHING, { at, moved: performance.now() });
   if (!Say.whole && (text !== Say.text || whole)) { Say.text = text; Say.whole = !!whole; Say.stops = stopsOf(text, whole); }
   if (!Say.raf) sayNext();
 }
 // Its step is there: the rest of it comes in.
-function sayWhole(at, text) { if (!sayOn(at) && Say.at >= 0 && !Say.whole) Say.at = at; sayMore(at, text, true); }
+function sayWhole(at, text) { if (!sayOn(at) && Say.at >= 0 && !Say.whole) sayNow(at); sayMore(at, text, true); }
+// The same words, now another step.
+function sayNow(at) { place.named(Say.at, at); Say.at = at; }
 // All of it is there: what stands is the step's own now, and the conversation goes on from it. Not drawn anew: words
 // selected in it stay so.
 function sayStays() {
@@ -25,17 +28,19 @@ function sayStays() {
   if (!el || !el._was || !was || was.childNodes.length !== c.childNodes.length) return;
   const w = was.childNodes[[...c.childNodes].indexOf(el)];
   if (!w.matches || !w.matches('[data-saying]')) return;
-  for (const x of [el, w]) x.removeAttribute('data-saying');
+  for (const x of [el, w]) { x.removeAttribute('data-saying'); x.dataset.i = Say.at; }
   w.replaceChildren(el._was.cloneNode(true));
   c._html = null;
 }
-function sayEnd() { if (Say.whole) sayStays(); cancelAnimationFrame(Say.raf); clearTimeout(Say.t); const had = Say.at >= 0; Object.assign(Say, NOTHING, { raf: 0 }); sayRow(false); return had; }
+function sayEnd() { if (Say.at >= 0) place.whole(Say.at); if (Say.whole) sayStays(); cancelAnimationFrame(Say.raf); clearTimeout(Say.t); const had = Say.at >= 0; Object.assign(Say, NOTHING, { raf: 0 }); sayRow(false); return had; }
 // At the next frame; where no frames are drawn (the page is off screen), a moment later, all of it.
 function sayNext() {
   cancelAnimationFrame(Say.raf); clearTimeout(Say.t);
   Say.raf = requestAnimationFrame(() => sayTick(false));
   Say.t = setTimeout(() => sayTick(true), 400);
 }
+// The conversation was drawn anew around it: what showed of it is there at once.
+function sayFill() { const el = document.querySelector('#convo > [data-saying]'); if (el && !el.firstChild && Say.shown > 0) patch(el, md(soFar(Say.text, Say.stops[Say.shown - 1] || 0))); }
 // What's done to the conversation while it's followed at its end: the rest glides.
 function followed(fn) {
   const sc = $('scroller'), sent = T.atEnd ? sentMoves.was() : null, top = sc.scrollTop;
@@ -59,7 +64,10 @@ function sayTick(all) {
   if (Say.at < 0 || !T.task) return;
   const now = performance.now();
   paced(Say, now, !sayGoes(T.task), all || document.hidden);
-  const el = document.querySelector('#convo > [data-saying]'), k = Math.floor(Say.n);
+  const k = Math.floor(Say.n);
+  let el = document.querySelector('#convo > [data-saying]');
+  // (From their first word on, in the place of the ones before: once those have stood long enough, fold.js.)
+  if (!el && k > 0 && turnGoes(T.task) && place.may(Say.at)) { renderTask(); el = document.querySelector('#convo > [data-saying]'); }
   if (el && (k !== Say.shown || !el.firstChild)) {
     const tail = k - Math.max(0, Say.shown);
     if (k !== Say.shown) { Say.shown = k; Say.moved = now; }
@@ -71,6 +79,7 @@ function sayTick(all) {
       const block = [...el.children].slice(n).filter((x) => x.matches('.mdtable, .mdpre, img') || x.querySelector('img'));
       for (const x of block) comeIn(x, 4, 240);
       if (!block.length && tail > 0) fadeWords(el, was, el.textContent.length);
+      foldPast();
     });
   } else if (el && !Say.whole && now - Say.moved > 700) followed(() => sayRow(false));
   if (Say.whole && Say.n >= Say.stops.length && !Fade.on.length) { followed(sayEnd); renderTask(); return; }
@@ -92,5 +101,5 @@ function saySteps(t, had) {
   // One that was there before the page was looked at again just stands.
   if (i >= had && !document.hidden && Date.now() - (t.steps[i].at || 0) < 4000) sayWhole(i, t.steps[i].text);
   else if (i >= had) sayEnd();
-  else if (Say.at >= had && !Say.whole) { if (!sayGoes(t)) sayEnd(); else Say.at = t.steps.length; }
+  else if (Say.at >= had && !Say.whole) { if (!sayGoes(t)) sayEnd(); else sayNow(t.steps.length); }
 }
