@@ -68,6 +68,8 @@ function build(args) {
     if (raw.cmd !== id) die(`apps/${id}: app.json's cmd is “${raw.cmd}”; it must be the folder's name.`);
     let app;
     try { app = St.get(id); } catch (e) { die(e.message); }
+    const wrong = St.problems(id);
+    if (wrong.length) die(`${id}: ${wrong.join(' ')}`);
     const files = {};
     let size = 0;
     for (const r of appFiles(dir)) {

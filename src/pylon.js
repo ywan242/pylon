@@ -5127,7 +5127,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       lines.push(`${g.name}:`, ...g.members.map((m) => row(m).replace(/^/gm, '  ')));
     }
     const out = [`Pylon's apps (always there; put results in them when it fits):`, ...apps.map(row), '',
-      ...(mine.length ? ['Apps installed here (pyl <cmd> help for their commands):', ...mine.map((a) => `${a.cmd.padEnd(w)} app  ${(a.ok ? 'ready' : 'has problems').padEnd(15)} ${a.name} · pyl ${a.cmd}${a.about ? `\n${' '.repeat(w + 1)}${a.about}` : ''}`), ''] : []),
+      ...(mine.length ? ['Apps installed here (pyl <cmd> help for their commands):', ...mine.map((a) => `${a.cmd.padEnd(w)} app  ${(a.ok ? 'ready' : 'has problems').padEnd(15)} ${a.name} · ${a.taken ? `can't be reached: pyl ${a.cmd} is Pylon's own (pyl apps check ${a.cmd})` : `pyl ${a.cmd}`}${a.about ? `\n${' '.repeat(w + 1)}${a.about}` : ''}`), ''] : []),
       others.length ? (svcs.size ? 'Connections (a service with an API and a website: use the API for what it covers, the website only for the rest):' : 'Connections:') : 'No connections yet. The user adds them with + in Pylon.', ...lines];
     if (note) out.push('', note);
     if (every) out.push('', 'These are every workspace\'s. One\'s own: pyl list --ws "<workspace>".');
@@ -5441,7 +5441,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   function skillsOf(ctx) {
     let mine = []; try { mine = (o.userApps && o.userApps(ctx)) || []; } catch (e) { /* none */ }
     return SKILLS.map((k) => ({ id: k.id, name: APPS[k.id].name, cmd: APPS[k.id].cmd, when: k.when, how: k.how }))
-      .concat(mine.filter((a) => a.ok && (a.skill || a.guide)).map((a) => ({ id: a.cmd, name: a.name, cmd: a.cmd, when: a.skill || a.about, app: a })));
+      .concat(mine.filter((a) => a.ok && !a.taken && (a.skill || a.guide)).map((a) => ({ id: a.cmd, name: a.name, cmd: a.cmd, when: a.skill || a.about, app: a })));
   }
   const skillLine = (k) => `- ${k.name} (pyl ${k.cmd}): ${k.when}`;
   // For a task's prompt: a line each. (Not of the apps made here for one that changes Pylon: their makers wrote those lines.)
@@ -5540,7 +5540,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const isHelp = (w) => /^(help|--help|-h)$/.test(w || '');
     const areaOf = (w) => (AREA_HELP[w] ? w : AREA_OF[w]);
     // The apps installed here (built, shared or from the catalog) are in the map too, a line each.
-    const mine = () => { try { return (o.userApps && o.userApps(ctx)) || []; } catch (e) { return []; } };
+    const mine = () => { try { return ((o.userApps && o.userApps(ctx)) || []).filter((a) => !a.taken); } catch (e) { return []; } };
     const helpMap = () => { const m = mine(); return m.length ? HELP.replace(HELP_APPS_END, `\n\nApps installed here:\n${m.map((a) => `  pyl ${a.cmd} …`.padEnd(45) + (a.about || a.name)).join('\n')}${HELP_APPS_END}`) : HELP; };
     if (isHelp(verb) && name === 'all') return { out: helpAll(helpMap(), mine().map((a) => a.help)), code: 0 };
     if (isHelp(verb) && name && appOf(name)) return { out: APP_HELP[appOf(name)], code: 0 };
