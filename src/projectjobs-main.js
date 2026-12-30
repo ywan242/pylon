@@ -55,8 +55,8 @@ function soon() {
   }, 400);
 }
 const live = (id) => { const p = projects().get(String(id || '')); return p && !p.archived ? p : null; };
-// (One nobody is at work on, with an agent that's paused: its mark, and what that says.)
-const withPause = (j) => { const p = j && j.state === 'open' && aiPaused(conns.task(j.who.id)); return p ? Object.assign({}, j, { pause: p }) : j; };
+// (One nobody is at work on, with an agent that's paused among those who have it: its mark, and what that says.)
+const withPause = (j) => { const p = j && j.state === 'open' && (j.whos || [j.who]).map((w) => aiPaused(conns.task(w.id))).find(Boolean); return p ? Object.assign({}, j, { pause: p }) : j; };
 const projectJobs = (id) => (live(id) ? J.list(String(id)).map(withPause) : []);
 const projectJob = (id, job) => (live(id) ? withPause(J.one(String(id), String(job || ''))) : null);
 

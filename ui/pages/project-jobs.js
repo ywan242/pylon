@@ -5,14 +5,16 @@
 const J = { l: null, open: '', msgs: null, done: false, was: '', n: 0 };
 const jobClock = (at) => (isToday(at) ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : dayOf(at));
 const pauseMark = (said) => `<span class="ui-pause" role="img" aria-label="${esc(said || 'Paused')}" title="${esc(said || 'Paused')}"></span>`;
-// How it stands, beside who has it. Nobody at work on it, and not done: no word.
+// How it stands, beside who has it. Nobody at work on it, and not done: no word, but for code that's being looked at.
 const jobState = (j) => (j.state === 'working' ? '<span class="ui-caret" role="img" aria-label="Working"></span>'
-  : j.state === 'needs' ? `<span class="st need" role="button" tabindex="0" data-jneeds="${esc(j.who.id)}">Needs you</span>` : j.state === 'paused' || j.pause ? pauseMark(j.pause) : '');
+  : j.state === 'needs' ? `<span class="st need" role="button" tabindex="0" data-jneeds="${esc(j.who.id)}">Needs you</span>` : j.state === 'paused' || j.pause ? pauseMark(j.pause) : '') + (jobReview(j) ? '<span class="st">In review</span>' : '');
+// Opened, a line for each part of its code: whose it is, its branch, how far it is.
+const jobPart = (b) => `<button class="jm" ${b.who ? `data-jwho="${esc(b.who.id)}"` : 'disabled'}><span class="fr">${esc(b.who ? b.who.name : '')}</span><span class="ab" title="${esc(b.name)}">${esc(b.name)}</span><span class="bs">${b.said}</span></button>`;
 // (Its conversation may be gone: nowhere to go then.)
 const jobMsg = (m) => `<button class="jm" ${m.task && m.step >= 0 ? `data-jstep="${esc(`${m.task}:${m.step}`)}"` : 'disabled'}><span class="fr">${esc(m.from.name)} to ${esc(m.to.name)}</span><span class="ab">${esc(m.line)}</span><time>${esc(jobClock(m.at))}</time></button>`;
 function jobRow(j) {
-  const on = J.open === j.id && !!J.msgs;
-  return `<div><button class="pjrow pln${isDone(j) ? ' dn' : ''}" data-job="${esc(j.id)}" aria-expanded="${on}"><span class="nm" title="${esc(j.name)}">${esc(j.name)}</span><span class="by"><span class="ui-mark">${letter(j.who.name)}</span><span class="wn">${esc(j.who.name)}</span>${jobState(j)}</span>${jobTimer('span', 'tm', j, Date.now())}</button>${on ? `<div class="jms">${J.msgs.map(jobMsg).join('')}</div>` : ''}</div>`;
+  const on = J.open === j.id && !!J.msgs, parts = on ? jobParts(j) : [];
+  return `<div><button class="pjrow pln${isDone(j) ? ' dn' : ''}" data-job="${esc(j.id)}" aria-expanded="${on}"><span class="nm" title="${esc(j.name)}">${esc(j.name)}</span><span class="by"><span class="ui-mark">${letter(j.who.name)}</span><span class="wn" title="${esc(jobWhos(j).join(', '))}">${esc(jobWho(j))}</span>${jobState(j)}</span>${jobTimer('span', 'tm', j, Date.now())}</button>${on ? `<div class="jms">${parts.length ? `<div class="jbs">${parts.map(jobPart).join('')}</div>` : ''}${J.msgs.map(jobMsg).join('')}</div>` : ''}</div>`;
 }
 function jobsSection() {
   if (!J.l) return '';
@@ -50,6 +52,7 @@ async function jobClick(e) {
   const q = (s) => e.target.closest(s);
   let b;
   if ((b = q('[data-jneeds]'))) { await call('open-task', { id: b.dataset.jneeds, front: true }); return true; }
+  if ((b = q('[data-jwho]'))) { await call('open-task', { id: b.dataset.jwho }); return true; }
   if ((b = q('[data-jstep]'))) { const [id, step] = b.dataset.jstep.split(':'); await call('open-task', { id, step: Number(step) }); return true; }
   if ((b = q('[data-job]'))) { await openJob(b.dataset.job); return true; }
   if (q('[data-jdone]')) { J.done = true; draw(); return true; }

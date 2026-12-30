@@ -35,10 +35,10 @@
   .pjvers .pjrow .nm { font-weight: 400; }
   .pjopen { padding: 0 12px 12px 42px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
   .pjopen p { margin: 0; max-width: var(--page-read); color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
-  /* Jobs: the name, who has it now, how long it was worked on; opened, its messages. */
+  /* Jobs: the name, who has it now, how long it was worked on; opened, the parts of its code and its messages. */
   .pln { gap: 0; }
   .pln .nm { flex: 1 1 auto; padding-right: 20px; font-weight: 400; }
-  .pln .by { flex: none; width: 196px; display: flex; align-items: center; gap: 8px; color: var(--text-dim); }
+  .pln .by { flex: none; width: 236px; display: flex; align-items: center; gap: 8px; color: var(--text-dim); }
   .pln .wn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pln .st { flex: none; margin-left: 2px; color: var(--text-faint); }
   .pln .st.need { color: var(--agent-text, var(--agent)); }
@@ -50,7 +50,8 @@
   .jm:enabled:hover { background: var(--hover); }
   .jm .fr { flex: none; width: 176px; padding: 0 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .jm .ab { flex: 1; min-width: 0; padding-right: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .jm time { flex: none; color: var(--text-faint); font-size: var(--t-sm); }
+  .jbs { margin-bottom: 8px; }
+  .jm time, .jm .bs { flex: none; color: var(--text-faint); font-size: var(--t-sm); }
   /* Agents: names, three beside each other. */
   .ui-rows.agg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 4px; }
   .pjbody .ui-rows.agg > .agc { border: 0; border-radius: var(--r-md); }

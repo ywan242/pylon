@@ -170,8 +170,9 @@ It needs git 2.38 or newer, Pylon's own or the Mac's; without, all work in Code 
   project, files onto it to add them.
 - The page (ui/pages/project.html): Products, Jobs, Resources, Agents (names only), Sharing, Changes.
 - Jobs (ui/pages/project-jobs.js, the phone's phone/jobs.js, both on ui/pages/jobs.js): the name, who has it now, how it stands
-  (the mark, Needs you, Paused; no word when nobody is at it), how long. The time counts on the page by itself, only while it's on
-  screen. Opened, its messages; one goes to its place in the conversation (`open-task` with `step`, goPlace in task.js; on the
+  (Needs you, else the paused mark, else the working mark and In review; no word when nobody is at it), how long. Two who have it
+  are both named, of three or more the first and "+2". In review: once all of its code that isn't in yet is being looked at (`build`). The time counts on the page by itself, only while it's on
+  screen. Opened, a line for each branch (whose it is, which opens that agent; Building, In review or Done), then its messages; one goes to its place in the conversation (`open-task` with `step`, goPlace in task.js; on the
   phone `look` with `to`). A message says its job in its head, and that opens this page with it (`project-job-open`).
 - Drag an agent onto a person there, or onto Invite, to share it.
 - Archiving takes its agents with it; Settings › Archived agents brings both back.
