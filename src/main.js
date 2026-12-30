@@ -8341,7 +8341,7 @@ function thinksWith(t) {
   const h = { model: t.model || settings.get('models')[t.agent] || (t.agent === 'claude' ? claudeDefaultModel() : ''), effort: t.effort || settings.get('efforts')[t.agent] };
   if (t.agent !== 'antigravity') return h;
   // Gemini's effort is part of its model's name: one picked by name has its own already.
-  const its = t.model || (agyModels || []).some((m) => m.id === h.model);
+  const its = t.model || AGY.LEVEL.test(h.model) || (agyModels || []).some((m) => m.id === h.model);
   return AGY.withEffort(agyModels, h.model, t.effort || (its ? '' : h.effort));
 }
 function runTask(...a) { return outside(() => runTaskNow(...a)); }

@@ -269,4 +269,4 @@ function explainAgy(s) {
   return explain(s);
 }
 
-module.exports = { AntigravityRunner, findAgy, agyAuth, modelsFrom, families, withEffort, allowPyl, SETTINGS };
+module.exports = { AntigravityRunner, findAgy, agyAuth, modelsFrom, families, withEffort, LEVEL, allowPyl, SETTINGS };

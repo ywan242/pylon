@@ -240,7 +240,8 @@ function renderAgents() {
   if (WELCOME) renderWelcome();
   renderNeeds();
   if (S.coding && acct('claude').at !== 'waiting') S.coding = false;
-  // Connected from the Agents row: agents think with it from now on.
+  // Connected from the Agents row: agents think with it from now on. Not once it ended and another is connected.
+  if (S.agentWants && !on(S.agentWants) && !onWay(S.agentWants) && AIS.some(on)) S.agentWants = '';
   if (S.agentWants && on(S.agentWants)) { const id = S.agentWants; S.agentWants = ''; if (id !== S.s.agent) setAI([['agent', id]]); }
   $('ai').innerHTML = head('AI') + (S.status ? `<div class="group">${AIS.map(aiRow).join('')}</div>` + renderModels() : '<div class="group"><div class="empty">Checking…</div></div>');
 }
@@ -787,7 +788,8 @@ new ResizeObserver(lightNav).observe(document.querySelector('main'));
 
 /* ---------- What you're typing ---------- */
 // These are drawn again when something changes elsewhere (an agent signs in, a key is saved).
-renderAgents = ui.keeping('agents', renderAgents);
+renderAgents = ui.keeping('ai', renderAgents);
+renderWelcome = ui.keeping('welcome', renderWelcome);
 renderSetup = ui.keeping('setup', renderSetup);
 renderWorkspaces = ui.keeping('workspaces', renderWorkspaces);
 renderSharing = ui.keeping('sharing', renderSharing);
@@ -823,6 +825,7 @@ api.on('focus', (f) => { if (f && f.section) goTo(f.section); });
 api.on('login', (m) => {
   if (m.state === 'waiting') S.login[m.id] = { state: 'waiting', url: m.url, note: m.note || '' };
   else if (m.state === 'done' && S.status) S.status[m.id].signingIn = null; // (the next status says so too, a moment later)
+  if (m.state === 'done' && m.cancelled && S.agentWants === m.id) S.agentWants = '';
   if (m.state === 'done') S.login[m.id] = m.ok ? { state: 'done-ok' } : m.cancelled ? null : { state: 'failed', message: m.message };
   renderAgents();
   if (m.state === 'done' && m.ok) setTimeout(() => { if (S.login[m.id] && S.login[m.id].state === 'done-ok') { S.login[m.id] = null; renderAgents(); } }, 8000);
