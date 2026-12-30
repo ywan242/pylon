@@ -14,6 +14,7 @@
 // .xlsx copy is one click.
 const fs = require('fs');
 const KEEP = require('./keep');
+const UNDO = require('./sheet-undo');
 const path = require('path');
 const { EventEmitter } = require('events');
 
@@ -22,7 +23,6 @@ const COLS = 16384, ROWS = 1048576;
 const K = (r, c) => r * COLS + c;
 const rOf = (k) => Math.floor(k / COLS), cOf = (k) => k % COLS;
 const READABLE = new Set(['xlsx', 'xlsm', 'csv', 'tsv', 'xls', 'xlsb', 'ods', 'numbers', 'txt']);
-const UNDO_MAX = 100;
 const YOU = 'You';
 
 /* ---------- Addresses ---------- */
@@ -339,7 +339,7 @@ class Book {
     return this.sheets.find((s) => s.name.toLowerCase() === n) || (/^\d+$/.test(String(name)) ? this.sheets[Number(name) - 1] : null) || null;
   }
   sheetOr(name) { const s = this.sheet(name); if (!s) throw Object.assign(new Error(`No sheet “${name}”. Its sheets: ${this.sheets.map((x) => x.name).join(', ')}.`), { code: 64 }); return s; }
-  static newSheet(name) { return { name, cells: new Map(), colW: {}, freeze: { r: 0, c: 0 }, merges: [], val: new Map(), spill: new Map(), spillOf: new Map() }; }
+  static newSheet(name) { return { name, cells: new UNDO.Cells(), colW: {}, freeze: { r: 0, c: 0 }, merges: [], val: new Map(), spill: new Map(), spillOf: new Map() }; }
   // The used part of a sheet: {r2, c2} past the last value, -1 when empty.
   extent(sh) {
     let r2 = -1, c2 = -1;
@@ -793,7 +793,7 @@ class Sheets extends EventEmitter {
     if (o.from) {
       const src = new Book(o.from);
       await load(src);
-      book.sheets = src.sheets.map((s) => Object.assign(Book.newSheet(s.name), { cells: new Map(s.cells), colW: Object.assign({}, s.colW), freeze: Object.assign({}, s.freeze) }));
+      book.sheets = src.sheets.map((s) => Object.assign(Book.newSheet(s.name), { cells: new UNDO.Cells(s.cells), colW: Object.assign({}, s.colW), freeze: Object.assign({}, s.freeze) }));
     } else book.sheets = [Book.newSheet(o.sheet || 'Sheet1')];
     if (o.rows) setRows(book, book.sheets[0], 0, 0, o.rows);
     book.recalc();
@@ -850,12 +850,10 @@ class Sheets extends EventEmitter {
     if (b.readOnly) throw Object.assign(new Error(b.readOnly), { code: 65 });
     const lock = this.lockOf ? this.lockOf(b.file) : '';
     if (lock && !(o && o.shared)) throw Object.assign(new Error(lock), { code: 65 });
-    const snap = b.sheets.map((sh) => ({ name: sh.name, xlId: sh.xlId, cells: new Map(sh.cells), colW: Object.assign({}, sh.colW), freeze: Object.assign({}, sh.freeze), merges: sh.merges.slice() }));
-    const before = new Map(b.sheets.map((sh) => [sh, new Map(sh.val)]));
-    const r = fn(b);
+    const before = new Map(b.sheets.map((sh) => [sh, sh.val])); // (recalc makes new ones)
+    const { step, r } = UNDO.record(b, fn);
     b.recalc();
-    b.undoStack.push({ label, by, snap, at: Date.now() });
-    if (b.undoStack.length > UNDO_MAX) b.undoStack.shift();
+    UNDO.push(b.undoStack, Object.assign(step, { label, by }));
     b.redoStack = [];
     const changed = this.after(b, by, before, r && r.full);
     return Object.assign({ book: b, changed }, r || {});
@@ -913,8 +911,8 @@ class Sheets extends EventEmitter {
     const from = redo ? b.redoStack : b.undoStack, to = redo ? b.undoStack : b.redoStack;
     const u = from.pop();
     if (!u) return null;
-    to.push({ label: u.label, by: u.by, snap: b.sheets.map((sh) => ({ name: sh.name, xlId: sh.xlId, cells: new Map(sh.cells), colW: Object.assign({}, sh.colW), freeze: Object.assign({}, sh.freeze), merges: sh.merges.slice() })), at: Date.now() });
-    b.sheets = u.snap.map((s) => Object.assign(Book.newSheet(s.name), { xlId: s.xlId, cells: s.cells, colW: s.colW, freeze: s.freeze, merges: s.merges }));
+    UNDO.turn(b, u);
+    UNDO.push(to, u);
     b.recalc();
     this.after(b, by, null, true);
     return u.label;
@@ -983,7 +981,7 @@ function formatRange(book, g, delta) {
 // Rows/columns put in (n > 0) before `at`, or taken out (n < 0) from `at`: cells move, and every
 // formula in the book that points past them is shifted.
 function shift(book, sh, axis, at, n) {
-  const moved = new Map();
+  const moved = new UNDO.Cells();
   for (const [k, cell] of sh.cells) {
     let r = rOf(k), c = cOf(k);
     const i = axis === 'r' ? r : c;
@@ -1012,19 +1010,12 @@ function shift(book, sh, axis, at, n) {
   }
   if (axis === 'r' && sh.freeze.r > at) sh.freeze.r = Math.max(at, sh.freeze.r + n);
   if (axis === 'c' && sh.freeze.c > at) sh.freeze.c = Math.max(at, sh.freeze.c + n);
-  // Keep ExcelJS's own rows/columns (fonts, borders) moving the same way.
   sh.merges = (sh.merges || []).map((m) => {
     const f = shiftFormula(m, sh.name, sh.name, axis, at, n);
     const g = /#REF!/.test(f) ? null : parseRange(f);
     return g && (g.r1 !== g.r2 || g.c1 !== g.c2) ? f : '';
   }).filter(Boolean);
-  const ws = book.xl && sh.xlId && book.xl.getWorksheet(sh.xlId);
-  if (ws) {
-    try {
-      for (const m of Object.values(ws._merges || {})) ws.unMergeCells(m.range); // put together again when saved
-      if (axis === 'r') { if (n > 0) ws.spliceRows(at + 1, 0, ...Array.from({ length: n }, () => [])); else ws.spliceRows(at + 1, -n); } else if (n > 0) ws.spliceColumns(at + 1, 0, ...Array.from({ length: n }, () => [])); else ws.spliceColumns(at + 1, -n);
-    } catch (e) { /* its styles stay put */ }
-  }
+  UNDO.shifted(book, { id: sh.xlId, axis, at, n });
 }
 // Rows of a range sorted by columns: keys [{c, desc}]; header keeps the first row in place.
 function sortRange(book, g, keys, header) {
