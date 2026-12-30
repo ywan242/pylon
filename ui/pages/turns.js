@@ -46,6 +46,8 @@ function turnsOf(t, from, o = {}) {
     if (s.kind !== 'made') last = s;
   }
   if (out.length && o.ahead) Object.assign(out[0], { key: o.ahead.i, ahead: o.ahead });
+  // Not a step yet, its first message is all there is: it's at work all the same.
+  if (!S.length && o.on) out.push({ key: 0, from: 0, to: 0 });
   // (What the user says meanwhile begins a turn of its own, and the one before it is over there.)
   out.forEach((x, j) => { x.on = !!o.on && j === out.length - 1; tell(t, x, !out[j + 1] && o); });
   return out;
@@ -53,7 +55,7 @@ function turnsOf(t, from, o = {}) {
 function tell(t, x, end) {
   const S = t.steps, ahead = x.ahead || {}, fold = x.fold = new Set(), who = [...(ahead.who || [])], heard = [...(ahead.heard || [])], hooks = [...(ahead.hooks || [])];
   let at = ahead.at || 0, over = ahead.over || 0, worked = !!ahead.work, last = -1, said = -1, waited = ahead.waited || 0;
-  x.head = !x.ahead && theirs(S[x.from]) ? 1 : 0;
+  x.head = !x.ahead && x.to > x.from && theirs(S[x.from]) ? 1 : 0;
   for (let i = x.from; i < x.to; i++) {
     const s = S[i];
     if (s.sub) continue;
@@ -67,10 +69,11 @@ function tell(t, x, end) {
   x.at = over; x.now = -1;
   if (x.on) {
     const may = said >= 0 && goesIn(t, said), kept = (n) => answered(S, x, n, SAYS);
-    x.keeps = may && kept(x.to).includes(said); x.did = last > said;
+    x.keeps = may && (kept(x.to).includes(said) || isFull(S[said].text)); x.did = last > said;
     if (may && !end.say) x.now = said;
     for (let i = x.from + x.head; i < x.to; i++) if (!S[i].sub && i !== x.now && goesIn(t, i)) fold.add(i);
     for (const i of kept(end.say ? x.to : said)) fold.delete(i);
+    for (const i of [...fold]) if (S[i].kind === 'text' && isFull(S[i].text)) fold.delete(i);
     x.line = `Working${who.length ? `, with ${names(who)}` : ''}`;
     return;
   }

@@ -33,11 +33,12 @@ function folder({ $, S, glide, tight, call, lost, writing, draw }) {
   const inside = (e) => [e, e.x, ...e.in]; // a step, and what has a key in it
 
   // What a line stands for, got from the Mac. → whether it's there
+  // (The page may be newer than that Mac's Pylon, which sends what it did one by one: each is a step itself, then.)
   async function get(x) {
     const id = S.talk.id, k = x.k, there = () => here() && S.talk.id === id;
     if (F.busy.has(k)) return false;
     F.busy.add(k);
-    try { const r = await call('fold', { id, k }); if (there() && r.items) F.got.set(k, { is: is(x), at: performance.now(), items: r.items }); } finally { F.busy.delete(k); }
+    try { const r = await call('fold', { id, k }); if (there() && r.items) F.got.set(k, { is: is(x), at: performance.now(), items: r.items.map((e) => (e.x ? e : { k: `s${e.k}`, t: 'step', x: e, in: [] })) }); } finally { F.busy.delete(k); }
     return there() && F.got.has(k);
   }
   // It's open, and there's more in it by now.
