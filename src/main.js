@@ -6213,11 +6213,12 @@ const AGENTS = {
     if (busy) return { out: `${busy.name} is working. It can be archived once it's done.`, code: 1 };
     const more = all.length - 1;
     const talked = (t.steps || []).some((s) => s.kind === 'you' && !s.from && !s.by); // (the user's own by now)
-    const ok = ctx.task && t.madeBy === ctx.task && t.parent === ctx.task && !more && !talked ? 'allow' : await approveWhy({ kind: 'agent', who, task: ctx.task || '', ask: `Archive the agent “${t.name}”?`, what: `It leaves the list${more ? `, with the ${more === 1 ? 'agent' : more + ' agents'} under it` : ''}. Nothing is deleted: its conversation, memory and files are kept, and it can be brought back.`, yes: 'Archive', no: 'Not now' });
+    const own = !!ctx.task && t.madeBy === ctx.task && t.parent === ctx.task && !more && !talked; // (no card)
+    const ok = own ? 'allow' : await approveWhy({ kind: 'agent', who, task: ctx.task || '', ask: `Archive the agent “${t.name}”?`, what: `It leaves the list${more ? `, with the ${more === 1 ? 'agent' : more + ' agents'} under it` : ''}. Nothing is deleted: its conversation, memory and files are kept, and it can be brought back.`, yes: 'Archive', no: 'Not now' });
     if (ok === 'none') return { out: 'No answer from the user (the card ran out of time). That isn’t a no: ask them, then try again.', code: 6 };
     if (ok !== 'allow') return { out: 'The user said no.', code: 2 };
     const at = Date.now();
-    for (const x of all) conns.updateTask(x.id, { archived: at, offBy: ctx.task || '' });
+    for (const x of all) conns.updateTask(x.id, { archived: at, offBy: ctx.task || '', offYes: !own }); // offYes: the user said yes to it, so no guest brings it back
     pushState();
     sendPages('ws', null);
     return { out: `Archived ${t.name}${more ? ` and the ${more === 1 ? 'agent' : more + ' agents'} under it` : ''}. pyl agents restore "${t.name}" brings ${more ? 'them' : 'it'} back.`, code: 0 };
@@ -6237,7 +6238,7 @@ const AGENTS = {
       let name = x.name;
       for (let n = 2; agentsLive().some((y) => y !== x && y.name.toLowerCase() === name.toLowerCase()); n++) name = `${x.name} ${n}`;
       // (The user's own click: they want it in the list, so it stays there. Written to, it stays as long as one written to in the list: a day.)
-      conns.updateTask(x.id, { archived: 0, archivedWith: '', name, ...(x.offBy ? { offBy: '' } : {}), ...(x.piece ? { taken: null, piece: !!ctx || !!wrote } : {}) });
+      conns.updateTask(x.id, { archived: 0, archivedWith: '', name, ...(x.offBy ? { offBy: '' } : {}), ...(x.offYes ? { offYes: false } : {}), ...(x.piece ? { taken: null, piece: !!ctx || !!wrote } : {}) });
     }
     if (t.parent && (conns.task(t.parent) || {}).archived) conns.updateTask(t.id, { parent: '' });
     if (t.project && !projectOf(t)) conns.updateTask(t.id, { project: '' }); // (its project is archived, or gone)
@@ -6409,8 +6410,8 @@ function makeGuests() {
     join: (id, g, agents) => { const p = live(id), l = p ? agentsOn(p, agents) : []; if (!l.length) return ''; shareTo(p, SHARE.join(p, g, l, Date.now())); return SHARE.guestOf(p, g.id).name; },
     left: (id, gid) => { const p = projects().get(id); if (p && SHARE.guestOf(p, gid)) shareTo(p, SHARE.give(p, gid, [])); },
     steps: stepsNow, agents: (d) => { const l = theirs(d); return l.map((a) => ({ id: a.id, name: a.name, about: a.about, starts: a.starts, under: l.some((x) => x.id === a.parent) ? a.parent : '' })); },
-    // off: one that went off the list by itself, or by its lead, is still theirs to write to. (Not one the user archived.)
-    may: (d, id, off) => { const p = must(d), t = off && offMay(id), a = theirs(d).find((x) => x.id === id) || (t && t.offBy && projectOf(t) === p && SHARE.has(SHARE.guestOf(p, d.id), t, upOn(p)) ? t : null); if (!a) throw new Error('That agent isn’t shared with you any more.'); return a; },
+    // off: one that went off the list by itself, or by its lead, is still theirs to write to. (Not one the user archived, or said yes to.)
+    may: (d, id, off) => { const p = must(d), t = off && offMay(id), a = theirs(d).find((x) => x.id === id) || (t && t.offBy && !t.offYes && projectOf(t) === p && SHARE.has(SHARE.guestOf(p, d.id), t, upOn(p)) ? t : null); if (!a) throw new Error('That agent isn’t shared with you any more.'); return a; },
     talk: (d, a) => { const t = conns.task(a.id), l = asks.line(a.id), g = waitsFor(t), q = l.find((x) => (!x.left || atRest(t)) && sameOne(guestsAsk(t, x), d) && x.type === 'question'); return { t, q: q || null, waits: q ? '' : g ? SHARE.short(projectOf(t), g) : t.status === 'needs' ? SHARE.first(hostName()) : '' }; },
     things: (t) => partsNow().sent(t), look: (a, x) => partsNow().look(conns.task(a.id), x),
     say: (d, a, text, files, on) => { const t = conns.task(a.id), who = whoIs(d), c = on && guestComments(t, who, on), at = attachMove(t, files); replyTask(t, text, at, { who, ...(c ? { comments: c.shown } : {}), full: forGuest(who, c ? c.full : text, at) }); },

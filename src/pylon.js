@@ -3959,7 +3959,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       // pylon is always the agent that changes Pylon, even with one named Pylon.
       let t = /^(improve|pylon)$/i.test(argv[1] || '') ? null : agentBy(argv[1]);
       const off = offList(me, argv[1]);
-      if (t && off && t.id !== ctx.task) {
+      // (One it made itself after the other went: it means that one.)
+      if (t && off && t.id !== ctx.task && !(t.madeBy === me.id && t.parent === me.id && t.created > off.archived)) {
         if (maybeMeant(me, t)) return { out: `Two are called ${t.name}: ${t.id}, in the list, and ${off.id}, which you had made and is off the list. Write to the one you mean by its id: pyl agents message <id> "<text>". Nothing was sent.`, code: 64 };
         t = null;
       }
