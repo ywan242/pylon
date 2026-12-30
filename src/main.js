@@ -126,6 +126,7 @@ const PAGES_COMMANDS_ = require('./pages-commands');
 const PASSKEYS_ = require('./passkeys-main'), { setUpPasskeys, setUpSiteAsks, setUpPasskeyPicker } = PASSKEYS_;
 const PAYKEY_ = require('./paykey-main'), { payOnPage, keyCard } = PAYKEY_;
 const PHONE_ = require('./phone-main');
+const PROJECTJOBS_ = require('./projectjobs-main'), { makeJobs, jobsCmd } = PROJECTJOBS_;
 const PROJECTS_ = require('./projects-main'), { projects, closedAll, versionsRead, ACCESS_API, team } = PROJECTS_;
 const RUN_ = require('./run-main'), { taskRunners, taskKeys, resumeInterrupted, takenUp, pagesAnew, takeUp } = RUN_;
 const SAVEFORMS_ = require('./saveforms-main'), { offerSave } = SAVEFORMS_;
@@ -176,6 +177,7 @@ const PARTS = [
   PASSKEYS_,
   PAYKEY_,
   PHONE_,
+  PROJECTJOBS_,
   PROJECTS_,
   RUN_,
   SAVEFORMS_,
@@ -203,7 +205,7 @@ let tools, mcp, conf, settings, vault, memory, conns, pylon, apps;
 
 // This Pylon used from other Macs, and another Mac's Pylon shown here (devices.js).
 let devices = null;
-let guests = null; // the guests of its projects (src/guests.js)
+let guests = null, projJobs = null; // the guests of its projects (src/guests.js); the projects' jobs (src/project-jobs.js)
 let visits = null; // the projects of others it's a guest of (src/visit.js)
 // The daily usage report (src/usage.js). A copy (a builder's, a test's, one with data of its own) sends nothing, or to the
 // address it's given; on a server there's no Mac to tell of.
@@ -416,7 +418,7 @@ async function start() {
     newTask: agentNewTask, agentTools, forTurn, thereFrom, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     didThing, inFront: seenNow, showThing, openThing: openFor,
     madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), ctx.task, ctx.who); } },
-    usable, access: ACCESS_API, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), teamFile: { path: (ctx) => team().file(wsFor(ctx)), heard: (ctx) => team().heard(wsFor(ctx)) }, wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
+    usable, access: ACCESS_API, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), teamFile: { path: (ctx) => team().file(wsFor(ctx)), heard: (ctx) => team().heard(wsFor(ctx)) }, wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, jobsCmd, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
     buildsPylon: (t) => buildsPylon(t), reachGone, pylonAgent, pylonMake,
     accounts: { choose: (url, o) => accountsOf().choose(url, o) },
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,
@@ -631,6 +633,8 @@ async function start() {
   // pyl's way in from a task's sandbox, which allows this one socket and no other local port.
   // Outside the data folder (the sandbox can't read that) and short enough for a socket path.
   const sock = path.join(os.homedir(), 'Library', 'Caches', 'Pylon', 'pyl-' + crypto.createHash('sha256').update(app.getPath('userData')).digest('hex').slice(0, 10) + '.sock');
+  projJobs = makeJobs();
+  give({ projJobs });
   takeUp();
   mcp = await startMcp({ port: conf.port, sock, tokens: { [conf.token]: 'terminal' }, taskOf: (k) => taskKeys.get(k) || '', tools, onCall: onToolCall,
     // Each command runs in its own scope, so the cards it opens can be withdrawn if its caller

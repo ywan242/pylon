@@ -11,7 +11,7 @@ try { acorn = require('acorn'); scopes = require('eslint-scope'); } catch (e) {
 }
 const MOST = 800;
 const UP = 256;
-const ORDER = 'ground sites layout ai things tabs workspaces attach asks mail paykey messages shelf cli saveforms projects serve window instructions made run agents comments export oldchanges share guests state notify signin hooks terminal taskview improve browse connections test screen phone voice passkeys media commands operate pages-commands devices'.split(' ');
+const ORDER = 'ground sites layout ai things tabs workspaces attach asks mail paykey messages shelf cli saveforms projects serve window instructions made run agents comments export oldchanges share guests state notify signin hooks terminal taskview improve browse connections test screen phone voice passkeys media commands operate projectjobs pages-commands devices'.split(' ');
 const src = path.resolve(process.argv[2] || path.join(__dirname, '..', 'src')), read = (f) => fs.readFileSync(path.join(src, f), 'utf8');
 const bad = [], short = (f) => f.replace(/(-main)?\.js$/, ''), list = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
 const main = read('main.js'), lines = main.split('\n').length - 1;

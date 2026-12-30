@@ -14,7 +14,7 @@ const SCR = require('./screens');
 //   instructions-main: agentMemPath AGENT_HEAD writeStarts
 //   made-main: seenNow
 //   mail-main: mailNow
-//   main: conns workspaces settings pylon devices
+//   main: conns workspaces settings pylon devices projJobs
 //   messages-main: messageTask awaits fromOf messageFor
 //   paykey-main: keyWaits payWaits
 //   projects-main: projects agentProject projectOf projectLead onProject sameProject products productPlay directBy innerText clashed
@@ -28,7 +28,7 @@ let conns, workspaces, settings, agentMemPath, AGENT_HEAD, wsNow, projects, wsOf
   projectLead, ofPylon, buildsPylon, seesEvery, approveWhy, accessOf, messageTask, onPylon, cardsWait, openNow, leftOf, awaits,
   seenNow, voiceToNow, devices, DRAFTS, trace, onProject, shutTo, sameProject, products, productPlay, taskName, forWhom,
   directBy, innerText, clashed, clashText, fileList, projectBack, projectNew, mentionsIn, fromOf, runTask, messageFor, takeBack,
-  asks, dropAsk, keyWaits, payWaits, answer, isTask, param, showSource;
+  asks, dropAsk, keyWaits, payWaits, answer, isTask, param, showSource, projJobs;
 function take(o) {
   ({ conns = conns, workspaces = workspaces, settings = settings, agentMemPath = agentMemPath, AGENT_HEAD = AGENT_HEAD,
     wsNow = wsNow, projects = projects, wsOfTask = wsOfTask, writeStarts = writeStarts, switchWs = switchWs, openTask = openTask,
@@ -42,7 +42,7 @@ function take(o) {
     directBy = directBy, innerText = innerText, clashed = clashed, clashText = clashText, fileList = fileList,
     projectBack = projectBack, projectNew = projectNew, mentionsIn = mentionsIn, fromOf = fromOf, runTask = runTask,
     messageFor = messageFor, takeBack = takeBack, asks = asks, dropAsk = dropAsk, keyWaits = keyWaits, payWaits = payWaits,
-    answer = answer, isTask = isTask, param = param, showSource = showSource } = o);
+    answer = answer, isTask = isTask, param = param, showSource = showSource, projJobs = projJobs } = o);
 }
 
 const agentsLive = () => conns.tasks.filter((t) => t.kind === 'agent' && !t.archived);
@@ -125,7 +125,8 @@ const AGENTS = {
   // handover: what its maker knows, the first message in its conversation. It answers with a hello to
   // the user, so neither starts cold. An agent can't make one without it (pylon.js checks).
   // piece: for one piece of its maker's work (src/pieces.js).
-  async create({ name, about, ws, parent, project, handover, piece }, who, ctx) {
+  // job: the project's job its handover is on, as given with it (messageTask, named).
+  async create({ name, about, ws, parent, project, handover, piece, job }, who, ctx) {
     name = String(name).replace(/[\u0000-\u001f/\\:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
     if (!name) return { out: 'Give the agent a name.', code: 64 };
     if (agentsLive().some((t) => t.name.toLowerCase() === name.toLowerCase())) return { out: `There is an agent “${name}” already. pyl agents lists them; pick another name.`, code: 64 };
@@ -154,23 +155,23 @@ const AGENTS = {
     if (maker) conns.updateTask(t.id, { madeBy: maker.id, ...(piece ? { piece: true } : {}), access: accessOf(maker) ? JSON.parse(JSON.stringify(accessOf(maker))) : null });
     pushState();
     const made = `Made the agent “${name}” (${t.id}) ${where.replace(/^In/, 'in').replace(/\.$/, '')}.`;
-    const job = `If the user asked for a first job, give it: pyl agents message "${name}" "<the job>"`;
-    if (!handover || !maker) { writeStarts(t.id); return { out: `${made} ${job}`, code: 0 }; } // (with a handover it's at work already)
+    const first = `If the user asked for a first job, give it: pyl agents message "${name}" "<the job>"`;
+    if (!handover || !maker) { writeStarts(t.id); return { out: `${made} ${first}`, code: 0 }; } // (with a handover it's at work already)
     // It always gets the words: when a design, note or sheet can't go, they go with the files alone;
     // when those can't either, alone. The maker hears why.
     const files = ctx.files || [], attach = ctx.attach || [], why = [];
     const ways = [[files, attach]].concat(attach.length && files.length ? [[files, []]] : [], attach.length || files.length ? [[[], []]] : []);
     let sent = false;
     for (const [f, a] of ways) {
-      try { await messageTask(maker, t, handover, f, a, a.length ? ctx.ws : '', !mine); sent = [f, a]; break; } catch (e) { 
+      try { await messageTask(maker, t, handover, f, a, a.length ? ctx.ws : '', !mine, job); sent = [f, a]; break; } catch (e) { 
         why.push(e.message.replace(/ ?Nothing was sent\.?/, '').trim());
         if ((conns.task(maker.id) || maker).steps.some((s) => s.kind === 'sent' && s.to.id === t.id)) break; // it went, but couldn't start: not again
       }
     }
     if (!sent) return { out: `${made} But it didn't get your handover: ${why.pop()} Send it with pyl agents message "${name}" "…"`, code: 1 };
     const lost = why.length ? ` ${sent[0].length ? 'The files went with it, the rest of what you attached didn\'t' : 'What you attached didn\'t go with it'} (${why.join(' ').replace(/[.\s]+$/, '')}): send that with pyl agents message "${name}" "…" --attach …` : '';
-    if (mine) return { out: `${made} It’s at work on what you handed over, and its answer comes back to you as a message.${piece ? ' After that it goes off the list by itself.' : ''}${lost}`, code: 0 };
-    return { out: `${made} It has your handover, and says hello to the user in its own conversation; nothing comes back to you.${lost} ${job}`, code: 0 };
+    if (mine) return { out: `${made} It’s at work on what you handed over, and its answer comes back to you as a message.${piece ? ' After that it goes off the list by itself.' : ''}${(job || {}).words || ''}${lost}`, code: 0 };
+    return { out: `${made} It has your handover, and says hello to the user in its own conversation; nothing comes back to you.${(job || {}).words || ''}${lost} ${first}`, code: 0 };
   },
   async archive(t, who, ctx) {
     const all = [t].concat(agentTeam(t.id).filter((x) => !x.archived));
@@ -277,12 +278,14 @@ const PROJECT_API = {
 // A one-off job an agent gives out (pyl agents new --once): as if the user had typed it, on their agent,
 // in the workspace the command came from. Started by a task: it's that task's job, and its
 // result goes back to it as a message.
-function agentNewTask(prompt, connId, ws, fromId) {
+function agentNewTask(prompt, connId, ws, fromId, named = {}) {
   const c = conns.get(connId || '');
   const sender = fromId && conns.task(fromId);
   const task = conns.addTask({ connId: c && inWs(c, ws || wsNow()) ? c.id : '', prompt, mentions: mentionsIn(prompt), agent: settings.get('agent'), ws: ws || wsNow() });
   const forWho = (sender && sender.turnOf) || null; // (started for a guest: theirs, as a job handed on is)
   if (sender) conns.updateTask(task.id, { from: fromOf(sender), ...(forWho ? { whose: forWho.id } : {}) });
+  // The project's job it's part of, if any: that of whoever started it, or the one given.
+  if (sender) { const c = projJobs.carry(conns.task(sender.id), conns.task(task.id), prompt, named); named.words = c.words; if (c.job) conns.updateTask(task.id, { job: c.job }); }
   if (sender && sender.assistant) conns.updateTask(sender.id, { gave: AS.giveTo(task.id, sender.reach || wsOfTask(sender), sender.gave) });
   runTask(task, sender ? messageFor(fromOf(sender), prompt) : prompt, true, forWho ? { text: prompt, from: fromOf(sender), forWho } : undefined);
   return task;

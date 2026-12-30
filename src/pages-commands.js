@@ -46,6 +46,7 @@ const { VERSION } = require('./mcp');
 //   oldchanges-main: hostId homeTask askOf sendAsks oldReply oldChange undoChange oldStop
 //   paykey-main: keyWaits payWaits billingFrom
 //   phone-main: PAGES_SEEN
+//   projectjobs-main: projectJobs projectJob
 //   projects-main: projects projectView projectAdd projectFile products productOpen productFix projectBack projectRestore accessView
 //     accessSet accessMenu
 //   run-main: taskRunners tabManual soundOf rawUrl fileUrl taskFilePath leftOf leftOut
@@ -88,7 +89,7 @@ let prefs, bare, setSideHidden, openSettings, welcomeStart, inWelcome, usageTold
   PAGES_SEEN, cardsWait, signWaits, cardFront, showUse, paneMine, showTab, writings, leftOf, leftOut, answerTask, needsList,
   needsPastNow, pastList, pastOpen, findAgy, agentOptions, terms, localTermStart, termStart, localTermSize, mailNow, checkSetup,
   agentStatus, signIns, setup, testAuthNow, signInTabs, conf, writeJson, mcp, cliInfo, cliInstall, confirmOwner, allStores,
-  dirSize, clearData, updater;
+  dirSize, clearData, updater, projectJobs, projectJob;
 function take(o) {
   ({ prefs = prefs, bare = bare, setSideHidden = setSideHidden, openSettings = openSettings, welcomeStart = welcomeStart,
     inWelcome = inWelcome, usageTold = usageTold, sendPages = sendPages, emailView = emailView, emailDo = emailDo, aiTry = aiTry,
@@ -140,7 +141,7 @@ function take(o) {
     terms = terms, localTermStart = localTermStart, termStart = termStart, localTermSize = localTermSize, mailNow = mailNow,
     checkSetup = checkSetup, agentStatus = agentStatus, signIns = signIns, setup = setup, testAuthNow = testAuthNow,
     signInTabs = signInTabs, conf = conf, writeJson = writeJson, mcp = mcp, cliInfo = cliInfo, cliInstall = cliInstall,
-    confirmOwner = confirmOwner, allStores = allStores, dirSize = dirSize, clearData = clearData, updater = updater } = o);
+    confirmOwner = confirmOwner, allStores = allStores, dirSize = dirSize, clearData = clearData, updater = updater, projectJobs = projectJobs, projectJob = projectJob } = o);
 }
 
 async function pageCommand(t, cmd, arg) {
@@ -449,6 +450,8 @@ async function pageCommand(t, cmd, arg) {
     }
     // A project's page (project.js).
     case 'project-get': return projectView(a && a.id, a && a.rel);
+    case 'project-jobs': return projectJobs(a && a.id);
+    case 'project-job': return projectJob(a && a.project, a && a.id);
     case 'project-add': return projectAdd(a.id, a.paths, a.rel, !!a.pick);
     case 'project-open': {
       const p = projects().get(String(a.id || '')), f = p && !p.archived && (projectFile(p.id, a.rel) || (a.finder && projects().store(p.id).abs(String(a.rel || ''))));

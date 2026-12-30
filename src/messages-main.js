@@ -30,7 +30,7 @@ const { file } = require('./ground');
 //   hooks-main: userWrote
 //   instructions-main: setupPrompt shortNote sysAgain sysGiven
 //   made-main: liveCards
-//   main: conns workspaces settings visits pylon
+//   main: conns workspaces settings visits pylon projJobs
 //   paykey-main: keyWaits payWaits
 //   projects-main: projects
 //   run-main: taskRunners runTask isBusy busyTask
@@ -44,7 +44,7 @@ let conns, AGENT_LABEL, setupPrompt, workspaces, wsNow, settings, attachLines, p
   pylon, sourcesShut, videoMain, IMG_EXT, attachSent, attachedDir, thereFrom, seesEvery, wsHome, reachFrom, jobEnded, projects,
   guestOn, busyTask, cardsWait, restsOn, FAST_MODEL, isQuitting, liveCards, shelf, look, offMay, AGENTS, userWrote, signWaits,
   keyWaits, payWaits, answer, asks, aiOf, thereAsk, closed, askedSaid, saidOn, attachMove, askShown, answeredHere, hideKeys,
-  dropAsk, sendPages, keepOk, lateSaid;
+  dropAsk, sendPages, keepOk, lateSaid, projJobs;
 function take(o) {
   ({ conns = conns, AGENT_LABEL = AGENT_LABEL, setupPrompt = setupPrompt, workspaces = workspaces, wsNow = wsNow,
     settings = settings, attachLines = attachLines, pushState = pushState, taskRunners = taskRunners, sameOne = sameOne,
@@ -57,7 +57,7 @@ function take(o) {
     shelf = shelf, look = look, offMay = offMay, AGENTS = AGENTS, userWrote = userWrote, signWaits = signWaits,
     keyWaits = keyWaits, payWaits = payWaits, answer = answer, asks = asks, aiOf = aiOf, thereAsk = thereAsk, closed = closed,
     askedSaid = askedSaid, saidOn = saidOn, attachMove = attachMove, askShown = askShown, answeredHere = answeredHere,
-    hideKeys = hideKeys, dropAsk = dropAsk, sendPages = sendPages, keepOk = keepOk, lateSaid = lateSaid } = o);
+    hideKeys = hideKeys, dropAsk = dropAsk, sendPages = sendPages, keepOk = keepOk, lateSaid = lateSaid, projJobs = projJobs } = o);
 }
 
 function taskPrompt(task, text, first) {
@@ -159,7 +159,7 @@ function oneAtATime(q, n, upTo) {
 }
 // A message as its step in the conversation: every way one comes in makes it here. safe: what may be shown of it when what
 // was typed is secret; re: the question it answers. read: it came into a turn that was already on.
-const youStep = (x, read) => ({ kind: 'you', text: x.text, on: x.on, in: !!read, ...(x.re ? { re: x.re } : {}), ...(x.safe ? { safe: x.safe } : {}), ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.from && x.forWho ? { whose: x.forWho.id } : {}), ...(x.over ? { over: true } : {}), ...(x.ans === undefined ? {} : { ans: x.ans }), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), ...(x.who ? { who: x.who } : {}), at: Date.now() });
+const youStep = (x, read) => ({ kind: 'you', text: x.text, on: x.on, in: !!read, ...(x.re ? { re: x.re } : {}), ...(x.safe ? { safe: x.safe } : {}), ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.from && x.forWho ? { whose: x.forWho.id } : {}), ...(x.over ? { over: true } : {}), ...(x.ans === undefined ? {} : { ans: x.ans }), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.job ? { job: x.job } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), ...(x.who ? { who: x.who } : {}), at: Date.now() });
 function sendQueued(id, upTo) {
   const t = conns.task(id);
   const q = (t && t.queue) || [];
@@ -366,13 +366,14 @@ function copyIn(task, from) {
 // sent: files with it (pyl read them): copies go in the receiver's folder. attach: the names of
 // designs, notes and sheets; one the sender made and names in quotes goes with it by itself, inside
 // one workspace only. Both conversations show the message and all that came with it. Gives the things.
-// hand: it's the handover to an agent just made, so no job, and no answer to wait for.
-async function messageTask(fromTask, task, text, sent, attach, chosen, hand) {
+// hand: it's the handover to an agent just made, so no job, and no answer to wait for. named: the project's job it's on, as
+// given with it ({ name, paused, done }: src/project-jobs.js); what its sender is told of that is put in its words.
+async function messageTask(fromTask, task, text, sent, attach, chosen, hand, named = {}) {
   if (task.there) throw Object.assign(new Error(`${taskName(task)} works on ${thereFrom(task)}’s Mac, for the user: its answer would come to them, not to you. Nothing was sent.`), { code: 1 });
   const from = fromOf(fromTask);
   let ws = wsOfTask(fromTask);
   const reply = !!fromTask.assistant && AS.isReply((conns.task(fromTask.id) || fromTask).steps, task.id, fromTask.reach);
-  const job = !!fromTask.assistant && !reply && !hand;
+  const gives = !!fromTask.assistant && !reply && !hand; // (a job of Assistant's: its row in the conversation says how it goes)
   if (fromTask.assistant) {
     // Its things may be in any workspace it reaches: the one it said, the receiver's, its own, the rest.
     const has = (w) => { try { const l = THINGS.all(w); (attach || []).forEach((n) => THINGS.find(n, w, l)); return true; } catch (e) { return false; } };
@@ -399,9 +400,11 @@ async function messageTask(fromTask, task, text, sent, attach, chosen, hand) {
   const full = (hand ? handoverFor : messageFor)(from, [text, thingLines(list, from.name), attachLines(files, from.name)].filter(Boolean).join('\n\n'));
   const got = list.map((x) => x.thing);
   const forWho = (conns.task(fromTask.id) || fromTask).turnOf; // (a guest's job, handed on, is still theirs: also what's asked in it)
-  const withIt = Object.assign({ ans: JOBS.answers(conns.task(fromTask.id) || fromTask, task.id) }, forWho ? { forWho } : {}, files.length ? { files } : {}, got.length ? { things: got } : {});
-  conns.updateTask(fromTask.id, { steps: (conns.task(fromTask.id) || fromTask).steps.concat([Object.assign({ kind: 'sent', to: fromOf(task), text, at: Date.now() }, withIt, { forWho: undefined, ans: undefined }, job ? { job: true } : {})]) });
-  if (fromTask.assistant) { const g = (conns.task(fromTask.id) || fromTask).gave; conns.updateTask(fromTask.id, { gave: reply ? AS.goesOn(task.id, fromTask.reach || wsOfTask(fromTask), g) : job ? AS.giveTo(task.id, fromTask.reach || wsOfTask(fromTask), g) : g }); }
+  const carried = projJobs.carry(conns.task(fromTask.id) || fromTask, task, text, Object.assign({ intro: hand }, named));
+  named.words = carried.words;
+  const withIt = Object.assign(carried.job ? { job: carried.job } : {}, { ans: JOBS.answers(conns.task(fromTask.id) || fromTask, task.id) }, forWho ? { forWho } : {}, files.length ? { files } : {}, got.length ? { things: got } : {});
+  conns.updateTask(fromTask.id, { steps: (conns.task(fromTask.id) || fromTask).steps.concat([Object.assign({ kind: 'sent', to: fromOf(task), text, at: Date.now() }, withIt, { forWho: undefined, ans: undefined }, gives ? { gives: true } : {})]) });
+  if (fromTask.assistant) { const g = (conns.task(fromTask.id) || fromTask).gave; conns.updateTask(fromTask.id, { gave: reply ? AS.goesOn(task.id, fromTask.reach || wsOfTask(fromTask), g) : gives ? AS.giveTo(task.id, fromTask.reach || wsOfTask(fromTask), g) : g }); }
   if (task.assistant) { Object.assign(withIt, { reach: reachFrom(fromTask, task) }); jobEnded(task, fromTask.id, 'done'); }
   if ((taskRunners.get(task.id) || {}).busy) {
     toQueue(task.id, Object.assign({ text, full, from }, withIt));
@@ -425,7 +428,7 @@ function toHear(x, j) {
   return { all, to: all.filter((g) => {
     const a = conns.task(g.id);
     if (!a || a.archived || a.there || (j.status === 'done' && g.said.length) || guestGone(j.who, a)) return false;
-    return !a.assistant || (a.steps || []).some((s) => s.kind === 'sent' && s.job && s.to.id === x.id && (!s.end || s.end.state !== 'done')) || g.started;
+    return !a.assistant || (a.steps || []).some((s) => s.kind === 'sent' && (s.gives || s.job === true) && s.to.id === x.id && (!s.end || s.end.state !== 'done')) || g.started;
   }) };
 }
 // held: no turn of its ended, what held a job may be gone (heldEnds).
@@ -462,6 +465,7 @@ async function tellEnded(id, j, to) {
   to.forEach((g, i) => {
     const a = conns.task(g.id);
     trace('job over ' + id, { status: j.status, from: g.id, told: tell[i] });
+    const job = projJobs.over(g.id, x, j.status, tell[i]);
     if (!tell[i] || !a || a.archived || guestGone(j.who, a)) return;
     const from = fromOf(x), near = a.assistant || wsOfTask(a) === wsOfTask(x); // (its last words stay in its workspace)
     const said = `${{ failed: `It failed on this job${j.error ? ': ' + String(j.error).trim().slice(0, 600) : '.'}`, stopped: `${by} stopped it before the job was done.` }[j.status] || 'It ended its turn on this job without writing back.'}`;
@@ -470,7 +474,7 @@ async function tellEnded(id, j, to) {
       : j.status === 'failed' ? `See what the job needs now: give it again (pyl agents message ${id} "…"), do it another way, or tell whoever it was for what's missing.`
         : `It may be done or not.${near ? ` What it did: pyl agents show ${id} --steps.` : ''} Go on with that, or ask it for what you need; and whoever the job was for hears what came of it.`;
     const full = `[From Pylon, not the user, on the job you gave “${from.name}” (${from.id}):]\n${said}${near && last ? `\nIts last words, not written to you:\n${last.slice(-4000)}` : ''}\n\n[${next}]`;
-    const m = Object.assign({ text, from, over: true }, j.who ? { forWho: j.who } : {}, a.assistant ? { reach: reachFrom(x, a) } : {});
+    const m = Object.assign({ text, from, over: true }, job ? { job } : {}, j.who ? { forWho: j.who } : {}, a.assistant ? { reach: reachFrom(x, a) } : {});
     if (a.assistant && j.status === 'done') jobEnded(a, id, 'done');
     try {
       if (busyTask(a.id)) toQueue(a.id, Object.assign({ full }, m));

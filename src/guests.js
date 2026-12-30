@@ -168,14 +168,14 @@ class Guests extends EventEmitter {
       // First which are theirs: a conversation of any other isn't taken there.
       const ids = agents.map((a) => a.id), s = ids.join();
       for (const id of g.sent.keys()) if (!ids.includes(id)) { g.sent.delete(id); g.things.delete(id); }
-      if (g.ids !== s) { g.ids = s; l.event('agents', { ids }); }
+      if (g.ids !== s) { g.ids = s; l.event('agents', { ids }); for (const x of g.sent.values()) x.steps = null; } // (which jobs they may see goes by it)
       for (const a of agents) {
         const { t, q, waits } = this.o.talk(d, a), h = JSON.stringify(headOf(a, t, d.id, { q, waits })), steps = t.steps || [];
         // Where it begins stays while it grows, or every new step would be all of them anew.
         let was = g.sent.get(a.id);
         if (was && was.h === h && was.steps === steps) { this.things(g, a, t); continue; }
         if (!was || steps.length - was.from > STEPS + MORE || steps.length < was.from) was = { h: '', all: [], from: Math.max(0, steps.length - STEPS), outs: Math.max(0, steps.length - OUTS) };
-        const all = steps.slice(was.from).map((x, i) => wordsOf(x, was.from + i < was.outs));
+        const all = steps.slice(was.from).map((x, i) => { const w = wordsOf(x, was.from + i < was.outs), j = x.job && x.kind === 'you' && this.o.job(agents, x.job); return j ? `${w.slice(0, -1)},"job":${JSON.stringify(j)}}` : w; });
         let same = 0;
         while (same < all.length && same < was.all.length && all[same] === was.all[same]) same++;
         const news = was.h !== h || same < all.length || same < was.all.length;

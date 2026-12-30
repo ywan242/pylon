@@ -43,6 +43,7 @@ function stepIn(x, v) {
   if (typeof x.in === 'boolean') o.in = x.in; // (whether it came in while the agent worked: turns.js)
   if (x.end) o.end = true;
   if (o.kind === 'you') Object.assign(o, said(x, v));
+  if (o.kind === 'you' && x.job && typeof x.job.name === 'string') o.job = { id: String(x.job.id || '').slice(0, 40), project: '', name: x.job.name.slice(0, 1000) };
   if (['you', 'made'].includes(o.kind)) { const l = THEIRS.cardsIn(x.things), c = o.kind === 'you' && THEIRS.commentsIn(x.comments); if (l.length) o.things = l; else if (o.kind === 'made') o.things = []; if (c) o.comments = c; }
   if (o.kind === 'cmd') o.cmd = o.cmd || ''; else if (o.kind === 'files') o.names = o.names || []; else if (o.kind === 'agent') o.title = o.title || 'Subagent'; else if (o.kind !== 'plan') o.text = o.text || '';
   return o;
