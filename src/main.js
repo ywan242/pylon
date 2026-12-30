@@ -168,7 +168,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'browser', privileges: { standar
 
 let cards;
 let voice = null; // src/voice.js: talking to Pylon (GPT-Live through Codex)
-let tools, mcp, conf, innerToken, settings, vault, memory, conns, pylon, apps;
+let tools, mcp, conf, settings, vault, memory, conns, pylon, apps;
 const signIns = {};
 // A task's own model and effort, as a page sent them: names only ('' is the default).
 const taskHow = (a) => ({ model: /^[\w.:\[\]\/ ()-]{0,80}$/.test(String(a.model || '')) ? String(a.model || '') : '', effort: ['', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(String(a.effort || '')) ? String(a.effort || '') : '' });
@@ -10589,7 +10589,6 @@ async function theirsCommand(t, a) {
   }
   return null;
 }
-const escHtml = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Your calendars as an .ics file (iCalendar), for Apple Calendar, Google Calendar or Outlook. The
 // Agents calendar (what runs on a schedule) stays out: it isn't entries.
 function calIcs(cal, only) {
@@ -12197,7 +12196,7 @@ async function pageCommand(t, cmd, arg) {
     case 'token-new': {
       conf.token = crypto.randomBytes(24).toString('hex');
       writeJson('connect.json', conf);
-      mcp.setTokens({ [conf.token]: 'terminal', [innerToken]: 'browser' });
+      mcp.setTokens({ [conf.token]: 'terminal' });
       return agentStatus();
     }
     case 'cli-info': return cliInfo();
@@ -13629,7 +13628,6 @@ async function start() {
   if (!conf.token) conf.token = crypto.randomBytes(24).toString('hex');
   if (!conf.port) conf.port = DEFAULT_PORT;
   writeJson('connect.json', conf);
-  innerToken = crypto.randomBytes(24).toString('hex');
   settings = new Settings(app.getPath('userData'));
   vault = new Vault(app.getPath('userData'), sealer());
   cards = new Cards({ vault, dir: app.getPath('userData') });
@@ -13988,7 +13986,7 @@ async function start() {
   // Outside the data folder (the sandbox can't read that) and short enough for a socket path.
   const sock = path.join(os.homedir(), 'Library', 'Caches', 'Pylon', 'pyl-' + crypto.createHash('sha256').update(app.getPath('userData')).digest('hex').slice(0, 10) + '.sock');
   takeUp();
-  mcp = await startMcp({ port: conf.port, sock, tokens: { [conf.token]: 'terminal', [innerToken]: 'browser' }, taskOf: (k) => taskKeys.get(k) || '', tools, onCall: onToolCall, dev: DEV ? dev : null,
+  mcp = await startMcp({ port: conf.port, sock, tokens: { [conf.token]: 'terminal' }, taskOf: (k) => taskKeys.get(k) || '', tools, onCall: onToolCall, dev: DEV ? dev : null,
     // Each command runs in its own scope, so the cards it opens can be withdrawn if its caller
     // goes away: a card nobody is waiting on any more only gets in the way.
     pyl: async (body, src, signal, note) => {

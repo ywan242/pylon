@@ -1,5 +1,5 @@
 'use strict';
-// Finds the user's own Claude Code and runs it in print mode, with this browser as its only MCP server.
+// Finds the user's own Claude Code and runs it in print mode, for a task or an agent.
 const { Runner: Base } = require('./runner');
 const { startAgent, modelOf } = require('./crowd');
 const { spawn, execFile } = require('child_process');
@@ -7,23 +7,6 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const seatbelt = require('./seatbelt');
-
-const SYSTEM = [
-  'You are Claude Code, running inside the user\'s web browser. You act on it only through the `browser` MCP tools:',
-  'tabs (tabs_list, tab_new, tab_select, tab_close), navigate, read_page, find, get_text, screenshot, click, type, key, scroll,',
-  'hover, set_value, wait, javascript, console, network and http_request.',
-  'The user sees the same tabs you act on. Each message begins with a line saying which tab they are looking at; work there',
-  'unless they ask otherwise, and open a new tab for a different site rather than leaving theirs.',
-  'Read with read_page or find, and take a screenshot when the layout matters. Refs like ref_12 come from read_page or find.',
-  'The browser is signed in as the user. Never type passwords, payment details or one-time codes yourself.',
-  'The user\'s vault holds their sign-ins, cards, addresses and personal details: when a form needs them, use vault_list and',
-  'vault_fill, which put the values into the page without showing them to you (the user may be asked first). When the user has',
-  'just typed details worth keeping, vault_offer_save asks them whether to save. If nothing in the vault fits, ask the user.',
-  'The browser keeps a memory for the user, for everything and per site; it is given to you with each request. When you learn',
-  'something durable that would help next time (where things are on a site, the user\'s preferences), save it with memory_add.',
-  'Do not send, buy, post, publish or delete anything unless the user asked for exactly that.',
-  'Keep replies short: say what you found or did in a few sentences, with numbers and names where they matter.',
-].join(' ');
 
 function sh(cmd, args, opts) {
   return new Promise((resolve) => {
@@ -164,13 +147,10 @@ function addCommand(url, token) {
 const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch']);
 
 class Runner extends Base {
-  // pyl: { system, env } runs it for a Pylon task instead: no MCP, only the pyl command (and Read,
-  // for the screenshots pyl saves).
-  constructor({ mcpUrl, token, cwd, pyl }) {
+  // pyl: { system, env, … }: what it runs with. It reaches Pylon by the pyl command, not by MCP.
+  constructor({ cwd, pyl }) {
     super();
-    this.pyl = pyl || null;
-    this.mcpUrl = mcpUrl;
-    this.token = token;
+    this.pyl = pyl;
     this.cwd = cwd;
     this.sessionId = null;
   }
@@ -181,30 +161,24 @@ class Runner extends Base {
   async launch(prompt, o) {
     const c = await findClaude();
     if (!c.ok) { this.fail('Claude Code isn’t installed. Install it from https://claude.com/claude-code, then press Check again in Settings › AI.'); return; }
-    const no = this.pyl ? seatbelt.claudeWhy() : ''; // (on a server: Claude Code itself only says that it failed)
+    const no = seatbelt.claudeWhy(); // (on a server: Claude Code itself only says that it failed)
     if (no) { this.fail(no); return; }
     fs.mkdirSync(this.cwd, { recursive: true });
-    const config = { mcpServers: { browser: { type: 'http', url: this.mcpUrl, headers: { Authorization: `Bearer ${this.token}` } } } };
-    const args = this.pyl
-      ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
-        '--allowedTools', ...(this.pyl.allow || ['Bash(pyl:*)', 'Bash(pyl *)', 'Read']), ...(this.pyl.deny && this.pyl.deny.length ? ['--disallowedTools', ...this.pyl.deny] : []),
-        // default, not dontAsk: that one refuses what Claude Code would ask about without looking at Pylon's hook
-        // (PermissionRequest, main.js), so zsh it can't take apart never ran. Anything else it would ask is refused in
-        // both, as nobody answers in -p.
-        // ~/Pylon (every task's and connection's folder) is part of its workspace: Claude Code
-        // otherwise refuses commands that go into a folder outside its working one (cd, ls there).
-        ...(this.pyl.writable || []).flatMap((d) => ['--add-dir', d]), '--permission-mode', 'default', ...(this.pyl.settings ? ['--settings', JSON.stringify(this.pyl.settings)] : []), '--append-system-prompt', this.pyl.system]
-      : ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-        '--mcp-config', JSON.stringify(config), '--strict-mcp-config',
-        '--allowedTools', 'mcp__browser', '--permission-mode', 'dontAsk',
-        '--append-system-prompt', SYSTEM];
+    const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+      '--allowedTools', ...(this.pyl.allow || ['Bash(pyl:*)', 'Bash(pyl *)', 'Read']), ...(this.pyl.deny && this.pyl.deny.length ? ['--disallowedTools', ...this.pyl.deny] : []),
+      // default, not dontAsk: that one refuses what Claude Code would ask about without looking at Pylon's hook
+      // (PermissionRequest, main.js), so zsh it can't take apart never ran. Anything else it would ask is refused in
+      // both, as nobody answers in -p.
+      // ~/Pylon (every task's and connection's folder) is part of its workspace: Claude Code
+      // otherwise refuses commands that go into a folder outside its working one (cd, ls there).
+      ...(this.pyl.writable || []).flatMap((d) => ['--add-dir', d]), '--permission-mode', 'default', ...(this.pyl.settings ? ['--settings', JSON.stringify(this.pyl.settings)] : []), '--append-system-prompt', this.pyl.system];
     const model = modelOf(o.model);
     if (model) args.push('--model', model);
     if (o.effort) args.push('--effort', o.effort);
     if (this.sessionId) args.push('--resume', this.sessionId, ...(this.copy ? ['--fork-session'] : [])); // (copy: what it does goes in a copy of the conversation)
 
     const started = Date.now();
-    const env = this.pyl ? Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
+    const env = Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH });
     if (this.halted()) return;
     this.from = this.sessionId || 'new'; this.first = !this.sessionId;
     const proc = startAgent('claude', c.path, c.path, args, { cwd: this.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] }, this.start.bind(this));
@@ -212,8 +186,7 @@ class Runner extends Base {
     this.wire(proc, started);
     // For a task it stays open until the turn is over and nothing of its own runs in the background, so
     // it can be asked to step aside, and told more (aside, tell, below).
-    if (this.pyl) this.write(prompt);
-    else proc.stdin.end(prompt);
+    this.write(prompt);
   }
 
   // Again after a restart: what's streamed word by word isn't shown any more (only that it goes on counts).
@@ -227,9 +200,9 @@ class Runner extends Base {
     this.lines(proc, (ev) => {
       if (ev.type === 'result') gotResult = true;
       this.onEvent(ev);
-      if (this.pyl && ev.type === 'result' && !this.bg.length) proc.stdin.end();
+      if (ev.type === 'result' && !this.bg.length) proc.stdin.end();
       // The last of them ended: it goes on by itself with that. If it doesn't, it's over.
-      else if (this.pyl && this.ended && !this.bg.length) { clearTimeout(this.overT); this.overT = setTimeout(() => { if (this.ended && !this.bg.length) proc.stdin.end(); }, 5000); }
+      else if (this.ended && !this.bg.length) { clearTimeout(this.overT); this.overT = setTimeout(() => { if (this.ended && !this.bg.length) proc.stdin.end(); }, 5000); }
       if (!this.catching) this.bgSay();
     });
     proc.once('caught', () => { this.bgSay(); if (this.idle || this.hears) this.emit('idle'); });
@@ -295,13 +268,13 @@ class Runner extends Base {
 
   write(text) { this.proc.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null }) + '\n'); }
   // Its turn is over and it only waits for commands or subagents of its own: a message goes straight in, and they go on.
-  get hears() { return !!(this.pyl && this.proc && this.ended && this.bg.length && !this.stopped && this.proc.stdin.writable); }
+  get hears() { return !!(this.proc && this.ended && this.bg.length && !this.stopped && this.proc.stdin.writable); }
   tell(text) { this.ended = null; this.told = text; this.write(text); }
   // A message came while a command runs: Claude Code moves what its turn waits for to the background
   // (as Ctrl+B does there), so the agent reads the message now. The command goes on, and it hears
   // when it ends. Only one Claude Code says has started (a few seconds in): asked sooner, it does nothing.
   aside() {
-    if (!this.pyl || !this.proc || this.stopped || !this.proc.stdin.writable || ![...this.fg.values()].some(Boolean)) return false;
+    if (!this.proc || this.stopped || !this.proc.stdin.writable || ![...this.fg.values()].some(Boolean)) return false;
     this.proc.stdin.write(JSON.stringify({ type: 'control_request', request_id: `aside-${Date.now()}`, request: { subtype: 'background_tasks' } }) + '\n');
     return true;
   }
@@ -310,8 +283,6 @@ class Runner extends Base {
     if (ev.session_id) this.sessionId = ev.session_id;
     if (ev.type === 'stream_event' && ev.event) { if (ev.event.type === 'message_start' && !ev.parent_tool_use_id) { this.ended = null; this.emit('item', { kind: 'goes' }); } this.onStream(ev.event, ev.parent_tool_use_id || ''); return; }
     if (ev.type === 'system' && ev.subtype === 'init') {
-      const b = (ev.mcp_servers || []).find((s) => s.name === 'browser');
-      if (b && b.status !== 'connected') this.emit('item', { kind: 'note', tone: 'error', text: `Claude Code can’t reach Pylon’s tools (${b.status}).` });
       this.emit('item', { kind: 'session', id: ev.session_id, model: ev.model, from: this.from });
     } else if (ev.type === 'system' && ev.subtype === 'compact_boundary') {
       const m = ev.compact_metadata || ev.compactMetadata || {};
@@ -514,4 +485,4 @@ function look(system, input, images, o) {
   return think(system, `${input}\n\nOpen each image with your Read tool, in this order:\n${list}`, Object.assign({}, o, { tools: 'Read', cwd: path.dirname(images[0]) }));
 }
 
-module.exports = { Runner, findClaude, nameTask, cleanName, think, look, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv, sh, explain, SYSTEM };
+module.exports = { Runner, findClaude, nameTask, cleanName, think, look, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv, sh, explain };

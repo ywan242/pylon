@@ -10,7 +10,7 @@ const seatbelt = require('./seatbelt');
 const LEAN = require('./lean');
 const os = require('os');
 const path = require('path');
-const { loginEnv, cleanEnv, sh, explain, SYSTEM } = require('./claude');
+const { loginEnv, cleanEnv, sh, explain } = require('./claude');
 
 let found = null;
 async function findCodex(force) {
@@ -52,13 +52,6 @@ async function codexModels(c) {
     offered = { at: Date.now(), models: list.map((m) => ({ id: m.slug, name: m.display_name || m.slug })) };
   } catch (e) { return (offered && offered.models) || []; }
   return offered.models;
-}
-function configModel() {
-  try {
-    const top = fs.readFileSync(path.join(os.homedir(), '.codex', 'config.toml'), 'utf8').split(/^\s*\[/m)[0];
-    const m = /^\s*model\s*=\s*"([^"]*)"/m.exec(top);
-    return m ? m[1] : '';
-  } catch (e) { return ''; }
 }
 // The newest model Codex offers ('' when it can't say: then its own default). In a test copy the newest Sol, not the
 // dearest, which is listed first (as crowd.js, modelOf, for Claude).
@@ -114,9 +107,9 @@ function hookArgs(c) {
 }
 
 class CodexRunner extends Base {
-  constructor({ mcpUrl, token, cwd, pyl }) {
+  constructor({ cwd, pyl }) {
     super();
-    Object.assign(this, { mcpUrl, token, cwd, pyl: pyl || null });
+    Object.assign(this, { cwd, pyl });
     this.threadId = null;
   }
 
@@ -127,22 +120,16 @@ class CodexRunner extends Base {
     if (!c.ok) { this.fail('Codex isn’t installed. Install it with `npm install -g @openai/codex`, then press Check again in Settings › AI.'); return; }
     fs.mkdirSync(this.cwd, { recursive: true });
     const q = (s) => JSON.stringify(s);
-    const conf = [
-      `mcp_servers.browser.url=${q(this.mcpUrl)}`,
-      'mcp_servers.browser.bearer_token_env_var="PYLON_MCP_TOKEN"',
-      'mcp_servers.browser.default_tools_approval_mode="approve"',
-      `developer_instructions=${q(SYSTEM.replace(/You are Claude Code/, 'You are Codex'))}`,
-    ];
     // A Pylon task: no MCP; pyl reaches Pylon on 127.0.0.1, so the sandbox lets it connect.
-    const pylConf = this.pyl ? [`developer_instructions=${q(this.pyl.system)}`, 'sandbox_workspace_write.network_access=true', ...(this.pyl.writable ? [`sandbox_workspace_write.writable_roots=${JSON.stringify(this.pyl.writable)}`] : []), `shell_environment_policy.set=${'{'}${Object.entries(this.pyl.env).filter(([k]) => k !== 'PATH_PREFIX').map(([k, v]) => `${k}=${q(v)}`).join(', ')}${'}'}`] : null;
+    const conf = [`developer_instructions=${q(this.pyl.system)}`, 'sandbox_workspace_write.network_access=true', ...(this.pyl.writable ? [`sandbox_workspace_write.writable_roots=${JSON.stringify(this.pyl.writable)}`] : []), `shell_environment_policy.set=${'{'}${Object.entries(this.pyl.env).filter(([k]) => k !== 'PATH_PREFIX').map(([k, v]) => `${k}=${q(v)}`).join(', ')}${'}'}`];
     // A Pylon task on a Mac runs in Pylon's own sandbox (src/seatbelt.js), the same boundary as the
     // other agents', so Codex's own is off: its workspace-write mode allows no writes outside its
     // roots (package caches, Downloads), and can't keep it from Pylon's data.
-    const own = this.pyl && seatbelt.available();
-    const args = ['exec', '--json', '--skip-git-repo-check', '--sandbox', own ? 'danger-full-access' : this.pyl ? 'workspace-write' : 'read-only', '-C', this.cwd];
-    for (const x of pylConf || conf) args.push('-c', x);
-    if (this.pyl) args.push(...await hookArgs(c));
-    if (this.pyl) args.push('-c', `model_auto_compact_token_limit=${LEAN.other.at}`); // (shortened there: src/lean.js)
+    const own = seatbelt.available();
+    const args = ['exec', '--json', '--skip-git-repo-check', '--sandbox', own ? 'danger-full-access' : 'workspace-write', '-C', this.cwd];
+    for (const x of conf) args.push('-c', x);
+    args.push(...await hookArgs(c));
+    args.push('-c', `model_auto_compact_token_limit=${LEAN.other.at}`); // (shortened there: src/lean.js)
     const model = o.model || await liveModel(c);
     if (model) args.push('-m', model);
     if (o.effort) args.push('-c', `model_reasoning_effort="${o.effort}"`);
@@ -150,7 +137,7 @@ class CodexRunner extends Base {
     args.push('-');
 
     const started = Date.now();
-    const env = this.pyl ? Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : Object.assign({}, c.env, { PYLON_MCP_TOKEN: this.token });
+    const env = Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH });
     const [cmd, argv] = own ? seatbelt.wrap(c.path, args, this.pyl) : [c.path, args];
     if (this.halted()) return;
     this.from = this.threadId || 'new'; this.model = model;
@@ -265,4 +252,4 @@ function codexLook(system, input, images, o) {
   return codexThink(system, `${input}\n\nThe ${images.length} images attached, in order, are 1 to ${images.length}.`, Object.assign({}, o, { images }));
 }
 
-module.exports = { CodexRunner, findCodex, codexEnv, codexAuth, codexThink, codexLook, liveModel, configModel, forgetModels };
+module.exports = { CodexRunner, findCodex, codexEnv, codexAuth, codexThink, codexLook, liveModel, forgetModels };

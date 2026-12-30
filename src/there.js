@@ -10,7 +10,7 @@ const { EventEmitter } = require('events');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
-const { Link, pack, unpack, deviceName } = require('./link');
+const { Link, pack, unpack } = require('./link');
 const { real, sendFile } = require('./home');
 const { keepTyped, typedIn } = require('./typed');
 const DOCK = require('./dock');
@@ -448,4 +448,4 @@ class There extends EventEmitter {
     this.views.clear();
   }
 }
-module.exports = { There, deviceName };
+module.exports = { There };

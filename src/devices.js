@@ -16,7 +16,7 @@ const qrcode = require('./qrcode'); // qrcode-generator by Kazuhiko Arase (MIT)
 
 const PHONE_MS = 10 * 60000; // how long a QR code works
 
-// o: { file, safe (seals: safeStorage, or a test copy's own), relay(), settings, home: Home's options, there: There's, phone: Phones', win(), prefsTheme(), changed() }
+// o: { file, safe (seals: safeStorage, or a test copy's own), relay(), settings, home: Home's options, there: There's, phone: Phones', win(), changed() }
 class Devices extends EventEmitter {
   constructor(o) {
     super();

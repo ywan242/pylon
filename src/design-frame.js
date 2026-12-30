@@ -75,4 +75,4 @@ function framed(page, o) {
   return `<!doctype html><html><head><meta charset="utf-8"><style>${CSS}</style></head><body>${sidebar(app, kind)}${main}</body></html>`;
 }
 
-module.exports = { framed, KINDS, W, H, PAGE_W: { window: W.window - SIDE, task: PANEL } };
+module.exports = { framed, KINDS, W, H };

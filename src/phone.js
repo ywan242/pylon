@@ -237,9 +237,8 @@ function cardsOf(t, mac) {
     return Object.assign(x, { id: c.task, who: c.name, at: c.at });
   });
 }
-// folds: for a phone that knows a turn's line (foldedOf); not: one with an older page.
-function talkOf(t, want, mac, folds, had = -1, more = 0) {
-  const l = folds ? foldedOf(t, want, mac, had, more) : itemsOf(t, want, mac);
+function talkOf(t, want, mac, had = -1, more = 0) {
+  const l = foldedOf(t, want, mac, had, more);
   return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working && !(t.there && t.nostop), now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), cards: cardsOf(t, mac), ...(t.signedIn ? { in: t.signedIn } : {}), site: t.site ? { conn: t.site.conn, name: t.site.name, host: t.site.host || '' } : null, error: t.error || '', cut: t.status === 'stopped' && !!t.interrupted,
     first: t.first && t.first.about ? { about: t.first.about.replace('on this Mac', 'on your Mac'), starts: t.first.starts, wait: !!t.first.wait } : null,
     took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
@@ -277,7 +276,7 @@ function doingOf(t, one) {
 class Phone {
   constructor(d, link) {
     this.phone = true; this.live = null; // live: the page it uses (site-far.js): { id: the conversation, at: last asked for }
-    Object.assign(this, { d, id: d.id, name: d.name, link, on: false, used: 0, talk: '', want: MORE, last: {}, folds: false, files: new Map() });
+    Object.assign(this, { d, id: d.id, name: d.name, link, on: false, used: 0, talk: '', want: MORE, last: {}, files: new Map() });
   }
   inUse() { return this.on && this.link.isOpen && Date.now() - this.used < IN_USE; }
 }
@@ -308,9 +307,9 @@ class Phones extends EventEmitter {
     l.handle('look', did((a) => {
       const talk = a.talk && this.o.task(String(a.talk)) ? String(a.talk) : '', want = Math.min(2000, Math.max(MORE, a.want | 0));
       // The same one again (Show earlier, unlocked, back online): from the first it had, or as many more before it as it asks for.
-      const folds = a.folds >= 2, again = !!talk && talk === p.talk && want >= p.want && folds && p.folds;
+      const again = !!talk && talk === p.talk && want >= p.want;
       p.more = again ? (p.more || 0) + want - p.want : 0;
-      p.last = again ? { first: p.last.first } : {}; p.folds = folds;
+      p.last = again ? { first: p.last.first } : {};
       p.talk = talk; p.want = want; p.words.clear();
       if (p.talk) this.o.seen(p.talk);
       this.o.looked();
@@ -423,7 +422,7 @@ class Phones extends EventEmitter {
   sendTalk(p) {
     const t = this.o.task(p.talk);
     if (!t) { p.link.event('gone', { id: p.talk }); p.talk = ''; return; }
-    const { items, ...head } = talkOf(t, p.want, this.o.name(), p.folds, p.last.first, p.more);
+    const { items, ...head } = talkOf(t, p.want, this.o.name(), p.last.first, p.more);
     p.more = 0;
     const all = items.map((x) => JSON.stringify(x)), was = p.last.items || [], h = JSON.stringify(head);
     let same = 0;

@@ -107,7 +107,7 @@ function startMcp({ port, sock, tokens: initial, taskOf, tools, onCall, dev, pyl
         who = String(info.name || who || 'mcp-client').slice(0, 60);
         if (!req.headers['x-browser-client']) { newSession = crypto.randomUUID(); sessions.set(newSession, who); }
       }
-      const a = await handle(m, source, who || (source === 'browser' ? 'claude-code' : 'mcp-client'));
+      const a = await handle(m, source, who || 'mcp-client');
       if (a) answers.push(a);
     }
     const extra = newSession ? { 'Mcp-Session-Id': newSession } : {};
