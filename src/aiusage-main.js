@@ -17,11 +17,16 @@ function take(o) {
 
 const AIS = ['claude', 'codex', 'antigravity'];
 const GAP = 3 * 60000;
+const HOUR = 3600000;
+const LONG = 90000; // a program that hasn't said by then won't
 const SOON = 4000; // after a turn: what comes right behind it goes first
 const known = new Map(); // ai → what it said last, and at
 const reading = new Map(); // ai → { p: the promise of it, again: asked for anew meanwhile }
 const tried = new Map(); // ai → when it was last asked, whatever came of it
 const soon = new Map(); // ai → timer
+const signed = new Set(); // signed in since it was last asked
+const again = new Set(); // asked to see whether its limit is lifted
+const watched = new Map(); // ai → timer
 let told = '';
 
 // A limit an agent ran into is one here too, whatever the numbers say; one whose time has come is over.
@@ -52,19 +57,28 @@ function read(ai) {
   const me = { again: false };
   tried.set(ai, Date.now());
   reading.set(ai, me);
-  me.p = (async () => pretended(ai) || ASK[ai](findAgy))().catch((e) => ({ why: 'failed', said: e.message })).then((r) => {
-    reading.delete(ai);
+  let timer;
+  const long = new Promise((ok) => { timer = setTimeout(() => ok({ why: 'failed', said: 'no answer' }), LONG); });
+  me.p = Promise.race([(async () => pretended(ai) || ASK[ai](findAgy))(), long]).catch((e) => ({ why: 'failed', said: e.message })).then((r) => {
+    clearTimeout(timer); reading.delete(ai);
     if (me.again) return read(ai);
     if (r.why === 'failed') trace('ai-usage', ai, 'didn’t say', r.said || '');
     // It couldn't say this once: what it said before stands, with its own time.
     if (r.why !== 'failed' || !known.has(ai) || known.get(ai).why) known.set(ai, Object.assign({ at: Date.now() }, r.why ? { why: r.why, line: ASK.WHY[r.why] } : r));
-    if (r.full && r.until) aiUntil(ai, r.until);
+    aiUntil(ai, r, { signedIn: signed.delete(ai), again: again.delete(ai) });
+    watch(ai);
     tell();
   });
   return me.p;
 }
 // Now, though it was asked a moment ago: that answer may be from before.
 function anew(ai) { const on = reading.get(ai); if (on) { on.again = true; return on.p; } return read(ai); }
+
+// Tasks wait for a time that's from these numbers: read again every hour, as the limit may be lifted before (ai-main.js, aiUntil).
+function watch(ai) {
+  const counted = () => { const t = aiTrouble.get(ai); return !!t && t.kind === 'limit' && !!t.counted; };
+  if (counted() && !watched.has(ai)) watched.set(ai, setTimeout(() => { watched.delete(ai); if (counted()) { again.add(ai); anew(ai); } }, HOUR));
+}
 
 // All of them, now (a test copy's: what they're pretended to say changed).
 const usageAnew = () => { for (const ai of AIS) { known.delete(ai); anew(ai); } };
@@ -73,7 +87,7 @@ let heard = false;
 function hear() {
   if (heard) return;
   heard = true;
-  for (const ai of AIS) if (signIns[ai]) signIns[ai].on('done', (r) => { if (r && r.ok) { known.delete(ai); anew(ai); } }); // (maybe another account)
+  for (const ai of AIS) if (signIns[ai]) signIns[ai].on('done', (r) => { if (r && r.ok) { known.delete(ai); signed.add(ai); anew(ai); } }); // (maybe another account)
 }
 // A screen that shows it opened. → what's known now; what's new comes as the event.
 function usageAsk() {

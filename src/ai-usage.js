@@ -12,7 +12,7 @@ const { spawn } = require('child_process');
 const os = require('os');
 const { findClaude, authStatus, sh } = require('./claude');
 const { findCodex } = require('./codex');
-const { limits } = require('./codex-account');
+const { limits, quit } = require('./codex-account');
 
 const WHY = { none: 'not installed', signedout: 'not signed in', key: 'no plan: it’s paid by use', old: 'its program is too old to say', failed: 'it didn’t say' };
 const NAMES = { free: 'Free', go: 'Go', plus: 'Plus', pro: 'Pro', max: 'Max', team: 'Team', business: 'Business', enterprise: 'Enterprise', edu: 'Edu' };
@@ -38,7 +38,7 @@ function claudeAsk(c) {
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
       '--setting-sources', 'user', '--settings', '{"disableAllHooks":true}'];
     let p, buf = '', timer = null;
-    const end = (r) => { clearTimeout(timer); resolve(r); try { p.kill(); } catch (e) { /* gone */ } };
+    const end = (r) => { clearTimeout(timer); resolve(r); if (p) quit(p); };
     try { p = spawn(c.path, args, { cwd: os.tmpdir(), env: c.env, stdio: ['pipe', 'pipe', 'ignore'] }); } catch (e) { resolve(null); return; }
     timer = setTimeout(() => end(null), 30000);
     p.on('error', () => end(null)); p.on('close', () => end(null)); p.stdin.on('error', () => { /* its close says so */ });
@@ -48,7 +48,7 @@ function claudeAsk(c) {
       for (let i; (i = buf.indexOf('\n')) >= 0;) {
         const line = buf.slice(0, i); buf = buf.slice(i + 1);
         let m; try { m = JSON.parse(line); } catch (e) { continue; }
-        if (m.type === 'control_response' && m.response) { end(m.response); return; }
+        if (m && m.type === 'control_response' && m.response) { end(m.response); return; }
       }
     });
     p.stdin.write(JSON.stringify({ type: 'control_request', request_id: 'usage', request: { subtype: 'get_usage', skip_behaviors: true } }) + '\n');
@@ -114,7 +114,7 @@ async function antigravity(findAgy) {
   const c = await findAgy();
   if (!c.ok) return { why: 'none' };
   if (!c.usage) return { why: 'old' }; // (asked anyway, it would take the word for a message)
-  const how = { env: c.env, cwd: os.tmpdir(), timeout: 30000 }, r = await sh(c.path, ['usage', '--json'], how);
+  const how = { env: c.env, cwd: os.tmpdir(), timeout: 30000, killSignal: 'SIGKILL' }, r = await sh(c.path, ['usage', '--json'], how);
   if (r.code === 0) return agyOf(r.stdout);
   return { why: (await sh(c.path, ['login', '--status'], how)).code ? 'signedout' : 'failed' };
 }

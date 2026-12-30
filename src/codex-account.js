@@ -6,6 +6,14 @@ const { spawn } = require('child_process');
 const EventEmitter = require('events');
 const os = require('os');
 
+// Ends program p; one that doesn't listen is ended for it a little later.
+function quit(p) {
+  if (p.exitCode !== null || p.signalCode !== null) return;
+  const timer = setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) { /* gone */ } }, 3000);
+  p.once('exit', () => clearTimeout(timer));
+  try { p.kill(); } catch (e) { /* gone */ }
+}
+
 // One app-server, for a question or two. on: what it says by itself; gone: it ended.
 function server(c, { on, gone }) {
   const p = spawn(c.path, ['app-server'], { env: c.env || process.env, cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'ignore'] }), waits = new Map();
@@ -18,6 +26,7 @@ function server(c, { on, gone }) {
     for (let i; (i = buf.indexOf('\n')) >= 0;) {
       const line = buf.slice(0, i); buf = buf.slice(i + 1);
       let m; try { m = JSON.parse(line); } catch (e) { continue; }
+      if (!m) continue;
       const w = !m.method && waits.get(m.id);
       if (w) { waits.delete(m.id); if (m.error) w.rej(new Error(m.error.message || 'Codex said no.')); else w.res(m.result || {}); } else if (m.method && on) on(m.method, m.params || {});
     }
@@ -31,7 +40,7 @@ function server(c, { on, gone }) {
   });
   const ready = ask('initialize', { clientInfo: { name: 'pylon', title: 'Pylon', version: '1' }, capabilities: { experimentalApi: true } }).then(() => put({ method: 'initialized' }));
   ready.catch(() => {});
-  return { ask: async (...a) => { await ready; return ask(...a); }, end: () => { try { p.kill(); } catch (e) { /* gone */ } } };
+  return { ask: async (...a) => { await ready; return ask(...a); }, end: () => quit(p) };
 }
 
 // → { type: 'chatgpt' | 'apiKey' | …, '' for none, plan, who }. fresh: asked of ChatGPT again, not as it was at the sign-in.
@@ -91,4 +100,4 @@ class CodeSignIn extends EventEmitter {
   cancel() { if (this.on_) this.on_.end({ ok: false, cancelled: true }); }
 }
 
-module.exports = { account, limits, CodeSignIn };
+module.exports = { account, limits, CodeSignIn, quit };

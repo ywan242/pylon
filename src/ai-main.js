@@ -264,11 +264,11 @@ function subagentEnv(agent) {
    One state for every agent on an AI (src/trouble.js says what an error means): its account signed
    out, its command gone, its limit used up, no internet, or it crashed. A task that hit it waits
    (status 'waits') instead of failing; a message to an agent on it waits in its queue; and once it's
-   over every one goes on by itself: at the limit's reset, after a wait when offline, when the
+   over every one goes on by itself: at the limit's reset (or once its numbers say it's lifted), after a wait when offline, when the
    sign-in or install is done (looked at every 20 s), or Try now. One task goes first; when its turn
    works, the rest follow. A crash is tried again once by itself before it's shown. */
 const AI_NAME = { claude: 'Claude', codex: 'ChatGPT', antigravity: 'Gemini' };
-const aiTrouble = new Map(); // agent → { kind, until, tries, since, tasks: Map(task id → 'turn' | 'queue'), probe, timer }
+const aiTrouble = new Map(); // agent → { kind, until, counted: until is from its numbers, tries, since, tasks: Map(task id → 'turn' | 'queue'), probe, timer }
 const aiShown = (t) => !((t.kind === 'crash' && t.tries < 2) || (t.kind === 'offline' && Date.now() - t.since < 30000));
 function aiView() {
   return [...aiTrouble].filter(([, t]) => aiShown(t)).map(([agent, t]) => Object.assign({ agent, kind: t.kind, until: t.until || 0, name: AI_NAME[agent] || agent }, TROUBLE.words(t, AI_NAME[agent] || agent)));
@@ -282,7 +282,7 @@ function aiChanged() { pushState(); sendPages('tasks', null); }
 function aiHit(agent, tr, id, why) {
   const was = aiTrouble.get(agent);
   const t = was && was.kind === tr.kind ? was : { kind: tr.kind, tries: 0, since: Date.now(), tasks: was ? was.tasks : new Map() };
-  t.until = tr.until || 0; t.tries += 1; t.probe = '';
+  t.until = tr.until || 0; t.counted = false; t.tries += 1; t.probe = '';
   if (id) t.tasks.set(id, 'turn');
   aiTrouble.set(agent, t);
   trace('ai ' + agent, `${tr.kind}${t.until ? ' until ' + new Date(t.until).toISOString() : ''} (try ${t.tries}): ${String(why || '').slice(0, 160)}`);
@@ -291,13 +291,27 @@ function aiHit(agent, tr, id, why) {
   // An offline line shows only after 30 s of trying: drawn again then.
   if (tr.kind === 'offline' && t.tries === 1) setTimeout(aiChanged, 31000);
 }
-// When its limit resets, by the AI's own numbers (aiusage-main.js), where the error's words didn't say.
-function aiUntil(agent, until) {
+// What the AI's own numbers say of its limit (r: ai-usage.js), each time they're read: when it resets, where the error's words
+// didn't say; and that it's lifted before that (credits, a bigger plan), so what waits goes now. signedIn: read after a
+// sign-in, maybe another account's, so the numbers go before the error's words too. again: read to see whether it's lifted; when
+// they don't say, a turn does.
+function aiUntil(agent, r, { signedIn, again }) {
   const t = aiTrouble.get(agent);
-  if (!t || t.kind !== 'limit' || t.until || until <= Date.now()) return;
-  t.until = until;
-  aiSchedule(agent); aiChanged();
+  if (!t || t.kind !== 'limit') return;
+  if (r.full) {
+    if (r.until <= Date.now() || (t.until && !t.counted && !signedIn)) return;
+    const same = t.until === r.until;
+    t.until = r.until; t.counted = true;
+    aiSchedule(agent); if (!same) aiChanged();
+  } else if (signedIn ? !['signedout', 'none'].includes(r.why) : t.counted && (again || !r.why || r.why === 'key')) {
+    if (aiTrying(t)) return; // that turn says it
+    t.until = 0; t.counted = false;
+    trace('ai ' + agent, 'its limit is lifted: tried now');
+    aiTry(agent); aiChanged();
+  }
 }
+const aiTrying = (t) => { const r = t.probe && taskRunners.get(t.probe); return !!(r && r.busy); };
+const DAY = 86400000;
 function aiSchedule(agent) {
   const t = aiTrouble.get(agent);
   if (!t) return;
@@ -307,6 +321,7 @@ function aiSchedule(agent) {
     : t.kind === 'crash' ? (t.tries < 2 ? 3000 : 0)
     : 20000; // signed out, or gone: look again whether it's back
   if (!wait) return; // crashed again: Start again
+  if (wait > DAY) { t.timer = setTimeout(() => aiSchedule(agent), DAY); return; } // (setTimeout takes 24.8 days at most: more is at once)
   t.timer = setTimeout(() => (['signedout', 'missing'].includes(t.kind) ? aiLook(agent) : aiTry(agent)), wait);
 }
 // Signed in again, or installed again? Then it goes on; else look again later.
