@@ -62,7 +62,7 @@ const projectJob = (id, job) => (live(id) ? J.one(String(id), String(job || ''))
 // heard of (each line is read again at every step), and all of them again when its conversation is new or was shortened (whole).
 // It counts as told once it has done something with the turn (jobsTold). In a guest's turn: only what they see too.
 const toldNow = new Map(); // task id → { who, names }
-function jobsNote(t, whole) {
+function jobsNote(t, whole, room = Infinity) { // (longer than room: nothing, and it isn't told)
   toldNow.delete(t.id);
   if (whole && t.jobsTold) conns.updateTask(t.id, { jobsTold: null });
   const p = t.kind === 'agent' && !t.there && projectOf(t), lead = (x) => { const up = x.parent && conns.task(x.parent); return up && !up.archived ? up.id : ''; };
@@ -75,8 +75,10 @@ function jobsNote(t, whole) {
     const cut = (j) => (j.name.length > 120 ? j.name.slice(0, 120).replace(/\s+\S*$/, '') + '…' : j.name), had = ((t.jobsTold || {})[who] || []);
     const names = l.open.concat(l.done).map(cut), list = (x) => x.map((j) => `“${cut(j)}”`).join(', ');
     if (!l.open.concat(l.done).some((j) => !had.includes(cut(j)) && (whole || !had.length || j.by !== t.id))) return ''; // (what it named itself it knows)
+    const line = `[Pylon: ${[l.open.length ? `Open jobs: ${list(l.open)}${l.more ? ` and ${l.more} more` : ''}.` : '', l.done.length ? `Done lately: ${list(l.done)}.` : ''].filter(Boolean).join(' ')}]\n\n`;
+    if (line.length > room) return '';
     toldNow.set(t.id, { who, names: [...new Set(had.concat(names))].slice(-60) });
-    return `[Pylon: ${[l.open.length ? `Open jobs: ${list(l.open)}${l.more ? ` and ${l.more} more` : ''}.` : '', l.done.length ? `Done lately: ${list(l.done)}.` : ''].filter(Boolean).join(' ')}]\n\n`;
+    return line;
   } catch (e) { console.error('The jobs an agent is told:', e); return ''; }
 }
 function jobsTold(id) {

@@ -6,7 +6,7 @@
 // was done, open: [who was asked and hasn't answered: { from, to, at, was }], answered, paused, done: { at, by } once it's said,
 // ms, since, on: { agent: since when }, spent: { agent: ms }, names, n, msgs: [{ n, from, to, line, at, by: 'name' when --job was given with it,
 // 'auto' when Pylon named it, as: the name it was given under, when that isn't the job's }], old: [names it had], full: what Pylon's name for
-// it was cut from, was: [ids of jobs put into it], state }.
+// it was cut from, cuts: [those of its old names that were cut], was: [ids of jobs put into it], state }.
 const crypto = require('crypto');
 
 /* ---------- Names ---------- */
@@ -83,6 +83,8 @@ function apart(name, j) {
 }
 
 const called = (j) => [j.name, j.full, ...(j.old || [])].filter(Boolean);
+// Only the beginning of what it's about, as Pylon cut it: another may begin the same. (A name it was given since says it whole.)
+const cut = (j, name) => ((j.auto && j.full && name === j.name) || (j.cuts || []).includes(name));
 const RANK = { needs: 0, working: 1, open: 2, paused: 3, done: 4 };
 const said = (j, n) => ({ id: j.id, project: j.project, name: j.name, n }); // what a message has of it (n: which of its messages)
 
@@ -166,7 +168,7 @@ class ProjectJobs {
       return x;
     };
     const asked = (a, b) => this.of(p).filter((x) => x.open.some((h) => h.from === a.id && h.to === b.id)).sort((x, y) => y.at - x.at)[0] || null;
-    const on = this.now(from), like = (name, whole) => { const l = this.of(p).filter((x) => x.state !== 'done' && called(x).some((y) => (whole && x.full && y === x.name ? false : one_(name, y)))); return l.includes(on) ? on : l.sort((x, y) => y.at - x.at)[0] || null; };
+    const on = this.now(from), like = (name, whole) => { const l = this.of(p).filter((x) => x.state !== 'done' && called(x).some((y) => (whole && cut(x, y) ? false : one_(name, y)))); return l.includes(on) ? on : l.sort((x, y) => y.at - x.at)[0] || null; };
     const under = (x, name, because) => { as = tidy(name); why = because; return x; };
     if (want.name) {
       // (own: it's a job of its own, whatever it's like)
@@ -253,6 +255,8 @@ class ProjectJobs {
   /* ---------- One of two, two of one ---------- */
   // Another name for the same: the ones before still find it.
   call(j, name) {
+    const cuts = (j.cuts || []).concat(j.auto && j.full ? [j.name] : []).filter((x) => key(x) !== key(name));
+    if (cuts.length) j.cuts = cuts; else delete j.cuts;
     j.old = (j.old || []).filter((x) => key(x) !== key(name)).concat(key(j.name) === key(name) ? [] : [j.name]);
     j.name = tidy(name);
     delete j.auto;
@@ -290,6 +294,7 @@ class ProjectJobs {
     a.by = (a.msgs[0] || { from: a.by }).from;
     a.at = Math.max(a.at, b.at);
     a.old = [...(a.old || []), ...(b.old || [])];
+    if (b.cuts) a.cuts = [...(a.cuts || []), ...b.cuts];
     a.was = [...(a.was || []), b.id, ...(b.was || [])];
     this.items = this.items.filter((j) => j !== b);
     this.label(a, b.id, more);
