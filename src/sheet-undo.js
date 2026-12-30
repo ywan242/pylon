@@ -77,12 +77,18 @@ function move(book, m) {
     if (m.n < 0) {
       back.kept = { cells: [], sizes: [] };
       for (let i = 0; i < n; i++) back.kept.sizes.push(rows ? (ws.findRow(m.at + 1 + i) || {}).height : (ws.getColumn(m.at + 1 + i) || {}).width);
-      ws.eachRow({ includeEmpty: false }, (row, r) => { if (!rows || (r > m.at && r <= m.at + n)) row.eachCell({ includeEmpty: true }, (cell, c) => { if (rows || (c > m.at && c <= m.at + n)) back.kept.cells.push([r, c, cell.value, cell.style]); }); });
+      ws.eachRow({ includeEmpty: false }, (row, r) => { if (!rows || (r > m.at && r <= m.at + n)) row.eachCell({ includeEmpty: true }, (cell, c) => { if (rows || (c > m.at && c <= m.at + n)) back.kept.cells.push([r, c, cell.value, cell.style, cell._comment]); }); });
     }
+    // ExcelJS leaves the notes where they were when rows move, and the last rows when they're taken out.
+    const notes = [], end = ws._rows.length;
+    if (rows) ws.eachRow({ includeEmpty: false }, (row, r) => { if (r > m.at) row.eachCell({ includeEmpty: true }, (cell, c) => { if (cell._comment) { if (m.n > 0 || r > m.at + n) notes.push([r + m.n, c, cell._comment]); cell._comment = undefined; } }); });
     const empty = m.n > 0 ? Array.from({ length: n }, () => []) : [];
     if (rows) ws.spliceRows(m.at + 1, m.n < 0 ? n : 0, ...empty); else ws.spliceColumns(m.at + 1, m.n < 0 ? n : 0, ...empty);
+    if (rows && m.n < 0 && end > m.at) ws._rows.length = Math.max(m.at, end - n);
+    if (rows && m.n > 0) for (let i = 1; i <= n; i++) ws.getRow(m.at + i).height = undefined;
+    for (const [r, c, note] of notes) ws.getCell(r, c)._comment = note;
     if (m.n > 0 && m.kept) {
-      for (const [r, c, value, style] of m.kept.cells) { const x = ws.getCell(r, c); x.value = value; x.style = style; }
+      for (const [r, c, value, style, note] of m.kept.cells) { const x = ws.getCell(r, c); x.value = value; x.style = style; x._comment = note; }
       m.kept.sizes.forEach((s, i) => { if (s) { if (rows) ws.getRow(m.at + 1 + i).height = s; else ws.getColumn(m.at + 1 + i).width = s; } });
     }
   } catch (e) { /* its styles stay put */ }
