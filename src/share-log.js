@@ -8,7 +8,8 @@
 // - a value: the message with its latest clock. (A deletion too: someone away may still hold it.)
 // - a text: the last that counted. A change that didn't count can only be left by one who has the
 //   change that counted before it: where such a one stays (for something else in it), that one does too.
-// - a value sent in pieces: all of them, or none. One still on its way stays.
+//   And each sender's own last one: it writes no further until it has read that back (share.js, T.sent).
+// - a value sent in pieces: all of them, or none. One still on its way stays, unless a later value came already.
 // - what it's called: the last that says so. And the last of all.
 const later = (a, b) => (!b || a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]));
 const GROUP = 600 * 1024; // as share.js sends them
@@ -22,13 +23,16 @@ async function slim(log, { open, texts }) {
   const evs = new Map(); // number → what it says: [event]
   const sets = new Map(), whole = new Set(), need = new Set();
   let title = 0, n = 0;
-  const say = (k, v, t, more, seq, seqs, size) => {
+  const say = (who, k, v, t, more, seq, seqs, size) => {
     if (!Array.isArray(t)) return;
     const K = keys.get(k) || { all: [] }, e = { k, seq, seqs, size, before: null };
     keys.set(k, K); K.all.push(e);
     for (const q of seqs) evs.set(q, (evs.get(q) || []).concat(e));
     if (texts && typeof v === 'string') {
       K.text = true;
+      // (The same one twice, from a sender that was cut off: both, as the first is the one that counted.)
+      const own = (K.of = K.of || new Map()).get(who), id = more && more.id;
+      if (own && id && own.id === id) own.all.push(e); else K.of.set(who, { id, all: [e] });
       const counts = !more || !K.last || more.on >= K.last.seq;
       if (!counts || (more && more.over)) e.before = K.last || null;
       if (counts) K.last = e;
@@ -43,25 +47,35 @@ async function slim(log, { open, texts }) {
     if (!x) continue; // nobody can read it
     if (!Array.isArray(x.ops)) { need.add(m.seq); continue; } // of a later Pylon: not ours to judge
     if (x.title) title = m.seq;
-    for (const [k, v, t, more] of x.ops) say(k, v, t, more, m.seq, [m.seq], JSON.stringify([k, v, t]).length);
+    for (const [k, v, t, more] of x.ops) say(x.from, k, v, t, more, m.seq, [m.seq], Buffer.byteLength(JSON.stringify([k, v, t])));
     const p = x.piece;
     if (!p || !p.id || whole.has(p.id) || !(p.of > 0 && p.of < 10000 && p.i >= 0 && p.i < p.of)) continue;
-    const S = sets.get(p.id) || { got: new Set(), seqs: [], size: 0, d: [] };
+    const S = sets.get(p.id) || { k: p.k, t: p.t, got: new Set(), seqs: [], size: 0, d: [] };
     sets.set(p.id, S); S.got.add(p.i); S.seqs.push(m.seq); S.size += m.d.length; S.d[p.i] = String(p.d);
     if (S.got.size < p.of) continue;
     sets.delete(p.id); whole.add(p.id);
     let v; try { v = JSON.parse(S.d.join('')); } catch (e) { continue; }
-    say(p.k, v, p.t, p.more, m.seq, S.seqs, S.size);
+    say(x.from, p.k, v, p.t, p.more, m.seq, S.seqs, S.size);
   }
   const wants = new Map(); // number → the values it's kept for, when it's for those only
-  const must = (seq) => { if (need.has(seq)) return; need.add(seq); for (const e of evs.get(seq) || []) if (e.before) e.before.seqs.forEach(must); };
+  const must = (seq) => {
+    for (const l = [seq]; l.length;) { // (a list: one text can have thousands in a row)
+      const q = l.pop();
+      if (need.has(q)) continue;
+      need.add(q);
+      for (const e of evs.get(q) || []) if (e.before) l.push(...e.before.seqs);
+    }
+  };
   for (const q of [...need]) { need.delete(q); must(q); }
   if (title) must(title);
   if (log.length) must(log[log.length - 1].seq); // (the relay's next number goes by the last)
-  for (const S of sets.values()) S.seqs.forEach(must);
+  for (const S of sets.values()) {
+    const K = keys.get(S.k);
+    if (!(K && K.win && !K.text && Array.isArray(S.t) && later(K.win.t, S.t))) S.seqs.forEach(must);
+  }
   for (const K of keys.values()) {
     if (K.text && K.plain) for (const e of K.all) e.seqs.forEach(must); // both ways: what comes of it goes by all of them
-    else if (K.text) K.last.seqs.forEach(must);
+    else if (K.text) for (const e of [K.last, ...[...K.of.values()].flatMap((x) => x.all)]) e.seqs.forEach(must);
     else if (K.win && K.win.seqs.length > 1) K.win.seqs.forEach(must);
     else if (K.win) wants.set(K.win.seq, (wants.get(K.win.seq) || []).concat(K.win));
   }
@@ -79,9 +93,11 @@ async function slim(log, { open, texts }) {
     cur.ops.push(...seen.values()); cur.from.push(seq); size += own;
   }
   // (One alone gains nothing by a new message.)
-  const worth = move.filter((x) => x.from.reduce((a, q) => a + by.get(q).d.length, 0) > 2 * JSON.stringify(x.ops).length * 1.34);
+  const worth = move.filter((x) => x.from.reduce((a, q) => a + by.get(q).d.length, 0) > 2 * Buffer.byteLength(JSON.stringify(x.ops)) * 1.34);
   for (const x of move) if (!worth.includes(x)) x.from.forEach(must);
-  return { to: log.length ? log[log.length - 1].seq : 0, keep: [...need].sort((a, b) => a - b), move: worth };
+  // What stays for something else in it isn't let go of after a move.
+  for (const x of worth) x.from = x.from.filter((q) => !need.has(q));
+  return { to: log.length ? log[log.length - 1].seq : 0, keep: [...need].sort((a, b) => a - b), move: worth.filter((x) => x.from.length) };
 }
 
 module.exports = { slim };

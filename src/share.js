@@ -30,7 +30,8 @@ const HI_MS = 30000;
 const QUIET_MS = 50000; // the relay says something every 20 s: nothing for this long is a dead connection (after sleep, say)
 const MAX_MSG = 1 << 20; // what the relay takes in one message
 const PIECE = 200 * 1024; // characters of a value too big for one message, sent in pieces
-const RUNTIME = new Set(['conn', 'retry', 'resend', 'idle', 'soon', 'noting', 'noteBy', 'seen', 'dirty', 'chain', 'flushing', 'offline', 'full', 'log', 'making', 'madeAt', 'crowd', 'savedAt', 'saving', 'told']); // not kept
+const RUNTIME = new Set(['conn', 'retry', 'resend', 'idle', 'soon', 'noting', 'noteBy', 'seen', 'dirty', 'chain', 'flushing', 'offline', 'full', 'log', 'making', 'madeAt', 'failed', 'makeAt', 'freed', 'out', 'crowd', 'savedAt', 'saving', 'told']); // not kept
+const SMALL = 100 * 1024; // a message that may go before the big ones when those don't fit
 const SAVE_MS = 1000; // while much is on its way: written down this often at most
 
 function seal(key, obj) {
@@ -323,6 +324,7 @@ class Share extends EventEmitter {
     const t = ++s.clock, send = [];
     for (const [k, v] of ops) {
       const T = typeof v === 'string' && this.textOf(s, k);
+      if (this.frees(s, k, v)) { (s.freed = s.freed || new Set()).add(k); this.makeSoon(s); }
       if (!T) { s.state[k] = { v, t: [t, this.me.id] }; send.push([k, v, [t, this.me.id]]); continue; }
       // Written in the file as we last knew it: what came since and hasn't reached it stays.
       const cur = s.state[k] ? s.state[k].v : undefined;
@@ -433,10 +435,11 @@ class Share extends EventEmitter {
       // Its log is full: that's not being offline. The owner's Pylon makes room at once and goes on; anyone
       // else's waits for that, with what's written here kept.
       const full = e.status === 413, room = full && s.role === 'owner' && await this.makeRoom(s);
-      s.full = full && !room;
-      s.offline = !full;
-      if (full) again = room ? 0 : s.role === 'owner' ? 600000 : 60000;
-      if (full && s.role !== 'owner') this.hi(s, false, { full: true });
+      const next = full && (room || this.thin(s)); // (something may still fit: a picture deleted makes room)
+      s.full = full && room === false;
+      s.offline = !full || room === null; // (null: it couldn't be asked)
+      if (full) again = next ? 0 : s.role !== 'owner' ? 60000 : s.failed ? Math.max(1000, s.makeAt - Date.now()) : 600000;
+      if (full && !next && s.role !== 'owner') this.hi(s, false, { full: true });
       // Its own timer: the one that listens again (connect) has to go on too.
       clearTimeout(s.resend);
       s.resend = setTimeout(() => this.flush(s), again);
@@ -447,7 +450,7 @@ class Share extends EventEmitter {
   crowded(s) {
     const L = s.log;
     // (Nearly full: soon again, as a guest on an older Pylon doesn't say that it waits.)
-    if (s.role !== 'owner' || !L || Date.now() - (s.madeAt || 0) < (L.size > L.max * 0.875 ? 5000 : 60000)) return false;
+    if (s.role !== 'owner' || !L || this.waits(s) || Date.now() - (s.madeAt || 0) < (L.size > L.max * 0.875 ? 5000 : 60000)) return false;
     // Not again for the little that came since the last time.
     return L.size > Math.min(Math.max(L.max / 2, 2 * (L.least || 0)), L.max * 0.875) && L.size - (L.least || 0) > L.max / 16;
   }
@@ -457,10 +460,58 @@ class Share extends EventEmitter {
     // Too soon after the last time, and nothing more comes in to look again for once it's full.
     else if (s.role === 'owner' && s.log && s.log.size > s.log.max * 0.875) { s.crowd = setTimeout(() => this.look(s), 6000); if (s.crowd.unref) s.crowd.unref(); }
   }
-  // True when there's room again.
+  // True when there's room again; false: what's in it now is too big; null: it couldn't be done just now.
   makeRoom(s) {
     if (!s.log || !this.S.has(s.id)) return Promise.resolve(false); // (a relay from before this doesn't say)
-    return s.making || (s.making = this.room(s).finally(() => { s.making = null; }));
+    if (s.making) return s.making;
+    if (this.waits(s)) return Promise.resolve(s.failed.big ? false : null);
+    s.making = this.room(s).then((r) => {
+      // Each try reads the whole log: after one that didn't help, longer until the next.
+      const n = s.failed ? s.failed.n + 1 : 1;
+      s.failed = r ? null : { n, big: r === false };
+      s.makeAt = Date.now() + Math.min(5000 * 2 ** n, 600000);
+      return r;
+    }).finally(() => { s.making = null; });
+    return s.making;
+  }
+  waits(s) { return !!s.failed && Date.now() < s.makeAt; }
+  // Something big goes, where there was no room: worth another try before its time.
+  frees(s, k, v) {
+    const was = s.failed && s.state[k];
+    return !!was && was.v !== null && JSON.stringify(was.v === undefined ? null : was.v).length - JSON.stringify(v === undefined ? null : v).length > SMALL;
+  }
+  makeSoon(s) {
+    if (!s.failed || s.role !== 'owner') return;
+    s.makeAt = Math.min(s.makeAt, Math.max(Date.now() + 1000, s.madeAt + 20000));
+    clearTimeout(s.resend);
+    s.resend = setTimeout(() => this.flush(s), s.makeAt - Date.now() + 50);
+  }
+  // The first of what waits doesn't fit. What a later value took the place of needn't go any more, and the small
+  // ones go first: values go by their clocks, whatever the order. True when there's something else to try now.
+  thin(s) {
+    const key = this.keyOf(s), known = s.out || new Map(), first = s.outbox[0], small = [], rest = [];
+    const past = ([k, , t, more]) => !more && !(s.text || {})[k] && !!s.state[k] && later(s.state[k].t, t);
+    s.out = new Map(); // what's in the big ones, so that they're opened once
+    let titled = false;
+    for (let d of s.outbox) {
+      let x = known.get(d);
+      if (!x) {
+        const m = open(key, d), p = m.piece;
+        x = { ops: m.ops.map(([k, , t, more]) => [k, 0, t, more]), piece: p && [p.k, 0, p.t, p.more], title: !!m.title };
+      }
+      if (x.piece && past(x.piece)) continue;
+      if (x.ops.some(past)) {
+        const m = open(key, d);
+        m.ops = m.ops.filter((o) => !past(o));
+        if (!m.ops.length && !m.title) continue;
+        d = seal(key, m); x.ops = x.ops.filter((o) => !past(o));
+      }
+      // (What it's called stays in order.)
+      if (d.length < SMALL && !x.piece && !(x.title && titled)) small.push(d);
+      else { rest.push(d); titled = titled || x.title; s.out.set(d, x); }
+    }
+    s.outbox = small.concat(rest);
+    return !!s.outbox.length && s.outbox[0] !== first;
   }
   async room(s) {
     s.madeAt = Date.now();
@@ -478,10 +529,11 @@ class Share extends EventEmitter {
         for (const q of x.from) keep.delete(q);
         await ask(seal(key, { from: this.me.id, name: this.name(), by: '', ops: x.ops }));
       }
-      const ok = !!s.log && s.log.max - s.log.size > Math.max(MAX_MSG, s.log.max * 0.05);
+      if (!s.log) return null;
+      const ok = s.log.max - s.log.size > Math.max(MAX_MSG, s.log.max * 0.05);
       if (ok) this.hi(s, false, { made: true });
       return ok;
-    } catch (e) { console.error('Sharing: no room made:', e.message); return false; }
+    } catch (e) { console.error('Sharing: no room made:', e.message); return e.status === 413 ? false : null; }
   }
   // Why a full one waits, as its page says it.
   fullOf(s) {
@@ -517,13 +569,14 @@ class Share extends EventEmitter {
     for (const [k, v, t, more] of ops) {
       if (!Array.isArray(t)) continue;
       s.clock = Math.max(s.clock, Number(t[0]) || 0);
+      if (s.freed && x.from === this.me.id && s.freed.delete(k)) this.makeSoon(s); // ours, and it's in the log now
       if (typeof v === 'string' && this.textOf(s, k)) {
         if (this.takeText(s, m.seq, k, v, t, more, x, quiet)) keys.push(k);
         const op = quiet ? null : this.textOp(s, k);
         if (op) this.put(s, [op], s.text[k].who || '');
         continue;
       }
-      if (later(t, s.state[k] && s.state[k].t)) { s.state[k] = { v, t }; keys.push(k); }
+      if (later(t, s.state[k] && s.state[k].t)) { if (this.frees(s, k, v)) this.makeSoon(s); s.state[k] = { v, t }; keys.push(k); }
     }
     return keys.length ? { keys, name: x.name, by: x.by } : null;
   }
@@ -647,7 +700,8 @@ class Share extends EventEmitter {
             s.people[h.from].room = !!h.room;
             if (h.left) s.people[h.from].left = true;
             else if (!known) this.hi(s); // someone new: say we're here too
-            if (h.full && s.role === 'owner' && Date.now() - (s.madeAt || 0) > 5000) this.makeRoom(s);
+            // (Only when it can be so: anyone with a link to view can say it too.)
+            if (h.full && s.role === 'owner' && s.log && s.log.size + MAX_MSG > s.log.max && Date.now() - (s.madeAt || 0) > 5000) this.makeRoom(s);
             if (h.made && s.full) this.flush(s);
             this.tell(s);
             continue;

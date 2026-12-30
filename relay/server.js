@@ -82,6 +82,8 @@ const ID = /^[A-Za-z0-9_-]{16,64}$/;
 const shares = new Map(); // id → {meta, log: [{seq, d}], size, end: how long its file is, live: Set<res>}
 const fileOf = (id) => path.join(DIR, id + '.jsonl');
 const metaOf = (id) => path.join(DIR, id + '.json');
+const newOf = (id) => fileOf(id) + '.new'; // while it's made short: none is left behind, also not by a crash
+for (const f of fs.readdirSync(DIR)) if (f.endsWith('.jsonl.new')) try { fs.unlinkSync(path.join(DIR, f)); } catch (e) { /* the next start */ }
 
 const lastOf = (s) => (s.log.length ? s.log[s.log.length - 1].seq : 0);
 // Not listened to or asked for in this long: out of memory (its file stays; the next one who comes reads it again).
@@ -243,7 +245,7 @@ const server = http.createServer(async (req, res) => {
       if (hash(req.headers['x-owner']) !== s.meta.owner) return send(res, 403, { error: 'Only its owner can stop sharing it' });
       for (const r of s.live) { event(r, { gone: true }); r.end(); }
       shares.delete(id);
-      try { fs.unlinkSync(fileOf(id)); } catch (e) { /* none */ }
+      for (const f of [fileOf(id), newOf(id)]) try { fs.unlinkSync(f); } catch (e) { /* none */ }
       fs.unlinkSync(metaOf(id));
       return send(res, 200, { ok: true });
     }
@@ -275,9 +277,9 @@ const server = http.createServer(async (req, res) => {
       if (!log.length || log[log.length - 1].seq < last) return send(res, 400, { error: 'The last one stays' }); // the next number goes by it
       const size = log.reduce((n, x) => n + x.d.length, 0);
       if (size > MAX_LOG) return send(res, 413, { error: 'Too much' });
-      fs.writeFileSync(fileOf(id) + '.new', log.map((x) => JSON.stringify(x) + '\n').join(''));
-      fs.renameSync(fileOf(id) + '.new', fileOf(id));
-      Object.assign(s, { log, size });
+      const all = Buffer.from(log.map((x) => JSON.stringify(x) + '\n').join(''));
+      try { fs.writeFileSync(newOf(id), all); fs.renameSync(newOf(id), fileOf(id)); } catch (e) { try { fs.unlinkSync(newOf(id)); } catch (x) { /* none */ } throw e; }
+      Object.assign(s, { log, size, end: all.length, torn: false });
       if (msg) fanout(s, msg);
       return send(res, 200, { size });
     }
