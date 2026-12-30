@@ -1651,8 +1651,11 @@ const linkWord = () => (S.up ? 'Connected.' : 'Not connected now. Pylon keeps tr
 // How much of each AI's plan is used (the Mac says it; one with an older Pylon doesn't): over Notifications, and as it changes.
 const limitsHtml = () => (S.limits || []).filter((x) => AI_MARK[x.ai]).map((x) => `<div class="lim"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true">${AI_MARK[x.ai]()}</svg><div><b>${esc(x.name)}</b>`
   + x.rows.map((w) => `<div class="lw"><span>${esc(w.name)}</span>${limitBar(w)}<span class="un${nearFull(w) ? ' lo' : ''}">${Number(w.used)}%</span><span>${esc(resetsAt(w.resets, Date.now() - S.skew))}</span></div>`).join('') + '</div></div>').join('');
+let limitsN = 0;
+// (What came by itself meanwhile is newer than the answer.)
+const limitsAsk = () => { const n = limitsN; call('limits', {}).then((l) => { if (n === limitsN) limitsSet(l); }).catch(() => {}); };
 function limitsSet(l) {
-  S.limits = Array.isArray(l) ? l : [];
+  S.limits = Array.isArray(l) ? l : []; limitsN++;
   const b = $('.sh .lims');
   if (b) b.innerHTML = limitsHtml();
 }
@@ -1688,7 +1691,7 @@ const DO = {
   tellyes: pushOn, tellno: () => { keep('pylon-tell', 1); drawHome(); },
   push: async () => { if (!S.up) { drop(`Not connected to ${mac()}.`); return; } try { await (S.push ? pushOff() : pushOn()); } catch (e) { drop(e.message); } pushSet(); },
   pjadd: () => { picking = Date.now(); $('#pfile').click(); }, pjnew: newPjAgent,
-  back: () => history.back(), doing: running, mac: () => { sheet(); call('limits', {}).then(limitsSet).catch(() => {}); }, sheetoff: closeSheet, sure: () => sheet(true),
+  back: () => history.back(), doing: running, mac: () => { sheet(); limitsAsk(); }, sheetoff: closeSheet, sure: () => sheet(true),
   disconnect: async () => { closeSheet(); if (!S.up) { drop(`Not connected. Disconnect it on ${mac()}, in Settings, Devices.`); return; } try { await call('off', {}); } catch (e) { /* it's gone there */ } off(); },
   earlier: () => { S.end = false; S.want += MORE; look(); }, renew: () => { if (newer && !busyNow()) renew(); else drawNew(); }, attach: () => { adds = ''; picking = Date.now(); $('#file').click(); }, send, bigoff: closeBig, open: openFile, site: () => { history.pushState({ talk: at(), see: { site: true } }, '', location.href); moved(); }, siteback: () => handBack(true), siteback1: () => handBack(false), sitetype: siteType, code: sendOtp, pagenot: () => answer('page', { does: 'back', not: true }), rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
   stop: () => call('stop', { id: S.talk.id }).catch((e) => drop(e.message)),

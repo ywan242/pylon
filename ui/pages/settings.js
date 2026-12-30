@@ -583,7 +583,7 @@ function renderAll() {
 /* ---------- Loading ---------- */
 async function loadStatus() { S.status = await call('status'); renderAgents(); renderCli(); if (S.setup) renderSetup(); }
 // How much of the AIs' plans is used: what's known now; what's new comes by itself (ai-usage). Asked again once a window resets.
-let usedT = null;
+let usedT = null, usedN = 0;
 function tookUsed(o) {
   S.used = o || {};
   renderUsed();
@@ -591,7 +591,8 @@ function tookUsed(o) {
   clearTimeout(usedT);
   if (next - now < 86400000) usedT = setTimeout(() => loadUsed().catch(() => {}), next - now + 2000);
 }
-async function loadUsed() { if (!WELCOME) tookUsed(await api.invoke('ai-usage')); }
+// (What came by itself meanwhile is newer than the answer.)
+async function loadUsed() { if (WELCOME) return; const n = usedN, o = await api.invoke('ai-usage'); if (n === usedN) tookUsed(o); }
 async function loadSetup(fresh) { S.setup = await call('setup-list', fresh ? 1 : 0); renderSetup(); renderAgents(); }
 async function loadVault() { S.vault = await call('vault-list'); renderVault(); }
 async function loadMemos() { S.memos = await call('memos'); renderMemos(); }
@@ -815,7 +816,7 @@ api.on('settings', (v) => { took(v); api.invoke('prefs').then(prefs); });
 api.on('email', () => loadEmail());
 api.on('usage', () => loadUsage().catch(() => {}));
 api.on('status', (st) => { if (st) { S.status = st; renderAgents(); renderCli(); if (S.setup) renderSetup(); } });
-api.on('ai-usage', (o) => { if (!WELCOME) tookUsed(o); });
+api.on('ai-usage', (o) => { usedN++; if (!WELCOME) tookUsed(o); });
 api.on('seen', (yes) => { if (yes) loadUsed().catch(() => {}); });
 api.on('vault', () => { if (!WELCOME) loadVault(); });
 api.on('setup', (l) => { S.setup = l; renderSetup(); renderAgents(); });
