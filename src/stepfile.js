@@ -1,8 +1,8 @@
 'use strict';
 // A conversation's steps on the disk: <id>.json, all of them, and beside it <id>.log, what changed
 // since: a line for each save. A save adds a line instead of writing megabytes again; once the log is
-// as long as the file, when a turn ends, and as Pylon quits, the two become one file. So an older Pylon
-// (after an update is taken back) finds everything in <id>.json too.
+// as long as the file, and as Pylon quits, the two become one file. So an older Pylon (after an update is
+// taken back) finds everything in <id>.json too.
 //   first line   {"on":"<sha1 of the .json it goes on from>"}
 //   then         {"n":<how many steps there are now>,"set":[[<place>,<step>],…]}
 // A log that goes on from another .json is not used: the file was made one after it (a crash before

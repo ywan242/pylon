@@ -2290,9 +2290,19 @@ function thereView(t) {
 }
 // The same of an agent here that waits for a guest's answer: it's at work, for whom it says.
 const forThem = (t) => { const g = waitsFor(t); return g ? { status: 'running', waiting: '', nostop: true, waitsFor: SHARE.short(projectOf(t), g) } : {}; };
+// The window's own page gets it only when it isn't what it was told last. One that asked something since (state as it opens or
+// loads again; what it did by itself meanwhile: askedHere) is told in any case, and so is another Mac's.
+const stateSaid = new WeakMap(); // the page → the last state it was sent, as text
+function sendState(st) {
+  if (!ui || ui.webContents.isDestroyed()) return;
+  const text = usedThere() ? '' : JSON.stringify(st);
+  if (text && stateSaid.get(ui.webContents) === text) return;
+  stateSaid.set(ui.webContents, text);
+  send('pyl', st);
+}
 function pushState() {
   if (stateTimer) return;
-  stateTimer = setTimeout(() => { stateTimer = null; if (!SCR.here.tabs) return; dockDot(); M.time('pushState', () => { SCR.each(() => { const st = M.time('pylState', pylState); M.time('pushState send', () => { send('pyl', st); pagesHere('pyl', st); }); layout(); }); voiceScreen(); }); }, 30);
+  stateTimer = setTimeout(() => { stateTimer = null; if (!SCR.here.tabs) return; dockDot(); M.time('pushState', () => { SCR.each(() => { const st = M.time('pylState', pylState); M.time('pushState send', () => { sendState(st); pagesHere('pyl', st); }); layout(); }); voiceScreen(); }); }, 30);
 }
 
 // The number on the Dock's icon: how many the list Needs you has (dock.js), also on a Mac that shows this Pylon.
@@ -4791,7 +4801,7 @@ function setUpSiteAsks() {
 function setUpPasskeyPicker(touchID) {
   eachSession((ses) => ses.on('select-webauthn-account', (e, d, callback) => {
     e.preventDefault();
-    const accounts = (d.accounts || []).slice(0, 4);
+    const accounts = d.accounts || [];
     if (!touchID && accounts.length === 1) { callback(accounts[0].credentialId); return; }
     let done = false;
     const finish = (id) => { if (!done) { done = true; callback(id); } };
@@ -4800,7 +4810,7 @@ function setUpPasskeyPicker(touchID) {
       prompt({ tab: on, type: 'approve', tone: 'needs', from: d.relyingPartyId || 'Passkey', state: '',
         title: `Which passkey for ${d.relyingPartyId}?`, detail: '',
         buttons: accounts.map((a, i) => ({ id: 'a' + i, label: a.displayName || a.name || `Passkey ${i + 1}`, primary: i === 0 })).concat([{ id: 'none', label: 'Cancel' }]),
-      }, (choice) => { const m = /^a(\d)$/.exec(choice || ''); finish(m ? accounts[Number(m[1])].credentialId : undefined); }, 2 * 60 * 1000);
+      }, (choice) => { const m = /^a(\d+)$/.exec(choice || ''); finish(m ? accounts[Number(m[1])].credentialId : undefined); }, 2 * 60 * 1000);
     } catch (err) { finish(undefined); }
   }));
 }
@@ -7107,6 +7117,9 @@ function oneAtATime(q, n, upTo) {
   while (end < n && goesIn(q[end], who)) end++;
   return [q.slice(from, end), q.slice(0, from).concat(q.slice(end))];
 }
+// A message as its step in the conversation: every way one comes in makes it here. safe: what may be shown of it when what
+// was typed is secret; re: the question it answers. read: it came into a turn that was already on.
+const youStep = (x, read) => ({ kind: 'you', text: x.text, on: x.on, in: !!read, ...(x.re ? { re: x.re } : {}), ...(x.safe ? { safe: x.safe } : {}), ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.from && x.forWho ? { whose: x.forWho.id } : {}), ...(x.over ? { over: true } : {}), ...(x.ans === undefined ? {} : { ans: x.ans }), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), ...(x.who ? { who: x.who } : {}), at: Date.now() });
 function sendQueued(id, upTo) {
   const t = conns.task(id);
   const q = (t && t.queue) || [];
@@ -7117,7 +7130,7 @@ function sendQueued(id, upTo) {
   if ((taskRunners.get(id) || {}).busy) return false; // it goes when that turn ends
   conns.updateTask(id, { queue: rest });
   const text = take.map(queuedText).join('\n\n');
-  runTask(t, text, false, take.map((m) => ({ text: m.text, files: m.files, things: m.things, comments: m.comments, from: m.from, by: m.by, wait: m.wait, ran: m.ran, reach: m.reach, who: m.who, forWho: m.forWho, over: m.over, ans: m.ans })));
+  runTask(t, text, false, take);
   return true;
 }
 // Queued messages handed to the agent mid-turn (pyl tasks inbox). They stay in the queue until it goes on with
@@ -7197,7 +7210,7 @@ function inboxRead(id) {
   for (const m of q.slice()) { const h = has[m.id]; if (h.to < queuedText(m).length) { Object.assign(h, { from: h.to, at: 0, got: false }); q.splice(q.indexOf(m), 1); } }
   if (!q.length) return;
   for (const m of q) delete has[m.id];
-  conns.updateTask(id, { queue: t.queue.filter((m) => !q.includes(m)), steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now(), in: true }, m.re ? { re: m.re } : {}, m.safe ? { safe: m.safe } : {}, m.files && m.files.length ? { files: m.files } : {}, m.things ? { things: m.things } : {}, m.comments ? { comments: m.comments } : {}, m.from ? { from: m.from } : {}, m.from && m.forWho ? { whose: m.forWho.id } : {}, m.over ? { over: true } : {}, m.ans === undefined ? {} : { ans: m.ans }, m.by ? { by: m.by } : {}, m.wait ? { wait: m.wait } : {}, m.who ? { who: m.who } : {}))) });
+  conns.updateTask(id, { queue: t.queue.filter((m) => !q.includes(m)), steps: t.steps.concat(q.map((m) => youStep(m, true))) });
   trace('inbox read ' + id, { messages: q.length });
 }
 // What waits that may go into the turn that's on. (An agent's message is of the one it works for.)
@@ -8507,7 +8520,6 @@ function runTaskNow(task, text, first, shown) {
   const on = !first && !!(conns.task(task.id) || {}).interrupted && !!(conns.task(task.id) || {}).turnAt;
   if (!first) {
     const t = conns.task(task.id);
-    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, in: false, ...(x.re ? { re: x.re } : {}), ...(x.safe ? { safe: x.safe } : {}), ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.from && x.forWho ? { whose: x.forWho.id } : {}), ...(x.over ? { over: true } : {}), ...(x.ans === undefined ? {} : { ans: x.ans }), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), ...(x.who ? { who: x.who } : {}), at: Date.now() });
     const add = Array.isArray(shown) ? shown.map(youStep) : [shown ? youStep(shown) : { kind: 'you', text, at: Date.now(), in: false }];
     conns.updateTask(task.id, { status: 'running', stopBy: '', steps: t.steps.concat(add), answer: '', error: '', interrupted: false, cut: null, next: '' });
     saveNow();
@@ -8565,13 +8577,13 @@ function leftOut(id, one) {
 }
 const taskLive = new Map(); // task id → { doing, label, kb, since }
 const designDrafts = new Map(); // design folder → { board, html, task, w, n }
-// A string field of a JSON object still being written: what of its value has come so far.
-function partialField(json, key) {
+// A string field of a JSON object still being written: what of its value has come so far (most: only its first letters).
+function partialField(json, key, most) {
   const m = new RegExp('"' + key + '"\\s*:\\s*"').exec(json);
   if (!m) return '';
   let out = '', i = m.index + m[0].length;
   const ESC = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', '"': '"', '\\': '\\', '/': '/' };
-  while (i < json.length) {
+  while (i < json.length && !(most && out.length >= most)) {
     const ch = json[i];
     if (ch === '"') break;
     if (ch === '\\') {
@@ -8615,7 +8627,8 @@ function onLive(id, it, keepDraft) {
   if (it.doing === 'think') label = 'Thinking';
   else if (it.doing === 'text') label = 'Writing';
   else if (it.doing === 'tool') {
-    const cmd = it.name === 'Bash' ? partialField(it.input, 'command') : '';
+    const DRAWS = /^\s*pyl\s+designs\s+(?:write|board)\s/, head = it.name === 'Bash' ? partialField(it.input, 'command', 200) : '';
+    const cmd = DRAWS.test(head) ? partialField(it.input, 'command') : head; // (all of it only for an artboard: it comes again and again as it grows)
     const w = cmd.match(/^\s*pyl\s+designs\s+(?:write|board)\s+("[^"]*"|'[^']*'|\S+)\s+("[^"]*"|'[^']*'|\S+)/);
     if (w) {
       const B = bundle(wsOfTask(conns.task(id)) || wsNow());
@@ -8648,8 +8661,9 @@ function onLive(id, it, keepDraft) {
   }
   const kbs = it.doing === 'tool' || it.doing === 'text' ? kb(it.chars) : '';
   const live = it.doing ? { doing: it.doing, label, kb: kbs, since: it.since || Date.now() } : null;
+  const was = JSON.stringify(taskLive.get(id) || null);
   if (live) taskLive.set(id, live); else taskLive.delete(id);
-  sendPages('tasklive', { id, live });
+  if (JSON.stringify(live) !== was) sendPages('tasklive', { id, live }); // (a page that opens meanwhile has it from taskGet)
   // The artboard it's writing, on its design.
   if (!keepDraft) for (const [item, d] of designDrafts) if (d.task === id && (!draft || draft.item !== item)) { designDrafts.delete(item); sendPages('designlive', { item, draft: null }); }
   if (draft) {
@@ -8847,7 +8861,6 @@ function wireTask(id, r) {
       seenTask();
     }
     else if (it.kind === 'end') {
-      conns.stepsFold.add(id);
       // Nothing runs any more: a command or subagent cut off midway isn't left spinning.
       if (steps.some((x) => x.state === 'run')) conns.updateTask(id, { steps: steps.map((x) => (x.state === 'run' ? Object.assign({}, x, { state: 'error', out: x.out || 'Stopped.' }) : x)) });
       const now = conns.task(id);
@@ -10429,18 +10442,32 @@ function commentsOfTask(task) {
   return out;
 }
 // A comment in the conversation, clicked: its page beside it, at that part.
-function commentShow(task, id) {
+async function commentShow(task, id) {
   const f = commentOf(id);
   if (!f) throw new Error('That isn’t there any more.');
   const { B, b, n } = f, x = b.items.find((y) => y.n === n) || b.items[0], [kind, item] = [b.key.slice(0, b.key.indexOf(':')), b.key.slice(b.key.indexOf(':') + 1)];
+  const o = { task: task.id, ws: B.id }, there = (is, what) => { if (!is) throw new Error(`That ${what} isn’t there any more.`); };
+  const again = (key) => { if ((task.closedPanes || {})[key]) { task.closedPanes = Object.assign({}, task.closedPanes); delete task.closedPanes[key]; conns.saveTasks(); } };
   let tab;
-  const key = `${kind === 'dash' ? 'dashboard' : kind}:${item}`;
-  if ((task.closedPanes || {})[key]) { task.closedPanes = Object.assign({}, task.closedPanes); delete task.closedPanes[key]; conns.saveTasks(); }
-  if (kind === 'design') { if (!B.designs.exists(item)) throw new Error('That design isn’t there any more.'); tab = openDesign(item, { task: task.id, ws: B.id, go: x.board && B.designs.boardOf(item, x.board) ? x.board : '' }); }
-  else if (kind === 'dash') { if (!B.dashboards.exists(item)) throw new Error('That dashboard isn’t there any more.'); tab = openDashboard(item, { task: task.id, ws: B.id }); }
-  else if (kind === 'video') { if (!B.videos.exists(item)) throw new Error('That video isn’t there any more.'); tab = openVideo(item, { task: task.id, ws: B.id, go: Number(x.board) || 0 }); }
-  else if (kind === 'look') showDesignPage();
-  else { if (!B.apps.exists(item)) throw new Error('That app isn’t there any more.'); tab = apps.openApp(item, { task: task.id, quiet: true, claim: true }); }
+  again(`${kind === 'dash' ? 'dashboard' : kind}:${item}`);
+  if (kind === 'design') { there(B.designs.exists(item), 'design'); tab = openDesign(item, { ...o, go: x.board && B.designs.boardOf(item, x.board) ? x.board : '' }); }
+  else if (kind === 'dash') { there(B.dashboards.exists(item), 'dashboard'); tab = openDashboard(item, o); }
+  else if (kind === 'video') { there(B.videos.exists(item), 'video'); tab = openVideo(item, { ...o, go: Number(x.board) || 0 }); }
+  else if (kind === 'note') { there(fs.existsSync(B.notes.full(item)), 'note'); tab = openNote(item, o); }
+  else if (kind === 'sheet') { there(fs.existsSync(item), 'sheet'); tab = openSheet(item, o); }
+  else if (kind === 'file') {
+    // One a conversation made, or one in Files (ownPage).
+    const by = item.split('/')[0], name = item.slice(by.length + 1), own = !!taskFilePath(by, name), p = own ? '' : B.files.abs(item);
+    there(own || (p && fs.existsSync(p)), 'file');
+    tab = await fileView(task.id, own ? fileUrl(by, name) : shelfUrl({ kind: 'doc', item, name: path.basename(item), ws: B.id }, task.id));
+    again(fileKey(tab));
+    pushState();
+    setTimeout(() => beside(tab, task.id), 300);
+  } else if (kind === 'look') showDesignPage();
+  else if (OWN_PAGES[kind]) { // an app's own page: it opens as itself
+    if (kind === 'files') openFiles(B.id, item);
+    else { const c = appConn(kind); there(c, 'page'); if (B.id !== wsNow()) switchWs(B.id); openConn(c.id); }
+  } else { there(B.apps.exists(item), 'app'); tab = apps.openApp(item, { task: task.id, quiet: true, claim: true }); }
   return { tab: tab ? tab.id : '' };
 }
 
@@ -13148,6 +13175,7 @@ function askedHere(ch, e, cmd, arg, judged) {
   const P = usedThere();
   if (P && P.agent && !judged) return uiAsked(P, ch, e, cmd, arg);
   if (ch === 'app') return apps ? apps.ipc(e, cmd, arg) : null;
+  if (ch === 'ui') stateSaid.delete(e.sender);
   if (ch === 'ui') return e.sender === ui.webContents ? command(cmd, arg) : e.sender === note.webContents ? noteCommand(cmd, arg) : vbar && e.sender === vbar.webContents ? vbarCommand(cmd, arg) : null;
   return pageAsked(e, cmd, arg);
 }
