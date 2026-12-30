@@ -135,8 +135,10 @@ function setUp(o) {
     const run = (async () => {
       const env = await o.env();
       fs.mkdirSync(MODELS, { recursive: true });
+      const part = S.wordsFile(item, name) + '.part'; // what's done so far: stopped halfway (Pylon reopens), it goes on from there
+      fs.mkdirSync(path.dirname(part), { recursive: true });
       const text = await new Promise((res, rej) => {
-        const c = spawn('uv', ['run', '--no-project', '--quiet', '--python', '3.12', ...HEAR.flatMap((x) => ['--with', x]), path.join(__dirname, 'hear.py'), p, MODELS, (a && a.language) || ''], { env, cwd: MODELS, stdio: ['ignore', 'pipe', 'pipe'] });
+        const c = spawn('uv', ['run', '--no-project', '--quiet', '--python', '3.12', ...HEAR.flatMap((x) => ['--with', x]), path.join(__dirname, 'hear.py'), p, MODELS, part, (a && a.language) || ''], { env, cwd: MODELS, stdio: ['ignore', 'pipe', 'pipe'] });
         let line = '', last = '', err = '';
         c.stdout.setEncoding('utf8');
         c.stdout.on('data', (d) => {
@@ -150,6 +152,7 @@ function setUp(o) {
       });
       const d = JSON.parse(text);
       S.saveWords(item, name, d);
+      fs.rmSync(part, { force: true });
       return d;
     })().finally(() => { hearing.delete(key); o.send({ item, ws, what: 'hearing', file: name, p: null }); });
     hearing.set(key, run);

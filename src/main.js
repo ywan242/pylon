@@ -9578,7 +9578,7 @@ function ownPage(t, k) {
     const m = B.videos.meta(item), title = m.title;
     return { key: 'video:' + item, kind: 'video', item, B, t, title, what: 'video', where: 'in the video', m,
       how: `Its folder is ${B.videos.full(item)}: edit video.json there, then pyl video check ${shq(title)}, and look at what changed with pyl video look ${shq(title)} <time>. A comment is on a moment (its time) and what plays then.`,
-      maker: alive(m.task) || byName(m.by) || first() };
+      maker: alive(m.task) || agentNamed(B, m.by) || first() };
   }
   const book = (k === 'file' && param(t, 'sheet')) || (k === 'sheets' && param(t, 'file'));
   if (book) return sheetPage(B, book, t);

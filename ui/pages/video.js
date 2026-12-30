@@ -164,7 +164,7 @@ const spans = (l, D) => l.map((x) => `<span${x.id ? ` data-k="${esc(x.id)}"` : '
 let drawing = 0;
 async function drawStrip() {
   const P = S.P, my = ++drawing, el = $('strip'), live = () => my === drawing;
-  if (!P) return;
+  if (!P || !el.clientWidth) return; // (not on screen yet: it's drawn once it has its size)
   const D = P.length, room = Math.max(100, el.clientWidth - KEYS), most = Math.max(2, Math.min(7, Math.floor(room / 80)));
   const step = [1, 2, 3, 5, 10, 15, 20, 30, 60, 120, 180, 300, 600, 900, 1800, 3600].find((s) => D / s <= most) || 7200;
   let marks = '';
