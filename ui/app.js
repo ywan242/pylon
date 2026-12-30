@@ -910,7 +910,7 @@ const VS = { state: 'off', speaking: false, error: '' };
 function micRow() {
   const st = VS.state === 'starting' ? 'starting' : VS.state === 'live' ? (VS.speaking ? 'speaking' : 'live') : VS.error ? 'error' : 'off';
   const name = { starting: 'Starting…', live: 'Listening…', speaking: 'Speaking…' }[st] || 'Talk to Pylon';
-  const tail = st === 'error' ? `<span class="count micerr" title="${esc(VS.error)}">${/Codex/.test(VS.error) ? 'Needs Codex' : /Plus/.test(VS.error) ? 'Needs Plus' : 'Didn’t start'}</span>`
+  const tail = st === 'error' ? `<span class="count micerr" title="${esc(VS.error)}">${/Plus/.test(VS.error) ? 'Needs Plus' : /Codex/.test(VS.error) ? 'Needs Codex' : 'Didn’t start'}</span>`
     : st === 'starting' ? '' : '<span class="kbd">⌥ Space</span>';
   return `<button class="row mic v-${st}" id="micRow" title="${st === 'error' ? esc(VS.error) : 'Talk to Pylon (⌥Space)'}"><span class="ico">${MIC}</span><span class="name">${name}</span>${tail}</button>`;
 }
@@ -931,8 +931,19 @@ function macRow() {
 function renderMic() { const r = $('micRow'); if (r) r.outerHTML = micRow(); }
 function talk(o) {
   if (!window.Voice) return;
-  if (!(o && o.stop) && (VS.state === 'off' || VS.state === 'error')) { VS.state = 'starting'; VS.error = ''; renderMic(); Voice.start().catch((e) => { VS.state = 'error'; VS.error = e.message; renderMic(); }); }
+  if (!(o && o.stop) && (VS.state === 'off' || VS.state === 'error')) talkBegin();
   else if (VS.state !== 'off') Voice.stop();
+}
+// Not when ChatGPT isn't connected for it: S.talk says so before the microphone opens (src/talk-main.js). Pylon only just
+// open, and still looking: that's waited for.
+async function talkBegin() {
+  VS.state = 'starting'; VS.error = ''; renderMic();
+  try {
+    const t = S && S.talk && S.talk.ready !== null ? S.talk : await api.invoke('talk-ready');
+    if (VS.state !== 'starting') return; // (stopped meanwhile)
+    if (t && t.ready === false) { VS.state = 'error'; VS.error = t.line; renderMic(); document.dispatchEvent(new CustomEvent('pylon-talk-needs', { detail: t })); return; }
+    await Voice.start();
+  } catch (e) { VS.state = 'error'; VS.error = e.message; renderMic(); }
 }
 api.on('voice-toggle', (o) => talk(o));
 document.addEventListener('pylon-voice', (ev) => {

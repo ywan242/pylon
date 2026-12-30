@@ -214,6 +214,28 @@ async function agentStatus() {
   };
 }
 
+// An AI's program, installed when it isn't on this Mac yet (Connect, here and in talk-main.js). → { ok }, or { ok: false, message };
+// installing: another press was first, and is signing in already.
+async function installed(id) {
+  const find = { claude: findClaude, codex: findCodex, antigravity: findAgy }[id];
+  if (!find || !signIns[id]) throw new Error('No agent ' + id);
+  if ((await find(true)).ok) return { ok: true };
+  const r = await setup.install(id), bad = (why) => USE.wrong({ area: 'install', step: 'install', code: USE.why(why) });
+  if (!r.ok) { bad(r.message); return r; }
+  if (r.started) {
+    // Already installing (another press, or For developers › Install): wait for it here too,
+    // so the sign-in opens after. A second press that waits finds the first one signing in.
+    const until = Date.now() + 20 * 60000;
+    while (!(await find(true)).ok && Date.now() < until && ((setup.list().find((x) => x.id === id) || {}).state || '').match(/^(installing|waiting)$/)) await new Promise((ok) => setTimeout(ok, 3000));
+    if (signIns[id].busy) return { ok: true, installing: true };
+    const was = setup.list().find((x) => x.id === id) || {};
+    if (was.state === 'failed') bad(was.message);
+    if (was.state === 'failed') return { ok: false, message: was.message || 'It didn’t install.' };
+  }
+  if (!(await find(true)).ok) return { ok: false, message: 'It installed, but Pylon can’t find it. Try Connect again.' };
+  return { ok: true };
+}
+
 /* ---------- Signing agents in, in a tab here ---------- */
 // An agent's sign-in page opens in the user's own browser: Google and others refuse sign-ins in
 // an app's browser, and there the user's passwords and passkeys already are. The agent's command
@@ -338,5 +360,5 @@ function aiGo(id, k) {
 
 module.exports = { take,
   agentName, friendly, onToolCall, claudeDefaultModel, updateAgents, agentOptions, agyModelsNow, testAuthNow, setTestAuth,
-  agentStatus, onSignInOpen, onSignInDone, subagentEnv, AI_NAME, aiTrouble, aiView, aiNeeds, aiKey, aiOf, aiHit, aiTry, aiClear,
+  agentStatus, installed, onSignInOpen, onSignInDone, subagentEnv, AI_NAME, aiTrouble, aiView, aiNeeds, aiKey, aiOf, aiHit, aiTry, aiClear,
   aiResume };

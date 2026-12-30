@@ -137,6 +137,7 @@ const SIGNIN_ = require('./signin-main'), { accountsOf, signInWith, signInCard }
 const SITES_ = require('./sites-main'), { eachSession, readySession, learnIcon, sealer, peek, asksSignIn, guardSignIn, lookAgain, ensureWebTab, pageBeside, followTab } = SITES_;
 const STATE_ = require('./state-main'), { thereFrom } = STATE_;
 const TABS_ = require('./tabs-main'), { normalize, connOfTab, giveKeys, showSource } = TABS_;
+const TALK_ = require('./talk-main'), { talkStart, talkSeen } = TALK_;
 const TASKVIEW_ = require('./taskview-main');
 const TERMINAL_ = require('./terminal-main'), { openTerminal, terms, adoptKey, sshStill, checkSsh, sshConnect } = TERMINAL_;
 const TEST_ = require('./test-main'), { shownWin } = TEST_;
@@ -187,6 +188,7 @@ const PARTS = [
   SITES_,
   STATE_,
   TABS_,
+  TALK_,
   TASKVIEW_,
   TERMINAL_,
   TEST_,
@@ -740,9 +742,10 @@ async function start() {
   usageNotice();
   for (const u of linksEarly.splice(0)) linkOpened(u);
   win.on('resize', layout);
-  win.on('focus', () => { USE.used(); if (keysTo !== 'side') giveKeys(tabs && tabs.active); /* (a name being typed in the side panel) */ shelfStale('', 'shown'); /* one may have been deleted in Finder */ checkPath().catch(() => {}); if (Date.now() - setupAtNow() > 60000) checkSetup(); checkTools(); seenTask(); });
+  win.on('focus', () => { USE.used(); talkSeen(); if (keysTo !== 'side') giveKeys(tabs && tabs.active); /* (a name being typed in the side panel) */ shelfStale('', 'shown'); /* one may have been deleted in Finder */ checkPath().catch(() => {}); if (Date.now() - setupAtNow() > 60000) checkSetup(); checkTools(); seenTask(); });
   // What blocks agents shows as a number on the gear (settingsNeeds): nothing opens by itself.
   setTimeout(() => checkSetup(), 3000);
+  talkStart();
   checkPath().catch(() => {});
   if (SHUT.on) win.on('close', (e) => { if (!isQuitting()) { e.preventDefault(); shutWindow(); } });
   else win.on('close', (e) => { if (!leftSavedNow() && tabs && (inCall() || devices.home.seated().length || allTabs().some((t) => t.unsaved))) { e.preventDefault(); app.quit(); } });

@@ -24,6 +24,7 @@ const SCR = require('./screens');
 //   state-main: pylState
 //   tabs-main: keysBack openSettings pagesHere goneTo normalize keysHere newTab showSource selectTab closeTab openTask along
 //     giveKeys dialogShut
+//   talk-main: talkOk talkCmd
 //   test-main: testCommand
 //   voice-main: voicePhoneNow voiceAtNow call setVoiceLast setVoicePhone setVoiceAt setVoiceSent frontTask voiceTurn voiceMay
 //     voiceHome voiceToNow setVoiceSeen setVoiceView voiceSide voiceTalks voiceToLine
@@ -38,7 +39,7 @@ let conns, answer, asksLive, refusals, cmdScope, pylon, keepOk, taskName, turnKe
   switchWs, openTask, setSideHidden, renameTask, agentFiles, openFiles, shelfPin, bundle, deleteTask, along, giveKeys,
   agentMake, commentPage, commentPick, showBeside, paneKey, agentMove, agentUnder, agentProject, openProject, projectNew,
   projects, sendPages, openOwn, visits, projectArchive, projectAdd, agentSystem, agentMemPath, memOf, memPath, removeWs,
-  siteSuggest, mailNow, wsView, dialogShut, connAdd, accountsOf;
+  siteSuggest, mailNow, wsView, dialogShut, connAdd, accountsOf, talkOk, talkCmd;
 function take(o) {
   ({ conns = conns, answer = answer, asksLive = asksLive, refusals = refusals, cmdScope = cmdScope, pylon = pylon, keepOk = keepOk,
     taskName = taskName, turnKeys = turnKeys, taskRunners = taskRunners, stillWaiting = stillWaiting, runTask = runTask,
@@ -60,7 +61,7 @@ function take(o) {
     projectNew = projectNew, projects = projects, sendPages = sendPages, openOwn = openOwn, visits = visits,
     projectArchive = projectArchive, projectAdd = projectAdd, agentSystem = agentSystem, agentMemPath = agentMemPath,
     memOf = memOf, memPath = memPath, removeWs = removeWs, siteSuggest = siteSuggest, mailNow = mailNow, wsView = wsView,
-    dialogShut = dialogShut, connAdd = connAdd, accountsOf = accountsOf } = o);
+    dialogShut = dialogShut, connAdd = connAdd, accountsOf = accountsOf, talkOk = talkOk, talkCmd = talkCmd } = o);
 }
 
 // One pyl command, in a scope of its own. waits: told as it begins and ends to wait for the user (did.js).
@@ -158,6 +159,7 @@ async function command(cmd, arg) {
     case 'voice-level': if (voicePhoneNow() || voiceAtNow() !== SCR.now()) return true; sendVbar('voice-level', arg); if (arg && arg.me > 0.1) call.heard(); if (arg && (arg.me > 0.04 || arg.it > 0.04)) setVoiceLast(Date.now()); return true;
     case 'voice-start': {
       if (usedThere() && !usedThere().on) throw new Error('This device isn’t connected any more.');
+      await talkOk(); // (before anything is asked for or stopped)
       if (!usedThere() && systemPreferences.getMediaAccessStatus && systemPreferences.getMediaAccessStatus('microphone') !== 'granted' && !(arg && arg.test)) await systemPreferences.askForMediaAccess('microphone').catch(() => false);
       pagesHere('quiet');
       // On one Mac at a time: started here, it ends there.
@@ -179,6 +181,8 @@ async function command(cmd, arg) {
       });
       return voice.start(String((arg || {}).sdp || ''), now, voiceToLine(voiceTalks()));
     }
+    // Is ChatGPT connected for it, and connecting it from there (talk-main.js).
+    case 'talk-ready': case 'talk-connect': case 'talk-connect-open': case 'talk-connect-stop': return talkCmd(cmd, arg);
     case 'voice-stop': return !voicePhoneNow() && voiceAtNow() === SCR.now() ? voice.stop() : true;
     // How long each part of a start took, from the click (ui/voice.js): for pyl pylon log.
     case 'voice-times': { const m = arg || {}; trace('voice', `start: microphone ${m.mic} ms, call answered ${m.answer} ms, sound through ${m.connected} ms, listening ${m.ready} ms`); return true; }

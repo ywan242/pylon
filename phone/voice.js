@@ -4,7 +4,8 @@
 // between the phone and ChatGPT. V.to: the agent they talk to, or null for Pylon. o: { call(does, d) → the Mac's answer, changed() }
 function talker(o) {
   // V.call: whom it's with and what the others do, as the Mac says it (src/voice-call.js): { to, sub, offer, card }; V.picked: an answer given, ticked before it goes.
-  const V = { state: 'off', why: '', said: null, about: null, busy: false, me: 0, it: 0, speaking: false, talking: false, to: null, call: null, picked: null };
+  // V.can: whether a call can begin, or why not, and how connecting ChatGPT goes (src/talk-main.js, talkView): { ready, why, line, connect }. null: an older Mac, which doesn't say.
+  const V = { state: 'off', why: '', said: null, about: null, can: null, busy: false, me: 0, it: 0, speaking: false, talking: false, to: null, call: null, picked: null };
   let pc = null, mic = null, audio = null, ctx = null, timer = null, cut = null, heard = 0, turn = 0, awake = null, made = false, there = true, owed = false, tick = null, meAt = 0, toldMe = 0, tellAt = 0, cued = ''; // cued: how long the sound took to be steady, for pyl pylon log; there: the Mac is connected; owed: it hasn't heard yet that the call ended
   const set = (x) => { Object.assign(V, x); o.changed(V); };
   // The screen stays on while they talk: asleep, the phone would end the call.
@@ -86,6 +87,8 @@ function talker(o) {
   // Called in the tap itself: an iPhone lets sound begin only then.
   async function start(to) {
     if (V.state === 'starting' || V.state === 'live') return;
+    // ChatGPT isn't connected for it: said at once, and no microphone.
+    if (V.can && V.can.ready === false) { set({ why: V.can.line }); return; }
     quiet(); owed = false;
     const mine = turn, still = () => mine === turn;
     set({ state: 'starting', why: '', said: null, about: null, to: to || null, call: null, picked: null });
@@ -94,6 +97,7 @@ function talker(o) {
     ctx.resume().catch(() => {});
     audio = document.createElement('audio'); audio.autoplay = true; audio.setAttribute('playsinline', ''); audio.hidden = true; document.body.append(audio);
     try {
+      if (V.can && V.can.ready === null) { const c = await o.call('ready', {}); if (!still()) return; V.can = c; if (c.ready === false) throw new Error(c.line); }
       let got;
       try { got = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); } catch (e) { throw Object.assign(new Error('mic'), { mic: true }); }
       if (!still()) { for (const t of got.getTracks()) t.stop(); return; }
@@ -159,6 +163,10 @@ function talker(o) {
     else if (e.type === 'picked') set({ picked: e.picked ? { q: e.q, labels: e.picked, words: e.words || '' } : null });
     else if (e.type === 'about' && e.task) set({ about: { id: e.task.id, name: e.task.name, needs: !!e.open, sent: !!e.sent } });
   }
-  return { V, start, stop, event, link, take: () => ask({ take: true }), close: () => set({ why: '' }) };
+  // Whether they can talk now; what the screen said of it goes once they can.
+  function can(c) { const was = V.can && V.can.line; set(Object.assign({ can: c || null }, c && c.ready && was && V.why === was ? { why: '' } : {})); }
+  // connect: ChatGPT's page and the code for it come in V.can.connect. again: looked at anew.
+  const connect = () => o.call('connect', {}).then(can), unconnect = () => o.call('unconnect', {}).then(can), again = () => o.call('ready', { again: true }).then(can);
+  return { V, start, stop, event, link, can, connect, unconnect, again, take: () => ask({ take: true }), close: () => set({ why: '' }) };
 }
 module.exports = { talker };
