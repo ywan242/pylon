@@ -314,6 +314,7 @@ function render() {
     $('wlist').scrollTop = keepL !== null ? keepL : t ? t.offsetTop - 20 : 0;
   }
   if (C.view === 'week' && !list) $('wscroll').scrollTop = keep !== null ? keep : 7.5 * HPX;
+  if (C.goto && C.view === 'week') gone();
   if (C.view === 'month') {
     mSize();
     if (monthRows() !== C.mRows) { $('view').innerHTML = month(); mSize(); } // its room was a guess until it was there
@@ -538,12 +539,24 @@ document.addEventListener('focusout', (e) => { if (e.target.id === 'newcal') set
 
 let soon = null;
 const again = () => { clearTimeout(soon); soon = setTimeout(() => { if (!sheetOpen() && $('pop').hidden) { if (C.view === 'year') { const from = C.yearFrom, to = C.yearTo; C.years = {}; C.yearFrom = from; C.yearTo = to; loadYears(false); } else load(); } }, 200); };
-api.on('calendar', again);
+// At a day, or at an entry's (its card, or an agent, opened it): the week it's in, with it marked.
+function goTo(x) {
+  if (!x || !x.day) return;
+  C.at = parse(x.day); C.view = 'week'; C.goto = { day: x.day.slice(0, 10), item: x.item || '' };
+  load();
+}
+// In view once it's drawn.
+function gone() {
+  const g = C.goto; if (!g) return; C.goto = null;
+  const el = (g.item && [...document.querySelectorAll('[data-item]')].find((b) => b.dataset.item.startsWith(g.item))) || document.querySelector(`[data-day="${g.day}"]`);
+  if (el) el.scrollIntoView({ block: 'center' });
+}
+api.on('calendar', (d) => { if (d && d.go) goTo(d.go); else again(); });
 setInterval(() => { if (C.view === 'week' && !sheetOpen() && $('pop').hidden) render(); }, 60000); // the now line
 // Beside a task (its panel): its week as a list.
 if (params.get('for')) { document.body.classList.add('side'); }
 else try { const v = localStorage.getItem('calView'); if (['week', 'month'].includes(v)) C.view = v; } catch (e) { /* first time */ }
-load();
+call('cal-at').then((x) => { if (x) goTo(x); else load(); });
 // A new size: each week stays a sixth of the view, on the same month.
 window.addEventListener('resize', () => { if (C.view !== 'month' || !$('mscroll')) return; const top = mTop(); mSize(); mTo(top); if (monthRows() !== C.mRows) render(); });
 

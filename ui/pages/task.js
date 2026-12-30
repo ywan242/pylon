@@ -288,8 +288,8 @@ function cardsOf(m) {
     const key = `${x.kind}|${x.ws}|${x.item}`, now = (t.thingNow || {})[`${key}|${x.at}`] || { title: x.title, state: '', away: '' };
     const isPic = !!x.pic && (x.kind === 'pic' || IS_IMG.test(x.name || x.item || '')), pk = isPic ? 'pic:' + x.pic : '', src = pk ? T.cards[pk] : '';
     if (pk && !(pk in T.cards)) WANTS.set(pk, () => cardGet(pk, 'thing-pic', t.there ? { there: T.id, id: x.pic } : x.pic));
-    const icon = (t.thingIcons || {})[x.kind], gone = now.state === 'gone', arch = now.state === 'arch';
-    return { name: now.title, note: gone ? 'can’t be found' : arch ? 'archived' : now.away || '', tip: now.state === 'changed' ? `${now.title}, changed since` : now.title, icon: icon ? chipOf(small(icon), 18) : '',
+    const icon = now.icon || (t.thingIcons || {})[x.kind], gone = now.state === 'gone', arch = now.state === 'arch';
+    return { name: now.title, note: gone ? 'can’t be found' : arch ? 'archived' : [now.long, now.work && 'in progress', now.away].filter(Boolean).join(' · '), tip: now.state === 'changed' ? `${now.title}, changed since` : now.title, icon: icon ? chipOf(small(icon), 18) : '',
       pic: isPic && !gone && src !== null, img: src ? `<img src="${esc(src)}" alt="">` : '', off: gone, dim: arch, attrs: `data-thing="${esc(key)}" data-name="${esc(now.title)}"${arch ? ' data-arch' : ''}${want(pk)}`,
       act: m.pin && !gone ? { label: now.pinned ? 'Pinned' : 'Pin', attrs: `data-pin="${esc(key)}" aria-pressed="${!!now.pinned}"` } : null };
   });
@@ -1050,6 +1050,7 @@ function stepsHtml(t) {
   const show = (d) => { const w = d.where || ''; const sw = !!w && w !== where; if (w) where = w; return sw; };
   t.steps.forEach((s, i) => {
     if (s.sub) return; // a subagent's step: drawn inside its card
+    if (s.kind === 'made' && !(s.things || []).length) return; // (its cards moved under the answer)
     if (s.kind === 'cmd' && /^pyl crew\b/.test(s.cmd || '') && s.state !== 'error') return; // its words show as the crew's
     if (s.kind === 'crew') {
       last = null;

@@ -229,6 +229,10 @@ const KIND_ICON = {
   sheet: kindIcon('sheet', '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M6.5 6.5V13"/>'),
   folder: kindIcon('folder', '<path d="M2.5 4.5v8h11v-6.5H8L6.5 4.5z"/>'),
   design: kindIcon('design', '<path d="M4.5 4.5h7v7h-7zM4.5 1.75v1M11.5 1.75v1M4.5 13.25v1M11.5 13.25v1M1.75 4.5h1M1.75 11.5h1M13.25 4.5h1M13.25 11.5h1"/>'),
+  video: kindIcon('video', '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6.75 6v4L10 8z"/>'),
+  dashboard: kindIcon('dashboard', '<path d="M3 13V8M6.33 13V4M9.67 13V6.5M13 13V3"/>'),
+  event: kindIcon('file', '<rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v2.5M10.5 2v2.5"/>'),
+  app: kindIcon('file', '<rect x="3" y="3" width="10" height="10" rx="2.5"/>'),
   picture: kindIcon('file', '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 11l3-3 3 3 2-2 2.5 2.5"/>'),
   doc: kindIcon('file', '<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/>'),
 };

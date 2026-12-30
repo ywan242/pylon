@@ -16,7 +16,10 @@ const { anchorOf } = require('./comments');
 const { checkData, RANGES, AS } = require('./dashboards');
 
 const MANY = 300, PIECE = 240 * 1024, HOLD = 60000, HELD = 100 * 1024 * 1024, MOST = 20;
+const KN = require('./kinds');
 const KINDS = ['design', 'note', 'sheet', 'dashboard'];
+// Known to be there, by name, and opened only on the owner's Mac.
+const FAR = KN.KINDS.map((k) => k.kind).filter((k) => !KINDS.includes(k)), CARDS = KINDS.concat(FAR);
 const SHOWN = ['you', 'made']; // the steps whose cards are part of it
 const low = (s) => String(s || '').trim().toLowerCase();
 const str = (s, n) => (typeof s === 'string' ? s.slice(0, n) : '');
@@ -29,7 +32,7 @@ const LINK = /\]\(design:([^)"<>]+)\)/g; // (as ui/pages/md.js makes a link of o
 const unesc = (y) => { try { return decodeURIComponent(y); } catch (e) { return y; } };
 const linkTo = (to) => { const [name, board] = String(to || '').split('/').map(unesc); return { name: String(name || '').trim(), board: String(board || '').trim() }; };
 // What an agent's command showed the user, rather than only read or changed (what it makes gets a card).
-const SHOWS = /pyl (note|sheet|design|dashboard)s? (open|show|new|add|tile)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g;
+const SHOWS = /pyl (note|sheet|design|dashboard|video)s? (open|show|new|add|tile)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/g;
 const showsOf = (cmd) => [...cmd.matchAll(SHOWS)].filter((m) => ['open', 'show'].includes(m[2]) || m[1] === 'dashboard').map((m) => `${m[1]}|${m[3] || m[4] || m[5]}`);
 
 /* ---------- The owner's side ---------- */
@@ -44,7 +47,7 @@ class Parts {
   of(s) {
     let x = this.steps.get(s);
     if (x) return x;
-    x = { things: (s.things || []).filter((y) => KINDS.includes(y.kind)), links: s.kind === 'text' ? [...String(s.text || '').matchAll(LINK)].map((m) => linkTo(m[1]).name).filter(Boolean) : [], names: null, shows: [] };
+    x = { things: (s.things || []).filter((y) => CARDS.includes(y.kind)), links: s.kind === 'text' ? [...String(s.text || '').matchAll(LINK)].map((m) => linkTo(m[1]).name).filter(Boolean) : [], names: null, shows: [] };
     // (Those on what the agent sent another one aren't in the guest's conversation.)
     if (s.kind && !SHOWN.includes(s.kind)) x.things = [];
     if (s.kind === 'cmd') { x.names = this.o.names(s); x.shows = x.names && s.state !== 'error' ? showsOf(this.o.ran(s.cmd || '')) : []; if (s.state === 'run') return x; }
@@ -55,7 +58,7 @@ class Parts {
   item(kind, ws, q, task) {
     const id = `${kind}|${ws}|${kind === 'sheet' ? task.id : ''}|${q}`;
     if (this.found.has(id)) return this.found.get(id);
-    const B = this.o.bundle(ws), S = { design: B.designs, note: B.notes, sheet: B.sheets, dashboard: B.dashboards }[kind];
+    const B = this.o.bundle(ws), S = KN.kindOf(kind).of(B);
     let r = null;
     try {
       r = !S ? null : kind === 'sheet' ? S.resolve(q, this.o.dir(task)) : S.resolve(q);
@@ -80,6 +83,7 @@ class Parts {
     }
     const n = this.o.now({ kind: x.kind, ws: x.ws, item: x.item, title: x.title, at: 0 });
     if (['gone', 'arch'].includes(n.state)) return { name: n.title, at: 0, state: n.state };
+    if (FAR.includes(x.kind)) return { name: n.title, at: 0, state: 'far' };
     return { name: n.title, at: Math.max(fs.statSync(this.file(x.kind, x.ws, x.item)).mtimeMs, x.kind === 'design' ? B.designs.meta(x.item).at || 0 : 0), state: '' };
   }
   // All of a conversation, the newest first: what's sent, with whose thing it is under `own` for this side only.
@@ -94,7 +98,7 @@ class Parts {
       for (const y of x.things) put(y.kind, y.ws, y.item, y.title, true, at);
       for (const q of x.links) { const item = this.item('design', tw, q, task); put('design', tw, item || q, item ? '' : q, true, at); }
       if (!x.names) continue;
-      for (const kind of KINDS) for (const q of x.names[kind] || []) { const item = this.item(kind, tw, q, task); if (item) put(kind, tw, item, '', x.shows.includes(`${kind}|${q}`), at); }
+      for (const kind of CARDS) for (const q of x.names[kind] || []) { const item = this.item(kind, tw, q, task); if (item) put(kind, tw, item, '', x.shows.includes(`${kind}|${q}`), at); }
       // (A name tried in vain says nothing: whether it's a site elsewhere isn't the guest's to know.)
       if (s.state !== 'error') for (const [kind, q] of x.names.conns || []) { const c = kind === 'web' ? this.o.find(q, tw) : null; if (c && c.kind === 'web') sites.set(c.id, { c, used: at }); }
     }
@@ -176,20 +180,20 @@ const itemsIn = (l) => list(l, MOST).map((x, i) => ({ n: i + 1, text: str(x.text
 const itemsText = (name, items) => `On ${name}:\n${items.map((x) => `${x.n}. ${x.text}${x.label ? ` (${x.label}${x.boardTitle ? `, on “${x.boardTitle}”` : ''})` : ''}`).join('\n')}`;
 
 /* ---------- The guest's side ---------- */
-const STATES = ['', 'not', 'gone', 'arch', 'site', 'open'];
+const STATES = ['', 'far', 'not', 'gone', 'arch', 'site', 'open'];
 const COLOR = /^(#[0-9a-f]{3,8}|(rgb|hsl)a?\([\d\s.,%/deg-]{1,60}\)|var\(--[a-z0-9-]{1,40}\))$/i;
 const lookIn = (l) => { l = l && typeof l === 'object' ? l : {}; const c = (x) => (COLOR.test(str(x, 80)) ? x : ''); return { letter: str(l.letter, 2), color: c(l.color), fg: c(l.fg), icon: /^data:image\/(png|jpeg|webp|gif|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,[a-z0-9+/=]*$/i.test(str(l.icon, 30000)) ? l.icon : '' }; };
 // One of the list the owner's Mac sends.
 function entryIn(x) {
-  const kind = KINDS.concat('site').includes(x.kind) ? x.kind : '', state = STATES.includes(x.state) ? x.state : 'not';
-  if (!kind || !isKey(x.k) || (kind === 'site') !== ['site', 'open'].includes(state)) return null;
+  const kind = CARDS.concat('site').includes(x.kind) ? x.kind : '', state = STATES.includes(x.state) ? x.state : 'not';
+  if (!kind || !isKey(x.k) || (kind === 'site') !== ['site', 'open'].includes(state) || (FAR.includes(kind) && !state)) return null;
   const url = state === 'open' && /^https?:\/\//.test(str(x.url, 2000)) ? plain(x.url) : '';
   if (state === 'open' && !url) return null;
   return { k: x.k, kind, name: str(x.name, 200) || 'Untitled', at: num(x.at), state, ...(kind === 'design' ? { as: str(x.as, 200) } : {}), ...(kind === 'site' ? { look: lookIn(x.look) } : {}), ...(url ? { url } : {}) };
 }
 const entriesIn = (l) => { const seen = new Set(); return list(l, MANY).map(entryIn).filter((x) => x && !seen.has(x.k) && seen.add(x.k)); };
 // A card in a step: what cardsOf (ui/pages/task.js) draws, its thing by the owner's key.
-const cardIn = (x) => (!['design', 'note', 'sheet'].includes(x.kind) || !isKey(x.k) ? null : { kind: x.kind, ws: '', item: x.k, title: str(x.title, 200) || 'Untitled', sub: str(x.sub, 60), at: num(x.at), pic: /^[a-f0-9]{16}$/.test(str(x.pic, 20)) ? x.pic : '', snip: str(x.snip, 400),
+const cardIn = (x) => (!CARDS.includes(x.kind) || !isKey(x.k) ? null : { kind: x.kind, ws: '', item: x.k, title: str(x.title, 200) || 'Untitled', sub: str(x.sub, 60), at: num(x.at), pic: /^[a-f0-9]{16}$/.test(str(x.pic, 20)) ? x.pic : '', snip: str(x.snip, 400),
   rows: (Array.isArray(x.rows) ? x.rows : []).slice(0, 7).map((r) => (Array.isArray(r) ? r : []).slice(0, 4).map((c) => str(c, 24))) });
 const cardsIn = (l) => list(l, 20).map(cardIn).filter(Boolean);
 const commentsIn = (c) => {
@@ -199,7 +203,7 @@ const commentsIn = (c) => {
 };
 // The same as they're sent, on the owner's side.
 const cardOut = (x) => ({ k: keyOf(x.kind, x.ws, x.item), kind: x.kind, title: x.title, sub: x.sub || '', at: x.at || 0, pic: x.pic || '', ...(x.snip ? { snip: x.snip } : {}), ...(x.rows ? { rows: x.rows } : {}) });
-const cardsOut = (l) => (l || []).filter((x) => ['design', 'note', 'sheet'].includes(x.kind)).map(cardOut);
+const cardsOut = (l) => (l || []).filter((x) => CARDS.includes(x.kind)).map(cardOut);
 const commentsOut = (c) => ({ id: c.id, on: c.on, items: (c.items || []).map((x) => ({ n: x.n, text: x.text, label: x.label, spot: x.spot })) });
 
 // A copy, as it came: what's in it, each field of its type. Throws for one that isn't.
@@ -228,6 +232,7 @@ async function sheet(c, a) {
 function line(x, from) {
   const n = x.name;
   if (x.state === 'over') return `${from} doesn’t share this with you any more.`;
+  if (x.state === 'far') return `${n} opens only on ${from}’s Mac.`;
   if (x.state === 'site') return `${n} is open with ${from}’s sign‑in, so only ${from} can see it.`;
   if (x.state === 'off') return `${n} opens when ${from}’s Mac is on again.`;
   if (x.state === 'older') return `${from}’s Pylon is an older one. This opens once it’s updated.`;

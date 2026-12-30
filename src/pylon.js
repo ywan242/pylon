@@ -11,6 +11,7 @@ const { hasWords } = require('./words');
 const FIND = require('./find');
 const { execFile } = require('child_process');
 const fs = require('fs');
+const KN = require('./kinds');
 const KEEP = require('./keep');
 const path = require('path');
 const AWS = require('./aws-sign');
@@ -76,7 +77,9 @@ in your conversation, each with the part's element, artboard and picture.
                                              folder with a file each
   pyl designs changes <design> [<n>] [--all] changes asked for before there were comments, and their
                                              threads (--all: resolved ones too)
-  pyl designs open <design> ["<artboard>"]   show it (beside the task), at that artboard
+  pyl designs open <design> ["<artboard>"] [--asked]
+                                             show it beside the conversation (--asked: in front,
+                                             as the user asked you to open it)
   pyl designs remove <design> "<artboard>"   remove an artboard
   pyl designs delete <design>                it goes to Designs' trash
   pyl designs files <design>                 to edit its files yourself (many artboards at once, a
@@ -115,7 +118,8 @@ agent, but only after the user keeps it: a tile you add or change shows as New u
                                              script, runs it now and prints its data or what went wrong.
                                              Fix it and run this again until it shows the right thing
   pyl dashboards run <dashboard> <tile>      run a tile again and print its data
-  pyl dashboards open <dashboard>            show it (beside the task)
+  pyl dashboards open <dashboard> [--asked]  show it beside the conversation (--asked: in front,
+                                             as the user asked you to open it)
   pyl dashboards delete <dashboard>          it goes to Dashboards' trash
 
 For anything these don't cover (take a tile off, reorder or resize tiles, change several scripts, copy a dashboard),
@@ -159,7 +163,8 @@ shows beside it. For many notes at once, or edits these commands don't do, edit 
       … --after "<heading>"                 add after that heading's section
       … --section "<heading>"               replace that section (heading included)
   pyl notes append <note> (--text "…" | --file <f.md>)
-  pyl notes open <note>                      show it (beside the task)
+  pyl notes open <note> [--asked]            show it beside the conversation (--asked: in front,
+                                             as the user asked you to open it)
   pyl notes shot <note>                      a screenshot: read the PNG it prints
   pyl notes export <note> --as pdf|docx|md|html [--out <file>]
   pyl notes delete <note>                    it goes to the notes' trash
@@ -171,11 +176,13 @@ added files are named and sorted into folders by the agent):
   pyl files search "<words>"                 matching parts, with file and page/slide/sheet
   pyl files ask "<question>"                 an answer from the files, with its sources
   pyl files read <file> [--loc "page 3"]     the text read from a file (or one part of it)
-  pyl files path <file>                      where it is on disk (to open the file itself)
+  pyl files path <file>                      where it is on disk (to work with the file itself)
+  pyl files open <file> [--asked]            show it beside the conversation (--asked: in front,
+                                             as the user asked you to open it)
   pyl files add <path…> [--into <folder>]    move files in; waits until sorted
   pyl files move <file> <folder> [--name <new name>]
   pyl files sorting <folder> off|on          off: Files leaves that folder as it is
-  pyl files suggest "<name>"                 suggest pinning a file, note, sheet or design they'll come
+  pyl files suggest "<name>"                 suggest pinning a file, note, sheet, design or video they'll come
                                              back to often: a card with a Pin button under your answer.
                                              The user decides; suggest each once
   pyl files history                          recent sorts
@@ -212,7 +219,8 @@ flow through; each change prints what its formulas now say and any formula error
   pyl sheet find <sheet> "<text>"            cells whose value or formula has it
   pyl sheet calc <sheet> "=AVERAGE(C2:C90)"  work a formula out without writing it
   pyl sheet undo|redo <sheet>                the last change (yours or the user's)
-  pyl sheet open <sheet>                     show it (beside the task)
+  pyl sheet open <sheet> [--asked]           show it beside the conversation (--asked: in front,
+                                             as the user asked you to open it)
 `,
   calendar: `Calendar (the user's calendar, in Pylon's Calendar app; their entries are in calendars like
 Personal, Work, School; Agents shows agents' timer hooks: pyl hooks add):
@@ -223,6 +231,9 @@ Personal, Work, School; Agents shows agents' timer hooks: pyl hooks add):
                                             entry over several days), --repeat day|weekday|week|month|year
   pyl calendar change <id> [--title …] [--at …] [--end …] [--cal …] [--repeat …]
   pyl calendar remove <id> [<id> …]          several at once: one question to the user
+  pyl calendar open [<id>|<YYYY-MM-DD>] [--asked]
+                                             show it beside the conversation (--asked: in front,
+                                             as the user asked you to open it)
   pyl calendar calendars                     the calendars
 
 For anything these don't cover (move every Friday entry an hour, copy a term's timetable, tidy
@@ -362,7 +373,8 @@ pyl apps guide has the whole spec.
   pyl apps new <cmd> [--name "…"] [--about "…"]
                                              a new app from the template; prints its folder
   pyl apps check <cmd>                       what's wrong with it: app.json, functions.js
-  pyl apps open <cmd>                        show its page
+  pyl apps open <cmd> [--asked]              show it beside the conversation (--asked: in front,
+                                             as the user asked you to open it)
   pyl apps shot <cmd> [--width 480]          pictures of its page as it runs, to look at
   pyl apps play <cmd> "<steps>" [--new] [--width 960 --height 640]
                                              use its page as a person would, to test or play it.
@@ -690,7 +702,7 @@ Only pages of your own workspace. Pages Pylon can't show you are listed without 
       --option "<answer>|<note>|<picture>"   what they choose between can be seen: a picture for every
                                              answer (a path to its file), shown on the card. For a
                                              design: pyl designs shot "<name>" makes one
-      … --attach "<name>" or --attach <path> the one thing it's about: a design, note or sheet by its
+      … --attach "<name>" or --attach <path> the one thing it's about: a design, note, sheet or video by its
                                              name, or a file. It's on the card, and a click opens it
       … --multi                              they may pick several
   pyl ask "<question>"                       an open question: they type the answer
@@ -734,6 +746,9 @@ Then do what doesn't depend on it and end your turn: its result comes to you as 
                                              Nothing else of what you save is shown, only counted in a
                                              line ("3 files saved"). They have to be in your own folder
                                              (its subfolders too)
+  pyl show "<name>"                          the card of a design, note, sheet, video, dashboard, app,
+                                             calendar entry or file in Files: a click opens it. One you
+                                             make, change or open this turn has its card already
   pyl show --none                            take back what you picked this turn`,
 
   add: `pyl add / pyl remove — an add needs no OK; a remove asks the user (its sign-in goes with it), but not for one you
@@ -1140,11 +1155,14 @@ function makePylon(o) {
     if (args.includes('--none')) { conns.updateTask(task.id, { show: [] }); return { out: 'Nothing is shown under this answer.', code: 0 }; }
     const bad = args.find((x) => x.startsWith('--'));
     if (bad) return { out: `pyl show doesn't take ${bad}.\n\n${AREA_HELP.show}`, code: 64 };
-    const dir = taskDir(task.id), root = KEEP.real(dir), names = [];
+    const dir = taskDir(task.id), root = KEEP.real(dir), names = [], cards = [];
     for (const a of args) {
       const said = a.replace(/^~(?=$|\/)/, require('os').homedir());
       const at = [ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : dir, dir].map((b) => path.resolve(b, said));
       const p = at.find((f) => { try { return fs.statSync(f).isFile(); } catch (e) { return false; } });
+      if (!p && o.showThing) {
+        try { cards.push(o.showThing(a, ctx)); continue; } catch (e) { return { out: `No file in your folder is called ${a}. ${e.message}`, code: 1 }; }
+      }
       if (!p) return { out: `There's no file ${a}. Nothing was changed.`, code: 1 };
       const r = KEEP.real(p);
       if (r === root || !KEEP.within(r, root)) return { out: `${a} isn't in your folder (${dir}). Copy it there first, then show it.`, code: 1 };
@@ -1154,7 +1172,8 @@ function makePylon(o) {
     const all = [...new Set((task.show || []).concat(names))];
     if (all.length > 12) return { out: `At most 12 files under one answer${(task.show || []).length ? ` (${task.show.length} picked already)` : ''}. Pick the ones that matter, or say where the rest are.`, code: 64 };
     conns.updateTask(task.id, { show: all });
-    return { out: `Under your answer: ${all.join(', ')}`, code: 0 };
+    for (const c of cards) c.put();
+    return { out: `Under your answer: ${all.concat(cards.map((c) => c.title + ' (its card)')).join(', ')}`, code: 0 };
   }
   function mayReach(file, ctx, writing) {
     const p = mayTouch(file, writing), acc = o.access ? o.access.shut(ctx, writing) : { off: [], view: [] }, hit = (l) => l.some((d) => within(p, real(d)));
@@ -3268,7 +3287,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (!(await read())) return no;
         const tab = o.notesUi ? o.notesUi.open(rel, ctx) : null;
         if (!tab) return { out: `${rel} couldn't be shown in Pylon. It's saved; the user finds it in Notes.`, code: 1 };
-        return { out: ctx.task ? `${rel} is open beside the task.` : `${rel} is open in Pylon.`, code: 0 };
+        return { out: `${rel} is open ${ctx.task ? 'beside the conversation' : 'in Pylon'}.`, code: 0 };
       }
       if (sub === 'shot' || sub === 'screenshot') {
         const rel = find();
@@ -3489,7 +3508,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (!D.open(it, ctx, b ? b.id : '')) return { out: `${title} couldn't be shown in Pylon. It's saved; the user finds it in its app.`, code: 1 };
         // Markdown's own characters in a name would break the link: written as %28 and so on.
         const eg = b || all[0], safe = (s) => s.replace(/[%()*\/[\]`_]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase()), plain = (s) => s.replace(/[[\]*`]/g, '');
-        return { out: `${title} is open ${ctx.task ? 'beside the task' : 'in Pylon'}${b ? `, at “${b.title}”` : ''}.${eg && all.length > 1 ? ` It has ${all.length} artboards: when you speak of one, link it, so a click takes the user there: [${plain(eg.title)}](design:${safe(title)}/${eg.id})` : ''}`, code: 0 };
+        return { out: `${title} is open ${ctx.task ? 'beside the conversation' : 'in Pylon'}${b ? `, at “${b.title}”` : ''}.${eg && all.length > 1 ? ` It has ${all.length} artboards: when you speak of one, link it, so a click takes the user there: [${plain(eg.title)}](design:${safe(title)}/${eg.id})` : ''}`, code: 0 };
       }
       if (sub === 'remove' || sub === 'rm') {
         const it = find();
@@ -3524,6 +3543,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (c.kind === 'app' && c.app === 'files') return { events: ['file.added', 'file.sorted'], keys: 'name, folder, by' };
     if (c.kind === 'app' && c.app === 'sheets') return { events: ['sheet.changed'], keys: 'name, by' };
     if (c.kind === 'app' && c.app === 'designs') return { events: ['design.change'], keys: 'design, by' };
+    if (c.kind === 'app' && c.app === 'videos') return { events: ['video.changed'], keys: 'video, by' };
     if (c.kind === 'app') return { events: [], keys: '' };
     const w = c.watch ? [c.watch.event] : [];
     return { events: w.concat(c.kind === 'web' ? ['signed_out'] : []), keys: c.watch ? 'the keys its watch’s items carry' : '' };
@@ -3679,7 +3699,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         const it = find();
         if (!(await read())) return no;
         if (!D.open(it, ctx)) return { out: `${store.meta(it).title} couldn't be shown in Pylon. It's saved; the user finds it in its app.`, code: 1 };
-        return { out: ctx.task ? `${store.meta(it).title} is open beside the task.` : `${store.meta(it).title} is open in Pylon.`, code: 0 };
+        return { out: `${store.meta(it).title} is open ${ctx.task ? 'beside the conversation' : 'in Pylon'}.`, code: 0 };
       }
       if (sub === 'remove' || sub === 'rm') {
         return { out: `Take it out of "tiles" in its dashboard.json (pyl dashboards files says where), then pyl dashboards check.`, code: 64 };
@@ -3939,7 +3959,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const busy = t.status === 'running';
       let got = [];
       if (sender && o.messageTask) { try { got = await o.messageTask(sender, t, text, ctx.files, ctx.attach, ctx.ws); } catch (e) { return { out: e.message, code: e.code || 1 }; } }
-      else if (ctx.attach && ctx.attach.length) return { out: 'Only an agent can attach a design, a note or a sheet. Nothing was sent.', code: 64 };
+      else if (ctx.attach && ctx.attach.length) return { out: 'Only an agent can attach something from an app. Nothing was sent.', code: 64 };
       else o.replyTask(t, text, ctx.files);
       return { out: `Sent to ${t.name}${withFiles(ctx, got)}${busy ? ': it reads it when this step is done' : ''}.${sender ? ' Its answer comes back to you as a message.' : ''}`, code: 0 };
     }
@@ -4146,7 +4166,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const busy = t.status === 'running';
       let got = [];
       if (sender && o.messageTask) { try { got = await o.messageTask(sender, t, text, ctx.files, ctx.attach, ctx.ws); } catch (e) { return { out: e.message, code: e.code || 1 }; } }
-      else if (ctx.attach && ctx.attach.length) return { out: 'Only an agent can attach a design, a note or a sheet. Nothing was sent.', code: 64 };
+      else if (ctx.attach && ctx.attach.length) return { out: 'Only an agent can attach something from an app. Nothing was sent.', code: 64 };
       else o.replyTask(t, text, ctx.files);
       return { out: `Sent to ${t.id} (${t.name || firstLine(t.prompt).slice(0, 50)})${withFiles(ctx, got)}${busy ? ': it reads it when this step is done' : ''}.${sender ? ' Its answer comes back to you as a message.' : ''}`, code: 0 };
     }
@@ -4365,7 +4385,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (!(await readOk(p))) return no;
         await store.get(p);
         if (api.open) api.open(p, ctx);
-        return { out: `Showing “${nameOf(p)}”${ctx.task ? ' beside the task' : ''}.`, code: 0 };
+        return { out: `${nameOf(p)} is open ${ctx.task ? 'beside the conversation' : 'in Pylon'}.`, code: 0 };
       }
       if (sub === 'undo' || sub === 'redo') {
         if (!(await changeOk(p, sub === 'undo' ? 'Undo the last change' : 'Redo'))) return no;
@@ -4642,6 +4662,12 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
       if (sub === 'read') { const rel = file(pos[0]); const t = store.read(rel, flag('--loc') || (flag('--page') ? `page ${flag('--page')}` : '')); return { out: t || '(no text was found in it)', code: 0 }; }
       if (sub === 'path') return { out: store.abs(file(pos[0])), code: 0 };
+      if (sub === 'open' || sub === 'show') {
+        const rel = file(pos[0]);
+        if (!(await readOk())) return no;
+        await o.openThing('doc', rel, ctx);
+        return { out: `${path.basename(rel)} is open ${ctx.task ? 'beside the conversation' : 'in Pylon'}.`, code: 0 };
+      }
       if (sub === 'history') return { out: store.batches().slice(0, 15).map((b) => `${new Date(b.at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })} by ${b.by}${b.undone ? ' (undone)' : ''}\n${b.items.map((it) => `  ${it.was} → ${it.to || it.state}`).join('\n')}`).join('\n') || 'Nothing sorted yet.', code: 0 };
       if (sub === 'add') {
         if (!pos.length) return { out: 'pyl files add <path…> [--into <folder>]', code: 64 };
@@ -4877,6 +4903,13 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       api.store.applyFiles(next);
       return { out: `Applied: ${d.added.length} added, ${d.changed.length} changed, ${d.removed.length} removed${d.cals ? ', calendars changed' : ''}.\n${lines.slice(0, 40).join('\n')}`, code: 0 };
     }
+    if (sub === 'open' || sub === 'show') {
+      const e = pos[0] && api.store.get(pos[0]), t = new Date(), at = e ? e.id : pos[0] || `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+      if (!e && !KN.DAY.test(at)) return { out: `No entry “${at}”. pyl calendar lists them with their ids; a day is like 2026-12-07.`, code: 64 };
+      o.openThing('event', at, ctx);
+      ctx.did = at;
+      return { out: `The calendar is open ${ctx.task ? 'beside the conversation' : 'in Pylon'}, at ${e ? e.title : at}.`, code: 0 };
+    }
     if (sub === 'calendars') return { out: api.store.cals.map((c) => `${c.id.padEnd(12)} ${c.name}${c.agents ? '  (what agents do on a schedule)' : ''}${c.hidden ? '  (hidden)' : ''}`).join('\n'), code: 0 };
     if (sub === 'list' || sub === 'ls') {
       if (!(await allowed(conn, 'read', who, { ask: `Let ${who} read your calendar?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx))) return { out: 'The user said no.', code: 2 };
@@ -4902,6 +4935,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const ok = await allowed(conn, 'change', who, { kind: 'change', ask: `Add to your calendar?`, what, yes: 'Add', no: 'Don’t add' }, ctx);
       if (!ok) return { out: 'The user said no.', code: 2 };
       const r = api.add(Object.assign({}, f, { cal: c.id, prompt: f.title }), who);
+      ctx.did = r.entry || '';
       return { out: `Added to ${c.name}: ${f.title}, ${fmt(f.start)}${f.repeat ? `, every ${f.repeat}` : ''} (id ${r.entry || r.trigger}).`, code: 0 };
     }
     if (sub === 'change') {
@@ -5474,14 +5508,21 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (!c.code) return r;
     return Object.assign({}, r, { out: `${r.out}${r.out && !r.out.endsWith('\n') ? '\n' : ''}\n${c.out}` });
   }
+  // What it says of a page an agent opened: where the user has it.
+  const whereOpen = (ctx, card) => (ctx.front ? (o.inFront(ctx.task) ? ' It’s in front of the user, beside the conversation.' : ' The user isn’t in this conversation now: a dot on the panel’s button shows it when they come back.')
+    : ` It isn’t in front: a dot on the panel’s button${card ? ' and its card' : ''} show${card ? '' : 's'} it. When the user asks you to open it: --asked.`);
   async function runCommand(argv, ctx) {
-    const who = ctx.who || 'An agent';
+    const who = ctx.who || 'An agent', saidAs = ['pyl', ...argv].join(' ').slice(0, 300);
+    // --asked: the user asked for that page, so it comes in front (one word for every kind: kinds.js).
+    ctx.front = !!ctx.task && KN.isOpen(argv) && argv.includes('--asked');
+    if (KN.isOpen(argv)) argv = argv.filter((a, i) => i < 2 || a !== '--asked');
     const [verb, name, ...rest] = argv;
     // Runs a command and keeps it in the activity log: conn is what it was for (a function when only known after).
     const logged = async (run, conn = '', failed = 1) => {
       let r;
       try { r = await run(); } catch (e) { r = { out: e.message, code: e.gone ? 2 : failed }; }
-      log({ who, task: ctx.task || '', conn: (typeof conn === 'function' ? conn() : conn) || '', cmd: ['pyl', ...argv].join(' ').slice(0, 300), code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      log({ who, task: ctx.task || '', conn: (typeof conn === 'function' ? conn() : conn) || '', cmd: saidAs, code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      if (!r.code && ctx.task && !ctx.crew && o.didThing) { let card = false; try { card = o.didThing(argv, ctx); } catch (e) { console.error('A card for what it did:', e.message); } if (KN.isOpen(argv)) r = Object.assign({}, r, { out: r.out + whereOpen(ctx, card) }); }
       return r;
     };
     // pyl help, pyl help <app>, pyl <app> help: an app's commands are in its own help.

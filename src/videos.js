@@ -187,6 +187,15 @@ class Videos extends EventEmitter {
     this.emit('change', { item, by, what: 'created', task: (ctx && ctx.task) || '' });
     return item;
   }
+  async rename(item, title, by) {
+    const t = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    if (!t) throw new Error('Give it a name.');
+    if (this.list().some((d) => d.item !== item && d.title.toLowerCase() === t.toLowerCase())) throw new Error(`There’s already a video “${t}”.`);
+    let m;
+    try { m = JSON.parse(KEEP.readText(this.file(item))); } catch (e) { throw new Error('Its file is being worked on. Try again in a moment.'); }
+    KEEP.write(this.file(item), JSON.stringify(Object.assign(m, { title: t }), null, 2) + '\n');
+    await this.check(item, by || 'You', null, false, 'Renamed');
+  }
   // A version put back: it becomes the file, and the newest version. An edit not kept as one yet is kept
   // first; one that isn't right can't be a version: history/unkept.json.
   async restore(item, v, by, ctx) {

@@ -821,7 +821,7 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
     }
     // A tool has no page to open, picture or play.
     if (['open', 'shot', 'screenshot', 'play'].includes(sub)) { try { if (!St.get(cmd).page) return { out: `${cmd} has no page: it's a tool, used through pyl ${cmd} (pyl ${cmd} help).`, code: 1 }; } catch (e) { /* its problems, below */ } }
-    if (sub === 'open') { if (ws !== M.wsNow()) return { out: `The user is in another workspace, so ${cmd} wasn’t opened. They find it in ${M.wsName(ws)}, under Apps. To see it yourself: pyl apps shot ${cmd}, pyl apps play ${cmd}.`, code: 1 }; openApp(cmd, { quiet: !!ctx.task, task: ctx.task || '', claim: true }); return { out: ctx.task ? `Opened ${cmd} beside this task.` : `Opened ${cmd}.`, code: 0 }; }
+    if (sub === 'open') { if (ws !== M.wsNow()) return { out: `The user is in another workspace, so ${cmd} wasn’t opened. They find it in ${M.wsName(ws)}, under Apps. To see it yourself: pyl apps shot ${cmd}, pyl apps play ${cmd}.`, code: 1 }; if (ctx.task) M.openThing('app', cmd, ctx); else openApp(cmd, { claim: true }); return { out: `${cmd} is open${ctx.task ? ' beside the conversation' : ''}.`, code: 0 }; }
     if (sub === 'shot' || sub === 'screenshot') {
       const width = Math.max(320, Math.min(2400, Number(flag('width')) || 480));
       const { files, note } = await shot(ws, cmd, width, ctx);
@@ -851,7 +851,7 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
     return { out: AREA, code: 64 };
   }
 
-  return { runner, serve, ipc, openApp, playPage, isAlone: (ses) => alone.has(ses), rows, sidebar, onItem, onFiles, onData, checkData, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
+  return { runner, serve, ipc, openApp, shot, playPage, isAlone: (ses) => alone.has(ses), rows, sidebar, onItem, onFiles, onData, checkData, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
 }
 
 const AREA = require('./pylon').AREA_HELP.apps;

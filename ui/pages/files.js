@@ -159,13 +159,14 @@ function near(text) {
   return from ? '…' + text.slice(from) : text;
 }
 // What a comment on a row tells the agent, which can't see the page: the kind, the name, where it is.
+const KIND_WORD = { doc: 'File', shown: 'File', note: 'Note', sheet: 'Sheet', design: 'Design', video: 'Video', dashboard: 'Dashboard' };
 function partLabel(x) {
   const where = x.kind === 'doc' ? `Files/${x.item}` : x.kind === 'shown' ? `shown by ${x.from || 'an agent'}` : x.item;
-  return `${{ doc: 'File', shown: 'File', note: 'Note', sheet: 'Sheet', design: 'Design' }[x.kind] || 'Item'} “${x.kind === 'doc' || x.kind === 'shown' ? x.name : x.title}”, ${where}`;
+  return `${KIND_WORD[x.kind] || 'Item'} “${x.kind === 'doc' || x.kind === 'shown' ? x.name : x.title}”, ${where}`;
 }
 function itemRow(x, last) {
   if (x.kind === 'folder') return folderRow(x);
-  const file = x.kind === 'doc' || x.kind === 'shown', k = file ? kindOf(x.name) : { word: { note: 'Note', sheet: 'Sheet', design: 'Design' }[x.kind], icon: KIND_ICON[x.kind] };
+  const file = x.kind === 'doc' || x.kind === 'shown', k = file ? kindOf(x.name) : { word: KIND_WORD[x.kind], icon: KIND_ICON[x.kind] };
   const from = last === 'ws' ? (F.shelf.wss.find((w) => w.id === x.ws) || {}).name : last === 'where' && x.folder ? crumb(x.folder) : '';
   return appRow({ cls: 'row' + (F.open && F.open.key === x.key ? ' sel' : ''), attrs: `data-key="${esc(x.key)}" data-part="${esc(x.key)}" data-label="${esc(partLabel(x))}" title="${esc(x.name)}"`, icon: k.icon, name: file ? x.name : x.title, badge: x.pin ? PIN : '',
     line: x.hit ? `“…${x.hit.trim()}…”` : near(x.about || ''), mark: marked, end: [k.word, from, whenAt(x.at)].filter(Boolean).map(esc).join(' · ') });
@@ -174,7 +175,7 @@ function foundFolders() { const low = F.q.toLowerCase().split(/\s+/).filter(Bool
 function shelfHtml() {
   const sh = F.shelf, of = !!F.of, q = !!F.q;
   if (!sh.list.length && !sh.folders.length) {
-    return of ? emptyState(KIND_ICON.folder, 'No files yet', `The notes, sheets, designs and files ${sh.of.name} makes for you show here.`) : emptyState(KIND_ICON.folder, 'No files yet', 'Drop files on Pylon and they’re sorted here. What your agents make shows here too.');
+    return of ? emptyState(KIND_ICON.folder, 'No files yet', `The notes, sheets, designs, videos and files ${sh.of.name} makes for you show here.`) : emptyState(KIND_ICON.folder, 'No files yet', 'Drop files on Pylon and they’re sorted here. What your agents make shows here too.');
   }
   const last = of ? (sh.of.all || new Set(sh.list.map((x) => x.ws)).size > 1 ? 'ws' : 'where') : q ? 'where' : '';
   const group = (t, l, more) => (l.length ? (t ? `<div class="ihead">${t}</div>` : '') + `<div class="irows">${l.map((x) => itemRow(x, last)).join('')}${more || ''}</div>` : '');
@@ -570,7 +571,7 @@ document.addEventListener('contextmenu', (e) => {
     const key = row.dataset.key || `doc|${F.shelf.ws}|${row.dataset.file}`, x = (F.found || []).concat(F.shelf.list).find((y) => y.key === key);
     if (!x) return;
     window.ui.menu(at, [{ label: 'Open', run: () => (row.dataset.key ? openItem(key) : openSide(row.dataset.file, '', 0)) }, { label: pinned(x.kind, x.item) || x.pin ? 'Unpin' : 'Pin', run: () => pin(key, !x.pin) }, { label: 'Rename', run: () => renameItem(x) },
-      ...(x.kind === 'design' ? [] : [{ label: 'Show in Finder', run: () => call('shelf-reveal', { key }) }])]);
+      ...(['design', 'video', 'dashboard'].includes(x.kind) ? [] : [{ label: 'Show in Finder', run: () => call('shelf-reveal', { key }) }])]);
   } else {
     const rel = row.dataset.folder, more = folderItems(rel, !!row.dataset.kept);
     window.ui.menu(at, [{ label: 'Open', run: () => go(rel) }, { label: 'Show in Finder', run: () => revealFolder(rel) },

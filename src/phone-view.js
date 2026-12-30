@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const path = require('path');
 const { exportDesign } = require('./design-export');
 const { Book, load } = require('./sheets');
+const KN = require('./kinds');
 const { esc } = require('../ui/pages/md.js');
 
 const WIDE = 1800, DOTS = 16e6; // a picture's width, and all of it: a phone draws no larger one whole
@@ -99,6 +100,22 @@ async function sheetFile(file) { const b = new Book(file); await load(b); b.reca
 // An artboard that moves: its page goes too, and the phone plays it over the picture.
 const MOVES = /@(-webkit-)?keyframes\b|<animate|data:image\/gif/i, PLAYED = 4e6;
 const playing = (html) => (html.length <= PLAYED && MOVES.test(html) ? html : '');
+// A dashboard's tile, as words and a table: what it shows now.
+function tile(t, d) {
+  const x = (d && d.data) || {}, cell = (v) => esc(v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v)), grid = (head, rows) => `<div class="mdtable"><table>${head.length ? `<thead><tr>${head.map((c) => `<th>${cell(c)}</th>`).join('')}</tr></thead>` : ''}<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${cell(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  let h = '<p>No data yet.</p>';
+  if (x.value !== undefined) h = `<p>${cell(x.value)}${x.unit ? ' ' + cell(x.unit) : ''}${x.delta ? `, ${cell(x.delta)}` : ''}${x.note ? `, ${cell(x.note)}` : ''}</p>`;
+  else if (Array.isArray(x.rows)) h = grid(x.columns || [], x.rows);
+  else if (Array.isArray(x.series)) h = grid([''].concat(x.series.map((s) => s.name)), x.labels.map((l, i) => [l].concat(x.series.map((s) => s.values[i]))).slice(-14).reverse());
+  return `<h3>${esc(t.title)}</h3>${h}`;
+}
+const onDay = (s) => new Date(+s.slice(0, 4), s.slice(5, 7) - 1, +s.slice(8, 10)).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+const whenOf = (e) => (e.allDay ? `${onDay(e.start)}${e.end && e.end.slice(0, 10) > e.start.slice(0, 10) ? ` to ${onDay(e.end)}` : ''}` : `${onDay(e.start)}, ${e.start.slice(11, 16)}${e.end ? `–${e.end.slice(11, 16)}` : ''}`);
+function dayOf(S, day) {
+  const from = new Date(+day.slice(0, 4), day.slice(5, 7) - 1, +day.slice(8, 10)), to = new Date(from); to.setDate(to.getDate() + 1);
+  const l = S.occurrences(from, to);
+  return `<h3>${esc(onDay(day))}</h3>${l.map((x) => `<p>${x.entry.allDay ? '' : `${String(x.start.getHours()).padStart(2, '0')}:${String(x.start.getMinutes()).padStart(2, '0')} `}${esc(x.entry.title)}</p>`).join('') || '<p>Nothing that day.</p>'}`;
+}
 async function view(x, part, want, o) {
   part = Math.max(0, part | 0);
   if (x.kind === 'design') {
@@ -109,6 +126,11 @@ async function view(x, part, want, o) {
   }
   if (x.kind === 'note') { const n = x.store.get(x.item); return { v: 'text', name: n.title, type: 'Note', html: reading(n.text) }; }
   if (x.kind === 'sheet') return Object.assign({ v: 'sheet', name: x.name, type: 'Sheet' }, x.store.table ? await x.store.table(part, want) : table(await x.store.get(path.join(x.store.dir, x.item)), part, want));
+  // (A film doesn't go to a phone: a picture of it, and how long it is.)
+  if (x.kind === 'video') { const m = x.store.meta(x.item), src = await o.cover(x.ws, x.item); if (!src) throw new Error(m.length ? 'It can’t be shown just now. Try again in a moment.' : 'There’s nothing in it yet.'); return { v: 'pic', name: m.title, type: 'Video', part: 0, parts: 1, label: `${KN.sub(KN.kindOf('video'), x.store, x.item)}. It plays on ${x.mac}.`, src }; }
+  if (x.kind === 'dashboard') { const m = x.store.meta(x.item); return { v: 'text', name: m.title, type: 'Dashboard', html: m.tiles.map((t) => tile(t, x.store.data(x.item, t.id))).join('') || '<p>No tiles yet.</p>' }; }
+  if (x.kind === 'event') { const e = x.store.get(x.item); return { v: 'text', name: e ? e.title : 'Calendar', type: 'Calendar', html: e ? `<p>${esc(whenOf(e))}</p>${e.notes ? reading(e.notes) : ''}` : dayOf(x.store, x.item) }; }
+  if (x.kind === 'app') return Object.assign({ v: 'pic', name: x.name, type: 'App', label: '' }, await o.app(x.ws, x.item, part));
   const ext = extOf(x.file), file = { name: x.name, type: TYPE[ext] || ext.toUpperCase() || 'File' };
   return o.copy(x, async (f) => {
     const size = fs.statSync(f).size, head = Object.assign(file, { size });

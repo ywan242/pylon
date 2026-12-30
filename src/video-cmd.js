@@ -25,8 +25,9 @@ the user sees each right version at once, and while it's wrong, the last right o
   pyl video convert <video> <file>              an H.264 copy of a recording Pylon can't play (ProRes and the like)
   pyl video export <video> [--out <file.mp4>] [--height 720]
                                                 the finished file; --out <name>.srt: its captions as a file
-  pyl video open <video> [--asked]              its page here, where the user plays it and comments: a dot tells them. --asked: they
-                                                asked you to open it, so it comes in front. An exported file is only a player
+  pyl video open <video> [--asked]              its page, where the user plays it and comments, beside the conversation
+                                                (--asked: in front, as the user asked you to open it). An
+                                                exported file is only a player
   pyl video versions <video> | restore <video> <version> | delete <video>
 
 media/: copy files in with cp -c (takes no space on the same disk). mp4, mov, webm, mp3, wav, m4a, png, jpg and the like;
@@ -69,7 +70,7 @@ const bad = (s) => Object.assign(new Error(s), { code: 64 });
 
 // D: { store, conn, open(item), look, make, hear } (video-main.js, for this workspace). h: pylon's { allowed, outPath, seeable, valueOf }
 async function run(D, h, argv, who, ctx) {
-  const { store } = D, sub = argv[0] || 'list', rest = argv.slice(1), flags = new Set(['--again', '--json', '--asked']);
+  const { store } = D, sub = argv[0] || 'list', rest = argv.slice(1), flags = new Set(['--again', '--json']);
   const pos = rest.filter((a, i) => !a.startsWith('--') && !((rest[i - 1] || '').startsWith('--') && !flags.has(rest[i - 1]))), val = (k) => h.valueOf(rest, k);
   const find = () => { const it = store.resolve(pos[0]); if (!it) throw bad(`No video “${pos[0] || ''}”. pyl video list shows them.`); return it; };
   const read = () => h.allowed(D.conn, 'read', who, { ask: `Let ${who} look at your videos?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx);
@@ -175,9 +176,7 @@ async function run(D, h, argv, who, ctx) {
     if (sub === 'open' || sub === 'show') {
       const it = find();
       if (!(await read())) return NO;
-      const asked = rest.includes('--asked') && !!ctx.task;
-      if (asked && D.open(it, true)) return { out: D.inFront() ? `${store.summary(it).title} is open in front of the user, beside the conversation.` : `${store.summary(it).title} is open, but the user isn’t in this conversation now: a dot on the panel’s button shows it.`, code: 0 };
-      return D.open(it) ? { out: `${store.summary(it).title} is open ${ctx.task ? 'beside the task, not in front: a dot on the panel’s button shows it (--asked when the user asked you to open it)' : 'in Pylon'}.`, code: 0 } : { out: 'It couldn’t be shown in Pylon. It’s saved; the user finds it in Videos.', code: 1 };
+      return D.open(it) ? { out: `${store.summary(it).title} is open ${ctx.task ? 'beside the conversation' : 'in Pylon'}.`, code: 0 } : { out: 'It couldn’t be shown in Pylon. It’s saved; the user finds it in Videos.', code: 1 };
     }
     if (sub === 'delete') {
       const it = find(), d = store.summary(it);
