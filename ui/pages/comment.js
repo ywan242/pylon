@@ -8,8 +8,8 @@
 //
 // o: { mount (where its element goes), area() (the screen rect it may draw in), hit(x, y) → { anchor,
 //   rect, label, board, boardTitle } | null (or a promise of it), drag(x0, y0, x1, y1) → the same, or null where areas
-//   aren't a thing, rect(item) → the part's screen rect now (bare: its words only on pointing), or null, call(op, args), bar({ on, label,
-//   key }), pans (the page under it takes the scroll wheel itself), wheel(e) (it's scrolled elsewhere),
+//   aren't a thing, rect(item, box) → the part's screen rect now (bare: its words only on pointing), or null (box: for the one being written, also where it's nearest to when out of sight), call(op, args), bar({ on, label,
+//   key }), on(item | null) (the one being written, or pointed at in its conversation), pans (the page under it takes the scroll wheel itself), wheel(e) (it's scrolled elsewhere),
 //   apart (its marks aren't in the page's picture), write(draft) (a draft is written on elsewhere) }
 // What a part is called: “Buy now button”, “Text “Free delivery””, an image.
 const PART_KINDS = { a: 'link', button: 'button', img: 'image', svg: 'image', canvas: 'canvas', input: 'field', textarea: 'field', select: 'menu', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', h5: 'heading', h6: 'heading', p: 'text', span: 'text', b: 'text', strong: 'text', small: 'text', label: 'label', li: 'list item', ul: 'list', ol: 'list', nav: 'navigation', header: 'header', footer: 'footer', table: 'table', tr: 'row', td: 'cell', th: 'cell', aside: 'sidebar', section: 'section', form: 'form', dialog: 'dialog' };
@@ -124,6 +124,7 @@ function pylonComments(o) {
       }
     }
     o.bar({ on: S.mode, label: 'Comment', key: S.mode ? 'Esc' : 'C' }); // one name everywhere: pressed while on
+    if (o.on) o.on(S.cur || S.pins.find((p) => p.id === S.point) || null);
     $('layer').hidden = !S.mode;
     if (!S.mode) $('hover').innerHTML = '';
     run();
@@ -157,13 +158,14 @@ function pylonComments(o) {
     const box = $('boxes').querySelector('.box');
     if (box && S.cur) {
       // (One opened again waits a moment for where its part is; gone, it's near the top.)
-      const its = o.rect(S.cur) || S.cur.rect, since = box._at || (box._at = Date.now()), r = its || { x: A.left + A.width / 2 - 160, y: A.top + 48, w: 320, h: 0 };
+      const its = o.rect(S.cur, true) || S.cur.rect, since = box._at || (box._at = Date.now()), r = its || { x: A.left + A.width / 2 - 160, y: A.top + 48, w: 320, h: 0 };
       box.style.opacity = its || Date.now() - since > 500 ? '' : '0';
       const W = box.offsetWidth, H = box.offsetHeight;
       const x = r.x - A.left, y = r.y - A.top;
       const bx = Math.max(8, Math.min(x + W > A.width - 8 ? x + r.w - W : x, A.width - W - 8));
       let by = y + r.h + 10;
       if (by + H > A.height - 8) by = y - H - 10 >= 8 ? y - H - 10 : A.height - H - 8;
+      if (r.above !== undefined && r.above - A.top - H - 10 >= 8) by = r.above - A.top - H - 10; // (over what it's about, if there's room)
       by = Math.max(8, by);
       put(box, bx, by);
       const m = $('boxes').querySelector('.menu');

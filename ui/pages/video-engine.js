@@ -394,26 +394,76 @@ export async function make(P, url, said, o) {
   return { frames: n, w: W, h: H, fps, codec, peak: Math.round(peak * 100) / 100 };
 }
 
-/* ---------- The strip under the video ---------- */
+/* ---------- The strip under the video: its pictures and sound (drawn by video-strip.js) ---------- */
+const HELD = 240, WIDE = 440, TALL = 208; // pictures kept, and their size: they fill a place 110 to 220 wide and 52 high, sharp
+// A recording as small pictures by their time in it (ms): itself alone, without a clip's box, fade or zoom. Clips of the same share them, also after a change.
+class Source {
+  constructor(file) { this.file = file; this.list = []; this.pics = new Map(); this.bad = new Set(); }
+  // The nearest there is between two times, and how far off (ms).
+  near(ms, from, to) {
+    const l = this.list;
+    let a = 0, b = l.length;
+    while (a < b) { const m = (a + b) >> 1; if (l[m] <= ms) a = m + 1; else b = m; }
+    const lo = l[a - 1] >= from ? l[a - 1] : undefined, hi = l[a] <= to ? l[a] : undefined, at = lo === undefined || (hi !== undefined && hi - ms < ms - lo) ? hi : lo;
+    if (at === undefined) return { c: null, off: Infinity };
+    const p = this.pics.get(at);
+    p.used = performance.now();
+    return { c: p.c, off: Math.abs(at - ms) };
+  }
+  add(ms, c) { if (!this.pics.has(ms)) { this.list.push(ms); this.list.sort((a, b) => a - b); } this.pics.set(ms, { c, used: performance.now() }); }
+}
 export class Strip {
-  constructor(url) { this.files = new Files(url); this.kept = new Map(); this.heard = new Map(); }
-  // What one picture track shows at t, h pixels high (its zooms too, no words; one in a box, without the box): a canvas, kept.
-  async picture(P, T, k, t, w, h) {
-    const key = JSON.stringify([k.file, k.color, k.zoom, k.x, k.y, k.fit, k.box, zoomAt(P, T.id, t), fileTime(k, t).toFixed(2), w, h]);
-    if (this.kept.has(key)) return this.kept.get(key);
-    const c = new OffscreenCanvas(w, h), g = c.getContext('2d', { alpha: false }), own = k.box ? Object.assign({}, T, { clips: [Object.assign({}, k, { box: null, round: 0 })] }) : T, one = Object.assign({}, P, { tracks: [own, ...P.tracks.filter((x) => x.kind === 'zoom')] });
-    const frames = await framesAt(one, this.files, t);
-    g.setTransform(w / P.size[0], 0, 0, h / P.size[1], 0, 0); g.imageSmoothingQuality = 'high';
-    draw(g, one, t, frames);
-    for (const s of frames.values()) s.close();
-    if (this.kept.size > 600) this.kept.clear();
-    this.kept.set(key, c);
-    return c;
+  constructor(url) { this.url = url; this.files = new Files(url); this.sources = new Map(); this.pts = new WeakMap(); this.heard = new Map(); this.since = 0; }
+  source(file) { if (!this.sources.has(file)) this.sources.set(file, new Source(file)); return this.sources.get(file); }
+  // Reads these moments of it (ms, in order). got(i): after each; false: no more of them.
+  async run(S, times, got) {
+    let i = 0;
+    // Its middle, as wide as a place gets, and of its height what can show there: a little above the middle.
+    const small = (f) => {
+      const h = Math.max(1, Math.round(WIDE * f.displayHeight / f.displayWidth)), c = new OffscreenCanvas(WIDE, Math.min(TALL, h)), g = c.getContext('2d', { alpha: !!S.still });
+      g.imageSmoothingQuality = 'high';
+      f.draw(g, 0, Math.round((c.height - h) * 0.46), WIDE, h);
+      f.close();
+      return c;
+    };
+    try {
+      if (S.still) { S.add(0, small(await this.files.still(S))); await got(0); this.room(); return; }
+      const { sink, first } = await this.files.pictures(S.file);
+      for await (const f of sink.samplesAtTimestamps(times.map((ms) => Math.max(first, ms / 1000 + 0.004)))) { // (a little into the frame, not on its edge)
+        if (f) {
+          S.add(times[i], small(f));
+        } else S.bad.add(times[i]);
+        if (!(await got(i++))) break;
+      }
+    } catch (e) { console.error('A picture for the strip:', S.file, e.message); for (const ms of times.slice(i)) S.bad.add(ms); }
+    this.room();
+  }
+  // Not more than so many: those not seen for longest go, never one now on the screen (it would be read again, and again). since: when it was last drawn.
+  room() {
+    const all = [...this.sources.values()].flatMap((s) => [...s.pics].map(([ms, p]) => ({ s, ms, used: p.used })));
+    if (all.length <= HELD) return;
+    all.sort((a, b) => a.used - b.used);
+    for (const { s, ms, used } of all.slice(0, all.length - HELD * 0.8)) {
+      if (used >= this.since) break;
+      s.pics.delete(ms); s.list.splice(s.list.indexOf(ms), 1);
+    }
+  }
+  // How loud a clip is from t0 to t1 of the video, as it's heard there; undefined: not listened to yet.
+  heardAt(P, T, k, said, t0, t1) {
+    if (!this.pts.has(k)) this.pts.set(k, levels(P, T, k, said));
+    const v = this.heard.get(this.bit(k, t0, t1));
+    return v === undefined ? v : v * levelAt(this.pts.get(k), (t0 + t1) / 2);
+  }
+  bit(k, t0, t1) { const a = Math.max(k.from, fileTime(k, t0)); return `${k.file}|${a.toFixed(4)}|${(a + (t1 - t0) * k.speed).toFixed(4)}`; }
+  async listen(P, T, k, t0, t1) {
+    const a = Math.max(k.from, fileTime(k, t0));
+    try { await this.loud(k.file, a, a + (t1 - t0) * k.speed); } catch (e) { console.error('Its sound for the strip:', k.file, e.message); this.heard.set(this.bit(k, t0, t1), 0); }
   }
   // How loud a file is from a to b: all of it, or of a long stretch a moment in its middle.
   async loud(file, a, b) {
-    const key = `${file}|${a.toFixed(2)}|${b.toFixed(2)}`;
+    const key = `${file}|${a.toFixed(4)}|${b.toFixed(4)}`;
     if (this.heard.has(key)) return this.heard.get(key);
+    if (this.heard.size > 60000) this.heard.clear();
     let sum = 0, n = 0;
     const add = (d) => { for (let i = 0; i < d.length; i += 4) { sum += d[i] * d[i]; n++; } };
     if (b - a <= 0.6) {
@@ -427,10 +477,10 @@ export class Strip {
     this.heard.set(key, v);
     return v;
   }
-  // A track's loudness over the whole video, in n parts, the loudest 1. some(list): as it goes on.
+  // A track's loudness over the whole video, in n parts, the loudest 1 (top: how loud that is). some(list): as it goes on.
   async bars(P, T, said, n, some, live) {
     const out = new Array(n).fill(0), D = P.length / n, pts = new Map();
-    const full = () => { const top = Math.max(1e-4, ...out); return out.map((v) => v / top); };
+    const full = () => { const top = Math.max(1e-4, ...out); return Object.assign(out.map((v) => v / top), { top }); };
     for (let i = 0; i < n; i++) {
       const t = (i + 0.5) * D, k = T.clips.find((x) => x.level > 0 && t >= x.at && t < x.end);
       if (!k) continue;
@@ -442,6 +492,6 @@ export class Strip {
     }
     return full();
   }
-  close() { this.files.close(); this.kept.clear(); this.heard.clear(); }
+  close() { this.files.close(); this.sources.clear(); this.heard.clear(); }
 }
 export { wordsBox } from './video-words.js';

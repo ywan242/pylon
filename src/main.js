@@ -702,8 +702,8 @@ function onShown() {
   seenTask();
   if (!isTask(t)) lastTab[src] = t.id;
   // A task's page that loaded while another was in front said where its panel goes too early (only
-  // the page in front may): ask it again now.
-  else if ((!pane || pane.owner !== t.id) && !t.wc.isDestroyed()) t.wc.send('page:pane', { again: true });
+  // the page in front may): ask it again now. Its panel shut is asked too: it may have opened meanwhile.
+  else if ((!pane || pane.owner !== t.id || !pane.open) && !t.wc.isDestroyed()) t.wc.send('page:pane', { again: true });
   // A task's page is opened from the panel each time; keep the last ones open, close the rest.
   const old = tabs.all().filter((x) => x !== t && isTask(x)).sort((a, b) => (b.shownAt || 0) - (a.shownAt || 0)).slice(KEEP_TALKS);
   for (const x of old) tabs.close(x.id);
@@ -2558,6 +2558,7 @@ function beside(t, taskId, hands, asked) {
     else reveal(x); // (a page that needs them: paneHands)
   }, by ? [by] : undefined);
 }
+// (Its tab is given, so it's found also when no step names it, as in a script, or the user closed it before.)
 function paneAsked(taskId, t) {
   const task = conns.task(taskId), { pages, earlier } = task ? taskPages(task, { tab: t.id }) : { pages: [], earlier: [] }, p = pages.concat(earlier).find((x) => x.tab === t.id);
   if (!p) return;
@@ -12221,22 +12222,22 @@ async function testCommand(cmd, arg) {
         return t;
       }), true, 300); }
       // Asked for while the user is elsewhere: in front when they come back, their screen left alone till then.
-      if (n) for (const shut of [false, true]) {
-        const name = `a note asked for while the user is elsewhere${shut ? ', its conversation not open' : ''}`;
+      if (n) for (const [shut, unsaid] of [[false], [true], [true, true]]) {
+        const name = `a note asked for while the user is elsewhere${shut ? ', its conversation not open' : ''}${unsaid ? ', by a script' : ''}`;
         a.wc.send('page:pane', { act: 'hide' });
         await wait(700);
         showSource('allapps'); await wait(700);
         const on = tabs.active, old = tabs.all().find((x) => isTask(x) && param(x, 'id') === id);
         if (shut && old) tabs.close(old.id);
         const item = KN.kindOf('note').list(B.notes)[0].item;
-        step(`pyl notes open "${item}" --asked`);
+        if (unsaid) { conns.updateTask(id, { steps: [] }); step('node open.js'); } else step(`pyl notes open "${item}" --asked`);
         const r = await agent(() => pylon.command(['notes', 'open', item, '--asked'], { who: task.name, task: id, onWait() {}, onResume() {} }));
         await wait(700);
         const stayed = tabs.active === on;
         openTask(id); await wait(1800);
         const t = pane && pane.open && pane.owner === tabs.active.id && tabs.get(pane.tab);
         a = tabs.active;
-        out.push({ name, ok: !r.code && stayed && !!t && kindOf(t) === 'note', stayed, beside: !!t, ...(r.code ? { error: r.out } : {}) });
+        out.push({ name, ok: !r.code && stayed && !!t && kindOf(t) === 'note', stayed, beside: t ? t.wc.getURL() : '', ...(r.code ? { error: r.out } : {}) });
       }
       if (d) await check('a design the user clicked', async () => SCR.here.run(() => openDesign(d.item, { task: id, ws: B.id })), true);
       if (n) await check('a note the user clicked', async () => SCR.here.run(() => openNote(n.rel, { task: id, ws: B.id })), true);

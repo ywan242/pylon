@@ -1,8 +1,10 @@
 // One video (browser://video/?d=<its folder>): it plays, says what's in it when, and takes comments
 // on a moment. Agents edit it (video.json); nothing here changes it but putting an earlier version
-// back. The drawing: "Video editor" in Designs. How it plays: video-engine.js.
-/* global VideoPlan, pylonComments, pageBar, emptyState, whenAt, Frame, toast, esc, call, api, params */
+// back. The drawing: "Video editor" in Designs. How it plays: video-engine.js; the strip: video-strip.js.
+/* global VideoPlan, pylonComments, scrollUnder, pageBar, emptyState, whenAt, Frame, toast, esc, call, api, params */
 import { Player, Strip, wordsBox } from './video-engine.js';
+import { StripRows } from './video-strip.js';
+import { View, Wheel } from './video-view.js';
 
 const ITEM = params.get('d') || '', $ = (id) => document.getElementById(id);
 const svg = (d, w) => `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${w || 1.4}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -16,7 +18,7 @@ const ICON = {
   warn: svg('<path d="M8 2.5l6 10.5H2zM8 6.75v2.75M8 11.4v.1"/>'),
   video: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6.75 6v4L10 8z"/></svg>',
 };
-const KEYW = 92, KEYS = 112; // where the strip's time begins, and what its sides take together
+const KEYW = 92, END = 20; // where the strip's time begins, and what stays free after the video's end
 const S = { v: null, P: null, sig: '', vers: false, shown: 0, exp: null, rows: [], on: -1, turn: 0, gone: false };
 let player = null, strip = null, base = '', stamps = {};
 
@@ -43,7 +45,7 @@ async function load(v) {
   const sig = JSON.stringify([x.P, x.said]);
   if (sig !== S.sig) {
     S.sig = sig; S.P = x.P && x.P.length ? x.P : null;
-    if (S.P) { player.P = S.P; size(); drawStrip(); player.set(S.P, x.said).then(() => { edge(); if (on) player.play(); }); } else { player.pause(); $('strip').innerHTML = $('strip')._h = ''; }
+    if (S.P) { player.P = S.P; size(); drawStrip(); player.set(S.P, x.said).then(() => { edge(); if (on) player.play(); }); } else { player.pause(); rows.clear(); }
     $('pict').hidden = $('keys').hidden = !S.P;
     empty();
     side();
@@ -116,20 +118,23 @@ function edge() {
   for (let i = 0; i < 64; i++) if (i % 8 === 0 || i % 8 === 7 || i < 8 || i > 55) sum += d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2];
   const light = sum / 28 / 3 > 190;
   $('pict').classList.toggle('edge', light);
-  for (const r of document.querySelectorAll('.vpic')) r.classList.toggle('light', light);
 }
 function keys(playing) {
   const h = `<button class="ui-button ui-icon-button quiet" data-act="play" aria-label="${playing ? 'Pause' : 'Play'}">${playing ? ICON.pause : ICON.play}</button><span class="tm"><span id="now"></span> <i>/ ${VideoPlan.clock(S.P ? S.P.length : 0, true)}</i></span><button class="ui-button ui-icon-button quiet" data-act="mute" aria-label="${player.quiet ? 'Sound on' : 'Sound off'}">${player.quiet ? ICON.silent : ICON.sound}</button><button class="ui-button ui-icon-button quiet" data-act="full" aria-label="Full screen">${ICON.full}</button>`;
   if ($('keys')._h !== h) $('keys').innerHTML = $('keys')._h = h;
 }
 // Each time the moment changes, or it starts or stops.
-let head = null;
+let last = -1;
 function at(t, playing) {
   if (!S.P) return;
   keys(playing);
   const s = VideoPlan.clock(t, true);
   if ($('now').textContent !== s) $('now').textContent = s;
-  if (head) head.style.left = `calc(${KEYW}px + (100% - ${KEYS}px) * ${Math.min(1, t / S.P.length)})`;
+  // The playhead stays in view: while it plays (unless the strip is being scrolled just now), and when it's sent somewhere.
+  const moved = playing ? !wheel.busy && view.follow(t) : t !== last && view.show(t);
+  last = t;
+  rows.at(t);
+  if (moved) rows.paint();
   if (S.vers) return;
   let on = -1;
   for (let i = 0; i < S.rows.length && S.rows[i].at <= t + 0.02; i++) if (S.rows[i].kind === 'said' || S.rows[i].kind === 'words') on = i;
@@ -163,105 +168,29 @@ function side() {
 function closeVersions() { S.vers = false; if (S.shown) load(0).then(() => { side(); size(); }); else { side(); size(); if (S.P) at(player.t, player.playing); } }
 
 /* ---------- The strip ---------- */
-const KIND = { picture: 'Picture', sound: 'Sound', words: 'Titles', zoom: 'Zooms' };
-// A track's name: as given, else what its id says ("picture-2" → Picture 2).
-function nameOf(T) {
-  if (T.name) return T.name;
-  if (new RegExp(`^${T.kind}\\d+$`).test(T.id) || T.kind === 'zoom') return KIND[T.kind];
-  const s = T.id.replace(/[-_]+/g, ' ').replace(/([a-z])(\d)/g, '$1 $2').trim();
-  return s[0].toUpperCase() + s.slice(1);
-}
-const labelOf = (k) => (/-\d+$/.test(k.id) ? `${k.by}×` : k.id[0].toUpperCase() + k.id.slice(1).replace(/[-_]+/g, ' '));
-const spans = (l, D) => l.map((x) => `<span${x.id ? ` data-k="${esc(x.id)}"` : ''}${x.of ? ` data-t="${esc(x.of)}"` : ''} style="left:${(x.at / D * 100).toFixed(3)}%;width:calc(${((x.end - x.at) / D * 100).toFixed(3)}% - 2px)">${x.text === undefined ? '' : esc(x.text)}</span>`).join('');
-let drawing = 0;
+const view = new View(), rows = new StripRows($('strip'), view, { left: KEYW, busy: () => !!player && player.playing, idle: () => { document.body.dataset.strip = 'done'; } }); // (idle: for the test)
+const wheel = new Wheel(view, () => rows.paint());
 const stripWidth = () => $('strip').clientWidth || document.body.clientWidth; // (empty, it's hidden and has no width)
-async function drawStrip() {
-  const P = S.P, my = ++drawing, el = $('strip'), live = () => my === drawing;
+function drawStrip() {
   const wd = stripWidth();
-  if (!P || !wd) return;
+  if (!S.P || !wd) return;
   wide = wd;
-  const D = P.length, room = Math.max(100, wd - KEYS), most = Math.max(2, Math.min(7, Math.floor(room / 80)));
-  const step = [1, 2, 3, 5, 10, 15, 20, 30, 60, 120, 180, 300, 600, 900, 1800, 3600].find((s) => D / s <= most) || 7200;
-  let marks = '';
-  for (let t = 0; t < D - step * 0.15; t += step) marks += `<em style="left:${(t / D * 100).toFixed(3)}%">${VideoPlan.clock(t, true)}</em>`;
-  const row = (name, cls, html, id) => `<div class="vrow${cls === 'rul' ? ' vrul' : ''}"${id ? ` data-t="${esc(id)}"` : ''}><u>${esc(name)}</u><div class="vtr v${cls}">${html}</div></div>`;
-  const of = (kind) => P.tracks.filter((T) => T.kind === kind && T.clips.length), pics = of('picture'), cards = of('words').filter((T) => T.clips.some((k) => k.style !== 'caption'));
-  // A recording that talks has a row for its sound; a clip that only has some noise in it doesn't.
-  const talks = pics.filter((T) => T.clips.some((k) => k.level > 0 && (S.v.said[k.file] || []).length)), sounds = talks.map((T) => ({ T, name: 'Voice' })).concat(of('sound').map((T) => ({ T, name: nameOf(T) })));
-  // Words on several tracks share a row where they're never on at once.
-  const titles = [];
-  for (const T of cards) {
-    if (P.chapters.length && !T.clips.some((k) => k.style !== 'chapter' && k.style !== 'caption')) continue;
-    const l = T.clips.filter((k) => k.style !== 'caption').map((k) => ({ id: k.id, of: T.id, at: k.at, end: k.end, text: k.text.replace(/\n/g, ' ') })), r = titles.find((x) => !x.l.some((a) => l.some((b) => a.at < b.end - 0.01 && b.at < a.end - 0.01)));
-    if (r) { r.l = r.l.concat(l); r.name = KIND.words; } else titles.push({ name: nameOf(T), l });
-  }
-  const html = row('', 'rul', marks) + pics.slice().reverse().map((T) => row(nameOf(T), 'pic', spans(T.clips, D), T.id)).join('') + of('zoom').map((T) => row(nameOf(T), 'wd', spans(T.clips.map((k) => ({ id: k.id, at: k.at, end: k.end, text: labelOf(k) })), D), T.id)).join('')
-    + (P.chapters.length ? row('Chapters', 'wd', spans(P.chapters.map((c, i) => ({ at: c.at, end: (P.chapters[i + 1] || { at: D }).at, text: c.title })), D)) : '')
-    + titles.map((r) => row(r.name, 'wd', spans(r.l, D))).join('')
-    + sounds.map((x, i) => `<div class="vrow" data-t="${esc(x.T.id)}" data-snd="${i}"><u>${esc(x.name)}</u><div class="vtr vsnd"><svg aria-hidden="true"></svg></div></div>`).join('') + '<div class="vhd" id="head"></div>';
-  if (el._h !== html) {
-    // (The pictures there stay till the new ones are drawn.)
-    const was = el.offsetHeight, had = new Map([...el.querySelectorAll('.vpic > [data-k] > canvas')].map((c) => [c.parentNode.dataset.k, c]));
-    el.innerHTML = el._h = html;
-    for (const x of el.querySelectorAll('.vpic > [data-k]')) if (had.has(x.dataset.k)) x.appendChild(had.get(x.dataset.k));
-    if (el.offsetHeight !== was) size();
-  }
-  head = $('head');
+  view.set(S.P.length, Math.max(100, wd - KEYW), StripRows.most(S.P), END);
+  delete document.body.dataset.strip;
+  if (rows.set(S.P, S.v.said, strip)) size();
   at(player.t, player.playing);
-  if ($('pict').classList.contains('edge')) for (const r of el.querySelectorAll('.vpic')) r.classList.add('light');
-  const rest = () => new Promise((r) => { setTimeout(r, player.playing ? 60 : 0); }); // (playing comes first)
-  // The pictures: what each clip shows as it goes on, one beside the other.
-  const dpr = devicePixelRatio, w = Math.max(12, Math.round(44 * P.size[0] / P.size[1])), all = pics.flatMap((T) => T.clips.map((k) => ({ T, k }))), each = Math.max(1, Math.ceil(room * pics.length / w / 60));
-  const pictures = (async () => {
-    for (const { T, k } of all) {
-      const at0 = el.querySelector(`.vpic > [data-k="${CSS.escape(k.id)}"]`);
-      if (!at0) continue;
-      const W = Math.max(1, Math.ceil((k.end - k.at) / D * room)), n = Math.ceil(W / w), c = document.createElement('canvas'), g = c.getContext('2d');
-      c.width = Math.round(W * dpr); c.height = Math.round(44 * dpr); c.style.width = W + 'px';
-      const had = at0.firstChild;
-      if (!had) at0.appendChild(c);
-      for (let i = 0; i < n; i += each) {
-        const x = Math.min(W, (i + each / 2) * w), t = Math.min(k.end - 0.02, k.at + x / W * (k.end - k.at));
-        let p = null;
-        try { p = await strip.picture(P, T, k, t, Math.round(w * dpr), Math.round(44 * dpr)); } catch (e) { console.error('A picture for the strip:', k.file, e.message); }
-        if (!live()) return;
-        if (p) for (let j = i; j < Math.min(n, i + each); j++) g.drawImage(p, Math.round(j * w * dpr), 0);
-        await rest();
-      }
-      if (had) at0.replaceChildren(c);
-    }
-  })();
-  // The sound: a bar every 4 pixels.
-  const N = 480, bars = (path, l) => {
-    const n = Math.max(1, Math.floor(room / 4));
-    let d = '';
-    for (let i = 0; i < n; i++) {
-      let v = 0;
-      for (let j = Math.floor(i * N / n); j < Math.max(Math.floor(i * N / n) + 1, Math.floor((i + 1) * N / n)); j++) v = Math.max(v, l[j] || 0);
-      const h = Math.max(1.5, Math.pow(v, 0.7) * 20);
-      d += `M${i * 4} ${(11 - h / 2).toFixed(1)}h2v${h.toFixed(1)}h-2z`;
-    }
-    path.innerHTML = `<path d="${d}"/>`;
-  };
-  const heard = (async () => {
-    for (const [i, x] of sounds.entries()) {
-      const to = el.querySelector(`[data-snd="${i}"] svg`), key = JSON.stringify([x.T, D]);
-      if (!to) continue;
-      let l = S.bars && S.bars.get(key);
-      if (!l) {
-        if (!to.firstChild) bars(to, []);
-        try { l = await strip.bars(P, x.T, S.v.said, N, (some) => { if (live()) bars(to, some); }, live); } catch (e) { console.error('Its sound for the strip:', e.message); }
-        if (!live()) return;
-        if (l) (S.bars = S.bars || new Map()).set(key, l);
-      }
-      if (l) bars(to, l);
-    }
-  })();
-  await Promise.all([pictures, heard]);
-  if (live()) document.body.dataset.strip = 'done'; // (for the test)
 }
-const timeAt = (x) => { const r = $('strip').getBoundingClientRect(); return Math.max(0, Math.min(S.P.length, (x - r.left - KEYW) / (r.width - KEYS) * S.P.length)); };
-const xAt = (t) => { const r = $('strip').getBoundingClientRect(); return r.left + KEYW + (r.width - KEYS) * t / S.P.length; };
+const stripLeft = () => $('strip').getBoundingClientRect().left + KEYW;
+const timeAt = (x) => Math.max(0, Math.min(S.P.length, view.t(x - stripLeft())));
+const xAt = (t) => stripLeft() + view.x(t);
+// Scrolling over it zooms or goes along; over the names it scrolls the rows, when they don't all fit. → whether it was for the time
+function turned(e) {
+  const r = $('strip').getBoundingClientRect();
+  if (!S.P || e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left + KEYW - 12 || e.clientX > r.right) return false;
+  wheel.turn(e, Math.max(0, Math.min(view.room, e.clientX - r.left - KEYW)));
+  return true;
+}
+$('strip').addEventListener('wheel', (e) => { if (turned(e)) e.preventDefault(); }, { passive: false });
 
 /* ---------- Pressed ---------- */
 document.addEventListener('click', (e) => {
@@ -334,7 +263,7 @@ function hit(x, y) {
   const el = C.under(x, y);
   if (!el) return null;
   const row = el.closest('.strip .vrow');
-  if (row && x >= xAt(0) - 1) {
+  if (row && x >= stripLeft() - 1) {
     const s = timeAt(x), at0 = el.closest('.vtr > [data-t]'), T = S.P.tracks.find((q) => q.id === (at0 || row).dataset.t), k = T && T.clips.find((q) => s >= q.at && s < q.end), of = row.querySelector('u').textContent || 'The video', on = k && row.querySelector(`[data-k="${CSS.escape(k.id)}"]`);
     return Object.assign(moment(s), { anchor: { kind: 'el', path: k ? clipIs(T, k, s) : T ? `track ${T.id}` : 'the video at that time' }, rect: boxOf(on || el.closest('.vtr > span') || row.querySelector('.vtr')), label: of });
   }
@@ -342,18 +271,23 @@ function hit(x, y) {
   if (line) { const r = S.rows[Number(line.dataset.i)]; return Object.assign(moment(r.at), { anchor: { kind: 'el', path: r.kind === 'chapter' ? `the chapter “${r.text}”` : `what’s said: “${cut(r.text, 300)}”` }, rect: boxOf(line), label: `“${cut(r.text, 40)}”` }); }
   return null;
 }
-// Where a comment shows: on the picture while its moment is up, else at its time in the strip.
-function rect(it) {
+// Where a comment shows: on the picture while its moment is up, else at its time in the strip. box: for the one being
+// written: with its time scrolled out of sight it waits at that edge, still above the strip.
+function rect(it, box) {
   if (!S.P || S.vers) return null;
   const t = Number(it.board) || 0, a = it.anchor || {};
   if (a.w && !player.playing && Math.abs(player.t - t) < 0.06) { const p = picRect(); return { x: p.x + a.x * p.k, y: p.y + a.y * p.k, w: a.w * p.k, h: a.h * p.k }; }
   const r = $('strip').getBoundingClientRect();
-  return r.height ? { x: xAt(Math.min(t, S.P.length)) + 4, y: r.top + 20, w: 0, h: 0, bare: true } : null;
+  const x = view.x(Math.min(t, S.P.length)), near = Math.max(0, Math.min(view.room, x));
+  return r.height && (box || (x > -1 && x < view.room + 1)) ? { x: xAt(Math.min(t, S.P.length)) - x + near + 4, y: r.top + 20, w: 0, h: 0, bare: true, above: r.top } : null; // (its box over the strip, so the clip stays in view)
 }
 const C = pylonComments({
   mount: () => document.body,
   area: () => { const h = document.querySelector('.pgbar'), top = h ? Math.max(0, h.getBoundingClientRect().bottom) : 0; return { left: 0, top, width: innerWidth, height: innerHeight - top }; },
   hit, rect,
+  // The clip it's on: marked in the strip.
+  on: (it) => { const m = /^clip "(.+?)" of (\S+)|\((\S+) of (\S+)\)$/.exec((it && it.anchor && it.anchor.path) || ''); rows.select(m ? { id: m[1] || m[3], of: m[2] || m[4] } : null); },
+  wheel: (e) => turned(e) || scrollUnder(C.under(e.clientX, e.clientY), e.deltaX, e.deltaY),
   drag: (x0, y0, x1, y1) => {
     if (!S.P) return null;
     const p = picRect();
@@ -376,9 +310,9 @@ api.on('videos', (ev) => {
   if (ev.what === 'go') { if (S.P) player.seek(Number(ev.at) || 0); return; }
   clearTimeout(soon); soon = setTimeout(() => load(), 150);
 });
-let sized = 0, wide = 0;
-new ResizeObserver(() => { size(); if (stripWidth() === wide) return; clearTimeout(sized); sized = setTimeout(drawStrip, 200); }).observe($('stage'));
+let wide = 0;
+new ResizeObserver(() => { size(); if (stripWidth() !== wide) drawStrip(); }).observe($('stage'));
 setInterval(() => { if (S.v && !document.hidden) bar(); }, 30000); // "2 min ago"
 addEventListener('pagehide', () => { if (player) player.close(); });
-window.videoPage = { S, get player() { return player; } }; // (for the test)
+window.videoPage = { S, view, rows, get player() { return player; } }; // (for the test)
 load();
