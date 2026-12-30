@@ -825,7 +825,7 @@ async function running() {
     if (at() !== id || (s && !s.isConnected) || S.see) return;
     if (x) {
       const h = doingHtml(x);
-      if (!s) { upSheet(`<div class="dgs">${h}</div>`); s = $('.sh'); s.was = h; } else if (s.was !== h) { s.was = h; const b = s.querySelector('.dgs'), y = b.scrollTop; b.innerHTML = h; b.scrollTop = y; }
+      if (!s) { upSheet(`<div class="dgs">${h}</div>`); s = $('.sh .dgs'); s.was = h; } else if (s.was !== h) { s.was = h; const y = s.scrollTop; s.innerHTML = h; s.scrollTop = y; }
       ticks();
     }
     setTimeout(go1, 2000);
@@ -1634,14 +1634,24 @@ function voiceLevel() {
 
 /* ---------- The Mac's name, tapped ---------- */
 function closeSheet() { for (const x of app.querySelectorAll('.scr, .sh')) x.remove(); }
+const linkWord = () => (S.up ? 'Connected.' : 'Not connected now. Pylon keeps trying.');
 function sheet(sure) {
-  closeSheet();
   const body = sure ? `<h3>Disconnect this phone?</h3><p>To use it again, show a new QR code on ${esc(mac())}.</p><div class="bs"><button class="bt soft" data-do="sheetoff">Not now</button><button class="bt soft no" data-do="disconnect">Disconnect</button></div>`
-    : `<h3>${esc(mac())}</h3><p>${S.up ? 'Connected.' : 'Not connected now. Pylon keeps trying.'}</p>${canPush && S.vapid ? `<button class="sr" data-do="push" role="switch" aria-checked="${!!S.push}">${I.bell}<span>Notifications</span><i class="sw${S.push ? ' on' : ''}"></i></button>` : ''}<button class="sr no" data-do="sure">${I.phone(20)}<span>Disconnect this phone</span></button>`;
+    : `<h3>${esc(mac())}</h3><p>${linkWord()}</p>${canPush && S.vapid ? `<button class="sr" data-do="push" role="switch" aria-checked="${!!S.push}">${I.bell}<span>Notifications</span><i class="sw${S.push ? ' on' : ''}"></i></button>` : ''}<button class="sr no" data-do="sure">${I.phone(20)}<span>Disconnect this phone</span></button>`;
   upSheet(body);
 }
+// Its Notifications switch as it stands now: the same switch, so its knob glides.
+function pushSet() {
+  const b = $('.sh [data-do="push"]');
+  if (!b) return;
+  b.setAttribute('aria-checked', String(!!S.push));
+  b.querySelector('.sw').classList.toggle('on', !!S.push);
+  $('.sh > p').textContent = linkWord();
+}
 function upSheet(body) {
-  closeSheet();
+  // One that's open stays, and the dark behind it: only what's in it changes.
+  const open = $('.sh');
+  if (open) { open.innerHTML = `<div class="grab"></div>${body}`; open.style.transform = ''; return; }
   app.append(el('<div class="scr" data-do="sheetoff"></div>'), el(`<div class="sh" role="dialog"><div class="grab"></div>${body}</div>`));
   // It goes with a swipe down.
   const s = $('.sh'); let y0 = 0, y = 0, in1 = 0; // (down in a long list first scrolls that)
@@ -1655,7 +1665,7 @@ const DO = {
   connect: () => connect(scanned()), type: () => { if (S.link) S.link.end(); S.link = null; S.dev = null; typeCode(); },
   try: () => { S.far = false; draw(); wake(true); clearTimeout(S.farT); S.farT = setTimeout(() => { if (!S.up) { S.far = true; draw(); } }, FAR_MS); },
   tellyes: pushOn, tellno: () => { keep('pylon-tell', 1); drawHome(); },
-  push: async () => { if (!S.up) { drop(`Not connected to ${mac()}.`); return; } try { await (S.push ? pushOff() : pushOn()); } catch (e) { drop(e.message); } if ($('.sh')) sheet(); },
+  push: async () => { if (!S.up) { drop(`Not connected to ${mac()}.`); return; } try { await (S.push ? pushOff() : pushOn()); } catch (e) { drop(e.message); } pushSet(); },
   pjadd: () => { picking = Date.now(); $('#pfile').click(); }, pjnew: newPjAgent,
   back: () => history.back(), doing: running, mac: () => sheet(), sheetoff: closeSheet, sure: () => sheet(true),
   disconnect: async () => { closeSheet(); if (!S.up) { drop(`Not connected. Disconnect it on ${mac()}, in Settings, Devices.`); return; } try { await call('off', {}); } catch (e) { /* it's gone there */ } off(); },

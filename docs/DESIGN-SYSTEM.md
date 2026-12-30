@@ -205,8 +205,9 @@ Dark uses the same shapes with `rgba(0,0,0,0.5)` shadows and a `rgba(255,255,255
 `--d-fast`, `--d-base` (both `--d-fade`), `--d-slow` (`--d-move`), `--ease-out`, `--ease-in` and `--ease-move` (all `--ease`)
 are other names of these, for apps people made with them (components.css). Pylon's own code uses the three.
 
-Loops: the crystal turns in 1.8s, a spinner in 800ms, the agent caret blinks once a second (`steps(1)`).
-Those are the only loops.
+Loops: the crystal turns in 1.8s, a spinner in 800ms, the agent caret blinks once a second (`steps(1)`). Two say who is
+at work, and where: the face of someone at work grows fainter and back in 1.4s (`.face.busy`), and a line runs round what an
+agent changes, a dashboard's tile or an app's page, in 1.6s (`rect.run`). Those are the only loops.
 
 ### Layers
 
@@ -505,7 +506,7 @@ Drawn in the design "Nimble and light"; every animation should feel nimble and l
 8. Nothing waits for a movement: clicks and keys work from the first moment, and a second one midway goes on from where
    it is.
 9. Never animate numbers, or whole lists when data updates. A changed cell or row may flash `--accent-soft` once (600ms).
-10. Loops only say that something is at work: the crystal, a spinner, the caret (Tokens, Motion).
+10. Loops only say that something is at work: the five in Tokens, Motion.
 11. **Less motion** (`prefers-reduced-motion: reduce`): nothing moves, the fades stay. The caret and the crystal rest; a
     spinner turns in 1.6s, so you still see that something is going on. The shared file stops what
     has a transition, the caret and the spinner; a page with a movement or loop of its own says there what becomes of it.
