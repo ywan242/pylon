@@ -33,6 +33,7 @@ function jobber({ $, S, say, pjCall, upSheet, inPj, go, draw, timeOf, folds, rig
   }
   // Its project came, or changed.
   function came() {
+    J.to = null; // (back here before that conversation came: it opens at its end again)
     if (J.want) { const id = J.want; J.want = ''; open(id, true); } else if (sheet()) open(J.open, false);
   }
   // A tap. → whether it was for one of these.
