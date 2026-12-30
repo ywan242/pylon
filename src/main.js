@@ -97,6 +97,7 @@ const PH = require('./phone');
 const NOTICE = require('./notice');
 const { runFor, runBegun } = require('../ui/pages/steps.js'); // (a suggested command's runs)
 const NEEDS = require('./needs');
+const PAST = require('./needs-past');
 const DOCK = require('./dock');
 const HK = require('./hooks');
 const M = require('./meter');
@@ -2954,7 +2955,7 @@ function prompt(p, onAnswer, ms) {
   // A note that fades closes itself in the note's own time; this is the backstop for when the
   // note can't count (its layer off screen, the window hidden), so it never comes back later.
   if (!ms && p.fade) ms = 30000;
-  if (ms) entry.timer = setTimeout(() => answer(id, p.type === 'question' ? 'timeout' : null), ms);
+  if (ms) entry.timer = setTimeout(() => { if (p.task && needsPast) needsPast.went(p.task, id, 'time'); answer(id, p.type === 'question' ? 'timeout' : null); }, ms);
   // A task's own cards wait on its page (its dock), never over the window: the task gets an
   // orange dot in the left panel, and a notification when Pylon isn't in front.
   if (p.task && conns.task(p.task)) return id;
@@ -2991,7 +2992,7 @@ function answer(id, choice, values) {
   clearTimeout(e.timer);
   if (e.card) { e.of.inNote.delete(id); pushState(); }
   if (e.waited && !['timeout', 'gone', null, undefined].includes(choice)) e.waited.waits(false); // it does something with that now
-  if (e.p.task) closed(e.p.task, id, KIND_OF[e.p.type] || e.p.type, NEEDS.wordsOf(e.p, choice, values));
+  if (e.p.task) closed(e.p.task, id, KIND_OF[e.p.type] || e.p.type, NEEDS.wordsOf(e.p, choice, values), saidOn(e.p.type, choice, values));
   // Answered on another screen: it says so there for a moment.
   const by = !e.of && choice !== null && choice !== undefined ? SCR.asked() : null;
   SCR.each((s) => sendNote('prompt-done', by && s !== by ? { id, by: macOf(by) } : id), e.of && [e.of]);
@@ -3287,12 +3288,47 @@ function needsList() {
   const out = conns.tasks.filter((t) => phoneMay(t.id)).flatMap((t) => cardsWait(t).map((c) => Object.assign(c, { task: t.id, name: taskName(t), ws: workspaces.of(wsOfTask(t)).name })));
   const there = new Set(out.map((c) => `${c.task} ${c.q}`));
   for (const k of openSince.keys()) if (!there.has(k)) openSince.delete(k);
+  if (needsPast && !quitting) try { needsPast.saw(out); } catch (e) { console.error('The history of Needs you:', e); }
   return out.sort((a, b) => b.at - a.at);
+}
+// The history of it: what came of every card (needs-past.js). From when the open ones are back on their cards (openAsks).
+let needsPast = null;
+function openPast() {
+  needsPast = PAST.past({ file: file('needs-past.jsonl'),
+    hide: (s) => tools.redact(s).replace(/•••• \((?:from the vault|a key: save it with save-secret)\)/g, '••••'),
+    // While Pylon fills a sign-in in, it has no card for a moment; another Pylon's is out of reach for a while.
+    wait: (e) => { const t = conns.task(e.task); return !!t && ((e.k === 'signin' && signHeld.has(e.task)) || (!!t.there && !t.archived && !thereOn(t))); },
+    why: (e) => { const t = conns.task(e.task); return t && t.archived ? 'archived' : userStopped(e.task) ? 'stopped' : ''; },
+    rests: (id) => { const t = conns.task(id); return !t || t.archived || atRest(t); },
+    before: () => PAST.fromSteps(conns.tasks.filter((t) => !t.hidden && !t.improve && !t.there)).map((e) => { const t = conns.task(e.task); return Object.assign(e, { name: taskName(t), ws: (workspaces.of(wsOfTask(t)) || {}).name || '' }); }),
+    moved: () => setImmediate(() => { if (quitting) return; sendPages('needs', null); if (devices) devices.phones.tell(); }) });
+}
+// Some of it, for the page (needs-past) and the phones (past): newest end first. before: the id of the last one it has.
+// step: the one it came after in its conversation, -1: none (gone: that conversation is no more).
+function pastList(before, n) {
+  if (!needsPast) return { list: [], more: false };
+  const r = needsPast.page(String(before || ''), Math.min(500, Math.max(1, n | 0 || 50)));
+  return { more: r.more, list: r.list.map(({ q, before: old, ...e }) => {
+    const t = conns.task(e.task), w = t && workspaces.of(wsOfTask(t));
+    let step = t ? (t.steps || []).length - 1 : -1;
+    while (step > 0 && !(t.steps[step].at <= e.at)) step--;
+    return Object.assign(e, { q, name: t ? taskName(t) : e.name || '', ws: (w && w.name) || e.ws || '' }, old ? { before: true } : {}, t ? { step } : { gone: true }, t && t.archived ? { archived: true } : {});
+  }) };
+}
+// What the user picked, or wrote on a question, whole. Nothing of what's typed for a key, a sign-in or a payment.
+function saidOn(type, choice, v) {
+  if (type === 'approve') return { choice, ...(v && v.wrote ? { how: 'wrote' } : {}) };
+  if (type !== 'question') return v && v.wrote ? { how: 'wrote' } : {};
+  if (choice !== 'answer' || !v) return { choice: 'skip' };
+  const own = String(v.own === undefined ? v.text || '' : v.own).trim();
+  return { choice, picked: [].concat(v.picked || []).map(String), ...(own ? { wrote: own } : {}), ...(v.files ? { files: v.files } : {}), ...(v.auto ? { how: 'auto' } : {}) };
 }
 let needsTimer = null;
 function needsMoved() { if (!needsTimer) needsTimer = setTimeout(() => { needsTimer = null; if (quitting) return; pushState(); sendPages('needs', null); }, 60); }
 // What came of a card, kept with its agent: the line that stays where it was shown in a conversation.
-function closed(task, id, kind, said) {
+// more: what they picked or wrote, for the history (saidOn).
+function closed(task, id, kind, said, more) {
+  if (task && needsPast) needsPast.did(task, id, said, more);
   const t = task && said && conns.task(task);
   if (t) conns.updateTask(task, { closed: (t.closed || []).filter((x) => x.id !== id).concat([{ id, kind, said, at: Date.now() }]).slice(-40) });
 }
@@ -3345,9 +3381,9 @@ const frontOf = (id) => { const f = fronts.get(id); if (f && Date.now() - f.at >
 // pyl ask --cancel: the agent takes one back (its words), or all of its questions (an approval only by its words).
 function cancelAsk(task, words) {
   const w = String(words || '').trim().toLowerCase(), l = asks.line(task).filter((x) => x.left && (w ? `${x.ask} ${x.detail || ''}`.toLowerCase().includes(w) : !x.okey));
-  for (const q of l) dropAsk(task, q.id);
+  for (const q of l) { if (needsPast) needsPast.went(task, q.id, 'back'); dropAsk(task, q.id); }
   const cards = w ? [keyWaits, payWaits].flatMap((W) => W.line(task).filter((x) => x.left && x.title.toLowerCase().includes(w))) : [];
-  for (const x of cards) answer(x.id, null);
+  for (const x of cards) { if (needsPast) needsPast.went(task, x.id, 'back'); answer(x.id, null); }
   if (l.length || cards.length) sendPages('tasks', null);
   return l.map((q) => q.ask).concat(cards.map((x) => x.title), w ? takeBack(task, w) : []);
 }
@@ -4114,7 +4150,7 @@ function deviceCard(taskId, signal) {
     };
     const show = () => {
       const c = `${code.slice(0, 4)}-${code.slice(4)}`, how = `Type ${c} on the laptop. In Pylon there: +, “Connect a device”, “Use another Mac’s Pylon here”. It works once, for 10 minutes.`;
-      const old = id, shown = { task: taskId, type: 'signin', tone: 'needs', from: '', state: '', title: 'Connect your laptop', detail: how, mac: how, plain: true, buttons: [{ id: 'stop', label: 'Not now' }], said: { done: 'The laptop typed the code', stop: 'Not connected' } };
+      const old = id, shown = { task: taskId, type: 'signin', tone: 'needs', from: '', state: '', title: 'Connect your laptop', detail: how, code: true, mac: how, plain: true, buttons: [{ id: 'stop', label: 'Not now' }], said: { done: 'The laptop typed the code', stop: 'Not connected' } };
       id = prompt(shown, (x) => { if (x !== 'refresh' && id) { id = ''; end({ no: true }); } });
       signWaits.set(taskId, { id, card: shown, key });
       if (old) answer(old, 'refresh');
@@ -4534,7 +4570,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
       else CHROME.done(browser);
       if (ok && chrome) chrome = null;
       if (notice) { try { notice.close(); } catch (e) { /* gone */ } notice = null; }
-      if (open) { open = false; answer(id, ok ? 'done' : 'stop'); }
+      if (open) { open = false; if (taskId && ok && !prompts.has(id)) closed(taskId, id, 'signin', NEEDS.wordsOf({ type: 'signin' }, 'done')); answer(id, ok ? 'done' : 'stop'); } // (filled in by Pylon: its card had gone)
       if (ok && taskId) signedInAt.set(taskId, Date.now()); // (the phone, with the page open, says so)
       if (taskId) signWaits.drop(taskId, mine);
       // No "Signed in" card: the page shows you're in, and the task carries on where you see it.
@@ -7311,7 +7347,7 @@ function replyTask(task, text, files, more) {
 // The card of a task, answered: on its page, or on a phone (its name).
 // who: the guest who answers, when it's not the user.
 function answerTask(a, phone, who) {
-    { const t = conns.task(String(a.id)); if (t && t.there) return ['answer', 'skip'].includes(a.choice) && thereAsk(t) ? visits.answer(t, { q: a.q, choice: a.choice, picked: (Array.isArray(a.picked) ? a.picked : []).map(String), text: String(a.text || '') }, attachMove(t, a.files)) : true; }
+    { const t = conns.task(String(a.id)); if (t && t.there) { const v = { picked: [].concat(a.picked || []).map(String), own: String(a.text || ''), files: (a.files || []).length }, on = ['answer', 'skip'].includes(a.choice) && thereAsk(t); if (on && (!a.q || a.q === on.id)) closed(t.id, on.id, 'question', NEEDS.wordsOf({ type: 'question' }, a.choice === 'skip' ? null : 'answer', v), saidOn('question', a.choice, v)); return on ? visits.answer(t, { q: a.q, choice: a.choice, picked: (Array.isArray(a.picked) ? a.picked : []).map(String), text: String(a.text || '') }, attachMove(t, a.files)) : true; } }
     const q = a.q ? asks.one(String(a.id), a.q) : askShown(String(a.id));
     const them = who ? who.name : 'The user';
     // A card that was answered on another screen meanwhile: what's there now isn't what was clicked.
@@ -7329,7 +7365,7 @@ function answerTask(a, phone, who) {
           dropAsk(t.id, q.id);
           const names = new Set(q.options.map((o) => o.label)), picked = [].concat(a.picked || []).map(String).filter((l) => names.has(l)), own = String(a.text || '').trim();
           const full = [`[${them} answered your question “${q.ask}”]`, picked.length ? `They ${q.multi ? 'picked' : 'chose'}: ${picked.join('; ')}` : '', own ? `${picked.length ? 'And wrote' : 'They wrote'}: ${own}` : '', files.length ? attachLines(files) : ''].filter(Boolean).join('\n');
-          closed(t.id, q.id, 'question', NEEDS.wordsOf({ type: 'question' }, 'answer', { picked, text: own, files: files.length }));
+          closed(t.id, q.id, 'question', NEEDS.wordsOf({ type: 'question' }, 'answer', { picked, text: own, files: files.length }), saidOn('question', 'answer', { picked, own, files: files.length }));
           if (picked.length || own || files.length) replyTask(conns.task(t.id), said, files, { full, late: true, re: q.ask, ...(who ? { who } : {}) });
           return true;
         }
@@ -7337,13 +7373,13 @@ function answerTask(a, phone, who) {
         const text = [String(a.text || '').trim(), files.length ? attachLines(files) : ''].filter(Boolean).join('\n\n');
         answer(q.id, 'answer', { picked: a.picked, text, own: String(a.text || ''), files: files.length });
       }
-      else if (a.choice === 'skip') { if (q.left) { closed(String(a.id), q.id, 'question', who ? `${who.name} skipped it` : 'You skipped it'); dropAsk(String(a.id), q.id); sendPages('tasks', null); } else answer(q.id, null); }
+      else if (a.choice === 'skip') { if (q.left) { closed(String(a.id), q.id, 'question', who ? `${who.name} skipped it` : 'You skipped it', saidOn('question', 'skip')); dropAsk(String(a.id), q.id); sendPages('tasks', null); } else answer(q.id, null); }
       return true;
     }
     // Its command has gone: the agent hears it, and after a yes its next try goes through.
     if (q.left) {
       const id = String(a.id), opts = NEEDS.optsOf(q).map((o) => ({ id: o.v, label: o.label })), on = [q.ask, q.detail].filter(Boolean).join('\n').slice(0, 1500), yes = a.choice !== 'deny';
-      closed(id, q.id, 'approve', NEEDS.wordsOf({ type: 'approve', buttons: opts }, a.choice));
+      closed(id, q.id, 'approve', NEEDS.wordsOf({ type: 'approve', buttons: opts }, a.choice), saidOn('approve', a.choice));
       dropAsk(id, q.id);
       if (yes) keepOk(id, q.okey, a.choice === 'always' && q.alwaysFirst ? 'always' : 'allow', on);
       lateSaid(id, (opts.find((o) => o.id === a.choice) || opts[0]).label, yes
@@ -7498,6 +7534,7 @@ async function phoneSound(id, a) {
 }
 const forPhones = () => ({
   name: () => devices.name(), spaces: () => workspaces.list().map((w) => ({ id: w.id, name: w.name })),
+  past: (a) => pastList(a.before, a.n), pastNew: () => (needsPast ? needsPast.newest() : ''),
   rows: () => taskList().map((r) => Object.assign(r, { name: r.title, task: phoneTask(r.id) }, r.status !== 'needs' && runAsk(r.id) ? { status: 'needs', waiting: 'command' } : {})).filter((r) => r.task), task: phoneTask, steps: stepsNow,
   run: { start: (id, cmd, said) => runInTaskTerm(phoneMay(id), cmd, said, true), stop: runStop, answer: runAnswer, out: runOut },
   say: (id, text, files) => { const t = phoneMay(id); if (t) screenPhone(t); return replyTask(t, text, attachMove(t, files)); },
@@ -11859,7 +11896,9 @@ async function pageCommand(t, cmd, arg) {
     case 'task-show': { const task = conns.task(String(a.id)); return task ? showUse(task, String(a.use || '')) : null; }
     case 'task-answer': return answerTask(a);
     // What waits, and what came of those answered a moment ago (their cards say so before they go).
-    case 'needs-list': return { list: needsList(), icons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, said: Object.fromEntries(conns.tasks.flatMap((x) => (x.closed || []).filter((c) => Date.now() - c.at < 5000).map((c) => [`${x.id} ${c.id}`, c.said]))) };
+    case 'needs-list': return { list: needsList(), icons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, past: needsPast ? needsPast.newest() : '', said: Object.fromEntries(conns.tasks.flatMap((x) => (x.closed || []).filter((c) => Date.now() - c.at < 5000).map((c) => [`${x.id} ${c.id}`, c.said]))) };
+    // What came of those before, newest first. a: { before: the id of the last one it has, n }.
+    case 'needs-past': return pastList((a || {}).before, (a || {}).n);
     case 'agents-ready': {
       // Just how new agents start, at once: finding the agents can take seconds when Pylon opens.
       if (a && a.quick) return { quick: true, agent: settings.get('agent'), mode: settings.get('mode') };
@@ -13450,6 +13489,7 @@ async function start() {
   startSharing();
   setTimeout(versionsRead, 3000);
   tools = makeTools({ tabs, normalize, shotsDir: path.join(app.getPath('userData'), 'screenshots'), vault, memory, settings, approve, offerSave, onStage, mayRead: (f) => pylon.mayTouch(f) });
+  try { openPast(); } catch (e) { console.error('The history of Needs you:', e); } // (it hides what's secret with the tools)
   GUARD.setZones(() => {
     const d = app.getPath('userData'), home = os.homedir(), at = pylon && pylon.filesRoot;
     return [{ dir: d, but: at ? [at, path.join(d, 'downloads')] : [path.join(d, 'downloads')] }, ...(pylon ? [{ dir: pylon.sshDir }] : []), { dir: path.join(home, '.ssh') }, { dir: path.join(home, 'Library', 'Keychains') },
