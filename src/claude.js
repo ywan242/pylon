@@ -180,7 +180,7 @@ class Runner extends Base {
 
   async launch(prompt, o) {
     const c = await findClaude();
-    if (!c.ok) { this.fail('Claude Code isn’t installed. Install it from https://claude.com/claude-code, then press Check again in Settings › Agents.'); return; }
+    if (!c.ok) { this.fail('Claude Code isn’t installed. Install it from https://claude.com/claude-code, then press Check again in Settings › AI.'); return; }
     const no = this.pyl ? seatbelt.claudeWhy() : ''; // (on a server: Claude Code itself only says that it failed)
     if (no) { this.fail(no); return; }
     fs.mkdirSync(this.cwd, { recursive: true });
@@ -393,7 +393,7 @@ class Runner extends Base {
 function explain(s) {
   s = String(s || '');
   if (/login|log in|authenticat|api key|unauthori[sz]ed|not signed/i.test(s)) {
-    return 'Claude Code isn’t signed in. Sign in from Settings › Agents, then try again.';
+    return 'Claude Code isn’t signed in. Sign in from Settings › AI, then try again.';
   }
   if (/credit|quota|rate limit|usage limit/i.test(s)) return 'Claude Code says: ' + s.trim();
   return s.trim();
@@ -436,7 +436,7 @@ function cleanName(out) {
 async function think(system, input, o) {
   o = o || {};
   const c = await findClaude();
-  if (!c.ok) throw new Error('Claude Code isn’t set up. Go to Settings › Agents.');
+  if (!c.ok) throw new Error('Claude Code isn’t set up. Go to Settings › AI.');
   // o.tools: tools it may use (only 'Read', to look at images in o.cwd); none by default.
   // o.images: pictures sent with the input ({ label, data: base64, type: 'image/png' …}), looked at
   // directly: no tools, one turn.

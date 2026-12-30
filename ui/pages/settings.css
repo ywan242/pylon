@@ -35,6 +35,24 @@ section h2, .ui-section-head h2 { margin: 0; font-size: var(--t-sm); line-height
 .row .st .pc { min-width: 32px; text-align: right; font-variant-numeric: tabular-nums; }
 .row .st .ok { color: var(--ok); display: grid; }
 .row.open { cursor: default; } .row.open:hover { background: var(--hover); } .row.open.on .chev { transform: rotate(90deg); }
+.row .st + .ui-button, .row .st + .pick { margin-left: 6px; }
+.row .d.waits { display: flex; align-items: center; gap: 6px; }
+.row .d.bad { color: var(--bad); }
+.coderow { display: flex; align-items: center; gap: var(--s-2); padding: 0 14px var(--s-3) 44px; } .coderow .ui-field { flex: 1; height: 28px; } .coderow + .row { border-top: 1px solid var(--line); }
+#models { display: flex; flex-direction: column; gap: var(--s-2); margin-top: var(--s-2); }
+/* A model, an effort: what's chosen; the list it opens is .pickpop. */
+.pick { display: inline-flex; align-items: center; gap: 7px; height: 28px; max-width: 260px; padding: 0 8px 0 10px; border: 0; border-radius: var(--r-md); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text); font: var(--t-base)/20px var(--font); white-space: nowrap; overflow: hidden; }
+.pick:hover { background: var(--hover); } .pick > svg:last-child { flex: none; color: var(--text-faint); margin-left: 1px; }
+.pick .aimark, .fixed .aimark, .pickpop .aimark { width: 15px; height: 15px; }
+.row .fixed { display: inline-flex; align-items: center; gap: 7px; color: var(--text-dim); padding-right: 2px; }
+.pickpop { width: 264px; padding: 0; overflow: hidden; }
+.pickpop .find { display: flex; align-items: center; gap: var(--s-2); height: 36px; padding: 0 12px; color: var(--text-faint); border-bottom: 1px solid var(--line); }
+.pickpop .find input { flex: 1; min-width: 0; border: 0; padding: 0; outline: 0; background: none; color: var(--text); font: var(--t-base)/20px var(--font); }
+.picks { max-height: min(420px, calc(100vh - 60px)); overflow-y: auto; padding: 4px; outline: 0; }
+.picks .of { display: flex; align-items: center; gap: 7px; padding: 8px 8px 4px; font-size: var(--t-sm); line-height: 16px; color: var(--text-faint); }
+.picks button { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-height: 28px; padding: 4px 8px; border: 0; border-radius: var(--r-md); background: none; color: var(--text); font: var(--t-base)/20px var(--font); text-align: left; }
+.picks button.in { padding-left: 29px; } .picks button.on { background: var(--hover); }
+.picks .n { flex: 1; min-width: 0; overflow-wrap: anywhere; } .picks .x { color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; } .picks button > svg { flex: none; }
 /* For developers: folded at the end. */
 .devfold > summary { list-style: none; cursor: default; } .devfold > summary::-webkit-details-marker { display: none; }
 .devfold > summary h2 { color: var(--text-faint); } .devfold > summary:hover h2 { color: var(--text-dim); }
@@ -53,7 +71,6 @@ h3 .aside { font-weight: 400; color: var(--text-faint); }
 .row .r { display: flex; align-items: center; gap: 6px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
 .row .r > .ui-field { width: 200px; }
 .row .r > select.ui-field { width: auto; min-width: 140px; }
-.row .fixed { color: var(--text-faint); white-space: nowrap; }
 .sub { padding: var(--s-3) var(--s-4); background: var(--bg-soft); }
 .group > :last-child { border-radius: 0 0 var(--r-lg) var(--r-lg); }
 .group > :first-child { border-radius: var(--r-lg) var(--r-lg) 0 0; }

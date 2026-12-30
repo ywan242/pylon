@@ -72,7 +72,7 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
       nanobanana: { installed: !!g.ok, signedIn: !!(g.ok && ga.signedIn) },
     };
   }
-  // Which to use: the one chosen in Settings › Images, or (Automatic) the first signed in.
+  // Which to use: the one chosen in Settings › AI, or (Automatic) the first signed in.
   async function pick(want) {
     const r = await ready();
     const choice = want || settings.get('imageWith');
@@ -139,7 +139,7 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
     prompt = String(prompt || '').trim().slice(0, 4000);
     if (!prompt) throw new Error('Say what the picture shows.');
     const order = await pick(o.with);
-    if (!order.length) throw new Error('No image maker is ready: sign in to Codex (ChatGPT) or Antigravity (Google) in Settings › Agents.');
+    if (!order.length) throw new Error('No image maker is ready: sign in to Codex (ChatGPT) or Antigravity (Google) in Settings › AI.');
     const tried = [];
     for (const k of order) {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-image-'));

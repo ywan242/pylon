@@ -22,8 +22,9 @@ const DEFAULTS = {
   agent: 'claude',        // which agent answers your requests: claude | codex | antigravity
   models: { claude: '', codex: '', antigravity: '' },
   efforts: { claude: '', codex: '', antigravity: '' }, // empty: the agent's own default
-  crewModel: '',          // the model crew members use (pyl crew); empty: Sonnet
-  subagentModel: '',      // the model a Claude Code task's subagents use; empty: Sonnet; 'task': the task's own
+  // The helpers' model. Settings › AI sets both at once; two that differed before stay so until one is picked there.
+  crewModel: '',          // crew members (pyl crew): empty: Sonnet; 'task': the task's own
+  subagentModel: '',      // a Claude Code task's subagents: the same
   // What agents ask you before, in a new agent (each keeps its own): auto (nothing but what
   // always asks), risky (delete, pay, refund, send, sudo, production), changes (anything that
   // clicks, writes or sends).
