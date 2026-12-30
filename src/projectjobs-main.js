@@ -27,15 +27,16 @@ function makeJobs() {
     cards: (t) => t.status === 'needs' || (atRest(t) && cardsWait(t).length > 0),
     name: (id) => { const t = conns.task(id); return t ? taskName(t) : ''; },
     changed: (id) => { sendPages('project-jobs', { id }); if (devices) devices.phones.project(id); },
-    later: () => setImmediate(() => { if (!isQuitting()) J.look(); }),
+    later: () => setImmediate(() => { if (!isQuitting()) look(); }),
     unmark: (ids, id) => { for (const t of ids.map((x) => conns.task(x)).filter(Boolean)) conns.updateTask(t.id, { steps: label(t.steps || [], id), queue: label(t.queue || [], id) }); },
   });
-  J.mend();
+  try { J.mend(); } catch (e) { console.error('The jobs after a crash:', e); }
   process.on('exit', () => { try { J.shut(); } catch (e) { console.error('Saving the jobs:', e.message); } });
   conns.on('tasks', soon);
   soon();
   return J;
 }
+const look = () => { try { J.look(); } catch (e) { console.error('Looking at the jobs:', e); } };
 // Something in a conversation changed, which is mostly a step of a turn: only when who works, waits or has mail is new are they looked at.
 let soonT = null, stood = '';
 function soon() {
@@ -46,7 +47,7 @@ function soon() {
     const now = conns.tasks.filter((t) => !t.archived && !t.there).map((t) => [t.id, t.status, isBusy(t), atRest(t), (t.queue || []).length, t.turnAt, (t.open || []).length, t.interrupted, t.name].join()).join('|');
     if (now === stood) return;
     stood = now;
-    J.look();
+    look();
   }, 400);
 }
 const live = (id) => { const p = projects().get(String(id || '')); return p && !p.archived ? p : null; };

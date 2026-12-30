@@ -14,7 +14,11 @@ const tidy = (s) => String(s || '').replace(/[\s\u0000-\u001f]+/g, ' ').trim();
 const key = (s) => tidy(s).toLowerCase().replace(/["“”'‘’`]/g, '').replace(/[\s.!?…:;,]+$/, '');
 // Only thanks, or word of how something went: that's no job.
 const THANKS = /^(?:many thanks|thanks|thank you|thx|ok|okay|great|good|nice|perfect|lovely|noted|got it|understood|well done|agreed|all good|no need|nothing to do)\b[^.!?:]{0,60}(?:[.!?]|$)/i;
-const REPORT = /^(?:fyi|for your information|for information|just so you know|heads[- ]up|update|status|report|done|finished|merged|no answer needed)\b/i;
+const NEWS = /^(?:fyi|for your information|for information|just so you know|heads[- ]up|no answer needed)\b/i;
+// (Only when the word stands by itself: "Update: it's in", not "Update the prices page".)
+const REPORT = /^(?:status )?(?:(?:update|status|report|done|finished|merged)(?:\s*[:,.!–—](?=\s|$)|\s+-\s|\s*$)|update (?:on|from)\b)/i;
+// "Done with A. Now please build B.": what's asked comes after it.
+const DID = /^(?:done|finished|merged)\s/i, ASKS = /^(?:(?:and|so|then|also),? )?(?:(?:now|next|then|please|can you|could you|would you|will you)\b(?!,? (?:it|its|it's|it’s|the|they|there|this|that|these|all|we|i|everything)\b))/i;
 const WENT = /\b(?:is|are|went|was|were) (?:in|live|done|merged|out|pushed|finished|ready|fixed|released)[.!]?$/i;
 // What a message asks for, in its first sentence, or '' when it asks for nothing.
 function gist(text) {
@@ -25,7 +29,12 @@ function gist(text) {
     const rest = l[0].slice(m[0].length).trim();
     l = rest ? [rest, ...l.slice(1)] : l.slice(1);
   }
-  if (!l.length || REPORT.test(l[0])) return '';
+  if (!l.length || NEWS.test(l[0]) || REPORT.test(l[0])) return '';
+  if (DID.test(l[0])) {
+    const all = l.flatMap((x) => x.split(/(?<=[.!?])\s+/)), i = all.findIndex((x) => ASKS.test(x));
+    if (i < 0) return '';
+    l = all.slice(i);
+  }
   const one = (/^.{12,}?[.!?](?=\s|$)/.exec(l[0]) || [l[0]])[0].replace(/[\s.:;,]+$/, '');
   if (WENT.test(one)) return '';
   return one.length > 120 ? one.slice(0, 120).replace(/\s+\S*$/, '') + '…' : one;
@@ -73,7 +82,14 @@ class ProjectJobs {
   }
   // A message goes from one to the other: its job, put in the list. want: { name, paused, done } as given with it, intro: it only
   // introduces an agent. → { job: what the message has of it, or undefined, words: for whoever sent it }
+  // (A fault in here never stops the message: it goes without a job.)
   carry(from, to, text, want = {}) {
+    try { return this.carried(from, to, text, want); } catch (e) {
+      console.error('A message’s job:', e);
+      return { words: want.name ? ' It went without the job: something went wrong in Pylon’s list of jobs.' : '' };
+    }
+  }
+  carried(from, to, text, want) {
     const p = this.o.project(from), at = Date.now();
     if (!p || p !== this.o.project(to)) return { words: want.name ? ' It went without the job: only those on one project share its jobs.' : '' };
     let j = null, fresh = false;
@@ -125,6 +141,9 @@ class ProjectJobs {
   // A turn is over and nothing was written back (messages-main.js, tellEnded). waits: whether something was asked at all; how: 'done',
   // 'failed' or 'stopped'. → what the note to the one who asked has of the job
   over(asker, by, how, waits) {
+    try { return this.ended(asker, by, how, waits); } catch (e) { console.error('The end of a job:', e); return undefined; }
+  }
+  ended(asker, by, how, waits) {
     const l = this.items.filter((j) => j.open.some((h) => h.from === asker && h.to === by.id)).sort((a, b) => b.at - a.at), on = this.now(by), j = l.includes(on) ? on : l[0];
     if (!j) return undefined;
     // (All it was asked for by that one: the note is for all of it, and none comes after.)
