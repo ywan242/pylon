@@ -401,7 +401,7 @@ function onProgress(b) {
 // Show: the folder they all went to, or History when they went to several.
 function showBatch(id) {
   const b = F.batches[id];
-  hideDone();
+  hideDone(true);
   if (!b) return;
   const folders = [...new Set(b.items.filter((it) => it.to).map((it) => it.folder))];
   if (folders.length === 1) go(folders[0]);
