@@ -201,7 +201,7 @@ function openUp(w) { if (SHUT.is) { SHUT.seen(win); trace('window', 'open again'
 function shutWindow() {
   const w = shownWin();
   // (Hidden in full screen, macOS leaves its space there, black.)
-  if (w.isFullScreen()) { w.once('leave-full-screen', () => setImmediate(() => { if (!w.isDestroyed() && !quitting) shutWindow(); })); w.setFullScreen(false); return; }
+  if (w.isFullScreen()) { w.once('leave-full-screen', () => setImmediate(() => { if (!w.isDestroyed() && !isQuitting()) shutWindow(); })); w.setFullScreen(false); return; }
   SHUT.set(true);
   trace('window', 'closed');
   w.hide();
@@ -215,7 +215,7 @@ function pauseMedia(wc) { for (const f of wc.mainFrame.framesInSubtree) f.execut
 // What's typed here is saved, the call ends.
 async function leaveHere() {
   await SCR.here.run(async () => {
-    if (!voicePhone && voiceAt === SCR.here) { if (voice) voice.stop(); send('voice-toggle', { stop: true }); }
+    if (!voicePhoneNow() && voiceAtNow() === SCR.here) { if (voice) voice.stop(); send('voice-toggle', { stop: true }); }
     await Promise.all(tabs.all().filter((t) => t.unsaved).map((t) => tabs.leave(t)));
   });
 }
@@ -239,6 +239,7 @@ async function askQuit() {
   app.quit();
 }
 let testQuit = null; // a test's answer, in place of the alert
+const setTestQuit = (v) => { testQuit = v; };
 // Opened again, as it was: on the other Mac's Pylon when it showed that.
 function openAgain() {
   if (!win || win.isDestroyed()) return;
@@ -266,7 +267,7 @@ try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); LOG.open(file(
 process.on('uncaughtExceptionMonitor', (e) => { LOG.add('crash', (e && e.stack) || String(e)); USE.threw(e); USE.save(); });
 process.on('unhandledRejection', (e) => { USE.threw(e); console.error('Unhandled:', (e && e.stack) || String(e)); });
 const wcUrl = (wc) => { try { return wc.getURL(); } catch (e) { return ''; } };
-for (const ev of ['render-process-gone', 'child-process-gone']) app.on(ev, (...a) => { const d = a[a.length - 1] || {}; if (d.reason !== 'clean-exit' && !quitting) USE.crashed(ev === 'child-process-gone' || /^(browser|file):/.test(wcUrl(a[1])) ? 'window' : 'web', ev === 'render-process-gone' ? 'page-crash' : d.type === 'GPU' ? 'gpu-crash' : 'helper-crash'); if (d.reason !== 'clean-exit') trace(ev, { type: d.type || 'page', name: d.name || '', reason: d.reason, code: d.exitCode }); });
+for (const ev of ['render-process-gone', 'child-process-gone']) app.on(ev, (...a) => { const d = a[a.length - 1] || {}; if (d.reason !== 'clean-exit' && !isQuitting()) USE.crashed(ev === 'child-process-gone' || /^(browser|file):/.test(wcUrl(a[1])) ? 'window' : 'web', ev === 'render-process-gone' ? 'page-crash' : d.type === 'GPU' ? 'gpu-crash' : 'helper-crash'); if (d.reason !== 'clean-exit') trace(ev, { type: d.type || 'page', name: d.name || '', reason: d.reason, code: d.exitCode }); });
 app.on('will-quit', () => trace('quit'));
 require('./notify').logTo(trace);
 function readJson(name, fallback) { return KEEP.readJson(file(name), fallback); }
@@ -721,6 +722,8 @@ function toKeys(t) {
 // along only if it was in t, the page it comes from. In doubt nobody gets it: one more click is better than the rest
 // of a password in another page. Where it is on a device only that knows: it's told which page to ask for (hand, there.js).
 let hush = false, keysFrom = 0;
+const hushed = () => hush;
+const setKeysFrom = (v) => { keysFrom = v; };
 function along(t, fn) {
   const was = [hush, keysFrom], seat = usedThere();
   hush = t.byAgent() || (!seat && lastFocus !== t.wc); // (in this screen: one page can close on two)
@@ -757,6 +760,7 @@ function keysHere(t) {
 // The workspace a website or an app was last gone to in, for pyl screen (screenWhose): by the user, or when it's
 // opened. One that only comes forward, as the page before it closed or the workspace changed, stays as it was.
 let turning = false;
+const setTurning = (v) => { turning = v; };
 const goneTo = (t) => { if (t) t.shownWs = wsNow(); };
 let heardIn = null;
 // Conversations kept loaded behind the one in front: back to one takes under 10 ms, loading it some 120. Measured, a page
@@ -867,7 +871,7 @@ function closeTab(id) {
   const t = tabs.get(id);
   if (!t || kindOf(t) === 'home') return;
   // Welcome stays until an AI is connected; closed after, it's Start.
-  if (welcoming && t === welcomeTab()) { welcomeStart().catch(() => {}); return; }
+  if (inWelcome() && t === welcomeTab()) { welcomeStart().catch(() => {}); return; }
   if (pinned(t)) {
     const back = isTask(t) && prevSrc && prevSrc !== srcOf(t) ? prevSrc : 'home';
     if (tabs.active !== t) { tabs.close(id); return; }
@@ -1172,6 +1176,8 @@ function ensureAssistant() {
    be closed until an AI is connected; closed after, it's Start. The page: Settings in its welcome
    mode (ui/pages/settings.js renderWelcome), so installing and signing in work as they do there. */
 let welcoming = false;
+const inWelcome = () => welcoming;
+const setWelcoming = (v) => { welcoming = v; };
 const welcomeDue = () => !settings.get('welcomed') && !settings.get('assistantMade') && !conns.tasks.some((t) => t.kind === 'agent');
 const WELCOME_URL = 'browser://settings/?welcome=1';
 // By where it is or, not loaded yet (a tab brought back at start), where it's going.
@@ -1463,8 +1469,8 @@ function openBundle(w) {
   // Its pages may be open while another workspace is shown (beside a task of this one).
   const open = () => here() || allTabs().some((t) => pageWs(t) === B.id);
   B.notes = new Notes(path.join(dir, 'Notes'));
-  B.notes.on('change', (rel) => { if (open()) sendPages('notes', { rel }); if (here()) pushState(); if (share) share.changed('notes', B.id, rel, shareBy(B.notes.info(rel).by)); });
-  B.notes.lockOf = (rel) => (share ? share.lockOf('notes', B.id, rel) : '');
+  B.notes.on('change', (rel) => { if (open()) sendPages('notes', { rel }); if (here()) pushState(); if (shareNow()) shareNow().changed('notes', B.id, rel, shareBy(B.notes.info(rel).by)); });
+  B.notes.lockOf = (rel) => (shareNow() ? shareNow().lockOf('notes', B.id, rel) : '');
   // Hooks: an agent's own "when this happens, or at this time, tell me …" (hooks.js); what sets them
   // off comes from apps, connections and agents (Notes' notes, a watch's new mail, a website signing
   // out, an agent finishing), and what they do is a message into the agent's conversation.
@@ -1494,16 +1500,16 @@ function openBundle(w) {
   });
   // What the side panel and the Files page list (shelf.js), and whose a file put in Files is.
   B.notes.on('change', () => shelfStale(B.id, 'note'));
-  B.notes.on('event', (name, data) => { if (name === 'note.deleted' && share) noteGone(B, data); const c = notesConn(); if (c) B.tell(c.id, name, data); });
+  B.notes.on('event', (name, data) => { if (name === 'note.deleted' && shareNow()) noteGone(B, data); const c = notesConn(); if (c) B.tell(c.id, name, data); });
   B.hooks.on('change', (owner) => { sendPages('hooks', owner); if (here()) sendPages('calendar', null); pushState(); });
   B.calendar = new CAL.Calendar(path.join(dir, 'Calendar'));
   B.files = new Files(path.join(dir, 'Files'), { think: filesThink, look: filesLook });
   B.files.project = projectFile; // (a card can be about a file of a project's Resources)
   B.sheets = new SH.Sheets(path.join(dir, 'Sheets'));
-  B.sheets.lockOf = (file) => (share ? share.lockOf('sheets', B.id, sheetItem(B, file)) : '');
+  B.sheets.lockOf = (file) => (shareNow() ? shareNow().lockOf('sheets', B.id, sheetItem(B, file)) : '');
   B.sheets.on('change', (ev) => {
     if (open()) sendPages('sheet', ev);
-    if (share && !ev.error && sheetItem(B, ev.file)) share.changed('sheets', B.id, sheetItem(B, ev.file), shareBy(ev.by));
+    if (shareNow() && !ev.error && sheetItem(B, ev.file)) shareNow().changed('sheets', B.id, sheetItem(B, ev.file), shareBy(ev.by));
     // A hook can come when a sheet changes (once it's left alone a while, not on every keystroke).
     const c = sheetsConn();
     if (c && !ev.error) { B.tell(c.id, 'sheet.changed', { name: path.basename(ev.file), by: ev.by || '' }); }
@@ -1529,23 +1535,23 @@ function openBundle(w) {
   B.files.on('event', (name, data) => { const c = filesConn(); if (c) B.tell(c.id, name, data); });
   B.calendar.on('change', () => { if (open()) sendPages('calendar', null); });
   B.designs = new Designs(path.join(dir, 'Designs'));
-  B.designs.lockOf = (item) => (share ? share.lockOf('designs', B.id, item) : '');
+  B.designs.lockOf = (item) => (shareNow() ? shareNow().lockOf('designs', B.id, item) : '');
   B.designs.on('change', () => shelfStale(B.id, 'design'));
   B.designs.on('change', (ev) => { if (ev.what === 'deleted') madeBy().gone(madeKey('design', B.id, ev.item)); });
   B.designs.on('change', (ev) => {
     if (open()) sendPages('designs', ev);
     if (here() && ev.what !== 'change') pushState();
-    if (share && !ev.shared && ev.what !== 'deleted' && B.designs.exists(ev.item)) share.changed('designs', B.id, ev.item, shareBy(ev.by));
+    if (shareNow() && !ev.shared && ev.what !== 'deleted' && B.designs.exists(ev.item)) shareNow().changed('designs', B.id, ev.item, shareBy(ev.by));
     if (ev.task && ev.board && (ev.what === 'changed' || ev.what === 'added')) commentEdited(B, ev);
     if (ev.task && ev.board && ev.what === 'removed') commentEdited(B, ev);
-    if (ev.what === 'deleted' && share) share.removed('designs', B.id, ev.item);
+    if (ev.what === 'deleted' && shareNow()) shareNow().removed('designs', B.id, ev.item);
     const c = designsConn();
     if (c && ev.what === 'change' && ev.by && !/^(claude code|codex|antigravity)$/i.test(ev.by)) B.tell(c.id, 'design.change', { design: ev.item, by: ev.by || '' });
   });
   // What the user kept is recorded in Pylon's data folder, where agents can't write.
   B.dashboards = new DB.Dashboards(path.join(dir, 'Dashboards'), path.join(app.getPath('userData'), 'dash-kept', B.id));
   B.dashboards.watch();
-  for (const S of [B.notes, B.sheets, B.designs, B.dashboards]) S.on('change', () => { if (guestParts) guestParts.moved(); if (guests) guests.tell(); }); // (a guest may have it open)
+  for (const S of [B.notes, B.sheets, B.designs, B.dashboards]) S.on('change', () => { if (guestPartsNow()) guestPartsNow().moved(); if (guests) guests.tell(); }); // (a guest may have it open)
   B.dashboards.on('change', (ev) => { if (open()) sendPages('dashboards', ev); if (here() && ev.what !== 'data') pushState(); });
   B.videos = new Videos(path.join(dir, 'Videos'));
   B.videos.watch();
@@ -1587,13 +1593,13 @@ function switchWs(id) {
   pagesHere('ws', null);
   watchDesign();
   designChanged();
-  turning = true;
+  setTurning(true);
   try {
     for (const t of tabs.all().slice()) if ((WS_PAGES.has(kindOf(t)) && !pageWs(t)) || (connOfTab(t) && !inNow(connOfTab(t)) && kindOf(t) !== 'web')) tabs.close(t.id);
     curSrc = 'home'; prevSrc = 'home';
     // One with no agent yet says how to start.
     if (wsEmpty(id)) startPage(); else showSource('home');
-  } finally { turning = false; }
+  } finally { setTurning(false); }
   pushState();
   return true;
 }
@@ -2165,7 +2171,7 @@ function tabView(t) {
     const cmd = apps ? apps.hostOf(t.wc.getURL() || t.wanted || '') : '';
     const a = apps && apps.sidebar().find((x) => x.id === 'app:' + cmd);
     v.title = (a && a.name) || cmd || 'App';
-    const cm = catalog ? catalog.mark(wsNow(), cmd) : null;
+    const cm = catalogNow() ? catalogNow().mark(wsNow(), cmd) : null;
     Object.assign(v, look({ id: 'app:' + cmd, name: v.title, icon: cm && cm.icon }));
     v.frame = t.wc.appFrame || null;
     // Pylon's bar over it: who made it, and Comment (to that agent).
@@ -2223,7 +2229,7 @@ function appsMine() {
     return Object.assign(a, { at: Math.max(a.at || 0, was || 0), fresh: was === 0 && !a.tool, where: w.id === now ? '' : w.name, by: maker ? taskName(maker) : '' }, look({ id: 'app:' + a.cmd, name: a.name, icon: a.icon }));
   }));
   mine.sort((x, y) => (x.where ? 1 : 0) - (y.where ? 1 : 0) || y.at - x.at);
-  return { ws: many ? workspaces.of(now).name : '', mine, more: catalog ? catalog.available().map((a) => Object.assign(a, look({ id: 'app:' + a.id, name: a.name, icon: a.icon }))) : [] };
+  return { ws: many ? workspaces.of(now).name : '', mine, more: catalogNow() ? catalogNow().available().map((a) => Object.assign(a, look({ id: 'app:' + a.id, name: a.name, icon: a.icon }))) : [] };
 }
 // A connection's address, as its row says it.
 const whereIs = (c) => (c.kind === 'web' ? c.url : c.kind === 'api' ? c.baseUrl : c.kind === 'ssh' ? `${c.user ? c.user + '@' : ''}${c.host || ''}` : '') || '';
@@ -2243,7 +2249,7 @@ function pylState() {
     conns: conns.list().filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, setup: settingUp ? settingUp.view(c) : null, need: connNeeds(c), here: inNow(c), name: c.name, kind: c.kind, where: whereIs(c), state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     files: { page: filesShown(act) },
-    tasks: taskList(activeTask), needs: needsList().length, projects: projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, created: x.created, ...(ofPylon(x) ? { pylon: true } : {}) })).concat((visits ? visits.live() : []).map((v) => ({ id: v.id, name: v.name, ws: workspaces.of(v.ws).id, created: v.added, there: { from: v.from, on: visits.on_(v.id) } }))), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setNeeds: settingsNeeds + aiNeeds(), aiTrouble: aiView(), prefs: prefs(), ws: wsView(), pylOnPath,
+    tasks: taskList(activeTask), needs: needsList().length, projects: projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, created: x.created, ...(ofPylon(x) ? { pylon: true } : {}) })).concat((visits ? visits.live() : []).map((v) => ({ id: v.id, name: v.name, ws: workspaces.of(v.ws).id, created: v.added, there: { from: v.from, on: visits.on_(v.id) } }))), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setNeeds: settingsNeedsNow() + aiNeeds(), aiTrouble: aiView(), prefs: prefs(), ws: wsView(), pylOnPath: pylOnPathNow(),
     devices: devices ? devices.view(usedThere()) : null,
     update: updater && updater.state().ready ? updater.state().ready : '',
     // A website and its APIs, grouped in the sidebar: site → its name.
@@ -2293,10 +2299,10 @@ function dockDot() {
 }
 
 /* ---------- Layout ---------- */
-const sideHidden = () => welcoming || (SCR.now().sideHidden === null ? !!settings.get('panelHidden') : SCR.now().sideHidden);
+const sideHidden = () => inWelcome() || (SCR.now().sideHidden === null ? !!settings.get('panelHidden') : SCR.now().sideHidden);
 const sideX = () => (sideHidden() ? 0 : SIDE);
 function setSideHidden(on) {
-  if (welcoming) return prefs(); // Welcome fills the window
+  if (inWelcome()) return prefs(); // Welcome fills the window
   if (!!on !== sideHidden()) {
     if (SCR.now() === SCR.here) settings.set('panelHidden', !!on); else SCR.now().sideHidden = !!on;
   }
@@ -2766,7 +2772,10 @@ const tabBg = (url) => (/^browser:/.test(String(url || '')) ? pageBg() : '#FFFFF
 
 /* ---------- Sharing (share.js): Sheets and Notes say what they share; the rest is here ---------- */
 let share = null;
+const shareNow = () => share;
 let appShare, catalog = null; // apps shared over the relay (app-share.js)
+const appShareNow = () => appShare;
+const catalogNow = () => catalog;
 const shareBy = (by) => (!by || by === 'You' ? '' : by);
 // A sheet is shared by its name in its workspace's Sheets.
 function sheetItem(B, file) { const rel = path.relative(B.sheets.dir, String(file || '')); return rel && !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.includes(path.sep) ? rel : ''; }
@@ -2945,6 +2954,8 @@ function connectPage(t, url, clicked) {
 const JOIN_NO = { old: 'That link has run out', used: 'That link has been used', offline: (L) => `${L.from}’s Mac is off`, net: 'Pylon can’t reach the internet' };
 const JOIN_WHY = { old: (L) => `Ask ${L.from} for a new one.`, used: (L) => `It lets in one person. Ask ${L.from} for a new one.`, offline: () => 'Open the link again when it’s on.', net: () => 'Check the connection and open the link again.' };
 let openWhen = ''; // one just joined: its first agent opens once it has come
+const opensWhen = () => openWhen;
+const setOpenWhen = (v) => { openWhen = v; };
 function offerVisit(link, page) {
   const L = visits && parseInvite(link), own = String(process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY).replace(/\/+$/, '');
   if (!L) return false;
@@ -2990,7 +3001,7 @@ function connectedNotice() {
 let usageCard = null;
 function usageNotice() {
   const u = USE.state();
-  if (usageCard || welcoming || u.told || !u.on) return;
+  if (usageCard || inWelcome() || u.told || !u.on) return;
   usageCard = SCR.here.run(() => prompt({ tone: 'done', place: 'corner', title: 'Pylon now sends a daily usage report', buttons: [{ id: 'see', label: 'See what’s sent' }] }, (choice) => {
     usageCard = null; USE.tell();
     if (choice === 'see') openSettings('usage');
@@ -3358,11 +3369,12 @@ function needsList() {
   const out = conns.tasks.filter((t) => phoneMay(t.id)).flatMap((t) => cardsWait(t).map((c) => Object.assign(c, { task: t.id, name: taskName(t), ws: workspaces.of(wsOfTask(t)).name })));
   const there = new Set(out.map((c) => `${c.task} ${c.q}`));
   for (const k of openSince.keys()) if (!there.has(k)) openSince.delete(k);
-  if (needsPast && !quitting) try { needsPast.saw(out); } catch (e) { console.error('The history of Needs you:', e); }
+  if (needsPast && !isQuitting()) try { needsPast.saw(out); } catch (e) { console.error('The history of Needs you:', e); }
   return out.sort((a, b) => b.at - a.at);
 }
 // The history of it: what came of every card (needs-past.js). From when the open ones are back on their cards (openAsks).
 let needsPast = null;
+const needsPastNow = () => needsPast;
 const hideKeys = (s) => tools.redact(s).replace(/•••• \((?:from the vault|a key: save it with save-secret)\)/g, '••••');
 function openPast() {
   needsPast = PAST.past({ file: file('needs-past.jsonl'),
@@ -3372,7 +3384,7 @@ function openPast() {
     why: (e) => { const t = conns.task(e.task); return t && t.archived ? 'archived' : userStopped(e.task) ? 'stopped' : ''; },
     rests: (id) => { const t = conns.task(id); return !t || t.archived || atRest(t); },
     before: () => PAST.fromSteps(conns.tasks.filter((t) => !t.hidden && !t.improve && !t.there)).map((e) => { const t = conns.task(e.task); return Object.assign(e, { name: taskName(t), ws: (workspaces.of(wsOfTask(t)) || {}).name || '' }); }),
-    moved: () => setImmediate(() => { if (quitting) return; sendPages('needs', null); if (devices) devices.phones.tell(); }) });
+    moved: () => setImmediate(() => { if (isQuitting()) return; sendPages('needs', null); if (devices) devices.phones.tell(); }) });
 }
 // The step a conversation was at then.
 const stepBy = (t, at) => { let i = (t.steps || []).length - 1; while (i > 0 && !(t.steps[i].at <= at)) i--; return i; };
@@ -3414,7 +3426,7 @@ function saidOn(type, choice, v) {
   return { choice, picked: [].concat(v.picked || []).map(String), ...(own ? { wrote: own } : {}), ...(v.files ? { files: v.files } : {}), ...(v.auto ? { how: 'auto' } : {}) };
 }
 let needsTimer = null;
-function needsMoved() { if (!needsTimer) needsTimer = setTimeout(() => { needsTimer = null; if (quitting) return; pushState(); sendPages('needs', null); }, 60); }
+function needsMoved() { if (!needsTimer) needsTimer = setTimeout(() => { needsTimer = null; if (isQuitting()) return; pushState(); sendPages('needs', null); }, 60); }
 // What came of a card, kept with its agent: the line that stays where it was shown in a conversation.
 // more: what they picked or wrote, for the history (saidOn).
 function closed(task, id, kind, said, more) {
@@ -3520,7 +3532,7 @@ function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what,
     const id = prompt(p, (c) => {
       const x = okey && asks.line(task).find((y) => y.id === id);
       // No answer (out of time, or its command was cut off): the card stays.
-      if (x && !['always', 'allow', 'deny'].includes(c) && !calledOff(task)) { x.left = true; x.ran = false; scope.kept = true; sendPages('tasks', null); } else if (x && !quitting) { dropAsk(task, id); sendPages('tasks', null); }
+      if (x && !['always', 'allow', 'deny'].includes(c) && !calledOff(task)) { x.left = true; x.ran = false; scope.kept = true; sendPages('tasks', null); } else if (x && !isQuitting()) { dropAsk(task, id); sendPages('tasks', null); }
       waitDone(task, ran);
       resolve(say(c === 'always' && alwaysLabel ? 'always' : c === 'allow' || c === 'always' ? 'allow' : c === 'deny' ? 'deny' : 'none'));
     }, ms || approvalWait());
@@ -3551,6 +3563,7 @@ const counting = new Set(); // the countdowns there are now
 const TYPING_MS = 2 * 60 * 1000; // writing goes on this long after a letter; Pylon untouched this long is left alone
 const touched = () => { for (const c of [...counting]) c.touch(); };
 let touchedAt = Date.now(); // the last key, click or scroll anywhere in Pylon
+const setTouchedAt = (v) => { touchedAt = v; };
 let typedAt = 0; // a letter typed in any page of Pylon's: a pause in writing isn't leaving it alone
 // Any key, click or scroll in Pylon's window, whichever page it's on (⌘ and the like alone don't count).
 app.on('web-contents-created', (e, wc) => wc.on('input-event', (ev, input) => {
@@ -3582,11 +3595,11 @@ function othersBusy(task) {
 // Nobody would notice a restart: the window is closed, no agent at work, and nobody uses this Pylon from elsewhere. (An agent
 // that waits for the user isn't at work: it goes on under its holder, and asks again.)
 async function quiet() {
-  if (!SHUT.long() || inCall() || voicePhone || goesAway) return false;
+  if (!SHUT.long() || inCall() || voicePhoneNow() || isGoingAway()) return false;
   if (devices.home.using().length || devices.phones.using().length || guests.using().length) return false;
   if (conns.tasks.some((t) => t.status === 'running' || cutOff(t)) || [...taskRunners.values()].some((r) => r.busy && !r.proc) || calling.size || (DID && DID.busy())) return false;
   // What a restart would end: a server's session, a command in a conversation's terminal, a project's page being run, a download, a video being made.
-  if ([...terms.values()].some((tm) => tm.proc && (tm.running !== false || tm.pending)) || (PRODUCTS && PRODUCTS.live.size) || loading.size || (videoWork && videoWork.making.size)) return false;
+  if ([...terms.values()].some((tm) => tm.proc && (tm.running !== false || tm.pending)) || (productsNow() && productsNow().live.size) || loading.size || (videoWorkNow() && videoWorkNow().making.size)) return false;
   if (awayWins.size) return false; // a page in a window of its own is still there to use
   if (allTabs().some((t) => t.unsaved) || [...WS.values()].some((B) => B.sheets && B.sheets.unsaved().length)) return false;
   // What's written and not sent: a website's form comes back empty, and so do Pylon's own boxes (a comment, a question's
@@ -3624,7 +3637,7 @@ function askUser({ task, who, question, options, multi, ms, auto, keep, things, 
       const q = task && asks.line(task).find((x) => x.id === id);
       // Stopped by the user themself: they're done with it.
       const stays = q && keep && (c === 'timeout' || (c === 'gone' && !calledOff(task)));
-      if (stays) { q.left = true; q.ran = false; sendPages('tasks', null); } else if (q && !quitting) { dropAsk(task, id); sendPages('tasks', null); }
+      if (stays) { q.left = true; q.ran = false; sendPages('tasks', null); } else if (q && !isQuitting()) { dropAsk(task, id); sendPages('tasks', null); }
       waitDone(task, ran);
       // Who answered, when it's a guest.
       const g = q && guestsAsk(conns.task(task), q), by = g ? { by: q.who.name } : {};
@@ -3950,7 +3963,10 @@ async function agentOptions(c, x) {
   return { claude, codex, antigravity };
 }
 let agyModels = null;
+const agyModelsNow = () => agyModels;
 let testAuth = null; // the test copy only: { claude: false } = shown signed out
+const testAuthNow = () => testAuth;
+const setTestAuth = (v) => { testAuth = v; };
 async function agentStatus() {
   const [c, x, g] = await Promise.all([findClaude(true), findCodex(true), findAgy(true)]);
   const url = `http://127.0.0.1:${mcp.port}/mcp`;
@@ -3996,10 +4012,10 @@ function onSignInDone(id, r) {
 // (A website's tab is always this Mac's, whichever screen needs it.)
 const ensureWebTab = (conn) => SCR.here.run(() => webTabOf(conn));
 async function webTabOf(conn) {
-  if (EMAIL && EMAIL.isMail(conn.url)) await EMAIL.look();
+  if (mailNow() && mailNow().isMail(conn.url)) await mailNow().look();
   // A tab showing the user's mail, while that's closed to agents, isn't one to work in.
-  const shut = (x) => !!EMAIL && EMAIL.shut(conn, x.url || '');
-  const home = () => { if (!EMAIL) return conn.home || conn.url; const l = [conn.home || conn.url, conn.url].map((u) => EMAIL.place(conn, u)); return l.find((u) => !EMAIL.shut(conn, u)) || conn.url; };
+  const shut = (x) => !!mailNow() && mailNow().shut(conn, x.url || '');
+  const home = () => { if (!mailNow()) return conn.home || conn.url; const l = [conn.home || conn.url, conn.url].map((u) => mailNow().place(conn, u)); return l.find((u) => !mailNow().shut(conn, u)) || conn.url; };
   let t = tabs.all().find((x) => x.conn === conn.id && x.agentTab && !x.wc.isDestroyed());
   if (t && !shut(t)) {
     t.asked = true; // (brought back at the start: its sign-in page is wanted now)
@@ -4031,7 +4047,7 @@ function letGo(t) { t.conn = ''; t.src = ''; t.agentTab = false; t.letGo = true;
 // asked for it now. over(keep): it stays the connection's, and the other is the user's; or it goes, and all is as before.
 function pageBeside(conn, tab) {
   return SCR.here.run(() => {
-    const at = conn.home || conn.url, n = tabs.open(EMAIL ? EMAIL.place(conn, at) : at, { activate: false, src: conn.id }); // (behind what's on screen: it takes no keys)
+    const at = conn.home || conn.url, n = tabs.open(mailNow() ? mailNow().place(conn, at) : at, { activate: false, src: conn.id }); // (behind what's on screen: it takes no keys)
     n.conn = conn.id;
     n.agentTab = true;
     tab.agentTab = false;
@@ -4131,6 +4147,9 @@ const REFUSES = /^https:\/\/accounts\.google\.com\//;
 /* The user's email (src/email.js): signed in to in Settings, on the first page, or from the card an
    agent's sign-up raises when there's none yet. */
 let EMAIL = null, emailNamed = '';
+const mailNow = () => EMAIL;
+const emailNamedNow = () => emailNamed;
+const setEmailNamed = (v) => { emailNamed = v; };
 const emailNames = () => (EMAIL ? JSON.stringify(EMAIL.view().others) : ''); // emailNamed: as Settings last heard them
 function makeMail() {
   CHROME.keepIn(path.join(app.getPath('userData'), 'Sign-in windows'));
@@ -4282,7 +4301,7 @@ function deviceCard(taskId, signal) {
   });
 }
 // Several of one site (src/accounts.js).
-const accountsOf = () => makeAccounts({ conns, vault, email: () => (EMAIL && EMAIL.me() ? { conn: settings.get('emailConn'), address: EMAIL.me().address } : null),
+const accountsOf = () => makeAccounts({ conns, vault, email: () => (mailNow() && mailNow().me() ? { conn: settings.get('emailConn'), address: mailNow().me().address } : null),
   uses: (ws) => { const n = new Map(); for (const t of conns.tasks) if (wsOfTask(t) === ws) for (const id of taskUses(t)) n.set(id, (n.get(id) || 0) + 1); return n; } });
 const signedInAt = new Map(); // task id → when its last sign-in came through
 const signCards = new Map(); // tab id → its open sign-in card's { chrome(), browser() }
@@ -5430,7 +5449,7 @@ function shortSoon(id) {
 }
 function shortNow(id, r, ended) {
   shorts.delete(id);
-  const free = () => { const t = conns.task(id); return !quitting && t && t.status === 'done' && !t.archived && !t.run && !(t.queue || []).length && !r.busy && taskRunners.get(id) === r ? t : null; };
+  const free = () => { const t = conns.task(id); return !isQuitting() && t && t.status === 'done' && !t.archived && !t.run && !(t.queue || []).length && !r.busy && taskRunners.get(id) === r ? t : null; };
   const t = free(), from = t && t.session;
   if (!from || Date.now() - ended > LEAN.short.warm) return; // (the Mac slept)
   const q = new Runner({ cwd: r.cwd, pyl: r.pyl }), s = { run: q };
@@ -5655,6 +5674,7 @@ const projects = () => PROJECTS || (PROJECTS = new Projects({
 // What the projects make, and opening it. A program runs with what an agent on that project may do.
 const { Products } = require('./products');
 let PRODUCTS = null;
+const productsNow = () => PRODUCTS;
 const products = () => PRODUCTS || (PRODUCTS = new Products({
   projects, env: async () => cleanEnv(await loginEnv()),
   rules: (id) => {
@@ -6110,7 +6130,7 @@ const WORKSPACES = {
   async create(name, who, ctx) {
     try { name = workspaces.fresh(name); } catch (e) { return { out: e.message, code: 64 }; }
     let w;
-    try { w = workspaces.add(name); EMAIL.mail(w.id); } catch (e) { return { out: e.message, code: 64 }; } // taken while the card was up
+    try { w = workspaces.add(name); mailNow().mail(w.id); } catch (e) { return { out: e.message, code: 64 }; } // taken while the card was up
     bundle(w.id);
     pushState(); sendPages('ws', null);
     return { out: `Made the workspace “${w.name}”. Put an agent in it: pyl agents new "<name>" --in "${w.name}" --about "<what it's for>" --handover "<what it should know>"`, code: 0 };
@@ -6210,14 +6230,14 @@ const AGENTS = {
 // Those made for one piece of work, off the list once it's done (src/pieces.js).
 const PIECES = require('./pieces');
 const pieces = new PIECES.Pieces({
-  tasks: () => conns.tasks, busy: isBusy,
+  tasks: () => conns.tasks, busy: (t) => isBusy(t),
   asks: (t) => cardsWait(t).length > 0 || openNow(t),
   runs: (t) => ((leftOf(t.id) || {}).list || []).length > 0,
   hooks: (t) => bundle(wsOfTask(t)).hooks.list('agent:' + t.id).some((h) => h.on || h.waiting),
   waits: (t) => awaits(t, 0, [{ id: t.parent }]),
   held: (t) => { const p = projectOf(t), c = p && projects().copyOf(p.id, t.id); return !!(c && c.held); },
   shared: (t) => { const p = projectOf(t); return !!p && SHARE.guestsOf(p).some((g) => g.agents.includes(t.id)); },
-  open: (t) => seenNow(t.id) || voiceTo === t.id || (!!devices && devices.phones.using().some((p) => p.talk === t.id)),
+  open: (t) => seenNow(t.id) || voiceToNow() === t.id || (!!devices && devices.phones.using().some((p) => p.talk === t.id)),
   looked: (t) => t.openedAt || 0,
   draft: (t) => !!DRAFTS.of(t.id),
   set: (id, what) => { Object.assign(conns.task(id), what); conns.saveTasks(); }, // (a look isn't a change: "updated" stays)
@@ -6248,7 +6268,7 @@ const PROJECT_API = {
   isPylon: (p) => ofPylon(p),
   versions: (p) => projects().versions(p.id),
   products: { list: (p) => products().of(p.id).map((x) => Object.assign({}, x, { versions: products().sorted(x) })), failed: (vid) => products().failed.get(vid) || null,
-    add: (p, a, ctx) => products().add(p.id, ctx.task, a, ctx.cwd), play: productPlay, remove: (p, ...a) => products().remove(p.id, ...a) },
+    add: (p, a, ctx) => products().add(p.id, ctx.task, a, ctx.cwd), play: (...a) => productPlay(...a), remove: (p, ...a) => products().remove(p.id, ...a) },
   async save(p, name, about, ctx) {
     const t = conns.task(ctx.task);
     projects().names.set(t.id, { name, about });
@@ -6343,6 +6363,7 @@ const stepsNow = (id) => (conns.task(id) || {}).steps || [];
 // What's part of a conversation a guest has, and its contents (src/theirs.js).
 const THEIRS = require('./theirs');
 let guestParts = null;
+const guestPartsNow = () => guestParts;
 const partsNow = () => guestParts || (guestParts = new THEIRS.Parts({
   bundle: (ws) => bundle(ws), wsOf: (t) => wsOfTask(t), names: (st) => namesOf(st), ran: (c) => ran(c), find: (q, ws) => conns.find(q, (c) => inWs(c, ws)), look: (c) => look(c),
   now: (x) => THINGS.now(x), dir: (t) => pylon.taskDir(t.id), pic: (id) => THINGS.kept(id), copy: (x, dir) => THINGS.snap(x, dir),
@@ -6401,14 +6422,14 @@ const hostName = () => settings.get('yourName') || macName();
 // The projects it's a guest of. Its agents' conversations are kept with the others, in the folder tasks have.
 const visitTasks = (v) => conns.tasks.filter((t) => t.there && t.there.v === v.id);
 let thereSoon = null;
-const thereMoved = () => { if (!thereSoon) thereSoon = setTimeout(() => { thereSoon = null; if (!quitting) { pushState(); sendPages('tasks', null); needsMoved(); } }, 60); };
+const thereMoved = () => { if (!thereSoon) thereSoon = setTimeout(() => { thereSoon = null; if (!isQuitting()) { pushState(); sendPages('tasks', null); needsMoved(); } }, 60); };
 function makeVisits() {
   return new (require('./visit').Visits)({
     file: file('joined.json'), safe: sealer(), me: hostName, outside,
     tasks: { of: visitTasks, add: (v, agent) => conns.addTask({ kind: 'there', there: { v: v.id, agent }, prompt: '', ws: workspaces.of(v.ws).id, name: 'Agent' }),
       set: (id, patch) => { conns.updateTask(id, patch); thereMoved(); }, dir: (id) => pylon.taskDir(id) },
     // One that's off now leaves the panel; on again, it's back with all that was said.
-    agents: (v) => { for (const t of visitTasks(v)) { const i = v.agents.indexOf(t.there.agent); conns.updateTask(t.id, i < 0 ? (t.archived ? {} : { archived: Date.now() }) : { archived: 0, created: v.added + i }); } thereMoved(); if (openWhen === v.id && openProject(v.id)) openWhen = ''; },
+    agents: (v) => { for (const t of visitTasks(v)) { const i = v.agents.indexOf(t.there.agent); conns.updateTask(t.id, i < 0 ? (t.archived ? {} : { archived: Date.now() }) : { archived: 0, created: v.added + i }); } thereMoved(); if (opensWhen() === v.id && openProject(v.id)) setOpenWhen(''); },
     changed: (v) => { sendPages('project', v.id); for (const t of visitTasks(v)) sendPages('theirs', { t: t.id }); thereMoved(); },
     things: (id) => { sendPages('theirs', { t: id }); thereMoved(); },
     looking: (id) => { const l = []; SCR.each(() => { for (const x of tabs ? tabs.all() : []) if (!x.wc.isDestroyed() && kindOf(x) === 'theirs' && param(x, 't') === id) l.push(param(x, 'k')); }); return l; },
@@ -6809,7 +6830,7 @@ async function panelNow() {
   const p = await Promise.race([v.webContents.executeJavaScript(js), new Promise((r, no) => setTimeout(() => no(new Error('the page doesn’t answer')), 5000))]).catch((e) => ({ err: e.message }));
   const b = v.getBounds();
   return [`Window: ${win && !win.isDestroyed() ? `${win.isVisible() ? 'open' : 'hidden'}, ${win.getBounds().width}×${win.getBounds().height}` : 'none'} · its page: ${b.width}×${b.height}, ${path.basename(v.webContents.getURL().split('?')[0])}${v.webContents.isCrashed() ? ', CRASHED' : ''}${v.webContents.isLoading() ? ', loading' : ''}`,
-    p.err ? `Couldn't be read: ${p.err}` : `Panel: ${Math.round(p.w)}×${Math.round(p.h)} · classes: ${p.cls || 'none'} · has its data: ${p.state ? 'yes' : 'NO'} · hidden: ${sideHidden() ? 'yes' : 'no'} · welcome: ${welcoming ? 'yes' : 'no'}\nIt says:\n${p.text || '(nothing)'}`].join('\n');
+    p.err ? `Couldn't be read: ${p.err}` : `Panel: ${Math.round(p.w)}×${Math.round(p.h)} · classes: ${p.cls || 'none'} · has its data: ${p.state ? 'yes' : 'NO'} · hidden: ${sideHidden() ? 'yes' : 'no'} · welcome: ${inWelcome() ? 'yes' : 'no'}\nIt says:\n${p.text || '(nothing)'}`].join('\n');
 }
 async function pylonRemote(who, argv) {
   if (argv[0] !== 'hi') lookedBy(who, argv.slice(0, 3).join(' ') || 'list');
@@ -7135,6 +7156,7 @@ function sendQueued(id, upTo) {
 // before, from, to }), for a turn that goes on through a restart of Pylon.
 const handedOf = (id) => (conns.task(id) || {}).handed || {};
 let handings = Date.now();
+const handingsNow = () => handings;
 const HOOK_MS = 12000; // (pyl takes no longer than 9 s to hand it over)
 const HOOK_MAX = 9000;
 const GOES_ON = '\n[It goes on: the rest comes with your next step.]';
@@ -7394,7 +7416,7 @@ async function tellEnded(id, j, to) {
   })), new Promise((ok) => setTimeout(ok, 1500))]);
   // It went on meanwhile (a check of its work, a hook, a message): how that ends is told then.
   const now = conns.task(id);
-  if (quitting || !now || now.archived || busyTask(id) || (now.queue || []).length || !(now.jobs || []).some((y) => sameJob(y, j))) return;
+  if (isQuitting() || !now || now.archived || busyTask(id) || (now.queue || []).length || !(now.jobs || []).some((y) => sameJob(y, j))) return;
   conns.updateTask(id, { jobs: now.jobs.filter((y) => !sameJob(y, j)), told: Object.assign({}, now.told, ...to.map((g) => ({ [g.id]: Date.now() }))) });
   to.forEach((g, i) => {
     const a = conns.task(g.id);
@@ -7423,7 +7445,7 @@ function heldEnds() {
   if (endsT || !held().length) return;
   endsT = setTimeout(() => {
     endsT = null;
-    if (quitting) return;
+    if (isQuitting()) return;
     for (const t of held()) if (!busyTask(t.id)) jobOver(t.id, true);
   }, 1500);
 }
@@ -7701,7 +7723,7 @@ async function phoneSound(id, a) {
 }
 const forPhones = () => ({
   name: () => devices.name(), spaces: () => workspaces.list().map((w) => ({ id: w.id, name: w.name })),
-  past: (a) => pastList(a.before, a.n), pastNew: () => (needsPast ? needsPast.newest() : ''),
+  past: (a) => pastList(a.before, a.n), pastNew: () => (needsPastNow() ? needsPastNow().newest() : ''),
   rows: () => taskList().map((r) => Object.assign(r, { name: r.title, task: phoneTask(r.id) }, r.status !== 'needs' && runAsk(r.id) ? { status: 'needs', waiting: 'command' } : {})).filter((r) => r.task), task: phoneTask, steps: stepsNow,
   run: { start: (id, cmd, said) => runInTaskTerm(phoneMay(id), cmd, said, true), stop: runStop, answer: runAnswer, out: runOut },
   off: offMay, say: (id, text, files) => { const t = phoneMay(id) || offMay(id); if (t) screenPhone(t); return replyTask(t, text, attachMove(t, files)); },
@@ -7732,8 +7754,11 @@ const forPhones = () => ({
 });
 // A call: whom it's with, what the others do meanwhile, and answers given by voice (src/voice-call.js decides it all).
 let voiceSeen = new Map();
+const setVoiceSeen = (v) => { voiceSeen = v; };
 // Who the user talks to: one of their agents (its id), which gets what they say, or Pylon ('').
 let voiceTo = '', voiceToName = '', voiceSent = {}, voiceHeard = 0;
+const voiceToNow = () => voiceTo;
+const setVoiceSent = (v) => { voiceSent = v; };
 const voiceMay = (id) => { const t = voicePhone ? phoneMay(id) : conns.task(id); return t && !t.hidden && !t.archived ? t : null; };
 const voiceTalks = () => voiceMay(voiceTo);
 // A call that isn't with an agent is with Assistant; with Pylon itself only where there is none.
@@ -7962,7 +7987,7 @@ function screenLook() {
 // The user writes to an agent: what's selected now is kept for it, should it ask.
 function screenKeep(task, text) {
   if (!task) return;
-  if (voicePhone) { screenPhone(task); return; }
+  if (voicePhoneNow()) { screenPhone(task); return; }
   const o = { at: Date.now(), said: String(text || '').replace(/\s+/g, ' ').trim().slice(0, 80), pages: screenLook().catch(() => []) };
   screenSaw.delete(task.id); screenSaw.set(task.id, o);
   while (screenSaw.size > 8) screenSaw.delete(screenSaw.keys().next().value);
@@ -8137,6 +8162,8 @@ const VOICE_ACTS = {
 // Talking from a phone (src/phone.js): who it is, or null when it's one of the Macs' screens. What's
 // asked there reaches the conversations a phone may see, in every workspace, and nothing of the Mac's screen.
 let voicePhone = null; // { id, talk() the conversation open on it, send(event) }
+const voicePhoneNow = () => voicePhone;
+const setVoicePhone = (v) => { voicePhone = v; };
 const phoneLine = (t) => `${t.id} · ${taskName(t)} (${(workspaces.get(wsOfTask(t)) || {}).name || ''}) · ${needsNow(t) ? 'needs the user' : t.status}\n    ${PH.lineOf(phoneTask(t.id))}`;
 const phoneOnes = () => conns.tasks.filter((t) => phoneMay(t.id));
 const phoneOne = (a) => (a.id || voiceTo ? phoneMay(String(a.id || voiceTo)) : phoneMay(voicePhone.talk()));
@@ -8218,7 +8245,10 @@ function voiceShow(what) {
 }
 // What voice does, to the window (the mic) and the bar: a tool's task by its name.
 let voiceLast = 0, voiceIdle = null, voiceBeat = null;
+const setVoiceLast = (v) => { voiceLast = v; };
 let voiceAt = SCR.here; // the screen it was started on: what it shows and does is there
+const voiceAtNow = () => voiceAt;
+const setVoiceAt = (v) => { voiceAt = v; };
 function voiceEvent(e) {
   voiceLast = Date.now();
   if (e.type === 'state') trace('voice', e.state, e.reason || '', e.message || '', voicePhone ? 'on a phone' : '');
@@ -8246,6 +8276,7 @@ function voiceEvent(e) {
 }
 // While voice is on, a change of page is a note for it, so “this” means what's in front.
 let voiceView = '', voiceViewTimer = null;
+const setVoiceView = (v) => { voiceView = v; };
 function voiceScreen() {
   if (!voice || voice.state() !== 'live' || voiceViewTimer) return;
   voiceViewTimer = setTimeout(async () => {
@@ -8437,7 +8468,7 @@ function holdRun(id, r, cmd, args, opts) {
 }
 // Its turn is over, and that's written down: only then does what it said go.
 function runOver(id, run) {
-  if (quitting) return;
+  if (isQuitting()) return;
   const t = conns.task(id);
   if (t && t.run === run) conns.updateTask(id, { run: '', runAt: 0 });
   try { conns.flushTasks(); } catch (e) { console.error('Saving tasks:', e.message); return; } // (the next start reads it again)
@@ -8478,15 +8509,15 @@ function thinksWith(t) {
   const h = { model: t.model || settings.get('models')[t.agent] || (t.agent === 'claude' ? claudeDefaultModel() : ''), effort: t.effort || settings.get('efforts')[t.agent] };
   if (t.agent !== 'antigravity') return h;
   // Gemini's effort is part of its model's name: one picked by name has its own already.
-  const its = t.model || AGY.LEVEL.test(h.model) || (agyModels || []).some((m) => m.id === h.model);
-  return AGY.withEffort(agyModels, h.model, t.effort || (its ? '' : h.effort));
+  const its = t.model || AGY.LEVEL.test(h.model) || (agyModelsNow() || []).some((m) => m.id === h.model);
+  return AGY.withEffort(agyModelsNow(), h.model, t.effort || (its ? '' : h.effort));
 }
 function runTask(...a) { return outside(() => runTaskNow(...a)); }
 function runTaskNow(task, text, first, shown) {
   if (task.there) throw new Error('That agent works on another Mac.');
   // A turn the user didn't start (a hook, another agent): what was selected when they last wrote isn't meant.
   { const from = [].concat(shown || []); if (from.length && from.every((m) => m && (m.from || m.who || (m.by && m.by !== 'pylon')))) screenSaw.delete(task.id); }
-  if (task.assistant && !quitting && !(taskRunners.get(task.id) || {}).busy) text = beginReach(task, Array.isArray(shown) ? shown[0] || { by: 'pylon' } : shown) + text;
+  if (task.assistant && !isQuitting() && !(taskRunners.get(task.id) || {}).busy) text = beginReach(task, Array.isArray(shown) ? shown[0] || { by: 'pylon' } : shown) + text;
   // Whose turn it is. (Pylon goes on with one: it stays theirs.)
   let back = '';
   { const l = [].concat(shown || []), m = l.find((x) => x && x.by !== 'pylon'), t = conns.task(task.id) || task, was = t.turnOf || null;
@@ -8503,7 +8534,7 @@ function runTaskNow(task, text, first, shown) {
   const power = JSON.stringify([buildsPylon(conns.task(task.id) || task), wsOfTask(conns.task(task.id) || task), workspaces.folders(), projectsShut(conns.task(task.id) || task), pylonFolders(), task.agent === 'claude' ? DISKS.external() : [], closedFor(conns.task(task.id) || task)]);
   if (r && !r.busy && r.power !== power) { taskRunners.delete(task.id); r = null; }
   if (!r) r = runnerOf(task, power);
-  if (quitting) throw new Error('Pylon is closing.');
+  if (isQuitting()) throw new Error('Pylon is closing.');
   shortOff(task.id);
   if (r.busy || (conns.task(task.id) || {}).run) throw new Error('This task is still working.'); // (run: as Pylon starts, before it's taken up)
   if (task.setup) { settingUp.goesOn(task.id); if ((conns.task(task.id) || {}).archived) conns.updateTask(task.id, { archived: 0 }); } // a setup's conversation goes on
@@ -8676,22 +8707,28 @@ async function endCheck(id) {
   try { runTask(now, `[From Pylon, not the user] ${c.out}\nFix this, then finish with your answer as before.`, false, { text: `Pylon: ${c.out.split('\n')[0]}`, by: 'pylon', fresh: true }); } catch (e) { /* busy */ }
 }
 let quitting = false;
+const isQuitting = () => quitting;
+const setQuitting = (v) => { quitting = v; };
 let comesBack = false; // Pylon closes to open again (an update): the agents at work go on meanwhile
+const isComingBack = () => comesBack;
+const setComesBack = (v) => { comesBack = v; };
 const calling = new Set(); // the calls of agents' scripts at work
 let goesAway = false; // and takes no new command of theirs any more
+const isGoingAway = () => goesAway;
+const setGoesAway = (v) => { goesAway = v; };
 function wireTask(id, r) {
-  r.on('left', () => { sendPages('tasklive', { id, live: taskLive.get(id) || null, left: leftOf(id) }); if (!quitting) syncComments(); });
+  r.on('left', () => { sendPages('tasklive', { id, live: taskLive.get(id) || null, left: leftOf(id) }); if (!isQuitting()) syncComments(); });
   r.on('idle', () => queueNow(id));
   const pending = new Map(); // tool use id → step index
   let gone = false;
   const at = () => r.at || Date.now(); // (when it did it, for what it did without Pylon)
   // A step's own name (runner.js), for one that's written down already as its agent is taken up again.
   const has = (t, it) => (it.k && r.catching ? (t.steps || []).findIndex((s) => s.k === it.k) : -1);
-  r.on('line', (off) => { const t = conns.task(id); if (t && !quitting && r.proc && r.proc.run === t.run) t.runAt = off; });
+  r.on('line', (off) => { const t = conns.task(id); if (t && !isQuitting() && r.proc && r.proc.run === t.run) t.runAt = off; });
   r.on('item', (it) => {
     const t = conns.task(id);
     if (!t) return;
-    if (quitting) return; // cut off by Pylon closing: kept as working, so it goes on after (resumeInterrupted)
+    if (isQuitting()) return; // cut off by Pylon closing: kept as working, so it goes on after (resumeInterrupted)
     if (r.past) { // done with before Pylon restarted: only what's known in memory
       if (['tool', 'session', 'text'].includes(it.kind)) USE.item(id, Object.assign({}, it, { at: at() })); else if (it.kind === 'result') USE.stepped(id, it.id);
       if (it.kind === 'tool') { const i = has(t, it); if (i >= 0) pending.set(it.id, i); }
@@ -9009,6 +9046,7 @@ async function cliInstall(replace) {
 // starts, when its window comes to the front (it may have been changed in a terminal), and after
 // installing. True until known.
 let pylOnPath = true;
+const pylOnPathNow = () => pylOnPath;
 async function checkPath() {
   const i = await cliInfo();
   if (pylOnPath !== !!i.onPath) { pylOnPath = !!i.onPath; pushState(); }
@@ -9018,6 +9056,8 @@ async function checkPath() {
 // the AI they think with, not installed or signed out. Only that: the rest waits in Settings. 0
 // until known, so it doesn't flash on.
 let settingsNeeds = 0, setupAt = 0;
+const settingsNeedsNow = () => settingsNeeds;
+const setupAtNow = () => setupAt;
 async function checkSetup() {
   try {
     const a = (await agentStatus())[settings.get('agent')] || {}, n = a.found && a.auth && a.auth.signedIn ? 0 : 1;
@@ -9394,7 +9434,7 @@ async function renameSheet(B, p, as) {
   S.open.delete(p);
   if (b && !(b instanceof Promise)) { b.file = to; S.open.set(to, b); b.savedAt = fs.statSync(to).mtimeMs; }
   S.meta.books[to] = S.meta.books[p] || {}; delete S.meta.books[p]; S.saveMeta();
-  share.moved('sheets', B.id, path.basename(p), path.basename(to));
+  shareNow().moved('sheets', B.id, path.basename(p), path.basename(to));
   const from = madeKey('sheet', B.id, path.basename(p)), now = madeKey('sheet', B.id, path.basename(to));
   madeBy().move(from, now); shelfMoved(from, now);
   // A page showing it goes on with it under its new name.
@@ -9632,9 +9672,12 @@ const videosConn = () => conns.list().find((c) => c.kind === 'app' && c.app === 
 const videoUrl = (item, ws) => `browser://video/?d=${encodeURIComponent(item)}${wsq(ws)}`;
 const videoTab = (item, ws) => thingTab('video', item, ws);
 let videoSaved = ''; // the file last exported from a video's page
+const videoSavedNow = () => videoSaved;
+const setVideoSaved = (v) => { videoSaved = v; };
 const videoGo = new Map(); // tab → the moment to go to, for a page still opening
 const openVideo = (item, o) => openOne('video', item, o, (t) => { if (!o || o.go === undefined) return; if (t.wc.isLoading()) videoGo.set(t.id, o.go); else sendPages('videos', { ws: o.ws || wsNow(), item, what: 'go', at: o.go }); });
 let videoWork = null;
+const videoWorkNow = () => videoWork;
 const videoMain = () => videoWork || (videoWork = VM.setUp({ key: FILE_KEY, partition: PARTITION, bundle, has: (ws) => !!workspaces.get(ws), shots: path.join(app.getPath('userData'), 'screenshots'),
   send: (ev) => sendPages('videos', ev), env: async () => cleanEnv(await loginEnv()) }));
 
@@ -10718,7 +10761,7 @@ function whileWaited(leave) {
 // Its card (W) stays, when it's an agent's and the user didn't stop it. → whether it does.
 function leaveOpen(W, task, id) {
   const w = task && W.one(task, id);
-  if (!w || calledOff(task) || quitting) { answer(id, null); return false; }
+  if (!w || calledOff(task) || isQuitting()) { answer(id, null); return false; }
   w.left = true;
   const s = cmdScope.getStore();
   if (s) s.kept = true;
@@ -11019,7 +11062,7 @@ function signOutOf(c) {
 }
 // Google's sign-in went with its last connection (src/email.js): what its pages kept goes too, and one still open shows it.
 function googleGone(c) {
-  const ses = session.fromPartition(PARTITION), open = allTabs().filter((x) => (x.partition || PARTITION) === PARTITION && !x.wc.isDestroyed() && /^https?:/.test(x.wc.getURL()) && EMAIL.isGoogle(hostOf(x.wc.getURL())));
+  const ses = session.fromPartition(PARTITION), open = allTabs().filter((x) => (x.partition || PARTITION) === PARTITION && !x.wc.isDestroyed() && /^https?:/.test(x.wc.getURL()) && mailNow().isGoogle(hostOf(x.wc.getURL())));
   const origins = new Set(open.map((x) => new URL(x.wc.getURL()).origin).concat('https://accounts.google.com'));
   try { origins.add(new URL(c.url).origin); } catch (e) { /* none */ }
   Promise.all([...origins].map((origin) => ses.clearStorageData({ origin }).catch(() => {}))).then(() => { for (const x of open) if (!x.wc.isDestroyed()) x.wc.reload(); });
@@ -11047,10 +11090,10 @@ function removeConn(id, keep, by, slip) {
   // The task that was setting it up has nothing left to do: it stops, and goes to the archive (when
   // it removed the connection itself, once it has said so: the end of its turn).
   const t = c.setup && conns.task(c.setup.task);
-  if (EMAIL) EMAIL.gone(c);
+  if (mailNow()) mailNow().gone(c);
   conns.remove(id);
   if (watchWaits) watchWaits.gone(id);
-  if (EMAIL && !slip) EMAIL.left(c).then((out) => { if (out) googleGone(c); }).catch((e) => console.error('Signing out of Google:', e.message));
+  if (mailNow() && !slip) mailNow().left(c).then((out) => { if (out) googleGone(c); }).catch((e) => console.error('Signing out of Google:', e.message));
   if (t && t.setup && t.connId === id && !t.archived && t.id !== by) deleteTask(t.id);
   dropSecret(c.secretId);
   pushState();
@@ -11130,7 +11173,7 @@ async function keysToTerm(S, c, taskId, from) {
     if (!at.on || at.on.wc.isDestroyed() || !isTask(at.on) || param(at.on, 'id') !== taskId) { if (i > 10) return; continue; }
     if (!at.x || at.x.wc.isDestroyed() || at.x.wc.getURL() !== url || at.x.wc.isLoading()) continue;
     const wrote = await at.on.wc.executeJavaScript("(document.getElementById('replyText') || {}).value || ''").catch(() => '');
-    if (!wrote && !at.x.wc.isDestroyed()) S.run(() => along(lastFocus === from.wc ? from : at.on, () => { if (!hush) { keysTo = at.on.id; toKeys(at.x); } }));
+    if (!wrote && !at.x.wc.isDestroyed()) S.run(() => along(lastFocus === from.wc ? from : at.on, () => { if (!hushed()) { keysTo = at.on.id; toKeys(at.x); } }));
     return;
   }
 }
@@ -11239,14 +11282,14 @@ async function pageCommand(t, cmd, arg) {
     case 'welcome-start': return welcomeStart();
     // The daily usage report (src/usage.js): its switch, and with report the whole of it as it stands now.
     case 'usage-get': return Object.assign({ on: USE.state().on }, a.report ? { report: USE.today(), goes: USE.goes() } : {});
-    case 'usage-set': USE.set(!!a.on); if (!welcoming) usageTold(); sendPages('usage', null); return { on: USE.state().on };
+    case 'usage-set': USE.set(!!a.on); if (!inWelcome()) usageTold(); sendPages('usage', null); return { on: USE.state().on };
     case 'email': return emailView();
     case 'email-do': return emailDo(String((a || {}).what), (a || {}).arg);
     case 'welcome-icon': return fs.readFileSync(path.join(__dirname, '..', 'assets', 'icon.svg'), 'utf8').replace(/<!--[\s\S]*?-->/g, '').replace(/width="1024" height="1024"/, 'width="44" height="44"').replace('viewBox="0 0 1024 1024"', 'viewBox="100 100 824 824"').replace(/ filter="url\(#shadow\)"/, '');
     // The AI's line: Try now, or Start again after a crash.
     case 'ai-try': return aiTry(String(a || 'claude'));
     case 'copy': clipboard.writeText(String(a || '')); return true;
-    case 'home': if (catalog) catalog.refresh(false); return pylState(); // and a look for new apps, at most once an hour
+    case 'home': if (catalogNow()) catalogNow().refresh(false); return pylState(); // and a look for new apps, at most once an hour
     // Which services (a website and its APIs) are open on the Connections page.
     case 'svc-open': { const o = Object.assign({}, settings.get('svcOpen') || {}); const k = String((a || {}).svc || ''); if (a && a.open) o[k] = true; else delete o[k]; settings.set('svcOpen', o); pushState(); return prefs(); }
     // The Apps page: your apps, in every workspace, and the catalog's you don't have.
@@ -11258,7 +11301,7 @@ async function pageCommand(t, cmd, arg) {
       apps.openApp(cmd);
       return true;
     }
-    case 'app-get': if (catalog) catalog.getApp(String(a)); return true;
+    case 'app-get': if (catalogNow()) catalogNow().getApp(String(a)); return true;
     case 'show-src': showSource(String(a)); return true;
     case 'add-conn': send('add-conn', a || {}); return true;
     // Connections
@@ -11742,7 +11785,7 @@ async function pageCommand(t, cmd, arg) {
       } catch (e) { /* none */ }
       return g;
     }
-    case 'sheets-list': return sheets ? { list: sheets.list().map((x) => Object.assign(x, { about: x.here ? sheetSays(x.file) : '', share: x.here && share ? share.badge('sheets', wsNow(), path.basename(x.file)) : null })), dir: sheets.dir, conn: sheetsConn() } : null;
+    case 'sheets-list': return sheets ? { list: sheets.list().map((x) => Object.assign(x, { about: x.here ? sheetSays(x.file) : '', share: x.here && shareNow() ? shareNow().badge('sheets', wsNow(), path.basename(x.file)) : null })), dir: sheets.dir, conn: sheetsConn() } : null;
     case 'share-get': case 'share-start': case 'share-copy': case 'share-stop': case 'share-paste': return shareCommand(cmd, a);
     case 'sheets-show': { const p = sheetPath(a && a.file); if (!p) throw new Error('That spreadsheet isn’t there any more.'); const c = sheetsConn(); if (c && !tabs.all().some((x) => kindOf(x) === 'sheets')) openConn(c.id); setTimeout(() => openSheet(p), 400); return true; }
     case 'sheet-open': {
@@ -11837,7 +11880,7 @@ async function pageCommand(t, cmd, arg) {
       return to.id;
     }
     case 'notes-search': return notes.search(String(a || '')).map((n) => ({ rel: n.rel, hit: n.hit }));
-    case 'notes-list': return { notes: notes.list().map((n) => Object.assign(n, { share: share ? share.badge('notes', wsNow(), n.rel) : null })), dir: notes.dir, conn: notesConn() };
+    case 'notes-list': return { notes: notes.list().map((n) => Object.assign(n, { share: shareNow() ? shareNow().badge('notes', wsNow(), n.rel) : null })), dir: notes.dir, conn: notesConn() };
     case 'note-get': { const rel = String(a || ''); try { return Object.assign(notes.get(rel), { ws: wsNow(), locked: notes.lockOf ? notes.lockOf(rel) : '' }); } catch (e) { return null; } }
     // In the workspace it was opened in, whichever is shown by now.
     case 'note-save': { const st = workspaces.get(String(a.ws || '')) ? bundle(String(a.ws)).notes : notes; const r = st.save(String(a.rel), String(a.text), a.base === undefined ? null : String(a.base)); return { at: Date.now(), copy: r.copy || '' }; }
@@ -11847,7 +11890,7 @@ async function pageCommand(t, cmd, arg) {
     case 'note-reveal': shell.showItemInFolder(notes.full(String(a))); return true;
     case 'notes-folder': openOwn(notes.dir); return true;
     // Designs' pages.
-    case 'designs-list': return { list: designs.list().map((d) => Object.assign(d, { share: share ? share.badge('designs', wsNow(), d.item) : null })), dir: designs.dir, conn: designsConn() };
+    case 'designs-list': return { list: designs.list().map((d) => Object.assign(d, { share: shareNow() ? shareNow().badge('designs', wsNow(), d.item) : null })), dir: designs.dir, conn: designsConn() };
     case 'design-get': {
       const item = String(a || '');
       if (!designs.exists(item)) return null;
@@ -11898,7 +11941,7 @@ async function pageCommand(t, cmd, arg) {
     case 'video-open': openVideo(String(a)); return true;
     case 'video-reveal': {
       const S = bundle(pageWs(t) || wsNow()).videos;
-      if (a && a.saved) { if (videoSaved && fs.existsSync(videoSaved)) shell.showItemInFolder(videoSaved); return true; } // the file last exported
+      if (a && a.saved) { if (videoSavedNow() && fs.existsSync(videoSavedNow())) shell.showItemInFolder(videoSavedNow()); return true; } // the file last exported
       const p = a && a.item ? S.full(String(a.item)) : S.dir;
       if (fs.existsSync(p)) openOwn(p);
       return true;
@@ -11910,7 +11953,7 @@ async function pageCommand(t, cmd, arg) {
       const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), `${safeName(S.meta(item).title, 'Video')}.${srt ? 'srt' : 'mp4'}`) });
       if (r.canceled || !r.filePath) return null;
       try { if (srt) fs.writeFileSync(r.filePath, text); else await videoMain().make(ws, item, r.filePath, { shown: true, v }); } catch (e) { return { error: e.message, stopped: e.message === 'stopped' }; }
-      videoSaved = r.filePath;
+      setVideoSaved(r.filePath);
       return { saved: r.filePath };
     }
     case 'video-export-stop': return videoMain().stop(pageWs(t) || wsNow(), String(a.item));
@@ -12089,7 +12132,7 @@ async function pageCommand(t, cmd, arg) {
     case 'task-show': { const task = conns.task(String(a.id)); return task ? showUse(task, String(a.use || '')) : null; }
     case 'task-answer': return answerTask(a);
     // What waits, and what came of those answered a moment ago (their cards say so before they go).
-    case 'needs-list': return { list: needsList(), icons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, past: needsPast ? needsPast.newest() : '', said: Object.fromEntries(conns.tasks.flatMap((x) => (x.closed || []).filter((c) => Date.now() - c.at < 5000).map((c) => [`${x.id} ${c.id}`, c.said]))) };
+    case 'needs-list': return { list: needsList(), icons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, past: needsPastNow() ? needsPastNow().newest() : '', said: Object.fromEntries(conns.tasks.flatMap((x) => (x.closed || []).filter((c) => Date.now() - c.at < 5000).map((c) => [`${x.id} ${c.id}`, c.said]))) };
     // What came of those before, newest first. a: { before: the id of the last one it has, n }.
     case 'needs-past': return pastList((a || {}).before, (a || {}).n);
     case 'needs-past-open': return pastOpen(String(a));
@@ -12130,7 +12173,7 @@ async function pageCommand(t, cmd, arg) {
     }
     // Settings
     case 'settings-get': return { settings: settings.all, kinds: KINDS };
-    case 'settings-set': { if (['pylonProject', 'email', 'emailWas', 'emailHad', 'emailConn', 'emailHalf', 'emailKept', 'emailShut', 'emailOwn', 'emailThen'].includes(String(a.key).split('.')[0])) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'emailMail') { EMAIL.mail(); pushState(); } if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
+    case 'settings-set': { if (['pylonProject', 'email', 'emailWas', 'emailHad', 'emailConn', 'emailHalf', 'emailKept', 'emailShut', 'emailOwn', 'emailThen'].includes(String(a.key).split('.')[0])) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'emailMail') { mailNow().mail(); pushState(); } if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
     case 'status': return agentStatus();
     // Opens at login: as macOS has it. (Turned off in System Settings, only there it's turned on again: that opens.)
     case 'login-item': {
@@ -12160,7 +12203,7 @@ async function pageCommand(t, cmd, arg) {
         }
         if (!(await find(true)).ok) return { ok: false, message: 'It installed, but Pylon can’t find it. Try Connect again.' };
       }
-      if (testAuth) delete testAuth[id];
+      if (testAuthNow()) delete testAuthNow()[id];
       const st = await agentStatus();
       sendPages('status', st); checkSetup();
       if (st[id].auth.signedIn) return { ok: true, signedIn: true };
@@ -12224,7 +12267,7 @@ async function pageCommand(t, cmd, arg) {
 async function clearData(what) {
   const stores = allStores().map((p) => session.fromPartition(p));
   if (what === 'cache') { for (const ses of stores) await ses.clearCache(); return 'Cleared the cache.'; }
-  if (what === 'cookies') { await EMAIL.everyOut(async () => { for (const ses of stores) await ses.clearStorageData({ storages: ['cookies'] }); }); for (const c of conns.list()) if (c.kind === 'web') conns.setState(c.id, { state: '', note: 'Signed out' }); pushState(); return 'Signed out of every website.'; }
+  if (what === 'cookies') { await mailNow().everyOut(async () => { for (const ses of stores) await ses.clearStorageData({ storages: ['cookies'] }); }); for (const c of conns.list()) if (c.kind === 'web') conns.setState(c.id, { state: '', note: 'Signed out' }); pushState(); return 'Signed out of every website.'; }
   if (what === 'storage') { for (const ses of stores) await ses.clearStorageData({ storages: ['localstorage', 'indexdb', 'serviceworkers', 'cachestorage', 'websql'] }); return 'Cleared what sites keep on this Mac.'; }
   // Settings › Privacy: two at once.
   if (what === 'browsing') { await clearData('storage'); await clearData('cache'); return 'Cleared browsing data.'; }
@@ -12297,7 +12340,7 @@ async function testCommand(cmd, arg) {
     if (a.do === 'press') MENUBAR.press(String(a.label));
     if (a.do === 'login') SHUT.pretend(String(a.status));
     if (a.do === 'ai') { process.env.CLAUDE_PATH = String(a.path); writeJson('stand-in.json', { claude: String(a.path) }); await require('./claude').findClaude(true); } // (a stand-in for the AI, also after a restart: src/crowd.js)
-    if (a.do === 'quit') { testQuit = async (w) => { asks.push(w); return a.answer === 'quit'; }; await askQuit(); testQuit = null; }
+    if (a.do === 'quit') { setTestQuit(async (w) => { asks.push(w); return a.answer === 'quit'; }); await askQuit(); setTestQuit(null); }
     if (a.do === 'off') { require('electron').powerMonitor.emit('shutdown'); app.quit(); }
     await new Promise((r) => setTimeout(r, 300));
     return { shut: SHUT.is, visible: shownWin().isVisible(), menubar: MENUBAR.now(), asks, quiet: await quiet(), long: SHUT.long(), atWork: atWork() };
@@ -12307,7 +12350,7 @@ async function testCommand(cmd, arg) {
   if (cmd === 'test-hold') { const until = Date.now() + Math.min(5000, Number(arg) || 1000); while (Date.now() < until); return true; }
   if (cmd === 'test-fake-ai') {
     // Shown as signed out: {claude: false, codex: false, antigravity: false}; null shows them as they are.
-    testAuth = arg || null;
+    setTestAuth(arg || null);
     const st = await agentStatus();
     sendPages('status', st);
     checkSetup();
@@ -12514,31 +12557,31 @@ async function command(cmd, arg) {
     case 'settings-open': openSettings(String(arg || '')); return true;
     case 'devices-menu': return devices.menu({ x: Number(arg && arg.x) || 0, y: Number(arg && arg.y) || 0 }, () => openSettings('devices'));
     // Voice: the window's WebRTC offer in, Codex's answer out (src/voice.js).
-    case 'voice-level': if (voicePhone || voiceAt !== SCR.now()) return true; sendVbar('voice-level', arg); if (arg && arg.me > 0.1) call.heard(); if (arg && (arg.me > 0.04 || arg.it > 0.04)) voiceLast = Date.now(); return true;
+    case 'voice-level': if (voicePhoneNow() || voiceAtNow() !== SCR.now()) return true; sendVbar('voice-level', arg); if (arg && arg.me > 0.1) call.heard(); if (arg && (arg.me > 0.04 || arg.it > 0.04)) setVoiceLast(Date.now()); return true;
     case 'voice-start': {
       if (usedThere() && !usedThere().on) throw new Error('This device isn’t connected any more.');
       if (!usedThere() && systemPreferences.getMediaAccessStatus && systemPreferences.getMediaAccessStatus('microphone') !== 'granted' && !(arg && arg.test)) await systemPreferences.askForMediaAccess('microphone').catch(() => false);
       pagesHere('quiet');
       // On one Mac at a time: started here, it ends there.
-      if (voicePhone) { await voice.stop('taken'); voicePhone = null; }
-      if (voiceAt !== SCR.now() && voice.state() !== 'off') { voiceAt.run(() => send('voice-toggle', { stop: true })); await voice.stop(); }
-      voiceAt = SCR.now(); voiceSent = {};
+      if (voicePhoneNow()) { await voice.stop('taken'); setVoicePhone(null); }
+      if (voiceAtNow() !== SCR.now() && voice.state() !== 'off') { voiceAtNow().run(() => send('voice-toggle', { stop: true })); await voice.stop(); }
+      setVoiceAt(SCR.now()); setVoiceSent({});
       // Started at an agent's conversation, it's that agent they talk to.
-      { const f = frontTask(); voiceTurn(f && f.kind === 'agent' && voiceMay(f.id) ? f.id : voiceHome()); call.begin(voiceTo); }
-      voiceSeen = new Map(conns.tasks.map((x) => [x.id, x.status]));
+      { const f = frontTask(); voiceTurn(f && f.kind === 'agent' && voiceMay(f.id) ? f.id : voiceHome()); call.begin(voiceToNow()); }
+      setVoiceSeen(new Map(conns.tasks.map((x) => [x.id, x.status])));
       // What the voice knows from the start, gathered while Codex starts the call (it's needed only at the end).
       const t0 = Date.now();
       const now = Promise.all([
         pylon.command(['agents', '--recent'], { who: 'Pylon voice', onWait() {}, onResume() {} }).catch(() => ({ out: '' })),
         onScreen(false).catch(() => ''),
       ]).then(([r, view]) => {
-        voiceView = view;
+        setVoiceView(view);
         trace('voice', `context gathered in ${Date.now() - t0} ms`);
         return `Where the user's tasks are now:\n${r.out}\n\nTheir agents: ${agentsLive().map((x) => `${taskName(x)} (${workspaces.of(wsOfTask(x)).name}, ${x.id})`).join('; ')}.\n\nWhat they are looking at in Pylon:\n${view}\n${voiceSide(voiceTalks())}`;
       });
       return voice.start(String((arg || {}).sdp || ''), now, voiceToLine(voiceTalks()));
     }
-    case 'voice-stop': return !voicePhone && voiceAt === SCR.now() ? voice.stop() : true;
+    case 'voice-stop': return !voicePhoneNow() && voiceAtNow() === SCR.now() ? voice.stop() : true;
     // How long each part of a start took, from the click (ui/voice.js): for pyl pylon log.
     case 'voice-times': { const m = arg || {}; trace('voice', `start: microphone ${m.mic} ms, call answered ${m.answer} ms, sound through ${m.connected} ms, listening ${m.ready} ms`); return true; }
     case 'navigate': if (!String(arg || '').trim()) return false; if (t && kindOf(t) === 'web') { goneTo(t); t.go(normalize(arg)); keysHere(t); } else tabs.open(normalize(arg)); return true;
@@ -12601,7 +12644,7 @@ async function command(cmd, arg) {
     case 'conns-filter': connsFilter = String(arg || ''); pushState(); return true;
     case 'ws-new': {
       const w = workspaces.add(String((arg || {}).name || ''));
-      bundle(w.id); EMAIL.mail(w.id);
+      bundle(w.id); mailNow().mail(w.id);
       connsWs({ ids: (arg || {}).conns, add: [w.id] });
       switchWs(w.id); sendPages('ws', null); return wsView();
     }
@@ -13126,7 +13169,7 @@ function makeDevices() {
       // A device's window opened (or came back): the screen it had, or a new one, at home in this Mac's workspace.
       sit: (seat, again) => {
         const s = seat.screen;
-        const first = (fn) => { keysFrom = -1; try { fn(); } finally { keysFrom = 0; } }; // (where it was there, if it was in one, stays)
+        const first = (fn) => { setKeysFrom(-1); try { fn(); } finally { setKeysFrom(0); } }; // (where it was there, if it was in one, stays)
         if (!s) { seat.screen = new SCR.Screen(seat.id, seat); seat.screen.ws = workspaces.current; SCR.others.set(seat.id, seat.screen); first(() => openScreen(seat.screen)); watchDesign(); return; }
         s.run(() => {
           // Its pages load anew there: nothing is open over them, and the cards say themselves when they're to show.
@@ -13139,7 +13182,7 @@ function makeDevices() {
       gone: (seat) => { const s = seat.screen; SCR.others.delete(seat.id); closeScreen(s); watchDesign(); },
       switched: (seat, a) => wentIn(Math.round(Number(a.ms) || 0), { kept: !!a.kept, late: !!a.late }, 0, `on ${seat.name}`),
       fresh: (wc) => { if (note && wc === note.webContents) notesAgain(); else pushState(); },
-      touched: () => { touchedAt = Date.now(); touched(); },
+      touched: () => { setTouchedAt(Date.now()); touched(); },
       focused: (on) => { if (on) { if (keysTo !== 'side') giveKeys(tabs.active); seenTask(); shelfStale('', 'shown'); } },
       open: (url, wc) => { const t = tabs.all().find((x) => x.wc === wc); if (/^(https?|browser|app):/.test(url)) tabs.open(url, t ? { after: t, opener: t } : {}); },
       say: (text) => toast(text), report: (name) => pylonReport(name), remote: (name, argv) => pylonRemote(name, argv),
@@ -13194,7 +13237,7 @@ function windowIn(S) {
     let here = false, tries = 0, timer = null;
     v.load = () => { if (!wc.isDestroyed()) (anew ? wc.loadFile(path.join(ROOT, 'ui', name), whose) : wc.loadURL(`browser://shell/${name}${seat ? `?device=${encodeURIComponent(seat.id)}` : ''}`)).catch((e) => { if (!here && !/ERR_ABORTED/.test(e.message)) console.error(`Pylon's own page ${name}:`, e.message); }); };
     const look = () => {
-      if (here || wc.isDestroyed() || quitting) return;
+      if (here || wc.isDestroyed() || isQuitting()) return;
       USE.crashed('window', 'page-stuck');
       if (++tries > 3) { console.error(`Pylon's own page ${name} doesn't load: given up after ${tries - 1} tries`); return; }
       let p = null; try { const pid = wc.getOSProcessId(); p = pid ? app.getAppMetrics().find((x) => x.pid === pid) : null; } catch (e) { /* none */ }
@@ -13251,7 +13294,7 @@ function windowIn(S) {
     onNavigate: () => { saveSession(); layout(); },
     onFavicon: (url, fav) => { settings.favicon(url, fav); const c = conns.forUrl(url); if (c) learnIcon(c, url).catch(() => {}); },
     onPasskey: (t, m) => (touchID ? passkeyCard(t, m.kind) : pylonPasskey(t, m).catch((e) => console.error('Passkey:', e))),
-    onLoaded: (t) => { if (pendingForms.has(t.id)) setTimeout(() => checkPending(t, false), 600); learnHome(t); if (share && parseLink(t.wc.getURL())) offerShare(t.wc.getURL()); else if (devices && devices.began) connectPage(t, t.wc.getURL()); },
+    onLoaded: (t) => { if (pendingForms.has(t.id)) setTimeout(() => checkPending(t, false), 600); learnHome(t); if (shareNow() && parseLink(t.wc.getURL())) offerShare(t.wc.getURL()); else if (devices && devices.began) connectPage(t, t.wc.getURL()); },
     onVisit: (url, title) => {
       settings.visit(url, title);
       if (title === undefined && /^https?:/.test(url)) for (const t of tabs.all()) if (t.wc.getURL() === url && t.wc.getZoomLevel() === 0) t.wc.setZoomFactor(settings.get('pageZoom') / 100);
@@ -13305,7 +13348,7 @@ function openScreen(S) {
 }
 // Disconnected: its pages close.
 function closeScreen(S) {
-  if (voice && voiceAt === S) { if (!voicePhone) voice.stop(); voiceAt = SCR.here; }
+  if (voice && voiceAtNow() === S) { if (!voicePhoneNow()) voice.stop(); setVoiceAt(SCR.here); }
   for (const [id, e] of [...prompts]) if (e.of === S) S.run(() => answer(id, null));
   S.run(() => {
     const own = [ui, note, vbar, floatView].filter(Boolean), l = tabs.all().slice();
@@ -13547,7 +13590,7 @@ async function start() {
   // Connections' folders: ~/Pylon/Connections (a test copy keeps its own, beside its data folder).
   TEMP = require('./own-temp').ownTemp(app.getPath('userData'));
   RUNS = new (require('./holder').Runs)({ dir: file('runs'), sock: () => conf.sock, trace });
-  DID = new (require('./did').Did)({ dir: file('runs'), closing: () => quitting });
+  DID = new (require('./did').Did)({ dir: file('runs'), closing: () => isQuitting() });
   conns = new Connections(app.getPath('userData'), path.join(process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon'), 'Connections'), (t) => !!RUNS.state(t.run));
   { // (one in use before it counted: since when, and what was done in it)
     const had = conns.list().filter((c) => c.kind !== 'app'), l = conns.tasks;
@@ -13633,7 +13676,7 @@ async function start() {
   // workspace has a folder in it; what was there before workspaces moves into the first one's.
   const filesRoot = process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon');
   fs.mkdirSync(filesRoot, { recursive: true });
-  improveOpts = { app, loginEnv, comesBack: () => { comesBack = true; }, filesRoot, dataDir: app.getPath('userData'), askUser: (q) => askUser(q), running: () => conns.tasks.filter((t) => t.status !== 'needs' && cutOff(t)).length,
+  improveOpts = { app, loginEnv, comesBack: () => { setComesBack(true); }, filesRoot, dataDir: app.getPath('userData'), askUser: (q) => askUser(q), running: () => conns.tasks.filter((t) => t.status !== 'needs' && cutOff(t)).length,
     // What a reopen would cut off: the other tasks working, or waiting on the user.
     busyWith: (task) => othersBusy(task) };
   improve = makeImprove(improveOpts);
@@ -13682,11 +13725,11 @@ async function start() {
   makeMail();
   pylon = makePylon({
     threw: (e) => { const s = cmdScope.getStore(); if (s) s.threw = e; }, // (where a command's error came from: src/usage.js)
-    email: Object.assign(EMAIL, { ask: emailCard, code: mailCode, signedUp }),
+    email: Object.assign(mailNow(), { ask: emailCard, code: mailCode, signedUp }),
     // The other workspaces' folders, closed to a task's agent (one that changes Pylon reads them all).
     shutTo,
     signedInLate: (id, name) => lateSaid(id, `Signed in to ${name}`, `[The user signed in to ${name}, from the card that stayed open.]\n\n[From Pylon: carry on with what needed it.]`),
-    peek, connOfTab, conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, keepRun: (id, x) => { const run = (conns.task(id) || {}).run; if (run) DID.script(run, x); }, runOver: (id, key) => { const run = (conns.task(id) || {}).run; if (run) DID.scriptOver(run, key); }, asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, inboxGot, handings: () => handings, ensureWebTab, pageBeside, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
+    peek, connOfTab, conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, keepRun: (id, x) => { const run = (conns.task(id) || {}).run; if (run) DID.script(run, x); }, runOver: (id, key) => { const run = (conns.task(id) || {}).run; if (run) DID.scriptOver(run, key); }, asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, inboxGot, handings: () => handingsNow(), ensureWebTab, pageBeside, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, agentTools, forTurn, thereFrom, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     didThing, inFront: seenNow, showThing, openThing: openFor,
     madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), ctx.task, ctx.who); } },
@@ -13736,7 +13779,7 @@ async function start() {
     addConn: (spec) => {
       const keyNote = spec.kind === 'ssh' ? adoptKey(spec) : '';
       // Gmail added by an agent has a sign-in of its own: the one in Settings › Email has its switch there.
-      const c = conns.add(spec.kind === 'web' && EMAIL.isMail(spec.url) ? Object.assign({ own: true }, spec) : spec);
+      const c = conns.add(spec.kind === 'web' && mailNow().isMail(spec.url) ? Object.assign({ own: true }, spec) : spec);
       pushState();
       if (c.kind !== 'ssh') learnIcon(c, '').catch(() => {});
       if (c.kind !== 'ssh') connCheck(c).catch(() => {});
@@ -13781,9 +13824,9 @@ async function start() {
     bundle, wsNow, wsFor, tabs: () => tabs, conns: () => conns, pylon: () => pylon, me, pushState, PAGES, ROOT, designCss: (id) => design.css(workspaces.dir(workspaces.of(id || wsNow()).id)),
     taskDir: (id) => pylon.taskDir(id), commentOn, commentPins, agentAsk, sendAsks, askFocus, filesRoot: () => filesRoot,
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
-    shareMark: (ws, cmd) => (appShare ? appShare.mark(ws, cmd) : null), catalogMark: (ws, cmd) => (catalog ? catalog.mark(ws, cmd) : null),
+    shareMark: (ws, cmd) => (appShareNow() ? appShareNow().mark(ws, cmd) : null), catalogMark: (ws, cmd) => (catalogNow() ? catalogNow().mark(ws, cmd) : null),
     readySession, wsName: (id) => workspaces.of(id).name, openThing: openFor,
-    onOpen: (ws, cmd, byYou) => { if (byYou) appOpened(ws, cmd, Date.now()); if (appShare && share) appShare.offerUpdate(ws, cmd); if (catalog) catalog.offerUpdate(ws, cmd); },
+    onOpen: (ws, cmd, byYou) => { if (byYou) appOpened(ws, cmd, Date.now()); if (appShareNow() && shareNow()) appShareNow().offerUpdate(ws, cmd); if (catalogNow()) catalogNow().offerUpdate(ws, cmd); },
     web: appWeb,
     ai: appAI,
     image: (prompt, out, o) => images.make(prompt, out, o),
@@ -13805,7 +13848,7 @@ async function start() {
   Object.assign(keeperRef, makeKeeper({ vault, conns, approve: approveWhy, sshDir: pylon.sshDir, downloadsDir: () => path.join(workspaces.dir(wsNow()), 'Downloads'), checkSsh, onVault: () => sendPages('vault', vault.forUser()) }));
   conns.on('change', pushState);
   // Settings names the connections that share the email's sign-in: added, renamed, removed or signed out.
-  conns.on('change', () => { if (emailNames() !== emailNamed) { emailNamed = emailNames(); sendPages('email', null); } });
+  conns.on('change', () => { if (emailNames() !== emailNamedNow()) { setEmailNamed(emailNames()); sendPages('email', null); } });
   conns.on('tasks', () => M.time('on tasks', () => { M.time('voiceTasks', voiceTasks); M.time('watchTasks', watchTasks); M.time('syncOld', syncOld); M.time('syncComments', syncComments); heldEnds(); team().changed(); pushState(); sendPages('tasks', null); }));
   setInterval(() => M.time('dashTick', () => SCR.each(dashTick)), 20000); // (what each screen shows)
   // Test copies still open from before Pylon started anew: nobody is using them, so they close.
@@ -13849,7 +13892,7 @@ async function start() {
   // Each workspace's apps (bundle), the shown one's as notes, sheets, files, calendar, hooks.
   for (const w of workspaces.list()) bundle(w.id);
   useWs(wsNow());
-  if (welcomeDue()) welcoming = true;
+  if (welcomeDue()) setWelcoming(true);
   else try { ensureAssistant(); } catch (e) { console.error('Assistant:', e); }
   // A website signing out can set off hooks in any workspace that has it.
   conns.on('state', (c, was) => { if (c.kind === 'web' && was === 'ok' && c.state === 'needs') for (const B of WS.values()) B.hooks.event(c.id, 'signed_out', { name: c.name, note: c.stateNote || '' }); });
@@ -13874,7 +13917,7 @@ async function start() {
   watchWaits.start();
   updater = SERVER.on ? SERVER.setUp({ dir: app.getPath('userData'), devices, changed: () => pushState(),
     busy: () => inCall() || devices.home.using().length > 0 || devices.phones.using().length > 0 || [...taskRunners.values()].some((r) => r.busy) })
-    : UPD.setUp({ tried: file('update-tried.json'), prompt, comesBack: () => { comesBack = true; }, changed: () => pushState(), loginEnv: () => loginEnv(), unseen: () => SHUT.is, quiet });
+    : UPD.setUp({ tried: file('update-tried.json'), prompt, comesBack: () => { setComesBack(true); }, changed: () => pushState(), loginEnv: () => loginEnv(), unseen: () => SHUT.is, quiet });
   // Setup (Settings › Tools and the agents' Install): a tool installed changes what agents find.
   let agentsWere = '';
   setTimeout(() => { updateAgents(); setInterval(updateAgents, 3600 * 1000); }, 60 * 1000);
@@ -13892,7 +13935,7 @@ async function start() {
   // Pylon's essential apps are always there: nothing for the user to add, and agents know them.
   for (const [id, x] of Object.entries(APPS)) if (x.essential) { try { conns.add({ kind: 'app', app: id }); } catch (e) { /* later */ } }
   setInterval(() => M.time('calTick', calTick), 30000);
-  setInterval(() => M.time('pieces', () => { if (!quitting) pieces.look(); }), 60000);
+  setInterval(() => M.time('pieces', () => { if (!isQuitting()) pieces.look(); }), 60000);
 
   // pyl's way in from a task's sandbox, which allows this one socket and no other local port.
   // Outside the data folder (the sandbox can't read that) and short enough for a socket path.
@@ -13903,7 +13946,7 @@ async function start() {
     // goes away: a card nobody is waiting on any more only gets in the way.
     pyl: async (body, src, signal, note) => {
       if (src === 'task' && !conns.task(body.task)) return { out: 'This task isn’t there any more.', code: 77 };
-      if (goesAway && src === 'task') return { out: 'Pylon is restarting.', code: 75, again: true }; // it asks again, once Pylon is back
+      if (isGoingAway() && src === 'task') return { out: 'Pylon is restarting.', code: 75, again: true }; // it asks again, once Pylon is back
       if (takenUp.has(body.task)) await takenUp.get(body.task);
       const run = src === 'task' && typeof body.n === 'string' && /^[\w-]{8,40}$/.test(body.n) ? conns.task(body.task).run : '';
       if (!run) return pylDo(body, signal, note);
@@ -13919,7 +13962,7 @@ async function start() {
       const waits = !!rq.headers['x-pyl-waits']; // an agent's script, whose pyl asks again once Pylon is back (bin/pyl.js, callsOf)
       const n = String(rq.headers['x-pyl-call'] || '');
       delete rq.headers['x-pyl-waits']; delete rq.headers['x-pyl-call'];
-      if (goesAway && waits) return { status: 503, headers: { 'x-pyl-again': '1' }, body: Buffer.alloc(0) };
+      if (isGoingAway() && waits) return { status: 503, headers: { 'x-pyl-again': '1' }, body: Buffer.alloc(0) };
       const run = waits && /^[\w-]{8,40}$/.test(n) ? (conns.task(pylon.taskOfRun(key)) || {}).run : '';
       if (run && !DID.call(run, n)) return { status: 409, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ error: 'Pylon restarted in the middle of this call. It may or may not have been done: look before you make it again.' })) };
       const scope = { prompts: new Set(), signal: rq.signal };
@@ -13993,7 +14036,7 @@ async function start() {
   devices.on('link', (x) => SCR.each(() => send('devices', { link: x })));
   devices.on('notice', connectedNotice);
   // It stopped using Pylon: what it said aloud ends with it.
-  devices.home.on('change', (seat) => { if (seat && !seat.on && voice && !voicePhone && voiceAt === seat.screen) voice.stop(); });
+  devices.home.on('change', (seat) => { if (seat && !seat.on && voice && !voicePhoneNow() && voiceAtNow() === seat.screen) voice.stop(); });
   devices.start();
   visits = makeVisits(); visits.start();
   guests = makeGuests(); guests.start();
@@ -14002,12 +14045,12 @@ async function start() {
   usageNotice();
   for (const u of linksEarly.splice(0)) linkOpened(u);
   win.on('resize', layout);
-  win.on('focus', () => { USE.used(); if (keysTo !== 'side') giveKeys(tabs && tabs.active); /* (a name being typed in the side panel) */ shelfStale('', 'shown'); /* one may have been deleted in Finder */ checkPath().catch(() => {}); if (Date.now() - setupAt > 60000) checkSetup(); checkTools(); seenTask(); });
+  win.on('focus', () => { USE.used(); if (keysTo !== 'side') giveKeys(tabs && tabs.active); /* (a name being typed in the side panel) */ shelfStale('', 'shown'); /* one may have been deleted in Finder */ checkPath().catch(() => {}); if (Date.now() - setupAtNow() > 60000) checkSetup(); checkTools(); seenTask(); });
   // What blocks agents shows as a number on the gear (settingsNeeds): nothing opens by itself.
   setTimeout(() => checkSetup(), 3000);
   checkPath().catch(() => {});
-  if (SHUT.on) win.on('close', (e) => { if (!quitting) { e.preventDefault(); shutWindow(); } });
-  else win.on('close', (e) => { if (!leftSaved && tabs && (inCall() || devices.home.seated().length || allTabs().some((t) => t.unsaved))) { e.preventDefault(); app.quit(); } });
+  if (SHUT.on) win.on('close', (e) => { if (!isQuitting()) { e.preventDefault(); shutWindow(); } });
+  else win.on('close', (e) => { if (!leftSavedNow() && tabs && (inCall() || devices.home.seated().length || allTabs().some((t) => t.unsaved))) { e.preventDefault(); app.quit(); } });
   win.on('closed', () => app.quit());
   layout();
   stack();
@@ -14018,7 +14061,7 @@ async function start() {
   settings.on('change', (key) => { if (key === 'welcomed') atLoginOnce(); });
   atLoginOnce();
   pushState();
-  if (SERVER.on) { updater.up(); comesBack = true; } // (closed on a server, it's always to open again: its service sees to that)
+  if (SERVER.on) { updater.up(); setComesBack(true); } // (closed on a server, it's always to open again: its service sees to that)
   console.log(`Pylon at http://127.0.0.1:${mcp.port} (pyl: ${path.join(PYL_BIN, 'pyl')})`);
 }
 
@@ -14029,6 +14072,7 @@ let goingOff = false;
 app.whenReady().then(() => require('electron').powerMonitor.on('shutdown', () => { goingOff = true; }));
 app.on('window-all-closed', () => app.quit());
 let leftSaved = false;
+const leftSavedNow = () => leftSaved;
 process.on('exit', () => { if (conns) try { conns.closeTasks(); } catch (e) { /* as it was */ } });
 app.on('before-quit', (e) => {
   // Something typed and not saved yet: saved first, then Pylon quits.
@@ -14038,28 +14082,28 @@ app.on('before-quit', (e) => {
   const books = leftSaved ? [] : [...WS.values()].map((B) => B.sheets).filter((s) => s && s.unsaved().length);
   const talks = !leftSaved && inCall();
   // The agents go on without it: what they have Pylon do at this moment is done first (one that waits for the user isn't: it asks again).
-  if (comesBack) goesAway = true;
-  const doing = comesBack && !leftSaved && DID && (DID.busy() || calling.size) ? [new Promise((ok) => { const from = Date.now(), t = setInterval(() => { if ((DID.busy() || calling.size) && Date.now() - from < 14000) return; clearInterval(t); setTimeout(ok, 100); }, 50); })] : [];
+  if (isComingBack()) setGoesAway(true);
+  const doing = isComingBack() && !leftSaved && DID && (DID.busy() || calling.size) ? [new Promise((ok) => { const from = Date.now(), t = setInterval(() => { if ((DID.busy() || calling.size) && Date.now() - from < 14000) return; clearInterval(t); setTimeout(ok, 100); }, 50); })] : [];
   if (un.length || books.length || T || used || talks || doing.length) {
     e.preventDefault();
     leftSaved = true;
     // A call ends first, and the phone hears so: its sound goes past Pylon, and would go on without it.
-    const hung = talks ? [Promise.race([voice.stop('quit'), new Promise((r) => setTimeout(r, 1500))]).then(() => new Promise((r) => setTimeout(r, voicePhone ? 700 : 0)))] : [];
+    const hung = talks ? [Promise.race([voice.stop('quit'), new Promise((r) => setTimeout(r, 1500))]).then(() => new Promise((r) => setTimeout(r, voicePhoneNow() ? 700 : 0)))] : [];
     Promise.race([Promise.all(hung.concat(doing, un.map((t) => tabs.leave(t)), books.map((s) => s.saveAll()), T ? [T.end()] : [], used ? [devices.home.quit().then(() => Promise.all([...WS.values()].map((B) => B.sheets && B.sheets.unsaved().length && B.sheets.saveAll())))] : [])), new Promise((r) => setTimeout(r, goingOff ? 3000 : 15000))]).finally(() => app.quit());
     return;
   }
-  SHUT.quits(comesBack);
+  SHUT.quits(isComingBack());
   ASKQUIT.gone();
   if (voice) voice.quit();
   try { globalShortcut.unregisterAll(); } catch (e) { /* not ready */ }
   // Stopped by the user a moment ago: it stays stopped, though its agent hasn't ended yet.
   for (const [id, r] of taskRunners) if (r.busy && r.stopped && !sendNowAt.has(id)) conns.updateTask(id, { status: 'stopped' });
-  quitting = true;
+  setQuitting(true);
   for (const id of [...shorts.keys()]) shortOff(id);
   if (stillKid) stillKid.stop();
   for (const B of WS.values()) try { B.hooks.flush(); } catch (e) { console.error('Hooks:', e.message); }
   for (const [id, r] of taskRunners) {
-    if (comesBack && r.proc && r.proc.leave && !r.stopped) { r.proc.leave(); continue; }
+    if (isComingBack() && r.proc && r.proc.leave && !r.stopped) { r.proc.leave(); continue; }
     r.stop();
     if ((conns.task(id) || {}).run) conns.updateTask(id, { run: '' }); // (cut off, as the next start finds it)
   }
@@ -14068,7 +14112,7 @@ app.on('before-quit', (e) => {
   for (const s of Object.values(signIns)) s.cancel();
   if (guests) guests.quit();
   if (visits) visits.quit();
-  if (PRODUCTS) PRODUCTS.stopAll();
+  if (productsNow()) productsNow().stopAll();
   CHROME.doneAll();
   for (const tm of terms.values()) if (tm.proc) tm.proc.kill('SIGHUP');
 });

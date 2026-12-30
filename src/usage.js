@@ -106,15 +106,15 @@ function placeOf(stack, skip) {
   }
   return '';
 }
-// The part of Pylon a file belongs to.
+// The part of Pylon a file belongs to (a piece of main.js, agents-main.js, as agents.js).
 const AREA_BY = [
-  ['agents', /^(runner|claude|codex|antigravity|agents|agent-pointer|holder|handover|starts|turns|jobs|find|did|ran|lean|trouble|assistant|steps|task|saying|sentmove|stepfile|team|instructions)$/], ['crew', /^(crew|review|crowd)$/], ['signin', /^(accounts|signin|cli-check)$/], ['install', /^(setup|tools|on-server|git)$/],
-  ['web', /^(tabs|page-lib|page-preload|popup-preload|operate|words|words-out|really-in|signing|signed-as|site.*|chrome.*|says-who|old-page|out-of-sight|ended|readout|away|typed.*)$/], ['connections', /^(connection.*|settingup|catalog|access|services|key-.*|memo|aws-sign)$/], ['vault', /^vault/], ['ssh', /^(ssh-.*|term)$/],
-  ['email', /^(email|place)$/], ['files', /^(files?|app-files|serve-file|thumbs|shelf|disks|pdf.*)$/], ['notes', /^notes?$/], ['sheets', /^(sheet.*|theirs-sheet)$/], ['designs', /^design/], ['dashboards', /^(dash.*)$/], ['videos', /^video/], ['calendar', /^calendar$/], ['cards', /^cards?$/], ['apps', /^(app-.*|apps.*|maker|products|made)$/],
+  ['agents', /^(runner|claude|codex|antigravity|agents|agent-pointer|holder|handover|starts|turns|jobs|find|did|ran|lean|trouble|assistant|steps|task|saying|sentmove|stepfile|team|instructions|taskview|ai|run|attach|messages)$/], ['crew', /^(crew|review|crowd)$/], ['signin', /^(accounts|signin|cli-check|saveforms|passkeys)$/], ['install', /^(setup|tools|on-server|git|cli)$/],
+  ['web', /^(tabs|page-lib|page-preload|popup-preload|operate|words|words-out|really-in|signing|signed-as|site.*|chrome.*|says-who|old-page|out-of-sight|ended|readout|away|typed.*|browse)$/], ['connections', /^(connection.*|settingup|catalog|access|services|key-.*|memo|aws-sign)$/], ['vault', /^vault/], ['ssh', /^(ssh-.*|term|terminal)$/],
+  ['email', /^(email|place|mail)$/], ['files', /^(files?|app-files|serve-file|thumbs|shelf|disks|pdf.*)$/], ['notes', /^notes?$/], ['sheets', /^(sheet.*|theirs-sheet)$/], ['designs', /^design/], ['dashboards', /^(dash.*)$/], ['videos', /^video/], ['calendar', /^calendar$/], ['cards', /^(cards?|paykey)$/], ['apps', /^(app-.*|apps.*|maker|products|made)$/],
   ['sounds', /^sound/], ['images', /^images?$/], ['voice', /^(voice.*|hear)$/], ['phone', /^(phone.*|push)$/], ['devices', /^(devices|there|remote|link)$/], ['sharing', /^(share.*|guest.*|visit|theirs|comments?.*)$/], ['hooks', /^(hooks|watch.*)$/], ['projects', /^projects?$/], ['workspaces', /^workspaces$/], ['memory', /^memory$/],
-  ['asking', /^(asks|needs.*|note|notice|notify)$/], ['updates', /^(updater|improve|boot|leftovers)$/], ['window', /^(screens?|gpu|dock|lights|app|index|unseen|bubble|style)$/],
+  ['asking', /^(asks|needs.*|note|notice|notify)$/], ['updates', /^(updater|improve|boot|leftovers)$/], ['window', /^(screens?|gpu|dock|lights|app|index|unseen|bubble|style|window|layout|state)$/],
 ];
-function areaOf(at) { const n = at.replace(/:\d+$/, '').replace(/^.*\//, '').replace(/\.\w+$/, ''); return (AREA_BY.find(([, r]) => r.test(n)) || ['pylon'])[0]; }
+function areaOf(at) { const n = at.replace(/:\d+$/, '').replace(/^.*\//, '').replace(/\.\w+$/, '').replace(/-main$/, ''); return (AREA_BY.find(([, r]) => r.test(n)) || ['pylon'])[0]; }
 
 /* ---------- The middle one of many numbers ---------- */
 // Kept as how many there were of each size (steps of about 5%), so a day takes no more room for being busy.
