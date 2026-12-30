@@ -3640,7 +3640,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         D.open(it, ctx);
         return { out: `Added the dashboard “${store.meta(it).title}”. Add tiles: pyl dashboards tile "${store.meta(it).title}" "<title>" --as number --script tile.js --conn <conn>`, code: 0 };
       }
-      if (sub === 'read' || sub === 'info' || sub === 'show') {
+      if (sub === 'read' || sub === 'info') {
         const it = find();
         if (!(await read())) return no;
         const m = store.meta(it);
