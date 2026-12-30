@@ -255,13 +255,16 @@ sidebar's rows, the workspace switcher, a page's ⋯ and right-clicks.
 pickers, a confirm under its button). A confirm says what will happen and has the danger button on
 the right.
 
-**What an agent did** (`fold.js`, `turns.js`; on the phone `phone/fold.js`; drawn in "A conversation, easier to read", A). One left edge, no icons.
-While it works, one line right under each sentence says what it did after it (`.wl`: `--t-sm`, `--text-faint`, 24px high; the phone 28,
-with 44 to tap): "Read 3 files, wrote to Review", what failed in `--bad`. A click shows each step under it, indented 16px, and a step or
-message there opens in place. The newest sentence is in full color, gray (`--text-dim`) once something was done after it. 20px between a
-sentence with its line and the next. What runs right now is only in the row over the box.
-Once the turn is over, all of that is one line over its answer: "Worked 4 minutes, with Design and Screens" (`.wl.sum`), "Stopped after 2
-minutes"; no work, no line. Pointed at, it says when that was and by which agent; on the phone it ends with that once opened ("· 2 h ago").
+**What an agent did** (`fold.js`, `turns.js`, `place.js`; on the phone `phone/fold.js`; drawn in "A conversation at work", 1). One place, no icons.
+From a turn's first second one line stands over its work (`.wl.sum`: `--t-sm`, `--text-faint`, 24px high; the phone 28, with 44 to tap):
+"Working", "Working, with Design" once another agent is in it. Once it's over: "Worked 4 minutes, with Design and Screens", "Stopped after
+2 minutes"; no work, no line. No clock on it while it works, and what runs right now is only in the row over the box.
+Under it only the newest words, whole, answer size, `--text-dim`; the next ones take their place. Words that say as much as an answer (over
+280 letters, or a second paragraph) are black and stay. The answer comes where the words were, black.
+A click on the line, also at work, opens one list: a step is what the agent said, 13/20 `--text-dim` (the phone 15/22), 6px between (8). A
+message from an agent is a step too: "Engine: " and its first line, without a commit's hash; a click shows all of it. A click on a step
+shows what it did then, indented 16px, `--text-faint`, no counts, what failed in `--bad`. Something done without a word is a step by its own
+name. New steps join an open list. Pointed at, the line says when that was and by which agent; on the phone it ends with that once opened ("· 2 h ago").
 Never in it: what the user said, cards, files and pictures for them, words with a command to run, a change to Pylon, a sign-up, and why
 a turn failed. It's never a question: those are action cards.
 (`.sgroup`, `.sbox`: what runs now, opened over the box, and a subagent's steps.)
@@ -527,7 +530,10 @@ where it ends up; a transform brings it there.
 - **Your message, sent while it writes** (`sentmove.js`, the Mac and the phone): it comes in once and stays where it is; the words over
   it grow and come up from behind it. What's at the end never goes back down in one step: a line that goes ("Queued") leaves its room
   until what comes next takes it. The box gets smaller together with the glide. A step that's done glides in as any row does.
-- **A turn folds into its line** (`foldmove.js`, the Mac and the phone): 450ms, `cubic-bezier(0.25, 0.2, 0.15, 0.95)`, once its answer is
+- **The newest words, in one place** (`place.js`, the Mac and the phone; drawn in "1. In one place, moving"): the old ones go up and out as the
+  new come from below, 360ms on the spring. Each stays 800ms at least, then the newest. "Working" to "Worked": the old word up 6px in 100ms,
+  the new one from 8px below. The line and what's over it stay put, also as the answer comes. Less motion: they just change.
+- **A turn opened at work folds into its line** (`foldmove.js`, the Mac and the phone): 450ms, `cubic-bezier(0.25, 0.2, 0.15, 0.95)`, once its answer is
   all there. The answer stays put; what's over it comes down as the steps fade and close, then the line fades in. Scrolled up, or with
   something open or selected in it, it waits until you're back at the end. An old conversation opens folded, with no movement.
 - **Anything else new** (a message, a file): what's there makes way first, 100ms,

@@ -7,7 +7,7 @@ conversations and cards, and sends what the person writes and answers. Drawn in 
 | --- | --- |
 | `phone/app.js` | The app: first time, Home, a conversation, its cards (several over one box: `ui/pages/deck.js`, how they move: `ui/pages/cardmove.js`; the row at work: `ui/pages/rowmove.js`; a message sent while it writes: `ui/pages/sentmove.js`; a suggested command: `ui/pages/runcard.js`; messages between agents and what's attached: `ui/pages/family.js`; as on the Mac), the message box |
 | `phone/saying.js` | An answer as it's being written: its words, and the glide at the end |
-| `phone/fold.js` | A turn that's over in one line, opened and folded |
+| `phone/fold.js` | A turn's work in one line, opened and folded, and its newest words in their one place (`ui/pages/place.js`, the Mac's too) |
 | `phone/node.js`, `shim-*.js`, `globals.js` | What `src/link.js` needs of Node, for a browser |
 | `relay/phone/` | What the relay serves at `/phone/`: `index.html`, `app.css`, and what `scripts/build-phone.js` puts there: `app.js`, **built** from `phone/app.js`, and `family.css`, a copy of `ui/pages/family.css`. Never edit those two |
 | `src/phone.js` | The Mac's side: all a phone may ask, and what it's sent |
@@ -27,9 +27,10 @@ A password, key or code typed on a question isn't shown once it's answered: `saf
 After `look`, an event `home` or `talk` whenever that changed. Of a conversation, only from the first item
 that did (`keep`: how many it has already). `clock` is the Mac's, as a phone's may differ.
 
-A turn that's over is one item (`fold`: its line, "Worked 4 minutes, with Design") and its answer (`foldedOf` in `src/phone.js`; the words
-are `ui/pages/turns.js`, the Mac's too). What it stands for comes when it's opened (`fold`), or with it (`in`) for a turn the phone showed at
-work: it folds that itself, once the answer is all there. A phone whose page doesn't know this (`look` without `folds`) gets every item, as before.
+A turn is one item (`fold`: its line, "Working" with `on`, or "Worked 4 minutes, with Design") and its answer, or at work its newest words
+(`now`; `keeps`: the next ones don't take their place, `did`: something was done after them) (`foldedOf` in `src/phone.js`; the words are
+`ui/pages/turns.js`, the Mac's too). What it stands for comes when it's opened (`fold`), as steps: `{ x: what it said, in: what it did then }`,
+and again when `v` says there's more in it. A phone whose page doesn't know this (`look` without `folds: 2`) gets every item, as before.
 
 The history of Needs you (`src/needs-past.js`) comes when it's asked for: `past` `{ before, n }`, as `needs-past` does for the
 Mac's page. The list's own `past` is the last card that ended: another one, and there's more to ask for.
