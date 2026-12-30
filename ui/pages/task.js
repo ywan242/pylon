@@ -341,7 +341,9 @@ function jobHtml(s, key, j) {
 }
 // One opened or folded: what was clicked stays where it is; folded from further down, its top comes
 // back into view, so the page doesn't jump.
-function foldMsg(key) {
+function foldMsg(key, seen) {
+  const at0 = () => [...document.querySelectorAll('#convo .wlist [data-mkey]')].find((x) => x.dataset.mkey === key);
+  if (!seen && at0()) { inView.turn({ key: lineKeyOf(at0()), step: key, el: at0(), get: at0, on: !T.msgs.has(key), draw: () => foldMsg(key, true) }); return; }
   const sc = $('scroller'), at = () => [...document.querySelectorAll('[data-mkey]')].find((x) => x.dataset.mkey === key), top = sc.getBoundingClientRect().top;
   const y = Math.max(at() ? at().getBoundingClientRect().top : top, top + 8);
   if (T.msgs.has(key)) T.msgs.delete(key); else T.msgs.add(key);
@@ -1183,6 +1185,7 @@ function drawTask() {
   const cut = !T.still && T.from !== null && (T.atEnd || T.stick) && t.steps.length - T.from > (T.stick ? 300 : 500);
   if (cut) T.from = null;
   let h = '';
+  if (!T.still && !member) inView.before();
   const words = T.drawnOnce && !T.still && !cut && !member ? place.was() : null, steps = stepsHtml(t); // (where the newest words stood: place.js)
   if (!T.from) h = t.kind === 'agent' && !t.prompt
     ? (fresh ? firstHtml(t.first) : '')
@@ -1256,6 +1259,7 @@ function drawTask() {
   if (T.stick || (atEnd && !T.still)) T.room.none();
   if (sent) sentMoves.keep(sent, goesOn(t));
   if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; if (moves && !folds && (grew || scroller.clientHeight !== high)) { by = scroller.scrollTop - top; glide(by); } T.stick = false; T.atEnd = true; }
+  if (!T.still && !member && !folds) { if (T.atEnd) inView.after(); else inView.follow(); }
   if (sent) sentMoves.go(sent);
   runMoves.go(ran, by); foldMoves.go(sheets); place.go(swap);
   T.drawnOnce = true;
@@ -1275,8 +1279,14 @@ function topRow() {
   return () => { sc.scrollTop += row.getBoundingClientRect().top - at; };
 }
 // Steps opened or closed under a row: the row stays where it is on screen, also when it was held at
-// the top far down a long list; what opens comes in under it.
-function foldStep(b, sel, on) {
+// the top far down a long list; what opens comes in under it. A turn's line, or a step in its list: what opened comes into view (openview.js).
+const lineKeyOf = (el) => { const l = el.closest('.wlist'); return l ? Number(l.previousElementSibling.dataset.turn) : null; };
+function foldStep(b, sel, on, seen) {
+  if (!seen && b.closest('#convo') && b.matches('.sum, .wlist [data-exp], .wlist [data-step]')) {
+    const line = b.matches('.sum');
+    inView.turn({ key: line ? Number(b.dataset.turn) : lineKeyOf(b), step: line ? undefined : sel, el: b, get: () => document.querySelector(sel), on, draw: () => foldStep(b, sel, on, true) });
+    return;
+  }
   const sc = $('scroller'), y = b.getBoundingClientRect().top, had = new Set($('convo').children);
   T.still = true; renderTask(); T.still = false;
   const now = document.querySelector(sel);
@@ -1285,7 +1295,7 @@ function foldStep(b, sel, on) {
   T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; // (what opened may have put the end far below: new steps don't pull you there)
   // (All a turn's line opens stands in the conversation itself.)
   const next = now.nextElementSibling, l = !on ? [] : now.matches('.sum') ? [...$('convo').children].filter((x) => !had.has(x) && x !== now && x.matches('.wlist')) : next ? [next] : [];
-  if (!still()) for (const x of l) if (x.getBoundingClientRect().top < innerHeight) x.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE.out });
+  if (!still()) for (const x of l) if (x.getBoundingClientRect().top < innerHeight) x.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], seen ? { duration: 360, easing: EASE.spring } : { duration: 200, easing: EASE.out });
   if (!on) foldSoon();
 }
 // What the row at work opens is the last thing there, right above it: it shows whole, not behind the message box.

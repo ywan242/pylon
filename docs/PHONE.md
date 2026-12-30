@@ -7,7 +7,7 @@ conversations and cards, and sends what the person writes and answers. Drawn in 
 | --- | --- |
 | `phone/app.js` | The app: first time, Home, a conversation, its cards (several over one box: `ui/pages/deck.js`, how they move: `ui/pages/cardmove.js`; the row at work: `ui/pages/rowmove.js`; a message sent while it writes: `ui/pages/sentmove.js`; a suggested command: `ui/pages/runcard.js`; messages between agents and what's attached: `ui/pages/family.js`; as on the Mac), the message box |
 | `phone/saying.js` | An answer as it's being written: its words, and the glide at the end |
-| `phone/fold.js` | A turn's work in one line, opened and folded, and its newest words in their one place (`ui/pages/place.js`, the Mac's too) |
+| `phone/fold.js` | A turn's work in one line, opened and folded, and its newest words in their one place (`ui/pages/place.js`, the Mac's too); what's opened near the end comes into view (`ui/pages/openview.js`, the Mac's too) |
 | `phone/node.js`, `shim-*.js`, `globals.js` | What `src/link.js` needs of Node, for a browser |
 | `relay/phone/` | What the relay serves at `/phone/`: `index.html`, `app.css`, and what `scripts/build-phone.js` puts there: `app.js`, **built** from `phone/app.js`, and `family.css`, a copy of `ui/pages/family.css`. Never edit those two |
 | `src/phone.js` | The Mac's side: all a phone may ask, and what it's sent |

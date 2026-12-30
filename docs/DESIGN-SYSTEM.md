@@ -264,7 +264,9 @@ Under it only the newest words, whole, answer size, `--text-dim`; the next ones 
 A click on the line, also at work, opens one list: a step is what the agent said, 13/20 `--text-dim` (the phone 15/22), 6px between (8). A
 message from an agent is a step too: "Engine: " and its first line, without a commit's hash; a click shows all of it. A click on a step
 shows what it did then, indented 16px, `--text-faint`, no counts, what failed in `--bad`. Something done without a word is a step by its own
-name. New steps join an open list. Pointed at, the line says when that was and by which agent; on the phone it ends with that once opened ("· 2 h ago").
+name. New steps join an open list. Opened where the row and the box would cover it (`openview.js`), the conversation goes up with it until the
+list shows, once the turn is over also the answer's first line, 20px over the row, but never so far that the line leaves the top; the same
+for a step opened in it. At work the list's end stays in view as steps come. Closed, it goes back. Who scrolled meanwhile stays where they are. Pointed at, the line says when that was and by which agent; on the phone it ends with that once opened ("· 2 h ago").
 Never in it: what the user said, cards, files and pictures for them, words with a command to run, a change to Pylon, a sign-up, and why
 a turn failed. It's never a question: those are action cards.
 (`.sgroup`, `.sbox`: what runs now, opened over the box, and a subagent's steps.)

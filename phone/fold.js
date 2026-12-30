@@ -3,18 +3,32 @@
 // words (src/phone.js, foldedOf); here it opens, its steps join it while it works, and the next words take the place of those before.
 const { foldMover } = require('../ui/pages/foldmove.js');
 const { placer } = require('../ui/pages/place.js');
+const { openView } = require('../ui/pages/openview.js');
 const { isFull } = require('../ui/pages/turns.js');
 const { less, still } = require('../ui/pages/words.js');
 const AGAIN = 1000; // an open line gets what's new in it this often at most
 
-// o: { $, S (app.js), call, lost(e): says it couldn't be got, writing (saying.js), draw(fold): what changed is drawn again }
-function folder({ $, S, call, lost, writing, draw }) {
+// o: { $, S (app.js), glide(px), tight() (openview.js), call, lost(e): says it couldn't be got, writing (saying.js), draw(fold): what changed is drawn again }
+function folder({ $, S, glide, tight, call, lost, writing, draw }) {
   // got: what a line stands for, by its key; kept: those opened at work, which fold once they're over; busy: being got; now: the newest
   // words that show; list: what's drawn (list).
   const F = { got: new Map(), kept: new Set(), busy: new Set(), now: null, list: [], t: 0 };
   const here = () => S.page === 'talk' && !!S.talk, at = (k) => `#items > [data-k="${CSS.escape(k)}"]`;
   const mover = foldMover({ holder: () => $('.cv'), clip: () => $('.cvc'), view: () => $('.scroll'), still });
   const place = placer({ line: (k) => $(`#items [data-fold="${CSS.escape(k)}"]`), words: (k) => (writing.W.k === k ? (writing.W.el && writing.W.el.isConnected ? writing.W.el : null) : $(`${at(k)} > .say`)), clip: () => $('.cvc'), again: () => { if (here()) draw(); }, less, still });
+  // A line opened near the end: its list comes into view.
+  const view = openView({
+    view: () => $('.scroll'), holder: () => $('.cv'), atEnd: () => S.end, glide, tight, line: (k) => $(`#items [data-fold="${CSS.escape(k)}"]`), on: (k) => S.talk.turn === k && !!S.talk.on,
+    last: (k, end) => {
+      let i = F.list.findIndex((e) => e.x.k === k && e.open), l = null;
+      if (i < 0) return null;
+      const el = (n) => $('#items').children[n];
+      while (F.list[++i] && F.list[i].in) l = el(i).lastElementChild || l;
+      while (F.list[i] && !['say', 'you', 'fold'].includes(F.list[i].x.t)) i++;
+      const e = F.list[i], w = e ? e.x.t === 'say' && el(i).querySelector('.say') : $('#writing > .say');
+      return l && end(l, w && w.offsetHeight ? w : null);
+    },
+  });
   const isOpen = (k) => S.open.has(k) && F.got.has(k), lines = () => S.talk.items.filter((x) => x.t === 'fold'), is = (x) => `${x.text} ${x.at} ${x.v}`;
   const inside = (e) => [e, e.x, ...e.in]; // a step, and what has a key in it
 
@@ -105,13 +119,23 @@ function folder({ $, S, call, lost, writing, draw }) {
     if (go && x && (F.got.get(k) || {}).is !== is(x)) {
       try { if (!(await get(x)) || !line()) return; } catch (e) { if (S.talk && S.talk.id === id) lost(e); return; }
     }
-    const sc = $('.scroll'), y = line().getBoundingClientRect().top;
-    if (go) S.open.add(k); else S.open.delete(k);
-    if (go && x && x.on) F.kept.add(k); else F.kept.delete(k);
-    S.end = false; draw();
-    sc.scrollTop += line().getBoundingClientRect().top - y;
-    if (go && !still()) for (const [i, e] of F.list.entries()) if (e.in) for (const c of $('#items').children[i].children) if (!c.getAnimations().length) c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
+    view.turn({ key: k, el: line(), get: line, on: go, draw: () => {
+      const sc = $('.scroll'), y = line().getBoundingClientRect().top;
+      if (go) S.open.add(k); else S.open.delete(k);
+      if (go && x && x.on) F.kept.add(k); else F.kept.delete(k);
+      S.end = false; draw();
+      sc.scrollTop += line().getBoundingClientRect().top - y;
+    } });
+    if (go && !still()) for (const [i, e] of F.list.entries()) if (e.in) for (const c of $('#items').children[i].children) if (!c.getAnimations().length) c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 360, easing: 'cubic-bezier(0.25, 0.2, 0.15, 0.95)' });
     if (!go) shut(); else more(k);
+  }
+  // A step in a list opened or closed. b: what was tapped; get: the same one once draw drew it.
+  function step(b, get, on, fn) {
+    const g = b.closest('.list-in'), i = [...$('#items').children].indexOf(g);
+    let n = i;
+    while (n >= 0 && F.list[n] && F.list[n].in) n--;
+    if (i < 0 || n === i || !F.list[n]) { fn(); return; }
+    view.turn({ key: F.list[n].x.k, step: b.dataset.open, el: b, get, on, draw: fn });
   }
   // Something was closed: at the end again, it follows again, and what waited may fold.
   function shut() { const sc = $('.scroll'); if (sc.scrollHeight - sc.clientHeight - sc.scrollTop <= 8 && !S.room.on()) S.end = true; soon(); }
@@ -119,6 +143,6 @@ function folder({ $, S, call, lost, writing, draw }) {
   /* The words being written (saying.js): whether they stand there; or may now, and so do. */
   const stands = (k) => !S.talk.turn || !S.talk.on || place.k() === k || S.talk.items.some((x) => x.k === k && x.t === 'say' && !x.now); // (also those a turn before ended with)
   const begins = (k) => { if (place.may(k)) draw(); };
-  return { came, soon, moved, list, same, alike, gray, item, press, shut, stands, begins, named: place.named, whole: place.whole, was: place.was, room: place.room, go: place.go, has: (k) => F.got.has(k), clear: () => { clearTimeout(F.t); clearTimeout(F.more); F.got.clear(); F.kept.clear(); F.now = null; place.clear(); F.list = []; } };
+  return { step, before: view.before, follow: (fold) => { if (S.end || fold) view.after(); else view.follow(); }, came, soon, moved, list, same, alike, gray, item, press, shut, stands, begins, named: place.named, whole: place.whole, was: place.was, room: place.room, go: place.go, has: (k) => F.got.has(k), clear: () => { clearTimeout(F.t); clearTimeout(F.more); view.clear(); F.got.clear(); F.kept.clear(); F.now = null; place.clear(); F.list = []; } };
 }
 module.exports = { folder };

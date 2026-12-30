@@ -646,7 +646,7 @@ function boxHigh(px) {
   for (const x of [$('#rowat'), $('.dock > .mc')]) if (x) x.style.translate = n && `0 -${n}px`;
 }
 // The work of a turn in one line (phone/fold.js).
-const folds = folder({ $, S, call, writing, draw: (f) => drawTalk(-1, f), lost: (e) => drop(S.up ? e.message : `Not connected to ${mac()}. Try again when it’s back.`) });
+const folds = folder({ $, S, glide: (n) => writing.glide(n), tight: () => sentMoves.room(0), call, writing, draw: (f) => drawTalk(-1, f), lost: (e) => drop(S.up ? e.message : `Not connected to ${mac()}. Try again when it’s back.`) });
 function buildTalk() {
   page('talk', `${bar(S.talk.name)}<div class="scroll"><div class="cvc"><div class="cv"><button class="bt q earlier" data-do="earlier" hidden>Show earlier</button><div class="list-in" id="items"></div><div class="list-in" id="writing"></div><div class="list-in" id="tail"></div></div></div><div id="room"></div></div><div class="dock"><div id="rowat"></div><button class="talk mc" data-do="voice" aria-label="Talk to ${esc(S.talk.name)}">${I.mic(20)}Talk</button><div id="vb"></div><div id="card"></div><div id="dmove" aria-hidden="true"></div><div class="box"><div class="pics" hidden></div><div class="ln"><button class="ib" data-do="attach" aria-label="Add a photo or file">${I.plus}</button><textarea id="text" rows="1" enterkeyhint="enter"></textarea><button class="snd o" data-do="send" aria-label="Send"><span>${I.send}</span></button></div></div><input type="file" id="file" multiple hidden></div>`);
   app.dataset.id = S.talk.id;
@@ -696,6 +696,7 @@ function buildTalk() {
 }
 // from: how many of the first rows stand as they are (-1: see which); fold: a turn folds into its line with it (that does the moving).
 function drawTalk(from, fold) {
+  folds.before();
   const swap = from && !fold ? folds.was() : null, t = S.talk, box = $('#items'), sc = $('.scroll'), kids = box.children, had = S.rows || [], l = S.rows = folds.list();
   if (from < 0) from = had.length === kids.length ? folds.same(had, l) : 0;
   const top = sc.scrollTop, edge = sc.getBoundingClientRect().top, y = (g) => (g && g.firstElementChild ? g.firstElementChild.getBoundingClientRect() : null);
@@ -721,6 +722,7 @@ function drawTalk(from, fold) {
   if (sent) sentMoves.keep(sent, writing.goesOn());
   if (S.end) { sc.scrollTop = sc.scrollHeight; if (from && !fold) { by = sc.scrollTop - top; writing.glide(by); } }
   else if (seen) { const r = y([...kids].find((g) => g.dataset.k === seen.k)); if (r && Math.abs(r.top - seen.y) > 0.5) sc.scrollTop += r.top - seen.y; }
+  folds.follow(fold);
   if (sent) sentMoves.go(sent);
   if (runs) runMoves.go(runs, by);
   folds.go(swap);
@@ -1682,9 +1684,13 @@ app.addEventListener('click', (e) => {
   }
   if ((b = q('[data-fold]'))) { folds.press(b.dataset.fold); return; }
   if ((b = q('[data-open]'))) {
-    const k = b.dataset.open; if (S.open.has(k)) S.open.delete(k); else S.open.add(k); S.end = false; const g = b.closest('.list-in'), to = group(folds.item(g.dataset.k)); g.replaceWith(to); fillPics(); fillSounds();
-    // Folded from further down: its top comes back into view.
-    const sc = $('.scroll'), up = to.getBoundingClientRect().top - sc.getBoundingClientRect().top; if (up < 0 && !S.open.has(k)) sc.scrollTop += up - 8;
+    const k = b.dataset.open, on = !S.open.has(k), g = b.closest('.list-in'), key = g.dataset.k, at = () => $(`#items > [data-k="${CSS.escape(key)}"] [data-open="${CSS.escape(k)}"]`);
+    folds.step(b, at, on, () => {
+      if (on) S.open.add(k); else S.open.delete(k);
+      S.end = false; const to = group(folds.item(key)); g.replaceWith(to); fillPics(); fillSounds();
+      // Folded from further down: its top comes back into view.
+      const sc = $('.scroll'), up = to.getBoundingClientRect().top - sc.getBoundingClientRect().top; if (up < 0 && !on) sc.scrollTop += up - 8;
+    });
     if (!S.open.has(k)) folds.shut();
     return;
   }
