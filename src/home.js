@@ -173,7 +173,7 @@ class Home extends EventEmitter {
   sit(seat, a) {
     if (this.quitting) throw new Error('Pylon is closing there.');
     const again = seat.on && a.boot === this.boot;
-    Object.assign(seat, { on: true, size: sizeOf(a), focused: !!a.focused, last: '', used: Date.now() });
+    Object.assign(seat, { on: true, size: sizeOf(a), focused: !!a.focused, last: '', badge: -1, used: Date.now() });
     if (!again) seat.hold = [];
     this.o.sit(seat, again);
     clearInterval(seat.timer);

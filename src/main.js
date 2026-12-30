@@ -97,6 +97,7 @@ const PH = require('./phone');
 const NOTICE = require('./notice');
 const { runFor, runBegun } = require('../ui/pages/steps.js'); // (a suggested command's runs)
 const NEEDS = require('./needs');
+const DOCK = require('./dock');
 const HK = require('./hooks');
 const M = require('./meter');
 let stillKid = null; // sees to it that Pylon doesn't stand still (still.js)
@@ -2173,7 +2174,14 @@ function thereView(t) {
 const forThem = (t) => { const g = waitsFor(t); return g ? { status: 'running', waiting: '', nostop: true, waitsFor: SHARE.short(projectOf(t), g) } : {}; };
 function pushState() {
   if (stateTimer) return;
-  stateTimer = setTimeout(() => { stateTimer = null; if (!SCR.here.tabs) return; M.time('pushState', () => { SCR.each(() => { const st = M.time('pylState', pylState); M.time('pushState send', () => { send('pyl', st); pagesHere('pyl', st); }); layout(); }); voiceScreen(); }); }, 30);
+  stateTimer = setTimeout(() => { stateTimer = null; if (!SCR.here.tabs) return; dockDot(); M.time('pushState', () => { SCR.each(() => { const st = M.time('pylState', pylState); M.time('pushState send', () => { send('pyl', st); pagesHere('pyl', st); }); layout(); }); voiceScreen(); }); }, 30);
+}
+
+// The Dock's red dot: while the list Needs you has anything (dock.js), also on a Mac that shows this Pylon.
+function dockDot() {
+  const n = needsList().length;
+  DOCK.dot('here', n > 0);
+  if (devices) for (const s of devices.home.on()) if (s.badge !== n) { s.badge = n; s.out('badge', { n }); }
 }
 
 /* ---------- Layout ---------- */
@@ -3060,12 +3068,10 @@ setInterval(() => { if (pings.size && devices) pingNow(); }, 5000).unref();
 function watchTasks() {
   const list = conns.tasks || [];
   const first = !taskWas.size;
-  let needs = 0;
   for (const t of list) {
     const was = taskWas.get(t.id);
     const is = t.there ? thereRaw(t) : t.status;
     taskWas.set(t.id, is);
-    if (!t.archived && (t.there ? thereAsk(t) : (t.status === 'needs' && !waitsFor(t)) || openNow(t))) needs++;
     if (first || was === is || was === undefined || t.archived) continue;
     if (t.there ? is !== 'needs' && !t.there.mine : is === 'needs' ? waitsFor(t) : guestOn(t, t.turnOf)) continue; // (whose turn it is hears that)
     const name = taskName(t);
@@ -3081,8 +3087,6 @@ function watchTasks() {
       notifyAway(is === 'done' ? `${name} is done` : `${name} failed`, String(t.answer || t.error || '').replace(/\s+/g, ' ').slice(0, 200), t.id);
     }
   }
-  if (app.dock && !TEST_COPY) app.dock.setBadge(needs ? String(needs) : '');
-  if (devices) for (const s of devices.home.on()) s.out('badge', { n: needs });
 }
 // Opening a finished task's page (or coming back to Pylon on it) clears its blue dot.
 function seenTask() {
@@ -4983,7 +4987,7 @@ const runText = (p, raw) => { const t = SAID.plain(raw === undefined ? p.out : r
 const runNow = (id) => { const tm = terms.get(localTermId(id)); return tm && tm.proc && tm.pending ? tm : null; };
 // Something new to show of it: at most once a second, to the phones; to all when it began or stopped waiting.
 function runTold(tm, all) {
-  if (all) { sendPages('tasks', null); return; }
+  if (all) { sendPages('tasks', null); needsMoved(); return; }
   if (tm.told || !devices) return;
   tm.told = setTimeout(() => { tm.told = null; devices.phones.tell(); }, 1000);
 }
@@ -13764,10 +13768,4 @@ function keepSignIns(ses) {
     ses.cookies.set(o).catch(() => {});
   });
 }
-// Run from its source, macOS shows Electron's icon in the Dock: Pylon's own instead (assets/icon.png is
-// icon.svg, drawn). A test copy says so, as it's not the Pylon in use.
-function dockIcon() {
-  if (!app.dock || !/\/Electron\.app\//.test(process.execPath)) return;
-  try { app.dock.setIcon(path.join(__dirname, '..', 'assets', 'icon.png')); if (TEST_COPY) app.dock.setBadge('Test'); } catch (e) { console.error('The Dock icon:', e.message); }
-}
-app.whenReady().then(dockIcon).then(plainUserAgent).then(start).catch((e) => { console.error(e); app.quit(); });
+app.whenReady().then(() => DOCK.start(TEST_COPY)).then(plainUserAgent).then(start).catch((e) => { console.error(e); app.quit(); });

@@ -11,6 +11,7 @@ const crypto = require('crypto');
 const { Link, pack, unpack, deviceName } = require('./link');
 const { real, sendFile } = require('./home');
 const { keepTyped, typedIn } = require('./typed');
+const DOCK = require('./dock');
 
 const EARLY_MS = 5000; // said to a page not made here yet: kept this long
 const KEEP_VIEWS = 10; // pages not on screen that stay as they are, for coming back to
@@ -96,6 +97,7 @@ class There extends EventEmitter {
   say(state) {
     clearTimeout(this.lostT); clearTimeout(this.helloT); this.small = false;
     this.state = state;
+    if (state === 'far' || state === 'taken') DOCK.dot('there', false); // (what waits there isn't heard of any more; it's said again once it's back)
     if (state === 'opening' || state === 'lost') this.lostT = setTimeout(() => this.say('far'), LOST_MS);
     const show = state !== 'on';
     if (show) {
@@ -230,7 +232,7 @@ class There extends EventEmitter {
     else if (name === 'copy') { if (d.t) real.write.call(require('electron').clipboard, d.t); else real.clear.call(require('electron').clipboard); }
     else if (name === 'browse') { if (/^(https?|mailto):/i.test(d.u)) real.external.call(shell, d.u); }
     else if (name === 'theme') nativeTheme.themeSource = d.t;
-    else if (name === 'badge') { if (app.dock) app.dock.setBadge(d.n ? String(d.n) : ''); }
+    else if (name === 'badge') { DOCK.dot('there', d.n > 0); }
   }
   // Another conversation, not drawn yet: the one on screen stays over it until it has (task-drawn), or for HOLD_MS.
   hold(s) {
@@ -436,6 +438,7 @@ class There extends EventEmitter {
     if (this.ended) return;
     if (this.link.isOpen && this.state === 'on') { const drafts = await this.settle(); await Promise.race([this.link.call('leave', { drafts }).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]); }
     this.ended = true;
+    DOCK.dot('there', false);
     clearTimeout(this.lostT);
     this.link.end();
     if (!this.win.isDestroyed()) this.win.destroy();
