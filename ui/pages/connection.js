@@ -327,7 +327,6 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && (V.replacing || V.pwForm || V.addr)) { V.replacing = false; V.pwForm = false; V.addr = false; render(); }
 });
 // The memo, the tasks and the state change as agents work; not while you type.
-let again = null;
 const filling = () => V.replacing || V.pwForm || V.addr || !!FIELDS[(document.activeElement || {}).id];
 // Meanwhile only the box at the top is kept up to date: it says when the setup needs them.
 async function loadBox() {
@@ -339,7 +338,7 @@ async function loadBox() {
   t.innerHTML = setupBox(V.d.conn);
   if (t.firstElementChild) was.replaceWith(t.firstElementChild);
 }
-const soon = () => { clearTimeout(again); again = setTimeout(() => (filling() ? loadBox() : load()), 150); };
+const soon = settle(() => (filling() ? loadBox() : load()), 150);
 // They're at something here: Pylon asks before it brings the conversation forward (comeForward, main.js).
 function atIt() {
   const a = document.activeElement;
@@ -347,8 +346,8 @@ function atIt() {
 }
 api.on('memo', (id) => { if (id === ID) soon(); });
 api.on('hooks', () => soon()); // a watch looked, or a hook on it changed
-api.on('tasks', soon);
+api.on('tasks', () => soon());
 api.on('pyl', (st) => { const c = st.conns.find((x) => x.id === ID); if (V.d && c && (c.state !== V.d.conn.state || c.stateNote !== V.d.conn.stateNote || c.name !== V.d.conn.name || JSON.stringify(c.setup) !== JSON.stringify(V.d.setup))) soon(); });
-setInterval(() => { if (V.d && V.d.setup && V.d.setup.state === 'running' && !filling()) render(); }, 20000); // “4 min so far”
-api.on('gate', soon);
+every(20000, () => { if (V.d && V.d.setup && V.d.setup.state === 'running' && !filling()) render(); }); // “4 min so far”
+api.on('gate', () => soon());
 load();

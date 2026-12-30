@@ -1,6 +1,7 @@
 'use strict';
 const { BaseWindow, WebContentsView, Menu, clipboard, dialog } = require('electron');
 const SHUT = require('./shut');
+const TELL = require('./page-tell');
 const path = require('path');
 const USE = require('./usage');
 
@@ -101,6 +102,8 @@ class Tab {
     this.view.setBackgroundColor(mgr.background());
     // Pages sit in a card with rounded corners (see the window's layer).
     if (mgr.radius && typeof this.view.setBorderRadius === 'function') this.view.setBorderRadius(mgr.radius);
+    const show = this.view.setVisible.bind(this.view);
+    this.view.setVisible = (on) => { show(on); TELL.look(this); };
     this.wc = this.view.webContents;
     this.wcId = this.wc.id; // (known once it's closed, too)
     // A link to a new tab: Chromium itself starts its first load, and hands it the keyboard whatever KEYS_STAY says. That
@@ -410,8 +413,9 @@ class Tab {
       changed();
     });
     wc.on('did-start-loading', changed);
+    wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) TELL.loading(this); });
     // A page with no title of its own doesn't keep the one before's.
-    wc.on('dom-ready', () => { this.domReady = Date.now(); if (!this.titled && !this.error && this.title) { this.title = ''; changed(); } });
+    wc.on('dom-ready', () => { this.domReady = Date.now(); TELL.look(this); if (!this.titled && !this.error && this.title) { this.title = ''; changed(); } });
     wc.removeAllListeners('-run-dialog');
     wc.on('-run-dialog', (info, callback) => this.onDialog(info, callback));
     wc.removeAllListeners('-cancel-dialogs'); // the page that asked has gone

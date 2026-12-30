@@ -364,5 +364,5 @@ api.on('tasks', () => { if (S.d && S.d.tiles.some((t) => t.state === 'making' ||
 // Charts redraw when their box changes size (the window, a tile's width).
 let rz = null, lastW = 0;
 new ResizeObserver(() => { const w = $('grid').clientWidth; if (w === lastW) return; lastW = w; clearTimeout(rz); rz = setTimeout(() => drawCharts(S.d.tiles), 60); }).observe($('grid'));
-setInterval(() => { if (S.d && !document.hidden) { fresh(); for (const t of S.d.tiles) { const el = document.querySelector(`[data-tile="${CSS.escape(t.id)}"] .src`); if (el) el.outerHTML = srcLine(t); } } }, 30000);
+every(30000, () => { if (S.d) { fresh(); for (const t of S.d.tiles) { const el = document.querySelector(`[data-tile="${CSS.escape(t.id)}"] .src`); if (el) el.outerHTML = srcLine(t); } } });
 load();

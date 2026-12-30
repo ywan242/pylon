@@ -17,7 +17,7 @@ const I = {
 const isToday = (t) => new Date(t).toDateString() === new Date().toDateString();
 const dayOf = (t) => (!t ? '' : isToday(t) ? 'Today' : new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric', ...(new Date(t).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }));
 const timeOf = (t) => (isToday(t) ? 'today ' + new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : dayOf(t));
-const plainErr = (e) => String((e && e.message) || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
+const plainErr = (e) => String((e && e.message) || e);
 
 const row = (attrs, icon, name, right, more) => `<button class="pjrow" ${attrs}>${icon}<span class="nm">${esc(name)}</span><span class="wh">${esc(right || '')}</span>${more || ''}</button>`;
 const ico = (d) => `<span class="lico">${svg(d)}</span>`;
@@ -231,10 +231,8 @@ document.addEventListener('drop', async (e) => {
   try { added(paths.length ? await call('project-add', { id: ID, rel: P.rel, paths }) : 0); load(); } catch (err) { toast(plainErr(err)); }
 });
 
-let soon = null;
-const later = () => { clearTimeout(soon); soon = setTimeout(load, 150); };
+const later = settle(load, 150, true); // (its files may have changed in the Finder)
 api.on('project', (id) => { if (!id || id === ID) later(); });
-api.on('tasks', later);
-window.addEventListener('focus', later); // renamed or changed in the Finder meanwhile
-document.addEventListener('visibilitychange', () => { if (!document.hidden) later(); });
+api.on('tasks', () => later());
+window.addEventListener('focus', () => later()); // renamed or changed in the Finder meanwhile
 load();

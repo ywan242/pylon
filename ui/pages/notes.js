@@ -61,7 +61,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => { const r = e.target.closest && e.target.closest('[data-rel]'); if (r && e.key === 'Enter') call('note-open', r.dataset.rel); });
 let soon = null;
 api.on('notes', () => { clearTimeout(soon); soon = setTimeout(load, 150); });
-setInterval(() => { if (document.visibilityState === 'visible') render(); }, 60000); // "5 min ago" stays true
+every(60000, render); // "5 min ago" stays true
 // Comment: to Assistant (or the workspace's first agent), on a note's row or the list.
 const C = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'notes:' }) : null;
 load();

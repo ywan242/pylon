@@ -3,6 +3,7 @@
 const C = { view: 'week', at: new Date(), data: null, sel: '', mFrom: null, mWeeks: 0, mJump: null };
 const MORE = 8; // weeks added above or below as Month scrolls
 const HPX = 52; // one hour in the week view
+const nowTop = (d) => (d.getHours() * 60 + d.getMinutes()) * HPX / 60;
 const pad = (n) => String(n).padStart(2, '0');
 const dk = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const st = (d) => `${dk(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -155,7 +156,7 @@ function week() {
       h += `<button class="ev ${ht < 34 ? 'short' : ''} ${x.n > 2 ? 'thin' : ''} ${it.kind === 'agent' && !it.on ? 'paused' : ''} ${C.sel === it.key ? 'sel' : ''}" data-item="${esc(it.key)}" data-part="${esc(it.key)}" style="top:${top + 1}px;height:${ht}px;left:calc(${w * x.lane}% + 2px);width:calc(${w}% - 6px);--cc:${esc(c.color)}"${it.agentName ? ` title="${esc(it.agentName)}"` : ''}>
         <div class="t"><span>${esc(it.title)}</span></div><div class="s">${sub}</div></button>`;
     }
-    if (sameDay(d, today)) h += `<div class="now" style="top:${(today.getHours() * 60 + today.getMinutes()) * HPX / 60}px"></div>`;
+    if (sameDay(d, today)) h += `<div class="now" style="top:${nowTop(today)}px"></div>`;
     h += '</div>';
   }
   h += '</div></div>';
@@ -259,6 +260,7 @@ async function monthScroll() {
 
 function render() {
   if (!C.data) return;
+  C.drawn = new Date();
   header();
   calsRow();
   const keep = C.view === 'week' && $('wscroll') ? $('wscroll').scrollTop : null;
@@ -385,7 +387,12 @@ function gone() {
   if (el) el.scrollIntoView({ block: 'center' });
 }
 api.on('calendar', (d) => { if (d && d.go) goTo(d.go); else again(); });
-setInterval(() => { if (C.view === 'week' && $('pop').hidden) render(); }, 60000); // the now line
+// The now line goes down by itself; on a new day the week is drawn again.
+every(60000, () => {
+  if (!C.drawn || C.view !== 'week' || !$('pop').hidden) return;
+  const now = new Date(), l = document.querySelector('.wgrid .now');
+  if (!sameDay(now, C.drawn)) render(); else if (l) l.style.top = `${nowTop(now)}px`;
+});
 // Beside a task (its panel): its week as a list.
 if (params.get('for')) { document.body.classList.add('side'); }
 else try { const v = localStorage.getItem('calView'); if (['week', 'month'].includes(v)) C.view = v; } catch (e) { /* first time */ }

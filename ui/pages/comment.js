@@ -216,7 +216,7 @@ function pylonComments(o) {
       if (r) d.n = r.n;
     }).catch((e) => { fail(e); }));
   }
-  function fail(e) { S.err = String((e && e.message) || e).replace(/^Error invoking remote method '\w+': (Error: )?/, ''); boxes(); }
+  function fail(e) { S.err = String((e && e.message) || e); boxes(); }
   function boxes() {
     const at = $('boxes'), d = S.cur;
     if (!d) { at.innerHTML = ''; return; }

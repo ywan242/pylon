@@ -1,15 +1,13 @@
 'use strict';
 // Everything a workspace holds that the user would call a file, in one list: documents in Files,
-// notes, sheets, designs, and files an agent showed under an answer (pyl show). The side panel lists
-// an agent's under it, the Files page all of them. Who made each comes from made.js and stays with
-// it, whoever edits it later. Pins are the user's alone, kept in Pylon's data folder: an agent can
+// notes, sheets, designs, and files an agent showed under an answer (pyl show). The Files page lists
+// them. Who made each comes from made.js and stays with it, whoever edits it later. Pins are the user's alone, kept in Pylon's data folder: an agent can
 // suggest one (pyl files suggest), never set it. A pinned thing comes first wherever it's listed.
 const fs = require('fs');
 const path = require('path');
 const KEEP = require('./keep');
 const KN = require('./kinds');
 
-const PINS = 5, NEWEST = 5; // under an agent in the side panel
 const YOU = 'You', LISTED = ['video', 'dashboard'];
 const TABLE = /\.(xlsx?|xlsm|csv|tsv|numbers|ods)$/i, PICTURE = /\.(png|jpe?g|gif|webp|heic|heif|tiff?|bmp|avif|svg)$/i;
 const keyOf = (kind, ws, item) => `${kind}|${ws}|${item}`;
@@ -104,24 +102,6 @@ class Shelf {
     const at = new Map();
     for (const l of Object.values(this.pins)) l.forEach((k, i) => at.set(k, i));
     return list.sort((a, b) => (at.has(b.key) - at.has(a.key)) || (at.has(a.key) ? at.get(a.key) - at.get(b.key) : b.at - a.at));
-  }
-  // For the side panel: how many each workspace has, and under each agent its pinned and newest.
-  side() {
-    const ws = {}, by = new Map();
-    for (const x of this.raw()) {
-      ws[x.ws] = (ws[x.ws] || 0) + 1;
-      const m = this.owner(x);
-      if (!m.agent) continue;
-      if (!by.has(m.maker)) by.set(m.maker, []);
-      by.get(m.maker).push(x);
-    }
-    const agents = {};
-    for (const [id, all] of by) {
-      const l = this.order(all), pins = l.filter((x) => this.pinned(x.key)).slice(0, PINS);
-      const list = pins.concat(l.filter((x) => !this.pinned(x.key)).slice(0, NEWEST));
-      agents[id] = { n: all.length, list: list.map((x) => ({ key: x.key, ws: x.ws, kind: x.kind, title: x.title, name: x.name, look: x.look, pin: this.pinned(x.key) })) };
-    }
-    return { ws, agents };
   }
   // For the Files page: a workspace's, or one agent's in every workspace.
   list(ws, of) {

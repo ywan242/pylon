@@ -312,7 +312,7 @@ api.on('videos', (ev) => {
 });
 let wide = 0;
 new ResizeObserver(() => { size(); if (stripWidth() !== wide) drawStrip(); }).observe($('stage'));
-setInterval(() => { if (S.v && !document.hidden) bar(); }, 30000); // "2 min ago"
+every(30000, () => { if (S.v) bar(); }); // "2 min ago"
 addEventListener('pagehide', () => { if (player) player.close(); });
 window.videoPage = { S, view, rows, get player() { return player; } }; // (for the test)
 load();

@@ -21,7 +21,7 @@ const CALLS = new Set(); // on their way to Pylon
 async function call(cmd, arg) {
   const p = api.invoke(cmd, arg);
   CALLS.add(p);
-  try { return await p; } catch (e) { toast(String(e.message || e).replace(/^Error invoking remote method 'page': (Error: )?/, '')); throw e; } finally { CALLS.delete(p); }
+  try { return await p; } catch (e) { toast(String(e.message || e)); throw e; } finally { CALLS.delete(p); }
 }
 
 /* ---------- Bits ---------- */
@@ -399,7 +399,7 @@ function renderDevices() {
   $('devices').innerHTML = h;
 }
 const loadDevices = async () => { const first = !S.devices; S.devices = await call('devices-state'); renderDevices(); if (first && location.hash === '#devices') $('devices').scrollIntoView(); };
-api.on('devices', () => { loadDevices().catch(() => {}); });
+api.on('devices', () => { if (!WELCOME) loadDevices().catch(() => {}); });
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act^="dev-"]');
   if (!b) return;
@@ -583,7 +583,7 @@ async function loadSetup(fresh) { S.setup = await call('setup-list', fresh ? 1 :
 async function loadVault() { S.vault = await call('vault-list'); renderVault(); }
 async function loadMemos() { S.memos = await call('memos'); renderMemos(); }
 async function loadCli() { S.cli = await call('cli-info'); renderCli(); }
-loadDevices().catch(() => {});
+if (!WELCOME) loadDevices().catch(() => {});
 async function loadPrivacy() { S.privacy = await call('privacy-info'); renderPrivacy(); }
 
 /* ---------- Doing things ---------- */
@@ -614,8 +614,7 @@ document.addEventListener('click', async (e) => {
   const set = e.target.closest('[data-set]');
   if (set) {
     const key = set.dataset.set, value = JSON.parse(set.dataset.value);
-    try { S.s = await call('settings-set', { key, value }); } catch (err) { return; }
-    renderAll();
+    try { took(await call('settings-set', { key, value })); } catch (err) { return; }
     return;
   }
   const b = e.target.closest('[data-act]');
@@ -708,7 +707,7 @@ async function connect(id, job) {
     const r = await call('ai-connect', id), now = S.login[id] || {};
     if (!r.ok) S.login[id] = { state: 'failed', message: r.message || (S.status[id].found ? 'Try again.' : 'It didn’t install.') };
     else if (now.state === 'starting') S.login[id] = r.signedIn ? null : { state: 'waiting' };
-  } catch (err) { S.login[id] = { state: 'failed', message: String(err.message || err).replace(/^Error invoking remote method 'page': (Error: )?/, '') }; }
+  } catch (err) { S.login[id] = { state: 'failed', message: String(err.message || err) }; }
   await loadStatus();
 }
 
@@ -792,22 +791,35 @@ function prefs(p) {
   document.body.classList.toggle('small', p.uiText === 'small');
   document.body.classList.toggle('large', p.uiText === 'large');
 }
-api.on('settings', (v) => { S.s = v; api.invoke('prefs').then(prefs); renderAll(); });
+// Settings as they are now, drawn once: a switch here comes twice, as its answer and as the word to every page.
+let had = '';
+function took(v) {
+  const now = JSON.stringify(v);
+  S.s = v;
+  if (now !== had) { had = now; renderAll(); }
+}
+api.on('settings', (v) => { took(v); api.invoke('prefs').then(prefs); });
 api.on('email', () => loadEmail());
 api.on('usage', () => loadUsage().catch(() => {}));
-// A newer Pylon ready (or gone): About, and the row on top.
-api.on('pyl', (st) => { if (st && S.about && (st.update || '') !== ((S.about.update || {}).ready || '')) call('about').then((a) => { S.about = a; renderAbout(); }).catch(() => {}); });
 api.on('status', (st) => { if (st) { S.status = st; renderAgents(); renderCli(); if (S.setup) renderSetup(); } });
-api.on('vault', () => loadVault());
+api.on('vault', () => { if (!WELCOME) loadVault(); });
 api.on('setup', (l) => { S.setup = l; renderSetup(); renderAgents(); });
-api.on('ws', () => loadWs());
-api.on('memo', () => loadMemos());
-api.on('pyl', (st) => { if (S.ws && st && st.ws && st.ws.cur !== S.ws.cur) loadWs(); });
-api.on('pyl', () => { clearTimeout(memosTimer); memosTimer = setTimeout(loadMemos, 300); });
-// pyl put on the PATH (or taken off) elsewhere, like Set up's Connect: the
-// Command line section and its dot follow.
-api.on('pyl', (st) => { if (st && typeof st.pylOnPath === 'boolean' && S.cli && !!S.cli.onPath !== st.pylOnPath) loadCli(); });
-let memosTimer = null;
+api.on('ws', () => { if (!WELCOME) loadWs(); });
+api.on('memo', () => { if (!WELCOME) loadMemos(); });
+// Pylon's state, told at every change anywhere: only what a section here shows is asked for again. (The first page has
+// none of these.)
+let connsWere = '';
+api.on('pyl', (st) => {
+  if (!st || WELCOME) return;
+  // A newer Pylon ready (or gone): About, and the row on top.
+  if (S.about && (st.update || '') !== ((S.about.update || {}).ready || '')) call('about').then((a) => { S.about = a; renderAbout(); }).catch(() => {});
+  if (S.ws && st.ws && st.ws.cur !== S.ws.cur) loadWs();
+  // pyl put on the PATH (or taken off) elsewhere, like Set up's Connect: the Command line section and its dot follow.
+  if (typeof st.pylOnPath === 'boolean' && S.cli && !!S.cli.onPath !== st.pylOnPath) loadCli();
+  // A connection added, removed, named or drawn differently: the memos' rows. What's in a memo is told by itself (memo).
+  const conns = JSON.stringify((st.conns || []).map((c) => [c.id, c.name, c.icon, c.color, c.letter]));
+  if (conns !== connsWere) { connsWere = conns; loadMemos(); }
+});
 api.on('focus', (f) => { if (f && f.section) goTo(f.section); });
 api.on('login', (m) => {
   if (m.state === 'waiting') S.login[m.id] = { state: 'waiting', url: m.url, note: m.note || '' };
@@ -821,14 +833,14 @@ api.on('login', (m) => {
 $('devFold').addEventListener('toggle', () => { $('devNote').hidden = $('devFold').open; });
 (async () => {
   const g = await call('settings-get');
-  S.s = g.settings; S.kinds = g.kinds;
+  S.kinds = g.kinds;
   prefs(await call('prefs'));
-  renderAll(); loadEmail(); loadUsage().catch(() => {});
+  took(g.settings); loadEmail(); loadUsage().catch(() => {});
   if (!WELCOME) loadLogin().catch(() => {});
   // Its window at once, not after the AIs are looked at (seconds); not again on a reload.
   if (location.hash === '#usage') { history.replaceState(null, '', '#privacy'); usageSee().catch(() => {}); }
-  S.about = await call('about'); renderAbout();
-  loadWs(); loadVault(); loadMemos(); loadCli(); loadPrivacy(); loadSetup(true);
+  if (!WELCOME) { S.about = await call('about'); renderAbout(); loadWs(); loadVault(); loadMemos(); loadCli(); loadPrivacy(); }
+  loadSetup(true);
   await loadStatus();
   if (location.hash) goTo(location.hash.slice(1));
 })();
