@@ -162,10 +162,13 @@ function nameOf(T) {
 const labelOf = (k) => (/-\d+$/.test(k.id) ? `${k.by}×` : k.id[0].toUpperCase() + k.id.slice(1).replace(/[-_]+/g, ' '));
 const spans = (l, D) => l.map((x) => `<span${x.id ? ` data-k="${esc(x.id)}"` : ''}${x.of ? ` data-t="${esc(x.of)}"` : ''} style="left:${(x.at / D * 100).toFixed(3)}%;width:calc(${((x.end - x.at) / D * 100).toFixed(3)}% - 2px)">${x.text === undefined ? '' : esc(x.text)}</span>`).join('');
 let drawing = 0;
+const stripWidth = () => $('strip').clientWidth || document.body.clientWidth; // (empty, it's hidden and has no width)
 async function drawStrip() {
   const P = S.P, my = ++drawing, el = $('strip'), live = () => my === drawing;
-  if (!P || !el.clientWidth) return; // (not on screen yet: it's drawn once it has its size)
-  const D = P.length, room = Math.max(100, el.clientWidth - KEYS), most = Math.max(2, Math.min(7, Math.floor(room / 80)));
+  const wd = stripWidth();
+  if (!P || !wd) return;
+  wide = wd;
+  const D = P.length, room = Math.max(100, wd - KEYS), most = Math.max(2, Math.min(7, Math.floor(room / 80)));
   const step = [1, 2, 3, 5, 10, 15, 20, 30, 60, 120, 180, 300, 600, 900, 1800, 3600].find((s) => D / s <= most) || 7200;
   let marks = '';
   for (let t = 0; t < D - step * 0.15; t += step) marks += `<em style="left:${(t / D * 100).toFixed(3)}%">${VideoPlan.clock(t, true)}</em>`;
@@ -362,7 +365,7 @@ api.on('videos', (ev) => {
   clearTimeout(soon); soon = setTimeout(() => load(), 150);
 });
 let sized = 0, wide = 0;
-new ResizeObserver(() => { size(); if ($('strip').clientWidth === wide) return; wide = $('strip').clientWidth; clearTimeout(sized); sized = setTimeout(drawStrip, 200); }).observe($('stage'));
+new ResizeObserver(() => { size(); if (stripWidth() === wide) return; clearTimeout(sized); sized = setTimeout(drawStrip, 200); }).observe($('stage'));
 setInterval(() => { if (S.v && !document.hidden) bar(); }, 30000); // "2 min ago"
 addEventListener('pagehide', () => { if (player) player.close(); });
 window.videoPage = { S, get player() { return player; } }; // (for the test)

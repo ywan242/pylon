@@ -65,6 +65,6 @@
 .vhd::before { content: ''; position: absolute; left: -3.25px; top: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--text); }
 
 /* Beside a conversation: the picture and the strip; the earlier versions still open. */
-body.framed .said:not(.vers) { display: none; }
+body.framed .said:not(.vers), body.framed.videopage .pgbar { display: none; } /* (its name, Comment and … are in the panel's bar) */
 @media (max-width: 860px) { .said:not(.vers) { display: none; } }
 @media (max-width: 620px) { .said.vers { width: 220px; } }

@@ -21,7 +21,7 @@ the user sees each right version at once, and while it's wrong, the last right o
              [--every 5] [--from 60] [--to 90]  of each clip. Look before you say it's ready
              [--file media/<name>]              the same of one of its recordings, to find the good parts
   pyl video words <video> [<file> …]            writes down what's said, each word with its time, to words/<file>.json, and
-             [--language en] [--again]          prints it as lines with times: cut by these. About 1 min for 10 min of talk
+             [--language en] [--again]          prints it as lines with times: cut by these. About half a minute for 10 min of talk; stopped, it goes on from there
   pyl video export <video> [--out <file.mp4>] [--height 720]
                                                 the finished file; --out <name>.srt: its captions as a file
   pyl video versions <video> | restore <video> <version> | open <video> | delete <video>
@@ -48,7 +48,7 @@ Tracks: as many of each kind as you need. Later picture and words tracks lie ove
                 level (its own sound: 1 as recorded, 0 silent). A picture or color says how long: "to": 3
   sound clip    file, from, to, at, level, fade. On its track: level; under (its level while someone talks elsewhere)
   words         style caption|title|number|chapter (a card over the whole picture); look bold|plain|label (bold in a tall
-                video, plain in a wide one when left out); a title's second line (\\n) is smaller. color, accent (the word
+                video, plain in a wide one when left out; over a light picture, like a screen recording, use label); a title's second line (\\n) is smaller. color, accent (the word
                 being said), back, align left|center|right, size (1 is the style's own), x, y (0 to 1). "said": "<track>"
                 makes captions of what's heard on that track (pyl video words first), "fix": {"heard": "right"} corrects names
   zoom          {"id": "zoom", "kind": "zoom", "of": "<picture track>", "clips": [{"at": 4, "to": 8, "x": 0.8, "y": 0.2, "by": 2}]}: goes
@@ -74,6 +74,7 @@ async function run(D, h, argv, who, ctx) {
   const time = (v, k) => { if (v === undefined) return undefined; const t = secs(v); if (!(t >= 0)) throw bad(`${k} is a time: 4.2 or 1:04.2.`); return t; };
   const lines = (n) => (n.length ? '\n' + n.map((x) => '- ' + x).join('\n') : '');
   const parts = (P) => P.tracks.map((T) => `${T.id} ${T.clips.length}`).join(', ');
+  if (rest.includes('--help') || rest.includes('-h')) return { out: HELP, code: 0 };
   try {
     if (sub === 'list' || sub === 'ls') {
       if (!(await read())) return NO;
@@ -146,7 +147,7 @@ async function run(D, h, argv, who, ctx) {
         fs.writeFileSync(p, text);
         return { out: `Its captions: ${p}`, code: 0, file: p };
       }
-      const r = await D.make(it, p, { height });
+      const r = await D.make(it, p, { height }).catch((e) => { throw e.message === 'stopped' ? new Error('The user stopped the export.') : e; });
       return { out: `Exported ${p}: ${clock(r.length)}, ${r.w} × ${r.h}, ${r.fps} pictures a second, ${size(r.bytes)}.${r.peak > 1 ? `\nIts sound goes over the top (${r.peak} where 1 is the most) and will crackle: lower a "level".` : ''}`, code: 0, file: p };
     }
     if (sub === 'versions') {

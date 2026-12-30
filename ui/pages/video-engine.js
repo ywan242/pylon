@@ -378,11 +378,11 @@ export async function make(P, url, said, o) {
 /* ---------- The strip under the video ---------- */
 export class Strip {
   constructor(url) { this.files = new Files(url); this.kept = new Map(); this.heard = new Map(); }
-  // What one picture track shows at t, h pixels high (its zooms too, no words): a canvas, kept.
+  // What one picture track shows at t, h pixels high (its zooms too, no words; one in a box, without the box): a canvas, kept.
   async picture(P, T, k, t, w, h) {
     const key = JSON.stringify([k.file, k.color, k.zoom, k.x, k.y, k.fit, k.box, zoomAt(P, T.id, t), fileTime(k, t).toFixed(2), w, h]);
     if (this.kept.has(key)) return this.kept.get(key);
-    const c = new OffscreenCanvas(w, h), g = c.getContext('2d', { alpha: false }), one = Object.assign({}, P, { tracks: [T, ...P.tracks.filter((x) => x.kind === 'zoom')] });
+    const c = new OffscreenCanvas(w, h), g = c.getContext('2d', { alpha: false }), own = k.box ? Object.assign({}, T, { clips: [Object.assign({}, k, { box: null, round: 0 })] }) : T, one = Object.assign({}, P, { tracks: [own, ...P.tracks.filter((x) => x.kind === 'zoom')] });
     const frames = await framesAt(one, this.files, t);
     g.setTransform(w / P.size[0], 0, 0, h / P.size[1], 0, 0); g.imageSmoothingQuality = 'high';
     draw(g, one, t, frames);
