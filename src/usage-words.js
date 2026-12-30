@@ -6,7 +6,7 @@
 //
 // A report:
 //   v 1 · day "2026-12-29" (on that Mac) · n: a number made anew every day; (day, n) sent twice counts once
-//   pylon "0.1.29" · macos "27.2" · chip "Apple M4 Pro" or "Intel" · age, one of AGES · used: days used of the last 7
+//   pylon "0.1.29" · macos "27.2" · chip "Apple M4 Pro", "Intel" or "other" · age, one of AGES · used: days used of the last 7
 //   setup: which of SETUP were ever done · jobs { done, stopped, failed } (a job: an agent's turn) · signins { ok, failed, left }
 //   wrong: what went wrong, 200 at most · more: how many there were beyond those
 //     { area, step, code } always; and where it's known: model, ms (how long it had taken), after (the kinds of the up
@@ -85,7 +85,7 @@ const pick = (words, w) => (has(words, w) ? w : 'other');
 
 // A place in Pylon's own code. (That the file really is Pylon's, usage.js sees to.)
 const AT = /^(ui\/([a-z][a-z0-9]{0,20}\/){0,2})?[a-z][a-z0-9-]{0,40}\.(js|html):[1-9]\d{0,5}$/;
-const CHIP = /^(Intel|Apple M\d{1,2}( (Pro|Max|Ultra))?)$/;
+const CHIP = /^(Intel|other|Apple M\d{1,2}( (Pro|Max|Ultra))?)$/;
 const VERSION = /^\d{1,3}(\.\d{1,4}){1,2}$/;
 const MOST = { wrong: 200, after: 3, bytes: 64 * 1024, models: 60, n: 2 ** 31 };
 

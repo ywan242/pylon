@@ -79,6 +79,17 @@ const clean = (where, s) => { for (const x of PRIVATE) assert(!s.toLowerCase().i
   answer = 'none'; for (let i = 0; i < 12; i++) { U.today(); clock += DAY; await U.send(); } answer = 204; await U.send(); assert(sent.slice(3).length === 7);
   // A copy without an address sends nothing.
   begin(''); clock += DAY; await U.send(); assert.strictEqual(sent.length, 10);
+  // The clock set back over midnight: the day that went isn't sent again.
+  begin('http://test/usage'); U.today(); clock += DAY; await U.send(); const n = sent.length; clock -= DAY; U.ended(A, 'done'); clock += DAY; await U.send(); assert.strictEqual(sent.length, n);
+  // A chip of no list goes as "other"; a report that fails its check stays, and the log says where, not what.
+  const said = [], as = (x) => U.start({ file, root: ROOT, version: '0.1.29', macos: '27.2', url: () => 'http://test/usage', now: () => clock, post: async (u, body) => { sent.push(JSON.parse(body)); return 204; }, log: (s) => said.push(s), ...x });
+  for (const chip of ['Apple A18 Pro', 'Apple processor', 'VirtualApple @ 2.50GHz', '', undefined, p]) { as({ chip }); assert(U.today().chip === 'other' && W.check(U.today()) === ''); }
+  as({ chip: 'Intel', version: p }); U.today(); clock += DAY; await U.send(); assert(sent.length === n && said.length === 1 && /pylon/.test(said[0])); clean('The log', said[0]);
+  // Its file damaged: off, as it may have been turned off; a field of it damaged: that one begins anew.
+  U.save(); const whole = JSON.parse(fs.readFileSync(file, 'utf8')), quiet = console.error; console.error = () => {};
+  for (const bad of ['{"v":1,"on":fal', '[]', JSON.stringify({ ...whole, on: null })]) { fs.writeFileSync(file, bad); as({ chip: 'Intel' }); assert.strictEqual(U.state().on, false); U.tell(); assert.strictEqual(U.state().on, false); }
+  console.error = quiet;
+  fs.writeFileSync(file, JSON.stringify({ ...whole, used: null, sent: 7, setup: {} })); as({ chip: 'Intel' }); U.used(); assert(U.state().on && W.check(U.today()) === '');
   for (const x of sent) { assert.strictEqual(W.check(x), ''); clean('One that was sent', JSON.stringify(x)); }
   fs.rmSync(dir, { recursive: true, force: true });
   console.log('The usage report: nothing private in it, and its counts are right.');

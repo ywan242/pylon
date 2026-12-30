@@ -194,6 +194,7 @@ const file = (name) => path.join(app.getPath('userData'), name);
   const copy = DEV || process.env.PYLON_DATA_DIR || process.env.PYLON_TEST_COPY || app.commandLine.hasSwitch('remote-debugging-port') || /[\\/]\.Builders[\\/]/.test(ROOT);
   try {
     USE.start({ file: file('usage.json'), root: ROOT, version: app.getVersion(), macos: process.getSystemVersion(), chip: process.arch === 'arm64' ? ((os.cpus()[0] || {}).model || '').trim() : 'Intel',
+      log: (words) => trace('usage report', words),
       url: () => (copy ? process.env.PYLON_USAGE_URL || '' : process.platform === 'darwin' ? RELAY + '/usage' : ''),
       // (Nothing of the user's goes along: no cookies, no language, no more than its own name.)
       post: (url, body) => net.fetch(url, { method: 'POST', body, credentials: 'omit', cache: 'no-store', headers: { 'content-type': 'application/json', 'user-agent': 'Pylon', 'accept-language': '*' }, signal: AbortSignal.timeout(20000) }).then((r) => r.status) });
@@ -8663,14 +8664,14 @@ function wireTask(id, r) {
         const cut = it.isError && (taskRunners.get(id) || {}).stopped && /^The user doesn.t want to proceed with this tool use/.test(String(it.text || ''));
         steps[i] = Object.assign({}, steps[i], { state: it.isError && (agentStep || !NEEDS.endedOn(refusals.get(id), it, steps[i].at || 0)) ? 'error' : 'ok', out: cut ? 'Stopped.' : (agentStep ? subReport(it.text).slice(0, 8000) : bothEnds(String(it.text || ''))), ...(agentStep ? {} : { ms: at() - (steps[i].at || at()), lines: String(it.text || '').trim().split('\n').length }), image: it.image ? true : undefined }, agentStep ? { ms: at() - (steps[i].at || at()) } : {});
         conns.updateTask(id, { steps });
-        USE.stepped(id, it.id, steps[i].state === 'error', steps[i].ms);
+        USE.stepped(id, it.id, steps[i].state === 'error' && !(taskRunners.get(id) || {}).stopped, steps[i].ms); // (cut short by Stop: no fault)
       }
     } else if (it.kind === 'bg-end') {
       const i = steps.findIndex((x) => x.kind === 'agent' && x.id === it.id);
       if (i < 0) return;
       // Its answer: the last thing it said.
       const said = [...steps].reverse().find((x) => x.sub === it.id && x.kind === 'text');
-      USE.stepped(id, it.id, !!it.failed, at() - (steps[i].at || at()));
+      USE.stepped(id, it.id, !!it.failed && !(taskRunners.get(id) || {}).stopped, at() - (steps[i].at || at()));
       steps[i] = Object.assign({}, steps[i], { state: it.failed ? 'error' : 'ok', out: subReport((said && said.text) || it.summary || '').slice(0, 8000), ms: at() - (steps[i].at || at()) });
       conns.updateTask(id, { steps });
     } else if (it.kind === 'plan') {

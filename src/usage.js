@@ -5,7 +5,7 @@
 // nothing else either. The report shown to the user (today) is made by what makes the one that goes.
 //
 // usage.json: { v, on, told, first: when Pylon was first used, used: [days], setup, last: { a conversation → its AI's own
-// total so far, by model }, days: { "2026-12-29": { n, off, … } } }
+// total so far, by model }, sent: [days that went], days: { "2026-12-29": { n, off, … } } }
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -135,12 +135,13 @@ const at = new Map(); // a conversation → what it's at: { model, after: [{ kin
 const of = (id) => { let x = at.get(id); if (!x) { x = { model: '', after: [], open: new Map(), spent: 0 }; at.set(id, x); if (at.size > 500) at.delete(at.keys().next().value); } return x; };
 const did = (id, kind, call, cmd) => { const x = of(id); x.after.push({ kind, call, cmd }); if (x.after.length > 20) x.after.shift(); };
 
+// (A day that went and is there again, the clock being set back over midnight, doesn't go twice.)
 function today_() {
   const day = dayOf(now());
   if (!D.days[day]) {
-    D.days[day] = { n: crypto.randomInt(1, W.MOST.n), off: !D.on, jobs: { done: 0, stopped: 0, failed: 0 }, signins: { ok: 0, failed: 0, left: 0 }, wrong: [], more: 0, tools: {}, tokens: {}, perJob: {}, starting: {}, short: { n: 0, tokens: {} } };
+    D.days[day] = { n: crypto.randomInt(1, W.MOST.n), off: !D.on || D.sent.includes(day), jobs: { done: 0, stopped: 0, failed: 0 }, signins: { ok: 0, failed: 0, left: 0 }, wrong: [], more: 0, tools: {}, tokens: {}, perJob: {}, starting: {}, short: { n: 0, tokens: {} } };
     for (const d of Object.keys(D.days)) if (d < before(day, KEPT)) delete D.days[d];
-    D.used = D.used.filter((d) => d > before(day, KEPT * 2));
+    D.used = D.used.filter((d) => d > before(day, KEPT * 2)); D.sent = D.sent.filter((d) => d > before(day, KEPT * 2));
   }
   return D.days[day];
 }
@@ -291,11 +292,11 @@ async function send() {
     const day = dayOf(now());
     for (const d of Object.keys(D.days).sort()) {
       if (d >= day || D.days[d].off || (D.days[d].next || 0) > now()) continue;
-      const r = report(d);
-      if (W.check(r)) { D.days[d].next = now() + 24 * HOUR; continue; } // (never: but nothing goes that isn't on the list)
+      const r = report(d), bad = W.check(r);
+      if (bad) { D.days[d].next = now() + 24 * HOUR; if (o.log) o.log(`not sent: ${bad} isn't on the list`); continue; } // (never: but nothing goes that isn't; said by its place alone)
       let code = 0;
       try { code = (await o.post(o.url(), JSON.stringify(r))) || 0; } catch (e) { /* not reached */ }
-      if (code === 204) delete D.days[d];
+      if (code === 204) { delete D.days[d]; D.sent.push(d); }
       else if (!code) break; // (no way there: the others neither)
       else if (code >= 400 && code < 500 && code !== 429) D.days[d].next = now() + 24 * HOUR; // it won't take it: another day's Pylon may say it right
       else break;
@@ -309,17 +310,20 @@ function look(first) {
   if (sendT.unref) sendT.unref();
 }
 
-// x: { file, root, version, macos, chip, url(): '' sends nothing, post(url, body) → its status, now: for tests }
+// x: { file, root, version, macos, chip, url(): '' sends nothing, post(url, body) → its status, log(words), now: for tests }
 function start(x) {
-  o = x;
+  o = Object.assign({}, x, { chip: W.CHIP.test(x.chip) ? x.chip : 'other' });
   if (x.root && x.root !== ROOT) { ROOT = x.root; own = null; }
   const was = KEEP.readJson(x.file, null, (v) => v && typeof v === 'object' && v.v === 1 && v.days && typeof v.days === 'object');
-  D = Object.assign({ v: 1, on: true, told: false, first: 0, used: [], setup: [], last: {}, days: {} }, was);
+  D = { v: 1, on: true, told: false, first: 0, used: [], setup: [], last: {}, sent: [], days: {} };
+  for (const [k, v] of Object.entries(was || {})) if (!has(D, k) || (v !== null && typeof v === typeof D[k] && Array.isArray(v) === Array.isArray(D[k]))) D[k] = v;
+  for (const [d, v] of Object.entries(D.days)) if (!v || !v.jobs || !v.short) delete D.days[d];
+  if (was ? typeof was.on !== 'boolean' : fs.existsSync(x.file)) D.on = false; // there, but can't be read: it may have been turned off
   today_();
   look(true);
 }
 // What was there before Pylon counted: since when it's used, and what was done in it.
-const known = safe(({ first, setup }) => { if (first && (!D.first || first < D.first)) D.first = first; for (const k of setup || []) got(k); });
+const known = safe(({ first, setup }) => { if (Number.isFinite(first) && first > 0 && (!D.first || first < D.first)) D.first = first; for (const k of setup || []) got(k); });
 
 /* ---------- For the window ---------- */
 // The report as it stands now: just what would go.
