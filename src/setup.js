@@ -41,7 +41,7 @@ const TOOLS = [
   { id: 'jq', name: 'jq', about: 'JSON on the command line', cmd: 'jq', needs: ['brew'], install: 'brew install jq', check: 'jq --version' },
   // On demand: not in Install all, installed when a task needs one (pyl tools install ffmpeg).
   { id: 'ffmpeg', name: 'FFmpeg', about: 'Sound and video: cut, convert, mix, loop, measure loudness', cmd: 'ffmpeg', needs: ['brew'], install: 'brew install ffmpeg', check: 'ffmpeg -version | head -1', onDemand: true },
-  // The coding agents (Settings › Agents).
+  // The coding agents (Settings › AI).
   // update: its own updater. A newer agent knows the newest models (an older Claude Code takes
   // "fable" to an older Fable), so Pylon keeps them current.
   { id: 'claude', kind: 'agent', name: 'Claude Code', cmd: 'claude', install: 'curl -fsSL https://claude.ai/install.sh | bash', update: 'claude update', check: 'claude --version' },

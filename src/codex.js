@@ -124,7 +124,7 @@ class CodexRunner extends Base {
 
   async launch(prompt, o) {
     const c = await findCodex();
-    if (!c.ok) { this.fail('Codex isn’t installed. Install it with `npm install -g @openai/codex`, then press Check again in Settings › Agents.'); return; }
+    if (!c.ok) { this.fail('Codex isn’t installed. Install it with `npm install -g @openai/codex`, then press Check again in Settings › AI.'); return; }
     fs.mkdirSync(this.cwd, { recursive: true });
     const q = (s) => JSON.stringify(s);
     const conf = [
@@ -219,8 +219,8 @@ class CodexRunner extends Base {
 
 function explainCodex(s) {
   s = String(s || '').trim();
-  if (/not logged in|login|unauthori[sz]ed|401/i.test(s)) return 'Codex isn’t signed in. Sign in from Settings › Agents, then try again.';
-  if (/model.*(not supported|does not exist|not available)|unsupported model/i.test(s)) return 'Codex says: ' + s + '\nPick another model in Settings › Agents.';
+  if (/not logged in|login|unauthori[sz]ed|401/i.test(s)) return 'Codex isn’t signed in. Sign in from Settings › AI, then try again.';
+  if (/model.*(not supported|does not exist|not available)|unsupported model/i.test(s)) return 'Codex says: ' + s + '\nPick another model in Settings › AI.';
   return explain(s).replace(/^Claude Code says: /, 'Codex says: ');
 }
 
@@ -228,7 +228,7 @@ function explainCodex(s) {
 async function codexThink(system, input, o) {
   o = o || {};
   const c = await findCodex();
-  if (!c || !c.ok) throw new Error('Codex isn’t set up. Go to Settings › Agents.');
+  if (!c || !c.ok) throw new Error('Codex isn’t set up. Go to Settings › AI.');
   const out = path.join(os.tmpdir(), `pyl-think-${process.pid}-${Date.now()}.txt`);
   // o.images: pictures attached to the prompt, in order.
   const args = ['exec'];

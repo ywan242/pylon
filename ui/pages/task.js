@@ -69,11 +69,11 @@ function toBox() { const b = attBox(); if (b && !b.disabled) b.focus(); }
 // take 1, 2, 3 and Return).
 function keysToBox() { if (!FLOAT && (!document.activeElement || document.activeElement === document.body) && !(T.card && T.card.task === T.id && (T.q || T.opts))) toBox(); }
 window.addEventListener('focus', keysToBox);
-// Under the box: the model and effort this task uses. Settings › Agents has the defaults; a change
+// Under the box: the model and effort this task uses. Settings › AI has the defaults; a change
 // here is for this task only.
 const EFFORT_NAME = { auto: 'Auto', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Higher', max: 'Max' };
 const EFFORT_NOTE = { max: 'Slowest, most thorough' };
-// The default: what Settings › Agents sets, or else the agent's own.
+// The default: what Settings › AI sets, or else the agent's own.
 function howDefault(agent) {
   const R = T.ready || {}, o = (R.options || {})[agent] || {};
   const m = (R.models || {})[agent] || '', e = (R.efforts || {})[agent] || '';
@@ -106,7 +106,7 @@ function howPicker(agent, model, effort) {
       + item('model', '', dd.model, ['Your default', dd.modelNote].filter(Boolean).join(' · '), mine && !model, k)
       + ok.models.filter((x) => x.name !== dd.model).map((x) => item('model', x.id, x.name, x.note || '', mine && x.id === model, k)).join('');
   };
-  const foot = '<div class="mfoot">Just this conversation. Defaults are in Settings › Agents.</div></div>';
+  const foot = '<div class="mfoot">Just this conversation. Defaults are in Settings › AI.</div></div>';
   const menu = T.howOpen !== 'model' ? '' : `<div class="modemenu howmenu boxmenu" role="menu" aria-label="Agent and model">${ready.map(([k]) => listOf(k)).join('')}${foot}`;
   const effMenu = T.howOpen !== 'effort' || !levels.length ? '' : `<div class="modemenu howmenu boxmenu" role="menu" aria-label="Effort">`
     + (item('effort', '', d.effort, ['Your default', d.effortNote].filter(Boolean).join(' · '), !effort)

@@ -153,7 +153,7 @@ function createCrew(o) {
     if (m.sees && m.sees.length) m = Object.assign({}, m, { sees: m.sees.map((p) => KEEP.real(seen(p, { task: task.id }, task))) });
     const input = `${transcript(c, m) || '(Nothing has been said yet.)'}\n\nIt is your turn, ${m.name}.`;
     // A working member thinks with the task's own model (the user's default when it has none).
-    const model = m.model || (m.can === 'work' ? (task.agent === 'claude' && task.model) || '' : settings.get('crewModel') || 'sonnet');
+    const model = m.model || (m.can === 'work' ? (task.agent === 'claude' && task.model) || '' : settings.get('crewModel') === 'task' ? (o.how ? o.how(task).model : '') || '' : settings.get('crewModel') || 'sonnet');
     const opts = { model, ms: 240000, signal };
     const pat = (p) => { const d = fs.existsSync(p) && fs.statSync(p).isDirectory(); return d ? `/${p}/**` : `/${p}`; };
     const reads = (list) => list.flatMap((p) => [`Read(${pat(p)})`, `Glob(${pat(p)})`, `Grep(${pat(p)})`]);

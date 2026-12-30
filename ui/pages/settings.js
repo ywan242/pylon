@@ -10,7 +10,7 @@ const KIND_LABEL = { web: 'Website', api: 'API', ssh: 'SSH', app: 'App' };
 
 const S = {
   s: null, search: [], kinds: {}, status: null, login: {}, vault: null, revealed: {}, edit: null,
-  memos: null, cli: null, privacy: null, about: null, msg: {}, setup: null, images: null,
+  memos: null, cli: null, privacy: null, about: null, msg: {}, setup: null,
 };
 
 // A toast: the shared one (ui.toast in ui.js).
@@ -49,45 +49,7 @@ function renderAppearance() {
     + '</div>';
 }
 
-/* ---------- Coding agents ---------- */
-function signInBlock(id, a) {
-  const L = S.login[id];
-  if (L && L.state === 'starting') return `<div class="sub">${state('warn', 'Opening sign-in…')}</div>`;
-  if (a.signingIn || (L && L.state === 'waiting')) {
-    return `<div class="sub"><div>${state('warn', 'Finish signing in in your browser')}</div>
-<div class="codebox"><input class="ui-field" id="code-${id}" aria-label="Code" placeholder="Code, if the page shows one" autocomplete="off" spellcheck="false">${btn('Continue', 'login-code', { id }, 'primary small')}</div>
-${L && L.note ? `<div class="msg bad">${esc(L.note)}</div>` : ''}
-<div class="codebox">${btn('Open it again', 'login-tab', { id }, 'small')}${btn('Cancel', 'login-cancel', { id }, 'small quiet')}</div></div>`;
-  }
-  if (L && L.state === 'failed') return `<div class="sub"><div class="msg bad">${esc(L.message)}</div></div>`;
-  if (L && L.state === 'done-ok') return `<div class="sub"><div class="msg ok">Signed in.</div></div>`;
-  return '';
-}
-
-// Model and effort: menus of what the agent offers. "Default" is what its own setup uses (shown).
-function modelSelects(id) {
-  const o = (S.status.options || {})[id] || { models: [], efforts: [] };
-  const cur = S.s.models[id] || '';
-  const eff = (S.s.efforts || {})[id] || '';
-  const listed = o.models.some((m) => m.id === cur);
-  const other = !!cur && !listed || S.other === id;
-  const opt = (v, label, on) => `<option value="${esc(v)}" ${on ? 'selected' : ''}>${esc(label)}</option>`;
-  const model = (other ? `<input class="ui-field mono" style="width:150px" data-model="${id}" value="${esc(listed ? '' : cur)}" placeholder="Model name" spellcheck="false" aria-label="Model name">` : '')
-    + `<select class="ui-field" data-agent-model="${id}" aria-label="Model">`
-    + opt('', `${o.modelName || o.model || 'Default'} · your default`, !cur && !other)
-    + o.models.map((m) => opt(m.id, m.name, m.id === cur)).join('')
-    + opt('__other', 'Other…', other) + '</select>';
-  const m = o.models.find((x) => x.id === (cur || o.model));
-  const base = m && m.efforts.length ? m.efforts : o.efforts;
-  // Antigravity's effort is part of its model's name ("… (High)"): no menu of its own.
-  if (!base.length || id === 'antigravity') return model;
-  const levels = base.concat(eff && !base.includes(eff) ? [eff] : []);
-  const name = (l) => (l === 'xhigh' ? 'Higher' : l[0].toUpperCase() + l.slice(1));
-  const effort = `<select class="ui-field" data-agent-effort="${id}" aria-label="Effort" title="Higher is slower and costs more">` + opt('', `${o.effortName ? name(o.effortName) : 'Default'} · your default`, !eff)
-    + levels.map((l) => opt(l, name(l), l === eff)).join('') + '</select>';
-  return model + effort;
-}
-
+/* ---------- AI: accounts and models ---------- */
 // The AIs agents think with, by the name people know them by (the tool's own name is under For
 // developers). Gemini is Google's Antigravity (agy), which signs in like the others.
 const AI_NAME = { claude: 'Claude', codex: 'ChatGPT', antigravity: 'Gemini' };
@@ -102,73 +64,200 @@ const AI_MARK = {
 const mark = (id) => `<svg class="aimark" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true">${AI_MARK[id]()}</svg>`;
 const TICK = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
 const word = (t, ok) => `<span class="st">${ok ? `<span class="ok">${TICK}</span>` : ''}${esc(t)}</span>`;
-// One AI: its state in two words, and the one thing to do (Install, Sign in). Signing in opens
-// below it while it's going on.
-function aiState(id) {
-  const a = (S.status || {})[id];
-  const inst = (S.setup || []).find((t) => t.id === id) || {};
-  if (!a) return { words: '…' };
-  if (!a.found && (inst.state === 'installing' || inst.state === 'waiting')) return { words: 'Installing…' };
-  if (!a.found) return { words: 'Not installed', act: btn('Connect', 'connect', { id }, 'small'), need: 'install', failed: inst.state === 'failed' ? inst.message : '' };
-  if (!a.auth.signedIn) return { words: 'Not signed in', act: btn('Sign in', 'login', { id }, 'small'), need: 'signin' };
-  return { words: 'Signed in', ok: true };
+const AIS = ['claude', 'codex', 'antigravity'];
+// Where an account is: 'connected', 'none' (Connect: installs what's missing and signs in, ai-connect), on its way
+// there ('installing', 'opening', 'waiting' for you in your browser), 'failed', or '' (being looked up).
+function acct(id) {
+  const a = (S.status || {})[id], L = S.login[id], inst = (S.setup || []).find((t) => t.id === id) || {};
+  if (!a) return { at: '' };
+  if (a.found && a.auth.signedIn) return { at: 'connected' };
+  if (!a.found && (inst.state === 'installing' || inst.state === 'waiting')) return { at: 'installing', words: 'Installing…', text: inst.message };
+  if (L && L.state === 'starting') return a.found ? { at: 'opening', words: 'Opening sign-in…' } : { at: 'installing', words: 'Installing…' };
+  if (L && L.state === 'done-ok') return { at: 'connected' };
+  if (a.signingIn || (L && L.state === 'waiting')) return { at: 'waiting', words: 'Signing in…', text: 'Finish signing in in your browser', note: L && L.note };
+  const said = L && L.state === 'failed' ? L.message : !a.found && inst.state === 'failed' ? inst.message : '';
+  if (said) return { at: 'failed', text: `Couldn’t ${a.found ? 'sign in' : 'install'}. ${navigator.onLine ? said : 'This Mac is offline.'}` };
+  return { at: 'none' };
 }
+const on = (id) => acct(id).at === 'connected';
+const onWay = (id) => ['installing', 'opening', 'waiting'].includes(acct(id).at);
 function aiRow(id) {
-  const x = aiState(id);
-  const L = S.login[id];
-  const busy = L && (L.state === 'starting' || L.state === 'waiting') || ((S.status || {})[id] || {}).signingIn;
-  let h = `<div class="row ai">${mark(id)}<div class="l"><div class="t">${esc(AI_NAME[id])}</div></div><div class="r">${busy ? '' : x.act || word(x.words, x.ok)}</div></div>`;
-  if (x.failed) h += `<div class="sub"><div class="msg bad">${esc(x.failed)}</div></div>`;
-  return h + signInBlock(id, (S.status || {})[id] || {});
+  const x = acct(id), name = AI_NAME[id];
+  // Claude's page can show a code to bring back; the other two always come back by themselves.
+  const coding = id === 'claude' && x.at === 'waiting' && S.coding;
+  const r = x.at === 'connected' ? word('Connected', true)
+    : x.at === 'waiting' ? (id === 'claude' && !coding ? btn('Paste code', 'login-paste', {}, 'small quiet') : '') + btn('Open again', 'login-tab', { id }, 'small quiet') + btn('Cancel', 'login-cancel', { id }, 'small quiet')
+      : x.at === 'none' || x.at === 'failed' ? `<button class="ui-button sm" data-act="connect" data-id="${id}" aria-label="${x.at === 'none' ? 'Connect' : 'Try again:'} ${name}">${x.at === 'none' ? 'Connect' : 'Try again'}</button>`
+        : word(x.words || '…');
+  return `<div class="row ai">${mark(id)}<div class="l"><div class="t">${name}</div>${x.text ? `<div class="d">${esc(x.text)}</div>` : ''}${x.note ? `<div class="d bad">${esc(x.note)}</div>` : ''}</div><div class="r">${r}</div></div>`
+    + (coding ? `<div class="coderow"><input class="ui-field" id="code-claude" aria-label="Code" placeholder="Code from the page" autocomplete="off" spellcheck="false">${btn('Continue', 'login-code', { id }, 'small')}</div>` : '');
 }
+
+// A job's account isn't connected: what it needs, and Connect right there (which of them, when more than one will do).
+function needs(ids, job) {
+  const going = ids.find(onWay);
+  if (going) return word(`Connecting ${AI_NAME[going]}…`);
+  const names = ids.map((id) => AI_NAME[id]), said = names.length > 1 ? names.slice(0, -1).join(', ') + ' or ' + names[names.length - 1] : names[0];
+  return word(`Needs ${said}`) + (ids.length > 1 ? `<button class="ui-button sm" data-act="connect-one" data-job="${job}" data-align="end" aria-haspopup="menu">Connect${DOWN}</button>` : btn('Connect', 'connect', { id: ids[0], job }, 'small'));
+}
+const DOWN = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>';
+// A choice: its label says what it is and what's chosen (an agent reads it too).
+const picker = (key, label, text, id) => `<button class="pick" data-act="pick" data-pick="${key}" data-align="end" aria-haspopup="listbox" aria-label="${esc(`${label}: ${text}`)}">${id ? mark(id) : ''}${esc(text)}${DOWN}</button>`;
+
+/* Models and efforts, as each account's tool offers them. '' is the tool's own default, which may change with it.
+   Gemini's effort is part of its models' names: options.families has them apart (src/antigravity.js). */
+const levelName = (l) => (l === 'xhigh' ? 'Higher' : l ? l[0].toUpperCase() + l.slice(1) : 'Default');
+const opts = (id) => ((S.status || {}).options || {})[id] || { models: [], efforts: [] };
+const listOf = (id) => (id === 'antigravity' && opts(id).families) || opts(id).models;
+const famOf = (m) => listOf('antigravity').find((f) => f.id === m || f.at === m || Object.values(f.efforts).includes(m));
+const levelOf = (m) => { const f = famOf(m); return f ? Object.keys(f.efforts).find((l) => f.efforts[l] === m) || '' : ''; };
+function defaultName(id) { const o = opts(id); return (id === 'antigravity' && listOf(id)[0] ? listOf(id)[0].name : o.modelName || o.model) || 'Default'; }
+function chosen(id) {
+  const m = S.s.models[id] || '', x = m && (id === 'antigravity' ? famOf(m) : listOf(id).find((y) => y.id === m));
+  return { id: x ? x.id : m, name: x ? x.name : m || defaultName(id), listed: !m || !!x };
+}
+// The efforts to choose from now, the one chosen ('' the default) and what the default is.
+function effortsOf(id) {
+  const o = opts(id), m = S.s.models[id] || '', kept = (S.s.efforts || {})[id] || '';
+  if (id === 'antigravity' && (!m || famOf(m))) {
+    const f = m ? famOf(m) : listOf(id)[0], levels = f ? Object.keys(f.efforts) : [];
+    return m ? { levels, cur: levelOf(m) } : { levels, cur: levels.includes(kept) ? kept : '', def: f ? levelOf(f.at) : '' };
+  }
+  const x = o.models.find((y) => y.id === (m || o.model)), base = x && x.efforts.length ? x.efforts : o.efforts;
+  return { levels: base.concat(kept && !base.includes(kept) ? [kept] : []), cur: kept, def: o.effortName || '' };
+}
+// The helpers' model (crew members, and the side jobs of a Claude Code agent): one choice for both. Two that were set
+// apart before stay apart, and are said, until one is picked here.
+const helperName = (v) => (v === 'task' ? 'Same as the agent' : (opts('claude').models.find((m) => m.id === (v || 'sonnet')) || {}).name || v || 'Sonnet');
+function helpers() { const c = S.s.crewModel || 'sonnet', s = S.s.subagentModel || 'sonnet'; return { crew: c, sub: s, same: c === s }; }
+
+function renderModels() {
+  const me = S.s.agent, ready = AIS.filter(on), e = effortsOf(me);
+  let r = '';
+  if (!ready.length) r = needs(onWay(me) ? [me] : AIS, 'agents');
+  else r = (on(me) ? '' : needs([me])) + picker('agents', 'Agents’ model', chosen(me).name, me)
+    + (on(me) && e.levels.length ? picker('effort', 'Effort', levelName(e.cur || e.def)) : '');
+  let h = '<div id="models">' + head('Models') + '<div class="group">' + row('Agents', '', r);
+  if (on('claude')) {
+    const x = helpers();
+    h += row('Helpers', x.same ? 'Side jobs an agent hands out' : `Crew members: ${esc(helperName(x.crew))}. Subagents: ${esc(helperName(x.sub))}.`, picker('helpers', 'Helpers’ model', x.same ? helperName(x.crew) : 'Two models', 'claude'));
+  }
+  h += row('Voice', '', on('codex') ? `<span class="fixed">${mark('codex')}${esc(S.status.voice || 'GPT-Live')}</span>` : needs(['codex']));
+  const w = { openai: 'codex', nanobanana: 'antigravity' }[S.s.imageWith], can = on('codex') || on('antigravity');
+  h += row('Pictures', '', (w ? (on(w) ? '' : needs([w])) : can ? '' : needs(['codex', 'antigravity'], 'pictures')) + (w || can ? picker('pictures', 'Pictures', w ? AI_NAME[w] : 'Automatic', w) : ''));
+  return h + '</div></div>';
+}
+
+/* The list a choice opens: groups of { head (an account), items: { name, detail, on, run } }. find: with a field that
+   narrows it down, and own(typed), the items for a name that isn't in it. */
+let picking = null;
+function openPick(key, groups, find) {
+  const up = picking && picking.pop.isConnected && !picking.pop.classList.contains('leaving'), again = up && picking.key === key;
+  if (up) picking.pop.close();
+  picking = null;
+  const at = () => document.querySelector(`[data-pick="${key}"]`);
+  if (again || !at()) return;
+  const box = document.createElement('div');
+  box.innerHTML = (find ? '<label class="find"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.2"/><path d="M10.200 10.200L13.500 13.500"/></svg><input placeholder="Find a model" aria-label="Find a model" autocomplete="off" spellcheck="false"></label>' : '') + '<div class="picks" role="listbox"></div>';
+  const list = box.querySelector('.picks'), input = box.querySelector('input');
+  let runs = [];
+  const light = (b) => { for (const x of list.querySelectorAll('.on')) x.classList.remove('on'); if (b) { b.classList.add('on'); b.scrollIntoView({ block: 'nearest' }); } };
+  const draw = () => {
+    const q = input ? input.value.trim() : '', words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const fits = (g, i) => words.every((w) => `${g.head ? AI_NAME[g.head] : ''} ${i.name} ${i.id || ''}`.toLowerCase().includes(w));
+    let left = groups.map((g) => ({ head: g.head, items: g.items.filter((i) => fits(g, i)) })).filter((g) => g.items.length);
+    if (q && (!left.length || q.includes('-')) && !groups.some((g) => g.items.some((i) => i.id === q || i.name.toLowerCase() === q.toLowerCase()))) left = left.concat(find(q));
+    runs = [];
+    list.innerHTML = left.map((g) => (g.head ? `<div class="of">${mark(g.head)}${AI_NAME[g.head]}</div>` : '') + g.items.map((i) => `<button type="button" role="option" class="${g.head ? 'in' : ''}" aria-selected="${!!i.on}" data-n="${runs.push(i.run) - 1}"><span class="n">${esc(i.name)}</span>${i.detail ? `<span class="x">${esc(i.detail)}</span>` : ''}${i.on ? TICK : ''}</button>`).join('')).join('');
+    light(q ? list.querySelector('button') : list.querySelector('[aria-selected="true"]'));
+  };
+  const back = () => { const b = at(); if (b) b.focus({ preventScroll: true }); };
+  const close = () => { pop.close(); back(); };
+  const take = (b) => { const run = runs[b.dataset.n]; close(); run(); };
+  list.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) take(b); });
+  list.addEventListener('mousemove', (e) => { const b = e.target.closest('button'); if (b && !b.classList.contains('on')) { for (const x of list.querySelectorAll('.on')) x.classList.remove('on'); b.classList.add('on'); } });
+  box.addEventListener('keydown', (e) => {
+    const all = [...list.querySelectorAll('button')], i = all.findIndex((b) => b.classList.contains('on'));
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); light(all[(i + (e.key === 'ArrowDown' ? 1 : i < 0 ? 0 : -1) + all.length) % all.length]); }
+    else if (e.key === 'Enter' && all[i]) { e.preventDefault(); take(all[i]); }
+    else if (e.key === 'Escape') back(); // (ui.popover closes it)
+  });
+  draw();
+  const pop = ui.popover(at(), box);
+  pop.classList.add('pickpop');
+  ui.place(pop, at());
+  picking = { key, pop };
+  light(list.querySelector('.on'));
+  if (input) { input.addEventListener('input', () => { draw(); list.scrollTop = 0; }); input.focus({ preventScroll: true }); } else { list.tabIndex = -1; list.focus({ preventScroll: true }); }
+}
+async function setAI(pairs) { for (const [key, value] of pairs) S.s = await call('settings-set', { key, value }); renderAgents(); }
+function pickModel(id, m) {
+  // Gemini: the model in the effort there is now, where it comes in it.
+  const f = id === 'antigravity' && listOf(id).find((x) => x.id === m), e = f && effortsOf(id);
+  return setAI([['models.' + id, f ? f.efforts[e.cur || e.def] || f.at : m], ['agent', id]]);
+}
+const PICK = {
+  agents() {
+    const me = S.s.agent, ready = AIS.filter(on);
+    const groups = ready.map((id) => {
+      const cur = chosen(id), is = (m) => id === me && cur.id === m, item = (m, name, detail) => ({ id: m, name, detail, on: is(m), run: () => pickModel(id, m) });
+      return { head: id, items: [item('', 'Default', defaultName(id) === 'Default' ? '' : defaultName(id)), ...listOf(id).map((m) => item(m.id, m.name)), ...(cur.listed ? [] : [item(cur.id, cur.name)])] };
+    });
+    // A name that isn't listed: with the account it sounds like, else any of them.
+    openPick('agents', groups, (q) => {
+      const like = /claude|fable|opus|sonnet|haiku/i.test(q) ? 'claude' : /gemini/i.test(q) ? 'antigravity' : /gpt|codex|^o\d/i.test(q) ? 'codex' : '';
+      return (ready.includes(like) ? [like] : ready).map((id) => ({ head: id, items: [{ name: `Use “${q}”`, run: () => pickModel(id, q) }] }));
+    });
+  },
+  effort() {
+    const id = S.s.agent, m = S.s.models[id] || '', e = effortsOf(id), f = id === 'antigravity' && m && famOf(m);
+    const item = (l, name, detail) => ({ name, detail, on: l === e.cur, run: () => setAI([f ? ['models.' + id, f.efforts[l]] : ['efforts.' + id, l]]) });
+    openPick('effort', [{ items: [...(f ? [] : [item('', 'Default', e.def ? levelName(e.def) : '')]), ...e.levels.map((l) => item(l, levelName(l)))] }]);
+  },
+  helpers() {
+    const x = helpers(), had = opts('claude').models, known = ['task', 'sonnet', ...had.map((m) => m.id)];
+    const item = (v, detail) => ({ name: helperName(v), detail, on: x.same && x.crew === v, run: () => setAI([['crewModel', v === 'sonnet' ? '' : v], ['subagentModel', v === 'sonnet' ? '' : v]]) });
+    openPick('helpers', [{ items: [item('task'), ...had.map((m) => item(m.id, m.id === 'sonnet' ? 'Default' : '')), ...[...new Set([x.crew, x.sub])].filter((v) => !known.includes(v)).map((v) => item(v))] }]);
+  },
+  pictures() {
+    const item = (v, name, id) => ({ name, detail: id && !on(id) ? 'Not connected' : '', on: v === S.s.imageWith, run: () => setAI([['imageWith', v]]) });
+    openPick('pictures', [{ items: [item('auto', 'Automatic'), item('openai', 'ChatGPT', 'codex'), item('nanobanana', 'Gemini', 'antigravity')] }]);
+  },
+};
 // What only you can do so agents can work: the AI they think with installed and signed in. And a
 // newer Pylon, ready. They're on top, one row each with its one button; the gear counts the first
 // kind (src/main.js settingsNeeds) and has a blue dot for the second.
 function renderNeeds() {
-  const id = S.s.agent, x = S.status ? aiState(id) : {}, u = S.about && S.about.update;
+  const id = S.s.agent, x = acct(id), u = S.about && S.about.update, need = !!x.at && x.at !== 'connected';
   let h = '';
-  if (x.need === 'install') h += `<div class="row">${'<span class="ui-dot agent"></span>'}<div class="l"><div class="t">${esc(AI_NAME[id])} isn’t installed</div><div class="d">Agents wait until it’s back.</div></div><div class="r">${btn('Connect', 'connect', { id }, 'primary small')}</div></div>`;
-  if (x.need === 'signin') h += `<div class="row"><span class="ui-dot agent"></span><div class="l"><div class="t">${esc(AI_NAME[id])} is signed out</div><div class="d">Agents wait until you sign in again.</div></div><div class="r">${btn('Sign in', 'login', { id }, 'primary small')}</div></div>`;
+  if (need) {
+    const gone = !S.status[id].found;
+    h += `<div class="row"><span class="ui-dot agent"></span><div class="l"><div class="t">${esc(AI_NAME[id])} ${gone ? 'isn’t installed' : 'is signed out'}</div><div class="d">${gone ? 'Agents wait until it’s back.' : 'Agents wait until you sign in again.'}</div></div><div class="r">${onWay(id) ? word(x.words) : btn('Connect', 'connect', { id }, 'primary small')}</div></div>`;
+  }
   if (u && u.ready && !u.restarting) h += `<div class="row"><span class="ui-dot new"></span><div class="l"><div class="t">Pylon ${esc(u.ready)} is ready</div><div class="d">Your agents carry on after.</div></div><div class="r">${btn('Restart to update', 'update-now', { go: 1 }, 'small')}</div></div>`;
   $('needs').innerHTML = h ? `<div class="group">${h}</div>` : '';
-  $('flagAi').hidden = !x.need;
+  $('flagAi').hidden = !need;
   $('flagAbout').hidden = !(u && u.ready);
 }
 function renderAgents() {
   if (WELCOME) renderWelcome();
   renderNeeds();
-  const st = S.status;
-  let h = head('AI');
-  if (!st) { $('ai').innerHTML = h + '<div class="group"><div class="empty">Checking…</div></div>'; renderDevAI(); return; }
-  const ids = ['claude', 'codex', 'antigravity'];
-  const pick = `<select class="ui-field" data-set-select="agent" aria-label="Agents think with">${ids.map((id) => `<option value="${id}"${id === S.s.agent ? ' selected' : ''}>${esc(AI_NAME[id])}</option>`).join('')}</select>`;
-  h += '<div class="group">' + row('Agents think with', '', pick) + ids.map(aiRow).join('') + '</div>'
-    + note('Pictures need ChatGPT or Gemini.');
-  $('ai').innerHTML = h;
-  renderDevAI();
+  if (S.coding && acct('claude').at !== 'waiting') S.coding = false;
+  // Connected from the Agents row: agents think with it from now on.
+  if (S.agentWants && on(S.agentWants)) { const id = S.agentWants; S.agentWants = ''; if (id !== S.s.agent) setAI([['agent', id]]); }
+  $('ai').innerHTML = head('AI') + (S.status ? `<div class="group">${AIS.map(aiRow).join('')}</div>` + renderModels() : '<div class="group"><div class="empty">Checking…</div></div>');
 }
-// Images are made through the AIs' own sign-ins (src/images.js): nothing to set here but which.
-function renderImages() { renderDevAI(); }
-async function loadImages() { S.images = await call('images-ready'); renderImages(); }
 
 /* ---------- Welcome: a fresh Pylon's first page (src/main.js openWelcome) ----------
    The whole window: connect an AI right here (install and sign in, as in AI above), keep the Mac
    awake, and Start once one is connected. */
 const WELCOME = new URLSearchParams(location.search).has('welcome');
 if (WELCOME) { document.body.classList.add('welcome'); $('welcome').hidden = false; api.invoke('welcome-icon').then((svg) => { S.icon = svg; renderWelcome(); }).catch(() => {}); }
-function welcomeRow(id) {
-  const x = aiState(id), L = S.login[id];
-  const busy = (L && (L.state === 'starting' || L.state === 'waiting')) || ((S.status || {})[id] || {}).signingIn;
-  // Small and outlined, the button alone (it says what's missing): the one black button is Start.
-  // Connect, whether it's missing or signed out (ai-connect does what's needed); "Installing…" while it is.
-  const r = x.ok ? word('Connected', true) : busy ? '' : x.act ? btn('Connect', 'connect', { id }, 'small') : word(x.words);
-  return `<div class="row ai">${mark(id)}<div class="l"><div class="t">${esc(AI_NAME[id])}</div></div><div class="r">${r}</div></div>` + signInBlock(id, (S.status || {})[id] || {});
-}
 function renderWelcome() {
   if (!S.s) return;
-  const st = S.status, ready = !!st && ['claude', 'codex', 'antigravity'].some((id) => aiState(id).ok);
+  const st = S.status, ready = !!st && AIS.some(on);
   $('welcome').innerHTML = `<div class="ob">${S.icon ? `<span class="ic">${S.icon}</span>` : '<span class="ic"></span>'}<h1>Welcome to Pylon</h1><p class="lead">Agents that work on this Mac for you.</p>`
-    + head('Connect your AI') + `<div class="group">${st ? welcomeRow('claude') + welcomeRow('codex') + welcomeRow('antigravity') : '<div class="empty">Checking…</div>'}</div>`
+    + head('Connect your AI') + `<div class="group">${st ? AIS.map(aiRow).join('') : '<div class="empty">Checking…</div>'}</div>`
     + head('Email') + `<div class="group">${emailRow()}</div>` + note((S.email && S.email.me ? '' : 'Optional. ') + AGENTS_DO)
     + head('This Mac') + '<div class="group">' + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + '</div>'
     + `<div class="go">${ready ? btn('Start', 'welcome-start', {}, 'primary') : ''}</div></div>`;
@@ -209,39 +298,6 @@ function renderMac() {
   $('mac').innerHTML = head('This Mac') + '<div class="group">' + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + '</div>';
 }
 
-/* ---------- For developers: the AIs' tools, models and the rest ---------- */
-function renderDevAI() {
-  const st = S.status;
-  if (!st) { $('devai').innerHTML = ''; return; }
-  let h = head('Models');
-  const tool = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
-  h += '<div class="group">';
-  for (const id of ['claude', 'codex']) {
-    const a = st[id];
-    if (!a || !a.found) continue;
-    h += `<div class="row agent"><div class="l"><div><div class="t">${tool[id]}</div><div class="d" title="${esc(a.path || '')}">${esc(a.version)}${a.auth.signedIn && a.auth.method ? ' · ' + esc(a.auth.method) : ''}</div></div></div><div class="r">${modelSelects(id)}</div></div>`;
-  }
-  // Crew members (pyl crew) and a Claude Code task's own subagents: they run on Claude Code.
-  if (st.claude && st.claude.found) {
-    const o = (st.options || {}).claude || { models: [] };
-    const sel = (key, cur, extra, label) => {
-      const opt = (v, l) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`;
-      const known = !cur || cur === 'task' || o.models.some((m) => m.id === cur);
-      return `<select class="ui-field" data-set-select="${key}" aria-label="${label}">${opt('', 'Sonnet · default')}${o.models.filter((m) => m.id !== 'sonnet').map((m) => opt(m.id, m.name)).join('')}${extra ? opt('task', 'Same as the agent') : ''}${known ? '' : opt(cur, cur)}</select>`;
-    };
-    h += row('Crew members', 'Members an agent brings in to debate, review or test.', sel('crewModel', S.s.crewModel || '', false, 'Crew members’ model'))
-      + row('Subagents', 'Side jobs a Claude Code agent hands out.', sel('subagentModel', S.s.subagentModel || '', true, 'Subagents’ model'));
-  }
-  const g = st.antigravity;
-  if (g) {
-    const x = aiState('antigravity');
-    h += `<div class="row ai">${mark('antigravity')}<div class="l"><div class="t">Gemini (Antigravity)</div><div class="d">Signs in with your Google account.</div></div><div class="r">${x.act || word(x.words, x.ok)}${g.found ? modelSelects('antigravity') : ''}</div></div>`;
-  }
-  h += row('Pictures made with', '', seg('imageWith', [['auto', 'Automatic'], ['openai', 'ChatGPT'], ['nanobanana', 'Google']], S.s.imageWith));
-  h += '</div>';
-  $('devai').innerHTML = h;
-}
-
 /* ---------- Tools ---------- */
 // Tools agents expect on a Mac. Pylon keeps the list; agents add what they install.
 function renderSetup() {
@@ -253,7 +309,9 @@ function renderSetup() {
   h += '<div class="group">';
   if (missing.length) h += row(`${missing.length} tool${missing.length === 1 ? '' : 's'} missing`, missing.some((t) => t.id === 'brew') ? 'Homebrew asks for your Mac’s password once. The rest install without it.' : '',
     busy || missing.every((t) => t.asks) ? '' : btn('Install all', 'setup-all', {}, 'small'));
-  else h += row(`${L.filter((t) => t.ok).length} installed`, 'Agents add the ones they install.', btn(S.toolsAll ? 'Hide' : 'Show all', 'tools-all', {}, 'small quiet') + btn('Check again', 'setup-check', {}, 'small quiet'));
+  else h += row(`${L.filter((t) => t.ok).length + AIS.filter((id) => ((S.status || {})[id] || {}).found).length} installed`, 'Agents add the ones they install.', btn(S.toolsAll ? 'Hide' : 'Show all', 'tools-all', {}, 'small quiet') + btn('Check again', 'setup-check', {}, 'small quiet'));
+  // The AIs' own tools, which AI installs and Pylon keeps current: their versions, among the rest.
+  if (S.toolsAll) for (const id of AIS) { const a = (S.status || {})[id]; if (a && a.found) h += `<div class="row agent" title="${esc(a.path || '')}"><div class="l"><span class="ui-dot ok"></span><div><div class="t">${AGENT[id]}</div><div class="d">${esc([a.version || 'Installed', a.auth.signedIn && a.auth.method].filter(Boolean).join(' · '))}</div></div></div></div>`; }
   if (missing.length || S.toolsAll) for (const t of L) {
     const cls = t.ok ? 'ok' : t.state === 'installing' || t.state === 'waiting' ? 'warn' : 'off';
     const d = t.state === 'installing' ? 'Installing…' : t.state === 'waiting' ? esc(t.message) : t.state === 'failed' ? `<span style="color:var(--bad)">${esc(t.message)}</span>${t.asks ? ` · runs <code>${esc(t.runs)}</code>` : ''}`
@@ -517,7 +575,7 @@ function renderAll() {
 }
 
 /* ---------- Loading ---------- */
-async function loadStatus() { S.status = await call('status'); renderAgents(); renderCli(); }
+async function loadStatus() { S.status = await call('status'); renderAgents(); renderCli(); if (S.setup) renderSetup(); }
 async function loadSetup(fresh) { S.setup = await call('setup-list', fresh ? 1 : 0); renderSetup(); renderAgents(); }
 async function loadVault() { S.vault = await call('vault-list'); renderVault(); }
 async function loadMemos() { S.memos = await call('memos'); renderMemos(); }
@@ -576,25 +634,10 @@ document.addEventListener('click', async (e) => {
     }
     case 'welcome-start': b.disabled = true; try { await call('welcome-start'); } catch (err) { b.disabled = false; } break;
     case 'check': S.status = null; renderAgents(); await loadStatus(); break;
-    case 'login':
-      S.login[d.id] = { state: 'starting' }; renderAgents();
-      try {
-        const r = await call('login-start', d.id);
-        if (!r.ok) S.login[d.id] = { state: 'failed', message: r.message };
-        else if (S.login[d.id].state === 'starting') S.login[d.id] = { state: 'waiting' };
-      } catch (err) { S.login[d.id] = { state: 'failed', message: String(err.message || err) }; }
-      renderAgents();
-      break;
-    case 'connect':
-      // Install, then sign in (ai-connect). "Installing…" comes from the setup list meanwhile.
-      b.disabled = true; b.textContent = 'Installing…';
-      try {
-        const r = await call('ai-connect', d.id);
-        if (!r.ok) S.login[d.id] = { state: 'failed', message: r.message || 'It didn’t install.' };
-        else if (!r.signedIn && !r.installing && (!S.login[d.id] || S.login[d.id].state === 'starting')) S.login[d.id] = { state: 'waiting' };
-      } catch (err) { S.login[d.id] = { state: 'failed', message: String(err.message || err) }; }
-      await loadStatus();
-      break;
+    case 'connect-one': ui.menu(b, (d.job === 'pictures' ? ['codex', 'antigravity'] : AIS).map((id) => ({ label: AI_NAME[id], icon: mark(id), run: () => connect(id, d.job) }))); break;
+    case 'connect': connect(d.id, d.job); break;
+    case 'pick': PICK[d.pick](); break;
+    case 'login-paste': S.coding = true; renderAgents(); $('code-claude').focus(); break;
     case 'login-code': {
       const v = ($('code-' + d.id) || {}).value || '';
       if (!v.trim()) { $('code-' + d.id).focus(); return; }
@@ -672,27 +715,18 @@ document.addEventListener('click', async (e) => {
   }
 });
 
-document.addEventListener('change', async (e) => {
-  const sel = e.target.closest('[data-set-select]');
-  if (sel) { S.s = await call('settings-set', { key: sel.dataset.setSelect, value: sel.value }); renderAll(); return; }
-  const am = e.target.closest('[data-agent-model]');
-  if (am) {
-    const id = am.dataset.agentModel;
-    if (am.value === '__other') { S.other = id; renderAgents(); const f = document.querySelector(`[data-model="${id}"]`); if (f) f.focus(); return; }
-    S.other = null;
-    S.s = await call('settings-set', { key: 'models.' + id, value: am.value });
-    renderAgents();
-    return;
-  }
-  const ae = e.target.closest('[data-agent-effort]');
-  if (ae) {
-    const id = ae.dataset.agentEffort;
-    S.s = await call('settings-set', { key: 'efforts.' + id, value: ae.value });
-    return;
-  }
-  const model = e.target.closest('[data-model]');
-  if (model) S.s = await call('settings-set', { key: 'models.' + model.dataset.model, value: model.value });
-});
+// Installs what's missing, then signs in (ai-connect). What it does meanwhile comes from the setup list and 'login'.
+async function connect(id, job) {
+  if (onWay(id)) return;
+  if (job === 'agents') S.agentWants = id;
+  S.login[id] = { state: 'starting' }; renderAgents();
+  try {
+    const r = await call('ai-connect', id), now = S.login[id] || {};
+    if (!r.ok) S.login[id] = { state: 'failed', message: r.message || (S.status[id].found ? 'Try again.' : 'It didn’t install.') };
+    else if (now.state === 'starting') S.login[id] = r.signedIn ? null : { state: 'waiting' };
+  } catch (err) { S.login[id] = { state: 'failed', message: String(err.message || err).replace(/^Error invoking remote method 'page': (Error: )?/, '') }; }
+  await loadStatus();
+}
 
 document.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -729,8 +763,8 @@ document.addEventListener('keydown', (e) => {
 
 /* ---------- The section you're in ---------- */
 // Older names (Set up's buttons, a connection's page, pyl) land where those rows are now.
-const MOVED = { agents: 'ai', images: 'ai', approval: 'ai', setup: 'setup', tools: 'setup', cli: 'cli', memos: 'memos', sharing: 'sharing', cards: 'vault', appearance: 'appearance' };
-const IN_DEV = new Set(['cli', 'setup', 'memos', 'sharing', 'devai', 'devmore', 'dev']);
+const MOVED = { agents: 'ai', accounts: 'ai', images: 'models', pictures: 'models', voice: 'models', crew: 'models', helpers: 'models', devai: 'models', approval: 'ai', setup: 'setup', tools: 'setup', cli: 'cli', memos: 'memos', sharing: 'sharing', cards: 'vault', appearance: 'appearance' };
+const IN_DEV = new Set(['cli', 'setup', 'memos', 'sharing', 'devmore', 'dev']);
 function goTo(section) {
   section = MOVED[section] || section;
   if (IN_DEV.has(section)) $('devFold').open = true;
@@ -777,9 +811,9 @@ api.on('gate', () => {});
 api.on('email', () => loadEmail());
 // A newer Pylon ready (or gone): About, and the row on top.
 api.on('pyl', (st) => { if (st && S.about && (st.update || '') !== ((S.about.update || {}).ready || '')) call('about').then((a) => { S.about = a; renderAbout(); }).catch(() => {}); });
-api.on('status', (st) => { if (st) { S.status = st; renderAgents(); renderCli(); loadImages(); } });
+api.on('status', (st) => { if (st) { S.status = st; renderAgents(); renderCli(); if (S.setup) renderSetup(); } });
 api.on('vault', () => loadVault());
-api.on('setup', (l) => { S.setup = l; renderSetup(); renderAgents(); renderImages(); });
+api.on('setup', (l) => { S.setup = l; renderSetup(); renderAgents(); });
 api.on('ws', () => loadWs());
 api.on('memo', () => loadMemos());
 api.on('pyl', (st) => { if (S.ws && st && st.ws && st.ws.cur !== S.ws.cur) loadWs(); });
@@ -803,7 +837,7 @@ $('devFold').addEventListener('toggle', () => { $('devNote').hidden = $('devFold
   prefs(await call('prefs'));
   renderAll(); loadEmail();
   S.about = await call('about'); renderAbout();
-  loadWs(); loadVault(); loadMemos(); loadCli(); loadPrivacy(); loadSetup(true); loadImages();
+  loadWs(); loadVault(); loadMemos(); loadCli(); loadPrivacy(); loadSetup(true);
   await loadStatus();
   if (location.hash) goTo(location.hash.slice(1));
 })();

@@ -33,7 +33,8 @@ const { ran } = require('./ran');
 const { Runner, findClaude, nameTask, think, look: claudeLook, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv } = require('./claude');
 const { createCrew } = require('./crew');
 const { CodexRunner, findCodex, codexEnv, codexAuth, codexThink, codexLook, forgetModels: forgetCodexModels, liveModel: codexLiveModel } = require('./codex');
-const { AntigravityRunner, findAgy, agyAuth } = require('./antigravity');
+const AGY = require('./antigravity');
+const { AntigravityRunner, findAgy, agyAuth } = AGY;
 const { SignIn } = require('./signin');
 const { Settings, SEARCH } = require('./settings');
 const { Vault, KINDS, fromForm, guess, hostOf, sameSite } = require('./vault');
@@ -3848,7 +3849,11 @@ async function agentOptions(c, x) {
   codex.effortName = codex.effort || 'auto';
   // Antigravity: its models from agy models (when signed in); efforts as its docs give them.
   const antigravity = { model: '', effort: '', models: (agyModels || []).map((m) => ({ id: m.id, name: m.name, efforts: [] /* the effort is part of the model: "Gemini 4 Neon (High)" */ })), efforts: ['low', 'medium', 'high', 'xhigh', 'max'] };
-  antigravity.modelName = (agyModels && agyModels[0] && agyModels[0].name) || 'Default'; // agy models lists its default first
+  // agy models lists its default first; with an effort picked for it, the one of that effort.
+  antigravity.model = (agyModels && agyModels[0] && agyModels[0].id) || '';
+  const agyIs = AGY.withEffort(agyModels, antigravity.model, settings.get('efforts').antigravity).model;
+  antigravity.modelName = ((agyModels || []).find((m) => m.id === agyIs) || {}).name || 'Default';
+  antigravity.families = AGY.families(agyModels); // for Settings: a model and its effort, apart
   return { claude, codex, antigravity };
 }
 let agyModels = null;
@@ -3870,7 +3875,7 @@ async function agentStatus() {
   // …or not installed (test-fake-ai {codex: 'missing'}).
   if (testAuth) for (const [id, f] of [['claude', c], ['codex', x], ['antigravity', g]]) if (testAuth[id] === 'missing') f.ok = false;
   return {
-    agent: settings.get('agent'), models: settings.get('models'), efforts: settings.get('efforts'), options: await agentOptions(c, x),
+    agent: settings.get('agent'), models: settings.get('models'), efforts: settings.get('efforts'), options: await agentOptions(c, x), voice: voice ? voice.name() : '',
     claude: { found: c.ok, path: c.path, version: c.version, auth, link, signingIn: signIns.claude.busy ? { url: signIns.claude.url } : null, command: addCommand(url, conf.token) },
     codex: { found: x.ok, path: x.path, version: x.version, auth: xauth, added: !!codexOther.added, signingIn: signIns.codex.busy ? { url: signIns.codex.url } : null },
     antigravity: { found: g.ok, path: g.path, version: g.version, auth: { signedIn: gauth.signedIn, method: gauth.method }, signingIn: signIns.antigravity.busy ? { url: signIns.antigravity.url } : null, app: fs.existsSync('/Applications/Antigravity.app') },
@@ -6143,7 +6148,7 @@ const taskRunners = new Map(); // task id → runner
 // Each task's own key for pyl: what comes with it is that task's, whatever name the command gives.
 const taskKeys = new Map(); // key → task id
 const taskKey = (id) => { for (const [k, x] of taskKeys) if (x === id) return k; const k = crypto.randomBytes(24).toString('hex'); taskKeys.set(k, id); return k; };
-// The model a Claude Code task's own subagents use (Settings › Agents): Sonnet unless the user picks
+// The model a Claude Code task's own subagents use (Settings › AI): Sonnet unless the user picks
 // another, or the task's own ('task'). Codex and Antigravity have none of these.
 function subagentEnv(agent) {
   if (agent !== 'claude') return {};
@@ -8332,7 +8337,13 @@ function takeUp() {
   for (const run of RUNS.names()) if (!keep.has(run)) RUNS.drop(run);
 }
 // The model a task's agent works with, and how hard it thinks.
-const thinksWith = (t) => ({ model: t.model || settings.get('models')[t.agent] || (t.agent === 'claude' ? claudeDefaultModel() : ''), effort: t.effort || settings.get('efforts')[t.agent] });
+function thinksWith(t) {
+  const h = { model: t.model || settings.get('models')[t.agent] || (t.agent === 'claude' ? claudeDefaultModel() : ''), effort: t.effort || settings.get('efforts')[t.agent] };
+  if (t.agent !== 'antigravity') return h;
+  // Gemini's effort is part of its model's name: one picked by name has its own already.
+  const its = t.model || (agyModels || []).some((m) => m.id === h.model);
+  return AGY.withEffort(agyModels, h.model, t.effort || (its ? '' : h.effort));
+}
 function runTask(...a) { return outside(() => runTaskNow(...a)); }
 function runTaskNow(task, text, first, shown) {
   if (task.there) throw new Error('That agent works on another Mac.');
@@ -9144,7 +9155,7 @@ function aiPicture(x) {
   return b.length <= 3.5 * 1024 * 1024 ? { label: x.label, type, data: b.toString('base64') } : null;
 }
 async function appAI({ app: name, system, prompt, images, json }) {
-  if (settings.get('agent') !== 'claude') throw new Error('Asking a model needs Claude Code as the agent (Settings › Agents).');
+  if (settings.get('agent') !== 'claude') throw new Error('Asking a model needs Claude as the agent (Settings › AI).');
   const pics = [];
   for (const x of images || []) {
     const p = aiPicture(x);

@@ -260,7 +260,7 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
     try { await call('thread/realtime/appendText', { threadId, role: 'developer', text: String(text).slice(0, 2000) }); return true; } catch (e) { return false; }
   }
   const quit = () => { if (proc) { try { proc.kill(); } catch (e) { /* gone */ } } };
-  return { start, stop, tell, speak, answer, meant: reader.meant, past: reader.past, idle: reader.idle, until: reader.until, fresh: reader.fresh, whole: reader.whole, note, quit, state: () => state };
+  return { start, stop, tell, speak, answer, meant: reader.meant, past: reader.past, idle: reader.idle, until: reader.until, fresh: reader.fresh, whole: reader.whole, note, quit, state: () => state, name: () => liveModel.replace(/^gpt-live/, 'GPT-Live').replace('-1', ' 1') || 'GPT-Live' };
 }
 
 module.exports = { setUp };

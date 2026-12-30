@@ -86,7 +86,7 @@ function answerOf(out) {
 function why(answer, printed) {
   const t = String(answer || printed || '');
   if (/usage limit|rate.?limit|limit (was |is |has been )?reached|quota|resource.?exhausted|too many requests|\b429\b/i.test(t)) return 'The plan’s limit is reached for now. Try again later.';
-  if (/not (signed|logged) in|unauthori[sz]ed|\b401\b|sign in again|log ?in again/i.test(t)) return 'It needs signing in again, in Settings › Agents.';
+  if (/not (signed|logged) in|unauthori[sz]ed|\b401\b|sign in again|log ?in again/i.test(t)) return 'It needs signing in again, in Settings › AI.';
   if (/^Not done after \d+ minutes/m.test(t)) return 'It took too long. Try again.';
   if (/too old for this/.test(t)) return 'Antigravity is too old for this: update it (agy update).';
   if (!answer) return /ENOENT|EACCES|EPERM|not permitted|spawn |cannot execute|command not found|cannot find module/i.test(t) ? 'It didn’t start.' : /could not resolve|connection (refused|reset|failed)|stream disconnected|timed out/i.test(t) ? 'It couldn’t be reached. Try again.' : '';

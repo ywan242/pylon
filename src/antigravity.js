@@ -65,6 +65,27 @@ function modelsFrom(text) {
   return out;
 }
 
+// agy has an effort in a model's name ("Gemini Neon (High)", gemini-4-neon-high): its models without it, each with the
+// efforts it comes in. In agy's order; at: the one it lists first, for a model picked without an effort.
+const LEVEL = /-(none|minimal|low|medium|high|xhigh|max)$/;
+function families(models) {
+  const out = [];
+  for (const m of models || []) {
+    const l = (LEVEL.exec(m.id) || [])[1], bare = l ? m.name.replace(/\s*\([^()]*\)$/, '') : m.name, id = l ? m.id.slice(0, -l.length - 1) : m.id;
+    let f = out.find((x) => x.id === id);
+    if (!f) out.push(f = { id, name: bare, at: m.id, efforts: {} });
+    if (l) f.efforts[l] = m.id;
+  }
+  const order = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+  for (const f of out) f.efforts = Object.fromEntries(order.filter((l) => f.efforts[l]).map((l) => [l, f.efforts[l]]));
+  return out;
+}
+// The model to run for a model (agy's own default: '') and an effort: { model, effort }, the effort in the model where it comes in it.
+function withEffort(models, model, effort) {
+  const f = effort && models && models.length && families(models).find((x) => x.id === (model || models[0].id) || x.at === (model || models[0].id) || Object.values(x.efforts).includes(model || models[0].id));
+  return f && f.efforts[effort] ? { model: f.efforts[effort], effort: '' } : { model, effort };
+}
+
 // In a test copy with no model picked: Hydrogen at low effort, half the price of agy's own default, Neon (as crowd.js's
 // modelOf for Claude, liveModel for Codex). '' when agy doesn't offer it, or anywhere else.
 let cheap = null;
@@ -117,7 +138,7 @@ class AntigravityRunner extends Base {
 
   async launch(prompt, o) {
     const c = await findAgy();
-    if (!c.ok) { this.fail('Antigravity’s command line (agy) isn’t installed. Install it with: curl -fsSL https://antigravity.google/cli/install.sh | bash — then run agy once in Terminal to sign in, and press Check again in Settings › Agents.'); return; }
+    if (!c.ok) { this.fail('Antigravity’s command line (agy) isn’t installed. Install it with: curl -fsSL https://antigravity.google/cli/install.sh | bash — then run agy once in Terminal to sign in, and press Check again in Settings › AI.'); return; }
     fs.mkdirSync(this.cwd, { recursive: true });
     // Pylon's instructions, where agy looks for them.
     if (this.pyl) fs.writeFileSync(path.join(this.cwd, 'GEMINI.md'), '# Working through Pylon\n\n' + this.pyl.system + '\n');
@@ -244,8 +265,8 @@ class AntigravityRunner extends Base {
 function explainAgy(s) {
   s = String(s || '').trim();
   if (/authentication required|not (signed|logged) in|unauthori[sz]ed|401/i.test(s)) return 'Antigravity isn’t signed in. Run agy in Terminal to sign in, then try again.';
-  if (/unknown model|model .*not (found|available|supported)/i.test(s)) return 'Antigravity says: ' + s + '\nPick another model in Settings › Agents.';
+  if (/unknown model|model .*not (found|available|supported)/i.test(s)) return 'Antigravity says: ' + s + '\nPick another model in Settings › AI.';
   return explain(s);
 }
 
-module.exports = { AntigravityRunner, findAgy, agyAuth, modelsFrom, allowPyl, SETTINGS };
+module.exports = { AntigravityRunner, findAgy, agyAuth, modelsFrom, families, withEffort, allowPyl, SETTINGS };
