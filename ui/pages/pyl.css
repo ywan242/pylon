@@ -337,6 +337,24 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .askcmd { margin-top: var(--s-2); background: var(--ask-well); color: var(--ask-text); border-radius: var(--r-lg); padding: 7px 10px; font: var(--t-sm)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; user-select: text; }
 .ask .ui-spinner { border-color: color-mix(in srgb, var(--ask-text) 25%, transparent); border-top-color: var(--ask-text); }
 .opts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: var(--s-3); }
+/* A command it suggested (runcard.js): a light card while it waits, one row without a frame once it runs. */
+.runcard { position: relative; margin: var(--s-3) 0; } .runcard:first-child { margin-top: 0; } .runcard:last-child { margin-bottom: 0; }
+.runcard:is([data-look="card"], [data-look="more"], [data-paper]) { display: flex; align-items: flex-start; gap: var(--s-3); width: fit-content; min-width: min(100%, 320px); max-width: min(100%, 560px); padding: 4px 5px 4px 12px; border-radius: 10px; background: var(--bg); box-shadow: 0 0 0 1px var(--line-strong); }
+.runcard .rcwords { min-width: 0; font: var(--t-sm)/20px var(--mono); } .runcard:is([data-look="card"], [data-look="more"]) .rcwords { flex: 1; padding: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+.runcard .w { display: inline-block; max-width: 100%; }
+.rcmore { display: block; margin-top: 2px; padding: 0; border: 0; background: none; font: var(--t-sm)/20px var(--font); color: var(--text-faint); } .rcmore:hover { color: var(--text); }
+.rcbtns { flex: none; display: flex; align-items: center; gap: 2px; }
+.rcicon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--text-faint); } .rcicon:hover:not(:disabled) { background: var(--hover); color: var(--text); } .rcicon.ok { color: var(--ok); }
+.rcgo, .rcword { flex: none; height: 28px; padding: 0 9px; border: 0; border-radius: var(--r-md); background: none; color: var(--text); font: var(--w-title) var(--t-base)/20px var(--font); } :is(.rcgo, .rcword):hover:not(:disabled) { background: var(--hover); } :is(.rcgo, .rcicon):disabled { opacity: .5; }
+.rcline { display: flex; align-items: center; gap: var(--s-2); min-height: 28px; max-width: 100%; }
+.rcsign { flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--text-faint); } .rcsign.done { color: var(--ok); } .rcsign.failed { color: var(--bad); }
+.rcspin { box-sizing: border-box; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--line-strong); border-top-color: var(--text-dim); animation: ui-spin 800ms linear infinite; } .rcdot { width: 7px; height: 7px; border-radius: 50%; background: var(--agent); }
+.rcline .rcwords { cursor: default; border-radius: var(--r-sm); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } [data-look="row"] .rcwords { user-select: none; } .rcline .rcwords:hover { color: var(--text); }
+.rcwhen { flex: none; margin-left: 4px; font-size: var(--t-sm); color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.rcline .rcword { height: 24px; padding: 0 var(--s-2); margin-left: -2px; font-size: var(--t-sm); color: var(--text-dim); } .rcline .rcicon { width: 24px; height: 24px; margin-left: -4px; } .rcline .rcicon + .rcicon { margin-left: -6px; }
+[data-look="open"] .rcline { align-items: flex-start; } [data-look="open"] .rcsign { height: 20px; margin-top: 4px; } [data-look="open"] .rcwords { padding: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); } [data-look="open"] .rcwhen { line-height: 28px; } [data-look="open"] :is(.rcicon, .rcword) { margin-top: 2px; }
+.rghost { position: absolute; left: 0; top: 0; pointer-events: none; } .rghost .runcard[data-paper] { display: block; min-width: 0; max-width: none; margin: 0; padding: 0; overflow: hidden; }
+@media (prefers-reduced-motion: reduce) { .rcspin { animation-duration: 1.6s; } }
 /* Answered on another Mac: said where its buttons were, as high as they were. */
 .answered { display: flex; align-items: center; gap: 8px; height: 30px; margin-top: var(--s-3); padding: 0 2px; color: var(--ask-dim); } .answered svg { width: 14px; height: 14px; color: var(--ok); }
 .ask .ui-button { height: 30px; padding: 0 14px; border-radius: var(--r-lg); background: var(--ask-soft); color: var(--ask-text); box-shadow: none; font-weight: var(--w-label); white-space: nowrap; }

@@ -11,6 +11,7 @@ const { steady, nextCard } = require('../ui/pages/steady.js');
 const { deckNew, deckOrder, deckTurn, deckFront, deckSplit, deckCut, deckScroll } = require('../ui/pages/deck.js');
 const { cardMover } = require('../ui/pages/cardmove.js');
 const { rowMover } = require('../ui/pages/rowmove.js');
+const { runHtml, runMover, runCopied, runPicked } = require('../ui/pages/runcard.js');
 const { spring, beat, less, still, fadeWords } = require('../ui/pages/words.js');
 const { talker } = require('./voice.js');
 const { writer } = require('./saying.js');
@@ -401,33 +402,52 @@ function things(x) {
   // Under an answer: pictures, sounds, the rest. In an agent's message: its sounds, then its cards.
   return `<div class="things">${x.t === 'msg' ? heardOf(x) + cards + some(() => true) : some((f) => f.img) + heardOf(x) + some((f) => !f.img)}</div>`;
 }
-/* A command the agent suggested, on a card: all of it, then Run. The Mac says how it stands (S.talk.runs); it's
+/* A command the agent suggested (ui/pages/runcard.js), on a card with Run, then one row. The Mac says how it stands (S.talk.runs); it's
    told which card, never the words. */
 const runOf = (at1, n) => ((S.talk && S.talk.runs) || []).find((r) => r.at === at1 && r.n === n);
 function sayHtml(x) {
   let n = -1; const l = shells(x.text);
   // Its words before a card, the card, its words after.
-  const h = md(loose(x.text)).replace(/<pre class="mdpre" data-sh>[\s\S]*?<\/pre>/g, (all) => { n++; return l[n] && runOf(x.k, n) ? `</div><div class="rc" data-rc="${esc(x.k)}:${n}"></div><div class="say">` : all; });
+  const h = md(loose(x.text)).replace(/<pre class="mdpre" data-sh>[\s\S]*?<\/pre>/g, (all) => { n++; return l[n] && runOf(x.k, n) ? `</div><div class="runcard" data-rc="${esc(x.k)}:${n}"></div><div class="say">` : all; });
   return `<div class="say">${h}</div>`.replace(/<div class="say">\s*<\/div>/g, '');
 }
-// A line wraps at its spaces, and goes on set in under itself.
-const cmdHtml = (text) => text.replace(/\t/g, '  ').split('\n').map((l) => { const t = l.trimStart(); return `<div class="l" data-in="${Math.min(12, l.length - t.length)}">${t.split(/( +)/).map((w) => (/^ *$/.test(w) ? w : `<span class="w">${esc(w)}</span>`)).join('') || ' '}</div>`; }).join('');
 const span = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), two = (n) => String(n).padStart(2, '0'); return h ? `${h}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`; };
 const going = (r) => r.state === 'running' || r.state === 'waiting';
 const runWord = (r) => ({ running: `Running on ${mac()}`, waiting: 'Waiting for you', done: 'Done', failed: 'Failed', stopped: 'Stopped' }[r.state] || `Run this on ${mac()}?`);
 const runTime = (r) => (going(r) ? `<time data-run="${r.since}">${span(now() - r.since)}</time>` : r.state === 'failed' ? `<time>exit ${esc(r.code)}</time>` : r.ms ? `<time>${span(r.ms)}</time>` : '');
-const stopBt = (r, key, big) => `<button class="bt soft${big ? ' big' : ''}" data-rstop="${key}" ${r.stop && !r.force ? 'disabled' : ''}>${I.halt}${r.force ? 'Force stop' : r.stop ? 'Stopping…' : 'Stop'}</button>`;
+const stopWord = (r) => (r.force ? 'Force stop' : r.stop ? 'Stopping…' : 'Stop'), stopOff = (r) => (r.stop && !r.force ? ' disabled' : '');
 function drawRuns() {
   for (const b of app.querySelectorAll('[data-rc]')) {
-    const [k, n] = b.dataset.rc.split(':'), r = runOf(k, Number(n)), x = S.talk.items.find((y) => y.k === k), c = x && shells(x.text)[Number(n)];
+    const key = b.dataset.rc, [k, n] = key.split(':'), r = runOf(k, Number(n)), x = S.talk.items.find((y) => y.k === k), c = x && shells(x.text)[Number(n)];
     if (!r || !c) continue;
-    const wait = S.running === b.dataset.rc, key = JSON.stringify([r, wait, mac(), c.shown]);
-    if (b.dataset.key === key) continue;
-    b.dataset.key = key;
-    const at1 = esc(b.dataset.rc), sign = { running: '<span class="car"></span>', waiting: '<span class="dot"></span>', done: `<i class="g">${I.tick()}</i>`, failed: `<i class="b">${I.x(18)}</i>` }[r.state] || '';
-    b.innerHTML = `<div class="rh">${sign}<span>${esc(runWord(r))}</span>${r.state ? runTime(r) : ''}</div><pre class="cmd">${cmdHtml(c.shown)}</pre>${r.tail ? `<button class="out" data-rout="${at1}"><pre>${esc(r.tail)}</pre><span class="all">All output${I.right}</span></button>` : ''}<div class="bs">${going(r) ? stopBt(r, at1) : `<button class="bt soft" data-rcopy="${at1}">Copy</button><button class="bt${r.state ? '' : ' p'}" data-rgo="${at1}" ${wait ? 'disabled' : ''}>${wait ? 'Starting…' : r.state ? 'Run again' : 'Run'}</button>`}</div>`;
-    for (const l of b.querySelectorAll('.l')) l.style.setProperty('--in', `${l.dataset.in}ch`);
+    const at1 = esc(key), tail = b.querySelector('.rcout pre');
+    const { look, html } = runHtml({ shown: c.shown, cmd: c.cmd, state: r.state, open: S.open.has(`${r.state ? 'row' : 'card'} ${key}`), wait: S.running === key,
+      when: r.state === 'running' ? `<time data-ran="${r.since}"></time>` : r.state === 'done' ? (r.since ? `<time data-ago="${r.since}"></time>` : '') : r.state && esc(runWord(r)), // (an older Pylon on the Mac doesn't say when)
+      copy: `data-rcopy="${at1}"`, run: `data-rgo="${at1}"`, more: `data-ropen="${at1}"`, act: `<button class="rcword" data-rstop="${at1}"${stopOff(r)}>${stopWord(r)}</button>`,
+      out: r.tail ? `<button class="rcout" data-rout="${at1}"><pre></pre><span class="all">All output${I.right}</span></button>` : '' });
+    let to = b;
+    if (b._html !== html) {
+      to = el(`<div class="runcard" data-rc="${at1}" data-look="${look}" data-state="${r.state}">${html}</div>`); to._html = html;
+      const had = document.activeElement !== document.body && b.contains(document.activeElement);
+      b.replaceWith(to);
+      if (had) { const f = to.querySelector('.rcwords[role=button], .rcgo'); if (f) f.focus({ preventScroll: true }); }
+    }
+    const pre = to === b ? tail : to.querySelector('.rcout pre');
+    if (pre && pre.textContent !== r.tail) pre.textContent = r.tail;
+    const ago1 = to.querySelector('[data-ago]'); if (ago1) ago1.textContent = agoOf(r.since);
   }
+  runTicks();
+}
+const runTicks = () => { for (const i of app.querySelectorAll('[data-ran]')) i.textContent = lasting(now() - Number(i.dataset.ran)); };
+const runMoves = runMover({ holder: () => $('.cv'), scroller: () => $('.scroll'), key: (x) => x.dataset.rc, still, spring: 'cubic-bezier(0.25, 0.2, 0.15, 0.95)' });
+// Tapped: all of it, and the end of what it printed. The row stays where it is, and what's under it makes way.
+function openRun(key) {
+  const k = `${(cardAt(key).r || {}).state ? 'row' : 'card'} ${key}`, was = runMoves.was(), sc = $('.scroll');
+  if (S.open.has(k)) S.open.delete(k); else S.open.add(k);
+  drawRuns();
+  S.end = sc.scrollHeight - sc.clientHeight - sc.scrollTop < 60;
+  if (S.end) sc.scrollTop = sc.scrollHeight;
+  runMoves.go(was);
 }
 const cardAt = (key) => { const [k, n] = key.split(':'); return { at: k, n: Number(n), r: runOf(k, Number(n)) }; };
 async function runDo(key, does) {
@@ -460,7 +480,7 @@ function outWords() {
   const V = S.see, r = V && V.out && cardAt(V.out).r;
   if (!r) return;
   $('.see small').innerHTML = `${esc(runWord(r))}${r.state === 'failed' ? ` · exit ${esc(r.code)}` : ` · ${runTime(r)}`}`;
-  const b = $('.see .rb'), on = going(r); b.hidden = !on; b.innerHTML = on ? stopBt(r, esc(V.out), true) : '';
+  const b = $('.see .rb'), on = going(r); b.hidden = !on; b.innerHTML = on ? `<button class="bt soft big" data-rstop="${esc(V.out)}"${stopOff(r)}>${I.halt}${stopWord(r)}</button>` : '';
 }
 async function outLoad(V) {
   if (S.see !== V) return;
@@ -612,7 +632,7 @@ function drawTalk(from) {
   const top = sc.scrollTop, below = sc.scrollHeight - top, kids = box.children;
   // Earlier ones put in front: what's being read stays where it is.
   const front = from === 0 && kids.length && t.items.length > kids.length && kids[0].dataset.k !== t.items[0].k;
-  const stay = ownStay(), sel = writing.picked(), said = from ? answers() : null;
+  const runs = runMoves.was(), stay = ownStay(), sel = writing.picked(), said = from ? answers() : null;
   while (kids.length > from) kids[from].remove();
   box.append(...t.items.slice(from).map(group));
   writing.place();
@@ -624,7 +644,9 @@ function drawTalk(from) {
   if (S.see && S.see.out) { outWords(); outLoad(S.see); }
   if (S.end) S.room.none(); else S.room.trim();
   if (said) answersCome(said);
-  if (S.end) { sc.scrollTop = sc.scrollHeight; if (from) writing.glide(sc.scrollTop - top); } else if (front) sc.scrollTop = sc.scrollHeight - below;
+  let by = 0;
+  if (S.end) { sc.scrollTop = sc.scrollHeight; if (from) { by = sc.scrollTop - top; writing.glide(by); } } else if (front) sc.scrollTop = sc.scrollHeight - below;
+  runMoves.go(runs, by);
 }
 // What the user answered, among the last rows: a line that wasn't there rises into the conversation.
 const ROWS = '#items > :nth-last-child(-n+30) :is(.you, .did.said), #tail .you';
@@ -677,6 +699,7 @@ function ticks() {
   drawRow();
   for (const i of app.querySelectorAll('[data-since]')) { const a = Number(i.dataset.since), ms = a ? now() - a : 0; i.textContent = ms > 2000 ? lasting(ms) : ''; }
   for (const i of app.querySelectorAll('[data-run]')) i.textContent = span(now() - Number(i.dataset.run));
+  runTicks();
 }
 setInterval(() => { if (!document.hidden) { ticks(); for (const i of app.querySelectorAll('[data-ago]')) i.textContent = agoOf(Number(i.dataset.ago)); } }, 1000);
 
@@ -1549,7 +1572,8 @@ app.addEventListener('click', (e) => {
   if ((b = q('[data-rsay]'))) { runSay(b.dataset.rsay === 'yes'); return; }
   if ((b = q('[data-doing]'))) { history.pushState({ talk: at(), see: { doing: b.dataset.doing } }, '', location.href); moved(); return; }
   if ((b = q('[data-rout]'))) { history.pushState({ talk: at(), see: { out: b.dataset.rout } }, '', location.href); moved(); return; }
-  if ((b = q('[data-rcopy]'))) { const [k, n] = b.dataset.rcopy.split(':'), x = S.talk.items.find((y) => y.k === k); navigator.clipboard.writeText(shells(x.text)[Number(n)].shown).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); }, () => drop('Couldn’t copy it.')); return; }
+  if ((b = q('[data-rcopy]'))) { const [k, n] = b.dataset.rcopy.split(':'), x = S.talk.items.find((y) => y.k === k); navigator.clipboard.writeText(shells(x.text)[Number(n)].shown).then(() => runCopied(b), () => drop('Couldn’t copy it.')); return; }
+  if ((b = q('[data-ropen]'))) { if (!runPicked(b)) openRun(b.dataset.ropen); return; }
   if ((b = q('[data-near]'))) { nearDo(b); return; }
   if ((b = q('[data-say]'))) { answer('answer', { choice: b.dataset.say }); return; }
   if ((b = q('[data-op]'))) {

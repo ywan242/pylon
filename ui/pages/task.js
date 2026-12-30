@@ -5,6 +5,7 @@
 // the page it works in beside it.
 const T = {
   had: 0, want: null, wants: [], old: '', older: false, // the steps it has: from this one on; from where they're asked for, and who waits (stepsFrom)
+  runOpen: new Set(), // the suggested commands opened (sayHtml)
   from: null, // the step its page begins with (stepsHtml); null: to be chosen
   member: null, // the crew member whose view is open (its name), or null for the task
   id: params.get('id'), task: null, ready: null,
@@ -535,22 +536,34 @@ const ICON_STEP = {
   chev: '<path d="M6 4l4 4-4 4"/>',
 };
 const iconSvg = (k) => `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_STEP[k] || ICON_STEP.run}</svg>`;
-// A command the agent suggested for the person to run (a ```sh block in what it said) is an action
-// card: Run runs it in the task's terminal beside the task, and the agent gets the result in a new turn.
+// A command the agent suggested for the person to run (a ```sh block in what it said) is a card with Run (runcard.js): it runs in
+// the task's terminal beside the task, and the agent gets the result in a new turn.
 const unesc = (h) => { const d = document.createElement('textarea'); d.innerHTML = h; return d.value; };
-function sayHtml(text, t) {
+function sayHtml(text, t, said) {
   return md(text).replace(/<pre class="mdpre" data-sh>([\s\S]*?)<\/pre>/g, (all, code) => {
     const shown = unesc(code).trim();
     const cmd = runnable(shown);
     if (!cmd || t.there) return all; // (someone else's agent: nothing it says runs here with a click)
-    const r = (t.ran || {})[cmd];
-    const head = r && r.asks ? '<div class="askq wait"><span>Waiting for you in Terminal</span></div>'
-      : r && r.state === 'running' ? `<div class="askq wait"><span class="ui-spinner sm"></span><span>Running in Terminal…</span></div>`
-      : r ? `<div class="askq"><span class="askfrom">${esc(t.agentName)} · </span>${r.stopped ? 'Stopped' : 'Ran'} in Terminal${r.code && !r.stopped ? ` · exit ${esc(r.code)}` : ''}</div>`
-      : `<div class="askq"><span class="askfrom">${esc(t.agentName)} · </span>Run this in your terminal?</div>`;
-    const go = r && r.state === 'running' ? `<button class="ui-button primary" data-runshow>Show</button>` : `<button class="ui-button primary" data-runcmd>${r ? 'Run again' : 'Run'}</button>`;
-    return `<div class="ask runcard" data-run="${esc(cmd)}" data-copy="${esc(shown)}">${head}<div class="askcmd">${code}</div><div class="opts">${go}<button class="ui-button" data-runcopy>Copy</button></div></div>`;
+    const r = runFor((t.ran || {})[cmd], said), state = !r ? '' : r.asks ? 'waiting' : r.state === 'running' ? 'running' : r.stopped ? 'stopped' : r.code ? 'failed' : 'done';
+    const on = state === 'running' || state === 'waiting', since = r ? `<span data-ago="${r.at}">${esc(ago(r.at))}</span>` : '';
+    const { look, html } = runHtml({ shown, cmd, state, open: T.runOpen.has(`${r ? 'row' : 'card'} ${said || 0} ${cmd}`),
+      when: state === 'running' ? `<span data-ran="${r.at}">${lasting(Date.now() - r.at)}</span>` : state === 'waiting' ? 'Waiting for you' : state === 'done' ? since : state ? `${state === 'failed' ? 'Failed' : 'Stopped'} · ${since}` : '',
+      tip: state === 'failed' ? `Exit code ${r.code}` : '', copy: 'data-runcopy', run: 'data-runcmd', more: 'data-runopen', act: on ? '<button class="rcword" data-runshow>Show</button>' : '' });
+    return `<div class="runcard" data-look="${look}" data-state="${state}" data-run="${esc(cmd)}" data-said="${said || 0}" data-copy="${esc(shown)}">${html}</div>`;
   });
+}
+const runMoves = runMover({ holder: () => $('convo'), scroller: () => $('scroller'), key: (x) => `${x.dataset.said} ${x.dataset.run}`, still, spring: EASE.spring });
+// Opened or closed: it stays where it is on screen, and what's under it makes way.
+function foldRun(b) {
+  const c = b.closest('[data-run]'), k = `${c.dataset.state ? 'row' : 'card'} ${c.dataset.said} ${c.dataset.run}`, was = runMoves.was(), sc = $('scroller'), y = c.getBoundingClientRect().top, held = document.activeElement === b;
+  if (T.runOpen.has(k)) T.runOpen.delete(k); else T.runOpen.add(k);
+  T.still = true; renderTask(); T.still = false;
+  const now = [...document.querySelectorAll('#convo [data-run]')].find((x) => x.dataset.said === c.dataset.said && x.dataset.run === c.dataset.run);
+  if (!now) return;
+  sc.scrollTop += now.getBoundingClientRect().top - y;
+  T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
+  if (held) { const f = now.querySelector('.rcwords[role=button], .rcgo'); if (f) f.focus({ preventScroll: true }); }
+  runMoves.go(was);
 }
 // One line of the conversation for a step (n: how many like it in a row, shown as ×n).
 // Comments on a page, sent as one message (comment.js): each with its part's picture, number and words.
@@ -575,7 +588,7 @@ function stepHtml(s, i, t, n, one, inws) {
   if (s.kind === 'you' && s.from) return msgHtml(s, s.from, 'm' + i);
   if (s.kind === 'you') return byHtml(s.who, youFiles(s.files) + (s.text || s.on || s.re ? `<div class="you">${youOn(s.on || s.re)}${esc(s.text)}</div>` : ''));
   if (s.kind === 'text' && sayOn(i)) return '<div class="say" data-saying></div>'; // being written: saying.js
-  if (s.kind === 'text') return `<div class="say">${sayHtml(s.text, t)}</div>${needsUnder((t.needsIn || {})[i])}`;
+  if (s.kind === 'text') return `<div class="say">${sayHtml(s.text, t, s.at)}</div>${needsUnder((t.needsIn || {})[i])}`;
   if (s.kind === 'sent') { const j = t.assist && t.assist.jobs[i]; return j ? jobHtml(s, 'm' + i, j) : sentHtml(s, 'm' + i); }
   if (s.kind === 'made') return thingsHtml(s, 'm' + i, true);
   // Under a turn's answer: what the agent showed, or how many files it saved. (Older turns: all it made.)
@@ -1294,7 +1307,7 @@ function drawTask() {
   const said = `${(t.steps || []).length}/${(t.queue || []).length}/${t.status}`, grew = said !== T.said;
   T.said = said;
   const top = scroller.scrollTop, high = scroller.clientHeight, was = T.liveWas, had = rowsNow();
-  const moves = T.drawnOnce && !T.still && !cut;
+  const moves = T.drawnOnce && !T.still && !cut, ran = moves ? runMoves.was() : null;
   patch($('convo'), h);
   heard.paint();
   if (moves) { rowsMove(was); if (grew) rowsCome(had); } else T.liveWas = T.liveAt;
@@ -1314,8 +1327,10 @@ function drawTask() {
   put($('pbar'), cur ? barHtml(cur) : '');
   $('pbar').hidden = !cur;
   T.cur = cur;
+  let by = 0;
   if (T.stick || (atEnd && !T.still)) T.room.none();
-  if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; if (moves && (grew || scroller.clientHeight !== high)) glide(scroller.scrollTop - top); T.stick = false; T.atEnd = true; }
+  if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; if (moves && (grew || scroller.clientHeight !== high)) { by = scroller.scrollTop - top; glide(by); } T.stick = false; T.atEnd = true; }
+  runMoves.go(ran, by);
   T.drawnOnce = true;
   T.room.trim();
   if (T.from && !T.moreT && scroller.clientHeight && scroller.scrollHeight - scroller.clientHeight < 1500) T.moreT = setTimeout(() => { T.moreT = null; showMore(); }, 0); // (many steps can be one row)
@@ -1638,7 +1653,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-pclose]'))) { const tab = b.dataset.pclose; if (T.task.hands && T.task.hands.tab === tab) { paneHide(); return; } /* still needs them: only shut, with its dot */ if (T.pane.pick === tab) T.pane.pick = ''; if (T.pane.mine === tab) T.pane.mine = ''; call('task-pane-close', { task: T.id, tab: b.dataset.pclose, key: b.dataset.pkey }).then(reload); return; }
   if ((b = el('[data-runcmd]'))) {
     b.disabled = true;
-    call('task-run-cmd', { id: T.id, cmd: b.closest('[data-run]').dataset.run }).then((r) => {
+    call('task-run-cmd', { id: T.id, cmd: b.closest('[data-run]').dataset.run, said: Number(b.closest('[data-run]').dataset.said) }).then((r) => {
       b.disabled = false; // the card stays as it is when nothing in it changed
       if (r && r.busy) toast('The terminal is still running a command.');
       if (r && r.tab) { paneShow(r.tab); }
@@ -1647,7 +1662,8 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if ((b = el('[data-runshow]'))) { const p = (T.task.pages || []).find((x) => x.key === 'term'); if (p) { paneShow(p.tab); renderTask(); } return; }
-  if ((b = el('[data-runcopy]'))) { call('copy', b.closest('[data-run]').dataset.copy); b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); return; }
+  if ((b = el('[data-runcopy]'))) { call('copy', b.closest('[data-run]').dataset.copy); runCopied(b); return; }
+  if ((b = el('[data-runopen]'))) { if (!runPicked(b)) foldRun(b); return; }
   if ((b = el('[data-pold]'))) { oldOpen(b.dataset.pold); return; }
   if ((b = el('[data-ptab]'))) { paneShow(b.dataset.ptab); renderTask(); reload(); return; }
   if ((b = el('[data-conn]'))) { call('open-conn', b.dataset.conn); return; }
@@ -2023,6 +2039,7 @@ api.on('barover', (on) => { const sc = $('scroller'), end = T.atEnd; sc.classLis
 api.on('picked', (m) => { if (T.task && m && m.id === T.task.id) { T.voted = m.picked ? m : null; markQ(); } });
 api.on('tasklive', (m) => { if (T.task && m && m.id === T.task.id) { T.task.live = m.live; if (m.left !== undefined) { T.task.left = m.left; renderTask(); } tickLive(); } });
 setInterval(tickLive, 1000);
+setInterval(() => { for (const e of document.querySelectorAll('#convo [data-ran]')) e.textContent = lasting(Date.now() - Number(e.dataset.ran)); }, 1000); // (a suggested command goes on after the turn)
 // "5 min" on a job handed over, "2 min ago" on a change: they go on though nothing happens.
 setInterval(() => { if (T.task) renderTask(); }, 30000);
 function tickLive() {

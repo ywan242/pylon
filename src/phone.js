@@ -112,9 +112,9 @@ function runsOf(t, items) {
     if (x.t !== 'say') continue;
     STEPS.shells(x.text).forEach(({ cmd }, n) => {
       if (!cmd) return;
-      const r = (t.runs || {})[cmd], c = { at: x.k, n, h: markOf(t.id, cmd, r), state: '' };
-      if (r && r.state === 'running') Object.assign(c, { state: r.ask ? 'waiting' : 'running', since: r.at, tail: r.ask ? '' : tail(t.outOf(cmd), 5), stop: !!r.stopAt, force: !!r.force });
-      else if (r) Object.assign(c, { state: r.stopped ? 'stopped' : r.code ? 'failed' : 'done', code: r.code || 0, ms: r.ms || 0, tail: tail(r.out, 5) });
+      const r = STEPS.runFor((t.runs || {})[cmd], x.at), c = { at: x.k, n, h: markOf(t.id, cmd, r), state: '' };
+      if (r && r.state === 'running') Object.assign(c, { state: r.ask ? 'waiting' : 'running', since: r.at, tail: r.ask ? '' : tail(t.outOf(cmd, x.at), 5), stop: !!r.stopAt, force: !!r.force });
+      else if (r) Object.assign(c, { state: r.stopped ? 'stopped' : r.code ? 'failed' : 'done', code: r.code || 0, ms: r.ms || 0, since: r.at, tail: tail(r.out, 5) });
       out.push(c);
     });
   }
@@ -206,7 +206,7 @@ class Phone {
 }
 
 // o: { name(), rows(), spaces(), task(id) (null: not one a phone may see), steps(id) (its steps, as they are), say(id, text, files), answer(id, a, name), asked(id, q): that question still waits, decline(id, q, name),
-//      run: { start(id, cmd), stop(id, force), answer(id, q, yes), out(id, cmd) }, stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, view(id, a), bytes(id, a) (phone-view.js), page(id, does, a) (phone-page.js), livePage(id) (the tab it may use now), far() (site-far.js), touched(tab), signAct(id, q, act) (a button of a sign-in's card), keep(device), off(device), pushKeys() }
+//      run: { start(id, cmd, said), stop(id, force), answer(id, q, yes), out(id, cmd, said) }, stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, view(id, a), bytes(id, a) (phone-view.js), page(id, does, a) (phone-page.js), livePage(id) (the tab it may use now), far() (site-far.js), touched(tab), signAct(id, q, act) (a button of a sign-in's card), keep(device), off(device), pushKeys() }
 // 'change' (phone): it began or stopped using this Pylon.
 class Phones extends EventEmitter {
   constructor(o) {
@@ -366,12 +366,12 @@ class Phones extends EventEmitter {
     if (a.does === 'yes' || a.does === 'no') return { ok: this.o.run.answer(t.id, String(a.q || ''), a.does === 'yes') };
     const { cmd } = said(t, a.at)[a.n | 0] || {};
     if (!cmd) return { gone: true };
-    const r = (t.runs || {})[cmd];
-    if (a.does === 'out') { const s = this.o.run.out(t.id, cmd), cut = s.length > OUT_MAX; return { cmd, text: cut ? s.slice(-OUT_MAX) : s, cut: cut || !!(r && r.cut) }; }
+    const when = t.steps[Number(a.at)].at || 0, r = STEPS.runFor((t.runs || {})[cmd], when);
+    if (a.does === 'out') { const s = this.o.run.out(t.id, cmd, when), cut = s.length > OUT_MAX; return { cmd, text: cut ? s.slice(-OUT_MAX) : s, cut: cut || !!(r && r.cut) }; }
     if (markOf(t.id, cmd, r) !== a.h) return { gone: true };
     if (a.does === 'stop' || a.does === 'force') return { ok: !!(r && r.live) && this.o.run.stop(t.id, a.does === 'force') };
     if (a.does !== 'start') return { ok: false };
-    const x = await this.o.run.start(t.id, cmd);
+    const x = await this.o.run.start(t.id, cmd, when);
     return x && x.busy ? { busy: true } : { ok: !!x };
   }
   // A file for a message, in pieces: kept here until the message comes.
