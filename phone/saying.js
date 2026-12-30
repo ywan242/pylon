@@ -26,7 +26,7 @@ function writer({ $, S, html, now, drawn, row: rowAt }) {
   const finish = () => { if (!W.k) return; const at = W.el && W.el.parentElement; drawn(stop(true)); if (at && at.id === 'writing') at.replaceChildren(); };
   // A few more words of what's being written. from: how many letters of it came before.
   function more({ k, from, text }) {
-    if (typeof text !== 'string' || !S.talk) return;
+    if (typeof text !== 'string' || !S.talk || !goes(S.talk)) return; // (its turn is over: the answer is there)
     const going = W.k && !W.whole;
     if (from ? !going || from !== W.text.length : false) return; // (some are missing: the answer itself comes)
     const all = from ? W.text + text : text;
@@ -45,9 +45,10 @@ function writer({ $, S, html, now, drawn, row: rowAt }) {
       if (x) { W.k = x.k; set(x.text, true); } else if (!goes(t)) stop();
     } else if (last && now() - (last.at || 0) < 4000) { finish(); W.moved = performance.now(); W.k = last.k; set(last.text, true); } // (all at once: an older Mac, or Codex)
   }
+  // k is only where the answer was going to be: a message that came meanwhile may have that place, and keeps it.
   function place() {
     if (!W.k || !$('#writing')) return;
-    const at = $(`#items > [data-k="${CSS.escape(W.k)}"]`) || $('#writing');
+    const x = S.talk && S.talk.items.find((y) => y.k === W.k), at = (x && x.t === 'say' && $(`#items > [data-k="${CSS.escape(W.k)}"]`)) || $('#writing');
     if (W.el.parentElement !== at || at.childNodes.length > 1) at.replaceChildren(W.el);
   }
   // Words selected in it stay so, though it's put elsewhere. → puts them back

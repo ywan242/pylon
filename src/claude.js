@@ -322,6 +322,7 @@ class Runner extends Base {
       // parent: the subagent's own tool call (Task) when a subagent said or did this; '' for the agent itself.
       const parent = ev.parent_tool_use_id || '';
       for (const c of ev.message.content || []) {
+        if (c.type === 'text' && !parent) { clearTimeout(this.sayT); this.sayT = null; } // it's all here: said again after it, it would be the next one's words
         if (c.type === 'text' && c.text.trim()) this.emit('item', { kind: 'text', text: c.text, parent });
         else if (c.type === 'tool_use' && PLAN_TOOLS.has(c.name)) { if (!parent) this.planOp(c); }
         else if (c.type === 'tool_use') { if (/^(TaskStop|KillShell|KillBash)$/.test(c.name)) this.tookBack = Date.now(); if (!parent && /^(Bash|Task|Agent)$/.test(c.name)) this.fg.set(c.id, false); if (/^(Bash|Task|Agent)$/.test(c.name) && c.input) this.cmds.set(c.id, { cmd: c.name === 'Bash' ? String(c.input.command || '') : '', desc: c.name === 'Bash' ? String(c.input.description || '').slice(0, 140) : '', at: this.at || Date.now() }); this.emit('item', { kind: 'tool', id: c.id, parent, name: String(c.name).replace(/^mcp__browser__/, ''), input: c.input || {}, command: c.name === 'Bash' && c.input ? String(c.input.command || '') : '' }); }
