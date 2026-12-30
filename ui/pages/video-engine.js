@@ -74,12 +74,12 @@ export function zoomAt(P, id, t) {
   }
   return null;
 }
-function drawPicture(g, P, T, k, s, t) {
+function drawPicture(g, P, T, k, s, t, rest) {
   const [W, H] = P.size, B = k.box ? [k.box[0] * W, k.box[1] * H, k.box[2] * W, k.box[3] * H] : [0, 0, W, H];
   const len = k.end - k.at, p = (t - k.at) / len;
   let a = 1;
   if (k.mix) a = Math.min(a, (t - k.at) / k.mix);
-  if (k.fade[0]) a = Math.min(a, (t - k.at) / k.fade[0]);
+  if (k.fade[0] && !rest) a = Math.min(a, (t - k.at) / k.fade[0]);
   if (k.fade[1]) a = Math.min(a, (k.end - t) / k.fade[1]);
   g.save();
   g.globalAlpha = clamp(a, 0, 1);
@@ -94,10 +94,10 @@ function drawPicture(g, P, T, k, s, t) {
   s.draw(g, B[0] + px, B[1] + py, w, h);
   g.restore();
 }
-// frames: what each picture clip shows now, by its id.
-export function draw(g, P, t, frames) {
+// frames: what each picture clip shows now, by its id. rest: at its beginning, not playing: without the fade in, or it would open black.
+export function draw(g, P, t, frames, rest) {
   g.fillStyle = P.back; g.fillRect(0, 0, ...P.size);
-  for (const { T, k } of picsAt(P, t)) { const s = frames.get(k.id); if (s) drawPicture(g, P, T, k, s, t); }
+  for (const { T, k } of picsAt(P, t)) { const s = frames.get(k.id); if (s) drawPicture(g, P, T, k, s, t, rest); }
   for (const T of P.tracks) if (T.kind === 'words') for (const k of T.clips) if (t >= k.at && t < k.end) drawWords(g, P, k, t);
 }
 
@@ -222,7 +222,7 @@ export class Player {
     if (was) this.g.drawImage(was, 0, 0, cw, ch);
     if (!this.playing) this.still();
   }
-  paint(frames, t) { this.g.setTransform(this.c.width / this.P.size[0], 0, 0, this.c.height / this.P.size[1], 0, 0); draw(this.g, this.P, t, frames); this.drawn = true; }
+  paint(frames, t) { this.g.setTransform(this.c.width / this.P.size[0], 0, 0, this.c.height / this.P.size[1], 0, 0); draw(this.g, this.P, t, frames, t === 0 && !this.playing); this.drawn = true; }
   // The moment it's at, drawn; asked again meanwhile, only the last one counts.
   still() {
     this.again = true;

@@ -148,7 +148,7 @@ async function run(D, h, argv, who, ctx) {
       const it = find(), height = val('--height') === undefined ? undefined : Number(val('--height'));
       if (height !== undefined && !(height >= 64 && height <= 4096)) throw bad('--height is in pixels, like 720.');
       if (!(await read())) return NO;
-      const name = store.summary(it).title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Video', to = h.outPath(val('--out') || `${name}.mp4`, ctx), p = /\.(mp4|srt)$/i.test(to) ? to : to + '.mp4';
+      const name = store.summary(it).title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Video', to = h.outPath(val('--out') || pos[1] || `${name}.mp4`, ctx), p = /\.(mp4|srt)$/i.test(to) ? to : to + '.mp4';
       if (/\.srt$/i.test(p)) {
         const x = await store.get(it), text = x.P ? require('../ui/pages/video-plan').srt(x.P, x.said) : '';
         if (!text) return { out: 'Nothing said is written down yet: pyl video words does that.', code: 64 };

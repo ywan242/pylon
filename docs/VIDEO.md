@@ -31,7 +31,8 @@ Deleted ones go to `Videos/.trash`.
 - `src/videos.js`: the store. `src/video-main.js`: files for the pages, the hidden window, what's said.
   `src/video-cmd.js`: `pyl video`. `src/hear.py`: writes down what's said.
 - `lib/mediabunny/`: reads and writes the files, with the Mac's own decoders and encoders
-  (WebCodecs). MPL-2.0, unmodified. No ffmpeg.
+  (WebCodecs). MPL-2.0, unmodified. No ffmpeg. A recording they can't play (ProRes) is made
+  into one they can by `pyl video convert`, with macOS's avconvert.
 
 ## How it works
 
