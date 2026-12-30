@@ -56,9 +56,15 @@ function itemsOf(t, want, mac) {
   w.walk(from, n);
   return lastOf(w.out, want, from);
 }
+// Which step an item begins at ('w12', a turn in its line; 'p', the prompt).
+const stepOf = (k) => (k === 'p' ? 0 : parseInt(String(k).replace(/^w/, ''), 10));
 // So many at a time, and not one fewer at the top for each one more at the end.
-function lastOf(out, want, from) {
-  const at = Math.max(0, Math.ceil((out.length - want) / (MORE / 2)) * (MORE / 2));
+// had: the first step it shows already. It stays the first until there are three times as many: cut off sooner, the page is drawn
+// anew while they read, and what they read further up is gone.
+function lastOf(out, want, from, had = -1) {
+  let at = Math.max(0, Math.ceil((out.length - want) / (MORE / 2)) * (MORE / 2));
+  const was = had < 0 ? -1 : out.findIndex((x) => stepOf(x.k) >= had);
+  if (was >= 0 && out.length - was <= want * 3) at = was;
   return { items: out.slice(at), more: at > 0 || from > 0 };
 }
 // Makes them of its steps. each: one for each thing it did (row), and a message it sent is one of those (ui/pages/fold.js, rowHtml).
@@ -130,11 +136,11 @@ const foldK = (x) => `w${x.key}`;
 // The same list, where a turn has a line for its work: { t: 'fold', text, at, stop, on: it goes on, v: another once there's more in it }.
 // What it stands for comes when it's opened (foldOf). At work its newest words are there too, now: the next ones take their place
 // (keeps: not theirs; did: something was done after them, so they're in the line as well). → turn: the last one's, on: it goes on.
-function foldedOf(t, want, mac) {
+function foldedOf(t, want, mac, had = -1) {
   const n = t.steps.length;
   for (let back = want * 12, tries = 0; ; back += want * 24, tries++) {
     // Back to where a turn begins, unless that's far: the line knows what it doesn't see (aheadOf).
-    const a = Math.max(0, Math.floor((n - back) / STEP_CUT) * STEP_CUT), x0 = a && aheadOf(t.steps, a), from = x0 && a - x0.i < 600 ? x0.i : a;
+    const far = Math.max(0, Math.floor((n - back) / STEP_CUT) * STEP_CUT), a = had >= 0 && n - had < want * 36 ? Math.min(far, had) : far, x0 = a && aheadOf(t.steps, a), from = x0 && a - x0.i < 600 ? x0.i : a;
     const w = maker(t, mac, true), l = turnsAt(t, from), z = l[l.length - 1];
     if (!from) w.prompt();
     for (const x of l) {
@@ -151,7 +157,7 @@ function foldedOf(t, want, mac) {
     }
     // Many steps may be few lines: further back then, till there's enough to read.
     if (from && w.out.length < want / 2 && tries < 8) continue;
-    return Object.assign(lastOf(w.out, want, from), z ? { turn: foldK(z), on: z.on, said: !!z.stopped } : {}); // (said: the line says it was stopped)
+    return Object.assign(lastOf(w.out, want, from, had), z ? { turn: foldK(z), on: z.on, said: !!z.stopped } : {}); // (said: the line says it was stopped)
   }
 }
 const inOf = (t, x) => [...x.fold, ...(x.now >= 0 && x.did && !x.keeps ? [x.now] : [])].sort((a, b) => a - b);
@@ -227,8 +233,8 @@ function cardsOf(t, mac) {
   });
 }
 // folds: for a phone that knows a turn's line (foldedOf); not: one with an older page.
-function talkOf(t, want, mac, folds) {
-  const l = folds ? foldedOf(t, want, mac) : itemsOf(t, want, mac);
+function talkOf(t, want, mac, folds, had = -1) {
+  const l = folds ? foldedOf(t, want, mac, had) : itemsOf(t, want, mac);
   return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working && !(t.there && t.nostop), now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), cards: cardsOf(t, mac), ...(t.signedIn ? { in: t.signedIn } : {}), site: t.site ? { conn: t.site.conn, name: t.site.name, host: t.site.host || '' } : null, error: t.error || '', cut: t.status === 'stopped' && !!t.interrupted,
     first: t.first && t.first.about ? { about: t.first.about.replace('on this Mac', 'on your Mac'), starts: t.first.starts, wait: !!t.first.wait } : null,
     took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
@@ -408,12 +414,12 @@ class Phones extends EventEmitter {
   sendTalk(p) {
     const t = this.o.task(p.talk);
     if (!t) { p.link.event('gone', { id: p.talk }); p.talk = ''; return; }
-    const { items, ...head } = talkOf(t, p.want, this.o.name(), p.folds);
+    const { items, ...head } = talkOf(t, p.want, this.o.name(), p.folds, p.last.first);
     const all = items.map((x) => JSON.stringify(x)), was = p.last.items || [], h = JSON.stringify(head);
     let same = 0;
     while (same < all.length && same < was.length && all[same] === was[same]) same++;
     if (p.last.head === h && same === all.length && same === was.length) return;
-    p.last = { head: h, items: all };
+    p.last = { head: h, items: all, first: items.length ? stepOf(items[0].k) : -1 };
     // keep: how many of the first it has already; the rest follow. clock: this Mac's, for how long things take.
     p.link.event('talk', Object.assign(head, { clock: Date.now(), keep: same, items: items.slice(same) }));
   }

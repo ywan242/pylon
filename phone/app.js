@@ -397,8 +397,8 @@ async function addPjFiles(list) {
 
 /* ---------- A conversation ---------- */
 const bar = (n) => `<div class="tb"><button class="ib" data-do="back" aria-label="Back">${I.back}</button><span class="n">${n ? mark(n) : ''}<b>${esc(n)}</b></span></div>`;
-const picBox = (k, n, what, cls) => `<button class="${cls}" data-pic="${esc(k)}:${n}:${what}" aria-label="Show the picture large"></button>`;
-const fileHtml = (f, k, n) => (f.img ? picBox(k, n, 'file', 'pic') : attOne(fileOne(f, k, n)));
+const picBox = (k, n, what, cls, name) => `<button class="${cls}" data-pic="${esc(k)}:${n}:${what}" data-as="${esc(name)}" aria-label="Show the picture large"></button>`;
+const fileHtml = (f, k, n) => (f.img ? picBox(k, n, 'file', 'pic', f.name) : attOne(fileOne(f, k, n)));
 // What's attached, as on the Mac (ui/pages/family.js). Their apps' own icons; a picture comes after (fillPics).
 const APP_OF = { design: 'designs', note: 'notes', sheet: 'sheets', video: 'videos', dashboard: 'dashboards', event: 'calendar', doc: 'files', app: 'builder' };
 const appIcon = (kind) => (APP_OF[kind] ? `<img src="${esc(APPS.uri(APP_OF[kind], true))}" alt="">` : '');
@@ -1150,6 +1150,15 @@ function pic(key, big) {
   }
   return S.pics.get(k);
 }
+// How large each was drawn, by its name: drawn again (or taken up from what waited, under another key), its box is that large from the
+// start. Else it's small for a moment, and the whole conversation drops by its height and comes back.
+const picSizes = new Map();
+function picIn(b, src) {
+  const i = new Image(), was = b.dataset.as, free = () => { b.style.width = b.style.height = ''; };
+  i.alt = '';
+  if (was) { i.onload = () => { free(); if (b.offsetWidth) picSizes.set(was, [b.offsetWidth, b.offsetHeight]); }; i.onerror = free; }
+  i.src = src; b.replaceChildren(i);
+}
 function fillPics() {
   for (const t of app.querySelectorAll('.pown textarea:not([data-on])')) { t.dataset.on = '1'; ownGrow(t); }
   for (const b of app.querySelectorAll('[data-cpic]:not([data-on])')) {
@@ -1160,7 +1169,8 @@ function fillPics() {
   }
   for (const b of app.querySelectorAll('[data-pic]:not([data-on]), [data-thumb]:not([data-on])')) {
     b.dataset.on = '1';
-    pic(b.dataset.pic || b.dataset.thumb).then((src) => { if (src) { const i = new Image(); i.alt = ''; i.src = src; b.replaceChildren(i); } else if (b.matches('.fm-pic')) b.replaceWith(el(attOne({ name: b.title, note: 'can’t be found', off: true, icon: FAM_ICON.pic }))); else if (b.dataset.pic) b.hidden = true; }).catch(() => { delete b.dataset.on; });
+    const size = picSizes.get(b.dataset.as); if (size) [b.style.width, b.style.height] = size.map((x) => `${x}px`);
+    pic(b.dataset.pic || b.dataset.thumb).then((src) => { if (src) picIn(b, src); else if (b.matches('.fm-pic')) b.replaceWith(el(attOne({ name: b.title, note: 'can’t be found', off: true, icon: FAM_ICON.pic }))); else if (b.dataset.pic) b.hidden = true; }).catch(() => { delete b.dataset.on; });
   }
 }
 async function tune(id, k) {
