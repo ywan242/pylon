@@ -8,6 +8,7 @@ const { spawn } = require('child_process');
 const os = require('os');
 const READ = require('./readout');
 const { SILENT } = require('./voice-call');
+const { LINES } = require('./talk');
 
 const DESK = [
   "You are Pylon's desk. The user talks to Pylon by voice; what they ask comes to you. Pylon runs tasks: each is an agent working on something the user asked, with their connections (websites, APIs, servers).",
@@ -34,11 +35,14 @@ const ONLY_OURS = { web_search: 'disabled', mcp_servers: {}, features: Object.fr
 
 function setUp({ findCodex, run, acts, onEvent, log, trace }) {
   const did = trace || (() => {}); // for pyl pylon log: what was used and how long it took, never what was said
-  let proc = null, buf = '', id = 0, threadId = '', turnId = '', state = 'off', answerFor = null, turn = 0, began = 0, sent = new Map();
+  let proc = null, stale = false, buf = '', id = 0, threadId = '', turnId = '', state = 'off', answerFor = null, turn = 0, began = 0, sent = new Map();
   // The voice: GPT-Live 1.2 where ChatGPT's server gives it to this sign-in, else Codex's own (1.1 in
   // codex-cli 0.179). A refusal is remembered until Pylon restarts. trying: errors then aren't the user's.
   let liveModel = 'gpt-live-1.2', trying = false;
   const waits = new Map();
+  // Codex's or ChatGPT's no, in plain words; why: what stands in the way (src/talk.js).
+  // ChatGPT's 404 to a call is its plan (docs/VOICE.md); that a thread or a model wasn't found isn't.
+  const refusal = (m) => (/\b404\b/.test(m) && !/(thread|conversation|session|model)\W+(\w+\W+){0,3}not found/i.test(m.replace(/\b404 not found\b/ig, '404')) ? Object.assign(new Error(LINES.noplus), { why: 'noplus' }) : /API key/i.test(m) ? Object.assign(new Error(LINES.apikey), { why: 'apikey' }) : new Error(m));
   const say = (x) => { try { onEvent(x); } catch (e) { /* the page is gone */ } };
   const setState = (s, extra) => { state = s; if (s !== 'live') reader.clear(); say(Object.assign({ type: 'state', state: s }, extra || {})); };
   const send = (m) => { if (proc && proc.stdin.writable) proc.stdin.write(JSON.stringify(m) + '\n'); };
@@ -136,12 +140,12 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
       case 'thread/realtime/transcript/delta': if (p.role !== 'user') reader.began(); else say({ type: 'hears' }); break;
       case 'thread/realtime/transcript/done': { const quiet = reader.said(p.role, p.text); say({ type: 'said', role: p.role, text: String(p.text || '').trim(), ...(quiet ? { quiet } : {}) }); break; }
       case 'thread/realtime/error':
-        if (answerFor) answerFor.rej(new Error(p.message));
+        if (answerFor) { answerFor.rej(trying ? new Error(p.message) : refusal(p.message)); log('Voice:', p.message); break; } // (start says it)
         log('Voice:', p.message);
-        if (trying) break; // asked for GPT-Live 1.2: start tries again with Codex's own
         // Refused after the call began: the next call goes with Codex's own.
         if (liveModel && (String(p.message || '').includes(liveModel) || /(unknown|unsupported|invalid|not (found|available|supported))\W+(\w+\W+){0,2}model|model\W+(\w+\W+){0,3}(unknown|unsupported|invalid|not (found|available|supported))/i.test(String(p.message || '')))) { liveModel = ''; setState('error', { message: 'That voice isn’t available. Start Talk again.' }); break; }
-        setState('error', { message: /404|not found/i.test(p.message) ? 'Voice needs ChatGPT Plus or more on your Codex sign-in.' : /API key/i.test(p.message) ? 'Voice needs Codex signed in with ChatGPT.' : p.message });
+        // ChatGPT gave the call, so their plan has voice: it broke off, and the next one may begin.
+        setState('error', { message: /404|not found/i.test(p.message) ? 'The call broke off. Start Talk again.' : p.message });
         break;
       case 'thread/realtime/closed': setState('off', { reason: p.reason }); threadId = ''; break;
       case 'item/completed': if (p.item && p.item.type === 'agentMessage' && p.item.text) say({ type: 'desk', text: p.item.text }); break;
@@ -149,19 +153,30 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
     }
   }
 
+  // p: the Codex that ended (another may run by now).
+  function gone(p, why) {
+    if (!proc || proc !== p) return;
+    proc = null; buf = ''; threadId = '';
+    for (const w of waits.values()) w.rej(new Error(why));
+    waits.clear();
+    if (answerFor) answerFor.rej(new Error(why));
+    if (state !== 'off' && state !== 'starting') setState('off', { reason: 'codex' });
+  }
   async function ensure() {
+    // Signed in as someone else since it started: it has the old sign-in still.
+    if (proc && stale) { const old = proc; gone(old, 'Codex stopped.'); try { old.kill(); } catch (e) { /* gone */ } }
+    stale = false;
     if (proc) return;
     let c = await findCodex();
     if (!c || !c.ok) c = await findCodex(true); // just started: look again rather than say it's missing
-    if (!c || !c.ok) throw new Error('Voice needs Codex, signed in with ChatGPT.');
-    proc = spawn(c.path, ['app-server'], { env: c.env || process.env, cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'pipe'] });
-    const gone = (why) => { if (!proc) return; proc = null; buf = ''; threadId = ''; for (const w of waits.values()) w.rej(new Error(why)); waits.clear(); if (answerFor) answerFor.rej(new Error(why)); if (state !== 'off') setState('off', { reason: 'codex' }); };
-    proc.on('error', (e) => { log('Voice: Codex didn’t start:', e.message); gone('Codex didn’t start.'); });
-    proc.stdin.on('error', () => { /* closed: exit says so */ });
-    proc.stdout.setEncoding('utf8');
-    proc.stdout.on('data', (d) => { buf += d; let n; while ((n = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, n); buf = buf.slice(n + 1); if (line.trim()) onLine(line); } });
-    proc.stderr.on('data', (d) => { const s = String(d); if (/ERROR/.test(s)) log('Voice (Codex):', s.replace(/\x1b\[[0-9;]*m/g, '').trim().slice(0, 300)); });
-    proc.on('exit', () => gone('Codex stopped.'));
+    if (!c || !c.ok) throw Object.assign(new Error(LINES.none), { why: 'none' });
+    const p = proc = spawn(c.path, ['app-server'], { env: c.env || process.env, cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'pipe'] });
+    p.on('error', (e) => { log('Voice: Codex didn’t start:', e.message); gone(p, 'Codex didn’t start.'); });
+    p.stdin.on('error', () => { /* closed: exit says so */ });
+    p.stdout.setEncoding('utf8');
+    p.stdout.on('data', (d) => { if (proc !== p) return; buf += d; let n; while ((n = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, n); buf = buf.slice(n + 1); if (line.trim()) onLine(line); } });
+    p.stderr.on('data', (d) => { const s = String(d); if (/ERROR/.test(s)) log('Voice (Codex):', s.replace(/\x1b\[[0-9;]*m/g, '').trim().slice(0, 300)); });
+    p.on('exit', () => gone(p, 'Codex stopped.'));
     await call('initialize', { clientInfo: { name: 'pylon', title: 'Pylon', version: '1' }, capabilities: { experimentalApi: true } });
     send({ jsonrpc: '2.0', method: 'initialized' });
   }
@@ -201,7 +216,7 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
         });
         answer.catch(() => {}); // said below
         await call('thread/realtime/start', { threadId, outputModality: 'audio', version: 'v3', transport: { type: 'webrtc', sdp: offer }, prompt: VOICE, includeStartupContext: false, delegationAckFiller: false, // (Codex's own: other conversations on this Mac, nothing of Pylon's)
-          initialItems: now ? [{ role: 'developer', text: String(now).slice(0, 8000) }] : null, ...(model ? { model } : {}) });
+          initialItems: now ? [{ role: 'developer', text: String(now).slice(0, 8000) }] : null, ...(model ? { model } : {}) }).catch((e) => { throw trying ? e : refusal(e.message); });
         return answer;
       };
       let sdp = null;
@@ -228,7 +243,7 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
       return sdp;
     } catch (e) {
       if (e.stopped || mine !== turn) return '';
-      setState('error', { message: e.message });
+      setState('error', { message: e.message, why: e.why });
       throw e;
     }
   }
@@ -260,7 +275,9 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
     try { await call('thread/realtime/appendText', { threadId, role: 'developer', text: String(text).slice(0, 2000) }); return true; } catch (e) { return false; }
   }
   const quit = () => { if (proc) { try { proc.kill(); } catch (e) { /* gone */ } } };
-  return { start, stop, tell, speak, answer, meant: reader.meant, past: reader.past, idle: reader.idle, until: reader.until, fresh: reader.fresh, whole: reader.whole, note, quit, state: () => state, name: () => liveModel.replace(/^gpt-live/, 'GPT-Live').replace('-1', ' 1') || 'GPT-Live' };
+  // The next call begins with a Codex that has the sign-in as it is now (one going on isn't touched).
+  const renew = () => { stale = true; };
+  return { start, stop, renew, tell, speak, answer, meant: reader.meant, past: reader.past, idle: reader.idle, until: reader.until, fresh: reader.fresh, whole: reader.whole, note, quit, state: () => state, name: () => liveModel.replace(/^gpt-live/, 'GPT-Live').replace('-1', ' 1') || 'GPT-Live' };
 }
 
 module.exports = { setUp };

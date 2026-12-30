@@ -21,13 +21,14 @@ const MENUBAR = require('./menubar');
 //   shelf-main: filesShown
 //   sites-main: look
 //   tabs-main: connOfTab srcOf stripTabs srcTabs
+//   talk-main: talkHere
 //   taskview-main: taskList
 //   window-main: prefs usedThere
 //   workspaces-main: inUse connNeeds ofPylon
 let kindOf, connOfTab, cardsWaiting, look, products, pylon, farSite, param, projects, APP_PAGES, apps, catalogNow, wsNow,
   commentPage, taskName, conns, workspaces, inUse, pushState, srcOf, stripTabs, bare, settingUp, connNeeds, inNow, siteOf,
   filesShown, taskList, needsList, ofPylon, visits, srcTabs, settingsNeedsNow, aiNeeds, aiView, prefs, wsView, pylOnPathNow,
-  devices, usedThere, updater, settings, waitsFor, projectOf, send;
+  devices, usedThere, updater, settings, waitsFor, projectOf, send, talkHere;
 function take(o) {
   ({ kindOf = kindOf, connOfTab = connOfTab, cardsWaiting = cardsWaiting, look = look, products = products, pylon = pylon,
     farSite = farSite, param = param, projects = projects, APP_PAGES = APP_PAGES, apps = apps, catalogNow = catalogNow,
@@ -36,7 +37,7 @@ function take(o) {
     inNow = inNow, siteOf = siteOf, filesShown = filesShown, taskList = taskList, needsList = needsList, ofPylon = ofPylon,
     visits = visits, srcTabs = srcTabs, settingsNeedsNow = settingsNeedsNow, aiNeeds = aiNeeds, aiView = aiView, prefs = prefs,
     wsView = wsView, pylOnPathNow = pylOnPathNow, devices = devices, usedThere = usedThere, updater = updater,
-    settings = settings, waitsFor = waitsFor, projectOf = projectOf, send = send } = o);
+    settings = settings, waitsFor = waitsFor, projectOf = projectOf, send = send, talkHere = talkHere } = o);
 }
 
 function tabView(t) {
@@ -115,6 +116,7 @@ function pylState() {
     files: { page: filesShown(act) },
     tasks: taskList(activeTask), needs: needsList().length, projects: projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, created: x.created, ...(ofPylon(x) ? { pylon: true } : {}) })).concat((visits ? visits.live() : []).map((v) => ({ id: v.id, name: v.name, ws: workspaces.of(v.ws).id, created: v.added, there: { from: v.from, on: visits.on_(v.id) } }))), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setNeeds: settingsNeedsNow() + aiNeeds(), aiTrouble: aiView(), prefs: prefs(), ws: wsView(), pylOnPath: pylOnPathNow(),
     devices: devices ? devices.view(usedThere()) : null,
+    talk: talkHere(),
     update: updater && updater.state().ready ? updater.state().ready : '',
     // A website and its APIs, grouped in the sidebar: site → its name.
     svcs: Object.fromEntries([...SV.services(conns.list(), settings.get('svcNames'))].map(([site, v]) => [site, v.name])),

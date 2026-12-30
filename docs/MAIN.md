@@ -51,6 +51,7 @@ made for one piece of work.)
 | attach-main.js | files put in a message |
 | messages-main.js | messages: the queue, the inbox, between agents, answers |
 | phone-main.js | what the phone sees |
+| talk-main.js | can they talk to Pylon, and connecting ChatGPT for it |
 | voice-main.js | the voice call and what it can do |
 | screen-main.js | pyl screen: what the user has open |
 | cli-main.js | the pyl command installed, and what's missing |

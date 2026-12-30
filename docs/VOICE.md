@@ -104,6 +104,25 @@ the one speaking isn't confirmed.)
   user is only context, it doesn't answer it.
 - The microphone (the app's Info.plist has NSMicrophoneUsageDescription; macOS asks once).
 
+## Before a call
+
+Whether ChatGPT is connected is known before Talk is pressed, so nothing starts that can't go on: no microphone, no Codex.
+
+- `src/talk.js` decides: `ready` (true, false, null: not looked yet), `why` (`none`: no Codex; `signedout`; `apikey`;
+  `noplus`: Free or Go, or a call was refused for it, believed for an hour or until the account changes) and `line`, the
+  words. A look that gets no answer changes nothing: the last clear one holds, and with none yet the call goes through.
+  Only a call refused before ChatGPT gave it says something of the plan; one that breaks off later doesn't.
+- `src/codex-account.js` asks Codex who is signed in and on what plan. `src/talk-main.js` looks as Pylon starts, when
+  Codex's `auth.json` changes (its date, never what's in it), and when the window or a phone comes back and it wasn't ready.
+- The window has it in its state (`S.talk`), a phone in `look` and the event `talks` (`voice.V.can`). Pressed when it isn't
+  ready, the window sends itself `pylon-talk-needs`. The main process says no too (`talkOk`).
+- Connecting from there: `Talk.connect() / open() / stop() / again()` in the window, `voice.connect() / unconnect() /
+  again()` on the phone. How it goes is `connect`: `{ how, state: installing | starting | waiting | failed, message }`.
+  On this Mac (`how: browser`) as Settings › AI does it. From a phone or another Mac (`how: code`) with a code: the page
+  (`url`) opens in that phone's own browser and the `code` is typed there; only the screen that asked is given it, and it ends when that phone or Mac is taken off this one. The
+  usual page can't be used there: it comes back to an address on the Mac itself. An agent can't start or stop any of it.
+- It takes the place of the sign-in Codex had, an API key too.
+
 ## Tested (14 Dec 2026, codex-cli 0.177.4, ChatGPT Plus)
 
 In the test copy, with a recorded question played in as the microphone

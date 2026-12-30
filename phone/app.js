@@ -154,7 +154,7 @@ function look() {
   call('look', { talk: at(), want: S.want, folds: 2, to: jobs.wants(at()) }).then((r) => {
     if (r.want > S.want) S.want = r.want; // (as far back as the place it's to go to)
     if (r.mac && r.mac !== S.dev.name) { S.dev.name = r.mac; keep(KEY, S.dev); }
-    S.vapid = r.key || ''; S.push = !!r.push;
+    S.vapid = r.key || ''; S.push = !!r.push; voice.can(r.voice);
     subAgain(); if (S.page === 'home') drawHome();
     if (at() && !r.talk) { drop('That conversation isn’t there any more.'); leave(); }
   }).catch(() => {});
@@ -165,6 +165,7 @@ function got(ev, d) {
   if (ev === 'bye') return off();
   if (ev === 'site') { if (S.see && S.see.live) S.see.live.got(d); return undefined; }
   if (ev === 'voice') { if (d.type === 'go') visit(d.task ? d.task.id : ''); else voice.event(d); return undefined; }
+  if (ev === 'talks') { voice.can(d); return undefined; }
   if (d && d.clock) S.skew = Date.now() - d.clock;
   if (ev === 'home') { S.home = d; if (inPj()) lookPj(); else if (!at()) draw(); return undefined; }
   if (ev === 'project') { if (d.id === inPj()) lookPj(); return undefined; }

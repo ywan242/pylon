@@ -16,13 +16,14 @@ const SCR = require('./screens');
 //   screen-main: screenKeep onScreen
 //   state-main: tabView
 //   tabs-main: openTask closeTab showSource openSettings
+//   talk-main: talkOk talkPhone talkRefused
 //   taskview-main: taskPages
 //   window-main: bringUp
 //   workspaces-main: assistant switchWs
 let phoneMay, conns, assistant, cardsWait, voice, taskName, busyTask, agentTeam, asks, answerKey, needsList, answerTask,
   replyTask, sendPages, sendVbar, devices, trace, agentsLive, workspaces, wsOfTask, askShown, screenKeep, payWaits, keyWaits,
   signWaits, pylon, taskRunners, queueReply, openTask, bringUp, tabView, isTask, param, onScreen, stopTask, taskPages, paneTab,
-  setSideHidden, switchWs, closeTab, needsNow, phoneTask, inCall, send, showSource, openSettings;
+  setSideHidden, switchWs, closeTab, needsNow, phoneTask, inCall, send, showSource, openSettings, talkOk, talkPhone, talkRefused;
 function take(o) {
   ({ phoneMay = phoneMay, conns = conns, assistant = assistant, cardsWait = cardsWait, voice = voice, taskName = taskName,
     busyTask = busyTask, agentTeam = agentTeam, asks = asks, answerKey = answerKey, needsList = needsList,
@@ -32,7 +33,7 @@ function take(o) {
     queueReply = queueReply, openTask = openTask, bringUp = bringUp, tabView = tabView, isTask = isTask, param = param,
     onScreen = onScreen, stopTask = stopTask, taskPages = taskPages, paneTab = paneTab, setSideHidden = setSideHidden,
     switchWs = switchWs, closeTab = closeTab, needsNow = needsNow, phoneTask = phoneTask, inCall = inCall, send = send,
-    showSource = showSource, openSettings = openSettings } = o);
+    showSource = showSource, openSettings = openSettings, talkOk = talkOk, talkPhone = talkPhone, talkRefused = talkRefused } = o);
 }
 
 // A call: whom it's with, what the others do meanwhile, and answers given by voice (src/voice-call.js decides it all).
@@ -323,10 +324,12 @@ const PHONE_ACTS = {
 const voiceActs = () => Object.fromEntries(Object.keys(PHONE_ACTS).concat(Object.keys(CALL_ACTS)).map((k) => [k, (a) => (CALL_ACTS[k] ? voiceAt.run(() => CALL_ACTS[k](a)) : voicePhone ? PHONE_ACTS[k](a) : VOICE_ACTS[k] ? voiceAt.run(() => VOICE_ACTS[k](a)) : undefined)]));
 // The phone's side of a call: its offer in and the answer out, as the window's (voice-start); one call at a time, the newest.
 async function phoneVoice(who, a) {
+  if (['ready', 'connect', 'unconnect'].includes(a.does)) return talkPhone(who.id, a.does, a);
   const mine = voicePhone && voicePhone.id === who.id;
   // Someone speaks there. The answer says whether that call is still Pylon's: not after Pylon reopened.
   if (a.does === 'heard') { const on = !!mine && inCall(); if (on) voiceLast = Date.now(); if (on && a.take) call.take(true, true); if (on && a.me) call.heard(); if (on && a.cue) trace('voice', `the notes on the phone: steady after ${a.cue}`); return on; }
   if (a.does === 'stop') { if (mine) { await voice.stop(); if (voicePhone && voicePhone.id === who.id) voicePhone = null; } return true; }
+  await talkOk();
   if (voice.state() !== 'off') { if (!voicePhone) voiceAt.run(() => send('voice-toggle', { stop: true })); await voice.stop('taken'); }
   voicePhone = who; voiceSent = {};
   voiceTurn(phoneMay(a.to) ? a.to : voiceHome());
@@ -360,6 +363,7 @@ const setVoiceAt = (v) => { voiceAt = v; };
 function voiceEvent(e) {
   voiceLast = Date.now();
   if (e.type === 'state') trace('voice', e.state, e.reason || '', e.message || '', voicePhone ? 'on a phone' : '');
+  if (e.type === 'state' && e.why) talkRefused(e.why);
   if (e.type === 'hears') { call.heard(true); return; }
   if (e.type === 'said' && e.role === 'user') { voiceHeard = voiceLast; if (/[\p{L}\p{N}]/u.test(e.text)) call.heard(true); }
   if (e.type === 'busy') call.busy(e.on);

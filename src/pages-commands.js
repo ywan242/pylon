@@ -22,7 +22,7 @@ const crypto = require('crypto');
 const { VERSION } = require('./mcp');
 // Handed in (main.js, give):
 //   agents-main: AGENTS
-//   ai-main: aiTry agentOptions agentStatus testAuthNow
+//   ai-main: aiTry agentOptions agentStatus testAuthNow installed
 //   asks-main: seenTask asks answeredHere answer cardsWait signWaits cardFront writings needsList needsPastNow pastList pastOpen placeAt
 //   attach-main: DRAFTS staged attachInfo attachMove attachSave inAtt IMG_EXT attachedOf attachThumb
 //   cli-main: checkSetup cliInfo cliInstall
@@ -88,7 +88,7 @@ let prefs, bare, setSideHidden, openSettings, welcomeStart, inWelcome, usageTold
   designDir, showDesignPage, designChanged, ownPage, askTo, askSend, noteOut, taskFilePath, runFile, runInTaskTerm, FILE_KEY,
   PAGES_SEEN, cardsWait, signWaits, cardFront, showUse, paneMine, showTab, writings, leftOf, leftOut, answerTask, needsList,
   needsPastNow, pastList, pastOpen, placeAt, openProject, findAgy, agentOptions, terms, localTermStart, termStart, localTermSize, mailNow, checkSetup,
-  agentStatus, signIns, setup, testAuthNow, signInTabs, conf, writeJson, mcp, cliInfo, cliInstall, confirmOwner, allStores,
+  agentStatus, installed, signIns, setup, testAuthNow, signInTabs, conf, writeJson, mcp, cliInfo, cliInstall, confirmOwner, allStores,
   dirSize, clearData, updater, projectJobs, projectJob;
 let jobAsk = null; // { id: a project, job }: come for that one on its page
 function take(o) {
@@ -140,7 +140,7 @@ function take(o) {
     showTab = showTab, writings = writings, leftOf = leftOf, leftOut = leftOut, answerTask = answerTask, needsList = needsList,
     needsPastNow = needsPastNow, pastList = pastList, pastOpen = pastOpen, placeAt = placeAt, openProject = openProject, findAgy = findAgy, agentOptions = agentOptions,
     terms = terms, localTermStart = localTermStart, termStart = termStart, localTermSize = localTermSize, mailNow = mailNow,
-    checkSetup = checkSetup, agentStatus = agentStatus, signIns = signIns, setup = setup, testAuthNow = testAuthNow,
+    checkSetup = checkSetup, agentStatus = agentStatus, installed = installed, signIns = signIns, setup = setup, testAuthNow = testAuthNow,
     signInTabs = signInTabs, conf = conf, writeJson = writeJson, mcp = mcp, cliInfo = cliInfo, cliInstall = cliInstall,
     confirmOwner = confirmOwner, allStores = allStores, dirSize = dirSize, clearData = clearData, updater = updater, projectJobs = projectJobs, projectJob = projectJob } = o);
 }
@@ -1064,23 +1064,8 @@ async function pageCommand(t, cmd, arg) {
     // Connect: one button for an AI that isn't on this Mac yet. Installs it (setup.js, no password
     // needed), then opens its sign-in, unless it's signed in already.
     case 'ai-connect': {
-      const id = String(a), find = { claude: findClaude, codex: findCodex, antigravity: findAgy }[id];
-      if (!find || !signIns[id]) throw new Error('No agent ' + a);
-      if (!(await find(true)).ok) {
-        const r = await setup.install(id), bad = (why) => USE.wrong({ area: 'install', step: 'install', code: USE.why(why) });
-        if (!r.ok) { bad(r.message); return r; }
-        if (r.started) {
-          // Already installing (another press, or For developers › Install): wait for it here too,
-          // so the sign-in opens after. A second press that waits finds the first one signing in.
-          const until = Date.now() + 20 * 60000;
-          while (!(await find(true)).ok && Date.now() < until && ((setup.list().find((x) => x.id === id) || {}).state || '').match(/^(installing|waiting)$/)) await new Promise((ok) => setTimeout(ok, 3000));
-          if (signIns[id].busy) return { ok: true, installing: true };
-          const was = setup.list().find((x) => x.id === id) || {};
-          if (was.state === 'failed') bad(was.message);
-          if (was.state === 'failed') return { ok: false, message: was.message || 'It didn’t install.' };
-        }
-        if (!(await find(true)).ok) return { ok: false, message: 'It installed, but Pylon can’t find it. Try Connect again.' };
-      }
+      const id = String(a), r = await installed(id);
+      if (!r.ok || r.installing) return r;
       if (testAuthNow()) delete testAuthNow()[id];
       const st = await agentStatus();
       sendPages('status', st); checkSetup();

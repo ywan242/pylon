@@ -319,11 +319,11 @@ class Phones extends EventEmitter {
       if (p.talk) this.o.seen(p.talk);
       this.o.looked();
       setImmediate(() => this.send(p));
-      return { v: V, mac: this.o.name(), talk: p.talk, want, push: !!d.push, key: this.o.pushKeys().pub };
+      return { v: V, mac: this.o.name(), talk: p.talk, want, push: !!d.push, key: this.o.pushKeys().pub, voice: this.o.talk(d.id) };
     }));
     // Talking to Pylon: its call's offer in, the answer out (src/voice.js); what's said and done comes as events.
     const voice = { id: d.id, talk: () => p.talk, send: (e) => l.event('voice', e) };
-    l.handle('voice', did((a) => this.o.voice(voice, { does: ['stop', 'heard'].includes(a.does) ? a.does : 'start', sdp: String(a.sdp || '').slice(0, 100000), to: String(a.to || ''), take: a.does === 'heard' && !!a.take, me: a.does === 'heard' && !!a.me, cue: String(a.cue || '').replace(/[^\w ,]/g, '').slice(0, 60) })));
+    l.handle('voice', did((a) => this.o.voice(voice, { does: ['stop', 'heard', 'ready', 'connect', 'unconnect'].includes(a.does) ? a.does : 'start', again: !!a.again, sdp: String(a.sdp || '').slice(0, 100000), to: String(a.to || ''), take: a.does === 'heard' && !!a.take, me: a.does === 'heard' && !!a.me, cue: String(a.cue || '').replace(/[^\w ,]/g, '').slice(0, 60) })));
     p.hush = () => Promise.resolve(this.o.voice(voice, { does: 'stop' })).catch(() => {});
     // The message box had been tapped and no keyboard came: it got a new box. Said in the log, as nobody sees it here.
     l.handle('nokeys', did((a) => { this.o.noKeys(String(a.tap || '').replace(/[^\w ,+-]/g, '').slice(0, 200)); return true; }));
@@ -438,6 +438,8 @@ class Phones extends EventEmitter {
     // keep: how many of the first it has already; the rest follow. clock: this Mac's, for how long things take.
     p.link.event('talk', Object.assign(head, { clock: Date.now(), keep: same, items: items.slice(same) }));
   }
+  // Whether they can talk to Pylon is another answer, or connecting ChatGPT went on (talk-main.js): each its own.
+  talks() { for (const p of this.open()) if (p.on) p.link.event('talks', this.o.talk(p.d.id)); }
   // A card answered: the other phones that show it say where, for a moment.
   answered(id, q, by, not) { for (const p of this.open()) if (p.name !== not && p.talk === id) p.link.event('answered', { id, q, by }); }
 
