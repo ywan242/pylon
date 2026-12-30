@@ -12,6 +12,21 @@ const ROW = {
 // Never the last word before the dots.
 const HANGS = /^(a|an|the|of|on|in|to|and|or|with|for|at|by|from|its|every|·|–|—|-|&|\+)$/i;
 
+// Pylon's crystal (assets/icon.svg), the mark for at work: light goes round its four faces. All of a round is drawn once, side by
+// side in one picture that steps past (pyl.css and the phone's app.css: rowgem), so only one thing moves. The first drawing has all faces lit: at rest.
+const GEM = (() => {
+  const N = 36, S = 14, faces = [['M0-6.2-4.4-.64 0 .54Z', '#A9E4FF'], ['M0-6.2 4.4-.64 0 .54Z', '#62BDF2'], ['M4.4-.64 0 .54 0 6.2Z', '#2563B8'], ['M-4.4-.64 0 .54 0 6.2Z', '#3D8FDF']]; // clockwise
+  const light = (u) => (u < 0.2 ? Math.sin(u / 0.4 * Math.PI) : u < 0.85 ? (1 + Math.cos((u - 0.2) / 0.65 * Math.PI)) / 2 : 0); // up fast, down slowly
+  const one = (n) => `<g transform="translate(${n * S + S / 2} ${S / 2})">${faces.map(([d, c], i) => `<path d="${d}" fill="${c}" stroke="${c}" stroke-width=".12" stroke-linejoin="round" opacity="${n ? (0.22 + 0.78 * light(((n - 1) / N - i / 4 + 1) % 1)).toFixed(3) : 1}"/>`).join('')}</g>`;
+  const w = (N + 1) * S;
+  return `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${S}" viewBox="0 0 ${w} ${S}">${Array.from({ length: N + 1 }, (_, n) => one(n)).join('')}</svg>`)}")`;
+})();
+function gem() {
+  const g = Object.assign(document.createElement('span'), { className: 'rgem' });
+  g.append(document.createElement('i')); g.firstChild.style.backgroundImage = GEM;
+  return g;
+}
+
 // As much of a text as fits in room, with "…": whole words, but a very long one (a path) is cut by letters. wide(n): how wide its
 // first n letters are; dots: how wide "…" is.
 function fitWords(text, room, wide, dots) {
@@ -33,7 +48,7 @@ function fitWords(text, room, wide, dots) {
 
 // o: { at(): what holds it, kind: 'mac' or 'phone', arrow: its svg, less, still (words.js) }
 // → { set(id, now), end() }. id: the conversation; now: null (nothing runs), or { text, time ('': none yet), over (its turn is over,
-//   it only waits), mark (HTML in place of the dot), open, data (its data- attributes when it can be clicked), tip }
+//   it only waits), mark (HTML in place of the crystal), open, data (its data- attributes when it can be clicked), tip }
 function rowMover(o) {
   const Z = ROW[o.kind];
   let R = null, who = '', T = 0; // R: the row there now; T: the wait for the next message
@@ -43,7 +58,7 @@ function rowMover(o) {
   function make() {
     const el = part(`rowm ${o.kind}`, 'button'), mk = part('rmk'), ly = part('rly'), w = part('rwo'), t = part('rti'), ar = part('rar'), me = part('rme');
     el.type = 'button';
-    mk.innerHTML = '<i class="rg"></i><i class="dt"></i>'; ar.innerHTML = o.arrow; me.setAttribute('aria-hidden', 'true');
+    mk.append(gem()); ar.innerHTML = o.arrow; me.setAttribute('aria-hidden', 'true');
     ly.append(w, t); el.append(mk, ly, ar, me);
     return { el, mk, ly, w, t, me, now: null, next: null, words: [], slot: 0, since: 0, wide: 0, mark: '', max: 0 };
   }
@@ -102,16 +117,10 @@ function rowMover(o) {
     if (w > R.slot) { R.slot = w; if (w > Z.time) say(R.now.text, false); } // (longer than the room kept: a word less)
     if (first && moves && !document.hidden) R.t.animate([{ opacity: 0 }, { opacity: 1 }], o.less() ? 100 : { duration: 240, delay: 120, easing: ROW.out, fill: 'backwards' });
   }
-  function beat() {
-    if (o.still()) return;
-    if (R.mark) { R.mk.animate([{ transform: 'scale(1)', easing: ROW.out }, { transform: 'scale(1.4)', offset: 0.25, easing: ROW.spring }, { transform: 'scale(1)' }], { duration: 480, pseudoElement: '::after' }); return; }
-    R.mk.querySelector('.dt').animate([{ transform: 'scale(1)', easing: ROW.out }, { transform: 'scale(1.4)', offset: 0.25, easing: ROW.spring }, { transform: 'scale(1)' }], 480);
-    R.mk.querySelector('.rg').animate([{ transform: 'scale(1)', opacity: 0.5 }, { transform: 'scale(2.6)', opacity: 0 }], { duration: 600, easing: ROW.out });
-  }
   function mark(html, moves) {
     if (R.mark === html) return;
     R.mark = html;
-    R.mk.innerHTML = html || '<i class="rg"></i><i class="dt"></i>';
+    if (html) R.mk.innerHTML = html; else R.mk.replaceChildren(gem());
     R.mk.classList.toggle('in', !!html);
     if (html && moves && !o.still()) R.mk.firstElementChild.animate([{ opacity: 0, transform: 'scale(0.6)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.3, 1.4, 0.5, 1)' });
   }
@@ -133,10 +142,9 @@ function rowMover(o) {
       R.t.textContent = ''; R.slot = 0; R.since = performance.now();
     }
     mark(now.mark || '', moves);
-    R.el.classList.toggle('over', !!now.over); // (a ring: it only waits)
+    R.el.classList.toggle('over', !!now.over); // (the crystal rests: it only waits)
     clock(now.time || '', moves);
     size(moves);
-    if (!same && moves) beat();
   }
 
   function set(id, now) {

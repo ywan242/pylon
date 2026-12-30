@@ -550,16 +550,16 @@ button.act:hover { color: var(--text); }
 .side2 .rowm { bottom: var(--s-5); } .scroller.barover ~ .rowdock .rowm { bottom: 72px; }
 .rowm:not(:disabled):hover { --row: color-mix(in srgb, var(--text) 5%, var(--bg)); color: var(--text); } /* --hover, but solid: words pass under the arrow */
 .rowm:focus-visible { outline-offset: -2px; }
-.rmk { position: absolute; left: 6px; top: 5px; width: 18px; height: 18px; display: grid; place-items: center; animation: rowdot 2.4s ease-in-out infinite; }
-.rmk i { position: absolute; left: 6px; top: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--agent); } .rmk .rg { opacity: 0; }
-.rmk.in, .rowm.over .rmk { animation: none; } .rowm.over .rmk .dt { background: none; box-shadow: inset 0 0 0 1.5px var(--agent); }
-.rmk.in::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 6px; height: 6px; border-radius: 50%; background: var(--agent); box-shadow: 0 0 0 1.5px var(--row); }
+.rmk { position: absolute; left: 6px; top: 5px; width: 18px; height: 18px; display: grid; place-items: center; }
+.rgem { position: relative; width: 14px; height: 14px; overflow: hidden; } .rgem i { position: absolute; left: 0; top: 0; width: 3700%; height: 100%; background-size: 100% 100%; animation: rowgem 1.8s steps(36) infinite; } /* 37 drawings, the first at rest */
+.rowm.over .rgem i { animation: none; } @media (prefers-reduced-motion: reduce) { .rgem i { animation: none; } }
+.rmk.in::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 6px; height: 6px; border-radius: 50%; background: #3D8FDF; box-shadow: 0 0 0 1.5px var(--row); } /* (on a website's icon or a face: the crystal's blue) */
 .rly { position: absolute; left: 30px; top: 0; } .rw { display: inline-block; } .rti { position: absolute; left: 100%; top: 0; margin-left: var(--s-2); color: var(--text-faint); }
 .rol { position: absolute; left: 0; top: 0; } .rol > * { position: absolute; left: 0; top: 0; margin: 0; } .rme { position: absolute; visibility: hidden; }
 .rar { position: absolute; right: 0; top: 0; bottom: 0; padding: 0 10px 0 9px; clip-path: inset(0 0 0 3px); border-radius: 0 var(--r-md) var(--r-md) 0; background: var(--row); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text-faint); display: grid; place-items: center; } /* (its own edge: words under it never show past the row's) */
 .rar svg { width: 12px; height: 12px; transition: transform var(--d-base) var(--ease-move); } .rowm:disabled .rar svg { visibility: hidden; }
 .rowm[aria-expanded="true"] .rar svg { transform: rotate(-90deg); } /* (what it opens is above it) */
-@keyframes rowdot { 50% { opacity: 0.55; } }
+@keyframes rowgem { from { transform: translateX(calc(-100% / 37)); } to { transform: translateX(-100%); } }
 .stx { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stx.mono { font: var(--t-sm) var(--mono); }
 .schev { flex: none; display: grid; place-items: center; color: var(--text-faint); transition: transform var(--d-base) var(--ease-move); }

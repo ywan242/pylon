@@ -506,7 +506,8 @@ where it ends up; a transform brings it there.
   conversation is: words that start or a turn that ends move nothing.
   At most 360px wide (the phone 320), whole words, then "…". It comes in 160ms and is away (100ms) while an answer's words
   come in or once the turn ends. Another message: the old words go up 6px in 100ms, the new ones come from 10px below, word by
-  word; those both start with stay. The width follows in 360ms on the spring, the dot beats once. Each message stays 800ms at
+  word; those both start with stay. The width follows in 360ms on the spring. Its mark is Pylon's crystal, light going round its four faces, 1.8s a round (drawn in "A new mark for working"; only here, everywhere else at work
+  keeps its dot); when it only waits, and with less motion, it rests with all faces lit. Each message stays 800ms at
   least, then the newest shows. Its list opens in the conversation, right above it (on the phone, over the page).
 - **Words**: whole ones, each fading in over 240ms, linear, in the colour it ends up in. What waits is out in 0.6s, at 14 to 90 a
   second; once the turn has ended, within 400ms. A table or a code block comes whole.
