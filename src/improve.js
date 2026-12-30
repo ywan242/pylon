@@ -21,6 +21,7 @@ function git(args, cwd, ms) {
       (err, out, errOut) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, out: String(out || '').trim(), err: String(errOut || '').trim() }));
   });
 }
+const LEFT = require('./leftovers');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function makeImprove(o) {
@@ -81,7 +82,10 @@ function makeImprove(o) {
   async function targets() { return (await json('/json')).filter((t) => t.type === 'page'); }
   // agents: how many real ones may work at once in it (src/crowd.js); not said: as before, in a restart, else its own number.
   // show: its window is seen, for a test that needs the user (else out of their sight: src/unseen.js).
-  async function start(fresh, agents, show) {
+  // (One after the other: of two at the same moment, the second finds the first's copy running.)
+  let starting = Promise.resolve();
+  const start = (...a) => (starting = starting.catch(() => {}).then(() => startNow(...a)));
+  async function startNow(fresh, agents, show) {
     await ensure();
     if (T.proc) return `The test copy is already running (since ${new Date(T.started).toLocaleTimeString()}). pyl pylon test restart to start it again with your latest changes.`;
     if (T.gone) await Promise.race([T.gone, sleep(5000)]);
@@ -102,7 +106,7 @@ function makeImprove(o) {
     T.proc.stdout.on('data', log); T.proc.stderr.on('data', log);
     const p = T.proc;
     if (p.pid) noted(p.pid);
-    p.on('exit', (c) => { if (T.proc && T.proc !== p) return; log(`[the test copy closed${c ? ' with code ' + c : ''}]`); T.proc = null; });
+    p.on('exit', (c) => { if (T.proc && T.proc !== p) return; log(`[the test copy closed${c ? ' with code ' + c : ''}]`); if (T.proc) { T.proc = null; sweep().catch((e) => console.error('Test copies:', e.message)); } });
     for (const until = Date.now() + 30000; Date.now() < until;) {
       await sleep(100);
       if (!T.proc) return `The test copy closed while starting. What it printed:\n${T.logs.slice(-60).join('\n')}`;
@@ -119,19 +123,26 @@ function makeImprove(o) {
   const keepPids = (l) => { try { fs.writeFileSync(pidFile, JSON.stringify(l), { mode: 0o600 }); } catch (e) { console.error('Test copies:', e.message); } };
   const ours = (x) => born(x.pid) === x.born;
   function noted(pid) { const b = born(pid); if (b) keepPids(pids().filter(ours).concat([{ pid, born: b }])); }
-  // Closes those still open, but the one running now; one that doesn't go when asked is ended. → their numbers
-  async function sweep() {
-    const left = pids().filter((x) => !(T.proc && T.proc.pid === x.pid) && ours(x));
-    const tell = (sig) => { for (const x of left.filter(ours)) { try { process.kill(x.pid, sig); } catch (e) { /* gone */ } } };
-    tell('SIGTERM');
-    for (let i = 0; i < 50 && left.some(ours); i++) await sleep(100);
-    if (left.some(ours)) {
-      tell('SIGKILL'); await sleep(500);
+  // Closes all that still runs of this copy, but the one running now with what it started: those written down, and what a
+  // test started from them (leftovers.js). One that doesn't go when asked is ended. → their numbers
+  let sweeping = Promise.resolve();
+  const sweep = () => (sweeping = sweeping.catch(() => {}).then(sweepNow)); // (one after the other)
+  async function sweepNow() {
+    const now = () => T.proc && T.proc.pid, found = await LEFT.find(base, now);
+    const noted = await LEFT.still(pids());
+    const left = found.concat(noted.filter((x) => x.pid !== now() && !found.some((y) => y.pid === x.pid)));
+    const tell = (l, sig) => { for (const x of l) { try { process.kill(x.pid, sig); } catch (e) { /* gone */ } } };
+    let on = left;
+    tell(on, 'SIGTERM');
+    for (let i = 0; i < 25 && on.length; i++) { await sleep(200); on = await LEFT.still(on); }
+    if (on.length) {
+      tell(on, 'SIGKILL'); await sleep(500);
       // (Its agents would go on without it: holder.js.)
-      const H = require('./holder'), R = new H.Runs({ dir: path.join(testData, 'runs'), sock: () => '', trace: () => {} });
-      for (const run of R.names()) R.drop(run);
+      const H = require('./holder');
+      const all = fs.readdirSync(base).filter((n) => /^test-data/.test(n) && !(T.proc && n === 'test-data')).map((n) => path.join(base, n, 'runs')).filter((d) => fs.existsSync(d));
+      for (const dir of all) { const R = new H.Runs({ dir, sock: () => '', trace: () => {} }); for (const run of R.names()) R.drop(run); }
     }
-    keepPids(pids().filter(ours));
+    if (pids().length) keepPids(pids().filter(ours));
     return left.map((x) => x.pid);
   }
   // pyl pylon test stop: the one running, and any left over.

@@ -13338,7 +13338,13 @@ async function start() {
   conns.on('tasks', () => M.time('on tasks', () => { M.time('voiceTasks', voiceTasks); M.time('watchTasks', watchTasks); M.time('syncOld', syncOld); M.time('syncComments', syncComments); heldEnds(); team().changed(); pushState(); sendPages('tasks', null); }));
   setInterval(() => M.time('dashTick', () => SCR.each(dashTick)), 20000); // (what each screen shows)
   // Test copies still open from before Pylon started anew: nobody is using them, so they close.
-  setTimeout(() => { for (const im of [improve].concat(conns.tasks.filter((t) => t.agent && buildsPylon(t)).map(improverOf))) if (im) im.sweep().catch((e) => console.error('Test copies:', e.message)); }, 5000);
+  // (Also of a builder that's archived since: its folder is still there.)
+  setTimeout(async () => {
+    if (!improve.available()) return;
+    const all = path.join(pylon.filesRoot, '.Builders');
+    let ids = []; try { ids = fs.readdirSync(all).filter((n) => /^t[a-f0-9]+$/.test(n)); } catch (e) { /* none */ }
+    for (const id of ids) try { await (improverOf(conns.task(id)) || makeImprove(Object.assign({}, improveOpts, { base: path.join(all, id), key: id }))).sweep(); } catch (e) { console.error('Test copies:', e.message); }
+  }, 5000);
   // Saving tasks: how long, and how much is written (tasks.json and the steps files).
   const flush = conns.flushTasks.bind(conns);
   let savedSteps = 0; // how much of it is steps; the rest is tasks.json
