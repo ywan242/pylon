@@ -2541,17 +2541,26 @@ async function showUse(task, use) {
 // What an agent opened shows in a panel that's open; else it's the dot on the panel's button (fresh).
 // On every screen that shows the task: each has a page of its own for it (a website is this Mac's).
 // What a person opened themselves shows on their screen only.
-// asked: the user told the agent to open it, so it comes in front as if they had clicked.
+// asked: the user told the agent to open it, so it comes in front as if they had clicked; are they elsewhere now,
+// it's there when they come back to the conversation: in its page behind the others, and kept for one not open yet.
 function beside(t, taskId, hands, asked) {
   const by = SCR.asked();
   if (!by && !hands) paneNew(taskId, t);
+  if (asked && !by) paneAsked(taskId, t);
   SCR.each(() => {
-    const a = tabs && tabs.active;
+    const its = (x) => isTask(x) && param(x, 'id') === taskId;
+    const a = !tabs ? null : asked && !(tabs.active && its(tabs.active)) ? tabs.all().find(its) : tabs.active;
     if (!a || !isTask(a) || param(a, 'id') !== taskId || a.wc.isDestroyed()) return;
     const x = ownOf(t, taskId);
     if (by || asked) a.wc.send('page:pane', { tab: x.id, open: true });
     else reveal(x); // (a page that needs them: paneHands)
   }, by ? [by] : undefined);
+}
+function paneAsked(taskId, t) {
+  const task = conns.task(taskId), { pages, earlier } = task ? taskPages(task, { tab: '' }) : { pages: [], earlier: [] }, p = pages.concat(earlier).find((x) => x.tab === t.id);
+  if (!p) return;
+  Object.assign(paneKept(task), { open: true, key: p.key, at: Date.now(), no: '' });
+  conns.saveTasks();
 }
 // An agent has something new to show: a page (t), or a file it shows under its answer.
 function paneNew(taskId, t, file) {
@@ -12163,7 +12172,7 @@ async function testCommand(cmd, arg) {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     openTask(id);
     await wait(1200);
-    const a = tabs.active;
+    let a = tabs.active;
     const out = [];
     // want: does the panel open for it?
     const check = async (name, open, want, ms) => {
@@ -12199,6 +12208,24 @@ async function testCommand(cmd, arg) {
         if (!is) throw new Error(t ? 'another page: ' + t.wc.getURL() : 'not in front');
         return t;
       }), true, 300); }
+      // Asked for while the user is elsewhere: in front when they come back, their screen left alone till then.
+      if (n) for (const shut of [false, true]) {
+        const name = `a note asked for while the user is elsewhere${shut ? ', its conversation not open' : ''}`;
+        a.wc.send('page:pane', { act: 'hide' });
+        await wait(700);
+        showSource('allapps'); await wait(700);
+        const on = tabs.active, old = tabs.all().find((x) => isTask(x) && param(x, 'id') === id);
+        if (shut && old) tabs.close(old.id);
+        const item = KN.kindOf('note').list(B.notes)[0].item;
+        step(`pyl notes open "${item}" --asked`);
+        const r = await agent(() => pylon.command(['notes', 'open', item, '--asked'], { who: task.name, task: id, onWait() {}, onResume() {} }));
+        await wait(700);
+        const stayed = tabs.active === on;
+        openTask(id); await wait(1800);
+        const t = pane && pane.open && pane.owner === tabs.active.id && tabs.get(pane.tab);
+        a = tabs.active;
+        out.push({ name, ok: !r.code && stayed && !!t && kindOf(t) === 'note', stayed, beside: !!t, ...(r.code ? { error: r.out } : {}) });
+      }
       if (d) await check('a design the user clicked', async () => SCR.here.run(() => openDesign(d.item, { task: id, ws: B.id })), true);
       if (n) await check('a note the user clicked', async () => SCR.here.run(() => openNote(n.rel, { task: id, ws: B.id })), true);
     } finally { signWaits.drop(id, 'test'); conns.updateTask(id, { steps: steps0, status: status0, waiting: '' }); }
