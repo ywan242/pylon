@@ -9,6 +9,9 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 
+// Takes a folder away. Electron's own fs takes its default_app.asar for a folder and leaves it there; the next copy would then land inside what's left.
+const away = (dir) => (process.versions.electron ? require('original-fs') : fs).promises.rm(dir, { recursive: true, force: true }).catch((e) => console.error('Packages:', e.message));
+
 const APART = '.packages'; // beside node_modules, on the same disk: new/ while it's made, old/ those from before
 const ELECTRON = 'node_modules/electron';
 const parse = (text) => { try { return JSON.parse(text); } catch (e) { return null; } };
@@ -79,7 +82,7 @@ async function ready(root, pkg, lock, loginEnv) {
   busy = true;
   const { mods, next, old } = at(root), made = path.join(next, 'node_modules');
   let without = '';
-  const clear = () => fs.promises.rm(next, { recursive: true, force: true }).catch((e) => console.error('Packages:', e.message));
+  const clear = () => away(next);
   const drop = async () => { await clear(); busy = false; };
   try {
     await clear();
@@ -126,6 +129,6 @@ function atStart(dir) {
   } catch (e) { console.error('Packages:', e.message); }
 }
 // Pylon is up and stays: what was kept for going back isn't needed.
-const stood = async (dir) => busy ? null : fs.promises.rm(path.join(real(dir), APART), { recursive: true, force: true }).catch((e) => console.error('Packages:', e.message));
+const stood = async (dir) => busy ? null : away(path.join(real(dir), APART));
 
 module.exports = { look, ready, atStart, stood, lacks, APART };
