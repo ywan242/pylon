@@ -1156,10 +1156,9 @@ document.addEventListener('click', async (e) => {
   if ((el = q('[data-select]'))) { api.invoke('tab-select', el.dataset.select); return; }
   if ((el = q('[data-wsadd]'))) { newAgent(el.dataset.wsadd, ''); return; }
   if ((el = q('[data-wsfold]'))) {
-    // The chevron folds; the name shows that workspace (its apps and connections), and opens it.
+    // Only opens or folds it, and the page beside it stays: an agent or a project opened in it brings its workspace along.
     const id = el.dataset.wsfold;
-    if (q('.chev') || id === S.ws.cur) { fold(id, !FOLD.has(id)); renderSide(); return; }
-    fold(id, false); api.invoke('ws-switch', id); return;
+    fold(id, !FOLD.has(id)); renderSide(); return;
   }
   if (q('#sideHide') || q('#sideShow')) { S.prefs = await api.invoke('side-hidden', { hidden: !S.prefs.panelHidden }); render(); return; }
   if (q('#setBtn')) { api.invoke('show-src', 'settings'); return; }
