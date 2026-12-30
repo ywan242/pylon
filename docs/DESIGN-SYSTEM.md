@@ -555,7 +555,8 @@ room for it, or takes the room that's free, goes at one even speed, 720px a seco
   Its bottom stays put and only its top edge travels, at the conversation's speed and in step with it, so the last row
   keeps its distance. The new card is laid out at once, where it ends up, and takes clicks there; its paper is drawn behind it
   in pieces that slide, and afterwards it's the plain card again. Words cross-fade, 100ms. One answered is gone at
-  once, with no wait, and what's left comes down; it comes back if the answer didn't get through. What was answered fades into the
+  once, with no wait, and what's left comes down; it comes back if the answer didn't get through,
+  and for 2s with "Answered on …" if another device's answer got there first. What was answered fades into the
   conversation. A click midway turns it from where it is. On the phone a swipe down takes the edge with
   the finger.
 - **The panel**: fades in where it stands, 100ms; the conversation is at its new width at once, what's read stays where

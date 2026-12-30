@@ -1902,8 +1902,13 @@ async function typed(text, had) {
 
 // Its card was answered on another Mac: it says so where its buttons were, for a moment, then goes.
 api.on('answered', (x) => {
-  const c = x && T.cardKey === `${x.task} ${x.q}` && document.querySelector(`#dock .ask[data-qid="${CSS.escape(x.q)}"]`);
-  if (!c) return;
+  if (!x) return;
+  // Answered here too, but that one got there first: its card is gone already, and is back to say so. (With another card open, or
+  // folded, a word over the page does.)
+  const key = `${x.task} ${x.q}`, lost = T.sent.has(key);
+  if (lost && !T.card && T.task) { T.sent.delete(key); renderTask(); }
+  const c = T.cardKey === key && document.querySelector(`#dock .ask[data-qid="${CSS.escape(x.q)}"]`);
+  if (!c) { if (lost) toast(`Answered on ${x.by}`); return; }
   const was = FLOAT ? null : cards.was();
   const w = c.offsetWidth, h = c.offsetHeight; // it keeps its size
   c.style.animation = 'none';

@@ -167,7 +167,12 @@ function got(ev, d) {
   if (ev === 'home') { S.home = d; if (inPj()) lookPj(); else if (!at()) draw(); return undefined; }
   if (ev === 'project') { if (d.id === inPj()) lookPj(); return undefined; }
   if (ev === 'gone') { if (d.id === at()) { drop('That conversation isn’t there any more.'); leave(); } return undefined; }
-  if (ev === 'answered' && d.id === at() && S.card && S.card.q === d.q) { S.done = { card: S.card, by: d.by }; setTimeout(() => { S.done = null; drawCard(); }, 2000); drawCard(); return undefined; }
+  if (ev === 'answered' && d.id === at() && S.talk) {
+    // (Answered here too, but that one got there first: its card is gone already, and is back to say so. With another card open, or folded, a word over the page does.)
+    const lost = S.went.has(d.q), c = S.card && S.card.q === d.q ? S.card : lost && !S.card && !deck().fold ? cardsHere().find((x) => x.q === d.q) : null;
+    if (c) { S.done = { card: c, by: d.by }; setTimeout(() => { S.done = null; drawCard(); }, 2000); drawCard(); } else if (lost) drop(`Answered on ${d.by}`);
+    return undefined;
+  }
   if (ev === 'say') { if (d.id === at() && S.page === 'talk' && !document.hidden) writing.more(d); return undefined; }
   if (ev === 'talk' && d.id === at()) {
     const was = S.talk && S.talk.id === d.id ? S.talk.items : [];
