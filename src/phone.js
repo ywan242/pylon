@@ -60,11 +60,12 @@ function itemsOf(t, want, mac) {
 const stepOf = (k) => (k === 'p' ? 0 : parseInt(String(k).replace(/^w/, ''), 10));
 // So many at a time, and not one fewer at the top for each one more at the end.
 // had: the first step it shows already. It stays the first until there are three times as many: cut off sooner, the page is drawn
-// anew while they read, and what they read further up is gone.
-function lastOf(out, want, from, had = -1) {
+// anew while they read, and what they read further up is gone. Never later than without it: a turn that's over is one line, and what
+// it had is few then. more: so many more before it (Show earlier).
+function lastOf(out, want, from, had = -1, more = 0) {
   let at = Math.max(0, Math.ceil((out.length - want) / (MORE / 2)) * (MORE / 2));
   const was = had < 0 ? -1 : out.findIndex((x) => stepOf(x.k) >= had);
-  if (was >= 0 && out.length - was <= want * 3) at = was;
+  if (was >= 0 && out.length - was <= want * 3) at = Math.max(0, Math.min(at, was - more));
   return { items: out.slice(at), more: at > 0 || from > 0 };
 }
 // Makes them of its steps. lines: messages sent and come stand among what it did, in one line with it (ui/pages/fold.js, isRow).
@@ -136,13 +137,15 @@ const turnsAt = (t, from) => turnsOf(t, from, { on: t.status === 'running' || (t
 const foldK = (x) => `w${x.key}`;
 // The same list, where a turn that's over has a line for its work: { t: 'fold', text, at, stop }. What the line stands for comes when
 // it's opened (foldOf), or with it (in) for those the phone showed at work (flat): it folds them itself. on: the turns at work.
-function foldedOf(t, want, mac, flat, had = -1) {
+function foldedOf(t, want, mac, flat, had = -1, more = 0) {
   const n = t.steps.length, on = [];
   for (let back = want * 12, tries = 0; ; back += want * 24, tries++) {
     // Back to where a turn begins, unless that's far: the line knows what it doesn't see (aheadOf).
     const far = Math.max(0, Math.floor((n - back) / STEP_CUT) * STEP_CUT), a = had >= 0 && n - had < want * 36 ? Math.min(far, had) : far, x0 = a && aheadOf(t.steps, a), from = x0 && a - x0.i < 600 ? x0.i : a;
     const w = maker(t, mac, true), l = turnsAt(t, from);
     if (!from) w.prompt();
+    // (It began amid a turn that's one line now: with that turn, then.)
+    const over = l.find((x) => !x.on && x.line && x.fold.has(had)), first = over ? over.from : had;
     for (const x of l) {
       if (x.on || !x.line) { w.walk(x.from, x.to); continue; }
       const head = x.from + x.head;
@@ -155,8 +158,9 @@ function foldedOf(t, want, mac, flat, had = -1) {
     }
     // Many steps may be few lines: further back then, till there's enough to read.
     if (from && w.out.length < want / 2 && !(l[0] && l[0].on) && tries < 8) continue;
+    if (from && more && w.out.findIndex((x) => stepOf(x.k) >= first) < more && tries < 8) continue;
     for (const x of l) if (x.on) on.push(foldK(x));
-    return Object.assign(lastOf(w.out, want, from, had), { on, said: !!(l.length && l[l.length - 1].stopped) }); // (said: the line says it was stopped)
+    return Object.assign(lastOf(w.out, want, from, first, more), { on, said: !!(l.length && l[l.length - 1].stopped) }); // (said: the line says it was stopped)
   }
 }
 const inOf = (t, x, mac, apart) => { const w = maker(Object.assign({}, t, { needsIn: null }), mac, true); w.walk(x.from, x.to, (i) => x.fold.has(i), apart); return w.out; };
@@ -229,8 +233,8 @@ function cardsOf(t, mac) {
   });
 }
 // flat: for a phone that folds (foldedOf); null: one with an older page.
-function talkOf(t, want, mac, flat = null, had = -1) {
-  const l = flat ? foldedOf(t, want, mac, flat, had) : itemsOf(t, want, mac);
+function talkOf(t, want, mac, flat = null, had = -1, more = 0) {
+  const l = flat ? foldedOf(t, want, mac, flat, had, more) : itemsOf(t, want, mac);
   return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working && !(t.there && t.nostop), now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), cards: cardsOf(t, mac), ...(t.signedIn ? { in: t.signedIn } : {}), site: t.site ? { conn: t.site.conn, name: t.site.name, host: t.site.host || '' } : null, error: t.error || '', cut: t.status === 'stopped' && !!t.interrupted,
     first: t.first && t.first.about ? { about: t.first.about.replace('on this Mac', 'on your Mac'), starts: t.first.starts, wait: !!t.first.wait } : null,
     took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
@@ -297,8 +301,12 @@ class Phones extends EventEmitter {
     const did = (fn) => async (a) => { p.used = Date.now(); if (!p.on) { p.on = true; this.emit('change', p); } return fn(a || {}); };
     // What's on its screen: the list, or one conversation (talk), so far back (want). It's sent as it is, then as it changes.
     l.handle('look', did((a) => {
-      p.talk = a.talk && this.o.task(String(a.talk)) ? String(a.talk) : '';
-      p.want = Math.min(2000, Math.max(MORE, a.want | 0)); p.last = {}; p.flat = a.folds ? new Set() : null; p.words.clear();
+      const talk = a.talk && this.o.task(String(a.talk)) ? String(a.talk) : '', want = Math.min(2000, Math.max(MORE, a.want | 0));
+      // The same one again (Show earlier, unlocked, back online): from the first it had, or as many more before it as it asks for.
+      const again = !!talk && talk === p.talk && want >= p.want && !!a.folds && !!p.flat;
+      p.more = again ? (p.more || 0) + want - p.want : 0;
+      p.last = again ? { first: p.last.first } : {}; p.flat = again ? p.flat : a.folds ? new Set() : null;
+      p.talk = talk; p.want = want; p.words.clear();
       if (p.talk) this.o.seen(p.talk);
       this.o.looked();
       setImmediate(() => this.send(p));
@@ -354,7 +362,7 @@ class Phones extends EventEmitter {
     // Where its notifications go (none: it doesn't want them).
     l.handle('push', did((a) => { const was = JSON.stringify(d.push || null); d.push = a.sub ? cleanSub(a.sub) : null; if (JSON.stringify(d.push) !== was) this.o.keep(d); return !!d.push; }));
     l.handle('off', () => { setImmediate(() => this.o.off(d)); return true; });
-    l.on('open', () => { p.last = {}; p.words.clear(); this.emit('change', p); });
+    l.on('open', () => { p.last = { first: p.last.first }; p.words.clear(); this.emit('change', p); });
     l.on('lost', () => { this.unlive(p); if (p.on) { p.on = false; this.emit('change', p); } });
     l.room.on('gone', () => l.room.make(d.owner).catch(() => {}));
     l.start();
@@ -410,7 +418,8 @@ class Phones extends EventEmitter {
   sendTalk(p) {
     const t = this.o.task(p.talk);
     if (!t) { p.link.event('gone', { id: p.talk }); p.talk = ''; return; }
-    const { items, ...head } = talkOf(t, p.want, this.o.name(), p.flat, p.last.first);
+    const { items, ...head } = talkOf(t, p.want, this.o.name(), p.flat, p.last.first, p.more);
+    p.more = 0;
     if (p.flat) p.flat = new Set([...p.flat, ...head.on].slice(-6));
     const all = items.map((x) => JSON.stringify(x)), was = p.last.items || [], h = JSON.stringify(head);
     let same = 0;

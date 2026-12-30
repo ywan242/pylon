@@ -1137,13 +1137,16 @@ function pic(key, big) {
   }
   return S.pics.get(k);
 }
-// How large each was drawn, by its name: drawn again (or taken up from what waited, under another key), its box is that large from the
-// start. Else it's small for a moment, and the whole conversation drops by its height and comes back.
+// How large each was drawn, by its place, else by its name (taken up from what waited, its place is another; pasted ones share a name):
+// drawn again, its box is that large from the start. Else it's small for a moment, and the whole conversation drops by its height and comes back.
 const picSizes = new Map();
+let picWide = innerWidth;
+addEventListener('resize', () => { if (innerWidth !== picWide) { picWide = innerWidth; picSizes.clear(); } }); // (turned: they're drawn another size)
+const picAt = (b) => `${at()}:${b.dataset.pic}`;
 function picIn(b, src) {
   const i = new Image(), was = b.dataset.as, free = () => { b.style.width = b.style.height = ''; };
   i.alt = '';
-  if (was) { i.onload = () => { free(); if (b.offsetWidth) picSizes.set(was, [b.offsetWidth, b.offsetHeight]); }; i.onerror = free; }
+  if (was) { i.onload = () => { free(); if (b.offsetWidth) for (const k of [picAt(b), was]) picSizes.set(k, [b.offsetWidth, b.offsetHeight]); }; i.onerror = free; }
   i.src = src; b.replaceChildren(i);
 }
 function fillPics() {
@@ -1156,7 +1159,7 @@ function fillPics() {
   }
   for (const b of app.querySelectorAll('[data-pic]:not([data-on]), [data-thumb]:not([data-on])')) {
     b.dataset.on = '1';
-    const size = picSizes.get(b.dataset.as); if (size) [b.style.width, b.style.height] = size.map((x) => `${x}px`);
+    const size = b.dataset.as && (picSizes.get(picAt(b)) || picSizes.get(b.dataset.as)); if (size) [b.style.width, b.style.height] = size.map((x) => `${x}px`);
     pic(b.dataset.pic || b.dataset.thumb).then((src) => { if (src) picIn(b, src); else if (b.matches('.fm-pic')) b.replaceWith(el(attOne({ name: b.title, note: 'can’t be found', off: true, icon: FAM_ICON.pic }))); else if (b.dataset.pic) b.hidden = true; }).catch(() => { delete b.dataset.on; });
   }
 }
