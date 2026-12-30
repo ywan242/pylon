@@ -11873,7 +11873,7 @@ async function pageCommand(t, cmd, arg) {
     case 'design-change-point': {
       const it = String(a.item || '');
       if (it.startsWith('app:')) { const f = a.id && askOf(String(a.id)); for (const w of f ? [f.ws] : [wsNow()]) sendAsks(w, it.slice(4), String(a.id || '')); return true; }
-      sendPages('changepoint', { item: it, id: String(a.id || '') }); return true;
+      return true;
     }
     case 'design-change-focus': {
       if (String(a.item).startsWith('app:')) { const f = askOf(String(a.id)); const h = f && conns.task(f.x.home); if (h) { if (String(a.item).startsWith('app:dash:')) openTask(h.id); sendPages('changefocus', { task: h.id, item: String(a.item), id: String(a.id) }); } return !!h; }

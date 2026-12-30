@@ -1924,7 +1924,7 @@ api.on('answered', (x) => {
 });
 api.on('designs', reload);
 api.on('asks', reload);
-// The part a change is on, lit up on the design: while its card is hovered, or replied to.
+// The part a change is on, lit up in the app: while its card is hovered, or replied to. (A design's come as comments: pointPart.)
 let pointed = '';
 function pointAt(key) {
   const want = key || (T.replyTo ? T.replyTo.key : '');
@@ -1933,7 +1933,7 @@ function pointAt(key) {
   if (pointed.startsWith('app:') && !want.startsWith(pointed.split('|')[0] + '|')) call('design-change-point', { item: pointed.split('|')[0], id: '' });
   pointed = want;
   const [item, id] = want ? want.split('|') : ['', ''];
-  call('design-change-point', { item, id });
+  if (item.startsWith('app:')) call('design-change-point', { item, id });
 }
 document.addEventListener('mouseover', (e) => { const c = e.target.closest && e.target.closest('[data-chg]'); pointAt(c ? c.dataset.chg : ''); pointPart(e.target.closest && e.target.closest('[data-part]')); });
 document.addEventListener('mouseleave', () => { pointAt(''); pointPart(null); });
