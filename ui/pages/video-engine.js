@@ -334,7 +334,7 @@ async function framesAt(P, files, t) {
 // One picture with all these moments, each with its time (bare: without). → a JPEG
 export async function look(P, url, times, o) {
   const files = new Files(url), n = times.length, tall = P.size[1] > P.size[0];
-  const cols = Math.min(n, o.cols || (tall ? 6 : n <= 4 ? 2 : 3)), w = Math.min(P.size[0], Math.floor((o.width || (n === 1 ? 900 : 1500)) / cols)), h = Math.round(w * P.size[1] / P.size[0]), BAR = o.bare ? 0 : 22, rows = Math.ceil(n / cols);
+  const cols = Math.min(n, tall ? 6 : n <= 4 ? 2 : 3), w = Math.min(P.size[0], Math.floor((o.width || (n === 1 ? 900 : 1500)) / cols)), h = Math.round(w * P.size[1] / P.size[0]), BAR = o.bare ? 0 : 22, rows = Math.ceil(n / cols);
   const sheet = new OffscreenCanvas(w * cols, (h + BAR) * rows), sg = sheet.getContext('2d'), c = new OffscreenCanvas(...P.size), g = c.getContext('2d', { alpha: false });
   sg.fillStyle = '#fff'; sg.fillRect(0, 0, sheet.width, sheet.height); sg.imageSmoothingQuality = 'high';
   for (let i = 0; i < n; i++) {
@@ -349,13 +349,13 @@ export async function look(P, url, times, o) {
   return sheet.convertToBlob({ type: 'image/jpeg', quality: 0.86 });
 }
 
-// o: { write({ data, position }) (in order, awaited), size, fps, codec, bitrate, progress(0…1), stop() }
+// o: { write({ data, position }) (in order, awaited), height, progress(0…1) }
 export async function make(P, url, said, o) {
-  const files = new Files(url), k = o.height ? o.height / P.size[1] : 1, even = (n) => Math.max(2, Math.round(n / 2) * 2), W = even(P.size[0] * k), H = even(P.size[1] * k), fps = o.fps || P.fps, n = Math.max(1, Math.round(P.length * fps));
+  const files = new Files(url), k = o.height ? o.height / P.size[1] : 1, even = (n) => Math.max(2, Math.round(n / 2) * 2), W = even(P.size[0] * k), H = even(P.size[1] * k), fps = P.fps, n = Math.max(1, Math.round(P.length * fps));
   const c = new OffscreenCanvas(W, H), g = c.getContext('2d', { alpha: false }), sound = heardIn(P).length > 0;
   g.setTransform(W / P.size[0], 0, 0, H / P.size[1], 0, 0); g.imageSmoothingQuality = 'high';
   const out = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: 'reserve' }), target: new MB.StreamTarget(new WritableStream({ write: (x) => o.write(x) }), { chunked: true, chunkSize: 4 * 1048576 }) });
-  const codec = o.codec || 'avc', bitrate = o.bitrate || Math.round(clamp(W * H * fps * 0.13, 2e6, 60e6));
+  const codec = 'avc', bitrate = Math.round(clamp(W * H * fps * 0.13, 2e6, 60e6));
   const vs = new MB.CanvasSource(c, { codec, bitrate, keyFrameInterval: 2 }), as = sound ? new MB.AudioBufferSource({ codec: 'aac', bitrate: 192000 }) : null;
   out.addVideoTrack(vs, { frameRate: fps, maximumPacketCount: n + 8 });
   if (as) out.addAudioTrack(as, { maximumPacketCount: Math.ceil(P.length * RATE / 1024) + 64 });
@@ -375,7 +375,6 @@ export async function make(P, url, said, o) {
         await as.add(buf);
       }
       for (let i = Math.round(a * fps); i < Math.min(n, Math.round(b * fps)); i++) {
-        if (o.stop && o.stop()) throw new Error('stopped');
         const t = i / fps, on = picsAt(P, t), frames = new Map();
         for (const [id, r] of readers) if (!on.some((x) => x.k.id === id)) { r.close(); readers.delete(id); }
         for (const { k: cl } of on) {

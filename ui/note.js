@@ -35,9 +35,6 @@ function renderPrompt(p) {
   note.classList.toggle('long', !!p.tells && !!p.detail);
   // One plain question, the one thing it's about, and buttons that say what they do. Who asks and
   // where is the small line on top; why it asks is there on hover, not in the way.
-  $('nFrom').textContent = p.from || '';
-  $('nFrom').title = p.why || '';
-  $('nState').textContent = p.state || '';
   const body = $('nBody');
   body.innerHTML = '';
   const add = (tag, cls, text) => { const el = document.createElement(tag); el.className = cls; el.textContent = text; body.appendChild(el); return el; };
@@ -115,10 +112,8 @@ function renderPrompt(p) {
     btns.append(skip);
   }
   $('nMeta').textContent = shownP().length > 1 ? `${shownP().length - 1} more` : '';
-  const fade = $('nFade');
-  fade.hidden = !p.fade;
   layout();
-  if (p.fade && !fade.firstChild) startFade(p.id); else if (!p.fade) stopFade();
+  if (p.fade && !fadeTimer) startFade(p.id); else if (!p.fade) stopFade();
 }
 // An agent's question (pyl ask): its answers as a list. Click or press a number to answer; with
 // several to pick, numbers tick and Submit (or return) sends them. The last row takes your own words.
@@ -215,18 +210,14 @@ let fadeId = null;
 function startFade(id) {
   stopFade();
   fadeId = id === undefined ? fadeId : id;
-  const bar = document.createElement('span');
-  bar.style.animationDuration = FADE_SECONDS + 's';
-  $('nFade').appendChild(bar);
   const mine = fadeId;
   const over = () => {
     fadeTimer = null;
-    if (mine && P.some((x) => x.id === mine)) settle(mine, null);
-    else if (!mine && !shownP().length) hide();
+    if (P.some((x) => x.id === mine)) settle(mine, null);
   };
   fadeTimer = setTimeout(() => { $('note').animate([{ opacity: 1 }, { opacity: 0 }], 100); fadeTimer = setTimeout(over, 90); }, FADE_SECONDS * 1000); // (gone before it's drawn whole again)
 }
-function stopFade() { clearTimeout(fadeTimer); fadeTimer = null; $('nFade').textContent = ''; }
+function stopFade() { clearTimeout(fadeTimer); fadeTimer = null; }
 // Pointing at the note holds it; moving away starts the count again.
 $('note').addEventListener('mouseenter', () => { if (fadeTimer) clearTimeout(fadeTimer); });
 $('note').addEventListener('mouseleave', () => { const p = shownP()[0]; if (fadeTimer && (!p || (p.fade && p.id === fadeId))) startFade(); });

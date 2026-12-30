@@ -2,7 +2,6 @@
 // The browser's settings, and the sites you visit most (for the start page). Plain JSON files in
 // the browser's data folder.
 const EventEmitter = require('events');
-const fs = require('fs');
 const KEEP = require('./keep');
 const { linkBare } = require('./link');
 const path = require('path');
@@ -25,10 +24,6 @@ const DEFAULTS = {
   // The helpers' model. Settings › AI sets both at once; two that differed before stay so until one is picked there.
   crewModel: '',          // crew members (pyl crew): empty: Sonnet; 'task': the task's own
   subagentModel: '',      // a Claude Code task's subagents: the same
-  // What agents ask you before, in a new agent (each keeps its own): auto (nothing but what
-  // always asks), risky (delete, pay, refund, send, sudo, production), changes (anything that
-  // clicks, writes or sends).
-  mode: 'auto',        // the only one (the user, 20 Dec 2026): agents ask only for sign-ins, codes, the vault, production
   // How long an agent waits for you (minutes, 0 = no limit).
   gate: { wait: 30 },
   vaultOffer: true,       // offer to save what you type into forms
@@ -54,7 +49,6 @@ const DEFAULTS = {
   emailHad: null,          // its Gmail connection while the switch is off: { id, name, usedFor, address }
   yourName: '',           // what people you share with see; empty: your Mac's user name
   panelHidden: false,      // the side panel hidden (its button at the top, or ⌘\)
-  unpinnedApps: [],        // apps not on the sidebar (All apps still lists them)
   appsOpened: {},          // when you last opened each app made or got: { '<workspace>/<app>': time }; 0: got, not opened yet
   svcOpen: {},             // the sidebar's services (a website and its APIs) open: { 'github.com': true }
   svcNames: {},            // services the user renamed: { 'amazon.com': 'AWS' }
@@ -77,7 +71,6 @@ const SEARCH = {
 const ALLOWED = {
   theme: ['system', 'light', 'dark'], uiText: ['small', 'default', 'large'], tabs: ['names', 'icons'],
   newTab: ['start', 'blank'], search: Object.keys(SEARCH), agent: ['claude', 'codex', 'antigravity'], suggest: ['google', 'engine', 'off'], tabsAt: ['top', 'left'],
-  mode: ['auto'],
   signInWith: ['auto', 'chrome', 'pylon'], imageWith: ['auto', 'openai', 'nanobanana'],
 };
 
@@ -92,11 +85,10 @@ class Settings extends EventEmitter {
     this.v.models = Object.assign({}, DEFAULTS.models, saved.models || {});
     this.v.efforts = Object.assign({}, DEFAULTS.efforts, saved.efforts || {});
     this.v.gate = { wait: saved.gate && saved.gate.wait !== undefined ? saved.gate.wait : DEFAULTS.gate.wait };
-    delete this.v.allow; // the rules before modes
+    delete this.v.allow; delete this.v.mode; // what agents ask before: gone (the user, 20 Dec 2026)
     // Google became the default search engine on 18 Nov; settings saved before then move to it.
     if (!saved.searchSince1118) { if (this.v.search === 'duckduckgo') this.v.search = 'google'; this.v.searchSince1118 = true; }
     if (!saved.awakeSince1220) { this.v.keepAwake = true; this.v.awakeSince1220 = true; } // on by default now (20 Dec 2026)
-    this.v.mode = 'auto'; // no modes any more (20 Dec 2026): Careful and Ask become Auto
     if (typeof this.v.suggest === 'boolean') this.v.suggest = this.v.suggest ? 'google' : 'off'; // was on or off
     this.visits = KEEP.readJson(this.visitsFile, [], KEEP.isList);
     // Pages, for suggestions as you type an address: one row per address, most recent kept.

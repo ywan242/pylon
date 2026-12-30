@@ -63,12 +63,8 @@ const DOTS = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor
 const MI = {
   pen: '<path d="M10.5 2.5l3 3-8 8h-3v-3z"/>',
   plus: '<path d="M8 2.5v11M2.5 8h11"/>',
-  tick: '<path d="M3 8.5 6.5 12 13 4.5"/>',
-  check: '<path d="M13.5 8a5.5 5.5 0 1 1-1.61-3.89L13.5 5.5M13.5 2.5v3h-3"/>',
   go: '<path d="M3.5 12.5l9-9M5.5 3.5h7v7"/>',
-  term: '<path d="M3 4l4 4-4 4M8.5 12H13"/>',
   copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 5.5v-1a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h1"/>',
-  trash: '<path d="M3 4.5h10M6 4.5V4a2 2 0 0 1 4 0v.5M4 4.5l.55 7.65A2 2 0 0 0 6.55 14h2.9a2 2 0 0 0 2-1.85L12 4.5"/>',
   plug: '<path d="M5.5 2v3M10.5 2v3M3 5h10v2a5 5 0 0 1-10 0zM8 12v2"/>',
   memo: '<path d="M5 2h4.5L13 5.5V12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM6 8h4M6 10.5h4"/>',
   box: '<path d="M8 2.2l5 2.9v5.8l-5 2.9-5-2.9V5.1zM3 5.1l5 2.9 5-2.9M8 8v5.8"/>',
@@ -76,12 +72,9 @@ const MI = {
   chat: '<path d="M4 2.5h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7.5L4.5 14v-2.5H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z"/>',
   agent: '<circle cx="8" cy="4.5" r="2.5"/><path d="M3 14a5 4.5 0 0 1 10 0"/>',
   archive: '<rect x="2" y="3" width="12" height="3" rx="1"/><path d="M3 6v5a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V6M6.5 9h3"/>',
-  stop: '<rect x="3.5" y="3.5" width="9" height="9" rx="2"/>',
-  again: '<path d="M2.5 8a5.5 5.5 0 0 1 9.39-3.89L13.5 5.5M13.5 2.5v3h-3M13.5 8a5.5 5.5 0 0 1-9.39 3.89L2.5 10.5M2.5 13.5v-3h3"/>',
   pin: '<path d="M5 2h6M6 2v4.5L3.5 9v1.5h9V9L10 6.5V2M8 10.5V14"/>',
   folder: '<path d="M2 5a2 2 0 0 1 2-2h2l2 2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/>',
   mac: '<rect x="2" y="2.5" width="12" height="8.5" rx="2"/><path d="M8 11v2.5M5.5 13.5h5"/>',
-  code: '<path d="M6 4 2 8l4 4M10 4l4 4-4 4"/>',
 };
 const menuOn = (kind, id) => RM.kind === kind && RM.id === id;
 const dots = (kind, id) => `<span class="rdots ${menuOn(kind, id) ? 'open' : ''}" role="button" data-rmenu="${kind}" data-rid="${esc(id)}" aria-label="More" title="More"><span>${DOTS}</span></span>`;
@@ -89,19 +82,9 @@ function renameRow(cls, lead) {
   return `<div class="${cls} renaming">${lead}<input class="rname" id="rnInput" value="${esc(RN.value)}" spellcheck="false" autocomplete="off" aria-label="Name"></div>${RN.err ? `<div class="rerr">${esc(RN.err)}</div>` : ''}`;
 }
 function menuItems() {
-  const mi = (act, ic, label, extra) => `<button class="wsi ${act === 'remove' ? 'red' : ''}" role="menuitem" data-ract="${act}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI[ic]}</svg><span class="name">${esc(label)}</span>${extra ? `<span class="k">${esc(extra)}</span>` : ''}</button>`;
+  const mi = (act, ic, label, extra) => `<button class="wsi" role="menuitem" data-ract="${act}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI[ic]}</svg><span class="name">${esc(label)}</span>${extra ? `<span class="k">${esc(extra)}</span>` : ''}</button>`;
   const sep = '<div class="sep"></div>';
-  if (RM.kind === 'multi') return multiItems(mi, sep);
   if (RM.kind === 'new') return mi('new-ws', 'folder', 'New workspace') + mi('new-project', 'box', 'New project') + mi('new-agent', 'chat', 'New agent') + mi('new-conn', 'plug', 'New connection') + sep + mi('device', 'mac', 'Connect a device…'); // the + at the top
-  if (RM.kind === 'svc') return mi('rename', 'pen', 'Rename');
-  if (RM.kind === 'conn') {
-    const c = S.conns.find((x) => x.id === RM.id);
-    if (!c) return '';
-    if (RM.confirm) return `<div class="conf">Remove <b>${esc(c.name)}</b>? ${c.kind === 'app' ? 'Its data on this Mac is deleted. You can get it again.' : 'Its sign-in and memo are deleted.'}</div><div class="cb"><button class="r" data-ract="remove-yes">Remove</button><button class="q" data-ract="cancel">Cancel</button></div>`;
-    if (c.kind === 'app') return mi('unpin', 'pin', 'Remove from sidebar') + (c.fromCatalog ? sep + mi('remove', 'trash', 'Remove…') : '');
-    const go = c.kind === 'web' ? (c.state === 'needs' ? ['check', 'Sign in'] : ['go', 'Open']) : c.kind === 'ssh' ? ['term', 'Open terminal'] : ['check', 'Check'];
-    return mi('rename', 'pen', 'Rename') + mi('go', go[0], go[1]) + mi('copy', 'copy', 'Copy pyl name', c.id) + sep + mi('remove', 'trash', 'Remove…');
-  }
   const conf = (text, act, label) => `<div class="conf">${text}</div><div class="cb"><button class="r" data-ract="${act}">${label}</button><button class="q" data-ract="cancel">Cancel</button></div>`;
   if (RM.kind === 'ws') {
     const w = S.ws && S.ws.list.find((x) => x.id === RM.id);
@@ -116,10 +99,6 @@ function menuItems() {
     if (p.there) return RM.confirm ? conf(`Archive <b>${esc(p.name)}</b>? It leaves the list with its agents, and ${esc(p.there.from)} would have to invite you again. Your conversations are kept in Settings › Archived.`, 'project-archive-yes', 'Archive') : mi('delete', 'archive', 'Archive project…');
     if (RM.confirm) return conf(`Archive <b>${esc(p.name)}</b>? It leaves the list with its agents. Nothing is deleted: its files and changes are kept, and Settings › Archived brings it back.`, 'project-archive-yes', 'Archive');
     return mi('project-agent', 'plus', 'New agent here') + mi('rename', 'pen', 'Rename') + mi('project-reveal', 'folder', 'Show in Finder') + sep + mi('delete', 'archive', 'Archive project…');
-  }
-  if (RM.kind === 'file') {
-    const x = fileOf(RM.id);
-    return x ? mi('file-pin', 'pin', x.pin ? 'Unpin' : 'Pin') + mi('rename', 'pen', 'Rename') + (['design', 'video', 'dashboard'].includes(x.kind) ? '' : mi('file-reveal', 'folder', 'Show in Finder')) : '';
   }
   const t = (S.tasks || []).find((x) => x.id === RM.id);
   if (!t) return '';
@@ -151,25 +130,16 @@ function menuOver(on) {
 }
 function renderRowMenu() {
   let m = $('rowMenu');
-  const multi = RM.kind === 'multi' && SEL.size > 0;
-  const row = !multi && RM.kind && document.querySelector(`[data-rmenu="${RM.kind}"][data-rid="${CSS.escape(RM.id)}"]`);
-  const html = multi || row ? menuItems() : '';
+  const row = RM.kind && document.querySelector(`[data-rmenu="${RM.kind}"][data-rid="${CSS.escape(RM.id)}"]`);
+  const html = row ? menuItems() : '';
   const nb = $('newBtn'), nu = RM.kind === 'new' && !!html; // lit while its menu is open, and no tooltip over it
   nb.classList.toggle('on', nu); nb.setAttribute('aria-expanded', nu); nb.title = nu ? '' : 'New';
   if (!html) { if (m) m.remove(); const f = $('rowSub'); if (f) f.remove(); menuOver(false); if (RM.kind) { RM.kind = ''; RM.id = ''; RM.confirm = false; } return; }
   menuOver(true);
   if (!m) { m = document.createElement('div'); m.id = 'rowMenu'; m.className = 'rowmenu'; m.setAttribute('role', 'menu'); document.body.appendChild(m); }
   put(m, html);
-  m.classList.toggle('wide', multi && RM.step === 'confirm');
   m.classList.toggle('waits', !menuAt);
   const room = menuAt === 'in' ? $('side').getBoundingClientRect().right : window.innerWidth;
-  if (multi) {
-    const h = m.offsetHeight, w = m.offsetWidth;
-    m.style.left = Math.max(8, Math.min(RM.at.x, room - w - 8)) + 'px';
-    m.style.top = Math.max(8, Math.min(RM.at.y, window.innerHeight - h - 8)) + 'px';
-    renderSub();
-    return;
-  }
   // It starts at its button and goes on over the page, as any menu does.
   let r = row.getBoundingClientRect();
   if (!r.width) r = (row.closest('.row, .trow, .wsl') || row).getBoundingClientRect();
@@ -178,74 +148,16 @@ function renderRowMenu() {
   m.style.top = (r.bottom + 4 + h > window.innerHeight - 8 ? Math.max(8, r.top - 4 - h) : r.bottom + 4) + 'px';
   renderSub();
 }
-function closeMenu() { if (!RM.kind) return; RM.kind = ''; RM.id = ''; RM.confirm = false; RM.step = ''; RM.sub = ''; RM.check = null; renderSide(); }
+function closeMenu() { if (!RM.kind) return; RM.kind = ''; RM.id = ''; RM.confirm = false; RM.sub = ''; renderSide(); }
 
-/* Several connections at once: ⌘-click or ⇧-click rows in Connections to pick them, then right-click
-   (or right-click one) for Add to / Move to another workspace. A connection is shared, so Add keeps
-   it here too; Move takes it out of this workspace, and says first what here would stop working. */
-const SEL = new Set();
-let selAnchor = '';
-const unitOf = (el) => el && el.closest('#conns [data-src], #conns [data-svc]');
-function unitIds(el) {
-  if (el.dataset.svc) return S.conns.filter((c) => c.svc === el.dataset.svc && c.kind !== 'app').map((c) => c.id);
-  const c = S.conns.find((x) => x.id === el.dataset.src);
-  return c && c.kind !== 'app' ? [c.id] : [];
-}
-function pickUnit(el, range) {
-  const ids = unitIds(el);
-  if (!ids.length) return;
-  if (range && selAnchor) {
-    const order = [...document.querySelectorAll('#conns [data-src], #conns [data-svc]')].flatMap(unitIds);
-    let i = order.indexOf(selAnchor), j = order.indexOf(ids[0]);
-    if (i > j) [i, j] = [j, i];
-    if (i >= 0) order.slice(i, j + ids.length).forEach((id) => SEL.add(id));
-    ids.forEach((id) => SEL.add(id));
-  } else {
-    if (ids.every((id) => SEL.has(id))) ids.forEach((id) => SEL.delete(id));
-    else ids.forEach((id) => SEL.add(id));
-    selAnchor = ids[0];
-  }
-  renderSide();
-}
 const wsNameOf = (id) => ((S.ws && S.ws.list.find((w) => w.id === id)) || { name: id }).name;
-function selLabel(ids) {
-  if (ids.length === 1) return (S.conns.find((c) => c.id === ids[0]) || { name: ids[0] }).name;
-  return `${ids.length} connections`;
-}
-function multiItems(mi, sep) {
-  const ids = [...SEL], label = selLabel(ids), here = S.ws ? S.ws.cur : '';
-  const others = S.ws ? S.ws.list.filter((w) => w.id !== here) : [];
-  const go = (act, label, sub) => `<button class="wsi${RM.sub && act === 'step:' + RM.sub ? ' on' : ''}" role="menuitem" aria-haspopup="menu" aria-expanded="${RM.sub && act === 'step:' + RM.sub ? 'true' : 'false'}" data-ract="${act}" data-sub="${act.slice(5)}"><span class="name">${esc(label)}</span>${sub ? `<span class="k">${esc(sub)}</span>` : ''}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>`;
-  if (RM.step === 'confirm') {
-    const to = wsNameOf(RM.to), from = wsNameOf(here);
-    return `<div class="conf">Move <b>${esc(label)}</b> to <b>${esc(to)}</b>? ${ids.length === 1 ? 'It leaves' : 'They leave'} ${esc(from)}, with ${ids.length === 1 ? 'its' : 'their'} sign-ins, keys and memos. In ${esc(from)}, these stop working until you add ${ids.length === 1 ? 'it' : 'them'} back:</div>`
-      + `<div class="brk">${RM.check.breaks.map((b) => `<div><b>${esc(b.name)}</b> <span>${esc({ dashboard: 'dashboard', trigger: 'trigger', app: 'app' }[b.kind] || '')}</span><i>${esc(b.what)}</i></div>`).join('')}</div>`
-      + `<div class="conf">Tasks, files and dashboards stay in ${esc(from)}.</div>`
-      + `<div class="cb"><button class="p" data-ract="move-yes">Move</button><button class="q" data-ract="add-instead">Add to ${esc(to)} instead</button><button class="q" data-ract="cancel">Cancel</button></div>`;
-  }
-  let h = `<div class="mh">${esc(label)}</div>`;
-  // A service's own row (a website and its APIs): its name is Pylon's to change.
-  const svcIds = RM.svc ? S.conns.filter((c) => c.svc === RM.svc && c.kind !== 'app').map((c) => c.id) : [];
-  if (svcIds.length && svcIds.length === ids.length && svcIds.every((id) => SEL.has(id))) h += mi('rename-svc', 'pen', 'Rename') + sep;
-  if (others.length) h += go('step:add', 'Add to') + go('step:move', 'Move to');
-  else h += `<div class="conf">Add ${ids.length === 1 ? 'it' : 'them'} to another workspace: make one first.</div>` + mi('newws', 'plus', 'New workspace');
-  return h;
-}
-// Add to / Move to: the workspaces, in a submenu beside the item, open while the pointer is on it.
-function subItems() {
-  const ids = [...SEL], here = S.ws ? S.ws.cur : '', add = RM.sub === 'add';
-  return (S.ws ? S.ws.list.filter((w) => w.id !== here) : []).map((w) => {
-    const there = add && ids.every((id) => ((S.conns.find((c) => c.id === id) || {}).ws || []).includes(w.id));
-    return `<button class="wsi" role="menuitem" data-ract="ws:${esc(w.id)}"${there ? ' disabled' : ''}>${mark(w.name, 'sm')}<span class="name">${esc(w.name)}</span>${there ? '<span class="k">Already there</span>' : ''}</button>`;
-  }).join('');
-}
 function renderSub() {
   let f = $('rowSub');
   const m = $('rowMenu');
   const item = m && RM.sub && m.querySelector(`[data-sub="${RM.sub}"]`);
-  if (!item || (RM.kind !== 'multi' && RM.kind !== 'agent') || RM.step === 'confirm') { if (f) f.remove(); return; }
+  if (!item || RM.kind !== 'agent') { if (f) f.remove(); return; }
   if (!f) { f = document.createElement('div'); f.id = 'rowSub'; f.className = 'rowmenu'; f.setAttribute('role', 'menu'); document.body.appendChild(f); }
-  put(f, RM.kind === 'agent' ? agentSubItems() : subItems());
+  put(f, agentSubItems());
   const r = item.getBoundingClientRect(), mr = m.getBoundingClientRect(), w = f.offsetWidth, h = f.offsetHeight;
   const right = mr.right + 2 + w <= window.innerWidth - 8;
   f.style.left = (right ? mr.right + 2 : Math.max(8, mr.left - 2 - w)) + 'px';
@@ -265,50 +177,12 @@ function agentSubItems() {
     + (can.length ? can.map((x) => `<button class="wsi" role="menuitem" data-ract="under:${esc(x.id)}"${x.id === me.parent ? ' disabled' : ''}>${mark(x.title, 'sm')}<span class="name">${esc(x.title)}</span>${x.id === me.parent ? '<span class="k">Now</span>' : ''}</button>`).join('') : '<div class="conf">No other agents in this workspace yet.</div>');
 }
 document.addEventListener('mouseover', (e) => {
-  if ((RM.kind !== 'multi' && RM.kind !== 'agent') || !e.target.closest) return;
+  if (RM.kind !== 'agent' || !e.target.closest) return;
   if (e.target.closest('#rowSub')) return;
   const it = e.target.closest('#rowMenu [data-sub]');
   const sub = it ? it.dataset.sub : e.target.closest('#rowMenu .wsi') ? '' : RM.sub;
   if (sub !== RM.sub) { RM.sub = sub; renderRowMenu(); }
 });
-async function multiAct(act) {
-  const ids = [...SEL], here = S.ws.cur;
-  if (act.startsWith('step:')) { RM.sub = act.slice(5); renderRowMenu(); return; } // a click opens its submenu too
-  if (act === 'cancel') { closeMenu(); return; }
-  if (act === 'rename-svc') { const svc = RM.svc; closeMenu(); startRename('svc', svc); return; }
-  if (act === 'newws') { closeMenu(); newWs(ids); return; }
-  if (act === 'move-yes') { const to = RM.to; closeMenu(); doMove(ids, here, to); return; }
-  if (act === 'add-instead') { const to = RM.to; closeMenu(); doAdd(ids, to); return; }
-  if (act.startsWith('ws:')) {
-    const to = act.slice(3);
-    RM.step = RM.sub;
-    if (RM.step === 'add') { closeMenu(); doAdd(ids, to); return; }
-    const check = await api.invoke('conns-ws-check', { ids, from: here }).catch(() => ({ breaks: [] }));
-    if (!check.breaks.length) { closeMenu(); doMove(ids, here, to); return; }
-    Object.assign(RM, { step: 'confirm', to, check });
-    renderRowMenu();
-  }
-}
-const cnt = (n) => `${n} connection${n === 1 ? '' : 's'}`;
-async function doAdd(ids, to) {
-  const label = selLabel(ids);
-  const r = await api.invoke('conns-ws', { ids, add: [to] });
-  SEL.clear(); renderSide();
-  if (!r.added.length) { sideToast(`${ids.length === 1 ? label + ' is' : 'They’re'} already in ${wsNameOf(to)}.`); return; }
-  sideToast(`Added ${r.added.length === 1 ? selLabel(r.added) : cnt(r.added.length)} to ${wsNameOf(to)}`, [
-    ['Undo', () => api.invoke('conns-ws', { ids: r.added, remove: [to] })],
-    [`Go to ${wsNameOf(to)}`, () => api.invoke('ws-switch', to)],
-  ]);
-}
-async function doMove(ids, from, to) {
-  const label = selLabel(ids);
-  const r = await api.invoke('conns-ws', { ids, add: [to], remove: [from] });
-  SEL.clear(); renderSide();
-  sideToast(`Moved ${ids.length === 1 ? label : cnt(ids.length)} to ${wsNameOf(to)}`, [
-    ['Undo', async () => { await api.invoke('conns-ws', { ids: r.removed, add: [from] }); await api.invoke('conns-ws', { ids: r.added, remove: [to] }); }],
-    [`Go to ${wsNameOf(to)}`, () => api.invoke('ws-switch', to)],
-  ]);
-}
 let toastTimer = null;
 function sideToast(text, actions) {
   let t = $('sideToast');
@@ -320,28 +194,11 @@ function sideToast(text, actions) {
   toastTimer = setTimeout(() => { t.classList.add('leaving'); toastTimer = setTimeout(() => t.remove(), 100); }, 9000); // (--d-fade)
 }
 const plainErr = (e) => String(e.message || e);
-document.addEventListener('contextmenu', (e) => {
-  const r = e.target.closest && e.target.closest('#tasks [data-file]');
-  if (!r) return;
-  e.preventDefault();
-  Object.assign(RM, { kind: 'file', id: r.dataset.file, confirm: false, step: '', sub: '' });
-  renderSide();
-});
-document.addEventListener('contextmenu', (e) => {
-  const u = unitOf(e.target);
-  if (!u) return;
-  e.preventDefault();
-  const ids = unitIds(u);
-  if (!ids.length) return;
-  if (!ids.every((id) => SEL.has(id))) { SEL.clear(); ids.forEach((id) => SEL.add(id)); selAnchor = ids[0]; }
-  Object.assign(RM, { kind: 'multi', id: '', svc: u.dataset.svc || '', confirm: false, step: '', sub: '', check: null, at: { x: e.clientX, y: e.clientY } });
-  renderSide();
-});
 function startRename(kind, id) {
-  const x = kind === 'file' ? fileOf(id) : kind === 'svc' ? (S.svcs || {})[id] && { name: S.svcs[id] } : kind === 'conn' ? S.conns.find((c) => c.id === id) : kind === 'ws' ? S.ws.list.find((w) => w.id === id) : kind === 'project' ? projectBy(id) : (S.tasks || []).find((t) => t.id === id);
+  const x = kind === 'ws' ? S.ws.list.find((w) => w.id === id) : kind === 'project' ? projectBy(id) : (S.tasks || []).find((t) => t.id === id);
   if (!x) return;
   RM.kind = ''; RM.id = ''; RM.confirm = false;
-  Object.assign(RN, { kind, id, value: kind === 'task' || kind === 'agent' || kind === 'file' ? x.title : x.name, err: '', fresh: true });
+  Object.assign(RN, { kind, id, value: kind === 'agent' ? x.title : x.name, err: '', fresh: true });
   renderSide();
   sideKeys(true).then(() => { const i = $('rnInput'); if (i && document.activeElement !== i) { i.focus(); i.select(); } });
 }
@@ -349,10 +206,10 @@ async function endRename(save) {
   if (!RN.kind || RN.busy) return;
   const { kind, id } = RN;
   const name = RN.value.replace(/\s+/g, ' ').trim();
-  const was = kind === 'file' ? (fileOf(id) || {}).title : kind === 'svc' ? (S.svcs || {})[id] : kind === 'conn' ? (S.conns.find((c) => c.id === id) || {}).name : kind === 'ws' ? (S.ws.list.find((w) => w.id === id) || {}).name : kind === 'project' ? (projectBy(id) || {}).name : ((S.tasks || []).find((t) => t.id === id) || {}).title;
+  const was = kind === 'ws' ? (S.ws.list.find((w) => w.id === id) || {}).name : kind === 'project' ? (projectBy(id) || {}).name : ((S.tasks || []).find((t) => t.id === id) || {}).title;
   if (save && name && name !== was) {
     RN.busy = true;
-    try { await api.invoke(kind === 'file' ? 'shelf-rename' : kind === 'svc' ? 'svc-rename' : kind === 'conn' ? 'row-conn-rename' : kind === 'ws' ? 'ws-rename' : kind === 'project' ? 'project-rename' : 'row-task-rename', kind === 'svc' ? { svc: id, name } : { id, name }); }
+    try { await api.invoke(kind === 'ws' ? 'ws-rename' : kind === 'project' ? 'project-rename' : 'row-task-rename', { id, name }); }
     catch (err) { RN.busy = false; RN.err = String(err.message || err); RN.fresh = true; renderSide(); return; }
     RN.busy = false;
   }
@@ -361,12 +218,10 @@ async function endRename(save) {
   sideKeys(false);
 }
 async function rowAct(act) {
-  if (RM.kind === 'multi') return multiAct(act);
   const { kind, id } = RM;
   const [ok, v] = act.split(':');
-  const c = kind === 'conn' ? S.conns.find((x) => x.id === id) : null;
   if (act === 'rename') { startRename(kind, id); return; }
-  if (act === 'remove' || act === 'delete') { RM.confirm = true; renderRowMenu(); return; }
+  if (act === 'delete') { RM.confirm = true; renderRowMenu(); return; }
   if (act.startsWith('step:')) { RM.sub = act.slice(5); renderRowMenu(); return; }
   const err = (e) => sideToast(String(e.message || e));
   if (ok === 'move' && v) { closeMenu(); api.invoke('agent-move', { id, ws: v }).catch(err); return; }
@@ -374,14 +229,7 @@ async function rowAct(act) {
   if (ok === 'under') { closeMenu(); api.invoke('agent-under', { id, parent: v || '' }).catch(err); return; }
   if (act === 'cancel') { RM.confirm = false; renderRowMenu(); return; }
   closeMenu();
-  if (act === 'unpin') api.invoke('app-pin', { id, on: false });
-  else if (act === 'go') api.invoke('row-conn-go', id);
-  else if (act === 'copy') api.invoke('row-copy', id);
-  else if (act === 'remove-yes') api.invoke(c && c.kind === 'app' ? 'app-remove' : 'row-conn-remove', id);
-  else if (act === 'stop') api.invoke('row-task-stop', id);
-  else if (act === 'files') api.invoke('row-task-files', id).catch(err);
-  else if (act === 'file-pin') api.invoke('shelf-pin', { key: id, on: !(fileOf(id) || {}).pin }).catch(err);
-  else if (act === 'file-reveal') api.invoke('shelf-reveal', { key: id }).catch(err);
+  if (act === 'files') api.invoke('row-task-files', id).catch(err);
   else if (act === 'delete-yes') api.invoke('row-task-delete', id);
   else if (act === 'agent-memory') api.invoke('agent-memory', id);
   else if (act === 'agent-sub') { const me = (S.tasks || []).find((x) => x.id === id); if (me) newAgent(me.ws, id); }
@@ -420,7 +268,6 @@ document.addEventListener('keydown', (e) => {
     const row = id && document.querySelector(`[data-rmenu="${kind}"][data-rid="${CSS.escape(id)}"]`);
     if (row) (row.closest('button') || row).focus();
   }
-  else if (e.key === 'Escape' && SEL.size) { e.stopPropagation(); SEL.clear(); renderSide(); }
 }, true);
 document.addEventListener('focusout', (e) => { if (e.target.id === 'rnInput' && !RN.busy) setTimeout(() => { if (document.activeElement && document.activeElement.id === 'rnInput') return; endRename(true); }, 0); });
 document.addEventListener('mousedown', (e) => { if (RM.kind && !e.target.closest('#rowMenu') && !e.target.closest('#rowSub') && !e.target.closest('[data-rmenu]')) closeMenu(); });
@@ -435,22 +282,11 @@ const PLUS = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke
 let FOLD = new Set();
 try { FOLD = new Set(JSON.parse(localStorage.getItem('pylon.fold') || '[]')); } catch (e) { /* none folded */ }
 const fold = (id, on) => { if (on) FOLD.add(id); else FOLD.delete(id); localStorage.setItem('pylon.fold', JSON.stringify([...FOLD])); };
-// The agents opened to the files they made (the arrow in the letter's place); Pylon remembers which.
 const ic16 = (d, size) => `<svg width="${size || 14}" height="${size || 14}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-const FICON = {
-  note: '<rect x="3" y="2" width="10" height="12" rx="2"/><path d="M5.5 5.5h5M5.5 8h5M5.5 10.5h3"/>',
-  sheet: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M2 6.5h12M6.5 6.5V13"/>',
-  picture: '<rect x="2" y="3" width="12" height="10" rx="2"/><circle cx="5.5" cy="6.5" r="1"/><path d="M2.5 12 6 9l2 1.75L10.5 8 14 11"/>',
-  design: '<path d="M4.5 2v9.5H14M2 4.5h9.5V14"/>',
-  doc: '<path d="M5 2h4.5L13 5.5V12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM9.5 2v3.5H13"/>',
-  folder: '<path d="M2 5a2 2 0 0 1 2-2h2l2 2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/>',
-  pin: '<path d="M5 2h6M6 2v4.5L3.5 9v1.5h9V9L10 6.5V2M8 10.5V14"/>',
-};
-const fileOf = (key) => { for (const a of Object.values((S.files || {}).agents || {})) { const x = a.list.find((y) => y.key === key); if (x) return x; } return null; };
 // Beside a workspace's name, as its + and ⋯: everything in it that's a file, on the Files page. Lit while that's open.
 function filesBtn(w) {
   const p = (S.files || {}).page;
-  return `<span class="wsplus wsfiles${p && p.ws === w.id && !p.of ? ' on' : ''}" role="button" data-filesof="${esc(w.id)}" aria-label="Files in ${esc(w.name)}" title="Files">${ic16(FICON.folder, 14)}</span>`;
+  return `<span class="wsplus wsfiles${p && p.ws === w.id && !p.of ? ' on' : ''}" role="button" data-filesof="${esc(w.id)}" aria-label="Files in ${esc(w.name)}" title="Files">${ic16(MI.folder, 14)}</span>`;
 }
 function agentRow(t, depth) {
   // Lit for its conversation, and for its files on the Files page.
@@ -1312,8 +1148,6 @@ document.addEventListener('click', async (e) => {
   if ((el = q('[data-rmenu]'))) { e.stopPropagation(); if (menuOn(el.dataset.rmenu, el.dataset.rid)) closeMenu(); else { RM.kind = el.dataset.rmenu; RM.id = el.dataset.rid; RM.confirm = false; renderSide(); } return; }
   if ((el = q('[data-ract]'))) { if (!el.disabled) rowAct(el.dataset.ract); return; }
   if (q('.renaming')) return;
-  if ((el = unitOf(e.target)) && (e.metaKey || e.shiftKey)) { e.preventDefault(); pickUnit(el, e.shiftKey); return; }
-  if (SEL.size && !q('#sideToast')) { SEL.clear(); selAnchor = ''; renderSide(); }
   if ((el = q('[data-connect]'))) { e.stopPropagation(); api.invoke('connect-tab', el.dataset.connect); return; }
   if ((el = q('#abarComment'))) { e.stopPropagation(); api.invoke('app-comment', el.dataset.tab); return; }
   if ((el = q('#modePill'))) { e.stopPropagation(); api.invoke('tab-manual', { id: el.dataset.tab, on: el.dataset.manual === '1' }); return; }
@@ -1333,7 +1167,6 @@ document.addEventListener('click', async (e) => {
   if (q('.airow')) { api.invoke('settings-open', 'ai'); return; }
   if (q('#alsoRow')) { api.invoke('devices-open'); return; }
   if (q('#macRow')) { const r = $('macRow').getBoundingClientRect(); api.invoke('devices-menu', { x: r.left + 8, y: r.top - 8 }); return; }
-  if ((el = q('[data-svc]'))) { const k = el.dataset.svc; S.prefs = await api.invoke('svc-open', { svc: k, open: !((S.prefs || {}).svcOpen || {})[k] }); renderSide(); return; }
   if ((el = q('[data-project]'))) { api.invoke('project-open', el.dataset.project).catch((err) => sideToast(plainErr(err))); return; }
   if ((el = q('[data-task]'))) { S.activeTask = el.dataset.task; api.invoke('open-task', { id: el.dataset.task, at: Date.now() }); renderSide(); return; } // (its row is lit at once)
   // Connections at the top: all of them, in every workspace.

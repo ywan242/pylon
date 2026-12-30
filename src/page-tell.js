@@ -6,7 +6,7 @@
 
 // Kept back: what comes with every step of every agent, or says only that something changed somewhere. What names one
 // thing (a design, a note, a memo) goes on to a page behind too: few come, and its tab shows the name from it.
-const KEPT = new Set(['tasks', 'pyl', 'hooks', 'gate', 'needs', 'share']);
+const KEPT = new Set(['tasks', 'pyl', 'hooks', 'needs', 'share']);
 // (one that names nothing, as when a share changed, is of that sort as well)
 const LISTS = new Set(['designs', 'notes', 'sheets']);
 const kept = (channel, data) => KEPT.has(channel) || (LISTS.has(channel) && !!data && Object.keys(data).every((k) => k === 'list'));

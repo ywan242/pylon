@@ -1,33 +1,11 @@
 /* The sheet editor (sheet.js): Sheets' page, and the viewer for spreadsheets. Built on system.css:
-   toolbar buttons are ui-icon-buttons, tabs ui-tabs, menus ui.menu. The selection and the current
+   tabs are ui-tabs, menus ui.menu. The selection and the current
    cell are the accent, like every selection in Pylon. */
-.se { --grid: var(--line); --head: var(--bg-soft); --headline: var(--line-strong);
+.se { --grid: var(--line); --head: var(--bg); --headline: var(--line);
   --sel-line: color-mix(in srgb, var(--accent) 55%, transparent);
   position: relative; display: flex; flex-direction: column; min-height: 0; height: 100%; background: var(--bg); }
 .se-ro { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); background: var(--bg-soft); border-bottom: 1px solid var(--line); color: var(--text-dim); }
 
-/* Toolbar */
-.se-tool { display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 var(--s-3); border-top: 1px solid var(--line); flex: none; overflow-x: auto; scrollbar-width: none; }
-.se-tool::-webkit-scrollbar { display: none; }
-.se-tool .ui-button.on { background: var(--pressed); color: var(--text); }
-.se-tool .se-dec { width: auto; padding: 0 6px; font: var(--w-label) var(--t-xs) var(--mono); }
-.se-numb { width: 120px; justify-content: space-between; padding: 0 8px; margin: 0 2px; font-weight: 400; }
-.se-numb svg { color: var(--text-dim); }
-.se-col { flex-direction: column; gap: 1px; }
-.se-tool .se-col svg { width: 14px; height: 14px; }
-.se-col span { line-height: 1; font-weight: var(--w-title); font-size: var(--t-base); }
-.se-bar { display: block; width: 14px; height: 3px; border-radius: 1px; box-shadow: inset 0 0 0 1px var(--line-strong); }
-.se-sep { width: 1px; height: 16px; background: var(--line); margin: 0 var(--s-1); flex: none; }
-.se-who { font-size: var(--t-sm); color: var(--text-dim); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.se-who .ui-dot { animation: ui-fade var(--d-fade) var(--ease); }
-
-/* The formula bar */
-.se-fx { display: flex; align-items: center; height: 32px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); flex: none; }
-.se-name { width: 96px; height: 100%; border: 0; border-right: 1px solid var(--line); background: none; padding: 0 var(--s-3); font-weight: var(--w-label); color: var(--text); outline: none; font-variant-numeric: tabular-nums; }
-.se-name:focus { box-shadow: inset 0 0 0 2px var(--accent); }
-.se-fxl { padding: 0 var(--s-2) 0 var(--s-3); color: var(--text-faint); font: var(--t-sm) var(--mono); }
-.se-bar-in { flex: 1; min-width: 0; height: 100%; border: 0; background: none; padding: 0 var(--s-2) 0 0; outline: none; color: var(--text); }
-.se-bar-in::placeholder { color: var(--text-faint); }
 .se-find { position: absolute; right: var(--s-4); top: 84px; z-index: var(--z-sticky); display: flex; align-items: center; gap: 2px; padding: var(--s-1); background: var(--bg-raised); border-radius: var(--r-lg); box-shadow: var(--e-2); animation: ui-fade var(--d-fade) var(--ease); }
 .se-find input { width: 180px; height: var(--h-sm); border: 0; outline: none; background: none; padding: 0 var(--s-2); color: var(--text); }
 .se-find input::placeholder { color: var(--text-faint); }
@@ -80,21 +58,18 @@
 .se-ac { position: absolute; z-index: 5; min-width: 160px; padding: var(--s-1); background: var(--bg-raised); border-radius: var(--r-lg); box-shadow: var(--e-2); font: var(--t-sm) var(--mono); animation: ui-fade var(--d-fade) var(--ease); }
 .se-ac div { height: var(--h-sm); line-height: var(--h-sm); padding: 0 var(--s-2); border-radius: var(--r-md); }
 .se-ac div.on { background: var(--accent-soft); color: var(--accent-text); }
-.se.readonly .se-tool .ui-button:not([data-a="undo"]):not([data-a="redo"]) { opacity: 0.4; pointer-events: none; }
 .se.readonly .se-view { cursor: default; }
 
-/* Tabs and the status line */
-.se-foot { display: flex; align-items: center; gap: var(--s-1); height: 40px; padding: 0 var(--s-2); border-top: 1px solid var(--line); flex: none; background: var(--bg); }
-.se-tabs { overflow-x: auto; scrollbar-width: none; min-width: 0; }
+/* The foot: the sheet's tabs, then at the right the picked cell and what's in it. */
+.se-foot { display: flex; align-items: center; gap: var(--s-1); height: 36px; padding: 0 var(--s-3) 0 var(--s-2); border-top: 1px solid var(--line); flex: none; background: var(--bg); }
+.se-tabs { overflow-x: auto; scrollbar-width: none; flex: 0 1000 auto; min-width: 80px; } /* many of them give way first: they scroll */
 .se-tabs::-webkit-scrollbar { display: none; }
 .se-tabin { height: var(--h-md); width: 120px; flex: none; }
-.se-stat { font-size: var(--t-sm); color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; padding-right: 6px; }
+.se-fline { order: 3; display: flex; align-items: baseline; gap: 10px; min-width: 0; max-width: 60%; margin-left: var(--s-2); font-size: var(--t-sm); color: var(--text); white-space: nowrap; overflow: hidden; }
+.se-fref { font-weight: 400; color: var(--text-dim); flex: none; }
+.se-fval { font: var(--t-sm) var(--mono); overflow: hidden; text-overflow: ellipsis; }
+.se-stat { order: 2; font-size: var(--t-sm); color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; padding-right: 6px; }
 
-/* Colors: the swatches in a popover under the toolbar's A and fill buttons. */
-.se-sw { display: grid; grid-template-columns: repeat(10, 20px); gap: 6px; }
-.se-sw button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; box-shadow: inset 0 0 0 1px var(--line-strong); }
-.se-sw button:hover { box-shadow: inset 0 0 0 2px var(--accent); }
-.se-sw button.none { background: linear-gradient(135deg, transparent 45%, var(--bad) 45%, var(--bad) 55%, transparent 55%); }
 .se > .ui-empty { flex: 1; }
 /* Who just changed what: their color, their name on a tab above the box. */
 .se-mark { position: absolute; box-sizing: border-box; border: 2px solid var(--m); border-radius: 2px; animation: semark 4.5s var(--ease) forwards; }
@@ -102,15 +77,4 @@
 @keyframes semark { 0%, 97.8% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .se-mark { animation: none; } }
 
-/* Plain (as Sheets shows it): no toolbar, formula box or "+"; white heads, and at the foot the sheet's
-   tabs, then at the right the picked cell and what's in it. */
-.se.plain { --head: var(--bg); --headline: var(--line); }
-.se.plain .se-tool, .se.plain .se-fx, .se.plain .se-add { display: none; }
-.se-fline { display: none; }
-.se.plain .se-foot { height: 36px; padding: 0 var(--s-3) 0 var(--s-2); }
-.se.plain .se-fline { order: 3; display: flex; align-items: baseline; gap: 10px; min-width: 0; max-width: 60%; margin-left: var(--s-2); font-size: var(--t-sm); color: var(--text); white-space: nowrap; overflow: hidden; }
-.se.plain .se-fref { font-weight: 400; color: var(--text-dim); flex: none; }
-.se.plain .se-fval { font: var(--t-sm) var(--mono); overflow: hidden; text-overflow: ellipsis; }
-.se.plain .se-tabs { flex: 0 1000 auto; min-width: 80px; } /* many of them give way first: they scroll */
-.se.plain .se-stat { order: 2; }
 .se-pin { position: absolute; pointer-events: none; }

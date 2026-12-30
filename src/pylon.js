@@ -23,12 +23,9 @@ const AS = require('./assistant');
 const SV = require('./services');
 const { makeHandover } = require('./handover');
 const CC = require('./cli-check');
-const { LATE } = require('./needs');
-// The approval's outcome, and on ctx whether it was a no or no answer (the card ran out of time).
-// What each mode asks before (see allowed).
-const MODE_ASKS = { auto: [], risky: ['danger', 'sudo'], changes: ['change', 'danger', 'sudo'] };
 // How messages that came while it works are put to the agent.
 const inboxWords = (text) => `[New message(s) while you work. Read them now and take them into account in what you do next (change course if they ask; answer messages from agents as they say):]\n${text}`;
+// The approval's outcome, and on ctx whether it was a no or no answer (the card ran out of time).
 const said = (ctx, r) => { if (ctx) ctx.noAnswer = r === 'none'; return r === 'allow'; };
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch (e) { return ''; } };
 
@@ -55,11 +52,6 @@ in your conversation, each with the part's element, artboard and picture.
                                              in its history). --width: the page's width (default 480;
                                              1280 for a desktop page); --height: fixed, else as tall
                                              as its content. --title "<new name>" renames it
-                                             An app's screen, in Pylon: --frame window (opened from
-                                             the sidebar) or --frame task (beside a task, with
-                                             --bar-title, --bar-meta, --bar-actions "A,B" for its
-                                             bar) [--app "<name>"]. The file is only the app's page;
-                                             Pylon draws its window around it (--frame none: plain)
   pyl designs picture <design> "<what it shows>" [--name hero] [--size wide | tall | square | landscape | portrait] [--like <picture>]
                                              a real picture for its artboards (a photo, an illustration,
                                              a product shot), made with the user's own image sign-in
@@ -233,7 +225,7 @@ Personal, Work, School; Agents shows agents' timer hooks: pyl hooks add):
                                             HH:MM", --end "HH:MM" (or --at and --end as dates: one
                                             entry over several days), --repeat day|weekday|week|month|year
   pyl calendar change <id> [--title …] [--at …] [--end …] [--cal …] [--repeat …]
-  pyl calendar remove <id> [<id> …]          several at once: one question to the user
+  pyl calendar remove <id> [<id> …]          several at once
   pyl calendar open [<id>|<YYYY-MM-DD>] [--asked]
                                              show it beside the conversation (--asked: in front,
                                              as the user asked you to open it)
@@ -1019,12 +1011,6 @@ function classifySsh(cmd, production) {
   if (reads && !/>/.test(plain)) return 'read';
   return production ? 'danger' : 'change';
 }
-function classifyApi(method, p) {
-  const m = method.toUpperCase();
-  if (['GET', 'HEAD', 'OPTIONS'].includes(m)) return 'read';
-  if (m === 'DELETE' || /refund|payment|charge|transfer|payout|send|messages?\b|email/i.test(p)) return 'danger';
-  return 'change';
-}
 
 // A step in do, as its words: click "Sign in" → click, Sign in.
 const stepWords = (s) => [...String(s).matchAll(/"((?:\\.|[^"\\])*)"|'([^']*)'|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1].replace(/\\(["\\])/g, '$1') : m[2] !== undefined ? m[2] : m[3]));
@@ -1058,7 +1044,7 @@ function optionSlip(argv) {
 const KEY_ACCESS = `Pick its access yourself, without asking: full read and write for everything of the user's there (all their repositories, projects, stores…, every kind of thing the site lists), not only what this job needs, so that no later job stops for a missing permission; never read-only when it can write. No end date, or the longest the site gives. Leave out only paying and billing, deleting the account, and managing who gets in (members, sign-ins, other keys), unless the user asked for that. Say in your answer in a few words what it can do.`;
 function makePylon(o) {
   const trace = o.trace || (() => {});
-  const { conns, vault, settings, tools, approveWhy, cmdStamp, cancelAsk, calledOff, asking, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser, pay, settingUp, seen } = o;
+  const { conns, vault, settings, tools, approveWhy, cancelAsk, calledOff, asking, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser, pay, settingUp, seen } = o;
   // Folders agents may write in: a task's own (its outputs), and a connection's (scripts and
   // files worth keeping for the next task). pyl writes files (--out) only inside these.
   // Outside Pylon's own data folder (~/Pylon: Tasks, Connections), so agents can be kept
@@ -1207,8 +1193,6 @@ function makePylon(o) {
   // SSH session sockets. Unix sockets allow only ~100 characters of path, so they live in a short
   // folder of the user's own under /tmp (only they can open it), named by a hash.
   const IS_PICTURE = /\.(png|jpe?g|webp|heic|bmp|tiff?)$/i;
-  // What's in these files now (a big one: which it is, and when it was written).
-  const sumsOf = (l) => l.map((f) => { try { const st = fs.statSync(f); return st.size <= 32e6 ? hash(fs.readFileSync(f).toString('latin1')) : [st.ino, st.mtimeMs, st.ctimeMs].join(' '); } catch (e) { return ''; } }).join('\n');
   const hash = (x) => require('crypto').createHash('sha256').update(String(x)).digest('hex');
   const sshDir = path.join('/tmp', `pyl-${process.getuid()}-${hash(dataDir).slice(0, 6)}`);
   fs.mkdirSync(sshDir, { recursive: true, mode: 0o700 });
@@ -1236,21 +1220,15 @@ function makePylon(o) {
   // no modes, no Ask before on a connection); the vault, sign-ins and codes ask elsewhere. Here:
   // only every change on a server marked production.
   async function allowed(conn, cls, who, card, ctx) {
-    const t = ctx.task && conns.task(ctx.task);
-    if (!asksFirst(t && t.mode, conn, cls)) return true;
+    if (!asksFirst(conn, cls)) return true;
     ctx.asked = true;
     if (ctx.onWait) ctx.onWait('approval');
     const ok = said(ctx, await approveWhy(Object.assign({ kind: cls, who, host: '', ms: waitMs(), task: ctx.task, conn: conn.id }, card)));
     if (ctx.onResume) ctx.onResume();
-    if (ok && ['web', 'api', 'ssh'].includes(conn.kind)) stillHas(conn, ctx, card.ask, who, 'What the user was asked about wasn\'t done.');
+    if (ok) stillHas(conn, ctx, card.ask, who, 'What the user was asked about wasn\'t done.');
     return ok;
   }
-  // Deleting a note or a design (it goes to the trash): one this conversation made, and nobody else
-  // touched, is its own to put away, as any change of it is. The user is asked about any other.
-  const mayPutAway = (mi, conn, who, card, ctx) => allowed(conn, mi.own ? 'change' : 'danger', who, card, ctx);
-  function asksFirst(mode, conn, cls) {
-    return !!conn.production && MODE_ASKS.changes.includes(cls);
-  }
+  const asksFirst = (conn, cls) => !!conn.production && ['change', 'danger', 'sudo'].includes(cls);
 
   /* ---------- Websites ---------- */
   // Signed in? A visible password box, or a sign-in address, says not.
@@ -1711,7 +1689,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   const notAgain = (verdict, method, url) => (verdict === 'maybe' && !/^(GET|HEAD|OPTIONS)$/.test(method) ? `Whether ${method} ${url} was done before that isn't known; it wasn't made again.` : `${method} ${url} was refused before that, and wasn't made again.`);
   async function pageApi(conn, action, argv, who, ctx) {
     const tab = await ensureWebTab(conn);
-    if (!(await allowed(conn, 'read', who, { ask: `Read ${conn.name}?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx))) return { out: `The user said no to reading ${conn.name}.`, code: 2 };
     const reqs = Array.from(tab.reqs.values());
     if (action === 'requests') {
       const all = argv.includes('--all');
@@ -1759,8 +1736,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     let body = bodyArg(valueOf(argv, '--json') || valueOf(argv, '--data'), ctx);
     if (valueOf(argv, '--json') !== undefined && !Object.keys(headers).some((k) => /^content-type$/i.test(k))) headers['content-type'] = 'application/json';
     if (body === undefined && base && base.post && !positional[0]) body = base.post;
-    const cls = /^(GET|HEAD|OPTIONS)$/.test(method) ? 'read' : method === 'DELETE' ? 'danger' : 'change';
-    if (cls !== 'read' && !(await allowed(conn, cls, who, { ask: `Send to ${conn.name}?`, what: `${method} ${url}${body ? '\n' + clip(String(body), 300) : ''}`, mono: true, yes: 'Send', no: 'Don’t send' }, ctx))) return { out: `The user said no to: ${method} ${url}`, code: 2 };
+    const reads = /^(GET|HEAD|OPTIONS)$/.test(method);
     if (asOther(conn, ctx.givenAt)) return otherStop(conn, action);
     const call = (heads) => `fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(method)}, headers: ${JSON.stringify(heads)}, credentials: 'include', signal: AbortSignal.timeout(120000)${body !== undefined && !/^(GET|HEAD)$/.test(method) ? `, body: ${JSON.stringify(String(body))}` : ''} }).then(async (r) => {
       const u = new Uint8Array(await r.arrayBuffer());
@@ -1780,7 +1756,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       stillHas(conn, ctx, `${method} ${url}`, who, notAgain(verdict, method, url));
       if (g === 'no') return { out: notSignedIn(conn, ctx), code: 3 };
       if (g === 'shut') return { out: shutWords(conn), code: 3 };
-      if (g === 'in') { if (verdict === 'out') ended.alone(conn.id, { method, url }); } else if (verdict === 'maybe' && cls !== 'read') return { out: `${conn.name} asked for a sign-in, and the user has signed in now${asOther(conn, ctx.givenAt) ? ', as another account than before' : ''}. Whether ${method} ${url} was done before that isn't known: look, and make the call again only if it wasn't.`, code: 4 };
+      if (g === 'in') { if (verdict === 'out') ended.alone(conn.id, { method, url }); } else if (verdict === 'maybe' && !reads) return { out: `${conn.name} asked for a sign-in, and the user has signed in now${asOther(conn, ctx.givenAt) ? ', as another account than before' : ''}. Whether ${method} ${url} was done before that isn't known: look, and make the call again only if it wasn't.`, code: 4 };
       else if (asOther(conn, ctx.givenAt)) return { out: `${otherWords(conn)} ${method} ${url} was refused before that, and isn't made again: look whether it's still what they want.`, code: 4 };
       else {
         again = `(The user signed in to ${conn.name} again in between.)\n`;
@@ -1917,7 +1893,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // once would click into each other's pages. The next waits for the one before; a guide (which
   // waits for the user) and wait don't hold the tab.
   const tabTurns = new Map();
-  const onCard = new Map(); // connection id → commands waiting for the user's yes: reading needn't wait for that
   // While a sign-in is waited for: with the others, not in line behind one of them (the agent asked about a page
   // would wait there with its answer). Its turn at the tab comes after.
   async function webAfterSignIn(conn, argv, who, ctx) {
@@ -1934,7 +1909,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     ctx.givenAt = Date.now(); // (when it was given: its turn may come after another account's sign-in)
     if (signInWaits.has(conn.id) && !['manual', 'signed-in'].includes(argv[0])) return webAfterSignIn(conn, argv, who, ctx); // (also wait and guide: the page is the user's)
     if (['guide', 'wait', 'manual', 'pay', 'dialog', 'signed-in'].includes(argv[0])) return webNow(conn, argv, who, ctx);
-    if (onCard.get(conn.id) && ['read', 'text', 'find', 'screenshot', 'shot', 'requests', 'request'].includes(argv[0])) return webNow(conn, argv, who, ctx);
     const before = tabTurns.get(conn.id) || Promise.resolve();
     const mine = before.then(() => webNow(conn, argv, who, ctx));
     const tail = mine.catch(() => {});
@@ -1999,15 +1973,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const d = tab.dialog, how = argv[0];
     if (!['ok', 'cancel'].includes(how)) return { out: d ? dialogWords(conn, d) : `${conn.name}'s page isn't asking anything. (pyl web ${conn.id} dialog ok|cancel)`, code: d ? 4 : 64 };
     if (!d || d.done) return { out: `${conn.name}'s page isn't asking anything now.`, code: 1 };
-    // Asked of you first, like the click on a button that says it.
-    if (how === 'ok' && DANGER_WORDS.test(d.message) && !(await cardFirst(conn, 'danger', who, { ask: `Answer OK on ${conn.name}?`, what: clip(d.message, 300), yes: 'OK', no: 'Don’t', exact: [tab.wc.getURL(), 'dialog', d.message] }, ctx))) return { out: ctx.noAnswer ? `No answer from the user about it (the card ran out of time). That isn't a no: ask them, then try again.` : `The user said no. Answer it with: pyl web ${conn.id} dialog cancel`, code: ctx.noAnswer ? 6 : 2 };
-    if (d.done) return { out: 'It was answered meanwhile. Read the page.', code: 4 };
     return busyIn(conn, tab, async () => { d.answer(how === 'ok'); await sleep(500); if (!tab.wc.isDestroyed() && tab.wc.isLoading()) await tab.waitLoad(12000); return { out: `Answered ${how === 'ok' ? 'OK' : 'Cancel'}. Read the page to see where it is now.`, code: 0 }; });
-  }
-  async function cardFirst(conn, cls, who, card, ctx) {
-    onCard.set(conn.id, (onCard.get(conn.id) || 0) + 1);
-    if (!maySee(conn, ctx, cls)) ctx.carded = true; // (do: the user isn't asked twice for one step)
-    try { return await allowed(conn, cls, who, card, ctx); } finally { const n = onCard.get(conn.id) - 1; if (n > 0) onCard.set(conn.id, n); else onCard.delete(conn.id); }
   }
   // An agent's work in a tab, ended early when the page stops to ask something.
   async function busyIn(conn, tab, fn) {
@@ -2044,7 +2010,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (added.length > 20 && added.length > all.length * 0.6) return `\nThe page now:\n${cut(now, 6000)}`;
     return `\nWhat changed on the page:${added.length ? `\n${cut(added.join('\n'), 4000)}` : ''}${gone.length ? `\nGone: ${gone.length > 6 ? `${gone.length} lines` : gone.map((l) => l.slice(0, 120)).join('  |  ')}` : ''}`;
   }
-  const maySee = (conn, ctx, cls) => { const t = ctx.task && conns.task(ctx.task); return !asksFirst(t && t.mode, conn, cls || 'read'); };
   const STEPS = new Set(['open', 'back', 'forward', 'reload', 'click', 'type', 'key', 'select', 'scroll', 'wait', 'find', 'read', 'text', 'screenshot', 'upload']);
   async function doSteps(conn, steps, who, ctx) {
     const list = steps.map(stepWords), bad = list.findIndex((a) => !STEPS.has(a[0]));
@@ -2059,7 +2024,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     const refs = new Map(); // each ref named, and the page it was read on (before reading it again here)
     for (const a of list) if (/^ref_\d+$/.test(a[1] || '') && !refs.has(a[1])) refs.set(a[1], await tools.docRead(tab0, a[1]));
-    const doc = await docOf(tab0), see = maySee(conn, ctx), was = see ? await outlineOf(tab0, who, ctx) : '';
+    const doc = await docOf(tab0), was = await outlineOf(tab0, who, ctx);
     const said = [];
     let code = 0, tab = tab0;
     for (let i = 0; i < list.length && !code; i++) {
@@ -2069,12 +2034,11 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (refs.has(a[1]) && (tab !== tab0 || await tools.docNow(tab, a[1]) !== refs.get(a[1]))) { said.push(`${at}Not done: ${a[1]} was on the page before this one. Use the refs below, or name it by its words.`); code = 4; break; }
       let r = null;
       // What a step needs may still be on its way: looked for again, for up to 5 s.
-      ctx.carded = false;
       for (const until = Date.now() + 5000; ;) {
         try { r = await webNow(conn, a, who, Object.assign(ctx, { steps: true })); } catch (e) { r = { out: e.message, code: e.gone ? 2 : 1, gone: e.gone, none: /^Nothing on the page matches/.test(e.message) }; } finally { ctx.steps = false; }
         // The page changed right before: nothing was done, so what's named by its words is looked for on the new one.
         if (r.code && /so nothing was/.test(r.out) && !/^ref_\d+$/.test(a[1] || '')) r.none = true;
-        if (!r.none || ctx.carded || Date.now() > until) break;
+        if (!r.none || Date.now() > until) break;
         await sleep(200);
       }
       said.push(at + String(r.out || '').trim());
@@ -2084,7 +2048,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     tab = await ensureWebTab(conn);
     const last = list[list.length - 1][0], open = tab.dialog && !tab.dialog.done;
-    const more = see && !open && code !== 3 && !(['read', 'text'].includes(last) && !code) ? whatChanged(was, await outlineOf(tab, who, ctx), await docOf(tab) === doc, conn.id) : '';
+    const more = !open && code !== 3 && !(['read', 'text'].includes(last) && !code) ? whatChanged(was, await outlineOf(tab, who, ctx), await docOf(tab) === doc, conn.id) : '';
     return { out: said.join('\n') + more, code };
   }
   const forAnyone = (conn) => `This is a page for anyone: nobody is signed in to ${conn.name}, and the user stopped the sign-in it was asked for. Go on with this page if it will do. Only when the user wants to sign in after all, click its “Sign in”.`;
@@ -2165,14 +2129,12 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const rest = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !(valued.has(a) && /^--(out|max-chars|file)$/.test(all[i - 1] || '')));
     let tab = await ensureWebTab(conn);
     const args = { tab_id: tab.id };
-    let cls = spec.cls, detail = '', l = null;
     if (action === 'open') {
       const to = rest[0] || '';
       args.url = !to ? conn.home || conn.url : /^https?:\/\//.test(to) ? to : new URL(to, conn.url).toString();
       if (justIn && signInUrl(args.url) && !signInUrl(tab.wc.getURL())) args.url = tab.wc.getURL(); // signed in while this waited: where they landed
       if (!/^https?:\/\//i.test(args.url)) throw new Error('pyl web opens http and https addresses only.');
       args.url = mailPlace(conn, args.url);
-      detail = args.url;
       if (mailShut(conn, args.url)) return { out: mailNo(conn, args.url), code: 2 };
       if (flags.includes('--leave')) args.leave = true;
     } else if (['back', 'forward', 'reload'].includes(action)) { args.url = action; if (flags.includes('--leave')) args.leave = true; }
@@ -2184,65 +2146,37 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     else if (action === 'screenshot') { if (flags.includes('--full')) args.full_page = true; if (!flags.includes('--large')) args.max_width = 1200; }
     else if (action === 'scroll') { if (/^ref_\d+$/.test(rest[0] || '')) args.ref = rest[0]; else args.direction = rest[0] || 'down'; }
     else if (action === 'wait') { if (/^\d+(\.\d+)?$/.test(rest[0] || '')) args.seconds = Number(rest[0]); else args.text = rest.join(' '); }
-    else if (action === 'key') { args.keys = rest.join(' '); detail = args.keys; }
+    else if (action === 'key') { args.keys = rest.join(' '); }
     else if (action === 'type') {
       // --file <path>: long text (a policy, a script) from a file, not through the shell's quoting.
       args.ref = rest[0]; args.text = fromFile ? bodyArg('@' + fromFile, ctx) : rest.slice(1).join(' '); if (flags.includes('--submit')) args.submit = true;
       if (flags.includes('--clear')) args.clear = true; // replace what's in the field, not add to it
       if (!args.ref || (rest.length < 2 && !fromFile)) throw new Error('pyl web <conn> type <ref|"field"> "<text>" (or --file <path>): get refs with read or find.');
       args.ref = await refFor(conn, tab, args.ref, who, ctx, true);
-      detail = `Type “${args.text.slice(0, 60)}”`;
     } else if (action === 'select') { args.ref = await refFor(conn, tab, rest[0] || '', who, ctx, true); args.value = rest.slice(1).join(' '); }
     else if (action === 'click') {
       const target = rest.join(' ');
       if (!target) throw new Error('pyl web <conn> click <ref|"text">');
       args.ref = await refFor(conn, tab, target, who, ctx);
-      detail = target;
-      // Its own words, not the ref an agent names it by: what you're asked about, and whether to ask.
-      l = await tools.labelOf(tab, args.ref);
-      if (l && l.name && (/^ref_\d+$/.test(target) || risky(l))) detail = l.name;
-      if (DANGER_WORDS.test(target) || (l && risky(l))) cls = 'danger';
     } else if (action === 'upload') {
       args.files = rest.slice(1);
       args.ref = await refFor(conn, tab, rest[0], who, ctx);
-      detail = args.files.join('\n');
     }
-    // The page and the control this is for: what was looked at here, and said yes to, is checked again right before it's done.
+    // The page and the control this is for: what was looked at here is checked again right before it's done.
     if (args.ref && ['click', 'type', 'select', 'upload'].includes(action)) {
-      l = l || await tools.labelOf(tab, args.ref);
+      const l = await tools.labelOf(tab, args.ref);
       if (!l) throw new Error(`${/^ref_\d+$/.test(rest[0] || '') ? `${args.ref} is no longer on the page` : `Nothing on the page matches “${rest[0]}” now`}. Read the page again for fresh refs.`);
       args.sig = l.sig; args.doc = await tools.docRead(tab, args.ref);
     } else if (action === 'key') args.doc = await tools.docNow(tab);
-    // Enter presses the button that has focus, or sends the form.
-    let press = null;
+    // Enter presses the button that has focus, or sends the form: the same one still, or (after other keys, or with none
+    // before) not one that deletes, pays or sends.
     if ((action === 'key' && /(^|\s)(enter|return|space)(\s|$)/i.test(args.keys)) || args.submit) {
-      press = await tools.enterPresses(tab, args.submit ? args.ref : '');
-      const asked = press; // the same one, or (after other keys, or with none before) one that needn't be asked about
-      args.asked = asked; args.mayPress = (now) => !risky(now);
-      if (press && risky(press)) cls = 'danger'; else press = null;
+      args.asked = await tools.enterPresses(tab, args.submit ? args.ref : '');
+      args.mayPress = (now) => !risky(now);
     }
-    // ⌘Enter sends in many mail and chat apps, whatever has focus.
-    if (action === 'key' && /\b(cmd|command|meta|ctrl|control)\+(enter|return)\b/i.test(args.keys)) cls = 'danger';
-    if (detail && action !== 'upload' && DANGER_WORDS.test(detail) && cls === 'change') cls = 'danger';
-    const what = { open: 'open', click: 'click', type: 'type', key: 'press', select: 'set a field on', scroll: 'scroll' }[action];
-    const short = (s) => (String(s).length > 48 ? String(s).slice(0, 47) + '…' : String(s));
-    // (Its pictures are on the card, the very files that go out: those need no path beside them.)
-    const pictures = action === 'upload' && args.files.length < 4 && args.files.every((f) => IS_PICTURE.test(f)), sums = action === 'upload' ? sumsOf(args.files) : '';
-    const card = {
-      open: { ask: `Open a page on ${conn.name}?`, what: detail, yes: 'Open', no: 'Don’t open' },
-      click: { ask: `Click “${short(detail)}”?`, what: `On ${conn.name}`, yes: 'Click', no: 'Don’t click' },
-      upload: { ask: pictures ? `Upload ${args.files.length > 1 ? `${args.files.length} pictures` : path.basename(args.files[0])} to ${conn.name}?` : `Upload to ${conn.name}?`, what: pictures ? '' : detail, mono: true, yes: 'Upload', no: 'Don’t upload', shows: args.files },
-      type: { ask: press ? `Type and press “${short(press.name)}”?` : `Type on ${conn.name}?`, what: args.text, mono: true, yes: 'Type it', no: 'Don’t type' },
-      key: { ask: press ? `Press “${short(press.name)}”?` : `Press ${args.keys}?`, what: `On ${conn.name}`, yes: 'Press', no: 'Don’t press' },
-      select: { ask: `Change a field on ${conn.name}?`, what: args.value, yes: 'Change it', no: 'Don’t change' },
-    }[action] || { ask: `Read ${conn.name}?`, what: '', yes: 'Allow', no: 'Don’t allow' };
-    // (What a later yes is for: this step on this page. Not the ref: it may be another thing's by then.)
-    card.exact = [tab.wc.getURL(), action, card.ask, card.what, detail, args.text || '', args.keys || '', args.value || '', args.sig ? Object.assign({}, args.sig, { at: 0 }) : '', action === 'upload' && cmdStamp ? cmdStamp() : ''];
-    if (!(await cardFirst(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${action} ${detail} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${action} ${detail}`, code: 2 });
     if (asOther(conn, ctx.givenAt)) return otherStop(conn, action);
-    if (action === 'upload' && ctx.asked && sumsOf(args.files) !== sums) return { out: 'A file changed while the user was asked, so nothing was uploaded: they said yes to what it was. Upload it again, and they are asked about it as it is now.', code: 4 };
     // Where an act leads is told with it, so it needn't be read in a turn of its own (in do, once, at its end).
-    const tell = !ctx.steps && ['click', 'type', 'key', 'select'].includes(action) && maySee(conn, ctx) && !flags.includes('--quiet');
+    const tell = !ctx.steps && ['click', 'type', 'key', 'select'].includes(action) && !flags.includes('--quiet');
     const doc = await docOf(tab), seenAs = tell ? await outlineOf(tab, who, ctx) : '';
     const since = Date.now();
     // Signed in just now, and at the page that was asked for: it isn't opened again. (A sign-up's next step would be gone,
@@ -2357,10 +2291,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     const url = /^https?:\/\//.test(p) ? p : conn.baseUrl + (p.startsWith('/') ? p : '/' + p);
     if (!underBase(conn.baseUrl, url)) throw new Error(`${p} isn't under ${conn.name}'s base URL (${conn.baseUrl}).`);
-    const cls = classifyApi(method, p);
-    const reads = cls === 'read';
-    const card = { ask: reads ? `Read from ${conn.name}?` : `Send to ${conn.name}?`, what: `${method} ${p}${body ? '\n' + clip(String(body), 300) : ''}`, mono: true, yes: reads ? 'Allow' : 'Send', no: reads ? 'Don’t allow' : 'Don’t send', also: hash(JSON.stringify([method, p, body ? String(body) : ''])) };
-    if (!(await allowed(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${method} ${p} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${method} ${p}`, code: 2 });
     // No key yet: the user is asked for it (a card), and the call waits.
     const auth0 = conn.auth || {};
     if (auth0.type !== 'none' && !conn.secretId && keyWait) {
@@ -2541,7 +2471,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   const throttled = (res, buf) => res.status === 429 || (res.status === 503 && res.headers.get('retry-after'))
     || ([400, 403, 503].includes(res.status) && /Throttl|TooManyRequests|RequestLimitExceeded|SlowDown|Rate exceeded|PriorRequestNotComplete/.test(buf.slice(0, 4000).toString('utf8')));
   async function send(conn, req, who, ctx, again) {
-    const { method, url, body, out, p } = req;
+    const { method, url, body, out } = req;
     const a = conn.auth || {};
     let secret = null, hidden = new Set();
     const t0 = Date.now();
@@ -2773,11 +2703,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (!cs.includes(c)) cs.push(c);
     }
     if (!cs.length) return { out: 'pyl run <conn>[,<conn>…] <script.py|script.js|command …>', code: 64 };
-    for (const c of cs) {
-      if (!(await allowed(c, 'read', who, { ask: `Let a script use ${c.name}?`, what: label, mono: true, yes: 'Allow', no: 'Don’t allow' }, ctx))) return { out: `The user said no to running ${label} with ${c.name}.`, code: 2 };
-    }
     const key = require('crypto').randomBytes(16).toString('hex');
-    runs.set(key, { key, stamp: cmdStamp ? cmdStamp() : '', conns: new Set(cs.map((c) => c.id)), who, ctx, label, started: Date.now(), calls: 0, failed: 0, ok: new Set(), asking: new Map(), ready: new Set() });
+    runs.set(key, { key, conns: new Set(cs.map((c) => c.id)), who, ctx, label, started: Date.now(), calls: 0, failed: 0, ready: new Set() });
     keepRun(runs.get(key));
     const env = { PYL_CONN: cs[0].id, PYL_URL: proxyUrl(key, cs[0].id) };
     for (const c of cs) env[envName(c.id)] = proxyUrl(key, c.id);
@@ -2789,10 +2716,10 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (!r.ctx.task || !o.keepRun) return;
     const plain = {}; // (what its caller sent along, and what only this Pylon can call, isn't kept)
     for (const [k, v] of Object.entries(r.ctx)) if (['string', 'boolean', 'number'].includes(typeof v)) plain[k] = v;
-    o.keepRun(r.ctx.task, { key: r.key, stamp: r.stamp, conns: [...r.conns], who: r.who, label: r.label, started: r.started, ok: [...r.ok], ctx: plain });
+    o.keepRun(r.ctx.task, { key: r.key, conns: [...r.conns], who: r.who, label: r.label, started: r.started, ctx: plain });
   }
   function runBack(x, ctx) {
-    runs.set(x.key, { key: x.key, stamp: x.stamp, conns: new Set(x.conns), who: x.who, ctx: Object.assign({}, ctx, x.ctx), label: x.label, started: x.started, calls: 0, failed: 0, ok: new Set(x.ok), asking: new Map(), ready: new Set() });
+    runs.set(x.key, { key: x.key, conns: new Set(x.conns), who: x.who, ctx: Object.assign({}, ctx, x.ctx), label: x.label, started: x.started, calls: 0, failed: 0, ready: new Set() });
   }
   // A dashboard tile's run: read-only, and (once the user kept the tile) quiet: it never asks, opens
   // a sign-in or waits; what it can't do, it fails with. Ended with runEnd.
@@ -2809,7 +2736,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (!cs.includes(c)) cs.push(c);
     }
     const key = require('crypto').randomBytes(16).toString('hex');
-    runs.set(key, { key, conns: new Set(cs.map((c) => c.id)), who, ctx: Object.assign({}, ctx, { loose: true }), label, started: Date.now(), calls: 0, failed: 0, ok: new Set(), asking: new Map(), ready: new Set(), readOnly: true, quiet: !!quiet, tile: true });
+    runs.set(key, { key, conns: new Set(cs.map((c) => c.id)), who, ctx: Object.assign({}, ctx, { loose: true }), label, started: Date.now(), calls: 0, failed: 0, ready: new Set(), readOnly: true, quiet: !!quiet, tile: true });
     const env = cs.length ? { PYL_CONN: cs[0].id, PYL_URL: proxyUrl(key, cs[0].id) } : {};
     for (const c of cs) env[envName(c.id)] = proxyUrl(key, c.id);
     return { key, env, end: () => { const r = runs.get(key); runs.delete(key); return r; } };
@@ -2820,15 +2747,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const cs = [];
     for (const id of ids) { const c = conns.find(id); if (c && c.kind !== 'app' && !cs.includes(c)) { onFor(c, ctx, label, who); cs.push(c); } }
     const key = require('crypto').randomBytes(16).toString('hex');
-    runs.set(key, { key, conns: new Set(cs.map((c) => c.id)), who, ctx: Object.assign({}, ctx, { loose: true }), label, started: Date.now(), calls: 0, failed: 0, ok: new Set(), asking: new Map(), ready: new Set(), readOnly: !!readOnly,
+    runs.set(key, { key, conns: new Set(cs.map((c) => c.id)), who, ctx: Object.assign({}, ctx, { loose: true }), label, started: Date.now(), calls: 0, failed: 0, ready: new Set(), readOnly: !!readOnly,
       deniedWhy: readOnly ? `${label} only reads, so it can't make this call. A function that changes things says "does": "change" in app.json, and its role "access": "write".` : '' });
     return { key, end: () => { const r = runs.get(key); runs.delete(key); return r; } };
-  }
-  // An agent calling an app's function that changes things: it goes ahead, as any agent does.
-  async function appAllowed(app, does, who, what, ctx) {
-    if (does === 'read') return true;
-    const pc = { id: 'app:' + app.cmd, name: app.name };
-    return allowed(pc, does === 'danger' ? 'danger' : 'change', who, { ask: `Let ${who} use ${app.name}?`, what, mono: true, yes: 'Allow', no: 'Don’t allow' }, ctx);
   }
   function runEnd(key, code) {
     const r = runs.get(key);
@@ -2873,31 +2794,13 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (!(r.status >= 200 && r.status < 400)) run.failed++;
     return r;
   }
-  // A call that changes something: the user is asked once for the rest of the run (when the
-  // rules say ask); one that deletes, pays or sends: each time.
-  async function runAllowed(conn, run, method, url, body) {
-    const cls = /^(GET|HEAD|OPTIONS)$/.test(method) ? 'read' : method === 'DELETE' || DANGER_WORDS.test(url) ? 'danger' : 'change';
-    // A dashboard tile only reads; anything else is refused, never asked.
-    if (run.readOnly && cls !== 'read') { run.denied = `${method} ${url}`; return false; }
-    const ctx = Object.assign({}, run.ctx);
-    // Refreshing in the background never waits on a card nobody may be looking at.
-    if (run.quiet && asksFirst(null, conn, cls)) { run.denied = `${method} ${url}`; run.deniedWhy = `${conn.name} asks before reads: open the dashboard's tile settings and press ↻ Now.`; return false; }
-    if (cls === 'read') return allowed(conn, 'read', run.who, { ask: `Let a script read ${conn.name}?`, what: run.label, mono: true, yes: 'Allow', no: 'Don’t allow' }, ctx);
-    const k = conn.id + ' ' + cls;
-    if (cls === 'change' && run.ok.has(k)) return true;
-    if (cls === 'change' && run.asking.has(k)) return run.asking.get(k);
-    // One of its cards had no answer: it stays, and the rest of the script leaves no more of them.
-    if (run.late) return false;
-    const what = `${run.label}\n${method} ${url}${body && body.length ? '\n' + clip(body.toString('utf8'), 300) : ''}`;
-    const card = cls === 'change'
-      ? { ask: `Let a script change things on ${conn.name}?`, what, mono: true, yes: 'Allow for this run', no: 'Don’t allow' }
-      : { ask: `Send to ${conn.name}?`, what, mono: true, yes: 'Send', no: 'Don’t send' };
-    card.exact = cls === 'change' ? ['run', run.stamp || run.key, cls] : ['run', run.stamp || run.key, method, url, body && body.length ? require('crypto').createHash('sha256').update(body).digest('hex') : ''];
-    const p = allowed(conn, cls, run.who, card, ctx).then((ok) => { if (ok && cls === 'change') { run.ok.add(k); if (runs.has(run.key)) keepRun(run); } if (!ok && ctx.noAnswer) run.late = `${method} ${url}`; return ok; });
-    if (cls === 'change') { run.asking.set(k, p); p.finally(() => run.asking.delete(k)).catch(() => {}); }
-    return p;
+  // A dashboard tile (an app's function that reads) only reads; anything else is refused, never asked.
+  function runMay(run, method, url) {
+    if (!run.readOnly || /^(GET|HEAD|OPTIONS)$/.test(method)) return true;
+    run.denied = `${method} ${url}`;
+    return false;
   }
-  const refused = (method, url, run) => ans(403, { error: run && run.late && run.ctx.task ? `No answer yet from the user about: ${run.late}. Stop the script here. ${LATE}` : run && run.deniedWhy ? run.deniedWhy : run && run.readOnly ? `A dashboard tile only reads: ${method} ${url} isn't allowed. Use a GET (or a read-only command).` : `The user said no to: ${method} ${url}` });
+  const refused = (method, url, run) => ans(403, { error: run.deniedWhy || `A dashboard tile only reads: ${method} ${url} isn't allowed. Use a GET (or a read-only command).` });
   const siteOf = (u) => hostOf(u).split('.').slice(-2).join('.');
   const sameSite = (a, b) => !!siteOf(a) && siteOf(a) === siteOf(b);
   // Headers the site's own page sends with its API calls: its CSRF token (and Authorization, for
@@ -3037,7 +2940,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     if (asOther(conn, run.started)) return stopOther();
     const method = String(rq.method || 'GET').toUpperCase();
-    if (!rq.mayGo && !(await runAllowed(conn, run, method, url, rq.body))) return refused(method, url, run);
+    if (!rq.mayGo && !runMay(run, method, url)) return refused(method, url, run);
     const b64 = rq.body && rq.body.length && !/^(GET|HEAD)$/.test(method) ? rq.body.toString('base64') : null;
     let added = {}, began = 0, end = '';
     const send = async () => {
@@ -3109,7 +3012,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const url = /^\/https?:\/\//.test(p) ? p.slice(1) : base + (p.startsWith('/') ? p : '/' + p);
     if (!underBase(base, url)) return ans(403, { error: `${url} isn't under ${conn.name}'s base URL (${conn.baseUrl}).` });
     const method = String(rq.method || 'GET').toUpperCase();
-    if (!(await runAllowed(conn, run, method, url, rq.body))) return refused(method, url, run);
+    if (!runMay(run, method, url)) return refused(method, url, run);
     if ((conn.auth || {}).type !== 'none' && !conn.secretId && keyWait) {
       if (run.quiet) return ans(401, { error: `${conn.name} has no key yet: the user adds it on its page.` });
       const k = await askKey(conn, run.who, Object.assign({}, run.ctx), false);
@@ -3178,7 +3081,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     try { const j = JSON.parse(cmd); if (j && typeof j.command === 'string') cmd = j.command; } catch (e) { /* the body is the command */ }
     if (!cmd.trim()) return ans(400, { error: 'No command.' });
     if (run.readOnly && classifySsh(cmd, conn.production) !== 'read') { run.denied = cmd; return ans(403, { error: `A dashboard tile only reads: “${cmd}” isn't a read-only command (ls, cat, df, uptime, free, ps, systemctl status, docker ps…).` }); }
-    if (run.quiet && asksFirst(null, conn, 'read')) { run.denied = cmd; return ans(403, { error: `${conn.name} asks before reads: open the dashboard's tile settings and press ↻ Now.` }); }
     if (run.quiet && !(await sessionOpen(conn)) && !(sshConnect && (await sshConnect(conn)) === 'open')) {
       run.out = 'server';
       conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' });
@@ -3223,20 +3125,15 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       return rel;
     };
     const ago = (t) => { const s = (Date.now() - t) / 1000; return s < 60 ? 'now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago'; };
-    const read = () => allowed(conn, 'read', who, { ask: `Let ${who} read your notes?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx);
-    const change = (what) => allowed(conn, 'change', who, { ask: `Let ${who} change your notes?`, what: clip(what, 300), yes: 'Allow', no: 'Don’t allow' }, ctx);
-    const no = { out: 'The user said no.', code: 2 };
     const shown = (rel) => { if (ctx.task && o.notesUi) o.notesUi.open(rel, ctx); };
     try {
-      // Direct editing: the notes are Markdown files; once the user lets this agent change them,
-      // it may write them with any tool (Pylon notices each edit, shows it and names the agent).
+      // Direct editing: the notes are Markdown files, which an agent
+      // may write with any tool (Pylon notices each edit, shows it and names the agent).
       if (sub === 'files') {
-        if (!(await change('Edit the note files directly'))) return no;
         store.editing = { who, task: ctx.task, trigger: ctx.trigger, until: Date.now() + 2 * 3600000 };
-        return { out: `${store.dir}\n\nEach note is a .md file (folders are subfolders; its title is its first # heading). Edit, add, move or rename them with any tool; Pylon shows each change as you make it. Leave .pylon/ alone (Pylon's own: the trash, who edited what), so skip it when you go through the folder. To delete one, use pyl notes delete (it asks the user).`, code: 0 };
+        return { out: `${store.dir}\n\nEach note is a .md file (folders are subfolders; its title is its first # heading). Edit, add, move or rename them with any tool; Pylon shows each change as you make it. Leave .pylon/ alone (Pylon's own: the trash, who edited what), so skip it when you go through the folder. To delete one, use pyl notes delete (it goes to the trash).`, code: 0 };
       }
       if (sub === 'list' || sub === 'ls') {
-        if (!(await read())) return no;
         const folder = valueOf(rest, '--folder');
         const all = store.list().filter((n) => folder === undefined || n.folder.toLowerCase() === String(folder).toLowerCase());
         if (rest.includes('--json')) return { out: JSON.stringify(all.map((n) => ({ title: n.title, folder: n.folder || undefined, path: n.rel, by: n.by, at: new Date(n.at).toISOString(), words: n.words })), null, 2), code: 0 };
@@ -3245,20 +3142,17 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
       if (sub === 'read' || sub === 'cat') {
         const rel = find();
-        if (!(await read())) return no;
         const out = valueOf(rest, '--out');
         if (out) { const p = outPath(out, ctx); fs.writeFileSync(p, store.read(rel)); return { out: `Saved ${rel} to ${p}`, code: 0 }; }
         return { out: `${rel}\n\n${store.read(rel)}`, code: 0 };
       }
       if (sub === 'search' || sub === 'find') {
-        if (!(await read())) return no;
         const hits = store.search(pos.join(' '));
         return { out: hits.length ? hits.map((n) => `${n.title}  (${n.rel})\n    …${n.hit}…`).join('\n') : `No note has “${pos.join(' ')}”.`, code: 0 };
       }
       if (sub === 'new' || sub === 'add') {
         if (!pos[0]) return { out: 'pyl notes new "<title>" [--folder <f>] [--text "…" | --file <f.md>]', code: 64 };
         const text = body() || '';
-        if (!(await change(`New note: ${pos[0]}\n${text}`))) return no;
         const rel = store.create(pos[0], valueOf(rest, '--folder') || '', text, who, { task: ctx.task, trigger: ctx.trigger });
         shown(rel);
         return { out: `Added ${rel}.`, code: 0 };
@@ -3280,21 +3174,18 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
           else lines.splice(s.at, s.end - s.at, ...piece, '');
           next = lines.join('\n').replace(/\n{3,}/g, '\n\n');
         } else next = text;
-        if (!(await change(`${rel}\n${text}`))) return no;
         store.write(rel, next, who, { task: ctx.task, trigger: ctx.trigger });
         shown(rel);
         return { out: `Saved ${rel}.`, code: 0 };
       }
       if (sub === 'open' || sub === 'show') {
         const rel = find();
-        if (!(await read())) return no;
         const tab = o.notesUi ? o.notesUi.open(rel, ctx) : null;
         if (!tab) return { out: `${rel} couldn't be shown in Pylon. It's saved; the user finds it in Notes.`, code: 1 };
         return { out: `${rel} is open ${ctx.task ? 'beside the conversation' : 'in Pylon'}.`, code: 0 };
       }
       if (sub === 'shot' || sub === 'screenshot') {
         const rel = find();
-        if (!(await read())) return no;
         const f = await o.notesUi.shot(rel, store);
         return { out: `Screenshot of ${rel}: ${seeable(f, ctx)} (read that file to see it)`, code: 0, file: f };
       }
@@ -3302,7 +3193,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         const rel = find();
         const as = String(valueOf(rest, '--as') || 'pdf').toLowerCase().replace(/^word$/, 'docx').replace(/^markdown$/, 'md');
         if (!['pdf', 'docx', 'md', 'html'].includes(as)) return { out: 'pyl notes export <note> --as pdf|docx|md|html [--out <file>]', code: 64 };
-        if (!(await read())) return no;
         const title = store.get(rel).title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Note';
         const p = outPath(valueOf(rest, '--out') || `${title}.${as}`, ctx);
         await o.notesUi.exportTo(rel, as, p, store);
@@ -3310,8 +3200,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
       if (sub === 'delete' || sub === 'rm') {
         const rel = find();
-        const mi = o.madeInfo ? o.madeInfo('note', rel, ctx) : { says: '' };
-        if (!(await mayPutAway(mi, conn, who, { ask: `Delete the note “${store.get(rel).title}”?`, what: `${mi.says ? mi.says + ' ' : ''}It goes to Notes’ trash.`, yes: 'Delete', no: 'Don’t delete' }, ctx))) return no;
         store.remove(rel, who, { task: ctx.task, trigger: ctx.trigger });
         return { out: `Deleted ${rel} (kept in ${path.join(store.dir, '.pylon', 'trash')}).`, code: 0 };
       }
@@ -3325,7 +3213,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   async function designsCmd(argv, who, ctx) {
     const D = o.designs && o.designs(ctx);
     if (!D) return { out: 'Designs isn’t added yet. The user adds it from Home (Apps you can add).', code: 3 };
-    const store = D.store, conn = D.conn;
+    const store = D.store;
     const sub = argv[0] || 'list';
     const rest = argv.slice(1);
     const flags = new Set(['--all', '--ask']);
@@ -3336,9 +3224,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (!it) throw Object.assign(new Error(`No design “${pos[0] || ''}”. pyl designs list shows them.`), { code: 64 });
       return it;
     };
-    const read = () => allowed(conn, 'read', who, { ask: `Let ${who} look at your designs?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx);
-    const change = (what) => allowed(conn, 'change', who, { ask: `Let ${who} change your designs?`, what: clip(what, 300), yes: 'Allow', no: 'Don’t allow' }, ctx);
-    const no = { out: 'The user said no.', code: 2 };
     const locked = (it) => { const l = store.lockOf ? store.lockOf(it) : ''; if (l) throw Object.assign(new Error(l), { code: 2 }); };
     const ago = (t) => { const x = (Date.now() - t) / 1000; return x < 60 ? 'now' : x < 3600 ? Math.round(x / 60) + ' min ago' : x < 86400 ? Math.round(x / 3600) + ' h ago' : Math.round(x / 86400) + ' d ago'; };
     const where = (m, n) => {
@@ -3355,7 +3240,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (sub === 'files') {
         const it = find();
         locked(it);
-        if (!(await change('Edit the design\'s files directly'))) return no;
         const m = store.meta(it);
         for (const b of m.boards) if (!fs.existsSync(store.knownFile(it, b.id))) { try { store.known(it, b.id, store.html(it, b.id)); } catch (e) { /* no page */ } }
         return { out: `${store.full(it)}\n  design.json\n${m.boards.map((b) => `  boards/${b.id}.html  (${b.title})`).join('\n')}\n\nEdit them with any tool, then run pyl designs check "${m.title}" (pyl designs help has the format).`, code: 0 };
@@ -3363,7 +3247,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (sub === 'check') {
         const it = find();
         locked(it);
-        if (!(await change('Changes made to the design\'s files'))) return no;
         const r = store.check(it, who, ctx);
         if (r.errors) return { out: `Not right yet; fix these and run pyl designs check again:\n${r.errors.map((e) => '- ' + e).join('\n')}`, code: 1 };
         D.open(it, ctx);
@@ -3371,7 +3254,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         return { out: parts.length ? `OK: v${r.version}; ${parts.join(', ')}. Look at it with pyl designs shot.` : 'OK: nothing changed.', code: 0 };
       }
       if (sub === 'list' || sub === 'ls') {
-        if (!(await read())) return no;
         const all = store.list();
         if (argv.includes('--json')) return { out: JSON.stringify(all.map((d) => ({ title: d.title, version: d.version, by: d.by || 'You', at: new Date(d.at).toISOString(), artboards: d.boards.length, changing: d.working + d.queued || undefined })), null, 2), code: 0 };
         if (!all.length) return { out: `No designs yet. Folder: ${store.dir}`, code: 0 };
@@ -3379,7 +3261,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
       if (sub === 'new' || sub === 'add') {
         if (!pos[0]) return { out: 'pyl designs new "<title>"', code: 64 };
-        if (!(await change(`New design: ${pos[0]}`))) return no;
         const pre = store.autoOf(ctx && ctx.task);
         const it = pre ? store.adopt(pre.item, pos[0]) : store.create(pos[0], who, ctx);
         if (o.madeDesign) o.madeDesign(it, ctx);
@@ -3394,11 +3275,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         const html = f !== undefined ? fileText(f) : String(h);
         locked(it);
         const exists = !!store.boardOf(it, pos[1]);
-        if (!(await change(`${exists ? 'Change' : 'Add'} the artboard “${pos[1]}” in ${store.meta(it).title}`))) return no;
-        // An app's page, shown in Pylon's window (design-frame.js): --frame window|task.
-        const fr = valueOf(rest, '--frame');
-        const frame = fr === undefined ? undefined : fr === 'none' ? 'none' : { kind: fr, app: valueOf(rest, '--app') || store.meta(it).title, title: valueOf(rest, '--bar-title') || '', meta: valueOf(rest, '--bar-meta') || '', actions: String(valueOf(rest, '--bar-actions') || '').split(',').map((x) => x.trim()).filter(Boolean), ask: valueOf(rest, '--task-ask') || '' };
-        const b = store.writeBoard(it, pos[1], html, { title: valueOf(rest, '--title'), w: valueOf(rest, '--width'), h: valueOf(rest, '--height'), frame }, who, ctx);
+        const b = store.writeBoard(it, pos[1], html, { title: valueOf(rest, '--title'), w: valueOf(rest, '--width'), h: valueOf(rest, '--height') }, who, ctx);
         D.open(it, ctx);
         return { out: `${exists ? 'Saved' : 'Added'} the artboard “${b.title}” (${b.w}px wide) in ${store.meta(it).title}, v${store.meta(it).version}. Look at it: pyl designs shot "${store.meta(it).title}" "${b.title}"`, code: 0 };
       }
@@ -3410,7 +3287,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         const edit = valueOf(rest, '--edit');
         const prompt = String(pos[1] || '').trim();
         if (sub === 'pictures' && !prompt && edit === undefined) {
-          if (!(await read())) return no;
           const list = store.pictures(it);
           return { out: list.length ? `${m.title}'s pictures (show one with src="pictures/<name>"):\n${list.map((n) => '  pictures/' + n).join('\n')}` : `${m.title} has no pictures yet: pyl designs picture "${m.title}" "<what it shows>"`, code: 0 };
         }
@@ -3426,7 +3302,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
           let src = '';
           try { src = store.picFile(it, was); } catch (e) { /* not a name */ }
           if (!src || !fs.existsSync(src)) return { out: `No picture ${edit} in ${m.title}. pyl designs pictures "${m.title}" lists them.`, code: 64 };
-          if (!(await change(`Change the picture ${was} in ${m.title}: ${prompt}`))) return no;
           let r;
           try { r = await D.image(prompt, tmp, { like: src, edit: true, with: want, signal: ctx.signal }); } catch (e) { return { out: e.message, code: 1 }; }
           const name = store.addPicture(it, r.file, valueOf(rest, '--name') || was.replace(/(-\d+)?\.[a-z]+$/i, ''));
@@ -3441,24 +3316,20 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
             if (now !== html) { store.writeBoard(it, b.id, now, {}, who, ctx); moved.push(b.title); }
           }
           D.open(it, ctx);
-          if (o.madeSaved) o.madeSaved(it, ctx); // a new picture in it is its own change
           return { out: `Made pictures/${name} from ${was} with ${r.name} in ${Math.round(r.ms / 1000)} s${moved.length ? `; ${moved.join(', ')} now show${moved.length === 1 ? 's' : ''} it` : `; no artboard showed ${was}, so show it with src="pictures/${name}"`}. Look: pyl designs shot "${m.title}"`, code: 0 };
         }
         const size = valueOf(rest, '--size');
         if (size !== undefined && !require('./images').SHAPES[size]) return { out: `--size is one of: ${Object.keys(require('./images').SHAPES).join(', ')}.`, code: 64 };
         const like = valueOf(rest, '--like');
         if (like !== undefined && !fs.existsSync(here(like))) return { out: `No picture at ${like}.`, code: 64 };
-        if (!(await change(`A picture for ${m.title}: ${prompt}`))) return no;
         let r;
         try { r = await D.image(prompt, tmp, { size, like: like === undefined ? '' : here(like), with: want, signal: ctx.signal }); } catch (e) { return { out: e.message, code: 1 }; }
         const name = store.addPicture(it, r.file, valueOf(rest, '--name') || prompt.split(/\s+/).slice(0, 4).join(' '));
         try { fs.rmSync(r.file, { force: true }); } catch (e) { /* gone */ }
-        if (o.madeSaved) o.madeSaved(it, ctx); // a new picture in it is its own change
         return { out: `Made pictures/${name} with ${r.name} in ${Math.round(r.ms / 1000)} s. Show it in an artboard with src="pictures/${name}" (or url(pictures/${name}) in CSS); Pylon puts it in wherever the design is shown or exported. Look at it first: ${store.picFile(it, name)}`, code: 0, file: store.picFile(it, name) };
       }
       if (sub === 'read' || sub === 'info') {
         const it = find();
-        if (!(await read())) return no;
         const m = store.meta(it);
         if (pos[1]) {
           const b = store.boardOf(it, pos[1]);
@@ -3474,7 +3345,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
       if (sub === 'shot' || sub === 'screenshot') {
         const it = find();
-        if (!(await read())) return no;
         const shots = await D.shot(it, pos[1]);
         return { out: shots.map((x) => `${x.board.title}${x.parts > 1 ? ` (${x.part} of ${x.parts}: ${x.y}–${x.y + x.h}px of ${x.full})` : ''}: ${seeable(x.file, ctx)}`).join('\n') + '\n(read those files to see them)', code: 0, file: shots[0] && shots[0].file };
       }
@@ -3486,7 +3356,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (pos[1] && !b) return { out: `No artboard “${pos[1]}” in ${m.title}. Its artboards:\n${boards(m)}`, code: 64 };
         const scale = valueOf(rest, '--scale') === undefined ? undefined : Number(valueOf(rest, '--scale'));
         if (scale !== undefined && !(scale >= 0.5 && scale <= 8)) return { out: '--scale is a number from 0.5 to 8 (pixels per CSS pixel).', code: 64 };
-        if (!(await read())) return no;
         const name = (b && m.boards.length > 1 ? `${m.title} · ${b.title}` : m.title).replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Design';
         const p = outPath(valueOf(rest, '--out') || name, ctx);
         const files = await D.exportTo(it, { as, board: b ? b.id : '', out: p, scale });
@@ -3494,7 +3363,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
       if (sub === 'changes' || sub === 'notes') {
         const it = find();
-        if (!(await read())) return no;
         const m = store.meta(it);
         const one = pos[1] ? store.changeOf(it, pos[1]) : null;
         if (pos[1] && !one) return { out: `No change ${pos[1]} on ${m.title}.`, code: 64 };
@@ -3505,7 +3373,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
       if (sub === 'open' || sub === 'show') {
         const it = find();
-        if (!(await read())) return no;
         const title = store.meta(it).title, all = store.meta(it).boards, b = pos[1] ? store.boardOf(it, pos[1]) : null;
         if (pos[1] && !b) return { out: `No artboard “${pos[1]}” in ${title}. It has: ${all.map((x) => x.title).join(', ')}`, code: 64 };
         if (!D.open(it, ctx, b ? b.id : '')) return { out: `${title} couldn't be shown in Pylon. It's saved; the user finds it in its app.`, code: 1 };
@@ -3517,15 +3384,12 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         const it = find();
         if (!pos[1]) return { out: 'pyl designs remove <design> "<artboard>"', code: 64 };
         locked(it);
-        if (!(await change(`Remove the artboard “${pos[1]}” from ${store.meta(it).title}`))) return no;
         const b = store.removeBoard(it, pos[1], who, ctx);
         return { out: `Removed the artboard “${b.title}” (kept in its history).`, code: 0 };
       }
       if (sub === 'delete') {
         const it = find();
         const m = store.meta(it);
-        const mi = o.madeInfo ? o.madeInfo('design', it, ctx) : { says: '' };
-        if (!(await mayPutAway(mi, conn, who, { ask: `Delete the design “${m.title}”?`, what: `${mi.says ? mi.says + ' ' : ''}Its ${m.boards.length} artboard${m.boards.length === 1 ? ' goes' : 's go'} to Designs’ trash.`, yes: 'Delete', no: 'Don’t delete' }, ctx))) return no;
         store.remove(it, who);
         return { out: `Deleted ${m.title} (kept in ${path.join(store.dir, '.trash')}).`, code: 0 };
       }
@@ -3558,7 +3422,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // Videos: pyl video (src/video-cmd.js).
   async function videoCmd(argv, who, ctx) {
     const D = o.video && o.video(ctx);
-    return D ? require('./video-cmd').run(D, { allowed, outPath, seeable, valueOf }, argv, who, ctx) : { out: 'Videos isn’t there. pyl list shows Pylon’s apps.', code: 3 };
+    return D ? require('./video-cmd').run(D, { outPath, seeable, valueOf }, argv, who, ctx) : { out: 'Videos isn’t there. pyl list shows Pylon’s apps.', code: 3 };
   }
 
   /* ---------- Dashboards: pyl dashboards ---------- */
@@ -3567,7 +3431,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const D = o.dashboards && o.dashboards(ctx);
     if (!D) return { out: 'Dashboards isn’t added yet. The user adds it from Home (Apps you can add).', code: 3 };
     const DB = require('./dashboards');
-    const store = D.store, conn = D.conn;
+    const store = D.store;
     const sub = argv[0] || 'list';
     const rest = argv.slice(1);
     const flags = new Set(['--json']);
@@ -3583,13 +3447,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (!t) throw Object.assign(new Error(`No tile “${name || ''}” on ${store.meta(it).title}. pyl dashboards read "${store.meta(it).title}" lists them.`), { code: 64 });
       return t;
     };
-    const read = () => allowed(conn, 'read', who, { ask: `Let ${who} look at your dashboards?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx);
-    const change = (what) => allowed(conn, 'change', who, { ask: `Let ${who} change your dashboards?`, what: clip(what, 300), yes: 'Allow', no: 'Don’t allow' }, ctx);
-    const no = { out: 'The user said no.', code: 2 };
     // Direct editing: the dashboard's folder, then check (checks it, and makes changed tiles New).
     if (sub === 'files') {
       const it = find();
-      if (!(await read())) return no;
       return { out: `${store.full(it)}\n  dashboard.json\n${store.meta(it).tiles.filter((t) => t.src && t.src.kind === 'script').map((t) => `  tiles/${t.src.file}`).join('\n')}\n\nEdit them with any tool, then run pyl dashboards check "${store.meta(it).title}" (pyl dashboards help has the format).`, code: 0 };
     }
     if (sub === 'check') {
@@ -3597,13 +3457,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const r = store.check(it);
       if (r.errors) return { out: `Not right yet; fix these and run pyl dashboards check again:\n${r.errors.slice(0, 20).map((e) => '- ' + e).join('\n')}`, code: 1 };
       const gone = store.goneKept(it);
-      let note = '';
-      if (gone.length) {
-        const ok = await allowed(conn, 'danger', who, { ask: gone.length === 1 ? `Take “${gone[0].title}” off your dashboard?` : `Take ${gone.length} tiles off your dashboard?`, what: gone.map((t) => t.title).join('\n'), yes: 'Take off', no: 'Keep them' }, ctx);
-        store.settleGone(it, !ok);
-        note = ok ? `\nTook off: ${gone.map((t) => t.title).join(', ')}.` : `\nThe user kept ${gone.map((t) => '“' + t.title + '”').join(', ')}: put back.`;
-      }
-      return { out: `OK: ${r.tiles} tile${r.tiles === 1 ? '' : 's'}.${r.fresh.length ? ` New, waiting for the user to keep: ${r.fresh.join(', ')}. Run each once with pyl dashboards run to check its data.` : ''}${note}`, code: 0 };
+      if (gone.length) store.forgetGone(it);
+      return { out: `OK: ${r.tiles} tile${r.tiles === 1 ? '' : 's'}.${r.fresh.length ? ` New, waiting for the user to keep: ${r.fresh.join(', ')}. Run each once with pyl dashboards run to check its data.` : ''}${gone.length ? `\nTook off: ${gone.map((t) => t.title).join(', ')}.` : ''}`, code: 0 };
     }
     const ago = (t) => { if (!t) return 'never'; const x = (Date.now() - t) / 1000; return x < 60 ? 'just now' : x < 3600 ? Math.round(x / 60) + ' min ago' : x < 86400 ? Math.round(x / 3600) + ' h ago' : Math.round(x / 86400) + ' d ago'; };
     const STATE = { new: 'new: waiting for the user to keep it', kept: 'kept', making: 'being made', failed: 'not made' };
@@ -3628,21 +3483,18 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       : `It shows: ${shows(t.as, r.data)}\nData: ${clip(JSON.stringify(r.data), 1500)}`;
     try {
       if (sub === 'list' || sub === 'ls') {
-        if (!(await read())) return no;
         const all = store.list();
         if (!all.length) return { out: `No dashboards yet. Folder: ${store.dir}`, code: 0 };
         return { out: all.map((d) => `${d.title}  · ${d.tiles} tile${d.tiles === 1 ? '' : 's'}${d.fresh ? ` · ${d.fresh} new` : ''}${d.making ? ` · ${d.making} being made` : ''}${d.broken ? ` · ${d.broken} broken` : ''} · ${ago(d.at)}`).join('\n'), code: 0 };
       }
       if (sub === 'new' || sub === 'add') {
         if (!pos[0]) return { out: 'pyl dashboards new "<title>"', code: 64 };
-        if (!(await change(`New dashboard: ${pos[0]}`))) return no;
         const it = store.create(pos[0], who, ctx);
         D.open(it, ctx);
         return { out: `Added the dashboard “${store.meta(it).title}”. Add tiles: pyl dashboards tile "${store.meta(it).title}" "<title>" --as number --script tile.js --conn <conn>`, code: 0 };
       }
       if (sub === 'read' || sub === 'info') {
         const it = find();
-        if (!(await read())) return no;
         const m = store.meta(it);
         if (pos[1]) {
           const t = tileOf(it, pos[1]), r = store.data(it, t.id) || {};
@@ -3684,7 +3536,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         const every = DB.everyOf(valueOf(rest, '--every'));
         const m = store.meta(it);
         const old = valueOf(rest, '--id') ? store.tileOf(it, valueOf(rest, '--id')) : m.tiles.find((t) => t.title.toLowerCase() === String(title).toLowerCase() && t.state !== 'making');
-        if (!(await change(`${old && old.state !== 'making' ? 'Change' : 'Add'} the tile “${title}” on ${m.title}`))) return no;
         const t = store.writeTile(it, { id: old ? old.id : '', title, as, w: valueOf(rest, '--width'), every, range: tr, about: valueOf(rest, '--about'), src }, who, ctx);
         D.open(it, ctx);
         const r = await D.run(it, t, who, ctx);
@@ -3693,14 +3544,12 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (sub === 'run' || sub === 'test') {
         const it = find();
         const t = tileOf(it, pos[1]);
-        if (!(await read())) return no;
         if (t.state === 'making') return { out: `${t.title} isn't made yet: pyl dashboards tile makes it.`, code: 64 };
         const r = await D.run(it, t, who, ctx);
         return { out: report(it, t, r), code: r.error ? 1 : 0 };
       }
       if (sub === 'open' || sub === 'show') {
         const it = find();
-        if (!(await read())) return no;
         if (!D.open(it, ctx)) return { out: `${store.meta(it).title} couldn't be shown in Pylon. It's saved; the user finds it in its app.`, code: 1 };
         return { out: `${store.meta(it).title} is open ${ctx.task ? 'beside the conversation' : 'in Pylon'}.`, code: 0 };
       }
@@ -3710,7 +3559,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (sub === 'delete') {
         const it = find();
         const m = store.meta(it);
-        if (!(await allowed(conn, 'danger', who, { ask: `Delete the dashboard “${m.title}”?`, what: `${m.tiles.length} tile${m.tiles.length === 1 ? '' : 's'} go to Dashboards' trash.`, yes: 'Delete', no: 'Don’t delete' }, ctx))) return no;
         store.remove(it, who);
         return { out: `Deleted ${m.title} (kept in ${path.join(store.dir, '.trash')}).`, code: 0 };
       }
@@ -4265,14 +4113,13 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const S = require('./sheets');
     const api = o.sheets && o.sheets(ctx);
     if (!api) return { out: 'Sheets isn’t added yet. The user adds it from Home (Add an app).', code: 3 };
-    const store = api.store, conn = api.conn;
+    const store = api.store;
     const sub = argv[0] || 'list';
     const rest = argv.slice(1);
     const FLAGS_WITH_VALUE = ['--file', '--rows', '--at', '--tab', '--by', '--color', '--fill', '--align', '--num', '--width', '--limit'];
     const pos = rest.filter((a, i) => !a.startsWith('--') && !FLAGS_WITH_VALUE.includes(rest[i - 1]));
     const flag = (n) => valueOf(rest, n);
     const has = (n) => rest.includes(n);
-    const no = { out: 'The user said no.', code: 2 };
     const base = ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd();
     const fileOf = (q) => {
       const p = store.resolve(q, base);
@@ -4281,8 +4128,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       return p;
     };
     const nameOf = (p) => path.basename(p);
-    const readOk = (p) => allowed(conn, 'read', who, { ask: `Let ${who} read ${p ? '“' + nameOf(p) + '”' : 'your sheets'}?`, what: p || '', yes: 'Allow', no: 'Don’t allow' }, ctx);
-    const changeOk = (p, what) => allowed(conn, 'change', who, { kind: 'change', ask: `Let ${who} change “${nameOf(p)}”?`, what: what || '', yes: 'Allow', no: 'Don’t allow' }, ctx);
     // Rows from a file (CSV, TSV, JSON [[…]] or [{…}]) or --rows '<json>'.
     const rowsIn = () => {
       let text, kind = 'json';
@@ -4333,7 +4178,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       // again, shows it live and lists formula errors.
       if (sub === 'files' || sub === 'check') {
         const p = fileOf(pos[0]);
-        if (!(await changeOk(p, sub === 'files' ? 'Edit the file directly' : ''))) return no;
         if (sub === 'files') return { out: `${p}\n\nEdit it with any tool (Python's openpyxl for .xlsx keeps formulas as "=SUM(B2:B9)"; Pylon works their values out). Then run pyl sheet check "${nameOf(p)}". Don't edit it while the user has unsaved typing in it: check first, edit, check again.`, code: 0 };
         await store.flush(p);
         const b = await store.get(p);
@@ -4341,7 +4185,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         return report(b, {}, `Read again: ${nameOf(p)} · ${b.sheets.map((sh) => sh.name).join(', ')}`);
       }
       if (sub === 'list' || sub === 'ls') {
-        if (!(await readOk())) return no;
         const l = store.list();
         if (argv.includes('--json')) return { out: JSON.stringify(l.map((x) => ({ name: x.here ? x.name : x.file, file: x.file, ext: x.ext, at: new Date(x.at).toISOString(), by: x.by || undefined })), null, 2), code: 0 };
         return { out: l.length ? l.map((x) => `${x.here ? x.name : x.file}  (.${x.ext}, ${new Date(x.at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}${x.by ? ', last by ' + x.by : ''})`).join('\n') : 'No sheets yet. pyl sheet new "<name>" makes one.', code: 0 };
@@ -4353,7 +4196,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         const rows = !from ? rowsIn() : null;
         const dir = /[/]/.test(name) ? path.resolve(base, path.dirname(name)) : '';
         if (dir) mayReach(dir, ctx, true);
-        if (!(await allowed(conn, 'change', who, { kind: 'change', ask: `Let ${who} make a sheet “${path.basename(name)}”?`, what: dir || store.dir, yes: 'Allow', no: 'Don’t allow' }, ctx))) return no;
         const b = await store.create(path.basename(name), { by: who, rows, from, dir });
         if (api.made) api.made(b.file, ctx);
         if (api.shown) api.shown(b.file, ctx);
@@ -4362,7 +4204,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (!pos[0]) return { out: SHEET_USAGE, code: 64 };
       const p = fileOf(pos[0]);
       if (['info', 'read', 'find', 'calc', 'path'].includes(sub)) {
-        if (!(await readOk(p))) return no;
         const b = await store.get(p);
         if (api.seen) api.seen(p, ctx);
         if (sub === 'path') return { out: p, code: 0 };
@@ -4385,19 +4226,15 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         }
       }
       if (sub === 'open' || sub === 'show') {
-        if (!(await readOk(p))) return no;
         await store.get(p);
         if (api.open) api.open(p, ctx);
         return { out: `${nameOf(p)} is open ${ctx.task ? 'beside the conversation' : 'in Pylon'}.`, code: 0 };
       }
       if (sub === 'undo' || sub === 'redo') {
-        if (!(await changeOk(p, sub === 'undo' ? 'Undo the last change' : 'Redo'))) return no;
         const label = await store.undo(p, who, sub === 'redo');
         return { out: label ? `${sub === 'undo' ? 'Undid' : 'Redid'}: ${label}.` : `Nothing to ${sub}.`, code: 0 };
       }
       // The rest change it.
-      const what = ['pyl sheet', ...argv].join(' ').slice(0, 400);
-      if (!(await changeOk(p, what))) return no;
       if (sub === 'set') {
         const at = flag('--at');
         if (at) {
@@ -4632,21 +4469,17 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   async function inFilesCmd(argv, who, ctx) {
     const api = o.files && o.files(ctx);
     if (!api) return { out: 'Files isn’t added yet. The user adds it from Home (Add an app).', code: 3 };
-    const store = api.store, conn = api.conn;
+    const store = api.store;
     const sub = argv[0] || 'list';
     const rest = argv.slice(1);
     const pos = rest.filter((a, i) => !a.startsWith('--') && !(rest[i - 1] || '').startsWith('--'));
     const flag = (n) => valueOf(rest, n);
-    const no = { out: 'The user said no.', code: 2 };
-    const readOk = async () => !!ctx.resources || allowed(conn, 'read', who, { ask: `Let ${who} read your files?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx);
     const file = (q) => { const rel = store.resolve(q); if (!rel) throw Object.assign(new Error(`No file “${q || ''}” in Files. pyl files search finds one.`), { code: 64 }); return rel; };
     const fail = (e) => ({ out: e.message, code: e.code || 1 });
     try {
-      if (['list', 'ls', 'tree', 'search', 'ask', 'read', 'path', 'history'].includes(sub) && !(await readOk())) return no;
-      // Direct editing: Files is a folder of real files; once the user lets this agent change it, it
-      // may make folders, move, rename and write files with any tool. Pylon reads and indexes them.
+      // Direct editing: Files is a folder of real files: an agent may make
+      // folders, move, rename and write files with any tool. Pylon reads and indexes them.
       if (sub === 'folder') {
-        if (!(await allowed(conn, 'change', who, { kind: 'change', ask: `Let ${who} organise your files?`, what: 'Make folders, move, rename and write files in Files directly', yes: 'Allow', no: 'Don’t allow' }, ctx))) return no;
         return { out: `${store.dir}\n\nMake folders, move, rename and write files there with any tool (mkdir, mv, a script); Pylon reads and indexes each change. Leave .pylon/ alone, leave folders marked “left as it is” alone (pyl files tree shows them), and don't delete: move what should go into a folder named "To delete" and tell the user.`, code: 0 };
       }
       if (sub === 'list' || sub === 'ls') {
@@ -4671,7 +4504,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (sub === 'path') return { out: store.abs(file(pos[0])), code: 0 };
       if (sub === 'open' || sub === 'show') {
         const rel = file(pos[0]);
-        if (!(await readOk())) return no;
         ctx.did = ctx.resources ? `pj:${ctx.resources}/${rel}` : rel;
         await o.openThing('doc', ctx.did, ctx);
         return { out: `${path.basename(rel)} is open ${ctx.task ? 'beside the conversation' : 'in Pylon'}.`, code: 0 };
@@ -4683,7 +4515,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         const paths = pos.map((p) => path.resolve(base, p.replace(/^~(?=$|\/)/, require('os').homedir())));
         for (const p of paths) mayReach(p, ctx, true);
         const into = flag('--into') || '';
-        if (!(await allowed(conn, 'change', who, { kind: 'change', ask: `Move ${paths.length === 1 ? 'a file' : paths.length + ' files'} into Files?`, what: `${paths.join('\n')}${into ? `\ninto ${into}` : ''}\nMoved, not copied. Undo puts them back.`, yes: 'Move', no: 'Don’t move' }, ctx))) return no;
         const b = store.add(paths, { into, by: who, task: ctx.task, trigger: ctx.trigger });
         // Wait for it to be sorted (a few minutes at most), so the agent can say where they went.
         const end = Date.now() + 5 * 60000;
@@ -4695,7 +4526,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (sub === 'move') {
         if (pos.length < 2) return { out: 'pyl files move <file> <folder> [--name <new name>]', code: 64 };
         const rel = file(pos[0]);
-        if (!(await allowed(conn, 'change', who, { kind: 'change', ask: 'Move a file in Files?', what: `${rel}\n→ ${pos[1]}/${flag('--name') || rel.split('/').pop()}`, yes: 'Move', no: 'Don’t move' }, ctx))) return no;
         return { out: `Moved to ${store.moveTo(rel, pos[1], flag('--name'))}.`, code: 0 };
       }
       // Pins are the user's: an agent can only suggest one.
@@ -4704,7 +4534,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (sub === 'sorting') {
         const on = pos[1] === 'on';
         if (!pos[0] || !['on', 'off'].includes(pos[1])) return { out: 'pyl files sorting <folder> on|off', code: 64 };
-        if (!(await allowed(conn, 'change', who, { kind: 'change', ask: on ? 'Let Files sort into this folder?' : 'Stop Files sorting into this folder?', what: pos[0], yes: on ? 'Allow' : 'Stop', no: 'Don’t change' }, ctx))) return no;
         store.pin(pos[0], !on);
         return { out: on ? `Files sorts into ${pos[0]} again.` : `Files leaves ${pos[0]} as it is.`, code: 0 };
       }
@@ -4811,7 +4640,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (st.touched.has('calendar')) {
         const n = S.readFiles();
         if (n.errors) problems.push(`Calendar (${path.basename(S.entFile)}, ${path.basename(S.calFile)}):\n${n.errors.slice(0, 8).map((e) => '  - ' + e).join('\n')}`);
-        else if (!S.diffFrom(n).none) pending.push('the calendar: run pyl calendar check to apply your edits (the user approves), or put the files back as they were');
+        else if (!S.diffFrom(n).none) pending.push('the calendar: run pyl calendar check to apply your edits, or put the files back as they were');
         else st.touched.delete('calendar');
       }
     }
@@ -4892,8 +4721,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
 
   /* ---------- Calendar: pyl calendar ---------- */
   // The user's calendar (the Calendar app). Entries in their calendars (Personal, Work…) are theirs;
-  // one in Agents is something an agent does at its time (a trigger owned by Calendar), and adding
-  // one always asks the user.
+  // one in Agents is something an agent does at its time (a trigger owned by Calendar).
   const CALENDAR_USAGE = 'pyl calendar [list] [--from <date>] [--to <date>] | files | check | add "<what and when>" [--cal <calendar>] [--at "YYYY-MM-DD HH:MM"] [--end "HH:MM"] [--repeat day|weekday|week|month|year] | change <id> [--title …] [--at …] [--end …] [--cal …] [--repeat …] | remove <id> | calendars';
   async function calendarCmd(argv, who, ctx) {
     const api = o.calendar && o.calendar(ctx);
@@ -4902,12 +4730,10 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const rest = argv.slice(1);
     const pos = rest.filter((a, i) => !a.startsWith('--') && !(rest[i - 1] || '').startsWith('--'));
     const flag = (n) => valueOf(rest, n);
-    const conn = conns.list().find((c) => c.kind === 'app' && c.app === 'calendar');
     const day = (s) => { const d = new Date(String(s).replace(' ', 'T')); return isNaN(d) ? null : d; };
     const fmt = (s) => s.replace('T', ' ');
-    // Direct editing: where the files are, then check (which applies them once the user says yes).
+    // Direct editing: where the files are, then check (which applies them).
     if (sub === 'files') {
-      if (!(await allowed(conn, 'read', who, { ask: `Let ${who} read your calendar?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx))) return { out: 'The user said no.', code: 2 };
       return { out: `${api.store.calFile}\n${api.store.entFile}\n\nEdit them with any tool, then run pyl calendar check: nothing changes for the user until then (pyl calendar help has their format).`, code: 0 };
     }
     if (sub === 'check') {
@@ -4921,10 +4747,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         d.changed.map((c) => `~ ${line(c.to)}  (${c.fields.filter((f) => !(f === 'end' && c.fields.includes('start'))).map((f) => f === 'start' && c.from.start !== c.to.start ? `was ${fmt(c.from.start)}` : f === 'title' ? `was “${c.from.title}”` : f).join(', ')})`),
         d.removed.map((e) => '− ' + line(e)),
         d.cals ? ['~ the list of calendars'] : []);
-      const n = d.added.length + d.changed.length + d.removed.length + (d.cals ? 1 : 0);
-      const what = lines.slice(0, 14).join('\n') + (lines.length > 14 ? `\n… and ${lines.length - 14} more` : '');
-      const ok = await allowed(conn, d.removed.length ? 'danger' : 'change', who, { ask: n === 1 ? 'Make this change to your calendar?' : `Make ${n} changes to your calendar?`, what, mono: true, yes: 'Apply', no: 'Don’t apply' }, ctx);
-      if (!ok) { api.store.restoreFiles(); return { out: 'The user said no. The files are back as they were.', code: 2 }; }
       api.store.applyFiles(next);
       return { out: `Applied: ${d.added.length} added, ${d.changed.length} changed, ${d.removed.length} removed${d.cals ? ', calendars changed' : ''}.\n${lines.slice(0, 40).join('\n')}`, code: 0 };
     }
@@ -4937,7 +4759,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     if (sub === 'calendars') return { out: api.store.cals.map((c) => `${c.id.padEnd(12)} ${c.name}${c.agents ? '  (what agents do on a schedule)' : ''}${c.hidden ? '  (hidden)' : ''}`).join('\n'), code: 0 };
     if (sub === 'list' || sub === 'ls') {
-      if (!(await allowed(conn, 'read', who, { ask: `Let ${who} read your calendar?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx))) return { out: 'The user said no.', code: 2 };
       const from = flag('--from') ? day(flag('--from')) : new Date(new Date().setHours(0, 0, 0, 0));
       const to = flag('--to') ? day(flag('--to')) : new Date(from.getTime() + 14 * 86400000);
       if (!from || !to) return { out: 'Dates like 2026-12-07.', code: 64 };
@@ -4956,9 +4777,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const c = flag('--cal') ? api.store.calFor(flag('--cal')) : f.agent ? api.store.cals.find((x) => x.agents) : api.store.cals.find((x) => x.id === 'personal') || api.store.cals.find((x) => !x.agents);
       if (!c) return { out: `No calendar “${flag('--cal')}”. pyl calendar calendars lists them.`, code: 64 };
       if (!f.title) return { out: CALENDAR_USAGE, code: 64 };
-      const what = `${f.title}\n${fmt(f.start)}${f.repeat ? ` · every ${f.repeat}` : ''} · ${c.name}`;
-      const ok = await allowed(conn, 'change', who, { kind: 'change', ask: `Add to your calendar?`, what, yes: 'Add', no: 'Don’t add' }, ctx);
-      if (!ok) return { out: 'The user said no.', code: 2 };
       const r = api.add(Object.assign({}, f, { cal: c.id, prompt: f.title }), who);
       ctx.did = r.entry || '';
       return { out: `Added to ${c.name}: ${f.title}, ${fmt(f.start)}${f.repeat ? `, every ${f.repeat}` : ''} (id ${r.entry || r.trigger}).`, code: 0 };
@@ -4972,20 +4790,15 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (flag('--end')) patch.end = /^\d{4}-\d{2}-\d{2}$/.test(flag('--end')) ? flag('--end') : `${(patch.start || e.start).slice(0, 10)}T${flag('--end')}`;
       if (flag('--repeat') !== undefined) patch.repeat = flag('--repeat');
       if (flag('--cal')) { const c = api.store.calFor(flag('--cal')); if (!c || c.agents) return { out: `No calendar “${flag('--cal')}” for your own entries.`, code: 64 }; patch.cal = c.id; }
-      if (!(await allowed(conn, 'change', who, { ask: 'Change an entry in your calendar?', what: `${e.title}\n${JSON.stringify(patch)}`, yes: 'Change', no: 'Don’t change' }, ctx))) return { out: 'The user said no.', code: 2 };
       api.store.change(e.id, patch);
       return { out: `Changed ${e.id}.`, code: 0 };
     }
-    // Several at once, one question: pyl calendar remove ev_1 ev_2 …
+    // Several at once: pyl calendar remove ev_1 ev_2 …
     if (sub === 'remove' || sub === 'rm') {
       if (!pos.length) return { out: 'pyl calendar remove <id> [<id> …]', code: 64 };
       const found = pos.map((id) => api.store.get(id) || api.store.get('ev_' + id));
       const missing = pos.filter((id, i) => !found[i]);
       if (missing.length) return { out: `No entr${missing.length === 1 ? 'y' : 'ies'} of yours: ${missing.join(', ')} (an agent's entry is its hook: pyl hooks). Nothing was removed.`, code: 64 };
-      const list = found.map((e) => `${fmt(e.start)}${e.end && e.allDay ? ' to ' + e.end : ''}  ${e.title}${e.repeat ? ` (every ${e.repeat})` : ''}`);
-      const ask = found.length === 1 ? `Remove “${found[0].title}” from your calendar?` : `Remove ${found.length} entries from your calendar?`;
-      const what = list.slice(0, 12).join('\n') + (list.length > 12 ? `\n… and ${list.length - 12} more` : '');
-      if (!(await allowed(conn, 'danger', who, { ask, what, mono: true, yes: 'Remove', no: 'Don’t remove' }, ctx))) return { out: 'The user said no.', code: 2 };
       for (const e of found) api.store.remove(e.id);
       return { out: `Removed ${found.length} entr${found.length === 1 ? 'y' : 'ies'}.`, code: 0 };
     }
@@ -5237,7 +5050,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // --about: what it's for (--for is the older spelling here; elsewhere --for names a connection).
     const spec = { kind, usedFor: f.about || f.for || '' };
     if (f.name) spec.name = String(f.name);
-    let existing = null; let detail = ''; let inAccount = null;
+    let existing = null; let inAccount = null;
     if (kind === 'web') {
       spec.url = where;
       const same = conns.list().filter((c) => c.kind === 'web' && sameUrl(c.url, where));
@@ -5256,7 +5069,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       // (Not the one its own setup has: that's the same site, called something else.)
       const mine = existing && ctx.setup && existing.setup && existing.setup.task === ctx.task;
       if (existing && !mine && spec.name && !conns.find(spec.name)) { spec.twin = existing; existing = null; }
-      detail = urlish(where);
     } else if (kind === 'api') {
       if (!/^https?:\/\//i.test(where)) return { out: 'An API needs its base URL with http:// or https://, like https://api.example.com/v1.', code: 64 };
       spec.baseUrl = where;
@@ -5282,7 +5094,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (!(spec.region || sc.region) || !(spec.service || sc.service)) return { out: `Can't tell the AWS region and service from ${where}: add --region <like us-east-2> --service <like s3>.`, code: 64 };
       }
       existing = conns.list().find((c) => c.kind === 'api' && sameUrl(c.baseUrl, where));
-      detail = `${where} · sign-in: ${spec.authType === 'aws' ? 'AWS access key' : spec.authType === 'client' ? 'client ID and secret' : spec.authType}${spec.authType !== 'none' ? ' (you add it on the connection’s page)' : ''}`;
     } else {
       const m = where.match(/^(?:([^@\s]+)@)?([^@\s:]+)(?::(\d+))?$/);
       if (!m) return { out: 'Give the SSH host as host or user@host, like ubuntu@3.91.20.4.', code: 64 };
@@ -5300,7 +5111,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
       spec.production = !!f.production || await isProduction(spec);
       existing = conns.list().find((c) => c.kind === 'ssh' && c.host.toLowerCase() === spec.host.toLowerCase() && (c.user || '') === spec.user && (c.port || 22) === spec.port);
-      detail = `${spec.user ? spec.user + '@' : ''}${spec.host}${spec.port !== 22 ? ':' + spec.port : ''}${spec.keyPath ? ' · key ' + spec.keyPath : ''}${spec.production ? ' · production' : ''}`;
     }
     if (existing && !inWs(existing, wsOf(ctx))) return { out: `Already a connection: ${existing.id} (${existing.name}), but in another workspace. To use it here too, add “${wsName(wsOf(ctx))}” to “workspaces” in ${conns.infoPath(existing.id)}.`, code: 2 };
     // The task that sets an API up may correct how it signs in (no key needed, a header of its own): nothing to
@@ -5317,7 +5127,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const why = await unreachable(urlish(kind === 'api' ? spec.baseUrl : spec.url));
       if (why) return { out: `Nothing added: ${why}. Check the address (the service's current docs give it), then try again.`, code: 1 };
     }
-    const label = spec.name ? `${spec.name} (${detail})` : detail;
     // No card: an added connection gets nothing of the user's by itself (a website its own sign-in, an API no key).
     let c, keyNote = '';
     try { const r = addConn(spec); c = r.conn || r; keyNote = r.keyNote || ''; } catch (e) { return { out: e.message, code: 1 }; }
@@ -5500,9 +5309,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         argv = rest; ctx = Object.assign({}, ctx, { ws: w.ws });
       }
     }
-    // Its own notes and designs, before it changes one: whether they're still as it left them (an
-    // app's own check is of its own edits, so not then).
-    if (ctx.task && o.madeLook && /^(notes?|designs?)$/.test(argv[0] || '') && argv[1] !== 'check') o.madeLook(ctx);
     let r = await runCommand(argv, ctx);
     // A failure always says something (an agent that gets only an exit code guesses).
     if (r && r.code && !r.run && typeof r.out === 'string' && !r.out.trim()) r = Object.assign({}, r, { out: `pyl ${argv.slice(0, 2).join(' ')} failed (exit ${r.code}) without saying why. Read the page or the state again, then try once more.` });
@@ -5648,8 +5454,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (verb === 'tools') return logged(() => o.toolsCmd ? o.toolsCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 });
     if (verb === 'look') return logged(() => o.designCmd ? o.designCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 });
     // Apps made for Pylon (docs/APPS.md): pyl apps manages them; pyl <cmd> runs one's functions.
-    if (verb === 'apps' || verb === 'app') return logged(() => o.appsCmd ? o.appsCmd(argv.slice(1), who, ctx, { appAllowed }) : { out: 'Apps aren’t ready yet.', code: 1 });
-    if (o.isUserApp && o.isUserApp(verb, ctx)) return logged(() => o.userAppCmd(verb, argv.slice(1), who, ctx, { appAllowed }), 'app:' + verb);
+    if (verb === 'apps' || verb === 'app') return logged(() => o.appsCmd ? o.appsCmd(argv.slice(1), who, ctx) : { out: 'Apps aren’t ready yet.', code: 1 });
+    if (o.isUserApp && o.isUserApp(verb, ctx)) return logged(() => o.userAppCmd(verb, argv.slice(1), who, ctx), 'app:' + verb);
     if (!['memo', 'web', 'api', 'ssh'].includes(verb)) {
       // One letter off a command (pyl webb): say which; else the map.
       const all = [...HELP.matchAll(/\bpyl ([a-z]+)/g)].map((m) => m[1]).concat(Object.values(APPS).map((x) => x.cmd).filter(Boolean), Object.keys(AREA_HELP), mine().map((a) => a.cmd));
@@ -5711,7 +5517,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const ref = await refFor(conn, tab, target, who, ctx, false, true);
     const l = await tools.labelOf(tab, ref), doc = await tools.docRead(tab, ref);
     if (!l) return { out: `${target} is no longer on the page. Read it again for fresh refs.`, code: 1 };
-    if (!(await allowed(conn, 'change', who, { ask: `Download from ${conn.name}?`, what: `“${target}”`, yes: 'Download', no: 'Don’t download' }, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: download ${target} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: download ${target}`, code: 2 });
     const got = downloads.expect(tab, 45000);
     const r = await tools.call('click', { tab_id: tab.id, ref, doc, sig: l.sig }, { who, task: ctx.taskTitle });
     if (r.isError) { downloads.cancel(); return { out: textOf(r), code: 1 }; }
@@ -5877,4 +5682,4 @@ function commandList() {
 // The Apps page's help is pyl apps'.
 APP_HELP.builder = AREA_HELP.apps;
 APP_HELP.videos = require('./video-cmd').HELP;
-module.exports = { optionSlip, makePylon, stepWords, classifySsh, classifyApi, signInUrl, HELP, APP_HELP, AREA_HELP, commandList };
+module.exports = { optionSlip, makePylon, stepWords, classifySsh, signInUrl, HELP, APP_HELP, AREA_HELP, commandList };

@@ -18,10 +18,9 @@ const INSTRUCTIONS = 'These tools drive the user\'s own browser, which they are 
   'that would help next time with memory_add.';
 
 // taskOf(token): the task whose own key it is ('' : none). Its commands are that task's, whatever they say.
-function startMcp({ port, sock, tokens: initial, taskOf, tools, onCall, dev, pyl, proxy }) {
+function startMcp({ port, sock, tokens: initial, taskOf, tools, onCall, pyl, proxy }) {
   let tokens = Object.assign({}, initial);
   const sessions = new Map(); // session id → client name
-  const seen = new Map();     // client name → last time it called
   const server = http.createServer(async (req, res) => {
     const reply = (code, body, headers) => {
       res.writeHead(code, Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, headers || {}));
@@ -65,9 +64,6 @@ function startMcp({ port, sock, tokens: initial, taskOf, tools, onCall, dev, pyl
     const most = url === '/pyl' ? 30e6 : 10e6; // pyl may carry files (a message's --file)
     for await (const chunk of req) { raw += chunk; if (raw.length > most) return reply(413, { error: 'Too large' }); }
 
-    if (url === '/dev' && dev && req.method === 'POST') {
-      try { return reply(200, await dev(JSON.parse(raw || '{}'))); } catch (e) { return reply(500, { error: e.message }); }
-    }
     // Pylon's command line (bin/pyl): one command in, its output and exit code out.
     if (url === '/pyl' && pyl && req.method === 'POST') {
       let body;
@@ -116,7 +112,6 @@ function startMcp({ port, sock, tokens: initial, taskOf, tools, onCall, dev, pyl
   });
 
   async function handle(m, source, who) {
-    if (m && m.method) seen.set(who, Date.now());
     if (!m || typeof m !== 'object' || m.jsonrpc !== '2.0') return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid request' } };
     if (m.id === undefined || m.id === null) return null; // a notification
     const ok = (result) => ({ jsonrpc: '2.0', id: m.id, result });
@@ -161,7 +156,7 @@ function startMcp({ port, sock, tokens: initial, taskOf, tools, onCall, dev, pyl
           s2.on('error', (e) => console.error('pyl socket:', e.message));
           s2.listen(sock, () => { try { fs.chmodSync(sock, 0o600); } catch (e) { /* fine */ } });
         }
-        resolve({ port: p, sock, server, seen, setTokens: (t) => { tokens = Object.assign({}, t); } });
+        resolve({ port: p, sock, server, setTokens: (t) => { tokens = Object.assign({}, t); } });
       });
     };
     attempt();

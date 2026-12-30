@@ -232,7 +232,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     if (off) throw stopped();
     return p;
   }
-  // What Enter (or Space) presses can change too: the control asked about (a.asked), or one a.mayPress lets through.
+  // What Enter (or Space) presses can change too: the control seen before (a.asked), or one a.mayPress lets through.
   async function presses(t, a, moved) {
     if (!a.mayPress) return;
     for (let i = 0; ; i++) {
@@ -999,7 +999,6 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
       return v;
     },
     redact, // without what the vault filled in since Pylon started, and what looks like a key
-    hideSecret: (v) => { if (v && String(v).length >= 4) secrets.add(String(v)); },
     inPage: page,
     // A control's own words (asking the user about a click by ref), and what Enter would press.
     labelOf: (t, ref) => page(t, `__cb.label(${JSON.stringify(ref)})`).catch(() => null),

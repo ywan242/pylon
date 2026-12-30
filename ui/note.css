@@ -21,10 +21,9 @@ body.modal #note { width: 100%; }
   position: relative; width: 320px; background: var(--card); color: var(--ask-text); border-radius: var(--r-xl);
   box-shadow: 0 0 0 1px var(--ask-ring), var(--e-2); display: flex; flex-direction: column; overflow: hidden; animation: ui-fade var(--d-fade) var(--ease);
 }
-@media (prefers-reduced-motion: reduce) { .nfade span { animation: none !important; } .pwatch i { animation-duration: 1.6s !important; } }
+@media (prefers-reduced-motion: reduce) { .pwatch i { animation-duration: 1.6s !important; } }
 
 /* Who asks: no header of its own, a muted prefix to the sentence (filled in by note.js). */
-.nhead { display: none; }
 .pfrom { color: var(--dim); }
 .pfrom b { color: var(--risk); font-weight: var(--w-label); }
 /* Closing: only on a card that doesn't ask (Esc and the card's own buttons answer one that does). */
@@ -53,10 +52,6 @@ body.toast .ptitle, body.corner .ptitle { padding-right: 20px; }
 .nbtns .answered svg { color: var(--ok); }
 .nmeta { flex: 1; min-width: 0; text-align: right; font-size: var(--t-sm); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.nfade { height: 2px; background: transparent; }
-.nfade span { display: block; height: 2px; width: 100%; background: var(--line2); transform-origin: left; animation: drain linear forwards; }
-#note:hover .nfade span { animation-play-state: paused; }
-@keyframes drain { to { transform: scaleX(0); } }
 
 /* What it asks: one sentence, the one thing it's about. */
 .ptitle { line-height: 1.5; color: var(--strong); margin: 0; overflow-wrap: anywhere; text-wrap: pretty; white-space: pre-wrap; }
@@ -96,7 +91,7 @@ body.toast .ptitle, body.corner .ptitle { padding-right: 20px; }
 
 /* A toast that only says how it went: one slim line with a tick. */
 #note.info { width: fit-content; max-width: 320px; margin: 0 auto; flex-direction: row; align-items: center; background: var(--float); color: var(--on-float); box-shadow: var(--e-2); border-radius: var(--r-lg); }
-#note.info .nclose, #note.info .nfoot, #note.info .pdetail, #note.info .nfade { display: none; }
+#note.info .nclose, #note.info .nfoot, #note.info .pdetail { display: none; }
 #note.info .nbody { padding: 7px 12px 7px 30px; position: relative; color: var(--on-float); }
 #note.info .nbody::before { content: ''; position: absolute; left: 12px; top: 50%; width: 9px; height: 4.5px; margin-top: -4px; border-left: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); }
 @media (prefers-color-scheme: light) { #note.info .nbody::before { color: var(--float-ok); } }

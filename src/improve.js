@@ -74,14 +74,7 @@ function makeImprove(o) {
   // The copy: made the first time, kept after that (its branch holds work not yet updated).
   async function ensure() {
     if (!available()) throw new Error(why());
-    if (fs.existsSync(path.join(src, '.git'))) { link(); return src; }
-    fs.mkdirSync(base, { recursive: true });
-    await git(['worktree', 'prune']);
-    const has = (await git(['rev-parse', '--verify', '--quiet', BRANCH])).code === 0;
-    const r = await git(has ? ['worktree', 'add', src, BRANCH] : ['worktree', 'add', '-b', BRANCH, src, 'HEAD']);
-    if (r.code) throw new Error(`Couldn't make the copy: ${r.err || r.out}`);
-    link();
-    return src;
+    return ensureSync();
   }
   // The copy runs with the Pylon in use's packages: a link git must not see (.gitignore's
   // node_modules/ is for a folder, not a link).
@@ -569,10 +562,9 @@ function makeImprove(o) {
     try { const m = JSON.parse(fs.readFileSync(f, 'utf8')); fs.unlinkSync(f); setHold({ failed: true }); keep(kept().filter((x) => x.to !== m.to)); return Object.assign({ failed: true }, m); } catch (e) { /* none */ }
     return null;
   }
-  function started(m) { return m; }
 
   return { available, ensure, ensureSync, src, base, branch: BRANCH, gitDir, root: ROOT, start, agents: () => T.agents, shown: () => !!T.show, stop, stopAll, sweep, used, evaluate, text, waitFor, shot, click, key, type, pagesText, logs: (n) => T.logs.slice(-(n || 80)).join('\n') || '(nothing yet)', running: () => !!T.proc,
-    update, undo, takeBack, updates, versions, sync, afterStart, started };
+    update, undo, takeBack, updates, versions, sync, afterStart };
 }
 
 module.exports = { makeImprove, ROOT, BRANCH: DEFAULT_BRANCH, MARK, FAILED };

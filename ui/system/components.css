@@ -9,7 +9,6 @@
   --line2: var(--line-strong); --line3: var(--text-off); --soft: var(--pressed);
   --strong: var(--text); --dim: var(--text-dim); --faint: var(--text-faint);
   --ember: var(--agent); --ember-soft: var(--agent-soft); --on-ember: #FFFFFF; --on-text: var(--on-solid);
-  --barc: var(--bg-soft);
   --d-fast: var(--d-fade); --d-base: var(--d-fade); --d-slow: var(--d-move);
   --ease-out: var(--ease); --ease-in: var(--ease); --ease-move: var(--ease);
 }

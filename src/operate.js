@@ -10,17 +10,17 @@
 const list = (s) => new Set(s.trim().split(/\s+/));
 // Looking, going somewhere, and what an agent may do with its own commands anyway.
 const FREE = list(`
-  prefs state side-hidden dock-card settings settings-open email home svc-open svc-rename app-pin apps-mine app-open app-get show-src add-conn conns conn-get conn-pace
+  prefs state side-hidden dock-card settings settings-open email home svc-open apps-mine app-open app-get show-src add-conn conns conn-get conn-pace
   ws-list ws-here archived-list new-ws choose-conns new-agent ws-home ws-switch conns-filter conns-ws-check conn-check conn-open
   memo-set memo-get memo-open conn-setup-open conn-setup-aside conn-setup-seen task-how task-get task-drawn pane pane-keep pane-earlier pane-nav pane-open pane-menu pane-back pane-away float-size agent-open project-get
   project-open project-play mem-get frame draft-held devices-state devices-open framed frame-act shot tasks-recent attach-card thing-pic thing-open attach-thumb
-  attach-full attach-open cards-list apps-glance sheets-list share-get sheets-show sheet-open sheet-data sheet-op sheet-undo sheet-copy cal-state cal-parse cal-add cal-change cal-show
-  cal-new-calendar files-list shelf-list shelf-search shelf-open shelf-view shelf-pin shelf-rename shelf-files shelf-key files-history files-undo files-pin files-search files-parts
+  attach-full attach-open cards-list apps-glance sheets-list share-get sheets-show sheet-open sheet-data sheet-op sheet-undo sheet-copy cal-state cal-show
+  files-list shelf-list shelf-search shelf-open shelf-view shelf-pin shelf-rename shelf-files shelf-key files-history files-undo files-pin files-search files-parts
   files-open files-close notes-search notes-list note-get note-save unsaved note-open notes-folder designs-list design-get design-change-point design-change-focus comment-show
   comment-point design-open videos-list video-cover video-get video-open dashboards-list dash-get dash-open dash-discard dash-tile-set dash-refresh dash-stop access-get hooks-list conn-hooks look-show look-open file-info
   task-pane-close task-doing task-show ask-writing needs-list needs-past needs-past-open agents-ready settings-get status cli-info memos open-conn open-list open-task vault-list privacy-info
-  usage-get update-check images-ready setup-list about welcome-icon copy row-copy
-  note-layout vbar-size overlay side-keys navigate back forward reload tab-select tab-close row-conn-go row-task-files devices-menu voice-times site-suggest
+  usage-get setup-list about welcome-icon copy
+  note-layout vbar-size overlay side-keys navigate back forward reload tab-select tab-close row-task-files devices-menu voice-times site-suggest
   ws-memory agent-memory test-log`);
 const YES = 'That’s the user’s answer to give: Pylon asked them, not you.';
 const WORDS = 'What’s sent there counts as the user’s own words. Write to an agent with pyl agents message, or say it in your answer.';
@@ -30,15 +30,15 @@ const TERM = 'A terminal of Pylon’s runs outside your own limits. Run commands
 const NEVER = new Map([
   [YES, 'dash-keep prompt-answer task-answer task-signin task-pay task-key login-code login-tab'],
   [WORDS, 'task-reply task-send-now crew-talk files-ask files-task dash-ask look-ask look-task-open design-task cal-task ws-start design-change-reply design-change-stop comment-undo app-comment conn-setup conn-setup-more project-fix voice-start voice-stop voice-take voice-level'],
-  [SECRET, 'vault-reveal vault-copy vault-add vault-update cards-add cards-update cards-rules conn-secret conn-renew conn-key conn-ssh-password copy-token token-new'],
+  [SECRET, 'vault-reveal vault-copy vault-add vault-update cards-add cards-update cards-rules conn-secret conn-renew conn-key conn-ssh-password token-new'],
   [DOOR, 'device-offer device-phone device-answer device-offer-end device-link device-link-copy device-link-cancel device-link-join device-join device-join-end'],
   [TERM, 'term-open term-start term-input term-resize term-close task-run-cmd'],
 ].flatMap(([why, l]) => l.split(' ').map((c) => [c, why])));
 // Settings that only change how Pylon looks and works; the others say what agents may do.
-const LOOKS = list('theme uiText pageZoom tabsAt tabs newTab search suggest restoreTabs agent models efforts crewModel subagentModel panelHidden keepAwake yourName unpinnedApps imageWith');
+const LOOKS = list('theme uiText pageZoom tabsAt tabs newTab search suggest restoreTabs agent models efforts crewModel subagentModel panelHidden keepAwake yourName imageWith');
 
 // Free where the agent works, asked elsewhere: what each is about is in `here` (main.js, uiHere), as for pyl's own commands.
-const HERE = list('agent-new project-new project-rename conn-rename conn-about row-conn-rename row-task-rename cal-pause conn-setup-go');
+const HERE = list('agent-new project-new project-rename conn-rename conn-about row-task-rename conn-setup-go');
 
 // → { ok }, { skip } (nothing done, nothing said), { no: why } or { ask }
 function may(cmd, arg, here) {
@@ -234,4 +234,4 @@ class Place {
 }
 const lines = (items, at) => items.flatMap((i) => (i.t === 'separator' || !i.l ? [] : [Object.assign({ path: i.p, say: at ? `${at} › ${i.l}` : i.l }, i)].concat(i.s ? lines(i.s, i.l) : [])));
 
-module.exports = { may, mayPick, code, Place, lines, FREE, NEVER };
+module.exports = { may, mayPick, code, Place, lines, FREE, NEVER, HERE };

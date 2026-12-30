@@ -117,7 +117,7 @@ function sharePop(anchor, app, ref, title) {
   let as = isApp ? 'view' : 'edit', v = null;
   const person = (name, sub, right, here) => `<div class="sp-p"><span class="sp-av" style="background:${whoColor(name)}">${esc(String(name || '?').slice(0, 1).toUpperCase())}</span><div class="sp-n"><div>${esc(name)}</div>${sub ? `<div class="sp-s${here ? ' here' : ''}">${esc(sub)}</div>` : ''}</div><span class="sp-r">${esc(right)}</span></div>`;
   const role = (r) => (r === 'owner' ? 'Owner' : isApp ? 'Installed' : r === 'edit' ? 'Can edit' : r === 'view' ? 'Can view' : '');
-  const linkRow = () => `<div class="sp-link">${LINK_ICON}<span class="grow">${isApp ? 'Anyone with the link can install it' : `Anyone with the link can <select class="sp-as" aria-label="Access"><option value="edit"${as === 'edit' ? ' selected' : ''}>edit</option><option value="view"${as === 'view' ? ' selected' : ''}>view</option></select>`}</span><button class="btn small" data-sp="copy">Copy link</button></div>`;
+  const linkRow = () => `<div class="sp-link">${LINK_ICON}<span class="grow">${isApp ? 'Anyone with the link can install it' : `Anyone with the link can <select class="sp-as" aria-label="Access"><option value="edit"${as === 'edit' ? ' selected' : ''}>edit</option><option value="view"${as === 'view' ? ' selected' : ''}>view</option></select>`}</span><button class="ui-button sm" data-sp="copy">Copy link</button></div>`;
   async function draw() {
     v = await call('share-get', { app, ref }).catch(() => null);
     if (!v) { m.close(); return; }

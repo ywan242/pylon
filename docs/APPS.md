@@ -423,13 +423,9 @@ It writes the answers as the design, then builds:
   often a list of its projects or files: each one's name, state (working, needs you, done) and
   when it last changed, what needs the person first, and how a new one starts (an agent makes
   it; the page may take a line of brief). An empty home, before there's anything, too.
-- **An artboard per screen, shown in Pylon.** The file is only the app's own page; Pylon draws its
-  window around it: `pyl designs write <design> "<screen>" --file page.html --frame window`
-  (opened from the sidebar: Pylon's sidebar with the app chosen, its tab) or `--frame task`
-  (beside a task: the task's conversation, then the panel with Pylon's bar; give the bar
-  `--bar-title`, `--bar-meta` and `--bar-actions`). Draw home and each main screen with
-  `--frame window`, and the screens people use while an agent works with `--frame task`. Never
-  draw Pylon's sidebar, bar, or a task's conversation yourself.
+- **An artboard per screen.** Home, each main screen, and the screens people use while an agent
+  works: `pyl designs write <design> "<screen>" --file page.html`. The file is only the app's own
+  page: never draw Pylon's sidebar, bar, or a task's conversation around it.
 
 Each "ask for a change", "approve" or "new" on the page hands the request to an agent with
 `pylon.agent.ask` (see Asking an agent), naming the files it's about, and shows it as that section

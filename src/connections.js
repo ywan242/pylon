@@ -22,8 +22,7 @@ const hostOf = (u) => { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : 'http
 // ending: admin.example.com → pyl web admin-example.
 function hostPort(u) { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : 'https://' + u).host.replace(/^www\./, '').toLowerCase(); } catch (e) { return ''; } }
 // Pylon's own apps: their names, a line for people (blurb; about is for agents), and icons (a rounded square, like a site's). An essential app is
-// always there (added at start, never removed, nothing to add); the task's mode still decides
-// what agents ask before in it (deleting…).
+// always there (added at start, never removed, nothing to add).
 const appIcons = require('./app-icons');
 const APPS = {
   calendar: { essential: true, blurb: 'Events, deadlines and agent work on a schedule', cmd: 'calendar', about: 'Your calendar: dates, deadlines and events; its Agents calendar shows agents’ timer hooks (pyl hooks)', name: 'Calendar', icon: '' },
@@ -536,7 +535,7 @@ class Connections extends EventEmitter {
   /* ---------- Tasks ---------- */
   addTask(spec) {
     const t = { id: 't' + crypto.randomBytes(4).toString('hex'), connId: spec.connId || '', prompt: String(spec.prompt || '').trim(), mentions: spec.mentions || [],
-      agent: spec.agent || 'claude', mode: spec.mode || 'risky', ws: spec.ws || 'personal', status: (spec.kind === 'agent' && !spec.prompt) || spec.there ? 'done' : 'running',
+      agent: spec.agent || 'claude', ws: spec.ws || 'personal', status: (spec.kind === 'agent' && !spec.prompt) || spec.there ? 'done' : 'running',
       ...(spec.kind === 'agent' ? { kind: 'agent', name: spec.name, about: spec.about || '', dir: spec.dir, ...(spec.parent ? { parent: spec.parent } : {}), ...(spec.project ? { project: spec.project } : {}), folder: true } : {}), ...(spec.there ? { kind: 'there', there: spec.there, name: spec.name, folder: true } : {}), ...(spec.setup && spec.kind !== 'agent' ? { setup: true, name: spec.name } : {}), ...(spec.byTrigger ? { byTrigger: spec.byTrigger } : {}), ...((spec.behind || []).length ? { behind: spec.behind } : {}), steps: [], answer: '', created: Date.now(), updated: Date.now() };
     this.tasks.push(t);
     this.saveTasks();
