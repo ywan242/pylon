@@ -56,9 +56,15 @@ function itemsOf(t, want, mac) {
   w.walk(from, n);
   return lastOf(w.out, want, from);
 }
+// Which step an item begins at ('w12', a turn in its line; 'p', the prompt).
+const stepOf = (k) => (k === 'p' ? 0 : parseInt(String(k).replace(/^w/, ''), 10));
 // So many at a time, and not one fewer at the top for each one more at the end.
-function lastOf(out, want, from) {
-  const at = Math.max(0, Math.ceil((out.length - want) / (MORE / 2)) * (MORE / 2));
+// had: the first step it shows already. It stays the first until there are three times as many: cut off sooner, the page is drawn
+// anew while they read, and what they read further up is gone.
+function lastOf(out, want, from, had = -1) {
+  let at = Math.max(0, Math.ceil((out.length - want) / (MORE / 2)) * (MORE / 2));
+  const was = had < 0 ? -1 : out.findIndex((x) => stepOf(x.k) >= had);
+  if (was >= 0 && out.length - was <= want * 3) at = was;
   return { items: out.slice(at), more: at > 0 || from > 0 };
 }
 // Makes them of its steps. lines: messages sent and come stand among what it did, in one line with it (ui/pages/fold.js, isRow).
@@ -80,10 +86,11 @@ function maker(t, mac, lines) {
     run = [];
   };
   const near = (i) => ((t.needsIn || {})[i] || []).forEach((n, j) => out.push({ k: `${i}n${j}`, t: 'need', id: n.task, who: n.name, text: `${n.name}${n.card ? `: ${n.card.title}` : ` · ${n.said}`}`, ...(n.card ? { card: nearCard(n.card, mac) } : { said: n.said }) }));
-  // may(i): whether that one is among them.
-  function walk(from, to, may = () => true) {
+  // may(i): whether that one is among them; apart: what isn't stands between them, so they're no one line across it.
+  function walk(from, to, may = () => true, apart = false) {
     for (let i = from; i < to; i++) {
       const s = t.steps[i], k = String(i);
+      if (apart && !s.sub && !may(i)) done();
       if (s.sub || !may(i) || (s.kind === 'made' && !(s.things || []).length)) continue; // (sub: a subagent's; no things: its cards moved under the answer)
       if (s.kind === 'cmd') {
         if ((/^pyl crew\b/.test(s.cmd || '') && s.state !== 'error') || STEPS.sentHere(t, s, i)) continue;
@@ -129,18 +136,18 @@ const turnsAt = (t, from) => turnsOf(t, from, { on: t.status === 'running' || (t
 const foldK = (x) => `w${x.key}`;
 // The same list, where a turn that's over has a line for its work: { t: 'fold', text, at, stop }. What the line stands for comes when
 // it's opened (foldOf), or with it (in) for those the phone showed at work (flat): it folds them itself. on: the turns at work.
-function foldedOf(t, want, mac, flat) {
+function foldedOf(t, want, mac, flat, had = -1) {
   const n = t.steps.length, on = [];
   for (let back = want * 12, tries = 0; ; back += want * 24, tries++) {
     // Back to where a turn begins, unless that's far: the line knows what it doesn't see (aheadOf).
-    const a = Math.max(0, Math.floor((n - back) / STEP_CUT) * STEP_CUT), x0 = a && aheadOf(t.steps, a), from = x0 && a - x0.i < 600 ? x0.i : a;
+    const far = Math.max(0, Math.floor((n - back) / STEP_CUT) * STEP_CUT), a = had >= 0 && n - had < want * 36 ? Math.min(far, had) : far, x0 = a && aheadOf(t.steps, a), from = x0 && a - x0.i < 600 ? x0.i : a;
     const w = maker(t, mac, true), l = turnsAt(t, from);
     if (!from) w.prompt();
     for (const x of l) {
       if (x.on || !x.line) { w.walk(x.from, x.to); continue; }
       const head = x.from + x.head;
       w.walk(x.from, head);
-      w.out.push({ k: foldK(x), t: 'fold', text: x.line, at: x.at, ...(x.stopped ? { stop: true } : {}), ...(flat.has(foldK(x)) ? { in: inOf(t, x, mac) } : {}) });
+      w.out.push({ k: foldK(x), t: 'fold', text: x.line, at: x.at, ...(x.stopped ? { stop: true } : {}), ...(flat.has(foldK(x)) ? { in: inOf(t, x, mac, true) } : {}) }); // (as they stood while it worked)
       // (What the user did about a card under words in the line stays: it's theirs.)
       let i = head;
       for (const f of x.fold) if ((t.needsIn || {})[f]) { w.walk(i, f, (j) => !x.fold.has(j)); w.near(f); i = f; }
@@ -149,10 +156,10 @@ function foldedOf(t, want, mac, flat) {
     // Many steps may be few lines: further back then, till there's enough to read.
     if (from && w.out.length < want / 2 && !(l[0] && l[0].on) && tries < 8) continue;
     for (const x of l) if (x.on) on.push(foldK(x));
-    return Object.assign(lastOf(w.out, want, from), { on, said: !!(l.length && l[l.length - 1].stopped) }); // (said: the line says it was stopped)
+    return Object.assign(lastOf(w.out, want, from, had), { on, said: !!(l.length && l[l.length - 1].stopped) }); // (said: the line says it was stopped)
   }
 }
-const inOf = (t, x, mac) => { const w = maker(Object.assign({}, t, { needsIn: null }), mac, true); w.walk(x.from, x.to, (i) => x.fold.has(i)); return w.out; };
+const inOf = (t, x, mac, apart) => { const w = maker(Object.assign({}, t, { needsIn: null }), mac, true); w.walk(x.from, x.to, (i) => x.fold.has(i), apart); return w.out; };
 // What one line stands for, k: its item's. null: there's none such.
 function foldOf(t, k, mac) {
   const i = /^w\d+$/.test(k) ? Number(k.slice(1)) : -1;
@@ -222,8 +229,8 @@ function cardsOf(t, mac) {
   });
 }
 // flat: for a phone that folds (foldedOf); null: one with an older page.
-function talkOf(t, want, mac, flat = null) {
-  const l = flat ? foldedOf(t, want, mac, flat) : itemsOf(t, want, mac);
+function talkOf(t, want, mac, flat = null, had = -1) {
+  const l = flat ? foldedOf(t, want, mac, flat, had) : itemsOf(t, want, mac);
   return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working && !(t.there && t.nostop), now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), cards: cardsOf(t, mac), ...(t.signedIn ? { in: t.signedIn } : {}), site: t.site ? { conn: t.site.conn, name: t.site.name, host: t.site.host || '' } : null, error: t.error || '', cut: t.status === 'stopped' && !!t.interrupted,
     first: t.first && t.first.about ? { about: t.first.about.replace('on this Mac', 'on your Mac'), starts: t.first.starts, wait: !!t.first.wait } : null,
     took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
@@ -403,13 +410,13 @@ class Phones extends EventEmitter {
   sendTalk(p) {
     const t = this.o.task(p.talk);
     if (!t) { p.link.event('gone', { id: p.talk }); p.talk = ''; return; }
-    const { items, ...head } = talkOf(t, p.want, this.o.name(), p.flat);
+    const { items, ...head } = talkOf(t, p.want, this.o.name(), p.flat, p.last.first);
     if (p.flat) p.flat = new Set([...p.flat, ...head.on].slice(-6));
     const all = items.map((x) => JSON.stringify(x)), was = p.last.items || [], h = JSON.stringify(head);
     let same = 0;
     while (same < all.length && same < was.length && all[same] === was[same]) same++;
     if (p.last.head === h && same === all.length && same === was.length) return;
-    p.last = { head: h, items: all };
+    p.last = { head: h, items: all, first: items.length ? stepOf(items[0].k) : -1 };
     // keep: how many of the first it has already; the rest follow. clock: this Mac's, for how long things take.
     p.link.event('talk', Object.assign(head, { clock: Date.now(), keep: same, items: items.slice(same) }));
   }

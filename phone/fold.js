@@ -44,7 +44,8 @@ function folder({ $, S, call, lost, writing, draw }) {
     let turn = null; // the one that's shown flat, and what's of it
     const end = () => { if (turn) out.push(...turn.sort((a, b) => num(a.x.k) - num(b.x.k))); turn = null; };
     for (const x of S.talk.items) {
-      if (x.t === 'fold' || x.t === 'you') end();
+      // (What the user said while it worked, an answer to a card, stands among it.)
+      if (x.t === 'fold' || (x.t === 'you' && !(turn && turn.some((y) => num(y.x.k) > num(x.k))))) end();
       if (x.t !== 'fold') { (turn || out).push({ x, at: turn || num(x.k) >= from ? 'on' : '' }); continue; }
       if (flat.includes(x.k)) { turn = F.got.get(x.k).items.map((y) => ({ x: y, at: 'on' })); continue; }
       const open = isOpen(x.k);
