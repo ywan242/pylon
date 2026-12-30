@@ -165,6 +165,7 @@ function pylonComments(o) {
       const bx = Math.max(8, Math.min(x + W > A.width - 8 ? x + r.w - W : x, A.width - W - 8));
       let by = y + r.h + 10;
       if (by + H > A.height - 8) by = y - H - 10 >= 8 ? y - H - 10 : A.height - H - 8;
+      if (r.above !== undefined && r.above - A.top - H - 10 >= 8) by = r.above - A.top - H - 10; // (over what it's about, if there's room)
       by = Math.max(8, by);
       put(box, bx, by);
       const m = $('boxes').querySelector('.menu');

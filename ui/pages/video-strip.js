@@ -141,9 +141,9 @@ export class StripRows {
       const x = Math.max(-8, a);
       l.push({ key: i, x, past: a < x, sel: this.isSel(r, p), w: Math.max(3, Math.min(V.room + 8, b) - x), make: () => {
         const e = document.createElement('span'), k = p.k;
-        e.className = r.kind === 'sound' ? 'vs' : k && !k.still ? 'vf' : 'vt';
-        // A still says what it is with one small picture at its start; so does a plain color.
-        if (r.kind === 'pictures' && k.still) {
+        e.className = r.kind === 'sound' ? 'vs' : k && (r.tall || !k.still) ? 'vf' : 'vt';
+        // A still says what it is with one small picture at its start; so does a plain color. (Among recordings it fills its clip, as they do.)
+        if (r.kind === 'pictures' && k.still && !r.tall) {
           const i = document.createElement(k.color ? 'i' : 'img');
           if (k.color) i.style.background = k.color; else { i.alt = ''; i.onload = () => { i.classList.toggle('icon', Math.abs(Math.log(i.naturalWidth / i.naturalHeight)) < 0.2); }; i.src = this.strip.url(k.file); }
           e.appendChild(i);
@@ -168,20 +168,21 @@ export class StripRows {
     const V = this.view, H = r.tall ? TALL : LOW, g = this.canvas(r, H), dpr = devicePixelRatio, fps = this.P.fps, snap = (x) => Math.round(x * dpr) / dpr;
     for (const { k } of r.parts) {
       const a = V.x(k.at), b = Math.max(a + 3, V.x(k.end) - GAP), len = k.end - k.at;
-      if (k.still || b < 0 || a > V.room) continue;
+      if ((k.still && !r.tall) || b < 0 || a > V.room) continue;
       let each = len / 2 ** Math.max(0, Math.floor(Math.log2(len * V.k / PIC)));
       if (each * fps < 8 && each < len) each = 2 ** Math.max(0, Math.ceil(Math.log2(PIC / V.k * fps) - 1e-6)) / fps;
-      const S = this.strip.source(k.file), ms = (t) => Math.round((k.from + (t - k.at) * k.speed) * 1000), n = Math.max(1, Math.ceil(len / each - 0.01)), whole = each * fps < 8;
+      const S = this.strip.source(k.file || k.color); S.still = k.still;
+      const ms = (t) => k.still ? 0 : Math.round((k.from + (t - k.at) * k.speed) * 1000), n = Math.max(1, Math.ceil(len / each - 0.01)), whole = each * fps < 8;
       g.save();
-      g.beginPath(); g.roundRect(Math.max(-8, a), 0, Math.min(V.room + 8, b) - Math.max(-8, a), H, 5); g.fillStyle = this.ink.ground; g.fill(); g.clip();
-      for (let i = Math.max(0, Math.floor((V.from - k.at) / each)); i < n; i++) {
+      g.beginPath(); g.roundRect(Math.max(-8, a), 0, Math.min(V.room + 8, b) - Math.max(-8, a), H, 5); g.fillStyle = k.color || this.ink.ground; g.fill(); g.clip();
+      for (let i = Math.max(0, Math.floor((V.from - k.at) / each)); i < n && !k.color; i++) {
         const x = snap(a + i * each * V.k), x1 = i === n - 1 ? b : snap(a + (i + 1) * each * V.k), w = Math.max(x1 - x, whole ? each * V.k : 0);
         if (x > V.room) break;
         // (Frames: each one's own. Else the middle of its part.)
-        const at = ms(Math.min(k.end - 0.5 / fps, k.at + (i + (whole ? 0 : 0.5)) * each)), p = S.near(at, k.from * 1000 - 1, k.to * 1000 + 1);
+        const at = ms(Math.min(k.end - 0.5 / fps, k.at + (i + (whole ? 0 : 0.5)) * each)), p = k.still ? S.near(0, 0, 0) : S.near(at, k.from * 1000 - 1, k.to * 1000 + 1);
         if (p.c) { const z = Math.max(w / p.c.width, H / p.c.height), sw = w / z, sh = H / z; g.drawImage(p.c, (p.c.width - sw) / 2, (p.c.height - sh) * 0.46, sw, sh, x, 0, w, H); }
         if (i) { g.fillStyle = this.ink.edge; g.fillRect(x, 0, 1, H); }
-        if (p.off > each * k.speed * 150 && !S.bad.has(at)) { this.need.push({ S, ms: at }); this.want.add(`${k.file}|${at}`); }
+        if (p.off > each * k.speed * 150 && !S.bad.has(at)) { this.need.push({ S, ms: at }); this.want.add(`${S.file}|${at}`); }
       }
       g.restore();
     }

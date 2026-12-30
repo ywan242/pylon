@@ -52,7 +52,7 @@ Deleted ones go to `Videos/.trash`.
   when the video changes. While it plays the strip follows the playhead, but not for a second after it's scrolled.
 - **The strip's look** is Design's ("Layers, …" in the design "Video editor"): each clip a block with an edge. A
   recording's pictures are of the recording alone, without the clip's zoom, box or fade; a still or a color has one at its
-  start; a sound is blue where it plays, silence empty. The clip a comment is on has a ring, and its stretch a line under the times.
+  start, or fills its clip in a row with recordings; a sound is blue where it plays, silence empty. The clip a comment is on has a ring, and its stretch a line under the times.
 - **Playing** goes by the sound's clock. Pictures come from one reader per clip, a few ahead; one that
   comes late is skipped, never the sound. Sound is read a piece at a time, so an hour takes no more
   memory than a minute.

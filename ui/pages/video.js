@@ -278,7 +278,7 @@ function rect(it) {
   if (a.w && !player.playing && Math.abs(player.t - t) < 0.06) { const p = picRect(); return { x: p.x + a.x * p.k, y: p.y + a.y * p.k, w: a.w * p.k, h: a.h * p.k }; }
   const r = $('strip').getBoundingClientRect();
   const x = view.x(Math.min(t, S.P.length));
-  return r.height && x > -1 && x < view.room + 1 ? { x: xAt(Math.min(t, S.P.length)) + 4, y: r.top + 20, w: 0, h: 0, bare: true } : null;
+  return r.height && x > -1 && x < view.room + 1 ? { x: xAt(Math.min(t, S.P.length)) + 4, y: r.top + 20, w: 0, h: 0, bare: true, above: r.top } : null; // (its box over the strip, so the clip stays in view)
 }
 const C = pylonComments({
   mount: () => document.body,

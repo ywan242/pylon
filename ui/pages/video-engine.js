@@ -418,16 +418,20 @@ export class Strip {
   // Reads these moments of it (ms, in order). got(i): after each; false: no more of them.
   async run(S, times, got) {
     let i = 0;
+    // Its middle, as wide as a place gets, and of its height what can show there: a little above the middle.
+    const small = (f) => {
+      const h = Math.max(1, Math.round(WIDE * f.displayHeight / f.displayWidth)), c = new OffscreenCanvas(WIDE, Math.min(TALL, h)), g = c.getContext('2d', { alpha: !!S.still });
+      g.imageSmoothingQuality = 'high';
+      f.draw(g, 0, Math.round((c.height - h) * 0.46), WIDE, h);
+      f.close();
+      return c;
+    };
     try {
+      if (S.still) { S.add(0, small(await this.files.still(S))); await got(0); this.room(); return; }
       const { sink, first } = await this.files.pictures(S.file);
       for await (const f of sink.samplesAtTimestamps(times.map((ms) => Math.max(first, ms / 1000 + 0.004)))) { // (a little into the frame, not on its edge)
         if (f) {
-          // As wide as a place gets, and of its height what can show there: a little above the middle.
-          const h = Math.round(WIDE * f.displayHeight / f.displayWidth), c = new OffscreenCanvas(WIDE, Math.min(TALL, h)), g = c.getContext('2d', { alpha: false });
-          g.imageSmoothingQuality = 'high';
-          f.draw(g, 0, Math.round((c.height - h) * 0.46), WIDE, h);
-          f.close();
-          S.add(times[i], c);
+          S.add(times[i], small(f));
         } else S.bad.add(times[i]);
         if (!(await got(i++))) break;
       }
