@@ -1136,7 +1136,7 @@ function makePylon(o) {
     if (seen) seen();
     return { out: what === 'done' ? `${c.name} is ready: its page says what it can do.` : what === 'now' ? 'On its page.' : 'On its page. Finish with a line on it for the user.', code: 0 };
   }
-  // pyl show: the files the agent picks for the user, under this turn's answer (task.show, main.js).
+  // pyl show: the files the agent picks for the user, under this turn's answer (task.show, run-main.js).
   function showCmd(args, ctx) {
     const task = ctx.task && conns.task(ctx.task);
     if (!task) return { out: 'pyl show works in a task: it puts files under its answer.', code: 64 };

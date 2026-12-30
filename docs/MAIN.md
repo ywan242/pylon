@@ -2,7 +2,9 @@
 
 main.js starts Pylon and gives each piece what it needs; it does nothing itself. Something new goes in the piece whose
 sentence fits (the table). No piece fits: a new file with `take`, a line in main.js, and its place in `ORDER` in
-scripts/check-pieces.js. A piece over 800 lines is two. (src/pieces.js is something else: agents made for one piece of work.)
+scripts/check-pieces.js. A piece that nears 800 lines becomes two where there's a natural line. Two are longer because there is
+none: run-main.js follows a turn from start to end, pages-commands.js is one switch. (src/pieces.js is something else: agents
+made for one piece of work.)
 
 - **A piece says at its top what it needs** ("Handed in", with the owner beside it), and `take` receives it. main.js gives
   (`give`): what the pieces export and its own functions once, at its end, before `start`; a store (`settings`, `conns`,
@@ -13,7 +15,7 @@ scripts/check-pieces.js. A piece over 800 lines is two. (src/pieces.js is someth
   a test copy would find the user's own.
 - **A value that changes goes by a function of its owner** (`isQuitting()`, `setQuitting(true)`): a name handed in keeps what it
   was then, without an error. Maps and Sets that are only filled are handed in as they are.
-- `npm run check` looks after this (scripts/check-pieces.js). Whoever moves code out lowers its two numbers.
+- `npm run check` looks after all of this (scripts/check-pieces.js), save how long a piece is. Whoever moves code out lowers its two numbers.
 
 | Piece | What it does |
 |---|---|
