@@ -127,7 +127,7 @@ h2.g.first { padding-top: 4px; }
 .aud.no .why { display: block; } .aud.no .wv, .aud.no .tm { display: none; } .aud.no .pl { color: var(--text-faint); opacity: .6; }
 /* The row at work (ui/pages/rowmove.js): over the conversation, always as far above the box, in one line with Talk when that's
    there, as wide as Talk leaves free. The room at the conversation's end is for both (.cv's padding); with the keyboard up there's
-   no Talk, and the row has a room of its own (.rowroom), which stays while words come in. A finger on it is the conversation's, so it scrolls from there too (rowTaps in phone/app.js). */
+   no Talk, and the row has a room of its own (.rowroom), which stays. A finger on it is the conversation's, so it scrolls from there too (rowTaps in phone/app.js). */
 #rowat { position: absolute; left: 16px; right: 16px; bottom: calc(100% + 14px); height: 0; } #app:not(.kb) .dock:has(> .mc:not([hidden])) #rowat { right: 122px; } /* (Talk: 12 + 100, and 10 between) */
 .rowroom { flex: none; height: 44px; } #app:not(.kb) .scroll:has(+ .dock > .mc) .rowroom { display: none; }
 .rowm { position: absolute; left: 0; bottom: 0; height: 44px; padding: 0; border-radius: 12px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-strong), 0 1px 3px rgba(0,0,0,.06); color: var(--text); font: 15px/44px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: left; overflow: hidden; contain: layout paint; pointer-events: none; }

@@ -83,6 +83,11 @@ function tell(t, x, end) {
   const from = said > last ? last : stopped ? x.to : said - 1;
   for (let i = x.from + x.head; i < x.to; i++) if (!S[i].sub && goesIn(t, i) && !(S[i].kind === 'text' && (said > last ? i > from : i === from + 1))) fold.add(i);
   for (const i of answered(S, x, said > last ? said : -1)) fold.delete(i);
+  // It ended on a short word ("Saved."): the last words that say as much as an answer stay as they stood.
+  if (said >= 0 && !fold.has(said) && !isFull(S[said].text)) {
+    const i = [...fold].filter((n) => n < said && S[n].kind === 'text' && isFull(S[n].text) && S[n].text.length >= 2 * S[said].text.length).pop();
+    if (i !== undefined) fold.delete(i);
+  }
   const ms = at && over > at ? Math.max(0, over - at - waited) : 0, by = names(who);
   if (!worked && !heard.length && !hooks.length) { fold.clear(); x.line = ''; return; }
   x.line = !worked ? (heard.length ? `Heard from ${names(heard)}` : `Started by ${names(hooks)}`)

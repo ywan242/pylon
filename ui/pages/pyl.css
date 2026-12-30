@@ -229,8 +229,7 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 /* The glide (task.js) moves the conversation with a transform: clipped here, it never makes the
    page taller for a moment, so the end stays where it is and nothing bounces against it. */
 .cclip { overflow: clip; position: relative; }
-/* While an answer is being written the row at work is away (its room stays); it, or "Done", comes once the words end. */
-.convo > [data-saying]:empty:not([style*="min-height"]) { display: none; } .convo.saying > [data-saying] ~ .cline.meta { display: none; }
+.convo > [data-saying]:empty:not([style*="min-height"]) { display: none; }
 .side2 .convo { max-width: none; margin: 0; padding: var(--s-5) calc(var(--s-5) - 10px); }
 .you { align-self: flex-end; max-width: 80%; background: var(--bg-soft); box-shadow: var(--e-0); border-radius: var(--r-xl); padding: var(--s-2) var(--s-3); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .you .youon { display: block; color: var(--text-faint); font-size: var(--t-sm); margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -651,7 +651,7 @@ function stepHtml({ k, x, in: did }) {
 }
 const group = (x) => { const d = document.createElement('div'); d.className = 'list-in'; d.dataset.k = x.k; d.innerHTML = itemHtml(x); return d; };
 // Its words as they're written (phone/saying.js).
-const writing = writer({ $, S, folds: () => folds, sent: () => sentMoves, box: (px) => boxHigh(px), row: () => drawRow(), html: (text) => md(loose(text)), now, rested: () => folds.soon(), drawn: (k) => { folds.soon(); const g = $(`#items > [data-k="${CSS.escape(k)}"]`), x = S.talk && S.talk.items.find((y) => y.k === k); if (!g || !x) return; const d = document.createElement('div'); d.innerHTML = itemHtml(x); const is = g.cloneNode(true); for (const y of is.children) { y.removeAttribute('style'); y.classList.remove('past'); } if (is.innerHTML !== d.innerHTML) { g.replaceChildren(...d.childNodes); folds.gray(); drawRuns(); fillPics(); fillSounds(); } } });
+const writing = writer({ $, S, folds: () => folds, sent: () => sentMoves, box: (px) => boxHigh(px), html: (text) => md(loose(text)), now, rested: () => folds.soon(), drawn: (k) => { folds.soon(); const g = $(`#items > [data-k="${CSS.escape(k)}"]`), x = S.talk && S.talk.items.find((y) => y.k === k); if (!g || !x) return; const d = document.createElement('div'); d.innerHTML = itemHtml(x); const is = g.cloneNode(true); for (const y of is.children) { y.removeAttribute('style'); y.classList.remove('past'); } if (is.innerHTML !== d.innerHTML) { g.replaceChildren(...d.childNodes); folds.gray(); drawRuns(); fillPics(); fillSounds(); } } });
 // A message under words that are still coming in stays where it is.
 const sentMoves = sentMover({ holder: () => $('.cv'), rows: () => app.querySelectorAll('#items > :nth-last-child(-n+6) > :is(.you, .yf), #tail > :is(.you, .yf, .meta)'), now: () => writing.onNow(), spring, beat, still });
 // The box gets smaller from the top, and what stands on it comes down with it: the room it takes is already the smaller one.
@@ -742,7 +742,7 @@ function drawTalk(from, fold) {
   folds.follow(fold);
   if (sent) sentMoves.go(sent);
   if (runs) runMoves.go(runs, by);
-  folds.go(swap);
+  folds.go(swap); writing.came1();
 }
 // What the user answered, among the last rows: a line that wasn't there rises into the conversation.
 const ROWS = '#items > :nth-last-child(-n+30) :is(.you, .fm-did.said), #tail .you';
@@ -777,13 +777,12 @@ function drawTail() {
   siteWords();
   ticks(); drawSend(); fillPics();
 }
-// The row at work, over the box (ui/pages/rowmove.js): there while something runs, and away while an answer's words come in
-// (its room stays). Tapped, it shows what runs (a Mac with an older Pylon can't say).
+// The row at work, over the box (ui/pages/rowmove.js): there while something runs. Tapped, it shows what runs (a Mac with an older Pylon can't say).
 const rowLive = rowMover({ kind: 'phone', at: () => $('#rowat'), arrow: I.right, less, still });
 function drawRow() {
   if (S.page !== 'talk' || !S.talk || !$('#rowat')) return;
   const n = S.talk.now, ms = n && n.since ? now() - n.since : 0;
-  rowLive.set(S.talk.id, n && !$('.cv').classList.contains('saying') ? { text: n.text, over: n.over, time: ms > 2000 ? lasting(ms) : '', data: n.look ? { do: 'doing' } : null } : null);
+  rowLive.set(S.talk.id, n ? { text: n.text, over: n.over, time: ms > 2000 ? lasting(ms) : '', data: n.look ? { do: 'doing' } : null } : null);
 }
 // A finger on it is the conversation's, so it scrolls from there too (app.css); a tap there is its own.
 function rowTaps(sc) {

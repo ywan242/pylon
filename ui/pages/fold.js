@@ -9,7 +9,7 @@ const turnGoes = (t) => t.status === 'running' || (t.status === 'needs' && !!(t.
 const lineOfTurn = (k) => document.querySelector(`#convo > [data-turn="${k}"]`);
 const place = placer({
   line: lineOfTurn, words: (k) => document.querySelector(sayOn(k) ? '#convo > [data-saying]' : `#convo > .say[data-i="${k}"]`),
-  clip: () => $('convo').parentElement, again: () => { if (T.task && !T.member && !FLOAT) renderTask(); }, less, still,
+  clip: () => $('convo').parentElement, again: () => { if (T.task && !T.member && !FLOAT) renderTask(); }, grows: (k) => sayOn(k) && !Say.whole, less, still,
 });
 
 // A line opened near the end: its list comes into view (openview.js).
@@ -31,8 +31,8 @@ function foldTurns(t) {
   let l = turnsOf(t, T.from, o), x = l[l.length - 1];
   place.turn(x ? x.key : null);
   if (x && on) {
-    // Words that are being written stand there from their first one on. Too soon after the ones before: those, a moment longer.
-    const say = sayOn(n) && Say.n >= 1;
+    // Words that are being written stand there from their first piece on. Too soon after the ones before: those, a moment longer.
+    const say = sayOn(n) && Say.n > 0;
     if (say && (T.still || place.may(n))) { l = turnsOf(t, T.from, { ...o, say: true }); x = l[l.length - 1]; place.put(n); }
     else if (x.now >= 0 && !T.still && !place.may(x.now)) { const k = place.k(); if (t.steps[k] && k >= x.from) { x.fold.add(x.now); x.fold.delete(k); x.now = k; } } else if (x.now >= 0) place.put(x.now);
     // Opened, they're a step of the list like the others once something was done after them.
@@ -67,7 +67,7 @@ function foldPast() {
   const x = Fold.turns[Fold.turns.length - 1], k = x && x.on ? place.k() : null, i = k !== null && sayOn(k) ? null : k;
   for (const el of document.querySelectorAll('#convo > .say:not(.err)')) {
     const mine = k !== null && (i === null ? el.dataset.saying !== undefined : el.dataset.i === String(i));
-    el.classList.toggle('past', mine && !x.keeps && !isFull(i === null ? Say.text.slice(0, Say.stops[Math.floor(Say.n) - 1] || 0) : (T.task.steps[i] || {}).text || ''));
+    el.classList.toggle('past', mine && !x.keeps && !isFull(i === null ? Say.text : (T.task.steps[i] || {}).text || ''));
   }
 }
 

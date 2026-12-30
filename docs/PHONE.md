@@ -6,7 +6,7 @@ conversations and cards, and sends what the person writes and answers. Drawn in 
 | Where | What |
 | --- | --- |
 | `phone/app.js` | The app: first time, Home, a conversation, its cards (several over one box: `ui/pages/deck.js`, how they move: `ui/pages/cardmove.js`; the row at work: `ui/pages/rowmove.js`; a message sent while it writes: `ui/pages/sentmove.js`; a suggested command: `ui/pages/runcard.js`; messages between agents and what's attached: `ui/pages/family.js`; as on the Mac), the message box |
-| `phone/saying.js` | An answer as it's being written: its words, and the glide at the end |
+| `phone/saying.js` | An answer as it's being written: a paragraph at a time, and the glide at the end |
 | `phone/fold.js` | A turn's work in one line, opened and folded, and its newest words in their one place (`ui/pages/place.js`, the Mac's too); what's opened near the end comes into view (`ui/pages/openview.js`, the Mac's too) |
 | `phone/node.js`, `shim-*.js`, `globals.js` | What `src/link.js` needs of Node, for a browser |
 | `relay/phone/` | What the relay serves at `/phone/`: `index.html`, `app.css`, and what `scripts/build-phone.js` puts there: `app.js`, **built** from `phone/app.js`, and `family.css`, a copy of `ui/pages/family.css`. Never edit those two |
@@ -37,7 +37,7 @@ Mac's page. The list's own `past` is the last card that ended: another one, and 
 
 While an answer is written, `say` brings its words, about four times a second: `k` the item it will be, `text` what's new
 and `from` how many letters came before (`src/words-out.js`; a guest gets the same, `src/guests.js`). What's lost on the way
-is never missing for long: the answer comes as an item. How the words come in is `ui/pages/words.js`, the same as on the Mac.
+is never missing for long: the answer comes as an item. Which of it shows, a whole paragraph at a time, is `ui/pages/words.js`, the same as on the Mac.
 A Mac with an older Pylon sends no `say`, and an answer stands there at once.
 
 A message has a number of its own (`mid`). One cut off half way is sent again with it, and taken once.

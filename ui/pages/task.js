@@ -1237,7 +1237,8 @@ function drawTask() {
   if (folds) { glideEnd(); sentMoves.end(); sentMoves.room(0); }
   patch($('convo'), h);
   heard.paint();
-  sayFill(); foldPast(); place.room(swap);
+  const come = sayFill(); // (a piece of an answer being written: saying.js)
+  foldPast(); place.room(swap);
   if (moves && grew && !folds) rowsCome(had);
   tickLive();
   // Pinned over the box while it works: a plan of this turn, or one still open. A finished plan from an
@@ -1258,10 +1259,10 @@ function drawTask() {
   let by = 0;
   if (T.stick || (atEnd && !T.still)) T.room.none();
   if (sent) sentMoves.keep(sent, goesOn(t));
-  if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; if (moves && !folds && (grew || scroller.clientHeight !== high)) { by = scroller.scrollTop - top; glide(by); } T.stick = false; T.atEnd = true; }
+  if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; if (moves && !folds && (grew || come || scroller.clientHeight !== high)) { by = scroller.scrollTop - top; glide(by); } T.stick = false; T.atEnd = true; }
   if (!T.still && !member && !folds) { if (T.atEnd) inView.after(); else inView.follow(); }
   if (sent) sentMoves.go(sent);
-  runMoves.go(ran, by); foldMoves.go(sheets); place.go(swap);
+  runMoves.go(ran, by); foldMoves.go(sheets); place.go(swap); if (moves && !folds) piecesCome(come, sayEl());
   T.drawnOnce = true;
   T.room.trim();
   if (T.from && !T.moreT && scroller.clientHeight && scroller.scrollHeight - scroller.clientHeight < 1500) T.moreT = setTimeout(() => { T.moreT = null; showMore(); }, 0); // (many steps can be one row)
@@ -2027,11 +2028,11 @@ function tickLive() {
   for (const e of document.querySelectorAll('[data-took]')) { const a = Number(e.dataset.took); if (a) e.textContent = lasting(Date.now() - a); }
   rowNow();
 }
-// The row at work, over the box: there while the conversation keeps room for it, and away while an answer's words come in.
+// The row at work, over the box: there while the conversation keeps room for it.
 function rowNow() {
   const t = T.task, c = $('convo');
   if (!t || !c) return;
-  if (!T.rowOn || !c.querySelector(':scope > .rowroom') || c.classList.contains('saying')) { rowLive.set(T.id, null); return; }
+  if (!T.rowOn || !c.querySelector(':scope > .rowroom')) { rowLive.set(T.id, null); return; }
   const now = nowText(t), runs = runningOf(t).length, open = T.doing.open;
   rowLive.set(T.id, Object.assign(now, { open, data: runs ? { doing: '' } : null, tip: `${open ? 'Hide' : 'Show'} what’s running` }));
 }
