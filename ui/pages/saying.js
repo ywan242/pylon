@@ -79,7 +79,7 @@ function sayTick(all) {
 api.on('tasksay', (m) => {
   if (!T.task || !m || m.id !== T.task.id || !sayGoes(T.task) || T.member || FLOAT) return;
   const at = T.task.steps.length;
-  if (Say.whole) { if (at > Say.at) sayEnd(); else return; }
+  if (Say.whole) { if (at > Say.at) followed(sayEnd); else return; }
   const first = Say.at !== at;
   sayMore(at, m.text);
   if (first) renderTask();

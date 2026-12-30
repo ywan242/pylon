@@ -7,7 +7,16 @@ const SENT_ROOM = 64; // (more than a few lines gone is something else: a messag
 const SENT_FAR = 200; // (more than a window's height came at once: it glides with the rest)
 function sentMover(o) {
   const M = { on: new Map(), raf: 0, at: 0, room: 0 }; // on: element → { y, v }
-  const keyed = () => { const n = {}, l = []; for (const el of o.rows()) { const k = (el.querySelector('.you') || el).textContent; n[k] = (n[k] || 0) + 1; l.push([`${n[k]} ${k}`, el]); } return l; };
+  // What each is known by from one drawing to the next: its words (the second that says the same: 2), and a line under a message by that message.
+  function keyed() {
+    const n = {}, l = [];
+    let last = '';
+    for (const el of o.rows()) {
+      const k = el.matches('.meta') ? `under ${n[last]} ${last}` : (last = (el.querySelector('.you') || el).textContent);
+      n[k] = (n[k] || 0) + 1; l.push([`${n[k]} ${k}`, el]);
+    }
+    return l;
+  }
   const top = (el) => (el.querySelector('.you') || el).getBoundingClientRect().top;
   const put = () => { for (const [el, m] of M.on) el.style.translate = m.y ? `0 ${m.y.toFixed(2)}px` : ''; };
   function step(now) {
