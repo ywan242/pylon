@@ -12570,7 +12570,9 @@ function memberAccess(taskId, name) {
   const task = conns.task(taskId);
   const r = newRunner('claude', task);
   const p = r.pyl;
-  const env = Object.assign({}, p.env, { PYL_AGENT: `Crew member ${name}`, PYL_CREW: name });
+  // Nobody writes to it while it works, and its run (claude -p) stops a command 10 minutes after moving it to the background:
+  // so its commands keep their agent as long as they may.
+  const env = Object.assign({}, p.env, { PYL_AGENT: `Crew member ${name}`, PYL_CREW: name, BASH_DEFAULT_TIMEOUT_MS: p.env.BASH_MAX_TIMEOUT_MS });
   return { cwd: r.cwd, env, allow: p.allow, deny: p.deny.concat(['Bash(pyl crew:*)', 'Bash(pyl crew *)']), writable: p.writable, settings: p.settings, system: p.system };
 }
 function crewOn() {
