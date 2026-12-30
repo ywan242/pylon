@@ -2557,7 +2557,7 @@ function beside(t, taskId, hands, asked) {
   }, by ? [by] : undefined);
 }
 function paneAsked(taskId, t) {
-  const task = conns.task(taskId), { pages, earlier } = task ? taskPages(task, { tab: '' }) : { pages: [], earlier: [] }, p = pages.concat(earlier).find((x) => x.tab === t.id);
+  const task = conns.task(taskId), { pages, earlier } = task ? taskPages(task, { tab: t.id }) : { pages: [], earlier: [] }, p = pages.concat(earlier).find((x) => x.tab === t.id);
   if (!p) return;
   Object.assign(paneKept(task), { open: true, key: p.key, at: Date.now(), no: '' });
   conns.saveTasks();
