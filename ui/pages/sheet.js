@@ -10,36 +10,14 @@
 const SE_RH = 28, SE_HH = 24, SE_W = 100;
 const SE_KEY = 16384;
 const seCol = (c) => { let s = ''; c++; while (c) { const m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = Math.floor((c - 1) / 26); } return s; };
-const seColIdx = (s) => { let n = 0; for (const ch of String(s).toUpperCase()) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
 const seAddr = (r, c) => seCol(c) + (r + 1);
 const seRange = (g) => (g.r1 === g.r2 && g.c1 === g.c2 ? seAddr(g.r1, g.c1) : `${seAddr(g.r1, g.c1)}:${seAddr(g.r2, g.c2)}`);
 const seIcons = {
-  undo: '<path d="M5 6.5H10a3 3 0 010 6H7"/><path d="M7.5 4L5 6.5 7.5 9"/>',
-  redo: '<path d="M11 6.5H6a3 3 0 000 6h3"/><path d="M8.5 4L11 6.5 8.5 9"/>',
-  left: '<path d="M3 4.5h10M3 8h6M3 11.5h8"/>', center: '<path d="M3 4.5h10M5 8h6M4 11.5h8"/>', right: '<path d="M3 4.5h10M7 8h6M5 11.5h8"/>',
-  wrap: '<path d="M3 4.5h10M3 8h8.5a2 2 0 010 4H8"/><path d="M9.5 10.3L8 12l1.5 1.7"/><path d="M3 11.5h2.5"/>',
-  sum: '<path d="M11.5 3.5h-7l4 4.5-4 4.5h7"/>',
-  az: '<path d="M4 3.5v9M2.3 10.8L4 12.5l1.7-1.7"/><path d="M8.5 7.5l1.6-4 1.6 4M9 6.3h2.2M8.7 9h3l-3 3.5h3"/>',
-  za: '<path d="M4 3.5v9M2.3 10.8L4 12.5l1.7-1.7"/><path d="M8.7 3.5h3l-3 3.5h3M8.5 12.5l1.6-4 1.6 4M9 11.3h2.2"/>',
-  freeze: '<rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M2.5 6h11M6 2.5v11"/>',
-  b: '<path d="M5 3.5h4a2.25 2.25 0 010 4.5H5zM5 8h4.5a2.25 2.25 0 010 4.5H5z"/>',
-  i: '<path d="M9.5 3.5L6.5 12.5M7 3.5h5M4 12.5h5"/>',
-  x: '<path d="M3 8h10M10.5 4.5c-.5-1-1.5-1.25-2.5-1.25-1.5 0-2.5.75-2.5 2M5.5 11c.5 1 1.5 1.5 2.75 1.5 1.5 0 2.5-.75 2.5-2"/>',
-  fill: '<path d="M3.5 9.5L8 5l4.5 4.5L8 14z"/><path d="M5.5 3l2.5 2"/>',
   down: '<path d="M4.5 6.5L8 10l3.5-3.5"/>',
-  plus: '<path d="M8 3.5v9M3.5 8h9"/>',
   up: '<path d="M4.5 9.5L8 6l3.5 3.5"/>',
   close: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
 };
 const seSvg = (k) => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${seIcons[k]}</svg>`;
-// A toolbar button: quiet, icon-only, its name as the tooltip.
-const seBtn = (a, label, inner, cls) => `<button class="ui-button ui-icon-button${cls ? ' ' + cls : ''}" data-a="${a}" aria-label="${label}">${inner || seSvg(a)}</button>`;
-// Colors people give cells: stored in the file, so plain hex. Text in the data colors (system.css's
-// --c-*), fills their light tints.
-const SE_SWATCH = ['', '#16171A', '#6B6E75', '#D1453B', '#D9692B', '#C69214', '#3A8C5C', '#2E8A94', '#3F6FD9', '#8457C7',
-  '#FFFFFF', '#F6F6F4', '#F9E3E1', '#FAE8DF', '#F8EED6', '#E1EEE6', '#E0EEF0', '#E2E9F9', '#ECE5F6', '#F7E3EC'];
-const SE_NUMS = [['', 'Automatic', ''], ['#,##0.00', 'Number', '1,234.56'], ['#,##0', 'Whole number', '1,235'], ['$#,##0.00', 'Money', '$1,234.56'], ['0.0%', 'Percent', '12.3%'],
-  ['yyyy-mm-dd', 'Date', '2026-03-14'], ['mmm d, yyyy', 'Date, long', 'Mar 14, 2026'], ['yyyy-mm-dd hh:mm', 'Date and time', '2026-03-14 09:30'], ['@', 'Text', 'as typed']];
 const SE_FUNCS = ('SUM AVERAGE COUNT COUNTA COUNTIF COUNTIFS SUMIF SUMIFS AVERAGEIF AVERAGEIFS MAX MIN MAXIFS MINIFS MEDIAN ROUND ROUNDUP ROUNDDOWN ABS INT MOD IF IFS IFERROR AND OR NOT ' +
   'XLOOKUP VLOOKUP HLOOKUP INDEX MATCH XMATCH FILTER SORT SORTBY UNIQUE SEQUENCE TEXT TEXTJOIN CONCAT LEFT RIGHT MID LEN TRIM UPPER LOWER PROPER SUBSTITUTE FIND SEARCH VALUE ' +
   'TODAY NOW DATE YEAR MONTH DAY EOMONTH EDATE NETWORKDAYS WEEKDAY PMT FV PV NPV IRR RATE SUMPRODUCT STDEV.S PERCENTILE.INC RANK.EQ LARGE SMALL CHOOSE SWITCH').split(' ');
@@ -53,34 +31,15 @@ async function exportSheet(file, sheet, as) {
 }
 function mountSheet(root, opt) {
   const E = { file: opt.file, info: null, sheet: opt.sheet || '', cells: new Map(), colW: {}, freeze: { r: 0, c: 0 }, maxR: 0, maxC: 0,
-    sel: { r1: 0, c1: 0, r2: 0, c2: 0 }, act: { r: 0, c: 0 }, anchor: { r: 0, c: 0 }, edit: null, rows: 200, cols: 30, cx: [0], flash: new Map(), marks: new Map(),
+    sel: { r1: 0, c1: 0, r2: 0, c2: 0 }, act: { r: 0, c: 0 }, anchor: { r: 0, c: 0 }, edit: null, rows: 0, cols: 0, cx: [0], flash: new Map(), marks: new Map(),
     drag: null, ro: false, clip: null, ref: null, findHits: [], findAt: -1, version: 0 };
-  // Plain (the Sheets app, Apps redesign): the grid to look at and type in, no toolbar, formula box or
-  // "+ sheet"; the picked cell's formula in a line at the foot; the grid ends a row and a column past
-  // the data and grows as you type there. What's bigger goes by Comment, to an agent.
-  const PLAIN = opt.plain !== false;
+  // The grid is to look at and type in: the picked cell's formula in a line at the foot, and no toolbar
+  // or formula box. It ends a row and a column past the data and grows as you type there. What's
+  // bigger goes by Comment, to an agent.
   const pins = new Map(); // Comment's parts (partAt, at the end): part → { el, sheet, r, c }
-  if (PLAIN) { E.rows = 0; E.cols = 0; }
   root.classList.add('se');
-  if (PLAIN) root.classList.add('plain');
   root.innerHTML = `
     <div class="se-ro" hidden></div>
-    <div class="se-tool">
-      ${seBtn('undo', 'Undo (⌘Z)')}${seBtn('redo', 'Redo (⇧⌘Z)')}
-      <span class="se-sep"></span>
-      <button class="ui-button sm se-numb" data-a="num" aria-haspopup="menu" aria-expanded="false" aria-label="Number format"><span class="se-numl">Automatic</span>${seSvg('down')}</button>
-      ${seBtn('dec-', 'Fewer decimals', '.0←', 'se-dec')}${seBtn('dec+', 'More decimals', '.00→', 'se-dec')}
-      <span class="se-sep"></span>
-      ${seBtn('b', 'Bold (⌘B)')}${seBtn('i', 'Italic (⌘I)')}${seBtn('x', 'Strikethrough')}
-      ${seBtn('color', 'Text color', '<span>A</span><i class="se-bar"></i>', 'se-col')}${seBtn('fill', 'Fill color', seSvg('fill') + '<i class="se-bar"></i>', 'se-col')}
-      <span class="se-sep"></span>
-      ${seBtn('left', 'Align left')}${seBtn('center', 'Align center')}${seBtn('right', 'Align right')}${seBtn('wrap', 'Wrap text')}
-      <span class="se-sep"></span>
-      ${seBtn('az', 'Sort A to Z')}${seBtn('za', 'Sort Z to A')}${seBtn('sum', 'Sum')}${seBtn('freeze', 'Freeze')}
-      <span class="grow"></span>
-      <span class="se-who" aria-live="polite"></span>
-    </div>
-    <div class="se-fx"><input class="se-name" spellcheck="false" aria-label="Cell"><span class="se-fxl">fx</span><input class="se-bar-in" spellcheck="false" autocomplete="off" aria-label="Contents"></div>
     <div class="se-find" hidden><input class="se-find-in" placeholder="Find" spellcheck="false" aria-label="Find"><span class="se-find-n"></span><button class="ui-button ui-icon-button sm" data-f="prev" aria-label="Previous">${seSvg('up')}</button><button class="ui-button ui-icon-button sm" data-f="next" aria-label="Next">${seSvg('down')}</button><button class="ui-button ui-icon-button sm" data-f="close" aria-label="Close">${seSvg('close')}</button></div>
     <div class="se-wrap">
       <div class="se-scroll"><div class="se-space"><div class="se-view">
@@ -91,18 +50,18 @@ function mountSheet(root, opt) {
         <div class="se-ac" hidden></div>
       </div></div></div>
     </div>
-    <div class="se-foot"><span class="se-fline"><b class="se-fref"></b><span class="se-fval"></span></span><div class="se-tabs ui-tabs" role="tablist"></div><button class="ui-button ui-icon-button se-add" aria-label="Add a sheet">${seSvg('plus')}</button><span class="grow"></span><span class="se-stat"></span></div>`;
+    <div class="se-foot"><span class="se-fline"><b class="se-fref"></b><span class="se-fval"></span></span><div class="se-tabs ui-tabs" role="tablist"></div><span class="grow"></span><span class="se-stat"></span></div>`;
   const $q = (s) => root.querySelector(s);
   const scroll = $q('.se-scroll'), space = $q('.se-space'), view = $q('.se-view'), ed = $q('.se-ed'), selL = $q('.se-selL');
   const Q = { 11: $q('.q11'), 12: $q('.q12'), 21: $q('.q21'), 22: $q('.q22') };
-  const chEl = $q('.se-ch'), rhEl = $q('.se-rh'), corner = $q('.se-corner'), nameIn = $q('.se-name'), barIn = $q('.se-bar-in'), ac = $q('.se-ac');
+  const chEl = $q('.se-ch'), rhEl = $q('.se-rh'), corner = $q('.se-corner'), ac = $q('.se-ac');
   let RW = 46;
 
   /* ---------- Geometry ---------- */
   const wOf = (c) => E.colW[c] || SE_W;
   function buildCx() { E.cx = [0]; for (let c = 0; c < E.cols; c++) E.cx.push(E.cx[c] + wOf(c)); }
-  // (Plain: the grid ends where it ends; measuring past it doesn't make it longer.)
-  const X = (c) => { if (PLAIN) { while (c >= E.cx.length) E.cx.push(E.cx[E.cx.length - 1] + wOf(E.cx.length - 1)); return E.cx[c]; } while (c >= E.cx.length - 1) { E.cols += 20; buildCx(); } return E.cx[c]; };
+  // (The grid ends where it ends; measuring past it doesn't make it longer.)
+  const X = (c) => { while (c >= E.cx.length) E.cx.push(E.cx[E.cx.length - 1] + wOf(E.cx.length - 1)); return E.cx[c]; };
   const colAt = (x) => { let lo = 0, hi = E.cols - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (E.cx[m] <= x) lo = m; else hi = m - 1; } return lo; };
   const fw = () => X(E.freeze.c), fh = () => E.freeze.r * SE_RH;
   // A cell's box in the view's own coordinates (from the grid's corner, after the headers).
@@ -115,18 +74,14 @@ function mountSheet(root, opt) {
     const gx = px - RW, gy = py - SE_HH;
     const c = gx < fw() ? colAt(Math.max(0, gx)) : colAt(gx + scroll.scrollLeft);
     const r = gy < fh() ? Math.max(0, Math.floor(gy / SE_RH)) : Math.floor((gy + scroll.scrollTop) / SE_RH);
-    // Past the grid's end (plain: it stops a row and a column after what's in it): its last cell.
-    const out = PLAIN && (r > E.rows - 1 || gx + (gx < fw() ? 0 : scroll.scrollLeft) > E.cx[E.cols]);
-    return { r: Math.max(0, PLAIN ? Math.min(r, E.rows - 1) : r), c: Math.max(0, c), inCh: py < SE_HH, inRh: px < RW, out };
+    // Past the grid's end (it stops a row and a column after what's in it): its last cell.
+    const out = r > E.rows - 1 || gx + (gx < fw() ? 0 : scroll.scrollLeft) > E.cx[E.cols];
+    return { r: Math.max(0, Math.min(r, E.rows - 1)), c: Math.max(0, c), inCh: py < SE_HH, inRh: px < RW, out };
   }
   function sizeSpace() {
-    const need = PLAIN ? Math.max(E.maxR + 2, E.act.r + 1, 2) : Math.max(E.maxR + 60, Math.ceil((scroll.scrollTop + scroll.clientHeight) / SE_RH) + 40, 100);
-    if (need > E.rows || PLAIN) E.rows = need;
-    const needC = PLAIN ? Math.max(E.maxC + 2, E.act.c + 1, 2) : Math.max(E.maxC + 8, 26);
-    if (PLAIN) E.cols = needC;
-    while (E.cols < needC) { E.cols += 10; }
+    E.rows = Math.max(E.maxR + 2, E.act.r + 1, 2);
+    E.cols = Math.max(E.maxC + 2, E.act.c + 1, 2);
     buildCx();
-    while (!PLAIN && E.cx[E.cols] < scroll.scrollLeft + scroll.clientWidth + 200) { E.cols += 10; buildCx(); }
     RW = Math.max(46, 18 + String(E.rows).length * 8);
     space.style.width = RW + E.cx[E.cols] + 'px';
     space.style.height = SE_HH + E.rows * SE_RH + 'px';
@@ -277,7 +232,7 @@ function mountSheet(root, opt) {
         setTimeout(() => { if (E.marks.get(flashBy) === m) { E.marks.delete(flashBy); drawSel(); } }, 4600);
       }
     }
-    E.cols = Math.max(E.cols, E.maxC + (PLAIN ? 2 : 8));
+    E.cols = Math.max(E.cols, E.maxC + 2);
     buildCx();
     draw();
     placePins();
@@ -287,7 +242,6 @@ function mountSheet(root, opt) {
   function tabs() {
     const v = E.info;
     $q('.se-tabs').innerHTML = v.sheets.map((x) => `<button class="se-tab${x.name === E.sheet ? ' on' : ''}" role="tab" aria-selected="${x.name === E.sheet}" data-tab="${esc(x.name)}">${esc(x.name)}</button>`).join('');
-    $q('.se-add').hidden = E.ro;
   }
   async function op(o) {
     if (E.ro) return null;
@@ -306,7 +260,6 @@ function mountSheet(root, opt) {
   const unsaved = (on) => { if (typing === on) return; typing = on; call('unsaved', on).catch(() => {}); };
   const leave = async () => { if (E.edit) await commit(); };
   window.pylonEdit = leave; // closing the page waits for it (common.js)
-  let toastT = 0;
 
   /* ---------- Selection ---------- */
   function select(r, c, extend) {
@@ -321,28 +274,17 @@ function mountSheet(root, opt) {
     if (p.c >= E.freeze.c) { if (b.x < RW + fw()) scroll.scrollLeft -= RW + fw() - b.x; else if (b.x + b.w > W - 2) scroll.scrollLeft += b.x + b.w - W + 2; }
     if (p.r >= E.freeze.r) { if (b.y < SE_HH + fh()) scroll.scrollTop -= SE_HH + fh() - b.y; else if (b.y + b.h > H - 2) scroll.scrollTop += b.y + b.h - H + 2; }
   }
+  // The foot: the picked cell, and what's typed in it (or the formula it's a part of the result of).
   function showBar() {
-    nameIn.value = seRange(E.sel);
-    if (E.edit && E.edit.fromBar) return;
     const cell = cellOf(E.act.r, E.act.c);
     let t = '';
     if (cell) t = cell.f ? '=' + cell.f : cell.in !== undefined ? cell.in : '';
-    if (!cell || (!cell.f && cell.in === undefined && cell.sp !== undefined)) {
-      const a = cell && cell.sp !== undefined ? E.cells.get(cell.sp) : null;
-      barIn.placeholder = a && a.f ? `=${a.f}  (spilled from ${seAddr(Math.floor(cell.sp / SE_KEY), cell.sp % SE_KEY)})` : '';
-    } else barIn.placeholder = '';
-    barIn.value = t;
-    barIn.readOnly = E.ro;
-    $q('.se-fref').textContent = nameIn.value;
-    $q('.se-fval').textContent = t || barIn.placeholder;
-    // The toolbar shows the active cell's look.
-    const s = (cell && cell.s) || {};
-    for (const k of ['b', 'i', 'x', 'wrap']) root.querySelector(`[data-a="${k}"]`).classList.toggle('on', !!s[k]);
-    for (const k of ['left', 'center', 'right']) root.querySelector(`[data-a="${k}"]`).classList.toggle('on', s.align === k);
-    const nf = SE_NUMS.find((x) => x[0] === (s.z || ''));
-    $q('.se-numl').textContent = nf ? nf[1] : 'Custom';
-    $q('[data-a="color"] .se-bar').style.background = s.color || 'currentColor';
-    $q('[data-a="fill"] .se-bar').style.background = s.fill || 'transparent';
+    if (!t && cell && cell.sp !== undefined && !cell.f && cell.in === undefined) {
+      const a = E.cells.get(cell.sp);
+      if (a && a.f) t = `=${a.f}  (spilled from ${seAddr(Math.floor(cell.sp / SE_KEY), cell.sp % SE_KEY)})`;
+    }
+    $q('.se-fref').textContent = seRange(E.sel);
+    $q('.se-fval').textContent = t;
   }
   function status() {
     const s = E.sel;
@@ -392,14 +334,13 @@ function mountSheet(root, opt) {
     ed.focus();
     const n = ed.value.length;
     ed.setSelectionRange(n, n);
-    barIn.value = ed.value;
     draw();
   }
   async function commit(move) {
     if (!E.edit) return;
     let kept = null;
     const e = E.edit;
-    let text = E.edit.fromBar ? barIn.value : ed.value;
+    let text = ed.value;
     E.edit = null; E.ref = null; ac.hidden = true;
     ed.value = '';
     ed.classList.remove('on');
@@ -438,12 +379,11 @@ function mountSheet(root, opt) {
   // While typing a formula, after an operator or "(", a click (or drag) puts a cell's address in.
   const pointing = () => {
     if (!E.edit) return false;
-    const el = E.edit.fromBar ? barIn : ed;
-    const t = el.value.slice(0, el.selectionStart);
-    return /^=/.test(el.value) && /[=(,+\-*/^&<>:;]\s*$|^=$/.test(t);
+    const t = ed.value.slice(0, ed.selectionStart);
+    return /^=/.test(ed.value) && /[=(,+\-*/^&<>:;]\s*$|^=$/.test(t);
   };
   function putRef(g) {
-    const el = E.edit.fromBar ? barIn : ed;
+    const el = ed;
     const ref = seRange(g);
     if (!E.refAt) E.refAt = { start: el.selectionStart, len: 0 };
     const v = el.value;
@@ -451,14 +391,13 @@ function mountSheet(root, opt) {
     E.refAt.len = ref.length;
     const p = E.refAt.start + ref.length;
     el.setSelectionRange(p, p);
-    if (el === ed) barIn.value = ed.value; else ed.value = barIn.value;
     E.ref = g;
     placeEditor(); draw();
   }
   // Function names as you type them.
   function suggest() {
-    const el = E.edit && (E.edit.fromBar ? barIn : ed);
-    if (!el || !/^=/.test(el.value)) { ac.hidden = true; return; }
+    const el = ed;
+    if (!E.edit || !/^=/.test(el.value)) { ac.hidden = true; return; }
     const m = /([A-Za-z][A-Za-z0-9.]*)$/.exec(el.value.slice(0, el.selectionStart));
     if (!m || m[1].length < 1 || /\d/.test(m[1][0])) { ac.hidden = true; return; }
     const w = m[1].toUpperCase();
@@ -467,48 +406,29 @@ function mountSheet(root, opt) {
     E.acList = list; E.acAt = 0; E.acWord = m[1];
     ac.innerHTML = list.map((f, i) => `<div class="${i === 0 ? 'on' : ''}" data-fn="${f}">${f}</div>`).join('');
     const b = box(E.edit.r, E.edit.c);
-    ac.style.left = (E.edit.fromBar ? RW : b.x) + 'px';
-    ac.style.top = (E.edit.fromBar ? SE_HH : b.y + parseFloat(ed.style.height || SE_RH)) + 'px';
+    ac.style.left = b.x + 'px';
+    ac.style.top = (b.y + parseFloat(ed.style.height || SE_RH)) + 'px';
     ac.hidden = false;
   }
   function takeSuggestion(fn) {
-    const el = E.edit.fromBar ? barIn : ed;
+    const el = ed;
     const p = el.selectionStart;
     const before = el.value.slice(0, p - E.acWord.length), after = el.value.slice(p);
     el.value = before + fn + '(' + after;
     const q = before.length + fn.length + 1;
     el.setSelectionRange(q, q);
-    if (el === ed) barIn.value = ed.value; else ed.value = barIn.value;
     ac.hidden = true;
     placeEditor();
   }
 
-  /* ---------- Toolbar ---------- */
+  /* ---------- Looks, sorting ---------- */
   async function fmt(d) {
     await op({ op: 'format', range: E.sel, d });
   }
   function toggle(k) { const cell = cellOf(E.act.r, E.act.c); const on = !(cell && cell.s && cell.s[k]); fmt({ [k]: on || null }); }
-  function decimals(more) {
-    const cell = cellOf(E.act.r, E.act.c);
-    let z = (cell && cell.s && cell.s.z) || '';
-    if (!z || z === 'General') { const t = cell ? String(cell.t) : ''; const d = (t.split('.')[1] || '').replace(/\D/g, '').length; z = d ? '0.' + '0'.repeat(d) : '0'; }
-    const m = /0(\.0+)?/.exec(z);
-    if (!m) return;
-    const d = m[1] ? m[1].length - 1 : 0;
-    const nd = Math.max(0, Math.min(10, d + (more ? 1 : -1)));
-    fmt({ z: z.replace(/0(\.0+)?/, nd ? '0.' + '0'.repeat(nd) : '0') });
-  }
   // A menu (ui.menu): items are [value, label, detail] or '-'; pick(value), then back to the grid.
   function menu(at, items, pick) {
     window.ui.menu(at, items.map((x) => (x === '-' ? 'sep' : { label: x[1], detail: x[2], danger: x[3], run: () => { pick(x[0]); focusGrid(); } })));
-  }
-  // Colors: swatches in a popover under the button.
-  function swatches(anchor, pick) {
-    const g = document.createElement('div');
-    g.className = 'se-sw';
-    g.innerHTML = SE_SWATCH.map((c) => `<button type="button" data-v="${c}" aria-label="${c || 'None'}" data-tip="${c || 'None'}" class="${c ? '' : 'none'}"${c ? ` style="background:${c}"` : ''}></button>`).join('');
-    const p = window.ui.popover(anchor, g);
-    g.onclick = (e) => { const t = e.target.closest('[data-v]'); if (!t) return; p.close(); pick(t.dataset.v); focusGrid(); };
   }
   // The block of filled cells around the active one (a table), for sorting.
   function region() {
@@ -548,39 +468,6 @@ function mountSheet(root, opt) {
     const header = looksHeader(g) && g.r2 > g.r1;
     await op({ op: 'sort', range: g, keys: [{ c: E.act.c, desc }], header });
   }
-  async function autosum() {
-    const s = E.sel;
-    // Under a column of numbers (or beside a row of them): a total.
-    if (s.r1 === s.r2 && s.c1 === s.c2) {
-      let r = E.act.r - 1;
-      while (r >= 0 && cellOf(r, E.act.c) && cellOf(r, E.act.c).n) r--;
-      if (r < E.act.r - 1) { startEdit(`=SUM(${seAddr(r + 1, E.act.c)}:${seAddr(E.act.r - 1, E.act.c)})`); return; }
-      let c = E.act.c - 1;
-      while (c >= 0 && cellOf(E.act.r, c) && cellOf(E.act.r, c).n) c--;
-      if (c < E.act.c - 1) { startEdit(`=SUM(${seAddr(E.act.r, c + 1)}:${seAddr(E.act.r, E.act.c - 1)})`); return; }
-      startEdit('=SUM()');
-      ed.setSelectionRange(5, 5);
-      return;
-    }
-    const cells = [];
-    if (s.r2 > s.r1) for (let c = s.c1; c <= s.c2; c++) cells.push([s.r2 + 1, c, `=SUM(${seAddr(s.r1, c)}:${seAddr(s.r2, c)})`]);
-    else for (let r = s.r1; r <= s.r2; r++) cells.push([r, s.c2 + 1, `=SUM(${seAddr(r, s.c1)}:${seAddr(r, s.c2)})`]);
-    await op({ op: 'set', cells });
-  }
-  root.querySelector('.se-tool').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-a]');
-    if (!b) return;
-    const a = b.dataset.a;
-    if (a === 'undo' || a === 'redo') { undo(a === 'redo'); return; }
-    if (E.ro) return;
-    if (['b', 'i', 'x', 'wrap'].includes(a)) toggle(a);
-    else if (['left', 'center', 'right'].includes(a)) { const cell = cellOf(E.act.r, E.act.c); fmt({ align: cell && cell.s && cell.s.align === a ? null : a }); } else if (a === 'dec-' || a === 'dec+') decimals(a === 'dec+');
-    else if (a === 'num') menu(b, SE_NUMS, (z) => fmt({ z: z || null }));
-    else if (a === 'color' || a === 'fill') swatches(b, (c) => fmt({ [a]: c || null }));
-    else if (a === 'az' || a === 'za') sortBy(a === 'za');
-    else if (a === 'sum') autosum();
-    else if (a === 'freeze') menu(b, [['0,0', 'Unfreeze'], ['1,0', 'Freeze top row'], ['2,0', 'Freeze 2 rows'], ['0,1', 'Freeze first column'], [`${E.act.r},${E.act.c}`, `Freeze up to ${seAddr(E.act.r, E.act.c)}`]], (v) => { const [r, c] = v.split(',').map(Number); op({ op: 'freeze', r, c }); });
-  });
   async function undo(redo) {
     try { await call('sheet-undo', { file: E.file, redo }); if (opt.onSaved) opt.onSaved(); } catch (e) { toast(e.message); }
   }
@@ -665,7 +552,7 @@ function mountSheet(root, opt) {
     if (!d) return;
     if (d.kind === 'size') op({ op: 'width', cols: E.sel.c1 <= d.c && d.c <= E.sel.c2 && E.sel.r1 === 0 && E.sel.r2 >= E.rows - 1 ? range(E.sel.c1, E.sel.c2) : [d.c], px: wOf(d.c) });
     if (d.kind === 'fill' && d.to) { E.sel = d.to; draw(); op({ op: 'fill', src: d.from, dst: d.to }); }
-    if (d.kind === 'ref') { E.refAt = null; (E.edit && E.edit.fromBar ? barIn : ed).focus(); }
+    if (d.kind === 'ref') { E.refAt = null; ed.focus(); }
     draw();
   });
   const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
@@ -703,7 +590,7 @@ function mountSheet(root, opt) {
       if (v === 'clearf') op({ op: 'clear', range: s, what: 'formats' });
     });
   });
-  scroll.addEventListener('scroll', () => { if (scroll.scrollTop + scroll.clientHeight > space.offsetHeight - 200) E.rows += 100; draw(); }, { passive: true });
+  scroll.addEventListener('scroll', () => { draw(); }, { passive: true });
   new ResizeObserver(() => draw()).observe(scroll);
 
   /* ---------- Keys ---------- */
@@ -771,32 +658,11 @@ function mountSheet(root, opt) {
       draw();
     }
     unsaved(true);
-    barIn.value = ed.value;
     E.refAt = null; E.ref = null;
     placeEditor();
     suggest();
   });
   ac.addEventListener('mousedown', (e) => { const t = e.target.closest('[data-fn]'); if (t) { e.preventDefault(); takeSuggestion(t.dataset.fn); } });
-  // The formula bar: the same edit, typed there.
-  barIn.addEventListener('focus', () => {
-    if (E.ro) return;
-    if (!E.edit) { const cell = cellOf(E.act.r, E.act.c); E.edit = { r: E.act.r, c: E.act.c, was: cell ? (cell.f ? '=' + cell.f : cell.in !== undefined ? cell.in : '') : '', fromBar: true, keep: true }; } else E.edit.fromBar = true;
-  });
-  barIn.addEventListener('input', () => { if (E.edit) { unsaved(true); ed.value = barIn.value; E.refAt = null; suggest(); } });
-  barIn.addEventListener('keydown', (e) => {
-    if (!ac.hidden && (e.key === 'Tab' || e.key === 'Enter')) { takeSuggestion(E.acList[E.acAt]); e.preventDefault(); return; }
-    if (e.key === 'Enter') { commit('down'); e.preventDefault(); }
-    if (e.key === 'Escape') { cancel(); e.preventDefault(); }
-    if (e.key === 'Tab') { commit('right'); e.preventDefault(); }
-  });
-  barIn.addEventListener('blur', () => { setTimeout(() => { if (E.edit && E.edit.fromBar && document.activeElement !== barIn && !E.drag) commit(); }, 120); });
-  nameIn.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter') return;
-    const m = /^\s*\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?\s*$/.exec(nameIn.value);
-    if (m) { const r1 = Number(m[2]) - 1, c1 = seColIdx(m[1]); select(r1, c1); if (m[3]) { E.anchor = { r: r1, c: c1 }; select(Number(m[4]) - 1, seColIdx(m[3]), true); } }
-    e.preventDefault();
-    focusGrid();
-  });
 
   /* ---------- Copy and paste ---------- */
   function selectionText(s) {
@@ -873,12 +739,6 @@ function mountSheet(root, opt) {
   $q('.se-foot').addEventListener('click', async (e) => {
     const t = e.target.closest('[data-tab]');
     if (t && t.dataset.tab !== E.sheet) { if (E.edit) await commit(); E.sheet = t.dataset.tab; tabs(); E.sel = { r1: 0, c1: 0, r2: 0, c2: 0 }; E.act = { r: 0, c: 0 }; E.anchor = { r: 0, c: 0 }; scroll.scrollTop = 0; scroll.scrollLeft = 0; await load(); return; }
-    if (e.target.closest('.se-add')) {
-      let n = E.info.sheets.length + 1;
-      while (E.info.sheets.some((x) => x.name.toLowerCase() === `sheet${n}`)) n++;
-      const r = await op({ op: 'tab-add', name: `Sheet${n}` });
-      if (r) { E.sheet = `Sheet${n}`; }
-    }
   });
   $q('.se-foot').addEventListener('dblclick', (e) => {
     const t = e.target.closest('[data-tab]');
@@ -923,8 +783,6 @@ function mountSheet(root, opt) {
       tabs();
       const other = ev.by && ev.by !== 'You';
       await load(other ? ev.by : false);
-      const w = $q('.se-who');
-      if (other) { w.innerHTML = `<span class="ui-dot agent"></span>${esc(ev.by)} edited`; clearTimeout(toastT); toastT = setTimeout(() => { w.textContent = ''; }, 6000); }
       if (opt.onInfo) opt.onInfo(v);
     }, 40);
   });
