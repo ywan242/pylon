@@ -30,7 +30,7 @@ that did (`keep`: how many it has already). `clock` is the Mac's, as a phone's m
 A turn is one item (`fold`: its line, "Working" with `on`, or "Worked 4 minutes, with Design") and its answer, or at work its newest words
 (`now`; `keeps`: the next ones don't take their place, `did`: something was done after them) (`foldedOf` in `src/phone.js`; the words are
 `ui/pages/turns.js`, the Mac's too). What it stands for comes when it's opened (`fold`), as steps: `{ x: what it said, in: what it did then }`,
-and again when `v` says there's more in it. A phone whose page doesn't know this (`look` without `folds: 2`) gets every item, as before.
+and again when `v` says there's more in it.
 
 The history of Needs you (`src/needs-past.js`) comes when it's asked for: `past` `{ before, n }`, as `needs-past` does for the
 Mac's page. The list's own `past` is the last card that ended: another one, and there's more to ask for.

@@ -286,14 +286,5 @@ function mkDate(now, mi, d, y) {
   if (!y && dt < new Date(now.getFullYear(), now.getMonth(), now.getDate())) dt.setFullYear(dt.getFullYear() + 1);
   return dt;
 }
-// An entry's repeat, said as a hook's time: "every monday 8:00", "every weekday 9:00", "at 2026-12-15 10:00".
-function toWhen(start, repeat) {
-  const d = parseLocal(start);
-  const hm = `${d.getHours()}:${pad(d.getMinutes())}`;
-  if (repeat === 'day') return `every day ${hm}`;
-  if (repeat === 'weekday') return `every weekday ${hm}`;
-  if (repeat === 'week') return `every ${DAYS[d.getDay()]} ${hm}`;
-  return `at ${dayKey(d)} ${hm}`;
-}
 
-module.exports = { Calendar, parseText, parseLocal, toWhen, dayKey, stamp, REPEATS, DEFAULT_CALS };
+module.exports = { Calendar, parseText, parseLocal, dayKey, stamp, REPEATS, DEFAULT_CALS };
