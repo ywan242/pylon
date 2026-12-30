@@ -79,8 +79,11 @@ const shares = new Map(); // id → {meta, log: [{seq, d}], size, live: Set<res>
 const fileOf = (id) => path.join(DIR, id + '.jsonl');
 const metaOf = (id) => path.join(DIR, id + '.json');
 
+// Not listened to or asked for in this long: out of memory (its file stays; the next one who comes reads it again).
+const IDLE_MS = Number(process.env.RELAY_IDLE) || 5 * 60000;
+setInterval(() => { const old = Date.now() - IDLE_MS; for (const [id, s] of shares) if (!s.live.size && s.at < old) shares.delete(id); }, Math.min(60000, IDLE_MS)).unref();
 function load(id) {
-  if (shares.has(id)) return shares.get(id);
+  if (shares.has(id)) { const s = shares.get(id); s.at = Date.now(); return s; }
   let meta;
   try { meta = JSON.parse(fs.readFileSync(metaOf(id), 'utf8')); } catch (e) { return null; }
   const log = [];
@@ -91,7 +94,7 @@ function load(id) {
     // Cut off mid-line (a crash): the next one starts a line of its own.
     if (text && !text.endsWith('\n')) fs.appendFileSync(fileOf(id), '\n');
   } catch (e) { /* empty */ }
-  const s = { meta, log, size, live: new Set() };
+  const s = { meta, log, size, live: new Set(), at: Date.now() };
   shares.set(id, s);
   return s;
 }
@@ -217,7 +220,7 @@ const server = http.createServer(async (req, res) => {
       if (!/^[0-9a-f]{64}$/.test(b.write || '') || !/^[0-9a-f]{64}$/.test(b.owner || '')) return send(res, 400, { error: 'Needs write and owner' });
       const meta = { write: b.write, owner: b.owner, at: Date.now() };
       fs.writeFileSync(metaOf(id), JSON.stringify(meta));
-      shares.set(id, { meta, log: [], size: 0, live: new Set() });
+      shares.set(id, { meta, log: [], size: 0, live: new Set(), at: Date.now() });
       return send(res, 201, { ok: true });
     }
     const s = load(id);
@@ -244,6 +247,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && what === 'hi') {
       const d = await body(req);
       if (!allowBytes(who, d.length)) return busy(res);
+      if (!(s = load(id))) return send(res, 410, { error: 'Not shared any more' });
       fanout(s, { hi: d });
       return send(res, 200, { ok: true });
     }
@@ -258,7 +262,7 @@ const server = http.createServer(async (req, res) => {
       res.who = who;
       s.live.add(res); who.live++;
       const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 20000);
-      req.on('close', () => { clearInterval(ping); s.live.delete(res); who.live--; who.at = Date.now(); });
+      req.on('close', () => { clearInterval(ping); s.live.delete(res); s.at = Date.now(); who.live--; who.at = Date.now(); });
       return;
     }
     send(res, 405, { error: 'No' });
