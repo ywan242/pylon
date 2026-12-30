@@ -400,15 +400,14 @@ class Connections extends EventEmitter {
     if (changed) this.save();
     if (was !== state.state) this.emit('state', c, was);
   }
-  markUsed(id, who) {
+  // An agent works with it: the latest used come first in pyl list and on the Connections page. Once an
+  // hour is enough for that: a script makes hundreds of calls, and each save writes them all down.
+  markUsed(id) {
     const c = this.get(id);
-    if (!c) return false;
-    c.usedBy = c.usedBy || [];
-    const first = !c.usedBy.includes(who);
-    if (first) c.usedBy.push(who);
+    if (!c || Date.now() - (c.usedAt || 0) < 3600000) return;
+    delete c.usedBy; // (kept until 0.1.29, for nobody)
     c.usedAt = Date.now();
     this.save();
-    return first;
   }
 
   /* ---------- Memos ---------- */

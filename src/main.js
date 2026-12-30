@@ -7,6 +7,8 @@ const path = require('path');
 const UNSEEN = require('./unseen'); // (before the others: they keep macOS's own menus and dialogs for themselves)
 // Opened from its download: it goes to Applications and opens there (src/place.js), and this one ends here, before it has touched anything.
 if (require('./place').settle(path.resolve(process.execPath, '..', '..', '..'))) { app.exit(0); return; }
+const PACKAGES = require('./packages');
+PACKAGES.atStart(path.join(__dirname, '..')); // (before the others: they may ask for a package)
 const fs = require('fs');
 const KEEP = require('./keep');
 const KEY_PLACE = require('./key-place');
@@ -20,6 +22,7 @@ const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const { TabManager, PARTITION } = require('./tabs');
+const TELL = require('./page-tell'); // (what a page that isn't on screen is told later)
 const { makeTools } = require('./tools');
 const { startMcp, INSTRUCTIONS, VERSION } = require('./mcp');
 const SV = require('./services');
@@ -159,6 +162,9 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 // A stuck graphics process is started again (gpu.js). Without this Chromium gives up on the card at
 // the third time in an hour or so, and ends Pylon at the sixth; gpu.js keeps count instead.
 app.commandLine.appendSwitch('disable-gpu-process-crash-limit');
+// No page has names looked up ahead of a click (dns-prefetch): an app's page could send its data out in one (app-out.js).
+app.commandLine.appendSwitch('blink-settings', 'dnsPrefetchingEnabled=false');
+app.commandLine.appendSwitch('enable-features', 'ConnectionAllowlists'); // (the rule that keeps its page from WebRTC: apps-main.js)
 app.disableDomainBlockingFor3DAPIs(); // (else no page gets the card for some minutes after two in a row)
 // Pylon's own pages: browser://connection, task, term, settings, home.
 // Apps made for Pylon: app://<cmd>/, an origin of their own each (apps-main.js).
@@ -297,7 +303,7 @@ function pagesHere(channel, data) {
   if (seat) seat.out('pages', { ch: channel, d: require('./link').pack(data) });
   for (const t of tabs.all()) if (t.isInternal() && !t.wc.isDestroyed() && !(seat && devices.home.asleep(t.wc))) {
     if ((channel === 'tasks' || channel === 'pyl') && isTask(t) && tabs.active !== t && !t.away) tellLater(t);
-    else t.wc.send('page:' + channel, channel !== 'pyl' || PYL_PAGES.has(kindOf(t)) ? data : null);
+    else TELL.tell(t, channel, channel !== 'pyl' || PYL_PAGES.has(kindOf(t)) ? data : null);
   }
   if (!seat && floatView && !floatView.webContents.isDestroyed()) floatView.webContents.send('page:' + channel, data);
 }
@@ -975,7 +981,7 @@ function sourcesShut(im) {
   const R = improve.root, B = path.join(pylon.filesRoot, '.Builders');
   const kids = (d, but) => { try { return fs.readdirSync(d).filter((n) => !but.includes(n)).map((n) => path.join(d, n)); } catch (e) { return []; } };
   if (!im) return [R, improve.base, B];
-  return kids(R, ['.git']).concat([improve.base], kids(B, [path.basename(im.base)]));
+  return kids(R, ['.git', PACKAGES.APART]).concat([path.join(R, PACKAGES.APART), improve.base], kids(B, [path.basename(im.base)]));
 }
 const wsNow = () => { const s = SCR.now(); return s !== SCR.here && s.ws && workspaces.get(s.ws) && !workspaces.isHidden(s.ws) ? s.ws : workspaces.current; };
 const wsOfTask = (task) => workspaces.of(task && task.ws).id;
@@ -1442,22 +1448,8 @@ async function pinCards(t) {
     } catch (e) { console.error('A card’s picture:', e.message); }
   }
 }
-// The one a page shows, for the side panel to light.
-function shelfKeyOf(t) {
-  if (!t || t.wc.isDestroyed()) return '';
-  const k = kindOf(t), ws = pageWs(t) || wsNow();
-  if (k === 'note') return SHELF.keyOf('note', ws, param(t, 'f'));
-  if (k === 'design') return SHELF.keyOf('design', ws, param(t, 'd'));
-  if (k !== 'file') return '';
-  if (param(t, 'sheet')) return SHELF.keyOf('sheet', ws, path.basename(param(t, 'sheet')));
-  if (param(t, 'f')) return SHELF.keyOf('doc', ws, docOf(t));
-  const x = conns.task(param(t, 'task'));
-  return x ? SHELF.keyOf('shown', wsOfTask(x), `${x.id}/${param(t, 'name')}`) : '';
-}
-function shelfSide(act) {
-  const side = act && pane && pane.open && pane.owner === act.id ? tabs.get(pane.tab) : null;
-  return Object.assign(shelf().side(), { on: shelfKeyOf(act), beside: shelfKeyOf(side), page: act && kindOf(act) === 'files' ? { ws: pageWs(act) || wsNow(), of: param(act, 'of') } : null });
-}
+// Files on show, for the side panel to light its row: whose they are.
+const filesShown = (t) => (t && kindOf(t) === 'files' ? { ws: pageWs(t) || wsNow(), of: param(t, 'of') } : null);
 function bundle(id) {
   const w = workspaces.of(id);
   // Outside the command that first opens it: its watchers and timers aren't that command's.
@@ -2250,7 +2242,7 @@ function pylState() {
     // Every connection, in every workspace (here: in the one shown); built-in apps are in all.
     conns: conns.list().filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, setup: settingUp ? settingUp.view(c) : null, need: connNeeds(c), here: inNow(c), name: c.name, kind: c.kind, where: whereIs(c), state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
-    files: shelfSide(act),
+    files: { page: filesShown(act) },
     tasks: taskList(activeTask), needs: needsList().length, projects: projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, created: x.created, ...(ofPylon(x) ? { pylon: true } : {}) })).concat((visits ? visits.live() : []).map((v) => ({ id: v.id, name: v.name, ws: workspaces.of(v.ws).id, created: v.added, there: { from: v.from, on: visits.on_(v.id) } }))), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setNeeds: settingsNeeds + aiNeeds(), aiTrouble: aiView(), prefs: prefs(), ws: wsView(), pylOnPath,
     devices: devices ? devices.view(usedThere()) : null,
     update: updater && updater.state().ready ? updater.state().ready : '',
@@ -2321,6 +2313,7 @@ function setSideHidden(on) {
     if (slide) clearInterval(slide.timer);
     slide = null;
     if (SCR.now() === SCR.here) settings.set('panelHidden', !!on); else SCR.now().sideHidden = !!on;
+    sendPages('side', null); // a page behind too: its header has made room before it's shown
     let still = false;
     try { still = systemPreferences.getAnimationSettings().prefersReducedMotion; } catch (e) { /* not known: move */ }
     if (!still && win && !win.isDestroyed() && win.isVisible()) {
@@ -2850,7 +2843,11 @@ function startSharing() {
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
   });
   catalog.start();
-  share.on('change', () => { sendPages('share', null); sendPages('sheets', { list: true }); sendPages('notes', {}); sendPages('designs', {}); });
+  // x: { app, item, list }. The apps' lists and the thing's own page only when what they show of it changed (list).
+  share.on('change', (id, x) => {
+    sendPages('share', x);
+    if (x.list && ['sheets', 'notes', 'designs'].includes(x.app)) sendPages(x.app, x.app === 'sheets' ? { list: true } : x.app === 'designs' ? { item: x.item } : {});
+  });
   share.on('gone', (v) => {
     if (v.app === 'apps') { appShare.stopped(v.ws, v.item); prompt({ from: v.from, title: `${v.from} stopped sharing ${v.title}`, detail: 'You keep it, without updates.', tone: 'done', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}); return; }
     prompt({ from: v.from, title: `${v.from} stopped sharing “${v.title}”`, detail: 'You keep your copy.', tone: 'done', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
@@ -6705,6 +6702,7 @@ Don't change src/boot.js: it brings Pylon back when an update doesn't start. Pyl
 function improveAfterStart() {
   const ok = global.pylonStarted ? global.pylonStarted() : null;
   const bad = improve ? improve.afterStart() : null;
+  if (improve && improve.available()) PACKAGES.stood(improve.root);
   const m = bad || ok;
   if (!m || !m.task) return;
   const t = conns.task(m.task);
@@ -6780,6 +6778,10 @@ const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, by the agents on
                                              an agent's clicks and pictures leave the user's screen and
                                              keyboard alone, wherever they are
   pyl pylon update "<what it changes>"       ask the user to put it in (and on GitHub); Pylon reopens
+                                             A package it needs goes in with it: in your copy, rm node_modules
+                                             (only a link), cp -Rc the Pylon in use's node_modules there, npm
+                                             install <package>, and commit package-lock.json too. Not a new
+                                             Electron: update says what to do then
   pyl pylon versions                         the latest changes in the Pylon in use
   pyl pylon undo <id>                        take one back (asks the user)`;
 // What a connected Mac asks for (pyl pylon report, pyl remote): never without it showing here. Each is in the log;
@@ -11857,7 +11859,7 @@ async function pageCommand(t, cmd, arg) {
     case 'design-change-point': {
       const it = String(a.item || '');
       if (it.startsWith('app:')) { const f = a.id && askOf(String(a.id)); for (const w of f ? [f.ws] : [wsNow()]) sendAsks(w, it.slice(4), String(a.id || '')); return true; }
-      sendPages('changepoint', { item: it, id: String(a.id || '') }); return true;
+      return true;
     }
     case 'design-change-focus': {
       if (String(a.item).startsWith('app:')) { const f = askOf(String(a.id)); const h = f && conns.task(f.x.home); if (h) { if (String(a.item).startsWith('app:dash:')) openTask(h.id); sendPages('changefocus', { task: h.id, item: String(a.item), id: String(a.id) }); } return !!h; }
@@ -13663,7 +13665,7 @@ async function start() {
   // workspace has a folder in it; what was there before workspaces moves into the first one's.
   const filesRoot = process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon');
   fs.mkdirSync(filesRoot, { recursive: true });
-  improveOpts = { app, comesBack: () => { comesBack = true; }, filesRoot, dataDir: app.getPath('userData'), askUser: (q) => askUser(q), running: () => conns.tasks.filter((t) => t.status !== 'needs' && cutOff(t)).length,
+  improveOpts = { app, loginEnv, comesBack: () => { comesBack = true; }, filesRoot, dataDir: app.getPath('userData'), askUser: (q) => askUser(q), running: () => conns.tasks.filter((t) => t.status !== 'needs' && cutOff(t)).length,
     // What a reopen would cut off: the other tasks working, or waiting on the user.
     busyWith: (task) => othersBusy(task) };
   improve = makeImprove(improveOpts);

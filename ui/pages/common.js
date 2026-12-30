@@ -16,12 +16,26 @@ function popMenu(anchor, items, pick) {
   if (!anchor.dataset.align) anchor.dataset.align = 'end';
   return window.ui.menu(anchor, items.map((x) => (x.sep ? 'sep' : { label: x.label, detail: x.hint, danger: x.danger, disabled: x.disabled, run: () => pick(x.id) })));
 }
+// Loads again a moment after it's asked to (ms, or what later() is given), however often that is; at once when the page
+// comes on screen. Told while it's behind another, it hears of it only then (src/page-tell.js). always: it loads again
+// each time it comes on screen, told or not.
+function settle(load, ms, always) {
+  let t = 0;
+  const go = () => { t = 0; load(); };
+  api.on('seen', (on) => { if (on && (t || always)) { clearTimeout(t); go(); } });
+  return (wait) => { clearTimeout(t); t = setTimeout(go, typeof wait === 'number' ? wait : ms); };
+}
+// Every ms, what goes on by itself (a clock, "2 min ago"): only while the page is on screen, and once as it comes there.
+function every(ms, fn) {
+  setInterval(() => { if (api.seen()) fn(); }, ms);
+  api.on('seen', (on) => { if (on) fn(); });
+}
 const CHEVRON = '<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>';
 const CALLS = new Set(); // on their way to Pylon
 async function call(cmd, arg) {
   const p = api.invoke(cmd, arg);
   CALLS.add(p);
-  try { return await p; } catch (e) { toast(String(e.message || e).replace(/^Error invoking remote method 'page': (Error: )?/, '')); throw e; } finally { CALLS.delete(p); }
+  try { return await p; } catch (e) { toast(String(e.message || e)); throw e; } finally { CALLS.delete(p); }
 }
 // Boxes that save when you leave them (a name, what it's for). Closing the page with one half
 // typed counts as leaving it: Pylon waits for pylonLeave (src/tabs.js). pylonEdit: the page's own.
@@ -119,7 +133,7 @@ function sharePop(anchor, app, ref, title) {
       if (!owner) h += person(v.me + ' (you)', '', role(v.role));
       h += '</div>';
       if (v.edit || owner) h += linkRow();
-      h += `<div class="sp-foot">${v.offline ? '<span class="sp-off">Offline</span>' : ''}<span class="grow"></span><button class="link bad" data-sp="stop">${owner ? 'Stop sharing' : 'Leave'}</button></div>`;
+      h += `<div class="sp-foot">${v.offline ? '<span class="sp-off">Offline</span>' : v.full ? `<span class="sp-off">${esc(v.full)}</span>` : ''}<span class="grow"></span><button class="link bad" data-sp="stop">${owner ? 'Stop sharing' : 'Leave'}</button></div>`;
     }
     m.innerHTML = h;
   }

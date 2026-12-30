@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile, spawn } = require('child_process');
 const KEEP = require('./keep');
+const PACKAGES = require('./packages');
 
 const ROOT = (() => { try { return fs.realpathSync(path.join(__dirname, '..')); } catch (e) { return path.join(__dirname, '..'); } })();
 const DEFAULT_BRANCH = 'pylon-improve';
@@ -440,6 +441,21 @@ function makeImprove(o) {
     const old = left > 0 ? await git(['log', '--no-merges', `-${left}`, '--format=%h%x1f%ct%x1f%s', start]) : { code: 1 };
     return old.code ? out : out.concat(old.out.split('\n').filter(Boolean).map((r) => { const [id, at, name] = r.split('\x1f'); return { id, name, about: '', by: '', at: Number(at) * 1000 }; }));
   }
+  // What a commit (or a tree) asks for: its package.json and package-lock.json.
+  const asksFor = async (c) => { const [a, b] = await Promise.all(['package.json', 'package-lock.json'].map((f) => git(['show', `${c}:${f}`]))); return [a.out, b.out]; };
+  // Puts c, as it'll be, into the Pylon in use: other packages first, when it asks for those (src/packages.js), then the
+  // code by put() (a git command). Fails either: nothing changed. from: what c was made on.
+  async function putIn(c, from, put) {
+    const p = await PACKAGES.ready(ROOT, ...await asksFor(c), o.loginEnv);
+    if (!p) return put();
+    let r = null;
+    try {
+      if ((await head()) !== from) return (r = { code: 1, out: '', err: 'the Pylon in use changed while its packages were made. Try again.' });
+      p.in();
+      r = await put();
+      return p.without ? Object.assign(r, { without: p.without }) : r;
+    } finally { if (!r || r.code) await p.back(); }
+  }
   // Taken back in one commit, whatever came after it staying: what it changed, turned round and put into the Pylon in use
   // (a merge made apart, so nothing there is touched unless it fits).
   async function takeBack(id, by) {
@@ -452,7 +468,7 @@ function makeImprove(o) {
     const tree = m.out.split('\n')[0];
     if (tree === (await git(['rev-parse', `${from}^{tree}`])).out) throw new Error('It’s undone already.');
     const k = await git(['commit-tree', tree, '-p', from, '-m', `Undo: ${name}`]);
-    const g = k.code ? k : await git(['merge', '--ff-only', k.out]);
+    const g = k.code ? k : await putIn(k.out, from, () => git(['merge', '--ff-only', k.out]));
     if (g.code) throw new Error(`It couldn’t be undone: ${g.err || g.out}`);
     const p = await git(['push', 'origin', 'HEAD'], ROOT, 90000);
     relaunchSoon({ from, to: k.out, task: by.task || '', summary: `Undo: ${name}`, pushed: !p.code }, by.who);
@@ -491,6 +507,10 @@ function makeImprove(o) {
     if (bad.length) return { out: `These files don't parse, so it can't go in:\n${bad.join('\n\n')}`, code: 1 };
     const dirty = (await git(['status', '--porcelain', '--', ...files])).out;
     if (dirty) return { out: `The Pylon in use has changes not saved yet in files this changes, so they'd clash:\n${dirty}\nAsk the user to commit or drop them in ${ROOT} first.`, code: 1 };
+    // Packages that can't go in are said before the user is asked.
+    const as = async (now) => { const t = await git(['merge-tree', '--write-tree', '--no-messages', now, at]); return t.code ? '' : t.out.split('\n')[0]; }; // '': it clashes, which the merge says
+    const first = await as(from);
+    if (first) try { PACKAGES.look(ROOT, ...await asksFor(first)); } catch (e) { return { out: e.message, code: 1 }; }
     const n = o.running ? o.running() : 0;
     // What changes, as said (one sentence or a few), then the question on a line of its own.
     const what = /[.!?…”"’)]$/.test(summary) ? summary : summary.replace(/[:;,]$/, '') + '.';
@@ -501,13 +521,20 @@ function makeImprove(o) {
     const r = await o.askUser({ task: ctx.task || '', who, auto, question: `${what}\nUpdate Pylon now? It goes to GitHub too, and Pylon reopens${n ? ` (${n} working task${n === 1 ? '' : 's'} stop${n === 1 ? 's' : ''})` : ''}.`, options: [{ label: 'Update Pylon' }, { label: 'Not yet' }] });
     if (!r || r.none || !(r.picked || []).includes('Update Pylon')) { if (!held.failed && !(r && r.none)) setHold({ sha: at }); return { out: r && r.text ? `Not updated. The user wrote: ${r.text}` : r && r.none ? 'Not updated: nobody answered in time. That is not a no: go on with other work and ask again later.' : 'Not updated: the user said not yet.', code: 2 }; }
     if (!r.auto) setHold(null);
-    let m = await git(['merge', '--ff-only', at]);
-    if (m.code) m = await git(['merge', '--no-edit', at]);
-    if (m.code) { await git(['merge', '--abort']); return { out: `It doesn't merge into the Pylon in use: ${m.err || m.out}\nBring the copy up to date (pyl pylon sync), fix what clashes, and update again.`, code: 1 }; }
+    const merge = async () => {
+      let m = await git(['merge', '--ff-only', at]);
+      if (m.code) m = await git(['merge', '--no-edit', at]);
+      if (m.code) await git(['merge', '--abort']);
+      return m;
+    };
+    const now = await head(), tree = await as(now);
+    let m;
+    try { m = tree ? await putIn(tree, now, merge) : await merge(); } catch (e) { return { out: `Not updated. ${e.message}`, code: 1 }; }
+    if (m.code) { return { out: `It doesn't merge into the Pylon in use: ${m.err || m.out}\nBring the copy up to date (pyl pylon sync), fix what clashes, and update again.`, code: 1 }; }
     const to = await head();
     const p = await git(['push', 'origin', 'HEAD'], ROOT, 90000);
     relaunchSoon({ from, to, task: ctx.task || '', summary, pushed: !p.code }, who);
-    return { out: `${r.auto ? 'Nobody answered in 30 seconds, so it went in by itself. ' : ''}Updated (${to.slice(0, 7)}, ${files.length} file${files.length === 1 ? '' : 's'})${p.code ? `, but pushing to GitHub failed: ${(p.err || p.out).split('\n').slice(-2).join(' ')}` : ' and pushed to GitHub'}. Pylon reopens in a moment; this conversation goes on after it, with a note to check it.`, code: 0 };
+    return { out: `${r.auto ? 'Nobody answered in 30 seconds, so it went in by itself. ' : ''}Updated (${to.slice(0, 7)}, ${files.length} file${files.length === 1 ? '' : 's'})${p.code ? `, but pushing to GitHub failed: ${(p.err || p.out).split('\n').slice(-2).join(' ')}` : ' and pushed to GitHub'}.${m.without ? ` npm left out what's optional and meant for this computer: ${m.without}.` : ''} Pylon reopens in a moment; this conversation goes on after it, with a note to check it.`, code: 0 };
   }
   async function undo(commit, ctx, who) {
     if (!available()) throw new Error(why());

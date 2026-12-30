@@ -1,12 +1,14 @@
 'use strict';
 const { BaseWindow, WebContentsView, Menu, clipboard, dialog } = require('electron');
 const SHUT = require('./shut');
+const TELL = require('./page-tell');
 const path = require('path');
 const USE = require('./usage');
 
 const PARTITION = 'persist:browser';
 // Pylon's own pages are served on browser:// (see main.js); home is where an empty window starts.
 const NEWTAB = 'about:blank'; // a tab an agent opens without an address
+const OUT = require('./app-out');
 const PAGE_PRELOAD = path.join(__dirname, 'page-preload.js');
 const POPUP_PRELOAD = path.join(__dirname, 'popup-preload.js');
 const MAX_LOGS = 500, MAX_REQS = 600;
@@ -101,6 +103,8 @@ class Tab {
     this.view.setBackgroundColor(mgr.background());
     // Pages sit in a card with rounded corners (see the window's layer).
     if (mgr.radius && typeof this.view.setBorderRadius === 'function') this.view.setBorderRadius(mgr.radius);
+    const show = this.view.setVisible.bind(this.view);
+    this.view.setVisible = (on) => { show(on); TELL.look(this); };
     this.wc = this.view.webContents;
     this.wcId = this.wc.id; // (known once it's closed, too)
     // A link to a new tab: Chromium itself starts its first load, and hands it the keyboard whatever KEYS_STAY says. That
@@ -406,12 +410,14 @@ class Tab {
     wc.on('page-title-updated', (e, t) => { this.title = t; this.titled = true; changed(); });
     wc.on('page-favicon-updated', (e, f) => {
       this.favicon = (f && f[0]) || '';
+      if (OUT.closed(wc) && /^https?:/i.test(this.favicon)) this.favicon = ''; // (the window would fetch it: app-out.js)
       this.mgr.onFavicon(wc.getURL(), this.favicon);
       changed();
     });
     wc.on('did-start-loading', changed);
+    wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) TELL.loading(this); });
     // A page with no title of its own doesn't keep the one before's.
-    wc.on('dom-ready', () => { this.domReady = Date.now(); if (!this.titled && !this.error && this.title) { this.title = ''; changed(); } });
+    wc.on('dom-ready', () => { this.domReady = Date.now(); TELL.look(this); if (!this.titled && !this.error && this.title) { this.title = ''; changed(); } });
     wc.removeAllListeners('-run-dialog');
     wc.on('-run-dialog', (info, callback) => this.onDialog(info, callback));
     wc.removeAllListeners('-cancel-dialogs'); // the page that asked has gone
@@ -460,11 +466,11 @@ class Tab {
     });
     // A page's new window opens as a tab, still linked to its opener (window.opener): a sign-in
     // popup ("Continue with Google") hands its result back that way, then closes itself.
-    wc.setWindowOpenHandler(({ disposition }) => ({
+    wc.setWindowOpenHandler(({ disposition, url }) => (!OUT.may(wc, url) ? { action: 'deny' } : {
       action: 'allow',
       outlivesOpener: true,
       overrideBrowserWindowOptions: { webPreferences: { ...KEYS_STAY, preload: POPUP_PRELOAD } },
-      createWindow: (options) => this.mgr.open(null, { adopt: options, activate: disposition !== 'background-tab', after: this, opener: this }).wc,
+      createWindow: (options) => { const t = this.mgr.open(null, { adopt: options, activate: disposition !== 'background-tab', after: this, opener: this }); OUT.opened(wc, t.wc); return t.wc; },
     }));
     // The page closed itself (window.close), or its opener did.
     wc.once('destroyed', () => { if (!this.mgr.win.isDestroyed() && this.mgr.get(this.id) === this) this.mgr.along(this, () => this.mgr.close(this.id, this.opener && this.mgr.get(this.opener.id) ? this.opener.id : undefined)); });

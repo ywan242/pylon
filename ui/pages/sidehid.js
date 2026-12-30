@@ -24,4 +24,5 @@
   const check = () => api.invoke('prefs').then((p) => { set(!!(p && p.panelHidden && p.bare !== false)); if (b) b.classList.toggle('needs', !!(p && p.needs)); });
   check();
   api.on('pyl', check);
+  api.on('side', check);
 })();
