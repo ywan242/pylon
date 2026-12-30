@@ -11502,11 +11502,11 @@ async function pageCommand(t, cmd, arg) {
     }
     // as: mp4, or srt (what's said, as captions). Where to: the user says.
     case 'video-export': {
-      const ws = pageWs(t) || wsNow(), S = bundle(ws).videos, item = String(a.item), srt = a.as === 'srt', x = srt ? await S.get(item) : null, text = x && x.P ? S.srt(x.P, x.said) : '';
+      const ws = pageWs(t) || wsNow(), S = bundle(ws).videos, item = String(a.item), srt = a.as === 'srt', v = Number(a.v) || 0, x = srt ? await (v ? S.old(item, v) : S.get(item)) : null, text = x && x.P ? S.srt(x.P, x.said) : '';
       if (srt && !text) return { error: 'Nothing is said in it.' };
       const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), `${safeName(S.meta(item).title, 'Video')}.${srt ? 'srt' : 'mp4'}`) });
       if (r.canceled || !r.filePath) return null;
-      try { if (srt) fs.writeFileSync(r.filePath, text); else await videoMain().make(ws, item, r.filePath); } catch (e) { return { error: e.message, stopped: e.message === 'stopped' }; }
+      try { if (srt) fs.writeFileSync(r.filePath, text); else await videoMain().make(ws, item, r.filePath, { shown: true, v }); } catch (e) { return { error: e.message, stopped: e.message === 'stopped' }; }
       videoSaved = r.filePath;
       return { saved: r.filePath };
     }

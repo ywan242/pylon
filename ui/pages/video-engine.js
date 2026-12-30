@@ -10,6 +10,17 @@ const PIECE = 10; // seconds of sound decoded at a time
 const RATE = 48000;
 
 /* ---------- Its files ---------- */
+// Its sound as left and right. Surround (left, right, center, bass, then the sides) mixed into the two: the center has the talking.
+function twoOf(b) {
+  const n = b.numberOfChannels, d = (c) => b.getChannelData(c);
+  if (n <= 2) return n === 1 ? [d(0)] : [d(0), d(1)];
+  const four = n === 4, k = four ? 0.5 : Math.SQRT1_2, L = d(0).slice(), R = d(1).slice();
+  const add = (o, x, by) => { for (let i = 0; i < o.length; i++) o[i] += x[i] * by; };
+  if (four) for (const o of [L, R]) for (let i = 0; i < o.length; i++) o[i] *= 0.5;
+  else for (const o of [L, R]) add(o, d(2), k);
+  for (let c = four ? 2 : n > 5 ? 4 : 3, side = 0; c < n; c++, side++) add(side % 2 ? R : L, d(c), k);
+  return [L, R];
+}
 export class Files {
   constructor(url) { this.url = url; this.open = new Map(); this.stills = new Map(); this.pieces = new Map(); }
   input(file) {
@@ -41,9 +52,9 @@ export class Files {
     const t = await this.input(file).getPrimaryAudioTrack(), rate = t.sampleRate, ch = Math.min(2, t.numberOfChannels), from = n * PIECE;
     const out = new AudioBuffer({ length: Math.ceil((PIECE + 0.1) * rate), numberOfChannels: ch, sampleRate: rate }); // (a little over: the next piece begins on time)
     for await (const { buffer, timestamp } of new MB.AudioBufferSink(t).buffers(from, from + PIECE + 0.1)) {
-      const at = Math.round((timestamp - from) * rate);
+      const at = Math.round((timestamp - from) * rate), two = twoOf(buffer);
       for (let c = 0; c < ch; c++) {
-        let d = buffer.getChannelData(c);
+        let d = two[c];
         if (at < 0) d = d.subarray(-at);
         const room = out.length - Math.max(0, at);
         if (room > 0 && d.length) out.copyToChannel(d.subarray(0, room), c, Math.max(0, at));
@@ -103,7 +114,7 @@ export function draw(g, P, t, frames, rest) {
 
 /* ---------- A clip's frames, one after another ---------- */
 class Reader {
-  constructor(files, k) { this.files = files; this.k = k; this.cur = null; this.next = null; this.busy = null; this.over = false; this.shut = false; }
+  constructor(files, k) { this.files = files; this.k = k; this.cur = null; this.next = null; this.busy = null; this.over = false; this.shut = false; this.bad = null; }
   start(t) {
     const k = this.k;
     this.busy = (async () => {
@@ -126,13 +137,14 @@ class Reader {
       if (this.shut) { r.value.close(); return; }
       this.next = r.value;
       if (r.value.timestamp <= this.want + 1e-4) this.to(this.want);
-    }, (e) => { this.busy = null; this.over = true; console.error('A frame:', e.message); });
+    }, (e) => { this.busy = null; this.over = true; this.bad = e; console.error('A frame:', e.message); });
   }
   show(t) { this.want = fileTime(this.k, t); this.to(this.want); return this.cur; }
-  // The frame for t, however long it takes (for the export).
+  // The frame for t, however long it takes (for the export, which stops at one that can't be read).
   async exact(t) {
     this.want = fileTime(this.k, t);
     while (!this.over && !(this.next && this.next.timestamp > this.want + 1e-4)) { this.to(this.want); if (this.busy) await this.busy; }
+    if (this.bad) throw new Error(`${this.k.file} can’t be read around ${VideoPlan.clock(this.want)} (${this.bad.message}). Cut that part out, or use another copy of it.`);
     return this.cur;
   }
   close() {
@@ -171,9 +183,9 @@ function levels(P, T, k, said) {
   return [...at].filter((t) => t >= k.at && t <= k.end).sort((a, b) => a - b).map((t) => [t, v(t)]);
 }
 const levelAt = (pts, t) => { for (let i = 1; i < pts.length; i++) if (t <= pts[i][0]) { const [a, x] = pts[i - 1], [b, y] = pts[i]; return b > a ? x + (y - x) * clamp((t - a) / (b - a), 0, 1) : y; } return pts[pts.length - 1][1]; };
-// Puts what's heard from t0 to t1 on an audio clock where the video's 0 is at `zero`. → the nodes.
-async function schedule(ac, to, P, files, said, t0, t1, zero, live) {
-  const nodes = [];
+// Puts what's heard from t0 to t1 on an audio clock where the video's 0 is at `zero`. nodes: the set of those still to be
+// heard, each in it as soon as it's on, so that a pause stops them all.
+async function schedule(ac, to, P, files, said, t0, t1, zero, live, nodes) {
   await Promise.all(heardIn(P).filter(({ k }) => k.end > t0 && k.at < t1).map(async ({ T, k }) => {
     const pts = levels(P, T, k, said);
     for (let n = Math.floor(fileTime(k, Math.max(t0, k.at)) / PIECE); n * PIECE < Math.min(k.to, fileTime(k, t1)); n++) {
@@ -190,10 +202,9 @@ async function schedule(ac, to, P, files, said, t0, t1, zero, live) {
       g.gain.linearRampToValueAtTime(levelAt(pts, b), zero + b);
       src.connect(g).connect(to);
       src.start(Math.max(0, zero + a), fileTime(k, a) - n * PIECE, b - a);
-      nodes.push(src);
+      if (nodes) { nodes.add(src); src.onended = () => nodes.delete(src); }
     }
   }));
-  return nodes;
 }
 
 /* ---------- Playing ---------- */
@@ -230,7 +241,7 @@ export class Player {
     this.waits = (async () => {
       while (this.again && !this.playing) {
         this.again = false;
-        const t = this.t, P = this.P, frames = await framesAt(P, this.files, t);
+        const P = this.P, t = Math.min(this.t, Math.max(0, P.length - 1 / P.fps)), frames = await framesAt(P, this.files, t); // (at its end: the last picture)
         if (P === this.P && !this.playing) this.paint(frames, t);
         for (const s of frames.values()) s.close();
       }
@@ -257,7 +268,7 @@ export class Player {
     await Promise.all(picsAt(this.P, this.t).map(({ k }) => this.reader(k, this.t).busy).concat(heardIn(this.P).filter(({ k }) => k.end > this.t && k.at < this.t + 1).map(({ k }) => this.files.sound(k.file, Math.floor(fileTime(k, Math.max(k.at, this.t)) / PIECE))))).catch((e) => console.error('Starting it:', e.message));
     if (!now()) return;
     this.zero = this.ac.currentTime + 0.03 - this.t;
-    this.sent = this.t; this.nodes = [];
+    this.sent = this.t; this.nodes = new Set();
     this.sending = false;
     this.stats = { frames: 0, late: 0, at: performance.now() };
     const step = () => {
@@ -268,7 +279,7 @@ export class Player {
       if (!this.sending && this.sent < this.P.length && this.sent - t < 4) {
         const a = this.sent, b = Math.min(this.P.length, a + 4);
         this.sending = true; this.sent = b;
-        schedule(this.ac, this.out, this.P, this.files, this.said, a, b, this.zero, now).then((l) => { if (now()) this.nodes = this.nodes.concat(l).slice(-80); }).catch((e) => console.error('Its sound:', e.message)).finally(() => { if (now()) this.sending = false; });
+        schedule(this.ac, this.out, this.P, this.files, this.said, a, b, this.zero, now, this.nodes).catch((e) => console.error('Its sound:', e.message)).finally(() => { if (now()) this.sending = false; });
       }
       this.show();
       this.on(this.t, true);
@@ -292,7 +303,7 @@ export class Player {
     this.playing = false; this.turn++;
     cancelAnimationFrame(this.raf);
     for (const n of this.nodes || []) { try { n.stop(); } catch (e) { /* over */ } }
-    this.nodes = [];
+    this.nodes = null;
     for (const r of this.readers.values()) r.close();
     this.readers.clear();
     this.on(this.t, false);
@@ -402,7 +413,7 @@ export class Strip {
       add(buf.getChannelData(0).subarray(from, from + Math.max(1, Math.floor((b - a) * buf.sampleRate))));
     } else {
       const m = (a + b) / 2;
-      for await (const { buffer } of new MB.AudioBufferSink(await this.files.input(file).getPrimaryAudioTrack()).buffers(m - 0.12, m + 0.12)) add(buffer.getChannelData(0));
+      for await (const { buffer } of new MB.AudioBufferSink(await this.files.input(file).getPrimaryAudioTrack()).buffers(m - 0.12, m + 0.12)) add(twoOf(buffer)[0]);
     }
     const v = n ? Math.sqrt(sum / n) : 0;
     this.heard.set(key, v);

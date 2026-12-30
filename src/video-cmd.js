@@ -127,7 +127,7 @@ async function run(D, h, argv, who, ctx) {
       if (!files.length) return { out: 'None of its files has sound.', code: 64 };
       const out = [], { lines: asLines } = require('../ui/pages/video-plan');
       for (const f of files) {
-        if (!had[f] || rest.includes('--again') || lang) await D.hear(it, f, { language: lang });
+        if (!had[f] || store.oldWords(it, f) || rest.includes('--again') || lang) await D.hear(it, f, { language: lang });
         const w = store.saidOf(it, [f])[f] || [];
         out.push(`${f}, in ${path.relative(store.full(it), store.wordsFile(it, f))}:\n${asLines(w.map(([at, end, x]) => ({ at, end, w: x }))).map((l) => `  ${clock(l.at)}–${clock(l.end)}  ${l.text}`).join('\n') || '  (nothing is said)'}`);
       }

@@ -18,7 +18,7 @@ const ICON = {
 };
 const KEYW = 92, KEYS = 112; // where the strip's time begins, and what its sides take together
 const S = { v: null, P: null, sig: '', vers: false, shown: 0, exp: null, rows: [], on: -1, turn: 0, gone: false };
-let player = null, strip = null, base = '';
+let player = null, strip = null, base = '', stamps = {};
 
 /* ---------- What it is now ---------- */
 async function load(v) {
@@ -26,12 +26,24 @@ async function load(v) {
   if (my !== S.turn) return;
   if (!x) { S.gone = true; if (player) player.pause(); document.body.innerHTML = emptyState(ICON.video, 'This video isn’t here any more', ''); return; }
   S.v = x; S.shown = x.shown; S.exp = x.exporting;
-  if (x.media !== base) { base = x.media; if (player) player.close(); if (strip) strip.close(); const url = (f) => base + encodeURIComponent(f); player = new Player($('pic'), url, at); strip = new Strip(url); }
+  // One of its files replaced under the same name: read anew, from the same moment.
+  const other = Object.keys(x.stamps).some((f) => stamps[f] && stamps[f] !== x.stamps[f]);
+  stamps = x.stamps;
+  let on = false;
+  if (x.media !== base || other) {
+    const t = player ? player.t : 0, quiet = !!player && player.quiet;
+    on = !!player && player.playing;
+    base = x.media; S.sig = '';
+    if (player) player.close();
+    if (strip) strip.close();
+    const url = (f) => `${base}${encodeURIComponent(f)}&s=${stamps[f] || ''}`;
+    player = new Player($('pic'), url, at); player.t = t; player.quiet = quiet; strip = new Strip(url);
+  }
   bar(); note();
   const sig = JSON.stringify([x.P, x.said]);
   if (sig !== S.sig) {
     S.sig = sig; S.P = x.P && x.P.length ? x.P : null;
-    if (S.P) { player.P = S.P; size(); drawStrip(); player.set(S.P, x.said).then(edge); } else { player.pause(); $('strip').innerHTML = ''; }
+    if (S.P) { player.P = S.P; size(); drawStrip(); player.set(S.P, x.said).then(() => { edge(); if (on) player.play(); }); } else { player.pause(); $('strip').innerHTML = $('strip')._h = ''; }
     $('pict').hidden = $('keys').hidden = !S.P;
     empty();
     side();
@@ -80,7 +92,7 @@ async function act(id) {
   else if (id === 'stop') call('video-export-stop', { item: ITEM });
   else if (id === 'reveal') call('video-reveal', { item: ITEM });
   else if (id === 'mp4' || id === 'srt') {
-    const r = await call('video-export', { item: ITEM, as: id });
+    const r = await call('video-export', { item: ITEM, as: id, v: S.shown }); // (what's on the page, also an earlier version)
     if (r && r.saved) toast('Exported', { action: 'Show in Finder', run: () => call('video-reveal', { saved: true }), ms: 8000 });
     else if (r && r.error && !r.stopped) toast(r.error);
   }

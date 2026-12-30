@@ -21,7 +21,7 @@ const lib = () => MB || (MB = require('../lib/mediabunny/mediabunny.node.cjs'));
 
 // What a file is: its length, size, and whether it has a picture and sound this Pylon can play.
 // The picture codecs Chromium plays here; anything else has to be made into one first.
-const PLAYS = new Set(['avc', 'hevc', 'vp8', 'vp9', 'av1']);
+const PLAYS = new Set(['avc', 'hevc', 'vp8', 'vp9', 'av1']), HEARS = /^(aac|mp3|opus|vorbis|flac|ulaw|alaw|pcm-.+)$/;
 async function probe(file) {
   if (PLAN.IMAGE.test(file)) return { length: 0, picture: true, sound: false };
   const M = lib();
@@ -30,6 +30,7 @@ async function probe(file) {
     const v = await input.getPrimaryVideoTrack(), a = await input.getPrimaryAudioTrack();
     if (!v && !a) return { error: 'has no picture and no sound.' };
     if (v && !PLAYS.has(v.codec)) return { error: `is in a format Pylon can’t play (${v.codec || 'ProRes, or another one'}). pyl video convert makes a copy it can.` };
+    if (a && !HEARS.test(a.codec || '')) return { error: `has sound Pylon can’t play (${a.codec || 'its format isn’t known'}). pyl video convert makes a copy it can.` };
     const x = { length: Math.round((await input.computeDuration()) * 1000) / 1000, picture: !!v, sound: !!a };
     if (v) { x.w = v.displayWidth; x.h = v.displayHeight; x.codec = v.codec; }
     return x;
@@ -64,18 +65,28 @@ class Videos extends EventEmitter {
   }
   // Every file in media/, as the plan wants them: what each is.
   async mediaOf(item) {
-    const dir = path.join(this.full(item), 'media'), out = {}, names = [];
-    const walk = (rel) => { let l = []; try { l = fs.readdirSync(path.join(dir, rel), { withFileTypes: true }); } catch (e) { return; } for (const e of l) { if (e.name.startsWith('.')) continue; const r = rel ? `${rel}/${e.name}` : e.name; if (e.isDirectory()) walk(r); else if (MEDIA.test(e.name)) names.push('media/' + r); } };
-    walk('');
-    await Promise.all(names.map(async (n) => {
+    const out = {};
+    await Promise.all(this.mediaNames(item).map(async (n) => {
       const p = this.media(item, n);
       if (!p) return;
-      const st = fs.statSync(p), k = `${p}|${st.size}|${st.mtimeMs}`;
+      const k = `${p}|${this.stampOf(p)}`;
       if (!this.probed.has(k)) this.probed.set(k, probe(p));
       out[n] = await this.probed.get(k);
     }));
     return out;
   }
+  // The names in media/, also in folders in it.
+  mediaNames(item) {
+    const dir = path.join(this.full(item), 'media'), names = [];
+    const walk = (rel) => { let l = []; try { l = fs.readdirSync(path.join(dir, rel), { withFileTypes: true }); } catch (e) { return; } for (const e of l) { if (e.name.startsWith('.')) continue; const r = rel ? `${rel}/${e.name}` : e.name; if (e.isDirectory()) walk(r); else if (MEDIA.test(e.name)) names.push('media/' + r); } };
+    walk('');
+    return names;
+  }
+  // Another one when a file is replaced under the same name.
+  stampOf(p) { try { const st = fs.statSync(p); return `${st.size}-${Math.round(st.mtimeMs)}`; } catch (e) { return ''; } }
+  stamps(item, names) { return Object.fromEntries((names || this.mediaNames(item)).map((n) => [n, this.stampOf(this.media(item, n))])); }
+  // Whether its words were written down from another recording of that name.
+  oldWords(item, name) { try { const d = JSON.parse(fs.readFileSync(this.wordsFile(item, name), 'utf8')); return !!d.of && d.of !== this.stampOf(this.media(item, name)); } catch (e) { return false; } }
   wordsFile(item, name) { return path.join(this.full(item), 'words', String(name).replace(/^media\//, '').replace(/\//g, '--') + '.json'); }
   // What's said in its files, for those written down: file → [[from, to, word], …].
   saidOf(item, names) {
@@ -124,6 +135,7 @@ class Videos extends EventEmitter {
   async check(item, by, ctx, dry, what) {
     const x = await this.read(item);
     if (x.P.errors.length) return { errors: x.P.errors, notes: x.P.notes };
+    for (const f of Object.keys(x.said)) if (x.text.includes(JSON.stringify(f)) && this.oldWords(item, f)) x.P.notes.push(`${f} was replaced after its words were written down, so its captions are the old ones: pyl video words writes them again.`);
     const log = this.log(item), last = log[log.length - 1], hist = path.join(this.full(item), 'history');
     let same = false;
     try { same = !!last && fs.readFileSync(path.join(hist, `v${last.v}.json`), 'utf8') === x.text; } catch (e) { /* gone */ }
@@ -190,7 +202,7 @@ class Videos extends EventEmitter {
   saveWords(item, name, d) {
     const f = this.wordsFile(item, name);
     fs.mkdirSync(path.dirname(f), { recursive: true });
-    KEEP.write(f, JSON.stringify({ file: name, language: d.language || '', words: d.words }).replace(/\],\[/g, '],\n['));
+    KEEP.write(f, JSON.stringify({ file: name, of: d.of || '', language: d.language || '', words: d.words }).replace(/\],\[/g, '],\n['));
     this.emit('change', { item, what: 'words' });
   }
   // To Videos/.trash.

@@ -51,6 +51,7 @@ function setUp(o) {
 
   // One job in a hidden window of its own. to: the file it makes, there only once it's whole.
   async function work(x, to, progress, signal) {
+    if (signal && signal.stopped) throw new Error('stopped');
     const job = crypto.randomBytes(12).toString('hex'), tmp = `${to}.${job.slice(0, 6)}.part`;
     fs.mkdirSync(path.dirname(to), { recursive: true });
     const j = { fd: fs.openSync(tmp, 'w'), progress, writes: new Set() };
@@ -113,6 +114,7 @@ function setUp(o) {
   }
 
   const making = new Map(); // ws|item → { p, signal, file }
+  // a: { height, fps, codec; shown: as the page shows it (while the file isn't right: as it last was), v: an earlier version }
   async function make(ws, item, out, a) {
     a = a || {};
     const S = o.bundle(ws).videos, key = `${ws}|${item}`;
@@ -122,13 +124,13 @@ function setUp(o) {
     const tell = () => o.send({ item, ws, what: 'export', p: m.p });
     tell();
     try {
-      const x = await right(S, item);
-      if (!x.P.length) throw Object.assign(new Error('Nothing is in it yet.'), { code: 64 });
+      const x = a.v ? await S.old(item, a.v) : a.shown ? await S.get(item) : await right(S, item);
+      if (!x.P || !x.P.length) throw Object.assign(new Error('Nothing is in it yet.'), { code: 64 });
       const r = await work({ do: 'make', P: x.P, said: x.said, media: mediaAt(ws, item), o: { height: a.height, fps: a.fps, codec: a.codec } }, out, (p) => { m.p = p; tell(); }, m.signal);
       return Object.assign(r, { file: out, length: x.P.length, bytes: fs.statSync(out).size });
     } finally { making.delete(key); o.send({ item, ws, what: 'export', p: null }); }
   }
-  const stop = (ws, item) => { const m = making.get(`${ws}|${item}`); if (m && m.signal.stop) m.signal.stop(); return !!m; };
+  const stop = (ws, item) => { const m = making.get(`${ws}|${item}`); if (m) { m.signal.stopped = true; if (m.signal.stop) m.signal.stop(); } return !!m; };
 
   // What's said in one of its files, written to words/. Asked for again while it's at it: the same run.
   const hearing = new Map();
@@ -139,7 +141,7 @@ function setUp(o) {
     const run = (async () => {
       const env = await o.env();
       fs.mkdirSync(MODELS, { recursive: true });
-      const part = S.wordsFile(item, name) + '.part'; // what's done so far: stopped halfway (Pylon reopens), it goes on from there
+      const part = `${S.wordsFile(item, name)}${a && a.language ? '.' + a.language : ''}.part`, of = S.stampOf(p); // what's done so far: stopped halfway (Pylon reopens), it goes on from there
       fs.mkdirSync(path.dirname(part), { recursive: true });
       const text = await new Promise((res, rej) => {
         const c = spawn('uv', ['run', '--no-project', '--quiet', '--python', '3.12', ...HEAR.flatMap((x) => ['--with', x]), path.join(__dirname, 'hear.py'), p, MODELS, part, (a && a.language) || ''], { env, cwd: MODELS, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -155,7 +157,7 @@ function setUp(o) {
         c.on('close', (code) => (last ? res(last) : rej(new Error(`Writing down what’s said in ${name} didn’t work (${code}): ${err.trim().split('\n').slice(-3).join(' ')}`))));
       });
       const d = JSON.parse(text);
-      S.saveWords(item, name, d);
+      S.saveWords(item, name, Object.assign(d, { of }));
       fs.rmSync(part, { force: true });
       return d;
     })().finally(() => { hearing.delete(key); o.send({ item, ws, what: 'hearing', file: name, p: null }); });
@@ -192,7 +194,7 @@ function setUp(o) {
     const x = v ? await S.old(item, v) : await S.get(item), s = S.summary(item);
     // Cut from one long recording: how long that is.
     const pics = x.P ? [...new Set(x.P.tracks.filter((t) => t.kind === 'picture').slice(0, 1).flatMap((t) => t.clips.filter((k) => !k.still).map((k) => k.file)))] : [], whole = pics.length === 1 ? (x.media[pics[0]] || {}).length || 0 : 0;
-    return Object.assign(s, { ws, P: x.P, wrong: x.wrong, said: x.said, of: x.P && whole > x.P.length * 1.2 ? whole : 0, shown: v || 0, media: mediaAt(ws, item), dir: S.full(item), versions: S.log(item).slice().reverse().slice(0, 50), exporting: (making.get(`${ws}|${item}`) || { p: null }).p });
+    return Object.assign(s, { ws, P: x.P, wrong: x.wrong, said: x.said, of: x.P && whole > x.P.length * 1.2 ? whole : 0, shown: v || 0, media: mediaAt(ws, item), stamps: S.stamps(item, Object.keys(x.media)), dir: S.full(item), versions: S.log(item).slice().reverse().slice(0, 50), exporting: (making.get(`${ws}|${item}`) || { p: null }).p });
   }
   // A small picture of it for its card in the list, made again when it changes.
   const covers = new Map();
@@ -200,7 +202,8 @@ function setUp(o) {
     const S = o.bundle(ws).videos, dir = S.full(item), f = path.join(dir, 'history', 'cover.jpg');
     let now = '', was = '';
     try { now = KEEP.readText(path.join(dir, 'history', 'now.json')); } catch (e) { return Promise.resolve(''); }
-    const sum = crypto.createHash('sha1').update(now).digest('hex').slice(0, 16);
+    const used = Object.entries(S.stamps(item)).filter(([f]) => now.includes(JSON.stringify(f)));
+    const sum = crypto.createHash('sha1').update(now + JSON.stringify(used)).digest('hex').slice(0, 16);
     try { was = fs.readFileSync(f + '.of', 'utf8'); } catch (e) { /* none yet */ }
     const give = () => 'data:image/jpeg;base64,' + fs.readFileSync(f).toString('base64');
     if (was === sum && fs.existsSync(f)) return Promise.resolve(give());
