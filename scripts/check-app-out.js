@@ -18,6 +18,7 @@ for (const u of ['app://quiet/a?b=1', 'blob:app://quiet/1-2', 'about:blank', 'br
 assert.deepStrictEqual(held.slice(0, 2), ['quiet x.example', 'quiet mailto:']); // where to, never what
 assert(goes(page('app://online/', 'app://online'), W), 'an app with net');
 assert(goes(page('https://site.example/', 'https://site.example'), W), 'a website');
+assert(OUT.closed(q) && !OUT.closed(page('app://online/', 'app://online')) && !OUT.closed(page('https://site.example/', 'https://site.example')));
 // Asked by a frame with nothing to tell it by, one that's gone, and a window it opened.
 assert(!goes(q, W, { origin: 'null', url: 'about:srcdoc', get top() { throw new Error('gone'); } }));
 assert(!goes(q, W, null));

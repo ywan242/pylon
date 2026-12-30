@@ -407,7 +407,7 @@ class Tab {
     wc.on('page-title-updated', (e, t) => { this.title = t; this.titled = true; changed(); });
     wc.on('page-favicon-updated', (e, f) => {
       this.favicon = (f && f[0]) || '';
-      if (OUT.shows(wc) && /^https?:/i.test(this.favicon)) this.favicon = ''; // (the window would fetch it: app-out.js)
+      if (OUT.closed(wc) && /^https?:/i.test(this.favicon)) this.favicon = ''; // (the window would fetch it: app-out.js)
       this.mgr.onFavicon(wc.getURL(), this.favicon);
       changed();
     });

@@ -30,6 +30,8 @@ function shows(wc) {
   try { o = wc.mainFrame.origin; } catch (e) { /* closing */ }
   return appOf(wc.getURL()) || appOf(o) || born.get(wc) || '';
 }
+// It shows an app's page without "net".
+const closed = (wc) => { const cmd = shows(wc); return !!cmd && !hasNet(wc.session, cmd); };
 // Who asked for it. A frame may have no address and no origin (sandboxed), or be gone already: then the page it's in counts.
 function asker(wc, frame) {
   for (const f of [() => frame.origin, () => frame.url, () => frame.top.origin]) { try { const c = appOf(f()); if (c) return c; } catch (e) { /* gone */ } }
@@ -85,4 +87,4 @@ function watch(app, told, net) {
   });
 }
 
-module.exports = { watch, served, may, opened, unseen: (wc) => shut.add(wc), shows };
+module.exports = { watch, served, may, opened, unseen: (wc) => shut.add(wc), closed };
