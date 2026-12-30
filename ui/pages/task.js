@@ -564,7 +564,7 @@ function stepHtml(s, i, t, n) {
   if (s.kind === 'signup') return didRow({ sign: 'ok', html: `<span>Signed up to ${esc(s.name)}${s.as ? ` as ${esc(s.as)}` : ''}</span>` });
   if (s.kind === 'hooknote') return `<div class="hooknote">${esc(s.text)}</div>`;
   if (s.kind === 'you' && s.from) return msgHtml(s, s.from, 'm' + i);
-  if (s.kind === 'you') return byHtml(s.who, youFiles(s.files) + (s.text || s.on || s.re ? `<div class="you">${youOn(s.on || s.re)}${esc(s.text)}</div>` : ''));
+  if (s.kind === 'you') return byHtml(s.who, youFiles(s.files) + (s.text || s.on || s.re ? `<div class="you">${youOn(s.on || s.re)}${esc(s.safe || s.text)}</div>` : ''));
   if (s.kind === 'text' && sayOn(i)) return '<div class="say" data-saying></div>'; // being written: saying.js
   if (s.kind === 'text') return `<div class="say">${sayHtml(s.text, t, s.at)}</div>${needsUnder((t.needsIn || {})[i])}`;
   if (s.kind === 'sent') { const j = t.assist && t.assist.jobs[i]; return j ? jobHtml(s, 'm' + i, j) : sentHtml(s, 'm' + i); }
@@ -1202,7 +1202,7 @@ function drawTask() {
   else if (t.status === 'running' && !T.liveAt) { h += doingRow(t); T.liveAt = 'end'; }
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
   // Sent while it worked: waiting for the turn to end (or Send now).
-  for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : m.out ? outHtml(m, t.there) : m.comments ? byHtml(m.who, partsHtml(m.comments, m.id)) : `<div class="queued">${byHtml(m.who, youFiles(m.files) + (m.text || m.re ? `<div class="you">${youOn(m.re)}${esc(m.text)}</div>` : ''))}<div class="qfoot">${queuedFoot(m, t)}</div></div>`;
+  for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : m.out ? outHtml(m, t.there) : m.comments ? byHtml(m.who, partsHtml(m.comments, m.id)) : `<div class="queued">${byHtml(m.who, youFiles(m.files) + (m.text || m.re ? `<div class="you">${youOn(m.re)}${esc(m.safe || m.text)}</div>` : ''))}<div class="qfoot">${queuedFoot(m, t)}</div></div>`;
   // What it shows: each turn's are under that turn's answer (its 'files' step). A task that
   // hasn't had a turn since turns kept them (no turnAt): all its files under the last answer.
   if (t.files && t.files.length && !working && !t.turnAt && t.kind !== 'agent') h += outFiles(t.files, kbOf);

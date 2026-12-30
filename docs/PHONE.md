@@ -20,6 +20,7 @@ conversations and cards, and sends what the person writes and answers. Drawn in 
 nothing else. It has no screen here as another Mac has (docs/DEVICES.md), so there is no page or path
 it can reach, and no command but those an agent suggested (below). A conversation must be one the side panel lists; a picture is asked for by its place in one.
 Keys, passwords and payment cards are only said: the Mac asks for them, and the phone can say Not now.
+A password, key or code typed on a question isn't shown once it's answered: `safe` on the message says what is, "Answered" (`src/typed-secret.js`, the Mac's too).
 “Always allow” is only on the Mac.
 
 ## What it's sent

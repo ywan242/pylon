@@ -28,6 +28,7 @@ const STEP = ['kind', 'text', 'cmd', 'desc', 'out', 'state', 'sub', 'id', 'title
 function stepOf(s, bare) {
   const o = {};
   for (const k of STEP) if (s[k] !== undefined && !(bare && k === 'out')) o[k] = typeof s[k] === 'string' ? cut(s[k], k === 'text' ? 200000 : OUT) : s[k];
+  if (s.safe) o.text = s.safe; // (a password in it stays here)
   if (s.files) o.files = s.files.map(base);
   if (s.who) o.who = whoOf(s.who);
   if (s.from) o.from = fromOf(s.from);
@@ -44,7 +45,7 @@ function headOf(a, t, id, o) {
   const turn = t.turnOf || null;
   return { agent: a.id, name: a.name, about: a.about || '', starts: a.starts || [], under: a.under || '', status: (t.steps || []).length || t.prompt ? t.status : 'new', waits: o.waits || '', mine: !!turn && turn.id === id, nostop: !turn || turn.id !== id || (t.alsoOf || []).some((x) => x !== id), turn: turn && whoOf(turn),
     prompt: t.prompt, ...(t.from ? { from: fromOf(t.from) } : {}), attached: (t.attached || []).map(base), created: t.created, updated: t.updated, turnAt: t.turnAt || 0, ms: t.ms || 0, error: t.error || '', answer: t.answer || '',
-    queue: (t.queue || []).filter((m) => !m.ran).map((m) => ({ id: m.id, text: m.text, files: (m.files || []).map(base), ...(m.who ? { who: whoOf(m.who) } : {}), ...(m.from ? { from: fromOf(m.from) } : {}), ...(m.things ? { things: cardsOut(m.things) } : {}), ...(m.comments ? { comments: commentsOut(m.comments) } : {}) })),
+    queue: (t.queue || []).filter((m) => !m.ran).map((m) => ({ id: m.id, text: m.safe || m.text, files: (m.files || []).map(base), ...(m.who ? { who: whoOf(m.who) } : {}), ...(m.from ? { from: fromOf(m.from) } : {}), ...(m.things ? { things: cardsOut(m.things) } : {}), ...(m.comments ? { comments: commentsOut(m.comments) } : {}) })),
     ask: o.q ? { id: o.q.id, type: 'question', ask: o.q.ask, options: (o.q.options || []).map((x) => ({ label: x.label, desc: x.desc || '' })), multi: !!o.q.multi } : null };
 }
 

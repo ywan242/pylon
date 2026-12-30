@@ -13,6 +13,7 @@ const { cardMover } = require('../ui/pages/cardmove.js');
 const { rowMover } = require('../ui/pages/rowmove.js');
 const { doWord, cardEnd, didRow, FAM_ICON, attOne, attRow, attFits, msgBox, famMark } = require('../ui/pages/family.js');
 const APPS = require('../src/app-icons.js');
+const { safely } = require('../src/typed-secret.js');
 const { runHtml, runMover, runCopied, runPicked } = require('../ui/pages/runcard.js');
 const { spring, beat, less, still, fadeWords } = require('../ui/pages/words.js');
 const { talker } = require('./voice.js');
@@ -548,8 +549,9 @@ const ownGrow = (t) => { t.style.height = '44px'; if (t.value) t.style.height = 
 const sendShow = (b, q) => { const x = b.querySelector('.snd'); if (x) x.hidden = !ownHas(q); }; // (with several to pick there's a word for it)
 function ownDraw(q) { for (const b of app.querySelectorAll(`.pown[data-own="${CSS.escape(q)}"]`)) { const l = ownPics(q), x = b.querySelector('.pics'); x.innerHTML = l; x.hidden = !l; sendShow(b, q); ownGrow(b.querySelector('textarea')); } }
 // Words, files and what was picked, as one message: it waits like any other while the Mac is away.
-function ownSend(id, q, picked) {
-  const k = ownKey(q), files = S.files[k] || [], m = { mid: rand(9), id, own: true, picked, text: (S.drafts[k] || '').trim(), files: files.map(({ name: n, type, data }) => ({ name: n, type, data })), q, at: Date.now() };
+// ask: the question it answers. (With a password in what's typed, the message on its way doesn't show it.)
+function ownSend(id, q, picked, ask) {
+  const k = ownKey(q), files = S.files[k] || [], m = { mid: rand(9), id, own: true, picked, ask, text: (S.drafts[k] || '').trim(), files: files.map(({ name: n, type, data }) => ({ name: n, type, data })), q, at: Date.now() };
   for (const f of files) if (f.url) URL.revokeObjectURL(f.url);
   delete S.files[k]; delete S.drafts[k]; saveDrafts();
   S.out.push(m); db('readwrite', (st) => st.put(m)).then((x) => { m.safe = x === m.mid; });
@@ -575,9 +577,9 @@ function needHtml(x) {
 function ownGo(b) {
   const q = b.dataset.own;
   if (!ownHas(q)) return;
-  if (!b.closest('.near')) { const c = S.card; if (c && c.q === q) ownSend(c.id, q, labels(c)); return; }
+  if (!b.closest('.near')) { const c = S.card; if (c && c.q === q) ownSend(c.id, q, labels(c), c.title); return; }
   const x = (voice.V.call || {}).card, c = x && x.card;
-  if (c) ownSend(x.id, q, labels(c));
+  if (c) ownSend(x.id, q, labels(c), c.title);
 }
 const cardFresh = nextCard(() => $('#card .stk'), () => $('#card').dataset.q);
 const nearHeld = steady('.near', (x) => x.dataset.q);
@@ -590,7 +592,7 @@ async function nearDo(b) {
     if (c.multi && v !== 'send') { if (on.has(i)) on.delete(i); else on.add(i); NEAR.set(c.q, on); b.closest('.op').classList.toggle('on', on.has(i)); b.setAttribute('aria-pressed', on.has(i)); return; }
     if (c.multi && !on.size && !ownHas(c.q)) { drop('Pick at least one.'); return; }
     a = { choice: 'answer', picked: c.multi ? [...on].sort((p, q) => p - q).map((n) => c.options[n].label) : [c.options[i].label] };
-    if (ownHas(c.q)) { ownSend(x.id, c.q, a.picked); return; }
+    if (ownHas(c.q)) { ownSend(x.id, c.q, a.picked, c.title); return; }
   }
   if (!S.up) { drop(`Not connected to ${mac()}. Your answer wasn’t sent.`); return; }
   const bs = [...b.closest('.ask').querySelectorAll('button')];
@@ -712,7 +714,7 @@ function drawTail() {
   if (t.site) h += '<div id="sitehere"></div>';
   if (t.error) h += `<div class="meta bad">${esc(gist(t.error).first)}</div>`;
   for (const m of t.queue) h += `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>${m.text ? `<div class="you">${m.by ? `<small>${esc(m.by)}</small>` : ''}${m.who || m.re ? `<small>${esc(m.who || m.re)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}<div class="meta r1">${m.after ? `Queued after ${esc(m.after)}` : 'Goes when this step is done'}${m.after || m.by ? '' : `<button data-now="${esc(m.id)}">Send now</button>`}</div>`;
-  for (const m of mine) { const said = [...(m.picked || []), m.text].filter(Boolean).join('\n'); h += `${m.files.length ? `<div class="yf">${m.files.map((f) => attOne({ name: f.name, still: true })).join('')}</div>` : ''}${said ? `<div class="you">${esc(said)}</div>` : ''}${S.up ? '' : `<div class="meta r1">Goes when ${esc(mac())} is back</div>`}`; }
+  for (const m of mine) { const all = [...(m.picked || []), m.text].filter(Boolean).join('\n'), said = (m.q && safely(m.ask, m.text, all)) || all; h += `${m.files.length ? `<div class="yf">${m.files.map((f) => attOne({ name: f.name, still: true })).join('')}</div>` : ''}${said ? `<div class="you">${esc(said)}</div>` : ''}${S.up ? '' : `<div class="meta r1">Goes when ${esc(mac())} is back</div>`}`; }
   if (t.status === 'stopped' && !(t.said && !t.cut && folds.all())) h += `<div class="meta">${t.cut ? 'Stopped when Pylon restarted.' : 'Stopped.'}</div>`;
   // The row at work stands over it, always last. Once there it stays, also when the turn is over: nothing comes down (until the keyboard goes, fit).
   if (t.now) S.rowOf = t.id;
@@ -1057,7 +1059,7 @@ function drawFirst() {
 function send(say) {
   const t = S.talk, text = say || draft().trim(), files = (say ? [] : S.files[t.id] || []).map(({ name: n, type, data }) => ({ name: n, type, data }));
   if (!text && !files.length) return;
-  const m = { mid: rand(9), id: t.id, text, files, q: S.boxQ ? S.boxQ.q : '', at: Date.now() };
+  const m = { mid: rand(9), id: t.id, text, files, q: S.boxQ ? S.boxQ.q : '', ask: S.boxQ ? S.boxQ.title : '', at: Date.now() };
   if (!say) {
   for (const f of S.files[t.id] || []) if (f.url) URL.revokeObjectURL(f.url);
   delete S.files[t.id]; delete S.drafts[t.id]; saveDrafts();
@@ -1593,7 +1595,7 @@ const DO = {
     if (document.activeElement) document.activeElement.blur();
     heard.stop();
     voice.start(S.page === 'talk' && S.talk ? { id: S.talk.id, name: S.talk.name } : null);
-  }, take: () => voice.take(), voicex: () => voice.close(), decline: () => answer('decline', {}), picked: () => { const c = S.card, l = labels(c); if (ownHas(c.q)) { ownSend(c.id, c.q, l); return; } if (!l.length) { drop('Pick at least one, or reply in your own words.'); return; } answer('answer', { choice: 'answer', picked: l }); },
+  }, take: () => voice.take(), voicex: () => voice.close(), decline: () => answer('decline', {}), picked: () => { const c = S.card, l = labels(c); if (ownHas(c.q)) { ownSend(c.id, c.q, l, c.title); return; } if (!l.length) { drop('Pick at least one, or reply in your own words.'); return; } answer('answer', { choice: 'answer', picked: l }); },
   dnext: () => deckDo('next'), dfold: () => deckDo('fold'), dopen: () => deckDo('open'),
 };
 app.addEventListener('click', (e) => {
@@ -1627,7 +1629,7 @@ app.addEventListener('click', (e) => {
   if ((b = q('[data-say]'))) { answer('answer', { choice: b.dataset.say }); return; }
   if ((b = q('[data-op]'))) {
     const i = Number(b.dataset.op), c = S.card, on = picks(c.q);
-    if (!c.multi && ownHas(c.q)) { ownSend(c.id, c.q, [c.options[i].label]); return; }
+    if (!c.multi && ownHas(c.q)) { ownSend(c.id, c.q, [c.options[i].label], c.title); return; }
     if (!c.multi) { answer('answer', { choice: 'answer', picked: [c.options[i].label] }); return; }
     if (on.has(i)) on.delete(i); else on.add(i);
     b.closest('.op').classList.toggle('on'); b.setAttribute('aria-pressed', on.has(i));
