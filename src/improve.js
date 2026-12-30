@@ -24,6 +24,38 @@ function git(args, cwd, ms) {
 const LEFT = require('./leftovers');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// The Electron the test copies run in: a copy of Pylon's, which says to macOS that it's no app for the Dock. Told once it
+// runs (setActivationPolicy) is too late: the user's Dock made room for it for a tenth of a second at every start.
+// Made once for each version, in .Builders; the disk keeps only what differs (a clone).
+let making = null, tried = false;
+function quietApp(filesRoot) { return (making = making || makeQuiet(filesRoot).finally(() => { making = null; })); }
+async function makeQuiet(filesRoot) {
+  const dist = path.join(ROOT, 'node_modules', 'electron', 'dist'), from = path.join(dist, 'Electron.app'), prog = path.join('Contents', 'MacOS', 'Electron');
+  if (!fs.existsSync(path.join(from, prog))) return path.join(ROOT, 'node_modules', '.bin', 'electron');
+  try {
+    const all = path.join(filesRoot, '.Builders'), lib = path.join(__dirname, 'unseen.m'), dir = path.join(all, `.electron-${fs.readFileSync(path.join(dist, 'version'), 'utf8').trim()}-${require('crypto').createHash('sha256').update(fs.readFileSync(lib)).digest('hex').slice(0, 8)}`), app = path.join(dir, 'Electron.app');
+    const run = (cmd, args) => new Promise((yes, no) => execFile(cmd, args, { timeout: 60000 }, (e) => (e ? no(e) : yes())));
+    // (Without Apple's developer tools there's none: then a page's own pickers can still be seen. Tried again the next time Pylon runs.)
+    const unseen = async (to) => {
+      const out = path.join(to, 'unseen.dylib'), part = `${out}.${process.pid}`;
+      if (tried || fs.existsSync(out)) return;
+      tried = true;
+      try { await run('/usr/bin/xcode-select', ['-p']); await run('/usr/bin/clang', ['-dynamiclib', '-fobjc-arc', '-O1', '-framework', 'AppKit', lib, '-o', part]); fs.renameSync(part, out); } catch (e) { fs.rmSync(part, { force: true }); console.error('The test copies’ windows:', e.message); }
+    };
+    if (fs.existsSync(path.join(app, prog))) { await unseen(dir); return path.join(app, prog); }
+    for (const n of fs.existsSync(all) ? fs.readdirSync(all) : []) if (n.startsWith('.electron-')) fs.rmSync(path.join(all, n), { recursive: true, force: true });
+    const tmp = `${dir}.${process.pid}`, info = path.join(tmp, 'Electron.app', 'Contents', 'Info.plist');
+    fs.mkdirSync(tmp, { recursive: true });
+    await run('/bin/cp', ['-Rc', from, tmp]);
+    await run('/usr/bin/plutil', ['-replace', 'LSUIElement', '-bool', 'YES', info]);
+    await run('/usr/bin/plutil', ['-replace', 'CFBundleIdentifier', '-string', 'com.pylon.testcopy', info]);
+    tried = false;
+    await unseen(tmp);
+    fs.renameSync(tmp, dir);
+    return path.join(app, prog);
+  } catch (e) { console.error('The test copies’ own Electron:', e.message); return path.join(from, prog); }
+}
+
 function makeImprove(o) {
   // o: { app, filesRoot, dataDir, askUser, running() → how many tasks are working, busyWith(task) → the others that are, in words, agentName }
   // o.base, o.branch: an agent's own copy, branch and test copy, so several work at once. Without them, the place
@@ -99,9 +131,11 @@ function makeImprove(o) {
     if (agents !== undefined) env.PYLON_TEST_AGENTS = String(agents);
     if (show) env.PYLON_TEST_SHOW = '1';
     T.agents = agents; T.show = !!show;
-    const bin = path.join(ROOT, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron');
-    const exe = fs.existsSync(bin) ? bin : path.join(ROOT, 'node_modules', '.bin', 'electron');
-    T.proc = spawn(exe, [src, `--remote-debugging-port=${T.port}`], { cwd: src, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    // (Pylon's own unseen.js goes first: a copy from before there was one stays out of sight too.)
+    const exe = await quietApp(o.filesRoot);
+    const lib = path.resolve(exe, '..', '..', '..', '..', 'unseen.dylib');
+    if (fs.existsSync(lib)) env.DYLD_INSERT_LIBRARIES = lib;
+    T.proc = spawn(exe, ['-r', path.join(__dirname, 'unseen.js'), src, `--remote-debugging-port=${T.port}`], { cwd: src, env, stdio: ['ignore', 'pipe', 'pipe'] });
     T.started = Date.now();
     T.proc.stdout.on('data', log); T.proc.stderr.on('data', log);
     const p = T.proc;
