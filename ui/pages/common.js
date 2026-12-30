@@ -25,6 +25,11 @@ function settle(load, ms, always) {
   api.on('seen', (on) => { if (on && (t || always)) { clearTimeout(t); go(); } });
   return (wait) => { clearTimeout(t); t = setTimeout(go, typeof wait === 'number' ? wait : ms); };
 }
+// Every ms, what goes on by itself (a clock, "2 min ago"): only while the page is on screen, and once as it comes there.
+function every(ms, fn) {
+  setInterval(() => { if (api.seen()) fn(); }, ms);
+  api.on('seen', (on) => { if (on) fn(); });
+}
 const CHEVRON = '<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>';
 const CALLS = new Set(); // on their way to Pylon
 async function call(cmd, arg) {

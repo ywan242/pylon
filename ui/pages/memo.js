@@ -68,5 +68,5 @@ Frame.on((id) => { if (id === 'reveal') reveal(); });
 api.on('memo', (id) => { if (!AGENT && id === ID) load(); });
 api.on('notes', (d) => { if (AGENT && d && d.mem === AGENT) load(); });
 if (AGENT) box.placeholder = 'What this agent should remember.';
-setInterval(() => { if (M.at && document.activeElement !== box) status('Changed ' + ago(M.at)); }, 30000);
+every(30000, () => { if (M.at && document.activeElement !== box) status('Changed ' + ago(M.at)); });
 load();

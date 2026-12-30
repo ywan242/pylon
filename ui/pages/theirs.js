@@ -43,7 +43,7 @@ async function exportAs(as) {
 }
 Frame.on((id) => { if (id === 'comment') C.toggle(); else if (id.startsWith('x:')) exportAs(id.slice(2)); });
 $('pbMore').onclick = () => popMenu($('pbMore'), (EXPORTS[S.d.kind] || []).map(([id, l]) => ({ id, label: `Export as ${l}` })), exportAs);
-setInterval(header, 30000); // (how long ago)
+every(30000, header); // (how long ago)
 
 /* ---------- What's in it ---------- */
 function draw() {

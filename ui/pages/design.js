@@ -458,8 +458,8 @@ api.on('share', () => later());
 let looked = 0;
 const look = () => { clearTimeout(looked); looked = 0; load(); };
 api.on('tasks', () => { if (!looked) looked = setTimeout(look, 5000); });
-api.on('seen', (on) => { if (on && S.d) header(); if (on && looked) look(); });
-setInterval(() => { if (api.seen() && S.d) header(); }, 60000);
+api.on('seen', (on) => { if (on && looked) look(); });
+every(60000, () => { if (S.d) header(); });
 load();
 
 // The artboard that's picked, for an agent that asks (pyl screen).

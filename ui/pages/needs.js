@@ -278,4 +278,4 @@ document.addEventListener('submit', (e) => {
   if (b && !b.disabled) needDo(box, b.dataset.nd);
 });
 // One that answers itself (Update Pylon): the seconds left.
-setInterval(() => { for (const x of document.querySelectorAll('.needc .qt')) { const u = Number(x.dataset.until); if (u) x.textContent = `in ${Math.max(0, Math.ceil((u - Date.now()) / 1000))}s`; } }, 500);
+every(500, () => { for (const x of document.querySelectorAll('.needc .qt')) { const u = Number(x.dataset.until); if (u) x.textContent = `in ${Math.max(0, Math.ceil((u - Date.now()) / 1000))}s`; } });

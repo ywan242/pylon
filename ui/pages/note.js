@@ -346,7 +346,7 @@ function again() {
   clearTimeout(soon);
   if (S.dirty || S.saving || Date.now() - S.typedAt < 1500) soon = setTimeout(again, 800); else load();
 }
-setInterval(() => { if (S.note && !S.dirty) chrome(); }, 30000);
+every(30000, () => { if (S.note && !S.dirty) chrome(); });
 // Shared, or not any more: whether it can be written may have changed.
 api.on('share', async () => { const n = await call('note-get', REL).catch(() => null); if (n && S.note && !!n.locked !== !!S.note.locked) load(); });
 load(true);

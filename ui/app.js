@@ -1014,6 +1014,7 @@ function renderAppBar() {
   c.setAttribute('aria-pressed', String(!!t.commenting));
   c.lastChild.textContent = t.commenting ? 'Comment · Esc' : 'Comment';
 }
+let noteT = null;
 function renderBar() {
   renderAppBar();
   const t = S.cur;
@@ -1037,7 +1038,8 @@ function renderBar() {
     $('addrPath').textContent = rest;
   }
   const n = t.note;
-  const live = n && Date.now() - n.at < 15000 && t.busy;
+  const left = n && t.busy ? n.at + 15000 - Date.now() : 0, live = left > 0; // the agent's note on a tab goes after a while
+  clearTimeout(noteT); noteT = live ? setTimeout(() => { if (S) renderBar(); }, left + 50) : null;
   $('agentPill').hidden = !live;
   if (live) $('agentText').textContent = `${n.who} is using this tab · ${n.label}${n.task ? ` · “${n.task}”` : ''}`;
   // A connection's page: Auto (agents can use it) or Manual (you drive it; see tabs.js).
@@ -1377,6 +1379,4 @@ api.on('agent-window', (p) => newAgent(p.ws, '', p.page, p.project));
 api.on('new-ws', (p) => newWs(p && p.conns));
 api.on('choose-conns', (p) => chooseConns(p.ws));
 api.on('focus-address', startEdit);
-// The agent's note on a tab fades after a few seconds.
-setInterval(() => { if (S) renderBar(); }, 1000);
 api.invoke('state').then((st) => { S = st; render(); });

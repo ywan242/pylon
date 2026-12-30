@@ -467,6 +467,6 @@ api.on('pyl', (st) => { S = st; if (wsWas && st.ws.list.length > wsWas) { wsWas 
 api.on('tasks', () => glanceAgain());
 const nSoon = settle(loadNeeds, 60);
 for (const ev of VIEW === 'needs' ? ['needs', 'tasks', 'pyl'] : []) api.on(ev, () => nSoon());
-if (VIEW === 'needs') { setInterval(renderNeeds, 30000); document.addEventListener('scroll', pastMore, { passive: true }); window.addEventListener('resize', pastMore); }
+if (VIEW === 'needs') { every(30000, renderNeeds); document.addEventListener('scroll', pastMore, { passive: true }); window.addEventListener('resize', pastMore); }
 loadNeeds();
 (async () => { S = await call('home'); render(); if (document.hasFocus()) toSearch(); })();
