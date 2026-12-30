@@ -271,8 +271,16 @@ export class Player {
     this.sent = this.t; this.nodes = new Set();
     this.sending = false;
     this.stats = { frames: 0, late: 0, at: performance.now() };
+    // Out of sight (another tab in front) a page isn't drawn: it pauses where it was left.
+    let drawn = 0, was = -1, still = 0;
+    const watch = setInterval(() => {
+      if (!now()) return clearInterval(watch);
+      still = drawn === was ? still + 1 : 0; was = drawn;
+      if (still > 1) this.pause();
+    }, 400);
     const step = () => {
       if (!now()) return;
+      drawn++;
       const t = this.ac.currentTime - this.zero - (this.ac.outputLatency || 0);
       if (t >= this.P.length) { this.pause(); this.t = this.P.length; this.on(this.t, false); return; }
       if (t >= this.t) this.t = t;

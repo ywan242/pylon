@@ -61,3 +61,5 @@ conversation opens the video there.
 
 - Sharing a video, with someone or on the phone.
 - Fonts other than the Mac's own.
+
+A page out of sight (another tab in front) isn't drawn, so playing pauses there and stays at that moment. A file replaced under the same name is read anew (its stamp, size and time, is part of its address); its words keep the stamp they were written from.

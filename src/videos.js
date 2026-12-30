@@ -135,7 +135,7 @@ class Videos extends EventEmitter {
   async check(item, by, ctx, dry, what) {
     const x = await this.read(item);
     if (x.P.errors.length) return { errors: x.P.errors, notes: x.P.notes };
-    for (const f of Object.keys(x.said)) if (x.text.includes(JSON.stringify(f)) && this.oldWords(item, f)) x.P.notes.push(`${f} was replaced after its words were written down, so its captions are the old ones: pyl video words writes them again.`);
+    for (const f of Object.keys(x.said)) if (x.text.includes(JSON.stringify(f)) && this.oldWords(item, f)) x.P.notes.push(`${f} was replaced after its words were written down, so what’s taken from them (captions, words to cut by) may be off: pyl video words writes them again.`);
     const log = this.log(item), last = log[log.length - 1], hist = path.join(this.full(item), 'history');
     let same = false;
     try { same = !!last && fs.readFileSync(path.join(hist, `v${last.v}.json`), 'utf8') === x.text; } catch (e) { /* gone */ }
