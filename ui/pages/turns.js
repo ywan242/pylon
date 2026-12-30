@@ -7,11 +7,14 @@ const theirs = (s) => s.kind === 'you' && !s.from && s.by !== 'pylon'; // the us
 const WORK = new Set(['cmd', 'sent', 'agent', 'crew', 'changed', 'signup']);
 const cutOff = (s) => s.kind === 'cmd' && s.state === 'error' && String(s.out || '').trim() === 'Stopped.';
 // A turn begins with what the user says; with an agent's message, or an answer to a card, only when the one before it was over
-// (s.in: it came in while the agent worked). The cards of what it made come after its answer: last is the step before those.
+// (s.in: whether it came in while the agent worked). The cards of what it made come after its answer: last is the step before those.
+// One from before that was kept: by what it came after, or that nothing had happened for long (a turn may end on a command, as it failed).
+const LONGAGO = 600000;
 function begins(s, last) {
   if (s.kind !== 'you' || s.sub) return false;
   if (!last || (theirs(s) && !s.answer)) return true;
-  return !s.in && (last.kind === 'text' || last.kind === 'files' || last.kind === 'hooknote' || cutOff(last));
+  if (typeof s.in === 'boolean') return !s.in;
+  return ['text', 'files', 'hooknote', 'note'].includes(last.kind) || cutOff(last) || (!s.answer && !!s.at && !!last.at && s.at - last.at - (last.ms || 0) > LONGAGO);
 }
 // The names, each once: "Design", "Design and Screens", "Design, Screens and 2 others".
 function names(l) {
@@ -24,6 +27,7 @@ function lasted(ms) {
   const m = Math.round(s / 60), h = Math.floor(m / 60);
   return !h ? of(m, 'minute') : m % 60 && h < 10 ? `${of(h, 'hour')} ${of(m % 60, 'minute')}` : of(h, 'hour');
 }
+const stepOver = (s) => (s.at ? s.at + (s.kind === 'cmd' || s.kind === 'agent' ? s.ms || 0 : 0) : 0);
 const hookSays = (w) => (w.kind === 'loop' ? 'Keep going' : w.name);
 /* The turns of steps[from…], in order.
    o: { on: its last turn goes on, stopped: it was stopped, ahead: when the turn at `from` began before it (aheadOf) }
@@ -31,7 +35,7 @@ const hookSays = (w) => (w.kind === 'loop' ? 'Keep going' : w.name);
         fold: the steps that go in its line, line: its words, '' for none, at: when it ended }] */
 function turnsOf(t, from, o = {}) {
   const S = t.steps, out = [];
-  let k = null, last = null;
+  let k = null, last = (o.ahead || {}).last || null;
   for (let i = from; i < S.length; i++) {
     const s = S[i];
     if (s.sub) continue;
@@ -45,13 +49,13 @@ function turnsOf(t, from, o = {}) {
   return out;
 }
 function tell(t, x, end, next) {
-  const S = t.steps, ahead = x.ahead || {}, fold = x.fold = new Set(), who = [...(ahead.who || [])], heard = [], hooks = [];
-  let at = ahead.at || 0, over = 0, worked = !!ahead.work, last = -1, said = -1, waited = ahead.waited || 0;
+  const S = t.steps, ahead = x.ahead || {}, fold = x.fold = new Set(), who = [...(ahead.who || [])], heard = [...(ahead.heard || [])], hooks = [...(ahead.hooks || [])];
+  let at = ahead.at || 0, over = ahead.over || 0, worked = !!ahead.work, last = -1, said = -1, waited = ahead.waited || 0;
   x.head = !x.ahead && theirs(S[x.from]) ? 1 : 0;
   for (let i = x.from; i < x.to; i++) {
     const s = S[i];
     if (s.sub) continue;
-    if (s.at) { at = at || s.at; over = Math.max(over, s.at + (s.kind === 'cmd' || s.kind === 'agent' ? s.ms || 0 : 0)); }
+    if (s.at) { at = at || s.at; over = Math.max(over, stepOver(s)); }
     if (WORK.has(s.kind)) { worked = true; last = i; }
     if (s.kind === 'text') said = i;
     waited += waits(s);
@@ -60,16 +64,33 @@ function tell(t, x, end, next) {
   }
   x.at = over;
   if (x.on) return;
-  const stopped = (end && end.stopped) || (last > said && cutOff(S[last]));
+  const stopped = (end && end.stopped) || (last > said ? cutOff(S[last]) : said < 0 && !!ahead.cut);
   // Its answer: the words after all it did. Did it something after them still, they're its last words all the same, unless it was
   // stopped there, or goes on after what the user said.
   const from = said > last ? last : stopped || (next && next.in) ? x.to : said - 1;
   for (let i = x.from + x.head; i < x.to; i++) if (!S[i].sub && goesIn(t, i) && !(S[i].kind === 'text' && (said > last ? i > from : i === from + 1))) fold.add(i);
+  for (const i of answered(S, x, said > last ? said : -1)) fold.delete(i);
   const ms = at && over > at ? Math.max(0, over - at - waited) : 0, by = names(who);
   if (!worked && !heard.length && !hooks.length) { fold.clear(); x.line = ''; return; }
   x.line = !worked ? (heard.length ? `Heard from ${names(heard)}` : `Started by ${names(hooks)}`)
     : stopped ? (ms ? `Stopped after ${lasted(ms)}` : 'Stopped') : `Worked${ms ? ` ${lasted(ms)}` : ''}${by ? `${ms ? ',' : ''} with ${by}` : ''}`;
   x.stopped = worked && stopped;
+}
+// Its answer may have come before its last words: it ended there and went on by itself, as something of its own finished (s.end), or put
+// something away after it ("Saved to memory."). Words that say more than all that came after them, so. said: its last words, -1: none.
+function answered(S, x, said) {
+  const out = [], least = said < 0 ? 0 : S[said].text.length;
+  let most = least, work = 0;
+  for (let i = (said < 0 ? x.to : said) - 1; i >= x.from; i--) {
+    const s = S[i];
+    if (s.sub) continue;
+    if (WORK.has(s.kind)) work++;
+    if (s.kind !== 'text') continue;
+    const n = s.text.length;
+    if (n > most && (s.end || (said >= 0 && work <= 3 && n >= 80 && n >= 2 * least))) out.push(i);
+    most = Math.max(most, n);
+  }
+  return out;
 }
 // (Waiting for the user is no work.)
 const waits = (s) => (s.kind === 'cmd' && /^\s*pyl ask\b/.test(s.cmd || '') ? s.ms || 0 : 0);
@@ -82,22 +103,32 @@ function goesIn(t, i) {
   if (s.kind === 'text') return !/```/.test(s.text) || !TURNS.shells(s.text).some((x) => x.cmd);
   return ['cmd', 'agent', 'crew', 'plan'].includes(s.kind);
 }
-// The part of a turn before step n, for who has only the rest: { i: where it begins, at, who, work, waited }, or null.
+// The part of a turn before step n, for who has only the rest: { i: where it begins, at, over, who, heard, hooks, work, waited, cut: it ends on a command
+// that was cut off, last: its last step, in short }, or null.
 // had: the first step that's here at all; more: this same for that one, from who has them all.
 function aheadOf(steps, n, had = 0, more = null) {
   const prev = (i) => { while (--i >= had && (steps[i].sub || steps[i].kind === 'made')); return i; };
+  while (n > 0 && n < steps.length && steps[n].sub) n++;
   if (n <= 0 || n >= steps.length) return null;
-  let i = n, p = prev(i);
-  if (p < had) return more;
-  if (begins(steps[i], steps[p])) return null;
-  while (p >= had) { i = p; p = prev(i); if (p >= had && begins(steps[i], steps[p])) break; }
-  const m = p < had ? more : null, x = m ? { ...m, who: m.who.slice() } : { i, at: 0, who: [], work: false, waited: 0 };
+  const news = (i, p) => begins(steps[i], p >= had ? steps[p] : more && more.last);
+  let i = n, p = prev(i), first = had; // (first: where it begins when nothing before it does)
+  while (first < n && steps[first].sub) first++;
+  if (news(i, p)) return null;
+  if (p < had && (more || first === n)) return more;
+  while (p >= had) { i = p; p = prev(i); if (news(i, p)) break; }
+  const whole = p < had && !news(i, p); // (it goes back to before the first that's here)
+  if (whole) i = first;
+  const m = whole ? more : null, x = m ? { ...m, who: m.who.slice(), heard: (m.heard || []).slice(), hooks: (m.hooks || []).slice() } : { i, at: 0, over: 0, who: [], heard: [], hooks: [], work: false, waited: 0 };
   for (let j = i; j < n; j++) {
     const s = steps[j];
     if (s.sub) continue;
     x.at = x.at || s.at || 0; x.work = x.work || WORK.has(s.kind); x.waited += waits(s);
+    if (WORK.has(s.kind)) x.cut = cutOff(s); else if (s.kind === 'text') x.cut = false;
+    if (s.kind !== 'made') x.last = { kind: s.kind, at: s.at, ms: s.ms, ...(cutOff(s) ? { state: 'error', out: 'Stopped.' } : {}) };
     const w = s.kind === 'sent' ? s.to : s.kind === 'you' && s.from && !s.from.hook ? s.from : null;
     if (w && !x.who.includes(w.name)) x.who.push(w.name);
+    if (s.kind === 'you' && s.from) { const l = s.from.hook ? x.hooks : x.heard, n = s.from.hook ? hookSays(s.from) : s.from.name; if (!l.includes(n)) l.push(n); }
+    x.over = Math.max(x.over, stepOver(s));
   }
   return x;
 }
