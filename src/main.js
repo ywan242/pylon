@@ -7,6 +7,8 @@ const path = require('path');
 const UNSEEN = require('./unseen'); // (before the others: they keep macOS's own menus and dialogs for themselves)
 // Opened from its download: it goes to Applications and opens there (src/place.js), and this one ends here, before it has touched anything.
 if (require('./place').settle(path.resolve(process.execPath, '..', '..', '..'))) { app.exit(0); return; }
+const PACKAGES = require('./packages');
+PACKAGES.atStart(path.join(__dirname, '..')); // (before the others: they may ask for a package)
 const fs = require('fs');
 const KEEP = require('./keep');
 const KEY_PLACE = require('./key-place');
@@ -980,7 +982,7 @@ function sourcesShut(im) {
   const R = improve.root, B = path.join(pylon.filesRoot, '.Builders');
   const kids = (d, but) => { try { return fs.readdirSync(d).filter((n) => !but.includes(n)).map((n) => path.join(d, n)); } catch (e) { return []; } };
   if (!im) return [R, improve.base, B];
-  return kids(R, ['.git']).concat([improve.base], kids(B, [path.basename(im.base)]));
+  return kids(R, ['.git', PACKAGES.APART]).concat([path.join(R, PACKAGES.APART), improve.base], kids(B, [path.basename(im.base)]));
 }
 const wsNow = () => { const s = SCR.now(); return s !== SCR.here && s.ws && workspaces.get(s.ws) && !workspaces.isHidden(s.ws) ? s.ws : workspaces.current; };
 const wsOfTask = (task) => workspaces.of(task && task.ws).id;
@@ -6722,6 +6724,7 @@ Don't change src/boot.js: it brings Pylon back when an update doesn't start. Pyl
 function improveAfterStart() {
   const ok = global.pylonStarted ? global.pylonStarted() : null;
   const bad = improve ? improve.afterStart() : null;
+  if (improve && improve.available()) PACKAGES.stood(improve.root);
   const m = bad || ok;
   if (!m || !m.task) return;
   const t = conns.task(m.task);
@@ -6797,6 +6800,10 @@ const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, by the agents on
                                              an agent's clicks and pictures leave the user's screen and
                                              keyboard alone, wherever they are
   pyl pylon update "<what it changes>"       ask the user to put it in (and on GitHub); Pylon reopens
+                                             A package it needs goes in with it: in your copy, rm node_modules
+                                             (only a link), cp -Rc the Pylon in use's node_modules there, npm
+                                             install <package>, and commit package-lock.json too. Not a new
+                                             Electron: update says what to do then
   pyl pylon versions                         the latest changes in the Pylon in use
   pyl pylon undo <id>                        take one back (asks the user)`;
 // What a connected Mac asks for (pyl pylon report, pyl remote): never without it showing here. Each is in the log;
@@ -13740,7 +13747,7 @@ async function start() {
   // workspace has a folder in it; what was there before workspaces moves into the first one's.
   const filesRoot = process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon');
   fs.mkdirSync(filesRoot, { recursive: true });
-  improveOpts = { app, comesBack: () => { comesBack = true; }, filesRoot, dataDir: app.getPath('userData'), askUser: (q) => askUser(q), running: () => conns.tasks.filter((t) => t.status !== 'needs' && cutOff(t)).length,
+  improveOpts = { app, loginEnv, comesBack: () => { comesBack = true; }, filesRoot, dataDir: app.getPath('userData'), askUser: (q) => askUser(q), running: () => conns.tasks.filter((t) => t.status !== 'needs' && cutOff(t)).length,
     // What a reopen would cut off: the other tasks working, or waiting on the user.
     busyWith: (task) => othersBusy(task) };
   improve = makeImprove(improveOpts);

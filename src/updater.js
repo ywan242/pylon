@@ -7,6 +7,7 @@ const { app, net } = require('electron');
 const { execFile, spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const PACKAGES = require('./packages');
 
 const REPO = 'ywan242/pylon';
 const ASSET = 'Pylon-mac-arm64.tar.xz';
@@ -143,11 +144,8 @@ function setUp({ tried, prompt, feed, changed, loginEnv, comesBack, unseen, quie
   // A Pylon run from a checkout: the newest code is a git pull away (and npm install, when the
   // packages changed); then it reopens on it. The first click only looks (git fetch): the code under a
   // running Pylon changes just before it closes, not while it waits.
-  let needNpm = false; // (kept: one that failed is run again at the next click)
   async function fromSource(go) {
-    let own = {};
-    const { execFile } = require('child_process');
-    const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { cwd: dir, timeout: 5 * 60 * 1000, env: Object.assign({}, process.env, { PATH: [own.PATH, process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].filter(Boolean).join(':') }) },
+    const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { cwd: dir, timeout: 5 * 60 * 1000, env: Object.assign({}, process.env, { PATH: [process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].filter(Boolean).join(':') }) },
       (err, out, errOut) => resolve({ ok: !err, out: String(out || ''), err: String(errOut || err && err.message || '') })));
     let dir = '';
     try { dir = fs.realpathSync(app.getAppPath()); } catch (e) { return { ok: false, message: 'Couldn’t find Pylon’s folder.' }; }
@@ -162,19 +160,15 @@ function setUp({ tried, prompt, feed, changed, loginEnv, comesBack, unseen, quie
         state.ready = state.latest = versionOf(+more.out ? (await run('git', ['show', '@{u}:package.json'])).out : here) || 'A newer Pylon';
         return { ok: true };
       }
-      const before = (await run('git', ['rev-parse', 'HEAD'])).out.trim();
-      const pull = await run('git', ['pull', '--ff-only']);
-      if (!pull.ok) return { ok: false, message: 'Couldn’t update: ' + (pull.err.trim().split('\n').pop() || 'git pull failed') };
-      const after = (await run('git', ['rev-parse', 'HEAD'])).out.trim();
-      // What it's made with changed, not only its version.
-      const madeWith = (text) => { try { const x = JSON.parse(text); return JSON.stringify([x.dependencies, x.devDependencies, x.optionalDependencies]); } catch (e) { return text; } };
-      if (before !== after && madeWith((await run('git', ['show', `${before}:package.json`])).out) !== madeWith((await run('git', ['show', `${after}:package.json`])).out)) needNpm = true;
-      if (needNpm) {
-        own = await Promise.resolve(loginEnv ? loginEnv() : null).catch(() => null) || {};
-        const npm = await run('npm', ['install', '--no-audit', '--no-fund']);
-        if (!npm.ok) return { ok: false, message: 'Updated the code, but npm install failed: ' + npm.err.trim().split('\n').pop() };
-        needNpm = false;
-      }
+      const no = (r, or) => ({ ok: false, message: 'Couldn’t update: ' + (r.err.trim().split('\n').pop() || or) });
+      const got = await run('git', ['fetch', '--quiet']), more = await run('git', ['rev-list', '--count', 'HEAD..@{u}']);
+      if (!got.ok || !more.ok) return no(got.ok ? more : got, 'git fetch failed');
+      const to = (await run('git', ['rev-parse', +more.out ? '@{u}' : 'HEAD'])).out.trim();
+      const [pkg, lock] = await Promise.all(['package.json', 'package-lock.json'].map((f) => run('git', ['show', `${to}:${f}`])));
+      // Its packages first, when it asks for others: without them the code stays as it is too.
+      let packages = null, m = null;
+      try { packages = await PACKAGES.ready(dir, pkg.out, lock.out, loginEnv); if (packages) packages.in(); m = await run('git', ['merge', '--ff-only', to]); } catch (e) { return { ok: false, message: 'Couldn’t update: ' + e.message }; } finally { if (packages && !(m && m.ok)) await packages.back(); }
+      if (!m.ok) return no(m, 'git merge failed');
       if (comesBack) comesBack();
       app.relaunch();
       app.quit();
