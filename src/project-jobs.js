@@ -4,7 +4,8 @@
 //
 // Kept in project-jobs.json, by the project's id. A job: { id, project, name, auto: Pylon named it, by: who began it, at, end: when it
 // was done, open: [who was asked and hasn't answered: { from, to, at, was }], answered, paused, done: { at, by } once it's said,
-// ms, since, on: { agent: since when }, spent: { agent: ms }, names, n, msgs: [{ n, from, to, line, at }], state }.
+// ms, since, on: { agent: since when }, spent: { agent: ms }, names, n, msgs: [{ n, from, to, line, at, by: 'name' when --job was given with it,
+// 'auto' when Pylon named it, as: the name it was given under, when that isn't the job's }], was: [ids of jobs put into it], state }.
 const crypto = require('crypto');
 
 /* ---------- Names ---------- */
@@ -35,9 +36,18 @@ function gist(text) {
     if (i < 0) return '';
     l = all.slice(i);
   }
+  while (l.length && !(l[0] = l[0].replace(OPENS, ''))) l.shift();
+  if (!l.length) return '';
   const one = (/^.{12,}?[.!?](?=\s|$)/.exec(l[0]) || [l[0]])[0].replace(/[\s.:;,]+$/, '');
   if (WENT.test(one)) return '';
-  return one.length > 120 ? one.slice(0, 120).replace(/\s+\S*$/, '') + '…' : one;
+  return short(one[0].toUpperCase() + one.slice(1));
+}
+// A name fits a row: what comes after its first part goes ("…, so screens can show it").
+const OPENS = /^(?:(?:your |the )?(?:job|task)(?:\s*[:–—]\s*| is (?:to )?)|please[,.!]?(?:\s+|$)(?:(?:can|could|would|will) you )?)/i;
+function short(s, n = 70) {
+  if (s.length <= n) return s;
+  const at = [...s.slice(0, n + 1).matchAll(/[,;:(–—]| - | so /g)].map((m) => m.index).filter((i) => i >= 20).pop();
+  return at ? s.slice(0, at).replace(/[\s,;:(–—-]+$/, '') : s.slice(0, n).replace(/\s+\S*$/, '') + '…';
 }
 const words = (s) => new Set(key(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !/^(?:the|and|for|with|from|that|this|its|into)$/.test(w)));
 function close(a, b) {
@@ -45,24 +55,60 @@ function close(a, b) {
   return least > 1 && [...x].filter((w) => y.has(w)).length / least >= 0.6;
 }
 
+// Two names of one job: one goes on where the other ends ("Talk without ChatGPT", "Talk without ChatGPT: the look"), or is the check of it.
+// When each has words the other lacks ("… on the phone", "… on the Mac") nobody can tell from the names: those are only `close`.
+const ARTICLE = /^(?:the|an?)$/;
+const parts = (s) => [...tidy(s).toLowerCase().replace(/["“”'‘’`]/g, '').matchAll(/([^\p{L}\p{N}]*)([\p{L}\p{N}]+)/gu)].map((m) => ({ cut: /[:;(–—]| - /.test(m[1]) ? 2 : /,/.test(m[1]) ? 3 : 4, w: m[2].length > 3 ? m[2].replace(/s$/, '') : m[2] }))
+  // (An article goes; what cut it off cuts off the word after it: "X: the look".)
+  .map((x, i, l) => { if (i && ARTICLE.test(l[i - 1].w)) x.cut = Math.min(x.cut, l[i - 1].cut); return x; }).filter((x) => !ARTICLE.test(x.w));
+const PART = /^(?:part|step|phase|round|version|v|no)?\d+$/;
+function same(a, b) {
+  const [x, y] = [parts(a), parts(b)].sort((m, n) => m.length - n.length), next = y[x.length], big = x.filter((t) => t.w.length > 2).length;
+  if (!x.length || x.some((t, i) => t.w !== y[i].w)) return false;
+  return !next || (big >= next.cut && !PART.test(next.w) && !PART.test(next.w + ((y[x.length + 1] || {}).w || '')));
+}
+const CHECK = /^(?:please )?(?:review|check|test)(?: of)?:? /i;
+const one_ = (a, b) => same(a, b) || (CHECK.test(a) && same(a.replace(CHECK, ''), b)) || (CHECK.test(b) && same(b.replace(CHECK, ''), a));
+// Whether what one hands on, under a name of its own, is clearly something else than the job it's on: no word of it is the job's, and
+// most of it is in none of the job's messages.
+const ANY = new Set('pylon agent user page phone mac app work job make show build fix check review test add new please when what how why not all each'.split(' '));
+function apart(name, j) {
+  const w = (s) => [...words(s)].map((x) => (x.length > 3 ? x.replace(/s$/, '') : x)).filter((x) => !ANY.has(x)), its = w(name), mine = new Set(w(j.name)), told = new Set(j.msgs.flatMap((m) => w(m.line)));
+  return its.length > 0 && !its.some((x) => mine.has(x)) && its.filter((x) => told.has(x)).length < its.length / 2;
+}
+
 const RANK = { needs: 0, working: 1, open: 2, paused: 3, done: 4 };
 const said = (j, n) => ({ id: j.id, project: j.project, name: j.name, n }); // what a message has of it (n: which of its messages)
 
 class ProjectJobs {
   // o: { load() → [jobs], save([jobs]), tasks(), task(id), project(t) → the id of the one it works on, or '', under(a, b): agent a sits
-  // under b, busy(t), cards(t): it waits for the user, name(id) → or '', changed(project), unmark([tasks], job): its name off their
-  // messages, later(): look() in a moment, once the message is in both conversations }
+  // under b, busy(t), cards(t): it waits for the user, name(id) → or '', changed(project), mark([tasks], f): what their messages have of
+  // a job becomes f(it), nothing: it goes, later(): look() in a moment, once the message is in both conversations }
   constructor(o) { this.o = o; this.items = o.load() || []; this.views = new Map(); this.dirty = false; }
-  get(id) { return this.items.find((j) => j.id === id) || null; }
+  get(id) { return this.items.find((j) => j.id === id) || this.items.find((j) => (j.was || []).includes(id)) || null; }
   of(project) { return this.items.filter((j) => j.project === project); }
-  named(project, name) { const k = key(name), l = this.of(project).filter((j) => key(j.name) === k); return l.find((j) => j.state !== 'done') || l.pop() || null; }
+  // By its name, or by one that what's in it was given under.
+  named(project, name) {
+    const k = key(name), l = this.of(project), own = l.filter((j) => key(j.name) === k), in_ = l.filter((j) => j.msgs.some((m) => m.as && key(m.as) === k)), open = (j) => j.state !== 'done';
+    return own.find(open) || in_.find(open) || own.pop() || in_.pop() || null;
+  }
   alike(a, b) { return close(a, b); }
   // An open one that may be the same under another name.
   near(j) { return this.of(j.project).find((x) => x !== j && x.state !== 'done' && close(x.name, j.name)) || null; }
 
+  // What an agent gave out since the words its turn is about: on one job by name, or on one Pylon named. Of several, nobody can say.
+  gave(t, by) {
+    const steps = t.steps || [];
+    let i = steps.length - 1;
+    while (i > 0 && !(steps[i].kind === 'you' && steps[i].by !== 'pylon' && !steps[i].re && (!steps[i].in || !steps[i].from))) i--;
+    const since = (steps[i] || {}).at || 0, l = this.of(this.o.project(t)).filter((j) => j.msgs.some((m) => m.from === t.id && m.by === by && m.at >= since));
+    return l.length === 1 ? l[0] : null;
+  }
+
   /* ---------- Whose message is on what ---------- */
   // The job an agent is on: that of the message its turn answers. (Its turn before, when Pylon or an answer to its card began this one.)
-  now(t) {
+  // sure: null when that's only a guess: the user said something since, which may be about anything.
+  now(t, sure = false) {
     const steps = t.steps || [], project = this.o.project(t);
     const mine = (x) => { const j = x && this.get(x.id); return j && j.project === project ? j : null; };
     for (let end = steps.length, k = 0; k < 20; k++) {
@@ -70,15 +116,26 @@ class ProjectJobs {
       while (i >= 0 && !(steps[i].kind === 'you' && !steps[i].in)) i--;
       if (i < 0) return mine(t.job); // (a one-off job's first turn)
       const turn = steps.slice(i, end), got = turn.filter((s) => s.kind === 'you' && s.job && s.from);
-      if (got.length) return mine((got.find((g) => !turn.some((s) => s.kind === 'sent' && s.job && s.job.id === g.job.id && s.to.id === g.from.id && s.at >= g.at)) || got[got.length - 1]).job);
+      if (got.length) {
+        const g = got.find((g) => !turn.some((s) => s.kind === 'sent' && s.job && s.job.id === g.job.id && s.to.id === g.from.id && s.at >= g.at)) || got[got.length - 1];
+        if (sure && turn.slice(turn.indexOf(g) + 1).some((s) => s.kind === 'you' && !s.from && s.by !== 'pylon' && !s.re)) return null;
+        return mine(g.job);
+      }
       const s = steps[i];
       if (s.by === 'pylon' || s.re) { end = i; continue; }
-      if (s.from || s.by || s.who) return null;
+      if (sure || s.from || s.by || s.who) return null;
       // The user's own words to one that was asked for one thing: it's that, most likely. Of several, nobody can say.
       const l = this.items.filter((j) => j.project === project && !j.done && j.open.some((h) => h.to === t.id));
       return l.length === 1 ? l[0] : null;
     }
     return null;
+  }
+  // Of the jobs an answer may be on: the one its first line clearly fits best, by words only one of them has (its name, and what
+  // `to` asked of `from` for it: a branch, a version, a page). null: that's not clear.
+  fits(l, from, to, text) {
+    const has = l.map((j) => words([j.name, ...j.msgs.filter((m) => m.from === to.id && m.to === from.id).map((m) => m.line)].join(' '))), its = [...words(lineOf(text))];
+    const n = has.map((x) => its.filter((w) => x.has(w) && has.filter((y) => y.has(w)).length === 1).length), top = Math.max(...n), i = n.indexOf(top);
+    return top > 1 && n.every((k, m) => m === i || k * 2 <= top) ? l[i] : null;
   }
   // A message goes from one to the other: its job, put in the list. want: { name, paused, done } as given with it, intro: it only
   // introduces an agent. → { job: what the message has of it, or undefined, words: for whoever sent it }
@@ -92,27 +149,52 @@ class ProjectJobs {
   carried(from, to, text, want) {
     const p = this.o.project(from), at = Date.now();
     if (!p || p !== this.o.project(to)) return { words: want.name ? ' It went without the job: only those on one project share its jobs.' : '' };
-    let j = null, fresh = false;
+    let j = null, fresh = false, why = '', as = '', by = '', beside = null, owes = []; // (beside: what it may be a part of; owes: what else it may answer)
     const begin = (name, auto) => {
-      const had = this.named(p, name);
-      if (had) return had;
       fresh = true;
+      by = auto ? 'auto' : 'name';
       const x = { id: 'j' + crypto.randomBytes(4).toString('hex'), project: p, name: tidy(name), ...(auto ? { auto: true } : {}), by: from.id, at, end: 0, open: [], answered: false, paused: false, done: null, ms: 0, since: 0, on: {}, spent: {}, names: {}, n: 0, msgs: [], state: 'open' };
       this.items.push(x);
       return x;
     };
     const asked = (a, b) => this.of(p).filter((x) => x.open.some((h) => h.from === a.id && h.to === b.id)).sort((x, y) => y.at - x.at)[0] || null;
-    if (want.name) j = begin(want.name);
-    else if (!want.intro) {
-      j = this.now(from) || asked(to, from);
-      if (!j && this.o.under(to, from)) { const name = gist(text); j = asked(from, to) || (name ? begin(name, true) : null); }
+    const on = this.now(from), like = (name) => { const l = this.of(p).filter((x) => x.state !== 'done' && one_(name, x.name)); return l.includes(on) ? on : l.sort((x, y) => y.at - x.at)[0] || null; };
+    const under = (x, name, because) => { as = tidy(name); why = because; return x; };
+    if (want.name) {
+      // (own: it's a job of its own, whatever it's like)
+      const had = want.own ? this.of(p).find((x) => key(x.name) === key(want.name) && x.state !== 'done') : this.named(p, want.name), auto = !had && !want.own && this.gave(from, 'auto');
+      by = 'name';
+      if (had) { j = had; if (key(had.name) !== key(want.name)) as = tidy(want.name); }
+      else if (!want.own && (j = like(want.name))) under(j, want.name, 'the names say it’s the same');
+      else if (!want.own && on && on.by !== from.id && this.now(from, true) === on && !apart(want.name, on)) j = under(on, want.name, 'you’re on that, so it’s a part of it');
+      // Pylon named what it gave out a moment ago, for the same: that's this one, now it has a name.
+      else if (auto && auto.by === from.id && !apart(want.name, auto)) { j = auto; under(j, auto.name, 'you gave that out in this turn too'); this.rename(j, tidy(want.name)); }
+      else { beside = on && on.by !== from.id ? on : auto; j = begin(want.name); }
+    } else if (!want.intro) {
+      const one = this.gave(from, 'name'), knows = on && on.msgs.some((m) => m.from === to.id || m.to === to.id), name = this.o.under(to, from) ? gist(text) : '';
+      const with_ = one && one !== on && !knows && name ? one : null;
+      if (with_ && !apart(name, with_)) j = under(one, name, 'you gave that out in this turn too');
+      else {
+        // It was asked for several things and doesn't say which this is on. (What it hasn't read yet isn't one of them.)
+        const mail = (from.queue || []).map((m) => m.job && m.job.id), due = this.of(p).filter((x) => x.open.some((h) => h.from === to.id && h.to === from.id) && !mail.includes(x.id)), may = due.length && on && !due.includes(on) ? [on, ...due] : due;
+        j = may.length > 1 ? this.fits(may, from, to, text) : null;
+        if (!j && may.length > 1) owes = due;
+      }
+      if (!j) j = on || asked(to, from) || (this.o.under(to, from) && asked(from, to)) || null;
+      if (!j && name) j = this.named(p, name) || (like(name) && under(like(name), name, 'the names say it’s the same')) || begin(name, true);
+      if (fresh) beside = with_;
     }
     if (!j) return { words: '' };
     const was = !fresh && j.state;
-    this.put(j, from, to, text, at);
+    const own = why && as; // (what it would be called as a job of its own)
+    this.put(j, from, to, text, at, by, why && key(j.name) === key(want.name) ? '' : as);
     const note = [`${fresh ? 'New job' : was === 'done' && j.open.length && !want.done ? 'Its job, open again' : 'Its job'}: “${j.name}”.`];
-    const near = fresh && this.near(j);
-    if (near) note.push(`“${near.name}” is open too: if it's the same, go on with that name, and end this one (pyl agents jobs "${j.name}" --done).`);
+    const more = owes.filter((x) => x !== j);
+    if (more.length) note.push(`You owe ${this.o.name(to.id) || 'it'} an answer on ${more.map((x) => `“${x.name}”`).join(' and ')} too: give that one with --job "${more[0].name}".`);
+    const near = fresh && !want.own && this.near(j);
+    if (near) note.push(`“${near.name}” is open too: if it’s the same, pyl agents jobs "${j.name}" --into "${near.name}" makes them one.`);
+    else if (fresh && beside && !want.own) note.push(`If it’s a part of “${beside.name}”: pyl agents jobs "${j.name}" --into "${beside.name}".`);
+    if (own) note.push(`“${own}” is in it, as ${why}. If it’s another job after all: pyl agents jobs "${own}" --new.`);
     if (want.done) this.end(j, from.id);
     else if (want.paused) { j.paused = true; note.push('It’s paused now.'); }
     else if (j.paused) note.push(`Paused until the user says go. Once they do: pyl agents jobs "${j.name}" --go.`);
@@ -122,11 +204,11 @@ class ProjectJobs {
   }
   // On disk with the message itself; the list hears of it a moment later.
   now_() { this.o.save(this.items); this.dirty = true; this.o.later(); }
-  put(j, from, to, text, at) {
+  put(j, from, to, text, at, by = '', as = '') {
     // Of two, the first that wrote about it is the one who asks; the other answers.
     const first = j.msgs.find((m) => (m.from === from.id && m.to === to.id) || (m.from === to.id && m.to === from.id)), back = !!first && first.from === to.id;
     for (const t of [from, to]) j.names[t.id] = this.o.name(t.id) || t.name || '';
-    j.msgs.push({ n: ++j.n, from: from.id, to: to.id, line: lineOf(text), at });
+    j.msgs.push({ n: ++j.n, from: from.id, to: to.id, line: lineOf(text), at, ...(by ? { by } : {}), ...(as ? { as } : {}) });
     j.at = at;
     if (back) this.answered(j, to.id, from.id, true);
     else if (gist(text)) { j.open = j.open.filter((h) => h.from !== from.id || h.to !== to.id).concat({ from: from.id, to: to.id, at, was: j.done }); j.done = null; }
@@ -152,10 +234,66 @@ class ProjectJobs {
       if (waits) { this.answered(x, asker, by.id, how === 'done'); continue; }
       x.open = x.open.filter((y) => y !== h);
       if (h.was) x.done = h.was;
-      if (x.auto && x.msgs.length === 1) { this.items = this.items.filter((y) => y !== x); this.o.unmark([asker, by.id], x.id); this.moved(x.project); }
+      if (x.auto && x.msgs.length === 1) { this.items = this.items.filter((y) => y !== x); this.o.mark([asker, by.id], (m) => (m.id === x.id ? null : m)); this.moved(x.project); }
     }
     this.now_();
     return waits ? said(j, 0) : undefined;
+  }
+  /* ---------- One of two, two of one ---------- */
+  rename(j, name) {
+    for (const m of j.msgs) if (!m.as) m.as = j.name;
+    j.name = name;
+    delete j.auto;
+    this.label(j);
+  }
+  // What the messages in the conversations say of it, as it is now.
+  label(j, was = j.id, more = 0, only = null) {
+    this.o.mark(Object.keys(j.names), (m) => (m.id === was && (!only || only.has(m.n)) ? said(j, m.n ? m.n + more : m.n) : m));
+    this.moved(j.project);
+  }
+  // b goes into a: its messages, who's on it, what's asked and its time. Its name still finds it, and --new takes it out again.
+  into(a, b, now = Date.now()) {
+    for (const j of [a, b]) this.clock(j, [], now);
+    const ends = (j) => (j.state === 'done' ? j.end || j.at : now), wall = Math.max(ends(a), ends(b)) - Math.min(...[a, b].map((j) => (j.msgs[0] || j).at)), more = a.n;
+    a.msgs = a.msgs.concat(b.msgs.map((m) => Object.assign({}, m, { n: m.n + more }, m.as ? {} : { as: b.name }))).sort((x, y) => x.at - y.at || x.n - y.n);
+    a.n += b.n;
+    // (Both may have been worked on at once, which counts once: never more than the time that passed.)
+    a.ms = Math.max(a.ms, b.ms, Math.min(a.ms + b.ms, wall));
+    for (const [id, ms] of Object.entries(b.spent)) a.spent[id] = (a.spent[id] || 0) + ms;
+    a.names = Object.assign({}, b.names, a.names);
+    if (a.state === 'done' && b.state === 'done') { a.end = Math.max(a.end, b.end); a.did = a.end === b.end ? b.did || a.did : a.did; }
+    else { if (a.done || b.done) a.answered = true; a.done = null; }
+    a.open = a.open.filter((h) => !b.open.some((x) => x.from === h.from && x.to === h.to)).concat(b.open);
+    a.answered = a.answered || b.answered;
+    a.paused = a.paused || b.paused;
+    a.by = (a.msgs[0] || { from: a.by }).from;
+    a.at = Math.max(a.at, b.at);
+    a.was = [...(a.was || []), b.id, ...(b.was || [])];
+    this.items = this.items.filter((j) => j !== b);
+    this.label(a, b.id, more);
+    this.dirty = true;
+    this.look(now);
+  }
+  // What was given under a name of its own is a job of its own after all, with what those two wrote about it since. The time stays. → it, or null
+  apart(j, name) {
+    const k = key(name), first = j.msgs.find((m) => m.as && key(m.as) === k), pair = (m) => [m.from, m.to].sort().join();
+    if (!first) return null;
+    const mine = j.msgs.filter((m) => m.as && key(m.as) === k), fresh = new Set(mine.map(pair).filter((x) => !j.msgs.some((m) => pair(m) === x && !mine.includes(m) && m.at < first.at)));
+    const go = j.msgs.filter((m) => mine.includes(m) || (!m.as && m.at >= first.at && fresh.has(pair(m)))), ns = new Set(go.map((m) => m.n)), pairs = new Set(go.map((m) => m.from + '>' + m.to));
+    if (go.length === j.msgs.length) return null;
+    this.clock(j, [], Date.now());
+    const theirs = (h) => pairs.has(h.from + '>' + h.to) && go.some((m) => m.at === h.at);
+    const x = { id: 'j' + crypto.randomBytes(4).toString('hex'), project: j.project, name: first.as, by: first.from, at: go[go.length - 1].at, end: 0, open: j.open.filter(theirs), answered: false, paused: false, done: null, ms: 0, since: 0, on: {}, spent: {}, names: {}, n: j.n, msgs: go.map((m) => { const y = Object.assign({}, m); delete y.as; return y; }), state: 'open' };
+    x.answered = !x.open.length;
+    for (const m of go) for (const id of [m.from, m.to]) x.names[id] = j.names[id];
+    j.open = j.open.filter((h) => !theirs(h));
+    j.msgs = j.msgs.filter((m) => !go.includes(m));
+    if (!j.open.length) j.answered = true;
+    this.items.push(x);
+    this.label(x, j.id, 0, ns);
+    this.dirty = true;
+    this.look();
+    return x;
   }
   set(j, what, by) {
     if (what === 'done') this.end(j, by); else { j.paused = what === 'paused'; if (j.paused || j.done) j.done = null; }
@@ -239,4 +377,4 @@ class ProjectJobs {
   forGuest(job, ids) { const j = job && this.get(job.id); return j && Object.keys(j.names).every((id) => ids.includes(id)) ? { id: j.id, name: j.name } : null; }
 }
 
-module.exports = { ProjectJobs, gist, lineOf, close };
+module.exports = { ProjectJobs, gist, tidy, lineOf, close, same: one_, apart };

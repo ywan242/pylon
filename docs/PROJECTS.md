@@ -135,6 +135,18 @@ job's messages), and the rest is read from the messages and from who works.
   message its turn answers; one it owes the receiver an answer on; or, to an agent under it, the one it gave that agent before.
   Else work for an agent under it begins one, named by the first sentence that asks for something. Thanks and word of how
   something went begin none. One Pylon named, whose receiver was asked for nothing after all (`tellEnded`), goes again.
+- One that owes answers on several and names none: the one its first line clearly fits best, by words only that job has (`fits`).
+  When that's not clear, the first it hasn't answered, and the sender reads which others wait and how to name one.
+- One piece of work is one row. A name that goes on where an open job's ends ("X", "X: the look"), or is the check of it, is that
+  job (`same`); when each has words of its own ("… on the phone", "… on the Mac") the sender only reads that the other is open.
+  Whoever is on a job someone gave it stays on it whatever name it gives, unless no word of that is the job's (`apart`), or
+  the user said something to it since: then it's a job of its own. What a
+  lead gives out without a name in one turn with one named job goes under that one, in either order, with the same exception; the
+  sender then reads the command that makes them one. A message keeps the name it
+  was given under (`as`), which finds the job too. `--new` beside `--job`: a job of its own all the same.
+- `pyl agents jobs "<b>" --into "<a>"`: messages, people, what's asked and the time go to a, b's row goes. When both ran at once
+  isn't kept, so the time is the sum, but never more than what passed. `pyl agents jobs "<name>" --new` takes what was given under
+  that name out again; the time stays.
 - Of two, the first that wrote about it asks, the other answers. Done: said so, or everyone asked has answered, the answer is
   read and nobody works on it. A new message to do something opens it again.
 - Time: while at least one agent's turn is on it. Not while its card waits for the user, nor while Pylon is closed.

@@ -1,5 +1,5 @@
 'use strict';
-const { ProjectJobs } = require('./project-jobs');
+const { ProjectJobs, tidy } = require('./project-jobs');
 const { readJson, writeJson } = require('./ground');
 // Handed in (main.js, give):
 //   ai-main: aiPaused
@@ -19,7 +19,7 @@ let J = null;
 const FILE = 'project-jobs.json';
 const projectFor = (t) => (projectOf(workOf(t)) || { id: '' }).id;
 function makeJobs() {
-  const label = (l, id) => l.map((s) => { if (!s.job || s.job.id !== id) return s; const x = Object.assign({}, s); delete x.job; return x; });
+  const mark = (s, f) => { const job = s.job && f(s.job); if (!s.job || job === s.job) return s; const x = Object.assign({}, s, { job }); if (!job) delete x.job; return x; };
   J = new ProjectJobs({
     load: () => readJson(FILE, []), save: (l) => writeJson(FILE, l),
     tasks: () => conns.tasks, task: (id) => conns.task(id), project: projectFor, busy: isBusy,
@@ -29,7 +29,7 @@ function makeJobs() {
     name: (id) => { const t = conns.task(id); return t ? taskName(t) : ''; },
     changed: (id) => { sendPages('project-jobs', { id }); if (devices) devices.phones.project(id); },
     later: () => setImmediate(() => { if (!isQuitting()) look(); }),
-    unmark: (ids, id) => { for (const t of ids.map((x) => conns.task(x)).filter(Boolean)) conns.updateTask(t.id, { steps: label(t.steps || [], id), queue: label(t.queue || [], id) }); },
+mark: (ids, f) => { for (const t of ids.map((x) => conns.task(x)).filter(Boolean)) conns.updateTask(t.id, { steps: (t.steps || []).map((x) => mark(x, f)), queue: (t.queue || []).map((x) => mark(x, f)), ...(t.job ? { job: f(t.job) || undefined } : {}) }); },
   });
   try { J.mend(); } catch (e) { console.error('The jobs after a crash:', e); }
   process.on('exit', () => { try { J.shut(); } catch (e) { console.error('Saving the jobs:', e.message); } });
@@ -63,11 +63,14 @@ const long = (ms) => { const m = Math.round(ms / 60000); return m < 1 ? '' : m <
 const when = (at) => new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const lineFor = (j) => [`“${j.name}”`, j.who.name, STATE[j.state], long(j.ms + (j.since ? Date.now() - j.since : 0))].filter(Boolean).join(' · ');
 function jobsCmd(argv, ctx) {
+  const at = argv.findIndex((a) => /^--into(=|$)/.test(a)), into = at < 0 ? null : tidy(argv[at].includes('=') ? argv[at].slice(7) : argv[at + 1]);
+  if (at >= 0) argv = argv.filter((a, i) => i !== at && (i !== at + 1 || argv[at].includes('=')));
   const me = ctx.task && conns.task(ctx.task), mine = me && projectOf(workOf(me)), flags = argv.filter((a) => /^--/.test(a)), name = argv.filter((a) => !/^--/.test(a)).join(' ').trim();
-  const odd = flags.find((f) => !/^--(paused|done|go)$/.test(f)), what = flags.length ? flags[0].slice(2) : '';
-  if (odd || flags.length > 1) return { out: `${odd ? `pyl agents jobs takes no ${odd}` : 'One at a time'}: pyl agents jobs ["<name>" [--paused|--go|--done]]`, code: 64 };
+  const odd = flags.find((f) => !/^--(paused|done|go|new)$/.test(f)), what = flags.length ? flags[0].slice(2) : '';
+  if (odd || flags.length > 1 || (flags.length && into !== null)) return { out: `${odd ? `pyl agents jobs takes no ${odd}` : 'One at a time'}: pyl agents jobs ["<name>" [--paused|--go|--done|--new|--into "<another>"]]`, code: 64 };
   const l = mine ? [mine] : me && !me.assistant ? [] : projects().live(wsFor(ctx));
   if (!l.length) return { out: 'Jobs are a project’s, and you’re on none.', code: 64 };
+  if (into !== null && (!name || !into || /^--/.test(into))) return { out: 'Say which job goes into which: pyl agents jobs "<name>" --into "<the one that stays>"', code: 64 };
   if (!name) {
     if (what) return { out: `Say which job: pyl agents jobs "<name>" --${what}`, code: 64 };
     const out = l.map((p) => {
@@ -78,6 +81,19 @@ function jobsCmd(argv, ctx) {
   }
   const j = l.map((p) => J.named(p.id, name)).find(Boolean);
   if (!j) { const near = l.flatMap((p) => J.of(p.id)).filter((x) => J.alike(x.name, name)).slice(-3); return { out: `No job “${name}”.${near.length ? ` Close to it: ${near.map((x) => `“${x.name}”`).join(', ')}.` : ' pyl agents jobs lists them.'}`, code: 64 }; }
+  if (into !== null) {
+    if (ctx.crew) return { out: 'Only the agent itself puts jobs together.', code: 3 };
+    const to = J.named(j.project, into);
+    if (!to) return { out: `No job “${into}” on that project. pyl agents jobs lists them.`, code: 64 };
+    if (to === j) return { out: `“${name}” is in “${j.name}” already.`, code: 64 };
+    J.into(to, j);
+    return { out: `“${j.name}” is in “${to.name}” now, with its messages and its time. ${lineFor(J.row(to))}. To take it out again: pyl agents jobs "${j.name}" --new`, code: 0 };
+  }
+  if (what === 'new') {
+    if (ctx.crew) return { out: 'Only the agent itself takes jobs apart.', code: 3 };
+    const x = J.apart(j, name);
+    return x ? { out: `“${x.name}” is a job of its own again. ${lineFor(J.row(x))}. The time so far stays with “${j.name}”.`, code: 0 } : { out: `“${j.name}” is one job already: nothing in it was given as “${name}” beside something else.`, code: 64 };
+  }
   if (what) {
     if (ctx.crew) return { out: 'Only the agent itself says how a job stands.', code: 3 };
     J.set(j, what, me ? me.id : '');
