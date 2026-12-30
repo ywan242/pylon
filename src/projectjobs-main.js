@@ -1,19 +1,21 @@
 'use strict';
 const { ProjectJobs, tidy, LONG } = require('./project-jobs');
+const BRANCHES = require('./job-branches');
 const SHARE = require('./shared');
 const { readJson, writeJson } = require('./ground');
 // Handed in (main.js, give):
 //   ai-main: aiPaused
 //   asks-main: cardsWait
 //   ground: sendPages taskName wsFor isQuitting
-//   main: conns devices
+//   main: conns devices improve
 //   projects-main: projects projectOf workOf onProject
 //   run-main: isBusy atRest
-let cardsWait, sendPages, taskName, wsFor, isQuitting, conns, devices, projects, projectOf, workOf, isBusy, atRest, aiPaused, onProject;
+//   workspaces-main: ofPylon buildsPylon
+let cardsWait, sendPages, taskName, wsFor, isQuitting, conns, devices, projects, projectOf, workOf, isBusy, atRest, aiPaused, onProject, improve, ofPylon, buildsPylon;
 function take(o) {
   ({ cardsWait = cardsWait, sendPages = sendPages, taskName = taskName, wsFor = wsFor, isQuitting = isQuitting, conns = conns,
     devices = devices, projects = projects, projectOf = projectOf, workOf = workOf, isBusy = isBusy, atRest = atRest, aiPaused = aiPaused,
-    onProject = onProject } = o);
+    onProject = onProject, improve = improve, ofPylon = ofPylon, buildsPylon = buildsPylon } = o);
 }
 
 /* ---------- A project's jobs (src/project-jobs.js) ---------- */
@@ -30,7 +32,8 @@ function makeJobs() {
     cards: (t) => t.status === 'needs' || (atRest(t) && cardsWait(t).length > 0),
     name: (id) => { const t = conns.task(id); return t ? taskName(t) : ''; },
     changed: (id) => { sendPages('project-jobs', { id }); if (devices) devices.phones.project(id); },
-    later: () => setImmediate(() => { if (!isQuitting()) look(); }),
+    later: () => setImmediate(() => { if (!isQuitting()) { look(); branches(); } }),
+    heads: (id) => (inGit.has(id) ? [...inGit.get(id).heads.keys()] : null), inGit: (t) => { const p = projectOf(t); return !!p && inGit.has(p.id) && buildsPylon(t); },
 mark: (ids, f) => { for (const t of ids.map((x) => conns.task(x)).filter(Boolean)) conns.updateTask(t.id, { steps: (t.steps || []).map((x) => mark(x, f)), queue: (t.queue || []).map((x) => mark(x, f)), ...(t.job ? { job: f(t.job) || undefined } : {}) }); },
   });
   Object.assign(J, { tell: jobsNote, heard: jobsTold }); // (what a turn begins with: run-main.js)
@@ -38,6 +41,7 @@ mark: (ids, f) => { for (const t of ids.map((x) => conns.task(x)).filter(Boolean
   process.on('exit', () => { try { J.shut(); } catch (e) { console.error('Saving the jobs:', e.message); } });
   conns.on('tasks', soon);
   soon();
+  branches();
   return J;
 }
 const look = () => { try { J.look(); } catch (e) { console.error('Looking at the jobs:', e); } };
@@ -51,13 +55,34 @@ function soon() {
     const now = conns.tasks.filter((t) => !t.archived && !t.there).map((t) => [t.id, t.status, isBusy(t), atRest(t), (t.queue || []).length, t.turnAt, (t.open || []).length, t.interrupted, t.name].join()).join('|');
     if (now === stood) return;
     stood = now;
-    look();
+    look(); branches();
   }, 400);
+}
+// How the jobs' branches stand, in a project whose agents work in git: that's Pylon's own. (In any other each has a copy of Code
+// without git, which Pylon joins into Code as its turn ends: src/projects.js. Nothing there waits to be merged.) Read in the
+// background when something may have changed: who works, a message, the page opened. One at a time, the next two seconds later.
+const inGit = new Map(); // project id → what git said last: { heads, main, said }
+let reading = null, again = false;
+function branches() {
+  if (reading) { again = true; return; }
+  again = false;
+  reading = readBranches().catch((e) => console.error('The jobs’ branches:', e.message)).then(() => new Promise((r) => setTimeout(r, 2000).unref())).then(() => { reading = null; if (again && !isQuitting()) branches(); });
+}
+async function readBranches() {
+  const git = improve && improve.available() && improve.read;
+  for (const p of git ? projects().live().filter(ofPylon) : []) {
+    try {
+      const at = Date.now(), r = await BRANCHES.refs(git), l = J.coded(p.id), said = JSON.stringify([[...r.heads], r.main, l.map((x) => [x.j.id, x.tops])]), same = (inGit.get(p.id) || {}).said === said;
+      inGit.set(p.id, Object.assign(r, { said }));
+      for (const { j, tops } of l) J.read(j, same ? j.branches || [] : await BRANCHES.stand(git, r, tops, j.branches || []), at);
+    } catch (e) { console.error('The branches of', p.name + ':', e.message); }
+  }
+  if (J.dirty && !isQuitting()) look();
 }
 const live = (id) => { const p = projects().get(String(id || '')); return p && !p.archived ? p : null; };
 // (One nobody is at work on, with an agent that's paused among those who have it: its mark, and what that says.)
 const withPause = (j) => { const p = j && j.state === 'open' && (j.whos || [j.who]).map((w) => aiPaused(conns.task(w.id))).find(Boolean); return p ? Object.assign({}, j, { pause: p }) : j; };
-const projectJobs = (id) => (live(id) ? J.list(String(id)).map(withPause) : []);
+const projectJobs = (id) => { if (!live(id)) return []; branches(); return J.list(String(id)).map(withPause); };
 const projectJob = (id, job) => (live(id) ? withPause(J.one(String(id), String(job || ''))) : null);
 
 /* ---------- What an agent is told ---------- */
@@ -94,7 +119,7 @@ function jobsTold(id) {
 const STATE = { needs: 'waits for the user', working: 'working', open: 'open', paused: 'paused until the user says go', done: 'done' };
 const long = (ms) => { const m = Math.round(ms / 60000); return m < 1 ? '' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };
 const when = (at) => new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const lineFor = (j) => [`“${j.name}”`, j.who.name, STATE[j.state], long(j.ms + (j.since ? Date.now() - j.since : 0))].filter(Boolean).join(' · ');
+const lineFor = (j) => [`“${j.name}”`, j.whos.map((x) => x.name).join(' and '), STATE[j.state], j.build === 'review' && j.state !== 'done' ? 'in review' : '', long(j.ms + (j.since ? Date.now() - j.since : 0))].filter(Boolean).join(' · ');
 function jobsCmd(argv, ctx) {
   const val = (f) => { const at = argv.findIndex((a) => a === f || a.startsWith(f + '=')), eq = at >= 0 && argv[at] !== f; if (at < 0) return null; const v = tidy(eq ? argv[at].slice(f.length + 1) : argv[at + 1]); argv = argv.filter((a, i) => i !== at && (eq || i !== at + 1)); return v; };
   const into = val('--into'), call = val('--name');
@@ -141,7 +166,7 @@ function jobsCmd(argv, ctx) {
     return { out: `${lineFor(J.row(j))}.`, code: 0 };
   }
   const x = J.one(j.project, j.id);
-  return { out: [lineFor(x), ...x.messages.map((m) => `  ${when(m.at)} · ${m.from.name} to ${m.to.name}: ${m.line}`), ...(x.messages.some((m) => m.task) ? ['', `A message in full: pyl agents show "<agent>", or pyl agents find "<words>" --in "<agent>"`] : [])].join('\n'), code: 0 };
+  return { out: [lineFor(x), ...x.branches.map((b) => `  branch ${b.name} · ${{ review: 'in review', merged: 'merged' }[b.state] || 'building'}`), ...x.messages.map((m) => `  ${when(m.at)} · ${m.from.name} to ${m.to.name}: ${m.line}`), ...(x.messages.some((m) => m.task) ? ['', `A message in full: pyl agents show "<agent>", or pyl agents find "<words>" --in "<agent>"`] : [])].join('\n'), code: 0 };
 }
 
 module.exports = { take,

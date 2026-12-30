@@ -6,8 +6,11 @@
 // was done, open: [who was asked and hasn't answered: { from, to, at, was }], answered, paused, done: { at, by } once it's said,
 // ms, since, on: { agent: since when }, spent: { agent: ms }, names, n, msgs: [{ n, from, to, line, at, by: 'name' when --job was given with it,
 // 'auto' when Pylon named it, as: the name it was given under, when that isn't the job's }], old: [names it had], full: what Pylon's name for
-// it was cut from, cuts: [those of its old names that were cut], was: [ids of jobs put into it], state }.
+// it was cut from, cuts: [those of its old names that were cut], was: [ids of jobs put into it], state,
+// branch: what its branches begin with, also: [those of jobs put into it], told: { agent: its branch }, branches: [as git says:
+// job-branches.js], parts, has, build: as the pages show them, in: when all were found merged { tips, at: when that wasn't so yet }, landed: the tips it was done with }.
 const crypto = require('crypto');
+const { slug, free } = require('./job-branches');
 
 /* ---------- Names ---------- */
 const plain = (s) => String(s || '').replace(/```[\s\S]*?```/g, ' ').replace(/^[ \t]*(?:#{1,6}|>|[-*]|\d+[.)])[ \t]+/gm, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|__|`/g, '');
@@ -85,13 +88,15 @@ function apart(name, j) {
 const called = (j) => [j.name, j.full, ...(j.old || [])].filter(Boolean);
 // Only the beginning of what it's about, as Pylon cut it: another may begin the same. (A name it was given since says it whole.)
 const cut = (j, name) => ((j.auto && j.full && name === j.name) || (j.cuts || []).includes(name));
+const tops = (j) => [j.branch, ...(j.also || [])].filter(Boolean);
 const RANK = { needs: 0, working: 1, open: 2, paused: 3, done: 4 };
 const said = (j, n) => ({ id: j.id, project: j.project, name: j.name, n }); // what a message has of it (n: which of its messages)
 
 class ProjectJobs {
   // o: { load() → [jobs], save([jobs]), tasks(), task(id), project(t) → the id of the one it works on, or '', under(a, b): agent a sits
   // under b, busy(t), cards(t): it waits for the user, name(id) → or '', changed(project), mark([tasks], f): what their messages have of
-  // a job becomes f(it), nothing: it goes, later(): look() in a moment, once the message is in both conversations }
+  // a job becomes f(it), nothing: it goes, later(): look() in a moment, once the message is in both conversations, heads(project): the
+  // branches in its git, or null, inGit(t): that agent works in it }
   constructor(o) { this.o = o; this.items = o.load() || []; this.views = new Map(); this.dirty = false; }
   get(id) { return this.items.find((j) => j.id === id) || this.items.find((j) => (j.was || []).includes(id)) || null; }
   of(project) { return this.items.filter((j) => j.project === project); }
@@ -164,6 +169,8 @@ class ProjectJobs {
       fresh = true;
       by = auto ? 'auto' : 'name';
       const x = { id: 'j' + crypto.randomBytes(4).toString('hex'), project: p, name: tidy(name), ...(auto ? { auto: true } : {}), by: from.id, at, end: 0, open: [], answered: false, paused: false, done: null, ms: 0, since: 0, on: {}, spent: {}, names: {}, n: 0, msgs: [], state: 'open' };
+      const heads = this.o.heads(p);
+      if (heads) x.branch = free(name, heads, this.of(p).flatMap(tops));
       this.items.push(x);
       return x;
     };
@@ -199,8 +206,11 @@ class ProjectJobs {
     if (!j) return { words: '' };
     const was = !fresh && j.state;
     const own = why && as; // (what it would be called as a job of its own)
-    this.put(j, from, to, text, at, by, why && key(j.name) === key(want.name) ? '' : as);
+    const asks = this.put(j, from, to, text, at, by, why && key(j.name) === key(want.name) ? '' : as);
+    const mine = (t) => `${j.branch}/${slug(t.name) || t.id}`, tells = (t) => { if (!j.branch || (j.told || {})[t.id] || !this.o.inGit(t)) return false; j.told = Object.assign({}, j.told, { [t.id]: 1 }); return true; };
+    const branch = asks && !want.done && !want.paused && tells(to) ? mine(to) : '';
     const note = [`${fresh ? 'New job' : was === 'done' && j.open.length && !want.done ? 'Its job, open again' : 'Its job'}: “${j.name}”.`];
+    if (branch && tells(from)) note.push(`Your own code for it: branch ${mine(from)}.`);
     if (want.name && j.name.length > LONG && key(j.name) === key(want.name) && (fresh || j.msgs.length === 1 || why)) note.push(`That’s long for a name in the list, 3 to 6 words are enough: pyl agents jobs "${j.name}" --name "<shorter>".`);
     const more = owes.filter((x) => x !== j);
     if (more.length) note.push(`You owe ${this.o.name(to.id) || 'it'} an answer on ${more.map((x) => `“${x.name}”`).join(' and ')} too: give that one with --job "${more[0].name}".`);
@@ -213,10 +223,11 @@ class ProjectJobs {
     else if (j.paused) note.push(`Paused until the user says go. Once they do: pyl agents jobs "${j.name}" --go.`);
     if (j.state === 'done' && !j.done && j.open.length) j.state = 'open';
     this.now_();
-    return { job: said(j, j.n), words: ' ' + note.join(' ') };
+    return { job: said(j, j.n), words: ' ' + note.join(' '), branch };
   }
   // On disk with the message itself; the list hears of it a moment later.
   now_() { this.o.save(this.items); this.dirty = true; this.o.later(); }
+  // → whether it asks for something
   put(j, from, to, text, at, by = '', as = '') {
     // Of two, the first that wrote about it is the one who asks; the other answers.
     const first = j.msgs.find((m) => (m.from === from.id && m.to === to.id) || (m.from === to.id && m.to === from.id)), back = !!first && first.from === to.id;
@@ -224,7 +235,8 @@ class ProjectJobs {
     j.msgs.push({ n: ++j.n, from: from.id, to: to.id, line: lineOf(text), at, ...(by ? { by } : {}), ...(as ? { as } : {}) });
     j.at = at;
     if (back) this.answered(j, to.id, from.id, true);
-    else if (gist(text)) { j.open = j.open.filter((h) => h.from !== from.id || h.to !== to.id).concat({ from: from.id, to: to.id, at, was: j.done }); j.done = null; }
+    else if (gist(text)) { j.open = j.open.filter((h) => h.from !== from.id || h.to !== to.id).concat({ from: from.id, to: to.id, at, was: j.done }); j.done = null; return true; }
+    return false;
   }
   // It answered: what it had asked of others for this is over too, once it owes nobody.
   answered(j, asker, by, well) {
@@ -295,6 +307,7 @@ class ProjectJobs {
     a.at = Math.max(a.at, b.at);
     a.old = [...(a.old || []), ...(b.old || [])];
     if (b.cuts) a.cuts = [...(a.cuts || []), ...b.cuts];
+    if (tops(b).length) { a.also = [...(a.also || []), ...tops(b)]; a.branches = [...(a.branches || []), ...(b.branches || [])]; delete a.in; }
     a.was = [...(a.was || []), b.id, ...(b.was || [])];
     this.items = this.items.filter((j) => j !== b);
     this.label(a, b.id, more);
@@ -342,16 +355,47 @@ class ProjectJobs {
       if (j) { const x = at(j); if (waits) x.needs.push(t.id); else if (works) x.works.push(t.id); else x.holds = true; }
     }
     for (const j of this.items) {
-      const x = on.get(j) || { needs: [], works: [], holds: false }, works = j.done || j.paused ? [] : x.works, was = j.state;
+      const x = on.get(j) || { needs: [], works: [], holds: false }, was = j.state;
+      // Its branches are all in main: that's done, once for each time, when nobody is at it and nothing was asked for since.
+      const idle = !x.works.length && !x.needs.length && !x.holds, in_ = j.in && j.in.tips !== j.landed;
+      if (in_ && !j.done && !j.paused && idle && !j.open.some((h) => h.at > j.in.at)) this.end(j, '');
+      const works = j.done || j.paused ? [] : x.works, left = (j.branches || []).some((b) => b.state === 'building');
       if (works.length || j.since) this.clock(j, works, now);
-      j.state = j.done ? 'done' : j.paused ? 'paused' : x.needs.length ? 'needs' : works.length ? 'working' : !j.open.length && j.answered && !x.holds ? 'done' : 'open';
+      j.state = j.done ? 'done' : j.paused ? 'paused' : x.needs.length ? 'needs' : works.length ? 'working' : !j.open.length && j.answered && !x.holds && !left ? 'done' : 'open';
+      if (in_ && j.state === 'done') j.landed = j.in.tips;
       if (j.state === 'done' && was !== 'done') j.end = now; else if (j.state !== 'done') j.end = 0;
-      j.who = this.whose(j, x.needs, works);
-      const v = JSON.stringify([j.name, j.who, this.o.name(j.who), j.state, j.since, j.at]);
+      const p = this.parts(j, x), who = this.whose(j, x.needs, works), has = j.state === 'done' || j.state === 'paused' ? [] : p.has;
+      j.who = has.length && !has.includes(who) ? has[0] : who;
+      Object.assign(j, { build: p.build, parts: p.l, has: [...new Set([j.who, ...has])] });
+      const v = JSON.stringify([j.name, j.who, this.o.name(j.who), j.state, j.since, j.at, p]);
       if (this.views.get(j.id) !== v) { this.views.set(j.id, v); this.moved(j.project); this.dirty = true; }
     }
     if (this.dirty) this.save();
   }
+  // Its branches as a page shows them: { name, who: who made it (it ends in their name), state }. In review: they're at rest and asked
+  // for nothing more, and what's still asked for is with one that has no branch in it. Nobody found for a branch: building.
+  parts(j, x) {
+    const own = (b) => {
+      const t = tops(j).find((y) => b.name.startsWith(y + '/')), n = t && b.name.slice(t.length + 1);
+      if (!n) return '';
+      return (Object.keys(j.names).map((id) => ({ id, s: slug(this.o.name(id) || j.names[id]) })).filter(({ s }) => s && (n === s || n.startsWith(s + '-') || n.startsWith(s + '/'))).sort((p, q) => q.s.length - p.s.length)[0] || { id: '' }).id;
+    };
+    const all = (j.branches || []).filter((b) => b.state !== 'gone'), l = all.filter((b) => b.state !== 'new').map((b) => ({ name: b.name, who: own(b), state: b.state })), left = l.filter((b) => b.state !== 'merged');
+    const asks = j.open.filter((h) => !j.open.some((y) => y.from === h.to)).map((h) => h.to), looks = asks.filter((id) => !all.some((b) => own(b) === id));
+    for (const b of left) if (b.who && looks.length && ![...asks, ...x.works, ...x.needs].includes(b.who)) b.state = 'review';
+    // Who has it now: those at work on it or waiting, and those who look at what's in review.
+    const has = [...new Set([...x.needs, ...x.works, ...(left.some((b) => b.state === 'review') ? looks : [])])];
+    return { l, has, build: !l.length ? '' : all.every((b) => b.state === 'merged') ? 'merged' : left.length && l.length === all.length && left.every((b) => b.state === 'review') ? 'review' : 'building' };
+  }
+  // What git says of them. now: when it was asked.
+  read(j, branches, now = Date.now()) {
+    const l = branches.filter((b) => b.state !== 'new'), tips = l.length && branches.every((b) => b.state === 'merged') ? l.map((b) => `${b.name} ${b.tip}`).join() : '';
+    if (tips && (j.in || {}).tips !== tips) j.in = { tips, at: j.asked || 0 }; else if (!tips) delete j.in;
+    j.asked = now;
+    if (JSON.stringify(branches) !== JSON.stringify(j.branches || [])) { j.branches = branches; this.dirty = true; }
+  }
+  // The ones whose branches may still change.
+  coded(project) { return this.of(project).filter((j) => tops(j).length && !(j.state === 'done' && (j.branches || []).every((b) => b.state === 'merged' || b.state === 'gone'))).map((j) => ({ j, tops: tops(j) })); }
   clock(j, works, now) {
     for (const [id, since] of Object.entries(j.on)) if (!works.includes(id)) { j.spent[id] = (j.spent[id] || 0) + Math.max(0, now - since); delete j.on[id]; }
     for (const id of works) if (!j.on[id]) j.on[id] = now;
@@ -396,7 +440,7 @@ class ProjectJobs {
 
   /* ---------- What the pages get ---------- */
   person(j, id) { return { id, name: this.o.name(id) || j.names[id] || '' }; }
-  row(j) { return { id: j.id, name: j.name, who: this.person(j, j.who || j.by), state: j.state, ms: j.ms, since: j.since, at: j.end || j.at }; }
+  row(j) { return { id: j.id, name: j.name, who: this.person(j, j.who || j.by), state: j.state, ms: j.ms, since: j.since, at: j.end || j.at, whos: (j.has || [j.who || j.by]).map((id) => this.person(j, id)), build: j.build || '', branches: (j.parts || []).map((b) => ({ name: b.name, who: b.who ? this.person(j, b.who) : null, state: b.state })) }; }
   list(project) { return this.of(project).map((j) => this.row(j)).sort((a, b) => RANK[a.state] - RANK[b.state] || b.at - a.at); }
   one(project, id) {
     const j = this.get(id);

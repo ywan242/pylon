@@ -564,6 +564,8 @@ function makeImprove(o) {
   }
 
   return { available, ensure, ensureSync, src, base, branch: BRANCH, gitDir, root: ROOT, start, agents: () => T.agents, shown: () => !!T.show, stop, stopAll, sweep, used, evaluate, text, waitFor, shot, click, key, type, pagesText, logs: (n) => T.logs.slice(-(n || 80)).join('\n') || '(nothing yet)', running: () => !!T.proc,
+    // Only to read (src/job-branches.js).
+    read: async (args) => { const r = await git(args); if (r.code) throw Object.assign(new Error(r.err || 'git'), { code: r.code }); return r.out; },
     update, undo, takeBack, updates, versions, sync, afterStart };
 }
 

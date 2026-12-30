@@ -125,7 +125,7 @@ hears it with its next turn, and a message from its lead brings it back, before 
 that one is in the lead's team or wrote to it, the lead is asked which. What the user or a guest writes to it brings it back
 too, for a day at least. The user bringing it back (Settings › Archived agents) keeps it in the list. One for a topic never goes by itself, nor one from before this mark.
 
-### Jobs (src/project-jobs.js, src/projectjobs-main.js)
+### Jobs (src/project-jobs.js, src/projectjobs-main.js, src/job-branches.js)
 
 What the project's agents are doing and did, on its page and in `pyl agents jobs`. Nobody keeps the list: a message between
 two agents on the project carries a job (`job: { id, project, name, n }` on its step in both conversations, n: which of the
@@ -156,6 +156,17 @@ job's messages), and the rest is read from the messages and from who works.
 - Of two, the first that wrote about it asks, the other answers. Done: said so, or everyone asked has answered, the answer is
   read and nobody works on it. A new message to do something opens it again.
 - Time: while at least one agent's turn is on it. Not while its card waits for the user, nor while Pylon is closed.
+- Its branches, on the project Pylon itself, whose agents work in git (elsewhere copies have no git, and nothing there waits to be
+  merged): a job gets a name for them once, from its own ("AI limits" → `ai-limits`, `-2` when that's taken), and keeps it when it's
+  renamed. Who is first asked to do something for it reads its own, `ai-limits/engine`, under the message; the sender reads its
+  one too. Never both `ai-limits` and `ai-limits/engine`: git can't. Pylon only reads them, and makes, renames or deletes none.
+- A branch is new (nothing done on it yet, by its log: it counts for nothing), building, merged (in main, here or on origin) or
+  gone (deleted, or merged as other commits). All merged, nobody at work on it and nothing asked since: the job is done, once
+  for each time. One not merged keeps it open though all have answered. One that's gone does neither. `--done` always works.
+- In review: every branch not merged is at rest, its agent asked for nothing more, and what's still asked for is with an agent
+  that has no branch in it. It's then with that one (`whos`).
+- Read in the background, when who works changed, a message was sent or the page opens, at most every two seconds; what git said
+  the same as before isn't looked at again. Jobs from before have no branch name and stay as they were.
 - Looked at when who works, waits or has mail changed, not with each step. Only messages from this on have one.
 - Kept in project-jobs.json by the project's id. A guest sees a job's name on a message only with every agent on it shared.
 
