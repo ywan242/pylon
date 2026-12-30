@@ -159,15 +159,16 @@ function titled() {
 $('scroll').addEventListener('scroll', titled, { passive: true });
 // … : what takes the note out of Pylon or looks after it. What's in it changes by typing or asking.
 const MORE = () => [{ id: 'share', label: 'Share…' }, { sep: true }, { id: 'x:pdf', label: 'Export as PDF' }, { id: 'x:docx', label: 'Export as Word' }, { id: 'x:md', label: 'Export as Markdown' }, { id: 'x:html', label: 'Export as web page' }, { id: 'x:copy', label: 'Copy as Markdown' }, { sep: true }, { id: 'pin', label: S.pin ? 'Unpin' : 'Pin' }, { id: 'reveal', label: 'Show in Finder' }, { sep: true }, { id: 'delete', label: 'Delete note…', danger: true }];
-Frame.on(async (id) => {
-  if (id === 'comment') { if (C) C.toggle(); return; }
-  if (id === 'share') { sharePop($('pbMore'), 'notes', REL, document.title); return; }
-  if (id.startsWith('x:')) {
-    exportAs(id.slice(2));
-  } else if (id === 'reveal') call('note-reveal', REL);
+Frame.on((id) => {
+  if (id === 'comment') { if (C) C.toggle(); } else moreDo(id);
+});
+function moreDo(id) {
+  if (id === 'share') sharePop($('pbMore'), 'notes', REL, document.title);
+  else if (id.startsWith('x:')) exportAs(id.slice(2));
+  else if (id === 'reveal') call('note-reveal', REL);
   else if (id === 'pin') pinChoice('note', REL).then((p) => p.run());
   else if (id === 'delete') askDelete();
-});
+}
 // Export and delete, from the toolbar's menus or the panel's bar.
 async function exportAs(as) {
   await save();
@@ -324,13 +325,7 @@ document.addEventListener('click', async (e) => {
   if (!m) return;
   const items = MORE(), p = await pinChoice('note', REL);
   items.splice(items.findIndex((x) => x.id === 'pin'), 1, p);
-  popMenu(m, items, (id) => {
-    if (id === 'share') sharePop(m, 'notes', REL, document.title);
-    else if (id.startsWith('x:')) exportAs(id.slice(2));
-    else if (id === 'pin') p.run();
-    else if (id === 'reveal') call('note-reveal', REL);
-    else if (id === 'delete') askDelete();
-  });
+  popMenu(m, items, (id) => (id === 'pin' ? p.run() : moreDo(id)));
 });
 // Comment: on a paragraph, a heading, a list item or a row of a table in the note.
 const C = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'note:' + REL, part: (el) => (el.closest('#doc') ? el.closest('li, p, h1, h2, h3, h4, h5, h6, pre, blockquote, tr') || null : null) }) : null;

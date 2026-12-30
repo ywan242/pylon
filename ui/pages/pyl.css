@@ -14,12 +14,8 @@ body { min-height: 100vh; }
 .hhead button, .hhead a, .hhead label, .hhead input { -webkit-app-region: no-drag; }
 .hhead > .ui-spacer { margin-left: auto; }
 .thead .tof { color: var(--text-faint); white-space: nowrap; flex: none; }
-.hhead h1 .hws { margin-left: 8px; font-weight: 400; color: var(--text-faint); }
 .hbody { padding: var(--s-2) var(--page-pad) var(--s-12); display: flex; flex-direction: column; }
-.ui-seg .n, .ptab .n { color: var(--text-faint); font-weight: 400; }
-
-/* The apps: a launcher of 40px icons. */
-.launch { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.ptab .n { color: var(--text-faint); font-weight: 400; }
 
 /* Connections: cards of 44px rows, in columns that line up from one card to the next. */
 .chh h1 + .ui-count { margin-right: var(--s-1); }
@@ -87,9 +83,6 @@ body { min-height: 100vh; }
 /* A narrow page (beside a conversation): less in a row, the name and its state last to go. */
 @media (max-width: 1000px) { .conns, .onews .conns { --ccols: minmax(0, 1fr) 200px 140px; } .onews .conns { --ccols: minmax(0, 1fr) 200px; } .cwhint { display: none; } .crow .where { display: none; } }
 @media (max-width: 760px) { .conns, .onews .conns { --ccols: minmax(0, 1fr) 190px; } .crow .cws { display: none; } .chh .ui-search { width: 160px; } }
-
-.abar { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; margin-bottom: var(--s-4); }
-.cats { flex-wrap: wrap; }
 
 /* ---------- A connection */
 /* One column of groups, as Settings (docs/DESIGN-SYSTEM.md: Card, List row, Section). */
@@ -163,7 +156,6 @@ button.setrow.item:hover { background: var(--hover); }
 .setrow .ic { color: var(--text-dim); display: grid; place-items: center; flex: none; }
 .setrow .ic svg { width: 16px; height: 16px; }
 .setrow .ui-dot, .setrow .ui-caret { margin: 0 5px; }
-.setrow .rd { margin-right: -6px; }
 .setrow.more { justify-content: center; color: var(--text-dim); font-size: var(--t-sm); min-height: 36px; }
 .setrow.none { color: var(--text-faint); }
 /* Keys handed over: the places they may go (a chip each, ✕ to ask again), then each key. */
@@ -623,7 +615,6 @@ button.nhr:hover { background: var(--hover); } button.nhr:active { background: v
 .plan.pinned .plist { padding-top: var(--s-1); }
 .pitem { display: flex; align-items: flex-start; gap: 10px; padding: 3px 0; min-width: 0; }
 .pitem.done .ptx { color: var(--text-faint); }
-.pitem.todo .ptx { color: var(--text-dim); }
 .ptx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .psub { color: var(--text-faint); font-size: var(--t-sm); }
 .pmk { flex: none; width: 14px; height: 14px; margin-top: 3px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line-strong); display: grid; place-items: center; font-size: 9px; font-weight: var(--w-title); }
@@ -666,12 +657,6 @@ button.nhr:hover { background: var(--hover); } button.nhr:active { background: v
 }
 .saved { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; height: 24px; padding: 0 8px 0 0; border: 0; background: none; font: inherit; font-size: var(--t-sm); color: var(--text-faint); }
 .saved svg { width: 14px; height: 14px; } .saved:hover { color: var(--text); }
-.files { box-shadow: var(--e-0); border-radius: var(--r-lg); }
-.files .fh { padding: var(--s-2) var(--s-3); font-size: var(--t-sm); font-weight: var(--w-label); color: var(--text-dim); border-bottom: 1px solid var(--line); }
-.fic { color: var(--text-faint); display: grid; place-items: center; }
-.fname { flex: 1; min-width: 0; padding: 0; border: 0; background: none; text-align: left; font: var(--t-sm) var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
-.fname:hover { text-decoration: underline; text-underline-offset: 2px; }
-.fname.on { color: var(--accent-text); }
 
 /* A task's top row (no tab row above it): its title. It moves the window, like the tab row. */
 .thead { height: 52px; flex: none; display: flex; align-items: center; gap: var(--s-2); padding: 0 48px 0 var(--s-5); }
@@ -691,8 +676,6 @@ button.nhr:hover { background: var(--hover); } button.nhr:active { background: v
 @container (max-width: 560px) { .tlinks .ui-button:not(.on) { padding: 0 6px; } .tlinks .ui-button:not(.on) .lb { display: none; } }
 .tlinks .ui-button.on { background: var(--selected); color: var(--text); }
 .tlinks .n { color: var(--text-faint); font-variant-numeric: tabular-nums; margin-left: 2px; }
-/* Hooks beside the conversation: it takes the panel's place while open. */
-.hic { width: 26px; height: 26px; flex: none; border-radius: var(--r-md); background: var(--bg-soft); display: grid; place-items: center; color: var(--text-dim); }
 /* A hook that stopped, said in one quiet line. */
 .hooknote { text-align: center; color: var(--text-faint); font-size: var(--t-sm); margin: var(--s-2) 0; }
 /* Only the empty parts of the top rows move the window: a drag region would swallow clicks. */
@@ -866,7 +849,6 @@ body.float .att.img, body.float .att.wait { width: 40px; }
 .arow small { display: flex; align-items: center; gap: 6px; margin-top: 1px; font-size: var(--t-sm); color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .arow .st { color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; }
 .arow > svg.go { width: 12px; height: 12px; color: var(--text-faint); }
-.anote { margin: var(--s-2) 2px 0; }
 .acol .ui-section-head { height: 28px; margin: 0 0 6px; }
 .acol .ui-section-head h2 { font-size: var(--t-sm); line-height: 20px; font-weight: var(--w-title); color: var(--text-dim); }
 .acol { width: 100%; }

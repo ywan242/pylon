@@ -40,17 +40,6 @@ class Calendar extends EventEmitter {
   saveEntries() { KEEP.writeJson(this.entFile, this.entries); this.emit('change'); }
   cal(id) { return this.cals.find((c) => c.id === id) || null; }
   calFor(name) { const q = String(name || '').trim().toLowerCase(); return this.cals.find((c) => c.id === q || c.name.toLowerCase() === q) || null; }
-  addCal(name) {
-    const n = String(name || '').trim().slice(0, 40);
-    if (!n) throw new Error('Give the calendar a name.');
-    if (this.calFor(n)) return this.calFor(n);
-    let id = n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cal';
-    for (let i = 2; this.cal(id); i++) id = id.replace(/-\d+$/, '') + '-' + i;
-    const c = { id, name: n, color: COLORS[this.cals.length % COLORS.length] };
-    this.cals.push(c);
-    this.saveCals();
-    return c;
-  }
   setCal(id, patch) {
     const c = this.cal(id);
     if (!c) return null;

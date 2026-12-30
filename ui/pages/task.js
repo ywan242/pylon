@@ -886,8 +886,7 @@ function renderFloat() {
   put($('fsay'), t.error ? `<div class="err">${esc(t.error)}</div>` : said ? md(said.text) : `<span class="ui-hint">${esc(t.prompt.split('\n')[0])}</span>`);
   put($('fplan'), plan.length ? `Plan · ${done} of ${plan.length}${now ? ` · ${esc(now.text)}` : ''}` : '');
   $('fplan').hidden = !plan.length;
-  const w = needs && t.waiting === 'sign-in' ? t.waitingOn : null;
-  renderDock(t, null, busy, working, w, null);
+  renderDock(t, null, busy, working);
   largeStays();
   const sc = $('fsay'); sc.scrollTop = sc.scrollHeight;
   sizeFloat();
@@ -1339,7 +1338,7 @@ function barHtml(cur) {
   h += `<div class="bwhere" title="${esc(f.title || '')}">${crumbs}${f.meta ? `<span class="bmeta">${esc(f.meta)}</span>` : ''}</div>`;
   let group = null;
   for (const a of f.actions || []) {
-    if (a.group !== group) { if (group) h += '</span>'; group = a.group; if (group) h += '<span class="bseg">'; else h += ''; }
+    if (a.group !== group) { if (group) h += '</span>'; group = a.group; if (group) h += '<span class="bseg">'; }
     const label = a.icon ? BAR_ICONS[a.icon] || esc(a.label) : esc(a.label);
     const cls = a.icon && !a.label ? 'ui-button ui-icon-button tool' : a.primary ? 'ui-button primary bbtn' : 'ui-button quiet bbtn';
     h += `<button class="${cls}${a.on ? ' on' : ''}" data-fr="${esc(a.id)}" ${a.disabled ? 'disabled' : ''} title="${esc(a.title || a.label)}" aria-label="${esc(a.title || a.label)}"${a.menu ? ' aria-haspopup="menu"' : ''}>${label}${a.icon && a.label ? esc(a.label) : ''}${a.key ? `<span class="ui-kbd">${esc(a.key)}</span>` : ''}${a.menu && !a.icon ? ICONS.chev : ''}</button>`;
@@ -1620,7 +1619,6 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-runopen]'))) { if (!runPicked(b)) foldRun(b); return; }
   if ((b = el('[data-pold]'))) { oldOpen(b.dataset.pold); return; }
   if ((b = el('[data-ptab]'))) { paneShow(b.dataset.ptab); renderTask(); reload(); return; }
-  if ((b = el('[data-conn]'))) { call('open-conn', b.dataset.conn); return; }
   if ((b = el('[data-open]'))) { call('open-task', b.dataset.open); return; }
   if ((b = el('[data-answer]'))) { answer(b.dataset.answer); return; }
   if ((b = el('[data-qi]'))) { b.blur(); pickQ(Number(b.dataset.qi)); return; } // (the lit row says where the keys are, not a ring left by the click)
@@ -1710,7 +1708,6 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-cstop]'))) { const [item, id] = b.dataset.cstop.split('|'); b.disabled = true; call('design-change-stop', { item, id }).then(reload); return; }
   if ((b = el('[data-cundo]'))) { const [item, id] = b.dataset.cundo.split('|'); b.disabled = true; call('design-change-undo', { item, id, msg: Number(b.dataset.msg) }).then(() => { toast('Undone'); reload(); }).catch(reload); return; }
   if ((b = el('[data-hookshow]'))) { call('agent-open', { id: T.id, what: 'hooks', open: b.dataset.hookshow }); return; }
-  if ((b = el('[data-hconn]'))) { call('open-conn', b.dataset.hconn); return; }
   if ((b = el('[data-pin]'))) { call('shelf-pin', { key: b.dataset.pin, on: b.getAttribute('aria-pressed') !== 'true' }); return; }
   if (!(b = el('[data-act]'))) return;
   const act = b.dataset.act;
@@ -1730,13 +1727,11 @@ document.addEventListener('click', async (e) => {
   else if (act === 'ahooks') ownOpen('hooks');
   else if (act === 'aaccess') ownOpen('access');
   else if (act === 'playout') { const r = b.getBoundingClientRect(); call('pane-menu', { x: r.left, y: r.top, height: r.height, vw: window.innerWidth, expand: T.expand, tab: T.cur && !T.cur.away ? T.cur.tab : '' }); }
-  else if (act === 'ptab') { if (T.cur && !T.cur.away) call('pane-open', T.cur.tab); }
   else if (act === 'fopen') { T.fopen = true; renderTask(); }
   else if (act === 'fmin') { T.fopen = false; renderTask(); }
   else if (act === 'pback') { if (T.awayTab) call('pane-back', T.awayTab); }
   else if (act === 'pwin') { if (T.awayTab) call('pane-show-window', T.awayTab); }
   else if (act === 'show') paneOn();
-  else if (act === 'tab') { if (T.cur) call('pane-open', T.cur.tab); }
   else if (act === 'how') toggleHow('model');
   else if (act === 'effort') toggleHow('effort');
   else if (act === 'add') call('add-conn', {});

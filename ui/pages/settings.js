@@ -10,7 +10,7 @@ const KIND_LABEL = { web: 'Website', api: 'API', ssh: 'SSH', app: 'App' };
 
 const S = {
   s: null, search: [], kinds: {}, status: null, login: {}, vault: null, revealed: {}, edit: null,
-  memos: null, cli: null, privacy: null, about: null, msg: {}, setup: null,
+  memos: null, cli: null, privacy: null, about: null, setup: null,
 };
 
 // A toast: the shared one (ui.toast in ui.js).
@@ -35,7 +35,6 @@ const state = (cls, text) => `<span class="state"><span class="ui-dot ${DOT[cls]
 const head = (title, act) => `<div class="ui-section-head"><h2>${esc(title)}</h2>${act || ''}</div>`;
 // A quiet line under a group.
 const note = (t) => `<p class="note">${t}</p>`;
-const msg = (key) => { const m = S.msg[key]; return m ? `<div class="msg ${m.bad ? 'bad' : 'ok'}">${esc(m.text)}</div>` : ''; };
 
 /* ---------- Appearance ---------- */
 // Page zoom, On opening and Search with are gone from here (20 Dec 2026): their prefs stay, at
@@ -342,8 +341,7 @@ function renderWorkspaces() {
     let r = (cur ? '<span class="st">Current</span>' : btn('Switch', 'ws-switch', { id: w.id }, 'small quiet')) + btn('Show in Finder', 'ws-reveal', { id: w.id }, 'small quiet');
     if (W.list.length > 1) r += btn('Archive…', 'confirm', { key: 'ws:' + w.id }, 'small quiet');
     return row(name, what, r);
-  }).join('') + '</div>'
-    + msg('ws');
+  }).join('') + '</div>';
   $('workspaces').innerHTML = h;
 }
 /* ---------- Archived ---------- */
@@ -625,9 +623,6 @@ document.addEventListener('click', async (e) => {
   switch (d.act) {
     case 'copy': await call('copy', d.text); toast('Copied'); break;
     case 'look-open': call('look-open'); break;
-    case 'copy-token': await call('copy-token'); toast('Token copied'); break;
-    case 'update-check': S.about.update = Object.assign({}, S.about.update, { checking: true }); renderAbout(); S.about.update = await call('update-check'); renderAbout(); break;
-    case 'update-restart': await call('update-restart'); break;
     case 'update-now': {
       const go = !!d.go; // (Restart to update, not Check for updates)
       S.about.update = Object.assign({}, S.about.update, go ? { restarting: true } : { checking: true }); renderAbout();
@@ -641,7 +636,6 @@ document.addEventListener('click', async (e) => {
     case 'usage-see': usageSee(); break;
     case 'usage-set': usageSet().catch(() => {}); break;
     case 'welcome-start': b.disabled = true; try { await call('welcome-start'); } catch (err) { b.disabled = false; } break;
-    case 'check': S.status = null; renderAgents(); await loadStatus(); break;
     case 'connect-one': ui.menu(b, (d.job === 'pictures' ? ['codex', 'antigravity'] : AIS).map((id) => ({ label: AI_NAME[id], icon: mark(id), run: () => connect(id, d.job) }))); break;
     case 'connect': connect(d.id, d.job); break;
     case 'pick': PICK[d.pick](); break;
@@ -668,7 +662,6 @@ document.addEventListener('click', async (e) => {
     case 'project-restore': await call('project-restore', d.id); loadArchived(); toast('Restored'); break;
     case 'ws-reveal': call('ws-reveal', d.id); break;
     case 'ws-new': call('new-ws', {}); break;
-    case 'clear': toast(await call('clear', d.what)); loadPrivacy(); break;
     case 'reveal-data': call('reveal-data'); break;
     // Vault
     case 'vault-new': S.edit = { kind: d.kind }; renderVault(); setTimeout(() => { const f = document.querySelector('[data-vault-form] input'); if (f) f.focus(); }, 0); break;
@@ -690,7 +683,6 @@ document.addEventListener('click', async (e) => {
     case 'vault-copy': if (await call('vault-copy', { id: d.id, field: d.field })) toast('Copied. Clears in a minute.'); break;
     case 'share-paste': await call('share-paste', {}); break;
     case 'email-do': await call('email-do', { what: d.what, arg: d.arg }); break;
-    case 'chrome-site-remove': S.s = await call('settings-set', { key: 'chromeSites', value: S.s.chromeSites.filter((h) => h !== d.host) }); renderVault(); break;
     case 'setup-install': b.disabled = true; { const r = await call('setup-install', d.runs ? { id: d.id, runs: d.runs } : d.id); if (r && !r.ok && r.message) toast(r.message); } break;
     case 'setup-all': b.disabled = true; await call('setup-install-all'); break;
     case 'setup-check': S.setup = null; renderSetup(); await loadSetup(true); break;
@@ -841,7 +833,7 @@ api.on('login', (m) => {
 $('devFold').addEventListener('toggle', () => { $('devNote').hidden = $('devFold').open; });
 (async () => {
   const g = await call('settings-get');
-  S.search = g.search; S.kinds = g.kinds;
+  S.kinds = g.kinds;
   prefs(await call('prefs'));
   took(g.settings); loadEmail(); loadUsage().catch(() => {});
   if (!WELCOME) loadLogin().catch(() => {});

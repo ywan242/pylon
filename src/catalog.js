@@ -234,15 +234,6 @@ function makeCatalog(M) {
     if (!m) return null;
     return { v: m.v, blurb: (entry(m.id) || {}).blurb || '', icon: /^data:image\/(svg\+xml|png);/.test(m.icon || '') ? m.icon : '', waiting: m.pending ? m.pending.v : 0, newer: !!(m.pending && m.pending.why === 'pylon') };
   }
-  // Remove one installed from the catalog: its folder goes, data and all (it can be got again).
-  function remove(ws, cmd) {
-    const St = M.bundle(ws).apps;
-    if (!markOf(St, cmd)) return false;
-    fs.rmSync(St.folder(cmd), { recursive: true, force: true });
-    St.cache.delete(cmd);
-    M.changed();
-    return true;
-  }
 
   let timer = null;
   function start() {
@@ -251,7 +242,7 @@ function makeCatalog(M) {
     timer = setInterval(() => refresh(true), FRESH);
     timer.unref();
   }
-  return { on, start, refresh, available, getApp, offerUpdate, mark, remove };
+  return { on, start, refresh, available, getApp, offerUpdate, mark };
 }
 
 module.exports = { makeCatalog, verify, parseIndex };

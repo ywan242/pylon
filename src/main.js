@@ -39,7 +39,7 @@ const { CodexRunner, findCodex, codexEnv, codexAuth, codexThink, codexLook, forg
 const AGY = require('./antigravity');
 const { AntigravityRunner, findAgy, agyAuth } = AGY;
 const { SignIn } = require('./signin');
-const { Settings, SEARCH } = require('./settings');
+const { Settings } = require('./settings');
 const { Vault, KINDS, fromForm, guess, hostOf, sameSite } = require('./vault');
 const { makeAccounts } = require('./accounts');
 const { Cards, money, WORDS: CARD_WORDS, shows, moving, still, moved, otherTotal } = require('./cards');
@@ -2769,14 +2769,7 @@ function stack() {
 /* ---------- Appearance ---------- */
 const dark = () => nativeTheme.shouldUseDarkColors;
 const pageBg = () => (dark() ? '#131316' : '#FFFFFF');
-// An app off the sidebar (it stays in All apps).
-function appPin(a) {
-  const id = String((a && a.id) || '');
-  const off = (settings.get('unpinnedApps') || []).filter((x) => x !== id);
-  if (id && !(a && a.on)) off.push(id);
-  settings.set('unpinnedApps', off); pushState(); send('prefs', prefs()); return prefs();
-}
-function prefs() { return { svcOpen: settings.get('svcOpen') || {}, unpinned: settings.get('unpinnedApps') || [], uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')], panelHidden: sideHidden(), needs: needsList().length }; }
+function prefs() { return { svcOpen: settings.get('svcOpen') || {}, uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')], panelHidden: sideHidden(), needs: needsList().length }; }
 // Behind the window's layer: the panel's color, so the edges around the page card match it.
 const frameBg = () => (dark() ? '#121215' : '#F1F1EE');
 function applyAppearance() {
@@ -9473,12 +9466,11 @@ function calState(a, B) {
     { id: o.entry.id, title: o.entry.title, cal: o.entry.cal, allDay: o.entry.allDay, repeat: o.entry.repeat, remind: o.entry.remind, notes: o.entry.notes, first: o.entry.start, firstEnd: o.entry.end }));
   return { cals: calendar.cals, items: mine.concat(agentItems(from, to, W)), conn: calConn() };
 }
-// A new entry from the page, into one of your calendars. The Agents calendar is the agents' own: ask one.
+// A new entry from an agent (pyl calendar), into one of your calendars. The Agents calendar is the agents' own: ask one.
 function calAdd(a, B) {
-  const W = B || bundle(wsNow()), calendar = W.calendar;
-  const c = calendar.cal(a.cal);
+  const c = B.calendar.cal(a.cal);
   if (c && c.agents) throw new Error('The Agents calendar shows agents’ timers: ask an agent to add one.');
-  return { entry: calendar.add(a).id };
+  return { entry: B.calendar.add(a).id };
 }
 // Your entries, when they're due (and their reminder before): a Mac notification, once each.
 const calTold = new Set();
@@ -9711,7 +9703,6 @@ function dashView(item) {
     if (tid) { const k = conns.task(tid), i = k && ask ? k.steps.findIndex((s) => s.comments && s.comments.id === ask.id) : 0; x.work = { task: tid, name: k ? taskName(k) : '', status: k ? k.status : 'gone', steps: k && i >= 0 ? k.steps.slice(i).filter((s) => s.kind === 'text' && s.text).slice(-3).map((s) => String(s.text).replace(/[*`#>_]/g, '').split('\n').find((l) => l.trim()) || '').map((l) => l.trim().slice(0, 140)).filter(Boolean) : [] }; }
     if (t.src && t.src.kind === 'script') {
       x.conns = (t.src.conns || []).map((id) => { const c = conns.get(id); return Object.assign({ id, name: c ? c.name : id }, c ? look(c) : {}); });
-      try { x.code = fs.readFileSync(dashboards.script(item, t), 'utf8').slice(0, 6000); } catch (e) { x.code = ''; }
     }
     return x;
   });
@@ -10983,15 +10974,6 @@ function showWeb(t) {
   if (has) { tabs.select(has.id); return; }
   tabs.open(t.url || t.wanted, { src: c ? c.id : '' }).site = t.id;
 }
-// A connection's quick way in: a website's tab (where you sign in), a server's terminal, an API checked.
-async function connGo(id) {
-  const c = conns.get(id);
-  if (!c) return false;
-  if (c.kind === 'web') showWeb(await ensureWebTab(c));
-  else if (c.kind === 'ssh') openTermTab(c);
-  else if (c.kind === 'api') { await connCheck(c).catch(() => {}); pushState(); }
-  return true;
-}
 
 // A website's sign-in goes with its connection: its cookies and what its pages kept, so adding it again
 // starts from nothing. Not while another connection is on the same site; nor Google's, which is the sign-in
@@ -11247,7 +11229,6 @@ async function pageCommand(t, cmd, arg) {
     case 'home': if (catalog) catalog.refresh(false); return pylState(); // and a look for new apps, at most once an hour
     // Which services (a website and its APIs) are open on the Connections page.
     case 'svc-open': { const o = Object.assign({}, settings.get('svcOpen') || {}); const k = String((a || {}).svc || ''); if (a && a.open) o[k] = true; else delete o[k]; settings.set('svcOpen', o); pushState(); return prefs(); }
-    case 'app-pin': return appPin(a);
     // The Apps page: your apps, in every workspace, and the catalog's you don't have.
     case 'apps-mine': return appsMine();
     case 'app-open': {
@@ -11941,7 +11922,6 @@ async function pageCommand(t, cmd, arg) {
       if (o.range !== undefined || o.paused === false) dashTick();
       return true;
     }
-    case 'dash-tile-remove': dashboards.removeTile(String(a.item), String(a.id), me()); return true;
     case 'dash-refresh': {
       const item = String(a.item), m = dashboards.meta(item), B = bundle(wsNow());
       const list = m.tiles.filter((t) => t.src && t.state !== 'making' && t.state !== 'failed' && (a.id ? t.id === a.id : dashboards.trusted(item, t)));
@@ -11963,13 +11943,7 @@ async function pageCommand(t, cmd, arg) {
     // Calendar's page.
     case 'cal-state': return calState(a || {}, bundle(pageWs(t) || wsNow()));
     case 'cal-at': { const x = t && calGo.get(t.id); if (t) calGo.delete(t.id); return x ? calDay(x, pageWs(t)) : null; } // where to open
-    case 'cal-parse': return CAL.parseText(String(a || ''));
-    case 'cal-add': return calAdd(a || {}, bundle(pageWs(t) || wsNow()));
-    case 'cal-change': { if (!calendar.change(String(a.id), a.patch || {})) throw new Error('That entry isn’t there any more.'); return true; }
-    case 'cal-remove': { if (String(a).startsWith('hk_')) hooks.remove(String(a)); else calendar.remove(String(a)); return true; }
     case 'cal-show': calendar.setCal(String(a.id), { hidden: !a.on }); return true;
-    case 'cal-new-calendar': return calendar.addCal(String(a || ''));
-    case 'cal-pause': hookSet(String(a.id), !!a.on); return true;
     case 'cal-task': openTask(String(a)); return true;
     // Hooks: an agent's, beside its conversation; who listens to a connection, on its page.
     case 'hooks-list': return hooksOf(String(a));
@@ -12134,7 +12108,7 @@ async function pageCommand(t, cmd, arg) {
       return true;
     }
     // Settings
-    case 'settings-get': return { settings: settings.all, search: Object.entries(SEARCH).map(([id, s]) => ({ id, name: s.name })), kinds: KINDS };
+    case 'settings-get': return { settings: settings.all, kinds: KINDS };
     case 'settings-set': { if (['pylonProject', 'email', 'emailWas', 'emailHad', 'emailConn', 'emailHalf', 'emailKept', 'emailShut', 'emailOwn', 'emailThen'].includes(String(a.key).split('.')[0])) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'emailMail') { EMAIL.mail(); pushState(); } if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
     case 'status': return agentStatus();
     // Opens at login: as macOS has it. (Turned off in System Settings, only there it's turned on again: that opens.)
@@ -12174,7 +12148,6 @@ async function pageCommand(t, cmd, arg) {
     case 'login-code': if (signIns[a.id]) signIns[a.id].code(a.code); return true;
     case 'login-cancel': if (signIns[a]) signIns[a].cancel(); return true;
     case 'login-tab': { const at = signInTabs[a]; if (at && at.url) shell.openExternal(at.url).catch(() => {}); return true; }
-    case 'copy-token': clipboard.writeText(conf.token); return true;
     case 'token-new': {
       conf.token = crypto.randomBytes(24).toString('hex');
       writeJson('connect.json', conf);
@@ -12215,8 +12188,6 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'privacy-info': { let cache = 0; for (const p of allStores()) cache += await session.fromPartition(p).getCacheSize(); return { shots: dirSize(file('screenshots')), cache }; }
     case 'clear': return clearData(String(a));
-    case 'update-check': return updater ? updater.check() : null;
-    case 'update-restart': return updater ? updater.restart() : false;
     case 'update-now': return updater ? updater.updateNow(!!(a && a.restart)) : { ok: false, message: 'Updates aren’t on.' };
     case 'setup-list': return arg ? setup.refresh() : setup.list();
     case 'setup-install': return a && a.runs ? setup.install(String(a.id), String(a.runs)) : setup.install(String(a)); // (runs: the command the user read on its row)
@@ -12559,7 +12530,6 @@ async function command(cmd, arg) {
     case 'tab-manual': return tabManual(arg);
     case 'app-comment': { const t = tabs.get(String(arg)); if (t && kindOf(t) === 'app') commentToggle(t); return !!t; }
     case 'conns-ws-check': return connsWsCheck(arg || {});
-    case 'update-now': return updater ? updater.updateNow(!!(arg && arg.restart)) : { ok: false };
     case 'tab-select': selectTab(arg); return true;
     case 'tab-close': closeTab(arg); return true;
     case 'open-conn': openConn(String(arg)); return true;
@@ -12573,35 +12543,12 @@ async function command(cmd, arg) {
       if (at && Math.abs(Date.now() - at) < 20000) SCR.now().clickAt = at; // (when it was clicked, by this Mac's clock)
       openTask(id); SCR.now().clickAt = 0; return true;
     }
-    case 'row-conn-rename': renameConn(String(arg.id), arg.name); return true;
-    case 'row-conn-go': return connGo(String(arg));
     case 'side-hidden': return setSideHidden(arg && arg.hidden);
-    case 'svc-open': { const o = Object.assign({}, settings.get('svcOpen') || {}); const k = String((arg || {}).svc || ''); if (arg && arg.open) o[k] = true; else delete o[k]; settings.set('svcOpen', o); pushState(); return prefs(); }
-    case 'svc-rename': {
-      const k = String((arg || {}).svc || ''), name = String((arg || {}).name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
-      if (!k) return false;
-      const o = Object.assign({}, settings.get('svcNames') || {});
-      if (name) o[k] = name; else delete o[k];
-      settings.set('svcNames', o); pushState(); return true;
-    }
-    case 'app-pin': return appPin(arg);
-    case 'app-remove': { const cmd = String(arg).replace(/^app:/, ''); const ok = !!catalog && catalog.remove(wsNow(), cmd); if (ok) { for (const t of tabs.all().slice()) if (kindOf(t) === 'app' && apps.hostOf(t.wc.getURL() || t.wanted || '') === cmd) tabs.close(t.id); if (srcOf(tabs.active) === 'home' || !tabs.active) showSource('home'); appPin({ id: 'app:' + cmd, on: true }); } return ok; }
-    case 'row-conn-remove': {
-      const id = String(arg);
-      const on = srcOf(tabs.active) === id;
-      removeConn(id);
-      if (on) showSource('home');
-      return true;
-    }
     case 'row-task-rename': renameTask(String(arg.id), arg.name); return true;
-    case 'row-task-stop': return stopTask(String(arg));
     case 'row-task-files': return agentFiles(arg);
     // An agent's files in the side panel, and each workspace's Files row.
     case 'shelf-files': openFiles(String((arg || {}).ws || ''), ''); return true;
-    case 'shelf-open': return shelfOpen((arg || {}).key);
     case 'shelf-pin': return shelfPin(arg || {});
-    case 'shelf-rename': return shelfRename((arg || {}).id, (arg || {}).name);
-    case 'shelf-reveal': return shelfReveal((arg || {}).key);
     case 'shelf-drop': { const w = workspaces.get(String((arg || {}).ws || '')), l = ((arg || {}).paths || []).map(String).filter(Boolean); if (!w || !l.length) return 0; return bundle(w.id).files.add(l, { by: 'You' }).items.length; }
     case 'row-task-delete': return deleteTask(String(arg));
     // A field in the left panel (a name being typed): the keys come here, then go back to the page.
@@ -12627,7 +12574,6 @@ async function command(cmd, arg) {
     case 'ws-reveal': { const w = workspaces.get(String(arg || '')); if (w) openOwn(workspaces.dir(w.id)); return true; }
     case 'ws-rename': { workspaces.rename(String(arg.id || ''), String(arg.name || '')); pushState(); sendPages('ws', null); return true; }
     case 'ws-archive': return removeWs(String(arg || '')).then(() => true);
-    case 'row-copy': clipboard.writeText(String(arg || '')); return true;
     case 'site-suggest': return siteSuggest(String(arg || ''));
     case 'ws-switch': return switchWs(String(arg || ''));
     case 'conns-filter': connsFilter = String(arg || ''); pushState(); return true;
@@ -13382,7 +13328,6 @@ function uiHere(P, cmd, a) {
   if (cmd === 'project-rename') { const p = projects().get(String(a.id)); return !!p && p.ws === P.ws && (!ofPylon(p) || buildsPylon(t)); }
   if (cmd === 'row-task-rename') { const x = conns.task(String(a.id)); return !!x && wsOfTask(x) === P.ws && (!onPylon(x) || buildsPylon(t)); }
   if (cmd === 'conn-setup-go') { const x = conns.get(String(a)); return !!x && usable(x, P.ctx) && settingUp.stateOf(x) !== 'stopped'; } // (one that stopped: a click tells its agent to go on)
-  if (cmd === 'cal-pause') return [...WS.values()].some((B) => { const h = B.hooks.get(String(a.id)); return !!h && h.owner === 'agent:' + P.task; });
   return c(a.id);
 }
 // What a page in an agent's window asks of Pylon: on, refused, or put to the user first.

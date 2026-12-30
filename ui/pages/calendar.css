@@ -89,24 +89,6 @@
 .mgrid .more { font-size: var(--t-xs); color: var(--text-faint); padding: 1px 6px; text-align: left; border-radius: var(--r-sm); transition: color var(--d-fast) var(--ease-out); }
 .mgrid .more:hover { color: var(--text); }
 
-/* Year: years one after another */
-.yscroll { flex: 1; min-height: 0; overflow-y: auto; }
-.ysec h2 { position: sticky; top: 0; z-index: var(--z-raised); margin: 0; padding: var(--s-3) var(--page-side) var(--s-2); font-size: var(--t-md); line-height: 22px; font-weight: var(--w-title); background: var(--bg); }
-.ygrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: var(--s-10); row-gap: var(--s-8); padding: var(--s-1) var(--page-side) var(--s-10); }
-.ymon { text-align: left; display: flex; flex-direction: column; gap: var(--s-2); }
-.ymon .mn { font-weight: var(--w-title); transition: color var(--d-fast) var(--ease-out); }
-.ymon.past .mn { color: var(--text-faint); }
-.ymon.cur .mn { color: var(--accent-text); }
-.ymon .g { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 2px; font-size: var(--t-xs); text-align: center; font-variant-numeric: tabular-nums; }
-.ymon .g .h { color: var(--text-faint); padding-bottom: 4px; }
-.ymon .g .d { height: 26px; display: flex; flex-direction: column; align-items: center; }
-.ymon .g .d .x { line-height: 18px; }
-.ymon .g .d.wk .x { color: var(--text-faint); }
-.ymon .g .d.past .x { color: var(--text-off); }
-.ymon .g .d.today .x { width: 18px; height: 18px; border-radius: var(--r-full); background: var(--accent); color: var(--on-solid); font-weight: var(--w-title); }
-.ymon .g .d i { width: 4px; height: 4px; border-radius: 50%; margin-top: 1px; }
-.ymon:hover .mn { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
-
 /* An entry, opened: the shared popover's surface (ui-popover), with what it is and what to do. */
 .pop { width: 340px; display: flex; flex-direction: column; gap: var(--s-3); }
 .pop .meta { display: flex; align-items: center; gap: 6px; font-size: var(--t-sm); color: var(--text-faint); }
@@ -120,23 +102,6 @@
 .pop .acts .danger, .pop .acts .danger:hover { color: var(--bad); }
 .pop a { color: var(--accent-text); text-decoration: none; cursor: default; }
 .pop a:hover { text-decoration: underline; }
-
-/* New / edit, inside the shared dialog (ui.dialog) */
-.sheet .say { width: 100%; margin-bottom: var(--s-4); }
-.sheet .form { display: grid; grid-template-columns: 76px minmax(0, 1fr); row-gap: var(--s-3); align-items: center; }
-.sheet .form > label, .sheet .form > span.k { color: var(--text-dim); font-weight: var(--w-label); }
-.sheet .row { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
-.sheet .row .ui-field { width: auto; }
-.sheet .row label { display: inline-flex; align-items: center; gap: 6px; }
-.sheet input.title { font-weight: var(--w-label); }
-.sheet .calpick { display: flex; gap: var(--s-1); flex-wrap: wrap; }
-.sheet .calpick .ui-button { color: var(--text-dim); }
-.sheet .calpick .ui-button.on { color: var(--text); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
-.sheet .calpick .cd { width: 8px; height: 8px; border-radius: 2px; }
-.sheet .err { min-height: 16px; margin-top: var(--s-3); }
-.sheet .err:empty { display: none; }
-.ui-dialog:has(#sheet) .ui-actions { margin-top: var(--s-5); }
-.ui-dialog:has(#sheet) .ui-actions .danger:first-child { margin-right: auto; }
 
 /* The bar: the dates, the year, back, Today and forward together. */
 .chd.pgbar .yr { font-size: var(--t-sm); line-height: 20px; }

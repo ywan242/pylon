@@ -1,6 +1,6 @@
 /* Notes: the list (browser://notes) and a note in its tab (browser://note). Built from the design
    system (system.css): ui-page-head, ui-search, ui-seg, ui-table, ui-empty, ui-button. */
-.faint { color: var(--text-faint); } .dim { color: var(--text-dim); }
+.faint { color: var(--text-faint); }
 
 /* The list */
 .notespage main { display: flex; flex-direction: column; height: 100vh; }
