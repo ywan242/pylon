@@ -43,7 +43,8 @@ note() { print -r -- "$(date '+%Y-%m-%d %H:%M:%S') $1" >> "$LOG"; }
 exe() { plutil -extract CFBundleExecutable raw -o - "$1/Contents/Info.plist"; }
 team() { codesign -dv --verbose=2 "$1" 2>&1 | sed -n 's/^TeamIdentifier=//p'; }
 build() { codesign -dv --verbose=4 "$1" 2>&1 | sed -n 's/^CDHash=//p'; }
-devid() { codesign -dv --verbose=2 "$1" 2>&1 | grep -q '^Authority=Developer ID Application'; }
+# (Read whole, then compared: grep -q leaves at its first match, codesign fails on the closed pipe, and pipefail makes that a no.)
+devid() { local s=$(codesign -dv --verbose=2 "$1" 2>&1); [[ $s == *$'\n'"Authority=Developer ID Application"* ]]; }
 
 # (Ended just between a swap's two renames, there's no app but the one kept: undo puts it back.)
 if [[ -d $APP ]]; then EXE=$(exe "$APP")
@@ -55,7 +56,7 @@ make() {
   local id=${PYLON_SIGN_ID:-} src stamp=--timestamp
   if [[ -z $id ]]; then
     # By its number: two certificates may have the same name.
-    id=$(security find-identity -v -p codesigning | awk '/"Developer ID Application: /{print $2; exit}')
+    id=$(security find-identity -v -p codesigning | awk '/"Developer ID Application: / && !n++ { print $2 }')
     [[ -n $id ]] || die 'There is no "Developer ID Application" certificate in your Keychain. Nothing was changed.'
   fi
   [[ $id == - ]] && stamp=--timestamp=none
@@ -116,7 +117,7 @@ JS
   sign() { codesign --force --sign "$id" $stamp "$1" 2> "$KEEP/codesign.txt" || { cat "$KEEP/codesign.txt" >&2; rm -rf "$KEEP/new"; die "Couldn't sign ${1#$KEEP/new/}. Nothing was changed."; }; }
   local f
   find "$NEW/Contents" -type f \( -name '*.dylib' -o -name '*.node' -o -perm +111 \) -print0 | while IFS= read -r -d '' f; do
-    [[ $f == "$NEW/Contents/MacOS/"* ]] || ! file -b "$f" | grep -q Mach-O || sign "$f"
+    [[ $f == "$NEW/Contents/MacOS/"* ]] || [[ $(file -b "$f") != *Mach-O* ]] || sign "$f"
   done
   find "$NEW/Contents" -depth \( -name '*.framework' -o -name '*.app' \) -print0 | while IFS= read -r -d '' f; do sign "$f"; done
   sign "$NEW"
