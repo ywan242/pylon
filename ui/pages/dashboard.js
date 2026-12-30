@@ -30,7 +30,7 @@ function tileHtml(t) {
   const w = Math.min(4, Math.max(1, t.w || (t.as === 'number' ? 1 : 2)));
   const chart = t.as === 'line' || t.as === 'bar';
   const making = t.state === 'making', failed = t.state === 'failed', fresh = t.state === 'new';
-  const work = t.change && t.change.state === 'working', cfail = t.change && t.change.state === 'failed';
+  const work = t.change && t.change.state === 'working';
   const broken = !making && !failed && t.error;
   const cls = ['tile', 'w' + w, chart && !making && !failed ? 'chart' : '', S.open === t.id ? 'on' : fresh ? 'fresh' : '', making ? 'making' : '', broken && !fresh ? 'broken' : ''].filter(Boolean).join(' ');
   const rg = !making && !failed && t.src && t.src.kind !== 'sheet' && (t.range && t.range !== 'follow' && t.range !== S.d.range) ? `<span class="rg">· ${esc((S.d.ranges[t.range] || t.range).toLowerCase())}</span>` : '';

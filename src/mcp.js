@@ -21,7 +21,6 @@ const INSTRUCTIONS = 'These tools drive the user\'s own browser, which they are 
 function startMcp({ port, sock, tokens: initial, taskOf, tools, onCall, pyl, proxy }) {
   let tokens = Object.assign({}, initial);
   const sessions = new Map(); // session id → client name
-  const seen = new Map();     // client name → last time it called
   const server = http.createServer(async (req, res) => {
     const reply = (code, body, headers) => {
       res.writeHead(code, Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, headers || {}));
@@ -113,7 +112,6 @@ function startMcp({ port, sock, tokens: initial, taskOf, tools, onCall, pyl, pro
   });
 
   async function handle(m, source, who) {
-    if (m && m.method) seen.set(who, Date.now());
     if (!m || typeof m !== 'object' || m.jsonrpc !== '2.0') return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid request' } };
     if (m.id === undefined || m.id === null) return null; // a notification
     const ok = (result) => ({ jsonrpc: '2.0', id: m.id, result });
@@ -158,7 +156,7 @@ function startMcp({ port, sock, tokens: initial, taskOf, tools, onCall, pyl, pro
           s2.on('error', (e) => console.error('pyl socket:', e.message));
           s2.listen(sock, () => { try { fs.chmodSync(sock, 0o600); } catch (e) { /* fine */ } });
         }
-        resolve({ port: p, sock, server, seen, setTokens: (t) => { tokens = Object.assign({}, t); } });
+        resolve({ port: p, sock, server, setTokens: (t) => { tokens = Object.assign({}, t); } });
       });
     };
     attempt();

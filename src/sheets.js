@@ -14,6 +14,7 @@
 // .xlsx copy is one click.
 const fs = require('fs');
 const KEEP = require('./keep');
+const UNDO = require('./sheet-undo');
 const path = require('path');
 const { EventEmitter } = require('events');
 
@@ -22,7 +23,6 @@ const COLS = 16384, ROWS = 1048576;
 const K = (r, c) => r * COLS + c;
 const rOf = (k) => Math.floor(k / COLS), cOf = (k) => k % COLS;
 const READABLE = new Set(['xlsx', 'xlsm', 'csv', 'tsv', 'xls', 'xlsb', 'ods', 'numbers', 'txt']);
-const UNDO_MAX = 100;
 const YOU = 'You';
 
 /* ---------- Addresses ---------- */
@@ -325,6 +325,7 @@ class Book {
     this.ext = path.extname(file).slice(1).toLowerCase();
     this.sheets = [];
     this.xl = null; // the ExcelJS workbook, for .xlsx: what Pylon doesn't edit is kept in it
+    this.xlTabs = new Map(); // xlId → its tab there. Our own numbers: ExcelJS gives a removed tab's to the next one
     this.readOnly = ''; // why it can't be changed here
     this.undoStack = []; this.redoStack = [];
     this.by = (o && o.by) || '';
@@ -339,7 +340,7 @@ class Book {
     return this.sheets.find((s) => s.name.toLowerCase() === n) || (/^\d+$/.test(String(name)) ? this.sheets[Number(name) - 1] : null) || null;
   }
   sheetOr(name) { const s = this.sheet(name); if (!s) throw Object.assign(new Error(`No sheet “${name}”. Its sheets: ${this.sheets.map((x) => x.name).join(', ')}.`), { code: 64 }); return s; }
-  static newSheet(name) { return { name, cells: new Map(), colW: {}, freeze: { r: 0, c: 0 }, merges: [], val: new Map(), spill: new Map(), spillOf: new Map() }; }
+  static newSheet(name) { return { name, cells: new UNDO.Cells(), colW: {}, freeze: { r: 0, c: 0 }, merges: [], val: new Map(), spill: new Map(), spillOf: new Map() }; }
   // The used part of a sheet: {r2, c2} past the last value, -1 when empty.
   extent(sh) {
     let r2 = -1, c2 = -1;
@@ -518,6 +519,9 @@ function textOf(buf) {
   try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buf); } catch (e) { return new TextDecoder('windows-1252').decode(buf); }
 }
 // What a cell of the file holds, as a cell here has it: its text without its looks, a date as its number.
+// What the file has of a cell besides its words (a link, some of them in bold): it goes where the cell goes
+// (sorted, pasted, taken back). A symbol, so nothing that reads or sends a cell sees it.
+const RICH = Symbol('rich');
 function plainValue(cell) {
   let v = cell.value;
   if (v && typeof v === 'object' && !(v instanceof Date)) {
@@ -563,6 +567,7 @@ async function load(book) {
     book.xl = wb;
     book.sheets = wb.worksheets.map((ws) => {
       const sh = Book.newSheet(ws.name);
+      sh.xlId = newId(book, ws);
       ws.eachRow({ includeEmpty: false }, (row, rn) => (row._cells || []).forEach((cell) => { // (those the file has: it can have one at each end of a row and none between)
         const r = rn - 1, c = cell.col - 1;
         const out = {};
@@ -570,7 +575,7 @@ async function load(book) {
         if (cell.isMerged && cell.master !== cell) return;
         const v = cell.value;
         if (v && typeof v === 'object' && (cell.formula || v.formula)) out.f = cell.formula || v.formula;
-        else out.v = plainValue(cell);
+        else { out.v = plainValue(cell); if (v && (v.hyperlink || v.richText)) out[RICH] = v; }
         const s = {};
         const font = cell.font || {};
         if (font.bold) s.b = true;
@@ -645,6 +650,7 @@ function delimited(book, sh, sep) {
   const lines = rows.map((row) => row.map((s) => (/["\n\r]/.test(s) || s.includes(sep) ? '"' + s.replace(/"/g, '""') + '"' : s)).join(sep));
   return lines.join('\n') + (lines.length ? '\n' : '');
 }
+const newId = (book, ws) => { const id = (book.xlLast = (book.xlLast || 0) + 1); book.xlTabs.set(id, ws); return id; };
 async function save(book) {
   const tmp = book.file + '.pyl-saving';
   if (book.ext === 'csv' || book.ext === 'tsv') {
@@ -657,17 +663,19 @@ async function save(book) {
   }
   const ExcelJS = require('exceljs');
   const wb = book.xl || (book.xl = new ExcelJS.Workbook());
-  // Sheets in the workbook as in the book: by the id each was given, renamed, added, removed, in order.
+  // Tabs in the workbook as in the book, by the id each was given: the ones gone first, then those with another
+  // name out of each other's way (two may swap theirs), then every name, and the new ones.
+  const at = (sh) => book.xlTabs.get(sh.xlId), stays = new Set(book.sheets.map(at));
+  for (const ws of wb.worksheets) if (!stays.has(ws)) wb.removeWorksheet(ws.id);
+  for (const [id, ws] of book.xlTabs) if (!stays.has(ws)) book.xlTabs.delete(id);
+  for (const sh of book.sheets) { const ws = at(sh); if (ws && ws.name !== sh.name) ws.name = `pyl-renaming ${ws.id}`; }
   for (const sh of book.sheets) {
-    let ws = sh.xlId ? wb.getWorksheet(sh.xlId) : wb.getWorksheet(sh.name);
-    if (!ws) ws = wb.addWorksheet(sh.name);
-    sh.xlId = ws.id;
-    if (ws.name !== sh.name) ws.name = sh.name;
+    const ws = at(sh);
+    if (ws) ws.name = sh.name; else sh.xlId = newId(book, wb.addWorksheet(sh.name));
   }
-  for (const ws of wb.worksheets.slice()) if (!book.sheets.some((sh) => sh.xlId === ws.id)) wb.removeWorksheet(ws.id);
-  book.sheets.forEach((sh, i) => { const ws = wb.getWorksheet(sh.xlId); if (ws) ws.orderNo = i; });
+  book.sheets.forEach((sh, i) => { at(sh).orderNo = i; });
   for (const sh of book.sheets) {
-    const ws = wb.getWorksheet(sh.xlId);
+    const ws = at(sh);
     // Merged cells are taken apart while the cells are written, and put together again after: one
     // under a merge would write over its first. One that holds something of its own now stays apart.
     for (const m of Object.values(ws._merges || {})) ws.unMergeCells(m.range);
@@ -676,6 +684,8 @@ async function save(book) {
     ws.eachRow({ includeEmpty: false }, (row, rn) => row.eachCell({ includeEmpty: false }, (cell, cn) => {
       if (!sh.cells.has(K(rn - 1, cn - 1))) { cell.value = null; }
     }));
+    const rich = new Set();
+    for (const cell of sh.cells.values()) if (cell[RICH]) rich.add(JSON.stringify(cell[RICH]));
     for (const [k, cell] of sh.cells) {
       const x = ws.getCell(rOf(k) + 1, cOf(k) + 1);
       if (cell.f) {
@@ -683,9 +693,9 @@ async function save(book) {
         const was = x.value && x.value.shareType === 'array' && x.value.formula === cell.f ? { shareType: 'array', ref: x.value.ref } : {};
         x.value = Object.assign(was, { formula: cell.f, result: isErr(v) ? { error: v.e } : v === null || v === undefined ? undefined : v });
       } else {
-        // One not changed keeps what else the file has of it (a link, words in bold).
-        const want = cell.v === undefined ? null : cell.v;
-        if (x.formula || plainValue(x) !== want) x.value = want;
+        // One not changed keeps what else the file has of it, unless that went with its cell elsewhere.
+        const want = cell.v === undefined ? null : cell.v, own = cell[RICH], had = x.value && (x.value.hyperlink || x.value.richText) ? JSON.stringify(x.value) : '';
+        if (own && plainValue({ value: own }) === want) { if (JSON.stringify(own) !== had) x.value = own; } else if (x.formula || plainValue(x) !== want || rich.has(had)) x.value = want;
       }
       const s = cell.s || {};
       const font = Object.assign({}, x.font || {});
@@ -720,7 +730,7 @@ async function exportBook(book, out, as, sheetName) {
   if (as === 'csv' || as === 'tsv') { fs.writeFileSync(out, delimited(book, sh, as === 'tsv' ? '\t' : ',')); return out; }
   if (as !== 'xlsx') throw new Error('Export as xlsx, csv or tsv.');
   if (book.ext === 'xlsx') { fs.copyFileSync(book.file, out); return out; }
-  const copy = Object.assign(Object.create(Object.getPrototypeOf(book)), book, { file: out, ext: 'xlsx', xl: null,
+  const copy = Object.assign(Object.create(Object.getPrototypeOf(book)), book, { file: out, ext: 'xlsx', xl: null, xlTabs: new Map(),
     sheets: book.sheets.map((x) => Object.assign({}, x, { xlId: undefined })) });
   await save(copy);
   return out;
@@ -793,7 +803,7 @@ class Sheets extends EventEmitter {
     if (o.from) {
       const src = new Book(o.from);
       await load(src);
-      book.sheets = src.sheets.map((s) => Object.assign(Book.newSheet(s.name), { cells: new Map(s.cells), colW: Object.assign({}, s.colW), freeze: Object.assign({}, s.freeze) }));
+      book.sheets = src.sheets.map((s) => Object.assign(Book.newSheet(s.name), { cells: new UNDO.Cells(s.cells), colW: Object.assign({}, s.colW), freeze: Object.assign({}, s.freeze) }));
     } else book.sheets = [Book.newSheet(o.sheet || 'Sheet1')];
     if (o.rows) setRows(book, book.sheets[0], 0, 0, o.rows);
     book.recalc();
@@ -832,7 +842,7 @@ class Sheets extends EventEmitter {
     if (Math.abs(st.mtimeMs - b.savedAt) > 1 && !b.saving && !b.pending) {
       const nb = new Book(b.file);
       try { await load(nb); } catch (e) { return b; }
-      Object.assign(b, { sheets: nb.sheets, xl: nb.xl, csv: nb.csv, readOnly: nb.readOnly, savedAt: st.mtimeMs, undoStack: [], redoStack: [], by: 'Outside Pylon', at: st.mtimeMs });
+      Object.assign(b, { sheets: nb.sheets, xl: nb.xl, xlTabs: nb.xlTabs, xlLast: nb.xlLast, csv: nb.csv, readOnly: nb.readOnly, savedAt: st.mtimeMs, undoStack: [], redoStack: [], by: 'Outside Pylon', at: st.mtimeMs });
       b.recalc();
       b.version++;
       this.emit('change', { file: b.file, by: 'Outside Pylon', full: true });
@@ -850,12 +860,10 @@ class Sheets extends EventEmitter {
     if (b.readOnly) throw Object.assign(new Error(b.readOnly), { code: 65 });
     const lock = this.lockOf ? this.lockOf(b.file) : '';
     if (lock && !(o && o.shared)) throw Object.assign(new Error(lock), { code: 65 });
-    const snap = b.sheets.map((sh) => ({ name: sh.name, xlId: sh.xlId, cells: new Map(sh.cells), colW: Object.assign({}, sh.colW), freeze: Object.assign({}, sh.freeze), merges: sh.merges.slice() }));
-    const before = new Map(b.sheets.map((sh) => [sh, new Map(sh.val)]));
-    const r = fn(b);
+    const before = new Map(b.sheets.map((sh) => [sh, sh.val])); // (recalc makes new ones)
+    const { step, r } = UNDO.record(b, fn);
     b.recalc();
-    b.undoStack.push({ label, by, snap, at: Date.now() });
-    if (b.undoStack.length > UNDO_MAX) b.undoStack.shift();
+    UNDO.push(b.undoStack, Object.assign(step, { label, by }));
     b.redoStack = [];
     const changed = this.after(b, by, before, r && r.full);
     return Object.assign({ book: b, changed }, r || {});
@@ -913,8 +921,8 @@ class Sheets extends EventEmitter {
     const from = redo ? b.redoStack : b.undoStack, to = redo ? b.undoStack : b.redoStack;
     const u = from.pop();
     if (!u) return null;
-    to.push({ label: u.label, by: u.by, snap: b.sheets.map((sh) => ({ name: sh.name, xlId: sh.xlId, cells: new Map(sh.cells), colW: Object.assign({}, sh.colW), freeze: Object.assign({}, sh.freeze), merges: sh.merges.slice() })), at: Date.now() });
-    b.sheets = u.snap.map((s) => Object.assign(Book.newSheet(s.name), { xlId: s.xlId, cells: s.cells, colW: s.colW, freeze: s.freeze, merges: s.merges }));
+    UNDO.turn(b, u);
+    UNDO.push(to, u);
     b.recalc();
     this.after(b, by, null, true);
     return u.label;
@@ -949,6 +957,7 @@ function setCell(sh, r, c, x) {
   // The format its look implies, unless it already has one ($, %, a date).
   if (p.z && !s.z) s.z = p.z;
   const cell = p.f ? { f: p.f } : { v: p.v };
+  if (old[RICH] && !p.f && p.v === old.v) cell[RICH] = old[RICH]; // (the same words typed again)
   if (Object.keys(s).length) cell.s = s;
   if (!cell.f && (cell.v === null || cell.v === undefined) && !cell.s) sh.cells.delete(k); else sh.cells.set(k, cell);
 }
@@ -983,7 +992,7 @@ function formatRange(book, g, delta) {
 // Rows/columns put in (n > 0) before `at`, or taken out (n < 0) from `at`: cells move, and every
 // formula in the book that points past them is shifted.
 function shift(book, sh, axis, at, n) {
-  const moved = new Map();
+  const moved = new UNDO.Cells();
   for (const [k, cell] of sh.cells) {
     let r = rOf(k), c = cOf(k);
     const i = axis === 'r' ? r : c;
@@ -1012,19 +1021,12 @@ function shift(book, sh, axis, at, n) {
   }
   if (axis === 'r' && sh.freeze.r > at) sh.freeze.r = Math.max(at, sh.freeze.r + n);
   if (axis === 'c' && sh.freeze.c > at) sh.freeze.c = Math.max(at, sh.freeze.c + n);
-  // Keep ExcelJS's own rows/columns (fonts, borders) moving the same way.
   sh.merges = (sh.merges || []).map((m) => {
     const f = shiftFormula(m, sh.name, sh.name, axis, at, n);
     const g = /#REF!/.test(f) ? null : parseRange(f);
     return g && (g.r1 !== g.r2 || g.c1 !== g.c2) ? f : '';
   }).filter(Boolean);
-  const ws = book.xl && sh.xlId && book.xl.getWorksheet(sh.xlId);
-  if (ws) {
-    try {
-      for (const m of Object.values(ws._merges || {})) ws.unMergeCells(m.range); // put together again when saved
-      if (axis === 'r') { if (n > 0) ws.spliceRows(at + 1, 0, ...Array.from({ length: n }, () => [])); else ws.spliceRows(at + 1, -n); } else if (n > 0) ws.spliceColumns(at + 1, 0, ...Array.from({ length: n }, () => [])); else ws.spliceColumns(at + 1, -n);
-    } catch (e) { /* its styles stay put */ }
-  }
+  UNDO.shifted(book, { id: sh.xlId, axis, at, n });
 }
 // Rows of a range sorted by columns: keys [{c, desc}]; header keeps the first row in place.
 function sortRange(book, g, keys, header) {

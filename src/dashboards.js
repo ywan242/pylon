@@ -400,24 +400,15 @@ Dashboards.prototype.check = function check(item) {
   if (text !== this.wrote.get(item)) { this.saveMeta(item, m); this.emit('change', { item, what: 'changed' }); }
   return { tiles: m.tiles.length, fresh: m.tiles.filter((t) => t.state === 'new').map((t) => t.title) };
 };
-// Kept tiles an agent took out of dashboard.json: back from the record, or forgotten (the user said so).
+// Kept tiles an agent took out of dashboard.json.
 Dashboards.prototype.goneKept = function goneKept(item) {
   const rec = this.kept(item) || {}, ids = new Set(this.meta(item).tiles.map((t) => t.id));
   return Object.keys(rec).filter((id) => !ids.has(id)).map((id) => rec[id].tile);
 };
-Dashboards.prototype.settleGone = function settleGone(item, back) {
+Dashboards.prototype.forgetGone = function forgetGone(item) {
   const rec = this.kept(item) || {};
-  const gone = this.goneKept(item);
-  if (back) {
-    this.edit(item, (m) => {
-      for (const t of gone) {
-        m.tiles.push(Object.assign({}, t, { state: 'kept' }));
-        const r = rec[t.id];
-        if (t.src && t.src.kind === 'script' && r.code !== null && r.code !== undefined) { const f = this.script(item, t); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, r.code); }
-      }
-    }, '', 'changed');
-  } else { for (const t of gone) delete rec[t.id]; this.saveKept(item, rec); }
-  return gone;
+  for (const t of this.goneKept(item)) delete rec[t.id];
+  this.saveKept(item, rec);
 };
 Dashboards.prototype.problem = function problem(item, errors) { this.problems.set(item, errors); return { errors }; };
 // Changes made outside Pylon (an agent's edits): checked once they settle, and shown.

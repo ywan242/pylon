@@ -251,7 +251,7 @@ function makeCatalog(M) {
     timer = setInterval(() => refresh(true), FRESH);
     timer.unref();
   }
-  return { on, start, refresh, available, getApp, offerUpdate, mark, remove, isFrom: (ws, cmd) => !!markOf(M.bundle(ws).apps, cmd) };
+  return { on, start, refresh, available, getApp, offerUpdate, mark, remove };
 }
 
 module.exports = { makeCatalog, verify, parseIndex };

@@ -15,16 +15,13 @@ const KEEP = require('./keep');
 const path = require('path');
 const { EventEmitter } = require('events');
 const AD = require('./app-data');
+const RESERVED = require('./pyl-words'); // pyl's own words: a new app can't take one as its command
 
 const CMD_RE = /^[a-z][a-z0-9-]{1,23}$/;
 const ARG_TYPES = ['text', 'number', 'boolean', 'date', 'list', 'json', 'file'];
 const DOES = ['read', 'change', 'danger'];
 const KINDS = ['web', 'api', 'ssh'];
 const NEEDS = ['wasm', 'workers', 'webgpu', 'net', 'audio', 'pointer-lock', 'fullscreen', 'gamepad', 'keys', 'commands', 'web', 'ai', 'image'];
-// pyl's own words: an app can't take one as its command.
-const RESERVED = new Set(['help', 'list', 'ls', 'memo', 'about', 'add', 'remove', 'rm', 'web', 'api', 'ssh', 'run', 'run-start', 'run-end', 'call', 'call-start', 'ask',
-  'browse', 'vault', 'triggers', 'trigger', 'on', 'hooks', 'hook', 'watch', 'tasks', 'limit', 'ping', 'apps', 'app', 'notes', 'files', 'sheet', 'sheets', 'calendar', 'cal', 'designs', 'design',
-  'dashboards', 'dashboard', 'videos', 'video', 'guide', 'crew', 'projects', 'project', 'versions', 'version']);
 const MAX_ITEMS = 20 * 1024 * 1024;
 // The version of what Pylon gives apps (app.json, ctx, the page's pylon object). A shared app made
 // with a newer one asks for a newer Pylon.
@@ -41,7 +38,6 @@ function check(raw, dir) {
   if (!isObj(raw)) return { app: null, problems: ['app.json isn’t a JSON object.'] };
   const cmd = String(raw.cmd || '');
   if (!CMD_RE.test(cmd)) p.push('"cmd" is its pyl name: a short lowercase word (a–z, 0–9, -), 2 to 24 letters.');
-  else if (RESERVED.has(cmd)) p.push(`"cmd": “${cmd}” is one of pyl’s own words. Pick another.`);
   if (dir && cmd && path.basename(dir) !== cmd) p.push(`"cmd" is “${cmd}” but its folder is “${path.basename(dir)}”: they must match.`);
   const name = String(raw.name || '').trim();
   if (!name) p.push('"name" is missing: its name, as people see it.');
@@ -115,6 +111,9 @@ function exportsOf(src) {
   return out;
 }
 
+// An app from before pyl had this word: its page and what runs there go on working, but not its commands.
+const takenWords = (cmd) => `“pyl ${cmd}” is a command of Pylon’s own, so this app’s commands can’t be reached; its page works. Give it another name: the same new word for its folder and for "cmd" in app.json.`;
+
 class Apps extends EventEmitter {
   constructor(dir) {
     super();
@@ -150,7 +149,7 @@ class Apps extends EventEmitter {
     return this.cmds().map((cmd) => {
       const r = this.read(cmd);
       const a = (r && r.app) || {};
-      return { cmd, name: a.name || cmd, about: a.about || '', ok: !!(r && r.app && !r.problems.length), problems: r ? r.problems : ['No app.json.'], page: a.page !== false, skill: a.skill || '', guide: !!(a.functions && a.functions.guide) };
+      return { cmd, taken: RESERVED.has(cmd), name: a.name || cmd, about: a.about || '', ok: !!(r && r.app && !r.problems.length), problems: r ? r.problems : ['No app.json.'], page: a.page !== false, skill: a.skill || '', guide: !!(a.functions && a.functions.guide) };
     });
   }
   // An app that works, or an error saying what's wrong with it.
@@ -166,6 +165,7 @@ class Apps extends EventEmitter {
     const r = this.read(cmd);
     if (!r) return [`No app “${cmd}”.`];
     const p = [...r.problems];
+    if (RESERVED.has(cmd)) p.push(takenWords(cmd));
     if (r.app) {
       let src = '';
       try { src = fs.readFileSync(path.join(this.folder(cmd), 'functions.js'), 'utf8'); } catch (e) { /* said above */ }
@@ -386,7 +386,7 @@ function usageOf(app, fn) {
   if (first) parts.sort((x, y) => (x === `<${first}>` ? -1 : y === `<${first}>` ? 1 : 0));
   return `pyl ${app.cmd} ${fn} ${parts.join(' ')}`.trimEnd();
 }
-const riskTag = (f) => (f.does !== 'read' && f.does !== 'change' ? ' (asks the user first)' : '');
+const riskTag = (f) => (f.does !== 'read' && f.does !== 'change' ? ' (deletes, pays or sends)' : '');
 function helpOf(app, only, brief) {
   if (only) { const f = app.functions[only]; return `${usageOf(app, only)}\n  ${f.about}${riskTag(f)}`; }
   const lines = Object.entries(app.functions).map(([fn, f]) => {

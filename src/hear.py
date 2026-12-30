@@ -1,7 +1,7 @@
 # What's said in a recording, each word with its time (pyl video words: src/video-main.js runs it with uv).
 #   hear.py <file> <folder for the model> <file for what's done so far> [<language, like en>]
 # Works five minutes at a time and keeps each, so that stopped halfway it goes on from there.
-# Prints "at <seconds> <length>" as it goes on, then one line of JSON: {"language": …, "words": [[from, to, word], …]}.
+# Prints one line of JSON: {"language": …, "words": [[from, to, word], …]}.
 import json, os, subprocess, sys
 import av
 import numpy as np
@@ -73,7 +73,6 @@ while done['at'] < len(all):
                 to = a / RATE + float(max(w.end, w.start + 0.02))
                 at = begins(all, a + int(w.start * RATE), int(to * RATE)) / RATE
                 done['words'].append([round(at, 2), round(to, 2), t])
-        print('at', round(a / RATE + float(p.end), 1), round(len(all) / RATE, 1), flush=True)
     # (A piece where nobody talks says nothing about the language.)
     done['language'] = done['language'] or (info.language if done['words'] else None)
     done['at'] = b
