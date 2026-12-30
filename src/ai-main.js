@@ -291,6 +291,13 @@ function aiHit(agent, tr, id, why) {
   // An offline line shows only after 30 s of trying: drawn again then.
   if (tr.kind === 'offline' && t.tries === 1) setTimeout(aiChanged, 31000);
 }
+// When its limit resets, by the AI's own numbers (aiusage-main.js), where the error's words didn't say.
+function aiUntil(agent, until) {
+  const t = aiTrouble.get(agent);
+  if (!t || t.kind !== 'limit' || t.until || until <= Date.now()) return;
+  t.until = until;
+  aiSchedule(agent); aiChanged();
+}
 function aiSchedule(agent) {
   const t = aiTrouble.get(agent);
   if (!t) return;
@@ -360,5 +367,5 @@ function aiGo(id, k) {
 
 module.exports = { take,
   agentName, friendly, onToolCall, claudeDefaultModel, updateAgents, agentOptions, agyModelsNow, testAuthNow, setTestAuth,
-  agentStatus, installed, onSignInOpen, onSignInDone, subagentEnv, AI_NAME, aiTrouble, aiView, aiNeeds, aiKey, aiOf, aiHit, aiTry, aiClear,
+  agentStatus, installed, onSignInOpen, onSignInDone, subagentEnv, AI_NAME, aiTrouble, aiView, aiNeeds, aiKey, aiOf, aiHit, aiUntil, aiTry, aiClear,
   aiResume };

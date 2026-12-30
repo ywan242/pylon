@@ -22,6 +22,7 @@ const NEEDS = require('./needs');
 // Handed in (main.js, give):
 //   agents-main: agentsLive goneNote
 //   ai-main: subagentEnv claudeDefaultModel agyModelsNow AI_NAME aiKey aiTrouble aiClear aiHit
+//   aiusage-main: usageTurn
 //   asks-main: approvalWait outside refusals seenTask cardsNamed asks keepAsk
 //   commands-main: pylContext
 //   comments-main: syncComments
@@ -56,7 +57,7 @@ let ACTIVE, conns, PYL_BIN, AGENT_LABEL, conf, turnKey, subagentEnv, TEMP, appro
   designsConn, taskName, openDesign, syncComments, queueNow, AI_NAME, aiKey, inboxGot, inboxRead, sysTold, sysShort, sysStep,
   handedOf, sysBegin, placesIn, refusals, bothEnds, aiTrouble, aiClear, jobOn, aiHit, seenTask, copySave, movesDue, sysSeen,
   tidySoon, paneNew, cardsNamed, shelfStale, pinCards, cardsUnder, tellConnected, jobOver, jobEnded, shortSoon, sendQueued,
-  askers, asks, FAST_MODEL, keepAsk, pingLater;
+  askers, asks, FAST_MODEL, keepAsk, pingLater, usageTurn;
 function take(o) {
   ({ ACTIVE = ACTIVE, conns = conns, PYL_BIN = PYL_BIN, AGENT_LABEL = AGENT_LABEL, conf = conf, turnKey = turnKey,
     subagentEnv = subagentEnv, TEMP = TEMP, approvalWait = approvalWait, pylon = pylon, workspaces = workspaces,
@@ -79,7 +80,7 @@ function take(o) {
     movesDue = movesDue, sysSeen = sysSeen, tidySoon = tidySoon, paneNew = paneNew, cardsNamed = cardsNamed,
     shelfStale = shelfStale, pinCards = pinCards, cardsUnder = cardsUnder, tellConnected = tellConnected, jobOver = jobOver,
     jobEnded = jobEnded, shortSoon = shortSoon, sendQueued = sendQueued, askers = askers, asks = asks, FAST_MODEL = FAST_MODEL,
-    keepAsk = keepAsk, pingLater = pingLater } = o);
+    keepAsk = keepAsk, pingLater = pingLater, usageTurn = usageTurn } = o);
 }
 
 const busyTask = (id) => !!(taskRunners.get(id) || {}).busy;
@@ -740,9 +741,11 @@ function wireTask(id, r) {
       sendNowAt.delete(id);
       { const p = t.kind === 'agent' && codeOf(t); if (p) projects().hold(p.id, id, `${taskName(t)} waits for its AI. Its next turn goes on with them.`).catch((e) => console.error('A copy of', p.name, e.message)); }
       aiHit(aiKey(t), h.tr, id, h.text);
+      usageTurn(aiKey(t), h.tr.kind === 'limit');
       seenTask();
     }
     else if (it.kind === 'end') {
+      usageTurn(aiKey(t));
       // Nothing runs any more: a command or subagent cut off midway isn't left spinning.
       if (steps.some((x) => x.state === 'run')) conns.updateTask(id, { steps: steps.map((x) => (x.state === 'run' ? Object.assign({}, x, { state: 'error', out: x.out || 'Stopped.' }) : x)) });
       const now = conns.task(id);

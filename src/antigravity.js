@@ -39,7 +39,7 @@ async function findAgy(force) {
     const ver = ((v.stdout + v.stderr).match(/\d+\.\d+\.\d+\S*/) || [''])[0];
     // --no-server: alone in its own process, so inside Pylon's sandbox whatever else of it runs on this Mac.
     const h = await sh(c, ['--help'], { env, timeout: 15000 });
-    found = { ok: true, path: c, version: ver || '?', env, alone: /--no-server\b/.test(h.stdout + h.stderr) };
+    found = { ok: true, path: c, version: ver || '?', env, alone: /--no-server\b/.test(h.stdout + h.stderr), usage: /^\s+usage\s/m.test(h.stdout + h.stderr) };
     return found;
   }
   found = { ok: false, env };

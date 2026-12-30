@@ -99,6 +99,7 @@ const GROUND_ = require('./ground'), { findAgy, agyAuth, RECENT_ERRORS, LOG, tra
   pushState, cmdScope, THUMBS, isQuitting, setComesBack, calling, isGoingAway, withCsp, TEST_COPY } = GROUND_;
 const AGENTS_ = require('./agents-main'), { agentsLive, WORKSPACES, AGENTS, pieces, PROJECT_API, agentNewTask } = AGENTS_;
 const AI_ = require('./ai-main'), { agentName, friendly, onToolCall, updateAgents, agentStatus, onSignInOpen, onSignInDone, aiResume } = AI_;
+const AIUSAGE_ = require('./aiusage-main');
 const ASKS_ = require('./asks-main'), { outside, prompt, answer, seenTask, asks, calledOff, lateSaid, openAsks, openPast, closed, cancelAsk, approve, approveWhy,
   inCall, cutOff, othersBusy, quiet, loading, asksLive, askUser } = ASKS_;
 const ATTACH_ = require('./attach-main'), { attachSent } = ATTACH_;
@@ -153,6 +154,7 @@ const PARTS = [
   GROUND_,
   AGENTS_,
   AI_,
+  AIUSAGE_,
   ASKS_,
   ATTACH_,
   BROWSE_,

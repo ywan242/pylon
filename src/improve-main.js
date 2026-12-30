@@ -11,6 +11,7 @@ const { wsOf } = require('./connections');
 const { stepWords } = require('./pylon');
 // Handed in (main.js, give):
 //   ai-main: agentStatus
+//   aiusage-main: usageRead usageLines
 //   ground: trace LOG STARTED wsNow RECENT_ERRORS TRACE
 //   layout-main: sideHidden
 //   made-main: inWelcome
@@ -20,13 +21,14 @@ const { stepWords } = require('./pylon');
 //   window-main: toast
 //   workspaces-main: pylonFolders buildsPylon bundle improverOf
 let projects, settings, pylonFolders, improve, conns, taskRunners, runTask, trace, toast, sideHidden, inWelcome, workspaces, LOG,
-  tools, buildsPylon, devices, STARTED, agentStatus, wsNow, bundle, RECENT_ERRORS, pylon, improverOf, TRACE;
+  tools, buildsPylon, devices, STARTED, agentStatus, wsNow, bundle, RECENT_ERRORS, pylon, improverOf, TRACE, usageRead,
+  usageLines;
 function take(o) {
   ({ projects = projects, settings = settings, pylonFolders = pylonFolders, improve = improve, conns = conns,
     taskRunners = taskRunners, runTask = runTask, trace = trace, toast = toast, sideHidden = sideHidden, inWelcome = inWelcome,
     workspaces = workspaces, LOG = LOG, tools = tools, buildsPylon = buildsPylon, devices = devices, STARTED = STARTED,
     agentStatus = agentStatus, wsNow = wsNow, bundle = bundle, RECENT_ERRORS = RECENT_ERRORS, pylon = pylon,
-    improverOf = improverOf, TRACE = TRACE } = o);
+    improverOf = improverOf, TRACE = TRACE, usageRead = usageRead, usageLines = usageLines } = o);
 }
 
 // For a script or program Pylon runs: the project's folder too, which is closed to an agent off the project anyway.
@@ -147,6 +149,7 @@ function pylonState(im, bare) {
   out.push(`Pylon ${app.getVersion()} · ${improve && improve.available() ? 'run from ' + improve.root.replace(os.homedir(), '~') : 'packaged'} · agent: ${settings.get('agent')}`);
   head('Workspaces:');
   for (const w of workspaces.list()) out.push(`  ${w.id}  ${w.name}${w.id === wsNow() ? '  (shown)' : ''}`);
+  if (!bare) { head('AI plans, used:'); for (const l of usageLines()) out.push('  ' + l); } // (bare: a report, which goes to another Mac)
   head('Connections:');
   for (const c of conns.list().filter((x) => x.kind !== 'app')) out.push(`  ${c.id.padEnd(22)} ${c.kind.padEnd(4)} ${(c.state || 'unchecked').padEnd(9)} ${c.stateNote || ''}${c.kind !== 'app' ? `  [${wsOf(c).join(', ')}]` : ''}`);
   head('Apps:');
@@ -213,6 +216,7 @@ async function pylonCmd(argv, who, ctx) {
   if (ctx.crew && ['update', 'undo'].includes(sub)) return { out: 'Only the agent itself asks to update.', code: 3 };
   if (!im) return { out: 'This Pylon isn\'t run from its source, so it can\'t change itself.', code: 3 };
   try {
+    if (sub === 'state' || sub === 'status') await usageRead(8000);
     if (sub === 'state' || sub === 'status') return { out: pylonState(im), code: 0 };
     if (sub === 'errors') return { out: RECENT_ERRORS.slice(-(Number(flag('n')) || 80)).join('\n') || 'No errors since Pylon started.', code: 0 };
     if (sub === 'log') { const g = flag('grep'); return { out: TRACE.filter((l) => !g || l.toLowerCase().includes(String(g).toLowerCase())).slice(-(Number(flag('n')) || 120)).join('\n') || 'Nothing traced since Pylon started.', code: 0 }; }

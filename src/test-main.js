@@ -9,6 +9,7 @@ const crypto = require('crypto');
 // Handed in (main.js, give):
 //   agents-main: pieces
 //   ai-main: setTestAuth agentStatus aiClear aiView
+//   aiusage-main: usageAnew
 //   asks-main: quiet signWaits askUser othersBusy
 //   cli-main: checkSetup
 //   commands-main: pylContext
@@ -26,7 +27,7 @@ const crypto = require('crypto');
 let devices, TRACE, panelNow, pieces, writeJson, setTestQuit, askQuit, quiet, atWork, pylonReport, setTestAuth, agentStatus,
   sendPages, checkSetup, aiClear, conns, wireTask, lastTurn, aiView, openTask, bundle, wsOfTask, ensureWebTab, signWaits,
   showTab, openDesign, pylon, apps, kindOf, showSource, isTask, param, openNote, cmdScope, pylContext, turnKeys, paneNow,
-  askUser, othersBusy, frameBg;
+  askUser, othersBusy, frameBg, usageAnew;
 function take(o) {
   ({ devices = devices, TRACE = TRACE, panelNow = panelNow, pieces = pieces, writeJson = writeJson, setTestQuit = setTestQuit,
     askQuit = askQuit, quiet = quiet, atWork = atWork, pylonReport = pylonReport, setTestAuth = setTestAuth,
@@ -35,7 +36,7 @@ function take(o) {
     ensureWebTab = ensureWebTab, signWaits = signWaits, showTab = showTab, openDesign = openDesign, pylon = pylon, apps = apps,
     kindOf = kindOf, showSource = showSource, isTask = isTask, param = param, openNote = openNote, cmdScope = cmdScope,
     pylContext = pylContext, turnKeys = turnKeys, paneNow = paneNow, askUser = askUser, othersBusy = othersBusy,
-    frameBg = frameBg } = o);
+    frameBg = frameBg, usageAnew = usageAnew } = o);
 }
 
 // What's on screen, bottom to top: { v, b: its place in the window }, with the views laid over another one.
@@ -65,8 +66,9 @@ async function testCommand(cmd, arg) {
   if (cmd === 'test-report') return arg ? devices.report(String(arg)) : pylonReport(''); // as pyl pylon report does
   if (cmd === 'test-hold') { const until = Date.now() + Math.min(5000, Number(arg) || 1000); while (Date.now() < until); return true; }
   if (cmd === 'test-fake-ai') {
+    // How much of its plan is used, as ai-usage.js would say it: {claude: {plan: 'Max', windows: [{name: 'week', used: 91, resets: …}], full: false, until: 0}}.
     // Shown as signed out: {claude: false, codex: false, antigravity: false}; null shows them as they are.
-    setTestAuth(arg || null);
+    setTestAuth(arg || null); usageAnew();
     const st = await agentStatus();
     sendPages('status', st);
     checkSetup();

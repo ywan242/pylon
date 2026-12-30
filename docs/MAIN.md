@@ -34,6 +34,7 @@ made for one piece of work.)
 | notify-main.js | notifications, the Dock's number, the phone's pings |
 | saveforms-main.js | "Save this password?" after a sign-in |
 | ai-main.js | the AIs: signed in, models, trouble and going on after it |
+| aiusage-main.js | how much of each AI's plan is used, and when it resets (ai-usage.js asks them) |
 | mail-main.js | mail for sign-ins: codes, links, a new account |
 | signin-main.js | the card to sign in to a website |
 | paykey-main.js | cards for a payment and for a key |

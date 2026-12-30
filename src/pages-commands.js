@@ -23,6 +23,7 @@ const { VERSION } = require('./mcp');
 // Handed in (main.js, give):
 //   agents-main: AGENTS
 //   ai-main: aiTry agentOptions agentStatus testAuthNow installed
+//   aiusage-main: usageAsk
 //   asks-main: seenTask asks answeredHere answer cardsWait signWaits cardFront writings needsList needsPastNow pastList pastOpen placeAt
 //   attach-main: DRAFTS staged attachInfo attachMove attachSave inAtt IMG_EXT attachedOf attachThumb
 //   cli-main: checkSetup cliInfo cliInstall
@@ -89,7 +90,7 @@ let prefs, bare, setSideHidden, openSettings, welcomeStart, inWelcome, usageTold
   PAGES_SEEN, cardsWait, signWaits, cardFront, showUse, paneMine, showTab, writings, leftOf, leftOut, answerTask, needsList,
   needsPastNow, pastList, pastOpen, placeAt, openProject, findAgy, agentOptions, terms, localTermStart, termStart, localTermSize, mailNow, checkSetup,
   agentStatus, installed, signIns, setup, testAuthNow, signInTabs, conf, writeJson, mcp, cliInfo, cliInstall, confirmOwner, allStores,
-  dirSize, clearData, updater, projectJobs, projectJob;
+  dirSize, clearData, updater, projectJobs, projectJob, usageAsk;
 let jobAsk = null; // { id: a project, job }: come for that one on its page
 function take(o) {
   ({ prefs = prefs, bare = bare, setSideHidden = setSideHidden, openSettings = openSettings, welcomeStart = welcomeStart,
@@ -142,7 +143,7 @@ function take(o) {
     terms = terms, localTermStart = localTermStart, termStart = termStart, localTermSize = localTermSize, mailNow = mailNow,
     checkSetup = checkSetup, agentStatus = agentStatus, installed = installed, signIns = signIns, setup = setup, testAuthNow = testAuthNow,
     signInTabs = signInTabs, conf = conf, writeJson = writeJson, mcp = mcp, cliInfo = cliInfo, cliInstall = cliInstall,
-    confirmOwner = confirmOwner, allStores = allStores, dirSize = dirSize, clearData = clearData, updater = updater, projectJobs = projectJobs, projectJob = projectJob } = o);
+    confirmOwner = confirmOwner, allStores = allStores, dirSize = dirSize, clearData = clearData, updater = updater, projectJobs = projectJobs, projectJob = projectJob, usageAsk = usageAsk } = o);
 }
 
 async function pageCommand(t, cmd, arg) {
@@ -1053,6 +1054,8 @@ async function pageCommand(t, cmd, arg) {
     case 'settings-get': return { settings: settings.all, kinds: KINDS };
     case 'settings-set': { if (['pylonProject', 'email', 'emailWas', 'emailHad', 'emailConn', 'emailHalf', 'emailKept', 'emailShut', 'emailOwn', 'emailThen'].includes(String(a.key).split('.')[0])) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'emailMail') { mailNow().mail(); pushState(); } if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
     case 'status': return agentStatus();
+    // How much of each AI's plan is used (aiusage-main.js): what's known now; the event ai-usage has what's new.
+    case 'ai-usage': return usageAsk();
     // Opens at login: as macOS has it. (Turned off in System Settings, only there it's turned on again: that opens.)
     case 'login-item': {
       if (!SHUT.on) return null;

@@ -45,6 +45,20 @@ async function account(c, fresh) {
   } finally { s.end(); }
 }
 
+// How much of the plan is used, as its /status shows it (ai-usage.js reads it) → its account/rateLimits/read, or { why }.
+async function limits(c) {
+  const s = server(c, {});
+  try {
+    const a = (await s.ask('account/read', { refreshToken: false })).account;
+    if (!a) return { why: 'signedout' };
+    if (a.type !== 'chatgpt') return { why: 'key' };
+    return await s.ask('account/rateLimits/read');
+  } catch (e) {
+    if (/unknown variant|method not found/i.test(e.message)) return { why: 'old' };
+    throw e;
+  } finally { s.end(); }
+}
+
 // As SignIn (signin.js), with a code: start() → { ok, url, code } or { ok: false, message }; 'done' when it's over.
 class CodeSignIn extends EventEmitter {
   constructor({ find }) { super(); this.find = find; this.on_ = null; }
@@ -77,4 +91,4 @@ class CodeSignIn extends EventEmitter {
   cancel() { if (this.on_) this.on_.end({ ok: false, cancelled: true }); }
 }
 
-module.exports = { account, CodeSignIn };
+module.exports = { account, limits, CodeSignIn };
