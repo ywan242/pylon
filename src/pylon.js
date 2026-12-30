@@ -839,21 +839,23 @@ any other, in any workspace. A one-off job is an agent for just that job, not in
                                              An agent in another workspace gets a copy of just that.
                                              If it has to wait for the user, you get a message saying
                                              for what: tell them
-                                             --job "<name>": the project's job it's on, in a short
-                                             sentence: a new name begins one, a known one goes on with
-                                             it. Mostly not needed: an answer, and what you pass on
+                                             --job "<name>": the project's job it's on, 3 to 6 words
+                                             like a title: a new name begins one, a known one goes on
+                                             with it. Mostly not needed: an answer, and what you pass on
                                              while you work on one, have its job by themselves, and
                                              work you give an agent under you begins one, named by its
                                              first line. (pyl agents new takes --job too.) One request
                                              of the user is one job: its parts and its check keep its
                                              name. A name that goes on from an open one's is that job;
                                              --new beside --job: it's another one all the same
-  pyl agents jobs ["<name>" [--paused|--go|--done|--new|--into "<another>"]]
+  pyl agents jobs ["<name>" [--paused|--go|--done|--new|--name "<shorter>"|--into "<another>"]]
                                              your project's jobs: who has each, how it stands, for how
                                              long it was worked on. With a name: its messages. --paused:
                                              until the user says go (--go); --done: it's over. Both also
                                              go beside --job on a message. --into: it was the same
                                              job, all of it goes there; --new takes it out again
+                                             --name: call it something shorter; the old name still
+                                             finds it
   pyl agents new "<name>" --about "<what it's for>" --handover "<what it should know>"
       [--in <workspace>] [--under <agent> [--temporary] | --project <project>] [--attach "<name>"|<path>]
                                              make one, without asking (in another workspace, the
@@ -3707,13 +3709,13 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // workspace, maybe under another agent. An agent reaches its peers (on its own: every other agent on
   // its own, in any workspace; in a team: the others in it), its lead and its own team. Another agent's
   // team is reached through that agent, which leads it (mayWrite).
-  const AGENTS_USAGE = 'pyl agents [list] | <words> | show [<agent>] [--steps] | find "<words>" [--in <agent>] | new --once "<job>" [--conn <conn>] | wait [<agent> …] | message <agent> "<text>" [--job "<name>"] [--attach "<name>"|<path>] | jobs ["<name>" [--paused|--go|--done|--new|--into "<another>"]] | new "<name>" --about "<what it\'s for>" --handover "<what it should know>" [--in <workspace>] [--under <agent> [--temporary] | --project <project>] [--attach "<name>"|<path>] | under <agent> <lead>|none | archive <agent> | restore <agent>';
+  const AGENTS_USAGE = 'pyl agents [list] | <words> | show [<agent>] [--steps] | find "<words>" [--in <agent>] | new --once "<job>" [--conn <conn>] | wait [<agent> …] | message <agent> "<text>" [--job "<name>"] [--attach "<name>"|<path>] | jobs ["<name>" [--paused|--go|--done|--new|--name "<shorter>"|--into "<another>"]] | new "<name>" --about "<what it\'s for>" --handover "<what it should know>" [--in <workspace>] [--under <agent> [--temporary] | --project <project>] [--attach "<name>"|<path>] | under <agent> <lead>|none | archive <agent> | restore <agent>';
   // The project's job a message is on (src/project-jobs.js): --job "<name>", and beside it --paused or --done. → { argv: the rest, job, no: why not }
   const takeJob = (argv) => {
     const i = argv.findIndex((a) => /^--job(=|$)/.test(a));
     if (i < 0) return { argv, job: {} };
     const eq = argv[i].startsWith('--job='), name = String(eq ? argv[i].slice(6) : argv[i + 1] || '').replace(/\s+/g, ' ').trim();
-    if (!name || (!eq && /^--[a-z]/.test(name))) return { argv, no: { out: 'Nothing was sent: --job needs the job’s name, as a short sentence: --job "Sign in to Google without a new window". pyl agents jobs lists those there are.', code: 64 } };
+    if (!name || (!eq && /^--[a-z]/.test(name))) return { argv, no: { out: 'Nothing was sent: --job needs the job’s name, 3 to 6 words like a title: --job "AI usage and limits". pyl agents jobs lists those there are.', code: 64 } };
     const rest = argv.filter((a, n) => n !== i && (eq || n !== i + 1) && !/^--(paused|done|new)$/.test(a));
     return { argv: rest, job: { name, own: argv.includes('--new'), paused: argv.includes('--paused'), done: argv.includes('--done') } };
   };

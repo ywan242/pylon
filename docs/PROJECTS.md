@@ -144,6 +144,12 @@ job's messages), and the rest is read from the messages and from who works.
   lead gives out without a name in one turn with one named job goes under that one, in either order, with the same exception; the
   sender then reads the command that makes them one. A message keeps the name it
   was given under (`as`), which finds the job too. `--new` beside `--job`: a job of its own all the same.
+- Told by name (`jobsNote`): an agent that has others to write to reads the open jobs with its turn, its own and its team's first,
+  ten at most, and those done in the last hour. Only when there's one it hasn't been told (`jobsTold`), and all again after its
+  conversation was shortened. In a guest's turn, only jobs whose agents they all have.
+- A name is a title, 3 to 6 words. One Pylon makes is cut to about 40 characters and compared by all its words (`full`), as two
+  requests may begin alike. A long one is taken as it is, and the sender reads how to shorten it: `pyl agents jobs "<name>"
+  --name "<shorter>"`; the names before (`old`) still find the job.
 - `pyl agents jobs "<b>" --into "<a>"`: messages, people, what's asked and the time go to a, b's row goes. When both ran at once
   isn't kept, so the time is the sum, but never more than what passed. `pyl agents jobs "<name>" --new` takes what was given under
   that name out again; the time stays.

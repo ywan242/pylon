@@ -5,7 +5,8 @@
 // Kept in project-jobs.json, by the project's id. A job: { id, project, name, auto: Pylon named it, by: who began it, at, end: when it
 // was done, open: [who was asked and hasn't answered: { from, to, at, was }], answered, paused, done: { at, by } once it's said,
 // ms, since, on: { agent: since when }, spent: { agent: ms }, names, n, msgs: [{ n, from, to, line, at, by: 'name' when --job was given with it,
-// 'auto' when Pylon named it, as: the name it was given under, when that isn't the job's }], was: [ids of jobs put into it], state }.
+// 'auto' when Pylon named it, as: the name it was given under, when that isn't the job's }], old: [names it had], full: what Pylon's name for
+// it was cut from, was: [ids of jobs put into it], state }.
 const crypto = require('crypto');
 
 /* ---------- Names ---------- */
@@ -22,7 +23,8 @@ const REPORT = /^(?:status )?(?:(?:update|status|report|done|finished|merged)(?:
 const DID = /^(?:done|finished|merged)\s/i, ASKS = /^(?:(?:and|so|then|also),? )?(?:(?:now|next|then|please|can you|could you|would you|will you)\b(?!,? (?:it|its|it's|it’s|the|they|there|this|that|these|all|we|i|everything)\b))/i;
 const WENT = /\b(?:is|are|went|was|were) (?:in|live|done|merged|out|pushed|finished|ready|fixed|released)[.!]?$/i;
 // What a message asks for, in its first sentence, or '' when it asks for nothing.
-function gist(text) {
+const gist = (text) => short(asksFor(text));
+function asksFor(text) {
   let l = plain(text).split('\n').map(tidy).filter(Boolean);
   while (l.length) {
     const m = THANKS.exec(l[0]);
@@ -40,14 +42,17 @@ function gist(text) {
   if (!l.length) return '';
   const one = (/^.{12,}?[.!?](?=\s|$)/.exec(l[0]) || [l[0]])[0].replace(/[\s.:;,]+$/, '');
   if (WENT.test(one)) return '';
-  return short(one[0].toUpperCase() + one.slice(1));
+  return one[0].toUpperCase() + one.slice(1);
 }
-// A name fits a row: what comes after its first part goes ("…, so screens can show it").
+// A name is a title: what comes after its first part goes ("…, so screens can show it"), and small words left at its end.
 const OPENS = /^(?:(?:your |the )?(?:job|task)(?:\s*[:–—]\s*| is (?:to )?)|please[,.!]?(?:\s+|$)(?:(?:can|could|would|will) you )?)/i;
-function short(s, n = 70) {
+const LONG = 50, SMALL = /\s+(?:an?|the|of|to|and|or|but|so|in|on|at|by|for|from|with|when|how|what|why|which|who|where|that|this|is|are|was|be|it|its|as|if|into|than|not|can|will|their|your|my|our|each|every)$/i;
+function short(s, n = 40) {
   if (s.length <= n) return s;
-  const at = [...s.slice(0, n + 1).matchAll(/[,;:(–—]| - | so /g)].map((m) => m.index).filter((i) => i >= 20).pop();
-  return at ? s.slice(0, at).replace(/[\s,;:(–—-]+$/, '') : s.slice(0, n).replace(/\s+\S*$/, '') + '…';
+  const at = [...s.slice(0, n + 1).matchAll(/[,;:(–—]| - | so /g)].map((m) => m.index).filter((i) => i >= 12).pop();
+  s = at ? s.slice(0, at) : s.slice(0, n + 1).replace(/\s+\S*$/, '');
+  for (let was = ''; was !== s;) { was = s; s = s.replace(/[\s,;:(–—-]+$/, '').replace(SMALL, ''); }
+  return s;
 }
 const words = (s) => new Set(key(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !/^(?:the|and|for|with|from|that|this|its|into)$/.test(w)));
 function close(a, b) {
@@ -73,10 +78,11 @@ const one_ = (a, b) => same(a, b) || (CHECK.test(a) && same(a.replace(CHECK, '')
 // most of it is in none of the job's messages.
 const ANY = new Set('pylon agent user page phone mac app work job make show build fix check review test add new please when what how why not all each'.split(' '));
 function apart(name, j) {
-  const w = (s) => [...words(s)].map((x) => (x.length > 3 ? x.replace(/s$/, '') : x)).filter((x) => !ANY.has(x)), its = w(name), mine = new Set(w(j.name)), told = new Set(j.msgs.flatMap((m) => w(m.line)));
+  const w = (s) => [...words(s)].map((x) => (x.length > 3 ? x.replace(/s$/, '') : x)).filter((x) => !ANY.has(x)), its = w(name), mine = new Set(w(called(j).join(' '))), told = new Set(j.msgs.flatMap((m) => w(m.line)));
   return its.length > 0 && !its.some((x) => mine.has(x)) && its.filter((x) => told.has(x)).length < its.length / 2;
 }
 
+const called = (j) => [j.name, j.full, ...(j.old || [])].filter(Boolean);
 const RANK = { needs: 0, working: 1, open: 2, paused: 3, done: 4 };
 const said = (j, n) => ({ id: j.id, project: j.project, name: j.name, n }); // what a message has of it (n: which of its messages)
 
@@ -89,9 +95,11 @@ class ProjectJobs {
   of(project) { return this.items.filter((j) => j.project === project); }
   // By its name, or by one that what's in it was given under.
   named(project, name) {
-    const k = key(name), l = this.of(project), own = l.filter((j) => key(j.name) === k), in_ = l.filter((j) => j.msgs.some((m) => m.as && key(m.as) === k)), open = (j) => j.state !== 'done';
+    const k = key(name), l = this.of(project), own = l.filter((j) => key(j.name) === k), in_ = l.filter((j) => (j.old || []).some((x) => key(x) === k) || j.msgs.some((m) => m.as && key(m.as) === k)), open = (j) => j.state !== 'done';
     return own.find(open) || in_.find(open) || own.pop() || in_.pop() || null;
   }
+  // What Pylon named, asked again in the same words.
+  whole(project, full) { const k = key(full), l = this.of(project).filter((j) => called(j).some((x) => key(x) === k)); return l.find((j) => j.state !== 'done') || l.pop() || null; }
   alike(a, b) { return close(a, b); }
   // An open one that may be the same under another name.
   near(j) { return this.of(j.project).find((x) => x !== j && x.state !== 'done' && close(x.name, j.name)) || null; }
@@ -133,7 +141,7 @@ class ProjectJobs {
   // Of the jobs an answer may be on: the one its first line clearly fits best, by words only one of them has (its name, and what
   // `to` asked of `from` for it: a branch, a version, a page). null: that's not clear.
   fits(l, from, to, text) {
-    const has = l.map((j) => words([j.name, ...j.msgs.filter((m) => m.from === to.id && m.to === from.id).map((m) => m.line)].join(' '))), its = [...words(lineOf(text))];
+    const has = l.map((j) => words([...called(j), ...j.msgs.filter((m) => m.from === to.id && m.to === from.id).map((m) => m.line)].join(' '))), its = [...words(lineOf(text))];
     const n = has.map((x) => its.filter((w) => x.has(w) && has.filter((y) => y.has(w)).length === 1).length), top = Math.max(...n), i = n.indexOf(top);
     return top > 1 && n.every((k, m) => m === i || k * 2 <= top) ? l[i] : null;
   }
@@ -158,7 +166,7 @@ class ProjectJobs {
       return x;
     };
     const asked = (a, b) => this.of(p).filter((x) => x.open.some((h) => h.from === a.id && h.to === b.id)).sort((x, y) => y.at - x.at)[0] || null;
-    const on = this.now(from), like = (name) => { const l = this.of(p).filter((x) => x.state !== 'done' && one_(name, x.name)); return l.includes(on) ? on : l.sort((x, y) => y.at - x.at)[0] || null; };
+    const on = this.now(from), like = (name, whole) => { const l = this.of(p).filter((x) => x.state !== 'done' && called(x).some((y) => (whole && x.full && y === x.name ? false : one_(name, y)))); return l.includes(on) ? on : l.sort((x, y) => y.at - x.at)[0] || null; };
     const under = (x, name, because) => { as = tidy(name); why = because; return x; };
     if (want.name) {
       // (own: it's a job of its own, whatever it's like)
@@ -171,7 +179,7 @@ class ProjectJobs {
       else if (auto && auto.by === from.id && !apart(want.name, auto)) { j = auto; under(j, auto.name, 'you gave that out in this turn too'); this.rename(j, tidy(want.name)); }
       else { beside = on && on.by !== from.id ? on : auto; j = begin(want.name); }
     } else if (!want.intro) {
-      const one = this.gave(from, 'name'), knows = on && on.msgs.some((m) => m.from === to.id || m.to === to.id), name = this.o.under(to, from) ? gist(text) : '';
+      const one = this.gave(from, 'name'), knows = on && on.msgs.some((m) => m.from === to.id || m.to === to.id), full = this.o.under(to, from) ? asksFor(text) : '', name = short(full);
       const with_ = one && one !== on && !knows && name ? one : null;
       if (with_ && !apart(name, with_)) j = under(one, name, 'you gave that out in this turn too');
       else {
@@ -181,7 +189,9 @@ class ProjectJobs {
         if (!j && may.length > 1) owes = due;
       }
       if (!j) j = on || asked(to, from) || (this.o.under(to, from) && asked(from, to)) || null;
-      if (!j && name) j = this.named(p, name) || (like(name) && under(like(name), name, 'the names say it’s the same')) || begin(name, true);
+      if (!j && name) j = this.whole(p, full) || (like(full, true) && under(like(full, true), name, 'the names say it’s the same')) || begin(this.named(p, name) ? (full.length > 120 ? full.slice(0, 120).replace(/\s+\S*$/, '') + '…' : full) : name, true);
+      // (Two that begin alike: cut, they'd have one name.)
+      if (fresh && j.name !== full) j.full = full;
       if (fresh) beside = with_;
     }
     if (!j) return { words: '' };
@@ -189,6 +199,7 @@ class ProjectJobs {
     const own = why && as; // (what it would be called as a job of its own)
     this.put(j, from, to, text, at, by, why && key(j.name) === key(want.name) ? '' : as);
     const note = [`${fresh ? 'New job' : was === 'done' && j.open.length && !want.done ? 'Its job, open again' : 'Its job'}: “${j.name}”.`];
+    if (want.name && j.name.length > LONG && key(j.name) === key(want.name) && (fresh || j.msgs.length === 1 || why)) note.push(`That’s long for a name in the list, 3 to 6 words are enough: pyl agents jobs "${j.name}" --name "<shorter>".`);
     const more = owes.filter((x) => x !== j);
     if (more.length) note.push(`You owe ${this.o.name(to.id) || 'it'} an answer on ${more.map((x) => `“${x.name}”`).join(' and ')} too: give that one with --job "${more[0].name}".`);
     const near = fresh && !want.own && this.near(j);
@@ -240,6 +251,16 @@ class ProjectJobs {
     return waits ? said(j, 0) : undefined;
   }
   /* ---------- One of two, two of one ---------- */
+  // Another name for the same: the ones before still find it.
+  call(j, name) {
+    j.old = (j.old || []).filter((x) => key(x) !== key(name)).concat(key(j.name) === key(name) ? [] : [j.name]);
+    j.name = tidy(name);
+    delete j.auto;
+    for (const m of j.msgs) if (m.as && key(m.as) === key(name)) delete m.as;
+    this.label(j);
+    this.dirty = true;
+    this.look();
+  }
   rename(j, name) {
     for (const m of j.msgs) if (!m.as) m.as = j.name;
     j.name = name;
@@ -268,6 +289,7 @@ class ProjectJobs {
     a.paused = a.paused || b.paused;
     a.by = (a.msgs[0] || { from: a.by }).from;
     a.at = Math.max(a.at, b.at);
+    a.old = [...(a.old || []), ...(b.old || [])];
     a.was = [...(a.was || []), b.id, ...(b.was || [])];
     this.items = this.items.filter((j) => j !== b);
     this.label(a, b.id, more);
@@ -357,6 +379,16 @@ class ProjectJobs {
     }
   }
 
+  /* ---------- What an agent is told ---------- */
+  // The jobs an agent should know by name before it gives out work: those it's on, its team's, the rest; the newest first. Done
+  // ones for an hour, as a follow-up goes on under their name. team: ids; sees: (job) → it may (a guest's turn).
+  names(t, team, sees = () => true, now = Date.now()) {
+    const near = (j) => (j.open.some((h) => h.from === t.id || h.to === t.id) ? 0 : j.names[t.id] !== undefined ? 1 : Object.keys(j.names).some((id) => team.includes(id)) ? 2 : 3);
+    const l = this.of(this.o.project(t)).filter(sees).map((j) => ({ j, k: near(j) })).sort((a, b) => a.k - b.k || b.j.at - a.j.at).map((x) => x.j);
+    const open = l.filter((j) => j.state !== 'done'), done = l.filter((j) => j.state === 'done' && now - (j.end || j.at) < 3600000).sort((a, b) => b.end - a.end);
+    return { open: open.slice(0, 10), more: Math.max(0, open.length - 10), done: done.slice(0, 4) };
+  }
+
   /* ---------- What the pages get ---------- */
   person(j, id) { return { id, name: this.o.name(id) || j.names[id] || '' }; }
   row(j) { return { id: j.id, name: j.name, who: this.person(j, j.who || j.by), state: j.state, ms: j.ms, since: j.since, at: j.end || j.at }; }
@@ -377,4 +409,4 @@ class ProjectJobs {
   forGuest(job, ids) { const j = job && this.get(job.id); return j && Object.keys(j.names).every((id) => ids.includes(id)) ? { id: j.id, name: j.name } : null; }
 }
 
-module.exports = { ProjectJobs, gist, tidy, lineOf, close, same: one_, apart };
+module.exports = { ProjectJobs, gist, tidy, lineOf, close, same: one_, apart, LONG };

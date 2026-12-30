@@ -33,7 +33,7 @@ const NEEDS = require('./needs');
 //     sysSeen tidySoon shortSoon
 //   layout-main: farSite paneNew
 //   made-main: designTab designsConn openDesign cardsUnder
-//   main: conns conf TEMP pylon workspaces RUNS DID settings settingUp
+//   main: conns conf TEMP pylon workspaces RUNS DID settings settingUp projJobs
 //   messages-main: sendNowAt again youStep saveNow taskPrompt queueNow inboxGot inboxRead handedOf jobOn tellConnected jobOver
 //     sendQueued
 //   notify-main: pingLater
@@ -57,7 +57,7 @@ let ACTIVE, conns, PYL_BIN, AGENT_LABEL, conf, turnKey, subagentEnv, TEMP, appro
   designsConn, taskName, openDesign, syncComments, queueNow, AI_NAME, aiKey, inboxGot, inboxRead, sysTold, sysShort, sysStep,
   handedOf, sysBegin, placesIn, refusals, bothEnds, aiTrouble, aiClear, jobOn, aiHit, seenTask, copySave, movesDue, sysSeen,
   tidySoon, paneNew, cardsNamed, shelfStale, pinCards, cardsUnder, tellConnected, jobOver, jobEnded, shortSoon, sendQueued,
-  askers, asks, FAST_MODEL, keepAsk, pingLater, usageTurn;
+  askers, asks, FAST_MODEL, keepAsk, pingLater, usageTurn, projJobs;
 function take(o) {
   ({ ACTIVE = ACTIVE, conns = conns, PYL_BIN = PYL_BIN, AGENT_LABEL = AGENT_LABEL, conf = conf, turnKey = turnKey,
     subagentEnv = subagentEnv, TEMP = TEMP, approvalWait = approvalWait, pylon = pylon, workspaces = workspaces,
@@ -80,7 +80,7 @@ function take(o) {
     movesDue = movesDue, sysSeen = sysSeen, tidySoon = tidySoon, paneNew = paneNew, cardsNamed = cardsNamed,
     shelfStale = shelfStale, pinCards = pinCards, cardsUnder = cardsUnder, tellConnected = tellConnected, jobOver = jobOver,
     jobEnded = jobEnded, shortSoon = shortSoon, sendQueued = sendQueued, askers = askers, asks = asks, FAST_MODEL = FAST_MODEL,
-    keepAsk = keepAsk, pingLater = pingLater, usageTurn = usageTurn } = o);
+    keepAsk = keepAsk, pingLater = pingLater, usageTurn = usageTurn, projJobs = projJobs } = o);
 }
 
 const busyTask = (id) => !!(taskRunners.get(id) || {}).busy;
@@ -277,7 +277,7 @@ const lastTurn = new Map(); // task id → what its agent was told this turn, to
 // each turn only what came or changed since, so an agent needn't think of looking. It counts as told
 // once the agent has done something with the turn (filesTold): one that never started hears it again.
 const filesAt = new Map(); // task id → up to when this turn's note goes
-function filesNote(t, first, text) {
+function filesNote(t, first, text, short) {
   filesAt.delete(t.id);
   if (projectOf(t) && projects().missing(projectOf(t).id)) return '';
   if (t.setup || /^\/[\w:-]+(\s|$)/.test(text)) return ''; // (/compact and the like go as they are)
@@ -289,7 +289,7 @@ function filesNote(t, first, text) {
     } catch (e) { console.error('Files for', t.id, e.message); return ''; }
   };
   filesAt.set(t.id, at);
-  return (p ? note(`${p.name}'s Resources`, 'Resources/', () => projects().store(p.id)) + codeNote(p, t, whole) : '')
+  return (p ? note(`${p.name}'s Resources`, 'Resources/', () => projects().store(p.id)) + codeNote(p, t, whole) + projJobs.tell(t, whole || !!short) : '')
     + (filesConn() ? note(p ? 'the files this workspace shares' : 'this workspace\'s Files', p ? 'Shared/' : '', () => bundle(wsOfTask(t)).files) : '');
 }
 // What others did to the project's Code since its last turn, who is at work on it now, and who of its team isn't.
@@ -301,7 +301,7 @@ function codeNote(p, t, whole) {
   const out = [l.length ? `${p.name}'s Code changed since your last turn: ${l.map((v) => `“${say(v.name)}” (${say(v.by)})`).join(', ')}. ${hasCopy(p, t) ? 'Your copy has it too.' : 'Read what you change again first.'}` : '', now.length ? `At work on ${p.name} now too: ${now.map((x) => x.name).join(', ')}.` : '', free.length ? `Of your team, without work now: ${free.map((x) => say(x.name)).join(', ')}.` : ''].filter(Boolean).join(' ');
   return out ? `[Pylon: ${out}]\n\n` : '';
 }
-function filesTold(id) { if (filesAt.has(id)) { conns.updateTask(id, { filesAt: filesAt.get(id) }); filesAt.delete(id); } }
+function filesTold(id) { projJobs.heard(id); if (filesAt.has(id)) { conns.updateTask(id, { filesAt: filesAt.get(id) }); filesAt.delete(id); } }
 function planNote(t, text) {
   if (!t.planLeft || /^\/[\w:-]+(\s|$)/.test(text)) return ''; // (/compact and the like go as they are: with words before it, it's no command. The next turn tells it)
   const open = (t.plan || []).filter((x) => x.state !== 'done');
@@ -421,8 +421,8 @@ function runTaskNow(task, text, first, shown) {
     // (Its runner may be the last turn's, with that one's tools.)
     if (r.pyl) r.pyl.deny = r.pyl.deny.filter((x) => !LEAN.RARE.includes(x)).concat(LEAN.claude(conns.task(task.id) || now).deny);
   }
-  const files = filesNote(now, first, text);
-  text = (first || /^\/[\w:-]+(\s|$)/.test(text) ? '' : shortNote(now.id)) + sysChanges(now, r, first, text) + planNote(now, text) + goneNote(now, text) + leadNote(now, shown, text) + wordsNote(now, text) + back + text;
+  const short = first || /^\/[\w:-]+(\s|$)/.test(text) ? '' : shortNote(now.id), files = filesNote(now, first, text, short);
+  text = short + sysChanges(now, r, first, text) + planNote(now, text) + goneNote(now, text) + leadNote(now, shown, text) + wordsNote(now, text) + back + text;
   lastTurn.set(task.id, text); // (without what's in Files: worked out again when it's told again)
   text = files + text;
   const pj = now.kind === 'agent' && !/^\/[\w:-]+(\s|$)/.test(text) && codeOf(now), ready = pj && projects().copies(pj.id)[now.id] ? { ready: () => copyReady(pj, now.id) } : {};
