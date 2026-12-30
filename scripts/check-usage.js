@@ -77,6 +77,9 @@ const clean = (where, s) => { for (const x of PRIVATE) assert(!s.toLowerCase().i
   U.set(false); clock += DAY; U.today(); U.set(true); clock += DAY; U.today(); clock += DAY; await U.send(); assert.deepStrictEqual(sent.slice(2).map((x) => x.day), ['2026-06-15']);
   // A week without a way there: older ones are let go.
   answer = 'none'; for (let i = 0; i < 12; i++) { U.today(); clock += DAY; await U.send(); } answer = 204; await U.send(); assert(sent.slice(3).length === 7);
+  // A model's name has an end.
+  assert(W.modelOf('gpt-5.1-codex-max') === 'gpt-5.1-codex-max' && W.modelOf('gpt-1.1' + '-pro'.repeat(15000)) === 'other');
+  assert(W.check({ ...U.today(), tokens: { ['gpt-1.1' + '-pro'.repeat(15000)]: { new: 1, again: 1, out: 1 } } }) !== '');
   // A copy without an address sends nothing.
   begin(''); clock += DAY; await U.send(); assert.strictEqual(sent.length, 10);
   // The clock set back over midnight: the day that went isn't sent again.

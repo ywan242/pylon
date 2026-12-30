@@ -71,7 +71,7 @@ const TYPES = list('Error TypeError RangeError ReferenceError SyntaxError URIErr
 // A model by its maker's own name: the family is one of these words, the rest is a version. Anything else is "other".
 const MODEL = [
   /^claude-(fable|opus|sonnet|haiku)-\d{1,2}(-\d{1,2})?$/,
-  /^gpt-\d{1,2}(\.\d{1,2})?(-(astra|sol|luna|terra|codex|pro|max|mini|nano|spark))*$/,
+  /^gpt-\d{1,2}(\.\d{1,2})?(-(astra|sol|luna|terra|codex|pro|max|mini|nano|spark)){0,3}$/,
   /^gemini-\d{1,2}(\.\d{1,2})?-(neon|hydrogen|carbon|ultra|pro|flash|flash-lite)$/,
 ];
 // Its name without what only says how it's used: a date, an effort, a longer memory.
