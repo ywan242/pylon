@@ -225,8 +225,8 @@ function takeInbox(id, idle, before) {
   }
   const short = idle ? '' : shortNote(id);
   // (Shortened in the middle of a turn: the jobs' names are gone too. No room: with its next turn.)
-  let jobs = short ? projJobs.tell(conns.task(id), true) : '';
-  if (jobs.length > room - 400) jobs = ''; else if (jobs) projJobs.heard(id);
+  const jobs = short ? projJobs.tell(conns.task(id), true, room - 400) : '';
+  if (jobs) projJobs.heard(id);
   const say = idle ? '' : short + jobs + sysAgain(id, handings + 1, room - 200 - jobs.length);
   if (!q.length && !say) return '';
   handings++;
