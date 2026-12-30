@@ -163,8 +163,8 @@ function talker(o) {
     else if (e.type === 'picked') set({ picked: e.picked ? { q: e.q, labels: e.picked, words: e.words || '' } : null });
     else if (e.type === 'about' && e.task) set({ about: { id: e.task.id, name: e.task.name, needs: !!e.open, sent: !!e.sent } });
   }
-  // Whether they can talk now; what the screen said of it goes once they can.
-  function can(c) { const was = V.can && V.can.line; set(Object.assign({ can: c || null }, c && c.ready && was && V.why === was ? { why: '' } : {})); }
+  // Whether they can talk now; what the screen said of it goes once they can, or says what it is now.
+  function can(c) { const was = V.can && V.can.line; set(Object.assign({ can: c || null }, c && was && V.why === was ? { why: c.line || '' } : {})); }
   // connect: ChatGPT's page and the code for it come in V.can.connect. again: looked at anew.
   const connect = () => o.call('connect', {}).then(can), unconnect = () => o.call('unconnect', {}).then(can), again = () => o.call('ready', { again: true }).then(can);
   return { V, start, stop, event, link, can, connect, unconnect, again, take: () => ask({ take: true }), close: () => set({ why: '' }) };

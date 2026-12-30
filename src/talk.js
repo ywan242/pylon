@@ -22,20 +22,21 @@ function setUp({ find, auth, account, changed, other, trace }) {
     const c = await find();
     if (!c || !c.ok) return { why: 'none' };
     const a = await auth(c);
-    // (No answer isn't a no: the call itself says it then.)
-    if (!a.signedIn) return /not logged in/i.test(a.detail || '') ? { why: 'signedout' } : { why: '' };
+    // (No answer isn't a no: what it said last holds, and when it said nothing yet, the call itself will.)
+    if (!a.signedIn) return /not logged in/i.test(a.detail || '') ? { why: 'signedout' } : { why: '', unsure: true };
     if (a.method === 'API key') return { why: 'apikey' };
     let x = await account(c, fresh).catch(() => null);
     // Its plan as it was at the sign-in: asked of ChatGPT before it's held against them.
     if (x && !fresh && NO_VOICE.has(x.plan) && Date.now() - freshAt > 5 * 60000) { fresh = true; x = await account(c, true).catch(() => x); }
     if (fresh) freshAt = Date.now();
-    if (!x) return { why: '' };
+    if (!x) return { why: '', unsure: !!is && is.why === 'noplus' }; // (signed in with ChatGPT, that much is sure)
     return { why: x.type && x.type !== 'chatgpt' ? 'apikey' : NO_VOICE.has(x.plan) ? 'noplus' : '', who: x.who };
   }
   async function once(o) {
     let r;
     try { r = await read(o.fresh); } catch (e) { trace('couldn’t look:', e.message); r = is || { why: '' }; }
     lookedAt = Date.now();
+    if (r.unsure) r = is && !o.signed && !o.anew ? is : { why: '' };
     // (An account that couldn't be told is taken for the one before.)
     const moved = is && ((is.why === '') !== (r.why === '') || is.why !== r.why || (is.who && r.who && is.who !== r.who));
     if (r.who === undefined && is && !moved) r.who = is.who;
@@ -58,7 +59,7 @@ function setUp({ find, auth, account, changed, other, trace }) {
     // The user looks at Pylon again, maybe back from ChatGPT's page: what stands in the way may be gone.
     seen: () => { if (why() && !doing && Date.now() - lookedAt > 60000) look({ fresh: is.why === 'noplus' && Date.now() - freshAt > 5 * 60000 }).catch(() => {}); },
     // They say it's in order now: a refusal counts no more, and the plan is asked for again.
-    again: () => { no = null; return look({ fresh: !!is && !['none', 'signedout'].includes(is.why) }); },
+    again: () => { no = null; return look({ anew: true, fresh: !!is && !['none', 'signedout'].includes(is.why) }); },
     refused: (w) => { if (w === 'noplus') { no = { why: w, at: Date.now() }; clearTimeout(timer); timer = setTimeout(tell, REFUSED_MS + 1000); if (timer.unref) timer.unref(); tell(); } else look().catch(() => {}); } };
 }
 

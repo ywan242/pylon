@@ -31,7 +31,7 @@ function watch() {
 const talk = TALK.setUp({ account, trace: (...x) => trace('talk', ...x),
   find: async () => { const c = await findCodex(true); watch(); return pretend() === 'missing' ? { ok: false } : c; },
   auth: async () => (pretend() === false ? { signedIn: false, detail: 'Not logged in' } : codexAuth()),
-  changed: () => tellAll(), other: () => { if (voice) voice.renew(); } });
+  changed: () => { over(); tellAll(); }, other: () => { if (voice) voice.renew(); } });
 
 /* ---------- Connecting ----------
    On this Mac as Settings › AI does it: installed if it's missing, then ChatGPT's page in the user's own browser, which comes
@@ -42,7 +42,7 @@ const codes = new CodeSignIn({ find: () => findCodex() });
 const tellAll = () => { pushState(); if (devices) devices.phones.talks(); };
 // What a screen is told. connect: how connecting goes, on the screen it was begun on; its code only there.
 function talkView(id) {
-  const x = by.get(id) || (id === HERE && signIns.codex && signIns.codex.busy ? { how: 'browser', state: signIns.codex.opened ? 'waiting' : 'starting' } : null);
+  const x = by.get(id) || (id === HERE && talk.view().ready !== true && signIns.codex && signIns.codex.busy ? { how: 'browser', state: signIns.codex.opened ? 'waiting' : 'starting' } : null);
   return Object.assign(talk.view(), { connect: x ? Object.assign({}, x) : null });
 }
 async function connect(id) {
@@ -68,9 +68,24 @@ async function connect(id) {
 function connectStop(id) {
   const x = by.get(id);
   by.delete(id);
-  if (id === HERE && (!x || x.how === 'browser')) { if (signIns.codex) signIns.codex.cancel(); } else if (x && ![...by.values()].some((y) => y.how === 'code')) codes.cancel();
+  if (id === HERE && (!x || x.how === 'browser')) { if (signIns.codex) signIns.codex.cancel(); } else if (x && ![...by.values()].some((y) => y.how === 'code' && y.state !== 'failed')) codes.cancel();
   tellAll();
   return talkView(id);
+}
+// Ready by now, in whatever way (signed in from a terminal): nobody waits any more, and the code they had ends too. A
+// moment later: Codex writes its sign-in down just before it says it's through, and that end is to be heard.
+function over() {
+  if (talk.view().ready !== true || !by.size) return;
+  const here = [...by.values()].some((x) => x.how === 'browser');
+  by.clear();
+  setTimeout(() => { if (by.size) return; codes.cancel(); if (here && signIns.codex) signIns.codex.cancel(); }, 5000).unref();
+}
+// A phone or another Mac taken off this one: the code it was shown is no good from then on, whoever else has it too (they
+// ask for another), or who holds that phone could still sign this Mac in as someone else.
+function taken(id) {
+  const x = by.get(id);
+  by.delete(id);
+  if (x && x.how === 'code' && x.state !== 'failed') codes.cancel();
 }
 // How a sign-in ended, for the screens that wait for it. Signed in: over for all of them, however they went about it.
 function ended(how, r) {
@@ -83,6 +98,7 @@ codes.on('done', (r) => { if (r.ok) onSignInDone('codex', r); ended('code', r); 
 function talkStart() {
   signIns.codex.on('open', () => { for (const x of by.values()) if (x.how === 'browser' && x.state === 'starting') x.state = 'waiting'; tellAll(); });
   signIns.codex.on('done', (r) => ended('browser', r));
+  devices.on('off', (id) => { taken(id); setTimeout(taken, 2000, id).unref(); }); // (once more: its link ends a moment later)
   talk.look().catch(() => {});
 }
 

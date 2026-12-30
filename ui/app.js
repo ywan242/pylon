@@ -934,6 +934,8 @@ function talk(o) {
   if (!(o && o.stop) && (VS.state === 'off' || VS.state === 'error')) talkBegin();
   else if (VS.state !== 'off') Voice.stop();
 }
+// What the row said of ChatGPT goes once it's connected, or says what it is now.
+function talkNow(st) { const was = S && S.talk && S.talk.line; if (VS.state === 'error' && was && VS.error === was && st.talk && st.talk.line !== was) { VS.error = st.talk.line; if (!VS.error) VS.state = 'off'; renderMic(); } }
 // Not when ChatGPT isn't connected for it: S.talk says so before the microphone opens (src/talk-main.js). Pylon only just
 // open, and still looking: that's waited for.
 async function talkBegin() {
@@ -1208,7 +1210,7 @@ document.addEventListener('keydown', (e) => {
   if (i < 0 || (e.shiftKey ? i === 0 : i === f.length - 1)) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
 });
 
-api.on('pyl', (st) => { S = st; render(); });
+api.on('pyl', (st) => { talkNow(st); S = st; render(); });
 api.on('prefs', (p) => { if (S) { S.prefs = p; render(); } });
 api.on('add-conn', (p) => openAdd(p));
 api.on('agent-window', (p) => newAgent(p.ws, '', p.page, p.project));

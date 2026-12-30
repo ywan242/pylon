@@ -35,11 +35,12 @@ function server(c, { on, gone }) {
 }
 
 // → { type: 'chatgpt' | 'apiKey' | …, '' for none, plan, who }. fresh: asked of ChatGPT again, not as it was at the sign-in.
+// Then Codex renews its sign-in, so it's given time: ended halfway, the new one might not be kept.
 // (who: only to tell one account from another while Pylon runs; it's shown and written nowhere.)
 async function account(c, fresh) {
   const s = server(c, {});
   try {
-    const a = (await s.ask('account/read', { refreshToken: !!fresh })).account || {};
+    const a = (await s.ask('account/read', { refreshToken: !!fresh }, fresh ? 60000 : 0)).account || {};
     return { type: a.type || '', plan: a.planType || '', who: a.email || '' };
   } finally { s.end(); }
 }

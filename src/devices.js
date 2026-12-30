@@ -171,6 +171,7 @@ class Devices extends EventEmitter {
     this.data.devices = this.data.devices.filter((x) => x !== d);
     if (this.data.notice === id) { this.data.notice = ''; this.emit('notice'); }
     this.save(); this.on_(d).remove(d); this.awake(); this.o.changed();
+    this.emit('off', id);
     return true;
   }
 
