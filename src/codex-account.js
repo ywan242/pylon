@@ -1,6 +1,6 @@
 'use strict';
 // Codex's own account, asked of its app-server: which ChatGPT plan it's signed in with, and signing in with a code.
-// With a code nothing has to come back to this Mac: ChatGPT's page opens wherever the user is (their phone, another Mac),
+// With a code nothing has to come back to this Mac: ChatGPT's page opens wherever the user is (another Mac),
 // they type the code there, and Codex, here, hears of it. The code goes to the screen that asked, never into a log.
 const { spawn } = require('child_process');
 const EventEmitter = require('events');

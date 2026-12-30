@@ -324,7 +324,7 @@ const PHONE_ACTS = {
 const voiceActs = () => Object.fromEntries(Object.keys(PHONE_ACTS).concat(Object.keys(CALL_ACTS)).map((k) => [k, (a) => (CALL_ACTS[k] ? voiceAt.run(() => CALL_ACTS[k](a)) : voicePhone ? PHONE_ACTS[k](a) : VOICE_ACTS[k] ? voiceAt.run(() => VOICE_ACTS[k](a)) : undefined)]));
 // The phone's side of a call: its offer in and the answer out, as the window's (voice-start); one call at a time, the newest.
 async function phoneVoice(who, a) {
-  if (['ready', 'connect', 'unconnect'].includes(a.does)) return talkPhone(who.id, a.does, a);
+  if (a.does === 'ready') return talkPhone(true);
   const mine = voicePhone && voicePhone.id === who.id;
   // Someone speaks there. The answer says whether that call is still Pylon's: not after Pylon reopened.
   if (a.does === 'heard') { const on = !!mine && inCall(); if (on) voiceLast = Date.now(); if (on && a.take) call.take(true, true); if (on && a.me) call.heard(); if (on && a.cue) trace('voice', `the notes on the phone: steady after ${a.cue}`); return on; }

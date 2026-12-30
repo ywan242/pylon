@@ -116,11 +116,11 @@ Whether ChatGPT is connected is known before Talk is pressed, so nothing starts 
   Codex's `auth.json` changes (its date, never what's in it), and when the window or a phone comes back and it wasn't ready.
 - The window has it in its state (`S.talk`), a phone in `look` and the event `talks` (`voice.V.can`). Pressed when it isn't
   ready, the window sends itself `pylon-talk-needs`. The main process says no too (`talkOk`).
-- Connecting from there: `Talk.connect() / open() / stop() / again()` in the window, `voice.connect() / unconnect() /
-  again()` on the phone. How it goes is `connect`: `{ how, state: installing | starting | waiting | failed, message }`.
-  On this Mac (`how: browser`) as Settings › AI does it. From a phone or another Mac (`how: code`) with a code: the page
-  (`url`) opens in that phone's own browser and the `code` is typed there; only the screen that asked is given it, and it ends when that phone or Mac is taken off this one. The
-  usual page can't be used there: it comes back to an address on the Mac itself. An agent can't start or stop any of it.
+- Connecting from there: `Talk.connect() / open() / stop() / again()` in the window; not on the phone, which only hears
+  whether they can talk. How it goes is `S.talk.connect`: `{ how, state: installing | starting | waiting | failed, message }`.
+  On this Mac (`how: browser`) as Settings › AI does it. On another Mac's screen, and with Pylon on a server, with a code
+  (`how: code`): the page (`url`) opens in the browser there and the `code` is typed in it. Only the screen that asked is
+  given it, and it ends when that Mac is taken off this one. The usual page can't be used there: it comes back to an address on the Mac itself. An agent can't start or stop any of it.
 - It takes the place of the sign-in Codex had, an API key too.
 
 ## Tested (14 Dec 2026, codex-cli 0.177.4, ChatGPT Plus)

@@ -124,7 +124,7 @@ meanwhile (wake lock: iOS 18.4 or later from the home screen). Once the sound is
 plays a short sound (two rising notes, made in `phone/voice.js`) when it listens, once the phone's sound runs evenly (an
 iPhone sets its speaker up anew as the call's sound comes on, and chops what plays then); `pyl pylon log --grep voice` has how
 long that took. The voice never approves or signs in. The card of a call says whom it's with; another agent's question or approval shows under it.
-ChatGPT not connected on the Mac: the phone knows before the tap, and can connect it with a code (docs/VOICE.md, Before a call).
+ChatGPT not connected on the Mac: the phone knows before the tap (`voice.V.can`; docs/VOICE.md, Before a call). It's connected on the Mac.
 
 ## Notifications
 `src/push.js` sends them from this Mac straight to the phone maker's push service, sealed for that phone (RFC
