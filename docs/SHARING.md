@@ -59,8 +59,10 @@ Pylon on the phone, at `/phone/`.
 
 `relay/usage.js` takes in the daily usage reports at `/usage`: a service (`pylon-usage`) and a user of its own beside the
 relay, so a fault in it never stops the relay. `src/usage-words.js` says what a report may hold, and the server has that
-same file: with a new word in it, put it on the server before the Pylon that sends the word. A report is added to the day's
-counts and not kept itself; who sent it is written nowhere (Caddy's own log goes without addresses too). What failed is
+same file: with a new word in it, put it on the server before the Pylon that sends the word. A report is added to the counts
+of its day and version and not kept itself; who sent it is written nowhere (Caddy's own log goes without addresses too, so
+it says nothing of a request that failed). One that brings more new lines than one sender, or everyone, may in a day is
+refused whole (503), and its Mac sends it again later. What failed is
 kept 90 days, the counts 13 months. The sums are in `/var/lib/pylon-usage/<today|7d|30d|month|year>.json`, written half a
 minute after a report and every hour; a dashboard's tiles read them with `cat`. To see that it's up: `curl
 https://<host name>/usage`.
