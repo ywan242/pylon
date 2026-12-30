@@ -182,7 +182,7 @@ async function command(cmd, arg) {
       return voice.start(String((arg || {}).sdp || ''), now, voiceToLine(voiceTalks()));
     }
     // Is ChatGPT connected for it, and connecting it from there (talk-main.js).
-    case 'talk-ready': case 'talk-connect': case 'talk-connect-open': case 'talk-connect-stop': return talkCmd(cmd, arg);
+    case 'talk-ready': case 'talk-connect': case 'talk-connect-open': case 'talk-connect-stop': case 'talk-plans': return talkCmd(cmd, arg);
     case 'voice-stop': return !voicePhoneNow() && voiceAtNow() === SCR.now() ? voice.stop() : true;
     // How long each part of a start took, from the click (ui/voice.js): for pyl pylon log.
     case 'voice-times': { const m = arg || {}; trace('voice', `start: microphone ${m.mic} ms, call answered ${m.answer} ms, sound through ${m.connected} ms, listening ${m.ready} ms`); return true; }

@@ -5,7 +5,7 @@
 //   signedout  it isn't signed in
 //   apikey     it's signed in with something else than ChatGPT: voice isn't in that
 //   noplus     its ChatGPT plan has no voice (docs/VOICE.md), or a call was refused for that
-const LINES = { none: 'Voice needs Codex, signed in with ChatGPT.', signedout: 'Voice needs Codex, signed in with ChatGPT.', apikey: 'Voice needs Codex signed in with ChatGPT.', noplus: 'Voice needs ChatGPT Plus or more on your Codex sign-in.' };
+const NEEDS = 'Talking needs ChatGPT.', LINES = { none: NEEDS, signedout: NEEDS, apikey: NEEDS, noplus: 'Talking needs ChatGPT Plus.' };
 const NO_VOICE = new Set(['free', 'go']);
 // A call refused for its plan, while Codex says the plan is right: believed so long, then a call may try again.
 const REFUSED_MS = 3600000;

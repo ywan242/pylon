@@ -18,12 +18,12 @@ const SCR = require('./screens');
 //   tabs-main: openTask closeTab showSource openSettings
 //   talk-main: talkOk talkPhone talkRefused
 //   taskview-main: taskPages
-//   window-main: bringUp
+//   window-main: bringUp talkKeys
 //   workspaces-main: assistant switchWs
 let phoneMay, conns, assistant, cardsWait, voice, taskName, busyTask, agentTeam, asks, answerKey, needsList, answerTask,
   replyTask, sendPages, sendVbar, devices, trace, agentsLive, workspaces, wsOfTask, askShown, screenKeep, payWaits, keyWaits,
   signWaits, pylon, taskRunners, queueReply, openTask, bringUp, tabView, isTask, param, onScreen, stopTask, taskPages, paneTab,
-  setSideHidden, switchWs, closeTab, needsNow, phoneTask, inCall, send, showSource, openSettings, talkOk, talkPhone, talkRefused;
+  setSideHidden, switchWs, closeTab, needsNow, phoneTask, inCall, send, showSource, openSettings, talkOk, talkPhone, talkRefused, talkKeys;
 function take(o) {
   ({ phoneMay = phoneMay, conns = conns, assistant = assistant, cardsWait = cardsWait, voice = voice, taskName = taskName,
     busyTask = busyTask, agentTeam = agentTeam, asks = asks, answerKey = answerKey, needsList = needsList,
@@ -33,7 +33,8 @@ function take(o) {
     queueReply = queueReply, openTask = openTask, bringUp = bringUp, tabView = tabView, isTask = isTask, param = param,
     onScreen = onScreen, stopTask = stopTask, taskPages = taskPages, paneTab = paneTab, setSideHidden = setSideHidden,
     switchWs = switchWs, closeTab = closeTab, needsNow = needsNow, phoneTask = phoneTask, inCall = inCall, send = send,
-    showSource = showSource, openSettings = openSettings, talkOk = talkOk, talkPhone = talkPhone, talkRefused = talkRefused } = o);
+    showSource = showSource, openSettings = openSettings, talkOk = talkOk, talkPhone = talkPhone, talkRefused = talkRefused,
+    talkKeys = talkKeys } = o);
 }
 
 // A call: whom it's with, what the others do meanwhile, and answers given by voice (src/voice-call.js decides it all).
@@ -363,6 +364,7 @@ const setVoiceAt = (v) => { voiceAt = v; };
 function voiceEvent(e) {
   voiceLast = Date.now();
   if (e.type === 'state') trace('voice', e.state, e.reason || '', e.message || '', voicePhone ? 'on a phone' : '');
+  if (e.type === 'state') talkKeys();
   if (e.type === 'state' && e.why) talkRefused(e.why);
   if (e.type === 'hears') { call.heard(true); return; }
   if (e.type === 'said' && e.role === 'user') { voiceHeard = voiceLast; if (/[\p{L}\p{N}]/u.test(e.text)) call.heard(true); }

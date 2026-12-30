@@ -108,6 +108,6 @@
     document.dispatchEvent(new CustomEvent('pylon-voice', { detail: e }));
   });
   // Connecting ChatGPT for it, from the window itself (src/talk-main.js); how it goes comes in the state: S.talk.connect.
-  window.Talk = { connect: () => api.invoke('talk-connect'), open: () => api.invoke('talk-connect-open'), stop: () => api.invoke('talk-connect-stop'), again: () => api.invoke('talk-ready', { again: true }) };
+  window.Talk = { connect: () => api.invoke('talk-connect'), open: () => api.invoke('talk-connect-open'), stop: () => api.invoke('talk-connect-stop'), again: () => api.invoke('talk-ready', { again: true }), plans: () => api.invoke('talk-plans') };
   window.Voice = { start: (o) => start(o).catch((e) => { stopMedia(); V.error = e.message; api.invoke('voice-stop'); throw e; }), stop, get state() { return V.state; }, get said() { return V.said; }, get error() { return V.error; } };
 })();

@@ -7,15 +7,16 @@ const TALK = require('./talk');
 const { account, CodeSignIn } = require('./codex-account');
 const { findCodex, codexAuth, codexEnv } = require('./codex');
 const SERVER = require('./on-server');
+const { readJson, writeJson } = require('./ground');
 // Handed in (main.js, give):
 //   ai-main: installed onSignInDone testAuthNow
 //   ground: trace signIns pushState
 //   main: voice devices
-//   window-main: usedThere
-let installed, onSignInDone, testAuthNow, trace, signIns, pushState, voice, devices, usedThere;
+//   window-main: usedThere talkKeys
+let installed, onSignInDone, testAuthNow, trace, signIns, pushState, voice, devices, usedThere, talkKeys;
 function take(o) {
   ({ installed = installed, onSignInDone = onSignInDone, testAuthNow = testAuthNow, trace = trace, signIns = signIns,
-    pushState = pushState, voice = voice, devices = devices, usedThere = usedThere } = o);
+    pushState = pushState, voice = voice, devices = devices, usedThere = usedThere, talkKeys = talkKeys } = o);
 }
 
 const pretend = () => (testAuthNow() || {}).codex; // (a test copy's: ai-main.js, agentStatus)
@@ -28,10 +29,20 @@ function watch() {
   watched = f;
   fs.watchFile(f, { interval: 2000, persistent: false }, () => talk.look().catch(() => {}));
 }
+// How it stood when it was last known ('': they could talk; null: never known), so nothing blinks while Pylon that just opened looks.
+const STOOD = 'talk.json';
+let stood;
+const stoodNow = () => { if (stood === undefined) { const x = readJson(STOOD, null); stood = x && typeof x.why === 'string' ? x.why : null; } return stood; };
+function keepStood() {
+  const v = talk.view();
+  if (v.ready !== null && talk.sure() && v.why !== stoodNow()) { stood = v.why; writeJson(STOOD, { why: stood }); }
+  talkKeys(canTalk());
+}
+const canTalk = () => { const v = talk.view(); return v.ready === null ? stoodNow() === '' : v.ready; };
 const talk = TALK.setUp({ account, trace: (...x) => trace('talk', ...x),
   find: async () => { const c = await findCodex(true); watch(); return pretend() === 'missing' ? { ok: false } : c; },
   auth: async () => (pretend() === false ? { signedIn: false, detail: 'Not logged in' } : codexAuth()),
-  changed: () => { over(); tellAll(); }, other: () => { if (voice) voice.renew(); } });
+  changed: () => { over(); keepStood(); tellAll(); }, other: () => { if (voice) voice.renew(); } });
 
 /* ---------- Connecting ----------
    On this Mac as Settings › AI does it: installed if it's missing, then ChatGPT's page in the user's own browser, which comes
@@ -43,7 +54,7 @@ const tellAll = () => { pushState(); if (devices) devices.phones.talks(); };
 // What a screen is told. connect: how connecting goes, on the screen it was begun on; its code only there.
 function talkView(id) {
   const x = by.get(id) || (id === HERE && talk.view().ready !== true && signIns.codex && signIns.codex.busy ? { how: 'browser', state: signIns.codex.opened ? 'waiting' : 'starting' } : null);
-  return Object.assign(talk.view(), { connect: x ? Object.assign({}, x) : null });
+  return Object.assign(talk.view(), { stood: stoodNow(), connect: x ? Object.assign({}, x) : null });
 }
 async function connect(id) {
   const was = by.get(id);
@@ -98,17 +109,20 @@ function talkStart() {
   signIns.codex.on('open', () => { for (const x of by.values()) if (x.how === 'browser' && x.state === 'starting') x.state = 'waiting'; tellAll(); });
   signIns.codex.on('done', (r) => ended('browser', r));
   devices.on('off', (id) => { taken(id); setTimeout(taken, 2000, id, true).unref(); }); // (once more: its link ends a moment later)
+  talkKeys(canTalk());
   talk.look().catch(() => {});
 }
 
 // A call begins only when it can: else why not, in the words for it.
 async function talkOk() { const v = await talk.ask(); if (v.ready === false) { trace('talk', 'not started:', v.why); throw new Error(v.line); } }
-// The window's: talk-ready (again: look anew), talk-connect, talk-connect-open (its page once more), talk-connect-stop.
+// The window's: talk-ready (again: look anew), talk-connect, talk-connect-open (its page once more), talk-connect-stop,
+// talk-plans (ChatGPT's plans, in the browser).
 async function talkCmd(cmd, a) {
   const id = usedThere() ? usedThere().id : HERE;
   if (cmd === 'talk-connect') return connect(id);
   if (cmd === 'talk-connect-stop') return connectStop(id);
   if (cmd === 'talk-connect-open') { const x = by.get(id), url = (x && x.url) || (id === HERE && signIns.codex && signIns.codex.url); if (url) require('electron').shell.openExternal(url).catch(() => {}); return !!url; }
+  if (cmd === 'talk-plans') { plansAt = Date.now(); require('electron').shell.openExternal(PLANS).catch(() => {}); return true; }
   await (a && a.again ? talk.again() : talk.ask());
   return talkView(id);
 }
@@ -119,7 +133,13 @@ async function talkPhone(id, does, a) {
   await (a.again ? talk.again() : talk.ask());
   return talkView(id);
 }
-const talkSeen = () => talk.seen(), talkRefused = (w) => talk.refused(w);
+// Back from ChatGPT's plans: maybe they have Plus now, so it's asked again at once (for an hour after they looked).
+const PLANS = 'https://chatgpt.com/pricing';
+let plansAt = 0;
+function talkSeen() {
+  if (talk.view().why === 'noplus' && Date.now() - plansAt < 3600000) talk.again().catch(() => {}); else talk.seen();
+}
+const talkRefused = (w) => talk.refused(w);
 const talkHere = () => talkView(usedThere() ? usedThere().id : HERE);
 
 module.exports = { take, talkCmd, talkPhone, talkView, talkHere, talkOk, talkSeen, talkRefused, talkStart };

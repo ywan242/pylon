@@ -197,7 +197,7 @@ function buildMenu() {
       { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => command('reload') },
       { type: 'separator' },
       { label: 'Hide or Show Side Panel', accelerator: 'CmdOrCtrl+\\', click: () => setSideHidden(!sideHidden()) },
-      { label: 'Talk to Pylon', accelerator: 'Alt+Space', registerAccelerator: false, click: () => send('voice-toggle', {}) },
+      { label: 'Talk to Pylon', id: 'talk', accelerator: 'Alt+Space', registerAccelerator: false, click: () => send('voice-toggle', {}) },
       { label: 'Expand Panel', accelerator: 'Shift+CmdOrCtrl+\\', click: () => { const a = tabs.active; if (a && isTask(a) && !a.wc.isDestroyed()) a.wc.send('page:pane', { act: 'expand' }); } },
       { type: 'separator' },
       { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: zoomBy(0.5) },
@@ -225,6 +225,19 @@ function buildMenu() {
     if (!/^Developer Tools/.test(label)) it.click = () => menuGo(name, label);
   }
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  talkKeys();
+}
+// ⌥Space, from anywhere on the Mac: talk to Pylon, or stop. While they can't talk (no ChatGPT), other apps have it and the
+// menu's is gray. Another Mac's Pylon shown here says itself whether it can. can: left out, as it was.
+let canTalk = false, spaceOn = false;
+function talkKeys(can) {
+  if (can !== undefined) canTalk = can;
+  const on = canTalk || !!(devices && devices.there) || !!voice && voice.state() !== 'off', m = Menu.getApplicationMenu(), it = m && m.getMenuItemById('talk');
+  if (it) it.enabled = on;
+  try {
+    if (on && !spaceOn) spaceOn = globalShortcut.register('Alt+Space', () => menuGo('View', 'Talk to Pylon')); // (false: another app has it)
+    else if (!on && spaceOn) { globalShortcut.unregister('Alt+Space'); spaceOn = false; }
+  } catch (e) { /* taken */ }
 }
 
 let saveTimer = null;
@@ -444,5 +457,5 @@ app.on('before-quit', (e) => {
 
 module.exports = { take,
   NOTE_W, NOTE_ASK_W, NOTE_PAD, NOTE_INSET, usedThere, winSize, bringUp, shutWindow, leaveHere, askQuit, setTestQuit, openAgain,
-  pageBg, prefs, frameBg, applyAppearance, tabBg, clearData, touchId, confirmOwner, menuActs, menuGo, buildMenu, toast,
+  pageBg, prefs, frameBg, applyAppearance, tabBg, clearData, touchId, confirmOwner, menuActs, menuGo, buildMenu, talkKeys, toast,
   openWindow, openScreen, closeScreen, leftSavedNow };

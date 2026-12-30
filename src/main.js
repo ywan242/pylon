@@ -505,8 +505,6 @@ async function start() {
   voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), trace: (...x) => trace('voice', ...x), onEvent: voiceEvent, acts: voiceActs(),
     run: (argv) => pylon.command(argv, { who: 'Pylon voice', onWait() {}, onResume() {} }) });
   give({ voice });
-  // ⌥Space, from anywhere on the Mac: talk to Pylon, or stop. Another app may have it already.
-  try { globalShortcut.register('Alt+Space', () => menuGo('View', 'Talk to Pylon')); } catch (e) { /* taken */ }
   apps = setupApps({
     trace,
     note: (o) => devices.home.note(o),

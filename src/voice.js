@@ -47,7 +47,7 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
   const setState = (s, extra) => { state = s; if (s !== 'live') reader.clear(); say(Object.assign({ type: 'state', state: s }, extra || {})); };
   const send = (m) => { if (proc && proc.stdin.writable) proc.stdin.write(JSON.stringify(m) + '\n'); };
   const call = (method, params) => new Promise((res, rej) => {
-    if (!proc) { rej(new Error('Codex isn’t running.')); return; }
+    if (!proc) { rej(new Error('ChatGPT isn’t running.')); return; }
     const i = ++id; waits.set(i, { res, rej }); send({ jsonrpc: '2.0', id: i, method, params });
   });
   const tool = (name, description, props, required) => ({ type: 'function', name, description, inputSchema: { type: 'object', properties: props || {}, required: required || [], additionalProperties: false } });
@@ -115,7 +115,7 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
 
   function onLine(line) {
     let m; try { m = JSON.parse(line); } catch (e) { return; }
-    if (m.id != null && !m.method) { const w = waits.get(m.id); if (w) { waits.delete(m.id); if (m.error) w.rej(new Error(m.error.message || 'Codex said no.')); else w.res(m.result); } return; }
+    if (m.id != null && !m.method) { const w = waits.get(m.id); if (w) { waits.delete(m.id); if (m.error) w.rej(new Error(m.error.message || 'ChatGPT said no.')); else w.res(m.result); } return; }
     if (m.method === 'item/tool/call') { onToolCall(m); return; }
     // Anything else Codex asks (approvals: the desk has none to ask for): no.
     if (m.id != null) { send({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Not handled' } }); return; }
@@ -164,19 +164,19 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
   }
   async function ensure() {
     // Signed in as someone else since it started: it has the old sign-in still.
-    if (proc && stale) { const old = proc; gone(old, 'Codex stopped.'); try { old.kill(); } catch (e) { /* gone */ } }
+    if (proc && stale) { const old = proc; gone(old, 'ChatGPT stopped.'); try { old.kill(); } catch (e) { /* gone */ } }
     stale = false;
     if (proc) return;
     let c = await findCodex();
     if (!c || !c.ok) c = await findCodex(true); // just started: look again rather than say it's missing
     if (!c || !c.ok) throw Object.assign(new Error(LINES.none), { why: 'none' });
     const p = proc = spawn(c.path, ['app-server'], { env: c.env || process.env, cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'pipe'] });
-    p.on('error', (e) => { log('Voice: Codex didn’t start:', e.message); gone(p, 'Codex didn’t start.'); });
+    p.on('error', (e) => { log('Voice: Codex didn’t start:', e.message); gone(p, 'ChatGPT didn’t start.'); });
     p.stdin.on('error', () => { /* closed: exit says so */ });
     p.stdout.setEncoding('utf8');
     p.stdout.on('data', (d) => { if (proc !== p) return; buf += d; let n; while ((n = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, n); buf = buf.slice(n + 1); if (line.trim()) onLine(line); } });
     p.stderr.on('data', (d) => { const s = String(d); if (/ERROR/.test(s)) log('Voice (Codex):', s.replace(/\x1b\[[0-9;]*m/g, '').trim().slice(0, 300)); });
-    p.on('exit', () => gone(p, 'Codex stopped.'));
+    p.on('exit', () => gone(p, 'ChatGPT stopped.'));
     await call('initialize', { clientInfo: { name: 'pylon', title: 'Pylon', version: '1' }, capabilities: { experimentalApi: true } });
     send({ jsonrpc: '2.0', method: 'initialized' });
   }
@@ -210,7 +210,7 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
       at('context in');
       const once = async (model) => {
         answer = new Promise((res, rej) => {
-          const timer = setTimeout(() => a.rej(new Error('Codex didn’t answer the call.')), 20000);
+          const timer = setTimeout(() => a.rej(new Error('ChatGPT didn’t answer the call.')), 20000);
           const done = (fn) => (v) => { clearTimeout(timer); if (answerFor === a) answerFor = null; fn(v); };
           const a = answerFor = { res: done(res), rej: done(rej) };
         });

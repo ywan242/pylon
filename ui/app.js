@@ -907,10 +907,23 @@ function endEdit() {
 /* ---------- Talk to Pylon: the mic at the bottom of the side panel (ui/voice.js does the call) ---------- */
 const MIC = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="2" width="5" height="7" rx="2.5"/><path d="M3 7a5 5 0 0 0 10 0M8 12v2"/></svg>';
 const VS = { state: 'off', speaking: false, error: '' };
+// What stands in the way of talking (src/talk.js): '' nothing; just opened, and still looking: as it was last time.
+const talkWhy = () => { const t = S && S.talk; return !t ? '' : t.ready === null ? (t.stood === null ? 'looking' : t.stood) : t.ready ? '' : t.why; };
+// Can't talk: gray, and the one word beside it that mends it can be pressed.
+function micOff(why) {
+  const c = S.talk.connect || {}, w = (word, act, title, q) => `<button class="nd${q ? ' q' : ''}" data-mic="${act}"${title ? ` title="${esc(title)}"` : ''}>${esc(word)}</button>`;
+  const word = why === 'looking' ? '' : c.state === 'failed' ? w('Try again', 'connect', c.message)
+    // (On another Mac ChatGPT's page can't come back by itself: it takes this code there.)
+    : c.code ? w(c.code, 'code', 'Copy the code and open ChatGPT')
+      : c.state ? w('Connecting…', 'open', c.state === 'waiting' ? 'Open ChatGPT’s page again' : '', true) : why === 'noplus' ? w('Needs Plus', 'plans', 'Talking needs ChatGPT Plus') : w('Connect ChatGPT', 'connect');
+  return `<div class="row mic v-no" id="micRow"><span class="ico">${MIC}</span><span class="name">Talk</span>${word}</div>`;
+}
 function micRow() {
+  const why = talkWhy();
+  if (why && !['starting', 'live'].includes(VS.state)) return micOff(why);
   const st = VS.state === 'starting' ? 'starting' : VS.state === 'live' ? (VS.speaking ? 'speaking' : 'live') : VS.error ? 'error' : 'off';
   const name = { starting: 'Starting…', live: 'Listening…', speaking: 'Speaking…' }[st] || 'Talk to Pylon';
-  const tail = st === 'error' ? `<span class="count micerr" title="${esc(VS.error)}">${/Plus/.test(VS.error) ? 'Needs Plus' : /Codex/.test(VS.error) ? 'Needs Codex' : 'Didn’t start'}</span>`
+  const tail = st === 'error' ? `<span class="count micerr" title="${esc(VS.error)}">Didn’t start</span>`
     : st === 'starting' ? '' : '<span class="kbd">⌥ Space</span>';
   return `<button class="row mic v-${st}" id="micRow" title="${st === 'error' ? esc(VS.error) : 'Talk to Pylon (⌥Space)'}"><span class="ico">${MIC}</span><span class="name">${name}</span>${tail}</button>`;
 }
@@ -936,16 +949,22 @@ function talk(o) {
 }
 // What the row said of ChatGPT goes once it's connected, or says what it is now.
 function talkNow(st) { const was = S && S.talk && S.talk.line; if (VS.state === 'error' && was && VS.error === was && st.talk && st.talk.line !== was) { VS.error = st.talk.line; if (!VS.error) VS.state = 'off'; renderMic(); } }
-// Not when ChatGPT isn't connected for it: S.talk says so before the microphone opens (src/talk-main.js). Pylon only just
-// open, and still looking: that's waited for.
+// Only when ChatGPT is there for it: else nothing begins, no microphone either, and the row says what it needs. Pylon only
+// just open, and still looking: that's waited for first.
+let asking = false;
 async function talkBegin() {
-  VS.state = 'starting'; VS.error = ''; renderMic();
+  if (asking) return;
+  asking = true;
   try {
     const t = S && S.talk && S.talk.ready !== null ? S.talk : await api.invoke('talk-ready');
-    if (VS.state !== 'starting') return; // (stopped meanwhile)
-    if (t && t.ready === false) { VS.state = 'error'; VS.error = t.line; renderMic(); document.dispatchEvent(new CustomEvent('pylon-talk-needs', { detail: t })); return; }
+    if (t && t.ready === false) return;
+    VS.state = 'starting'; VS.error = ''; renderMic();
     await Voice.start();
-  } catch (e) { VS.state = 'error'; VS.error = e.message; renderMic(); }
+  } catch (e) { VS.state = 'error'; VS.error = e.message; renderMic(); } finally { asking = false; }
+}
+async function micAct(act) {
+  if (act === 'code') { const c = (S.talk && S.talk.connect) || {}; await navigator.clipboard.writeText(c.code || '').catch(() => {}); }
+  await (act === 'connect' ? Talk.connect() : act === 'plans' ? Talk.plans() : Talk.open());
 }
 api.on('voice-toggle', (o) => talk(o));
 document.addEventListener('pylon-voice', (ev) => {
@@ -1175,7 +1194,8 @@ document.addEventListener('click', async (e) => {
   }
   if (q('#sideHide') || q('#sideShow')) { S.prefs = await api.invoke('side-hidden', { hidden: !S.prefs.panelHidden }); render(); return; }
   if (q('#setBtn')) { api.invoke('show-src', 'settings'); return; }
-  if (q('#micRow')) { talk(); return; }
+  if ((el = q('[data-mic]'))) { micAct(el.dataset.mic).catch((err) => sideToast(plainErr(err))); return; }
+  if (q('#micRow')) { if (!q('.v-no')) talk(); return; }
   if (q('.airow')) { api.invoke('settings-open', 'ai'); return; }
   if (q('#alsoRow')) { api.invoke('devices-open'); return; }
   if (q('#macRow')) { const r = $('macRow').getBoundingClientRect(); api.invoke('devices-menu', { x: r.left + 8, y: r.top - 8 }); return; }

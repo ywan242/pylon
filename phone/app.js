@@ -1065,7 +1065,9 @@ function drawSend() {
   $('#text').placeholder = c && c.k !== 'run' && !c.run && !(c.left && c.k !== 'question') ? (c.k === 'question' && !c.own ? 'Or reply in your own words' : c.k === 'question' ? `Message ${t.name}` : 'Or tell it what to do instead') : t.stops ? 'A message stops what’s running' : t.status === 'running' ? 'Add a message' : `Message ${t.name}`;
   if (b.dataset.do !== (stop ? 'stop' : 'send')) { b.dataset.do = stop ? 'stop' : 'send'; b.setAttribute('aria-label', stop ? 'Stop' : 'Send'); b.firstElementChild.innerHTML = stop ? I.stop : I.send; }
   b.classList.toggle('o', !has && !stop);
-  $('.mc').hidden = has || voice.V.state !== 'off' || !!voice.V.why; // (its card has a button of its own)
+  const mc = $('.mc'), no = noTalk(), sc = $('.scroll');
+  if (mc.classList.contains('none') !== no) { const low = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 4; mc.classList.toggle('none', no); if (low) sc.scrollTop = sc.scrollHeight; } // (its room comes or goes with it)
+  mc.hidden = no || has || voice.V.state !== 'off' || !!voice.V.why; // (its card has a button of its own)
 }
 function drawPics() {
   const l = S.files[S.talk.id] || [], box = $('.box .pics');
@@ -1580,13 +1582,15 @@ async function handBack(leaveIt) {
 
 /* ---------- Talk to Pylon ---------- */
 // The call (phone/voice.js): a button on Home and in each conversation's box; while it's on, a card in its place.
+// Not there while ChatGPT isn't connected on the Mac: it comes by itself once it is. (An older Mac doesn't say: there, then.)
+const noTalk = () => !!voice.V.can && !(voice.V.can.ready === null ? voice.V.can.stood === '' : voice.V.can.ready);
 const lv = '<span class="lv idle" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b></span>';
 const canCall = (V) => ({
   mic: ['Pylon can’t hear you', `Allow the microphone for Pylon in ${apple ? 'the iPhone’s' : 'this phone’s'} Settings.`, 'Try again'],
   left: ['Voice is off', 'It ended when you left Pylon.', 'Talk again'], idle: ['Voice is off', 'Nobody spoke for two minutes.', 'Talk again'],
   taken: ['Voice is off', 'You’re talking somewhere else now.', 'Talk here'], lost: ['Voice is off', 'The connection was lost.', 'Talk again'],
   quit: ['Voice is off', `Pylon closed or reopened on ${mac()}.`, 'Talk again'],
-}[V.why] || (/Plus/.test(V.why) ? ['Talking needs ChatGPT Plus', `Sign in to Codex with a Plus account on ${mac()}.`] : /Codex, signed|with ChatGPT/.test(V.why) ? ['Talking needs Codex', `Sign in to Codex with ChatGPT on ${mac()}.`] : ['Couldn’t start talking', V.why, 'Try again']));
+}[V.why] || (/Plus/.test(V.why) ? ['Talking needs ChatGPT Plus', 'Your ChatGPT account doesn’t have it.'] : /needs ChatGPT|Codex, signed|with ChatGPT/.test(V.why) ? ['Talking needs ChatGPT', `Connect it in Pylon on ${mac()}.`] : ['Couldn’t start talking', V.why, 'Try again']));
 // Under the name of who the call is with: what the others do, or how it goes; whose turn it is, the bars say.
 function voiceWho(V) {
   if (V.state === 'starting') return 'Connecting…';
@@ -1610,9 +1614,9 @@ function drawVoice() {
       // Another agent's approval: its card, right here, for the tap it takes.
       + (C.card && C.card.id !== at() && !(S.page === 'talk' && S.card && S.card.q === (C.card.card || {}).q) ? `<div class="vcard" data-vcard>${needHtml(C.card)}</div>` : '');
   } else if (V.why) {
-    const [t, d, b] = canCall(V);
+    const [t, d, again] = canCall(V), b = noTalk() ? '' : again;
     h = `<div class="vb" role="alert"><div class="v1"><span class="h">${esc(t)}</span><button class="x" data-do="voicex" aria-label="Close">${I.x(16)}</button></div><p class="d">${esc(d)}</p>${b ? `<div class="bs"><button class="bt${V.why === 'mic' ? '' : ' p'}" data-do="voice">${V.why === 'mic' ? '' : I.mic(18)}${b}</button></div>` : ''}</div>`;
-  } else if (home) h = `<button class="talk" data-do="voice" aria-label="Talk to Pylon">${I.mic(20)}Talk</button>`;
+  } else if (home && !noTalk()) h = `<button class="talk" data-do="voice" aria-label="Talk to Pylon">${I.mic(20)}Talk</button>`;
   if (box._h !== h) { const stay = ownStay(); box._h = h; box.innerHTML = h; fillPics(); stay(); }
   voiceTick();
   if (home) $('.scroll').style.paddingBottom = on || h.startsWith('<div') ? `${box.offsetHeight + 44}px` : '';
