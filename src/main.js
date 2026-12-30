@@ -2869,7 +2869,11 @@ function startSharing() {
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
   });
   catalog.start();
-  share.on('change', () => { sendPages('share', null); sendPages('sheets', { list: true }); sendPages('notes', {}); sendPages('designs', {}); });
+  // x: { app, item, list }. The apps' lists and the thing's own page only when what they show of it changed (list).
+  share.on('change', (id, x) => {
+    sendPages('share', x);
+    if (x.list && ['sheets', 'notes', 'designs'].includes(x.app)) sendPages(x.app, x.app === 'sheets' ? { list: true } : x.app === 'designs' ? { item: x.item } : {});
+  });
   share.on('gone', (v) => {
     if (v.app === 'apps') { appShare.stopped(v.ws, v.item); prompt({ from: v.from, title: `${v.from} stopped sharing ${v.title}`, detail: 'You keep it, without updates.', tone: 'done', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}); return; }
     prompt({ from: v.from, title: `${v.from} stopped sharing “${v.title}”`, detail: 'You keep your copy.', tone: 'done', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
@@ -11893,7 +11897,7 @@ async function pageCommand(t, cmd, arg) {
     case 'design-change-point': {
       const it = String(a.item || '');
       if (it.startsWith('app:')) { const f = a.id && askOf(String(a.id)); for (const w of f ? [f.ws] : [wsNow()]) sendAsks(w, it.slice(4), String(a.id || '')); return true; }
-      sendPages('changepoint', { item: it, id: String(a.id || '') }); return true;
+      return true;
     }
     case 'design-change-focus': {
       if (String(a.item).startsWith('app:')) { const f = askOf(String(a.id)); const h = f && conns.task(f.x.home); if (h) { if (String(a.item).startsWith('app:dash:')) openTask(h.id); sendPages('changefocus', { task: h.id, item: String(a.item), id: String(a.id) }); } return !!h; }

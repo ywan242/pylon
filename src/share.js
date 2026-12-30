@@ -29,7 +29,8 @@ const HI_MS = 30000;
 const QUIET_MS = 50000; // the relay says something every 20 s: nothing for this long is a dead connection (after sleep, say)
 const MAX_MSG = 1 << 20; // what the relay takes in one message
 const PIECE = 200 * 1024; // characters of a value too big for one message, sent in pieces
-const RUNTIME = new Set(['conn', 'retry', 'resend', 'idle', 'soon', 'noting', 'noteBy', 'seen', 'dirty', 'chain', 'flushing', 'offline']); // not kept
+const RUNTIME = new Set(['conn', 'retry', 'resend', 'idle', 'soon', 'noting', 'noteBy', 'seen', 'dirty', 'chain', 'flushing', 'offline', 'savedAt', 'saving', 'told']); // not kept
+const SAVE_MS = 1000; // while much is on its way: written down this often at most
 
 function seal(key, obj) {
   const iv = crypto.randomBytes(12);
@@ -84,11 +85,28 @@ class Share extends EventEmitter {
   saveMe() { fs.writeFileSync(this.meFile, JSON.stringify(this.me)); }
   name() { return (this.o.me && this.o.me().name) || this.me.name || os.userInfo().username.replace(/^./, (c) => c.toUpperCase()); }
   save(s) {
+    clearTimeout(s.saving); s.saving = null;
     if (!this.S.has(s.id)) return;
-    const t = path.join(this.dir, s.id + '.json.tmp');
+    const began = Date.now(), t = path.join(this.dir, s.id + '.json.tmp');
     fs.writeFileSync(t, JSON.stringify(s, (k, v) => (RUNTIME.has(k) ? undefined : v)));
     fs.renameSync(t, path.join(this.dir, s.id + '.json'));
+    s.savedAt = Date.now() + (Date.now() - began) * 9; // (a big one less often: a tenth of the time at most)
   }
+  // Now, or a moment after the last time.
+  saveSoon(s) {
+    if (s.saving) return;
+    s.saving = setTimeout(() => this.save(s), Math.max(0, (s.savedAt || 0) + SAVE_MS - Date.now()));
+  }
+  // Said to the pages when it reads otherwise than before: who's here, what's on. list: as a list shows it too.
+  tell(s) {
+    if (!this.S.has(s.id)) return;
+    const v = this.view(s), was = s.told || [], row = JSON.stringify([v.title, v.role, v.from, v.people.length, s.item]);
+    const all = JSON.stringify([v, s.item]);
+    if (was[0] === all) return;
+    s.told = [all, row];
+    this.say(s, was[1] !== row);
+  }
+  say(s, list) { this.emit('change', s.id, { app: s.app, ws: s.ws, item: s.item, list: !!list }); }
   keyOf(s) { return Buffer.from(s.key, 'base64url'); }
   link(s, edit) { return `${s.relay}/s/${s.id}#${s.key}${edit && s.write ? '.' + s.write : ''}`; }
   canEdit(s) { return s.role === 'owner' || !!s.write; }
@@ -155,7 +173,7 @@ class Share extends EventEmitter {
     // The link is given once it's all there to open.
     while (s.flushing) await new Promise((r) => setTimeout(r, 50));
     this.connect(s);
-    this.emit('change', s.id);
+    this.say(s, true);
     return this.view(s);
   }
   async stop(id) {
@@ -168,11 +186,11 @@ class Share extends EventEmitter {
   }
   drop(s) {
     if (s.conn) s.conn.abort();
-    for (const t of [s.retry, s.resend, s.soon, s.noting]) clearTimeout(t);
+    for (const t of [s.retry, s.resend, s.soon, s.noting, s.saving]) clearTimeout(t);
     clearInterval(s.idle);
     this.S.delete(s.id);
     try { fs.unlinkSync(path.join(this.dir, s.id + '.json')); } catch (e) { /* gone */ }
-    this.emit('change', s.id);
+    this.say(s, true);
   }
 
   // One of yours was renamed here: it's still the one that's shared.
@@ -228,7 +246,7 @@ class Share extends EventEmitter {
     if (s.app !== 'apps') { try { s.seen = this.marks(s, await a.read(ws, s.item)); } catch (e) { /* as it's read next */ } this.note(s); }
     this.save(s);
     this.connect(s);
-    this.emit('change', s.id);
+    this.say(s, true);
     return this.view(s);
   }
 
@@ -404,7 +422,7 @@ class Share extends EventEmitter {
         if (s.outbox[0].length > MAX_MSG) { console.error('Sharing: a change too big to send was left out of', s.title); s.outbox.shift(); continue; }
         await this.api(s, 'POST', '/m', s.outbox[0], { 'x-write': s.write });
         s.outbox.shift();
-        this.save(s);
+        this.saveSoon(s); // (all of it each time: a design of 20 MB goes in some fifty)
       }
       s.offline = false;
     } catch (e) {
@@ -413,7 +431,7 @@ class Share extends EventEmitter {
       // Its own timer: the one that listens again (connect) has to go on too.
       clearTimeout(s.resend);
       s.resend = setTimeout(() => this.flush(s), 5000);
-    } finally { s.flushing = false; }
+    } finally { s.flushing = false; this.tell(s); }
   }
   // A change from the log: values whose clock is later than ours win.
   take(s, m, quiet) {
@@ -532,7 +550,7 @@ class Share extends EventEmitter {
     clearTimeout(s.retry);
     clearInterval(s.idle);
     let heard = Date.now(), dead = false;
-    const again = () => { if (s.conn === ctl && this.S.has(s.id)) { clearInterval(s.idle); s.offline = true; this.emit('change', s.id); clearTimeout(s.retry); s.retry = setTimeout(() => this.connect(s), 4000); } };
+    const again = () => { if (s.conn === ctl && this.S.has(s.id)) { clearInterval(s.idle); s.offline = true; this.tell(s); clearTimeout(s.retry); s.retry = setTimeout(() => this.connect(s), 4000); } };
     s.idle = setInterval(() => { if (Date.now() - heard > QUIET_MS) { dead = true; ctl.abort(); again(); } }, 10000);
     if (s.idle.unref) s.idle.unref();
     try {
@@ -544,7 +562,7 @@ class Share extends EventEmitter {
       this.hi(s);
       setTimeout(() => { if (s.conn === ctl) this.hi(s); }, 3000);
       this.flush(s);
-      this.emit('change', s.id);
+      this.tell(s);
       const dec = new TextDecoder();
       let buf = '';
       for await (const chunk of r.body) {
@@ -564,16 +582,17 @@ class Share extends EventEmitter {
             this.seen(s, h.from, h.name, h.role);
             if (h.left) s.people[h.from].left = true;
             else if (!known) this.hi(s); // someone new: say we're here too
-            this.emit('change', s.id);
+            this.tell(s);
             continue;
           }
           await this.inTurn(s, async () => {
             await this.sync(s);
             const got = this.take(s, m);
+            // Written down before it goes into the file: else, after a crash, theirs reads as an edit made here.
             if (got) { this.save(s); await this.apply(s, got); }
-            this.save(s);
+            this.saveSoon(s);
           });
-          this.emit('change', s.id);
+          this.tell(s);
         }
       }
       again();
@@ -587,7 +606,8 @@ class Share extends EventEmitter {
       if (s.app !== 'apps') this.inTurn(s, () => this.catchUp(s));
       this.connect(s);
     }
-    this.tick = setInterval(() => { for (const s of this.S.values()) if (!s.offline && !s.ending) this.hi(s); this.emit('change', ''); }, HI_MS);
+    // (tell: someone not heard for a while isn't here any more)
+    this.tick = setInterval(() => { for (const s of this.S.values()) if (!s.ending) { if (!s.offline) this.hi(s); this.tell(s); } }, HI_MS);
     this.tick.unref();
   }
   list() { return [...this.S.values()].filter((s) => !s.ending).map((s) => this.view(s)); }
