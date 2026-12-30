@@ -488,9 +488,11 @@ function makeImprove(o) {
       if (c.code) throw new Error(`Couldn't save the change in the copy: ${c.err || c.out}`);
     }
     const from = await head();
-    const ahead = (await git(['rev-list', '--count', `${from}..${BRANCH}`])).out;
+    // What's checked and asked about is what goes in: the agent may work on in its copy while the card waits.
+    const at = (await git(['rev-parse', BRANCH])).out;
+    const ahead = (await git(['rev-list', '--count', `${from}..${at}`])).out;
     if (ahead === '0') return { out: 'Nothing to update: the copy has no changes the Pylon in use doesn\'t have.', code: 1 };
-    const files = (await git(['diff', '--name-only', `${from}...${BRANCH}`])).out.split('\n').filter(Boolean);
+    const files = (await git(['diff', '--name-only', `${from}...${at}`])).out.split('\n').filter(Boolean);
     if (files.includes('src/boot.js')) return { out: 'src/boot.js brings Pylon back when an update doesn\'t start, so it doesn\'t change through Update. Take it out of the change (git checkout in the copy) and say why it needed changing in your reply.', code: 1 };
     const bad = await checkJs(files);
     if (bad.length) return { out: `These files don't parse, so it can't go in:\n${bad.join('\n\n')}`, code: 1 };
@@ -501,14 +503,13 @@ function makeImprove(o) {
     const what = /[.!?…”"’)]$/.test(summary) ? summary : summary.replace(/[:;,]$/, '') + '.';
     // The card updates by itself after 30 seconds on show, or with Pylon left alone (main's askUser, auto), but not for a
     // change the user said no to, nor after one that didn't start: those wait for a click.
-    const at = (await git(['rev-parse', BRANCH])).out;
     const held = hold();
     const auto = held.failed || held.sha === at ? null : { ms: 30000, pick: 'Update Pylon', waits: () => (o.busyWith ? o.busyWith(ctx.task || '') : '') };
     const r = await o.askUser({ task: ctx.task || '', who, auto, question: `${what}\nUpdate Pylon now? It goes to GitHub too, and Pylon reopens${n ? ` (${n} working task${n === 1 ? '' : 's'} stop${n === 1 ? 's' : ''})` : ''}.`, options: [{ label: 'Update Pylon' }, { label: 'Not yet' }] });
     if (!r || r.none || !(r.picked || []).includes('Update Pylon')) { if (!held.failed && !(r && r.none)) setHold({ sha: at }); return { out: r && r.text ? `Not updated. The user wrote: ${r.text}` : r && r.none ? 'Not updated: nobody answered in time. That is not a no: go on with other work and ask again later.' : 'Not updated: the user said not yet.', code: 2 }; }
     if (!r.auto) setHold(null);
-    let m = await git(['merge', '--ff-only', BRANCH]);
-    if (m.code) m = await git(['merge', '--no-edit', BRANCH]);
+    let m = await git(['merge', '--ff-only', at]);
+    if (m.code) m = await git(['merge', '--no-edit', at]);
     if (m.code) { await git(['merge', '--abort']); return { out: `It doesn't merge into the Pylon in use: ${m.err || m.out}\nBring the copy up to date (pyl pylon sync), fix what clashes, and update again.`, code: 1 }; }
     const to = await head();
     const p = await git(['push', 'origin', 'HEAD'], ROOT, 90000);

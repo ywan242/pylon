@@ -5224,7 +5224,7 @@ When a page gets in the way:
 
 Say at each new step what you're doing, in the user's words: \`pyl setup <conn> now "<Making the key>"\`. At the end, for every connection you added: \`pyl setup <conn> done --works "<something it can do now>" … --untested "…" …\`, or \`pyl setup <conn> problem "<why, and what would fix it>" --short "<two or three words>"\`. Never report as working what you didn't see work. One you added by mistake: \`pyl remove <conn>\`. Then answer in two or three lines: what works, what access the key has, what's missing. If a task asked for it (its message says which), send it those lines as soon as you're done, or stuck for good: \`pyl agents message <its id> "…"\`; it's waiting for them to go on.
 
-Commands that wait for the user may take hours: give them the longest timeout (600000 ms), and run the same one again if it runs out. If the user says no, stop there. Working files go in your folder, and away when you're done; Pylon's own data folder and the Keychain are closed to you.`;
+Commands that wait for the user may take hours: one that ran out of time, run again. If the user says no, stop there. Working files go in your folder, and away when you're done; Pylon's own data folder and the Keychain are closed to you.`;
 // Each workspace's memory: ~/Pylon/<Workspace>/Memory.md (src/memory.js).
 const memPath = (ws) => path.join(workspaces.dir(ws), 'Memory.md');
 const memOf = (ws) => new MEM.Memory(memPath(ws));
@@ -6285,10 +6285,13 @@ function newRunner(agent, task) {
   if (process.env.PYLON_DATA_DIR) env.PYLON_DATA_DIR = process.env.PYLON_DATA_DIR;
   if (task.assistant) env.PYL_TURN = turnKey(task.id);
   Object.assign(env, subagentEnv(agent));
-  // Any pyl command can wait for the user (an approval, a sign-in, a guide), as long as Pylon waits
-  // for an approval. Claude Code would give up on it after 10 minutes, move it to the background
-  // and end its turn, so nothing would hear the user finish.
-  env.BASH_DEFAULT_TIMEOUT_MS = env.BASH_MAX_TIMEOUT_MS = String(Math.max(approvalWait(), 32 * 60000) + 60000); // a review may take half an hour
+  // A command holds its agent for 3 minutes: then Claude Code moves it to the background, and the agent hears its end there (its
+  // turn over or not: claude.js, bg). One that hung held it, and the messages for it, for half an hour. There it has 30 minutes
+  // more. A pyl command that waits longer for the user (Settings › Approval) is cut off then: its card stays, and the answer
+  // comes as a message (keepAsk, leaveOpen).
+  env.BASH_DEFAULT_TIMEOUT_MS = String(3 * 60000);
+  // The most an agent may ask for.
+  env.BASH_MAX_TIMEOUT_MS = String(Math.max(approvalWait(), 32 * 60000) + 60000); // a review may take half an hour
   // The task's own folder (its files, shown on its page) and the connections' folders (scripts and
   // files kept between tasks): the agent works in the first and may write in both, and run scripts
   // there (node, python3, jq). Everything a site or server needs still goes through pyl.
@@ -12588,7 +12591,9 @@ function memberAccess(taskId, name) {
   const task = conns.task(taskId);
   const r = newRunner('claude', task);
   const p = r.pyl;
-  const env = Object.assign({}, p.env, { PYL_AGENT: `Crew member ${name}`, PYL_CREW: name });
+  // Nobody writes to it while it works, and its run (claude -p) stops a command 10 minutes after moving it to the background:
+  // so its commands keep their agent as long as they may.
+  const env = Object.assign({}, p.env, { PYL_AGENT: `Crew member ${name}`, PYL_CREW: name, BASH_DEFAULT_TIMEOUT_MS: p.env.BASH_MAX_TIMEOUT_MS });
   return { cwd: r.cwd, env, allow: p.allow, deny: p.deny.concat(['Bash(pyl crew:*)', 'Bash(pyl crew *)']), writable: p.writable, settings: p.settings, system: p.system };
 }
 function crewOn() {
