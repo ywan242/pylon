@@ -214,13 +214,19 @@ function cardMover(o) {
     for (const s of all) { [s.y, s.v] = o.spring(s.y, s.v, dt); if (Math.abs(s.y) < 0.2 && Math.abs(s.v) < 5) s.y = s.v = 0; if (s.x) { [s.x, s.xv] = o.spring(s.x, s.xv, dt); if (Math.abs(s.x) < 0.2) s.x = 0; } }
     return all;
   }
+  // The card itself got higher or lower meanwhile (more is written on it, the keyboard is up): its top edge goes there from where it is.
+  function grown() {
+    const h = S.main ? S.main.root.offsetHeight : 0;
+    if (!S.main || Math.abs(h - S.main.h) <= 1) return;
+    const d = S.main.h - h;
+    for (const s of [S.main, S.edge]) if (s) { s.h -= d; s.y += d; }
+    S.floor.y += d; S.b.tot -= d; bare(); S.rows = null; build(); room(S.held ? h : Math.max(0, -S.floor.y));
+  }
   function on(now) {
     S.raf = 0;
     if (!o.at() || !o.at().firstChild) { end(); return; }
     const all = step(now);
-    // The card itself got higher or lower meanwhile (more is written on it): its top edge goes there from where it is.
-    const h = S.main ? S.main.root.offsetHeight : 0;
-    if (S.main && Math.abs(h - S.main.h) > 1) { const d = S.main.h - h; for (const s of [S.main, S.edge]) if (s) { s.h -= d; s.y += d; } S.floor.y += d; S.b.tot -= d; bare(); S.rows = null; build(); room(Math.max(0, -S.floor.y)); }
+    grown();
     S.outs = S.outs.filter((s) => { if (!fadeDone(s.gone, now)) return true; s.box.remove(); return false; });
     const busy = all.some((s) => s.y || s.x) || S.outs.length || [S.main, S.edge].some((s) => s && [s.come, s.tone, s.words, ...s.ghosts.map((g) => g.fade)].some((f) => !fadeDone(f, now))) || (S.rows || []).some((x) => x.fade && !fadeDone(x.fade, now));
     if (!busy) { end(); return; }
@@ -252,7 +258,7 @@ function cardMover(o) {
         main: { key: b.key, look: 'c', h: b.h, w: b.w, x: 0, y: 0, v: 0, root: b.root, come: one(), rise: 0, tone: one(), words: one(), ghosts: [] },
         edge: b.nx ? { look: 'e', h: b.eh, w: b.w, x: 0, y: 0, v: 0, nx: b.nx, tone: fader(0, 0), come: one(), words: one(), ghosts: [] } : null };
       build(); room(b.h);
-    }
+    } else grown();
     const far = Math.max(0, Math.min(y, S.main.h - 48));
     for (const s of [S.main, S.edge, S.floor]) if (s) s.y = -far;
     put(performance.now());
