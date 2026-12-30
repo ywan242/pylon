@@ -68,12 +68,14 @@ function lastOf(out, want, from, had = -1, more = 0) {
   if (was >= 0 && out.length - was <= want * 3) at = Math.max(0, Math.min(at, was - more));
   return { items: out.slice(at), more: at > 0 || from > 0 };
 }
+// The job a message is part of; in someone else's agent there's only its name to say.
+const jobOf = (t, s) => (s.job && s.job.name ? { job: t.there ? { name: s.job.name } : { id: s.job.id, project: s.job.project, name: s.job.name } } : {});
 // Makes them of its steps. each: one for each thing it did (row), and a message it sent is one of those (ui/pages/fold.js, rowHtml).
 function maker(t, mac, each) {
   const out = [];
   const you = (k, s) => {
     if (s.comments) out.push({ k, t: 'you', text: (s.comments.items || []).map((x) => `${x.n}. ${x.text}`).join('\n'), on: s.comments.on, at: s.at });
-    else if (s.from) out.push({ k, t: 'msg', who: s.from.name, text: s.text, files: files(s.files), things: things(t, s.things), at: s.at });
+    else if (s.from) out.push({ k, t: 'msg', who: s.from.name, text: s.text, files: files(s.files), things: things(t, s.things), at: s.at, ...jobOf(t, s) });
     else out.push({ k, t: 'you', ...(s.who ? { by: s.who.name } : {}), text: s.safe || s.text, on: s.on || '', re: s.re || '', files: files(s.files), at: s.at });
   };
   const prompt = () => { if (t.kind !== 'agent' || t.prompt) you('p', { text: t.prompt, from: t.from, ...(t.there ? { who: { name: t.there.from } } : {}), files: t.attached, at: t.created }); };
@@ -105,7 +107,7 @@ function maker(t, mac, each) {
       const job = s.kind === 'sent' && !!((t.assist && t.assist.jobs) || {})[i], who = s.kind === 'sent' ? s.to || {} : s.kind === 'you' && !s.comments && !s.ran ? s.from : null;
       if (each && who && !job) {
         const to = s.kind === 'sent', name = (who.kind === 'loop' ? 'Keep going' : who.name) || '';
-        run.push({ msg: true, it: { k, t: 'msg', line: true, ...(to ? { to } : {}), ...(who.hook ? { hook: true } : {}), who: name, text: s.text, files: files(s.files), things: things(t, s.things), at: s.at } });
+        run.push({ msg: true, it: { k, t: 'msg', line: true, ...(to ? { to } : {}), ...(who.hook ? { hook: true } : {}), who: name, text: s.text, files: files(s.files), things: things(t, s.things), at: s.at, ...jobOf(t, s) } });
         continue;
       }
       done();
@@ -116,7 +118,7 @@ function maker(t, mac, each) {
         // The cards of the agents it speaks of (asks-main.js, needsIn): each to answer here, or how it ended.
         near(i);
       }
-      else if (s.kind === 'sent') out.push({ k, t: 'msg', to: true, who: (s.to || {}).name || '', text: s.text, files: files(s.files), things: things(t, s.things), at: s.at });
+      else if (s.kind === 'sent') out.push({ k, t: 'msg', to: true, who: (s.to || {}).name || '', text: s.text, files: files(s.files), things: things(t, s.things), at: s.at, ...jobOf(t, s) });
       else if (s.kind === 'made') out.push({ k, t: 'things', things: things(t, s.things) });
       else if (s.kind === 'files' && s.shown) out.push({ k, t: 'things', files: files(s.names) });
       else if (s.kind === 'agent') out.push({ k, t: 'did', text: `Subagent: ${s.title}`, bad: s.state === 'error' ? 1 : 0, list: [], going: s.state === 'run', sign: s.state === 'run' ? 'run' : s.state === 'error' ? 'bad' : 'ok' });
@@ -305,16 +307,19 @@ class Phones extends EventEmitter {
     const did = (fn) => async (a) => { p.used = Date.now(); if (!p.on) { p.on = true; this.emit('change', p); } return fn(a || {}); };
     // What's on its screen: the list, or one conversation (talk), so far back (want). It's sent as it is, then as it changes.
     l.handle('look', did((a) => {
-      const talk = a.talk && this.o.task(String(a.talk)) ? String(a.talk) : '', want = Math.min(2000, Math.max(MORE, a.want | 0));
+      const talk = a.talk && this.o.task(String(a.talk)) ? String(a.talk) : '', T = talk && this.o.task(talk);
+      // (to: a step to go to. So many that the list begins before it: lastOf.)
+      const to = T && a.to >= 0 ? Math.max(0, Math.min(Math.floor(a.to), T.steps.length - 1) - 6) : -1;
+      const want = Math.min(2000, Math.max(MORE, a.want | 0, to < 0 ? 0 : Math.ceil((T.steps.length - to) / 3)));
       // The same one again (Show earlier, unlocked, back online): from the first it had, or as many more before it as it asks for.
       const again = !!talk && talk === p.talk && want >= p.want;
       p.more = again ? (p.more || 0) + want - p.want : 0;
-      p.last = again ? { first: p.last.first } : {};
+      p.last = to >= 0 ? { first: to } : again ? { first: p.last.first } : {};
       p.talk = talk; p.want = want; p.words.clear();
       if (p.talk) this.o.seen(p.talk);
       this.o.looked();
       setImmediate(() => this.send(p));
-      return { v: V, mac: this.o.name(), talk: p.talk, push: !!d.push, key: this.o.pushKeys().pub };
+      return { v: V, mac: this.o.name(), talk: p.talk, want, push: !!d.push, key: this.o.pushKeys().pub };
     }));
     // Talking to Pylon: its call's offer in, the answer out (src/voice.js); what's said and done comes as events.
     const voice = { id: d.id, talk: () => p.talk, send: (e) => l.event('voice', e) };
@@ -355,6 +360,7 @@ class Phones extends EventEmitter {
       if (a.does === 'bytes') return this.o.project.bytes(id, rel, Math.max(0, a.from | 0));
       if (a.does === 'back') return this.o.project.back(id, String(a.to || ''));
       if (a.does === 'agent') return this.o.project.agent(id, cut(a.name, 60), cut(a.about, 300));
+      if (a.does === 'job') return this.o.project.job(id, String(a.job || ''));
       if (a.does !== 'add') return this.o.project.look(id, rel);
       const ids = (Array.isArray(a.files) ? a.files : []).map(String), list = ids.map((f) => (p.files.get(f) || {}).path);
       if (list.some((x) => !x)) throw new Error('Those files didn’t arrive. Add them again.');

@@ -10,9 +10,10 @@ const { twins, soundRow, soundBox, soundPlayer } = require('../ui/pages/sounds.j
 const { steady, nextCard } = require('../ui/pages/steady.js');
 const { deckNew, deckOrder, deckTurn, deckFront, deckSplit, deckCut, deckScroll } = require('../ui/pages/deck.js');
 const { cardMover } = require('../ui/pages/cardmove.js');
+const { jobber } = require('./jobs.js');
 const { rowMover } = require('../ui/pages/rowmove.js');
 const { sentMover } = require('../ui/pages/sentmove.js');
-const { doWord, cardEnd, didRow, FAM_ICON, attOne, attRow, attFits, msgBox, famMark } = require('../ui/pages/family.js');
+const { doWord, cardEnd, didRow, FAM_ICON, attOne, attRow, attFits, msgBox, famMark, jobName } = require('../ui/pages/family.js');
 const APPS = require('../src/app-icons.js');
 const { safely } = require('../src/typed-secret.js');
 const { runHtml, runMover, runCopied, runPicked } = require('../ui/pages/runcard.js');
@@ -150,7 +151,8 @@ const call = (fn, d) => (S.up ? S.link.call(fn, d) : Promise.reject(new Error('T
 // Says what's on this phone's screen; what comes back, and every change of it, are events.
 function look() {
   if (document.hidden) return;
-  call('look', { talk: at(), want: S.want, folds: 2 }).then((r) => {
+  call('look', { talk: at(), want: S.want, folds: 2, to: jobs.wants(at()) }).then((r) => {
+    if (r.want > S.want) S.want = r.want; // (as far back as the place it's to go to)
     if (r.mac && r.mac !== S.dev.name) { S.dev.name = r.mac; keep(KEY, S.dev); }
     S.vapid = r.key || ''; S.push = !!r.push;
     subAgain(); if (S.page === 'home') drawHome();
@@ -184,6 +186,7 @@ function got(ev, d) {
     S.out = S.out.filter((m) => !m.gone);
     S.busy = '';
     if (S.page === 'talk' && was.length) { if (goes) folds.moved((f) => drawTalk(-1, f)); else drawTalk(-1); } else draw();
+    jobs.place();
   }
   return undefined;
 }
@@ -307,14 +310,14 @@ function goPj(id, rel) { saveTop(); history.pushState({ pj: id, rel: rel || '' }
 let pjN = 0, pjShown = 0, pressed = false, pjLate = null;
 // Drawn anew under a finger, the tap would be lost: it waits until the finger is up.
 addEventListener('pointerdown', () => { pressed = true; }, true);
-for (const ev of ['pointerup', 'pointercancel', 'blur']) addEventListener(ev, (e) => (ev !== 'blur' || e.target === window) && setTimeout(() => { pressed = false; const l = pjLate; pjLate = null; if (l && l.id === inPj() && S.page === 'project') { S.pj = l; drawPj(); } }), true);
+for (const ev of ['pointerup', 'pointercancel', 'blur']) addEventListener(ev, (e) => (ev !== 'blur' || e.target === window) && setTimeout(() => { pressed = false; const l = pjLate; pjLate = null; if (l && l.id === inPj() && S.page === 'project') { S.pj = l; drawPj(); jobs.came(); } }), true);
 function lookPj() {
   const id = inPj(), rel = pjRel(), n = ++pjN;
   pjCall('look', { rel }).then((d) => {
     if (n < pjShown || id !== inPj() || rel !== pjRel()) return;
     pjShown = n;
     if (!d) { drop('That project isn’t there any more.'); leave(); return; }
-    if (pressed && S.page === 'project') pjLate = d; else { pjLate = null; S.pj = d; drawPj(); }
+    if (pressed && S.page === 'project') pjLate = d; else { pjLate = null; S.pj = d; drawPj(); jobs.came(); }
   }).catch(() => {}); // (asked again once the Mac is back)
 }
 // What it makes: online, it opens here; the rest only on the Mac.
@@ -336,6 +339,7 @@ function openMade(name) {
   const x = ((S.pj || {}).products || []).find((y) => y.name === name);
   if (x) upSheet(`<h3>${esc(x.name)}</h3>${x.what ? `<p>${esc(x.what)}</p>` : ''}<div class="list shl">${x.versions.map((v) => `<div class="r"><span class="c"><b>${esc(v.name)}</b><small>${esc([v.about, v.url ? '' : macOnly(v, !v.about)].filter(Boolean).join(', '))}</small></span>${madeOpen(v)}</div>`).join('')}</div>`);
 }
+const jobs = jobber({ $, S, say: (t) => drop(t), pjCall, upSheet, inPj, go, draw: () => (S.page === 'project' ? drawPj() : drawTalk(0)), timeOf, folds: () => folds, right: I.right });
 function drawPj() {
   const d = S.pj, inside = !!pjRel();
   if (S.page !== 'project') { page('project', '<div class="tb"></div><div class="scroll home"><div class="list"></div></div><input type="file" id="pfile" multiple hidden><div class="dock"><div id="vb"></div></div>'); if (!S.up) lost(); }
@@ -344,7 +348,7 @@ function drawPj() {
   const row = (attr, icon, b, small, end) => `<button class="r" ${attr}>${icon}<span class="c"><b>${esc(b)}</b>${small ? `<small>${esc(small)}</small>` : ''}</span>${end || ''}</button>`;
   const none = (t) => `<p class="empty">${t}</p>`;
   const files = d.rel === pjRel() ? d.items : [];
-  $('.list').innerHTML = (inside || !d.products ? '' : madeRows(d.products)) + head('Resources', d.missing ? '' : 'pjadd', S.pjAdding ? 'Adding…' : 'Add')
+  $('.list').innerHTML = (inside || !d.products ? '' : madeRows(d.products)) + (inside ? '' : jobs.rows(d)) + head('Resources', d.missing ? '' : 'pjadd', S.pjAdding ? 'Adding…' : 'Add')
     + (d.missing ? none(`Its folder on ${esc(mac())} was renamed or moved. Put it back there, and everything is here again.`) : files.map((f) => row(`${f.folder ? 'data-pjd' : 'data-pjf'}="${esc(f.rel)}"`, plainIcon(f.folder ? PI.folder : PI.file), f.name, f.folder ? (f.count === 1 ? '1 file' : `${f.count || 0} files`) : dayWord(f.at), f.folder ? I.right : '')).join('') || (d.rel === pjRel() ? none(inside ? 'Nothing in this folder.' : 'No files yet.') : ''))
     + (inside ? '' : head('Agents', 'pjnew', 'New') + (d.agents.map((a) => row(`data-go="${esc(a.id)}"`, mark(a.name), a.name, a.status === 'needs' ? 'Needs you' : a.line, MARK[a.status === 'needs' ? 'needs' : a.busy ? 'work' : a.unseen ? 'new' : ''])).join('') || none('No agents yet.')) + head('Changes') + (d.trouble ? none(`The last changes aren’t saved yet: ${esc(d.trouble)}`) : '') + (d.versions.slice(0, S.pjAll === d.id || d.versions.length === 3 ? undefined : 2).map((v) => row(`data-pjv="${esc(v.id)}"`, plainIcon(PI.version), v.name, [v.by, timeWord(v.at)].filter(Boolean).join(', '))).join('') || none('No changes yet.')) + (S.pjAll !== d.id && d.versions.length > 3 ? row('data-pjall="1"', plainIcon(PI.version), `Show all ${d.versions.length}`, '', I.right) : ''));
 }
@@ -635,7 +639,7 @@ function itemHtml(x) {
     const g = gist(x.text), at1 = `data-open="${esc(x.k)}"`, long = x.to || x.line || isLong(x.text, 5, 42);
     if (x.line && !open) return `<button class="wl" ${at1} aria-expanded="false"><span>Wrote to ${esc(x.who)}: ${esc(noHash(g.first) || [].concat(x.things || [], x.files || []).map((y) => y.name).join(', '))}</span></button>`;
     if (x.to && !open) return `<button class="fm-row" ${at1} aria-expanded="false">${FAM_ICON.go}<b>To ${esc(x.who)}</b><span class="fm-x">${esc(g.first || [].concat(x.things || [], x.files || []).map((y) => y.name).join(', '))}</span>${FAM_ICON.down}</button>`;
-    return msgBox({ press: at1, mark: famMark(x.who), name: `<b class="fm-name">${x.to ? '<i>To</i> ' : ''}${esc(x.who)}</b>`, time: timeOf(x.at), fold: at1, long, open, html: open || !long ? md(loose(x.text)) : '', first: g.first, rest: g.rest, atts: things(x, open ? '' : at1, open) });
+    return msgBox({ press: at1, mark: famMark(x.who), name: `<b class="fm-name">${x.to ? '<i>To</i> ' : ''}${esc(x.who)}</b>`, job: jobName(x.job), time: timeOf(x.at), fold: at1, long, open, html: open || !long ? md(loose(x.text)) : '', first: g.first, rest: g.rest, atts: things(x, open ? '' : at1, open) });
   }
   // A turn that's over, its work in one line; opened, it says when that was (nothing can be pointed at here).
   if (x.t === 'step') return stepHtml(x);
@@ -1692,6 +1696,8 @@ app.addEventListener('click', (e) => {
   if ((b = q('[data-visit]'))) { visit(b.dataset.visit); return; }
   if (q('[data-more]')) { moreWords(); return; }
   if ((b = q('[data-go]'))) { if (b.dataset.q !== undefined) S.front = { id: b.dataset.go, q: b.dataset.q }; go(b.dataset.go); return; }
+  if (jobs.tap(q)) return;
+  if ((b = q('[data-jobgo]'))) { const [p, j] = b.dataset.jobgo.split(':'); jobs.ask(j); goPj(p); return; }
   if ((b = q('[data-pj]'))) { goPj(b.dataset.pj); return; }
   if ((b = q('[data-pjf]'))) { const f = S.pj.items.find((x) => x.rel === b.dataset.pjf); if (f) openPjFile(f); return; }
   if ((b = q('[data-pjd]'))) { goPj(inPj(), b.dataset.pjd); return; }

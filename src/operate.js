@@ -12,7 +12,7 @@ const list = (s) => new Set(s.trim().split(/\s+/));
 const FREE = list(`
   prefs state side-hidden dock-card settings settings-open email home svc-open apps-mine app-open app-get show-src add-conn conns conn-get conn-pace
   ws-list ws-here archived-list new-ws choose-conns new-agent ws-home ws-switch conns-filter conns-ws-check conn-check conn-open
-  memo-set memo-get memo-open conn-setup-open conn-setup-aside conn-setup-seen task-how task-get task-drawn pane pane-keep pane-earlier pane-nav pane-open pane-menu pane-back pane-away float-size agent-open project-get
+  memo-set memo-get memo-open conn-setup-open conn-setup-aside conn-setup-seen task-how task-get task-drawn pane pane-keep pane-earlier pane-nav pane-open pane-menu pane-back pane-away float-size agent-open project-get project-jobs project-job project-job-open project-job-asked
   project-open project-play mem-get frame draft-held devices-state devices-open framed frame-act shot tasks-recent attach-card thing-pic thing-open attach-thumb
   attach-full attach-open cards-list apps-glance sheets-list share-get sheets-show sheet-open sheet-data sheet-op sheet-undo sheet-copy cal-state cal-show
   files-list shelf-list shelf-search shelf-open shelf-view shelf-pin shelf-rename shelf-files shelf-key files-history files-undo files-pin files-search files-parts

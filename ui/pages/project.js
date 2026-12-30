@@ -1,5 +1,5 @@
 'use strict';
-// A project (docs/PROJECTS.md): what it makes, to open; its Resources, the agents on it, whom they're shared with, and its changes. A place, not
+// A project (docs/PROJECTS.md): what it makes, to open; its Jobs (project-jobs.js), its Resources, the agents on it, whom they're shared with, and its changes. A place, not
 // someone to talk to: a click on an agent opens its conversation.
 const ID = params.get('id') || '';
 // who: whose panel shows in Sharing ('new': Invite's); ticks: the agents ticked in it.
@@ -77,9 +77,8 @@ function versionRow(v, i, d) {
   const back = undo || (i ? `<button class="ui-button sm" data-back="${esc(v.id)}"${wait ? ` aria-disabled="true" data-tip="${esc(wait)}" style="opacity:.4"` : P.going ? ' disabled' : ''}>${P.going ? 'Going back…' : 'Go back to this'}</button>` : '');
   return `<div>${row(`data-version="${esc(v.id)}" aria-expanded="${open}"`, ico(I.version), v.name, [v.by, timeOf(v.at)].filter(Boolean).join(', '))}${open ? `<div class="pjopen">${d.pylon && !v.about ? (v.name.length > 60 ? `<p>${esc(v.name)}</p>` : '') : `<p>${esc(v.about || (i ? 'Nothing more was said about it.' : 'What you have now.'))}</p>`}${back}</div>` : ''}</div>`;
 }
-// What an agent is doing, or that it waits for the user.
-const doing = (a) => (a.status === 'needs' ? 'Needs you' : a.line || '');
-const working = (a) => a.busy && a.status !== 'needs';
+// Who's on it: names only. What they're at is in Jobs.
+const agentsHtml = (d) => (d.agents.length ? `<div class="ui-rows agg">${d.agents.map((a) => `<button class="agc" data-agent="${esc(a.id)}"${d.share ? ' draggable="true"' : ''}><span class="ui-mark">${letter(a.name)}</span><span class="nm">${esc(a.name)}</span></button>`).join('')}</div>` : '<p class="pjnone">No agents yet.</p>');
 function draw() {
   const d = P.d;
   if (!d) { $('app').innerHTML = '<div class="pjbody"><p class="pjnone">This project isn’t here. It may be archived: Settings › Archived brings it back.</p></div>'; return; }
@@ -90,8 +89,9 @@ function draw() {
   const at = document.scrollingElement.scrollTop, focus = document.activeElement && document.activeElement.dataset ? { ...document.activeElement.dataset } : {};
   $('app').innerHTML = `<header class="ui-page-head hhead"><h1>${esc(d.name)}</h1></header><div class="pjbody">`
     + (d.products ? madeSection(d.products) : '')
+    + jobsSection()
     + section('pjres', 'Resources', d.items.length, d.missing ? '' : button('add', 'Add files'), lost || up + rowsOr(files, d.rel ? 'Nothing in this folder.' : 'No files yet. Drop them here, or add them.'))
-    + section('', 'Agents', d.agents.length, button('agent', 'New agent'), rowsOr(d.agents.map((a) => row(`data-agent="${esc(a.id)}"${d.share ? ' draggable="true"' : ''}`, `<span class="ui-mark">${letter(a.name)}</span>`, a.name, doing(a), working(a) ? '<span class="ui-caret" role="img" aria-label="Working"></span>' : '')), 'No agents yet.'))
+    + section('', 'Agents', d.agents.length, button('agent', 'New agent'), agentsHtml(d))
     + (d.share ? sharingSection(d) : '')
     + section('', 'Changes', d.versions.length, '', (d.trouble ? `<p class="pjnone">The last changes aren’t saved yet: ${esc(d.trouble)}</p>` : '') + rowsOr(d.versions.slice(0, P.all || d.versions.length === FIRST + 1 ? undefined : FIRST).map((v, i) => versionRow(v, i, d))
       .concat(!P.all && d.versions.length > FIRST + 1 ? [`<button class="pjrow" data-all="1"><span class="pjall">Show all ${d.versions.length}</span><span class="wh"></span><span class="lico">${svg(I.right, 12)}</span></button>`] : []), 'No changes yet.'))
@@ -161,6 +161,7 @@ document.addEventListener('click', async (e) => {
     }
     if ((b = q('[data-unlink]'))) { b.disabled = true; await call('project-share', { id: ID, what: 'link', key: b.dataset.unlink }); await load(); return; }
     if ((b = q('[data-guest]'))) { await panel(b.dataset.guest); return; }
+    if (await jobClick(e)) return;
     if (q('[data-all]')) { P.all = true; draw(); return; }
     if ((b = q('[data-version]'))) { P.open = P.open === b.dataset.version ? '' : b.dataset.version; draw(); return; }
     if ((b = q('[data-folder]'))) { P.rel = b.dataset.folder; await load(); return; }
@@ -235,4 +236,4 @@ const later = settle(load, 150, true); // (its files may have changed in the Fin
 api.on('project', (id) => { if (!id || id === ID) later(); });
 api.on('tasks', () => later());
 window.addEventListener('focus', () => later()); // renamed or changed in the Finder meanwhile
-load();
+const first = load(); loadJobs(); jobAsked();

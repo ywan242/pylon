@@ -321,7 +321,7 @@ function msgHtml(m, who, key, o) {
   const long = o.to || isLong(m.text, o.near ? 2 : 4), open = T.msgs.has(key), g = gist(m.text), at = `data-msg="${esc(key)}"`;
   const name = who.hook ? `<button class="fm-name" data-hookshow="${esc(who.hook)}" title="This agent’s hooks">${esc(hookWho(who))}</button>` : `<button class="fm-name" data-open="${esc(who.id)}" title="Open that conversation">${o.to ? '<i>To</i> ' : ''}${esc(who.name)}</button>`;
   const foot = !o.queued ? '' : `<div class="fm-foot"><span>${T.task && T.task.ai ? `Waits for ${esc(T.task.ai.name)}.` : `Queued. ${esc((T.task || {}).name || 'It')} reads it when this step is done.`}</span><button class="ui-button quiet sm" data-sendnow="${esc(o.queued)}">Send now</button></div>`;
-  return msgBox({ attrs: `data-mkey="${esc(key)}"`, mark: whoMark(who), name, time: clockAt(m.at) + (who.round ? ` · round ${who.round}` : ''), fold: at, long, open,
+  return msgBox({ attrs: `data-mkey="${esc(key)}"`, mark: whoMark(who), name, job: jobName(m.job && T.task && T.task.there ? { name: m.job.name } : m.job), time: clockAt(m.at) + (who.round ? ` · round ${who.round}` : ''), fold: at, long, open,
     html: open || !long ? md(loose(m.text)) : '', first: g.first, rest: g.rest, atts: thingsHtml(m, open ? '' : at, open), foot });
 }
 // What this agent sent: a line; open, as the one who got it sees it.
@@ -1619,6 +1619,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-pold]'))) { oldOpen(b.dataset.pold); return; }
   if ((b = el('[data-ptab]'))) { paneShow(b.dataset.ptab); renderTask(); reload(); return; }
   if ((b = el('[data-open]'))) { call('open-task', b.dataset.open); return; }
+  if ((b = el('[data-jobgo]'))) { const [project, job] = b.dataset.jobgo.split(':'); call('project-job-open', { id: project, job }); return; }
   if ((b = el('[data-answer]'))) { answer(b.dataset.answer); return; }
   if ((b = el('[data-qi]'))) { b.blur(); pickQ(Number(b.dataset.qi)); return; } // (the lit row says where the keys are, not a ring left by the click)
   if ((b = el('[data-q]'))) { sendQ(undefined, b.dataset.q === 'skip'); return; }
@@ -1965,7 +1966,9 @@ function jumpTo(el) {
   const sc = $('scroller');
   T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
 }
-// Come from the history of Needs you: at step n, in the middle, with its turn's line opened when it's in there.
+const showAt = (el) => el.scrollIntoView({ block: el.offsetHeight > $('scroller').clientHeight / 2 ? 'start' : 'center' });
+// Come from the history of Needs you, or a job of a project: at step n, in the middle, with its turn's line opened when it's in
+// there. A message between agents is open then.
 async function goPlace(n) {
   if (!T.task || !(n >= 0)) return;
   glideEnd();
@@ -1975,6 +1978,8 @@ async function goPlace(n) {
     if (!T.task || T.had > n) return;
     T.from = Math.max(T.had, startAt(T.task.steps, n - 40));
   }
+  const s = T.task.steps[n], msg = !!s && (s.kind === 'sent' || (s.kind === 'you' && !!s.from)), box = () => (msg ? document.querySelector(`#convo [data-mkey="m${n}"]`) : null);
+  if (msg) T.msgs.add('m' + n);
   T.still = true; renderTask(); T.still = false;
   const x = Fold.turns.find((y) => n >= y.from && n < y.to);
   if (x && x.fold.has(n) && x.line) {
@@ -1982,15 +1987,18 @@ async function goPlace(n) {
     Fold.open.add(x.key); Fold.kept.delete(x.key);
     T.still = true; renderTask(); T.still = false;
     const l = [...document.querySelectorAll('#convo .wst')].filter((e) => Number(e.dataset.wst) <= n && Number(e.dataset.wst) >= x.from), e = l.pop();
-    if (e) { e.scrollIntoView({ block: 'center' }); T.atEnd = false; return; }
+    // (What it wrote after some words is in those: they open too.)
+    if (e && msg && !box()) { T.groups.add('s' + e.dataset.wst); T.still = true; renderTask(); T.still = false; }
+    const to = box() || e;
+    if (to) { showAt(to); T.atEnd = false; return; }
   }
   // Which row it's in: each has its step before it, for this one drawing.
   T.still = true; T.placing = n; renderTask(); delete T.placing;
   const all = [...$('convo').children], marks = all.filter((e) => e.dataset.at !== undefined), top = Math.max(...marks.map((e) => Number(e.dataset.at)));
   const mark = marks.filter((e) => Number(e.dataset.at) === top).pop(), rows = all.filter((e) => e.dataset.at === undefined), k = mark ? rows.indexOf(mark.nextElementSibling) : -1;
   renderTask(); T.still = false;
-  const el = $('convo').children[k], sc = $('scroller');
-  if (el) el.scrollIntoView({ block: el.offsetHeight > sc.clientHeight / 2 ? 'start' : 'center' });
+  const el = box() || $('convo').children[k], sc = $('scroller');
+  if (el) showAt(el);
   T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
 }
 // A change's pin clicked on the design: its card, brought into view and lit up for a moment.

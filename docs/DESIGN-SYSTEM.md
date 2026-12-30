@@ -447,7 +447,9 @@ Order under an answer: pictures, sounds, other files.
 
 `ui/pages/family.js` and `family.css`, the Mac and the phone; drawn in "Cards in a conversation, one family". Their classes all
 start with `fm-`; the sizes that differ on the phone are variables (`--fm-…`) in `relay/phone/app.css`.
-In a conversation only the user's own words are gray, on the right. What another agent wrote has no frame (`.fm-msg`): its
+In a conversation only the user's own words are gray, on the right. In the head of a message between agents, after whose it is, the
+job it's part of (`.fm-job`, gray, one line; a long one gives way, not the name).
+What another agent wrote has no frame (`.fm-msg`): its
 gray letter tile, name and time, and under the name its words. Several are one under the other.
 - Up to four lines (one of several: two): shown whole. Longer: its first line, then the rest in gray, two lines in all, and an
   arrow at the right. A click on the words or the arrow opens it; open, its name stays at the top while you read, and

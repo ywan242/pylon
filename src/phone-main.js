@@ -210,7 +210,8 @@ const forPhones = () => ({
   voice: (who, a) => phoneVoice(who, a), looked: () => voiceScreen(), noKeys: (tap) => trace('phone', tap ? `tap: ${tap}` : 'the message box was tapped and no keyboard came: a new box'),
   projects: () => projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, ...(ofPylon(x) ? { pylon: true } : {}) })),
   project: {
-    look: async (id, rel) => { const v = await projectView(id, rel); return v && Object.assign(v, { versions: v.versions.slice(0, 100) }); },
+    look: async (id, rel) => { const [v, jobs] = await Promise.all([projectView(id, rel), projectJobs(id)]); return v && Object.assign(v, { versions: v.versions.slice(0, 100), jobs }); },
+    job: (id, job) => projectJob(id, job),
     bytes: (id, rel, from) => { const f = projectFile(id, rel); if (!f) throw new Error('That isn’t there any more.'); return phoneOpen({ file: f, root: projects().store(id).dir }, (fd, size) => phonePiece(fd, size, from)); },
     add: (id, paths, rel) => projectAdd(id, paths, rel),
     back: (id, to) => { const p = projects().get(id); if (!p || p.archived) throw new Error('That project isn’t there any more.'); if (ofPylon(p)) return improve.takeBack(to, { who: 'You' }); return projectBack(p, to, 'You'); },

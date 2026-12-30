@@ -15,6 +15,9 @@
 .fm-mark svg { width: 14px; height: 14px; }
 .fm-name { min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: 500 var(--fm-text)/var(--fm-line) var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fm-name i { font-style: normal; font-weight: 400; color: var(--text-dim); }
+.fm-head:has(> .fm-job) > .fm-name { flex: none; max-width: 60%; }
+.fm-job { flex: 0 1 auto; min-width: 0; padding: 0; border: 0; background: none; color: var(--text-dim); font: 400 var(--fm-text)/var(--fm-line) var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* (a long one gives way, not whose it is) */
+.fm-job::before { content: "·"; margin-right: 8px; color: var(--text-faint); }
 .fm-head time { flex: none; font-size: var(--fm-small); color: var(--text-faint); white-space: nowrap; }
 .fm-fold { position: relative; flex: none; width: 24px; height: 24px; margin-left: auto; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-faint); display: grid; place-items: center; }
 .fm-fold svg { transition: transform var(--d-fade) var(--ease); } .fm-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
@@ -65,7 +68,7 @@
 @media (hover: hover) {
   .fm-do:hover:not(:disabled) { background: var(--ask-soft, var(--hover)); } button.fm-did:hover, button.fm-did:hover > i { color: var(--text); }
   .fm-doc:not(:disabled, .fm-two:has(.fm-in:disabled)):hover, .fm-pic:not(:disabled):hover { box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 26%, transparent); }
-  .fm-word:hover { background: var(--hover); } .fm-fold:hover, .fm-more:hover, button.fm-row:hover, button.fm-row:hover .fm-x { color: var(--text); } button.fm-name:hover, .fm-act:hover { text-decoration: underline; text-underline-offset: 2px; }
+  .fm-word:hover { background: var(--hover); } .fm-fold:hover, .fm-more:hover, button.fm-row:hover, button.fm-row:hover .fm-x { color: var(--text); } button.fm-name:hover, button.fm-job:hover, .fm-act:hover { text-decoration: underline; text-underline-offset: 2px; }
 }
 @media (prefers-reduced-motion: reduce) { .fm-fold svg, .fm-turn svg { transition: none; } .fm-spin { animation-duration: 1.6s; } }
 :is(.fm-head, .fm-atts) > [hidden] { display: none; }

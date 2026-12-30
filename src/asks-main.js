@@ -323,10 +323,10 @@ function pastOpen(id) {
   openTask(t.id);
   const S = t.steps || [], end = (e.end || {}).at || 0;
   const said = end ? S.findIndex((s) => s.kind === 'you' && s.re && !s.from && s.at >= end - 1500 && (s.at < end + 3000 || s.re === e.title)) : -1;
-  places.set(t.id, { step: said < 0 ? stepBy(t, e.at) : said, at: Date.now() });
-  sendPages('tasks', null);
+  placeAt(t.id, said < 0 ? stepBy(t, e.at) : said);
   return true;
 }
+function placeAt(id, step) { places.set(id, { step, at: Date.now() }); sendPages('tasks', null); }
 const placeOf = (id) => { const p = places.get(id); if (p && Date.now() - p.at > 15000) places.delete(id); return places.get(id) || null; };
 // What the user did with a question (q: its words), as the line that stays. With a secret in what they typed: only that they answered.
 function askedSaid(q, choice, v) {
@@ -593,6 +593,6 @@ function askUser({ task, who, question, options, multi, ms, auto, keep, things, 
 module.exports = { take,
   refusals, outside, prompt, answeredHere, answer, syncCards, cardsWaiting, seenTask, stillWaiting, writings, asks, keepAsk,
   calledOff, keepOk, takeBack, lateSaid, dropAsk, openNow, openKind, waitShown, askShown, restsOn, openAsks, cardsWait,
-  needsList, needsPastNow, hideKeys, openPast, pastList, pastOpen, placeOf, askedSaid, saidOn, needsMoved, closed, cardsNamed,
+  needsList, needsPastNow, hideKeys, openPast, pastList, pastOpen, placeAt, placeOf, askedSaid, saidOn, needsMoved, closed, cardsNamed,
   needsIn, cardsOver, cardFront, frontOf, cancelAsk, signWaits, approve, approvalWait, approveWhy, touched, setTouchedAt,
   inCall, cutOff, othersBusy, quiet, loading, asksLive, askUser };

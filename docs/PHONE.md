@@ -160,8 +160,8 @@ into the same conversation, once for each new one. Not while something would be 
 One that has waited ten minutes shows as an Update button on the list of agents, and only there.
 
 ## A project
-The list has a workspace's projects first, each with its agents under it. Tapped, its page: Resources, Versions,
-Agents (`project` in src/phone.js; docs/PROJECTS.md). A file comes over a piece at a time, then opens on the phone.
+The list has a workspace's projects first, each with its agents under it. Tapped, its page: Versions, Jobs (one
+opened is a sheet with its messages), Resources, Agents (`project` in src/phone.js; docs/PROJECTS.md). A file comes over a piece at a time, then opens on the phone.
 
 ## Changing it
 Build (`node scripts/build-phone.js <folder with the modules>`), commit `relay/phone/app.js` with it, and put

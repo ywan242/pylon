@@ -131,6 +131,14 @@ function folder({ $, S, glide, rise, tight, call, lost, writing, draw }) {
     if (go && !still()) for (const [i, e] of F.list.entries()) if (e.in) for (const c of $('#items').children[i].children) if (!c.getAnimations().length) c.animate([{ opacity: 0 }, { opacity: 1 }], FADE);
     if (!go) shut(); else more(k);
   }
+  // Opened at once, for a place in it (jobs.js). with: what else is opened then, of its steps.
+  async function show(k, also) {
+    const x = S.talk.items.find((y) => y.k === k);
+    if (!x) return;
+    try { if (!isOpen(k) && !(await get(x))) return; } catch (e) { lost(e); return; }
+    S.open.add(k); if (x.on) F.kept.add(k);
+    also((F.got.get(k) || { items: [] }).items);
+  }
   // A step in a list opened or closed. b: what was tapped; get: the same one once draw drew it.
   function step(b, get, on, fn) {
     const g = b.closest('.list-in'), i = [...$('#items').children].indexOf(g);
@@ -145,6 +153,6 @@ function folder({ $, S, glide, rise, tight, call, lost, writing, draw }) {
   /* The words being written (saying.js): whether they stand there; or may now, and so do. */
   const stands = (k) => !S.talk.turn || !S.talk.on || place.k() === k || S.talk.items.some((x) => x.k === k && x.t === 'say' && !x.now); // (also those a turn before ended with)
   const begins = (k) => { if (place.may(k)) draw(); };
-  return { step, before: view.before, follow: (fold) => { if (S.end || fold) view.after(); else view.follow(); }, came, soon, moved, list, same, alike, gray, item, press, shut, stands, begins, named: place.named, whole: place.whole, was: place.was, room: place.room, go: place.go, has: (k) => F.got.has(k), clear: () => { clearTimeout(F.t); clearTimeout(F.more); view.clear(); F.got.clear(); F.kept.clear(); F.now = null; place.clear(); F.list = []; } };
+  return { step, show, before: view.before, follow: (fold) => { if (S.end || fold) view.after(); else view.follow(); }, came, soon, moved, list, same, alike, gray, item, press, shut, stands, begins, named: place.named, whole: place.whole, was: place.was, room: place.room, go: place.go, has: (k) => F.got.has(k), clear: () => { clearTimeout(F.t); clearTimeout(F.more); view.clear(); F.got.clear(); F.kept.clear(); F.now = null; place.clear(); F.list = []; } };
 }
 module.exports = { folder };

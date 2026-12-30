@@ -67,13 +67,15 @@ function attFits() {
 }
 
 /* A message from an agent or a hook, or one that was sent to one: whose, when, its words, what's attached. No frame.
-   o: { attrs, mark, name (HTML), time, fold: the attributes of what folds it, long: there's more than is shown,
+   o: { attrs, mark, name (HTML), job: the job it's part of (jobName), time, fold: the attributes of what folds it, long: there's more than is shown,
         open, html: all its words, first, rest: what's shown while it's folded, atts, foot } */
 function msgBox(o) {
   const folded = o.long && !o.open, arrow = o.fold ? `<button type="button" class="fm-fold${o.long || o.open ? '' : ' may'}" ${o.fold} aria-expanded="${!!o.open}" aria-label="${o.open ? 'Fold' : 'Show all'}"${o.long || o.open ? '' : ' hidden'}>${FAM_ICON.down}</button>` : '';
-  return `<div class="fm-msg${o.open ? ' open' : ''}" ${o.attrs || ''}><div class="fm-head" ${o.press || ''}>${o.mark}${o.name}<time>${famEsc(o.time)}</time>${arrow}</div>`
+  return `<div class="fm-msg${o.open ? ' open' : ''}" ${o.attrs || ''}><div class="fm-head" ${o.press || ''}>${o.mark}${o.name}${o.job || ''}<time>${famEsc(o.time)}</time>${arrow}</div>`
     + `<div class="fm-body">${folded ? `<p class="fm-cut" ${o.fold}>${famEsc(o.first)}${o.rest ? ` <span>${famEsc(o.rest)}</span>` : ''}</p>` : o.html ? `<div class="rich">${o.html}</div>` : ''}${o.atts || ''}${o.foot || ''}</div></div>`;
 }
+// j: { id, project, name }. Without a project (someone else's agent) there's no page to open.
+const jobName = (j) => (!j || !j.name ? '' : j.project ? `<button type="button" class="fm-job" data-jobgo="${famEsc(`${j.project}:${j.id}`)}">${famEsc(j.name)}</button>` : `<span class="fm-job">${famEsc(j.name)}</span>`);
 const famMark = (name) => `<span class="fm-mark" aria-hidden="true">${famEsc(([...String(name || '').trim()][0] || '?').toUpperCase())}</span>`;
 
 /* What can be done on a card: plain words, the one that does it last. how: 'yes' that one, 'bad' when it's risky, 'no' leaving it,
@@ -85,5 +87,5 @@ const cardEnd = (last, words) => `<div class="fm-end">${last || ''}<div class="f
 const famSign = (sign) => (sign ? `<span class="fm-sign ${sign === 'run' ? '' : `fm-is${sign}`}">${sign === 'run' ? '<span class="fm-spin"></span>' : FAM_ICON[sign]}</span>` : '');
 const didRow = (o) => (o.press ? `<button type="button" class="fm-did${o.cls ? ` ${o.cls}` : ''}" ${o.press} aria-expanded="${!!o.open}">${famSign(o.sign)}${o.html}<span class="fm-turn">${o.chev || FAM_ICON.right}</span></button>` : `<div class="fm-did${o.cls ? ` ${o.cls}` : ''}">${famSign(o.sign)}${o.html}</div>`);
 
-if (typeof module !== 'undefined') module.exports = { doWord, cardEnd, didRow, FAM_ICON, attOne, attRow, attCount, attFits, msgBox, famMark };
+if (typeof module !== 'undefined') module.exports = { doWord, cardEnd, didRow, FAM_ICON, attOne, attRow, attCount, attFits, msgBox, famMark, jobName };
 else attFits();

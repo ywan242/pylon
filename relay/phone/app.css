@@ -33,7 +33,7 @@ p { margin: 0; }
 @keyframes blink { 50% { opacity: .25; } }
 .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--text-dim); flex: none; animation: turn .8s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .car { animation: none; } .spin { animation-duration: 1.6s; } .sw::after { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .car, .jcur { animation: none; } .spin { animation-duration: 1.6s; } .sw::after { transition: none !important; } }
 
 /* Home */
 .hh { display: flex; align-items: center; padding: 6px 8px 10px 20px; flex: none; }
@@ -60,6 +60,16 @@ h2.g.first { padding-top: 4px; }
 /* A project: a plain icon where an agent has its letter; the button of a part at its heading. */
 .fpl { width: 28px; display: grid; place-items: center; flex: none; color: var(--text-dim); }
 .fpg { display: flex; justify-content: space-between; align-items: center; } .fpg button { font: inherit; color: var(--text); min-height: 44px; margin: -12px -12px -12px 0; padding: 0 12px; }
+/* Its jobs: a name in two lines at most, who has it now, how it stands, how long. Opened (a sheet), its messages. */
+.list .jr { padding-top: 7px; padding-bottom: 7px; }
+.jr .jb { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; font-weight: 400; } .jb.dn, .all { color: var(--text-dim); }
+.jl, .r .jl { display: flex; align-items: center; gap: 8px; } .jl > * { flex: none; } .jl .jw { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jl em { margin-left: auto; font-style: normal; font-variant-numeric: tabular-nums; } .jl .ndy { color: var(--agent); } .jl button.ndy { font: inherit; margin: -12px -8px; padding: 12px 8px; }
+.jcur { width: 3px; height: 12px; border-radius: 1px; background: var(--agent); animation: blink 1s steps(1) infinite; }
+.dgs[data-jobon] h3 { margin-bottom: 0; } .dgs .wh { margin: 2px 4px 0; color: var(--text-dim); font-size: 14px; line-height: 19px; }
+.ms { margin: 10px 4px 0; } .ms .jr { padding: 8px 0; min-height: 0; text-align: left; } .jr .t { display: flex; align-items: baseline; gap: 10px; } .jr .t b { flex: 1; min-width: 0; font-weight: 400; } .jr .t em { flex: none; font-style: normal; font-size: 14px; color: var(--text-dim); }
+.ms .jr small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }
+.fm-job { position: relative; } button.fm-job::after { content: ""; position: absolute; inset: -11px 0; }
 .poopen { min-height: 36px; padding: 0 18px; border-radius: 18px; flex: none; color: var(--text); text-decoration: none; } .ponly { color: var(--text-dim); }
 .sh .shl { padding: 0; } .shl .r { padding: 8px 4px; } .shl .r small { white-space: normal; }
 .pjnew { display: grid; gap: 10px; margin: 10px 0 8px; } .pjnew input { width: 100%; min-height: 46px; padding: 10px 14px; border: 0; outline: 0; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line-strong); background: var(--bg-raised); color: var(--text); font: 16px/23px var(--font); }

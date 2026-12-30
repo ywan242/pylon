@@ -23,7 +23,7 @@ const { VERSION } = require('./mcp');
 // Handed in (main.js, give):
 //   agents-main: AGENTS
 //   ai-main: aiTry agentOptions agentStatus testAuthNow
-//   asks-main: seenTask asks answeredHere answer cardsWait signWaits cardFront writings needsList needsPastNow pastList pastOpen
+//   asks-main: seenTask asks answeredHere answer cardsWait signWaits cardFront writings needsList needsPastNow pastList pastOpen placeAt
 //   attach-main: DRAFTS staged attachInfo attachMove attachSave inAtt IMG_EXT attachedOf attachThumb
 //   cli-main: checkSetup cliInfo cliInstall
 //   comments-main: commentToggle me commentCommand commentUndo commentShow commentOf sendComments ownPage askTo askSend
@@ -46,7 +46,7 @@ const { VERSION } = require('./mcp');
 //   oldchanges-main: hostId homeTask askOf sendAsks oldReply oldChange undoChange oldStop
 //   paykey-main: keyWaits payWaits billingFrom
 //   phone-main: PAGES_SEEN
-//   projects-main: projects projectView projectAdd projectFile products productOpen productFix projectBack projectRestore accessView
+//   projects-main: openProject projects projectView projectAdd projectFile products productOpen productFix projectBack projectRestore accessView
 //     accessSet accessMenu
 //   run-main: taskRunners tabManual soundOf rawUrl fileUrl taskFilePath leftOf leftOut
 //   screen-main: screenKeep
@@ -86,9 +86,10 @@ let prefs, bare, setSideHidden, openSettings, welcomeStart, inWelcome, usageTold
   oldStop, dashTick, designOut, calState, calGo, calDay, hooksOf, accessView, accessSet, accessMenu, hookSet, connHooks,
   designDir, showDesignPage, designChanged, ownPage, askTo, askSend, noteOut, taskFilePath, runFile, runInTaskTerm, FILE_KEY,
   PAGES_SEEN, cardsWait, signWaits, cardFront, showUse, paneMine, showTab, writings, leftOf, leftOut, answerTask, needsList,
-  needsPastNow, pastList, pastOpen, findAgy, agentOptions, terms, localTermStart, termStart, localTermSize, mailNow, checkSetup,
+  needsPastNow, pastList, pastOpen, placeAt, openProject, findAgy, agentOptions, terms, localTermStart, termStart, localTermSize, mailNow, checkSetup,
   agentStatus, signIns, setup, testAuthNow, signInTabs, conf, writeJson, mcp, cliInfo, cliInstall, confirmOwner, allStores,
   dirSize, clearData, updater;
+let jobAsk = null; // { id: a project, job }: come for that one on its page
 function take(o) {
   ({ prefs = prefs, bare = bare, setSideHidden = setSideHidden, openSettings = openSettings, welcomeStart = welcomeStart,
     inWelcome = inWelcome, usageTold = usageTold, sendPages = sendPages, emailView = emailView, emailDo = emailDo, aiTry = aiTry,
@@ -136,7 +137,7 @@ function take(o) {
     taskFilePath = taskFilePath, runFile = runFile, runInTaskTerm = runInTaskTerm, FILE_KEY = FILE_KEY, PAGES_SEEN = PAGES_SEEN,
     cardsWait = cardsWait, signWaits = signWaits, cardFront = cardFront, showUse = showUse, paneMine = paneMine,
     showTab = showTab, writings = writings, leftOf = leftOf, leftOut = leftOut, answerTask = answerTask, needsList = needsList,
-    needsPastNow = needsPastNow, pastList = pastList, pastOpen = pastOpen, findAgy = findAgy, agentOptions = agentOptions,
+    needsPastNow = needsPastNow, pastList = pastList, pastOpen = pastOpen, placeAt = placeAt, openProject = openProject, findAgy = findAgy, agentOptions = agentOptions,
     terms = terms, localTermStart = localTermStart, termStart = termStart, localTermSize = localTermSize, mailNow = mailNow,
     checkSetup = checkSetup, agentStatus = agentStatus, signIns = signIns, setup = setup, testAuthNow = testAuthNow,
     signInTabs = signInTabs, conf = conf, writeJson = writeJson, mcp = mcp, cliInfo = cliInfo, cliInstall = cliInstall,
@@ -449,6 +450,9 @@ async function pageCommand(t, cmd, arg) {
     }
     // A project's page (project.js).
     case 'project-get': return projectView(a && a.id, a && a.rel);
+    // A job's name on a message (task.js): its project's page, which asks which one it was (project-jobs.js).
+    case 'project-job-open': { jobAsk = { id: String(a.id), job: String(a.job) }; const ok = openProject(jobAsk.id); sendPages('project-jobs', { id: jobAsk.id, open: true }); return ok; }
+    case 'project-job-asked': { const j = jobAsk; if (!j || j.id !== String(a.id)) return ''; jobAsk = null; return j.job; }
     case 'project-add': return projectAdd(a.id, a.paths, a.rel, !!a.pick);
     case 'project-open': {
       const p = projects().get(String(a.id || '')), f = p && !p.archived && (projectFile(p.id, a.rel) || (a.finder && projects().store(p.id).abs(String(a.rel || ''))));
@@ -1099,8 +1103,8 @@ async function pageCommand(t, cmd, arg) {
       if (l) tabs.select(l.id); else if (c) openConn(c.id);
       return true;
     }
-    // (With q: come for that card.)
-    case 'open-task': openTask(String(a && a.id || a)); if (a && a.q) cardFront(String(a.id), String(a.q)); return true;
+    // (With q: come for that card; front: for its newest; step: for that place in it.)
+    case 'open-task': openTask(String(a && a.id || a)); if (a && (a.q || a.front)) cardFront(String(a.id), String(a.q || '')); else if (a && a.step >= 0) placeAt(String(a.id), Math.floor(a.step)); return true;
     case 'vault-list': {
       if (!vault.available()) return { available: false, items: [] };
       return { available: true, items: vault.forUser(), never: settings.get('vaultNever') };
