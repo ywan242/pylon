@@ -126,7 +126,7 @@ function menuItems() {
   }
   if (RM.kind === 'file') {
     const x = fileOf(RM.id);
-    return x ? mi('file-pin', 'pin', x.pin ? 'Unpin' : 'Pin') + mi('rename', 'pen', 'Rename') + (x.kind === 'design' ? '' : mi('file-reveal', 'folder', 'Show in Finder')) : '';
+    return x ? mi('file-pin', 'pin', x.pin ? 'Unpin' : 'Pin') + mi('rename', 'pen', 'Rename') + (['design', 'video', 'dashboard'].includes(x.kind) ? '' : mi('file-reveal', 'folder', 'Show in Finder')) : '';
   }
   const t = (S.tasks || []).find((x) => x.id === RM.id);
   if (!t) return '';

@@ -25,7 +25,8 @@ page (ui/pages/task.js, paneFit to handsDown) draws.
   the user while the page waits, it doesn't open for that again. × on that page only shuts the panel. A page its agent handed over (`pyl web … manual`,
   `handed` on its tab) needs them until it's handed back, also once the agent's turn is over.
 - It never opens because an agent used or made something. That puts a blue dot on the button (`fresh`), which then
-  opens it. An orange dot: a page needs them and the panel is shut.
+  opens it. An orange dot: a page needs them and the panel is shut. But when the user told the agent to open it
+  (`pyl <app> open … --asked`: a design, note, sheet, dashboard, video, app, calendar or file, src/kinds.js), it comes in front as if they had clicked (`asked`, beside).
 - Open or shut is kept with the conversation (`task.panel`), also after a restart.
 - Tabs: what the user opened, and what the agent worked with since their last message; for a day after either. The
   one on screen stays. No more than fit at 120px: the ones used longest ago stand under Earlier.

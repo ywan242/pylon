@@ -7,6 +7,7 @@
 // Sizes are shares of the picture's width [tall, wide]; low and left are where it stands from the
 // bottom and the left, as shares of the height and the width.
 const FONT = '"Inter", -apple-system, system-ui, sans-serif';
+const dark = (c) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)); return 0.3 * r + 0.59 * g + 0.11 * b < 110; };
 const LOOKS = {
   bold: {
     caption: { size: [0.112, 0.062], weight: 800, track: -0.03, line: 1.12, low: [0.21, 0.09], shadow: [0.32, 0.05, 0.45], accent: '#FFD84D', pop: 0.9, in: 0.16 },
@@ -103,8 +104,9 @@ export function drawWords(g, P, k, t) {
   if (L.pop) { const z = L.pop + (1 - L.pop) * a, cx = box[0] + box[2] / 2, cy = box[1] + box[3] / 2; g.translate(cx, cy); g.scale(z, z); g.translate(-cx, -cy); }
   if (L.rise) g.translate(0, L.rise * size * (1 - a));
   if (L.tile) { g.fillStyle = k.back || '#16171A'; g.beginPath(); g.roundRect(...box, L.tile[2] * size); g.fill(); }
-  if (L.shadow) { g.shadowColor = `rgba(0,0,0,${L.shadow[2]})`; g.shadowBlur = L.shadow[0] * size * scale; g.shadowOffsetY = L.shadow[1] * size * scale; }
   const color = k.color || L.color || '#FFFFFF', accent = k.accent || L.accent || '';
+  // (Dark words have none: a dark shadow only smudges them.)
+  if (L.shadow && !dark(color)) { g.shadowColor = `rgba(0,0,0,${L.shadow[2]})`; g.shadowBlur = L.shadow[0] * size * scale; g.shadowOffsetY = L.shadow[1] * size * scale; }
   // The word being said: by its own time, else by how long the words are.
   let on = -1;
   if (accent && k.style === 'caption' && count > 1) {

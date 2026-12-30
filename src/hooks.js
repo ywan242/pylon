@@ -13,7 +13,7 @@ const crypto = require('crypto');
 const { EventEmitter } = require('events');
 
 const EVENT_WORDS = { 'note.created': 'When a note is added', 'note.changed': 'When a note changes', 'note.deleted': 'When a note is deleted', signed_out: 'When {src} signs out',
-  'file.added': 'When a file is added', 'file.sorted': 'When files have been sorted', 'sheet.changed': 'When a sheet changes', 'design.change': 'When you comment on a design', done: 'Keep going: when I finish' };
+  'file.added': 'When a file is added', 'file.sorted': 'When files have been sorted', 'sheet.changed': 'When a sheet changes', 'design.change': 'When you comment on a design', 'video.changed': 'When a video changes', done: 'Keep going: when I finish' };
 const ROUNDS = 10; // Keep going: rounds in a row without the user, then it waits for them
 const HOUR_MAX = 60; // a hook set off more often than this in an hour turns itself off (two agents setting each other off)
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];

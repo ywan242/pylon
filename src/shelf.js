@@ -7,9 +7,10 @@
 const fs = require('fs');
 const path = require('path');
 const KEEP = require('./keep');
+const KN = require('./kinds');
 
 const PINS = 5, NEWEST = 5; // under an agent in the side panel
-const YOU = 'You';
+const YOU = 'You', LISTED = ['video', 'dashboard'];
 const TABLE = /\.(xlsx?|xlsm|csv|tsv|numbers|ods)$/i, PICTURE = /\.(png|jpe?g|gif|webp|heic|heif|tiff?|bmp|avif|svg)$/i;
 const keyOf = (kind, ws, item) => `${kind}|${ws}|${item}`;
 function parseKey(key) { const [kind, ws, ...item] = String(key || '').split('|'); return { kind, ws, item: item.join('|') }; }
@@ -40,6 +41,8 @@ class Shelf {
       if (kind === 'note') l = B.notes.list().map((n) => ({ item: n.rel, title: n.title, name: path.basename(n.rel), at: n.at, about: n.snippet || '', folder: n.folder, you: n.by === YOU && !n.agent }));
       if (kind === 'sheet') l = B.sheets.list().filter((s) => s.here).map((s) => ({ item: path.basename(s.file), title: s.name, name: path.basename(s.file), at: s.at, about: '', file: s.file, folder: '', you: s.by === YOU }));
       if (kind === 'design') l = B.designs.list().filter((d) => !(d.auto && !d.boards.length)).map((d) => ({ item: d.item, title: d.title, name: d.title, at: d.at, about: d.boards.length ? `${plural(d.boards.length, 'artboard')}: ${d.boards.slice(0, 4).map((b) => b.title).join(', ')}` : 'No artboards yet', folder: '', you: d.by === YOU, task: d.task }));
+      // (The other kinds: as kinds.js lists them.)
+      if (LISTED.includes(kind)) { const K = KN.kindOf(kind), S = K.of(B); l = K.list(S).map((x) => ({ item: x.item, title: x.title, name: x.title, at: K.at(S, x.item), about: KN.sub(K, S, x.item), task: (S.meta(x.item) || {}).task || '', folder: '', you: S.meta(x.item).by === YOU })); }
       if (kind === 'doc') {
         const by = new Map();
         for (const b of B.files.batches()) for (const it of b.items || []) if (it.to && !by.has(it.to)) by.set(it.to, b.by || YOU);
@@ -80,11 +83,20 @@ class Shelf {
   full(x) { return Object.assign({}, x, this.owner(x), { pin: this.pinned(x.key) }, x.kind === 'sheet' ? { about: (this.o.about(x.file) || {}).text || '' } : {}); }
   raw() {
     const out = [], live = new Set(this.o.ids());
-    for (const ws of live) for (const k of ['note', 'sheet', 'design', 'doc']) out.push(...this.source(ws, k));
+    for (const ws of live) for (const k of ['note', 'sheet', 'design', ...LISTED, 'doc']) out.push(...this.source(ws, k));
     for (const t of this.o.tasks()) if (!t.hidden && !t.improve && live.has(this.o.wsOf(t))) out.push(...this.shownBy(t));
     return out;
   }
-  get(key) { const x = this.raw().find((y) => y.key === key); return x ? this.full(x) : null; }
+  get(key) { const x = this.inProject(key) || this.raw().find((y) => y.key === key); return x ? this.full(x) : null; }
+  // A file of a project's Resources isn't listed here (its project's page has it), but a card can be about one.
+  inProject(key) {
+    const { kind, ws, item } = parseKey(key);
+    if (kind !== 'doc' || !KN.inProject(item)) return null;
+    try {
+      const name = path.basename(item), st = fs.statSync(KN.docFile(this.o.bundle(ws).files, item));
+      return { kind, ws, item, key, title: name.replace(/\.[^.]+$/, '') || name, name, at: st.mtimeMs, about: '', size: st.size, folder: '', look: lookOf(kind, name) };
+    } catch (e) { return null; }
+  }
 
   /* ---------- Lists ---------- */
   // Pinned first, in the order the user has them, then the newest.
@@ -135,7 +147,7 @@ class Shelf {
   // One an agent names, by its title or its file's name: its own first. Listed anew, as it may have
   // made it a moment ago.
   find(ws, name, task) {
-    for (const kind of ['note', 'sheet', 'design', 'doc', 'shown']) this.stale(ws, kind);
+    for (const kind of ['note', 'sheet', 'design', ...LISTED, 'doc', 'shown']) this.stale(ws, kind);
     const q = String(name || '').trim().toLowerCase(), l = this.list(ws).filter((x) => [x.title, x.name, x.item, x.kind === 'shown' ? x.item.slice(x.task.length + 1) : ''].some((n) => String(n).toLowerCase() === q));
     const mine = l.filter((x) => x.maker === task);
     return mine.length ? mine : l;

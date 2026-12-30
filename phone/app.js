@@ -395,12 +395,12 @@ const bar = (n) => `<div class="tb"><button class="ib" data-do="back" aria-label
 const picBox = (k, n, what, cls) => `<button class="${cls}" data-pic="${esc(k)}:${n}:${what}" aria-label="Show the picture large"></button>`;
 const fileHtml = (f, k, n) => (f.img ? picBox(k, n, 'file', 'pic') : attOne(fileOne(f, k, n)));
 // What's attached, as on the Mac (ui/pages/family.js). Their apps' own icons; a picture comes after (fillPics).
-const APP_OF = { design: 'designs', note: 'notes', sheet: 'sheets' };
+const APP_OF = { design: 'designs', note: 'notes', sheet: 'sheets', video: 'videos', dashboard: 'dashboards', event: 'calendar', doc: 'files', app: 'builder' };
 const appIcon = (kind) => (APP_OF[kind] ? `<img src="${esc(APPS.uri(APP_OF[kind], true))}" alt="">` : '');
 const fileOne = (f, k, n) => ({ name: f.name, pic: !!f.img, attrs: f.img ? `data-pic="${esc(k)}:${n}:file"` : `data-see="${esc(k)}:${n}:file" data-name="${esc(f.name)}"` });
 function thingOne(x, k, n) {
   const w = /(can’t be found|archived)$/.exec(x.sub || ''), at1 = `${esc(k)}:${n}:thing`, pic = !!x.pic && !(w && w[1] !== 'archived') && (x.kind === 'pic' || /\.(png|jpe?g|gif|webp|heic)$/i.test(x.name));
-  return { name: x.name, note: w ? w[1] : '', off: !!w && w[1] !== 'archived', dim: !!w, icon: appIcon(x.kind), pic, attrs: pic ? `data-pic="${at1}"` : `data-see="${at1}" data-name="${esc(x.name)}"` };
+  return { name: x.name, note: w ? w[1] : x.note || '', off: !!w && w[1] !== 'archived', dim: !!w, icon: appIcon(x.kind), pic, attrs: pic ? `data-pic="${at1}"` : `data-see="${at1}" data-name="${esc(x.name)}"` };
 }
 // Its sounds, a row each in one box; how long each is, and its shape, come after (fillSounds).
 const heardRow = (x, n) => { const f = x.files[n]; return soundRow(`${x.k}:${n}:file`, f.name, S.auds.get(`${at()}:${x.k}:${n}:file`), { open: `data-see="${esc(x.k)}:${n}:file" data-name="${esc(f.name)}"`, full: twins(x.files.filter((y) => y.aud).map((y) => y.name), f.name) }); };
