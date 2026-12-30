@@ -3,6 +3,7 @@ const { session, nativeImage, clipboard } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { shotFile } = require('./shots');
 const { PAGE_LIB } = require('./page-lib');
 const { PARTITION, sleep } = require('./tabs');
 const { guess, valueFor, sameSite, hostOf, KINDS } = require('./vault');
@@ -525,13 +526,9 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     const ext = shot.mime === 'image/png' ? 'png' : 'jpg';
     const p = a.save_to
       ? path.resolve(String(a.save_to).replace(/^~(?=$|\/)/, os.homedir()))
-      : path.join(shotsDir || os.tmpdir(), `${t.id}-${new Date().toISOString().replace(/[:.]/g, '-')}.${ext}`);
+      : shotFile(shotsDir, `${t.id}-${new Date().toISOString().replace(/[:.]/g, '-')}.${ext}`);
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.writeFileSync(p, shot.buf);
-    if (!a.save_to && shotsDir) {
-      const old = fs.readdirSync(shotsDir).filter((f) => /\.(png|jpg)$/.test(f)).sort();
-      for (const f of old.slice(0, Math.max(0, old.length - 40))) fs.rmSync(path.join(shotsDir, f), { force: true });
-    }
     const saved = ` Also saved to ${p}.`;
     return [
       { type: 'image', data: shot.buf.toString('base64'), mimeType: shot.mime },

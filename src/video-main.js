@@ -4,6 +4,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { shotFile } = require('./shots');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { BrowserWindow } = require('electron');
@@ -83,7 +84,7 @@ function setUp(o) {
     }
   }
 
-  const shot = () => { fs.mkdirSync(o.shots, { recursive: true }); return path.join(o.shots, `video-${Date.now()}-${crypto.randomBytes(2).toString('hex')}.jpg`); };
+  const shot = () => shotFile(o.shots, `video-${Date.now()}-${crypto.randomBytes(2).toString('hex')}.jpg`);
   const right = async (S, item) => { const x = await S.read(item); if (x.P.errors.length) throw Object.assign(new Error(`video.json isn’t right yet:\n${x.P.errors.slice(0, 20).map((e) => '- ' + e).join('\n')}`), { code: 1 }); return x; };
   // Pictures of moments, on one sheet. a: { times | every, from, to, file (one of its files, instead of the video) }
   async function look(ws, item, a) {
