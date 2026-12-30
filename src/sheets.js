@@ -325,6 +325,7 @@ class Book {
     this.ext = path.extname(file).slice(1).toLowerCase();
     this.sheets = [];
     this.xl = null; // the ExcelJS workbook, for .xlsx: what Pylon doesn't edit is kept in it
+    this.xlTabs = new Map(); // xlId → its tab there. Our own numbers: ExcelJS gives a removed tab's to the next one
     this.readOnly = ''; // why it can't be changed here
     this.undoStack = []; this.redoStack = [];
     this.by = (o && o.by) || '';
@@ -563,6 +564,7 @@ async function load(book) {
     book.xl = wb;
     book.sheets = wb.worksheets.map((ws) => {
       const sh = Book.newSheet(ws.name);
+      sh.xlId = newId(book, ws);
       ws.eachRow({ includeEmpty: false }, (row, rn) => (row._cells || []).forEach((cell) => { // (those the file has: it can have one at each end of a row and none between)
         const r = rn - 1, c = cell.col - 1;
         const out = {};
@@ -645,6 +647,7 @@ function delimited(book, sh, sep) {
   const lines = rows.map((row) => row.map((s) => (/["\n\r]/.test(s) || s.includes(sep) ? '"' + s.replace(/"/g, '""') + '"' : s)).join(sep));
   return lines.join('\n') + (lines.length ? '\n' : '');
 }
+const newId = (book, ws) => { const id = (book.xlLast = (book.xlLast || 0) + 1); book.xlTabs.set(id, ws); return id; };
 async function save(book) {
   const tmp = book.file + '.pyl-saving';
   if (book.ext === 'csv' || book.ext === 'tsv') {
@@ -657,17 +660,19 @@ async function save(book) {
   }
   const ExcelJS = require('exceljs');
   const wb = book.xl || (book.xl = new ExcelJS.Workbook());
-  // Sheets in the workbook as in the book: by the id each was given, renamed, added, removed, in order.
+  // Tabs in the workbook as in the book, by the id each was given: the ones gone first, then those with another
+  // name out of each other's way (two may swap theirs), then every name, and the new ones.
+  const at = (sh) => book.xlTabs.get(sh.xlId), stays = new Set(book.sheets.map(at));
+  for (const ws of wb.worksheets) if (!stays.has(ws)) wb.removeWorksheet(ws.id);
+  for (const [id, ws] of book.xlTabs) if (!stays.has(ws)) book.xlTabs.delete(id);
+  for (const sh of book.sheets) { const ws = at(sh); if (ws && ws.name !== sh.name) ws.name = `pyl-renaming ${ws.id}`; }
   for (const sh of book.sheets) {
-    let ws = sh.xlId ? wb.getWorksheet(sh.xlId) : wb.getWorksheet(sh.name);
-    if (!ws) ws = wb.addWorksheet(sh.name);
-    sh.xlId = ws.id;
-    if (ws.name !== sh.name) ws.name = sh.name;
+    const ws = at(sh);
+    if (ws) ws.name = sh.name; else sh.xlId = newId(book, wb.addWorksheet(sh.name));
   }
-  for (const ws of wb.worksheets.slice()) if (!book.sheets.some((sh) => sh.xlId === ws.id)) wb.removeWorksheet(ws.id);
-  book.sheets.forEach((sh, i) => { const ws = wb.getWorksheet(sh.xlId); if (ws) ws.orderNo = i; });
+  book.sheets.forEach((sh, i) => { at(sh).orderNo = i; });
   for (const sh of book.sheets) {
-    const ws = wb.getWorksheet(sh.xlId);
+    const ws = at(sh);
     // Merged cells are taken apart while the cells are written, and put together again after: one
     // under a merge would write over its first. One that holds something of its own now stays apart.
     for (const m of Object.values(ws._merges || {})) ws.unMergeCells(m.range);
@@ -720,7 +725,7 @@ async function exportBook(book, out, as, sheetName) {
   if (as === 'csv' || as === 'tsv') { fs.writeFileSync(out, delimited(book, sh, as === 'tsv' ? '\t' : ',')); return out; }
   if (as !== 'xlsx') throw new Error('Export as xlsx, csv or tsv.');
   if (book.ext === 'xlsx') { fs.copyFileSync(book.file, out); return out; }
-  const copy = Object.assign(Object.create(Object.getPrototypeOf(book)), book, { file: out, ext: 'xlsx', xl: null,
+  const copy = Object.assign(Object.create(Object.getPrototypeOf(book)), book, { file: out, ext: 'xlsx', xl: null, xlTabs: new Map(),
     sheets: book.sheets.map((x) => Object.assign({}, x, { xlId: undefined })) });
   await save(copy);
   return out;
@@ -832,7 +837,7 @@ class Sheets extends EventEmitter {
     if (Math.abs(st.mtimeMs - b.savedAt) > 1 && !b.saving && !b.pending) {
       const nb = new Book(b.file);
       try { await load(nb); } catch (e) { return b; }
-      Object.assign(b, { sheets: nb.sheets, xl: nb.xl, csv: nb.csv, readOnly: nb.readOnly, savedAt: st.mtimeMs, undoStack: [], redoStack: [], by: 'Outside Pylon', at: st.mtimeMs });
+      Object.assign(b, { sheets: nb.sheets, xl: nb.xl, xlTabs: nb.xlTabs, xlLast: nb.xlLast, csv: nb.csv, readOnly: nb.readOnly, savedAt: st.mtimeMs, undoStack: [], redoStack: [], by: 'Outside Pylon', at: st.mtimeMs });
       b.recalc();
       b.version++;
       this.emit('change', { file: b.file, by: 'Outside Pylon', full: true });

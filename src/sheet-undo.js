@@ -13,7 +13,7 @@ class Cells extends Map {
   delete(k) { if (this.log && !this.log.has(k)) this.log.set(k, this.get(k)); return super.delete(k); }
 }
 
-const looks = (sh) => ({ sh, name: sh.name, xlId: sh.xlId, colW: Object.assign({}, sh.colW), freeze: Object.assign({}, sh.freeze), merges: (sh.merges || []).slice() });
+const looks = (sh) => ({ sh, name: sh.name, colW: Object.assign({}, sh.colW), freeze: Object.assign({}, sh.freeze), merges: (sh.merges || []).slice() });
 
 // Runs fn on the book and gives { step, r (its answer) }. One that fails leaves the book as it was.
 function record(book, fn) {
@@ -60,7 +60,7 @@ function turn(book, step) {
       were[i] = was;
     });
   }
-  book.sheets = step.sheets.map((x) => Object.assign(x.sh, { name: x.name, xlId: x.xlId || x.sh.xlId, colW: x.colW, freeze: x.freeze, merges: x.merges }));
+  book.sheets = step.sheets.map((x) => Object.assign(x.sh, { name: x.name, colW: x.colW, freeze: x.freeze, merges: x.merges }));
   step.sheets = now;
   weigh(step, book);
 }
@@ -69,7 +69,7 @@ function turn(book, step) {
 // heights). m: { id, axis, at, n, kept }: n put in, or taken out when under 0. → what does the opposite
 function move(book, m) {
   const back = { id: m.id, axis: m.axis, at: m.at, n: -m.n, kept: null };
-  const ws = book.xl && m.id && book.xl.getWorksheet(m.id);
+  const ws = book.xl && book.xlTabs.get(m.id);
   if (!ws) return back;
   const rows = m.axis === 'r', n = Math.abs(m.n);
   try {
