@@ -98,7 +98,7 @@ class There extends EventEmitter {
   say(state) {
     clearTimeout(this.lostT); clearTimeout(this.helloT); this.small = false;
     this.state = state;
-    if (state === 'far' || state === 'taken') DOCK.dot('there', false); // (what waits there isn't heard of any more; it's said again once it's back)
+    if (state === 'far' || state === 'taken') DOCK.count('there', 0); // (what waits there isn't heard of any more; it's said again once it's back)
     if (state === 'opening' || state === 'lost') this.lostT = setTimeout(() => this.say('far'), LOST_MS);
     const show = state !== 'on';
     if (show) {
@@ -233,7 +233,7 @@ class There extends EventEmitter {
     else if (name === 'copy') { if (d.t) real.write.call(require('electron').clipboard, d.t); else real.clear.call(require('electron').clipboard); }
     else if (name === 'browse') { if (/^(https?|mailto):/i.test(d.u)) real.external.call(shell, d.u); }
     else if (name === 'theme') nativeTheme.themeSource = d.t;
-    else if (name === 'badge') { DOCK.dot('there', d.n > 0); }
+    else if (name === 'badge') { DOCK.count('there', d.n); }
   }
   // Another conversation, not drawn yet: the one on screen stays over it until it has (task-drawn), or for HOLD_MS.
   hold(s) {
@@ -439,7 +439,7 @@ class There extends EventEmitter {
     if (this.ended) return;
     if (this.link.isOpen && this.state === 'on') { const drafts = await this.settle(); await Promise.race([this.link.call('leave', { drafts }).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]); }
     this.ended = true;
-    DOCK.dot('there', false);
+    DOCK.count('there', 0);
     clearTimeout(this.lostT);
     this.link.end();
     if (!this.win.isDestroyed()) this.win.destroy();

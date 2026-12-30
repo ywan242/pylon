@@ -2222,10 +2222,10 @@ function pushState() {
   stateTimer = setTimeout(() => { stateTimer = null; if (!SCR.here.tabs) return; dockDot(); M.time('pushState', () => { SCR.each(() => { const st = M.time('pylState', pylState); M.time('pushState send', () => { send('pyl', st); pagesHere('pyl', st); }); layout(); }); voiceScreen(); }); }, 30);
 }
 
-// The Dock's red dot: while the list Needs you has anything (dock.js), also on a Mac that shows this Pylon.
+// The number on the Dock's icon: how many the list Needs you has (dock.js), also on a Mac that shows this Pylon.
 function dockDot() {
   const n = needsList().length;
-  DOCK.dot('here', n > 0);
+  DOCK.count('here', n);
   if (devices) for (const s of devices.home.on()) if (s.badge !== n) { s.badge = n; s.out('badge', { n }); }
 }
 
