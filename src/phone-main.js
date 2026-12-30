@@ -13,6 +13,7 @@ const KN = require('./kinds');
 const PV = require('./phone-view');
 const THEIRS = require('./theirs');
 const { IS_SOUND } = require('../ui/pages/sounds');
+const { limitsOf } = require('../ui/pages/limits');
 const SHAPE = require('./sound-shape');
 const { withCsp } = require('./ground');
 // Handed in (main.js, give):
@@ -33,6 +34,8 @@ const { withCsp } = require('./ground');
 //   share-main: theirsPic theirsLink theirsCopy
 //   shelf-main: shelf
 //   signin-main: signedInAt
+//   ai-main: AI_NAME
+//   aiusage-main: usageAsk usageNow
 //   sites-main: look
 //   state-main: thereView forThem
 //   taskview-main: taskList
@@ -47,7 +50,7 @@ let conns, workspaces, wsOfTask, look, cardsOver, firstOf, thingsNow, taskName, 
   attachThumb, videoMain, apps, linkedDesign, file, shelf, bundle, projects, theirsLink, theirsCopy, pastList, needsPastNow,
   taskList, stepsNow, runInTaskTerm, runStop, runAnswer, offMay, screenPhone, replyTask, attachMove, answerTask, answeredHere,
   answer, stopTask, sendNow, attachPut, phoneVoice, voiceScreen, trace, ofPylon, projectView, projectJobs, projectJob, projectFile, projectAdd, improve,
-  projectBack, agentMake, talkPhone, talkSeen;
+  projectBack, agentMake, talkPhone, talkSeen, usageAsk, usageNow, AI_NAME;
 function take(o) {
   ({ conns = conns, workspaces = workspaces, wsOfTask = wsOfTask, look = look, cardsOver = cardsOver, firstOf = firstOf,
     thingsNow = thingsNow, taskName = taskName, thereView = thereView, needsIn = needsIn, atRest = atRest,
@@ -63,7 +66,8 @@ function take(o) {
     answerTask = answerTask, answeredHere = answeredHere, answer = answer, stopTask = stopTask, sendNow = sendNow,
     attachPut = attachPut, phoneVoice = phoneVoice, voiceScreen = voiceScreen, trace = trace, ofPylon = ofPylon,
     projectView = projectView, projectJobs = projectJobs, projectJob = projectJob, projectFile = projectFile, projectAdd = projectAdd, improve = improve, projectBack = projectBack,
-    agentMake = agentMake, talkPhone = talkPhone, talkSeen = talkSeen } = o);
+    agentMake = agentMake, talkPhone = talkPhone, talkSeen = talkSeen, usageAsk = usageAsk, usageNow = usageNow,
+    AI_NAME = AI_NAME } = o);
 }
 
 /* What a phone may see and do (phone.js): conversations the left panel lists, and their cards. */
@@ -198,6 +202,9 @@ async function phoneSound(id, a) {
   const { data, type } = await soundFor.get(k);
   return { size: data.length, type, d: data.subarray(a.from, a.from + 600 * 1024).toString('base64') };
 }
+// How much of each AI's plan is used, as Settings shows it, and no more of what's known. ask: its sheet opened, so they're asked
+// again (it answers at once with what's known; the rest comes by itself).
+const limitsPhone = (ask) => Object.entries(ask ? usageAsk() : usageNow()).map(([ai, x]) => ({ ai, name: AI_NAME[ai], rows: limitsOf(x) })).filter((x) => x.rows.length);
 const forPhones = () => ({
   name: () => devices.name(), spaces: () => workspaces.list().map((w) => ({ id: w.id, name: w.name })),
   past: (a) => pastList(a.before, a.n), pastNew: () => (needsPastNow() ? needsPastNow().newest() : ''),
@@ -209,7 +216,7 @@ const forPhones = () => ({
   stop: (id) => stopTask(id), now: (id, qid) => sendNow(id, qid),
   seen: (id) => { const t = phoneMay(id); if (t && t.unseen) conns.updateTask(id, { unseen: false }); },
   save: (name, type, data) => attachPut({ name, type, data }), pic: phonePic, view: phoneView, bytes: phoneBytes, sound: phoneSound,
-  voice: (who, a) => phoneVoice(who, a), talk: talkPhone, looked: () => { voiceScreen(); talkSeen(); }, noKeys: (tap) => trace('phone', tap ? `tap: ${tap}` : 'the message box was tapped and no keyboard came: a new box'),
+  voice: (who, a) => phoneVoice(who, a), limits: limitsPhone, talk: talkPhone, looked: () => { voiceScreen(); talkSeen(); }, noKeys: (tap) => trace('phone', tap ? `tap: ${tap}` : 'the message box was tapped and no keyboard came: a new box'),
   projects: () => projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, ...(ofPylon(x) ? { pylon: true } : {}) })),
   project: {
     look: async (id, rel) => { const [v, jobs] = await Promise.all([projectView(id, rel), projectJobs(id)]); return v && Object.assign(v, { versions: v.versions.slice(0, 100), jobs }); },

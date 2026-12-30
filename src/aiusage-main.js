@@ -4,7 +4,7 @@
 //
 // A page: ai-usage (command) answers at once with what's known: { claude, codex, antigravity }, each { at, plan, windows, full,
 // until, credits? } or { at, why, line }; one not read yet isn't there. Whenever that changes, the event ai-usage has it all.
-// It stays on the user's own screens: not in the usage report, not to guests, not in the log.
+// The user's own phones have the two windows Settings shows (phone-main.js, limits). It stays on the user's own screens: not in the usage report, not to guests, not in the log.
 const ASK = require('./ai-usage');
 // Handed in (main.js, give):
 //   ai-main: aiTrouble aiUntil testAuthNow
@@ -103,4 +103,4 @@ function usageLines() {
   return Object.entries(usageNow()).map(([ai, x]) => `${ai.padEnd(12)} ` + (x.full ? `LIMIT REACHED${x.until ? ' until ' + day(x.until) : ''}  ` : '') + (x.why ? x.line : [x.plan, ...x.windows.map((w) => `${w.model ? w.model + ' ' : ''}${w.name} ${w.used}%${w.resets ? ` (resets ${day(w.resets)})` : ''}`)].filter(Boolean).join(' · ')));
 }
 
-module.exports = { take, usageAnew, usageAsk, usageRead, usageTurn, usageLines };
+module.exports = { take, usageAnew, usageNow, usageAsk, usageRead, usageTurn, usageLines };

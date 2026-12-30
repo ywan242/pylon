@@ -317,10 +317,12 @@ class Phones extends EventEmitter {
       p.last = to >= 0 ? { first: to } : again ? { first: p.last.first } : {};
       p.talk = talk; p.want = want; p.words.clear();
       if (p.talk) this.o.seen(p.talk);
-      this.o.looked();
+      this.o.looked(); p.limits = JSON.stringify(this.o.limits());
       setImmediate(() => this.send(p));
-      return { v: V, mac: this.o.name(), talk: p.talk, want, push: !!d.push, key: this.o.pushKeys().pub, voice: this.o.talk() };
+      return { v: V, mac: this.o.name(), talk: p.talk, want, push: !!d.push, key: this.o.pushKeys().pub, voice: this.o.talk(), limits: JSON.parse(p.limits) };
     }));
+    // The sheet with how much of the AIs' plans is used opened: what's known now; what's new comes as the event limits.
+    l.handle('limits', did(() => { const v = this.o.limits(true); p.limits = JSON.stringify(v); return v; }));
     // Talking to Pylon: its call's offer in, the answer out (src/voice.js); what's said and done comes as events.
     const voice = { id: d.id, talk: () => p.talk, send: (e) => l.event('voice', e) };
     l.handle('voice', did((a) => this.o.voice(voice, { does: ['stop', 'heard', 'ready'].includes(a.does) ? a.does : 'start', sdp: String(a.sdp || '').slice(0, 100000), to: String(a.to || ''), take: a.does === 'heard' && !!a.take, me: a.does === 'heard' && !!a.me, cue: String(a.cue || '').replace(/[^\w ,]/g, '').slice(0, 60) })));
@@ -440,6 +442,13 @@ class Phones extends EventEmitter {
   }
   // Whether they can talk to Pylon is another answer, or connecting ChatGPT went on (talk-main.js): each its own.
   talks() { for (const p of this.open()) if (p.on) p.link.event('talks', this.o.talk()); }
+  // How much of an AI's plan is used changed.
+  limits() {
+    const on = this.open().filter((p) => p.on);
+    if (!on.length) return;
+    const v = this.o.limits(), s = JSON.stringify(v);
+    for (const p of on) if (p.limits !== s) { p.limits = s; p.link.event('limits', v); }
+  }
   // A card answered: the other phones that show it say where, for a moment.
   answered(id, q, by, not) { for (const p of this.open()) if (p.name !== not && p.talk === id) p.link.event('answered', { id, q, by }); }
 

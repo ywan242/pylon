@@ -929,9 +929,10 @@ function micRow() {
 }
 // Which Mac's Pylon this is, once there's another: the row over Talk to Pylon opens a menu of them.
 // (Shown on another Mac, this Pylon's window is drawn there: the row has this Mac's name.)
-// The AI's trouble, one plain line over Talk to Pylon (ember dot: only you can mend it). Opens Settings at AI.
+// The AI's trouble, one plain line over Talk to Pylon (ember dot: only you can mend it). Opens Settings at AI. (A limit that's
+// used up isn't said here: the conversation that waits for it says so, and Settings has how much is used.)
 function aiRow() {
-  return (S.aiTrouble || []).map((a) => `<button class="row airow" data-ai="${esc(a.agent)}" title="${esc(a.line)}">${a.needs ? '<span class="ico"><span class="ui-dot agent"></span></span>' : '<span class="ico"></span>'}<span class="name">${esc(a.short)}</span></button>`).join('');
+  return (S.aiTrouble || []).filter((a) => a.kind !== 'limit').map((a) => `<button class="row airow" data-ai="${esc(a.agent)}" title="${esc(a.line)}">${a.needs ? '<span class="ico"><span class="ui-dot agent"></span></span>' : '<span class="ico"></span>'}<span class="name">${esc(a.short)}</span></button>`).join('');
 }
 function macRow() {
   const d = S.devices;

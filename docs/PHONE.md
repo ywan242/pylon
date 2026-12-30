@@ -16,7 +16,7 @@ conversations and cards, and sends what the person writes and answers. Drawn in 
 | `ui/pages/md.js`, `steps.js` | Words and steps as HTML and in plain words, the same on both |
 
 ## What it may do
-`look` (the list, or one conversation), `fold` (what one line of it stands for), `away`, `past`, `say`, `file`, `answer`, `decline`, `stop`, `now`, `pic`, `view`, `bytes`, `page`, `run`, `doing`, `push`, `off`:
+`look` (the list, or one conversation), `fold` (what one line of it stands for), `away`, `past`, `say`, `file`, `answer`, `decline`, `stop`, `now`, `pic`, `view`, `bytes`, `page`, `run`, `doing`, `limits`, `push`, `off`:
 nothing else. It has no screen here as another Mac has (docs/DEVICES.md), so there is no page or path
 it can reach, and no command but those an agent suggested (below). A conversation must be one the side panel lists; a picture is asked for by its place in one.
 Keys, passwords and payment cards are only said: the Mac asks for them, and the phone can say Not now.
@@ -24,6 +24,9 @@ A password, key or code typed on a question isn't shown once it's answered: `saf
 “Always allow” is only on the Mac.
 
 ## What it's sent
+How much of each AI's plan is used (`limits`: for each AI its two windows, `ui/pages/limits.js`, the Mac's Settings too) comes with `look` and as an event
+when it changed; opening the Mac's name asks for it anew. Nothing else of the account: no plan, no credits. A guest isn't sent it (`src/guests.js`).
+
 After `look`, an event `home` or `talk` whenever that changed. Of a conversation, only from the first item
 that did (`keep`: how many it has already). `clock` is the Mac's, as a phone's may differ.
 

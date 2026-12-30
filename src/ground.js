@@ -76,6 +76,7 @@ function sendPages(channel, data) {
   M.time('send ' + channel, () => SCR.each(() => pagesHere(channel, data)));
   if (devices && (channel === 'tasks' || channel === 'tasklive')) devices.phones.tell();
   if (guests && ['tasks', 'tasklive', 'project'].includes(channel)) guests.tell();
+  if (channel === 'ai-usage' && devices) devices.phones.limits();
   if (channel === 'tasksay') { if (devices) devices.phones.saying(data.id, data.text); if (guests) guests.saying(data.id, data.text); }
 }
 // The pages that read what the left panel shows; the others are only told that something changed.

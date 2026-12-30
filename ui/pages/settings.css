@@ -36,6 +36,12 @@ section h2, .ui-section-head h2 { margin: 0; font-size: var(--t-sm); line-height
 .row .st .ok { color: var(--ok); display: grid; }
 .row.open { cursor: default; } .row.open:hover { background: var(--hover); } .row.open.on .chev { transform: rotate(90deg); }
 .row .st + .ui-button, .row .st + .pick { margin-left: 6px; }
+/* How much of an AI's plan is used: a bar each for its 5 hours and its week. Red from 90%. */
+.us2 { display: flex; gap: 28px; }
+.um { width: 13.2em; padding: 2px 0; font-size: var(--t-sm); line-height: 16px; color: var(--text-dim); white-space: nowrap; }
+.uh, .ul { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); } .ul { margin-top: 2px; }
+.ub { flex: 1; height: 4px; border-radius: 2px; background: var(--selected); overflow: hidden; } .ub > i { display: block; height: 100%; border-radius: 2px; background: var(--text-off); }
+.un { width: 5em; text-align: right; font-variant-numeric: tabular-nums; } .un.lo { color: var(--bad); } .ub.lo > i { background: var(--bad); }
 .row .d.waits { display: flex; align-items: center; gap: 6px; }
 .row .d.bad { color: var(--bad); }
 .coderow { display: flex; align-items: center; gap: var(--s-2); padding: 0 14px var(--s-3) 44px; } .coderow .ui-field { flex: 1; height: 28px; } .coderow + .row { border-top: 1px solid var(--line); }

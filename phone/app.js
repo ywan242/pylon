@@ -11,6 +11,8 @@ const { steady, nextCard } = require('../ui/pages/steady.js');
 const { deckNew, deckOrder, deckTurn, deckFront, deckSplit, deckCut, deckScroll } = require('../ui/pages/deck.js');
 const { cardMover } = require('../ui/pages/cardmove.js');
 const { jobber } = require('./jobs.js');
+const { AI_MARK } = require('../ui/pages/aimark.js');
+const { resetsAt, nearFull, limitBar } = require('../ui/pages/limits.js');
 const { rowMover } = require('../ui/pages/rowmove.js');
 const { sentMover } = require('../ui/pages/sentmove.js');
 const { doWord, cardEnd, didRow, FAM_ICON, attOne, attRow, attFits, msgBox, famMark, jobName } = require('../ui/pages/family.js');
@@ -154,7 +156,7 @@ function look() {
   call('look', { talk: at(), want: S.want, folds: 2, to: jobs.wants(at()) }).then((r) => {
     if (r.want > S.want) S.want = r.want; // (as far back as the place it's to go to)
     if (r.mac && r.mac !== S.dev.name) { S.dev.name = r.mac; keep(KEY, S.dev); }
-    S.vapid = r.key || ''; S.push = !!r.push; voice.can(r.voice);
+    S.vapid = r.key || ''; S.push = !!r.push; voice.can(r.voice); limitsSet(r.limits);
     subAgain(); if (S.page === 'home') drawHome();
     if (at() && !r.talk) { drop('That conversation isn’t there any more.'); leave(); }
   }).catch(() => {});
@@ -166,6 +168,7 @@ function got(ev, d) {
   if (ev === 'site') { if (S.see && S.see.live) S.see.live.got(d); return undefined; }
   if (ev === 'voice') { if (d.type === 'go') visit(d.task ? d.task.id : ''); else voice.event(d); return undefined; }
   if (ev === 'talks') { voice.can(d); return undefined; }
+  if (ev === 'limits') { limitsSet(d); return undefined; }
   if (d && d.clock) S.skew = Date.now() - d.clock;
   if (ev === 'home') { S.home = d; if (inPj()) lookPj(); else if (!at()) draw(); return undefined; }
   if (ev === 'project') { if (d.id === inPj()) lookPj(); return undefined; }
@@ -1645,9 +1648,17 @@ function voiceLevel() {
 /* ---------- The Mac's name, tapped ---------- */
 function closeSheet() { for (const x of app.querySelectorAll('.scr, .sh')) x.remove(); }
 const linkWord = () => (S.up ? 'Connected.' : 'Not connected now. Pylon keeps trying.');
+// How much of each AI's plan is used (the Mac says it; one with an older Pylon doesn't): over Notifications, and as it changes.
+const limitsHtml = () => (S.limits || []).filter((x) => AI_MARK[x.ai]).map((x) => `<div class="lim"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true">${AI_MARK[x.ai]()}</svg><div><b>${esc(x.name)}</b>`
+  + x.rows.map((w) => `<div class="lw"><span>${esc(w.name)}</span>${limitBar(w)}<span class="un${nearFull(w) ? ' lo' : ''}">${Number(w.used)}%</span><span>${esc(resetsAt(w.resets, Date.now() - S.skew))}</span></div>`).join('') + '</div></div>').join('');
+function limitsSet(l) {
+  S.limits = Array.isArray(l) ? l : [];
+  const b = $('.sh .lims');
+  if (b) b.innerHTML = limitsHtml();
+}
 function sheet(sure) {
   const body = sure ? `<h3>Disconnect this phone?</h3><p>To use it again, show a new QR code on ${esc(mac())}.</p><div class="bs"><button class="bt soft" data-do="sheetoff">Not now</button><button class="bt soft no" data-do="disconnect">Disconnect</button></div>`
-    : `<h3>${esc(mac())}</h3><p>${linkWord()}</p>${canPush && S.vapid ? `<button class="sr" data-do="push" role="switch" aria-checked="${!!S.push}">${I.bell}<span>Notifications</span><i class="sw${S.push ? ' on' : ''}"></i></button>` : ''}<button class="sr no" data-do="sure">${I.phone(20)}<span>Disconnect this phone</span></button>`;
+    : `<h3>${esc(mac())}</h3><p>${linkWord()}</p><div class="lims">${limitsHtml()}</div>${canPush && S.vapid ? `<button class="sr" data-do="push" role="switch" aria-checked="${!!S.push}">${I.bell}<span>Notifications</span><i class="sw${S.push ? ' on' : ''}"></i></button>` : ''}<button class="sr no" data-do="sure">${I.phone(20)}<span>Disconnect this phone</span></button>`;
   upSheet(body);
 }
 // Its Notifications switch as it stands now: the same switch, so its knob glides.
@@ -1665,7 +1676,7 @@ function upSheet(body) {
   app.append(el('<div class="scr" data-do="sheetoff"></div>'), el(`<div class="sh" role="dialog"><div class="grab"></div>${body}</div>`));
   // It goes with a swipe down.
   const s = $('.sh'); let y0 = 0, y = 0, in1 = 0; // (down in a long list first scrolls that)
-  s.addEventListener('touchstart', (e) => { const b = e.target.closest('.dgs'); in1 = b ? b.scrollTop : 0; y0 = e.touches[0].clientY; y = 0; }, { passive: true });
+  s.addEventListener('touchstart', (e) => { const b = e.target.closest('.dgs, .lims'); in1 = b ? b.scrollTop : 0; y0 = e.touches[0].clientY; y = 0; }, { passive: true });
   s.addEventListener('touchmove', (e) => { y = in1 > 0 ? 0 : Math.max(0, e.touches[0].clientY - y0); s.style.transform = `translateY(${y}px)`; }, { passive: true });
   s.addEventListener('touchend', () => { if (y > 60) closeSheet(); else s.style.transform = ''; });
 }
@@ -1677,7 +1688,7 @@ const DO = {
   tellyes: pushOn, tellno: () => { keep('pylon-tell', 1); drawHome(); },
   push: async () => { if (!S.up) { drop(`Not connected to ${mac()}.`); return; } try { await (S.push ? pushOff() : pushOn()); } catch (e) { drop(e.message); } pushSet(); },
   pjadd: () => { picking = Date.now(); $('#pfile').click(); }, pjnew: newPjAgent,
-  back: () => history.back(), doing: running, mac: () => sheet(), sheetoff: closeSheet, sure: () => sheet(true),
+  back: () => history.back(), doing: running, mac: () => { sheet(); call('limits', {}).then(limitsSet).catch(() => {}); }, sheetoff: closeSheet, sure: () => sheet(true),
   disconnect: async () => { closeSheet(); if (!S.up) { drop(`Not connected. Disconnect it on ${mac()}, in Settings, Devices.`); return; } try { await call('off', {}); } catch (e) { /* it's gone there */ } off(); },
   earlier: () => { S.end = false; S.want += MORE; look(); }, renew: () => { if (newer && !busyNow()) renew(); else drawNew(); }, attach: () => { adds = ''; picking = Date.now(); $('#file').click(); }, send, bigoff: closeBig, open: openFile, site: () => { history.pushState({ talk: at(), see: { site: true } }, '', location.href); moved(); }, siteback: () => handBack(true), siteback1: () => handBack(false), sitetype: siteType, code: sendOtp, pagenot: () => answer('page', { does: 'back', not: true }), rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
   stop: () => call('stop', { id: S.talk.id }).catch((e) => drop(e.message)),
