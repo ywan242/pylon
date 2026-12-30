@@ -519,6 +519,9 @@ function textOf(buf) {
   try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buf); } catch (e) { return new TextDecoder('windows-1252').decode(buf); }
 }
 // What a cell of the file holds, as a cell here has it: its text without its looks, a date as its number.
+// What the file has of a cell besides its words (a link, some of them in bold): it goes where the cell goes
+// (sorted, pasted, taken back). A symbol, so nothing that reads or sends a cell sees it.
+const RICH = Symbol('rich');
 function plainValue(cell) {
   let v = cell.value;
   if (v && typeof v === 'object' && !(v instanceof Date)) {
@@ -572,7 +575,7 @@ async function load(book) {
         if (cell.isMerged && cell.master !== cell) return;
         const v = cell.value;
         if (v && typeof v === 'object' && (cell.formula || v.formula)) out.f = cell.formula || v.formula;
-        else out.v = plainValue(cell);
+        else { out.v = plainValue(cell); if (v && (v.hyperlink || v.richText)) out[RICH] = v; }
         const s = {};
         const font = cell.font || {};
         if (font.bold) s.b = true;
@@ -681,6 +684,8 @@ async function save(book) {
     ws.eachRow({ includeEmpty: false }, (row, rn) => row.eachCell({ includeEmpty: false }, (cell, cn) => {
       if (!sh.cells.has(K(rn - 1, cn - 1))) { cell.value = null; }
     }));
+    const rich = new Set();
+    for (const cell of sh.cells.values()) if (cell[RICH]) rich.add(JSON.stringify(cell[RICH]));
     for (const [k, cell] of sh.cells) {
       const x = ws.getCell(rOf(k) + 1, cOf(k) + 1);
       if (cell.f) {
@@ -688,9 +693,9 @@ async function save(book) {
         const was = x.value && x.value.shareType === 'array' && x.value.formula === cell.f ? { shareType: 'array', ref: x.value.ref } : {};
         x.value = Object.assign(was, { formula: cell.f, result: isErr(v) ? { error: v.e } : v === null || v === undefined ? undefined : v });
       } else {
-        // One not changed keeps what else the file has of it (a link, words in bold).
-        const want = cell.v === undefined ? null : cell.v;
-        if (x.formula || plainValue(x) !== want) x.value = want;
+        // One not changed keeps what else the file has of it, unless that went with its cell elsewhere.
+        const want = cell.v === undefined ? null : cell.v, own = cell[RICH], had = x.value && (x.value.hyperlink || x.value.richText) ? JSON.stringify(x.value) : '';
+        if (own && plainValue({ value: own }) === want) { if (JSON.stringify(own) !== had) x.value = own; } else if (x.formula || plainValue(x) !== want || rich.has(had)) x.value = want;
       }
       const s = cell.s || {};
       const font = Object.assign({}, x.font || {});
@@ -952,6 +957,7 @@ function setCell(sh, r, c, x) {
   // The format its look implies, unless it already has one ($, %, a date).
   if (p.z && !s.z) s.z = p.z;
   const cell = p.f ? { f: p.f } : { v: p.v };
+  if (old[RICH] && !p.f && p.v === old.v) cell[RICH] = old[RICH]; // (the same words typed again)
   if (Object.keys(s).length) cell.s = s;
   if (!cell.f && (cell.v === null || cell.v === undefined) && !cell.s) sh.cells.delete(k); else sh.cells.set(k, cell);
 }
