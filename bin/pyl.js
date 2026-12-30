@@ -372,7 +372,8 @@ function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null')
       if (h.tool_name) argv.push('--tool', String(h.tool_name));
       if (h.hook_event_name === 'PermissionRequest' && h.tool_name === 'Bash' && !ti.dangerouslyDisableSandbox) { // (runs in the sandbox)
         const { wide, asked } = require('../src/boxed.js');
-        const at = { cwd: h.cwd || process.cwd() };
+        // ($TMPDIR in its command is Claude Code's own folder in the one it was given: src/own-temp.js)
+        const own = process.env.CLAUDE_CODE_TMPDIR, at = Object.assign({ cwd: h.cwd || process.cwd() }, own ? { tmp: path.join(own, `claude-${process.getuid()}`) } : {});
         if (!asked(ti.command, at)) { const w = wide(ti.command, at); argv.push(...(w ? ['--wide', w.slice(0, 200)] : ['--boxed'])); }
       }
       if (h.tool_use_id) argv.push('--id', String(h.tool_use_id));
