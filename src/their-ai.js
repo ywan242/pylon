@@ -8,7 +8,7 @@ const KINDS = ['signedout', 'missing', 'limit', 'offline', 'crash'];
 // What's said of agent t. view: its AI's trouble as its owner sees it (aiView), none while it's only tried again.
 const saidOf = (t, name, view) => (t.status === 'waits' ? { kind: view ? view.kind : '', name, until: (view && view.until) || 0 } : null);
 // What came. null: an older Pylon, which says nothing of it. here: a time of theirs, by this Mac's clock.
-const takenIn = (x, here) => (x && typeof x === 'object' ? { kind: KINDS.includes(x.kind) ? x.kind : '', name: (typeof x.name === 'string' && x.name.slice(0, 40)) || 'AI', until: x.until > 0 && x.until < 8e15 ? here(x.until) : 0 } : null);
+const takenIn = (x, here) => (x && typeof x === 'object' ? { kind: KINDS.includes(x.kind) ? x.kind : '', name: (typeof x.name === 'string' && x.name.slice(0, 40)) || 'AI', until: Number.isFinite(x.until) && x.until > 0 && x.until < 8e15 ? here(x.until) : 0 } : null);
 
 // The words, as a conversation's own AI trouble has them (t.ai). from: whose it is; wrote: a message of the guest's waits there.
 // null: nothing to say yet.
