@@ -13,7 +13,7 @@ STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 mkdir "$STAGE/app" "$STAGE/npm"
 APP="$STAGE/app"
-git archive HEAD src ui bin assets templates docs server package.json package-lock.json | tar -x -C "$APP"
+git archive HEAD src ui bin lib assets templates docs server package.json package-lock.json | tar -x -C "$APP"
 (cd "$APP" && npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund --loglevel=error)
 find "$APP/node_modules" \( -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts' \) -type f -delete
 rm -rf "$APP/node_modules/pdfjs-dist/"{legacy,types,image_decoders}
