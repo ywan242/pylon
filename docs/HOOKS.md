@@ -63,7 +63,7 @@ anything from coming twice. A restart brings back the card, not the message (`wa
 but the looks go on and find out when it works.
 
 - Words on the connection's page (any, however old: src/words.js) are never lost to a watch: the sign-in comes on a page beside
-  it (`pageBeside`, src/main.js), behind what's on screen, and takes no keys. In: that page is the connection's from then on, and the
+  it (`pageBeside`, src/sites-main.js), behind what's on screen, and takes no keys. In: that page is the connection's from then on, and the
   one with the words is the user's. Stopped: it closes.
 - In by another way (another tab of the site, another connection to it with the same cookies): the wait looks out of sight
   (`insideOf`: src/really-in.js, in doubt "not yet") as the state turns ok, else every 5 minutes, and the watch goes on. A look

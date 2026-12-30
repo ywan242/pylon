@@ -295,7 +295,7 @@ function setupApps(M) {
     if (op === 'job-done') { if (!e.sender.jobPage) throw new Error('Not allowed'); return jobDone(a); }
     if (op === 'job-page') return !!e.sender.jobPage;
     // Comments' pins on its page (ui/pages/comment.js), beside an agent. Nothing is
-    // written or sent from here: that's in a view of Pylon's own (commentWrite in main.js).
+    // written or sent from here: that's in a view of Pylon's own (commentWrite in comments-main.js).
     if (op === 'beside') return M.commentOn(e.sender);
     if (op === 'comments') return M.commentPins(e.sender, a || {});
     // Its changes, for the rings on what's being changed; a click on one shows it in its agent's conversation.

@@ -47,7 +47,7 @@ microphone ⇄ WebRTC (ui/voice.js) ⇄ GPT-Live (ChatGPT's servers)
   request in their words, without guesses about Pylon's parts. What they name to open may be an
   earlier task ("the Google Maps session"): the desk looks in tasks and connections, and asks when
   it can't tell.
-- Who it's with: one agent at a time (`voiceTo` in src/main.js), and only that one speaks. Started at an agent's
+- Who it's with: one agent at a time (`voiceTo` in src/voice-main.js), and only that one speaks. Started at an agent's
   conversation it's that agent; anywhere else Assistant, and Pylon itself only where there is none. "Let me talk to
   Chief" (`talk_to`) switches; opening another page doesn't. `src/voice-call.js` decides all of this and what is said
   when; `scripts/check-voice-call.js` plays whole calls against it with a clock of its own (npm run check).

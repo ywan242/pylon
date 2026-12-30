@@ -1,6 +1,6 @@
 'use strict';
 // Commenting on an app's page (docs/COMMENTS.md): a clear page of Pylon's own, laid over the app's
-// while the person points and writes (commentWrite in main.js). The app's page can't see it, type in
+// while the person points and writes (commentWrite in comments-main.js). The app's page can't see it, type in
 // it or press its buttons; this one asks it, through Pylon, only where its parts are.
 const ask = (q) => window.browser.invoke('comment-ask', q);
 const at = new Map(); // a part (its anchor, as JSON) → where it was last { rect, used }

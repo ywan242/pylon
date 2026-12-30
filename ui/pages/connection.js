@@ -338,7 +338,7 @@ async function loadBox() {
   if (t.firstElementChild) was.replaceWith(t.firstElementChild);
 }
 const soon = settle(() => (filling() ? loadBox() : load()), 150);
-// They're at something here: Pylon asks before it brings the conversation forward (comeForward, main.js).
+// They're at something here: Pylon asks before it brings the conversation forward (comeForward, connections-main.js).
 function atIt() {
   const a = document.activeElement;
   return !!(DOWN || filling() || V.edit || V.checking || V.connecting || V.more.trim() || (a && a.matches('input:not([type=checkbox]), textarea, select')) || document.querySelector('dialog[open], [role=dialog]:not([hidden]), [role=menu]:not([hidden])'));

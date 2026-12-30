@@ -7,7 +7,7 @@ const pages = new WeakSet(); // (also once closed: a download can be told after)
 const mark = (wc) => { pages.add(wc); return wc; }; // one made elsewhere, with nobody looking at it
 const isOut = (wc) => !!wc && pages.has(wc);
 
-// guard: guardSignIn (src/main.js) → { wc, held(): the sign-in page it was sent to, or '', close() }
+// guard: guardSignIn (src/sites-main.js) → { wc, held(): the sign-in page it was sent to, or '', close() }
 function openOut(partition, guard) {
   const { BrowserWindow } = require('electron');
   const w = new BrowserWindow({ show: false, focusable: false, width: 1440, height: 900, webPreferences: { partition, sandbox: true, contextIsolation: true, backgroundThrottling: false, disableDialogs: true } });

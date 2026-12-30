@@ -4,7 +4,7 @@
 // call over and, once answered, back. What the others finished is counted, offered once, and told when asked for.
 // One question is open at a time, and a yes counts only for one that was said to its end. An answer is said back and
 // ticked, and goes to its agent a moment later, so "no, the other one" still changes it. Approvals take a tap, always.
-// Pure: what it needs of Pylon comes in as `o` (src/main.js), so scripts/check-voice-call.js can run whole calls.
+// Pure: what it needs of Pylon comes in as `o` (src/voice-main.js), so scripts/check-voice-call.js can run whole calls.
 const HOLD = 3000; // an answer waits this long to be changed
 const PAUSE = 1500, LULL = 3000; // nobody spoke for this long: the agent's own things, and the others'
 const OFFER = 15000, ASKED = 60000; // how long an offer, and a question, is waited for

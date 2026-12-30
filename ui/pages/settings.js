@@ -226,7 +226,7 @@ const PICK = {
   },
 };
 // A newer Pylon, ready: a row on top with its button, and a blue dot at the gear and at About. The AI agents think
-// with, missing, is said at its own row (aiRow) and by the dot at AI; the gear counts it (src/main.js settingsNeeds).
+// with, missing, is said at its own row (aiRow) and by the dot at AI; the gear counts it (src/cli-main.js settingsNeeds).
 function renderNeeds() {
   const x = acct(S.s.agent), u = S.about && S.about.update;
   let h = '';
@@ -245,7 +245,7 @@ function renderAgents() {
   $('ai').innerHTML = head('AI') + (S.status ? `<div class="group">${AIS.map(aiRow).join('')}</div>` + renderModels() : '<div class="group"><div class="empty">Checking…</div></div>');
 }
 
-/* ---------- Welcome: a fresh Pylon's first page (src/main.js openWelcome) ----------
+/* ---------- Welcome: a fresh Pylon's first page (src/made-main.js openWelcome) ----------
    The whole window: connect an AI right here (install and sign in, as in AI above), keep the Mac
    awake, and Start once one is connected. */
 const WELCOME = new URLSearchParams(location.search).has('welcome');

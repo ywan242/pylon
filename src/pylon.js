@@ -2089,7 +2089,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         return ok ? { out: `${conn.name} asked for a sign-in, and the user has signed in now. Read the page again.`, code: 4 } : { out: notSignedIn(conn, ctx), code: 3 };
       }
     }
-    if (ctx && ctx.task) mt.usedBy = { task: ctx.task, at: Date.now() }; // (the phone shows it there: main.js phoneSite)
+    if (ctx && ctx.task) mt.usedBy = { task: ctx.task, at: Date.now() }; // (the phone shows it there: phone-main.js phoneSite)
     const drove = !!mt.manual;
     if (mt.manual) {
       if (!(await waitManual(conn, mt, who, ctx))) return { out: `The user is still driving ${conn.name}'s tab (manual mode) and hasn't handed it back. Ask them in your answer, then try again.`, code: 3 };
@@ -4569,7 +4569,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // Assistant may have edited in any workspace: each is checked as its own.
   // Before a command is refused (PermissionRequest), it answers what Claude Code would ask the user: it asks about a command it
   // can't take apart (zsh's ${(f)x}, a function), sandboxed or not, and in Pylon's tasks nobody is asked, so it was
-  // refused. Yes, as the sandbox around it is the boundary (main.js, settingsJson: always on, no way out of it), but
+  // refused. Yes, as the sandbox around it is the boundary (run-main.js, settingsJson: always on, no way out of it), but
   // for what the sandbox wouldn't stop: deleting the home folder, or what can't be told (src/boxed.js, in bin/pyl.js).
   // What a deny rule names stays refused: Claude Code looks at those whatever a hook says.
   const decide = (decision) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } });

@@ -3,7 +3,7 @@
 // in a window of the agent's own that nobody sees (a screen, as a device has: screens.js). What it
 // changes there is changed for everyone; what the user has on screen stays as it is.
 //
-// A page asks Pylon for things by name (main.js, pageCommand and command), so what an agent may press is
+// A page asks Pylon for things by name (pages-commands.js, pageCommand and command), so what an agent may press is
 // decided there, whatever the button looks like: FREE goes on; NEVER is the user's alone, each with why;
 // all else, also what is new and not listed here, asks the user on one card.
 
@@ -37,7 +37,7 @@ const NEVER = new Map([
 // Settings that only change how Pylon looks and works; the others say what agents may do.
 const LOOKS = list('theme uiText pageZoom tabsAt tabs newTab search suggest restoreTabs agent models efforts crewModel subagentModel panelHidden keepAwake yourName imageWith');
 
-// Free where the agent works, asked elsewhere: what each is about is in `here` (main.js, uiHere), as for pyl's own commands.
+// Free where the agent works, asked elsewhere: what each is about is in `here` (operate-main.js, uiHere), as for pyl's own commands.
 const HERE = list('agent-new project-new project-rename conn-rename conn-about row-task-rename conn-setup-go');
 
 // → { ok }, { skip } (nothing done, nothing said), { no: why } or { ask }

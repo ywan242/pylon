@@ -1,5 +1,5 @@
 'use strict';
-// A command an agent suggested, running in its conversation's own terminal (main.js, localTermStart): what
+// A command an agent suggested, running in its conversation's own terminal (terminal-main.js, localTermStart): what
 // it printed, as it reads on a screen, and whether it waits for the person now.
 const ESC = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Z0-9]|\x1b[=>78cDEHM]/g;
 // What zsh prints after output that didn't end its line: a % and spaces over the rest of it.

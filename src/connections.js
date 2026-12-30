@@ -101,7 +101,7 @@ function tidy(md) {
 class Connections extends EventEmitter {
   // connsDir: the connections' own folders (~/Pylon/Connections), where each memo is a file, MEMO.md,
   // that agents read and edit directly.
-  // goesOn(task): its agent was left at work, and is taken up again (main.js, takeUp).
+  // goesOn(task): its agent was left at work, and is taken up again (run-main.js, takeUp).
   constructor(dir, connsDir, goesOn) {
     super();
     this.dir = dir;
@@ -115,7 +115,7 @@ class Connections extends EventEmitter {
       KEEP.watch(this.connsDir, { recursive: true }, (ev, f) => {
         const m = /^([^/\\]+)[/\\]MEMO\.md$/.exec(String(f || ''));
         if (m && this.get(m[1])) this.emit('memo', m[1]);
-        // connection.json edited (its name, about, workspaces): Pylon applies it (main.js).
+        // connection.json edited (its name, about, workspaces): Pylon applies it (connections-main.js).
         const j = /^([^/\\]+)[/\\]connection\.json$/.exec(String(f || ''));
         if (j && this.get(j[1])) { const d = this.readInfo(j[1]); if (d && JSON.stringify(d) !== JSON.stringify(this.info(this.get(j[1])))) this.emit('info', j[1], d); }
       });

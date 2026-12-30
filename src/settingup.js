@@ -12,7 +12,7 @@ const few = (s) => { const t = line(s); return t.length <= 24 ? t : t.slice(0, 2
 module.exports = ({ conns, who, asks }) => {
   const set = (c, patch) => conns.update(c.id, { setup: patch && Object.assign({}, c.setup, patch) });
   const of = (task) => conns.list().filter((c) => c.setup && c.setup.task === task);
-  const working = (t) => t.status === 'running' || (t.queue || []).length > 0 || (!!t.interrupted && !!t.cut && Date.now() - t.cut.at < 10 * 60000); // cut off by a restart: it carries on (resumeCut, main.js)
+  const working = (t) => t.status === 'running' || (t.queue || []).length > 0 || (!!t.interrupted && !!t.cut && Date.now() - t.cut.at < 10 * 60000); // cut off by a restart: it carries on (resumeInterrupted, run-main.js)
 
   // Where it is: ready, running, needs (the user), or stopped (it ended and never said it's ready).
   function stateOf(c) {

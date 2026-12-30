@@ -307,7 +307,7 @@ function closeSide() {
   call('files-close').catch(() => {});
   render();
 }
-// The open file's bar: what its page says of it (Frame in common.js; main.js passes it on), and what's
+// The open file's bar: what its page says of it (Frame in common.js; pages-commands.js passes it on), and what's
 // pressed here goes back to it.
 function sideBar() {
   const f = F.open && F.frame && F.frame.tab === F.open.tab ? F.frame.spec : null;
@@ -616,7 +616,7 @@ api.on('files', (d) => {
 api.on('seen', (on) => { if (on) { sent = ''; sendPane(); } });
 load().then(() => { if (Q.get('open') && F.shelf) openItem(Q.get('open')); });
 
-// Comment: on a folder, a file or a thing in the list; it goes to Assistant (ownPage in main.js).
+// Comment: on a folder, a file or a thing in the list; it goes to Assistant (ownPage in comments-main.js).
 const C = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'files:' + (F.of || ''), part: (el) => el.closest('.irow'),
   onMode: (on) => { if (F.open && F.frame && F.frame.tab === F.open.tab && !!F.over !== on) { F.over = on; sideAct('comment').catch(() => {}); } } }) : null;
 

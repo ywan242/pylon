@@ -14,7 +14,7 @@ const QUIET = 60 * 60000;
 const THEIRS = 24 * 3600000;
 
 const last = (steps, is) => { for (let i = (steps || []).length - 1; i >= 0; i--) if (is(steps[i])) return steps[i].at || 0; return 0; };
-// The user's own words, or a guest's (as `talked` in main.js).
+// The user's own words, or a guest's (as `talked` in agents-main.js).
 const wrote = (t) => last(t.steps, (s) => s.kind === 'you' && !s.from && !s.by);
 
 // When its lead read its result, or why that isn't so yet: { at } or { why }.
@@ -24,7 +24,7 @@ function taken(t, lead, busy) {
   const asked = last(t.steps, (s) => s.kind === 'you' && s.from && s.from.id === lead.id && !s.over);
   if (!read) return { why: 'no result yet' };
   if (read < said || (lead.queue || []).some((m) => m.from && m.from.id === t.id)) return { why: 'its lead hasn’t read it' };
-  // (told: its turn on the lead's last words ended with nothing to say to them, as after "thanks": main.js, tellEnded.)
+  // (told: its turn on the lead's last words ended with nothing to say to them, as after "thanks": messages-main.js, tellEnded.)
   if (asked > Math.max(said, (t.told || {})[lead.id] || 0)) return { why: 'its lead asked for more' };
   // (What begins a turn is written down a moment before the turn's own time.)
   if (lead.turnAt - 1000 > read) return { at: read };

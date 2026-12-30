@@ -106,7 +106,7 @@ function placeOf(stack, skip) {
   }
   return '';
 }
-// The part of Pylon a file belongs to (a piece of main.js, agents-main.js, as agents.js).
+// The part of Pylon a file belongs to (a piece of main.js as its subject: agents-main.js as agents).
 const AREA_BY = [
   ['agents', /^(runner|claude|codex|antigravity|agents|agent-pointer|holder|handover|starts|turns|jobs|find|did|ran|lean|trouble|assistant|steps|task|saying|sentmove|stepfile|team|instructions|taskview|ai|run|attach|messages)$/], ['crew', /^(crew|review|crowd)$/], ['signin', /^(accounts|signin|cli-check|saveforms|passkeys)$/], ['install', /^(setup|tools|on-server|git|cli)$/],
   ['web', /^(tabs|page-lib|page-preload|popup-preload|operate|words|words-out|really-in|signing|signed-as|site.*|chrome.*|says-who|old-page|out-of-sight|ended|readout|away|typed.*|browse)$/], ['connections', /^(connection.*|settingup|catalog|access|services|key-.*|memo|aws-sign)$/], ['vault', /^vault/], ['ssh', /^(ssh-.*|term|terminal)$/],

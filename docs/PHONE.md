@@ -11,7 +11,7 @@ conversations and cards, and sends what the person writes and answers. Drawn in 
 | `phone/node.js`, `shim-*.js`, `globals.js` | What `src/link.js` needs of Node, for a browser |
 | `relay/phone/` | What the relay serves at `/phone/`: `index.html`, `app.css`, and what `scripts/build-phone.js` puts there: `app.js`, **built** from `phone/app.js`, and `family.css`, a copy of `ui/pages/family.css`. Never edit those two |
 | `src/phone.js` | The Mac's side: all a phone may ask, and what it's sent |
-| `forPhones` in `src/main.js` | What that stands on: tasks, cards, replies, pictures |
+| `forPhones` in `src/phone-main.js` | What that stands on: tasks, cards, replies, pictures |
 | `phoneStart` in `src/devices.js` | The QR code and the code under it |
 | `ui/pages/md.js`, `steps.js` | Words and steps as HTML and in plain words, the same on both |
 
@@ -60,7 +60,7 @@ The row under a conversation at work says what goes on (`nowOf` in `ui/pages/ste
 (subagents), thinking or writing, or, when the turn is over, the commands the agent left in the background (`left` in
 `src/claude.js`; Claude Code tells which), with a ring for a dot. Tapped, `doing` gives everything that runs, the last three
 lines each printed, and the last three steps; with `one` (a key of that list) all of it, and the command. It's asked again
-every two seconds while it's open. Only commands left in the background have output while they run: `leftOut` in `src/main.js`
+every two seconds while it's open. Only commands left in the background have output while they run: `leftOut` in `src/run-main.js`
 reads Claude Code's own file of it, never through a link. A Mac with an older Pylon sends no `look`, and the row can't be tapped.
 
 ## Running a command an agent suggested
@@ -70,7 +70,7 @@ what was on it (`h`, `markOf` in `src/phone.js`: the command and how it stands).
 and the new card comes; so one tap runs it once. All of the command is shown. One with characters that don't show, or that a
 terminal takes for keys, gets no card.
 
-It runs in the conversation's own terminal (`runInTaskTerm` in `src/main.js`), goes on when the phone is gone, and its
+It runs in the conversation's own terminal (`runInTaskTerm` in `src/terminal-main.js`), goes on when the phone is gone, and its
 result goes to the agent as on the Mac. `runs`, beside the conversation, says how each card stands, with its last five
 lines, about once a second; `does: 'out'` gets all of it (the last 60,000 characters; kept for the last six commands).
 Stop is Ctrl+C; after five seconds it may be forced (`runStop`).
@@ -98,7 +98,7 @@ The sign-in's card opens its page, live: `phone/live.js` on the phone, `src/site
 The page is as wide as the phone, unless someone is at the Mac with that page on screen (`shown`). In, it says so and
 closes by itself (`in`, `siteOver`), and the agent goes on.
 - "Sign in" fills in what the vault has and presses the site's button, "Continue with Google" presses that one
-  (`mine.signIn`, `mine.google` in src/main.js): nothing moves on the Mac's screen. Still asked for the password after 8 s,
+  (`mine.signIn`, `mine.google` in src/signin-main.js): nothing moves on the Mac's screen. Still asked for the password after 8 s,
   the phone says so; "I'm signed in" is there when Pylon can't tell.
 - A password may be typed, in the phone's own box. It goes over the sealed link into the page's box, only while that sign-in
   waits and only into a box that hides it (`pw`, `asPw` in src/phone-page.js; both sides must say it's a password). Kept
@@ -117,7 +117,7 @@ A page that asks for a code isn't signed in yet, whatever its address (`asksCode
 ## Talking to Pylon
 
 `phone/voice.js` is the phone's side of a call (docs/VOICE.md): the sound goes straight between the phone and ChatGPT,
-the Mac makes the call and does what's asked (`phoneVoice`, `PHONE_ACTS` in src/main.js). On Home it's Pylon they talk to;
+the Mac makes the call and does what's asked (`phoneVoice`, `PHONE_ACTS` in src/voice-main.js). On Home it's Pylon they talk to;
 from a conversation, that agent. One call at a time, the newest; it ends when Pylon leaves the phone's screen or nobody
 speaks for two minutes. Started in the tap itself: an iPhone lets sound begin only then. The screen is kept on
 meanwhile (wake lock: iOS 18.4 or later from the home screen). Once the sound is through, the phone
@@ -133,7 +133,7 @@ who and what they want, the text what it's about: the first words of an answer, 
 like a command, and none of it is shown; one in plain words ("The new one is tulip") can still get by. Why it couldn't
 finish is said in Pylon's own words only. Several at
 the same moment go as one, which opens the list. One goes when nobody has touched a Mac for a minute and no
-phone is in use: a task that needs the user, or one they asked for that finished (`pingNow` in `src/main.js`).
+phone is in use: a task that needs the user, or one they asked for that finished (`pingNow` in `src/notify-main.js`).
 
 ## Connecting
 The QR code is `<relay>/phone/#<room>.<secret>.<until>.<name>`: a link as Macs use (docs/SHARING.md), for ten

@@ -190,7 +190,7 @@ function around(text, words) {
   return (a ? '…' : '') + text.slice(a, b).replace(/\s+/g, ' ').trim() + (b < text.length ? '…' : '');
 }
 // (files: its conversation's files, the oldest first: Claude Code begins another when Pylon has it shortened between two
-// jobs, main.js. A piece of the second is number.1, of the third number.2.)
+// jobs, run-main.js. A piece of the second is number.1, of the third number.2.)
 function find({ agent, files, words }) {
   const all = { hits: [], seen: new Set() };
   for (let i = files.length - 1; i >= 0 && all.hits.length < MOST; i--) if (files[i]) findIn({ agent, file: files[i], words, of: i ? '.' + i : '' }, all);

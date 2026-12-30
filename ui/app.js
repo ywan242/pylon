@@ -546,7 +546,7 @@ async function dvGetLink() {
   if (S.devices) S.devices.link = { until: r.until };
   dvDraw();
 }
-// A link opened on this Mac (main.js, offerConnect): x is { name, until, fault }, never the link itself.
+// A link opened on this Mac (share-main.js, offerConnect): x is { name, until, fault }, never the link itself.
 // One that comes while another is asked about waits for nothing: the question on show keeps its name and its link.
 function dvLinkOpened(x) {
   if (!$('dvModal').hidden && DV.step === 'open' && !DV.fault) return;
@@ -729,7 +729,7 @@ document.addEventListener('drop', (e) => {
 });
 const SUX = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 2l6 6M8 2l-6 6"/></svg>';
 const SUTICK = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.5l2.3 2.3 4.7-5.3"/></svg>';
-// Set up and ready: its row goes by itself after ten seconds, once someone is there to see it (main.js looks).
+// Set up and ready: its row goes by itself after ten seconds, once someone is there to see it (commands-main.js looks).
 let readyT = null, readyIds = '';
 function readyRows(ids) {
   const k = ids.join(' ');

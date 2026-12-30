@@ -64,5 +64,5 @@ let soon = null;
 const later = () => { clearTimeout(soon); soon = setTimeout(load, 150); };
 api.on('designs', later);
 load();
-// Comment: on a design's card; it goes to the agent that made it, else Assistant (ownPage in main.js).
+// Comment: on a design's card; it goes to the agent that made it, else Assistant (ownPage in comments-main.js).
 const CM = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'designs:' }) : null;

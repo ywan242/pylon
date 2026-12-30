@@ -19,7 +19,7 @@ const OUT = require('./app-out');
 const EARLY_MS = 5000; // said to a page not made here yet: kept this long
 const KEEP_VIEWS = 10; // pages not on screen that stay as they are, for coming back to
 const LOST_MS = 15000;
-const HOLD_MS = 800; // the conversation before stays this long at most, as on that Mac itself (main.js, holdOver): what's asked goes over the relay
+const HOLD_MS = 800; // the conversation before stays this long at most, as on that Mac itself (tabs-main.js, holdOver): what's asked goes over the relay
 const isTalk = (x) => !!x && x.kind === 'page' && /^browser:\/\/task\/\?(?!.*float=1)/.test(x.url);
 const HOP = new Set(['content-encoding', 'content-length', 'transfer-encoding', 'connection']);
 

@@ -120,7 +120,7 @@ async function authStatus() {
 // Tools for the agent's own plan: drawn as the task's plan, not as steps.
 const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch']);
 
-// One conversation at a time. Its items for the task (main.js, wireTask) say when messages handed over
+// One conversation at a time. Its items for the task (run-main.js, wireTask) say when messages handed over
 // mid-turn were read: 'got' (what it was told arrived), 'goes' (the agent itself begins to think again,
 // with all that had come by then). A step isn't that: it may be of a reply begun before.
 // Follow-ups resume the same Claude Code session.
@@ -145,7 +145,7 @@ class Runner extends Base {
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
       '--allowedTools', ...(this.pyl.allow || ['Bash(pyl:*)', 'Bash(pyl *)', 'Read']), ...(this.pyl.deny && this.pyl.deny.length ? ['--disallowedTools', ...this.pyl.deny] : []),
       // default, not dontAsk: that one refuses what Claude Code would ask about without looking at Pylon's hook
-      // (PermissionRequest, main.js), so zsh it can't take apart never ran. Anything else it would ask is refused in
+      // (PermissionRequest, run-main.js), so zsh it can't take apart never ran. Anything else it would ask is refused in
       // both, as nobody answers in -p.
       // ~/Pylon (every task's and connection's folder) is part of its workspace: Claude Code
       // otherwise refuses commands that go into a folder outside its working one (cd, ls there).

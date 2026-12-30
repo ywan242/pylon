@@ -6,7 +6,7 @@
 //   tells the browser, which may offer to save it to the vault. Nothing is kept unless you say so.
 const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 
-// Pasted, from a menu too: an update by itself waits for what's half written (main.js, quiet).
+// Pasted, from a menu too: an update by itself waits for what's half written (asks-main.js, quiet).
 addEventListener('paste', (e) => { if (e.isTrusted) ipcRenderer.send('pasted'); }, true);
 
 if (location.protocol === 'browser:') {
@@ -235,7 +235,7 @@ function askRings(list, point) {
 }
 
 if (location.protocol !== 'app:' && location.protocol !== 'browser:') {
-  // Passkeys on a tab's very first page, before its scripts run (main.js, passkey-help). Later ones have it already.
+  // Passkeys on a tab's very first page, before its scripts run (saveforms-main.js, passkey-help). Later ones have it already.
   if (/^https?:$/.test(location.protocol) && history.length <= 1 && window.PublicKeyCredential) {
     const help = ipcRenderer.sendSync('passkey-help');
     if (help) webFrame.executeJavaScript(help).catch(() => {});

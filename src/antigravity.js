@@ -21,7 +21,7 @@ const LEAN = require('./lean');
 const { loginEnv, cleanEnv, sh, explain } = require('./claude');
 
 const SETTINGS = process.env.AGY_SETTINGS || path.join(os.homedir(), '.gemini', 'antigravity-cli', 'settings.json');
-// The commands a task may run (main.js gives the list; these if it doesn't).
+// The commands a task may run (run-main.js gives the list; these if it doesn't).
 let PYL_RULES = ['command(pyl)', 'command(node)', 'command(python3)', 'command(jq)', 'command(ls)', 'command(head)', 'command(wc)'];
 
 let found = null;

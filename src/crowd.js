@@ -15,7 +15,7 @@ const standIn = (ai, program, env) => (ai === 'claude' && isHere(env.ANTHROPIC_B
 
 // Starts an agent's program, as spawn does. One too many isn't started: it throws, which its conversation says.
 // ai: 'claude' | 'codex' | 'antigravity'; program: the AI's own (cmd may be the sandbox it runs in). start: how it's started,
-// if not by spawn (under a holder: main.js, which keeps `real` for after a restart).
+// if not by spawn (under a holder: run-main.js, which keeps `real` for after a restart).
 function startAgent(ai, program, cmd, args, opts, start = spawn) {
   if (process.env.PYLON_TEST_COPY !== '1' || standIn(ai, program, opts.env)) return start(cmd, args, opts);
   if (on.size >= most()) {

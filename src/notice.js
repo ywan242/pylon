@@ -1,5 +1,5 @@
 'use strict';
-// What a notification on a phone says (main.js, pingOut): the title who and what they want, the text what it's
+// What a notification on a phone says (notify-main.js, pingOut): the title who and what they want, the text what it's
 // about: the first words of an answer, a question with its choices. A lock screen shows it, so what may hold a
 // code, a password, a key, a card number or a command is left out whole, not only that part.
 const STEPS = require('../ui/pages/steps.js');
@@ -135,7 +135,7 @@ const WANT = {
   key: ['needs a key'], hand: ['needs a hand'], pay: ['needs a payment'], you: ['needs you'],
 };
 const plainly = (x) => { const s = String(x || '').slice(0, 1000); const t = line(inline(s)); return t.includes(HIDDEN) || secret(s) || secret(t) ? '' : t; };
-// t: the task as a phone has it (main.js, phoneTask). → { want, text }
+// t: the task as a phone has it (phone-main.js, phoneTask). → { want, text }
 function wants(t) {
   const a = t.ask, s = t.signin, r = t.runAsk;
   if (a && a.type === 'question') {

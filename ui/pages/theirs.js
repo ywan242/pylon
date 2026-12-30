@@ -1,6 +1,6 @@
 'use strict';
 // Something of someone else's agent, beside its conversation (browser://theirs/?t=<conversation>&k=<which>): its
-// copy, to look at and comment on, or the line why it can't be seen. src/theirs.js says what's in one; src/main.js
+// copy, to look at and comment on, or the line why it can't be seen. src/theirs.js says what's in one; src/share-main.js
 // (theirsCommand) gets it. Nothing here can be typed in, and a design's artboards are shut in as in Designs.
 const view = $('view'), TASK = params.get('t') || '', KEY = params.get('k') || '';
 const S = { d: null, sig: '', err: '', tab: 0, want: 0, h: {}, go: params.get('b') || '' };

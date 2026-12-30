@@ -1,7 +1,7 @@
 'use strict';
 // The AI's trouble: what a coding agent's error words mean for every agent that runs on it, in one
 // of five kinds, so each conversation can say it the same way (a quiet line above the box) and
-// Pylon can carry on by itself once it's over. Pure: no Electron, no state (main.js keeps that).
+// Pylon can carry on by itself once it's over. Pure: no Electron, no state (ai-main.js keeps that).
 //
 //   signedout  its account isn't signed in (or the sign-in ran out)      → waits for Sign in
 //   missing    its command isn't on this Mac                               → waits for Install

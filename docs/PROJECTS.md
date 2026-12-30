@@ -15,7 +15,7 @@ no conversation and nothing answers in its name. The user talks to agents, as ev
 
 `projects.json` in Pylon's data folder lists them ({ id, ws, name, dir, created, archived }), its products too, and the
 changes' own data is there as well, out of the agents' reach (src/projects.js). An agent is on a project
-through its task's `project`; the agents under it are on it with it (projectOf in src/main.js).
+through its task's `project`; the agents under it are on it with it (projectOf in src/projects-main.js).
 
 ## The project Pylon
 
@@ -51,7 +51,7 @@ Code, and who is at work now. Drafts stay in the agent's own folder. Secrets are
 ## Tools
 
 The agents think of the tools before a big or new kind of job, choose and install them themselves (TASK_SYSTEM and
-projectSystem in src/main.js). The user is asked only about money, an account, or a result they may not freely use.
+projectSystem in src/instructions-main.js). The user is asked only about money, an account, or a result they may not freely use.
 Agents on the project are told the headings in Tools.md. `pyl tools` also shows other projects of the same workspace what
 worked there, and `pyl tools show <name>` that part: the one thing a project's agents see of another project.
 `pyl tools install` runs outside an agent's limits, so without a card it takes only Pylon's own list and Homebrew's
@@ -109,11 +109,11 @@ made at once, taking room only for what changes, with what's installed in it. No
 A project's agents are one team: the first made for it leads, and those made after with --project go under it.
 Who leads whom, and which project an agent is on: `Agents/agents.json` in the workspace's folder (src/team.js), edited by
 agents, or the left panel, by dragging. Pylon applies an edit at once, puts back what can't be, and tells who made it. One
-at work whose project changes moves once its turn is over (`moveTo` on its task, `movesDue` in src/main.js), after its work
+at work whose project changes moves once its turn is over (`moveTo` on its task, `movesDue` in src/projects-main.js), after its work
 went into Code.
 
 Agents make new ones without a card (only in another workspace is the user asked), and archive those they made under
-themselves (`madeBy` in src/main.js): the work goes as fast as the parts that go at once.
+themselves (`madeBy` on the task, src/agents-main.js): the work goes as fast as the parts that go at once.
 
 Who gets a job: the one whose subject it is, by what it's for; being free is no reason. That one is at work and it can't
 wait: a helper for just that part. Nobody's subject: a new agent with a clear subject that goes on. A follow-up: who made it.
@@ -143,7 +143,7 @@ It needs git 2.38 or newer, Pylon's own or the Mac's; without, all work in Code 
 
 An agent checks what it listed with `pyl products play "<product>" "<steps>"`: opened as the button does, in a
 hidden window with a store of its own and no bridge to Pylon, that never leaves the product's address
-(`productPlay` in src/main.js, `playPage` in src/apps-main.js).
+(`productPlay` in src/projects-main.js, `playPage` in src/apps-main.js).
 
 ## Sharing (src/shared.js, src/guests.js, src/visit.js, src/theirs.js)
 
@@ -153,7 +153,7 @@ under it come along. Kept on the project (`share`: the guests, each with their a
 taken away stops at once; the conversation stays.
 
 **One conversation.** A guest writes in the agent's own conversation, and sees all of it, as the user sees what they write. Who
-doesn't want to share what was said makes a new agent and shares that. In main.js:
+doesn't want to share what was said makes a new agent and shares that. In the pieces of main.js:
 
 - `who` on a message (a step, a queued one): the guest it's from; none is the user's. `forWho` on one between agents: whom the
   sender worked for, so a job handed on is still theirs.
@@ -171,7 +171,7 @@ page at `/g/`). Opened in the guest's Pylon it asks there, then the two talk ove
 they reach only the calls in src/guests.js, each for an agent that's shared with them now.
 
 **On the guest's Mac** the agents stand in the left panel under the project's name with whose they are, or "Offline". Their
-conversations are of kind `there` (`task.there`; main.js, `thereOn` and what follows it): kept here, so they can be read while the
+conversations are of kind `there` (`task.there`; state-main.js, `thereOn` and what follows it): kept here, so they can be read while the
 owner's Mac is off, and carried out there, so nothing of them runs here. Such a conversation is always at rest here
 (`status: 'done'`); how it stands is `stOf(t)`. A message written meanwhile waits (`out`) and goes when the owner's Mac is on
 again; until then it can be taken back. Whatever takes any conversation by its id has to say what it does with one of these: most

@@ -1,6 +1,6 @@
 'use strict';
 // Whose job an agent is on, when other agents wrote to it: what it asks in its last words is for that one, not a
-// card for the user (main.js, suggestNext). No agent is told that another one waits for the user.
+// card for the user (run-main.js, suggestNext). No agent is told that another one waits for the user.
 
 // Whoever started it, and the agents it sits under: they wrote to it more often than it wrote back, or
 // what they wrote came in this turn.

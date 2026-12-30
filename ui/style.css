@@ -41,7 +41,7 @@ button { background: none; border: 0; padding: 0; cursor: default; }
 #sideShow { display: none; margin-right: 6px; position: relative; }
 /* The panel hidden, something waits for you in it. */
 #sideShow.needs::after { content: ''; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--agent); box-shadow: 0 0 0 2px var(--side); }
-/* Hidden: the page and the tab row take its room at once (main.js, setSideHidden). */
+/* Hidden: the page and the tab row take its room at once (layout-main.js, setSideHidden). */
 body.sidehid { --sidew: 0px; }
 #side { width: 224px; }
 body.sidehid #side { visibility: hidden; }

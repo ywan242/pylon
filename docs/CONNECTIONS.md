@@ -1,6 +1,6 @@
 # Setting up a connection
 
-Adding one starts a connection task that sets it up (`setUp`, src/main.js). A task that needs a connection
+Adding one starts a connection task that sets it up (`setUp`, src/connections-main.js). A task that needs a connection
 doesn't set it up itself: `pyl connect <address or connection> --for "…"` starts one, and the
 result comes back to it as a message, so it goes on. `pyl add` only saves one. The two have instructions of
 their own: `SETUP_SYSTEM` for a connection task (signing in, keys, APIs, pages that get in the way), and
@@ -9,10 +9,10 @@ service: what holds for one goes in its memo, how a command works in `pyl help`.
 far it is (`c.setup`, src/settingup.js), and its page, the Connections list and the left panel show that.
 
 - A website's sign-in page is there a few seconds after "+", before the agent has started (`signInAtOnce`,
-  src/main.js; `signInFirst`, src/pylon.js), also from a front page, by its "Log in" link. The conversation comes up
+  src/connections-main.js; `signInFirst`, src/pylon.js), also from a front page, by its "Log in" link. The conversation comes up
   with the page beside it if the user is still on the new connection's page; the agent's first command joins the wait.
 - An API added without its key: its key is made on the service's website, so that one's sign-in page comes at once
-  too (`keySiteAtOnce`, src/main.js; src/key-site.js): the website connection there is, or a new one, when the front page
+  too (`keySiteAtOnce`, src/connections-main.js; src/key-site.js): the website connection there is, or a new one, when the front page
   at the API's own domain has a "Log in" link. The agent does it instead when a key in the vault may fit, the site has
   several accounts, or the address doesn't say whose it is (then it asks the user for the website's address).
 - A connection task signs in and makes a key with full access, nothing more: what's done there (creating,
@@ -34,9 +34,9 @@ far it is (`c.setup`, src/settingup.js), and its page, the Connections list and 
 ## Signing in and signing up: on the page in Pylon
 
 The user signs in, or makes the account, on the site's own page beside the conversation (`waitForSignIn`,
-src/pylon.js; the card: `signInCard`, src/main.js). The panel opens at it, and the agent's command goes on by itself
+src/pylon.js; the card: `signInCard`, src/signin-main.js). The panel opens at it, and the agent's command goes on by itself
 once they're in. A connection task never fills in a sign-up. The card says what to do on that page, and a click on it opens the page;
-with a password in the vault, its Sign in fills it in and sends it (`fillAndSend`, src/main.js).
+with a password in the vault, its Sign in fills it in and sends it (`fillAndSend`, src/sites-main.js).
 Sign-ins are shared by all pages, so after signing in to Google once, a site's "Continue with Google" is a click.
 
 - Google takes Pylon because it's told what Pylon is: requests to its sign-in say Electron, those to other sites
@@ -103,7 +103,7 @@ closes its own pages; the store is emptied with the last one in it (`removeConn`
 
 ### A server
 
-Pylon signs in to a server the moment it's added (`serverFirst`, `serverIn`, src/pylon.js; `sshConnect`, src/main.js): with its key
+Pylon signs in to a server the moment it's added (`serverFirst`, `serverIn`, src/pylon.js; `sshConnect`, src/terminal-main.js): with its key
 or its password from the vault nobody does anything. When ssh asks for something (a passphrase, a password, a code) its terminal comes
 beside the conversation, with the keyboard in it, and the card. When ssh gives up before asking (no key it accepts, not there, a host key
 that changed: `whyNot`, src/ssh-keys.js) there's nothing to type, so there's no card: the agent's command ends with exit 5 and why.
@@ -111,7 +111,7 @@ A key or a password given on the connection's page then, that works: setting it 
 Given while its terminal still asks, the sign-in begins again with it.
 
 The conversation that comes forward by itself after "+" (a website's too) waits while they're filling something in on the connection's
-page (`comeForward`, src/main.js; `atIt`, ui/pages/connection.js): the rest of what they type would land in the message box.
+page (`comeForward`, src/connections-main.js; `atIt`, ui/pages/connection.js): the rest of what they type would land in the message box.
 
 ### Chrome, the other way
 
@@ -142,7 +142,7 @@ wait stay, and it's told to run the command again (`letGo`, src/pylon.js); in wi
   over it; "Your session has expired"), or by a call that's refused, the page's own, a `fetch` or a script's. A refusal
   alone says little (a 403 is also a right that's missing, a 401 a call with a token or a ticket of its own). The home page
   sent to a sign-in says it's over. Else, when calls that worked before are refused too (or none is known), the site's pages are loaded out of
-  sight (`asksSignIn`, src/main.js), and only one that asks for a sign-in gets a card. Until then the tab stays as it is, with
+  sight (`asksSignIn`, src/sites-main.js), and only one that asks for a sign-in gets a card. Until then the tab stays as it is, with
   what's typed there. Nothing is downloaded from a page out of sight, and an address with a question mark isn't opened again
   (`/add?item=1`); the home page always is looked at. After a look that said "in", a minute's rest for the page's own calls,
   but for one that worked before; a call of the agent's or a script's is always looked into.

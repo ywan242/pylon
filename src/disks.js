@@ -1,5 +1,5 @@
 'use strict';
-// The external disks plugged in now, for Claude Code's sandbox, which writes only where it's told (main.js, newRunner).
+// The external disks plugged in now, for Claude Code's sandbox, which writes only where it's told (run-main.js, newRunner).
 // The user, 24 Dec 2026: every agent may write on all external disks, as in the home folder. Not those: a volume of
 // this Mac's own disk (Recovery), a server's folder, one that can't be written, a Time Machine backup.
 const fs = require('fs');

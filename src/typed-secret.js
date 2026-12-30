@@ -1,6 +1,6 @@
 'use strict';
 // A password, a key or a code the user typed as an answer: what tells one. The history of Needs you doesn't keep it
-// (needs-past.js), and an answered card doesn't show it, on this Mac (main.js) or on the phone (phone/app.js).
+// (needs-past.js), and an answered card doesn't show it, on this Mac (asks-main.js) or on the phone (phone/app.js).
 /* Secrets. What's written on a question that asks for one isn't kept, however long it is. "Code", "token" and "key" are said
    of other things too (which code to change): there only what may be one, a word by itself or one with digits. */
 const ASKS = /pass-?(?:word|code|phrase|wort)|passwort|mot de passe|\b(?:pwd?|pass|pin|otp|totp|2fa|mfa|cvc|cvv|iban|ssn)\b|\bpin-?code|one[- ]?time|verification|security (?:code|answer)|(?:recovery|backup|seed|secret) (?:phrase|code|word|key)|card number|credit card|kennwort|contrase|c[oó]digo|senha|wachtwoord|has[łl]o|парол|密码|密碼|口令|验证码|驗證碼|パスワード|暗証|認証コード|비밀번호|인증/i;

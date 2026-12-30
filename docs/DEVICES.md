@@ -10,7 +10,7 @@ shared (conversations, agents, approvals, connections, files).
   Or with a link (`<relay>/c/<id>#<secret>.<until>.<name>`): it works for a day, once, and connects who
   opens it without a yes on the home. What's after the # never reaches the relay. The link is kept in
   devices.json, so it waits over new starts; only Connect in the other Pylon uses it up.
-- `src/screens.js`: the screens. main.js is written for one: `tabs`, `pane`, `ui`, `designs` and the
+- `src/screens.js`: the screens. main.js and its pieces are written for one: `tabs`, `pane`, `ui`, `designs` and the
   rest mean those of the screen that asked, over every await (AsyncLocalStorage). What no screen asked
   for (an agent's command, a timer) runs in none, and means the home's own.
 - `src/home.js`: the home's side. A device's screen is kept in a window here that's never shown, its
@@ -71,7 +71,7 @@ The page stays on the home, and runs there. While a device has it on screen, and
 `pyl remote` (an agent of a workspace that changes Pylon) looks into a Pylon this Mac can open: first what's
 there (`pyl remote "<Mac>" list`: agents and tasks), then one of them (`show`, `--steps`, `step`), what failed,
 its log. `src/remote.js` answers on that Mac, reading only, over the sealed link (`remote`), whether or not its
-window is open here. New things to look at go in there: no new handler. (`panel`: the left panel as it's drawn, main.js; the window's own errors are in the log.  An empty side panel: its page never arrived (`loads`, main.js, loads it again and logs it).) Unlike the report below, it gives what
+window is open here. New things to look at go in there: no new handler. (`panel`: the left panel as it's drawn, test-main.js; the window's own errors are in the log.  An empty side panel: its page never arrived (`loads`, window-main.js, loads it again and logs it).) Unlike the report below, it gives what
 people and agents wrote there, as that Pylon's window does; keys, passwords and addresses beyond the host are taken
 out (`clean`, `redact`). Each look is in that Pylon's log, and it says so on its screen, once an hour. 0.1.20 or later.
 

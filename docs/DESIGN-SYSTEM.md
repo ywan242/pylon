@@ -309,7 +309,7 @@ Drawn in "Cards in a conversation, one family"; its parts are in `ui/pages/famil
   last the likeliest one. A click anywhere on the card opens the page beside the conversation; with the page there, the row
   names the site only, and Done comes. Nothing is ever put over a page, and no page of Pylon's has tips.
 - *Several at once* (`ui/pages/deck.js`, the Mac and the phone; drawn in "Several open cards"): one place over the message
-  box holds this agent's cards, the oldest first, then those of the agents it speaks of (`cardsOver` in `src/main.js`).
+  box holds this agent's cards, the oldest first, then those of the agents it speaks of (`cardsOver` in `src/asks-main.js`).
   One is open. The edge of the next (`.nx`, `--ask-next`) stands above it, as wide, and says how many more there are.
   A tap on it opens that one, and the open one goes to the end; a new one goes to the end too, so the open one
   never changes by itself. What's typed or ticked stays with its card; answered elsewhere
@@ -663,7 +663,7 @@ Each step is checked in a test copy (`PYLON_DATA_DIR`), light and dark, at the t
 
 One place has all of it: **Needs you** (`browser://home/?view=needs`), a row over Apps in the left panel, always there, with a
 dot and a number while something waits. Under what waits now, the page has what came of all before (`src/needs-past.js`), by day, a
-row of 36px each; a click opens its conversation at that place (`pastOpen` in `src/main.js`, `goPlace` in `task.js`). `needsList` in `src/main.js` is the list (every agent, every workspace, every kind of
+row of 36px each; a click opens its conversation at that place (`pastOpen` in `src/asks-main.js`, `goPlace` in `task.js`). `needsList` in `src/asks-main.js` is the list (every agent, every workspace, every kind of
 card), `src/needs.js` makes the cards, `ui/pages/needs.js` draws and answers them. When an agent's words name
 another one that waits (`cardsNamed`, kept in the step as `needs`), its card is over the message box there too, with the
 agent's own (Action card, *Several at once*); answered, a line under those words says so. Never send the user to look for a card: name the agent, and it's there. Pylon tells

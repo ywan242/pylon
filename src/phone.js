@@ -47,7 +47,7 @@ function lineOf(t) {
   }
   return cut(t.prompt ? STEPS.gist(t.prompt).first : t.about, 140);
 }
-// A conversation as a list of things to draw (t: main.js, phoneTask). → { items, more: there's earlier }
+// A conversation as a list of things to draw (t: phone-main.js, phoneTask). → { items, more: there's earlier }
 function itemsOf(t, want, mac) {
   const n = t.steps.length, w = maker(t, mac, false);
   // Only as far back as is shown: whole hundreds of steps, so what's on screen doesn't change its groups as it grows.
@@ -113,7 +113,7 @@ function maker(t, mac, each) {
       if (s.kind === 'you') you(k, s);
       else if (s.kind === 'text') {
         if (s.text.trim()) out.push({ k, t: 'say', text: s.text, at: s.at || 0 });
-        // The cards of the agents it speaks of (main.js, needsIn): each to answer here, or how it ended.
+        // The cards of the agents it speaks of (asks-main.js, needsIn): each to answer here, or how it ended.
         near(i);
       }
       else if (s.kind === 'sent') out.push({ k, t: 'msg', to: true, who: (s.to || {}).name || '', text: s.text, files: files(s.files), things: things(t, s.things), at: s.at });
@@ -221,13 +221,13 @@ function cardOf(t, mac) {
   if (r) return { q: r.id, k: 'mac', run: true, title: `Answer on ${mac}`, detail: r.lines, mono: true };
   return t.status === 'needs' ? { q: '', k: 'mac', title: 'Waiting for you on the page', detail: `Open this conversation on ${mac}.` } : null;
 }
-// The same for a card in another agent's words, from what main.js makes of it (needs.js).
+// The same for a card in another agent's words, from what asks-main.js makes of it (needs.js).
 function nearCard(c, mac) {
   if (c.k === 'question') return cardOf({ ask: { id: c.q, type: 'question', ask: c.title, options: c.options, multi: c.multi, things: c.things, files: c.files } }, mac);
   if (c.k === 'approve') { const l = (v) => (c.opts.find((x) => x.v === v) || {}).label; return cardOf({ ask: { id: c.q, ask: c.title, detail: c.detail, mono: c.mono, risky: c.risky, yes: l('allow'), no: l('deny'), things: c.things, files: c.files, left: c.left } }, mac); }
   return { q: c.q, k: 'mac', title: c.title, detail: '' };
 }
-// All that wait over its message box (main.js, cardsOver), each with whose it is. Its own key, sign-in or step on a page says
+// All that wait over its message box (asks-main.js, cardsOver), each with whose it is. Its own key, sign-in or step on a page says
 // what to do about it; another agent's is settled in that one's conversation.
 function cardsOf(t, mac) {
   return (t.cards || []).map((c) => {
@@ -245,7 +245,7 @@ function talkOf(t, want, mac, had = -1, more = 0) {
     queue: (t.queue || []).filter((m) => !m.ran).map((m) => ({ id: m.id, k: 'q' + m.id, who: m.from ? m.from.name : '', ...(m.who ? { by: m.who.name } : {}), ...(((m.who || {}).id || '') !== ((t.turnOf || {}).id || '') ? { after: t.turnOf ? `${t.turnOf.name}’s` : 'yours' } : {}), text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.safe || m.text, re: m.re || '', files: files(m.files) })), runs: runsOf(t, l.items) }, l);
 }
 const WAITS = { guide: 'your turn', approval: 'approval', question: 'question', 'sign-in': 'sign-in', manual: 'sign-in', key: 'key', pay: 'payment', command: 'command' };
-// rows: main.js's list, each with its task. → what needs the user first, then every agent by workspace, as a tree.
+// rows: phone-main.js's list, each with its task. → what needs the user first, then every agent by workspace, as a tree.
 function homeOf(rows, spaces, mac, projects) {
   const word = (r) => WAITS[r.waiting] || 'needs you';
   const needs = rows.filter((r) => r.status === 'needs').map((r) => { const c = cardOf(r.task, mac); return { id: r.id, q: (c && c.q) || '', name: r.name, title: cut((c && c.title) || r.name, 160), kind: word(r), at: (r.task.ask && r.task.ask.at) || r.updated }; }).sort((a, b) => b.at - a.at);

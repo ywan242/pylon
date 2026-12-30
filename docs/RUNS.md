@@ -18,7 +18,7 @@ files in `<Pylon's data>/runs/<run>/`; the top of `holder.js` lists them. There 
 A holder ends its program by itself when its folder is gone, when no Pylon has been there for 24 hours, or when a Pylon
 answers that doesn't take it up within 5 seconds (one from before holders, after an undo).
 
-## Coming back (`takeUp` in `src/main.js`)
+## Coming back (`takeUp` in `src/run-main.js`)
 
 The whole `out.log` is read again through the same runner (`src/runner.js`, `again` and `lines`). Up to `task.runAt`, how
 far Pylon had got when it last saved, a line only rebuilds what the runner knew (`past`). After that it counts as new.

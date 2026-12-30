@@ -16,7 +16,7 @@ const other = { at: 165000 };
 // their skills they were 14,500 characters of every call. They come with the user's asking for a workflow or a skill, and
 // when the agent asks for them itself (pyl tools workflow), as no list of words has every way to say it. Taken wide: one
 // yes too many costs some tokens until the conversation is shortened, one no too many loses what was asked.
-// Glob and Grep aren't here: Claude Code offers them only when they're named as allowed (main.js), else its shell has both.
+// Glob and Grep aren't here: Claude Code offers them only when they're named as allowed (run-main.js), else its shell has both.
 const RARE = ['Workflow', 'ScheduleWakeup', 'ReportFindings', 'Task', 'Agent', 'SendMessage', 'CronCreate', 'CronDelete', 'CronList', 'RemoteTrigger',
   'PushNotification', 'EnterWorktree', 'ExitWorktree', 'Monitor', 'NotebookEdit', 'SavePlugin', 'McpTaskCheck', 'WebFetch', 'Skill'];
 const WORDS = /ultracode|work-?\s?flow|orchestrat|orquest|\bskills?\b|技能|スキル|스킬|habilidad|fähigkeit|deep-?\s?research|dataviz|compétence|competenza|multi-?\s?agent|sub-?agent|fan(ning)?[ -]?(it |them |this )?out|agents? (in parallel|at once)|arbeitsabl|flujos? de trabajo|flux de travail|fluxos? de trabalho|fluss[io] di lavoro|工作流|ワークフロー|워크플로/i;

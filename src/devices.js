@@ -153,7 +153,7 @@ class Devices extends EventEmitter {
     w.start();
   }
   linkCancel() { if (this.waiting && this.data.link) this.waiting.end('cancelled'); return true; }
-  // Who connected with the link, until the user here has seen it: as a card (main.js), and as a
+  // Who connected with the link, until the user here has seen it: as a card (devices-main.js), and as a
   // notification behind other windows.
   notice() { const d = this.device(this.data.notice); return d ? { id: d.id, name: d.name } : null; }
   noticeDone(off) { const n = this.notice(); this.data.notice = ''; this.save(); if (n && off) this.disconnect(n.id); this.emit('notice'); return true; }

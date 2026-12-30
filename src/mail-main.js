@@ -1,0 +1,192 @@
+'use strict';
+const CHROME = require('./chrome');
+const path = require('path');
+const { app, session } = require('electron');
+const UNSEEN = require('./unseen');
+const fs = require('fs');
+const { PARTITION } = require('./tabs');
+const SCR = require('./screens');
+const PP = require('./phone-page');
+// Handed in (main.js, give):
+//   asks-main: signWaits answer lateSaid prompt approvalWait calledOff cancelAsk askUser
+//   connections-main: removeConn
+//   ground: TEST_COPY trace sendPages pushState allTabs
+//   layout-main: showTab paneNow
+//   main: settings conns workspaces devices
+//   phone-main: drawnHere
+//   sites-main: learnIcon letGo
+//   tabs-main: openTask along
+//   window-main: usedThere
+let TEST_COPY, trace, settings, conns, removeConn, workspaces, learnIcon, sendPages, pushState, showTab, openTask, along, allTabs,
+  paneNow, letGo, usedThere, signWaits, answer, lateSaid, prompt, approvalWait, calledOff, drawnHere, devices, cancelAsk,
+  askUser;
+function take(o) {
+  ({ TEST_COPY = TEST_COPY, trace = trace, settings = settings, conns = conns, removeConn = removeConn, workspaces = workspaces,
+    learnIcon = learnIcon, sendPages = sendPages, pushState = pushState, showTab = showTab, openTask = openTask, along = along,
+    allTabs = allTabs, paneNow = paneNow, letGo = letGo, usedThere = usedThere, signWaits = signWaits, answer = answer,
+    lateSaid = lateSaid, prompt = prompt, approvalWait = approvalWait, calledOff = calledOff, drawnHere = drawnHere,
+    devices = devices, cancelAsk = cancelAsk, askUser = askUser } = o);
+}
+
+// Google's own sign-in pages: never where Chrome begins, nor what's loaded again after (the site's own page is).
+const REFUSES = /^https:\/\/accounts\.google\.com\//;
+/* The user's email (src/email.js): signed in to in Settings, on the first page, or from the card an
+   agent's sign-up raises when there's none yet. */
+let EMAIL = null, emailNamed = '';
+const mailNow = () => EMAIL;
+const emailNamedNow = () => emailNamed;
+const setEmailNamed = (v) => { emailNamed = v; };
+const emailNames = () => (EMAIL ? JSON.stringify(EMAIL.view().others) : ''); // emailNamed: as Settings last heard them
+function makeMail() {
+  CHROME.keepIn(path.join(app.getPath('userData'), 'Sign-in windows'));
+  if (UNSEEN.on) CHROME.quiet();
+  const { makeEmail } = require('./email');
+  // A test copy's own Google: pages on this Mac, and a browser that's only a file.
+  let fake = null;
+  if (TEST_COPY && process.env.PYLON_DATA_DIR) try { fake = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'test-google.json'), 'utf8')); } catch (e) { /* the real one */ }
+  EMAIL = makeEmail({
+    trace: (...a) => trace('email', ...a),
+    settings, conns, session: () => session.fromPartition(PARTITION), aside: () => session.fromPartition('persist:email-before'), remove: (id) => removeConn(id), wsIds: () => workspaces.list().map((w) => w.id), icon: (c) => { learnIcon(c, '').catch(() => {}); },
+    changed: () => { emailNamed = emailNames(); sendPages('email', null); pushState(); for (const c of mailCards.values()) c.show(); },
+    window: () => {
+      const { BrowserWindow } = require('electron');
+      const w = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+      w.webContents.setAudioMuted(true);
+      w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      return w;
+    },
+    // A tab in front; or beside the conversation whose card it's for. Theirs alone, as any sign-in's (setSigning).
+    page: (url, task) => {
+      const from = tabs.active, T0 = task && conns.task(task) ? task : '', t = tabs.open(url, { activate: !T0 }), gone = () => t.wc.isDestroyed();
+      t.setSigning(true);
+      if (T0) { t.signFor = T0; showTab(t, T0); }
+      const show = () => { if (gone()) return; if (T0) { openTask(T0); showTab(t, T0); } else tabs.select(t.id); };
+      return { tab: t, url: () => (gone() ? null : t.wc.getURL()), loading: () => gone() || t.wc.isLoadingMainFrame(), show,
+        close: () => { if (gone()) return; const on = tabs.active === t; along(t, () => { tabs.close(t.id); if (on && from && !from.wc.isDestroyed()) tabs.select(from.id); }); } };
+    },
+    ...(fake ? { google: fake, chrome: { siteOf: CHROME.siteOf, pick: async () => (fake.none ? null : { name: 'Chrome' }), mark: async () => { try { return fs.readFileSync(fake.jar, 'utf8'); } catch (e) { return ''; } }, copy: async (b, site, ses) => { await ses.cookies.set({ url: 'https://accounts.google.com', domain: '.google.com', name: 'SID', value: 'pretend', secure: true }); return { copied: 1 }; }, open: async () => {} } } : {}),
+  });
+  // The mail closed to agents (the switch is off): what their tabs ask of it goes nowhere, whichever
+  // way they came (an address, a link, a script). The user going there in such a tab takes it over;
+  // their own tabs, and Pylon's windows for confirming, go on as ever.
+  session.fromPartition(PARTITION).webRequest.onBeforeRequest({ urls: [...new Set(['https://mail.google.com/*', 'https://inbox.google.com/*', 'https://gmail.com/*', 'https://www.gmail.com/*', new URL(EMAIL.mailUrl).origin + '/*'])] }, (d, cb) => {
+    const t = d.webContentsId && allTabs().find((x) => !x.wc.isDestroyed() && x.wc.id === d.webContentsId);
+    const by = t && !t.letGo && (t.agentTab ? t : t.opener && t.opener.agentTab ? t.opener : null);
+    if (!by) return cb({});
+    const at = Date.now(), conn = conns.get(by.conn);
+    EMAIL.look().catch(() => {}).then(() => {
+      // (Google's hop on the way into the mail shows none; where it goes on to is asked about again.)
+      if (!EMAIL.shut(conn, d.url) || (conn && EMAIL.isMail(conn.url) && /^\/accounts\//.test(new URL(d.url).pathname))) return cb({});
+      if (d.resourceType === 'mainFrame' && !t.wc.isDestroyed() && (t.far || t.mgr.active === t || paneNow() === t) && at - Math.max(t.touched || 0, by.touched || 0, t.born || 0) > 10000) { letGo(t); return cb({}); }
+      cb({ cancel: true });
+    });
+  });
+}
+// where: from another Mac, the browser to finish in is on this one, and the page says so.
+const emailView = () => Object.assign(EMAIL.view(), { where: usedThere() ? ` on ${require('./link').deviceName()}` : '' });
+// What the sign-in's buttons do, in Settings and on the card.
+function emailDo(what, arg, task) {
+  if (what === 'start') EMAIL.start(false, { task }); else if (what === 'chrome') EMAIL.start(false, { chrome: true }); else if (what === 'other') EMAIL.start(true, { task }); else if (what === 'choose') EMAIL.choose(String(arg || ''));
+  else if (what === 'again') EMAIL.again(); else if (what === 'cancel') EMAIL.cancel(); else if (what === 'signout') return EMAIL.signOut();
+  return true;
+}
+// "Parcelane needs an account": the one card before a sign-up, while there's no email. The sign-in goes
+// on in it. → 'in', 'self' (they sign up themselves), 'no' (Stop), 'later' (no answer in time).
+const mailCards = new Map(); // task id → its card
+function emailCard(name, taskId, again, signal) {
+  const had = mailCards.get(taskId);
+  if (had) return had.wait;
+  const key = { name }, before = EMAIL.me() && EMAIL.me().at;
+  let id = '', done, left = false; // left: its command has gone (a time limit), so what the user did is told to the agent
+  const wait = new Promise((r) => { done = r; });
+  const end = (r) => { if (mailCards.get(taskId) !== me) return; clearTimeout(timer); mailCards.delete(taskId); signWaits.drop(taskId, key); const old = id; id = ''; answer(old, r === 'in' ? 'done' : r === 'self' ? 'self' : 'stop'); done(r);
+    if (left && (r === 'in' || r === 'self')) lateSaid(taskId, r === 'in' ? 'Signed in to my email' : `I’ll sign up to ${name} myself`, `[${r === 'in' ? 'The user signed in to their email' : `The user signs up to ${name} themselves`}, from the card you left open.]\n\n[From Pylon: ${r === 'in' ? 'run your pyl email command again, and carry on' : 'say what you need the account for and where to sign up, and go on with what doesn’t need it'}.]`); };
+  const show = () => {
+    const v = emailView(), s = v.state, b = v.browser;
+    if (v.me && v.me.at !== before) return end('in');
+    const btn = (i, label, primary) => ({ id: i, label, primary: !!primary });
+    const [title, detail, buttons] = !s ? [again ? 'Sign in to your email again' : `${name} needs an account`, again ? 'Google signed Pylon out.' : `Sign in to your email once. Agents sign up for services with it, accept their terms, and can read and write your mail. They can open Drive, Photos and other Google sites too.`, [btn('start', 'Sign in with Google', true), btn('self', 'I’ll sign up myself')]]
+      : s.at === 'looking' ? ['Looking for your Google sign-in…', '', [btn('cancel', 'Stop')]]
+      : s.at === 'waiting' && v.here ? ['Sign in to Google on the page', 'The agent goes on once you’re in.', [btn('cancel', 'Stop')]]
+      : s.at === 'refused' ? ['Google didn’t let you sign in here', s.browser ? `Sign in with ${s.browser} instead. Pylon brings the sign-in over.` : 'Install Chrome to sign in with, then try again.', [s.browser ? btn('chrome', `Sign in with ${s.browser}`, true) : btn('start', 'Try again', true), btn('self', 'I’ll sign up myself')]]
+      : s.at === 'waiting' ? [`Finish signing in to Google in ${b}${v.where}`, v.fresh ? `In the new ${b} window. It closes once you’re in.` : `If macOS asks about ${b}’s sign-ins, choose Always Allow.`, [btn('again', 'Open again', true), btn('cancel', 'Stop')]]
+      : s.at === 'pick' ? ['Which email should agents use?', '', s.accounts.map((a, i) => btn('use:' + a.address, a.address, !i)).concat(btn('other', 'Another account'))]
+      : ['Couldn’t sign in to Google', s.message, [btn('start', 'Try again', true), btn('self', 'I’ll sign up myself')]];
+    const old = id, card = { task: taskId, type: 'signin', tone: 'needs', from: '', state: '', title, detail, buttons, plain: true, mac: 'Sign in to your email on {mac}, in Settings. The agent carries on once you’re in.' };
+    const mineTab = SCR.here.tabs.all().find((x) => x.signFor === taskId && !x.wc.isDestroyed());
+    key.tab = s && s.at === 'waiting' && v.here ? mineTab || null : null;
+    if (key.tab) key.at = key.at || Date.now();
+    id = prompt(card, (c) => {
+      if (c === 'refresh' || !id) return;
+      if (c === 'self') return end('self');
+      if (c === 'stop' || c === null || c === undefined) return end('no');
+      if (['start', 'cancel', 'other', 'chrome'].includes(c)) return emailDo(c, '', taskId); // (shown afresh as it changes)
+      if (String(c).startsWith('use:')) return emailDo('choose', c.slice(4));
+      emailDo(c); show();
+    });
+    signWaits.set(taskId, { id, card, key });
+    if (old) answer(old, 'refresh');
+    sendPages('tasks', null);
+  };
+  const timer = setTimeout(() => end('later'), approvalWait());
+  const me = { show, wait };
+  mailCards.set(taskId, me);
+  if (signal) signal.addEventListener('abort', () => { left = true; if (calledOff(taskId)) end('no'); });
+  show();
+  return wait;
+}
+// A code from the service's message, into its page's own box: the way a phone's goes in, unseen.
+const mailCode = (tab, name, text) => PP.pages({ tab: () => ({ tab }), awake: (t) => drawnHere(t), guide: () => null, signin: () => ({ id: 'e', tab, name, went: () => {} }), said: (t) => { t.touched = Date.now(); }, mac: () => 'this Mac' }).code('e', { q: 'e', text });
+const signedUp = (taskId, name) => { const t = taskId && conns.task(taskId); if (t) conns.updateTask(taskId, { steps: t.steps.concat([{ kind: 'signup', name, as: EMAIL.me() ? EMAIL.me().address : '', at: Date.now() }]) }); };
+// "Connect your laptop": the code to type there on a card in the conversation, so it can be done from a
+// phone too, then the question whether to let that Mac in. The agent is told neither the code nor what it
+// opens; without the user's yes a code opens nothing. → { in: its name }, { no }, { end: why }
+function deviceCard(taskId, signal) {
+  if (devices.cardWaits()) return Promise.resolve({ end: 'the user has a code on a card already, in another conversation' });
+  const key = { name: 'the other Mac' };
+  let id = '', code = '';
+  const close = (c) => { signWaits.drop(taskId, key); const old = id; id = ''; if (old) answer(old, c); };
+  return new Promise((resolve) => {
+    let over = false, left = false, asked = ''; // left: its command has gone (a time limit): a yes after that is told to the agent
+    const end = (r) => {
+      if (over) return;
+      over = true;
+      close(r.in || r.asked ? 'done' : 'stop');
+      if (asked && !r.asked && !r.in) cancelAsk(taskId, asked);
+      if (!r.in && !r.asked) devices.cardEnd(card);
+      resolve(r);
+      if (left && r.in) lateSaid(taskId, `Connected ${r.in}`, `[The user let ${r.in} use this Pylon, from the card you left open. Nothing more to do for it.]`);
+    };
+    // The yes is for the Mac that typed this card's code, and no other.
+    const card = {
+      ended: () => setTimeout(() => end({ end: 'another code was made in Settings' }), 0), // (a fault of its own is told first)
+      ask: async (d) => {
+        close('done');
+        asked = `Let ${d.name} use this Pylon?`;
+        const r = await askUser({ task: taskId, who: 'Pylon', own: true, question: asked, options: [{ label: 'Let it in', desc: d.kind === 'phone' ? 'It can talk to every agent here, and answer what they ask' : 'It can do everything you can do here: agents, files, sign-ins and approvals' }, { label: 'No', desc: 'Nothing is connected' }] });
+        const yes = !over && !!r && !r.auto && !!r.picked && r.picked[0] === 'Let it in';
+        if (!yes) setTimeout(() => end({ no: true, asked: true }), 0); // (the laptop hears the no from the offer itself)
+        return yes;
+      },
+    };
+    const show = () => {
+      const c = `${code.slice(0, 4)}-${code.slice(4)}`, how = `Type ${c} on the laptop. In Pylon there: +, “Connect a device”, “Use another Mac’s Pylon here”. It works once, for 10 minutes.`;
+      const old = id, shown = { task: taskId, type: 'signin', tone: 'needs', from: '', state: '', title: 'Connect your laptop', detail: how, code: true, mac: how, plain: true, buttons: [{ id: 'stop', label: 'Not now' }], said: { done: 'The laptop typed the code', stop: 'Not connected' } };
+      id = prompt(shown, (x) => { if (x !== 'refresh' && id) { id = ''; end({ no: true }); } });
+      signWaits.set(taskId, { id, card: shown, key });
+      if (old) answer(old, 'refresh');
+      sendPages('tasks', null);
+    };
+    if (signal) signal.addEventListener('abort', () => { left = true; if (calledOff(taskId)) end({ no: true }); });
+    devices.offerStart((x) => {
+      if (over) return;
+      if (x.code) { code = x.code; show(); }
+      else if (x.done) end({ in: x.done });
+      else if (x.end && x.end !== 'done') end(x.end === 'no' ? { no: true, asked: true } : { end: x.end });
+    }, card).catch((e) => end({ end: e.message }));
+  });
+}
+
+module.exports = { take,
+  REFUSES, mailNow, emailNamedNow, setEmailNamed, emailNames, makeMail, emailView, emailDo, emailCard, mailCode, signedUp,
+  deviceCard };

@@ -1,7 +1,7 @@
 'use strict';
 // Assistant: the agent Pylon comes with (a task with assistant: true). It's an agent as any other,
 // in a workspace, but it works in all of them: itself, or through the agent whose topic it is. How
-// far a turn of it reaches depends on who asked (main.js keeps it on the task, as reach):
+// far a turn of it reaches depends on who asked (messages-main.js keeps it on the task, as reach):
 //   'all'  the user did, or what came is the result of a job it gave for the user;
 //   <id>   an agent did: only that agent's workspace, so no agent gets through it what it couldn't
 //          see itself.

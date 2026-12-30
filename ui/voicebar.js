@@ -1,5 +1,5 @@
 'use strict';
-// The voice bar (src/main.js places it over the page): how loud, the last thing said (by the user
+// The voice bar (src/window-main.js places it over the page): how loud, the last thing said (by the user
 // or by Pylon), the task it went to, and stop. When voice turns off on its own, a line says so.
 const api = window.browser;
 const $ = (id) => document.getElementById(id);

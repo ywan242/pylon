@@ -1,7 +1,7 @@
 'use strict';
 // Calendar, Pylon's second app: calendars (Personal, Work, School, Agents, and any you add), and
 // your entries in them, kept as files in ~/Pylon/Calendar (calendars.json, entries.json). The
-// Agents calendar shows the agents' timer hooks (hooks.js), added here by main.js.
+// Agents calendar shows the agents' timer hooks (hooks.js), added here by things-main.js.
 // Times are local: "2026-12-07T08:00", or "2026-12-07" for a whole day.
 const fs = require('fs');
 const KEEP = require('./keep');

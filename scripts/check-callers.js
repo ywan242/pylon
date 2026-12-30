@@ -9,7 +9,8 @@ const root = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 const bare = (js) => js.replace(/^\s*\/\/.*$/gm, '').replace(/^\s*\/\*[\s\S]*?\*\//gm, '').replace(/([;,{}]) \/\/ .*$/gm, '$1'); // without its comments, which name commands too
 
-const main = read('src/main.js');
+// main.js with its pieces (docs/MAIN.md): the switches are in those.
+const main = fs.readdirSync(path.join(root, 'src')).filter((f) => /\.js$/.test(f)).map((f) => read('src/' + f)).filter((t) => /^module\.exports = \{ take\b/m.test(t)).concat(read('src/main.js')).join('\n');
 const NAME = /^[a-z][\w-]*$/;
 // The names a function's own switch has (four spaces in: not those of a switch inside a case), and those it tests by hand.
 function cases(fn) {

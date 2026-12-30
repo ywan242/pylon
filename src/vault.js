@@ -14,7 +14,7 @@ const KINDS = {
   identity: { name: 'Personal info', fields: [['first', 'First name'], ['last', 'Last name'], ['email', 'Email'], ['phone', 'Phone'], ['birthday', 'Birthday'], ['company', 'Company']] },
   note: { name: 'Secure note', fields: [['text', 'Note', true]] },
   token: { name: 'API token', fields: [['value', 'Token', true]] },
-  // A passkey Pylon made for a site (see passkeys in main.js). Its site is the passkey's
+  // A passkey Pylon made for a site (see passkeys-main.js). Its site is the passkey's
   // relying party (rpId); the private key never leaves the vault except into the tab's
   // authenticator, for one request the user approved with Touch ID.
   // An SSH key Pylon keeps for connections (see ssh-keys.js); agents never see it.

@@ -6,7 +6,7 @@ program. Only on a Mac: on a server, closing Pylon quits it, and its service sta
 - `src/shut.js`: whether the window is closed (`SHUT.is`), kept in `window.json` in Pylon's data; opening at login.
 - `src/menubar.js`: the icon in the menu bar and its menu.
 - `src/ask-quit.js`: what ⌘Q says first when agents work or a guest is connected.
-- `src/main.js`: `shutWindow`, `openAgain`, `openUp`, `askQuit`, `quiet`.
+- `src/window-main.js`: `shutWindow`, `openAgain`, `openUp`, `askQuit`; `quiet` in `src/asks-main.js`.
 
 ## Closed
 

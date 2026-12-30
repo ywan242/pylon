@@ -396,7 +396,7 @@ call('cal-at').then((x) => { if (x) goTo(x); else load(); });
 // A new size: each week stays a sixth of the view, on the same month.
 window.addEventListener('resize', () => { if (C.view !== 'month' || !$('mscroll')) return; const top = mTop(); mSize(); mTo(top); if (monthRows() !== C.mRows) render(); });
 
-// Comment: on an entry, or a day; it goes to Assistant (ownPage in main.js).
+// Comment: on an entry, or a day; it goes to Assistant (ownPage in comments-main.js).
 // The agent can't see the page: an event says its title, when, its calendar and id; a day its date.
 function calPart(el) {
   const x = el.closest('[data-item]'), it = x && findItem(x.dataset.item);

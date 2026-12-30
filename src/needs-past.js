@@ -72,7 +72,7 @@ function past(o) {
   const runOf = (c) => (c.k === 'open' && (/^run-\w+-/.exec(c.q) || [])[0]) || ''; // the command in the terminal that asks
   const same = (e, c) => e.task === c.task && e.k === c.k && ((!!runOf(c) && runOf(c) === runOf(e)) || e.at === c.at || ((e.old || ['key', 'pay'].includes(c.k)) && e.title === hide(c.title)) || (c.k === 'signin' && !!c.conn && e.conn === c.conn));
 
-  // list: the cards that wait now (main.js, needsList).
+  // list: the cards that wait now (asks-main.js, needsList).
   function saw(list) {
     const now = Date.now(), on = new Set(list.map(key)), open = new Map();
     let moved = false;

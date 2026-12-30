@@ -6,7 +6,7 @@ const path = require('path');
 const USE = require('./usage');
 
 const PARTITION = 'persist:browser';
-// Pylon's own pages are served on browser:// (see main.js); home is where an empty window starts.
+// Pylon's own pages are served on browser:// (see serve-main.js); home is where an empty window starts.
 const NEWTAB = 'about:blank'; // a tab an agent opens without an address
 const OUT = require('./app-out');
 const PAGE_PRELOAD = path.join(__dirname, 'page-preload.js');
@@ -83,7 +83,7 @@ function passkeyScript(touchID) {
 
 const PRINT_HELD = '(its print box, which was kept closed)';
 // A page that loads leaves the keyboard where it is (Electron would hand it over at each load, an agent's too, and what someone
-// was typing would go on in that page). It gets it when the user goes there: giveKeys and keysHere, main.js.
+// was typing would go on in that page). It gets it when the user goes there: giveKeys and keysHere, tabs-main.js.
 const KEYS_STAY = { focusOnNavigation: false };
 class Tab {
   // `adopt`: the options Chromium made for a page's popup (window.open), whose page it already
@@ -108,7 +108,7 @@ class Tab {
     this.wc = this.view.webContents;
     this.wcId = this.wc.id; // (known once it's closed, too)
     // A link to a new tab: Chromium itself starts its first load, and hands it the keyboard whatever KEYS_STAY says. That
-    // once it goes back (main.js, where the keyboard is noted), unless it was given (toKeys).
+    // once it goes back (tabs-main.js, where the keyboard is noted), unless it was given (toKeys).
     this.opening = !!adopt;
     if (adopt) {
       this.wc.once('did-start-navigation', () => setImmediate(() => { this.opening = false; }));

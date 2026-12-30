@@ -2,7 +2,7 @@
 // What Pylon's apps hold, one list: a design, a note, a sheet, a dashboard, a video, an app with a page of
 // its own, a calendar entry and a file in Files. An agent opens each the same way (pyl … open, --asked
 // brings it in front), and each has a card in a conversation that opens it. Everything that has to know the
-// kinds reads them here (things.js, shelf.js, main.js, theirs.js, phone.js): a new app is one more entry.
+// kinds reads them here (things.js, shelf.js, main.js's pieces, theirs.js, phone.js): a new app is one more entry.
 const fs = require('fs');
 const path = require('path');
 
@@ -64,7 +64,7 @@ const BY = new Map(KINDS.map((k) => [k.kind, k]));
 const kindOf = (kind) => BY.get(kind) || null;
 const NAMES = `(?:"([^"]+)"|'([^']+)'|([^\\s;&|]+))`;
 const said = (k, verbs) => new RegExp(`(?:^|[\\s/;&|(])pyl ${k.cmd} (?:${verbs})\\s+${k.word ? '([a-z][a-z0-9-]*)' : NAMES}`, 'g');
-// What a command names, by kind (main.js namesOf), and what it makes or changes (things.js named).
+// What a command names, by kind (taskview-main.js namesOf), and what it makes or changes (things.js named).
 const USES = Object.fromEntries(KINDS.filter((k) => k.uses).map((k) => [k.kind, said(k, k.uses)]));
 const DOES = Object.fromEntries(KINDS.map((k) => [k.kind, said(k, k.does)]));
 const ofApp = (w) => KINDS.find((k) => new RegExp(`^${k.cmd}$`).test(w || '')) || null;

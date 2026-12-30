@@ -1,5 +1,5 @@
 'use strict';
-// What Pylon tells its own pages (sendPages in main.js), kept back from those that aren't on screen. A page can't tell
+// What Pylon tells its own pages (sendPages in ground.js), kept back from those that aren't on screen. A page can't tell
 // by itself: with backgroundThrottling off, one behind another still calls itself visible, and draws. With 50 designs
 // open, each asked for its design again whenever an agent did something: up to 600 times a minute, seen by nobody.
 // Back on screen a page gets what was kept, the last of each kind, and then `seen`, when it looks again at once.

@@ -737,7 +737,7 @@ function renderDock(t, cur, busy, working) {
     countQ();
   }
 }
-/* The cards over the box: this agent's, and those of the agents it speaks of (main.js, cardsOver). One is open; the edge says which
+/* The cards over the box: this agent's, and those of the agents it speaks of (asks-main.js, cardsOver). One is open; the edge says which
    is next; folded, one row says what waits. Every one is drawn here, whoever's it is, and its answer goes to whose it is. */
 const asks1 = (c) => esc(c.k === 'question' ? deckSplit(c.title).ask : c.title); // (in one row: what it asks)
 const FOLD = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>';

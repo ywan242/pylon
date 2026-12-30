@@ -30,7 +30,7 @@ const IN_USE = 5 * 60000; // a device counts as using Pylon this long after it w
 class Seat {
   constructor(H, d, link) {
     Object.assign(this, { H, id: d.id, name: d.name, link });
-    this.screen = null; // made when it first uses Pylon (main.js), kept while Pylon runs
+    this.screen = null; // made when it first uses Pylon (devices-main.js), kept while Pylon runs
     this.on = false; // its window is open there
     this.size = [1440, 900]; this.focused = false; this.used = 0;
     this.hold = []; // said while the connection was lost, for when it's back

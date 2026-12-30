@@ -461,7 +461,7 @@ if (typeof pylonPart !== 'undefined' && pylonPart && !pylonPart.on) {
 // Pylon's own apps' pages (a note, a sheet, the lists, Files, Calendar): Comment in the page bar
 // (#comment, pageBar in common.js) and C, the parts (an element with data-part and data-label, else
 // what's under the pointer), and the pins. o: { key() (the page's, as Pylon names it: ownPage in
-// main.js), part(el) (the part an element is in, or null), area() (where it may draw), typed() (true
+// comments-main.js), part(el) (the part an element is in, or null), area() (where it may draw), typed() (true
 // where C is typed into the page, as in a sheet: then only the button turns Comment on), onMode(on) }
 function pylonPageComments(o) {
   const btn = () => document.getElementById('comment');
