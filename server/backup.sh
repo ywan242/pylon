@@ -53,16 +53,18 @@ touch "$STATE/made"
 restic unlock -q 2>/dev/null # (one that was cut off left its lock)
 
 as_user copy "$home" 2>"$errors" || fail "Its databases couldn’t be copied: $(words)"
-for f in take leave wrong; do timeout 60 runuser -u "$USER_" -- head -c 50M "$copies/$f" > "$run/$f" 2>"$errors" || fail "What to take couldn’t be read: $(words)"; done
+for f in take leave made.json wrong; do timeout 60 runuser -u "$USER_" -- head -c 50M "$copies/$f" > "$run/$f" 2>"$errors" || fail "What to take couldn’t be read: $(words)"; done
 wrong=$(head -c 400 "$run/wrong" | tr -d '\0')
 while IFS= read -r -d '' p; do
-  case $p/ in "$home"/*/../* | "$home"/../*) ;; "$home"/?*) printf '%s\0' "$p" ;; esac
-done < "$run/take" > "$run/mine"
+  case $p/ in *//* | */../*) ;; "$home"/?*) continue ;; esac
+  fail "A strange name in what to take: $p" # (restore.sh wouldn't put it back)
+done < "$run/take"
 
 # restic with the home folder (only to read), the backups, and nothing else of this machine: no key, no /etc, no /proc. A
 # link that leads out of the home folder leads nowhere. Its own key it gets in its environment, which only root sees.
+# (aa-exec: with a profile Ubuntu has for bwrap, not in use by itself, what runs in it couldn't read that user's files.)
 boxed() {
-  RESTIC_PASSWORD=$(<"$keys/backup-key") bwrap --unshare-pid --unshare-ipc --unshare-net --die-with-parent --cap-add CAP_DAC_READ_SEARCH \
+  RESTIC_PASSWORD=$(<"$keys/backup-key") aa-exec -p unconfined -- bwrap --unshare-pid --unshare-ipc --unshare-net --die-with-parent --cap-add CAP_DAC_READ_SEARCH \
     --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --dev /dev --tmpfs /tmp --ro-bind "$home" "$home" \
     --bind "$RESTIC_REPOSITORY" "$RESTIC_REPOSITORY" --bind "$RESTIC_CACHE_DIR" "$RESTIC_CACHE_DIR" --ro-bind-data 9 /leave \
     --unsetenv RESTIC_PASSWORD_FILE --unsetenv CREDENTIALS_DIRECTORY --chdir / /usr/bin/restic "$@" 9<"$run/leave"
@@ -74,7 +76,7 @@ same_key || sealed=$(restic backup --json --host pylon-key --stdin --stdin-filen
 same_key || fail "The vault’s key couldn’t be put in it: $(words)"
 
 mkdir -p "$RESTIC_CACHE_DIR"
-out=$(boxed backup --json --host pylon --group-by host --tag "key-$sealed" --files-from-raw - --exclude-file /leave < "$run/mine" 2>"$errors" | tail -n 1)
+out=$(boxed backup --json --host pylon --group-by host --tag "key-$sealed" --files-from-raw - --exclude-file /leave < "$run/take" 2>"$errors" | tail -n 1)
 code=$? # (restic's: pipefail)
 # 3: it couldn't read some. Those that were gone by then (Pylon is at work) are no fault.
 if [ "$code" = 3 ]; then
@@ -86,6 +88,10 @@ id=$(jq -r '.snapshot_id // empty' <<<"$out")
 
 # Is it one that can be put back? The vault is in it (its key was looked at above), and what's kept is whole.
 ! runuser -u "$USER_" -- test -e "$data/vault.bin" || [ "$(restic dump "$id" "$data/vault.bin" 2>"$errors" | wc -c)" -gt 0 ] || fail "The vault isn’t in it."
+for f in take made.json; do restic dump -q "$id" "$copies/$f" 2>"$errors" | cmp -s - "$run/$f" && continue
+  restic forget -q "$id" 2>/dev/null # (or it would be the newest, the one restore.sh takes)
+  fail "The list of what’s in it was changed while it was made, so it couldn’t be put back. The one before is still there."
+done
 restic check -q --read-data-subset=5% >/dev/null 2>"$errors" || fail "It’s made, but what’s kept isn’t whole: $(words)"
 [ -z "$wrong" ] || fail "It’s made, but not whole: $wrong"
 # (Only now: one that isn't good never takes an older one's place.)

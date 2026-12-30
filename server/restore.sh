@@ -17,13 +17,16 @@ if [ -z "$over" ]; then
   for d in "$home/.config/Pylon" "$home/Pylon"; do [ -z "$(ls -A "$d" 2>/dev/null)" ] || die "there’s a Pylon with data here ($d). With --over it’s moved aside, and kept."; done
 fi
 
+# (One that was broken off left these open to agents, who are that user.)
+for d in "$home".before-*; do [ ! -d "$d" ] || chown root: "$d"; done
+
 run=$(mktemp -d /run/pylon-restore.XXXXXX) # (in memory: the keys are never on the disk as they are)
 stopped='' moving=''
 end() {
   local code=$?
   rm -rf "$run"
   [ "$code" = 0 ] && return
-  if [ -n "$moving" ]; then echo "It stopped halfway. What was here is in $before. Pylon isn’t started, and won’t be when the machine starts again. Run this again, with --over: the backup is as it was." >&2
+  if [ -n "$moving" ]; then chown root: "$before" 2>/dev/null || true; echo "It stopped halfway. What was here is in $before. Pylon isn’t started, and won’t be when the machine starts again. Run this again, with --over: the backup is as it was." >&2
   else rm -rf "$new"; [ -z "$stopped" ] || systemctl start "$SERVICE" || true; fi
 }
 trap end EXIT
