@@ -2868,7 +2868,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (!conn || !run.conns.has(conn.id)) return ans(403, { error: `This run uses ${[...run.conns].join(', ')} only. Name every connection the script needs: pyl run a,b script.py` });
     run.calls++;
     let r;
-    try { runHas(conn, run, rq); r = conn.kind === 'web' ? await proxyWeb(conn, run, rq) : conn.kind === 'api' ? await proxyApi(conn, run, rq) : await proxySsh(conn, run, rq); }
+    try { runHas(conn, run, rq); conns.markUsed(conn.id); r = conn.kind === 'web' ? await proxyWeb(conn, run, rq) : conn.kind === 'api' ? await proxyApi(conn, run, rq) : await proxySsh(conn, run, rq); }
     catch (e) { r = ans(e.gone ? 403 : 502, { error: e.message }); }
     if (!(r.status >= 200 && r.status < 400)) run.failed++;
     return r;
@@ -5098,7 +5098,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       note = shown.length ? `${shown.length} of ${others.length} connections fit “${words}”.` : `No connection fits “${words}”. Every one: pyl list`;
     } else if (others.length > LIST_ALL && !json) {
       shown = others.slice().sort((a, b) => (b.usedAt || 0) - (a.usedAt || 0)).slice(0, LIST_SOME);
-      note = `${others.length - LIST_SOME} more connections aren't shown (these are the most used). Find the ones a task needs by what they're for: pyl list <words>`;
+      note = `${others.length - LIST_SOME} more connections aren't shown (these were used last). Find the ones a task needs by what they're for: pyl list <words>`;
     }
     let mine = []; try { mine = (o.userApps && o.userApps(ctx)) || []; } catch (e) { /* none */ }
     if (json) {
@@ -5306,7 +5306,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     let c, keyNote = '';
     try { const r = addConn(spec); c = r.conn || r; keyNote = r.keyNote || ''; } catch (e) { return { out: e.message, code: 1 }; }
     if (spec.of && !c.of) c = conns.update(c.id, { of: spec.of }) || conns.get(c.id);
-    conns.markUsed(c.id, who);
+    conns.markUsed(c.id);
     if (ctx.task) addedIn.set(c.id, ctx.task);
     const by = ctx.task && conns.task(ctx.task);
     if (by && by.setup && settingUp && ['running', 'needs'].includes(by.status)) { settingUp.begin(c, ctx.task); if (seen) seen(); } // it sets it up, here: its page says so
@@ -5647,6 +5647,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (!conn) return { out: noConn(own ? '' : name, ctx, { web: 'web', api: 'api', ssh: 'ssh' }[verb], `pyl ${verb} <conn> …`), code: 64 };
     const kindFor = { web: 'web', api: 'api', ssh: 'ssh' }[verb];
     if (kindFor && conn.kind !== kindFor) return { out: conn.kind === 'app' ? `${conn.name} is one of Pylon's apps: use pyl ${(APPS[conn.app] || {}).cmd || conn.app} … (pyl ${(APPS[conn.app] || {}).cmd || conn.app} help)` : `${conn.name} is ${conn.kind === 'web' ? 'a website' : conn.kind === 'api' ? 'an API' : 'an SSH host'}: use pyl ${conn.kind} ${conn.id} …`, code: 64 };
+    if (verb !== 'memo') conns.markUsed(conn.id);
     return logged(() => verb === 'memo' ? memo(conn, rest, who) : verb === 'web' ? web(conn, rest, who, ctx) : verb === 'api' ? api(conn, rest, who, ctx) : ssh(conn, rest, who, ctx), conn.id);
   }
 
