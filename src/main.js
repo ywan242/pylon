@@ -8946,7 +8946,12 @@ function openPage(url, opts) {
 }
 function openSettings(section) {
   const existing = tabs.all().find((t) => /^browser:\/\/settings/.test(t.wc.getURL()));
-  if (existing) { tabs.select(existing.id); if (section) existing.wc.send('page:focus', { section }); return; }
+  if (existing) {
+    tabs.select(existing.id);
+    // (left open before a restart, it loads only now: told once it's there)
+    if (section) existing.waitLoad().then(() => { if (!existing.wc.isDestroyed()) existing.wc.send('page:focus', { section }); });
+    return;
+  }
   tabs.open('browser://settings/' + (section ? '#' + section : ''));
 }
 function agentBeside(wc) {
