@@ -52,8 +52,8 @@ function usageHtml(report) {
   const counts = (o, names) => names.map(([k, said]) => { const n = take(o, k); return has(n) ? `${n} ${said}` : ''; }).filter(Boolean).join(', ');
   const list = (v) => (Array.isArray(v) ? v : has(v) ? [v] : []);
 
-  const macos = take(R, 'macos'), used = take(R, 'used'), n = take(R, 'n'), age = take(R, 'age'), day = take(R, 'day');
-  const top = line('Pylon', [take(R, 'pylon'), has(macos) ? `macOS ${macos}` : '', take(R, 'chip')].filter(has).join(', '))
+  const macos = take(R, 'macos'), used = take(R, 'used'), n = take(R, 'n'), age = take(R, 'age'), day = take(R, 'day'), chip = take(R, 'chip');
+  const top = line('Pylon', [take(R, 'pylon'), has(macos) ? `macOS ${macos}` : '', chip === 'other' ? 'another chip' : chip].filter(has).join(', '))
     + line('Day', has(day) ? usageDay(day) : '')
     + line('Installed', has(age) ? usageSay('age', age) : '')
     + line('Used', has(used) ? `${used} of the last 7 days` : '')
