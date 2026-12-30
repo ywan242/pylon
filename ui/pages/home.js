@@ -1,7 +1,7 @@
 'use strict';
 // With ?view=apps it's Apps: Pylon's and the ones made for you, each with what's in it; with
 // ?view=conns, Connections: all of them in the table; with ?view=needs, Needs you: everything that
-// waits for you, in every workspace, to answer right there.
+// waits for you, in every workspace, to answer right there, and what came of all that did before.
 let S = null;
 
 const STATE_WORD = (c) => c.stateNote || (c.state === 'ok' ? 'Ready' : c.state === 'needs' ? 'Needs you' : c.kind === 'ssh' ? 'No session' : 'Not checked yet');
@@ -28,16 +28,19 @@ function render() {
   if (VIEW === 'apps') return renderApps();
   if (!DRAG) renderConns();
 }
-/* Needs you: each card with whose it is, newest first. Answered, one says what you chose for two
-   seconds, then goes; one that was taken back just goes. */
+/* Needs you: what waits now, each card with whose it is, newest first; answered, one says what you chose for two
+   seconds, then goes (one that was taken back just goes). Under them what came of those before, by day: some at
+   a time, more as it's scrolled. Each of the two is drawn only when it changed. */
 let N = null, nAsk = 0;
 const HELD = new Map(); // answered a moment ago: key → { c, i, said }
+const PAST = { list: [], more: false, newest: '', busy: false, again: false, ver: 0, drawn: '', got: null };
+const PART = 50;
 const dayAt = (at) => { const d = (Date.now() - at) / 86400000; return d < 1 ? ago(at) : new Date(at).toLocaleDateString('en-US', d < 6 ? { weekday: 'long' } : { day: 'numeric', month: 'long' }); };
 async function loadNeeds() {
   if (VIEW !== 'needs') return;
-  const no = ++nAsk, r = await call('needs-list').catch(() => null);
+  const no = ++nAsk, first = !N, [r] = await Promise.all([call('needs-list').catch(() => null), PAST.got || (PAST.got = loadPast())]);
   if (!r || no !== nAsk) return;
-  const there = new Set(r.list.map(needKey));
+  const there = new Set(r.list.map(needKey)), went = (N || []).some((c) => !there.has(needKey(c)));
   (N || []).forEach((c, i) => {
     const k = needKey(c), said = r.said[k];
     if (there.has(k) || HELD.has(k) || !said) return;
@@ -46,15 +49,73 @@ async function loadNeeds() {
   });
   N = r.list; nIcons = r.icons || {};
   renderNeeds();
+  if (went || r.past !== PAST.newest) { PAST.newest = r.past; if (!first) loadPast().then(renderNeeds); }
 }
+// The newest of the history, before those that are here; older: the ones after them.
+async function loadPast(older) {
+  if (PAST.busy) { if (!older) PAST.again = true; return; }
+  PAST.busy = true;
+  try {
+    const last = older && PAST.list[PAST.list.length - 1], r = await call('needs-past', { before: last ? last.id : '', n: PART }).catch(() => null);
+    if (!r) return;
+    const ids = new Set(r.list.map((e) => e.id));
+    if (last) { PAST.list = PAST.list.filter((e) => !ids.has(e.id)).concat(r.list); PAST.more = r.more; } else {
+      // (None of them here: more came than one part, so those that are here may not be the next.)
+      const at = PAST.list.map((e) => ids.has(e.id)).lastIndexOf(true), rest = at < 0 || !r.more ? [] : PAST.list.slice(at + 1);
+      PAST.list = r.list.concat(rest); PAST.more = rest.length ? PAST.more : r.more;
+    }
+    PAST.ver++;
+  } finally { PAST.busy = false; }
+  if (PAST.again) { PAST.again = false; await loadPast(); }
+}
+// Near the end of what's here: the next part.
+function pastMore() {
+  const el = document.documentElement;
+  if (!N || !PAST.more || PAST.busy || el.scrollHeight - el.scrollTop - el.clientHeight > 1200) return;
+  loadPast(true).then(() => { renderNeeds(); });
+}
+const pastDay = (at) => {
+  const d = new Date(at), n = new Date(), k = Math.round((new Date(n).setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86400000);
+  return k <= 0 ? 'Today' : k === 1 ? 'Yesterday' : d.toLocaleDateString('en-US', k < 7 ? { weekday: 'long' } : Object.assign({ day: 'numeric', month: 'long' }, d.getFullYear() === n.getFullYear() ? {} : { year: 'numeric' }));
+};
+// What came of one, in a few words: what was picked or written, else how it ended. (What isn't kept, a password say, isn't here either.)
+const PAST_SAID = { 'It took this back': 'Taken back', 'You signed in': 'Signed in', 'You saved the key': 'Key saved', 'You said yes to paying': 'You said yes', 'You wrote to it instead': 'You wrote instead' };
+function cameOf(e) {
+  const x = e.end, own = x.wrote ? `“${x.wrote}”` : '', by = e.k === 'approve' && (e.opts || []).find((o) => o.v === x.choice);
+  if (e.k === 'question' && !x.hidden && !x.how && ((x.picked || []).length || own)) return (x.picked || []).concat(own || []).join(', ');
+  return by && !x.how ? by.label : PAST_SAID[x.said] || String(x.said || '').replace(/^You chose /, '');
+}
+function pastRow(e) {
+  const q = e.title.slice(0, 300), a = cameOf(e).slice(0, 300), t = new Date(e.end.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const inner = `<span class="q">${esc(q)}</span><span class="a${e.end.did && e.end.how !== 'wrote' ? '' : ' no'}">${esc(a)}</span><span class="hw">${esc(e.name)}</span><time>${esc(t)}</time>`, tip = esc(`${q}\n${a}`);
+  return e.gone ? `<div class="nhr" title="${tip}\nIts conversation is gone">${inner}</div>` : `<button type="button" class="nhr" data-past="${esc(e.id)}" title="${tip}">${inner}</button>`;
+}
+function pastHtml(on) {
+  let h = '', day = '';
+  for (const e of PAST.list) {
+    if (on.has(needKey(e))) continue; // (its card is still there)
+    const d = pastDay(e.end.at);
+    if (d !== day) { h += `${day ? '</section>' : ''}<section><h2>${esc(d)}</h2>`; day = d; }
+    h += pastRow(e);
+  }
+  return h + (day ? '</section>' : '');
+}
+const NFLAG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14V2.6M4 3.2c2.7-1.2 5 1.2 8.5 0v5.6c-3.5 1.2-5.8-1.2-8.5 0"/></svg>';
 function renderNeeds() {
   if (!N) return;
   const l = N.map((c) => ({ c })), was = ownAt();
   for (const h of [...HELD.values()].sort((a, b) => a.i - b.i)) l.splice(h.i, 0, h);
-  document.documentElement.classList.add('needspage');
-  patch($('main'), head('Needs you', '', true) + `<div class="hbody needs">${l.map(({ c, said }) => `<section class="nyi" data-key="${esc(needKey(c))}"><div class="nyh"><span class="ui-mark">${esc((c.name.trim()[0] || '?').toUpperCase())}</span><button class="nyn" data-open="${esc(c.task)}" title="Open the conversation">${esc(c.name)}</button><i>${esc(c.ws)}</i><time>${esc(dayAt(c.at))}</time></div>${needCard(c, { said })}</section>`).join('') || '<p class="ui-hint">Nothing needs you.</p>'}</div>`);
+  if (!$('nnow')) {
+    document.documentElement.classList.add('needspage');
+    $('main').innerHTML = head('Needs you', '', true) + '<div class="hbody needs"><div id="nnow"></div><div id="npast" class="nh"></div></div>';
+  }
+  const on = new Set(l.map(({ c }) => needKey(c))), key = `${PAST.ver} ${new Date().toDateString()} ${[...on].join(' ')}`;
+  if (key !== PAST.drawn) { PAST.drawn = key; patch($('npast'), pastHtml(on)); }
+  patch($('nnow'), l.map(({ c, said }) => `<section class="nyi" data-key="${esc(needKey(c))}"><div class="nyh"><span class="ui-mark">${esc((c.name.trim()[0] || '?').toUpperCase())}</span><button class="nyn" data-open="${esc(c.task)}" title="Open the conversation">${esc(c.name)}</button><i>${esc(c.ws)}</i><time>${esc(dayAt(c.at))}</time></div>${needCard(c, { said })}</section>`).join('')
+    || ($('npast').firstChild ? '<p class="nh0">Nothing needs you now.</p>' : `<div class="ui-empty page">${NFLAG}<h2>Nothing needs you</h2><p>What your agents ask you shows up here.</p></div>`));
   ownFill(was);
   largeStays();
+  pastMore();
 }
 
 /* ---------- Connections (?view=conns) ----------
@@ -368,6 +429,8 @@ document.addEventListener('click', (e) => {
   if (wb && !SEL.size) { wsPick(wb); return; }
   const nm = e.target.closest('[data-open]');
   if (nm) { const c = nm.closest('.nyi') && nm.closest('.nyi').querySelector('.needc'); call('open-task', c ? { id: nm.dataset.open, q: c.dataset.nq } : nm.dataset.open); return; }
+  const past = e.target.closest('[data-past]');
+  if (past) { call('needs-past-open', past.dataset.past); return; }
   const go = e.target.closest('[data-go]');
   if (go && !SEL.size) { call({ talk: 'conn-setup-open', again: 'conn-setup-go', page: 'open-conn', open: 'conn-open' }[go.dataset.go], go.dataset.id); return; }
   const pb = e.target.closest('[data-pick]');
@@ -401,6 +464,6 @@ api.on('pyl', (st) => { S = st; if (wsWas && st.ws.list.length > wsWas) { wsWas 
 api.on('tasks', () => glanceAgain());
 let nSoon = null;
 for (const ev of VIEW === 'needs' ? ['needs', 'tasks', 'pyl'] : []) api.on(ev, () => { clearTimeout(nSoon); nSoon = setTimeout(loadNeeds, 60); });
-if (VIEW === 'needs') setInterval(renderNeeds, 30000);
+if (VIEW === 'needs') { setInterval(renderNeeds, 30000); document.addEventListener('scroll', pastMore, { passive: true }); window.addEventListener('resize', pastMore); }
 loadNeeds();
 (async () => { S = await call('home'); render(); if (document.hasFocus()) toSearch(); })();

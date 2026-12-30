@@ -1626,6 +1626,7 @@ const bothEnds = (s) => { s = s.trim(); if (s.length <= 1700) return s; const mi
 // A step that changes is a new object, never the old one altered.
 const PART = 150; // the page draws as many (task.js)
 const { startAt } = require('../ui/pages/steps.js');
+const { aheadOf } = require('../ui/pages/turns.js');
 const stepsGiven = new Map(); // number → the list as it was
 let stepsNo = 0;
 function stepsSince(steps, a) {
@@ -1640,7 +1641,7 @@ function stepsSince(steps, a) {
   const no = was && was === steps ? a.have : ++stepsNo;
   stepsGiven.delete(a.have); stepsGiven.set(no, steps);
   if (stepsGiven.size > 40) stepsGiven.delete(stepsGiven.keys().next().value); // (a page whose list went gets what it has again)
-  return { from, before, keep, steps: steps.slice(keep), old: oldSteps(steps, from), have: no };
+  return { from, before, keep, steps: steps.slice(keep), old: oldSteps(steps, from), have: no, ahead: aheadOf(steps, from) };
 }
 // Before the part a page has: what still runs (a helper with its last command), and the last plan and words, which its rows and its plan go by.
 function oldSteps(steps, from) {
@@ -1788,7 +1789,7 @@ function taskGet(task, a, t) {
   // (Or a card left open while it's at rest.)
   const sw = !run && atRest(task) && signWaits.get(task.id), on = sw && sw.key ? conns.get(sw.key.term || (sw.key.tab || {}).conn) : m && conns.find(m[2]);
   const some = stepsSince(task.steps || [], a), old = new Set(some.old.map(([i]) => i));
-  return Object.assign({}, task, { steps: undefined, part: some }, { live: taskLive.get(task.id) || null, left: leftOf(task.id), mode: modeOf(task), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: askShown(task.id), needsIn: near, cards: cardsOver(task, near), front: frontOf(task.id),
+  return Object.assign({}, task, { steps: undefined, part: some }, { live: taskLive.get(task.id) || null, left: leftOf(task.id), mode: modeOf(task), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: askShown(task.id), needsIn: near, cards: cardsOver(task, near), front: frontOf(task.id), place: placeOf(task.id),
     key: waitShown(keyWaits, task) ? (({ id, fields, title, detail, create, left }) => ({ id, fields, title, detail, create, left }))(waitShown(keyWaits, task)) : null,
     pay: waitShown(payWaits, task) ? (({ id, fields, title, detail, note, left }) => ({ id, fields, title, detail, note, left }))(waitShown(payWaits, task)) : null,
     ran: ((of) => Object.fromEntries(Object.entries(runsNow(task)).map(([k, v]) => [k, { ...of(v), was: (v.was || []).map(of) }])))((v) => ({ state: v.state, code: v.code, stopped: v.stopped, asks: !!v.ask, at: v.at, ms: v.ms, said: v.said })),
@@ -3303,18 +3304,32 @@ function openPast() {
     before: () => PAST.fromSteps(conns.tasks.filter((t) => !t.hidden && !t.improve && !t.there)).map((e) => { const t = conns.task(e.task); return Object.assign(e, { name: taskName(t), ws: (workspaces.of(wsOfTask(t)) || {}).name || '' }); }),
     moved: () => setImmediate(() => { if (quitting) return; sendPages('needs', null); if (devices) devices.phones.tell(); }) });
 }
+// The step a conversation was at then.
+const stepBy = (t, at) => { let i = (t.steps || []).length - 1; while (i > 0 && !(t.steps[i].at <= at)) i--; return i; };
 // Some of it, for the page (needs-past) and the phones (past): newest end first. before: the id of the last one it has.
 // step: the one it came after in its conversation, -1: none (gone: that conversation is no more).
 function pastList(before, n) {
   if (!needsPast) return { list: [], more: false };
   const r = needsPast.page(String(before || ''), Math.min(500, Math.max(1, n | 0 || 50)));
   return { more: r.more, list: r.list.map(({ q, before: old, ...e }) => {
-    const t = conns.task(e.task), w = t && workspaces.of(wsOfTask(t));
-    let step = t ? (t.steps || []).length - 1 : -1;
-    while (step > 0 && !(t.steps[step].at <= e.at)) step--;
+    const t = conns.task(e.task), w = t && workspaces.of(wsOfTask(t)), step = t ? stepBy(t, e.at) : -1;
     return Object.assign(e, { q, name: t ? taskName(t) : e.name || '', ws: (w && w.name) || e.ws || '' }, old ? { before: true } : {}, t ? { step } : { gone: true }, t && t.archived ? { archived: true } : {});
   }) };
 }
+// Opened from there: its conversation, at the user's answer to it, else at the step it came after (task.js, goPlace; a moment long).
+const places = new Map(); // task → { step, at }
+function pastOpen(id) {
+  const e = needsPast && needsPast.one(id), t = e && conns.task(e.task);
+  if (!t) return false;
+  if (wsOfTask(t) !== wsNow() && workspaces.get(wsOfTask(t))) switchWs(wsOfTask(t)); // (as from the left panel)
+  openTask(t.id);
+  const S = t.steps || [], end = (e.end || {}).at || 0;
+  const said = end ? S.findIndex((s) => s.kind === 'you' && s.re && !s.from && s.at >= end - 1500 && (s.at < end + 3000 || s.re === e.title)) : -1;
+  places.set(t.id, { step: said < 0 ? stepBy(t, e.at) : said, at: Date.now() });
+  sendPages('tasks', null);
+  return true;
+}
+const placeOf = (id) => { const p = places.get(id); if (p && Date.now() - p.at > 15000) places.delete(id); return places.get(id) || null; };
 // What the user picked, or wrote on a question, whole. Nothing of what's typed for a key, a sign-in or a payment.
 function saidOn(type, choice, v) {
   if (type === 'approve') return { choice, ...(v && v.wrote ? { how: 'wrote' } : {}) };
@@ -7035,7 +7050,7 @@ function inboxRead(id) {
   for (const m of q.slice()) { const h = has[m.id]; if (h.to < queuedText(m).length) { Object.assign(h, { from: h.to, at: 0, got: false }); q.splice(q.indexOf(m), 1); } }
   if (!q.length) return;
   for (const m of q) delete has[m.id];
-  conns.updateTask(id, { queue: t.queue.filter((m) => !q.includes(m)), steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.re ? { re: m.re } : {}, m.files && m.files.length ? { files: m.files } : {}, m.things ? { things: m.things } : {}, m.comments ? { comments: m.comments } : {}, m.from ? { from: m.from } : {}, m.from && m.forWho ? { whose: m.forWho.id } : {}, m.over ? { over: true } : {}, m.ans === undefined ? {} : { ans: m.ans }, m.by ? { by: m.by } : {}, m.wait ? { wait: m.wait } : {}, m.who ? { who: m.who } : {}))) });
+  conns.updateTask(id, { queue: t.queue.filter((m) => !q.includes(m)), steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now(), in: true }, m.re ? { re: m.re } : {}, m.files && m.files.length ? { files: m.files } : {}, m.things ? { things: m.things } : {}, m.comments ? { comments: m.comments } : {}, m.from ? { from: m.from } : {}, m.from && m.forWho ? { whose: m.forWho.id } : {}, m.over ? { over: true } : {}, m.ans === undefined ? {} : { ans: m.ans }, m.by ? { by: m.by } : {}, m.wait ? { wait: m.wait } : {}, m.who ? { who: m.who } : {}))) });
   trace('inbox read ' + id, { messages: q.length });
 }
 // What waits that may go into the turn that's on. (An agent's message is of the one it works for.)
@@ -11899,6 +11914,7 @@ async function pageCommand(t, cmd, arg) {
     case 'needs-list': return { list: needsList(), icons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, past: needsPast ? needsPast.newest() : '', said: Object.fromEntries(conns.tasks.flatMap((x) => (x.closed || []).filter((c) => Date.now() - c.at < 5000).map((c) => [`${x.id} ${c.id}`, c.said]))) };
     // What came of those before, newest first. a: { before: the id of the last one it has, n }.
     case 'needs-past': return pastList((a || {}).before, (a || {}).n);
+    case 'needs-past-open': return pastOpen(String(a));
     case 'agents-ready': {
       // Just how new agents start, at once: finding the agents can take seconds when Pylon opens.
       if (a && a.quick) return { quick: true, agent: settings.get('agent'), mode: settings.get('mode') };

@@ -225,7 +225,7 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 /* the voice bar is over the conversation: its last line stops above it */
 .scroller.barover .convo { padding-bottom: 72px; }
 /* Its words and the box under them are one width (--page-read), so their edges line up. */
-.convo { --side: calc(var(--page-side) - 10px); max-width: calc(var(--page-read) + 2 * var(--side)); margin: 0 auto; padding: var(--s-6) var(--side); display: flex; flex-direction: column; gap: var(--s-3); }
+.convo { --side: calc(var(--page-side) - 10px); max-width: calc(var(--page-read) + 2 * var(--side)); margin: 0 auto; padding: var(--s-6) var(--side); display: flex; flex-direction: column; gap: var(--s-5); }
 /* The glide (task.js) moves the conversation with a transform: clipped here, it never makes the
    page taller for a moment, so the end stays where it is and nothing bounces against it. */
 .cclip { overflow: clip; position: relative; }
@@ -437,14 +437,23 @@ body.float .ask { margin-bottom: 6px; padding: 10px 12px; } body.float .qpics { 
    lit until it's pointed at. */
 .ask.needc { width: 100%; max-width: none; margin: 0; box-shadow: 0 0 0 1px var(--line-strong); animation: none; }
 .needc.qcard .qi:hover:not(:disabled) { background: var(--ask-soft); }
-/* Needs you: everything that waits, each with whose it is (home.js, renderNeeds). */
-.needspage { --page-max: 600px; }
+/* Needs you: everything that waits, each with whose it is, and under it what came of those before, by day (home.js, renderNeeds). */
+.needspage { --page-max: 720px; }
 .hbody.needs { padding-top: 4px; }
 .nyi { margin-bottom: 26px; }
 .nyh { display: flex; align-items: center; gap: 8px; min-height: 24px; margin-bottom: 8px; }
 .nyh i { font-style: normal; color: var(--text-faint); }
 .nyh time { margin-left: auto; font-size: var(--t-sm); color: var(--text-faint); }
 .nyn { padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: var(--w-label); } .nyn:hover { text-decoration: underline; text-underline-offset: 3px; }
+.nh0 { margin: 0 0 28px; color: var(--text-dim); }
+#nnow:has(.nyi) + .nh { margin-top: 62px; } #nnow > .nyi:last-child { margin-bottom: 0; }
+.nh section + section { margin-top: 24px; }
+.nh h2 { margin: 0 0 4px; font-size: var(--t-sm); line-height: 20px; font-weight: 400; color: var(--text-faint); }
+.nhr { display: grid; grid-template-columns: minmax(0, 1fr) 210px 112px 60px; column-gap: 20px; align-items: center; width: calc(100% + 24px); height: 36px; margin: 0 -12px; padding: 0 12px; border: 0; border-radius: var(--r-lg); background: none; color: var(--text); font: inherit; text-align: left; }
+button.nhr:hover { background: var(--hover); } button.nhr:active { background: var(--pressed); } .nhr:focus-visible { outline-offset: -2px; }
+.nhr > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nhr .a { color: var(--text-dim); } .nhr .a.no, .nhr .hw, .nhr time { color: var(--text-faint); } .nhr time { font-size: var(--t-sm); font-variant-numeric: tabular-nums; text-align: right; }
+@media (max-width: 680px) { .nhr { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 84px 60px; column-gap: 12px; } }
 
 /* The panel: the page it works in, beside the conversation. The page itself is laid over .pbody. */
 .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--bg); }
@@ -527,27 +536,30 @@ body.float .ask { margin-bottom: 6px; padding: 10px 12px; } body.float .qpics { 
 .rrow .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rrow .when.live { color: var(--agent); }
 
-/* A task's steps: one small row for each run of them, always 28px high. While they go on it says
-   what's happening now, in place; after, what they came to ("16 commands, 1 file"), each kind by
-   its icon. A click opens the steps under it, each with its command and output on a click. */
-.sgroup { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
-.sgroup > .sbox { align-self: stretch; }
-/* Little room and several kinds: each is its icon and its number. */
-.sgroup { container-type: inline-size; }
-@container (max-width: 520px) { .act:not([data-kinds="1"], [data-kinds="2"]) .akind > b + span { display: none; } }
-.akind b { font-weight: inherit; }
-.act { display: inline-flex; align-items: center; gap: var(--s-2); height: 28px; max-width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: var(--text-dim); font: var(--t-base)/28px var(--font); white-space: nowrap; overflow: hidden; text-align: left; transition: color var(--d-fast) var(--ease-out); }
-button.act:hover { color: var(--text); }
-.act .akind { display: inline-flex; align-items: center; gap: 5px; flex: 0 1 auto; min-width: 0; overflow: hidden; }
-.act .akind svg, .sic svg { width: 14px; height: 14px; flex: none; color: var(--text-faint); }
+/* What an agent did, one line under the sentence it said first ("Read 3 files, wrote to Review"); a click shows each step under it.
+   Once the turn is over, all of that is one line of its own: "Worked 4 minutes, with Design" (.sum; fold.js, foldmove.js). */
+.convo > .you:not(:first-child), .convo > .by:not(:first-child) { margin-top: var(--s-5); } .convo > .you + .you { margin-top: calc(-1 * var(--s-2)); }
+.convo > .say { transition: color var(--d-slow) var(--ease-out); } .convo > .say.past { color: var(--text-dim); }
+.wg { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; } .convo > .say + :is(.wg, .wl:not(.sum)) { margin-top: calc(-1 * var(--s-5)); }
+.wl { display: flex; align-items: center; align-self: flex-start; max-width: 100%; min-width: 0; height: 24px; flex: none; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-faint); font: var(--t-sm)/24px var(--font); font-variant-numeric: tabular-nums; text-align: left; white-space: nowrap; transition: color var(--d-fast) var(--ease-out); }
+.wl:hover { color: var(--text); } .wl.up, .wl.sum[aria-expanded="true"] { color: var(--text-dim); }
+.wl > span, .wl > i { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .wl > .mono { font-family: var(--mono); font-size: var(--t-xs); } .wl > b { flex: none; max-width: 60%; margin-right: var(--s-2); overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--text-dim); }
+.wl > i { flex: 0 4 auto; margin-left: var(--s-2); font-style: normal; } .wl > .sbad { color: var(--bad); }
+.wl .schev { margin-left: var(--s-1); color: inherit; } .wl[aria-expanded="true"] > .schev { transform: rotate(90deg); }
+.wl.sum { margin-bottom: -12px; } .wl.sum[aria-expanded="true"] { margin-bottom: calc(-1 * var(--s-2)); } .convo > .fm-atts + .say { margin-top: calc(-1 * var(--s-1)); }
+.wlin { align-self: stretch; min-width: 0; padding-left: var(--s-4); display: flex; flex-direction: column; } .wlin > .sdet { padding: 6px 0 10px; } .wuse { display: flex; margin-bottom: var(--s-2); }
+.foldgone > .say { transition: none; }
+/* What runs now, opened over the box (doingRow), and a subagent's steps: rows with a line around them. */
+.sgroup { display: flex; flex-direction: column; min-width: 0; }
+.sic svg { width: 14px; height: 14px; flex: none; color: var(--text-faint); }
 .sic { display: grid; flex: none; }
 .amk { width: 14px; height: 14px; display: grid; place-items: center; flex: none; }
 .amk i { position: relative; width: 6px; height: 6px; border-radius: 50%; background: var(--agent); }
 /* The running row (rowmove.js): over the conversation, always as far above the box. #convo keeps room for it at its end. */
 .rowdock { position: relative; z-index: 2; height: 0; } #rowat { position: relative; height: 0; }
 .rowroom { flex: none; height: 28px; }
-.rowm { --row: var(--bg); position: absolute; left: 0; bottom: var(--s-6); height: 28px; padding: 0; border: 0; border-radius: var(--r-md); background: var(--row); box-shadow: inset 0 0 0 1px var(--line-strong), 0 1px 2px rgba(16,17,20,0.05); color: var(--text-dim); font: var(--t-sm)/28px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: left; overflow: hidden; contain: layout paint; }
-.side2 .rowm { bottom: var(--s-5); } .scroller.barover ~ .rowdock .rowm { bottom: 72px; }
+.rowm { --row: var(--bg); position: absolute; left: 0; bottom: var(--s-3); height: 28px; padding: 0; border: 0; border-radius: var(--r-md); background: var(--row); box-shadow: inset 0 0 0 1px var(--line-strong), 0 1px 2px rgba(16,17,20,0.05); color: var(--text-dim); font: var(--t-sm)/28px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: left; overflow: hidden; contain: layout paint; }
+/* (20px over the row, 12 under it) */ .convo:not(.saying):has(> .rowroom) { padding-bottom: var(--s-3); } .scroller.barover ~ .rowdock .rowm { bottom: 72px; }
 .rowm:not(:disabled):hover { --row: color-mix(in srgb, var(--text) 5%, var(--bg)); color: var(--text); } /* --hover, but solid: words pass under the arrow */
 .rowm:focus-visible { outline-offset: -2px; }
 .rmk { position: absolute; left: 6px; top: 5px; width: 18px; height: 18px; display: grid; place-items: center; }
@@ -564,11 +576,8 @@ button.act:hover { color: var(--text); }
 .stx.mono { font: var(--t-sm) var(--mono); }
 .schev { flex: none; display: grid; place-items: center; color: var(--text-faint); transition: transform var(--d-base) var(--ease-move); }
 .schev svg { width: 12px; height: 12px; }
-.srow.open > .srb .schev, .gopen > .ahd .schev { transform: rotate(90deg); }
+.srow.open > .srb .schev { transform: rotate(90deg); }
 .sbad { color: var(--bad); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* Opened, the row stays at the top while you're anywhere in its steps: one click closes them. */
-.ahd { max-width: 100%; display: flex; }
-.gopen > .ahd { position: sticky; top: 0; z-index: 3; align-self: stretch; margin: -8px 0 -2px; padding: 8px 0; background: linear-gradient(var(--bg) 80%, transparent); }
 .sbox { box-shadow: 0 0 0 1px var(--line-strong); border-radius: var(--r-lg); display: flex; flex-direction: column; min-width: 0; }
 .srow { display: flex; flex-direction: column; min-width: 0; }
 .srow + .srow, .srow > .sdet { border-top: 1px solid var(--line); }
@@ -580,7 +589,7 @@ button.act:hover { color: var(--text); }
 .srb .stx { max-width: 70%; }
 .srb .sgist { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-faint); }
 .srb .sgist.sbad { color: var(--bad); }
-.srb .atm, .act .atm { flex: none; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.srb .atm { flex: none; color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .sdet { padding: 10px 14px 10px 34px; display: flex; flex-direction: column; min-width: 0; }
 .sgroup > .sbox > .sdet { padding-left: 14px; }
 .slab { color: var(--text-faint); font-size: var(--t-xs); margin-bottom: 4px; }
@@ -591,7 +600,7 @@ button.act:hover { color: var(--text); }
 .sout, .scmd { margin-bottom: 10px; padding: 8px 10px; border-radius: var(--r-md); background: var(--bg-soft); font: var(--t-xs)/1.6 var(--mono); color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; user-select: text; }
 .sout.sbad { color: var(--bad); }
 .sfoot { display: flex; gap: var(--s-1); margin: 0 -8px; }
-.sdet .thumb, .sgroup > .thumb { margin: 2px 0 var(--s-2); }
+.sdet .thumb { margin: 2px 0 var(--s-2); }
 .ause { display: grid; flex: none; line-height: 1; transition: transform var(--d-base) var(--ease-out); }
 .ause + .ause { margin-left: -4px; }
 /* A subagent: a row (family.css), and open, its steps and answer under it. */
@@ -741,7 +750,7 @@ body.dropping .bar2 { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(-
 .job b { flex: 0 1 auto; min-width: 0; max-width: none; } .job .fm-x { flex: 1 1000 0; }
 .job .in { flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-faint); font-size: var(--t-sm); }
 .job .st { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--text-dim); font-size: var(--t-sm); font-variant-numeric: tabular-nums; white-space: nowrap; } .job .st.f { color: var(--bad); }
-.act .inws { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; padding-left: 8px; border-left: 1px solid var(--line-strong); line-height: 14px; color: var(--text-faint); }
+.wl .inws { flex: none; max-width: 40%; padding-left: 8px; border-left: 1px solid var(--line-strong); line-height: 14px; }
 .yimg { width: 88px; height: 88px; border: 0; border-radius: var(--r-lg); overflow: hidden; background: var(--bg-soft); box-shadow: var(--e-0); padding: 0; transition: box-shadow var(--d-fast) var(--ease-out); }
 .yimg img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .yimg:hover { box-shadow: var(--e-1); }

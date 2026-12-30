@@ -4,8 +4,8 @@
 // there (#writing) and, once the answer itself has come, in its place (place); when all of it shows, the item is drawn as ever.
 const { WORDS, still, spring, beat, paced, stopsOf, soFar, Fade, fadeWords } = require('../ui/pages/words.js');
 
-// o: { $, S (app.js), html(text) → as HTML, now() (the Mac's clock), drawn(k): that item is all there, row(): draws the row at work }
-function writer({ $, S, html, now, drawn, row: rowAt }) {
+// o: { $, S (app.js), rested(): the glide is over, html(text) → as HTML, now() (the Mac's clock), drawn(k): that item is all there, row(): draws the row at work }
+function writer({ $, S, html, now, drawn, rested, row: rowAt }) {
   const W = Object.assign({ k: '', el: null, raf: 0, t: null }, WORDS); // k: the item it is, '': none
   const goes = (t) => t.status === 'running' || t.status === 'needs'; // (a card waits for the user: the turn goes on after it)
   /* ---------- What comes ---------- */
@@ -131,7 +131,7 @@ function writer({ $, S, html, now, drawn, row: rowAt }) {
     G.raf = requestAnimationFrame(on);
   }
   function move() { const c = $('.cv'); if (c) c.style.transform = G.y ? `translateY(${G.y.toFixed(2)}px)` : ''; }
-  function rest() { cancelAnimationFrame(G.raf); Object.assign(G, { y: 0, v: 0, raf: 0 }); move(); }
+  function rest() { const on1 = !!G.raf; cancelAnimationFrame(G.raf); Object.assign(G, { y: 0, v: 0, raf: 0 }); move(); if (on1) rested(); }
   // A finger on it: it stops where it is on screen, and the scroll goes on from there.
   function held() { if (!G.raf) return; const y = G.y; rest(); $('.scroll').scrollTop -= y; }
 
@@ -139,6 +139,6 @@ function writer({ $, S, html, now, drawn, row: rowAt }) {
   function pull(y) { cancelAnimationFrame(G.raf); Object.assign(G, { y, v: 0, raf: 0 }); move(); }
   function drop(v) { if (!G.y || G.raf) return; G.v = v; G.at = beat(); G.raf = requestAnimationFrame(on); }
 
-  return { pull, drop, more, came, place, picked, stop: () => { stop(); rest(); }, glide, held, W };
+  return { pull, drop, more, came, place, picked, stop: () => { stop(); rest(); }, glide, held, W, moving: () => !!G.raf || !!G.y };
 }
 module.exports = { writer };

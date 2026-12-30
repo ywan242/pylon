@@ -11,6 +11,7 @@ const { EventEmitter } = require('events');
 const { Link } = require('./link');
 const { push, cleanSub } = require('./push');
 const STEPS = require('../ui/pages/steps.js');
+const { turnsOf, aheadOf } = require('../ui/pages/turns.js');
 const { tail } = require('./suggested');
 const { WordsOut } = require('./words-out');
 
@@ -48,59 +49,116 @@ function lineOf(t) {
 }
 // A conversation as a list of things to draw (t: main.js, phoneTask). → { items, more: there's earlier }
 function itemsOf(t, want, mac) {
-  const out = [], n = t.steps.length;
+  const n = t.steps.length, w = maker(t, mac, false);
   // Only as far back as is shown: whole hundreds of steps, so what's on screen doesn't change its groups as it grows.
   const from = Math.max(0, Math.floor((n - want * 12) / STEP_CUT) * STEP_CUT);
+  if (!from) w.prompt();
+  w.walk(from, n);
+  return lastOf(w.out, want, from);
+}
+// So many at a time, and not one fewer at the top for each one more at the end.
+function lastOf(out, want, from) {
+  const at = Math.max(0, Math.ceil((out.length - want) / (MORE / 2)) * (MORE / 2));
+  return { items: out.slice(at), more: at > 0 || from > 0 };
+}
+// Makes them of its steps. lines: messages sent and come stand among what it did, in one line with it (ui/pages/fold.js, isRow).
+function maker(t, mac, lines) {
+  const out = [];
   const you = (k, s) => {
     if (s.comments) out.push({ k, t: 'you', text: (s.comments.items || []).map((x) => `${x.n}. ${x.text}`).join('\n'), on: s.comments.on, at: s.at });
     else if (s.from) out.push({ k, t: 'msg', who: s.from.name, text: s.text, files: files(s.files), things: things(t, s.things), at: s.at });
     else out.push({ k, t: 'you', ...(s.who ? { by: s.who.name } : {}), text: s.text, on: s.on || '', re: s.re || '', files: files(s.files), at: s.at });
   };
-  if (!from && (t.kind !== 'agent' || t.prompt)) you('p', { text: t.prompt, from: t.from, ...(t.there ? { who: { name: t.there.from } } : {}), files: t.attached, at: t.created });
+  const prompt = () => { if (t.kind !== 'agent' || t.prompt) you('p', { text: t.prompt, from: t.from, ...(t.there ? { who: { name: t.there.from } } : {}), files: t.attached, at: t.created }); };
   let run = [];
   // Steps, one after another: one line for all of them, what each did behind it.
   const done = () => {
     if (!run.length) return;
     const bad = run.filter((x) => x.bad).length, l = run.filter((x) => !x.going);
-    if (l.length) out.push({ k: run[0].k, t: 'did', text: l.length === 1 && l[0].n === 1 ? l[0].d.text : STEPS.sumText(l), bad, list: l.length > 1 ? l.slice(-30).map((x) => cut(x.d.text, 120) + (x.n > 1 ? ` ×${x.n}` : '')) : [] });
+    if (l.length === 1 && l[0].msg) out.push(l[0].it);
+    else if (l.length) out.push({ k: run[0].k, t: 'did', text: l.length === 1 && l[0].n === 1 ? l[0].d.text : STEPS.sumText(l, lines ? 4 : 3), bad, list: l.length > 1 ? l.slice(-30).map((x) => (x.msg ? x.it : cut(x.d.text, 120) + (x.n > 1 ? ` ×${x.n}` : ''))) : [] });
     run = [];
   };
-  for (let i = from; i < n; i++) {
-    const s = t.steps[i], k = String(i);
-    if (s.sub) continue; // a subagent's
-    if (s.kind === 'cmd') {
-      if ((/^pyl crew\b/.test(s.cmd || '') && s.state !== 'error') || STEPS.sentHere(t, s, i)) continue;
-      const read = /^read (\S+)$/.exec(s.cmd || '');
-      if (read && (s.image || STEPS.IS_SHOT.test(read[1]))) continue;
-      const d = STEPS.describe(s.cmd || '', s.out, s.desc), bad = s.state === 'error', last = run[run.length - 1];
-      if (last && !bad && !last.bad && last.d.text === d.text && last.d.icon === d.icon && s.state !== 'run') last.n++;
-      else run.push({ k, d, n: 1, bad, going: s.state === 'run' });
-      continue;
+  const near = (i) => ((t.needsIn || {})[i] || []).forEach((n, j) => out.push({ k: `${i}n${j}`, t: 'need', id: n.task, who: n.name, text: `${n.name}${n.card ? `: ${n.card.title}` : ` · ${n.said}`}`, ...(n.card ? { card: nearCard(n.card, mac) } : { said: n.said }) }));
+  // may(i): whether that one is among them.
+  function walk(from, to, may = () => true) {
+    for (let i = from; i < to; i++) {
+      const s = t.steps[i], k = String(i);
+      if (s.sub || !may(i) || (s.kind === 'made' && !(s.things || []).length)) continue; // (sub: a subagent's; no things: its cards moved under the answer)
+      if (s.kind === 'cmd') {
+        if ((/^pyl crew\b/.test(s.cmd || '') && s.state !== 'error') || STEPS.sentHere(t, s, i)) continue;
+        const read = /^read (\S+)$/.exec(s.cmd || '');
+        if (read && (s.image || STEPS.IS_SHOT.test(read[1]))) continue;
+        const d = STEPS.describe(s.cmd || '', s.out, s.desc), bad = s.state === 'error', last = run[run.length - 1];
+        if (last && !last.msg && !bad && !last.bad && last.d.text === d.text && last.d.icon === d.icon && s.state !== 'run') last.n++;
+        else run.push({ k, d, n: 1, bad, going: s.state === 'run' });
+        continue;
+      }
+      if (s.kind === 'plan') continue;
+      const job = s.kind === 'sent' && !!((t.assist && t.assist.jobs) || {})[i], who = s.kind === 'sent' ? s.to || {} : s.kind === 'you' && !s.comments && !s.ran ? s.from : null;
+      if (lines && who && !job) {
+        const to = s.kind === 'sent', name = (who.kind === 'loop' ? 'Keep going' : who.name) || '';
+        run.push({ k, n: 1, msg: to ? 'to' : 'from', who: name, it: { k, t: 'msg', line: true, ...(to ? { to } : {}), ...(who.hook ? { hook: true } : {}), who: name, text: s.text, files: files(s.files), things: things(t, s.things), at: s.at } });
+        continue;
+      }
+      done();
+      if (s.kind === 'you' && s.ran) continue; // (a command they ran: its card says so)
+      if (s.kind === 'you') you(k, s);
+      else if (s.kind === 'text') {
+        if (s.text.trim()) out.push({ k, t: 'say', text: s.text, at: s.at || 0 });
+        // The cards of the agents it speaks of (main.js, needsIn): each to answer here, or how it ended.
+        near(i);
+      }
+      else if (s.kind === 'sent') out.push({ k, t: 'msg', to: true, who: (s.to || {}).name || '', text: s.text, files: files(s.files), things: things(t, s.things), at: s.at });
+      else if (s.kind === 'made') out.push({ k, t: 'things', things: things(t, s.things) });
+      else if (s.kind === 'files' && s.shown) out.push({ k, t: 'things', files: files(s.names) });
+      else if (s.kind === 'agent') out.push({ k, t: 'did', text: `Subagent: ${s.title}`, bad: s.state === 'error' ? 1 : 0, list: [], going: s.state === 'run', sign: s.state === 'run' ? 'run' : s.state === 'error' ? 'bad' : 'ok' });
+      else if (s.kind === 'crew' && s.op === 'msg') out.push({ k, t: 'msg', who: s.from, text: s.text, files: [], things: [], at: s.at });
+      else if (s.kind === 'signup') out.push({ k, t: 'did', text: `Signed up to ${s.name}${s.as ? ` as ${s.as}` : ''}`, bad: 0, list: [], sign: 'ok' });
+      else if (s.kind === 'changed') out.push({ k, t: 'did', text: `Changed ${(s.names || []).join(', ') || 'it'}`, bad: 0, list: [], sign: 'ok' });
+      else if (s.kind === 'note' && s.text) out.push({ k, t: 'meta', text: s.text, bad: s.tone === 'error' });
+      else if (s.kind === 'hooknote') out.push({ k, t: 'meta', text: s.text, bad: false });
     }
-    if (s.kind === 'plan') continue;
     done();
-    if (s.kind === 'you' && s.ran) continue; // (a command they ran: its card says so)
-    if (s.kind === 'you') you(k, s);
-    else if (s.kind === 'text') {
-      if (s.text.trim()) out.push({ k, t: 'say', text: s.text, at: s.at || 0 });
-      // The cards of the agents it speaks of (main.js, needsIn): each to answer here, or how it ended.
-      ((t.needsIn || {})[i] || []).forEach((n, j) => out.push({ k: `${k}n${j}`, t: 'need', id: n.task, who: n.name, text: `${n.name}${n.card ? `: ${n.card.title}` : ` · ${n.said}`}`, ...(n.card ? { card: nearCard(n.card, mac) } : { said: n.said }) }));
-    }
-    else if (s.kind === 'sent') out.push({ k, t: 'msg', to: true, who: (s.to || {}).name || '', text: s.text, files: files(s.files), things: things(t, s.things), at: s.at });
-    else if (s.kind === 'made' && !(s.things || []).length) continue; // (moved under the answer)
-    else if (s.kind === 'made') out.push({ k, t: 'things', things: things(t, s.things) });
-    else if (s.kind === 'files' && s.shown) out.push({ k, t: 'things', files: files(s.names) });
-    else if (s.kind === 'agent') out.push({ k, t: 'did', text: `Subagent: ${s.title}`, bad: s.state === 'error' ? 1 : 0, list: [], going: s.state === 'run', sign: s.state === 'run' ? 'run' : s.state === 'error' ? 'bad' : 'ok' });
-    else if (s.kind === 'crew' && s.op === 'msg') out.push({ k, t: 'msg', who: s.from, text: s.text, files: [], things: [], at: s.at });
-    else if (s.kind === 'signup') out.push({ k, t: 'did', text: `Signed up to ${s.name}${s.as ? ` as ${s.as}` : ''}`, bad: 0, list: [], sign: 'ok' });
-    else if (s.kind === 'changed') out.push({ k, t: 'did', text: `Changed ${(s.names || []).join(', ') || 'it'}`, bad: 0, list: [], sign: 'ok' });
-    else if (s.kind === 'note' && s.text) out.push({ k, t: 'meta', text: s.text, bad: s.tone === 'error' });
-    else if (s.kind === 'hooknote') out.push({ k, t: 'meta', text: s.text, bad: false });
   }
-  done();
-  // So many at a time, and not one fewer at the top for each one more at the end.
-  const at = Math.max(0, Math.ceil((out.length - want) / (MORE / 2)) * (MORE / 2));
-  return { items: out.slice(at), more: at > 0 || from > 0 };
+  return { out, walk, prompt, near };
+}
+
+/* ---------- Turn by turn, what's over in one line (ui/pages/turns.js) ---------- */
+const turnsAt = (t, from) => turnsOf(t, from, { on: t.status === 'running' || (t.status === 'needs' && !!(t.working || t.there)), stopped: t.status === 'stopped' && !t.interrupted, ahead: aheadOf(t.steps, from) });
+const foldK = (x) => `w${x.key}`;
+// The same list, where a turn that's over has a line for its work: { t: 'fold', text, at, stop }. What the line stands for comes when
+// it's opened (foldOf), or with it (in) for those the phone showed at work (flat): it folds them itself. on: the turns at work.
+function foldedOf(t, want, mac, flat) {
+  const n = t.steps.length, on = [];
+  for (let back = want * 12, tries = 0; ; back += want * 24, tries++) {
+    // Back to where a turn begins, unless that's far: the line knows what it doesn't see (aheadOf).
+    const a = Math.max(0, Math.floor((n - back) / STEP_CUT) * STEP_CUT), x0 = a && aheadOf(t.steps, a), from = x0 && a - x0.i < 600 ? x0.i : a;
+    const w = maker(t, mac, true), l = turnsAt(t, from);
+    if (!from) w.prompt();
+    for (const x of l) {
+      if (x.on || !x.line) { w.walk(x.from, x.to); continue; }
+      const head = x.from + x.head;
+      w.walk(x.from, head);
+      w.out.push({ k: foldK(x), t: 'fold', text: x.line, at: x.at, ...(x.stopped ? { stop: true } : {}), ...(flat.has(foldK(x)) ? { in: inOf(t, x, mac) } : {}) });
+      // (What the user did about a card under words in the line stays: it's theirs.)
+      let i = head;
+      for (const f of x.fold) if ((t.needsIn || {})[f]) { w.walk(i, f, (j) => !x.fold.has(j)); w.near(f); i = f; }
+      w.walk(i, x.to, (j) => !x.fold.has(j));
+    }
+    // Many steps may be few lines: further back then, till there's enough to read.
+    if (from && w.out.length < want / 2 && !(l[0] && l[0].on) && tries < 8) continue;
+    for (const x of l) if (x.on) on.push(foldK(x));
+    return Object.assign(lastOf(w.out, want, from), { on, said: !!(l.length && l[l.length - 1].stopped) }); // (said: the line says it was stopped)
+  }
+}
+const inOf = (t, x, mac) => { const w = maker(Object.assign({}, t, { needsIn: null }), mac, true); w.walk(x.from, x.to, (i) => x.fold.has(i)); return w.out; };
+// What one line stands for, k: its item's. null: there's none such.
+function foldOf(t, k, mac) {
+  const i = /^w\d+$/.test(k) ? Number(k.slice(1)) : -1;
+  if (i < 0 || i >= t.steps.length) return null;
+  const x = turnsAt(t, i)[0];
+  return x && x.line ? inOf(t, x, mac) : null;
 }
 /* ---------- Commands it suggested (a ```sh block in what it said) ---------- */
 // What's on its card, in one word: the command, and how it stands there. Run counts only for just that, so once.
@@ -163,8 +221,9 @@ function cardsOf(t, mac) {
     return Object.assign(x, { id: c.task, who: c.name, at: c.at });
   });
 }
-function talkOf(t, want, mac) {
-  const l = itemsOf(t, want, mac);
+// flat: for a phone that folds (foldedOf); null: one with an older page.
+function talkOf(t, want, mac, flat = null) {
+  const l = flat ? foldedOf(t, want, mac, flat) : itemsOf(t, want, mac);
   return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working && !(t.there && t.nostop), now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), cards: cardsOf(t, mac), ...(t.signedIn ? { in: t.signedIn } : {}), site: t.site ? { conn: t.site.conn, name: t.site.name, host: t.site.host || '' } : null, error: t.error || '', cut: t.status === 'stopped' && !!t.interrupted,
     first: t.first && t.first.about ? { about: t.first.about.replace('on this Mac', 'on your Mac'), starts: t.first.starts, wait: !!t.first.wait } : null,
     took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
@@ -202,7 +261,7 @@ function doingOf(t, one) {
 class Phone {
   constructor(d, link) {
     this.phone = true; this.live = null; // live: the page it uses (site-far.js): { id: the conversation, at: last asked for }
-    Object.assign(this, { d, id: d.id, name: d.name, link, on: false, used: 0, talk: '', want: MORE, last: {}, files: new Map() });
+    Object.assign(this, { d, id: d.id, name: d.name, link, on: false, used: 0, talk: '', want: MORE, last: {}, flat: null, files: new Map() });
   }
   inUse() { return this.on && this.link.isOpen && Date.now() - this.used < IN_USE; }
 }
@@ -232,7 +291,7 @@ class Phones extends EventEmitter {
     // What's on its screen: the list, or one conversation (talk), so far back (want). It's sent as it is, then as it changes.
     l.handle('look', did((a) => {
       p.talk = a.talk && this.o.task(String(a.talk)) ? String(a.talk) : '';
-      p.want = Math.min(2000, Math.max(MORE, a.want | 0)); p.last = {}; p.words.clear();
+      p.want = Math.min(2000, Math.max(MORE, a.want | 0)); p.last = {}; p.flat = a.folds ? new Set() : null; p.words.clear();
       if (p.talk) this.o.seen(p.talk);
       this.o.looked();
       setImmediate(() => this.send(p));
@@ -245,6 +304,8 @@ class Phones extends EventEmitter {
     // The message box had been tapped and no keyboard came: it got a new box. Said in the log, as nobody sees it here.
     l.handle('nokeys', did((a) => { this.o.noKeys(String(a.tap || '').replace(/[^\w ,+-]/g, '').slice(0, 200)); return true; }));
     l.handle('away', () => { p.hush(); this.unlive(p); if (p.on) { p.on = false; this.emit('change', p); } return true; });
+    // What a turn's one line stands for, opened there.
+    l.handle('fold', did((a) => ({ items: foldOf(may(a.id), String(a.k || ''), this.o.name()) })));
     l.handle('past', did((a) => this.o.past({ before: String(a.before || ''), n: a.n | 0 })));
     l.handle('say', did((a) => this.say(p, may(a.id), a)));
     l.handle('file', did((a) => this.file(p, a)));
@@ -342,7 +403,8 @@ class Phones extends EventEmitter {
   sendTalk(p) {
     const t = this.o.task(p.talk);
     if (!t) { p.link.event('gone', { id: p.talk }); p.talk = ''; return; }
-    const { items, ...head } = talkOf(t, p.want, this.o.name());
+    const { items, ...head } = talkOf(t, p.want, this.o.name(), p.flat);
+    if (p.flat) p.flat = new Set([...p.flat, ...head.on].slice(-6));
     const all = items.map((x) => JSON.stringify(x)), was = p.last.items || [], h = JSON.stringify(head);
     let same = 0;
     while (same < all.length && same < was.length && all[same] === was[same]) same++;
@@ -412,4 +474,4 @@ class Phones extends EventEmitter {
     return true;
   }
 }
-module.exports = { nearCard, Phones, doingOf, homeOf, talkOf, itemsOf, cardOf, lineOf };
+module.exports = { nearCard, Phones, doingOf, homeOf, talkOf, itemsOf, foldOf, cardOf, lineOf };

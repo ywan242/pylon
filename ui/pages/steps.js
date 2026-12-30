@@ -152,12 +152,18 @@ const KIND = {
   read: ['looked at', 'page', 'pages'], shot: ['took', 'screenshot', 'screenshots'], memo: ['used', 'memo note', 'memo notes'],
   vault: ['used', 'vault item', 'vault items'], add: ['added', 'connection', 'connections'], api: ['made', 'API call', 'API calls'], run: ['ran', 'command', 'commands'],
 };
-function sumText(items) {
-  const n = {}, order = [];
-  items.forEach((it) => { const k = KIND[it.d.icon] ? it.d.icon : 'run'; if (!(k in n)) { n[k] = 0; order.push(k); } n[k] += it.n; });
+// Messages among them (it.msg: 'to' or 'from', it.who) are said with whom: "wrote to Review". most: how many kinds are named.
+function sumText(items, most = 3) {
+  const n = {}, order = [], who = { to: [], from: [] };
+  items.forEach((it) => {
+    const k = it.msg || (KIND[it.d.icon] ? it.d.icon : 'run');
+    if (!order.includes(k)) order.push(k);
+    if (it.msg) { if (!who[k].includes(it.who)) who[k].push(it.who); } else n[k] = (n[k] || 0) + it.n;
+  });
+  const and = (l) => (l.length > 2 ? `${l.length} agents` : l.join(' and '));
   // Clicking and typing on the same page read better as one thing.
-  const parts = order.map((k) => { const [v, one, many] = KIND[k]; return k === 'memo' ? 'used the memo' : k === 'click' || k === 'type' || k === 'find' ? `${v} ${n[k] === 1 ? 'once' : n[k] === 2 ? 'twice' : n[k] + ' times'}` : `${v} ${n[k]} ${n[k] === 1 ? one : many}`; });
-  const txt = (parts.length > 3 ? parts.slice(0, 3).concat('and more') : parts).join(', ');
+  const parts = order.map((k) => { if (who[k]) return `${k === 'to' ? 'wrote to' : 'heard from'} ${and(who[k])}`; const [v, one, many] = KIND[k]; return k === 'memo' ? 'used the memo' : k === 'click' || k === 'type' || k === 'find' ? `${v} ${n[k] === 1 ? 'once' : n[k] === 2 ? 'twice' : n[k] + ' times'}` : `${v} ${n[k]} ${n[k] === 1 ? one : many}`; });
+  const txt = (parts.length > most ? parts.slice(0, most).concat('and more') : parts).join(', ');
   return txt[0].toUpperCase() + txt.slice(1);
 }
 // The step running now, in words that say it's going on: "Editing task.js", not "Edited".

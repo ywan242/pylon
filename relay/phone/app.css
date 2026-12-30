@@ -84,15 +84,15 @@ h2.g.first { padding-top: 4px; }
 .tb b { font-weight: 500; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* The conversation */
-.cvc { display: flex; flex-direction: column; min-height: 100%; overflow: clip; } /* the glide (phone/saying.js) moves .cv: never past the end */
-.cv { display: flex; flex-direction: column; gap: 14px; padding: 16px 16px 14px; flex: 1 0 auto; }
+.cvc { display: flex; flex-direction: column; min-height: 100%; overflow: clip; position: relative; } /* the glide (phone/saying.js) moves .cv: never past the end */
+.cv { display: flex; flex-direction: column; gap: 20px; padding: 16px 16px 14px; flex: 1 0 auto; }
 .cv > * { flex: none; max-width: 100%; }
 .cv .list-in { display: contents; }
 .say:empty { display: none; }
 .you { align-self: flex-end; max-width: 84%; padding: 9px 14px; border-radius: 16px; background: var(--bg-soft); box-shadow: inset 0 0 0 1px var(--line); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .you small { display: block; color: var(--text-dim); font-size: 13px; line-height: 18px; }
 .yf { align-self: flex-end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 84%; }
-.yf + .you, .you + .meta { margin-top: -6px; }
+.yf + .you, .you + .meta { margin-top: -12px; }
 .pic { display: block; border-radius: 14px; overflow: hidden; background: var(--bg-soft); box-shadow: inset 0 0 0 1px var(--line); min-width: 96px; min-height: 96px; }
 .pic img { display: block; max-width: 100%; max-height: 260px; }
 .meta { font-size: 13px; line-height: 18px; color: var(--text-faint); overflow-wrap: anywhere; display: flex; align-items: center; gap: 8px; }
@@ -140,8 +140,17 @@ h2.g.first { padding-top: 4px; }
 .rar { position: absolute; right: 0; top: 0; bottom: 0; padding: 0 10px 0 9px; clip-path: inset(0 0 0 3px); border-radius: 0 12px 12px 0; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text-faint); display: grid; place-items: center; } .rowm:disabled .rar svg { visibility: hidden; }
 @keyframes rowgem { from { transform: translateX(calc(-100% / 37)); } to { transform: translateX(-100%); } }
 @media (prefers-reduced-motion: reduce) { .rgem i { animation: none; } }
+/* What an agent did, one line under the sentence it said first; and, once its turn is over, all of it in one (.sum; phone/fold.js). 44 to tap. */
+.say { transition: color .24s ease-out; } .say.past { color: var(--text-dim); }
+.wl { position: relative; display: flex; align-items: center; width: fit-content; max-width: 100%; min-width: 0; height: 28px; padding: 0; color: var(--text-faint); font: 14px/28px var(--font); font-variant-numeric: tabular-nums; text-align: left; white-space: nowrap; }
+button.wl::after { content: ""; position: absolute; inset: -8px 0; } .wl[aria-expanded="true"] { color: var(--text-dim); }
+.wl > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .wl > b { flex: none; max-width: 60%; margin-right: 8px; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--text-dim); }
+.wl > i { flex: none; margin-left: 6px; font-style: normal; } .wl > .bad { color: var(--bad); } .wl > svg { flex: none; margin-left: 4px; } .wl.sum[aria-expanded="true"] > svg { transform: rotate(90deg); }
+.foldgone > .say { transition: none; }
+.list-in:has(> .say:last-child) + .list-in > .wl:first-child:not(.sum) { margin-top: -20px; } .wl.sum { margin-bottom: -12px; } .wl.sum[aria-expanded="true"] { margin-bottom: -8px; }
+.list-in + .list-in > :is(.you, .yf):first-child { margin-top: 14px; }
 button.fm-did { position: relative; } button.fm-did::after { content: ""; position: absolute; inset: -6px 0; } .fm-did[aria-expanded="true"] > .fm-turn svg { transform: rotate(180deg); } .fm-did em { margin-left: 6px; font-style: normal; color: var(--bad); white-space: nowrap; }
-.dl { margin: 0; padding: 0 0 0 14px; list-style: none; color: var(--text-dim); font-size: 14px; line-height: 20px; border-left: 2px solid var(--line); } .dl li { margin: 5px 0; overflow-wrap: anywhere; }
+.dl { margin: 0; padding: 0 0 0 16px; list-style: none; color: var(--text-faint); font-size: 14px; line-height: 20px; } .dl li { padding: 4px 0; overflow-wrap: anywhere; } .dl li:has(> *) { padding: 0; color: var(--text); } .wl + .dl { margin-top: -20px; }
 
 /* A command it suggested (ui/pages/runcard.js): a light card while it waits, one row without a frame once it runs */
 .runcard { position: relative; min-width: 0; }

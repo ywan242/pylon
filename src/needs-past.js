@@ -129,6 +129,7 @@ function past(o) {
     did: (task, q, said, more) => { if (said) told.set(`${task} ${q}`, Object.assign({}, more, { said, at: Date.now() })); },
     went: (task, q, how) => { const k = `${task} ${q}`; if (!(told.get(k) || {}).said) told.set(k, { how, at: Date.now() }); },
     newest: () => newest,
+    one: (id) => all.get(id) || null,
     // Newest end first, n at a time. before: the id of the last one it has. → { list, more }
     page: (before, n) => { const l = ended(), at = before ? l.findIndex((e) => e.id === before) + 1 : 0, list = before && !at ? [] : l.slice(at, at + n); return { list, more: at + list.length < l.length && list.length > 0 }; },
   };

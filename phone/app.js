@@ -17,6 +17,7 @@ const { runHtml, runMover, runCopied, runPicked } = require('../ui/pages/runcard
 const { spring, beat, less, still, fadeWords } = require('../ui/pages/words.js');
 const { talker } = require('./voice.js');
 const { writer } = require('./saying.js');
+const { folder } = require('./fold.js');
 const liveSite = require('./live.js');
 
 const app = document.getElementById('app');
@@ -146,7 +147,7 @@ const call = (fn, d) => (S.up ? S.link.call(fn, d) : Promise.reject(new Error('T
 // Says what's on this phone's screen; what comes back, and every change of it, are events.
 function look() {
   if (document.hidden) return;
-  call('look', { talk: at(), want: S.want }).then((r) => {
+  call('look', { talk: at(), want: S.want, folds: 1 }).then((r) => {
     if (r.mac && r.mac !== S.dev.name) { S.dev.name = r.mac; keep(KEY, S.dev); }
     S.vapid = r.key || ''; S.push = !!r.push;
     subAgain(); if (S.page === 'home') drawHome();
@@ -170,10 +171,11 @@ function got(ev, d) {
     if (d.keep > was.length) { look(); return undefined; } // (not what it was said to)
     S.talk = Object.assign(d, { items: was.slice(0, d.keep).concat(d.items) });
     if (S.page === 'talk') writing.came(S.talk, was);
+    const goes = folds.came(S.talk);
     siteOver();
     S.out = S.out.filter((m) => !m.gone);
     S.busy = '';
-    if (S.page === 'talk' && was.length) drawTalk(d.keep); else draw();
+    if (S.page === 'talk' && was.length) { if (goes) folds.moved((f) => drawTalk(-1, f)); else drawTalk(-1); } else draw();
   }
   return undefined;
 }
@@ -238,7 +240,7 @@ function go(id) { saveTop(); history.pushState({ talk: id }, '', location.href);
 function moved() {
   if (S.talk && S.page === 'talk' && S.talk.id === at() && app.dataset.id === at()) { closeBig(); closeSheet(); drawSee(); return; } // something in it opened, or closed again
   heard.stop(); writing.stop();
-  S.want = MORE; S.open.clear(); S.done = S.held = S.card = S.boxQ = null; S.busy = ''; S.talk = null; closeBig(); closeSheet(); closeSee(); draw(); if (inPj() && S.page === 'project') lookPj(); look();
+  S.want = MORE; S.open.clear(); folds.clear(); S.done = S.held = S.card = S.boxQ = null; S.busy = ''; S.talk = null; closeBig(); closeSheet(); closeSee(); draw(); if (inPj() && S.page === 'project') lookPj(); look();
 }
 // Where the voice takes them: an agent's conversation, or the list ('').
 function visit(id) {
@@ -601,13 +603,17 @@ function itemHtml(x) {
   if (x.t === 'you') return `${(x.files || []).length ? `<div class="yf">${x.files.map((f, n) => fileHtml(f, x.k, n)).join('')}</div>` : ''}${x.text || x.re ? `<div class="you">${x.by ? `<small>${esc(x.by)}</small>` : ''}${x.on || x.re ? `<small>${esc(x.re || `On ${x.on}`)}</small>` : ''}${esc(x.text)}</div>` : ''}`;
   if (x.t === 'say') return sayHtml(x);
   if (x.t === 'msg') {
-    const g = gist(x.text), at1 = `data-open="${esc(x.k)}"`, long = x.to || isLong(x.text, 5, 42);
+    const g = gist(x.text), at1 = `data-open="${esc(x.k)}"`, long = x.to || x.line || isLong(x.text, 5, 42);
+    if (x.line && !open) return `<button class="wl" ${at1} aria-expanded="false"><b>${x.to ? 'Wrote to' : x.hook ? 'Hook:' : 'Heard from'} ${esc(x.who)}</b><span>${esc(g.first || [].concat(x.things || [], x.files || []).map((y) => y.name).join(', '))}</span></button>`;
     if (x.to && !open) return `<button class="fm-row" ${at1} aria-expanded="false">${FAM_ICON.go}<b>To ${esc(x.who)}</b><span class="fm-x">${esc(g.first || [].concat(x.things || [], x.files || []).map((y) => y.name).join(', '))}</span>${FAM_ICON.down}</button>`;
     return msgBox({ press: at1, mark: famMark(x.who), name: `<b class="fm-name">${x.to ? '<i>To</i> ' : ''}${esc(x.who)}</b>`, time: timeOf(x.at), fold: at1, long, open, html: open || !long ? md(loose(x.text)) : '', first: g.first, rest: g.rest, atts: things(x, open ? '' : at1, open) });
   }
+  // A turn that's over, its work in one line; opened, it says when that was (nothing can be pointed at here).
+  if (x.t === 'fold') { const up = open && folds.has(x.k); return `<button class="wl sum" data-fold="${esc(x.k)}" aria-expanded="${up}"><span>${esc(x.text)}</span>${up && x.at ? `<i>· ${agoOf(x.at) === 'now' ? 'just now' : `${agoOf(x.at)} ago`}</i>` : ''}${FAM_ICON.right}</button>`; }
   if (x.t === 'did') {
-    const t = `${esc(x.text)}${x.bad ? `<em>${x.list.length ? `${x.bad} failed` : 'failed'}</em>` : ''}`;
-    return x.list.length ? `${didRow({ open, press: `data-open="${esc(x.k)}"`, chev: FAM_ICON.down, html: `<span>${t}</span>` })}${open ? `<ul class="dl">${x.list.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}` : didRow({ sign: x.sign, html: `<span>${t}</span>${x.going && !x.sign ? '<span class="car"></span>' : ''}` });
+    if (x.sign) return didRow({ sign: x.sign, html: `<span>${esc(x.text)}${x.bad ? '<em>failed</em>' : ''}</span>` });
+    const t = `<span>${esc(x.text)}</span>${x.bad ? `<i class="bad">${x.list.length ? `${x.bad} failed` : 'failed'}</i>` : ''}`;
+    return x.list.length ? `<button class="wl" data-open="${esc(x.k)}" aria-expanded="${open}">${t}</button>${open ? `<ul class="dl">${x.list.map((l) => `<li>${l.k ? itemHtml(l) : esc(l)}</li>`).join('')}</ul>` : ''}` : `<div class="wl">${t}</div>`;
   }
   if (x.t === 'things') return things(x, open ? '' : `data-open="${esc(x.k)}"`);
   if (x.t === 'need') return x.card ? '' : needHtml(x); // (while it waits it's over the box: drawCard)
@@ -615,7 +621,9 @@ function itemHtml(x) {
 }
 const group = (x) => { const d = document.createElement('div'); d.className = 'list-in'; d.dataset.k = x.k; d.innerHTML = itemHtml(x); return d; };
 // Its words as they're written (phone/saying.js).
-const writing = writer({ $, S, row: () => drawRow(), html: (text) => md(loose(text)), now, drawn: (k) => { const g = $(`#items > [data-k="${CSS.escape(k)}"]`), x = S.talk && S.talk.items.find((y) => y.k === k); if (!g || !x) return; const d = document.createElement('div'); d.innerHTML = itemHtml(x); if (g.innerHTML !== d.innerHTML) { g.replaceChildren(...d.childNodes); drawRuns(); fillPics(); fillSounds(); } } });
+const writing = writer({ $, S, row: () => drawRow(), html: (text) => md(loose(text)), now, rested: () => folds.soon(), drawn: (k) => { folds.soon(); const g = $(`#items > [data-k="${CSS.escape(k)}"]`), x = S.talk && S.talk.items.find((y) => y.k === k); if (!g || !x) return; const d = document.createElement('div'); d.innerHTML = itemHtml(x); if (g.innerHTML !== d.innerHTML) { g.replaceChildren(...d.childNodes); folds.gray(); drawRuns(); fillPics(); fillSounds(); } } });
+// The work of a turn in one line (phone/fold.js).
+const folds = folder({ $, S, call, writing, draw: (f) => drawTalk(-1, f), lost: (e) => drop(S.up ? e.message : `Not connected to ${mac()}. Try again when it’s back.`) });
 function buildTalk() {
   page('talk', `${bar(S.talk.name)}<div class="scroll"><div class="cvc"><div class="cv"><button class="bt q earlier" data-do="earlier" hidden>Show earlier</button><div class="list-in" id="items"></div><div class="list-in" id="writing"></div><div class="list-in" id="tail"></div></div></div><div id="room"></div></div><div class="dock"><div id="rowat"></div><button class="talk mc" data-do="voice" aria-label="Talk to ${esc(S.talk.name)}">${I.mic(20)}Talk</button><div id="vb"></div><div id="card"></div><div id="dmove" aria-hidden="true"></div><div class="box"><div class="pics" hidden></div><div class="ln"><button class="ib" data-do="attach" aria-label="Add a photo or file">${I.plus}</button><textarea id="text" rows="1" enterkeyhint="enter"></textarea><button class="snd o" data-do="send" aria-label="Send"><span>${I.send}</span></button></div></div><input type="file" id="file" multiple hidden></div>`);
   app.dataset.id = S.talk.id;
@@ -663,15 +671,17 @@ function buildTalk() {
   drawTalk(0); grow(); drawPics();
   if (!S.up) lost();
 }
-function drawTalk(from) {
-  const t = S.talk, box = $('#items'), sc = $('.scroll');
-  const top = sc.scrollTop, below = sc.scrollHeight - top, kids = box.children;
-  // Earlier ones put in front: what's being read stays where it is.
-  const front = from === 0 && kids.length && t.items.length > kids.length && kids[0].dataset.k !== t.items[0].k;
-  const runs = runMoves.was(), stay = ownStay(), sel = writing.picked(), said = from ? answers() : null;
+// from: how many of the first rows stand as they are (-1: see which); fold: a turn folds into its line with it (that does the moving).
+function drawTalk(from, fold) {
+  const t = S.talk, box = $('#items'), sc = $('.scroll'), kids = box.children, had = S.rows || [], l = S.rows = folds.list();
+  if (from < 0) from = had.length === kids.length ? folds.same(had, l) : 0;
+  const top = sc.scrollTop, edge = sc.getBoundingClientRect().top, y = (g) => (g && g.firstElementChild ? g.firstElementChild.getBoundingClientRect() : null);
+  // Further up, what's being read stays where it is, whatever changes over it.
+  const see = !S.end && [...kids].find((g) => { const r = y(g); return r && r.height && r.bottom > edge; }), seen = see && { k: see.dataset.k, y: y(see).top };
+  const runs = fold ? null : runMoves.was(), stay = ownStay(), sel = writing.picked(), said = from ? answers() : null;
   while (kids.length > from) kids[from].remove();
-  box.append(...t.items.slice(from).map(group));
-  writing.place();
+  box.append(...l.slice(from).map((e) => group(e.x)));
+  writing.place(); folds.gray();
   stay(); sel();
   $('[data-do="earlier"]').hidden = !t.more;
   drawFirst();
@@ -681,8 +691,9 @@ function drawTalk(from) {
   if (S.end) S.room.none(); else S.room.trim();
   if (said) answersCome(said);
   let by = 0;
-  if (S.end) { sc.scrollTop = sc.scrollHeight; if (from) { by = sc.scrollTop - top; writing.glide(by); } } else if (front) sc.scrollTop = sc.scrollHeight - below;
-  runMoves.go(runs, by);
+  if (S.end) { sc.scrollTop = sc.scrollHeight; if (from && !fold) { by = sc.scrollTop - top; writing.glide(by); } }
+  else if (seen) { const r = y([...kids].find((g) => g.dataset.k === seen.k)); if (r && Math.abs(r.top - seen.y) > 0.5) sc.scrollTop += r.top - seen.y; }
+  if (runs) runMoves.go(runs, by);
 }
 // What the user answered, among the last rows: a line that wasn't there rises into the conversation.
 const ROWS = '#items > :nth-last-child(-n+30) :is(.you, .fm-did.said), #tail .you';
@@ -702,7 +713,7 @@ function drawTail() {
   if (t.error) h += `<div class="meta bad">${esc(gist(t.error).first)}</div>`;
   for (const m of t.queue) h += `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>${m.text ? `<div class="you">${m.by ? `<small>${esc(m.by)}</small>` : ''}${m.who || m.re ? `<small>${esc(m.who || m.re)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}<div class="meta r1">${m.after ? `Queued after ${esc(m.after)}` : 'Goes when this step is done'}${m.after || m.by ? '' : `<button data-now="${esc(m.id)}">Send now</button>`}</div>`;
   for (const m of mine) { const said = [...(m.picked || []), m.text].filter(Boolean).join('\n'); h += `${m.files.length ? `<div class="yf">${m.files.map((f) => attOne({ name: f.name, still: true })).join('')}</div>` : ''}${said ? `<div class="you">${esc(said)}</div>` : ''}${S.up ? '' : `<div class="meta r1">Goes when ${esc(mac())} is back</div>`}`; }
-  if (t.status === 'stopped') h += `<div class="meta">${t.cut ? 'Stopped when Pylon restarted.' : 'Stopped.'}</div>`;
+  if (t.status === 'stopped' && !(t.said && !t.cut && folds.all())) h += `<div class="meta">${t.cut ? 'Stopped when Pylon restarted.' : 'Stopped.'}</div>`;
   // The row at work stands over it, always last. Once there it stays, also when the turn is over: nothing comes down (until the keyboard goes, fit).
   if (t.now) S.rowOf = t.id;
   if (S.rowOf === t.id) h += '<div class="rowroom"></div>';
@@ -739,7 +750,7 @@ function ticks() {
   for (const i of app.querySelectorAll('[data-run]')) i.textContent = span(now() - Number(i.dataset.run));
   runTicks();
 }
-setInterval(() => { if (!document.hidden) { ticks(); for (const i of app.querySelectorAll('[data-ago]')) i.textContent = agoOf(Number(i.dataset.ago)); } }, 1000);
+setInterval(() => { if (!document.hidden) { ticks(); folds.soon(); for (const i of app.querySelectorAll('[data-ago]')) i.textContent = agoOf(Number(i.dataset.ago)); } }, 1000);
 
 /* What runs now: the row tapped */
 const rowTime = (x) => `<time data-since="${x.since || ''}"></time>`;
@@ -1146,7 +1157,7 @@ function fillSounds() {
     if (S.auds.has(id)) continue;
     call('sound', { id: at(), at: a, n: Number(n), what, from: -1 }).then((x) => {
       S.auds.set(id, x);
-      const now = [...app.querySelectorAll('.aud')].find((y) => y.dataset.aud === k), item = S.talk && S.talk.items.find((y) => y.k === a);
+      const now = [...app.querySelectorAll('.aud')].find((y) => y.dataset.aud === k), item = S.talk && folds.item(a);
       if (now && item && id === `${at()}:${k}`) { const b = el(heardRow(item, Number(n))); b.dataset.on = '1'; now.replaceWith(b); heard.paint(); }
     }).catch(() => { delete row.dataset.on; });
   }
@@ -1622,10 +1633,12 @@ app.addEventListener('click', (e) => {
     b.closest('.op').classList.toggle('on'); b.setAttribute('aria-pressed', on.has(i));
     return;
   }
+  if ((b = q('[data-fold]'))) { folds.press(b.dataset.fold); return; }
   if ((b = q('[data-open]'))) {
-    const k = b.dataset.open; if (S.open.has(k)) S.open.delete(k); else S.open.add(k); S.end = false; const g = b.closest('.list-in'), x = S.talk.items.find((y) => y.k === k), to = group(x); g.replaceWith(to); fillPics();
+    const k = b.dataset.open; if (S.open.has(k)) S.open.delete(k); else S.open.add(k); S.end = false; const g = b.closest('.list-in'), to = group(folds.item(g.dataset.k)); g.replaceWith(to); fillPics(); fillSounds();
     // Folded from further down: its top comes back into view.
     const sc = $('.scroll'), up = to.getBoundingClientRect().top - sc.getBoundingClientRect().top; if (up < 0 && !S.open.has(k)) sc.scrollTop += up - 8;
+    if (!S.open.has(k)) folds.shut();
     return;
   }
   if ((b = q('[data-try]'))) { if (!S.out.some((m) => m.id === S.talk.id)) send(b.dataset.try); return; } // (tapped twice: once)

@@ -942,7 +942,7 @@ function renderSide() {
   const onConns = S.src === 'allconns' || S.src === 'loose' || !!(srcConn && srcConn.kind !== 'app');
   const navRow = (src, on, ico, name, n, tail) => `<button class="row${on ? ' on' : ''}" data-src="${src}"><span class="ico">${ico}</span><span class="name">${name}</span>${tail || (n ? `<span class="count">${n}</span>` : '')}</button>`;
   // What waits for you, all of it: a row only while there is something, or its page is on show.
-  const needs = S.needs || S.src === 'needs' ? navRow('needs', S.src === 'needs' && !onFile, ICON.asks, 'Needs you', 0, S.needs ? `<span class="cue needs"></span><span class="count">${S.needs}</span>` : '') : '';
+  const needs = navRow('needs', S.src === 'needs' && !onFile, ICON.asks, 'Needs you', 0, S.needs ? `<span class="cue needs"></span><span class="count">${S.needs}</span>` : '');
   $('sideShow').classList.toggle('needs', !!S.needs);
   put($('homeNav'), needs + navRow('allapps', onApps, ICON.apps, 'Apps', 0)
     + navRow('allconns', onConns, ICON.plug, 'Connections', 0, waits ? `<span class="cue needs"></span><span class="count">${waits}</span>` : '')
