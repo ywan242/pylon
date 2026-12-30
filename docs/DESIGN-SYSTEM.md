@@ -524,6 +524,9 @@ where it ends up; a transform brings it there.
   least, then the newest shows. Its list opens in the conversation, right above it (on the phone, over the page).
 - **Words**: whole ones, each fading in over 240ms, linear, in the colour it ends up in. What waits is out in 0.6s, at 14 to 90 a
   second; once the turn has ended, within 400ms. A table or a code block comes whole.
+- **Your message, sent while it writes** (`sentmove.js`, the Mac and the phone): it comes in once and stays where it is; the words over
+  it grow and come up from behind it. What's at the end never goes back down in one step: a line that goes ("Queued") leaves its room
+  until what comes next takes it. The box gets smaller together with the glide. A step that's done glides in as any row does.
 - **A turn folds into its line** (`foldmove.js`, the Mac and the phone): 450ms, `cubic-bezier(0.25, 0.2, 0.15, 0.95)`, once its answer is
   all there. The answer stays put; what's over it comes down as the steps fade and close, then the line fades in. Scrolled up, or with
   something open or selected in it, it waits until you're back at the end. An old conversation opens folded, with no movement.

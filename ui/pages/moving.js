@@ -38,6 +38,8 @@ function glidePut() {
   if (bar) { bar.style.marginTop = Go.box ? `${-Go.box.toFixed(2)}px` : ''; bar.style.paddingTop = Go.box ? `calc(var(--s-2) + ${Go.box.toFixed(2)}px)` : ''; }
 }
 function glideEnd() { cancelAnimationFrame(Go.raf); Object.assign(Go, { y: 0, v: 0, box: 0, bv: 0, raf: 0 }); glidePut(); }
+// What's on its way gets to now.
+function glideNow() { if (!Go.raf) return; if (beat() - Go.at > 200) { glideEnd(); return; } glideStep(beat()); glidePut(); }
 // A hand on the wheel, going up: it stops where it is on screen, and the scroll goes on from there.
 function glideHeld(e) {
   if (!Go.raf || e.deltaY >= 0) return;

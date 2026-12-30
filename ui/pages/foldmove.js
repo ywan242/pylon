@@ -5,7 +5,8 @@
 // o: { holder: what the rows are in, clip: what cuts them off (they're drawn in it), view: what scrolls, still }
 const FOLD_MS = 450, FOLD_EASE = 'cubic-bezier(0.25, 0.2, 0.15, 0.95)';
 function foldMover(o) {
-  const rows = (h, l = []) => { for (const x of h.children) { if (getComputedStyle(x).display === 'contents') rows(x, l); else if (!x.closest('.foldgone')) l.push(x); } return l; };
+  // (A message that waited is one of the rows by itself: it's the same one once it's taken up.)
+  const rows = (h, l = []) => { for (const x of h.children) { if (x.matches('.queued') || getComputedStyle(x).display === 'contents') rows(x, l); else if (!x.closest('.foldgone')) l.push(x); } return l; };
   const same = (x) => `${x.tagName} ${x.textContent}`; // (which row it is, also when it's drawn again)
   let end = null;
   // Before it's drawn. null: nothing moves.
@@ -21,12 +22,13 @@ function foldMover(o) {
   }
   function go(a) {
     if (!a || o.still()) return;
-    const v = o.view().getBoundingClientRect(), had = new Map(), all = [], how = { duration: FOLD_MS, easing: FOLD_EASE, fill: 'backwards' };
-    a.l.forEach((x, i) => { x.i = i; if (had.has(x.is)) had.get(x.is).push(x); else had.set(x.is, [x]); });
+    const v = o.view().getBoundingClientRect(), all = [], how = { duration: FOLD_MS, easing: FOLD_EASE, fill: 'backwards' };
+    a.l.forEach((x, i) => { x.i = i; });
     const now = rows(o.holder()).map((el) => ({ el, r: el.getBoundingClientRect() })).filter((x) => x.r.height);
-    // From the last one up, so that of two that say the same the right one is taken.
-    let under = a.l.length;
-    for (const x of now.slice().reverse()) { const l = had.get(same(x.el)); while (l && l.length) { const w = l.pop(); if (w.i < under) { x.was = w; under = w.i; break; } } }
+    // Which is which: as many as can be, in their order (two lines may say the same: "Worked for 3s"), and of two the last.
+    const is = now.map((x) => same(x.el)), n = a.l.length, most = Array.from({ length: is.length + 1 }, () => new Uint16Array(n + 1));
+    for (let i = 1; i <= is.length; i++) for (let j = 1; j <= n; j++) most[i][j] = is[i - 1] === a.l[j - 1].is ? most[i - 1][j - 1] + 1 : Math.max(most[i - 1][j], most[i][j - 1]);
+    for (let i = is.length, j = n; i && j;) { if (is[i - 1] === a.l[j - 1].is) now[--i].was = a.l[--j]; else if (most[i - 1][j] >= most[i][j - 1]) i--; else j--; }
     const kept = now.filter((x) => x.was), by = (x) => x.was.y - x.r.top;
     // (What's new where something goes shows once that's faded: never two lines of words through each other.)
     const goes = kept.some((x, k) => a.l.slice(k ? kept[k - 1].was.i + 1 : 0, x.was.i).some((y) => y.copy));

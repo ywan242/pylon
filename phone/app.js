@@ -11,6 +11,7 @@ const { steady, nextCard } = require('../ui/pages/steady.js');
 const { deckNew, deckOrder, deckTurn, deckFront, deckSplit, deckCut, deckScroll } = require('../ui/pages/deck.js');
 const { cardMover } = require('../ui/pages/cardmove.js');
 const { rowMover } = require('../ui/pages/rowmove.js');
+const { sentMover } = require('../ui/pages/sentmove.js');
 const { doWord, cardEnd, didRow, FAM_ICON, attOne, attRow, attFits, msgBox, famMark } = require('../ui/pages/family.js');
 const APPS = require('../src/app-icons.js');
 const { safely } = require('../src/typed-secret.js');
@@ -623,7 +624,17 @@ function itemHtml(x) {
 }
 const group = (x) => { const d = document.createElement('div'); d.className = 'list-in'; d.dataset.k = x.k; d.innerHTML = itemHtml(x); return d; };
 // Its words as they're written (phone/saying.js).
-const writing = writer({ $, S, row: () => drawRow(), html: (text) => md(loose(text)), now, rested: () => folds.soon(), drawn: (k) => { folds.soon(); const g = $(`#items > [data-k="${CSS.escape(k)}"]`), x = S.talk && S.talk.items.find((y) => y.k === k); if (!g || !x) return; const d = document.createElement('div'); d.innerHTML = itemHtml(x); if (g.innerHTML !== d.innerHTML) { g.replaceChildren(...d.childNodes); folds.gray(); drawRuns(); fillPics(); fillSounds(); } } });
+const writing = writer({ $, S, sent: () => sentMoves, box: (px) => boxHigh(px), row: () => drawRow(), html: (text) => md(loose(text)), now, rested: () => folds.soon(), drawn: (k) => { folds.soon(); const g = $(`#items > [data-k="${CSS.escape(k)}"]`), x = S.talk && S.talk.items.find((y) => y.k === k); if (!g || !x) return; const d = document.createElement('div'); d.innerHTML = itemHtml(x); if (g.innerHTML !== d.innerHTML) { g.replaceChildren(...d.childNodes); folds.gray(); drawRuns(); fillPics(); fillSounds(); } } });
+// A message under words that are still coming in stays where it is.
+const sentMoves = sentMover({ holder: () => $('.cv'), rows: () => app.querySelectorAll('#items > :nth-last-child(-n+6) > :is(.you, .yf), #tail > :is(.you, .yf, .meta)'), now: () => writing.onNow(), spring, beat, still });
+// The box gets smaller from the top, and what stands on it comes down with it: the room it takes is already the smaller one.
+function boxHigh(px) {
+  const b = $('.dock > .box'), n = px ? px.toFixed(2) : '';
+  if (!b || (b.dataset.high || '') === n) return;
+  b.dataset.high = n;
+  b.style.marginTop = n && `-${n}px`; b.style.paddingTop = n && `calc(2px + ${n}px)`;
+  for (const x of [$('#rowat'), $('.dock > .mc')]) if (x) x.style.translate = n && `0 -${n}px`;
+}
 // The work of a turn in one line (phone/fold.js).
 const folds = folder({ $, S, call, writing, draw: (f) => drawTalk(-1, f), lost: (e) => drop(S.up ? e.message : `Not connected to ${mac()}. Try again when it’s back.`) });
 function buildTalk() {
@@ -631,7 +642,7 @@ function buildTalk() {
   app.dataset.id = S.talk.id;
   $('#text').value = S.drafts[S.talk.id] || '';
   const sc = $('.scroll');
-  S.end = true; S.rowOf = '';
+  S.end = true; S.rowOf = ''; sentMoves.end(); sentMoves.room(0);
   // Away from the end only when it's scrolled there, not when the page itself got longer or shorter. A finger that moves it up
   // is away at once, or what comes in would pull against it; let go where it began, it follows again.
   let top = 0, size = 0, down = false, hand = -1e9, restT = 0;
@@ -680,6 +691,8 @@ function drawTalk(from, fold) {
   const top = sc.scrollTop, edge = sc.getBoundingClientRect().top, y = (g) => (g && g.firstElementChild ? g.firstElementChild.getBoundingClientRect() : null);
   // Further up, what's being read stays where it is, whatever changes over it.
   const see = !S.end && [...kids].find((g) => { const r = y(g); return r && r.height && r.bottom > edge; }), seen = see && { k: see.dataset.k, y: y(see).top };
+  const sent = S.end && from && !fold ? sentMoves.was() : null;
+  if (fold) { sentMoves.end(); sentMoves.room(0); }
   const runs = fold ? null : runMoves.was(), stay = ownStay(), sel = writing.picked(), said = from ? answers() : null;
   while (kids.length > from) kids[from].remove();
   box.append(...l.slice(from).map((e) => group(e.x)));
@@ -693,8 +706,10 @@ function drawTalk(from, fold) {
   if (S.end) S.room.none(); else S.room.trim();
   if (said) answersCome(said);
   let by = 0;
+  if (sent) sentMoves.keep(sent, writing.goesOn());
   if (S.end) { sc.scrollTop = sc.scrollHeight; if (from && !fold) { by = sc.scrollTop - top; writing.glide(by); } }
   else if (seen) { const r = y([...kids].find((g) => g.dataset.k === seen.k)); if (r && Math.abs(r.top - seen.y) > 0.5) sc.scrollTop += r.top - seen.y; }
+  if (sent) sentMoves.go(sent);
   if (runs) runMoves.go(runs, by);
 }
 // What the user answered, among the last rows: a line that wasn't there rises into the conversation.
@@ -713,7 +728,7 @@ function drawTail() {
   const had = $('#site'), kept1 = had && t.site && had.dataset.c === t.site.conn ? had : null;
   if (t.site) h += '<div id="sitehere"></div>';
   if (t.error) h += `<div class="meta bad">${esc(gist(t.error).first)}</div>`;
-  for (const m of t.queue) h += `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>${m.text ? `<div class="you">${m.by ? `<small>${esc(m.by)}</small>` : ''}${m.who || m.re ? `<small>${esc(m.who || m.re)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}<div class="meta r1">${m.after ? `Queued after ${esc(m.after)}` : 'Goes when this step is done'}${m.after || m.by ? '' : `<button data-now="${esc(m.id)}">Send now</button>`}</div>`;
+  for (const m of t.queue) h += `${m.files.length ? `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>` : ''}${m.text ? `<div class="you">${m.by ? `<small>${esc(m.by)}</small>` : ''}${m.who || m.re ? `<small>${esc(m.who || m.re)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}<div class="meta r1">${m.after ? `Queued after ${esc(m.after)}` : 'Goes when this step is done'}${m.after || m.by ? '' : `<button data-now="${esc(m.id)}">Send now</button>`}</div>`;
   for (const m of mine) { const all = [...(m.picked || []), m.text].filter(Boolean).join('\n'), said = (m.q && safely(m.ask, m.text, all)) || all; h += `${m.files.length ? `<div class="yf">${m.files.map((f) => attOne({ name: f.name, still: true })).join('')}</div>` : ''}${said ? `<div class="you">${esc(said)}</div>` : ''}${S.up ? '' : `<div class="meta r1">Goes when ${esc(mac())} is back</div>`}`; }
   if (t.status === 'stopped' && !(t.said && !t.cut && folds.all())) h += `<div class="meta">${t.cut ? 'Stopped when Pylon restarted.' : 'Stopped.'}</div>`;
   // The row at work stands over it, always last. Once there it stays, also when the turn is over: nothing comes down (until the keyboard goes, fit).
@@ -1059,6 +1074,7 @@ function drawFirst() {
 function send(say) {
   const t = S.talk, text = say || draft().trim(), files = (say ? [] : S.files[t.id] || []).map(({ name: n, type, data }) => ({ name: n, type, data }));
   if (!text && !files.length) return;
+  const sc = $('.scroll'), top = sc.scrollTop, high = $('.box').offsetHeight - (writing.high() || 0), were = answers();
   const m = { mid: rand(9), id: t.id, text, files, q: S.boxQ ? S.boxQ.q : '', ask: S.boxQ ? S.boxQ.title : '', at: Date.now() };
   if (!say) {
   for (const f of S.files[t.id] || []) if (f.url) URL.revokeObjectURL(f.url);
@@ -1066,7 +1082,10 @@ function send(say) {
   $('#text').value = ''; grow(); drawPics();
   }
   S.out.push(m); db('readwrite', (s) => s.put(m)).then((k) => { m.safe = k === m.mid; });
-  S.end = true; drawFirst(); drawTail();
+  S.end = true; drawFirst(); drawTail(); answersCome(were);
+  // (The box is smaller at once; its top edge and the conversation above come down together.)
+  sc.scrollTop = sc.scrollHeight;
+  writing.glide(sc.scrollTop - top, Math.max(0, high - ($('.box').offsetHeight - (writing.high() || 0))));
   pump();
 }
 const b64 = (buf) => { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
