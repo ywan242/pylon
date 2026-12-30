@@ -256,14 +256,10 @@ function setZoom(z, at) {
   S.py = ay - wy * S.zoom;
   layout();
 }
-function panBy(dx, dy, smooth) {
+function panBy(dx, dy) {
   S.fit = false; S.down = 0; S.goto = '';
   S.px += dx;
   S.py += dy;
-  if (smooth) {
-    stage.style.transition = 'transform var(--d-slow) var(--ease-move)';
-    setTimeout(() => { stage.style.transition = ''; }, 260);
-  }
   place();
 }
 

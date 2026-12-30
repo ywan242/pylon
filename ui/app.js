@@ -17,17 +17,10 @@ function put(el, html) {
   if (at) { const b = [...el.querySelectorAll('button')].find((x) => data(x) === at); if (b) b.focus({ preventScroll: true }); }
   return true;
 }
-// A menu leaving fades out: a copy of it, as the real one is gone at once.
-function fadeOut(m, where) {
-  const g = m.cloneNode(true);
-  g.removeAttribute('id'); g.classList.add('leaving'); g.inert = true; g.setAttribute('aria-hidden', 'true');
-  (where || document.body).appendChild(g);
-  setTimeout(() => g.remove(), 100);
-}
 // The side panel's menus from the keyboard, as the pages' menus (ui.menu): arrows move, Home and
 // End jump, Enter picks, Escape closes and goes back to the button.
 document.addEventListener('keydown', (e) => {
-  const m = $('rowSub') && $('rowSub').contains(document.activeElement) ? $('rowSub') : $('rowMenu') || document.querySelector('.wsmenu:not(.leaving)');
+  const m = $('rowSub') && $('rowSub').contains(document.activeElement) ? $('rowSub') : $('rowMenu') || document.querySelector('.wsmenu');
   if (!m || e.target.tagName === 'INPUT') return;
   const list = [...m.querySelectorAll('button:not(:disabled)')], i = list.indexOf(document.activeElement);
   const to = { ArrowDown: list[i + 1] || list[0], ArrowUp: i < 0 ? list[list.length - 1] : list[i - 1] || list[list.length - 1], Home: list[0], End: list[list.length - 1] }[e.key];
@@ -163,7 +156,7 @@ function renderRowMenu() {
   const html = multi || row ? menuItems() : '';
   const nb = $('newBtn'), nu = RM.kind === 'new' && !!html; // lit while its menu is open, and no tooltip over it
   nb.classList.toggle('on', nu); nb.setAttribute('aria-expanded', nu); nb.title = nu ? '' : 'New';
-  if (!html) { if (m) { fadeOut(m); m.remove(); } const f = $('rowSub'); if (f) f.remove(); menuOver(false); if (RM.kind) { RM.kind = ''; RM.id = ''; RM.confirm = false; } return; }
+  if (!html) { if (m) m.remove(); const f = $('rowSub'); if (f) f.remove(); menuOver(false); if (RM.kind) { RM.kind = ''; RM.id = ''; RM.confirm = false; } return; }
   menuOver(true);
   if (!m) { m = document.createElement('div'); m.id = 'rowMenu'; m.className = 'rowmenu'; m.setAttribute('role', 'menu'); document.body.appendChild(m); }
   put(m, html);
@@ -322,9 +315,9 @@ function sideToast(text, actions) {
   if (!t) { t = document.createElement('div'); t.id = 'sideToast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
   t.innerHTML = `<span>${esc(text)}</span>` + (actions || []).map((a, i) => `<button data-tact="${i}">${esc(a[0])}</button>`).join('');
   t.onclick = (e) => { const b = e.target.closest('[data-tact]'); if (!b) return; const a = actions[Number(b.dataset.tact)]; t.remove(); a[1](); };
-  t.hidden = false;
+  t.classList.remove('leaving');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.remove(), 9000);
+  toastTimer = setTimeout(() => { t.classList.add('leaving'); toastTimer = setTimeout(() => t.remove(), 100); }, 9000); // (--d-fade)
 }
 const plainErr = (e) => String(e.message || e);
 document.addEventListener('contextmenu', (e) => {

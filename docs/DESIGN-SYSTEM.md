@@ -24,8 +24,8 @@ https://claude.ai/artifact/3uK6TrAeLTs9cuceaE1bfz
    looks and moves the same in the shell, in Settings and in every app.
 5. **Dense but calm.** 13px text, 28px controls, 4px grid. Space separates groups; lines are a last
    resort.
-6. **Motion explains, then gets out of the way.** Short, eased, and only for things that appear,
-   leave or move. Off when the system asks for reduced motion.
+6. **Motion is nimble and light.** Short, at one even speed, and only for things that appear or
+   change place. Nothing moves when the system asks for reduced motion.
 7. **Plain words.** Short labels, sentence case, the verb on the button.
 
 ## Where we are (audit, December 2026)
@@ -198,15 +198,15 @@ Dark uses the same shapes with `rgba(0,0,0,0.5)` shadows and a `rgba(255,255,255
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `--d-fast` | 100ms | hover and press colors, a checkbox, anything leaving |
-| `--d-base` | 160ms | menus and popovers appearing, a switch, a segmented control's thumb, a toast |
-| `--d-slow` | 240ms | a dialog, the side panel opening, a sheet sliding |
-| `--ease-out` | `cubic-bezier(0.2, 0.8, 0.2, 1)` | things arriving or settling (the curve Pylon's panel already uses) |
-| `--ease-in` | `cubic-bezier(0.4, 0, 1, 1)` | things leaving |
-| `--ease-move` | `cubic-bezier(0.4, 0, 0.2, 1)` | things moving from one place to another on screen |
+| `--d-fade` | 100ms | what appears; a toast that goes by itself; a switch, a turning arrow |
+| `--d-move` | 160ms | what changes place, at most: 720px a second |
+| `--ease` | `linear` | all of it: one even speed |
 
-Loops: the agent caret blinks once a second (`steps(1)`); a spinner turns once in 800ms; the row at
-work has a dot that breathes. Those are the only loops.
+`--d-fast`, `--d-base` (both `--d-fade`), `--d-slow` (`--d-move`), `--ease-out`, `--ease-in` and `--ease-move` (all `--ease`)
+are other names of these, for apps people made with them (components.css). Pylon's own code uses the three.
+
+Loops: the crystal turns in 1.8s, a spinner in 800ms, the agent caret blinks once a second (`steps(1)`).
+Those are the only loops.
 
 ### Layers
 
@@ -242,13 +242,13 @@ outline-offset: 2px`, shown on `:focus-visible` only. Fields show it as their bo
 **Segmented control** `ui-seg`: a `--bg-soft` track, 2px inset, `--r-md`; the chosen item is a
 white thumb with `--e-1`. 24px (sm) or 28px. For 2 to 4 short choices, like Week, Month, Year.
 
-**Switch** `ui-switch`: 32×18px, off `--line-strong`, on `--solid`; the knob slides at `--d-base`.
+**Switch** `ui-switch`: 32×18px, off `--line-strong`, on `--solid`; the knob slides at `--d-fade`.
 **Checkbox** and **radio**: 14px, `--r-sm`, checked `--accent`.
 
 **Menu** `ui-menu`: `--bg-raised`, `--e-2`, `--r-lg`, 4px padding, 180 to 280px wide. Items 28px,
 `--r-md`, a 16px icon at the left, a shortcut or detail in `--text-faint` at the right, a chevron for
 a submenu. Separators: 1px `--line` with 4px around. A group title: `--t-sm` `--text-faint`. Danger
-items in `--bad`. Opens at `--d-base` (fade plus 4px), closes at `--d-fast` (fade). One menu for the
+items in `--bad`. Fades in where it stands (`--d-fade`), gone at once when closed. One menu for the
 sidebar's rows, the workspace switcher, a page's ⋯ and right-clicks.
 
 **Popover** `ui-popover`: the menu's surface with 12 to 16px padding, for small forms (Share,
@@ -342,8 +342,8 @@ again in the same words, the new one is a card with Run, and the older one keeps
   under it (over it, at the end of the conversation) comes along on the conversation's spring. Nothing moves with less motion.
 
 **Dialog** `ui-dialog`: centered, 440px (or 560px), `--bg-raised`, `--e-3`, `--r-xl`, 24px padding;
-title `--t-md`; buttons at the bottom right, primary last. Over a `--scrim`. Opens at `--d-slow`
-(fade plus scale from 0.98), closes at `--d-fast`. Escape closes it; focus stays inside.
+title `--t-md`; buttons at the bottom right, primary last. Over a `--scrim`. Fades in
+where it stands (`--d-fade`), gone at once when closed. Escape closes it; focus stays inside.
 
 **Toast** `ui-toast`: `--float` with `--on-float` text, `--r-lg`, `--e-3`, bottom center, 36px high;
 one line and at most one action (Undo) in `--float-link`. Stays 4s, longer while hovered.
@@ -375,7 +375,7 @@ Inside a card when it sits among other content; edge to edge when it is the page
 above covers its top line. Use `ui-rows` for any list or table that can sit under the header.
 
 **Card** `ui-card`: `--bg`, `--e-0`, `--r-lg`, 16px padding. A card you can open lifts to `--e-1`
-on hover at `--d-fast`. Settings groups are cards of rows split by `--line`.
+on hover, at once. Settings groups are cards of rows split by `--line`.
 
 **Page header** `ui-page-head`: one pattern for every app and Pylon page. 64px in the page
 frame (`.ui-page`), 56px in an editor's toolbar and in an app people build; the title
@@ -491,21 +491,26 @@ frame with a play mark), Apps (a cube), Inspiration (a picture in front of anoth
 
 ## Motion rules
 
-1. Animate only what appears, leaves, moves or changes state. Words that arrive in a conversation
-   come a paragraph at a time, whole, in one fade; words already there never change place in their line. Never numbers or whole lists when data updates; a
-   changed cell or row may flash `--accent-soft` once (600ms).
-2. Arriving: fade plus a 4px rise (menus, toasts) or scale from 0.98 (dialogs), `--ease-out`.
-   Leaving: fade only, `--d-fast`, `--ease-in`. Leaving is always faster than arriving.
-3. Moving (the side panel, a sheet, a reordered row): `--ease-move`, `--d-slow`; content inside
-   doesn't reflow while it moves.
-4. Hover and press change color only, at `--d-fast`, never size or position.
-5. Nothing waits on an animation: input works at once, and a second click while a menu opens
-   closes it.
-6. Under 100ms the eye reads a change as instant; over 300ms it reads as slow. Stay between. A
-   conversation comes up in 167ms at most, at one speed; what the user moves in it (a card, a line opened) is on a spring that rests after 360ms.
-7. **Reduced motion** (`prefers-reduced-motion: reduce`): no movement and no scale; fades stay but
-   at `--d-fast`; the agent caret stays solid instead of blinking; spinners turn slower (1.6s)
-   so you still see that something is going on. The shared file does this for every page and app.
+Drawn in the design "Nimble and light"; every animation should feel nimble and light.
+
+1. What appears fades in where it stands: `--d-fade`.
+2. What changes place moves: 720px a second, never longer than `--d-move` (what has further to go goes faster).
+   A conversation comes up at that speed in 167ms at most; what the user moves in it (a card, a line opened) is on a spring that rests after 360ms.
+3. Everything at an even speed (`--ease`): no slow end, no bounce, no scale.
+4. What the person closes is gone at once. What goes by itself (a toast) fades: `--d-fade`.
+5. One thing, one movement: all of it begins together, no delays, no word after word.
+6. Nothing big slides: a panel, a page or a sheet is simply there, in one fade. The left panel and an app's own side
+   come and go at once, without one.
+7. Hover, press and focus change color at once: no transition, never size or position.
+8. Nothing waits for a movement: clicks and keys work from the first moment, and a second one midway goes on from where
+   it is.
+9. Never animate numbers, or whole lists when data updates. A changed cell or row may flash `--accent-soft` once (600ms).
+10. Loops only say that something is at work: the crystal, a spinner, the caret (Tokens, Motion).
+11. **Less motion** (`prefers-reduced-motion: reduce`): nothing moves, the fades stay. The caret and the crystal rest; a
+    spinner turns in 1.6s, so you still see that something is going on. The shared file stops what
+    has a transition, the caret and the spinner; a page with a movement or loop of its own says there what becomes of it.
+    What an app made by a person animates itself is at its end at once.
+12. Scrolling to a place goes there at once.
 
 ### A conversation
 
@@ -553,11 +558,11 @@ where it ends up; a transform brings it there.
   (sinking 8px) when the next comes up; in over 240ms. The one picked shows its tick for 160ms first; what was answered comes into the
   conversation rising 12px. A click midway turns it from where it is. On the phone a swipe down takes the edge with
   the finger.
-- **The panel**: slides over from the right by transform, 360ms on the spring; the conversation is laid
-  out once at its new width, and only the box changes width along the way. It shuts in 240ms.
+- **The panel**: fades in where it stands, 100ms; the conversation is at its new width at once, what's read stays where
+  it was. Shut, it's gone at once.
 - **Drawn again, or another conversation opened**: simply there.
 - **An app's page that loads again**, as its files or data changed (`src/old-page.js`): a picture of the old one stays
-  over it until the new one is loaded, has something in it and rests for 80ms, then fades out, 240ms. It waits 3s
+  over it until the new one is loaded, has something in it and rests for 80ms, then fades out, 100ms. It waits 3s
   at most, and a click or a key ends it.
 
 ## Copy

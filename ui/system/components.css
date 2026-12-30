@@ -10,6 +10,8 @@
   --strong: var(--text); --dim: var(--text-dim); --faint: var(--text-faint);
   --ember: var(--agent); --ember-soft: var(--agent-soft); --on-ember: #FFFFFF; --on-text: var(--on-solid);
   --barc: var(--bg-soft);
+  --d-fast: var(--d-fade); --d-base: var(--d-fade); --d-slow: var(--d-move);
+  --ease-out: var(--ease); --ease-in: var(--ease); --ease-move: var(--ease);
 }
 
 /* ---------- Base */
@@ -28,9 +30,6 @@ svg[stroke="currentColor"]:is([viewBox="0 0 16 16"], [viewBox="0 0 12 12"]) * { 
 /* (The three dots.) */
 svg[fill="currentColor"]:has(> circle:nth-child(3):last-child) circle { r: 0.9px; }
 
-@keyframes ui-rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-@keyframes ui-drop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-@keyframes ui-grow { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: none; } }
 @keyframes ui-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ui-spin { to { transform: rotate(360deg); } }
 @keyframes ui-blink { 50% { opacity: 0; } }
@@ -42,7 +41,6 @@ svg[fill="currentColor"]:has(> circle:nth-child(3):last-child) circle { r: 0.9px
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
   font: var(--w-label) var(--t-base)/1 var(--font); white-space: nowrap; cursor: default; text-decoration: none;
   background: var(--bg); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong);
-  transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out);
 }
 .ui-button:hover:not(:disabled) { background: var(--bg-soft); }
 .ui-button:active:not(:disabled), .ui-button[aria-expanded="true"] { background: var(--pressed); }
@@ -68,7 +66,6 @@ svg[fill="currentColor"]:has(> circle:nth-child(3):last-child) circle { r: 0.9px
 .ui-field {
   height: var(--h-md); padding: 0 10px; min-width: 0; border-radius: var(--r-md);
   border: 1px solid var(--line-strong); background: var(--bg); color: var(--text); outline: none;
-  transition: border-color var(--d-fast) var(--ease-out), box-shadow var(--d-fast) var(--ease-out);
 }
 .ui-field::placeholder { color: var(--text-faint); }
 .ui-field:focus, .ui-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); outline: none; }
@@ -91,14 +88,14 @@ select.ui-field { padding: 0 6px; } /* the Mac adds 4px of its own */
 
 /* ---------- Segmented control */
 .ui-seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--r-md); background: var(--bg-soft); box-shadow: inset 0 0 0 1px var(--line); flex: none; }
-.ui-seg > button { height: calc(var(--h-md) - 4px); padding: 0 10px; border: 0; border-radius: calc(var(--r-md) - 1px); background: transparent; color: var(--text-dim); font-weight: var(--w-label); font-size: var(--t-sm); white-space: nowrap; transition: background-color var(--d-base) var(--ease-out), color var(--d-fast) var(--ease-out); }
+.ui-seg > button { height: calc(var(--h-md) - 4px); padding: 0 10px; border: 0; border-radius: calc(var(--r-md) - 1px); background: transparent; color: var(--text-dim); font-weight: var(--w-label); font-size: var(--t-sm); white-space: nowrap; transition: background-color var(--d-fade) var(--ease); }
 .ui-seg > button:hover { color: var(--text); }
 .ui-seg > button.on, .ui-seg > button[aria-pressed="true"] { background: var(--bg-raised); color: var(--text); box-shadow: var(--e-1); }
 .ui-seg.sm > button { height: calc(var(--h-sm) - 4px); padding: 0 8px; }
 
 /* ---------- Switch, checkbox, radio */
-.ui-switch { appearance: none; -webkit-appearance: none; margin: 0; width: 32px; height: 18px; border: 0; border-radius: var(--r-full); background: var(--line-strong); position: relative; flex: none; transition: background-color var(--d-base) var(--ease-out); }
-.ui-switch::after { content: ''; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,0.2); transition: transform var(--d-base) var(--ease-out); }
+.ui-switch { appearance: none; -webkit-appearance: none; margin: 0; width: 32px; height: 18px; border: 0; border-radius: var(--r-full); background: var(--line-strong); position: relative; flex: none; transition: background-color var(--d-fade) var(--ease); }
+.ui-switch::after { content: ''; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,0.2); transition: transform var(--d-fade) var(--ease); }
 .ui-switch.on, .ui-switch:checked, .ui-switch[aria-checked="true"] { background: var(--solid); }
 .ui-switch.on::after, .ui-switch:checked::after, .ui-switch[aria-checked="true"]::after { transform: translateX(14px); background: var(--on-solid); }
 input[type="checkbox"].ui-check, input[type="radio"].ui-check { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
@@ -106,14 +103,13 @@ input[type="checkbox"].ui-check, input[type="radio"].ui-check { width: 14px; hei
 /* ---------- Menu and popover */
 .ui-menu, .ui-popover {
   position: fixed; z-index: var(--z-menu); background: var(--bg-raised); color: var(--text);
-  border-radius: var(--r-lg); box-shadow: var(--e-2); animation: ui-rise var(--d-base) var(--ease-out);
+  border-radius: var(--r-lg); box-shadow: var(--e-2); animation: ui-fade var(--d-fade) var(--ease);
 }
 .ui-menu { min-width: 180px; max-width: 280px; padding: 4px; }
 .ui-menu > button, .ui-menu > a, .ui-menu .ui-item {
   width: 100%; height: var(--h-md); display: flex; align-items: center; gap: 8px; padding: 0 8px;
   border: 0; border-radius: var(--r-md); background: none; color: var(--text); text-align: left;
   font: var(--t-base) var(--font); white-space: nowrap; text-decoration: none; cursor: default;
-  transition: background-color var(--d-fast) var(--ease-out);
 }
 .ui-menu > button:hover:not(:disabled), .ui-menu > a:hover, .ui-menu .ui-item:hover, .ui-menu .ui-item.on { background: var(--hover); }
 .ui-menu > button:disabled { opacity: 0.4; }
@@ -123,11 +119,10 @@ input[type="checkbox"].ui-check, input[type="radio"].ui-check { width: 14px; hei
 .ui-menu hr { border: 0; height: 1px; background: var(--line); margin: 4px 0; }
 .ui-menu .ui-group { padding: 6px 8px 2px; font-size: var(--t-sm); color: var(--text-faint); }
 .ui-popover { z-index: var(--z-popover); padding: var(--s-4); }
-.ui-menu.leaving, .ui-popover.leaving { animation: none; opacity: 0; transition: opacity var(--d-fast) var(--ease-in); }
 
 /* ---------- Dialog */
-.ui-scrim { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--scrim); display: grid; place-items: center; animation: ui-fade var(--d-slow) var(--ease-out); }
-.ui-dialog { width: 440px; max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); overflow: auto; background: var(--bg-raised); border-radius: var(--r-xl); box-shadow: var(--e-3); padding: var(--s-6); animation: ui-grow var(--d-slow) var(--ease-out); }
+.ui-scrim { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--scrim); display: grid; place-items: center; animation: ui-fade var(--d-fade) var(--ease); }
+.ui-dialog { width: 440px; max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); overflow: auto; background: var(--bg-raised); border-radius: var(--r-xl); box-shadow: var(--e-3); padding: var(--s-6); animation: ui-fade var(--d-fade) var(--ease); }
 .ui-dialog.form { width: 480px; }
 .ui-dialog.wide { width: 560px; }
 .ui-dialog h2, .ui-dialog .ui-title { margin: 0 0 8px; font-size: var(--t-md); line-height: 22px; font-weight: var(--w-title); }
@@ -141,14 +136,13 @@ input[type="checkbox"].ui-check, input[type="radio"].ui-check { width: 14px; hei
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: var(--z-toast);
   height: 36px; max-width: calc(100vw - 48px); padding: 0 6px 0 14px; display: flex; align-items: center; gap: 12px;
   border-radius: var(--r-lg); background: var(--float); color: var(--on-float); box-shadow: var(--e-3);
-  font-weight: var(--w-label); white-space: nowrap; animation: ui-toast-in var(--d-base) var(--ease-out);
+  font-weight: var(--w-label); white-space: nowrap; animation: ui-fade var(--d-fade) var(--ease);
 }
 .ui-toast:not(:has(button)) { padding-right: 14px; }
-@keyframes ui-toast-in { from { opacity: 0; transform: translate(-50%, 4px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .ui-toast button { height: 24px; padding: 0 8px; border: 0; border-radius: var(--r-md); background: none; color: var(--float-link); font-weight: var(--w-label); }
 .ui-toast button:hover { background: var(--float-soft); }
-.ui-toast.leaving { opacity: 0; transition: opacity var(--d-fast) var(--ease-in); }
-.ui-tooltip { position: fixed; z-index: var(--z-tooltip); max-width: 280px; padding: 4px 8px; border-radius: var(--r-sm); background: var(--float); color: var(--on-float); font-size: var(--t-sm); line-height: 16px; pointer-events: none; animation: ui-fade var(--d-fast) var(--ease-out); }
+.ui-toast.leaving { opacity: 0; pointer-events: none; transition: opacity var(--d-fade) var(--ease); }
+.ui-tooltip { position: fixed; z-index: var(--z-tooltip); max-width: 280px; padding: 4px 8px; border-radius: var(--r-sm); background: var(--float); color: var(--on-float); font-size: var(--t-sm); line-height: 16px; pointer-events: none; animation: ui-fade var(--d-fade) var(--ease); }
 
 @media (prefers-color-scheme: light) { .ui-tooltip { box-shadow: var(--e-2); } } /* white: held by its edge */
 
@@ -170,10 +164,10 @@ input[type="checkbox"].ui-check, input[type="radio"].ui-check { width: 14px; hei
 
 /* ---------- Tabs and rows */
 .ui-tabs { display: flex; align-items: center; gap: 4px; }
-.ui-tabs > button, .ui-tabs > a { height: var(--h-md); padding: 0 10px; border: 0; border-radius: var(--r-md); background: none; color: var(--text-dim); display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; text-decoration: none; transition: background-color var(--d-fast) var(--ease-out); }
+.ui-tabs > button, .ui-tabs > a { height: var(--h-md); padding: 0 10px; border: 0; border-radius: var(--r-md); background: none; color: var(--text-dim); display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; text-decoration: none; }
 .ui-tabs > button:hover, .ui-tabs > a:hover { background: var(--hover); color: var(--text); }
 .ui-tabs > .on, .ui-tabs > [aria-selected="true"] { background: var(--bg-soft); box-shadow: inset 0 0 0 1px var(--line); color: var(--text); font-weight: var(--w-label); }
-.ui-row { height: var(--h-md); padding: 0 8px; border-radius: var(--r-md); display: flex; align-items: center; gap: 8px; color: var(--text); min-width: 0; border: 0; background: none; width: 100%; text-align: left; text-decoration: none; transition: background-color var(--d-fast) var(--ease-out); }
+.ui-row { height: var(--h-md); padding: 0 8px; border-radius: var(--r-md); display: flex; align-items: center; gap: 8px; color: var(--text); min-width: 0; border: 0; background: none; width: 100%; text-align: left; text-decoration: none; }
 .ui-row:hover { background: var(--hover); }
 .ui-row.on, .ui-row[aria-selected="true"] { background: var(--selected); font-weight: var(--w-label); }
 .ui-row > svg { width: 16px; height: 16px; flex: none; color: var(--text-dim); }
@@ -196,7 +190,6 @@ input[type="checkbox"].ui-check, input[type="radio"].ui-check { width: 14px; hei
 .ui-table tbody tr:hover td { background: var(--hover); }
 .ui-table tbody tr.on td, .ui-table tbody tr[aria-selected="true"] td { background: var(--accent-soft); }
 .ui-card { background: var(--bg); border-radius: var(--r-lg); box-shadow: var(--e-0); padding: var(--s-4); }
-.ui-card.open { transition: box-shadow var(--d-fast) var(--ease-out); }
 .ui-card.open:hover { box-shadow: var(--e-1); }
 /* A border, not --e-0: that ring sits outside the box, and a sticky page head right above covers its top line. */
 .ui-rows { border-radius: var(--r-lg); border: 1px solid var(--line); }
@@ -236,9 +229,9 @@ input[type="checkbox"].ui-check, input[type="radio"].ui-check { width: 14px; hei
 .ui-spinner { display: inline-block; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--line-strong); border-top-color: var(--text-dim); flex: none; animation: ui-spin 800ms linear infinite; }
 .ui-spinner.sm { width: 12px; height: 12px; }
 .ui-progress { height: 4px; border-radius: 2px; background: var(--bg-soft); overflow: hidden; }
-.ui-progress > div { height: 100%; background: var(--accent); border-radius: 2px; transition: width var(--d-slow) var(--ease-move); }
+.ui-progress > div { height: 100%; background: var(--accent); border-radius: 2px; transition: width var(--d-move) var(--ease); }
 .ui-skeleton { background: var(--bg-soft); border-radius: var(--r-md); }
-.ui-flash { animation: ui-flash 600ms var(--ease-out); }
+.ui-flash { animation: ui-flash 600ms var(--ease); }
 
 /* ---------- Scroll bars: thin and out of sight until you scroll (Pylon's pages mark the scrolled
    element with .scrolling). */
@@ -247,10 +240,11 @@ input[type="checkbox"].ui-check, input[type="radio"].ui-check { width: 14px; hei
 ::-webkit-scrollbar-thumb { background-color: transparent; border-radius: 6px; border: 3px solid transparent; background-clip: padding-box; }
 .scrolling::-webkit-scrollbar-thumb, .scrolling ::-webkit-scrollbar-thumb, html.scrolling::-webkit-scrollbar-thumb { background-color: rgba(127,127,127,0.42); }
 
-/* ---------- Reduced motion: nothing moves or scales; fades stay, short; the caret stays still;
-   spinners turn slower. */
+/* ---------- Less motion: nothing moves or scales; what appears still fades (ui-fade); every caret
+   rests (its keyframes are empty here); spinners turn slower. A page with a loop or a movement of
+   its own says there what becomes of it. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-name: ui-fade !important; animation-duration: var(--d-fast) !important; animation-iteration-count: 1 !important; transition-property: opacity, background-color, color, border-color !important; transition-duration: var(--d-fast) !important; scroll-behavior: auto !important; }
-  .ui-spinner { animation: ui-spin 1.6s linear infinite !important; }
-  .ui-caret { animation: none !important; }
+  *, *::before, *::after { transition-property: opacity, background-color !important; }
+  .ui-spinner { animation-duration: 1.6s; }
+  @keyframes ui-blink { }
 }

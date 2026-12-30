@@ -19,7 +19,7 @@
 .se-bar { display: block; width: 14px; height: 3px; border-radius: 1px; box-shadow: inset 0 0 0 1px var(--line-strong); }
 .se-sep { width: 1px; height: 16px; background: var(--line); margin: 0 var(--s-1); flex: none; }
 .se-who { font-size: var(--t-sm); color: var(--text-dim); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.se-who .ui-dot { animation: ui-fade var(--d-base) var(--ease-out); }
+.se-who .ui-dot { animation: ui-fade var(--d-fade) var(--ease); }
 
 /* The formula bar */
 .se-fx { display: flex; align-items: center; height: 32px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); flex: none; }
@@ -28,7 +28,7 @@
 .se-fxl { padding: 0 var(--s-2) 0 var(--s-3); color: var(--text-faint); font: var(--t-sm) var(--mono); }
 .se-bar-in { flex: 1; min-width: 0; height: 100%; border: 0; background: none; padding: 0 var(--s-2) 0 0; outline: none; color: var(--text); }
 .se-bar-in::placeholder { color: var(--text-faint); }
-.se-find { position: absolute; right: var(--s-4); top: 84px; z-index: var(--z-sticky); display: flex; align-items: center; gap: 2px; padding: var(--s-1); background: var(--bg-raised); border-radius: var(--r-lg); box-shadow: var(--e-2); animation: ui-rise var(--d-base) var(--ease-out); }
+.se-find { position: absolute; right: var(--s-4); top: 84px; z-index: var(--z-sticky); display: flex; align-items: center; gap: 2px; padding: var(--s-1); background: var(--bg-raised); border-radius: var(--r-lg); box-shadow: var(--e-2); animation: ui-fade var(--d-fade) var(--ease); }
 .se-find input { width: 180px; height: var(--h-sm); border: 0; outline: none; background: none; padding: 0 var(--s-2); color: var(--text); }
 .se-find input::placeholder { color: var(--text-faint); }
 .se-find-n { font-size: var(--t-sm); color: var(--text-faint); min-width: 50px; text-align: right; padding-right: var(--s-1); font-variant-numeric: tabular-nums; }
@@ -45,7 +45,7 @@
 .se-q .c.wrap { white-space: normal; line-height: 15px; padding-top: 4px; word-break: break-word; }
 .se-q .c.err { color: var(--bad); font-weight: var(--w-label); }
 /* A cell someone else just changed flashes once (ui-flash in system.css). */
-.se-q .c.flash { animation: ui-flash 600ms var(--ease-out); }
+.se-q .c.flash { animation: ui-flash 600ms var(--ease); }
 /* Lines: drawn as the parts' backgrounds, so they cost nothing per cell. */
 .se-q { background-color: var(--bg); background-image: linear-gradient(to bottom, transparent 27px, var(--grid) 27px); background-size: 100% 28px; }
 .se-q .vl { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--grid); }
@@ -77,7 +77,7 @@
   opacity: 0; pointer-events: none; caret-color: transparent; white-space: pre; }
 .se-ed.on { opacity: 1; pointer-events: auto; caret-color: auto; box-shadow: 0 0 0 2px var(--accent), var(--e-2); border-radius: 1px; white-space: pre-wrap; }
 .se-ed:focus-visible { outline: none; }
-.se-ac { position: absolute; z-index: 5; min-width: 160px; padding: var(--s-1); background: var(--bg-raised); border-radius: var(--r-lg); box-shadow: var(--e-2); font: var(--t-sm) var(--mono); animation: ui-rise var(--d-base) var(--ease-out); }
+.se-ac { position: absolute; z-index: 5; min-width: 160px; padding: var(--s-1); background: var(--bg-raised); border-radius: var(--r-lg); box-shadow: var(--e-2); font: var(--t-sm) var(--mono); animation: ui-fade var(--d-fade) var(--ease); }
 .se-ac div { height: var(--h-sm); line-height: var(--h-sm); padding: 0 var(--s-2); border-radius: var(--r-md); }
 .se-ac div.on { background: var(--accent-soft); color: var(--accent-text); }
 .se.readonly .se-tool .ui-button:not([data-a="undo"]):not([data-a="redo"]) { opacity: 0.4; pointer-events: none; }
@@ -92,14 +92,14 @@
 
 /* Colors: the swatches in a popover under the toolbar's A and fill buttons. */
 .se-sw { display: grid; grid-template-columns: repeat(10, 20px); gap: 6px; }
-.se-sw button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; box-shadow: inset 0 0 0 1px var(--line-strong); transition: box-shadow var(--d-fast) var(--ease-out); }
+.se-sw button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; box-shadow: inset 0 0 0 1px var(--line-strong); }
 .se-sw button:hover { box-shadow: inset 0 0 0 2px var(--accent); }
 .se-sw button.none { background: linear-gradient(135deg, transparent 45%, var(--bad) 45%, var(--bad) 55%, transparent 55%); }
 .se > .ui-empty { flex: 1; }
 /* Who just changed what: their color, their name on a tab above the box. */
-.se-mark { position: absolute; box-sizing: border-box; border: 2px solid var(--m); border-radius: 2px; animation: semark 4.5s var(--ease-in) forwards; }
+.se-mark { position: absolute; box-sizing: border-box; border: 2px solid var(--m); border-radius: 2px; animation: semark 4.5s var(--ease) forwards; }
 .se-mark span { position: absolute; left: -2px; bottom: 100%; padding: 1px 6px 2px; border-radius: var(--r-sm) var(--r-sm) var(--r-sm) 0; background: var(--m); color: #FFFFFF; font-size: var(--t-xs); font-weight: var(--w-label); line-height: 14px; white-space: nowrap; }
-@keyframes semark { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes semark { 0%, 97.8% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .se-mark { animation: none; } }
 
 /* Plain (as Sheets shows it): no toolbar, formula box or "+"; white heads, and at the foot the sheet's

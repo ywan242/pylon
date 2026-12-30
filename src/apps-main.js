@@ -249,7 +249,9 @@ function setupApps(M) {
     if (!app.needs.includes('net')) head['connection-allowlist'] = '("*://*:*/*" "*:*"); webrtc=block';
     const rel = decodeURIComponent(u.pathname);
     let f = '';
-    if (rel === '/_pylon/page.css') return new Response(M.designCss(sp), { headers: Object.assign({ 'content-type': 'text/css; charset=utf-8' }, head) });
+    // With less motion, what an app moves by itself is at its end at once (Pylon's own pages say it one by one).
+    const LESS = '\n@media (prefers-reduced-motion: reduce) { *:not(.ui-spinner), *::before, *::after { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; } }\n';
+    if (rel === '/_pylon/page.css') return new Response(M.designCss(sp) + LESS, { headers: Object.assign({ 'content-type': 'text/css; charset=utf-8' }, head) });
     if (rel === '/_pylon/ui.js') return new Response(fs.readFileSync(path.join(M.ROOT, 'ui', 'system', 'ui.js')), { headers: Object.assign({ 'content-type': 'text/javascript; charset=utf-8' }, head) });
     else if (rel.startsWith('/_data/')) f = St.inside(cmd, 'data', rel.slice(7));
     else if (rel.startsWith('/_assets/')) f = St.inside(cmd, 'assets', rel.slice(9));
@@ -741,7 +743,7 @@ Tokens (CSS variables):
   type    --t-xs --t-sm --t-base --t-md --t-lg --t-xl; --font, --mono. Weights 400, 500, 600.
   space   --s-1 (4px) … --s-12 (48px); control heights --h-sm 24px, --h-md 28px, --h-lg 32px
   shape   --r-sm --r-md --r-lg --r-xl --r-full; shadows --e-0 … --e-3
-  motion  --d-fast --d-base --d-slow; --ease-out (arriving) --ease-in (leaving) --ease-move
+  motion  --d-fade (what appears fades in) --d-move (what changes place, at most); --ease. Hover at once
 Dark mode comes by itself (prefers-color-scheme): use tokens, not colors, and it just works.
 
 Components (classes):

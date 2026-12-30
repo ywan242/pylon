@@ -13,9 +13,9 @@ const USE = {
   'e-0': 'Flat cards', 'e-1': 'Lifted', 'e-2': 'Menus', 'e-3': 'Dialogs, toasts',
   font: 'Text', mono: 'Code', fs: 'Base size', 't-xs': 'Badges', 't-sm': 'Captions', 't-base': 'Body', 't-md': 'Section titles', 't-lg': 'Page titles', 't-xl': 'Big numbers',
   'h-sm': 'Small controls', 'h-md': 'Controls', 'h-lg': 'Large controls', 'r-sm': 'Badges', 'r-md': 'Buttons, fields', 'r-lg': 'Cards, menus', 'r-xl': 'Dialogs', 'r-full': 'Pills',
-  'd-fast': 'Hover, leaving', 'd-base': 'Menus, toasts', 'd-slow': 'Dialogs, panels', 'ease-out': 'Arriving', 'ease-in': 'Leaving', 'ease-move': 'Moving',
+  'd-fade': 'What appears', 'd-move': 'What moves, at most', ease: 'How it moves',
 };
-const catOf = (g, k) => (/^e-/.test(k) ? 'Shadows' : g !== 'all' || /^c-/.test(k) ? 'Colors' : /^(font|mono|fs|t-)/.test(k) ? 'Type' : /^(s-|h-)/.test(k) ? 'Space' : /^r-/.test(k) ? 'Corners' : /^(d-|ease-)/.test(k) ? 'Motion' : '');
+const catOf = (g, k) => (/^e-/.test(k) ? 'Shadows' : g !== 'all' || /^c-/.test(k) ? 'Colors' : /^(font|mono|fs|t-)/.test(k) ? 'Type' : /^(s-|h-)/.test(k) ? 'Space' : /^r-/.test(k) ? 'Corners' : /^(d-|ease$)/.test(k) ? 'Motion' : '');
 const isColor = (v) => /^(#|rgb|hsl)/i.test(String(v).trim());
 
 // The values with the change waiting (if any) in place, for one color scheme.

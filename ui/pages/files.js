@@ -327,7 +327,7 @@ function sendPane() {
   let msg = { open: false, tab: '' };
   if (F.open && $('split').classList.contains('open')) {
     const r = $('pbody').getBoundingClientRect();
-    if (r.width > 40) msg = { open: true, tab: F.open.tab, rect: { x: r.left, y: r.top, width: r.width, height: r.height }, vw: window.innerWidth };
+    if (r.width > 40) msg = { open: true, tab: F.open.tab, rect: { x: r.left, y: r.top, width: r.width, height: r.height }, vw: window.innerWidth, col: [380, 0.42, 600] }; // (files.css .fleft)
   }
   const key = JSON.stringify(msg);
   if (key === sent) return;
@@ -378,18 +378,19 @@ function showDone(b) {
   el.classList.remove('leaving');
   el.hidden = false;
   clearTimeout(doneTimer);
-  doneTimer = setTimeout(hideDone, b.error ? 9000 : 6000);
+  doneTimer = setTimeout(() => hideDone(), b.error ? 9000 : 6000);
 }
-// Leaving: a quick fade (ui-toast's .leaving), then gone.
-function hideDone() {
+// By itself: in a quick fade (ui-toast's .leaving), then gone. Closed (now): gone at once.
+function hideDone(now) {
   const el = $('done');
   if (el.hidden) return;
   clearTimeout(doneTimer);
+  if (now) { el.hidden = true; return; }
   el.classList.add('leaving');
-  doneTimer = setTimeout(() => { el.hidden = true; el.classList.remove('leaving'); }, 100);
+  doneTimer = setTimeout(() => { el.hidden = true; }, 100); // (--d-fade)
 }
 $('done').addEventListener('mouseenter', () => clearTimeout(doneTimer));
-$('done').addEventListener('mouseleave', () => { doneTimer = setTimeout(hideDone, 2500); });
+$('done').addEventListener('mouseleave', () => { doneTimer = setTimeout(() => hideDone(), 2500); });
 function onProgress(b) {
   const was = F.batches[b.id];
   F.batches[b.id] = b;
@@ -500,7 +501,7 @@ document.addEventListener('click', async (e) => {
     const act = b.dataset.act;
     if (act === 'all') { F.all = true; render(); }
     else if (act === 'min') { F.min = !F.min; renderCard(); }
-    else if (act === 'history') { hideDone(); openHistory(); }
+    else if (act === 'history') { hideDone(true); openHistory(); }
     else if (act === 'ask') ask(F.q);
     else if (act === 'task') call('files-task', F.ask.q);
     else if (act === 'again') { $('ask').value = ''; $('ask').focus(); }

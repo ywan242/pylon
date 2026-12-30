@@ -485,12 +485,11 @@ function buildTask() {
     may: () => !!T.card && !T.heldCard && !(document.activeElement && document.activeElement.matches('#dcard :is(textarea, input, select)')),
     fold: () => { T.atEnd = false; deckDo('fold'); }, end: () => { const top = sc.scrollTop; T.atEnd = true; sc.scrollTop = sc.scrollHeight; glide(sc.scrollTop - top); },
   });
-  sc.addEventListener('scroll', () => { if (!T.jump) { const was = T.atEnd; T.atEnd = !T.room.on() && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; if (T.atEnd && !was) foldSoon(); } if (T.from && sc.scrollTop < 1500) showMore(); });
+  sc.addEventListener('scroll', () => { const was = T.atEnd; T.atEnd = !T.room.on() && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; if (T.atEnd && !was) foldSoon(); if (T.from && sc.scrollTop < 1500) showMore(); });
   sc.addEventListener('load', (e) => { if (T.atEnd) sc.scrollTop = sc.scrollHeight; if (e.target.matches('.thumb img')) comeIn(e.target, 0, 240); }, true);
   sc.addEventListener('wheel', (e) => { if (e.deltaY < 0) glideHeld(); }, { passive: true });
   // The row at work isn't in what scrolls: the wheel over it scrolls the conversation all the same.
   $('rowat').addEventListener('wheel', (e) => { if (e.ctrlKey || !e.deltaY) return; sc.dispatchEvent(new WheelEvent('wheel', { deltaY: e.deltaY, deltaMode: e.deltaMode })); sc.scrollTop += e.deltaY; }, { passive: true });
-  sc.addEventListener('scrollend', jumped);
   new ResizeObserver(() => { if (T.atEnd) sc.scrollTop = sc.scrollHeight; }).observe(sc);
   // (For the voice bar, which keeps clear of a card.)
   new ResizeObserver(() => { const x = $('dcard') && $('dcard').firstElementChild, h = x ? x.offsetHeight + 10 : 0; if (h !== T.cardH) { T.cardH = h; api.invoke('dock-card', h); } }).observe($('dock'));
@@ -1117,15 +1116,15 @@ function drawTask() {
   const paneOpen = T.pane.open && pages.length + earlier.length > 0;
   const old = paneOpen && (T.pane.earlier || !pages.length) && earlier.length > 0; // Earlier's list is what's shown
   const cur = !paneOpen || old ? null : pages.find((p) => p.tab === want) || pages[pages.length - 1] || null;
-  // Opening and closing slide (moving.js); the page itself (a view laid over the panel) shows once it's there.
+  // Opened, it fades in where it stands; shut, it's gone. The conversation is at its new width at once, what's read where it was.
   const tp = $('main').querySelector('.tp');
   if (tp.classList.contains('open') !== paneOpen) {
-    const from = T.pane.drawn && !T.still ? paneWas() : null, keep = from && !T.atEnd && topRow();
+    const seen = T.pane.drawn && !T.still, keep = seen && !T.atEnd && topRow();
     tp.classList.toggle('open', paneOpen);
     $('left').classList.toggle('side2', paneOpen);
     if (keep) keep();
     else if (T.atEnd) $('scroller').scrollTop = $('scroller').scrollHeight;
-    if (from) { T.pane.moving = true; paneMove(from, paneOpen, () => { T.pane.moving = false; T.pane.sent = ''; sendPane(); }); }
+    if (seen && paneOpen) $('pane').animate([{ opacity: 0 }, { opacity: 1 }], 100); // (--d-fade)
   }
   T.pane.drawn = true;
   // An agent: its name (what it does on pointing at it), then its Memory, Hooks and Files. A task: its title.
@@ -1437,7 +1436,8 @@ function sendPane() {
   if (document.querySelector('.picview')) msg = { open: false, tab: '' };
   else if (cur && !T.pane.moving && $('main').querySelector('.tp.open')) {
     const r = $('pbody').getBoundingClientRect();
-    msg = { open: true, tab: cur.tab, expand: T.expand, rect: { x: r.left, y: r.top, width: r.width, height: r.height }, vw: window.innerWidth };
+    const own = parseFloat($('main').querySelector('.tp').style.getPropertyValue('--leftw'));
+    msg = { open: true, tab: cur.tab, expand: T.expand, rect: { x: r.left, y: r.top, width: r.width, height: r.height }, vw: window.innerWidth, col: own ? [own, 0, own] : [340, 0.4, 440] }; // (pyl.css .tp.open .pane)
   } else if (T.expand && $('main').querySelector('.tp.open')) {
     // Expanded on a page that isn't a view (Files, or one in its own window): the float still shows.
     const r = $('pbody').getBoundingClientRect();
@@ -1959,21 +1959,12 @@ api.on('commentfocus', async (m) => {
   clearTimeout(T.hotPT);
   T.hotPT = setTimeout(() => { T.hotPart = ''; renderTask(); }, 2600);
 });
-// Off to a place in the conversation (el): on its way (T.jump) the end isn't followed, or what comes in there meanwhile, words or
-// steps, would bring it back; near the end it's still off to there.
+// To a place in the conversation (el), at once: the end isn't followed there.
 function jumpTo(el) {
   glideEnd();
-  T.stick = false; T.atEnd = false;
-  clearTimeout((T.jump || {}).t);
-  T.jump = { el, t: setTimeout(() => jumped(true), 2000) }; // (a hand on the wheel stopped it, say)
-  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-}
-// (A scroll that ended may be the one before it, as the earlier part came in: there once it's in view.)
-function jumped(over) {
-  if (!T.jump) return;
-  const sc = $('scroller'), s = sc.getBoundingClientRect(), r = T.jump.el.getBoundingClientRect();
-  if (over !== true && T.jump.el.isConnected && (r.bottom < s.top || r.top > s.bottom)) return;
-  clearTimeout(T.jump.t); T.jump = null;
+  T.stick = false;
+  el.scrollIntoView({ block: 'center' });
+  const sc = $('scroller');
   T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
 }
 // Come from the history of Needs you: at step n, in the middle, with its turn's line opened when it's in there.

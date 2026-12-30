@@ -37,27 +37,3 @@ function comeIn(el, rise, ms, wait = 0) {
   const lo = less();
   el.animate([{ opacity: 0, transform: rise && !lo ? `translateY(${rise}px)` : 'none' }, { opacity: 1, transform: 'none' }], { duration: lo ? 100 : ms, delay: lo ? 0 : wait, easing: EASE.out, fill: 'backwards' });
 }
-// The panel comes over from the right and goes back there. The conversation is laid out once, at its new width, and slides to
-// its place; only the box changes width along the way. Measured before (paneWas) and after: one that turns back midway goes on
-// from where it is.
-function paneWas() {
-  const c = $('convo'), b = $('dock'), p = $('pane').getBoundingClientRect(), box = b.getBoundingClientRect(), s = getComputedStyle(b);
-  return { text: c.getBoundingClientRect().left + parseFloat(getComputedStyle(c).paddingLeft), box: { x: box.left + parseFloat(s.paddingLeft), w: box.width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) }, edge: p.width > 1 ? p.left : window.innerWidth, wide: p.width };
-}
-function paneMove(was, open, done) {
-  const tp = $('main').querySelector('.tp'), pane = $('pane'), sc = $('scroller'), dock = $('dock'), row = $('rowdock');
-  for (const a of T.pane.anims || []) a.cancel();
-  T.pane.anims = null; tp.classList.remove('closing');
-  if (still() || window.innerWidth < 720 || tp.classList.contains('expand')) { done(); return; }
-  const how = Object.assign({ fill: 'both' }, open ? { duration: 360, easing: EASE.spring } : { duration: 240, easing: EASE.move }); // (it holds its end until it's taken away below)
-  const now = paneWas();
-  if (!open) { tp.style.setProperty('--closew', was.wide + 'px'); tp.classList.add('closing'); }
-  const w = open ? now.wide : was.wide, base = window.innerWidth - w, l = [];
-  l.push(pane.animate([{ transform: `translateX(${was.edge - base}px)` }, { transform: open ? 'none' : `translateX(${w}px)` }], how));
-  if (Math.abs(was.text - now.text) > 1) for (const x of [sc, row]) l.push(x.animate([{ transform: `translateX(${was.text - now.text}px)` }, { transform: 'none' }], how));
-  const at = (b) => ({ marginLeft: b.x + 'px', width: b.w + 'px', maxWidth: 'none', paddingLeft: 0, paddingRight: 0 });
-  l.push(dock.animate([at(was.box), at(now.box)], how));
-  T.pane.anims = l;
-  // (By the clock: off screen no frames are drawn, and an animation wouldn't end.)
-  setTimeout(() => { if (T.pane.anims !== l) return; for (const a of l) a.cancel(); T.pane.anims = null; tp.classList.remove('closing'); done(); }, how.duration + 20);
-}

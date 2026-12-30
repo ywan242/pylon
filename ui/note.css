@@ -16,16 +16,12 @@ button:focus-visible, .qopt:focus-visible { outline: 2px solid var(--accent); ou
 [hidden] { display: none !important; }
 /* The view leaves 16px around the card, so the shadow fades out inside that. */
 .notebody { padding: 16px; }
-body.modal #note { width: 100%; animation: rise var(--d-slow) var(--ease-out); }
-body.toast #note { animation: rise 0.2s cubic-bezier(.2,.8,.2,1); }
-body.corner #note { animation: drop 0.18s cubic-bezier(.2,.8,.2,1); }
-@keyframes drop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+body.modal #note { width: 100%; }
 #note {
   position: relative; width: 320px; background: var(--card); color: var(--ask-text); border-radius: var(--r-xl);
-  box-shadow: 0 0 0 1px var(--ask-ring), var(--e-2); display: flex; flex-direction: column; overflow: hidden;
+  box-shadow: 0 0 0 1px var(--ask-ring), var(--e-2); display: flex; flex-direction: column; overflow: hidden; animation: ui-fade var(--d-fade) var(--ease);
 }
-@media (prefers-reduced-motion: reduce) { #note, .nfade span { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .nfade span { animation: none !important; } .pwatch i { animation-duration: 1.6s !important; } }
 
 /* Who asks: no header of its own, a muted prefix to the sentence (filled in by note.js). */
 .nhead { display: none; }
@@ -76,8 +72,7 @@ body.toast .ptitle, body.corner .ptitle { padding-right: 20px; }
 
 /* Waiting for the user to sign in: it notices by itself */
 .pwatch { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; color: var(--dim); font-size: var(--t-sm); }
-.pwatch i { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--line2); border-top-color: var(--ask-text); flex: none; animation: spin 0.9s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
+.pwatch i { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--line2); border-top-color: var(--ask-text); flex: none; animation: ui-spin 800ms linear infinite; }
 
 .pfields { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 2px; }
 .pchoice { display: flex; align-items: center; gap: 12px; padding: 0 2px; font-size: var(--t-sm); color: var(--dim); }
