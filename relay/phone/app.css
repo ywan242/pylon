@@ -194,6 +194,8 @@ button.fm-did { position: relative; } button.fm-did::after { content: ""; positi
 .box textarea::placeholder { color: var(--text-faint); opacity: 1; }
 /* Talking has a button of its own, over the box on the right; the conversation ends above it. */
 .dock { position: relative; } .mc { position: absolute; right: 12px; bottom: calc(100% + 10px); width: 100px; justify-content: center; }
+/* (In one line with the row at work, as high as it: 44, its edge within. A finger has 4 more over and under it.) */
+.dock > .mc { bottom: calc(100% + 14px); height: 44px; border-radius: 22px; box-shadow: inset 0 0 0 1px var(--line-strong), 0 6px 20px rgba(0,0,0,.12); } .dock > .mc::before { content: ''; position: absolute; inset: -4px 0; }
 .mc[hidden], #app.kb .mc { display: none; } #app:not(.kb) .scroll:has(+ .dock > .mc) .cv { padding-bottom: 76px; }
 .snd { width: 44px; height: 44px; display: grid; place-items: center; flex: none; }
 .snd > span { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--solid); color: var(--on-solid); }

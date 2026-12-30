@@ -530,7 +530,7 @@ room for it, or takes the room that's free, goes at one even speed, 720px a seco
 - **Your message**: fades in, 100ms, and comes up with the conversation at its even speed; the box's top edge comes down in the same move.
 - **The row at work** (`rowmove.js`, the Mac and the phone; drawn in "The running row, moving"): one line over the message box,
   outside what scrolls, so its distance to the box never changes; the conversation keeps room for it at its end (`.rowroom`).
-  On the phone it's in one line with Talk, as wide as Talk leaves free (10px between), and the room is there for as long as the
+  On the phone it's in one line with Talk, both 44px high, as wide as Talk leaves free (10px between), and the room is there for as long as the
   conversation is: words that start or a turn that ends move nothing.
   At most 360px wide (the phone 320), whole words, then "…". It fades in, and out once the turn
   ends, 100ms; while an answer is written it stays, and says so. Another message: the old words go up 6px and out while the new ones come
