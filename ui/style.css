@@ -30,7 +30,8 @@ button, .tabw { transition: background-color var(--d-fast) var(--ease-out), colo
 /* Two panels, split by one straight line from top to bottom: the sidebar, and on the right the
    tabs over the page, one white surface. */
 #side { position: fixed; left: 0; top: 0; bottom: 0; background: var(--side); color: var(--side-text); display: flex; flex-direction: column; overflow: hidden; box-shadow: inset -1px 0 0 var(--side-line); }
-.lights { height: 52px; flex: none; -webkit-app-region: drag; display: flex; align-items: center; justify-content: flex-end; gap: 2px; padding: 0 10px; }
+.lights { height: 52px; flex: none; -webkit-app-region: drag; display: flex; align-items: center; justify-content: flex-end; gap: 2px; padding: 0 10px 0 92px; } /* (where the window's buttons end, and room) */
+#sideHide { margin-right: auto; } /* it stays in place as the panel goes: #sideShow, and .pyl-side-show in page.css */
 .topb { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; color: var(--side-ico); -webkit-app-region: no-drag; flex: none; }
 .topb:hover, .topb.on { background: var(--side-hover); color: var(--side-text); }
 /* The gear's mark, a dot: what needs you (ember) or a newer Pylon ready (blue). */
@@ -47,7 +48,7 @@ body.sidehid { --sidew: 0px; }
 #side { width: 224px; }
 body.sidehid #side { visibility: hidden; transition: visibility 0s var(--d-slow); }
 #strip, #bar, #card { transition: left var(--d-slow) var(--ease-move), padding-left var(--d-slow) var(--ease-move); }
-body.sidehid #strip { padding-left: 84px; }
+body.sidehid #strip { padding-left: 92px; }
 body.sidehid #sideShow { display: grid; animation: ui-fade var(--d-slow) var(--ease-out); }
 @media (prefers-reduced-motion: reduce) { #strip, #bar, #card, body.sidehid #side { transition: none; } }
 .row.mic .kbd { margin-left: auto; font-size: calc(var(--fs) - 2.5px); color: var(--side-faint); box-shadow: inset 0 0 0 1px var(--side-line); border-radius: 4px; padding: 0 4px; line-height: 16px; }
@@ -128,7 +129,7 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 /* A connection being set up, under Connections: what to press or how far it is, then the mark (× while pointed at). */
 .row.setup { padding-left: 24px; }
 .sutick { color: var(--side-faint); display: grid; place-items: center; flex: none; }
-.sux { display: none; place-items: center; width: 16px; height: 16px; margin: 0 -3px 0 -2px; border-radius: 4px; flex: none; color: var(--side-faint); } .sux:hover { color: var(--side-text, inherit); background: var(--side-hover, var(--hover)); }
+.sux { display: none; place-items: center; width: 16px; height: 16px; margin: 0 -4px 0 -3px; border-radius: 4px; flex: none; color: var(--side-faint); } .sux:hover { color: var(--side-text, inherit); background: var(--side-hover, var(--hover)); }
 #homeNav .row.setup.act:hover .cue { display: none; } .row.setup.act:hover .sux { display: grid; }
 .row.setup .ico { display: grid; place-items: center; } .row.setup .slab { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--side-faint); font-size: calc(var(--fs) - 1.5px); }
 #homeNav .row:hover .cue { display: block; }
@@ -278,7 +279,8 @@ body.nostrip #strip, body.nostrip #strip #tabs, body.nostrip #strip #tabs *, bod
 .snew { margin-left: 2px; }
 
 /* ---------- Toolbar, website tabs only: the top of the card ---------- */
-#abar { position: fixed; left: var(--sidew); right: var(--gap); top: var(--strip); height: var(--bar); background: var(--page); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; }
+/* (1px on top beside the line under it: what's in a 52px bar is in the middle of all of it, on one line with the window's buttons.) */
+#abar { position: fixed; left: var(--sidew); right: var(--gap); top: var(--strip); height: var(--bar); background: var(--page); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; padding: 1px 10px 0 14px; }
 #abar[hidden] { display: none; }
 #abar b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #abar .abar-by { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -287,7 +289,7 @@ body.nostrip #strip, body.nostrip #strip #tabs, body.nostrip #strip #tabs *, bod
 .abar-c svg { color: var(--dim); }
 .abar-c:hover { background: var(--hover); }
 .abar-c[aria-pressed="true"] { background: var(--pressed, var(--hover)); }
-#bar { position: fixed; left: var(--sidew); right: var(--gap); top: var(--strip); height: var(--bar); background: var(--page); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 6px; padding: 0 10px; }
+#bar { position: fixed; left: var(--sidew); right: var(--gap); top: var(--strip); height: var(--bar); background: var(--page); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 6px; padding: 1px 10px 0; }
 .navs { display: flex; gap: 2px; }
 .navs .ico { width: 28px; height: 28px; border-radius: 7px; color: var(--dim); }
 .navs .ico:hover:not(:disabled) { background: var(--hover); color: var(--text); }
