@@ -415,7 +415,7 @@ class Tab {
     wc.on('did-start-navigation', (e, url, inPlace, mainFrame) => {
       const main = e && typeof e.isMainFrame === 'boolean' ? e.isMainFrame : mainFrame;
       const same = e && typeof e.isSameDocument === 'boolean' ? e.isSameDocument : inPlace;
-      if (main && !same) { this.reqs.clear(); this.error = null; this.favicon = ''; this.vaultFilled = false; this.domReady = 0; }
+      if (main && !same) { this.drawn = false; this.reqs.clear(); this.error = null; this.favicon = ''; this.vaultFilled = false; this.domReady = 0; }
     });
     wc.on('did-navigate', (e, url, code, text) => {
       this.worlds = {}; this.fworlds = {};
@@ -593,7 +593,7 @@ class Tab {
 }
 
 class TabManager {
-  constructor({ win, onChange, onActivate, onNavigate, onVisit, onLoaded, onFavicon, onPasskey, touchID, background, inherit, radius, place, onPlaced, onClosed, onEmpty, onAway, onBack, along, partitionOf, onSession, mayShow, onScreen, prefix, made, webAs }) {
+  constructor({ win, onChange, onActivate, onSelect, stays, onNavigate, onVisit, onLoaded, onFavicon, onPasskey, touchID, background, inherit, radius, place, onPlaced, onClosed, onEmpty, onAway, onBack, along, partitionOf, onSession, mayShow, onScreen, prefix, made, webAs }) {
     this.prefix = prefix || 't'; // of its tabs' ids: no two screens share one
     this.made = made || (() => {}); // a tab's page, before it loads anything
     this.webAs = webAs || null; // a device's screen: websites stay on this Mac, and this is the page shown for one
@@ -624,6 +624,8 @@ class TabManager {
     this.n = 0;
     this.onChange = onChange;
     this.onActivate = onActivate;
+    this.onSelect = onSelect || (() => {}); // another tab is about to show: (it, the one before)
+    this.stays = stays || (() => false); // it stays on screen a moment longer
     this.onNavigate = onNavigate || (() => {});
     this.timer = null;
   }
@@ -665,8 +667,9 @@ class TabManager {
     if (!force && this.active && this.activeId !== id && !this.mayShow(t)) return t;
     // In a window of its own: that window shows it; this one keeps what it shows.
     if (t.away) { this.onAway(t); return t; }
+    this.onSelect(t, this.active);
     this.activeId = id;
-    for (const x of this.list) if (!x.away) x.view.setVisible(x === t);
+    for (const x of this.list) if (!x.away) x.view.setVisible(x === t || this.stays(x));
     this.onActivate();
     this.changed(true);
     return t;

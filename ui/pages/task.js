@@ -4,6 +4,7 @@
 // conversation, as in Claude Code, with an approval above the reply box when it asks, and
 // the page it works in beside it.
 const T = {
+  had: 0, want: null, wants: [], old: '', older: false, // the steps it has: from this one on; from where they're asked for, and who waits (stepsFrom)
   from: null, // the step its page begins with (stepsHtml); null: to be chosen
   member: null, // the crew member whose view is open (its name), or null for the task
   id: params.get('id'), task: null, ready: null,
@@ -1039,22 +1040,36 @@ function crewHtml(g, t) {
   return `<div class="crew">${html}</div>`;
 }
 // The command that only sent a message: the message itself is there, right after it.
-// Where a part of it may begin, at step n or before: with someone's words, so no row of steps is cut in two.
-function startAt(steps, n) {
-  let i = Math.max(0, n);
-  while (i > 0 && !(['you', 'text'].includes(steps[i].kind) && !steps[i].sub)) i--;
-  return i;
-}
-// Near the top of what's drawn: the part before it comes in above, and what's on screen stays where it is.
+// Near the top of what's drawn: the part before it comes in above, and what's on screen stays where it is. A part this
+// page doesn't have yet is asked for, and comes in then.
+const PART = 150;
 function showMore(all) {
   if (!T.task || T.member || !T.from) return false;
+  const n = all ? 0 : Math.max(0, T.from - PART);
+  if (n < T.had) {
+    if (!T.older) { T.older = true; stepsFrom(n - (all ? 0 : PART)).then(() => { T.older = false; if (T.had <= n) showMore(all); }); }
+    return true;
+  }
   const sc = $('scroller'), tall = sc.scrollHeight, top = sc.scrollTop;
-  T.from = all ? 0 : startAt(T.task.steps, T.from - 150);
+  T.from = all ? 0 : startAt(T.task.steps, n);
   sc.style.overflowAnchor = 'none'; // (the browser keeps its place too, now and then: not both)
   T.still = true; renderTask(); T.still = false;
   sc.scrollTop = top + sc.scrollHeight - tall;
   requestAnimationFrame(() => requestAnimationFrame(() => { sc.style.overflowAnchor = ''; }));
+  oneAhead();
   return true;
+}
+// The steps from n on, when this page only has later ones (T.had). They may not come (the connection went): look at T.had.
+function stepsFrom(n) {
+  const want = Math.max(0, n);
+  if (!T.task || T.had <= want) return Promise.resolve();
+  T.want = T.want === null ? want : Math.min(T.want, want);
+  return new Promise((ok) => { T.wants.push(ok); loadTask('told').catch(() => {}); });
+}
+// The part before what's drawn is here before it's scrolled to.
+function oneAhead() {
+  clearTimeout(T.aheadT);
+  if (T.from && T.had && T.had > T.from - PART) T.aheadT = setTimeout(() => { if (T.from && !document.hidden) stepsFrom(T.from - 2 * PART); }, 400);
 }
 function stepsHtml(t) {
   // The changes go in where they were asked, between the steps.
@@ -1089,9 +1104,9 @@ function stepsHtml(t) {
   if (sayOn(t.steps.length)) items.push({ cmd: false, s: { kind: 'text', text: '', at: Date.now() }, i: t.steps.length });
   // Only its last part, and more as the user scrolls up (T.from: the step it begins with, showMore): a long
   // conversation's page would take longer at every step otherwise.
-  if (T.from === null) T.from = startAt(t.steps, t.steps.length - 150);
+  if (T.from === null || T.from > t.steps.length) T.from = Math.max(T.had, startAt(t.steps, t.steps.length - PART));
   const k0 = items.findIndex((x) => x.i >= T.from), a0 = T.from ? (k0 < 0 ? items.length : k0) : 0;
-  if (a0 && items[a0]) until(items[a0].s.at);
+  if (T.from && items[a0]) until(items[a0].s.at);
   let html = '';
   T.liveAt = '';
   // Assistant works in several workspaces: which these steps were in.
@@ -1493,22 +1508,41 @@ function setExpand(on) {
   T.pane.sent = '';
   renderTask();
 }
+const NOT_HERE = Object.freeze({ kind: '', sub: '-' }); // (sub: nothing looks at one inside a subagent)
 let loading = false, again = '';
-// told: something changed somewhere, maybe not here: drawn only if it did. Only the steps it doesn't have come.
+// told: something changed somewhere, maybe not here: drawn only if it did. Only the steps it doesn't have come,
+// and at first only the last part (T.had: the step it has them from).
 async function loadTask(told) {
   if (loading) { again = again === 'draw' || told !== 'told' ? 'draw' : 'told'; return; }
   loading = true;
   try {
     const pick = T.pane.mine; // what the user just opened
-    const r = await call('task-get', { id: T.id, have: T.have, pick }), same = r && T.task && r.keep === T.task.steps.length && !r.steps.length;
-    if (r) { T.have = r.have; r.steps = same ? T.task.steps : (T.task ? T.task.steps.slice(0, r.keep) : []).concat(r.steps); delete r.have; delete r.keep; }
-    const rest = r ? JSON.stringify(Object.assign({}, r, { steps: 0 })) : '';
+    const r = await call('task-get', { id: T.id, have: T.have, from: T.task ? T.had : undefined, want: T.want === null ? undefined : T.want, pick });
+    let same = false;
+    if (r) {
+      // Every step keeps its place: those this page doesn't have (yet) are a NOT_HERE each, but for the few in p.old.
+      const p = r.part, was = T.task ? T.task.steps : [], old = JSON.stringify(p.old);
+      same = !!T.task && p.keep === was.length && !p.steps.length && old === T.old;
+      if (!same || p.from !== T.had) {
+        const l = new Array(p.from).fill(NOT_HERE);
+        for (const [i, s] of p.old) l[i] = s;
+        r.steps = l.concat(p.before, was.slice(p.from + p.before.length, p.keep), p.steps);
+      } else r.steps = was;
+      T.have = p.have; T.had = p.from; T.old = old;
+      delete r.part;
+    }
+    const rest = r ? JSON.stringify(Object.assign({}, r, { steps: 0, stepUses: 0 })) : '';
     const draw = told !== 'told' || !same || rest !== T.rest;
     if (r && T.task && T.drawnOnce) saySteps(r, T.task.steps.length);
     T.task = r; T.rest = rest;
     if (pick && T.pane.mine === pick) { T.pane.mine = ''; paneKeep(pick); }
     if (draw) renderTask();
-  } finally { loading = false; if (again) { const x = again; again = ''; loadTask(x); } }
+    oneAhead();
+  } finally {
+    loading = false;
+    if (T.want !== null && !again) { T.want = null; for (const ok of T.wants.splice(0)) ok(); }
+    if (again) { const x = again; again = ''; loadTask(x); }
+  }
 }
 function markQ() {
   if (!T.q) return;
@@ -1869,6 +1903,39 @@ let mustDraw = false;
 const reload = (how) => { if (!T.id) { if ($('pick')) recent(); return; } if (how !== 'told') mustDraw = true; clearTimeout(soon); soon = setTimeout(() => { const x = mustDraw; mustDraw = false; loadTask(x ? 'draw' : 'told'); }, 80); };
 const told = () => reload('told');
 api.on('tasks', told);
+// On screen again: what came while it was away, at once. (Told while it's still starting, that says itself when it has drawn.)
+let begun = false;
+api.on('shown', () => { if (T.id && !FLOAT && begun) loadTask('told').then(sayDrawn).catch(() => {}); else told(); });
+// It has drawn: Pylon shows it (until then the conversation before is on screen), and gives what was typed for it since the click.
+async function drawn() {
+  await new Promise((ok) => { requestAnimationFrame(() => setTimeout(ok, 0)); setTimeout(ok, 50); }); // (a window that isn't seen draws no frames)
+  return ((await call('task-drawn')) || {}).typed || '';
+}
+async function sayDrawn(before) {
+  const said = drawn();
+  if (before) await before();
+  const had = $('replyText') ? $('replyText').value.length : 0;
+  return typed(await said, had);
+}
+// Those words, after those that were in the box (had) and before what's typed since. A Return among them sends what's
+// before it, but not to a card: that was never seen.
+async function typed(text, had) {
+  let r = $('replyText');
+  if (!text || !r) return;
+  const [first, ...more] = text.split('\r'), rest = more.join('\n');
+  r.value = r.value.slice(0, had) + first + r.value.slice(had);
+  if (more.length && !T.card) {
+    const later = rest + r.value.slice(had + first.length);
+    r.value = r.value.slice(0, had + first.length);
+    $('reply').requestSubmit();
+    for (let k = 0; k < 60 && r.value; k++) await new Promise((ok) => setTimeout(ok, 50)); // (it's emptied once that one went)
+    r = $('replyText');
+    if (!r || !later) return;
+    r.value = later + r.value;
+  } else if (rest) r.value = r.value.slice(0, had + first.length) + '\n' + rest + r.value.slice(had + first.length);
+  r.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 // Its card was answered on another Mac: it says so where its buttons were, for a moment, then goes.
 api.on('answered', (x) => {
   const c = x && T.cardKey === `${x.task} ${x.q}` && document.querySelector(`#dock .ask[data-qid="${CSS.escape(x.q)}"]`);
@@ -1910,10 +1977,11 @@ function pointPart(el) {
   if (id) call('comment-point', { id, on: true }).catch(() => {});
 }
 // A comment's pin clicked on its page: the message it went in, brought into view, outlined for a moment.
-api.on('commentfocus', (m) => {
+api.on('commentfocus', async (m) => {
   if (!T.task || !m || m.task !== T.task.id) return;
   if (m.sent) { T.stick = true; loadTask(); return; } // just sent: the end, as with one sent from here
   T.hotPart = m.id;
+  await stepsFrom(0);
   if (!showMore(true)) renderTask();
   const el = document.querySelector(`[data-parts="${CSS.escape(String(m.id).split(':')[0])}"]`);
   if (el) jumpTo(el);
@@ -1938,10 +2006,11 @@ function jumped(over) {
   T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
 }
 // A change's pin clicked on the design: its card, brought into view and lit up for a moment.
-api.on('changefocus', (m) => {
+api.on('changefocus', async (m) => {
   if (!T.task || !m || m.task !== T.task.id) return;
   T.hotChange = m.item + '|' + m.id;
   T.openChanges.add(T.hotChange);
+  await stepsFrom(0);
   if (!showMore(true)) renderTask();
   const el = document.querySelector(`[data-chg="${CSS.escape(T.hotChange)}"]`);
   if (el) jumpTo(el);
@@ -2003,7 +2072,7 @@ let readySoon = null;
 api.on('status', () => { if (T.id) { clearTimeout(readySoon); readySoon = setTimeout(loadReady, 300); } });
 (async () => {
   // A task's page names its model too (the picker under the box): the agents' models, found in the background.
-  if (T.id) { loadReady(); await loadTask(); keysToBox(); takeDraft(); return; }
+  if (T.id) { loadReady(); await loadTask(); keysToBox(); if (FLOAT) { takeDraft(); return; } begun = true; sayDrawn(takeDraft); return; }
   [T.recent, T.start] = await Promise.all([call('tasks-recent'), call('ws-start')]);
   if (T.start) buildStart(); else call('ws-home'); // it has an agent by now
 })();

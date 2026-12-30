@@ -7,7 +7,7 @@
 const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 
 if (location.protocol === 'browser:') {
-  const EVENTS = ['theirs', 'site', 'cards', 'email', 'pyl', 'settings', 'status', 'login', 'vault', 'focus', 'tasks', 'picked', 'barover', 'needs', 'memo', 'term', 'gate', 'pane', 'notes', 'triggers', 'hooks', 'access', 'project', 'calendar', 'files', 'sheet', 'sheets', 'designs', 'dashboards', 'share', 'frame', 'tasklive', 'tasksay', 'designlive', 'changepoint', 'changefocus', 'comments', 'commentfocus', 'asks', 'setup', 'ws', 'design', 'devices', 'answered', 'quiet'];
+  const EVENTS = ['shown', 'theirs', 'site', 'cards', 'email', 'pyl', 'settings', 'status', 'login', 'vault', 'focus', 'tasks', 'picked', 'barover', 'needs', 'memo', 'term', 'gate', 'pane', 'notes', 'triggers', 'hooks', 'access', 'project', 'calendar', 'files', 'sheet', 'sheets', 'designs', 'dashboards', 'share', 'frame', 'tasklive', 'tasksay', 'designlive', 'changepoint', 'changefocus', 'comments', 'commentfocus', 'asks', 'setup', 'ws', 'design', 'devices', 'answered', 'quiet'];
   contextBridge.exposeInMainWorld('browser', {
     invoke: (cmd, arg) => ipcRenderer.invoke('page', cmd, arg),
     // Where a file dropped on the page is on disk (Files moves it from there).

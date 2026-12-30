@@ -84,6 +84,7 @@ function trace(what, ...a) {
 }
 const { Asks } = require('./asks');
 const { setupApps } = require('./apps-main');
+const { keepTyped, typedIn } = require('./typed');
 const { makeRunner } = require('./dash-run');
 const { loadHtml } = require('./draw-page');
 const SHS = require('./sheet-share');
@@ -671,6 +672,9 @@ function keysHere(t) {
 let turning = false;
 const goneTo = (t) => { if (t) t.shownWs = wsNow(); };
 let heardIn = null;
+// Conversations kept loaded behind the one in front: back to one takes under 10 ms, loading it some 120. Measured, a page
+// holds 35 to 50 MB of its own however long its conversation (it has only the end of it), so these are 400 MB at most.
+const KEEP_TALKS = 8;
 function onShown() {
   const t = tabs.active;
   if (!t) return;
@@ -682,17 +686,58 @@ function onShown() {
   if (!t.shownWs && !turning && !t.before) goneTo(t);
   const ag = isTask(t) && conns.task(param(t, 'id')); // what its workspace opens on next time (openHome)
   if (ag && ag.kind === 'agent' && !(ag.openedAt && wsAgents(wsOfTask(ag))[0] === ag)) { ag.openedAt = t.shownAt; conns.saveTasks(); } // (a look isn't a change: "updated" stays)
-  if (isTask(t) && !t.wc.isDestroyed()) t.wc.send('page:tasks', null); // what it wasn't told while it was away
+  if (isTask(t) && !t.wc.isDestroyed()) t.wc.send('page:shown', null); // what it wasn't told while it was away
   giveKeys(t);
   seenTask();
   if (!isTask(t)) lastTab[src] = t.id;
   // A task's page that loaded while another was in front said where its panel goes too early (only
   // the page in front may): ask it again now.
   else if ((!pane || pane.owner !== t.id) && !t.wc.isDestroyed()) t.wc.send('page:pane', { again: true });
-  // A task's page is opened from the panel each time; keep the last few open, close the rest.
-  const old = tabs.all().filter((x) => x !== t && isTask(x)).sort((a, b) => (b.shownAt || 0) - (a.shownAt || 0)).slice(3);
+  // A task's page is opened from the panel each time; keep the last ones open, close the rest.
+  const old = tabs.all().filter((x) => x !== t && isTask(x)).sort((a, b) => (b.shownAt || 0) - (a.shownAt || 0)).slice(KEEP_TALKS);
   for (const x of old) tabs.close(x.id);
 }
+// Another conversation was picked: the one before stays on screen, its panel too, over the new one until that has drawn
+// (task-drawn) or HOLD_MS went by. The new one is under it already, and has the keyboard. (On another Mac: there.js.)
+const HOLD_MS = 500; // a first draw takes some 100 ms here, several times that on a busy Mac; longer looks as if the click did nothing
+function holdOver(t, was) {
+  const S = SCR.now(), h = S.held;
+  if (h) { clearTimeout(h.timer); S.held = null; }
+  if (was && was !== t) S.went = isTask(t) ? { t, at: S.clickAt || Date.now(), kept: !!t.drawn } : null;
+  S.clickAt = 0;
+  const cold = isTask(t) && !t.drawn && !S.seat && !!win && !win.isDestroyed();
+  if (cold) keepTyped(t, t.wc);
+  if (h && !cold) h.on.forEach(unheld);
+  if (!cold || !win.isVisible()) return;
+  const on = (h ? h.on : was && isTask(was) ? [was, inPane] : []).filter((x) => x && x !== t && tabs.get(x.id) === x && !x.away && !x.wc.isDestroyed());
+  if (h) h.on.filter((x) => !on.includes(x)).forEach(unheld);
+  if (on.length) S.held = { t, on, timer: setTimeout(() => S.run(() => { if (S.went && S.went.t === t) S.went.late = true; endHold(); }), HOLD_MS) };
+}
+const isHeld = (x) => { const h = SCR.now().held; return !!h && !!x && h.on.includes(x) && tabs.get(x.id) === x; };
+// Off the screen, one from the panel as big as a tab again, as placePane would have done.
+function unheld(x) {
+  if (tabs.get(x.id) !== x || x.wc.isDestroyed() || x.away || x === tabs.active || x === paneNow() || drawnFar(x)) return;
+  x.view.setVisible(false);
+  if (!isTask(x)) { outOfPane(x); x.wc.send('page:frame', { framed: false }); }
+}
+function endHold() {
+  const S = SCR.now(), h = S.held;
+  if (!h) return;
+  clearTimeout(h.timer);
+  S.held = null;
+  h.on.forEach(unheld);
+  layout(); stack();
+}
+// A conversation's page has drawn, the first time or what came while it was away: → what was typed for it meanwhile.
+function taskDrawn(t) {
+  const S = SCR.now(), w = S.went, n = ((conns.task(param(t, 'id')) || {}).steps || []).length;
+  t.drawn = true;
+  if (S.held && S.held.t === t) endHold();
+  if (w && w.t === t) { S.went = null; if (!S.seat) wentIn(Date.now() - w.at, w, n, 'this Mac'); }
+  return { typed: typedIn(t) };
+}
+// How long a switch took, from the click until it had drawn: pyl pylon log --grep perf.
+const wentIn = (ms, w, n, where) => trace('perf', `switch ${ms} ms · ${w.kept ? 'was loaded' : 'loaded now'}${n ? ` · ${n} steps` : ''} · ${where}${w.late ? ` · empty from ${HOLD_MS} ms` : ''}`);
 // The tab a source opens on: the one last shown there, else its first page (a website or a
 // terminal before the connection's own page), else its own page.
 function srcDefault(src, not) {
@@ -1513,21 +1558,45 @@ const pylCmds = (cmd) => [...ran(cmd).matchAll(new RegExp(PYL_CMD, 'g'))]; // al
 const bothEnds = (s) => { s = s.trim(); if (s.length <= 1700) return s; const mid = s.slice(1000, -700); return `${s.slice(0, 1000)}\n… ${mid.split('\n').length} lines more …\n${s.slice(-700)}`; };
 // The apps and connections of each command (stepUses: step → ids), for the rows of steps on the
 // task's page, and what each is (used). A step that's done never changes, so it's read once.
-// A conversation's steps, for its page: only those it doesn't have yet. have: what it was given last (its number);
-// keep: how many of those still hold, steps: the ones after. A step that changes is a new object, never the old one altered.
+// A conversation's steps, for its page: only those it doesn't have yet. It begins with the last part alone (all of a
+// long one is 25 MB), and asks for what's before when it's scrolled up to. a: { have: what it was given last (its
+// number), from: the step it has them from, want: from where it wants them }.
+// → its part: { from, before: the ones ahead of what it had, keep: how many still hold, counted from the first of all, steps: the
+//     ones after, old: [place, step] of the few before from that what's going on is read from, have }.
+// A step that changes is a new object, never the old one altered.
+const PART = 150; // the page draws as many (task.js)
+const { startAt } = require('../ui/pages/steps.js');
 const stepsGiven = new Map(); // number → the list as it was
 let stepsNo = 0;
-function stepsSince(steps, have) {
-  const was = stepsGiven.get(have) || [];
-  let keep = 0;
-  while (keep < was.length && keep < steps.length && was[keep] === steps[keep]) keep++;
-  const no = was === steps ? have : ++stepsNo;
-  stepsGiven.delete(have); stepsGiven.set(no, steps);
-  if (stepsGiven.size > 40) stepsGiven.delete(stepsGiven.keys().next().value); // (a page whose list went gets all of it)
-  return { keep, steps: steps.slice(keep), have: no };
+function stepsSince(steps, a) {
+  const was = stepsGiven.get(a.have), n = steps.length, had = Number.isInteger(a.from) && a.from >= 0 && a.from <= n ? a.from : null;
+  let from = had === null ? startAt(steps, n - PART) : had;
+  if (Number.isInteger(a.want) && a.want < from) from = startAt(steps, a.want);
+  let keep = from, before = [];
+  if (was && had !== null) {
+    keep = had; before = steps.slice(from, had);
+    while (keep < was.length && keep < n && was[keep] === steps[keep]) keep++;
+  }
+  const no = was && was === steps ? a.have : ++stepsNo;
+  stepsGiven.delete(a.have); stepsGiven.set(no, steps);
+  if (stepsGiven.size > 40) stepsGiven.delete(stepsGiven.keys().next().value); // (a page whose list went gets what it has again)
+  return { from, before, keep, steps: steps.slice(keep), old: oldSteps(steps, from), have: no };
+}
+// Before the part a page has: what still runs, and the last plan and words, which its rows and its plan go by.
+function oldSteps(steps, from) {
+  const on = new Set(), last = {};
+  for (let i = 0; i < from; i++) {
+    const s = steps[i];
+    if (s.sub) continue;
+    if (s.state === 'run') on.add(i);
+    if (s.kind === 'plan' || s.kind === 'you' || s.kind === 'text') last[s.kind] = i;
+  }
+  for (const i of Object.values(last)) on.add(i);
+  return [...on].sort((x, y) => x - y).map((i) => [i, steps[i]]);
 }
 const usesOfStep = new WeakMap();
-function stepUses(task) {
+// has: the steps the page has (none: all).
+function stepUses(task, has) {
   const apps = { notes: notesConn, sheet: sheetsConn, sheets: sheetsConn, cal: calConn, calendar: calConn, files: filesConn, designs: designsConn, dashboards: dashboardsConn, dashboard: dashboardsConn };
   const at = {}, used = {};
   task.steps.forEach((s, i) => {
@@ -1543,7 +1612,7 @@ function stepUses(task) {
       let c = null;
       try { c = n.conn ? conns.find(n.conn) : apps[n.app](); } catch (e) { /* no such app */ }
       if (!c) continue;
-      at[i] = (at[i] || []).filter((id) => id !== c.id).concat(c.id);
+      if (!has || has(i)) at[i] = (at[i] || []).filter((id) => id !== c.id).concat(c.id);
       if (!used[c.id]) used[c.id] = Object.assign({ id: c.id, name: c.name, app: c.kind === 'app' }, look(c));
     }
   });
@@ -1653,7 +1722,7 @@ function paneHands(task) {
   const m = task.waiting === 'manual' && SCR.here.tabs.all().find((x) => x.manual && !x.wc.isDestroyed() && x.usedBy && x.usedBy.task === task.id);
   return m ? { id: 'm' + m.id, tab: m.id } : null;
 }
-// A conversation, for its page. a: { have (what of its steps it has: stepsSince), pick (the tab the user just opened) }; t: the page's own tab
+// A conversation, for its page. a: { have, from, want (what of its steps it has: stepsSince), pick (the tab the user just opened) }; t: the page's own tab
 function taskGet(task, a, t) {
   const near = needsIn(task);
   const r = taskRunners.get(task.id);
@@ -1663,11 +1732,12 @@ function taskGet(task, a, t) {
   const m = run && ran(run.cmd).match(PYL_CMD);
   // (Or a card left open while it's at rest.)
   const sw = !run && atRest(task) && signWaits.get(task.id), on = sw && sw.key ? conns.get(sw.key.term || (sw.key.tab || {}).conn) : m && conns.find(m[2]);
-  return Object.assign({}, task, stepsSince(task.steps || [], a.have), { live: taskLive.get(task.id) || null, left: leftOf(task.id), mode: modeOf(task), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: askShown(task.id), needsIn: near, cards: cardsOver(task, near), front: frontOf(task.id),
+  const some = stepsSince(task.steps || [], a), old = new Set(some.old.map(([i]) => i));
+  return Object.assign({}, task, { steps: undefined, part: some }, { live: taskLive.get(task.id) || null, left: leftOf(task.id), mode: modeOf(task), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: askShown(task.id), needsIn: near, cards: cardsOver(task, near), front: frontOf(task.id),
     key: waitShown(keyWaits, task) ? (({ id, fields, title, detail, create, left }) => ({ id, fields, title, detail, create, left }))(waitShown(keyWaits, task)) : null,
     pay: waitShown(payWaits, task) ? (({ id, fields, title, detail, note, left }) => ({ id, fields, title, detail, note, left }))(waitShown(payWaits, task)) : null,
     ran: Object.fromEntries(Object.entries(runsNow(task)).map(([k, v]) => [k, { state: v.state, code: v.code, stopped: v.stopped, asks: !!v.ask }])),
-    ...(task.assistant ? { assist: assistantView(task) } : {}), first: firstOf(task), ...stepUses(task), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, hookCount: task.kind === 'agent' ? bundle(wsOfTask(task)).hooks.list('agent:' + task.id).length : 0, files: ((l) => l.concat(shownFiles(task).filter((f) => !l.some((x) => x.name === f.name))))(taskFiles(task)), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
+    ...(task.assistant ? { assist: assistantView(task) } : {}), first: firstOf(task), ...stepUses(task, (i) => i >= some.from || old.has(i)), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, hookCount: task.kind === 'agent' ? bundle(wsOfTask(task)).hooks.list('agent:' + task.id).length : 0, files: ((l) => l.concat(shownFiles(task).filter((f) => !l.some((x) => x.name === f.name))))(taskFiles(task)), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
     signin: (task.status === 'needs' || atRest(task)) && signWaits.get(task.id) ? (({ title, detail, watching, buttons, plain, noPage }) => ({ title, detail, watching, plain: !!plain, noPage: !!noPage, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
     pages, earlier, hands, fresh: paneFresh(task, pages, earlier), focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
     waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null,
@@ -2151,7 +2221,7 @@ function layout() {
   // back there resized the page twice on every refresh, and pages that lay out again on resize
   // (the AWS console, carousels) flashed while an agent worked.
   const p = paneNow();
-  for (const t of tabs.all()) if (t !== p && !t.away && !drawnFar(t) && (!slide || t === tabs.active)) setBounds(t.view, pageBounds(t));
+  for (const t of tabs.all()) if (t !== p && !t.away && !isHeld(t) && !drawnFar(t) && (!slide || t === tabs.active)) setBounds(t.view, pageBounds(t));
   placePane();
   placeFloat();
   placeNote();
@@ -2232,13 +2302,17 @@ function setBounds(view, b) {
 }
 // In the unseen window a device looks at it through (site-far.js): that one says its size.
 const drawnFar = (t) => !!(t.far && t.far.inside());
+// It's as big as a tab of its own again.
+function outOfPane(x) { round(x, RADIUS); setBounds(x.view, pageBounds(x)); }
 function placePane() {
   const p = paneNow();
-  if (inPane && inPane !== p && tabs.get(inPane.id) && !inPane.away && !drawnFar(inPane)) { round(inPane, RADIUS); setBounds(inPane.view, pageBounds(inPane)); inPane.view.setVisible(inPane === tabs.active); }
+  if (isHeld(p)) SCR.now().held.on = SCR.now().held.on.filter((x) => x !== p); // (it's beside the new one as well)
+  const stays = isHeld(inPane);
+  if (inPane && inPane !== p && !stays && tabs.get(inPane.id) && !inPane.away && !drawnFar(inPane)) { outOfPane(inPane); inPane.view.setVisible(inPane === tabs.active); }
   // The panel's frame draws the page's bar (docs/PANEL.md): a page leaves its own header out while
   // it's in there, and puts it back when it's a tab of its own again.
   if (inPane !== p) {
-    if (inPane && tabs.get(inPane.id) && !inPane.wc.isDestroyed()) inPane.wc.send('page:frame', { framed: false });
+    if (inPane && !stays && tabs.get(inPane.id) && !inPane.wc.isDestroyed()) inPane.wc.send('page:frame', { framed: false });
     if (p && !p.wc.isDestroyed()) p.wc.send('page:frame', { framed: true });
   }
   if (inPane !== p) setImmediate(() => { syncCards(); placeNote(); pushState(); }); // its cards show with it, or wait on it
@@ -2533,7 +2607,8 @@ function stack() {
   placeVbar();
   const cv = win.contentView, act = tabs.active, pv = paneNow();
   const fv = floatOwner() && floatView;
-  const want = (overlay ? [act && act.view, pv && pv.view, fv, ui] : [ui, act && act.view, pv && pv.view, fv]).filter(Boolean);
+  const held = ((SCR.now().held || {}).on || []).filter(isHeld).map((x) => x.view);
+  const want = (overlay ? [act && act.view, pv && pv.view, fv, ...held, ui] : [ui, act && act.view, pv && pv.view, fv, ...held]).filter(Boolean);
   if (vbarBox.visible && vbar) want.push(vbar);
   else if (vbar && cv.children.includes(vbar)) cv.removeChildView(vbar);
   if (noteBox.visible) want.push(note);
@@ -11016,6 +11091,7 @@ async function pageCommand(t, cmd, arg) {
       const S = bundle(wsOfTask(task));
       return KEEP.once([S.notes, S.designs, S.dashboards, designs], () => taskGet(task, a, t));
     }
+    case 'task-drawn': return isTask(t) ? taskDrawn(t) : null;
     // The user opened or shut the panel, or turned it to another tab: kept with the conversation.
     case 'pane-keep': {
       const task = conns.task(String(a.id || ''));
@@ -12055,9 +12131,10 @@ async function command(cmd, arg) {
     case 'conn-setup-aside': for (const id of [].concat(arg)) { const c = conns.get(String(id)); if (c && c.setup) settingUp.putAway(c); } pushState(); return true;
     case 'conn-setup-seen': { const l = [].concat(arg).map(String); if (!awayNow() && !sideHidden() && settingUp.seen((c) => l.includes(c.id) && settingUp.stateOf(c) === 'ready')) pushState(); return true; }
     case 'open-task': { // from the left panel: a task or agent of another workspace shows that workspace
-      const t = conns.task(String(arg)), w = t && wsOfTask(t);
+      const id = String((arg && arg.id) || arg), t = conns.task(id), w = t && wsOfTask(t), at = Number(arg && arg.at) || 0;
       if (w && w !== wsNow() && workspaces.list().some((x) => x.id === w)) switchWs(w);
-      openTask(String(arg)); return true;
+      if (at && Math.abs(Date.now() - at) < 20000) SCR.now().clickAt = at; // (when it was clicked, by this Mac's clock)
+      openTask(id); SCR.now().clickAt = 0; return true;
     }
     case 'row-conn-rename': renameConn(String(arg.id), arg.name); return true;
     case 'row-conn-go': return connGo(String(arg));
@@ -12681,6 +12758,7 @@ function makeDevices() {
         pushState();
       },
       gone: (seat) => { const s = seat.screen; SCR.others.delete(seat.id); closeScreen(s); watchDesign(); },
+      switched: (seat, a) => wentIn(Math.round(Number(a.ms) || 0), { kept: !!a.kept, late: !!a.late }, 0, `on ${seat.name}`),
       fresh: (wc) => { if (note && wc === note.webContents) notesAgain(); else pushState(); },
       touched: () => { touchedAt = Date.now(); touched(); },
       focused: (on) => { if (on) { if (keysTo !== 'side') giveKeys(tabs.active); seenTask(); shelfStale('', 'shown'); } },
@@ -12787,6 +12865,8 @@ function windowIn(S) {
     mayShow: (t) => { const s = cmdScope.getStore(); if (!s || !s.task) return true; trace('stay ' + s.task, 'kept the screen as it was', t ? t.url || t.wc.getURL() : ''); return false; },
     onScreen: (t) => t.away || tabs.active === t || paneNow() === t,
     onChange: () => pushState(),
+    onSelect: (t, was) => holdOver(t, was),
+    stays: (t) => isHeld(t),
     onActivate: () => { onShown(); syncCards(); layout(); stack(); pushState(); },
     onNavigate: () => { saveSession(); layout(); },
     onFavicon: (url, fav) => { settings.favicon(url, fav); const c = conns.forUrl(url); if (c) learnIcon(c, url).catch(() => {}); },

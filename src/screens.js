@@ -18,6 +18,8 @@ class Screen {
     this.id = id; this.seat = seat || null;
     this.ws = ''; // the workspace it shows ('': this Mac's, kept in workspaces.js)
     this.apps = {}; // the notes, sheets, designs… of the workspace it works in now (main.js, useWs)
+    this.held = null; // the conversation before, on screen until the new one has drawn (main.js, holdOver)
+    this.went = null; // the switch going on, for the log: { t, at, kept, late }
     this.sideHidden = null; // null: as this Mac's setting
     Object.assign(this, {
       win: null, ui: null, note: null, tabs: null,

@@ -54,7 +54,7 @@ class Seat {
 
 // o: { views(screen) → [{ wc, view, kind: 'shell' | 'page', file }] (Pylon's own, in its window), sites(screen) → websites on this Mac
 //      that it would show: [{ wc, over (the view they lie on), b, what, url }], radius(view), invoke(channel, e, cmd, arg),
-//      get(scheme, request) → Response, name(), theme(), css(), sit(seat, again) (it uses Pylon: its screen is made, or goes on), gone(seat)
+//      switched(seat, { ms, kept, late }) (how long going to a conversation took there), get(scheme, request) → Response, name(), theme(), css(), sit(seat, again) (it uses Pylon: its screen is made, or goes on), gone(seat)
 //      (disconnected), touched() (someone there did something), layout(), fresh(wc) (a layer's page loaded there), focused(on), open(url, wc), say(text), webBack(wc),
 //      pageFor(url) (the page at that address, opened behind when there's none) }: all but views and sites called in the device's screen.
 // 'change' (seat): it began or stopped using this Pylon.
@@ -144,6 +144,7 @@ class Home extends EventEmitter {
     if (name === 'focus') { seat.focused = !!a.on; if (a.on) this.touched(seat); this.o.focused(seat.focused); return; }
     if (name === 'site') { this.touched(seat); this.far.got(seat, a); return; }
     if (name === 'menu') { this.emit('menu', a.path); return; }
+    if (name === 'switched') { this.o.switched(seat, a); return; }
     const wc = a.v ? webContents.fromId(a.v) : null;
     if (name === 'webback' && wc) { this.o.webBack(wc); return; }
     if (!wc || !this.mine(seat, wc)) return;
@@ -178,7 +179,7 @@ class Home extends EventEmitter {
     clearInterval(seat.timer);
     seat.timer = setInterval(() => this.look(seat), TICK);
     this.emit('change', seat);
-    return { boot: this.boot, again, name: this.o.name(), theme: this.o.theme(), version: app.getVersion() };
+    return { boot: this.boot, again, name: this.o.name(), theme: this.o.theme(), version: app.getVersion(), drawn: true }; // (drawn: its conversations say when they have)
   }
   left(seat) {
     if (!seat.on) return;
