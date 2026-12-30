@@ -75,7 +75,7 @@ const busy = (res, why) => { res.setHeader('retry-after', '5'); send(res, 429, {
 
 const hash = (s) => crypto.createHash('sha256').update(String(s || '')).digest('hex');
 const ID = /^[A-Za-z0-9_-]{16,64}$/;
-const shares = new Map(); // id → {meta, log: [{seq, d}], size, live: Set<res>}
+const shares = new Map(); // id → {meta, log: [{seq, d}], size, end: how long its file is, live: Set<res>}
 const fileOf = (id) => path.join(DIR, id + '.jsonl');
 const metaOf = (id) => path.join(DIR, id + '.json');
 
@@ -84,19 +84,28 @@ const IDLE_MS = Number(process.env.RELAY_IDLE) || 5 * 60000;
 setInterval(() => { const old = Date.now() - IDLE_MS; for (const [id, s] of shares) if (!s.live.size && s.at < old) shares.delete(id); }, Math.min(60000, IDLE_MS)).unref();
 function load(id) {
   if (shares.has(id)) { const s = shares.get(id); s.at = Date.now(); return s; }
-  let meta;
-  try { meta = JSON.parse(fs.readFileSync(metaOf(id), 'utf8')); } catch (e) { return null; }
-  const log = [];
+  // Only a file that isn't there says so. One that can't be read now (too many open) is an error, and asked for again:
+  // on "not shared any more" its owner's Pylon would drop it.
+  const read = (f) => { try { return fs.readFileSync(f); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+  const about = read(metaOf(id));
+  if (!about) return null;
+  const meta = JSON.parse(about), log = [], b = read(fileOf(id)) || Buffer.alloc(0);
   let size = 0;
-  try {
-    const text = fs.readFileSync(fileOf(id), 'utf8');
-    for (const line of text.split('\n')) { if (!line) continue; let m; try { m = JSON.parse(line); } catch (e) { continue; } log.push(m); size += m.d.length; }
-    // Cut off mid-line (a crash): the next one starts a line of its own.
-    if (text && !text.endsWith('\n')) fs.appendFileSync(fileOf(id), '\n');
-  } catch (e) { /* empty */ }
-  const s = { meta, log, size, live: new Set(), at: Date.now() };
+  // Cut off mid-line (a crash, a full disk): nobody was told it's there, so that half goes.
+  const end = b.lastIndexOf(10) + 1;
+  if (end < b.length) fs.truncateSync(fileOf(id), end);
+  for (const line of b.toString('utf8', 0, end).split('\n')) { if (!line) continue; let m; try { m = JSON.parse(line); } catch (e) { continue; } log.push(m); size += m.d.length; }
+  const s = { meta, log, size, end, live: new Set(), at: Date.now() };
   shares.set(id, s);
   return s;
+}
+// A message into its file: all of it, or nothing (a full disk). end: how long the file is, whole lines only.
+function write(id, s, msg) {
+  const line = JSON.stringify(msg) + '\n', back = () => { try { fs.truncateSync(fileOf(id), s.end); } catch (e) { if (e.code !== 'ENOENT') throw e; } s.torn = false; };
+  if (s.torn) back();
+  s.torn = true;
+  try { fs.appendFileSync(fileOf(id), line); } catch (e) { try { back(); } catch (x) { /* before the next one */ } throw e; }
+  s.end += Buffer.byteLength(line); s.torn = false;
 }
 function send(res, code, body, type) {
   res.writeHead(code, { 'content-type': type || 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' });
@@ -219,11 +228,11 @@ const server = http.createServer(async (req, res) => {
       const b = JSON.parse(await body(req) || '{}');
       if (!/^[0-9a-f]{64}$/.test(b.write || '') || !/^[0-9a-f]{64}$/.test(b.owner || '')) return send(res, 400, { error: 'Needs write and owner' });
       const meta = { write: b.write, owner: b.owner, at: Date.now() };
-      fs.writeFileSync(metaOf(id), JSON.stringify(meta));
-      shares.set(id, { meta, log: [], size: 0, live: new Set(), at: Date.now() });
+      try { fs.writeFileSync(metaOf(id), JSON.stringify(meta)); } catch (e) { try { fs.unlinkSync(metaOf(id)); } catch (x) { /* none */ } throw e; } // (half of one could never be read)
+      shares.set(id, { meta, log: [], size: 0, end: 0, live: new Set(), at: Date.now() });
       return send(res, 201, { ok: true });
     }
-    const s = load(id);
+    let s = load(id);
     if (!s) return send(res, 410, { error: 'Not shared any more' });
     if (req.method === 'DELETE' && !what) {
       if (hash(req.headers['x-owner']) !== s.meta.owner) return send(res, 403, { error: 'Only its owner can stop sharing it' });
@@ -237,10 +246,11 @@ const server = http.createServer(async (req, res) => {
       if (hash(req.headers['x-write']) !== s.meta.write) return send(res, 403, { error: 'This link can only view' });
       const d = await body(req);
       if (!allowBytes(who, d.length)) return busy(res);
+      if (!(s = load(id))) return send(res, 410, { error: 'Not shared any more' }); // (stopped, or let go of, while this came in)
       if (!d || s.size + d.length > MAX_LOG) return send(res, 413, { error: 'Too much' });
       const msg = { seq: (s.log.length ? s.log[s.log.length - 1].seq : 0) + 1, d };
+      write(id, s, msg);
       s.log.push(msg); s.size += d.length;
-      fs.appendFileSync(fileOf(id), JSON.stringify(msg) + '\n');
       fanout(s, msg);
       return send(res, 200, { seq: msg.seq });
     }
