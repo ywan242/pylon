@@ -5,7 +5,7 @@
 set -euo pipefail
 umask 077
 export HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin
-USER_=${PYLON_USER:-pylon} APP=${PYLON_APP:-/opt/pylon/current} KEYS=${PYLON_KEYS:-/etc/credstore.encrypted} SERVICE=${PYLON_SERVICE:-pylon}
+USER_=${PYLON_USER:-pylon} APP=${PYLON_APP:-/opt/pylon/current} STATE=${PYLON_BACKUP_STATE:-/var/lib/pylon-backup} KEYS=${PYLON_KEYS:-/etc/credstore.encrypted} SERVICE=${PYLON_SERVICE:-pylon}
 export RESTIC_REPOSITORY=${PYLON_BACKUPS:-/var/backups/pylon}
 which=latest over=''
 while [ $# -gt 0 ]; do case $1 in --which) which=${2:?which one?}; shift 2 ;; --over) over=1; shift ;; *) sed -n '2,4p' "$0"; exit 2 ;; esac; done
@@ -16,6 +16,9 @@ stamp=$(date +%Y%m%d-%H%M%S) new=$(dirname "$home")/.pylon-new before=$home.befo
 if [ -z "$over" ]; then
   for d in "$home/.config/Pylon" "$home/Pylon"; do [ -z "$(ls -A "$d" 2>/dev/null)" ] || die "there’s a Pylon with data here ($d). With --over it’s moved aside, and kept."; done
 fi
+
+mkdir -p "$STATE"; chmod 755 "$STATE"
+exec 7>"$STATE/lock"; flock -n 7 || die "a backup is being made just now, or put back. Try again when it’s done."
 
 # (One that was broken off left these open to agents, who are that user.)
 for d in "$home".before-*; do [ ! -d "$d" ] || chown root: "$d"; done

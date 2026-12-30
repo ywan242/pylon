@@ -32,6 +32,8 @@ if [ "${1:-}" = ended ]; then
   exit 0
 fi
 
+# One at a time, and none while one is put back (restore.sh).
+exec 7>"$STATE/lock"; flock -n 7 || { echo "Not now: a backup is being made or put back." >&2; exit 1; }
 # (Said first: one that's cut off leaves this, not the good one of the day before.)
 say false "It hasn’t finished."
 keys=${CREDENTIALS_DIRECTORY:-/none}
@@ -50,7 +52,7 @@ if ! restic cat config >/dev/null 2>"$errors"; then
   restic init -q 2>"$errors" || fail "The place for backups can’t be made: $(words)"
 fi
 touch "$STATE/made"
-restic unlock -q 2>/dev/null # (one that was cut off left its lock)
+restic unlock -q --remove-all 2>/dev/null # (one that was cut off left its lock; no other is at work, see above)
 
 as_user copy "$home" 2>"$errors" || fail "Its databases couldn’t be copied: $(words)"
 for f in take leave made.json wrong; do timeout 60 runuser -u "$USER_" -- head -c 50M "$copies/$f" > "$run/$f" 2>"$errors" || fail "What to take couldn’t be read: $(words)"; done
@@ -61,13 +63,14 @@ while IFS= read -r -d '' p; do
 done < "$run/take"
 
 # restic with the home folder (only to read), the backups, and nothing else of this machine: no key, no /etc, no /proc. A
-# link that leads out of the home folder leads nowhere. Its own key it gets in its environment, which only root sees.
+# link that leads out of the home folder leads nowhere. Its own key comes in by its input, and is in no file and no variable
+# there: restic puts variables into the patterns in "leave", which are that user's, and says those it can't read.
 # (aa-exec: with a profile Ubuntu has for bwrap, not in use by itself, what runs in it couldn't read that user's files.)
 boxed() {
-  RESTIC_PASSWORD=$(<"$keys/backup-key") aa-exec -p unconfined -- bwrap --unshare-pid --unshare-ipc --unshare-net --die-with-parent --cap-add CAP_DAC_READ_SEARCH \
+  aa-exec -p unconfined -- bwrap --clearenv --setenv RESTIC_REPOSITORY "$RESTIC_REPOSITORY" --setenv RESTIC_CACHE_DIR "$RESTIC_CACHE_DIR" --unshare-pid --unshare-ipc --unshare-net --die-with-parent --cap-add CAP_DAC_READ_SEARCH \
     --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --dev /dev --tmpfs /tmp --ro-bind "$home" "$home" \
-    --bind "$RESTIC_REPOSITORY" "$RESTIC_REPOSITORY" --bind "$RESTIC_CACHE_DIR" "$RESTIC_CACHE_DIR" --ro-bind-data 9 /leave \
-    --unsetenv RESTIC_PASSWORD_FILE --unsetenv CREDENTIALS_DIRECTORY --chdir / /usr/bin/restic "$@" 9<"$run/leave"
+    --bind "$RESTIC_REPOSITORY" "$RESTIC_REPOSITORY" --bind "$RESTIC_CACHE_DIR" "$RESTIC_CACHE_DIR" --ro-bind-data 8 /take --ro-bind-data 9 /leave \
+    --chdir / /usr/bin/restic "$@" < "$keys/backup-key" 8<"$run/take" 9<"$run/leave"
 }
 # The vault's key by itself, not among that user's files: a new one only when it changed. The backup's tag says which.
 same_key() { [ -n "$sealed" ] && restic dump -q "$sealed" /vault-key 2>/dev/null | cmp -s - "$keys/vault-key"; }
@@ -76,7 +79,7 @@ same_key || sealed=$(restic backup --json --host pylon-key --stdin --stdin-filen
 same_key || fail "The vault’s key couldn’t be put in it: $(words)"
 
 mkdir -p "$RESTIC_CACHE_DIR"
-out=$(boxed backup --json --host pylon --group-by host --tag "key-$sealed" --files-from-raw - --exclude-file /leave < "$run/take" 2>"$errors" | tail -n 1)
+out=$(boxed backup --json --host pylon --group-by host --tag "key-$sealed" --files-from-raw /take --exclude-file /leave 2>"$errors" | tail -n 1)
 code=$? # (restic's: pipefail)
 # 3: it couldn't read some. Those that were gone by then (Pylon is at work) are no fault.
 if [ "$code" = 3 ]; then

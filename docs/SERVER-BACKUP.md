@@ -31,6 +31,10 @@ link while it's read: root once put `/etc/shadow` and the backup's own key in a 
   down is read as that user.
 - restic reads the home folder in a place where there's nothing else of the machine (`boxed` in `backup.sh`, with bwrap):
   no key, no `/etc`, no `/proc`.
+- restic's key comes in by its input there, never in a variable: restic puts variables into the patterns of what to leave,
+  and repeats a bad one in its error. That list is the user's, and so is the error, in `last.json`.
+- One at a time: backup and restore hold the same lock (`lock` in its state folder), so what a cut-off one left locked in
+  the backups is cleared by the next.
 - `restore.sh` puts back only what's in the home folder, and is that user for all it does there. To try the vault's key,
   `backup-parts.js opens` takes the key as root, then becomes that user before it opens a file.
 
