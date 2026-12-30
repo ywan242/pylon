@@ -153,6 +153,7 @@ class CodexRunner extends Base {
     const env = this.pyl ? Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : Object.assign({}, c.env, { PYLON_MCP_TOKEN: this.token });
     const [cmd, argv] = own ? seatbelt.wrap(c.path, args, this.pyl) : [c.path, args];
     if (this.halted()) return;
+    this.from = this.threadId || 'new'; this.model = model;
     const proc = startAgent('codex', c.path, cmd, argv, { cwd: this.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] }, this.start.bind(this));
     this.began(proc);
     this.wire(proc, started);
@@ -188,7 +189,7 @@ class CodexRunner extends Base {
       if (!this.open.has(item.id) && !this.open.size) this.emit('item', { kind: 'goes' });
       if (ev.type === 'item.started') this.open.add(item.id); else this.open.delete(item.id);
     }
-    if (ev.type === 'thread.started' && ev.thread_id) { this.threadId = ev.thread_id; this.emit('item', { kind: 'session', id: ev.thread_id }); }
+    if (ev.type === 'thread.started' && ev.thread_id) { this.threadId = ev.thread_id; this.emit('item', { kind: 'session', id: ev.thread_id, from: this.from }); }
     else if (item.type === 'todo_list' && Array.isArray(item.items)) {
       // Codex's plan: the whole list each time; the first not done is the one it's on.
       const now = item.items.findIndex((x) => !x.completed);
@@ -207,6 +208,9 @@ class CodexRunner extends Base {
     } else if (ev.type === 'item.completed' && item.type === 'error') {
       this.emit('item', { kind: 'note', tone: 'error', text: explainCodex(item.message) });
     } else if (ev.type === 'turn.completed') {
+      // (The thread's, all since it began; what it read again is part of what went in.)
+      const u = ev.usage;
+      if (u) this.emit('item', { kind: 'tokens', session: this.threadId, from: this.from, model: this.model, total: { '': { new: (u.input_tokens || 0) - (u.cached_input_tokens || 0), again: u.cached_input_tokens || 0, out: u.output_tokens || 0 } } });
       this.emit('item', { kind: 'done', ms: Date.now() - started, usage: ev.usage });
     } else if (ev.type === 'turn.failed' || ev.type === 'error') {
       const msg = (ev.error && ev.error.message) || ev.message || 'Codex failed.';

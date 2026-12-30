@@ -75,11 +75,13 @@ let improve = null; // src/improve.js: how an agent of a workspace that changes 
 let improveOpts = null; // what it was made with: an agent that changes Pylon gets one of its own the same way
 // What went wrong in Pylon lately (the errors it printed): pyl pylon errors.
 const RECENT_ERRORS = [];
+const USE = require('./usage'); // the daily usage report: what's counted for it, and its sending
 const REMOTE = require('./remote'), REPORT = require('./report'), LOG = new REPORT.Log(), STARTED = Date.now(); // the same, in a file; and the report on it for a connected Mac
 {
   const orig = console.error.bind(console);
   console.error = (...a) => {
     try { RECENT_ERRORS.push(`${new Date().toISOString().slice(5, 19).replace('T', ' ')}  ${a.map((x) => (x && x.stack) || (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')}`.slice(0, 3000)); LOG.add('error', RECENT_ERRORS[RECENT_ERRORS.length - 1].slice(16)); if (RECENT_ERRORS.length > 300) RECENT_ERRORS.shift(); } catch (e) { /* */ }
+    USE.printed(a, new Error().stack);
     orig(...a);
   };
 }
@@ -241,11 +243,24 @@ function openAgain() {
 }
 
 const file = (name) => path.join(app.getPath('userData'), name);
+// The daily usage report (src/usage.js). A copy (a builder's, a test's, one with data of its own) sends nothing, or to the
+// address it's given; on a server there's no Mac to tell of.
+{
+  const copy = DEV || process.env.PYLON_DATA_DIR || process.env.PYLON_TEST_COPY || app.commandLine.hasSwitch('remote-debugging-port') || /[\\/]\.Builders[\\/]/.test(ROOT);
+  try {
+    USE.start({ file: file('usage.json'), root: ROOT, version: app.getVersion(), macos: process.getSystemVersion(), chip: process.arch === 'arm64' ? ((os.cpus()[0] || {}).model || '').trim() : 'Intel',
+      log: (words) => trace('usage report', words),
+      url: () => (copy ? process.env.PYLON_USAGE_URL || '' : process.platform === 'darwin' ? RELAY + '/usage' : ''),
+      // (Nothing of the user's goes along: no cookies, no language, no more than its own name.)
+      post: (url, body) => net.fetch(url, { method: 'POST', body, credentials: 'omit', cache: 'no-store', headers: { 'content-type': 'application/json', 'user-agent': 'Pylon', 'accept-language': '*' }, signal: AbortSignal.timeout(20000) }).then((r) => r.status) });
+  } catch (e) { console.error('The usage report:', e.message); }
+}
 try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); LOG.open(file('pylon.log')); trace('start', app.getVersion(), process.getSystemVersion()); } catch (e) { /* without the file */ }
 // What would only have gone to a terminal: in the log too. (The monitor changes nothing about what happens next.)
-process.on('uncaughtExceptionMonitor', (e) => LOG.add('crash', (e && e.stack) || String(e)));
-process.on('unhandledRejection', (e) => console.error('Unhandled:', (e && e.stack) || String(e)));
-for (const ev of ['render-process-gone', 'child-process-gone']) app.on(ev, (...a) => { const d = a[a.length - 1] || {}; if (d.reason !== 'clean-exit') trace(ev, { type: d.type || 'page', name: d.name || '', reason: d.reason, code: d.exitCode }); });
+process.on('uncaughtExceptionMonitor', (e) => { LOG.add('crash', (e && e.stack) || String(e)); USE.threw(e); USE.save(); });
+process.on('unhandledRejection', (e) => { USE.threw(e); console.error('Unhandled:', (e && e.stack) || String(e)); });
+const wcUrl = (wc) => { try { return wc.getURL(); } catch (e) { return ''; } };
+for (const ev of ['render-process-gone', 'child-process-gone']) app.on(ev, (...a) => { const d = a[a.length - 1] || {}; if (d.reason !== 'clean-exit' && !quitting) USE.crashed(ev === 'child-process-gone' || /^(browser|file):/.test(wcUrl(a[1])) ? 'window' : 'web', ev === 'render-process-gone' ? 'page-crash' : d.type === 'GPU' ? 'gpu-crash' : 'helper-crash'); if (d.reason !== 'clean-exit') trace(ev, { type: d.type || 'page', name: d.name || '', reason: d.reason, code: d.exitCode }); });
 app.on('will-quit', () => trace('quit'));
 require('./notify').logTo(trace);
 function readJson(name, fallback) { return KEEP.readJson(file(name), fallback); }
@@ -1174,6 +1189,7 @@ async function welcomeStart() {
   settings.set('agent', agent);
   settings.set('welcomed', true);
   welcoming = false;
+  USE.tell(); // (its row was on that page)
   checkSetup();
   ensureAssistant();
   const a = assistant();
@@ -3003,6 +3019,20 @@ function connectedNotice() {
   c.id = SCR.here.run(() => prompt({ tone: 'done', place: 'corner', title: `${n.name} connected with your link`, detail: 'It can use this whole Pylon.', buttons: [{ id: 'off', label: 'Disconnect' }] }, (choice) => { if (choice === 'moved') return; connectedCard = null; devices.noticeDone(choice === 'off'); }));
 }
 
+// The daily usage report goes on by itself: said once to a Pylon already in use, before its first one (nothing goes until
+// USE.tell()). It stays until it's closed; quit before that, it's there again at the next start.
+let usageCard = null;
+function usageNotice() {
+  const u = USE.state();
+  if (usageCard || welcoming || u.told || !u.on) return;
+  usageCard = SCR.here.run(() => prompt({ tone: 'done', place: 'corner', title: 'Pylon now sends a daily usage report', buttons: [{ id: 'see', label: 'See what’s sent' }] }, (choice) => {
+    usageCard = null; USE.tell();
+    if (choice === 'see') openSettings('usage');
+  }));
+}
+// The switch used in Settings: they know. Its note goes.
+function usageTold() { if (usageCard) answer(usageCard, null); else USE.tell(); }
+
 /* ---------- The note's prompts: approvals, sign-ins, saving to the vault ---------- */
 const prompts = new Map(); // id → { onAnswer, timer }
 const refusals = new Map(); // task → its latest pyl commands that ended on the user's own answer (NEEDS.theirs): no failed steps
@@ -3560,7 +3590,10 @@ let typedAt = 0; // a letter typed in any page of Pylon's: a pause in writing is
 // Any key, click or scroll in Pylon's window, whichever page it's on (⌘ and the like alone don't count).
 app.on('web-contents-created', (e, wc) => wc.on('input-event', (ev, input) => {
   if (!input) return;
-  if ((input.type === 'rawKeyDown' || input.type === 'keyDown') && String(input.key || '').length === 1 && !input.meta && !input.control) { typedAt = Date.now(); written.set(wc, typedAt); }
+  if ((input.type === 'rawKeyDown' || input.type === 'keyDown') && String(input.key || '').length === 1) {
+    if (!input.meta && !input.control) { typedAt = Date.now(); written.set(wc, typedAt); }
+    else if (input.meta && /^v$/i.test(input.key)) written.set(wc, Date.now()); // pasted: in it as if typed
+  }
   if (/^(mouseDown|mouseWheel|keyDown|rawKeyDown)$/.test(input.type)) touchedAt = Date.now();
   if (!counting.size) return;
   if (input.type === 'mouseDown' || input.type === 'mouseWheel' || ((input.type === 'rawKeyDown' || input.type === 'keyDown') && !/^(Meta|Control|Alt|Shift|CapsLock|Fn)/.test(String(input.key || input.keyCode || input.code || '')))) touched();
@@ -3601,7 +3634,8 @@ async function quiet() {
 const IN_BOXES = `[...document.querySelectorAll('textarea, input:not([type]), input[type=text], input[type=email], input[type=url], input[type=password], input[type=number]')]
   .some((b) => b.id !== 'replyText' && b.value.trim() && b.value !== b.defaultValue && b.getClientRects().length)`;
 const loading = new Set(); // downloads on their way
-const written = new WeakMap(); // a page → when a letter was last typed in it, until it moves on
+const written = new WeakMap(); // a page → when a letter was last typed or something pasted in it, until it moves on
+ipcMain.on('pasted', (e) => written.set(e.sender, Date.now())); // (from a menu there's no key)
 const halfWritten = (wc) => Date.now() - (written.get(wc) || 0) < 12 * 3600000; // (some never move on: not for ever)
 app.on('web-contents-created', (e, wc) => { for (const ev of ['did-navigate', 'did-navigate-in-page']) wc.on(ev, (x, url, a, b) => { if (ev === 'did-navigate' || a) written.delete(wc); }); });
 function asksLive(id) { return [...asks.m.values()].some((l) => l.some((x) => x.id === id && x.type === 'question')); }
@@ -3632,7 +3666,7 @@ function askUser({ task, who, question, options, multi, ms, auto, keep, things, 
       if (c !== 'answer' || !values) return resolve(c === 'timeout' || c === 'gone' ? { none: true } : g ? { skipped: true, picked: [], ...by } : null);
       const names = new Set(opts.map((o) => o.label));
       const picked = (Array.isArray(values.picked) ? values.picked : []).map(String).filter((l) => names.has(l));
-      resolve({ picked: multi ? picked : picked.slice(0, 1), text: String(values.text || '').trim().slice(0, 4000), auto: !!values.auto, ...by });
+      resolve({ picked: multi ? picked : picked.slice(0, 1), text: String(values.text || '').trim(), auto: !!values.auto, ...by }); // (whole, as any message: its files' lines come last)
     }, ms || approvalWait());
     if (task && conns.task(task)) {
       const ask = { id, ran, type: 'question', ...(!own && (conns.task(task).turnOf) ? { who: conns.task(task).turnOf } : {}), ask: question, options: opts, multi: !!multi, from: p.from, why: p.why, things: things || [], files: files || [] };
@@ -3991,6 +4025,7 @@ function onSignInOpen(id, url) {
 function onSignInDone(id, r) {
   delete signInTabs[id];
   sendPages('login', Object.assign({ id, state: 'done' }, r));
+  USE.signedIn('signin', r.ok ? 'ok' : r.cancelled ? 'left' : 'failed', r.ok ? '' : USE.why(r.message));
   const name = AGENT_LABEL[id];
   agentStatus().then((st) => sendPages('status', st)).catch(() => {});
   checkSetup();
@@ -4850,7 +4885,8 @@ function openTerminal(conn, info) {
 function pylDo(body, signal, note, waits) {
   const scope = { prompts: new Set(), task: body.task && conns.task(body.task) ? String(body.task) : '', trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '', argv: Array.isArray(body.argv) ? body.argv.map(String) : [], cwd: typeof body.cwd === 'string' ? body.cwd : '', signal, waits };
   if (signal) signal.addEventListener('abort', () => { for (const id of scope.prompts) answer(id, asksLive(id) ? 'gone' : null); });
-  const ended = (r) => {
+  const began = Date.now(), ended = (r) => {
+    USE.command(scope.task, scope.argv, r, scope.threw, scope.waited ? undefined : Date.now() - began);
     if (scope.task && NEEDS.theirs(r, scope.argv[0], scope.no || scope.kept)) refusals.set(scope.task, (refusals.get(scope.task) || []).slice(-19).concat([{ out: r.out, code: r.code, at: Date.now() }]));
     return r;
   };
@@ -4859,7 +4895,7 @@ function pylDo(body, signal, note, waits) {
     // (One it did get a yes for on the way counts for the next try: nothing was done with it yet.)
     for (const x of scope.oks || []) keepOk(...x);
     return ended(!scope.no && r && r.code ? NEEDS.late(r) : r);
-  });
+  }, (e) => { USE.command(scope.task, scope.argv, { code: 1 }, e, Date.now() - began); throw e; });
 }
 function pylContext(body, note) {
   const task = body.task ? conns.task(body.task) : null;
@@ -4876,7 +4912,7 @@ function pylContext(body, note) {
     // A crew member of that task (pyl crew, --can work): pyl keeps the outward commands from it.
     crew: task && typeof body.crew === 'string' ? body.crew.slice(0, 24) : '', quiet: !!body.quiet,
     onWait: (why) => {
-      { const s = cmdScope.getStore(); if (s && s.waits) s.waits(true); }
+      { const s = cmdScope.getStore(); if (s) s.waited = true; if (s && s.waits) s.waits(true); }
       if (task) conns.updateTask(task.id, { status: 'needs', waiting: why });
       if (note) note(why === 'check' ? 'Checking that it connects…' : why === 'sign-in' ? 'Waiting for the user to sign in…' : why === 'manual' ? 'Waiting for you: you’re driving the page in Pylon…' : why === 'guide' ? 'Waiting for you to do your part on the page, in Pylon…' : 'Waiting for your OK in Pylon…');
     },
@@ -5442,7 +5478,8 @@ function shortNow(id, r, ended) {
   let to = '', done = false;
   q.on('item', (it) => {
     if (it.kind === 'session') to = it.id;
-    else if (it.kind === 'compact') done = true;
+    else if (it.kind === 'tokens') USE.item(id, it);
+    else if (it.kind === 'compact') { done = true; USE.item(id, it); }
     else if (it.kind === 'note' && it.tone === 'error') console.error('Shortening', id, it.text);
     if (it.kind !== 'end' || shorts.get(id) !== s) return;
     shorts.delete(id);
@@ -8489,6 +8526,8 @@ function runTaskNow(task, text, first, shown) {
   lastTurn.set(task.id, text); // (without what's in Files: worked out again when it's told again)
   text = files + text;
   const pj = now.kind === 'agent' && !/^\/[\w:-]+(\s|$)/.test(text) && codeOf(now), ready = pj && projects().copies(pj.id)[now.id] ? { ready: () => copyReady(pj, now.id) } : {};
+  USE.begins(task.id, thinksWith(now).model);
+  { const l = [].concat(shown || []); if (!l.length || l.some((m) => m && !m.from && !m.who && !m.by)) { USE.used(); USE.got('message'); } }
   r.run(taskPrompt(task, text, first), Object.assign(ready, thinksWith(now)));
   pushState();
 }
@@ -8652,6 +8691,7 @@ function wireTask(id, r) {
     if (!t) return;
     if (quitting) return; // cut off by Pylon closing: kept as working, so it goes on after (resumeInterrupted)
     if (r.past) { // done with before Pylon restarted: only what's known in memory
+      if (['tool', 'session', 'text'].includes(it.kind)) USE.item(id, Object.assign({}, it, { at: at() })); else if (it.kind === 'result') USE.stepped(id, it.id);
       if (it.kind === 'tool') { const i = has(t, it); if (i >= 0) pending.set(it.id, i); }
       else if (it.kind === 'lost') gone = true;
       else if (it.kind === 'note' && it.tone === 'error') { const tr = TROUBLE.classify(it.text, { exitedEmpty: false }); if (tr && AI_NAME[aiKey(t)]) r.aiHit = { tr, text: it.text }; }
@@ -8663,13 +8703,23 @@ function wireTask(id, r) {
     if (it.kind === 'live') { onLive(id, it); return; }
     if (it.kind === 'got') { inboxGot(id); return; }
     if (it.kind === 'goes') { inboxRead(id); sysTold(id); return; }
+    if (it.kind === 'tokens') { USE.item(id, Object.assign({}, it, { model: it.model || thinksWith(t).model })); return; }
+    if (['session', 'text', 'compact'].includes(it.kind)) USE.item(id, it);
+    else if (it.kind === 'tool') USE.item(id, Object.assign({}, it, { at: at() }));
     if (it.kind === 'compact') { sysShort(id); return; }
     if (it.kind === 'tool' || it.kind === 'result') sysStep(id, it);
     if (it.kind === 'result' && !it.parent) for (const h of Object.values(handedOf(id))) h.before = false;
     if (it.kind === 'end' && t.handed) conns.updateTask(id, { handed: undefined }); // not read: back in the queue, where they stood
-    if (it.kind === 'say') { sendPages('tasksay', { id, text: it.text }); return; } // the words of its answer as they come: ui/pages/saying.js
+    if (it.kind === 'say') { r.words = it.text; sendPages('tasksay', { id, text: it.text }); return; } // the words of its answer as they come: ui/pages/saying.js
+    // Cut off while it wrote (Stop, an error): what it had written stays in the conversation.
+    if (it.kind === 'text' && !it.parent) r.words = '';
+    else if (r.words && (['done', 'end'].includes(it.kind) || (it.kind === 'note' && it.text === 'Stopped.'))) {
+      const text = r.words.trim();
+      r.words = '';
+      if (text) conns.updateTask(id, { steps: t.steps.concat([{ kind: 'text', text, at: at() }]) });
+    }
     // Its conversation is gone: begun again with what was said, once, when this turn has ended.
-    if (it.kind === 'lost') { conns.updateTask(id, { session: '' }); gone = true; return; }
+    if (it.kind === 'lost') { USE.wrong({ area: 'agents', step: 'resume', code: 'not-found', model: thinksWith(t).model }); conns.updateTask(id, { session: '' }); gone = true; return; }
     if (it.kind === 'tool' || it.kind === 'text') filesTold(id);
     if (it.kind === 'end' && gone) {
       gone = false;
@@ -8725,12 +8775,14 @@ function wireTask(id, r) {
         const cut = it.isError && (taskRunners.get(id) || {}).stopped && /^The user doesn.t want to proceed with this tool use/.test(String(it.text || ''));
         steps[i] = Object.assign({}, steps[i], { state: it.isError && (agentStep || !NEEDS.endedOn(refusals.get(id), it, steps[i].at || 0)) ? 'error' : 'ok', out: cut ? 'Stopped.' : (agentStep ? subReport(it.text).slice(0, 8000) : bothEnds(String(it.text || ''))), ...(agentStep ? {} : { ms: at() - (steps[i].at || at()), lines: String(it.text || '').trim().split('\n').length }), image: it.image ? true : undefined }, agentStep ? { ms: at() - (steps[i].at || at()) } : {});
         conns.updateTask(id, { steps });
+        USE.stepped(id, it.id, steps[i].state === 'error' && !(taskRunners.get(id) || {}).stopped, steps[i].ms); // (cut short by Stop: no fault)
       }
     } else if (it.kind === 'bg-end') {
       const i = steps.findIndex((x) => x.kind === 'agent' && x.id === it.id);
       if (i < 0) return;
       // Its answer: the last thing it said.
       const said = [...steps].reverse().find((x) => x.sub === it.id && x.kind === 'text');
+      USE.stepped(id, it.id, !!it.failed && !(taskRunners.get(id) || {}).stopped, at() - (steps[i].at || at()));
       steps[i] = Object.assign({}, steps[i], { state: it.failed ? 'error' : 'ok', out: subReport((said && said.text) || it.summary || '').slice(0, 8000), ms: at() - (steps[i].at || at()) });
       conns.updateTask(id, { steps });
     } else if (it.kind === 'plan') {
@@ -8788,6 +8840,7 @@ function wireTask(id, r) {
       const h = r.aiHit;
       r.aiHit = null;
       conns.updateTask(id, { status: 'waits', waiting: 'ai', error: '', jobs: jobOn(t, { said: t.answer || '', status: 'done' }), steps: steps.map((x) => (x.state === 'run' ? Object.assign({}, x, { state: 'error', out: x.out || 'Stopped.' }) : x)) });
+      USE.ended(id, 'waits', h.text, t.turnAt ? Date.now() - t.turnAt : undefined, h.tr.kind);
       sendNowAt.delete(id);
       { const p = t.kind === 'agent' && codeOf(t); if (p) projects().hold(p.id, id, `${taskName(t)} waits for its AI. Its next turn goes on with them.`).catch((e) => console.error('A copy of', p.name, e.message)); }
       aiHit(aiKey(t), h.tr, id, h.text);
@@ -8799,6 +8852,7 @@ function wireTask(id, r) {
       if (steps.some((x) => x.state === 'run')) conns.updateTask(id, { steps: steps.map((x) => (x.state === 'run' ? Object.assign({}, x, { state: 'error', out: x.out || 'Stopped.' }) : x)) });
       const now = conns.task(id);
       if (now && ACTIVE.has(now.status)) conns.updateTask(id, { status: now.error ? 'failed' : 'done' });
+      if (now && !sendNowAt.has(id)) USE.ended(id, conns.task(id).status, now.error, now.turnAt ? Date.now() - now.turnAt : undefined); // (stopped for a message that goes now: the job goes on)
       // Its plan, with steps still open: stopped, not spinning, until the agent takes it up again (told once).
       if (now && !sendNowAt.has(id) && !now.planTold && (now.plan || []).some((x) => x.state !== 'done')) conns.updateTask(id, { planLeft: true });
       // On a project: what it changed in Code is a version.
@@ -8966,6 +9020,7 @@ let settingsNeeds = 0, setupAt = 0;
 async function checkSetup() {
   try {
     const a = (await agentStatus())[settings.get('agent')] || {}, n = a.found && a.auth && a.auth.signedIn ? 0 : 1;
+    if (!n) USE.got('ai');
     setupAt = Date.now();
     if (n !== settingsNeeds) { settingsNeeds = n; pushState(); }
   } catch (e) { console.error('Set up:', e.message); }
@@ -8987,7 +9042,12 @@ function openPage(url, opts) {
 }
 function openSettings(section) {
   const existing = tabs.all().find((t) => /^browser:\/\/settings/.test(t.wc.getURL()));
-  if (existing) { tabs.select(existing.id); if (section) existing.wc.send('page:focus', { section }); return; }
+  if (existing) {
+    tabs.select(existing.id);
+    // (left open before a restart, it loads only now: told once it's there)
+    if (section) existing.waitLoad().then(() => { if (!existing.wc.isDestroyed()) existing.wc.send('page:focus', { section }); });
+    return;
+  }
   tabs.open('browser://settings/' + (section ? '#' + section : ''));
 }
 function agentBeside(wc) {
@@ -11183,6 +11243,9 @@ async function pageCommand(t, cmd, arg) {
     case 'open': if (/^https?:\/\//.test(a.url || '')) tabs.open(a.url, { after: t }); return true;
     case 'settings': openSettings(a ? String(a) : ''); return true;
     case 'welcome-start': return welcomeStart();
+    // The daily usage report (src/usage.js): its switch, and with report the whole of it as it stands now.
+    case 'usage-get': return Object.assign({ on: USE.state().on }, a.report ? { report: USE.today(), goes: USE.goes() } : {});
+    case 'usage-set': USE.set(!!a.on); if (!welcoming) usageTold(); sendPages('usage', null); return { on: USE.state().on };
     case 'email': return emailView();
     case 'email-do': return emailDo(String((a || {}).what), (a || {}).arg);
     case 'welcome-icon': return fs.readFileSync(path.join(__dirname, '..', 'assets', 'icon.svg'), 'utf8').replace(/<!--[\s\S]*?-->/g, '').replace(/width="1024" height="1024"/, 'width="44" height="44"').replace('viewBox="0 0 1024 1024"', 'viewBox="100 100 824 824"').replace(/ filter="url\(#shadow\)"/, '');
@@ -11401,7 +11464,14 @@ async function pageCommand(t, cmd, arg) {
       return KEEP.once([S.notes, S.designs, S.dashboards, designs], () => taskGet(task, a, t));
     }
     // What's written to it and not sent yet, kept over a restart: { text, files }. (On whichever screen it's open.)
-    case 'draft-keep': return isTask(t) && conns.task(param(t, 'id')) ? DRAFTS.keep(param(t, 'id'), String((a && a.text) || '').slice(0, 200000), ((a && a.files) || []).slice(0, 20).map(staged).filter(Boolean)) : null;
+    case 'draft-keep': {
+      const id = param(t, 'id');
+      if (!isTask(t) || !conns.task(id)) return null;
+      DRAFTS.keep(id, String((a && a.text) || '').slice(0, 200000), ((a && a.files) || []).slice(0, 20).map(staged).filter(Boolean));
+      devices.home.unhold(id);
+      sendPages('draft', { id, by: String((a && a.by) || '').slice(0, 40) }); // (its other boxes)
+      return true;
+    }
     case 'draft-kept': { const d = isTask(t) && DRAFTS.of(param(t, 'id')); return d ? { text: d.text, files: await Promise.all(d.files.filter(staged).map(attachInfo)) } : null; }
     case 'task-drawn': return isTask(t) ? taskDrawn(t) : null;
     // The user opened or shut the panel, or turned it to another tab: kept with the conversation.
@@ -12094,8 +12164,8 @@ async function pageCommand(t, cmd, arg) {
       const id = String(a), find = { claude: findClaude, codex: findCodex, antigravity: findAgy }[id];
       if (!find || !signIns[id]) throw new Error('No agent ' + a);
       if (!(await find(true)).ok) {
-        const r = await setup.install(id);
-        if (!r.ok) return r;
+        const r = await setup.install(id), bad = (why) => USE.wrong({ area: 'install', step: 'install', code: USE.why(why) });
+        if (!r.ok) { bad(r.message); return r; }
         if (r.started) {
           // Already installing (another press, or For developers › Install): wait for it here too,
           // so the sign-in opens after. A second press that waits finds the first one signing in.
@@ -12103,6 +12173,7 @@ async function pageCommand(t, cmd, arg) {
           while (!(await find(true)).ok && Date.now() < until && ((setup.list().find((x) => x.id === id) || {}).state || '').match(/^(installing|waiting)$/)) await new Promise((ok) => setTimeout(ok, 3000));
           if (signIns[id].busy) return { ok: true, installing: true };
           const was = setup.list().find((x) => x.id === id) || {};
+          if (was.state === 'failed') bad(was.message);
           if (was.state === 'failed') return { ok: false, message: was.message || 'It didn’t install.' };
         }
         if (!(await find(true)).ok) return { ok: false, message: 'It installed, but Pylon can’t find it. Try Connect again.' };
@@ -13063,7 +13134,10 @@ function asked(ch, e, cmd, arg) {
     return T.ask(e.sender, ch, cmd, arg);
   }
   if (!e.there && devices && devices.home.asleep(e.sender)) return devices.home.unanswered();
-  return M.time('ask ' + cmd, () => (screenOf(e.sender) || SCR.here).run(() => askedHere(ch, e, cmd, arg)));
+  const bad = (err) => { USE.threw(err, Object.assign({ step: String(cmd).split('-').pop() }, ch === 'app' ? { area: 'apps' } : {})); throw err; };
+  let r;
+  try { r = M.time('ask ' + cmd, () => (screenOf(e.sender) || SCR.here).run(() => askedHere(ch, e, cmd, arg))); } catch (err) { return bad(err); }
+  return r && typeof r.then === 'function' ? r.then(null, bad) : r;
 }
 // The screen a page of Pylon's is on.
 function screenOf(wc) {
@@ -13199,7 +13273,7 @@ function windowIn(S) {
       setTimeout(() => { if (!v.webContents.isDestroyed()) { if (v.webContents.getURL()) v.webContents.reload(); else if (v.load) v.load(); } }, 500);
     });
     // What goes wrong in it is in the log too: from afar (pyl remote) there's no other way to know.
-    v.webContents.on('console-message', (e, level, text, line, src) => { if (level >= 3) console.error(`Pylon's own page ${path.basename(String(src || v.webContents.getURL()).split('?')[0])}:${line}: ${String(text).slice(0, 1000)}`); });
+    v.webContents.on('console-message', (e, level, text, line, src) => { if (level >= 3) USE.inPage(src || v.webContents.getURL(), line, text); if (level >= 3) console.error(`Pylon's own page ${path.basename(String(src || v.webContents.getURL()).split('?')[0])}:${line}: ${String(text).slice(0, 1000)}`); });
     return v;
   };
   // One of them that never arrives left Pylon with an empty side panel until it was opened again (seen after an
@@ -13211,6 +13285,7 @@ function windowIn(S) {
     v.load = () => { if (!wc.isDestroyed()) (anew ? wc.loadFile(path.join(ROOT, 'ui', name), whose) : wc.loadURL(`browser://shell/${name}${seat ? `?device=${encodeURIComponent(seat.id)}` : ''}`)).catch((e) => { if (!here && !/ERR_ABORTED/.test(e.message)) console.error(`Pylon's own page ${name}:`, e.message); }); };
     const look = () => {
       if (here || wc.isDestroyed() || quitting) return;
+      USE.crashed('window', 'page-stuck');
       if (++tries > 3) { console.error(`Pylon's own page ${name} doesn't load: given up after ${tries - 1} tries`); return; }
       let p = null; try { const pid = wc.getOSProcessId(); p = pid ? app.getAppMetrics().find((x) => x.pid === pid) : null; } catch (e) { /* none */ }
       console.error(`Pylon's own page ${name} hasn't loaded after ${Math.round((Date.now() - at) / 1000)} s (${p ? `its process runs, cpu ${Math.round(p.cpu.percentCPUUsage)}%` : 'it has no process'}, ${wc.isLoading() ? 'loading' : 'not loading'}): ${tries === 1 ? 'loading it again' : tries === 3 && anew ? 'made anew' : 'again, in a new process'}`);
@@ -13246,7 +13321,7 @@ function windowIn(S) {
   };
   own('index.html', (v) => { ui = v; }, (v) => v.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) S.run(() => tabs.open(url)); return { action: 'deny' }; }));
   win.contentView.addChildView(ui);
-  own('note.html', (v) => { if (note) v.webContents.once('did-finish-load', () => S.run(notesAgain)); note = v; }, () => {}); // (made anew: with the cards it had)
+  own('note.html', (v) => { v.webContents.once('did-finish-load', () => S.run(notesAgain)); note = v; }, () => {}); // (with the cards said before it was there: at the start, and made anew)
   own('voicebar.html', (v) => { vbar = v; }, (v) => v.setBounds({ x: 0, y: 0, width: 900, height: 120 })); // room to measure itself before it shows
 
   const opts = {
@@ -13565,6 +13640,10 @@ async function start() {
   RUNS = new (require('./holder').Runs)({ dir: file('runs'), sock: () => conf.sock, trace });
   DID = new (require('./did').Did)({ dir: file('runs'), closing: () => quitting });
   conns = new Connections(app.getPath('userData'), path.join(process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon'), 'Connections'), (t) => !!RUNS.state(t.run));
+  { // (one in use before it counted: since when, and what was done in it)
+    const had = conns.list().filter((c) => c.kind !== 'app'), l = conns.tasks;
+    USE.known({ first: Math.min(...l.map((t) => t.created || Infinity), ...had.map((c) => c.created || Infinity), Date.now()), setup: [had.length && 'connection', l.some((t) => t.status === 'done') && 'job', l.some((t) => (t.steps || []).some((x) => x.kind === 'you' && !x.from && !x.by)) && 'message'].filter(Boolean) });
+  }
   settingUp = SETTING_UP({ conns, asks: setUpAsks,
     who: (t) => (t.kind === 'agent' ? taskName(t) : t.setup ? AGENT_LABEL[t.agent] || t.agent : `“${taskName(t)}”`) });
   // Signed-in websites, looked at quietly soon after start and every half hour after, so the
@@ -13693,6 +13772,7 @@ async function start() {
   });
   makeMail();
   pylon = makePylon({
+    threw: (e) => { const s = cmdScope.getStore(); if (s) s.threw = e; }, // (where a command's error came from: src/usage.js)
     email: Object.assign(EMAIL, { ask: emailCard, code: mailCode, signedUp }),
     // The other workspaces' folders, closed to a task's agent (one that changes Pylon reads them all).
     shutTo,
@@ -14010,9 +14090,10 @@ async function start() {
   guests = makeGuests(); guests.start();
   devices.began = true;
   connectedNotice();
+  usageNotice();
   for (const u of linksEarly.splice(0)) linkOpened(u);
   win.on('resize', layout);
-  win.on('focus', () => { if (keysTo !== 'side') giveKeys(tabs && tabs.active); /* (a name being typed in the side panel) */ shelfStale('', 'shown'); /* one may have been deleted in Finder */ checkPath().catch(() => {}); if (Date.now() - setupAt > 60000) checkSetup(); checkTools(); seenTask(); });
+  win.on('focus', () => { USE.used(); if (keysTo !== 'side') giveKeys(tabs && tabs.active); /* (a name being typed in the side panel) */ shelfStale('', 'shown'); /* one may have been deleted in Finder */ checkPath().catch(() => {}); if (Date.now() - setupAt > 60000) checkSetup(); checkTools(); seenTask(); });
   // What blocks agents shows as a number on the gear (settingsNeeds): nothing opens by itself.
   setTimeout(() => checkSetup(), 3000);
   checkPath().catch(() => {});
@@ -14074,6 +14155,7 @@ app.on('before-quit', (e) => {
     if ((conns.task(id) || {}).run) conns.updateTask(id, { run: '' }); // (cut off, as the next start finds it)
   }
   if (conns) try { conns.closeTasks(); } catch (e) { console.error('Saving tasks:', e.message); }
+  USE.save();
   for (const s of Object.values(signIns)) s.cancel();
   if (guests) guests.quit();
   if (visits) visits.quit();

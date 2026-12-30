@@ -51,7 +51,9 @@ boxes (a comment, a question's own words). Looked at each minute, in an installe
 user's Restart. An agent that waits for the user doesn't hold it up when its question outlives a restart. Something new
 that a restart would lose belongs in `quiet()`, or is kept over a restart.
 
-A message half written to an agent is kept, with its files (`src/drafts.js`, `drafts.json`), over any restart.
+A message half written to an agent is kept, with its files (`src/drafts.js`, `drafts.json`), over any restart. It's one
+for all the boxes of that conversation, the small one over an expanded panel too: `draft` tells the others it changed
+(`otherDraft` in task.js).
 
 By itself it goes to each version once (`update-tried.json`): one that didn't go in waits for the user's Restart or for
 Pylon to quit. The swap (`swapScript` in `src/updater.js`) keeps the old Pylon whole until the new one lies next to it,

@@ -47,6 +47,8 @@ pyl ssh <server> put relay/server.js /tmp/pylon-relay-server.js
 pyl ssh <server> put relay/setup.sh /tmp/pylon-setup.sh
 COPYFILE_DISABLE=1 tar --no-xattrs -czf phone.tgz -C relay/phone .
 pyl ssh <server> put phone.tgz /tmp/pylon-relay-phone.tgz
+pyl ssh <server> put relay/usage.js /tmp/pylon-usage.js
+pyl ssh <server> put src/usage-words.js /tmp/pylon-usage-words.js
 pyl ssh <server> -- 'sudo bash /tmp/pylon-setup.sh <host name>'
 ```
 
@@ -54,3 +56,13 @@ It installs Node 22 and Caddy (HTTPS from Let's Encrypt, streaming without buffe
 relay as the `pylon-relay` service with its data in `/var/lib/pylon/relay`, and turns on automatic
 security updates. To update the relay later, run them all again. `relay/phone` is
 Pylon on the phone, at `/phone/`.
+
+`relay/usage.js` takes in the daily usage reports at `/usage`: a service (`pylon-usage`) and a user of its own beside the
+relay, so a fault in it never stops the relay. `src/usage-words.js` says what a report may hold, and the server has that
+same file: with a new word in it, put it on the server before the Pylon that sends the word. A report is added to the counts
+of its day and version and not kept itself; who sent it is written nowhere (Caddy's own log goes without addresses too, so
+it says nothing of a request that failed). One that brings more new lines than one sender, or everyone, may in a day is
+refused whole (503), and its Mac sends it again later. What failed is
+kept 90 days, the counts 13 months. The sums are in `/var/lib/pylon-usage/<today|7d|30d|month|year>.json`, written half a
+minute after a report and every hour; a dashboard's tiles read them with `cat`. To see that it's up: `curl
+https://<host name>/usage`.

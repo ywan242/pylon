@@ -17,6 +17,7 @@ const APPS = require('../src/app-icons.js');
 const { safely } = require('../src/typed-secret.js');
 const { runHtml, runMover, runCopied, runPicked } = require('../ui/pages/runcard.js');
 const { spring, beat, less, still, fadeWords } = require('../ui/pages/words.js');
+const { noHash } = require('../ui/pages/turns.js');
 const { talker } = require('./voice.js');
 const { writer } = require('./saying.js');
 const { folder } = require('./fold.js');
@@ -90,7 +91,7 @@ function addToHome() {
   page('add', `<div class="one top">${ICON}<h1>Add Pylon to your home screen</h1><p>You open it from there.</p><ol class="steps"><li><i>1</i><span>Tap Share<small>It may be under the three dots</small></span>${I.share}</li><li><i>2</i><span>Choose Add to Home Screen</span>${I.add}</li><li><i>3</i><span>Open Pylon from your home screen</span></li></ol></div>`);
 }
 function askConnect(L, err) {
-  page('connect', `<div class="one">${ICON}<h1>Connect to ${esc(L.name)}?</h1><p>Its agents show here. Everything stays on the Mac.</p>${err ? `<p class="err" role="alert">${esc(err)}</p>` : ''}</div><div class="feet"><button class="bt p big" data-do="connect">${err ? 'Try again' : 'Connect'}</button></div>`);
+  page('connect', `<div class="one">${ICON}<h1>Connect to ${esc(L.name)}?</h1><p>Its agents show here.</p>${err ? `<p class="err" role="alert">${esc(err)}</p>` : ''}</div><div class="feet"><button class="bt p big" data-do="connect">${err ? 'Try again' : 'Connect'}</button></div>`);
 }
 async function connect(L) {
   const b = $('[data-do="connect"]');
@@ -149,7 +150,7 @@ const call = (fn, d) => (S.up ? S.link.call(fn, d) : Promise.reject(new Error('T
 // Says what's on this phone's screen; what comes back, and every change of it, are events.
 function look() {
   if (document.hidden) return;
-  call('look', { talk: at(), want: S.want, folds: 1 }).then((r) => {
+  call('look', { talk: at(), want: S.want, folds: 2 }).then((r) => {
     if (r.mac && r.mac !== S.dev.name) { S.dev.name = r.mac; keep(KEY, S.dev); }
     S.vapid = r.key || ''; S.push = !!r.push;
     subAgain(); if (S.page === 'home') drawHome();
@@ -396,8 +397,8 @@ async function addPjFiles(list) {
 
 /* ---------- A conversation ---------- */
 const bar = (n) => `<div class="tb"><button class="ib" data-do="back" aria-label="Back">${I.back}</button><span class="n">${n ? mark(n) : ''}<b>${esc(n)}</b></span></div>`;
-const picBox = (k, n, what, cls) => `<button class="${cls}" data-pic="${esc(k)}:${n}:${what}" aria-label="Show the picture large"></button>`;
-const fileHtml = (f, k, n) => (f.img ? picBox(k, n, 'file', 'pic') : attOne(fileOne(f, k, n)));
+const picBox = (k, n, what, cls, name) => `<button class="${cls}" data-pic="${esc(k)}:${n}:${what}" data-as="${esc(name)}" aria-label="Show the picture large"></button>`;
+const fileHtml = (f, k, n) => (f.img ? picBox(k, n, 'file', 'pic', f.name) : attOne(fileOne(f, k, n)));
 // What's attached, as on the Mac (ui/pages/family.js). Their apps' own icons; a picture comes after (fillPics).
 const APP_OF = { design: 'designs', note: 'notes', sheet: 'sheets', video: 'videos', dashboard: 'dashboards', event: 'calendar', doc: 'files', app: 'builder' };
 const appIcon = (kind) => (APP_OF[kind] ? `<img src="${esc(APPS.uri(APP_OF[kind], true))}" alt="">` : '');
@@ -549,6 +550,23 @@ function ownStay() {
 const ownGrow = (t) => { t.style.height = '44px'; if (t.value) t.style.height = `${Math.min(160, Math.max(44, t.scrollHeight))}px`; };
 const sendShow = (b, q) => { const x = b.querySelector('.snd'); if (x) x.hidden = !ownHas(q); }; // (with several to pick there's a word for it)
 function ownDraw(q) { for (const b of app.querySelectorAll(`.pown[data-own="${CSS.escape(q)}"]`)) { const l = ownPics(q), x = b.querySelector('.pics'); x.innerHTML = l; x.hidden = !l; sendShow(b, q); ownGrow(b.querySelector('textarea')); } }
+// An arrow sends all that's written for the question: what's in the message box too, when that one answers it (S.boxQ), before
+// the card's own. (An answer tapped leaves the box: a message may be half written there.)
+const boxHas = (q) => !!S.boxQ && S.boxQ.q === q && !!S.boxQ.own && !!(draft().trim() || (S.files[S.talk.id] || []).length);
+// → false: more files than go in one.
+function boxToo(q) {
+  if (!boxHas(q)) return true;
+  const id = S.talk.id, k = ownKey(q), files = (S.files[id] || []).concat(S.files[k] || []), sc = $('.scroll'), top = sc.scrollTop, high = barHigh();
+  if (files.length > FILES) { drop(`Up to ${FILES} files in one message.`); return false; }
+  S.drafts[k] = [draft().trim(), (S.drafts[k] || '').trim()].filter(Boolean).join('\n');
+  if (files.length) S.files[k] = files;
+  boxEmpty(id);
+  if (S.end) sc.scrollTop = sc.scrollHeight;
+  writing.glide(S.end ? sc.scrollTop - top : 0, Math.max(0, high - barHigh()));
+  return true;
+}
+const barHigh = () => $('.box').offsetHeight - (writing.high() || 0);
+function boxEmpty(id) { delete S.files[id]; delete S.drafts[id]; saveDrafts(); $('#text').value = ''; grow(); drawPics(); }
 // Words, files and what was picked, as one message: it waits like any other while the Mac is away.
 // ask: the question it answers. (With a password in what's typed, the message on its way doesn't show it.)
 function ownSend(id, q, picked, ask) {
@@ -578,7 +596,7 @@ function needHtml(x) {
 function ownGo(b) {
   const q = b.dataset.own;
   if (!ownHas(q)) return;
-  if (!b.closest('.near')) { const c = S.card; if (c && c.q === q) ownSend(c.id, q, labels(c), c.title); return; }
+  if (!b.closest('.near')) { const c = S.card; if (c && c.q === q && boxToo(q)) ownSend(c.id, q, labels(c), c.title); return; }
   const x = (voice.V.call || {}).card, c = x && x.card;
   if (c) ownSend(x.id, q, labels(c), c.title);
 }
@@ -607,12 +625,14 @@ function itemHtml(x) {
   if (x.t === 'say') return sayHtml(x);
   if (x.t === 'msg') {
     const g = gist(x.text), at1 = `data-open="${esc(x.k)}"`, long = x.to || x.line || isLong(x.text, 5, 42);
-    if (x.line && !open) return `<button class="wl" ${at1} aria-expanded="false"><b>${x.to ? 'Wrote to' : x.hook ? 'Hook:' : 'Heard from'} ${esc(x.who)}</b><span>${esc(g.first || [].concat(x.things || [], x.files || []).map((y) => y.name).join(', '))}</span></button>`;
+    if (x.line && !open) return `<button class="wl" ${at1} aria-expanded="false"><span>Wrote to ${esc(x.who)}: ${esc(noHash(g.first) || [].concat(x.things || [], x.files || []).map((y) => y.name).join(', '))}</span></button>`;
     if (x.to && !open) return `<button class="fm-row" ${at1} aria-expanded="false">${FAM_ICON.go}<b>To ${esc(x.who)}</b><span class="fm-x">${esc(g.first || [].concat(x.things || [], x.files || []).map((y) => y.name).join(', '))}</span>${FAM_ICON.down}</button>`;
     return msgBox({ press: at1, mark: famMark(x.who), name: `<b class="fm-name">${x.to ? '<i>To</i> ' : ''}${esc(x.who)}</b>`, time: timeOf(x.at), fold: at1, long, open, html: open || !long ? md(loose(x.text)) : '', first: g.first, rest: g.rest, atts: things(x, open ? '' : at1, open) });
   }
   // A turn that's over, its work in one line; opened, it says when that was (nothing can be pointed at here).
-  if (x.t === 'fold') { const up = open && folds.has(x.k); return `<button class="wl sum" data-fold="${esc(x.k)}" aria-expanded="${up}"><span>${esc(x.text)}</span>${up && x.at ? `<i>· ${agoOf(x.at) === 'now' ? 'just now' : `${agoOf(x.at)} ago`}</i>` : ''}${FAM_ICON.right}</button>`; }
+  if (x.t === 'step') return stepHtml(x);
+  if (x.t === 'row') return `<div class="wl"><span>${esc(x.text)}</span>${x.bad ? '<i class="bad">failed</i>' : ''}</div>`;
+  if (x.t === 'fold') { const up = open && folds.has(x.k); return `<button class="wl sum" data-fold="${esc(x.k)}" aria-expanded="${up}"><span>${esc(x.text)}</span>${up && x.at && !x.on ? `<i>· ${agoOf(x.at) === 'now' ? 'just now' : `${agoOf(x.at)} ago`}</i>` : ''}${FAM_ICON.right}</button>`; }
   if (x.t === 'did') {
     if (x.sign) return didRow({ sign: x.sign, html: `<span>${esc(x.text)}${x.bad ? '<em>failed</em>' : ''}</span>` });
     const t = `<span>${esc(x.text)}</span>${x.bad ? `<i class="bad">${x.list.length ? `${x.bad} failed` : 'failed'}</i>` : ''}`;
@@ -622,9 +642,16 @@ function itemHtml(x) {
   if (x.t === 'need') return x.card ? '' : needHtml(x); // (while it waits it's over the box: drawCard)
   return `<div class="meta${x.bad ? ' bad' : ''}">${esc(x.text)}</div>`;
 }
+// A step under a turn's line: what the agent said, or was told, and in it what it did then (a tap shows that).
+function stepHtml({ k, x, in: did }) {
+  const open = S.open.has(x.t === 'msg' ? x.k : k), inner = did.length ? `<div class="wlin">${did.map(itemHtml).join('')}</div>` : '', first = () => esc(noHash(gist(x.text).first) || [].concat(x.things || [], x.files || []).map((y) => y.name).join(', '));
+  if (x.t === 'msg' && !x.to) return `<div class="wst">${open ? itemHtml(x) + inner : `<button class="wsay" data-open="${esc(x.k)}" aria-expanded="false">${esc(x.who)}: ${first()}</button>`}</div>`;
+  if (x.t === 'say') return `<div class="wst"><div class="say wsay"${did.length ? ` data-open="${esc(k)}" role="button" aria-expanded="${open}"` : ''}>${md(loose(x.text))}</div>${open ? inner : ''}</div>`;
+  return `<div class="wst">${x.t === 'row' ? `<div class="wsay">${esc(x.text)}${x.bad ? '<i class="bad">failed</i>' : ''}</div>` : itemHtml(x)}</div>`;
+}
 const group = (x) => { const d = document.createElement('div'); d.className = 'list-in'; d.dataset.k = x.k; d.innerHTML = itemHtml(x); return d; };
 // Its words as they're written (phone/saying.js).
-const writing = writer({ $, S, sent: () => sentMoves, box: (px) => boxHigh(px), row: () => drawRow(), html: (text) => md(loose(text)), now, rested: () => folds.soon(), drawn: (k) => { folds.soon(); const g = $(`#items > [data-k="${CSS.escape(k)}"]`), x = S.talk && S.talk.items.find((y) => y.k === k); if (!g || !x) return; const d = document.createElement('div'); d.innerHTML = itemHtml(x); if (g.innerHTML !== d.innerHTML) { g.replaceChildren(...d.childNodes); folds.gray(); drawRuns(); fillPics(); fillSounds(); } } });
+const writing = writer({ $, S, folds: () => folds, sent: () => sentMoves, box: (px) => boxHigh(px), html: (text) => md(loose(text)), now, rested: () => folds.soon(), drawn: (k) => { folds.soon(); const g = $(`#items > [data-k="${CSS.escape(k)}"]`), x = S.talk && S.talk.items.find((y) => y.k === k); if (!g || !x) return; const d = document.createElement('div'); d.innerHTML = itemHtml(x); const is = g.cloneNode(true); for (const y of is.children) { y.removeAttribute('style'); y.classList.remove('past'); } if (is.innerHTML !== d.innerHTML) { g.replaceChildren(...d.childNodes); folds.gray(); drawRuns(); fillPics(); fillSounds(); } } });
 // A message under words that are still coming in stays where it is.
 const sentMoves = sentMover({ holder: () => $('.cv'), rows: () => app.querySelectorAll('#items > :nth-last-child(-n+6) > :is(.you, .yf), #tail > :is(.you, .yf, .meta)'), now: () => writing.onNow(), spring, beat, still });
 // The box gets smaller from the top, and what stands on it comes down with it: the room it takes is already the smaller one.
@@ -636,7 +663,7 @@ function boxHigh(px) {
   for (const x of [$('#rowat'), $('.dock > .mc')]) if (x) x.style.translate = n && `0 -${n}px`;
 }
 // The work of a turn in one line (phone/fold.js).
-const folds = folder({ $, S, call, writing, draw: (f) => drawTalk(-1, f), lost: (e) => drop(S.up ? e.message : `Not connected to ${mac()}. Try again when it’s back.`) });
+const folds = folder({ $, S, glide: (n) => writing.glide(n), tight: () => sentMoves.room(0), call, writing, draw: (f) => drawTalk(-1, f), lost: (e) => drop(S.up ? e.message : `Not connected to ${mac()}. Try again when it’s back.`) });
 function buildTalk() {
   page('talk', `${bar(S.talk.name)}<div class="scroll"><div class="cvc"><div class="cv"><button class="bt q earlier" data-do="earlier" hidden>Show earlier</button><div class="list-in" id="items"></div><div class="list-in" id="writing"></div><div class="list-in" id="tail"></div></div></div><div id="room"></div></div><div class="dock"><div id="rowat"></div><button class="talk mc" data-do="voice" aria-label="Talk to ${esc(S.talk.name)}">${I.mic(20)}Talk</button><div id="vb"></div><div id="card"></div><div id="dmove" aria-hidden="true"></div><div class="box"><div class="pics" hidden></div><div class="ln"><button class="ib" data-do="attach" aria-label="Add a photo or file">${I.plus}</button><textarea id="text" rows="1" enterkeyhint="enter"></textarea><button class="snd o" data-do="send" aria-label="Send"><span>${I.send}</span></button></div></div><input type="file" id="file" multiple hidden></div>`);
   app.dataset.id = S.talk.id;
@@ -686,7 +713,8 @@ function buildTalk() {
 }
 // from: how many of the first rows stand as they are (-1: see which); fold: a turn folds into its line with it (that does the moving).
 function drawTalk(from, fold) {
-  const t = S.talk, box = $('#items'), sc = $('.scroll'), kids = box.children, had = S.rows || [], l = S.rows = folds.list();
+  folds.before();
+  const swap = from && !fold ? folds.was() : null, t = S.talk, box = $('#items'), sc = $('.scroll'), kids = box.children, had = S.rows || [], l = S.rows = folds.list();
   if (from < 0) from = had.length === kids.length ? folds.same(had, l) : 0;
   const top = sc.scrollTop, edge = sc.getBoundingClientRect().top, y = (g) => (g && g.firstElementChild ? g.firstElementChild.getBoundingClientRect() : null);
   // Further up, what's being read stays where it is, whatever changes over it.
@@ -694,9 +722,11 @@ function drawTalk(from, fold) {
   const sent = S.end && from && !fold ? sentMoves.was() : null;
   if (fold) { sentMoves.end(); sentMoves.room(0); }
   const runs = fold ? null : runMoves.was(), stay = ownStay(), sel = writing.picked(), said = from ? answers() : null;
-  while (kids.length > from) kids[from].remove();
-  box.append(...l.slice(from).map((e) => group(e.x)));
-  writing.place(); folds.gray();
+  // (What's the same further down stays the one it is.)
+  const old = new Map(from ? [...kids].slice(from).map((g, i) => [g.dataset.k, { g, e: had[from + i] }]) : []), rows = l.slice(from).map((e) => { const o = old.get(e.x.k); return o && folds.alike(o.e, e) ? o.g : group(e.x); }), stays = new Set(rows);
+  for (const g of [...kids].slice(from)) if (!stays.has(g)) g.remove();
+  rows.forEach((g, i) => { if (kids[from + i] !== g) box.insertBefore(g, kids[from + i] || null); });
+  writing.place(); folds.gray(); folds.room(swap);
   stay(); sel();
   $('[data-do="earlier"]').hidden = !t.more;
   drawFirst();
@@ -709,8 +739,10 @@ function drawTalk(from, fold) {
   if (sent) sentMoves.keep(sent, writing.goesOn());
   if (S.end) { sc.scrollTop = sc.scrollHeight; if (from && !fold) { by = sc.scrollTop - top; writing.glide(by); } }
   else if (seen) { const r = y([...kids].find((g) => g.dataset.k === seen.k)); if (r && Math.abs(r.top - seen.y) > 0.5) sc.scrollTop += r.top - seen.y; }
+  folds.follow(fold);
   if (sent) sentMoves.go(sent);
   if (runs) runMoves.go(runs, by);
+  folds.go(swap); writing.came1();
 }
 // What the user answered, among the last rows: a line that wasn't there rises into the conversation.
 const ROWS = '#items > :nth-last-child(-n+30) :is(.you, .fm-did.said), #tail .you';
@@ -730,7 +762,7 @@ function drawTail() {
   if (t.error) h += `<div class="meta bad">${esc(gist(t.error).first)}</div>`;
   for (const m of t.queue) h += `${m.files.length ? `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>` : ''}${m.text ? `<div class="you">${m.by ? `<small>${esc(m.by)}</small>` : ''}${m.who || m.re ? `<small>${esc(m.who || m.re)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}<div class="meta r1">${m.after ? `Queued after ${esc(m.after)}` : 'Goes when this step is done'}${m.after || m.by ? '' : `<button data-now="${esc(m.id)}">Send now</button>`}</div>`;
   for (const m of mine) { const all = [...(m.picked || []), m.text].filter(Boolean).join('\n'), said = (m.q && safely(m.ask, m.text, all)) || all; h += `${m.files.length ? `<div class="yf">${m.files.map((f) => attOne({ name: f.name, still: true })).join('')}</div>` : ''}${said ? `<div class="you">${esc(said)}</div>` : ''}${S.up ? '' : `<div class="meta r1">Goes when ${esc(mac())} is back</div>`}`; }
-  if (t.status === 'stopped' && !(t.said && !t.cut && folds.all())) h += `<div class="meta">${t.cut ? 'Stopped when Pylon restarted.' : 'Stopped.'}</div>`;
+  if (t.status === 'stopped' && !(t.said && !t.cut)) h += `<div class="meta">${t.cut ? 'Stopped when Pylon restarted.' : 'Stopped.'}</div>`;
   // The row at work stands over it, always last. Once there it stays, also when the turn is over: nothing comes down (until the keyboard goes, fit).
   if (t.now) S.rowOf = t.id;
   if (S.rowOf === t.id) h += '<div class="rowroom"></div>';
@@ -745,13 +777,12 @@ function drawTail() {
   siteWords();
   ticks(); drawSend(); fillPics();
 }
-// The row at work, over the box (ui/pages/rowmove.js): there while something runs, and away while an answer's words come in
-// (its room stays). Tapped, it shows what runs (a Mac with an older Pylon can't say).
+// The row at work, over the box (ui/pages/rowmove.js): there while something runs. Tapped, it shows what runs (a Mac with an older Pylon can't say).
 const rowLive = rowMover({ kind: 'phone', at: () => $('#rowat'), arrow: I.right, less, still });
 function drawRow() {
   if (S.page !== 'talk' || !S.talk || !$('#rowat')) return;
   const n = S.talk.now, ms = n && n.since ? now() - n.since : 0;
-  rowLive.set(S.talk.id, n && !$('.cv').classList.contains('saying') ? { text: n.text, over: n.over, time: ms > 2000 ? lasting(ms) : '', data: n.look ? { do: 'doing' } : null } : null);
+  rowLive.set(S.talk.id, n ? { text: n.text, over: n.over, time: ms > 2000 ? lasting(ms) : '', data: n.look ? { do: 'doing' } : null } : null);
 }
 // A finger on it is the conversation's, so it scrolls from there too (app.css); a tap there is its own.
 function rowTaps(sc) {
@@ -948,6 +979,9 @@ function took(l) {
   drawCard();
   setTimeout(() => { if (S.held && S.held.q === c.q) { S.heldLong = true; drawCard(); } }, 160);
 }
+// (An iPhone may never say that a finger went, when something of its own took over: the next touch anywhere tells, or the page put away.)
+let unheld = () => {};
+for (const [x, ev] of [[document, 'touchstart'], [document, 'visibilitychange'], [window, 'pagehide']]) x.addEventListener(ev, (e) => unheld(e), { passive: true, capture: true });
 // A swipe down on the card folds it (not in its words while there's more of them above): its top edge goes with the finger, and
 // runs on from there when it's let go. The finger is followed at what it touched: that hears of it to the end, also when the card
 // is drawn anew meanwhile.
@@ -978,6 +1012,7 @@ function swipes(box) {
     free();
     if (far) deckDo('fold');
   }
+  unheld = (e) => { if (on && !(e.touches && mine(e.touches))) { v = 0; free(); } };
   box.addEventListener('touchstart', (e) => {
     if (on && mine(e.touches)) return;
     free();
@@ -1074,18 +1109,20 @@ function drawFirst() {
 function send(say) {
   const t = S.talk, text = say || draft().trim(), files = (say ? [] : S.files[t.id] || []).map(({ name: n, type, data }) => ({ name: n, type, data }));
   if (!text && !files.length) return;
-  const sc = $('.scroll'), top = sc.scrollTop, high = $('.box').offsetHeight - (writing.high() || 0), were = answers();
+  // (With something on the card itself, written or ticked: as from its own arrow.)
+  const c = say ? null : S.boxQ;
+  if (c && (ownHas(c.q) || picks(c.q).size) && boxHas(c.q)) { if (boxToo(c.q)) ownSend(c.id, c.q, labels(c), c.title); return; }
+  const sc = $('.scroll'), top = sc.scrollTop, high = barHigh(), were = answers();
   const m = { mid: rand(9), id: t.id, text, files, q: S.boxQ ? S.boxQ.q : '', ask: S.boxQ ? S.boxQ.title : '', at: Date.now() };
   if (!say) {
   for (const f of S.files[t.id] || []) if (f.url) URL.revokeObjectURL(f.url);
-  delete S.files[t.id]; delete S.drafts[t.id]; saveDrafts();
-  $('#text').value = ''; grow(); drawPics();
+  boxEmpty(t.id);
   }
   S.out.push(m); db('readwrite', (s) => s.put(m)).then((k) => { m.safe = k === m.mid; });
   S.end = true; drawFirst(); drawTail(); answersCome(were);
   // (The box is smaller at once; its top edge and the conversation above come down together.)
   sc.scrollTop = sc.scrollHeight;
-  writing.glide(sc.scrollTop - top, Math.max(0, high - ($('.box').offsetHeight - (writing.high() || 0))));
+  writing.glide(sc.scrollTop - top, Math.max(0, high - barHigh()));
   pump();
 }
 const b64 = (buf) => { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
@@ -1119,6 +1156,8 @@ async function pump() {
         S.files[box] = m.files.map((f) => Object.assign({ url: /^image\//.test(f.type) ? URL.createObjectURL(new Blob([f.data], { type: f.type })) : '' }, f)).concat(S.files[box] || []);
         if (m.own) { for (const t of app.querySelectorAll(`.pown[data-own="${CSS.escape(m.q)}"] textarea`)) t.value = S.drafts[box]; ownDraw(m.q); } else if (S.page === 'talk' && S.talk && S.talk.id === m.id) { $('#text').value = S.drafts[m.id]; grow(); drawPics(); }
         S.out = S.out.filter((x) => x !== m);
+        // (Its question may be over by now: then they go on in the message box, as with one answered elsewhere: deckNow.)
+        if (m.own) { if (!S.decks.has(m.id)) S.decks.set(m.id, deckNew()); const D = S.decks.get(m.id); D.were = new Map(D.were || []).set(m.q, { id: m.id, who: '' }); drawCard(); }
       }
       if (end) { m.gone = true; await db('readwrite', (s) => s.delete(m.mid)); setTimeout(() => { if (S.out.includes(m)) { S.out = S.out.filter((x) => x !== m); drawTail(); } }, 1500); }
     }
@@ -1137,6 +1176,18 @@ function pic(key, big) {
   }
   return S.pics.get(k);
 }
+// How large each was drawn, by its place, else by its name (taken up from what waited, its place is another; pasted ones share a name):
+// drawn again, its box is that large from the start. Else it's small for a moment, and the whole conversation drops by its height and comes back.
+const picSizes = new Map();
+let picWide = innerWidth;
+addEventListener('resize', () => { if (innerWidth !== picWide) { picWide = innerWidth; picSizes.clear(); } }); // (turned: they're drawn another size)
+const picAt = (b) => `${at()}:${b.dataset.pic}`;
+function picIn(b, src) {
+  const i = new Image(), was = b.dataset.as, free = () => { b.style.width = b.style.height = ''; };
+  i.alt = '';
+  if (was) { i.onload = () => { free(); if (b.offsetWidth) for (const k of [picAt(b), was]) picSizes.set(k, [b.offsetWidth, b.offsetHeight]); }; i.onerror = free; }
+  i.src = src; b.replaceChildren(i);
+}
 function fillPics() {
   for (const t of app.querySelectorAll('.pown textarea:not([data-on])')) { t.dataset.on = '1'; ownGrow(t); }
   for (const b of app.querySelectorAll('[data-cpic]:not([data-on])')) {
@@ -1147,7 +1198,8 @@ function fillPics() {
   }
   for (const b of app.querySelectorAll('[data-pic]:not([data-on]), [data-thumb]:not([data-on])')) {
     b.dataset.on = '1';
-    pic(b.dataset.pic || b.dataset.thumb).then((src) => { if (src) { const i = new Image(); i.alt = ''; i.src = src; b.replaceChildren(i); } else if (b.matches('.fm-pic')) b.replaceWith(el(attOne({ name: b.title, note: 'can’t be found', off: true, icon: FAM_ICON.pic }))); else if (b.dataset.pic) b.hidden = true; }).catch(() => { delete b.dataset.on; });
+    const size = b.dataset.as && (picSizes.get(picAt(b)) || picSizes.get(b.dataset.as)); if (size) [b.style.width, b.style.height] = size.map((x) => `${x}px`);
+    pic(b.dataset.pic || b.dataset.thumb).then((src) => { if (src) picIn(b, src); else if (b.matches('.fm-pic')) b.replaceWith(el(attOne({ name: b.title, note: 'can’t be found', off: true, icon: FAM_ICON.pic }))); else if (b.dataset.pic) b.hidden = true; }).catch(() => { delete b.dataset.on; });
   }
 }
 async function tune(id, k) {
@@ -1584,7 +1636,7 @@ function closeSheet() { for (const x of app.querySelectorAll('.scr, .sh')) x.rem
 function sheet(sure) {
   closeSheet();
   const body = sure ? `<h3>Disconnect this phone?</h3><p>To use it again, show a new QR code on ${esc(mac())}.</p><div class="bs"><button class="bt soft" data-do="sheetoff">Not now</button><button class="bt soft no" data-do="disconnect">Disconnect</button></div>`
-    : `<h3>${esc(mac())}</h3><p>${S.up ? 'Connected. Everything stays on the Mac.' : 'Not connected now. Pylon keeps trying.'}</p>${canPush && S.vapid ? `<button class="sr" data-do="push" role="switch" aria-checked="${!!S.push}">${I.bell}<span>Notifications</span><i class="sw${S.push ? ' on' : ''}"></i></button>` : ''}<button class="sr no" data-do="sure">${I.phone(20)}<span>Disconnect this phone</span></button>`;
+    : `<h3>${esc(mac())}</h3><p>${S.up ? 'Connected.' : 'Not connected now. Pylon keeps trying.'}</p>${canPush && S.vapid ? `<button class="sr" data-do="push" role="switch" aria-checked="${!!S.push}">${I.bell}<span>Notifications</span><i class="sw${S.push ? ' on' : ''}"></i></button>` : ''}<button class="sr no" data-do="sure">${I.phone(20)}<span>Disconnect this phone</span></button>`;
   upSheet(body);
 }
 function upSheet(body) {
@@ -1614,7 +1666,7 @@ const DO = {
     if (document.activeElement) document.activeElement.blur();
     heard.stop();
     voice.start(S.page === 'talk' && S.talk ? { id: S.talk.id, name: S.talk.name } : null);
-  }, take: () => voice.take(), voicex: () => voice.close(), decline: () => answer('decline', {}), picked: () => { const c = S.card, l = labels(c); if (ownHas(c.q)) { ownSend(c.id, c.q, l, c.title); return; } if (!l.length) { drop('Pick at least one, or reply in your own words.'); return; } answer('answer', { choice: 'answer', picked: l }); },
+  }, take: () => voice.take(), voicex: () => voice.close(), decline: () => answer('decline', {}), picked: () => { const c = S.card, l = labels(c); if (!boxToo(c.q)) return; if (ownHas(c.q)) { ownSend(c.id, c.q, l, c.title); return; } if (!l.length) { drop('Pick at least one, or reply in your own words.'); return; } answer('answer', { choice: 'answer', picked: l }); },
   dnext: () => deckDo('next'), dfold: () => deckDo('fold'), dopen: () => deckDo('open'),
 };
 app.addEventListener('click', (e) => {
@@ -1623,7 +1675,7 @@ app.addEventListener('click', (e) => {
   if (heard.click(e)) return;
   if ((b = q('[data-act]'))) { signAct(b.dataset.act); return; }
   if ((b = q('a[data-href]'))) { e.preventDefault(); window.open(b.dataset.href, '_blank', 'noopener'); return; }
-  if ((b = q('a[data-dlink]'))) { e.preventDefault(); const g = b.closest('.list-in'); if (g && g.dataset.k) see(`${g.dataset.k}:0:link`, b.textContent, b.dataset.dlink); return; }
+  if ((b = q('a[data-dlink]'))) { e.preventDefault(); const g = b.closest('.list-in'); if (g && g.dataset.k) see(`${g.dataset.k.replace(/^s/, '')}:0:link`, b.textContent, b.dataset.dlink); return; }
   if ((b = q('[data-do]'))) { DO[b.dataset.do](); return; }
   if ((b = q('[data-visit]'))) { visit(b.dataset.visit); return; }
   if (q('[data-more]')) { moreWords(); return; }
@@ -1656,9 +1708,13 @@ app.addEventListener('click', (e) => {
   }
   if ((b = q('[data-fold]'))) { folds.press(b.dataset.fold); return; }
   if ((b = q('[data-open]'))) {
-    const k = b.dataset.open; if (S.open.has(k)) S.open.delete(k); else S.open.add(k); S.end = false; const g = b.closest('.list-in'), to = group(folds.item(g.dataset.k)); g.replaceWith(to); fillPics(); fillSounds();
-    // Folded from further down: its top comes back into view.
-    const sc = $('.scroll'), up = to.getBoundingClientRect().top - sc.getBoundingClientRect().top; if (up < 0 && !S.open.has(k)) sc.scrollTop += up - 8;
+    const k = b.dataset.open, on = !S.open.has(k), g = b.closest('.list-in'), key = g.dataset.k, at = () => $(`#items > [data-k="${CSS.escape(key)}"] [data-open="${CSS.escape(k)}"]`);
+    folds.step(b, at, on, () => {
+      if (on) S.open.add(k); else S.open.delete(k);
+      S.end = false; const to = group(folds.item(key)); g.replaceWith(to); fillPics(); fillSounds();
+      // Folded from further down: its top comes back into view.
+      const sc = $('.scroll'), up = to.getBoundingClientRect().top - sc.getBoundingClientRect().top; if (up < 0 && !on) sc.scrollTop += up - 8;
+    });
     if (!S.open.has(k)) folds.shut();
     return;
   }
@@ -1698,6 +1754,7 @@ function fit() {
   if (!vv) return;
   const kb = window.innerHeight - vv.height > 120, had = app.classList.contains('kb');
   app.style.height = kb ? `${vv.height}px` : ''; app.style.top = kb ? `${vv.offsetTop}px` : '';
+  if (kb !== had && cards.held()) unheld({}); // (a card is lower with the keyboard up: one held down goes back, the conversation with it, and stands as it is now)
   if (app.classList.toggle('kb', kb) !== had && S.talk && !S.talk.now) { S.rowOf = ''; const r = $('.rowroom'); if (r) r.remove(); }
   // Turned or pinched: the full height isn't known now, so a keyboard that was up still is, until the height grows.
   if (vv.width !== wide) { wide = vv.width; tall = 0; low = up ? vv.height : 0; even = null; hadKeys = up; }

@@ -1,7 +1,8 @@
 'use strict';
-// A conversation, turn by turn: once a turn is over, what led to its answer is one line, "Worked 4 minutes, with Design", that opens
-// (drawn in "A conversation, easier to read"). Which steps that line stands for, and its words: for the conversation's page
-// (task.js) and the phone (src/phone.js). What's for the user is never in it: their own messages, cards, files, and the answer.
+// A conversation, turn by turn: what an agent says and does on the way is one line, "Working, with Design" and once it's over "Worked
+// 4 minutes, with Design", that opens (drawn in "A conversation at work", "1. In one place"). At work only its newest words stand under
+// it. Which steps that line stands for, and its words: for the conversation's page (fold.js) and the phone (src/phone.js). What's for the
+// user is never in it: their own messages, cards, files, and the answer.
 const TURNS = typeof require === 'function' && typeof module !== 'undefined' ? require('./steps.js') : { shells };
 const theirs = (s) => s.kind === 'you' && !s.from && s.by !== 'pylon'; // the user's own words (or a guest's)
 const WORK = new Set(['cmd', 'sent', 'agent', 'crew', 'changed', 'signup']);
@@ -30,9 +31,11 @@ function lasted(ms) {
 const stepOver = (s) => (s.at ? s.at + (s.kind === 'cmd' || s.kind === 'agent' ? s.ms || 0 : 0) : 0);
 const hookSays = (w) => (w.kind === 'loop' ? 'Keep going' : w.name);
 /* The turns of steps[from…], in order.
-   o: { on: its last turn goes on, stopped: it was stopped, ahead: when the turn at `from` began before it (aheadOf) }
+   o: { on: its last turn goes on, say: words after all of them are being written, stopped: it was stopped, ahead: when the turn at `from`
+        began before it (aheadOf) }
    → [{ key: its first step, from, to: the steps it has here, on, head: how many of the first it's an answer to (the user's words),
-        fold: the steps that go in its line, line: its words, '' for none, at: when it ended }] */
+        fold: the steps that go in its line, line: its words, '' for none, at: when it ended;
+        at work: now: its newest words' step, -1: none; keeps: they stay when more words come; did: something was done after them }] */
 function turnsOf(t, from, o = {}) {
   const S = t.steps, out = [];
   let k = null, last = (o.ahead || {}).last || null;
@@ -43,15 +46,16 @@ function turnsOf(t, from, o = {}) {
     if (s.kind !== 'made') last = s;
   }
   if (out.length && o.ahead) Object.assign(out[0], { key: o.ahead.i, ahead: o.ahead });
-  // What the user said meanwhile is a turn of its own here, but all of it goes on until the last one is over.
-  for (let j = out.length - 1, on = !!o.on; j >= 0; j--) { out[j].on = on; on = on && !!S[out[j].from].in; }
-  out.forEach((x, j) => tell(t, x, !out[j + 1] && o, out[j + 1] && S[out[j + 1].from]));
+  // Not a step yet, its first message is all there is: it's at work all the same.
+  if (!S.length && o.on) out.push({ key: 0, from: 0, to: 0 });
+  // (What the user says meanwhile begins a turn of its own, and the one before it is over there.)
+  out.forEach((x, j) => { x.on = !!o.on && j === out.length - 1; tell(t, x, !out[j + 1] && o); });
   return out;
 }
-function tell(t, x, end, next) {
+function tell(t, x, end) {
   const S = t.steps, ahead = x.ahead || {}, fold = x.fold = new Set(), who = [...(ahead.who || [])], heard = [...(ahead.heard || [])], hooks = [...(ahead.hooks || [])];
   let at = ahead.at || 0, over = ahead.over || 0, worked = !!ahead.work, last = -1, said = -1, waited = ahead.waited || 0;
-  x.head = !x.ahead && theirs(S[x.from]) ? 1 : 0;
+  x.head = !x.ahead && x.to > x.from && theirs(S[x.from]) ? 1 : 0;
   for (let i = x.from; i < x.to; i++) {
     const s = S[i];
     if (s.sub) continue;
@@ -62,14 +66,28 @@ function tell(t, x, end, next) {
     if (s.kind === 'sent' && s.to) who.push(s.to.name);
     if (s.kind === 'you' && s.from) { if (s.from.hook) hooks.push(hookSays(s.from)); else { who.push(s.from.name); heard.push(s.from.name); } }
   }
-  x.at = over;
-  if (x.on) return;
+  x.at = over; x.now = -1;
+  if (x.on) {
+    const may = said >= 0 && goesIn(t, said), kept = (n) => answered(S, x, n, SAYS);
+    x.keeps = may && (kept(x.to).includes(said) || isFull(S[said].text)); x.did = last > said;
+    if (may && !end.say) x.now = said;
+    for (let i = x.from + x.head; i < x.to; i++) if (!S[i].sub && i !== x.now && goesIn(t, i)) fold.add(i);
+    for (const i of kept(end.say ? x.to : said)) fold.delete(i);
+    for (const i of [...fold]) if (S[i].kind === 'text' && isFull(S[i].text)) fold.delete(i);
+    x.line = `Working${who.length ? `, with ${names(who)}` : ''}`;
+    return;
+  }
   const stopped = (end && end.stopped) || (last > said ? cutOff(S[last]) : said < 0 && !!ahead.cut);
   // Its answer: the words after all it did. Did it something after them still, they're its last words all the same, unless it was
-  // stopped there, or goes on after what the user said.
-  const from = said > last ? last : stopped || (next && next.in) ? x.to : said - 1;
+  // stopped there.
+  const from = said > last ? last : stopped ? x.to : said - 1;
   for (let i = x.from + x.head; i < x.to; i++) if (!S[i].sub && goesIn(t, i) && !(S[i].kind === 'text' && (said > last ? i > from : i === from + 1))) fold.add(i);
   for (const i of answered(S, x, said > last ? said : -1)) fold.delete(i);
+  // It ended on a short word ("Saved."): the last words that say as much as an answer stay as they stood.
+  if (said >= 0 && !fold.has(said) && !isFull(S[said].text)) {
+    const i = [...fold].filter((n) => n < said && S[n].kind === 'text' && isFull(S[n].text) && S[n].text.length >= 2 * S[said].text.length).pop();
+    if (i !== undefined) fold.delete(i);
+  }
   const ms = at && over > at ? Math.max(0, over - at - waited) : 0, by = names(who);
   if (!worked && !heard.length && !hooks.length) { fold.clear(); x.line = ''; return; }
   x.line = !worked ? (heard.length ? `Heard from ${names(heard)}` : `Started by ${names(hooks)}`)
@@ -77,9 +95,11 @@ function tell(t, x, end, next) {
   x.stopped = worked && stopped;
 }
 // Its answer may have come before its last words: it ended there and went on by itself, as something of its own finished (s.end), or put
-// something away after it ("Saved to memory."). Words that say more than all that came after them, so. said: its last words, -1: none.
-function answered(S, x, said) {
-  const out = [], least = said < 0 ? 0 : S[said].text.length;
+// something away after it ("Saved to memory."). Words that say more than all that came after them, so. said: its last words, -1: none, x.to:
+// they're being written. low: how much those count for at least (at work, a few words that come don't make an answer of the ones before).
+const SAYS = 120;
+function answered(S, x, said, low = 0) {
+  const out = [], least = Math.max(low, said < 0 || said >= x.to ? 0 : S[said].text.length);
   let most = least, work = 0;
   for (let i = (said < 0 ? x.to : said) - 1; i >= x.from; i--) {
     const s = S[i];
@@ -92,6 +112,18 @@ function answered(S, x, said) {
   }
   return out;
 }
+// What a line opens, step by step: a step is what the agent said (or was told), and what it did then is in it. Did it something before it
+// said anything, that is a step itself. head(x): whether that one begins a step. → [{ x, in: [x…] }]
+function listOf(l, head) {
+  const out = [];
+  let at = null;
+  for (const x of l) if (head(x)) out.push(at = { x, in: [] }); else if (at) at.in.push(x); else out.push({ x, in: [] });
+  return out;
+}
+// Words that are an answer by how much they say: in full color as they're written, before it's sure (at work the others are gray).
+const isFull = (text) => text.length > 280 || /\S\s*\n\s*\n\s*\S/.test(text);
+// (A commit's hash says nothing to who reads.)
+const noHash = (s) => s.replace(/\s?[([]?\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b[)\]]?/g, '').replace(/\s+([.,:;])/g, '$1').trim();
 // (Waiting for the user is no work.)
 const waits = (s) => (s.kind === 'cmd' && /^\s*pyl ask\b/.test(s.cmd || '') ? s.ms || 0 : 0);
 // Whether a step may be in the line at all. Not a job Assistant handed over (it says how that's going), nor words with a command to run,
@@ -132,4 +164,4 @@ function aheadOf(steps, n, had = 0, more = null) {
   }
   return x;
 }
-if (typeof module !== 'undefined') module.exports = { turnsOf, aheadOf, names, lasted };
+if (typeof module !== 'undefined') module.exports = { turnsOf, aheadOf, names, lasted, listOf, isFull, noHash };

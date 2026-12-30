@@ -6,8 +6,11 @@
 //   tells the browser, which may offer to save it to the vault. Nothing is kept unless you say so.
 const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 
+// Pasted, from a menu too: an update by itself waits for what's half written (main.js, quiet).
+addEventListener('paste', (e) => { if (e.isTrusted) ipcRenderer.send('pasted'); }, true);
+
 if (location.protocol === 'browser:') {
-  const EVENTS = ['shown', 'theirs', 'site', 'cards', 'email', 'pyl', 'settings', 'status', 'login', 'vault', 'focus', 'tasks', 'picked', 'barover', 'needs', 'memo', 'term', 'gate', 'pane', 'notes', 'triggers', 'hooks', 'access', 'project', 'calendar', 'files', 'sheet', 'sheets', 'designs', 'dashboards', 'videos', 'share', 'frame', 'tasklive', 'tasksay', 'designlive', 'changepoint', 'changefocus', 'comments', 'commentfocus', 'asks', 'setup', 'ws', 'design', 'devices', 'answered', 'quiet'];
+  const EVENTS = ['shown', 'theirs', 'site', 'cards', 'email', 'usage', 'pyl', 'settings', 'status', 'login', 'vault', 'focus', 'tasks', 'picked', 'barover', 'needs', 'memo', 'term', 'gate', 'pane', 'notes', 'triggers', 'hooks', 'access', 'project', 'calendar', 'files', 'sheet', 'sheets', 'designs', 'dashboards', 'videos', 'share', 'frame', 'tasklive', 'tasksay', 'draft', 'designlive', 'changepoint', 'changefocus', 'comments', 'commentfocus', 'asks', 'setup', 'ws', 'design', 'devices', 'answered', 'quiet'];
   contextBridge.exposeInMainWorld('browser', {
     invoke: (cmd, arg) => ipcRenderer.invoke('page', cmd, arg),
     // Where a file dropped on the page is on disk (Files moves it from there).

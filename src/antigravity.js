@@ -168,6 +168,7 @@ class AntigravityRunner extends Base {
       PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
     const [cmd, argv] = own ? seatbelt.wrap(c.path, args, this.pyl) : [c.path, args];
     if (this.halted()) return;
+    this.from = this.conversationId || 'new'; this.model = model;
     const proc = startAgent('antigravity', c.path, cmd, argv, { cwd: this.cwd, env, stdio: ['ignore', 'pipe', 'pipe'] }, this.start.bind(this));
     this.began(proc);
     this.wire(proc, started, o.quietMs);
@@ -208,7 +209,7 @@ class AntigravityRunner extends Base {
   onEvent(ev, started) {
     const S = this.S;
     const conv = (ev.init && ev.init.conversation_id) || ev.conversation_id || (ev.step_update && ev.step_update.conversation_id) || (ev.result && ev.result.conversation_id);
-    if (conv && conv !== this.conversationId) { this.conversationId = conv; this.emit('item', { kind: 'session', id: conv }); }
+    if (conv && conv !== this.conversationId) { this.conversationId = conv; this.emit('item', { kind: 'session', id: conv, from: this.from }); }
     if (ev.event === 'step_update' && ev.step_update) {
       const u = ev.step_update;
       const key = `${u.conversation_id || ''}:${u.step_index}`;
@@ -249,8 +250,10 @@ class AntigravityRunner extends Base {
         }
       }
     } else if (ev.event === 'result' && ev.result) {
-      const r = ev.result;
+      const r = ev.result, u = r.usage;
       S.finished = true;
+      // (The conversation's, all since it began; what it read again isn't part of what went in.)
+      if (u) this.emit('item', { kind: 'tokens', session: this.conversationId, from: this.from, model: this.model, total: { '': { new: u.input_tokens || 0, again: u.cache_read_tokens || 0, out: u.output_tokens || 0 } } });
       if (r.status === 'SUCCESS') {
         if (!S.answered && String(r.response || '').trim()) { this.emit('item', { kind: 'text', text: String(r.response).trim() }); S.answered = true; }
         this.emit('item', { kind: 'done', ms: Date.now() - started, usage: r.usage });

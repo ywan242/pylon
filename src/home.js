@@ -190,6 +190,8 @@ class Home extends EventEmitter {
     this.emit('change', seat);
   }
   urlOf(wc) { return (this.nav.get(wc.id) || { url: '' }).url; }
+  // A conversation's draft has changed since: what a device gave of it is no longer it.
+  unhold(id) { for (const s of this.seats.values()) for (const url of [...s.held.keys()]) { let of = ''; try { of = new URL(url).searchParams.get('id'); } catch (e) { /* no address */ } if (of === id) s.held.delete(url); } }
   draft(wc) { const s = this.whose.get(wc.id); return s ? s.draft(this.urlOf(wc)) : ''; }
 
   /* ---------- What's on screen ---------- */

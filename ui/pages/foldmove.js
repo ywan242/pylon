@@ -7,7 +7,7 @@ const FOLD_MS = 450, FOLD_EASE = 'cubic-bezier(0.25, 0.2, 0.15, 0.95)';
 function foldMover(o) {
   // (A message that waited is one of the rows by itself: it's the same one once it's taken up.)
   const rows = (h, l = []) => { for (const x of h.children) { if (x.matches('.queued') || getComputedStyle(x).display === 'contents') rows(x, l); else if (!x.closest('.foldgone')) l.push(x); } return l; };
-  const same = (x) => `${x.tagName} ${x.textContent}`; // (which row it is, also when it's drawn again)
+  const same = (x) => (x.matches('.sum') ? `line ${x.dataset.turn || x.dataset.fold}` : `${x.tagName} ${x.textContent}`); // (which row it is, also when it's drawn again; a turn's line says something else once it's over)
   let end = null;
   // Before it's drawn. null: nothing moves.
   function was() {

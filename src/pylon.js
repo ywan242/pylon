@@ -12,6 +12,7 @@ const FIND = require('./find');
 const { execFile } = require('child_process');
 const fs = require('fs');
 const KN = require('./kinds');
+const USE = require('./usage');
 const KEEP = require('./keep');
 const path = require('path');
 const AWS = require('./aws-sign');
@@ -1515,6 +1516,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
           if (!yes) pointOut();
         }
         card.close(ok);
+        USE.signedIn('web', ok ? 'ok' : Date.now() >= until ? 'failed' : 'left', 'timeout', Date.now() - started);
         if (!tab.wc.isDestroyed()) tab.setSigning(!ok, !ok);
         T('done', { ok, url: tab.wc.isDestroyed() ? 'closed' : bare(tab.wc.getURL()), waited: Math.round((Date.now() - started) / 1000) + ' s' });
         if (ok) {
@@ -2651,6 +2653,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
           if (await sessionOpen(conn)) { ok = true; break; }
         }
         card.close(ok);
+        USE.signedIn('ssh', ok ? 'ok' : Date.now() >= until ? 'failed' : 'left', 'timeout');
         if (ok) conns.setState(conn.id, { state: 'ok', note: 'Session open' });
         return ok;
       })().finally(() => serverWaits.delete(conn.id)) };
@@ -5526,7 +5529,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // Runs a command and keeps it in the activity log: conn is what it was for (a function when only known after).
     const logged = async (run, conn = '', failed = 1) => {
       let r;
-      try { r = await run(); } catch (e) { r = { out: e.message, code: e.gone ? 2 : failed }; }
+      try { r = await run(); } catch (e) { if (o.threw) o.threw(e); r = { out: e.message, code: e.gone ? 2 : failed }; }
       log({ who, task: ctx.task || '', conn: (typeof conn === 'function' ? conn() : conn) || '', cmd: saidAs, code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
       if (!r.code && ctx.task && !ctx.crew && o.didThing) { let card = false; try { card = o.didThing(argv, ctx); } catch (e) { console.error('A card for what it did:', e.message); } if (KN.isOpen(argv)) r = Object.assign({}, r, { out: r.out + whereOpen(ctx, card) }); }
       return r;

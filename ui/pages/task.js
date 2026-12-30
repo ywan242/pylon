@@ -220,7 +220,7 @@ function viewPic(p, thumb, name, full) {
 function closePic() { const v = document.querySelector('.picview'); if (v) { v.remove(); sendPane(); return true; } return false; }
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && closePic()) { e.preventDefault(); e.stopPropagation(); }
-  else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.att.img[data-attview]')) { e.preventDefault(); e.target.click(); }
+  else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.att.img[data-attview], [data-step]')) { e.preventDefault(); e.target.click(); }
 }, true);
 // Pictures come in one by one: the page is drawn again once for those that came together.
 function drawSoon() { clearTimeout(T.drawT); T.drawT = setTimeout(renderTask, 60); }
@@ -341,7 +341,9 @@ function jobHtml(s, key, j) {
 }
 // One opened or folded: what was clicked stays where it is; folded from further down, its top comes
 // back into view, so the page doesn't jump.
-function foldMsg(key) {
+function foldMsg(key, seen) {
+  const at0 = () => [...document.querySelectorAll('#convo .wlist [data-mkey]')].find((x) => x.dataset.mkey === key);
+  if (!seen && at0()) { inView.turn({ key: lineKeyOf(at0()), step: key, el: at0(), get: at0, on: !T.msgs.has(key), draw: () => foldMsg(key, true) }); return; }
   const sc = $('scroller'), at = () => [...document.querySelectorAll('[data-mkey]')].find((x) => x.dataset.mkey === key), top = sc.getBoundingClientRect().top;
   const y = Math.max(at() ? at().getBoundingClientRect().top : top, top + 8);
   if (T.msgs.has(key)) T.msgs.delete(key); else T.msgs.add(key);
@@ -566,7 +568,7 @@ function stepHtml(s, i, t, n) {
   if (s.kind === 'you' && s.from) return msgHtml(s, s.from, 'm' + i);
   if (s.kind === 'you') return byHtml(s.who, youFiles(s.files) + (s.text || s.on || s.re ? `<div class="you">${youOn(s.on || s.re)}${esc(s.safe || s.text)}</div>` : ''));
   if (s.kind === 'text' && sayOn(i)) return '<div class="say" data-saying></div>'; // being written: saying.js
-  if (s.kind === 'text') return `<div class="say">${sayHtml(s.text, t, s.at)}</div>${needsUnder((t.needsIn || {})[i])}`;
+  if (s.kind === 'text') return `<div class="say" data-i="${i}">${sayHtml(s.text, t, s.at)}</div>${needsUnder((t.needsIn || {})[i])}`;
   if (s.kind === 'sent') { const j = t.assist && t.assist.jobs[i]; return j ? jobHtml(s, 'm' + i, j) : sentHtml(s, 'm' + i); }
   if (s.kind === 'made') return madeHtml(s, 'm' + i);
   // Under a turn's answer: what the agent showed, or how many files it saved. (Older turns: all it made.)
@@ -707,7 +709,7 @@ function renderDock(t, cur, busy, working) {
   const qq = !!T.boxQ || T.card && T.card.k === 'question' && T.card.task === T.id && t.ask && t.ask.id === T.card.q;
   T.waitCard = qq ? '' : q0 ? (q0.left ? '' : 'approve') : t.key ? (t.key.left ? '' : 'key') : t.pay ? (t.pay.left ? '' : 'pay') : t.signin ? 'signin' : (t.cards || []).some((c) => c.acts && c.task === T.id) ? 'guide' : ''; // (one whose command has gone stays when they write)
   {
-    const keep = $('replyText') ? $('replyText').value : '';
+    const keep = $('replyText') ? $('replyText').value : T.draft || ''; // (a box made anew, as the small conversation's when it opens: what was in it)
     const focused = document.activeElement && document.activeElement.id === 'replyText', idle = !document.activeElement || document.activeElement === document.body || (focused && !keep);
     // Replying to a change: the box says which; it goes to that change, even while the task works.
     const rt = T.replyTo && (t.changes || []).find((c) => ckey(c) === T.replyTo.key);
@@ -1044,7 +1046,7 @@ function stepsHtml(t) {
     while (turns[k + 1] && turns[k + 1].from <= i) { k++; last = null; }
     const x = turns[k];
     // What's in a line that's shut isn't drawn, nor looked at (but for what the user did under its words).
-    if (x.fold.has(i) && isFolded(x) && !Fold.open.has(x.key) && !(t.needsIn || {})[i]) continue;
+    if (x.fold.has(i) && x.line && !Fold.open.has(x.key) && !(t.needsIn || {})[i]) continue;
     if (s.kind === 'made' && !(s.things || []).length) continue; // (its cards moved under the answer)
     if (s.kind === 'cmd' && /^pyl crew\b/.test(s.cmd || '') && s.state !== 'error') continue; // its words show as the crew's
     if (s.kind === 'crew') {
@@ -1065,14 +1067,13 @@ function stepsHtml(t) {
     const it = { cmd: true, s, i, d, n: 1, key };
     items.push(it); last = same ? it : null;
   }
-  if (sayOn(t.steps.length)) items.push({ s: { kind: 'text', text: '', at: Date.now() }, i: t.steps.length });
-  // (What the user said meanwhile is a turn of its own, but all that's going on is one: carry.)
-  const carry = [];
+  if (sayOn(t.steps.length) && (place.k() === t.steps.length || !turnGoes(t))) items.push({ s: { kind: 'text', text: '', at: Date.now() }, i: t.steps.length });
   let html = '', j = 0;
   T.liveAt = '';
   turns.forEach((x, n) => {
-    while (j < items.length && (n === turns.length - 1 || items[j].i < x.to)) carry.push(items[j++]);
-    if (!x.on || !turns[n + 1]) html += turnHtml(t, x, carry.splice(0));
+    const l = [];
+    while (j < items.length && (n === turns.length - 1 || items[j].i < x.to)) l.push(items[j++]);
+    html += turnHtml(t, x, l);
   });
   html += flowHtml(t, items.slice(j));
   return html + cards.map(changeCard).join('');
@@ -1184,7 +1185,8 @@ function drawTask() {
   const cut = !T.still && T.from !== null && (T.atEnd || T.stick) && t.steps.length - T.from > (T.stick ? 300 : 500);
   if (cut) T.from = null;
   let h = '';
-  const steps = stepsHtml(t);
+  if (!T.still && !member) inView.before();
+  const words = T.drawnOnce && !T.still && !cut && !member ? place.was() : null, steps = stepsHtml(t); // (where the newest words stood: place.js)
   if (!T.from) h = t.kind === 'agent' && !t.prompt
     ? (fresh ? firstHtml(t.first) : '')
     : t.from ? msgHtml({ text: t.prompt, at: t.created, files: t.attached }, t.from, 'first')
@@ -1218,7 +1220,10 @@ function drawTask() {
     const lastStep = (t.steps || []).filter((x) => !x.sub && (x.kind === 'text' || x.kind === 'you')).pop();
     h += `<div class="cline meta${lastStep && lastStep.kind === 'you' && !lastStep.from && !lastStep.who ? ' mine' : ''}">${agoHtml}</div>`;
   }
-  if (t.status === 'running' && T.liveAt && !t.waitsFor) h += '<div class="rowroom"></div>'; // (the row at work stands over it, always last)
+  // The row at work stands over it, always last. Once there its room stays, also when the turn is over: nothing comes down.
+  T.rowOn = t.status === 'running' && !!T.liveAt && !t.waitsFor;
+  if (T.rowOn) T.rowOf = T.id;
+  if (T.rowOf === T.id) h += '<div class="rowroom"></div>';
   if (member) h = memberHtml(t, member);
   $('convo').classList.toggle('mview', !!member);
   if (member || t.status !== 'running') T.liveAt = '';
@@ -1228,11 +1233,12 @@ function drawTask() {
   T.said = said;
   const top = scroller.scrollTop, high = scroller.clientHeight, had = rowsNow();
   const moves = T.drawnOnce && !T.still && !cut, folds = moves && Fold.now && !member, ran = moves && !folds ? runMoves.was() : null;
-  const sheets = folds ? foldMoves.was() : null, sent = moves && !folds && !member && atEnd ? sentMoves.was() : null;
+  const swap = folds ? null : words, sheets = folds ? foldMoves.was() : null, sent = moves && !folds && !member && atEnd ? sentMoves.was() : null;
   if (folds) { glideEnd(); sentMoves.end(); sentMoves.room(0); }
   patch($('convo'), h);
   heard.paint();
-  foldPast();
+  const come = sayFill(); // (a piece of an answer being written: saying.js)
+  foldPast(); place.room(swap);
   if (moves && grew && !folds) rowsCome(had);
   tickLive();
   // Pinned over the box while it works: a plan of this turn, or one still open. A finished plan from an
@@ -1253,9 +1259,10 @@ function drawTask() {
   let by = 0;
   if (T.stick || (atEnd && !T.still)) T.room.none();
   if (sent) sentMoves.keep(sent, goesOn(t));
-  if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; if (moves && !folds && (grew || scroller.clientHeight !== high)) { by = scroller.scrollTop - top; glide(by); } T.stick = false; T.atEnd = true; }
+  if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; if (moves && !folds && (grew || come || scroller.clientHeight !== high)) { by = scroller.scrollTop - top; glide(by); } T.stick = false; T.atEnd = true; }
+  if (!T.still && !member && !folds) { if (T.atEnd) inView.after(); else inView.follow(); }
   if (sent) sentMoves.go(sent);
-  runMoves.go(ran, by); foldMoves.go(sheets);
+  runMoves.go(ran, by); foldMoves.go(sheets); place.go(swap); if (moves && !folds) piecesCome(come, sayEl());
   T.drawnOnce = true;
   T.room.trim();
   if (T.from && !T.moreT && scroller.clientHeight && scroller.scrollHeight - scroller.clientHeight < 1500) T.moreT = setTimeout(() => { T.moreT = null; showMore(); }, 0); // (many steps can be one row)
@@ -1273,8 +1280,14 @@ function topRow() {
   return () => { sc.scrollTop += row.getBoundingClientRect().top - at; };
 }
 // Steps opened or closed under a row: the row stays where it is on screen, also when it was held at
-// the top far down a long list; what opens comes in under it.
-function foldStep(b, sel, on) {
+// the top far down a long list; what opens comes in under it. A turn's line, or a step in its list: what opened comes into view (openview.js).
+const lineKeyOf = (el) => { const l = el.closest('.wlist'); return l ? Number(l.previousElementSibling.dataset.turn) : null; };
+function foldStep(b, sel, on, seen) {
+  if (!seen && b.closest('#convo') && b.matches('.sum, .wlist [data-exp], .wlist [data-step]')) {
+    const line = b.matches('.sum');
+    inView.turn({ key: line ? Number(b.dataset.turn) : lineKeyOf(b), step: line ? undefined : sel, el: b, get: () => document.querySelector(sel), on, draw: () => foldStep(b, sel, on, true) });
+    return;
+  }
   const sc = $('scroller'), y = b.getBoundingClientRect().top, had = new Set($('convo').children);
   T.still = true; renderTask(); T.still = false;
   const now = document.querySelector(sel);
@@ -1282,8 +1295,8 @@ function foldStep(b, sel, on) {
   sc.scrollTop += now.getBoundingClientRect().top - y;
   T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; // (what opened may have put the end far below: new steps don't pull you there)
   // (All a turn's line opens stands in the conversation itself.)
-  const next = now.nextElementSibling, l = !on ? [] : now.matches('.sum') ? [...$('convo').children].filter((x) => !had.has(x) && x !== now) : next ? [next] : [];
-  if (!still()) for (const x of l) if (x.getBoundingClientRect().top < innerHeight) x.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE.out });
+  const next = now.nextElementSibling, l = !on ? [] : now.matches('.sum') ? [...$('convo').children].filter((x) => !had.has(x) && x !== now && x.matches('.wlist')) : next ? [next] : [];
+  if (!still()) for (const x of l) if (x.getBoundingClientRect().top < innerHeight) x.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], seen ? { duration: 360, easing: EASE.spring } : { duration: 200, easing: EASE.out });
   if (!on) foldSoon();
 }
 // What the row at work opens is the last thing there, right above it: it shows whole, not behind the message box.
@@ -1529,14 +1542,16 @@ function pickQ(i) {
 }
 // What's ticked or clicked, with what's written on the card and in the box: they go together.
 // → whether it went.
-// box: from the box, so its own question, which may be folded.
+// box: from the box, so its own question, which may be folded. (Sent from the card, what's in the box for it goes along: boxToo.)
 async function sendQ(picked, skip, words, files, box) {
   const was = box ? T.boxQ : T.q;
   if (!was) return false;
+  if (!box && !skip && !picked && was === T.boxQ && !T.replyTo && !T.sending && boxHas()) return boxToo();
   const q = was.q, id = was.task, key = `${id} ${q.id}`, own = ownOf(key);
   if (!skip && own.wait) { toast('Still adding files.'); return false; }
   const idx = picked || Array.from(was.on).sort((a, b) => a - b);
-  const text = [own.text.trim(), String(words || '').trim()].filter(Boolean).join('\n'), all = own.files.map((f) => f.path).concat(files || []);
+  const text = [String(words || '').trim(), own.text.trim()].filter(Boolean).join('\n'), all = (files || []).concat(own.files.map((f) => f.path));
+  if (!skip && all.length > 20) { toast('Up to 20 files a message.'); return false; }
   if (!skip && !idx.length && !text && !all.length) { const o = document.querySelector('.qcard[data-qid] .otx') || $('replyText'); if (o) o.focus(); return false; }
   const bs = document.querySelectorAll('.qcard[data-qid] button, .qcard[data-qid] .otx');
   for (const b of bs) b.disabled = true;
@@ -1546,6 +1561,21 @@ async function sendQ(picked, skip, words, files, box) {
   holdCard(skip ? 0 : 160);
   return call('task-answer', skip ? { id, q: q.id, choice: 'skip' } : { id, q: q.id, choice: 'answer', picked: idx.map((i) => q.options[i].label), text, files: all })
     .then(() => { OWN.delete(key); return true; }, () => { own.sent = false; T.sent.delete(key); for (const b of bs) { b.disabled = false; b.classList.remove('took'); } if (T.task) renderTask(); return false; }); // (it didn't go: all of it is still there)
+}
+// What's in the box, as the answer to its question, with all that's on the card. → whether it went.
+const boxHas = () => !!$('replyText') && !!($('replyText').value.trim() || T.att.length || T.attWait);
+async function boxToo() {
+  if (T.attWait) { toast('Still adding files.'); return false; }
+  const text = $('replyText').value.trim(), with0 = T.att.slice();
+  T.sending = true;
+  let went = false;
+  try { went = await sendQ(undefined, false, text, with0.map((f) => f.path), true); } finally { T.sending = false; }
+  if (!went) return false;
+  T.att = T.att.filter((f) => !with0.includes(f));
+  if ($('replyText').value.trim() === text) emptyBox('replyText');
+  T.stick = true;
+  setTimeout(loadTask, 150);
+  return true;
 }
 function answer(v) {
   const c = T.card;
@@ -1628,13 +1658,14 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-cgrp]'))) { const g = b.dataset.cgrp; if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
   // An app's or site's icon in a row of steps: its page, beside the task.
   if ((b = el('[data-use]'))) { call('task-show', { id: T.id, use: b.dataset.use }).then((r) => { if (r && r.tab) { paneShow(r.tab); reload(); } }).catch((err) => toast(String((err && err.message) || err))); return; }
-  if ((b = el('[data-grp]'))) {
-    const g = Number(b.dataset.grp), on = !T.groups.has(g);
-    if (on) T.groups.add(g); else { T.groups.delete(g); T.expanded.delete(g); }
-    foldStep(b, `[data-grp="${g}"]`, on);
+  if ((b = el('[data-turn]'))) { foldTurn(b); return; }
+  if ((b = el('[data-step]'))) { // (words picked in it stay so)
+    if (!getSelection().isCollapsed || e.target.closest('a')) return;
+    const k = 's' + b.dataset.step, on = !T.groups.has(k);
+    if (on) T.groups.add(k); else T.groups.delete(k);
+    foldStep(b, `[data-step="${b.dataset.step}"]`, on);
     return;
   }
-  if ((b = el('[data-turn]'))) { foldTurn(b); return; }
   if ((b = el('[data-doing]'))) {
     const k = b.dataset.doing, D = T.doing, on = k ? !D.on.has(k) : !D.open;
     if (!k) { D.open = on; const l = runningOf(T.task); if (on && l.length === 1) D.on.add(l[0].key); } else if (on) D.on.add(k); else D.on.delete(k);
@@ -1742,17 +1773,9 @@ document.addEventListener('submit', async (e) => {
   if (T.attWait) { toast('Still adding files.'); return; }
   const t = T.task;
   // A question waiting: what's written in the box is the answer, in the user's own words.
-  // Files with it go with the answer.
-  if (T.boxQ) {
-    const with0 = T.att.slice();
-    T.sending = true;
-    let went = false;
-    try { went = await sendQ(undefined, false, text, with0.map((f) => f.path), true); } finally { T.sending = false; }
-    if (!went) return;
-    T.att = T.att.filter((f) => !with0.includes(f));
-    if ($('replyText').value.trim() === text) emptyBox('replyText');
-    T.stick = true;
-    setTimeout(loadTask, 150);
+  // Files with it go with the answer. (Replying to a change, it's for that change.)
+  if (T.boxQ && !T.replyTo) {
+    await boxToo();
     return;
   }
   if (T.replyTo) {
@@ -1963,9 +1986,12 @@ async function goPlace(n) {
   }
   T.still = true; renderTask(); T.still = false;
   const x = Fold.turns.find((y) => n >= y.from && n < y.to);
-  if (x && x.fold.has(n) && isFolded(x)) {
+  if (x && x.fold.has(n) && x.line) {
     if (x.key < x.from) { await stepsFrom(x.key); if (T.had <= x.key) T.from = x.key; }
-    Fold.open.add(x.key);
+    Fold.open.add(x.key); Fold.kept.delete(x.key);
+    T.still = true; renderTask(); T.still = false;
+    const l = [...document.querySelectorAll('#convo .wst')].filter((e) => Number(e.dataset.wst) <= n && Number(e.dataset.wst) >= x.from), e = l.pop();
+    if (e) { e.scrollIntoView({ block: 'center' }); T.atEnd = false; return; }
   }
   // Which row it's in: each has its step before it, for this one drawing.
   T.still = true; T.placing = n; renderTask(); delete T.placing;
@@ -2003,11 +2029,11 @@ function tickLive() {
   for (const e of document.querySelectorAll('[data-took]')) { const a = Number(e.dataset.took); if (a) e.textContent = lasting(Date.now() - a); }
   rowNow();
 }
-// The row at work, over the box: there while the conversation keeps room for it, and away while an answer's words come in.
+// The row at work, over the box: there while the conversation keeps room for it.
 function rowNow() {
   const t = T.task, c = $('convo');
   if (!t || !c) return;
-  if (!c.querySelector(':scope > .rowroom') || c.classList.contains('saying')) { rowLive.set(T.id, null); return; }
+  if (!T.rowOn || !c.querySelector(':scope > .rowroom')) { rowLive.set(T.id, null); return; }
   const now = nowText(t), runs = runningOf(t).length, open = T.doing.open;
   rowLive.set(T.id, Object.assign(now, { open, data: runs ? { doing: '' } : null, tip: `${open ? 'Hide' : 'Show'} what’s running` }));
 }
@@ -2031,25 +2057,46 @@ window.addEventListener('resize', () => { if (T.built === 'task') sendPane(); })
 
 // What's typed and not sent yet comes along when Pylon is used on another Mac, or here again (src/home.js).
 const typingBox = () => $('replyText');
-// And it's kept with the conversation, its files too: it's there again after Pylon restarted.
-let draftWas = '', draftSoon = null, draftIn = false; // draftIn: what was kept is in the box, so from now on the box says it
+// And it's kept with the conversation, its files too: it's there again after Pylon restarted. One for all its boxes, the
+// small one over an expanded panel too: changed or sent in one, it's so in the others (`draft` says it changed).
+const DRAFT_BY = Math.random().toString(36).slice(2); // this page
+let draftWas = '', draftSoon = null, draftIn = false, draftLate = false, draftN = 0; // draftIn: what was kept is in the box, so from now on the box says it
+const draftSays = (text, files) => JSON.stringify({ text, files: files.map((f) => f.path) });
 function keepDraft() {
   const b = typingBox();
   if (!draftIn || !b) return;
-  const d = { text: b.value, files: T.att.map((f) => f.path) }, now = JSON.stringify(d);
+  const now = draftSays(b.value, T.att);
+  T.draft = b.value;
   if (now === draftWas) return;
   draftWas = now; clearTimeout(draftSoon);
-  const go = () => api.invoke('draft-keep', d).catch(() => {});
-  if (!d.text && !d.files.length) go(); else draftSoon = setTimeout(go, 300);
+  const go = () => { draftSoon = null; api.invoke('draft-keep', Object.assign(JSON.parse(now), { by: DRAFT_BY })).catch(() => {}); };
+  if (!b.value && !T.att.length) go(); else draftSoon = setTimeout(go, 300);
 }
-window.pylonDraft = () => (typingBox() ? typingBox().value : '');
+async function otherDraft() {
+  if (!draftIn) { draftLate = true; return; }
+  const n = ++draftN, kept = await api.invoke('draft-kept').catch(() => undefined);
+  if (kept === undefined || n !== draftN || draftSoon) return; // (written in here since: that's the one now)
+  const { text, files } = kept || { text: '', files: [] }, now = draftSays(text, files), box = typingBox();
+  if (now === draftWas) return;
+  const other = draftSays('', files) !== draftSays('', T.att);
+  draftWas = now; T.draft = text;
+  T.att.splice(0, T.att.length, ...files);
+  if (box && box.value !== text) { box.value = text; grow(box); }
+  if (other) drawAtt(); else if (box) sendState(box);
+}
+api.on('draft', (d) => { if (d && d.id === T.id && d.by !== DRAFT_BY) otherDraft(); });
+window.pylonDraft = () => (typingBox() ? typingBox().value : T.draft || '');
 async function takeDraft() {
   const [held, kept] = await Promise.all([call('draft-held').catch(() => ''), call('draft-kept').catch(() => null)]);
   const text = held || (kept && kept.text) || '';
   draftIn = true;
+  if (kept) draftWas = draftSays(kept.text, kept.files);
   if (kept && kept.files.length && !T.att.length) { T.att.push(...kept.files); drawAtt(); }
   const box = typingBox();
-  if (box && text && !box.value) { box.value = text; box.dispatchEvent(new Event('input', { bubbles: true })); }
+  if (!box) T.draft = text; // (a pill: its box has it once it opens)
+  else if (text && !box.value) { box.value = text; box.dispatchEvent(new Event('input', { bubbles: true })); }
+  else keepDraft();
+  if (draftLate) otherDraft();
 }
 
 // Read again when Pylon says the agents changed: a new model shows in a conversation already open.

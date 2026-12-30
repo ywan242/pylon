@@ -2,6 +2,7 @@
 const { BaseWindow, WebContentsView, Menu, clipboard, dialog } = require('electron');
 const SHUT = require('./shut');
 const path = require('path');
+const USE = require('./usage');
 
 const PARTITION = 'persist:browser';
 // Pylon's own pages are served on browser:// (see main.js); home is where an empty window starts.
@@ -430,6 +431,8 @@ class Tab {
       this.mgr.changed(true);
     });
     wc.on('page-title-updated', (e, t) => this.mgr.onVisit(wc.getURL(), t));
+    // What goes wrong in one of Pylon's own pages counts in its usage report (only where: usage.js).
+    wc.on('console-message', (e, level, text, line, src) => { if (level >= 3 && /^browser:/.test(String(src))) USE.inPage(src, line, text); });
     wc.on('did-navigate-in-page', () => { this.mgr.changed(true); this.mgr.onLoaded(this); });
     wc.on('did-fail-load', (e, code, desc, url, isMain) => {
       if (!isMain || code === -3) return; // -3: aborted, e.g. a redirect or a download

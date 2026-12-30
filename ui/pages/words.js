@@ -1,6 +1,6 @@
 'use strict';
-// Words as they're written, the same on the Mac (saying.js) and the phone (phone/saying.js): where an answer may be cut, how
-// fast its words come in, and how each fades in. And the spring a conversation moves on.
+// Words as they come, the same on the Mac (saying.js) and the phone (phone/saying.js): which pieces of an answer being written are
+// whole, and how they come in. The words behind More, which fade in. And the spring a conversation moves on.
 const less = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const still = () => document.hidden || less();
 
@@ -12,49 +12,46 @@ const spring = (y, v, dt) => { const a = v + 18 * y, e = Math.exp(-18 * dt); ret
 let beatAt = 0;
 const beat = () => { if (!beatAt) { beatAt = performance.now(); queueMicrotask(() => { beatAt = 0; }); } return beatAt; };
 
-// An answer being written. text: what has come; stops: where it may be cut (stopsOf); n: how many of those show, and a part of the
-// next; shown: how many were drawn, moved: when; pace: words a second; whole: all of it has come; until: when all of it must show
-// (the turn has ended).
-const WORDS = { text: '', stops: [], n: 0, pace: 14, whole: false, until: 0, shown: -1, last: 0, moved: 0 };
-// How much of W shows by now. over: the turn has ended; all: no waiting (nobody sees it).
-function paced(W, now, over, all) {
-  const dt = Math.min(0.1, W.last ? (now - W.last) / 1000 : 0.016), left = W.stops.length - W.n;
-  W.last = now;
-  // What waits is out in 0.6 s, but never slower than 14 words a second nor faster than 90; the pace itself changes slowly.
-  W.pace += (Math.max(14, Math.min(90, left / 0.6)) - W.pace) * (1 - Math.pow(0.95, dt * 60));
-  if (W.whole && !W.until && over) W.until = now + 400; // the turn has ended: no waiting for words
-  const rate = W.until ? Math.max(W.pace, left / Math.max(0.016, (W.until - now) / 1000)) : W.pace;
-  W.n = all ? W.stops.length : Math.min(W.stops.length, W.n + dt * rate);
+// An answer being written comes in by whole pieces: a paragraph, a list's item, a table, a block of code. text: what has come; ready:
+// how many of its letters are whole pieces; n: how many of those show, shown: were drawn, moved: when; whole: all of it has come.
+const WORDS = { text: '', ready: 0, n: 0, shown: 0, moved: 0, whole: false };
+const PIECE = 360; // a piece has come to its place before the next comes (ms); what's ready by then comes in one go
+// → how long the next piece still waits: 0: there's nothing to wait for, -1: there's none. now: nobody sees it.
+function piecesNow(W, now) {
+  if (W.ready <= W.n) return -1;
+  const left = now || W.whole || !W.n ? 0 : W.moved + PIECE - performance.now();
+  if (left > 0) return left;
+  W.n = W.ready;
+  return 0;
 }
-// Where it can be cut: after each whole word; a table or a code block only after all of it. A last word or block that may still
-// go on has no stop yet.
-function stopsOf(text, whole) {
-  const out = [], lines = text.split('\n');
-  let at = 0, fence = false, table = false;
+// Up to where a text is whole pieces: a paragraph once something else begins after it, an item once the next one does, a table or a
+// code block after its last line. A heading comes with what follows it.
+const ITEMS = /^\s*([-*]|\d+\.)\s/;
+function piecesOf(text, whole) {
+  if (whole) return text.length;
+  const lines = text.split('\n');
+  let at = 0, end = 0, open = '', bare = false, items = 0; // open: what the line before is in; bare: the list is right under words that don't lead to it
   lines.forEach((line, i) => {
-    const end = at + line.length, last = i === lines.length - 1, tick = /^\s*```/.test(line);
-    const row = !fence && !tick && /^\s*\|/.test(line);
-    if (table && !row && (!last || line || whole)) { out.push(at); table = false; }
-    if (fence) { if (tick && (!last || whole)) { fence = false; out.push(end); } }
-    else if (tick) fence = true;
-    else if (row) table = true;
-    else for (const m of line.matchAll(/\S+/g)) if (!last || whole || m.index + m[0].length < line.length) out.push(at + m.index + m[0].length);
-    at = end + 1;
+    const last = i === lines.length - 1, tick = /^\s*```/.test(line), was = at - 1;
+    at += line.length + 1;
+    if (open === 'code') { if (tick && !last) { open = ''; end = at - 1; } return; }
+    if (last && /^\s*([-*]|\d+\.?|#+|`+)?\s*$/.test(line)) return; // (nothing says yet what it will be)
+    const item = ITEMS.test(line), is = tick ? 'code' : !line.trim() ? '' : /^\s*\|/.test(line) ? 'table' : /^#{1,4}\s/.test(line) ? 'head' : item ? 'item' : 'words';
+    // The rest of what's open: a paragraph's next line, a table's next row, an item's indented one. (One item under words may still
+    // turn out to be no list, md.js: it comes with the second.)
+    const goes = open && ((is === open && is !== 'item' && is !== 'head') || (open === 'item' && is === 'words' && /^\s{2,}/.test(line)) || (open === 'head' && is));
+    if (open && open !== 'head' && !goes && !(open === 'item' && is === 'item' && bare && items < 2)) end = Math.max(end, was);
+    if (is === 'item') { if (open !== 'item') { items = 0; bare = open === 'words' && !/[:*]\s*$/.test(lines[i - 1]); } items++; }
+    if (is || open !== 'head') open = is;
   });
-  if (whole && out[out.length - 1] !== text.length) out.push(text.length);
-  return out;
+  return end;
 }
-// What's drawn up to there: what's still open on its last line is closed, so a mark never shows as one and nothing changes its look.
-function soFar(text, n) {
-  if (n >= text.length) return text;
-  const s = text.slice(0, n), cut = s.lastIndexOf('\n') + 1;
-  let line = s.slice(cut);
-  if (/^\s*(\||```)/.test(line)) return s; // a table's or a code block's end
-  if (/^\s*([-*]|\d+\.|#+|>)?\s*$/.test(line)) return s.slice(0, cut); // an item: once it says something
-  line = line.replace(/!?\[[^\]]*(\]\([^)]*)?$/, ''); // a link: once it's whole
-  if ((line.match(/`/g) || []).length % 2) line = /`$/.test(line) ? line.slice(0, -1) : line.trimEnd() + '`';
-  else if ((line.replace(/`[^`]*`/g, '').match(/\*\*/g) || []).length % 2) line = /\*\*\s*$/.test(line) ? line.replace(/\*\*\s*$/, '') : line.trimEnd() + '**';
-  return s.slice(0, cut) + line;
+// What of it is new in el, each piece whole. was: all that was in it.
+const piecesIn = (el, was) => [...el.querySelectorAll('*')].filter((x) => !was.has(x) && (x.parentElement === el || was.has(x.parentElement)));
+// They fade in where they stand; the conversation comes up for them. (Unless el, which they're in, comes in itself: place.js.)
+function piecesCome(l, el) {
+  if (still() || !l || (el && el.getAnimations().some((a) => !a.transitionProperty))) return;
+  for (const x of l) if (!x.getAnimations().length) x.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
 }
 
 // Words fade in where they stand. Drawn as highlights over the text, so the text itself is never cut into pieces.
@@ -104,4 +101,4 @@ function fadeIn(el, on, now) {
     at = a;
   }
 }
-if (typeof module !== 'undefined') module.exports = { WORDS, less, still, spring, beat, paced, stopsOf, soFar, Fade, fadeWords };
+if (typeof module !== 'undefined') module.exports = { WORDS, less, still, spring, beat, piecesNow, piecesOf, piecesIn, piecesCome, fadeWords };
