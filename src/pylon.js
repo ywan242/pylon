@@ -15,6 +15,7 @@ const KN = require('./kinds');
 const USE = require('./usage');
 const KEEP = require('./keep');
 const EW = require('./edit-watch');
+const { activity } = require('./activity');
 const path = require('path');
 const AWS = require('./aws-sign');
 const { isEssential, APPS, inWs, wsOf: CWS } = require('./connections');
@@ -1058,7 +1059,6 @@ const KEY_ACCESS = `Pick its access yourself, without asking: full read and writ
 function makePylon(o) {
   const trace = o.trace || (() => {});
   const { conns, vault, settings, tools, approveWhy, cmdStamp, cancelAsk, calledOff, asking, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser, pay, settingUp, seen } = o;
-  const activityFile = path.join(dataDir, 'activity.jsonl');
   // Folders agents may write in: a task's own (its outputs), and a connection's (scripts and
   // files worth keeping for the next task). pyl writes files (--out) only inside these.
   // Outside Pylon's own data folder (~/Pylon: Tasks, Connections), so agents can be kept
@@ -1216,10 +1216,8 @@ function makePylon(o) {
   if (!st.isDirectory() || st.uid !== process.getuid()) throw new Error(`${sshDir} isn't Pylon's own folder.`);
   fs.chmodSync(sshDir, 0o700);
 
-  const log = (entry) => {
-    const e = Object.assign({ at: Date.now() }, entry);
-    try { fs.appendFileSync(activityFile, JSON.stringify(e) + '\n', { mode: 0o600 }); } catch (err) { /* ignore */ }
-  };
+  const keepLine = activity(path.join(dataDir, 'activity.jsonl'));
+  const log = (entry) => keepLine(Object.assign({ at: Date.now() }, entry));
   const waitMs = () => { const m = settings.get('gate').wait; return m > 0 ? m * 60000 : 7 * 24 * 3600000; };
   // A server by its address may be a pod of the user's own Runpod account (its list of pods says).
   async function podSite(host) {
