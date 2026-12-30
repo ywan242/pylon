@@ -383,7 +383,7 @@ click beside it closes it only while nothing is written. New agent is the model.
 a list to check (`.clist`: 32px rows in a field's border, a search on top over 8 of them); it
 scrolls, so the buttons always show.
 
-**An agent's header** (`.thead.on`, task page): 44px with a line under it, so it runs on into the
+**An agent's header** (`.thead.on`, task page): 52px, as high as the window's buttons' row, with a line under it, so it runs on into the
 panel's tabs beside it: its letter (20px), its name (`--t-base`, `--w-title`), what it's for in
 `--text-faint` on the same line, cut short with …, then on the right its ⋯ (Memory, Show files) and
 the panel's switch. A task has only its title. The conversation never repeats them.
@@ -403,7 +403,7 @@ is a single `--text-faint` line instead. While a page is empty, its header drops
 
 ### The page bar
 
-Every app page has one bar (`pageBar` in common.js, `.pgbar`, 44px, a line under it): back (inside an
+Every app page has one bar (`pageBar` in common.js, `.pgbar`, 52px, a line under it): back (inside an
 item), the app's small icon in its own color (`app-<id>.svg`), the name, one quiet line ("Assistant ·
 2 min ago", `byAt`; times are `whenAt`), then Comment (C) and "…". A note's name is in it only once its
 heading has scrolled away. Beside a conversation the panel's bar names the page instead. The "…"

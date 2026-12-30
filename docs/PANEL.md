@@ -5,7 +5,7 @@ same for every kind of page. A page only owns what is under it.
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ [tab] [tab] [tab]                                    [panel] │  tabs row, 44px: one tab per page
+│ [tab] [tab] [tab]                                    [panel] │  tabs row, 52px: one tab per page
 ├──────────────────────────────────────────────────────────────┤
 │ [‹] where you are · detail           [page's buttons]   [↗]  │  bar, 40px: always there
 ├──────────────────────────────────────────────────────────────┤

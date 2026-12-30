@@ -8,7 +8,7 @@
 .fsplit.open .fleft { --page-pad: 16px; flex: none; width: clamp(380px, 42vw, 600px); }
 .fsplit.open .fside { flex: 1; width: auto; border-left-color: var(--line); }
 /* Over an open file its own bar; the list's keeps back, its name, search (an icon) and …. */
-.fbar2 { flex: none; height: 44px; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) 0 var(--s-4); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+.fbar2 { flex: none; height: 52px; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) 0 var(--s-4); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 .fbar2 h1 { margin: 0; } .fbar2 > :not(.ui-spacer) { -webkit-app-region: no-drag; }
 .pbody { flex: 1; min-height: 0; background: var(--bg); }
 
