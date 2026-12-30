@@ -49,12 +49,12 @@ const chip = (o) => (o && o.icon && !NOICON.has(o.iconSmall || o.icon) ? `<span 
 
 /* ---------- Left ---------- */
 // Home, Apps and Connections as rows that open their pages; then every task, none hidden.
-const MARK = (status) => (status === 'running' ? '<i></i>' : status === 'needs' ? '<b></b>' : '<s></s>');
+const MARK = (status, paused) => (status === 'running' ? '<i></i>' : status === 'needs' ? '<b></b>' : status === 'waits' ? `<span class="ui-pause" role="img" aria-label="${esc(paused || 'Paused')}"></span>` : '<s></s>');
 // One status cue, the same for tasks and connections, at the right of the row: a blinking cursor
 // while it's working, an orange dot when it needs you, a blue dot when a task finished and you
-// haven't opened it yet (red when it failed). Nothing when there's nothing to say.
-const CUE = { running: ['run', 'Working'], needs: ['needs', 'Needs you'], done: ['new', 'Done, not opened'], failed: ['bad', 'Failed, not opened'] };
-const cue = (k, title) => (k && CUE[k] ? `<span class="cue ${CUE[k][0]}" title="${esc(title || CUE[k][1])}"></span>` : '');
+// haven't opened it yet (red when it failed), two still bars while it's paused (its AI can't go on). Nothing when there's nothing to say.
+const CUE = { running: ['run', 'Working'], needs: ['needs', 'Needs you'], waits: ['paused ui-pause', 'Paused'], done: ['new', 'Done, not opened'], failed: ['bad', 'Failed, not opened'] };
+const cue = (k, title) => (k && CUE[k] ? `<span class="cue ${CUE[k][0]}" role="img" aria-label="${esc(title || CUE[k][1])}" title="${esc(title || CUE[k][1])}"></span>` : '');
 /* A row's ⋯ (on hover, where its status cue is): a menu of what to do with it. Rename happens in
    the row itself; removing or deleting asks in the menu. */
 const RM = { kind: '', id: '', confirm: false };
@@ -291,12 +291,12 @@ function filesBtn(w) {
 function agentRow(t, depth) {
   // Lit for its conversation, and for its files on the Files page.
   const on = S.activeTask === t.id || !!(S.files && S.files.page && S.files.page.of === t.id);
-  const title = t.status === 'needs' ? `Needs you${t.waiting ? ': ' + t.waiting : ''}` : t.status === 'running' ? 'Working' : '';
-  const k = t.status === 'needs' ? 'needs' : t.status === 'running' ? 'running' : t.unseen && (t.status === 'done' || t.status === 'failed') ? t.status : '';
+  const title = t.status === 'needs' ? `Needs you${t.waiting ? ': ' + t.waiting : ''}` : t.status === 'running' ? 'Working' : t.paused || '';
+  const k = t.status === 'needs' ? 'needs' : t.status === 'running' ? 'running' : t.status === 'waits' ? 'waits' : t.unseen && (t.status === 'done' || t.status === 'failed') ? t.status : '';
   const pad = `style="padding-left:${10 + depth * 16}px"`;
   const av = mark(t.title), own = !t.there; // (one of someone else's project stays where it is)
   if (RN.kind === 'agent' && RN.id === t.id) return renameRow('trow arow' + (on ? ' on' : ''), av).replace('class="trow', `${pad} class="trow`);
-  return `<button class="trow arow ${on ? 'on' : ''} ${menuOn('agent', t.id) ? 'menu' : ''}" ${pad} ${own ? `draggable="true" data-agent="${esc(t.id)}" ` : ''}data-task="${esc(t.id)}" title="${esc(t.about || t.title)}">${av}<span class="name">${esc(t.title)}</span>${cue(k, title)}${own ? dots('agent', t.id) : ''}</button>`;
+  return `<button class="trow arow ${on ? 'on' : ''} ${menuOn('agent', t.id) ? 'menu' : ''}" ${pad} ${own ? `draggable="true" data-agent="${esc(t.id)}" ` : ''}data-task="${esc(t.id)}" title="${esc(t.paused || t.about || t.title)}">${av}<span class="name">${esc(t.title)}</span>${cue(k, title)}${own ? dots('agent', t.id) : ''}</button>`;
 }
 // A workspace's agents, each followed by its team, oldest first (an agent stays where you put it);
 // Assistant, the one Pylon comes with, before them.
@@ -800,7 +800,7 @@ document.addEventListener('error', (e) => {
   renderTabs(); renderBar();
 }, true);
 function tabLead(t) {
-  if (t.kind === 'task') return t.task ? `<span class="chip tmark ${esc(t.status)}">${MARK(t.status)}</span>` : `<span class="chip gearchip">${ICON.spark}</span>`;
+  if (t.kind === 'task') return t.task ? `<span class="chip tmark ${esc(t.status)}">${MARK(t.status, t.paused)}</span>` : `<span class="chip gearchip">${ICON.spark}</span>`;
   if (t.kind === 'settings') return `<span class="chip gearchip">${ICON.gear}</span>`;
   if (t.kind === 'home') return `<span class="chip gearchip">${ICON.home}</span>`;
   if (t.kind === 'term') return '<span class="chip termchip">›</span>';

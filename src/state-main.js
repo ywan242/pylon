@@ -7,8 +7,9 @@ const SHARE = require('./shared');
 const DOCK = require('./dock');
 const MENUBAR = require('./menubar');
 const THEIR_AI = require('./their-ai');
+const TROUBLE = require('./trouble');
 // Handed in (main.js, give):
-//   ai-main: aiNeeds aiView
+//   ai-main: aiNeeds aiView aiPaused
 //   asks-main: cardsWaiting needsList
 //   cli-main: settingsNeedsNow pylOnPathNow
 //   comments-main: commentPage
@@ -29,7 +30,7 @@ const THEIR_AI = require('./their-ai');
 let kindOf, connOfTab, cardsWaiting, look, products, pylon, farSite, param, projects, APP_PAGES, apps, catalogNow, wsNow,
   commentPage, taskName, conns, workspaces, inUse, pushState, srcOf, stripTabs, bare, settingUp, connNeeds, inNow, siteOf,
   filesShown, taskList, needsList, ofPylon, visits, srcTabs, settingsNeedsNow, aiNeeds, aiView, prefs, wsView, pylOnPathNow,
-  devices, usedThere, updater, settings, waitsFor, projectOf, send, talkHere;
+  devices, usedThere, updater, settings, waitsFor, projectOf, send, talkHere, aiPaused;
 function take(o) {
   ({ kindOf = kindOf, connOfTab = connOfTab, cardsWaiting = cardsWaiting, look = look, products = products, pylon = pylon,
     farSite = farSite, param = param, projects = projects, APP_PAGES = APP_PAGES, apps = apps, catalogNow = catalogNow,
@@ -38,7 +39,7 @@ function take(o) {
     inNow = inNow, siteOf = siteOf, filesShown = filesShown, taskList = taskList, needsList = needsList, ofPylon = ofPylon,
     visits = visits, srcTabs = srcTabs, settingsNeedsNow = settingsNeedsNow, aiNeeds = aiNeeds, aiView = aiView, prefs = prefs,
     wsView = wsView, pylOnPathNow = pylOnPathNow, devices = devices, usedThere = usedThere, updater = updater,
-    settings = settings, waitsFor = waitsFor, projectOf = projectOf, send = send, talkHere = talkHere } = o);
+    settings = settings, waitsFor = waitsFor, projectOf = projectOf, send = send, talkHere = talkHere, aiPaused = aiPaused } = o);
 }
 
 function tabView(t) {
@@ -87,7 +88,8 @@ function tabView(t) {
     const task = conns.task(param(t, 'id'));
     v.title = task ? taskName(task) : workspaces.of(wsNow()).name;
     v.task = task ? task.id : '';
-    v.status = task ? task.status : 'new';
+    v.status = task ? stOf(task) : 'new';
+    v.paused = task ? pausedNow(task) : '';
   }
   return v;
 }
@@ -130,16 +132,18 @@ const thereFrom = (t) => ((visits && visits.get(t.there.v)) || { from: 'Someone'
 const thereRaw = (t) => (t.there.ask ? 'needs' : t.there.waits ? 'running' : t.there.status || 'done');
 const stOf = (t) => { if (!t.there) return t.status; const s = thereRaw(t); return !thereOn(t) ? (['running', 'needs', 'waits'].includes(s) ? 'done' : s) : s; };
 const thereAsk = (t) => (t.there.ask && thereOn(t) && !t.archived ? t.there.ask : null);
+// Paused: what its mark says, '' when it isn't. (By its owner's Mac, for one of someone else's.)
+const pausedNow = (t) => (stOf(t) !== 'waits' ? '' : t.there ? TROUBLE.paused((t.there.ai || {}).until) : aiPaused(t));
 function thereView(t) {
   const on = thereOn(t), st = stOf(t), H = t.there, mine = !!H.mine;
   const wrote = (H.out || []).some((m) => !m.no) || (H.queue || []).some((m) => !m.who && !m.from && !m.by); // (a message of the user's waits there)
   return { kind: 'agent', status: st, waiting: st === 'needs' ? 'question' : '', working: st === 'running', ask: thereAsk(t), agentName: '', hookCount: 0, turnOf: mine ? null : H.turn || { id: 'o', name: thereFrom(t) }, nostop: !mine || !!H.nostop,
-    waitsFor: st === 'running' ? H.waits || '' : '', ai: st === 'waits' ? THEIR_AI.words(H.ai, thereFrom(t), wrote) : null,
+    waitsFor: st === 'running' ? H.waits || '' : '', ai: st === 'waits' ? THEIR_AI.words(H.ai, thereFrom(t), wrote) : null, paused: pausedNow(t),
     there: { from: thereFrom(t), on, over: !!t.archived },
     queue: (H.queue || []).map((m) => Object.assign({}, m, on ? {} : { fixed: true })).concat((H.out || []).map((m) => ({ id: m.id, text: m.text, files: m.files, out: m.sent || (on && !m.no) ? 'going' : 'waits', no: m.no || '', ...(m.comments ? { comments: m.comments } : {}) }))) };
 }
 // The same of an agent here that waits for a guest's answer: it's at work, for whom it says.
-const forThem = (t) => { const g = waitsFor(t); return g ? { status: 'running', waiting: '', nostop: true, waitsFor: SHARE.short(projectOf(t), g) } : {}; };
+const forThem = (t) => { const g = waitsFor(t); return g ? { status: 'running', waiting: '', paused: '', nostop: true, waitsFor: SHARE.short(projectOf(t), g) } : {}; };
 // The window's own page gets it only when it isn't what it was told last. One that asked something since (state as it opens or
 // loads again; what it did by itself meanwhile: askedHere) is told in any case, and so is another Mac's.
 const stateSaid = new WeakMap(); // the page → the last state it was sent, as text

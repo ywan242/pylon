@@ -84,4 +84,7 @@ function words(t, name, now) {
   }
 }
 
-module.exports = { classify, resetAt, retryIn, words, day };
+// What the mark of a paused agent says (until: 0 when it isn't known, or is past).
+const paused = (until, now) => (until > (now || Date.now()) ? `Paused until ${day(until, now)}` : 'Paused');
+
+module.exports = { classify, resetAt, retryIn, words, day, paused };

@@ -78,7 +78,7 @@ function versionRow(v, i, d) {
   return `<div>${row(`data-version="${esc(v.id)}" aria-expanded="${open}"`, ico(I.version), v.name, [v.by, timeOf(v.at)].filter(Boolean).join(', '))}${open ? `<div class="pjopen">${d.pylon && !v.about ? (v.name.length > 60 ? `<p>${esc(v.name)}</p>` : '') : `<p>${esc(v.about || (i ? 'Nothing more was said about it.' : 'What you have now.'))}</p>`}${back}</div>` : ''}</div>`;
 }
 // Who's on it: names only. What they're at is in Jobs.
-const agentsHtml = (d) => (d.agents.length ? `<div class="ui-rows agg">${d.agents.map((a) => `<button class="agc" data-agent="${esc(a.id)}"${d.share ? ' draggable="true"' : ''}><span class="ui-mark">${letter(a.name)}</span><span class="nm">${esc(a.name)}</span></button>`).join('')}</div>` : '<p class="pjnone">No agents yet.</p>');
+const agentsHtml = (d) => (d.agents.length ? `<div class="ui-rows agg">${d.agents.map((a) => `<button class="agc" data-agent="${esc(a.id)}"${d.share ? ' draggable="true"' : ''}><span class="ui-mark">${letter(a.name)}</span><span class="nm">${esc(a.name)}</span>${a.paused ? pauseMark(a.paused) : ''}</button>`).join('')}</div>` : '<p class="pjnone">No agents yet.</p>');
 function draw() {
   const d = P.d;
   if (!d) { $('app').innerHTML = '<div class="pjbody"><p class="pjnone">This project isn’t here. It may be archived: Settings › Archived agents brings it back.</p></div>'; return; }
@@ -234,6 +234,6 @@ document.addEventListener('drop', async (e) => {
 
 const later = settle(load, 150, true); // (its files may have changed in the Finder)
 api.on('project', (id) => { if (!id || id === ID) later(); });
-api.on('tasks', () => later());
+api.on('tasks', () => { later(); jobsLater(); }); // (jobs: an agent that's paused, or no longer)
 window.addEventListener('focus', () => later()); // renamed or changed in the Finder meanwhile
 const first = load(); loadJobs(); jobAsked();

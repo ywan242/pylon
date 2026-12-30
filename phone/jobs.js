@@ -4,12 +4,12 @@
 const { jobTimer, jobsTick, isDone } = require('../ui/pages/jobs.js');
 const { esc } = require('../ui/pages/md.js');
 
-// o: { $, S (app.js), say(words) (over the page), pjCall, upSheet, inPj, go, draw() (its page again), timeOf, folds() (fold.js), right: the arrow }
-function jobber({ $, S, say, pjCall, upSheet, inPj, go, draw, timeOf, folds, right }) {
+// o: { $, S (app.js), say(words) (over the page), pjCall, upSheet, inPj, go, draw() (its page again), timeOf, folds() (fold.js), right: the arrow, pauseMark(said) }
+function jobber({ $, S, say, pjCall, upSheet, inPj, go, draw, timeOf, folds, right, pauseMark }) {
   // open: the job on the sheet; want: the one to open once its project is here; all: the project whose done ones show; to: the place to go to in a conversation.
   const J = { open: '', want: '', all: '', to: null, n: 0 };
   const now = () => Date.now() - S.skew;
-  const state = (j) => (j.state === 'working' ? '<i class="jcur" role="img" aria-label="Working"></i>' : j.state === 'needs' ? '<span class="ndy">Needs you</span>' : j.state === 'paused' ? '<span>Paused</span>' : '');
+  const state = (j) => (j.state === 'working' ? '<i class="jcur" role="img" aria-label="Working"></i>' : j.state === 'needs' ? '<span class="ndy">Needs you</span>' : j.state === 'paused' || j.pause ? pauseMark(j.pause) : '');
   const line = (j, needs) => `<span class="jw">${esc(j.who.name)}</span>${needs || state(j)}${jobTimer('em', '', j, now())}`;
   const row = (j) => `<button class="r jr" data-job="${esc(j.id)}"><span class="c"><b class="jb${isDone(j) ? ' dn' : ''}">${esc(j.name)}</b><small class="jl">${line(j)}</small></span></button>`;
   function rows(d) {

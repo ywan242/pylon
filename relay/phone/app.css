@@ -29,6 +29,7 @@ p { margin: 0; }
 .mk.sm { width: 22px; height: 22px; border-radius: 6px; font-size: 11px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--agent); }
 .dot.new { background: var(--accent); }
+.pau { display: inline-flex; gap: 2px; height: 10px; margin-right: 1px; flex: none; color: var(--text-faint); opacity: .75; } .pau::before, .pau::after { content: ""; width: 2px; border-radius: .5px; background: currentColor; }
 .car { width: 3px; height: 14px; border-radius: 1px; background: var(--agent); flex: none; animation: blink 1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: .25; } }
 .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--text-dim); flex: none; animation: turn .8s linear infinite; }
@@ -107,6 +108,7 @@ h2.g.first { padding-top: 4px; }
 .pic { display: block; border-radius: 14px; overflow: hidden; background: var(--bg-soft); box-shadow: inset 0 0 0 1px var(--line); min-width: 96px; min-height: 96px; }
 .pic img { display: block; max-width: 100%; max-height: 260px; }
 .meta { font-size: 13px; line-height: 18px; color: var(--text-faint); overflow-wrap: anywhere; display: flex; align-items: center; gap: 8px; }
+.meta.ail { align-items: flex-start; } .meta.ail > .pau { margin-top: 4px; } .meta.ail > .dot { margin-top: 5px; }
 .meta.r1 { align-self: flex-end; } .meta.bad { color: var(--bad); }
 .meta button { color: var(--text-dim); font-weight: 500; padding: 13px 10px; margin: -13px -10px; }
 .earlier { align-self: center; }

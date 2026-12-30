@@ -4,9 +4,10 @@
 // l: the jobs (null: not here yet); open: the one that's opened; msgs: what was said in it; done: those that are done show too.
 const J = { l: null, open: '', msgs: null, done: false, was: '', n: 0 };
 const jobClock = (at) => (isToday(at) ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : dayOf(at));
+const pauseMark = (said) => `<span class="ui-pause" role="img" aria-label="${esc(said || 'Paused')}" title="${esc(said || 'Paused')}"></span>`;
 // How it stands, beside who has it. Nobody at work on it, and not done: no word.
 const jobState = (j) => (j.state === 'working' ? '<span class="ui-caret" role="img" aria-label="Working"></span>'
-  : j.state === 'needs' ? `<span class="st need" role="button" tabindex="0" data-jneeds="${esc(j.who.id)}">Needs you</span>` : j.state === 'paused' ? '<span class="st">Paused</span>' : '');
+  : j.state === 'needs' ? `<span class="st need" role="button" tabindex="0" data-jneeds="${esc(j.who.id)}">Needs you</span>` : j.state === 'paused' || j.pause ? pauseMark(j.pause) : '');
 // (Its conversation may be gone: nowhere to go then.)
 const jobMsg = (m) => `<button class="jm" ${m.task && m.step >= 0 ? `data-jstep="${esc(`${m.task}:${m.step}`)}"` : 'disabled'}><span class="fr">${esc(m.from.name)} to ${esc(m.to.name)}</span><span class="ab">${esc(m.line)}</span><time>${esc(jobClock(m.at))}</time></button>`;
 function jobRow(j) {

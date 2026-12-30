@@ -7,7 +7,7 @@ const SCR = require('./screens');
 const { hostOf } = require('./vault');
 const path = require('path');
 // Handed in (main.js, give):
-//   ai-main: AI_NAME aiView aiKey
+//   ai-main: AI_NAME aiView aiKey aiPaused
 //   asks-main: needsIn signWaits askShown cardsOver frontOf placeOf waitShown openNow openKind
 //   comments-main: commentsOfTask
 //   ground: taskName AGENT_LABEL wsOfTask kindOf param isTask
@@ -36,7 +36,7 @@ let notesConn, sheetsConn, calConn, filesConn, designsConn, dashboardsConn, vide
   taskFiles, changesOfTask, asksOfTask, paneFresh, awayWins, aiView, aiKey, thereView, guestsWith, forThem, appConn, usedThere,
   terms, signCards, termTab, localTermUrl, kindOf, sameWs, param, noteTab, noteUrl, calTab, calUrl, sheetTab, sheetUrl,
   designUrl, designTab, dashUrl, dashTab, videoUrl, videoTab, apps, thingTab, thingUrl, pageWs, viewerOf, paneSaid, paneHands,
-  isTask, paneMine, PANE_DAY, paneTab, shelf, shelfUrl, taskFilePath, fileUrl, stOf, waitsFor, openNow, openKind, projectOf;
+  isTask, paneMine, PANE_DAY, paneTab, shelf, shelfUrl, taskFilePath, fileUrl, stOf, waitsFor, openNow, openKind, projectOf, aiPaused;
 function take(o) {
   ({ notesConn = notesConn, sheetsConn = sheetsConn, calConn = calConn, filesConn = filesConn, designsConn = designsConn,
     dashboardsConn = dashboardsConn, videosConn = videosConn, conns = conns, look = look, workspaces = workspaces,
@@ -52,7 +52,7 @@ function take(o) {
     dashUrl = dashUrl, dashTab = dashTab, videoUrl = videoUrl, videoTab = videoTab, apps = apps, thingTab = thingTab,
     thingUrl = thingUrl, pageWs = pageWs, viewerOf = viewerOf, paneSaid = paneSaid, paneHands = paneHands, isTask = isTask,
     paneMine = paneMine, PANE_DAY = PANE_DAY, paneTab = paneTab, shelf = shelf, shelfUrl = shelfUrl, taskFilePath = taskFilePath,
-    fileUrl = fileUrl, stOf = stOf, waitsFor = waitsFor, openNow = openNow, openKind = openKind, projectOf = projectOf } = o);
+    fileUrl = fileUrl, stOf = stOf, waitsFor = waitsFor, openNow = openNow, openKind = openKind, projectOf = projectOf, aiPaused = aiPaused } = o);
 }
 
 // The connections a task uses: the one it was started from, the ones picked or @named, and the
@@ -210,7 +210,7 @@ function taskGet(task, a, t) {
     signin: (task.status === 'needs' || atRest(task)) && signWaits.get(task.id) ? (({ title, detail, watching, buttons, plain, noPage }) => ({ title, detail, watching, plain: !!plain, noPage: !!noPage, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
     pages, earlier, hands, fresh: paneFresh(task, pages, earlier), focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
     waitingOn: on ? Object.assign({ id: on.id, name: on.name, kind: on.kind }, look(on)) : null,
-    ai: task.there ? null : aiView().find((v) => v.agent === aiKey(task)) || null }, task.there ? thereView(task) : Object.assign({ guests: guestsWith(task) }, forThem(task)));
+    ai: task.there ? null : aiView().find((v) => v.agent === aiKey(task)) || null, paused: aiPaused(task) }, task.there ? thereView(task) : Object.assign({ guests: guestsWith(task) }, forThem(task)));
 }
 // Each kind's icon, for its cards. (An app's own comes with its card: thingsNow.)
 function thingIcons() { const out = {}; for (const k of KN.KINDS) { const c = k.app && appConn(k.app); if (c) out[k.kind] = look(c); } return out; }
@@ -467,7 +467,7 @@ function taskList(keep) {
   // Every live workspace's: the left panel lists each under its workspace (agents as a tree).
   const live = new Set(workspaces.list().map((w) => w.id));
   return conns.tasks.filter((t) => (!t.hidden || t.id === keep) && !t.improve && !t.archived && live.has(wsOfTask(t))).sort((a, b) => rank(b) - rank(a) || b.created - a.created)
-    .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: st(t), waiting: t.there ? (stOf(t) === 'needs' ? 'question' : '') : t.waiting || openKind(t), unseen: !!t.unseen, updated: t.updated, created: t.created, ws: wsOfTask(t),
+    .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: st(t), ...(st(t) === 'waits' ? { paused: t.there ? thereView(t).paused : aiPaused(t) } : {}), waiting: t.there ? (stOf(t) === 'needs' ? 'question' : '') : t.waiting || openKind(t), unseen: !!t.unseen, updated: t.updated, created: t.created, ws: wsOfTask(t),
       ...(t.kind === 'agent' ? { agent: true, ...(t.assistant ? { assistant: true } : {}), project: (projectOf(t) || { id: '' }).id, parent: t.parent || '', about: t.about || '' } : t.there ? { agent: true, there: true, project: t.there.v, parent: (conns.tasks.find((x) => x.there && x.there.v === t.there.v && x.there.agent === t.there.under) || { id: '' }).id, about: t.about || '' } : {}) }));
 }
 

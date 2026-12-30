@@ -288,13 +288,15 @@ function opening() {
 
 /* ---------- Home ---------- */
 const MARK = { needs: '<span class="dot" role="img" aria-label="Needs you"></span>', work: '<span class="car" role="img" aria-label="Working"></span>', new: '<span class="dot new" role="img" aria-label="New"></span>' };
+// A paused agent's: two still bars. said: “Paused until 4:39 PM”, as the Mac says it.
+const pauseMark = (said) => `<span class="pau" role="img" aria-label="${esc(said || 'Paused')}"></span>`;
 function drawHome() {
   const h = S.home;
   if (S.page !== 'home') { page('home', `<div class="hh"><h1>Pylon</h1><button class="upd" data-do="renew" aria-label="Update Pylon" hidden>Update</button><button class="whose" data-do="mac"><span></span>${I.down}</button></div><div class="scroll home"></div><div class="fadeb"></div><div id="vb" class="at"></div>`); if (!S.up) lost(); }
   $('.whose span').textContent = mac(); drawNew();
   const need = h.needs.length ? `<h2 class="g first">Needs you</h2><div class="need">${h.needs.map((n) => `<button class="r" data-go="${esc(n.id)}" data-q="${esc(n.q || '')}">${mark(n.name)}<span class="c"><b>${esc(n.title)}</b><small>${esc(n.name)} · ${esc(n.kind)}</small></span><time data-ago="${n.at}">${agoOf(n.at)}</time>${I.right}</button>`).join('')}</div>` : '';
   const tell = canPush && S.vapid && !S.push && !kept('pylon-tell') && Notification.permission === 'default' ? '<div class="tell"><b>Know when an agent needs you</b><p>Or when it finishes what you asked, with the first words of its answer.</p><div class="bs"><button class="bt" data-do="tellno">Not now</button><button class="bt p" data-do="tellyes">Turn on</button></div></div>' : '';
-  const row = (r, d) => `<button class="r d${Math.min(d, 3)}" data-go="${esc(r.id)}">${mark(r.name)}<span class="c"><b>${esc(r.name)}</b><small>${esc(r.line)}</small></span>${MARK[r.mark] || ''}</button>`;
+  const row = (r, d) => `<button class="r d${Math.min(d, 3)}" data-go="${esc(r.id)}">${mark(r.name)}<span class="c"><b>${esc(r.name)}</b><small>${esc(r.line)}</small></span>${r.mark === 'paused' ? pauseMark(r.paused) : MARK[r.mark] || ''}</button>`;
   // A project, the agents on it under it; then those on none.
   const of = (g) => { const pj = g.projects || [], on = (r) => pj.some((p) => p.id === r.pj); return pj.map((p) => `<button class="r" data-pj="${esc(p.id)}">${plainIcon(p.pylon ? PI.pylon : PI.box)}<span class="c"><b>${esc(p.name)}</b></span>${I.right}</button>${g.rows.filter((r) => r.pj === p.id).map((r) => row(r, r.d + 1)).join('')}`).join('') + g.rows.filter((r) => !on(r)).map((r) => row(r, r.d)).join(''); };
   const list = h.groups.map((g, i) => `<h2 class="g${!need && !tell && !i ? ' first' : ''}">${esc(g.name)}</h2>${of(g)}`).join('');
@@ -343,7 +345,7 @@ function openMade(name) {
   const x = ((S.pj || {}).products || []).find((y) => y.name === name);
   if (x) upSheet(`<h3>${esc(x.name)}</h3>${x.what ? `<p>${esc(x.what)}</p>` : ''}<div class="list shl">${x.versions.map((v) => `<div class="r"><span class="c"><b>${esc(v.name)}</b><small>${esc([v.about, v.url ? '' : macOnly(v, !v.about)].filter(Boolean).join(', '))}</small></span>${madeOpen(v)}</div>`).join('')}</div>`);
 }
-const jobs = jobber({ $, S, say: (t) => drop(t), pjCall, upSheet, inPj, go, draw: () => (S.page === 'project' ? drawPj() : drawTalk(0)), timeOf, folds: () => folds, right: I.right });
+const jobs = jobber({ $, S, say: (t) => drop(t), pjCall, upSheet, inPj, go, draw: () => (S.page === 'project' ? drawPj() : drawTalk(0)), timeOf, folds: () => folds, right: I.right, pauseMark });
 function drawPj() {
   const d = S.pj, inside = !!pjRel();
   if (S.page !== 'project') { page('project', '<div class="tb"></div><div class="scroll home"><div class="list"></div></div><input type="file" id="pfile" multiple hidden><div class="dock"><div id="vb"></div></div>'); if (!S.up) lost(); }
@@ -354,7 +356,7 @@ function drawPj() {
   const files = d.rel === pjRel() ? d.items : [];
   $('.list').innerHTML = (inside || !d.products ? '' : madeRows(d.products)) + (inside ? '' : jobs.rows(d)) + head('Resources', d.missing ? '' : 'pjadd', S.pjAdding ? 'Adding…' : 'Add')
     + (d.missing ? none(`Its folder on ${esc(mac())} was renamed or moved. Put it back there, and everything is here again.`) : files.map((f) => row(`${f.folder ? 'data-pjd' : 'data-pjf'}="${esc(f.rel)}"`, plainIcon(f.folder ? PI.folder : PI.file), f.name, f.folder ? (f.count === 1 ? '1 file' : `${f.count || 0} files`) : dayWord(f.at), f.folder ? I.right : '')).join('') || (d.rel === pjRel() ? none(inside ? 'Nothing in this folder.' : 'No files yet.') : ''))
-    + (inside ? '' : head('Agents', 'pjnew', 'New') + (d.agents.map((a) => row(`data-go="${esc(a.id)}"`, mark(a.name), a.name, a.status === 'needs' ? 'Needs you' : a.line, MARK[a.status === 'needs' ? 'needs' : a.busy ? 'work' : a.unseen ? 'new' : ''])).join('') || none('No agents yet.')) + head('Changes') + (d.trouble ? none(`The last changes aren’t saved yet: ${esc(d.trouble)}`) : '') + (d.versions.slice(0, S.pjAll === d.id || d.versions.length === 3 ? undefined : 2).map((v) => row(`data-pjv="${esc(v.id)}"`, plainIcon(PI.version), v.name, [v.by, timeWord(v.at)].filter(Boolean).join(', '))).join('') || none('No changes yet.')) + (S.pjAll !== d.id && d.versions.length > 3 ? row('data-pjall="1"', plainIcon(PI.version), `Show all ${d.versions.length}`, '', I.right) : ''));
+    + (inside ? '' : head('Agents', 'pjnew', 'New') + (d.agents.map((a) => row(`data-go="${esc(a.id)}"`, mark(a.name), a.name, a.status === 'needs' ? 'Needs you' : a.line, a.status !== 'needs' && !a.busy && a.paused ? pauseMark(a.paused) : MARK[a.status === 'needs' ? 'needs' : a.busy ? 'work' : a.unseen ? 'new' : ''])).join('') || none('No agents yet.')) + head('Changes') + (d.trouble ? none(`The last changes aren’t saved yet: ${esc(d.trouble)}`) : '') + (d.versions.slice(0, S.pjAll === d.id || d.versions.length === 3 ? undefined : 2).map((v) => row(`data-pjv="${esc(v.id)}"`, plainIcon(PI.version), v.name, [v.by, timeWord(v.at)].filter(Boolean).join(', '))).join('') || none('No changes yet.')) + (S.pjAll !== d.id && d.versions.length > 3 ? row('data-pjall="1"', plainIcon(PI.version), `Show all ${d.versions.length}`, '', I.right) : ''));
 }
 // A change, tapped: what it was for, and going back to it.
 function openVersion(id) {
@@ -778,7 +780,7 @@ function drawTail() {
   if (t.error) h += `<div class="meta bad">${esc(gist(t.error).first)}</div>`;
   for (const m of t.queue) h += `${m.files.length ? `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>` : ''}${m.text ? `<div class="you">${m.by ? `<small>${esc(m.by)}</small>` : ''}${m.who || m.re ? `<small>${esc(m.who || m.re)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}<div class="meta r1">${t.ai ? `Waits for ${esc(t.ai.name)}` : m.after ? `Queued after ${esc(m.after)}` : 'Goes when this step is done'}${m.after || m.by ? '' : `<button data-now="${esc(m.id)}">Send now</button>`}</div>`;
   for (const m of mine) { const all = [...(m.picked || []), m.text].filter(Boolean).join('\n'), said = (m.q && safely(m.ask, m.text, all)) || all; h += `${m.files.length ? `<div class="yf">${m.files.map((f) => attOne({ name: f.name, still: true })).join('')}</div>` : ''}${said ? `<div class="you">${esc(said)}</div>` : ''}${!S.up ? `<div class="meta r1">Goes when ${esc(mac())} is back</div>` : m.q || !['running', 'needs'].includes(t.status) ? '' : '<div class="meta r1">Goes when this step is done</div>'}`; } // (as the queue will say it, so it has its line at once)
-  if (t.ai) h += `<div class="meta">${esc(t.ai.line)}</div>`; // (its AI can't go on: why)
+  if (t.ai) h += `<div class="meta ail">${t.ai.needs ? MARK.needs : t.paused ? pauseMark(t.paused) : ''}<span>${esc(t.ai.line)}</span></div>`; // (its AI can't go on: why)
   if (t.status === 'stopped' && !(t.said && !t.cut)) h += `<div class="meta">${t.cut ? 'Stopped when Pylon restarted.' : 'Stopped.'}</div>`;
   // The row at work stands over it, always last. Once there it stays, also when the turn is over: nothing comes down (until the keyboard goes, fit).
   if (t.now) S.rowOf = t.id;

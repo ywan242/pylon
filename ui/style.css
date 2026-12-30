@@ -127,6 +127,7 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 /* The status cue at the right of a task's or a connection's row (see cue() in app.js). */
 .cue { width: 7px; height: 7px; border-radius: 50%; flex: none; margin-right: 2px; }
 .cue.run { width: 3px; height: 11px; border-radius: 1px; margin-right: 4px; background: var(--ember); animation: ui-blink 1s steps(1) infinite; }
+.cue.paused { width: auto; height: 8px; border-radius: 0; margin-right: 3px; }
 .cue.needs { background: var(--ember-hi); }
 .cue.new { background: var(--blue-cue); }
 .cue.bad { background: var(--bad); }
@@ -170,7 +171,7 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 .rdots > span { display: grid; place-items: center; }
 .rdots:hover, .rdots.open { background: var(--soft); color: var(--side-text); }
 .row:hover .rdots, .trow:hover .rdots, .rdots.open { display: grid; }
-.row:hover .cue, .trow:hover .cue, .row.menu .cue, .trow.menu .cue { display: none; }
+.row:hover .cue, .trow:hover:has(.rdots) .cue, .row.menu .cue, .trow.menu .cue { display: none; }
 .row.menu, .trow.menu { background: var(--side-hover); }
 .row.on.menu, .trow.on.menu { background: var(--side-on); }
 .renaming { cursor: text; }

@@ -277,6 +277,8 @@ function aiView() {
 const aiNeeds = () => aiView().filter((v) => v.needs).length;
 const aiKey = (task) => (task && task.agent) || 'claude';
 const aiOf = (task) => (task && aiTrouble.get(aiKey(task))) || null;
+// An agent here that waits for its AI is paused, and its mark says until when ('' for one that isn't).
+const aiPaused = (task) => (task && task.status === 'waits' ? TROUBLE.paused((aiView().find((v) => v.agent === aiKey(task)) || {}).until) : '');
 function aiChanged() { pushState(); sendPages('tasks', null); }
 // A turn ended on the AI's trouble: the task waits, and the AI's state says why.
 function aiHit(agent, tr, id, why) {
@@ -382,5 +384,5 @@ function aiGo(id, k) {
 
 module.exports = { take,
   agentName, friendly, onToolCall, claudeDefaultModel, updateAgents, agentOptions, agyModelsNow, testAuthNow, setTestAuth,
-  agentStatus, installed, onSignInOpen, onSignInDone, subagentEnv, AI_NAME, aiTrouble, aiView, aiNeeds, aiKey, aiOf, aiHit, aiUntil, aiTry, aiClear,
+  agentStatus, installed, onSignInOpen, onSignInDone, subagentEnv, AI_NAME, aiTrouble, aiView, aiNeeds, aiKey, aiOf, aiHit, aiUntil, aiTry, aiClear, aiPaused,
   aiResume };

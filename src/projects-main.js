@@ -14,6 +14,7 @@ const { inWs } = require('./connections');
 const DISKS = require('./disks');
 const PH = require('./phone');
 // Handed in (main.js, give):
+//   ai-main: aiPaused
 //   agents-main: agentsLive agentTeam agentMove renameTask
 //   asks-main: approve openNow
 //   ground: sendPages taskName wsOfTask wsNow pushState isTask param
@@ -33,7 +34,7 @@ let filesLook, filesThink, workspaces, sendPages, devices, pylon, agentsLive, cl
   keysHere, apps, replyTask, conns, taskName, wsOfTask, ofPylon, visits, visitTasks, openTask, wsNow, switchWs, pushState,
   agentTeam, isBusy, agentMove, buildsPylon, look, pageBounds, accessOf, approve, onPylon, renameTask, writeStarts,
   pylonProject, taskRunners, guests, srcOf, isTask, param, showSource, forWhom, runTask, shareView, improve, openNow, waitsFor,
-  phoneTask;
+  phoneTask, aiPaused;
 function take(o) {
   ({ filesLook = filesLook, filesThink = filesThink, workspaces = workspaces, sendPages = sendPages, devices = devices,
     pylon = pylon, agentsLive = agentsLive, closedFor = closedFor, sourcesShut = sourcesShut, pylonPlaces = pylonPlaces,
@@ -43,7 +44,7 @@ function take(o) {
     buildsPylon = buildsPylon, look = look, pageBounds = pageBounds, accessOf = accessOf, approve = approve, onPylon = onPylon,
     renameTask = renameTask, writeStarts = writeStarts, pylonProject = pylonProject, taskRunners = taskRunners, guests = guests,
     srcOf = srcOf, isTask = isTask, param = param, showSource = showSource, forWhom = forWhom, runTask = runTask,
-    shareView = shareView, improve = improve, openNow = openNow, waitsFor = waitsFor, phoneTask = phoneTask } = o);
+    shareView = shareView, improve = improve, openNow = openNow, waitsFor = waitsFor, phoneTask = phoneTask, aiPaused = aiPaused } = o);
 }
 
 // Projects (src/projects.js, docs/PROJECTS.md): a place with Resources, Code and its versions, and the agents
@@ -384,7 +385,7 @@ async function projectView(id, rel) {
   return Object.assign(own ? { pylon: true } : {}, { id: p.id, name: p.name, busy: busy ? busy.name : '', share: !own ? shareView(p) : null }, projects().list(p.id, String(rel || '')), {
     products: own ? null : products().view(p.id, (v) => (fixerOf(p, v) || {}).name || ''),
     versions: own ? await improve.updates(30) : await projects().versions(p.id).catch((e) => { console.error('Changes of', p.name, e.message); return []; }), inner: [...new Set((projects().inner.get(p.id) || []).concat(Object.values(projects().copies(p.id)).flatMap((c) => c.inner || [])))], trouble: projects().trouble.get(p.id) || projects().held(p.id, mine.map((x) => x.id)),
-    agents: mine.sort((a, b) => a.created - b.created).map((t) => ({ id: t.id, name: t.name, under: !!t.parent, status: openNow(t) ? 'needs' : waitsFor(t) ? 'running' : t.status, busy: isBusy(t) || !!waitsFor(t), waiting: t.waiting || '', unseen: !!t.unseen, line: isBusy(t) || waitsFor(t) ? PH.lineOf(phoneTask(t.id) || t) : '' })) });
+    agents: mine.sort((a, b) => a.created - b.created).map((t) => ({ id: t.id, name: t.name, under: !!t.parent, status: openNow(t) ? 'needs' : waitsFor(t) ? 'running' : t.status, busy: isBusy(t) || !!waitsFor(t), paused: openNow(t) || isBusy(t) || waitsFor(t) ? '' : aiPaused(t), waiting: t.waiting || '', unseen: !!t.unseen, line: isBusy(t) || waitsFor(t) ? PH.lineOf(phoneTask(t.id) || t) : '' })) });
 }
 // A file of its Resources, by its place there.
 function projectFile(id, rel) {

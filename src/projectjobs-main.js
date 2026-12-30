@@ -2,15 +2,16 @@
 const { ProjectJobs } = require('./project-jobs');
 const { readJson, writeJson } = require('./ground');
 // Handed in (main.js, give):
+//   ai-main: aiPaused
 //   asks-main: cardsWait
 //   ground: sendPages taskName wsFor isQuitting
 //   main: conns devices
 //   projects-main: projects projectOf workOf
 //   run-main: isBusy atRest
-let cardsWait, sendPages, taskName, wsFor, isQuitting, conns, devices, projects, projectOf, workOf, isBusy, atRest;
+let cardsWait, sendPages, taskName, wsFor, isQuitting, conns, devices, projects, projectOf, workOf, isBusy, atRest, aiPaused;
 function take(o) {
   ({ cardsWait = cardsWait, sendPages = sendPages, taskName = taskName, wsFor = wsFor, isQuitting = isQuitting, conns = conns,
-    devices = devices, projects = projects, projectOf = projectOf, workOf = workOf, isBusy = isBusy, atRest = atRest } = o);
+    devices = devices, projects = projects, projectOf = projectOf, workOf = workOf, isBusy = isBusy, atRest = atRest, aiPaused = aiPaused } = o);
 }
 
 /* ---------- A project's jobs (src/project-jobs.js) ---------- */
@@ -51,8 +52,10 @@ function soon() {
   }, 400);
 }
 const live = (id) => { const p = projects().get(String(id || '')); return p && !p.archived ? p : null; };
-const projectJobs = (id) => (live(id) ? J.list(String(id)) : []);
-const projectJob = (id, job) => (live(id) ? J.one(String(id), String(job || '')) : null);
+// (One nobody is at work on, with an agent that's paused: its mark, and what that says.)
+const withPause = (j) => { const p = j && j.state === 'open' && aiPaused(conns.task(j.who.id)); return p ? Object.assign({}, j, { pause: p }) : j; };
+const projectJobs = (id) => (live(id) ? J.list(String(id)).map(withPause) : []);
+const projectJob = (id, job) => (live(id) ? withPause(J.one(String(id), String(job || ''))) : null);
 
 /* ---------- pyl agents jobs ---------- */
 const STATE = { needs: 'waits for the user', working: 'working', open: 'open', paused: 'paused until the user says go', done: 'done' };

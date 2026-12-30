@@ -18,7 +18,7 @@ const SHAPE = require('./sound-shape');
 const { withCsp } = require('./ground');
 // Handed in (main.js, give):
 //   agents-main: offMay agentMake
-//   ai-main: aiView aiKey AI_NAME
+//   ai-main: aiView aiKey AI_NAME aiPaused
 //   aiusage-main: usageAsk usageNow
 //   asks-main: cardsOver needsIn askShown waitShown signWaits asks pastList needsPastNow answeredHere answer
 //   attach-main: inAtt staged ATT_DIR IMG_EXT attachThumb attachMove attachPut
@@ -50,7 +50,7 @@ let conns, workspaces, wsOfTask, look, cardsOver, firstOf, thingsNow, taskName, 
   attachThumb, videoMain, apps, linkedDesign, file, shelf, bundle, projects, theirsLink, theirsCopy, pastList, needsPastNow,
   taskList, stepsNow, runInTaskTerm, runStop, runAnswer, offMay, screenPhone, replyTask, attachMove, answerTask, answeredHere,
   answer, stopTask, sendNow, attachPut, phoneVoice, voiceScreen, trace, ofPylon, projectView, projectJobs, projectJob, projectFile, projectAdd, improve,
-  projectBack, agentMake, talkPhone, talkSeen, aiView, aiKey, usageAsk, usageNow, AI_NAME;
+  projectBack, agentMake, talkPhone, talkSeen, aiView, aiKey, usageAsk, usageNow, AI_NAME, aiPaused;
 function take(o) {
   ({ conns = conns, workspaces = workspaces, wsOfTask = wsOfTask, look = look, cardsOver = cardsOver, firstOf = firstOf,
     thingsNow = thingsNow, taskName = taskName, thereView = thereView, needsIn = needsIn, atRest = atRest,
@@ -67,7 +67,7 @@ function take(o) {
     attachPut = attachPut, phoneVoice = phoneVoice, voiceScreen = voiceScreen, trace = trace, ofPylon = ofPylon,
     projectView = projectView, projectJobs = projectJobs, projectJob = projectJob, projectFile = projectFile, projectAdd = projectAdd, improve = improve, projectBack = projectBack,
     agentMake = agentMake, talkPhone = talkPhone, talkSeen = talkSeen, aiView = aiView, aiKey = aiKey, usageAsk = usageAsk,
-    usageNow = usageNow, AI_NAME = AI_NAME } = o);
+    usageNow = usageNow, AI_NAME = AI_NAME, aiPaused = aiPaused } = o);
 }
 
 /* What a phone may see and do (phone.js): conversations the left panel lists, and their cards. */
@@ -78,7 +78,7 @@ function phoneTask(id) {
   const t = phoneMay(id), near = t && needsIn(t), w = (W) => ((t.status === 'needs' || atRest(t)) && W.get(id)) || null;
   return t && Object.assign({}, t, { name: taskName(t), first: firstOf(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, left: leftOf(id), leftOut: (x) => leftOut(id, x), ask: askShown(id), needsIn: near, cards: cardsOver(t, near), key: waitShown(keyWaits, t), pay: waitShown(payWaits, t),
     signin: w(signWaits) && { id: w(signWaits).id, mac: w(signWaits).card.mac || '', title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went, page: !!signPage(w(signWaits)), acts: signActs(w(signWaits)), chrome: w(signWaits).card.buttons.some((b) => b.id === 'chrome' && b.primary), at: phoneMark(w(signWaits).key.conn), going: !!w(signWaits).key.going }, signedIn: signedInAt.get(id) || 0, thingNow: thingsNow(t), runs: runsNow(t), runAsk: runAsk(id), outOf: (cmd, said) => runOut(id, cmd, said), guide: t.status === 'needs' && pylon ? ((g) => g && Object.assign({}, g, { at: phoneMark(g.conn) }))(pylon.guideOf(id)) : null, site: phoneSite(t),
-    ai: aiView().find((v) => v.agent === aiKey(t)) || null }, forThem(t));
+    ai: aiView().find((v) => v.agent === aiKey(t)) || null, paused: aiPaused(t) }, forThem(t));
 }
 // The page of a sign-in that waits: its tab, or the window it opened last ("Continue with Google").
 function signPage(w) {

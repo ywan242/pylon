@@ -242,7 +242,7 @@ function cardsOf(t, mac) {
 }
 function talkOf(t, want, mac, had = -1, more = 0) {
   const l = foldedOf(t, want, mac, had, more);
-  return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working && !(t.there && t.nostop), now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), cards: cardsOf(t, mac), ...(t.signedIn ? { in: t.signedIn } : {}), site: t.site ? { conn: t.site.conn, name: t.site.name, host: t.site.host || '' } : null, error: t.error || '', ...(t.ai ? { ai: { name: t.ai.name, line: t.ai.line.replace('on this Mac', 'on your Mac') } } : {}), cut: t.status === 'stopped' && !!t.interrupted,
+  return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working && !(t.there && t.nostop), now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), cards: cardsOf(t, mac), ...(t.signedIn ? { in: t.signedIn } : {}), site: t.site ? { conn: t.site.conn, name: t.site.name, host: t.site.host || '' } : null, error: t.error || '', ...(t.paused ? { paused: t.paused } : {}), ...(t.ai ? { ai: { name: t.ai.name, line: t.ai.line.replace('on this Mac', 'on your Mac'), ...(t.ai.needs ? { needs: true } : {}) } } : {}), cut: t.status === 'stopped' && !!t.interrupted,
     first: t.first && t.first.about ? { about: t.first.about.replace('on this Mac', 'on your Mac'), starts: t.first.starts, wait: !!t.first.wait } : null,
     took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
     queue: (t.queue || []).filter((m) => !m.ran).map((m) => ({ id: m.id, k: 'q' + m.id, who: m.from ? m.from.name : '', ...(m.who ? { by: m.who.name } : {}), ...(((m.who || {}).id || '') !== ((t.turnOf || {}).id || '') ? { after: t.turnOf ? `${t.turnOf.name}’s` : 'yours' } : {}), text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.safe || m.text, re: m.re || '', files: files(m.files) })), runs: runsOf(t, l.items) }, l);
@@ -254,7 +254,7 @@ function homeOf(rows, spaces, mac, projects) {
   const needs = rows.filter((r) => r.status === 'needs').map((r) => { const c = cardOf(r.task, mac); return { id: r.id, q: (c && c.q) || '', name: r.name, title: cut((c && c.title) || r.name, 160), kind: word(r), at: (r.task.ask && r.task.ask.at) || r.updated }; }).sort((a, b) => b.at - a.at);
   const groups = spaces.map((w) => {
     const mine = rows.filter((r) => r.ws === w.id && r.agent), ids = new Set(mine.map((r) => r.id)), out = [];
-    const walk = (p, d) => { for (const r of mine.filter((x) => (ids.has(x.parent) ? x.parent : '') === p).sort((a, b) => !!b.assistant - !!a.assistant || (a.created || 0) - (b.created || 0))) { out.push({ id: r.id, name: r.name, d, ...(r.project ? { pj: r.project } : {}), line: lineOf(r.task), mark: r.status === 'needs' ? 'needs' : r.status === 'running' ? 'work' : r.unseen ? 'new' : '' }); walk(r.id, d + 1); } };
+    const walk = (p, d) => { for (const r of mine.filter((x) => (ids.has(x.parent) ? x.parent : '') === p).sort((a, b) => !!b.assistant - !!a.assistant || (a.created || 0) - (b.created || 0))) { out.push({ id: r.id, name: r.name, d, ...(r.project ? { pj: r.project } : {}), line: lineOf(r.task), mark: r.status === 'needs' ? 'needs' : r.status === 'running' ? 'work' : r.paused ? 'paused' : r.unseen ? 'new' : '', ...(r.paused ? { paused: r.paused } : {}) }); walk(r.id, d + 1); } };
     walk('', 0);
     const pj = (projects || []).filter((x) => x.ws === w.id).map(({ id, name, pylon }) => ({ id, name, ...(pylon ? { pylon } : {}) }));
     return Object.assign({ name: w.name, rows: out }, pj.length ? { projects: pj } : {});
@@ -425,8 +425,12 @@ class Phones extends EventEmitter {
     // (past: the last card that ended; another one, and the history of Needs you has more.)
     const h = Object.assign(homeOf(this.o.rows(), this.o.spaces(), this.o.name(), this.o.projects()), { past: this.o.pastNew() }), s = JSON.stringify(h);
     if (p.last.home === s) return;
-    p.last = { home: s };
+    // An agent paused, or on again: its project's page, if that's the one on show, is asked for anew.
+    const paused = {}, had = p.last.paused;
+    for (const r of h.groups.flatMap((g) => g.rows)) if (r.pj) paused[r.pj] = (paused[r.pj] || '') + (r.paused ? `${r.id} ${r.paused};` : '');
+    p.last = { home: s, paused };
     p.link.event('home', Object.assign({ clock: Date.now() }, h));
+    if (had) for (const id of Object.keys(paused)) if (paused[id] !== (had[id] || '')) p.link.event('project', { id });
   }
   sendTalk(p) {
     const t = this.o.task(p.talk);

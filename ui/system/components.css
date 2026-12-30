@@ -159,6 +159,9 @@ input[type="checkbox"].ui-check, input[type="radio"].ui-check { width: 14px; hei
 .ui-dot.ok { background: var(--ok); } .ui-dot.agent { background: var(--agent); } .ui-dot.bad { background: var(--bad); }
 .ui-dot.off { background: transparent; box-shadow: inset 0 0 0 1px var(--text-off); }
 .ui-caret { display: inline-block; width: 3px; height: 11px; border-radius: 1px; background: var(--agent); flex: none; animation: ui-blink 1s steps(1) infinite; }
+/* A paused agent: two still bars, 5 by 8. */
+.ui-pause { display: inline-flex; gap: 2px; height: 8px; flex: none; color: var(--text-faint); opacity: .75; }
+.ui-pause::before, .ui-pause::after { content: ""; width: 1.5px; border-radius: .5px; background: currentColor; }
 .ui-kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--line-strong); font: var(--w-label) var(--t-xs) var(--font); color: var(--text-dim); }
 
 /* ---------- Tabs and rows */

@@ -358,7 +358,9 @@ labels the page already shows.
 
 **Status dot** `ui-dot`: 6px. `ok` connected, `agent` waiting on you, `bad` failed, hollow for off.
 The **agent caret** (a 3×11px `--agent` bar, blinking) means an agent is working; it is the only
-blinking thing in Pylon.
+blinking thing in Pylon. A **paused** agent (its AI's limit is used up, or it can't go on for another
+reason: status `waits`) has two still bars in its place, `.ui-pause`, 5×8px, `--text-faint` at 75%; its hint says
+“Paused until 4:39 PM”. Which mark comes first: needs you, working, paused, then new or failed.
 
 **Tabs** `ui-tabs`: pills 28px, `--r-md`; the current one `--bg-soft` with `--line` ring and 450
 weight. Same in the shell's strip and inside apps (a sheet's tabs, Settings' sections).
