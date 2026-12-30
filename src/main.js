@@ -1134,6 +1134,7 @@ async function welcomeStart() {
   settings.set('agent', agent);
   settings.set('welcomed', true);
   welcoming = false;
+  usage.tell(); // (its row was on that page)
   checkSetup();
   ensureAssistant();
   const a = assistant();
@@ -2957,6 +2958,20 @@ function connectedNotice() {
   const c = connectedCard = { of: n.id };
   c.id = SCR.here.run(() => prompt({ tone: 'done', place: 'corner', title: `${n.name} connected with your link`, detail: 'It can use this whole Pylon.', buttons: [{ id: 'off', label: 'Disconnect' }] }, (choice) => { if (choice === 'moved') return; connectedCard = null; devices.noticeDone(choice === 'off'); }));
 }
+
+// The daily usage report goes on by itself: said once to a Pylon already in use, before its first one (nothing goes until
+// usage.tell()). It stays until it's closed; quit before that, it's there again at the next start.
+let usageCard = null;
+function usageNotice() {
+  const u = usage.state();
+  if (usageCard || welcoming || u.told || !u.on) return;
+  usageCard = SCR.here.run(() => prompt({ tone: 'done', place: 'corner', title: 'Pylon now sends a daily usage report', buttons: [{ id: 'see', label: 'See what’s sent' }] }, (choice) => {
+    usageCard = null; usage.tell();
+    if (choice === 'see') openSettings('usage');
+  }));
+}
+// The switch used in Settings: they know. Its note goes.
+function usageTold() { if (usageCard) answer(usageCard, null); else usage.tell(); }
 
 /* ---------- The note's prompts: approvals, sign-ins, saving to the vault ---------- */
 const prompts = new Map(); // id → { onAnswer, timer }
@@ -11127,6 +11142,9 @@ async function pageCommand(t, cmd, arg) {
     case 'open': if (/^https?:\/\//.test(a.url || '')) tabs.open(a.url, { after: t }); return true;
     case 'settings': openSettings(a ? String(a) : ''); return true;
     case 'welcome-start': return welcomeStart();
+    // The daily usage report (src/usage.js): its switch, and with report the whole of it as it stands now.
+    case 'usage-get': return Object.assign({ on: usage.state().on }, a.report ? { report: usage.today() } : {});
+    case 'usage-set': usage.set(!!a.on); if (!welcoming) usageTold(); sendPages('usage', null); return { on: usage.state().on };
     case 'email': return emailView();
     case 'email-do': return emailDo(String((a || {}).what), (a || {}).arg);
     case 'welcome-icon': return fs.readFileSync(path.join(__dirname, '..', 'assets', 'icon.svg'), 'utf8').replace(/<!--[\s\S]*?-->/g, '').replace(/width="1024" height="1024"/, 'width="44" height="44"').replace('viewBox="0 0 1024 1024"', 'viewBox="100 100 824 824"').replace(/ filter="url\(#shadow\)"/, '');
@@ -13932,6 +13950,7 @@ async function start() {
   guests = makeGuests(); guests.start();
   devices.began = true;
   connectedNotice();
+  usageNotice();
   for (const u of linksEarly.splice(0)) linkOpened(u);
   win.on('resize', layout);
   win.on('focus', () => { USE.used(); if (keysTo !== 'side') giveKeys(tabs && tabs.active); /* (a name being typed in the side panel) */ shelfStale('', 'shown'); /* one may have been deleted in Finder */ checkPath().catch(() => {}); if (Date.now() - setupAt > 60000) checkSetup(); checkTools(); seenTask(); });

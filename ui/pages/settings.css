@@ -150,3 +150,29 @@ body.welcome { display: block; } body.welcome main { margin: 0 auto; padding: 0 
 .ob .group + .note { margin-top: 8px; } .ob .group + .ui-section-head, .ob .note + .ui-section-head { margin-top: 24px; }
 .ob .go { margin-top: 32px; height: 36px; } /* (there before the button is, so nothing moves when it comes) */
 .ob .go .ui-button { width: 100%; height: 36px; justify-content: center; }
+
+/* The daily usage report (usage-view.js): its lines scroll between the title and Done. */
+.row.usagerow .r { flex-wrap: nowrap; }
+.ui-dialog:has(> .usage) { display: flex; flex-direction: column; overflow: hidden; }
+.ui-dialog:has(> .usage) > * { flex: none; }
+.ui-dialog > .usage { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; margin: 0 calc(-1 * var(--s-6)); padding: 0 calc(var(--s-6) - 10px) 0 var(--s-6); outline-offset: -2px; } /* (10px: the scrollbar's own) */
+.ui-dialog > .usage + .ui-actions { margin: 0 calc(-1 * var(--s-6)); padding: 12px var(--s-6) 0; border-top: 1px solid var(--line); }
+.usage > p { margin: 0 0 var(--s-4); font-size: var(--t-base); line-height: 20px; }
+.usage .up { padding: 10px 0; border-top: 1px solid var(--line); line-height: 24px; }
+.usage .ul { display: flex; justify-content: space-between; gap: var(--s-4); }
+.usage .ul span, .usage .uw > span { color: var(--text-dim); }
+.usage .ul b { font-weight: 400; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.usage h3 { margin: 0; font-size: var(--t-sm); line-height: 20px; font-weight: 400; color: var(--text-faint); }
+.usage .uw { display: flex; padding: 4px 0; line-height: 20px; }
+.usage .uw > span { width: 150px; flex: none; padding-right: var(--s-2); }
+.usage .uw > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.usage small { display: block; font-size: var(--t-sm); line-height: 16px; color: var(--text-faint); }
+.usage code { font: var(--t-sm)/20px var(--mono); }
+.usage .um { margin: 4px 0 0; padding-left: 150px; line-height: 20px; color: var(--text-dim); }
+.usage .up:has(> .ut:first-child) { padding-top: 0; }
+.usage .ut { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.usage .ut th { height: 32px; padding: 6px 0 0; font-size: var(--t-sm); font-weight: 400; color: var(--text-faint); }
+.usage .ut td { height: 24px; padding: 0; }
+.usage .ut :is(th, td) { width: 84px; text-align: right; }
+.usage .ut :is(th, td):first-child { width: auto; text-align: left; } .usage .ut td:first-child { color: var(--text-dim); overflow-wrap: anywhere; }
+.usage .ut + .us { margin-top: 8px; }

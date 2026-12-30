@@ -90,7 +90,7 @@ function addToHome() {
   page('add', `<div class="one top">${ICON}<h1>Add Pylon to your home screen</h1><p>You open it from there.</p><ol class="steps"><li><i>1</i><span>Tap Share<small>It may be under the three dots</small></span>${I.share}</li><li><i>2</i><span>Choose Add to Home Screen</span>${I.add}</li><li><i>3</i><span>Open Pylon from your home screen</span></li></ol></div>`);
 }
 function askConnect(L, err) {
-  page('connect', `<div class="one">${ICON}<h1>Connect to ${esc(L.name)}?</h1><p>Its agents show here. Everything stays on the Mac.</p>${err ? `<p class="err" role="alert">${esc(err)}</p>` : ''}</div><div class="feet"><button class="bt p big" data-do="connect">${err ? 'Try again' : 'Connect'}</button></div>`);
+  page('connect', `<div class="one">${ICON}<h1>Connect to ${esc(L.name)}?</h1><p>Its agents show here.</p>${err ? `<p class="err" role="alert">${esc(err)}</p>` : ''}</div><div class="feet"><button class="bt p big" data-do="connect">${err ? 'Try again' : 'Connect'}</button></div>`);
 }
 async function connect(L) {
   const b = $('[data-do="connect"]');
@@ -1584,7 +1584,7 @@ function closeSheet() { for (const x of app.querySelectorAll('.scr, .sh')) x.rem
 function sheet(sure) {
   closeSheet();
   const body = sure ? `<h3>Disconnect this phone?</h3><p>To use it again, show a new QR code on ${esc(mac())}.</p><div class="bs"><button class="bt soft" data-do="sheetoff">Not now</button><button class="bt soft no" data-do="disconnect">Disconnect</button></div>`
-    : `<h3>${esc(mac())}</h3><p>${S.up ? 'Connected. Everything stays on the Mac.' : 'Not connected now. Pylon keeps trying.'}</p>${canPush && S.vapid ? `<button class="sr" data-do="push" role="switch" aria-checked="${!!S.push}">${I.bell}<span>Notifications</span><i class="sw${S.push ? ' on' : ''}"></i></button>` : ''}<button class="sr no" data-do="sure">${I.phone(20)}<span>Disconnect this phone</span></button>`;
+    : `<h3>${esc(mac())}</h3><p>${S.up ? 'Connected.' : 'Not connected now. Pylon keeps trying.'}</p>${canPush && S.vapid ? `<button class="sr" data-do="push" role="switch" aria-checked="${!!S.push}">${I.bell}<span>Notifications</span><i class="sw${S.push ? ' on' : ''}"></i></button>` : ''}<button class="sr no" data-do="sure">${I.phone(20)}<span>Disconnect this phone</span></button>`;
   upSheet(body);
 }
 function upSheet(body) {
