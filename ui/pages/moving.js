@@ -1,7 +1,6 @@
 'use strict';
 // How a conversation moves (docs/DESIGN-SYSTEM.md, "Motion rules"; drawn in the design "Conversation, moving").
 // Everything is laid out at once where it ends up, and only comes there by a transform: nothing is laid out again on the way.
-const EASE = { out: 'cubic-bezier(0.2, 0.8, 0.2, 1)', move: 'cubic-bezier(0.4, 0, 0.2, 1)', spring: 'cubic-bezier(0.25, 0.2, 0.15, 0.95)' };
 
 // At the end of the conversation, what comes in moves the rest up (glider in words.js).
 const { glide, rise, end: glideEnd, now: glideNow, held: glideHeld, keep: glideKeep, even: glideEven } = glider({
@@ -25,15 +24,9 @@ function rowsCome(was) {
     if (x.dataset.saying !== undefined || x.matches('.sgroup, .srow, .act, .rowroom') || said.has(textOf(x))) continue;
     if (x.matches('.say') && was.saying) continue; // (its pieces came by themselves: saying.js)
     if (x.matches('.sum') && [...was.kids].some((y) => y.dataset.turn === x.dataset.turn)) continue; // (it says something else: place.js)
-    if (x.matches('.cline.meta')) { comeIn(x, 0, 160); continue; }
-    // (A message sent comes up with the rest, at its speed; what was answered on a card rises out of it.)
-    const mine = x.matches('.you, .queued') || !!x.querySelector(':scope > .you'), said1 = x.matches('.needsaid');
-    comeIn(x, mine ? 0 : said1 ? 12 : 4, 240, mine || said1 ? 0 : 100);
+    comeIn(x);
   }
 }
 const textOf = (x) => { const y = x.querySelector('.you'); return (y || x).textContent; };
-function comeIn(el, rise, ms, wait = 0) {
-  if (!el || !el.animate || document.hidden) return;
-  const lo = less();
-  el.animate([{ opacity: 0, transform: rise && !lo ? `translateY(${rise}px)` : 'none' }, { opacity: 1, transform: 'none' }], { duration: lo ? 100 : ms, delay: lo ? 0 : wait, easing: EASE.out, fill: 'backwards' });
-}
+// It fades in where it stands; the conversation brings it up.
+function comeIn(el) { if (el && el.animate && !document.hidden) el.animate([{ opacity: 0 }, { opacity: 1 }], FADE); }

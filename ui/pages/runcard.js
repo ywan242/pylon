@@ -48,10 +48,10 @@ function runCopied(b) { b.innerHTML = RUN_ICON.done; b.classList.add('ok'); setT
 const runPicked = (b) => { const s = getSelection(); return !!s && !s.isCollapsed && b.contains(s.anchorNode); };
 
 /* ---------- From card to row ---------- */
-// It's laid out at once as it ends up. The old card's paper shrinks to the row's size and fades, its words go out and the row's
-// come in, and what's under it (or over it, at the end of the conversation) comes along from where it was, on the
-// conversation's spring. Several at a time add up, so one that turns midway goes on from where it is.
-// o: { holder(): the conversation, scroller(), key(el): which card it is, still (words.js), spring }
+// It's laid out at once as it ends up. The card's frame is gone at once and the row fades in; a card that shows more lines gets there with
+// its frame. What's under it (or over it, at the end of the conversation) comes along from where it was, as fast as the
+// conversation. Several at a time add up, so one that turns midway goes on from where it is.
+// o: { holder(): the conversation, scroller(), key(el): which card it is, still, takes, fade (FADE, words.js) }
 function runMover(o) {
   const cards = () => { const h = o.holder(); return h ? [...h.querySelectorAll('.runcard[data-look]')].filter((x) => !x.closest('.rghost')) : []; };
   // Where something is laid out, whatever moves it right now.
@@ -78,39 +78,33 @@ function runMover(o) {
   }
   function slide(changed, by) {
     const first = changed.values().next().value, view = o.scroller().getBoundingClientRect();
+    const ms = o.takes(Math.max(Math.abs(by), Math.abs(first.a.y - first.b.y - by), ...[...changed.values()].map((c) => Math.abs(c.a.h - c.b.h))));
     let d = first.a.y - first.b.y - by; // what's over the first card moved as its top did; what's under one, as its bottom
     const each = (el, had) => {
       for (const x of el.children) {
         if (x.closest('.rghost')) continue;
         if (getComputedStyle(x).display === 'contents') { each(x, had); continue; }
         const mine = d - had, c = changed.get(x), r = x.getBoundingClientRect();
-        if (Math.abs(mine) > 0.5 && r.height && r.bottom > view.top - view.height && r.top < view.bottom + view.height) x.animate([{ transform: `translateY(${mine}px)` }, { transform: 'none' }], { duration: 360, easing: o.spring, composite: 'add' });
+        if (Math.abs(mine) > 0.5 && r.height && r.bottom > view.top - view.height && r.top < view.bottom + view.height) x.animate([{ transform: `translateY(${mine}px)` }, { transform: 'none' }], { duration: ms, composite: 'add' });
         if (c) d = c.a.y + c.a.h - c.b.y - c.b.h - by;
         else if (x.querySelector('.runcard[data-look]')) each(x, d);
       }
     };
     each(o.holder(), 0);
   }
-  const OUT = 'cubic-bezier(0.2, 0.8, 0.2, 1)', IN = 'cubic-bezier(0.4, 0, 1, 1)';
-  const comes = (el, wait = 0, ms = 240) => el && el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, delay: wait, easing: OUT, fill: 'backwards' });
+  const comes = (el) => el && el.animate([{ opacity: 0 }, { opacity: 1 }], o.fade);
   function turn({ a, b, el }) {
-    const paper = (x) => x === 'card' || x === 'more';
+    const paper = (x) => x === 'card' || x === 'more', px = (n) => `${n}px`;
     if (a.look === b.look && a.full === b.full) { comes(el.querySelector('.rcsign')); comes(el.querySelector('.rcwhen')); return; } // (how it goes changed, no more)
     if (!paper(a.look)) { comes(el.querySelector('.rcwords')); comes(el.querySelector('.rcout')); return; } // opened or closed
-    const g = document.createElement('div'), old = a.el, stays = paper(b.look), px = (n) => `${n}px`;
-    g.className = 'rghost'; g.inert = true; g.setAttribute('aria-hidden', 'true');
-    const p = document.createElement('div'); p.className = 'runcard'; p.dataset.paper = ''; g.append(p);
-    const how = { duration: stays ? 360 : 240, easing: stays ? o.spring : OUT, fill: 'both' };
-    p.animate([{ width: px(a.w), height: px(a.h), opacity: 1 }, { width: px(b.w), height: px(b.h), opacity: stays ? 1 : 0 }], how).onfinish = () => g.remove();
-    if (stays) el.animate([{ borderColor: 'transparent' }, { borderColor: 'transparent' }], how.duration); // (its frame is the paper's, on the way)
-    else {
-      for (const y of [old, ...old.querySelectorAll('*')]) for (const k of [...y.attributes]) if (k.name === 'id' || (k.name.startsWith('data-') && k.name !== 'data-look')) y.removeAttribute(k.name);
-      Object.assign(old.style, { position: 'absolute', left: '-1px', top: '-1px', width: px(a.w), minWidth: 0, maxWidth: 'none', margin: 0, borderColor: 'transparent', background: 'none' });
-      old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: IN, fill: 'forwards' });
-      p.append(old);
-    }
+    if (!paper(b.look)) { for (const y of el.children) comes(y); return; } // it runs: a row
+    const g = document.createElement('div'), p = document.createElement('div'), ms = o.takes(a.h - b.h);
+    comes(el.querySelector('.rcwords'));
+    if (!ms) return;
+    g.className = 'rghost'; g.inert = true; g.setAttribute('aria-hidden', 'true'); p.className = 'runcard'; p.dataset.paper = ''; g.append(p);
+    p.animate([{ width: px(a.w), height: px(a.h) }, { width: px(b.w), height: px(b.h) }], { duration: ms, fill: 'both' }).onfinish = () => g.remove();
+    el.animate([{ borderColor: 'transparent' }, { borderColor: 'transparent' }], ms); // (its frame is the paper's, on the way)
     el.append(g);
-    if (stays) comes(el.querySelector('.rcwords')); else for (const y of el.children) if (y !== g) comes(y, 80);
   }
   return { was, turned, go };
 }

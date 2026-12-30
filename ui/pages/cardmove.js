@@ -1,23 +1,22 @@
 'use strict';
 // How a card over the message box moves (docs/DESIGN-SYSTEM.md, "A card"; drawn in the design "Cards, moving"), on the Mac
-// (task.js) and the phone (phone/app.js) alike. A card is one sheet: its bottom stays put and only its top edge travels, on the
-// conversation's own spring, as it comes, folds, opens, is answered, and makes room for the next.
+// (task.js) and the phone (phone/app.js) alike. A card is one sheet: its bottom stays put and only its top edge travels, as fast
+// as the conversation over it (words.js), as it folds, opens and makes room for the next. One that comes fades in where it stands; one that's done with is gone at once.
 // The new card is laid out at once, where it ends up, and takes clicks there. On the way its paper is drawn behind it, in pieces
 // that only slide (the top edge in a part fixed at the bottom), its words come in, and those of the one before go out.
 
-// Something fading from a to b, once `wait` ms have gone by.
-const fader = (a, b, ms = 0, wait = 0, how = (x) => x) => ({ a, b, ms, wait, how, t0: 0 });
-const faded = (f, now) => { const x = f.ms ? Math.max(0, Math.min(1, (now - f.t0 - f.wait) / f.ms)) : 1; return f.a + (f.b - f.a) * f.how(x); };
-const fadeDone = (f, now) => now - f.t0 >= f.wait + f.ms;
-const goingIn = (x) => 1 - (1 - x) ** 4, goingOut = (x) => x * x; // (as --ease-out and --ease-in)
+// Something fading from a to b.
+const fader = (a, b, ms = 0) => ({ a, b, ms, t0: 0 });
+const faded = (f, now) => f.a + (f.b - f.a) * (f.ms ? Math.max(0, Math.min(1, (now - f.t0) / f.ms)) : 1);
+const fadeDone = (f, now) => now - f.t0 >= f.ms;
 
 const SEAM = 24, ROOM = 40; // where a sheet's two parts meet, above its bottom; the room for its shadow around it
 
 // o: { card(): what holds the card (.stk with .nx and .ask, or .fd), at(): an empty element right under it, dock(): what holds
 //   both, scroller(), clip(): the conversation's own holder in it, over(): what stands between the conversation and the card,
-//   spring, beat, less (words.js) }
+//   beat, takes, nearer, fade (FADE), less (words.js) }
 function cardMover(o) {
-  let S = null; // while something moves: { floor, main, edge, outs, … }; each has y, how much higher its top edge is than where it ends up, and its speed v
+  let S = null; // while something moves: { floor, main, edge, outs, … }; each has y, how much higher its top edge is than where it ends up, and its speed v (px a ms)
   const looks = {}; // the paper of a card, a folded one and an edge: { bg, shadow, r }
   const px = (n) => `${n.toFixed(2)}px`;
 
@@ -56,7 +55,7 @@ function cardMover(o) {
     if ((b.root && !b.w) || (a.root && !a.w)) { end(); return; } // (not on show)
     const same = a.key === b.key && a.look === b.look && a.edge === b.edge && Math.abs(a.h - b.h) < 0.5 && Math.abs(a.tot - b.tot) < 0.5;
     if (same && !S) return;
-    const now = performance.now();
+    const now = o.beat();
     if (same) {
       S.b = b;
       if (S.main) S.main.root = b.root;
@@ -68,49 +67,43 @@ function cardMover(o) {
     o.dock().classList.remove('cmv'); // (its own paper again, for a moment: to see what it is)
     if (b.root) learn(b);
     const old = S || { floor: { y: 0, v: 0 }, outs: [], main: null, edge: null }, less = o.less();
-    const mover = (x, h0, h1) => ({ y: less ? 0 : h0 + (x ? x.y : 0) - h1, v: x && !less ? x.v : 0 }), start = (f) => { f.t0 = now; return f; };
-    const N = { at: 0, raf: S ? S.raf : 0, b, less, outs: old.outs, floor: mover(old.floor, a.tot, b.tot), main: null, edge: null, rows: null };
+    const F = o.fade, mover = (x, h0, h1) => ({ y: less ? 0 : h0 + (x ? x.y : 0) - h1, v: 0 }), start = (f) => { f.t0 = now; return f; };
+    const N = { at: 0, raf: S ? S.raf : 0, b, outs: b.root ? old.outs : [], floor: mover(old.floor, a.tot, b.tot), main: null, edge: null, rows: null };
     N.at = S && !S.held ? S.at : o.beat();
     const words = old.main ? faded(old.main.words, now) * faded(old.main.come, now) : 1; // how much of the old one's words is there now
-    const olds = a.root ? { h: a.h, w: a.w, el: a.root, scroll: a.scroll, at: words } : null;
     const up = b.key && b.key === a.edge && a.key !== b.key; // the next one comes up
     if (b.root) {
       const from = up ? old.edge : old.main, h0 = up ? a.eh : a.h, fresh = !a.root;
       const M = N.main = Object.assign(fresh ? { y: 0, v: 0 } : mover(from, h0, b.h), { key: b.key, look: b.look, h: b.h, w: b.w, x: fresh || less ? 0 : a.w - b.w, xv: 0, root: b.root,
-        come: start(fresh ? fader(0, 1, 240, 100, goingIn) : fader(from && from.come ? faded(from.come, now) : 1, 1, 240, 0, goingIn)), rise: fresh && !less ? 4 : 0,
-        tone: start(fader(up ? (from ? faded(from.tone, now) : 0) : 1, 1, 240, 80, goingIn)), words: start(fader(1, 1)), ghosts: up || !old.main ? [] : old.main.ghosts });
+        come: start(fader(fresh ? 0 : from && from.come ? faded(from.come, now) : 1, 1, F)),
+        tone: start(fader(up ? (from ? faded(from.tone, now) : 0) : 1, 1, F)), words: start(fader(1, 1)), ghosts: up || !old.main ? [] : old.main.ghosts });
       if (!fresh && a.key === b.key && a.look === b.look) {
         // The same card: its parts go along, each from where it was; one that's new fades in.
         M.words = old.main ? old.main.words : M.words;
         const dist = M.y || 1;
-        N.rows = b.rows.map((x) => { const y = a.rows.find((z) => z.id === x.id); return Object.assign(x, y ? { d: less ? 0 : (y.up - x.up) / dist } : { d: 0, fade: start(fader(0, 1, 240, 0, goingIn)) }); });
+        N.rows = b.rows.map((x) => { const y = a.rows.find((z) => z.id === x.id); return Object.assign(x, y ? { d: less ? 0 : (y.up - x.up) / dist } : { d: 0, fade: start(fader(0, 1, F)) }); });
         if (!M.y) for (const x of N.rows) x.d = 0;
       } else if (!fresh) {
         // Turned back midway: the words that were still going out come in again from there.
         const back = M.ghosts.findIndex((g) => g.key === b.key && g.look === b.look), k0 = back >= 0 ? faded(M.ghosts.splice(back, 1)[0].fade, now) : 0;
-        M.words = start(b.look === 'f' ? fader(k0, 1, 240, 80, goingIn) : a.look === 'f' && a.key === b.key ? fader(k0, 1, 240, 0, goingIn) : fader(k0, 1, 240, 80, goingIn));
-        if (up) { if (a.nx) M.ghosts.push({ key: b.key, look: 'e', el: a.nx, w: a.w, fade: start(fader(from ? faded(from.words, now) : 1, 0, 100, 0, goingOut)) }); }
-        else M.ghosts.push({ key: a.key, look: a.look, el: a.root, w: a.w, h: a.h, scroll: a.scroll, fade: start(a.look === 'c' && b.look === 'f' ? fader(words, 0, 220) : fader(words, 0, 100, 0, goingOut)) });
+        M.words = start(fader(k0, 1, F));
+        if (up) { if (a.nx) M.ghosts.push({ key: b.key, look: 'e', el: a.nx, w: a.w, fade: start(fader(from ? faded(from.words, now) : 1, 0, F)) }); }
+        else M.ghosts.push({ key: a.key, look: a.look, el: a.root, w: a.w, h: a.h, scroll: a.scroll, fade: start(fader(words, 0, F)) });
       }
-    }
-    // The one that's done with, or gone: it goes where it is.
-    if (olds && (up || !b.root)) {
-      const y = old.main ? old.main.y : 0, sheet = { look: a.look, h: a.h + y, w: a.w, x: 0, y: 0, v: 0, tone: fader(1, 1), ghosts: [...(old.main ? old.main.ghosts : []), { key: a.key, look: a.look, el: a.root, w: a.w, h: a.h, scroll: a.scroll, fade: fader(old.main ? faded(old.main.words, now) : 1, old.main ? faded(old.main.words, now) : 1) }] };
-      N.outs = [...N.outs, Object.assign(sheet, { gone: start(fader(old.main ? faded(old.main.come, now) : 1, 0, 100, 0, goingOut)), sink: less ? 0 : 8 })];
     }
     const top0 = a.root ? a.h + (old.main ? old.main.y : 0) : b.h; // where the open card's top edge was
     if (b.nx) {
       const stay = a.edge && !up, same1 = a.edge === b.edge;
       N.edge = Object.assign(stay ? mover(old.edge, a.eh, b.eh) : { y: less ? 0 : (a.root ? top0 : b.h) - b.eh, v: 0 }, { look: 'e', h: b.eh, w: b.w, x: 0, nx: b.nx, tone: fader(0, 0),
-        come: stay && old.edge ? old.edge.come : start(stay ? fader(1, 1) : fader(0, 1, 240, a.root ? 0 : 100, goingIn)),
-        words: stay && !same1 ? start(fader(0, 1, 240, 80, goingIn)) : stay && old.edge ? old.edge.words : fader(1, 1), ghosts: stay && old.edge ? old.edge.ghosts : [] });
-      if (stay && !same1) N.edge.ghosts = [...N.edge.ghosts, { look: 'e', el: a.nx, w: a.w, fade: start(fader(1, 0, 100, 0, goingOut)) }];
-    } else if (a.nx && !up) {
-      // Nothing waits behind it any more, or it's folded away: down behind the card, and out once it's there.
-      const go1 = old.edge ? faded(old.edge.come, now) : 1, h1 = b.root ? b.h : a.eh;
-      N.outs = [Object.assign(mover(old.edge, a.eh, h1), { look: 'e', h: h1, w: a.w, x: 0, tone: fader(0, 0), under: true, sink: 0, moves: true, ghosts: [{ look: 'e', el: a.nx, w: a.w, fade: fader(1, 1) }], gone: start(b.root ? fader(go1, 0, 100, 200, goingOut) : fader(go1, 0, 100, 0, goingOut)) }), ...N.outs];
+        come: stay && old.edge ? old.edge.come : start(stay ? fader(1, 1) : fader(0, 1, F)),
+        words: stay && !same1 ? start(fader(0, 1, F)) : stay && old.edge ? old.edge.words : fader(1, 1), ghosts: stay && old.edge ? old.edge.ghosts : [] });
+      if (stay && !same1) N.edge.ghosts = [...N.edge.ghosts, { look: 'e', el: a.nx, w: a.w, fade: start(fader(1, 0, F)) }];
+    } else if (a.nx && !up && b.root) {
+      // Nothing waits behind it any more, or it's folded away: down behind the card, and out.
+      const h1 = b.h;
+      N.outs = [Object.assign(mover(old.edge, a.eh, h1), { look: 'e', h: h1, w: a.w, x: 0, tone: fader(0, 0), under: true, ghosts: [{ look: 'e', el: a.nx, w: a.w, fade: fader(1, 1) }], gone: start(fader(old.edge ? faded(old.edge.come, now) : 1, 0, F)) }), ...N.outs];
     }
-    S = N;
+    S = N; pace();
     for (const x of o.over()) { x.style.willChange = 'transform'; x.style.zIndex = 2; if (getComputedStyle(x).position === 'static') x.style.position = 'relative'; }
     build(); room(Math.max(0, -S.floor.y)); put(now); run();
   }
@@ -175,10 +168,8 @@ function cardMover(o) {
     for (const x of o.over()) x.style.transform = shift;
     for (const s of [S.main, S.edge, ...S.outs]) {
       if (!s) continue;
-      const here = s.gone ? faded(s.gone, now) : faded(s.come, now), dy = s.gone ? s.sink * (1 - here) : (s.rise || 0) * (1 - here);
-      // (One that's done with never stands over the top edge of the one that came up.)
-      const y = s.gone && !s.under && S.main && !S.less ? Math.min(s.y, S.main.h + S.main.y - s.h) : s.y;
-      s.box.style.opacity = here; s.box.style.transform = dy ? `translateY(${px(dy)})` : '';
+      const y = s.y;
+      s.box.style.opacity = faded(s.gone || s.come, now);
       for (const p of s.slide) p.el.style.transform = `translate(${px(p.right ? s.x : 0)}, ${px(p.top ? -y : 0)})`;
       for (const p of s.tones) p.style.opacity = faded(s.tone, now);
       s.in.style.transform = `translateY(${px(-y)})`;
@@ -188,15 +179,14 @@ function cardMover(o) {
     }
     const M = S.main;
     if (!M) return;
-    const here = faded(M.come, now), rise = M.rise * (1 - here);
-    M.root.style.opacity = here * faded(M.words, now);
+    M.root.style.opacity = faded(M.come, now) * faded(M.words, now);
     M.root.parentElement.style.clipPath = M.x && M.root.closest('.stk') ? `inset(-100vh ${px(Math.max(0, -M.x))} 0 0)` : '';
     if (S.rows) S.rows.forEach((x, i) => {
       const at = x.d * -M.y, over = S.rows[i + 1] ? at - S.rows[i + 1].d * -M.y : 0;
       x.el.style.transform = at ? `translateY(${px(at)})` : ''; x.el.style.opacity = x.fade ? faded(x.fade, now) : '';
       x.el.style.clipPath = over > 0.5 ? `inset(-20px -20px ${px(over)})` : ''; // (its new words wait for their room: never over the part under it)
     });
-    M.root.style.transform = S.rows ? '' : M.y || rise ? `translateY(${px(rise - M.y)})` : '';
+    M.root.style.transform = S.rows ? '' : M.y ? `translateY(${px(-M.y)})` : '';
   }
   // More room for the conversation, under the box: what's above a card that gets higher is still seen until it's there.
   function room(h) {
@@ -208,10 +198,16 @@ function cardMover(o) {
 
   /* ---------- On its way ---------- */
   function run() { clearTimeout(S.t); if (!S.raf && !S.held) S.raf = requestAnimationFrame(on); S.t = setTimeout(end, 1000); } // (where no frames are drawn it's simply there)
+  const moving = () => [S.floor, S.main, S.edge, ...S.outs].filter(Boolean);
+  // From where each is now: all of it gets there together, and with the conversation, which goes as far as the floor (unless that's hardly).
+  function pace() {
+    const all = moving(), far = Math.max(...all.map((s) => Math.max(Math.abs(s.y), Math.abs(s.x || 0)))), floor = Math.abs(S.floor.y), t = Math.max(1, o.takes(floor > far / 2 ? floor : far));
+    for (const s of all) { s.v = Math.abs(s.y) / t; s.xv = Math.abs(s.x || 0) / t; }
+  }
   function step(now) {
-    const dt = Math.max(0, now - S.at) / 1000, all = [S.floor, S.main, S.edge, ...S.outs].filter(Boolean);
+    const dt = Math.max(0, now - S.at), all = moving();
     S.at = Math.max(S.at, now); // (a frame's own time may be a little before what was drawn since)
-    for (const s of all) { [s.y, s.v] = o.spring(s.y, s.v, dt); if (Math.abs(s.y) < 0.2 && Math.abs(s.v) < 5) s.y = s.v = 0; if (s.x) { [s.x, s.xv] = o.spring(s.x, s.xv, dt); if (Math.abs(s.x) < 0.2) s.x = 0; } }
+    for (const s of all) { s.y = o.nearer(s.y, s.v * dt); if (s.x) s.x = o.nearer(s.x, s.xv * dt); }
     return all;
   }
   // The card itself got higher or lower meanwhile (more is written on it, the keyboard is up): its top edge goes there from where it is.
@@ -220,7 +216,7 @@ function cardMover(o) {
     if (!S.main || Math.abs(h - S.main.h) <= 1) return;
     const d = S.main.h - h;
     for (const s of [S.main, S.edge]) if (s) { s.h -= d; s.y += d; }
-    S.floor.y += d; S.b.tot -= d; bare(); S.rows = null; build(); room(S.held ? h : Math.max(0, -S.floor.y));
+    S.floor.y += d; S.b.tot -= d; bare(); S.rows = null; pace(); build(); room(S.held ? h : Math.max(0, -S.floor.y));
   }
   function on(now) {
     S.raf = 0;
@@ -255,7 +251,7 @@ function cardMover(o) {
       learn(b);
       const one = () => fader(1, 1);
       S = { at: 0, raf: 0, b, outs: [], held: true, rows: null, floor: { y: 0, v: 0 },
-        main: { key: b.key, look: 'c', h: b.h, w: b.w, x: 0, y: 0, v: 0, root: b.root, come: one(), rise: 0, tone: one(), words: one(), ghosts: [] },
+        main: { key: b.key, look: 'c', h: b.h, w: b.w, x: 0, y: 0, v: 0, root: b.root, come: one(), tone: one(), words: one(), ghosts: [] },
         edge: b.nx ? { look: 'e', h: b.eh, w: b.w, x: 0, y: 0, v: 0, nx: b.nx, tone: fader(0, 0), come: one(), words: one(), ghosts: [] } : null };
       build(); room(b.h);
     } else grown();
@@ -264,12 +260,11 @@ function cardMover(o) {
     put(performance.now());
     return far;
   }
-  // Let go, at so many pixels a second: it runs on from there, back up unless it's drawn folded now.
-  function drop(v) {
+  // Let go: it goes on from there, back up unless it's drawn folded now.
+  function drop() {
     if (!S || !S.held) return;
     S.held = false; S.at = o.beat();
-    for (const s of [S.main, S.edge, S.floor]) if (s) s.v = -v;
-    run();
+    pace(); run();
   }
   return { was, go, end, pull, drop, moving: () => !!S, held: () => !!S && !!S.held };
 }

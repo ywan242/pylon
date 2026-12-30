@@ -4,11 +4,10 @@
 // Mac's page (fold.js) and the phone (phone/fold.js) alike. Which words are there, how long at least, and how they change places.
 const PLACE = {
   hold: 800, // words stay this long at least, from when all of them are there; then the newest, those in between never show
-  ms: 360, up: 24, // (as far as they go, or as they're high)
+  ms: 100, up: 6, // the words before go up so far as they fade, and the new ones come from as far below, together
   most: 240, // the room kept for words that are still being written, as high as those before them
-  spring: 'cubic-bezier(0.25, 0.2, 0.15, 0.95)', out: 'cubic-bezier(0.2, 0.8, 0.2, 1)', in: 'cubic-bezier(0.4, 0, 1, 1)',
 };
-// o: { line(turn): its element, words(k): theirs, null when they aren't drawn, clip(): what a line that goes is left in, again(): draws anew, grows(k): more of these is still being written, less, still (words.js) }
+// o: { line(turn): its element, words(k): theirs, null when they aren't drawn, clip(): what a line that goes is left in, again(): draws anew, grows(k): more of these is still being written, less, still, takes (words.js) }
 // turn: which turn it is; k: which words, null for none.
 function placer(o) {
   const P = { turn: null, k: null, since: 0, t: 0, came: false };
@@ -46,16 +45,15 @@ function placer(o) {
     const came = P.came;
     P.came = false;
     if (!a || document.hidden) return;
-    // (Under a message that's on its way up to its place: once that's there.)
-    if (a.turn !== P.turn) { const l = came && !o.less() && o.line(P.turn); if (l) l.animate([{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }], { duration: PLACE.ms }); return; }
-    const line = o.line(P.turn), el = P.k !== null ? o.words(P.k) : null, lo = o.less(), anim = (x, f, how) => x.animate(f, { fill: 'backwards', easing: PLACE.spring, ...how });
+    if (a.turn !== P.turn) { const l = came && !o.less() && o.line(P.turn); if (l) l.animate([{ opacity: 0 }, { opacity: 1 }], PLACE.ms); return; }
+    const line = o.line(P.turn), el = P.k !== null ? o.words(P.k) : null, lo = o.less(), anim = (x, f, how) => x.animate(f, { duration: PLACE.ms, ...how }), away = [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateY(${-PLACE.up}px)` }], come = [{ opacity: 0, transform: `translateY(${PLACE.up}px)` }, { opacity: 1, transform: 'none' }];
     if (a.l && !line) { // (nothing had to be done for it: no line)
       const c = o.clip(), r = c.getBoundingClientRect(), x = a.line;
       x.removeAttribute('data-turn'); x.removeAttribute('data-fold'); x.setAttribute('aria-hidden', 'true');
       x.style.cssText = `position:absolute;margin:0;pointer-events:none;left:${a.l.left - r.left}px;top:${a.l.top - r.top}px`;
-      c.append(x); leave(x, anim(x, [{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: PLACE.in, fill: 'forwards' }));
+      c.append(x); leave(x, anim(x, [{ opacity: 1 }, { opacity: 0 }], { fill: 'forwards' }));
       const d = el && a.w && a.k === P.k ? a.w.top - el.getBoundingClientRect().top : 0;
-      if (Math.abs(d) > 0.5 && !lo) anim(el, [{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: PLACE.ms });
+      if (Math.abs(d) > 0.5 && !lo) anim(el, [{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: o.takes(d) });
       return;
     }
     if (a.l && line && !lo) {
@@ -63,26 +61,23 @@ function placer(o) {
       if (s.textContent !== a.text) {
         const old = s.cloneNode(); old.textContent = a.text; old.setAttribute('aria-hidden', 'true');
         old.style.cssText = 'position:absolute;left:0;top:0;overflow:visible;pointer-events:none';
-        line.append(old); leave(old, anim(old, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-6px)' }], { duration: 100, easing: PLACE.in, fill: 'forwards' }));
-        anim(s, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 240, delay: 60, easing: PLACE.out });
+        line.append(old); leave(old, anim(old, away, { fill: 'forwards' }));
+        anim(s, come);
         const d = m && a.mark ? a.mark - (m.getBoundingClientRect().left - line.getBoundingClientRect().left) : 0;
-        if (Math.abs(d) > 0.5) m.animate([{ translate: `${d}px 0` }, { translate: 'none' }], { duration: PLACE.ms, easing: PLACE.spring });
+        if (Math.abs(d) > 0.5) anim(m, [{ translate: `${d}px 0` }, { translate: 'none' }]);
       }
     }
     if (a.k === P.k || !a.copy || lo || o.words(a.k) || (el && el === a.el) || (line && line.getAttribute('aria-expanded') === 'true')) return;
     // Up and out, in their own place, which goes with the line; the new ones come from below into theirs.
     if (line && a.l) {
-      const w = document.createElement('div'), up = Math.min(PLACE.up, a.w.height);
+      const w = document.createElement('div');
       w.setAttribute('aria-hidden', 'true'); a.copy.removeAttribute('data-saying'); a.copy.removeAttribute('data-i');
       w.style.cssText = `position:absolute;overflow:hidden;pointer-events:none;left:${a.w.left - a.l.left}px;top:${a.w.top - a.l.top}px;width:${a.w.width}px;height:${a.w.height}px`;
       Object.assign(w.style, a.look); a.copy.style.cssText = 'margin:0;max-width:none;transition:none;color:inherit;min-height:0';
       w.append(a.copy); line.append(w);
-      leave(w, anim(a.copy, [{ opacity: 1, transform: 'none' }, { opacity: 0, offset: 0.4 }, { opacity: 0, transform: `translateY(${-up}px)` }], { duration: PLACE.ms, fill: 'forwards' }));
+      leave(w, anim(a.copy, away, { fill: 'forwards' }));
     }
-    if (el && el.textContent) {
-      const d = Math.min(PLACE.up, el.offsetHeight);
-      anim(el, [{ opacity: 0, transform: `translateY(${d}px)`, clipPath: `inset(-4px -12px ${d}px)` }, { opacity: 0, offset: 0.12 }, { opacity: 1, transform: 'none', clipPath: 'inset(-4px -12px -4px)' }], { duration: PLACE.ms });
-    }
+    if (el && el.textContent) anim(el, come);
   }
   // (By the clock: off screen no frames are drawn, and an animation wouldn't end.)
   function leave(x, a) { const t = setTimeout(() => x.remove(), a.effect.getTiming().duration + 40); a.onfinish = a.oncancel = () => { clearTimeout(t); x.remove(); }; }

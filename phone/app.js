@@ -16,7 +16,7 @@ const { doWord, cardEnd, didRow, FAM_ICON, attOne, attRow, attFits, msgBox, famM
 const APPS = require('../src/app-icons.js');
 const { safely } = require('../src/typed-secret.js');
 const { runHtml, runMover, runCopied, runPicked } = require('../ui/pages/runcard.js');
-const { spring, beat, less, still, evenPace, cardPart, fadeWords } = require('../ui/pages/words.js');
+const { FADE, takes, nearer, beat, less, still, evenPace, cardPart, fadeWords } = require('../ui/pages/words.js');
 const { noHash } = require('../ui/pages/turns.js');
 const { talker } = require('./voice.js');
 const { writer } = require('./saying.js');
@@ -28,7 +28,7 @@ const KEY = 'pylon', FAR_MS = 9000, MORE = 40, PIECE = 600 * 1024;
 const name = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android phone' : 'Phone';
 const apple = /^iP/.test(name);
 const alone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-const S = { auds: new Map(), tunes: new Map(), dev: null, link: null, up: false, met: false, far: false, gone: false, page: '', home: null, talk: null, open: new Set(), want: MORE, skew: 0, drafts: {}, files: {}, out: [], done: null, held: null, card: null, front: null, decks: new Map(), pics: new Map(), busy: '', running: '' }; // running: the card whose Run is on its way
+const S = { auds: new Map(), tunes: new Map(), dev: null, link: null, up: false, met: false, far: false, gone: false, page: '', home: null, talk: null, open: new Set(), want: MORE, skew: 0, drafts: {}, files: {}, out: [], done: null, went: new Set(), card: null, front: null, decks: new Map(), pics: new Map(), busy: '', running: '' }; // running: the card whose Run is on its way
 
 /* ---------- What's kept ---------- */
 const keep = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* full, or not allowed */ } };
@@ -243,7 +243,7 @@ function go(id) { saveTop(); history.pushState({ talk: id }, '', location.href);
 function moved() {
   if (S.talk && S.page === 'talk' && S.talk.id === at() && app.dataset.id === at()) { closeBig(); closeSheet(); drawSee(); return; } // something in it opened, or closed again
   heard.stop(); writing.stop();
-  S.want = MORE; S.open.clear(); folds.clear(); S.done = S.held = S.card = S.boxQ = null; S.busy = ''; S.talk = null; closeBig(); closeSheet(); closeSee(); draw(); if (inPj() && S.page === 'project') lookPj(); look();
+  S.want = MORE; S.open.clear(); folds.clear(); S.went.clear(); S.done = S.card = S.boxQ = null; S.busy = ''; S.talk = null; closeBig(); closeSheet(); closeSee(); draw(); if (inPj() && S.page === 'project') lookPj(); look();
 }
 // Where the voice takes them: an agent's conversation, or the list ('').
 function visit(id) {
@@ -456,7 +456,7 @@ function drawRuns() {
   runTicks();
 }
 const runTicks = () => { for (const i of app.querySelectorAll('[data-ran]')) i.textContent = lasting(now() - Number(i.dataset.ran)); };
-const runMoves = runMover({ holder: () => $('.cv'), scroller: () => $('.scroll'), key: (x) => x.dataset.rc, still, spring: 'cubic-bezier(0.25, 0.2, 0.15, 0.95)' });
+const runMoves = runMover({ holder: () => $('.cv'), scroller: () => $('.scroll'), key: (x) => x.dataset.rc, still, takes, fade: FADE });
 // Tapped: all of it, and the end of what it printed. The row stays where it is, and what's under it makes way.
 // what: 'at', its folder; else all of it.
 function openRun(key, what) {
@@ -483,9 +483,9 @@ async function runSay(yes) {
   const c = S.card, id = S.talk.id;
   if (!c || S.busy === c.q) return;
   if (!S.up) { drop(`Not connected to ${mac()}. Your answer wasn’t sent.`); return; }
-  S.busy = c.q; drawCard();
-  try { const x = await call('run', { id, does: yes ? 'yes' : 'no', q: c.q }); if (!x.ok) drop('It asks something else by now.'); } catch (e) { drop(S.up ? e.message : 'The connection was lost. Check whether your answer went.'); }
-  if (S.busy === c.q) { S.busy = ''; drawCard(); }
+  went(c.q);
+  try { const x = await call('run', { id, does: yes ? 'yes' : 'no', q: c.q }); if (!x.ok) drop('It asks something else by now.'); } catch (e) { drop(S.up ? e.message : 'The connection was lost. Check whether your answer went.'); back(c.q); return; }
+  setTimeout(() => back(c.q), 1500);
 }
 // All it printed, over the conversation; while it runs, as it goes on.
 function openOut(key) {
@@ -575,7 +575,10 @@ function ownSend(id, q, picked, ask) {
   delete S.files[k]; delete S.drafts[k]; saveDrafts();
   S.out.push(m); db('readwrite', (st) => st.put(m)).then((x) => { m.safe = x === m.mid; });
   const here = S.page === 'talk' && S.talk && S.talk.id === id;
-  if (here && S.card && S.card.q === q) { S.busy = q; took(picked); setTimeout(() => { if (S.busy === q) { S.busy = ''; drawCard(); } }, 1500); } else { NEAR.delete(q); ownDraw(q); }
+  if (here && S.up && S.card && S.card.q === q) {
+    const wait = () => setTimeout(() => { if (S.up && S.out.includes(m) && !m.gone) wait(); else back(q); }, 1500); // (as long as it's on its way)
+    went(q); wait();
+  } else { NEAR.delete(q); ownDraw(q); }
   if (here) { S.end = true; const were = answers(); drawTail(); answersCome(were); } else if (!S.up) drop(`Your answer goes when ${mac()} is back.`);
   pump();
 }
@@ -686,7 +689,7 @@ function buildTalk() {
   for (const e of ENDS) sc.addEventListener(e, lifted, { passive: true });
   sc.addEventListener('wheel', () => { hand = performance.now(); rests(); }, { passive: true });
   S.room = deckScroll(sc, $('#room'), {
-    may: () => !!S.card && !S.held && !S.done && !(document.activeElement && document.activeElement.matches('#card :is(textarea, input)')),
+    may: () => !!S.card && !S.done && !(document.activeElement && document.activeElement.matches('#card :is(textarea, input)')),
     fold: () => { S.end = false; deckDo('fold'); }, end: () => { const y = sc.scrollTop; S.end = true; sc.scrollTop = sc.scrollHeight; writing.glide(sc.scrollTop - y); },
   });
   swipes($('#card')); rowTaps(sc);
@@ -745,13 +748,12 @@ function drawTalk(from, fold) {
   if (runs) runMoves.go(runs, by);
   folds.go(swap); writing.came1();
 }
-// What the user answered, among the last rows: a line that wasn't there rises into the conversation; a message sent comes up with the rest, at its speed.
+// What the user answered, among the last rows: a line that wasn't there fades in, and comes up with the rest, as a message sent does.
 const ROWS = '#items > :nth-last-child(-n+30) :is(.you, .fm-did.said), #tail .you';
 const answers = () => new Set([...app.querySelectorAll(ROWS)].map((x) => x.textContent));
 function answersCome(were) {
   if (document.hidden) return;
-  const lo = less();
-  for (const x of app.querySelectorAll(ROWS)) if (!were.has(x.textContent)) x.animate([{ opacity: 0, transform: lo || x.matches('.you') ? 'none' : 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: lo ? 100 : 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: 'backwards' });
+  for (const x of app.querySelectorAll(ROWS)) if (!were.has(x.textContent)) x.animate([{ opacity: 0 }, { opacity: 1 }], FADE);
 }
 // After the conversation itself: the work going on, what waits to go, how it ended.
 function drawTail() {
@@ -896,7 +898,8 @@ function deckNow() {
     $('#text').value = S.drafts[id]; grow(); drawPics();
   }
   D.were = new Map(l.map((c) => [c.q, { id: c.id, who: c.who }]));
-  return { l, fold: D.fold };
+  for (const q of S.went) if (!there.has(q)) { S.went.delete(q); NEAR.delete(q); }
+  return { l: l.filter((c) => !S.went.has(c.q)), fold: D.fold };
 }
 const asks1 = (c) => esc(c.k === 'question' ? deckSplit(c.title).ask : c.title);
 const whose = (c) => (c.who ? `<span>${esc(c.who)} · </span>` : '');
@@ -904,9 +907,7 @@ const whose = (c) => (c.who ? `<span>${esc(c.who)} · </span>` : '');
 function drawCard(quiet) {
   if (S.page !== 'talk' || !S.talk) return;
   const { l, fold } = deckNow(), box = $('#card');
-  // The one picked keeps its tick until it has gone, or could be answered again.
-  if (S.held && S.heldLong && (S.busy !== S.held.q || !l.some((x) => x.q === S.held.q))) { NEAR.delete(S.held.q); S.held = null; }
-  const stays = S.done ? S.done.card : S.held, c = stays || (fold ? null : l[0] || null), n = stays ? null : l[1];
+  const stays = S.done ? S.done.card : null, c = stays || (fold ? null : l[0] || null), n = stays ? null : l[1];
   S.card = c;
   // The first one, its own question: the box answers it, also while it's folded.
   S.boxQ = !stays && l[0] && l[0].id === S.talk.id && l[0].k === 'question' ? l[0] : null;
@@ -943,7 +944,6 @@ function drawCard(quiet) {
     cutWords(); box.querySelector('.in').scrollTop = y;
     for (const t of box.querySelectorAll('.pown textarea')) ownGrow(t);
     fillPics(); voiceTick();
-    if (S.held) for (const b of box.querySelectorAll('[data-op]')) if (S.held.took.includes(c.options[Number(b.dataset.op)].label)) (b.closest('.fop') || b).classList.add('said');
     if (c.k === 'code' && !S.done) { $('#otp').value = v; otp(); if (here) $('#otp').focus(); }
     stay();
   }
@@ -964,7 +964,7 @@ function moreWords() {
   cards.go(was);
 }
 // How it moves (ui/pages/cardmove.js, as on the Mac).
-const cards = cardMover({ card: () => $('#card'), at: () => $('#dmove'), dock: () => $('.dock'), scroller: () => $('.scroll'), clip: () => $('.cvc'), over: () => [$('#rowat'), ...[$('.mc'), $('#vb:not(.at)')].filter((x) => x && x.offsetHeight)].filter(Boolean), spring, beat, less });
+const cards = cardMover({ card: () => $('#card'), at: () => $('#dmove'), dock: () => $('.dock'), scroller: () => $('.scroll'), clip: () => $('.cvc'), over: () => [$('#rowat'), ...[$('.mc'), $('#vb:not(.at)')].filter((x) => x && x.offsetHeight)].filter(Boolean), beat, takes, nearer, fade: FADE, less });
 // The edge tapped, folded, or opened again: what's read in the conversation stays where it is.
 function deckDo(what) {
   const D = deck(), a = document.activeElement;
@@ -973,13 +973,9 @@ function deckDo(what) {
   if (what === 'open') cardFresh();
   if (what === 'fold' && !S.end) S.room.stay(drawCard); else drawCard();
 }
-// The answer picked says so for a moment, then the next one is there.
-function took(l) {
-  const c = S.card;
-  S.held = Object.assign({}, c, { took: l }); S.heldLong = false;
-  drawCard();
-  setTimeout(() => { if (S.held && S.held.q === c.q) { S.heldLong = true; drawCard(); } }, 160);
-}
+// Answered: it's gone at once, and the next one is there. It comes back when the answer didn't go, or it's still asked (back).
+function went(q) { S.busy = q; S.went.add(q); drawCard(); }
+function back(q) { if (S.busy === q) S.busy = ''; S.went.delete(q); drawCard(); }
 // (An iPhone may never say that a finger went, when something of its own took over: the next touch anywhere tells, or the page put away.)
 let unheld = () => {};
 for (const [x, ev] of [[document, 'touchstart'], [document, 'visibilitychange'], [window, 'pagehide']]) x.addEventListener(ev, (e) => unheld(e), { passive: true, capture: true });
@@ -1018,7 +1014,7 @@ function swipes(box) {
     if (on && mine(e.touches)) return;
     free();
     const s = e.target.closest('.in'), f = e.changedTouches[0];
-    if (!e.target.closest('.stk') || e.target.matches('textarea, input') || (s && s.scrollTop > 0) || S.held || S.done) return;
+    if (!e.target.closest('.stk') || e.target.matches('textarea, input') || (s && s.scrollTop > 0) || S.done) return;
     on = true; el = e.target; id = f.identifier; y0 = f.clientY; x0 = f.clientX; y = v = 0; t = e.timeStamp;
     el.addEventListener('touchmove', move, { passive: true });
     for (const ev of ['touchend', 'touchcancel']) el.addEventListener(ev, up);
@@ -1044,10 +1040,10 @@ async function sendOtp() {
 async function answer(fn, a) {
   const c = S.card;
   if (!S.up) { drop(`Not connected to ${mac()}. Your answer wasn’t sent.`); return; }
-  S.busy = c.q; if (a.picked) took(a.picked); else drawCard();
-  try { await call(fn, Object.assign({ id: c.id, q: c.q }, a)); } catch (e) { drop(S.up ? e.message : 'The connection was lost. Check whether your answer went.'); }
-  // (What it did comes by itself; a card that's still there can be answered again.)
-  setTimeout(() => { if (S.busy === c.q) { S.busy = ''; drawCard(); } }, 1500);
+  went(c.q);
+  try { await call(fn, Object.assign({ id: c.id, q: c.q }, a)); } catch (e) { drop(S.up ? e.message : 'The connection was lost. Check whether your answer went.'); back(c.q); return; }
+  // (What it did comes by itself; one that's still asked can be answered again.)
+  setTimeout(() => back(c.q), 1500);
 }
 
 /* The box to write in */

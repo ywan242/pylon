@@ -9,7 +9,7 @@ const turnGoes = (t) => t.status === 'running' || (t.status === 'needs' && !!(t.
 const lineOfTurn = (k) => document.querySelector(`#convo > [data-turn="${k}"]`);
 const place = placer({
   line: lineOfTurn, words: (k) => document.querySelector(sayOn(k) ? '#convo > [data-saying]' : `#convo > .say[data-i="${k}"]`),
-  clip: () => $('convo').parentElement, again: () => { if (T.task && !T.member && !FLOAT) renderTask(); }, grows: (k) => sayOn(k) && !Say.whole, less, still,
+  clip: () => $('convo').parentElement, again: () => { if (T.task && !T.member && !FLOAT) renderTask(); }, grows: (k) => sayOn(k) && !Say.whole, less, still, takes,
 });
 
 // A line opened near the end: its list comes into view (openview.js).

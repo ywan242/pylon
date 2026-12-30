@@ -486,7 +486,7 @@ function buildTask() {
     fold: () => { T.atEnd = false; deckDo('fold'); }, end: () => { const top = sc.scrollTop; T.atEnd = true; sc.scrollTop = sc.scrollHeight; glide(sc.scrollTop - top); },
   });
   sc.addEventListener('scroll', () => { const was = T.atEnd; T.atEnd = !T.room.on() && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; if (T.atEnd && !was) foldSoon(); if (T.from && sc.scrollTop < 1500) showMore(); });
-  sc.addEventListener('load', (e) => { if (T.atEnd) sc.scrollTop = sc.scrollHeight; if (e.target.matches('.thumb img')) comeIn(e.target, 0, 240); }, true);
+  sc.addEventListener('load', (e) => { if (T.atEnd) sc.scrollTop = sc.scrollHeight; if (e.target.matches('.thumb img')) comeIn(e.target); }, true);
   sc.addEventListener('wheel', (e) => { if (e.deltaY < 0) glideHeld(); }, { passive: true });
   // The row at work isn't in what scrolls: the wheel over it scrolls the conversation all the same.
   $('rowat').addEventListener('wheel', (e) => { if (e.ctrlKey || !e.deltaY) return; sc.dispatchEvent(new WheelEvent('wheel', { deltaY: e.deltaY, deltaMode: e.deltaMode })); sc.scrollTop += e.deltaY; }, { passive: true });
@@ -532,7 +532,7 @@ function sayHtml(text, t, said) {
     return `<div class="runcard" data-look="${look}" data-state="${state}" data-run="${esc(cmd)}" data-said="${said || 0}" data-copy="${esc(shown)}">${html}</div>`;
   });
 }
-const runMoves = runMover({ holder: () => $('convo'), scroller: () => $('scroller'), key: (x) => `${x.dataset.said} ${x.dataset.run}`, still, spring: EASE.spring });
+const runMoves = runMover({ holder: () => $('convo'), scroller: () => $('scroller'), key: (x) => `${x.dataset.said} ${x.dataset.run}`, still, takes, fade: FADE });
 // Opened or closed: it stays where it is on screen, and what's under it makes way.
 function foldRun(b) {
   const at = b.matches('[data-runat]'), c = b.closest('[data-run]'), k = `${at ? 'at' : c.dataset.state ? 'row' : 'card'} ${c.dataset.said} ${c.dataset.run}`, was = runMoves.was(), sc = $('scroller'), y = c.getBoundingClientRect().top, held = document.activeElement === b;
@@ -769,13 +769,14 @@ function drawDeck(t, cur) {
     T.qs.delete(k); T.vals.delete(k); T.sent.delete(k);
   }
   T.cardsWere = new Map(l.map((c) => [deckKey(c), c.name]));
+  l = l.filter((c) => !T.sent.has(deckKey(c))); // (answered: gone at once, whatever the answer still has to do)
   T.boxQ = null;
   if (T.heldCard) return false; // (it says how it was answered, for a moment)
   const c = D.fold ? null : l[0] || null, key = c ? deckKey(c) : '', came = key !== T.cardKey;
   if (came) { box._html = box._was = null; box.replaceChildren(); T.opt = 0; }
   T.card = c; T.cardKey = key; T.q = null; T.opts = null;
   // The first one, its own question: the box answers it, also while it's folded.
-  const c0 = l[0], k0 = c0 && c0.k === 'question' && !T.sent.has(deckKey(c0)) ? asked(c0, deckKey(c0)) : null;
+  const c0 = l[0], k0 = c0 && c0.k === 'question' ? asked(c0, deckKey(c0)) : null;
   if (k0 && c0.task === T.id && t.ask && t.ask.id === c0.q) T.boxQ = k0;
   if (!c) { patch(box, l.length ? foldHtml(l) : ''); return came; }
   T.q = k0;
@@ -1085,9 +1086,9 @@ function renderTask() {
   if (T.cardMoves) cards.go(card); else cards.end();
 }
 // How the card over the box moves (cardmove.js).
-const cards = cardMover({ card: () => $('dcard'), at: () => $('dmove'), dock: () => $('dock'), scroller: () => $('scroller'), clip: () => $('convo') && $('convo').parentElement, over: () => [$('rowdock'), $('plandock')].filter((x) => x && x.firstChild), spring, beat, less });
+const cards = cardMover({ card: () => $('dcard'), at: () => $('dmove'), dock: () => $('dock'), scroller: () => $('scroller'), clip: () => $('convo') && $('convo').parentElement, over: () => [$('rowdock'), $('plandock')].filter((x) => x && x.firstChild), beat, takes, nearer, fade: FADE, less });
 // A turn that folds into its line (foldmove.js).
-const foldMoves = foldMover({ holder: () => $('convo'), clip: () => $('convo').parentElement, view: () => $('scroller'), still });
+const foldMoves = foldMover({ holder: () => $('convo'), clip: () => $('convo').parentElement, view: () => $('scroller'), still, takes, fade: FADE });
 const sentMoves = sentMover({ holder: () => $('convo'), rows: () => [...$('convo').children].slice(-8).filter((x) => x.matches('.you, .queued, .by, [data-mkey^="q"]')), now: glideNow, even: glideEven, pace: evenPace, still });
 // The row at work, over the box (rowmove.js).
 const rowLive = rowMover({ kind: 'mac', at: () => $('rowat'), arrow: iconSvg('chev'), less, still });
@@ -1227,8 +1228,8 @@ function drawTask() {
   $('convo').classList.toggle('mview', !!member);
   if (member || t.status !== 'running') T.liveAt = '';
   // Only what came in moves the rest (moving.js): a picture arriving, or the page drawn again, just stays at the end.
-  // (A step that's done gets its row only then: that's one that came in too.)
-  const said = `${(t.steps || []).length}/${(t.queue || []).length}/${t.status}/${(t.steps || []).filter((x) => x.kind === 'cmd' && x.state === 'run').length}`, grew = said !== T.said;
+  // (A step that's done gets its row only then: that's one that came in too. So are words that had to wait for their place.)
+  const said = `${(t.steps || []).length}/${(t.queue || []).length}/${t.status}/${(t.steps || []).filter((x) => x.kind === 'cmd' && x.state === 'run').length}/${place.k()}`, grew = said !== T.said;
   T.said = said;
   const top = scroller.scrollTop, high = scroller.clientHeight, had = rowsNow(), dcard = () => ($('dcard') ? $('dcard').offsetHeight : 0), cardH = dcard();
   const moves = T.drawnOnce && !T.still && !cut, folds = moves && Fold.now && !member, ran = moves && !folds ? runMoves.was() : null;
@@ -1296,7 +1297,7 @@ function foldStep(b, sel, on, seen) {
   T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; // (what opened may have put the end far below: new steps don't pull you there)
   // (All a turn's line opens stands in the conversation itself.)
   const next = now.nextElementSibling, l = !on ? [] : now.matches('.sum') ? [...$('convo').children].filter((x) => !had.has(x) && x !== now && x.matches('.wlist')) : next ? [next] : [];
-  if (!still()) for (const x of l) if (x.getBoundingClientRect().top < innerHeight) x.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], seen ? { duration: 360, easing: EASE.spring } : { duration: 200, easing: EASE.out });
+  for (const x of l) if (x.getBoundingClientRect().top < innerHeight) comeIn(x);
   if (!on) foldSoon();
 }
 // What the row at work opens is the last thing there, right above it: it shows whole, not behind the message box.
@@ -1305,7 +1306,7 @@ function foldLive(on) {
   if (!on) return;
   const sc = $('scroller'), box = document.querySelector('.sgroup.now > .sbox');
   T.atEnd = true; sc.scrollTop = sc.scrollHeight;
-  if (box && !still()) box.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE.out });
+  comeIn(box);
 }
 const BAR_ICONS = {
   comment: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/></svg>',
@@ -1554,14 +1555,11 @@ async function sendQ(picked, skip, words, files, box) {
   const text = [String(words || '').trim(), own.text.trim()].filter(Boolean).join('\n'), all = (files || []).concat(own.files.map((f) => f.path));
   if (!skip && all.length > 20) { toast('Up to 20 files a message.'); return false; }
   if (!skip && !idx.length && !text && !all.length) { const o = document.querySelector('.qcard[data-qid] .otx') || $('replyText'); if (o) o.focus(); return false; }
-  const bs = document.querySelectorAll('.qcard[data-qid] button, .qcard[data-qid] .otx');
-  for (const b of bs) b.disabled = true;
   T.sent.add(key); own.sent = true;
-  // (The one picked says so, for a moment.)
-  for (const i of skip ? [] : idx) { const b = document.querySelector(`.qcard[data-qid] [data-qi="${i}"]`), k = b && b.querySelector('.k'); if (b) b.classList.add('took'); if (k) k.textContent = '✓'; }
-  holdCard(skip ? 0 : 160);
-  return call('task-answer', skip ? { id, q: q.id, choice: 'skip' } : { id, q: q.id, choice: 'answer', picked: idx.map((i) => q.options[i].label), text, files: all })
-    .then(() => { OWN.delete(key); return true; }, () => { own.sent = false; T.sent.delete(key); for (const b of bs) { b.disabled = false; b.classList.remove('took'); } if (T.task) renderTask(); return false; }); // (it didn't go: all of it is still there)
+  const back = () => { if (T.sent.delete(key) && T.task) renderTask(); }, goes = call('task-answer', skip ? { id, q: q.id, choice: 'skip' } : { id, q: q.id, choice: 'answer', picked: idx.map((i) => q.options[i].label), text, files: all })
+    .then(() => { OWN.delete(key); setTimeout(back, 1500); return true; }, () => { own.sent = false; back(); return false; }); // (it didn't go, or it's still asked: it's there again, with all of it)
+  renderTask();
+  return goes;
 }
 // What's in the box, as the answer to its question, with all that's on the card. → whether it went.
 const boxHas = () => !!$('replyText') && !!($('replyText').value.trim() || T.att.length || T.attWait);
@@ -1813,7 +1811,7 @@ function sendState(r) {
   const empty = !r.value.trim() && !T.att.length;
   const stops = b.dataset.busy && b.nextElementSibling, was = b.classList.contains('hid'); // (empty, it gives its place to Stop, where there's one)
   b.classList.toggle('hid', !!stops && empty); b.classList.toggle('off', !stops && empty);
-  if (was !== b.classList.contains('hid')) comeIn(was ? b : b.nextElementSibling, 0, 160);
+  if (was !== b.classList.contains('hid')) comeIn(was ? b : b.nextElementSibling);
 }
 document.addEventListener('keydown', (e) => {
   // Tab in the empty box: the suggested next task goes in, to send or change.

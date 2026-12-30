@@ -5,7 +5,7 @@ const { foldMover } = require('../ui/pages/foldmove.js');
 const { placer } = require('../ui/pages/place.js');
 const { openView } = require('../ui/pages/openview.js');
 const { isFull } = require('../ui/pages/turns.js');
-const { less, still } = require('../ui/pages/words.js');
+const { less, still, takes, FADE } = require('../ui/pages/words.js');
 const AGAIN = 1000; // an open line gets what's new in it this often at most
 
 // o: { $, S (app.js), glide(px), rise(px), tight() (openview.js), call, lost(e): says it couldn't be got, writing (saying.js), draw(fold): what changed is drawn again }
@@ -14,8 +14,8 @@ function folder({ $, S, glide, rise, tight, call, lost, writing, draw }) {
   // words that show; list: what's drawn (list).
   const F = { got: new Map(), kept: new Set(), busy: new Set(), now: null, list: [], t: 0 };
   const here = () => S.page === 'talk' && !!S.talk, at = (k) => `#items > [data-k="${CSS.escape(k)}"]`;
-  const mover = foldMover({ holder: () => $('.cv'), clip: () => $('.cvc'), view: () => $('.scroll'), still });
-  const place = placer({ line: (k) => $(`#items [data-fold="${CSS.escape(k)}"]`), words: (k) => (writing.W.k === k ? (writing.W.el && writing.W.el.isConnected ? writing.W.el : null) : $(`${at(k)} > .say`)), clip: () => $('.cvc'), again: () => { if (here()) draw(); }, grows: (k) => writing.W.k === k && !writing.W.whole, less, still });
+  const mover = foldMover({ holder: () => $('.cv'), clip: () => $('.cvc'), view: () => $('.scroll'), still, takes, fade: FADE });
+  const place = placer({ line: (k) => $(`#items [data-fold="${CSS.escape(k)}"]`), words: (k) => (writing.W.k === k ? (writing.W.el && writing.W.el.isConnected ? writing.W.el : null) : $(`${at(k)} > .say`)), clip: () => $('.cvc'), again: () => { if (here()) draw(); }, grows: (k) => writing.W.k === k && !writing.W.whole, less, still, takes });
   // A line opened near the end: its list comes into view.
   const view = openView({
     view: () => $('.scroll'), holder: () => $('.cv'), atEnd: () => S.end, glide, rise, tight, line: (k) => $(`#items [data-fold="${CSS.escape(k)}"]`), on: (k) => S.talk.turn === k && !!S.talk.on,
@@ -76,10 +76,11 @@ function folder({ $, S, glide, rise, tight, call, lost, writing, draw }) {
     let now = null, not = null; // the newest words, and the item they stand for
     place.turn(t.turn || null);
     if (t.on) {
-      const x = now = l.find((y) => y.now) || null, says = W.k && W.n > 0 && !l.some((y) => y.k === W.k && y.t === 'say'), g = isOpen(t.turn) && F.got.get(t.turn);
+      const x = now = l.find((y) => y.now) || null, stood = l.some((y) => y !== x && y.t === 'say' && y.k === place.k()), says = W.k && W.n > 0 && !l.some((y) => y.k === W.k && y.t === 'say'), g = isOpen(t.turn) && F.got.get(t.turn);
       // Words that are being written stand there from their first piece on. Too soon after the ones before: those, a moment longer.
       if (says && place.may(W.k)) { place.put(W.k); if (x && !x.keeps && !(g && !x.did)) { not = x; now = null; } }
-      else if (x && !place.may(x.k) && F.now && F.now.k === place.k()) { not = x; now = F.now; } else if (x) place.put(x.k);
+      // (Those that stay, as they say as much as an answer does, are in the list already: not once more.)
+      else if (x && !place.may(x.k) && (stood || (F.now && F.now.k === place.k()))) { not = x; now = stood ? null : F.now; } else if (x) place.put(x.k);
       // Opened, they're a step of the list like the others once something was done after them.
       if (now && now === x && x.did && g && g.items.some((e) => e.x.k === x.k)) { not = x; now = null; }
     } else if (t.turn && (place.k() === null || !l.some((y) => y.k === place.k()))) { // (its answer comes where they were)
@@ -127,7 +128,7 @@ function folder({ $, S, glide, rise, tight, call, lost, writing, draw }) {
       S.end = false; draw();
       sc.scrollTop += line().getBoundingClientRect().top - y;
     } });
-    if (go && !still()) for (const [i, e] of F.list.entries()) if (e.in) for (const c of $('#items').children[i].children) if (!c.getAnimations().length) c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 360, easing: 'cubic-bezier(0.25, 0.2, 0.15, 0.95)' });
+    if (go && !still()) for (const [i, e] of F.list.entries()) if (e.in) for (const c of $('#items').children[i].children) if (!c.getAnimations().length) c.animate([{ opacity: 0 }, { opacity: 1 }], FADE);
     if (!go) shut(); else more(k);
   }
   // A step in a list opened or closed. b: what was tapped; get: the same one once draw drew it.
