@@ -30,6 +30,17 @@ def end(all, a):
     last = all[b - 15 * RATE:b].astype(np.float32).reshape(-1, step)
     return b - 15 * RATE + int(np.argmin((last ** 2).mean(axis=1))) * step + step // 2
 
+# Where a word begins: the model counts the silence before one in with it, by up to half a second, and a cut made there
+# would lose the word. The start moves past what's quiet beside the word itself, and stays a little before the sound.
+def begins(all, a, b):
+    step = RATE // 100
+    n = (b - a) // step
+    if n < 12:
+        return a
+    loud = np.sqrt((all[a:a + n * step].astype(np.float32).reshape(-1, step) ** 2).mean(axis=1))
+    first = int(np.argmax(loud > loud.max() * 0.03))
+    return a + (first - 3) * step if first >= 8 else a
+
 # The Mac's fast cores (the model's own choice is four).
 def cores():
     try:
@@ -58,7 +69,9 @@ while done['at'] < len(all):
         for w in p.words or []:
             t = w.word.strip()
             if t:
-                done['words'].append([round(a / RATE + float(w.start), 2), round(a / RATE + float(max(w.end, w.start + 0.02)), 2), t])
+                to = a / RATE + float(max(w.end, w.start + 0.02))
+                at = begins(all, a + int(w.start * RATE), int(to * RATE)) / RATE
+                done['words'].append([round(at, 2), round(to, 2), t])
         print('at', round(a / RATE + float(p.end), 1), round(len(all) / RATE, 1), flush=True)
     # (A piece where nobody talks says nothing about the language.)
     done['language'] = done['language'] or (info.language if done['words'] else None)

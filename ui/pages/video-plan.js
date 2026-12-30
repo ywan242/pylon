@@ -312,10 +312,12 @@ const VideoPlan = (() => {
     const rank = { chapter: 0, cut: 1, words: 2, said: 3 };
     return rows.map((r, i) => [r, i]).sort(([a, i], [b, j]) => a.at - b.at || rank[a.kind] - rank[b.kind] || i - j).map(([r]) => r);
   }
-  // What's said, as a file of captions (SRT), in the video's time.
+  // What's said, as a file of captions (SRT), in the video's time: as the video shows it, also when its captions were
+  // written by hand (a few words here and there aren't its captions: then what's heard).
   function srt(P, said) {
-    const shown = P.tracks.filter((T) => T.kind === 'words').flatMap((T) => T.clips.filter((k) => k.words));
-    const l = shown.length ? shown : P.tracks.filter((T) => (T.kind === 'sound' && !(T.under < 1)) || T.kind === 'picture').flatMap((T) => captions(heard(T.clips, said, P.fix), [16, 9]));
+    const written = P.tracks.filter((T) => T.kind === 'words').flatMap((T) => T.clips.filter((k) => k.words || k.style === 'caption')), long = (l) => l.reduce((n, k) => n + k.end - k.at, 0);
+    const spoken = P.tracks.filter((T) => (T.kind === 'sound' && !(T.under < 1)) || T.kind === 'picture').flatMap((T) => captions(heard(T.clips, said, P.fix), [16, 9]));
+    const l = written.some((k) => k.words) || long(written) > long(spoken) / 2 ? written : spoken;
     const at = (t) => { const ms = Math.round(t * 1000), p = (n, w) => String(n).padStart(w, '0'); return `${p(Math.floor(ms / 3600000), 2)}:${p(Math.floor(ms / 60000) % 60, 2)}:${p(Math.floor(ms / 1000) % 60, 2)},${p(ms % 1000, 3)}`; };
     return l.slice().sort((a, b) => a.at - b.at).map((k, i) => `${i + 1}\n${at(k.at)} --> ${at(k.end)}\n${k.text}\n`).join('\n');
   }
