@@ -205,8 +205,8 @@ Dark uses the same shapes with `rgba(0,0,0,0.5)` shadows and a `rgba(255,255,255
 | `--ease-in` | `cubic-bezier(0.4, 0, 1, 1)` | things leaving |
 | `--ease-move` | `cubic-bezier(0.4, 0, 0.2, 1)` | things moving from one place to another on screen |
 
-Loops: the agent caret blinks once a second (`steps(1)`); a spinner turns once in 800ms; the live row
-of steps has a light passing over its words and a ring around its dot. Those are the only loops.
+Loops: the agent caret blinks once a second (`steps(1)`); a spinner turns once in 800ms; the row at
+work has a dot that breathes. Those are the only loops.
 
 ### Layers
 
@@ -255,7 +255,16 @@ sidebar's rows, the workspace switcher, a page's ⋯ and right-clicks.
 pickers, a confirm under its button). A confirm says what will happen and has the danger button on
 the right.
 
-**Steps** (`.sgroup`, task page). What the agent did between its words is one 28px row, never a list: the icons of the apps and sites it used (a click shows that page beside the task), then counts by icon ("2 commands", "3 edits") and what failed in `--bad`. While it works, the same row is live: the icon of what's in use with a small agent-colored dot, what it's doing in words (a soft light passes over them), and the time. Only the words and the icon change, so nothing under or above moves; it stays in view above the reply box while you read further up. Opened, the steps are one line each in a box (icon, what it did, what came of it, how long); a step opens what it did part by part, what came back, and the command one click further. The row stays at the top while you're anywhere in the box, so one click closes it, and it stays where it is on screen. It's for what's happening, never for a question: those are action cards.
+**What an agent did** (`fold.js`, `turns.js`; on the phone `phone/fold.js`; drawn in "A conversation, easier to read", A). One left edge, no icons.
+While it works, one line right under each sentence says what it did after it (`.wl`: `--t-sm`, `--text-faint`, 24px high; the phone 28,
+with 44 to tap): "Read 3 files, wrote to Review", what failed in `--bad`. A click shows each step under it, indented 16px, and a step or
+message there opens in place. The newest sentence is in full color, gray (`--text-dim`) once something was done after it. 20px between a
+sentence with its line and the next. What runs right now is only in the row over the box.
+Once the turn is over, all of that is one line over its answer: "Worked 4 minutes, with Design and Screens" (`.wl.sum`), "Stopped after 2
+minutes"; no work, no line. Pointed at, it says when that was and by which agent; on the phone it ends with that once opened ("· 2 h ago").
+Never in it: what the user said, cards, files and pictures for them, words with a command to run, a change to Pylon, a sign-up, and why
+a turn failed. It's never a question: those are action cards.
+(`.sgroup`, `.sbox`: what runs now, opened over the box, and a subagent's steps.)
 
 **A job handed over** (`.fm-row.job`, Assistant's page), a row without a frame. Who has it, its workspace in `--text-faint`, the
 job in a few words, and how it's going at the right: Queued, Working with the time (from a minute on),
@@ -510,6 +519,9 @@ where it ends up; a transform brings it there.
   least, then the newest shows. Its list opens in the conversation, right above it (on the phone, over the page).
 - **Words**: whole ones, each fading in over 240ms, linear, in the colour it ends up in. What waits is out in 0.6s, at 14 to 90 a
   second; once the turn has ended, within 400ms. A table or a code block comes whole.
+- **A turn folds into its line** (`foldmove.js`, the Mac and the phone): 450ms, `cubic-bezier(0.25, 0.2, 0.15, 0.95)`, once its answer is
+  all there. The answer stays put; what's over it comes down as the steps fade and close, then the line fades in. Scrolled up, or with
+  something open or selected in it, it waits until you're back at the end. An old conversation opens folded, with no movement.
 - **Anything else new** (a message, a file): what's there makes way first, 100ms,
   then it fades in rising 4px, 240ms.
 - **A card** over the box, and its row when folded (`cardmove.js`, the Mac and the phone; drawn in "Cards, moving"): one sheet.
