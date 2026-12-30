@@ -3,7 +3,8 @@
 // its own with a view for each of that Pylon's, loading its pages from there and passing on what
 // they ask. Nothing is kept here but the pages' own small settings (what's folded). When the
 // connection drops the last screen stays, faded, with what was typed in it, and goes on when it's back.
-const { app, BaseWindow, WebContentsView, Menu, session, shell, systemPreferences, Notification, nativeTheme } = require('electron');
+const { app, BaseWindow, WebContentsView, Menu, session, shell, systemPreferences, nativeTheme } = require('electron');
+const { notify } = require('./notify');
 const { EventEmitter } = require('events');
 const path = require('path');
 const fs = require('fs');
@@ -418,7 +419,7 @@ class There extends EventEmitter {
     l.handle('box', async (o) => { const r = await real.box.call(dialog, this.win, o); return { response: r.response, checkboxChecked: r.checkboxChecked }; });
     l.handle('paste', () => real.read.call(clipboard));
     l.handle('notify', (o) => new Promise((done) => {
-      const n = new Notification({ title: String(o.title || '').slice(0, 120), body: String(o.body || '').slice(0, 240) });
+      const n = notify({ title: String(o.title || '').slice(0, 120), body: String(o.body || '').slice(0, 240) });
       n.on('click', () => { this.win.show(); this.win.focus(); done(true); });
       n.on('close', () => done(false));
       setTimeout(() => done(false), 10 * 60000);

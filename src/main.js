@@ -188,6 +188,7 @@ process.on('uncaughtExceptionMonitor', (e) => LOG.add('crash', (e && e.stack) ||
 process.on('unhandledRejection', (e) => console.error('Unhandled:', (e && e.stack) || String(e)));
 for (const ev of ['render-process-gone', 'child-process-gone']) app.on(ev, (...a) => { const d = a[a.length - 1] || {}; if (d.reason !== 'clean-exit') trace(ev, { type: d.type || 'page', name: d.name || '', reason: d.reason, code: d.exitCode }); });
 app.on('will-quit', () => trace('quit'));
+require('./notify').logTo(trace);
 function readJson(name, fallback) { return KEEP.readJson(file(name), fallback); }
 function writeJson(name, value) {
   fs.mkdirSync(app.getPath('userData'), { recursive: true });
@@ -738,9 +739,11 @@ function endHold() {
   if (keys && tabs.active === h.t && keysFree()) toKeys(h.t); // clicked in the one before meanwhile
 }
 // A conversation's page has drawn, the first time or what came while it was away: → what was typed for it meanwhile.
+let firstDrawn = false; // since the start
 function taskDrawn(t) {
   const S = SCR.now(), w = S.went, n = ((conns.task(param(t, 'id')) || {}).steps || []).length;
   t.drawn = true;
+  if (!firstDrawn) { firstDrawn = true; trace('perf', `the first conversation ${Date.now() - STARTED} ms after the start · ${n} steps`); SCR.here.tabs.loadLater(); }
   if (S.held && S.held.t === t) endHold();
   if (w && w.t === t) { S.went = null; if (!S.seat) wentIn(Date.now() - w.at, w, n, 'this Mac'); }
   return { typed: typedIn(t) };
@@ -2340,6 +2343,7 @@ function placePane() {
   }
   if (inPane !== p) setImmediate(() => { syncCards(); placeNote(); pushState(); }); // its cards show with it, or wait on it
   inPane = p;
+  if (p && p.wake) p.wake(true);
   if (!p || drawnFar(p)) return;
   setBounds(p.view, paneRect());
   round(p, 0);
@@ -3805,7 +3809,11 @@ async function webTabOf(conn) {
   const shut = (x) => !!EMAIL && EMAIL.shut(conn, x.url || '');
   const home = () => { if (!EMAIL) return conn.home || conn.url; const l = [conn.home || conn.url, conn.url].map((u) => EMAIL.place(conn, u)); return l.find((u) => !EMAIL.shut(conn, u)) || conn.url; };
   let t = tabs.all().find((x) => x.conn === conn.id && x.agentTab && !x.wc.isDestroyed());
-  if (t && !shut(t)) return t;
+  if (t && !shut(t)) {
+    t.asked = true; // (brought back at the start: its sign-in page is wanted now)
+    if (t.wake) await t.waitLoad(20000);
+    return t.wc.isDestroyed() ? webTabOf(conn) : t; // (closed meanwhile: another)
+  }
   // The user has it before them: theirs. Else it goes back to the connection's own page.
   if (t && (t.far || t.mgr.active === t || paneNow() === t)) letGo(t); // (far: on another Mac)
   else if (t) { t.wc.loadURL(home()).catch(() => {}); await sleep(200); await t.waitLoad(20000); return t; }
@@ -3816,6 +3824,9 @@ async function webTabOf(conn) {
     await new Promise((r) => setTimeout(r, 200));
     await t.waitLoad(20000);
   }
+  t.asked = true;
+  if (t.wake) await t.waitLoad(20000);
+  if (t.wc.isDestroyed()) return webTabOf(conn);
   t.conn = conn.id;
   t.agentTab = true;
   t.letGo = false;
@@ -12727,9 +12738,10 @@ function saveSession() {
   if (SCR.now() !== SCR.here) return; // a device's tabs last as long as Pylon runs
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    const list = tabs.all().map((t) => ({ url: linkBare(t.wc.getURL()), conn: t.agentTab ? t.conn || '' : '', src: t.src || '' }))
+    const at = (t) => linkBare(t.wc.getURL() || t.wanted || ''); // (no address of its own until its page answers)
+    const list = tabs.all().map((t) => ({ url: at(t), conn: t.agentTab ? t.conn || '' : '', src: t.src || '' }))
       .filter((x) => x.url && !x.url.startsWith('data:') && x.url !== 'about:blank' && !/^browser:\/\/(task|file|hooks|access|theirs)\//.test(x.url) && !/^browser:\/\/memo\/\?agent=|^browser:\/\/files\/.*[?&]of=/.test(x.url));
-    const active = Math.max(0, list.findIndex((x) => tabs.active && x.url === linkBare(tabs.active.wc.getURL())));
+    const active = Math.max(0, list.findIndex((x) => tabs.active && x.url === at(tabs.active)));
     writeJson('session.json', { v: 2, tabs: list, active });
   }, 500);
 }
@@ -13660,14 +13672,18 @@ async function start() {
     // opening it can send a code nobody asked for (GoDaddy does). Its connection says to sign in.
     // Welcome isn't brought back: it opens again by itself while it's still needed. Nor is Set up, a page Pylon had.
     for (const x of saved.tabs.filter((y) => !/^browser:\/\/(build(er)?\/|task\/(?!\?(.*&)?id=)|settings\/\?welcome=1|home\/(?!\?))/.test(y.url) && !signInUrl(y.url))) {
-      const t = tabs.open(x.url, { activate: false, src: conns.get(x.src) ? x.src : conns.partitionOf(x.conn) ? x.conn : '' });
+      const ready = (t) => {
+        if (!/^https?:/.test(x.url)) return;
+        const off = guardSignIn(t.wc, () => { if (tabs.active === t || t.asked) return false; setImmediate(() => { if (tabs.get(t.id) && tabs.active !== t) tabs.close(t.id); }); return true; });
+        setTimeout(off, 20000);
+        t.wc.once('destroyed', off);
+      };
+      const t = tabs.open(x.url, { later: true, ready, src: conns.get(x.src) ? x.src : conns.partitionOf(x.conn) ? x.conn : '' });
       t.before = true; // (whose workspace it was used in isn't known: goneTo)
       if (x.conn && conns.get(x.conn)) { t.conn = x.conn; t.agentTab = true; }
-      if (!/^https?:/.test(x.url)) continue;
-      const off = guardSignIn(t.wc, () => { if (tabs.active === t) return false; setImmediate(() => { if (tabs.get(t.id) && tabs.active !== t) tabs.close(t.id); }); return true; });
-      setTimeout(off, 20000);
-      t.wc.once('destroyed', off);
     }
+    // Their pages load once the agent's has drawn (taskDrawn), or soon anyway.
+    setTimeout(() => SCR.here.tabs.loadLater(), 3000);
     // The tabs come back behind; Pylon opens to an agent, never to the page last on show (Settings).
     openHome();
   } else {
