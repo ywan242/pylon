@@ -220,7 +220,7 @@ function viewPic(p, thumb, name, full) {
 function closePic() { const v = document.querySelector('.picview'); if (v) { v.remove(); sendPane(); return true; } return false; }
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && closePic()) { e.preventDefault(); e.stopPropagation(); }
-  else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.att.img[data-attview]')) { e.preventDefault(); e.target.click(); }
+  else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.att.img[data-attview], [data-step]')) { e.preventDefault(); e.target.click(); }
 }, true);
 // Pictures come in one by one: the page is drawn again once for those that came together.
 function drawSoon() { clearTimeout(T.drawT); T.drawT = setTimeout(renderTask, 60); }
@@ -566,7 +566,7 @@ function stepHtml(s, i, t, n) {
   if (s.kind === 'you' && s.from) return msgHtml(s, s.from, 'm' + i);
   if (s.kind === 'you') return byHtml(s.who, youFiles(s.files) + (s.text || s.on || s.re ? `<div class="you">${youOn(s.on || s.re)}${esc(s.safe || s.text)}</div>` : ''));
   if (s.kind === 'text' && sayOn(i)) return '<div class="say" data-saying></div>'; // being written: saying.js
-  if (s.kind === 'text') return `<div class="say">${sayHtml(s.text, t, s.at)}</div>${needsUnder((t.needsIn || {})[i])}`;
+  if (s.kind === 'text') return `<div class="say" data-i="${i}">${sayHtml(s.text, t, s.at)}</div>${needsUnder((t.needsIn || {})[i])}`;
   if (s.kind === 'sent') { const j = t.assist && t.assist.jobs[i]; return j ? jobHtml(s, 'm' + i, j) : sentHtml(s, 'm' + i); }
   if (s.kind === 'made') return madeHtml(s, 'm' + i);
   // Under a turn's answer: what the agent showed, or how many files it saved. (Older turns: all it made.)
@@ -1044,7 +1044,7 @@ function stepsHtml(t) {
     while (turns[k + 1] && turns[k + 1].from <= i) { k++; last = null; }
     const x = turns[k];
     // What's in a line that's shut isn't drawn, nor looked at (but for what the user did under its words).
-    if (x.fold.has(i) && isFolded(x) && !Fold.open.has(x.key) && !(t.needsIn || {})[i]) continue;
+    if (x.fold.has(i) && x.line && !Fold.open.has(x.key) && !(t.needsIn || {})[i]) continue;
     if (s.kind === 'made' && !(s.things || []).length) continue; // (its cards moved under the answer)
     if (s.kind === 'cmd' && /^pyl crew\b/.test(s.cmd || '') && s.state !== 'error') continue; // its words show as the crew's
     if (s.kind === 'crew') {
@@ -1065,14 +1065,13 @@ function stepsHtml(t) {
     const it = { cmd: true, s, i, d, n: 1, key };
     items.push(it); last = same ? it : null;
   }
-  if (sayOn(t.steps.length)) items.push({ s: { kind: 'text', text: '', at: Date.now() }, i: t.steps.length });
-  // (What the user said meanwhile is a turn of its own, but all that's going on is one: carry.)
-  const carry = [];
+  if (sayOn(t.steps.length) && (place.k() === t.steps.length || !turnGoes(t))) items.push({ s: { kind: 'text', text: '', at: Date.now() }, i: t.steps.length });
   let html = '', j = 0;
   T.liveAt = '';
   turns.forEach((x, n) => {
-    while (j < items.length && (n === turns.length - 1 || items[j].i < x.to)) carry.push(items[j++]);
-    if (!x.on || !turns[n + 1]) html += turnHtml(t, x, carry.splice(0));
+    const l = [];
+    while (j < items.length && (n === turns.length - 1 || items[j].i < x.to)) l.push(items[j++]);
+    html += turnHtml(t, x, l);
   });
   html += flowHtml(t, items.slice(j));
   return html + cards.map(changeCard).join('');
@@ -1228,11 +1227,11 @@ function drawTask() {
   T.said = said;
   const top = scroller.scrollTop, high = scroller.clientHeight, had = rowsNow();
   const moves = T.drawnOnce && !T.still && !cut, folds = moves && Fold.now && !member, ran = moves && !folds ? runMoves.was() : null;
-  const sheets = folds ? foldMoves.was() : null, sent = moves && !folds && !member && atEnd ? sentMoves.was() : null;
+  const swap = moves && !folds && !member ? place.was() : null, sheets = folds ? foldMoves.was() : null, sent = moves && !folds && !member && atEnd ? sentMoves.was() : null;
   if (folds) { glideEnd(); sentMoves.end(); sentMoves.room(0); }
   patch($('convo'), h);
   heard.paint();
-  foldPast();
+  foldPast(); place.room(swap);
   if (moves && grew && !folds) rowsCome(had);
   tickLive();
   // Pinned over the box while it works: a plan of this turn, or one still open. A finished plan from an
@@ -1255,7 +1254,7 @@ function drawTask() {
   if (sent) sentMoves.keep(sent, goesOn(t));
   if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; if (moves && !folds && (grew || scroller.clientHeight !== high)) { by = scroller.scrollTop - top; glide(by); } T.stick = false; T.atEnd = true; }
   if (sent) sentMoves.go(sent);
-  runMoves.go(ran, by); foldMoves.go(sheets);
+  runMoves.go(ran, by); foldMoves.go(sheets); place.go(swap);
   T.drawnOnce = true;
   T.room.trim();
   if (T.from && !T.moreT && scroller.clientHeight && scroller.scrollHeight - scroller.clientHeight < 1500) T.moreT = setTimeout(() => { T.moreT = null; showMore(); }, 0); // (many steps can be one row)
@@ -1282,7 +1281,7 @@ function foldStep(b, sel, on) {
   sc.scrollTop += now.getBoundingClientRect().top - y;
   T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; // (what opened may have put the end far below: new steps don't pull you there)
   // (All a turn's line opens stands in the conversation itself.)
-  const next = now.nextElementSibling, l = !on ? [] : now.matches('.sum') ? [...$('convo').children].filter((x) => !had.has(x) && x !== now) : next ? [next] : [];
+  const next = now.nextElementSibling, l = !on ? [] : now.matches('.sum') ? [...$('convo').children].filter((x) => !had.has(x) && x !== now && x.matches('.wlist')) : next ? [next] : [];
   if (!still()) for (const x of l) if (x.getBoundingClientRect().top < innerHeight) x.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE.out });
   if (!on) foldSoon();
 }
@@ -1628,13 +1627,14 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-cgrp]'))) { const g = b.dataset.cgrp; if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
   // An app's or site's icon in a row of steps: its page, beside the task.
   if ((b = el('[data-use]'))) { call('task-show', { id: T.id, use: b.dataset.use }).then((r) => { if (r && r.tab) { paneShow(r.tab); reload(); } }).catch((err) => toast(String((err && err.message) || err))); return; }
-  if ((b = el('[data-grp]'))) {
-    const g = Number(b.dataset.grp), on = !T.groups.has(g);
-    if (on) T.groups.add(g); else { T.groups.delete(g); T.expanded.delete(g); }
-    foldStep(b, `[data-grp="${g}"]`, on);
+  if ((b = el('[data-turn]'))) { foldTurn(b); return; }
+  if ((b = el('[data-step]'))) { // (words picked in it stay so)
+    if (!getSelection().isCollapsed || e.target.closest('a')) return;
+    const k = 's' + b.dataset.step, on = !T.groups.has(k);
+    if (on) T.groups.add(k); else T.groups.delete(k);
+    foldStep(b, `[data-step="${b.dataset.step}"]`, on);
     return;
   }
-  if ((b = el('[data-turn]'))) { foldTurn(b); return; }
   if ((b = el('[data-doing]'))) {
     const k = b.dataset.doing, D = T.doing, on = k ? !D.on.has(k) : !D.open;
     if (!k) { D.open = on; const l = runningOf(T.task); if (on && l.length === 1) D.on.add(l[0].key); } else if (on) D.on.add(k); else D.on.delete(k);
@@ -1962,9 +1962,12 @@ async function goPlace(n) {
   }
   T.still = true; renderTask(); T.still = false;
   const x = Fold.turns.find((y) => n >= y.from && n < y.to);
-  if (x && x.fold.has(n) && isFolded(x)) {
+  if (x && x.fold.has(n) && x.line) {
     if (x.key < x.from) { await stepsFrom(x.key); if (T.had <= x.key) T.from = x.key; }
-    Fold.open.add(x.key);
+    Fold.open.add(x.key); Fold.kept.delete(x.key);
+    T.still = true; renderTask(); T.still = false;
+    const l = [...document.querySelectorAll('#convo .wst')].filter((e) => Number(e.dataset.wst) <= n && Number(e.dataset.wst) >= x.from), e = l.pop();
+    if (e) { e.scrollIntoView({ block: 'center' }); T.atEnd = false; return; }
   }
   // Which row it's in: each has its step before it, for this one drawing.
   T.still = true; T.placing = n; renderTask(); delete T.placing;

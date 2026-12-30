@@ -539,17 +539,20 @@ button.nhr:hover { background: var(--hover); } button.nhr:active { background: v
 .rrow .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rrow .when.live { color: var(--agent); }
 
-/* What an agent did, one line under the sentence it said first ("Read 3 files, wrote to Review"); a click shows each step under it.
-   Once the turn is over, all of that is one line of its own: "Worked 4 minutes, with Design" (.sum; fold.js, foldmove.js). */
+/* What an agent did, one line for a turn: "Working, with Design" with its newest words under it, gray, then "Worked 4 minutes, with Design"
+   and its answer (.sum; fold.js, place.js). It opens a list: a step is what the agent said, what it did then is in it (.wlist). */
 .convo > .you:not(:first-child), .convo > .by:not(:first-child) { margin-top: var(--s-5); } .convo > .you + .you { margin-top: calc(-1 * var(--s-2)); }
 .convo > .say { transition: color var(--d-slow) var(--ease-out); } .convo > .say.past { color: var(--text-dim); }
-.wg { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; } .convo > .say + :is(.wg, .wl:not(.sum)) { margin-top: calc(-1 * var(--s-5)); }
+.wlist { display: flex; flex-direction: column; gap: 6px; min-width: 0; } .wst { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.wsay { max-width: 100%; min-width: 0; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-dim); font: var(--t-base)/20px var(--font); text-align: left; overflow-wrap: anywhere; cursor: default; transition: color var(--d-fast) var(--ease-out); }
+.wst > .say.wsay { font-size: var(--t-base); line-height: 20px; } :is(button, [data-step]).wsay:hover { color: var(--text); } .wsay > .mono { font-family: var(--mono); font-size: var(--t-sm); } .wsay > i { margin-left: var(--s-2); font-style: normal; } .wsay > .sbad { color: var(--bad); }
+.wst > .wlin { margin-top: -2px; } .wsay + .wlin { margin-top: 2px; }
 .wl { display: flex; align-items: center; align-self: flex-start; max-width: 100%; min-width: 0; height: 24px; flex: none; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-faint); font: var(--t-sm)/24px var(--font); font-variant-numeric: tabular-nums; text-align: left; white-space: nowrap; transition: color var(--d-fast) var(--ease-out); }
 .wl:hover { color: var(--text); } .wl.up, .wl.sum[aria-expanded="true"] { color: var(--text-dim); }
 .wl > span, .wl > i { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .wl > .mono { font-family: var(--mono); font-size: var(--t-xs); } .wl > b { flex: none; max-width: 60%; margin-right: var(--s-2); overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--text-dim); }
 .wl > i { flex: 0 4 auto; margin-left: var(--s-2); font-style: normal; } .wl > .sbad { color: var(--bad); }
 .wl .schev { margin-left: var(--s-1); color: inherit; } .wl[aria-expanded="true"] > .schev { transform: rotate(90deg); }
-.wl.sum { margin-bottom: -12px; } .wl.sum[aria-expanded="true"] { margin-bottom: calc(-1 * var(--s-2)); } .convo > .fm-atts + .say { margin-top: calc(-1 * var(--s-1)); }
+.wl.sum { position: relative; margin-bottom: -12px; } .wl.sum:has(+ :is(.rowroom, .queued, .you, .by, .cline)) { margin-bottom: 0; } .convo > .fm-atts + .say { margin-top: calc(-1 * var(--s-1)); }
 .wlin { align-self: stretch; min-width: 0; padding-left: var(--s-4); display: flex; flex-direction: column; } .wlin > .sdet { padding: 6px 0 10px; } .wuse { display: flex; margin-bottom: var(--s-2); }
 .foldgone > .say { transition: none; }
 /* What runs now, opened over the box (doingRow), and a subagent's steps: rows with a line around them. */
