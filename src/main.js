@@ -1577,6 +1577,7 @@ const bothEnds = (s) => { s = s.trim(); if (s.length <= 1700) return s; const mi
 // A step that changes is a new object, never the old one altered.
 const PART = 150; // the page draws as many (task.js)
 const { startAt } = require('../ui/pages/steps.js');
+const { aheadOf } = require('../ui/pages/turns.js');
 const stepsGiven = new Map(); // number → the list as it was
 let stepsNo = 0;
 function stepsSince(steps, a) {
@@ -1591,7 +1592,7 @@ function stepsSince(steps, a) {
   const no = was && was === steps ? a.have : ++stepsNo;
   stepsGiven.delete(a.have); stepsGiven.set(no, steps);
   if (stepsGiven.size > 40) stepsGiven.delete(stepsGiven.keys().next().value); // (a page whose list went gets what it has again)
-  return { from, before, keep, steps: steps.slice(keep), old: oldSteps(steps, from), have: no };
+  return { from, before, keep, steps: steps.slice(keep), old: oldSteps(steps, from), have: no, ahead: aheadOf(steps, from) };
 }
 // Before the part a page has: what still runs (a helper with its last command), and the last plan and words, which its rows and its plan go by.
 function oldSteps(steps, from) {
@@ -6944,7 +6945,7 @@ function inboxRead(id) {
   for (const m of q.slice()) { const h = has[m.id]; if (h.to < queuedText(m).length) { Object.assign(h, { from: h.to, at: 0, got: false }); q.splice(q.indexOf(m), 1); } }
   if (!q.length) return;
   for (const m of q) delete has[m.id];
-  conns.updateTask(id, { queue: t.queue.filter((m) => !q.includes(m)), steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now() }, m.re ? { re: m.re } : {}, m.files && m.files.length ? { files: m.files } : {}, m.things ? { things: m.things } : {}, m.comments ? { comments: m.comments } : {}, m.from ? { from: m.from } : {}, m.from && m.forWho ? { whose: m.forWho.id } : {}, m.over ? { over: true } : {}, m.ans === undefined ? {} : { ans: m.ans }, m.by ? { by: m.by } : {}, m.wait ? { wait: m.wait } : {}, m.who ? { who: m.who } : {}))) });
+  conns.updateTask(id, { queue: t.queue.filter((m) => !q.includes(m)), steps: t.steps.concat(q.map((m) => Object.assign({ kind: 'you', text: m.text, at: Date.now(), in: true }, m.re ? { re: m.re } : {}, m.files && m.files.length ? { files: m.files } : {}, m.things ? { things: m.things } : {}, m.comments ? { comments: m.comments } : {}, m.from ? { from: m.from } : {}, m.from && m.forWho ? { whose: m.forWho.id } : {}, m.over ? { over: true } : {}, m.ans === undefined ? {} : { ans: m.ans }, m.by ? { by: m.by } : {}, m.wait ? { wait: m.wait } : {}, m.who ? { who: m.who } : {}))) });
   trace('inbox read ' + id, { messages: q.length });
 }
 // What waits that may go into the turn that's on. (An agent's message is of the one it works for.)

@@ -4,7 +4,7 @@
 // conversation, as in Claude Code, with an approval above the reply box when it asks, and
 // the page it works in beside it.
 const T = {
-  had: 0, want: null, wants: [], old: '', older: false, // the steps it has: from this one on; from where they're asked for, and who waits (stepsFrom)
+  had: 0, ahead: null, want: null, wants: [], old: '', older: false, // the steps it has: from this one on; from where they're asked for, and who waits (stepsFrom)
   runOpen: new Set(), // the suggested commands opened (sayHtml)
   from: null, // the step its page begins with (stepsHtml); null: to be chosen
   member: null, // the crew member whose view is open (its name), or null for the task
@@ -352,6 +352,7 @@ function foldMsg(key) {
   T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
   const b = now.matches('[data-msg]') ? now : now.querySelector('button[data-msg]');
   if (b) b.focus({ preventScroll: true });
+  if (!T.msgs.has(key)) foldSoon();
 }
 // A card clicked: the real thing beside the conversation. An archived one is brought back first.
 async function openThing(b) {
@@ -481,7 +482,7 @@ function buildTask() {
     may: () => !!T.card && !T.heldCard && !(document.activeElement && document.activeElement.matches('#dcard :is(textarea, input, select)')),
     fold: () => { T.atEnd = false; deckDo('fold'); }, end: () => { const top = sc.scrollTop; T.atEnd = true; sc.scrollTop = sc.scrollHeight; glide(sc.scrollTop - top); },
   });
-  sc.addEventListener('scroll', () => { if (!T.jump) T.atEnd = !T.room.on() && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; if (T.from && sc.scrollTop < 1500) showMore(); });
+  sc.addEventListener('scroll', () => { if (!T.jump) { const was = T.atEnd; T.atEnd = !T.room.on() && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; if (T.atEnd && !was) foldSoon(); } if (T.from && sc.scrollTop < 1500) showMore(); });
   sc.addEventListener('load', (e) => { if (T.atEnd) sc.scrollTop = sc.scrollHeight; if (e.target.matches('.thumb img')) comeIn(e.target, 0, 240); }, true);
   sc.addEventListener('wheel', glideHeld, { passive: true });
   // The row at work isn't in what scrolls: the wheel over it scrolls the conversation all the same.
@@ -557,7 +558,7 @@ function changedHtml(s, t) {
 }
 // What the user's words are on: the question they answer, or the thing.
 const youOn = (on) => (on ? `<span class="youon" title="${esc(on)}">${esc(on)}</span>` : '');
-function stepHtml(s, i, t, n, one, inws) {
+function stepHtml(s, i, t, n) {
   if (s.kind === 'you' && s.comments) return byHtml(s.who, partsHtml(s.comments));
   if (s.kind === 'changed') return changedHtml(s, t);
   if (s.kind === 'signup') return didRow({ sign: 'ok', html: `<span>Signed up to ${esc(s.name)}${s.as ? ` as ${esc(s.as)}` : ''}</span>` });
@@ -576,27 +577,21 @@ function stepHtml(s, i, t, n, one, inws) {
   if (read && (s.image || IS_SHOT.test(read[1]))) return '';
   const d = describe(s.cmd, s.out, s.desc);
   const open = T.expanded.has(i);
-  const err = s.state === 'error';
-  // Why it failed: the first line that says something ("Exit code 64" doesn't).
-  const errLine = err ? short(String(s.out || '').split('\n').map((l) => l.trim()).find((l) => l && !/^(exit code \d+|error:?)$/i.test(l)) || 'Failed', 110) : '';
+  const err = failedOf(s);
   if (err && d.icon === 'add') d.text = d.text.replace(/^Added /, 'Couldn’t add ');
-  const shot = /^pyl web (\S+) screenshot/.test(s.cmd) && String(s.out || '').match(SHOT);
-  let extra = '';
-  if (shot) {
-    const conn = s.cmd.split(' ')[2];
-    const pg = (t.pages || []).find((p) => p.conn === conn || p.name.toLowerCase() === conn.toLowerCase());
-    const src = T.shots[shot[1]];
-    if (src === undefined) { T.shots[shot[1]] = ''; call('shot', shot[1]).then((x) => { T.shots[shot[1]] = x || null; drawSoon(); }).catch(() => { T.shots[shot[1]] = null; }); }
-    if (src !== null) extra = `<button class="thumb" ${pg ? `data-ptab="${esc(pg.tab)}" title="Show the page"` : 'title="Screenshot"'}>${src ? `<img src="${esc(src)}" alt="Screenshot">` : '<span class="ph"></span>'}</button>`;
-  }
-  const gist = err ? errLine : s.state === 'run' ? '' : gistOf(s, d);
+  const gist = err || (s.state === 'run' ? '' : gistOf(s, d));
   const time = s.state === 'run' ? '<span class="ui-spinner sm"></span>' : s.ms >= 1000 ? `<span class="atm">${mins(s.ms)}</span>` : '';
-  const tip = `data-exp="${i}" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} details"`;
-  const name = `<span class="sic">${iconSvg(d.icon)}</span><span class="stx${d.mono ? ' mono' : ''}">${esc(d.text)}</span>${n > 1 ? `<span class="atm">×${n}</span>` : ''}`;
-  if (one) {
-    return `<div class="sgroup${open ? ' gopen' : ''}"><div class="ahd"><button class="act" ${tip}>${useChips(t, [i])}${name}${err ? `<span class="sbad">${esc(errLine)}</span>` : ''}${inws || ''}${CHEV}</button></div>${open ? `<div class="sbox">${detHtml(s, i, '')}</div>` : ''}${extra}</div>`;
-  }
-  return `<div class="srow${open ? ' open' : ''}"><button class="srb" ${tip}>${name}<span class="sgist${err ? ' sbad' : ''}">${esc(gist)}</span>${time}${CHEV}</button>${open ? detHtml(s, i, extra) : ''}</div>`;
+  return `<div class="srow${open ? ' open' : ''}"><button class="srb" data-exp="${i}" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} details"><span class="sic">${iconSvg(d.icon)}</span><span class="stx${d.mono ? ' mono' : ''}">${esc(d.text)}</span>${n > 1 ? `<span class="atm">×${n}</span>` : ''}<span class="sgist${err ? ' sbad' : ''}">${esc(gist)}</span>${time}${CHEV}</button>${open ? detHtml(s, i, shotHtml(t, s)) : ''}</div>`;
+}
+// Why a step failed: the first line that says something ("Exit code 64" doesn't).
+const failedOf = (s) => (s.state !== 'error' ? '' : short(String(s.out || '').split('\n').map((l) => l.trim()).find((l) => l && !/^(exit code \d+|error:?)$/i.test(l)) || 'Failed', 110));
+// The picture a step took of a page.
+function shotHtml(t, s) {
+  const shot = /^pyl web (\S+) screenshot/.test(s.cmd) && String(s.out || '').match(SHOT);
+  if (!shot) return '';
+  const conn = s.cmd.split(' ')[2], pg = (t.pages || []).find((p) => p.conn === conn || p.name.toLowerCase() === conn.toLowerCase()), src = T.shots[shot[1]];
+  if (src === undefined) { T.shots[shot[1]] = ''; call('shot', shot[1]).then((x) => { T.shots[shot[1]] = x || null; drawSoon(); }).catch(() => { T.shots[shot[1]] = null; }); }
+  return src === null ? '' : `<button class="thumb" ${pg ? `data-ptab="${esc(pg.tab)}" title="Show the page"` : 'title="Screenshot"'}>${src ? `<img src="${esc(src)}" alt="Screenshot">` : '<span class="ph"></span>'}</button>`;
 }
 // What came of a step, in one line: the last thing it printed that says something. What only reads
 // (a file, a page) says how much there was: its last line means nothing by itself.
@@ -626,14 +621,6 @@ function detHtml(s, i, extra) {
 function useChips(t, at) {
   const ids = [...new Set(at.flatMap((i) => (t.stepUses || {})[i] || []))].filter((id) => (t.used || {})[id]);
   return ids.slice(0, 4).map((id) => `<span class="ause" data-use="${esc(id)}" title="Show ${esc(t.used[id].name)}">${chipOf(small(t.used[id]), 18)}</span>`).join('');
-}
-// The same for the row of steps in the conversation: each kind by its icon, "16 commands", "2 files".
-const NOUN = { click: ['click', 'clicks'], type: ['text typed', 'texts typed'], find: ['search', 'searches'], memo: ['memo', 'memo'], read: ['page read', 'pages read'], open: ['page opened', 'pages opened'], edit: ['edit', 'edits'] };
-function sumParts(items) {
-  const n = {}, order = [];
-  items.forEach((it) => { const k = KIND[it.d.icon] ? it.d.icon : 'run'; if (!(k in n)) { n[k] = 0; order.push(k); } n[k] += it.n; });
-  const top = order.length > 4 ? order.slice(0, 3) : order, more = order.slice(top.length).reduce((a, k) => a + n[k], 0);
-  return top.map((k) => { const [one, many] = NOUN[k] || KIND[k].slice(1); return `<span class="akind">${iconSvg(k)}${k === 'memo' ? '' : `<b>${n[k]}</b> `}<span>${n[k] === 1 ? one : many}</span></span>`; }).join('') + (more ? `<span class="akind">+${more} more</span>` : '');
 }
 const CHEV = `<span class="schev">${iconSvg('chev')}</span>`;
 // What the row at work opens (rowmove.js; the row itself is tickLive's), while something runs: each of those, what it printed so far, and its command
@@ -1042,76 +1029,51 @@ function oneAhead() {
   if (T.from && T.had && T.had > T.from - PART) T.aheadT = setTimeout(() => { if (T.from && !document.hidden) stepsFrom(T.from - 2 * PART); }, 400);
 }
 function stepsHtml(t) {
-  // The changes go in where they were asked, between the steps.
-  const cards = (t.changes || []).slice();
-  const until = (at) => { let h = ''; while (cards.length && at && cards[0].at <= at) h += changeCard(cards.shift()); return h; };
-  const items = [];
-  let last = null, where = '';
-  // The connection a step was on, only when it changes.
-  const show = (d) => { const w = d.where || ''; const sw = !!w && w !== where; if (w) where = w; return sw; };
-  t.steps.forEach((s, i) => {
-    if (s.sub) return; // a subagent's step: drawn inside its card
-    if (s.kind === 'cmd' && /^pyl crew\b/.test(s.cmd || '') && s.state !== 'error') return; // its words show as the crew's
-    if (s.kind === 'crew') {
-      last = null;
-      const g = items[items.length - 1];
-      if (g && g.crew) g.steps.push({ s, i }); else items.push({ cmd: false, crew: true, s, i, steps: [{ s, i }] });
-      return;
-    }
-    if (sentHere(t, s, i)) return;
-    if (s.kind === 'plan') { last = null; items.push({ cmd: false, s, i }); return; }
-    if (s.kind !== 'cmd') { last = null; items.push({ cmd: false, s, i }); return; }
-    if (t.waitsFor && s.state === 'run' && /^pyl ask\b/.test(s.cmd)) return; // (“Waiting for Ben” says it)
-    const read = s.cmd.match(/^read (\S+)$/);
-    if (read && (s.image || IS_SHOT.test(read[1]))) return;
-    const d = describe(s.cmd, s.out, s.desc);
-    const same = s.state !== 'error' && s.state !== 'run' && !/screenshot/.test(s.cmd) && !T.expanded.has(i);
-    const key = d.icon + '|' + d.text;
-    if (same && last && last.key === key) { last.n++; return; }
-    const it = { cmd: true, s, i, d, n: 1, sw: show(d), key };
-    items.push(it); last = same ? it : null;
-  });
-  if (sayOn(t.steps.length)) items.push({ cmd: false, s: { kind: 'text', text: '', at: Date.now() }, i: t.steps.length });
   // Only its last part, and more as the user scrolls up (T.from: the step it begins with, showMore): a long
   // conversation's page would take longer at every step otherwise.
   if (T.from === null || T.from > t.steps.length) T.from = Math.max(T.had, startAt(t.steps, t.steps.length - PART));
-  const k0 = items.findIndex((x) => x.i >= T.from), a0 = T.from ? (k0 < 0 ? items.length : k0) : 0;
-  if (T.from && items[a0]) until(items[a0].s.at);
-  let html = '';
-  T.liveAt = '';
-  // Assistant works in several workspaces: which these steps were in.
-  const inWs = (run) => {
-    if (!t.assist) return '';
-    const l = [...new Set(run.flatMap((it) => it.s.places || []))];
-    return l.length ? `<span class="inws">${l.length > 1 ? `${l.length} workspaces` : esc(t.assist.places[l[0]] || '')}</span>` : '';
-  };
-  for (let j = a0; j < items.length;) {
-    html += until(items[j].s.at);
-    if (!items[j].cmd) {
-      const s = items[j].s;
-      const from = (x) => x && !x.cmd && x.s.kind === 'you' && x.s.from;
-      if (from(items[j]) && from(items[j + 1])) {
-        for (; from(items[j]); j++) html += msgHtml(items[j].s, items[j].s.from, 'm' + items[j].i, { near: true });
-        continue;
-      }
-      html += items[j].crew ? crewHtml(items[j], t) : s.kind === 'agent' ? agentHtml(s, items[j].i, t) : s.kind === 'plan' ? (planPinned(t) ? '' : planHtml(t, false)) : stepHtml(s, items[j].i, t, 1);
-      j++; continue;
+  const turns = foldTurns(t);
+  // The changes go in where they were asked, between the steps.
+  const cards = (t.changes || []).slice(), items = [];
+  const until = (at, i) => { while (cards.length && at && cards[0].at <= at) items.push({ i, card: changeCard(cards.shift()) }); };
+  let last = null, k = 0;
+  for (let i = T.from; i < t.steps.length; i++) {
+    const s = t.steps[i];
+    if (s.sub) continue; // a subagent's step: drawn inside its card
+    if (i === T.from && i) { while (cards.length && s.at && cards[0].at <= s.at) cards.shift(); } // (those before are further up)
+    while (turns[k + 1] && turns[k + 1].from <= i) { k++; last = null; }
+    const x = turns[k];
+    // What's in a line that's shut isn't drawn, nor looked at (but for what the user did under its words).
+    if (x.fold.has(i) && isFolded(x) && !Fold.open.has(x.key) && !(t.needsIn || {})[i]) continue;
+    if (s.kind === 'cmd' && /^pyl crew\b/.test(s.cmd || '') && s.state !== 'error') continue; // its words show as the crew's
+    if (s.kind === 'crew') {
+      last = null;
+      const g = items[items.length - 1];
+      if (g && g.crew) g.steps.push({ s, i }); else { until(s.at, i); items.push({ crew: true, s, i, steps: [{ s, i }] }); }
+      continue;
     }
-    const run = [];
-    while (j < items.length && items[j].cmd) run.push(items[j++]);
-    const gid = run[0].i;
-    const open = T.groups.has(gid);
-    // The last steps of a task at work are the row over the box: it says what's going on (also between
-    // steps). Once words follow, they are a row here of what they came to.
-    const live = t.status === 'running' && !t.waitsFor && j >= items.length;
-    if (live) T.liveAt = String(gid);
-    const box = () => (open ? `<div class="sbox">${run.map((it) => stepHtml(it.s, it.i, t, it.n)).join('')}</div>` : '');
-    if (live) html += open ? `<div class="sgroup now gopen">${box()}</div>` : ''; // (its row is over the box: tickLive)
-    else if (run.length > 1) {
-      const n = run.filter((it) => it.s.state === 'error').length;
-      html += `<div class="sgroup${open ? ' gopen' : ''}"><div class="ahd"><button class="act" data-grp="${gid}" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} steps" aria-label="${esc(sumText(run))}" data-kinds="${new Set(run.map((it) => it.d.icon)).size}">${useChips(t, run.map((it) => it.i))}${sumParts(run)}${n ? `<span class="sbad">${n} failed</span>` : ''}${inWs(run)}${CHEV}</button></div>${box()}</div>`;
-    } else html += stepHtml(run[0].s, run[0].i, t, run[0].n, true, inWs(run));
+    if (sentHere(t, s, i)) continue;
+    if (s.kind !== 'cmd') { last = null; until(s.at, i); items.push({ s, i }); continue; }
+    if (t.status === 'running' && s.state === 'run') continue; // what runs is the row over the box (tickLive)
+    const read = s.cmd.match(/^read (\S+)$/);
+    if (read && (s.image || IS_SHOT.test(read[1]))) continue;
+    const d = describe(s.cmd, s.out, s.desc), key = d.icon + '|' + d.text;
+    const same = s.state !== 'error' && s.state !== 'run' && !/screenshot/.test(s.cmd) && !T.expanded.has(i);
+    if (same && last && last.key === key) { last.n++; continue; }
+    until(s.at, i);
+    const it = { cmd: true, s, i, d, n: 1, key };
+    items.push(it); last = same ? it : null;
   }
+  if (sayOn(t.steps.length)) items.push({ s: { kind: 'text', text: '', at: Date.now() }, i: t.steps.length });
+  // (What the user said meanwhile is a turn of its own, but all that's going on is one: carry.)
+  const carry = [];
+  let html = '', j = 0;
+  T.liveAt = '';
+  turns.forEach((x, n) => {
+    while (j < items.length && (n === turns.length - 1 || items[j].i < x.to)) carry.push(items[j++]);
+    if (!x.on || !turns[n + 1]) html += turnHtml(t, x, carry.splice(0));
+  });
+  html += flowHtml(t, items.slice(j));
   return html + cards.map(changeCard).join('');
 }
 // (What's being written on a card stays, and the keyboard with it: needs.js.)
@@ -1123,6 +1085,8 @@ function renderTask() {
 }
 // How the card over the box moves (cardmove.js).
 const cards = cardMover({ card: () => $('dcard'), at: () => $('dmove'), dock: () => $('dock'), scroller: () => $('scroller'), clip: () => $('convo') && $('convo').parentElement, over: () => [$('rowdock'), $('plandock')].filter((x) => x && x.firstChild), spring, beat, less });
+// A turn that folds into its line (foldmove.js).
+const foldMoves = foldMover({ holder: () => $('convo'), clip: () => $('convo').parentElement, view: () => $('scroller'), still });
 // The row at work, over the box (rowmove.js).
 const rowLive = rowMover({ kind: 'mac', at: () => $('rowat'), arrow: iconSvg('chev'), less, still });
 function drawTask() {
@@ -1225,6 +1189,7 @@ function drawTask() {
     : byHtml(t.there ? { id: 'o', name: t.there.from, n: 0 } : null, youFiles(t.attached) + `<div class="you">${esc(t.prompt)}</div>`);
   h += steps;
   // (Its sign-in's card may stay while it's at rest: a watch's.)
+  const ended = Fold.turns.length && isFolded(Fold.turns[Fold.turns.length - 1]) ? Fold.turns[Fold.turns.length - 1] : null;
   const w = (t.status === 'needs' ? t.waiting === 'sign-in' : t.signin) ? t.waitingOn : null;
   if (t.status === 'needs' && t.waiting === 'sign-in') {
     // The sign-in itself is the card in the dock; here, only while there's no card.
@@ -1242,15 +1207,12 @@ function drawTask() {
   if (t.files && t.files.length && !working && !t.turnAt && t.kind !== 'agent') h += outFiles(t.files, kbOf);
   // Cut off by a restart of Pylon: one click carries on where it was.
   if (t.status === 'stopped' && t.interrupted) h += '<div class="cline">Stopped when Pylon restarted.<button class="fm-word" data-act="resume">Continue</button></div>';
-  else if (t.status === 'stopped') h += '<div class="cline">Stopped.</div>';
-  // Under the last message: how long ago it was sent (kept fresh by tickAgo).
+  else if (t.status === 'stopped' && !(ended && ended.stopped)) h += '<div class="cline">Stopped.</div>';
+  // Under the last message: how long ago it was sent (kept fresh by tickAgo). A turn that has its line says it there, when pointed at.
   const lastAt = (t.steps || []).reduce((m, x) => (!x.sub && (x.kind === 'text' || x.kind === 'you') && x.at > m ? x.at : m), 0);
   const agoHtml = lastAt ? `<span class="ago" data-ago="${lastAt}" title="${esc(new Date(lastAt).toLocaleString())}">${esc(ago(lastAt))}</span>` : '';
-  if ((t.status === 'done' || t.status === 'failed') && !fresh && !(t.queue || []).some((m) => m.out)) {
-    const bits = [t.status === 'done' ? 'Done' : 'Failed', t.ms ? took(t.ms) : '', t.agentName].filter(Boolean);
-    h += `<div class="cline meta"><span>${esc(bits.join(' · '))}${agoHtml && !(t.queue || []).length ? ' · ' + agoHtml : ''}</span></div>`; // one span: the line's gap isn't between its words
-  } else if (agoHtml && !working && t.status !== 'running' && !(t.queue || []).length) {
-    // Its own line (stopped, waiting): on the right when the last message is the user's own.
+  if (agoHtml && !working && !(t.queue || []).length && !ended) {
+    // On the right when the last message is the user's own.
     const lastStep = (t.steps || []).filter((x) => !x.sub && (x.kind === 'text' || x.kind === 'you')).pop();
     h += `<div class="cline meta${lastStep && lastStep.kind === 'you' && !lastStep.from && !lastStep.who ? ' mine' : ''}">${agoHtml}</div>`;
   }
@@ -1261,11 +1223,13 @@ function drawTask() {
   // Only what came in glides (moving.js): a picture arriving, or the page drawn again, just stays at the end.
   const said = `${(t.steps || []).length}/${(t.queue || []).length}/${t.status}`, grew = said !== T.said;
   T.said = said;
-  const top = scroller.scrollTop, high = scroller.clientHeight, was = T.liveWas, had = rowsNow();
-  const moves = T.drawnOnce && !T.still && !cut, ran = moves ? runMoves.was() : null;
+  const top = scroller.scrollTop, high = scroller.clientHeight, had = rowsNow();
+  const moves = T.drawnOnce && !T.still && !cut, folds = moves && Fold.now && !member, ran = moves && !folds ? runMoves.was() : null;
+  const sheets = folds ? (glideEnd(), foldMoves.was()) : null;
   patch($('convo'), h);
   heard.paint();
-  if (moves) { rowsMove(was); if (grew) rowsCome(had); } else T.liveWas = T.liveAt;
+  foldPast();
+  if (moves && grew && !folds) rowsCome(had);
   tickLive();
   // Pinned over the box while it works: a plan of this turn, or one still open. A finished plan from an
   // earlier message stays where it was in the conversation.
@@ -1284,8 +1248,8 @@ function drawTask() {
   T.cur = cur;
   let by = 0;
   if (T.stick || (atEnd && !T.still)) T.room.none();
-  if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; if (moves && (grew || scroller.clientHeight !== high)) { by = scroller.scrollTop - top; glide(by); } T.stick = false; T.atEnd = true; }
-  runMoves.go(ran, by);
+  if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; if (moves && !folds && (grew || scroller.clientHeight !== high)) { by = scroller.scrollTop - top; glide(by); } T.stick = false; T.atEnd = true; }
+  runMoves.go(ran, by); foldMoves.go(sheets);
   T.drawnOnce = true;
   T.room.trim();
   if (T.from && !T.moreT && scroller.clientHeight && scroller.scrollHeight - scroller.clientHeight < 1500) T.moreT = setTimeout(() => { T.moreT = null; showMore(); }, 0); // (many steps can be one row)
@@ -1302,25 +1266,19 @@ function topRow() {
   const at = row.getBoundingClientRect().top;
   return () => { sc.scrollTop += row.getBoundingClientRect().top - at; };
 }
-// The row that was going on settles into what it came to.
-function rowsMove(was) {
-  const now = T.liveAt;
-  T.liveWas = now;
-  if (was === undefined || was === now) return;
-  const old = was && was !== 'end' && document.querySelector(`.act[data-grp="${was}"]:not(.live), .act[data-exp="${was}"]`);
-  if (old) comeIn(old, 0, 160);
-}
 // Steps opened or closed under a row: the row stays where it is on screen, also when it was held at
 // the top far down a long list; what opens comes in under it.
 function foldStep(b, sel, on) {
-  const sc = $('scroller'), y = b.getBoundingClientRect().top;
+  const sc = $('scroller'), y = b.getBoundingClientRect().top, had = new Set($('convo').children);
   T.still = true; renderTask(); T.still = false;
   const now = document.querySelector(sel);
   if (!now) return;
   sc.scrollTop += now.getBoundingClientRect().top - y;
   T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; // (what opened may have put the end far below: new steps don't pull you there)
-  const box = on && (now.closest('.srow') ? now.nextElementSibling : now.closest('.sgroup').querySelector('.sbox'));
-  if (box && !still()) box.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+  // (All a turn's line opens stands in the conversation itself.)
+  const next = now.nextElementSibling, l = !on ? [] : now.matches('.sum') ? [...$('convo').children].filter((x) => !had.has(x) && x !== now) : next ? [next] : [];
+  if (!still()) for (const x of l) if (x.getBoundingClientRect().top < innerHeight) x.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE.out });
+  if (!on) foldSoon();
 }
 // What the row at work opens is the last thing there, right above it: it shows whole, not behind the message box.
 function foldLive(on) {
@@ -1498,7 +1456,7 @@ async function loadTask(told) {
         for (const [i, s] of p.old) l[i] = s;
         r.steps = l.concat(p.before, was.slice(p.from + p.before.length, p.keep), p.steps);
       } else r.steps = was;
-      T.have = p.have; T.had = p.from; T.old = old;
+      T.have = p.have; T.had = p.from; T.old = old; T.ahead = p.ahead || null;
       delete r.part;
     }
     const rest = r ? JSON.stringify(Object.assign({}, r, { steps: 0, stepUses: 0 })) : '';
@@ -1665,10 +1623,10 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-grp]'))) {
     const g = Number(b.dataset.grp), on = !T.groups.has(g);
     if (on) T.groups.add(g); else { T.groups.delete(g); T.expanded.delete(g); }
-    if (b === rowLive.el()) { foldLive(on); return; }
-    foldStep(b, `[data-grp="${g}"], .act[data-exp="${g}"]`, on);
+    foldStep(b, `[data-grp="${g}"]`, on);
     return;
   }
+  if ((b = el('[data-turn]'))) { foldTurn(b); return; }
   if ((b = el('[data-doing]'))) {
     const k = b.dataset.doing, D = T.doing, on = k ? !D.on.has(k) : !D.open;
     if (!k) { D.open = on; const l = runningOf(T.task); if (on && l.length === 1) D.on.add(l[0].key); } else if (on) D.on.add(k); else D.on.delete(k);
@@ -2016,8 +1974,8 @@ function rowNow() {
   const t = T.task, c = $('convo');
   if (!t || !c) return;
   if (!c.querySelector(':scope > .rowroom') || c.classList.contains('saying')) { rowLive.set(T.id, null); return; }
-  const now = nowText(t), grp = T.liveAt !== 'end' ? Number(T.liveAt) : null, runs = grp === null && runningOf(t).length, open = grp === null ? T.doing.open : T.groups.has(grp);
-  rowLive.set(T.id, Object.assign(now, { open, data: grp !== null ? { grp } : runs ? { doing: '' } : null, tip: `${open ? 'Hide' : 'Show'} ${grp !== null ? 'steps' : 'what’s running'}` }));
+  const now = nowText(t), runs = runningOf(t).length, open = T.doing.open;
+  rowLive.set(T.id, Object.assign(now, { open, data: runs ? { doing: '' } : null, tip: `${open ? 'Hide' : 'Show'} what’s running` }));
 }
 api.on('pyl', told);
 // The agent moved on to another of its pages: show that one.
