@@ -29,7 +29,7 @@ async function probe(file) {
   try {
     const v = await input.getPrimaryVideoTrack(), a = await input.getPrimaryAudioTrack();
     if (!v && !a) return { error: 'has no picture and no sound.' };
-    if (v && !PLAYS.has(v.codec)) return { error: `is in a format Pylon can’t play (${v.codec || 'ProRes, or another one'}). Make an H.264 copy: avconvert -s <file> -o media/<name>.mp4 -p PresetHighestQuality` };
+    if (v && !PLAYS.has(v.codec)) return { error: `is in a format Pylon can’t play (${v.codec || 'ProRes, or another one'}). pyl video convert makes a copy it can.` };
     const x = { length: Math.round((await input.computeDuration()) * 1000) / 1000, picture: !!v, sound: !!a };
     if (v) { x.w = v.displayWidth; x.h = v.displayHeight; x.codec = v.codec; }
     return x;

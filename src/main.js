@@ -13310,7 +13310,7 @@ async function start() {
     dashboards: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return dashboardsConn() ? { store: B.dashboards, conn: dashboardsConn(), open: (item, c) => openDashboard(item, { task: c.task || '', ws: B.id }),
       run: (item, t, who, c) => dashRefresh(B, item, t, { who, ctx: c, quiet: false }) } : null; },
     video: (ctx) => { const B = bundle(wsFor(ctx)), V = videoMain(); return videosConn() ? { store: B.videos, conn: videosConn(), open: (item) => openVideo(item, { task: ctx.task || '', ws: B.id }),
-      look: (item, a) => V.look(B.id, item, a), make: (item, out, a) => V.make(B.id, item, out, a), hear: (item, f, a) => V.hear(B.id, item, f, a) } : null; },
+      look: (item, a) => V.look(B.id, item, a), make: (item, out, a) => V.make(B.id, item, out, a), hear: (item, f, a) => V.hear(B.id, item, f, a), convert: (item, f) => V.convert(B.id, item, f) } : null; },
     notesUi: { open: (rel, ctx) => openNote(rel, { task: ctx.task || '', quiet: !ctx.task, ws: wsFor(ctx) }), shot: shotNote, exportTo: exportNote },
     appsStore: (ctx) => bundle(wsFor(ctx)).apps,
     // A workspace's apps, for pyl check-edits; and an app's own check of its data.

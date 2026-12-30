@@ -159,6 +159,28 @@ function setUp(o) {
     return run;
   }
 
+  // One of its files in a format that plays (H.264), beside it: with the Mac's own converter, which agents' sandbox can't run.
+  const converting = new Map();
+  function convert(ws, item, name) {
+    const S = o.bundle(ws).videos, p = S.media(item, name);
+    if (!p) return Promise.reject(Object.assign(new Error(`${name} isn’t in its media folder.`), { code: 64 }));
+    if (converting.has(p)) return converting.get(p);
+    const base = p.slice(0, p.length - path.extname(p).length);
+    let to = base + '.mp4';
+    for (let i = 2; fs.existsSync(to); i++) to = `${base} ${i}.mp4`;
+    fs.mkdirSync(path.join(S.full(item), 'history'), { recursive: true });
+    const tmp = path.join(S.full(item), 'history', `${crypto.randomBytes(3).toString('hex')}.part.mp4`), run = new Promise((res, rej) => {
+      const c = spawn('/usr/bin/avconvert', ['-s', p, '-o', tmp, '-p', 'PresetHighestQuality'], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let said = '';
+      for (const s of [c.stdout, c.stderr]) s.on('data', (d) => { said = (said + d).slice(-2000); });
+      c.on('error', rej);
+      c.on('close', (code) => (code || !fs.existsSync(tmp) ? rej(new Error(`The Mac can’t convert ${name} (${said.trim().split('\n').pop() || code}).`)) : res()));
+    }).then(() => { fs.renameSync(tmp, to); return path.posix.join(path.posix.dirname(name), path.basename(to)); })
+      .finally(() => { converting.delete(p); fs.rmSync(tmp, { force: true }); });
+    converting.set(p, run);
+    return run;
+  }
+
   // What the page shows: the video worked out, what's said, its versions. v: an earlier version of it.
   async function view(ws, item, v) {
     const S = o.bundle(ws).videos;
@@ -188,7 +210,7 @@ function setUp(o) {
     })().catch((e) => { console.error('A video’s cover:', e.message); return ''; }).finally(() => covers.delete(k)));
     return covers.get(k);
   }
-  return { respond, look, make, stop, hear, view, cover, making };
+  return { respond, look, make, stop, hear, convert, view, cover, making };
 }
 
 module.exports = { setUp };

@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { clock, secs } = require('../ui/pages/video-plan');
 
-const USAGE = 'pyl video list | new "<title>" [--size 1080x1920] | files <video> | check <video> [--say "<what changed>"] | look <video> [<time> …] [--every <seconds>] [--from <time>] [--to <time>] [--file media/<name>] | words <video> [<file> …] [--language en] [--again] | export <video> [--out <file>] [--height 720] | versions <video> | restore <video> <version> | open <video> | delete <video>';
+const USAGE = 'pyl video list | new "<title>" [--size 1080x1920] | files <video> | check <video> [--say "<what changed>"] | look <video> [<time> …] [--every <seconds>] [--from <time>] [--to <time>] [--file media/<name>] | words <video> [<file> …] [--language en] [--again] | convert <video> <file> | export <video> [--out <file>] [--height 720] | versions <video> | restore <video> <version> | open <video> | delete <video>';
 
 const HELP = `Videos (Pylon's video editor: you edit, the user views, plays and says what to change). A video is a folder:
 video.json says what's in it, media/ holds the recordings, pictures and sounds. Edit video.json with any tool, then check:
@@ -22,12 +22,13 @@ the user sees each right version at once, and while it's wrong, the last right o
              [--file media/<name>]              the same of one of its recordings, to find the good parts
   pyl video words <video> [<file> …]            writes down what's said, each word with its time, to words/<file>.json, and
              [--language en] [--again]          prints it as lines with times: cut by these. About half a minute for 10 min of talk; stopped, it goes on from there
+  pyl video convert <video> <file>              an H.264 copy of a recording Pylon can't play (ProRes and the like)
   pyl video export <video> [--out <file.mp4>] [--height 720]
                                                 the finished file; --out <name>.srt: its captions as a file
   pyl video versions <video> | restore <video> <version> | open <video> | delete <video>
 
 media/: copy files in with cp -c (takes no space on the same disk). mp4, mov, webm, mp3, wav, m4a, png, jpg and the like;
-one Pylon can't play, check says so, and how to convert it.
+one Pylon can't play, check says so.
 
 video.json   Times are seconds (4.2) or "1:04.2". Leave out what you don't need.
 {"title": "How to pour", "size": [1080, 1920], "fps": 30, "back": "#000000",
@@ -135,6 +136,13 @@ async function run(D, h, argv, who, ctx) {
       const to = h.outPath(val('--out') || `${path.basename(files[0])} words.txt`, ctx);
       fs.writeFileSync(to, text);
       return { out: `${text.split('\n').length} lines, too long to print: ${to}`, code: 0, file: to };
+    }
+    if (sub === 'convert') {
+      const it = find(), n = pos[1] || '';
+      if (!n) throw bad('pyl video convert <video> <file>');
+      if (!(await change('Convert a recording in a video'))) return NO;
+      const f = await D.convert(it, n.startsWith('media/') ? n : 'media/' + n);
+      return { out: `Converted: ${f}. Use that one in video.json.`, code: 0 };
     }
     if (sub === 'export') {
       const it = find(), height = val('--height') === undefined ? undefined : Number(val('--height'));
