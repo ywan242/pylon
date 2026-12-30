@@ -565,13 +565,14 @@ class Tab {
     return true;
   }
   // Its page loads in a moment (TabManager.loadLater), or at once when it's needed (wake). Until then it says where it's
-  // going and that it's loading, as a page on its way does. ready: just before it loads.
+  // going and that it's loading, as a page on its way does. ready: just before it loads. asked: someone waits for it,
+  // it isn't only its turn (wake(true)).
   later(url, ready) {
     const wc = this.wc, own = { getURL: () => url, isLoading: () => true, isLoadingMainFrame: () => true };
     this.wanted = url;
     Object.assign(wc, own);
     const over = this.notLater = () => { if (!this.wake) return; this.wake = null; if (!wc.isDestroyed()) for (const k of Object.keys(own)) delete wc[k]; this.mgr.nextLater(); };
-    this.wake = () => { if (ready) ready(this); this.go(url); };
+    this.wake = (turn) => { if (!turn) this.asked = true; if (ready) ready(this); this.go(url); };
     wc.once('did-start-navigation', over); // (sent somewhere else meanwhile)
     wc.once('destroyed', over);
   }
@@ -592,7 +593,7 @@ class Tab {
     if (this.wake) this.wake();
     if (!this.wc.isLoadingMainFrame()) return Promise.resolve(true);
     return new Promise((resolve) => {
-      const events = ['did-stop-loading', 'did-finish-load', 'did-fail-load', 'dom-ready'];
+      const events = ['did-stop-loading', 'did-finish-load', 'did-fail-load', 'dom-ready', 'destroyed'];
       let grace = null;
       const done = (ok) => { clearTimeout(t); clearTimeout(grace); for (const e of events) this.wc.off(e, check); resolve(ok); };
       const check = () => {
@@ -688,7 +689,7 @@ class TabManager {
         t.lateAt = now;
         t.wc.once('did-stop-loading', () => this.nextLater());
         setTimeout(() => this.nextLater(), LATE_MS); // (some never stop loading)
-        t.wake();
+        t.wake(true);
       }
     });
   }
