@@ -1,6 +1,6 @@
 'use strict';
 // Words as they come, the same on the Mac (saying.js) and the phone (phone/saying.js): which pieces of an answer being written are
-// whole, and how they come in. The words behind More, which fade in. And the spring a conversation moves on.
+// whole, and how they come in. The words behind More, which fade in. And how the conversation moves.
 const less = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const still = () => document.hidden || less();
 
@@ -12,10 +12,74 @@ const spring = (y, v, dt) => { const a = v + 18 * y, e = Math.exp(-18 * dt); ret
 let beatAt = 0;
 const beat = () => { if (!beatAt) { beatAt = performance.now(); queueMicrotask(() => { beatAt = 0; }); } return beatAt; };
 
+// How a conversation comes to its place at its end, on the Mac (moving.js) and the phone (phone/saying.js). It's laid out and scrolled at
+// once; a transform brings it there. What an agent adds and what the user sends (rise) goes up at one even speed and then stops; more that
+// comes meanwhile goes on at that speed. A card, or something folded (glide), goes on the spring, in step with the card's edge.
+// speed: px a second (12 a frame at 60 a second, 6 at 120: whole pixels); most: never further behind than this (167 ms): what's higher starts closer.
+const EVEN = { speed: 720, most: 120 };
+// → how far in so many ms. A frame's time may be a millisecond off (Safari's are whole ones): the same step for each all the same.
+function evenStep(ms) { const f = ms * 0.12, n = Math.round(f); return (n && Math.abs(f - n) < 0.15 ? n / 0.12 : ms) * EVEN.speed / 1000; }
+// o: { holder(): what moves, view(): what scrolls, box(px): the message box is drawn that much higher, moved(): it's put elsewhere, rested(): it's over }
+function glider(o) {
+  // How far there's still to go: y on the spring, v its speed; e at the even speed; box: the same for the box's height, as it gets
+  // smaller. at: the spring's time, f: the last frame's (0: it was a while ago); wait: until when it stays,
+  // with something gone at its end (the box, empty again): what comes next takes that room, and it needn't go down first; keeps: it's a layer of its own though nothing moves.
+  const G = { y: 0, v: 0, e: 0, box: 0, raf: 0, at: 0, f: 0, wait: 0, keeps: false };
+  const even = () => { const n = window.devicePixelRatio || 1; return Math.round(G.e * n) / n; };
+  // → whether it may move. (No frames for a while: the page is off screen, and it's simply where it should be.)
+  function may() { if (!still() && !(G.raf && beat() - G.at > 200)) return true; end(); return false; }
+  function start() { if (!G.raf) { const f = Number(document.timeline.currentTime); G.at = beat(); G.f = G.at - f < 20 ? f : 0; G.raf = requestAnimationFrame(on); } put(); }
+  function glide(by) {
+    if (!by || !may()) return;
+    if (G.raf) go(beat()); // (what's on its way gets to now first, then this is added)
+    const most = o.view().clientHeight; // (more than that: it glides the last of it)
+    if (!G.raf) G.v = 0;
+    G.y = Math.max(-most, Math.min(most, G.y + by));
+    start();
+  }
+  // → how much closer it started than where it was
+  function rise(by, less = 0) {
+    if ((!by && less <= 0) || !may()) return 0;
+    const to = G.e + by;
+    G.e = Math.max(-EVEN.most, Math.min(EVEN.most, to)); G.box = Math.min(EVEN.most, G.box + Math.max(0, less));
+    if (by < 0) G.wait = beat() + 250;
+    start();
+    return Math.max(0, to - EVEN.most);
+  }
+  function go(at) { [G.y, G.v] = spring(G.y, G.v, Math.max(0, at - G.at) / 1000); G.at = Math.max(G.at, at); }
+  function on(at) {
+    go(at);
+    if (G.f) { const n = evenStep(Math.max(0, at - G.f)); if (G.e > 0) G.e = Math.max(0, G.e - n); else if (at > G.wait) G.e = Math.min(0, G.e + n); G.box = Math.max(0, G.box - n); }
+    G.f = at;
+    if (Math.abs(G.y) < 0.3 && !G.e && !G.box) { end(); return; }
+    put();
+    G.raf = requestAnimationFrame(on);
+  }
+  function put() {
+    const c = o.holder(), y = G.y + even();
+    if (c) { c.style.transform = y ? `translateY(${y.toFixed(2)}px)` : ''; c.style.willChange = y || G.keeps ? 'transform' : ''; }
+    o.box(G.box); o.moved();
+  }
+  function end() { const was = !!G.raf; cancelAnimationFrame(G.raf); Object.assign(G, { y: 0, v: 0, e: 0, box: 0, raf: 0 }); put(); if (was) o.rested(); }
+  // What's on the spring gets to now.
+  function now() { if (G.raf && may()) { go(beat()); put(); } }
+  // A hand on it: it stops where it is on screen, and the scroll goes on from there.
+  function held() { if (!G.raf) return; const y = G.y + even(); end(); o.view().scrollTop -= y; }
+  // Under a finger (a card pulled down): so many pixels lower; let go, it runs on from there.
+  function pull(y) { cancelAnimationFrame(G.raf); Object.assign(G, { y, v: 0, e: 0, raf: 0 }); put(); }
+  function drop(v) { if (!G.y || G.raf) return; G.v = v; start(); }
+  // While a turn goes on it stays a layer: its words aren't drawn anew as each move begins and ends.
+  function keep(yes) { if (G.keeps !== yes) { G.keeps = yes; put(); } }
+  return { glide, rise, end, now, held, pull, drop, keep, even, high: () => G.box, moving: () => !!G.raf || !!G.y };
+}
+
+// Of how far the conversation went, what's the card's over the box (it takes `less` of the view, or gives it back): that goes with its edge.
+const cardPart = (by, less) => (less > 0 ? Math.max(0, Math.min(less, by)) : Math.min(0, Math.max(less, by)));
+
 // An answer being written comes in by whole pieces: a paragraph, a list's item, a table, a block of code. text: what has come; ready:
 // how many of its letters are whole pieces; n: how many of those show, shown: were drawn, moved: when; whole: all of it has come.
 const WORDS = { text: '', ready: 0, n: 0, shown: 0, moved: 0, whole: false };
-const PIECE = 360; // a piece has come to its place before the next comes (ms); what's ready by then comes in one go
+const PIECE = 160; // the next piece comes as the longest move ends (ms), so a stream of them is one move; what's ready by then comes in one go
 // → how long the next piece still waits: 0: there's nothing to wait for, -1: there's none. now: nobody sees it.
 function piecesNow(W, now) {
   if (W.ready <= W.n) return -1;
@@ -101,4 +165,4 @@ function fadeIn(el, on, now) {
     at = a;
   }
 }
-if (typeof module !== 'undefined') module.exports = { WORDS, less, still, spring, beat, piecesNow, piecesOf, piecesIn, piecesCome, fadeWords };
+if (typeof module !== 'undefined') module.exports = { WORDS, less, still, spring, beat, EVEN, evenStep, glider, cardPart, piecesNow, piecesOf, piecesIn, piecesCome, fadeWords };

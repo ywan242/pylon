@@ -16,7 +16,7 @@ const { doWord, cardEnd, didRow, FAM_ICON, attOne, attRow, attFits, msgBox, famM
 const APPS = require('../src/app-icons.js');
 const { safely } = require('../src/typed-secret.js');
 const { runHtml, runMover, runCopied, runPicked } = require('../ui/pages/runcard.js');
-const { spring, beat, less, still, fadeWords } = require('../ui/pages/words.js');
+const { spring, beat, less, still, EVEN, cardPart, fadeWords } = require('../ui/pages/words.js');
 const { noHash } = require('../ui/pages/turns.js');
 const { talker } = require('./voice.js');
 const { writer } = require('./saying.js');
@@ -562,7 +562,7 @@ function boxToo(q) {
   if (files.length) S.files[k] = files;
   boxEmpty(id);
   if (S.end) sc.scrollTop = sc.scrollHeight;
-  writing.glide(S.end ? sc.scrollTop - top : 0, Math.max(0, high - barHigh()));
+  writing.rise(S.end ? sc.scrollTop - top : 0, Math.max(0, high - barHigh()));
   return true;
 }
 const barHigh = () => $('.box').offsetHeight - (writing.high() || 0);
@@ -653,7 +653,7 @@ const group = (x) => { const d = document.createElement('div'); d.className = 'l
 // Its words as they're written (phone/saying.js).
 const writing = writer({ $, S, folds: () => folds, sent: () => sentMoves, box: (px) => boxHigh(px), html: (text) => md(loose(text)), now, rested: () => folds.soon(), drawn: (k) => { folds.soon(); const g = $(`#items > [data-k="${CSS.escape(k)}"]`), x = S.talk && S.talk.items.find((y) => y.k === k); if (!g || !x) return; const d = document.createElement('div'); d.innerHTML = itemHtml(x); const is = g.cloneNode(true); for (const y of is.children) { y.removeAttribute('style'); y.classList.remove('past'); } if (is.innerHTML !== d.innerHTML) { g.replaceChildren(...d.childNodes); folds.gray(); drawRuns(); fillPics(); fillSounds(); } } });
 // A message under words that are still coming in stays where it is.
-const sentMoves = sentMover({ holder: () => $('.cv'), rows: () => app.querySelectorAll('#items > :nth-last-child(-n+6) > :is(.you, .yf), #tail > :is(.you, .yf, .meta)'), now: () => writing.onNow(), spring, beat, still });
+const sentMoves = sentMover({ holder: () => $('.cv'), rows: () => app.querySelectorAll('#items > :nth-last-child(-n+6) > :is(.you, .yf), #tail > :is(.you, .yf, .meta)'), now: () => writing.onNow(), even: () => writing.even(), ...EVEN, still });
 // The box gets smaller from the top, and what stands on it comes down with it: the room it takes is already the smaller one.
 function boxHigh(px) {
   const b = $('.dock > .box'), n = px ? px.toFixed(2) : '';
@@ -663,7 +663,7 @@ function boxHigh(px) {
   for (const x of [$('#rowat'), $('.dock > .mc')]) if (x) x.style.translate = n && `0 -${n}px`;
 }
 // The work of a turn in one line (phone/fold.js).
-const folds = folder({ $, S, glide: (n) => writing.glide(n), tight: () => sentMoves.room(0), call, writing, draw: (f) => drawTalk(-1, f), lost: (e) => drop(S.up ? e.message : `Not connected to ${mac()}. Try again when it’s back.`) });
+const folds = folder({ $, S, glide: (n) => writing.glide(n), rise: (n) => writing.rise(n), tight: () => sentMoves.room(0), call, writing, draw: (f) => drawTalk(-1, f), lost: (e) => drop(S.up ? e.message : `Not connected to ${mac()}. Try again when it’s back.`) });
 function buildTalk() {
   page('talk', `${bar(S.talk.name)}<div class="scroll"><div class="cvc"><div class="cv"><button class="bt q earlier" data-do="earlier" hidden>Show earlier</button><div class="list-in" id="items"></div><div class="list-in" id="writing"></div><div class="list-in" id="tail"></div></div></div><div id="room"></div></div><div class="dock"><div id="rowat"></div><button class="talk mc" data-do="voice" aria-label="Talk to ${esc(S.talk.name)}">${I.mic(20)}Talk</button><div id="vb"></div><div id="card"></div><div id="dmove" aria-hidden="true"></div><div class="box"><div class="pics" hidden></div><div class="ln"><button class="ib" data-do="attach" aria-label="Add a photo or file">${I.plus}</button><textarea id="text" rows="1" enterkeyhint="enter"></textarea><button class="snd o" data-do="send" aria-label="Send"><span>${I.send}</span></button></div></div><input type="file" id="file" multiple hidden></div>`);
   app.dataset.id = S.talk.id;
@@ -704,8 +704,8 @@ function buildTalk() {
     if (!S.end) return;
     const y = sc.scrollTop;
     sc.scrollTop = sc.scrollHeight;
-    // (Something in it grew by itself: it glides up. Just opened, or the window's own height: at once.)
-    if (!l.some((x) => x.target === sc) && performance.now() - from > 600 && sc.scrollTop > y) writing.glide(sc.scrollTop - y);
+    // (Something in it grew by itself: it comes up. Just opened, or the window's own height: at once.)
+    if (!l.some((x) => x.target === sc) && performance.now() - from > 600 && sc.scrollTop > y) writing.rise(sc.scrollTop - y);
   });
   S.watch.observe(sc); S.watch.observe($('.cv'));
   drawTalk(0); grow(); drawPics();
@@ -716,7 +716,7 @@ function drawTalk(from, fold) {
   folds.before();
   const swap = from && !fold ? folds.was() : null, t = S.talk, box = $('#items'), sc = $('.scroll'), kids = box.children, had = S.rows || [], l = S.rows = folds.list();
   if (from < 0) from = had.length === kids.length ? folds.same(had, l) : 0;
-  const top = sc.scrollTop, edge = sc.getBoundingClientRect().top, y = (g) => (g && g.firstElementChild ? g.firstElementChild.getBoundingClientRect() : null);
+  const top = sc.scrollTop, barH = $('.dock').offsetHeight, cardH = $('#card').offsetHeight, edge = sc.getBoundingClientRect().top, y = (g) => (g && g.firstElementChild ? g.firstElementChild.getBoundingClientRect() : null);
   // Further up, what's being read stays where it is, whatever changes over it.
   const see = !S.end && [...kids].find((g) => { const r = y(g); return r && r.height && r.bottom > edge; }), seen = see && { k: see.dataset.k, y: y(see).top };
   const sent = S.end && from && !fold ? sentMoves.was() : null;
@@ -735,22 +735,23 @@ function drawTalk(from, fold) {
   if (S.see && S.see.out) { outWords(); outLoad(S.see); }
   if (S.end) S.room.none(); else S.room.trim();
   if (said) answersCome(said);
-  let by = 0;
+  writing.keep(!!t.now && !t.now.over);
+  let by = 0, closer = 0;
   if (sent) sentMoves.keep(sent, writing.goesOn());
-  if (S.end) { sc.scrollTop = sc.scrollHeight; if (from && !fold) { by = sc.scrollTop - top; writing.glide(by); } }
+  if (S.end) { sc.scrollTop = sc.scrollHeight; if (from && !fold) { by = sc.scrollTop - top; const n = runMoves.turned(runs) ? by : $('#card').offsetHeight !== cardH ? cardPart(by, $('.dock').offsetHeight - barH) : 0; writing.glide(n); closer = writing.rise(by - n); } }
   else if (seen) { const r = y([...kids].find((g) => g.dataset.k === seen.k)); if (r && Math.abs(r.top - seen.y) > 0.5) sc.scrollTop += r.top - seen.y; }
   folds.follow(fold);
-  if (sent) sentMoves.go(sent);
+  if (sent) sentMoves.go(sent, closer);
   if (runs) runMoves.go(runs, by);
   folds.go(swap); writing.came1();
 }
-// What the user answered, among the last rows: a line that wasn't there rises into the conversation.
+// What the user answered, among the last rows: a line that wasn't there rises into the conversation; a message sent comes up with the rest, at its speed.
 const ROWS = '#items > :nth-last-child(-n+30) :is(.you, .fm-did.said), #tail .you';
 const answers = () => new Set([...app.querySelectorAll(ROWS)].map((x) => x.textContent));
 function answersCome(were) {
   if (document.hidden) return;
   const lo = less();
-  for (const x of app.querySelectorAll(ROWS)) if (!were.has(x.textContent)) x.animate([{ opacity: 0, transform: lo ? 'none' : 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: lo ? 100 : 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: 'backwards' });
+  for (const x of app.querySelectorAll(ROWS)) if (!were.has(x.textContent)) x.animate([{ opacity: 0, transform: lo || x.matches('.you') ? 'none' : 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: lo ? 100 : 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: 'backwards' });
 }
 // After the conversation itself: the work going on, what waits to go, how it ended.
 function drawTail() {
@@ -761,7 +762,7 @@ function drawTail() {
   if (t.site) h += '<div id="sitehere"></div>';
   if (t.error) h += `<div class="meta bad">${esc(gist(t.error).first)}</div>`;
   for (const m of t.queue) h += `${m.files.length ? `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>` : ''}${m.text ? `<div class="you">${m.by ? `<small>${esc(m.by)}</small>` : ''}${m.who || m.re ? `<small>${esc(m.who || m.re)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}<div class="meta r1">${m.after ? `Queued after ${esc(m.after)}` : 'Goes when this step is done'}${m.after || m.by ? '' : `<button data-now="${esc(m.id)}">Send now</button>`}</div>`;
-  for (const m of mine) { const all = [...(m.picked || []), m.text].filter(Boolean).join('\n'), said = (m.q && safely(m.ask, m.text, all)) || all; h += `${m.files.length ? `<div class="yf">${m.files.map((f) => attOne({ name: f.name, still: true })).join('')}</div>` : ''}${said ? `<div class="you">${esc(said)}</div>` : ''}${S.up ? '' : `<div class="meta r1">Goes when ${esc(mac())} is back</div>`}`; }
+  for (const m of mine) { const all = [...(m.picked || []), m.text].filter(Boolean).join('\n'), said = (m.q && safely(m.ask, m.text, all)) || all; h += `${m.files.length ? `<div class="yf">${m.files.map((f) => attOne({ name: f.name, still: true })).join('')}</div>` : ''}${said ? `<div class="you">${esc(said)}</div>` : ''}${!S.up ? `<div class="meta r1">Goes when ${esc(mac())} is back</div>` : m.q || !['running', 'needs'].includes(t.status) ? '' : '<div class="meta r1">Goes when this step is done</div>'}`; } // (as the queue will say it, so it has its line at once)
   if (t.status === 'stopped' && !(t.said && !t.cut)) h += `<div class="meta">${t.cut ? 'Stopped when Pylon restarted.' : 'Stopped.'}</div>`;
   // The row at work stands over it, always last. Once there it stays, also when the turn is over: nothing comes down (until the keyboard goes, fit).
   if (t.now) S.rowOf = t.id;
@@ -1122,7 +1123,7 @@ function send(say) {
   S.end = true; drawFirst(); drawTail(); answersCome(were);
   // (The box is smaller at once; its top edge and the conversation above come down together.)
   sc.scrollTop = sc.scrollHeight;
-  writing.glide(sc.scrollTop - top, Math.max(0, high - barHigh()));
+  writing.rise(sc.scrollTop - top, Math.max(0, high - barHigh()));
   pump();
 }
 const b64 = (buf) => { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };

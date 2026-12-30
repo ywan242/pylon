@@ -8,8 +8,8 @@ const { isFull } = require('../ui/pages/turns.js');
 const { less, still } = require('../ui/pages/words.js');
 const AGAIN = 1000; // an open line gets what's new in it this often at most
 
-// o: { $, S (app.js), glide(px), tight() (openview.js), call, lost(e): says it couldn't be got, writing (saying.js), draw(fold): what changed is drawn again }
-function folder({ $, S, glide, tight, call, lost, writing, draw }) {
+// o: { $, S (app.js), glide(px), rise(px), tight() (openview.js), call, lost(e): says it couldn't be got, writing (saying.js), draw(fold): what changed is drawn again }
+function folder({ $, S, glide, rise, tight, call, lost, writing, draw }) {
   // got: what a line stands for, by its key; kept: those opened at work, which fold once they're over; busy: being got; now: the newest
   // words that show; list: what's drawn (list).
   const F = { got: new Map(), kept: new Set(), busy: new Set(), now: null, list: [], t: 0 };
@@ -18,7 +18,7 @@ function folder({ $, S, glide, tight, call, lost, writing, draw }) {
   const place = placer({ line: (k) => $(`#items [data-fold="${CSS.escape(k)}"]`), words: (k) => (writing.W.k === k ? (writing.W.el && writing.W.el.isConnected ? writing.W.el : null) : $(`${at(k)} > .say`)), clip: () => $('.cvc'), again: () => { if (here()) draw(); }, grows: (k) => writing.W.k === k && !writing.W.whole, less, still });
   // A line opened near the end: its list comes into view.
   const view = openView({
-    view: () => $('.scroll'), holder: () => $('.cv'), atEnd: () => S.end, glide, tight, line: (k) => $(`#items [data-fold="${CSS.escape(k)}"]`), on: (k) => S.talk.turn === k && !!S.talk.on,
+    view: () => $('.scroll'), holder: () => $('.cv'), atEnd: () => S.end, glide, rise, tight, line: (k) => $(`#items [data-fold="${CSS.escape(k)}"]`), on: (k) => S.talk.turn === k && !!S.talk.on,
     last: (k, end) => {
       let i = F.list.findIndex((e) => e.x.k === k && e.open), l = null;
       if (i < 0) return null;
