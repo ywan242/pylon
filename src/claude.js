@@ -367,6 +367,7 @@ class Runner extends Base {
       if (ev.is_error && (ev.startup_failure_reason === 'resume_target_not_found' || /No conversation found/i.test((ev.errors || []).join(' ')))) { this.sessionId = null; this.emit('item', { kind: 'lost' }); return; }
       if (ev.is_error) this.emit('item', { kind: 'note', tone: 'error', text: explain(ev.result || ev.subtype) || String(ev.result || ev.subtype) });
       this.spent += ev.duration_ms || 0;
+      if (this.bg.length && !ev.is_error) this.emit('item', { kind: 'told' }); // its answer, though it may go on after
       this.ended = this.said = { kind: 'done', ms: this.spent, cost: ev.total_cost_usd, turns: ev.num_turns, isError: !!ev.is_error };
       if (!this.catching && (this.idle || this.hears)) this.emit('idle');
     }
