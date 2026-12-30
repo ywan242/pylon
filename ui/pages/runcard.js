@@ -18,10 +18,10 @@ const RUN_SAYS = { running: 'Running', waiting: 'Waiting for you', done: 'Done',
 const CD = /^cd +("[^"$`\\\n-][^"$`\\\n]*"|'[^'\n-][^'\n]*'|(?:\\[ ()&']|[^\s;&|"'\\$`()<>*?{}[\]#!-])(?:\\[ ()&']|[^\s;&|"'\\$`()<>*?{}[\]#!])*)[ \t]*&&\s+(?=[^\s\\])/;
 function runAt(text) {
   const m = CD.exec(text);
-  return m ? { dir: m[1].replace(/^(["'])(.*)\1$/, '$2').replace(/\\(.)/g, '$1'), rest: text.slice(m[0].length) } : { dir: '', rest: text };
+  return m ? { dir: m[1][0] === "'" ? m[1].slice(1, -1) : m[1].replace(/^"(.*)"$/, '$1').replace(/\\(.)/g, '$1'), rest: text.slice(m[0].length) } : { dir: '', rest: text };
 }
-// Its last two names; a short path whole.
-const runDir = (d) => { const l = d.split('/').filter(Boolean); return l.length > (l[0] === '~' ? 3 : 2) ? l.slice(-2).join('/') : d; };
+// Its last two names; a short path whole, and one that goes up (..): its end alone would name another folder.
+const runDir = (d) => { const l = d.split('/').filter(Boolean); return !l.includes('..') && l.length > (l[0] === '~' ? 3 : 2) ? l.slice(-2).join('/') : d; };
 const runLine = (cmd) => runAt(String(cmd).trim()).rest.replace(/\s+/g, ' ');
 // It breaks only where it was written so, and is scrolled sideways.
 const runWords = (text) => `<span class="rctext">${runEsc(text.replace(/\t/g, '  '))}</span>`;
