@@ -1529,14 +1529,16 @@ function pickQ(i) {
 }
 // What's ticked or clicked, with what's written on the card and in the box: they go together.
 // → whether it went.
-// box: from the box, so its own question, which may be folded.
+// box: from the box, so its own question, which may be folded. (Sent from the card, what's in the box for it goes along: boxToo.)
 async function sendQ(picked, skip, words, files, box) {
   const was = box ? T.boxQ : T.q;
   if (!was) return false;
+  if (!box && !skip && !picked && was === T.boxQ && !T.replyTo && !T.sending && boxHas()) return boxToo();
   const q = was.q, id = was.task, key = `${id} ${q.id}`, own = ownOf(key);
   if (!skip && own.wait) { toast('Still adding files.'); return false; }
   const idx = picked || Array.from(was.on).sort((a, b) => a - b);
-  const text = [own.text.trim(), String(words || '').trim()].filter(Boolean).join('\n'), all = own.files.map((f) => f.path).concat(files || []);
+  const text = [String(words || '').trim(), own.text.trim()].filter(Boolean).join('\n'), all = (files || []).concat(own.files.map((f) => f.path));
+  if (!skip && all.length > 20) { toast('Up to 20 files a message.'); return false; }
   if (!skip && !idx.length && !text && !all.length) { const o = document.querySelector('.qcard[data-qid] .otx') || $('replyText'); if (o) o.focus(); return false; }
   const bs = document.querySelectorAll('.qcard[data-qid] button, .qcard[data-qid] .otx');
   for (const b of bs) b.disabled = true;
@@ -1546,6 +1548,21 @@ async function sendQ(picked, skip, words, files, box) {
   holdCard(skip ? 0 : 160);
   return call('task-answer', skip ? { id, q: q.id, choice: 'skip' } : { id, q: q.id, choice: 'answer', picked: idx.map((i) => q.options[i].label), text, files: all })
     .then(() => { OWN.delete(key); return true; }, () => { own.sent = false; T.sent.delete(key); for (const b of bs) { b.disabled = false; b.classList.remove('took'); } if (T.task) renderTask(); return false; }); // (it didn't go: all of it is still there)
+}
+// What's in the box, as the answer to its question, with all that's on the card. → whether it went.
+const boxHas = () => !!$('replyText') && !!($('replyText').value.trim() || T.att.length || T.attWait);
+async function boxToo() {
+  if (T.attWait) { toast('Still adding files.'); return false; }
+  const text = $('replyText').value.trim(), with0 = T.att.slice();
+  T.sending = true;
+  let went = false;
+  try { went = await sendQ(undefined, false, text, with0.map((f) => f.path), true); } finally { T.sending = false; }
+  if (!went) return false;
+  T.att = T.att.filter((f) => !with0.includes(f));
+  if ($('replyText').value.trim() === text) emptyBox('replyText');
+  T.stick = true;
+  setTimeout(loadTask, 150);
+  return true;
 }
 function answer(v) {
   const c = T.card;
@@ -1742,17 +1759,9 @@ document.addEventListener('submit', async (e) => {
   if (T.attWait) { toast('Still adding files.'); return; }
   const t = T.task;
   // A question waiting: what's written in the box is the answer, in the user's own words.
-  // Files with it go with the answer.
-  if (T.boxQ) {
-    const with0 = T.att.slice();
-    T.sending = true;
-    let went = false;
-    try { went = await sendQ(undefined, false, text, with0.map((f) => f.path), true); } finally { T.sending = false; }
-    if (!went) return;
-    T.att = T.att.filter((f) => !with0.includes(f));
-    if ($('replyText').value.trim() === text) emptyBox('replyText');
-    T.stick = true;
-    setTimeout(loadTask, 150);
+  // Files with it go with the answer. (Replying to a change, it's for that change.)
+  if (T.boxQ && !T.replyTo) {
+    await boxToo();
     return;
   }
   if (T.replyTo) {

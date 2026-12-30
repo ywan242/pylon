@@ -549,6 +549,23 @@ function ownStay() {
 const ownGrow = (t) => { t.style.height = '44px'; if (t.value) t.style.height = `${Math.min(160, Math.max(44, t.scrollHeight))}px`; };
 const sendShow = (b, q) => { const x = b.querySelector('.snd'); if (x) x.hidden = !ownHas(q); }; // (with several to pick there's a word for it)
 function ownDraw(q) { for (const b of app.querySelectorAll(`.pown[data-own="${CSS.escape(q)}"]`)) { const l = ownPics(q), x = b.querySelector('.pics'); x.innerHTML = l; x.hidden = !l; sendShow(b, q); ownGrow(b.querySelector('textarea')); } }
+// An arrow sends all that's written for the question: what's in the message box too, when that one answers it (S.boxQ), before
+// the card's own. (An answer tapped leaves the box: a message may be half written there.)
+const boxHas = (q) => !!S.boxQ && S.boxQ.q === q && !!S.boxQ.own && !!(draft().trim() || (S.files[S.talk.id] || []).length);
+// → false: more files than go in one.
+function boxToo(q) {
+  if (!boxHas(q)) return true;
+  const id = S.talk.id, k = ownKey(q), files = (S.files[id] || []).concat(S.files[k] || []), sc = $('.scroll'), top = sc.scrollTop, high = barHigh();
+  if (files.length > FILES) { drop(`Up to ${FILES} files in one message.`); return false; }
+  S.drafts[k] = [draft().trim(), (S.drafts[k] || '').trim()].filter(Boolean).join('\n');
+  if (files.length) S.files[k] = files;
+  boxEmpty(id);
+  if (S.end) sc.scrollTop = sc.scrollHeight;
+  writing.glide(S.end ? sc.scrollTop - top : 0, Math.max(0, high - barHigh()));
+  return true;
+}
+const barHigh = () => $('.box').offsetHeight - (writing.high() || 0);
+function boxEmpty(id) { delete S.files[id]; delete S.drafts[id]; saveDrafts(); $('#text').value = ''; grow(); drawPics(); }
 // Words, files and what was picked, as one message: it waits like any other while the Mac is away.
 // ask: the question it answers. (With a password in what's typed, the message on its way doesn't show it.)
 function ownSend(id, q, picked, ask) {
@@ -578,7 +595,7 @@ function needHtml(x) {
 function ownGo(b) {
   const q = b.dataset.own;
   if (!ownHas(q)) return;
-  if (!b.closest('.near')) { const c = S.card; if (c && c.q === q) ownSend(c.id, q, labels(c), c.title); return; }
+  if (!b.closest('.near')) { const c = S.card; if (c && c.q === q && boxToo(q)) ownSend(c.id, q, labels(c), c.title); return; }
   const x = (voice.V.call || {}).card, c = x && x.card;
   if (c) ownSend(x.id, q, labels(c), c.title);
 }
@@ -948,6 +965,9 @@ function took(l) {
   drawCard();
   setTimeout(() => { if (S.held && S.held.q === c.q) { S.heldLong = true; drawCard(); } }, 160);
 }
+// (An iPhone may never say that a finger went, when something of its own took over: the next touch anywhere tells, or the page put away.)
+let unheld = () => {};
+for (const [x, ev] of [[document, 'touchstart'], [document, 'visibilitychange'], [window, 'pagehide']]) x.addEventListener(ev, (e) => unheld(e), { passive: true, capture: true });
 // A swipe down on the card folds it (not in its words while there's more of them above): its top edge goes with the finger, and
 // runs on from there when it's let go. The finger is followed at what it touched: that hears of it to the end, also when the card
 // is drawn anew meanwhile.
@@ -978,6 +998,7 @@ function swipes(box) {
     free();
     if (far) deckDo('fold');
   }
+  unheld = (e) => { if (on && !(e.touches && mine(e.touches))) { v = 0; free(); } };
   box.addEventListener('touchstart', (e) => {
     if (on && mine(e.touches)) return;
     free();
@@ -1074,18 +1095,20 @@ function drawFirst() {
 function send(say) {
   const t = S.talk, text = say || draft().trim(), files = (say ? [] : S.files[t.id] || []).map(({ name: n, type, data }) => ({ name: n, type, data }));
   if (!text && !files.length) return;
-  const sc = $('.scroll'), top = sc.scrollTop, high = $('.box').offsetHeight - (writing.high() || 0), were = answers();
+  // (With something on the card itself, written or ticked: as from its own arrow.)
+  const c = say ? null : S.boxQ;
+  if (c && (ownHas(c.q) || picks(c.q).size) && boxHas(c.q)) { if (boxToo(c.q)) ownSend(c.id, c.q, labels(c), c.title); return; }
+  const sc = $('.scroll'), top = sc.scrollTop, high = barHigh(), were = answers();
   const m = { mid: rand(9), id: t.id, text, files, q: S.boxQ ? S.boxQ.q : '', ask: S.boxQ ? S.boxQ.title : '', at: Date.now() };
   if (!say) {
   for (const f of S.files[t.id] || []) if (f.url) URL.revokeObjectURL(f.url);
-  delete S.files[t.id]; delete S.drafts[t.id]; saveDrafts();
-  $('#text').value = ''; grow(); drawPics();
+  boxEmpty(t.id);
   }
   S.out.push(m); db('readwrite', (s) => s.put(m)).then((k) => { m.safe = k === m.mid; });
   S.end = true; drawFirst(); drawTail(); answersCome(were);
   // (The box is smaller at once; its top edge and the conversation above come down together.)
   sc.scrollTop = sc.scrollHeight;
-  writing.glide(sc.scrollTop - top, Math.max(0, high - ($('.box').offsetHeight - (writing.high() || 0))));
+  writing.glide(sc.scrollTop - top, Math.max(0, high - barHigh()));
   pump();
 }
 const b64 = (buf) => { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
@@ -1119,6 +1142,8 @@ async function pump() {
         S.files[box] = m.files.map((f) => Object.assign({ url: /^image\//.test(f.type) ? URL.createObjectURL(new Blob([f.data], { type: f.type })) : '' }, f)).concat(S.files[box] || []);
         if (m.own) { for (const t of app.querySelectorAll(`.pown[data-own="${CSS.escape(m.q)}"] textarea`)) t.value = S.drafts[box]; ownDraw(m.q); } else if (S.page === 'talk' && S.talk && S.talk.id === m.id) { $('#text').value = S.drafts[m.id]; grow(); drawPics(); }
         S.out = S.out.filter((x) => x !== m);
+        // (Its question may be over by now: then they go on in the message box, as with one answered elsewhere: deckNow.)
+        if (m.own) { if (!S.decks.has(m.id)) S.decks.set(m.id, deckNew()); const D = S.decks.get(m.id); D.were = new Map(D.were || []).set(m.q, { id: m.id, who: '' }); drawCard(); }
       }
       if (end) { m.gone = true; await db('readwrite', (s) => s.delete(m.mid)); setTimeout(() => { if (S.out.includes(m)) { S.out = S.out.filter((x) => x !== m); drawTail(); } }, 1500); }
     }
@@ -1627,7 +1652,7 @@ const DO = {
     if (document.activeElement) document.activeElement.blur();
     heard.stop();
     voice.start(S.page === 'talk' && S.talk ? { id: S.talk.id, name: S.talk.name } : null);
-  }, take: () => voice.take(), voicex: () => voice.close(), decline: () => answer('decline', {}), picked: () => { const c = S.card, l = labels(c); if (ownHas(c.q)) { ownSend(c.id, c.q, l, c.title); return; } if (!l.length) { drop('Pick at least one, or reply in your own words.'); return; } answer('answer', { choice: 'answer', picked: l }); },
+  }, take: () => voice.take(), voicex: () => voice.close(), decline: () => answer('decline', {}), picked: () => { const c = S.card, l = labels(c); if (!boxToo(c.q)) return; if (ownHas(c.q)) { ownSend(c.id, c.q, l, c.title); return; } if (!l.length) { drop('Pick at least one, or reply in your own words.'); return; } answer('answer', { choice: 'answer', picked: l }); },
   dnext: () => deckDo('next'), dfold: () => deckDo('fold'), dopen: () => deckDo('open'),
 };
 app.addEventListener('click', (e) => {
@@ -1711,6 +1736,7 @@ function fit() {
   if (!vv) return;
   const kb = window.innerHeight - vv.height > 120, had = app.classList.contains('kb');
   app.style.height = kb ? `${vv.height}px` : ''; app.style.top = kb ? `${vv.offsetTop}px` : '';
+  if (kb !== had && cards.held()) unheld({}); // (a card is lower with the keyboard up: one held down goes back, the conversation with it, and stands as it is now)
   if (app.classList.toggle('kb', kb) !== had && S.talk && !S.talk.now) { S.rowOf = ''; const r = $('.rowroom'); if (r) r.remove(); }
   // Turned or pinched: the full height isn't known now, so a keyboard that was up still is, until the height grows.
   if (vv.width !== wide) { wide = vv.width; tall = 0; low = up ? vv.height : 0; even = null; hadKeys = up; }
