@@ -5,6 +5,7 @@
 const KIND = { picture: 'Picture', sound: 'Sound', words: 'Titles', zoom: 'Zooms' };
 const TALL = 52, LOW = 24; // a row with recordings, and any other; as in video.css
 const PIC = 110; // a recording's pictures are this wide, up to twice
+const SLIM = 8; // clips narrower than this share one
 const GAP = 2; // between two clips
 const PARTS = 480; // a track's sound over the whole video
 
@@ -92,7 +93,7 @@ export class StripRows {
   paint() {
     cancelAnimationFrame(this.raf); this.raf = 0;
     if (!this.rows.length) return;
-    this.need = []; this.want.clear(); this.unheard = [];
+    this.need = []; this.want.clear(); this.unheard = []; this.strip.since = performance.now();
     const css = getComputedStyle(this.el);
     this.ink = { ground: css.getPropertyValue('--bg-soft'), edge: css.getPropertyValue('--v-edge'), wave: css.getPropertyValue('--v-wave') };
     for (const r of this.rows) {
@@ -164,9 +165,12 @@ export class StripRows {
   }
   // What each recording shows as it goes on: a clip is halved, and halved again, as it gets wider, each part with the
   // picture of its middle. (Not one more at a time: all of them would move at every step.) Far in, a part is a frame, or a few.
+  // Hundreds of clips, all the way out: of those too narrow to tell apart only one in each bit of the row is read, by its time (so scrolling asks for no others).
   pictures(r) {
     const V = this.view, H = r.tall ? TALL : LOW, g = this.canvas(r, H), dpr = devicePixelRatio, fps = this.P.fps, snap = (x) => Math.round(x * dpr) / dpr;
+    let bit = -1, last = null;
     for (const { k } of r.parts) {
+      const was = bit, slim = (k.end - k.at) * V.k < SLIM; bit = Math.floor(k.at * V.k / SLIM);
       const a = V.x(k.at), b = Math.max(a + 3, V.x(k.end) - GAP), len = k.end - k.at;
       if ((k.still && !r.tall) || b < 0 || a > V.room) continue;
       let each = len / 2 ** Math.max(0, Math.floor(Math.log2(len * V.k / PIC)));
@@ -180,9 +184,12 @@ export class StripRows {
         if (x > V.room) break;
         // (Frames: each one's own. Else the middle of its part.)
         const at = ms(Math.min(k.end - 0.5 / fps, k.at + (i + (whole ? 0 : 0.5)) * each)), p = k.still ? S.near(0, 0, 0) : S.near(at, k.from * 1000 - 1, k.to * 1000 + 1);
+        const shares = slim && bit === was;
+        if (!p.c && shares) p.c = last || S.near(at, -Infinity, Infinity).c;
+        last = p.c;
         if (p.c) { const z = Math.max(w / p.c.width, H / p.c.height), sw = w / z, sh = H / z; g.drawImage(p.c, (p.c.width - sw) / 2, (p.c.height - sh) * 0.46, sw, sh, x, 0, w, H); }
         if (i) { g.fillStyle = this.ink.edge; g.fillRect(x, 0, 1, H); }
-        if (p.off > each * k.speed * 150 && !S.bad.has(at)) { this.need.push({ S, ms: at }); this.want.add(`${S.file}|${at}`); }
+        if (!shares && p.off > each * k.speed * 150 && !S.bad.has(at)) { this.need.push({ S, ms: at }); this.want.add(`${S.file}|${at}`); }
       }
       g.restore();
     }

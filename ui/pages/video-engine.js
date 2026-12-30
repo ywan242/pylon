@@ -413,7 +413,7 @@ class Source {
   add(ms, c) { if (!this.pics.has(ms)) { this.list.push(ms); this.list.sort((a, b) => a - b); } this.pics.set(ms, { c, used: performance.now() }); }
 }
 export class Strip {
-  constructor(url) { this.url = url; this.files = new Files(url); this.sources = new Map(); this.pts = new WeakMap(); this.heard = new Map(); }
+  constructor(url) { this.url = url; this.files = new Files(url); this.sources = new Map(); this.pts = new WeakMap(); this.heard = new Map(); this.since = 0; }
   source(file) { if (!this.sources.has(file)) this.sources.set(file, new Source(file)); return this.sources.get(file); }
   // Reads these moments of it (ms, in order). got(i): after each; false: no more of them.
   async run(S, times, got) {
@@ -438,12 +438,15 @@ export class Strip {
     } catch (e) { console.error('A picture for the strip:', S.file, e.message); for (const ms of times.slice(i)) S.bad.add(ms); }
     this.room();
   }
-  // Not more than so many: those not seen for longest go.
+  // Not more than so many: those not seen for longest go, never one now on the screen (it would be read again, and again). since: when it was last drawn.
   room() {
     const all = [...this.sources.values()].flatMap((s) => [...s.pics].map(([ms, p]) => ({ s, ms, used: p.used })));
     if (all.length <= HELD) return;
     all.sort((a, b) => a.used - b.used);
-    for (const { s, ms } of all.slice(0, all.length - HELD * 0.8)) { s.pics.delete(ms); s.list.splice(s.list.indexOf(ms), 1); }
+    for (const { s, ms, used } of all.slice(0, all.length - HELD * 0.8)) {
+      if (used >= this.since) break;
+      s.pics.delete(ms); s.list.splice(s.list.indexOf(ms), 1);
+    }
   }
   // How loud a clip is from t0 to t1 of the video, as it's heard there; undefined: not listened to yet.
   heardAt(P, T, k, said, t0, t1) {
