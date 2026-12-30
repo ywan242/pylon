@@ -204,7 +204,7 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 /* Its contents keep their full width, pinned to the right: while it slides they stay still. */
 .tp .pane > * { flex: none; align-self: flex-end; width: calc(100vw - var(--leftw, clamp(340px, 40vw, 440px)) - 1px); }
 .tp .pane > .pbody { flex: 1; }
-.ptoggle { position: fixed; top: 8px; right: 8px; z-index: var(--z-sticky); -webkit-app-region: no-drag; }
+.ptoggle { position: fixed; top: 12px; right: 8px; z-index: var(--z-sticky); -webkit-app-region: no-drag; }
 .ptoggle.on { color: var(--text); }
 /* On the button while the panel is shut: something new (blue), or a page that needs the user (orange). */
 .pdot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); } .pdot.hands { background: var(--agent); }
@@ -449,7 +449,7 @@ body.float .ask { margin-bottom: 6px; padding: 10px 12px; } body.float .qpics { 
 /* The panel: the page it works in, beside the conversation. The page itself is laid over .pbody. */
 .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--bg); }
 /* One row over the page: its tabs, then the layout button. */
-.ptop { height: 44px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 44px 0 var(--s-2); border-bottom: 1px solid var(--line); }
+.ptop { height: 52px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 44px 0 var(--s-2); border-bottom: 1px solid var(--line); }
 .ptablist { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--s-1); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .ptablist::-webkit-scrollbar { display: none; }
 /* A page's back, reload and address (or its own bar): a row of its own under the tabs. */
@@ -660,7 +660,7 @@ body.float .ask { margin-bottom: 6px; padding: 10px 12px; } body.float .qpics { 
 .fname.on { color: var(--accent-text); }
 
 /* A task's top row (no tab row above it): its title. It moves the window, like the tab row. */
-.thead { height: 44px; flex: none; display: flex; align-items: center; gap: var(--s-2); padding: 0 48px 0 var(--s-5); }
+.thead { height: 52px; flex: none; display: flex; align-items: center; gap: var(--s-2); padding: 0 48px 0 var(--s-5); }
 .thead.on { border-bottom: 1px solid var(--line); } /* one line with the panel's tabs beside it */
 /* The panel's switch sits at the window's right: room for it only when it's there and over this row. */
 .side2 .thead, .tp:has(> .ptoggle[hidden]) .thead { padding-right: var(--s-2); }

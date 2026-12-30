@@ -7,7 +7,7 @@ const theirs = (s) => s.kind === 'you' && !s.from && s.by !== 'pylon'; // the us
 const WORK = new Set(['cmd', 'sent', 'agent', 'crew', 'changed', 'signup']);
 const cutOff = (s) => s.kind === 'cmd' && s.state === 'error' && String(s.out || '').trim() === 'Stopped.';
 // A turn begins with what the user says; with an agent's message, or an answer to a card, only when the one before it was over
-// (s.in: it came in while the agent worked).
+// (s.in: it came in while the agent worked). The cards of what it made come after its answer: last is the step before those.
 function begins(s, last) {
   if (s.kind !== 'you' || s.sub) return false;
   if (!last || (theirs(s) && !s.answer)) return true;
@@ -36,7 +36,7 @@ function turnsOf(t, from, o = {}) {
     const s = S[i];
     if (s.sub) continue;
     if (!k || begins(s, last)) { if (k) k.to = i; out.push(k = { key: i, from: i, to: S.length }); }
-    last = s;
+    if (s.kind !== 'made') last = s;
   }
   if (out.length && o.ahead) Object.assign(out[0], { key: o.ahead.i, ahead: o.ahead });
   // What the user said meanwhile is a turn of its own here, but all of it goes on until the last one is over.
@@ -85,7 +85,7 @@ function goesIn(t, i) {
 // The part of a turn before step n, for who has only the rest: { i: where it begins, at, who, work, waited }, or null.
 // had: the first step that's here at all; more: this same for that one, from who has them all.
 function aheadOf(steps, n, had = 0, more = null) {
-  const prev = (i) => { while (--i >= had && steps[i].sub); return i; };
+  const prev = (i) => { while (--i >= had && (steps[i].sub || steps[i].kind === 'made')); return i; };
   if (n <= 0 || n >= steps.length) return null;
   let i = n, p = prev(i);
   if (p < had) return more;

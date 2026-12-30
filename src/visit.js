@@ -42,7 +42,7 @@ function stepIn(x, v) {
   if (x.shown) o.shown = true;
   if (x.in) o.in = true; // (it came in while the agent worked: turns.js)
   if (o.kind === 'you') Object.assign(o, said(x, v));
-  if (['you', 'made'].includes(o.kind)) { const l = THEIRS.cardsIn(x.things), c = o.kind === 'you' && THEIRS.commentsIn(x.comments); if (l.length) o.things = l; else if (o.kind === 'made') return { kind: 'plan' }; if (c) o.comments = c; }
+  if (['you', 'made'].includes(o.kind)) { const l = THEIRS.cardsIn(x.things), c = o.kind === 'you' && THEIRS.commentsIn(x.comments); if (l.length) o.things = l; else if (o.kind === 'made') o.things = []; if (c) o.comments = c; }
   if (o.kind === 'cmd') o.cmd = o.cmd || ''; else if (o.kind === 'files') o.names = o.names || []; else if (o.kind === 'agent') o.title = o.title || 'Subagent'; else if (o.kind !== 'plan') o.text = o.text || '';
   return o;
 }

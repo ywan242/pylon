@@ -25,7 +25,10 @@ the user sees each right version at once, and while it's wrong, the last right o
   pyl video convert <video> <file>              an H.264 copy of a recording Pylon can't play (ProRes and the like)
   pyl video export <video> [--out <file.mp4>] [--height 720]
                                                 the finished file; --out <name>.srt: its captions as a file
-  pyl video versions <video> | restore <video> <version> | open <video> | delete <video>
+  pyl video open <video> [--asked]              its page, where the user plays it and comments, beside the conversation
+                                                (--asked: in front, as the user asked you to open it). An
+                                                exported file is only a player
+  pyl video versions <video> | restore <video> <version> | delete <video>
 
 media/: copy files in with cp -c (takes no space on the same disk). mp4, mov, webm, mp3, wav, m4a, png, jpg and the like;
 one Pylon can't play, check says so.
@@ -173,7 +176,7 @@ async function run(D, h, argv, who, ctx) {
     if (sub === 'open' || sub === 'show') {
       const it = find();
       if (!(await read())) return NO;
-      return D.open(it) ? { out: `${store.summary(it).title} is open ${ctx.task ? 'beside the task' : 'in Pylon'}.`, code: 0 } : { out: 'It couldn’t be shown in Pylon. It’s saved; the user finds it in Videos.', code: 1 };
+      return D.open(it) ? { out: `${store.summary(it).title} is open ${ctx.task ? 'beside the conversation' : 'in Pylon'}.`, code: 0 } : { out: 'It couldn’t be shown in Pylon. It’s saved; the user finds it in Videos.', code: 1 };
     }
     if (sub === 'delete') {
       const it = find(), d = store.summary(it);

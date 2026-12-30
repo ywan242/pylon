@@ -26,10 +26,11 @@ const base = (p) => String(p).split('/').pop();
 const IMG = /\.(png|jpe?g|gif|webp|heic)$/i;
 const { IS_SOUND } = require('../ui/pages/sounds');
 const files = (l) => (l || []).map((p) => ({ name: base(p), img: IMG.test(p), ...(IS_SOUND.test(p) ? { aud: true } : {}) }));
-const THING = { design: 'Design', note: 'Note', sheet: 'Sheet', doc: 'File', shown: 'File' };
+const THING = Object.assign({ shown: 'File' }, Object.fromEntries(require('./kinds').KINDS.map((k) => [k.kind, k.name])));
+const noteOf = (now) => (['gone', 'arch'].includes(now.state) ? '' : [now.long, now.work ? 'in progress' : ''].filter(Boolean).join(' · '));
 const things = (t, l) => (l || []).map((x) => {
   const now = (t.thingNow || {})[`${x.kind}|${x.ws}|${x.item}|${x.at}`] || { title: x.title, state: '' };
-  return { kind: x.kind, name: now.title, sub: [THING[x.kind], now.state === 'gone' ? 'can’t be found' : now.state === 'arch' ? 'archived' : ''].filter(Boolean).join(' · '), pic: !!x.pic };
+  return { kind: x.kind, name: now.title, sub: [THING[x.kind], now.state === 'gone' ? 'can’t be found' : now.state === 'arch' ? 'archived' : now.work ? 'in progress' : ''].filter(Boolean).join(' · '), pic: !!x.pic, ...(noteOf(now) ? { note: noteOf(now) } : {}) };
 });
 
 // What an agent at work is doing, in a few words, and since when. look: it can be opened (doing).
@@ -83,7 +84,7 @@ function maker(t, mac, lines) {
   function walk(from, to, may = () => true) {
     for (let i = from; i < to; i++) {
       const s = t.steps[i], k = String(i);
-      if (s.sub || !may(i)) continue; // (sub: a subagent's)
+      if (s.sub || !may(i) || (s.kind === 'made' && !(s.things || []).length)) continue; // (sub: a subagent's; no things: its cards moved under the answer)
       if (s.kind === 'cmd') {
         if ((/^pyl crew\b/.test(s.cmd || '') && s.state !== 'error') || STEPS.sentHere(t, s, i)) continue;
         const read = /^read (\S+)$/.exec(s.cmd || '');
@@ -183,7 +184,7 @@ function runsOf(t, items) {
 function cardOf(t, mac) {
   const a = t.ask;
   // What it's about, as a row: a design, a note, a sheet, a picture or a file (an answer's picture: only that there is one).
-  const about = a ? (a.things || []).map((x) => ({ kind: x.kind, name: x.title, sub: [{ design: 'Design', note: 'Note', sheet: 'Sheet' }[x.kind], x.kind === 'pic' ? x.sub : ''].filter(Boolean).join(' · '), pic: !!x.pic, still: x.kind === 'pic' && !x.pic })).concat((a.files || []).map((f) => ({ kind: 'file', name: String(f).split('/').pop(), sub: 'File', pic: false }))) : [];
+  const about = a ? (a.things || []).map((x) => ({ kind: x.kind, name: x.title, sub: [THING[x.kind], x.kind === 'pic' ? x.sub : ''].filter(Boolean).join(' · '), pic: !!x.pic, still: x.kind === 'pic' && !x.pic })).concat((a.files || []).map((f) => ({ kind: 'file', name: String(f).split('/').pop(), sub: 'File', pic: false }))) : [];
   if (a && a.type === 'question') return { q: a.id, k: 'question', title: a.ask, options: (a.options || []).map((o) => ({ label: o.label, what: o.desc || '', ...(o.pic ? { pic: true } : {}) })), multi: !!a.multi, own: true, ...(about.length ? { about } : {}) };
   if (a) return { q: a.id, k: 'approve', title: a.ask || a.title, detail: String(a.detail || '').length > 4000 ? `${cut(a.detail, 4000)}\n\nAll of it is on ${mac}.` : a.detail || '', mono: !!a.mono, yes: a.yes || 'Allow', no: a.no || 'Don’t allow', risky: !!a.risky, ...(a.left ? { left: true } : {}), ...(about.length ? { about } : {}) };
   const NEVER = 'Keys and cards are never typed on a phone.';

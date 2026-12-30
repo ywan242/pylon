@@ -101,6 +101,8 @@ select.field { padding-right: 6px; }
 .pyl-side-show[hidden] { display: none; }
 .pyl-side-show.needs::after { content: ''; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--agent); box-shadow: 0 0 0 2px var(--bg); }
 body.sidehid .thead, body.sidehid .hhead, body.sidehid .chd, body.sidehid .fhd, body.sidehid:is(.notespage, .designspage, .dashlist, .videolist) .ui-page-head { padding-left: max(124px, var(--page-pad)); }
+/* (On one line with those buttons, a page's large title too.) */
+body.sidehid :is(.hhead, .chd, .fhd, .ui-page-head) { height: 52px; }
 body.sidehid .navhead { padding-top: 40px; }
 body.sidemove :is(.thead, .hhead, .chd, .fhd, .ui-page-head) { transition: padding-left var(--d-slow) var(--ease-move); }
 /* An app's list with no tab row above it: its header moves the window. */
@@ -111,8 +113,9 @@ body:is(.notespage, .designspage, .dashlist, .videolist):not(.framed) .ui-page-h
 .wspick { -webkit-app-region: no-drag; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; margin-left: 2px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-faint); font: inherit; font-size: var(--t-sm); cursor: pointer; transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); }
 .wspick:hover, .wspick[aria-expanded="true"] { background: var(--hover); color: var(--text); }
 
-/* The page bar (pageBar in common.js): one line over an app's page, 44px like an agent's header. */
-.ui-page-head.pgbar, .ui-page .ui-page-head.pgbar { height: 44px; padding: 0 var(--s-3) 0 var(--s-5); gap: var(--s-2); border-bottom: 1px solid var(--line); }
+/* The page bar (pageBar in common.js): one line over an app's page, 52px like an agent's header: the window's buttons
+   (src/main.js, trafficLightPosition) and the side panel's row are at that height, so all is on one line. */
+.ui-page-head.pgbar, .ui-page .ui-page-head.pgbar { height: 52px; padding: 0 var(--s-3) 0 var(--s-5); gap: var(--s-2); border-bottom: 1px solid var(--line); }
 .pgbar h1 { font-size: var(--t-md); line-height: 20px; font-weight: 600; }
 .pgbar .ui-count, .pgbar .meta { color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pgbar .meta { margin-left: 4px; min-width: 0; }
@@ -144,9 +147,9 @@ body.framed .pgbar :is(h1, .meta, .ui-count, .back, .appi) { display: none; }
 .irow > svg { width: 16px; height: 16px; flex: none; color: var(--text-dim); }
 .irow.sel { background: var(--accent-soft); }
 /* A thing's icon in its app's color, lighter in dark; a file or a picture stays gray. */
-.k-note { --k: var(--c-orange); } .k-sheet { --k: var(--c-green); } .k-design { --k: var(--c-pink); } .k-folder { --k: var(--accent); }
-:is(.k-note, .k-sheet, .k-design, .k-folder), .irow > svg:is(.k-note, .k-sheet, .k-design, .k-folder) { color: var(--k); fill: color-mix(in srgb, var(--k) 14%, transparent); }
-@media (prefers-color-scheme: dark) { .k-note { --k: color-mix(in srgb, var(--c-orange) 68%, #fff); } .k-sheet { --k: color-mix(in srgb, var(--c-green) 68%, #fff); } .k-design { --k: color-mix(in srgb, var(--c-pink) 68%, #fff); } }
+.k-note { --k: var(--c-orange); } .k-sheet { --k: var(--c-green); } .k-design { --k: var(--c-pink); } .k-folder { --k: var(--accent); } .k-video { --k: var(--c-yellow); } .k-dashboard { --k: var(--c-blue); }
+:is(.k-note, .k-sheet, .k-design, .k-folder, .k-video, .k-dashboard), .irow > svg:is(.k-note, .k-sheet, .k-design, .k-folder, .k-video, .k-dashboard) { color: var(--k); fill: color-mix(in srgb, var(--k) 14%, transparent); }
+@media (prefers-color-scheme: dark) { .k-note { --k: color-mix(in srgb, var(--c-orange) 68%, #fff); } .k-sheet { --k: color-mix(in srgb, var(--c-green) 68%, #fff); } .k-design { --k: color-mix(in srgb, var(--c-pink) 68%, #fff); } .k-video { --k: color-mix(in srgb, var(--c-yellow) 68%, #fff); } .k-dashboard { --k: color-mix(in srgb, var(--c-blue) 68%, #fff); } }
 .irow .nm { flex: 1; min-width: 0; }
 .irow .nm b { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: var(--w-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .irow .nm b > .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

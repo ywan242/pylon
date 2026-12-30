@@ -8,7 +8,8 @@
 // (what they ask isn't done): two awake would both save, both answer. The Mac's own things (menus,
 // file windows, the clipboard, notifications) show on the Mac that asked. Everything behind the
 // screens (agents, files, connections) is one, whoever asks.
-const { app, BaseWindow, Menu, dialog, clipboard, shell, webContents, nativeImage, Notification } = require('electron');
+const { app, BaseWindow, Menu, dialog, clipboard, shell, webContents, nativeImage } = require('electron');
+const { notify } = require('./notify');
 const { EventEmitter } = require('events');
 const path = require('path');
 const fs = require('fs');
@@ -173,7 +174,7 @@ class Home extends EventEmitter {
   sit(seat, a) {
     if (this.quitting) throw new Error('Pylon is closing there.');
     const again = seat.on && a.boot === this.boot;
-    Object.assign(seat, { on: true, size: sizeOf(a), focused: !!a.focused, last: '', used: Date.now() });
+    Object.assign(seat, { on: true, size: sizeOf(a), focused: !!a.focused, last: '', badge: -1, used: Date.now() });
     if (!again) seat.hold = [];
     this.o.sit(seat, again);
     clearInterval(seat.timer);
@@ -315,7 +316,7 @@ class Home extends EventEmitter {
   }
   // A notification on that device (seat), or on this Mac.
   note(o, seat) {
-    if (!seat || !seat.on || !seat.link.isOpen) return new Notification(o);
+    if (!seat || !seat.on || !seat.link.isOpen) return notify(o);
     const n = new EventEmitter();
     n.show = () => { seat.ask('notify', { title: o.title, body: o.body }).then((clicked) => { if (clicked) seat.screen.run(() => n.emit('click')); }, () => {}); };
     n.close = () => {};

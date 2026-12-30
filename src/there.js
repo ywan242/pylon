@@ -3,7 +3,8 @@
 // its own with a view for each of that Pylon's, loading its pages from there and passing on what
 // they ask. Nothing is kept here but the pages' own small settings (what's folded). When the
 // connection drops the last screen stays, faded, with what was typed in it, and goes on when it's back.
-const { app, BaseWindow, WebContentsView, Menu, session, shell, systemPreferences, Notification, nativeTheme } = require('electron');
+const { app, BaseWindow, WebContentsView, Menu, session, shell, systemPreferences, nativeTheme } = require('electron');
+const { notify } = require('./notify');
 const { EventEmitter } = require('events');
 const path = require('path');
 const fs = require('fs');
@@ -11,6 +12,7 @@ const crypto = require('crypto');
 const { Link, pack, unpack, deviceName } = require('./link');
 const { real, sendFile } = require('./home');
 const { keepTyped, typedIn } = require('./typed');
+const DOCK = require('./dock');
 
 const EARLY_MS = 5000; // said to a page not made here yet: kept this long
 const KEEP_VIEWS = 10; // pages not on screen that stay as they are, for coming back to
@@ -96,6 +98,7 @@ class There extends EventEmitter {
   say(state) {
     clearTimeout(this.lostT); clearTimeout(this.helloT); this.small = false;
     this.state = state;
+    if (state === 'far' || state === 'taken') DOCK.dot('there', false); // (what waits there isn't heard of any more; it's said again once it's back)
     if (state === 'opening' || state === 'lost') this.lostT = setTimeout(() => this.say('far'), LOST_MS);
     const show = state !== 'on';
     if (show) {
@@ -230,7 +233,7 @@ class There extends EventEmitter {
     else if (name === 'copy') { if (d.t) real.write.call(require('electron').clipboard, d.t); else real.clear.call(require('electron').clipboard); }
     else if (name === 'browse') { if (/^(https?|mailto):/i.test(d.u)) real.external.call(shell, d.u); }
     else if (name === 'theme') nativeTheme.themeSource = d.t;
-    else if (name === 'badge') { if (app.dock) app.dock.setBadge(d.n ? String(d.n) : ''); }
+    else if (name === 'badge') { DOCK.dot('there', d.n > 0); }
   }
   // Another conversation, not drawn yet: the one on screen stays over it until it has (task-drawn), or for HOLD_MS.
   hold(s) {
@@ -416,7 +419,7 @@ class There extends EventEmitter {
     l.handle('box', async (o) => { const r = await real.box.call(dialog, this.win, o); return { response: r.response, checkboxChecked: r.checkboxChecked }; });
     l.handle('paste', () => real.read.call(clipboard));
     l.handle('notify', (o) => new Promise((done) => {
-      const n = new Notification({ title: String(o.title || '').slice(0, 120), body: String(o.body || '').slice(0, 240) });
+      const n = notify({ title: String(o.title || '').slice(0, 120), body: String(o.body || '').slice(0, 240) });
       n.on('click', () => { this.win.show(); this.win.focus(); done(true); });
       n.on('close', () => done(false));
       setTimeout(() => done(false), 10 * 60000);
@@ -436,6 +439,7 @@ class There extends EventEmitter {
     if (this.ended) return;
     if (this.link.isOpen && this.state === 'on') { const drafts = await this.settle(); await Promise.race([this.link.call('leave', { drafts }).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]); }
     this.ended = true;
+    DOCK.dot('there', false);
     clearTimeout(this.lostT);
     this.link.end();
     if (!this.win.isDestroyed()) this.win.destroy();
