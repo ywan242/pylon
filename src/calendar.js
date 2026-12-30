@@ -96,7 +96,7 @@ class Calendar extends EventEmitter {
   }
   /* Direct editing: an agent may edit calendars.json and entries.json itself (any tool), then
      `pyl calendar check` reads them, checks each entry by the same rules as add, and says what
-     would change against what Pylon has; the user approves, and only then is it Pylon's. */
+     changed against what Pylon has; only then is it Pylon's. */
   readFiles() {
     const errors = [];
     const read = (f, what) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { errors.push(`${path.basename(f)} isn't valid JSON (${e.message.split('\n')[0]}): it holds ${what}.`); return null; } };
@@ -167,8 +167,6 @@ class Calendar extends EventEmitter {
     KEEP.writeJson(this.calFile, this.cals);
     this.saveEntries();
   }
-  // The files back as Pylon has them (an edit the user said no to, or one never checked).
-  restoreFiles() { KEEP.writeJson(this.calFile, this.cals); KEEP.writeJson(this.entFile, this.entries); }
   // Each time an entry happens between two moments: { entry, start: Date, end: Date }.
   occurrences(from, to) {
     const out = [];

@@ -708,7 +708,6 @@ function setupApps(M) {
     if (rest[0] === 'help' && rest.length === 1 || rest.some((x) => /^(--help|-h)$/.test(x))) return { out: helpOf(app, fn), code: 0 };
     let args;
     try { args = argsOf(f, rest, readFrom(ctx)); } catch (e) { return { out: `${e.message}\n\n${helpOf(app, fn)}`, code: 64 }; }
-    if (!(await h.appAllowed(app, f.does, who, `pyl ${cmd} ${fn} ${rest.join(' ')}`.trim().slice(0, 300), ctx))) return ctx.noAnswer ? { out: `No answer from the user about pyl ${cmd} ${fn} (the card ran out of time). That isn’t a no: ask them, then try again.`, code: 6 } : { out: `The user said no to pyl ${cmd} ${fn}.`, code: 2 };
     try {
       if (ctx.task) try { St.worked(cmd, [], ctx.task); } catch (e) { /* not recorded */ }
       const v = await runner.call(ws, cmd, fn, args, { by: { name: M.me(), agent: who, task: ctx.task || '' }, me: M.me(), from: 'pyl', task: ctx.task || '' });
@@ -802,7 +801,6 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
     if (sub === 'files') {
       let app;
       try { app = St.get(cmd); } catch (e) { return { out: `${e.message}\n\nFix it, then pyl apps check ${cmd}.`, code: 1 }; }
-      if (!(await h.appAllowed(app, 'change', who, `Edit ${app.name}'s data files directly`, ctx))) return { out: 'The user said no.', code: 2 };
       if (ctx.task) try { St.worked(cmd, [], ctx.task); } catch (e) { /* not recorded */ }
       const dir = path.join(St.folder(cmd), 'data');
       const list = [];

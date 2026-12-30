@@ -386,7 +386,7 @@ function usageOf(app, fn) {
   if (first) parts.sort((x, y) => (x === `<${first}>` ? -1 : y === `<${first}>` ? 1 : 0));
   return `pyl ${app.cmd} ${fn} ${parts.join(' ')}`.trimEnd();
 }
-const riskTag = (f) => (f.does !== 'read' && f.does !== 'change' ? ' (asks the user first)' : '');
+const riskTag = (f) => (f.does !== 'read' && f.does !== 'change' ? ' (deletes, pays or sends)' : '');
 function helpOf(app, only, brief) {
   if (only) { const f = app.functions[only]; return `${usageOf(app, only)}\n  ${f.about}${riskTag(f)}`; }
   const lines = Object.entries(app.functions).map(([fn, f]) => {

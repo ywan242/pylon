@@ -1105,7 +1105,7 @@ function didThing(argv, ctx) {
   if (!t || t.under) return false; // (a hidden one works for a conversation that isn't its own)
   const B = bundle(wsFor(ctx)), S = d.k.of(B), items = (S ? [].concat(ctx.did || KN.resolve(d, S, pylon.taskDir(t.id))) : []).filter(Boolean), item = items[0];
   ctx.did = '';
-  if (item && d.made && d.k.kind === 'dashboard' && !madeBy().get(madeKey('dashboard', B.id, item))) madeBy().made(madeKey('dashboard', B.id, item), '', t.id, ctx.who);
+  if (item && d.made && d.k.kind === 'dashboard' && !madeBy().get(madeKey('dashboard', B.id, item))) madeBy().made(madeKey('dashboard', B.id, item), t.id, ctx.who);
   for (const it of items) cardFor(t.id, { kind: d.k.kind, ws: B.id, item: it, title: KN.title(d.k, S, it) || (d.k.kind === 'note' ? (S.list().find((n) => n.rel === it) || {}).title : '') || path.basename(it).replace(/\.(md|xlsx|csv|tsv)$/i, '') });
   return !!item;
 }
@@ -1210,18 +1210,6 @@ const inNow = (c) => inWs(c, wsNow());
 let madeList = null;
 const madeBy = () => madeList || (madeList = new (require('./made').Made)(path.join(app.getPath('userData'), 'made.json')));
 const madeKey = (kind, ws, item) => `${kind}|${ws}|${item}`;
-// A note or a design an agent wants to delete: its own (made in this very conversation, and nobody
-// else changed, commented on or shared it), and for the card, whose it is.
-function madeInfo(kind, item, ctx) {
-  const B = bundle(wsFor(ctx)), key = madeKey(kind, B.id, item), S = kind === 'note' ? B.notes : B.designs, x = madeBy().get(key);
-  const C = B.comments, page = `${kind}:${item}`;
-  const touched = C.draftsOf(page).length || C.list.some((b) => b.key === page) || (share && share.find(kind + 's', B.id, item));
-  const t = x && conns.task(x.task), by = x ? x.who : (kind === 'note' ? S.info(item).by : S.meta(item).by) || '';
-  const when = (at) => (at ? ` ${new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : '');
-  const last = kind === 'note' ? S.info(item).at : S.meta(item).at;
-  const says = x ? `${t && t.kind === 'agent' ? t.name : by || 'An agent'} made it${when(x.at)}${t && t.kind !== 'agent' ? `, in “${taskName(t)}”` : ''}${x.sign ? '' : '; it was changed since'}.` : by ? `Last changed by ${/^you$/i.test(by) ? 'you' : by}${when(last)}.` : '';
-  return { own: !!(ctx && ctx.task && !ctx.crew) && !touched && madeBy().own(key, path.join(S.dir, item), ctx.task), says };
-}
 /* ---------- Everything that's a file: the side panel's lists and the Files page (src/shelf.js) ---------- */
 const SHELF = require('./shelf');
 const KN = require('./kinds');
@@ -1508,10 +1496,10 @@ function openBundle(w) {
     busy: (t) => ((conns.task(hookAgent(t)) || {}).queue || []).some((m) => m.from && m.from.hook === t.id),
   });
   B.hooks.on('stopped', (t, why) => hookStopped(t, why));
-  // Who made a note or a design, and that nobody else changed it (src/made.js).
+  // Who made a note or a design (src/made.js).
   B.notes.on('event', (name, data) => {
-    const key = madeKey('note', B.id, data.rel), p = path.join(B.notes.dir, data.rel), task = data.outside ? '' : data.task;
-    if (name === 'note.created' && task) madeBy().made(key, p, task, data.by); else if (name === 'note.deleted') madeBy().gone(key); else madeBy().changed(key, p, task);
+    const key = madeKey('note', B.id, data.rel), task = data.outside ? '' : data.task;
+    if (name === 'note.created' && task) madeBy().made(key, task, data.by); else if (name === 'note.deleted') madeBy().gone(key);
   });
   // What the side panel and the Files page list (shelf.js), and whose a file put in Files is.
   B.notes.on('change', () => shelfStale(B.id, 'note'));
@@ -1535,7 +1523,7 @@ function openBundle(w) {
   B.files.on('event', (name, data) => {
     if (name !== 'file.added') return;
     const key = madeKey('doc', B.id, data.folder ? `${data.folder}/${data.name}` : data.name);
-    if (data.task) madeBy().made(key, '', data.task, data.by); else madeBy().gone(key);
+    if (data.task) madeBy().made(key, data.task, data.by); else madeBy().gone(key);
   });
   B.files.on('moved', (from, to, all) => {
     for (const [a, b] of all) {
@@ -1552,10 +1540,7 @@ function openBundle(w) {
   B.designs = new Designs(path.join(dir, 'Designs'));
   B.designs.lockOf = (item) => (share ? share.lockOf('designs', B.id, item) : '');
   B.designs.on('change', () => shelfStale(B.id, 'design'));
-  B.designs.on('change', (ev) => {
-    if (ev.what === 'deleted') madeBy().gone(madeKey('design', B.id, ev.item));
-    else if (!['created', 'checked', 'renamed'].includes(ev.what)) madeBy().changed(madeKey('design', B.id, ev.item), path.join(B.designs.dir, ev.item), ev.shared ? '' : ev.task);
-  });
+  B.designs.on('change', (ev) => { if (ev.what === 'deleted') madeBy().gone(madeKey('design', B.id, ev.item)); });
   B.designs.on('change', (ev) => {
     if (open()) sendPages('designs', ev);
     if (here() && ev.what !== 'change') pushState();
@@ -1576,7 +1561,7 @@ function openBundle(w) {
   for (const [kind, S] of [['video', B.videos], ['dashboard', B.dashboards]]) S.on('change', (ev) => {
     if (ev.what === 'data') return;
     shelfStale(B.id, kind);
-    if (ev.what === 'created' && ev.task) madeBy().made(madeKey(kind, B.id, ev.item), '', ev.task, ev.by); else if (ev.what === 'deleted') madeBy().gone(madeKey(kind, B.id, ev.item));
+    if (ev.what === 'created' && ev.task) madeBy().made(madeKey(kind, B.id, ev.item), ev.task, ev.by); else if (ev.what === 'deleted') madeBy().gone(madeKey(kind, B.id, ev.item));
   });
   B.videos.on('change', (ev) => { const c = videosConn(); if (c && ev.what === 'changed') B.tell(c.id, 'video.changed', { video: B.videos.summary(ev.item).title, by: ev.by || '' }); });
   B.videos.on('change', (ev) => { if (open()) sendPages('videos', Object.assign({ ws: B.id }, ev)); if (here() && ev.what !== 'edited') pushState(); });
@@ -13772,10 +13757,10 @@ async function start() {
     // The other workspaces' folders, closed to a task's agent (one that changes Pylon reads them all).
     shutTo,
     signedInLate: (id, name) => lateSaid(id, `Signed in to ${name}`, `[The user signed in to ${name}, from the card that stayed open.]\n\n[From Pylon: carry on with what needed it.]`),
-    peek, connOfTab, conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, keepRun: (id, x) => { const run = (conns.task(id) || {}).run; if (run) DID.script(run, x); }, runOver: (id, key) => { const run = (conns.task(id) || {}).run; if (run) DID.scriptOver(run, key); }, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, inboxGot, handings: () => handings, ensureWebTab, pageBeside, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
+    peek, connOfTab, conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, keepRun: (id, x) => { const run = (conns.task(id) || {}).run; if (run) DID.script(run, x); }, runOver: (id, key) => { const run = (conns.task(id) || {}).run; if (run) DID.scriptOver(run, key); }, asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, inboxGot, handings: () => handings, ensureWebTab, pageBeside, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, agentTools, forTurn, thereFrom, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     didThing, inFront: seenNow, showThing, openThing: openFor,
-    madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
+    madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), ctx.task, ctx.who); } },
     usable, access: ACCESS_API, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), teamFile: { path: (ctx) => team().file(wsFor(ctx)), heard: (ctx) => team().heard(wsFor(ctx)) }, wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
     buildsPylon: (t) => buildsPylon(t), reachGone, pylonAgent, pylonMake,
     accounts: { choose: (url, o) => accountsOf().choose(url, o) },
@@ -13787,7 +13772,7 @@ async function start() {
       open: (p, c) => openSheet(p, { task: c.task || '', ws: B.id, asked: c.front }),
       // Changed or made in a task: shown beside it (its panel finds it from the command).
       shown: (p, c) => { B.sheets.remember(p, { opened: Date.now() }); if (c.task && here) pushState(); },
-      made: (p, c) => { B.sheets.remember(p, { opened: Date.now() }); if (c && c.task && path.dirname(p) === B.sheets.dir) { madeBy().made(madeKey('sheet', B.id, path.basename(p)), '', c.task, c.who); shelfStale(B.id, 'sheet'); } }, seen: (p) => B.sheets.remember(p, { opened: Date.now() }) } : null; },
+      made: (p, c) => { B.sheets.remember(p, { opened: Date.now() }); if (c && c.task && path.dirname(p) === B.sheets.dir) { madeBy().made(madeKey('sheet', B.id, path.basename(p)), c.task, c.who); shelfStale(B.id, 'sheet'); } }, seen: (p) => B.sheets.remember(p, { opened: Date.now() }) } : null; },
     files: (ctx) => { if (ctx.resources) return { store: projects().store(ctx.resources), conn: filesConn(), suggest: suggestPin, open: () => {} }; const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return filesConn() ? { store: B.files, conn: filesConn(), suggest: suggestPin, open: (rel, loc) => { const owner = here && tabs.all().find((x) => kindOf(x) === 'files'); return owner ? filesView(owner, rel, loc) : null; } } : null; },
     calendar: (ctx) => { const B = bundle(wsFor(ctx)); return calConn() ? { store: B.calendar, state: (from, to) => calState({ from: CAL.stamp(from), to: CAL.stamp(to) }, B), parse: (t) => CAL.parseText(t), add: (f, who) => calAdd(f, who, B) } : null; },
     designs: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return designsConn() ? { store: B.designs, conn: designsConn(), open: (item, c, go) => openDesign(item, { task: c.task || '', ws: B.id, go, asked: c.front }), shot: (item, id) => shotDesign(item, id, B.designs),

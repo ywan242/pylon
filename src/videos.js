@@ -161,7 +161,7 @@ class Videos extends EventEmitter {
     const size = Array.isArray(m.size) && m.size.length === 2 ? m.size.map(Number) : [1920, 1080];
     return { item, title: String(m.title || item), size, length: last.length || 0, version: last.v || 0, by: a.by || '', task: a.task || '', at: a.at || 0 };
   }
-  // As a design's (madeInfo, homeTask in main.js read these).
+  // As a design's (homeTask in main.js reads these).
   meta(item) { return this.summary(item); }
   list() {
     let l = [];

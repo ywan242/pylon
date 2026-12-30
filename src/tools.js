@@ -232,7 +232,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     if (off) throw stopped();
     return p;
   }
-  // What Enter (or Space) presses can change too: the control asked about (a.asked), or one a.mayPress lets through.
+  // What Enter (or Space) presses can change too: the control seen before (a.asked), or one a.mayPress lets through.
   async function presses(t, a, moved) {
     if (!a.mayPress) return;
     for (let i = 0; ; i++) {
