@@ -6387,7 +6387,7 @@ function newRunner(agent, task) {
   const env = { ...claude.env, PATH_PREFIX: PYL_BIN, PYL_TASK: task.id, PYL_AGENT: AGENT_LABEL[agent] || agent, PYL_CONNECT: JSON.stringify({ port: conf.livePort || conf.port, sock: conf.sock, token: taskKey(task.id), data: app.getPath('userData') }) };
   if (process.env.PYLON_DATA_DIR) env.PYLON_DATA_DIR = process.env.PYLON_DATA_DIR;
   if (task.assistant) env.PYL_TURN = turnKey(task.id);
-  Object.assign(env, subagentEnv(agent));
+  Object.assign(env, subagentEnv(agent), TEMP.env(task.id)); // (its own $TMPDIR)
   // A command holds its agent for 3 minutes: then Claude Code moves it to the background, and the agent hears its end there (its
   // turn over or not: claude.js, bg). One that hung held it, and the messages for it, for half an hour. There it has 30 minutes
   // more. A pyl command that waits longer for the user (Settings › Approval) is cut off then: its card stays, and the answer
@@ -8382,6 +8382,8 @@ function runnerOf(task, power) {
    comes back takes it up where it was. Its task says which run is its (run), and how far what it said is done with (runAt),
    written down together with what came of it. The user's own Quit ends it, as ever. */
 let RUNS = null, DID = null;
+let TEMP = null; // each agent's folder for temporary files (src/own-temp.js)
+const tempClear = () => TEMP.clear({ there: (id) => !!conns.task(id), turnAt: (id) => (conns.task(id) || {}).turnAt || 0, busy: (id) => { const t = conns.task(id), r = taskRunners.get(id); return !!(t && (t.run || ACTIVE.has(t.status))) || !!(r && (r.busy || r.proc)); } }).catch((e) => console.error('Clearing temporary files:', e.message));
 const takenUp = new Map(); // task id → a promise: all it said meanwhile is read
 const pagesAnew = new Set(); // task ids: Pylon restarted under it, and it hasn't used a website since
 const CROWD = require('./crowd'); // (a test copy's limit)
@@ -8514,8 +8516,8 @@ const leftOf = (id) => { const l = (taskRunners.get(id) || {}).left; return l ? 
 const LEFT_MAX = 128 * 1024;
 function leftOut(id, one) {
   const x = (((taskRunners.get(id) || {}).left || {}).list || []).find((y) => y.id === one);
-  const root = `/private/tmp/claude-${process.getuid()}`, f = (x && x.file) || '';
-  if (!f || path.normalize(f) !== f || !f.startsWith(root + '/') || path.basename(f) !== `${one}.output`) return '';
+  const f = (x && x.file) || '', root = TEMP.outs(id).find((d) => f.startsWith(d + '/'));
+  if (!root || path.normalize(f) !== f || path.basename(f) !== `${one}.output`) return '';
   try {
     if (KEEP.real(root) !== root) return '';
     return SAID.plain(phoneOpen({ file: f, root }, (fd, size) => {
@@ -12692,7 +12694,7 @@ function memberAccess(taskId, name) {
   const p = r.pyl;
   // Nobody writes to it while it works, and its run (claude -p) stops a command 10 minutes after moving it to the background:
   // so its commands keep their agent as long as they may.
-  const env = Object.assign({}, p.env, { PYL_AGENT: `Crew member ${name}`, PYL_CREW: name, BASH_DEFAULT_TIMEOUT_MS: p.env.BASH_MAX_TIMEOUT_MS });
+  const env = Object.assign({}, p.env, TEMP.member(taskId, name), { PYL_AGENT: `Crew member ${name}`, PYL_CREW: name, BASH_DEFAULT_TIMEOUT_MS: p.env.BASH_MAX_TIMEOUT_MS });
   return { cwd: r.cwd, env, allow: p.allow, deny: p.deny.concat(['Bash(pyl crew:*)', 'Bash(pyl crew *)']), writable: p.writable, settings: p.settings, system: p.system };
 }
 function crewOn() {
@@ -13505,6 +13507,7 @@ async function start() {
   // Memory is a file in each workspace (src/memory.js); agents over MCP use the shown one's.
   memory = { text: (...x) => memOf(wsNow()).text(...x), forHost: (h) => memOf(wsNow()).forHost(h), sites: () => memOf(wsNow()).sites(), add: (...x) => memOf(wsNow()).add(...x), remove: (id) => memOf(wsNow()).remove(id) };
   // Connections' folders: ~/Pylon/Connections (a test copy keeps its own, beside its data folder).
+  TEMP = require('./own-temp').ownTemp(app.getPath('userData'));
   RUNS = new (require('./holder').Runs)({ dir: file('runs'), sock: () => conf.sock, trace });
   DID = new (require('./did').Did)({ dir: file('runs'), closing: () => quitting });
   conns = new Connections(app.getPath('userData'), path.join(process.env.PYLON_DATA_DIR ? app.getPath('userData') + '-files' : path.join(os.homedir(), 'Pylon'), 'Connections'), (t) => !!RUNS.state(t.run));
@@ -13847,6 +13850,7 @@ async function start() {
     if (now !== agentsWere) { agentsWere = now; agentStatus().then((st) => sendPages('status', st)).catch(() => {}); }
   } });
   setTimeout(() => checkTools(true), 5000);
+  setTimeout(() => { tempClear(); setInterval(tempClear, 6 * 3600 * 1000); }, 3 * 60 * 1000);
   // Pylon's essential apps are always there: nothing for the user to add, and agents know them.
   for (const [id, x] of Object.entries(APPS)) if (x.essential) { try { conns.add({ kind: 'app', app: id }); } catch (e) { /* later */ } }
   setInterval(() => M.time('calTick', calTick), 30000);
