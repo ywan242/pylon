@@ -22,7 +22,6 @@ const { pathToFileURL } = require('url');
 const { TabManager, PARTITION } = require('./tabs');
 const { makeTools } = require('./tools');
 const { startMcp, INSTRUCTIONS, VERSION } = require('./mcp');
-const agents = require('./agents');
 const SV = require('./services');
 const KEYSITE = require('./key-site');
 const OUT = require('./out-of-sight');
@@ -31,7 +30,7 @@ const JOBS = require('./jobs'), { askers } = JOBS;
 const { countdown } = require('./countdown');
 const { LIGHTS } = require('./lights');
 const { ran } = require('./ran');
-const { Runner, findClaude, nameTask, think, look: claudeLook, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv } = require('./claude');
+const { Runner, findClaude, nameTask, think, look: claudeLook, authStatus, loginEnv, cleanEnv } = require('./claude');
 const { createCrew } = require('./crew');
 const { CodexRunner, findCodex, codexEnv, codexAuth, codexThink, codexLook, forgetModels: forgetCodexModels, liveModel: codexLiveModel } = require('./codex');
 const AGY = require('./antigravity');
@@ -3975,26 +3974,22 @@ let testAuth = null; // the test copy only: { claude: false } = shown signed out
 async function agentStatus() {
   const [c, x, g] = await Promise.all([findClaude(true), findCodex(true), findAgy(true)]);
   const url = `http://127.0.0.1:${mcp.port}/mcp`;
-  const [link, auth, xauth, gauth, others] = await Promise.all([
-    c.ok ? connection(url) : { added: false },
+  const [auth, xauth, gauth] = await Promise.all([
     c.ok ? authStatus() : { signedIn: false },
     x.ok ? codexAuth() : { signedIn: false },
     g.ok ? agyAuth() : { signedIn: false },
-    agents.status(bridgePath(), c.env, mcp.seen),
   ]);
   if (gauth.models && gauth.models.length) agyModels = gauth.models;
-  const codexOther = others.find((a) => a.id === 'codex') || {};
   // The test copy may say an AI is signed out (test-fake-ai), to try Welcome and the AI's trouble.
   if (testAuth) for (const [id, a] of [['claude', auth], ['codex', xauth], ['antigravity', gauth]]) if (testAuth[id] === false) a.signedIn = false;
   // …or not installed (test-fake-ai {codex: 'missing'}).
   if (testAuth) for (const [id, f] of [['claude', c], ['codex', x], ['antigravity', g]]) if (testAuth[id] === 'missing') f.ok = false;
   return {
     agent: settings.get('agent'), models: settings.get('models'), efforts: settings.get('efforts'), options: await agentOptions(c, x), voice: voice ? voice.name() : '',
-    claude: { found: c.ok, path: c.path, version: c.version, auth, link, signingIn: signIns.claude.busy ? { url: signIns.claude.url } : null, command: addCommand(url, conf.token) },
-    codex: { found: x.ok, path: x.path, version: x.version, auth: xauth, added: !!codexOther.added, signingIn: signIns.codex.busy ? { url: signIns.codex.url } : null },
+    claude: { found: c.ok, path: c.path, version: c.version, auth, signingIn: signIns.claude.busy ? { url: signIns.claude.url } : null },
+    codex: { found: x.ok, path: x.path, version: x.version, auth: xauth, signingIn: signIns.codex.busy ? { url: signIns.codex.url } : null },
     antigravity: { found: g.ok, path: g.path, version: g.version, auth: { signedIn: gauth.signedIn, method: gauth.method }, signingIn: signIns.antigravity.busy ? { url: signIns.antigravity.url } : null, app: fs.existsSync('/Applications/Antigravity.app') },
-    others: others.filter((a) => a.id !== 'codex'),
-    bridge: bridgePath(), url, port: mcp.port, movedPort: mcp.port !== conf.port,
+    bridge: bridgePath(), url,
     httpSetup: `URL: ${url}\nHeader: Authorization: Bearer ${conf.token}`,
   };
 }
@@ -12165,12 +12160,6 @@ async function pageCommand(t, cmd, arg) {
     case 'login-code': if (signIns[a.id]) signIns[a.id].code(a.code); return true;
     case 'login-cancel': if (signIns[a]) signIns[a].cancel(); return true;
     case 'login-tab': { const at = signInTabs[a]; if (at && at.url) shell.openExternal(at.url).catch(() => {}); return true; }
-    case 'connect-add': { const url = `http://127.0.0.1:${mcp.port}/mcp`; const r = await addToClaude(url, conf.token); return Object.assign(r, { status: await agentStatus() }); }
-    case 'agent-add': case 'agent-remove': {
-      const c = await findClaude();
-      const r = await agents.change(String(a), bridgePath(), c.env, cmd === 'agent-remove');
-      return Object.assign(r, { status: await agentStatus() });
-    }
     case 'copy-token': clipboard.writeText(conf.token); return true;
     case 'token-new': {
       conf.token = crypto.randomBytes(24).toString('hex');

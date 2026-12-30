@@ -661,23 +661,6 @@ document.addEventListener('click', async (e) => {
     case 'memos-all': S.memosAll = !S.memosAll; renderMemos(); break;
     case 'tools-all': S.toolsAll = !S.toolsAll; renderSetup(); break;
     case 'vault-open': S.vaultOpen = !S.vaultOpen; renderVault(); break;
-    case 'connect-add': {
-      b.disabled = true; b.textContent = 'Adding…';
-      const r = await call('connect-add');
-      S.status = r.status;
-      S.msg.claudeAdd = r.ok ? { text: 'Added.' } : { bad: true, text: r.message };
-      renderAgents(); renderCli();
-      break;
-    }
-    case 'agent-add': case 'agent-remove': {
-      b.disabled = true; b.textContent = d.act === 'agent-add' ? 'Adding…' : 'Removing…';
-      const r = await call(d.act, d.id);
-      S.status = Object.assign({}, S.status, await call('status'));
-      const name = d.id === 'codex' ? 'Codex' : ((S.status.others.find((x) => x.id === d.id) || {}).name || '');
-      S.msg[d.id] = r.ok ? { text: d.act === 'agent-add' ? `Added to ${name}. Restart ${name} to see the tools.` : `Removed from ${name}.` } : { bad: true, text: r.message };
-      renderAgents();
-      break;
-    }
     case 'confirm': confirmThen(d); break;
     case 'ws-switch': S.ws = await call('ws-switch', d.id); renderWorkspaces(); break;
     case 'ws-restore': S.ws = await call('ws-restore', d.id); renderWorkspaces(); loadArchived(); toast('Restored'); break;

@@ -134,28 +134,6 @@ async function authStatus() {
   } catch (e) { return { signedIn: true, unknown: true }; } // older CLIs: let a run say so
 }
 
-async function connection(url) {
-  const c = await findClaude();
-  if (!c.ok) return { added: false };
-  const r = await sh(c.path, ['mcp', 'get', 'browser'], { env: c.env, cwd: os.homedir(), timeout: 20000 });
-  if (r.code !== 0) return { added: false };
-  const out = r.stdout + r.stderr;
-  return { added: true, current: out.includes(url), connected: /connected|✓/i.test(out) && !/failed|✗/i.test(out), detail: out.trim() };
-}
-
-async function addToClaude(url, token) {
-  const c = await findClaude();
-  if (!c.ok) return { ok: false, message: 'Claude Code was not found on this Mac.' };
-  const opts = { env: c.env, cwd: os.homedir(), timeout: 20000 };
-  await sh(c.path, ['mcp', 'remove', 'browser', '--scope', 'user'], opts);
-  const r = await sh(c.path, ['mcp', 'add', '--scope', 'user', '--transport', 'http', 'browser', url, '--header', `Authorization: Bearer ${token}`], opts);
-  return r.code === 0 ? { ok: true } : { ok: false, message: (r.stderr || r.stdout || 'claude mcp add failed').trim() };
-}
-
-function addCommand(url, token) {
-  return `claude mcp add --scope user --transport http browser ${url} --header "Authorization: Bearer ${token}"`;
-}
-
 // One conversation at a time. Its items for the task (main.js, wireTask) say when messages handed over
 // mid-turn were read: 'got' (what it was told arrived), 'goes' (the agent itself begins to think again,
 // with all that had come by then). A step isn't that: it may be of a reply begun before.
@@ -514,4 +492,4 @@ function look(system, input, images, o) {
   return think(system, `${input}\n\nOpen each image with your Read tool, in this order:\n${list}`, Object.assign({}, o, { tools: 'Read', cwd: path.dirname(images[0]) }));
 }
 
-module.exports = { Runner, findClaude, nameTask, cleanName, think, look, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv, sh, explain, SYSTEM };
+module.exports = { Runner, findClaude, nameTask, cleanName, think, look, authStatus, loginEnv, cleanEnv, sh, explain, SYSTEM };
