@@ -1088,7 +1088,7 @@ function renderTask() {
 const cards = cardMover({ card: () => $('dcard'), at: () => $('dmove'), dock: () => $('dock'), scroller: () => $('scroller'), clip: () => $('convo') && $('convo').parentElement, over: () => [$('rowdock'), $('plandock')].filter((x) => x && x.firstChild), spring, beat, less });
 // A turn that folds into its line (foldmove.js).
 const foldMoves = foldMover({ holder: () => $('convo'), clip: () => $('convo').parentElement, view: () => $('scroller'), still });
-const sentMoves = sentMover({ holder: () => $('convo'), rows: () => [...$('convo').children].slice(-8).filter((x) => x.matches('.you, .queued, .by, [data-mkey^="q"]')), now: glideNow, even: glideEven, ...EVEN, still });
+const sentMoves = sentMover({ holder: () => $('convo'), rows: () => [...$('convo').children].slice(-8).filter((x) => x.matches('.you, .queued, .by, [data-mkey^="q"]')), now: glideNow, even: glideEven, pace: evenPace, still });
 // The row at work, over the box (rowmove.js).
 const rowLive = rowMover({ kind: 'mac', at: () => $('rowat'), arrow: iconSvg('chev'), less, still });
 function drawTask() {

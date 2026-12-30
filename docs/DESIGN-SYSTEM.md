@@ -205,8 +205,9 @@ Dark uses the same shapes with `rgba(0,0,0,0.5)` shadows and a `rgba(255,255,255
 `--d-fast`, `--d-base` (both `--d-fade`), `--d-slow` (`--d-move`), `--ease-out`, `--ease-in` and `--ease-move` (all `--ease`)
 are other names of these, for apps people made with them (components.css). Pylon's own code uses the three.
 
-Loops: the crystal turns in 1.8s, a spinner in 800ms, the agent caret blinks once a second (`steps(1)`).
-Those are the only loops.
+Loops: the crystal turns in 1.8s, a spinner in 800ms, the agent caret blinks once a second (`steps(1)`). Two say who is
+at work, and where: the face of someone at work grows fainter and back in 1.4s (`.face.busy`), and a line runs round what an
+agent changes, a dashboard's tile or an app's page, in 1.6s (`rect.run`). Those are the only loops.
 
 ### Layers
 
@@ -495,7 +496,7 @@ Drawn in the design "Nimble and light"; every animation should feel nimble and l
 
 1. What appears fades in where it stands: `--d-fade`.
 2. What changes place moves: 720px a second, never longer than `--d-move` (what has further to go goes faster).
-   A conversation comes up at that speed in 167ms at most; what the user moves in it (a card, a line opened) is on a spring that rests after 360ms.
+   So does a conversation; what the user moves in it (a card, a line opened) is on a spring that rests after 360ms.
 3. Everything at an even speed (`--ease`): no slow end, no bounce, no scale.
 4. What the person closes is gone at once. What goes by itself (a toast) fades: `--d-fade`.
 5. One thing, one movement: all of it begins together, no delays, no word after word.
@@ -505,7 +506,7 @@ Drawn in the design "Nimble and light"; every animation should feel nimble and l
 8. Nothing waits for a movement: clicks and keys work from the first moment, and a second one midway goes on from where
    it is.
 9. Never animate numbers, or whole lists when data updates. A changed cell or row may flash `--accent-soft` once (600ms).
-10. Loops only say that something is at work: the crystal, a spinner, the caret (Tokens, Motion).
+10. Loops only say that something is at work: the five in Tokens, Motion.
 11. **Less motion** (`prefers-reduced-motion: reduce`): nothing moves, the fades stay. The caret and the crystal rest; a
     spinner turns in 1.6s, so you still see that something is going on. The shared file stops what
     has a transition, the caret and the spinner; a page with a movement or loop of its own says there what becomes of it.
@@ -520,8 +521,8 @@ where it ends up; a transform brings it there.
 
 - **Following at the end** (`glider` in `words.js`, one for the Mac and the phone): what the agent adds, and a message sent, bring the
   conversation up at one even speed, 720px a second, and it simply stops: no slow end, no surge. By time, so it's 12px a frame at 60 a
-  second and 6 at 120, on whole pixels. What comes in meanwhile goes on at that speed. It's never more than 120px (167ms) behind: something
-  taller starts closer, it doesn't go faster. Never down. What the user does with a card or a line, and a turn that folds, is on the spring
+  second and 6 at 120, on whole pixels. What has further to go goes faster, just as evenly, to be there in 160ms (higher than the view: its last view's height);
+  what comes in meanwhile may make it faster, never slower, until it rests. It never starts with a jump. Never down. What the user does with a card or a line, and a turn that folds, is on the spring
   (critically damped, 18 a second); both can go on at once. While a turn goes on the conversation stays a layer of its own.
   Scrolled up, nothing in view moves; a hand on the wheel ends a move. On the phone a finger that moves it up ends the following at once; within 8px of the end, let go,
   it follows again.

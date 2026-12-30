@@ -16,7 +16,7 @@ const { doWord, cardEnd, didRow, FAM_ICON, attOne, attRow, attFits, msgBox, famM
 const APPS = require('../src/app-icons.js');
 const { safely } = require('../src/typed-secret.js');
 const { runHtml, runMover, runCopied, runPicked } = require('../ui/pages/runcard.js');
-const { spring, beat, less, still, EVEN, cardPart, fadeWords } = require('../ui/pages/words.js');
+const { spring, beat, less, still, evenPace, cardPart, fadeWords } = require('../ui/pages/words.js');
 const { noHash } = require('../ui/pages/turns.js');
 const { talker } = require('./voice.js');
 const { writer } = require('./saying.js');
@@ -653,7 +653,7 @@ const group = (x) => { const d = document.createElement('div'); d.className = 'l
 // Its words as they're written (phone/saying.js).
 const writing = writer({ $, S, folds: () => folds, sent: () => sentMoves, box: (px) => boxHigh(px), html: (text) => md(loose(text)), now, rested: () => folds.soon(), drawn: (k) => { folds.soon(); const g = $(`#items > [data-k="${CSS.escape(k)}"]`), x = S.talk && S.talk.items.find((y) => y.k === k); if (!g || !x) return; const d = document.createElement('div'); d.innerHTML = itemHtml(x); const is = g.cloneNode(true); for (const y of is.children) { y.removeAttribute('style'); y.classList.remove('past'); } if (is.innerHTML !== d.innerHTML) { g.replaceChildren(...d.childNodes); folds.gray(); drawRuns(); fillPics(); fillSounds(); } } });
 // A message under words that are still coming in stays where it is.
-const sentMoves = sentMover({ holder: () => $('.cv'), rows: () => app.querySelectorAll('#items > :nth-last-child(-n+6) > :is(.you, .yf), #tail > :is(.you, .yf, .meta)'), now: () => writing.onNow(), even: () => writing.even(), ...EVEN, still });
+const sentMoves = sentMover({ holder: () => $('.cv'), rows: () => app.querySelectorAll('#items > :nth-last-child(-n+6) > :is(.you, .yf), #tail > :is(.you, .yf, .meta)'), now: () => writing.onNow(), even: () => writing.even(), pace: evenPace, still });
 // The box gets smaller from the top, and what stands on it comes down with it: the room it takes is already the smaller one.
 function boxHigh(px) {
   const b = $('.dock > .box'), n = px ? px.toFixed(2) : '';
@@ -825,7 +825,7 @@ async function running() {
     if (at() !== id || (s && !s.isConnected) || S.see) return;
     if (x) {
       const h = doingHtml(x);
-      if (!s) { upSheet(`<div class="dgs">${h}</div>`); s = $('.sh'); s.was = h; } else if (s.was !== h) { s.was = h; const b = s.querySelector('.dgs'), y = b.scrollTop; b.innerHTML = h; b.scrollTop = y; }
+      if (!s) { upSheet(`<div class="dgs">${h}</div>`); s = $('.sh .dgs'); s.was = h; } else if (s.was !== h) { s.was = h; const y = s.scrollTop; s.innerHTML = h; s.scrollTop = y; }
       ticks();
     }
     setTimeout(go1, 2000);
@@ -1634,14 +1634,24 @@ function voiceLevel() {
 
 /* ---------- The Mac's name, tapped ---------- */
 function closeSheet() { for (const x of app.querySelectorAll('.scr, .sh')) x.remove(); }
+const linkWord = () => (S.up ? 'Connected.' : 'Not connected now. Pylon keeps trying.');
 function sheet(sure) {
-  closeSheet();
   const body = sure ? `<h3>Disconnect this phone?</h3><p>To use it again, show a new QR code on ${esc(mac())}.</p><div class="bs"><button class="bt soft" data-do="sheetoff">Not now</button><button class="bt soft no" data-do="disconnect">Disconnect</button></div>`
-    : `<h3>${esc(mac())}</h3><p>${S.up ? 'Connected.' : 'Not connected now. Pylon keeps trying.'}</p>${canPush && S.vapid ? `<button class="sr" data-do="push" role="switch" aria-checked="${!!S.push}">${I.bell}<span>Notifications</span><i class="sw${S.push ? ' on' : ''}"></i></button>` : ''}<button class="sr no" data-do="sure">${I.phone(20)}<span>Disconnect this phone</span></button>`;
+    : `<h3>${esc(mac())}</h3><p>${linkWord()}</p>${canPush && S.vapid ? `<button class="sr" data-do="push" role="switch" aria-checked="${!!S.push}">${I.bell}<span>Notifications</span><i class="sw${S.push ? ' on' : ''}"></i></button>` : ''}<button class="sr no" data-do="sure">${I.phone(20)}<span>Disconnect this phone</span></button>`;
   upSheet(body);
 }
+// Its Notifications switch as it stands now: the same switch, so its knob glides.
+function pushSet() {
+  const b = $('.sh [data-do="push"]');
+  if (!b) return;
+  b.setAttribute('aria-checked', String(!!S.push));
+  b.querySelector('.sw').classList.toggle('on', !!S.push);
+  $('.sh > p').textContent = linkWord();
+}
 function upSheet(body) {
-  closeSheet();
+  // One that's open stays, and the dark behind it: only what's in it changes.
+  const open = $('.sh');
+  if (open) { open.innerHTML = `<div class="grab"></div>${body}`; open.style.transform = ''; return; }
   app.append(el('<div class="scr" data-do="sheetoff"></div>'), el(`<div class="sh" role="dialog"><div class="grab"></div>${body}</div>`));
   // It goes with a swipe down.
   const s = $('.sh'); let y0 = 0, y = 0, in1 = 0; // (down in a long list first scrolls that)
@@ -1655,7 +1665,7 @@ const DO = {
   connect: () => connect(scanned()), type: () => { if (S.link) S.link.end(); S.link = null; S.dev = null; typeCode(); },
   try: () => { S.far = false; draw(); wake(true); clearTimeout(S.farT); S.farT = setTimeout(() => { if (!S.up) { S.far = true; draw(); } }, FAR_MS); },
   tellyes: pushOn, tellno: () => { keep('pylon-tell', 1); drawHome(); },
-  push: async () => { if (!S.up) { drop(`Not connected to ${mac()}.`); return; } try { await (S.push ? pushOff() : pushOn()); } catch (e) { drop(e.message); } if ($('.sh')) sheet(); },
+  push: async () => { if (!S.up) { drop(`Not connected to ${mac()}.`); return; } try { await (S.push ? pushOff() : pushOn()); } catch (e) { drop(e.message); } pushSet(); },
   pjadd: () => { picking = Date.now(); $('#pfile').click(); }, pjnew: newPjAgent,
   back: () => history.back(), doing: running, mac: () => sheet(), sheetoff: closeSheet, sure: () => sheet(true),
   disconnect: async () => { closeSheet(); if (!S.up) { drop(`Not connected. Disconnect it on ${mac()}, in Settings, Devices.`); return; } try { await call('off', {}); } catch (e) { /* it's gone there */ } off(); },
