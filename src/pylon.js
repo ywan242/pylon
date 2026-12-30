@@ -23,8 +23,6 @@ const { makeHandover } = require('./handover');
 const CC = require('./cli-check');
 const { LATE } = require('./needs');
 // The approval's outcome, and on ctx whether it was a no or no answer (the card ran out of time).
-// What each mode asks before (see allowed).
-const MODE_ASKS = { auto: [], risky: ['danger', 'sudo'], changes: ['change', 'danger', 'sudo'] };
 // How messages that came while it works are put to the agent.
 const inboxWords = (text) => `[New message(s) while you work. Read them now and take them into account in what you do next (change course if they ask; answer messages from agents as they say):]\n${text}`;
 const said = (ctx, r) => { if (ctx) ctx.noAnswer = r === 'none'; return r === 'allow'; };
@@ -1237,8 +1235,7 @@ function makePylon(o) {
   // no modes, no Ask before on a connection); the vault, sign-ins and codes ask elsewhere. Here:
   // only every change on a server marked production.
   async function allowed(conn, cls, who, card, ctx) {
-    const t = ctx.task && conns.task(ctx.task);
-    if (!asksFirst(t && t.mode, conn, cls)) return true;
+    if (!asksFirst(conn, cls)) return true;
     ctx.asked = true;
     if (ctx.onWait) ctx.onWait('approval');
     const ok = said(ctx, await approveWhy(Object.assign({ kind: cls, who, host: '', ms: waitMs(), task: ctx.task, conn: conn.id }, card)));
@@ -1249,9 +1246,7 @@ function makePylon(o) {
   // Deleting a note or a design (it goes to the trash): one this conversation made, and nobody else
   // touched, is its own to put away, as any change of it is. The user is asked about any other.
   const mayPutAway = (mi, conn, who, card, ctx) => allowed(conn, mi.own ? 'change' : 'danger', who, card, ctx);
-  function asksFirst(mode, conn, cls) {
-    return !!conn.production && MODE_ASKS.changes.includes(cls);
-  }
+  const asksFirst = (conn, cls) => !!conn.production && ['change', 'danger', 'sudo'].includes(cls);
 
   /* ---------- Websites ---------- */
   // Signed in? A visible password box, or a sign-in address, says not.
@@ -2007,7 +2002,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   }
   async function cardFirst(conn, cls, who, card, ctx) {
     onCard.set(conn.id, (onCard.get(conn.id) || 0) + 1);
-    if (!maySee(conn, ctx, cls)) ctx.carded = true; // (do: the user isn't asked twice for one step)
+    if (asksFirst(conn, cls)) ctx.carded = true; // (do: the user isn't asked twice for one step)
     try { return await allowed(conn, cls, who, card, ctx); } finally { const n = onCard.get(conn.id) - 1; if (n > 0) onCard.set(conn.id, n); else onCard.delete(conn.id); }
   }
   // An agent's work in a tab, ended early when the page stops to ask something.
@@ -2045,7 +2040,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (added.length > 20 && added.length > all.length * 0.6) return `\nThe page now:\n${cut(now, 6000)}`;
     return `\nWhat changed on the page:${added.length ? `\n${cut(added.join('\n'), 4000)}` : ''}${gone.length ? `\nGone: ${gone.length > 6 ? `${gone.length} lines` : gone.map((l) => l.slice(0, 120)).join('  |  ')}` : ''}`;
   }
-  const maySee = (conn, ctx, cls) => { const t = ctx.task && conns.task(ctx.task); return !asksFirst(t && t.mode, conn, cls || 'read'); };
   const STEPS = new Set(['open', 'back', 'forward', 'reload', 'click', 'type', 'key', 'select', 'scroll', 'wait', 'find', 'read', 'text', 'screenshot', 'upload']);
   async function doSteps(conn, steps, who, ctx) {
     const list = steps.map(stepWords), bad = list.findIndex((a) => !STEPS.has(a[0]));
@@ -2060,7 +2054,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     const refs = new Map(); // each ref named, and the page it was read on (before reading it again here)
     for (const a of list) if (/^ref_\d+$/.test(a[1] || '') && !refs.has(a[1])) refs.set(a[1], await tools.docRead(tab0, a[1]));
-    const doc = await docOf(tab0), see = maySee(conn, ctx), was = see ? await outlineOf(tab0, who, ctx) : '';
+    const doc = await docOf(tab0), was = await outlineOf(tab0, who, ctx);
     const said = [];
     let code = 0, tab = tab0;
     for (let i = 0; i < list.length && !code; i++) {
@@ -2085,7 +2079,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     tab = await ensureWebTab(conn);
     const last = list[list.length - 1][0], open = tab.dialog && !tab.dialog.done;
-    const more = see && !open && code !== 3 && !(['read', 'text'].includes(last) && !code) ? whatChanged(was, await outlineOf(tab, who, ctx), await docOf(tab) === doc, conn.id) : '';
+    const more = !open && code !== 3 && !(['read', 'text'].includes(last) && !code) ? whatChanged(was, await outlineOf(tab, who, ctx), await docOf(tab) === doc, conn.id) : '';
     return { out: said.join('\n') + more, code };
   }
   const forAnyone = (conn) => `This is a page for anyone: nobody is signed in to ${conn.name}, and the user stopped the sign-in it was asked for. Go on with this page if it will do. Only when the user wants to sign in after all, click its “Sign in”.`;
@@ -2225,7 +2219,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // ⌘Enter sends in many mail and chat apps, whatever has focus.
     if (action === 'key' && /\b(cmd|command|meta|ctrl|control)\+(enter|return)\b/i.test(args.keys)) cls = 'danger';
     if (detail && action !== 'upload' && DANGER_WORDS.test(detail) && cls === 'change') cls = 'danger';
-    const what = { open: 'open', click: 'click', type: 'type', key: 'press', select: 'set a field on', scroll: 'scroll' }[action];
     const short = (s) => (String(s).length > 48 ? String(s).slice(0, 47) + '…' : String(s));
     // (Its pictures are on the card, the very files that go out: those need no path beside them.)
     const pictures = action === 'upload' && args.files.length < 4 && args.files.every((f) => IS_PICTURE.test(f)), sums = action === 'upload' ? sumsOf(args.files) : '';
@@ -2243,7 +2236,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (asOther(conn, ctx.givenAt)) return otherStop(conn, action);
     if (action === 'upload' && ctx.asked && sumsOf(args.files) !== sums) return { out: 'A file changed while the user was asked, so nothing was uploaded: they said yes to what it was. Upload it again, and they are asked about it as it is now.', code: 4 };
     // Where an act leads is told with it, so it needn't be read in a turn of its own (in do, once, at its end).
-    const tell = !ctx.steps && ['click', 'type', 'key', 'select'].includes(action) && maySee(conn, ctx) && !flags.includes('--quiet');
+    const tell = !ctx.steps && ['click', 'type', 'key', 'select'].includes(action) && !flags.includes('--quiet');
     const doc = await docOf(tab), seenAs = tell ? await outlineOf(tab, who, ctx) : '';
     const since = Date.now();
     // Signed in just now, and at the page that was asked for: it isn't opened again. (A sign-up's next step would be gone,
@@ -2542,7 +2535,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   const throttled = (res, buf) => res.status === 429 || (res.status === 503 && res.headers.get('retry-after'))
     || ([400, 403, 503].includes(res.status) && /Throttl|TooManyRequests|RequestLimitExceeded|SlowDown|Rate exceeded|PriorRequestNotComplete/.test(buf.slice(0, 4000).toString('utf8')));
   async function send(conn, req, who, ctx, again) {
-    const { method, url, body, out, p } = req;
+    const { method, url, body, out } = req;
     const a = conn.auth || {};
     let secret = null, hidden = new Set();
     const t0 = Date.now();
@@ -2880,8 +2873,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // A dashboard tile only reads; anything else is refused, never asked.
     if (run.readOnly && cls !== 'read') { run.denied = `${method} ${url}`; return false; }
     const ctx = Object.assign({}, run.ctx);
-    // Refreshing in the background never waits on a card nobody may be looking at.
-    if (run.quiet && asksFirst(null, conn, cls)) { run.denied = `${method} ${url}`; run.deniedWhy = `${conn.name} asks before reads: open the dashboard's tile settings and press ↻ Now.`; return false; }
     if (cls === 'read') return allowed(conn, 'read', run.who, { ask: `Let a script read ${conn.name}?`, what: run.label, mono: true, yes: 'Allow', no: 'Don’t allow' }, ctx);
     const k = conn.id + ' ' + cls;
     if (cls === 'change' && run.ok.has(k)) return true;
@@ -3178,7 +3169,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     try { const j = JSON.parse(cmd); if (j && typeof j.command === 'string') cmd = j.command; } catch (e) { /* the body is the command */ }
     if (!cmd.trim()) return ans(400, { error: 'No command.' });
     if (run.readOnly && classifySsh(cmd, conn.production) !== 'read') { run.denied = cmd; return ans(403, { error: `A dashboard tile only reads: “${cmd}” isn't a read-only command (ls, cat, df, uptime, free, ps, systemctl status, docker ps…).` }); }
-    if (run.quiet && asksFirst(null, conn, 'read')) { run.denied = cmd; return ans(403, { error: `${conn.name} asks before reads: open the dashboard's tile settings and press ↻ Now.` }); }
     if (run.quiet && !(await sessionOpen(conn)) && !(sshConnect && (await sshConnect(conn)) === 'open')) {
       run.out = 'server';
       conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' });
@@ -5221,7 +5211,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // --about: what it's for (--for is the older spelling here; elsewhere --for names a connection).
     const spec = { kind, usedFor: f.about || f.for || '' };
     if (f.name) spec.name = String(f.name);
-    let existing = null; let detail = ''; let inAccount = null;
+    let existing = null; let inAccount = null;
     if (kind === 'web') {
       spec.url = where;
       const same = conns.list().filter((c) => c.kind === 'web' && sameUrl(c.url, where));
@@ -5240,7 +5230,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       // (Not the one its own setup has: that's the same site, called something else.)
       const mine = existing && ctx.setup && existing.setup && existing.setup.task === ctx.task;
       if (existing && !mine && spec.name && !conns.find(spec.name)) { spec.twin = existing; existing = null; }
-      detail = urlish(where);
     } else if (kind === 'api') {
       if (!/^https?:\/\//i.test(where)) return { out: 'An API needs its base URL with http:// or https://, like https://api.example.com/v1.', code: 64 };
       spec.baseUrl = where;
@@ -5266,7 +5255,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (!(spec.region || sc.region) || !(spec.service || sc.service)) return { out: `Can't tell the AWS region and service from ${where}: add --region <like us-east-2> --service <like s3>.`, code: 64 };
       }
       existing = conns.list().find((c) => c.kind === 'api' && sameUrl(c.baseUrl, where));
-      detail = `${where} · sign-in: ${spec.authType === 'aws' ? 'AWS access key' : spec.authType === 'client' ? 'client ID and secret' : spec.authType}${spec.authType !== 'none' ? ' (you add it on the connection’s page)' : ''}`;
     } else {
       const m = where.match(/^(?:([^@\s]+)@)?([^@\s:]+)(?::(\d+))?$/);
       if (!m) return { out: 'Give the SSH host as host or user@host, like ubuntu@3.91.20.4.', code: 64 };
@@ -5284,7 +5272,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
       spec.production = !!f.production || await isProduction(spec);
       existing = conns.list().find((c) => c.kind === 'ssh' && c.host.toLowerCase() === spec.host.toLowerCase() && (c.user || '') === spec.user && (c.port || 22) === spec.port);
-      detail = `${spec.user ? spec.user + '@' : ''}${spec.host}${spec.port !== 22 ? ':' + spec.port : ''}${spec.keyPath ? ' · key ' + spec.keyPath : ''}${spec.production ? ' · production' : ''}`;
     }
     if (existing && !inWs(existing, wsOf(ctx))) return { out: `Already a connection: ${existing.id} (${existing.name}), but in another workspace. To use it here too, add “${wsName(wsOf(ctx))}” to “workspaces” in ${conns.infoPath(existing.id)}.`, code: 2 };
     // The task that sets an API up may correct how it signs in (no key needed, a header of its own): nothing to
@@ -5301,7 +5288,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const why = await unreachable(urlish(kind === 'api' ? spec.baseUrl : spec.url));
       if (why) return { out: `Nothing added: ${why}. Check the address (the service's current docs give it), then try again.`, code: 1 };
     }
-    const label = spec.name ? `${spec.name} (${detail})` : detail;
     // No card: an added connection gets nothing of the user's by itself (a website its own sign-in, an API no key).
     let c, keyNote = '';
     try { const r = addConn(spec); c = r.conn || r; keyNote = r.keyNote || ''; } catch (e) { return { out: e.message, code: 1 }; }

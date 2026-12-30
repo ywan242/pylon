@@ -12,7 +12,6 @@ const os = require('os');
 const path = require('path');
 
 const BREW = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'];
-const brew = () => BREW.find((b) => fs.existsSync(b)) || '';
 // Node from nodejs.org (its newest LTS) into ~/.local, when there's no Homebrew.
 const NODE_TARBALL = `set -e
 V=$(curl -fsSL https://nodejs.org/dist/index.tab | awk -F'\\t' 'NR>1 && $10!="-" {print $1; exit}')

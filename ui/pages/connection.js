@@ -5,7 +5,6 @@
 const ID = params.get('id');
 const V = { d: null, replacing: false, checking: false, test: '', allTasks: false, edit: '', more: '' };
 
-// What agents ask before here, besides the task's mode: only ever more.
 const KIND = { web: 'Website', api: 'API', ssh: 'SSH', app: 'App' };
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
 const XMARK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>';
@@ -351,5 +350,4 @@ api.on('hooks', () => soon()); // a watch looked, or a hook on it changed
 api.on('tasks', soon);
 api.on('pyl', (st) => { const c = st.conns.find((x) => x.id === ID); if (V.d && c && (c.state !== V.d.conn.state || c.stateNote !== V.d.conn.stateNote || c.name !== V.d.conn.name || JSON.stringify(c.setup) !== JSON.stringify(V.d.setup))) soon(); });
 setInterval(() => { if (V.d && V.d.setup && V.d.setup.state === 'running' && !filling()) render(); }, 20000); // “4 min so far”
-api.on('gate', soon);
 load();

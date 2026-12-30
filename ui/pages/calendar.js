@@ -390,20 +390,19 @@ function closePop() {
   C.sel = ''; for (const x of document.querySelectorAll('[data-item].sel')) x.classList.remove('sel'); }
 
 /* ---------- New / edit: say it, check what Pylon understood, add ---------- */
-const S = { touched: false, edit: null, cal: '', agent: '' };
+const S = { touched: false, edit: null, cal: '' };
 function sheetHtml(f) {
   const cals = C.data.cals;
-  const isAgent = cal(S.cal).agents;
   return `${S.edit ? '' : `<input class="ui-field say" id="say" placeholder="What and when, like “Lunch with Sam Friday 12:30”" aria-label="What and when" value="${esc(f.text || '')}">`}
     <div class="form">
-      <label for="sTitle">${isAgent ? 'Task' : 'Title'}</label><input class="ui-field title" id="sTitle" value="${esc(f.title || '')}">
+      <label for="sTitle">Title</label><input class="ui-field title" id="sTitle" value="${esc(f.title || '')}">
       <span class="k">Calendar</span><div class="calpick" role="radiogroup" aria-label="Calendar">${cals.filter((c) => !c.agents).map((c) => `<button type="button" role="radio" aria-checked="${S.cal === c.id}" class="ui-button${S.cal === c.id ? ' on' : ''}" data-scal="${esc(c.id)}"><span class="cd" style="background:${esc(c.color)}"></span>${esc(c.name)}</button>`).join('')}</div>
       <label for="sDate">When</label><div class="row"><input class="ui-field" type="date" id="sDate" value="${esc((f.start || '').slice(0, 10))}">
-        <input class="ui-field" type="time" id="sStart" value="${esc((f.start || '').slice(11, 16))}" ${f.allDay ? 'hidden' : ''}>${isAgent ? '' : `<span ${f.allDay ? 'hidden' : ''}>–</span><input class="ui-field" type="time" id="sEnd" value="${esc((f.end || '').slice(11, 16))}" ${f.allDay ? 'hidden' : ''}>
+        <input class="ui-field" type="time" id="sStart" value="${esc((f.start || '').slice(11, 16))}" ${f.allDay ? 'hidden' : ''}><span ${f.allDay ? 'hidden' : ''}>–</span><input class="ui-field" type="time" id="sEnd" value="${esc((f.end || '').slice(11, 16))}" ${f.allDay ? 'hidden' : ''}>
         <span ${f.allDay ? '' : 'hidden'}>to</span><input class="ui-field" type="date" id="sEndDay" aria-label="Last day" value="${esc(f.allDay && f.end ? f.end.slice(0, 10) : '')}" ${f.allDay ? '' : 'hidden'}>
-        <label><input type="checkbox" class="ui-check" id="sAll" ${f.allDay ? 'checked' : ''}>All day</label>`}</div>
-      <label for="sRepeat">Repeats</label><div class="row"><select class="ui-field" id="sRepeat">${Object.entries(REPEAT_WORDS).filter(([k]) => !isAgent || ['', 'day', 'weekday', 'week'].includes(k)).map(([k, l]) => `<option value="${k}" ${f.repeat === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
-        ${isAgent ? `<select class="ui-field" id="sAgent" aria-label="Agent">${C.data.agents.map((a) => `<option value="${esc(a.id)}" ${(S.agent || C.data.agent) === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>` : `<select class="ui-field" id="sRemind" aria-label="Reminder">${[[0, 'At start time'], [5, '5 min before'], [10, '10 min before'], [30, '30 min before'], [60, '1 hour before'], [1440, 'A day before']].concat([0, 5, 10, 30, 60, 1440].includes(Number(f.remind || 0)) ? [] : [[Number(f.remind), remindWords(Number(f.remind))]]).sort((x, y) => x[0] - y[0]).map(([v, l]) => `<option value="${v}" ${Number(f.remind || 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`}</div>
+        <label><input type="checkbox" class="ui-check" id="sAll" ${f.allDay ? 'checked' : ''}>All day</label></div>
+      <label for="sRepeat">Repeats</label><div class="row"><select class="ui-field" id="sRepeat">${Object.entries(REPEAT_WORDS).map(([k, l]) => `<option value="${k}" ${f.repeat === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <select class="ui-field" id="sRemind" aria-label="Reminder">${[[0, 'At start time'], [5, '5 min before'], [10, '10 min before'], [30, '30 min before'], [60, '1 hour before'], [1440, 'A day before']].concat([0, 5, 10, 30, 60, 1440].includes(Number(f.remind || 0)) ? [] : [[Number(f.remind), remindWords(Number(f.remind))]]).sort((x, y) => x[0] - y[0]).map(([v, l]) => `<option value="${v}" ${Number(f.remind || 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     </div>
     <div class="ui-error err" id="sErr" role="alert"></div>`;
 }
@@ -421,7 +420,7 @@ function fields() {
   const date = $('sDate').value;
   return { text: $('say') ? $('say').value : '', title: $('sTitle').value.trim(), cal: S.cal, allDay,
     start: allDay ? date : `${date}T${$('sStart').value || '09:00'}`, end: allDay ? ($('sEndDay') && $('sEndDay').value > date ? $('sEndDay').value : '') : !$('sEnd') ? '' : endAt(date, $('sStart').value || '09:00', $('sEnd').value),
-    repeat: $('sRepeat').value, remind: $('sRemind') ? Number($('sRemind').value) : 0, agent: $('sAgent') ? $('sAgent').value : '' };
+    repeat: $('sRepeat').value, remind: $('sRemind') ? Number($('sRemind').value) : 0 };
 }
 function drawSheet(f) { $('sheet').innerHTML = sheetHtml(f); }
 // The sheet is open while the shared dialog holds it (#sheet inside it).

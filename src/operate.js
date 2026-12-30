@@ -19,7 +19,7 @@ const FREE = list(`
   files-open files-close notes-search notes-list note-get note-save unsaved note-open notes-folder designs-list design-get design-change-point design-change-focus comment-show
   comment-point design-open videos-list video-cover video-get video-open dashboards-list dash-get dash-open dash-discard dash-tile-set dash-refresh dash-stop access-get hooks-list conn-hooks look-show look-open file-info
   task-pane-close task-doing task-show ask-writing needs-list needs-past needs-past-open agents-ready settings-get status cli-info memos open-conn open-list open-task vault-list privacy-info
-  usage-get update-check images-ready setup-list about welcome-icon copy row-copy
+  usage-get update-check setup-list about welcome-icon copy row-copy
   note-layout vbar-size overlay side-keys navigate back forward reload tab-select tab-close row-conn-go row-task-files devices-menu voice-times site-suggest
   ws-memory agent-memory test-log`);
 const YES = 'That’s the user’s answer to give: Pylon asked them, not you.';

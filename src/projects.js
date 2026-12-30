@@ -480,9 +480,9 @@ class Projects {
       this.save_(); this.o.changed(id, 'versions');
     });
   }
-  // tasks: those on it now. One that left (off the project, archived) is still said: its work is only in its copy.
   // Its work couldn't be joined: said on the page, and to its agent.
   failed(id, task, held, news) { const c = this.copyOf(id, task); if (!c) return; c.held = held; this.tell(c, [news]); this.save_(); this.o.changed(id, 'versions'); }
+  // tasks: those on it now. One that left (off the project, archived) is still said: its work is only in its copy.
   held(id, tasks) {
     return Object.entries(this.copies(id)).flatMap(([t, c]) => [c.held && (tasks.includes(t) ? c.held : `One that left had more, in the project’s folder Copies/${c.dir}.`),
       c.inner && `${c.inner.slice(0, 3).join(', ')} in Copies/${c.dir} ${c.inner.length === 1 ? 'is a git repository of its own' : 'are git repositories of their own'}.`]).filter(Boolean).join(' ');

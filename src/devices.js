@@ -1,7 +1,7 @@
 'use strict';
 // This Pylon's devices: the Macs that may use it (home.js), the phones (phone.js), and the other Macs' Pylons it opens
 // (there.js). Kept in devices.json, sealed as the vault is: it holds each connection's key.
-const { app, Menu, Notification, powerMonitor, powerSaveBlocker, nativeTheme } = require('electron');
+const { Menu, Notification, powerMonitor, powerSaveBlocker, nativeTheme } = require('electron');
 const { notify } = require('./notify');
 const { EventEmitter } = require('events');
 const crypto = require('crypto');

@@ -6,7 +6,6 @@
 // event (watch.event, or the item's own "event") that any agent's hook on it gets.
 // The watch is kept on the connection ({ watch: { fn, every, event, on, seen, lately, last } }).
 // Signed out, or its key refused, while it looks: src/watch-wait.js.
-const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const { parseOut, errorOf, python } = require('./dash-run');

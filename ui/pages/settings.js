@@ -818,7 +818,6 @@ function prefs(p) {
   document.body.classList.toggle('large', p.uiText === 'large');
 }
 api.on('settings', (v) => { S.s = v; api.invoke('prefs').then(prefs); renderAll(); });
-api.on('gate', () => {});
 api.on('email', () => loadEmail());
 api.on('usage', () => loadUsage().catch(() => {}));
 // A newer Pylon ready (or gone): About, and the row on top.

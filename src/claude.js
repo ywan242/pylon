@@ -139,13 +139,13 @@ function addCommand(url, token) {
   return `claude mcp add --scope user --transport http browser ${url} --header "Authorization: Bearer ${token}"`;
 }
 
+// Tools for the agent's own plan: drawn as the task's plan, not as steps.
+const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch']);
+
 // One conversation at a time. Its items for the task (main.js, wireTask) say when messages handed over
 // mid-turn were read: 'got' (what it was told arrived), 'goes' (the agent itself begins to think again,
 // with all that had come by then). A step isn't that: it may be of a reply begun before.
 // Follow-ups resume the same Claude Code session.
-// Tools for the agent's own plan: drawn as the task's plan, not as steps.
-const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch']);
-
 class Runner extends Base {
   // pyl: { system, env, … }: what it runs with. It reaches Pylon by the pyl command, not by MCP.
   constructor({ cwd, pyl }) {
