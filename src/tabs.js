@@ -270,6 +270,7 @@ class Tab {
 
   cdp(method, params, session) {
     if (this.manual) return Promise.reject(Object.assign(new Error('The user is driving this tab (manual mode).'), { manual: true }));
+    if (this.wake) return this.waitLoad(20000).then(() => this.cdp(method, params, session)); // (a page never loaded doesn't answer)
     this.attach();
     return session ? this.wc.debugger.sendCommand(method, params || {}, session) : this.wc.debugger.sendCommand(method, params || {});
   }
@@ -563,7 +564,19 @@ class Tab {
     if (n < 0) h.goBack(); else h.goForward();
     return true;
   }
+  // Its page loads in a moment (TabManager.loadLater), or at once when it's needed (wake). Until then it says where it's
+  // going and that it's loading, as a page on its way does. ready: just before it loads.
+  later(url, ready) {
+    const wc = this.wc, own = { getURL: () => url, isLoading: () => true, isLoadingMainFrame: () => true };
+    this.wanted = url;
+    Object.assign(wc, own);
+    const over = this.notLater = () => { if (!this.wake) return; this.wake = null; if (!wc.isDestroyed()) for (const k of Object.keys(own)) delete wc[k]; this.mgr.nextLater(); };
+    this.wake = () => { if (ready) ready(this); this.go(url); };
+    wc.once('did-start-navigation', over); // (sent somewhere else meanwhile)
+    wc.once('destroyed', over);
+  }
   async go(url) {
+    if (this.wake) this.notLater();
     if (this.mgr.webAs && /^https?:/i.test(url)) url = this.mgr.webAs(url, this);
     this.going = { url, at: Date.now() };
     this.error = null;
@@ -576,6 +589,7 @@ class Tab {
   // Until the page has loaded, or until 2 s after its document was ready: frames and long polls
   // (Gmail's never finish) keep a page "loading" for good.
   waitLoad(ms) {
+    if (this.wake) this.wake();
     if (!this.wc.isLoadingMainFrame()) return Promise.resolve(true);
     return new Promise((resolve) => {
       const events = ['did-stop-loading', 'did-finish-load', 'did-fail-load', 'dom-ready'];
@@ -592,6 +606,7 @@ class Tab {
   }
 }
 
+const LATE_AT_ONCE = 3, LATE_MS = 3000; // tabs brought back: how many load at once, and how long one holds up the next
 class TabManager {
   constructor({ win, onChange, onActivate, onSelect, stays, onNavigate, onVisit, onLoaded, onFavicon, onPasskey, touchID, background, inherit, radius, place, onPlaced, onClosed, onEmpty, onAway, onBack, along, partitionOf, onSession, mayShow, onScreen, prefix, made, webAs }) {
     this.prefix = prefix || 't'; // of its tabs' ids: no two screens share one
@@ -622,6 +637,7 @@ class TabManager {
     this.leaving = new Set(); // closed, saving what was typed in them
     this.activeId = null;
     this.n = 0;
+    this.lateFrom = 0; // when the tabs brought back began to load (0: not yet)
     this.onChange = onChange;
     this.onActivate = onActivate;
     this.onSelect = onSelect || (() => {}); // another tab is about to show: (it, the one before)
@@ -651,6 +667,7 @@ class TabManager {
     this.list.splice(at > 0 ? at : this.list.length, 0, t);
     this.win.contentView.addChildView(t.view);
     t.view.setVisible(false);
+    if (o.later) { t.later(url, o.ready); this.changed(true); return t; }
     if (!o.adopt) t.go(url || NEWTAB);
     if (placed) this.onPlaced(t);
     // (A page that isn't on screen doesn't bring what it opens on screen.)
@@ -660,6 +677,21 @@ class TabManager {
     return t;
   }
 
+  // The tabs of the last time, a few at once: all of them together held up what the user looks at for seconds.
+  loadLater() { if (this.lateFrom) return; this.lateFrom = Date.now(); this.nextLater(); }
+  nextLater() {
+    if (!this.lateFrom || this.lateT) return;
+    this.lateT = setImmediate(() => {
+      this.lateT = null;
+      const now = Date.now(), busy = this.list.filter((t) => t.lateAt && now - t.lateAt < LATE_MS && !t.wc.isDestroyed() && t.wc.isLoading()).length;
+      for (const t of this.list.filter((x) => x.wake).slice(0, Math.max(0, LATE_AT_ONCE - busy))) {
+        t.lateAt = now;
+        t.wc.once('did-stop-loading', () => this.nextLater());
+        setTimeout(() => this.nextLater(), LATE_MS); // (some never stop loading)
+        t.wake();
+      }
+    });
+  }
   // `force`: the one on show closed, so another must take its place.
   select(id, force) {
     const t = this.get(id);
@@ -667,6 +699,7 @@ class TabManager {
     if (!force && this.active && this.activeId !== id && !this.mayShow(t)) return t;
     // In a window of its own: that window shows it; this one keeps what it shows.
     if (t.away) { this.onAway(t); return t; }
+    if (t.wake) t.wake();
     this.onSelect(t, this.active);
     this.activeId = id;
     for (const x of this.list) if (!x.away) x.view.setVisible(x === t || this.stays(x));

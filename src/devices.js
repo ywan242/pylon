@@ -2,6 +2,7 @@
 // This Pylon's devices: the Macs that may use it (home.js), the phones (phone.js), and the other Macs' Pylons it opens
 // (there.js). Kept in devices.json, sealed as the vault is: it holds each connection's key.
 const { app, Menu, Notification, powerMonitor, powerSaveBlocker, nativeTheme } = require('electron');
+const { notify } = require('./notify');
 const { EventEmitter } = require('events');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -160,7 +161,7 @@ class Devices extends EventEmitter {
     this.emit('notice');
     const win = this.o.win();
     if (!Notification.isSupported() || (win && !win.isDestroyed() && win.isFocused())) return;
-    const n = this.told = new Notification({ title: `${d.name} connected with your link`, body: 'It can use this whole Pylon.' });
+    const n = this.told = notify({ title: `${d.name} connected with your link`, body: 'It can use this whole Pylon.' });
     n.on('click', () => { const w = this.o.win(); if (w && !w.isDestroyed() && !this.there) { w.show(); w.focus(); } });
     n.show();
   }
