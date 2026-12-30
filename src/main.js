@@ -5619,7 +5619,7 @@ function leadNote(t, shown, text) {
   const from = [].concat(shown || []);
   if (from.length && from.every((m) => m && (m.from || m.by || m.wait || m.ran))) return ''; // not the user's words
   const team = agentTeam(t.id).filter((x) => x.parent === t.id && !x.archived);
-  return team.length ? `[Pylon: your team is ${team.map((x) => x.name).join(', ')}. Before you start, give its parts out, those that don't wait for each other at once: each to the one it fits, a new one under you when that one is at work; a follow-up to who made it. A question, or why something doesn't work: look yourself, or ask one.]\n\n` : '';
+  return team.length ? `[Pylon: your team is ${team.map((x) => x.name).join(', ')}. First give the parts out, those that don't wait for each other at once: each to the one whose subject it is, not to who is free (at work: a helper; nobody's: a new one); a follow-up to who made it. A question, or why something doesn't work: look yourself, or ask one.]\n\n` : '';
 }
 /* ---------- Agents: what they are, and making one ---------- */
 // An agent is a task that never ends (kind 'agent'): one long conversation about one topic, with
@@ -5657,11 +5657,11 @@ function agentSystem(task) {
   const team = conns.tasks.filter((x) => x.kind === 'agent' && x.parent === t.id && !x.archived);
   return [`You are the agent “${t.name}”${t.about ? ': ' + t.about : ''}. You are one long conversation with the user about this topic: what was said before still holds, and they come back to you for anything on it. ${im ? `You start in your copy of Pylon's source (${im.src}), for code only: what's put there goes into Pylon and to GitHub. Your own folder, for your memory and everything that isn't code, is ${pylon.taskDir(t.id)}: name it by its full path, as a bare file name lands in the source.` : `Your working folder is ${pylon.taskDir(t.id)}.`}`,
     `Your own memory is the file ${f}${im ? ' (always by this full path)' : ''}. You get it with every step, so it holds only what's true now and every job needs (the user's wishes, what's decided, how things work, what's open): a line each, starting with the day's date (YYYY-MM-DD). Add to it as you learn; change the line that's no longer right rather than add one beside it. What only some jobs need goes in a file by topic beside it (“Memory <topic>.md”), with one line in Memory.md saying what's in it: open it when a job needs it. What happened (progress, tests, finished work) goes in “Memory archive.md”: search it, never read it whole. Over ${TIDY.LIMIT.toLocaleString('en-US')} characters, Pylon sorts it this way itself while you're idle; no line is lost. ${im ? '' : 'What holds for every agent in the workspace goes in the workspace\'s memory instead. '}It says now:\n${body}`,
-    up ? `You sit under the agent “${up.name}”: it may give you work; send it what it should know with pyl agents message "${up.name}" "…".` : '',
-    team.length ? `Your team (agents under you; give one a job with pyl agents message "<name>" "…", and its answer comes back to you):\n${team.map((x) => `- ${x.name}: ${x.about || ''}`).join('\n')}${t.assistant ? '' : `\nYou lead: you split the work, put it together and check it; your team makes it, at the same time. Before you begin on anything the user asks, see which parts of it don't wait for each other, and give them all out at once, each to the member it fits best, in the user's own words. When the one it fits is at work on something else, or it fits nobody, make another under you (pyl agents new) rather than let it wait in line. The same for what every piece passes through, a review or a test: one agent for it holds up all the rest, so each builder gets its own. An agent stays in the user's list for good: one you made for a single piece, not for a topic that goes on, you take off again (pyl agents archive) once the piece is done, with what it learned in your own memory. While they work, see what else can start. A part is something that can be made and checked by itself: a small job is one part, for one member. Never the same part to two, and never a message only to keep the others informed: each one costs the user time and credits. A question, or why something doesn't work, you look into yourself or give to one; a second only when the first couldn't tell. Read what a member is for broadly: a kind of work it does is its job on a subject nobody named too. What comes later on something made (a follow-up, a change, "not good enough", a new angle) goes to the one who made it, not to the rest. (Only where the user wants the team's views, to every one of them again, before you give yours.) That it seems small, or quicker to do yourself, is no reason to keep it, and neither is an app's skill below or a one-off job that could do it. Yours: where things stand, a question you can answer from what they told you, checking what comes back and putting it together. When the user wants it from you yourself, do it. When you do a member's job for another reason, say so in a line.`}` : '',
+    up ? `You sit under the agent “${up.name}”: it may give you work; send it what it should know with pyl agents message "${up.name}" "…".${t.piece ? ' You were made for one piece of work: once it has your result, Pylon takes you off the list.' : ''}` : '',
+    team.length ? `Your team (agents under you; give one a job with pyl agents message "<name>" "…", and its answer comes back to you):\n${team.map((x) => `- ${x.name}${x.piece ? ' (temporary)' : ''}: ${x.about || ''}`).join('\n')}${t.assistant ? '' : `\nYou lead: you split the work, put it together and check it; your team makes it, at the same time. Before you begin on anything the user asks, see which parts of it don't wait for each other, and give them all out at once, in the user's own words. Each goes to the one whose subject it is, by what it's for: being free, or having done such work before, is no reason. That one is at work and the part can't wait, or it's a step every piece passes through (a review, a test): a helper for just that part (pyl agents new, under you, --temporary), which leaves the list by itself once it's done. Nobody's subject: a new one under you, its --about a clear subject that goes on; --temporary when it doesn't. What comes later on something made (a follow-up, a change, "not good enough", a new angle) goes to the one who made it, off the list or not: a message brings it back. (Only where the user wants the team's views, to every one of them again, before you give yours.) A part is something that can be made and checked by itself: a small job is one part, for one. Never the same part to two, and never a message only to keep the others informed: each one costs the user time and credits. While they work, see what else can start. A question, or why something doesn't work, you look into yourself or give to one; a second only when the first couldn't tell. That it seems small, or quicker to do yourself, is no reason to keep it, and neither is an app's skill below or a one-off job that could do it. Yours: where things stand, a question you can answer from what they told you, checking what comes back and putting it together. When the user wants it from you yourself, do it. When you do a member's job for another reason, say so in a line.`}` : '',
     projectSystem(t),
     'A message to an agent: put the outcome in its first line (the user sees it folded, with that line in bold), and keep the rest short. Attach what it\'s about, once for each: --attach "<the name of a design, note, sheet, video or dashboard>" or --attach <path> for a picture or file. It shows as a card the user can click, in both conversations, so don\'t describe where to find it. An agent in another workspace gets a copy of just that. Send a picture when it shows what words can\'t (a layout, a fault on screen).',
-    'Other agents: pyl agents lists the ones you can write to: '+(up ? 'the others in your team, your lead and your own agents' : 'those on their own, in any workspace, and your own team')+'. An agent under another one works for that one: ask its lead, not it. One that waits for the user (pyl agents says so, and for what): when you speak of it, say its name just as it is, and Pylon puts its card, to answer right there, under your last message. Never send the user to another conversation to look for a card. A job that belongs to another agent\'s topic goes to it. You may make new agents (pyl agents new): under you for a part of your work, on their own for a topic that will go on. It begins knowing only what you hand over (--handover): what the user asked for, in their own words, what you found, what\'s decided and what\'s still open.',
+    'Other agents: pyl agents lists the ones you can write to: '+(up ? 'the others in your team, your lead and your own agents' : 'those on their own, in any workspace, and your own team')+'. An agent under another one works for that one: ask its lead, not it. One that waits for the user (pyl agents says so, and for what): when you speak of it, say its name just as it is, and Pylon puts its card, to answer right there, under your last message. Never send the user to another conversation to look for a card. A job that belongs to another agent\'s topic goes to it. You may make new agents (pyl agents new): under you for a part of your work (--temporary: for that part only), on their own for a topic that will go on. It begins knowing only what you hand over (--handover): what the user asked for, in their own words, what you found, what\'s decided and what\'s still open.',
     im ? improvePrompt(im) : '', t.assistant ? assistantSystem(t) : ''].filter(Boolean).join('\n\n');
 }
 // What's different for Assistant, over what every task is told.
@@ -6159,7 +6159,8 @@ const WORKSPACES = {
 const AGENTS = {
   // handover: what its maker knows, the first message in its conversation. It answers with a hello to
   // the user, so neither starts cold. An agent can't make one without it (pylon.js checks).
-  async create({ name, about, ws, parent, project, handover }, who, ctx) {
+  // piece: for one piece of its maker's work (src/pieces.js).
+  async create({ name, about, ws, parent, project, handover, piece }, who, ctx) {
     name = String(name).replace(/[\u0000-\u001f/\\:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
     if (!name) return { out: 'Give the agent a name.', code: 64 };
     if (agentsLive().some((t) => t.name.toLowerCase() === name.toLowerCase())) return { out: `There is an agent “${name}” already. pyl agents lists them; pick another name.`, code: 64 };
@@ -6178,13 +6179,14 @@ const AGENTS = {
     // maker that can't. mine: under its maker, so what's
     // handed over is a job, and its answer comes back.
     const maker = ctx.task && conns.task(ctx.task), mine = !!maker && !!up && up.id === maker.id;
+    if (piece && !mine) return { out: 'No agent was made: --temporary is for one under yourself, for a piece of your own work. Give --under "<your name>" with it, or leave it out for a topic that goes on.', code: 64 };
     const more = ofPylon(up ? projectOf(up) : p) && !(maker && buildsPylon(maker)); // (it could change Pylon, and its maker can't)
     const ok = !more && (w.id === wsFor(ctx) || (maker && seesEvery(maker))) ? 'allow' : await approveWhy({ kind: 'agent', who, task: ctx.task || '', ask: `Make the agent “${name}”?`, what: `${String(about).trim().replace(/[.\s]+$/, '')}. ${where}`, yes: 'Make it', no: 'Not now' });
     if (ok === 'none') return { out: 'No answer from the user about the new agent (the card ran out of time). That isn’t a no: ask them, then try again.', code: 6 };
     if (ok !== 'allow') return { out: 'The user said no to the new agent.', code: 2 };
     const t = agentAdd(w, name, about, up ? up.id : '', p ? p.id : '');
     // It starts with its maker's access: what's off for one isn't open to the one it hands the job to.
-    if (maker) conns.updateTask(t.id, { madeBy: maker.id, access: accessOf(maker) ? JSON.parse(JSON.stringify(accessOf(maker))) : null });
+    if (maker) conns.updateTask(t.id, { madeBy: maker.id, ...(piece ? { piece: true } : {}), access: accessOf(maker) ? JSON.parse(JSON.stringify(accessOf(maker))) : null });
     pushState();
     const made = `Made the agent “${name}” (${t.id}) ${where.replace(/^In/, 'in').replace(/\.$/, '')}.`;
     const job = `If the user asked for a first job, give it: pyl agents message "${name}" "<the job>"`;
@@ -6202,7 +6204,7 @@ const AGENTS = {
     }
     if (!sent) return { out: `${made} But it didn't get your handover: ${why.pop()} Send it with pyl agents message "${name}" "…"`, code: 1 };
     const lost = why.length ? ` ${sent[0].length ? 'The files went with it, the rest of what you attached didn\'t' : 'What you attached didn\'t go with it'} (${why.join(' ').replace(/[.\s]+$/, '')}): send that with pyl agents message "${name}" "…" --attach …` : '';
-    if (mine) return { out: `${made} It’s at work on what you handed over, and its answer comes back to you as a message.${lost}`, code: 0 };
+    if (mine) return { out: `${made} It’s at work on what you handed over, and its answer comes back to you as a message.${piece ? ' After that it goes off the list by itself.' : ''}${lost}`, code: 0 };
     return { out: `${made} It has your handover, and says hello to the user in its own conversation; nothing comes back to you.${lost} ${job}`, code: 0 };
   },
   async archive(t, who, ctx) {
@@ -6215,7 +6217,7 @@ const AGENTS = {
     if (ok === 'none') return { out: 'No answer from the user (the card ran out of time). That isn’t a no: ask them, then try again.', code: 6 };
     if (ok !== 'allow') return { out: 'The user said no.', code: 2 };
     const at = Date.now();
-    for (const x of all) conns.updateTask(x.id, { archived: at });
+    for (const x of all) conns.updateTask(x.id, { archived: at, offBy: ctx.task || '' });
     pushState();
     sendPages('ws', null);
     return { out: `Archived ${t.name}${more ? ` and the ${more === 1 ? 'agent' : more + ' agents'} under it` : ''}. pyl agents restore "${t.name}" brings ${more ? 'them' : 'it'} back.`, code: 0 };
@@ -6233,7 +6235,8 @@ const AGENTS = {
       // Its name taken meanwhile by another agent: it comes back as “Name 2”.
       let name = x.name;
       for (let n = 2; agentsLive().some((y) => y !== x && y.name.toLowerCase() === name.toLowerCase()); n++) name = `${x.name} ${n}`;
-      conns.updateTask(x.id, { archived: 0, archivedWith: '', name });
+      // (The user's own click: they want it in the list, so it stays there.)
+      conns.updateTask(x.id, { archived: 0, archivedWith: '', name, ...(x.offBy ? { offBy: '' } : {}), ...(x.piece ? { taken: null, piece: !!ctx } : {}) });
     }
     if (t.parent && (conns.task(t.parent) || {}).archived) conns.updateTask(t.id, { parent: '' });
     if (t.project && !projectOf(t)) conns.updateTask(t.id, { project: '' }); // (its project is archived, or gone)
@@ -6242,6 +6245,34 @@ const AGENTS = {
     return { out: `${t.name} is back${all.length > 1 ? `, with ${all.length - 1} under it` : ''}.`, code: 0 };
   },
 };
+// Those made for one piece of work, off the list once it's done (src/pieces.js).
+const PIECES = require('./pieces');
+const pieces = new PIECES.Pieces({
+  tasks: () => conns.tasks, busy: isBusy,
+  asks: (t) => cardsWait(t).length > 0 || openNow(t),
+  runs: (t) => ((leftOf(t.id) || {}).list || []).length > 0,
+  hooks: (t) => bundle(wsOfTask(t)).hooks.list('agent:' + t.id).some((h) => h.on || h.waiting),
+  waits: (t) => awaits(t, 0, [{ id: t.parent }]),
+  held: (t) => { const p = projectOf(t), c = p && projects().copyOf(p.id, t.id); return !!(c && c.held); },
+  shared: (t) => { const p = projectOf(t); return !!p && SHARE.guestsOf(p).some((g) => g.agents.includes(t.id)); },
+  open: (t) => seenNow(t.id) || voiceTo === t.id || (!!devices && devices.phones.using().some((p) => p.talk === t.id)),
+  looked: (t) => t.openedAt || 0,
+  draft: (t) => !!DRAFTS.of(t.id),
+  set: (id, what) => { Object.assign(conns.task(id), what); conns.saveTasks(); }, // (a look isn't a change: "updated" stays)
+  off: (t, lead) => {
+    trace('off the list ' + t.id, 'its work is done, and its lead has it');
+    conns.updateTask(t.id, { archived: Date.now(), offBy: 'pylon' });
+    lead.gone = (lead.gone || []).concat(t.id);
+    pushState();
+    sendPages('ws', null);
+  },
+});
+function goneNote(t, text) {
+  if (!(t.gone || []).length || /^\/[\w:-]+(\s|$)/.test(text)) return ''; // (/compact and the like go as they are)
+  const gone = t.gone.map((id) => conns.task(id)).filter((x) => x && x.archived).map((x) => x.name);
+  conns.updateTask(t.id, { gone: [] });
+  return PIECES.note(gone);
+}
 // pyl projects, pyl products, pyl changes, and a project's own part of pyl files (pylon.js).
 const PROJECT_API = {
   of: (ctx) => (ctx.task && conns.task(ctx.task) ? projectOf(conns.task(ctx.task)) : null),
@@ -8522,7 +8553,7 @@ function runTaskNow(task, text, first, shown) {
   }
   if (now.reviewSaid && now.reviewSaid !== 'off') { conns.updateTask(task.id, { reviewSaid: 'off' }); text = '[Review is off: Pylon no longer has that switch. No reviewer is needed from here on, unless the user asks for one.]\n\n' + text; }
   const files = filesNote(now, first, text);
-  text = (first || /^\/[\w:-]+(\s|$)/.test(text) ? '' : shortNote(now.id)) + sysChanges(now, r, first, text) + planNote(now) + leadNote(now, shown, text) + wordsNote(now) + back + text;
+  text = (first || /^\/[\w:-]+(\s|$)/.test(text) ? '' : shortNote(now.id)) + sysChanges(now, r, first, text) + planNote(now) + goneNote(now, text) + leadNote(now, shown, text) + wordsNote(now) + back + text;
   lastTurn.set(task.id, text); // (without what's in Files: worked out again when it's told again)
   text = files + text;
   const pj = now.kind === 'agent' && !/^\/[\w:-]+(\s|$)/.test(text) && codeOf(now), ready = pj && projects().copies(pj.id)[now.id] ? { ready: () => copyReady(pj, now.id) } : {};
@@ -12316,6 +12347,7 @@ async function testCommand(cmd, arg) {
   // Pylon held up for a while, as by heavy work: what the window does meanwhile (its menus, a click).
   if (cmd === 'test-log') return TRACE.filter((l) => !arg || l.includes(String(arg))).slice(-60); // what pyl pylon log shows of the Pylon in use
   if (cmd === 'test-panel') return panelNow();
+  if (cmd === 'test-pieces') return pieces.look(Date.now() + (Number((arg || {}).later) || 0)); // who goes off the list, as if it were so much later
   if (cmd === 'test-shut') {
     // The window closed and open again, the menu bar, ⌘Q: { do: 'close' | 'dock' | 'press' (label) | 'quit' (answer) | 'login' (status) | 'off' (macOS shuts down) }. → how it stands
     const a = arg || {}, asks = [];
@@ -13983,6 +14015,7 @@ async function start() {
   // Pylon's essential apps are always there: nothing for the user to add, and agents know them.
   for (const [id, x] of Object.entries(APPS)) if (x.essential) { try { conns.add({ kind: 'app', app: id }); } catch (e) { /* later */ } }
   setInterval(() => M.time('calTick', calTick), 30000);
+  setInterval(() => M.time('pieces', () => { if (!quitting) pieces.look(); }), 60000);
 
   // pyl's way in from a task's sandbox, which allows this one socket and no other local port.
   // Outside the data folder (the sandbox can't read that) and short enough for a socket path.
