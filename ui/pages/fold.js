@@ -72,7 +72,6 @@ function foldPast() {
 }
 
 /* ---------- Drawing ---------- */
-const msgOf = (s) => (s.kind === 'sent' ? s.to : s.from);
 const fromAgent = (it) => !!it.s && it.s.kind === 'you' && !!it.s.from && !it.s.comments;
 const isFolded = (x) => !!x.line && !x.on;
 function turnHtml(t, x, items) {

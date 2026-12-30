@@ -306,7 +306,6 @@ let soon = 0;
 api.on('videos', (ev) => {
   if (!ev || ev.item !== ITEM || S.gone || !S.v || (ev.ws && ev.ws !== S.v.ws)) return;
   if (ev.what === 'export') { S.exp = ev.p; bar(); return; }
-  if (ev.what === 'hearing') return;
   if (ev.what === 'go') { if (S.P) player.seek(Number(ev.at) || 0); return; }
   clearTimeout(soon); soon = setTimeout(() => load(), 150);
 });

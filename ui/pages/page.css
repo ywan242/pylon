@@ -159,7 +159,6 @@ body.framed .pgbar :is(h1, .meta, .ui-count, .back, .appi) { display: none; }
 .irow .nm small { display: block; margin-top: 1px; font-size: var(--t-sm); color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .irow .st { flex: none; color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; }
 .icol .inone { color: var(--text-faint); padding: var(--s-3) 2px; }
-.icol .iempty { color: var(--text-dim); padding: var(--s-10) 0; text-align: center; }
 /* With the side panel hidden, its button sits at the bar's left (sidehid.js). */
 body.sidehid .ui-page-head.pgbar { padding-left: max(calc(132px - var(--page-bar, 0px)), var(--s-5)); }
 body.sidemove .ui-page-head.pgbar { transition: padding-left var(--d-slow) var(--ease-move); }

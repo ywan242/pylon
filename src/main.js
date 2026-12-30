@@ -10571,7 +10571,6 @@ async function theirsCommand(t, a) {
   }
   return null;
 }
-const escHtml = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Your calendars as an .ics file (iCalendar), for Apple Calendar, Google Calendar or Outlook. The
 // Agents calendar (what runs on a schedule) stays out: it isn't entries.
 function calIcs(cal, only) {
@@ -12137,7 +12136,6 @@ async function pageCommand(t, cmd, arg) {
       if (a.on && s.off) shell.openExternal('x-apple.systempreferences:com.apple.LoginItems-Settings.extension').catch(() => {});
       return s;
     }
-    case 'login-start': { const s = signIns[a]; if (!s) throw new Error('No agent ' + a); return s.start(); }
     // Connect: one button for an AI that isn't on this Mac yet. Installs it (setup.js, no password
     // needed), then opens its sign-in, unless it's signed in already.
     case 'ai-connect': {
@@ -13783,7 +13781,6 @@ async function start() {
     video: (ctx) => { const B = bundle(wsFor(ctx)), V = videoMain(); return videosConn() ? { store: B.videos, conn: videosConn(), open: (item) => openVideo(item, { task: ctx.task || '', ws: B.id, asked: ctx.front }),
       look: (item, a) => V.look(B.id, item, a), make: (item, out, a) => V.make(B.id, item, out, a), hear: (item, f, a) => V.hear(B.id, item, f, a), convert: (item, f) => V.convert(B.id, item, f) } : null; },
     notesUi: { open: (rel, ctx) => openNote(rel, { task: ctx.task || '', quiet: !ctx.task, ws: wsFor(ctx), asked: ctx.front }), shot: shotNote, exportTo: exportNote },
-    appsStore: (ctx) => bundle(wsFor(ctx)).apps,
     // A workspace's apps, for pyl check-edits; and an app's own check of its data.
     appsStores: (ctx) => { const B = bundle(wsFor(ctx)); return [{ store: B.apps, sp: B.id }]; },
     appsCheckData: (sp, cmd, files) => (apps ? apps.checkData(sp, cmd, files) : []),

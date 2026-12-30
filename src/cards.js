@@ -3,7 +3,6 @@
 // made, and filling a card into a checkout. A checkout's card fields often sit in frames from the
 // payment company's own site (Stripe, Shopify): Pylon looks in every frame of the page, and the
 // numbers go from the vault into the page without passing through any agent.
-const fs = require('fs');
 const KEEP = require('./keep');
 const path = require('path');
 const { guess, valueFor, brand } = require('./vault');

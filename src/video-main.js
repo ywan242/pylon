@@ -115,7 +115,7 @@ function setUp(o) {
   }
 
   const making = new Map(); // ws|item → { p, signal, file }
-  // a: { height, fps, codec; shown: as the page shows it (while the file isn't right: as it last was), v: an earlier version }
+  // a: { height; shown: as the page shows it (while the file isn't right: as it last was), v: an earlier version }
   async function make(ws, item, out, a) {
     a = a || {};
     const S = o.bundle(ws).videos, key = `${ws}|${item}`;
@@ -127,7 +127,7 @@ function setUp(o) {
     try {
       const x = a.v ? await S.old(item, a.v) : a.shown ? await S.get(item) : await right(S, item);
       if (!x.P || !x.P.length) throw Object.assign(new Error('Nothing is in it yet.'), { code: 64 });
-      const r = await work({ do: 'make', P: x.P, said: x.said, media: mediaAt(ws, item), o: { height: a.height, fps: a.fps, codec: a.codec } }, out, (p) => { m.p = p; tell(); }, m.signal);
+      const r = await work({ do: 'make', P: x.P, said: x.said, media: mediaAt(ws, item), o: { height: a.height } }, out, (p) => { m.p = p; tell(); }, m.signal);
       return Object.assign(r, { file: out, length: x.P.length, bytes: fs.statSync(out).size });
     } finally { making.delete(key); o.send({ item, ws, what: 'export', p: null }); }
   }
@@ -151,7 +151,7 @@ function setUp(o) {
         c.stdout.on('data', (d) => {
           const l = (line + d).split('\n');
           line = l.pop();
-          for (const s of l) { const at = /^at ([\d.]+) ([\d.]+)$/.exec(s); if (at) o.send({ item, ws, what: 'hearing', file: name, p: Number(at[1]) / (Number(at[2]) || 1) }); else if (s.startsWith('{')) last = s; }
+          for (const s of l) if (s.startsWith('{')) last = s;
         });
         c.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
         c.on('error', (e) => rej(e.code === 'ENOENT' ? Object.assign(new Error('It needs uv: pyl tools install uv, then run this again.'), { code: 3 }) : e));
@@ -161,7 +161,7 @@ function setUp(o) {
       S.saveWords(item, name, Object.assign(d, { of }));
       fs.rmSync(part, { force: true });
       return d;
-    })().finally(() => { hearing.delete(key); o.send({ item, ws, what: 'hearing', file: name, p: null }); });
+    })().finally(() => { hearing.delete(key); });
     hearing.set(key, run);
     return run;
   }

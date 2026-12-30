@@ -2,7 +2,6 @@
 // What's written to an agent and not sent yet, with its files (staged: main.js attachPut), by conversation: Pylon may
 // restart at any time (an update, a restart of the Mac), and the box has it again.
 const { app } = require('electron');
-const fs = require('fs');
 const KEEP = require('./keep');
 
 function open(file) {
