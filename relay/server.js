@@ -8,6 +8,9 @@
 //   POST   /v1/s/:id/hi                          a passing note (who's here), not kept
 //   GET    /v1/s/:id/m?after=n                   the log after n
 //   GET    /v1/s/:id/live?after=n                the log after n, then what comes, as events
+//                                                what's in it: x-log: bytes/most/last number
+//   PUT    /v1/s/:id/keep       x-owner: token   {to, keep, add}: of the log up to number `to` only those in
+//                                                keep stay; add: a message put after it, at once  → {size}
 //   DELETE /v1/s/:id            x-owner: token   stop sharing: the log is gone
 //   GET    /s/:id                                the page a link opens: “Open in Pylon”
 //   GET    /c/:id                                the same for a link that connects a Mac (src/link.js)
@@ -21,7 +24,8 @@ const crypto = require('crypto');
 const PORT = Number(process.env.PORT) || 8787;
 const DIR = process.env.RELAY_DIR || path.join(__dirname, 'data');
 const MAX_MSG = 1 << 20; // a message: 1 MB
-const MAX_LOG = 64 << 20; // a share's log: 64 MB
+const MAX_LOG = Number(process.env.RELAY_LOG) || 64 << 20; // a share's log: 64 MB (its owner's Pylon makes it short again well before)
+const MAX_KEEP = 8 << 20; // which of its messages stay: their numbers, and one more message
 fs.mkdirSync(DIR, { recursive: true });
 
 // Fair use, per address (Caddy passes the sender's on; only trusted from this machine), so one
@@ -78,7 +82,10 @@ const ID = /^[A-Za-z0-9_-]{16,64}$/;
 const shares = new Map(); // id → {meta, log: [{seq, d}], size, end: how long its file is, live: Set<res>}
 const fileOf = (id) => path.join(DIR, id + '.jsonl');
 const metaOf = (id) => path.join(DIR, id + '.json');
+const newOf = (id) => fileOf(id) + '.new'; // while it's made short: none is left behind, also not by a crash
+for (const f of fs.readdirSync(DIR)) if (f.endsWith('.jsonl.new')) try { fs.unlinkSync(path.join(DIR, f)); } catch (e) { /* the next start */ }
 
+const lastOf = (s) => (s.log.length ? s.log[s.log.length - 1].seq : 0);
 // Not listened to or asked for in this long: out of memory (its file stays; the next one who comes reads it again).
 const IDLE_MS = Number(process.env.RELAY_IDLE) || 5 * 60000;
 setInterval(() => { const old = Date.now() - IDLE_MS; for (const [id, s] of shares) if (!s.live.size && s.at < old) shares.delete(id); }, Math.min(60000, IDLE_MS)).unref();
@@ -111,11 +118,11 @@ function send(res, code, body, type) {
   res.writeHead(code, { 'content-type': type || 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' });
   res.end(type ? body : JSON.stringify(body));
 }
-function body(req) {
+function body(req, max = MAX_MSG) {
   return new Promise((resolve, reject) => {
     const parts = [];
     let n = 0;
-    req.on('data', (c) => { n += c.length; if (n > MAX_MSG) { req.pause(); reject(Object.assign(new Error('Too big'), { code: 413 })); } else parts.push(c); });
+    req.on('data', (c) => { n += c.length; if (n > max) { req.pause(); reject(Object.assign(new Error('Too big'), { code: 413 })); } else parts.push(c); });
     req.on('end', () => resolve(Buffer.concat(parts).toString('utf8')));
     req.on('error', reject);
   });
@@ -206,7 +213,7 @@ const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
     const who = userOf(req);
     if (!allow(who)) return busy(res);
-    const m = /^\/(v1\/)?s\/([^/]+)(?:\/(m|hi|live))?\/?$/.exec(u.pathname);
+    const m = /^\/(v1\/)?s\/([^/]+)(?:\/(m|hi|live|keep))?\/?$/.exec(u.pathname);
     if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,PUT,DELETE', 'access-control-allow-headers': 'content-type,x-write,x-owner' }); return res.end(); }
     if (u.pathname === '/' || u.pathname === '/health') return send(res, 200, { ok: true });
     const ph = /^\/phone(?:\/([a-z0-9.-]*))?$/.exec(u.pathname);
@@ -238,7 +245,7 @@ const server = http.createServer(async (req, res) => {
       if (hash(req.headers['x-owner']) !== s.meta.owner) return send(res, 403, { error: 'Only its owner can stop sharing it' });
       for (const r of s.live) { event(r, { gone: true }); r.end(); }
       shares.delete(id);
-      try { fs.unlinkSync(fileOf(id)); } catch (e) { /* none */ }
+      for (const f of [fileOf(id), newOf(id)]) try { fs.unlinkSync(f); } catch (e) { /* none */ }
       fs.unlinkSync(metaOf(id));
       return send(res, 200, { ok: true });
     }
@@ -248,11 +255,33 @@ const server = http.createServer(async (req, res) => {
       if (!allowBytes(who, d.length)) return busy(res);
       if (!(s = load(id))) return send(res, 410, { error: 'Not shared any more' }); // (stopped, or let go of, while this came in)
       if (!d || s.size + d.length > MAX_LOG) return send(res, 413, { error: 'Too much' });
-      const msg = { seq: (s.log.length ? s.log[s.log.length - 1].seq : 0) + 1, d };
+      const msg = { seq: lastOf(s) + 1, d };
       write(id, s, msg);
       s.log.push(msg); s.size += d.length;
       fanout(s, msg);
       return send(res, 200, { seq: msg.seq });
+    }
+    // Which messages still count, its owner's Pylon says (src/share-log.js). Numbers stay as they are, and
+    // so does all that came after `to`, which it hadn't read yet.
+    if (req.method === 'PUT' && what === 'keep') {
+      if (hash(req.headers['x-owner']) !== s.meta.owner) return send(res, 403, { error: 'Only its owner can' });
+      const text = await body(req, MAX_KEEP);
+      if (!allowBytes(who, text.length)) return busy(res);
+      let b; try { b = JSON.parse(text); } catch (e) { b = null; }
+      const add = b && b.add ? String(b.add) : '';
+      if (!b || !(b.to > 0) || !Array.isArray(b.keep) || add.length > MAX_MSG) return send(res, 400, { error: 'Needs to and keep' });
+      if (!(s = load(id))) return send(res, 410, { error: 'Not shared any more' });
+      const keep = new Set(b.keep), last = lastOf(s), log = s.log.filter((x) => x.seq > b.to || keep.has(x.seq));
+      const msg = add ? { seq: last + 1, d: add } : null;
+      if (msg) log.push(msg);
+      if (!log.length || log[log.length - 1].seq < last) return send(res, 400, { error: 'The last one stays' }); // the next number goes by it
+      const size = log.reduce((n, x) => n + x.d.length, 0);
+      if (size > MAX_LOG) return send(res, 413, { error: 'Too much' });
+      const all = Buffer.from(log.map((x) => JSON.stringify(x) + '\n').join(''));
+      try { fs.writeFileSync(newOf(id), all); fs.renameSync(newOf(id), fileOf(id)); } catch (e) { try { fs.unlinkSync(newOf(id)); } catch (x) { /* none */ } throw e; }
+      Object.assign(s, { log, size, end: all.length, torn: false });
+      if (msg) fanout(s, msg);
+      return send(res, 200, { size });
     }
     if (req.method === 'POST' && what === 'hi') {
       const d = await body(req);
@@ -267,7 +296,7 @@ const server = http.createServer(async (req, res) => {
       if (!allowBytes(who, past.reduce((n, x) => n + x.d.length, 0))) return busy(res);
       if (what === 'm') return send(res, 200, { log: past });
       if (who.live >= FAIR.live) return busy(res, 'Too many open at once');
-      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'access-control-allow-origin': '*' });
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-log': `${s.size}/${MAX_LOG}/${lastOf(s)}`, 'access-control-allow-origin': '*' });
       res.flushHeaders(); // (else they wait for the first message or ping, up to 20 s, and nobody hears that this one is here)
       for (const x of past) res.write(`data: ${JSON.stringify(x)}\n\n`); // counted above
       res.who = who;

@@ -133,7 +133,7 @@ function sharePop(anchor, app, ref, title) {
       if (!owner) h += person(v.me + ' (you)', '', role(v.role));
       h += '</div>';
       if (v.edit || owner) h += linkRow();
-      h += `<div class="sp-foot">${v.offline ? '<span class="sp-off">Offline</span>' : ''}<span class="grow"></span><button class="link bad" data-sp="stop">${owner ? 'Stop sharing' : 'Leave'}</button></div>`;
+      h += `<div class="sp-foot">${v.offline ? '<span class="sp-off">Offline</span>' : v.full ? `<span class="sp-off">${esc(v.full)}</span>` : ''}<span class="grow"></span><button class="link bad" data-sp="stop">${owner ? 'Stop sharing' : 'Leave'}</button></div>`;
     }
     m.innerHTML = h;
   }
