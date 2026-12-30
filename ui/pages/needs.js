@@ -2,6 +2,7 @@
 // What waits for the user, away from the agent's own page: on Needs you (home.js). Main says what's there
 // (needs-list); a card here answers as the one over the message box does (task.js), with nothing picked
 // beforehand and no number keys.
+/* global sendQ, paneShow, reload, renderNeeds */ // each only on one of its two pages (task.js, home.js): asked for first
 const NC = { on: new Map(), at: new Map() }; // what's ticked in one with several to pick; the counting ones
 const needKey = (c) => `${c.task} ${c.q}`;
 const NTICK = '<svg class="ok" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';

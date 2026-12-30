@@ -1,5 +1,6 @@
 'use strict';
-// npm run check: every script reads as JavaScript (all that git knows, and new ones), then the three checks that run something.
+// npm run check: every script reads as JavaScript (all that git knows, and new ones), then no name in them is missing
+// (check-names.js), and the three checks that run something.
 // It finds the files itself: a list in package.json was one line that everybody working at once changed, and it missed some.
 const { execFile, execFileSync } = require('child_process');
 const os = require('os');
@@ -12,7 +13,7 @@ const run = (args, name) => new Promise((done) => execFile(process.execPath, arg
   if (e) { bad++; console.error(`${name}\n${(out + err).trim()}\n`); }
   done();
 }));
-const jobs = files.map((f) => () => run(['--check', f], f)).concat(['scripts/check-voice-call.js', 'scripts/check-commands.js', 'scripts/check-usage.js'].map((f) => () => run([f], f)));
+const jobs = files.map((f) => () => run(['--check', f], f)).concat(['scripts/check-names.js', 'scripts/check-voice-call.js', 'scripts/check-commands.js', 'scripts/check-usage.js'].map((f) => () => run([f], f)));
 const next = async () => { while (jobs.length) await jobs.shift()(); };
 Promise.all(Array.from({ length: Math.min(8, os.cpus().length) }, next)).then(() => {
   console.log(bad ? `${bad} failed.` : `${files.length} files, all right.`);
