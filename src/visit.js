@@ -40,7 +40,8 @@ function stepIn(x, v) {
   for (const k of ['at', 'ms']) if (Number.isFinite(x[k])) o[k] = x[k];
   for (const k of ['names', 'files']) if (Array.isArray(x[k])) o[k] = x[k].slice(0, 200).map(below).filter(Boolean);
   if (x.shown) o.shown = true;
-  if (x.in) o.in = true; // (it came in while the agent worked: turns.js)
+  if (typeof x.in === 'boolean') o.in = x.in; // (whether it came in while the agent worked: turns.js)
+  if (x.end) o.end = true;
   if (o.kind === 'you') Object.assign(o, said(x, v));
   if (['you', 'made'].includes(o.kind)) { const l = THEIRS.cardsIn(x.things), c = o.kind === 'you' && THEIRS.commentsIn(x.comments); if (l.length) o.things = l; else if (o.kind === 'made') o.things = []; if (c) o.comments = c; }
   if (o.kind === 'cmd') o.cmd = o.cmd || ''; else if (o.kind === 'files') o.names = o.names || []; else if (o.kind === 'agent') o.title = o.title || 'Subagent'; else if (o.kind !== 'plan') o.text = o.text || '';

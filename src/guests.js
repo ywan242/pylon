@@ -24,7 +24,7 @@ const base = (p) => String(p).split('/').pop();
 const whoOf = (w) => ({ id: w.id, name: w.name, n: w.n || 0 });
 const fromOf = (f) => ({ name: f.name || '', ...(f.hook ? { hook: 'hook', kind: f.kind || '' } : {}) });
 // A step as the guest's Pylon draws it. Only what's named here: something new in a step isn't sent by itself.
-const STEP = ['kind', 'text', 'cmd', 'desc', 'out', 'state', 'sub', 'id', 'title', 'names', 'shown', 'at', 're', 'answer', 'tone', 'items', 'ms', 'by', 'in'];
+const STEP = ['kind', 'text', 'cmd', 'desc', 'out', 'state', 'sub', 'id', 'title', 'names', 'shown', 'at', 're', 'answer', 'tone', 'items', 'ms', 'by', 'in', 'end'];
 function stepOf(s, bare) {
   const o = {};
   for (const k of STEP) if (s[k] !== undefined && !(bare && k === 'out')) o[k] = typeof s[k] === 'string' ? cut(s[k], k === 'text' ? 200000 : OUT) : s[k];

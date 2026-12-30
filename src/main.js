@@ -3498,7 +3498,7 @@ function askUser({ task, who, question, options, multi, ms, auto, keep, things, 
           changed: (u) => { if (!!u !== !!until) trace('countdown ' + task, u ? 'counting' : `not counting: ${waits ? 'waits for ' + waits : 'not on show'}`); until = u; show(); },
           fire: () => {
             const t = conns.task(task);
-            if (t) conns.updateTask(task, { steps: t.steps.concat([{ kind: 'you', by: 'pylon', text: `Pylon: no answer in ${Math.round(auto.ms / 1000)} seconds. Went with “${auto.pick}”.`, at: Date.now() }]) });
+            if (t) conns.updateTask(task, { steps: t.steps.concat([{ kind: 'you', by: 'pylon', in: true, text: `Pylon: no answer in ${Math.round(auto.ms / 1000)} seconds. Went with “${auto.pick}”.`, at: Date.now() }]) });
             answer(id, 'answer', { picked: [auto.pick], text: '', auto: true });
           } });
         counting.add(count);
@@ -7334,7 +7334,7 @@ function answerTask(a, phone, who) {
           if (picked.length || own || files.length) replyTask(conns.task(t.id), said, files, { full, late: true, re: q.ask, ...(who ? { who } : {}) });
           return true;
         }
-        if (t && (said || files.length)) conns.updateTask(t.id, { steps: t.steps.concat([{ kind: 'you', text: said, answer: true, re: q.ask, ...(who ? { who } : {}), ...(files.length ? { files } : {}), at: Date.now() }]) });
+        if (t && (said || files.length)) conns.updateTask(t.id, { steps: t.steps.concat([{ kind: 'you', text: said, answer: true, in: true, re: q.ask, ...(who ? { who } : {}), ...(files.length ? { files } : {}), at: Date.now() }]) });
         const text = [String(a.text || '').trim(), files.length ? attachLines(files) : ''].filter(Boolean).join('\n\n');
         answer(q.id, 'answer', { picked: a.picked, text, own: String(a.text || ''), files: files.length });
       }
@@ -8302,8 +8302,8 @@ function runTaskNow(task, text, first, shown) {
   const on = !first && !!(conns.task(task.id) || {}).interrupted && !!(conns.task(task.id) || {}).turnAt;
   if (!first) {
     const t = conns.task(task.id);
-    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, ...(x.re ? { re: x.re } : {}), ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.from && x.forWho ? { whose: x.forWho.id } : {}), ...(x.over ? { over: true } : {}), ...(x.ans === undefined ? {} : { ans: x.ans }), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), ...(x.who ? { who: x.who } : {}), at: Date.now() });
-    const add = Array.isArray(shown) ? shown.map(youStep) : [shown ? youStep(shown) : { kind: 'you', text, at: Date.now() }];
+    const youStep = (x) => ({ kind: 'you', text: x.text, on: x.on, in: false, ...(x.re ? { re: x.re } : {}), ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.from && x.forWho ? { whose: x.forWho.id } : {}), ...(x.over ? { over: true } : {}), ...(x.ans === undefined ? {} : { ans: x.ans }), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), ...(x.who ? { who: x.who } : {}), at: Date.now() });
+    const add = Array.isArray(shown) ? shown.map(youStep) : [shown ? youStep(shown) : { kind: 'you', text, at: Date.now(), in: false }];
     conns.updateTask(task.id, { status: 'running', stopBy: '', steps: t.steps.concat(add), answer: '', error: '', interrupted: false, cut: null, next: '' });
     saveNow();
   }
@@ -8590,6 +8590,11 @@ function wireTask(id, r) {
       // A subagent's own words: inside its step, never the task's answer.
       steps.push({ kind: 'text', text: it.text, at: at(), ...k, sub: it.parent });
       conns.updateTask(id, { steps });
+    } else if (it.kind === 'told') {
+      // It ended its answer with something of its own still running: those words are an answer, whatever comes after (turns.js).
+      let i = steps.length - 1;
+      while (i >= 0 && (steps[i].sub || steps[i].kind === 'made')) i--;
+      if (i >= 0 && steps[i].kind === 'text') { steps[i] = Object.assign({}, steps[i], { end: true }); conns.updateTask(id, { steps }); }
     } else if (it.kind === 'text') {
       steps.push({ kind: 'text', text: it.text, at: at(), ...k });
       conns.updateTask(id, { steps, answer: it.text });
