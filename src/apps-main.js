@@ -706,7 +706,7 @@ function setupApps(M) {
   // The apps installed in a task's workspace, for pyl help and pyl list: each with its own help.
   function userApps(ctx) {
     const St = M.bundle(M.wsFor(ctx)).apps;
-    return St.list().map((a) => { let help = '', events = []; try { const x = St.get(a.cmd); help = helpOf(x, null, true); events = Object.keys(x.events); } catch (e) { /* has problems */ } return { cmd: a.cmd, name: a.name, about: a.about, ok: a.ok, help, events, page: a.page, skill: a.skill, guide: a.guide }; });
+    return St.list().map((a) => { let help = '', events = []; try { const x = St.get(a.cmd); help = helpOf(x, null, true); events = Object.keys(x.events); } catch (e) { /* has problems */ } return { cmd: a.cmd, taken: a.taken, name: a.name, about: a.about, ok: a.ok, help, events, page: a.page, skill: a.skill, guide: a.guide }; });
   }
   async function userAppCmd(cmd, argv, who, ctx, h) {
     const ws = M.wsFor(ctx);
@@ -789,7 +789,7 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
     if (!sub || sub === 'list' || sub === 'ls') {
       const l = St.list();
       if (!l.length) return { out: `No apps here yet. pyl apps new <cmd> makes one (folder: ${St.dir}).`, code: 0 };
-      return { out: l.map((a) => `  ${a.cmd.padEnd(16)} ${a.name}${a.about ? ' — ' + a.about : ''}${a.ok ? '' : `\n${' '.repeat(19)}Has problems: pyl apps check ${a.cmd}`}`).join('\n') + `\n\nFolder: ${St.dir}`, code: 0 };
+      return { out: l.map((a) => `  ${a.cmd.padEnd(16)} ${a.name}${a.about ? ' — ' + a.about : ''}${a.ok && !a.taken ? '' : `\n${' '.repeat(19)}${a.ok ? 'Its commands can’t be reached' : 'Has problems'}: pyl apps check ${a.cmd}`}`).join('\n') + `\n\nFolder: ${St.dir}`, code: 0 };
     }
     // What was asked on its page before that went as a message to its agent, with the replies.
     if (sub === 'changes') {

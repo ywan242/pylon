@@ -70,6 +70,7 @@ const DB = require('./dashboards');
 const { Videos } = require('./videos');
 const VM = require('./video-main');
 const { Apps } = require('./apps');
+const { shotFile } = require('./shots');
 const { makeImprove } = require('./improve');
 let improve = null; // src/improve.js: how an agent of a workspace that changes Pylon does it (its copy, the test copy, an update)
 let improveOpts = null; // what it was made with: an agent that changes Pylon gets one of its own the same way
@@ -9265,9 +9266,7 @@ const PYLON_API = {
     const wc = await browseLoad(w, url);
     let img = await wc.capturePage();
     if (!large && img.getSize().width > 1200) img = nativeImage.createFromBuffer(img.toPNG()).resize({ width: 1200, quality: 'good' }); // (as pyl web's)
-    const dir = path.join(app.getPath('userData'), 'screenshots');
-    fs.mkdirSync(dir, { recursive: true });
-    const f = path.join(dir, `browse-${Date.now()}.png`);
+    const f = shotFile(file('screenshots'), `browse-${Date.now()}.png`);
     fs.writeFileSync(f, img.toPNG());
     return { file: f, title: wc.getTitle(), url: wc.getURL() };
   }),
@@ -9770,8 +9769,6 @@ async function shotDesign(item, id, store) {
   const list = id ? [S.boardOf(item, id)].filter(Boolean) : m.boards;
   if (!list.length) throw new Error(id ? `No artboard “${id}”. pyl designs read “${m.title}” lists them.` : 'It has no artboards yet.');
   const { BrowserWindow } = require('electron');
-  const dir = path.join(app.getPath('userData'), 'screenshots');
-  fs.mkdirSync(dir, { recursive: true });
   const out = [];
   for (const b of list) {
     // The page's own scripts don't run (its CSP says so). It's shown in a window the size of a
@@ -9790,7 +9787,7 @@ async function shotDesign(item, id, store) {
         await w.webContents.executeJavaScript(`window.scrollTo(0, ${y}); 1`).catch(() => 0);
         await new Promise((r) => setTimeout(r, i ? 120 : 250));
         const img = await w.webContents.capturePage({ x: 0, y: 0, width: b.w, height: Math.min(vh, full) });
-        const f = path.join(dir, `design-${b.id}-${Date.now()}${parts > 1 ? '-' + (i + 1) : ''}.png`);
+        const f = shotFile(file('screenshots'), `design-${b.id}-${Date.now()}${parts > 1 ? '-' + (i + 1) : ''}.png`);
         fs.writeFileSync(f, img.getSize().width > b.w ? img.resize({ width: b.w, quality: 'best' }).toPNG() : img.toPNG());
         out.push({ board: b, file: f, part: i + 1, parts, y, h: Math.min(vh, full), full });
       }
@@ -10660,9 +10657,7 @@ function calIcs(cal, only) {
 }
 async function shotNote(rel, store) {
   const img = await renderNote(rel, async (w) => { await new Promise((r) => setTimeout(r, 150)); return w.webContents.capturePage(); }, store);
-  const dir = path.join(app.getPath('userData'), 'screenshots');
-  fs.mkdirSync(dir, { recursive: true });
-  const f = path.join(dir, `note-${Date.now()}.png`);
+  const f = shotFile(file('screenshots'), `note-${Date.now()}.png`);
   fs.writeFileSync(f, img.toPNG());
   return f;
 }

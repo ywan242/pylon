@@ -14,6 +14,8 @@ const fs = require('fs');
 const KN = require('./kinds');
 const USE = require('./usage');
 const KEEP = require('./keep');
+const EW = require('./edit-watch');
+const { activity } = require('./activity');
 const path = require('path');
 const AWS = require('./aws-sign');
 const { isEssential, APPS, inWs, wsOf: CWS } = require('./connections');
@@ -1057,7 +1059,6 @@ const KEY_ACCESS = `Pick its access yourself, without asking: full read and writ
 function makePylon(o) {
   const trace = o.trace || (() => {});
   const { conns, vault, settings, tools, approveWhy, cmdStamp, cancelAsk, calledOff, asking, ensureWebTab, followTab, showTab, openTerminal, signInCard, dataDir, addConn, checkSsh, sshConnect, keeper, downloads, readSecret, onAgentSsh, removeConn, keyWait, askUser, pay, settingUp, seen } = o;
-  const activityFile = path.join(dataDir, 'activity.jsonl');
   // Folders agents may write in: a task's own (its outputs), and a connection's (scripts and
   // files worth keeping for the next task). pyl writes files (--out) only inside these.
   // Outside Pylon's own data folder (~/Pylon: Tasks, Connections), so agents can be kept
@@ -1215,10 +1216,8 @@ function makePylon(o) {
   if (!st.isDirectory() || st.uid !== process.getuid()) throw new Error(`${sshDir} isn't Pylon's own folder.`);
   fs.chmodSync(sshDir, 0o700);
 
-  const log = (entry) => {
-    const e = Object.assign({ at: Date.now() }, entry);
-    try { fs.appendFileSync(activityFile, JSON.stringify(e) + '\n', { mode: 0o600 }); } catch (err) { /* ignore */ }
-  };
+  const keepLine = activity(path.join(dataDir, 'activity.jsonl'));
+  const log = (entry) => keepLine(Object.assign({ at: Date.now() }, entry));
   const waitMs = () => { const m = settings.get('gate').wait; return m > 0 ? m * 60000 : 7 * 24 * 3600000; };
   // A server by its address may be a pod of the user's own Runpod account (its list of pods says).
   async function podSite(host) {
@@ -2679,18 +2678,19 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const pos = argv.slice(1).filter((a) => a !== '--sudo');
     const asAdmin = argv.includes('--sudo');
     let local = '', remote = '', data;
+    const there = (p) => (p.startsWith('~/') ? '~/' + shq(p.slice(2)) : shq(p)); // (the server's own ~, which it fills in only outside the quotes)
     if (copy) {
       if (pos.length !== 2) throw new Error('pyl ssh <conn> put <local file> <remote path> [--sudo] | get <remote path> <local file>');
       [local, remote] = copy === 'put' ? pos : [pos[1], pos[0]];
-      local = path.resolve(ctx.cwd || process.cwd(), local);
+      local = path.resolve(ctx.cwd || process.cwd(), local.replace(/^~(?=$|\/)/, require('os').homedir()));
       mayReach(local, ctx, copy === 'get');
       if (copy === 'put') {
         try { data = fs.readFileSync(local); } catch (e) { return { out: `Can't read ${local}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`, code: 66 }; }
         if (data.length > 100e6) return { out: `${local} is over 100 MB; copy it another way.`, code: 1 };
       }
     }
-    const cmd = copy === 'put' ? `${asAdmin ? 'sudo ' : ''}tee ${shq(remote)} > /dev/null`
-      : copy === 'get' ? `${asAdmin ? 'sudo ' : ''}cat ${shq(remote)}`
+    const cmd = copy === 'put' ? `${asAdmin ? 'sudo ' : ''}tee ${there(remote)} > /dev/null`
+      : copy === 'get' ? `${asAdmin ? 'sudo ' : ''}cat ${there(remote)}`
         : (at >= 0 ? argv.slice(at + 1) : argv).join(' ').trim();
     if (!cmd) throw new Error('pyl ssh <conn> -- <command>');
     const got = await serverIn(conn, who, ctx);
@@ -3640,7 +3640,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         D.open(it, ctx);
         return { out: `Added the dashboard “${store.meta(it).title}”. Add tiles: pyl dashboards tile "${store.meta(it).title}" "<title>" --as number --script tile.js --conn <conn>`, code: 0 };
       }
-      if (sub === 'read' || sub === 'info' || sub === 'show') {
+      if (sub === 'read' || sub === 'info') {
         const it = find();
         if (!(await read())) return no;
         const m = store.meta(it);
@@ -4717,7 +4717,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // the app files that changed since are checked, like a compiler; what's wrong goes back to the
   // agent at once (exit 2). With --end (the agent is about to finish): edits it never applied are
   // named too, so it applies them or puts them back. It says nothing when all is well.
-  const editScan = new Map(); // task → { since, stops }
+  const editScan = new Map(); // task → what checkEditsIn keeps of it
   // Assistant may have edited in any workspace: each is checked as its own.
   // Before a command is refused (PermissionRequest), it answers what Claude Code would ask the user: it asks about a command it
   // can't take apart (zsh's ${(f)x}, a function), sandboxed or not, and in Pylon's tasks nobody is asked, so it was
@@ -4744,7 +4744,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   async function checkEditsIn(argv, who, ctx, key) {
     const end = argv.includes('--end');
     const task = conns.task(ctx.task);
-    const st = editScan.get(key) || { since: (task && task.created) || Date.now(), stops: 0, touched: new Set(), pre: new Map(), appFiles: new Map() };
+    const st = editScan.get(key) || { since: (task && task.created) || Date.now(), stops: 0, turn: 0, touched: new Set(), pre: new Map(), appFiles: new Map(), spans: [], seen: new Map(), said: new Map() };
     editScan.set(key, st);
     // Whose edits: Claude Code's hooks (--hook) say what the agent just did, so only its own edits
     // count: the file an edit tool named, or files changed while its command ran (from PreToolUse to
@@ -4760,39 +4760,54 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (st.pre.size > 50) st.pre.delete(st.pre.keys().next().value);
       return { out: '', code: 0 };
     }
-    const since = st.since;
-    const now = Date.now();
+    // What it looks at: after a step only the files noted as changed (edit-watch.js), at the end of the turn every
+    // file, for one the watch missed. A file seen as it is now isn't looked at again.
+    const since = st.since, now = Date.now();
+    if (!st.turn) st.turn = since; // (when its turn began)
     st.since = now;
-    const mtime = (f) => { try { return fs.statSync(f).mtimeMs; } catch (e) { return -1; } };
     const paths = hook && flag('--path').length ? flag('--path').map(real) : null;
-    let newer;
-    if (paths) newer = (f) => paths.includes(real(f));
-    else if (hook && event === 'PostToolUse') {
-      const t0 = st.pre.get(useId) || since;
+    let from = since - 1000, inTime = (m) => m > from;
+    if (hook && event === 'PostToolUse' && !paths) {
+      const t0 = (st.pre.get(useId) || since) - 500;
       st.pre.delete(useId);
-      newer = (f) => mtime(f) > t0 - 500;
-    } else if (hook) newer = null; // Stop: nothing new, only what it touched before
-    else newer = (f) => mtime(f) > since - 1000;
-    const walk = (dir, depth, fn) => { let n = []; try { n = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; } for (const x of n) { if (x.name.startsWith('.')) continue; const p = path.join(dir, x.name); if (x.isDirectory()) { if (depth > 0) walk(p, depth - 1, fn); } else fn(p); } };
-    // The files changed under dir, as paths inside it ('a/b.json'): the edit tool's own file when
-    // the hook named it (no walk), else those changed in time.
-    const changed = (dir, depth, keep = () => true) => {
-      const out = [];
-      if (!newer) return out;
+      st.spans.push([t0, now]);
+      from = Math.min(since, t0); // (one noted late, from an earlier command, is still in that one's time)
+    } else if (!hook && end) from = st.turn - 1000;
+    if (hook && !paths) inTime = (m) => st.spans.some(([a, b]) => m > a && m < b + 1); // (a file has parts of a ms, now has none)
+    const mtime = (f) => { try { return fs.statSync(f).mtimeMs; } catch (e) { return -1; } };
+    const newer = (f) => {
+      const m = mtime(f);
+      if (paths ? !paths.includes(real(f)) : !inTime(m) || st.seen.get(f) === m) return false;
+      st.seen.set(f, m);
+      return true;
+    };
+    // The files changed in root/sub, as paths inside it ('a/b.json'): the edit tool's own file when
+    // the hook named it, else those changed in time.
+    const changed = (root, sub, depth, keep = () => true) => {
+      const dir = path.join(root, sub), out = [];
       if (paths) {
         const d = real(dir) + path.sep;
-        for (const p of paths) { const r = p.startsWith(d) ? p.slice(d.length).split(path.sep).join('/') : ''; if (r && r.split('/').length <= depth + 1 && keep(r)) out.push(r); }
+        for (const p of paths) { const r = p.startsWith(d) ? p.slice(d.length).split(path.sep).join('/') : ''; if (r && r.split('/').length <= depth + 1 && keep(r) && newer(p)) out.push(r); }
         return out;
       }
-      walk(dir, depth, (p) => { const r = path.relative(dir, p).split(path.sep).join('/'); if (keep(r) && newer(p)) out.push(r); });
+      EW.maybe(root, sub, depth, from, end, (p) => { const r = path.relative(dir, p).split(path.sep).join('/'); if (keep(r) && newer(p)) out.push(r); });
       return out;
+    };
+    // The designs (videos, dashboards) with such a file changed.
+    const items = (S, keep) => [...new Set(changed(S.dir, '', 2, (r) => r.includes('/') && keep(r.slice(r.indexOf('/') + 1))).map((r) => r.split('/')[0]))].filter((x) => S.exists(x));
+    const titled = (S, item) => { try { return S.meta(item).title || item; } catch (e) { return item; } };
+    // Those of a kind to check: the ones changed now, and those not right or not applied yet.
+    const touched = (kind, S, keep) => {
+      for (const x of items(S, keep)) st.touched.add(`${kind}:${x}`);
+      const mine = [...st.touched].filter((k) => k.startsWith(kind + ':')).map((k) => k.slice(kind.length + 1));
+      return mine.filter((x) => S.exists(x) || (st.touched.delete(`${kind}:${x}`), false));
     };
     const problems = [], pending = [];
     // Calendar
     const cal = o.calendar && o.calendar(ctx);
     if (cal) {
       const S = cal.store;
-      if (newer && [S.calFile, S.entFile].some(newer)) st.touched.add('calendar');
+      if ([S.calFile, S.entFile].filter(newer).length) st.touched.add('calendar');
       if (st.touched.has('calendar')) {
         const n = S.readFiles();
         if (n.errors) problems.push(`Calendar (${path.basename(S.entFile)}, ${path.basename(S.calFile)}):\n${n.errors.slice(0, 8).map((e) => '  - ' + e).join('\n')}`);
@@ -4803,42 +4818,41 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // Dashboards: checked and made safe as they are (a changed tile is New); only errors to say.
     const dash = o.dashboards && o.dashboards(ctx);
     if (dash) {
-      for (const d of dash.store.list()) {
-        if (!changed(dash.store.full(d.item), 1, (r) => !r.startsWith('data/') && !/\.(tmp|kept)$/.test(r)).length) continue;
-        const r = dash.store.check(d.item);
-        if (r.errors) problems.push(`Dashboard “${d.title}”:\n${r.errors.slice(0, 8).map((e) => '  - ' + e).join('\n')}`);
+      for (const item of items(dash.store, (r) => !r.startsWith('data/') && !/\.(tmp|kept)$/.test(r))) {
+        const r = dash.store.check(item);
+        if (r.errors) problems.push(`Dashboard “${titled(dash.store, item)}”:\n${r.errors.slice(0, 8).map((e) => '  - ' + e).join('\n')}`);
       }
     }
     // Videos: checked without making versions; unapplied edits named at the end.
     const vid = o.video && o.video(ctx);
     if (vid) {
-      for (const d of vid.store.list()) {
-        if (changed(vid.store.full(d.item), 1, (r) => r === 'video.json').length) st.touched.add('video:' + d.item);
-        if (!st.touched.has('video:' + d.item)) continue;
-        const r = await vid.store.check(d.item, who, ctx, true);
-        if (r.errors) problems.push(`Video “${d.title}”:\n${r.errors.slice(0, 8).map((e) => '  - ' + e).join('\n')}`);
-        else if (r.pending) pending.push(`the video “${d.title}”: run pyl video check "${d.title}" to keep your edits as a version`);
-        else st.touched.delete('video:' + d.item);
+      for (const item of touched('video', vid.store, (r) => r === 'video.json')) {
+        const r = await vid.store.check(item, who, ctx, true), title = titled(vid.store, item);
+        if (r.errors) problems.push(`Video “${title}”:\n${r.errors.slice(0, 8).map((e) => '  - ' + e).join('\n')}`);
+        else if (r.pending) pending.push(`the video “${title}”: run pyl video check "${title}" to keep your edits as a version`);
+        else st.touched.delete('video:' + item);
       }
     }
     // Designs: checked without making versions; unapplied edits named at the end.
     const des = o.designs && o.designs(ctx);
     if (des) {
-      for (const d of des.store.list()) {
-        if (changed(des.store.full(d.item), 1, (r) => !r.startsWith('history/')).length) st.touched.add('design:' + d.item);
-        if (!st.touched.has('design:' + d.item)) continue;
-        const r = des.store.check(d.item, who, ctx, true);
-        if (r.errors) problems.push(`Design “${d.title}”:\n${r.errors.slice(0, 8).map((e) => '  - ' + e).join('\n')}`);
-        else if (r.pending.length) pending.push(`the design “${d.title}” (${r.pending.slice(0, 6).join(', ')}): run pyl designs check "${d.title}" so each change is a version`);
-        else st.touched.delete('design:' + d.item);
+      const D = des.store, W = EW.watched(D.dir);
+      for (const item of touched('design', D, (r) => !r.startsWith('history/'))) {
+        // One waiting to be applied is read again only once something in its folder changed.
+        const was = st.said.get(item), again = !end && !paths && was && W && W.quiet(item, was.at), at = Date.now();
+        const r = again ? was.r : D.check(item, who, ctx, true), title = titled(D, item);
+        if (!again) st.said.set(item, { at, r });
+        if (r.errors) problems.push(`Design “${title}”:\n${r.errors.slice(0, 8).map((e) => '  - ' + e).join('\n')}`);
+        else if (r.pending.length) pending.push(`the design “${title}” (${r.pending.slice(0, 6).join(', ')}): run pyl designs check "${title}" so each change is a version`);
+        else { st.touched.delete('design:' + item); st.said.delete(item); }
       }
     }
     // The agents (src/team.js): an edit counts at once; what in it didn't is said.
-    if (o.teamFile && newer && !ctx.crew) { const f = o.teamFile.path(ctx); if (f && newer(f)) { const l = o.teamFile.heard(ctx); if (l.length) problems.push(`The agents (${f}). What isn't named here counts; this didn't:\n${l.slice(0, 8).map((x) => '  - ' + x).join('\n')}`); } }
+    if (o.teamFile && !ctx.crew) { const f = o.teamFile.path(ctx); if (f && newer(f)) { const l = o.teamFile.heard(ctx); if (l.length) problems.push(`The agents (${f}). What isn't named here counts; this didn't:\n${l.slice(0, 8).map((x) => '  - ' + x).join('\n')}`); } }
     // Sheets edited as files: read again (shown live); one that can't be read is said.
     const sh = o.sheets && o.sheets(ctx);
     if (sh) {
-      const files = changed(sh.store.dir, 2, (r) => /\.(xlsx|xlsm|csv|tsv)$/i.test(r)).map((r) => path.join(sh.store.dir, r));
+      const files = changed(sh.store.dir, '', 2, (r) => /\.(xlsx|xlsm|csv|tsv)$/i.test(r)).map((r) => path.join(sh.store.dir, r));
       for (const f of files.slice(0, 10)) { try { await sh.store.get(f); } catch (e) { problems.push(`Sheet ${path.basename(f)}: it can't be read (${e.message}).`); } }
     }
     // Pylon apps' data : the files this agent changed, checked
@@ -4848,7 +4862,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       for (const cmd of ap.cmds()) {
         const k = `${sp}:${cmd}`, dir = path.join(ap.folder(cmd), 'data');
         const mine = st.appFiles.get(k) || new Set();
-        for (const r of changed(dir, 6, (r) => !/\.tmp$/.test(r) && Date.now() - (ap.ours.get(path.join(dir, r)) || 0) >= 3000)) mine.add(r);
+        // (What the app's own functions wrote isn't the agent's.)
+        for (const r of changed(ap.dir, path.join(cmd, 'data'), 6, (r) => !/\.tmp$/.test(r) && Math.abs(mtime(path.join(dir, r)) - (ap.ours.get(path.join(dir, r)) || 0)) >= 3000)) mine.add(r);
         if (!mine.size) continue;
         try { ap.worked(cmd, [...mine], ctx.task); } catch (e) { /* not recorded */ }
         st.appFiles.set(k, mine);
@@ -4863,6 +4878,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         else st.appFiles.delete(k);
       }
     }
+    if (end) { st.turn = now; st.spans = []; st.seen.clear(); }
     if (!problems.length && !(end && pending.length)) return { out: '', code: 0 };
     // At the end, twice at most: then the agent may finish, and says what's left.
     if (end) { if (st.stops >= 2) return { out: '', code: 0 }; st.stops++; }
@@ -5127,7 +5143,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       lines.push(`${g.name}:`, ...g.members.map((m) => row(m).replace(/^/gm, '  ')));
     }
     const out = [`Pylon's apps (always there; put results in them when it fits):`, ...apps.map(row), '',
-      ...(mine.length ? ['Apps installed here (pyl <cmd> help for their commands):', ...mine.map((a) => `${a.cmd.padEnd(w)} app  ${(a.ok ? 'ready' : 'has problems').padEnd(15)} ${a.name} · pyl ${a.cmd}${a.about ? `\n${' '.repeat(w + 1)}${a.about}` : ''}`), ''] : []),
+      ...(mine.length ? ['Apps installed here (pyl <cmd> help for their commands):', ...mine.map((a) => `${a.cmd.padEnd(w)} app  ${(a.ok ? 'ready' : 'has problems').padEnd(15)} ${a.name} · ${a.taken ? `can't be reached: pyl ${a.cmd} is Pylon's own (pyl apps check ${a.cmd})` : `pyl ${a.cmd}`}${a.about ? `\n${' '.repeat(w + 1)}${a.about}` : ''}`), ''] : []),
       others.length ? (svcs.size ? 'Connections (a service with an API and a website: use the API for what it covers, the website only for the rest):' : 'Connections:') : 'No connections yet. The user adds them with + in Pylon.', ...lines];
     if (note) out.push('', note);
     if (every) out.push('', 'These are every workspace\'s. One\'s own: pyl list --ws "<workspace>".');
@@ -5441,7 +5457,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   function skillsOf(ctx) {
     let mine = []; try { mine = (o.userApps && o.userApps(ctx)) || []; } catch (e) { /* none */ }
     return SKILLS.map((k) => ({ id: k.id, name: APPS[k.id].name, cmd: APPS[k.id].cmd, when: k.when, how: k.how }))
-      .concat(mine.filter((a) => a.ok && (a.skill || a.guide)).map((a) => ({ id: a.cmd, name: a.name, cmd: a.cmd, when: a.skill || a.about, app: a })));
+      .concat(mine.filter((a) => a.ok && !a.taken && (a.skill || a.guide)).map((a) => ({ id: a.cmd, name: a.name, cmd: a.cmd, when: a.skill || a.about, app: a })));
   }
   const skillLine = (k) => `- ${k.name} (pyl ${k.cmd}): ${k.when}`;
   // For a task's prompt: a line each. (Not of the apps made here for one that changes Pylon: their makers wrote those lines.)
@@ -5540,7 +5556,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const isHelp = (w) => /^(help|--help|-h)$/.test(w || '');
     const areaOf = (w) => (AREA_HELP[w] ? w : AREA_OF[w]);
     // The apps installed here (built, shared or from the catalog) are in the map too, a line each.
-    const mine = () => { try { return (o.userApps && o.userApps(ctx)) || []; } catch (e) { return []; } };
+    const mine = () => { try { return ((o.userApps && o.userApps(ctx)) || []).filter((a) => !a.taken); } catch (e) { return []; } };
     const helpMap = () => { const m = mine(); return m.length ? HELP.replace(HELP_APPS_END, `\n\nApps installed here:\n${m.map((a) => `  pyl ${a.cmd} …`.padEnd(45) + (a.about || a.name)).join('\n')}${HELP_APPS_END}`) : HELP; };
     if (isHelp(verb) && name === 'all') return { out: helpAll(helpMap(), mine().map((a) => a.help)), code: 0 };
     if (isHelp(verb) && name && appOf(name)) return { out: APP_HELP[appOf(name)], code: 0 };
