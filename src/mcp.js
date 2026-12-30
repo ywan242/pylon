@@ -18,7 +18,7 @@ const INSTRUCTIONS = 'These tools drive the user\'s own browser, which they are 
   'that would help next time with memory_add.';
 
 // taskOf(token): the task whose own key it is ('' : none). Its commands are that task's, whatever they say.
-function startMcp({ port, sock, tokens: initial, taskOf, tools, onCall, dev, pyl, proxy }) {
+function startMcp({ port, sock, tokens: initial, taskOf, tools, onCall, pyl, proxy }) {
   let tokens = Object.assign({}, initial);
   const sessions = new Map(); // session id → client name
   const seen = new Map();     // client name → last time it called
@@ -65,9 +65,6 @@ function startMcp({ port, sock, tokens: initial, taskOf, tools, onCall, dev, pyl
     const most = url === '/pyl' ? 30e6 : 10e6; // pyl may carry files (a message's --file)
     for await (const chunk of req) { raw += chunk; if (raw.length > most) return reply(413, { error: 'Too large' }); }
 
-    if (url === '/dev' && dev && req.method === 'POST') {
-      try { return reply(200, await dev(JSON.parse(raw || '{}'))); } catch (e) { return reply(500, { error: e.message }); }
-    }
     // Pylon's command line (bin/pyl): one command in, its output and exit code out.
     if (url === '/pyl' && pyl && req.method === 'POST') {
       let body;

@@ -1863,7 +1863,7 @@ function taskGet(task, a, t) {
   // (Or a card left open while it's at rest.)
   const sw = !run && atRest(task) && signWaits.get(task.id), on = sw && sw.key ? conns.get(sw.key.term || (sw.key.tab || {}).conn) : m && conns.find(m[2]);
   const some = stepsSince(task.steps || [], a), old = new Set(some.old.map(([i]) => i));
-  return Object.assign({}, task, { steps: undefined, part: some }, { live: taskLive.get(task.id) || null, left: leftOf(task.id), mode: modeOf(task), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: askShown(task.id), needsIn: near, cards: cardsOver(task, near), front: frontOf(task.id), place: placeOf(task.id),
+  return Object.assign({}, task, { steps: undefined, part: some }, { live: taskLive.get(task.id) || null, left: leftOf(task.id), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: askShown(task.id), needsIn: near, cards: cardsOver(task, near), front: frontOf(task.id), place: placeOf(task.id),
     key: waitShown(keyWaits, task) ? (({ id, fields, title, detail, create, left }) => ({ id, fields, title, detail, create, left }))(waitShown(keyWaits, task)) : null,
     pay: waitShown(payWaits, task) ? (({ id, fields, title, detail, note, left }) => ({ id, fields, title, detail, note, left }))(waitShown(payWaits, task)) : null,
     ran: ((of) => Object.fromEntries(Object.entries(runsNow(task)).map(([k, v]) => [k, { ...of(v), was: (v.was || []).map(of) }])))((v) => ({ state: v.state, code: v.code, stopped: v.stopped, asks: !!v.ask, at: v.at, ms: v.ms, said: v.said })),
@@ -3523,7 +3523,6 @@ function cancelAsk(task, words) {
 }
 // A task waiting for a sign-in: its card, answered from the task's page instead.
 const signWaits = new Waits(); // task id → { id: the card's prompt id, card: its words and buttons }
-const modeOf = () => 'auto'; // every agent goes ahead on its own (the user, 20 Dec 2026)
 // Why a card asks: the vault, a trigger… always do; an action asks only on a production server.
 function whyOf(kind, task, conn) {
   if (WHY[kind]) return WHY[kind];
@@ -4036,7 +4035,6 @@ function onSignInDone(id, r) {
   delete signInTabs[id];
   sendPages('login', Object.assign({ id, state: 'done' }, r));
   USE.signedIn('signin', r.ok ? 'ok' : r.cancelled ? 'left' : 'failed', r.ok ? '' : USE.why(r.message));
-  const name = AGENT_LABEL[id];
   agentStatus().then((st) => sendPages('status', st)).catch(() => {});
   checkSetup();
 }
@@ -6069,7 +6067,7 @@ function agentAdd(w, name, about, parent, project) {
   const base = path.join(workspaces.dir(w.id), 'Agents');
   let dir = name.replace(/^\.+/, '') || 'Agent';
   for (let n = 2; fs.existsSync(path.join(base, dir)); n++) dir = `${name} ${n}`;
-  const t = conns.addTask({ kind: 'agent', name, about, dir, parent, project: parent ? '' : project, ws: w.id, prompt: '', mentions: [], agent: settings.get('agent'), mode: settings.get('mode') });
+  const t = conns.addTask({ kind: 'agent', name, about, dir, parent, project: parent ? '' : project, ws: w.id, prompt: '', mentions: [], agent: settings.get('agent') });
   try { fs.mkdirSync(path.join(base, dir), { recursive: true }); fs.writeFileSync(agentMemPath(t), AGENT_HEAD(name)); } catch (e) { console.error('Agent folder:', e.message); }
   return t;
 }
@@ -6840,7 +6838,7 @@ async function pylonReport(who) {
 function pylonState(im, bare) {
   const out = [];
   const head = (h) => out.push('', h);
-  out.push(`Pylon ${app.getVersion()} · ${improve && improve.available() ? 'run from ' + improve.root.replace(os.homedir(), '~') : 'packaged'} · agent: ${settings.get('agent')} · approval: ${settings.get('mode')}`);
+  out.push(`Pylon ${app.getVersion()} · ${improve && improve.available() ? 'run from ' + improve.root.replace(os.homedir(), '~') : 'packaged'} · agent: ${settings.get('agent')}`);
   head('Workspaces:');
   for (const w of workspaces.list()) out.push(`  ${w.id}  ${w.name}${w.id === wsNow() ? '  (shown)' : ''}`);
   head('Connections:');
@@ -8268,7 +8266,7 @@ function voiceScreen() {
 function agentNewTask(prompt, connId, ws, fromId) {
   const c = conns.get(connId || '');
   const sender = fromId && conns.task(fromId);
-  const task = conns.addTask({ connId: c && inWs(c, ws || wsNow()) ? c.id : '', prompt, mentions: mentionsIn(prompt), agent: settings.get('agent'), mode: settings.get('mode'), ws: ws || wsNow() });
+  const task = conns.addTask({ connId: c && inWs(c, ws || wsNow()) ? c.id : '', prompt, mentions: mentionsIn(prompt), agent: settings.get('agent'), ws: ws || wsNow() });
   const forWho = (sender && sender.turnOf) || null; // (started for a guest: theirs, as a job handed on is)
   if (sender) conns.updateTask(task.id, { from: fromOf(sender), ...(forWho ? { whose: forWho.id } : {}) });
   if (sender && sender.assistant) conns.updateTask(sender.id, { gave: AS.giveTo(task.id, sender.reach || wsOfTask(sender), sender.gave) });
@@ -8375,9 +8373,6 @@ function aiGo(id, k) {
   conns.updateTask(id, { status: 'stopped', waiting: '' });
   try { runTask(conns.task(id), text, false, []); } catch (e) { console.error('Going on after the AI came back', id, e.message); }
 }
-// (It goes on by itself: on no screen, whoever sent it.)
-// A plan whose last turn ended with steps open: the agent is told once, at the start of its next turn,
-// to tick off what's done or go on with it (it often forgets the last tick when the work is over).
 // What's in its workspace's Files, told before it begins: all of it once in a conversation, then with
 // each turn only what came or changed since, so an agent needn't think of looking. It counts as told
 // once the agent has done something with the turn (filesTold): one that never started hears it again.
@@ -8526,13 +8521,11 @@ function runTaskNow(task, text, first, shown) {
   }
   if (!on) conns.updateTask(task.id, { turnAt: Date.now(), show: [] }); // the files this turn shows, or makes, go under it
   const now = conns.task(task.id) || task;
-  // Pylon once had a Review switch under the box: an agent told it was on hears once that it's gone.
   if (now.agent === 'claude') {
     if (LEAN.asks(text) && !now.allTools) conns.updateTask(task.id, { allTools: Date.now() });
     // (Its runner may be the last turn's, with that one's tools.)
     if (r.pyl) r.pyl.deny = r.pyl.deny.filter((x) => !LEAN.RARE.includes(x)).concat(LEAN.claude(conns.task(task.id) || now).deny);
   }
-  if (now.reviewSaid && now.reviewSaid !== 'off') { conns.updateTask(task.id, { reviewSaid: 'off' }); text = '[Review is off: Pylon no longer has that switch. No reviewer is needed from here on, unless the user asks for one.]\n\n' + text; }
   const files = filesNote(now, first, text);
   text = (first || /^\/[\w:-]+(\s|$)/.test(text) ? '' : shortNote(now.id)) + sysChanges(now, r, first, text) + planNote(now) + leadNote(now, shown, text) + wordsNote(now) + back + text;
   lastTurn.set(task.id, text); // (without what's in Files: worked out again when it's told again)
@@ -8597,7 +8590,6 @@ function partialField(json, key, most) {
   return out;
 }
 const unq = (x) => String(x || '').replace(/^(["'])([\s\S]*)\1$/, '$2');
-// A task that has run a pyl designs command (or was asked for a design).
 // A tab's Manual pill and Hand back (from the window's bar or a task's panel). on: manual or not;
 // back: handed back to the agent, so the site stays one whose sign-ins are manual. Turned off
 // otherwise, the site is no longer one: its sign-ins go back to the agent.
@@ -9498,10 +9490,10 @@ function calState(a, B) {
   const from = CAL.parseLocal(a.from) || new Date(), to = CAL.parseLocal(a.to) || new Date(from.getTime() + 7 * 86400000);
   const mine = calendar.occurrences(from, to).map((o) => Object.assign({ kind: 'mine', key: `${o.entry.id}@${o.start.getTime()}`, start: CAL.stamp(o.start), end: o.entry.allDay ? CAL.dayKey(o.end) : CAL.stamp(o.end), at: o.start.getTime() },
     { id: o.entry.id, title: o.entry.title, cal: o.entry.cal, allDay: o.entry.allDay, repeat: o.entry.repeat, remind: o.entry.remind, notes: o.entry.notes, first: o.entry.start, firstEnd: o.entry.end }));
-  return { cals: calendar.cals, items: mine.concat(agentItems(from, to, W)), conn: calConn(), agents: [], agent: '' };
+  return { cals: calendar.cals, items: mine.concat(agentItems(from, to, W)), conn: calConn() };
 }
 // A new entry from the page, into one of your calendars. The Agents calendar is the agents' own: ask one.
-function calAdd(a, who, B) {
+function calAdd(a, B) {
   const W = B || bundle(wsNow()), calendar = W.calendar;
   const c = calendar.cal(a.cal);
   if (c && c.agents) throw new Error('The Agents calendar shows agents’ timers: ask an agent to add one.');
@@ -10730,11 +10722,6 @@ async function connAdd(spec) {
   openConn(c.id);
   return c;
 }
-// An API connection's key (a token, a username and password, an AWS access key), asked for in a
-// card when an agent needs it: right after adding the connection, on a call without one, or when
-// the service refused the one saved. Typed or pasted into the card, it goes straight into the
-// vault; the agent only hears that it's there. In the task's page too, while that's on show.
-// Resolves 'saved', 'stop' (Not now) or 'none' (no answer in time).
 // Both outlive their command, until Pylon restarts: `leave` runs once it stops waiting (out of time, or cut off).
 function whileWaited(leave) {
   const s = cmdScope.getStore(), t = setTimeout(leave, approvalWait());
@@ -10757,11 +10744,6 @@ const lateMakes = new Set(); // "Create one for me", said after its command had 
 const keyWaits = new Waits(); // task id → { id: the card's prompt id, fields, title, detail }
 const payWaits = new Waits(); // task id → the pay card on show: { id, fields, title, detail, note }
 
-// An agent at a checkout (pyl web <conn> pay): the user says yes on a card naming who is paid and
-// how much, and picks the card; Pylon fills it into the page (into the payment company's frames
-// too) and presses the page's pay button. The agent only hears which card paid. The user's rules
-// in the Cards app come first: a card agents may not use, or a payment over its limits, is
-// turned down without asking.
 // A card's billing address from the Cards page: a saved one ({ id }), a new one ({ fields }: saved
 // to the vault, so the next card can pick it), or none (null).
 function billingFrom(cardId, a) {
@@ -10774,6 +10756,11 @@ function billingFrom(cardId, a) {
   }
   cards.setBilling(cardId, id);
 }
+// An agent at a checkout (pyl web <conn> pay): the user says yes on a card naming who is paid and
+// how much, and picks the card; Pylon fills it into the page (into the payment company's frames
+// too) and presses the page's pay button. The agent only hears which card paid. The user's rules
+// in the Cards app come first: a card agents may not use, or a payment over its limits, is
+// turned down without asking.
 async function payOnPage({ conn, tab, amount, currency, to, what, who, ctx, press, button }) {
   const c = ctx || {};
   const cur = String(currency || 'USD').toUpperCase().slice(0, 3);
@@ -10888,6 +10875,11 @@ function keyFields(c) {
   return [{ name: 'token', label: 'API key', secret: true }];
 }
 // rests: a watch waits for it, no command (src/watch-wait.js): left open from the start, until signal.
+// An API connection's key (a token, a username and password, an AWS access key), asked for in a
+// card when an agent needs it: right after adding the connection, on a call without one, or when
+// the service refused the one saved. Typed or pasted into the card, it goes straight into the
+// vault; the agent only hears that it's there. In the task's page too, while that's on show.
+// Resolves 'saved', 'stop' (Not now) or 'none' (no answer in time).
 function keyCard({ conn, who, task, taskId, refused, rests, signal }) {
   if (!rests && lateMakes.delete(`${taskId} ${conn.id}`)) return Promise.resolve('create');
   if (rests && keyWaits.line(taskId).some((w) => !w.left && w.conn === conn.id)) return Promise.resolve('none'); // (its agent has that card already)
@@ -10941,7 +10933,6 @@ function keyCard({ conn, who, task, taskId, refused, rests, signal }) {
     show();
   });
 }
-// Renaming a connection: a name no other connection has. Its id (the pyl name) stays.
 // connection.json as edited: what's right is applied, the rest is put back as it was (the file is
 // written again from the connection), so what the file says is always what Pylon has.
 function applyConnInfo(id, d) {
@@ -10983,8 +10974,6 @@ function renameTask(id, raw) {
   pushState();
   return t;
 }
-// Deleting a task: it stops, its pages close, and it goes from the list with its conversation.
-// The files it made stay in its folder.
 // A task's or agent's menu › Archive: off the list, nothing deleted (its conversation, history
 // and files are kept). An agent takes the agents under it along; pyl agents restore brings it back.
 function deleteTask(id) {
@@ -11107,7 +11096,7 @@ function dropSecret(sid) {
 // from: the task that needs it (pyl connect): its result goes back to that one, which goes on.
 function setUp(c, more, { ws, from } = {}) {
   const lower = (x) => (/^[A-Z][a-z]/.test(x) ? x[0].toLowerCase() + x.slice(1) : x);
-  const task = conns.addTask({ connId: c.id, setup: true, name: `Set up ${c.name}`, agent: settings.get('agent'), mode: settings.get('mode'), ws: ws || wsNow(),
+  const task = conns.addTask({ connId: c.id, setup: true, name: `Set up ${c.name}`, agent: settings.get('agent'), ws: ws || wsNow(),
     prompt: `Set up ${c.name}${c.usedFor && !more ? ' for ' + lower(c.usedFor).replace(/[.\s]+$/, '') : ''}.${more ? ' ' + more : ''}` });
   if (from) conns.updateTask(task.id, { from: fromOf(from) });
   if (from && from.assistant) conns.updateTask(from.id, { gave: AS.giveTo(task.id, from.reach || wsOfTask(from), from.gave) }); // (as agentNewTask)
@@ -11256,7 +11245,7 @@ function connView(id) {
   const pwi = c.kind === 'ssh' ? sshPassword(c) : null;
   // Another account of a site: the connection whose sign-in it's kept apart from.
   const first = c.partition ? conns.forUrl(c.url) : null;
-  return { twin: first && first.id !== c.id ? first.name : '', setup: settingUp.view(c), conn: Object.assign({}, c, look(c)), sshKey: c.kind === 'ssh' ? sshKey(c) : undefined, sshPassword: pwi ? { title: pwi.title, user: pwi.user } : null, memo: conns.memoParts(id), memoAt, memoPath: conns.memoPath(id), tasks, secret, token: c.kind === 'api' && pylon ? pylon.tokenInfo(id) : null, mode: settings.get('mode'),
+  return { twin: first && first.id !== c.id ? first.name : '', setup: settingUp.view(c), conn: Object.assign({}, c, look(c)), sshKey: c.kind === 'ssh' ? sshKey(c) : undefined, sshPassword: pwi ? { title: pwi.title, user: pwi.user } : null, memo: conns.memoParts(id), memoAt, memoPath: conns.memoPath(id), tasks, secret, token: c.kind === 'api' && pylon ? pylon.tokenInfo(id) : null,
     ws: c.kind === 'app' ? null : workspaces.list().map((w) => ({ id: w.id, name: w.name, on: wsOf(c).includes(w.id) })), wsNow: wsNow(),
     pace: (() => { const p = pylon.paceOf(c); return { name: p.name, words: pylon.paceWords(p) }; })(),
     handover: pylon && pylon.handover ? pylon.handover.view(c) : null };
@@ -11753,8 +11742,6 @@ async function pageCommand(t, cmd, arg) {
       return true;
     }
     case 'cards-remove': { vault.remove(String(a)); cards.removed(String(a)); sendPages('vault', vault.forUser()); sendPages('cards', null); return true; }
-    // Notes: the app's pages.
-    // Files: the app's page.
     // Sheets: the app's list, and the editor's commands (for any spreadsheet a page may open).
     // Apps: a line on what's in each of Pylon's apps (how many, the latest few, when), for its row.
     case 'apps-glance': {
@@ -12001,7 +11988,7 @@ async function pageCommand(t, cmd, arg) {
     case 'cal-state': return calState(a || {}, bundle(pageWs(t) || wsNow()));
     case 'cal-at': { const x = t && calGo.get(t.id); if (t) calGo.delete(t.id); return x ? calDay(x, pageWs(t)) : null; } // where to open
     case 'cal-parse': return CAL.parseText(String(a || ''));
-    case 'cal-add': return calAdd(a || {}, 'You', bundle(pageWs(t) || wsNow()));
+    case 'cal-add': return calAdd(a || {}, bundle(pageWs(t) || wsNow()));
     case 'cal-change': { if (!calendar.change(String(a.id), a.patch || {})) throw new Error('That entry isn’t there any more.'); return true; }
     case 'cal-remove': { if (String(a).startsWith('hk_')) hooks.remove(String(a)); else calendar.remove(String(a)); return true; }
     case 'cal-show': calendar.setCal(String(a.id), { hidden: !a.on }); return true;
@@ -12062,8 +12049,6 @@ async function pageCommand(t, cmd, arg) {
       }
       return { tab: (await fileView(a.id, fileUrl(a.id, a.name))).id };
     }
-    // Closing a page in a task's panel: the task's own copies (its Calendar, Files, sheets, notes it
-    // opened, popups) close; a connection's tab stays among that connection's tabs, out of the panel.
     case 'task-run-cmd': {
       const task = conns.task(String(a.id || ''));
       const cmd = String(a.cmd || '').trim();
@@ -12139,9 +12124,9 @@ async function pageCommand(t, cmd, arg) {
     case 'needs-past-open': return pastOpen(String(a));
     case 'agents-ready': {
       // Just how new agents start, at once: finding the agents can take seconds when Pylon opens.
-      if (a && a.quick) return { quick: true, agent: settings.get('agent'), mode: settings.get('mode') };
+      if (a && a.quick) return { quick: true, agent: settings.get('agent') };
       const [c, x, g] = await Promise.all([findClaude(), findCodex(), findAgy()]);
-      return { agent: settings.get('agent'), mode: settings.get('mode'), models: settings.get('models'), efforts: settings.get('efforts'), claude: c.ok, codex: x.ok, antigravity: g.ok, options: await agentOptions(c, x) };
+      return { agent: settings.get('agent'), models: settings.get('models'), efforts: settings.get('efforts'), claude: c.ok, codex: x.ok, antigravity: g.ok, options: await agentOptions(c, x) };
     }
     // Terminals
     case 'term-start': {
@@ -12184,7 +12169,6 @@ async function pageCommand(t, cmd, arg) {
       if (a.on && s.off) shell.openExternal('x-apple.systempreferences:com.apple.LoginItems-Settings.extension').catch(() => {});
       return s;
     }
-    case 'login-start': { const s = signIns[a]; if (!s) throw new Error('No agent ' + a); return s.start(); }
     // Connect: one button for an AI that isn't on this Mac yet. Installs it (setup.js, no password
     // needed), then opens its sign-in, unless it's signed in already.
     case 'ai-connect': {
@@ -12264,7 +12248,6 @@ async function pageCommand(t, cmd, arg) {
     case 'update-check': return updater ? updater.check() : null;
     case 'update-restart': return updater ? updater.restart() : false;
     case 'update-now': return updater ? updater.updateNow(!!(a && a.restart)) : { ok: false, message: 'Updates aren’t on.' };
-    case 'images-ready': return images.ready();
     case 'setup-list': return arg ? setup.refresh() : setup.list();
     case 'setup-install': return a && a.runs ? setup.install(String(a.id), String(a.runs)) : setup.install(String(a)); // (runs: the command the user read on its row)
     case 'setup-install-all': return setup.installAll();
@@ -12759,41 +12742,6 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-async function dev(req) {
-  if (req.cmd === 'ui-eval') return { value: await ui.webContents.executeJavaScript(String(req.code)) };
-  if (req.cmd === 'note-eval') return { value: await note.webContents.executeJavaScript(String(req.code)) };
-  if (req.cmd === 'page-eval') return { value: await tabs.active.wc.executeJavaScript(String(req.code)) };
-  if (req.cmd === 'main-eval') return { value: await eval(String(req.code)) }; // eslint-disable-line no-eval
-  if (req.cmd === 'capture-window') {
-    // The window as you see it: its layer, the page and the note, composed in stacking order.
-    const [w, h] = win.getContentSize();
-    const layers = [];
-    for (const v of win.contentView.children) {
-      if (typeof v.getVisible === 'function' && !v.getVisible()) continue;
-      const b = v.getBounds();
-      try { layers.push({ b, img: await v.webContents.capturePage() }); } catch (e) { /* not drawn yet */ }
-    }
-    const canvas = Buffer.alloc(w * h * 4);
-    const bg = frameBg().match(/[0-9a-f]{2}/gi).map((x) => parseInt(x, 16)); // the window's own background, under every layer
-    for (let i = 0; i < w * h; i++) { canvas[i * 4] = bg[2]; canvas[i * 4 + 1] = bg[1]; canvas[i * 4 + 2] = bg[0]; canvas[i * 4 + 3] = 255; }
-    for (const { b, img } of layers) {
-      if (img.isEmpty()) continue;
-      const bmp = img.resize({ width: b.width, height: b.height }).toBitmap();
-      for (let y = 0; y < b.height; y++) for (let x = 0; x < b.width; x++) {
-        const X = b.x + x, Y = b.y + y;
-        if (X < 0 || Y < 0 || X >= w || Y >= h) continue;
-        const s = (y * b.width + x) * 4, d = (Y * w + X) * 4, al = bmp[s + 3] / 255;
-        for (let c = 0; c < 3; c++) canvas[d + c] = Math.round(bmp[s + c] * al + canvas[d + c] * (1 - al));
-        canvas[d + 3] = 255;
-      }
-    }
-    return { png: nativeImage.createFromBitmap(canvas, { width: w, height: h }).toPNG().toString('base64') };
-  }
-  if (req.cmd === 'command') return { value: await command(req.name, req.arg) };
-  if (req.cmd === 'page-command') return { value: await pageCommand(tabs.active, req.name, req.arg) };
-  return { error: 'unknown' };
-}
-
 // browser://settings/ → ui/pages/settings.html; browser://settings/settings.js → ui/pages/settings.js.
 // The terminal's xterm.js comes from node_modules.
 const VENDOR = { 'mediabunny.js': '../lib/mediabunny/mediabunny.min.mjs', 'xterm.js': '@xterm/xterm/lib/xterm.js', 'xterm.css': '@xterm/xterm/css/xterm.css', 'addon-fit.js': '@xterm/addon-fit/lib/addon-fit.js',
@@ -12835,10 +12783,6 @@ function designChanged() {
   }
   sendPages('design', null);
 }
-// pyl look: the look, for agents. show, try (a change for the person to apply on the Design
-// page), set (when the person asked for it outright), undo, reset, history.
-// pyl image: a picture made by Codex (OpenAI) or Antigravity (Nano Banana), with the person's own
-// sign-ins (src/images.js), saved in the task's folder.
 // pyl crew: other agents brought into a task (src/crew.js). While a member writes, the task's page
 // says so, like the agent's own live line.
 let crew = null;
@@ -12854,7 +12798,7 @@ function memberAccess(taskId, name) {
   return { cwd: r.cwd, env, allow: p.allow, deny: p.deny.concat(['Bash(pyl crew:*)', 'Bash(pyl crew *)']), writable: p.writable, settings: p.settings, system: p.system };
 }
 function crewOn() {
-  if (!crew) crew = createCrew({ conns, think, access: memberAccess, settings, taskDir: (id) => pylon.taskDir(id), filesRoot: pylon.filesRoot, dataDir: app.getPath('userData'), sshDir: pylon.sshDir, shut: (ctx) => shutTo(ctx),
+  if (!crew) crew = createCrew({ conns, think, access: memberAccess, settings, taskDir: (id) => pylon.taskDir(id), dataDir: app.getPath('userData'),
     how: (t) => (t.agent && t.agent !== 'claude' ? {} : { model: t.model || (settings.get('models') || {}).claude || claudeDefaultModel(), effort: t.effort || (settings.get('efforts') || {}).claude }),
     given: (t) => taskPrompt(t, '', true).trim(),
     live: (id, label) => { const live = label ? { doing: 'text', label, kb: '', since: Date.now() } : null; if (live) taskLive.set(id, live); else taskLive.delete(id); sendPages('tasklive', { id, live }); },
@@ -13822,16 +13766,15 @@ async function start() {
       shown: (p, c) => { B.sheets.remember(p, { opened: Date.now() }); if (c.task && here) pushState(); },
       made: (p, c) => { B.sheets.remember(p, { opened: Date.now() }); if (c && c.task && path.dirname(p) === B.sheets.dir) { madeBy().made(madeKey('sheet', B.id, path.basename(p)), '', c.task, c.who); shelfStale(B.id, 'sheet'); } }, seen: (p) => B.sheets.remember(p, { opened: Date.now() }) } : null; },
     files: (ctx) => { if (ctx.resources) return { store: projects().store(ctx.resources), conn: filesConn(), suggest: suggestPin, open: () => {} }; const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return filesConn() ? { store: B.files, conn: filesConn(), suggest: suggestPin, open: (rel, loc) => { const owner = here && tabs.all().find((x) => kindOf(x) === 'files'); return owner ? filesView(owner, rel, loc) : null; } } : null; },
-    calendar: (ctx) => { const B = bundle(wsFor(ctx)); return calConn() ? { store: B.calendar, state: (from, to) => calState({ from: CAL.stamp(from), to: CAL.stamp(to) }, B), parse: (t) => CAL.parseText(t), add: (f, who) => calAdd(f, who, B) } : null; },
-    designs: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return designsConn() ? { store: B.designs, conn: designsConn(), open: (item, c, go) => openDesign(item, { task: c.task || '', ws: B.id, go, asked: c.front }), shot: (item, id) => shotDesign(item, id, B.designs),
+    calendar: (ctx) => { const B = bundle(wsFor(ctx)); return calConn() ? { store: B.calendar, state: (from, to) => calState({ from: CAL.stamp(from), to: CAL.stamp(to) }, B), parse: (t) => CAL.parseText(t), add: (f) => calAdd(f, B) } : null; },
+    designs: (ctx) => { const B = bundle(wsFor(ctx)); return designsConn() ? { store: B.designs, conn: designsConn(), open: (item, c, go) => openDesign(item, { task: c.task || '', ws: B.id, go, asked: c.front }), shot: (item, id) => shotDesign(item, id, B.designs),
       exportTo: (item, o) => DX.exportDesign(B.designs, item, Object.assign({ csp: withCsp }, o)),
       image: (prompt, out, o) => images.make(prompt, out, o) } : null; },
-    dashboards: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return dashboardsConn() ? { store: B.dashboards, conn: dashboardsConn(), open: (item, c) => openDashboard(item, { task: c.task || '', ws: B.id, asked: c.front }),
+    dashboards: (ctx) => { const B = bundle(wsFor(ctx)); return dashboardsConn() ? { store: B.dashboards, conn: dashboardsConn(), open: (item, c) => openDashboard(item, { task: c.task || '', ws: B.id, asked: c.front }),
       run: (item, t, who, c) => dashRefresh(B, item, t, { who, ctx: c, quiet: false }) } : null; },
     video: (ctx) => { const B = bundle(wsFor(ctx)), V = videoMain(); return videosConn() ? { store: B.videos, conn: videosConn(), open: (item) => openVideo(item, { task: ctx.task || '', ws: B.id, asked: ctx.front }),
       look: (item, a) => V.look(B.id, item, a), make: (item, out, a) => V.make(B.id, item, out, a), hear: (item, f, a) => V.hear(B.id, item, f, a), convert: (item, f) => V.convert(B.id, item, f) } : null; },
     notesUi: { open: (rel, ctx) => openNote(rel, { task: ctx.task || '', quiet: !ctx.task, ws: wsFor(ctx), asked: ctx.front }), shot: shotNote, exportTo: exportNote },
-    appsStore: (ctx) => bundle(wsFor(ctx)).apps,
     // A workspace's apps, for pyl check-edits; and an app's own check of its data.
     appsStores: (ctx) => { const B = bundle(wsFor(ctx)); return [{ store: B.apps, sp: B.id }]; },
     appsCheckData: (sp, cmd, files) => (apps ? apps.checkData(sp, cmd, files) : []),
@@ -14016,7 +13959,7 @@ async function start() {
   // Outside the data folder (the sandbox can't read that) and short enough for a socket path.
   const sock = path.join(os.homedir(), 'Library', 'Caches', 'Pylon', 'pyl-' + crypto.createHash('sha256').update(app.getPath('userData')).digest('hex').slice(0, 10) + '.sock');
   takeUp();
-  mcp = await startMcp({ port: conf.port, sock, tokens: { [conf.token]: 'terminal', [innerToken]: 'browser' }, taskOf: (k) => taskKeys.get(k) || '', tools, onCall: onToolCall, dev: DEV ? dev : null,
+  mcp = await startMcp({ port: conf.port, sock, tokens: { [conf.token]: 'terminal', [innerToken]: 'browser' }, taskOf: (k) => taskKeys.get(k) || '', tools, onCall: onToolCall,
     // Each command runs in its own scope, so the cards it opens can be withdrawn if its caller
     // goes away: a card nobody is waiting on any more only gets in the way.
     pyl: async (body, src, signal, note) => {
@@ -14070,10 +14013,9 @@ async function start() {
     if (['theme', 'uiText'].includes(key)) applyAppearance();
     else sendPages('settings', settings.all);
     if (key === 'keepAwake') { devices.awake(); sendPages('devices', null); }
-    if (key === 'gate' || key === 'mode') sendPages('gate', settings.get('gate'));
     // Assistant, until it's first used, is as a new agent would be: Set up may have changed which one.
-    const a = ['agent', 'mode'].includes(key) && assistant();
-    if (a && !a.steps.length) conns.updateTask(a.id, { [key]: settings.get(key) });
+    const a = key === 'agent' && assistant();
+    if (a && !a.steps.length) conns.updateTask(a.id, { agent: settings.get('agent') });
     if (key === 'pageZoom') for (const t of SCR.here.tabs.all()) if (!t.isInternal()) t.wc.setZoomFactor(settings.get('pageZoom') / 100);
   });
   nativeTheme.on('updated', () => { if (win.isDestroyed()) return; win.setBackgroundColor(frameBg()); for (const t of allTabs()) t.view.setBackgroundColor(tabBg(t.wc.getURL())); SCR.each(() => { send('prefs', prefs()); sendNote('prefs', prefs()); }); });
