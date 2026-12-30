@@ -226,14 +226,14 @@ function reachFrom(x, me, peek) {
 // A job it handed over has ended: kept on the step that sent it, as the agent goes on to others.
 function jobEnded(me, id, state) {
   const x = conns.task(id), waits = (s) => !!x && (x.queue || []).some((m) => m.from && m.from.id === me.id && m.text === s.text);
-  const mine = (s) => s.kind === 'sent' && s.job && s.to.id === id && (!s.end || (state === 'done' && s.end.state !== 'done')) && !waits(s);
+  const mine = (s) => s.kind === 'sent' && (s.gives || s.job === true) && s.to.id === id && (!s.end || (state === 'done' && s.end.state !== 'done')) && !waits(s);
   if ((me.steps || []).some(mine)) conns.updateTask(me.id, { steps: me.steps.map((s) => (mine(s) ? Object.assign({}, s, { end: { state, at: Date.now() } }) : s)) });
 }
 // For its page: how each job is going, and the workspaces its steps name.
 function assistantView(t) {
   const jobs = {}, names = {};
   t.steps.forEach((s, i) => {
-    if (s.kind === 'sent' && s.job) { const x = conns.task(s.to.id); jobs[i] = Object.assign(AS.jobNow(s, x, t.id), { ws: x ? workspaces.of(wsOfTask(x)).name : '' }); }
+    if (s.kind === 'sent' && (s.gives || s.job === true)) { const x = conns.task(s.to.id); jobs[i] = Object.assign(AS.jobNow(s, x, t.id), { ws: x ? workspaces.of(wsOfTask(x)).name : '' }); }
     for (const id of s.places || []) names[id] = workspaces.of(id).name;
   });
   return { jobs, places: names, home: workspaces.of(wsOfTask(t)).name, solo: workspaces.list().length < 2 && agentsLive().length < 2 };

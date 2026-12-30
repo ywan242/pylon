@@ -839,6 +839,17 @@ any other, in any workspace. A one-off job is an agent for just that job, not in
                                              An agent in another workspace gets a copy of just that.
                                              If it has to wait for the user, you get a message saying
                                              for what: tell them
+                                             --job "<name>": the project's job it's on, in a short
+                                             sentence: a new name begins one, a known one goes on with
+                                             it. Mostly not needed: an answer, and what you pass on
+                                             while you work on one, have its job by themselves, and
+                                             work you give an agent under you begins one, named by its
+                                             first line. (pyl agents new takes --job too)
+  pyl agents jobs ["<name>" [--paused|--go|--done]]
+                                             your project's jobs: who has each, how it stands, for how
+                                             long it was worked on. With a name: its messages. --paused:
+                                             until the user says go (--go); --done: it's over. Both also
+                                             go beside --job on a message
   pyl agents new "<name>" --about "<what it's for>" --handover "<what it should know>"
       [--in <workspace>] [--under <agent> [--temporary] | --project <project>] [--attach "<name>"|<path>]
                                              make one, without asking (in another workspace, the
@@ -3692,7 +3703,16 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // workspace, maybe under another agent. An agent reaches its peers (on its own: every other agent on
   // its own, in any workspace; in a team: the others in it), its lead and its own team. Another agent's
   // team is reached through that agent, which leads it (mayWrite).
-  const AGENTS_USAGE = 'pyl agents [list] | <words> | show [<agent>] [--steps] | find "<words>" [--in <agent>] | new --once "<job>" [--conn <conn>] | wait [<agent> …] | message <agent> "<text>" [--attach "<name>"|<path>] | new "<name>" --about "<what it\'s for>" --handover "<what it should know>" [--in <workspace>] [--under <agent> [--temporary] | --project <project>] [--attach "<name>"|<path>] | under <agent> <lead>|none | archive <agent> | restore <agent>';
+  const AGENTS_USAGE = 'pyl agents [list] | <words> | show [<agent>] [--steps] | find "<words>" [--in <agent>] | new --once "<job>" [--conn <conn>] | wait [<agent> …] | message <agent> "<text>" [--job "<name>"] [--attach "<name>"|<path>] | jobs ["<name>" [--paused|--go|--done]] | new "<name>" --about "<what it\'s for>" --handover "<what it should know>" [--in <workspace>] [--under <agent> [--temporary] | --project <project>] [--attach "<name>"|<path>] | under <agent> <lead>|none | archive <agent> | restore <agent>';
+  // The project's job a message is on (src/project-jobs.js): --job "<name>", and beside it --paused or --done. → { argv: the rest, job, no: why not }
+  const takeJob = (argv) => {
+    const i = argv.findIndex((a) => /^--job(=|$)/.test(a));
+    if (i < 0) return { argv, job: {} };
+    const eq = argv[i].startsWith('--job='), name = String(eq ? argv[i].slice(6) : argv[i + 1] || '').replace(/\s+/g, ' ').trim();
+    if (!name || (!eq && /^--[a-z]/.test(name))) return { argv, no: { out: 'Nothing was sent: --job needs the job’s name, as a short sentence: --job "Sign in to Google without a new window". pyl agents jobs lists those there are.', code: 64 } };
+    const rest = argv.filter((a, n) => n !== i && (eq || n !== i + 1) && !/^--(paused|done)$/.test(a));
+    return { argv: rest, job: { name, paused: argv.includes('--paused'), done: argv.includes('--done') } };
+  };
   // pyl reads a message's files itself; one that left --file in the words is older than that.
   const OLD_PYL = 'Nothing was sent: this pyl can’t send files (it’s older than this Pylon). Use the pyl of this Pylon, or send the message without --file and --attach.';
   const withFiles = (ctx, got) => {
@@ -3815,8 +3835,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       // A one-off job's id (one you gave out, or that wrote to you), or pylon (the agent that changes Pylon):
       // the one way to write to anyone.
       if (!t && !off && (/^t[0-9a-f]{8}$/.test(argv[1] || '') || /^(improve|pylon)$/i.test(argv[1] || ''))) return tasksCmd(argv, who, ctx);
-      const text = argv.slice(2).join(' ').trim();
       if (!t && off) return bringBack(off, argv, who, ctx);
+      const jb = takeJob(argv), text = jb.argv.slice(2).join(' ').trim();
+      if (jb.no) return jb.no;
       if (!t) return { out: argv[1] ? `No agent “${argv[1]}”. pyl agents lists them.` : 'Say which agent: pyl agents message <agent> "<text>"', code: 64 };
       if (t.id === ctx.task) return { out: 'That’s you: say it in your answer instead.', code: 64 };
       const no = mayWrite(me, t);
@@ -3827,20 +3848,24 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const sender = ctx.task && conns.task(ctx.task);
       const busy = t.status === 'running';
       let got = [];
-      if (sender && o.messageTask) { try { got = await o.messageTask(sender, t, text, ctx.files, ctx.attach, ctx.ws); } catch (e) { return { out: e.message, code: e.code || 1 }; } }
+      if (sender && o.messageTask) { try { got = await o.messageTask(sender, t, text, ctx.files, ctx.attach, ctx.ws, false, jb.job); } catch (e) { return { out: e.message, code: e.code || 1 }; } }
       else if (ctx.attach && ctx.attach.length) return { out: 'Only an agent can attach something from an app. Nothing was sent.', code: 64 };
       else o.replyTask(t, text, ctx.files);
-      return { out: `Sent to ${t.name}${withFiles(ctx, got)}${busy ? ': it reads it when this step is done' : ''}.${sender ? ' Its answer comes back to you as a message.' : ''}`, code: 0 };
+      return { out: `Sent to ${t.name}${withFiles(ctx, got)}${busy ? ': it reads it when this step is done' : ''}.${jb.job.words || ''}${sender ? ' Its answer comes back to you as a message.' : ''}`, code: 0 };
     }
     if (sub === 'wait') return agentsWait(argv.slice(1), me, ctx);
     // For one job only: a task of its own, which isn't in the user's list of agents.
+    if (sub === 'jobs' || sub === 'job') return o.jobsCmd ? o.jobsCmd(argv.slice(1), ctx) : { out: 'Jobs aren’t available here.', code: 3 };
     const makes = /^(new|add|create)$/.test(sub);
+    let job = {}; // (the project's, not what it's to do)
+    if (makes && !argv.includes('--once')) { const jb = takeJob(argv); if (jb.no) return { out: jb.no.out.replace('Nothing was sent', 'No agent was made'), code: 64 }; ({ argv, job } = jb); }
     if (makes && argv.includes('--once')) {
       const extra = ['--about', '--in', '--under', '--project'].find((x) => argv.includes(x)), conn = valueOf(argv, '--conn');
       if (extra) return { out: `Nothing was started: ${extra} is for an agent in the list, and --once for a job without one. One of the two${extra === '--under' ? ' (in the list for one piece of your work: --under with --temporary)' : ''}.`, code: 64 };
       if ((ctx.files && ctx.files.length) || (ctx.attach && ctx.attach.length)) return { out: 'Nothing was started: say in the job where the files are (their paths), or what the design, note or sheet is called.', code: 64 };
-      const job = argv.slice(1).filter((a, i, l) => !/^--(once|conn|handover)$/.test(a) && !/^--(conn|handover)$/.test(l[i - 1] || '')).join(' ').trim();
-      return tasksCmd(['new', [job, valueOf(argv, '--handover')].filter(Boolean).join('\n\n'), ...(conn ? ['--conn', conn] : [])], who, ctx);
+      const its = takeJob(argv), text = its.argv.slice(1).filter((a, i, l) => !/^--(once|conn|handover)$/.test(a) && !/^--(conn|handover)$/.test(l[i - 1] || '')).join(' ').trim();
+      if (its.no) return { out: its.no.out.replace('Nothing was sent', 'Nothing was started'), code: 64 };
+      return tasksCmd(['new', [text, valueOf(argv, '--handover')].filter(Boolean).join('\n\n'), ...(conn ? ['--conn', conn] : []), ...(its.job.name ? ['--job=' + its.job.name] : [])], who, ctx);
     }
     if (makes && argv.includes('--conn')) return { out: 'No agent was made: --conn goes with --once, for one job (pyl agents new --once "<job>" --conn <conn>).', code: 64 };
     if (makes) {
@@ -3860,7 +3885,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (ctx.task && conns.task(ctx.task) && (!handover || handover.toLowerCase() === about.trim().toLowerCase())) {
         return { out: `No agent was made yet: hand over what you know, as “${name}” begins knowing only that. Run it again with --handover "<text>": a first line that says what it's about, then what the user asked for, in their own words; what you found (connections and what each can do, files, limits); what's decided; what's still open. A long one: write it to a file with your Write tool (not in the shell: a command with it in can be refused), then --handover-file handover.md. --attach sends a design, note, sheet or file with it.`, code: 64 };
       }
-      return o.agents.create({ name, about, ws: inWs || '', parent: up ? up.id : '', project: project || '', handover, piece }, who, ctx);
+      return o.agents.create({ name, about, ws: inWs || '', parent: up ? up.id : '', project: project || '', handover, piece, job }, who, ctx);
     }
     if (sub === 'archive' || sub === 'restore') {
       if (!o.agents) return { out: 'Agents aren’t available here.', code: 3 };
@@ -3876,7 +3901,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // (as commands, from before the file)
     if (sub === 'under' || sub === 'project') return { out: `Who leads whom, and which project an agent is on, is in a file now: ${o.teamFile.path(ctx)}. Edit it there.`, code: 64 };
     const meant = { ask: 'message', tell: 'message', write: 'message', send: 'message', reply: 'message', start: 'new', run: 'new', delete: 'archive', remove: 'archive', stop: 'message', read: 'show', status: 'show', steps: 'show' }[sub]
-      || CC.nearest(sub, ['message', 'new', 'wait', 'show', 'find', 'brief', 'archive', 'restore', 'list'], 1).find((x) => Math.abs(x.length - sub.length) <= 2);
+      || CC.nearest(sub, ['message', 'new', 'wait', 'jobs', 'show', 'find', 'brief', 'archive', 'restore', 'list'], 1).find((x) => Math.abs(x.length - sub.length) <= 2);
     return meant && !argv.includes('--json') ? { out: `There’s no pyl agents ${sub}: did you mean pyl agents ${meant}? As words to search for: ${r.out}`, code: 64 } : r;
   }
 
@@ -3988,15 +4013,16 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     };
     const named = argv.slice(1).filter((a) => !a.startsWith('--')).join(' ').trim(); // (a name of two words, without quotes)
     if (sub === 'new' || sub === 'start') {
-      const conn = valueOf(argv, '--conn');
-      const prompt = argv.slice(1).filter((a, i, l) => a !== '--conn' && l[i - 1] !== '--conn').join(' ').trim();
+      const conn = valueOf(argv, '--conn'), jb = takeJob(argv);
+      if (jb.no) return { out: jb.no.out.replace('Nothing was sent', 'Nothing was started'), code: 64 };
+      const prompt = jb.argv.slice(1).filter((a, i, l) => a !== '--conn' && l[i - 1] !== '--conn').join(' ').trim();
       if (!prompt) return { out: 'Say what the job is: pyl agents new --once "<job>" [--conn <conn>]', code: 64 };
       if (conn && !conns.get(conn)) return { out: `No connection “${conn}”. pyl list shows them.`, code: 64 };
       if (!o.newTask) return { out: 'Starting a job isn’t available here.', code: 3 };
       // Started by a task: the new one knows who asked, and sends its result back as a message.
       const from = ctx.task && conns.task(ctx.task) ? ctx.task : '';
-      const t = o.newTask(prompt, conn || '', ws, from);
-      return { out: `Started ${t.id}: ${firstLine(prompt).slice(0, 100).replace(/[.!?]+$/, "")}.${from ? ' Its result comes back to you as a message when it’s done; to have it in this turn: pyl agents wait.' : ''} Its progress: pyl agents show ${t.id}.`, code: 0 };
+      const t = o.newTask(prompt, conn || '', ws, from, jb.job);
+      return { out: `Started ${t.id}: ${firstLine(prompt).slice(0, 100).replace(/[.!?]+$/, "")}.${jb.job.words || ''}${from ? ' Its result comes back to you as a message when it’s done; to have it in this turn: pyl agents wait.' : ''} Its progress: pyl agents show ${t.id}.`, code: 0 };
     }
     // Messages that came while this task works, handed to its agent between steps (Claude Code's
     // PostToolUse hook runs pyl tasks inbox --hook after every tool), as Claude Code does with what
@@ -4022,7 +4048,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const me = ctx.task && conns.task(ctx.task);
       let t = toPylon ? o.pylonAgent() : here.find((x) => x.id === argv[1])
         || conns.tasks.find((x) => x.id === argv[1] && !x.archived && (x.kind === 'agent' || wroteMe(me, x.id))) || agentBy(argv[1]) || null; // an agent by its name too
-      const text = argv.slice(2).join(' ').trim();
+      const jb = takeJob(argv), text = jb.argv.slice(2).join(' ').trim();
+      if (jb.no) return jb.no;
       if (toPylon && !t && text) { const made = o.pylonMake(ctx); if (!made.t) return made; t = made.t; } // (the first change asked for)
       if (toPylon && !t) return { out: 'Say what to change, and why: pyl agents message pylon "<text>"', code: 64 };
       if (!t) return { out: argv[1] ? `No agent or one-off job “${argv[1]}”${where}. pyl agents lists the agents; pyl agents <words> finds past jobs too.` : 'Say which: pyl agents message <agent> "<text>"', code: 64 };
@@ -4035,10 +4062,10 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const sender = ctx.task && conns.task(ctx.task);
       const busy = t.status === 'running';
       let got = [];
-      if (sender && o.messageTask) { try { got = await o.messageTask(sender, t, text, ctx.files, ctx.attach, ctx.ws); } catch (e) { return { out: e.message, code: e.code || 1 }; } }
+      if (sender && o.messageTask) { try { got = await o.messageTask(sender, t, text, ctx.files, ctx.attach, ctx.ws, false, jb.job); } catch (e) { return { out: e.message, code: e.code || 1 }; } }
       else if (ctx.attach && ctx.attach.length) return { out: 'Only an agent can attach something from an app. Nothing was sent.', code: 64 };
       else o.replyTask(t, text, ctx.files);
-      return { out: `Sent to ${t.id} (${t.name || firstLine(t.prompt).slice(0, 50)})${withFiles(ctx, got)}${busy ? ': it reads it when this step is done' : ''}.${sender ? ' Its answer comes back to you as a message.' : ''}`, code: 0 };
+      return { out: `Sent to ${t.id} (${t.name || firstLine(t.prompt).slice(0, 50)})${withFiles(ctx, got)}${busy ? ': it reads it when this step is done' : ''}.${jb.job.words || ''}${sender ? ' Its answer comes back to you as a message.' : ''}`, code: 0 };
     }
     if (sub === 'tools') return ctx.task && !ctx.crew && o.agentTools ? { out: o.agentTools(ctx.task), code: 0 } : { out: 'pyl tools workflow is for an agent, from its own conversation.', code: 64 };
     // Its conversation as its AI program keeps it, all of it (find.js): what was in it before it was shortened too.

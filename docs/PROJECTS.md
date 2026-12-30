@@ -125,6 +125,22 @@ hears it with its next turn, and a message from its lead brings it back, before 
 that one is in the lead's team or wrote to it, the lead is asked which. What the user or a guest writes to it brings it back
 too, for a day at least. The user bringing it back (Settings › Archived) keeps it in the list. One for a topic never goes by itself, nor one from before this mark.
 
+### Jobs (src/project-jobs.js, src/projectjobs-main.js)
+
+What the project's agents are doing and did, on its page and in `pyl agents jobs`. Nobody keeps the list: a message between
+two agents on the project carries a job (`job: { id, project, name, n }` on its step in both conversations, n: which of the
+job's messages), and the rest is read from the messages and from who works.
+
+- Which job: the one named (`--job`; compared without case, quotes and end marks). Else the one the sender is on: that of the
+  message its turn answers; one it owes the receiver an answer on; or, to an agent under it, the one it gave that agent before.
+  Else work for an agent under it begins one, named by the first sentence that asks for something. Thanks and word of how
+  something went begin none. One Pylon named, whose receiver was asked for nothing after all (`tellEnded`), goes again.
+- Of two, the first that wrote about it asks, the other answers. Done: said so, or everyone asked has answered, the answer is
+  read and nobody works on it. A new message to do something opens it again.
+- Time: while at least one agent's turn is on it. Not while its card waits for the user, nor while Pylon is closed.
+- Looked at when who works, waits or has mail changed, not with each step. Only messages from this on have one.
+- Kept in project-jobs.json by the project's id. A guest sees a job's name on a message only with every agent on it shared.
+
 What agents are told (`projectSystem`) is only what they can't know: places, commands, what Pylon does. How to work is left
 to them, as they get better by themselves, and to the setup: copies, joining, a lead, one that checks what it didn't make.
 

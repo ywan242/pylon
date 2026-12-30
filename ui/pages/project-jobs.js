@@ -7,7 +7,8 @@ const jobClock = (at) => (isToday(at) ? new Date(at).toLocaleTimeString([], { ho
 // How it stands, beside who has it. Nobody at work on it, and not done: no word.
 const jobState = (j) => (j.state === 'working' ? '<span class="ui-caret" role="img" aria-label="Working"></span>'
   : j.state === 'needs' ? `<span class="st need" role="button" tabindex="0" data-jneeds="${esc(j.who.id)}">Needs you</span>` : j.state === 'paused' ? '<span class="st">Paused</span>' : '');
-const jobMsg = (m) => `<button class="jm" data-jstep="${esc(`${m.task}:${m.step}`)}"><span class="fr">${esc(m.from.name)} to ${esc(m.to.name)}</span><span class="ab">${esc(m.line)}</span><time>${esc(jobClock(m.at))}</time></button>`;
+// (Its conversation may be gone: nowhere to go then.)
+const jobMsg = (m) => `<button class="jm" ${m.task && m.step >= 0 ? `data-jstep="${esc(`${m.task}:${m.step}`)}"` : 'disabled'}><span class="fr">${esc(m.from.name)} to ${esc(m.to.name)}</span><span class="ab">${esc(m.line)}</span><time>${esc(jobClock(m.at))}</time></button>`;
 function jobRow(j) {
   const on = J.open === j.id && !!J.msgs;
   return `<div><button class="pjrow pln${isDone(j) ? ' dn' : ''}" data-job="${esc(j.id)}" aria-expanded="${on}"><span class="nm" title="${esc(j.name)}">${esc(j.name)}</span><span class="by"><span class="ui-mark">${letter(j.who.name)}</span><span class="wn">${esc(j.who.name)}</span>${jobState(j)}</span>${jobTimer('span', 'tm', j, Date.now())}</button>${on ? `<div class="jms">${J.msgs.map(jobMsg).join('')}</div>` : ''}</div>`;

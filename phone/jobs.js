@@ -18,7 +18,7 @@ function jobber({ $, S, say, pjCall, upSheet, inPj, go, draw, timeOf, folds, rig
     return '<h2 class="g fpg"><span>Jobs</span></h2>' + (open.map(row).join('') + (J.all === d.id ? done.map(row).join('') : done.length ? `<button class="r" data-jdone="1"><span class="c"><span class="all">Show ${done.length} done</span></span>${right}</button>` : '') || '<p class="empty">No jobs yet.</p>');
   }
   const sheet = () => $('.sh .dgs[data-jobon]');
-  const msg = (m) => `<button class="r jr" data-jstep="${esc(`${m.task}:${m.step}`)}"><span class="c"><span class="t"><b>${esc(m.from.name)} to ${esc(m.to.name)}</b><em>${esc(timeOf(m.at))}</em></span><small>${esc(m.line)}</small></span></button>`;
+  const msg = (m) => `<button class="r jr" ${m.task && m.step >= 0 ? `data-jstep="${esc(`${m.task}:${m.step}`)}"` : 'disabled'}><span class="c"><span class="t"><b>${esc(m.from.name)} to ${esc(m.to.name)}</b><em>${esc(timeOf(m.at))}</em></span><small>${esc(m.line)}</small></span></button>`;
   // A job as a sheet; one that's open is brought up to date. fresh: it was tapped.
   async function open(id, fresh) {
     const n = ++J.n, p = inPj();

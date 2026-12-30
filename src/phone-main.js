@@ -26,6 +26,7 @@ const { withCsp } = require('./ground');
 //   main: conns workspaces pylon devices apps improve
 //   messages-main: thingsNow THINGS linkedDesign replyTask answerTask stopTask sendNow
 //   paykey-main: keyWaits payWaits
+//   projectjobs-main: projectJobs projectJob
 //   projects-main: projects projectView projectFile projectAdd projectBack
 //   run-main: atRest taskRunners taskLive leftOf leftOut shownFiles taskFilePath
 //   screen-main: screenPhone
@@ -44,7 +45,7 @@ let conns, workspaces, wsOfTask, look, cardsOver, firstOf, thingsNow, taskName, 
   paneNow, behind, sendPages, devices, shownFiles, taskFilePath, inAtt, staged, ATT_DIR, asks, THINGS, theirsPic, IMG_EXT,
   attachThumb, videoMain, apps, linkedDesign, file, shelf, bundle, projects, theirsLink, theirsCopy, pastList, needsPastNow,
   taskList, stepsNow, runInTaskTerm, runStop, runAnswer, offMay, screenPhone, replyTask, attachMove, answerTask, answeredHere,
-  answer, stopTask, sendNow, attachPut, phoneVoice, voiceScreen, trace, ofPylon, projectView, projectFile, projectAdd, improve,
+  answer, stopTask, sendNow, attachPut, phoneVoice, voiceScreen, trace, ofPylon, projectView, projectJobs, projectJob, projectFile, projectAdd, improve,
   projectBack, agentMake;
 function take(o) {
   ({ conns = conns, workspaces = workspaces, wsOfTask = wsOfTask, look = look, cardsOver = cardsOver, firstOf = firstOf,
@@ -60,7 +61,7 @@ function take(o) {
     runAnswer = runAnswer, offMay = offMay, screenPhone = screenPhone, replyTask = replyTask, attachMove = attachMove,
     answerTask = answerTask, answeredHere = answeredHere, answer = answer, stopTask = stopTask, sendNow = sendNow,
     attachPut = attachPut, phoneVoice = phoneVoice, voiceScreen = voiceScreen, trace = trace, ofPylon = ofPylon,
-    projectView = projectView, projectFile = projectFile, projectAdd = projectAdd, improve = improve, projectBack = projectBack,
+    projectView = projectView, projectJobs = projectJobs, projectJob = projectJob, projectFile = projectFile, projectAdd = projectAdd, improve = improve, projectBack = projectBack,
     agentMake = agentMake } = o);
 }
 
