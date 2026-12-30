@@ -3,21 +3,22 @@
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
 export class View {
-  constructor() { this.D = 1; this.room = 1; this.most = 1; this.k = 1; this.from = 0; this.all = true; }
-  // The video's length, the pixels there are, and how many a second takes all the way in. What's shown stays:
+  constructor() { this.D = 1; this.room = 1; this.end = 0; this.most = 1; this.k = 1; this.from = 0; this.all = true; }
+  // The video's length, the pixels there are, and how many a second takes all the way in; end: how many stay
+  // free after the video's end. What's shown stays:
   // all of it, or the same times at the same size.
-  set(D, room, most) {
-    this.D = Math.max(D, 1e-3); this.room = Math.max(room, 1); this.most = most;
+  set(D, room, most, end) {
+    this.D = Math.max(D, 1e-3); this.end = end || 0; this.room = Math.max(room, this.end + 1); this.most = most;
     if (this.all) this.k = this.least;
     this.keep();
   }
-  get least() { return this.room / this.D; }
+  get least() { return (this.room - this.end) / this.D; }
   x(t) { return (t - this.from) * this.k; }
   t(x) { return this.from + x / this.k; }
   keep() {
     this.k = clamp(this.k, this.least, Math.max(this.least, this.most));
     this.all = this.k <= this.least * 1.000001;
-    this.from = this.all ? 0 : clamp(this.from, 0, this.D - this.room / this.k);
+    this.from = this.all ? 0 : clamp(this.from, 0, this.D - (this.room - this.end) / this.k);
   }
   // The time at x stays there (but at the video's two ends: nothing shows past them).
   zoom(by, x) { const t = this.t(x); this.k = clamp(this.k * by, this.least, Math.max(this.least, this.most)); this.from = t - x / this.k; this.keep(); }

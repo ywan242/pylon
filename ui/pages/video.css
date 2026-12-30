@@ -45,24 +45,38 @@
 .vl i { flex: none; font-style: normal; font-size: var(--t-sm); color: var(--text-faint); }
 
 /* ---------- The strip: what's on when. A click goes there; nothing in it is moved by hand. */
-.strip { flex: none; position: relative; border-top: 1px solid var(--line); padding: 8px 20px 16px; background: var(--bg); max-height: 45vh; overflow: hidden auto; user-select: none; }
+/* Its look is Design's: "Layers, …" in "Video editor". A clip is a block with an edge, whatever its kind. */
+.strip { --v-halo: rgba(255,255,255,.6); --v-block: var(--bg-soft); --v-edge: rgba(16,17,20,.13); --v-sound: rgba(61,143,223,.09); --v-sound-edge: rgba(61,143,223,.16); --v-wave: #5C9FDD;
+  flex: none; position: relative; display: flex; flex-direction: column; border-top: 1px solid var(--line); background: var(--bg); max-height: 45vh; overflow: hidden; user-select: none; }
+@media (prefers-color-scheme: dark) { .strip { --v-halo: rgba(17,18,20,.45); --v-block: rgba(255,255,255,.08); --v-edge: rgba(255,255,255,.16); --v-sound: rgba(98,170,240,.13); --v-sound-edge: rgba(98,170,240,.16); --v-wave: #6FAEE8; } }
 .strip:empty { display: none; }
-.vrow { display: flex; align-items: center; margin-top: 6px; }
-.vrow:first-child { margin: 0; }
-.vrow > u { width: 72px; flex: none; padding-right: 8px; text-decoration: none; color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vrow .vtr { flex: 1; min-width: 0; position: relative; height: 22px; overflow: hidden; }
-.vrow.vrul .vtr { height: 18px; margin-right: -20px; padding-right: 20px; }
-.vrow .vtr.vpic { height: 44px; }
-.vrul em { position: absolute; white-space: nowrap; font-style: normal; font-size: var(--t-xs, 11px); line-height: 16px; color: var(--text-faint); }
-.vtr > span { position: absolute; top: 0; bottom: 0; min-width: 1px; border-radius: 4px; overflow: hidden; }
-.vtr canvas { display: block; position: absolute; left: 0; top: 0; height: 100%; }
-.vtr.vpic canvas { color: var(--bg-soft); } /* (behind a clip's pictures) */
-.vtr.vpic.light > span::after { content: ''; position: absolute; inset: 0; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--line-strong); }
-.vtr.vwd > span { padding: 0 8px; font-size: var(--t-sm); line-height: 22px; white-space: nowrap; text-overflow: ellipsis; background: var(--pressed); color: var(--text); }
-.vtr.vwd > .past { padding-left: 16px; } /* (it began before what's in sight) */
-.vtr.vsnd canvas { color: var(--text-faint); opacity: .55; }
-.vhd { position: absolute; top: 24px; bottom: 12px; width: 1.5px; margin-left: -.75px; border-radius: 1px; background: var(--text); box-shadow: 0 0 0 1px var(--bg); pointer-events: none; }
-.vhd::before { content: ''; position: absolute; left: -3.25px; top: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--text); }
+.vrows { flex: 0 1 auto; min-height: 0; overflow: hidden auto; padding-bottom: 14px; } /* (the times stay when these scroll) */
+.vrow { display: flex; margin-top: 4px; height: 24px; }
+.vrow.vtall { height: 52px; }
+.vrows > .vrow:first-child { margin-top: 0; }
+.vrow > u { width: 80px; margin-right: 12px; padding-left: 20px; flex: none; align-self: center; text-decoration: none; color: var(--text-dim); font-size: var(--t-sm); line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vtr { flex: 1; min-width: 0; position: relative; isolation: isolate; overflow: hidden; }
+.vtr canvas { display: block; position: absolute; left: 0; top: 0; height: 100%; z-index: 1; pointer-events: none; }
+/* The times: each over its tick. */
+.vrow.vrul { flex: none; height: 32px; margin: 0; }
+.vrul .vtr { overflow: visible; }
+.vrul em { position: absolute; top: 6px; transform: translateX(-50%); font-style: normal; font-size: var(--t-xs, 11px); line-height: 14px; color: var(--text-faint); white-space: nowrap; }
+.vrul i { position: absolute; bottom: 4px; width: 1px; height: 3px; background: var(--line-strong); }
+.vrul i.b { height: 6px; background: var(--text-off); }
+.vrul s { position: absolute; bottom: 0; height: 2px; border-radius: 1px; background: var(--accent); }
+.vtr > span { position: absolute; top: 0; bottom: 0; border-radius: 5px; overflow: hidden; }
+.vtr > span::after { content: ''; position: absolute; inset: 0; z-index: 2; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--v-edge); pointer-events: none; }
+.vtr > .vt { display: flex; align-items: center; background: var(--v-block); }
+.vtr > .vt.past { padding-left: 8px; } /* (it began before what's in sight: what it says stays there) */
+.vt b { font-weight: 400; font-size: var(--t-sm); line-height: 24px; color: var(--text); padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vt img, .vt i { flex: none; display: block; height: 100%; aspect-ratio: 3 / 2; object-fit: cover; }
+.vt img.icon { height: 18px; aspect-ratio: 1; margin-left: 4px; object-fit: contain; border-radius: 5px; box-shadow: 0 0 0 1px var(--v-edge); }
+.vtr > .vs { background: var(--v-sound); }
+.vtr > .vs::after { box-shadow: inset 0 0 0 1px var(--v-sound-edge); }
+.vtr > .sel::after { box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 0 3px var(--bg); }
+.vhd { position: absolute; z-index: 3; top: 23px; bottom: 12px; width: 1px; margin-left: -.5px; background: var(--accent); box-shadow: 0 0 0 1px var(--v-halo); pointer-events: none; }
+.strip.more .vhd { bottom: 0; }
+.vhd::before { content: ''; position: absolute; left: -3px; top: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 
 /* Beside a conversation: the picture and the strip; the earlier versions still open. */
 body.framed .said:not(.vers), body.framed.videopage .pgbar { display: none; } /* (its name, Comment and … are in the panel's bar) */

@@ -395,59 +395,43 @@ export async function make(P, url, said, o) {
 }
 
 /* ---------- The strip under the video: its pictures and sound (drawn by video-strip.js) ---------- */
-const HELD = 1600; // pictures kept
-// What a clip shows, as small pictures by their time in its file (ms). Two clips that show the same share them, also after a change.
+const HELD = 240, WIDE = 440, TALL = 208; // pictures kept, and their size: they fill a place 110 to 220 wide and 52 high, sharp
+// A recording as small pictures by their time in it (ms): itself alone, without a clip's box, fade or zoom. Clips of the same share them, also after a change.
 class Source {
-  constructor(n, x) { this.n = n; Object.assign(this, x); this.list = []; this.pics = new Map(); this.bad = new Set(); }
-  time(t) { return this.same ? 0 : Math.round(fileTime(this.k, t) * 1000); }
-  // The nearest there is, and how far off (ms).
-  near(ms) {
+  constructor(file) { this.file = file; this.list = []; this.pics = new Map(); this.bad = new Set(); }
+  // The nearest there is between two times, and how far off (ms).
+  near(ms, from, to) {
     const l = this.list;
-    if (!l.length) return { c: this.was ? this.was.near(ms).c : null, off: Infinity }; // (on another screen: those made for the one before, till then)
     let a = 0, b = l.length;
     while (a < b) { const m = (a + b) >> 1; if (l[m] <= ms) a = m + 1; else b = m; }
-    const lo = l[a - 1], hi = l[a], at = lo === undefined || (hi !== undefined && hi - ms < ms - lo) ? hi : lo, p = this.pics.get(at);
+    const lo = l[a - 1] >= from ? l[a - 1] : undefined, hi = l[a] <= to ? l[a] : undefined, at = lo === undefined || (hi !== undefined && hi - ms < ms - lo) ? hi : lo;
+    if (at === undefined) return { c: null, off: Infinity };
+    const p = this.pics.get(at);
     p.used = performance.now();
     return { c: p.c, off: Math.abs(at - ms) };
   }
   add(ms, c) { if (!this.pics.has(ms)) { this.list.push(ms); this.list.sort((a, b) => a - b); } this.pics.set(ms, { c, used: performance.now() }); }
 }
 export class Strip {
-  constructor(url) { this.files = new Files(url); this.sources = new Map(); this.of = new WeakMap(); this.pts = new WeakMap(); this.heard = new Map(); }
-  // One clip of a picture track, w by h pixels (its zooms too, no words; one in a box, without the box; not faded).
-  source(P, T, k, w, h) {
-    const was = this.of.get(k);
-    let s = was;
-    if (s && s.w === w && s.h === h) return s;
-    const zooms = P.tracks.filter((x) => x.kind === 'zoom' && x.of === T.id), moves = !!k.zoom || zooms.length > 0;
-    const key = JSON.stringify([k.file, k.color, k.x, k.y, k.fit, P.size, P.back, w, h, moves && [k.at, k.end, k.from, k.speed, k.zoom, zooms.map((x) => x.clips)]]);
-    s = this.sources.get(key);
-    const now = { w, h, k, P: Object.assign({}, P, { tracks: [Object.assign({}, T, { clips: [Object.assign({}, k, { box: null, round: 0, mix: 0, fade: [0, 0] })] }), ...zooms] }), same: !!k.still && !moves, was: was && was.list.length ? was : null };
-    // (The same pictures for another clip: its own times.)
-    if (s) { const o = Object.create(s); Object.assign(o, now); s = o; } else { s = new Source(this.sources.size + 1, now); this.sources.set(key, s); }
-    this.of.set(k, s);
-    return s;
-  }
-  // Draws these moments of it, in order. got(i): after each; false: no more of them.
+  constructor(url) { this.url = url; this.files = new Files(url); this.sources = new Map(); this.pts = new WeakMap(); this.heard = new Map(); }
+  source(file) { if (!this.sources.has(file)) this.sources.set(file, new Source(file)); return this.sources.get(file); }
+  // Reads these moments of it (ms, in order). got(i): after each; false: no more of them.
   async run(S, times, got) {
-    const { k, P, w, h } = S, late = 0.2 / P.fps; // (a little into the frame, not on its edge)
-    const put = (t, f) => {
-      const c = new OffscreenCanvas(w, h), g = c.getContext('2d', { alpha: false });
-      g.setTransform(w / P.size[0], 0, 0, h / P.size[1], 0, 0); g.imageSmoothingQuality = 'high';
-      draw(g, P, Math.min(t, k.end - 1e-3), new Map([[k.id, f]]));
-      f.close();
-      S.add(S.time(t), c);
-    };
     let i = 0;
     try {
-      if (k.still) { const f = await this.files.still(k); for (; i < times.length; i++) { put(times[i], f); if (!(await got(i))) break; } } else {
-        const { sink, first } = await this.files.pictures(k.file);
-        for await (const f of sink.samplesAtTimestamps(times.map((t) => Math.max(first, fileTime(k, t + late))))) {
-          if (f) put(times[i], f); else S.bad.add(S.time(times[i]));
-          if (!(await got(i++))) break;
-        }
+      const { sink, first } = await this.files.pictures(S.file);
+      for await (const f of sink.samplesAtTimestamps(times.map((ms) => Math.max(first, ms / 1000 + 0.004)))) { // (a little into the frame, not on its edge)
+        if (f) {
+          // As wide as a place gets, and of its height what can show there: a little above the middle.
+          const h = Math.round(WIDE * f.displayHeight / f.displayWidth), c = new OffscreenCanvas(WIDE, Math.min(TALL, h)), g = c.getContext('2d', { alpha: false });
+          g.imageSmoothingQuality = 'high';
+          f.draw(g, 0, Math.round((c.height - h) * 0.46), WIDE, h);
+          f.close();
+          S.add(times[i], c);
+        } else S.bad.add(times[i]);
+        if (!(await got(i++))) break;
       }
-    } catch (e) { console.error('A picture for the strip:', k.file, e.message); for (const t of times.slice(i)) S.bad.add(S.time(t)); }
+    } catch (e) { console.error('A picture for the strip:', S.file, e.message); for (const ms of times.slice(i)) S.bad.add(ms); }
     this.room();
   }
   // Not more than so many: those not seen for longest go.

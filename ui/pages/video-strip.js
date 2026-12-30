@@ -3,7 +3,8 @@
 // view, only what's in sight; a picture or sound not there yet is asked for, and till it's there the nearest one shows.
 /* global VideoPlan, esc */
 const KIND = { picture: 'Picture', sound: 'Sound', words: 'Titles', zoom: 'Zooms' };
-const HIGH = 44; // a picture's height; as in video.css
+const TALL = 52, LOW = 24; // a row with recordings, and any other; as in video.css
+const PIC = 110; // a recording's pictures are this wide, up to twice
 const GAP = 2; // between two clips
 const PARTS = 480; // a track's sound over the whole video
 
@@ -28,20 +29,26 @@ export function rowsOf(P, said) {
     const l = T.clips.filter((k) => k.style !== 'caption').map((k) => ({ id: k.id, of: T.id, at: k.at, end: k.end, text: k.text.replace(/\n/g, ' ') })), r = titles.find((x) => !x.parts.some((a) => l.some((b) => a.at < b.end - 0.01 && b.at < a.end - 0.01)));
     if (r) { r.parts = r.parts.concat(l); r.name = KIND.words; } else titles.push({ kind: 'words', name: nameOf(T), parts: l });
   }
-  return [{ kind: 'time', name: '', parts: [] },
-    ...pics.slice().reverse().map((T) => ({ kind: 'pictures', name: nameOf(T), id: T.id, T, parts: T.clips.map((k) => ({ id: k.id, at: k.at, end: k.end, k })) })),
+  const all = [{ kind: 'time', name: '', parts: [] },
+    ...pics.slice().reverse().map((T) => ({ kind: 'pictures', name: nameOf(T), id: T.id, T, tall: T.clips.some((k) => !k.still), parts: T.clips.map((k) => ({ id: k.id, at: k.at, end: k.end, k })) })),
     ...of('zoom').map((T) => ({ kind: 'words', name: nameOf(T), id: T.id, parts: T.clips.map((k) => ({ id: k.id, at: k.at, end: k.end, text: labelOf(k) })) })),
     ...(P.chapters.length ? [{ kind: 'words', name: 'Chapters', parts: P.chapters.map((c, i) => ({ at: c.at, end: (P.chapters[i + 1] || { at: P.length }).at, text: c.title })) }] : []),
     ...titles,
-    ...sounds.map((x) => ({ kind: 'sound', name: x.name, id: x.T.id, T: x.T, parts: [] }))];
+    ...sounds.map((x) => ({ kind: 'sound', name: x.name, id: x.T.id, T: x.T, parts: x.T.clips.filter((k) => k.level > 0).map((k) => ({ id: k.id, at: k.at, end: k.end, k })) }))];
+  for (const r of all) r.parts = r.parts.filter((p) => p.at < P.length).map((p) => (p.end > P.length ? { ...p, end: P.length } : p)); // (what's after the video's end isn't in it)
+  return all;
 }
 
 /* ---------- Its times ---------- */
-const STEPS = [0.05, 0.1, 0.2, 0.5, 1, 2, 3, 5, 10, 15, 20, 30, 60, 120, 180, 300, 600, 900, 1800, 3600, 7200];
-export const stepFor = (span, room) => { const most = Math.max(2, Math.min(7, Math.floor(room / 80))); return STEPS.find((s) => span / s <= most) || 7200; };
+const BIG = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200], SMALL = [0.1, 0.2, 0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600, 1800];
+// k: pixels a second. → how far apart the times are, and the small ticks (a frame, far in)
+export function stepsFor(k, fps) {
+  const big = BIG.find((s) => s * k >= 72) || 7200;
+  return { big, small: [1 / fps, ...SMALL].find((s) => s * k >= 9 && Math.abs(big / s - Math.round(big / s)) < 1e-6) || big };
+}
 export function timeOf(t, step) {
   if (step >= 1 || Math.abs(t - Math.round(t)) < 1e-6) return VideoPlan.clock(t + 1e-6, true);
-  return step >= 0.1 ? VideoPlan.clock(t) : `${VideoPlan.clock(t, true)}.${String(Math.round((t % 1) * 100)).padStart(2, '0')}`;
+  return VideoPlan.clock(t);
 }
 
 /* ---------- Drawn ---------- */
@@ -51,20 +58,24 @@ export class StripRows {
   constructor(el, view, o) {
     this.el = el; this.view = view; this.o = o; this.rows = []; this.raf = 0; this.need = []; this.want = new Set(); this.unheard = []; this.sums = new Map(); this.turn = 0;
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.soon());
+    // More rows than there's room for: they scroll, and the playhead goes on to the edge.
+    this.sized = new ResizeObserver(() => { const l = el.querySelector('.vrows'); if (l) el.classList.toggle('more', l.scrollHeight > l.clientHeight + 1); });
+    this.sized.observe(el);
   }
-  // How wide a picture is, and the room one gets: of a tall video, a few of the same beside each other, or they'd be slivers.
-  static wide(P) { const w = Math.max(12, Math.round(HIGH * P.size[0] / P.size[1])); return { w, room: w * Math.ceil(36 / w) }; }
+  // All the way in: each frame has a picture of its own.
+  static most(P) { return P.fps * PIC; }
   // → whether its height changed
   set(P, said, strip) {
     this.P = P; this.said = said; this.strip = strip; this.turn++;
-    this.size = StripRows.wide(P);
     this.rows = rowsOf(P, said);
-    const html = this.rows.map((r) => `<div class="vrow${r.kind === 'time' ? ' vrul' : ''}"${r.id ? ` data-t="${esc(r.id)}"` : ''}><u>${esc(r.name)}</u><div class="vtr v${CLASS[r.kind]}">${r.kind === 'pictures' || r.kind === 'sound' ? '<canvas aria-hidden="true"></canvas>' : ''}</div></div>`).join('') + '<div class="vhd" id="head"></div>';
-    const was = this.el.offsetHeight, other = html !== this.html || !this.el.firstChild;
-    if (other) this.el.innerHTML = this.html = html;
+    const one = (r) => `<div class="vrow${r.kind === 'time' ? ' vrul' : r.tall ? ' vtall' : ''}"${r.id ? ` data-t="${esc(r.id)}"` : ''}><u>${esc(r.name)}</u><div class="vtr v${CLASS[r.kind]}">${r.kind === 'pictures' || r.kind === 'sound' ? '<canvas aria-hidden="true"></canvas>' : ''}</div></div>`;
+    const html = `${one(this.rows[0])}<div class="vrows">${this.rows.slice(1).map(one).join('')}</div><div class="vhd" id="head"></div>`;
+    const was = this.el.offsetHeight;
+    if (html !== this.html || !this.el.firstChild) this.el.innerHTML = this.html = html;
     const els = [...this.el.querySelectorAll('.vtr')];
     this.rows.forEach((r, i) => { r.el = els[i]; r.c = els[i].querySelector('canvas'); r.on = new Map(); for (const x of [...els[i].children]) if (x !== r.c) x.remove(); });
     this.head = this.el.querySelector('.vhd');
+    this.sized.disconnect(); this.sized.observe(this.el); // (looks again)
     this.paint();
     this.sound();
     return this.el.offsetHeight !== was;
@@ -82,14 +93,19 @@ export class StripRows {
     cancelAnimationFrame(this.raf); this.raf = 0;
     if (!this.rows.length) return;
     this.need = []; this.want.clear(); this.unheard = [];
-    for (const r of this.rows) if (r.c) r.color = getComputedStyle(r.c).color;
+    const css = getComputedStyle(this.el);
+    this.ink = { ground: css.getPropertyValue('--bg-soft'), edge: css.getPropertyValue('--v-edge'), wave: css.getPropertyValue('--v-wave') };
     for (const r of this.rows) {
-      if (r.kind === 'time') this.times(r); else if (r.kind === 'sound') this.waves(r); else this.parts(r);
-      if (r.kind === 'pictures') this.pictures(r);
+      if (r.kind === 'time') { this.times(r); continue; }
+      this.parts(r);
+      if (r.kind === 'pictures') this.pictures(r); else if (r.kind === 'sound') this.waves(r);
     }
     if (this.t !== undefined) this.at(this.t);
     this.fetch(); this.hear();
   }
+  // The clip a comment is on ({ id, of: its track }, or null): a ring around it, and its stretch under the times.
+  select(s) { if (JSON.stringify(s) === JSON.stringify(this.sel || null)) return; this.sel = s; this.soon(); }
+  isSel(r, p) { return !!this.sel && p.id === this.sel.id && (p.of || r.id) === this.sel.of; }
   // The elements of a row now in sight, by their key; those that stay are only moved.
   keep(r, list) {
     const on = new Set(list.map((x) => x.key));
@@ -99,14 +115,20 @@ export class StripRows {
       if (!e) { e = x.make(); r.on.set(x.key, e); r.el.appendChild(e); }
       e.style.left = `${x.x.toFixed(2)}px`;
       if (x.w !== undefined) e.style.width = `${x.w.toFixed(2)}px`;
-      e.classList.toggle('past', !!x.past);
+      e.classList.toggle('past', !!x.past); e.classList.toggle('sel', !!x.sel);
     }
   }
   times(r) {
-    const V = this.view, D = this.P.length, span = V.room / V.k, step = stepFor(span, V.room), l = [];
-    for (let i = Math.max(0, Math.floor(V.from / step)); i * step < Math.min(V.from + span, D - step * 0.15); i++) {
-      const t = i * step, s = timeOf(t, step);
-      l.push({ key: t.toFixed(2), x: V.x(t), make: () => { const e = document.createElement('em'); e.textContent = s; return e; } });
+    const V = this.view, end = Math.min(this.P.length, V.t(V.room)), { big, small } = stepsFor(V.k, this.P.fps), per = Math.round(big / small), l = [], tick = (cls) => () => { const e = document.createElement(cls === 's' ? 's' : 'i'); if (cls === 'b') e.className = 'b'; return e; };
+    for (let i = Math.max(0, Math.ceil((V.from - 0.001) / small)); i * small <= end + 1e-6; i++) {
+      const t = i * small, b = i % per === 0, x = V.x(t);
+      l.push({ key: `${b ? 'b' : 'i'}${t.toFixed(3)}`, x, make: tick(b ? 'b' : 'i') });
+      if (b && x < V.room - 8) { const s = timeOf(t, big); l.push({ key: `t${t.toFixed(3)}`, x, make: () => { const e = document.createElement('em'); e.textContent = s; return e; } }); }
+    }
+    for (const q of this.sel ? this.rows : []) for (const p of q.parts) {
+      if (q.kind === 'time' || !this.isSel(q, p)) continue;
+      const a = Math.max(0, V.x(p.at)), b = Math.min(V.room, V.x(p.end) - GAP);
+      if (b > a) l.push({ key: 's', x: a, w: b - a, make: tick('s') });
     }
     this.keep(r, l);
   }
@@ -117,11 +139,18 @@ export class StripRows {
       const a = V.x(p.at), b = V.x(p.end) - GAP;
       if (b < -8 || a > V.room + 8) return;
       const x = Math.max(-8, a);
-      l.push({ key: i, x, past: a < x, w: Math.max(1, Math.min(V.room + 8, b) - x), make: () => {
-        const e = document.createElement('span');
+      l.push({ key: i, x, past: a < x, sel: this.isSel(r, p), w: Math.max(3, Math.min(V.room + 8, b) - x), make: () => {
+        const e = document.createElement('span'), k = p.k;
+        e.className = r.kind === 'sound' ? 'vs' : k && !k.still ? 'vf' : 'vt';
+        // A still says what it is with one small picture at its start; so does a plain color.
+        if (r.kind === 'pictures' && k.still) {
+          const i = document.createElement(k.color ? 'i' : 'img');
+          if (k.color) i.style.background = k.color; else { i.alt = ''; i.onload = () => { i.classList.toggle('icon', Math.abs(Math.log(i.naturalWidth / i.naturalHeight)) < 0.2); }; i.src = this.strip.url(k.file); }
+          e.appendChild(i);
+        }
         if (p.id) e.dataset.k = p.id;
         if (p.of) e.dataset.t = p.of;
-        if (p.text !== undefined) e.textContent = p.text;
+        if (p.text !== undefined) { const b = document.createElement('b'); b.textContent = p.text; e.appendChild(b); }
         return e;
       } });
     });
@@ -131,41 +160,43 @@ export class StripRows {
     const dpr = devicePixelRatio, w = Math.round(this.view.room * dpr), H = Math.round(h * dpr), g = r.c.getContext('2d');
     if (r.c.width !== w || r.c.height !== H) { r.c.width = w; r.c.height = H; r.c.style.width = `${this.view.room}px`; } else { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, H); }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.fillStyle = r.color;
     return g;
   }
-  // What each clip shows as it goes on. A picture stands at its own time and is partly covered by the next; twice as far
-  // in, one more comes between each two, so those there stay as they are.
+  // What each recording shows as it goes on: a clip is halved, and halved again, as it gets wider, each part with the
+  // picture of its middle. (Not one more at a time: all of them would move at every step.) Far in, a part is a frame, or a few.
   pictures(r) {
-    const V = this.view, g = this.canvas(r, HIGH), { w, room } = this.size, dpr = devicePixelRatio, fps = this.P.fps;
-    const each = 2 ** Math.max(0, Math.floor(Math.log2(room * fps / V.k + 1e-6))) / fps; // seconds from one to the next
+    const V = this.view, H = r.tall ? TALL : LOW, g = this.canvas(r, H), dpr = devicePixelRatio, fps = this.P.fps, snap = (x) => Math.round(x * dpr) / dpr;
     for (const { k } of r.parts) {
-      const a = V.x(k.at), b = Math.max(a + 1, V.x(k.end) - GAP);
-      if (b < 0 || a > V.room) continue;
-      const S = this.strip.source(this.P, r.T, k, Math.round(w * dpr), Math.round(HIGH * dpr));
+      const a = V.x(k.at), b = Math.max(a + 3, V.x(k.end) - GAP), len = k.end - k.at;
+      if (k.still || b < 0 || a > V.room) continue;
+      let each = len / 2 ** Math.max(0, Math.floor(Math.log2(len * V.k / PIC)));
+      if (each * fps < 8 && each < len) each = 2 ** Math.max(0, Math.ceil(Math.log2(PIC / V.k * fps) - 1e-6)) / fps;
+      const S = this.strip.source(k.file), ms = (t) => Math.round((k.from + (t - k.at) * k.speed) * 1000), n = Math.max(1, Math.ceil(len / each - 0.01)), whole = each * fps < 8;
       g.save();
-      g.beginPath(); g.roundRect(a < -8 ? -8 : a, 0, Math.min(V.room + 8, b) - Math.max(-8, a), HIGH, 4); g.fill(); g.clip();
-      for (let i = Math.max(0, Math.floor((V.from - k.at) / each)); ; i++) {
-        const t = k.at + i * each, x = Math.round(V.x(t) * dpr) / dpr; // (on whole pixels, or a seam shows between two)
-        if (x > V.room || (i && t > k.end - 0.5 / fps)) break;
-        const ms = S.time(t), p = S.near(ms);
-        if (p.c) for (let j = 0; j * w < V.x(t + each) - x + 1; j++) g.drawImage(p.c, x + j * w, 0, w, HIGH);
-        if (p.off > each * k.speed * 150 && !S.bad.has(ms)) { this.need.push({ S, t, ms, first: i % 4 ? 1 : 0 }); this.want.add(`${S.n}|${ms}`); }
+      g.beginPath(); g.roundRect(Math.max(-8, a), 0, Math.min(V.room + 8, b) - Math.max(-8, a), H, 5); g.fillStyle = this.ink.ground; g.fill(); g.clip();
+      for (let i = Math.max(0, Math.floor((V.from - k.at) / each)); i < n; i++) {
+        const x = snap(a + i * each * V.k), x1 = i === n - 1 ? b : snap(a + (i + 1) * each * V.k), w = Math.max(x1 - x, whole ? each * V.k : 0);
+        if (x > V.room) break;
+        // (Frames: each one's own. Else the middle of its part.)
+        const at = ms(Math.min(k.end - 0.5 / fps, k.at + (i + (whole ? 0 : 0.5)) * each)), p = S.near(at, k.from * 1000 - 1, k.to * 1000 + 1);
+        if (p.c) { const z = Math.max(w / p.c.width, H / p.c.height), sw = w / z, sh = H / z; g.drawImage(p.c, (p.c.width - sw) / 2, (p.c.height - sh) * 0.46, sw, sh, x, 0, w, H); }
+        if (i) { g.fillStyle = this.ink.edge; g.fillRect(x, 0, 1, H); }
+        if (p.off > each * k.speed * 150 && !S.bad.has(at)) { this.need.push({ S, ms: at }); this.want.add(`${k.file}|${at}`); }
       }
       g.restore();
     }
   }
-  // The pictures asked for, one run at a time: each clip's every fourth first.
+  // The pictures asked for, a recording at a time.
   async fetch() {
     if (this.fetching) return;
     this.fetching = true;
     try {
       while (this.need.length) {
-        const x = this.need.find((y) => !y.first) || this.need[0], strip = this.strip, l = this.need.filter((y) => y.S === x.S && y.first === x.first);
-        await strip.run(x.S, l.map((y) => y.t), async (i) => {
+        const S = this.need[0].S, strip = this.strip, l = [...new Set(this.need.filter((y) => y.S === S).map((y) => y.ms))].sort((a, b) => a - b);
+        await strip.run(S, l, async (i) => {
           this.soon();
           await new Promise((r) => { setTimeout(r, this.o.busy() ? 60 : 0); }); // (playing comes first)
-          return strip === this.strip && l.slice(i + 1).some((y) => this.want.has(`${y.S.n}|${y.ms}`));
+          return strip === this.strip && l.slice(i + 1).some((ms) => this.want.has(`${S.file}|${ms}`));
         });
         this.paint();
       }
@@ -193,17 +224,22 @@ export class StripRows {
     if (live()) { this.summing = 0; this.over(); }
   }
   waves(r) {
-    const V = this.view, g = this.canvas(r, 22), D = this.P.length, sum = this.sums.get(r.key || JSON.stringify([r.T, D])) || [], bit = 2 ** Math.ceil(Math.log2(4 / V.k)), fine = bit < D / PARTS && sum.whole;
+    const V = this.view, g = this.canvas(r, LOW), D = this.P.length, sum = this.sums.get(r.key || JSON.stringify([r.T, D])) || [], bit = 2 ** Math.ceil(Math.log2(3 / V.k)), fine = bit < D / PARTS && sum.whole;
+    g.strokeStyle = this.ink.wave; g.lineWidth = 2; g.lineCap = 'round';
     g.beginPath();
     for (let i = Math.max(0, Math.floor(V.from / bit)); i * bit < Math.min(D, V.from + V.room / V.k); i++) {
-      const a = i * bit, from = Math.floor(a / D * PARTS);
+      const a = i * bit, x = V.x(a) + 1, from = Math.floor(a / D * PARTS), k = r.T.clips.find((q) => q.level > 0 && a + bit / 2 >= q.at && a + bit / 2 < q.end);
+      if (!k || x < V.x(k.at) + 4 || x > V.x(k.end) - GAP - 4) continue; // (inside its block)
       let v;
-      if (fine) { const k = r.T.clips.find((q) => q.level > 0 && a + bit / 2 >= q.at && a + bit / 2 < q.end); v = k ? this.strip.heardAt(this.P, r.T, k, this.said, a, a + bit) : 0; if (v === undefined) this.unheard.push([r.T, k, a, a + bit]); else v /= sum.top; }
+      if (fine) { v = this.strip.heardAt(this.P, r.T, k, this.said, a, a + bit); if (v === undefined) this.unheard.push([r.T, k, a, a + bit]); else v /= sum.top; }
       if (v === undefined) { v = 0; for (let j = from; j < Math.max(from + 1, Math.floor((a + bit) / D * PARTS)); j++) v = Math.max(v, sum[j] || 0); }
-      const h = Math.max(1.5, 22 * (1 - Math.exp(-2 * Math.pow(v, 0.7)))); // (a finer bit can be louder than the loudest: never higher than its row)
-      g.rect(V.x(a), 11 - h / 2, 2, h);
+      if (v < 0.05) continue; // (silence is empty)
+      v = Math.pow(v, 0.75);
+      if (v > 0.8) v = 1 - 0.2 * Math.exp((0.8 - v) / 0.2); // (a finer bit can be louder than the loudest: never higher than its row)
+      const h = Math.max(0.1, v * 18 - 2);
+      g.moveTo(x, (LOW - h) / 2); g.lineTo(x, (LOW + h) / 2);
     }
-    g.fill();
+    g.stroke();
   }
   async hear() {
     if (this.hearing) return;

@@ -47,9 +47,12 @@ Deleted ones go to `Videos/.trash`.
   no others; titles on several tracks share one where they never overlap.
 - **The strip zooms** by scrolling up and down over it, or a pinch, around the time under the pointer; sideways, or with
   Shift, goes along. Over the names it scrolls the rows. All the way out is the whole video, all the way in a picture
-  for each frame. Only what's in sight is drawn, anew for each step; a picture stands at its own time, so
-  further in more come between and none change, and till a new one is there the nearest shows. The page keeps the zoom
+  for each frame. Only what's in sight is drawn, anew for each step. A clip is halved, and halved again, as it
+  gets wider, each part with the picture of its middle; till that's read, the clip's nearest shows. The page keeps the zoom
   when the video changes. While it plays the strip follows the playhead, but not for a second after it's scrolled.
+- **The strip's look** is Design's ("Layers, …" in the design "Video editor"): each clip a block with an edge. A
+  recording's pictures are of the recording alone, without the clip's zoom, box or fade; a still or a color has one at its
+  start; a sound is blue where it plays, silence empty. The clip a comment is on has a ring, and its stretch a line under the times.
 - **Playing** goes by the sound's clock. Pictures come from one reader per clip, a few ahead; one that
   comes late is skipped, never the sound. Sound is read a piece at a time, so an hour takes no more
   memory than a minute.

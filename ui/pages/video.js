@@ -18,7 +18,7 @@ const ICON = {
   warn: svg('<path d="M8 2.5l6 10.5H2zM8 6.75v2.75M8 11.4v.1"/>'),
   video: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6.75 6v4L10 8z"/></svg>',
 };
-const KEYW = 92, KEYS = 112; // where the strip's time begins, and what its sides take together
+const KEYW = 92, END = 20; // where the strip's time begins, and what stays free after the video's end
 const S = { v: null, P: null, sig: '', vers: false, shown: 0, exp: null, rows: [], on: -1, turn: 0, gone: false };
 let player = null, strip = null, base = '', stamps = {};
 
@@ -118,7 +118,6 @@ function edge() {
   for (let i = 0; i < 64; i++) if (i % 8 === 0 || i % 8 === 7 || i < 8 || i > 55) sum += d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2];
   const light = sum / 28 / 3 > 190;
   $('pict').classList.toggle('edge', light);
-  for (const r of document.querySelectorAll('.vpic')) r.classList.toggle('light', light);
 }
 function keys(playing) {
   const h = `<button class="ui-button ui-icon-button quiet" data-act="play" aria-label="${playing ? 'Pause' : 'Play'}">${playing ? ICON.pause : ICON.play}</button><span class="tm"><span id="now"></span> <i>/ ${VideoPlan.clock(S.P ? S.P.length : 0, true)}</i></span><button class="ui-button ui-icon-button quiet" data-act="mute" aria-label="${player.quiet ? 'Sound on' : 'Sound off'}">${player.quiet ? ICON.silent : ICON.sound}</button><button class="ui-button ui-icon-button quiet" data-act="full" aria-label="Full screen">${ICON.full}</button>`;
@@ -176,11 +175,10 @@ function drawStrip() {
   const wd = stripWidth();
   if (!S.P || !wd) return;
   wide = wd;
-  view.set(S.P.length, Math.max(100, wd - KEYS), S.P.fps * StripRows.wide(S.P).room); // (all the way in: a picture for each frame)
+  view.set(S.P.length, Math.max(100, wd - KEYW), StripRows.most(S.P), END);
   delete document.body.dataset.strip;
   if (rows.set(S.P, S.v.said, strip)) size();
   at(player.t, player.playing);
-  if ($('pict').classList.contains('edge')) for (const r of $('strip').querySelectorAll('.vpic')) r.classList.add('light');
 }
 const stripLeft = () => $('strip').getBoundingClientRect().left + KEYW;
 const timeAt = (x) => Math.max(0, Math.min(S.P.length, view.t(x - stripLeft())));
@@ -265,7 +263,7 @@ function hit(x, y) {
   const el = C.under(x, y);
   if (!el) return null;
   const row = el.closest('.strip .vrow');
-  if (row && x >= xAt(0) - 1) {
+  if (row && x >= stripLeft() - 1) {
     const s = timeAt(x), at0 = el.closest('.vtr > [data-t]'), T = S.P.tracks.find((q) => q.id === (at0 || row).dataset.t), k = T && T.clips.find((q) => s >= q.at && s < q.end), of = row.querySelector('u').textContent || 'The video', on = k && row.querySelector(`[data-k="${CSS.escape(k.id)}"]`);
     return Object.assign(moment(s), { anchor: { kind: 'el', path: k ? clipIs(T, k, s) : T ? `track ${T.id}` : 'the video at that time' }, rect: boxOf(on || el.closest('.vtr > span') || row.querySelector('.vtr')), label: of });
   }
@@ -286,6 +284,8 @@ const C = pylonComments({
   mount: () => document.body,
   area: () => { const h = document.querySelector('.pgbar'), top = h ? Math.max(0, h.getBoundingClientRect().bottom) : 0; return { left: 0, top, width: innerWidth, height: innerHeight - top }; },
   hit, rect,
+  // The clip it's on: marked in the strip.
+  on: (it) => { const m = /^clip "(.+?)" of (\S+)|\((\S+) of (\S+)\)$/.exec((it && it.anchor && it.anchor.path) || ''); rows.select(m ? { id: m[1] || m[3], of: m[2] || m[4] } : null); },
   wheel: (e) => turned(e) || scrollUnder(C.under(e.clientX, e.clientY), e.deltaX, e.deltaY),
   drag: (x0, y0, x1, y1) => {
     if (!S.P) return null;
