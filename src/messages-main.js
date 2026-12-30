@@ -99,6 +99,8 @@ const sendNowAt = new Map(); // task id → the queued message Send now was pres
 const queuedText = (m) => m.full || (m.files && m.files.length ? (m.text || 'See the attached files.') + '\n\n' + attachLines(m.files) : m.text);
 // /compact and the like: only a command with nothing before it, so it has a turn of its own.
 const isCommand = (m) => /^\/[\w:-]+(\s|$)/.test(queuedText(m));
+// What was written after one waits for it: "/compact", then "now do X".
+const beforeCommand = (l) => { const i = l.findIndex(isCommand); return i < 0 ? l : l.slice(0, i); };
 function queueReply(task, text, files, more) {
   toQueue(task.id, Object.assign({ text, files }, more));
   return true;
@@ -118,7 +120,7 @@ function toQueue(id, m) {
 const asideT = new Map();
 function stepAside(id) {
   const r = taskRunners.get(id), t = conns.task(id);
-  if (!t || !r || !r.busy || !r.aside || !(t.queue || []).some((m) => !m.from && !m.by && !isCommand(m) && sameOne(personOf(m), t.turnOf))) return;
+  if (!t || !r || !r.busy || !r.aside || !beforeCommand((t.queue || []).filter((m) => goesIn(m, t.turnOf))).some((m) => !m.from && !m.by && sameOne(personOf(m), t.turnOf))) return;
   if (r.aside()) trace('aside ' + id, 'a command went to the background for a message');
   clearTimeout(asideT.get(id)); asideT.set(id, setTimeout(() => stepAside(id), 2000));
 }
@@ -193,11 +195,24 @@ function partOf(text, from, room) {
   const most = from + room - GOES_ON.length, nl = text.lastIndexOf('\n', most);
   return nl > most - 2000 && nl > from ? nl + 1 : /[\uD800-\uDBFF]/.test(text[most - 1]) ? most - 1 : most;
 }
+// A command to an agent that only waits for something in the background: by itself, and what's in the background goes on.
+// No step of the agent's says it has read one, so it's off the queue as it's told; the rest goes once it's done (queueNow).
+function tellCommand(t, m) {
+  const has = handedOf(t.id), q = t.queue, was = t.turnOf || null, now = personOf(m);
+  if (q.slice(0, q.indexOf(m)).some((x) => has[x.id])) return ''; // (one before it is still on its way)
+  if (!sameOne(now, was)) conns.updateTask(t.id, { jobs: jobOn(t, { said: t.answer || '', status: 'done' }), turnOf: now, alsoOf: [...new Set((t.alsoOf || []).concat((was || {}).id || ''))] });
+  conns.updateTask(t.id, { queue: q.filter((x) => x !== m), steps: t.steps.concat([youStep(m, true)]) });
+  saveNow();
+  trace('inbox ' + t.id, { command: true });
+  pushState();
+  return queuedText(m);
+}
 function takeInbox(id, idle, before) {
   const t = conns.task(id), has = handedOf(id);
-  const all = ((t && t.queue) || []).filter((m) => { const h = has[m.id]; return !m.alone && !isCommand(m) && (!h || (!h.got && (!idle || !h.at) && Date.now() - h.at > HOOK_MS)); });
-  const may = mayGo(t, all, idle);
+  const all = ((t && t.queue) || []).filter((m) => { const h = has[m.id]; return !m.alone && (!h || (!h.got && (!idle || !h.at) && Date.now() - h.at > HOOK_MS)); });
+  const ready = mayGo(t, all, idle), may = beforeCommand(ready);
   if (!(taskRunners.get(id) || {}).busy) return '';
+  if (idle && ready.length && !may.length) return tellCommand(t, ready[0]);
   const q = [], words = [];
   let room = idle ? Infinity : HOOK_MAX;
   for (const m of may) {
@@ -260,7 +275,7 @@ function inTurn(t, all, idle) {
 }
 // (Assistant: only what reaches as far as the turn going on; the rest waits for one of its own.)
 const mayGo = (t, all, idle) => (t && t.assistant ? all.filter((m) => AS.reachOf(m, t.reach, wsOfTask(t)) === t.reach) : inTurn(t, all, idle));
-const forTurn = (id) => { const t = conns.task(id); return mayGo(t, ((t && t.queue) || []).filter((m) => !m.alone && !isCommand(m))).map((m) => m.id); };
+const forTurn = (id) => { const t = conns.task(id); return beforeCommand(mayGo(t, ((t && t.queue) || []).filter((m) => !m.alone))).map((m) => m.id); };
 // Whose background commands still run in this turn, besides the one's it is ('': the user's). It went on for another while they ran, so
 // only the user may stop it now: that would end them too.
 const mayStop = (t, d) => isBusy(t) && sameOne(t.turnOf, d) && !(t.alsoOf || []).some((id) => id !== d.id);
