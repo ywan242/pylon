@@ -73,7 +73,7 @@ Settings › Command line puts `pyl` on your PATH and has a paragraph to paste i
 npm install
 npm start                                   # or: npm run dev (adds a /dev endpoint for testing)
 PYLON_DATA_DIR=/tmp/pyl-test npm run dev   # a second Pylon with its own data
-npm run check                               # syntax-checks every script
+npm run check                               # every script reads, and no name in them is missing
 npm run app                                 # ~/Applications/Pylon.app, running this checkout
 ```
 
