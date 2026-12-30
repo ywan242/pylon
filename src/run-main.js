@@ -301,8 +301,8 @@ function codeNote(p, t, whole) {
   return out ? `[Pylon: ${out}]\n\n` : '';
 }
 function filesTold(id) { if (filesAt.has(id)) { conns.updateTask(id, { filesAt: filesAt.get(id) }); filesAt.delete(id); } }
-function planNote(t) {
-  if (!t.planLeft) return '';
+function planNote(t, text) {
+  if (!t.planLeft || /^\/[\w:-]+(\s|$)/.test(text)) return ''; // (/compact and the like go as they are: with words before it, it's no command. The next turn tells it)
   const open = (t.plan || []).filter((x) => x.state !== 'done');
   conns.updateTask(t.id, { planLeft: false, planTold: true });
   if (!open.length) return '';
@@ -421,7 +421,7 @@ function runTaskNow(task, text, first, shown) {
     if (r.pyl) r.pyl.deny = r.pyl.deny.filter((x) => !LEAN.RARE.includes(x)).concat(LEAN.claude(conns.task(task.id) || now).deny);
   }
   const files = filesNote(now, first, text);
-  text = (first || /^\/[\w:-]+(\s|$)/.test(text) ? '' : shortNote(now.id)) + sysChanges(now, r, first, text) + planNote(now) + goneNote(now, text) + leadNote(now, shown, text) + wordsNote(now) + back + text;
+  text = (first || /^\/[\w:-]+(\s|$)/.test(text) ? '' : shortNote(now.id)) + sysChanges(now, r, first, text) + planNote(now, text) + goneNote(now, text) + leadNote(now, shown, text) + wordsNote(now, text) + back + text;
   lastTurn.set(task.id, text); // (without what's in Files: worked out again when it's told again)
   text = files + text;
   const pj = now.kind === 'agent' && !/^\/[\w:-]+(\s|$)/.test(text) && codeOf(now), ready = pj && projects().copies(pj.id)[now.id] ? { ready: () => copyReady(pj, now.id) } : {};
@@ -850,9 +850,9 @@ function wordsAsk(id, n, r) {
   pushState();
 }
 // Told once, with its next turn: the card there is, and how to ask.
-function wordsNote(t) {
+function wordsNote(t, text) {
   const was = t.wordsNote; // (updateTask changes this very task)
-  if (!was) return '';
+  if (!was || /^\/[\w:-]+(\s|$)/.test(text)) return ''; // (/compact and the like go as they are)
   conns.updateTask(t.id, { wordsNote: '' });
   return asks.line(t.id).some((q) => q.ask === was) ? `[From Pylon: you left a question in words, so Pylon put it on a card: “${was}”. It's still open, and its answer comes to you as a message: don't ask it again. Settled meanwhile: pyl ask --cancel. Ask with pyl ask yourself next time.]\n\n` : '';
 }

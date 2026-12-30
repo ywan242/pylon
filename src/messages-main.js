@@ -97,6 +97,8 @@ const sendNowAt = new Map(); // task id → the queued message Send now was pres
 // What the agent gets for a queued message: in full when it's more than it shows (who sent it, a
 // command's output), else the words and the files with it.
 const queuedText = (m) => m.full || (m.files && m.files.length ? (m.text || 'See the attached files.') + '\n\n' + attachLines(m.files) : m.text);
+// /compact and the like: only a command with nothing before it, so it has a turn of its own.
+const isCommand = (m) => /^\/[\w:-]+(\s|$)/.test(queuedText(m));
 function queueReply(task, text, files, more) {
   toQueue(task.id, Object.assign({ text, files }, more));
   return true;
@@ -116,7 +118,7 @@ function toQueue(id, m) {
 const asideT = new Map();
 function stepAside(id) {
   const r = taskRunners.get(id), t = conns.task(id);
-  if (!t || !r || !r.busy || !r.aside || !(t.queue || []).some((m) => !m.from && !m.by && sameOne(personOf(m), t.turnOf))) return;
+  if (!t || !r || !r.busy || !r.aside || !(t.queue || []).some((m) => !m.from && !m.by && !isCommand(m) && sameOne(personOf(m), t.turnOf))) return;
   if (r.aside()) trace('aside ' + id, 'a command went to the background for a message');
   clearTimeout(asideT.get(id)); asideT.set(id, setTimeout(() => stepAside(id), 2000));
 }
@@ -162,9 +164,10 @@ function sendQueued(id, upTo) {
   const n = upTo ? q.findIndex((x) => x.id === upTo) + 1 : q.length;
   if (!t || n <= 0) return false;
   // Assistant: what the user wrote and what an agent did go in turns of their own (their reach).
-  const [take, rest] = t.assistant ? AS.together(q, (m) => AS.reachOf(m, t.reach, wsOfTask(t)), upTo) : oneAtATime(q, n, upTo);
+  const [may] = t.assistant ? AS.together(q, (m) => AS.reachOf(m, t.reach, wsOfTask(t)), upTo) : oneAtATime(q, n, upTo);
   if ((taskRunners.get(id) || {}).busy) return false; // it goes when that turn ends
-  conns.updateTask(id, { queue: rest });
+  const at = may.findIndex(isCommand), take = at < 0 ? may : may.slice(0, at || 1);
+  conns.updateTask(id, { queue: q.filter((m) => !take.includes(m)) });
   const text = take.map(queuedText).join('\n\n');
   runTask(t, text, false, take);
   return true;
@@ -192,7 +195,7 @@ function partOf(text, from, room) {
 }
 function takeInbox(id, idle, before) {
   const t = conns.task(id), has = handedOf(id);
-  const all = ((t && t.queue) || []).filter((m) => { const h = has[m.id]; return !m.alone && (!h || (!h.got && (!idle || !h.at) && Date.now() - h.at > HOOK_MS)); });
+  const all = ((t && t.queue) || []).filter((m) => { const h = has[m.id]; return !m.alone && !isCommand(m) && (!h || (!h.got && (!idle || !h.at) && Date.now() - h.at > HOOK_MS)); });
   const may = mayGo(t, all, idle);
   if (!(taskRunners.get(id) || {}).busy) return '';
   const q = [], words = [];
@@ -257,7 +260,7 @@ function inTurn(t, all, idle) {
 }
 // (Assistant: only what reaches as far as the turn going on; the rest waits for one of its own.)
 const mayGo = (t, all, idle) => (t && t.assistant ? all.filter((m) => AS.reachOf(m, t.reach, wsOfTask(t)) === t.reach) : inTurn(t, all, idle));
-const forTurn = (id) => { const t = conns.task(id); return mayGo(t, ((t && t.queue) || []).filter((m) => !m.alone)).map((m) => m.id); };
+const forTurn = (id) => { const t = conns.task(id); return mayGo(t, ((t && t.queue) || []).filter((m) => !m.alone && !isCommand(m))).map((m) => m.id); };
 // Whose background commands still run in this turn, besides the one's it is ('': the user's). It went on for another while they ran, so
 // only the user may stop it now: that would end them too.
 const mayStop = (t, d) => isBusy(t) && sameOne(t.turnOf, d) && !(t.alsoOf || []).some((id) => id !== d.id);
