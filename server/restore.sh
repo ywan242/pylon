@@ -4,6 +4,7 @@
 # --over: also where there's a Pylon with data. That one is moved beside the home folder; nothing is deleted.
 set -euo pipefail
 umask 077
+export HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin
 USER_=${PYLON_USER:-pylon} APP=${PYLON_APP:-/opt/pylon/current} KEYS=${PYLON_KEYS:-/etc/credstore.encrypted} SERVICE=${PYLON_SERVICE:-pylon}
 export RESTIC_REPOSITORY=${PYLON_BACKUPS:-/var/backups/pylon}
 which=latest over=''
@@ -22,7 +23,7 @@ end() {
   local code=$?
   rm -rf "$run"
   [ "$code" = 0 ] && return
-  if [ -n "$moving" ]; then echo "It stopped halfway. What was here is in $before, what’s not yet put back in $new. Pylon isn’t started." >&2
+  if [ -n "$moving" ]; then echo "It stopped halfway. What was here is in $before. Pylon isn’t started, and won’t be when the machine starts again. Run this again, with --over: the backup is as it was." >&2
   else rm -rf "$new"; [ -z "$stopped" ] || systemctl start "$SERVICE" || true; fi
 }
 trap end EXIT
@@ -33,34 +34,39 @@ export RESTIC_PASSWORD_FILE=$run/backup-key RESTIC_CACHE_DIR=$run/cache
 
 restic cat config >/dev/null 2>"$run/errors" || die "the backups in $RESTIC_REPOSITORY don’t open: $(tail -n 1 "$run/errors")"
 restic snapshots --json --host pylon "$which" > "$run/shot" 2>"$run/errors" || die "there’s no such backup: $(tail -n 1 "$run/errors")"
-id=$(jq -r '.[-1].id? // empty' "$run/shot") sealed=$(jq -r '.[-1].paths[]? | select(endswith("/vault-key"))' "$run/shot")
+id=$(jq -r '.[-1].id? // empty' "$run/shot") sealed=$(jq -r '[.[-1].tags[]? | select(test("^key-[0-9a-f]{64}$"))][0] // empty | ltrimstr("key-")' "$run/shot")
 [ -n "$id" ] || die "there’s no such backup there."
 # (Pylon's tasks know their folders by their whole path.)
 jq -e --arg d "$home/.config/Pylon" '.[-1].paths | index($d)' "$run/shot" >/dev/null || die "it’s of another home folder than $home: $(jq -r '.[-1].paths[] | select(endswith("/.config/Pylon"))' "$run/shot")"
 echo "The backup of $(jq -r '.[-1].time' "$run/shot" | cut -c1-16)."
-restic dump "$id" "$sealed" > "$run/vault-key" 2>"$run/errors" && [ "$(stat -c %s "$run/vault-key")" = 32 ] || die "the vault’s key isn’t in it."
+[ -n "$sealed" ] && restic dump "$sealed" /vault-key > "$run/vault-key" 2>"$run/errors" && [ "$(stat -c %s "$run/vault-key")" = 32 ] || die "the vault’s key isn’t in it."
 
 # All of it beside the home folder first, and tried there. Pylon is stopped from here: what's put back is its user's to
 # read, and an agent at work is that user.
 ! systemctl is-active -q "$SERVICE" || { stopped=1; systemctl stop "$SERVICE"; }
-# (Its agents work on without it, for the next one: not here.)
-for i in 1 2 3; do xargs -r kill -9 < "/sys/fs/cgroup/system.slice/$SERVICE.service/cgroup.procs" 2>/dev/null || true; done
+# (Its agents work on without it, for the next one: not here. All of that user's, wherever it was started.)
+for i in $(seq 1 20); do pkill -KILL -u "$USER_" || break; sleep 0.1; done
 rm -rf "$new"; mkdir "$new"
-restic restore "$id" --target "$new" --exclude "$sealed" --verify > "$run/errors" 2>&1 || die "$(tail -n 3 "$run/errors")"
+restic restore "$id" --target "$new" --include "$home" --verify > "$run/errors" 2>&1 || die "$(tail -n 3 "$run/errors")"
 chown -hR "$USER_:" "$new"
 as_user() { runuser -u "$USER_" -- env -i PATH=/usr/bin:/bin HOME="$home" "$@"; }
 parts=(env ELECTRON_RUN_AS_NODE=1 "$APP/node_modules/electron/dist/electron" "$APP/server/backup-parts.js")
-cp "$new$home/.config/Pylon/backup-copies/take" "$run/take"
+# From here on what's in $new is that user's: root opens none of it by itself, as a link in it could lead anywhere.
+as_user head -c 50M "$new$home/.config/Pylon/backup-copies/take" > "$run/take" 2>"$run/errors" || die "it doesn’t say what’s in it: $(tail -n 1 "$run/errors")"
+while IFS= read -r -d '' p; do
+  case $p/ in "$home"/*/../* | "$home"/../* | *//*) die "a strange name in it: $p" ;; "$home"/?*) ;; *) die "a strange name in it: $p" ;; esac
+done < "$run/take"
 as_user "${parts[@]}" put "$new$home" || die "its databases couldn’t be put in their place."
-CREDENTIALS_DIRECTORY=$run "${parts[@]}" opens "$new$home" || die "its key doesn’t open its vault."
+CREDENTIALS_DIRECTORY=$run "${parts[@]}" opens "$new$home" "$(id -u "$USER_")" "$(id -g "$USER_")" || die "its key doesn’t open its vault."
 
 for k in vault-key backup-key; do systemd-creds encrypt --name=$k "$run/$k" "$run/$k.sealed" 2>"$run/errors" || die "this machine can’t keep a key: $(tail -n 1 "$run/errors")"; done
 
 # Then in its place, as its user: a link in a home folder leads that user nowhere new.
-mkdir "$before"; chown "$USER_:" "$before"; moving=1
+# (Not started by the machine meanwhile: a power cut now, and half of it would run with the other's key.)
+systemctl -q disable "$SERVICE"
+moving=1; mkdir "$before"; chown "$USER_:" "$before"
 while IFS= read -r -d '' p; do
   rel=${p#"$home"/}
-  case /$rel/ in *//* | */../*) die "a strange name in it: $rel" ;; esac
   as_user test -e "$new$p" || as_user test -L "$new$p" || continue
   if as_user test -e "$p" || as_user test -L "$p"; then as_user mkdir -p "$(dirname "$before/$rel")"; as_user mv -T "$p" "$before/$rel"; fi
   as_user mkdir -p "$(dirname "$p")"; as_user mv -T "$new$p" "$p"
@@ -73,7 +79,9 @@ for k in vault-key backup-key; do
   install -m 600 "$run/$k.sealed" "$KEYS/$k"
 done
 rm -rf "$new"; rmdir "$before" 2>/dev/null || echo "What was here is kept in $before."
+sync
 moving='' stopped=''
+systemctl -q enable "$SERVICE"
 systemctl start "$SERVICE" && sleep 3 && systemctl is-active -q "$SERVICE" || { echo "It’s all in its place, but Pylon didn’t start: journalctl -u $SERVICE" >&2; exit 1; }
 echo "Put back. Sign in to Claude, Codex or Gemini again: those sign-ins are never in a backup."
 echo "The machine it came from must stay off: two of one Pylon would answer the same devices, and do the same work."

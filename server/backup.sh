@@ -1,8 +1,13 @@
 #!/bin/bash
 # A backup of the Pylon on this server, while it runs (docs/SERVER-BACKUP.md). Only by its service, which hands it the
 # two keys: systemctl start pylon-backup. How it went is in its log and in $STATE/last.json.
+#
+# Root here holds the keys and may read anything; the home folder is its user's, who can put a link anywhere in it, also
+# while it's read. So root opens nothing there by itself: the lists are read as that user, and restic reads the files from
+# a place where there's nothing else (boxed).
 set -uo pipefail
 umask 077
+export HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin
 USER_=${PYLON_USER:-pylon} APP=${PYLON_APP:-/opt/pylon/current} STATE=${PYLON_BACKUP_STATE:-/var/lib/pylon-backup}
 export RESTIC_REPOSITORY=${PYLON_BACKUPS:-/var/backups/pylon} RESTIC_CACHE_DIR=$STATE/cache
 mkdir -p "$STATE"; chmod 755 "$STATE"
@@ -35,7 +40,8 @@ export RESTIC_PASSWORD_FILE=$keys/backup-key
 home=$(getent passwd "$USER_" | cut -d: -f6); data=$home/.config/Pylon copies=$home/.config/Pylon/backup-copies
 [ -n "$home" ] || fail "There’s no user $USER_ here."
 as_user() { runuser -u "$USER_" -- env -i HOME="$home" ELECTRON_RUN_AS_NODE=1 "$APP/node_modules/electron/dist/electron" "$APP/server/backup-parts.js" "$@"; }
-trap 'runuser -u "$USER_" -- rm -rf "$copies"' EXIT
+run=$(mktemp -d /run/pylon-backup.XXXXXX) || fail "There’s no room in /run."
+trap 'rm -rf "$run"; runuser -u "$USER_" -- rm -rf "$copies"' EXIT
 trap 'exit 143' TERM INT
 
 # Where the backups are. Made once: gone later (a disk that isn't there), an empty new one would look like all is well.
@@ -47,8 +53,28 @@ touch "$STATE/made"
 restic unlock -q 2>/dev/null # (one that was cut off left its lock)
 
 as_user copy "$home" 2>"$errors" || fail "Its databases couldn’t be copied: $(words)"
-wrong=$(head -c 400 "$copies/wrong")
-out=$(restic backup --json --host pylon --group-by host --files-from-raw "$copies/take" --exclude-file "$copies/leave" "$keys/vault-key" 2>"$errors" | tail -n 1)
+for f in take leave wrong; do timeout 60 runuser -u "$USER_" -- head -c 50M "$copies/$f" > "$run/$f" 2>"$errors" || fail "What to take couldn’t be read: $(words)"; done
+wrong=$(head -c 400 "$run/wrong" | tr -d '\0')
+while IFS= read -r -d '' p; do
+  case $p/ in "$home"/*/../* | "$home"/../*) ;; "$home"/?*) printf '%s\0' "$p" ;; esac
+done < "$run/take" > "$run/mine"
+
+# restic with the home folder (only to read), the backups, and nothing else of this machine: no key, no /etc, no /proc. A
+# link that leads out of the home folder leads nowhere. Its own key it gets in its environment, which only root sees.
+boxed() {
+  RESTIC_PASSWORD=$(<"$keys/backup-key") bwrap --unshare-pid --unshare-ipc --unshare-net --die-with-parent --cap-add CAP_DAC_READ_SEARCH \
+    --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --dev /dev --tmpfs /tmp --ro-bind "$home" "$home" \
+    --bind "$RESTIC_REPOSITORY" "$RESTIC_REPOSITORY" --bind "$RESTIC_CACHE_DIR" "$RESTIC_CACHE_DIR" --ro-bind-data 9 /leave \
+    --unsetenv RESTIC_PASSWORD_FILE --unsetenv CREDENTIALS_DIRECTORY --chdir / /usr/bin/restic "$@" 9<"$run/leave"
+}
+# The vault's key by itself, not among that user's files: a new one only when it changed. The backup's tag says which.
+same_key() { [ -n "$sealed" ] && restic dump -q "$sealed" /vault-key 2>/dev/null | cmp -s - "$keys/vault-key"; }
+sealed=$(restic snapshots --json --host pylon-key latest 2>/dev/null | jq -r '.[-1].id? // empty')
+same_key || sealed=$(restic backup --json --host pylon-key --stdin --stdin-filename vault-key < "$keys/vault-key" 2>"$errors" | tail -n 1 | jq -r '.snapshot_id // empty')
+same_key || fail "The vault’s key couldn’t be put in it: $(words)"
+
+mkdir -p "$RESTIC_CACHE_DIR"
+out=$(boxed backup --json --host pylon --group-by host --tag "key-$sealed" --files-from-raw - --exclude-file /leave < "$run/mine" 2>"$errors" | tail -n 1)
 code=$? # (restic's: pipefail)
 # 3: it couldn't read some. Those that were gone by then (Pylon is at work) are no fault.
 if [ "$code" = 3 ]; then
@@ -58,9 +84,8 @@ elif [ "$code" != 0 ]; then fail "$(words)"; fi
 id=$(jq -r '.snapshot_id // empty' <<<"$out")
 [ -n "$id" ] || fail "restic didn’t say what it made."
 
-# Is it one that can be put back? Its key is in it, the vault too, and what's kept is whole.
-restic dump "$id" "$keys/vault-key" 2>"$errors" | cmp -s - "$keys/vault-key" || fail "The vault’s key isn’t in it."
-[ ! -e "$data/vault.bin" ] || [ "$(restic dump "$id" "$data/vault.bin" 2>"$errors" | wc -c)" -gt 0 ] || fail "The vault isn’t in it."
+# Is it one that can be put back? The vault is in it (its key was looked at above), and what's kept is whole.
+! runuser -u "$USER_" -- test -e "$data/vault.bin" || [ "$(restic dump "$id" "$data/vault.bin" 2>"$errors" | wc -c)" -gt 0 ] || fail "The vault isn’t in it."
 restic check -q --read-data-subset=5% >/dev/null 2>"$errors" || fail "It’s made, but what’s kept isn’t whole: $(words)"
 [ -z "$wrong" ] || fail "It’s made, but not whole: $wrong"
 # (Only now: one that isn't good never takes an older one's place.)

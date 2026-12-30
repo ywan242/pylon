@@ -1,9 +1,10 @@
 'use strict';
 // What's in a backup of a Pylon on a server, and copies of its databases that are whole (docs/SERVER-BACKUP.md).
-// Run as Pylon's user, never as root: these folders are that user's, who could put a link in one.
+// Run as Pylon's user, never as root: these folders are that user's, who could put a link in one. ("opens" begins as root,
+// for the key, and is that user before it reads anything there.)
 //   node backup-parts.js copy <home>   makes ~/.config/Pylon/backup-copies: the copies, and for restic what to take and leave
 //   node backup-parts.js put <home>    in a backup put back: each copy to its place, and that folder gone
-//   node backup-parts.js opens <home>  does the key in $CREDENTIALS_DIRECTORY open what's sealed there?
+//   node backup-parts.js opens <home> <uid> <gid>   does the key in $CREDENTIALS_DIRECTORY open what's sealed there?
 const fs = require('fs');
 const path = require('path');
 
@@ -139,11 +140,15 @@ function put() {
 }
 
 function opens() {
-  const key = require('../src/key-place').place({ dir: '', own: false, platform: 'linux' });
+  const key = require('../src/key-place').place({ dir: '', own: false, platform: 'linux' }), [uid, gid] = process.argv.slice(4).map(Number);
+  if (!(uid > 0 && gid > 0)) throw new Error('As which user?');
+  process.setgroups([gid]); process.setgid(gid); process.setuid(uid);
   const read = (n, enc) => { try { return fs.readFileSync(path.join(DATA, n), enc); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
   const vault = read('vault.bin');
-  if (vault) JSON.parse(key.decryptString(vault));
-  for (const n of ['devices.json', 'guests.json', 'joined.json']) { const t = read(n, 'utf8'); if (t) JSON.parse(key.decryptString(Buffer.from(t, 'base64'))); }
+  // (Never the error itself: it would quote what's inside.)
+  const whole = (n, words) => { try { JSON.parse(words); } catch (e) { throw new Error(`${n} is broken.`); } };
+  if (vault) whole('vault.bin', key.decryptString(vault));
+  for (const n of ['devices.json', 'guests.json', 'joined.json']) { const t = read(n, 'utf8'); if (t) whole(n, key.decryptString(Buffer.from(t, 'base64'))); }
 }
 
 (async () => ({ copy, put, opens })[what]())().catch((e) => { console.error(e.message); process.exit(1); });

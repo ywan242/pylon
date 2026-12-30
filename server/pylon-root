@@ -15,7 +15,8 @@
 # In /etc/pylon.conf, for a test: PYLON_FEED, where releases are looked for, and PYLON_SIGNERS, whose it takes.
 set -uo pipefail
 umask 022
-PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin # (Pylon's service has one of its own, with folders agents write in)
+# (Pylon's service has a PATH and a home of its own, with folders agents write in: a ~/.jq there would be run by root's jq.)
+export HOME=/root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 D=/opt/pylon U=pylon
 # Whose builds are taken: the public halves of the key that signs and of its spare (scripts/server-sign.js).
 SIGNERS=''
@@ -28,8 +29,8 @@ WAIT=$((12 * 60)) # minutes a new version waits for a quiet moment; then it goes
 REBOOT=$((3 * 24 * 60)) # and a restart of the machine, which cuts them off (they're told, and carry on)
 
 say() { echo "$*"; }
-# Pylon's folder is read as Pylon's user: a link put there leads root nowhere.
-said() { runuser -u $U -- head -c 300 "$SAID/$1" 2>/dev/null; }
+# Pylon's folder is read as Pylon's user: a link put there leads root nowhere. (timeout: a pipe put there would never end.)
+said() { timeout 5 runuser -u $U -- head -c 300 "$SAID/$1" 2>/dev/null | tr -cd '[:print:]\n'; }
 word() { head -c 100 "$D/$1" 2>/dev/null; }
 now() { local l; l=$(readlink "$D/current" 2>/dev/null) && basename "$l"; }
 # (sync: a new file is empty after a power cut until it's on the disk, and this one says which Pylon starts.)
@@ -120,7 +121,7 @@ leftover() {
 start() {
   local v n tries good
   leftover
-  runuser -u $U -- rm -f "$SAID/up" "$SAID/idle"
+  runuser -u $U -- rm -rf "$SAID/up" "$SAID/idle"
   n=$(word next); v=$(now); good=$(word good)
   if [ -n "$n" ] && [ -d "$D/$n" ]; then use "$n"; v=$n; put tries 0; fi
   rm -f "$D/next"

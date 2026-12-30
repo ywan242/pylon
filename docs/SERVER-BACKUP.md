@@ -10,7 +10,8 @@ leaves yesterday's yes; `pylon-backup-failed` says it for one that couldn't star
 
 ## What's in it (`server/backup-parts.js`)
 
-- All that isn't hidden in the home folder, Pylon's data (`~/.config/Pylon`), and the vault's key.
+- All that isn't hidden in the home folder, and Pylon's data (`~/.config/Pylon`). The vault's key is a backup of its own
+  beside it (host `pylon-key`), made again only when it changes; the tag `key-<id>` says which one belongs to it.
 - Of Claude Code, Codex and Antigravity only their conversations, memories and skills, by name. Never a sign-in, their
   settings (a key may be in them), or the cookies of Claude's and OpenAI's websites: after putting one back, the person
   signs in to those again. Google's cookies are in it, as Gmail's are the same.
@@ -20,6 +21,18 @@ Copied while they're written, databases break. So those are copied first, to `~/
 agents), and the live ones left out: SQLite (cookies, `index.sqlite`, any of the user's) by its own backup, which waits
 for its turn; websites' storage (LevelDB) until no file came or went meanwhile. Chromium holds two others locked (`DIPS`,
 `declarative_performance_observer.db`), and makes them again. A cookie set in the last moments may not be on the disk yet.
+
+## Root and that user's files
+
+Root makes the backup, as it holds the keys. The home folder is its user's, who can swap any file or folder there for a
+link while it's read: root once put `/etc/shadow` and the backup's own key in a backup that way. So:
+
+- Root opens nothing in the home folder by itself, and passes nothing on that it didn't check. What `backup-parts.js` wrote
+  down is read as that user.
+- restic reads the home folder in a place where there's nothing else of the machine (`boxed` in `backup.sh`, with bwrap):
+  no key, no `/etc`, no `/proc`.
+- `restore.sh` puts back only what's in the home folder, and is that user for all it does there. To try the vault's key,
+  `backup-parts.js opens` takes the key as root, then becomes that user before it opens a file.
 
 ## Its key
 
@@ -44,6 +57,7 @@ On a new machine with Pylon installed, the same user name and home folder, and t
 It puts all of it beside the home folder, tries whether the key opens the vault, and only then moves it in place and starts
 Pylon. Where there's a Pylon with data it refuses (a new one has some already); with `--over` that one goes to `/home/<user>.before-<time>` (root's, as
 cookies are in it) and its keys stay beside the new. `--which <id>` takes an older one (`restic snapshots`).
+Broken off halfway (a power cut too), Pylon doesn't start by itself: run it again with `--over`.
 The old machine must stay off: two of one Pylon answer the same devices and do the same work.
 
 ## Where
