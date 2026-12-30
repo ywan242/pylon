@@ -9478,14 +9478,7 @@ function calState(a, B) {
   const from = CAL.parseLocal(a.from) || new Date(), to = CAL.parseLocal(a.to) || new Date(from.getTime() + 7 * 86400000);
   const mine = calendar.occurrences(from, to).map((o) => Object.assign({ kind: 'mine', key: `${o.entry.id}@${o.start.getTime()}`, start: CAL.stamp(o.start), end: o.entry.allDay ? CAL.dayKey(o.end) : CAL.stamp(o.end), at: o.start.getTime() },
     { id: o.entry.id, title: o.entry.title, cal: o.entry.cal, allDay: o.entry.allDay, repeat: o.entry.repeat, remind: o.entry.remind, notes: o.entry.notes, first: o.entry.start, firstEnd: o.entry.end }));
-  return { cals: calendar.cals, items: mine.concat(agentItems(from, to, W)), conn: calConn(), agents: [], agent: '' };
-}
-// A new entry from the page, into one of your calendars. The Agents calendar is the agents' own: ask one.
-function calAdd(a, who, B) {
-  const W = B || bundle(wsNow()), calendar = W.calendar;
-  const c = calendar.cal(a.cal);
-  if (c && c.agents) throw new Error('The Agents calendar shows agents’ timers: ask an agent to add one.');
-  return { entry: calendar.add(a).id };
+  return { cals: calendar.cals, items: mine.concat(agentItems(from, to, W)), conn: calConn() };
 }
 // Your entries, when they're due (and their reminder before): a Mac notification, once each.
 const calTold = new Set();
@@ -11956,13 +11949,7 @@ async function pageCommand(t, cmd, arg) {
     // Calendar's page.
     case 'cal-state': return calState(a || {}, bundle(pageWs(t) || wsNow()));
     case 'cal-at': { const x = t && calGo.get(t.id); if (t) calGo.delete(t.id); return x ? calDay(x, pageWs(t)) : null; } // where to open
-    case 'cal-parse': return CAL.parseText(String(a || ''));
-    case 'cal-add': return calAdd(a || {}, 'You', bundle(pageWs(t) || wsNow()));
-    case 'cal-change': { if (!calendar.change(String(a.id), a.patch || {})) throw new Error('That entry isn’t there any more.'); return true; }
-    case 'cal-remove': { if (String(a).startsWith('hk_')) hooks.remove(String(a)); else calendar.remove(String(a)); return true; }
     case 'cal-show': calendar.setCal(String(a.id), { hidden: !a.on }); return true;
-    case 'cal-new-calendar': return calendar.addCal(String(a || ''));
-    case 'cal-pause': hookSet(String(a.id), !!a.on); return true;
     case 'cal-task': openTask(String(a)); return true;
     // Hooks: an agent's, beside its conversation; who listens to a connection, on its page.
     case 'hooks-list': return hooksOf(String(a));
@@ -13396,7 +13383,6 @@ function uiHere(P, cmd, a) {
   if (cmd === 'project-rename') { const p = projects().get(String(a.id)); return !!p && p.ws === P.ws && (!ofPylon(p) || buildsPylon(t)); }
   if (cmd === 'row-task-rename') { const x = conns.task(String(a.id)); return !!x && wsOfTask(x) === P.ws && (!onPylon(x) || buildsPylon(t)); }
   if (cmd === 'conn-setup-go') { const x = conns.get(String(a)); return !!x && usable(x, P.ctx) && settingUp.stateOf(x) !== 'stopped'; } // (one that stopped: a click tells its agent to go on)
-  if (cmd === 'cal-pause') return [...WS.values()].some((B) => { const h = B.hooks.get(String(a.id)); return !!h && h.owner === 'agent:' + P.task; });
   return c(a.id);
 }
 // What a page in an agent's window asks of Pylon: on, refused, or put to the user first.
