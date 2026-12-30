@@ -23,9 +23,9 @@ const AS = require('./assistant');
 const SV = require('./services');
 const { makeHandover } = require('./handover');
 const CC = require('./cli-check');
-// The approval's outcome, and on ctx whether it was a no or no answer (the card ran out of time).
 // How messages that came while it works are put to the agent.
 const inboxWords = (text) => `[New message(s) while you work. Read them now and take them into account in what you do next (change course if they ask; answer messages from agents as they say):]\n${text}`;
+// The approval's outcome, and on ctx whether it was a no or no answer (the card ran out of time).
 const said = (ctx, r) => { if (ctx) ctx.noAnswer = r === 'none'; return r === 'allow'; };
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch (e) { return ''; } };
 

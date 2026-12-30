@@ -8241,8 +8241,8 @@ function voiceScreen() {
     if (s !== voiceView) { voiceView = s; voice.note('The user is now looking at:\n' + s); }
   }, 800);
 }
-// A one-off job an agent gives out (pyl agents new --once): as if the user had typed it, on their agent and
-// mode, in the workspace the command came from. Started by a task: it's that task's job, and its
+// A one-off job an agent gives out (pyl agents new --once): as if the user had typed it, on their agent,
+// in the workspace the command came from. Started by a task: it's that task's job, and its
 // result goes back to it as a message.
 function agentNewTask(prompt, connId, ws, fromId) {
   const c = conns.get(connId || '');
