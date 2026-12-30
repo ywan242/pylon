@@ -5515,7 +5515,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     return Object.assign({}, r, { out: `${r.out}${r.out && !r.out.endsWith('\n') ? '\n' : ''}\n${c.out}` });
   }
   // What it says of a page an agent opened: where the user has it.
-  const whereOpen = (ctx, card) => (ctx.front ? (o.inFront(ctx.task) ? ' It’s in front of the user.' : ' The user isn’t in this conversation now: a dot on the panel’s button shows it when they come back.')
+  const whereOpen = (ctx, card) => (ctx.front ? (o.inFront(ctx.task) ? ' It’s in front of the user.' : ' The user isn’t in this conversation now: it’s in front when they come back to it.')
     : ` It isn’t in front: a dot on the panel’s button${card ? ' and its card' : ''} show${card ? '' : 's'} it. When the user asks you to open it: --asked.`);
   async function runCommand(argv, ctx) {
     const who = ctx.who || 'An agent', saidAs = ['pyl', ...argv].join(' ').slice(0, 300);
