@@ -20,7 +20,7 @@ function jobber({ $, S, say, pjCall, upSheet, inPj, go, draw, timeOf, folds, rig
   const sheet = () => $('.sh .dgs[data-jobon]');
   const msg = (m) => `<button class="r jr" ${m.task && m.step >= 0 ? `data-jstep="${esc(`${m.task}:${m.step}`)}"` : 'disabled'}><span class="c"><span class="t"><b>${esc(m.from.name)} to ${esc(m.to.name)}</b><em>${esc(timeOf(m.at))}</em></span><small>${esc(m.line)}</small></span></button>`;
   // A part of its code: whose it is, its branch, how far it is.
-  const part = (b) => `<button class="r jr" ${b.who ? `data-jwho="${esc(b.who.id)}"` : 'disabled'}><span class="c"><span class="t"><b>${esc(b.who ? b.who.name : '')}</b><em>${b.said}</em></span><small>${esc(b.name)}</small></span></button>`;
+  const part = (b) => `<button class="r jr" ${b.who ? `data-jwho="${esc(b.who.id)}"` : 'disabled'}><span class="c"><span class="t"><b>${esc(b.who ? b.who.name : b.name)}</b><em>${b.said}</em></span>${b.who ? `<small>${esc(b.name)}</small>` : ''}</span></button>`;
   // A job as a sheet; one that's open is brought up to date. fresh: it was tapped.
   async function open(id, fresh) {
     const n = ++J.n, p = inPj();
