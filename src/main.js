@@ -12225,7 +12225,7 @@ async function testCommand(cmd, arg) {
         openTask(id); await wait(1800);
         const t = pane && pane.open && pane.owner === tabs.active.id && tabs.get(pane.tab);
         a = tabs.active;
-        out.push({ name, ok: !r.code && stayed && !!t && kindOf(t) === 'note', stayed, beside: !!t, ...(r.code ? { error: r.out } : {}) });
+        out.push({ name, ok: !r.code && stayed && !!t && kindOf(t) === 'note', stayed, beside: t ? t.wc.getURL() : '', ...(r.code ? { error: r.out } : {}) });
       }
       if (d) await check('a design the user clicked', async () => SCR.here.run(() => openDesign(d.item, { task: id, ws: B.id })), true);
       if (n) await check('a note the user clicked', async () => SCR.here.run(() => openNote(n.rel, { task: id, ws: B.id })), true);

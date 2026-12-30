@@ -1380,7 +1380,8 @@ const paneRoom = () => { const w = $('ptabs') && $('ptabs').parentElement.offset
 function paneFit(t) {
   const all = t.pages || [], n = T.pane.open ? paneRoom() : 99;
   if (all.length <= n) return { pages: all, earlier: t.earlier || [] };
-  const want = [T.pane.pick, t.paneTab, t.focus].find((id) => all.some((p) => p.tab === id));
+  const last = t.panel && all.find((p) => p.key === t.panel.key); // (the same one as is shown: renderTask)
+  const want = [T.pane.pick, t.paneTab, last && last.tab, t.focus].find((id) => all.some((p) => p.tab === id));
   const keep = new Set(all.slice().sort((a, b) => (b.tab === want) - (a.tab === want) || (b.at || Infinity) - (a.at || Infinity)).slice(0, n));
   return { pages: all.filter((p) => keep.has(p)), earlier: all.filter((p) => !keep.has(p) && p.key && !p.own).concat(t.earlier || []).sort((a, b) => (b.at || 0) - (a.at || 0)) };
 }
