@@ -493,10 +493,13 @@ where it ends up; a transform brings it there.
 
 - **Following at the end**: one spring for all of it (critically damped, 18 a second). What comes in
   meanwhile adds to what's left, and the speed carries on. Scrolled up, nothing in view moves; a hand
-  on the wheel ends a glide.
+  on the wheel ends a glide. On the phone a finger that moves it up ends the following at once; within 8px of the end, let go,
+  it follows again.
 - **Your message**: fades in, rising 12px, 240ms; the box's top edge comes down on the same spring.
 - **The row at work** (`rowmove.js`, the Mac and the phone; drawn in "The running row, moving"): one line over the message box,
   outside what scrolls, so its distance to the box never changes; the conversation keeps room for it at its end (`.rowroom`).
+  On the phone it's in one line with Talk, as wide as Talk leaves free (10px between), and the room is there for as long as the
+  conversation is: words that start or a turn that ends move nothing.
   At most 360px wide (the phone 320), whole words, then "…". It comes in 160ms and is away (100ms) while an answer's words
   come in or once the turn ends. Another message: the old words go up 6px in 100ms, the new ones come from 10px below, word by
   word; those both start with stay. The width follows in 360ms on the spring, the dot beats once. Each message stays 800ms at

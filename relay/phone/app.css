@@ -88,7 +88,7 @@ h2.g.first { padding-top: 4px; }
 .cv { display: flex; flex-direction: column; gap: 14px; padding: 16px 16px 14px; flex: 1 0 auto; }
 .cv > * { flex: none; max-width: 100%; }
 .cv .list-in { display: contents; }
-.say:empty, .cv.saying #tail > .rowroom { display: none; } /* (the row at work, while words come in) */
+.say:empty { display: none; }
 .you { align-self: flex-end; max-width: 84%; padding: 9px 14px; border-radius: 16px; background: var(--bg-soft); box-shadow: inset 0 0 0 1px var(--line); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .you small { display: block; color: var(--text-dim); font-size: 13px; line-height: 18px; }
 .yf { align-self: flex-end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 84%; }
@@ -125,10 +125,11 @@ h2.g.first { padding-top: 4px; }
 .aud .fi { grid-column: 4; grid-row: 1 / 3; width: 44px; height: 44px; display: grid; place-items: center; color: var(--text-faint); } .aud .fi svg { width: 18px; height: 18px; }
 .aud .why { display: none; grid-column: 2 / 4; grid-row: 2; font-size: 13px; line-height: 18px; color: var(--text-dim); }
 .aud.no .why { display: block; } .aud.no .wv, .aud.no .tm { display: none; } .aud.no .pl { color: var(--text-faint); opacity: .6; }
-/* The row at work (ui/pages/rowmove.js): over the conversation, always as far above the box, which is where the room for it at the
-   conversation's end is. A finger on it is the conversation's, so it scrolls from there too (rowTaps in phone/app.js). */
-#rowat { position: absolute; left: 16px; right: 16px; bottom: calc(100% + 14px); height: 0; } #app:not(.kb) .dock:has(> .mc) #rowat { bottom: calc(100% + 76px); }
-.rowroom { flex: none; height: 44px; }
+/* The row at work (ui/pages/rowmove.js): over the conversation, always as far above the box, in one line with Talk when that's
+   there, as wide as Talk leaves free. The room at the conversation's end is for both (.cv's padding); with the keyboard up there's
+   no Talk, and the row has a room of its own (.rowroom), which stays while words come in. A finger on it is the conversation's, so it scrolls from there too (rowTaps in phone/app.js). */
+#rowat { position: absolute; left: 16px; right: 16px; bottom: calc(100% + 14px); height: 0; } #app:not(.kb) .dock:has(> .mc:not([hidden])) #rowat { right: 122px; } /* (Talk: 12 + 100, and 10 between) */
+.rowroom { flex: none; height: 44px; } #app:not(.kb) .scroll:has(+ .dock > .mc) .rowroom { display: none; }
 .rowm { position: absolute; left: 0; bottom: 0; height: 44px; padding: 0; border-radius: 12px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-strong), 0 1px 3px rgba(0,0,0,.06); color: var(--text); font: 15px/44px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: left; overflow: hidden; contain: layout paint; pointer-events: none; }
 .rowm:disabled { opacity: 1; } .rowm.down, .rowm.down .rar { background: linear-gradient(var(--pressed), var(--pressed)), var(--bg); }
 .rmk { position: absolute; left: 14px; top: 18px; width: 8px; height: 8px; animation: rowdot 2.4s ease-in-out infinite; } .rmk i { position: absolute; inset: 0; border-radius: 50%; background: var(--agent); } .rmk .rg { opacity: 0; }
@@ -171,7 +172,7 @@ button.fm-did { position: relative; } button.fm-did::after { content: ""; positi
 .box textarea { flex: 1; min-width: 0; height: 44px; max-height: 160px; padding: 11px 0 10px; margin: 0; border: 0; outline: 0; resize: none; background: none; color: var(--text); font: 16px/23px var(--font); border-radius: 0; }
 .box textarea::placeholder { color: var(--text-faint); opacity: 1; }
 /* Talking has a button of its own, over the box on the right; the conversation ends above it. */
-.dock { position: relative; } .mc { position: absolute; right: 12px; bottom: calc(100% + 10px); }
+.dock { position: relative; } .mc { position: absolute; right: 12px; bottom: calc(100% + 10px); width: 100px; justify-content: center; }
 .mc[hidden], #app.kb .mc { display: none; } #app:not(.kb) .scroll:has(+ .dock > .mc) .cv { padding-bottom: 76px; }
 .snd { width: 44px; height: 44px; display: grid; place-items: center; flex: none; }
 .snd > span { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--solid); color: var(--on-solid); }

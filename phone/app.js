@@ -618,9 +618,15 @@ function buildTalk() {
   app.dataset.id = S.talk.id;
   $('#text').value = S.drafts[S.talk.id] || '';
   const sc = $('.scroll');
-  S.end = true;
-  // Away from the end only when it's scrolled there, not when the page itself got longer or shorter.
-  let top = 0, size = 0;
+  S.end = true; S.rowOf = '';
+  // Away from the end only when it's scrolled there, not when the page itself got longer or shorter. A finger that moves it up
+  // is away at once, or what comes in would pull against it; let go where it began, it follows again.
+  let top = 0, size = 0, down = false, hand = -1e9, restT = 0;
+  const left = () => sc.scrollHeight - sc.clientHeight - sc.scrollTop, byHand = () => down || performance.now() - hand < 300;
+  const rests = () => { clearTimeout(restT); restT = setTimeout(() => { if (!down && left() <= 8) S.end = !S.room.on(); }, 320); };
+  sc.addEventListener('touchstart', () => { down = true; }, { passive: true });
+  for (const e of ['touchend', 'touchcancel']) sc.addEventListener(e, (x) => { if (x.touches && x.touches.length) return; down = false; hand = performance.now(); rests(); }, { passive: true });
+  sc.addEventListener('wheel', () => { hand = performance.now(); rests(); }, { passive: true });
   S.room = deckScroll(sc, $('#room'), {
     may: () => !!S.card && !S.held && !S.done && !(document.activeElement && document.activeElement.matches('#card :is(textarea, input)')),
     fold: () => { S.end = false; deckDo('fold'); }, end: () => { const y = sc.scrollTop; S.end = true; sc.scrollTop = sc.scrollHeight; writing.glide(sc.scrollTop - y); },
@@ -628,13 +634,21 @@ function buildTalk() {
   swipes($('#card')); rowTaps(sc);
   sc.addEventListener('scroll', () => {
     const n = sc.scrollHeight - sc.clientHeight;
-    if (n - sc.scrollTop < 60) S.end = !S.room.on(); else if (n === size && sc.scrollTop < top) S.end = false;
+    if (byHand() && sc.scrollTop < top && n - sc.scrollTop > 1) { S.end = false; if (!down) hand = performance.now(); rests(); } // (it goes on after the finger is up)
+    else if (n - sc.scrollTop < 60) { if (S.end || !byHand() || sc.scrollTop > top) S.end = !S.room.on(); } else if (n === size && sc.scrollTop < top) S.end = false;
     top = sc.scrollTop; size = n;
   }, { passive: true });
   for (const e of ['touchmove', 'wheel']) sc.addEventListener(e, writing.held, { passive: true });
   // What grows later (a picture that comes, the card, the keyboard) keeps the last message in view.
   if (S.watch) S.watch.disconnect();
-  S.watch = new ResizeObserver(() => { if (S.end) sc.scrollTop = sc.scrollHeight; });
+  const from = performance.now();
+  S.watch = new ResizeObserver((l) => {
+    if (!S.end) return;
+    const y = sc.scrollTop;
+    sc.scrollTop = sc.scrollHeight;
+    // (Something in it grew by itself: it glides up. Just opened, or the window's own height: at once.)
+    if (!l.some((x) => x.target === sc) && performance.now() - from > 600 && sc.scrollTop > y) writing.glide(sc.scrollTop - y);
+  });
   S.watch.observe(sc); S.watch.observe($('.cv'));
   drawTalk(0); grow(); drawPics();
   if (!S.up) lost();
@@ -679,7 +693,9 @@ function drawTail() {
   for (const m of t.queue) h += `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>${m.text ? `<div class="you">${m.by ? `<small>${esc(m.by)}</small>` : ''}${m.who || m.re ? `<small>${esc(m.who || m.re)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}<div class="meta r1">${m.after ? `Queued after ${esc(m.after)}` : 'Goes when this step is done'}${m.after || m.by ? '' : `<button data-now="${esc(m.id)}">Send now</button>`}</div>`;
   for (const m of mine) { const said = [...(m.picked || []), m.text].filter(Boolean).join('\n'); h += `${m.files.length ? `<div class="yf">${m.files.map((f) => attOne({ name: f.name, still: true })).join('')}</div>` : ''}${said ? `<div class="you">${esc(said)}</div>` : ''}${S.up ? '' : `<div class="meta r1">Goes when ${esc(mac())} is back</div>`}`; }
   if (t.status === 'stopped') h += `<div class="meta">${t.cut ? 'Stopped when Pylon restarted.' : 'Stopped.'}</div>`;
-  if (t.now) h += '<div class="rowroom"></div>'; // (the row at work stands over it, always last)
+  // The row at work stands over it, always last. Once there it stays, also when the turn is over: nothing comes down (until the keyboard goes, fit).
+  if (t.now) S.rowOf = t.id;
+  if (S.rowOf === t.id) h += '<div class="rowroom"></div>';
   $('#tail').innerHTML = h;
   // The website's card stays the one it was: its picture doesn't blink with every step.
   if (t.site) {
@@ -691,8 +707,8 @@ function drawTail() {
   siteWords();
   ticks(); drawSend(); fillPics();
 }
-// The row at work, over the box (ui/pages/rowmove.js): there while the conversation keeps room for it, and away while an answer's
-// words come in. Tapped, it shows what runs (a Mac with an older Pylon can't say).
+// The row at work, over the box (ui/pages/rowmove.js): there while something runs, and away while an answer's words come in
+// (its room stays). Tapped, it shows what runs (a Mac with an older Pylon can't say).
 const rowLive = rowMover({ kind: 'phone', at: () => $('#rowat'), arrow: I.right, less, still });
 function drawRow() {
   if (S.page !== 'talk' || !S.talk || !$('#rowat')) return;
@@ -1635,9 +1651,9 @@ attFits(); // how many attachments fit in a row
 const vv = window.visualViewport;
 function fit() {
   if (!vv) return;
-  const kb = window.innerHeight - vv.height > 120;
+  const kb = window.innerHeight - vv.height > 120, had = app.classList.contains('kb');
   app.style.height = kb ? `${vv.height}px` : ''; app.style.top = kb ? `${vv.offsetTop}px` : '';
-  app.classList.toggle('kb', kb);
+  if (app.classList.toggle('kb', kb) !== had && S.talk && !S.talk.now) { S.rowOf = ''; const r = $('.rowroom'); if (r) r.remove(); }
   // Turned or pinched: the full height isn't known now, so a keyboard that was up still is, until the height grows.
   if (vv.width !== wide) { wide = vv.width; tall = 0; low = up ? vv.height : 0; even = null; hadKeys = up; }
   tall = Math.max(tall, vv.height);
