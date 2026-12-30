@@ -309,7 +309,7 @@ Sheets, and every open page gets `item.changed`. Accepting one installs the app 
 
 ## The catalog
 
-Pylon's own apps (Calendar, Files, Sheets, Notes, Designs, Dashboards) are bundled and
+Pylon's own apps (Calendar, Files, Sheets, Notes, Designs, Videos, Dashboards) are bundled and
 always there. Apps made later come from the catalog: a GitHub repo that Pylon reads (src/catalog.js).
 
 - **The repo:** `apps/<id>/` holds each app (its folder, as above) and a `catalog.json`:
