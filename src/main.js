@@ -3244,7 +3244,7 @@ function needsList() {
   const out = conns.tasks.filter((t) => phoneMay(t.id)).flatMap((t) => cardsWait(t).map((c) => Object.assign(c, { task: t.id, name: taskName(t), ws: workspaces.of(wsOfTask(t)).name })));
   const there = new Set(out.map((c) => `${c.task} ${c.q}`));
   for (const k of openSince.keys()) if (!there.has(k)) openSince.delete(k);
-  if (needsPast && !quitting) needsPast.saw(out);
+  if (needsPast && !quitting) try { needsPast.saw(out); } catch (e) { console.error('The history of Needs you:', e); }
   return out.sort((a, b) => b.at - a.at);
 }
 // The history of it: what came of every card (needs-past.js). From when the open ones are back on their cards (openAsks).
@@ -13401,7 +13401,7 @@ async function start() {
   startSharing();
   setTimeout(versionsRead, 3000);
   tools = makeTools({ tabs, normalize, shotsDir: path.join(app.getPath('userData'), 'screenshots'), vault, memory, settings, approve, offerSave, onStage, mayRead: (f) => pylon.mayTouch(f) });
-  openPast(); // (it hides what's secret with the tools)
+  try { openPast(); } catch (e) { console.error('The history of Needs you:', e); } // (it hides what's secret with the tools)
   GUARD.setZones(() => {
     const d = app.getPath('userData'), home = os.homedir(), at = pylon && pylon.filesRoot;
     return [{ dir: d, but: at ? [at, path.join(d, 'downloads')] : [path.join(d, 'downloads')] }, ...(pylon ? [{ dir: pylon.sshDir }] : []), { dir: path.join(home, '.ssh') }, { dir: path.join(home, 'Library', 'Keychains') },

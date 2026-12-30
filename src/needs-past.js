@@ -11,10 +11,29 @@ const KEEP = require('./keep');
 const AGAIN = 1000; // a card shown afresh ("Pick a card first") is the same one
 const SEEN = 1500; // one that's gone sooner by itself, nobody saw
 const BACK = 60000; // after a start, for the cards of before to be asked again
-// A question that asks for a secret: what was written on it isn't kept.
-const SECRET = /pass(word|code|phrase)|\bpin\b|one[- ]time|verification|\b(2fa|otp)\b|\bcode\b|secret|token|api[- ]?key|密码|口令|验证码/i;
-const TOLD = /((?:pass(?:word|code|phrase)|\bpin\b|\bcode\b|密码|口令|验证码)\s*(?:is|:|=|：|是)\s*)\S+/gi;
-const oneWord = (s) => !/\s/.test(s) || s.split(/\s+/).some((w) => w.replace(/\D/g, '').length > 3);
+const TURN = 5000; // a menu in the terminal asks anew at each move of the arrows: the same command so soon after is the same card
+/* Secrets. What's written on a question that asks for one isn't kept, however long it is. "Code", "token" and "key" are said
+   of other things too (which code to change): there only what may be one, a word by itself or one with digits. */
+const ASKS = /pass-?(?:word|code|phrase|wort)|passwort|mot de passe|\b(?:pwd?|pass|pin|otp|totp|2fa|mfa|cvc|cvv|iban|ssn)\b|\bpin-?code|one[- ]?time|verification|security (?:code|answer)|(?:recovery|backup|seed|secret) (?:phrase|code|word|key)|card number|credit card|kennwort|contrase|c[oó]digo|senha|wachtwoord|has[łl]o|парол|密码|密碼|口令|验证码|驗證碼|パスワード|暗証|認証コード|비밀번호|인증/i;
+const MAYBE = /\b(?:codes?|tokens?|secrets?|api[- ]?keys?|key|login|credentials?)\b|text(?:ed)? you|sent you/i;
+const likeOne = (s) => !/\s/.test(s) || s.replace(/\D/g, '').length > 2;
+const asksSecret = (q, said) => ASKS.test(q) || (MAYBE.test(q) && likeOne(said));
+// In what an agent wants to run or says: a password given to a program, in an address or after its name.
+const GIVEN = [
+  [/\b([A-Z][A-Z\d_]*(?:PASS|PASSWORD|PASSWD|PWD|KEY|TOKEN|SECRET)\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s;&|]+)/gi, '$1••••'],
+  [/((?:^|\s)--?(?:[a-z-]*(?:password|passwd|passphrase|token|secret|api-?key)|pass|pw)(?:\s*=\s*|\s+))(?:"[^"]*"|'[^']*'|[^\s;&|]+)/gi, '$1••••'],
+  [/(\b(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump|sshpass)\b[^\n;|&]*?\s-p)(?:"[^"]*"|'[^']*'|[^\s;&|]+)/g, '$1••••'],
+  [/(\b(?:docker|podman|helm)\b[^\n;|&]*?\blogin\b[^\n;|&]*?\s-p\s*)(?:"[^"]*"|'[^']*'|[^\s;&|]+)/g, '$1••••'],
+  [/((?:^|\s)(?:-u|--user|--proxy-user|-U)(?:\s*=?\s*)["']?[^\s:"'/]+:)(?:[^\s"']+)/g, '$1••••'],
+  [/(\b[a-z][a-z\d+.-]*:\/\/[^\s:/@]*:)[^\s@/]+(?=@)/gi, '$1••••'],
+  [/(\b(?:authorization|x-api-key|x-auth-token|cookie)["']?\s*:\s*["']?(?:(?:bearer|basic|token)\s+)?)[^\s"']+/gi, '$1••••'],
+  [/(\b(?:password|passwd|passcode|passphrase|passwort|pwd|pw|pin|otp|cvc|cvv|secret|token|api_?key)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&|]+)/gi, '$1••••'],
+  [/\b(?:\d[ -]?){12,18}\d\b/g, '••••'], // a card's number
+];
+const given = (s) => GIVEN.reduce((t, [re, by]) => t.replace(re, by), s);
+// In what the user wrote themselves: in a line that speaks of a secret, what may be it: after "is" or ":", and every word with a digit.
+const toldIn = (s) => given(s).split('\n').map((l) => (ASKS.test(l) || /\b(?:code|token|key)\b/i.test(l)
+  ? l.replace(/((?:\b(?:is|was|ist|es|est|to)\b|[:=：]|是)\s*)[^\s,，。]+/gi, (m, a) => (ASKS.test(l) ? `${a}••••` : m)).replace(/[^\s,;]*\d[^\s,;]*/g, '••••') : l)).join('\n');
 const WORDS = { back: 'It took this back', time: 'No answer in time', stopped: 'You stopped it', archived: 'You archived it', cut: 'Pylon closed before you answered' };
 
 // o: { file, hide(text): without keys, wait(e): it waits all the same, though it isn't on the list just now,
@@ -24,7 +43,7 @@ function past(o) {
   const all = new Map(), told = new Map(), from = Date.now(); // id → entry; "task q" → { …what the user did, at }
   let size = 0, bad = false, off = false, newest = '';
   const key = (x) => `${x.task} ${x.q}`;
-  const hide = (s) => o.hide(String(s || ''));
+  const hide = (s) => given(o.hide(String(s || '')));
 
   function whole() { const text = [...all.values()].map((e) => JSON.stringify(e) + '\n').join(''); KEEP.write(o.file, text, { mode: 0o600 }); size = Buffer.byteLength(text); bad = false; }
   function put(e, gone) {
@@ -34,6 +53,7 @@ function past(o) {
     // (Not written, a full disk say: all of it goes with the next one.)
     try { if (bad) whole(); else { KEEP.append(o.file, text, size); size += Buffer.byteLength(text); } } catch (err) { if (!bad) console.error('The history of Needs you:', err.message); bad = true; }
   }
+  const isEntry = (e) => !!e && typeof e.id === 'string' && (e.gone === true || (typeof e.task === 'string' && (!e.end || typeof e.end.at === 'number')));
   function read() {
     let text = '';
     try { text = KEEP.readText(o.file); } catch (e) {
@@ -44,7 +64,7 @@ function past(o) {
     }
     const lines = text.split('\n'), last = lines.pop();
     let lost = 0;
-    for (const l of lines) try { const e = JSON.parse(l); if (e.gone) all.delete(e.id); else all.set(e.id, e); } catch (e) { lost++; }
+    for (const l of lines) try { const e = JSON.parse(l); if (!isEntry(e)) lost++; else if (e.gone) all.delete(e.id); else all.set(e.id, e); } catch (e) { lost++; }
     if (lost) try { fs.copyFileSync(o.file, `${o.file}.damaged-${Date.now()}`); } catch (e) { /* as it is */ }
     size = Buffer.byteLength(text);
     // (last: a line cut off as Pylon was)
@@ -60,16 +80,18 @@ function past(o) {
     if (x.end.picked) x.end.picked = x.end.picked.map(hide);
     const w = x.end.wrote;
     if (!w) return x;
-    x.end.wrote = hide(w).replace(TOLD, '$1••••');
-    if (SECRET.test(`${x.title} ${x.detail || ''}`) && oneWord(w.trim())) { delete x.end.wrote; x.end.hidden = true; }
+    x.end.wrote = toldIn(hide(w));
+    if (asksSecret(`${x.title} ${x.detail || ''}`, w.trim())) { delete x.end.wrote; x.end.hidden = true; }
     if (x.end.wrote !== w) x.end.said = (x.end.picked || []).length ? `You chose ${x.end.picked.join(', ')}, and wrote an answer` : 'You wrote an answer';
     return x;
   }
-  // What a card shows, to keep. A code to type elsewhere is in its words (c.code), so those stay out.
-  const shown = (c) => ({ k: c.k, title: hide(c.title), ...(c.detail && !c.code ? { detail: hide(c.detail) } : {}), ...(c.mono ? { mono: true } : {}), ...(c.risky ? { risky: true } : {}), ...(c.why ? { why: c.why } : {}),
-    ...(c.options && c.options.length ? { options: c.options.map((x) => Object.assign({}, x, { label: hide(x.label), desc: hide(x.desc) })) } : {}), ...(c.multi ? { multi: true } : {}), ...(c.opts ? { opts: c.opts } : {}),
+  // What a card shows, to keep. A code to type elsewhere is in its words (c.code), or in what a
+  // command printed before it asks, so those stay out.
+  const shown = (c) => ({ k: c.k, title: hide(c.title), ...(c.detail && !c.code && !(c.k === 'open' && (ASKS.test(c.detail) || /\bcode\b/i.test(c.detail))) ? { detail: hide(c.detail) } : {}), ...(c.mono ? { mono: true } : {}), ...(c.risky ? { risky: true } : {}), ...(c.why ? { why: hide(c.why) } : {}),
+    ...(c.options && c.options.length ? { options: c.options.map((x) => Object.assign({}, x, { label: hide(x.label), desc: hide(x.desc) })) } : {}), ...(c.multi ? { multi: true } : {}), ...(c.opts ? { opts: c.opts.map((x) => Object.assign({}, x, { label: hide(x.label) })) } : {}),
     ...(c.things ? { things: c.things } : {}), ...(c.files ? { files: c.files } : {}), ...(c.conn ? { conn: c.conn } : {}), ...(c.site ? { site: c.site.name } : {}) });
-  const same = (e, c) => e.task === c.task && e.k === c.k && (e.at === c.at || ((e.old || ['key', 'pay'].includes(c.k)) && e.title === hide(c.title)) || (c.k === 'signin' && !!c.conn && e.conn === c.conn));
+  const runOf = (c) => (c.k === 'open' && (/^run-\w+-/.exec(c.q) || [])[0]) || ''; // the command in the terminal that asks
+  const same = (e, c) => e.task === c.task && e.k === c.k && ((!!runOf(c) && runOf(c) === runOf(e)) || e.at === c.at || ((e.old || ['key', 'pay'].includes(c.k)) && e.title === hide(c.title)) || (c.k === 'signin' && !!c.conn && e.conn === c.conn));
 
   // list: the cards that wait now (main.js, needsList).
   function saw(list) {
@@ -80,7 +102,7 @@ function past(o) {
       const was = open.get(key(c));
       if (was) { delete was.old; continue; }
       // The same card under another number: asked again, or shown afresh.
-      const again = [...all.values()].reverse().find((e) => !on.has(key(e)) && (!e.end || now - e.end.at < AGAIN) && same(e, c))
+      const again = [...all.values()].reverse().find((e) => !on.has(key(e)) && (!e.end || now - e.end.at < (runOf(c) ? TURN : AGAIN)) && same(e, c))
         // It was gone for a while: its agent archived and brought back, the other Mac out of reach.
         || (c.k !== 'open' && [...all.values()].reverse().find((e) => e.end && !e.end.did && key(e) === key(c)));
       if (again) { const e = Object.assign({}, again, { q: c.q }); delete e.end; delete e.old; put(e); open.delete(key(again)); open.set(key(e), e); moved = true; continue; }
