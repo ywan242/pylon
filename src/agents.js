@@ -56,30 +56,4 @@ async function status(bin, env, seen) {
   return out;
 }
 
-// Adds or removes the browser in one agent's config. JSON files are parsed and written back with a
-// backup next to them; a file that isn't plain JSON (comments, say) is left alone.
-async function change(id, bin, env, remove) {
-  const a = agents(bin).find((x) => x.id === id);
-  if (!a) return { ok: false, message: 'Unknown agent.' };
-  if (a.kind === 'cli') {
-    const cli = await which(a.cli, env);
-    if (!cli) return { ok: false, message: `${a.name} isn’t on this Mac’s PATH. Paste the setup into ${a.where} instead.` };
-    await run(cli, ['mcp', 'remove', 'browser'], env);
-    if (remove) return { ok: true };
-    const r = await run(cli, ['mcp', 'add', 'browser', '--', bin], env);
-    return r.ok ? { ok: true } : { ok: false, message: r.out.trim() };
-  }
-  let obj = {};
-  const text = readText(a.file);
-  if (text && text.trim()) {
-    try { obj = JSON.parse(text); } catch (e) { return { ok: false, message: `${a.where} has comments or isn’t plain JSON, so it was left as it is. Paste the setup in yourself.` }; }
-    fs.writeFileSync(a.file + '.before-browser', text);
-  }
-  if (!obj[a.key] || typeof obj[a.key] !== 'object') obj[a.key] = {};
-  if (remove) delete obj[a.key].browser; else obj[a.key].browser = a.entry;
-  fs.mkdirSync(a.dir, { recursive: true });
-  fs.writeFileSync(a.file, JSON.stringify(obj, null, 2) + '\n');
-  return { ok: true };
-}
-
-module.exports = { status, change };
+module.exports = { status };

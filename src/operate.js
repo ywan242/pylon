@@ -19,7 +19,7 @@ const FREE = list(`
   files-open files-close notes-search notes-list note-get note-save unsaved note-open notes-folder designs-list design-get design-change-point design-change-focus comment-show
   comment-point design-open videos-list video-cover video-get video-open dashboards-list dash-get dash-open dash-discard dash-tile-set dash-refresh dash-stop access-get hooks-list conn-hooks look-show look-open file-info
   task-pane-close task-doing task-show ask-writing needs-list needs-past needs-past-open agents-ready settings-get status cli-info memos open-conn open-list open-task vault-list privacy-info
-  usage-get update-check setup-list about welcome-icon copy
+  usage-get setup-list about welcome-icon copy
   note-layout vbar-size overlay side-keys navigate back forward reload tab-select tab-close row-task-files devices-menu voice-times site-suggest
   ws-memory agent-memory test-log`);
 const YES = 'That’s the user’s answer to give: Pylon asked them, not you.';
@@ -30,7 +30,7 @@ const TERM = 'A terminal of Pylon’s runs outside your own limits. Run commands
 const NEVER = new Map([
   [YES, 'dash-keep prompt-answer task-answer task-signin task-pay task-key login-code login-tab'],
   [WORDS, 'task-reply task-send-now crew-talk files-ask files-task dash-ask look-ask look-task-open design-task cal-task ws-start design-change-reply design-change-stop comment-undo app-comment conn-setup conn-setup-more project-fix voice-start voice-stop voice-take voice-level'],
-  [SECRET, 'vault-reveal vault-copy vault-add vault-update cards-add cards-update cards-rules conn-secret conn-renew conn-key conn-ssh-password copy-token token-new'],
+  [SECRET, 'vault-reveal vault-copy vault-add vault-update cards-add cards-update cards-rules conn-secret conn-renew conn-key conn-ssh-password token-new'],
   [DOOR, 'device-offer device-phone device-answer device-offer-end device-link device-link-copy device-link-cancel device-link-join device-join device-join-end'],
   [TERM, 'term-open term-start term-input term-resize term-close task-run-cmd'],
 ].flatMap(([why, l]) => l.split(' ').map((c) => [c, why])));

@@ -31,13 +31,13 @@ const JOBS = require('./jobs'), { askers } = JOBS;
 const { countdown } = require('./countdown');
 const { LIGHTS } = require('./lights');
 const { ran } = require('./ran');
-const { Runner, findClaude, nameTask, think, look: claudeLook, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv } = require('./claude');
+const { Runner, findClaude, nameTask, think, look: claudeLook, authStatus, connection, addCommand, loginEnv, cleanEnv } = require('./claude');
 const { createCrew } = require('./crew');
 const { CodexRunner, findCodex, codexEnv, codexAuth, codexThink, codexLook, forgetModels: forgetCodexModels, liveModel: codexLiveModel } = require('./codex');
 const AGY = require('./antigravity');
 const { AntigravityRunner, findAgy, agyAuth } = AGY;
 const { SignIn } = require('./signin');
-const { Settings, SEARCH } = require('./settings');
+const { Settings } = require('./settings');
 const { Vault, KINDS, fromForm, guess, hostOf, sameSite } = require('./vault');
 const { makeAccounts } = require('./accounts');
 const { Cards, money, WORDS: CARD_WORDS, shows, moving, still, moved, otherTotal } = require('./cards');
@@ -12114,7 +12114,7 @@ async function pageCommand(t, cmd, arg) {
       return true;
     }
     // Settings
-    case 'settings-get': return { settings: settings.all, search: Object.entries(SEARCH).map(([id, s]) => ({ id, name: s.name })), kinds: KINDS };
+    case 'settings-get': return { settings: settings.all, kinds: KINDS };
     case 'settings-set': { if (['pylonProject', 'email', 'emailWas', 'emailHad', 'emailConn', 'emailHalf', 'emailKept', 'emailShut', 'emailOwn', 'emailThen'].includes(String(a.key).split('.')[0])) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'emailMail') { EMAIL.mail(); pushState(); } if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
     case 'status': return agentStatus();
     // Opens at login: as macOS has it. (Turned off in System Settings, only there it's turned on again: that opens.)
@@ -12154,13 +12154,6 @@ async function pageCommand(t, cmd, arg) {
     case 'login-code': if (signIns[a.id]) signIns[a.id].code(a.code); return true;
     case 'login-cancel': if (signIns[a]) signIns[a].cancel(); return true;
     case 'login-tab': { const at = signInTabs[a]; if (at && at.url) shell.openExternal(at.url).catch(() => {}); return true; }
-    case 'connect-add': { const url = `http://127.0.0.1:${mcp.port}/mcp`; const r = await addToClaude(url, conf.token); return Object.assign(r, { status: await agentStatus() }); }
-    case 'agent-add': case 'agent-remove': {
-      const c = await findClaude();
-      const r = await agents.change(String(a), bridgePath(), c.env, cmd === 'agent-remove');
-      return Object.assign(r, { status: await agentStatus() });
-    }
-    case 'copy-token': clipboard.writeText(conf.token); return true;
     case 'token-new': {
       conf.token = crypto.randomBytes(24).toString('hex');
       writeJson('connect.json', conf);
@@ -12201,8 +12194,6 @@ async function pageCommand(t, cmd, arg) {
     }
     case 'privacy-info': { let cache = 0; for (const p of allStores()) cache += await session.fromPartition(p).getCacheSize(); return { shots: dirSize(file('screenshots')), cache }; }
     case 'clear': return clearData(String(a));
-    case 'update-check': return updater ? updater.check() : null;
-    case 'update-restart': return updater ? updater.restart() : false;
     case 'update-now': return updater ? updater.updateNow(!!(a && a.restart)) : { ok: false, message: 'Updates aren’t on.' };
     case 'setup-list': return arg ? setup.refresh() : setup.list();
     case 'setup-install': return a && a.runs ? setup.install(String(a.id), String(a.runs)) : setup.install(String(a)); // (runs: the command the user read on its row)
