@@ -99,7 +99,7 @@ class ProjectJobs {
     if (near) note.push(`“${near.name}” is open too: if it's the same, go on with that name, and end this one (pyl agents jobs "${j.name}" --done).`);
     if (want.done) this.end(j, from.id);
     else if (want.paused) { j.paused = true; note.push('It’s paused now.'); }
-    else if (j.paused) note.push(`Paused until the user says go. Once they do: pyl agents jobs "${j.name}" --go`);
+    else if (j.paused) note.push(`Paused until the user says go. Once they do: pyl agents jobs "${j.name}" --go.`);
     if (j.state === 'done' && !j.done && j.open.length) j.state = 'open';
     this.now_();
     return { job: said(j, j.n), words: ' ' + note.join(' ') };
@@ -127,12 +127,13 @@ class ProjectJobs {
   over(asker, by, how, waits) {
     const l = this.items.filter((j) => j.open.some((h) => h.from === asker && h.to === by.id)).sort((a, b) => b.at - a.at), on = this.now(by), j = l.includes(on) ? on : l[0];
     if (!j) return undefined;
-    const h = j.open.find((x) => x.from === asker && x.to === by.id);
-    if (waits) this.answered(j, asker, by.id, how === 'done');
-    else {
-      j.open = j.open.filter((x) => x !== h);
-      if (h.was) j.done = h.was;
-      if (j.auto && j.msgs.length === 1) { this.items = this.items.filter((x) => x !== j); this.o.unmark([asker, by.id], j.id); this.moved(j.project); }
+    // (All it was asked for by that one: the note is for all of it, and none comes after.)
+    for (const x of l) {
+      const h = x.open.find((y) => y.from === asker && y.to === by.id);
+      if (waits) { this.answered(x, asker, by.id, how === 'done'); continue; }
+      x.open = x.open.filter((y) => y !== h);
+      if (h.was) x.done = h.was;
+      if (x.auto && x.msgs.length === 1) { this.items = this.items.filter((y) => y !== x); this.o.unmark([asker, by.id], x.id); this.moved(x.project); }
     }
     this.now_();
     return waits ? said(j, 0) : undefined;
