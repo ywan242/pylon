@@ -459,7 +459,8 @@ function makeImprove(o) {
     try {
       if ((await head()) !== from) return (r = { code: 1, out: '', err: 'the Pylon in use changed while its packages were made. Try again.' });
       p.in();
-      return (r = await put());
+      r = await put();
+      return p.without ? Object.assign(r, { without: p.without }) : r;
     } finally { if (!r || r.code) await p.back(); }
   }
   // Taken back in one commit, whatever came after it staying: what it changed, turned round and put into the Pylon in use
@@ -540,7 +541,7 @@ function makeImprove(o) {
     const to = await head();
     const p = await git(['push', 'origin', 'HEAD'], ROOT, 90000);
     relaunchSoon({ from, to, task: ctx.task || '', summary, pushed: !p.code }, who);
-    return { out: `${r.auto ? 'Nobody answered in 30 seconds, so it went in by itself. ' : ''}Updated (${to.slice(0, 7)}, ${files.length} file${files.length === 1 ? '' : 's'})${p.code ? `, but pushing to GitHub failed: ${(p.err || p.out).split('\n').slice(-2).join(' ')}` : ' and pushed to GitHub'}. Pylon reopens in a moment; this conversation goes on after it, with a note to check it.`, code: 0 };
+    return { out: `${r.auto ? 'Nobody answered in 30 seconds, so it went in by itself. ' : ''}Updated (${to.slice(0, 7)}, ${files.length} file${files.length === 1 ? '' : 's'})${p.code ? `, but pushing to GitHub failed: ${(p.err || p.out).split('\n').slice(-2).join(' ')}` : ' and pushed to GitHub'}.${m.without ? ` npm left out what's optional and meant for this computer: ${m.without}.` : ''} Pylon reopens in a moment; this conversation goes on after it, with a note to check it.`, code: 0 };
   }
   async function undo(commit, ctx, who) {
     if (!available()) throw new Error(why());
