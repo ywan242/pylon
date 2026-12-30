@@ -31,7 +31,7 @@ function of(list, exes, base, but) {
   for (const p of list) {
     const m = is.get(p.pid);
     if (!m) continue;
-    if (!m.helper) { const what = m.args.replace(/^(?:--\S+ )+/, ''); if (what.startsWith(dir) && PART.test(what.slice(dir.length))) found.add(p.pid); continue; }
+    if (!m.helper) { const what = m.args.replace(/^(?:--\S+ |-r .*?\/unseen\.js )+/, ''); if (what.startsWith(dir) && PART.test(what.slice(dir.length))) found.add(p.pid); continue; }
     // A source from elsewhere on this copy's test data: its helpers name the data.
     const up = is.get(p.ppid);
     if (m.args.includes(`--user-data-dir=${dir}`) && up && !up.helper && !/\/holder\.js(?: |$)/.test(up.args)) found.add(p.ppid);
