@@ -8,7 +8,7 @@
 }
 
 /* A message from an agent: no frame. Its letter, name and time, and under the name its words. */
-.fm-msg { min-width: 0; overflow-wrap: anywhere; }
+.fm-msg { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .fm-head { display: flex; align-items: center; gap: 8px; min-height: var(--fm-head); background: var(--bg); }
 .fm-msg.open > .fm-head { position: sticky; top: 0; z-index: 2; } /* (its arrow stays near while you read) */
 .fm-mark { flex: none; width: 20px; height: 20px; border-radius: 5px; display: grid; place-items: center; background: var(--bg-soft); color: var(--text-dim); font-size: 11px; line-height: 1; font-weight: 500; }
