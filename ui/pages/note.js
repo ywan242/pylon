@@ -243,7 +243,7 @@ async function save() {
   S.dirty = false;
   // With the text this began from: what someone else changed meanwhile is kept, not written over.
   let failed = '';
-  S.saving = call('note-save', { rel: REL, ws: S.note.ws, text, base: S.text }).catch((e) => { failed = String(e.message || e).replace(/^Error invoking.*?: (Error: )?/, ''); return null; });
+  S.saving = call('note-save', { rel: REL, ws: S.note.ws, text, base: S.text }).catch((e) => { failed = String(e.message || e); return null; });
   chrome();
   const r = await S.saving;
   S.saving = null;
@@ -346,7 +346,7 @@ function again() {
   clearTimeout(soon);
   if (S.dirty || S.saving || Date.now() - S.typedAt < 1500) soon = setTimeout(again, 800); else load();
 }
-setInterval(() => { if (S.note && !S.dirty) chrome(); }, 30000);
+every(30000, () => { if (S.note && !S.dirty) chrome(); });
 // Shared, or not any more: whether it can be written may have changed.
 api.on('share', async (x) => { if (!x || !x.list || x.app !== 'notes' || x.item !== REL) return; const n = await call('note-get', REL).catch(() => null); if (n && S.note && !!n.locked !== !!S.note.locked) load(); });
 load(true);

@@ -268,6 +268,7 @@ const server = http.createServer(async (req, res) => {
       if (what === 'm') return send(res, 200, { log: past });
       if (who.live >= FAIR.live) return busy(res, 'Too many open at once');
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'access-control-allow-origin': '*' });
+      res.flushHeaders(); // (else they wait for the first message or ping, up to 20 s, and nobody hears that this one is here)
       for (const x of past) res.write(`data: ${JSON.stringify(x)}\n\n`); // counted above
       res.who = who;
       s.live.add(res); who.live++;

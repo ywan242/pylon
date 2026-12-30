@@ -440,8 +440,7 @@ async function load() {
   C.get();
   if (d.go) goBoard(d.go);
 }
-let soon = null;
-const later = () => { clearTimeout(soon); soon = setTimeout(load, 120); };
+const later = settle(load, 120);
 api.on('designlive', (m) => {
   if (!m || m.item !== ITEM) return;
   if (m.draft && (!S.live || S.live.n > m.draft.n || S.live.board !== m.draft.board)) S.liveV = S.d ? S.d.version : 0;
@@ -456,8 +455,10 @@ api.on('comments', (m) => {
 api.on('designs', (ev) => { if (!ev || !ev.item || ev.item === ITEM) later(); });
 // Agents at work change little here (whose it is, what they were asked): looked at once in a while.
 let looked = 0;
-api.on('tasks', () => { if (!looked) looked = setTimeout(() => { looked = 0; later(); }, 5000); });
-setInterval(() => { if (document.visibilityState === 'visible' && S.d) header(); }, 60000);
+const look = () => { clearTimeout(looked); looked = 0; load(); };
+api.on('tasks', () => { if (!looked) looked = setTimeout(look, 5000); });
+api.on('seen', (on) => { if (on && looked) look(); });
+every(60000, () => { if (S.d) header(); });
 load();
 
 // The artboard that's picked, for an agent that asks (pyl screen).

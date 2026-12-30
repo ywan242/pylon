@@ -20,6 +20,7 @@ const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const { TabManager, PARTITION } = require('./tabs');
+const TELL = require('./page-tell'); // (what a page that isn't on screen is told later)
 const { makeTools } = require('./tools');
 const { startMcp, INSTRUCTIONS, VERSION } = require('./mcp');
 const agents = require('./agents');
@@ -301,7 +302,7 @@ function pagesHere(channel, data) {
   if (seat) seat.out('pages', { ch: channel, d: require('./link').pack(data) });
   for (const t of tabs.all()) if (t.isInternal() && !t.wc.isDestroyed() && !(seat && devices.home.asleep(t.wc))) {
     if ((channel === 'tasks' || channel === 'pyl') && isTask(t) && tabs.active !== t && !t.away) tellLater(t);
-    else t.wc.send('page:' + channel, channel !== 'pyl' || PYL_PAGES.has(kindOf(t)) ? data : null);
+    else TELL.tell(t, channel, channel !== 'pyl' || PYL_PAGES.has(kindOf(t)) ? data : null);
   }
   if (!seat && floatView && !floatView.webContents.isDestroyed()) floatView.webContents.send('page:' + channel, data);
 }
@@ -1458,22 +1459,8 @@ async function pinCards(t) {
     } catch (e) { console.error('A card’s picture:', e.message); }
   }
 }
-// The one a page shows, for the side panel to light.
-function shelfKeyOf(t) {
-  if (!t || t.wc.isDestroyed()) return '';
-  const k = kindOf(t), ws = pageWs(t) || wsNow();
-  if (k === 'note') return SHELF.keyOf('note', ws, param(t, 'f'));
-  if (k === 'design') return SHELF.keyOf('design', ws, param(t, 'd'));
-  if (k !== 'file') return '';
-  if (param(t, 'sheet')) return SHELF.keyOf('sheet', ws, path.basename(param(t, 'sheet')));
-  if (param(t, 'f')) return SHELF.keyOf('doc', ws, docOf(t));
-  const x = conns.task(param(t, 'task'));
-  return x ? SHELF.keyOf('shown', wsOfTask(x), `${x.id}/${param(t, 'name')}`) : '';
-}
-function shelfSide(act) {
-  const side = act && pane && pane.open && pane.owner === act.id ? tabs.get(pane.tab) : null;
-  return Object.assign(shelf().side(), { on: shelfKeyOf(act), beside: shelfKeyOf(side), page: act && kindOf(act) === 'files' ? { ws: pageWs(act) || wsNow(), of: param(act, 'of') } : null });
-}
+// Files on show, for the side panel to light its row: whose they are.
+const filesShown = (t) => (t && kindOf(t) === 'files' ? { ws: pageWs(t) || wsNow(), of: param(t, 'of') } : null);
 function bundle(id) {
   const w = workspaces.of(id);
   // Outside the command that first opens it: its watchers and timers aren't that command's.
@@ -2269,7 +2256,7 @@ function pylState() {
     // Every connection, in every workspace (here: in the one shown); built-in apps are in all.
     conns: conns.list().filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, setup: settingUp ? settingUp.view(c) : null, need: connNeeds(c), here: inNow(c), name: c.name, kind: c.kind, where: whereIs(c), state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
-    files: shelfSide(act),
+    files: { page: filesShown(act) },
     tasks: taskList(activeTask), needs: needsList().length, projects: projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, created: x.created, ...(ofPylon(x) ? { pylon: true } : {}) })).concat((visits ? visits.live() : []).map((v) => ({ id: v.id, name: v.name, ws: workspaces.of(v.ws).id, created: v.added, there: { from: v.from, on: visits.on_(v.id) } }))), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setNeeds: settingsNeeds + aiNeeds(), aiTrouble: aiView(), prefs: prefs(), ws: wsView(), pylOnPath,
     devices: devices ? devices.view(usedThere()) : null,
     update: updater && updater.state().ready ? updater.state().ready : '',
@@ -2340,6 +2327,7 @@ function setSideHidden(on) {
     if (slide) clearInterval(slide.timer);
     slide = null;
     if (SCR.now() === SCR.here) settings.set('panelHidden', !!on); else SCR.now().sideHidden = !!on;
+    sendPages('side', null); // a page behind too: its header has made room before it's shown
     let still = false;
     try { still = systemPreferences.getAnimationSettings().prefersReducedMotion; } catch (e) { /* not known: move */ }
     if (!still && win && !win.isDestroyed() && win.isVisible()) {

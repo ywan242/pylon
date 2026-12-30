@@ -271,7 +271,7 @@ async function ask(q) {
   F.view = 'ask';
   render();
   call('files-search', q).then((hits) => { if (F.ask === mine) { mine.hits = hits; render(); } }).catch(() => {});
-  try { mine.res = await api.invoke('files-ask', q); } catch (e) { mine.error = String(e.message || e).replace(/^Error invoking remote method 'page': (Error: )?/, ''); }
+  try { mine.res = await api.invoke('files-ask', q); } catch (e) { mine.error = String(e.message || e); }
   if (F.ask !== mine) return;
   mine.busy = false;
   render();
@@ -612,7 +612,7 @@ api.on('files', (d) => {
   if (d.change) { clearTimeout(changeT); changeT = setTimeout(load, 120); }
 });
 // Back on show (another tab was in front): put the file beside it again.
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { sent = ''; sendPane(); } });
+api.on('seen', (on) => { if (on) { sent = ''; sendPane(); } });
 load().then(() => { if (Q.get('open') && F.shelf) openItem(Q.get('open')); });
 
 // Comment: on a folder, a file or a thing in the list; it goes to Assistant (ownPage in main.js).

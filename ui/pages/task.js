@@ -333,10 +333,11 @@ function sentHtml(s, key) {
 // A job Assistant handed over: who has it, in which workspace, the job in a few words, and how it's
 // going, in the same row until it's done. Unfolded, what was sent.
 const JOB = { queued: ['off', 'Queued'], running: ['', 'Working'], needs: ['agent', 'Needs you'], done: ['', 'Done'], stopped: ['', 'Stopped'], failed: ['', 'Failed'], quiet: ['', 'No answer yet'] };
+const jobFor = (word, ms) => word + (ms >= 60000 ? ` · ${mins(ms)}` : '');
 function jobHtml(s, key, j) {
   const open = T.msgs.has(key), took = j.state === 'running' ? Date.now() - j.since : j.state === 'done' ? j.ms : 0, st = JOB[j.state] || JOB.done;
   const mark = j.state === 'running' ? '<span class="ui-caret"></span>' : st[0] ? `<span class="ui-dot ${st[0]}"></span>` : '';
-  const row = `<div class="fm-row job" data-mkey="${esc(key)}"><button class="jb" data-msg="${esc(key)}" aria-expanded="${open}">${famMark(s.to.name)}<b>${esc(s.to.name)}</b>${j.ws ? `<span class="in">${esc(j.ws)}</span>` : ''}<span class="fm-x">${esc(gist(s.text).first)}</span><span class="st${j.state === 'failed' ? ' f' : ''}">${mark}${st[1]}${took >= 60000 ? ` · ${mins(took)}` : ''}</span></button>${['needs', 'failed', 'quiet'].includes(j.state) ? `<button class="fm-word" data-open="${esc(s.to.id)}">Open</button>` : ''}<button class="fm-fold" data-msg="${esc(key)}" aria-expanded="${open}" tabindex="-1" aria-hidden="true">${FAM_ICON.down}</button></div>`;
+  const row = `<div class="fm-row job" data-mkey="${esc(key)}"><button class="jb" data-msg="${esc(key)}" aria-expanded="${open}">${famMark(s.to.name)}<b>${esc(s.to.name)}</b>${j.ws ? `<span class="in">${esc(j.ws)}</span>` : ''}<span class="fm-x">${esc(gist(s.text).first)}</span><span class="st${j.state === 'failed' ? ' f' : ''}"${j.state === 'running' ? ` data-works="${Number(j.since) || 0}"` : ''}>${mark}${jobFor(st[1], took)}</span></button>${['needs', 'failed', 'quiet'].includes(j.state) ? `<button class="fm-word" data-open="${esc(s.to.id)}">Open</button>` : ''}<button class="fm-fold" data-msg="${esc(key)}" aria-expanded="${open}" tabindex="-1" aria-hidden="true">${FAM_ICON.down}</button></div>`;
   return open ? `<div class="jobon">${row}<div class="fm-body"><div class="rich">${md(loose(s.text))}</div>${thingsHtml(s, '', true)}</div></div>` : row;
 }
 // One opened or folded: what was clicked stays where it is; folded from further down, its top comes
@@ -652,7 +653,7 @@ function doingRow(t) {
 // What's open there, asked for again: only while it shows.
 async function doingLoad() {
   const D = T.doing, id = T.id;
-  if (D.busy || !D.open || !D.on.size || !T.task || document.hidden) return;
+  if (D.busy || !D.open || !D.on.size || !T.task) return;
   const sel = getSelection(), n = !sel.isCollapsed && sel.anchorNode;
   if (n && (n.closest ? n : n.parentElement).closest('[data-end]')) return; // text selected there, to copy: it stays
   D.busy = true;
@@ -668,7 +669,7 @@ async function doingLoad() {
   renderTask();
   for (const e of document.querySelectorAll('[data-end]')) e.scrollTop = ends.has(e.dataset.end) ? was[e.dataset.end] : e.scrollHeight;
 }
-setInterval(doingLoad, 2000);
+every(2000, doingLoad);
 // A subagent the agent started: one row, how it's going and what it was asked, and what it does now or how long
 // it took. Open, each step and its answer under it.
 const mins = (ms) => (ms >= 60000 ? `${Math.round(ms / 60000)} min` : `${Math.max(1, Math.round(ms / 1000))} s`);
@@ -943,7 +944,7 @@ function changeCard(c) {
   const status = c.state === 'working' ? `<span class="chg-st"><span class="ui-spinner sm"></span>Changing</span>${stop}`
     : c.state === 'queued' ? `<span class="chg-st" title="Waits for the change before it on ${esc(c.board || 'this artboard')}">Waiting</span>${stop}`
     : c.state === 'needs' ? '<span class="chg-st"><span class="ui-dot agent"></span>Asks you</span>'
-    : `<span class="chg-st">${esc(c.state === 'failed' ? 'Failed' : c.state === 'stopped' ? 'Stopped' : `Done · ${ago(last.at)}`)}</span>`;
+    : `<span class="chg-st"${['failed', 'stopped'].includes(c.state) ? '' : ` data-changed="${Number(last.at) || 0}"`}>${esc(c.state === 'failed' ? 'Failed' : c.state === 'stopped' ? 'Stopped' : `Done · ${ago(last.at)}`)}</span>`;
   const head = `<div class="chg-line" data-ctoggle="${esc(k)}" role="button" aria-expanded="${open}" title="Change ${c.n} · ${esc(where)}">${pic}<span class="chg-n">${c.n}</span><span class="chg-ask">${esc(c.msgs[0].text)}</span>${status}<span class="chg-chev">${ICONS.chev}</span></div>`;
   if (!open) return `<div class="chg" data-chg="${esc(k)}">${head}</div>`;
   const rest = c.msgs.slice(1).map((m) => (m.note ? `<div class="chg-note">${esc(m.text)}</div>`
@@ -1590,7 +1591,7 @@ document.addEventListener('click', async (e) => {
   let b;
   if (heard.click(e)) return;
   // An artboard an agent speaks of: there, beside the conversation.
-  if ((b = el('[data-dlink]'))) { e.preventDefault(); call('design-link', { task: T.id, to: b.dataset.dlink }).catch((err) => toast(String(err.message || err).replace(/^Error invoking remote method '\w+': (Error: )?/, ''))); return; }
+  if ((b = el('[data-dlink]'))) { e.preventDefault(); call('design-link', { task: T.id, to: b.dataset.dlink }).catch((err) => toast(String(err.message || err))); return; }
   if ((b = el('[data-try]'))) { if (T.sending) return; T.sending = true; T.stick = true; call('task-reply', { id: T.id, text: b.dataset.try, files: [] }).then(loadTask).catch(() => {}).finally(() => { T.sending = false; }); return; }
   if ((b = el('[data-how]'))) { setHow(b.dataset.how, b.dataset.v || '', b.dataset.agent || ''); return; }
   if ((b = el('[data-manual]'))) { call('tab-manual', { id: b.dataset.manual, on: b.dataset.on === '1', back: b.dataset.back === '1' }).then(reload).catch(() => {}); return; }
@@ -1650,7 +1651,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-guide]'))) { b.disabled = true; call('task-guide', { id: T.card.task, q: T.card.q, choice: b.dataset.guide }); return; }
   if ((b = el('[data-dgo]'))) { call('open-task', { id: b.dataset.dgo, q: T.card.q }); return; }
   // The card of something to do on a page: that page beside this conversation, also another agent's.
-  if (T.card && onTurn(e)) { call('card-page', { id: T.card.task, q: T.card.q, beside: FLOAT ? '' : T.id }).then((r) => { if (r && r.tab) { paneShow(r.tab); renderTask(); reload(); } }).catch((err) => toast(String((err && err.message) || err).replace(/^Error invoking remote method '[\w-]+': (Error: )?/, ''))); return; }
+  if (T.card && onTurn(e)) { call('card-page', { id: T.card.task, q: T.card.q, beside: FLOAT ? '' : T.id }).then((r) => { if (r && r.tab) { paneShow(r.tab); renderTask(); reload(); } }).catch((err) => toast(String((err && err.message) || err))); return; }
   if (el('#dcard [data-more]')) { moreWords(); return; }
   if ((b = el('[data-plan]'))) { if (T.groups.has('plan')) T.groups.delete('plan'); else T.groups.add('plan'); renderTask(); return; }
   if ((b = el('[data-agent]'))) { const g = 'a' + b.dataset.agent; if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
@@ -1763,7 +1764,7 @@ document.addEventListener('submit', async (e) => {
     if (!text || !name) return;
     emptyBox('mtalkText');
     T.stick = true;
-    call('crew-talk', { id: T.id, name, text }).then(loadTask).catch((err) => toast(String(err && err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')));
+    call('crew-talk', { id: T.id, name, text }).then(loadTask).catch((err) => toast(String(err && err.message || err)));
     setTimeout(loadTask, 150);
     return;
   }
@@ -2019,10 +2020,8 @@ api.on('changefocus', async (m) => {
 api.on('barover', (on) => { const sc = $('scroller'), end = T.atEnd; sc.classList.toggle('barover', !!on); if (end) sc.scrollTop = sc.scrollHeight; });
 api.on('picked', (m) => { if (T.task && m && m.id === T.task.id) { T.voted = m.picked ? m : null; markQ(); } });
 api.on('tasklive', (m) => { if (T.task && m && m.id === T.task.id) { T.task.live = m.live; if (m.left !== undefined) { T.task.left = m.left; renderTask(); } tickLive(); } });
-setInterval(tickLive, 1000);
-setInterval(() => { for (const e of document.querySelectorAll('#convo [data-ran]')) e.textContent = lasting(Date.now() - Number(e.dataset.ran)); }, 1000); // (a suggested command goes on after the turn)
-// "5 min" on a job handed over, "2 min ago" on a change: they go on though nothing happens.
-setInterval(() => { if (T.task) renderTask(); }, 30000);
+every(1000, tickLive);
+every(1000, () => { for (const e of document.querySelectorAll('#convo [data-ran]')) e.textContent = lasting(Date.now() - Number(e.dataset.ran)); }); // (a suggested command goes on after the turn)
 function tickLive() {
   if (!T.task || FLOAT) return;
   if (T.task.status !== 'running') { rowNow(); return; }
@@ -2121,5 +2120,11 @@ document.addEventListener('contextmenu', (e) => {
   pinChoice('shown', `${id}/${name}`).then((p) => window.ui.menu(at, [p, reveal]));
 });
 
-// "3 min ago" under the last message stays true while the conversation is open.
-setInterval(() => { for (const e of document.querySelectorAll('#convo [data-ago]')) { const w = ago(Number(e.dataset.ago)); if (e.textContent !== w) e.textContent = w; } }, 30000);
+// They go on though nothing happens: "3 min ago" under the last message, "5 min" on a job handed over, "2 min ago" on a
+// change. Only those words are written again, not the conversation.
+every(30000, () => {
+  const say = (n, w) => { if (n && n.nodeValue !== w) n.nodeValue = w; };
+  for (const e of document.querySelectorAll('[data-ago]')) say(e.firstChild, ago(Number(e.dataset.ago)));
+  for (const e of document.querySelectorAll('#convo [data-works]')) say(e.lastChild, jobFor(JOB.running[1], Date.now() - Number(e.dataset.works)));
+  for (const e of document.querySelectorAll('#convo [data-changed]')) say(e.firstChild, `Done · ${ago(Number(e.dataset.changed))}`);
+});

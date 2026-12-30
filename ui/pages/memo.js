@@ -11,7 +11,7 @@ const box = $('text');
 
 function status(s) { $('st').textContent = s; }
 async function load() {
-  const d = AGENT ? await api.invoke('mem-get', AGENT).catch((e) => ({ error: String(e.message || e).replace(/^Error invoking.*?: (Error: )?/, '') })) : await call('memo-get', ID);
+  const d = AGENT ? await api.invoke('mem-get', AGENT).catch((e) => ({ error: String(e.message || e) })) : await call('memo-get', ID);
   if (d && d.error) { box.value = ''; box.disabled = true; status(d.error); return; }
   if (!d) { box.value = ''; box.disabled = true; status(AGENT ? 'This agent was removed.' : 'This connection was removed.'); return; }
   document.title = AGENT ? 'Memory' : `${d.name} · Memo`;
@@ -68,5 +68,5 @@ Frame.on((id) => { if (id === 'reveal') reveal(); });
 api.on('memo', (id) => { if (!AGENT && id === ID) load(); });
 api.on('notes', (d) => { if (AGENT && d && d.mem === AGENT) load(); });
 if (AGENT) box.placeholder = 'What this agent should remember.';
-setInterval(() => { if (M.at && document.activeElement !== box) status('Changed ' + ago(M.at)); }, 30000);
+every(30000, () => { if (M.at && document.activeElement !== box) status('Changed ' + ago(M.at)); });
 load();
