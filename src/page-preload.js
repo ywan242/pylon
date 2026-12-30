@@ -10,8 +10,11 @@ const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 addEventListener('paste', (e) => { if (e.isTrusted) ipcRenderer.send('pasted'); }, true);
 
 if (location.protocol === 'browser:') {
-  const EVENTS = ['shown', 'theirs', 'site', 'cards', 'email', 'usage', 'pyl', 'settings', 'status', 'login', 'vault', 'focus', 'tasks', 'picked', 'barover', 'needs', 'memo', 'term', 'gate', 'pane', 'notes', 'triggers', 'hooks', 'access', 'project', 'calendar', 'files', 'sheet', 'sheets', 'designs', 'dashboards', 'videos', 'share', 'frame', 'tasklive', 'tasksay', 'draft', 'designlive', 'changepoint', 'changefocus', 'comments', 'commentfocus', 'asks', 'setup', 'ws', 'design', 'devices', 'answered', 'quiet'];
+  const EVENTS = ['seen', 'side', 'shown', 'theirs', 'site', 'cards', 'email', 'usage', 'pyl', 'settings', 'status', 'login', 'vault', 'focus', 'tasks', 'picked', 'barover', 'needs', 'memo', 'term', 'gate', 'pane', 'notes', 'triggers', 'hooks', 'access', 'project', 'calendar', 'files', 'sheet', 'sheets', 'designs', 'dashboards', 'videos', 'share', 'frame', 'tasklive', 'tasksay', 'draft', 'designlive', 'changepoint', 'changefocus', 'comments', 'commentfocus', 'asks', 'setup', 'ws', 'design', 'devices', 'answered', 'quiet'];
+  let seen = true; // on screen now (src/page-tell.js); document.hidden doesn't know
+  ipcRenderer.on('page:seen', (e, on) => { seen = !!on; });
   contextBridge.exposeInMainWorld('browser', {
+    seen: () => seen,
     invoke: (cmd, arg) => ipcRenderer.invoke('page', cmd, arg),
     // Where a file dropped on the page is on disk (Files moves it from there).
     pathOf: (f) => { try { const p = webUtils.getPathForFile(f) || ''; ipcRenderer.send('dropped', p); return p; } catch (e) { return ''; } },

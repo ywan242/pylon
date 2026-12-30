@@ -16,6 +16,15 @@ function popMenu(anchor, items, pick) {
   if (!anchor.dataset.align) anchor.dataset.align = 'end';
   return window.ui.menu(anchor, items.map((x) => (x.sep ? 'sep' : { label: x.label, detail: x.hint, danger: x.danger, disabled: x.disabled, run: () => pick(x.id) })));
 }
+// Loads again a moment after it's asked to (ms, or what later() is given), however often that is; at once when the page
+// comes on screen. Told while it's behind another, it hears of it only then (src/page-tell.js). always: it loads again
+// each time it comes on screen, told or not.
+function settle(load, ms, always) {
+  let t = 0;
+  const go = () => { t = 0; load(); };
+  api.on('seen', (on) => { if (on && (t || always)) { clearTimeout(t); go(); } });
+  return (wait) => { clearTimeout(t); t = setTimeout(go, typeof wait === 'number' ? wait : ms); };
+}
 const CHEVRON = '<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>';
 const CALLS = new Set(); // on their way to Pylon
 async function call(cmd, arg) {

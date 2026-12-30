@@ -30,5 +30,6 @@ document.addEventListener('click', (e) => {
   else if ((b = e.target.closest('[data-add]'))) call('access-menu', { id: FOR, menu: b.dataset.add, rect: at(b) });
 });
 api.on('access', (id) => { if (!id || id === FOR) load(); });
-api.on('tasks', () => load());
+const later = settle(load, 150);
+api.on('tasks', () => later());
 load();

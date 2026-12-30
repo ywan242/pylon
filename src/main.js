@@ -20,6 +20,7 @@ const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const { TabManager, PARTITION } = require('./tabs');
+const TELL = require('./page-tell'); // (what a page that isn't on screen is told later)
 const { makeTools } = require('./tools');
 const { startMcp, INSTRUCTIONS, VERSION } = require('./mcp');
 const agents = require('./agents');
@@ -297,7 +298,7 @@ function pagesHere(channel, data) {
   if (seat) seat.out('pages', { ch: channel, d: require('./link').pack(data) });
   for (const t of tabs.all()) if (t.isInternal() && !t.wc.isDestroyed() && !(seat && devices.home.asleep(t.wc))) {
     if ((channel === 'tasks' || channel === 'pyl') && isTask(t) && tabs.active !== t && !t.away) tellLater(t);
-    else t.wc.send('page:' + channel, channel !== 'pyl' || PYL_PAGES.has(kindOf(t)) ? data : null);
+    else TELL.tell(t, channel, channel !== 'pyl' || PYL_PAGES.has(kindOf(t)) ? data : null);
   }
   if (!seat && floatView && !floatView.webContents.isDestroyed()) floatView.webContents.send('page:' + channel, data);
 }
@@ -2326,6 +2327,7 @@ function setSideHidden(on) {
     if (slide) clearInterval(slide.timer);
     slide = null;
     if (SCR.now() === SCR.here) settings.set('panelHidden', !!on); else SCR.now().sideHidden = !!on;
+    sendPages('side', null); // a page behind too: its header has made room before it's shown
     let still = false;
     try { still = systemPreferences.getAnimationSettings().prefersReducedMotion; } catch (e) { /* not known: move */ }
     if (!still && win && !win.isDestroyed() && win.isVisible()) {

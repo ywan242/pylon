@@ -406,13 +406,13 @@ function renderApps() {
   const group = (title, l, row, note) => (l.length ? `<section class="ui-section"><div class="ui-section-head"><h2>${title}</h2>${note ? `<span class="aws">${esc(note)}</span>` : ''}</div><div class="ui-rows apps">${l.map(row).join('')}</div></section>` : '');
   paint(`<div class="hbody acol">${group('Pylon’s', pylons, pylonRow, MINE.ws && `${MINE.ws} workspace`)}${group('Your apps', MINE.mine, mineRow)}${group('Get more', MINE.more, moreRow)}</div>`);
 }
-// Asked at most once a second (a page behind another may still count as visible), and not while hidden.
+// Asked at most once a second, and not while another page is in front.
 let mineSoon = null, mineAt = 0;
 function mineAgain() {
-  if (VIEW !== 'apps' || mineSoon || document.visibilityState !== 'visible') return;
+  if (VIEW !== 'apps' || mineSoon || !api.seen()) return;
   mineSoon = setTimeout(() => { mineSoon = null; mineAt = Date.now(); call('apps-mine').then((m) => { if (m) { MINE = m; render(); } }).catch(() => {}); }, Math.max(60, 1000 - (Date.now() - mineAt)));
 }
-document.addEventListener('visibilitychange', mineAgain);
+api.on('seen', (on) => { if (on) { mineAt = 0; mineAgain(); } });
 // What's in the apps changes as agents work: looked at again when Pylon says something changed.
 function glanceAgain() { if (VIEW === 'apps' && G) call('apps-glance').then((g) => { G = g || {}; render(); }).catch(() => {}); }
 // Only when something changed: the keyboard stays on the row it's on, and hover doesn't flicker.
@@ -465,8 +465,8 @@ const toSearch = () => { if ($('cq') && (!document.activeElement || document.act
 window.addEventListener('focus', toSearch);
 api.on('pyl', (st) => { S = st; if (wsWas && st.ws.list.length > wsWas) { wsWas = 0; SEL.clear(); } render(); mineAgain(); });
 api.on('tasks', () => glanceAgain());
-let nSoon = null;
-for (const ev of VIEW === 'needs' ? ['needs', 'tasks', 'pyl'] : []) api.on(ev, () => { clearTimeout(nSoon); nSoon = setTimeout(loadNeeds, 60); });
+const nSoon = settle(loadNeeds, 60);
+for (const ev of VIEW === 'needs' ? ['needs', 'tasks', 'pyl'] : []) api.on(ev, () => nSoon());
 if (VIEW === 'needs') { setInterval(renderNeeds, 30000); document.addEventListener('scroll', pastMore, { passive: true }); window.addEventListener('resize', pastMore); }
 loadNeeds();
 (async () => { S = await call('home'); render(); if (document.hasFocus()) toSearch(); })();

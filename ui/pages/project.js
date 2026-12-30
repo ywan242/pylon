@@ -231,10 +231,8 @@ document.addEventListener('drop', async (e) => {
   try { added(paths.length ? await call('project-add', { id: ID, rel: P.rel, paths }) : 0); load(); } catch (err) { toast(plainErr(err)); }
 });
 
-let soon = null;
-const later = () => { clearTimeout(soon); soon = setTimeout(load, 150); };
+const later = settle(load, 150, true); // (its files may have changed in the Finder)
 api.on('project', (id) => { if (!id || id === ID) later(); });
-api.on('tasks', later);
-window.addEventListener('focus', later); // renamed or changed in the Finder meanwhile
-document.addEventListener('visibilitychange', () => { if (!document.hidden) later(); });
+api.on('tasks', () => later());
+window.addEventListener('focus', () => later()); // renamed or changed in the Finder meanwhile
 load();
