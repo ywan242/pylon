@@ -138,7 +138,6 @@ class Connections extends EventEmitter {
     this.stepsOn = new Map(); // task id → its StepFile
     this.stepsUnread = new Map(); // a task whose steps file couldn't be read → the empty list it has instead
     this.stepsSaid = new Map(); // task id → its list of steps as last written (a step added or changed makes a new list)
-    this.stepsFold = new Set(); // tasks whose turn has ended: one file again, with the next save
     this.stepsFailed = 0; // how many files couldn't be written the last time (said when it changes)
     let inOne = false;
     for (const t of this.tasks) {
@@ -230,11 +229,9 @@ class Connections extends EventEmitter {
         this.stepsSaid.set(t.id, said); this.stepsUnread.delete(t.id);
       } catch (e) { failed.add(t); why = e.message; }
     }
-    for (const id of this.stepsFold) { const t = this.task(id); if (t && !failed.has(t)) this.foldSteps(t); }
-    this.stepsFold.clear();
     if (failed.size && failed.size !== this.stepsFailed) console.error(`Saving the steps of ${failed.size} tasks (${[...failed][0].id}…), kept in tasks.json:`, why);
     this.stepsFailed = failed.size;
-    const all = JSON.stringify(this.tasks.map((t) => (failed.has(t) ? t : Object.assign({}, t, { steps: undefined }))), null, 2);
+    const all = JSON.stringify(this.tasks.map((t) => (failed.has(t) ? t : Object.assign({}, t, { steps: undefined }))));
     this.wrote += all.length;
     KEEP.write(this.tasksFile, all, { mode: 0o600 });
     for (const t of gone) { this.stepsSaid.delete(t.id); this.stepsUnread.delete(t.id); this.stepsAt(t.id).drop(); this.stepsOn.delete(t.id); }
