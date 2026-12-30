@@ -6,13 +6,12 @@
   if (window.ui && window.ui.version) return;
   const D = document;
   const el = (tag, cls, text) => { const e = D.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  const ms = (name) => { const v = getComputedStyle(D.documentElement).getPropertyValue(name).trim(); return v.endsWith('ms') ? parseFloat(v) : v.endsWith('s') ? parseFloat(v) * 1000 : 100; };
 
-  // Something leaving fades out quickly, then goes.
+  // A toast whose time is up fades out. What the person closes is gone at once.
   function leave(node) {
     if (!node || !node.isConnected) return;
     node.classList.add('leaving');
-    setTimeout(() => node.remove(), ms('--d-fast'));
+    setTimeout(() => node.remove(), 100); // (--d-fade)
   }
 
   // Place a floating thing under (or above) an element or at a point, inside the window.
@@ -29,7 +28,7 @@
   // ---- Menu: ui.menu(anchorOrPoint, items). An item: { label, detail, icon (svg text), danger,
   // disabled, run } or 'sep' or { group: 'Title' }. A second click on the same anchor closes it.
   let open = null;
-  function closeMenu() { if (!open) return; const o = open; open = null; o.off(); leave(o.node); if (o.anchor && o.anchor.setAttribute) o.anchor.setAttribute('aria-expanded', 'false'); }
+  function closeMenu() { if (!open) return; const o = open; open = null; o.off(); o.node.remove(); if (o.anchor && o.anchor.setAttribute) o.anchor.setAttribute('aria-expanded', 'false'); }
   function menu(at, items, opt) {
     const same = open && open.anchor === at;
     closeMenu();
@@ -75,7 +74,7 @@
     D.body.appendChild(p); place(p, at);
     const onDown = (e) => { if (!p.contains(e.target) && !(at instanceof Element && at.contains(e.target))) done(); };
     const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); done(); } };
-    function done() { D.removeEventListener('mousedown', onDown, true); D.removeEventListener('keydown', onKey, true); leave(p); }
+    function done() { D.removeEventListener('mousedown', onDown, true); D.removeEventListener('keydown', onKey, true); p.remove(); }
     setTimeout(() => D.addEventListener('mousedown', onDown, true), 0);
     D.addEventListener('keydown', onKey, true);
     p.close = done;
@@ -115,7 +114,7 @@
       };
       s.addEventListener('mousedown', (e) => { if (e.target === s) close(null); });
       D.addEventListener('keydown', onKey, true);
-      function close(v) { D.removeEventListener('keydown', onKey, true); leave(s); if (back && back.focus) back.focus(); resolve(v); }
+      function close(v) { D.removeEventListener('keydown', onKey, true); s.remove(); if (back && back.focus) back.focus(); resolve(v); }
     });
   }
   // ui.confirm('Delete “Budget 2027”?', 'It goes to the Trash.', 'Delete') → true or false.
@@ -125,10 +124,10 @@
   // longer while hovered.
   let last = null;
   function toast(text, o) {
-    if (last) leave(last);
+    if (last) last.remove();
     const t = el('div', 'ui-toast'); t.setAttribute('role', 'status');
     t.appendChild(el('span', '', text));
-    if (o && o.action) { const b = el('button', '', o.action); b.type = 'button'; b.onclick = () => { leave(t); if (o.run) o.run(); }; t.appendChild(b); }
+    if (o && o.action) { const b = el('button', '', o.action); b.type = 'button'; b.onclick = () => { t.remove(); if (o.run) o.run(); }; t.appendChild(b); }
     D.body.appendChild(t); last = t;
     let timer = null;
     const arm = () => { clearTimeout(timer); timer = setTimeout(() => leave(t), (o && o.ms) || 4000); };

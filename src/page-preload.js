@@ -10,7 +10,7 @@ const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 addEventListener('paste', (e) => { if (e.isTrusted) ipcRenderer.send('pasted'); }, true);
 
 if (location.protocol === 'browser:') {
-  const EVENTS = ['shown', 'theirs', 'site', 'cards', 'email', 'usage', 'pyl', 'settings', 'status', 'login', 'vault', 'focus', 'tasks', 'picked', 'barover', 'needs', 'memo', 'term', 'gate', 'pane', 'notes', 'triggers', 'hooks', 'access', 'project', 'calendar', 'files', 'sheet', 'sheets', 'designs', 'dashboards', 'videos', 'share', 'frame', 'tasklive', 'tasksay', 'draft', 'designlive', 'changepoint', 'changefocus', 'comments', 'commentfocus', 'asks', 'setup', 'ws', 'design', 'devices', 'answered', 'quiet'];
+  const EVENTS = ['shown', 'theirs', 'site', 'cards', 'email', 'usage', 'pyl', 'sidehid', 'settings', 'status', 'login', 'vault', 'focus', 'tasks', 'picked', 'barover', 'needs', 'memo', 'term', 'gate', 'pane', 'notes', 'triggers', 'hooks', 'access', 'project', 'calendar', 'files', 'sheet', 'sheets', 'designs', 'dashboards', 'videos', 'share', 'frame', 'tasklive', 'tasksay', 'draft', 'designlive', 'changepoint', 'changefocus', 'comments', 'commentfocus', 'asks', 'setup', 'ws', 'design', 'devices', 'answered', 'quiet'];
   contextBridge.exposeInMainWorld('browser', {
     invoke: (cmd, arg) => ipcRenderer.invoke('page', cmd, arg),
     // Where a file dropped on the page is on disk (Files moves it from there).
@@ -67,7 +67,7 @@ if (location.protocol === 'browser:') {
     const leave = () => {
       if (left) return;
       left = true; clearTimeout(quiet); look.disconnect();
-      const a = box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 100 : 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: 'forwards' });
+      const a = box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, fill: 'forwards' });
       a.onfinish = a.oncancel = () => box.remove();
     };
     // Drawn: loaded, something in it, and nothing more put there for a moment. One that never rests, or stays empty, isn't waited for.

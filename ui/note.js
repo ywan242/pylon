@@ -219,11 +219,12 @@ function startFade(id) {
   bar.style.animationDuration = FADE_SECONDS + 's';
   $('nFade').appendChild(bar);
   const mine = fadeId;
-  fadeTimer = setTimeout(() => {
+  const over = () => {
     fadeTimer = null;
     if (mine && P.some((x) => x.id === mine)) settle(mine, null);
     else if (!mine && !shownP().length) hide();
-  }, FADE_SECONDS * 1000);
+  };
+  fadeTimer = setTimeout(() => { $('note').animate([{ opacity: 1 }, { opacity: 0 }], 100); fadeTimer = setTimeout(over, 90); }, FADE_SECONDS * 1000); // (gone before it's drawn whole again)
 }
 function stopFade() { clearTimeout(fadeTimer); fadeTimer = null; $('nFade').textContent = ''; }
 // Pointing at the note holds it; moving away starts the count again.

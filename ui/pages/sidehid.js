@@ -5,11 +5,8 @@
 (() => {
   const api = window.browser;
   if (new URLSearchParams(location.search).get('float')) return;
-  let b = null, was = null;
+  let b = null;
   function set(on) {
-    // Its header makes room as the page slides; not on the page's first look.
-    if (was !== null && was !== on) document.body.classList.add('sidemove');
-    was = on;
     document.body.classList.toggle('sidehid', on);
     if (on && !b) {
       b = document.createElement('button');
@@ -24,4 +21,5 @@
   const check = () => api.invoke('prefs').then((p) => { set(!!(p && p.panelHidden && p.bare !== false)); if (b) b.classList.toggle('needs', !!(p && p.needs)); });
   check();
   api.on('pyl', check);
+  api.on('sidehid', set);
 })();

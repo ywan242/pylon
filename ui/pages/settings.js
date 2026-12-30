@@ -154,7 +154,7 @@ function renderModels() {
    narrows it down, and own(typed), the items for a name that isn't in it. */
 let picking = null;
 function openPick(key, groups, find) {
-  const up = picking && picking.pop.isConnected && !picking.pop.classList.contains('leaving'), again = up && picking.key === key;
+  const up = picking && picking.pop.isConnected, again = up && picking.key === key;
   if (up) picking.pop.close();
   picking = null;
   const at = () => document.querySelector(`[data-pick="${key}"]`);
@@ -780,7 +780,7 @@ function goTo(section) {
   if (IN_DEV.has(section)) $('devFold').open = true;
   if (section === 'vault') { S.vaultOpen = true; renderVault(); }
   const el = $(section);
-  if (el) { picked = el.closest('main > section') ? el.closest('main > section').id : ''; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); lightNav(); }
+  if (el) { picked = el.closest('main > section') ? el.closest('main > section').id : ''; el.scrollIntoView({ block: 'start' }); lightNav(); }
 }
 // The one lit in the list: the last section begun above a fifth of the window (sections grow as
 // they load, so it's worked out on each scroll and resize rather than once).
