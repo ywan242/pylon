@@ -81,7 +81,7 @@ function versionRow(v, i, d) {
 const agentsHtml = (d) => (d.agents.length ? `<div class="ui-rows agg">${d.agents.map((a) => `<button class="agc" data-agent="${esc(a.id)}"${d.share ? ' draggable="true"' : ''}><span class="ui-mark">${letter(a.name)}</span><span class="nm">${esc(a.name)}</span></button>`).join('')}</div>` : '<p class="pjnone">No agents yet.</p>');
 function draw() {
   const d = P.d;
-  if (!d) { $('app').innerHTML = '<div class="pjbody"><p class="pjnone">This project isn’t here. It may be archived: Settings › Archived brings it back.</p></div>'; return; }
+  if (!d) { $('app').innerHTML = '<div class="pjbody"><p class="pjnone">This project isn’t here. It may be archived: Settings › Archived agents brings it back.</p></div>'; return; }
   document.title = d.name;
   const files = d.items.map((f) => row(`${f.folder ? 'data-folder' : 'data-file'}="${esc(f.rel)}"${f.about ? ` title="${esc(f.about)}"` : ''}`, ico(f.folder ? I.folder : I.file), f.name, f.folder ? (f.count === 1 ? '1 file' : `${f.count || 0} files`) : dayOf(f.at), f.folder ? `<span class="lico">${svg(I.right, 12)}</span>` : ''));
   const up = d.rel ? `<div><button class="pjup" data-folder="${esc(d.rel.split('/').slice(0, -1).join('/'))}">Resources</button> <span style="color:var(--text-faint)">/ ${esc(d.rel.split('/').join(' / '))}</span></div>` : '';

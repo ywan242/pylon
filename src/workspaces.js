@@ -28,7 +28,7 @@ class Workspaces extends EventEmitter {
     let saved = null;
     try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { /* first run */ }
     this.hidden = [];
-    this.archived = []; // archived workspaces: off the list, folder and all kept (Settings › Archived brings one back)
+    this.archived = []; // archived workspaces: off the list, folder and all kept (Settings › Archived agents brings one back)
     this.items = this.split(this.scan());
     // The list as it was kept before: each gets its file in its folder.
     if (!this.items.length && saved && Array.isArray(saved.items) && saved.items.length) { this.items = saved.items.map((w) => Object.assign({}, w)); this.writeMeta(); }

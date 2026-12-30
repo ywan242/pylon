@@ -297,7 +297,7 @@ async function askSay(id, w) {
     if (ok && w.name !== undefined) renameTask(id, w.name);
   } catch (e) { console.error('What an agent on Pylon is for:', e.message); } finally { saying.delete(id); pushState(); }
 }
-// Off the list with its agents; nothing is deleted, and Settings › Archived brings it back with them.
+// Off the list with its agents; nothing is deleted, and Settings › Archived agents brings it back with them.
 function projectArchive(id) {
   const p = projects().get(String(id));
   if (!p || p.archived) return false;

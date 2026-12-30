@@ -35,6 +35,8 @@ section h2, .ui-section-head h2 { margin: 0; font-size: var(--t-sm); line-height
 .row .st .pc { min-width: 32px; text-align: right; font-variant-numeric: tabular-nums; }
 .row .st .ok { color: var(--ok); display: grid; }
 .row.open { cursor: default; } .row.open:hover { background: var(--hover); } .row.open.on .chev { transform: rotate(90deg); }
+#archived .group + .ui-section-head { margin-top: 24px; }
+.row.all { width: 100%; min-height: 44px; border: 0 solid var(--line); background: none; color: var(--text-dim); font: inherit; text-align: left; }
 .row .st + .ui-button, .row .st + .pick { margin-left: 6px; }
 /* How much of an AI's plan is used: a bar each for its 5 hours and its week. Red from 90%. */
 .us2 { display: flex; gap: 28px; }

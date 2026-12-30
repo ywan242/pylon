@@ -432,7 +432,7 @@ function wsList() {
     only: conns.list().filter((c) => c.kind !== 'app' && wsOf(c).length === 1 && wsOf(c)[0] === w.id).map((c) => c.name),
     tasks: conns.tasks.filter((t) => wsOfTask(t) === w.id).length,
     busy: conns.tasks.some((t) => wsOfTask(t) === w.id && ACTIVE.has(t.status)) })),
-    archived: workspaces.archived.map((w) => ({ id: w.id, name: w.name, folder: workspaces.dir(w.id).replace(os.homedir(), '~') })) };
+    archived: workspaces.archived.map((w) => ({ id: w.id, name: w.name, folder: workspaces.dir(w.id).replace(os.homedir(), '~'), at: w.archived })) };
 }
 function inUse(task) {
   const out = new Set(), now = Date.now();

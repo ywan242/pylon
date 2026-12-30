@@ -326,7 +326,7 @@ function deleteTask(id) {
   }, SCR.all());
   pushState();
   sendPages('tasks', null);
-  sendPages('ws', null); // Settings › Archived
+  sendPages('ws', null); // Settings › Archived agents
   return true;
 }
 

@@ -347,19 +347,27 @@ function renderWorkspaces() {
   }).join('') + '</div>';
   $('workspaces').innerHTML = h;
 }
-/* ---------- Archived ---------- */
+/* ---------- Archived agents ---------- */
 // Pylon deletes nothing: an archived workspace or agent is kept as it was, and Restore brings
 // it back (a workspace with the agents archived along with it; an agent with its team).
+// The newest few, the rest behind Show all, as on a project's page: never a lone one behind it.
+const FIRST = 3;
 function renderArchived() {
-  const W = S.ws, A = S.archived || [];
-  let h = head('Archived');
-  const after = note('Nothing in Pylon is deleted. What you archive is kept here as it was.');
-  const ws = (W && W.archived) || [];
-  if (!ws.length && !A.length) { $('archived').innerHTML = h + '<div class="group">' + row('Nothing archived', '') + '</div>' + after; return; }
   const when = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-  if (ws.length) h += '<div class="group">' + ws.map((w) => row(esc(w.name), `Workspace · <span class="mono">${esc(tilde(w.folder))}</span>`, btn('Restore', 'ws-restore', { id: w.id }, 'small quiet'))).join('') + '</div>';
-  if (A.length) h += '<div class="group">' + A.map((t) => row(esc(t.name), `${t.project ? `Project · ${esc(t.ws)}` : t.agent ? `Agent · ${esc(t.ws)}` : 'Conversation'} · archived ${esc(when(t.at))}`, t.project ? btn('Restore', 'project-restore', { id: t.id }, 'small quiet') : t.agent ? btn('Restore', 'task-restore', { id: t.id }, 'small quiet') : btn('Open', 'task-read', { id: t.id }, 'small quiet'))).join('') + '</div>';
-  $('archived').innerHTML = h + after;
+  const said = (kind, x) => [kind, esc(x.ws || ''), `archived ${esc(when(x.at))}`].filter(Boolean).join(' · ');
+  const agents = (S.archived || []).filter((x) => x.agent);
+  const other = ((S.ws && S.ws.archived) || []).map((w) => Object.assign({ space: true }, w)).concat((S.archived || []).filter((x) => !x.agent)).sort((x, y) => y.at - x.at);
+  const agentRow = (x) => row(esc(x.name), said('', x), btn('Restore', 'task-restore', { id: x.id }, 'small quiet'));
+  const otherRow = (x) => (x.space ? row(esc(x.name), `Workspace · <span class="mono">${esc(tilde(x.folder))}</span>`, btn('Restore', 'ws-restore', { id: x.id }, 'small quiet'))
+    : x.project ? row(esc(x.name), said('Project', x), btn('Restore', 'project-restore', { id: x.id }, 'small quiet'))
+      : row(esc(x.name), said('Conversation', x), btn('Open', 'task-read', { id: x.id }, 'small quiet')));
+  const group = (list, line, of) => {
+    const all = (S.archAll || {})[of] || list.length <= FIRST + 1;
+    return `<div class="group" data-of="${of}">${(all ? list : list.slice(0, FIRST)).map(line).join('')}${all ? '' : `<button class="row open all" data-act="archived-all" data-of="${of}"><span class="l">Show all ${list.length}</span>${CHEVR}</button>`}</div>`;
+  };
+  $('archived').innerHTML = head('Archived agents') + (agents.length ? group(agents, agentRow, 'agents') : '<div class="group">' + row('No archived agents', '') + '</div>')
+    + (other.length ? head('Other archived') + group(other, otherRow, 'other') : '')
+    + note('Nothing in Pylon is deleted. What you archive is kept here as it was.');
 }
 async function loadArchived() { S.archived = await call('archived-list').catch(() => []); renderArchived(); }
 async function loadWs() { S.ws = await call('ws-list'); if (!document.activeElement || !document.activeElement.classList.contains('wsname')) renderWorkspaces(); loadArchived(); }
@@ -665,6 +673,12 @@ document.addEventListener('click', async (e) => {
     case 'login-cancel': await call('login-cancel', d.id); break;
     case 'cli-install': { try { S.cli = await call('cli-install', { replace: d.replace === 'true' || d.replace === true }); toast('pyl is on your PATH'); } catch (err) { /* shown */ } renderCli(); break; }
     case 'open-conn': call('open-conn', d.id); break;
+    case 'archived-all': {
+      S.archAll = Object.assign({}, S.archAll, { [d.of]: true }); renderArchived();
+      const next = document.querySelectorAll(`#archived .group[data-of="${d.of}"] .ui-button`)[FIRST];
+      if (next) next.focus({ preventScroll: true }); // (the keyboard goes on where it was)
+      break;
+    }
     case 'memos-all': S.memosAll = !S.memosAll; renderMemos(); break;
     case 'tools-all': S.toolsAll = !S.toolsAll; renderSetup(); break;
     case 'vault-open': S.vaultOpen = !S.vaultOpen; renderVault(); break;

@@ -123,7 +123,7 @@ off the list by itself (src/pieces.js, looked at once a minute): its lead has re
 asked for nothing more, nothing of it runs, waits or asks, and an hour has passed; a day when the user wrote to it. Its lead
 hears it with its next turn, and a message from its lead brings it back, before another agent that has its name since; when
 that one is in the lead's team or wrote to it, the lead is asked which. What the user or a guest writes to it brings it back
-too, for a day at least. The user bringing it back (Settings › Archived) keeps it in the list. One for a topic never goes by itself, nor one from before this mark.
+too, for a day at least. The user bringing it back (Settings › Archived agents) keeps it in the list. One for a topic never goes by itself, nor one from before this mark.
 
 ### Jobs (src/project-jobs.js, src/projectjobs-main.js)
 
@@ -156,7 +156,7 @@ It needs git 2.38 or newer, Pylon's own or the Mac's; without, all work in Code 
   screen. Opened, its messages; one goes to its place in the conversation (`open-task` with `step`, goPlace in task.js; on the
   phone `look` with `to`). A message says its job in its head, and that opens this page with it (`project-job-open`).
 - Drag an agent onto a person there, or onto Invite, to share it.
-- Archiving takes its agents with it; Settings › Archived brings both back.
+- Archiving takes its agents with it; Settings › Archived agents brings both back.
 
 ## Not yet
 
