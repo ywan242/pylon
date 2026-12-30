@@ -55,15 +55,15 @@ function sayFill() {
   if (!Say.raf) sayNext();
   return again ? [] : piecesIn(el, had);
 }
-// What's done to the conversation while it's followed at its end: the rest glides.
+// What's done to the conversation while it's followed at its end: the rest comes up.
 function followed(fn) {
   const sc = $('scroller'), sent = T.atEnd ? sentMoves.was() : null, top = sc.scrollTop;
   fn();
   if (!T.atEnd) return;
   if (sent) sentMoves.keep(sent, goesOn(T.task));
   sc.scrollTop = sc.scrollHeight;
-  if (sc.scrollTop !== top) glide(sc.scrollTop - top);
-  if (sent) sentMoves.go(sent);
+  const closer = rise(sc.scrollTop - top);
+  if (sent) sentMoves.go(sent, closer);
 }
 function sayTick() {
   Say.raf = 0; clearTimeout(Say.t);

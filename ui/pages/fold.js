@@ -14,7 +14,7 @@ const place = placer({
 
 // A line opened near the end: its list comes into view (openview.js).
 const inView = openView({
-  view: () => $('scroller'), holder: () => $('convo'), atEnd: () => T.atEnd, glide: (n) => glide(n), tight: () => sentMoves.room(0), line: lineOfTurn, last: listEnd, on: (k) => Fold.turns.some((x) => x.key === k && x.on),
+  view: () => $('scroller'), holder: () => $('convo'), atEnd: () => T.atEnd, glide: (n) => glide(n), rise: (n) => rise(n), tight: () => sentMoves.room(0), line: lineOfTurn, last: listEnd, on: (k) => Fold.turns.some((x) => x.key === k && x.on),
 });
 // How far down that is: at work the list and the newest words under it, over the answer's first line.
 function listEnd(k, end) {

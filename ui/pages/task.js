@@ -487,7 +487,7 @@ function buildTask() {
   });
   sc.addEventListener('scroll', () => { if (!T.jump) { const was = T.atEnd; T.atEnd = !T.room.on() && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; if (T.atEnd && !was) foldSoon(); } if (T.from && sc.scrollTop < 1500) showMore(); });
   sc.addEventListener('load', (e) => { if (T.atEnd) sc.scrollTop = sc.scrollHeight; if (e.target.matches('.thumb img')) comeIn(e.target, 0, 240); }, true);
-  sc.addEventListener('wheel', glideHeld, { passive: true });
+  sc.addEventListener('wheel', (e) => { if (e.deltaY < 0) glideHeld(); }, { passive: true });
   // The row at work isn't in what scrolls: the wheel over it scrolls the conversation all the same.
   $('rowat').addEventListener('wheel', (e) => { if (e.ctrlKey || !e.deltaY) return; sc.dispatchEvent(new WheelEvent('wheel', { deltaY: e.deltaY, deltaMode: e.deltaMode })); sc.scrollTop += e.deltaY; }, { passive: true });
   sc.addEventListener('scrollend', jumped);
@@ -1090,7 +1090,7 @@ function renderTask() {
 const cards = cardMover({ card: () => $('dcard'), at: () => $('dmove'), dock: () => $('dock'), scroller: () => $('scroller'), clip: () => $('convo') && $('convo').parentElement, over: () => [$('rowdock'), $('plandock')].filter((x) => x && x.firstChild), spring, beat, less });
 // A turn that folds into its line (foldmove.js).
 const foldMoves = foldMover({ holder: () => $('convo'), clip: () => $('convo').parentElement, view: () => $('scroller'), still });
-const sentMoves = sentMover({ holder: () => $('convo'), rows: () => [...$('convo').children].slice(-8).filter((x) => x.matches('.you, .queued, .by, [data-mkey^="q"]')), now: glideNow, spring, beat, still });
+const sentMoves = sentMover({ holder: () => $('convo'), rows: () => [...$('convo').children].slice(-8).filter((x) => x.matches('.you, .queued, .by, [data-mkey^="q"]')), now: glideNow, even: glideEven, ...EVEN, still });
 // The row at work, over the box (rowmove.js).
 const rowLive = rowMover({ kind: 'mac', at: () => $('rowat'), arrow: iconSvg('chev'), less, still });
 function drawTask() {
@@ -1228,11 +1228,11 @@ function drawTask() {
   if (member) h = memberHtml(t, member);
   $('convo').classList.toggle('mview', !!member);
   if (member || t.status !== 'running') T.liveAt = '';
-  // Only what came in glides (moving.js): a picture arriving, or the page drawn again, just stays at the end.
+  // Only what came in moves the rest (moving.js): a picture arriving, or the page drawn again, just stays at the end.
   // (A step that's done gets its row only then: that's one that came in too.)
   const said = `${(t.steps || []).length}/${(t.queue || []).length}/${t.status}/${(t.steps || []).filter((x) => x.kind === 'cmd' && x.state === 'run').length}`, grew = said !== T.said;
   T.said = said;
-  const top = scroller.scrollTop, high = scroller.clientHeight, had = rowsNow();
+  const top = scroller.scrollTop, high = scroller.clientHeight, had = rowsNow(), dcard = () => ($('dcard') ? $('dcard').offsetHeight : 0), cardH = dcard();
   const moves = T.drawnOnce && !T.still && !cut, folds = moves && Fold.now && !member, ran = moves && !folds ? runMoves.was() : null;
   const swap = folds ? null : words, sheets = folds ? foldMoves.was() : null, sent = moves && !folds && !member && atEnd ? sentMoves.was() : null;
   if (folds) { glideEnd(); sentMoves.end(); sentMoves.room(0); }
@@ -1247,6 +1247,7 @@ function drawTask() {
   put($('plandock'), !member && planPinned(t) ? planHtml(t, true) : '');
 
   renderDock(t, cur, busy, working);
+  glideKeep(working && !member);
   T.cardMoves = moves && !member; // (once it's all drawn: renderTask)
   if (T.unfolded) { T.unfolded = false; deckFresh(); }
   largeStays();
@@ -1257,12 +1258,12 @@ function drawTask() {
   put($('pbar'), cur ? barHtml(cur) : '');
   $('pbar').hidden = !cur;
   T.cur = cur;
-  let by = 0;
+  let by = 0, closer = 0;
   if (T.stick || (atEnd && !T.still)) T.room.none();
   if (sent) sentMoves.keep(sent, goesOn(t));
-  if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; if (moves && !folds && (grew || come || scroller.clientHeight !== high)) { by = scroller.scrollTop - top; glide(by); } T.stick = false; T.atEnd = true; }
+  if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; if (moves && !folds && (grew || come || scroller.clientHeight !== high)) { by = scroller.scrollTop - top; const n = runMoves.turned(ran) ? by : dcard() !== cardH ? cardPart(by, high - scroller.clientHeight) : 0; glide(n); closer = rise(by - n); } T.stick = false; T.atEnd = true; }
   if (!T.still && !member && !folds) { if (T.atEnd) inView.after(); else inView.follow(); }
-  if (sent) sentMoves.go(sent);
+  if (sent) sentMoves.go(sent, closer);
   runMoves.go(ran, by); foldMoves.go(sheets); place.go(swap); if (moves && !folds) piecesCome(come, sayEl());
   T.drawnOnce = true;
   T.room.trim();
@@ -1753,7 +1754,7 @@ const emptyBox = (id) => {
   if (less <= 0 || !sc) return;
   // (It's smaller at once; its top edge and the conversation above come down together.)
   if (T.atEnd) sc.scrollTop = sc.scrollHeight;
-  glide(T.atEnd ? sc.scrollTop - top : 0, less);
+  rise(T.atEnd ? sc.scrollTop - top : 0, less);
 };
 document.addEventListener('submit', async (e) => {
   e.preventDefault();

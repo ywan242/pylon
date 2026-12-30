@@ -65,6 +65,8 @@ function runMover(o) {
     const l = cards();
     return l.length ? { wide: o.holder().clientWidth, l: new Map(l.map((x) => [o.key(x), size(x)])) } : null;
   }
+  // Whether one that was there looks another way now (run, say): then it's that which moves the conversation.
+  const turned = (a) => !!a && cards().some((x) => { const y = a.l.get(o.key(x)); return !!y && y.look !== x.dataset.look; });
   // After. by: how far the conversation glides by itself (it has set out already).
   function go(a, by = 0) {
     if (!a || o.still()) return;
@@ -110,7 +112,7 @@ function runMover(o) {
     el.append(g);
     if (stays) comes(el.querySelector('.rcwords')); else for (const y of el.children) if (y !== g) comes(y, 80);
   }
-  return { was, go };
+  return { was, turned, go };
 }
 if (typeof module !== 'undefined') module.exports = { runHtml, runMover, runCopied, runPicked, runLine, runAt, runDir };
 if (typeof document !== 'undefined') document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.runcard .rcwords[role=button]')) { e.preventDefault(); e.target.click(); } });
