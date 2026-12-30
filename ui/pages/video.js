@@ -271,14 +271,15 @@ function hit(x, y) {
   if (line) { const r = S.rows[Number(line.dataset.i)]; return Object.assign(moment(r.at), { anchor: { kind: 'el', path: r.kind === 'chapter' ? `the chapter “${r.text}”` : `what’s said: “${cut(r.text, 300)}”` }, rect: boxOf(line), label: `“${cut(r.text, 40)}”` }); }
   return null;
 }
-// Where a comment shows: on the picture while its moment is up, else at its time in the strip.
-function rect(it) {
+// Where a comment shows: on the picture while its moment is up, else at its time in the strip. box: for the one being
+// written: with its time scrolled out of sight it waits at that edge, still above the strip.
+function rect(it, box) {
   if (!S.P || S.vers) return null;
   const t = Number(it.board) || 0, a = it.anchor || {};
   if (a.w && !player.playing && Math.abs(player.t - t) < 0.06) { const p = picRect(); return { x: p.x + a.x * p.k, y: p.y + a.y * p.k, w: a.w * p.k, h: a.h * p.k }; }
   const r = $('strip').getBoundingClientRect();
-  const x = view.x(Math.min(t, S.P.length));
-  return r.height && x > -1 && x < view.room + 1 ? { x: xAt(Math.min(t, S.P.length)) + 4, y: r.top + 20, w: 0, h: 0, bare: true, above: r.top } : null; // (its box over the strip, so the clip stays in view)
+  const x = view.x(Math.min(t, S.P.length)), near = Math.max(0, Math.min(view.room, x));
+  return r.height && (box || (x > -1 && x < view.room + 1)) ? { x: xAt(Math.min(t, S.P.length)) - x + near + 4, y: r.top + 20, w: 0, h: 0, bare: true, above: r.top } : null; // (its box over the strip, so the clip stays in view)
 }
 const C = pylonComments({
   mount: () => document.body,

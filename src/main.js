@@ -700,8 +700,8 @@ function onShown() {
   seenTask();
   if (!isTask(t)) lastTab[src] = t.id;
   // A task's page that loaded while another was in front said where its panel goes too early (only
-  // the page in front may): ask it again now.
-  else if ((!pane || pane.owner !== t.id) && !t.wc.isDestroyed()) t.wc.send('page:pane', { again: true });
+  // the page in front may): ask it again now. Its panel shut is asked too: it may have opened meanwhile.
+  else if ((!pane || pane.owner !== t.id || !pane.open) && !t.wc.isDestroyed()) t.wc.send('page:pane', { again: true });
   // A task's page is opened from the panel each time; keep the last ones open, close the rest.
   const old = tabs.all().filter((x) => x !== t && isTask(x)).sort((a, b) => (b.shownAt || 0) - (a.shownAt || 0)).slice(KEEP_TALKS);
   for (const x of old) tabs.close(x.id);

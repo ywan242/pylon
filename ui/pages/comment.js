@@ -8,7 +8,7 @@
 //
 // o: { mount (where its element goes), area() (the screen rect it may draw in), hit(x, y) → { anchor,
 //   rect, label, board, boardTitle } | null (or a promise of it), drag(x0, y0, x1, y1) → the same, or null where areas
-//   aren't a thing, rect(item) → the part's screen rect now (bare: its words only on pointing), or null, call(op, args), bar({ on, label,
+//   aren't a thing, rect(item, box) → the part's screen rect now (bare: its words only on pointing), or null (box: for the one being written, also where it's nearest to when out of sight), call(op, args), bar({ on, label,
 //   key }), on(item | null) (the one being written, or pointed at in its conversation), pans (the page under it takes the scroll wheel itself), wheel(e) (it's scrolled elsewhere),
 //   apart (its marks aren't in the page's picture), write(draft) (a draft is written on elsewhere) }
 // What a part is called: “Buy now button”, “Text “Free delivery””, an image.
@@ -158,7 +158,7 @@ function pylonComments(o) {
     const box = $('boxes').querySelector('.box');
     if (box && S.cur) {
       // (One opened again waits a moment for where its part is; gone, it's near the top.)
-      const its = o.rect(S.cur) || S.cur.rect, since = box._at || (box._at = Date.now()), r = its || { x: A.left + A.width / 2 - 160, y: A.top + 48, w: 320, h: 0 };
+      const its = o.rect(S.cur, true) || S.cur.rect, since = box._at || (box._at = Date.now()), r = its || { x: A.left + A.width / 2 - 160, y: A.top + 48, w: 320, h: 0 };
       box.style.opacity = its || Date.now() - since > 500 ? '' : '0';
       const W = box.offsetWidth, H = box.offsetHeight;
       const x = r.x - A.left, y = r.y - A.top;
