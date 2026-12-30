@@ -15,16 +15,18 @@ const beat = () => { if (!beatAt) { beatAt = performance.now(); queueMicrotask((
 // How a conversation comes to its place at its end, on the Mac (moving.js) and the phone (phone/saying.js). It's laid out and scrolled at
 // once; a transform brings it there. What an agent adds and what the user sends (rise) goes up at one even speed and then stops; more that
 // comes meanwhile goes on at that speed. A card, or something folded (glide), goes on the spring, in step with the card's edge.
-// speed: px a second (12 a frame at 60 a second, 6 at 120: whole pixels); most: never further behind than this (167 ms): what's higher starts closer.
-const EVEN = { speed: 720, most: 120 };
-// → how far in so many ms. A frame's time may be a millisecond off (Safari's are whole ones): the same step for each all the same.
-function evenStep(ms) { const f = ms * 0.12, n = Math.round(f); return (n && Math.abs(f - n) < 0.15 ? n / 0.12 : ms) * EVEN.speed / 1000; }
+// speed: px a second (12 a frame at 60 a second, 6 at 120); ms: what has further to go goes faster, evenly too, to be there in this.
+const EVEN = { speed: 720, ms: 160 };
+// → the speed for so far (whole pixels a frame), and how far that is in so many ms. A frame's time may be a millisecond off (Safari's are
+// whole ones): the same step for each all the same.
+const evenPace = (px) => Math.max(EVEN.speed, Math.ceil(Math.abs(px) / EVEN.ms * 1000 / 120) * 120);
+function evenStep(ms, pace) { const f = ms * 0.12, n = Math.round(f); return (n && Math.abs(f - n) < 0.15 ? n / 0.12 : ms) * pace / 1000; }
 // o: { holder(): what moves, view(): what scrolls, box(px): the message box is drawn that much higher, moved(): it's put elsewhere, rested(): it's over }
 function glider(o) {
-  // How far there's still to go: y on the spring, v its speed; e at the even speed; box: the same for the box's height, as it gets
+  // How far there's still to go: y on the spring, v its speed; e at the even speed, pace: how fast; box: the same for the box's height, as it gets
   // smaller. at: the spring's time, f: the last frame's (0: it was a while ago); wait: until when it stays,
   // with something gone at its end (the box, empty again): what comes next takes that room, and it needn't go down first; keeps: it's a layer of its own though nothing moves.
-  const G = { y: 0, v: 0, e: 0, box: 0, raf: 0, at: 0, f: 0, wait: 0, keeps: false };
+  const G = { y: 0, v: 0, e: 0, pace: 0, box: 0, raf: 0, at: 0, f: 0, wait: 0, keeps: false };
   const even = () => { const n = window.devicePixelRatio || 1; return Math.round(G.e * n) / n; };
   // → whether it may move. (No frames for a while: the page is off screen, and it's simply where it should be.)
   function may() { if (!still() && !(G.raf && beat() - G.at > 200)) return true; end(); return false; }
@@ -37,19 +39,20 @@ function glider(o) {
     G.y = Math.max(-most, Math.min(most, G.y + by));
     start();
   }
-  // → how much closer it started than where it was
+  // → how much closer it started than where it was (higher than the view). More that comes meanwhile may make it faster, never slower.
   function rise(by, less = 0) {
     if ((!by && less <= 0) || !may()) return 0;
-    const to = G.e + by;
-    G.e = Math.max(-EVEN.most, Math.min(EVEN.most, to)); G.box = Math.min(EVEN.most, G.box + Math.max(0, less));
+    const to = G.e + by, most = o.view().clientHeight, was = G.e || G.box ? G.pace : 0;
+    G.e = Math.max(-most, Math.min(most, to)); G.box = Math.min(most, G.box + Math.max(0, less));
+    G.pace = Math.max(was, evenPace(Math.max(Math.abs(G.e), G.box)));
     if (by < 0) G.wait = beat() + 250;
     start();
-    return Math.max(0, to - EVEN.most);
+    return Math.max(0, to - most);
   }
   function go(at) { [G.y, G.v] = spring(G.y, G.v, Math.max(0, at - G.at) / 1000); G.at = Math.max(G.at, at); }
   function on(at) {
     go(at);
-    if (G.f) { const n = evenStep(Math.max(0, at - G.f)); if (G.e > 0) G.e = Math.max(0, G.e - n); else if (at > G.wait) G.e = Math.min(0, G.e + n); G.box = Math.max(0, G.box - n); }
+    if (G.f) { const n = evenStep(Math.max(0, at - G.f), G.pace); if (G.e > 0) G.e = Math.max(0, G.e - n); else if (at > G.wait) G.e = Math.min(0, G.e + n); G.box = Math.max(0, G.box - n); }
     G.f = at;
     if (Math.abs(G.y) < 0.3 && !G.e && !G.box) { end(); return; }
     put();
@@ -165,4 +168,4 @@ function fadeIn(el, on, now) {
     at = a;
   }
 }
-if (typeof module !== 'undefined') module.exports = { WORDS, less, still, spring, beat, EVEN, evenStep, glider, cardPart, piecesNow, piecesOf, piecesIn, piecesCome, fadeWords };
+if (typeof module !== 'undefined') module.exports = { WORDS, less, still, spring, beat, EVEN, evenPace, evenStep, glider, cardPart, piecesNow, piecesOf, piecesIn, piecesCome, fadeWords };

@@ -2,7 +2,7 @@
 // A message sent while the agent writes (docs/DESIGN-SYSTEM.md, "Motion rules"): the Mac's page and the phone's. The words over it get
 // longer line by line; it stays where it is, at the end, and they come up from behind it. And the conversation at its end never goes
 // back down: the line under a message that waited ("Queued") leaves its room until what comes next takes it.
-// o: { holder: what moves (its lower border is that room), rows(): what may stay so, now(): what moves gets to this moment, even(): how far it still has to go at the even speed (glider, words.js), speed, most: that speed, still }
+// o: { holder: what moves (its lower border is that room), rows(): what may stay so, now(): what moves gets to this moment, even(): how far it still has to go at the even speed (glider, words.js), pace(px): that speed for so far, still }
 const SENT_ROOM = 64; // (more than a few lines gone is something else: a message taken back)
 function sentMover(o) {
   const M = { on: new Map(), room: 0 }; // on: element → how much of what's still to go it doesn't go along with
@@ -34,7 +34,7 @@ function sentMover(o) {
     if (!goes) { if (M.room) room(0); } else if (less > 0 && less <= SENT_ROOM) room(M.room + less); else if (less && M.room) room(Math.max(0, less > 0 ? 0 : M.room + less));
   }
   // It's scrolled, and what's left to go is set: one that was there stays where it was, as far as that's what moves it. Put elsewhere in
-  // the conversation (taken up, or a line came over it), it goes there by itself, at the same speed. closer: how much closer the rest started.
+  // the conversation (taken up, or a line came over it), it goes there by itself, evenly too. closer: how much closer the rest started.
   function go(w, closer = 0) {
     if (o.still()) { end(); return; }
     const had = new Map([...M.on.keys()].map((el) => [el, up(el)])), on = new Map();
@@ -42,7 +42,7 @@ function sentMover(o) {
       if (!w.l.has(k)) continue;
       const off = w.l.get(k) - top(el) - (had.get(el) || 0), n = Math.max(0, Math.min(o.even(), -off)), own = off > 0 ? Math.max(0, off - closer) : off + n;
       if (n > 0.3) on.set(el, n);
-      if (Math.abs(own) > 1) { const y = Math.max(-o.most, Math.min(o.most, own)); el.animate([{ transform: `translateY(${y}px)` }, { transform: 'none' }], Math.abs(y) / o.speed * 1000); }
+      if (Math.abs(own) > 1) { const y = Math.max(-innerHeight, Math.min(innerHeight, own)); el.animate([{ transform: `translateY(${y}px)` }, { transform: 'none' }], Math.abs(y) / o.pace(y) * 1000); }
     }
     for (const el of had.keys()) if (!on.has(el)) el.style.translate = '';
     M.on = on; put();
