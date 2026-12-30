@@ -339,8 +339,8 @@ frame, 28px (the phone 44): how it goes as a sign, the command in one line, when
 time, and Show (the phone: Stop); when it asks something, "Waiting for you". Clicked, the row's command scrolls too, with its
 folder, when, and Copy under it, on the phone also the end of what it printed. It tells only of runs started from it: suggested
 again in the same words, the new one is a card with Run, and the older one keeps its result (`runFor`, ui/pages/steps.js).
-- *Moving:* the card's frame shrinks to the row and fades in 240ms, its words go in 100ms, the row's come in 240ms; what's
-  under it (over it, at the end of the conversation) comes along on the conversation's spring. Nothing moves with less motion.
+- *Moving:* the card's frame is gone at once and the row fades in, 100ms; what's under it (over it, at the end of the conversation)
+  comes along, 160ms at most. Nothing moves with less motion.
 
 **Dialog** `ui-dialog`: centered, 440px (or 560px), `--bg-raised`, `--e-3`, `--r-xl`, 24px padding;
 title `--t-md`; buttons at the bottom right, primary last. Over a `--scrim`. Fades in
@@ -496,7 +496,7 @@ Drawn in the design "Nimble and light"; every animation should feel nimble and l
 
 1. What appears fades in where it stands: `--d-fade`.
 2. What changes place moves: 720px a second, never longer than `--d-move` (what has further to go goes faster).
-   So does a conversation; what the user moves in it (a card, a line opened) is on a spring that rests after 360ms.
+   So does a conversation, and what the user moves in it (a card, a line opened).
 3. Everything at an even speed (`--ease`): no slow end, no bounce, no scale.
 4. What the person closes is gone at once. What goes by itself (a toast) fades: `--d-fade`.
 5. One thing, one movement: all of it begins together, no delays, no word after word.
@@ -517,47 +517,46 @@ Drawn in the design "Nimble and light"; every animation should feel nimble and l
 
 `ui/pages/moving.js` (and `saying.js`, for an answer being written; on the phone `phone/saying.js`; what both share is in
 `words.js`). Everything is laid out at once
-where it ends up; a transform brings it there.
+where it ends up; a transform brings it there. All of it keeps the rules above: what comes fades in where it stands, 100ms; what makes
+room for it, or takes the room that's free, goes at one even speed, 720px a second and 160ms at most; both begin together.
 
 - **Following at the end** (`glider` in `words.js`, one for the Mac and the phone): what the agent adds, and a message sent, bring the
   conversation up at one even speed, 720px a second, and it simply stops: no slow end, no surge. By time, so it's 12px a frame at 60 a
   second and 6 at 120, on whole pixels. What has further to go goes faster, just as evenly, to be there in 160ms (higher than the view: its last view's height);
-  what comes in meanwhile may make it faster, never slower, until it rests. It never starts with a jump. Never down. What the user does with a card or a line, and a turn that folds, is on the spring
-  (critically damped, 18 a second); both can go on at once. While a turn goes on the conversation stays a layer of its own.
+  what comes in meanwhile may make it faster, never slower, until it rests. It never starts with a jump. Never down. What the user does with a card or a line, and a turn that folds, moves by the same rule,
+  in step with the card's edge; both can go on at once. While a turn goes on the conversation stays a layer of its own.
   Scrolled up, nothing in view moves; a hand on the wheel ends a move. On the phone a finger that moves it up ends the following at once; within 8px of the end, let go,
   it follows again.
-- **Your message**: fades in, 240ms, and comes up with the conversation at its even speed; the box's top edge comes down in the same move.
+- **Your message**: fades in, 100ms, and comes up with the conversation at its even speed; the box's top edge comes down in the same move.
 - **The row at work** (`rowmove.js`, the Mac and the phone; drawn in "The running row, moving"): one line over the message box,
   outside what scrolls, so its distance to the box never changes; the conversation keeps room for it at its end (`.rowroom`).
-  On the phone it's in one line with Talk, as wide as Talk leaves free (10px between), and the room is there for as long as the
+  On the phone it's in one line with Talk, both 44px high, as wide as Talk leaves free (10px between), and the room is there for as long as the
   conversation is: words that start or a turn that ends move nothing.
-  At most 360px wide (the phone 320), whole words, then "…". It comes in 160ms and goes (100ms) once the turn
-  ends; while an answer is written it stays, and says so. Another message: the old words go up 6px in 100ms, the new ones come from 10px below, word by
-  word; those both start with stay. The width follows in 360ms on the spring. Its mark is Pylon's crystal, light going round its four faces, 1.8s a round (drawn in "A new mark for working"; only here, everywhere else at work
+  At most 360px wide (the phone 320), whole words, then "…". It fades in, and out once the turn
+  ends, 100ms; while an answer is written it stays, and says so. Another message: the old words go up 6px and out while the new ones come
+  from 6px below, 100ms, together; those both start with stay. The width follows in the same time. Its mark is Pylon's crystal, light going round its four faces, 1.8s a round (drawn in "A new mark for working"; only here, everywhere else at work
   keeps its dot); when it only waits, and with less motion, it rests with all faces lit. Each message stays 800ms at
   least, then the newest shows. Its list opens in the conversation, right above it (on the phone, over the page).
 - **An answer being written** (`words.js`): a paragraph, heading, list item, table or code block shows once it's all there, in one fade
-  of 240ms, and the conversation comes up once for it, evenly. A heading comes with what follows it; what's ready at once comes together; the
+  of 100ms, and the conversation comes up once for it, evenly. A heading comes with what follows it; what's ready at once comes together; the
   next piece waits 160ms. The last one comes as soon as the answer is there. Cut off (Stop, an error), what was
-  written so far shows, half a paragraph too. The words More opens on a card still fade in one after the other.
+  written so far shows, half a paragraph too. The words More opens on a card fade in all together.
 - **Your message, sent while it writes** (`sentmove.js`, the Mac and the phone): it comes in once and stays where it is; the words over
   it come up from behind it. What's at the end never goes back down in one step: a line that goes ("Queued") leaves its room
   until what comes next takes it. The box gets smaller in the same move: a message sent is one steady move, not two. Put elsewhere in
   the conversation (taken up), it goes there at the same speed.
 - **The newest words, in one place** (`place.js`, the Mac and the phone; drawn in "1. In one place, moving"): the old ones go up and out as the
-  new come from below, 360ms on the spring. Each stays 800ms at least, then the newest. "Working" to "Worked": the old word up 6px in 100ms,
-  the new one from 8px below. The line and what's over it stay put, also as the answer comes. Less motion: they just change.
-- **A turn opened at work folds into its line** (`foldmove.js`, the Mac and the phone): 450ms, `cubic-bezier(0.25, 0.2, 0.15, 0.95)`, once its answer is
-  all there. The answer stays put; what's over it comes down as the steps fade and close, then the line fades in. Scrolled up, or with
+  new come from below, 6px, 100ms, together. Each stays 800ms at least, then the newest. "Working" to "Worked": the same. The line and what's over it stay put, also as the answer comes. Less motion: they just change.
+- **A turn opened at work folds into its line** (`foldmove.js`, the Mac and the phone): 160ms at most, once its answer is
+  all there. The answer stays put; what's over it comes down as the steps fade and close and the line fades in. Scrolled up, or with
   something open or selected in it, it waits until you're back at the end. An old conversation opens folded, with no movement.
-- **Anything else new** (a message, a file): what's there makes way first, 100ms,
-  then it fades in rising 4px, 240ms.
+- **Anything else new** (a message, a file): fades in, 100ms, while what's there makes way.
 - **A card** over the box, and its row when folded (`cardmove.js`, the Mac and the phone; drawn in "Cards, moving"): one sheet.
-  Its bottom stays put and only its top edge travels, on the conversation's spring and in step with it, so the last row
+  Its bottom stays put and only its top edge travels, at the conversation's speed and in step with it, so the last row
   keeps its distance. The new card is laid out at once, where it ends up, and takes clicks there; its paper is drawn behind it
-  in pieces that slide, and afterwards it's the plain card again. Words cross-fade: out in 220ms folding, in 100ms
-  (sinking 8px) when the next comes up; in over 240ms. The one picked shows its tick for 160ms first; what was answered comes into the
-  conversation rising 12px. A click midway turns it from where it is. On the phone a swipe down takes the edge with
+  in pieces that slide, and afterwards it's the plain card again. Words cross-fade, 100ms. One answered is gone at
+  once, with no wait, and what's left comes down; it comes back if the answer didn't get through. What was answered fades into the
+  conversation. A click midway turns it from where it is. On the phone a swipe down takes the edge with
   the finger.
 - **The panel**: fades in where it stands, 100ms; the conversation is at its new width at once, what's read stays where
   it was. Shut, it's gone at once.
