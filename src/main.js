@@ -2487,14 +2487,15 @@ async function showUse(task, use) {
 // What an agent opened shows in a panel that's open; else it's the dot on the panel's button (fresh).
 // On every screen that shows the task: each has a page of its own for it (a website is this Mac's).
 // What a person opened themselves shows on their screen only.
-function beside(t, taskId, hands) {
+// asked: the user told the agent to open it, so it comes in front as if they had clicked.
+function beside(t, taskId, hands, asked) {
   const by = SCR.asked();
   if (!by && !hands) paneNew(taskId, t);
   SCR.each(() => {
     const a = tabs && tabs.active;
     if (!a || !isTask(a) || param(a, 'id') !== taskId || a.wc.isDestroyed()) return;
     const x = ownOf(t, taskId);
-    if (by) a.wc.send('page:pane', { tab: x.id, open: true });
+    if (by || asked) a.wc.send('page:pane', { tab: x.id, open: true });
     else reveal(x); // (a page that needs them: paneHands)
   }, by ? [by] : undefined);
 }
@@ -9315,7 +9316,7 @@ function openVideo(item, o) {
   else if (!o.quiet && !o.task) tabs.select(t.id);
   const under = o.task && (conns.task(o.task) || {}).under;
   if (under) { t.taskOf = under; pushState(); return t; }
-  if (o.task) { t.taskOf = o.task; pushState(); setTimeout(() => beside(t, o.task), 300); }
+  if (o.task) { t.taskOf = o.task; pushState(); setTimeout(() => beside(t, o.task, false, o.asked), 300); }
   return t;
 }
 let videoWork = null;
@@ -12038,6 +12039,8 @@ async function testCommand(cmd, arg) {
       await wait(900);
       out.push({ name: 'shut again once it’s done', ok: !(pane && pane.open) });
       if (d) await check('a design the agent opened', async () => { step(`pyl designs open "${d.item}"`); return agent(() => openDesign(d.item, { task: id, ws: B.id })); }, false);
+      const v = B.videos && B.videos.list()[0];
+      if (v) await check('a video the user asked the agent to open', async () => { step(`pyl video open "${v.item}" --asked`); return agent(() => openVideo(v.item, { task: id, ws: B.id, asked: true })); }, true);
       if (d) await check('a design the user clicked', async () => SCR.here.run(() => openDesign(d.item, { task: id, ws: B.id })), true);
       if (n) await check('a note the user clicked', async () => SCR.here.run(() => openNote(n.rel, { task: id, ws: B.id })), true);
     } finally { signWaits.drop(id, 'test'); conns.updateTask(id, { steps: steps0, status: status0, waiting: '' }); }
@@ -13397,7 +13400,7 @@ async function start() {
       image: (prompt, out, o) => images.make(prompt, out, o) } : null; },
     dashboards: (ctx) => { const B = bundle(wsFor(ctx)), here = B.id === wsNow(); return dashboardsConn() ? { store: B.dashboards, conn: dashboardsConn(), open: (item, c) => openDashboard(item, { task: c.task || '', ws: B.id }),
       run: (item, t, who, c) => dashRefresh(B, item, t, { who, ctx: c, quiet: false }) } : null; },
-    video: (ctx) => { const B = bundle(wsFor(ctx)), V = videoMain(); return videosConn() ? { store: B.videos, conn: videosConn(), open: (item) => openVideo(item, { task: ctx.task || '', ws: B.id }),
+    video: (ctx) => { const B = bundle(wsFor(ctx)), V = videoMain(); return videosConn() ? { store: B.videos, conn: videosConn(), open: (item, asked) => openVideo(item, { task: ctx.task || '', ws: B.id, asked }), inFront: () => !!ctx.task && SCR.all().some((s) => { const a = s.tabs && s.tabs.active; return !!a && isTask(a) && param(a, 'id') === ctx.task; }),
       look: (item, a) => V.look(B.id, item, a), make: (item, out, a) => V.make(B.id, item, out, a), hear: (item, f, a) => V.hear(B.id, item, f, a), convert: (item, f) => V.convert(B.id, item, f) } : null; },
     notesUi: { open: (rel, ctx) => openNote(rel, { task: ctx.task || '', quiet: !ctx.task, ws: wsFor(ctx) }), shot: shotNote, exportTo: exportNote },
     appsStore: (ctx) => bundle(wsFor(ctx)).apps,
