@@ -251,11 +251,11 @@ function mTop() {
 }
 function mTo(top) { const sc = $('mscroll'); sc.scrollTop = (Math.round((top.day - C.mFrom) / (7 * 86400000)) + top.part) * C.mWh; }
 function mSize() { C.mWh = weekH(); $('mscroll').style.setProperty('--wh', C.mWh + 'px'); }
-function toMonth(d, smooth) {
+function toMonth(d) {
   const sc = $('mscroll');
   if (!sc) return;
   const wk = Math.round((monday(d) - C.mFrom) / (7 * 86400000));
-  sc.scrollTo({ top: wk * weekH(), behavior: smooth ? 'smooth' : 'auto' });
+  sc.scrollTop = wk * weekH();
 }
 let mBusy = false;
 async function monthScroll() {
@@ -372,7 +372,6 @@ function openPop(it, el) {
       <div class="acts">${POP_COMMENT}</div>`;
   }
   const p = $('pop');
-  clearTimeout(popT); p.classList.remove('leaving');
   p.innerHTML = h;
   p.hidden = false;
   const r = el.getBoundingClientRect();
@@ -384,11 +383,8 @@ function openPop(it, el) {
   for (const x of document.querySelectorAll('[data-item].sel')) x.classList.remove('sel');
   el.classList.add('sel');
 }
-// Leaving: a quick fade (the shared popover's .leaving), then hidden.
-let popT = null;
 function closePop() {
-  const p = $('pop');
-  if (!p.hidden && !p.classList.contains('leaving')) { p.classList.add('leaving'); clearTimeout(popT); popT = setTimeout(() => { p.hidden = true; p.classList.remove('leaving'); }, 100); }
+  $('pop').hidden = true;
   C.sel = ''; for (const x of document.querySelectorAll('[data-item].sel')) x.classList.remove('sel'); }
 
 /* ---------- New / edit: say it, check what Pylon understood, add ---------- */
@@ -508,10 +504,10 @@ document.addEventListener('click', async (e) => {
     else if (C.view === 'month') {
       const to = new Date(C.at.getFullYear(), C.at.getMonth() + n, 1);
       const [a, b] = range();
-      if (to - a >= 7 * 86400000 && addDays(to, 42) <= b) { toMonth(to, true); return; }
+      if (to - a >= 7 * 86400000 && addDays(to, 42) <= b) { toMonth(to); return; }
       C.at = to; C.mFrom = null;
     }
-    else { const sc = $('yscroll'); if (sc) sc.scrollBy({ top: n * sc.clientHeight * 0.9, behavior: 'smooth' }); return; }
+    else { const sc = $('yscroll'); if (sc) sc.scrollBy({ top: n * sc.clientHeight * 0.9 }); return; }
     load(); return;
   }
   if ((b = el('[data-view]'))) { C.view = b.dataset.view; C.mFrom = null; try { localStorage.setItem('calView', C.view); } catch (err) { /* not kept */ } load(); return; }

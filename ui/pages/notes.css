@@ -40,10 +40,10 @@ body.framed.notepage .pgbar { display: none; } /* beside a task the panel's bar 
 
 /* Who just changed the note, in their color (whoColor), white text on it. */
 .nwho { margin-left: var(--s-2); height: 18px; display: inline-flex; align-items: center; padding: 0 6px; border-radius: var(--r-sm); background: var(--m); color: #FFFFFF; font-size: var(--t-xs); font-weight: var(--w-label); white-space: nowrap; }
-.nwho.go { animation: ui-rise var(--d-base) var(--ease-out), nwho-out var(--d-fast) var(--ease-in) 4.85s forwards; }
+.nwho.go { animation: ui-fade var(--d-fade) var(--ease), nwho-out var(--d-fade) var(--ease) 4.85s forwards; }
 @keyframes nwho-out { to { opacity: 0; } }
 .notepage .pgbar { flex: none; }
 /* Its name is in the bar only once its heading has scrolled away. */
-.notepage #pbName { transition: opacity var(--d-fast) var(--ease-out); }
+.notepage #pbName { transition: opacity var(--d-fade) var(--ease); }
 .notepage.titled #pbName { display: none; }
 .notepage.titled .pgbar .meta { margin-left: 0; }

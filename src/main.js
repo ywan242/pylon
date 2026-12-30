@@ -2308,36 +2308,16 @@ function dockDot() {
 
 /* ---------- Layout ---------- */
 const sideHidden = () => welcoming || (SCR.now().sideHidden === null ? !!settings.get('panelHidden') : SCR.now().sideHidden);
-// Hidden or shown, the page slides over the side panel (which stays where it is, under it).
-const SLIDE_MS = 240; // --d-slow
-// --ease-move, cubic-bezier(0.4, 0, 0.2, 1), as the tab row beside it moves.
-function easeMove(k) {
-  let a = 0, b = 1, t = k;
-  for (let i = 0; i < 14; i++) { t = (a + b) / 2; const x = 1.2 * t * (1 - t) * (1 - t) + 0.6 * t * t * (1 - t) + t * t * t; if (x < k) a = t; else b = t; }
-  return k >= 1 ? 1 : 3 * t * t * (1 - t) + t * t * t;
-}
-function sideX() {
-  if (!slide) return sideHidden() ? 0 : SIDE;
-  return Math.round(slide.from + (slide.to - slide.from) * easeMove(Math.min(1, (Date.now() - slide.at) / SLIDE_MS)));
-}
+const sideX = () => (sideHidden() ? 0 : SIDE);
 function setSideHidden(on) {
   if (welcoming) return prefs(); // Welcome fills the window
   if (!!on !== sideHidden()) {
-    const from = sideX();
-    if (slide) clearInterval(slide.timer);
-    slide = null;
     if (SCR.now() === SCR.here) settings.set('panelHidden', !!on); else SCR.now().sideHidden = !!on;
-    sendPages('side', null); // a page behind too: its header has made room before it's shown
-    let still = false;
-    try { still = systemPreferences.getAnimationSettings().prefersReducedMotion; } catch (e) { /* not known: move */ }
-    if (!still && win && !win.isDestroyed() && win.isVisible()) {
-      slide = { from, to: on ? 0 : SIDE, at: Date.now() };
-      slide.timer = setInterval(() => {
-        if (Date.now() - slide.at >= SLIDE_MS) { clearInterval(slide.timer); slide = null; }
-        layout();
-      }, 12);
-    }
   }
+  // (said first, and to a page behind too: a page's header makes room for the window's buttons as it takes its new
+  // width, not frames later)
+  for (const t of tabs.all()) if (/^browser:/.test(t.wc.getURL())) t.wc.send('page:sidehid', sideHidden() && bare(t));
+  sendPages('sidehid', null); // (those drawn on another device, or on another screen, ask for it themselves)
   layout(); pushState(); send('prefs', prefs()); return prefs();
 }
 // Pages with no tab row above them: those that are one page (Home, a task, Settings…), and a
@@ -2352,11 +2332,8 @@ function pageBounds(t) {
   // With the side panel hidden, pages take the whole width; Pylon's own pages (above) leave room on
   // their header for the window's buttons and the show-panel button (page.css, sidehid.js).
   const top = (bare(t) ? 0 : STRIP) + (t && (kindOf(t) === 'web' || kindOf(t) === 'app') ? BAR : 0);
-  // While the side panel slides, a website (or a task with a page beside it) keeps one width and only
-  // moves: laying it out again at every step would stutter.
   const x = sideX();
-  const still = slide && t && (kindOf(t) === 'web' || (pane && pane.open && pane.owner === t.id));
-  return { x, y: top, width: Math.max(0, w - (still ? 0 : x) - GAP), height: Math.max(0, h - top - GAP) };
+  return { x, y: top, width: Math.max(0, w - x - GAP), height: Math.max(0, h - top - GAP) };
 }
 function layout() {
   // A page can still navigate while Pylon quits, after its window has gone.
@@ -2367,7 +2344,7 @@ function layout() {
   // back there resized the page twice on every refresh, and pages that lay out again on resize
   // (the AWS console, carousels) flashed while an agent worked.
   const p = paneNow();
-  for (const t of tabs.all()) if (t !== p && !t.away && !isHeld(t) && !drawnFar(t) && (!slide || t === tabs.active)) setBounds(t.view, pageBounds(t));
+  for (const t of tabs.all()) if (t !== p && !t.away && !isHeld(t) && !drawnFar(t)) setBounds(t.view, pageBounds(t));
   placePane();
   placeFloat();
   placeNote();
@@ -2430,8 +2407,13 @@ const farUrl = (url, c) => `browser://away/?state=web&back=1&by=${encodeURICompo
 // The page's own scale: its width on screen over its width in CSS pixels (its zoom factor can
 // say otherwise, and then the page beside it landed off its spot).
 function paneRect() {
-  const a = tabs.active, b = pageBounds(a), r = pane.rect, z = pane.vw > 0 ? b.width / pane.vw : a.wc.getZoomFactor() || 1;
-  return { x: Math.round(b.x + r.x * z), y: Math.round(b.y + r.y * z), width: Math.max(0, Math.round(r.width * z)), height: Math.max(0, Math.round(r.height * z)) };
+  // The page around it just got wider or lower (the left panel hidden, the window sized): it stretches with it at once,
+  // before that page has said its new place, so it never stands a frame at a size that's neither.
+  const b = pageBounds(tabs.active), r = pane.rect, z = pane.z;
+  // (col: the column left of it, as its CSS says it: least, share of the page's width, most)
+  const c = pane.col, col = (w) => Math.min(c[2], Math.max(c[0], c[1] * w)), was = c ? col(pane.bw / z) : 0;
+  const by = c && Math.abs(was - r.x) < 3 ? (col(b.width / z) - was) * z : 0;
+  return { x: Math.round(b.x + r.x * z + by), y: Math.round(b.y + r.y * z), width: Math.max(0, Math.round(r.width * z + b.width - pane.bw - by)), height: Math.max(0, Math.round(r.height * z + b.height - pane.bh)) };
 }
 // Only when something changed: each call can make the page lay itself out again.
 const radii = new WeakMap();
@@ -2487,10 +2469,10 @@ function placeFloat() {
   }
   const id = param(a, 'id');
   if (floatFor !== id) { floatFor = id; floatSize = { w: 0, h: 0 }; floatView.webContents.loadURL(`browser://task/?id=${encodeURIComponent(id)}&float=1`); }
-  const b = pageBounds(a), r = pane.rect, z = pane.vw > 0 ? b.width / pane.vw : a.wc.getZoomFactor() || 1;
+  const r = paneRect();
   const w = Math.round(floatSize.w), h = Math.round(floatSize.h);
   if (!w || !h) { floatView.setVisible(false); return; }
-  setBounds(floatView, { x: Math.round(b.x + (r.x + r.width) * z - w - 14), y: Math.round(b.y + (r.y + r.height) * z - h - 14), width: w, height: h });
+  setBounds(floatView, { x: r.x + r.width - w - 14, y: r.y + r.height - h - 14, width: w, height: h });
   if (typeof floatView.setBorderRadius === 'function') floatView.setBorderRadius(h <= 44 ? Math.floor(h / 2) : 8);
   if (!floatView.getVisible()) floatView.setVisible(true);
 }
@@ -2709,8 +2691,7 @@ function placeVbar() {
   const b = a ? pageBounds(a) : { x: 0, y: 0, width: w, height: h };
   // A task with a page open beside it: over the conversation, not across both.
   if (a && isTask(a) && pane && pane.open && pane.owner === a.id && pane.rect) {
-    const z = pane.vw > 0 ? b.width / pane.vw : a.wc.getZoomFactor() || 1;
-    const col = Math.round(pane.rect.x * z);
+    const col = Math.round(pane.rect.x * pane.z);
     if (col > vbarBox.w + 24) b.width = col; // too narrow for it: across both, as before
   }
   const bw = Math.min(vbarBox.w, b.width - 24), lift = a && isTask(a) ? 92 + (a.dockCard ? Math.min(a.dockCard * (a.wc.getZoomFactor() || 1), b.height - 240) : 0) : 24;
@@ -11510,8 +11491,9 @@ async function pageCommand(t, cmd, arg) {
       if (tabs.active && t.id !== tabs.active.id) return false;
       const r = a.rect;
       const ok = r && [r.x, r.y, r.width, r.height].every((n) => Number.isFinite(n));
+      const b = pageBounds(t);
       const same = pane && pane.owner === t.id && pane.open === (!!a.open && !!ok) && pane.tab === String(a.tab || '');
-      pane = { at: same ? pane.at : Date.now(), owner: t.id, tab: String(a.tab || ''), open: !!a.open && !!ok, expand: !!a.expand && !!ok, rect: ok ? { x: r.x, y: r.y, width: r.width, height: r.height } : null, vw: Number(a.vw) || 0 };
+      pane = { at: same ? pane.at : Date.now(), owner: t.id, tab: String(a.tab || ''), open: !!a.open && !!ok, expand: !!a.expand && !!ok, rect: ok ? { x: r.x, y: r.y, width: r.width, height: r.height } : null, bw: b.width, bh: b.height, z: Number(a.vw) > 0 ? b.width / Number(a.vw) : t.wc.getZoomFactor() || 1, col: Array.isArray(a.col) && a.col.length === 3 && a.col.every(Number.isFinite) ? a.col : null };
       placePane();
       placeFloat();
       stack();

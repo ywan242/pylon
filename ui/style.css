@@ -20,7 +20,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 body { font: var(--t-base)/1.45 var(--font); color: var(--text); -webkit-font-smoothing: antialiased; user-select: none; cursor: default; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: default; }
-button, .tabw { transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out), box-shadow var(--d-fast) var(--ease-out); }
 [hidden] { display: none !important; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .grow { flex: 1; }
@@ -43,14 +42,12 @@ button, .tabw { transition: background-color var(--d-fast) var(--ease-out), colo
 #sideShow { display: none; margin-right: 6px; position: relative; }
 /* The panel hidden, something waits for you in it. */
 #sideShow.needs::after { content: ''; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--agent); box-shadow: 0 0 0 2px var(--side); }
-/* Hidden: the page (main.js, setSideHidden) and the tab row slide over it; it goes once covered. */
+/* Hidden: the page and the tab row take its room at once (main.js, setSideHidden). */
 body.sidehid { --sidew: 0px; }
 #side { width: 224px; }
-body.sidehid #side { visibility: hidden; transition: visibility 0s var(--d-slow); }
-#strip, #bar, #card { transition: left var(--d-slow) var(--ease-move), padding-left var(--d-slow) var(--ease-move); }
+body.sidehid #side { visibility: hidden; }
 body.sidehid #strip { padding-left: 92px; }
-body.sidehid #sideShow { display: grid; animation: ui-fade var(--d-slow) var(--ease-out); }
-@media (prefers-reduced-motion: reduce) { #strip, #bar, #card, body.sidehid #side { transition: none; } }
+body.sidehid #sideShow { display: grid; }
 .row.mic .kbd { margin-left: auto; font-size: calc(var(--fs) - 2.5px); color: var(--side-faint); box-shadow: inset 0 0 0 1px var(--side-line); border-radius: 4px; padding: 0 4px; line-height: 16px; }
 .row.mic.v-starting { color: var(--side-faint); }
 .row.mic.v-live, .row.mic.v-live .ico { color: #2E8B4E; }
@@ -105,8 +102,6 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 #side .plus:hover { background: var(--side-hover); color: var(--side-text); }
 .list { display: flex; flex-direction: column; gap: 1px; flex: none; }
 .wsi .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rowmenu.leaving { animation: none; opacity: 0; transition: opacity var(--d-fast) var(--ease-in); pointer-events: none; }
-@starting-style { .rowmenu.leaving { opacity: 1; } }
 .wsi { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px; border-radius: 6px; color: var(--side-text); text-align: left; width: 100%; }
 .wsi:hover { background: var(--side-hover); }
 .row { display: flex; align-items: center; gap: 8px; width: calc(100% - 16px); height: 28px; margin: 0 8px; padding: 0 8px 0 10px; border-radius: 6px; color: var(--side-text); font-weight: 400; text-align: left; flex: none; }
@@ -122,7 +117,7 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 .row .chip.fav { box-shadow: none; }
 .row .count { font-size: calc(var(--fs) - 1.5px); color: var(--side-faint); flex: none; font-weight: 400; }
 /* A service (a website and its APIs): its row opens to show them, indented under its name. */
-.row.svc .chev { color: var(--side-faint); flex: none; transition: transform var(--d-base) var(--ease-move); }
+.row.svc .chev { color: var(--side-faint); flex: none; transition: transform var(--d-fade) var(--ease); }
 .row.svc[aria-expanded="false"] .chev { transform: rotate(-90deg); }
 .row.sub { padding-left: 34px; }
 .row.on .count { color: var(--side-on-ico); }
@@ -155,7 +150,7 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 .wsl.cur .wsn { color: var(--side-dim); }
 .wsl .wsn .name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wsl .wsn:hover { color: var(--side-text); }
-.wsl .chev { display: grid; place-items: center; width: 14px; height: 14px; flex: none; transition: transform var(--d-base) var(--ease-move); }
+.wsl .chev { display: grid; place-items: center; width: 14px; height: 14px; flex: none; transition: transform var(--d-fade) var(--ease); }
 .wsl .chev.shut { transform: rotate(-90deg); }
 .wsl .cue { margin-left: 4px; }
 .wsl .wsplus { width: 22px; height: 22px; border-radius: 5px; display: none; place-items: center; color: var(--side-dim); flex: none; cursor: default; }
@@ -192,7 +187,7 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 .renaming .rname { flex: 1; min-width: 0; height: 24px; margin-left: -4px; padding: 0 4px; border-radius: 5px; border: 0; outline: 0; background: var(--field); color: var(--side-text); font: inherit; font-weight: 400; box-shadow: inset 0 0 0 1.5px var(--ember); }
 .trow.renaming .rname { margin-left: -5px; }
 .rerr { color: var(--bad); font-size: calc(var(--fs) - 1.5px); padding: 2px 18px 4px; line-height: 1.35; }
-.rowmenu { -webkit-app-region: no-drag; position: fixed; z-index: var(--z-menu); width: 206px; padding: 4px; border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--e-2); animation: ui-rise var(--d-base) var(--ease-out); display: flex; flex-direction: column; gap: 1px; }
+.rowmenu { -webkit-app-region: no-drag; position: fixed; z-index: var(--z-menu); width: 206px; padding: 4px; border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--e-2); animation: ui-fade var(--d-fade) var(--ease); display: flex; flex-direction: column; gap: 1px; }
 .rowmenu.waits { visibility: hidden; animation: none; }
 .rowmenu .wsi { gap: 9px; }
 .rowmenu .wsi.on { background: var(--hover); }
@@ -222,7 +217,8 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 .rowmenu .cb .p { background: var(--side-text); color: var(--side); }
 /* The sidebar's toast: the shared toast (ui-toast), at the sidebar's bottom left, no wider than it (the page covers the
    rest): longer words wrap, and the buttons go under them when they don't fit beside. */
-#sideToast { position: fixed; left: 12px; bottom: 12px; z-index: var(--z-toast); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; max-width: 200px; min-height: 36px; padding: 6px 6px 6px 4px; border-radius: var(--r-lg); background: var(--float); color: var(--on-float); box-shadow: var(--e-3); font-weight: var(--w-label); animation: ui-rise var(--d-base) var(--ease-out); }
+#sideToast { position: fixed; left: 12px; bottom: 12px; z-index: var(--z-toast); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; max-width: 200px; min-height: 36px; padding: 6px 6px 6px 4px; border-radius: var(--r-lg); background: var(--float); color: var(--on-float); box-shadow: var(--e-3); font-weight: var(--w-label); animation: ui-fade var(--d-fade) var(--ease); }
+#sideToast.leaving { opacity: 0; pointer-events: none; transition: opacity var(--d-fade) var(--ease); }
 #sideToast:not(:has(button)) { padding-right: 12px; } #sideToast span { flex: 1 0 auto; max-width: 100%; padding: 0 6px 0 8px; line-height: 18px; overflow-wrap: anywhere; }
 #sideToast button { height: 24px; padding: 0 8px; border: 0; border-radius: var(--r-md); background: none; color: var(--float-link); font-weight: var(--w-label); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 #sideToast button:hover { background: var(--float-soft); }
@@ -233,7 +229,6 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 .mark s, .tmark s { display: block; width: 5px; height: 5px; border-radius: 50%; background: var(--side-mute); }
 .trow.failed .mark s, .tmark.failed s { background: var(--bad); }
 .tmark { width: 16px; background: transparent; }
-@keyframes blink { 50% { opacity: 0; } }
 .foot { padding: 8px 0 12px; flex: none; position: relative; }
 .foot::before { content: ""; position: absolute; top: 0; left: 12px; right: 12px; border-top: 1px solid var(--side-line); }
 
@@ -333,10 +328,9 @@ body.nostrip #strip, body.nostrip #strip #tabs, body.nostrip #strip #tabs *, bod
 .clist .none { padding: 6px 8px; color: var(--text-faint); }
 
 /* ---------- Adding a connection ---------- */
-.modal { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; animation: ui-fade var(--d-slow) var(--ease-out); z-index: var(--z-modal); }
-@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+.modal { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; animation: ui-fade var(--d-fade) var(--ease); z-index: var(--z-modal); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
-.add { width: 560px; max-width: calc(100vw - 40px); border-color: transparent; box-shadow: var(--e-3); border-radius: var(--r-xl); background: var(--bg-raised); animation: ui-grow var(--d-slow) var(--ease-out); padding: 24px; display: flex; flex-direction: column; gap: 18px; user-select: none; }
+.add { width: 560px; max-width: calc(100vw - 40px); border-color: transparent; box-shadow: var(--e-3); border-radius: var(--r-xl); background: var(--bg-raised); animation: ui-fade var(--d-fade) var(--ease); padding: 24px; display: flex; flex-direction: column; gap: 18px; user-select: none; }
 .addhead { display: flex; align-items: center; justify-content: space-between; font-size: calc(var(--fs) + 5px); font-weight: var(--w-title); }
 /* As ui-seg, ui-field and ui-button in the design system. */
 .seg { display: inline-flex; padding: 2px; border-radius: var(--r-md); background: var(--bg-soft); box-shadow: inset 0 0 0 1px var(--line); gap: 2px; align-self: flex-start; }

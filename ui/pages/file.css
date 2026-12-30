@@ -56,16 +56,16 @@ body.pdfmode .view { overflow: hidden; }
 .pdfbar .grow { flex: 1; }
 .pdfbar .sep { width: 1px; height: 16px; background: var(--line); margin: 0 6px; }
 .pdfbar .pgs { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-.pdfbar input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--r-md); height: var(--h-sm); outline: none; transition: border-color var(--d-fast) var(--ease-out), box-shadow var(--d-fast) var(--ease-out); }
+.pdfbar input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--r-md); height: var(--h-sm); outline: none; }
 .pdfbar input::placeholder { color: var(--text-faint); }
 .pdfbar input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .pdfbar .pgn { width: 38px; text-align: center; padding: 0 4px; }
-.pdfbar .pb { height: var(--h-sm); min-width: var(--h-sm); padding: 0 6px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-dim); font: inherit; display: inline-grid; place-items: center; cursor: default; transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); }
+.pdfbar .pb { height: var(--h-sm); min-width: var(--h-sm); padding: 0 6px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-dim); font: inherit; display: inline-grid; place-items: center; cursor: default; }
 .pdfbar .pb:hover { background: var(--hover); color: var(--text); }
 .pdfbar .pb:active { background: var(--pressed); }
 .pdfbar .pb.zl { min-width: 46px; font-variant-numeric: tabular-nums; }
 .pdfbar .pb.sm { min-width: 22px; padding: 0 3px; }
-.pdfbar .pfind { position: relative; display: flex; align-items: center; gap: 2px; border-radius: var(--r-md); padding: 0 2px 0 var(--s-2); height: var(--h-sm); box-shadow: inset 0 0 0 1px var(--line-strong); transition: box-shadow var(--d-fast) var(--ease-out); }
+.pdfbar .pfind { position: relative; display: flex; align-items: center; gap: 2px; border-radius: var(--r-md); padding: 0 2px 0 var(--s-2); height: var(--h-sm); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .pdfbar .pfind:focus-within { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
 .pdfbar .pfind input { background: transparent; border: 0; width: 110px; padding: 0 6px; height: calc(var(--h-sm) - 2px); }
 .pdfbar .pfind input:focus { box-shadow: none; }

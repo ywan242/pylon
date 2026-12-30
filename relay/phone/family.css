@@ -17,7 +17,7 @@
 .fm-name i { font-style: normal; font-weight: 400; color: var(--text-dim); }
 .fm-head time { flex: none; font-size: var(--fm-small); color: var(--text-faint); white-space: nowrap; }
 .fm-fold { position: relative; flex: none; width: 24px; height: 24px; margin-left: auto; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-faint); display: grid; place-items: center; }
-.fm-fold svg { transition: transform 120ms ease-out; } .fm-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
+.fm-fold svg { transition: transform var(--d-fade) var(--ease); } .fm-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
 .fm-body { padding-left: 28px; user-select: text; -webkit-user-select: text; }
 .fm-body .rich { line-height: var(--fm-line); }
 .fm-cut { margin: 0; line-height: var(--fm-line); cursor: default; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .fm-cut span { color: var(--text-dim); }
@@ -60,7 +60,7 @@
 .fm-did > span { min-width: 0; overflow-wrap: anywhere; } .fm-did b { font-weight: 400; color: var(--text); }
 .fm-did > :is(b, i) { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .fm-did > i { flex: 0 9 auto; font-style: normal; font-size: var(--fm-small); color: var(--text-faint); }
 .fm-did > .fm-sign, .fm-did > .fm-turn, .fm-did > .fm-word { flex: none; } .fm-sign { display: grid; place-items: center; width: 16px; height: 16px; } .fm-isok { color: var(--ok); } .fm-isbad { color: var(--bad); }
-.fm-turn { display: grid; color: var(--text-faint); } .fm-turn svg { transition: transform 120ms ease-out; } .fm-did[aria-expanded="true"] > .fm-turn svg { transform: rotate(90deg); }
+.fm-turn { display: grid; color: var(--text-faint); } .fm-turn svg { transition: transform var(--d-fade) var(--ease); } .fm-did[aria-expanded="true"] > .fm-turn svg { transform: rotate(90deg); }
 .fm-spin { box-sizing: border-box; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--line-strong); border-top-color: var(--text-dim); animation: fm-round 800ms linear infinite; } @keyframes fm-round { to { transform: rotate(1turn); } }
 @media (hover: hover) {
   .fm-do:hover:not(:disabled) { background: var(--ask-soft, var(--hover)); } button.fm-did:hover, button.fm-did:hover > i { color: var(--text); }

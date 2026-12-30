@@ -29,7 +29,6 @@ class Screen {
       inNote: new Set(), // ids of app cards the note view has now
       lastTab: {}, // source → the tab last shown in it (never a task)
       curSrc: 'home', prevSrc: 'home', keysTo: '', connsFilter: '',
-      slide: null, // { from, to, at, timer } while the side panel moves
       pane: null, // the page beside a task: { owner: the task page's tab id, tab, rect, open }
       inPane: null, // the tab laid over it now
       floatView: null, floatFor: '', floatSize: { w: 0, h: 0 }, // the conversation over an expanded page
@@ -40,7 +39,7 @@ class Screen {
   }
   run(fn) { return scope.run(this, fn); }
 }
-const NAMES = ['win', 'ui', 'note', 'tabs', 'vbar', 'vbarBox', 'overlay', 'noteBox', 'inNote', 'lastTab', 'curSrc', 'prevSrc', 'keysTo', 'connsFilter', 'slide', 'pane', 'inPane', 'floatView', 'floatFor', 'floatSize', 'lastFocus', 'lastPage', 'overFrom'];
+const NAMES = ['win', 'ui', 'note', 'tabs', 'vbar', 'vbarBox', 'overlay', 'noteBox', 'inNote', 'lastTab', 'curSrc', 'prevSrc', 'keysTo', 'connsFilter', 'pane', 'inPane', 'floatView', 'floatFor', 'floatSize', 'lastFocus', 'lastPage', 'overFrom'];
 const APPS = ['notes', 'hooks', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'videos'];
 
 const here = new Screen('');

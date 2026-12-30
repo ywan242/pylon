@@ -11,7 +11,6 @@ const PLUS = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke
 const CHART = '<svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 13V8M6.33 13V4M9.67 13V6.5M13 13V3"/></svg>';
 // A motion token's value, in ms or as an easing.
 const tok = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-const msOf = (name, d) => { const v = tok(name); return v.endsWith('ms') ? parseFloat(v) : v.endsWith('s') ? parseFloat(v) * 1000 : d; };
 const EVERY = [[300, 'Every 5 min'], [900, 'Every 15 min'], [3600, 'Every hour'], [86400, 'Every day']];
 const everyText = (s) => { const e = EVERY.find((x) => x[0] === s); return e ? e[1].toLowerCase() : s < 3600 ? `every ${Math.round(s / 60)} min` : s < 86400 ? `every ${Math.round(s / 3600)} h` : `every ${Math.round(s / 86400)} d`; };
 
@@ -179,15 +178,16 @@ window.addEventListener('mouseup', () => {
   }
   if (m.later) render();
 });
-// Tiles glide to their new places (each starts where it was and eases into where it is now).
+// Tiles go to their new places from where they are on screen: 720px a second, 160ms (--d-move) at most.
 function slide(change) {
   const tiles = [...$('grid').querySelectorAll('.tile')];
   const before = new Map(tiles.map((el) => [el, el.getBoundingClientRect()]));
+  for (const el of tiles) for (const a of el.getAnimations()) if (a.id === 'slide') a.cancel(); // (one midway goes on from there)
   change();
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   for (const el of tiles) {
-    const a = before.get(el), b = el.getBoundingClientRect();
-    if (!a || (a.left === b.left && a.top === b.top)) continue;
-    el.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)` }, { transform: 'none' }], { duration: msOf('--d-slow', 240), easing: tok('--ease-move') || 'ease' });
+    const a = before.get(el), b = el.getBoundingClientRect(), x = a.left - b.left, y = a.top - b.top;
+    if (x || y) el.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], { id: 'slide', duration: Math.min(160, Math.hypot(x, y) / 0.72) });
   }
 }
 // New or changed tiles: one bar over them, “Assistant made 3 tiles.”, with Discard and Keep for them all.
@@ -374,9 +374,7 @@ function openAsk(anchor) {
 function closeAsk() {
   if (!S.asking) return;
   const a = S.asking.anchor;
-  const el = S.asking.el;
-  el.classList.add('leaving');
-  setTimeout(() => el.remove(), msOf('--d-fast', 100));
+  S.asking.el.remove();
   S.asking = null;
   if (a && a.setAttribute) { a.setAttribute('aria-expanded', 'false'); if (a.focus && document.contains(a)) a.focus(); }
 }
