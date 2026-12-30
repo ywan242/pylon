@@ -326,7 +326,7 @@ class Phones extends EventEmitter {
     // What a turn's one line stands for, opened there.
     l.handle('fold', did((a) => ({ items: foldOf(may(a.id), String(a.k || ''), this.o.name()) })));
     l.handle('past', did((a) => this.o.past({ before: String(a.before || ''), n: a.n | 0 })));
-    l.handle('say', did((a) => this.say(p, may(a.id), a)));
+    l.handle('say', did((a) => this.say(p, this.o.off(String(a.id || '')) || may(a.id), a))); // (off: an agent off the list, which this brings back)
     l.handle('file', did((a) => this.file(p, a)));
     l.handle('answer', did((a) => { may(a.id); if (!['allow', 'deny', 'answer', 'skip'].includes(a.choice)) return false; return this.o.answer(String(a.id), { q: String(a.q), choice: String(a.choice), picked: (Array.isArray(a.picked) ? a.picked : []).map(String) }, p.name); }));
     l.handle('decline', did((a) => { may(a.id); return this.o.decline(String(a.id), String(a.q), p.name); }));

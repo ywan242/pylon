@@ -115,6 +115,16 @@ went into Code.
 Agents make new ones without a card (only in another workspace is the user asked), and archive those they made under
 themselves (`madeBy` in src/main.js): the work goes as fast as the parts that go at once.
 
+Who gets a job: the one whose subject it is, by what it's for; being free is no reason. That one is at work and it can't
+wait: a helper for just that part. Nobody's subject: a new agent with a clear subject that goes on. A follow-up: who made it.
+
+An agent under its maker is for a topic, or for one piece of work (`--temporary`, `piece` on its task). One for a piece goes
+off the list by itself (src/pieces.js, looked at once a minute): its lead has read its result and that turn is over, it
+asked for nothing more, nothing of it runs, waits or asks, and an hour has passed; a day when the user wrote to it. Its lead
+hears it with its next turn, and a message from its lead brings it back, before another agent that has its name since; when
+that one is in the lead's team or wrote to it, the lead is asked which. What the user or a guest writes to it brings it back
+too, for a day at least. The user bringing it back (Settings › Archived) keeps it in the list. One for a topic never goes by itself, nor one from before this mark.
+
 What agents are told (`projectSystem`) is only what they can't know: places, commands, what Pylon does. How to work is left
 to them, as they get better by themselves, and to the setup: copies, joining, a lead, one that checks what it didn't make.
 

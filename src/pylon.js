@@ -23,6 +23,7 @@ const AS = require('./assistant');
 const SV = require('./services');
 const { makeHandover } = require('./handover');
 const CC = require('./cli-check');
+const PIECES = require('./pieces');
 // How messages that came while it works are put to the agent.
 const inboxWords = (text) => `[New message(s) while you work. Read them now and take them into account in what you do next (change course if they ask; answer messages from agents as they say):]\n${text}`;
 // The approval's outcome, and on ctx whether it was a no or no answer (the card ran out of time).
@@ -839,16 +840,17 @@ any other, in any workspace. A one-off job is an agent for just that job, not in
                                              If it has to wait for the user, you get a message saying
                                              for what: tell them
   pyl agents new "<name>" --about "<what it's for>" --handover "<what it should know>"
-      [--in <workspace>] [--under <agent> | --project <project>] [--attach "<name>"|<path>]
+      [--in <workspace>] [--under <agent> [--temporary] | --project <project>] [--attach "<name>"|<path>]
                                              make one, without asking (in another workspace, the
-                                             user is asked). Under yourself (--under "<your name>"):
-                                             --handover is its first job, and its answer comes back.
-                                             Else it's for a topic that will go on, and says hello to
-                                             the user from it. A first line that says what
-                                             it's about, then: what the user asked for, in their own
-                                             words; what you found (connections and what each can do,
-                                             files, limits); what's decided; what's still open. Only
-                                             what you know, no secrets. A long one: write
+                                             user is asked), for a clear subject nobody has yet; it
+                                             says hello to the user. Under yourself (--under "<your
+                                             name>") --handover is its first job, and its answer
+                                             comes back; --temporary: it's for that job only, and
+                                             off the list once you have the result (a message to it
+                                             brings it back). --handover: a first line that says
+                                             what it's about, then what the user asked for, in their
+                                             own words; what you found; what's decided; what's
+                                             still open. No secrets. A long one: write
                                              it to a file with your Write tool, not in the
                                              shell (a command with it in can be refused), and
                                              give --handover-file <path> instead
@@ -856,8 +858,7 @@ any other, in any workspace. A one-off job is an agent for just that job, not in
                                              it with --project go under that one, as its team
   pyl agents archive <agent>                 take an agent (and those under it) off the list; the user
                                              approves (not for one you made
-                                             under yourself). Nothing is deleted: its conversation, memory and
-                                             files are kept
+                                             under yourself). Nothing is deleted
   pyl agents restore <agent>                 bring an archived agent back
 
 Assistant, the agent Pylon comes with, works in every workspace when the user asks it: it ends a
@@ -3691,7 +3692,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // workspace, maybe under another agent. An agent reaches its peers (on its own: every other agent on
   // its own, in any workspace; in a team: the others in it), its lead and its own team. Another agent's
   // team is reached through that agent, which leads it (mayWrite).
-  const AGENTS_USAGE = 'pyl agents [list] | <words> | show [<agent>] [--steps] | find "<words>" [--in <agent>] | new --once "<job>" [--conn <conn>] | wait [<agent> …] | message <agent> "<text>" [--attach "<name>"|<path>] | new "<name>" --about "<what it\'s for>" --handover "<what it should know>" [--in <workspace>] [--under <agent> | --project <project>] [--attach "<name>"|<path>] | under <agent> <lead>|none | archive <agent> | restore <agent>';
+  const AGENTS_USAGE = 'pyl agents [list] | <words> | show [<agent>] [--steps] | find "<words>" [--in <agent>] | new --once "<job>" [--conn <conn>] | wait [<agent> …] | message <agent> "<text>" [--attach "<name>"|<path>] | new "<name>" --about "<what it\'s for>" --handover "<what it should know>" [--in <workspace>] [--under <agent> [--temporary] | --project <project>] [--attach "<name>"|<path>] | under <agent> <lead>|none | archive <agent> | restore <agent>';
   // pyl reads a message's files itself; one that left --file in the words is older than that.
   const OLD_PYL = 'Nothing was sent: this pyl can’t send files (it’s older than this Pylon). Use the pyl of this Pylon, or send the message without --file and --attach.';
   const withFiles = (ctx, got) => {
@@ -3774,6 +3775,16 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (Date.now() > end) return out(still + '; or go on, and their answers come as messages.', ended);
     }
   }
+  // A message to one its lead had made for a piece, done and off the list since (src/pieces.js): it's back first.
+  const offList = (me, q) => (/^(improve|pylon)$/i.test(q || '') ? null : PIECES.back(conns.tasks, me, q));
+  // Its name on another agent since: whether the sender may well mean that one, as it's in its team (or its lead), wrote to it, or the
+  // user added it. If not, its own goes first.
+  const maybeMeant = (me, t) => t.parent === me.id || t.id === me.parent || (!!me.parent && t.parent === me.parent) || wroteMe(me, t.id) || (!!o.access && o.access.said(me, 'agents', t.id) === true);
+  async function bringBack(t, argv, who, ctx) {
+    if (!o.agents || ctx.crew || !argv.slice(2).join(' ').trim()) return { out: `${t.name} is off the list. Write to it, and it’s back: pyl agents message "${t.name}" "<text>"`, code: 64 };
+    const r = await o.agents.restore(t, who, ctx);
+    return r.code ? r : agentsCmd([argv[0], t.id, ...argv.slice(2)], who, ctx);
+  }
   async function agentsCmd(argv, who, ctx) {
     let sub = argv[0];
     const me = ctx.task ? conns.task(ctx.task) : null;
@@ -3783,22 +3794,29 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const l = argv.filter((a, i) => (i || a.startsWith('--')) && a !== '--recent');
       if (argv.includes('--recent') || l.some((a) => !a.startsWith('--'))) return tasksCmd(['list', ...l], who, ctx);
       const every = agentsAll().filter((t) => !t.archived), live = every.filter((t) => near(me, t));
-      if (argv.includes('--json')) return { out: JSON.stringify(live.map((t) => { const up = t.parent && conns.task(t.parent); return { id: t.id, name: t.name, workspace: o.wsName ? o.wsName(t.ws) : t.ws, under: up ? up.name : undefined, project: (o.project && o.project.ofAgent(t)) || undefined, leads: every.filter((x) => x.parent === t.id).length || undefined, state: t.status === 'running' ? 'working' : t.status === 'needs' || (asking && asking(t.id)) ? 'waiting for the user' : 'idle', asks: (asking && (!me || (t.ws || '') === (me.ws || '')) && asking(t.id)) || undefined, about: firstLine(t.about) || undefined, you: t.id === ctx.task || undefined }; }), null, 2), code: 0 };
+      if (argv.includes('--json')) return { out: JSON.stringify(live.map((t) => { const up = t.parent && conns.task(t.parent); return { id: t.id, name: t.name, workspace: o.wsName ? o.wsName(t.ws) : t.ws, under: up ? up.name : undefined, project: (o.project && o.project.ofAgent(t)) || undefined, leads: every.filter((x) => x.parent === t.id).length || undefined, state: t.status === 'running' ? 'working' : t.status === 'needs' || (asking && asking(t.id)) ? 'waiting for the user' : 'idle', asks: (asking && (!me || (t.ws || '') === (me.ws || '')) && asking(t.id)) || undefined, about: firstLine(t.about) || undefined, temporary: t.piece || undefined, you: t.id === ctx.task || undefined }; }), null, 2), code: 0 };
       if (!live.length) return { out: 'No agents yet. Make one with: pyl agents new "<name>" --about "<what it\'s for>" --handover "<what it should know>"', code: 0 };
       const line = (t) => {
         const up = t.parent && conns.task(t.parent);
         const q = asking ? asking(t.id) : '', said = q && (!me || (t.ws || '') === (me.ws || '')), state = `${t.status === 'running' ? ' · working' : ''}${t.status === 'needs' || q ? ' · waiting for the user' + (said ? ` (asks: “${firstLine(q).slice(0, 80)}”)` : q ? ' (a question)' : '') : ''}`;
-        return `${t.name} (${t.id}) · ${o.wsName ? o.wsName(t.ws) : t.ws}${up ? ' · under ' + up.name : ''}${o.project && o.project.ofAgent(t) ? ' · on ' + o.project.ofAgent(t) : ''}${me && t.id !== me.id && !live.some((x) => x.parent === t.id) && every.some((x) => x.parent === t.id) ? ' · leads ' + every.filter((x) => x.parent === t.id).length : ''}${state}${t.id === ctx.task ? ' · you' : ''}\n    ${firstLine(t.about) || '(no about line)'}`;
+        return `${t.name} (${t.id}) · ${o.wsName ? o.wsName(t.ws) : t.ws}${up ? ' · under ' + up.name : ''}${t.piece ? ' · temporary' : ''}${o.project && o.project.ofAgent(t) ? ' · on ' + o.project.ofAgent(t) : ''}${me && t.id !== me.id && !live.some((x) => x.parent === t.id) && every.some((x) => x.parent === t.id) ? ' · leads ' + every.filter((x) => x.parent === t.id).length : ''}${state}${t.id === ctx.task ? ' · you' : ''}\n    ${firstLine(t.about) || '(no about line)'}`;
       };
       return { out: live.map(line).join('\n') + (o.teamFile ? `\n\nTheir names, what they're for, who leads whom and their projects: ${o.teamFile.path(ctx)} (edit it to change them)` : ''), code: 0 };
     }
     if (sub === 'message' || sub === 'msg' || sub === 'say') {
       // pylon is always the agent that changes Pylon, even with one named Pylon.
-      const t = /^(improve|pylon)$/i.test(argv[1] || '') ? null : agentBy(argv[1]);
+      let t = /^(improve|pylon)$/i.test(argv[1] || '') ? null : agentBy(argv[1]);
+      const off = offList(me, argv[1]);
+      // (One it made itself after the other went: it means that one.)
+      if (t && off && t.id !== ctx.task && !(t.madeBy === me.id && t.parent === me.id && t.created > off.archived)) {
+        if (maybeMeant(me, t)) return { out: `Two are called ${t.name}: ${t.id}, in the list, and ${off.id}, which you had made and is off the list. Write to the one you mean by its id: pyl agents message <id> "<text>". Nothing was sent.`, code: 64 };
+        t = null;
+      }
       // A one-off job's id (one you gave out, or that wrote to you), or pylon (the agent that changes Pylon):
       // the one way to write to anyone.
-      if (!t && (/^t[0-9a-f]{8}$/.test(argv[1] || '') || /^(improve|pylon)$/i.test(argv[1] || ''))) return tasksCmd(argv, who, ctx);
+      if (!t && !off && (/^t[0-9a-f]{8}$/.test(argv[1] || '') || /^(improve|pylon)$/i.test(argv[1] || ''))) return tasksCmd(argv, who, ctx);
       const text = argv.slice(2).join(' ').trim();
+      if (!t && off) return bringBack(off, argv, who, ctx);
       if (!t) return { out: argv[1] ? `No agent “${argv[1]}”. pyl agents lists them.` : 'Say which agent: pyl agents message <agent> "<text>"', code: 64 };
       if (t.id === ctx.task) return { out: 'That’s you: say it in your answer instead.', code: 64 };
       const no = mayWrite(me, t);
@@ -3819,7 +3837,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const makes = /^(new|add|create)$/.test(sub);
     if (makes && argv.includes('--once')) {
       const extra = ['--about', '--in', '--under', '--project'].find((x) => argv.includes(x)), conn = valueOf(argv, '--conn');
-      if (extra) return { out: `Nothing was started: ${extra} is for an agent that stays, and --once for one job. One of the two.`, code: 64 };
+      if (extra) return { out: `Nothing was started: ${extra} is for an agent in the list, and --once for a job without one. One of the two${extra === '--under' ? ' (in the list for one piece of your work: --under with --temporary)' : ''}.`, code: 64 };
       if ((ctx.files && ctx.files.length) || (ctx.attach && ctx.attach.length)) return { out: 'Nothing was started: say in the job where the files are (their paths), or what the design, note or sheet is called.', code: 64 };
       const job = argv.slice(1).filter((a, i, l) => !/^--(once|conn|handover)$/.test(a) && !/^--(conn|handover)$/.test(l[i - 1] || '')).join(' ').trim();
       return tasksCmd(['new', [job, valueOf(argv, '--handover')].filter(Boolean).join('\n\n'), ...(conn ? ['--conn', conn] : [])], who, ctx);
@@ -3831,7 +3849,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const about = valueOf(argv, '--about'), inWs = valueOf(argv, '--in'), under = valueOf(argv, '--under'), project = valueOf(argv, '--project'), handover = String(valueOf(argv, '--handover') || '').trim().replace(/^--[a-z]+$/, ''); // (a flag isn't one)
       const opt = /^--(about|in|under|project|handover)$/;
       if (project && under) return { out: 'Under an agent, it’s on that agent’s project: give --under or --project, not both.', code: 64 };
-      const rest = argv.slice(1), name = rest.filter((a, i) => !opt.test(a) && !opt.test(rest[i - 1] || '')).join(' ').trim();
+      const piece = argv.includes('--temporary');
+      const rest = argv.slice(1).filter((a) => a !== '--temporary'), name = rest.filter((a, i) => !opt.test(a) && !opt.test(rest[i - 1] || '')).join(' ').trim();
       if (argv.includes('--file') || argv.includes('--attach')) return { out: OLD_PYL.replace('Nothing was sent', 'No agent was made'), code: 64 };
       if (!name || !about) return { out: `Give it a name and say what it's for: ${AGENTS_USAGE}`, code: 64 };
       const up = under ? agentBy(under) : null;
@@ -3841,7 +3860,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (ctx.task && conns.task(ctx.task) && (!handover || handover.toLowerCase() === about.trim().toLowerCase())) {
         return { out: `No agent was made yet: hand over what you know, as “${name}” begins knowing only that. Run it again with --handover "<text>": a first line that says what it's about, then what the user asked for, in their own words; what you found (connections and what each can do, files, limits); what's decided; what's still open. A long one: write it to a file with your Write tool (not in the shell: a command with it in can be refused), then --handover-file handover.md. --attach sends a design, note, sheet or file with it.`, code: 64 };
       }
-      return o.agents.create({ name, about, ws: inWs || '', parent: up ? up.id : '', project: project || '', handover }, who, ctx);
+      return o.agents.create({ name, about, ws: inWs || '', parent: up ? up.id : '', project: project || '', handover, piece }, who, ctx);
     }
     if (sub === 'archive' || sub === 'restore') {
       if (!o.agents) return { out: 'Agents aren’t available here.', code: 3 };
