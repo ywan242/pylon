@@ -6,6 +6,7 @@ const SV = require('./services');
 const SHARE = require('./shared');
 const DOCK = require('./dock');
 const MENUBAR = require('./menubar');
+const THEIR_AI = require('./their-ai');
 // Handed in (main.js, give):
 //   ai-main: aiNeeds aiView
 //   asks-main: cardsWaiting needsList
@@ -127,12 +128,13 @@ function pylState() {
 const thereOn = (t) => !!visits && visits.on_(t.there.v);
 const thereFrom = (t) => ((visits && visits.get(t.there.v)) || { from: 'Someone' }).from;
 const thereRaw = (t) => (t.there.ask ? 'needs' : t.there.waits ? 'running' : t.there.status || 'done');
-const stOf = (t) => { if (!t.there) return t.status; const s = thereRaw(t); return !thereOn(t) ? (['running', 'needs', 'waits'].includes(s) ? 'done' : s) : s === 'waits' ? 'running' : s; };
+const stOf = (t) => { if (!t.there) return t.status; const s = thereRaw(t); return !thereOn(t) ? (['running', 'needs', 'waits'].includes(s) ? 'done' : s) : s; };
 const thereAsk = (t) => (t.there.ask && thereOn(t) && !t.archived ? t.there.ask : null);
 function thereView(t) {
   const on = thereOn(t), st = stOf(t), H = t.there, mine = !!H.mine;
+  const wrote = (H.out || []).some((m) => !m.no) || (H.queue || []).some((m) => !m.who && !m.from && !m.by); // (a message of the user's waits there)
   return { kind: 'agent', status: st, waiting: st === 'needs' ? 'question' : '', working: st === 'running', ask: thereAsk(t), agentName: '', hookCount: 0, turnOf: mine ? null : H.turn || { id: 'o', name: thereFrom(t) }, nostop: !mine || !!H.nostop,
-    waitsFor: st !== 'running' ? '' : H.status === 'waits' ? thereFrom(t) : H.waits || '',
+    waitsFor: st === 'running' ? H.waits || '' : '', ai: st === 'waits' ? THEIR_AI.words(H.ai, thereFrom(t), wrote) : null,
     there: { from: thereFrom(t), on, over: !!t.archived },
     queue: (H.queue || []).map((m) => Object.assign({}, m, on ? {} : { fixed: true })).concat((H.out || []).map((m) => ({ id: m.id, text: m.text, files: m.files, out: m.sent || (on && !m.no) ? 'going' : 'waits', no: m.no || '', ...(m.comments ? { comments: m.comments } : {}) }))) };
 }

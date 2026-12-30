@@ -64,16 +64,19 @@ function classify(text, o) {
 // How long to wait before trying again when it's offline: 20 s, then longer, at most 5 min.
 const retryIn = (tries) => Math.min(20000 * 2 ** Math.max(0, tries), 300000);
 
+// When that is: the time, with its day when it isn't today.
+function day(ms, now) {
+  const time = new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return new Date(ms).toDateString() === new Date(now || Date.now()).toDateString() ? time : new Date(ms).toLocaleDateString([], { weekday: 'short' }) + ' ' + time;
+}
+
 // Its words, for the line above the box and the panel's foot. name: "Claude" or "ChatGPT".
 function words(t, name, now) {
-  now = now || Date.now();
-  const time = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  const day = (ms) => (new Date(ms).toDateString() === new Date(now).toDateString() ? time(ms) : new Date(ms).toLocaleDateString([], { weekday: 'short' }) + ' ' + time(ms));
   switch (t.kind) {
     case 'signedout': return { line: `${name} is signed out.`, act: 'Sign in', short: `${name} is signed out`, needs: true };
     case 'missing': return { line: `${name} isn’t on this Mac any more.`, act: 'Install', short: `${name} isn’t installed`, needs: true };
     case 'limit': return t.until
-      ? { line: `${name}’s limit is used up until ${day(t.until)}. Your message goes by itself then.`, act: '', short: `${name}: until ${day(t.until)}` }
+      ? { line: `${name}’s limit is used up until ${day(t.until, now)}. Your message goes by itself then.`, act: '', short: `${name}: until ${day(t.until, now)}` }
       : { line: `${name}’s limit is used up. Your message goes by itself once it resets.`, act: '', short: `${name}: limit reached` };
     case 'offline': return { line: `Can’t reach ${name}. Trying again by itself.`, act: t.tries > 1 ? 'Try now' : '', short: `Can’t reach ${name}` };
     case 'crash': return { line: `${name} stopped unexpectedly. Your message is kept.`, act: 'Start again', short: `${name} stopped`, needs: true };
@@ -81,4 +84,4 @@ function words(t, name, now) {
   }
 }
 
-module.exports = { classify, resetAt, retryIn, words };
+module.exports = { classify, resetAt, retryIn, words, day };
