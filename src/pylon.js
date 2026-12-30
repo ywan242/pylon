@@ -3929,6 +3929,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   }
   // A message to one its lead had made for a piece, done and off the list since (src/pieces.js): it's back first.
   const offList = (me, q) => (/^(improve|pylon)$/i.test(q || '') ? null : PIECES.back(conns.tasks, me, q));
+  // Its name on another agent since: whether the sender may well mean that one, as it's in its team (or its lead), wrote to it, or the
+  // user added it. If not, its own goes first.
+  const maybeMeant = (me, t) => t.parent === me.id || t.id === me.parent || (!!me.parent && t.parent === me.parent) || wroteMe(me, t.id) || (!!o.access && o.access.said(me, 'agents', t.id) === true);
   async function bringBack(t, argv, who, ctx) {
     if (!o.agents || ctx.crew || !argv.slice(2).join(' ').trim()) return { out: `${t.name} is off the list. Write to it, and it’s back: pyl agents message "${t.name}" "<text>"`, code: 64 };
     const r = await o.agents.restore(t, who, ctx);
@@ -3954,12 +3957,17 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     if (sub === 'message' || sub === 'msg' || sub === 'say') {
       // pylon is always the agent that changes Pylon, even with one named Pylon.
-      const t = /^(improve|pylon)$/i.test(argv[1] || '') ? null : agentBy(argv[1]);
+      let t = /^(improve|pylon)$/i.test(argv[1] || '') ? null : agentBy(argv[1]);
+      const off = offList(me, argv[1]);
+      if (t && off && t.id !== ctx.task) {
+        if (maybeMeant(me, t)) return { out: `Two are called ${t.name}: ${t.id}, in the list, and ${off.id}, which you had made and is off the list. Write to the one you mean by its id: pyl agents message <id> "<text>". Nothing was sent.`, code: 64 };
+        t = null;
+      }
       // A one-off job's id (one you gave out, or that wrote to you), or pylon (the agent that changes Pylon):
       // the one way to write to anyone.
-      if (!t && !offList(me, argv[1]) && (/^t[0-9a-f]{8}$/.test(argv[1] || '') || /^(improve|pylon)$/i.test(argv[1] || ''))) return tasksCmd(argv, who, ctx);
+      if (!t && !off && (/^t[0-9a-f]{8}$/.test(argv[1] || '') || /^(improve|pylon)$/i.test(argv[1] || ''))) return tasksCmd(argv, who, ctx);
       const text = argv.slice(2).join(' ').trim();
-      if (!t && offList(me, argv[1])) return bringBack(offList(me, argv[1]), argv, who, ctx);
+      if (!t && off) return bringBack(off, argv, who, ctx);
       if (!t) return { out: argv[1] ? `No agent “${argv[1]}”. pyl agents lists them.` : 'Say which agent: pyl agents message <agent> "<text>"', code: 64 };
       if (t.id === ctx.task) return { out: 'That’s you: say it in your answer instead.', code: 64 };
       const no = mayWrite(me, t);

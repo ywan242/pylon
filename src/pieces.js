@@ -75,8 +75,9 @@ class Pieces {
   }
 }
 
-// Its lead's next turn begins with who went since: no message of its own, which would cost a turn. gone: their names.
-const note = (gone) => (gone.length ? `[Pylon: done, so off the list: ${gone.join(', ')}. A message to one brings it back.]\n\n` : '');
+// Its lead's next turn begins with who went since: no message of its own, which would cost a turn. gone: them. (By id too: another
+// may have the name by the time it's written to.)
+const note = (gone) => (gone.length ? `[Pylon: done, so off the list: ${gone.map((t) => `${t.name} (${t.id})`).join(', ')}. A message to one brings it back.]\n\n` : '');
 
 // The one its lead writes to by its name or id, off the list since it was done (by Pylon, or by the lead itself: offBy). One the
 // user archived isn't brought back by a message.

@@ -6223,7 +6223,8 @@ const AGENTS = {
     return { out: `Archived ${t.name}${more ? ` and the ${more === 1 ? 'agent' : more + ' agents'} under it` : ''}. pyl agents restore "${t.name}" brings ${more ? 'them' : 'it'} back.`, code: 0 };
   },
   // Back with the agents archived with it; under its agent only if that one is back too.
-  async restore(t, who, ctx) {
+  // wrote: brought back by what the user, or a guest, wrote to it.
+  async restore(t, who, ctx, wrote) {
     const all = [t].concat(agentTeam(t.id).filter((x) => x.archived === t.archived)), by = ctx && ctx.task && conns.task(ctx.task);
     // Back on Pylon it can change Pylon again, so it's the user's yes, unless one that can has it back. (Without ctx: their own click.)
     if (ctx && onPylon(t) && !buildsPylon(by)) {
@@ -6235,8 +6236,8 @@ const AGENTS = {
       // Its name taken meanwhile by another agent: it comes back as “Name 2”.
       let name = x.name;
       for (let n = 2; agentsLive().some((y) => y !== x && y.name.toLowerCase() === name.toLowerCase()); n++) name = `${x.name} ${n}`;
-      // (The user's own click: they want it in the list, so it stays there.)
-      conns.updateTask(x.id, { archived: 0, archivedWith: '', name, ...(x.offBy ? { offBy: '' } : {}), ...(x.piece ? { taken: null, piece: !!ctx } : {}) });
+      // (The user's own click: they want it in the list, so it stays there. Written to, it stays as long as one written to in the list: a day.)
+      conns.updateTask(x.id, { archived: 0, archivedWith: '', name, ...(x.offBy ? { offBy: '' } : {}), ...(x.piece ? { taken: null, piece: !!ctx || !!wrote } : {}) });
     }
     if (t.parent && (conns.task(t.parent) || {}).archived) conns.updateTask(t.id, { parent: '' });
     if (t.project && !projectOf(t)) conns.updateTask(t.id, { project: '' }); // (its project is archived, or gone)
@@ -6262,14 +6263,16 @@ const pieces = new PIECES.Pieces({
   off: (t, lead) => {
     trace('off the list ' + t.id, 'its work is done, and its lead has it');
     conns.updateTask(t.id, { archived: Date.now(), offBy: 'pylon' });
-    lead.gone = (lead.gone || []).concat(t.id);
+    lead.gone = [...new Set((lead.gone || []).concat(t.id))];
     pushState();
     sendPages('ws', null);
   },
 });
+// An agent off the list that the user's own words bring back: not one put away with its workspace or project.
+const offMay = (id) => { const t = conns.task(id); return t && t.kind === 'agent' && t.archived && !t.archivedWith && !t.hidden && !t.there && !t.improve && workspaces.list().some((w) => w.id === wsOfTask(t)) ? t : null; };
 function goneNote(t, text) {
   if (!(t.gone || []).length || /^\/[\w:-]+(\s|$)/.test(text)) return ''; // (/compact and the like go as they are)
-  const gone = t.gone.map((id) => conns.task(id)).filter((x) => x && x.archived).map((x) => x.name);
+  const gone = t.gone.map((id) => conns.task(id)).filter((x) => x && x.archived);
   conns.updateTask(t.id, { gone: [] });
   return PIECES.note(gone);
 }
@@ -6406,7 +6409,8 @@ function makeGuests() {
     join: (id, g, agents) => { const p = live(id), l = p ? agentsOn(p, agents) : []; if (!l.length) return ''; shareTo(p, SHARE.join(p, g, l, Date.now())); return SHARE.guestOf(p, g.id).name; },
     left: (id, gid) => { const p = projects().get(id); if (p && SHARE.guestOf(p, gid)) shareTo(p, SHARE.give(p, gid, [])); },
     steps: stepsNow, agents: (d) => { const l = theirs(d); return l.map((a) => ({ id: a.id, name: a.name, about: a.about, starts: a.starts, under: l.some((x) => x.id === a.parent) ? a.parent : '' })); },
-    may: (d, id) => { const a = theirs(d).find((x) => x.id === id); if (!a) throw new Error('That agent isn’t shared with you any more.'); return a; },
+    // off: one that went off the list by itself, or by its lead, is still theirs to write to. (Not one the user archived.)
+    may: (d, id, off) => { const p = must(d), t = off && offMay(id), a = theirs(d).find((x) => x.id === id) || (t && t.offBy && projectOf(t) === p && SHARE.has(SHARE.guestOf(p, d.id), t, upOn(p)) ? t : null); if (!a) throw new Error('That agent isn’t shared with you any more.'); return a; },
     talk: (d, a) => { const t = conns.task(a.id), l = asks.line(a.id), g = waitsFor(t), q = l.find((x) => (!x.left || atRest(t)) && sameOne(guestsAsk(t, x), d) && x.type === 'question'); return { t, q: q || null, waits: q ? '' : g ? SHARE.short(projectOf(t), g) : t.status === 'needs' ? SHARE.first(hostName()) : '' }; },
     things: (t) => partsNow().sent(t), look: (a, x) => partsNow().look(conns.task(a.id), x),
     say: (d, a, text, files, on) => { const t = conns.task(a.id), who = whoIs(d), c = on && guestComments(t, who, on), at = attachMove(t, files); replyTask(t, text, at, { who, ...(c ? { comments: c.shown } : {}), full: forGuest(who, c ? c.full : text, at) }); },
@@ -7505,6 +7509,7 @@ function replyTask(task, text, files, more) {
   files = files || [];
   if (task.there) { if (task.archived) throw new Error(`${thereFrom(task)} doesn’t share this with you any more.`); return visits.say(task, text, files, more && more.on); }
   const who = (more && more.who) || null;
+  if (offMay(task.id)) AGENTS.restore(task, '', null, true).catch((e) => console.error('Back in the list:', e.message)); // (done by the next line: nothing in it waits)
   if (!who) userWrote(task);
   // In someone else's turn it only waits: what that turn waits for is nothing this message says no to.
   if ((taskRunners.get(task.id) || {}).busy && !sameOne(who, (conns.task(task.id) || task).turnOf)) return queueReply(task, text, files, more);
@@ -7730,7 +7735,7 @@ const forPhones = () => ({
   past: (a) => pastList(a.before, a.n), pastNew: () => (needsPast ? needsPast.newest() : ''),
   rows: () => taskList().map((r) => Object.assign(r, { name: r.title, task: phoneTask(r.id) }, r.status !== 'needs' && runAsk(r.id) ? { status: 'needs', waiting: 'command' } : {})).filter((r) => r.task), task: phoneTask, steps: stepsNow,
   run: { start: (id, cmd, said) => runInTaskTerm(phoneMay(id), cmd, said, true), stop: runStop, answer: runAnswer, out: runOut },
-  say: (id, text, files) => { const t = phoneMay(id); if (t) screenPhone(t); return replyTask(t, text, attachMove(t, files)); },
+  off: offMay, say: (id, text, files) => { const t = phoneMay(id) || offMay(id); if (t) screenPhone(t); return replyTask(t, text, attachMove(t, files)); },
   answer: (id, a, phone) => answerTask(Object.assign({ id }, a), phone), asked: (id, q) => { const x = asks.one(id, q); return !!x && x.type === 'question'; },
   decline: (id, q, phone) => { for (const W of [keyWaits, payWaits, signWaits]) if (q && W.one(id, q)) { answeredHere(id, q, phone); answer(q, 'stop'); return true; } return true; },
   stop: (id) => stopTask(id), now: (id, qid) => sendNow(id, qid),

@@ -54,7 +54,7 @@ function headOf(a, t, id, o) {
 // o: { file, safe, relay(), outside, me() (the owner's name), changed(project), project(id) → { id, name } or null,
 //   guest(d): they have an agent there now, kept(d): or will again (it's archived), names(id, agents) → their names, each with its team, or [],
 //   join(id, { id, name }, agents) → their name here, left(id, guest),
-//   steps(agent id) → its conversation's, agents(link) → theirs, may(link, agent) → that agent, or throws; talk(link, agent) → { t, q, waits },
+//   steps(agent id) → its conversation's, agents(link) → theirs, may(link, agent, off) → that agent, or throws (off: one off the list too); talk(link, agent) → { t, q, waits },
 //   things(agent) → what's part of its conversation, look(agent, a) → one of those, in pieces (src/theirs.js),
 //   say(link, agent, text, files, on: { k, items } or null, the thing its comments are on), answer(link, agent, a), stop(link, agent), now(link, agent, qid), save(name, type, data) → a path, shown(link, agent, name, from) }
 class Guests extends EventEmitter {
@@ -116,18 +116,18 @@ class Guests extends EventEmitter {
     this.on_.set(d.id, g);
     // The words of an answer as they're written: { agent, at, from, text }, only of what's shared with them now.
     g.words = new WordsOut({ steps: this.o.steps, first: () => this.send(g), send: (agent, x) => { if (g.on && this.o.kept(d) && this.o.guest(d) && this.o.agents(d).some((y) => y.id === agent)) l.event('say', Object.assign({ agent }, x)); } });
-    const did = (fn) => async (a) => {
+    const did = (fn, off) => async (a) => {
       if (!this.o.kept(d)) { this.remove(d); throw new Error('That isn’t shared with you any more.'); }
       if (!this.o.guest(d)) throw new Error('That is put away for now.');
       a = a && typeof a === 'object' ? a : {};
       g.used = Date.now();
-      const r = await fn(a, a.agent === undefined ? null : this.o.may(d, String(a.agent)));
+      const r = await fn(a, a.agent === undefined ? null : this.o.may(d, String(a.agent), off));
       return r === undefined ? null : r;
     };
-    const need = (fn) => did((a, x) => { if (!x) throw new Error('Say which agent.'); return fn(a, x); });
+    const need = (fn, off) => did((a, x) => { if (!x) throw new Error('Say which agent.'); return fn(a, x); }, off);
     // They're there: all they may see is sent, then what changes.
     l.handle('hi', did(() => { g.on = true; g.sent.clear(); g.things.clear(); g.words.clear(); g.ids = null; d.last = Date.now(); this.save(); setImmediate(() => this.send(g)); return { v: V, look: true, id: d.id, from: this.o.me(), project: this.o.project(d.project).name }; }));
-    l.handle('say', need((a, x) => this.say(g, x, a)));
+    l.handle('say', need((a, x) => this.say(g, x, a), true)); // (true: one off the list too, which this brings back)
     l.handle('answer', need((a, x) => (['answer', 'skip'].includes(a.choice) ? this.o.answer(d, x, { q: String(a.q), choice: a.choice, picked: (Array.isArray(a.picked) ? a.picked : []).map(String).slice(0, 10), text: cut(a.text, 20000), files: this.took(g, a.files) }) : false)));
     l.handle('stop', need((a, x) => this.o.stop(d, x)));
     l.handle('now', need((a, x) => this.o.now(d, x, String(a.qid))));
