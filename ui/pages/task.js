@@ -1552,6 +1552,7 @@ async function loadTask(told) {
     T.task = r; T.rest = rest;
     if (pick && T.pane.mine === pick) { T.pane.mine = ''; paneKeep(pick); }
     if (draw) renderTask();
+    if (!begun) begin();
     oneAhead();
   } finally {
     loading = false;
@@ -1927,6 +1928,12 @@ async function drawn() {
   await new Promise((ok) => { requestAnimationFrame(() => setTimeout(ok, 0)); setTimeout(ok, 50); }); // (a window that isn't seen draws no frames)
   return ((await call('task-drawn')) || {}).typed || '';
 }
+// Its conversation is here for the first time (a load before it may have failed).
+function begin() {
+  begun = true;
+  keysToBox();
+  if (FLOAT) takeDraft(); else sayDrawn(takeDraft).catch(() => {});
+}
 async function sayDrawn(before) {
   const said = drawn();
   if (before) await before();
@@ -1934,13 +1941,13 @@ async function sayDrawn(before) {
   return typed(await said, had);
 }
 // Those words, after those that were in the box (had) and before what's typed since. A Return among them sends what's
-// before it, but not to a card: that was never seen.
+// before it, but not to a card, nor with words that were in the box already: those were never seen.
 async function typed(text, had) {
   let r = $('replyText');
   if (!text || !r) return;
   const [first, ...more] = text.split('\r'), rest = more.join('\n');
   r.value = r.value.slice(0, had) + first + r.value.slice(had);
-  if (more.length && !T.card) {
+  if (more.length && !T.card && !had) {
     const later = rest + r.value.slice(had + first.length);
     r.value = r.value.slice(0, had + first.length);
     $('reply').requestSubmit();
@@ -2089,7 +2096,7 @@ let readySoon = null;
 api.on('status', () => { if (T.id) { clearTimeout(readySoon); readySoon = setTimeout(loadReady, 300); } });
 (async () => {
   // A task's page names its model too (the picker under the box): the agents' models, found in the background.
-  if (T.id) { loadReady(); await loadTask(); keysToBox(); if (FLOAT) { takeDraft(); return; } begun = true; sayDrawn(takeDraft); return; }
+  if (T.id) { loadReady(); await loadTask(); return; }
   [T.recent, T.start] = await Promise.all([call('tasks-recent'), call('ws-start')]);
   if (T.start) buildStart(); else call('ws-home'); // it has an agent by now
 })();

@@ -241,20 +241,23 @@ class There extends EventEmitter {
     if (h) clearTimeout(h.timer);
     this.front = it.v; this.held = null;
     const on = was.filter((v) => v !== it.v && !s.list.some((i) => i.v === v));
-    if (on.some((v) => isTalk(this.views.get(v)))) this.held = { v: it.v, on, timer: setTimeout(() => { if (this.went) this.went.late = true; this.letGo(); }, HOLD_MS) };
+    if (on.some((v) => isTalk(this.views.get(v)))) this.held = { v: it.v, on, timer: setTimeout(() => { if (this.went) this.went.late = true; this.letGo(it.v); }, HOLD_MS) };
     else for (const v of on) if (this.views.has(v)) this.views.get(v).view.setVisible(false);
   }
-  letGo() {
+  // to: the one that's on screen now. It gets the keyboard if that was in one that goes (clicked meanwhile).
+  letGo(to) {
     const h = this.held;
     if (!h) return;
     clearTimeout(h.timer); this.held = null;
+    const keys = to && h.on.some((v) => { const x = this.views.get(v); return x && !x.view.webContents.isDestroyed() && x.view.webContents.isFocused(); });
     for (const v of h.on) { const x = this.views.get(v); if (x && !(this.shown || new Set()).has(v) && x.view.getVisible()) { x.view.setVisible(false); x.at = Date.now(); } }
+    if (keys) { this.want = { v: to, at: Date.now() }; this.hand(); }
   }
   // A conversation has drawn: how long that took since the click goes to that Pylon's log.
   drew(v, x) {
     const kept = !!x.drew;
     x.drew = true;
-    if (this.held && this.held.v === v) this.letGo();
+    if (this.held && this.held.v === v) this.letGo(v);
     const w = this.went;
     if (w && v === this.front) { this.went = null; this.tell('switched', { ms: Date.now() - w.at, kept, late: !!w.late }); }
     return { typed: typedIn(x) };

@@ -712,7 +712,8 @@ function holdOver(t, was) {
   if (!cold || !win.isVisible()) return;
   const on = (h ? h.on : was && isTask(was) ? [was, inPane] : []).filter((x) => x && x !== t && tabs.get(x.id) === x && !x.away && !x.wc.isDestroyed());
   if (h) h.on.filter((x) => !on.includes(x)).forEach(unheld);
-  if (on.length) S.held = { t, on, timer: setTimeout(() => S.run(() => { if (S.went && S.went.t === t) S.went.late = true; endHold(); }), HOLD_MS) };
+  const float = h ? h.float : !!floatView && floatView.getVisible(); // (the small conversation over an expanded panel)
+  if (on.length) S.held = { t, on, float, timer: setTimeout(() => S.run(() => { if (S.went && S.went.t === t) S.went.late = true; endHold(); }), HOLD_MS) };
 }
 const isHeld = (x) => { const h = SCR.now().held; return !!h && !!x && h.on.includes(x) && tabs.get(x.id) === x; };
 // Off the screen, one from the panel as big as a tab again, as placePane would have done.
@@ -726,8 +727,10 @@ function endHold() {
   if (!h) return;
   clearTimeout(h.timer);
   S.held = null;
+  const keys = h.on.some((x) => !x.wc.isDestroyed() && x.wc.isFocused()) || (h.float && floatView.webContents.isFocused());
   h.on.forEach(unheld);
   layout(); stack();
+  if (keys && tabs.active === h.t && keysFree()) toKeys(h.t); // clicked in the one before meanwhile
 }
 // A conversation's page has drawn, the first time or what came while it was away: → what was typed for it meanwhile.
 function taskDrawn(t) {
@@ -1583,15 +1586,16 @@ function stepsSince(steps, a) {
   if (stepsGiven.size > 40) stepsGiven.delete(stepsGiven.keys().next().value); // (a page whose list went gets what it has again)
   return { from, before, keep, steps: steps.slice(keep), old: oldSteps(steps, from), have: no };
 }
-// Before the part a page has: what still runs, and the last plan and words, which its rows and its plan go by.
+// Before the part a page has: what still runs (a helper with its last command), and the last plan and words, which its rows and its plan go by.
 function oldSteps(steps, from) {
-  const on = new Set(), last = {};
+  const on = new Set(), last = {}, did = new Map(); // did: helper → its last command
   for (let i = 0; i < from; i++) {
     const s = steps[i];
-    if (s.sub) continue;
+    if (s.sub) { if (s.kind === 'cmd') did.set(s.sub, i); continue; }
     if (s.state === 'run') on.add(i);
     if (s.kind === 'plan' || s.kind === 'you' || s.kind === 'text') last[s.kind] = i;
   }
+  for (const i of [...on]) if (steps[i].kind === 'agent' && did.has(steps[i].id)) on.add(did.get(steps[i].id));
   for (const i of Object.values(last)) on.add(i);
   return [...on].sort((x, y) => x - y).map((i) => [i, steps[i]]);
 }
@@ -2333,7 +2337,7 @@ function floatOwner() {
 }
 function placeFloat() {
   const a = floatOwner();
-  if (!a) { if (floatView) floatView.setVisible(false); return; }
+  if (!a) { if (floatView && !(SCR.now().held || {}).float) floatView.setVisible(false); return; }
   if (!floatView) {
     floatView = new WebContentsView({ webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } });
     if (usedThere()) devices.home.owns(floatView.webContents, usedThere());
@@ -2607,8 +2611,9 @@ function stack() {
   placeFloat(); // shown only over its own task page, expanded
   placeVbar();
   const cv = win.contentView, act = tabs.active, pv = paneNow();
-  const fv = floatOwner() && floatView;
-  const held = ((SCR.now().held || {}).on || []).filter(isHeld).map((x) => x.view);
+  const h = SCR.now().held, fv = floatOwner() && floatView;
+  const held = ((h || {}).on || []).filter(isHeld).map((x) => x.view);
+  if (h && h.float && !fv && floatView) held.push(floatView);
   const want = (overlay ? [act && act.view, pv && pv.view, fv, ...held, ui] : [ui, act && act.view, pv && pv.view, fv, ...held]).filter(Boolean);
   if (vbarBox.visible && vbar) want.push(vbar);
   else if (vbar && cv.children.includes(vbar)) cv.removeChildView(vbar);
