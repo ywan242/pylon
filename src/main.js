@@ -2556,8 +2556,9 @@ function beside(t, taskId, hands, asked) {
     else reveal(x); // (a page that needs them: paneHands)
   }, by ? [by] : undefined);
 }
+// (Its tab is given, so it's found also when no step names it, as in a script, or the user closed it before.)
 function paneAsked(taskId, t) {
-  const task = conns.task(taskId), { pages, earlier } = task ? taskPages(task, { tab: '' }) : { pages: [], earlier: [] }, p = pages.concat(earlier).find((x) => x.tab === t.id);
+  const task = conns.task(taskId), { pages, earlier } = task ? taskPages(task, { tab: t.id }) : { pages: [], earlier: [] }, p = pages.concat(earlier).find((x) => x.tab === t.id);
   if (!p) return;
   Object.assign(paneKept(task), { open: true, key: p.key, at: Date.now(), no: '' });
   conns.saveTasks();
@@ -12209,15 +12210,15 @@ async function testCommand(cmd, arg) {
         return t;
       }), true, 300); }
       // Asked for while the user is elsewhere: in front when they come back, their screen left alone till then.
-      if (n) for (const shut of [false, true]) {
-        const name = `a note asked for while the user is elsewhere${shut ? ', its conversation not open' : ''}`;
+      if (n) for (const [shut, unsaid] of [[false], [true], [true, true]]) {
+        const name = `a note asked for while the user is elsewhere${shut ? ', its conversation not open' : ''}${unsaid ? ', by a script' : ''}`;
         a.wc.send('page:pane', { act: 'hide' });
         await wait(700);
         showSource('allapps'); await wait(700);
         const on = tabs.active, old = tabs.all().find((x) => isTask(x) && param(x, 'id') === id);
         if (shut && old) tabs.close(old.id);
         const item = KN.kindOf('note').list(B.notes)[0].item;
-        step(`pyl notes open "${item}" --asked`);
+        if (unsaid) { conns.updateTask(id, { steps: [] }); step('node open.js'); } else step(`pyl notes open "${item}" --asked`);
         const r = await agent(() => pylon.command(['notes', 'open', item, '--asked'], { who: task.name, task: id, onWait() {}, onResume() {} }));
         await wait(700);
         const stayed = tabs.active === on;
