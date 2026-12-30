@@ -60,8 +60,9 @@ async function loadPast(older) {
     if (!r) return;
     const ids = new Set(r.list.map((e) => e.id));
     if (last) { PAST.list = PAST.list.filter((e) => !ids.has(e.id)).concat(r.list); PAST.more = r.more; } else {
-      // (None of them here: more came than one part, so those that are here may not be the next.)
-      const at = PAST.list.map((e) => ids.has(e.id)).lastIndexOf(true), rest = at < 0 || !r.more ? [] : PAST.list.slice(at + 1);
+      // The rest goes on after the last of these. (By when it ended too: one that ended again has moved up. Not here:
+      // more came than one part, so those that are here may not be the next.)
+      const end = r.list[r.list.length - 1], at = end ? PAST.list.findIndex((e) => e.id === end.id && e.end.at === end.end.at) : -1, rest = at < 0 || !r.more ? [] : PAST.list.slice(at + 1).filter((e) => !ids.has(e.id));
       PAST.list = r.list.concat(rest); PAST.more = rest.length ? PAST.more : r.more;
     }
     PAST.ver++;
@@ -90,10 +91,12 @@ function pastRow(e) {
   const inner = `<span class="q">${esc(q)}</span><span class="a${e.end.did && e.end.how !== 'wrote' ? '' : ' no'}">${esc(a)}</span><span class="hw">${esc(e.name)}</span><time>${esc(t)}</time>`, tip = esc(`${q}\n${a}`);
   return e.gone ? `<div class="nhr" title="${tip}\nIts conversation is gone">${inner}</div>` : `<button type="button" class="nhr" data-past="${esc(e.id)}" title="${tip}">${inner}</button>`;
 }
+// A card as its row knows it. (Those of a page an agent waits on all have one number: by when it came too.)
+const rowKey = (c) => needKey(c) + (c.q === 'needs' ? ` ${c.at}` : '');
 function pastHtml(on) {
   let h = '', day = '';
   for (const e of PAST.list) {
-    if (on.has(needKey(e))) continue; // (its card is still there)
+    if (on.has(rowKey(e))) continue; // (its card is still there)
     const d = pastDay(e.end.at);
     if (d !== day) { h += `${day ? '</section>' : ''}<section><h2>${esc(d)}</h2>`; day = d; }
     h += pastRow(e);
@@ -109,7 +112,7 @@ function renderNeeds() {
     document.documentElement.classList.add('needspage');
     $('main').innerHTML = head('Needs you', '', true) + '<div class="hbody needs"><div id="nnow"></div><div id="npast" class="nh"></div></div>';
   }
-  const on = new Set(l.map(({ c }) => needKey(c))), key = `${PAST.ver} ${new Date().toDateString()} ${[...on].join(' ')}`;
+  const on = new Set(l.map(({ c }) => rowKey(c))), key = `${PAST.ver} ${new Date().toDateString()} ${[...on].join(' ')}`;
   if (key !== PAST.drawn) { PAST.drawn = key; patch($('npast'), pastHtml(on)); }
   patch($('nnow'), l.map(({ c, said }) => `<section class="nyi" data-key="${esc(needKey(c))}"><div class="nyh"><span class="ui-mark">${esc((c.name.trim()[0] || '?').toUpperCase())}</span><button class="nyn" data-open="${esc(c.task)}" title="Open the conversation">${esc(c.name)}</button><i>${esc(c.ws)}</i><time>${esc(dayAt(c.at))}</time></div>${needCard(c, { said })}</section>`).join('')
     || ($('npast').firstChild ? '<p class="nh0">Nothing needs you now.</p>' : `<div class="ui-empty page">${NFLAG}<h2>Nothing needs you</h2><p>What your agents ask you shows up here.</p></div>`));

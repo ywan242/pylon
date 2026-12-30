@@ -4,9 +4,12 @@
 /* Secrets. What's written on a question that asks for one isn't kept, however long it is. "Code", "token" and "key" are said
    of other things too (which code to change): there only what may be one, a word by itself or one with digits. */
 const ASKS = /pass-?(?:word|code|phrase|wort)|passwort|mot de passe|\b(?:pwd?|pass|pin|otp|totp|2fa|mfa|cvc|cvv|iban|ssn)\b|\bpin-?code|one[- ]?time|verification|security (?:code|answer)|(?:recovery|backup|seed|secret) (?:phrase|code|word|key)|card number|credit card|kennwort|contrase|c[oó]digo|senha|wachtwoord|has[łl]o|парол|密码|密碼|口令|验证码|驗證碼|パスワード|暗証|認証コード|비밀번호|인증/i;
-const MAYBE = /\b(?:codes?|tokens?|secrets?|api[- ]?keys?|key|login|credentials?)\b|text(?:ed)? you|sent you/i;
+const MAYBE = /\b(?:codes?|tokens?|secrets?|api[- ]?keys?|key)\b|text(?:ed)? you|sent you/i;
 const likeOne = (s) => !/\s/.test(s) || s.replace(/\D/g, '').length > 2;
-const asksSecret = (q, said) => ASKS.test(q) || (MAYBE.test(q) && likeOne(said));
+// A login is a name with its password. (Not in ASKS: a sentence about a login page is no secret.)
+const LOGIN = /\b(?:logins?|credentials?|log-?ons?)\b|\b(?:log|sign)[- ]?(?:in|on)\b[^.?!\n]{0,40}\b(?:with|as)\b|\b(?:with|as)\b[^.?!\n]{0,40}\b(?:log|sign)[- ]?(?:in|on)\b|user ?names?|zugangsdaten|anmeldedaten|identifiants|credenciales|账号|帳號|账户|登录|登入|ログイン|로그인/i;
+const LOGINIS = /((?:\b(?:logins?|credentials?|log-?ons?|user ?names?)\b|账号|帳號|登录)\s*(?:\b(?:is|are|was)\b|[:=：]|是)\s*|\b(?:log|sign)[- ]?(?:in|on)\s+(?:with|as)\s+)([^\n,，。]+)/gi;
+const asksSecret = (q, said) => ASKS.test(q) || LOGIN.test(q) || (MAYBE.test(q) && likeOne(said));
 // In what an agent wants to run or says: a password given to a program, in an address or after its name.
 const GIVEN = [
   [/\b([A-Z][A-Z\d_]*(?:PASS|PASSWORD|PASSWD|PWD|KEY|TOKEN|SECRET)\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s;&|]+)/gi, '$1••••'],
@@ -21,7 +24,7 @@ const GIVEN = [
 ];
 const given = (s) => GIVEN.reduce((t, [re, by]) => t.replace(re, by), s);
 // In what the user wrote themselves: in a line that speaks of a secret, what may be it: after "is" or ":", and every word with a digit.
-const toldIn = (s) => given(s).split('\n').map((l) => (ASKS.test(l) || /\b(?:code|token|key)\b/i.test(l)
+const toldIn = (s) => given(s).replace(LOGINIS, '$1••••').split('\n').map((l) => (LOGIN.test(l) || ASKS.test(l) || /\b(?:code|token|key)\b/i.test(l)
   ? l.replace(/((?:\b(?:is|was|ist|es|est|to)\b|[:=：]|是)\s*)[^\s,，。]+/gi, (m, a) => (ASKS.test(l) ? `${a}••••` : m)).replace(/[^\s,;]*\d[^\s,;]*/g, '••••') : l)).join('\n');
 /* What's shown is less strict than what's kept: the user goes on seeing their own words when those are no secret. */
 const CJK = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}';
@@ -46,10 +49,13 @@ const APART = /(?<![\w.])\d{1,4}(?:[ -]\d{1,4})+(?![\w])/g; // a code said in pa
 const DIGITS = new RegExp(`[^\\s,;，。${CJK}]*\\d[^\\s,;，。${CJK}]*`, 'gu');
 const few = (w) => /^["'“‘(]*\d{1,3}["'”’).!?:%]*$/.test(w); // "2 tries"
 const digits = (s) => s.replace(/\D/g, '').length;
+// On a question for a login: which one it is ("the Gmail one"), not a name with its password.
+const isWhich = (s) => !ASKS.test(s) && /(?:^|\s)(?:the|my|your|our|same)\s/i.test(s) && !/[\d/:|]|[a-z][A-Z]|[#$%^&*!=]\S/.test(s);
 // In words that aren't it: what in them may be. asks: the question asks for a secret; maybe: it speaks of a code, a token or a key.
 const dotted = (s, asks, maybe) => given(s).split('\n').map((l) => {
-  const own = ASKS.test(l);
-  if (!own && !asks && !maybe && !/\b(?:code|token|key)\b/i.test(l)) return l;
+  const own = ASKS.test(l), login = LOGIN.test(l);
+  if (login) l = l.replace(LOGINIS, (m, a, w) => (wordsIn(w).length <= 4 && !isWhich(w) && !wordsIn(w).every(isPlain) ? `${a}••••` : m));
+  if (!own && !asks && !maybe && !login && !/\b(?:code|token|key)\b/i.test(l)) return l;
   l = l.replace(APART, (m) => (digits(m) >= (m.includes('-') ? 6 : 4) ? '••••' : m));
   if (own || asks) l = l.replace(AFTER, (m, a, w) => (isPlain(w) || (!own && !/\d/.test(w) && !/\b(?:it|this|that|mine|ours)\s+(?:is|was)\s*$/i.test(l.slice(0, l.indexOf(m) + a.length))) ? m : `${a}••••`));
   return l.replace(CODE, '$1••••').replace(DIGITS, (w) => (few(w) ? w : '••••'))
@@ -58,9 +64,9 @@ const dotted = (s, asks, maybe) => given(s).split('\n').map((l) => {
 // An answer as it may be shown, when there's a secret in what was typed (own): only that it was answered, where the question asks for
 // one and this may be it; else its words without it. '' when there's none. said: the whole of it, with what was picked; hide(text): without keys Pylon knows.
 function safely(q, own, said, hide = (s) => s) {
-  const w = String(own || '').trim(), asks = ASKS.test(String(q || '')), maybe = MAYBE.test(String(q || '')), less = (s) => dotted(hide(s), asks, maybe);
+  const w = String(own || '').trim(), login = LOGIN.test(String(q || '')), asks = login || ASKS.test(String(q || '')), maybe = MAYBE.test(String(q || '')), less = (s) => dotted(hide(s), asks, maybe);
   if (!w) return '';
-  if ((asks && isIt(w)) || (maybe && (/^[\d\s-]+$/.test(w) ? digits(w) > 2 : !/\s/.test(w) && isIt(w)))) return 'Answered';
+  if ((asks && isIt(w) && !(login && !ASKS.test(q) && isWhich(w))) || (maybe && (/^[\d\s-]+$/.test(w) ? digits(w) > 2 : !/\s/.test(w) && isIt(w)))) return 'Answered';
   return less(w) !== w ? less(String(said || w)) : '';
 }
 module.exports = { ASKS, asksSecret, given, toldIn, safely };
