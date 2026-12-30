@@ -8,6 +8,8 @@ const Say = Object.assign({ raf: 0, t: null }, NOTHING);
 const sayOn = (i) => Say.at === i;
 // Its turn goes on, also while a card waits for the user.
 const sayGoes = (t) => t.status === 'running' || t.status === 'needs';
+// More is to come: it's at work, or what waits begins its next turn.
+const goesOn = (t) => !!t && (sayGoes(t) || !!(t.queue || []).length);
 // What has come of the answer that would be step `at`.
 function sayMore(at, text, whole) {
   if (Say.at !== at) Object.assign(Say, NOTHING, { at, moved: performance.now() });
@@ -36,9 +38,13 @@ function sayNext() {
 }
 // What's done to the conversation while it's followed at its end: the rest glides.
 function followed(fn) {
-  const sc = $('scroller'), top = sc.scrollTop;
+  const sc = $('scroller'), sent = T.atEnd ? sentMoves.was() : null, top = sc.scrollTop;
   fn();
-  if (T.atEnd) { sc.scrollTop = sc.scrollHeight; if (sc.scrollTop !== top) glide(sc.scrollTop - top); }
+  if (!T.atEnd) return;
+  if (sent) sentMoves.keep(sent, goesOn(T.task));
+  sc.scrollTop = sc.scrollHeight;
+  if (sc.scrollTop !== top) glide(sc.scrollTop - top);
+  if (sent) sentMoves.go(sent);
 }
 // The row at work: away while words come in (pyl.css). Back when none come for a while (it's writing a table, say).
 function sayRow(on) {
@@ -67,7 +73,7 @@ function sayTick(all) {
       if (!block.length && tail > 0) fadeWords(el, was, el.textContent.length);
     });
   } else if (el && !Say.whole && now - Say.moved > 700) followed(() => sayRow(false));
-  if (Say.whole && Say.n >= Say.stops.length && !Fade.on.length) { sayEnd(); renderTask(); return; }
+  if (Say.whole && Say.n >= Say.stops.length && !Fade.on.length) { followed(sayEnd); renderTask(); return; }
   if (Say.n < Say.stops.length || Say.whole || (el && $('convo').classList.contains('saying'))) sayNext();
 }
 api.on('tasksay', (m) => {

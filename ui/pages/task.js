@@ -1088,6 +1088,7 @@ function renderTask() {
 const cards = cardMover({ card: () => $('dcard'), at: () => $('dmove'), dock: () => $('dock'), scroller: () => $('scroller'), clip: () => $('convo') && $('convo').parentElement, over: () => [$('rowdock'), $('plandock')].filter((x) => x && x.firstChild), spring, beat, less });
 // A turn that folds into its line (foldmove.js).
 const foldMoves = foldMover({ holder: () => $('convo'), clip: () => $('convo').parentElement, view: () => $('scroller'), still });
+const sentMoves = sentMover({ holder: () => $('convo'), rows: () => [...$('convo').children].slice(-8).filter((x) => x.matches('.you, .queued, .by, [data-mkey^="q"]')), now: glideNow, spring, beat, still });
 // The row at work, over the box (rowmove.js).
 const rowLive = rowMover({ kind: 'mac', at: () => $('rowat'), arrow: iconSvg('chev'), less, still });
 function drawTask() {
@@ -1222,11 +1223,13 @@ function drawTask() {
   $('convo').classList.toggle('mview', !!member);
   if (member || t.status !== 'running') T.liveAt = '';
   // Only what came in glides (moving.js): a picture arriving, or the page drawn again, just stays at the end.
-  const said = `${(t.steps || []).length}/${(t.queue || []).length}/${t.status}`, grew = said !== T.said;
+  // (A step that's done gets its row only then: that's one that came in too.)
+  const said = `${(t.steps || []).length}/${(t.queue || []).length}/${t.status}/${(t.steps || []).filter((x) => x.kind === 'cmd' && x.state === 'run').length}`, grew = said !== T.said;
   T.said = said;
   const top = scroller.scrollTop, high = scroller.clientHeight, had = rowsNow();
   const moves = T.drawnOnce && !T.still && !cut, folds = moves && Fold.now && !member, ran = moves && !folds ? runMoves.was() : null;
-  const sheets = folds ? (glideEnd(), foldMoves.was()) : null;
+  const sheets = folds ? foldMoves.was() : null, sent = moves && !folds && !member && atEnd ? sentMoves.was() : null;
+  if (folds) { glideEnd(); sentMoves.end(); sentMoves.room(0); }
   patch($('convo'), h);
   heard.paint();
   foldPast();
@@ -1249,7 +1252,9 @@ function drawTask() {
   T.cur = cur;
   let by = 0;
   if (T.stick || (atEnd && !T.still)) T.room.none();
+  if (sent) sentMoves.keep(sent, goesOn(t));
   if ((atEnd && !T.still) || T.stick) { scroller.scrollTop = scroller.scrollHeight; if (moves && !folds && (grew || scroller.clientHeight !== high)) { by = scroller.scrollTop - top; glide(by); } T.stick = false; T.atEnd = true; }
+  if (sent) sentMoves.go(sent);
   runMoves.go(ran, by); foldMoves.go(sheets);
   T.drawnOnce = true;
   T.room.trim();
