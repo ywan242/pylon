@@ -392,6 +392,10 @@ click beside it closes it only while nothing is written. New agent is the model.
 a list to check (`.clist`: 32px rows in a field's border, a search on top over 8 of them); it
 scrolls, so the buttons always show.
 
+**One line at the top**: what's in a 52px bar has its middle at 26, as the window's buttons have (`src/lights.js`): 1px of padding on
+top beside the line under it. The left panel's switch begins at 92, shown or hidden; with it hidden, a bar's content begins at 132.
+Pointing at a tab or a row changes no width: its × comes over the end of the name, on the tab's own ground (`.pclose`).
+
 **An agent's header** (`.thead.on`, task page): 52px, as high as the window's buttons' row, with a line under it, so it runs on into the
 panel's tabs beside it: its letter (20px), its name (`--t-base`, `--w-title`), what it's for in
 `--text-faint` on the same line, cut short with …, then on the right its ⋯ (Memory, Show files) and

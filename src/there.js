@@ -3,6 +3,7 @@
 // its own with a view for each of that Pylon's, loading its pages from there and passing on what
 // they ask. Nothing is kept here but the pages' own small settings (what's folded). When the
 // connection drops the last screen stays, faded, with what was typed in it, and goes on when it's back.
+const { LIGHTS } = require('./lights');
 const { app, BaseWindow, WebContentsView, Menu, session, shell, systemPreferences, nativeTheme } = require('electron');
 const { notify } = require('./notify');
 const { EventEmitter } = require('events');
@@ -34,7 +35,7 @@ class There extends EventEmitter {
     this.early = new Map(); // a page's number → what was said to it before it was made here
     this.partition = `persist:there-${o.home.id}`;
     this.serve();
-    this.win = new BaseWindow({ ...(o.bounds || { width: 1440, height: 900 }), minWidth: 960, minHeight: 600, title: 'Pylon', backgroundColor: o.bg(), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 20 } });
+    this.win = new BaseWindow({ ...(o.bounds || { width: 1440, height: 900 }), minWidth: 960, minHeight: 600, title: 'Pylon', backgroundColor: o.bg(), titleBarStyle: 'hiddenInset', trafficLightPosition: LIGHTS });
     this.win.on('resize', () => { this.size(); this.fitOver(); });
     this.win.on('focus', () => this.tell('focus', { on: true }));
     this.win.on('blur', () => this.tell('focus', { on: false }));

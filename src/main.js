@@ -29,6 +29,7 @@ const OUT = require('./out-of-sight');
 const AS = require('./assistant');
 const JOBS = require('./jobs'), { askers } = JOBS;
 const { countdown } = require('./countdown');
+const { LIGHTS } = require('./lights');
 const { ran } = require('./ran');
 const { Runner, findClaude, nameTask, think, look: claudeLook, authStatus, connection, addToClaude, addCommand, loginEnv, cleanEnv } = require('./claude');
 const { createCrew } = require('./crew');
@@ -13057,7 +13058,7 @@ function windowIn(S) {
   const seat = S.seat;
   win = new BaseWindow({
     width: 1440, height: 900, minWidth: 960, minHeight: 600, title: 'Pylon',
-    backgroundColor: frameBg(), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 20 }, show: !seat && !UNSEEN.on,
+    backgroundColor: frameBg(), titleBarStyle: 'hiddenInset', trafficLightPosition: LIGHTS, show: !seat && !UNSEEN.on,
   });
   if (!seat && UNSEEN.on) win.show();
   // Pylon's own panel, cards and voice bar: one that crashes opens again, or it'd be gone until Pylon restarts.

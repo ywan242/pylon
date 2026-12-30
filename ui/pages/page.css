@@ -96,11 +96,12 @@ select.field { padding-right: 6px; }
 
 /* The side panel hidden (common.js): the window's buttons sit over the page's top left, so its
    header starts after them and the show-panel button. */
-.pyl-side-show { position: fixed; left: 84px; top: 12px; width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--text-dim); display: grid; place-items: center; z-index: 1000; -webkit-app-region: no-drag; }
+.pyl-side-show { position: fixed; left: 92px; top: 12px; width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--text-dim); display: grid; place-items: center; z-index: 1000; -webkit-app-region: no-drag; }
+html.ui-scroll .pyl-side-show { left: 82px; } /* (the page's own scrollbar room, 10px, comes before it) */
 .pyl-side-show:hover { background: var(--hover); color: var(--text); }
 .pyl-side-show[hidden] { display: none; }
 .pyl-side-show.needs::after { content: ''; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--agent); box-shadow: 0 0 0 2px var(--bg); }
-body.sidehid .thead, body.sidehid .hhead, body.sidehid .chd, body.sidehid .fhd, body.sidehid:is(.notespage, .designspage, .dashlist, .videolist) .ui-page-head { padding-left: max(124px, var(--page-pad)); }
+body.sidehid .thead, body.sidehid .hhead, body.sidehid .chd, body.sidehid .fhd, body.sidehid:is(.notespage, .designspage, .dashlist, .videolist) .ui-page-head { padding-left: max(calc(132px - var(--page-bar, 0px)), var(--page-pad)); }
 /* (On one line with those buttons, a page's large title too.) */
 body.sidehid :is(.hhead, .chd, .fhd, .ui-page-head) { height: 52px; }
 body.sidehid .navhead { padding-top: 40px; }
@@ -114,8 +115,9 @@ body:is(.notespage, .designspage, .dashlist, .videolist):not(.framed) .ui-page-h
 .wspick:hover, .wspick[aria-expanded="true"] { background: var(--hover); color: var(--text); }
 
 /* The page bar (pageBar in common.js): one line over an app's page, 52px like an agent's header: the window's buttons
-   (src/main.js, trafficLightPosition) and the side panel's row are at that height, so all is on one line. */
-.ui-page-head.pgbar, .ui-page .ui-page-head.pgbar { height: 52px; padding: 0 var(--s-3) 0 var(--s-5); gap: var(--s-2); border-bottom: 1px solid var(--line); }
+   (src/lights.js) and the side panel's row are at that height, so all is on one line: their middle at 26, so 1px on top
+   beside the line under it, as in every such bar. */
+.ui-page-head.pgbar, .ui-page .ui-page-head.pgbar { height: 52px; padding: 1px var(--s-3) 0 var(--s-5); gap: var(--s-2); border-bottom: 1px solid var(--line); }
 .pgbar h1 { font-size: var(--t-md); line-height: 20px; font-weight: 600; }
 .pgbar .ui-count, .pgbar .meta { color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pgbar .meta { margin-left: 4px; min-width: 0; }
@@ -159,7 +161,7 @@ body.framed .pgbar :is(h1, .meta, .ui-count, .back, .appi) { display: none; }
 .icol .inone { color: var(--text-faint); padding: var(--s-3) 2px; }
 .icol .iempty { color: var(--text-dim); padding: var(--s-10) 0; text-align: center; }
 /* With the side panel hidden, its button sits at the bar's left (sidehid.js). */
-body.sidehid .ui-page-head.pgbar { padding-left: max(124px, var(--s-5)); }
+body.sidehid .ui-page-head.pgbar { padding-left: max(calc(132px - var(--page-bar, 0px)), var(--s-5)); }
 body.sidemove .ui-page-head.pgbar { transition: padding-left var(--d-slow) var(--ease-move); }
 body:not(.framed) .pgbar { -webkit-app-region: drag; }
 body:not(.framed) .pgbar > :not(.ui-spacer) { -webkit-app-region: no-drag; }
