@@ -1142,6 +1142,8 @@ async function pump() {
         S.files[box] = m.files.map((f) => Object.assign({ url: /^image\//.test(f.type) ? URL.createObjectURL(new Blob([f.data], { type: f.type })) : '' }, f)).concat(S.files[box] || []);
         if (m.own) { for (const t of app.querySelectorAll(`.pown[data-own="${CSS.escape(m.q)}"] textarea`)) t.value = S.drafts[box]; ownDraw(m.q); } else if (S.page === 'talk' && S.talk && S.talk.id === m.id) { $('#text').value = S.drafts[m.id]; grow(); drawPics(); }
         S.out = S.out.filter((x) => x !== m);
+        // (Its question may be over by now: then they go on in the message box, as with one answered elsewhere: deckNow.)
+        if (m.own) { if (!S.decks.has(m.id)) S.decks.set(m.id, deckNew()); const D = S.decks.get(m.id); D.were = new Map(D.were || []).set(m.q, { id: m.id, who: '' }); drawCard(); }
       }
       if (end) { m.gone = true; await db('readwrite', (s) => s.delete(m.mid)); setTimeout(() => { if (S.out.includes(m)) { S.out = S.out.filter((x) => x !== m); drawTail(); } }, 1500); }
     }
@@ -1721,7 +1723,7 @@ function fit() {
   if (!vv) return;
   const kb = window.innerHeight - vv.height > 120, had = app.classList.contains('kb');
   app.style.height = kb ? `${vv.height}px` : ''; app.style.top = kb ? `${vv.offsetTop}px` : '';
-  if (kb !== had && cards.held()) cards.drop(0); // (a card is lower with the keyboard up: one held down goes back, and stands as it is now)
+  if (kb !== had && cards.held()) unheld({}); // (a card is lower with the keyboard up: one held down goes back, the conversation with it, and stands as it is now)
   if (app.classList.toggle('kb', kb) !== had && S.talk && !S.talk.now) { S.rowOf = ''; const r = $('.rowroom'); if (r) r.remove(); }
   // Turned or pinched: the full height isn't known now, so a keyboard that was up still is, until the height grows.
   if (vv.width !== wide) { wide = vv.width; tall = 0; low = up ? vv.height : 0; even = null; hadKeys = up; }

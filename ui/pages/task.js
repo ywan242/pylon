@@ -1759,8 +1759,8 @@ document.addEventListener('submit', async (e) => {
   if (T.attWait) { toast('Still adding files.'); return; }
   const t = T.task;
   // A question waiting: what's written in the box is the answer, in the user's own words.
-  // Files with it go with the answer.
-  if (T.boxQ) {
+  // Files with it go with the answer. (Replying to a change, it's for that change.)
+  if (T.boxQ && !T.replyTo) {
     await boxToo();
     return;
   }

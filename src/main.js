@@ -3549,7 +3549,7 @@ function askUser({ task, who, question, options, multi, ms, auto, keep, things, 
       if (c !== 'answer' || !values) return resolve(c === 'timeout' || c === 'gone' ? { none: true } : g ? { skipped: true, picked: [], ...by } : null);
       const names = new Set(opts.map((o) => o.label));
       const picked = (Array.isArray(values.picked) ? values.picked : []).map(String).filter((l) => names.has(l));
-      resolve({ picked: multi ? picked : picked.slice(0, 1), text: String(values.text || '').trim().slice(0, 4000), auto: !!values.auto, ...by });
+      resolve({ picked: multi ? picked : picked.slice(0, 1), text: String(values.text || '').trim(), auto: !!values.auto, ...by }); // (whole, as any message: its files' lines come last)
     }, ms || approvalWait());
     if (task && conns.task(task)) {
       const ask = { id, ran, type: 'question', ...(!own && (conns.task(task).turnOf) ? { who: conns.task(task).turnOf } : {}), ask: question, options: opts, multi: !!multi, from: p.from, why: p.why, things: things || [], files: files || [] };
