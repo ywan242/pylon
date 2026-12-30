@@ -9,9 +9,11 @@ const path = require('path');
 
 const BACK = 10 * 60000; // it was to open again by itself: until then (an update that doesn't start is taken back first, boot.js)
 const ALONE = 5 * 60000; // closed for this long before an update goes in by itself: they may have closed it by mistake
+const HELD = 60000; // a start that has gone on this long has held
 const on = process.platform === 'darwin';
 
 let file = '', since = 0; // since when it's closed; 0: it's open
+let waits = []; // what goes on once it's open again
 const read = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch (e) { return {}; } };
 const put = (x) => { try { if (x) fs.writeFileSync(file, JSON.stringify(x), { mode: 0o600 }); else fs.rmSync(file, { force: true }); } catch (e) { console.error('The closed window:', e.message); } };
 
@@ -24,10 +26,18 @@ function start(dir) {
   const was = read(), byItself = was.since && (Date.now() - (was.back || 0) < BACK || fs.existsSync(path.join(dir, 'stood-still.json'))); // (still.js: read and gone a little later in the start)
   let login = false;
   try { login = app.getLoginItemSettings().wasOpenedAtLogin; } catch (e) { /* not known: with its window */ }
-  if (login || byItself) { since = (byItself && was.since) || Date.now(); put({ since }); } else if (was.since) put(null); // (it ended with its window closed, and someone opened it)
+  if (login || byItself) { since = (byItself && was.since) || Date.now(); put(byItself ? was : { since }); } else if (was.since) put(null); // (it ended with its window closed, and someone opened it)
+  // (`back` stays until this start has held: one that ends at once is followed by another, without its window too.)
+  if (byItself) setTimeout(() => { if (since && read().back === was.back) put({ since }); }, HELD).unref();
   return !!since;
 }
-function set(yes) { if (!!since === !!yes) return; since = yes ? Date.now() : 0; put(since ? { since } : null); }
+function set(yes) {
+  if (!!since === !!yes) return;
+  since = yes ? Date.now() : 0; put(since ? { since } : null);
+  if (!since) for (const go of waits.splice(0)) go();
+}
+// Resolves once the window is open: at once when it is.
+const opened = () => (since ? new Promise((r) => { waits.push(r); }) : Promise.resolve());
 // A page opened since the window was hidden isn't drawn: a picture of it never comes (macOS 27, Electron 44). So while
 // one is needed (an agent's picture or click, a phone looking) the window is there, but see-through, and takes no click
 // and no key; hidden again a moment after the last.
@@ -62,4 +72,4 @@ function setLogin(yes) {
   return atLogin();
 }
 
-module.exports = { on, start, set, draws, seen, quits, atLogin, setLogin, pretend: (s) => { pretend = s; }, get is() { return !!since; }, long: () => !!since && Date.now() - since > ALONE };
+module.exports = { on, start, set, opened, draws, seen, quits, atLogin, setLogin, pretend: (s) => { pretend = s; }, get is() { return !!since; }, long: () => !!since && Date.now() - since > ALONE };

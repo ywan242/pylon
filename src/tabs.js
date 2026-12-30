@@ -1,5 +1,6 @@
 'use strict';
-const { WebContentsView, Menu, clipboard, dialog } = require('electron');
+const { BaseWindow, WebContentsView, Menu, clipboard, dialog } = require('electron');
+const SHUT = require('./shut');
 const path = require('path');
 
 const PARTITION = 'persist:browser';
@@ -182,12 +183,15 @@ class Tab {
     };
     d.show = () => {
       if (d.done || d.box || this.mgr.win.isDestroyed()) return;
+      // On a window that's closed (hidden) nobody could answer it: asked once it's open.
+      const on = this.ownWin() || this.mgr.win;
+      if (SHUT.is && !this.far && on === this.mgr.win) { clearTimeout(d.timer); if (!d.held) { d.held = true; SHUT.opened().then(() => { d.held = false; d.show(); }); } return; }
       // Someone looks at it on a phone, where it's asked: here once they've gone.
       if (this.far && this.far.phone()) { clearTimeout(d.timer); d.timer = setTimeout(d.show, 2000); return; }
       d.box = new AbortController();
       let host = '';
       try { host = new URL(this.wc.getURL()).host; } catch (e) { /* none */ }
-      this.there(() => dialog.showMessageBox(this.mgr.win, { message: d.message || ' ', detail: host ? `From ${host}` : '', buttons: d.type === 'confirm' ? ['OK', 'Cancel'] : ['OK'], defaultId: 0, cancelId: d.type === 'confirm' ? 1 : 0, signal: d.box.signal }))
+      this.there(() => dialog.showMessageBox(on, { message: d.message || ' ', detail: host ? `From ${host}` : '', buttons: d.type === 'confirm' ? ['OK', 'Cancel'] : ['OK'], defaultId: 0, cancelId: d.type === 'confirm' ? 1 : 0, signal: d.box.signal }))
         .then((r) => { d.box = null; d.answer(r.response === 0); }, () => {});
     };
     this.dialog = d;
@@ -469,6 +473,8 @@ class Tab {
   }
 
   // Used on another device (site-far.js): what it opens or asks shows there.
+  // The window of its own it's in (Open in new window), if it is.
+  ownWin() { return this.away ? BaseWindow.getAllWindows().find((w) => w !== this.mgr.win && w.contentView.children.includes(this.view)) || null : null; }
   there(fn) { return this.far ? this.far(fn) : fn(); }
   menu(p) {
     const wc = this.wc, h = this.history();
@@ -543,11 +549,12 @@ class Tab {
   onStay(e) {
     if (this.leaveOk) { e.preventDefault(); return; }
     this.stayed = true;
+    if (SHUT.is && !this.far && !this.ownWin()) return; // (nobody to ask: it stays)
     if (this.byAgent() || this.staying || this.mgr.win.isDestroyed() || !(this.far || this.mgr.onScreen(this))) return;
     this.staying = true;
     const to = this.going && Date.now() - this.going.at < 3000 ? this.going : null;
     // (From a phone: a tap on a link means it.)
-    (this.far && this.far.phone() ? Promise.resolve({ response: 0 }) : this.there(() => dialog.showMessageBox(this.mgr.win, { message: 'Leave this page?', detail: 'What you changed on it may not be saved.', buttons: ['Leave', 'Stay'], defaultId: 0, cancelId: 1 }))).then((r) => {
+    (this.far && this.far.phone() ? Promise.resolve({ response: 0 }) : this.there(() => dialog.showMessageBox(this.ownWin() || this.mgr.win, { message: 'Leave this page?', detail: 'What you changed on it may not be saved.', buttons: ['Leave', 'Stay'], defaultId: 0, cancelId: 1 }))).then((r) => {
       this.staying = false;
       if (r.response !== 0 || this.wc.isDestroyed()) return;
       this.leaveOk = true;

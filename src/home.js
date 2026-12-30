@@ -77,7 +77,7 @@ class Home extends EventEmitter {
     setInterval(() => { const s = this.using().map((x) => x.id).join(); if (s !== this.was) { this.was = s; this.emit('change', null); } }, 15000);
   }
   using() { return [...this.seats.values()].filter((s) => s.inUse()); }
-  on() { return [...this.seats.values()].filter((s) => s.on); }
+  seated() { return [...this.seats.values()].filter((s) => s.on); }
 
   /* ---------- Which views ---------- */
   owns(wc, seat) { if (seat) this.whose.set(wc.id, seat); }
@@ -158,7 +158,7 @@ class Home extends EventEmitter {
   // Pylon quits: what's typed there is saved, and it knows at once (it waits for the next start).
   async quit() {
     this.quitting = true;
-    await Promise.all(this.on().filter((s) => s.link.isOpen).map((s) => Promise.race([s.link.call('settle', { off: true }).catch(() => {}), new Promise((r) => setTimeout(r, 4000))])));
+    await Promise.all(this.seated().filter((s) => s.link.isOpen).map((s) => Promise.race([s.link.call('settle', { off: true }).catch(() => {}), new Promise((r) => setTimeout(r, 4000))])));
     for (const s of this.seats.values()) s.link.end();
   }
   remove(d) {

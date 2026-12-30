@@ -14,6 +14,9 @@ program. Only on a Mac: on a server, closing Pylon quits it, and its service sta
 stops, another Mac's Pylon shown in it is let go (and shown again when the window opens). Ask `SHUT.is`, not
 `win.isVisible()`: that one is true now and then while it's closed, see below.
 
+A website's own alert or question waits until the window is open (`SHUT.opened()`): on a hidden window nobody could
+answer it. In a window of its own (Open in new window), which stays, it shows there.
+
 What opens it: the Dock, a second start, Open Pylon and "2 need you" in the menu bar, a notification, a link, and what
 Pylon's menus do. Code that shows the window goes through `bringUp()` or `openAgain()`, never `win.show()` alone: that
 leaves it see-through if an agent was just at work in it.
@@ -32,7 +35,8 @@ in its own preferences.
 ## Starting without it
 
 At login (`wasOpenedAtLogin`), and when Pylon opens again by itself after an update or a standstill (src/still.js) with
-its window closed. `window.json` says `back` then, and counts for ten minutes. Opened by the user, it always shows.
+its window closed. `window.json` says `back` then, and counts for ten minutes, or until that start has gone on for a
+minute: one that ends at once is followed by another without its window too. Opened by the user, it always shows.
 
 Opening at login is macOS's own list (`setLoginItemSettings`). Pylon adds itself once, after Welcome (`loginAsked`).
 From then on Settings, This Mac shows what macOS has: turned off in System Settings, it stays off. Turned off there, only
@@ -41,9 +45,17 @@ there it can be turned on again, so the switch opens that page.
 ## Updates
 
 An update that's ready goes in by itself when `quiet()`: the window closed for 5 minutes, no agent at work, no call, no
-device, phone or guest that did something in the last 5 minutes, no terminal or project page running, no download, nothing
-unsaved, no half-written form on a website. Looked at each minute, in an installed Pylon only. Otherwise as before: the
-user's Restart. An agent that waits for the user doesn't hold it up when its question outlives a restart.
+device, phone or guest that did something in the last 5 minutes, no terminal or project page running, no download, no
+video being made, no page in a window of its own, nothing unsaved, no half-written form on a website or in Pylon's own
+boxes (a comment, a question's own words). Looked at each minute, in an installed Pylon only. Otherwise as before: the
+user's Restart. An agent that waits for the user doesn't hold it up when its question outlives a restart. Something new
+that a restart would lose belongs in `quiet()`, or is kept over a restart.
+
+A message half written to an agent is kept, with its files (`src/drafts.js`, `drafts.json`), over any restart.
+
+By itself it goes to each version once (`update-tried.json`): one that didn't go in waits for the user's Restart or for
+Pylon to quit. The swap (`swapScript` in `src/updater.js`) keeps the old Pylon whole until the new one lies next to it,
+puts it back if the last step fails, and opens Pylon either way.
 
 ## Quitting
 

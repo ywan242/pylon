@@ -2286,7 +2286,7 @@ function dockDot() {
   const n = needsList().length;
   DOCK.count('here', n);
   MENUBAR.show(n, atWork());
-  if (devices) for (const s of devices.home.on()) if (s.badge !== n) { s.badge = n; s.out('badge', { n }); }
+  if (devices) for (const s of devices.home.seated()) if (s.badge !== n) { s.badge = n; s.out('badge', { n }); }
 }
 
 /* ---------- Layout ---------- */
@@ -2777,7 +2777,7 @@ function prefs() { return { svcOpen: settings.get('svcOpen') || {}, unpinned: se
 const frameBg = () => (dark() ? '#121215' : '#F1F1EE');
 function applyAppearance() {
   if (!devices || !devices.there) nativeTheme.themeSource = settings.get('theme');
-  if (devices) for (const s of devices.home.on()) s.out('theme', { t: settings.get('theme') });
+  if (devices) for (const s of devices.home.seated()) s.out('theme', { t: settings.get('theme') });
   if (SCR.here.win) SCR.here.win.setBackgroundColor(frameBg());
   for (const t of allTabs()) t.view.setBackgroundColor(tabBg(t.wc.getURL()));
   SCR.each(() => { send('prefs', prefs()); sendNote('prefs', prefs()); });
@@ -3127,7 +3127,7 @@ const taskUp = (id) => SCR.open().some((s) => s.run(() => { const t = tabs && ta
 function tellAway(title, body, click) {
   const { Notification } = require('electron');
   if (!Notification.isSupported()) return null;
-  const idle = macIdle(), last = devices.home.using().sort((a, b) => b.used - a.used)[0], on = devices.home.on().filter((s) => s.link.isOpen);
+  const idle = macIdle(), last = devices.home.using().sort((a, b) => b.used - a.used)[0], on = devices.home.seated().filter((s) => s.link.isOpen);
   const to = last && Date.now() - last.used < idle ? [last] : idle > IDLE_MS ? [null, ...on] : [null];
   const l = to.map((seat) => (seat ? seat.screen : SCR.here).run(() => {
     const n = devices.home.note({ title: String(title).slice(0, 120), body: String(body || '').slice(0, 240) }, seat);
@@ -3560,7 +3560,7 @@ let typedAt = 0; // a letter typed in any page of Pylon's: a pause in writing is
 // Any key, click or scroll in Pylon's window, whichever page it's on (⌘ and the like alone don't count).
 app.on('web-contents-created', (e, wc) => wc.on('input-event', (ev, input) => {
   if (!input) return;
-  if ((input.type === 'rawKeyDown' || input.type === 'keyDown') && String(input.key || '').length === 1 && !input.meta && !input.control) { typedAt = Date.now(); if (/^https?:/.test(wc.getURL())) written.set(wc, typedAt); }
+  if ((input.type === 'rawKeyDown' || input.type === 'keyDown') && String(input.key || '').length === 1 && !input.meta && !input.control) { typedAt = Date.now(); written.set(wc, typedAt); }
   if (/^(mouseDown|mouseWheel|keyDown|rawKeyDown)$/.test(input.type)) touchedAt = Date.now();
   if (!counting.size) return;
   if (input.type === 'mouseDown' || input.type === 'mouseWheel' || ((input.type === 'rawKeyDown' || input.type === 'keyDown') && !/^(Meta|Control|Alt|Shift|CapsLock|Fn)/.test(String(input.key || input.keyCode || input.code || '')))) touched();
@@ -3583,17 +3583,25 @@ function othersBusy(task) {
 }
 // Nobody would notice a restart: the window is closed, no agent at work, and nobody uses this Pylon from elsewhere. (An agent
 // that waits for the user isn't at work: it goes on under its holder, and asks again.)
-function quiet() {
+async function quiet() {
   if (!SHUT.long() || inCall() || voicePhone || goesAway) return false;
   if (devices.home.using().length || devices.phones.using().length || guests.using().length) return false;
   if (conns.tasks.some((t) => t.status === 'running' || cutOff(t)) || [...taskRunners.values()].some((r) => r.busy && !r.proc) || calling.size || (DID && DID.busy())) return false;
-  // What a restart would end: a server's session, a command in a conversation's terminal, a project's page being run, a download.
-  if ([...terms.values()].some((tm) => tm.proc && (tm.running !== false || tm.pending)) || (PRODUCTS && PRODUCTS.live.size) || loading.size) return false;
+  // What a restart would end: a server's session, a command in a conversation's terminal, a project's page being run, a download, a video being made.
+  if ([...terms.values()].some((tm) => tm.proc && (tm.running !== false || tm.pending)) || (PRODUCTS && PRODUCTS.live.size) || loading.size || (videoWork && videoWork.making.size)) return false;
+  if (awayWins.size) return false; // a page in a window of its own is still there to use
   if (allTabs().some((t) => t.unsaved) || [...WS.values()].some((B) => B.sheets && B.sheets.unsaved().length)) return false;
-  return !SCR.here.tabs.all().some((t) => halfWritten(t.wc)); // (a website's form comes back empty)
+  // What's written and not sent: a website's form comes back empty, and so do Pylon's own boxes (a comment, a question's
+  // own words, a form in Settings), except a conversation's, which is kept (DRAFTS).
+  const own = [];
+  for (const wc of webContents.getAllWebContents()) if (!wc.isDestroyed() && halfWritten(wc)) { if (/^https?:/.test(wc.getURL())) return false; own.push(wc); }
+  const said = await Promise.all(own.map((wc) => Promise.race([wc.executeJavaScript(IN_BOXES).catch(() => false), new Promise((r) => setTimeout(r, 3000, false))]))); // (one that doesn't answer can't be written in either)
+  return !said.some(Boolean) && SHUT.long();
 }
+const IN_BOXES = `[...document.querySelectorAll('textarea, input:not([type]), input[type=text], input[type=email], input[type=url], input[type=password], input[type=number]')]
+  .some((b) => b.id !== 'replyText' && b.value.trim() && b.value !== b.defaultValue && b.getClientRects().length)`;
 const loading = new Set(); // downloads on their way
-const written = new WeakMap(); // a website's page → when a letter was last typed in it, until it moves on
+const written = new WeakMap(); // a page → when a letter was last typed in it, until it moves on
 const halfWritten = (wc) => Date.now() - (written.get(wc) || 0) < 12 * 3600000; // (some never move on: not for ever)
 app.on('web-contents-created', (e, wc) => { for (const ev of ['did-navigate', 'did-navigate-in-page']) wc.on(ev, (x, url, a, b) => { if (ev === 'did-navigate' || a) written.delete(wc); }); });
 function asksLive(id) { return [...asks.m.values()].some((l) => l.some((x) => x.id === id && x.type === 'question')); }
@@ -6896,6 +6904,7 @@ const staged = (f) => { const x = path.resolve(String(f || '')); return x.starts
 // In a task's folder (Tasks/<id>) or an agent's (Agents/<its name>).
 const ATTACHED = new RegExp(`\\${path.sep}(?:Tasks\\${path.sep}t[0-9a-f]+|Agents\\${path.sep}[^\\${path.sep}]+)\\${path.sep}Attached\\${path.sep}[^\\${path.sep}]+$`);
 const inAtt = (f) => { const x = path.resolve(String(f || '')); return staged(x) || (ATTACHED.test(x) && fs.existsSync(x) ? x : ''); };
+const DRAFTS = require('./drafts').open(file('drafts.json'));
 async function attachInfo(f) {
   const image = IMG_EXT.test(f);
   return { path: f, name: path.basename(f), size: fs.statSync(f).size, image, thumb: image ? await attachThumb(f) : '' };
@@ -11391,6 +11400,9 @@ async function pageCommand(t, cmd, arg) {
       const S = bundle(wsOfTask(task));
       return KEEP.once([S.notes, S.designs, S.dashboards, designs], () => taskGet(task, a, t));
     }
+    // What's written to it and not sent yet, kept over a restart: { text, files }. (On whichever screen it's open.)
+    case 'draft-keep': return isTask(t) && conns.task(param(t, 'id')) ? DRAFTS.keep(param(t, 'id'), String((a && a.text) || '').slice(0, 200000), ((a && a.files) || []).slice(0, 20).map(staged).filter(Boolean)) : null;
+    case 'draft-kept': { const d = isTask(t) && DRAFTS.of(param(t, 'id')); return d ? { text: d.text, files: await Promise.all(d.files.filter(staged).map(attachInfo)) } : null; }
     case 'task-drawn': return isTask(t) ? taskDrawn(t) : null;
     // The user opened or shut the panel, or turned it to another tab: kept with the conversation.
     case 'pane-keep': {
@@ -12244,7 +12256,7 @@ async function testCommand(cmd, arg) {
     if (a.do === 'quit') { testQuit = async (w) => { asks.push(w); return a.answer === 'quit'; }; await askQuit(); testQuit = null; }
     if (a.do === 'off') { require('electron').powerMonitor.emit('shutdown'); app.quit(); }
     await new Promise((r) => setTimeout(r, 300));
-    return { shut: SHUT.is, visible: shownWin().isVisible(), menubar: MENUBAR.now(), asks, quiet: quiet(), long: SHUT.long(), atWork: atWork() };
+    return { shut: SHUT.is, visible: shownWin().isVisible(), menubar: MENUBAR.now(), asks, quiet: await quiet(), long: SHUT.long(), atWork: atWork() };
   }
   if (cmd === 'test-remote') return devices.remote(...(Array.isArray(arg) ? [arg[0], arg.slice(1)] : ['', []])); // as pyl remote does
   if (cmd === 'test-report') return arg ? devices.report(String(arg)) : pylonReport(''); // as pyl pylon report does
@@ -12642,7 +12654,7 @@ function buildMenu() {
     const name = m.label, label = it.label;
     // (Pylon's menus are there without its window too: what they do shows in it. Closing a tab unseen does nothing.)
     const act = it.click;
-    it.click = () => { if (SHUT.is) { if (label === 'Close Tab') return; openAgain(); if (SHUT.is) return; } act(); };
+    it.click = () => { if (SHUT.is && !usedThere()) { if (label === 'Close Tab') return; openAgain(); if (SHUT.is) return; } act(); };
     menuActs.set(name + '/' + label, it.click);
     if (!/^Developer Tools/.test(label)) it.click = () => menuGo(name, label);
   }
@@ -13874,7 +13886,7 @@ async function start() {
   watchWaits.start();
   updater = SERVER.on ? SERVER.setUp({ dir: app.getPath('userData'), devices, changed: () => pushState(),
     busy: () => inCall() || devices.home.using().length > 0 || devices.phones.using().length > 0 || [...taskRunners.values()].some((r) => r.busy) })
-    : UPD.setUp({ prompt, comesBack: () => { comesBack = true; }, changed: () => pushState(), loginEnv: () => loginEnv(), unseen: () => SHUT.is, quiet });
+    : UPD.setUp({ tried: file('update-tried.json'), prompt, comesBack: () => { comesBack = true; }, changed: () => pushState(), loginEnv: () => loginEnv(), unseen: () => SHUT.is, quiet });
   // Setup (Settings › Tools and the agents' Install): a tool installed changes what agents find.
   let agentsWere = '';
   setTimeout(() => { updateAgents(); setInterval(updateAgents, 3600 * 1000); }, 60 * 1000);
@@ -14005,7 +14017,7 @@ async function start() {
   setTimeout(() => checkSetup(), 3000);
   checkPath().catch(() => {});
   if (SHUT.on) win.on('close', (e) => { if (!quitting) { e.preventDefault(); shutWindow(); } });
-  else win.on('close', (e) => { if (!leftSaved && tabs && (inCall() || devices.home.on().length || allTabs().some((t) => t.unsaved))) { e.preventDefault(); app.quit(); } });
+  else win.on('close', (e) => { if (!leftSaved && tabs && (inCall() || devices.home.seated().length || allTabs().some((t) => t.unsaved))) { e.preventDefault(); app.quit(); } });
   win.on('closed', () => app.quit());
   layout();
   stack();
@@ -14031,7 +14043,7 @@ process.on('exit', () => { if (conns) try { conns.closeTasks(); } catch (e) { /*
 app.on('before-quit', (e) => {
   // Something typed and not saved yet: saved first, then Pylon quits.
   const T = devices && !leftSaved ? devices.there : null;
-  const used = !!devices && !leftSaved && devices.home.on().length > 0;
+  const used = !!devices && !leftSaved && devices.home.seated().length > 0;
   const un = tabs && !leftSaved ? tabs.all().filter((t) => t.unsaved).concat([...tabs.leaving]) : [];
   const books = leftSaved ? [] : [...WS.values()].map((B) => B.sheets).filter((s) => s && s.unsaved().length);
   const talks = !leftSaved && inCall();

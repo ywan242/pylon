@@ -1716,7 +1716,7 @@ document.addEventListener('click', async (e) => {
 const emptyBox = (id) => {
   const b = $(id), bar = b && b.closest('.bar2'), h = bar ? bar.offsetHeight : 0, sc = $('scroller'), top = sc ? sc.scrollTop : 0;
   if (!b) return;
-  b.value = ''; grow(b);
+  b.value = ''; grow(b); keepDraft();
   const less = h - bar.offsetHeight;
   if (less <= 0 || !sc) return;
   // (It's smaller at once; its top edge and the conversation above come down together.)
@@ -1787,6 +1787,7 @@ document.addEventListener('mouseover', (e) => { const b = e.target.closest && e.
 document.addEventListener('input', (e) => { if (e.target.matches('#dcard .keyfields [name]') && T.cardKey) T.vals.set(T.cardKey, Object.assign(T.vals.get(T.cardKey) || {}, { [e.target.name]: e.target.value })); if (e.target.id === 'mtalkText') grow(e.target); if (e.target.id === 'replyText') { grow(e.target); sendState(e.target); } });
 // Send is dimmed with nothing to send; while the task works (Stop beside it) it's hidden instead.
 function sendState(r) {
+  keepDraft();
   const b = $('sendBtn');
   if (!b) return;
   const empty = !r.value.trim() && !T.att.length;
@@ -2030,11 +2031,25 @@ window.addEventListener('resize', () => { if (T.built === 'task') sendPane(); })
 
 // What's typed and not sent yet comes along when Pylon is used on another Mac, or here again (src/home.js).
 const typingBox = () => $('replyText');
+// And it's kept with the conversation, its files too: it's there again after Pylon restarted.
+let draftWas = '', draftSoon = null, draftIn = false; // draftIn: what was kept is in the box, so from now on the box says it
+function keepDraft() {
+  const b = typingBox();
+  if (!draftIn || !b) return;
+  const d = { text: b.value, files: T.att.map((f) => f.path) }, now = JSON.stringify(d);
+  if (now === draftWas) return;
+  draftWas = now; clearTimeout(draftSoon);
+  const go = () => api.invoke('draft-keep', d).catch(() => {});
+  if (!d.text && !d.files.length) go(); else draftSoon = setTimeout(go, 300);
+}
 window.pylonDraft = () => (typingBox() ? typingBox().value : '');
 async function takeDraft() {
-  const text = await call('draft-held').catch(() => ''), box = text && typingBox();
-  if (!box || box.value) return;
-  box.value = text; box.dispatchEvent(new Event('input', { bubbles: true }));
+  const [held, kept] = await Promise.all([call('draft-held').catch(() => ''), call('draft-kept').catch(() => null)]);
+  const text = held || (kept && kept.text) || '';
+  draftIn = true;
+  if (kept && kept.files.length && !T.att.length) { T.att.push(...kept.files); drawAtt(); }
+  const box = typingBox();
+  if (box && text && !box.value) { box.value = text; box.dispatchEvent(new Event('input', { bubbles: true })); }
 }
 
 // Read again when Pylon says the agents changed: a new model shows in a conversation already open.

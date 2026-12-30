@@ -57,9 +57,34 @@ function teamOf(bundle, whole) {
   });
 }
 
+// The script that puts the new app in the old one's place. The old one stays whole until the new one is there: that's
+// copied next to it first (it may come from another disk), then the two change places; if that fails the old one goes
+// back. open: 'front', 'behind' (what the user is in stays in front) or '' (not at all): whichever of the two it is by then.
+function swapScript({ pid, bundle, staged, dir, open, sleep }) {
+  const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`, by = (x) => q(path.join(path.dirname(bundle), `.${path.basename(bundle, '.app')}-${x}.app`));
+  return [
+    '#!/bin/sh',
+    `app=${q(bundle)} new=${by('new')} old=${by('old')}`,
+    `while kill -0 ${pid} 2>/dev/null; do sleep 0.3; done`,
+    'rm -rf "$new" "$old"',
+    `if mv ${q(staged)} "$new" && [ -x "$new/Contents/MacOS/Pylon" ]; then`,
+    '  xattr -dr com.apple.quarantine "$new" 2>/dev/null',
+    // Signed by Pylon's maker: kept. Otherwise signed for this Mac, as Apple silicon requires.
+    '  codesign -dv --verbose=2 "$new" 2>&1 | grep -q \'^Authority=Developer ID Application\' || codesign --force --deep --sign - "$new" >/dev/null 2>&1',
+    '  if mv "$app" "$old"; then mv "$new" "$app" || mv "$old" "$app"; fi',
+    'fi',
+    '[ -d "$app" ] && rm -rf "$new" "$old"',
+    '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app" >/dev/null 2>&1',
+    // (Asked again: macOS may still be done with the one that just quit.)
+    open ? `for i in 1 2 3 4 5; do open ${open === 'behind' ? '-g ' : ''}"$app" && break; sleep ${sleep || 2}; done` : '',
+    `rm -rf ${q(dir)}`,
+  ].filter(Boolean).join('\n') + '\n';
+}
+
 // quiet(): nobody would notice a restart, so one that's ready goes in by itself. unseen(): its window is closed, and stays so.
 // comesBack(): said before Pylon closes to open again, so its agents go on meanwhile.
-function setUp({ prompt, feed, changed, loginEnv, comesBack, unseen, quiet }) { // loginEnv: the user's shell's, for npm: opened from the Dock, Pylon doesn't have its PATH
+// tried: where it's kept which version it last went to by itself.
+function setUp({ tried, prompt, feed, changed, loginEnv, comesBack, unseen, quiet }) { // loginEnv: the user's shell's, for npm: opened from the Dock, Pylon doesn't have its PATH
   const bundle = path.resolve(process.execPath, '..', '..', '..'); // …/Pylon.app
   let installed = false;
   try { installed = /\.app$/.test(bundle) && !fs.lstatSync(path.join(process.resourcesPath, 'app')).isSymbolicLink(); } catch (e) { /* not an app */ }
@@ -104,7 +129,12 @@ function setUp({ prompt, feed, changed, loginEnv, comesBack, unseen, quiet }) { 
   async function restartNow() {
     if (!state.ready) return { ok: false, message: 'Check for updates first.' };
     state.restarting = true; tell();
-    if (installed) { restart(); return { ok: true }; }
+    if (installed) {
+      let why = '';
+      try { if (restart()) return { ok: true }; } catch (e) { why = e.message; }
+      state.restarting = false; again();
+      return { ok: false, message: why ? `Couldn’t update: ${why}` : 'The downloaded update is gone. Pylon is getting it again.' };
+    }
     const r = await fromSource(true).catch((e) => ({ ok: false, message: e.message }));
     if (!r.ok) { state.restarting = false; tell(); }
     return r;
@@ -179,29 +209,34 @@ function setUp({ prompt, feed, changed, loginEnv, comesBack, unseen, quiet }) { 
 
   // No card: the sidebar's Update Pylon row and Settings › About say it's ready until you act.
 
+  // macOS clears what's been in its temporary folder for days: an update that waited there is fetched again.
+  const there = () => !!staged && fs.existsSync(path.join(staged, 'Contents', 'MacOS', 'Pylon'));
+  function again() { staged = ''; swapOnQuit = false; state.ready = ''; tell(); setTimeout(check, 1000); }
   // A small script outside the app swaps it once Pylon has quit, then (on Restart) opens it.
   function swap(reopen) {
-    if (!staged || !fs.existsSync(staged)) return;
-    const sh = path.join(path.dirname(path.dirname(staged)), 'swap.sh');
-    const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
-    fs.writeFileSync(sh, [
-      '#!/bin/sh',
-      `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.3; done`,
-      `rm -rf ${q(bundle)} && mv ${q(staged)} ${q(bundle)} || exit 1`,
-      `xattr -dr com.apple.quarantine ${q(bundle)} 2>/dev/null`,
-      // Signed by Pylon's maker: kept. Otherwise signed for this Mac, as Apple silicon requires.
-      `codesign -dv --verbose=2 ${q(bundle)} 2>&1 | grep -q '^Authority=Developer ID Application' || codesign --force --deep --sign - ${q(bundle)} >/dev/null 2>&1`,
-      `/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f ${q(bundle)} >/dev/null 2>&1`,
-      reopen ? `open ${unseen && unseen() ? '-g ' : ''}${q(bundle)}` : '', // (-g: what the user is in stays in front)
-      `rm -rf ${q(path.dirname(path.dirname(staged)))}`,
-    ].join('\n') + '\n', { mode: 0o755 });
-    spawn('/bin/sh', [sh], { detached: true, stdio: 'ignore' }).unref();
+    if (!there()) return false;
+    const dir = path.dirname(path.dirname(staged)), sh = path.join(dir, 'swap.sh');
+    fs.writeFileSync(sh, swapScript({ pid: process.pid, bundle, staged, dir, open: reopen ? (unseen && unseen() ? 'behind' : 'front') : '' }), { mode: 0o755 });
+    spawn('/bin/sh', [sh], { detached: true, stdio: 'ignore' }).on('error', (e) => console.error('Updating:', e.message)).unref();
     staged = ''; swapOnQuit = false;
+    return true;
   }
-  function restart() { if (comesBack) comesBack(); swap(true); app.quit(); }
+  function restart() { if (!swap(true)) return false; if (comesBack) comesBack(); app.quit(); return true; }
   app.on('will-quit', () => { if (swapOnQuit) swap(false); });
 
+  // With nobody there: once to each version, so one that doesn't go in isn't tried again and again, closing Pylon each time.
+  // (It still waits for the user's Restart, or for Pylon to quit.)
+  const last = () => { try { return JSON.parse(fs.readFileSync(tried, 'utf8')).version || ''; } catch (e) { return ''; } };
+  async function byItself() {
+    const free = () => state.ready && !closing && !going;
+    if (!tried || !quiet || !free() || last() === state.ready || !(await quiet()) || !free()) return;
+    if (!there()) { again(); return; }
+    fs.writeFileSync(tried, JSON.stringify({ version: state.ready, at: Date.now() }));
+    await updateNow(true);
+  }
+
   if (installed) {
+    if (tried && newer(last(), state.version)) console.error(`Updating by itself to ${last()} didn’t work: this is still ${state.version}`);
     // Downloads left by an earlier run that quit before swapping (killed, or it crashed). Not from
     // a second Pylon with its own data folder: the main one may have one waiting.
     if (!process.env.PYLON_DATA_DIR) try {
@@ -209,9 +244,9 @@ function setUp({ prompt, feed, changed, loginEnv, comesBack, unseen, quiet }) { 
     } catch (e) { /* nothing to clear */ }
     setTimeout(check, 30 * 1000);
     setInterval(check, EVERY).unref();
-    setInterval(() => { try { if (state.ready && !closing && !going && quiet && quiet()) updateNow(true); } catch (e) { console.error('Updating by itself:', e.message); } }, 60 * 1000).unref();
+    setInterval(() => byItself().catch((e) => console.error('Updating by itself:', e.message)), 60 * 1000).unref();
   }
   return { check, updateNow, state: () => Object.assign({}, state), restart: () => (state.ready ? (updateNow(true), true) : false) };
 }
 
-module.exports = { setUp, newer };
+module.exports = { setUp, newer, swapScript };
