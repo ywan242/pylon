@@ -624,8 +624,15 @@ function buildTalk() {
   let top = 0, size = 0, down = false, hand = -1e9, restT = 0;
   const left = () => sc.scrollHeight - sc.clientHeight - sc.scrollTop, byHand = () => down || performance.now() - hand < 300;
   const rests = () => { clearTimeout(restT); restT = setTimeout(() => { if (!down && left() <= 8) S.end = !S.room.on(); }, 320); };
-  sc.addEventListener('touchstart', () => { down = true; }, { passive: true });
-  for (const e of ['touchend', 'touchcancel']) sc.addEventListener(e, (x) => { if (x.touches && x.touches.length) return; down = false; hand = performance.now(); rests(); }, { passive: true });
+  // (The end of a touch goes to what it began on, also once that was drawn again and is no longer in the page: listened for there too.)
+  const ENDS = ['touchend', 'touchcancel'];
+  const lifted = (x) => {
+    if (x.touches && x.touches.length) return;
+    if (x.currentTarget !== sc) for (const e of ENDS) x.currentTarget.removeEventListener(e, lifted);
+    down = false; hand = performance.now(); rests();
+  };
+  sc.addEventListener('touchstart', (x) => { down = true; if (x.target !== sc) for (const e of ENDS) x.target.addEventListener(e, lifted, { passive: true }); }, { passive: true });
+  for (const e of ENDS) sc.addEventListener(e, lifted, { passive: true });
   sc.addEventListener('wheel', () => { hand = performance.now(); rests(); }, { passive: true });
   S.room = deckScroll(sc, $('#room'), {
     may: () => !!S.card && !S.held && !S.done && !(document.activeElement && document.activeElement.matches('#card :is(textarea, input)')),
