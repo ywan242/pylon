@@ -17,7 +17,7 @@ function put(b, v, keys) {
   if (keys && keys.length && keys.every((k) => k.startsWith('c\t') && b.sheets.some((x) => x.name === k.split('\t')[1]))) {
     for (const k of keys) {
       const [, name, key] = k.split('\t'), sh = b.sheets.find((x) => x.name === name);
-      if (v[k]) sh.cells.set(Number(key), v[k]); else sh.cells.delete(Number(key));
+      if (v[k]) sh.cells.set(Number(key), SH.keepRich(sh.cells.get(Number(key)), v[k])); else sh.cells.delete(Number(key));
     }
     return;
   }
@@ -29,7 +29,7 @@ function put(b, v, keys) {
     if (!k.startsWith('c\t') || !c) continue;
     const [, name, key] = k.split('\t');
     const sh = b.sheets.find((x) => x.name === name);
-    if (sh) sh.cells.set(Number(key), c);
+    if (sh) sh.cells.set(Number(key), SH.keepRich(old.has(name) ? old.get(name).cells.get(Number(key)) : null, c));
   }
 }
 // A value the way it reads back once its file has been saved and opened again: capital colors, no

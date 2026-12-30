@@ -9395,7 +9395,7 @@ async function sheetOp(p, a) {
     switch (a.op) {
       case 'set': { const t = sh(); for (const [r0, c0, v] of (a.cells || []).slice(0, 200000)) S.setCell(t, r0 | 0, c0 | 0, v); return null; }
       case 'rows': S.setRows(b, sh(), a.r | 0, a.c | 0, (a.rows || []).slice(0, 100000)); return null;
-      case 'paste': (a.clip.cut ? S.moveCells : S.pasteCells)(b, sh(), a.r | 0, a.c | 0, { r: a.clip.r | 0, c: a.clip.c | 0, cells: (a.clip.cells || []).map((row) => row.map((x) => (x ? Object.assign(x.f ? { f: x.f } : { v: S.parseInput(x.in === undefined ? null : x.in).v }, x.s ? { s: x.s } : {}) : null))) }); return null;
+      case 'paste': (a.clip.cut ? S.moveCells : S.pasteCells)(b, sh(), a.r | 0, a.c | 0, { r: a.clip.r | 0, c: a.clip.c | 0, cells: (a.clip.cells || []).map((row) => row.map((x) => (x ? Object.assign(x.f ? { f: x.f } : { v: S.parseInput(x.in === undefined ? null : x.in).v }, x.s ? { s: x.s } : {}, x.rich ? { [S.RICH]: x.rich } : {}) : null))) }); return null;
       case 'clear': S.clearRange(b, g(a.range), a.what || 'values'); return null;
       case 'format': S.formatRange(b, g(a.range), a.d || {}); return { full: true };
       case 'insert': case 'delete': S.shift(b, sh(), a.axis === 'c' ? 'c' : 'r', a.at | 0, (a.op === 'insert' ? 1 : -1) * Math.max(1, a.n | 0)); return { full: true };

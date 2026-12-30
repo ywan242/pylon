@@ -816,7 +816,7 @@ function mountSheet(root, opt) {
     e.preventDefault();
     // Kept with formulas and looks, for a paste in a Pylon sheet.
     const cells = [];
-    for (let r = s.r1; r <= Math.min(s.r2, E.maxR); r++) { const row = []; for (let c = s.c1; c <= Math.min(s.c2, E.maxC); c++) { const x = cellOf(r, c); row.push(x && (x.f || x.in !== undefined || x.s) ? { f: x.f, in: x.in, s: x.s } : null); } cells.push(row); }
+    for (let r = s.r1; r <= Math.min(s.r2, E.maxR); r++) { const row = []; for (let c = s.c1; c <= Math.min(s.c2, E.maxC); c++) { const x = cellOf(r, c); row.push(x && (x.f || x.in !== undefined || x.s) ? { f: x.f, in: x.in, s: x.s, rich: x.rich } : null); } cells.push(row); }
     E.clip = { text, r: s.r1, c: s.c1, cells, cut: !!cut && { file: E.file, sheet: E.sheet } };
     window.__seClip = E.clip;
     if (cut) op({ op: 'clear', range: s, what: 'all' });

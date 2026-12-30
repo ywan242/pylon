@@ -522,6 +522,8 @@ function textOf(buf) {
 // What the file has of a cell besides its words (a link, some of them in bold): it goes where the cell goes
 // (sorted, pasted, taken back). A symbol, so nothing that reads or sends a cell sees it.
 const RICH = Symbol('rich');
+// The same words put in a cell again (typed, or from another Pylon): it keeps what it had of these.
+const keepRich = (old, cell) => (old && old[RICH] && !cell.f && cell.v === old.v ? Object.assign({}, cell, { [RICH]: old[RICH] }) : cell);
 function plainValue(cell) {
   let v = cell.value;
   if (v && typeof v === 'object' && !(v instanceof Date)) {
@@ -956,8 +958,7 @@ function setCell(sh, r, c, x) {
   const s = old.s ? Object.assign({}, old.s) : {};
   // The format its look implies, unless it already has one ($, %, a date).
   if (p.z && !s.z) s.z = p.z;
-  const cell = p.f ? { f: p.f } : { v: p.v };
-  if (old[RICH] && !p.f && p.v === old.v) cell[RICH] = old[RICH]; // (the same words typed again)
+  const cell = keepRich(old, p.f ? { f: p.f } : { v: p.v });
   if (Object.keys(s).length) cell.s = s;
   if (!cell.f && (cell.v === null || cell.v === undefined) && !cell.s) sh.cells.delete(k); else sh.cells.set(k, cell);
 }
@@ -1225,6 +1226,7 @@ function cellView(book, sh, k) {
   const o = { k, t: display(v, s && s.z) };
   if (cell.f) o.f = cell.f;
   else if (cell.v !== null && cell.v !== undefined) o.in = editText(cell.v, s && s.z);
+  if (cell[RICH]) o.rich = cell[RICH]; // (for a copy of it, pasted)
   if (typeof v === 'number') { o.n = 1; o.v = v; }
   if (isErr(v)) o.e = 1;
   if (typeof v === 'boolean') o.bool = 1;
@@ -1246,5 +1248,5 @@ function editText(v, z) {
 }
 
 module.exports = { Sheets, Book, tabName, load, save, exportBook, textRows, toHtml, K, rOf, cOf, COLS, ROWS, colName, colIndex, addr, parseCell, parseRange, rangeName, quoteSheet,
-  moveFormula, shiftFormula, renameInFormula, parseInput, display, plain, isErr, setRows, setCell, clearRange, formatRange, shift, sortRange, fillRange, pasteCells, moveCells,
+  moveFormula, shiftFormula, renameInFormula, parseInput, display, plain, isErr, setRows, setCell, RICH, keepRich, clearRange, formatRange, shift, sortRange, fillRange, pasteCells, moveCells,
   describe, readRange, findIn, snapshot, cellView, rangeIn, parseDelimited, READABLE };
