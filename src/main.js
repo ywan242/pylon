@@ -9711,7 +9711,6 @@ function dashView(item) {
     if (tid) { const k = conns.task(tid), i = k && ask ? k.steps.findIndex((s) => s.comments && s.comments.id === ask.id) : 0; x.work = { task: tid, name: k ? taskName(k) : '', status: k ? k.status : 'gone', steps: k && i >= 0 ? k.steps.slice(i).filter((s) => s.kind === 'text' && s.text).slice(-3).map((s) => String(s.text).replace(/[*`#>_]/g, '').split('\n').find((l) => l.trim()) || '').map((l) => l.trim().slice(0, 140)).filter(Boolean) : [] }; }
     if (t.src && t.src.kind === 'script') {
       x.conns = (t.src.conns || []).map((id) => { const c = conns.get(id); return Object.assign({ id, name: c ? c.name : id }, c ? look(c) : {}); });
-      try { x.code = fs.readFileSync(dashboards.script(item, t), 'utf8').slice(0, 6000); } catch (e) { x.code = ''; }
     }
     return x;
   });
@@ -11927,7 +11926,6 @@ async function pageCommand(t, cmd, arg) {
       if (o.range !== undefined || o.paused === false) dashTick();
       return true;
     }
-    case 'dash-tile-remove': dashboards.removeTile(String(a.item), String(a.id), me()); return true;
     case 'dash-refresh': {
       const item = String(a.item), m = dashboards.meta(item), B = bundle(wsNow());
       const list = m.tiles.filter((t) => t.src && t.state !== 'making' && t.state !== 'failed' && (a.id ? t.id === a.id : dashboards.trusted(item, t)));

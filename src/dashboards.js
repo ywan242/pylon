@@ -310,18 +310,6 @@ class Dashboards extends EventEmitter {
     }, by);
     return back;
   }
-  removeTile(item, id, by) {
-    let gone = null;
-    this.edit(item, (m) => {
-      const i = m.tiles.findIndex((x) => x.id === id);
-      if (i < 0) return false;
-      gone = m.tiles.splice(i, 1)[0];
-      if (gone.src && gone.src.kind === 'script') { const f = this.script(item, gone); fs.rmSync(f, { force: true }); fs.rmSync(f + '.kept', { force: true }); }
-      fs.rmSync(path.join(this.full(item), 'data', gone.id + '.json'), { force: true });
-    }, by, 'removed');
-    if (gone) { const rec = this.kept(item); if (rec && rec[gone.id]) { delete rec[gone.id]; this.saveKept(item, rec); } }
-    return gone;
-  }
   // What the user can set on a tile themselves: title, how often, paused, time range, width, order.
   setTile(item, id, o, by) {
     return this.edit(item, (m) => {
