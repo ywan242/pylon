@@ -73,6 +73,7 @@ look() {
   [[ $sum == sha256:* ]] || { tell "$v" 'The download can’t be checked: GitHub gives no checksum.'; return 1; }
   sig=$(jq -r --arg n "Pylon-linux-$a.tar.xz.sig" '.assets[]? | select(.name == $n) | .browser_download_url' <<<"$rel")
   [ -n "$sig" ] || { tell "$v" "Pylon $v isn’t signed by its maker, so it wasn’t installed."; return 1; }
+  rm -rf "$D"/.get-* # (of one that a power cut broke off; only one looks at a time)
   T=$(mktemp -d "$D/.get-XXXXXX") || return 1
   if ! curl -fsSL --retry 3 --speed-limit 1000 --speed-time 60 "$url" -o "$T/p.tar.xz"; then rm -rf "$T"; tell "$v" 'The download broke off.'; return 1; fi
   if [ "$(sha256sum "$T/p.tar.xz" | cut -d' ' -f1)" != "${sum#sha256:}" ]; then rm -rf "$T"; tell "$v" 'The download isn’t the one GitHub has, so it wasn’t installed.'; return 1; fi
