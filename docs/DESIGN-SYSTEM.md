@@ -434,8 +434,8 @@ outlined box (`.msg`) as wide as the conversation, with its gray letter tile (`.
 **App icons.** Their glyphs are in `ui/system/icons.json`; `src/app-icons.js` makes each app's
 icon (a large and a small drawing). Each built-in app has its own glyph, never a letter: Calendar (a page with rings and
 today marked), Files (a folder), Sheets (a grid with a header row), Notes (a page with a folded
-corner), Designs (a frame with crop marks), Dashboards (a panel with a rising line), Apps (a
-cube), Inspiration (a picture in front of another), Cards (a card).
+corner), Designs (a frame with crop marks), Dashboards (a panel with a rising line), Videos (a
+frame with a play mark), Apps (a cube), Inspiration (a picture in front of another), Cards (a card).
 - Solid and flat: a white glyph on the app's data color, with no gradient or gloss.
 - On a 24px grid with a light line and round ends: the line is about 5% of the glyph (1.2 units at
   48px and up, 1.3 at 28 to 40px). At most one filled detail (today, the sun, the latest point).

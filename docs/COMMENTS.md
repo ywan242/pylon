@@ -1,7 +1,7 @@
 # Comments
 
-The person points at parts of something an agent made (a design, a dashboard, an app's page, a note,
-a sheet, Pylon's own lists and calendar), writes, and sends. All of it goes as one message to the agent
+The person points at parts of something an agent made (a design, a dashboard, a video, an app's page,
+a note, a sheet, Pylon's own lists and calendar), writes, and sends. All of it goes as one message to the agent
 that made it, in its own conversation. It has one name everywhere: Comment.
 
 ## On the page
@@ -22,6 +22,8 @@ that made it, in its own conversation. It has one name everywhere: Comment.
   in the page bar (`pageBar`), with C. In a sheet C types into the cell: there only the button.
   The parts: a row, a paragraph, a cell (or a range), an event, a design's card. A note or a sheet
   goes to the agent that last changed it; the lists and Calendar to Assistant.
+- On a video, a comment is on a moment: a part of the picture then, a time on the strip, or a line of
+  what's said. A click on it in the conversation opens the video there (docs/VIDEO.md).
 - Over an app's page the box, the outlines, the picker and Send are in a view of Pylon's own, laid
   over the app's while Comment is on. An app can type and press keys in its own page, so nothing that
   writes or sends is in there: only the numbered pins are, without the words.
