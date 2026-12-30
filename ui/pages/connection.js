@@ -281,7 +281,6 @@ document.addEventListener('click', async (e) => {
       try { const d = await call('conn-key', ID); V.d = d; V.test = d.test || ''; if (d.test) toast(d.test); } finally { V.checking = false; render(); }
       break;
     }
-    case 'approval-settings': call('settings', 'approval'); break;
     case 'memo-open': call('memo-open', ID); break;
     case 'setup': b.disabled = true; call('conn-setup', ID); break;
     case 'edit-addr': V.addr = true; render(); setTimeout(() => { const f = document.querySelector('#addrForm input'); if (f) f.focus(); }, 0); break;
