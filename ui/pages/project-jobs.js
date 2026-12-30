@@ -24,7 +24,7 @@ async function loadJobs() {
   const [l, one] = await Promise.all([api.invoke('project-jobs', { id: ID }), id ? api.invoke('project-job', { project: ID, id }).catch(() => null) : null]).catch(() => [null, null]);
   if (n !== J.n || !l) return; // (asked again since; or it couldn't be got: what's there stays)
   J.l = l;
-  if (id && !one) J.open = '';
+  if (id) J.open = one ? one.id : ''; // (put into another meanwhile: that one)
   J.msgs = one && one.messages;
   const s = JSON.stringify([l, J.msgs, J.done]);
   if (s === J.was) return;

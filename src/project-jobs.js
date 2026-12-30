@@ -57,7 +57,10 @@ function close(a, b) {
 
 // Two names of one job: one goes on where the other ends ("Talk without ChatGPT", "Talk without ChatGPT: the look"), or is the check of it.
 // When each has words the other lacks ("… on the phone", "… on the Mac") nobody can tell from the names: those are only `close`.
-const parts = (s) => [...tidy(s).toLowerCase().replace(/["“”'‘’`]/g, '').matchAll(/([^\p{L}\p{N}]*)([\p{L}\p{N}]+)/gu)].map((m) => ({ cut: /[:;(–—]| - /.test(m[1]) ? 2 : /,/.test(m[1]) ? 3 : 4, w: m[2].length > 3 ? m[2].replace(/s$/, '') : m[2] })).filter((x) => !/^(?:the|an?)$/.test(x.w));
+const ARTICLE = /^(?:the|an?)$/;
+const parts = (s) => [...tidy(s).toLowerCase().replace(/["“”'‘’`]/g, '').matchAll(/([^\p{L}\p{N}]*)([\p{L}\p{N}]+)/gu)].map((m) => ({ cut: /[:;(–—]| - /.test(m[1]) ? 2 : /,/.test(m[1]) ? 3 : 4, w: m[2].length > 3 ? m[2].replace(/s$/, '') : m[2] }))
+  // (An article goes; what cut it off cuts off the word after it: "X: the look".)
+  .map((x, i, l) => { if (i && ARTICLE.test(l[i - 1].w)) x.cut = Math.min(x.cut, l[i - 1].cut); return x; }).filter((x) => !ARTICLE.test(x.w));
 const PART = /^(?:part|step|phase|round|version|v|no)?\d+$/;
 function same(a, b) {
   const [x, y] = [parts(a), parts(b)].sort((m, n) => m.length - n.length), next = y[x.length], big = x.filter((t) => t.w.length > 2).length;
@@ -104,7 +107,8 @@ class ProjectJobs {
 
   /* ---------- Whose message is on what ---------- */
   // The job an agent is on: that of the message its turn answers. (Its turn before, when Pylon or an answer to its card began this one.)
-  now(t) {
+  // sure: null when that's only a guess: the user said something since, which may be about anything.
+  now(t, sure = false) {
     const steps = t.steps || [], project = this.o.project(t);
     const mine = (x) => { const j = x && this.get(x.id); return j && j.project === project ? j : null; };
     for (let end = steps.length, k = 0; k < 20; k++) {
@@ -112,10 +116,14 @@ class ProjectJobs {
       while (i >= 0 && !(steps[i].kind === 'you' && !steps[i].in)) i--;
       if (i < 0) return mine(t.job); // (a one-off job's first turn)
       const turn = steps.slice(i, end), got = turn.filter((s) => s.kind === 'you' && s.job && s.from);
-      if (got.length) return mine((got.find((g) => !turn.some((s) => s.kind === 'sent' && s.job && s.job.id === g.job.id && s.to.id === g.from.id && s.at >= g.at)) || got[got.length - 1]).job);
+      if (got.length) {
+        const g = got.find((g) => !turn.some((s) => s.kind === 'sent' && s.job && s.job.id === g.job.id && s.to.id === g.from.id && s.at >= g.at)) || got[got.length - 1];
+        if (sure && turn.slice(turn.indexOf(g) + 1).some((s) => s.kind === 'you' && !s.from && s.by !== 'pylon' && !s.re)) return null;
+        return mine(g.job);
+      }
       const s = steps[i];
       if (s.by === 'pylon' || s.re) { end = i; continue; }
-      if (s.from || s.by || s.who) return null;
+      if (sure || s.from || s.by || s.who) return null;
       // The user's own words to one that was asked for one thing: it's that, most likely. Of several, nobody can say.
       const l = this.items.filter((j) => j.project === project && !j.done && j.open.some((h) => h.to === t.id));
       return l.length === 1 ? l[0] : null;
@@ -151,7 +159,7 @@ class ProjectJobs {
       by = 'name';
       if (had) { j = had; if (key(had.name) !== key(want.name)) as = tidy(want.name); }
       else if (!want.own && (j = like(want.name))) under(j, want.name, 'the names say it’s the same');
-      else if (!want.own && on && on.by !== from.id && !apart(want.name, on)) j = under(on, want.name, 'you’re on that, so it’s a part of it');
+      else if (!want.own && on && on.by !== from.id && this.now(from, true) === on && !apart(want.name, on)) j = under(on, want.name, 'you’re on that, so it’s a part of it');
       // Pylon named what it gave out a moment ago, for the same: that's this one, now it has a name.
       else if (auto && auto.by === from.id && !apart(want.name, auto)) { j = auto; under(j, auto.name, 'you gave that out in this turn too'); this.rename(j, tidy(want.name)); }
       else { beside = on && on.by !== from.id ? on : auto; j = begin(want.name); }

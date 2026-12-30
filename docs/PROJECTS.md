@@ -137,7 +137,8 @@ job's messages), and the rest is read from the messages and from who works.
   something went begin none. One Pylon named, whose receiver was asked for nothing after all (`tellEnded`), goes again.
 - One piece of work is one row. A name that goes on where an open job's ends ("X", "X: the look"), or is the check of it, is that
   job (`same`); when each has words of its own ("… on the phone", "… on the Mac") the sender only reads that the other is open.
-  Whoever is on a job someone gave it stays on it whatever name it gives, unless no word of that is the job's (`apart`). What a
+  Whoever is on a job someone gave it stays on it whatever name it gives, unless no word of that is the job's (`apart`), or
+  the user said something to it since: then it's a job of its own. What a
   lead gives out without a name in one turn with one named job goes under that one, in either order, with the same exception; the
   sender then reads the command that makes them one. A message keeps the name it
   was given under (`as`), which finds the job too. `--new` beside `--job`: a job of its own all the same.
