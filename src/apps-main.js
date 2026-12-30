@@ -11,6 +11,7 @@ const { argsOf, helpOf } = require('./apps');
 const AD = require('./app-data');
 const gpu = require('./gpu');
 const { loadAgain } = require('./old-page');
+const OUT = require('./app-out');
 
 const LOG_MAX = 400;
 
@@ -38,8 +39,15 @@ function setupApps(M) {
   }
   // (Nor does a window one opens come up on the user's screen.)
   // Nor is it heard: the user would hear a game they aren't playing.
-  const shutWindows = (w) => { w.webContents.setAudioMuted(true); w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); return w; };
+  const shutWindows = (w) => { OUT.unseen(w.webContents); w.webContents.setAudioMuted(true); w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); return w; };
   const wsOfPage = (ses) => (ses && storeWs.get(ses)) || M.wsNow();
+
+  // What its page would have sent out by itself (app-out.js): in its log, and in what an agent that plays it reads.
+  OUT.watch(require('electron').app, (wc, cmd, where) => {
+    const text = `it tried to open ${where || 'an address'} with nobody clicking: held back. A page without "net" in needs opens one when the person clicks.`;
+    log(wsOfPage(wc.session), cmd, { level: 'error', text: `page: ${text}` });
+    for (const p of plays.values()) if (p.w.webContents === wc) p.logs.push(`note: ${text}`);
+  }, (ses, cmd) => { try { return store(wsOfPage(ses)).get(cmd).needs.includes('net'); } catch (e) { return false; } });
 
   // Errors on an app's own pages go to its log (pyl apps logs <cmd>), wherever the page is shown.
   require('electron').app.on('web-contents-created', (e, wc) => {
@@ -235,6 +243,9 @@ function setupApps(M) {
         { status: St.exists(cmd) ? 200 : 404, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'" } });
     }
     const head = { 'content-security-policy': csp(app), 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp', 'cross-origin-resource-policy': 'same-origin' };
+    OUT.served(ses, req.url, head['content-security-policy']);
+    // No WebRTC (calls to other computers), which csp can't keep it from. Every address passes here (*:* is mailto: and the like), for what the user clicks: csp and app-out.js mind those.
+    if (!app.needs.includes('net')) head['connection-allowlist'] = '("*://*:*/*" "*:*"); webrtc=block';
     const rel = decodeURIComponent(u.pathname);
     let f = '';
     if (rel === '/_pylon/page.css') return new Response(M.designCss(sp), { headers: Object.assign({ 'content-type': 'text/css; charset=utf-8' }, head) });

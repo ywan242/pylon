@@ -14,6 +14,7 @@ const { Link, pack, unpack, deviceName } = require('./link');
 const { real, sendFile } = require('./home');
 const { keepTyped, typedIn } = require('./typed');
 const DOCK = require('./dock');
+const OUT = require('./app-out');
 
 const EARLY_MS = 5000; // said to a page not made here yet: kept this long
 const KEEP_VIEWS = 10; // pages not on screen that stay as they are, for coming back to
@@ -145,6 +146,7 @@ class There extends EventEmitter {
       for (const k of ['range', 'accept', 'content-type']) { const v = req.headers.get(k); if (v) headers[k] = v; }
       try {
         const r = await this.call('get', { url: req.url, headers });
+        OUT.served(ses, req.url, (r.headers.find(([k]) => k.toLowerCase() === 'content-security-policy') || [])[1]);
         if (r.keep) this.kept.set(key, r);
         return back(r);
       } catch (e) { return new Response('', { status: 503 }); }
@@ -315,8 +317,8 @@ class There extends EventEmitter {
     if (this.draws && isTalk({ kind: it.k, url: it.u || '' })) keepTyped(x, wc);
     wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) { x.loading = true; x.drew = false; } });
     wc.on('did-finish-load', () => { x.loading = false; for (const d of x.q.splice(0)) wc.send(d.ch, ...unpack(d.a)); });
-    wc.on('will-navigate', (e) => { e.preventDefault(); if (it.k === 'page') this.tell('nav', { v: it.v, url: e.url }); });
-    wc.setWindowOpenHandler(({ url }) => { this.tell('open', { v: it.v, url }); return { action: 'deny' }; });
+    wc.on('will-navigate', (e) => { e.preventDefault(); if (it.k === 'page' && OUT.may(wc, e.url, e.initiator)) this.tell('nav', { v: it.v, url: e.url }); });
+    wc.setWindowOpenHandler(({ url }) => { if (OUT.may(wc, url)) this.tell('open', { v: it.v, url }); return { action: 'deny' }; });
     wc.on('did-navigate-in-page', (e, url, main) => { if (main && it.k === 'page' && url !== x.url) { x.url = url; this.tell('inpage', { v: it.v, url }); } });
     wc.on('page-title-updated', (e, title) => { if (it.k === 'page') this.tell('title', { v: it.v, title }); });
     wc.on('did-finish-load', () => { if (it.k !== 'shell') return; if (this.state === 'on') this.tell('loaded', { v: it.v }); else x.asked = true; });

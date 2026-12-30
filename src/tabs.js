@@ -7,6 +7,7 @@ const USE = require('./usage');
 const PARTITION = 'persist:browser';
 // Pylon's own pages are served on browser:// (see main.js); home is where an empty window starts.
 const NEWTAB = 'about:blank'; // a tab an agent opens without an address
+const OUT = require('./app-out');
 const PAGE_PRELOAD = path.join(__dirname, 'page-preload.js');
 const POPUP_PRELOAD = path.join(__dirname, 'popup-preload.js');
 const MAX_LOGS = 500, MAX_REQS = 600;
@@ -406,6 +407,7 @@ class Tab {
     wc.on('page-title-updated', (e, t) => { this.title = t; this.titled = true; changed(); });
     wc.on('page-favicon-updated', (e, f) => {
       this.favicon = (f && f[0]) || '';
+      if (OUT.shows(wc) && /^https?:/i.test(this.favicon)) this.favicon = ''; // (the window would fetch it: app-out.js)
       this.mgr.onFavicon(wc.getURL(), this.favicon);
       changed();
     });
@@ -460,11 +462,11 @@ class Tab {
     });
     // A page's new window opens as a tab, still linked to its opener (window.opener): a sign-in
     // popup ("Continue with Google") hands its result back that way, then closes itself.
-    wc.setWindowOpenHandler(({ disposition }) => ({
+    wc.setWindowOpenHandler(({ disposition, url }) => (!OUT.may(wc, url) ? { action: 'deny' } : {
       action: 'allow',
       outlivesOpener: true,
       overrideBrowserWindowOptions: { webPreferences: { ...KEYS_STAY, preload: POPUP_PRELOAD } },
-      createWindow: (options) => this.mgr.open(null, { adopt: options, activate: disposition !== 'background-tab', after: this, opener: this }).wc,
+      createWindow: (options) => { const t = this.mgr.open(null, { adopt: options, activate: disposition !== 'background-tab', after: this, opener: this }); OUT.opened(wc, t.wc); return t.wc; },
     }));
     // The page closed itself (window.close), or its opener did.
     wc.once('destroyed', () => { if (!this.mgr.win.isDestroyed() && this.mgr.get(this.id) === this) this.mgr.along(this, () => this.mgr.close(this.id, this.opener && this.mgr.get(this.opener.id) ? this.opener.id : undefined)); });

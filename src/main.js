@@ -159,6 +159,9 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 // A stuck graphics process is started again (gpu.js). Without this Chromium gives up on the card at
 // the third time in an hour or so, and ends Pylon at the sixth; gpu.js keeps count instead.
 app.commandLine.appendSwitch('disable-gpu-process-crash-limit');
+// No page has names looked up ahead of a click (dns-prefetch): an app's page could send its data out in one (app-out.js).
+app.commandLine.appendSwitch('blink-settings', 'dnsPrefetchingEnabled=false');
+app.commandLine.appendSwitch('enable-features', 'ConnectionAllowlists'); // (the rule that keeps its page from WebRTC: apps-main.js)
 app.disableDomainBlockingFor3DAPIs(); // (else no page gets the card for some minutes after two in a row)
 // Pylon's own pages: browser://connection, task, term, settings, home.
 // Apps made for Pylon: app://<cmd>/, an origin of their own each (apps-main.js).
