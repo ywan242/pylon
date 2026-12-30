@@ -89,7 +89,9 @@ function aiRow(id) {
     : x.at === 'waiting' ? (id === 'claude' && !coding ? btn('Paste code', 'login-paste', {}, 'small quiet') : '') + btn('Open again', 'login-tab', { id }, 'small quiet') + btn('Cancel', 'login-cancel', { id }, 'small quiet')
       : x.at === 'none' || x.at === 'failed' ? `<button class="ui-button sm" data-act="connect" data-id="${id}" aria-label="${x.at === 'none' ? 'Connect' : 'Try again:'} ${name}">${x.at === 'none' ? 'Connect' : 'Try again'}</button>`
         : word(x.words || '…');
-  return `<div class="row ai">${mark(id)}<div class="l"><div class="t">${name}</div>${x.text ? `<div class="d">${esc(x.text)}</div>` : ''}${x.note ? `<div class="d bad">${esc(x.note)}</div>` : ''}</div><div class="r">${r}</div></div>`
+  // The one agents think with, missing: they wait for it.
+  const waits = x.at === 'none' && id === S.s.agent && !WELCOME;
+  return `<div class="row ai">${mark(id)}<div class="l"><div class="t">${name}</div>${x.text ? `<div class="d">${esc(x.text)}</div>` : waits ? '<div class="d waits"><span class="ui-dot agent"></span>Agents wait until it’s connected.</div>' : ''}${x.note ? `<div class="d bad">${esc(x.note)}</div>` : ''}</div><div class="r">${r}</div></div>`
     + (coding ? `<div class="coderow"><input class="ui-field" id="code-claude" aria-label="Code" placeholder="Code from the page" autocomplete="off" spellcheck="false">${btn('Continue', 'login-code', { id }, 'small')}</div>` : '');
 }
 
@@ -135,12 +137,12 @@ function renderModels() {
   const me = S.s.agent, ready = AIS.filter(on), e = effortsOf(me);
   let r = '';
   if (!ready.length) r = needs(onWay(me) ? [me] : AIS, 'agents');
-  else r = (on(me) ? '' : needs([me])) + picker('agents', 'Agents’ model', chosen(me).name, me)
+  else r = (on(me) ? '' : onWay(me) ? needs([me]) : word(`Needs ${AI_NAME[me]}`)) + picker('agents', 'Agents’ model', chosen(me).name, me)
     + (on(me) && e.levels.length ? picker('effort', 'Effort', levelName(e.cur || e.def)) : '');
   let h = '<div id="models">' + head('Models') + '<div class="group">' + row('Agents', '', r);
   if (on('claude')) {
     const x = helpers();
-    h += row('Helpers', x.same ? 'Side jobs an agent hands out' : `Crew members: ${esc(helperName(x.crew))}. Subagents: ${esc(helperName(x.sub))}.`, picker('helpers', 'Helpers’ model', x.same ? helperName(x.crew) : 'Two models', 'claude'));
+    h += row('Helpers', x.same ? 'Side jobs an agent hands out' : `Crew members: ${esc(helperName(x.crew))}. Subagents: ${x.sub === 'task' ? 'same as the agent' : esc(helperName(x.sub))}`, picker('helpers', 'Helpers’ model', x.same ? helperName(x.crew) : 'Two models', 'claude'));
   }
   h += row('Voice', '', on('codex') ? `<span class="fixed">${mark('codex')}${esc(S.status.voice || 'GPT-Live')}</span>` : needs(['codex']));
   const w = { openai: 'codex', nanobanana: 'antigravity' }[S.s.imageWith], can = on('codex') || on('antigravity');
@@ -224,19 +226,14 @@ const PICK = {
     openPick('pictures', [{ items: [item('auto', 'Automatic'), item('openai', 'ChatGPT', 'codex'), item('nanobanana', 'Gemini', 'antigravity')] }]);
   },
 };
-// What only you can do so agents can work: the AI they think with installed and signed in. And a
-// newer Pylon, ready. They're on top, one row each with its one button; the gear counts the first
-// kind (src/main.js settingsNeeds) and has a blue dot for the second.
+// A newer Pylon, ready: a row on top with its button, and a blue dot at the gear and at About. The AI agents think
+// with, missing, is said at its own row (aiRow) and by the dot at AI; the gear counts it (src/main.js settingsNeeds).
 function renderNeeds() {
-  const id = S.s.agent, x = acct(id), u = S.about && S.about.update, need = !!x.at && x.at !== 'connected';
+  const x = acct(S.s.agent), u = S.about && S.about.update;
   let h = '';
-  if (need) {
-    const gone = !S.status[id].found;
-    h += `<div class="row"><span class="ui-dot agent"></span><div class="l"><div class="t">${esc(AI_NAME[id])} ${gone ? 'isn’t installed' : 'is signed out'}</div><div class="d">${gone ? 'Agents wait until it’s back.' : 'Agents wait until you sign in again.'}</div></div><div class="r">${onWay(id) ? word(x.words) : btn('Connect', 'connect', { id }, 'primary small')}</div></div>`;
-  }
   if (u && u.ready && !u.restarting) h += `<div class="row"><span class="ui-dot new"></span><div class="l"><div class="t">Pylon ${esc(u.ready)} is ready</div><div class="d">Your agents carry on after.</div></div><div class="r">${btn('Restart to update', 'update-now', { go: 1 }, 'small')}</div></div>`;
   $('needs').innerHTML = h ? `<div class="group">${h}</div>` : '';
-  $('flagAi').hidden = !need;
+  $('flagAi').hidden = !x.at || x.at === 'connected';
   $('flagAbout').hidden = !(u && u.ready);
 }
 function renderAgents() {

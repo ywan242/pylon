@@ -36,6 +36,7 @@ section h2, .ui-section-head h2 { margin: 0; font-size: var(--t-sm); line-height
 .row .st .ok { color: var(--ok); display: grid; }
 .row.open { cursor: default; } .row.open:hover { background: var(--hover); } .row.open.on .chev { transform: rotate(90deg); }
 .row .st + .ui-button, .row .st + .pick { margin-left: 6px; }
+.row .d.waits { display: flex; align-items: center; gap: 6px; }
 .row .d.bad { color: var(--bad); }
 .coderow { display: flex; align-items: center; gap: var(--s-2); padding: 0 14px var(--s-3) 44px; } .coderow .ui-field { flex: 1; height: 28px; } .coderow + .row { border-top: 1px solid var(--line); }
 #models { display: flex; flex-direction: column; gap: var(--s-2); margin-top: var(--s-2); }
