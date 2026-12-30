@@ -2855,7 +2855,11 @@ function startSharing() {
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
   });
   catalog.start();
-  share.on('change', () => { sendPages('share', null); sendPages('sheets', { list: true }); sendPages('notes', {}); sendPages('designs', {}); });
+  // x: { app, item, list }. The apps' lists and the thing's own page only when what they show of it changed (list).
+  share.on('change', (id, x) => {
+    sendPages('share', x);
+    if (x.list && ['sheets', 'notes', 'designs'].includes(x.app)) sendPages(x.app, x.app === 'sheets' ? { list: true } : x.app === 'designs' ? { item: x.item } : {});
+  });
   share.on('gone', (v) => {
     if (v.app === 'apps') { appShare.stopped(v.ws, v.item); prompt({ from: v.from, title: `${v.from} stopped sharing ${v.title}`, detail: 'You keep it, without updates.', tone: 'done', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}); return; }
     prompt({ from: v.from, title: `${v.from} stopped sharing “${v.title}”`, detail: 'You keep your copy.', tone: 'done', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});

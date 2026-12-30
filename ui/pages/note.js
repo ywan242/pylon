@@ -348,5 +348,5 @@ function again() {
 }
 setInterval(() => { if (S.note && !S.dirty) chrome(); }, 30000);
 // Shared, or not any more: whether it can be written may have changed.
-api.on('share', async () => { const n = await call('note-get', REL).catch(() => null); if (n && S.note && !!n.locked !== !!S.note.locked) load(); });
+api.on('share', async (x) => { if (!x || !x.list || x.app !== 'notes' || x.item !== REL) return; const n = await call('note-get', REL).catch(() => null); if (n && S.note && !!n.locked !== !!S.note.locked) load(); });
 load(true);

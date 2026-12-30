@@ -454,7 +454,6 @@ api.on('comments', (m) => {
   if ('point' in m) C.point(m.point); else C.get();
 });
 api.on('designs', (ev) => { if (!ev || !ev.item || ev.item === ITEM) later(); });
-api.on('share', later);
 // Agents at work change little here (whose it is, what they were asked): looked at once in a while.
 let looked = 0;
 api.on('tasks', () => { if (!looked) looked = setTimeout(() => { looked = 0; later(); }, 5000); });
