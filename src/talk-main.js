@@ -42,15 +42,15 @@ const canTalk = () => { const v = talk.view(); return v.ready === null ? stoodNo
 const talk = TALK.setUp({ account, trace: (...x) => trace('talk', ...x),
   find: async () => { const c = await findCodex(true); watch(); return pretend() === 'missing' ? { ok: false } : c; },
   auth: async () => (pretend() === false ? { signedIn: false, detail: 'Not logged in' } : codexAuth()),
-  changed: () => { over(); keepStood(); tellAll(); }, other: () => { if (voice) voice.renew(); } });
+  changed: () => { over(); keepStood(); tellAll(); if (devices) devices.phones.talks(); }, other: () => { if (voice) voice.renew(); } });
 
 /* ---------- Connecting ----------
    On this Mac as Settings › AI does it: installed if it's missing, then ChatGPT's page in the user's own browser, which comes
-   back to this Mac by itself. From a phone or another Mac it can't come back, so there it's a code (codex-account.js). */
+   back to this Mac by itself. On another Mac's screen it can't come back, so there it's a code (codex-account.js). */
 const HERE = 'here';
-const by = new Map(); // whose screen (HERE, a device's id) → { how: 'browser' | 'code', state, message, url, code }
+const by = new Map(); // whose screen (HERE, another Mac's id) → { how: 'browser' | 'code', state, message, url, code }
 const codes = new CodeSignIn({ find: () => findCodex() });
-const tellAll = () => { pushState(); if (devices) devices.phones.talks(); };
+const tellAll = () => pushState();
 // What a screen is told. connect: how connecting goes, on the screen it was begun on; its code only there.
 function talkView(id) {
   const x = by.get(id) || (id === HERE && talk.view().ready !== true && signIns.codex && signIns.codex.busy ? { how: 'browser', state: signIns.codex.opened ? 'waiting' : 'starting' } : null);
@@ -91,8 +91,8 @@ function over() {
   by.clear();
   setTimeout(() => { if (code && codes.on_ === code) codes.cancel(); if (page && signIns.codex.proc === page) signIns.codex.cancel(); }, 5000).unref();
 }
-// A phone or another Mac taken off this one: a code that's out is no good from then on, whoever had it (it may have been
-// stopped there and wait on another, who asks for a new one), or who holds that phone could still sign this Mac in as someone else.
+// Another Mac taken off this one: a code that's out is no good from then on, whoever had it (it may have been
+// stopped there and wait on another, who asks for a new one), or who sits at that Mac could still sign this Mac in as someone else.
 function taken(id, late) {
   const had = by.delete(id);
   if (had || !late) codes.cancel();
@@ -108,7 +108,7 @@ codes.on('done', (r) => { if (r.ok) onSignInDone('codex', r); ended('code', r); 
 function talkStart() {
   signIns.codex.on('open', () => { for (const x of by.values()) if (x.how === 'browser' && x.state === 'starting') x.state = 'waiting'; tellAll(); });
   signIns.codex.on('done', (r) => ended('browser', r));
-  devices.on('off', (id) => { taken(id); setTimeout(taken, 2000, id, true).unref(); }); // (once more: its link ends a moment later)
+  devices.on('off', (d) => { if (d.kind === 'phone') return; taken(d.id); setTimeout(taken, 2000, d.id, true).unref(); }); // (once more: its link ends a moment later)
   talkKeys(canTalk());
   talk.look().catch(() => {});
 }
@@ -126,13 +126,9 @@ async function talkCmd(cmd, a) {
   await (a && a.again ? talk.again() : talk.ask());
   return talkView(id);
 }
-// A phone's: the same, by its name.
-async function talkPhone(id, does, a) {
-  if (does === 'connect') return connect(id);
-  if (does === 'unconnect') return connectStop(id);
-  await (a.again ? talk.again() : talk.ask());
-  return talkView(id);
-}
+// A phone's: only whether they can talk, and why not; ChatGPT is connected on the Mac. wait: once Pylon has looked.
+const phoneHas = (v) => Object.assign({}, v, { stood: stoodNow() });
+const talkPhone = (wait) => (wait ? talk.ask().then(phoneHas) : phoneHas(talk.view()));
 // Back from ChatGPT's plans: maybe they have Plus now, so it's asked again at once (for an hour after they looked).
 const PLANS = 'https://chatgpt.com/pricing';
 let plansAt = 0;
@@ -142,4 +138,4 @@ function talkSeen() {
 const talkRefused = (w) => talk.refused(w);
 const talkHere = () => talkView(usedThere() ? usedThere().id : HERE);
 
-module.exports = { take, talkCmd, talkPhone, talkView, talkHere, talkOk, talkSeen, talkRefused, talkStart };
+module.exports = { take, talkCmd, talkPhone, talkHere, talkOk, talkSeen, talkRefused, talkStart };

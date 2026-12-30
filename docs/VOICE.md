@@ -114,13 +114,19 @@ Whether ChatGPT is connected is known before Talk is pressed, so nothing starts 
   Only a call refused before ChatGPT gave it says something of the plan; one that breaks off later doesn't.
 - `src/codex-account.js` asks Codex who is signed in and on what plan. `src/talk-main.js` looks as Pylon starts, when
   Codex's `auth.json` changes (its date, never what's in it), and when the window or a phone comes back and it wasn't ready.
-- The window has it in its state (`S.talk`), a phone in `look` and the event `talks` (`voice.V.can`). Pressed when it isn't
-  ready, the window sends itself `pylon-talk-needs`. The main process says no too (`talkOk`).
-- Connecting from there: `Talk.connect() / open() / stop() / again()` in the window, `voice.connect() / unconnect() /
-  again()` on the phone. How it goes is `connect`: `{ how, state: installing | starting | waiting | failed, message }`.
-  On this Mac (`how: browser`) as Settings › AI does it. From a phone or another Mac (`how: code`) with a code: the page
-  (`url`) opens in that phone's own browser and the `code` is typed there; only the screen that asked is given it, and it ends when that phone or Mac is taken off this one. The
-  usual page can't be used there: it comes back to an address on the Mac itself. An agent can't start or stop any of it.
+- The window has it in its state (`S.talk`), a phone in `look` and the event `talks` (`voice.V.can`). `stood` is how it was
+  when last known (`talk.json`), so nothing blinks while Pylon that just opened looks. The main process says no too (`talkOk`).
+- Not ready, on the Mac: the row is gray, just "Talk", and one word beside it can be pressed (`micOff`, ui/app.js): Connect ChatGPT;
+  Connecting… (its page again); Try again (why is in its title); Needs Plus (`Talk.plans()`: ChatGPT's plans in the browser, and
+  the plan is asked for again each time Pylon comes to the front); a code, where it takes one (copied, and the page opened).
+  ⌥Space is left to other apps and the menu's Talk to Pylon is gray (`talkKeys`, src/window-main.js). Once connected it doesn't
+  start by itself. On the phone there's no Talk at all then, and it comes by itself (`noTalk`, phone/app.js).
+- On screen it's always ChatGPT, never Codex.
+- Connecting from there: `Talk.connect() / open() / stop() / again()` in the window; not on the phone, which only hears
+  whether they can talk. How it goes is `S.talk.connect`: `{ how, state: installing | starting | waiting | failed, message }`.
+  On this Mac (`how: browser`) as Settings › AI does it. On another Mac's screen, and with Pylon on a server, with a code
+  (`how: code`): the page (`url`) opens in the browser there and the `code` is typed in it. Only the screen that asked is
+  given it, and it ends when that Mac is taken off this one. The usual page can't be used there: it comes back to an address on the Mac itself. An agent can't start or stop any of it.
 - It takes the place of the sign-in Codex had, an API key too.
 
 ## Tested (14 Dec 2026, codex-cli 0.177.4, ChatGPT Plus)
