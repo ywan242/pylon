@@ -11,6 +11,9 @@ const low = (s) => String(s || '').trim().toLowerCase();
 const clock = (s) => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, p = (n) => String(n).padStart(2, '0'); return h ? `${h}:${p(m)}:${p(s % 60)}` : `${m}:${p(s % 60)}`; };
 const mtime = (f) => fs.statSync(f).mtimeMs;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+// A file in Files by its place there; one in a project's Resources: pj:<project>/<its place there>. '': it isn't there.
+const inProject = (item) => { const m = /^pj:([^/]+)\/([\s\S]+)$/.exec(item); return m && { id: m[1], rel: m[2] }; };
+const docFile = (S, item) => { const p = inProject(item); return (p ? S.project && S.project(p.id, p.rel) : S.abs(item)) || ''; };
 // Put away in the app's .trash under its name and when.
 const inTrash = { dir: (S) => path.join(S.dir, '.trash'), when: (n, item) => { const m = /^([\s\S]*) (\d{13})$/.exec(n); return m && m[1] === item ? Number(m[2]) : 0; } };
 
@@ -40,7 +43,7 @@ const KINDS = [
   { kind: 'video', name: 'Video', app: 'videos', cmd: 'videos?', of: (B) => B.videos, page: 'video', arg: 'd', trash: inTrash,
     uses: 'new|open|show|check|look|words|export|restore|files', does: 'new|open|show|check|restore',
     list: (S) => S.list().map((d) => ({ item: d.item, title: d.title, names: [d.title, d.item], file: path.join(S.dir, d.item) })),
-    at: (S, item) => S.meta(item).at || 0, title: (S, item) => S.meta(item).title, sub: (S, item) => { const n = S.meta(item).length; return n ? clock(n) : ''; }, long: true,
+    at: (S, item) => { if (!S.exists(item)) throw new Error('gone'); return S.meta(item).at || 0; }, title: (S, item) => S.meta(item).title, sub: (S, item) => { const n = S.meta(item).length; return n ? clock(n) : ''; }, long: true,
     read: (x) => `pyl video look "${x.item}" shows moments of it, pyl video files "${x.item}" where its files are` },
   { kind: 'app', name: 'App', app: '', cmd: 'apps?', of: (B) => B.apps, page: '', arg: '', word: true,
     uses: 'new|open|check|logs|use', does: 'new|open|check',
@@ -53,9 +56,9 @@ const KINDS = [
     at: (S, item) => { if (!DAY.test(item) && !S.get(item)) throw new Error('gone'); return 0; }, title: (S, item) => (DAY.test(item) ? 'Calendar' : S.get(item).title),
     sub: (S, item) => { const s = DAY.test(item) ? item : S.get(item).start; return new Date(+s.slice(0, 4), s.slice(5, 7) - 1, +s.slice(8, 10)).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + (s.length > 10 ? `, ${s.slice(11, 16)}` : ''); }, long: true, read: () => 'pyl calendar list' },
   { kind: 'doc', name: 'File', app: 'files', cmd: 'files?', of: (B) => B.files, page: '', arg: '',
-    uses: '', does: 'open|show',
+    uses: '', does: 'add|open|show',
     list: (S) => S.all().map((f) => ({ item: f.rel, title: f.name, names: [f.name, f.rel], file: S.abs(f.rel) })),
-    at: (S, item) => mtime(S.abs(item)), title: (S, item) => path.basename(item), read: (x) => `pyl files read "${x.item}"` },
+    at: (S, item) => mtime(docFile(S, item)), title: (S, item) => path.basename(item), read: (x) => `pyl files read "${x.item}"` },
 ];
 const BY = new Map(KINDS.map((k) => [k.kind, k]));
 const kindOf = (kind) => BY.get(kind) || null;
@@ -75,6 +78,7 @@ const isOpen = (argv) => !!ofApp(argv[0]) && ['open', 'show'].includes(argv[1]);
 // The one a command named. dir: the conversation's folder, for a sheet's path. null: none of the workspace's own.
 function resolve(d, S, dir) {
   const { k, name } = d;
+  if (k.kind === 'doc' && d.made) return null; // (where it went: said by pyl files add, ctx.did)
   if (d.made && k.kind !== 'app') { // two can have the title: the newest
     const l = k.list(S).filter((x) => low(x.title) === low(name));
     if (l.length) return l.map((x) => ({ x, at: k.at(S, x.item) })).sort((a, b) => b.at - a.at)[0].x.item;
@@ -108,4 +112,4 @@ function filesOf(k, S, item) {
 }
 // What its card says beside its name: { long } (a video's length, an entry's day), {}: nothing.
 function long(x, T) { const k = kindOf(x.kind), s = k && k.long && sub(k, T.store(x.kind, x.ws), x.item); return s ? { long: s } : {}; }
-module.exports = { long, KINDS, kindOf, USES, DOES, didOf, isOpen, resolve, title, sub, trashed, filesOf, DAY };
+module.exports = { long, KINDS, kindOf, USES, DOES, didOf, isOpen, resolve, title, sub, trashed, filesOf, DAY, inProject, docFile };

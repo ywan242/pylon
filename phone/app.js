@@ -395,7 +395,7 @@ const bar = (n) => `<div class="tb"><button class="ib" data-do="back" aria-label
 const picBox = (k, n, what, cls) => `<button class="${cls}" data-pic="${esc(k)}:${n}:${what}" aria-label="Show the picture large"></button>`;
 const fileHtml = (f, k, n) => (f.img ? picBox(k, n, 'file', 'pic') : attOne(fileOne(f, k, n)));
 // What's attached, as on the Mac (ui/pages/family.js). Their apps' own icons; a picture comes after (fillPics).
-const APP_OF = { design: 'designs', note: 'notes', sheet: 'sheets', video: 'videos', dashboard: 'dashboards', event: 'calendar', doc: 'files' };
+const APP_OF = { design: 'designs', note: 'notes', sheet: 'sheets', video: 'videos', dashboard: 'dashboards', event: 'calendar', doc: 'files', app: 'builder' };
 const appIcon = (kind) => (APP_OF[kind] ? `<img src="${esc(APPS.uri(APP_OF[kind], true))}" alt="">` : '');
 const fileOne = (f, k, n) => ({ name: f.name, pic: !!f.img, attrs: f.img ? `data-pic="${esc(k)}:${n}:file"` : `data-see="${esc(k)}:${n}:file" data-name="${esc(f.name)}"` });
 function thingOne(x, k, n) {

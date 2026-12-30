@@ -87,7 +87,16 @@ class Shelf {
     for (const t of this.o.tasks()) if (!t.hidden && !t.improve && live.has(this.o.wsOf(t))) out.push(...this.shownBy(t));
     return out;
   }
-  get(key) { const x = this.raw().find((y) => y.key === key); return x ? this.full(x) : null; }
+  get(key) { const x = this.inProject(key) || this.raw().find((y) => y.key === key); return x ? this.full(x) : null; }
+  // A file of a project's Resources isn't listed here (its project's page has it), but a card can be about one.
+  inProject(key) {
+    const { kind, ws, item } = parseKey(key);
+    if (kind !== 'doc' || !KN.inProject(item)) return null;
+    try {
+      const name = path.basename(item), st = fs.statSync(KN.docFile(this.o.bundle(ws).files, item));
+      return { kind, ws, item, key, title: name.replace(/\.[^.]+$/, '') || name, name, at: st.mtimeMs, about: '', size: st.size, folder: '', look: lookOf(kind, name) };
+    } catch (e) { return null; }
+  }
 
   /* ---------- Lists ---------- */
   // Pinned first, in the order the user has them, then the newest.

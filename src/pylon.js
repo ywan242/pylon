@@ -4591,8 +4591,10 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   const RES = /^Resources(\/|$)/i, SHARED = /^Shared(\/|$)/i;
   async function filesCmd(argv, who, ctx) {
     const p = o.project && o.project.of(ctx);
-    if (!p || !o.files) return oneFilesCmd(argv, who, ctx);
+    if (!p || !o.files) return inFilesCmd(argv, who, ctx);
     const sub = argv[0] || 'list', rest = argv.slice(1), at = rest.findIndex((a, i) => !a.startsWith('--') && !/^--(loc|page|limit|into|name)$/.test(rest[i - 1] || '')), said = at < 0 ? '' : rest[at];
+    // (In its Resources. What it opened or added there is what this command did: its card.)
+    const oneFilesCmd = async (a, w, c) => { const r = await inFilesCmd(a, w, c); if (c !== ctx && c.did) ctx.did = c.did; return r; };
     const mine = Object.assign({}, ctx, { resources: p.id }), named = (word, bare) => [sub === 'ls' ? 'list' : sub].concat(rest.map((a, i) => (i === at ? bare : a)).filter((a, i) => i !== at || a));
     const own = (r) => (r.code === 64 && /^No (file|folder) /.test(r.out) ? { out: r.out.replace(/ in Files\. /, ` in ${p.name}’s Resources. `), code: 64 } : r);
     if (sub === 'add') {
@@ -4600,11 +4602,13 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const into = String(valueOf(rest, '--into') || '').replace(RES, ''), paths = rest.filter((a, i) => a !== '--into' && rest[i - 1] !== '--into');
       if (!paths.length || paths.some((x) => x.startsWith('--'))) return { out: 'pyl files add <path…> [--into <folder>] [--shared]', code: 64 };
       try {
+        const s = o.files(mine).store, to = paths.map((x) => [into.replace(/^\/+|\/+$/g, ''), path.basename(x)].filter(Boolean).join('/')).filter((x) => { const f = s.abs(x); return f && !fs.existsSync(f); });
         const n = await o.project.add(p, paths.map((x) => { const f = inPath(x, ctx); if (!fs.existsSync(f)) throw Object.assign(new Error(`No file ${x}.`), { code: 64 }); return f; }), ctx.task, into, ctx);
+        ctx.did = to.filter((x) => { try { return fs.statSync(s.abs(x)).isFile(); } catch (e) { return false; } }).map((x) => `pj:${p.id}/${x}`);
         return { out: n ? `Copied ${n === 1 ? '1 item' : `${n} items`} into ${p.name}’s Resources: everyone on the project has ${n === 1 ? 'it' : 'them'}.` : 'Nothing was added.', code: n ? 0 : 1 };
       } catch (e) { return { out: e.message, code: Number(e.code) || 1 }; }
     }
-    if (!['list', 'ls', 'tree', 'search', 'ask', 'read', 'path'].includes(sub)) return oneFilesCmd(argv.map((a, i) => (i === at + 1 ? a.replace(SHARED, '') : a)), who, ctx);
+    if (!['list', 'ls', 'tree', 'search', 'ask', 'read', 'path', 'open', 'show'].includes(sub)) return oneFilesCmd(argv.map((a, i) => (i === at + 1 ? a.replace(SHARED, '') : a)), who, ctx);
     if (sub === 'ask') { // the project's answer, and the workspace's when it has none
       const r = await oneFilesCmd(argv, who, mine);
       return r.code || /\n\nSources:\n/.test(r.out) || !o.files(ctx) ? r : oneFilesCmd(argv, who, ctx);
@@ -4612,7 +4616,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // Said which: only there.
     if (sub !== 'search' && SHARED.test(said)) return oneFilesCmd(named('Shared', said.replace(SHARED, '')), who, ctx);
     if (sub !== 'search' && RES.test(said)) return own(await oneFilesCmd(named('Resources', said.replace(RES, '')), who, mine));
-    if (sub === 'read' || sub === 'path' || said && sub !== 'search') {
+    if (['read', 'path', 'open', 'show'].includes(sub) || said && sub !== 'search') {
       const r = await oneFilesCmd(argv, who, mine);
       return r.code === 64 && said ? oneFilesCmd(argv, who, ctx) : r;
     }
@@ -4622,7 +4626,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const b = o.files(ctx) ? await oneFilesCmd(argv, who, ctx) : { out: '', code: 0 };
     return { out: `Resources/ (${p.name}’s own)\n${a.out}${b.code || !b.out ? '' : `\n\nShared/ (the whole workspace’s)\n${b.out}`}`, code: 0 };
   }
-  async function oneFilesCmd(argv, who, ctx) {
+  async function inFilesCmd(argv, who, ctx) {
     const api = o.files && o.files(ctx);
     if (!api) return { out: 'Files isn’t added yet. The user adds it from Home (Add an app).', code: 3 };
     const store = api.store, conn = api.conn;
@@ -4665,7 +4669,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (sub === 'open' || sub === 'show') {
         const rel = file(pos[0]);
         if (!(await readOk())) return no;
-        await o.openThing('doc', rel, ctx);
+        ctx.did = ctx.resources ? `pj:${ctx.resources}/${rel}` : rel;
+        await o.openThing('doc', ctx.did, ctx);
         return { out: `${path.basename(rel)} is open ${ctx.task ? 'beside the conversation' : 'in Pylon'}.`, code: 0 };
       }
       if (sub === 'history') return { out: store.batches().slice(0, 15).map((b) => `${new Date(b.at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })} by ${b.by}${b.undone ? ' (undone)' : ''}\n${b.items.map((it) => `  ${it.was} → ${it.to || it.state}`).join('\n')}`).join('\n') || 'Nothing sorted yet.', code: 0 };
@@ -4681,6 +4686,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         const end = Date.now() + 5 * 60000;
         while (Date.now() < end && store.batches().find((x) => x.id === b.id).state === 'working') await new Promise((r) => setTimeout(r, 500));
         const v = store.batches().find((x) => x.id === b.id);
+        ctx.did = v.items.map((it) => it.to).filter(Boolean);
         return { out: v.items.map((it) => `${it.was} → ${it.to || it.state}`).join('\n') + (v.error ? `\n(${v.error})` : ''), code: 0 };
       }
       if (sub === 'move') {
@@ -5509,7 +5515,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     return Object.assign({}, r, { out: `${r.out}${r.out && !r.out.endsWith('\n') ? '\n' : ''}\n${c.out}` });
   }
   // What it says of a page an agent opened: where the user has it.
-  const whereOpen = (ctx, card) => (ctx.front ? (o.inFront(ctx.task) ? ' It’s in front of the user, beside the conversation.' : ' The user isn’t in this conversation now: a dot on the panel’s button shows it when they come back.')
+  const whereOpen = (ctx, card) => (ctx.front ? (o.inFront(ctx.task) ? ' It’s in front of the user.' : ' The user isn’t in this conversation now: a dot on the panel’s button shows it when they come back.')
     : ` It isn’t in front: a dot on the panel’s button${card ? ' and its card' : ''} show${card ? '' : 's'} it. When the user asks you to open it: --asked.`);
   async function runCommand(argv, ctx) {
     const who = ctx.who || 'An agent', saidAs = ['pyl', ...argv].join(' ').slice(0, 300);

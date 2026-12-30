@@ -541,7 +541,7 @@ let soon = null;
 const again = () => { clearTimeout(soon); soon = setTimeout(() => { if (!sheetOpen() && $('pop').hidden) { if (C.view === 'year') { const from = C.yearFrom, to = C.yearTo; C.years = {}; C.yearFrom = from; C.yearTo = to; loadYears(false); } else load(); } }, 200); };
 // At a day, or at an entry's (its card, or an agent, opened it): the week it's in, with it marked.
 function goTo(x) {
-  if (!x || !x.day) return;
+  if (!x || !x.day) { load(); return; } // (it isn't there any more: the calendar still is)
   C.at = parse(x.day); C.view = 'week'; C.goto = { day: x.day.slice(0, 10), item: x.item || '' };
   load();
 }

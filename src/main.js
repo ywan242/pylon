@@ -1024,10 +1024,10 @@ const liveCards = new Map(); // a conversation at work → what it works on (thi
 function didThing(argv, ctx) {
   const d = KN.didOf(argv), t = d && ctx.task && !ctx.crew && conns.task(ctx.task);
   if (!t || t.under) return false; // (a hidden one works for a conversation that isn't its own)
-  const B = bundle(wsFor(ctx)), S = d.k.of(B), item = S && (ctx.did || KN.resolve(d, S, pylon.taskDir(t.id)));
+  const B = bundle(wsFor(ctx)), S = d.k.of(B), items = (S ? [].concat(ctx.did || KN.resolve(d, S, pylon.taskDir(t.id))) : []).filter(Boolean), item = items[0];
   ctx.did = '';
   if (item && d.made && d.k.kind === 'dashboard' && !madeBy().get(madeKey('dashboard', B.id, item))) madeBy().made(madeKey('dashboard', B.id, item), '', t.id, ctx.who);
-  if (item) cardFor(t.id, { kind: d.k.kind, ws: B.id, item, title: KN.title(d.k, S, item) || (d.k.kind === 'note' ? (S.list().find((n) => n.rel === item) || {}).title : '') || path.basename(item).replace(/\.(md|xlsx|csv|tsv)$/i, '') });
+  for (const it of items) cardFor(t.id, { kind: d.k.kind, ws: B.id, item: it, title: KN.title(d.k, S, it) || (d.k.kind === 'note' ? (S.list().find((n) => n.rel === it) || {}).title : '') || path.basename(it).replace(/\.(md|xlsx|csv|tsv)$/i, '') });
   return !!item;
 }
 const ofTurn = (t, s) => (s.at || 0) >= (t.turnAt || 0);
@@ -1056,9 +1056,18 @@ async function cardsUnder(id) {
     } catch (e) { console.error('A card’s picture:', e.message); }
   }
 }
-// pyl show "<name>": the card of one, whoever made it. → what it's called
+// pyl show "<name>": the card of one, whoever made it. → what it's called. On a project, a file is looked for
+// as pyl files does: in its Resources, then in Files (Resources/… or Shared/…: only there).
 function showThing(name, ctx) {
-  const ws = wsFor(ctx), [x] = openTo(ctx, [THINGS.find(name, ws)]);
+  const ws = wsFor(ctx), t = conns.task(ctx.task), p = t && projectOf(t), q = String(name || '').trim(), only = /^(resources|shared)\//i.exec(q), bare = p && only ? q.slice(only[0].length) : q;
+  let x = null, no = null;
+  if (!p || !only || /^s/i.test(only[1])) try { x = THINGS.find(bare, ws); } catch (e) { no = e; }
+  if (p && !(only && /^s/i.test(only[1])) && (!x || x.kind === 'doc')) {
+    const rel = projects().store(p.id).resolve(bare), f = rel && projectFile(p.id, rel);
+    if (f) x = { kind: 'doc', ws, item: `pj:${p.id}/${rel}`, title: path.basename(rel), file: f };
+  }
+  if (!x) throw no || new Error(`No file “${bare}” in ${p.name}’s Resources.`);
+  openTo({ id: ctx.task }, x.file ? [x] : []);
   return { title: x.title, put: () => cardFor(ctx.task, x) };
 }
 // Made once, in the first workspace (its first start, or the first with a Pylon that has it). The
@@ -1243,7 +1252,8 @@ function memWatch(p, id) {
 const agentFiles = (id) => { const t = conns.task(String(id || '')); if (!t) return false; openFiles(wsOfTask(t), t.id); return true; };
 const shelfUrl = (x, task) => {
   if (x.kind === 'shown') return fileUrl(x.task, x.item.slice(x.task.length + 1));
-  return `${filesViewUrl(x.item)}${task ? `&task=${encodeURIComponent(task)}&name=${encodeURIComponent(x.name)}` : ''}${wsq(x.ws)}`;
+  const p = KN.inProject(x.item);
+  return `${p ? `browser://file/?pj=${p.id}&f=${encodeURIComponent(p.rel)}` : filesViewUrl(x.item)}${task ? `&task=${encodeURIComponent(task)}&name=${encodeURIComponent(x.name)}` : ''}${wsq(x.ws)}`;
 };
 // One opened: beside the conversation that's open, else as a page of its own (a document, beside the
 // Files page), in its workspace.
@@ -1262,6 +1272,7 @@ async function shelfOpen(key) {
     setTimeout(() => beside(f, task.id), 300);
     return { tab: f.id };
   }
+  if (KN.inProject(x.item)) { const t = openPage(shelfUrl(x)); return { tab: t ? t.id : '' }; }
   if (x.kind === 'doc' || x.kind === 'shown') { openFiles(x.ws, x.kind === 'shown' && x.agent ? x.maker : '', x.key); return {}; }
   if (x.ws !== wsNow()) switchWs(x.ws);
   const t = openThing(x.kind, x.item, {});
@@ -1323,7 +1334,7 @@ async function shelfRename(key, name) {
 function shelfReveal(key) {
   const x = shelf().get(String(key || ''));
   if (!x || ['design', 'dashboard', 'video'].includes(x.kind)) return false;
-  const B = bundle(x.ws), p = x.kind === 'note' ? B.notes.full(x.item) : x.kind === 'sheet' ? path.join(B.sheets.dir, x.item) : x.kind === 'doc' ? B.files.abs(x.item) : taskFilePath(x.task, x.item.slice(x.task.length + 1));
+  const B = bundle(x.ws), p = x.kind === 'note' ? B.notes.full(x.item) : x.kind === 'sheet' ? path.join(B.sheets.dir, x.item) : x.kind === 'doc' ? KN.docFile(B.files, x.item) : taskFilePath(x.task, x.item.slice(x.task.length + 1));
   if (p) shell.showItemInFolder(p);
   return !!p;
 }
@@ -1372,7 +1383,7 @@ function shelfKeyOf(t) {
   if (k === 'design') return SHELF.keyOf('design', ws, param(t, 'd'));
   if (k !== 'file') return '';
   if (param(t, 'sheet')) return SHELF.keyOf('sheet', ws, path.basename(param(t, 'sheet')));
-  if (param(t, 'f')) return SHELF.keyOf('doc', ws, param(t, 'f'));
+  if (param(t, 'f')) return SHELF.keyOf('doc', ws, docOf(t));
   const x = conns.task(param(t, 'task'));
   return x ? SHELF.keyOf('shown', wsOfTask(x), `${x.id}/${param(t, 'name')}`) : '';
 }
@@ -1428,6 +1439,7 @@ function openBundle(w) {
   B.hooks.on('change', (owner) => { sendPages('hooks', owner); if (here()) sendPages('calendar', null); pushState(); });
   B.calendar = new CAL.Calendar(path.join(dir, 'Calendar'));
   B.files = new Files(path.join(dir, 'Files'), { think: filesThink, look: filesLook });
+  B.files.project = projectFile; // (a card can be about a file of a project's Resources)
   B.sheets = new SH.Sheets(path.join(dir, 'Sheets'));
   B.sheets.lockOf = (file) => (share ? share.lockOf('sheets', B.id, sheetItem(B, file)) : '');
   B.sheets.on('change', (ev) => {
@@ -1456,7 +1468,7 @@ function openBundle(w) {
   B.files.on('change', () => { if (here()) { sendPages('files', { change: true }); pushState(); } });
   B.files.on('progress', (b) => { if (here()) sendPages('files', { progress: b }); });
   B.files.on('event', (name, data) => { const c = filesConn(); if (c) B.tell(c.id, name, data); });
-  B.calendar.on('change', () => { if (here()) sendPages('calendar', null); });
+  B.calendar.on('change', () => { if (open()) sendPages('calendar', null); });
   B.designs = new Designs(path.join(dir, 'Designs'));
   B.designs.lockOf = (item) => (share ? share.lockOf('designs', B.id, item) : '');
   B.designs.on('change', () => shelfStale(B.id, 'design'));
@@ -1875,7 +1887,7 @@ function taskPages(task, o) {
   // Calendar, when it used pyl calendar: a copy of Calendar's page of its own, beside it.
   const cc = calConn();
   if (cc && (calAt || calTab(task.id))) {
-    const url = calUrl(cc, task.id);
+    const url = calUrl(cc, task.id, tw);
     add('cal', calAt || 0, calTab(task.id), mine(url), Object.assign({ kind: 'app', conn: cc.id, name: cc.name, title: cc.name }, look(cc)));
   }
   // Files, when it added to or used the user's files: a Files page of its own beside it, open at the
@@ -2023,7 +2035,8 @@ async function paneTab(task, key) {
   return p ? p.tab : '';
 }
 // A file in the panel: whose it is (a card's may be another agent's) and its name, or one kept in Files.
-const fileKey = (x) => (param(x, 'f') ? `file:doc:doc|${pageWs(x) || wsOfTask(conns.task(viewerOf(x)) || {})}|${param(x, 'f')}` : `file:${param(x, 'task')}:${param(x, 'name') || ''}`);
+const docOf = (x) => (param(x, 'pj') ? `pj:${param(x, 'pj')}/` : '') + param(x, 'f');
+const fileKey = (x) => (param(x, 'f') ? `file:doc:doc|${pageWs(x) || wsOfTask(conns.task(viewerOf(x)) || {})}|${docOf(x)}` : `file:${param(x, 'task')}:${param(x, 'name') || ''}`);
 // → its page's address beside this conversation; '' once it's gone
 function fileAt(key, id) {
   const [, own] = key.split(':'), name = key.slice(own.length + 6);
@@ -7428,8 +7441,8 @@ function phoneSeen(id, a) {
   const x = on || (s.things || [])[a.n];
   if (!x || !workspaces.get(x.ws)) gone();
   if (x.kind === 'doc' || x.kind === 'shown') {
-    const y = shelf().get(`${x.kind}|${x.ws}|${x.item}`), p = y && (x.kind === 'doc' ? bundle(x.ws).files.abs(x.item) : taskFilePath(y.task, y.item.slice(y.task.length + 1)));
-    return p && fs.existsSync(p) ? { kind: 'file', file: p, name: path.basename(p), root: x.kind === 'doc' ? bundle(x.ws).files.dir : path.dirname(pylon.taskDir(y.task)) } : gone();
+    const y = shelf().get(`${x.kind}|${x.ws}|${x.item}`), p = y && (x.kind === 'doc' ? KN.docFile(bundle(x.ws).files, x.item) : taskFilePath(y.task, y.item.slice(y.task.length + 1)));
+    return p && fs.existsSync(p) ? { kind: 'file', file: p, name: path.basename(p), root: KN.inProject(x.item) ? projects().store(KN.inProject(x.item).id).dir : x.kind === 'doc' ? bundle(x.ws).files.dir : path.dirname(pylon.taskDir(y.task)) } : gone();
   }
   if (['arch', 'gone'].includes(THINGS.now(x).state)) throw new Error(THINGS.now(x).state === 'arch' ? `It’s in the archive. Bring it back on ${devices.name()}.` : 'That isn’t there any more.');
   return { kind: x.kind, ws: x.ws, store: THINGS.store(x.kind, x.ws), item: x.item, name: x.title, mac: devices.name() };
@@ -9178,17 +9191,20 @@ async function sheetOp(p, a) {
 /* ---------- Calendar, Pylon's second app ---------- */
 // Your entries live in calendar.js; the Agents calendar is the agents' timer hooks (hooks.js), with
 // when each came.
-const calUrl = (c, id) => `browser://calendar/?id=${encodeURIComponent(c.id)}&for=${encodeURIComponent(id)}`;
-const calTab = (id) => { const c = calConn(); return c && tabs.all().find((y) => !y.wc.isDestroyed() && (y.wc.getURL() || y.wanted) === calUrl(c, id)); };
-const calDay = (item, ws) => { const e = !KN.DAY.test(item) && bundle(ws || wsNow()).calendar.get(item); return { day: e ? e.start : item, item: e ? e.id : '' }; };
+// (One beside a conversation, of the workspace it was last opened for: ws, when that isn't the one shown.)
+const calUrl = (c, id, ws) => `browser://calendar/?id=${encodeURIComponent(c.id)}&for=${encodeURIComponent(id)}${wsq(ws)}`;
+const calTab = (id) => (calConn() ? tabs.all().find((y) => !y.wc.isDestroyed() && kindOf(y) === 'calendar' && param(y, 'for') === id) : null);
+const calDay = (item, ws) => { const e = !KN.DAY.test(item) && bundle(ws || wsNow()).calendar.get(item); return { day: e ? e.start : KN.DAY.test(item) ? item : '', item: e ? e.id : '' }; };
 const calGo = new Map(); // tab → the entry or the day to show, for a page still opening
 function openCalendar(item, o) {
   const c = calConn(), task = besideOf(o.task);
   if (!c) throw new Error('Calendar isn’t added.');
   if (!task && o.ws && o.ws !== wsNow()) switchWs(o.ws);
   let t = task ? calTab(task) : openConn(c.id);
-  if (!t) t = tabs.open(calUrl(c, task), { activate: false });
-  if (t.wc.isLoading() || !t.wc.getURL()) calGo.set(t.id, item); else t.wc.send('page:calendar', { go: calDay(item, o.ws) });
+  const other = !!t && !!task && !sameWs(t, o.ws);
+  if (!t) t = tabs.open(calUrl(c, task, o.ws), { activate: false });
+  if (other || t.wc.isLoading() || !t.wc.getURL()) calGo.set(t.id, item);
+  if (other) t.go(calUrl(c, task, o.ws)); else if (!calGo.has(t.id)) t.wc.send('page:calendar', { go: calDay(item, o.ws) });
   if (task) { t.taskOf = task; pushState(); setTimeout(() => beside(t, task, false, o.asked), 300); }
   return t;
 }
@@ -9301,10 +9317,12 @@ function openThing(kind, item, o) {
   }
   return openOne(kind, item, o);
 }
+// As a command of an agent's opens it (ctx: the command's).
+const openFor = (kind, item, ctx) => openThing(kind, item, { task: ctx.task || '', ws: wsFor(ctx), asked: ctx.front });
 async function openDoc(item, o) {
   const x = shelf().get(SHELF.keyOf('doc', o.ws || wsNow(), item)), task = besideOf(o.task);
   if (!x) throw new Error('That isn’t there any more.');
-  if (!task) return openFiles(x.ws, '', x.key);
+  if (!task) return KN.inProject(x.item) ? openPage(shelfUrl(x)) : openFiles(x.ws, '', x.key);
   const f = await fileView(task, shelfUrl(x, task));
   pushState();
   setTimeout(() => beside(f, task, false, o.asked), 300);
@@ -11691,10 +11709,10 @@ async function pageCommand(t, cmd, arg) {
       return designs.exists(item) ? designOut(designs, item, a) : null;
     }
     // Calendar's page.
-    case 'cal-state': return calState(a || {});
+    case 'cal-state': return calState(a || {}, bundle(pageWs(t) || wsNow()));
     case 'cal-at': { const x = t && calGo.get(t.id); if (t) calGo.delete(t.id); return x ? calDay(x, pageWs(t)) : null; } // where to open
     case 'cal-parse': return CAL.parseText(String(a || ''));
-    case 'cal-add': return calAdd(a || {}, 'You');
+    case 'cal-add': return calAdd(a || {}, 'You', bundle(pageWs(t) || wsNow()));
     case 'cal-change': { if (!calendar.change(String(a.id), a.patch || {})) throw new Error('That entry isn’t there any more.'); return true; }
     case 'cal-remove': { if (String(a).startsWith('hk_')) hooks.remove(String(a)); else calendar.remove(String(a)); return true; }
     case 'cal-show': calendar.setCal(String(a.id), { hidden: !a.on }); return true;
@@ -12063,13 +12081,13 @@ async function testCommand(cmd, arg) {
     const a = tabs.active;
     const out = [];
     // want: does the panel open for it?
-    const check = async (name, open, want) => {
+    const check = async (name, open, want, ms) => {
       a.wc.send('page:pane', { act: 'hide' });
       await wait(700);
       let t = null;
       try { t = await open(); } catch (e) { out.push({ name, ok: false, error: e.message }); return; }
       if (!t) { out.push({ name, ok: false, error: 'nothing to open' }); return; }
-      await wait(1500);
+      await wait(ms || 1500);
       const beside = !!(pane && pane.open && pane.owner === a.id && pane.tab === t.id), dot = await a.wc.executeJavaScript("(document.querySelector('.pdot') || {}).className || ''");
       out.push({ name, ok: tabs.active === a && (want ? beside : !(pane && pane.open) && /new/.test(dot)), beside, dot, stayedOnTask: tabs.active === a });
     };
@@ -12090,7 +12108,12 @@ async function testCommand(cmd, arg) {
       out.push({ name: 'shut again once it’s done', ok: !(pane && pane.open) });
       if (d) await check('a design the agent opened', async () => { step(`pyl designs open "${d.item}"`); return agent(() => openDesign(d.item, { task: id, ws: B.id })); }, false);
       // Asked for: in front, whichever kind it is.
-      for (const k of KN.KINDS) { const x = k.list(k.of(B))[0]; if (x) await check(`a ${k.name.toLowerCase()} the user asked the agent to open`, () => agent(() => openThing(k.kind, x.item, { task: id, ws: B.id, asked: true })), true); }
+      for (const k of KN.KINDS) { const x = k.list(k.of(B))[0]; if (x) await check(`${/^[aeiou]/i.test(k.name) ? 'an' : 'a'} ${k.name.toLowerCase()} the user asked the agent to open`, () => agent(async () => { const r = await pylon.command([k.app === 'sheets' ? 'sheet' : k.app || 'apps', 'open', x.item, '--asked'], { who: task.name, task: id, onWait() {}, onResume() {} }); if (r.code) throw new Error(r.out);
+        for (let n = 0; n < 30 && !(pane && pane.open && pane.tab); n++) await wait(100);
+        const t = pane && pane.open && tabs.get(pane.tab), is = t && (k.kind === 'app' ? apps.hostOf(t.wc.getURL() || t.wanted) === x.item : kindOf(t) === (k.page || { event: 'calendar', doc: 'file' }[k.kind]));
+        if (!is) throw new Error(t ? 'another page: ' + t.wc.getURL() : 'not in front');
+        return t;
+      }), true, 300); }
       if (d) await check('a design the user clicked', async () => SCR.here.run(() => openDesign(d.item, { task: id, ws: B.id })), true);
       if (n) await check('a note the user clicked', async () => SCR.here.run(() => openNote(n.rel, { task: id, ws: B.id })), true);
     } finally { signWaits.drop(id, 'test'); conns.updateTask(id, { steps: steps0, status: status0, waiting: '' }); }
@@ -13430,7 +13453,7 @@ async function start() {
     signedInLate: (id, name) => lateSaid(id, `Signed in to ${name}`, `[The user signed in to ${name}, from the card that stayed open.]\n\n[From Pylon: carry on with what needed it.]`),
     peek, connOfTab, conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, calledOff, keepRun: (id, x) => { const run = (conns.task(id) || {}).run; if (run) DID.script(run, x); }, runOver: (id, key) => { const run = (conns.task(id) || {}).run; if (run) DID.scriptOver(run, key); }, cmdStamp: () => stampOf(cmdScope.getStore()), asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, inboxGot, handings: () => handings, ensureWebTab, pageBeside, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, agentTools, forTurn, thereFrom, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
-    didThing, inFront: seenNow, showThing, openThing: (kind, item, ctx) => openThing(kind, item, { task: ctx.task || '', ws: wsFor(ctx), asked: ctx.front }),
+    didThing, inFront: seenNow, showThing, openThing: openFor,
     madeInfo, madeSaved: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().changed(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task); } }, madeLook: (ctx) => { const B = bundle(wsFor(ctx)); madeBy().look(ctx.task, B.id, (kind, item) => path.join((kind === 'note' ? B.notes : B.designs).dir, item)); }, madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), path.join(B.designs.dir, item), ctx.task, ctx.who); } },
     usable, access: ACCESS_API, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), teamFile: { path: (ctx) => team().file(wsFor(ctx)), heard: (ctx) => team().heard(wsFor(ctx)) }, wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
     buildsPylon: (t) => buildsPylon(t), reachGone, pylonAgent, pylonMake,
@@ -13525,7 +13548,7 @@ async function start() {
     taskDir: (id) => pylon.taskDir(id), commentOn, commentPins, agentAsk, sendAsks, askFocus, filesRoot: () => filesRoot,
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
     shareMark: (ws, cmd) => (appShare ? appShare.mark(ws, cmd) : null), catalogMark: (ws, cmd) => (catalog ? catalog.mark(ws, cmd) : null),
-    readySession, wsName: (id) => workspaces.of(id).name,
+    readySession, wsName: (id) => workspaces.of(id).name, openThing: openFor,
     onOpen: (ws, cmd, byYou) => { if (byYou) appOpened(ws, cmd, Date.now()); if (appShare && share) appShare.offerUpdate(ws, cmd); if (catalog) catalog.offerUpdate(ws, cmd); },
     web: appWeb,
     ai: appAI,
