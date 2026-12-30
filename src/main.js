@@ -8418,7 +8418,7 @@ function runnerOf(task, power) {
    written down together with what came of it. The user's own Quit ends it, as ever. */
 let RUNS = null, DID = null;
 let TEMP = null; // each agent's folder for temporary files (src/own-temp.js)
-const tempClear = () => TEMP.clear({ there: (id) => !!conns.task(id), busy: (id) => { const t = conns.task(id), r = taskRunners.get(id); return !!(t && (t.run || ACTIVE.has(t.status))) || !!(r && (r.busy || r.proc)); } }).catch((e) => console.error('Clearing temporary files:', e.message));
+const tempClear = () => TEMP.clear({ there: (id) => !!conns.task(id), turnAt: (id) => (conns.task(id) || {}).turnAt || 0, busy: (id) => { const t = conns.task(id), r = taskRunners.get(id); return !!(t && (t.run || ACTIVE.has(t.status))) || !!(r && (r.busy || r.proc)); } }).catch((e) => console.error('Clearing temporary files:', e.message));
 const takenUp = new Map(); // task id → a promise: all it said meanwhile is read
 const pagesAnew = new Set(); // task ids: Pylon restarted under it, and it hasn't used a website since
 const CROWD = require('./crowd'); // (a test copy's limit)
