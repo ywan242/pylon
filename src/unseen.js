@@ -6,17 +6,21 @@
 // test copy's log in place of coming up. PYLON_TEST_SHOW=1 (pyl pylon test start --show): seen, for a test that needs the user.
 const { app, BaseWindow, BrowserWindow, Menu, Notification, dialog, shell, webContents, globalShortcut } = require('electron');
 
+// Whatever runs from a builder's folder, or on its test data, is one too, also when a test started it without saying so.
+if ([__dirname, process.env.PYLON_DATA_DIR || ''].some((p) => /[\\/]\.Builders[\\/]/.test(p))) process.env.PYLON_TEST_COPY = '1';
+const said = (what, x) => console.log(`[not shown, a test copy: ${what}] ${String(x || '').slice(0, 200)}`);
+
 // The Pylon that started it is gone (it was updated, say): what the test copy prints goes nowhere, and each line would be
 // an error box over the user's work. Nobody can use it any more either, so it closes.
 if (process.env.PYLON_TEST_COPY === '1') {
   let gone = false;
   for (const s of [process.stdout, process.stderr]) s.on('error', () => { if (gone) return; gone = true; app.quit(); setTimeout(() => app.exit(0), 8000); });
+  dialog.showErrorBox = (title, text) => said('an error', `${title}: ${text}`); // (Electron's own, on an error nobody caught, too; also in one that's shown)
 }
 
 const on = process.env.PYLON_TEST_COPY === '1' && process.env.PYLON_TEST_SHOW !== '1' && process.platform === 'darwin';
 
 if (on) {
-  const said = (what, x) => console.log(`[not shown, a test copy: ${what}] ${String(x || '').slice(0, 200)}`);
   const inactive = BaseWindow.prototype.showInactive;
   const up = function up() {
     if (this.isDestroyed()) return;
@@ -43,7 +47,6 @@ if (on) {
   dialog.showOpenDialog = async (...a) => { said('choosing a file', o(a).title); return { canceled: true, filePaths: [] }; };
   dialog.showSaveDialog = async (...a) => { said('saving a file', o(a).defaultPath); return { canceled: true, filePath: '' }; };
   dialog.showMessageBox = async (...a) => { said('a question', o(a).message); return { response: o(a).cancelId || 0, checkboxChecked: false }; };
-  dialog.showErrorBox = (title, text) => said('an error', `${title}: ${text}`); // (Electron's own, on an error nobody caught, too)
   for (const k of ['openExternal', 'openPath']) shell[k] = async (u) => { said('opened outside', u); return ''; };
   shell.showItemInFolder = (p) => said('shown in Finder', p);
   globalShortcut.register = () => false; // (the user's Pylon has it)
