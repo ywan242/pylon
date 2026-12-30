@@ -150,13 +150,25 @@ button.did::after { content: ""; position: absolute; inset: -6px 0; } /* 44 to t
 .did span { min-width: 0; overflow-wrap: anywhere; } .did svg { flex: none; } .did.open svg { transform: rotate(180deg); } .did em { margin-left: 6px; font-style: normal; color: var(--bad); }
 .dl { margin: -8px 0 0; padding: 0 0 0 14px; list-style: none; color: var(--text-dim); font-size: 14px; line-height: 20px; border-left: 2px solid var(--line); } .dl li { margin: 5px 0; overflow-wrap: anywhere; }
 
-/* A command it suggested, with Run */
-.rc { border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line-strong); padding: 0 14px 14px; min-width: 0; }
-.rc .rh { display: flex; align-items: center; gap: 9px; min-height: 46px; font-weight: 500; } .rc .rh i { display: grid; } .rc .rh span:not([class]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .rc .rh .g { color: var(--ok); } .rc .rh .b { color: var(--bad); } .rc .rh time { margin-left: auto; font-weight: 400; font-size: 14px; color: var(--text-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.rc pre { margin: 0; font: 13px/20px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; } .rc .cmd { padding: 10px 12px; border-radius: 10px; background: var(--ask-soft); user-select: text; -webkit-user-select: text; }
-.rc .l { padding-left: calc(var(--in, 0ch) + 2ch); text-indent: -2ch; } .rc .w { display: inline-block; max-width: 100%; text-indent: 0; }
-.rc .out { display: block; width: 100%; padding: 10px 12px 0; color: var(--text-dim); } .rc .out .all { display: flex; align-items: center; gap: 4px; min-height: 44px; margin-bottom: -12px; font: 500 14px/20px var(--font); color: var(--text-dim); }
-.rc .bs { margin-top: 14px; }
+/* A command it suggested (ui/pages/runcard.js): a light card while it waits, one row without a frame once it runs */
+.runcard { position: relative; min-width: 0; }
+.runcard:is([data-look="card"], [data-look="more"], [data-paper]) { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 8px; padding: 2px 4px 2px 14px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.runcard .rcwords { min-width: 0; font: 13px/20px var(--mono); } .runcard:is([data-look="card"], [data-look="more"]) .rcwords { flex: 1 1 auto; max-width: 100%; padding: 12px 6px 12px 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.runcard .w { display: inline-block; max-width: 100%; }
+.rcmore { display: block; min-height: 32px; margin: 2px 0 -8px; font: 14px/20px var(--font); color: var(--text-faint); position: relative; } .rcmore::after { content: ""; position: absolute; inset: -6px -12px; }
+.rcbtns { flex: none; display: flex; align-items: center; margin-left: auto; }
+.rcicon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; color: var(--text-faint); } .rcicon.ok { color: var(--ok); }
+.rcgo { flex: none; height: 44px; padding: 0 12px; font-size: 16px; font-weight: 500; } :is(.rcgo, .rcicon, .rcword):disabled { opacity: .5; }
+.rcline { display: flex; align-items: center; gap: 9px; min-height: 44px; max-width: 100%; }
+.rcsign { flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--text-faint); } .rcsign.done { color: var(--ok); } .rcsign.failed { color: var(--bad); }
+.rcspin { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--line-strong); border-top-color: var(--text-dim); animation: turn .9s linear infinite; } .rcdot { width: 7px; height: 7px; border-radius: 50%; background: var(--agent); }
+.rcline .rcwords { padding: 12px 0; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rcwhen { flex: none; margin-left: 4px; font-size: 14px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.rcword { flex: none; height: 44px; padding: 0 8px; margin: 0 -8px 0 -4px; font-size: 15px; font-weight: 500; color: var(--text-dim); } .rcline .rcicon { margin: 0 -12px 0 -8px; } .rcline .rcicon + .rcicon { margin: 0 -12px 0 0; }
+[data-look="open"] .rcline { align-items: flex-start; } [data-look="open"] .rcsign { margin-top: 14px; } [data-look="open"] .rcline .rcwords { flex: 1; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; } [data-look="open"] .rcwhen { display: none; } [data-look="open"] .rcword { margin-left: 4px; }
+.rcout { display: block; width: 100%; padding-left: 25px; color: var(--text-dim); } .rcout pre { margin: 0; font: 13px/20px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; } .rcout .all { display: flex; align-items: center; gap: 4px; min-height: 44px; font: 500 14px/20px var(--font); }
+.rghost { position: absolute; left: 0; top: 0; pointer-events: none; } .rghost .runcard[data-paper] { display: block; padding: 0; overflow: hidden; }
+@media (prefers-reduced-motion: reduce) { .rcspin { animation: none; } }
 .pt2 { padding: 16px; font: 13px/20px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; } .pt2 b { font-weight: 600; } .pt2 span { color: var(--text-dim); } .t2 time { font-variant-numeric: tabular-nums; }
 .bot.rb[hidden] { display: none; }
 

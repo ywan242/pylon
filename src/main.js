@@ -92,6 +92,7 @@ const PV = require('./phone-view');
 const PP = require('./phone-page');
 const PH = require('./phone');
 const NOTICE = require('./notice');
+const { runFor, runBegun } = require('../ui/pages/steps.js'); // (a suggested command's runs)
 const NEEDS = require('./needs');
 const HK = require('./hooks');
 const M = require('./meter');
@@ -1666,7 +1667,7 @@ function taskGet(task, a, t) {
   return Object.assign({}, task, stepsSince(task.steps || [], a.have), { live: taskLive.get(task.id) || null, left: leftOf(task.id), mode: modeOf(task), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: askShown(task.id), needsIn: near, cards: cardsOver(task, near), front: frontOf(task.id),
     key: waitShown(keyWaits, task) ? (({ id, fields, title, detail, create, left }) => ({ id, fields, title, detail, create, left }))(waitShown(keyWaits, task)) : null,
     pay: waitShown(payWaits, task) ? (({ id, fields, title, detail, note, left }) => ({ id, fields, title, detail, note, left }))(waitShown(payWaits, task)) : null,
-    ran: Object.fromEntries(Object.entries(runsNow(task)).map(([k, v]) => [k, { state: v.state, code: v.code, stopped: v.stopped, asks: !!v.ask }])),
+    ran: ((of) => Object.fromEntries(Object.entries(runsNow(task)).map(([k, v]) => [k, { ...of(v), was: (v.was || []).map(of) }])))((v) => ({ state: v.state, code: v.code, stopped: v.stopped, asks: !!v.ask, at: v.at, ms: v.ms, said: v.said })),
     ...(task.assistant ? { assist: assistantView(task) } : {}), first: firstOf(task), ...stepUses(task), thingNow: thingsNow(task), comments: commentsOfTask(task), thingIcons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, hookCount: task.kind === 'agent' ? bundle(wsOfTask(task)).hooks.list('agent:' + task.id).length : 0, files: ((l) => l.concat(shownFiles(task).filter((f) => !l.some((x) => x.name === f.name))))(taskFiles(task)), changes: changesOfTask(task).concat(asksOfTask(task)).sort((x, y) => x.at - y.at),
     signin: (task.status === 'needs' || atRest(task)) && signWaits.get(task.id) ? (({ title, detail, watching, buttons, plain, noPage }) => ({ title, detail, watching, plain: !!plain, noPage: !!noPage, buttons: buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary })) }))(signWaits.get(task.id).card) : null,
     pages, earlier, hands, fresh: paneFresh(task, pages, earlier), focus, usedAt, away: pages.filter((p) => awayWins.has(p.tab)).map((p) => p.tab), paneTab: pane && pane.owner === t.id ? pane.tab : '', paneOpen: pane && pane.owner === t.id ? pane.open : null,
@@ -4871,8 +4872,10 @@ function localTermDone(tm, code, raw) {
   if (lines.length > 80) text = '…\n' + lines.slice(-80).join('\n');
   if (text.length > 6000) text = '…' + text.slice(-6000);
   // What it printed is kept for the last few.
-  const ran = Object.assign({}, task.ran, { [p.cmd]: { state: 'done', code, at: Date.now(), ms: Date.now() - p.at, ...(stopped ? { stopped: true } : {}), out: all } });
-  for (const [k, v] of Object.entries(ran).filter(([, v]) => v.out).sort((a, b) => b[1].at - a[1].at).slice(OUTS)) ran[k] = Object.assign({}, v, { out: SAID.tail(v.out, 5), cut: true });
+  const { said, was } = (task.ran || {})[p.cmd] || {};
+  const ran = Object.assign({}, task.ran, { [p.cmd]: { state: 'done', code, at: Date.now(), ms: Date.now() - p.at, said, was, ...(stopped ? { stopped: true } : {}), out: all } });
+  const old = new Set(Object.values(ran).flatMap((v) => [v, ...(v.was || [])]).filter((v) => v.out).sort((a, b) => b.at - a.at).slice(OUTS)), less = (v) => (old.has(v) ? Object.assign({}, v, { out: SAID.tail(v.out, 5), cut: true }) : v);
+  for (const [k, v] of Object.entries(ran)) ran[k] = v.was ? Object.assign({}, less(v), { was: v.was.map(less) }) : less(v);
   conns.updateTask(task.id, { ran });
   pushState();
   const full = `[From Pylon, not the user] The user ran a command you suggested, in a terminal beside this task (in the task's folder):\n$ ${p.cmd}\n${stopped ? `They stopped it before it was done (exit code ${code}).` : `It ended with exit code ${code}.`} ${text ? `Its output${lines.length > 80 || text.startsWith('…') ? ' (the end of it)' : ''}:\n${text}` : 'It printed nothing.'}\nCarry on from here: say what the result means, and what comes next if anything.`;
@@ -4950,7 +4953,7 @@ function runsNow(task) {
     return [k, Object.assign({}, v, { state: 'done', stopped: true })];
   }));
 }
-const runOut = (id, cmd) => { const tm = runNow(id), t = conns.task(id), v = ((t && t.ran) || {})[cmd]; return tm && tm.pending.cmd === cmd ? runText(tm.pending) : (v && v.out) || ''; };
+const runOut = (id, cmd, said) => { const tm = runNow(id), t = conns.task(id), v = runFor(((t && t.ran) || {})[cmd], said); return v && v.state === 'running' && tm && tm.pending.cmd === cmd ? runText(tm.pending) : (v && v.out) || ''; };
 const runAsk = (id) => { const tm = runNow(id); return (tm && tm.pending.ask) || null; };
 // Whether the shell itself is in front there, at its prompt, and nothing the person started (a program, ssh to another
 // machine, a question of the shell's own). Then anything half typed is dropped, an open quote too: Ctrl+C, and a new prompt.
@@ -4968,8 +4971,8 @@ async function atPrompt(tm) {
   return back && !!tm.proc && !tm.running;
 }
 // The Run button: runs it in the task's terminal, which opens beside the task. phone: from one, when
-// nobody may be at the Mac to have that page drawn, so it starts by itself.
-async function runInTaskTerm(task, cmd, phone) {
+// nobody may be at the Mac to have that page drawn, so it starts by itself. said: when the card's words were said (runFor).
+async function runInTaskTerm(task, cmd, said, phone) {
   if (task.there) throw new Error('Someone else’s agent said that. Pylon doesn’t run it on your Mac.'); // (one click would do as they say, with all that's yours)
   const tm = terms.get(localTermId(task.id));
   if (tm && tm.proc && (tm.pending || tm.running || tm.queue.length || tm.starting)) return { busy: true };
@@ -4981,7 +4984,7 @@ async function runInTaskTerm(task, cmd, phone) {
   let x = tabs.all().find((y) => !y.wc.isDestroyed() && (y.wc.getURL() || y.wanted) === url);
   if (!x) { x = tabs.open(url, { activate: false }); x.taskOf = task.id; }
   if (task.closedPanes && task.closedPanes.term) { const cp = Object.assign({}, task.closedPanes); delete cp.term; conns.updateTask(task.id, { closedPanes: cp }); }
-  conns.updateTask(task.id, { ran: Object.assign({}, task.ran, { [cmd]: { state: 'running', at: Date.now() } }) });
+  conns.updateTask(task.id, { ran: Object.assign({}, task.ran, { [cmd]: runBegun((task.ran || {})[cmd], said, Date.now()) }) });
   const t = terms.get(localTermId(task.id));
   if (t && t.proc && t.ready) localTermSend(t, cmd);
   else if (t && t.proc) t.queue.push(cmd);
@@ -7222,7 +7225,7 @@ function phoneTask(id) {
   { const t = phoneMay(id); if (t && t.there) return Object.assign({}, t, { cards: cardsOver(t), first: firstOf(t), live: null, left: null, leftOut: () => '', needsIn: null, thingNow: thingsNow(t), key: null, pay: null, signin: null, runs: {}, runAsk: null, outOf: () => '', guide: null, name: taskName(t) }, thereView(t)); }
   const t = phoneMay(id), near = t && needsIn(t), w = (W) => ((t.status === 'needs' || atRest(t)) && W.get(id)) || null;
   return t && Object.assign({}, t, { name: taskName(t), first: firstOf(t), working: !!(taskRunners.get(id) || {}).busy, live: taskLive.get(id) || null, left: leftOf(id), leftOut: (x) => leftOut(id, x), ask: askShown(id), needsIn: near, cards: cardsOver(t, near), key: waitShown(keyWaits, t), pay: waitShown(payWaits, t),
-    signin: w(signWaits) && { id: w(signWaits).id, mac: w(signWaits).card.mac || '', title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went, page: !!signPage(w(signWaits)), acts: signActs(w(signWaits)), chrome: w(signWaits).card.buttons.some((b) => b.id === 'chrome' && b.primary), at: phoneMark(w(signWaits).key.conn), going: !!w(signWaits).key.going }, signedIn: signedInAt.get(id) || 0, thingNow: thingsNow(t), runs: runsNow(t), runAsk: runAsk(id), outOf: (cmd) => runOut(id, cmd), guide: t.status === 'needs' && pylon ? ((g) => g && Object.assign({}, g, { at: phoneMark(g.conn) }))(pylon.guideOf(id)) : null, site: phoneSite(t) }, forThem(t));
+    signin: w(signWaits) && { id: w(signWaits).id, mac: w(signWaits).card.mac || '', title: w(signWaits).card.title, name: w(signWaits).key.name, code: w(signWaits).key.code, went: !!w(signWaits).key.went, page: !!signPage(w(signWaits)), acts: signActs(w(signWaits)), chrome: w(signWaits).card.buttons.some((b) => b.id === 'chrome' && b.primary), at: phoneMark(w(signWaits).key.conn), going: !!w(signWaits).key.going }, signedIn: signedInAt.get(id) || 0, thingNow: thingsNow(t), runs: runsNow(t), runAsk: runAsk(id), outOf: (cmd, said) => runOut(id, cmd, said), guide: t.status === 'needs' && pylon ? ((g) => g && Object.assign({}, g, { at: phoneMark(g.conn) }))(pylon.guideOf(id)) : null, site: phoneSite(t) }, forThem(t));
 }
 // The page of a sign-in that waits: its tab, or the window it opened last ("Continue with Google").
 function signPage(w) {
@@ -7349,7 +7352,7 @@ async function phoneSound(id, a) {
 const forPhones = () => ({
   name: () => devices.name(), spaces: () => workspaces.list().map((w) => ({ id: w.id, name: w.name })),
   rows: () => taskList().map((r) => Object.assign(r, { name: r.title, task: phoneTask(r.id) }, r.status !== 'needs' && runAsk(r.id) ? { status: 'needs', waiting: 'command' } : {})).filter((r) => r.task), task: phoneTask, steps: stepsNow,
-  run: { start: (id, cmd) => runInTaskTerm(phoneMay(id), cmd, true), stop: runStop, answer: runAnswer, out: runOut },
+  run: { start: (id, cmd, said) => runInTaskTerm(phoneMay(id), cmd, said, true), stop: runStop, answer: runAnswer, out: runOut },
   say: (id, text, files) => { const t = phoneMay(id); if (t) screenPhone(t); return replyTask(t, text, attachMove(t, files)); },
   answer: (id, a, phone) => answerTask(Object.assign({ id }, a), phone), asked: (id, q) => { const x = asks.one(id, q); return !!x && x.type === 'question'; },
   decline: (id, q, phone) => { for (const W of [keyWaits, payWaits, signWaits]) if (q && W.one(id, q)) { answeredHere(id, q, phone); answer(q, 'stop'); return true; } return true; },
@@ -11558,7 +11561,7 @@ async function pageCommand(t, cmd, arg) {
       const task = conns.task(String(a.id || ''));
       const cmd = String(a.cmd || '').trim();
       if (!task || !cmd) return false;
-      return runInTaskTerm(task, cmd);
+      return runInTaskTerm(task, cmd, Number.isFinite(a.said) ? a.said : undefined);
     }
     case 'task-pane-close': {
       const task = conns.task(String(a.task || ''));
