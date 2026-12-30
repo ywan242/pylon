@@ -487,10 +487,22 @@ function makeImprove(o) {
   const holdFile = path.join(o.dataDir, 'pylon-update-hold.json');
   const hold = () => { try { return JSON.parse(fs.readFileSync(holdFile, 'utf8')) || {}; } catch (e) { return {}; } };
   const setHold = (v) => { try { if (v) fs.writeFileSync(holdFile, JSON.stringify(v)); else fs.rmSync(holdFile, { force: true }); } catch (e) { console.error('Update hold:', e.message); } };
+  // Why the copy can't be taken as it is: git is in the middle of something there, and a file may have both sides in it.
+  async function unfinished() {
+    const files = ['rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'sequencer'];
+    const at = await git(['rev-parse', ...files.flatMap((f) => ['--git-path', f])], src), un = await git(['ls-files', '-u'], src);
+    if (at.code || un.code) return `Git can’t say how the copy stands: ${at.err || un.err || 'it was stopped'}`;
+    const k = at.out.split('\n').findIndex((f) => fs.existsSync(path.resolve(src, f))), what = ['rebase', 'rebase', 'merge', 'cherry-pick', 'revert', 'cherry-pick or revert'][k];
+    if (k === 2 && !un.out) return 'The merge in the copy is resolved but not committed. Commit it (git commit --no-edit), then update again.';
+    if (what) return `A ${what} in the copy isn’t finished: finish or abort it first (git status says how), then update again.`;
+    return un.out ? 'Files in the copy still clash: resolve them and git add them first (git status lists them), then update again.' : '';
+  }
   async function update(summary, ctx, who) {
     await ensure();
     summary = String(summary || '').trim().replace(/\s+/g, ' ').slice(0, 300);
     if (!summary) throw new Error('Say what it changes, in a line: pyl pylon update "<what changed>"');
+    const half = await unfinished();
+    if (half) return { out: `Not updated. ${half}`, code: 1 };
     // Everything in the copy goes in, as one change.
     await git(['add', '-A'], src);
     if ((await git(['diff', '--cached', '--quiet'], src)).code) {
@@ -500,8 +512,12 @@ function makeImprove(o) {
     const from = await head();
     // What's checked and asked about is what goes in: the agent may work on in its copy while the card waits.
     const at = await head(src); // (it may be on a branch of its job)
+    const on = (await git(['symbolic-ref', '--short', '-q', 'HEAD'], src)).out;
+    // What the agent has on its own branch and not here stays out: said, to the user too. (Not what's here as another commit.)
+    const rest = on === BRANCH ? 0 : Number((await git(['rev-list', '--count', '--cherry-pick', '--right-only', '--no-merges', `${at}...${BRANCH}`, `^${from}`])).out) || 0, many = `${rest} commit${rest === 1 ? '' : 's'}`;
+    const where = on ? `the branch ${on}` : `commit ${at.slice(0, 7)}, on no branch`, left = rest ? ` Not in it: ${many} on ${BRANCH} (git log ${at.slice(0, 7)}..${BRANCH}).` : '';
     const ahead = (await git(['rev-list', '--count', `${from}..${at}`])).out;
-    if (ahead === '0') return { out: 'Nothing to update: the copy has no changes the Pylon in use doesn\'t have.', code: 1 };
+    if (ahead === '0') return { out: `Nothing to update: the copy has no changes the Pylon in use doesn't have. It's on ${where}.${left}`, code: 1 };
     const files = (await git(['diff', '--name-only', `${from}...${at}`])).out.split('\n').filter(Boolean);
     if (files.includes('src/boot.js')) return { out: 'src/boot.js brings Pylon back when an update doesn\'t start, so it doesn\'t change through Update. Take it out of the change (git checkout in the copy) and say why it needed changing in your reply.', code: 1 };
     const bad = await checkJs(files);
@@ -519,8 +535,8 @@ function makeImprove(o) {
     // change the user said no to, nor after one that didn't start: those wait for a click.
     const held = hold();
     const auto = held.failed || held.sha === at ? null : { ms: 30000, pick: 'Update Pylon', waits: () => (o.busyWith ? o.busyWith(ctx.task || '') : '') };
-    const r = await o.askUser({ task: ctx.task || '', who, auto, question: `${what}\nUpdate Pylon now? It goes to GitHub too, and Pylon reopens${n ? ` (${n} working task${n === 1 ? '' : 's'} stop${n === 1 ? 's' : ''})` : ''}.`, options: [{ label: 'Update Pylon' }, { label: 'Not yet' }] });
-    if (!r || r.none || !(r.picked || []).includes('Update Pylon')) { if (!held.failed && !(r && r.none)) setHold({ sha: at }); return { out: r && r.text ? `Not updated. The user wrote: ${r.text}` : r && r.none ? 'Not updated: nobody answered in time. That is not a no: go on with other work and ask again later.' : 'Not updated: the user said not yet.', code: 2 }; }
+    const r = await o.askUser({ task: ctx.task || '', who, auto, question: `${what}${rest ? `\nNot in it: ${many} the agent has on its own branch.` : ''}\nUpdate Pylon now? It goes to GitHub too, and Pylon reopens${n ? ` (${n} working task${n === 1 ? '' : 's'} stop${n === 1 ? 's' : ''})` : ''}.`, options: [{ label: 'Update Pylon' }, { label: 'Not yet' }] });
+    if (!r || r.none || !(r.picked || []).includes('Update Pylon')) { if (!held.failed && !(r && r.none)) setHold({ sha: at }); return { out: (r && r.text ? `Not updated. The user wrote: ${r.text}` : r && r.none ? 'Not updated: nobody answered in time. That is not a no: go on with other work and ask again later.' : 'Not updated: the user said not yet.') + left, code: 2 }; }
     if (!r.auto) setHold(null);
     const merge = async () => {
       let m = await git(['merge', '--ff-only', at]);
@@ -535,7 +551,7 @@ function makeImprove(o) {
     const to = await head();
     const p = await git(['push', 'origin', 'HEAD'], ROOT, 90000);
     relaunchSoon({ from, to, task: ctx.task || '', summary, pushed: !p.code }, who);
-    return { out: `${r.auto ? 'Nobody answered in 30 seconds, so it went in by itself. ' : ''}Updated (${to.slice(0, 7)}, ${files.length} file${files.length === 1 ? '' : 's'})${p.code ? `, but pushing to GitHub failed: ${(p.err || p.out).split('\n').slice(-2).join(' ')}` : ' and pushed to GitHub'}.${m.without ? ` npm left out what's optional and meant for this computer: ${m.without}.` : ''} Pylon reopens in a moment; this conversation goes on after it, with a note to check it.`, code: 0 };
+    return { out: `${r.auto ? 'Nobody answered in 30 seconds, so it went in by itself. ' : ''}Updated (${to.slice(0, 7)}, ${files.length} file${files.length === 1 ? '' : 's'})${p.code ? `, but pushing to GitHub failed: ${(p.err || p.out).split('\n').slice(-2).join(' ')}` : ' and pushed to GitHub'}.${m.without ? ` npm left out what's optional and meant for this computer: ${m.without}.` : ''} It took ${where}.${left} Pylon reopens in a moment; this conversation goes on after it, with a note to check it.`, code: 0 };
   }
   async function undo(commit, ctx, who) {
     if (!available()) throw new Error(why());
