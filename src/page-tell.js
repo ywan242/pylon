@@ -7,6 +7,9 @@
 // Kept back: what comes with every step of every agent, or says only that something changed somewhere. What names one
 // thing (a design, a note, a memo) goes on to a page behind too: few come, and its tab shows the name from it.
 const KEPT = new Set(['tasks', 'pyl', 'hooks', 'gate', 'needs', 'share']);
+// (one that names nothing, as when a share changed, is of that sort as well)
+const LISTS = new Set(['designs', 'notes', 'sheets']);
+const kept = (channel, data) => KEPT.has(channel) || (LISTS.has(channel) && !!data && Object.keys(data).every((k) => k === 'list'));
 const waits = new WeakMap(); // tab → Map(channel → the last it wasn't told)
 const told = new WeakMap(); // tab → whether its page was told that it's on screen
 const soon = new WeakSet();
@@ -15,7 +18,7 @@ const seen = (t) => !!t.away || !t.view || typeof t.view.getVisible !== 'functio
 const out = (t, channel, data) => { if (!t.wc.isDestroyed()) t.wc.send('page:' + channel, data); };
 
 function tell(t, channel, data) {
-  if (!KEPT.has(channel) || (seen(t) && !waits.has(t))) { out(t, channel, data); return; }
+  if (!kept(channel, data) || (seen(t) && !waits.has(t))) { out(t, channel, data); return; }
   if (!waits.has(t)) waits.set(t, new Map());
   waits.get(t).set(channel, data);
   if (seen(t)) look(t); // (shown this moment: after what was kept)
