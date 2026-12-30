@@ -257,7 +257,7 @@ function renderWelcome() {
   $('welcome').innerHTML = `<div class="ob">${S.icon ? `<span class="ic">${S.icon}</span>` : '<span class="ic"></span>'}<h1>Welcome to Pylon</h1><p class="lead">Agents that work on this Mac for you.</p>`
     + head('Connect your AI') + `<div class="group">${st ? AIS.map(aiRow).join('') : '<div class="empty">Checking…</div>'}</div>`
     + head('Email') + `<div class="group">${emailRow()}</div>` + note((S.email && S.email.me ? '' : 'Optional. ') + AGENTS_DO)
-    + head('This Mac') + '<div class="group">' + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + '</div>'
+    + head('This Mac') + '<div class="group">' + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + usageRow() + '</div>'
     + `<div class="go">${ready ? btn('Start', 'welcome-start', {}, 'primary') : ''}</div></div>`;
 }
 
@@ -535,6 +535,7 @@ function renderPrivacy() {
   const clear = (what, label, warn) => btn(label, 'confirm', { key: 'clear:' + what, label: label === 'Clear' ? 'Clear ' + what.replace('browsing', 'browsing data').replace('seen', 'what agents saw') : label, warn }, 'small');
   $('privacy').innerHTML = head('Privacy')
     + '<div class="group">'
+    + usageRow()
     + row('Sign out of every website', '', clear('cookies', 'Sign out', 'You’ll sign in to every website again.'))
     + row('Browsing data', `Site data and cache${P ? ' · ' + kb(P.cache) : ''}`, clear('browsing', 'Clear', 'Sites lose what they saved here.'))
     + row('What agents saw', `Screenshots and the activity log${P ? ' · ' + kb(P.shots.bytes) : ''}`, clear('seen', 'Clear', 'Deletes agents’ screenshots and the log of pyl commands.'))
@@ -630,6 +631,8 @@ document.addEventListener('click', async (e) => {
       if (r && !r.ok) toast(r.message || 'Pylon is up to date');
       break;
     }
+    case 'usage-see': usageSee(); break;
+    case 'usage-set': usageSet().catch(() => {}); break;
     case 'welcome-start': b.disabled = true; try { await call('welcome-start'); } catch (err) { b.disabled = false; } break;
     case 'check': S.status = null; renderAgents(); await loadStatus(); break;
     case 'connect-one': ui.menu(b, (d.job === 'pictures' ? ['codex', 'antigravity'] : AIS).map((id) => ({ label: AI_NAME[id], icon: mark(id), run: () => connect(id, d.job) }))); break;
@@ -764,6 +767,7 @@ document.addEventListener('keydown', (e) => {
 const MOVED = { agents: 'ai', accounts: 'ai', images: 'models', pictures: 'models', voice: 'models', crew: 'models', helpers: 'models', devai: 'models', approval: 'ai', setup: 'setup', tools: 'setup', cli: 'cli', memos: 'memos', sharing: 'sharing', cards: 'vault', appearance: 'appearance' };
 const IN_DEV = new Set(['cli', 'setup', 'memos', 'sharing', 'devmore', 'dev']);
 function goTo(section) {
+  if (section === 'usage') { usageSee().catch(() => {}); section = 'privacy'; } // (the note to a Pylon already in use: See what's sent)
   section = MOVED[section] || section;
   if (IN_DEV.has(section)) $('devFold').open = true;
   if (section === 'vault') { S.vaultOpen = true; renderVault(); }
@@ -808,6 +812,7 @@ function prefs(p) {
 api.on('settings', (v) => { S.s = v; api.invoke('prefs').then(prefs); renderAll(); });
 api.on('gate', () => {});
 api.on('email', () => loadEmail());
+api.on('usage', () => loadUsage().catch(() => {}));
 // A newer Pylon ready (or gone): About, and the row on top.
 api.on('pyl', (st) => { if (st && S.about && (st.update || '') !== ((S.about.update || {}).ready || '')) call('about').then((a) => { S.about = a; renderAbout(); }).catch(() => {}); });
 api.on('status', (st) => { if (st) { S.status = st; renderAgents(); renderCli(); if (S.setup) renderSetup(); } });
@@ -836,7 +841,9 @@ $('devFold').addEventListener('toggle', () => { $('devNote').hidden = $('devFold
   const g = await call('settings-get');
   S.s = g.settings; S.search = g.search; S.kinds = g.kinds;
   prefs(await call('prefs'));
-  renderAll(); loadEmail();
+  renderAll(); loadEmail(); loadUsage().catch(() => {});
+  // Its window at once, not after the AIs are looked at (seconds); not again on a reload.
+  if (location.hash === '#usage') { history.replaceState(null, '', '#privacy'); usageSee().catch(() => {}); }
   S.about = await call('about'); renderAbout();
   loadWs(); loadVault(); loadMemos(); loadCli(); loadPrivacy(); loadSetup(true);
   await loadStatus();

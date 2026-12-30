@@ -64,6 +64,8 @@ Settings › Command line puts `pyl` on your PATH and has a paragraph to paste i
 - Tokens are added to requests and blanked out of responses; website sessions are cookies in
   Pylon's own browser profile; SSH goes over a control socket only you can open.
 - Every `pyl` command is logged (Settings › Activity), with who ran it.
+- Once a day Pylon sends a report of counts and failures: no names, contents or addresses. See it, or
+  turn it off, under Settings › Privacy.
 
 ## Develop
 

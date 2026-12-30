@@ -206,6 +206,7 @@ class Runner extends Base {
     const started = Date.now();
     const env = this.pyl ? Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
     if (this.halted()) return;
+    this.from = this.sessionId || 'new'; this.first = !this.sessionId;
     const proc = startAgent('claude', c.path, c.path, args, { cwd: this.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] }, this.start.bind(this));
     this.began(proc);
     this.wire(proc, started);
@@ -311,14 +312,16 @@ class Runner extends Base {
     if (ev.type === 'system' && ev.subtype === 'init') {
       const b = (ev.mcp_servers || []).find((s) => s.name === 'browser');
       if (b && b.status !== 'connected') this.emit('item', { kind: 'note', tone: 'error', text: `Claude Code can’t reach Pylon’s tools (${b.status}).` });
-      this.emit('item', { kind: 'session', id: ev.session_id, model: ev.model });
+      this.emit('item', { kind: 'session', id: ev.session_id, model: ev.model, from: this.from });
     } else if (ev.type === 'system' && ev.subtype === 'compact_boundary') {
-      if (!ev.parent_tool_use_id) { this.size = 0; this.emit('item', { kind: 'compact' }); } // its conversation was shortened, by itself or with /compact (how long it is now, its next answer says)
+      const m = ev.compact_metadata || ev.compactMetadata || {};
+      if (!ev.parent_tool_use_id) { const tokens = m.pre_tokens || m.preTokens || this.size || 0; this.size = 0; this.emit('item', { kind: 'compact', tokens }); } // its conversation was shortened, by itself or with /compact (how long it is now, its next answer says)
     } else if (ev.type === 'assistant' && ev.message) {
       if (!ev.parent_tool_use_id) this.ended = null; // it goes on
       if (ev.message.model === '<synthetic>') return; // the CLI's own error stand-in; the result explains it
       const u = !ev.parent_tool_use_id && ev.message.usage; // how long its conversation is now, in tokens
       if (u) this.size = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0);
+      if (u && this.first) { this.first = false; this.emit('item', { kind: 'tokens', first: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) }); }
       // parent: the subagent's own tool call (Task) when a subagent said or did this; '' for the agent itself.
       const parent = ev.parent_tool_use_id || '';
       for (const c of ev.message.content || []) {
@@ -360,6 +363,7 @@ class Runner extends Base {
     } else if (ev.type === 'system' && ev.subtype === 'task_started' && ev.task_id) {
       if (ev.tool_use_id) { this.bgAdd(ev.task_id, { tool: ev.tool_use_id }); if (this.fg.has(ev.tool_use_id)) this.fg.set(ev.tool_use_id, true); }
     } else if (ev.type === 'result') {
+      this.counted(ev);
       // Stopped by Pylon (Stop, or Pylon quitting for an update): Claude Code calls the cut-short
       // turn error_during_execution. It isn't a failure; the close says Stopped.
       if (this.stopped && ev.is_error) return;
@@ -371,6 +375,13 @@ class Runner extends Base {
       this.ended = this.said = { kind: 'done', ms: this.spent, cost: ev.total_cost_usd, turns: ev.num_turns, isError: !!ev.is_error };
       if (!this.catching && (this.idle || this.hears)) this.emit('idle');
     }
+  }
+  // The tokens it says it took (usage.js): the conversation's, all since it began, by model; and this turn's alone.
+  counted(ev) {
+    const l = Object.entries(ev.modelUsage || {}), u = ev.usage || {};
+    if (!l.length) return;
+    this.emit('item', { kind: 'tokens', session: ev.session_id, from: this.from, total: Object.fromEntries(l.map(([m, v]) => [m, { new: (v.inputTokens || 0) + (v.cacheCreationInputTokens || 0), again: v.cacheReadInputTokens || 0, out: v.outputTokens || 0 }])),
+      turn: { new: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0), again: u.cache_read_input_tokens || 0, out: u.output_tokens || 0 } });
   }
   bgAdd(id, x) { this.bgOf.set(id, Object.assign(this.bgOf.get(id) || {}, x)); }
   // What it left running in the background: { over: its turn is over, stops: a message stops them (queueNow),
