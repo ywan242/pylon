@@ -269,7 +269,7 @@ hairline ("Acme shop", "2 workspaces"), and on the cards of what it made.
 try, as rows that put their words in the box (nothing is sent until the person does).
 
 **Action card** `ask`: the one form for anything that asks the person to decide or do something:
-an agent's question, an approval, a key or a card to give, a sign-in to finish, a command to run.
+an agent's question, an approval, a key or a card to give, a sign-in to finish. (A command to run in the person's own terminal: below.)
 A new kind of ask uses this card; it never gets a card, banner or box of its own.
 - *Answers* (`askRows`, needs.js): one outlined list, a line between them, what each means under it,
   its number at the end; the lit row is where the keys are. Several to pick: a box in front of each.
@@ -285,8 +285,8 @@ A new kind of ask uses this card; it never gets a card, banner or box of its own
 - *Dismiss:* a card that can be skipped has a 24px X in its top right (Esc does the same).
 - *Width:* as wide as it needs, at most 560px, on the left like the agent's words; never stretched
   to the reply box or the page.
-- *Where:* in a task, a blocking ask sits above the reply box; one that doesn't block (a command to
-  run) sits in the agent's answer, where it was said. Outside a task: bottom center of the page,
+- *Where:* in a task, a blocking ask sits above the reply box; a command to run
+  isn't one: it sits in the agent's answer, where it was said. Outside a task: bottom center of the page,
   nothing dimmed.
 - *Something to do on a page* (`.ask.turn`, drawn in "Your turn on a page"; signing in, a check, a detail only they have): its first
   line says what to do, in the page's own words. Under it, plain: the site ("Open Paperhouse ›"), the other ways, "Not now", and
@@ -307,8 +307,18 @@ A new kind of ask uses this card; it never gets a card, banner or box of its own
   approval is about is never cut.
 - *Keys:* numbers, arrows, Return and Esc go to the open card only, to none while it's folded. No tap or key counts
   for half a second after a card gave its place to another, or was opened again.
-- *After:* once acted on, the card says so in its prefix ("Ran in Terminal") and stays as it was
-  said; a blocking one goes, and the answer shows as the person's message.
+- *After:* once acted on, a blocking one goes, and the answer shows as the person's message. A command becomes a row (below).
+
+**A command to run** (`.runcard`, `ui/pages/runcard.js`, the Mac and the phone; drawn in "The command card, lighter"): not a card
+like those above, but a light one in the answer, where it was said. `--bg` with a `--line-strong` edge, 36px high (the phone 48),
+the command in mono, all of it, then Copy as a sign and **Run** as a plain word, no fill. A script of more than five lines shows
+four and "6 more lines". From the moment it runs it's one row without a frame, 28px (the phone 44): how it goes as a sign, the
+command in one line (without the `cd … &&` before it), when, and Run again as a sign. While it runs: the time, and Show (the
+phone: Stop); when it asks something, "Waiting for you". Clicked, the row shows all of the command and Copy, on the phone also
+the end of what it printed. It tells only of runs started from it: suggested again in the same words, the new one is a card with
+Run, and the older one keeps its result (`runFor`, ui/pages/steps.js).
+- *Moving:* the card's frame shrinks to the row and fades in 240ms, its words go in 100ms, the row's come in 240ms; what's
+  under it (over it, at the end of the conversation) comes along on the conversation's spring. Nothing moves with less motion.
 
 **Dialog** `ui-dialog`: centered, 440px (or 560px), `--bg-raised`, `--e-3`, `--r-xl`, 24px padding;
 title `--t-md`; buttons at the bottom right, primary last. Over a `--scrim`. Opens at `--d-slow`

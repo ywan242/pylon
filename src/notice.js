@@ -164,7 +164,7 @@ const reason = (e) => (WHY.find(([r]) => r.test(String(e || ''))) || [0, ''])[1]
 function ended(t) {
   if (t.status === 'failed') return { after: 'couldn’t finish', text: reason(t.error) || 'Something went wrong. Open it to see what.' };
   // It ends with a command for them to run: what's said before it.
-  const cmds = STEPS.shells(t.answer).filter((c) => c.cmd && !(t.runs || {})[c.cmd]);
+  const said = ((t.steps || []).filter((s) => s.kind === 'text' && !s.sub).pop() || {}).at, cmds = STEPS.shells(t.answer).filter((c) => c.cmd && !STEPS.runFor((t.runs || {})[c.cmd], said));
   if (cmds.length) return { after: 'has a command', text: firstWords(String(t.answer).split('```')[0]).replace(/[:：]$/, '.') || 'Open it to read it and run it.' };
   return { after: '', text: firstWords(t.answer) || 'Finished. Open it to read the answer.' };
 }

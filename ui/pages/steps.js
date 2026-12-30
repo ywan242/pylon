@@ -280,6 +280,18 @@ function shellLine(l) {
 // The shell blocks in what it said, in order, as md.js marks them (data-sh) → [{ shown, cmd }]
 const SH = /^(sh|bash|zsh|shell|console)\n/i;
 const shells = (text) => String(text || '').split(/```/).filter((b, i) => i % 2 && SH.test(b)).map((b) => { const shown = b.replace(/^\w*\n/, '').trim(); return { shown, cmd: runnable(shown) }; });
+// A command can be suggested more than once, in the same words (a release's, each time). Each run belongs to the card it was
+// started from, known by when its words were said (said, the step's at): task.ran[cmd] is the last run, was: those of its
+// other cards. One from before that was kept (no said) counts for a card whose words were said before it began.
+function runFor(v, said) {
+  const l = v ? [v, ...(v.was || [])] : [], at = said || 0;
+  return l.find((r) => r.said === at) || l.find((r) => r.said === undefined && !((r.state === 'running' ? r.at : r.at - (r.ms || 0)) < at)) || null;
+}
+// One more begins, from that card: → what task.ran[cmd] is then. (One that still says it runs was cut off with Pylon.)
+function runBegun(v, said, now) {
+  const { was = [], ...last } = v || {};
+  return { state: 'running', at: now, said, was: (v ? [last, ...was] : []).filter((r) => r.said !== said).slice(0, 20).map((r) => (r.state === 'running' ? { ...r, state: 'done', stopped: true } : r)) };
+}
 // What an agent's first starts make (src/starts.js), each with its icon: here and on the phone.
 const MAKES = {
   project: ['#4F5BD5', 'M11.25 3.7a1.5 1.5 0 0 1 1.5 0l6 3.45a1.5 1.5 0 0 1 .75 1.3v7.1a1.5 1.5 0 0 1-.75 1.3l-6 3.45a1.5 1.5 0 0 1-1.5 0l-6-3.45a1.5 1.5 0 0 1-.75-1.3v-7.1a1.5 1.5 0 0 1 .75-1.3zM4.75 7.6 12 11.75l7.25-4.15M12 11.75v8.6'],
@@ -294,4 +306,4 @@ const MAKES = {
 MAKES.app = MAKES.project;
 const makesIcon = (k) => { const [c, d] = Object.prototype.hasOwnProperty.call(MAKES, k) ? MAKES[k] : MAKES.note; return `<svg class="ft" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="24" height="24" rx="6" fill="${c}" stroke="none"/><path transform="translate(3 3) scale(.75)" d="${d}"/></svg>`; };
 const goIcon = '<svg class="fgo" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 8h9M8.800 4.300L12.500 8l-3.700 3.700"/></svg>';
-if (typeof module !== 'undefined') module.exports = { makesIcon, goIcon, SHOT, IS_SHOT, words, short, tidy, parts, pylPart, describe, sentHere, didList, KIND, sumText, ing, plain, gist, isLong, loose, runnable, shells, lasting, runningOf, nowOf, beforeOf };
+if (typeof module !== 'undefined') module.exports = { makesIcon, goIcon, SHOT, IS_SHOT, words, short, tidy, parts, pylPart, describe, sentHere, didList, KIND, sumText, ing, plain, gist, isLong, loose, runnable, shells, runFor, runBegun, lasting, runningOf, nowOf, beforeOf };
