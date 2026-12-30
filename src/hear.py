@@ -33,7 +33,8 @@ def end(all, a):
 # Where a word begins: the model counts the silence before one in with it, by up to half a second, and a cut made there
 # would lose the word. The start moves past what's quiet beside the word itself, and stays a little before the sound.
 def begins(all, a, b):
-    step = RATE // 100
+    # (The model sometimes ends a word after the recording's own end.)
+    step, b = RATE // 100, min(b, len(all))
     n = (b - a) // step
     if n < 12:
         return a
