@@ -140,8 +140,9 @@ const foldK = (x) => `w${x.key}`;
 function foldedOf(t, want, mac, had = -1, more = 0) {
   const n = t.steps.length;
   for (let back = want * 12, tries = 0; ; back += want * 24, tries++) {
+    // (had: as far back as Show earlier goes below, or the next message takes away again what it brought.)
     // Back to where a turn begins, unless that's far: the line knows what it doesn't see (aheadOf).
-    const far = Math.max(0, Math.floor((n - back) / STEP_CUT) * STEP_CUT), a = had >= 0 && n - had < want * 36 ? Math.min(far, had) : far, x0 = a && aheadOf(t.steps, a), from = x0 && a - x0.i < 600 ? x0.i : a;
+    const far = Math.max(0, Math.floor((n - back) / STEP_CUT) * STEP_CUT), a = had >= 0 && n - had < want * 240 ? Math.min(far, had) : far, x0 = a && aheadOf(t.steps, a), from = x0 && a - x0.i < 600 ? x0.i : a;
     const w = maker(t, mac, true), l = turnsAt(t, from), z = l[l.length - 1];
     if (!from) w.prompt();
     // (It began with something that's in its turn's line now: with that turn, then.)
