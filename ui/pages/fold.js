@@ -51,6 +51,7 @@ function flowHtml(t, items, dim, bare) {
   let h = '';
   for (let j = 0; j < items.length;) {
     const it = items[j];
+    if (T.placing !== undefined && it.i <= T.placing) h += `<i hidden data-at="${it.i}"></i>`; // (goPlace, task.js)
     if (isRow(it)) {
       const run = [];
       while (j < items.length && isRow(items[j])) run.push(items[j++]);

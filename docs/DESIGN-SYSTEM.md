@@ -633,8 +633,9 @@ Each step is checked in a test copy (`PYLON_DATA_DIR`), light and dark, at the t
 
 ## What waits for the user
 
-One place has all of it: **Needs you** (`browser://home/?view=needs`), a row over Apps in the left panel only
-while something waits. `needsList` in `src/main.js` is the list (every agent, every workspace, every kind of
+One place has all of it: **Needs you** (`browser://home/?view=needs`), a row over Apps in the left panel, always there, with a
+dot and a number while something waits. Under what waits now, the page has what came of all before (`src/needs-past.js`), by day, a
+row of 36px each; a click opens its conversation at that place (`pastOpen` in `src/main.js`, `goPlace` in `task.js`). `needsList` in `src/main.js` is the list (every agent, every workspace, every kind of
 card), `src/needs.js` makes the cards, `ui/pages/needs.js` draws and answers them. When an agent's words name
 another one that waits (`cardsNamed`, kept in the step as `needs`), its card is over the message box there too, with the
 agent's own (Action card, *Several at once*); answered, a line under those words says so. Never send the user to look for a card: name the agent, and it's there. Pylon tells

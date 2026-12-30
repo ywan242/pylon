@@ -1467,6 +1467,7 @@ async function loadTask(told) {
     if (pick && T.pane.mine === pick) { T.pane.mine = ''; paneKeep(pick); }
     if (draw) renderTask();
     if (!begun) begin();
+    if (r && r.place && r.place.at !== T.placeAt) { T.placeAt = r.place.at; if (!FLOAT) setTimeout(() => goPlace(r.place.step), 0); }
     oneAhead();
   } finally {
     loading = false;
@@ -1941,6 +1942,31 @@ function jumped(over) {
   const sc = $('scroller'), s = sc.getBoundingClientRect(), r = T.jump.el.getBoundingClientRect();
   if (over !== true && T.jump.el.isConnected && (r.bottom < s.top || r.top > s.bottom)) return;
   clearTimeout(T.jump.t); T.jump = null;
+  T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
+}
+// Come from the history of Needs you: at step n, in the middle, with its turn's line opened when it's in there.
+async function goPlace(n) {
+  if (!T.task || !(n >= 0)) return;
+  glideEnd();
+  T.stick = false; T.atEnd = false; T.member = null;
+  if (T.from === null || T.from > n) {
+    await stepsFrom(n - PART);
+    if (!T.task || T.had > n) return;
+    T.from = Math.max(T.had, startAt(T.task.steps, n - 40));
+  }
+  T.still = true; renderTask(); T.still = false;
+  const x = Fold.turns.find((y) => n >= y.from && n < y.to);
+  if (x && x.fold.has(n) && isFolded(x)) {
+    if (x.key < x.from) { await stepsFrom(x.key); if (T.had <= x.key) T.from = x.key; }
+    Fold.open.add(x.key);
+  }
+  // Which row it's in: each has its step before it, for this one drawing.
+  T.still = true; T.placing = n; renderTask(); delete T.placing;
+  const all = [...$('convo').children], marks = all.filter((e) => e.dataset.at !== undefined), top = Math.max(...marks.map((e) => Number(e.dataset.at)));
+  const mark = marks.filter((e) => Number(e.dataset.at) === top).pop(), rows = all.filter((e) => e.dataset.at === undefined), k = mark ? rows.indexOf(mark.nextElementSibling) : -1;
+  renderTask(); T.still = false;
+  const el = $('convo').children[k], sc = $('scroller');
+  if (el) el.scrollIntoView({ block: el.offsetHeight > sc.clientHeight / 2 ? 'start' : 'center' });
   T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
 }
 // A change's pin clicked on the design: its card, brought into view and lit up for a moment.

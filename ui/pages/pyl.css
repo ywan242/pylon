@@ -437,14 +437,23 @@ body.float .ask { margin-bottom: 6px; padding: 10px 12px; } body.float .qpics { 
    lit until it's pointed at. */
 .ask.needc { width: 100%; max-width: none; margin: 0; box-shadow: 0 0 0 1px var(--line-strong); animation: none; }
 .needc.qcard .qi:hover:not(:disabled) { background: var(--ask-soft); }
-/* Needs you: everything that waits, each with whose it is (home.js, renderNeeds). */
-.needspage { --page-max: 600px; }
+/* Needs you: everything that waits, each with whose it is, and under it what came of those before, by day (home.js, renderNeeds). */
+.needspage { --page-max: 720px; }
 .hbody.needs { padding-top: 4px; }
 .nyi { margin-bottom: 26px; }
 .nyh { display: flex; align-items: center; gap: 8px; min-height: 24px; margin-bottom: 8px; }
 .nyh i { font-style: normal; color: var(--text-faint); }
 .nyh time { margin-left: auto; font-size: var(--t-sm); color: var(--text-faint); }
 .nyn { padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: var(--w-label); } .nyn:hover { text-decoration: underline; text-underline-offset: 3px; }
+.nh0 { margin: 0 0 28px; color: var(--text-dim); }
+#nnow:has(.nyi) + .nh { margin-top: 62px; } #nnow > .nyi:last-child { margin-bottom: 0; }
+.nh section + section { margin-top: 24px; }
+.nh h2 { margin: 0 0 4px; font-size: var(--t-sm); line-height: 20px; font-weight: 400; color: var(--text-faint); }
+.nhr { display: grid; grid-template-columns: minmax(0, 1fr) 210px 112px 60px; column-gap: 20px; align-items: center; width: calc(100% + 24px); height: 36px; margin: 0 -12px; padding: 0 12px; border: 0; border-radius: var(--r-lg); background: none; color: var(--text); font: inherit; text-align: left; }
+button.nhr:hover { background: var(--hover); } button.nhr:active { background: var(--pressed); } .nhr:focus-visible { outline-offset: -2px; }
+.nhr > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nhr .a { color: var(--text-dim); } .nhr .a.no, .nhr .hw, .nhr time { color: var(--text-faint); } .nhr time { font-size: var(--t-sm); font-variant-numeric: tabular-nums; text-align: right; }
+@media (max-width: 680px) { .nhr { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 84px 60px; column-gap: 12px; } }
 
 /* The panel: the page it works in, beside the conversation. The page itself is laid over .pbody. */
 .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--bg); }
