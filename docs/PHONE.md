@@ -15,7 +15,7 @@ conversations and cards, and sends what the person writes and answers. Drawn in 
 | `ui/pages/md.js`, `steps.js` | Words and steps as HTML and in plain words, the same on both |
 
 ## What it may do
-`look` (the list, or one conversation), `away`, `say`, `file`, `answer`, `decline`, `stop`, `now`, `pic`, `view`, `bytes`, `page`, `run`, `doing`, `push`, `off`:
+`look` (the list, or one conversation), `away`, `past`, `say`, `file`, `answer`, `decline`, `stop`, `now`, `pic`, `view`, `bytes`, `page`, `run`, `doing`, `push`, `off`:
 nothing else. It has no screen here as another Mac has (docs/DEVICES.md), so there is no page or path
 it can reach, and no command but those an agent suggested (below). A conversation must be one the side panel lists; a picture is asked for by its place in one.
 Keys, passwords and payment cards are only said: the Mac asks for them, and the phone can say Not now.
@@ -24,6 +24,9 @@ Keys, passwords and payment cards are only said: the Mac asks for them, and the 
 ## What it's sent
 After `look`, an event `home` or `talk` whenever that changed. Of a conversation, only from the first item
 that did (`keep`: how many it has already). `clock` is the Mac's, as a phone's may differ.
+
+The history of Needs you (`src/needs-past.js`) comes when it's asked for: `past` `{ before, n }`, as `needs-past` does for the
+Mac's page. The list's own `past` is the last card that ended: another one, and there's more to ask for.
 
 While an answer is written, `say` brings its words, about four times a second: `k` the item it will be, `text` what's new
 and `from` how many letters came before (`src/words-out.js`; a guest gets the same, `src/guests.js`). What's lost on the way

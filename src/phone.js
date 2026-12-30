@@ -243,6 +243,7 @@ class Phones extends EventEmitter {
     // The message box had been tapped and no keyboard came: it got a new box. Said in the log, as nobody sees it here.
     l.handle('nokeys', did((a) => { this.o.noKeys(String(a.tap || '').replace(/[^\w ,+-]/g, '').slice(0, 200)); return true; }));
     l.handle('away', () => { p.hush(); this.unlive(p); if (p.on) { p.on = false; this.emit('change', p); } return true; });
+    l.handle('past', did((a) => this.o.past({ before: String(a.before || ''), n: a.n | 0 })));
     l.handle('say', did((a) => this.say(p, may(a.id), a)));
     l.handle('file', did((a) => this.file(p, a)));
     l.handle('answer', did((a) => { may(a.id); if (!['allow', 'deny', 'answer', 'skip'].includes(a.choice)) return false; return this.o.answer(String(a.id), { q: String(a.q), choice: String(a.choice), picked: (Array.isArray(a.picked) ? a.picked : []).map(String) }, p.name); }));
@@ -330,7 +331,8 @@ class Phones extends EventEmitter {
     try { if (p.talk) this.sendTalk(p); else this.sendHome(p); } catch (e) { console.error('Phone:', e); }
   }
   sendHome(p) {
-    const h = homeOf(this.o.rows(), this.o.spaces(), this.o.name(), this.o.projects()), s = JSON.stringify(h);
+    // (past: the last card that ended; another one, and the history of Needs you has more.)
+    const h = Object.assign(homeOf(this.o.rows(), this.o.spaces(), this.o.name(), this.o.projects()), { past: this.o.pastNew() }), s = JSON.stringify(h);
     if (p.last.home === s) return;
     p.last = { home: s };
     p.link.event('home', Object.assign({ clock: Date.now() }, h));
