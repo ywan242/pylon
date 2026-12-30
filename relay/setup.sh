@@ -1,7 +1,8 @@
 #!/bin/bash
-# Sets up a relay server (Ubuntu 24.04): Node 22, Caddy for HTTPS, the relay as a service, security
-# updates. Safe to run again. Copy server.js to /tmp/pylon-relay-server.js first (and relay/phone, packed, to
-# /tmp/pylon-relay-phone.tgz: tar -czf … -C relay/phone .), then:
+# Sets up a relay server (Ubuntu 24.04): Node 22, Caddy for HTTPS, the relay as a service, the service that takes in
+# the daily usage reports, security updates. Safe to run again. Copy server.js to /tmp/pylon-relay-server.js first (and
+# relay/phone, packed, to /tmp/pylon-relay-phone.tgz: tar -czf … -C relay/phone .; and for the reports relay/usage.js to
+# /tmp/pylon-usage.js and src/usage-words.js to /tmp/pylon-usage-words.js), then:
 #   sudo bash setup.sh "<host name>[, <another>]"     (the names Caddy gets certificates for)
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -47,14 +48,37 @@ WantedBy=multi-user.target
 UNIT
 # Other sites on this server (the website, app discovery) go in /etc/caddy/sites/, one file each.
 install -d -m 755 /etc/caddy/sites
-cat > /etc/caddy/Caddyfile <<CADDY
+# Caddy keeps no log of who comes; what it says of a fault goes without the sender's address and headers.
+cat > /etc/caddy/Caddyfile.new <<CADDY
+{
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>remote_ip delete
+				request>remote_port delete
+				request>client_ip delete
+				request>headers delete
+			}
+		}
+	}
+}
 import /etc/caddy/sites/*
 $HOST {
-	reverse_proxy 127.0.0.1:8787 {
-		flush_interval -1
+	@usage path /usage
+	handle @usage {
+		reverse_proxy 127.0.0.1:8788
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8787 {
+			flush_interval -1
+		}
 	}
 }
 CADDY
+# Only one that's right takes the place of the one in use.
+caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile.new >/dev/null 2>&1 || { caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile.new 2>&1 | tail -3; exit 1; }
+mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile
 systemctl daemon-reload
 systemctl enable --now pylon-relay
 systemctl restart pylon-relay
@@ -62,4 +86,46 @@ systemctl reload caddy || systemctl restart caddy
 sleep 2
 systemctl is-active pylon-relay caddy
 curl -s http://127.0.0.1:8787/health
-echo; echo SETUP-DONE
+echo
+# The daily usage reports (usage.js): a service and a user of its own, after the relay is up, so nothing here stops it.
+# Its sums (/var/lib/pylon-usage/*.json) may be read by whoever is signed in on this server; its database only by itself.
+if [ -f /tmp/pylon-usage.js ] && [ -f /tmp/pylon-usage-words.js ]; then
+  node -e "require('node:sqlite')" 2>/dev/null || apt-get install -y -qq --only-upgrade nodejs
+  id pylon-usage >/dev/null 2>&1 || useradd --system --home /var/lib/pylon-usage --shell /usr/sbin/nologin pylon-usage
+  install -d -m 755 /opt/pylon/usage /opt/pylon/usage/relay /opt/pylon/usage/src
+  install -m 644 /tmp/pylon-usage.js /opt/pylon/usage/relay/usage.js
+  install -m 644 /tmp/pylon-usage-words.js /opt/pylon/usage/src/usage-words.js
+  cat > /etc/systemd/system/pylon-usage.service <<UNIT
+[Unit]
+Description=Pylon daily usage reports
+After=network.target
+StartLimitIntervalSec=0
+[Service]
+User=pylon-usage
+Environment=USAGE_PORT=8788 USAGE_DIR=/var/lib/pylon-usage
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning /opt/pylon/usage/relay/usage.js
+Restart=always
+RestartSec=10
+StateDirectory=pylon-usage
+StateDirectoryMode=0711
+UMask=0077
+MemoryMax=200M
+CPUQuota=50%
+Nice=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+[Install]
+WantedBy=multi-user.target
+UNIT
+  systemctl daemon-reload
+  systemctl enable --now pylon-usage
+  systemctl restart pylon-usage
+  for i in $(seq 20); do curl -fs http://127.0.0.1:8788/usage && break; sleep 0.5; done
+  echo; systemctl is-active pylon-usage
+fi
+echo SETUP-DONE
