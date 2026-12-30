@@ -52,11 +52,6 @@ in your conversation, each with the part's element, artboard and picture.
                                              in its history). --width: the page's width (default 480;
                                              1280 for a desktop page); --height: fixed, else as tall
                                              as its content. --title "<new name>" renames it
-                                             An app's screen, in Pylon: --frame window (opened from
-                                             the sidebar) or --frame task (beside a task, with
-                                             --bar-title, --bar-meta, --bar-actions "A,B" for its
-                                             bar) [--app "<name>"]. The file is only the app's page;
-                                             Pylon draws its window around it (--frame none: plain)
   pyl designs picture <design> "<what it shows>" [--name hero] [--size wide | tall | square | landscape | portrait] [--like <picture>]
                                              a real picture for its artboards (a photo, an illustration,
                                              a product shot), made with the user's own image sign-in
@@ -3280,10 +3275,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         const html = f !== undefined ? fileText(f) : String(h);
         locked(it);
         const exists = !!store.boardOf(it, pos[1]);
-        // An app's page, shown in Pylon's window (design-frame.js): --frame window|task.
-        const fr = valueOf(rest, '--frame');
-        const frame = fr === undefined ? undefined : fr === 'none' ? 'none' : { kind: fr, app: valueOf(rest, '--app') || store.meta(it).title, title: valueOf(rest, '--bar-title') || '', meta: valueOf(rest, '--bar-meta') || '', actions: String(valueOf(rest, '--bar-actions') || '').split(',').map((x) => x.trim()).filter(Boolean), ask: valueOf(rest, '--task-ask') || '' };
-        const b = store.writeBoard(it, pos[1], html, { title: valueOf(rest, '--title'), w: valueOf(rest, '--width'), h: valueOf(rest, '--height'), frame }, who, ctx);
+        const b = store.writeBoard(it, pos[1], html, { title: valueOf(rest, '--title'), w: valueOf(rest, '--width'), h: valueOf(rest, '--height') }, who, ctx);
         D.open(it, ctx);
         return { out: `${exists ? 'Saved' : 'Added'} the artboard “${b.title}” (${b.w}px wide) in ${store.meta(it).title}, v${store.meta(it).version}. Look at it: pyl designs shot "${store.meta(it).title}" "${b.title}"`, code: 0 };
       }
