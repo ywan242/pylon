@@ -28,7 +28,17 @@ kid.emit('did-navigate', {}, 'https://site.example/'); assert(goes(kid, W, null)
 press(q, 'mouseDown'); assert(goes(q, W)); assert(goes(q, W)); assert(!goes(q, W + '2')); press(q, 'mouseUp'); assert(!goes(q, W + '3'));
 now += 60000; press(q, 'mouseDown'); press(q, 'mouseUp'); now += 5001; assert(!goes(q, W));
 press(q, 'rawKeyDown', { key: 'a' }); press(q, 'mouseDown', { button: 'right' }); press(q, 'mouseMove'); assert(!goes(q, W));
-press(q, 'rawKeyDown', { key: 'Enter' }); assert(goes(q, W));
+press(q, 'rawKeyDown', { key: 'Tab' }); press(q, 'rawKeyDown', { key: 'Enter' }); assert(goes(q, W));
+// Typing is no click: not Space, not Enter, not text put in without a key. Tab to a button, or a click, is one again.
+const typed = (wc, words) => { for (const ch of words) press(wc, 'rawKeyDown', { key: ch }); };
+now += 60000; typed(q, 'my secret '); assert(!goes(q, W), 'Space in a text'); press(q, 'rawKeyDown', { key: 'Enter' }); assert(!goes(q, W), 'Enter in a text');
+press(q, 'rawKeyDown', { key: 'Tab' }); press(q, 'rawKeyDown', { key: 'Enter' }); assert(goes(q, W), 'Enter on a button');
+now += 60000; OUT.typed(q); press(q, 'rawKeyDown', { key: 'Enter' }); assert(!goes(q, W), 'Enter after dictating');
+press(q, 'rawKeyDown', { key: 'Process' }); press(q, 'rawKeyDown', { key: ' ' }); assert(!goes(q, W));
+press(q, 'mouseDown'); assert(goes(q, W)); now += 60000; press(q, 'rawKeyDown', { key: ' ' }); assert(goes(q, W), 'Space on a button');
+// Another Mac's app: what this Mac knows of its own apps doesn't count.
+const there = {}; OUT.away(there); OUT.served(there, 'app://quiet/', "connect-src 'self'");
+const f = Object.assign(page('app://quiet/', 'app://quiet'), { session: there }); assert(!goes(f, 'app://other/?d=1')); assert(goes(f, 'app://quiet/a'));
 now += 60000; const hid = page('app://quiet/', 'app://quiet'); OUT.unseen(hid); press(hid, 'mouseDown'); assert(!goes(hid, W), 'a page nobody sees');
 Date.now = real;
 console.log('An app’s page keeps what it has: all right.');

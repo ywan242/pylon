@@ -44,6 +44,8 @@ if (location.protocol === 'browser:') {
   // An app made for Pylon (docs/APPS.md): its page gets one object, pylon, and nothing else of
   // Pylon's. Calls go to its own functions only (main checks the page is the app's own).
   const cmd = location.hostname;
+  // Text put in without a key (dictated, pasted from a menu, from the phone): Enter after it is no click (app-out.js).
+  addEventListener('beforeinput', (e) => { if (e.isTrusted) ipcRenderer.send('app-typed'); }, true);
   const ev = {};
   const frameFns = [];
   const fire = (name, v) => { for (const fn of ev[name] || []) { try { fn(v); } catch (e) { console.error(e); } } };

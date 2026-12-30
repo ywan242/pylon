@@ -137,6 +137,7 @@ class There extends EventEmitter {
   /* ---------- Its pages ---------- */
   serve() {
     const ses = session.fromPartition(this.partition);
+    OUT.away(ses);
     this.ses = ses;
     const answer = async (req) => {
       const key = req.url.replace(/[?#].*$/, ''), was = req.method === 'GET' && this.kept.get(key);

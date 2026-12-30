@@ -1,7 +1,8 @@
 'use strict';
 // An app's page (app://<cmd>/) without "net" sends nothing out by itself: its rules (csp in apps-main.js) keep it from the
 // network, and this from what they don't cover, an address with its data in it that it goes to, opens, reloads itself
-// to or downloads. What the user clicks opens as ever: a click, a tap, Enter or Space lets one address out.
+// to or downloads. What the user clicks opens as ever: a click, a tap, Enter or Space lets one address out
+// (not while they type: a page would send each word as it's written).
 // (src/there.js uses it too: an app's page shown on another Mac.)
 const CLICK_MS = 5000; // as long as Chromium itself counts a click for (a link may come after a call to its functions)
 
@@ -16,9 +17,11 @@ function served(ses, url, rules) {
   if (/connect-src[^;]* https:/.test(String(rules || ''))) nets.get(ses).add(cmd); else nets.get(ses).delete(cmd);
 }
 const hasNet = (ses, cmd) => !!(nets.get(ses) && nets.get(ses).has(cmd));
-let sends = () => true; // (ses, cmd) → an app that isn't open yet may have "net" (on another Mac nobody can tell: yes)
+const far = new WeakSet(); // sessions with another Mac's pages: this Mac's own apps say nothing about those there
+let sends = () => true; // (ses, cmd) → that app may have "net", also when it isn't open yet. One nobody here knows: yes
 
 const clicks = new WeakMap(); // session → app → { at, url: what it let out }
+const typing = new WeakSet(); // pages where the user has typed since their last click or Tab: Enter and Space are part of the text
 const born = new WeakMap(); // a window an app's page opened → the app, until it shows a page of its own
 const shut = new WeakSet(); // pages nobody sees: nobody clicks there
 const said = new WeakMap(); // page → what was held back last (one that keeps trying is told once)
@@ -65,14 +68,23 @@ function opened(wc, child) {
   child.on('did-navigate', (e, url) => { if (/^(https?|browser|made):/i.test(url)) born.delete(child); });
 }
 
-const isClick = (i) => (/^(mouseDown|mouseUp)$/.test(i.type) ? i.button !== 'right' : i.type === 'gestureTap' || i.type === 'touchEnd' || (/^(rawKeyDown|keyDown)$/.test(i.type) && /^(Enter| |Space)$/.test(String(i.key || i.code || ''))));
+const isPress = (i) => (/^(mouseDown|mouseUp)$/.test(i.type) ? i.button !== 'right' : i.type === 'gestureTap' || i.type === 'touchEnd');
+const keyOf = (i) => (/^(rawKeyDown|keyDown)$/.test(i.type) ? String(i.key || i.code || '') : '');
+// By the keys and not by what has the focus: a page can move that, or listen without a text field. (Process, Dead:
+// a letter still being put together, as in Japanese or é.)
+function isClick(wc, i) {
+  const key = keyOf(i);
+  if (isPress(i) || key === 'Tab') typing.delete(wc);
+  else if ((key.length === 1 && key !== ' ') || /^(Process|Dead|Unidentified)$/.test(key)) typing.add(wc);
+  return isPress(i) || (/^(Enter| |Space)$/.test(key) && !typing.has(wc));
+}
 // told(wc, cmd, where): something was held back. net(ses, cmd): has that app "net"?
 function watch(app, told, net) {
   held = told;
-  sends = (ses, cmd) => hasNet(ses, cmd) || net(ses, cmd);
+  sends = (ses, cmd) => far.has(ses) || hasNet(ses, cmd) || net(ses, cmd);
   app.on('web-contents-created', (e, wc) => {
     wc.on('input-event', (ev, i) => {
-      if (!i || !isClick(i)) return;
+      if (!i || !isClick(wc, i)) return;
       const cmd = shows(wc);
       if (!cmd) return;
       const ses = wc.session, m = clicks.get(ses) || new Map();
@@ -87,4 +99,4 @@ function watch(app, told, net) {
   });
 }
 
-module.exports = { watch, served, may, opened, unseen: (wc) => shut.add(wc), closed };
+module.exports = { watch, served, may, opened, unseen: (wc) => shut.add(wc), closed, typed: (wc) => typing.add(wc), away: (ses) => far.add(ses) };

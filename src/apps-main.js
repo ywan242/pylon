@@ -47,7 +47,8 @@ function setupApps(M) {
     const text = `it tried to open ${where || 'an address'} with nobody clicking: held back. A page without "net" in needs opens one when the person clicks.`;
     log(wsOfPage(wc.session), cmd, { level: 'error', text: `page: ${text}` });
     for (const p of plays.values()) if (p.w.webContents === wc) p.logs.push(`note: ${text}`);
-  }, (ses, cmd) => { try { return store(wsOfPage(ses)).get(cmd).needs.includes('net'); } catch (e) { return false; } });
+  }, (ses, cmd) => { try { return store(wsOfPage(ses)).get(cmd).needs.includes('net'); } catch (e) { return true; } }); // (one it doesn't know may have it)
+  require('electron').ipcMain.on('app-typed', (e) => OUT.typed(e.sender));
 
   // Errors on an app's own pages go to its log (pyl apps logs <cmd>), wherever the page is shown.
   require('electron').app.on('web-contents-created', (e, wc) => {

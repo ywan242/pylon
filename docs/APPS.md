@@ -154,7 +154,7 @@ functions. `needs` adds more.
 
 Nor can it send anything out in an address: going to one, opening one, a reload to one or a download by script alone is held
 back (`pyl apps logs <cmd>` says so). A click, a tap, Enter or Space opens one web address, within 5 seconds, also after a
-call to a function. Its own pages and Pylon's open without one (src/app-out.js). With `net` none of this holds.
+call to a function. Enter and Space don't while the person types: give a search box a button. Its own pages and Pylon's open without one (src/app-out.js). With `net` none of this holds.
 
 ### Asking an agent
 
