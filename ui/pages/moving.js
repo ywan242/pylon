@@ -61,7 +61,7 @@ function rowsCome(was) {
   const said = new Set([...(was.tpl ? was.tpl.children : [])].map(textOf));
   for (const x of come) {
     if (x.dataset.saying !== undefined || x.matches('.sgroup, .srow, .act, .rowroom') || said.has(textOf(x))) continue;
-    if (x.matches('.say') && was.saying) continue; // (its words came one by one)
+    if (x.matches('.say') && was.saying) continue; // (its pieces came by themselves: saying.js)
     if (x.matches('.sum') && [...was.kids].some((y) => y.dataset.turn === x.dataset.turn)) continue; // (it says something else: place.js)
     if (x.matches('.cline.meta')) { comeIn(x, 0, 160); continue; }
     const mine = x.matches('.you, .queued, .needsaid') || !!x.querySelector(':scope > .you');

@@ -1,6 +1,6 @@
 'use strict';
 // The words of an answer as they're written, for someone over a link: a phone (phone.js) or a guest (guests.js). Only what's
-// new, a few times a second: how evenly they come in is the other end's (ui/pages/words.js). The answer itself follows as a
+// new, a few times a second: when they show is the other end's (ui/pages/words.js). The answer itself follows as a
 // step, whole, so words that got lost on the way are never missing for long.
 const EVERY = 250;
 const isText = (s) => s.kind === 'text' && !s.sub;

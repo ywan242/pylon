@@ -8,7 +8,7 @@ const PLACE = {
   most: 240, // the room kept for words that are still being written, as high as those before them
   spring: 'cubic-bezier(0.25, 0.2, 0.15, 0.95)', out: 'cubic-bezier(0.2, 0.8, 0.2, 1)', in: 'cubic-bezier(0.4, 0, 1, 1)',
 };
-// o: { line(turn): its element, words(k): theirs, null when they aren't drawn, clip(): what a line that goes is left in, again(): draws anew, less, still (words.js) }
+// o: { line(turn): its element, words(k): theirs, null when they aren't drawn, clip(): what a line that goes is left in, again(): draws anew, grows(k): more of these is still being written, less, still (words.js) }
 // turn: which turn it is; k: which words, null for none.
 function placer(o) {
   const P = { turn: null, k: null, since: 0, t: 0, came: false };
@@ -36,10 +36,10 @@ function placer(o) {
     return { turn: P.turn, k: P.k, l, text: l && line.querySelector('span').textContent, line: l && line.cloneNode(true), mark: l && line.querySelector('svg') && line.querySelector('svg').getBoundingClientRect().left - l.left,
       w, el: w && el, copy: w && el.textContent ? el.cloneNode(true) : null, look: w && (({ font, color, letterSpacing, whiteSpace }) => ({ font, color, letterSpacing, whiteSpace }))(getComputedStyle(el)) };
   }
-  // It's drawn, and not scrolled yet: words still to be written have the room of those before them, so nothing goes up and down.
+  // It's drawn, and not scrolled yet: words still being written have at least the room of those before them, so nothing goes up and down.
   function room(a) {
     const el = a && a.w && a.turn === P.turn && a.k !== P.k && P.k !== null && !o.words(a.k) && o.words(P.k);
-    if (el && !el.textContent) el.style.minHeight = `${Math.min(a.w.height, PLACE.most)}px`;
+    if (el && o.grows(P.k)) el.style.minHeight = `${Math.min(a.w.height, PLACE.most)}px`;
   }
   // It's where it will be.
   function go(a) {

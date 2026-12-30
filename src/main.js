@@ -8582,7 +8582,14 @@ function wireTask(id, r) {
     if (it.kind === 'tool' || it.kind === 'result') sysStep(id, it);
     if (it.kind === 'result' && !it.parent) for (const h of Object.values(handedOf(id))) h.before = false;
     if (it.kind === 'end' && t.handed) conns.updateTask(id, { handed: undefined }); // not read: back in the queue, where they stood
-    if (it.kind === 'say') { sendPages('tasksay', { id, text: it.text }); return; } // the words of its answer as they come: ui/pages/saying.js
+    if (it.kind === 'say') { r.words = it.text; sendPages('tasksay', { id, text: it.text }); return; } // the words of its answer as they come: ui/pages/saying.js
+    // Cut off while it wrote (Stop, an error): what it had written stays in the conversation.
+    if (it.kind === 'text' && !it.parent) r.words = '';
+    else if (r.words && (['done', 'end'].includes(it.kind) || (it.kind === 'note' && it.text === 'Stopped.'))) {
+      const text = r.words.trim();
+      r.words = '';
+      if (text) conns.updateTask(id, { steps: t.steps.concat([{ kind: 'text', text, at: at() }]) });
+    }
     // Its conversation is gone: begun again with what was said, once, when this turn has ended.
     if (it.kind === 'lost') { conns.updateTask(id, { session: '' }); gone = true; return; }
     if (it.kind === 'tool' || it.kind === 'text') filesTold(id);

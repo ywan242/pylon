@@ -260,7 +260,8 @@ From a turn's first second one line stands over its work (`.wl.sum`: `--t-sm`, `
 "Working", "Working, with Design" once another agent is in it. Once it's over: "Worked 4 minutes, with Design and Screens", "Stopped after
 2 minutes"; no work, no line. No clock on it while it works, and what runs right now is only in the row over the box.
 Under it only the newest words, whole, answer size, `--text-dim`; the next ones take their place. Words that say as much as an answer (over
-280 letters, or a second paragraph) are black and stay. The answer comes where the words were, black.
+280 letters, or a second paragraph) are black and stay until the turn ends. When it ends on a short word ("Saved."), the last of those
+stays over it, black, as it stood. The answer comes where the words were, black.
 A click on the line, also at work, opens one list: a step is what the agent said, 13/20 `--text-dim` (the phone 15/22), 6px between (8). A
 message from an agent is a step too: "Engine: " and its first line, without a commit's hash; a click shows all of it. A click on a step
 shows what it did then, indented 16px, `--text-faint`, no counts, what failed in `--bad`. Something done without a word is a step by its own
@@ -491,8 +492,7 @@ frame with a play mark), Apps (a cube), Inspiration (a picture in front of anoth
 ## Motion rules
 
 1. Animate only what appears, leaves, moves or changes state. Words that arrive in a conversation
-   fade in where they stand, one after the other at a steady pace; words already there never move by
-   themselves or change place in their line. Never numbers or whole lists when data updates; a
+   come a paragraph at a time, whole, in one fade; words already there never change place in their line. Never numbers or whole lists when data updates; a
    changed cell or row may flash `--accent-soft` once (600ms).
 2. Arriving: fade plus a 4px rise (menus, toasts) or scale from 0.98 (dialogs), `--ease-out`.
    Leaving: fade only, `--d-fast`, `--ease-in`. Leaving is always faster than arriving.
@@ -522,15 +522,17 @@ where it ends up; a transform brings it there.
   outside what scrolls, so its distance to the box never changes; the conversation keeps room for it at its end (`.rowroom`).
   On the phone it's in one line with Talk, as wide as Talk leaves free (10px between), and the room is there for as long as the
   conversation is: words that start or a turn that ends move nothing.
-  At most 360px wide (the phone 320), whole words, then "…". It comes in 160ms and is away (100ms) while an answer's words
-  come in or once the turn ends. Another message: the old words go up 6px in 100ms, the new ones come from 10px below, word by
+  At most 360px wide (the phone 320), whole words, then "…". It comes in 160ms and goes (100ms) once the turn
+  ends; while an answer is written it stays, and says so. Another message: the old words go up 6px in 100ms, the new ones come from 10px below, word by
   word; those both start with stay. The width follows in 360ms on the spring. Its mark is Pylon's crystal, light going round its four faces, 1.8s a round (drawn in "A new mark for working"; only here, everywhere else at work
   keeps its dot); when it only waits, and with less motion, it rests with all faces lit. Each message stays 800ms at
   least, then the newest shows. Its list opens in the conversation, right above it (on the phone, over the page).
-- **Words**: whole ones, each fading in over 240ms, linear, in the colour it ends up in. What waits is out in 0.6s, at 14 to 90 a
-  second; once the turn has ended, within 400ms. A table or a code block comes whole.
+- **An answer being written** (`words.js`): a paragraph, heading, list item, table or code block shows once it's all there, in one fade
+  of 240ms, and the conversation glides up once for it. A heading comes with what follows it; what's ready at once comes together; the
+  next piece waits 360ms, so each glide ends first. The last one comes as soon as the answer is there. Cut off (Stop, an error), what was
+  written so far shows, half a paragraph too. The words More opens on a card still fade in one after the other.
 - **Your message, sent while it writes** (`sentmove.js`, the Mac and the phone): it comes in once and stays where it is; the words over
-  it grow and come up from behind it. What's at the end never goes back down in one step: a line that goes ("Queued") leaves its room
+  it come up from behind it. What's at the end never goes back down in one step: a line that goes ("Queued") leaves its room
   until what comes next takes it. The box gets smaller together with the glide. A step that's done glides in as any row does.
 - **The newest words, in one place** (`place.js`, the Mac and the phone; drawn in "1. In one place, moving"): the old ones go up and out as the
   new come from below, 360ms on the spring. Each stays 800ms at least, then the newest. "Working" to "Worked": the old word up 6px in 100ms,

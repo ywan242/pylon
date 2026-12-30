@@ -15,7 +15,7 @@ function folder({ $, S, glide, tight, call, lost, writing, draw }) {
   const F = { got: new Map(), kept: new Set(), busy: new Set(), now: null, list: [], t: 0 };
   const here = () => S.page === 'talk' && !!S.talk, at = (k) => `#items > [data-k="${CSS.escape(k)}"]`;
   const mover = foldMover({ holder: () => $('.cv'), clip: () => $('.cvc'), view: () => $('.scroll'), still });
-  const place = placer({ line: (k) => $(`#items [data-fold="${CSS.escape(k)}"]`), words: (k) => (writing.W.k === k ? (writing.W.el && writing.W.el.isConnected ? writing.W.el : null) : $(`${at(k)} > .say`)), clip: () => $('.cvc'), again: () => { if (here()) draw(); }, less, still });
+  const place = placer({ line: (k) => $(`#items [data-fold="${CSS.escape(k)}"]`), words: (k) => (writing.W.k === k ? (writing.W.el && writing.W.el.isConnected ? writing.W.el : null) : $(`${at(k)} > .say`)), clip: () => $('.cvc'), again: () => { if (here()) draw(); }, grows: (k) => writing.W.k === k && !writing.W.whole, less, still });
   // A line opened near the end: its list comes into view.
   const view = openView({
     view: () => $('.scroll'), holder: () => $('.cv'), atEnd: () => S.end, glide, tight, line: (k) => $(`#items [data-fold="${CSS.escape(k)}"]`), on: (k) => S.talk.turn === k && !!S.talk.on,
@@ -76,8 +76,8 @@ function folder({ $, S, glide, tight, call, lost, writing, draw }) {
     let now = null, not = null; // the newest words, and the item they stand for
     place.turn(t.turn || null);
     if (t.on) {
-      const x = now = l.find((y) => y.now) || null, says = W.k && Math.floor(W.n) > 0 && !l.some((y) => y.k === W.k && y.t === 'say'), g = isOpen(t.turn) && F.got.get(t.turn);
-      // Words that are being written stand there from their first one on. Too soon after the ones before: those, a moment longer.
+      const x = now = l.find((y) => y.now) || null, says = W.k && W.n > 0 && !l.some((y) => y.k === W.k && y.t === 'say'), g = isOpen(t.turn) && F.got.get(t.turn);
+      // Words that are being written stand there from their first piece on. Too soon after the ones before: those, a moment longer.
       if (says && place.may(W.k)) { place.put(W.k); if (x && !x.keeps && !(g && !x.did)) { not = x; now = null; } }
       else if (x && !place.may(x.k) && F.now && F.now.k === place.k()) { not = x; now = F.now; } else if (x) place.put(x.k);
       // Opened, they're a step of the list like the others once something was done after them.
@@ -107,7 +107,7 @@ function folder({ $, S, glide, tight, call, lost, writing, draw }) {
     const t = S.talk, W = writing.W, k = t.on ? place.k() : null, x = k === null ? null : t.items.find((y) => y.k === k && y.t === 'say') || F.now;
     for (const e of app().querySelectorAll('#items > * > .say, #writing > .say')) {
       const w = e === W.el, mine = k !== null && (w ? W.k === k : e.parentElement.dataset.k === k);
-      e.classList.toggle('past', mine && !(x && x.k === k && x.keeps) && !isFull(w ? W.text.slice(0, W.stops[Math.floor(W.n) - 1] || 0) : x ? x.text : ''));
+      e.classList.toggle('past', mine && !(x && x.k === k && x.keeps) && !isFull(w ? W.text : x ? x.text : ''));
     }
   }
   const app = () => $('.cv');

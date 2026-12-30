@@ -1,7 +1,7 @@
 'use strict';
 // A turn's line, or a step in it, opened near the end of a conversation (docs/DESIGN-SYSTEM.md, "What an agent did"): what opened would
 // lie under the row and the box, so the conversation goes up as far as that needs, never so far that what was clicked leaves the top.
-// Closed, it goes back, unless the user scrolled meanwhile. For the Mac's page (fold.js) and the phone (phone/fold.js) alike.
+// Closed, it goes back, unless the user scrolled meanwhile, and never past what was clicked. For the Mac's page (fold.js) and the phone (phone/fold.js) alike.
 // o: { view(): what scrolls, holder(): what the rows are in, atEnd(), glide(px), tight(): no room is kept at its end (sentmove.js), line(key), last(key, end): end(the list's last element, the words after it or null), null when nothing is open, on(key): it's at work }
 function openView(o) {
   // What's open, lines and steps: its key → { by: how far it went up for it, end: it was at the end then, hand: how often the user had
@@ -63,7 +63,11 @@ function openView(o) {
       const end = step === undefined ? last(key) : bottom(insideOf(now));
       all.set(k, now1);
       if (end !== null) now1.by = show(now, end);
-    } else if (was && was.hand === hands) { if (was.end) { o.tight(); v.scrollTop = v.scrollHeight; } else v.scrollTop -= was.by; }
+    } else if (was && was.hand === hands) {
+      if (was.end) { o.tight(); v.scrollTop = v.scrollHeight; } else v.scrollTop -= was.by;
+      const up = y(now) - TOP;
+      if (up < 0) v.scrollTop += up; // (a long answer came in below meanwhile: the end is too far, what was clicked stays in view)
+    }
     if (step !== undefined && L.has(key)) L.get(key).by += v.scrollTop - top;
     if (Math.abs(from - y(now)) > 1) o.glide(from - y(now));
     after();
