@@ -2,11 +2,9 @@
 // Pylon's app icons (ui/system/icons.json) as SVG: a tile in the app's color with its glyph in white.
 // Two drawings of each: one for 28px and up, and one for 16 to 20px with a heavier line and, for
 // some apps, fewer lines or a bigger filled part (fs), so the sidebar stays sharp. See docs/DESIGN-SYSTEM.md, App icons.
-const fs = require('fs');
-const path = require('path');
-
-let data = null;
-const icons = () => data || (data = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'ui', 'system', 'icons.json'), 'utf8')).apps);
+// (The phone's page has this file built in, so it reads nothing by itself.)
+const ICONS = require('../ui/system/icons.json').apps;
+const icons = () => ICONS;
 
 // The SVG for an app's icon; small: the 16 to 20px drawing.
 function svg(id, small) {

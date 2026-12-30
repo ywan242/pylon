@@ -7,7 +7,7 @@
 const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 
 if (location.protocol === 'browser:') {
-  const EVENTS = ['theirs', 'site', 'cards', 'email', 'pyl', 'settings', 'status', 'login', 'vault', 'focus', 'tasks', 'picked', 'barover', 'needs', 'memo', 'term', 'gate', 'pane', 'notes', 'triggers', 'hooks', 'access', 'project', 'calendar', 'files', 'sheet', 'sheets', 'designs', 'dashboards', 'videos', 'share', 'frame', 'tasklive', 'tasksay', 'designlive', 'changepoint', 'changefocus', 'comments', 'commentfocus', 'asks', 'setup', 'ws', 'design', 'devices', 'answered', 'quiet'];
+  const EVENTS = ['shown', 'theirs', 'site', 'cards', 'email', 'pyl', 'settings', 'status', 'login', 'vault', 'focus', 'tasks', 'picked', 'barover', 'needs', 'memo', 'term', 'gate', 'pane', 'notes', 'triggers', 'hooks', 'access', 'project', 'calendar', 'files', 'sheet', 'sheets', 'designs', 'dashboards', 'videos', 'share', 'frame', 'tasklive', 'tasksay', 'designlive', 'changepoint', 'changefocus', 'comments', 'commentfocus', 'asks', 'setup', 'ws', 'design', 'devices', 'answered', 'quiet'];
   contextBridge.exposeInMainWorld('browser', {
     invoke: (cmd, arg) => ipcRenderer.invoke('page', cmd, arg),
     // Where a file dropped on the page is on disk (Files moves it from there).
@@ -96,11 +96,34 @@ if (location.protocol === 'browser:') {
     if (v && typeof v === 'object') { const o = {}; for (const [k, x] of Object.entries(v)) o[k] = await outBytes(x); return o; }
     return v;
   };
+  // Run in the page's own world: on the way to this one only an Error keeps its words (a DOMException, an event or a
+  // plain object loses them), so what went wrong is put in words there.
+  let inPage = null;
+  const tryIn = () => (inPage = inPage || contextBridge.executeInMainWorld({ func: () => {
+    const words = (e) => {
+      if (e === undefined || e === null || e === '') return '';
+      if (typeof e !== 'object') return String(e);
+      if (e instanceof Event) { const t = e.target, at = t && t.tagName ? `<${t.tagName.toLowerCase()}> ${t.currentSrc || t.src || t.href || ''}`.trim() : ''; return e.message || words(e.error || e.reason || (t && t.error)) || `“${e.type}”${at ? ` on ${at}` : ''}`; }
+      const said = typeof e.message === 'string' ? e.message : '';
+      if (e instanceof DOMException) return said ? `${e.name}: ${said}` : e.name;
+      if (said) return said;
+      if (e instanceof Error) return e.name === 'Error' ? '' : e.name;
+      if (e.error) return words(e.error);
+      let s = '';
+      try { s = JSON.stringify(e); } catch (er) { try { s = Object.entries(e).map(([k, v]) => `${k}: ${v && typeof v === 'object' ? '…' : String(v)}`).join(', '); } catch (x) { /* nothing to say */ } }
+      return s && s !== '{}' ? s : (e.constructor && e.constructor !== Object && e.constructor.name) || '';
+    };
+    return async (fn, args) => {
+      try { return { value: await fn(args) }; }
+      catch (e) { let s = ''; try { s = words(e); } catch (er) { /* it can't be read */ } return { error: s || 'It failed without saying why.' }; }
+    };
+  } }));
   const runJob = async (j) => {
+    const done = (r) => ipcRenderer.invoke('app', 'job-done', Object.assign({ id: j.id }, r));
     let r;
-    try { r = { id: j.id, value: await outBytes(await jobFns[j.name](j.args || {})) }; }
-    catch (e) { r = { id: j.id, error: String((e && e.message) || e) }; }
-    ipcRenderer.invoke('app', 'job-done', r).catch(() => {});
+    try { r = await tryIn()(jobFns[j.name], j.args || {}); if (!r.error) r = { value: await outBytes(r.value) }; }
+    catch (e) { r = { error: String((e && e.message) || e) }; }
+    done(r).catch((e) => done({ error: `What it gave back can’t be handed over: ${e.message}` })).catch(() => {});
   };
   ipcRenderer.on('app:job', (e, j) => {
     if (!j || !j.name) return;

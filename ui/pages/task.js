@@ -4,6 +4,7 @@
 // conversation, as in Claude Code, with an approval above the reply box when it asks, and
 // the page it works in beside it.
 const T = {
+  had: 0, want: null, wants: [], old: '', older: false, // the steps it has: from this one on; from where they're asked for, and who waits (stepsFrom)
   runOpen: new Set(), // the suggested commands opened (sayHtml)
   from: null, // the step its page begins with (stepsHtml); null: to be chosen
   member: null, // the crew member whose view is open (its name), or null for the task
@@ -249,20 +250,14 @@ function outFiles(files, kb) {
     return `<button class="oimg"${want(k)} data-outpic="${esc(f.name)}" data-thumbkey="${esc(k)}" data-file="${esc(f.name)}" title="${esc(f.name)}" aria-label="Show ${esc(baseOf(f.name))} large"><span class="pic">${src ? `<img src="${esc(src)}" alt="${esc(f.name)}">` : ''}</span><span class="cap">${esc(baseOf(f.name))}</span></button>`;
   };
   return `<div class="outfiles">${pics.length ? `<div class="outimgs">${pics.map(pic).join('')}</div>` : ''}${soundBox(heard.map(sound))}`
-    + (rest.length ? `<div class="olinks">${rest.map((f) => `<button class="olink" data-file="${esc(f.name)}" data-fact="open" title="Open ${esc(f.name)}">${ICONS.file}<span class="nm">${esc(baseOf(f.name))}</span><span class="sz">${kb(f.size)}</span></button>`).join('')}</div>` : '')
+    + attRow(rest.map((f) => ({ name: baseOf(f.name), note: kb(f.size), tip: `Open ${f.name}`, attrs: `data-file="${esc(f.name)}" data-fact="open"` })))
     + '</div>';
 }
-// In the conversation: what a message carried. Click one to open it.
-/* A message between agents. Short: shown whole. Long: folded to its first line, two more and what's
-   attached; open: all of it, with its name and Fold at the top while you read. key: which one it
-   is, for what's open. m: { text, at, files, things }; who: { id, name }; o: { to: what this agent
-   sent, queued: the queue's id, row: in a box with others }. */
+/* A message between agents (family.js, msgBox). Short: shown whole. Long: folded to two lines and one row of what's
+   attached; open: all of it, with its arrow at the top while you read. key: which one it is, for what's open.
+   m: { text, at, files, things }; who: { id, name }; o: { to: what this agent sent, queued: the queue's id,
+   near: one of several, one after another } */
 const clockAt = (at) => { if (!at) return ''; const d = new Date(at), now = new Date(), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === now.toDateString() ? t : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${t}`; };
-const amark = (name) => `<span class="amark" aria-hidden="true">${esc((String(name || '').trim()[0] || '?').toUpperCase())}</span>`;
-const CARD_ICON = {
-  pic: '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><circle cx="6" cy="6.3" r="1.2"/><path d="M2.5 12l3.8-3.6 2.7 2.4 2-1.8 2.5 2.4"/></svg>',
-  file: ICONS.file.replace('width="13" height="13"', 'width="18" height="18"'),
-};
 // What one card's picture is, asked for once: undefined while it comes.
 function cardGet(k, cmd, arg) {
   if (!(k in T.cards)) { T.cards[k] = undefined; call(cmd, arg).then((x) => { T.cards[k] = x || null; drawSoon(); }).catch(() => { T.cards[k] = null; }); }
@@ -286,71 +281,54 @@ function lookWants() {
 }
 document.addEventListener('scroll', lookWants, { capture: true, passive: true });
 window.addEventListener('resize', lookWants);
-// The cards of a message: the things it's about, then its files. { name, sub, pic, icon, attrs, cls }
+// What a message carried: the things it's about, then its files. As family.js draws them (attOne), with want: its picture's name here.
 function cardsOf(m) {
-  const KINDS = { design: 'Design', note: 'Note', sheet: 'Sheet', doc: 'File', shown: 'File' }, t = T.task || {};
+  const t = T.task || {};
   const things = (m.things || []).map((x) => {
     const key = `${x.kind}|${x.ws}|${x.item}`, now = (t.thingNow || {})[`${key}|${x.at}`] || { title: x.title, state: '', away: '' };
-    const pk = x.pic ? 'pic:' + x.pic : '', src = pk ? T.cards[pk] : '';
+    const isPic = !!x.pic && (x.kind === 'pic' || IS_IMG.test(x.name || x.item || '')), pk = isPic ? 'pic:' + x.pic : '', src = pk ? T.cards[pk] : '';
     if (pk && !(pk in T.cards)) WANTS.set(pk, () => cardGet(pk, 'thing-pic', t.there ? { there: T.id, id: x.pic } : x.pic));
-    const pic = src ? `<img src="${esc(src)}" alt="">` : x.kind === 'note' ? `<span class="pvnote"><b>${esc(x.title)}</b>${esc(x.snip || '')}</span>` : x.kind === 'sheet' && x.rows && x.rows.length ? `<table class="pvsheet">${x.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>` : x.kind === 'doc' || x.kind === 'shown' ? `<span class="pvfile">${esc(((/\.([a-z0-9]{1,5})$/i.exec(x.name || x.item) || [])[1] || 'File').toUpperCase())}</span>` : '';
-    const sub = [KINDS[x.kind], now.state === 'gone' ? 'can’t be found' : now.state === 'arch' ? 'archived' : now.away || (now.state === 'changed' ? 'changed since' : x.sub)].filter(Boolean).join(' · ');
-    const icon = (t.thingIcons || {})[x.kind];
-    return { want: pk, name: now.title, sub, pic, pin: m.pin && now.state !== 'gone' ? { key, on: !!now.pinned } : null, mini: src ? pic : '', icon: icon ? chipOf(small(icon), 18) : CARD_ICON.file, cls: now.state === 'arch' ? ' arch' : now.state === 'gone' ? ' gone' : '', attrs: now.state === 'gone' ? 'disabled' : `data-thing="${esc(key)}"${now.state === 'arch' ? ' data-arch' : ''}` };
+    const icon = (t.thingIcons || {})[x.kind], gone = now.state === 'gone', arch = now.state === 'arch';
+    return { name: now.title, note: gone ? 'can’t be found' : arch ? 'archived' : now.away || '', tip: now.state === 'changed' ? `${now.title}, changed since` : now.title, icon: icon ? chipOf(small(icon), 18) : '',
+      pic: isPic && !gone && src !== null, img: src ? `<img src="${esc(src)}" alt="">` : '', off: gone, dim: arch, attrs: `data-thing="${esc(key)}" data-name="${esc(now.title)}"${arch ? ' data-arch' : ''}${want(pk)}`,
+      act: m.pin && !gone ? { label: now.pinned ? 'Pinned' : 'Pin', attrs: `data-pin="${esc(key)}" aria-pressed="${!!now.pinned}"` } : null };
   });
   const files = (m.files || []).map((p) => {
     const name = p.split('/').pop(), img = IS_IMG.test(p), k = 'file:' + p, c = T.cards[k], gone = c === null;
     if (!(k in T.cards)) WANTS.set(k, () => cardGet(k, 'attach-card', p));
-    const ext = (/\.([a-z0-9]{1,5})$/i.exec(name) || [])[1];
-    const pic = c && c.pic ? `<img src="${esc(c.pic)}" alt="">` : img && !gone ? '' : `<span class="pvfile">${esc((ext || 'File').toUpperCase())}</span>`;
     if (c && c.pic) T.thumbs[p] = T.thumbs[p] || c.pic;
-    return { want: k, name, sub: [img ? 'Picture' : 'File', gone ? 'can’t be found' : c ? c.sub : ''].filter(Boolean).join(' · '), pic, mini: c && c.pic ? pic : '', icon: img ? CARD_ICON.pic : CARD_ICON.file, cls: gone ? ' gone' : '', attrs: gone ? 'disabled' : img ? `data-attview="${esc(p)}"` : `data-attopen="${esc(p)}"` };
+    return { name, note: gone ? 'can’t be found' : '', tip: [name, c && c.sub].filter(Boolean).join(' · '), icon: img ? FAM_ICON.pic : '', pic: img && !gone, img: c && c.pic ? `<img src="${esc(c.pic)}" alt="">` : '', off: gone, attrs: `${img ? 'data-attview' : 'data-attopen'}="${esc(p)}"${want(k)}` };
   });
   return things.concat(files);
 }
-const PINI = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6z"/><path d="M8 8.5V14"/></svg>';
-// One the agent suggests pinning: the card opens it, its button pins it (and takes the pin back).
-const pinCard = (c) => `<div class="thing withpin${c.cls}"${want(c.want)}><button class="open" ${c.attrs} title="${esc(c.name)}"><span class="pv">${c.pic}</span><span class="lb">${c.icon}<span class="ln"><b>${esc(c.name)}</b><small>${esc(c.sub)}</small></span></span></button><button class="ui-button sm" data-pin="${esc(c.pin.key)}" aria-pressed="${c.pin.on}">${c.pin.on ? 'Pinned' : `${PINI}Pin`}</button></div>`;
-const cardHtml = (c) => c.pin ? pinCard(c) : `<button class="thing${c.cls}"${want(c.want)} ${c.attrs} title="${esc(c.name)}"><span class="pv">${c.pic}</span><span class="lb">${c.icon}<span class="ln"><b>${esc(c.name)}</b><small>${esc(c.sub)}</small></span></span></button>`;
-function thingsHtml(m, key, all) {
-  // Its sounds as rows of their own, over the cards; one that's gone is a card that says so.
+// more: in one row, with what "+2" does; else all of them (open: the pictures large).
+function thingsHtml(m, more, open) {
+  // Its sounds as rows of their own, over the rest; one that's gone is a file that says so.
   const file = (p) => IS_SOUND.test(p) && T.cards['file:' + p] !== null;
   const own = (m.files || []).filter(file), ask = own.filter((p) => !(('file:' + p) in T.cards)), sk = 'sounds:' + own.join('|');
   if (ask.length) WANTS.set(sk, () => ask.forEach((p) => cardGet('file:' + p, 'attach-card', p)));
   for (const p of own) soundAt[`file:${p}`] = ['attach-hear', p];
   const heard = soundBox(own.map((p) => soundRow(`file:${p}`, p, (T.cards['file:' + p] || {}).sound, { open: `data-attopen="${esc(p)}"`, full: twins(own, p) }))).replace(/^<\w+/, (x) => x + want(sk));
-  const l = cardsOf(Object.assign({}, m, { files: (m.files || []).filter((p) => !file(p)) }));
-  if (!l.length) return heard;
-  const few = !all && l.length > 3 && !T.allCards.has(key);
-  return `${heard}<div class="things">${(few ? l.slice(0, 2) : l).map(cardHtml).join('')}${few ? `<button class="thing more" data-allcards="${esc(key)}" aria-label="Show ${l.length - 2} more">+${l.length - 2}</button>` : ''}</div>`;
+  return heard + attRow(cardsOf(Object.assign({}, m, { files: (m.files || []).filter((p) => !file(p)) })), { more, big: open });
 }
-const miniHtml = (m) => { const c = cardsOf(m)[0]; return c ? `<span class="mini"${want(c.want)}>${c.mini || c.icon}</span>` : ''; };
+// What it made: one row, and all of them once "+2" was clicked.
+const madeHtml = (s, key) => thingsHtml(s, T.allCards.has(key) ? '' : `data-allcards="${esc(key)}"`);
 // Who a message is from: an agent's letter, or a hook's mark (a bolt, a clock, Keep going's loop) and name.
-const whoMark = (who) => (who && who.hook ? `<span class="hic" aria-hidden="true">${ICONS[who.kind === 'loop' ? 'loop' : who.kind === 'time' ? 'clock' : 'bolt']}</span>` : amark(who && who.name));
+const whoMark = (who) => (who && who.hook ? `<span class="fm-mark" aria-hidden="true">${ICONS[who.kind === 'loop' ? 'loop' : who.kind === 'time' ? 'clock' : 'bolt']}</span>` : famMark(who && who.name));
 const hookWho = (who) => (who.kind === 'loop' ? 'Keep going' : who.name);
 function msgHtml(m, who, key, o) {
   o = o || {};
-  const long = isLong(m.text), open = T.msgs.has(key), fold = (label) => `<button class="ui-button quiet sm mfold${open ? ' up' : ''}" data-msg="${esc(key)}" aria-expanded="${open}">${label}${ICONS.chev}</button>`;
-  const can = long || o.to || o.row; // what there's something to fold
-  const head = `<div class="mh">${whoMark(who)}${o.to ? '<span class="to">To</span>' : ''}${who.hook ? `<button class="mname" data-hookshow="${esc(who.hook)}" title="This agent’s hooks">${esc(hookWho(who))}</button>` : `<button class="mname" data-open="${esc(who.id)}" title="Open that conversation">${esc(who.name)}</button>`}<span class="t">${esc(clockAt(m.at))}${who.round ? ` · round ${who.round}` : ''}</span><span class="ui-spacer"></span>${can ? fold(open ? 'Fold' : 'Show all') : ''}</div>`;
-  const g = gist(m.text);
-  const body = open || !long ? `<div class="rich">${md(loose(m.text))}</div>${thingsHtml(m, key, open)}` : `<div class="mt1">${esc(g.first)}</div>${g.rest ? `<div class="mt2">${esc(g.rest)}</div>` : ''}${thingsHtml(m, key)}`;
-  const foot = o.queued ? `<div class="qf"><span>${T.task && T.task.ai ? `Waits for ${esc(T.task.ai.name)}.` : `Queued. ${esc((T.task || {}).name || 'It')} reads it when this step is done.`}</span><span class="ui-spacer"></span><button class="ui-button quiet sm" data-sendnow="${esc(o.queued)}">Send now</button></div>` : open && long ? `<div class="mf">${fold('Fold')}</div>` : '';
-  return `<div class="msg${open ? ' open' : ''}" data-mkey="${esc(key)}">${head}<div class="mb">${body}</div>${foot}</div>`;
-}
-// Several from agents, one after another: a box with a row each; a click opens that one in place.
-function msgsHtml(list) {
-  return `<div class="msgs">${list.map(({ s, key }) => {
-    if (T.msgs.has(key)) return msgHtml(s, s.from, key, { row: true });
-    const g = gist(s.text);
-    return `<button class="mr" data-msg="${esc(key)}" data-mkey="${esc(key)}" aria-expanded="false">${whoMark(s.from)}<span class="c"><span class="l"><b>${esc(hookWho(s.from))}</b>${esc(g.first)}</span>${g.rest ? `<span class="l s">${esc(g.rest)}</span>` : ''}</span>${miniHtml(s)}<span class="t">${esc(clockAt(s.at))}</span>${ICONS.chev}</button>`;
-  }).join('')}</div>`;
+  const long = o.to || isLong(m.text, o.near ? 2 : 4), open = T.msgs.has(key), g = gist(m.text), at = `data-msg="${esc(key)}"`;
+  const name = who.hook ? `<button class="fm-name" data-hookshow="${esc(who.hook)}" title="This agent’s hooks">${esc(hookWho(who))}</button>` : `<button class="fm-name" data-open="${esc(who.id)}" title="Open that conversation">${o.to ? '<i>To</i> ' : ''}${esc(who.name)}</button>`;
+  const foot = !o.queued ? '' : `<div class="fm-foot"><span>${T.task && T.task.ai ? `Waits for ${esc(T.task.ai.name)}.` : `Queued. ${esc((T.task || {}).name || 'It')} reads it when this step is done.`}</span><button class="ui-button quiet sm" data-sendnow="${esc(o.queued)}">Send now</button></div>`;
+  return msgBox({ attrs: `data-mkey="${esc(key)}"`, mark: whoMark(who), name, time: clockAt(m.at) + (who.round ? ` · round ${who.round}` : ''), fold: at, long, open,
+    html: open || !long ? md(loose(m.text)) : '', first: g.first, rest: g.rest, atts: thingsHtml(m, open ? '' : at, open), foot });
 }
 // What this agent sent: a line; open, as the one who got it sees it.
 function sentHtml(s, key) {
   if (T.msgs.has(key)) return msgHtml(s, s.to, key, { to: true });
   const first = gist(s.text).first || (s.files || []).map((p) => p.split('/').pop()).join(', ');
-  return `<button class="sent" data-msg="${esc(key)}" data-mkey="${esc(key)}" aria-expanded="false">${ICONS.go}<b>Sent to ${esc(s.to.name)}</b><span class="x">${esc(first)}</span>${miniHtml(s)}<span class="t">${esc(clockAt(s.at))}</span>${ICONS.chev}</button>`;
+  return `<button class="fm-row" data-msg="${esc(key)}" data-mkey="${esc(key)}" aria-expanded="false">${FAM_ICON.go}<b>Sent to ${esc(s.to.name)}</b><span class="fm-x">${esc(first)}</span><time>${esc(clockAt(s.at))}</time>${FAM_ICON.down}</button>`;
 }
 // A job Assistant handed over: who has it, in which workspace, the job in a few words, and how it's
 // going, in the same row until it's done. Unfolded, what was sent.
@@ -358,8 +336,8 @@ const JOB = { queued: ['off', 'Queued'], running: ['', 'Working'], needs: ['agen
 function jobHtml(s, key, j) {
   const open = T.msgs.has(key), took = j.state === 'running' ? Date.now() - j.since : j.state === 'done' ? j.ms : 0, st = JOB[j.state] || JOB.done;
   const mark = j.state === 'running' ? '<span class="ui-caret"></span>' : st[0] ? `<span class="ui-dot ${st[0]}"></span>` : '';
-  const row = `<div class="sent job" data-mkey="${esc(key)}"><button class="jb" data-msg="${esc(key)}" aria-expanded="${open}">${amark(s.to.name)}<b>${esc(s.to.name)}</b>${j.ws ? `<span class="in">${esc(j.ws)}</span>` : ''}<span class="x">${esc(gist(s.text).first)}</span><span class="st${j.state === 'failed' ? ' f' : ''}">${mark}${st[1]}${took >= 60000 ? ` · ${mins(took)}` : ''}</span></button>${['needs', 'failed', 'quiet'].includes(j.state) ? `<button class="ui-button sm" data-open="${esc(s.to.id)}">Open</button>` : ''}<button class="jv${open ? ' up' : ''}" data-msg="${esc(key)}" tabindex="-1" aria-hidden="true">${ICONS.chev}</button></div>`;
-  return open ? `<div class="jobon">${row}<div class="jobt"><div class="rich">${md(loose(s.text))}</div>${thingsHtml(s, key, true)}</div></div>` : row;
+  const row = `<div class="fm-row job" data-mkey="${esc(key)}"><button class="jb" data-msg="${esc(key)}" aria-expanded="${open}">${famMark(s.to.name)}<b>${esc(s.to.name)}</b>${j.ws ? `<span class="in">${esc(j.ws)}</span>` : ''}<span class="fm-x">${esc(gist(s.text).first)}</span><span class="st${j.state === 'failed' ? ' f' : ''}">${mark}${st[1]}${took >= 60000 ? ` · ${mins(took)}` : ''}</span></button>${['needs', 'failed', 'quiet'].includes(j.state) ? `<button class="fm-word" data-open="${esc(s.to.id)}">Open</button>` : ''}<button class="fm-fold" data-msg="${esc(key)}" aria-expanded="${open}" tabindex="-1" aria-hidden="true">${FAM_ICON.down}</button></div>`;
+  return open ? `<div class="jobon">${row}<div class="fm-body"><div class="rich">${md(loose(s.text))}</div>${thingsHtml(s, '', true)}</div></div>` : row;
 }
 // One opened or folded: what was clicked stays where it is; folded from further down, its top comes
 // back into view, so the page doesn't jump.
@@ -372,13 +350,13 @@ function foldMsg(key) {
   if (!now) return;
   sc.scrollTop += now.getBoundingClientRect().top - y;
   T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
-  const b = now.matches('[data-msg]') ? now : now.querySelector('[data-msg]');
+  const b = now.matches('[data-msg]') ? now : now.querySelector('button[data-msg]');
   if (b) b.focus({ preventScroll: true });
 }
 // A card clicked: the real thing beside the conversation. An archived one is brought back first.
 async function openThing(b) {
   const back = b.dataset.arch !== undefined;
-  if (back && !(await ui.confirm('Bring it back?', `“${b.title}” is archived. It goes back where it was, and opens.`, 'Bring back'))) return;
+  if (back && !(await ui.confirm('Bring it back?', `“${b.dataset.name}” is archived. It goes back where it was, and opens.`, 'Bring back'))) return;
   try {
     const r = await call('thing-open', { id: T.id, key: b.dataset.thing, restore: back });
     if (r && r.tab) { paneShow(r.tab); }
@@ -400,7 +378,7 @@ function youFiles(list) {
       if (src === undefined) WANTS.set('you:' + p, () => { T.thumbs[p] = ''; call('attach-thumb', p).then((x) => { T.thumbs[p] = x || null; drawSoon(); }).catch(() => { T.thumbs[p] = null; }); });
       if (src !== null) return `<button class="yimg"${want('you:' + p)} data-attview="${esc(p)}" title="${esc(name)}" aria-label="Show ${esc(name)} large">${src ? `<img src="${esc(src)}" alt="${esc(name)}">` : ''}</button>`;
     }
-    return `<button class="yfile" data-attopen="${esc(p)}" title="Open ${esc(name)}">${ICONS.file}<span>${esc(name)}</span></button>`;
+    return attOne({ name, tip: `Open ${name}`, attrs: `data-attopen="${esc(p)}"` });
   }).join('')}</div>`;
 }
 const TASKI = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h6"/></svg>';
@@ -567,7 +545,6 @@ function foldRun(b) {
 // One line of the conversation for a step (n: how many like it in a row, shown as ×n).
 // Comments on a page, sent as one message (comment.js): each with its part's picture, number and words.
 // Pointing at one outlines its part on the page; a click shows it there.
-const TICK = '<svg class="ok" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
 function partsHtml(c, queued) {
   return `<div class="you parts${T.hotPart && T.hotPart.split(':')[0] === c.id ? ' hot' : ''}" data-parts="${esc(c.id)}"><small>On ${esc(c.on)}</small>${c.items.map((x) => `<button class="yp" data-part="${esc(c.id)}:${x.n}" title="${esc(x.label)}${x.spot ? `\n${esc(x.spot)}` : ''}">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : ''}<span class="ypn">${x.n}</span><span class="ypw">${esc(x.text)}</span></button>`).join('')}${queued ? `<div class="qf"><span>${T.task && T.task.ai ? `Waits for ${esc(T.task.ai.name)}` : 'Goes when this step is done'}</span><span class="ui-spacer"></span><button class="ui-button quiet sm" data-sendnow="${esc(queued)}">Send now</button></div>` : ''}</div>`;
 }
@@ -575,21 +552,21 @@ function partsHtml(c, queued) {
 function changedHtml(s, t) {
   const c = (t.comments || {})[s.comment] || {}, n = s.names || [];
   const names = n.length > 3 ? `<b>${n.length} parts</b>` : n.map((x) => `<b>${esc(x)}</b>`).join(', ').replace(/, (?=[^,]*$)/, ' and ');
-  return `<div class="did">${TICK}<span class="dw">${names} ${c.undone ? 'put back' : 'changed'}</span><span class="ui-spacer"></span>${c.undo ? `<button class="ui-button quiet sm" data-cback="${esc(s.comment)}">Undo</button>` : s.why ? `<span class="ui-count">${esc(s.why)}</span>` : ''}</div>`;
+  return didRow({ sign: 'ok', html: `<span>${names} ${c.undone ? 'put back' : 'changed'}</span>${c.undo ? `<button class="fm-word" data-cback="${esc(s.comment)}">Undo</button>` : s.why ? `<i>${esc(s.why)}</i>` : ''}` });
 }
 // What the user's words are on: the question they answer, or the thing.
 const youOn = (on) => (on ? `<span class="youon" title="${esc(on)}">${esc(on)}</span>` : '');
 function stepHtml(s, i, t, n, one, inws) {
   if (s.kind === 'you' && s.comments) return byHtml(s.who, partsHtml(s.comments));
   if (s.kind === 'changed') return changedHtml(s, t);
-  if (s.kind === 'signup') return `<div class="did"><span class="ok">${TICK}</span><span class="dw">Signed up to ${esc(s.name)}${s.as ? ` as ${esc(s.as)}` : ''}</span></div>`;
+  if (s.kind === 'signup') return didRow({ sign: 'ok', html: `<span>Signed up to ${esc(s.name)}${s.as ? ` as ${esc(s.as)}` : ''}</span>` });
   if (s.kind === 'hooknote') return `<div class="hooknote">${esc(s.text)}</div>`;
   if (s.kind === 'you' && s.from) return msgHtml(s, s.from, 'm' + i);
   if (s.kind === 'you') return byHtml(s.who, youFiles(s.files) + (s.text || s.on || s.re ? `<div class="you">${youOn(s.on || s.re)}${esc(s.text)}</div>` : ''));
   if (s.kind === 'text' && sayOn(i)) return '<div class="say" data-saying></div>'; // being written: saying.js
   if (s.kind === 'text') return `<div class="say">${sayHtml(s.text, t, s.at)}</div>${needsUnder((t.needsIn || {})[i])}`;
   if (s.kind === 'sent') { const j = t.assist && t.assist.jobs[i]; return j ? jobHtml(s, 'm' + i, j) : sentHtml(s, 'm' + i); }
-  if (s.kind === 'made') return thingsHtml(s, 'm' + i, true);
+  if (s.kind === 'made') return madeHtml(s, 'm' + i);
   // Under a turn's answer: what the agent showed, or how many files it saved. (Older turns: all it made.)
   if (s.kind === 'files' && s.saved) return `<button class="saved" data-act="saved">${ICONS.file}${s.saved} file${s.saved === 1 ? '' : 's'} saved</button>`;
   if (s.kind === 'files' && s.shown) { const list = s.names.map((n) => (t.files || []).find((f) => f.name === n)).filter(Boolean); return list.length ? outFiles(list, kbOf) : ''; }
@@ -663,7 +640,7 @@ const CHEV = `<span class="schev">${iconSvg('chev')}</span>`;
 // A message to an agent on someone else's Mac, not there yet.
 const outHtml = (m, th) => `<div class="queued">${youFiles(m.files)}${m.comments ? partsHtml(m.comments) : m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">${m.out === 'going' ? 'Sending' : `${m.no ? `Not sent: ${esc(m.no)}` : `Goes when ${esc(th.from)}’s Mac is on again`}<button class="ui-button quiet sm" data-takeback="${esc(m.id)}">Take back</button>`}</div></div>`;
 function doingRow(t) {
-  if (t.waitsFor) return `<div class="cline wait"><span class="ui-dot"></span><span>Waiting for ${esc(t.waitsFor)}</span>${t.there ? '' : '<button class="ui-button quiet sm" data-act="stop">Stop</button>'}</div>`;
+  if (t.waitsFor) return `<div class="cline wait"><span class="ui-dot"></span><span>Waiting for ${esc(t.waitsFor)}</span>${t.there ? '' : '<button class="fm-word" data-act="stop">Stop</button>'}</div>`;
   const D = T.doing, l = runningOf(t), open = D.open;
   if (!l.length) { D.open = false; D.on.clear(); D.cmds.clear(); D.got = {}; }
   if (!open || !l.length) return '';
@@ -702,28 +679,16 @@ async function doingLoad() {
   for (const e of document.querySelectorAll('[data-end]')) e.scrollTop = ends.has(e.dataset.end) ? was[e.dataset.end] : e.scrollHeight;
 }
 setInterval(doingLoad, 2000);
-// A subagent the agent started: one card with what it did (its steps, folded into a line) and, open,
-// each step and its answer. While it works, the card shows what it's doing now.
+// A subagent the agent started: one row, how it's going and what it was asked, and what it does now or how long
+// it took. Open, each step and its answer under it.
 const mins = (ms) => (ms >= 60000 ? `${Math.round(ms / 60000)} min` : `${Math.max(1, Math.round(ms / 1000))} s`);
 function agentHtml(a, i, t) {
   // (Its last words are its answer, shown once, below.)
   const inner = t.steps.map((s, k) => ({ s, k })).filter((x) => x.s.sub === a.id && !(x.s.kind === 'text' && a.out && x.s.text.trim() === a.out.trim()));
-  const cmds = inner.filter((x) => x.s.kind === 'cmd').map((x) => ({ d: describe(x.s.cmd, x.s.out, x.s.desc), n: 1 }));
-  const open = T.groups.has('a' + i);
-  const run = a.state === 'run', bad = a.state === 'error';
-  const did = cmds.length ? sumText(cmds) : run ? 'Starting' : 'No steps';
-  const meta = ['Subagent', run ? 'working' : bad ? 'failed' : '', did.charAt(0).toLowerCase() + did.slice(1), !run && a.ms ? mins(a.ms) : ''].filter(Boolean).join(' · ');
-  const icon = run ? '<span class="ui-spinner sm"></span>' : bad ? '<span class="amark bad">!</span>' : '<span class="amark ok">✓</span>';
-  let body = '';
-  if (open) {
-    body = `<div class="abody">${inner.map((x) => (x.s.kind === 'agent' ? agentHtml(x.s, x.k, t) : stepHtml(x.s, x.k, t, 1))).join('')}`
-      + (a.out ? `<div class="aans"><div class="aanl">Answer</div><div class="say">${md(a.out)}</div></div>` : '') + '</div>';
-  } else if (run) {
-    const now = [...inner].reverse().find((x) => x.s.kind === 'cmd');
-    if (now) body = `<div class="anow"><span class="ui-caret"></span>${esc(describe(now.s.cmd, now.s.out, now.s.desc).text)}</div>`;
-  }
-  return `<div class="acard ${esc(a.state || 'ok')}${open ? ' aopen' : ''}"><button class="ahead" data-agent="${i}" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} steps">${icon}`
-    + `<span class="atx"><span class="atl">${esc(a.title)}</span><span class="amt">${esc(meta)}</span></span><span class="schev">${iconSvg('chev')}</span></button>${body}</div>`;
+  const open = T.groups.has('a' + i), run = a.state === 'run', bad = a.state === 'error', now = run && inner.findLast((x) => x.s.kind === 'cmd');
+  const meta = ['Subagent', now ? describe(now.s.cmd, now.s.out, now.s.desc).text : run ? 'Starting' : bad ? 'Failed' : '', !run && a.ms ? mins(a.ms) : ''].filter(Boolean).join(' · ');
+  return `<div class="subag">${didRow({ sign: run ? 'run' : bad ? 'bad' : 'ok', open, press: `data-agent="${i}" title="${open ? 'Hide' : 'Show'} steps"`, html: `<b>${esc(a.title)}</b><i>${esc(meta)}</i>` })}`
+    + (open ? `<div class="abody">${inner.map((x) => (x.s.kind === 'agent' ? agentHtml(x.s, x.k, t) : stepHtml(x.s, x.k, t, 1))).join('')}${a.out ? `<div class="aans"><div class="aanl">Answer</div><div class="say">${md(a.out)}</div></div>` : ''}</div>` : '') + '</div>';
 }
 // The dock, under the conversation (and in the floating card): its question, when it has one; else the reply box.
 function renderDock(t, cur, busy, working) {
@@ -843,42 +808,35 @@ const foldHtml = (l) => `<button type="button" class="fd" data-k="${esc(deckKey(
 function dockCard(c, cur) {
   const own = c.task === T.id, from = `<span class="askfrom">${esc(c.name)} · ${c.risky ? '<b>Risky</b> · ' : ''}</span>`;
   const fold = `<button type="button" class="askx fo" data-act="dfold" aria-label="Fold" data-tip="Fold">${FOLD}</button>`;
-  const box = (cls, inner, foot, more) => `<div class="ask dk${cls}" role="dialog" aria-label="${esc(c.title)}" data-qid="${esc(c.q)}"${own ? '' : ` data-nt="${esc(c.task)}"`}${more || ''}>${fold}${inner[0]}<div class="in">${inner.slice(1).join('')}</div>${foot}</div>`;
+  const box = (cls, inner, more) => `<div class="ask dk${cls}" role="dialog" aria-label="${esc(c.title)}" data-qid="${esc(c.q)}"${own ? '' : ` data-nt="${esc(c.task)}"`}${more || ''}>${fold}${inner[0]}<div class="in">${inner.slice(1).join('')}</div></div>`;
   const form = (id, html) => `<form class="ask dk" id="${id}" data-qid="${esc(c.q)}" role="dialog" aria-label="${esc(c.title)}">${fold}${html}</form>`;
   const q = `<div class="askq">${from}${esc(c.title)}</div>`, detail = c.detail ? `<div class="${c.mono ? 'askcmd' : 'askwhat'}">${esc(c.detail)}</div>` : '';
+  const word = (at) => (v, label, how) => doWord(label, how, `${at}="${esc(v)}"`);
   if (c.k === 'question') {
     // Answers as rows: click or press a number; with several to pick, numbers tick and Done sends. Its last row takes your own words
     // (needs.js), and for its own so does the box.
-    const mine = ownRow(c, deckKey(c)), on = T.q && T.q.on, { ask, rest } = deckSplit(c.title), long = !rest && (c.title.length > DECK_LONG / 2 || c.title.includes('\n'));
+    const mine = ownRow(c, deckKey(c), 'data-q="submit"'), on = T.q && T.q.on, { ask, rest } = deckSplit(c.title), long = !rest && (c.title.length > DECK_LONG / 2 || c.title.includes('\n'));
     return box(` qcard${withPics(c) ? ' withpics' : ''}`, [`<button type="button" class="askx" data-q="skip" aria-label="Skip" data-tip="Skip: let the agent decide (esc)">${ICONS.x}</button>`,
       `<div class="askq${long ? ' cut3' : ''}">${from}${long ? `<span data-full="${esc(c.title)}"></span>` : esc(ask)}</div>${rest ? `<div class="askrest"><span data-full="${esc(rest)}"></span></div>` : ''}${askAbout(c)}`,
-      withPics(c) ? askPics(c, 'data-qi', true, on) : c.options.length ? askRows(c, 'data-qi', true, on, '', mine) : '', withPics(c) || !c.options.length ? mine : ''],
-    c.multi ? '<div class="opts"><button class="ui-button primary" data-q="submit">Done</button></div>' : '');
+      withPics(c) ? askPics(c, 'data-qi', true, on) : c.options.length ? askRows(c, 'data-qi', true, on, '', mine) : '', withPics(c) || !c.options.length ? mine : '']);
   }
   // The same card as the one in the corner of the window: the question, the one thing it's about, and buttons that say what they
   // do. Keys: 1–3, ←/→ and Return, Esc for no.
-  if (c.k === 'approve') return box(c.risky ? ' risky' : '', ['', q, detail, askAbout(c)], `<div class="opts">${c.opts.map((o, i) => `<button class="ui-button opt ${i === 0 ? `primary${c.risky ? ' danger' : ''}` : ''} ${i === T.opt && T.opt !== 0 ? 'sel' : ''}" data-answer="${o.v}" data-tip="${i + 1}${o.v === 'deny' ? ' or esc' : ''}">${esc(o.label)}</button>`).join('')}</div>`, ` title="${esc(c.why || '')}"`);
+  if (c.k === 'approve') return box(c.risky ? ' risky' : '', ['', q, askEnd(detail, askAbout(c), askWords(c, c.opts, (o, i) => `data-answer="${o.v}" data-tip="${i + 1}${o.v === 'deny' ? ' or esc' : ''}"${i === T.opt && T.opt !== 0 ? ' data-lit' : ''}`))], ` title="${esc(c.why || '')}"`);
   // An API's key: typed here, it goes straight to the vault.
-  if (c.k === 'key') return form('keyForm', `<div class="in">${q}${detail}<div class="keyfields">${c.fields.map((f) => `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`).join('')}</div></div>`
-    + `<div class="opts"><button class="ui-button primary opt" data-key="save">Save</button>${c.create ? '<button type="button" class="ui-button opt" data-key="create">Create one for me</button>' : ''}<button type="button" class="ui-button opt" data-key="stop">Not now</button></div>`);
+  if (c.k === 'key') return form('keyForm', `<div class="in">${q}${detail}${askFields(c)}${cardEnd('', keyWords(c, word('data-key')))}</div>`);
   // Paying at a checkout: who is paid and how much, which card, Pay. The card's number goes from the vault into the page; only a
   // security code, when the card asks for one, is typed here.
-  if (c.k === 'pay') {
-    const field = (f) => (f.options
-      ? `<label class="paypick"><span>${esc(f.label)}</span><select class="ui-field lg" name="${esc(f.name)}">${f.options.map((o) => `<option value="${esc(o.value)}"${o.value === f.value ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>`
-      : `<input class="ui-field lg mono" name="${esc(f.name)}" type="${f.secret ? 'password' : 'text'}" inputmode="numeric" maxlength="4" placeholder="${esc(f.label)}" autocomplete="off" spellcheck="false">`);
-    return form('payForm', `<div class="in">${q}${detail}<div class="keyfields">${c.fields.map(field).join('')}</div></div>`
-      + `<div class="opts"><button class="ui-button primary opt" data-pay="pay">${esc(c.title.replace(/^Pay (.*) to .*\?$/, 'Pay $1'))}</button><button type="button" class="ui-button opt" data-pay="stop">Not now</button></div>${c.note ? `<div class="paynote">${esc(c.note)}</div>` : ''}`);
-  }
-  if (c.k === 'signin' && c.plain) return box('', ['', q, detail], `<div class="opts">${c.buttons.map((b) => `<button class="ui-button opt${b.primary ? ' primary' : ''}" data-signin="${esc(b.id)}">${esc(b.label)}</button>`).join('')}</div>`);
+  if (c.k === 'pay') return form('payForm', `<div class="in">${payIn(c, q, detail, word('data-pay'))}</div>`);
+  if (c.k === 'signin' && c.plain) return box('', ['', q, cardEnd(detail, signWords(c, word('data-signin')))]);
   // Something only they can do on a page, or a sign-in (needs.js). On show beside it: that page, or one it opened to sign in with.
   if (isTurn(c)) {
     const there = !!cur && ((!!c.tab && (cur.tab === c.tab || cur.parent === c.tab)) || (!!c.conn && cur.conn === c.conn)), long = c.title.length > DECK_LONG / 2 || c.title.includes('\n');
     const r = turnRow(c, there, c.acts ? 'data-guide' : 'data-signin');
-    return box(` turn${r.go ? ' go' : ''}`, ['', `<div class="askq${long ? ' cut3' : ''}">${own ? '' : from}${long ? `<span data-full="${esc(c.title)}"></span>` : esc(c.title)}</div>`], r.row);
+    return box(` turn${r.go ? ' go' : ''}`, ['', `<div class="askq${long ? ' cut3' : ''}">${own ? '' : from}${long ? `<span data-full="${esc(c.title)}"></span>` : esc(c.title)}</div>`, r.row]);
   }
   // Only its own page can settle it.
-  return box('', ['', q, detail], `<div class="opts"><button class="ui-button primary opt" data-dgo="${esc(c.task)}">${esc(c.go || 'Open')}</button></div>`);
+  return box('', ['', q, cardEnd(detail, word('data-dgo')(c.task, c.go || 'Open', 'yes'))]);
 }
 function cutWords() {
   const b = $('dcard'), full = !!T.deck && T.deck.more.has(T.cardKey);
@@ -974,10 +932,9 @@ function planHtml(t, pinned) {
   const subs = t.steps.filter((s) => s.kind === 'agent' && !s.sub && s.state === 'run').length;
   const stopped = planStopped(t);
   const mark = (x) => (x.state === 'done' ? '<span class="pmk done">✓</span>' : x.state === 'run' && !stopped ? '<span class="pmk run ui-spinner sm"></span>' : '<span class="pmk"></span>');
-  const head = `${all ? 'Plan · all done' : `Plan · ${done} of ${plan.length}${stopped ? ' · stopped' : ''}`}`;
   const list = open ? `<div class="plist">${plan.map((x) => `<div class="pitem ${esc(x.state)}">${mark(x)}<span class="ptx">${esc(x.text)}${x.state === 'run' && subs && pinned ? `<span class="psub">${subs} subagent${subs === 1 ? '' : 's'} working</span>` : ''}</span></div>`).join('')}</div>` : '';
-  if (pinned) return `<div class="plan pinned"><div class="phead">${head}</div>${list}</div>`;
-  return `<div class="plan${open ? ' popen' : ''}"><button class="phead" data-plan aria-expanded="${open}">${all ? '<span class="pmk done">✓</span>' : ''}<span class="grow">${head}</span><span class="schev">${iconSvg('chev')}</span></button>${list}</div>`;
+  if (pinned) return `<div class="plan pinned"><div class="phead">Plan · ${done} of ${plan.length}</div>${list}</div>`;
+  return `<div class="plan">${didRow({ sign: all ? 'ok' : '', open, press: 'data-plan', html: `<b>Plan</b><i>${all ? 'All done' : `${done} of ${plan.length}${stopped ? ' · stopped' : ''}`}</i>` })}${list}</div>`;
 }
 // The steps: the same thing done several times in a row is one line (×n), and two or more lines in a row fold into one summary line that opens.
 // A change asked of a design this task drew: a card in the conversation, where it was asked, with
@@ -992,7 +949,7 @@ function changeCard(c) {
   const where = c.on + (c.boards > 1 && c.board ? ` on ${c.board}` : '');
   const pic = c.thumb ? `<img class="chg-pic" src="${esc(c.thumb)}" alt="">` : '<span class="chg-pic none"></span>';
   const last = [...c.msgs].reverse().find((m) => !m.note) || c.msgs[0];
-  const stop = `<button class="ui-button quiet sm" data-cstop="${esc(k)}">${c.state === 'queued' ? 'Cancel' : 'Stop'}</button>`;
+  const stop = `<button class="fm-word" data-cstop="${esc(k)}">${c.state === 'queued' ? 'Cancel' : 'Stop'}</button>`;
   const status = c.state === 'working' ? `<span class="chg-st"><span class="ui-spinner sm"></span>Changing</span>${stop}`
     : c.state === 'queued' ? `<span class="chg-st" title="Waits for the change before it on ${esc(c.board || 'this artboard')}">Waiting</span>${stop}`
     : c.state === 'needs' ? '<span class="chg-st"><span class="ui-dot agent"></span>Asks you</span>'
@@ -1001,9 +958,9 @@ function changeCard(c) {
   if (!open) return `<div class="chg" data-chg="${esc(k)}">${head}</div>`;
   const rest = c.msgs.slice(1).map((m) => (m.note ? `<div class="chg-note">${esc(m.text)}</div>`
     : m.agent ? `<div class="chg-msg${m.undone ? ' undone' : ''}">${esc(m.text)}</div>` : `<div class="chg-you"><span>${esc(m.text)}</span></div>`)).join('');
-  const reply = `<button class="ui-button sm chg-btn${T.replyTo && T.replyTo.key === k ? ' on' : ''}" data-creply="${esc(k)}">${ICONS.bubble}Reply</button>`;
+  const reply = `<button class="fm-word chg-btn${T.replyTo && T.replyTo.key === k ? ' on' : ''}" data-creply="${esc(k)}">${ICONS.bubble}Reply</button>`;
   const foot = c.state === 'working' || c.state === 'queued' ? ''
-    : `<div class="chg-foot">${c.undo >= 0 ? `<button class="ui-button quiet sm" data-cundo="${esc(k)}" data-msg="${c.undo}"${c.undoBusy ? ' disabled title="Wait until the change on that artboard is done"' : ''}>Undo</button>` : ''}${reply}</div>`;
+    : `<div class="chg-foot">${c.undo >= 0 ? `<button class="fm-word quiet" data-cundo="${esc(k)}" data-msg="${c.undo}"${c.undoBusy ? ' disabled title="Wait until the change on that artboard is done"' : ''}>Undo</button>` : ''}${reply}</div>`;
   return `<div class="chg open${hot ? ' hot' : ''}" data-chg="${esc(k)}">${head}${rest}${foot}</div>`;
 }
 // The crew (pyl crew): who joined, then what they said, under a thin line; a long exchange folds.
@@ -1052,22 +1009,36 @@ function crewHtml(g, t) {
   return `<div class="crew">${html}</div>`;
 }
 // The command that only sent a message: the message itself is there, right after it.
-// Where a part of it may begin, at step n or before: with someone's words, so no row of steps is cut in two.
-function startAt(steps, n) {
-  let i = Math.max(0, n);
-  while (i > 0 && !(['you', 'text'].includes(steps[i].kind) && !steps[i].sub)) i--;
-  return i;
-}
-// Near the top of what's drawn: the part before it comes in above, and what's on screen stays where it is.
+// Near the top of what's drawn: the part before it comes in above, and what's on screen stays where it is. A part this
+// page doesn't have yet is asked for, and comes in then.
+const PART = 150;
 function showMore(all) {
   if (!T.task || T.member || !T.from) return false;
+  const n = all ? 0 : Math.max(0, T.from - PART);
+  if (n < T.had) {
+    if (!T.older) { T.older = true; stepsFrom(n - (all ? 0 : PART)).then(() => { T.older = false; if (T.had <= n) showMore(all); }); }
+    return true;
+  }
   const sc = $('scroller'), tall = sc.scrollHeight, top = sc.scrollTop;
-  T.from = all ? 0 : startAt(T.task.steps, T.from - 150);
+  T.from = all ? 0 : startAt(T.task.steps, n);
   sc.style.overflowAnchor = 'none'; // (the browser keeps its place too, now and then: not both)
   T.still = true; renderTask(); T.still = false;
   sc.scrollTop = top + sc.scrollHeight - tall;
   requestAnimationFrame(() => requestAnimationFrame(() => { sc.style.overflowAnchor = ''; }));
+  oneAhead();
   return true;
+}
+// The steps from n on, when this page only has later ones (T.had). They may not come (the connection went): look at T.had.
+function stepsFrom(n) {
+  const want = Math.max(0, n);
+  if (!T.task || T.had <= want) return Promise.resolve();
+  T.want = T.want === null ? want : Math.min(T.want, want);
+  return new Promise((ok) => { T.wants.push(ok); loadTask('told').catch(() => {}); });
+}
+// The part before what's drawn is here before it's scrolled to.
+function oneAhead() {
+  clearTimeout(T.aheadT);
+  if (T.from && T.had && T.had > T.from - PART) T.aheadT = setTimeout(() => { if (T.from && !document.hidden) stepsFrom(T.from - 2 * PART); }, 400);
 }
 function stepsHtml(t) {
   // The changes go in where they were asked, between the steps.
@@ -1102,9 +1073,9 @@ function stepsHtml(t) {
   if (sayOn(t.steps.length)) items.push({ cmd: false, s: { kind: 'text', text: '', at: Date.now() }, i: t.steps.length });
   // Only its last part, and more as the user scrolls up (T.from: the step it begins with, showMore): a long
   // conversation's page would take longer at every step otherwise.
-  if (T.from === null) T.from = startAt(t.steps, t.steps.length - 150);
+  if (T.from === null || T.from > t.steps.length) T.from = Math.max(T.had, startAt(t.steps, t.steps.length - PART));
   const k0 = items.findIndex((x) => x.i >= T.from), a0 = T.from ? (k0 < 0 ? items.length : k0) : 0;
-  if (a0 && items[a0]) until(items[a0].s.at);
+  if (T.from && items[a0]) until(items[a0].s.at);
   let html = '';
   T.liveAt = '';
   // Assistant works in several workspaces: which these steps were in.
@@ -1119,9 +1090,7 @@ function stepsHtml(t) {
       const s = items[j].s;
       const from = (x) => x && !x.cmd && x.s.kind === 'you' && x.s.from;
       if (from(items[j]) && from(items[j + 1])) {
-        const list = [];
-        while (from(items[j])) { list.push({ s: items[j].s, key: 'm' + items[j].i }); j++; }
-        html += msgsHtml(list);
+        for (; from(items[j]); j++) html += msgHtml(items[j].s, items[j].s.from, 'm' + items[j].i, { near: true });
         continue;
       }
       html += items[j].crew ? crewHtml(items[j], t) : s.kind === 'agent' ? agentHtml(s, items[j].i, t) : s.kind === 'plan' ? (planPinned(t) ? '' : planHtml(t, false)) : stepHtml(s, items[j].i, t, 1);
@@ -1261,7 +1230,7 @@ function drawTask() {
     if (!t.signin) h += `<div class="cline wait"><span class="ui-dot agent"></span><span>Waiting for you to sign in${w ? ` to <b>${esc(w.name)}</b>` : ''}.</span></div>`;
   } else if (t.status === 'needs' && t.waiting === 'manual') {
     const mp = (t.pages || []).find((p) => p.manual && (!t.waitingOn || p.conn === t.waitingOn.id));
-    h += `<div class="cline wait"><span class="ui-dot agent"></span><span>You’re driving${t.waitingOn ? ` <b>${esc(t.waitingOn.name)}</b>` : ' the page'}: sign in on the page. The agent carries on once you’re signed in.</span>${mp ? `<button class="ui-button sm" data-manual="${esc(mp.tab)}" data-on="0" data-back="1">Hand back to agent</button>` : ''}</div>`;
+    h += `<div class="cline wait"><span class="ui-dot agent"></span><span>You’re driving${t.waitingOn ? ` <b>${esc(t.waitingOn.name)}</b>` : ' the page'}: sign in on the page. The agent carries on once you’re signed in.</span>${mp ? `<button class="fm-word" data-manual="${esc(mp.tab)}" data-on="0" data-back="1">Hand back to agent</button>` : ''}</div>`;
   } else if (t.status === 'needs' && !t.ask && !t.key && !t.pay && !(t.cards || []).some((c) => c.acts && c.task === T.id)) h += '<div class="cline wait"><span class="ui-dot agent"></span><span>Waiting for you on the page.</span></div>';
   else if (t.status === 'running' && !T.liveAt) { h += doingRow(t); T.liveAt = 'end'; }
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
@@ -1271,7 +1240,7 @@ function drawTask() {
   // hasn't had a turn since turns kept them (no turnAt): all its files under the last answer.
   if (t.files && t.files.length && !working && !t.turnAt && t.kind !== 'agent') h += outFiles(t.files, kbOf);
   // Cut off by a restart of Pylon: one click carries on where it was.
-  if (t.status === 'stopped' && t.interrupted) h += '<div class="cline">Stopped when Pylon restarted.<button class="ui-button sm" data-act="resume">Continue</button></div>';
+  if (t.status === 'stopped' && t.interrupted) h += '<div class="cline">Stopped when Pylon restarted.<button class="fm-word" data-act="resume">Continue</button></div>';
   else if (t.status === 'stopped') h += '<div class="cline">Stopped.</div>';
   // Under the last message: how long ago it was sent (kept fresh by tickAgo).
   const lastAt = (t.steps || []).reduce((m, x) => (!x.sub && (x.kind === 'text' || x.kind === 'you') && x.at > m ? x.at : m), 0);
@@ -1508,22 +1477,42 @@ function setExpand(on) {
   T.pane.sent = '';
   renderTask();
 }
+const NOT_HERE = Object.freeze({ kind: '', sub: '-' }); // (sub: nothing looks at one inside a subagent)
 let loading = false, again = '';
-// told: something changed somewhere, maybe not here: drawn only if it did. Only the steps it doesn't have come.
+// told: something changed somewhere, maybe not here: drawn only if it did. Only the steps it doesn't have come,
+// and at first only the last part (T.had: the step it has them from).
 async function loadTask(told) {
   if (loading) { again = again === 'draw' || told !== 'told' ? 'draw' : 'told'; return; }
   loading = true;
   try {
     const pick = T.pane.mine; // what the user just opened
-    const r = await call('task-get', { id: T.id, have: T.have, pick }), same = r && T.task && r.keep === T.task.steps.length && !r.steps.length;
-    if (r) { T.have = r.have; r.steps = same ? T.task.steps : (T.task ? T.task.steps.slice(0, r.keep) : []).concat(r.steps); delete r.have; delete r.keep; }
-    const rest = r ? JSON.stringify(Object.assign({}, r, { steps: 0 })) : '';
+    const r = await call('task-get', { id: T.id, have: T.have, from: T.task ? T.had : undefined, want: T.want === null ? undefined : T.want, pick });
+    let same = false;
+    if (r) {
+      // Every step keeps its place: those this page doesn't have (yet) are a NOT_HERE each, but for the few in p.old.
+      const p = r.part, was = T.task ? T.task.steps : [], old = JSON.stringify(p.old);
+      same = !!T.task && p.keep === was.length && !p.steps.length && old === T.old;
+      if (!same || p.from !== T.had) {
+        const l = new Array(p.from).fill(NOT_HERE);
+        for (const [i, s] of p.old) l[i] = s;
+        r.steps = l.concat(p.before, was.slice(p.from + p.before.length, p.keep), p.steps);
+      } else r.steps = was;
+      T.have = p.have; T.had = p.from; T.old = old;
+      delete r.part;
+    }
+    const rest = r ? JSON.stringify(Object.assign({}, r, { steps: 0, stepUses: 0 })) : '';
     const draw = told !== 'told' || !same || rest !== T.rest;
     if (r && T.task && T.drawnOnce) saySteps(r, T.task.steps.length);
     T.task = r; T.rest = rest;
     if (pick && T.pane.mine === pick) { T.pane.mine = ''; paneKeep(pick); }
     if (draw) renderTask();
-  } finally { loading = false; if (again) { const x = again; again = ''; loadTask(x); } }
+    if (!begun) begin();
+    oneAhead();
+  } finally {
+    loading = false;
+    if (T.want !== null && !again) { T.want = null; for (const ok of T.wants.splice(0)) ok(); }
+    if (again) { const x = again; again = ''; loadTask(x); }
+  }
 }
 function markQ() {
   if (!T.q) return;
@@ -1614,7 +1603,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-attopen]'))) { call('attach-open', { id: T.id, path: b.dataset.attopen }).then((r) => { if (r && r.tab) { paneShow(r.tab); reload(); } }).catch(() => {}); return; }
   if ((b = el('[data-thing]'))) { openThing(b); return; }
   if ((b = el('[data-allcards]'))) { T.allCards.add(b.dataset.allcards); renderTask(); return; }
-  if ((b = el('[data-msg]'))) { foldMsg(b.dataset.msg); return; }
+  if ((b = el('[data-msg]'))) { if (!b.matches('.fm-cut') || getSelection().isCollapsed) foldMsg(b.dataset.msg); return; } // (words picked in it stay so)
   if (T.howOpen && !el('.howwrap')) { toggleHow(); }
   if ((b = el('[data-pclose]'))) { const tab = b.dataset.pclose; if (T.task.hands && T.task.hands.tab === tab) { paneHide(); return; } /* still needs them: only shut, with its dot */ if (T.pane.pick === tab) T.pane.pick = ''; if (T.pane.mine === tab) T.pane.mine = ''; call('task-pane-close', { task: T.id, tab: b.dataset.pclose, key: b.dataset.pkey }).then(reload); return; }
   if ((b = el('[data-runcmd]'))) {
@@ -1873,7 +1862,7 @@ document.addEventListener('keydown', (e) => {
   const n = Number(e.key);
   if (n >= 1 && n <= T.opts.length) { e.preventDefault(); answer(T.opts[n - 1].v); }
   else if (e.key === 'Escape') { e.preventDefault(); answer('deny'); }
-  else if (['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].includes(e.key)) { e.preventDefault(); T.opt = (T.opt + (/Down|Right/.test(e.key) ? 1 : T.opts.length - 1)) % T.opts.length; renderTask(); }
+  else if (['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].includes(e.key)) { e.preventDefault(); T.opt = (T.opt + (/Down|Right/.test(e.key) ? T.opts.length - 1 : 1)) % T.opts.length; renderTask(); }
   else if (e.key === 'Enter') { e.preventDefault(); answer(T.opts[T.opt].v); }
 });
 const deckFresh = nextCard(() => { const c = $('dcard') && $('dcard').querySelector('.ask'); return c && (c.closest('.stk') || c); }, askOn);
@@ -1885,6 +1874,45 @@ let mustDraw = false;
 const reload = (how) => { if (!T.id) { if ($('pick')) recent(); return; } if (how !== 'told') mustDraw = true; clearTimeout(soon); soon = setTimeout(() => { const x = mustDraw; mustDraw = false; loadTask(x ? 'draw' : 'told'); }, 80); };
 const told = () => reload('told');
 api.on('tasks', told);
+// On screen again: what came while it was away, at once. (Told while it's still starting, that says itself when it has drawn.)
+let begun = false;
+api.on('shown', () => { if (T.id && !FLOAT && begun) loadTask('told').then(sayDrawn).catch(() => {}); else told(); });
+// It has drawn: Pylon shows it (until then the conversation before is on screen), and gives what was typed for it since the click.
+async function drawn() {
+  await new Promise((ok) => { requestAnimationFrame(() => setTimeout(ok, 0)); setTimeout(ok, 50); }); // (a window that isn't seen draws no frames)
+  return ((await call('task-drawn')) || {}).typed || '';
+}
+// Its conversation is here for the first time (a load before it may have failed).
+function begin() {
+  begun = true;
+  keysToBox();
+  if (FLOAT) takeDraft(); else sayDrawn(takeDraft).catch(() => {});
+}
+async function sayDrawn(before) {
+  const said = drawn();
+  if (before) await before();
+  const had = $('replyText') ? $('replyText').value.length : 0;
+  return typed(await said, had);
+}
+// Those words, after those that were in the box (had) and before what's typed since. A Return among them sends what's
+// before it, but not to a card, nor with words that were in the box already: those were never seen.
+async function typed(text, had) {
+  let r = $('replyText');
+  if (!text || !r) return;
+  const [first, ...more] = text.split('\r'), rest = more.join('\n');
+  r.value = r.value.slice(0, had) + first + r.value.slice(had);
+  if (more.length && !T.card && !had) {
+    const later = rest + r.value.slice(had + first.length);
+    r.value = r.value.slice(0, had + first.length);
+    $('reply').requestSubmit();
+    for (let k = 0; k < 60 && r.value; k++) await new Promise((ok) => setTimeout(ok, 50)); // (it's emptied once that one went)
+    r = $('replyText');
+    if (!r || !later) return;
+    r.value = later + r.value;
+  } else if (rest) r.value = r.value.slice(0, had + first.length) + '\n' + rest + r.value.slice(had + first.length);
+  r.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 // Its card was answered on another Mac: it says so where its buttons were, for a moment, then goes.
 api.on('answered', (x) => {
   const c = x && T.cardKey === `${x.task} ${x.q}` && document.querySelector(`#dock .ask[data-qid="${CSS.escape(x.q)}"]`);
@@ -1897,7 +1925,7 @@ api.on('answered', (x) => {
   const d = document.createElement('div');
   d.className = 'answered'; d.setAttribute('role', 'status');
   d.innerHTML = `${ICONS.check || ''}<span>Answered on ${esc(x.by)}</span>`;
-  for (const e of c.querySelectorAll('.qlist, .opts, .askx')) e.remove();
+  for (const e of c.querySelectorAll('.qlist, .fm-words, .askx')) e.remove();
   c.append(d);
   if (was) cards.go(was);
   holdCard(2000, true);
@@ -1926,10 +1954,11 @@ function pointPart(el) {
   if (id) call('comment-point', { id, on: true }).catch(() => {});
 }
 // A comment's pin clicked on its page: the message it went in, brought into view, outlined for a moment.
-api.on('commentfocus', (m) => {
+api.on('commentfocus', async (m) => {
   if (!T.task || !m || m.task !== T.task.id) return;
   if (m.sent) { T.stick = true; loadTask(); return; } // just sent: the end, as with one sent from here
   T.hotPart = m.id;
+  await stepsFrom(0);
   if (!showMore(true)) renderTask();
   const el = document.querySelector(`[data-parts="${CSS.escape(String(m.id).split(':')[0])}"]`);
   if (el) jumpTo(el);
@@ -1954,10 +1983,11 @@ function jumped(over) {
   T.atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
 }
 // A change's pin clicked on the design: its card, brought into view and lit up for a moment.
-api.on('changefocus', (m) => {
+api.on('changefocus', async (m) => {
   if (!T.task || !m || m.task !== T.task.id) return;
   T.hotChange = m.item + '|' + m.id;
   T.openChanges.add(T.hotChange);
+  await stepsFrom(0);
   if (!showMore(true)) renderTask();
   const el = document.querySelector(`[data-chg="${CSS.escape(T.hotChange)}"]`);
   if (el) jumpTo(el);
@@ -2020,7 +2050,7 @@ let readySoon = null;
 api.on('status', () => { if (T.id) { clearTimeout(readySoon); readySoon = setTimeout(loadReady, 300); } });
 (async () => {
   // A task's page names its model too (the picker under the box): the agents' models, found in the background.
-  if (T.id) { loadReady(); await loadTask(); keysToBox(); takeDraft(); return; }
+  if (T.id) { loadReady(); await loadTask(); return; }
   [T.recent, T.start] = await Promise.all([call('tasks-recent'), call('ws-start')]);
   if (T.start) buildStart(); else call('ws-home'); // it has an agent by now
 })();

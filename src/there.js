@@ -10,10 +10,13 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { Link, pack, unpack, deviceName } = require('./link');
 const { real, sendFile } = require('./home');
+const { keepTyped, typedIn } = require('./typed');
 
 const EARLY_MS = 5000; // said to a page not made here yet: kept this long
 const KEEP_VIEWS = 10; // pages not on screen that stay as they are, for coming back to
 const LOST_MS = 15000;
+const HOLD_MS = 800; // the conversation before stays this long at most, as on that Mac itself (main.js, holdOver): what's asked goes over the relay
+const isTalk = (x) => !!x && x.kind === 'page' && /^browser:\/\/task\/\?(?!.*float=1)/.test(x.url);
 const HOP = new Set(['content-encoding', 'content-length', 'transfer-encoding', 'connection']);
 
 // o: { home: { id, name, key, room, relay, last }, bounds, partition (this Pylon's own, for its pages about the connection), bg() }
@@ -79,6 +82,7 @@ class There extends EventEmitter {
     this.loose = true;
     this.home.last = Date.now();
     this.emit('reached', r.name);
+    this.draws = !!r.drawn; // (an older Pylon doesn't say when a conversation has drawn)
     if (['light', 'dark', 'system'].includes(r.theme)) nativeTheme.themeSource = r.theme;
     this.say('on');
     for (const x of this.views.values()) if (x.kind === 'web' && !x.view.webContents.isDestroyed()) x.view.webContents.send('page:site', { again: true });
@@ -162,10 +166,12 @@ class There extends EventEmitter {
     const f = this.of(wc);
     if (!f) return null;
     const a = pack(await this.carry(f.x, arg));
+    if (cmd === 'open-task' && ch === 'ui') this.went = { at: Date.now() }; // a click in the side panel
     await this.ready('invoke');
     // It started again: its pages have other numbers now. What's being saved goes by the page's address.
     const anew = f.x.boot !== this.boot;
     if (anew && !(this.later && ch === 'page' && f.x.kind === 'page')) throw new Error('Pylon started again there.');
+    if (cmd === 'task-drawn') return this.drew(f.v, f.x);
     return unpack(await this.link.call('invoke', anew ? { url: f.x.url, ch, cmd, arg: a } : { v: f.v, ch, cmd, arg: a }));
   }
   // A file dropped on a page is named by where it is on this Mac: it goes over, and the page's
@@ -226,8 +232,39 @@ class There extends EventEmitter {
     else if (name === 'theme') nativeTheme.themeSource = d.t;
     else if (name === 'badge') { if (app.dock) app.dock.setBadge(d.n ? String(d.n) : ''); }
   }
+  // Another conversation, not drawn yet: the one on screen stays over it until it has (task-drawn), or for HOLD_MS.
+  hold(s) {
+    const it = s.list.find((i) => i.k === 'page' && isTalk({ kind: 'page', url: i.u || '' })), x = it && this.views.get(it.v), h = this.held;
+    if (!it || !this.draws || (x && x.drew)) { if (h) this.letGo(); this.front = it ? it.v : 0; return; }
+    if (it.v === this.front) return;
+    const was = h ? h.on : [...this.views].filter(([v, y]) => v !== it.v && y.kind !== 'shell' && y.view.getVisible()).map(([v]) => v);
+    if (h) clearTimeout(h.timer);
+    this.front = it.v; this.held = null;
+    const on = was.filter((v) => v !== it.v && !s.list.some((i) => i.v === v));
+    if (on.some((v) => isTalk(this.views.get(v)))) this.held = { v: it.v, on, timer: setTimeout(() => { if (this.went) this.went.late = true; this.letGo(it.v); }, HOLD_MS) };
+    else for (const v of on) if (this.views.has(v)) this.views.get(v).view.setVisible(false);
+  }
+  // to: the one that's on screen now. It gets the keyboard if that was in one that goes (clicked meanwhile).
+  letGo(to) {
+    const h = this.held;
+    if (!h) return;
+    clearTimeout(h.timer); this.held = null;
+    const keys = to && h.on.some((v) => { const x = this.views.get(v); return x && !x.view.webContents.isDestroyed() && x.view.webContents.isFocused(); });
+    for (const v of h.on) { const x = this.views.get(v); if (x && !(this.shown || new Set()).has(v) && x.view.getVisible()) { x.view.setVisible(false); x.at = Date.now(); } }
+    if (keys) { this.want = { v: to, at: Date.now() }; this.hand(); }
+  }
+  // A conversation has drawn: how long that took since the click goes to that Pylon's log.
+  drew(v, x) {
+    const kept = !!x.drew;
+    x.drew = true;
+    if (this.held && this.held.v === v) this.letGo(v);
+    const w = this.went;
+    if (w && v === this.front) { this.went = null; this.tell('switched', { ms: Date.now() - w.at, kept, late: !!w.late }); }
+    return { typed: typedIn(x) };
+  }
   scene(s) {
     if (this.later) { this.later.s = s; return; }
+    this.hold(s);
     const want = [];
     // Pylon's own layer, always there: cards and the voice bar say themselves when they're to show.
     for (const it of s.shells || []) if (!this.views.has(it.v)) this.show(this.make(it), it);
@@ -237,14 +274,15 @@ class There extends EventEmitter {
       this.show(x, it);
       want.push(x.view);
     }
-    const on = new Set(s.list.map((i) => i.v)), all = new Set(s.all);
+    const on = this.shown = new Set(s.list.map((i) => i.v)), all = new Set(s.all), held = this.held ? this.held.on : [];
     for (const [v, x] of [...this.views]) {
       if (on.has(v)) continue;
       if (!all.has(v)) { this.forget(v); continue; }
       if (x.kind === 'shell') { if (this.win.contentView.children.includes(x.view)) this.win.contentView.removeChildView(x.view); continue; }
-      if (x.view.getVisible()) { x.view.setVisible(false); x.at = Date.now(); }
+      if (x.view.getVisible() && !held.includes(v)) { x.view.setVisible(false); x.at = Date.now(); }
     }
-    const idle = [...this.views].filter(([v, x]) => !on.has(v) && x.kind === 'page').sort((a, b) => b[1].at - a[1].at);
+    if (this.held) { const at = s.list.reduce((n, i, k) => (i.k === 'shell' ? n : k + 1), 0); want.splice(at, 0, ...held.filter((v) => !on.has(v) && this.views.has(v)).map((v) => this.views.get(v).view)); } // (under a card and the voice bar)
+    const idle = [...this.views].filter(([v, x]) => !on.has(v) && !held.includes(v) && x.kind === 'page').sort((a, b) => b[1].at - a[1].at);
     for (const [v] of idle.slice(KEEP_VIEWS)) this.forget(v);
     const cv = this.win.contentView, kids = cv.children.filter((v) => want.includes(v));
     if (!(kids.length === want.length && kids.every((v, i) => v === want[i]))) for (const v of want) cv.addChildView(v);
@@ -270,7 +308,8 @@ class There extends EventEmitter {
     wc.on('focus', () => { this.at = it.v; if (it.k !== 'shell') this.page = it.v; });
     wc.on('input-event', (e, input) => { if (input && /^(mouseDown|keyDown|rawKeyDown)$/.test(input.type)) this.want = null; if (input && /^(mouseDown|mouseWheel|keyDown|rawKeyDown)$/.test(input.type) && Date.now() - this.usedAt > 5000) { this.usedAt = Date.now(); this.tell('used', {}); } });
     if (web) return x;
-    wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) x.loading = true; });
+    if (this.draws && isTalk({ kind: it.k, url: it.u || '' })) keepTyped(x, wc);
+    wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) { x.loading = true; x.drew = false; } });
     wc.on('did-finish-load', () => { x.loading = false; for (const d of x.q.splice(0)) wc.send(d.ch, ...unpack(d.a)); });
     wc.on('will-navigate', (e) => { e.preventDefault(); if (it.k === 'page') this.tell('nav', { v: it.v, url: e.url }); });
     wc.setWindowOpenHandler(({ url }) => { this.tell('open', { v: it.v, url }); return { action: 'deny' }; });
