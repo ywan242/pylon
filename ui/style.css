@@ -4,10 +4,9 @@
   /* Colors, type, radii, shadows and motion come from the design system (system.css, which Pylon
      puts in this view; see docs/DESIGN-SYSTEM.md). These names are the shell's own uses of them. */
   --side: var(--bg-soft); --side-line: var(--line); --side-text: var(--text); --side-dim: var(--text-dim); --side-faint: var(--text-faint); --side-ico: var(--text-dim);
-  --side-hover: var(--hover); --side-off: var(--text-off); --side-mute: var(--text-off);
-  --side-on: var(--selected); --side-on-text: var(--text); --side-on-ico: var(--text); --side-on-hover: var(--pressed); --side-cur: var(--hover); --side-guide: var(--line-strong);
-  --addr: var(--bg-soft); --tab-on: var(--bg-raised); --tab-shadow: var(--e-1);
-  --card-shadow: var(--e-0);
+  --side-hover: var(--hover); --side-mute: var(--text-off);
+  --side-on: var(--selected); --side-on-text: var(--text); --side-on-ico: var(--text);
+  --addr: var(--bg-soft);
   --main: var(--bg-soft); --page: var(--bg); --dim: var(--text-dim); --faint: var(--text-faint);
   --soft: var(--pressed); --field: var(--bg); --card: var(--bg-soft);
   --ember: var(--agent); --ember-hi: var(--agent); --blue-cue: var(--accent); --line2: var(--line-strong);
@@ -98,7 +97,6 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 #dvForm .cd { display: flex; align-items: center; justify-content: space-between; min-height: 42px; margin-top: var(--s-4); padding: 10px 14px; border-radius: var(--r-lg); background: var(--bg-soft); color: var(--text-dim); }
 #dvForm .cd b { font: 400 16px/22px var(--mono); letter-spacing: .05em; color: var(--text); user-select: text; }
 #dvForm .warn { margin-top: var(--s-4); color: var(--text); }
-.rowmenu .mh { padding: 5px 8px 2px; color: var(--side-faint); font-size: calc(var(--fs) - 2px); }
 .plus { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; color: var(--text-dim); flex: none; }
 .plus:hover { background: var(--hover); color: var(--text); }
 #side .plus { color: var(--side-dim); }
@@ -111,20 +109,13 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 .wsi:hover { background: var(--side-hover); }
 .row { display: flex; align-items: center; gap: 8px; width: calc(100% - 16px); height: 28px; margin: 0 8px; padding: 0 8px 0 10px; border-radius: 6px; color: var(--side-text); font-weight: 400; text-align: left; flex: none; }
 .row:hover { background: var(--side-hover); }
-.row.cur { background: var(--side-cur); }
 .row.on { background: var(--side-on); color: var(--side-on-text); font-weight: var(--w-label); }
-.row.off { color: var(--side-off); }
-.row.off .chip { opacity: 0.55; }
 .row.dim { color: var(--side-ico); font-weight: 400; }
 .row.dim.on { color: var(--side-on-text); font-weight: var(--w-label); }
 .row .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .chip { width: 16px; height: 16px; border-radius: 4px; font-size: 8.5px; }
 .row .chip.fav { box-shadow: none; }
 .row .count { font-size: calc(var(--fs) - 1.5px); color: var(--side-faint); flex: none; font-weight: 400; }
-/* A service (a website and its APIs): its row opens to show them, indented under its name. */
-.row.svc .chev { color: var(--side-faint); flex: none; transition: transform var(--d-base) var(--ease-move); }
-.row.svc[aria-expanded="false"] .chev { transform: rotate(-90deg); }
-.row.sub { padding-left: 34px; }
 .row.on .count { color: var(--side-on-ico); }
 /* A connection being set up, under Connections: what to press or how far it is, then the mark (× while pointed at). */
 .row.setup { padding-left: 24px; }
@@ -133,11 +124,8 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 #homeNav .row.setup.act:hover .cue { display: none; } .row.setup.act:hover .sux { display: grid; }
 .row.setup .ico { display: grid; place-items: center; } .row.setup .slab { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--side-faint); font-size: calc(var(--fs) - 1.5px); }
 #homeNav .row:hover .cue { display: block; }
-.row .caret { width: 4px; height: 11px; border-radius: 1px; background: var(--ember); flex: none; animation: ui-blink 1s steps(1) infinite; }
 .ico { width: 18px; height: 18px; display: grid; place-items: center; flex: none; color: var(--side-ico); }
 .row.on .ico { color: var(--side-on-ico); }
-.dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
-.dot.needs { background: var(--ember-hi); }
 /* The status cue at the right of a task's or a connection's row (see cue() in app.js). */
 .cue { width: 7px; height: 7px; border-radius: 50%; flex: none; margin-right: 2px; }
 .cue.run { width: 3px; height: 11px; border-radius: 1px; margin-right: 4px; background: var(--ember); animation: ui-blink 1s steps(1) infinite; }
@@ -146,7 +134,6 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 .cue.bad { background: var(--bad); }
 .mid { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding-bottom: 8px; }
 .mid::-webkit-scrollbar { display: none; }
-.row.more .ico { color: var(--side-faint); }
 .tlist { display: flex; flex-direction: column; gap: 1px; margin: 0 8px; }
 /* Workspaces: a label each, folded or open, with its agents (a tree) and tasks under it. */
 .wsgroups { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
@@ -199,7 +186,6 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 #rowSub { width: auto; min-width: 170px; max-width: 260px; z-index: 31; }
 .rowmenu .wsi svg { width: 16px; height: 16px; color: var(--side-dim); flex: none; }
 .rowmenu .wsi .k { margin-left: auto; padding-left: 8px; color: var(--side-faint); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: calc(var(--fs) - 2px); max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rowmenu .wsi.red, .rowmenu .wsi.red svg { color: var(--bad); }
 .rowmenu .sep { height: 1px; background: var(--side-line); margin: 3px 2px; }
 .rowmenu .conf { padding: 6px 6px 4px; font-size: calc(var(--fs) - 1px); color: var(--side-dim); line-height: 1.4; }
 .rowmenu .conf b { color: var(--side-text); font-weight: var(--w-title); }
@@ -209,31 +195,22 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 .rowmenu .cb .r:hover { filter: brightness(1.06); }
 .rowmenu .cb .q { color: var(--side-dim); }
 .rowmenu .cb .q:hover { color: var(--side-text); }
-/* Several connections picked (⌘- or ⇧-click), and the menu that adds or moves them. */
-.row.picked, .row.picked:hover { background: var(--accent-soft); }
-.rowmenu.wide { width: 300px; }
 .rowmenu .wsi[disabled] { opacity: 0.5; }
 .rowmenu .wsi > svg:last-child:not(:first-child) { margin-left: 2px; }
-.rowmenu .brk { display: flex; flex-direction: column; gap: 6px; padding: 4px 6px 6px; max-height: 220px; overflow: auto; font-size: calc(var(--fs) - 1px); }
-.rowmenu .brk b { color: var(--side-text); font-weight: var(--w-title); }
-.rowmenu .brk span { color: var(--side-faint); }
-.rowmenu .brk i { display: block; font-style: normal; color: var(--side-dim); }
 .rowmenu .cb { flex-wrap: wrap; }
-.rowmenu .cb .p { background: var(--side-text); color: var(--side); }
 /* The sidebar's toast: the shared toast (ui-toast), at the sidebar's bottom left, no wider than it (the page covers the
    rest): longer words wrap, and the buttons go under them when they don't fit beside. */
 #sideToast { position: fixed; left: 12px; bottom: 12px; z-index: var(--z-toast); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; max-width: 200px; min-height: 36px; padding: 6px 6px 6px 4px; border-radius: var(--r-lg); background: var(--float); color: var(--on-float); box-shadow: var(--e-3); font-weight: var(--w-label); animation: ui-rise var(--d-base) var(--ease-out); }
 #sideToast:not(:has(button)) { padding-right: 12px; } #sideToast span { flex: 1 0 auto; max-width: 100%; padding: 0 6px 0 8px; line-height: 18px; overflow-wrap: anywhere; }
 #sideToast button { height: 24px; padding: 0 8px; border: 0; border-radius: var(--r-md); background: none; color: var(--float-link); font-weight: var(--w-label); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 #sideToast button:hover { background: var(--float-soft); }
-.trow .mark, .tmark { width: 16px; display: grid; place-items: center; flex: none; }
+.tmark { width: 16px; display: grid; place-items: center; flex: none; }
 .tlist .row { width: 100%; margin: 0; }
-.mark i, .tmark i { display: block; width: 3px; height: 11px; border-radius: 1px; background: var(--ember); animation: ui-blink 1s steps(1) infinite; }
-.mark b, .tmark b { display: block; width: 7px; height: 7px; border-radius: 50%; background: var(--ember-hi); }
-.mark s, .tmark s { display: block; width: 5px; height: 5px; border-radius: 50%; background: var(--side-mute); }
-.trow.failed .mark s, .tmark.failed s { background: var(--bad); }
+.tmark i { display: block; width: 3px; height: 11px; border-radius: 1px; background: var(--ember); animation: ui-blink 1s steps(1) infinite; }
+.tmark b { display: block; width: 7px; height: 7px; border-radius: 50%; background: var(--ember-hi); }
+.tmark s { display: block; width: 5px; height: 5px; border-radius: 50%; background: var(--side-mute); }
+.tmark.failed s { background: var(--bad); }
 .tmark { width: 16px; background: transparent; }
-@keyframes blink { 50% { opacity: 0; } }
 .foot { padding: 8px 0 12px; flex: none; position: relative; }
 .foot::before { content: ""; position: absolute; top: 0; left: 12px; right: 12px; border-top: 1px solid var(--side-line); }
 
@@ -334,7 +311,6 @@ body.nostrip #strip, body.nostrip #strip #tabs, body.nostrip #strip #tabs *, bod
 
 /* ---------- Adding a connection ---------- */
 .modal { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; animation: ui-fade var(--d-slow) var(--ease-out); z-index: var(--z-modal); }
-@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
 .add { width: 560px; max-width: calc(100vw - 40px); border-color: transparent; box-shadow: var(--e-3); border-radius: var(--r-xl); background: var(--bg-raised); animation: ui-grow var(--d-slow) var(--ease-out); padding: 24px; display: flex; flex-direction: column; gap: 18px; user-select: none; }
 .addhead { display: flex; align-items: center; justify-content: space-between; font-size: calc(var(--fs) + 5px); font-weight: var(--w-title); }

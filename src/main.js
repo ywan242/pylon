@@ -2781,14 +2781,7 @@ function stack() {
 /* ---------- Appearance ---------- */
 const dark = () => nativeTheme.shouldUseDarkColors;
 const pageBg = () => (dark() ? '#131316' : '#FFFFFF');
-// An app off the sidebar (it stays in All apps).
-function appPin(a) {
-  const id = String((a && a.id) || '');
-  const off = (settings.get('unpinnedApps') || []).filter((x) => x !== id);
-  if (id && !(a && a.on)) off.push(id);
-  settings.set('unpinnedApps', off); pushState(); send('prefs', prefs()); return prefs();
-}
-function prefs() { return { svcOpen: settings.get('svcOpen') || {}, unpinned: settings.get('unpinnedApps') || [], uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')], panelHidden: sideHidden(), needs: needsList().length }; }
+function prefs() { return { svcOpen: settings.get('svcOpen') || {}, uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')], panelHidden: sideHidden(), needs: needsList().length }; }
 // Behind the window's layer: the panel's color, so the edges around the page card match it.
 const frameBg = () => (dark() ? '#121215' : '#F1F1EE');
 function applyAppearance() {
@@ -10991,15 +10984,6 @@ function showWeb(t) {
   if (has) { tabs.select(has.id); return; }
   tabs.open(t.url || t.wanted, { src: c ? c.id : '' }).site = t.id;
 }
-// A connection's quick way in: a website's tab (where you sign in), a server's terminal, an API checked.
-async function connGo(id) {
-  const c = conns.get(id);
-  if (!c) return false;
-  if (c.kind === 'web') showWeb(await ensureWebTab(c));
-  else if (c.kind === 'ssh') openTermTab(c);
-  else if (c.kind === 'api') { await connCheck(c).catch(() => {}); pushState(); }
-  return true;
-}
 
 // A website's sign-in goes with its connection: its cookies and what its pages kept, so adding it again
 // starts from nothing. Not while another connection is on the same site; nor Google's, which is the sign-in
@@ -11255,7 +11239,6 @@ async function pageCommand(t, cmd, arg) {
     case 'home': if (catalog) catalog.refresh(false); return pylState(); // and a look for new apps, at most once an hour
     // Which services (a website and its APIs) are open on the Connections page.
     case 'svc-open': { const o = Object.assign({}, settings.get('svcOpen') || {}); const k = String((a || {}).svc || ''); if (a && a.open) o[k] = true; else delete o[k]; settings.set('svcOpen', o); pushState(); return prefs(); }
-    case 'app-pin': return appPin(a);
     // The Apps page: your apps, in every workspace, and the catalog's you don't have.
     case 'apps-mine': return appsMine();
     case 'app-open': {
@@ -12157,7 +12140,6 @@ async function pageCommand(t, cmd, arg) {
       if (a.on && s.off) shell.openExternal('x-apple.systempreferences:com.apple.LoginItems-Settings.extension').catch(() => {});
       return s;
     }
-    case 'login-start': { const s = signIns[a]; if (!s) throw new Error('No agent ' + a); return s.start(); }
     // Connect: one button for an AI that isn't on this Mac yet. Installs it (setup.js, no password
     // needed), then opens its sign-in, unless it's signed in already.
     case 'ai-connect': {
@@ -12237,7 +12219,6 @@ async function pageCommand(t, cmd, arg) {
     case 'update-check': return updater ? updater.check() : null;
     case 'update-restart': return updater ? updater.restart() : false;
     case 'update-now': return updater ? updater.updateNow(!!(a && a.restart)) : { ok: false, message: 'Updates aren’t on.' };
-    case 'images-ready': return images.ready();
     case 'setup-list': return arg ? setup.refresh() : setup.list();
     case 'setup-install': return a && a.runs ? setup.install(String(a.id), String(a.runs)) : setup.install(String(a)); // (runs: the command the user read on its row)
     case 'setup-install-all': return setup.installAll();
@@ -12579,7 +12560,6 @@ async function command(cmd, arg) {
     case 'tab-manual': return tabManual(arg);
     case 'app-comment': { const t = tabs.get(String(arg)); if (t && kindOf(t) === 'app') commentToggle(t); return !!t; }
     case 'conns-ws-check': return connsWsCheck(arg || {});
-    case 'update-now': return updater ? updater.updateNow(!!(arg && arg.restart)) : { ok: false };
     case 'tab-select': selectTab(arg); return true;
     case 'tab-close': closeTab(arg); return true;
     case 'open-conn': openConn(String(arg)); return true;
@@ -12593,35 +12573,12 @@ async function command(cmd, arg) {
       if (at && Math.abs(Date.now() - at) < 20000) SCR.now().clickAt = at; // (when it was clicked, by this Mac's clock)
       openTask(id); SCR.now().clickAt = 0; return true;
     }
-    case 'row-conn-rename': renameConn(String(arg.id), arg.name); return true;
-    case 'row-conn-go': return connGo(String(arg));
     case 'side-hidden': return setSideHidden(arg && arg.hidden);
-    case 'svc-open': { const o = Object.assign({}, settings.get('svcOpen') || {}); const k = String((arg || {}).svc || ''); if (arg && arg.open) o[k] = true; else delete o[k]; settings.set('svcOpen', o); pushState(); return prefs(); }
-    case 'svc-rename': {
-      const k = String((arg || {}).svc || ''), name = String((arg || {}).name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
-      if (!k) return false;
-      const o = Object.assign({}, settings.get('svcNames') || {});
-      if (name) o[k] = name; else delete o[k];
-      settings.set('svcNames', o); pushState(); return true;
-    }
-    case 'app-pin': return appPin(arg);
-    case 'app-remove': { const cmd = String(arg).replace(/^app:/, ''); const ok = !!catalog && catalog.remove(wsNow(), cmd); if (ok) { for (const t of tabs.all().slice()) if (kindOf(t) === 'app' && apps.hostOf(t.wc.getURL() || t.wanted || '') === cmd) tabs.close(t.id); if (srcOf(tabs.active) === 'home' || !tabs.active) showSource('home'); appPin({ id: 'app:' + cmd, on: true }); } return ok; }
-    case 'row-conn-remove': {
-      const id = String(arg);
-      const on = srcOf(tabs.active) === id;
-      removeConn(id);
-      if (on) showSource('home');
-      return true;
-    }
     case 'row-task-rename': renameTask(String(arg.id), arg.name); return true;
-    case 'row-task-stop': return stopTask(String(arg));
     case 'row-task-files': return agentFiles(arg);
     // An agent's files in the side panel, and each workspace's Files row.
     case 'shelf-files': openFiles(String((arg || {}).ws || ''), ''); return true;
-    case 'shelf-open': return shelfOpen((arg || {}).key);
     case 'shelf-pin': return shelfPin(arg || {});
-    case 'shelf-rename': return shelfRename((arg || {}).id, (arg || {}).name);
-    case 'shelf-reveal': return shelfReveal((arg || {}).key);
     case 'shelf-drop': { const w = workspaces.get(String((arg || {}).ws || '')), l = ((arg || {}).paths || []).map(String).filter(Boolean); if (!w || !l.length) return 0; return bundle(w.id).files.add(l, { by: 'You' }).items.length; }
     case 'row-task-delete': return deleteTask(String(arg));
     // A field in the left panel (a name being typed): the keys come here, then go back to the page.
@@ -12647,7 +12604,6 @@ async function command(cmd, arg) {
     case 'ws-reveal': { const w = workspaces.get(String(arg || '')); if (w) openOwn(workspaces.dir(w.id)); return true; }
     case 'ws-rename': { workspaces.rename(String(arg.id || ''), String(arg.name || '')); pushState(); sendPages('ws', null); return true; }
     case 'ws-archive': return removeWs(String(arg || '')).then(() => true);
-    case 'row-copy': clipboard.writeText(String(arg || '')); return true;
     case 'site-suggest': return siteSuggest(String(arg || ''));
     case 'ws-switch': return switchWs(String(arg || ''));
     case 'conns-filter': connsFilter = String(arg || ''); pushState(); return true;
