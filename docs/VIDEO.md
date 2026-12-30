@@ -13,7 +13,8 @@ cut of long footage.
 - `media/`: its recordings, pictures and sounds. Never changed.
 - `words/<file>.json`: what's said in one of them, each word with its time. `….part` beside it: what's
   written down so far, while it's at it.
-- `history/`: `v<n>.json` (each version), `now.json` (the file as it last was right), its cover.
+- `history/`: `v<n>.json` (each version), `now.json` (the file as it last was right), its cover. `unkept.json`: an edit
+  that wasn't right yet when the user put an earlier version back over it.
 - `about.json`: who changed it, when, the task that made it.
 
 Deleted ones go to `Videos/.trash`.

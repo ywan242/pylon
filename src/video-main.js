@@ -17,7 +17,7 @@ const typeOf = (p) => mediaType(p) || TYPES[path.extname(p).toLowerCase()] || 'a
 
 // o: { key (Pylon's own pages' key for files), partition, bundle(ws), has(ws), wsNow(), shots (folder), send(what), env() }
 function setUp(o) {
-  const jobs = new Map(); // id → { fd, to, end, progress }
+  const jobs = new Map(); // id → { fd, progress, failed, writes }
   // Where a page finds a video's files; the file's name goes after it.
   const mediaAt = (ws, item) => `/media?k=${o.key}&ws=${encodeURIComponent(ws)}&d=${encodeURIComponent(item)}&f=`;
 
@@ -38,10 +38,13 @@ function setUp(o) {
       if (u.searchParams.has('p')) { if (j.progress) j.progress(Number(u.searchParams.get('p')) || 0); return no(200); }
       const at = Number(u.searchParams.get('at'));
       if (!Number.isSafeInteger(at) || at < 0) return no(400);
-      return req.arrayBuffer().then((b) => new Promise((res) => {
-        const buf = Buffer.from(b);
-        fs.write(j.fd, buf, 0, buf.length, at, (e, n) => { if (e || n !== buf.length) { j.failed = e ? e.message : 'The disk is full.'; res(no(507)); } else res(no(200)); });
-      }));
+      return req.arrayBuffer().then((b) => {
+        // (Stopped while this was on its way: its file is closed, and its number may be another file's by now.)
+        if (!jobs.has(u.searchParams.get('job'))) return no(410);
+        const buf = Buffer.from(b), w = new Promise((res) => fs.write(j.fd, buf, 0, buf.length, at, (e, n) => { if (e || n !== buf.length) { j.failed = e ? e.message : 'The disk is full.'; res(no(507)); } else res(no(200)); }));
+        j.writes.add(w);
+        return w.finally(() => j.writes.delete(w));
+      });
     }
     return null;
   }
@@ -50,7 +53,7 @@ function setUp(o) {
   async function work(x, to, progress, signal) {
     const job = crypto.randomBytes(12).toString('hex'), tmp = `${to}.${job.slice(0, 6)}.part`;
     fs.mkdirSync(path.dirname(to), { recursive: true });
-    const j = { fd: fs.openSync(tmp, 'w'), progress };
+    const j = { fd: fs.openSync(tmp, 'w'), progress, writes: new Set() };
     jobs.set(job, j);
     const w = new BrowserWindow({ show: false, width: 320, height: 200, webPreferences: { partition: o.partition, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
     let done = false;
@@ -72,6 +75,7 @@ function setUp(o) {
       return r;
     } finally {
       jobs.delete(job);
+      await Promise.all(j.writes);
       fs.closeSync(j.fd);
       if (!w.isDestroyed()) w.destroy();
       if (done) fs.renameSync(tmp, to); else fs.rmSync(tmp, { force: true });

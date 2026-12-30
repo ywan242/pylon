@@ -13,7 +13,7 @@ const { EventEmitter } = require('events');
 const KEEP = require('./keep');
 const PLAN = require('../ui/pages/video-plan');
 
-const folderName = (s) => String(s || '').trim().replace(/[\\/:*?"<>|#^[\]]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Untitled video';
+const folderName = (s) => String(s || '').trim().replace(/[\\/:*?"<>|#^[\]]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^[. ]+/, '').slice(0, 80).trim() || 'Untitled video';
 const MEDIA = /\.(mp4|m4v|mov|webm|mkv|mp3|wav|m4a|aac|ogg|flac|png|jpe?g|webp|gif|avif)$/i;
 const MOST = 200; // versions kept
 let MB = null;
@@ -55,11 +55,12 @@ class Videos extends EventEmitter {
   about(item) { return KEEP.readJson(path.join(this.full(item), 'about.json'), {}, KEEP.isMap); }
   saveAbout(item, o) { KEEP.writeJson(path.join(this.full(item), 'about.json'), Object.assign(this.about(item), o)); }
   log(item) { return KEEP.readJson(path.join(this.full(item), 'history', 'log.json'), [], KEEP.isList); }
-  // A file of its own by its name in video.json; '' when it isn't one, or leads out of the folder.
+  // A file of its own by its name in video.json; '' when it isn't one, or leads out of the folder (also when
+  // the media folder itself is a link to another).
   media(item, name) {
     const dir = this.full(item), p = path.resolve(dir, String(name || ''));
     if (!p.startsWith(path.join(dir, 'media') + path.sep) || !MEDIA.test(p)) return '';
-    try { const r = fs.realpathSync.native(p); return KEEP.within(r, KEEP.real(path.join(dir, 'media'))) && fs.statSync(r).isFile() ? r : ''; } catch (e) { return ''; }
+    try { const r = fs.realpathSync.native(p); return KEEP.within(r, path.join(KEEP.real(this.dir), path.basename(dir), 'media')) && fs.statSync(r).isFile() ? r : ''; } catch (e) { return ''; }
   }
   // Every file in media/, as the plan wants them: what each is.
   async mediaOf(item) {
@@ -174,11 +175,13 @@ class Videos extends EventEmitter {
     this.emit('change', { item, by, what: 'created', task: (ctx && ctx.task) || '' });
     return item;
   }
-  // A version put back: it becomes the file, and the newest version.
+  // A version put back: it becomes the file, and the newest version. An edit not kept as one yet is kept
+  // first; one that isn't right can't be a version: history/unkept.json.
   async restore(item, v, by, ctx) {
     const f = path.join(this.full(item), 'history', `v${Number(v)}.json`);
     if (!fs.existsSync(f)) throw new Error(`There’s no version ${v}.`);
     const text = fs.readFileSync(f, 'utf8'), was = KEEP.readText(this.file(item));
+    if (was !== text && (await this.check(item, this.about(item).by, null)).errors) KEEP.write(path.join(this.full(item), 'history', 'unkept.json'), was);
     KEEP.write(this.file(item), text);
     const r = await this.check(item, by, ctx, false, ((this.log(item).find((x) => x.v === v) || {}).what || `Version ${v}`) + ' again');
     if (r.errors) { KEEP.write(this.file(item), was); throw new Error(`Version ${v} can’t be put back: ${r.errors[0]}`); }

@@ -22,6 +22,12 @@ const VideoPlan = (() => {
     const m = /^(?:(?:(\d+):)?(\d+):)?(\d+(?:\.\d+)?)$/.exec(String(v).trim());
     return m ? Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3]) : NaN;
   }
+  // Between two words: a space, but not in Chinese, Japanese or Thai, which are written without.
+  const RUN = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}\\u3000-\\u303f\\u30fc\\uff00-\\uff65', RUNS = new RegExp(`[${RUN}]$`, 'u'), RUNSON = new RegExp(`^[${RUN}]`, 'u'), WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60]/g;
+  const gap = (a, b) => (RUNS.test(a) && RUNSON.test(b) ? '' : ' ');
+  // How much room words take, in letters: a Chinese one takes two.
+  const room = (s) => s.length + (s.match(WIDE) || []).length;
+  const STOP = /[.!?…。！？]["”’)」』]?$/, PAUSE = /[,;:，、；：]$/;
   const FIELDS = {
     video: ['title', 'size', 'fps', 'back', 'tracks', 'chapters', 'about'],
     picture: ['id', 'kind', 'name', 'level', 'clips'],
@@ -57,7 +63,7 @@ const VideoPlan = (() => {
     else out.size = m.size.slice();
     if (m.fps !== undefined && !(isNum(m.fps) && m.fps >= 10 && m.fps <= 60)) err('"fps" is a number from 10 to 60 (30 when left out).');
     else if (m.fps) out.fps = m.fps;
-    color(m, 'back', 'The video'); if (m.back) out.back = String(m.back);
+    if (m.back !== undefined && !/^#[0-9a-f]{6}$/i.test(String(m.back))) err('The video: "back" is a color like "#1F2024", not a see-through one.'); else if (m.back) out.back = String(m.back);
     if (!Array.isArray(m.tracks)) { err('"tracks" is a list: [{"id": "picture", "kind": "picture", "clips": […]}, …].'); return out; }
 
     const ids = new Set(), byClip = new Map();
@@ -141,7 +147,7 @@ const VideoPlan = (() => {
     // leave them in two places, or none.
     const onAir = (on, from, to) => {
       const src = byClip.has(on) ? [byClip.get(on)] : [...byClip.values()].filter((k) => k.file === on);
-      return src.map((k) => ({ at: k.at + (Math.max(from, k.from) - k.from) / k.speed, end: k.at + (Math.min(to, k.to) - k.from) / k.speed })).filter((p) => p.end - p.at > 0.02).map((p) => ({ at: round(p.at), end: round(p.end) }));
+      return src.filter((k) => Math.min(to, k.to) - Math.max(from, k.from) > 0.02).map((k) => ({ at: k.at + (Math.max(from, k.from) - k.from) / k.speed, end: k.at + (Math.min(to, k.to) - k.from) / k.speed })).map((p) => ({ at: round(p.at), end: round(p.end) }));
     };
     const place = (c, label, len) => {
       if (c.on !== undefined) {
@@ -261,10 +267,10 @@ const VideoPlan = (() => {
     let cur = null;
     const close = () => { if (cur) out.push(cur); cur = null; };
     for (const w of words) {
-      if (cur && (w.at - cur.end > 0.6 || (cur.text + ' ' + w.w).length > most)) close();
+      if (cur && (w.at - cur.end > 0.6 || room(cur.text + gap(cur.text, w.w) + w.w) > most)) close();
       if (!cur) cur = { at: w.at, end: w.end, text: w.w, words: [w] };
-      else { cur.text += ' ' + w.w; cur.end = w.end; cur.words.push(w); }
-      if (/[.!?…]["”’)]?$/.test(w.w) || (/[,;:]$/.test(w.w) && cur.text.length > most * 0.55)) close();
+      else { cur.text += gap(cur.text, w.w) + w.w; cur.end = w.end; cur.words.push(w); }
+      if (STOP.test(w.w) || (PAUSE.test(w.w) && room(cur.text) > most * 0.55)) close();
     }
     close();
     // Each stays a moment, or until the next one.
@@ -276,9 +282,9 @@ const VideoPlan = (() => {
     const out = [];
     let cur = null;
     for (const w of words) {
-      if (cur && (w.at - cur.end > 1.2 || (/[.!?…]["”’)]?$/.test(cur.text) && (cur.text.length > 24 || w.at - cur.end > 0.35)) || cur.text.length > 160)) { out.push(cur); cur = null; }
+      if (cur && (w.at - cur.end > 1.2 || (STOP.test(cur.text) && (room(cur.text) > 24 || w.at - cur.end > 0.35)) || room(cur.text) > 160)) { out.push(cur); cur = null; }
       if (!cur) cur = { at: w.at, end: w.end, text: w.w };
-      else { cur.text += ' ' + w.w; cur.end = w.end; }
+      else { cur.text += gap(cur.text, w.w) + w.w; cur.end = w.end; }
     }
     if (cur) out.push(cur);
     return out;
@@ -313,6 +319,6 @@ const VideoPlan = (() => {
     const at = (t) => { const ms = Math.round(t * 1000), p = (n, w) => String(n).padStart(w, '0'); return `${p(Math.floor(ms / 3600000), 2)}:${p(Math.floor(ms / 60000) % 60, 2)}:${p(Math.floor(ms / 1000) % 60, 2)},${p(ms % 1000, 3)}`; };
     return l.slice().sort((a, b) => a.at - b.at).map((k, i) => `${i + 1}\n${at(k.at)} --> ${at(k.end)}\n${k.text}\n`).join('\n');
   }
-  return { plan, heard, captions, srt, lines, script, clock, secs, KINDS, STYLES, LOOKS, IMAGE };
+  return { plan, heard, captions, srt, lines, script, clock, secs, gap, KINDS, STYLES, LOOKS, IMAGE };
 })();
 if (typeof module !== 'undefined') module.exports = VideoPlan;

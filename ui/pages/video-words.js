@@ -31,16 +31,21 @@ const CAP = 0.727; // how tall a capital is, of the size
 const out = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
 const laid = new Map(); // text laid out, so it isn't measured for each frame
 
-// Its lines: as written, each one broken evenly when it's too wide.
-function lay(g, text, font, size, max) {
-  const key = [text, font, g.letterSpacing, max].join('|');
+// The words of a line, and whether each has a space before it. Chinese, Japanese and Thai have none, and
+// break at any letter, but never before a comma or a full stop.
+const wordsOf = (s) => s.split(/\s+/).filter(Boolean).flatMap((w) => { const l = w.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー][\u3001-\u3003\u3009\u300b\u300d\u300f\u3011\uff01\uff09\uff0c\uff0e\uff1a\uff1b\uff1f…]*|[^\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]+/gu) || [w]; return l.map((x, i) => ({ w: x, near: i > 0 })); });
+const saidOf = (l) => l.map((x, i) => ({ w: x.w, near: i > 0 && !VideoPlan.gap(l[i - 1].w, x.w) }));
+
+// Its lines: as written, each one broken evenly when it's too wide. said: a caption's words, each with its time.
+function lay(g, text, font, size, max, said) {
+  const key = [text, font, g.letterSpacing, max, said ? said.map((x) => x.w.length).join() : ''].join('|');
   if (laid.has(key)) return laid.get(key);
   const sp = g.measureText(' ').width, rows = [];
   let n = 0;
   for (const part of text.split('\n')) {
-    const ws = part.split(/\s+/).filter(Boolean).map((w) => ({ w, wide: g.measureText(w).width, n: n++ }));
+    const ws = (said ? saidOf(said) : wordsOf(part)).map(({ w, near }) => ({ w, near, wide: g.measureText(w).width, n: n++ }));
     if (!ws.length) { rows.push({ ws: [], wide: 0 }); continue; }
-    const wide = (l) => l.reduce((s, x) => s + x.wide + sp, -sp), fill = (limit) => { const r = [[]]; for (const w of ws) { const l = r[r.length - 1]; if (l.length && wide(l.concat([w])) > limit) r.push([w]); else l.push(w); } return r; };
+    const wide = (l) => l.reduce((s, x, i) => s + x.wide + (i && !x.near ? sp : 0), 0), fill = (limit) => { const r = [[]]; for (const w of ws) { const l = r[r.length - 1]; if (l.length && wide(l.concat([w])) > limit) r.push([w]); else l.push(w); } return r; };
     // The narrowest that still takes no more lines: lines of about the same length.
     let best = fill(max), lo = Math.max(...ws.map((w) => w.wide)), hi = max;
     if (best.length > 1) for (let i = 0; i < 9 && hi - lo > size * 0.05; i++) { const mid = (lo + hi) / 2, r = fill(mid); if (r.length <= best.length) { best = r; hi = mid; } else lo = mid; }
@@ -58,7 +63,7 @@ function place(g, P, k) {
   const align = k.align || (L.left === undefined ? 'center' : 'left'), max = W * 0.88;
   const font = (s) => `${s < size ? 400 : L.weight} ${s}px ${FONT}`;
   g.font = font(size); g.letterSpacing = `${(L.track * size).toFixed(2)}px`;
-  const cut = L.small ? k.text.indexOf('\n') : -1, first = lay(g, cut < 0 ? k.text : k.text.slice(0, cut), g.font, size, max);
+  const cut = L.small ? k.text.indexOf('\n') : -1, first = lay(g, cut < 0 ? k.text : k.text.slice(0, cut), g.font, size, max, k.words);
   const rows = first.rows.map((r) => Object.assign({ size, lead: size * L.line }, r));
   let count = first.count;
   if (cut >= 0) { // the lines under a title's first: smaller
@@ -111,7 +116,7 @@ export function drawWords(g, P, k, t) {
     g.font = font(r.size); g.letterSpacing = r.dim ? '0px' : `${(L.track * size).toFixed(2)}px`;
     g.globalAlpha = alpha * (r.dim ? 0.85 : 1);
     let x = r.x;
-    for (const w of r.ws) { g.fillStyle = !r.dim && w.n === on ? accent : color; g.fillText(w.w, x, r.y); x += w.wide + r.sp; }
+    r.ws.forEach((w, i) => { if (i && !w.near) x += r.sp; g.fillStyle = !r.dim && w.n === on ? accent : color; g.fillText(w.w, x, r.y); x += w.wide; });
   }
   g.restore();
 }
