@@ -42,7 +42,7 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
   const waits = new Map();
   // Codex's or ChatGPT's no, in plain words; why: what stands in the way (src/talk.js).
   // ChatGPT's 404 to a call is its plan (docs/VOICE.md); that a thread or a model wasn't found isn't.
-  const refusal = (m) => (/\b404\b/.test(m) && !/(thread|conversation|session|model)\W+(\w+\W+){0,3}not found/i.test(m) ? Object.assign(new Error(LINES.noplus), { why: 'noplus' }) : /API key/i.test(m) ? Object.assign(new Error(LINES.apikey), { why: 'apikey' }) : new Error(m));
+  const refusal = (m) => (/\b404\b/.test(m) && !/(thread|conversation|session|model)\W+(\w+\W+){0,3}not found/i.test(m.replace(/\b404 not found\b/ig, '404')) ? Object.assign(new Error(LINES.noplus), { why: 'noplus' }) : /API key/i.test(m) ? Object.assign(new Error(LINES.apikey), { why: 'apikey' }) : new Error(m));
   const say = (x) => { try { onEvent(x); } catch (e) { /* the page is gone */ } };
   const setState = (s, extra) => { state = s; if (s !== 'live') reader.clear(); say(Object.assign({ type: 'state', state: s }, extra || {})); };
   const send = (m) => { if (proc && proc.stdin.writable) proc.stdin.write(JSON.stringify(m) + '\n'); };
@@ -144,9 +144,8 @@ function setUp({ findCodex, run, acts, onEvent, log, trace }) {
         log('Voice:', p.message);
         // Refused after the call began: the next call goes with Codex's own.
         if (liveModel && (String(p.message || '').includes(liveModel) || /(unknown|unsupported|invalid|not (found|available|supported))\W+(\w+\W+){0,2}model|model\W+(\w+\W+){0,3}(unknown|unsupported|invalid|not (found|available|supported))/i.test(String(p.message || '')))) { liveModel = ''; setState('error', { message: 'That voice isn’t available. Start Talk again.' }); break; }
-        // Once it was live, their plan has voice: it broke off, and the next call may begin.
-        if (state === 'live') { setState('error', { message: /404|not found/i.test(p.message) ? 'The call broke off. Start Talk again.' : p.message }); break; }
-        { const e = refusal(p.message); setState('error', { message: e.message, why: e.why }); }
+        // ChatGPT gave the call, so their plan has voice: it broke off, and the next one may begin.
+        setState('error', { message: /404|not found/i.test(p.message) ? 'The call broke off. Start Talk again.' : p.message });
         break;
       case 'thread/realtime/closed': setState('off', { reason: p.reason }); threadId = ''; break;
       case 'item/completed': if (p.item && p.item.type === 'agentMessage' && p.item.text) say({ type: 'desk', text: p.item.text }); break;

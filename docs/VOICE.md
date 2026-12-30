@@ -111,7 +111,7 @@ Whether ChatGPT is connected is known before Talk is pressed, so nothing starts 
 - `src/talk.js` decides: `ready` (true, false, null: not looked yet), `why` (`none`: no Codex; `signedout`; `apikey`;
   `noplus`: Free or Go, or a call was refused for it, believed for an hour or until the account changes) and `line`, the
   words. A look that gets no answer changes nothing: the last clear one holds, and with none yet the call goes through.
-  Only a call refused before it was live says something of the plan; one that breaks off later doesn't.
+  Only a call refused before ChatGPT gave it says something of the plan; one that breaks off later doesn't.
 - `src/codex-account.js` asks Codex who is signed in and on what plan. `src/talk-main.js` looks as Pylon starts, when
   Codex's `auth.json` changes (its date, never what's in it), and when the window or a phone comes back and it wasn't ready.
 - The window has it in its state (`S.talk`), a phone in `look` and the event `talks` (`voice.V.can`). Pressed when it isn't

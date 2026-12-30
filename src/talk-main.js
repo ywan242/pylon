@@ -75,17 +75,16 @@ function connectStop(id) {
 // Ready by now, in whatever way (signed in from a terminal): nobody waits any more, and the code they had ends too. A
 // moment later: Codex writes its sign-in down just before it says it's through, and that end is to be heard.
 function over() {
-  if (talk.view().ready !== true || !by.size) return;
-  const here = [...by.values()].some((x) => x.how === 'browser');
+  if (talk.view().ready !== true || !talk.sure() || !by.size) return;
+  const code = codes.on_, page = [...by.values()].some((x) => x.how === 'browser') && signIns.codex && signIns.codex.proc;
   by.clear();
-  setTimeout(() => { if (by.size) return; codes.cancel(); if (here && signIns.codex) signIns.codex.cancel(); }, 5000).unref();
+  setTimeout(() => { if (code && codes.on_ === code) codes.cancel(); if (page && signIns.codex.proc === page) signIns.codex.cancel(); }, 5000).unref();
 }
-// A phone or another Mac taken off this one: the code it was shown is no good from then on, whoever else has it too (they
-// ask for another), or who holds that phone could still sign this Mac in as someone else.
-function taken(id) {
-  const x = by.get(id);
-  by.delete(id);
-  if (x && x.how === 'code' && x.state !== 'failed') codes.cancel();
+// A phone or another Mac taken off this one: a code that's out is no good from then on, whoever had it (it may have been
+// stopped there and wait on another, who asks for a new one), or who holds that phone could still sign this Mac in as someone else.
+function taken(id, late) {
+  const had = by.delete(id);
+  if (had || !late) codes.cancel();
 }
 // How a sign-in ended, for the screens that wait for it. Signed in: over for all of them, however they went about it.
 function ended(how, r) {
@@ -98,7 +97,7 @@ codes.on('done', (r) => { if (r.ok) onSignInDone('codex', r); ended('code', r); 
 function talkStart() {
   signIns.codex.on('open', () => { for (const x of by.values()) if (x.how === 'browser' && x.state === 'starting') x.state = 'waiting'; tellAll(); });
   signIns.codex.on('done', (r) => ended('browser', r));
-  devices.on('off', (id) => { taken(id); setTimeout(taken, 2000, id).unref(); }); // (once more: its link ends a moment later)
+  devices.on('off', (id) => { taken(id); setTimeout(taken, 2000, id, true).unref(); }); // (once more: its link ends a moment later)
   talk.look().catch(() => {});
 }
 

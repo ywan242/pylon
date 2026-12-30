@@ -17,7 +17,9 @@ function setUp({ find, auth, account, changed, other, trace }) {
   const why = () => (!is ? '' : is.why || (no && Date.now() - no.at < REFUSED_MS ? no.why : ''));
   // ready: null while Pylon hasn't looked yet.
   const view = () => { const w = why(); return { ready: is ? !w : null, why: w, line: LINES[w] || '' }; };
-  const tell = () => { const s = JSON.stringify(view()); if (s === was) return; was = s; trace(is && !why() ? 'ready' : `not ready: ${why()}`); changed(); };
+  // Not when it's only let through, for want of an answer.
+  const sure = () => !!is && !is.unsure;
+  const tell = () => { const s = JSON.stringify([view(), sure()]); if (s === was) return; was = s; trace(is && !why() ? 'ready' : `not ready: ${why()}`); changed(); };
   async function read(fresh) {
     const c = await find();
     if (!c || !c.ok) return { why: 'none' };
@@ -36,7 +38,7 @@ function setUp({ find, auth, account, changed, other, trace }) {
     let r;
     try { r = await read(o.fresh); } catch (e) { trace('couldn’t look:', e.message); r = is || { why: '' }; }
     lookedAt = Date.now();
-    if (r.unsure) r = is && !o.signed && !o.anew ? is : { why: '' };
+    if (r.unsure) r = is && !o.signed && !o.anew ? is : { why: '', unsure: true };
     // (An account that couldn't be told is taken for the one before.)
     const moved = is && ((is.why === '') !== (r.why === '') || is.why !== r.why || (is.who && r.who && is.who !== r.who));
     if (r.who === undefined && is && !moved) r.who = is.who;
@@ -53,7 +55,7 @@ function setUp({ find, auth, account, changed, other, trace }) {
     Object.assign(next.o, o);
     return next.p;
   }
-  return { look, view,
+  return { look, view, sure,
     // For a start: as it's known, or as soon as it is.
     ask: async () => (is ? view() : look()),
     // The user looks at Pylon again, maybe back from ChatGPT's page: what stands in the way may be gone.
