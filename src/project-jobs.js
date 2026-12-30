@@ -130,6 +130,13 @@ class ProjectJobs {
     }
     return null;
   }
+  // Of the jobs an answer may be on: the one its first line clearly fits best, by words only one of them has (its name, and what
+  // `to` asked of `from` for it: a branch, a version, a page). null: that's not clear.
+  fits(l, from, to, text) {
+    const has = l.map((j) => words([j.name, ...j.msgs.filter((m) => m.from === to.id && m.to === from.id).map((m) => m.line)].join(' '))), its = [...words(lineOf(text))];
+    const n = has.map((x) => its.filter((w) => x.has(w) && has.filter((y) => y.has(w)).length === 1).length), top = Math.max(...n), i = n.indexOf(top);
+    return top > 1 && n.every((k, m) => m === i || k * 2 <= top) ? l[i] : null;
+  }
   // A message goes from one to the other: its job, put in the list. want: { name, paused, done } as given with it, intro: it only
   // introduces an agent. → { job: what the message has of it, or undefined, words: for whoever sent it }
   // (A fault in here never stops the message: it goes without a job.)
@@ -142,7 +149,7 @@ class ProjectJobs {
   carried(from, to, text, want) {
     const p = this.o.project(from), at = Date.now();
     if (!p || p !== this.o.project(to)) return { words: want.name ? ' It went without the job: only those on one project share its jobs.' : '' };
-    let j = null, fresh = false, why = '', as = '', by = '', beside = null; // (beside: what it may be a part of)
+    let j = null, fresh = false, why = '', as = '', by = '', beside = null, owes = []; // (beside: what it may be a part of; owes: what else it may answer)
     const begin = (name, auto) => {
       fresh = true;
       by = auto ? 'auto' : 'name';
@@ -167,7 +174,13 @@ class ProjectJobs {
       const one = this.gave(from, 'name'), knows = on && on.msgs.some((m) => m.from === to.id || m.to === to.id), name = this.o.under(to, from) ? gist(text) : '';
       const with_ = one && one !== on && !knows && name ? one : null;
       if (with_ && !apart(name, with_)) j = under(one, name, 'you gave that out in this turn too');
-      else j = on || asked(to, from) || (this.o.under(to, from) && asked(from, to)) || null;
+      else {
+        // It was asked for several things and doesn't say which this is on. (What it hasn't read yet isn't one of them.)
+        const mail = (from.queue || []).map((m) => m.job && m.job.id), due = this.of(p).filter((x) => x.open.some((h) => h.from === to.id && h.to === from.id) && !mail.includes(x.id)), may = due.length && on && !due.includes(on) ? [on, ...due] : due;
+        j = may.length > 1 ? this.fits(may, from, to, text) : null;
+        if (!j && may.length > 1) owes = due;
+      }
+      if (!j) j = on || asked(to, from) || (this.o.under(to, from) && asked(from, to)) || null;
       if (!j && name) j = this.named(p, name) || (like(name) && under(like(name), name, 'the names say it’s the same')) || begin(name, true);
       if (fresh) beside = with_;
     }
@@ -176,6 +189,8 @@ class ProjectJobs {
     const own = why && as; // (what it would be called as a job of its own)
     this.put(j, from, to, text, at, by, why && key(j.name) === key(want.name) ? '' : as);
     const note = [`${fresh ? 'New job' : was === 'done' && j.open.length && !want.done ? 'Its job, open again' : 'Its job'}: “${j.name}”.`];
+    const more = owes.filter((x) => x !== j);
+    if (more.length) note.push(`You owe ${this.o.name(to.id) || 'it'} an answer on ${more.map((x) => `“${x.name}”`).join(' and ')} too: give that one with --job "${more[0].name}".`);
     const near = fresh && !want.own && this.near(j);
     if (near) note.push(`“${near.name}” is open too: if it’s the same, pyl agents jobs "${j.name}" --into "${near.name}" makes them one.`);
     else if (fresh && beside && !want.own) note.push(`If it’s a part of “${beside.name}”: pyl agents jobs "${j.name}" --into "${beside.name}".`);

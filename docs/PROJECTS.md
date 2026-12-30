@@ -135,6 +135,8 @@ job's messages), and the rest is read from the messages and from who works.
   message its turn answers; one it owes the receiver an answer on; or, to an agent under it, the one it gave that agent before.
   Else work for an agent under it begins one, named by the first sentence that asks for something. Thanks and word of how
   something went begin none. One Pylon named, whose receiver was asked for nothing after all (`tellEnded`), goes again.
+- One that owes answers on several and names none: the one its first line clearly fits best, by words only that job has (`fits`).
+  When that's not clear, the first it hasn't answered, and the sender reads which others wait and how to name one.
 - One piece of work is one row. A name that goes on where an open job's ends ("X", "X: the look"), or is the check of it, is that
   job (`same`); when each has words of its own ("… on the phone", "… on the Mac") the sender only reads that the other is open.
   Whoever is on a job someone gave it stays on it whatever name it gives, unless no word of that is the job's (`apart`), or
