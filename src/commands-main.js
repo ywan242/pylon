@@ -238,7 +238,6 @@ async function command(cmd, arg) {
     case 'ws-rename': { workspaces.rename(String(arg.id || ''), String(arg.name || '')); pushState(); sendPages('ws', null); return true; }
     case 'ws-archive': return removeWs(String(arg || '')).then(() => true);
     case 'site-suggest': return siteSuggest(String(arg || ''));
-    case 'ws-switch': return switchWs(String(arg || ''));
     case 'conns-filter': connsFilter = String(arg || ''); pushState(); return true;
     case 'ws-new': {
       const w = workspaces.add(String((arg || {}).name || ''));
