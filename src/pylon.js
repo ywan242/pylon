@@ -2679,18 +2679,19 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const pos = argv.slice(1).filter((a) => a !== '--sudo');
     const asAdmin = argv.includes('--sudo');
     let local = '', remote = '', data;
+    const there = (p) => (p.startsWith('~/') ? '~/' + shq(p.slice(2)) : shq(p)); // (the server's own ~, which it fills in only outside the quotes)
     if (copy) {
       if (pos.length !== 2) throw new Error('pyl ssh <conn> put <local file> <remote path> [--sudo] | get <remote path> <local file>');
       [local, remote] = copy === 'put' ? pos : [pos[1], pos[0]];
-      local = path.resolve(ctx.cwd || process.cwd(), local);
+      local = path.resolve(ctx.cwd || process.cwd(), local.replace(/^~(?=$|\/)/, require('os').homedir()));
       mayReach(local, ctx, copy === 'get');
       if (copy === 'put') {
         try { data = fs.readFileSync(local); } catch (e) { return { out: `Can't read ${local}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`, code: 66 }; }
         if (data.length > 100e6) return { out: `${local} is over 100 MB; copy it another way.`, code: 1 };
       }
     }
-    const cmd = copy === 'put' ? `${asAdmin ? 'sudo ' : ''}tee ${shq(remote)} > /dev/null`
-      : copy === 'get' ? `${asAdmin ? 'sudo ' : ''}cat ${shq(remote)}`
+    const cmd = copy === 'put' ? `${asAdmin ? 'sudo ' : ''}tee ${there(remote)} > /dev/null`
+      : copy === 'get' ? `${asAdmin ? 'sudo ' : ''}cat ${there(remote)}`
         : (at >= 0 ? argv.slice(at + 1) : argv).join(' ').trim();
     if (!cmd) throw new Error('pyl ssh <conn> -- <command>');
     const got = await serverIn(conn, who, ctx);
