@@ -11,6 +11,8 @@ const { steady, nextCard } = require('../ui/pages/steady.js');
 const { deckNew, deckOrder, deckTurn, deckFront, deckSplit, deckCut, deckScroll } = require('../ui/pages/deck.js');
 const { cardMover } = require('../ui/pages/cardmove.js');
 const { rowMover } = require('../ui/pages/rowmove.js');
+const { doWord, cardEnd, didRow, FAM_ICON, attOne, attRow, attFits, msgBox, famMark } = require('../ui/pages/family.js');
+const APPS = require('../src/app-icons.js');
 const { runHtml, runMover, runCopied, runPicked } = require('../ui/pages/runcard.js');
 const { spring, beat, less, still, fadeWords } = require('../ui/pages/words.js');
 const { talker } = require('./voice.js');
@@ -391,16 +393,24 @@ async function addPjFiles(list) {
 /* ---------- A conversation ---------- */
 const bar = (n) => `<div class="tb"><button class="ib" data-do="back" aria-label="Back">${I.back}</button><span class="n">${n ? mark(n) : ''}<b>${esc(n)}</b></span></div>`;
 const picBox = (k, n, what, cls) => `<button class="${cls}" data-pic="${esc(k)}:${n}:${what}" aria-label="Show the picture large"></button>`;
-const fileHtml = (f, k, n) => (f.img ? picBox(k, n, 'file', 'pic') : `<button class="fl" data-see="${esc(k)}:${n}:file">${I.file}<span>${esc(f.name)}</span></button>`);
-const thingHtml = (x, k, n) => `<button class="thing" data-see="${esc(k)}:${n}:thing"><span class="pv"${x.pic ? ` data-thumb="${esc(k)}:${n}:thing"` : ''}>${x.kind === 'sheet' ? I.sheet : x.kind === 'design' ? I.design : I.file}</span><span class="c"><b>${esc(x.name)}</b><small>${esc(x.sub)}</small></span>${I.right}</button>`;
+const fileHtml = (f, k, n) => (f.img ? picBox(k, n, 'file', 'pic') : attOne(fileOne(f, k, n)));
+// What's attached, as on the Mac (ui/pages/family.js). Their apps' own icons; a picture comes after (fillPics).
+const APP_OF = { design: 'designs', note: 'notes', sheet: 'sheets' };
+const appIcon = (kind) => (APP_OF[kind] ? `<img src="${esc(APPS.uri(APP_OF[kind], true))}" alt="">` : '');
+const fileOne = (f, k, n) => ({ name: f.name, pic: !!f.img, attrs: f.img ? `data-pic="${esc(k)}:${n}:file"` : `data-see="${esc(k)}:${n}:file" data-name="${esc(f.name)}"` });
+function thingOne(x, k, n) {
+  const w = /(can’t be found|archived)$/.exec(x.sub || ''), at1 = `${esc(k)}:${n}:thing`, pic = !!x.pic && !(w && w[1] !== 'archived') && (x.kind === 'pic' || /\.(png|jpe?g|gif|webp|heic)$/i.test(x.name));
+  return { name: x.name, note: w ? w[1] : '', off: !!w && w[1] !== 'archived', dim: !!w, icon: appIcon(x.kind), pic, attrs: pic ? `data-pic="${at1}"` : `data-see="${at1}" data-name="${esc(x.name)}"` };
+}
 // Its sounds, a row each in one box; how long each is, and its shape, come after (fillSounds).
 const heardRow = (x, n) => { const f = x.files[n]; return soundRow(`${x.k}:${n}:file`, f.name, S.auds.get(`${at()}:${x.k}:${n}:file`), { open: `data-see="${esc(x.k)}:${n}:file" data-name="${esc(f.name)}"`, full: twins(x.files.filter((y) => y.aud).map((y) => y.name), f.name) }); };
 const heardOf = (x) => soundBox((x.files || []).map((f, n) => (f.aud ? heardRow(x, n) : '')).filter(Boolean));
-function things(x) {
-  if (!(x.things || []).length && !(x.files || []).length) return '';
-  const some = (is) => (x.files || []).map((f, n) => (!f.aud && is(f) ? fileHtml(f, x.k, n) : '')).join(''), cards = (x.things || []).map((y, n) => thingHtml(y, x.k, n)).join('');
-  // Under an answer: pictures, sounds, the rest. In an agent's message: its sounds, then its cards.
-  return `<div class="things">${x.t === 'msg' ? heardOf(x) + cards + some(() => true) : some((f) => f.img) + heardOf(x) + some((f) => !f.img)}</div>`;
+// more: in one row, with what "+2" does; else all of them (big: the pictures large).
+function things(x, more, big) {
+  const l = (x.files || []).map((f, n) => [f, n]).filter(([f]) => !f.aud), of = (y) => y.map(([f, n]) => fileOne(f, x.k, n)), cards = (x.things || []).map((y, n) => thingOne(y, x.k, n));
+  // In an agent's message, and what it made: its sounds, then the rest. Under an answer: pictures, sounds, the other files.
+  if (x.t === 'msg' || cards.length) return heardOf(x) + attRow(cards.concat(of(l)), { more, big });
+  return l.filter(([f]) => f.img).map(([f, n]) => fileHtml(f, x.k, n)).join('') + heardOf(x) + attRow(of(l.filter(([f]) => !f.img)));
 }
 /* A command the agent suggested (ui/pages/runcard.js), on a card with Run, then one row. The Mac says how it stands (S.talk.runs); it's
    told which card, never the words. */
@@ -505,7 +515,7 @@ async function outLoad(V) {
 // thing it's about, as a row that opens it. Their pictures come by the card: whose it is, its question, which one.
 const cardPic = (id, q, n, what) => `${esc([id, q, n, what].join('|'))}`;
 const seenPick = (c) => c.options.length > 1 && c.options.every((o) => o.pic);
-const aboutHtml = (c, id) => (c.about || []).map((x, n) => { const k = cardPic(id, c.q, n, 'about'), v = `<span class="pv"${x.pic ? ` data-cpic="${k}"` : ''}>${x.kind === 'sheet' ? I.sheet : x.kind === 'design' ? I.design : I.file}</span><span class="c"><b>${esc(x.name)}</b><small>${esc(x.sub)}</small></span>`; return x.still ? `<div class="thing fth">${v}</div>` : `<button class="thing fth" data-csee="${k}" data-name="${esc(x.name)}">${v}${I.right}</button>`; }).join('');
+const aboutHtml = (c, id) => attRow((c.about || []).map((x, n) => { const k = cardPic(id, c.q, n, 'about'), pic = x.kind === 'pic' && !!x.pic; return { name: x.name, icon: x.kind === 'pic' ? FAM_ICON.pic : appIcon(x.kind), pic, still: x.still, attrs: `data-csee="${k}" data-name="${esc(x.name)}"${pic ? ` data-cpic="${k}"` : ''}` }; }), { big: true });
 const opsHtml = (c, id, on, attr, wait) => `<div class="ops">${c.options.map((o, i) => {
   const sel = on.has(i), t = `<span class="c"><b>${esc(o.label)}</b>${o.what ? `<small>${esc(o.what)}</small>` : ''}</span>${c.multi ? `<span class="ck">${I.tick(16)}</span>` : `<span class="sd">${I.tick(18)}</span>`}`, press = `${attr}="${i}" ${c.multi ? `aria-pressed="${sel}"` : ''} ${wait || ''}`;
   if (!seenPick(c)) return `<button class="op${sel ? ' on' : ''}" ${press}>${t}</button>`;
@@ -516,10 +526,13 @@ const opsHtml = (c, id, on, attr, wait) => `<div class="ops">${c.options.map((o,
 // under the question's own key. They go with an answer that's tapped. (c.own: a Mac that takes them so.)
 const ownKey = (q) => `q:${q}`, ownHas = (q) => !!((S.drafts[ownKey(q)] || '').trim() || (S.files[ownKey(q)] || []).length);
 const ownPics = (q) => (S.files[ownKey(q)] || []).map((f, i) => `<div>${f.url ? `<img src="${esc(f.url)}" alt="">` : `<span>${esc(f.name)}</span>`}<button class="rm" data-orm="${i}" aria-label="Remove ${esc(f.name)}"><i>${I.x(14)}</i></button></div>`).join('');
-function ownHtml(c, wait) {
-  if (!c.own) return '';
+// send: with several to pick, the attributes of the word that sends them: beside its box.
+function ownHtml(c, wait, send) {
+  const go = c.multi && send ? doWord('Send', 'yes', `${send} ${wait || ''}`) : '';
+  if (!c.own) return go ? cardEnd('', go) : '';
   const hint = c.options.length ? 'Or reply in your own words' : 'Your answer', l = ownPics(c.q);
-  return `<div class="pown" data-own="${esc(c.q)}"><div class="pics"${l ? '' : ' hidden'}>${l}</div><div class="pln"><textarea class="ptx" rows="1" placeholder="${hint}" aria-label="${hint}" enterkeyhint="enter" ${wait || ''}>${esc(S.drafts[ownKey(c.q)] || '')}</textarea><button class="ib" data-oadd aria-label="Add a photo or file" ${wait || ''}>${I.plus}</button><button class="snd" data-osend aria-label="Send"${ownHas(c.q) ? '' : ' hidden'} ${wait || ''}><span>${I.send}</span></button></div></div>`;
+  const box = `<div class="pown" data-own="${esc(c.q)}"><div class="pics"${l ? '' : ' hidden'}>${l}</div><div class="pln"><textarea class="ptx" rows="1" placeholder="${hint}" aria-label="${hint}" enterkeyhint="enter" ${wait || ''}>${esc(S.drafts[ownKey(c.q)] || '')}</textarea><button class="ib" data-oadd aria-label="Add a photo or file" ${wait || ''}>${I.plus}</button>${go ? '' : `<button class="snd" data-osend aria-label="Send"${ownHas(c.q) ? '' : ' hidden'} ${wait || ''}><span>${I.send}</span></button>`}</div></div>`;
+  return go ? `<div class="powns">${box}${go}</div>` : box;
 }
 // Around drawing cards anew: the keyboard stays where it was. → what puts it back.
 function ownStay() {
@@ -527,7 +540,8 @@ function ownStay() {
   return () => { const n = q && document.activeElement !== t && app.querySelector(`.pown[data-own="${CSS.escape(q)}"] textarea`); if (n && !n.disabled) { n.focus({ preventScroll: true }); n.setSelectionRange(a, b); } };
 }
 const ownGrow = (t) => { t.style.height = '44px'; if (t.value) t.style.height = `${Math.min(160, Math.max(44, t.scrollHeight))}px`; };
-function ownDraw(q) { for (const b of app.querySelectorAll(`.pown[data-own="${CSS.escape(q)}"]`)) { const l = ownPics(q), x = b.querySelector('.pics'); x.innerHTML = l; x.hidden = !l; b.querySelector('.snd').hidden = !ownHas(q); ownGrow(b.querySelector('textarea')); } }
+const sendShow = (b, q) => { const x = b.querySelector('.snd'); if (x) x.hidden = !ownHas(q); }; // (with several to pick there's a word for it)
+function ownDraw(q) { for (const b of app.querySelectorAll(`.pown[data-own="${CSS.escape(q)}"]`)) { const l = ownPics(q), x = b.querySelector('.pics'); x.innerHTML = l; x.hidden = !l; sendShow(b, q); ownGrow(b.querySelector('textarea')); } }
 // Words, files and what was picked, as one message: it waits like any other while the Mac is away.
 function ownSend(id, q, picked) {
   const k = ownKey(q), files = S.files[k] || [], m = { mid: rand(9), id, own: true, picked, text: (S.drafts[k] || '').trim(), files: files.map(({ name: n, type, data }) => ({ name: n, type, data })), q, at: Date.now() };
@@ -542,17 +556,15 @@ function ownSend(id, q, picked) {
 const NEAR = new Map(); // the question → what's ticked, in one with several to pick
 const picks = (q) => { if (!NEAR.has(q)) NEAR.set(q, new Set()); return NEAR.get(q); };
 const labels = (c) => [...picks(c.q)].sort((m, n) => m - n).map((n) => c.options[n].label);
+const detailOf = (c) => `<div class="d${c.mono ? ' mono' : ''}">${esc(c.detail)}</div>`;
+const endOf = (detail, about, words) => (about ? detail + about + cardEnd('', words) : cardEnd(detail, words));
+const yesNo = (c, no, yes) => doWord(c.no, 'no', no) + doWord(c.yes, c.risky ? 'bad' : 'yes', yes);
 function needHtml(x) {
   const c = x.card, on = NEAR.get(x.card && x.card.q) || new Set();
-  if (!c) return `<div class="did said">${I.tick(16)}<span><b>${esc(x.who)}</b> · ${esc(x.said)}</span></div>`;
-  let h = `<div class="ask near" data-q="${esc(c.q)}"><div class="in"><div class="q"><span>${esc(x.who)} · </span>${c.risky ? '<i>Risky</i><span> · </span>' : ''}${esc(c.title)}</div>${c.detail && c.k !== 'mac' ? `<div class="d${c.mono ? ' mono' : ''}">${esc(c.detail)}</div>` : ''}`;
-  h += aboutHtml(c, x.id);
-  if (c.k === 'question') h += opsHtml(c, x.id, on, 'data-near') + ownHtml(c);
-  h += '</div>';
-  if (c.k === 'approve') h += `<div class="bs"><button class="bt soft" data-near="deny">${esc(c.no)}</button><button class="bt p${c.risky ? ' risk' : ''}" data-near="allow">${esc(c.yes)}</button></div>`;
-  else if (c.k === 'question' && c.multi) h += '<div class="bs"><button class="bt p" data-near="send">Send</button></div>';
-  else if (c.k !== 'question' || (!c.options.length && !c.own)) h += `<div class="bs"><button class="bt p" data-visit="${esc(x.id)}">Open</button></div>`;
-  return h + '</div>';
+  if (!c) return didRow({ cls: 'said', sign: 'ok', html: `<span><b>${esc(x.who)}</b> · ${esc(x.said)}</span>` });
+  const h = `<div class="ask near" data-q="${esc(c.q)}"><div class="in"><div class="q"><span>${esc(x.who)} · </span>${c.risky ? '<i>Risky</i><span> · </span>' : ''}${esc(c.title)}</div>`, detail = c.detail && c.k !== 'mac' ? detailOf(c) : '', about = aboutHtml(c, x.id);
+  if (c.k === 'question' && (c.options.length || c.own)) return `${h}${detail}${about}${opsHtml(c, x.id, on, 'data-near')}${ownHtml(c, '', 'data-near="send"')}</div></div>`;
+  return h + endOf(detail, about, c.k === 'approve' ? yesNo(c, 'data-near="deny"', 'data-near="allow"') : doWord('Open', 'yes', `data-visit="${esc(x.id)}"`)) + '</div></div>';
 }
 // The row's own arrow: whose card it's on, and what's ticked there.
 function ownGo(b) {
@@ -586,15 +598,15 @@ function itemHtml(x) {
   if (x.t === 'you') return `${(x.files || []).length ? `<div class="yf">${x.files.map((f, n) => fileHtml(f, x.k, n)).join('')}</div>` : ''}${x.text || x.re ? `<div class="you">${x.by ? `<small>${esc(x.by)}</small>` : ''}${x.on || x.re ? `<small>${esc(x.re || `On ${x.on}`)}</small>` : ''}${esc(x.text)}</div>` : ''}`;
   if (x.t === 'say') return sayHtml(x);
   if (x.t === 'msg') {
-    const g = gist(x.text), long = x.to || isLong(x.text);
-    const head = `<button class="mh" ${long ? `data-open="${esc(x.k)}" aria-expanded="${open}"` : 'disabled'}>${mark(x.who, 'sm')}<b>${x.to ? '<i>To </i>' : ''}${esc(x.who)}</b><time>${esc(timeOf(x.at))}</time>${long ? `<span class="f">${open ? 'Fold' : 'Show all'}${I.down}</span>` : ''}</button>`;
-    return `<div class="msg${open ? ' open' : ''}">${head}${open || !long ? `<div class="rich">${md(loose(x.text))}</div>` : `<div class="m1">${esc(g.first)}</div>${g.rest && !x.to ? `<div class="m2">${esc(g.rest)}</div>` : ''}`}${x.to && !open ? '' : things(x)}</div>`;
+    const g = gist(x.text), at1 = `data-open="${esc(x.k)}"`, long = x.to || isLong(x.text, 5, 42);
+    if (x.to && !open) return `<button class="fm-row" ${at1} aria-expanded="false">${FAM_ICON.go}<b>To ${esc(x.who)}</b><span class="fm-x">${esc(g.first || [].concat(x.things || [], x.files || []).map((y) => y.name).join(', '))}</span>${FAM_ICON.down}</button>`;
+    return msgBox({ press: at1, mark: famMark(x.who), name: `<b class="fm-name">${x.to ? '<i>To</i> ' : ''}${esc(x.who)}</b>`, time: timeOf(x.at), fold: at1, long, open, html: open || !long ? md(loose(x.text)) : '', first: g.first, rest: g.rest, atts: things(x, open ? '' : at1, open) });
   }
   if (x.t === 'did') {
     const t = `${esc(x.text)}${x.bad ? `<em>${x.list.length ? `${x.bad} failed` : 'failed'}</em>` : ''}`;
-    return x.list.length ? `<button class="did${open ? ' open' : ''}" data-open="${esc(x.k)}" aria-expanded="${open}"><span>${t}</span>${I.down}</button>${open ? `<ul class="dl">${x.list.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}` : `<div class="did"><span>${t}</span>${x.going ? '<span class="car"></span>' : ''}</div>`;
+    return x.list.length ? `${didRow({ open, press: `data-open="${esc(x.k)}"`, chev: FAM_ICON.down, html: `<span>${t}</span>` })}${open ? `<ul class="dl">${x.list.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}` : didRow({ sign: x.sign, html: `<span>${t}</span>${x.going && !x.sign ? '<span class="car"></span>' : ''}` });
   }
-  if (x.t === 'things') return things(x);
+  if (x.t === 'things') return things(x, open ? '' : `data-open="${esc(x.k)}"`);
   if (x.t === 'need') return x.card ? '' : needHtml(x); // (while it waits it's over the box: drawCard)
   return `<div class="meta${x.bad ? ' bad' : ''}">${esc(x.text)}</div>`;
 }
@@ -649,7 +661,7 @@ function drawTalk(from) {
   runMoves.go(runs, by);
 }
 // What the user answered, among the last rows: a line that wasn't there rises into the conversation.
-const ROWS = '#items > :nth-last-child(-n+30) :is(.you, .did.said), #tail .you';
+const ROWS = '#items > :nth-last-child(-n+30) :is(.you, .fm-did.said), #tail .you';
 const answers = () => new Set([...app.querySelectorAll(ROWS)].map((x) => x.textContent));
 function answersCome(were) {
   if (document.hidden) return;
@@ -665,7 +677,7 @@ function drawTail() {
   if (t.site) h += '<div id="sitehere"></div>';
   if (t.error) h += `<div class="meta bad">${esc(gist(t.error).first)}</div>`;
   for (const m of t.queue) h += `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>${m.text ? `<div class="you">${m.by ? `<small>${esc(m.by)}</small>` : ''}${m.who || m.re ? `<small>${esc(m.who || m.re)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}<div class="meta r1">${m.after ? `Queued after ${esc(m.after)}` : 'Goes when this step is done'}${m.after || m.by ? '' : `<button data-now="${esc(m.id)}">Send now</button>`}</div>`;
-  for (const m of mine) { const said = [...(m.picked || []), m.text].filter(Boolean).join('\n'); h += `${m.files.length ? `<div class="yf">${m.files.map((f) => `<span class="fl">${I.file}<span>${esc(f.name)}</span></span>`).join('')}</div>` : ''}${said ? `<div class="you">${esc(said)}</div>` : ''}${S.up ? '' : `<div class="meta r1">Goes when ${esc(mac())} is back</div>`}`; }
+  for (const m of mine) { const said = [...(m.picked || []), m.text].filter(Boolean).join('\n'); h += `${m.files.length ? `<div class="yf">${m.files.map((f) => attOne({ name: f.name, still: true })).join('')}</div>` : ''}${said ? `<div class="you">${esc(said)}</div>` : ''}${S.up ? '' : `<div class="meta r1">Goes when ${esc(mac())} is back</div>`}`; }
   if (t.status === 'stopped') h += `<div class="meta">${t.cut ? 'Stopped when Pylon restarted.' : 'Stopped.'}</div>`;
   if (t.now) h += '<div class="rowroom"></div>'; // (the row at work stands over it, always last)
   $('#tail').innerHTML = h;
@@ -820,28 +832,27 @@ function drawCard(quiet) {
   else if (!c) box.innerHTML = `<button class="fd" ${at1(l[0])} data-do="dopen" aria-expanded="false" aria-label="Show what waits"><span class="dot"></span><span class="t">${whose(l[0])}${asks1(l[0])}</span>${l.length > 1 ? `<i>${l.length - 1} more</i>` : ''}${I.up2}</button>`;
   else {
     const wait = S.busy === c.q || c.going ? 'disabled' : '', on = picks(c.q), { ask, rest } = c.k === 'question' ? deckSplit(c.title) : { ask: c.title, rest: '' }, long = c.k === 'question' && !rest && c.title.length > 60, more = stays ? box.querySelector('.nx') : null;
-    let h = `<div class="stk" ${at1(c)}>${more ? more.outerHTML : n ? `<button class="nx" ${at1(n)} data-do="dnext" aria-label="Show the next"><span class="t">${whose(n)}${asks1(n)}</span>${l.length > 2 ? `<i>${l.length - 2} more</i>` : ''}${I.right}</button>` : ''}<div class="ask${(c.k === 'page' || (c.page && c.k !== 'code')) && !S.done && c.id === S.talk.id ? ' turn" data-do="site' : ''}">${S.done ? '' : `<button class="fo" data-do="dfold" aria-label="Fold">${I.down}</button>`}<div class="in"><div class="q${long ? ' cut3' : ''}">${l.length > 1 || c.id !== S.talk.id ? whose(c) : ''}${c.risky ? '<i>Risky</i><span> · </span>' : ''}${long ? `<b data-full="${esc(c.title)}"></b>` : esc(ask)}</div>${rest ? `<div class="d rest"><b data-full="${esc(rest)}"></b></div>` : ''}${c.detail ? `<div class="d${c.mono ? ' mono' : ''}">${esc(c.detail)}</div>` : ''}`;
-    if (!S.done) h += aboutHtml(c, c.id);
-    if (c.k === 'question' && !S.done) h += opsHtml(c, c.id, on, 'data-op', wait) + ownHtml(c, wait);
-    h += '</div>';
-    if (S.done) h += `<div class="done">${I.tick()}Answered on ${esc(S.done.by)}</div>`;
-    else if (c.k === 'approve') h += `<div class="bs"><button class="bt soft" data-say="deny" ${wait}>${esc(c.no)}</button><button class="bt p${c.risky ? ' risk' : ''}" data-say="allow" ${wait}>${esc(c.yes)}</button></div>`;
+    let h = `<div class="stk" ${at1(c)}>${more ? more.outerHTML : n ? `<button class="nx" ${at1(n)} data-do="dnext" aria-label="Show the next"><span class="t">${whose(n)}${asks1(n)}</span>${l.length > 2 ? `<i>${l.length - 2} more</i>` : ''}${I.right}</button>` : ''}<div class="ask${(c.k === 'page' || (c.page && c.k !== 'code')) && !S.done && c.id === S.talk.id ? ' turn" data-do="site' : ''}">${S.done ? '' : `<button class="fo" data-do="dfold" aria-label="Fold">${I.down}</button>`}<div class="in"><div class="q${long ? ' cut3' : ''}">${l.length > 1 || c.id !== S.talk.id ? whose(c) : ''}${c.risky ? '<i>Risky</i><span> · </span>' : ''}${long ? `<b data-full="${esc(c.title)}"></b>` : esc(ask)}</div>${rest ? `<div class="d rest"><b data-full="${esc(rest)}"></b></div>` : ''}`;
+    const detail = c.detail ? detailOf(c) : '', about = S.done ? '' : aboutHtml(c, c.id), end = (words) => { h += endOf(detail, about, words); }, stop = (label) => doWord(label, 'no', `data-do="decline" ${wait}`);
+    const site = (words, gray) => `${detail}${about}<div class="tl"><button class="tn${gray ? ' gray' : ''}" data-do="site" ${c.k === 'page' ? '' : wait}><span class="chip">${esc(((c.mark || {}).letter || c.site || '?').slice(0, 1).toUpperCase())}</span><span>Open ${esc(c.site)}</span>${I.right}</button>${words}</div>`;
+    if (S.done) h += `${detail}<div class="done">${I.tick()}Answered on ${esc(S.done.by)}</div>`;
+    else if (c.k === 'question') h += `${detail}${about}${opsHtml(c, c.id, on, 'data-op', wait)}${ownHtml(c, wait, 'data-do="picked"')}`;
+    else if (c.k === 'approve') end(yesNo(c, `data-say="deny" ${wait}`, `data-say="allow" ${wait}`));
     // (Another agent's key, payment, sign-in or step on a page: in its own conversation.)
-    else if (c.id !== S.talk.id && c.k !== 'question') h += `<div class="bs"><button class="bt p" data-go="${esc(c.id)}" data-q="${esc(c.q)}">Open</button></div>`;
-    else if (c.k === 'run') h += `<div class="bs"><button class="bt soft" data-rsay="no" ${wait}>${esc(c.no)}</button><button class="bt p" data-rsay="yes" ${wait}>${esc(c.yes)}</button></div>`;
-    else if (c.k === 'code') h += `<div class="codein otp"><input id="otp" aria-label="Code" type="text" inputmode="${c.letters ? 'text' : 'numeric'}" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="14" ${wait}>${c.n ? '<div class="boxes" aria-hidden="true"></div>' : ''}</div><div class="bs"><button class="bt soft" data-do="decline" ${wait}>${esc(c.no)}</button><button class="bt p" data-do="code" ${wait}>${S.busy === c.q ? 'Signing in…' : 'Send'}</button></div>`;
-    // The Mac's card (ui/pages/needs.js, turnRow): the site, the other ways, and last the likeliest.
+    else if (c.id !== S.talk.id) end(doWord('Open', 'yes', `data-go="${esc(c.id)}" data-q="${esc(c.q)}"`));
+    else if (c.k === 'run') end(yesNo(c, `data-rsay="no" ${wait}`, `data-rsay="yes" ${wait}`));
+    else if (c.k === 'code') h += `${detail}${about}<div class="codein otp"><input id="otp" aria-label="Code" type="text" inputmode="${c.letters ? 'text' : 'numeric'}" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="14" ${wait}>${c.n ? '<div class="boxes" aria-hidden="true"></div>' : ''}</div>${cardEnd('', stop(c.no) + doWord(S.busy === c.q ? 'Signing in…' : 'Send', 'yes', `data-do="code" ${wait}`))}`;
+    // The Mac's card (ui/pages/needs.js, turnRow): the site, and the other ways; signing in right here, when it can, is a word under it.
     else if (c.page) {
-      const big = ['google', 'fill'].filter((x) => act(c, x)), going = !!wait;
-      h += `<div class="tl"><button class="tn" data-do="site" ${wait}><span class="chip">${esc(((c.mark || {}).letter || c.site || '?').slice(0, 1).toUpperCase())}</span><span>Open ${esc(c.site)}</span>${I.right}</button>${act(c, 'page-done') ? `<button class="qt" data-act="page-done" ${wait}>I’m signed in</button>` : ''}<button class="qt" data-do="decline" ${wait}>${esc(c.no)}</button></div>`
-        + big.map((x, i) => `<button class="bt big sg ${i === big.length - 1 ? 'p' : 'soft'}" data-act="${x}" ${wait}>${going && i === big.length - 1 ? 'Signing in…' : x === 'fill' ? 'Sign in' : 'Continue with Google'}</button>`).join('');
+      const here = ['google', 'fill'].filter((x) => act(c, x)), done = act(c, 'page-done') ? doWord('I’m signed in', '', `data-act="page-done" ${wait}`) : '';
+      h += here.length ? site(done, true) + cardEnd('', stop(c.no) + here.map((x, i) => doWord(wait && i === here.length - 1 ? 'Signing in…' : x === 'fill' ? 'Sign in' : 'Continue with Google', i === here.length - 1 ? 'yes' : '', `data-act="${x}" ${wait}`)).join('')) : site(done + stop(c.no));
     }
-    else if (c.k === 'mac' && c.no) h += `<div class="bs"><button class="bt soft" data-do="decline" ${wait}>${esc(c.no)}</button></div>`;
-    else if (c.k === 'page') h += `<div class="tl"><button class="tn" data-do="site"><span class="chip">${esc(((c.mark || {}).letter || c.site || '?').slice(0, 1).toUpperCase())}</span><span>Open ${esc(c.site)}</span>${I.right}</button><button class="qt" data-do="pagenot" ${wait}>${esc(c.no)}</button></div>`;
-    else if (c.multi) h += `<div class="bs"><button class="bt p" data-do="picked" ${wait}>Send</button></div>`;
+    else if (c.k === 'page') h += site(doWord(c.no, 'no', `data-do="pagenot" ${wait}`));
+    else if (c.k === 'mac' && c.no) end(stop(c.no));
+    else h += detail + about;
     const had = c.k === 'code' && $('#otp'), here = had && document.activeElement === had, v = c.k === 'code' && S.code && S.code.q === c.q ? S.code.v : '';
     const stay = ownStay(), y = was === now && box.querySelector('.in') ? box.querySelector('.in').scrollTop : 0;
-    box.innerHTML = h + '</div></div>';
+    box.innerHTML = h + '</div></div></div>';
     const chip = box.querySelector('.tn .chip'); if (chip && c.mark && c.mark.color) { chip.style.background = c.mark.color; chip.style.color = c.mark.fg || '#fff'; } // (the page allows no style in its words)
     cutWords(); box.querySelector('.in').scrollTop = y;
     for (const t of box.querySelectorAll('.pown textarea')) ownGrow(t);
@@ -1078,7 +1089,7 @@ function fillPics() {
   }
   for (const b of app.querySelectorAll('[data-pic]:not([data-on]), [data-thumb]:not([data-on])')) {
     b.dataset.on = '1';
-    pic(b.dataset.pic || b.dataset.thumb).then((src) => { if (src) { const i = new Image(); i.alt = ''; i.src = src; b.replaceChildren(i); } else if (b.dataset.pic) b.hidden = true; }).catch(() => { delete b.dataset.on; });
+    pic(b.dataset.pic || b.dataset.thumb).then((src) => { if (src) { const i = new Image(); i.alt = ''; i.src = src; b.replaceChildren(i); } else if (b.matches('.fm-pic')) b.replaceWith(el(attOne({ name: b.title, note: 'can’t be found', off: true, icon: FAM_ICON.pic }))); else if (b.dataset.pic) b.hidden = true; }).catch(() => { delete b.dataset.on; });
   }
 }
 async function tune(id, k) {
@@ -1584,7 +1595,12 @@ app.addEventListener('click', (e) => {
     b.closest('.op').classList.toggle('on'); b.setAttribute('aria-pressed', on.has(i));
     return;
   }
-  if ((b = q('[data-open]'))) { const k = b.dataset.open; if (S.open.has(k)) S.open.delete(k); else S.open.add(k); S.end = false; const g = b.closest('.list-in'), x = S.talk.items.find((y) => y.k === k); g.replaceWith(group(x)); fillPics(); return; }
+  if ((b = q('[data-open]'))) {
+    const k = b.dataset.open; if (S.open.has(k)) S.open.delete(k); else S.open.add(k); S.end = false; const g = b.closest('.list-in'), x = S.talk.items.find((y) => y.k === k), to = group(x); g.replaceWith(to); fillPics();
+    // Folded from further down: its top comes back into view.
+    const sc = $('.scroll'), up = to.getBoundingClientRect().top - sc.getBoundingClientRect().top; if (up < 0 && !S.open.has(k)) sc.scrollTop += up - 8;
+    return;
+  }
   if ((b = q('[data-try]'))) { if (!S.out.some((m) => m.id === S.talk.id)) send(b.dataset.try); return; } // (tapped twice: once)
   if ((b = q('[data-now]'))) { b.disabled = true; call('now', { id: S.talk.id, qid: b.dataset.now }).catch((err) => drop(err.message)); return; }
   if ((b = q('.pown'))) {
@@ -1605,12 +1621,14 @@ app.addEventListener('click', (e) => {
 app.addEventListener('input', (e) => {
   if (e.target.id === 'code') { const v = typed(); e.target.value = v; boxes(); $('.err').hidden = true; if (v.length === 8) { e.target.blur(); sendCode(v); } }
   if (e.target.id === 'otp') { const c = S.card, v = otp(); if (c.n && v.length === c.n) sendOtp(); }
-  if (e.target.matches('.pown textarea')) { const o = e.target.closest('.pown').dataset.own, v = e.target.value; if (v) S.drafts[ownKey(o)] = v; else delete S.drafts[ownKey(o)]; saveDrafts(); ownGrow(e.target); e.target.closest('.pown').querySelector('.snd').hidden = !ownHas(o); }
+  if (e.target.matches('.pown textarea')) { const o = e.target.closest('.pown').dataset.own, v = e.target.value; if (v) S.drafts[ownKey(o)] = v; else delete S.drafts[ownKey(o)]; saveDrafts(); ownGrow(e.target); sendShow(e.target.closest('.pown'), o); }
   if (e.target.id === 'text') { const v = e.target.value; if (v) S.drafts[S.talk.id] = v; else delete S.drafts[S.talk.id]; saveDrafts(); grow(); drawSend(); }
 });
 app.addEventListener('keydown', (e) => { if (e.target.id === 'otp' && e.key === 'Enter') { e.preventDefault(); sendOtp(); } if (e.target.id === 'field' && e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); siteType(); } });
 app.addEventListener('submit', (e) => { e.preventDefault(); if (e.target.className === 'pjnew') makePjAgent(); });
 app.addEventListener('change', (e) => { if (e.target.id === 'pfile') { const l = [...e.target.files]; e.target.value = ''; picking = 0; addPjFiles(l); return; } if (e.target.id === 'file') { const l = [...e.target.files]; e.target.value = ''; adding++; picking = 0; attach(l, adds).finally(() => { adding--; }); } });
+
+attFits(); // how many attachments fit in a row
 
 /* ---------- The phone itself ---------- */
 // The keyboard covers the page instead of making it smaller: the page gets as high as what's left.

@@ -228,7 +228,7 @@ function gist(text) {
   if (first.length > 180) { const m = /^.{20,180}?[.!?:](?=\s)/.exec(first), n = m ? m[0].length : first.lastIndexOf(' ', 170) > 20 ? first.lastIndexOf(' ', 170) : 170; rest = `${first.slice(n).trim()} ${rest}`; first = first.slice(0, n) + (m ? '' : '…'); }
   return { first, rest: rest.slice(0, 500) };
 }
-const isLong = (text) => String(text || '').split('\n').filter((l) => l.trim()).reduce((n, l) => n + Math.ceil(l.length / 95), 0) > 4;
+const isLong = (text, most = 4, wide = 95) => String(text || '').split('\n').filter((l) => l.trim()).reduce((n, l) => n + Math.ceil(l.length / wide), 0) > most;
 // Agents write a heading right above its list, and go on right after it: each gets a paragraph of
 // its own, so md() draws them as headings and lists.
 function loose(text) {

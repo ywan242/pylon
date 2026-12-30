@@ -5,10 +5,10 @@ conversations and cards, and sends what the person writes and answers. Drawn in 
 
 | Where | What |
 | --- | --- |
-| `phone/app.js` | The app: first time, Home, a conversation, its cards (several over one box: `ui/pages/deck.js`, how they move: `ui/pages/cardmove.js`; the row at work: `ui/pages/rowmove.js`; a suggested command: `ui/pages/runcard.js`; as on the Mac), the message box |
+| `phone/app.js` | The app: first time, Home, a conversation, its cards (several over one box: `ui/pages/deck.js`, how they move: `ui/pages/cardmove.js`; the row at work: `ui/pages/rowmove.js`; a suggested command: `ui/pages/runcard.js`; messages between agents and what's attached: `ui/pages/family.js`; as on the Mac), the message box |
 | `phone/saying.js` | An answer as it's being written: its words, and the glide at the end |
 | `phone/node.js`, `shim-*.js`, `globals.js` | What `src/link.js` needs of Node, for a browser |
-| `relay/phone/` | What the relay serves at `/phone/`: `index.html`, `app.css`, and `app.js`, **built** from `phone/app.js` by `scripts/build-phone.js`. Never edit that one |
+| `relay/phone/` | What the relay serves at `/phone/`: `index.html`, `app.css`, and what `scripts/build-phone.js` puts there: `app.js`, **built** from `phone/app.js`, and `family.css`, a copy of `ui/pages/family.css`. Never edit those two |
 | `src/phone.js` | The Mac's side: all a phone may ask, and what it's sent |
 | `forPhones` in `src/main.js` | What that stands on: tasks, cards, replies, pictures |
 | `phoneStart` in `src/devices.js` | The QR code and the code under it |

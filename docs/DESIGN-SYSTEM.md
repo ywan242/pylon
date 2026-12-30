@@ -257,11 +257,11 @@ the right.
 
 **Steps** (`.sgroup`, task page). What the agent did between its words is one 28px row, never a list: the icons of the apps and sites it used (a click shows that page beside the task), then counts by icon ("2 commands", "3 edits") and what failed in `--bad`. While it works, the same row is live: the icon of what's in use with a small agent-colored dot, what it's doing in words (a soft light passes over them), and the time. Only the words and the icon change, so nothing under or above moves; it stays in view above the reply box while you read further up. Opened, the steps are one line each in a box (icon, what it did, what came of it, how long); a step opens what it did part by part, what came back, and the command one click further. The row stays at the top while you're anywhere in the box, so one click closes it, and it stays where it is on screen. It's for what's happening, never for a question: those are action cards.
 
-**A job handed over** (`.sent.job`, Assistant's page). Who has it, its workspace in `--text-faint`, the
+**A job handed over** (`.fm-row.job`, Assistant's page), a row without a frame. Who has it, its workspace in `--text-faint`, the
 job in a few words, and how it's going at the right: Queued, Working with the time (from a minute on),
 Needs you, No answer yet (its turn is over, it has not written back), Done, Stopped, Failed (`--bad`).
 The same row stays where it was said and only its state changes; Needs you, No answer yet and Failed
-have an Open button. The job's words are cut first, the state never. A click unfolds what was sent.
+have Open, a plain word. The job's words are cut first, the state never. A click unfolds what was sent.
 An agent that works in more than one workspace says which at the end of its row of steps, after a
 hairline ("Acme shop", "2 workspaces"), and on the cards of what it made.
 
@@ -271,20 +271,20 @@ try, as rows that put their words in the box (nothing is sent until the person d
 **Action card** `ask`: the one form for anything that asks the person to decide or do something:
 an agent's question, an approval, a key or a card to give, a sign-in to finish. (A command to run in the person's own terminal: below.)
 A new kind of ask uses this card; it never gets a card, banner or box of its own.
-- *Answers* (`askRows`, needs.js): one outlined list, a line between them, what each means under it,
-  its number at the end; the lit row is where the keys are. Several to pick: a box in front of each.
-- *Look:* `--ask` with `--ask-text`, `--r-xl`, 12px 14px padding, `--e-2` plus the `--ask-ring`.
-  In light, the shadow makes it stand out, and nothing else in a conversation has one; its main
-  button is its only dark part. In dark, it's one step brighter than what's around it.
+Drawn in "Cards in a conversation, one family"; its parts are in `ui/pages/family.js` and `family.css`, the Mac's and the phone's.
+- *Look:* `--ask` with `--ask-text`, `--r-xl`, `--e-2` plus the `--ask-ring`. In light, the shadow makes it stand out, and
+  nothing else in a conversation has one. In dark, it's one step brighter than what's around it. No fill inside it.
 - *Words:* who asks as a muted `--ask-dim` prefix, then one sentence ("Claude Code · Run this on
-  pylon-server?"). No title, no badge, no header row. Detail only when it's the thing acted on.
-- *The thing acted on:* a command or a field sits in an `--ask-well` (`--r-lg`, mono for code).
-- *Answers:* a choice is rows with quiet digits (keys 1–9 pick, the lit row `--ask-soft`); an action
-  is buttons, 30px high, 10px apart: primary `--ask-text` on `--ask`, the rest `--ask-soft`, a
-  dangerous one `--bad`. A verb on each ("Run it", "Not now"), never OK/Cancel.
+  pylon-server?"). No title, no badge, no header row. Detail only when it's the thing acted on: gray, or a command in mono.
+- *Answers* (`askRows`, needs.js): rows without a frame, a hairline between them, what each means under it, its number at the
+  end (keys 1–9 pick); the lit row is where the keys are. Several to pick: a box in each. Own words: the row under them, with
+  Done (the phone: Send) beside it when there are several to pick.
+- *What it does* (`doWord`, `cardEnd`): plain words, never a filled button, at the right of the last line, or under it when they
+  don't fit. The likeliest is last, in `--act`, a dangerous one in `--bad`, "Not now" gray and first. A verb on each ("Run it"),
+  never OK or Cancel. `--act` is the one place the color of an action word is set. Under the pointer a soft fill that reaches
+  outside the word, so the word stays in line with the card's edge; on the phone none, and each is 44px to tap.
 - *Dismiss:* a card that can be skipped has a 24px X in its top right (Esc does the same).
-- *Width:* as wide as it needs, at most 560px, on the left like the agent's words; never stretched
-  to the reply box or the page.
+- *Width:* 440px, a question with long answers up to 560, with pictures as wide as they need; on the left like the agent's words; never stretched to the reply box or the page.
 - *Where:* in a task, a blocking ask sits above the reply box; a command to run
   isn't one: it sits in the agent's answer, where it was said. Outside a task: bottom center of the page,
   nothing dimmed.
@@ -302,16 +302,18 @@ A new kind of ask uses this card; it never gets a card, banner or box of its own
   something is typed on it). What's read stays where it is. It stays folded until it's tapped, or the person comes from Needs
   you or a notification; a new card only raises the count. Once all are settled the next one comes open. The message box
   answers this agent's own question when that is the first card, open or folded; one that answers itself counts on, seen or not.
-- *Long:* at most half the window high; its words and answers scroll inside, its buttons stay. A long question shows the
+- *Long:* at most half the window high; its words and answers scroll inside, away under the words that act. A long question shows the
   sentence that asks first, the rest gray in two lines with "More"; one that doesn't end in a question, three lines. What an
   approval is about is never cut.
 - *Keys:* numbers, arrows, Return and Esc go to the open card only, to none while it's folded. No tap or key counts
   for half a second after a card gave its place to another, or was opened again.
-- *After:* once acted on, a blocking one goes, and the answer shows as the person's message. A command becomes a row (below).
+- *After:* once acted on, a blocking one goes, and the answer shows as the person's message, another agent's as a row (`didRow`,
+  `.fm-did`): a sign (a tick, a cross, or turning while it goes on), what it was, what came of it in gray. What a subagent did,
+  a plan, an account made and comments settled are the same row. A command becomes a row (below).
 
 **A command to run** (`.runcard`, `ui/pages/runcard.js`, the Mac and the phone; drawn in "The command card, lighter"): not a card
 like those above, but a light one in the answer, where it was said. `--bg` with a `--line-strong` edge, 36px high (the phone 48),
-the command in mono, all of it, then Copy as a sign and **Run** as a plain word, no fill. A script of more than five lines shows
+the command in mono, all of it, then Copy as a sign and **Run** as a plain word in `--act`, no fill. A script of more than five lines shows
 four and "6 more lines". From the moment it runs it's one row without a frame, 28px (the phone 44): how it goes as a sign, the
 command in one line (without the `cd … &&` before it), when, and Run again as a sign. While it runs: the time, and Show (the
 phone: Stop); when it asks something, "Waiting for you". Clicked, the row shows all of the command and Copy, on the phone also
@@ -419,15 +421,19 @@ Order under an answer: pictures, sounds, other files.
 
 ### Messages between agents
 
-In a conversation only the user's own words are gray, on the right. What another agent wrote is an
-outlined box (`.msg`) as wide as the conversation, with its gray letter tile (`.amark`), name and time.
-- Up to four lines: shown whole. Longer: folded to its first line in bold, two gray ones and its
-  cards. Open, its name and Fold stay at the top while you read; folding doesn't move the page.
-- Several in a row: one box (`.msgs`), a row each. What this agent sent: one gray row (`.sent`).
-- Waiting for a step to end: the same box, with Send now. Never faded.
-- What it's about is a card (`.thing`, 208px, the same for every kind): a picture of it as it was sent,
-  its name, and one line (its size, its workspace when that's another, or "changed since", "archived",
-  "can't be found"). A click opens the real one beside the conversation. More than three: two and "+3".
+`ui/pages/family.js` and `family.css`, the Mac and the phone; drawn in "Cards in a conversation, one family". Their classes all
+start with `fm-`; the sizes that differ on the phone are variables (`--fm-…`) in `relay/phone/app.css`.
+In a conversation only the user's own words are gray, on the right. What another agent wrote has no frame (`.fm-msg`): its
+gray letter tile, name and time, and under the name its words. Several are one under the other.
+- Up to four lines (one of several: two): shown whole. Longer: its first line, then the rest in gray, two lines in all, and an
+  arrow at the right. A click on the words or the arrow opens it; open, its name stays at the top while you read, and
+  folding brings that back into view.
+- What this agent sent is a row (`.fm-row`). Waiting for a step to end: the same look, with Send now. Never faded.
+- *What's attached* looks the same everywhere (`attOne`, `attRow`): a picture is a small picture, anything else its icon and
+  name in a thin outline, 40px high (the phone 44). In one row, as many as fit, then "+2" (`attFits` counts them, on every
+  change of width; a long name is cut before one goes into "+2"). Open: the pictures large first, then the rest.
+  "archived" or "can't be found" stands after the name; "changed since" only in the tooltip.
+- What it made is such a row without a message; "+2" shows them all, and it stays so.
 
 ## Icons
 
@@ -619,7 +625,7 @@ asked isn't red (`theirs` and `endedOn` in `src/needs.js`, by what pyl itself an
 A card shows what it's about. A question whose answers can be seen has a picture for each (`--option "<answer>|<note>|<picture>"`,
 all of them or none): three side by side, two or four in rows of two, cropped 16:9, whole when opened. The picture
 opens large (Esc closes only that), the name under it answers. The one thing a question is about (`--attach`), or the
-files an upload sends, is the small card a message has, between the words and the buttons. Pylon keeps its own copy
+files an upload sends, looks as in a message, between the words and what it does. Pylon keeps its own copy
 (`THINGS.keep`), so the card shows what was asked; an approval's is put there by Pylon, never by the agent.
 `askPics`, `askAbout` in `ui/pages/needs.js` draw both, on every page; `opsHtml`, `aboutHtml` on the phone.
 
