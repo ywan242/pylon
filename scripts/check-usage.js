@@ -73,7 +73,7 @@ const clean = (where, s) => { for (const x of PRIVATE) assert(!s.toLowerCase().i
   answer = 204; await U.send(); assert(sent.length === 2 && sent[1].day === '2026-06-11' && sent[0].n === sent[1].n && sent[1].jobs.done === 1);
   await U.send(); assert.strictEqual(sent.length, 2); // once
   // Off: counted here, never sent, though it's on again the same day.
-  U.set(false); U.ended(A, 'done'); assert.strictEqual(U.today().jobs.done, 1); U.set(true); clock += DAY; await U.send(); assert.strictEqual(sent.length, 2);
+  assert(U.goes()); U.set(false); U.ended(A, 'done'); assert.strictEqual(U.today().jobs.done, 1); assert(!U.goes()); U.set(true); assert(!U.goes()); clock += DAY; assert(U.goes()); await U.send(); assert.strictEqual(sent.length, 2);
   U.set(false); clock += DAY; U.today(); U.set(true); clock += DAY; U.today(); clock += DAY; await U.send(); assert.deepStrictEqual(sent.slice(2).map((x) => x.day), ['2026-06-15']);
   // A week without a way there: older ones are let go.
   answer = 'none'; for (let i = 0; i < 12; i++) { U.today(); clock += DAY; await U.send(); } answer = 204; await U.send(); assert(sent.slice(3).length === 7);

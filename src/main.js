@@ -11143,7 +11143,7 @@ async function pageCommand(t, cmd, arg) {
     case 'settings': openSettings(a ? String(a) : ''); return true;
     case 'welcome-start': return welcomeStart();
     // The daily usage report (src/usage.js): its switch, and with report the whole of it as it stands now.
-    case 'usage-get': return Object.assign({ on: USE.state().on }, a.report ? { report: USE.today() } : {});
+    case 'usage-get': return Object.assign({ on: USE.state().on }, a.report ? { report: USE.today(), goes: USE.goes() } : {});
     case 'usage-set': USE.set(!!a.on); if (!welcoming) usageTold(); sendPages('usage', null); return { on: USE.state().on };
     case 'email': return emailView();
     case 'email-do': return emailDo(String((a || {}).what), (a || {}).arg);
@@ -13185,7 +13185,7 @@ function windowIn(S) {
   };
   own('index.html', (v) => { ui = v; }, (v) => v.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) S.run(() => tabs.open(url)); return { action: 'deny' }; }));
   win.contentView.addChildView(ui);
-  own('note.html', (v) => { if (note) v.webContents.once('did-finish-load', () => S.run(notesAgain)); note = v; }, () => {}); // (made anew: with the cards it had)
+  own('note.html', (v) => { v.webContents.once('did-finish-load', () => S.run(notesAgain)); note = v; }, () => {}); // (with the cards said before it was there: at the start, and made anew)
   own('voicebar.html', (v) => { vbar = v; }, (v) => v.setBounds({ x: 0, y: 0, width: 900, height: 120 })); // room to measure itself before it shows
 
   const opts = {

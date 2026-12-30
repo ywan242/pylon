@@ -105,7 +105,8 @@ async function usageSee() {
   const u = await call('usage-get', { report: true });
   const body = document.createElement('div');
   body.className = 'usage'; body.tabIndex = 0; // (the arrow keys scroll it)
-  body.innerHTML = (u.on ? '<p>This is all of it. It doesn’t say who you are.<br>Kept on Pylon’s own server in the US: failures 90 days, counts 13 months.</p>' : '<p>Nothing is sent.</p>') + usageHtml(u.report);
+  // (off at any time today: today never goes, also when it's on again)
+  body.innerHTML = (!u.on ? '<p>Nothing is sent.</p>' : `<p>${u.goes ? 'This is all of it.' : 'Today isn’t sent. It starts again tomorrow.'} It doesn’t say who you are.<br>Kept on Pylon’s own server in the US: failures 90 days, counts 13 months.</p>`) + usageHtml(u.report);
   if (document.querySelector('.ui-dialog .usage')) return; // (asked for twice at once)
-  await ui.dialog({ title: u.on ? 'Today’s usage report' : 'Today’s usage', body, wide: true, actions: [{ label: 'Done' }] });
+  await ui.dialog({ title: u.on && u.goes ? 'Today’s usage report' : 'Today’s usage', body, wide: true, actions: [{ label: 'Done' }] });
 }

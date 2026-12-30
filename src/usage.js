@@ -328,10 +328,12 @@ const known = safe(({ first, setup }) => { if (Number.isFinite(first) && first >
 /* ---------- For the window ---------- */
 // The report as it stands now: just what would go.
 const today = () => { if (!D) return null; today_(); return report(dayOf(now())); };
+// Whether today's goes at all: not when it was off at any time today.
+const goes = () => { if (!D) return false; today_(); return D.on && !D.days[dayOf(now())].off; };
 const state = () => ({ on: !!(D && D.on), told: !!(D && D.told) });
 // Off: it goes on counting here, and a day that was off at any time is never sent.
 function set(on) { if (!D) return state(); today_(); D.on = !!on; if (!D.on) for (const d of Object.values(D.days)) d.off = true; save(); return state(); }
 // The user has seen what's sent: from today on it goes.
 function tell() { if (!D || D.told) return state(); const day = dayOf(now()); for (const d of Object.keys(D.days)) if (d < day) delete D.days[d]; D.told = true; today_(); save(); return state(); }
 
-module.exports = { start, known, today, state, set, tell, send, save, printed: safe(printed), threw: safe(threw), inPage: safe(inPage), crashed: safe(crashed), wrong: safe(add), command: safe(command), begins: safe(begins), item: safe(item), stepped: safe(stepped), ended: safe(ended), signedIn: safe(signedIn), got: safe(got), used: safe(used), why, kindOf, ofCommand };
+module.exports = { start, known, today, goes, state, set, tell, send, save, printed: safe(printed), threw: safe(threw), inPage: safe(inPage), crashed: safe(crashed), wrong: safe(add), command: safe(command), begins: safe(begins), item: safe(item), stepped: safe(stepped), ended: safe(ended), signedIn: safe(signedIn), got: safe(got), used: safe(used), why, kindOf, ofCommand };
