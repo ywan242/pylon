@@ -825,7 +825,8 @@ let memosTimer = null;
 api.on('focus', (f) => { if (f && f.section) goTo(f.section); });
 api.on('login', (m) => {
   if (m.state === 'waiting') S.login[m.id] = { state: 'waiting', url: m.url, note: m.note || '' };
-  else if (m.state === 'done') S.login[m.id] = m.ok ? { state: 'done-ok' } : m.cancelled ? null : { state: 'failed', message: m.message };
+  else if (m.state === 'done' && S.status) S.status[m.id].signingIn = null; // (the next status says so too, a moment later)
+  if (m.state === 'done') S.login[m.id] = m.ok ? { state: 'done-ok' } : m.cancelled ? null : { state: 'failed', message: m.message };
   renderAgents();
   if (m.state === 'done' && m.ok) setTimeout(() => { if (S.login[m.id] && S.login[m.id].state === 'done-ok') { S.login[m.id] = null; renderAgents(); } }, 8000);
 });
