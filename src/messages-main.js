@@ -405,7 +405,7 @@ async function messageTask(fromTask, task, text, sent, attach, chosen, hand, nam
   const forWho = (conns.task(fromTask.id) || fromTask).turnOf; // (a guest's job, handed on, is still theirs: also what's asked in it)
   const carried = projJobs.carry(conns.task(fromTask.id) || fromTask, task, text, Object.assign({ intro: hand }, named));
   named.words = carried.words;
-  const branch = carried.branch ? `[Pylon: this job is “${carried.job.name}”. If you change code for it: git branch ${carried.branch}, from what you build on. Once all its branches are in the main one, it's done.]` : '';
+  const branch = carried.branch ? `[Pylon: this job is “${carried.job.name}”. If you change code for it: git switch -c ${carried.branch}, from what you build on. Once all its branches are in the main one, it's done.]` : '';
   const full = (hand ? handoverFor : messageFor)(from, [text, thingLines(list, from.name), attachLines(files, from.name), branch].filter(Boolean).join('\n\n'));
   const withIt = Object.assign(carried.job ? { job: carried.job } : {}, { ans: JOBS.answers(conns.task(fromTask.id) || fromTask, task.id) }, forWho ? { forWho } : {}, files.length ? { files } : {}, got.length ? { things: got } : {});
   conns.updateTask(fromTask.id, { steps: (conns.task(fromTask.id) || fromTask).steps.concat([Object.assign({ kind: 'sent', to: fromOf(task), text, at: Date.now() }, withIt, { forWho: undefined, ans: undefined }, gives ? { gives: true } : {})]) });

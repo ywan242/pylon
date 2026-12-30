@@ -19,7 +19,8 @@ const FAILED = 'pylon-update-failed.json'; // an update boot.js took back, for t
 function git(args, cwd, ms) {
   return new Promise((resolve) => {
     execFile('git', args, { cwd: cwd || ROOT, timeout: ms || 60000, maxBuffer: 8 * 1024 * 1024, env: Object.assign({}, process.env, { PATH: `${process.env.PATH || ''}:${GIT_PATH}`, GIT_TERMINAL_PROMPT: '0' }) },
-      (err, out, errOut) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, out: String(out || '').trim(), err: String(errOut || '').trim() }));
+      (err, out, errOut) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : 124) : 0, // (124: stopped, or it never ran; git says 1 for a no)
+        out: String(out || '').trim(), err: String(errOut || '').trim() }));
   });
 }
 const LEFT = require('./leftovers');
@@ -498,7 +499,7 @@ function makeImprove(o) {
     }
     const from = await head();
     // What's checked and asked about is what goes in: the agent may work on in its copy while the card waits.
-    const at = (await git(['rev-parse', BRANCH])).out;
+    const at = await head(src); // (it may be on a branch of its job)
     const ahead = (await git(['rev-list', '--count', `${from}..${at}`])).out;
     if (ahead === '0') return { out: 'Nothing to update: the copy has no changes the Pylon in use doesn\'t have.', code: 1 };
     const files = (await git(['diff', '--name-only', `${from}...${at}`])).out.split('\n').filter(Boolean);

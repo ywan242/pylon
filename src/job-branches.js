@@ -4,7 +4,7 @@
 
 // A branch's name from a job's or an agent's: "AI usage and limits" → ai-usage-and-limits.
 function slug(name, n = 32) {
-  let s = String(name || '').normalize('NFKD').replace(/[\u0300-\u036f'’`]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+  let s = String(name || '').normalize('NFKD').replace(/[\u0300-\u036f'’`]/g, '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
   if (s.length > n) s = s.slice(0, n + 1).replace(/-[^-]*$/, '').slice(0, n);
   return s;
 }
@@ -22,22 +22,26 @@ async function refs(git) {
   const main = ['main', 'master'].find((n) => all.has(HEAD + n) || all.has(FAR + n));
   return { heads: new Map([...all].filter(([r]) => r.startsWith(HEAD)).map(([r, at]) => [r.slice(HEAD.length), at])), main: main ? [...new Set([HEAD, FAR].map((x) => all.get(x + main)).filter(Boolean))] : [] };
 }
-// The branches of a job, as they stand. was: as they stood the last time. Each: { name, tip, own: it has work of its own, state }.
-// new: made, nothing on it yet. building: something is on it that main doesn't have. merged. gone: deleted, and it wasn't in main.
-async function stand(git, { heads, main }, tops, was) {
-  const inMain = async (tip) => { for (const m of main) if (tip === m || await git(['merge-base', '--is-ancestor', tip, m]).then(() => true, () => false)) return true; return false; };
+// The branches of a job, as they stand. was: as they stood the last time; agent(name): the branch of its maker's copy, or ''. Each:
+// { name, tip, own: it has work of its own, state }. new: nothing on it that main doesn't have, and nothing was. building: something
+// is. merged. gone: deleted, and it wasn't in main. Fails when git can't say: then all stays as it was.
+async function stand(git, { heads, main }, tops, was, agent = () => '') {
+  const inMain = async (tip) => { for (const m of main) if (tip === m || await git(['merge-base', '--is-ancestor', tip, m]).then(() => true, (e) => { if (e.code === 1) return false; throw e; })) return true; return false; };
+  // Made after the work, moved or fetched, its log says nothing of it. Then it's its own when no other agent's branch has it.
+  const alone = async (name, tip) => (await git(['for-each-ref', '--format=%(refname)', '--contains', tip, 'refs/heads'])).split('\n').every((r) => !r || [name, agent(name)].includes(r.slice(HEAD.length)));
   const out = [];
   for (const [name, tip] of heads) {
     if (!under(name, tops)) continue;
     const had = was.find((b) => b.name === name && b.state !== 'gone' && !b.off) || {}, merged = await inMain(tip);
-    // A new one is in main already, or on another's work, and so is one brought up to date: what was done on it, its log says.
+    // A new one is in main already, and so is one brought up to date: what was done on it, its log says.
     let own = !!had.own;
-    if (!own) { const log = (await git(['-c', 'log.showSignature=false', 'reflog', 'show', '--format=%gs', HEAD + name, '--']).catch(() => '')).trim(); own = log ? /^(?:commit|cherry-pick|revert|am)\b|: Merge made\b/m.test(log) : had.state === 'building' || !merged; }
-    out.push({ name, tip, own, state: !own ? 'new' : merged ? 'merged' : 'building' });
+    if (!own) own = /^(?:commit|cherry-pick|revert|am)\b|: Merge made\b/m.test(await git(['-c', 'log.showSignature=false', 'reflog', 'show', '--format=%gs', HEAD + name, '--'])) || (!merged && await alone(name, tip));
+    out.push({ name, tip, own, state: !merged ? 'building' : own ? 'merged' : 'new' });
   }
   for (const b of was) {
     if (heads.has(b.name) || b.state === 'new') continue; // (one nothing was on: as if it never was)
-    out.push(Object.assign({}, b, { off: true, state: b.state === 'merged' || await inMain(b.tip) ? 'merged' : 'gone' }));
+    const merged = b.state === 'merged' || await inMain(b.tip);
+    if (!merged || b.own) out.push(Object.assign({}, b, { off: true, state: merged ? 'merged' : 'gone' }));
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }

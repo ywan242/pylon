@@ -160,13 +160,15 @@ job's messages), and the rest is read from the messages and from who works.
   merged): a job gets a name for them once, from its own ("AI limits" → `ai-limits`, `-2` when that's taken), and keeps it when it's
   renamed. Who is first asked to do something for it reads its own, `ai-limits/engine`, under the message; the sender reads its
   one too. Never both `ai-limits` and `ai-limits/engine`: git can't. Pylon only reads them, and makes, renames or deletes none.
-- A branch is new (nothing done on it yet, by its log: it counts for nothing), building, merged (in main, here or on origin) or
-  gone (deleted, or merged as other commits). All merged, nobody at work on it and nothing asked since: the job is done, once
+- A branch is new (all of it is in main and nothing was done on it, by its log: it counts for nothing), building (main lacks
+  something of it, whoever made that), merged (in main, here or on origin) or gone (deleted, or merged as other commits). Made after
+  the work, its log says nothing of it: then it's its maker's when no other agent's branch has it. All merged, nobody at work on it and nothing asked since: the job is done, once
   for each time. One not merged keeps it open though all have answered. One that's gone does neither. `--done` always works.
 - In review: every branch not merged is at rest, its agent asked for nothing more, and what's still asked for is with an agent
   that has no branch in it. It's then with that one (`whos`).
 - Read in the background, when who works changed, a message was sent or the page opens, at most every two seconds; what git said
-  the same as before isn't looked at again. Jobs from before have no branch name and stay as they were.
+  the same as before isn't looked at again, unless git failed. One that ended is read once more after its end, and opens again
+  when a branch isn't in main. Jobs from before have no branch name and stay as they were.
 - Looked at when who works, waits or has mail changed, not with each step. Only messages from this on have one.
 - Kept in project-jobs.json by the project's id. A guest sees a job's name on a message only with every agent on it shared.
 

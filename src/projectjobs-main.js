@@ -72,12 +72,15 @@ async function readBranches() {
   const git = improve && improve.available() && improve.read;
   for (const p of git ? projects().live().filter(ofPylon) : []) {
     try {
-      const at = Date.now(), r = await BRANCHES.refs(git), l = J.coded(p.id), said = JSON.stringify([[...r.heads], r.main, l.map((x) => [x.j.id, x.tops])]), same = (inGit.get(p.id) || {}).said === said;
-      inGit.set(p.id, Object.assign(r, { said }));
-      for (const { j, tops } of l) J.read(j, same ? j.branches || [] : await BRANCHES.stand(git, r, tops, j.branches || []), at);
+      const at = Date.now(), r = await BRANCHES.refs(git), was = inGit.get(p.id);
+      inGit.set(p.id, r);
+      if (!was) for (const j of J.of(p.id)) J.branch(j); // (one begun before git was read the first time)
+      const l = J.coded(p.id), said = JSON.stringify([[...r.heads], r.main, l.map((x) => [x.j.id, x.tops])]), same = (was || {}).said === said;
+      r.said = said;
+      for (const { j, tops } of l) try { J.read(j, same ? j.branches || [] : await BRANCHES.stand(git, r, tops, j.branches || [], (name) => `agent/${J.maker(j, name)}`), at); } catch (e) { r.said = ''; console.error(`The branches of “${j.name}”:`, e.message); } // (asked again the next time)
     } catch (e) { console.error('The branches of', p.name + ':', e.message); }
   }
-  if (J.dirty && !isQuitting()) look();
+  if (J.dirty && !isQuitting()) { look(); again = true; } // (once more: one that ended with this is asked about after its end)
 }
 const live = (id) => { const p = projects().get(String(id || '')); return p && !p.archived ? p : null; };
 // (One nobody is at work on, with an agent that's paused among those who have it: its mark, and what that says.)

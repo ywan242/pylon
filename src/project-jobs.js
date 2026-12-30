@@ -97,7 +97,7 @@ class ProjectJobs {
   // under b, busy(t), cards(t): it waits for the user, name(id) → or '', changed(project), mark([tasks], f): what their messages have of
   // a job becomes f(it), nothing: it goes, later(): look() in a moment, once the message is in both conversations, heads(project): the
   // branches in its git, or null, inGit(t): that agent works in it }
-  constructor(o) { this.o = o; this.items = o.load() || []; this.views = new Map(); this.dirty = false; }
+  constructor(o) { this.o = o; this.items = o.load() || []; this.began = Date.now(); this.views = new Map(); this.dirty = false; }
   get(id) { return this.items.find((j) => j.id === id) || this.items.find((j) => (j.was || []).includes(id)) || null; }
   of(project) { return this.items.filter((j) => j.project === project); }
   // By its name, or by one that what's in it was given under.
@@ -169,9 +169,8 @@ class ProjectJobs {
       fresh = true;
       by = auto ? 'auto' : 'name';
       const x = { id: 'j' + crypto.randomBytes(4).toString('hex'), project: p, name: tidy(name), ...(auto ? { auto: true } : {}), by: from.id, at, end: 0, open: [], answered: false, paused: false, done: null, ms: 0, since: 0, on: {}, spent: {}, names: {}, n: 0, msgs: [], state: 'open' };
-      const heads = this.o.heads(p);
-      if (heads) x.branch = free(name, heads, this.of(p).flatMap(tops));
       this.items.push(x);
+      this.branch(x);
       return x;
     };
     const asked = (a, b) => this.of(p).filter((x) => x.open.some((h) => h.from === a.id && h.to === b.id)).sort((x, y) => y.at - x.at)[0] || null;
@@ -227,6 +226,11 @@ class ProjectJobs {
   }
   // On disk with the message itself; the list hears of it a moment later.
   now_() { this.o.save(this.items); this.dirty = true; this.o.later(); }
+  // What its branches begin with. (Not for one from before Pylon opened this time: it stays as it is.)
+  branch(j) {
+    const heads = this.o.heads(j.project);
+    if (heads && !j.branch && j.msgs.every((m) => m.at >= this.began)) { j.branch = free(j.name, heads, this.of(j.project).flatMap(tops)); this.dirty = true; }
+  }
   // → whether it asks for something
   put(j, from, to, text, at, by = '', as = '') {
     // Of two, the first that wrote about it is the one who asks; the other answers.
@@ -372,14 +376,16 @@ class ProjectJobs {
     }
     if (this.dirty) this.save();
   }
+  // Who made a branch, by its name's end, or ''.
+  maker(j, name) {
+    const t = tops(j).find((y) => name.startsWith(y + '/')), n = t && name.slice(t.length + 1);
+    if (!n) return '';
+    return (Object.keys(j.names).map((id) => ({ id, s: slug(this.o.name(id) || j.names[id]) })).filter(({ s }) => s && (n === s || n.startsWith(s + '-') || n.startsWith(s + '/'))).sort((p, q) => q.s.length - p.s.length)[0] || { id: '' }).id;
+  }
   // Its branches as a page shows them: { name, who: who made it (it ends in their name), state }. In review: they're at rest and asked
   // for nothing more, and what's still asked for is with one that has no branch in it. Nobody found for a branch: building.
   parts(j, x) {
-    const own = (b) => {
-      const t = tops(j).find((y) => b.name.startsWith(y + '/')), n = t && b.name.slice(t.length + 1);
-      if (!n) return '';
-      return (Object.keys(j.names).map((id) => ({ id, s: slug(this.o.name(id) || j.names[id]) })).filter(({ s }) => s && (n === s || n.startsWith(s + '-') || n.startsWith(s + '/'))).sort((p, q) => q.s.length - p.s.length)[0] || { id: '' }).id;
-    };
+    const own = (b) => this.maker(j, b.name);
     const all = (j.branches || []).filter((b) => b.state !== 'gone'), l = all.filter((b) => b.state !== 'new').map((b) => ({ name: b.name, who: own(b), state: b.state })), left = l.filter((b) => b.state !== 'merged');
     const asks = j.open.filter((h) => !j.open.some((y) => y.from === h.to)).map((h) => h.to), looks = asks.filter((id) => !all.some((b) => own(b) === id));
     for (const b of left) if (b.who && looks.length && ![...asks, ...x.works, ...x.needs].includes(b.who)) b.state = 'review';
@@ -394,8 +400,8 @@ class ProjectJobs {
     j.asked = now;
     if (JSON.stringify(branches) !== JSON.stringify(j.branches || [])) { j.branches = branches; this.dirty = true; }
   }
-  // The ones whose branches may still change.
-  coded(project) { return this.of(project).filter((j) => tops(j).length && !(j.state === 'done' && (j.branches || []).every((b) => b.state === 'merged' || b.state === 'gone'))).map((j) => ({ j, tops: tops(j) })); }
+  // The ones whose branches may still change, or that ended after git was asked last.
+  coded(project) { return this.of(project).filter((j) => tops(j).length && !(j.state === 'done' && j.asked > j.end && (j.branches || []).every((b) => b.state === 'merged' || b.state === 'gone'))).map((j) => ({ j, tops: tops(j) })); }
   clock(j, works, now) {
     for (const [id, since] of Object.entries(j.on)) if (!works.includes(id)) { j.spent[id] = (j.spent[id] || 0) + Math.max(0, now - since); delete j.on[id]; }
     for (const id of works) if (!j.on[id]) j.on[id] = now;
