@@ -178,7 +178,7 @@ document.addEventListener('click', (e) => {
   const { id, q } = askOf(b.closest('.ask')), here = typeof T !== 'undefined' ? T.id : '';
   (b.dataset.nfile ? window.browser.invoke('attach-open', { id: here, path: b.dataset.nfile, alone: !here }) : window.browser.invoke('thing-open', { id, q, key: b.dataset.nthing, beside: here }))
     .then((r) => { if (here && r && r.tab) { paneShow(r.tab); } if (here) reload(); })
-    .catch((err) => toast(String((err && err.message) || err).replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '')));
+    .catch((err) => toast(String((err && err.message) || err)));
 });
 // Something to do on a page, or a sign-in there: what to do is its first line; under it the page it's on, which a click
 // anywhere on the card opens, and what else there is, plain, the likeliest last. there: that page is on show now.

@@ -475,7 +475,7 @@ async function saveSheet() {
     else await call('cal-add', Object.assign(f, { prompt: f.title }));
     load();
     return true;
-  } catch (err) { if ($('sErr')) $('sErr').textContent = String(err.message || err).replace(/^Error invoking remote method 'page': (Error: )?/, ''); return false; }
+  } catch (err) { if ($('sErr')) $('sErr').textContent = String(err.message || err); return false; }
 }
 
 /* ---------- Clicks and keys ---------- */

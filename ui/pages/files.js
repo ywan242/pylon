@@ -271,7 +271,7 @@ async function ask(q) {
   F.view = 'ask';
   render();
   call('files-search', q).then((hits) => { if (F.ask === mine) { mine.hits = hits; render(); } }).catch(() => {});
-  try { mine.res = await api.invoke('files-ask', q); } catch (e) { mine.error = String(e.message || e).replace(/^Error invoking remote method 'page': (Error: )?/, ''); }
+  try { mine.res = await api.invoke('files-ask', q); } catch (e) { mine.error = String(e.message || e); }
   if (F.ask !== mine) return;
   mine.busy = false;
   render();

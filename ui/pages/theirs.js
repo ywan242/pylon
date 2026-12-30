@@ -4,7 +4,7 @@
 // (theirsCommand) gets it. Nothing here can be typed in, and a design's artboards are shut in as in Designs.
 const view = $('view'), TASK = params.get('t') || '', KEY = params.get('k') || '';
 const S = { d: null, sig: '', err: '', tab: 0, want: 0, h: {}, go: params.get('b') || '' };
-const ask = (op, a) => api.invoke('theirs', Object.assign({ op }, a)).catch((e) => { throw new Error(String((e && e.message) || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')); });
+const ask = (op, a) => api.invoke('theirs', Object.assign({ op }, a));
 $('bar').outerHTML = pageBar({ title: '', app: 'agents' });
 { const i = document.querySelector('.pgbar .appi'); if (i) i.remove(); }
 $('comment').hidden = $('pbMore').hidden = true;

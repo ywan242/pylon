@@ -21,7 +21,7 @@ const CALLS = new Set(); // on their way to Pylon
 async function call(cmd, arg) {
   const p = api.invoke(cmd, arg);
   CALLS.add(p);
-  try { return await p; } catch (e) { toast(String(e.message || e).replace(/^Error invoking remote method 'page': (Error: )?/, '')); throw e; } finally { CALLS.delete(p); }
+  try { return await p; } catch (e) { toast(String(e.message || e)); throw e; } finally { CALLS.delete(p); }
 }
 
 /* ---------- Bits ---------- */
@@ -732,7 +732,7 @@ async function connect(id, job) {
     const r = await call('ai-connect', id), now = S.login[id] || {};
     if (!r.ok) S.login[id] = { state: 'failed', message: r.message || (S.status[id].found ? 'Try again.' : 'It didn’t install.') };
     else if (now.state === 'starting') S.login[id] = r.signedIn ? null : { state: 'waiting' };
-  } catch (err) { S.login[id] = { state: 'failed', message: String(err.message || err).replace(/^Error invoking remote method 'page': (Error: )?/, '') }; }
+  } catch (err) { S.login[id] = { state: 'failed', message: String(err.message || err) }; }
   await loadStatus();
 }
 

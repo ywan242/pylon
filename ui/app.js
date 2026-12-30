@@ -326,7 +326,7 @@ function sideToast(text, actions) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.remove(), 9000);
 }
-const plainErr = (e) => String(e.message || e).replace(/^Error invoking remote method 'ui': (Error: )?/, '');
+const plainErr = (e) => String(e.message || e);
 document.addEventListener('contextmenu', (e) => {
   const r = e.target.closest && e.target.closest('#tasks [data-file]');
   if (!r) return;
@@ -360,7 +360,7 @@ async function endRename(save) {
   if (save && name && name !== was) {
     RN.busy = true;
     try { await api.invoke(kind === 'file' ? 'shelf-rename' : kind === 'svc' ? 'svc-rename' : kind === 'conn' ? 'row-conn-rename' : kind === 'ws' ? 'ws-rename' : kind === 'project' ? 'project-rename' : 'row-task-rename', kind === 'svc' ? { svc: id, name } : { id, name }); }
-    catch (err) { RN.busy = false; RN.err = String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, ''); RN.fresh = true; renderSide(); return; }
+    catch (err) { RN.busy = false; RN.err = String(err.message || err); RN.fresh = true; renderSide(); return; }
     RN.busy = false;
   }
   RN.kind = ''; RN.id = ''; RN.err = '';
@@ -375,7 +375,7 @@ async function rowAct(act) {
   if (act === 'rename') { startRename(kind, id); return; }
   if (act === 'remove' || act === 'delete') { RM.confirm = true; renderRowMenu(); return; }
   if (act.startsWith('step:')) { RM.sub = act.slice(5); renderRowMenu(); return; }
-  const err = (e) => sideToast(String(e.message || e).replace(/^Error invoking remote method 'ui': (Error: )?/, ''));
+  const err = (e) => sideToast(String(e.message || e));
   if (ok === 'move' && v) { closeMenu(); api.invoke('agent-move', { id, ws: v }).catch(err); return; }
   if (ok === 'project' && act.includes(':')) { closeMenu(); api.invoke('agent-project', { id, project: v || '' }).catch(err); return; }
   if (ok === 'under') { closeMenu(); api.invoke('agent-under', { id, parent: v || '' }).catch(err); return; }
@@ -548,7 +548,7 @@ $('agForm').addEventListener('submit', async (e) => {
     if (AG.project) await api.invoke('project-new', { ws, name: $('agName').value });
     else await api.invoke('agent-new', { ws, ...(projectBy($('agUnder').value) ? { project: $('agUnder').value } : { parent: $('agUnder').value }), name: $('agName').value, about: $('agAbout').value, page: AG.page });
     fold(ws, false); closeAgent(); renderSide();
-  } catch (err) { agErr(String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '')); $('agName').focus(); $('agName').select(); }
+  } catch (err) { agErr(String(err.message || err)); $('agName').focus(); $('agName').select(); }
   AG.busy = false; agCan();
 });
 $('agForm').addEventListener('input', (e) => {
@@ -644,7 +644,7 @@ $('wsForm').addEventListener('submit', async (e) => {
     } else await api.invoke('ws-new', { name: $('wsName').value, conns: [...WD.on] });
     closeWs();
   } catch (err) {
-    const t = String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '');
+    const t = String(err.message || err);
     if (WD.ws) $('wsListNote').textContent = t; else { wsErr(t); $('wsName').focus(); $('wsName').select(); }
   }
   WD.busy = false; wsCan();
@@ -894,8 +894,8 @@ document.addEventListener('drop', (e) => {
   document.querySelectorAll('.dropon').forEach((x) => x.classList.remove('dropon'));
   const me = (S.tasks || []).find((x) => x.id === id);
   if (t.dataset.project) { if ((projectBy(t.dataset.project) || {}).there) return; api.invoke('agent-project', { id, project: t.dataset.project }).catch((err) => sideToast(plainErr(err))); }
-  else if (t.dataset.agent) api.invoke('agent-under', { id, parent: t.dataset.agent }).catch((err) => sideToast(String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '')));
-  else if (me && me.ws !== t.dataset.wsl) api.invoke('agent-move', { id, ws: t.dataset.wsl }).catch((err) => sideToast(String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '')));
+  else if (t.dataset.agent) api.invoke('agent-under', { id, parent: t.dataset.agent }).catch((err) => sideToast(String(err.message || err)));
+  else if (me && me.ws !== t.dataset.wsl) api.invoke('agent-move', { id, ws: t.dataset.wsl }).catch((err) => sideToast(String(err.message || err)));
   else api.invoke('agent-under', { id, parent: '' }).catch((err) => sideToast(plainErr(err)));
 });
 const SUX = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 2l6 6M8 2l-6 6"/></svg>';
@@ -1254,7 +1254,7 @@ async function add(setup) {
     await api.invoke('conn-add', s);
     closeAdd();
   } catch (err) {
-    $('addError').textContent = String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '');
+    $('addError').textContent = String(err.message || err);
     $('addError').hidden = false;
   } finally { $('addOk').disabled = false; }
 }

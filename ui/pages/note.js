@@ -243,7 +243,7 @@ async function save() {
   S.dirty = false;
   // With the text this began from: what someone else changed meanwhile is kept, not written over.
   let failed = '';
-  S.saving = call('note-save', { rel: REL, ws: S.note.ws, text, base: S.text }).catch((e) => { failed = String(e.message || e).replace(/^Error invoking.*?: (Error: )?/, ''); return null; });
+  S.saving = call('note-save', { rel: REL, ws: S.note.ws, text, base: S.text }).catch((e) => { failed = String(e.message || e); return null; });
   chrome();
   const r = await S.saving;
   S.saving = null;

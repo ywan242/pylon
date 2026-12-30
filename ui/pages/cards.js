@@ -149,7 +149,7 @@ function sheet(c, toBill) {
         if (val('number').replace(/\D/g, '').length < 12) return err('Type the whole card number.');
         C.pick = await call('cards-add', { title: val('title'), fields: { number: val('number'), exp: val('exp'), name: val('name'), cvc: val('cvc') }, address });
       }
-    } catch (e) { return err(String(e.message || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')); }
+    } catch (e) { return err(String(e.message || e)); }
     load();
     return true;
   };

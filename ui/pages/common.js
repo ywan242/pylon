@@ -35,7 +35,7 @@ const CALLS = new Set(); // on their way to Pylon
 async function call(cmd, arg) {
   const p = api.invoke(cmd, arg);
   CALLS.add(p);
-  try { return await p; } catch (e) { toast(String(e.message || e).replace(/^Error invoking remote method 'page': (Error: )?/, '')); throw e; } finally { CALLS.delete(p); }
+  try { return await p; } catch (e) { toast(String(e.message || e)); throw e; } finally { CALLS.delete(p); }
 }
 // Boxes that save when you leave them (a name, what it's for). Closing the page with one half
 // typed counts as leaving it: Pylon waits for pylonLeave (src/tabs.js). pylonEdit: the page's own.

@@ -1591,7 +1591,7 @@ document.addEventListener('click', async (e) => {
   let b;
   if (heard.click(e)) return;
   // An artboard an agent speaks of: there, beside the conversation.
-  if ((b = el('[data-dlink]'))) { e.preventDefault(); call('design-link', { task: T.id, to: b.dataset.dlink }).catch((err) => toast(String(err.message || err).replace(/^Error invoking remote method '\w+': (Error: )?/, ''))); return; }
+  if ((b = el('[data-dlink]'))) { e.preventDefault(); call('design-link', { task: T.id, to: b.dataset.dlink }).catch((err) => toast(String(err.message || err))); return; }
   if ((b = el('[data-try]'))) { if (T.sending) return; T.sending = true; T.stick = true; call('task-reply', { id: T.id, text: b.dataset.try, files: [] }).then(loadTask).catch(() => {}).finally(() => { T.sending = false; }); return; }
   if ((b = el('[data-how]'))) { setHow(b.dataset.how, b.dataset.v || '', b.dataset.agent || ''); return; }
   if ((b = el('[data-manual]'))) { call('tab-manual', { id: b.dataset.manual, on: b.dataset.on === '1', back: b.dataset.back === '1' }).then(reload).catch(() => {}); return; }
@@ -1651,7 +1651,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-guide]'))) { b.disabled = true; call('task-guide', { id: T.card.task, q: T.card.q, choice: b.dataset.guide }); return; }
   if ((b = el('[data-dgo]'))) { call('open-task', { id: b.dataset.dgo, q: T.card.q }); return; }
   // The card of something to do on a page: that page beside this conversation, also another agent's.
-  if (T.card && onTurn(e)) { call('card-page', { id: T.card.task, q: T.card.q, beside: FLOAT ? '' : T.id }).then((r) => { if (r && r.tab) { paneShow(r.tab); renderTask(); reload(); } }).catch((err) => toast(String((err && err.message) || err).replace(/^Error invoking remote method '[\w-]+': (Error: )?/, ''))); return; }
+  if (T.card && onTurn(e)) { call('card-page', { id: T.card.task, q: T.card.q, beside: FLOAT ? '' : T.id }).then((r) => { if (r && r.tab) { paneShow(r.tab); renderTask(); reload(); } }).catch((err) => toast(String((err && err.message) || err))); return; }
   if (el('#dcard [data-more]')) { moreWords(); return; }
   if ((b = el('[data-plan]'))) { if (T.groups.has('plan')) T.groups.delete('plan'); else T.groups.add('plan'); renderTask(); return; }
   if ((b = el('[data-agent]'))) { const g = 'a' + b.dataset.agent; if (T.groups.has(g)) T.groups.delete(g); else T.groups.add(g); renderTask(); return; }
@@ -1764,7 +1764,7 @@ document.addEventListener('submit', async (e) => {
     if (!text || !name) return;
     emptyBox('mtalkText');
     T.stick = true;
-    call('crew-talk', { id: T.id, name, text }).then(loadTask).catch((err) => toast(String(err && err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')));
+    call('crew-talk', { id: T.id, name, text }).then(loadTask).catch((err) => toast(String(err && err.message || err)));
     setTimeout(loadTask, 150);
     return;
   }
