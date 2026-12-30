@@ -12,6 +12,7 @@ const sayGoes = (t) => t.status === 'running' || t.status === 'needs';
 const goesOn = (t) => !!t && (sayGoes(t) || !!(t.queue || []).length);
 // What has come of the answer that would be step `at`.
 function sayMore(at, text, whole) {
+  if (Say.at !== at && Say.at >= 0) place.whole(Say.at); // (the ones before show all at once)
   if (Say.at !== at) Object.assign(Say, NOTHING, { at, moved: performance.now() });
   if (!Say.whole && (text !== Say.text || whole)) { Say.text = text; Say.whole = !!whole; Say.stops = stopsOf(text, whole); }
   if (!Say.raf) sayNext();
@@ -38,6 +39,8 @@ function sayNext() {
   Say.raf = requestAnimationFrame(() => sayTick(false));
   Say.t = setTimeout(() => sayTick(true), 400);
 }
+// The conversation was drawn anew around it: what showed of it is there at once.
+function sayFill() { const el = document.querySelector('#convo > [data-saying]'); if (el && !el.firstChild && Say.shown > 0) patch(el, md(soFar(Say.text, Say.stops[Say.shown - 1] || 0))); }
 // What's done to the conversation while it's followed at its end: the rest glides.
 function followed(fn) {
   const sc = $('scroller'), sent = T.atEnd ? sentMoves.was() : null, top = sc.scrollTop;

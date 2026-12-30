@@ -11,10 +11,10 @@ const PLACE = {
 // o: { line(turn): its element, words(k): theirs, null when they aren't drawn, clip(): what a line that goes is left in, again(): draws anew, less, still (words.js) }
 // turn: which turn it is; k: which words, null for none.
 function placer(o) {
-  const P = { turn: null, k: null, since: 0, t: 0 };
+  const P = { turn: null, k: null, since: 0, t: 0, came: false };
   const picked = () => { const s = getSelection(), el = P.k !== null && o.words(P.k); return !!el && !s.isCollapsed && el.contains(s.anchorNode); };
   // Another turn: nothing of the one before is waited for.
-  function turn(x) { if (P.turn === x) return; clearTimeout(P.t); Object.assign(P, { turn: x, k: null, since: 0 }); }
+  function turn(x) { if (P.turn === x) return; clearTimeout(P.t); Object.assign(P, { turn: x, k: null, since: 0, came: P.turn !== null && x !== null }); }
   // Whether these may stand there now. Not yet: it's drawn again when they may.
   function may(k) {
     if (P.k === null || P.k === k) return true;
@@ -38,19 +38,23 @@ function placer(o) {
   }
   // It's drawn, and not scrolled yet: words still to be written have the room of those before them, so nothing goes up and down.
   function room(a) {
-    const el = a && a.w && a.turn === P.turn && a.k !== P.k && P.k !== null && o.words(P.k);
+    const el = a && a.w && a.turn === P.turn && a.k !== P.k && P.k !== null && !o.words(a.k) && o.words(P.k);
     if (el && !el.textContent) el.style.minHeight = `${Math.min(a.w.height, PLACE.most)}px`;
   }
   // It's where it will be.
   function go(a) {
-    if (!a || a.turn !== P.turn || document.hidden) return;
+    const came = P.came;
+    P.came = false;
+    if (!a || document.hidden) return;
+    // (Under a message that's on its way up to its place: once that's there.)
+    if (a.turn !== P.turn) { const l = came && !o.less() && o.line(P.turn); if (l) l.animate([{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }], { duration: PLACE.ms }); return; }
     const line = o.line(P.turn), el = P.k !== null ? o.words(P.k) : null, lo = o.less(), anim = (x, f, how) => x.animate(f, { fill: 'backwards', easing: PLACE.spring, ...how });
     if (a.l && !line) { // (nothing had to be done for it: no line)
       const c = o.clip(), r = c.getBoundingClientRect(), x = a.line;
       x.removeAttribute('data-turn'); x.removeAttribute('data-fold'); x.setAttribute('aria-hidden', 'true');
       x.style.cssText = `position:absolute;margin:0;pointer-events:none;left:${a.l.left - r.left}px;top:${a.l.top - r.top}px`;
       c.append(x); leave(x, anim(x, [{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: PLACE.in, fill: 'forwards' }));
-      const d = el && a.w && el === a.el ? a.w.top - el.getBoundingClientRect().top : 0;
+      const d = el && a.w && a.k === P.k ? a.w.top - el.getBoundingClientRect().top : 0;
       if (Math.abs(d) > 0.5 && !lo) anim(el, [{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: PLACE.ms });
       return;
     }
@@ -65,7 +69,7 @@ function placer(o) {
         if (Math.abs(d) > 0.5) m.animate([{ translate: `${d}px 0` }, { translate: 'none' }], { duration: PLACE.ms, easing: PLACE.spring });
       }
     }
-    if (a.k === P.k || !a.copy || lo || (el && el === a.el) || (line && line.getAttribute('aria-expanded') === 'true')) return;
+    if (a.k === P.k || !a.copy || lo || o.words(a.k) || (el && el === a.el) || (line && line.getAttribute('aria-expanded') === 'true')) return;
     // Up and out, in their own place, which goes with the line; the new ones come from below into theirs.
     if (line && a.l) {
       const w = document.createElement('div'), up = Math.min(PLACE.up, a.w.height);

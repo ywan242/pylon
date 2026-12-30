@@ -117,7 +117,7 @@ function folder({ $, S, call, lost, writing, draw }) {
   function shut() { const sc = $('.scroll'); if (sc.scrollHeight - sc.clientHeight - sc.scrollTop <= 8 && !S.room.on()) S.end = true; soon(); }
 
   /* The words being written (saying.js): whether they stand there; or may now, and so do. */
-  const stands = (k) => !S.talk.turn || !S.talk.on || place.k() === k;
+  const stands = (k) => !S.talk.turn || !S.talk.on || place.k() === k || S.talk.items.some((x) => x.k === k && x.t === 'say' && !x.now); // (also those a turn before ended with)
   const begins = (k) => { if (place.may(k)) draw(); };
   return { came, soon, moved, list, same, alike, gray, item, press, shut, stands, begins, named: place.named, whole: place.whole, was: place.was, room: place.room, go: place.go, has: (k) => F.got.has(k), clear: () => { clearTimeout(F.t); clearTimeout(F.more); F.got.clear(); F.kept.clear(); F.now = null; place.clear(); F.list = []; } };
 }

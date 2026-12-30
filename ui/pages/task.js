@@ -1183,7 +1183,7 @@ function drawTask() {
   const cut = !T.still && T.from !== null && (T.atEnd || T.stick) && t.steps.length - T.from > (T.stick ? 300 : 500);
   if (cut) T.from = null;
   let h = '';
-  const steps = stepsHtml(t);
+  const words = T.drawnOnce && !T.still && !cut && !member ? place.was() : null, steps = stepsHtml(t); // (where the newest words stood: place.js)
   if (!T.from) h = t.kind === 'agent' && !t.prompt
     ? (fresh ? firstHtml(t.first) : '')
     : t.from ? msgHtml({ text: t.prompt, at: t.created, files: t.attached }, t.from, 'first')
@@ -1217,7 +1217,10 @@ function drawTask() {
     const lastStep = (t.steps || []).filter((x) => !x.sub && (x.kind === 'text' || x.kind === 'you')).pop();
     h += `<div class="cline meta${lastStep && lastStep.kind === 'you' && !lastStep.from && !lastStep.who ? ' mine' : ''}">${agoHtml}</div>`;
   }
-  if (t.status === 'running' && T.liveAt && !t.waitsFor) h += '<div class="rowroom"></div>'; // (the row at work stands over it, always last)
+  // The row at work stands over it, always last. Once there its room stays, also when the turn is over: nothing comes down.
+  T.rowOn = t.status === 'running' && !!T.liveAt && !t.waitsFor;
+  if (T.rowOn) T.rowOf = T.id;
+  if (T.rowOf === T.id) h += '<div class="rowroom"></div>';
   if (member) h = memberHtml(t, member);
   $('convo').classList.toggle('mview', !!member);
   if (member || t.status !== 'running') T.liveAt = '';
@@ -1227,11 +1230,11 @@ function drawTask() {
   T.said = said;
   const top = scroller.scrollTop, high = scroller.clientHeight, had = rowsNow();
   const moves = T.drawnOnce && !T.still && !cut, folds = moves && Fold.now && !member, ran = moves && !folds ? runMoves.was() : null;
-  const swap = moves && !folds && !member ? place.was() : null, sheets = folds ? foldMoves.was() : null, sent = moves && !folds && !member && atEnd ? sentMoves.was() : null;
+  const swap = folds ? null : words, sheets = folds ? foldMoves.was() : null, sent = moves && !folds && !member && atEnd ? sentMoves.was() : null;
   if (folds) { glideEnd(); sentMoves.end(); sentMoves.room(0); }
   patch($('convo'), h);
   heard.paint();
-  foldPast(); place.room(swap);
+  sayFill(); foldPast(); place.room(swap);
   if (moves && grew && !folds) rowsCome(had);
   tickLive();
   // Pinned over the box while it works: a plan of this turn, or one still open. A finished plan from an
@@ -2009,7 +2012,7 @@ function tickLive() {
 function rowNow() {
   const t = T.task, c = $('convo');
   if (!t || !c) return;
-  if (!c.querySelector(':scope > .rowroom') || c.classList.contains('saying')) { rowLive.set(T.id, null); return; }
+  if (!T.rowOn || !c.querySelector(':scope > .rowroom') || c.classList.contains('saying')) { rowLive.set(T.id, null); return; }
   const now = nowText(t), runs = runningOf(t).length, open = T.doing.open;
   rowLive.set(T.id, Object.assign(now, { open, data: runs ? { doing: '' } : null, tip: `${open ? 'Hide' : 'Show'} what’s running` }));
 }
