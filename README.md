@@ -73,6 +73,7 @@ npm start                                   # or: npm run dev (adds a /dev endpo
 PYLON_DATA_DIR=/tmp/pyl-test npm run dev   # a second Pylon with its own data
 npm run check                               # syntax-checks every script
 npm run app                                 # ~/Applications/Pylon.app, running this checkout
+scripts/sign-app.sh swap                    # signed with your Developer ID, so macOS shows its notifications
 ```
 
 **Releasing**: bump `version` in `package.json`, commit and push, then `scripts/release.sh --publish`.
