@@ -15,6 +15,7 @@ const { SHOWN, cardsOut, commentsOut, itemsIn } = require('./theirs');
 
 const V = 2; // what's said between the two: the guest's Pylon may be newer or older
 const SOON = 200, FILE_MAX = 50 * 1024 * 1024, KEPT = 60, OUT = 20000;
+const IN_USE = 5 * 60000; // since they last read or wrote something here: its Pylon stays connected with nobody at it
 const STEPS = 3000, MORE = 1000, OUTS = 400; // how far back a conversation is sent, by how much it may grow, and from where on with what commands printed
 const cut = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n) : s; };
 const base = (p) => String(p).split('/').pop();
@@ -119,6 +120,7 @@ class Guests extends EventEmitter {
       if (!this.o.kept(d)) { this.remove(d); throw new Error('That isn’t shared with you any more.'); }
       if (!this.o.guest(d)) throw new Error('That is put away for now.');
       a = a && typeof a === 'object' ? a : {};
+      g.used = Date.now();
       const r = await fn(a, a.agent === undefined ? null : this.o.may(d, String(a.agent)));
       return r === undefined ? null : r;
     };
@@ -145,6 +147,9 @@ class Guests extends EventEmitter {
     this.on_.delete(d.id);
     if (g) { g.on = false; g.link.fns.clear(); g.link.event('bye', {}); setTimeout(() => g.link.end(d.owner), 1500); } // (they hear it first; not there: their next call finds no such place)
   }
+  // The names of those connected.
+  here() { return [...this.on_.values()].filter((g) => g.on).map((g) => g.d.name || 'Someone'); }
+  using() { return [...this.on_.values()].filter((g) => g.on && Date.now() - (g.used || 0) < IN_USE); }
   quit() { for (const g of this.on_.values()) g.link.end(); for (const w of this.waits.values()) if (w.room) w.room.end(); }
 
   /* What changed, to those who are there. */

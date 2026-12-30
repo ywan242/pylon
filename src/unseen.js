@@ -30,6 +30,8 @@ if (on) {
     this.setOpacity(0); this.setIgnoreMouseEvents(true); this.setHiddenInMissionControl(true);
     inactive.call(this);
   };
+  // (Nor may Pylon itself make one seen: src/shut.js.)
+  for (const [k, v] of [['setOpacity', 0], ['setIgnoreMouseEvents', true], ['setHiddenInMissionControl', true]]) { const real = BaseWindow.prototype[k]; for (const P of [BaseWindow.prototype, BrowserWindow.prototype]) P[k] = function () { return real.call(this, v); }; }
   // The window that would be in front counts as such: what Pylon does only there (the keyboard, cards) is tested too.
   let first = null;
   const front = (w) => { if (first === w || w.isDestroyed()) return; const was = first; first = w; if (was && !was.isDestroyed()) was.emit('blur'); w.emit('focus'); };
@@ -43,6 +45,8 @@ if (on) {
   // One that's made on show comes up as it's made, before any of this has a say: made hidden, then shown as above.
   const E = require('electron'), load = Module._load, made = {};
   for (const [n, W] of Object.entries({ BaseWindow, BrowserWindow })) made[n] = new Proxy(W, { construct(T, [o], by) { const w = Reflect.construct(T, [Object.assign({}, o, { show: false })], by === made[n] ? T : by); if (!o || o.show !== false) w.show(); return w; } });
+  // The menu bar is the user's: an icon of a test copy's is only said to be there (src/menubar.js, now).
+  made.Tray = class { constructor() { said('an icon in the menu bar'); } setTitle() {} setToolTip() {} setContextMenu() {} destroy() {} };
   const seen = Object.create(E, Object.fromEntries(Object.entries(made).map(([n, value]) => [n, { value, enumerable: true }])));
   Module._load = function (what, ...rest) { return what === 'electron' || what === 'electron/main' ? seen : load.call(this, what, ...rest); };
 

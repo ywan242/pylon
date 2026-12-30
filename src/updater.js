@@ -57,8 +57,9 @@ function teamOf(bundle, whole) {
   });
 }
 
+// quiet(): nobody would notice a restart, so one that's ready goes in by itself. unseen(): its window is closed, and stays so.
 // comesBack(): said before Pylon closes to open again, so its agents go on meanwhile.
-function setUp({ prompt, feed, changed, loginEnv, comesBack }) { // loginEnv: the user's shell's, for npm: opened from the Dock, Pylon doesn't have its PATH
+function setUp({ prompt, feed, changed, loginEnv, comesBack, unseen, quiet }) { // loginEnv: the user's shell's, for npm: opened from the Dock, Pylon doesn't have its PATH
   const bundle = path.resolve(process.execPath, '..', '..', '..'); // …/Pylon.app
   let installed = false;
   try { installed = /\.app$/.test(bundle) && !fs.lstatSync(path.join(process.resourcesPath, 'app')).isSymbolicLink(); } catch (e) { /* not an app */ }
@@ -191,7 +192,7 @@ function setUp({ prompt, feed, changed, loginEnv, comesBack }) { // loginEnv: th
       // Signed by Pylon's maker: kept. Otherwise signed for this Mac, as Apple silicon requires.
       `codesign -dv --verbose=2 ${q(bundle)} 2>&1 | grep -q '^Authority=Developer ID Application' || codesign --force --deep --sign - ${q(bundle)} >/dev/null 2>&1`,
       `/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f ${q(bundle)} >/dev/null 2>&1`,
-      reopen ? `open ${q(bundle)}` : '',
+      reopen ? `open ${unseen && unseen() ? '-g ' : ''}${q(bundle)}` : '', // (-g: what the user is in stays in front)
       `rm -rf ${q(path.dirname(path.dirname(staged)))}`,
     ].join('\n') + '\n', { mode: 0o755 });
     spawn('/bin/sh', [sh], { detached: true, stdio: 'ignore' }).unref();
@@ -208,6 +209,7 @@ function setUp({ prompt, feed, changed, loginEnv, comesBack }) { // loginEnv: th
     } catch (e) { /* nothing to clear */ }
     setTimeout(check, 30 * 1000);
     setInterval(check, EVERY).unref();
+    setInterval(() => { try { if (state.ready && !closing && !going && quiet && quiet()) updateNow(true); } catch (e) { console.error('Updating by itself:', e.message); } }, 60 * 1000).unref();
   }
   return { check, updateNow, state: () => Object.assign({}, state), restart: () => (state.ready ? (updateNow(true), true) : false) };
 }

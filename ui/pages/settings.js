@@ -293,8 +293,14 @@ async function loadEmail() { S.email = await call('email'); renderEmail(); }
 /* ---------- This Mac ---------- */
 function renderMac() {
   if (WELCOME) renderWelcome();
-  $('mac').innerHTML = head('This Mac') + '<div class="group">' + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + '</div>';
+  $('mac').innerHTML = head('This Mac') + '<div class="group">'
+    + (S.atLogin ? row('Start when you log in', 'In the background, without opening its window.', `<button class="ui-switch ${S.atLogin.on ? 'on' : ''}" role="switch" aria-checked="${S.atLogin.on}" aria-label="Start when you log in" data-login="${!S.atLogin.on}"></button>`) : '')
+    + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + '</div>';
 }
+
+// As macOS has it: also changed in System Settings, so read again when the user comes back here. (None: not a Mac's Pylon.)
+async function loadLogin(on) { S.atLogin = await call('login-item', on === undefined ? {} : { on }); renderMac(); }
+addEventListener('focus', () => { if (S.s && !WELCOME) loadLogin().catch(() => {}); });
 
 /* ---------- Tools ---------- */
 // Tools agents expect on a Mac. Pylon keeps the list; agents add what they install.
@@ -604,6 +610,8 @@ async function confirmThen(d) {
 }
 
 document.addEventListener('click', async (e) => {
+  const log = e.target.closest('[data-login]');
+  if (log) { loadLogin(log.dataset.login === 'true').catch(() => {}); return; }
   const set = e.target.closest('[data-set]');
   if (set) {
     const key = set.dataset.set, value = JSON.parse(set.dataset.value);
@@ -837,6 +845,7 @@ $('devFold').addEventListener('toggle', () => { $('devNote').hidden = $('devFold
   S.s = g.settings; S.search = g.search; S.kinds = g.kinds;
   prefs(await call('prefs'));
   renderAll(); loadEmail();
+  if (!WELCOME) loadLogin().catch(() => {});
   S.about = await call('about'); renderAbout();
   loadWs(); loadVault(); loadMemos(); loadCli(); loadPrivacy(); loadSetup(true);
   await loadStatus();

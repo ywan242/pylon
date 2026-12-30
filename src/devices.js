@@ -38,7 +38,7 @@ class Devices extends EventEmitter {
     for (const d of this.data.devices) this.on_(d).add(d);
     if (this.data.link) this.linkWait();
     this.awake();
-    if (this.data.shown && this.homeOf(this.data.shown)) this.show(this.data.shown);
+    if (!this.o.shut()) this.reopen();
   }
   // Where a device is kept: a phone isn't given a screen here, as a Mac is.
   on_(d) { return d.kind === 'phone' ? this.phones : this.home; }
@@ -162,7 +162,7 @@ class Devices extends EventEmitter {
     const win = this.o.win();
     if (!Notification.isSupported() || (win && !win.isDestroyed() && win.isFocused())) return;
     const n = this.told = notify({ title: `${d.name} connected with your link`, body: 'It can use this whole Pylon.' });
-    n.on('click', () => { const w = this.o.win(); if (w && !w.isDestroyed() && !this.there) { w.show(); w.focus(); } });
+    n.on('click', () => { const w = this.o.win(); if (w && !w.isDestroyed() && !this.there) { this.o.opened(); w.show(); w.focus(); } });
     n.show();
   }
   disconnect(id) {
@@ -240,8 +240,9 @@ class Devices extends EventEmitter {
     const T = this.there = new There(Object.assign({ home: h, bounds, said }, this.o.there));
     T.on('reached', (name) => { if (name) h.name = name; this.save(); });
     T.on('bye', () => { if (this.there === T) { this.showHere(); this.forget(id); this.o.say(`${h.name} disconnected this Mac.`); } });
-    T.on('close', () => app.quit());
+    T.on('close', () => this.o.close());
     win.hide();
+    this.o.opened();
     this.data.shown = id; this.save(); this.o.changed();
   }
   async showHere() {
@@ -252,6 +253,16 @@ class Devices extends EventEmitter {
     win.setBounds(b); win.show(); win.focus();
     this.o.changed();
   }
+  // The window is closed: that Mac's Pylon isn't used from here meanwhile. Opened again, it's shown again.
+  async leave() { await this.close(); this.o.changed(); }
+  // → it's what the window shows, on its way
+  reopen() {
+    const id = this.data.shown;
+    if (this.there || !id || !this.homeOf(id)) return false;
+    if (!this.coming) this.coming = this.show(id).catch((e) => console.error('Devices:', e)).finally(() => { this.coming = null; });
+    return true;
+  }
+  notShown() { if (!this.there && !this.coming && this.data.shown) { this.data.shown = ''; this.save(); } }
   // Asks that Mac's Pylon (home.js: report, remote): over the window's connection when it's shown here, else one
   // made for this. name: as in its list, or part of it. secs: how long to try to reach it.
   async ask(name, fn, arg, secs = 25) {

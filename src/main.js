@@ -47,6 +47,9 @@ const { Connections, APPS, isEssential, inWs, wsOf } = require('./connections');
 const { Workspaces, moveIntoFirst, FIRST } = require('./workspaces');
 const UPD = require('./updater');
 const SERVER = require('./on-server');
+const SHUT = require('./shut');
+const MENUBAR = require('./menubar');
+const ASKQUIT = require('./ask-quit');
 const CHROME = require('./chrome');
 const CHROMECARD = require('./chromecard');
 const SETUP = require('./setup');
@@ -183,7 +186,59 @@ const winSize = () => (usedThere() ? usedThere().size : win && !win.isDestroyed(
 const inFront = () => (usedThere() ? usedThere().focused && usedThere().link.isOpen : !!win && !win.isDestroyed() && win.isFocused());
 
 // This Pylon to the front: in place of another Mac's shown here; used from another Mac, it's there already.
-function bringUp() { if (usedThere()) return; if (devices && devices.there) { devices.showHere().catch((e) => console.error('Devices:', e.message)); return; } win.show(); win.focus(); }
+function bringUp() { if (usedThere()) return; if (devices && devices.there) { devices.showHere().catch((e) => console.error('Devices:', e.message)); return; } if (devices) devices.notShown(); openUp(win); }
+function openUp(w) { if (SHUT.is) { SHUT.seen(win); trace('window', 'open again'); } w.show(); w.focus(); }
+// Closed (src/shut.js): only hidden, and Pylon goes on. What needs the user here ends as it did when closing was quitting:
+// the call, the other Mac's Pylon shown in it (it's free again for whoever is there), a video that would go on unseen.
+function shutWindow() {
+  const w = shownWin();
+  // (Hidden in full screen, macOS leaves its space there, black.)
+  if (w.isFullScreen()) { w.once('leave-full-screen', () => setImmediate(() => { if (!w.isDestroyed() && !quitting) shutWindow(); })); w.setFullScreen(false); return; }
+  SHUT.set(true);
+  trace('window', 'closed');
+  w.hide();
+  saysItStays();
+  leaveHere().catch((e) => console.error('Closing the window:', e.message));
+  for (const B of WS.values()) if (B.sheets && B.sheets.unsaved().length) B.sheets.saveAll().catch((e) => console.error('Saving the sheets:', e.message));
+  for (const t of SCR.here.tabs.all()) if (!t.away && !t.far && !t.wc.isDestroyed() && t.wc.isCurrentlyAudible()) pauseMedia(t.wc);
+  if (devices.there) devices.leave().catch((e) => console.error('Devices:', e.message));
+}
+function pauseMedia(wc) { for (const f of wc.mainFrame.framesInSubtree) f.executeJavaScript("document.querySelectorAll('video, audio').forEach((m) => m.pause())").catch(() => { /* gone meanwhile */ }); }
+// What's typed here is saved, the call ends.
+async function leaveHere() {
+  await SCR.here.run(async () => {
+    if (!voicePhone && voiceAt === SCR.here) { if (voice) voice.stop(); send('voice-toggle', { stop: true }); }
+    await Promise.all(tabs.all().filter((t) => t.unsaved).map((t) => tabs.leave(t)));
+  });
+}
+// The first time ever: that it goes on, and where.
+function saysItStays() {
+  if (settings.get('closedOnce')) return;
+  settings.set('closedOnce', true);
+  try {
+    const n = require('./notify').notify({ title: 'Pylon is still running', body: atWork() ? 'Your agents go on. Pylon is in the menu bar.' : 'Pylon is in the menu bar.' });
+    n.on('click', openAgain);
+    n.show();
+    stillSaid = n; // (one nobody holds on to loses its click)
+  } catch (e) { console.error('A notification:', e.message); }
+}
+let stillSaid = null;
+// ⌘Q and the menu bar's Quit. Every other way (an update, macOS logging out or shutting down, its Dock menu, which macOS
+// tells apart from those in no sure way) quits without a question: none of them may be held up.
+async function askQuit() {
+  const w = ASKQUIT.words(atWork(), guests ? guests.here() : []);
+  if (w && !(await (testQuit ? testQuit(w) : ASKQUIT.ask(w)))) { if (!SHUT.is) shutWindow(); return; }
+  app.quit();
+}
+let testQuit = null; // a test's answer, in place of the alert
+// Opened again, as it was: on the other Mac's Pylon when it showed that.
+function openAgain() {
+  if (!win || win.isDestroyed()) return;
+  if (devices && devices.began && devices.reopen()) return;
+  const w = shownWin();
+  if (w.isMinimized()) w.restore();
+  openUp(w);
+}
 
 const file = (name) => path.join(app.getPath('userData'), name);
 try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); LOG.open(file('pylon.log')); trace('start', app.getVersion(), process.getSystemVersion()); } catch (e) { /* without the file */ }
@@ -719,7 +774,7 @@ function holdOver(t, was) {
   const cold = isTask(t) && !t.drawn && !S.seat && !!win && !win.isDestroyed();
   if (cold) keepTyped(t, t.wc);
   if (h && !cold) h.on.forEach(unheld);
-  if (!cold || !win.isVisible()) return;
+  if (!cold || SHUT.is || !win.isVisible()) return;
   const on = (h ? h.on : was && isTask(was) ? [was, inPane] : []).filter((x) => x && x !== t && tabs.get(x.id) === x && !x.away && !x.wc.isDestroyed());
   if (h) h.on.filter((x) => !on.includes(x)).forEach(unheld);
   const float = h ? h.float : !!floatView && floatView.getVisible(); // (the small conversation over an expanded panel)
@@ -2225,9 +2280,12 @@ function pushState() {
 }
 
 // The number on the Dock's icon: how many the list Needs you has (dock.js), also on a Mac that shows this Pylon.
+// How many agents are at work here: a job under one is that one's; a guest's Pylon has its own.
+const atWork = () => new Set(conns.tasks.filter((t) => t.status === 'running' && !t.there && !t.archived).map((t) => (t.under && conns.task(t.under) ? t.under : t.id))).size;
 function dockDot() {
   const n = needsList().length;
   DOCK.count('here', n);
+  MENUBAR.show(n, atWork());
   if (devices) for (const s of devices.home.on()) if (s.badge !== n) { s.badge = n; s.out('badge', { n }); }
 }
 
@@ -2472,6 +2530,7 @@ function reveal(t) {
 const commandTask = () => { const s = cmdScope.getStore(); const t = s && s.task ? conns.task(s.task) : null; return t && t.under && conns.task(t.under) ? conns.task(t.under) : t; };
 async function onStage(t) {
   const seen = () => t.far || t.away || tabs.active === t || paneNow() === t;
+  await SHUT.draws(SCR.here.win);
   if (seen()) return;
   const a = tabs.active, task = commandTask();
   if (a && task && isTask(a) && param(a, 'id') === task.id && !a.wc.isDestroyed() && pane && pane.open && pane.owner === a.id) {
@@ -2487,6 +2546,7 @@ async function onStage(t) {
 const BEHIND_MS = 4000; // kept drawn this long after its last use: an agent's next step is soon
 async function behind(t) {
   if (t.far) return; // drawn where a device looks at it (site-far.js)
+  await SHUT.draws(SCR.here.win);
   clearTimeout(t.behindTimer);
   t.behindTimer = setTimeout(() => {
     t.behindTimer = null;
@@ -2861,7 +2921,7 @@ async function offerShare(link) {
 }
 // pylon://share?u=… from the relay's page in another browser.
 const linksEarly = [];
-const linkOpened = (url) => { if (!offerVisit(url) && !offerConnect(url)) offerShare(url); };
+const linkOpened = (url) => { if (SHUT.is) openAgain(); if (!offerVisit(url) && !offerConnect(url)) offerShare(url); };
 app.on('open-url', (e, url) => { e.preventDefault(); if (share && devices && devices.began) linkOpened(url); else linksEarly.push(url); });
 // A link that connects this Mac to another one's Pylon (src/devices.js): the window asks once. Only
 // Connect there uses the link up, never a page that opens or a preview. → true: it was one
@@ -3500,7 +3560,7 @@ let typedAt = 0; // a letter typed in any page of Pylon's: a pause in writing is
 // Any key, click or scroll in Pylon's window, whichever page it's on (⌘ and the like alone don't count).
 app.on('web-contents-created', (e, wc) => wc.on('input-event', (ev, input) => {
   if (!input) return;
-  if ((input.type === 'rawKeyDown' || input.type === 'keyDown') && String(input.key || '').length === 1 && !input.meta && !input.control) typedAt = Date.now();
+  if ((input.type === 'rawKeyDown' || input.type === 'keyDown') && String(input.key || '').length === 1 && !input.meta && !input.control) { typedAt = Date.now(); if (/^https?:/.test(wc.getURL())) written.set(wc, typedAt); }
   if (/^(mouseDown|mouseWheel|keyDown|rawKeyDown)$/.test(input.type)) touchedAt = Date.now();
   if (!counting.size) return;
   if (input.type === 'mouseDown' || input.type === 'mouseWheel' || ((input.type === 'rawKeyDown' || input.type === 'keyDown') && !/^(Meta|Control|Alt|Shift|CapsLock|Fn)/.test(String(input.key || input.keyCode || input.code || '')))) touched();
@@ -3521,6 +3581,21 @@ function othersBusy(task) {
   const l = conns.tasks.filter((t) => cutOff(t) && (t.id !== task || t.crew));
   return !l.length ? '' : l.length > 1 ? `${l.length} tasks` : taskName(l[0]).slice(0, 28);
 }
+// Nobody would notice a restart: the window is closed, no agent at work, and nobody uses this Pylon from elsewhere. (An agent
+// that waits for the user isn't at work: it goes on under its holder, and asks again.)
+function quiet() {
+  if (!SHUT.long() || inCall() || voicePhone || goesAway) return false;
+  if (devices.home.using().length || devices.phones.using().length || guests.using().length) return false;
+  if (conns.tasks.some((t) => t.status === 'running' || cutOff(t)) || [...taskRunners.values()].some((r) => r.busy && !r.proc) || calling.size || (DID && DID.busy())) return false;
+  // What a restart would end: a server's session, a command in a conversation's terminal, a project's page being run, a download.
+  if ([...terms.values()].some((tm) => tm.proc && (tm.running !== false || tm.pending)) || (PRODUCTS && PRODUCTS.live.size) || loading.size) return false;
+  if (allTabs().some((t) => t.unsaved) || [...WS.values()].some((B) => B.sheets && B.sheets.unsaved().length)) return false;
+  return !SCR.here.tabs.all().some((t) => halfWritten(t.wc)); // (a website's form comes back empty)
+}
+const loading = new Set(); // downloads on their way
+const written = new WeakMap(); // a website's page → when a letter was last typed in it, until it moves on
+const halfWritten = (wc) => Date.now() - (written.get(wc) || 0) < 12 * 3600000; // (some never move on: not for ever)
+app.on('web-contents-created', (e, wc) => { for (const ev of ['did-navigate', 'did-navigate-in-page']) wc.on(ev, (x, url, a, b) => { if (ev === 'did-navigate' || a) written.delete(wc); }); });
 function asksLive(id) { return [...asks.m.values()].some((l) => l.some((x) => x.id === id && x.type === 'question')); }
 // keep: it stays open when the command stops waiting (see keepAsk).
 // own: Pylon's question, never answered by one of the same words that an agent asked.
@@ -4153,7 +4228,7 @@ function emailCard(name, taskId, again, signal) {
   return wait;
 }
 // A code from the service's message, into its page's own box: the way a phone's goes in, unseen.
-const mailCode = (tab, name, text) => PP.pages({ tab: () => ({ tab }), awake: (t) => (t.away || tabs.active === t || paneNow() === t ? null : SCR.here.run(() => behind(t))), guide: () => null, signin: () => ({ id: 'e', tab, name, went: () => {} }), said: (t) => { t.touched = Date.now(); }, mac: () => 'this Mac' }).code('e', { q: 'e', text });
+const mailCode = (tab, name, text) => PP.pages({ tab: () => ({ tab }), awake: (t) => drawnHere(t), guide: () => null, signin: () => ({ id: 'e', tab, name, went: () => {} }), said: (t) => { t.touched = Date.now(); }, mac: () => 'this Mac' }).code('e', { q: 'e', text });
 const signedUp = (taskId, name) => { const t = taskId && conns.task(taskId); if (t) conns.updateTask(taskId, { steps: t.steps.concat([{ kind: 'signup', name, as: EMAIL.me() ? EMAIL.me().address : '', at: Date.now() }]) }); };
 // "Connect your laptop": the code to type there on a card in the conversation, so it can be done from a
 // phone too, then the question whether to let that Mac in. The agent is told neither the code nor what it
@@ -7467,7 +7542,7 @@ function phoneSite(t) {
   const c = l[0] && !l[0].wc.isDestroyed() && conns.get(l[0].conn);
   return c && c.kind === 'web' ? { tab: l[0], conn: c.id, name: c.name, host: hostOf(l[0].wc.getURL()).replace(/^www\./, '') } : null;
 }
-const drawnHere = (t) => (t.away || tabs.active === t || paneNow() === t ? null : SCR.here.run(() => behind(t)));
+const drawnHere = (t) => (t.away || tabs.active === t || paneNow() === t ? SHUT.draws(SCR.here.win) : SCR.here.run(() => behind(t)));
 const PAGES_SEEN = PP.pages({ tab: phoneSite, awake: drawnHere, guide: (id) => pylon.guideOf(id), signin: (id) => { const w = signWaits.get(id); return w ? { id: w.id, tab: w.key.tab, page: signPage(w), name: w.key.name, went: (on) => { w.key.went = on ? Date.now() : 0; sendPages('tasks', null); } } : null; }, said: (t) => { t.touched = Date.now(); }, mac: () => devices.name() });
 // What's shown in a conversation, by where it is there (at: its step, a queued message's id, or the first message), never by a path.
 const phoneAt = (t, at) => (at === 'p' ? { files: t.attached } : at[0] === 'q' ? (t.queue || []).find((m) => 'q' + m.id === at) : (t.steps || [])[Number(at)]) || null;
@@ -7921,6 +7996,7 @@ function cover(img, spots) {
 async function screenShot(t) {
   const none = () => nativeImage.createEmpty(), late = (p, ms) => Promise.race([p.catch(none), new Promise((r) => setTimeout(r, ms, none()))]);
   const spots = await cardsAt(t);
+  await SHUT.draws(SCR.here.win);
   let img = await late(t.wc.capturePage(), 3000);
   if (img.isEmpty()) {
     const r = await Promise.race([Promise.resolve().then(() => t.cdp('Page.captureScreenshot', { format: 'png' })).catch(() => null), new Promise((r2) => setTimeout(r2, 8000, null))]);
@@ -11991,6 +12067,14 @@ async function pageCommand(t, cmd, arg) {
     case 'settings-get': return { settings: settings.all, search: Object.entries(SEARCH).map(([id, s]) => ({ id, name: s.name })), kinds: KINDS };
     case 'settings-set': { if (['pylonProject', 'email', 'emailWas', 'emailHad', 'emailConn', 'emailHalf', 'emailKept', 'emailShut', 'emailOwn', 'emailThen'].includes(String(a.key).split('.')[0])) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'emailMail') { EMAIL.mail(); pushState(); } if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
     case 'status': return agentStatus();
+    // Opens at login: as macOS has it. (Turned off in System Settings, only there it's turned on again: that opens.)
+    case 'login-item': {
+      if (!SHUT.on) return null;
+      if (typeof a.on !== 'boolean') return SHUT.atLogin();
+      const s = SHUT.setLogin(a.on);
+      if (a.on && s.off) shell.openExternal('x-apple.systempreferences:com.apple.LoginItems-Settings.extension').catch(() => {});
+      return s;
+    }
     case 'login-start': { const s = signIns[a]; if (!s) throw new Error('No agent ' + a); return s.start(); }
     // Connect: one button for an AI that isn't on this Mac yet. Installs it (setup.js, no password
     // needed), then opens its sign-in, unless it's signed in already.
@@ -12149,6 +12233,19 @@ async function testCommand(cmd, arg) {
   // Pylon held up for a while, as by heavy work: what the window does meanwhile (its menus, a click).
   if (cmd === 'test-log') return TRACE.filter((l) => !arg || l.includes(String(arg))).slice(-60); // what pyl pylon log shows of the Pylon in use
   if (cmd === 'test-panel') return panelNow();
+  if (cmd === 'test-shut') {
+    // The window closed and open again, the menu bar, ⌘Q: { do: 'close' | 'dock' | 'press' (label) | 'quit' (answer) | 'login' (status) | 'off' (macOS shuts down) }. → how it stands
+    const a = arg || {}, asks = [];
+    if (a.do === 'close') shownWin().close();
+    if (a.do === 'dock') app.emit('activate', {}, false);
+    if (a.do === 'press') MENUBAR.press(String(a.label));
+    if (a.do === 'login') SHUT.pretend(String(a.status));
+    if (a.do === 'ai') { process.env.CLAUDE_PATH = String(a.path); writeJson('stand-in.json', { claude: String(a.path) }); await require('./claude').findClaude(true); } // (a stand-in for the AI, also after a restart: src/crowd.js)
+    if (a.do === 'quit') { testQuit = async (w) => { asks.push(w); return a.answer === 'quit'; }; await askQuit(); testQuit = null; }
+    if (a.do === 'off') { require('electron').powerMonitor.emit('shutdown'); app.quit(); }
+    await new Promise((r) => setTimeout(r, 300));
+    return { shut: SHUT.is, visible: shownWin().isVisible(), menubar: MENUBAR.now(), asks, quiet: quiet(), long: SHUT.long(), atWork: atWork() };
+  }
   if (cmd === 'test-remote') return devices.remote(...(Array.isArray(arg) ? [arg[0], arg.slice(1)] : ['', []])); // as pyl remote does
   if (cmd === 'test-report') return arg ? devices.report(String(arg)) : pylonReport(''); // as pyl pylon report does
   if (cmd === 'test-hold') { const until = Date.now() + Math.min(5000, Number(arg) || 1000); while (Date.now() < until); return true; }
@@ -12506,7 +12603,7 @@ function buildMenu() {
     { label: app.name, submenu: [
       { role: 'about' }, { type: 'separator' },
       { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => openSettings('') },
-      { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' },
+      { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { label: 'Quit Pylon', accelerator: 'CmdOrCtrl+Q', here: true, click: askQuit },
     ] },
     { label: 'File', submenu: [
       { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: newTab },
@@ -12543,6 +12640,9 @@ function buildMenu() {
   for (const m of template) for (const it of m.submenu || []) {
     if (!it.click || it.here) continue;
     const name = m.label, label = it.label;
+    // (Pylon's menus are there without its window too: what they do shows in it. Closing a tab unseen does nothing.)
+    const act = it.click;
+    it.click = () => { if (SHUT.is) { if (label === 'Close Tab') return; openAgain(); if (SHUT.is) return; } act(); };
     menuActs.set(name + '/' + label, it.click);
     if (!/^Developer Tools/.test(label)) it.click = () => menuGo(name, label);
   }
@@ -13008,7 +13108,8 @@ function makeDevices() {
     relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, win: () => SCR.here.win, changed: () => { pushState(); sendPages('devices', null); if (mcp) buildMenu(); },
     say: (text) => toast(text), phone: forPhones(),
     // Before another Mac's Pylon takes this window's place: what's typed is saved, the call ends.
-    leave: async () => { if (!voicePhone && voiceAt === SCR.here) { if (voice) voice.stop(); send('voice-toggle', { stop: true }); } await Promise.all(tabs.all().filter((t) => t.unsaved).map((t) => tabs.leave(t))); },
+    leave: leaveHere, shut: () => SHUT.is, opened: () => { if (SHUT.is) SHUT.seen(SCR.here.win); },
+    close: () => (SHUT.on ? shutWindow() : app.quit()),
     outside, there: { partition: PARTITION, bg: pageBg },
     home: {
       views: mineViews, name: () => devices.name(), theme: () => settings.get('theme'), css: () => designCss(),
@@ -13016,7 +13117,7 @@ function makeDevices() {
       // Websites shown on a device: drawn in a window of their own meanwhile (site-far.js).
       far: {
         tab: (id) => { const t = SCR.here.tabs.all().find((x) => x.wc.id === id); return t && kindOf(t) === 'web' ? t : null; },
-        shown: (t, phone) => !!t.away || (!(phone && macIdle() > 20000) && SCR.here.run(() => (tabs.active === t || paneNow() === t) && win.isVisible() && !win.isMinimized())),
+        shown: (t, phone) => !!t.away || (!(phone && macIdle() > 20000) && SCR.here.run(() => (tabs.active === t || paneNow() === t) && !SHUT.is && win.isVisible() && !win.isMinimized())),
         take: (t) => { clearTimeout(t.behindTimer); SCR.here.win.contentView.removeChildView(t.view); round(t, 0); },
         back: (t) => { if (!t.away && SCR.here.tabs.get(t.id)) SCR.here.run(() => { win.contentView.addChildView(t.view, 0); t.view.setVisible(tabs.active === t); round(t, RADIUS); layout(); stack(); }); },
         here: (fn) => SCR.here.run(fn),
@@ -13070,9 +13171,9 @@ function windowIn(S) {
   const seat = S.seat;
   win = new BaseWindow({
     width: 1440, height: 900, minWidth: 960, minHeight: 600, title: 'Pylon',
-    backgroundColor: frameBg(), titleBarStyle: 'hiddenInset', trafficLightPosition: LIGHTS, show: !seat && !UNSEEN.on,
+    backgroundColor: frameBg(), titleBarStyle: 'hiddenInset', trafficLightPosition: LIGHTS, show: !seat && !UNSEEN.on && !SHUT.is,
   });
-  if (!seat && UNSEEN.on) win.show();
+  if (!seat && UNSEEN.on && !SHUT.is) win.show();
   // Pylon's own panel, cards and voice bar: one that crashes opens again, or it'd be gone until Pylon restarts.
   const whose = seat ? { query: { device: seat.id } } : {}; // (tells its copies from this Mac's own)
   const layer = (partition) => {
@@ -13389,7 +13490,7 @@ async function uiDo(P, argv, ctx) {
     await uiRun(p, 'marks', p.pre); await sleep(80);
     let img;
     if (p.t) img = await screenShot(p.t);
-    else { const i = await p.wc.capturePage().catch(() => null), r = i && !i.isEmpty() && i.getSize(); img = r ? i.crop({ x: 0, y: 0, width: Math.min(r.width, Math.round(r.width * 340 / P.size[0])), height: r.height }).toPNG() : null; } // (its layer is as wide as the window)
+    else { await SHUT.draws(SCR.here.win); const i = await p.wc.capturePage().catch(() => null), r = i && !i.isEmpty() && i.getSize(); img = r ? i.crop({ x: 0, y: 0, width: Math.min(r.width, Math.round(r.width * 340 / P.size[0])), height: r.height }).toPNG() : null; } // (its layer is as wide as the window)
     await uiRun(p, 'unmark');
     if (!img) return { out: 'The page couldn’t be pictured: pyl web pylon read says what’s on it.', code: 1 };
     const dir = path.join(pylon.taskDir(ctx.task), 'Shots'), f = path.join(dir, `Pylon ${Date.now().toString(36)}.png`);
@@ -13467,6 +13568,8 @@ async function start() {
   touchID = setUpPasskeys();
   setUpPasskeyPicker(touchID);
   setUpSiteAsks();
+  if (UNSEEN.on && readJson('stand-in.json', {}).claude) process.env.CLAUDE_PATH = readJson('stand-in.json', {}).claude;
+  SHUT.start(app.getPath('userData'));
   openWindow(SCR.here);
   // Downloads an agent asked for (pyl web … download): Pylon catches the file, in its own
   // folder, and hands it to the keeper; the user's own downloads go as usual.
@@ -13497,7 +13600,9 @@ async function start() {
       for (let n = 2; fs.existsSync(f); n++) f = path.join(dir, base.replace(/(\.[^.]*)?$/, ` (${n})$1`));
       item.setSavePath(f);
       if (from) from.got.path = f;
+      loading.add(item);
       item.once('done', (ev, state) => {
+        loading.delete(item);
         // Said in the page it came from (a popup that closed itself: the page that opened it).
         const src = tabs.all().find((x) => x.wc === wc);
         const at = src && (src.wc.isDestroyed() || !tabs.get(src.id) ? src.opener : src);
@@ -13769,7 +13874,7 @@ async function start() {
   watchWaits.start();
   updater = SERVER.on ? SERVER.setUp({ dir: app.getPath('userData'), devices, changed: () => pushState(),
     busy: () => inCall() || devices.home.using().length > 0 || devices.phones.using().length > 0 || [...taskRunners.values()].some((r) => r.busy) })
-    : UPD.setUp({ prompt, comesBack: () => { comesBack = true; }, changed: () => pushState(), loginEnv: () => loginEnv() });
+    : UPD.setUp({ prompt, comesBack: () => { comesBack = true; }, changed: () => pushState(), loginEnv: () => loginEnv(), unseen: () => SHUT.is, quiet });
   // Setup (Settings › Tools and the agents' Install): a tool installed changes what agents find.
   let agentsWere = '';
   setTimeout(() => { updateAgents(); setInterval(updateAgents, 3600 * 1000); }, 60 * 1000);
@@ -13899,17 +14004,27 @@ async function start() {
   // What blocks agents shows as a number on the gear (settingsNeeds): nothing opens by itself.
   setTimeout(() => checkSetup(), 3000);
   checkPath().catch(() => {});
-  win.on('close', (e) => { if (!leftSaved && tabs && (inCall() || devices.home.on().length || allTabs().some((t) => t.unsaved))) { e.preventDefault(); app.quit(); } });
+  if (SHUT.on) win.on('close', (e) => { if (!quitting) { e.preventDefault(); shutWindow(); } });
+  else win.on('close', (e) => { if (!leftSaved && tabs && (inCall() || devices.home.on().length || allTabs().some((t) => t.unsaved))) { e.preventDefault(); app.quit(); } });
   win.on('closed', () => app.quit());
   layout();
   stack();
   buildMenu();
+  MENUBAR.start({ needs: () => { bringUp(); SCR.here.run(() => showSource('needs')); }, open: openAgain, quit: askQuit });
+  // Once Welcome is done, so it's never the first thing Pylon does.
+  const atLoginOnce = () => { if (!settings.get('welcomed') || settings.get('loginAsked') || !SHUT.on) return; settings.set('loginAsked', true); if (!SHUT.atLogin().off) SHUT.setLogin(true); };
+  settings.on('change', (key) => { if (key === 'welcomed') atLoginOnce(); });
+  atLoginOnce();
   pushState();
   if (SERVER.on) { updater.up(); comesBack = true; } // (closed on a server, it's always to open again: its service sees to that)
   console.log(`Pylon at http://127.0.0.1:${mcp.port} (pyl: ${path.join(PYL_BIN, 'pyl')})`);
 }
 
-app.on('second-instance', () => { if (win) shownWin().focus(); });
+app.on('second-instance', () => { if (SHUT.is) openAgain(); else if (win) shownWin().focus(); });
+app.on('activate', () => { if (SHUT.is) openAgain(); }); // its icon in the Dock, or opened once more
+// Logging out, a restart or shutting down: macOS waits for every app, so what's typed is saved, and nothing else waited for.
+let goingOff = false;
+app.whenReady().then(() => require('electron').powerMonitor.on('shutdown', () => { goingOff = true; }));
 app.on('window-all-closed', () => app.quit());
 let leftSaved = false;
 process.on('exit', () => { if (conns) try { conns.closeTasks(); } catch (e) { /* as it was */ } });
@@ -13928,9 +14043,11 @@ app.on('before-quit', (e) => {
     leftSaved = true;
     // A call ends first, and the phone hears so: its sound goes past Pylon, and would go on without it.
     const hung = talks ? [Promise.race([voice.stop('quit'), new Promise((r) => setTimeout(r, 1500))]).then(() => new Promise((r) => setTimeout(r, voicePhone ? 700 : 0)))] : [];
-    Promise.race([Promise.all(hung.concat(doing, un.map((t) => tabs.leave(t)), books.map((s) => s.saveAll()), T ? [T.end()] : [], used ? [devices.home.quit().then(() => Promise.all([...WS.values()].map((B) => B.sheets && B.sheets.unsaved().length && B.sheets.saveAll())))] : [])), new Promise((r) => setTimeout(r, 15000))]).finally(() => app.quit());
+    Promise.race([Promise.all(hung.concat(doing, un.map((t) => tabs.leave(t)), books.map((s) => s.saveAll()), T ? [T.end()] : [], used ? [devices.home.quit().then(() => Promise.all([...WS.values()].map((B) => B.sheets && B.sheets.unsaved().length && B.sheets.saveAll())))] : [])), new Promise((r) => setTimeout(r, goingOff ? 3000 : 15000))]).finally(() => app.quit());
     return;
   }
+  SHUT.quits(comesBack);
+  ASKQUIT.gone();
   if (voice) voice.quit();
   try { globalShortcut.unregisterAll(); } catch (e) { /* not ready */ }
   // Stopped by the user a moment ago: it stays stopped, though its agent hasn't ended yet.

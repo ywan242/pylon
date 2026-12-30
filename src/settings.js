@@ -38,6 +38,8 @@ const DEFAULTS = {
   suggest: 'google',
   searchSince1118: true,  // marks settings that already have Google as the default
   awakeSince1220: true,   // marks settings that already have Keep awake on by default
+  loginAsked: false,      // Pylon added itself to what opens at login (once: from then on it's as macOS has it)
+  closedOnce: false,      // the window was closed before: Pylon said that it goes on
   keepAwake: true,        // this Mac stays awake while plugged in, so agents keep working (the screen still sleeps)
   email: null,             // the user's email, signed in to once (src/email.js): { name, address, at }
   emailConfirm: true,      // Pylon opens the emails that confirm a sign-up
