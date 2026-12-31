@@ -99,14 +99,14 @@ h2.g.first { padding-top: 4px; }
 
 /* The conversation */
 .cvc { display: flex; flex-direction: column; min-height: 100%; overflow: clip; position: relative; } /* the glide (phone/saying.js) moves .cv: never past the end */
-.cv { display: flex; flex-direction: column; gap: 20px; padding: 16px 20px 14px; flex: 1 0 auto; }
+.cv { display: flex; flex-direction: column; gap: 20px; padding: 16px 20px 20px; flex: 1 0 auto; } .cv:has(.rowroom) { padding-bottom: 14px; }
 .cv > * { flex: none; max-width: 100%; }
 .cv .list-in { display: contents; }
 .say:empty:not([style*="min-height"]) { display: none; }
 .you { align-self: flex-end; max-width: 84%; padding: 9px 14px; border-radius: 16px; background: var(--bg-soft); box-shadow: inset 0 0 0 1px var(--line); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .you small { display: block; color: var(--text-dim); font-size: 13px; line-height: 18px; }
 .yf { align-self: flex-end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 84%; }
-.yf + .you, .you + .meta { margin-top: -12px; }
+.yf + .you, .you + .r1, .yf + .r1 { margin-top: -12px; }
 .pic { display: block; border-radius: 14px; overflow: hidden; background: var(--bg-soft); box-shadow: inset 0 0 0 1px var(--line); min-width: 96px; min-height: 96px; }
 .pic img { display: block; max-width: 100%; max-height: 260px; }
 .meta { font-size: 13px; line-height: 18px; color: var(--text-faint); overflow-wrap: anywhere; display: flex; align-items: center; gap: 8px; }
@@ -166,15 +166,17 @@ button.wl::after { content: ""; position: absolute; inset: -8px 0; } .wl[aria-ex
 .wl.sum { margin-bottom: -12px; } #items:has(+ #writing:empty) > .list-in:last-child > .wl.sum, .list-in:has(+ .list-in > :is(.you, .yf, .cpl):first-child) > .wl.sum { margin-bottom: 0; }
 /* The conversation was shortened, between two jobs. */
 .cpl { display: flex; align-items: center; gap: 12px; height: 28px; color: var(--text-faint); font: 14px/28px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; } .cpl::after { content: ""; flex: 1; height: 1px; background: var(--line-strong); }
-/* The row under a message once it's tapped (ui/pages/msgrow.js). In a small gap .low, between the lines; .over: smaller than that. */
-.ownrow { position: absolute; display: flex; align-items: center; gap: 2px; height: 20px; margin-left: -8px; color: var(--text-faint); font: 14px/20px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; user-select: none; -webkit-user-select: none; } .ownrow.mine { flex-direction: row-reverse; margin: 0 -4px 0 0; }
+/* The row under a message once it's tapped (ui/pages/msgrow.js), 6px under it; .in: in the first line of a step in a list, which leaves it room. */
+.ownrow { position: absolute; display: flex; align-items: center; gap: 2px; padding-top: 7px; margin-left: -8px; color: var(--text-faint); font: 14px/20px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; user-select: none; -webkit-user-select: none; } .ownrow.mine { flex-direction: row-reverse; margin: 0 -4px 0 0; } .ownrow.in { padding: 0; margin: 0; background: var(--bg); }
 .ownrow button { position: relative; width: 34px; height: 20px; display: grid; place-items: center; color: inherit; } .ownrow button::after { content: ""; position: absolute; inset: -12px -5px; } .ownrow button:active { color: var(--text); } .ownrow svg { width: 18px; height: 18px; }
-.ownrow.low { height: 14px; font-size: 13px; line-height: 14px; } .ownrow.low button { height: 14px; } .ownrow.low button::after { inset: -8px -5px; } .ownrow.low svg { width: 14px; height: 14px; } .ownrow.over { background: var(--bg); }
+.wsay[data-rt]::before { content: ""; float: right; width: 106px; height: 20px; } .wsay[data-rt="far"]::before { width: 166px; }
+/* Under every message 40px, the same everywhere: 6, its row and 14, there also while the row isn't, so nothing moves. The user's own has as much over it. */
+.list-in:has(> .say) > :last-child, .list-in > :is(.you, .fm-msg, .yf):last-child, #tail > :is(.meta.r1, .you:not(:has(+ .r1)), .yf:not(:has(+ :is(.you, .r1)))) { margin-bottom: 20px; } :is(.wst, .wlin, .dl li) > .fm-msg { margin-bottom: 32px; }
 .wst { min-width: 0; } .list-in:has(> .wst) + .list-in > .wst { margin-top: -12px; }
 .wsay, .wst > .say.wsay { display: block; position: relative; max-width: 100%; padding: 0; color: var(--text-dim); font: 15px/22px var(--font); text-align: left; overflow-wrap: anywhere; } .wsay > .bad { margin-left: 6px; font-style: normal; color: var(--bad); }
 :is(button, [data-open]).wsay::after { content: ""; position: absolute; inset: -4px 0; } .wsay a { position: relative; z-index: 1; }
 .wlin { min-width: 0; padding: 2px 0 0 16px; } .wlin > :is(.fm-msg, .fm-atts) { margin: 6px 0; }
-.list-in + .list-in > :is(.you, .yf):first-child { margin-top: 14px; } .list-in:has(> .cpl) + .list-in > :is(.you, .yf):first-child { margin-top: 0; }
+.list-in + .list-in > :is(.you, .yf):first-child { margin-top: 20px; } .list-in:has(> :is(.say, .you, .fm-msg, .yf)) + .list-in > :is(.you, .yf):first-child, #items:has(> .list-in:last-child > :is(.say, .you, .fm-msg, .yf)):has(+ #writing:empty) ~ #tail > :is(.you, .yf):first-child { margin-top: 0; } .list-in:has(> .cpl) + .list-in > :is(.you, .yf):first-child { margin-top: 0; }
 button.fm-did { position: relative; } button.fm-did::after { content: ""; position: absolute; inset: -6px 0; } .fm-did[aria-expanded="true"] > .fm-turn svg { transform: rotate(180deg); } .fm-did em { margin-left: 6px; font-style: normal; color: var(--bad); white-space: nowrap; }
 .dl { margin: 0; padding: 0 0 0 16px; list-style: none; color: var(--text-faint); font-size: 14px; line-height: 20px; } .dl li { padding: 4px 0; overflow-wrap: anywhere; } .dl li:has(> *) { padding: 0; color: var(--text); }
 
@@ -216,7 +218,7 @@ button.fm-did { position: relative; } button.fm-did::after { content: ""; positi
 .dock { position: relative; } .mc { position: absolute; right: 20px; bottom: calc(100% + 10px); width: 100px; justify-content: center; }
 /* (In one line with the row at work, as high as it: 44, its edge within. A finger has 4 more over and under it.) */
 .dock > .mc { bottom: calc(100% + 14px); height: 44px; border-radius: 22px; box-shadow: inset 0 0 0 1px var(--line-strong), 0 6px 20px rgba(0,0,0,.12); } .dock > .mc::before { content: ''; position: absolute; inset: -4px 0; }
-.mc[hidden], #app.kb .mc { display: none; } #app:not(.kb) .scroll:has(+ .dock > .mc:not(.none)) .cv { padding-bottom: 76px; }
+.mc[hidden], #app.kb .mc { display: none; } #app:not(.kb) .scroll:has(+ .dock > .mc:not(.none)) .cv { padding-bottom: 78px; }
 .snd { width: 44px; height: 44px; display: grid; place-items: center; flex: none; }
 .snd > span { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--solid); color: var(--on-solid); }
 .snd.o > span { background: var(--pressed); color: var(--text-faint); }

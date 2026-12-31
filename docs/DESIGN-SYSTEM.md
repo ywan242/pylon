@@ -534,9 +534,10 @@ room for it, or takes the room that's free, goes at one even speed, 720px a seco
 - **Your message**: fades in, 100ms, and comes up with the conversation at its even speed; the box's top edge comes down in the same move.
 - **The row under a message** (`msgrow.js`, the Mac and the phone): Copy and the time, in the caption size and the faint color, only while the
   message is pointed at (the phone: a tap, another takes it away), never standing there by itself. Every message has it: the agent's words, also
-  while it works and in an opened list, the user's own, one that waits, another agent's. Words being written have it once they stand. 20px high,
-  right under the message in the gap that's there, the icon's edge on its words', the user's own at the right end; in a smaller gap 12px (the
-  phone 14), between the lines. Nothing moves. Copy takes that message as written, and with its looks where the app it's pasted into takes those.
+  while it works and in an opened list, the user's own, one that waits, another agent's. Words being written have it once they stand. The room for it is always there: under every message 40px, 6 and
+  the row's 20 and 14, also over the message box, so nothing moves. The icon's edge is on its words', the user's own at the right end. In an opened
+  list, which stays tight, it's at the right end of a step's first line, where the words leave it room. "5 min ago" is gone while the last
+  message shows its row. Copy takes that message as written, and with its looks where the app it's pasted into takes those.
 - **A picture sent with words**: 8px over them; the two are one message.
 - **The conversation's width**: 720px at most, in the middle, with at least 9% of its own width left and right (`--talk-side`), also beside the
   panel. The message box, the running row, cards and fold lines are on those edges; an agent's words are 680px at most, its tables, code

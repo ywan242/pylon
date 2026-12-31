@@ -215,7 +215,7 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
    width left and right at least. (What scrolls is 10px narrower on each side: its scrollbar's.) The agent's words are 680 at most: a table, code
    and a picture have all of it. */
 :root { --talk-side: max(9%, calc((100% - var(--page-read)) / 2)); }
-.convo { --all: calc(100% + 20px); padding: var(--s-6) calc(max(var(--all) * 0.09, (var(--all) - var(--page-read)) / 2) - 10px); display: flex; flex-direction: column; gap: var(--s-5); }
+.convo { --all: calc(100% + 20px); padding: var(--s-6) calc(max(var(--all) * 0.09, (var(--all) - var(--page-read)) / 2) - 10px) 20px; display: flex; flex-direction: column; gap: 20px; }
 /* The glide (task.js) moves the conversation with a transform: clipped here, it never makes the
    page taller for a moment, so the end stays where it is and nothing bounces against it. */
 .cclip { overflow: clip; position: relative; }
@@ -529,8 +529,10 @@ button.nhr:hover { background: var(--hover); } button.nhr:active { background: v
 
 /* What an agent did, one line for a turn: "Working, with Design" with its newest words under it, gray, then "Worked 4 minutes, with Design"
    and its answer (.sum; fold.js, place.js). It opens a list: a step is what the agent said, what it did then is in it (.wlist). */
-.convo > :is(.you, .by, .youfiles):not(:first-child) { margin-top: var(--s-5); } .convo > .you + :is(.you, .youfiles) { margin-top: calc(-1 * var(--s-2)); }
-/* (A picture and the words sent with it are one message: 8px.) */ .convo > .youfiles + .you { margin-top: calc(var(--s-2) - var(--s-5)); }
+/* Under every message 40px, the same everywhere: 6, its row (msgrow.js) and 14, there also while the row isn't, so nothing moves. The user's own has as much over it. */
+.convo > :is(.say, .you, .by, .queued, .fm-msg, .youfiles:not(:has(+ .you))) { margin-bottom: 20px; } .convo > :is(.you, .by, .youfiles, .queued):not(:first-child) { margin-top: 20px; }
+.convo > :is(.say, .you, .by, .queued, .fm-msg, .youfiles) + :is(.you, .by, .youfiles, .queued) { margin-top: 0; } :is(.wst, .wlin, .abody) > .fm-msg, .abody > .you { margin-bottom: 34px; }
+/* (A picture and the words sent with it are one message: 8px.) */ .convo > .youfiles + .you { margin-top: -12px; }
 .convo > .say { transition: color 100ms linear; } .convo > .say.past { color: var(--text-dim); }
 .wlist { display: flex; flex-direction: column; gap: 6px; min-width: 0; } .wst { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
 .wsay { max-width: 100%; min-width: 0; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-dim); font: var(--t-base)/20px var(--font); text-align: left; overflow-wrap: anywhere; cursor: default; }
@@ -547,10 +549,11 @@ button.nhr:hover { background: var(--hover); } button.nhr:active { background: v
 /* The conversation was shortened, between two jobs. */
 .cpl { display: flex; align-items: center; gap: var(--s-3); height: 24px; color: var(--text-faint); font: var(--t-sm)/24px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; } .cpl::after { content: ""; flex: 1; height: 1px; background: var(--line-strong); }
 .convo > .cpl + :is(.you, .by, .youfiles) { margin-top: 0; }
-/* The row under a message as it's pointed at (msgrow.js), the icon's edge on its words'. In a small gap .low, between the lines; .over: smaller than that. */
-.ownrow { position: absolute; display: flex; align-items: center; gap: 3px; height: 20px; margin-left: -4px; color: var(--text-faint); font: var(--t-sm)/20px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; user-select: none; } .ownrow.mine { flex-direction: row-reverse; margin: 0 -2px 0 0; }
-.ownrow button { position: relative; width: 24px; height: 20px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: inherit; display: grid; place-items: center; } .ownrow button:hover { color: var(--text); background: var(--hover); } .ownrow svg { width: 16px; height: 16px; }
-.ownrow.low { height: 12px; line-height: 12px; } .ownrow.low button { height: 12px; } .ownrow.low button:hover { background: none; } .ownrow.low button::after { content: ""; position: absolute; inset: -3px 0; } .ownrow.low svg { width: 12px; height: 12px; } .ownrow.over { background: var(--bg); }
+/* The row under a message as it's pointed at (msgrow.js), 6px under it, the icon's edge on its words'; .in: in the first line of a step in a list, which leaves it room. */
+.ownrow { position: absolute; display: flex; align-items: center; gap: 3px; padding-top: 7px; margin-left: -4px; color: var(--text-faint); font: var(--t-sm)/20px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; user-select: none; } .ownrow.mine { flex-direction: row-reverse; margin: 0 -2px 0 0; } .ownrow.in { padding: 0; margin: 0; background: var(--bg); }
+.ownrow button { width: 24px; height: 20px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: inherit; display: grid; place-items: center; } .ownrow button:hover { color: var(--text); background: var(--hover); } .ownrow svg { width: 16px; height: 16px; }
+.convo:has(~ .ownrow.last) > .cline:has(> .ago) { visibility: hidden; }
+.wst > .say.wsay { align-self: stretch; } .wsay[data-rt]::before, .abody > .say::before { content: ""; float: right; width: 92px; height: 20px; } .wsay[data-rt="far"]::before, .abody > .say::before { width: 140px; }
 /* What runs now, opened over the box (doingRow), and a subagent's steps: rows with a line around them. */
 .sgroup { display: flex; flex-direction: column; min-width: 0; }
 .sic svg { width: 14px; height: 14px; flex: none; color: var(--text-faint); }
