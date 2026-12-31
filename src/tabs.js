@@ -535,11 +535,11 @@ class Tab {
       const en = p.entry || {};
       this.log(en.level === 'warning' ? 'warn' : en.level, (en.text || '') + (en.url ? `  (${en.url})` : ''));
     } else if (method === 'Network.requestWillBeSent') {
-      const r = p.request || {}, kept = this.private || (this.guided && 'guide'); // (the user's part: pyl web … guide)
+      const r = p.request || {}, kept = this.private || (this.guided && 'guide'), typed = MK.typedNow(this, r); // (the user's part: pyl web … guide)
       const prev = this.reqs.get(p.requestId);
       this.reqs.set(p.requestId, Object.assign(prev || {}, {
-        id: p.requestId, method: r.method, from: prev && !kept ? prev.from || prev.url : '', how: prev ? prev.how || prev.method : '', url: kept ? String(r.url).split(/[?#]/)[0] : MK.hideTyped(this, String(r.url), true), kept, typed: MK.typedNow(this, r), type: p.type || '', time: Date.now(),
-        post: r.postData && !kept ? MK.hideTyped(this, r.postData, true).slice(0, 20000) : '', status: 0, mime: '', size: 0, done: false, failed: '',
+        id: p.requestId, method: r.method, from: prev && !kept ? prev.from || prev.url : '', how: prev ? prev.how || prev.method : '', url: kept ? String(r.url).split(/[?#]/)[0] : MK.hideTyped(this, String(r.url), true, typed || []), kept, typed, type: p.type || '', time: Date.now(),
+        post: r.postData && !kept ? MK.hideTyped(this, r.postData, true, typed || []).slice(0, 20000) : '', status: 0, mime: '', size: 0, done: false, failed: '',
         headers: r.headers || {}, // the ones the page set (pyl web fetch --like copies them; cookies are the browser's)
       }));
       if (this.reqs.size > MAX_REQS) this.reqs.delete(this.reqs.keys().next().value);

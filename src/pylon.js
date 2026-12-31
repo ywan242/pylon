@@ -1822,7 +1822,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (like && !base) return { out: `No request “${like}” on the page now. List them: pyl web ${conn.id} requests`, code: 1 };
     const valuedNames = ['--like', '--method', '--data', '--json', '--out', '-H', '--header'];
     const positional = argv.filter((a, i) => !a.startsWith('-') && !valuedNames.includes(argv[i - 1]));
-    if (base && !positional[0] && [base.url, base.post].some((s) => String(s).includes('•••• (typed by the user)'))) return { out: 'That call carries what the user typed during guide, so it isn’t made again for you. Do it on the page.', code: 1 };
+    if (base && base.typed) return { out: 'That call carries what the user typed during guide, so it isn’t made again for you. Do it on the page.', code: 1 };
     const target = positional[0] || (base && base.url);
     if (!target) return { out: `pyl web ${conn.id} fetch <url or path> [--like <request id>] [--method POST] [--json '<body>'] [--out <file>]`, code: 64 };
     let url;

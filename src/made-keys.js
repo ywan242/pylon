@@ -243,9 +243,10 @@ function hideBuf(vault, buf) {
 // goes on to another. In answers only from eight characters: a PIN is a number like any other there. In what the page sent
 // (sent), shorter ones too, where they stand alone.
 const TYPED_MS = 600000;
-function typedIn(tab, sent) {
+// noted: a call as the page makes it, which may carry them however late the form is sent.
+function typedIn(tab, sent, noted) {
   const t = tab.guideTyped;
-  if (!t || Date.now() - t.at > TYPED_MS) { tab.guideTyped = null; return []; }
+  if (!t || (!noted && Date.now() - t.at > TYPED_MS)) return [];
   return [...t.boxes.values()].filter((v) => v.length >= (sent ? 4 : LEAST));
 }
 // (what an address or JSON writes for a sign, %22 or \n, is no letter beside it)
@@ -253,7 +254,7 @@ const lone = (s, a, b) => (!/[A-Za-z0-9]/.test(s[a - 1] || '') || /(?:%[0-9a-f]{
 // A call of the page's, as it's noted (tabs.js): the words it carries, kept with it, so they stay hidden in it and its answer after
 // the tab has forgotten them. null: none.
 function typedNow(tab, r) {
-  const l = typedIn(tab, true); if (!l.length) return null;
+  const l = typedIn(tab, true, true); if (!l.length) return null;
   const all = [r.url, r.postData || '', ...Object.values(r.headers || {})].map(String), in_ = l.filter((v) => all.some((s) => hideTyped(tab, s, true, [v]) !== s));
   return in_.length ? in_ : null;
 }
