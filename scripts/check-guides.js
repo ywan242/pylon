@@ -4,6 +4,21 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
 const { makePylon, APP_HELP, AREA_HELP } = require('../src/pylon');
+const { asks } = require('../src/lean');
+
+// Only generated attachment directories are incidental. Keep user requests,
+// including those next to attachments and in the attached file's own name.
+const chart = '/Users/example/Workflows/Agents/Skills/Attached/chart.pdf';
+const skill = chart.replace('chart.pdf', 'SKILL.md');
+const files = [chart, chart.replace('chart.pdf', 'notes.txt')];
+const attached = '\n- ' + files.join('\n- ') + ']';
+assert(!asks('Explain the network flow' + attached, files));
+assert(!asks('Review these' + attached, files));
+assert(asks('Review these' + attached));
+assert(asks('Review\n- ' + skill + ']', [skill]));
+for (const request of ['workflow', 'work flow', 'work-flow', 'my skills', '/review', '工作流', 'network flow workflow']) {
+  assert(asks(request + attached, files), request);
+}
 
 async function check(dataDir) {
   let turnAt = 1;

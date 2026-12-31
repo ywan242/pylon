@@ -417,7 +417,7 @@ function runTaskNow(task, text, first, shown) {
   if (!on) conns.updateTask(task.id, { turnAt: Date.now(), show: [] }); // the files this turn shows, or makes, go under it
   const now = conns.task(task.id) || task;
   if (now.agent === 'claude') {
-    if (LEAN.asks(text) && !now.allTools) conns.updateTask(task.id, { allTools: Date.now() });
+    if (!now.allTools && LEAN.asks(text, [].concat(shown || []).flatMap((m) => m?.files || []))) conns.updateTask(task.id, { allTools: Date.now() });
     // (Its runner may be the last turn's, with that one's tools.)
     if (r.pyl) r.pyl.deny = r.pyl.deny.filter((x) => !LEAN.RARE.includes(x)).concat(LEAN.claude(conns.task(task.id) || now).deny);
   }

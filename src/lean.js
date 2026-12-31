@@ -19,10 +19,20 @@ const other = { at: 165000 };
 // Glob and Grep aren't here: Claude Code offers them only when they're named as allowed (run-main.js), else its shell has both.
 const RARE = ['Workflow', 'ScheduleWakeup', 'ReportFindings', 'Task', 'Agent', 'SendMessage', 'CronCreate', 'CronDelete', 'CronList', 'RemoteTrigger',
   'PushNotification', 'EnterWorktree', 'ExitWorktree', 'Monitor', 'NotebookEdit', 'SavePlugin', 'McpTaskCheck', 'WebFetch', 'Skill'];
-const WORDS = /ultracode|work-?\s?flow|orchestrat|orquest|\bskills?\b|技能|スキル|스킬|habilidad|fähigkeit|deep-?\s?research|dataviz|compétence|competenza|multi-?\s?agent|sub-?agent|fan(ning)?[ -]?(it |them |this )?out|agents? (in parallel|at once)|arbeitsabl|flujos? de trabajo|flux de travail|fluxos? de trabalho|fluss[io] di lavoro|工作流|ワークフロー|워크플로/i;
+const WORDS = /ultracode|(?<!net)work-?\s?flow|orchestrat|orquest|\bskills?\b|技能|スキル|스킬|habilidad|fähigkeit|deep-?\s?research|dataviz|compétence|competenza|multi-?\s?agent|sub-?agent|fan(ning)?[ -]?(it |them |this )?out|agents? (in parallel|at once)|arbeitsabl|flujos? de trabajo|flux de travail|fluxos? de trabalho|fluss[io] di lavoro|工作流|ワークフロー|워크플로/i;
 const SLASH = /(?:^|[\s("“'`])\/(?!(?:compact|clear)\b)[a-z][\w:-]*(?![\w:/-])/i;
 // (Naming the command that brings them back isn't asking for them: agents who change Pylon write about it.)
-const asks = (text) => { const s = String(text || '').replace(/\bpyl (?:tools workflow|tasks tools)\b/g, ''); return WORDS.test(s) || SLASH.test(s); };
+// The workspace and agent names in an attachment path are Pylon's, not
+// requests for tools. Only ignore known paths, and keep the file name.
+const asks = (text, files = []) => {
+  let s = String(text || '').replace(/\bpyl (?:tools workflow|tasks tools)\b/g, '');
+  if (files.length) {
+    const paths = new Set(files);
+    s = s.replace(/^- (\/[^\n]+\/Attached\/([^/\n]+?))(?=\]?$)/gm,
+      (line, file, name) => paths.has(file) ? '- ' + name : line);
+  }
+  return WORDS.test(s) || SLASH.test(s);
+};
 const PUT_AWAY = 'To save tokens, Claude Code\'s tools that pyl has too (subagents, web fetch, schedules), its Workflow and the user\'s Claude skills are put away. Instead of a subagent: `pyl agents new --once`, then `pyl agents wait`. When the user asks for a workflow or a Claude skill, in any words, run `pyl tools workflow` and end your turn: the next one begins by itself, with them.';
 
 const claude = (t) => ({
