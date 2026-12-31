@@ -571,7 +571,7 @@ function stepHtml(s, i, t, n) {
   if (s.kind === 'you' && s.from) return msgHtml(s, s.from, 'm' + i);
   if (s.kind === 'you') return byHtml(s.who, youFiles(s.files, i) + (s.text || s.on || s.re ? `<div class="you" data-i="${i}">${youOn(s.on || s.re)}${esc(s.safe || s.text)}</div>` : ''));
   if (s.kind === 'text' && sayOn(i)) return '<div class="say" data-saying></div>'; // being written: saying.js
-  if (s.kind === 'text') return `<div class="say" data-i="${i}">${sayHtml(s.text, t, s.at)}</div>${Fold.ends.has(i) ? rowHtmlOf(i, s.at ? esc(clockAt(s.at)) : '') : ''}${needsUnder((t.needsIn || {})[i])}`;
+  if (s.kind === 'text') return `<div class="say" data-i="${i}">${sayHtml(s.text, t, s.at)}</div>${needsUnder((t.needsIn || {})[i])}`;
   if (s.kind === 'sent') { const j = t.assist && t.assist.jobs[i]; return j ? jobHtml(s, 'm' + i, j) : sentHtml(s, 'm' + i); }
   if (s.kind === 'made') return madeHtml(s, 'm' + i);
   // Under a turn's answer: what the agent showed, or how many files it saved. (Older turns: all it made.)
@@ -631,7 +631,7 @@ const CHEV = `<span class="schev">${iconSvg('chev')}</span>`;
 // What the row at work opens (rowmove.js; the row itself is tickLive's), while something runs: each of those, what it printed so far, and its command
 // (T.doing: { open, on: which are open, cmds: whose command shows, got: what came, by key }). Kept up while it's open.
 // A message to an agent on someone else's Mac, not there yet.
-const outHtml = (m, th) => `<div class="queued">${youFiles(m.files)}${m.comments ? partsHtml(m.comments) : m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">${m.out === 'going' ? 'Sending' : `${m.no ? `Not sent: ${esc(m.no)}` : `Goes when ${esc(th.from)}’s Mac is on again`}<button class="ui-button quiet sm" data-takeback="${esc(m.id)}">Take back</button>`}</div></div>`;
+const outHtml = (m, th) => `<div class="queued" data-wait="q${esc(m.id)}">${youFiles(m.files)}${m.comments ? partsHtml(m.comments) : m.text ? `<div class="you">${esc(m.text)}</div>` : ''}<div class="qfoot">${m.out === 'going' ? 'Sending' : `${m.no ? `Not sent: ${esc(m.no)}` : `Goes when ${esc(th.from)}’s Mac is on again`}<button class="ui-button quiet sm" data-takeback="${esc(m.id)}">Take back</button>`}</div></div>`;
 function doingRow(t) {
   if (t.waitsFor) return `<div class="cline wait"><span class="ui-dot"></span><span>Waiting for ${esc(t.waitsFor)}</span>${t.there ? '' : '<button class="fm-word" data-act="stop">Stop</button>'}</div>`;
   const D = T.doing, l = runningOf(t), open = D.open;
@@ -1094,20 +1094,17 @@ const cards = cardMover({ card: () => $('dcard'), at: () => $('dmove'), dock: ()
 // A turn that folds into its line (foldmove.js).
 const foldMoves = foldMover({ holder: () => $('convo'), clip: () => $('convo').parentElement, view: () => $('scroller'), still, takes, fade: FADE });
 const sentMoves = sentMover({ holder: () => $('convo'), rows: () => [...$('convo').children].slice(-8).filter((x) => x.matches('.you, .queued, .by, [data-mkey^="q"]')), now: glideNow, even: glideEven, pace: evenPace, still });
-// The row under the user's own message, as it's pointed at (msgrow.js). An answer's is drawn with it (stepHtml).
-const ownRows = ownRow({ holder: () => (FLOAT || T.member ? null : $('convo')), still, fade: FADE, of: (el) => {
-  const i = el.dataset.i, t = T.task, s = !t || i === undefined ? null : i === 'p' ? { at: t.created } : t.steps[i];
-  return s && { key: i, when: s.at ? esc(clockAt(s.at)) : '', copy: el.matches('.you') };
+// The row under a message, as it's pointed at (msgrow.js).
+const rowWords = (m) => (m.comments ? m.comments.items.map((y) => y.text).join('\n') : m.safe || m.text || m.re || m.on || '');
+const ownRows = ownRow({ low: 12, hover: true, holder: () => (FLOAT || T.member ? null : $('convo')), still, fade: FADE, said: (ok) => toast(ok ? 'Copied.' : 'Couldn’t copy it.'), of: (el) => {
+  const t = T.task, d = el.dataset, key = d.mkey || d.wait || (d.i !== undefined ? `m${d.i}` : el.parentElement.dataset.wst !== undefined ? `m${el.parentElement.dataset.wst}` : d.parts ? `c${d.parts}` : ''), id = key.slice(1);
+  const m = !t || !key ? null : key === 'mp' ? { text: t.prompt, at: t.created } : key[0] === 'm' ? t.steps[id] : (t.queue || []).find((q) => (key[0] === 'c' ? q.comments && q.comments.id === id : String(q.id) === id));
+  if (!m || m.kind === 'compacted') return null;
+  return { key, when: m.at ? esc(clockAt(m.at)) : '', text: el.matches('.youfiles') ? '' : rowWords(m), html: el.matches('.say, .fm-msg') ? (s) => md(loose(s)) : null };
 } });
 // (With the button down something is being selected: it stays as it is.)
 document.addEventListener('mouseover', (e) => { if (!e.buttons) ownRows.point(e.target); });
 document.addEventListener('mouseleave', () => ownRows.point(null));
-document.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-copyrow]'), t = T.task;
-  if (!b || !t) return;
-  const i = b.dataset.copyrow, s = t.steps[i], l = Fold.ends.get(Number(i)), text = i === 'p' ? t.prompt : !s ? '' : l ? l.map((n) => t.steps[n].text.trim()).join('\n\n') : s.comments ? s.comments.items.map((x) => x.text).join('\n') : s.safe || s.text;
-  if (text) copyWords(text, l ? md(text) : '').then(() => toast('Copied.'), () => toast('Couldn’t copy it.'));
-});
 // The row at work, over the box (rowmove.js).
 const rowLive = rowMover({ kind: 'mac', at: () => $('rowat'), arrow: iconSvg('chev'), less, still });
 function drawTask() {
@@ -1225,19 +1222,19 @@ function drawTask() {
   // From other agents, only to know: read with its next turn (src/news.js).
   for (const m of t.news || []) h += msgHtml(m, m.from, 'q' + m.id, { queued: m.id, later: true });
   // Sent while it worked: waiting for the turn to end (or Send now).
-  for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : m.out ? outHtml(m, t.there) : m.comments ? byHtml(m.who, partsHtml(m.comments, m.id)) : `<div class="queued">${byHtml(m.who, youFiles(m.files) + (m.text || m.re ? `<div class="you">${youOn(m.re)}${esc(m.safe || m.text)}</div>` : ''))}<div class="qfoot">${queuedFoot(m, t)}</div></div>`;
+  for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : m.out ? outHtml(m, t.there) : m.comments ? byHtml(m.who, partsHtml(m.comments, m.id)) : `<div class="queued" data-wait="q${esc(m.id)}">${byHtml(m.who, youFiles(m.files) + (m.text || m.re ? `<div class="you">${youOn(m.re)}${esc(m.safe || m.text)}</div>` : ''))}<div class="qfoot">${queuedFoot(m, t)}</div></div>`;
   // What it shows: each turn's are under that turn's answer (its 'files' step). A task that
   // hasn't had a turn since turns kept them (no turnAt): all its files under the last answer.
   if (t.files && t.files.length && !working && !t.turnAt && t.kind !== 'agent') h += outFiles(t.files, kbOf);
   // Cut off by a restart of Pylon: one click carries on where it was.
   if (t.status === 'stopped' && t.interrupted) h += '<div class="cline">Stopped when Pylon restarted.<button class="fm-word" data-act="resume">Continue</button></div>';
   else if (t.status === 'stopped' && !(ended && ended.stopped)) h += '<div class="cline">Stopped.</div>';
-  // Under the user's last message: how long ago it was sent (kept fresh by tickAgo). An answer's row says when that was.
+  // Under the last message: how long ago it was sent (kept fresh by tickAgo). A turn that has its line says it there, when pointed at.
   const lastAt = (t.steps || []).reduce((m, x) => (!x.sub && (x.kind === 'text' || x.kind === 'you') && x.at > m ? x.at : m), 0);
   const agoHtml = lastAt ? `<span class="ago" data-ago="${lastAt}" title="${esc(new Date(lastAt).toLocaleString())}">${esc(ago(lastAt))}</span>` : '';
-  const lastStep = (t.steps || []).filter((x) => !x.sub && (x.kind === 'text' || x.kind === 'you')).pop();
-  if (agoHtml && !working && !(t.queue || []).length && !ended && !(lastStep && lastStep.kind === 'text')) {
+  if (agoHtml && !working && !(t.queue || []).length && !ended) {
     // On the right when the last message is the user's own.
+    const lastStep = (t.steps || []).filter((x) => !x.sub && (x.kind === 'text' || x.kind === 'you')).pop();
     h += `<div class="cline meta${lastStep && lastStep.kind === 'you' && !lastStep.from && !lastStep.who ? ' mine' : ''}">${agoHtml}</div>`;
   }
   // The row at work stands over it, always last. Once there its room stays, also when the turn is over: nothing comes down.

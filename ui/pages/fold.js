@@ -3,8 +3,8 @@
 // agent's newest words, each next ones in the place of those before (place.js); over, "Worked 4 minutes, with Design" and its answer
 // there. The line opens the list of its steps, at work too.
 // open: the turns whose line is opened; kept: those opened while they were at work: they fold once they're over (foldReady);
-// now: one folds in this drawing; ends: the last words of each answer, by their step, with all that are part of it (endOf).
-const Fold = { open: new Set(), kept: new Set(), now: false, turns: [], ends: new Map() };
+// now: one folds in this drawing.
+const Fold = { open: new Set(), kept: new Set(), now: false, turns: [] };
 const turnGoes = (t) => t.status === 'running' || (t.status === 'needs' && !!(t.working || t.there));
 const lineOfTurn = (k) => document.querySelector(`#convo > [data-turn="${k}"]`);
 const place = placer({
@@ -47,7 +47,6 @@ function foldTurns(t) {
   for (const y of l) if (Fold.open.has(y.key)) { if (y.on) Fold.kept.add(y.key); else if (Fold.kept.has(y.key)) ready.push(y); }
   Fold.now = ready.length > 0 && foldReady(ready);
   if (Fold.now) for (const y of ready) { Fold.kept.delete(y.key); Fold.open.delete(y.key); }
-  Fold.ends = new Map(l.map((y) => endOf(t, y)).filter((e) => e.length).map((e) => [e[e.length - 1], e]));
   return Fold.turns = l;
 }
 // Not while its answer is still coming in, while the user reads further up, or has something open or selected in it.

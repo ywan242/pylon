@@ -532,12 +532,12 @@ room for it, or takes the room that's free, goes at one even speed, 720px a seco
   Scrolled up, nothing in view moves; a hand on the wheel ends a move. On the phone a finger that moves it up ends the following at once; within 8px of the end, let go,
   it follows again.
 - **Your message**: fades in, 100ms, and comes up with the conversation at its even speed; the box's top edge comes down in the same move.
-- **The row under a message** (`msgrow.js`, the Mac and the phone; drawn in "A row under each answer"): Copy and the time, in the caption size
-  and the faint color, 24px high (the phone 32, its icon 44 to tap). Under a job's answer once the job is over, 6px below its last words, the
-  icon's edge on theirs; of several that are the answer only under the last. Last in the conversation it takes the room the row at work
-  had, so nothing moves as an answer ends. Under the user's own message, at its right end, the time and then Copy, only while it's pointed at (the
-  phone: a tap, another takes it away), in the gap that's there; of several in a row only the last. Copy takes the whole answer as it was
-  written, and with its looks where the app it's pasted into takes those.
+- **The row under a message** (`msgrow.js`, the Mac and the phone): Copy and the time, in the caption size and the faint color, only while the
+  message is pointed at (the phone: a tap, another takes it away), never standing there by itself. Every message has it: the agent's words, also
+  while it works and in an opened list, the user's own, one that waits, another agent's. Words being written have it once they stand. 20px high,
+  right under the message in the gap that's there, the icon's edge on its words', the user's own at the right end; in a smaller gap 12px (the
+  phone 14), between the lines. Nothing moves. Copy takes that message as written, and with its looks where the app it's pasted into takes those.
+- **A picture sent with words**: 8px over them; the two are one message.
 - **The conversation's width**: 720px at most, in the middle, with at least 9% of its own width left and right (`--talk-side`), also beside the
   panel. The message box, the running row, cards and fold lines are on those edges; an agent's words are 680px at most, its tables, code
   and pictures 720. The phone has 20px a side.

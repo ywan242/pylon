@@ -144,7 +144,7 @@ h2.g.first { padding-top: 4px; }
    there, as wide as Talk leaves free. The room at the conversation's end is for both (.cv's padding); with the keyboard up there's
    no Talk, and the row has a room of its own (.rowroom), which stays. A finger on it is the conversation's, so it scrolls from there too (rowTaps in phone/app.js). */
 #rowat { position: absolute; left: 20px; right: 20px; bottom: calc(100% + 14px); height: 0; } #app:not(.kb) .dock:has(> .mc:not([hidden])) #rowat { right: 130px; } /* (Talk: 20 + 100, and 10 between) */
-.rowroom { flex: none; height: 44px; } #items:has(> .list-in:last-child > .arw) ~ #tail > .rowroom:first-child { height: 10px; } #app:not(.kb) .scroll:has(+ .dock > .mc:not(.none)) .rowroom { display: none; }
+.rowroom { flex: none; height: 44px; } #app:not(.kb) .scroll:has(+ .dock > .mc:not(.none)) .rowroom { display: none; }
 .rowm { position: absolute; left: 0; bottom: 0; height: 44px; padding: 0; border-radius: 12px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-strong), 0 1px 3px rgba(0,0,0,.06); color: var(--text); font: 15px/44px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: left; overflow: hidden; contain: layout paint; pointer-events: none; }
 .rowm:disabled { opacity: 1; } .rowm.down, .rowm.down .rar { background: linear-gradient(var(--pressed), var(--pressed)), var(--bg); }
 .rmk { position: absolute; left: 11px; top: 15px; }
@@ -166,11 +166,10 @@ button.wl::after { content: ""; position: absolute; inset: -8px 0; } .wl[aria-ex
 .wl.sum { margin-bottom: -12px; } #items:has(+ #writing:empty) > .list-in:last-child > .wl.sum, .list-in:has(+ .list-in > :is(.you, .yf, .cpl):first-child) > .wl.sum { margin-bottom: 0; }
 /* The conversation was shortened, between two jobs. */
 .cpl { display: flex; align-items: center; gap: 12px; height: 28px; color: var(--text-faint); font: 14px/28px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; } .cpl::after { content: ""; flex: 1; height: 1px; background: var(--line-strong); }
-/* The row under an answer, and under the user's own message once it's tapped (ui/pages/msgrow.js); 44 to tap. Last in the conversation it
-   stands where the row at work was, in the room of that and Talk, so an answer that ends moves nothing. */
-.arw { display: flex; align-items: center; height: 32px; margin: -18px 0 0 -8px; color: var(--text-faint); font: 14px/32px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; user-select: none; -webkit-user-select: none; }
-.arw button { position: relative; width: 34px; height: 32px; margin-right: 4px; display: grid; place-items: center; color: inherit; } .arw button::after { content: ""; position: absolute; inset: -6px -5px; } .arw button:active { color: var(--text); } .arw svg { width: 18px; height: 18px; } .arw time { margin-left: 4px; }
-.ownrow { position: absolute; } .ownrow .arw { margin: -2px 2px 0 0; } .ownrow button { order: 1; margin: 0 -6px 0 2px; }
+/* The row under a message once it's tapped (ui/pages/msgrow.js). In a small gap .low, between the lines; .over: smaller than that. */
+.ownrow { position: absolute; display: flex; align-items: center; gap: 2px; height: 20px; margin-left: -8px; color: var(--text-faint); font: 14px/20px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; user-select: none; -webkit-user-select: none; } .ownrow.mine { flex-direction: row-reverse; margin: 0 -4px 0 0; }
+.ownrow button { position: relative; width: 34px; height: 20px; display: grid; place-items: center; color: inherit; } .ownrow button::after { content: ""; position: absolute; inset: -12px -5px; } .ownrow button:active { color: var(--text); } .ownrow svg { width: 18px; height: 18px; }
+.ownrow.low { height: 14px; font-size: 13px; line-height: 14px; } .ownrow.low button { height: 14px; } .ownrow.low button::after { inset: -8px -5px; } .ownrow.low svg { width: 14px; height: 14px; } .ownrow.over { background: var(--bg); }
 .wst { min-width: 0; } .list-in:has(> .wst) + .list-in > .wst { margin-top: -12px; }
 .wsay, .wst > .say.wsay { display: block; position: relative; max-width: 100%; padding: 0; color: var(--text-dim); font: 15px/22px var(--font); text-align: left; overflow-wrap: anywhere; } .wsay > .bad { margin-left: 6px; font-style: normal; color: var(--bad); }
 :is(button, [data-open]).wsay::after { content: ""; position: absolute; inset: -4px 0; } .wsay a { position: relative; z-index: 1; }
@@ -217,7 +216,7 @@ button.fm-did { position: relative; } button.fm-did::after { content: ""; positi
 .dock { position: relative; } .mc { position: absolute; right: 20px; bottom: calc(100% + 10px); width: 100px; justify-content: center; }
 /* (In one line with the row at work, as high as it: 44, its edge within. A finger has 4 more over and under it.) */
 .dock > .mc { bottom: calc(100% + 14px); height: 44px; border-radius: 22px; box-shadow: inset 0 0 0 1px var(--line-strong), 0 6px 20px rgba(0,0,0,.12); } .dock > .mc::before { content: ''; position: absolute; inset: -4px 0; }
-.mc[hidden], #app.kb .mc { display: none; } #app:not(.kb) .scroll:has(+ .dock > .mc:not(.none)) .cv { padding-bottom: 76px; } #app:not(.kb) .scroll:has(+ .dock > .mc:not(.none)) .cv:has(> #items > .list-in:last-child > .arw):has(> #writing:empty):not(:has(> #tail > :not(.rowroom))) { padding-bottom: 42px; }
+.mc[hidden], #app.kb .mc { display: none; } #app:not(.kb) .scroll:has(+ .dock > .mc:not(.none)) .cv { padding-bottom: 76px; }
 .snd { width: 44px; height: 44px; display: grid; place-items: center; flex: none; }
 .snd > span { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--solid); color: var(--on-solid); }
 .snd.o > span { background: var(--pressed); color: var(--text-faint); }

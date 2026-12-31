@@ -21,7 +21,7 @@ const { safely } = require('../src/typed-secret.js');
 const { runHtml, runMover, runCopied, runPicked } = require('../ui/pages/runcard.js');
 const { FADE, takes, nearer, beat, less, still, evenPace, cardPart, fadeWords } = require('../ui/pages/words.js');
 const { noHash, compactSays } = require('../ui/pages/turns.js');
-const { rowHtmlOf, copyWords, ownRow } = require('../ui/pages/msgrow.js');
+const { ownRow } = require('../ui/pages/msgrow.js');
 const { talker } = require('./voice.js');
 const { writer } = require('./saying.js');
 const { folder } = require('./fold.js');
@@ -646,7 +646,6 @@ function itemHtml(x) {
   const open = S.open.has(x.k);
   if (x.t === 'you') return `${(x.files || []).length ? `<div class="yf">${x.files.map((f, n) => fileHtml(f, x.k, n)).join('')}</div>` : ''}${x.text || x.re ? `<div class="you">${x.by ? `<small>${esc(x.by)}</small>` : ''}${x.on || x.re ? `<small>${esc(x.re || `On ${x.on}`)}</small>` : ''}${esc(x.text)}</div>` : ''}`;
   if (x.t === 'say') return sayHtml(x);
-  if (x.t === 'end') return rowHtmlOf(esc(x.of), esc(timeOf(x.at)));
   if (x.t === 'msg') {
     const g = gist(x.text), at1 = `data-open="${esc(x.k)}"`, long = x.to || x.line || isLong(x.text, 5, 42);
     if (x.line && !open) return `<button class="wl" ${at1} aria-expanded="false"><span>Wrote to ${esc(x.who)}: ${esc(noHash(g.first) || [].concat(x.things || [], x.files || []).map((y) => y.name).join(', '))}</span></button>`;
@@ -690,15 +689,16 @@ function boxHigh(px) {
 }
 // The work of a turn in one line (phone/fold.js).
 const folds = folder({ $, S, glide: (n) => writing.glide(n), rise: (n) => writing.rise(n), tight: () => sentMoves.room(0), call, writing, draw: (f) => drawTalk(-1, f), lost: (e) => drop(S.up ? e.message : `Not connected to ${mac()}. Try again when it’s back.`) });
-// The row under the user's own message, once it's tapped; another tap takes it away (ui/pages/msgrow.js). An answer's is an item of its own (phone/fold.js).
-const ownRows = ownRow({ holder: () => (S.page === 'talk' ? $('.cv') : null), still, fade: FADE, of: (e) => { const g = e.closest('#items > [data-k]'), x = g && folds.item(g.dataset.k); return x && x.t === 'you' ? { key: esc(x.k), when: esc(timeOf(x.at)), copy: e.matches('.you') } : null; } });
+// The row under a message, once it's tapped; another tap takes it away (ui/pages/msgrow.js). What a tap does already, it still does.
+const ownRows = ownRow({ low: 14, holder: () => (S.page === 'talk' ? $('.cv') : null), still, fade: FADE, said: (ok) => drop(ok ? 'Copied.' : 'Couldn’t copy it.'), of: (e) => {
+  const w = e.dataset.w, m = w === undefined ? null : S.tail[w], g = e.closest('#items > [data-k]'), x = g && folds.item(g.dataset.k), y = x && x.t === 'step' ? x.x : x, b = e.matches('.fm-msg') && e.querySelector('[data-open]'), k = b && b.dataset.open;
+  const z = m || (!y || !k || y.k === k ? y : folds.item(k) || [...(x.in || []), ...(y.list || [])].find((l) => l.k === k));
+  if (!z || !(m || ['you', 'say', 'msg'].includes(z.t))) return null;
+  return { key: m ? `w${w}` : `k${z.k}`, when: z.at ? esc(timeOf(z.at)) : '', text: e.matches('.yf') ? '' : z.text || z.re || '', html: e.matches('.say, .fm-msg') ? (s) => md(loose(s)) : null };
+} });
 function ownTap(e) {
   if (S.page !== 'talk' || e.target.closest('a, button, input, textarea, [role="button"], [data-open], .runcard') || !getSelection().isCollapsed) return;
   ownRows.point(ownRows.has(e.target) ? null : e.target);
-}
-function copyRow(k) {
-  const x = folds.item(k), l = x && x.end, text = !x ? '' : l ? l.map((n) => (folds.item(n) || { text: '' }).text.trim()).filter(Boolean).join('\n\n') : x.text;
-  if (text) copyWords(text, l ? md(loose(text)) : '').then(() => drop('Copied.'), () => drop('Couldn’t copy it.'));
 }
 function buildTalk() {
   page('talk', `${bar(S.talk.name)}<div class="scroll"><div class="cvc"><div class="cv"><button class="bt q earlier" data-do="earlier" hidden>Show earlier</button><div class="list-in" id="items"></div><div class="list-in" id="writing"></div><div class="list-in" id="tail"></div></div></div><div id="room"></div></div><div class="dock"><div id="rowat"></div><button class="talk mc" data-do="voice" aria-label="Talk to ${esc(S.talk.name)}">${I.mic(20)}Talk</button><div id="vb"></div><div id="card"></div><div id="dmove" aria-hidden="true"></div><div class="box"><div class="pics" hidden></div><div class="ln"><button class="ib" data-do="attach" aria-label="Add a photo or file">${I.plus}</button><textarea id="text" rows="1" enterkeyhint="enter"></textarea><button class="snd o" data-do="send" aria-label="Send"><span>${I.send}</span></button></div></div><input type="file" id="file" multiple hidden></div>`);
@@ -782,7 +782,7 @@ function drawTalk(from, fold) {
   folds.go(swap); writing.came1();
 }
 // What the user answered, among the last rows: a line that wasn't there fades in, and comes up with the rest, as a message sent does.
-const ROWS = '#items > :nth-last-child(-n+30) :is(.you, .fm-did.said, .arw), #tail .you';
+const ROWS = '#items > :nth-last-child(-n+30) :is(.you, .fm-did.said), #tail .you';
 const answers = () => new Set([...app.querySelectorAll(ROWS)].map((x) => x.textContent));
 function answersCome(were) {
   if (document.hidden) return;
@@ -793,17 +793,18 @@ function drawTail() {
   if (S.page !== 'talk' || !S.talk) return;
   const t = S.talk, mine = S.out.filter((m) => m.id === t.id);
   let h = '';
+  S.tail = []; const own = (m, text) => `data-w="${S.tail.push({ text, at: m.at }) - 1}"`;
   const had = $('#site'), kept1 = had && t.site && had.dataset.c === t.site.conn ? had : null;
   if (t.site) h += '<div id="sitehere"></div>';
   if (t.error) h += `<div class="meta bad">${esc(gist(t.error).first)}</div>`;
-  for (const m of (t.news || []).concat(t.queue)) h += `${m.files.length ? `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>` : ''}${m.text ? `<div class="you">${m.by ? `<small>${esc(m.by)}</small>` : ''}${m.who || m.re ? `<small>${esc(m.who || m.re)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}<div class="meta r1">${(t.news || []).includes(m) ? 'Not read yet: goes with its next work' : t.ai ? `Waits for ${esc(t.ai.name)}` : m.after ? `Queued after ${esc(m.after)}` : 'Goes when this step is done'}${m.after || m.by ? '' : `<button data-now="${esc(m.id)}">Send now</button>`}</div>`;
-  for (const m of mine) { const all = [...(m.picked || []), m.text].filter(Boolean).join('\n'), said = (m.q && safely(m.ask, m.text, all)) || all; h += `${m.files.length ? `<div class="yf">${m.files.map((f) => attOne({ name: f.name, still: true })).join('')}</div>` : ''}${said ? `<div class="you">${esc(said)}</div>` : ''}${!S.up ? `<div class="meta r1">Goes when ${esc(mac())} is back</div>` : m.q || !['running', 'needs'].includes(t.status) ? '' : '<div class="meta r1">Goes when this step is done</div>'}`; } // (as the queue will say it, so it has its line at once)
+  for (const m of (t.news || []).concat(t.queue)) h += `${m.files.length ? `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>` : ''}${m.text ? `<div class="you" ${own(m, m.text)}>${m.by ? `<small>${esc(m.by)}</small>` : ''}${m.who || m.re ? `<small>${esc(m.who || m.re)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}<div class="meta r1">${(t.news || []).includes(m) ? 'Not read yet: goes with its next work' : t.ai ? `Waits for ${esc(t.ai.name)}` : m.after ? `Queued after ${esc(m.after)}` : 'Goes when this step is done'}${m.after || m.by ? '' : `<button data-now="${esc(m.id)}">Send now</button>`}</div>`;
+  for (const m of mine) { const all = [...(m.picked || []), m.text].filter(Boolean).join('\n'), said = (m.q && safely(m.ask, m.text, all)) || all; h += `${m.files.length ? `<div class="yf">${m.files.map((f) => attOne({ name: f.name, still: true })).join('')}</div>` : ''}${said ? `<div class="you" ${own(m, said)}>${esc(said)}</div>` : ''}${!S.up ? `<div class="meta r1">Goes when ${esc(mac())} is back</div>` : m.q || !['running', 'needs'].includes(t.status) ? '' : '<div class="meta r1">Goes when this step is done</div>'}`; } // (as the queue will say it, so it has its line at once)
   if (t.ai) h += `<div class="meta ail">${t.ai.needs ? MARK.needs : t.paused ? pauseMark(t.paused) : ''}<span>${esc(t.ai.line)}</span></div>`; // (its AI can't go on: why)
   if (t.status === 'stopped' && !(t.said && !t.cut)) h += `<div class="meta">${t.cut ? 'Stopped when Pylon restarted.' : 'Stopped.'}</div>`;
   // The row at work stands over it, always last. Once there it stays, also when the turn is over: nothing comes down (until the keyboard goes, fit).
   if (t.now) S.rowOf = t.id;
   if (S.rowOf === t.id) h += '<div class="rowroom"></div>';
-  $('#tail').innerHTML = h;
+  $('#tail').innerHTML = h; ownRows.put();
   // The website's card stays the one it was: its picture doesn't blink with every step.
   if (t.site) {
     const b = kept1 || el(`<button class="site" id="site" data-do="site" data-c="${esc(t.site.conn)}"><span class="pg"></span><span class="ft"><span class="c"><b>${esc(t.site.name)}</b><small></small></span>${I.right}</span></button>`);
@@ -1729,7 +1730,6 @@ app.addEventListener('click', (e) => {
   const q = (s) => e.target.closest(s);
   let b;
   if (heard.click(e)) return;
-  if ((b = q('[data-copyrow]'))) { copyRow(b.dataset.copyrow); return; }
   ownTap(e);
   if ((b = q('[data-act]'))) { signAct(b.dataset.act); return; }
   if ((b = q('a[data-href]'))) { e.preventDefault(); window.open(b.dataset.href, '_blank', 'noopener'); return; }
@@ -1768,12 +1768,14 @@ app.addEventListener('click', (e) => {
   }
   if ((b = q('[data-fold]'))) { folds.press(b.dataset.fold); return; }
   if ((b = q('[data-open]'))) {
-    const k = b.dataset.open, on = !S.open.has(k), g = b.closest('.list-in'), key = g.dataset.k, at = () => $(`#items > [data-k="${CSS.escape(key)}"] [data-open="${CSS.escape(k)}"]`);
+    const k = b.dataset.open, on = !S.open.has(k), g = b.closest('.list-in'), key = g.dataset.k, words = b.closest('.say, .wsay, .fm-msg'), at = () => $(`#items > [data-k="${CSS.escape(key)}"] [data-open="${CSS.escape(k)}"]`);
     folds.step(b, at, on, () => {
       if (on) S.open.add(k); else S.open.delete(k);
       S.end = false; const to = group(folds.item(key)); g.replaceWith(to); fillPics(); fillSounds();
       // Folded from further down: its top comes back into view.
       const sc = $('.scroll'), up = to.getBoundingClientRect().top - sc.getBoundingClientRect().top; if (up < 0 && !on) sc.scrollTop += up - 8;
+      // A message that opened has its row too.
+      if (words) ownRows.point(on ? at() : null);
     });
     if (!S.open.has(k)) folds.shut();
     return;
