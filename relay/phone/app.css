@@ -163,12 +163,15 @@ button.wl::after { content: ""; position: absolute; inset: -8px 0; } .wl[aria-ex
 .wl > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .wl > b { flex: none; max-width: 60%; margin-right: 8px; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--text-dim); }
 .wl > i { flex: none; margin-left: 6px; font-style: normal; } .wl > .bad { color: var(--bad); } .wl > svg { flex: none; margin-left: 4px; } .wl.sum[aria-expanded="true"] > svg { transform: rotate(90deg); }
 .foldgone > .say { transition: none; }
-.wl.sum { margin-bottom: -12px; } #items:has(+ #writing:empty) > .list-in:last-child > .wl.sum, .list-in:has(+ .list-in > :is(.you, .yf):first-child) > .wl.sum { margin-bottom: 0; }
+.wl.sum { margin-bottom: -12px; } #items:has(+ #writing:empty) > .list-in:last-child > .wl.sum, .list-in:has(+ .list-in > :is(.you, .yf, .cpl):first-child) > .wl.sum { margin-bottom: 0; }
+/* The conversation was shortened, between two jobs; and a message's time, once it's tapped (ui/pages/times.js). */
+.cpl { display: flex; align-items: center; gap: 12px; height: 28px; color: var(--text-faint); font: 14px/28px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; } .cpl::after { content: ""; flex: 1; height: 1px; background: var(--line-strong); }
+.tmh { position: absolute; color: var(--text-faint); font: 13px/23px var(--font); font-variant-numeric: tabular-nums; white-space: pre; text-align: right; pointer-events: none; user-select: none; -webkit-user-select: none; }
 .wst { min-width: 0; } .list-in:has(> .wst) + .list-in > .wst { margin-top: -12px; }
 .wsay, .wst > .say.wsay { display: block; position: relative; max-width: 100%; padding: 0; color: var(--text-dim); font: 15px/22px var(--font); text-align: left; overflow-wrap: anywhere; } .wsay > .bad { margin-left: 6px; font-style: normal; color: var(--bad); }
 :is(button, [data-open]).wsay::after { content: ""; position: absolute; inset: -4px 0; } .wsay a { position: relative; z-index: 1; }
 .wlin { min-width: 0; padding: 2px 0 0 16px; } .wlin > :is(.fm-msg, .fm-atts) { margin: 6px 0; }
-.list-in + .list-in > :is(.you, .yf):first-child { margin-top: 14px; }
+.list-in + .list-in > :is(.you, .yf):first-child { margin-top: 14px; } .list-in:has(> .cpl) + .list-in > :is(.you, .yf):first-child { margin-top: 0; }
 button.fm-did { position: relative; } button.fm-did::after { content: ""; position: absolute; inset: -6px 0; } .fm-did[aria-expanded="true"] > .fm-turn svg { transform: rotate(180deg); } .fm-did em { margin-left: 6px; font-style: normal; color: var(--bad); white-space: nowrap; }
 .dl { margin: 0; padding: 0 0 0 16px; list-style: none; color: var(--text-faint); font-size: 14px; line-height: 20px; } .dl li { padding: 4px 0; overflow-wrap: anywhere; } .dl li:has(> *) { padding: 0; color: var(--text); }
 

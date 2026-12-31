@@ -198,6 +198,7 @@ function runningOf(t) {
 // The same in one line: { text, since, over: its turn is over and it waits for what still runs }.
 function nowOf(t) {
   if (t.status !== 'running') return null;
+  if (t.compacting) return { text: 'Compacting the conversation', since: t.compacting };
   const all = runningOf(t), of = (k) => all.filter((x) => x.kind === k), cmds = of('cmd'), help = of('helper'), left = of('left');
   if (cmds.length) return { text: cmds.length > 1 ? `${cmds.length} commands running` : cmds[0].text, since: cmds[0].since };
   if (help.length) return { text: help.length > 1 ? `${help.length} helpers at work` : '1 helper at work', since: help[0].since };

@@ -538,9 +538,13 @@ button.nhr:hover { background: var(--hover); } button.nhr:active { background: v
 .wl > span, .wl > i { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .wl > .mono { font-family: var(--mono); font-size: var(--t-xs); } .wl > b { flex: none; max-width: 60%; margin-right: var(--s-2); overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--text-dim); }
 .wl > i { flex: 0 4 auto; margin-left: var(--s-2); font-style: normal; } .wl > .sbad { color: var(--bad); }
 .wl .schev { margin-left: var(--s-1); color: inherit; } .wl[aria-expanded="true"] > .schev { transform: rotate(90deg); }
-.wl.sum { position: relative; margin-bottom: -12px; } .wl.sum:has(+ :is(.rowroom, .queued, .you, .by, .cline)) { margin-bottom: 0; } .convo > .fm-atts + .say { margin-top: calc(-1 * var(--s-1)); }
+.wl.sum { position: relative; margin-bottom: -12px; } .wl.sum:has(+ :is(.rowroom, .queued, .you, .by, .cline, .cpl)) { margin-bottom: 0; } .convo > .fm-atts + .say { margin-top: calc(-1 * var(--s-1)); }
 .wlin { align-self: stretch; min-width: 0; padding-left: var(--s-4); display: flex; flex-direction: column; } .wlin > .sdet { padding: 6px 0 10px; } .wuse { display: flex; margin-bottom: var(--s-2); }
 .foldgone > .say { transition: none; }
+/* The conversation was shortened, between two jobs; and a message's time, as it's pointed at (times.js). */
+.cpl { display: flex; align-items: center; gap: var(--s-3); height: 24px; color: var(--text-faint); font: var(--t-sm)/24px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; } .cpl::after { content: ""; flex: 1; height: 1px; background: var(--line-strong); }
+.convo > .cpl + :is(.you, .by) { margin-top: 0; }
+.tmh { position: absolute; color: var(--text-faint); font: var(--t-sm)/21px var(--font); font-variant-numeric: tabular-nums; white-space: pre; text-align: right; pointer-events: none; user-select: none; }
 /* What runs now, opened over the box (doingRow), and a subagent's steps: rows with a line around them. */
 .sgroup { display: flex; flex-direction: column; min-width: 0; }
 .sic svg { width: 14px; height: 14px; flex: none; color: var(--text-faint); }

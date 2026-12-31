@@ -532,6 +532,11 @@ room for it, or takes the room that's free, goes at one even speed, 720px a seco
   Scrolled up, nothing in view moves; a hand on the wheel ends a move. On the phone a finger that moves it up ends the following at once; within 8px of the end, let go,
   it follows again.
 - **Your message**: fades in, 100ms, and comes up with the conversation at its even speed; the box's top edge comes down in the same move.
+- **When a message was written** (`times.js`; drawn in "A compacted conversation"): pointed at on the Mac, tapped on the phone, in the
+  caption size and the faint color. The user's own: left of the bubble, 10px away, an earlier day over the time. An agent's: at the right
+  end, on the last line of the paragraph pointed at; if that's full, on the nearest line with room, else in the gap under it, never on words.
+- **Conversation compacted** (`.cpl`; the step `{ kind: 'compacted', at }`): between two jobs a faint line with its time and a rule to
+  the right end; in the middle of one a step in what its line opens; of several in a row the last. While it runs the row at work says so.
 - **The row at work** (`rowmove.js`, the Mac and the phone; drawn in "The running row, moving"): one line over the message box,
   outside what scrolls, so its distance to the box never changes; the conversation keeps room for it at its end (`.rowroom`).
   On the phone it's in one line with Talk, both 44px high, as wide as Talk leaves free (10px between), and the room is there for as long as the

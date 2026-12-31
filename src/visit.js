@@ -29,7 +29,7 @@ const whoIn = (w) => (w && typeof w === 'object' && str(w.name, 100) ? { id: str
 const fromIn = (f) => (f && typeof f === 'object' && str(f.name, 100) ? { id: '', name: str(f.name, 100), ...(f.hook ? { hook: 'hook', kind: str(f.kind, 10) } : {}) } : null);
 // A step, each field of the type its page takes it for: an odd one would keep the page, or a phone's whole list, from being drawn.
 // A kind that isn't drawn here stands as an empty one: the owner's side counts the steps.
-const KINDS = new Set(['text', 'you', 'cmd', 'files', 'agent', 'hooknote', 'plan', 'made']);
+const KINDS = new Set(['text', 'you', 'cmd', 'files', 'agent', 'hooknote', 'plan', 'made', 'compacted']);
 const WORDS = { text: 200000, cmd: 20000, desc: 2000, out: 20000, state: 20, sub: 100, id: 100, title: 300, re: 2000, tone: 20 };
 // v: whose agent it is. A message with nobody's name is the owner's; the user's own has none here.
 const said = (x, v) => { const from = fromIn(x.from), who = whoIn(x.who); return from ? { from } : x.by === 'pylon' ? { by: 'pylon' } : who && who.id === v.me ? {} : { who: who || { id: 'o', name: v.from, n: 0 } }; };
@@ -46,7 +46,7 @@ function stepIn(x, v) {
   if (o.kind === 'you') Object.assign(o, said(x, v));
   if (o.kind === 'you' && x.job && typeof x.job.name === 'string') o.job = { id: String(x.job.id || '').slice(0, 40), project: '', name: x.job.name.slice(0, 1000) };
   if (['you', 'made'].includes(o.kind)) { const l = THEIRS.cardsIn(x.things), c = o.kind === 'you' && THEIRS.commentsIn(x.comments); if (l.length) o.things = l; else if (o.kind === 'made') o.things = []; if (c) o.comments = c; }
-  if (o.kind === 'cmd') o.cmd = o.cmd || ''; else if (o.kind === 'files') o.names = o.names || []; else if (o.kind === 'agent') o.title = o.title || 'Subagent'; else if (o.kind !== 'plan') o.text = o.text || '';
+  if (o.kind === 'cmd') o.cmd = o.cmd || ''; else if (o.kind === 'files') o.names = o.names || []; else if (o.kind === 'agent') o.title = o.title || 'Subagent'; else if (!['plan', 'compacted'].includes(o.kind)) o.text = o.text || '';
   return o;
 }
 // The steps, with no more words in them than there's room for: the newest keep theirs.

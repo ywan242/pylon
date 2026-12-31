@@ -11,7 +11,7 @@ const { EventEmitter } = require('events');
 const { Link } = require('./link');
 const { push, cleanSub } = require('./push');
 const STEPS = require('../ui/pages/steps.js');
-const { turnsOf, aheadOf, listOf } = require('../ui/pages/turns.js');
+const { turnsOf, aheadOf, listOf, compactedOnce } = require('../ui/pages/turns.js');
 const { tail } = require('./suggested');
 const { WordsOut } = require('./words-out');
 
@@ -104,7 +104,7 @@ function maker(t, mac, each) {
         else run.push({ k, d, n: 1, bad, going: s.state === 'run' });
         continue;
       }
-      if (s.kind === 'plan') continue;
+      if (s.kind === 'plan' || (s.kind === 'compacted' && !compactedOnce(t.steps, i))) continue;
       const job = s.kind === 'sent' && !!((t.assist && t.assist.jobs) || {})[i], who = s.kind === 'sent' ? s.to || {} : s.kind === 'you' && !s.comments && !s.ran ? s.from : null;
       if (each && who && !job) {
         const to = s.kind === 'sent', name = (who.kind === 'loop' ? 'Keep going' : who.name) || '';
@@ -127,6 +127,7 @@ function maker(t, mac, each) {
       else if (s.kind === 'signup') out.push({ k, t: 'did', text: `Signed up to ${s.name}${s.as ? ` as ${s.as}` : ''}`, bad: 0, list: [], sign: 'ok' });
       else if (s.kind === 'changed') out.push({ k, t: 'did', text: `Changed ${(s.names || []).join(', ') || 'it'}`, bad: 0, list: [], sign: 'ok' });
       else if (s.kind === 'note' && s.text) out.push({ k, t: 'meta', text: s.text, bad: s.tone === 'error' });
+      else if (s.kind === 'compacted') out.push({ k, t: 'compacted', text: 'Conversation compacted', at: s.at || 0 });
       else if (s.kind === 'hooknote') out.push({ k, t: 'meta', text: s.text, bad: false });
     }
     done();
@@ -177,7 +178,7 @@ function foldOf(t, k, mac) {
   if (!x || !x.line) return null;
   const w = maker(Object.assign({}, t, { needsIn: null }), mac, true), l = new Set(inOf(t, x));
   w.walk(x.from, x.to, (j) => l.has(j));
-  return listOf(w.out, (y) => y.t === 'say' || (y.t === 'msg' && !y.to)).map((e) => ({ k: `s${e.x.k}`, t: 'step', ...e }));
+  return listOf(w.out, (y) => y.t === 'say' || (y.t === 'msg' && !y.to), (y) => y.t === 'compacted').map((e) => ({ k: `s${e.x.k}`, t: 'step', ...e }));
 }
 /* ---------- Commands it suggested (a ```sh block in what it said) ---------- */
 // What's on its card, in one word: the command, and how it stands there. Run counts only for just that, so once.
