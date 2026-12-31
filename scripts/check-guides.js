@@ -3,13 +3,17 @@
 // first answer must still teach how to use Files and leave the result intact.
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
-const { makePylon } = require('../src/pylon');
+const { makePylon, APP_HELP, AREA_HELP } = require('../src/pylon');
 
 async function check(dataDir) {
   let turnAt = 1;
   const p = makePylon({ dataDir, conns: { task: () => ({ turnAt }) },
     files: () => ({ store: { tree: () => [{ rel: 'Receipts', count: 4 }] } }) });
   const run = (cmd, task, crew) => p.command(cmd.split(' '), { task, crew });
+  const all = (await run('help all', 'reference')).out;
+  const sections = all.split('\n\n' + '-'.repeat(60) + '\n\n');
+  assert.equal(sections.length, new Set(sections).size);
+  for (const section of [...Object.values(AREA_HELP), ...Object.values(APP_HELP)]) assert.ok(sections.includes(section.trim()));
   const full = await run('files tree', 'baseline');
   assert.equal(full.code, 0);
   assert.match(full.out, /Receipts/);

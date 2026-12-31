@@ -5733,7 +5733,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).
 function helpAll(map, more) {
-  return [map || HELP, ...Object.values(AREA_HELP), ...Object.values(APP_HELP), ...(more || []).filter(Boolean)].map((t) => t.trim()).join('\n\n' + '-'.repeat(60) + '\n\n');
+  // Aliases share a reference (e.g. builder and apps). Print each section once.
+  const sections = [map || HELP, ...Object.values(AREA_HELP), ...Object.values(APP_HELP), ...(more || []).filter(Boolean)];
+  return [...new Set(sections.map((t) => t.trim()))].join('\n\n' + '-'.repeat(60) + '\n\n');
 }
 
 // The commands at a glance, read from the helps (so the list in Settings can't fall behind them):
