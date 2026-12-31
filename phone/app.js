@@ -20,7 +20,8 @@ const APPS = require('../src/app-icons.js');
 const { safely } = require('../src/typed-secret.js');
 const { runHtml, runMover, runCopied, runPicked } = require('../ui/pages/runcard.js');
 const { FADE, takes, nearer, beat, less, still, evenPace, cardPart, fadeWords } = require('../ui/pages/words.js');
-const { noHash } = require('../ui/pages/turns.js');
+const { noHash, compactSays } = require('../ui/pages/turns.js');
+const { messageTimes } = require('../ui/pages/times.js');
 const { talker } = require('./voice.js');
 const { writer } = require('./saying.js');
 const { folder } = require('./fold.js');
@@ -653,6 +654,7 @@ function itemHtml(x) {
   }
   // A turn that's over, its work in one line; opened, it says when that was (nothing can be pointed at here).
   if (x.t === 'step') return stepHtml(x);
+  if (x.t === 'compacted') return `<div class="cpl"><span>${compactSays(x.at, timeOf)}</span></div>`;
   if (x.t === 'row') return `<div class="wl"><span>${esc(x.text)}</span>${x.bad ? '<i class="bad">failed</i>' : ''}</div>`;
   if (x.t === 'fold') { const up = open && folds.has(x.k); return `<button class="wl sum" data-fold="${esc(x.k)}" aria-expanded="${up}"><span>${esc(x.text)}</span>${up && x.at && !x.on ? `<i>· ${agoOf(x.at) === 'now' ? 'just now' : `${agoOf(x.at)} ago`}</i>` : ''}${FAM_ICON.right}</button>`; }
   if (x.t === 'did') {
@@ -668,6 +670,7 @@ function itemHtml(x) {
 function stepHtml({ k, x, in: did }) {
   const open = S.open.has(x.t === 'msg' ? x.k : k), inner = did.length ? `<div class="wlin">${did.map(itemHtml).join('')}</div>` : '', first = () => esc(noHash(gist(x.text).first) || [].concat(x.things || [], x.files || []).map((y) => y.name).join(', '));
   if (x.t === 'msg' && !x.to) return `<div class="wst">${open ? itemHtml(x) + inner : `<button class="wsay" data-open="${esc(x.k)}" aria-expanded="false">${esc(x.who)}: ${first()}</button>`}</div>`;
+  if (x.t === 'compacted') return `<div class="wst"><div class="wsay">${compactSays(x.at, timeOf)}</div></div>`;
   if (x.t === 'say') return `<div class="wst"><div class="say wsay"${did.length ? ` data-open="${esc(k)}" role="button" aria-expanded="${open}"` : ''}>${md(loose(x.text))}</div>${open ? inner : ''}</div>`;
   return `<div class="wst">${x.t === 'row' ? `<div class="wsay">${esc(x.text)}${x.bad ? '<i class="bad">failed</i>' : ''}</div>` : itemHtml(x)}</div>`;
 }
@@ -686,6 +689,12 @@ function boxHigh(px) {
 }
 // The work of a turn in one line (phone/fold.js).
 const folds = folder({ $, S, glide: (n) => writing.glide(n), rise: (n) => writing.rise(n), tight: () => sentMoves.room(0), call, writing, draw: (f) => drawTalk(-1, f), lost: (e) => drop(S.up ? e.message : `Not connected to ${mac()}. Try again when it’s back.`) });
+// When a message was written, once it's tapped; another tap takes it away (ui/pages/times.js). What a tap does already, it still does.
+const times = messageTimes({ kind: 'phone', holder: () => (S.page === 'talk' ? $('.cv') : null), still, fade: FADE, when: (e) => { const g = e.closest('#items > [data-k]'), x = g && folds.item(g.dataset.k), y = x && x.t === 'step' ? x.x : x; return y && ['you', 'say'].includes(y.t) ? timeOf(y.at) : ''; } });
+function timeTap(e) {
+  if (S.page !== 'talk' || e.target.closest('a, button, input, textarea, [role="button"], [data-open], .runcard') || !getSelection().isCollapsed) return;
+  times.point(times.has(e.target) ? null : e.target, e.clientY);
+}
 function buildTalk() {
   page('talk', `${bar(S.talk.name)}<div class="scroll"><div class="cvc"><div class="cv"><button class="bt q earlier" data-do="earlier" hidden>Show earlier</button><div class="list-in" id="items"></div><div class="list-in" id="writing"></div><div class="list-in" id="tail"></div></div></div><div id="room"></div></div><div class="dock"><div id="rowat"></div><button class="talk mc" data-do="voice" aria-label="Talk to ${esc(S.talk.name)}">${I.mic(20)}Talk</button><div id="vb"></div><div id="card"></div><div id="dmove" aria-hidden="true"></div><div class="box"><div class="pics" hidden></div><div class="ln"><button class="ib" data-do="attach" aria-label="Add a photo or file">${I.plus}</button><textarea id="text" rows="1" enterkeyhint="enter"></textarea><button class="snd o" data-do="send" aria-label="Send"><span>${I.send}</span></button></div></div><input type="file" id="file" multiple hidden></div>`);
   app.dataset.id = S.talk.id;
@@ -748,7 +757,7 @@ function drawTalk(from, fold) {
   const old = new Map(from ? [...kids].slice(from).map((g, i) => [g.dataset.k, { g, e: had[from + i] }]) : []), rows = l.slice(from).map((e) => { const o = old.get(e.x.k); return o && folds.alike(o.e, e) ? o.g : group(e.x); }), stays = new Set(rows);
   for (const g of [...kids].slice(from)) if (!stays.has(g)) g.remove();
   rows.forEach((g, i) => { if (kids[from + i] !== g) box.insertBefore(g, kids[from + i] || null); });
-  writing.place(); folds.gray(); folds.room(swap);
+  writing.place(); folds.gray(); folds.room(swap); times.put();
   stay(); sel();
   $('[data-do="earlier"]').hidden = !t.more;
   drawFirst();
@@ -1715,6 +1724,7 @@ app.addEventListener('click', (e) => {
   const q = (s) => e.target.closest(s);
   let b;
   if (heard.click(e)) return;
+  timeTap(e);
   if ((b = q('[data-act]'))) { signAct(b.dataset.act); return; }
   if ((b = q('a[data-href]'))) { e.preventDefault(); window.open(b.dataset.href, '_blank', 'noopener'); return; }
   if ((b = q('a[data-dlink]'))) { e.preventDefault(); const g = b.closest('.list-in'); if (g && g.dataset.k) see(`${g.dataset.k.replace(/^s/, '')}:0:link`, b.textContent, b.dataset.dlink); return; }

@@ -148,6 +148,7 @@ function fitMenu() {
 const ran = (from) => (from ? lasting(Date.now() - from) : ''); // (from: when it began)
 // What the row of the work going on says: the step running, else what the agent is doing between steps.
 function nowText(t) {
+  if (t.compacting) return { ...nowOf(t), clock: ran };
   const run = [...t.steps].reverse().find((s) => s.kind === 'cmd' && !s.sub && s.state === 'run');
   const several = run && t.steps.filter((s) => s.kind === 'cmd' && !s.sub && s.state === 'run').length > 1;
   if (run && !several && !/^pyl\s+crew\b/.test(pylPart(run.cmd))) {
@@ -373,9 +374,9 @@ const byHtml = (w, h) => (w && h ? `<div class="by"><span class="byn">${face(w)}
 const sameOne = (a, b) => ((a || {}).id || '') === ((b || {}).id || '');
 // Under a message that waits: after whose turn. It's never sent into someone else's.
 const queuedFoot = (m, t) => (t.ai ? `Waits for ${esc(t.ai.name)}` : sameOne(m.who, t.turnOf) ? 'Queued' : `Queued after ${t.turnOf ? `${esc(t.turnOf.name)}’s` : 'yours'}`) + (m.fixed || m.who || t.turnOf ? '' : `<button class="ui-button quiet sm" data-sendnow="${esc(m.id)}">Send now</button>`);
-function youFiles(list) {
+function youFiles(list, i) {
   if (!list || !list.length) return '';
-  return `<div class="youfiles">${list.map((p) => {
+  return `<div class="youfiles"${i === undefined ? '' : ` data-i="${i}"`}>${list.map((p) => {
     const name = p.split('/').pop();
     if (IS_IMG.test(p)) {
       const src = T.thumbs[p];
@@ -550,8 +551,8 @@ function foldRun(b) {
 // One line of the conversation for a step (n: how many like it in a row, shown as ×n).
 // Comments on a page, sent as one message (comment.js): each with its part's picture, number and words.
 // Pointing at one outlines its part on the page; a click shows it there.
-function partsHtml(c, queued) {
-  return `<div class="you parts${T.hotPart && T.hotPart.split(':')[0] === c.id ? ' hot' : ''}" data-parts="${esc(c.id)}"><small>On ${esc(c.on)}</small>${c.items.map((x) => `<button class="yp" data-part="${esc(c.id)}:${x.n}" title="${esc(x.label)}${x.spot ? `\n${esc(x.spot)}` : ''}">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : ''}<span class="ypn">${x.n}</span><span class="ypw">${esc(x.text)}</span></button>`).join('')}${queued ? `<div class="qf"><span>${T.task && T.task.ai ? `Waits for ${esc(T.task.ai.name)}` : 'Goes when this step is done'}</span><span class="ui-spacer"></span><button class="ui-button quiet sm" data-sendnow="${esc(queued)}">Send now</button></div>` : ''}</div>`;
+function partsHtml(c, queued, i) {
+  return `<div class="you parts${T.hotPart && T.hotPart.split(':')[0] === c.id ? ' hot' : ''}" data-parts="${esc(c.id)}"${i === undefined ? '' : ` data-i="${i}"`}><small>On ${esc(c.on)}</small>${c.items.map((x) => `<button class="yp" data-part="${esc(c.id)}:${x.n}" title="${esc(x.label)}${x.spot ? `\n${esc(x.spot)}` : ''}">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : ''}<span class="ypn">${x.n}</span><span class="ypw">${esc(x.text)}</span></button>`).join('')}${queued ? `<div class="qf"><span>${T.task && T.task.ai ? `Waits for ${esc(T.task.ai.name)}` : 'Goes when this step is done'}</span><span class="ui-spacer"></span><button class="ui-button quiet sm" data-sendnow="${esc(queued)}">Send now</button></div>` : ''}</div>`;
 }
 // What came of them, with Undo for all of it.
 function changedHtml(s, t) {
@@ -562,12 +563,13 @@ function changedHtml(s, t) {
 // What the user's words are on: the question they answer, or the thing.
 const youOn = (on) => (on ? `<span class="youon" title="${esc(on)}">${esc(on)}</span>` : '');
 function stepHtml(s, i, t, n) {
-  if (s.kind === 'you' && s.comments) return byHtml(s.who, partsHtml(s.comments));
+  if (s.kind === 'you' && s.comments) return byHtml(s.who, partsHtml(s.comments, '', i));
   if (s.kind === 'changed') return changedHtml(s, t);
   if (s.kind === 'signup') return didRow({ sign: 'ok', html: `<span>Signed up to ${esc(s.name)}${s.as ? ` as ${esc(s.as)}` : ''}</span>` });
+  if (s.kind === 'compacted') return `<div class="cpl"><span>${compactSays(s.at, clockAt)}</span></div>`;
   if (s.kind === 'hooknote') return `<div class="hooknote">${esc(s.text)}</div>`;
   if (s.kind === 'you' && s.from) return msgHtml(s, s.from, 'm' + i);
-  if (s.kind === 'you') return byHtml(s.who, youFiles(s.files) + (s.text || s.on || s.re ? `<div class="you">${youOn(s.on || s.re)}${esc(s.safe || s.text)}</div>` : ''));
+  if (s.kind === 'you') return byHtml(s.who, youFiles(s.files, i) + (s.text || s.on || s.re ? `<div class="you" data-i="${i}">${youOn(s.on || s.re)}${esc(s.safe || s.text)}</div>` : ''));
   if (s.kind === 'text' && sayOn(i)) return '<div class="say" data-saying></div>'; // being written: saying.js
   if (s.kind === 'text') return `<div class="say" data-i="${i}">${sayHtml(s.text, t, s.at)}</div>${needsUnder((t.needsIn || {})[i])}`;
   if (s.kind === 'sent') { const j = t.assist && t.assist.jobs[i]; return j ? jobHtml(s, 'm' + i, j) : sentHtml(s, 'm' + i); }
@@ -1049,6 +1051,7 @@ function stepsHtml(t) {
     // What's in a line that's shut isn't drawn, nor looked at (but for what the user did under its words).
     if (x.fold.has(i) && x.line && !Fold.open.has(x.key) && !(t.needsIn || {})[i]) continue;
     if (s.kind === 'made' && !(s.things || []).length) continue; // (its cards moved under the answer)
+    if (s.kind === 'compacted' && !compactedOnce(t.steps, i)) continue;
     if (s.kind === 'cmd' && /^pyl crew\b/.test(s.cmd || '') && s.state !== 'error') continue; // its words show as the crew's
     if (s.kind === 'crew') {
       last = null;
@@ -1091,6 +1094,15 @@ const cards = cardMover({ card: () => $('dcard'), at: () => $('dmove'), dock: ()
 // A turn that folds into its line (foldmove.js).
 const foldMoves = foldMover({ holder: () => $('convo'), clip: () => $('convo').parentElement, view: () => $('scroller'), still, takes, fade: FADE });
 const sentMoves = sentMover({ holder: () => $('convo'), rows: () => [...$('convo').children].slice(-8).filter((x) => x.matches('.you, .queued, .by, [data-mkey^="q"]')), now: glideNow, even: glideEven, pace: evenPace, still });
+// When a message was written, as it's pointed at (times.js).
+const times = messageTimes({ kind: 'mac', holder: () => (FLOAT || T.member ? null : $('convo')), still, fade: FADE, when: (el) => {
+  const w = el.closest('[data-wst]'), i = w ? w.dataset.wst : el.dataset.i, t = T.task;
+  const s = !t || i === undefined ? null : i === 'p' ? { at: t.created } : t.steps[i];
+  return s && s.at && s.kind !== 'compacted' ? clockAt(s.at) : '';
+} });
+// (With the button down something is being selected: it stays as it is.)
+document.addEventListener('mouseover', (e) => { if (!e.buttons) times.point(e.target, e.clientY); });
+document.addEventListener('mouseleave', () => times.point(null));
 // The row at work, over the box (rowmove.js).
 const rowLive = rowMover({ kind: 'mac', at: () => $('rowat'), arrow: iconSvg('chev'), less, still });
 function drawTask() {
@@ -1191,7 +1203,7 @@ function drawTask() {
   if (!T.from) h = t.kind === 'agent' && !t.prompt
     ? (fresh ? firstHtml(t.first) : '')
     : t.from ? msgHtml({ text: t.prompt, at: t.created, files: t.attached }, t.from, 'first')
-    : byHtml(t.there ? { id: 'o', name: t.there.from, n: 0 } : null, youFiles(t.attached) + `<div class="you">${esc(t.prompt)}</div>`);
+    : byHtml(t.there ? { id: 'o', name: t.there.from, n: 0 } : null, youFiles(t.attached, 'p') + `<div class="you" data-i="p">${esc(t.prompt)}</div>`);
   h += steps;
   // (Its sign-in's card may stay while it's at rest: a watch's.)
   const ended = Fold.turns.length && isFolded(Fold.turns[Fold.turns.length - 1]) ? Fold.turns[Fold.turns.length - 1] : null;
@@ -1246,6 +1258,7 @@ function drawTask() {
   tickLive();
   // Pinned over the box while it works: a plan of this turn, or one still open. A finished plan from an
   // earlier message stays where it was in the conversation.
+  times.put();
   put($('plandock'), !member && planPinned(t) ? planHtml(t, true) : '');
 
   renderDock(t, cur, busy, working);

@@ -79,7 +79,7 @@ function turnHtml(t, x, items) {
   const open = Fold.open.has(x.key), head = items.filter((it) => it.i < x.from + x.head), rest = items.slice(head.length), last = x === Fold.turns[Fold.turns.length - 1];
   const tip = x.at && !x.on ? ` title="${esc(`${x.stopped ? 'Stopped' : 'Ended'} ${new Date(x.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}${last && t.agentName ? ` · ${t.agentName}` : ''}`)}"` : '';
   let h = flowHtml(t, head) + `<button class="wl sum" data-turn="${x.key}" aria-expanded="${open}"${tip}><span>${esc(x.line)}</span>${CHEV}</button>`;
-  if (open) { const l = rest.filter((it) => it.card === undefined && x.fold.has(it.i)); if (l.length) h += `<div class="wlist">${listOf(l, (it) => fromAgent(it) || (!!it.s && it.s.kind === 'text')).map((e) => wstepHtml(t, e)).join('')}</div>`; }
+  if (open) { const l = rest.filter((it) => it.card === undefined && x.fold.has(it.i)); if (l.length) h += `<div class="wlist">${listOf(l, (it) => fromAgent(it) || (!!it.s && it.s.kind === 'text'), (it) => !!it.s && it.s.kind === 'compacted').map((e) => wstepHtml(t, e)).join('')}</div>`; }
   // (What the user did about a sign-in or a card under those words stays: it's theirs.)
   const kept = rest.flatMap((it) => (it.card === undefined && x.fold.has(it.i) ? (it.s && it.s.kind === 'text' && (t.needsIn || {})[it.i] ? [{ i: it.i, card: needsUnder(t.needsIn[it.i]) }] : []) : [it]));
   return h + flowHtml(t, kept);
@@ -100,6 +100,7 @@ function wstepHtml(t, { x: it, in: did }) {
     if (T.msgs.has(key)) return box(msgHtml(s, who, key) + inner());
     return box(`<button class="wsay" data-msg="${key}" data-mkey="${key}" aria-expanded="false" title="${esc(clockAt(s.at))}">${esc(who.hook ? hookWho(who) : who.name)}: ${esc(firstOf(s))}</button>`);
   }
+  if (s.kind === 'compacted') return box(`<div class="say wsay">${compactSays(s.at, clockAt)}</div>`);
   if (it.cmd || s.kind !== 'text') return box(rowHtml(t, it, true));
   const key = 's' + i, open = did.length > 0 && T.groups.has(key);
   return box(`<div class="say wsay"${did.length ? ` data-step="${i}" role="button" tabindex="0" aria-expanded="${open}"` : ''}>${sayHtml(s.text, t, s.at)}</div>${open ? inner() : ''}`);
