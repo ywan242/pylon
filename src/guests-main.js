@@ -21,7 +21,7 @@ const SCR = require('./screens');
 //   messages-main: mayStop stopTask THINGS replyTask answerTask sendNow
 //   phone-main: phoneOpen phonePiece
 //   projects-main: projectOf onProject projects openProject projectTabsShut
-//   run-main: isBusy atRest shownFiles taskFilePath
+//   run-main: isBusy atRest shownFiles taskFilePath taskRunners
 //   share-main: opensWhen setOpenWhen
 //   sites-main: look sealer
 //   taskview-main: namesOf
@@ -31,7 +31,7 @@ let conns, projectOf, onProject, agentTeam, asks, attachLines, guests, projects,
   needsMoved, bundle, wsOfTask, namesOf, look, THINGS, pylon, designPage, dashPage, notePage, sheetPage, commentWhere,
   commentFull, file, sealer, settings, RELAY, outside, offMay, atRest, attachMove, replyTask, answerTask, sendNow, attachPut,
   shownFiles, taskFilePath, phoneOpen, phonePiece, toast, isQuitting, workspaces, opensWhen, openProject, setOpenWhen, kindOf,
-  param, projectTabsShut, projJobs, AI_NAME, aiKey, aiView;
+  param, projectTabsShut, projJobs, AI_NAME, aiKey, aiView, taskRunners;
 function take(o) {
   ({ conns = conns, projectOf = projectOf, onProject = onProject, agentTeam = agentTeam, asks = asks, attachLines = attachLines,
     guests = guests, projects = projects, isBusy = isBusy, mayStop = mayStop, stopTask = stopTask, sendPages = sendPages,
@@ -42,7 +42,7 @@ function take(o) {
     sendNow = sendNow, attachPut = attachPut, shownFiles = shownFiles, taskFilePath = taskFilePath, phoneOpen = phoneOpen,
     phonePiece = phonePiece, toast = toast, isQuitting = isQuitting, workspaces = workspaces, opensWhen = opensWhen,
     openProject = openProject, setOpenWhen = setOpenWhen, kindOf = kindOf, param = param, projectTabsShut = projectTabsShut, projJobs = projJobs,
-    AI_NAME = AI_NAME, aiKey = aiKey, aiView = aiView } = o);
+    AI_NAME = AI_NAME, aiKey = aiKey, aiView = aiView, taskRunners = taskRunners } = o);
 }
 
 /* Agents shared with others (src/shared.js: who has which; src/guests.js: the way they come in). A guest writes in the agent's own
@@ -137,7 +137,7 @@ function makeGuests() {
     steps: stepsNow, agents: (d) => { const l = theirs(d); return l.map((a) => ({ id: a.id, name: a.name, about: a.about, starts: a.starts, under: l.some((x) => x.id === a.parent) ? a.parent : '' })); },
     // off: one that went off the list by itself, or by its lead, is still theirs to write to. (Not one the user archived, or said yes to.)
     may: (d, id, off) => { const p = must(d), t = off && offMay(id), a = theirs(d).find((x) => x.id === id) || (t && t.offBy && !t.offYes && projectOf(t) === p && SHARE.has(SHARE.guestOf(p, d.id), t, upOn(p)) ? t : null); if (!a) throw new Error('That agent isn’t shared with you any more.'); return a; },
-    talk: (d, a) => { const t = conns.task(a.id), l = asks.line(a.id), g = waitsFor(t), q = l.find((x) => (!x.left || atRest(t)) && sameOne(guestsAsk(t, x), d) && x.type === 'question'); return { t, q: q || null, waits: q ? '' : g ? SHARE.short(projectOf(t), g) : t.status === 'needs' ? SHARE.first(hostName()) : '', ai: THEIR_AI.saidOf(t, AI_NAME[aiKey(t)] || aiKey(t), aiView().find((v) => v.agent === aiKey(t))) }; },
+    talk: (d, a) => { const t = conns.task(a.id), l = asks.line(a.id), g = waitsFor(t), q = l.find((x) => (!x.left || atRest(t)) && sameOne(guestsAsk(t, x), d) && x.type === 'question'); return { t, q: q || null, waits: q ? '' : g ? SHARE.short(projectOf(t), g) : t.status === 'needs' ? SHARE.first(hostName()) : '', ai: THEIR_AI.saidOf(t, AI_NAME[aiKey(t)] || aiKey(t), aiView().find((v) => v.agent === aiKey(t))) , compacting: ((r) => (r && r.busy && r.compacting) || 0)(taskRunners.get(a.id)) }; },
     job: (l, x) => projJobs.forGuest(x, l.map((a) => a.id)),
     things: (t) => partsNow().sent(t), look: (a, x) => partsNow().look(conns.task(a.id), x),
     say: (d, a, text, files, on) => { const t = conns.task(a.id), who = whoIs(d), c = on && guestComments(t, who, on), at = attachMove(t, files); replyTask(t, text, at, { who, ...(c ? { comments: c.shown } : {}), full: forGuest(who, c ? c.full : text, at) }); },

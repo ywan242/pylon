@@ -30,7 +30,7 @@ const NEEDS = require('./needs');
 //   ground: ACTIVE PYL_BIN AGENT_LABEL wsOfTask AntigravityRunner wsNow param trace isQuitting pushState sendPages kindOf
 //     taskName
 //   guests-main: personOf
-//   instructions-main: taskSystem sysFrom sysRead sysLost shortOff shortNote sysChanges leadNote sysTold sysShort sysStep sysBegin
+//   instructions-main: taskSystem sysFrom sysRead sysLost shortOff shortHold shortNote shortSeen compactedIn sysChanges leadNote sysTold sysShort sysStep sysBegin
 //     sysSeen tidySoon shortSoon
 //   layout-main: farSite paneNew
 //   made-main: designTab designsConn openDesign cardsUnder
@@ -53,7 +53,7 @@ let ACTIVE, conns, PYL_BIN, AGENT_LABEL, conf, turnKey, subagentEnv, TEMP, appro
   projectsShut, buildsPylon, pylonFolders, closedFor, improverOf, sourcesShut, taskSystem, seesEvery, wsHome, AntigravityRunner,
   wsNow, param, FILE_KEY, trace, projectOf, projects, filesConn, bundle, onProject, agentsLive, hasCopy, RUNS, turnKeys,
   isQuitting, DID, pylContext, pushState, sendPages, sendNowAt, sysFrom, sysRead, sysLost, settings, claudeDefaultModel,
-  agyModelsNow, outside, screenSaw, beginReach, personOf, again, shortOff, settingUp, youStep, saveNow, shortNote, sysChanges,
+  agyModelsNow, outside, screenSaw, beginReach, personOf, again, shortOff, shortHold, settingUp, youStep, saveNow, shortNote, shortSeen, compactedIn, sysChanges,
   goneNote, leadNote, codeOf, copyReady, taskPrompt, phoneOpen, farSite, usedThere, connOfTab, designTab, closeTab, kindOf,
   designsConn, taskName, openDesign, syncComments, queueNow, AI_NAME, aiKey, inboxGot, inboxRead, sysTold, sysShort, sysStep,
   handedOf, sysBegin, placesIn, refusals, bothEnds, aiTrouble, aiClear, jobOn, aiHit, seenTask, copySave, movesDue, sysSeen,
@@ -70,8 +70,8 @@ function take(o) {
     isQuitting = isQuitting, DID = DID, pylContext = pylContext, pushState = pushState, sendPages = sendPages,
     sendNowAt = sendNowAt, sysFrom = sysFrom, sysRead = sysRead, sysLost = sysLost, settings = settings,
     claudeDefaultModel = claudeDefaultModel, agyModelsNow = agyModelsNow, outside = outside, screenSaw = screenSaw,
-    beginReach = beginReach, personOf = personOf, again = again, shortOff = shortOff, settingUp = settingUp, youStep = youStep,
-    saveNow = saveNow, shortNote = shortNote, sysChanges = sysChanges, goneNote = goneNote, leadNote = leadNote, codeOf = codeOf,
+    beginReach = beginReach, personOf = personOf, again = again, shortOff = shortOff, shortHold = shortHold, settingUp = settingUp, youStep = youStep,
+    saveNow = saveNow, shortNote = shortNote, shortSeen = shortSeen, compactedIn = compactedIn, sysChanges = sysChanges, goneNote = goneNote, leadNote = leadNote, codeOf = codeOf,
     copyReady = copyReady, taskPrompt = taskPrompt, phoneOpen = phoneOpen, farSite = farSite, usedThere = usedThere,
     connOfTab = connOfTab, designTab = designTab, closeTab = closeTab, kindOf = kindOf, designsConn = designsConn,
     taskName = taskName, openDesign = openDesign, syncComments = syncComments, queueNow = queueNow, AI_NAME = AI_NAME,
@@ -384,6 +384,8 @@ function thinksWith(t) {
 function runTask(...a) { return outside(() => runTaskNow(...a)); }
 function runTaskNow(task, text, first, shown) {
   if (task.there) throw new Error('That agent works on another Mac.');
+  { const l = [].concat(shown || []);
+    if (!first && !isQuitting() && shortHold(task.id, l, text, () => NEWS.held(task.id))) { NEWS.hold(task.id, Array.isArray(shown) ? l : [Object.assign({}, shown, { full: text })]); return; } }
   // A turn the user didn't start (a hook, another agent): what was selected when they last wrote isn't meant.
   { const from = [].concat(shown || []); if (from.length && from.every((m) => m && (m.from || m.who || (m.by && m.by !== 'pylon')))) screenSaw.delete(task.id); }
   const originalText = text;
@@ -578,6 +580,22 @@ async function endCheck(id) {
   if (!now || now.status !== 'done' || (r && r.busy)) return;
   try { runTask(now, `[From Pylon, not the user] ${c.out}\nFix this, then finish with your answer as before.`, false, { text: `Pylon: ${c.out.split('\n')[0]}`, by: 'pylon', fresh: true }); } catch (e) { /* busy */ }
 }
+// Its conversation is being compacted in the middle of a turn, since then (0: not any more), for its page.
+function compacting(id, r, at) {
+  if ((r.compacting || 0) === at) return;
+  r.compacting = at;
+  sendPages('tasks', null);
+  pushState();
+}
+// Codex says so by its hooks (pyl tasks inbox --hook PreCompact, PostCompact).
+function codexCompacts(id, begins) {
+  const t = conns.task(id), r = taskRunners.get(id);
+  if (!t || t.agent !== 'codex' || !r || !r.busy || r.stopped || isQuitting()) return;
+  if (!begins) { conns.updateTask(id, compactedIn(t)); USE.item(id, { kind: 'compact' }); }
+  compacting(id, r, begins ? Date.now() : 0);
+}
+// How many steps it has, not counting that it was compacted: whether something came since.
+const stepsOf = (t) => (t.steps || []).filter((s) => s.kind !== 'compacted').length;
 function wireTask(id, r) {
   r.on('left', () => { sendPages('tasklive', { id, live: taskLive.get(id) || null, left: leftOf(id) }); if (!isQuitting()) syncComments(); });
   r.on('idle', () => queueNow(id));
@@ -595,19 +613,23 @@ function wireTask(id, r) {
       if (['tool', 'session', 'text'].includes(it.kind)) USE.item(id, Object.assign({}, it, { at: at() })); else if (it.kind === 'result') USE.stepped(id, it.id);
       if (it.kind === 'tool') { const i = has(t, it); if (i >= 0) pending.set(it.id, i); }
       else if (it.kind === 'lost') gone = true;
+      else if (it.kind === 'compacting') r.compacting = it.on ? at() : 0;
       else if (it.kind === 'note' && it.tone === 'error') { const tr = TROUBLE.classify(it.text, { exitedEmpty: false }); if (tr && AI_NAME[aiKey(t)]) r.aiHit = { tr, text: it.text }; }
       else if (it.kind === 'done' && !it.isError) r.aiHit = null;
       return;
     }
-    { const i = ['tool', 'text'].includes(it.kind) ? has(t, it) : -1; if (i >= 0) { if (it.kind === 'tool') pending.set(it.id, i); return; } }
+    { const i = ['tool', 'text', 'compact'].includes(it.kind) ? has(t, it) : -1; if (i >= 0) { if (it.kind === 'tool') pending.set(it.id, i); return; } }
     const k = r.proc && r.proc.run && it.k ? { k: it.k } : {};
+    if (it.kind === 'compacting') { compacting(id, r, it.on ? at() : 0); return; }
+    if (r.compacting && !it.parent && ['compact', 'tool', 'text', 'done', 'end'].includes(it.kind)) compacting(id, r, 0); // (however it ended)
     if (it.kind === 'live') { onLive(id, it); return; }
     if (it.kind === 'got') { inboxGot(id); return; }
     if (it.kind === 'goes') { inboxRead(id); sysTold(id); return; }
     if (it.kind === 'tokens') { USE.item(id, Object.assign({}, it, { model: it.model || thinksWith(t).model })); return; }
     if (['session', 'text', 'compact'].includes(it.kind)) USE.item(id, it);
     else if (it.kind === 'tool') USE.item(id, Object.assign({}, it, { at: at() }));
-    if (it.kind === 'compact') { sysShort(id); return; }
+    if (it.kind === 'compact') { conns.updateTask(id, compactedIn(t, { at: at(), ...k })); sysShort(id); sendPages('tasks', null); pushState(); return; }
+    if (it.kind === 'end') shortSeen(id);
     if (it.kind === 'tool' || it.kind === 'result') sysStep(id, it);
     if (it.kind === 'result' && !it.parent) for (const h of Object.values(handedOf(id))) h.before = false;
     if (it.kind === 'end' && t.handed) conns.updateTask(id, { handed: undefined }); // not read: back in the queue, where they stood
@@ -818,7 +840,7 @@ async function suggestNext(id) {
   if (!t || t.status !== 'done' || t.hidden || t.archived || !t.answer) return;
   const you = [...(t.steps || [])].reverse().find((x) => x.kind === 'you');
   const asked = String((you && you.text) || t.prompt || '').slice(0, 2000);
-  const n = (t.steps || []).length;
+  const n = stepsOf(t);
   // On a job another agent gave it, what it asks there is for that one, as with pyl ask. (Nothing written to it in this turn: it
   // gets these last words anyway, messages-main.js, tellEnded.)
   const lead = askWhom(id), wrote = lead ? t.steps.filter((x) => x.kind === 'sent' && x.to && x.to.id === lead && x.at >= (t.turnAt || 0)).map((x) => x.text) : [];
@@ -833,7 +855,7 @@ async function suggestNext(id) {
   if (!r) return;
   if (r.question) {
     if (!lead) wordsAsk(id, n, r);
-    else if (wrote.length && !busyTask(id) && (conns.task(id).steps || []).length === n) askLead(id, lead, r).catch((e) => console.error('A question in words:', e.message));
+    else if (wrote.length && !busyTask(id) && stepsOf(conns.task(id)) === n) askLead(id, lead, r).catch((e) => console.error('A question in words:', e.message));
     return;
   }
   out = r.next;
@@ -841,7 +863,7 @@ async function suggestNext(id) {
   const clean = next.replace(/^["“'`]+|["”'`.]+$/g, '').trim();
   if (!clean || /^none$/i.test(clean) || clean.length > 160) return;
   const now = conns.task(id);
-  if (!now || now.status !== 'done' || (now.steps || []).length !== n) return; // moved on since
+  if (!now || now.status !== 'done' || stepsOf(now) !== n) return; // moved on since
   conns.updateTask(id, { next: clean });
   pushState();
 }
@@ -851,7 +873,7 @@ const answerKey = (t) => crypto.createHash('sha1').update(String(t.answer || '')
 // The question it left in words, on a card as pyl ask makes one that nobody waits for.
 function wordsAsk(id, n, r) {
   const t = conns.task(id);
-  if (!t || t.archived || t.status !== 'done' || busyTask(id) || (t.steps || []).length !== n) return; // moved on since
+  if (!t || t.archived || t.status !== 'done' || busyTask(id) || stepsOf(t) !== n) return; // moved on since
   const same = (x) => String(x).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() === String(r.question).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   if (asks.line(id).some((q) => same(q.ask))) return;
   const q = { id: 'p' + crypto.randomBytes(4).toString('hex'), type: 'question', left: true, ...(t.turnOf ? { who: t.turnOf } : {}), ask: r.question, options: r.options, multi: r.multi, of: answerKey(t), from: `${taskName(t)} asks`, why: '' };
@@ -874,4 +896,4 @@ function wordsNote(t, text) {
 module.exports = { take,
   busyTask, atRest, isBusy, taskRunners, taskKeys, newRunner, mentionsIn, taskFilePath, viewerOf, rawUrl, soundOf, fileUrl,
   taskFiles, shownFiles, resumeInterrupted, lastTurn, takenUp, pagesAnew, takeUp, thinksWith, runTask, leftOf, leftOut,
-  taskLive, designDrafts, tabManual, wireTask, answerKey };
+  taskLive, designDrafts, tabManual, wireTask, codexCompacts, answerKey };

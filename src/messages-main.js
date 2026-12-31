@@ -190,7 +190,7 @@ function sendQueued(id, upTo) {
   const at = may.findIndex(isCommand), take = at < 0 ? may : may.slice(0, at || 1);
   conns.updateTask(id, { queue: q.filter((m) => !take.includes(m)) });
   const text = take.map(queuedText).join('\n\n');
-  runTask(t, text, false, take);
+  runTask(t, text, false, upTo ? take.map((m) => Object.assign({}, m, { now: true })) : take); // (now: it waits for nothing)
   return true;
 }
 // Queued messages handed to the agent mid-turn (pyl tasks inbox). They stay in the queue until it goes on with

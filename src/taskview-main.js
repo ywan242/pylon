@@ -202,7 +202,7 @@ function taskGet(task, a, t) {
   // (Or a card left open while it's at rest.)
   const sw = !run && atRest(task) && signWaits.get(task.id), on = sw && sw.key ? conns.get(sw.key.term || (sw.key.tab || {}).conn) : m && conns.find(m[2]);
   const some = stepsSince(task.steps || [], a), old = new Set(some.old.map(([i]) => i));
-  return Object.assign({}, task, { steps: undefined, part: some }, { live: taskLive.get(task.id) || null, left: leftOf(task.id), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), ask: askShown(task.id), needsIn: near, cards: cardsOver(task, near), front: frontOf(task.id), place: placeOf(task.id),
+  return Object.assign({}, task, { steps: undefined, part: some }, { live: taskLive.get(task.id) || null, left: leftOf(task.id), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), compacting: (r && r.busy && r.compacting) || 0, ask: askShown(task.id), needsIn: near, cards: cardsOver(task, near), front: frontOf(task.id), place: placeOf(task.id),
     key: waitShown(keyWaits, task) ? (({ id, fields, title, detail, create, left }) => ({ id, fields, title, detail, create, left }))(waitShown(keyWaits, task)) : null,
     pay: waitShown(payWaits, task) ? (({ id, fields, title, detail, note, left }) => ({ id, fields, title, detail, note, left }))(waitShown(payWaits, task)) : null,
     ran: ((of) => Object.fromEntries(Object.entries(runsNow(task)).map(([k, v]) => [k, { ...of(v), was: (v.was || []).map(of) }])))((v) => ({ state: v.state, code: v.code, stopped: v.stopped, asks: !!v.ask, at: v.at, ms: v.ms, said: v.said })),

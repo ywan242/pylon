@@ -174,7 +174,7 @@ class Visits extends EventEmitter {
     const status = ['running', 'needs', 'done', 'stopped', 'failed', 'waits'].includes(h.status) ? h.status : 'done', first = !t.there.seen;
     this.o.tasks.set(t.id, { name: str(h.name, 100) || t.name, about: str(h.about, 1000), starts: list(h.starts, 5).map((s) => ({ say: str(s.say, 200), makes: str(s.makes, 40) })), prompt, from: fromIn(h.from), attached: (Array.isArray(h.attached) ? h.attached : []).slice(0, 200).map(below).filter(Boolean),
       steps, answer, error: str(h.error, 2000), turnAt: here(h.turnAt), ms: num(h.ms),
-      there: Object.assign({}, t.there, { seen: true, size, under: str(h.under, 40), status, waits: str(h.waits, 100), ai: THEIR_AI.takenIn(h.ai, here), mine: !!h.mine, nostop: !!h.nostop, turn: whoIn(h.turn), ask: q || null, queue, out: (t.there.out || []).filter((m) => !m.sent) }) }, first);
+      there: Object.assign({}, t.there, { seen: true, size, under: str(h.under, 40), status, compacting: here(h.compacting), waits: str(h.waits, 100), ai: THEIR_AI.takenIn(h.ai, here), mine: !!h.mine, nostop: !!h.nostop, turn: whoIn(h.turn), ask: q || null, queue, out: (t.there.out || []).filter((m) => !m.sent) }) }, first);
     this.fetch(v, t.id);
   }
   // The words of an answer as they're written, some at a time (src/words-out.js): put together here, for its page. Kept nowhere:

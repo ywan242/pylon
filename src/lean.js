@@ -7,7 +7,8 @@
 //
 // Claude Code's own settings do it (tried with 2.1.358). Codex and Antigravity begin small by themselves (15,000 to 17,000
 // tokens, 5,000 of them Pylon's), but were shortened late: Codex at 90% of its model's window (232,000, on Sol 427,000),
-// Antigravity at 512,000. They are now at other.at, their own count of tokens: lower than Claude Code, as nothing shortens theirs between jobs.
+// Antigravity at 512,000. They are now at other.at, their own count of tokens: lower than Claude Code. Codex's are also
+// shortened between jobs (codex, below); Antigravity's aren't: how long one is stands only in its own database.
 const other = { at: 165000 };
 
 // Tools put away, two kinds. No agent used the first three (ScheduleWakeup can't work here: nothing runs on between turns,
@@ -59,9 +60,15 @@ const claude = (t) => ({
 // Worked out over 14,600 real calls, with the limit above: a quarter of the shortenings in the middle of a job (416 → 102), for 5% less in all.
 // Within the hour the AI's cache still has it; after, reading it all again costs more than it saves.
 const short = { from: 90000, after: 5 * 60000, full: 130000, fullAfter: 20000, warm: 55 * 60000 };
-const shortIn = (size) => (size >= short.full ? short.fullAfter : size >= short.from ? short.after : 0);
+// Codex: in the conversation itself, as a copy of it has nothing in the AI's cache (0 of 27,000 tokens; in place 99.9%). Stopped
+// halfway, it's as it was (tried with 0.180.0). Its limit counts what's read again at a tenth: 1% of five hours for some 36,000
+// tokens' worth, the same over 221 calls of one conversation. Over the real conversations here that made about a sixth less, a
+// quarter for the longest, which went on 20 seconds after most of its turns: so a nearly full one hardly waits. It costs what
+// some five calls at that length do. The cache lasted over every pause up to half an hour.
+const codex = { from: 70000, after: 60000, full: 90000, fullAfter: 5000, warm: 30 * 60000, hold: 60000 };
+const shortIn = (size, s = short) => (size >= s.full ? s.fullAfter : size >= s.from ? s.after : 0);
 // What the summary is for, then. (Not the code it read, given back: of what was read last before 213 shortenings, one line in
 // ten was read again after, and that was a sixth of what was. The names of its places are short, and find it at once.)
 const SHORTEN = '/compact The last job is done and its answer given; the next message may be about it or something new. Keep: what was asked for and decided, in the words used, and what must not be done; how things stand now (branches, versions, files, ids, numbers); what is still open or awaited, and from whom; what was tried and didn\'t work. For code still being worked on, name the file and the functions, each with what it does. Leave out how finished work was done, step by step, and what commands printed.';
 
-module.exports = { other, claude, asksForTools, RARE, PUT_AWAY, short, shortIn, SHORTEN };
+module.exports = { other, claude, asksForTools, RARE, PUT_AWAY, short, codex, shortIn, SHORTEN };

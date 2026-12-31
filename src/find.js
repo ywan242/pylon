@@ -262,8 +262,19 @@ function shortened(agent, id, env) {
   } catch (e) { return false; }
 }
 
+// Codex: how long the conversation is (its last call, or what a shortening left), and what its last call took. null: not known.
+function lastCall(id, env) {
+  try {
+    const f = fileOf('codex', id, env), size = fs.statSync(f).size, fd = fs.openSync(f, 'r');
+    let l; try { l = readAt(fd, Math.max(0, size - PART), size).toString('utf8').split('\n'); } finally { fs.closeSync(fd); }
+    const last = (type) => { for (let i = l.length - 1; i > 0; i--) if (l[i].slice(0, 300).includes(`"type":"${type}"`)) try { return JSON.parse(l[i]); } catch (e) { /* cut */ } return null; };
+    const n = last('token_count'), u = last('token_usage_record');
+    return { size: ((((n || {}).payload || {}).info || {}).last_token_usage || {}).total_tokens || 0, at: u ? Date.parse(u.timestamp) : 0, used: u ? u.payload.usage : null };
+  } catch (e) { return null; }
+}
+
 if (!isMainThread && workerData && workerData.find) {
   const o = workerData.find, files = o.sessions.map((id) => fileOf(o.agent, id, o.env));
   parentPort.postMessage(!files.some(Boolean) ? null : o.words ? { hits: find({ ...o, files }) } : { piece: open({ ...o, files }) });
 }
-module.exports = { look, shortened, fileOf, find, open, said, bare, TOP, END, MOST };
+module.exports = { look, shortened, lastCall, fileOf, find, open, said, bare, TOP, END, MOST };

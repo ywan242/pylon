@@ -262,6 +262,10 @@ class Runner extends Base {
     if (ev.type === 'stream_event' && ev.event) { if (ev.event.type === 'message_start' && !ev.parent_tool_use_id) { this.ended = null; this.emit('item', { kind: 'goes' }); } this.onStream(ev.event, ev.parent_tool_use_id || ''); return; }
     if (ev.type === 'system' && ev.subtype === 'init') {
       this.emit('item', { kind: 'session', id: ev.session_id, model: ev.model, from: this.from });
+    } else if (ev.type === 'system' && ev.subtype === 'status') {
+      // (compacting, then null once it's over, also when it failed: compact_result.)
+      const on = ev.status === 'compacting';
+      if (!ev.parent_tool_use_id && on !== !!this.compacts) { this.compacts = on; this.emit('item', { kind: 'compacting', on }); }
     } else if (ev.type === 'system' && ev.subtype === 'compact_boundary') {
       const m = ev.compact_metadata || ev.compactMetadata || {};
       if (!ev.parent_tool_use_id) { const tokens = m.pre_tokens || m.preTokens || this.size || 0; this.size = 0; this.emit('item', { kind: 'compact', tokens }); } // its conversation was shortened, by itself or with /compact (how long it is now, its next answer says)

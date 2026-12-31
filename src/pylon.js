@@ -4166,6 +4166,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       // --got <n>: pyl itself, once it has printed what it was given (r.got): the agent has them.
       const gotAt = argv.indexOf('--got');
       if (gotAt > 0) { if (ctx.task && !ctx.crew && o.inboxGot) o.inboxGot(ctx.task, Number(argv[gotAt + 1]) || 0); return { out: '', code: 0 }; }
+      // Codex says so before it shortens its conversation in the middle of a turn, and after.
+      if (argv.includes('PreCompact') || argv.includes('PostCompact')) { if (ctx.task && !ctx.crew && o.codexCompacts) o.codexCompacts(ctx.task, argv.includes('PreCompact')); return { out: '', code: 0 }; }
       const text = ctx.task && !ctx.crew && o.takeInbox ? o.takeInbox(ctx.task, false, argv.includes('PreToolUse')) : '';
       const got = text ? { got: o.handings() } : {};
       if (!argv.includes('--hook')) return { out: text || 'No new messages.', code: 0, ...got };
@@ -4265,6 +4267,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         for (const x of order) {
           const pad = x.sub ? '      ' : '  ';
           if (x.kind === 'you') out.push(`${pad}[${x.from ? `from ${x.from.name}` : x.who ? `${x.who.name}, a guest` : 'user'}] ${firstLine(x.text).slice(0, 160)}`);
+          else if (x.kind === 'compacted') out.push(`${pad}[its conversation was compacted]`);
           else if (x.kind === 'text') out.push(`${pad}[${x.sub ? 'subagent' : 'agent'}] ${firstLine(x.text).slice(0, 160)}`);
           else if (x.kind === 'sent') out.push(`${pad}[sent to ${x.to.name}] ${[firstLine(x.text || '').slice(0, 160), ...(x.things || []).map((y) => `(${y.kind}: ${y.title})`), ...(x.files || []).map((f) => `(${path.basename(f)})`)].filter(Boolean).join(' ')}`);
           else if (x.kind === 'agent') out.push(`${pad}[subagent: ${x.title}]${x.state === 'error' ? '   (failed)' : ''}${x.out ? '\n      → ' + firstLine(x.out).slice(0, 160) : ''}`);
