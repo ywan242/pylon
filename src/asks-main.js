@@ -18,7 +18,7 @@ const { Waits } = require('./ground');
 //   guests-main: guestsAsk
 //   layout-main: paneNow signHeld awayWins
 //   main: conns devices settingUp pylon workspaces tools settings voice guests DID
-//   messages-main: sendNowAt replyTask fileShown answeredSoon
+//   messages-main: sendNowAt replyTask fileShown
 //   notify-main: notifyAway awayNow allAway taskUp
 //   paykey-main: keyWaits payWaits latePays lateMakes
 //   phone-main: phoneMay
@@ -35,7 +35,7 @@ let cmdScope, prompts, conns, pushState, notifyAway, sendNote, pagesHere, device
   settingUp, keyWaits, payWaits, taskRunners, sendNowAt, latePays, lateMakes, replyTask, atRest, guestsAsk, thereAsk, pylon,
   runAsk, look, phoneMay, taskName, workspaces, wsOfTask, isQuitting, tools, file, signHeld, thereOn, sendPages, wsNow,
   switchWs, openTask, AGENT_LABEL, settings, agentName, fileShown, allAway, voice, voicePhoneNow, isGoingAway, guests, calling,
-  DID, terms, productsNow, videoWorkNow, awayWins, allTabs, WS, taskUp, trace, answeredSoon;
+  DID, terms, productsNow, videoWorkNow, awayWins, allTabs, WS, taskUp, trace;
 function take(o) {
   ({ cmdScope = cmdScope, prompts = prompts, conns = conns, pushState = pushState, notifyAway = notifyAway, sendNote = sendNote,
     pagesHere = pagesHere, devices = devices, paneNow = paneNow, connOfTab = connOfTab, awayNow = awayNow, kindOf = kindOf,
@@ -47,7 +47,7 @@ function take(o) {
     AGENT_LABEL = AGENT_LABEL, settings = settings, agentName = agentName, fileShown = fileShown, allAway = allAway,
     voice = voice, voicePhoneNow = voicePhoneNow, isGoingAway = isGoingAway, guests = guests, calling = calling, DID = DID,
     terms = terms, productsNow = productsNow, videoWorkNow = videoWorkNow, awayWins = awayWins, allTabs = allTabs, WS = WS,
-    taskUp = taskUp, trace = trace, answeredSoon = answeredSoon } = o);
+    taskUp = taskUp, trace = trace } = o);
 }
 
 const refusals = new Map(); // task → its latest pyl commands that ended on the user's own answer (NEEDS.theirs): no failed steps
@@ -111,7 +111,9 @@ function answer(id, choice, values) {
   clearTimeout(e.timer);
   if (e.card) { e.of.inNote.delete(id); pushState(); }
   if (e.waited && !['timeout', 'gone', null, undefined].includes(choice)) e.waited.waits(false); // it does something with that now
-  if (e.p.task) closed(e.p.task, id, KIND_OF[e.p.type] || e.p.type, e.p.type === 'question' ? askedSaid(e.p.title, choice, values) : NEEDS.wordsOf(e.p, choice, values), saidOn(e.p.type, choice, values));
+  // (back: taken back by the agent that asked, or its lead. No line stays.)
+  if (e.p.task && choice === 'back') tookBack(e.p.task, id, e.p.type);
+  else if (e.p.task) closed(e.p.task, id, KIND_OF[e.p.type] || e.p.type, e.p.type === 'question' ? askedSaid(e.p.title, choice, values) : NEEDS.wordsOf(e.p, choice, values), saidOn(e.p.type, choice, values));
   // Answered on another screen: it says so there for a moment.
   const by = !e.of && choice !== null && choice !== undefined ? SCR.asked() : null;
   SCR.each((s) => sendNote('prompt-done', by && s !== by ? { id, by: macOf(by) } : id), e.of && [e.of]);
@@ -265,6 +267,22 @@ const askShown = (id) => { const t = conns.task(id); return t && t.there ? there
 // A card a watch waits for (src/watch-wait.js), not what its agent was doing: its work is done all the same.
 const restsOn = (task, q) => [signWaits, keyWaits].some((W) => W.line(task).some((w) => w.id === q && w.rests));
 const askHere = (id) => { const t = conns.task(id), l = t ? myAsks(t) : asks.line(id); return l.find((x) => !x.left) || (atRest(t) && l[0]) || null; };
+/* One left open and answered right after a restart, before the command that waited for it has asked again (did.js): the answer
+   goes as a message, as always, and is kept a moment. The command asks: it gets it there, and no card goes up again.
+   what: the question, or an approval's key; r: the answer; got(): the command has it. */
+const SOON = 130000; // as long as pyl waits for Pylon to be back
+const soon = new Map();
+function keepSoon(task, what, r, got) {
+  const t = conns.task(task);
+  if (t && t.run && DID && DID.waited(t.run)) soon.set(`${task}\n${what}`, { r, at: Date.now(), got });
+}
+function answeredSoon(task, what) {
+  const k = `${task}\n${what}`, x = soon.get(k);
+  soon.delete(k);
+  if (!x || Date.now() - x.at > SOON) return null;
+  if (x.got) x.got();
+  return x.r;
+}
 // As Pylon starts: the questions still open, back on their cards.
 function openAsks() {
   for (const t of conns.tasks) for (const q of t.open || []) if (!asks.line(t.id).some((x) => x.id === q.id)) { asks.set(t.id, q.okey ? { ...q, left: true } : { ...q, type: 'question', options: q.options || [], why: '', left: true }); cardLog(t.id, q.id, q.okey ? 'approve' : 'question', 'put back'); }
@@ -342,6 +360,7 @@ function saidOn(type, choice, v) {
   if (type !== 'question') return v && v.wrote ? { how: 'wrote' } : {};
   if (choice !== 'answer' || !v) return { choice: 'skip' };
   const own = String(v.own === undefined ? v.text || '' : v.own).trim();
+  if (v.by) return { choice, how: 'lead' };
   return { choice, picked: [].concat(v.picked || []).map(String), ...(own ? { wrote: own } : {}), ...(v.files ? { files: v.files } : {}), ...(v.auto ? { how: 'auto' } : {}) };
 }
 let needsTimer = null;
@@ -400,10 +419,14 @@ function cardFront(id, q) {
   sendPages('tasks', null);
 }
 const frontOf = (id) => { const f = fronts.get(id); if (f && Date.now() - f.at > 15000) fronts.delete(id); return fronts.get(id) || null; };
+const tookBack = (task, id, kind) => { if (needsPast) needsPast.went(task, id, 'back'); cardLog(task, id, kind, 'taken back'); };
+const cardBack = (task, q) => { tookBack(task, q.id, q.type); dropAsk(task, q.id); };
 // pyl ask --cancel: the agent takes one back (its words), or all of its questions (an approval only by its words).
-function cancelAsk(task, words) {
-  const w = String(words || '').trim().toLowerCase(), l = asks.line(task).filter((x) => x.left && (w ? `${x.ask} ${x.detail || ''}`.toLowerCase().includes(w) : !x.okey));
-  for (const q of l) { if (needsPast) needsPast.went(task, q.id, 'back'); cardLog(task, q.id, q.type, 'taken back'); dropAsk(task, q.id); }
+// live: also a question a command of its still waits for (in the background, say).
+function cancelAsk(task, words, live) {
+  const kept = (x) => live && x.type === 'question' && openOf(task).some((y) => y.id === x.id);
+  const w = String(words || '').trim().toLowerCase(), l = asks.line(task).filter((x) => (x.left || kept(x)) && (w ? `${x.ask} ${x.detail || ''}`.toLowerCase().includes(w) : !x.okey));
+  for (const q of l) if (q.left) cardBack(task, q); else answer(q.id, 'back', {});
   const cards = w ? [keyWaits, payWaits].flatMap((W) => W.line(task).filter((x) => x.left && x.title.toLowerCase().includes(w))) : [];
   for (const x of cards) { if (needsPast) needsPast.went(task, x.id, 'back'); answer(x.id, null); }
   if (l.length || cards.length) sendPages('tasks', null);
@@ -432,10 +455,10 @@ function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what,
   const scope = cmdScope.getStore() || {};
   const okey = task && conns.task(task) ? okeyOf([kind, host || '', ask || title || '', what !== undefined ? what : detail || ''], conn, exact, also) : '';
   // Said yes to after its last command had gone.
-  const had = okey && okd(task, okey), soon = okey && task && answeredSoon(task, okey);
+  const had = okey && okd(task, okey), late = okey && task && answeredSoon(task, okey);
   const say = (r) => { if (r === 'deny') scope.no = true; else if (r !== 'none' && okey && !exact) (scope.oks = scope.oks || []).push([task, okey, r, `${ask || title || ''}\n${what !== undefined ? what : detail || ''}`]); return r; };
   if (had) return Promise.resolve(say(had));
-  if (soon) return Promise.resolve(say(soon.choice === 'deny' ? 'deny' : 'allow'));
+  if (late) return Promise.resolve(say(late.choice === 'deny' ? 'deny' : 'allow'));
   return new Promise((resolve) => {
     const name = agentName(who);
     const risky = kind === 'danger' || kind === 'sudo';
@@ -543,8 +566,8 @@ function asksLive(id) { return [...asks.m.values()].some((l) => l.some((x) => x.
 function askUser({ task, who, question, options, multi, ms, auto, keep, things, files, own }) {
   const key = own ? Symbol('own') : (task || who || '') + '\n' + question;
   if (questions.has(key)) return questions.get(key);
-  const soon = !own && task && keep && answeredSoon(task, question);
-  if (soon) return Promise.resolve(soon);
+  const had = !own && task && keep && answeredSoon(task, question);
+  if (had) return Promise.resolve(had);
   const opts = (options || []).slice(0, 6);
   const w = new Promise((resolve) => {
     const t0 = task && conns.task(task);
@@ -564,7 +587,8 @@ function askUser({ task, who, question, options, multi, ms, auto, keep, things, 
       if (stays) { q.left = true; q.ran = false; sendPages('tasks', null); } else if (q && (!isQuitting() || c !== 'gone')) { dropAsk(task, id); sendPages('tasks', null); }
       waitDone(task, ran);
       // Who answered, when it's a guest.
-      const g = q && guestsAsk(conns.task(task), q), by = g ? { by: q.who.name } : {};
+      if (c === 'back') return resolve({ back: true, by: values.by });
+      const g = q && guestsAsk(conns.task(task), q), by = values && values.by ? { by: values.by } : g ? { by: q.who.name } : {};
       if (c !== 'answer' || !values) return resolve(c === 'timeout' || c === 'gone' ? { none: true } : g ? { skipped: true, picked: [], ...by } : null);
       const names = new Set(opts.map((o) => o.label));
       const picked = (Array.isArray(values.picked) ? values.picked : []).map(String).filter((l) => names.has(l));
@@ -602,5 +626,5 @@ module.exports = { take,
   refusals, outside, prompt, answeredHere, answer, syncCards, cardsWaiting, seenTask, stillWaiting, writings, asks, keepAsk,
   calledOff, keepOk, takeBack, lateSaid, dropAsk, openNow, openKind, waitShown, askShown, restsOn, openAsks, cardsWait,
   needsList, needsPastNow, hideKeys, openPast, pastList, pastOpen, placeAt, placeOf, askedSaid, saidOn, needsMoved, closed, cardsNamed,
-  needsIn, cardsOver, cardFront, frontOf, cancelAsk, signWaits, approve, approvalWait, approveWhy, touched, setTouchedAt,
+  needsIn, cardsOver, cardFront, frontOf, cancelAsk, cardBack, keepSoon, signWaits, approve, approvalWait, approveWhy, touched, setTouchedAt,
   inCall, cutOff, othersBusy, quiet, loading, asksLive, askUser };

@@ -47,7 +47,7 @@ class Pieces {
     if (o.runs(t)) return 'a command of its runs';
     if (o.hooks(t)) return 'a hook of its is on';
     if (all.some((x) => x.kind === 'agent' && x.parent === t.id && !x.archived)) return 'it leads others';
-    if (o.waits(t)) return 'it waits for another';
+    if (o.waits(t) || (t.asked || []).length) return 'it waits for another';
     if (o.held(t)) return 'its work isn’t in the project yet';
     if (o.shared(t)) return 'it’s shared';
     const got = taken(t, lead, o.busy);

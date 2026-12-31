@@ -26,7 +26,7 @@ function take(o) {
     needsMoved = needsMoved, BOARD_CSP = BOARD_CSP } = o);
 }
 
-const JOBS = require('./jobs'), { askers } = JOBS;
+const JOBS = require('./jobs');
 const { AntigravityRunner, findAgy, agyAuth } = AGY;
 // What went wrong in Pylon lately (the errors it printed): pyl pylon errors.
 const RECENT_ERRORS = [];
@@ -192,7 +192,7 @@ function dirSize(dir) {
 const TEST_COPY = process.env.PYLON_TEST_COPY === '1' || app.commandLine.hasSwitch('remote-debugging-port');
 
 module.exports = { take,
-  JOBS, askers, AntigravityRunner, findAgy, agyAuth, RECENT_ERRORS, REMOTE, REPORT, LOG, STARTED, TRACE, trace, RELAY,
+  JOBS, AntigravityRunner, findAgy, agyAuth, RECENT_ERRORS, REMOTE, REPORT, LOG, STARTED, TRACE, trace, RELAY,
   APP_PAGES, SIDE, STRIP, BAR, GAP, RADIUS, DEFAULT_PORT, DEV, ROOT, PAGES, PYL_BIN, AGENT_LABEL, HOME, signIns, taskHow,
   signInTabs, inFront, file, wcUrl, readJson, writeJson, send, sendNote, allTabs, wsShown, sendPages, PYL_PAGES, kindOf, param,
   isTask, wsNow, wsOfTask, wsFor, wsView, taskName, ACTIVE, siteOf, pushState, prompts, cmdScope, Waits, sleep, shq, wsByName,

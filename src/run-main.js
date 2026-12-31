@@ -27,7 +27,7 @@ const NEEDS = require('./needs');
 //   commands-main: pylContext
 //   comments-main: syncComments
 //   ground: ACTIVE PYL_BIN AGENT_LABEL wsOfTask AntigravityRunner wsNow param trace isQuitting pushState sendPages kindOf
-//     taskName askers FAST_MODEL
+//     taskName FAST_MODEL
 //   guests-main: personOf
 //   instructions-main: taskSystem sysFrom sysRead sysLost shortOff shortNote sysChanges leadNote sysTold sysShort sysStep sysBegin
 //     sysSeen tidySoon shortSoon
@@ -57,7 +57,7 @@ let ACTIVE, conns, PYL_BIN, AGENT_LABEL, conf, turnKey, subagentEnv, TEMP, appro
   designsConn, taskName, openDesign, syncComments, queueNow, AI_NAME, aiKey, inboxGot, inboxRead, sysTold, sysShort, sysStep,
   handedOf, sysBegin, placesIn, refusals, bothEnds, aiTrouble, aiClear, jobOn, aiHit, seenTask, copySave, movesDue, sysSeen,
   tidySoon, paneNew, cardsNamed, shelfStale, pinCards, cardsUnder, tellConnected, jobOver, jobEnded, shortSoon, sendQueued,
-  askers, asks, FAST_MODEL, keepAsk, pingLater, usageTurn, projJobs;
+  askWhom, askLead, asks, FAST_MODEL, keepAsk, pingLater, usageTurn, projJobs;
 function take(o) {
   ({ ACTIVE = ACTIVE, conns = conns, PYL_BIN = PYL_BIN, AGENT_LABEL = AGENT_LABEL, conf = conf, turnKey = turnKey,
     subagentEnv = subagentEnv, TEMP = TEMP, approvalWait = approvalWait, pylon = pylon, workspaces = workspaces,
@@ -79,7 +79,7 @@ function take(o) {
     aiTrouble = aiTrouble, aiClear = aiClear, jobOn = jobOn, aiHit = aiHit, seenTask = seenTask, copySave = copySave,
     movesDue = movesDue, sysSeen = sysSeen, tidySoon = tidySoon, paneNew = paneNew, cardsNamed = cardsNamed,
     shelfStale = shelfStale, pinCards = pinCards, cardsUnder = cardsUnder, tellConnected = tellConnected, jobOver = jobOver,
-    jobEnded = jobEnded, shortSoon = shortSoon, sendQueued = sendQueued, askers = askers, asks = asks, FAST_MODEL = FAST_MODEL,
+    jobEnded = jobEnded, shortSoon = shortSoon, sendQueued = sendQueued, askWhom = askWhom, askLead = askLead, asks = asks, FAST_MODEL = FAST_MODEL,
     keepAsk = keepAsk, pingLater = pingLater, usageTurn = usageTurn, projJobs = projJobs } = o);
 }
 
@@ -814,17 +814,23 @@ async function suggestNext(id) {
   const you = [...(t.steps || [])].reverse().find((x) => x.kind === 'you');
   const asked = String((you && you.text) || t.prompt || '').slice(0, 2000);
   const n = (t.steps || []).length;
-  // On a job another agent gave it, what it asks there is for that one: no card for the user.
-  const theirs = !!(you && you.from && askers(t, (a) => (conns.task(a) || {}).parent || '', (a) => ((conns.task(a) || {}).from || {}).id).includes(you.from.id));
+  // On a job another agent gave it, what it asks there is for that one, as with pyl ask. (Nothing written to it in this turn: it
+  // gets these last words anyway, messages-main.js, tellEnded.)
+  const lead = askWhom(id), wrote = lead ? t.steps.filter((x) => x.kind === 'sent' && x.to && x.to.id === lead && x.at >= (t.turnAt || 0)).map((x) => x.text) : [];
   // (Also what another agent it names waits for: that one's own card is right there under these words.)
   const last = [...(t.steps || [])].reverse().find((x) => x.kind === 'text' && !x.sub);
-  const had = [id, ...new Set(((last && last.needs) || []).map((c) => c.task))].flatMap((x) => asks.line(x)).filter((q) => q.type === 'question' || q.type === 'approve').map((q) => q.ask);
+  const had = [id, ...new Set(((last && last.needs) || []).map((c) => c.task))].flatMap((x) => asks.line(x)).filter((q) => q.type === 'question' || q.type === 'approve')
+    .map((q) => q.ask).concat(wrote);
   const input = `<asked by="${you && you.from ? 'another agent' : 'the person'}">\n${asked}\n</asked>\n<already>\n${had.join('\n')}\n</already>\n<agent>\n${String(t.answer).slice(-3000)}\n</agent>`;
   let out = '';
   try { out = t.agent === 'codex' ? await codexThink(NEEDS.ASK_RULES, input) : await think(NEEDS.ASK_RULES, input, { model: FAST_MODEL.claude.model, effort: FAST_MODEL.claude.effort, ms: 60000 }); } catch (e) { return; }
   const r = NEEDS.readAsk(out);
   if (!r) return;
-  if (r.question) { if (!theirs) wordsAsk(id, n, r); return; }
+  if (r.question) {
+    if (!lead) wordsAsk(id, n, r);
+    else if (wrote.length && !busyTask(id) && (conns.task(id).steps || []).length === n) askLead(id, lead, r).catch((e) => console.error('A question in words:', e.message));
+    return;
+  }
   out = r.next;
   const next = String(out).trim().split('\n').map((l) => l.trim()).filter(Boolean).pop() || '';
   const clean = next.replace(/^["“'`]+|["”'`.]+$/g, '').trim();

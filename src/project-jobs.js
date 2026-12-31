@@ -205,7 +205,7 @@ class ProjectJobs {
     if (!j) return { words: '' };
     const was = !fresh && j.state;
     const own = why && as; // (what it would be called as a job of its own)
-    const asks = this.put(j, from, to, text, at, by, why && key(j.name) === key(want.name) ? '' : as);
+    const asks = this.put(j, from, to, text, at, by, why && key(j.name) === key(want.name) ? '' : as, want.asks);
     const mine = (t) => `${j.branch}/${slug(t.name) || t.id}`, tells = (t) => { if (!j.branch || (j.told || {})[t.id] || !this.o.inGit(t)) return false; j.told = Object.assign({}, j.told, { [t.id]: 1 }); return true; };
     const branch = asks && !want.done && !want.paused && tells(to) ? mine(to) : '';
     const note = [`${fresh ? 'New job' : was === 'done' && j.open.length && !want.done ? 'Its job, open again' : 'Its job'}: “${j.name}”.`];
@@ -232,12 +232,14 @@ class ProjectJobs {
     if (heads && !j.branch && j.msgs.every((m) => m.at >= this.began)) { j.branch = free(j.name, heads, this.of(j.project).flatMap(tops)); this.dirty = true; }
   }
   // → whether it asks for something
-  put(j, from, to, text, at, by = '', as = '') {
+  // asks: a question on it (pyl ask): it's answered no more than before.
+  put(j, from, to, text, at, by = '', as = '', asks) {
     // Of two, the first that wrote about it is the one who asks; the other answers.
     const first = j.msgs.find((m) => (m.from === from.id && m.to === to.id) || (m.from === to.id && m.to === from.id)), back = !!first && first.from === to.id;
     for (const t of [from, to]) j.names[t.id] = this.o.name(t.id) || t.name || '';
     j.msgs.push({ n: ++j.n, from: from.id, to: to.id, line: lineOf(text), at, ...(by ? { by } : {}), ...(as ? { as } : {}) });
     j.at = at;
+    if (asks) return false;
     if (back) this.answered(j, to.id, from.id, true);
     else if (gist(text)) { j.open = j.open.filter((h) => h.from !== from.id || h.to !== to.id).concat({ from: from.id, to: to.id, at, was: j.done }); j.done = null; return true; }
     return false;

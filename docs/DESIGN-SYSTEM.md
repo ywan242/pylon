@@ -681,6 +681,10 @@ files an upload sends, looks as in a message, between the words and what it does
 (`THINGS.keep`), so the card shows what was asked; an approval's is put there by Pylon, never by the agent.
 `askPics`, `askAbout` in `ui/pages/needs.js` draw both, on every page; `opsHtml`, `aboutHtml` on the phone.
 
+A question goes to whoever gave the job: in a turn that came from another agent, `pyl ask` is a message to that agent, not a
+card (docs/PROJECTS.md, *Questions*). The user has cards from the agents they gave work themselves; approvals, sign-ins, keys
+and payments always come to them.
+
 A question (`pyl ask`) and an approval outlive their command, their turn and a restart (`open` on the task). They never
 change the agent's status: an agent with one open is done, or at work on something else. The answer goes to it as a
 message, and a late yes lets that very thing through once (`okd`). A key and a payment stay too, until Pylon restarts.

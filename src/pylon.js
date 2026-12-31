@@ -688,7 +688,9 @@ you can't tell (this, these rows, what I selected, this page), look here before 
       … --now                                as it is this moment, not when they wrote
 Only pages of your own workspace. Pages Pylon can't show you are listed without what's on them.`,
 
-  ask: `pyl ask — ask the user when you need their input to go on. It waits and prints the answer.
+  ask: `pyl ask — ask when you need input to go on. On work the user gave you it's a card for them: it waits
+and prints the answer. On work another agent gave you it goes to that agent as a message: the command
+ends at once, you go on with the rest, and the answer comes as a message.
 
   pyl ask "<question>" --option "<answer>" --option "<answer>" […]
                                              two to four likely answers, the one you'd pick first;
@@ -703,10 +705,13 @@ Only pages of your own workspace. Pages Pylon can't show you are listed without 
       … --multi                              they may pick several
   pyl ask "<question>"                       an open question: they type the answer
   pyl ask --cancel ["<words of it>"]         take back a question of yours that's still open
+  pyl ask --of "<agent>" ["<words of it>"] --answer "<answer>" | --cancel
+                                             an agent under you has one on a card (pyl agents says so):
+                                             answer it in your name, or take it back
 
-A question stays on its card until it's answered, also when your command stops waiting, your turn ends
-or Pylon restarts: the answer then comes to you as a message. The user finds it in Needs you, at the top
-of the left panel. pyl agents says who has one open; name one in your answer, and its card is under it.`,
+A card stays until it's answered, also when your command stops waiting, your turn ends
+or Pylon restarts: the answer then comes to you as a message. pyl agents says who has one open; name
+one in your answer, and its card is under it.`,
 
   connect: `pyl connect — a website, API or server you need that isn't in pyl list, or one there that lacks what you need.
 
@@ -837,8 +842,8 @@ any other, in any workspace. A one-off job is an agent for just that job, not in
                                              shows as a card in both conversations. A design, note or
                                              sheet you made and name in quotes goes with it by itself.
                                              An agent in another workspace gets a copy of just that.
-                                             If it has to wait for the user, you get a message saying
-                                             for what: tell them
+                                             What it asks on your job (pyl ask) comes to you: your
+                                             message back is its answer
                                              --job "<name>": the project's job it's on, 3 to 6 words
                                              like a title: a new name begins one, a known one goes on
                                              with it. Mostly not needed: an answer, and what you pass on
@@ -3733,6 +3738,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const all = agentsAll().filter((t) => !t.archived === !archived);
     return all.find((t) => t.id === k) || all.find((t) => String(t.name || '').toLowerCase() === k) || null;
   };
+  // Whether an agent sits under another one, however deep.
+  const leads = (me, x) => { const seen = new Set(); for (let y = x; y && y.parent && !seen.has(y.id); y = conns.task(y.parent)) { seen.add(y.id); if (me && y.parent === me.id) return true; } return false; };
   // Whether one conversation may write to an agent. It may always answer who started it, or wrote to it lately.
   const WROTE_MS = 7 * 86400000;
   const wroteMe = (me, id) => !!me && ((me.from && me.from.id === id) || (me.steps || []).concat(me.queue || []).some((x) => x.from && x.from.id === id && (x.at || x.on || Date.now()) > Date.now() - WROTE_MS));
@@ -3926,8 +3933,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const q = forWhom || (sub && !/^(on|off|list)$/.test(sub) ? sub : ''), t = q ? agentBy(q) : me;
     if (!t || t.kind !== 'agent') return { out: q ? `No agent “${q}”. pyl agents lists them.` : 'Only an agent has access of its own: a one-off job has that of the agent it works for.', code: 64 };
     // Its own, and that of those it leads.
-    const leads = (x) => { const seen = new Set(); for (let y = x; y && y.parent && !seen.has(y.id); y = conns.task(y.parent)) { seen.add(y.id); if (me && y.parent === me.id) return true; } return false; };
-    if (me && t.id !== me.id && !leads(t)) return { out: `${t.name}’s access is the user's to change (its header › Access).`, code: 77 };
+    if (me && t.id !== me.id && !leads(me, t)) return { out: `${t.name}’s access is the user's to change (its header › Access).`, code: 77 };
     const v = o.access.view(t);
     if (!/^(on|off)$/.test(sub || '')) {
       const can = (x) => (!x.on ? 'off' : x.can === 'view' ? 'can view' : 'can edit'), all = (l) => (l.length ? l.map((x) => `  ${x.name}${x.on ? '' : ': off'}`).join('\n') : '  none');
@@ -5263,11 +5269,26 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
 
   // pyl ask: a question for the user, with a few answers to pick from (they can type their own).
   // It waits for the answer and prints it.
-  const ASK_USAGE = 'pyl ask "<question>" --option "<answer>[|<what it means>][|<its picture>]" --option "…" [--multi] [--attach "<name>"|<path>]   |   pyl ask --cancel ["<question>"]';
+  const ASK_USAGE = 'pyl ask "<question>" --option "<answer>[|<what it means>][|<its picture>]" --option "…" [--multi] [--attach "<name>"|<path>]   |   pyl ask --cancel ["<question>"]   |   pyl ask --of "<agent>" ["<question>"] --answer "<answer>"|--cancel';
+  // A question of an agent under this one that's on a card for the user: answered, or taken back, by the one that leads it.
+  async function askOf(args, ctx) {
+    const at = (n) => args.indexOf(n), of = args[at('--of') + 1], a = at('--answer'), say = a < 0 ? null : String(args[a + 1] || '').trim();
+    const words = args.filter((x, i) => ![at('--of'), at('--of') + 1, ...(a < 0 ? [] : [a, a + 1]), at('--cancel')].includes(i));
+    if ((a < 0) === (at('--cancel') < 0) || say === '' || !of || words.some((x) => /^--/.test(x))) return { out: `Say whose, and the answer or --cancel.\n${ASK_USAGE}`, code: 64 };
+    const me = ctx.task && conns.task(ctx.task), t = agentBy(of);
+    if (!t) return { out: `No agent “${of}”. pyl agents lists them.`, code: 64 };
+    if (!me || ctx.crew || !leads(me, t)) return { out: `${t.name} isn’t under you: its question is for the user, or for the one that leads it.`, code: 77 };
+    const r = await o.leadCard(me, t.id, words.join(' '), say), all = r.l.map((q) => `“${q}”`).join(', ');
+    if (!r.l.length) return { out: `${t.name} has no such question on a card. (An approval, a sign-in, a key or a payment is the user’s.)`, code: 1 };
+    if (say !== null && r.l.length > 1) return { out: `${t.name} has ${r.l.length}: ${all}. Give words of the one you answer.`, code: 64 };
+    return { out: say !== null ? `Answered for ${t.name}: ${all}.` : `Taken back: ${all}.${r.left ? ` ${t.name} wasn’t waiting at it any more, and hears nothing of this: write to it if it should.` : ''}`, code: 0 };
+  }
   async function askCmd(args, who, ctx) {
+    if (args.includes('--of')) return askOf(args, ctx);
     if (args.includes('--cancel')) {
-      const gone = ctx.task && cancelAsk ? cancelAsk(ctx.task, args.filter((a) => a !== '--cancel').join(' ')) : [];
-      return { out: gone.length ? `Taken back: ${gone.map((q) => `“${q}”`).join(', ')}` : 'You have no such open question.', code: gone.length ? 0 : 1 };
+      const words = args.filter((a) => a !== '--cancel').join(' '), to = ctx.task && o.askBack ? o.askBack(ctx.task, words) : [];
+      const gone = (ctx.task && cancelAsk ? cancelAsk(ctx.task, words, true) : []).concat(to.map((x) => x.ask)), read = [...new Set(to.map((x) => x.read).filter(Boolean))];
+      return { out: gone.length ? `Taken back: ${gone.map((q) => `“${q}”`).join(', ')}${read.length ? `. ${read.join(', ')} had read it: write only if it shouldn’t look into it.` : ''}` : 'You have no such open question.', code: gone.length ? 0 : 1 };
     }
     let question = '';
     const options = [];
@@ -5289,6 +5310,13 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (options.length === 1) throw new Error(`One answer isn't a choice: give two to four (the user can always type their own), or none for an open question.\n${ASK_USAGE}`);
     if (options.length > 4) throw new Error(`Give at most four answers: the most likely ones (the user can always type their own).\n${ASK_USAGE}`);
     if (new Set(options.map((o) => o.label.toLowerCase())).size !== options.length) throw new Error('Two answers have the same words: make each one different.');
+    // On a job another agent gave it: that one's to answer, or to ask the user.
+    const lead = ctx.task && o.askWhom ? o.askWhom(ctx.task) : '';
+    if (lead) {
+      let r;
+      try { r = await o.askLead(ctx.task, lead, { question, options, multi, pics: ctx.pics, files: ctx.files, attach: ctx.attach, ws: ctx.ws }); } catch (e) { return { out: e.message, code: e.code || 1 }; }
+      return { out: `Your question is with ${r.name}${r.had ? ' already' : ', which gave you this'}. The answer comes to you as a message: don't ask it again or wait for it. Go on with what doesn't depend on it, or end your turn.`, code: 0 };
+    }
     if (!askUser) return { out: 'There is no way to ask the user here.', code: 1 };
     // Each answer's picture, and what it's about (pyl read the files, as the agent).
     const pics = ctx.pics || [], about = pics.length || (ctx.files || []).length || (ctx.attach || []).length ? await o.askShow(ctx, pics) : null;
@@ -5297,6 +5325,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const r = await askUser({ task: ctx.task || '', who, question, options, multi, keep: !!ctx.task, things: about ? about.things : [], files: about ? about.files : [] });
     if (ctx.onResume) ctx.onResume();
     if (r && r.none) return { out: ctx.task ? 'No answer yet. The question stays open on its card, and the answer comes to you as a message: don\'t ask again. Go on with what doesn\'t need it, or finish. No longer needed: pyl ask --cancel.' : 'No answer from the user yet (the question ran out of time). That isn\'t a no: ask again later.', code: 6 };
+    if (r && r.back) return { out: `${r.by || 'You'} took this question back, so it needs no answer: don't ask it again. Go on.`, code: 0 };
     const them = (r && r.by) || 'The user';
     if (!r || r.skipped) return { out: them + ' skipped the question. Don\'t ask it again: go on with your best judgment, and say in your reply what you assumed.', code: 0 };
     const lines = [];

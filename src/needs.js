@@ -37,6 +37,7 @@ function wordsOf(p, choice, values) {
     if (choice === null || choice === undefined) return 'You skipped it';
     if (choice !== 'answer') return '';
     const l = [].concat(v.picked || []).map(String), own = line(v.own === undefined ? v.text : v.own);
+    if (v.by) return `${v.by} answered: “${cut(l[0] || own, 160)}”`; // its lead, for the user
     if (v.auto) return `No answer, so it went with “${cut(l[0], 120)}”`;
     return [l.length ? `You chose ${cut(l.join(', '), 160)}` : '', own ? `${l.length ? 'and wrote' : 'You wrote'} “${cut(own, 160)}”` : ''].filter(Boolean).join(' ') || (v.files ? 'You sent files' : '');
   }

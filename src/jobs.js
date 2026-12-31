@@ -25,6 +25,7 @@ function askers(task, parentOf, startedBy = () => '') {
   let last = ''; // the other agent whose job goes on
   for (const s of steps) {
     if (s.kind === 'you' && s.hand) continue; // the handover it was made with: no job
+    if (s.kind === 'sent' && s.asks) continue; // its question on a job: that goes on
     if (s.kind === 'you' && s.from && !s.wait) {
       const x = of(s.from.id);
       if (x.asked || s.over) { x.asked = false; continue; } // (over: Pylon's word that a job it was given ended)
@@ -40,6 +41,22 @@ function askers(task, parentOf, startedBy = () => '') {
     }
   }
   return [...at].filter(([id, x]) => !mine(id) && (lead(id) ? x.jobs || x.now : id === last)).map(([id]) => id);
+}
+
+// Who a question of it is for (pyl ask): the id of the agent whose job it's on, or '' for the user. The user's own words in this
+// turn: them. Else whoever gave it something last, the user or one of askers. A hook's turn is the user's.
+function whom(task, parentOf, startedBy) {
+  const steps = task.steps || [], at = steps.findIndex((s) => s.kind === 'you' && !!task.turnAt && s.at >= task.turnAt - 1000);
+  const own = (s) => s.kind === 'you' && !s.from && !s.by && !s.wait, first = steps[at];
+  if (at >= 0 && (steps.slice(at).some(own) || (first.from && first.from.hook))) return '';
+  const l = askers(task, parentOf, startedBy), over = new Set(); // (over: those it sits under, whatever it wrote back on the way)
+  for (let p = parentOf(task.id); p && !over.has(p); p = parentOf(p)) over.add(p);
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const s = steps[i];
+    if (own(s)) return '';
+    if (s.kind === 'you' && s.from && !s.wait && !s.over && !s.hand && (over.has(s.from.id) || l.includes(s.from.id))) return s.from.id;
+  }
+  return task.from && l.includes(task.from.id) && !steps.some((s) => s.kind === 'you' && s.hand) ? task.from.id : '';
 }
 
 // Who gave it work in what it did since then (a turn, or one held open), and what it wrote back to them in it:
@@ -61,7 +78,7 @@ function givers(task, since, parentOf, startedBy = () => '', whose = null) {
       if (!(s.at >= since) || mine(id) || (whose !== null && (s.whose || '') !== whose)) continue;
       if (!out.has(id)) out.set(id, { id, asked: [], said: [], started: false });
       out.get(id).asked.push(String(s.text || ''));
-    } else if (s.kind === 'sent' && s.to) {
+    } else if (s.kind === 'sent' && s.to && !s.asks) {
       if (!gave.has(s.to.id)) asked.add(s.to.id);
       else if (s.at >= since && out.has(s.to.id)) out.get(s.to.id).said.push(String(s.text || ''));
     }
@@ -77,7 +94,7 @@ function answers(task, to) {
   for (const s of task.steps || []) {
     if (s.at <= closed) continue;
     if (s.kind === 'you' && s.from && s.from.id === to && !s.from.hook && !s.wait && !s.hand && !s.over) read++;
-    else if (s.kind === 'sent' && s.to && s.to.id === to) { if (s.at >= now) said++; else read = 0; }
+    else if (s.kind === 'sent' && s.to && s.to.id === to && !s.asks) { if (s.at >= now) said++; else read = 0; }
   }
   return said < read;
 }
@@ -91,4 +108,4 @@ Reply with JSON only: {"waits": true} or {"waits": false}.
 - In doubt: true.`;
 const waits = (out) => !/"waits"\s*:\s*false/.test(String(out));
 
-module.exports = { askers, givers, answers, RULES, waits };
+module.exports = { askers, whom, givers, answers, RULES, waits };

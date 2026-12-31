@@ -23,14 +23,14 @@ const { file } = require('./ground');
 //   agents-main: offMay AGENTS
 //   ai-main: aiOf
 //   asks-main: takeBack cardsWait restsOn signWaits answer asks closed askedSaid saidOn askShown answeredHere hideKeys dropAsk
-//     keepOk lateSaid
+//     keepOk lateSaid cardBack keepSoon
 //   attach-main: attachLines ATT_DIR IMG_EXT attachSent attachedDir attachMove
 //   ground: AGENT_LABEL wsNow pushState trace wsOfTask taskName FAST_MODEL isQuitting sendPages
 //   guests-main: sameOne personOf guestOn
 //   hooks-main: userWrote
 //   instructions-main: setupPrompt shortNote sysAgain sysGiven
 //   made-main: liveCards
-//   main: conns workspaces settings visits pylon projJobs DID
+//   main: conns workspaces settings visits pylon projJobs
 //   paykey-main: keyWaits payWaits
 //   projects-main: projects
 //   run-main: taskRunners runTask isBusy busyTask
@@ -44,7 +44,7 @@ let conns, AGENT_LABEL, setupPrompt, workspaces, wsNow, settings, attachLines, p
   pylon, sourcesShut, videoMain, IMG_EXT, attachSent, attachedDir, thereFrom, seesEvery, wsHome, reachFrom, jobEnded, projects,
   guestOn, busyTask, cardsWait, restsOn, FAST_MODEL, isQuitting, liveCards, shelf, look, offMay, AGENTS, userWrote, signWaits,
   keyWaits, payWaits, answer, asks, aiOf, thereAsk, closed, askedSaid, saidOn, attachMove, askShown, answeredHere, hideKeys,
-  dropAsk, sendPages, keepOk, lateSaid, projJobs, DID;
+  dropAsk, sendPages, keepOk, lateSaid, projJobs, cardBack, keepSoon;
 function take(o) {
   ({ conns = conns, AGENT_LABEL = AGENT_LABEL, setupPrompt = setupPrompt, workspaces = workspaces, wsNow = wsNow,
     settings = settings, attachLines = attachLines, pushState = pushState, taskRunners = taskRunners, sameOne = sameOne,
@@ -58,7 +58,7 @@ function take(o) {
     keyWaits = keyWaits, payWaits = payWaits, answer = answer, asks = asks, aiOf = aiOf, thereAsk = thereAsk, closed = closed,
     askedSaid = askedSaid, saidOn = saidOn, attachMove = attachMove, askShown = askShown, answeredHere = answeredHere,
     hideKeys = hideKeys, dropAsk = dropAsk, sendPages = sendPages, keepOk = keepOk, lateSaid = lateSaid, projJobs = projJobs,
-    DID = DID } = o);
+    cardBack = cardBack, keepSoon = keepSoon } = o);
 }
 
 function taskPrompt(task, text, first) {
@@ -160,7 +160,7 @@ function oneAtATime(q, n, upTo) {
 }
 // A message as its step in the conversation: every way one comes in makes it here. safe: what may be shown of it when what
 // was typed is secret; re: the question it answers. read: it came into a turn that was already on.
-const youStep = (x, read) => ({ kind: 'you', text: x.text, on: x.on, in: !!read, ...(x.re ? { re: x.re } : {}), ...(x.safe ? { safe: x.safe } : {}), ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.from && x.forWho ? { whose: x.forWho.id } : {}), ...(x.over ? { over: true } : {}), ...(x.ans === undefined ? {} : { ans: x.ans }), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.job ? { job: x.job } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), ...(x.who ? { who: x.who } : {}), at: Date.now() });
+const youStep = (x, read) => ({ kind: 'you', text: x.text, on: x.on, in: !!read, ...(x.re ? { re: x.re } : {}), ...(x.safe ? { safe: x.safe } : {}), ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.from && x.forWho ? { whose: x.forWho.id } : {}), ...(x.over ? { over: true } : {}), ...(x.asks ? { asks: x.asks } : {}), ...(x.ans === undefined ? {} : { ans: x.ans }), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.job ? { job: x.job } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), ...(x.who ? { who: x.who } : {}), at: Date.now() });
 function sendQueued(id, upTo) {
   const t = conns.task(id);
   const q = (t && t.queue) || [];
@@ -291,6 +291,8 @@ const again = (was, now) => (was && !now ? `[This is the user again, not ${was.n
 // is done starts again with it. The user's cards (a sign-in, an approval) are left as they are.
 const fromOf = (t) => ({ id: t.id, name: taskName(t) });
 const messageFor = (from, text) => `[A message from “${from.name}” (${from.id}), not from the user:]\n${text}\n\n[Answer it with: pyl agents message ${from.id} "<your answer>" (--attach "<name>" or --attach <path> sends a design, note, sheet, video, picture or file with it; put the outcome in the first line). It goes to that agent, not to the user. When it asked for a job, send the result once it's done. When it only says how something went, or thanks you, there's nothing to answer: never write just to acknowledge, each message costs the other a turn.]`;
+// A question of an agent (pyl ask) to the one whose job it's on.
+const askFor = (from, text) => `[“${from.name}” (${from.id}) asks you this, on what you gave it. It goes on with the rest meanwhile:]\n${text}\n\n[Answer from what you know: pyl agents message ${from.id} "<your answer>". Only the user can say? Ask them yourself with pyl ask, in your own words and with what they need to know to choose, then pass on what they say.]`;
 // The first message an agent gets, from the one that made it. Its answer is for the user.
 const handoverFor = (from, text) => `[You were just made, by “${from.name}” (${from.id}). This is its handover to you, not a message from the user:]\n${text}\n\n[Now write your first message to the user, who finds it when they open this conversation: a few short lines, plain and friendly. What you look after; what you already know and have; what you need from them, if anything; and one or two good first jobs they could give you. Only say what's above or what you were told of your workspace. Don't start on a job, change anything or ask for a sign-in yet. Whether any of this belongs in your memory is up to you. “${from.name}” needs no answer.]`;
 // What's attached to one: a design, a note, a video, any of the kinds (things.js, kinds.js).
@@ -407,15 +409,108 @@ async function messageTask(fromTask, task, text, sent, attach, chosen, hand, nam
   const carried = projJobs.carry(conns.task(fromTask.id) || fromTask, task, text, Object.assign({ intro: hand }, named));
   named.words = carried.words;
   const branch = carried.branch ? `[Pylon: this job is “${carried.job.name}”. If you change code for it: git switch -c ${carried.branch}, from what you build on. Once all its branches are in the main one, it's done.]` : '';
-  const full = (hand ? handoverFor : messageFor)(from, [text, thingLines(list, from.name), attachLines(files, from.name), branch].filter(Boolean).join('\n\n'));
-  const withIt = Object.assign(carried.job ? { job: carried.job } : {}, { ans: JOBS.answers(conns.task(fromTask.id) || fromTask, task.id) }, forWho ? { forWho } : {}, files.length ? { files } : {}, got.length ? { things: got } : {});
+  const full = (hand ? handoverFor : named.asks ? askFor : messageFor)(from, [text, thingLines(list, from.name), attachLines(files, from.name), branch].filter(Boolean).join('\n\n'));
+  const withIt = Object.assign(carried.job ? { job: carried.job } : {}, { ans: JOBS.answers(conns.task(fromTask.id) || fromTask, task.id) }, forWho ? { forWho } : {}, files.length ? { files } : {}, got.length ? { things: got } : {}, named.asks ? { asks: named.asks.id } : {});
+  asked(fromTask.id, task.id, named.asks);
   conns.updateTask(fromTask.id, { steps: (conns.task(fromTask.id) || fromTask).steps.concat([Object.assign({ kind: 'sent', to: fromOf(task), text, at: Date.now() }, withIt, { forWho: undefined, ans: undefined }, gives ? { gives: true } : {})]) });
   if (fromTask.assistant) { const g = (conns.task(fromTask.id) || fromTask).gave; conns.updateTask(fromTask.id, { gave: reply ? AS.goesOn(task.id, fromTask.reach || wsOfTask(fromTask), g) : gives ? AS.giveTo(task.id, fromTask.reach || wsOfTask(fromTask), g) : g }); }
-  if (task.assistant) { Object.assign(withIt, { reach: reachFrom(fromTask, task) }); jobEnded(task, fromTask.id, 'done'); }
+  if (task.assistant) { Object.assign(withIt, { reach: reachFrom(fromTask, task) }); if (!named.asks) jobEnded(task, fromTask.id, 'done'); }
   if ((taskRunners.get(task.id) || {}).busy) {
     toQueue(task.id, Object.assign({ text, full, from }, withIt));
   } else runTask(task, full, false, Object.assign({ text, from }, withIt, hand ? { hand: true } : {}));
   return got;
+}
+/* An agent's question (pyl ask) goes to whoever's job it's on, as a message: the user gets one only from the agent they talk
+   to, which knows what it's about. Kept with both: asked: [{ id, to, ask, at }] on the one that asks, whose job stays open;
+   owes: [{ id, from, ask, at, via, told }] on the other. Anything it writes to the one that asked is its answer. via: who it
+   came through, so that it never goes round; told: it was reminded. */
+const parentIs = (a) => (conns.task(a) || {}).parent || '', starterIs = (a) => ((conns.task(a) || {}).from || {}).id;
+const viaOf = (t) => [...new Set((t.owes || []).flatMap((o) => [o.from, ...(o.via || [])]))];
+// Who a question of it goes to: an agent's id, or '' for the user. (A connection's own agent asks them: it's about their accounts.)
+function askWhom(id) {
+  const t = conns.task(id);
+  if (!t || t.setup || t.assistant || t.there || t.hidden) return '';
+  const to = JOBS.whom(t, parentIs, starterIs), a = to && conns.task(to);
+  return a && !a.archived && !a.there && !viaOf(t).includes(to) ? to : '';
+}
+// q: { question, options, multi, pics, files, attach, ws } → { name: who has it, had: it had it already }
+async function askLead(id, to, q) {
+  const t = conns.task(id), a = conns.task(to), name = taskName(a);
+  if ((t.asked || []).some((x) => x.to === to && x.ask === q.question)) return { name, had: true };
+  const pics = (q.pics || []).map((f, i) => ({ name: `${String((q.options[i] || {}).label || i + 1).replace(/[/\\:]/g, ' ').slice(0, 60)}${path.extname(f.name || '') || '.png'}`, data: f.data }));
+  const text = [q.question, q.options.map((o) => `- ${o.label}${o.desc ? `: ${o.desc}` : ''}`).join('\n'), q.multi ? 'It can be several of them.' : ''].filter(Boolean).join('\n\n');
+  await messageTask(t, a, text, pics.concat(q.files || []), q.attach, q.ws, false, { asks: { id: 'q' + crypto.randomBytes(4).toString('hex'), ask: q.question, via: viaOf(t) } });
+  trace('asked ' + id, { of: to });
+  return { name };
+}
+// Written from one to another: its question, or its answer to what that one had asked.
+function asked(from, to, q) {
+  const f = conns.task(from), t = conns.task(to);
+  if (q) {
+    conns.updateTask(from, { asked: (f.asked || []).concat([{ id: q.id, to, ask: q.ask, at: Date.now() }]) });
+    conns.updateTask(to, { owes: (t.owes || []).concat([{ id: q.id, from, ask: q.ask, at: Date.now(), via: q.via }]) });
+  } else askOver((f.owes || []).filter((o) => o.from === to), from, to);
+}
+function askOver(l, from, to) {
+  const f = conns.task(from), t = conns.task(to), is = (x) => l.some((y) => y.id === x.id);
+  if (!l.length) return;
+  if (f) conns.updateTask(from, { owes: (f.owes || []).filter((x) => !is(x)) });
+  if (t) conns.updateTask(to, { asked: (t.asked || []).filter((x) => !is(x)) });
+}
+// pyl ask --cancel, of one that went to an agent: not read yet, it never comes. → [{ ask, read: by whom, when it was }]
+function askBack(id, words) {
+  const w = String(words || '').trim().toLowerCase(), l = ((conns.task(id) || {}).asked || []).filter((x) => x.ask.toLowerCase().includes(w));
+  return l.map((x) => {
+    const a = conns.task(x.to), m = a && (a.queue || []).find((y) => y.asks === x.id), gone = !!m && !handedOf(x.to)[m.id];
+    if (gone) conns.updateTask(x.to, { queue: a.queue.filter((y) => y !== m) });
+    askOver([x], x.to, id);
+    return { ask: x.ask, read: a && !gone ? taskName(a) : '' };
+  });
+}
+// Its turn is over and a question to it has no answer: it's reminded, once. Still none: the one that asked goes on without. Not
+// while it finds out: its own question to the user or another agent is open, or one it wrote to is at it.
+function owesOver(id) {
+  const x = conns.task(id), l = x.owes || [];
+  if (!l.length || x.status !== 'done' || x.archived || busyTask(id) || (x.queue || []).length || (x.asked || []).length || cardsWait(x).length) return;
+  if (awaits(x, Math.min(...l.map((o) => o.at)), l.map((o) => ({ id: o.from })))) return;
+  const off = (o) => { const a = conns.task(o.from); return !a || a.archived; }, no = l.filter((o) => o.told || off(o)), now = l.filter((o) => !no.includes(o));
+  for (const o of no) { askOver([o], id, o.from); if (!off(o)) noAnswer(o, x, 'It ended its turn without one.'); }
+  if (!now.length) return;
+  conns.updateTask(id, { owes: now.map((o) => Object.assign({}, o, { told: Date.now() })) });
+  trace('owes ' + id, { reminded: now.length });
+  const one = now.length === 1, who = (o) => `“${taskName(conns.task(o.from))}” (${o.from})`;
+  runTask(x, `[From Pylon, not the user] Still waiting for your answer:\n${now.map((o) => `- ${who(o)}: “${o.ask}”`).join('\n')}\n\n[Answer ${one ? 'it' : 'each'} now, as you were told with ${one ? 'it' : 'them'}. Without one, ${one ? 'it goes' : 'they go'} on by ${one ? 'its' : 'their'} own judgment.]`, false, Object.assign({ text: `Pylon: ${now.map((o) => taskName(conns.task(o.from))).join(', ')} still waits for an answer.`, by: 'pylon' }, x.assistant ? { reach: x.reach } : {}));
+}
+function noAnswer(q, of, why) {
+  const t = conns.task(q.from), from = of ? fromOf(of) : { id: q.to || '', name: 'The agent you asked' };
+  const text = `No answer to “${q.ask}”. ${why}`, full = `[From Pylon, not the user:] No answer from “${from.name}” to your question “${q.ask}”. ${why}\n\n[Don't ask it again. Go on with your best judgment, and say in your result what you assumed.]`, m = { text, from, over: true };
+  try { if (busyTask(t.id)) toQueue(t.id, Object.assign({ full }, m)); else runTask(t, full, false, m); } catch (e) { console.error('A question without an answer:', e.message); }
+}
+// One it asked is gone from the list: nobody answers.
+const askGone = (t) => (t.asked || []).filter((q) => { const a = conns.task(q.to); return !a || a.archived; });
+/* A lead's own way with a question of an agent under it that's on a card (the user began that turn): answered or taken back, in
+   the lead's name. Only what an agent asked: an approval, a sign-in, a key, a payment and Pylon's own questions are the user's.
+   say: the answer, or null to take it back. → { l: the questions the words fit, left: of those done, how many no command waited for } */
+async function leadCard(lead, id, words, say) {
+  const w = String(words || '').trim().toLowerCase(), t = conns.task(id), kept = new Set((t.open || []).filter((x) => !x.okey).map((x) => x.id));
+  const l = asks.line(id).filter((q) => q.type === 'question' && kept.has(q.id) && q.ask.toLowerCase().includes(w)), left = l.filter((q) => q.left).length;
+  if (!l.length || (say !== null && l.length > 1)) return { l: l.map((q) => q.ask), left };
+  const by = taskName(lead);
+  for (const q of l) {
+    const o = say === null ? null : (q.options || []).find((x) => x.label.toLowerCase() === say.toLowerCase()), v = { picked: o ? [o.label] : [], text: o ? '' : say || '', by }, text = `Answer to “${q.ask}”: ${say}`;
+    if (say === null) { if (q.left) cardBack(id, q); else answer(q.id, 'back', { by }); continue; }
+    if (q.left) {
+      dropAsk(id, q.id);
+      closed(id, q.id, 'question', askedSaid(q.ask, 'answer', v), saidOn('question', 'answer', v));
+      await messageTask(lead, conns.task(id), text);
+    } else {
+      conns.updateTask(id, { steps: conns.task(id).steps.concat([{ kind: 'you', text, from: fromOf(lead), over: true, in: true, at: Date.now() }]) });
+      answer(q.id, 'answer', v);
+    }
+  }
+  saveNow();
+  sendPages('tasks', null);
+  return { l: l.map((q) => q.ask), left };
 }
 // An agent's turn on a job another gave it is over, and that one didn't hear from it: it failed, was stopped, or ended without
 // writing back. The one that gave the job is told, once, with its last words. Not yet while the job goes on (its `jobs`):
@@ -445,7 +540,7 @@ function jobOver(id, held) {
   const jobs = l.map((y) => y.j);
   if (JSON.stringify(jobs) !== JSON.stringify(x.jobs || [])) conns.updateTask(id, { jobs });
   if (telling.has(id) || busyTask(id) || (x.queue || []).length) return; // heldEnds looks again
-  const now = l.filter(({ j, all }) => j.status !== 'done' || !(cardsWait(x).some((c) => !restsOn(x.id, c.q)) || awaits(x, j.at - 1000, all)));
+  const now = l.filter(({ j, all }) => j.status !== 'done' || !(cardsWait(x).some((c) => !restsOn(x.id, c.q)) || awaits(x, j.at - 1000, all) || (x.asked || []).length));
   if (!now.length) return;
   telling.add(id);
   Promise.all(now.map(({ j, to }) => tellEnded(id, j, to))).catch((e) => console.error('Telling of a job’s end:', e.message)).finally(() => telling.delete(id));
@@ -492,12 +587,18 @@ async function tellEnded(id, j, to) {
 // answer, one that doesn't outlive a restart). Looked at a moment later, as an answer begins a turn, which tells it.
 let endsT = null;
 function heldEnds() {
-  const held = () => conns.tasks.filter((t) => (t.jobs || []).length && ['done', 'failed', 'stopped'].includes(t.status) && !t.interrupted && !t.setup && !t.archived && !telling.has(t.id));
+  const held = () => conns.tasks.filter((t) => ((t.jobs || []).length || (t.owes || []).length || askGone(t).length) && ['done', 'failed', 'stopped'].includes(t.status) && !t.interrupted && !t.setup && !t.archived && !telling.has(t.id));
   if (endsT || !held().length) return;
   endsT = setTimeout(() => {
     endsT = null;
     if (isQuitting()) return;
-    for (const t of held()) if (!busyTask(t.id)) jobOver(t.id, true);
+    for (const t of held()) {
+      if (busyTask(t.id)) continue;
+      const q = askGone(t)[0];
+      if (q) { conns.updateTask(t.id, { asked: t.asked.filter((x) => x.id !== q.id) }); noAnswer(Object.assign({ from: t.id }, q), conns.task(q.to), 'It’s off the list.'); continue; }
+      if ((t.jobs || []).length) jobOver(t.id, true);
+      owesOver(t.id);
+    }
   }, 1500);
 }
 // A connection task another task started (pyl connect), its turn over however it ended: that one waits for
@@ -584,24 +685,12 @@ function replyTask(task, text, files, more) {
   else runTask(task, text, false);
   return true;
 }
-/* A card left open and answered right after a restart, before the command that waited for it has asked again (did.js): the
-   answer goes as a message, as always, and is kept a moment. The command asks: it gets it there, the message comes off the
-   queue when the agent hasn't had it yet, and no card goes up again. what: the question, or an approval's key. */
-const SOON = 130000; // as long as pyl waits for Pylon to be back
-const soon = new Map(); // task + what → { r, at, q: its message }
-function keepSoon(task, what, r) {
-  const t = conns.task(task);
-  if (!t || !t.run || !DID || !DID.waited(t.run)) return;
-  soon.set(`${task}\n${what}`, { r, at: Date.now(), q: ((t.queue || []).slice(-1)[0] || {}).id });
-}
-function answeredSoon(task, what) {
-  const k = `${task}\n${what}`, x = soon.get(k);
-  soon.delete(k);
-  if (!x || Date.now() - x.at > SOON) return null;
-  const t = conns.task(task), m = t && (t.queue || []).find((y) => y.id === x.q);
+// A card answered as its command is about to ask again (keepSoon): the message with the answer comes off the queue when the agent
+// hasn't had it yet, as that command gets it.
+const soonOf = (task) => { const q = ((conns.task(task) || {}).queue || []).slice(-1)[0]; return () => {
+  const t = conns.task(task), m = q && t && (t.queue || []).find((y) => y.id === q.id);
   if (m && !handedOf(task)[m.id]) { conns.updateTask(task, { queue: t.queue.filter((y) => y !== m), steps: t.steps.concat([youStep(m, true)]) }); saveNow(); }
-  return x.r;
-}
+}; };
 // The card of a task, answered: on its page, or on a phone (its name).
 // who: the guest who answers, when it's not the user.
 function answerTask(a, phone, who) {
@@ -626,7 +715,7 @@ function answerTask(a, phone, who) {
           closed(t.id, q.id, 'question', askedSaid(q.ask, 'answer', { picked, text: own, files: files.length }), saidOn('question', 'answer', { picked, own, files: files.length }));
           if (picked.length || own || files.length) {
             replyTask(conns.task(t.id), said, files, { full, late: true, re: q.ask, ...(safe ? { safe } : {}), ...(who ? { who } : {}) });
-            keepSoon(t.id, q.ask, { picked, text: [own, files.length ? attachLines(files) : ''].filter(Boolean).join('\n\n'), ...(who ? { by: who.name } : {}) });
+            keepSoon(t.id, q.ask, { picked, text: [own, files.length ? attachLines(files) : ''].filter(Boolean).join('\n\n'), ...(who ? { by: who.name } : {}) }, soonOf(t.id));
           }
           saveNow();
           return true;
@@ -648,7 +737,7 @@ function answerTask(a, phone, who) {
       lateSaid(id, (opts.find((o) => o.id === a.choice) || opts[0]).label, yes
         ? `[The user said yes to the card you left open:]\n${on}\n\n[From Pylon: do it now, just as it was (the same command, or the same step on the same page): it goes through without asking, once. Anything else asks again. Then carry on with what waited for it.]`
         : `[The user said no to the card you left open:]\n${on}\n\n[From Pylon: don't do it, nor another way. Say so in a line, and carry on with what doesn't need it.]`, q.ask);
-      keepSoon(id, q.okey, { choice: a.choice });
+      keepSoon(id, q.okey, { choice: a.choice }, soonOf(id));
       saveNow();
       return true;
     }
@@ -671,4 +760,4 @@ module.exports = { take,
   taskPrompt, sendNowAt, queueReply, saveNow, toQueue, queueNow, sendNow, stopTask, youStep, sendQueued, handedOf, handingsNow,
   HOOK_MS, GOES_ON, partOf, takeInbox, agentTools, inboxGot, inboxRead, forTurn, mayStop, again, fromOf, messageFor, THINGS,
   openTo, askShow, fileShown, messageTask, jobOn, jobOver, awaits, heldEnds, tellConnected, thingKey, thingsNow, replyTask,
-  answerTask, linkedDesign, answeredSoon };
+  answerTask, linkedDesign, askWhom, askLead, askBack, leadCard };
