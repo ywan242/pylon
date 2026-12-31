@@ -2027,8 +2027,26 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const whole = () => `\nThe page now:\n${cut(now, 6000)}`;
     if (!sameDoc || !was) return whole();
     const left = new Map(), lines = (s) => s.split('\n').filter((l) => l.trim());
-    for (const l of lines(was)) left.set(l.trim(), (left.get(l.trim()) || 0) + 1);
+    const before = lines(was);
+    for (const l of before) left.set(l.trim(), (left.get(l.trim()) || 0) + 1);
     const added = [], all = lines(now);
+    // Counts alone miss sorting or regrouping. Match controls by ref so
+    // moving and renaming one in the same step is still seen as a move.
+    if (step) {
+      const identity = (l) => l.replace(/^( *)- .*\[(ref_\d+)\](?: → .*|$)/, '$1$2');
+      const order = before.map(identity), known = new Set(order);
+      let pos = 0;
+      for (const l of all) {
+        const key = identity(l);
+        if (!known.has(key)) {
+          if (left.has(l.trim())) return whole(); // same line at a different depth
+          continue;
+        }
+        const at = order.indexOf(key, pos);
+        if (at < 0) return whole();
+        pos = at + 1;
+      }
+    }
     for (const l of all) { const n = left.get(l.trim()) || 0; if (n) left.set(l.trim(), n - 1); else added.push(l); }
     const gone = [...left].flatMap(([l, n]) => Array(n).fill(l));
     if (!added.length && !gone.length) return '\nNothing on the page changed, so far.';
