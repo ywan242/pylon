@@ -239,7 +239,8 @@ const sharedPlace = () => { try { return PLACE.sharedWs({ workspaces, settings, 
 // Moved to another workspace by the user, with its agents and all that was said.
 function visitMove(id, ws) {
   const v = visits && visits.get(String(id)), w = workspaces.list().find((x) => x.id === String(ws || ''));
-  if (!v || !w || !PLACE.moveVisit(v, w.id, { visits, wsDir: (x) => workspaces.dir(x), moved: attachedMoved })) return false;
+  if (!v || !w || !PLACE.moveVisit(v, w.id, { visits, name: w.name, wsDir: (x) => workspaces.dir(x), moved: attachedMoved })) return false;
+  try { conns.flushTasks(); } catch (e) { console.error('Saving tasks:', e.message); conns.saveTasks(); } // (joined.json has it by now: the two agree)
   pushState(); sendPages('tasks', null);
   return true;
 }

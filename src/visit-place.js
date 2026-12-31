@@ -25,8 +25,8 @@ function sharedWs(o) {
 }
 
 // Its conversations' folders go along, as they're in their workspace's. All of them, or none.
-// o: { visits, wsDir(ws), moved(from, to): a folder has another place }. → whether it moved
-function moveVisit(v, ws, { visits, wsDir, moved }) {
+// o: { visits, wsDir(ws), name: the workspace's, moved(from, to): a folder has another place }. → whether it moved
+function moveVisit(v, ws, { visits, wsDir, name, moved }) {
   if (!v || v.over || v.ws === ws) return false;
   const T = visits.o.tasks, done = [];
   try {
@@ -39,7 +39,7 @@ function moveVisit(v, ws, { visits, wsDir, moved }) {
     }
   } catch (e) {
     for (const [from, to] of done) try { fs.renameSync(to, from); } catch (e2) { console.error('Moving it back:', e2.message); }
-    throw new Error(`Couldn’t move ${v.name}: ${e.message}`);
+    throw new Error(['ENOTEMPTY', 'EEXIST'].includes(e.code) ? `${v.name}’s folder is in ${name || 'that workspace'} already.` : `Couldn’t move ${v.name}: ${e.message}`);
   }
   visits.placed(v, ws, done);
   for (const t of T.of(v)) {

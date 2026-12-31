@@ -71,7 +71,7 @@ function below(rel) {
 class Visits extends EventEmitter {
   constructor(o) {
     super();
-    this.o = o; this.links = new Map(); this.moves = new Map(); this.data = { list: [] };
+    this.o = o; this.links = new Map(); this.moves = new Map(); this.moved = 0; this.data = { list: [] };
     try { if (fs.existsSync(o.file)) this.data = Object.assign(this.data, JSON.parse(o.safe.decryptString(Buffer.from(fs.readFileSync(o.file, 'utf8'), 'base64')))); } catch (e) { console.error('Visits:', e.message); this.shut = true; }
   }
   // (What couldn't be opened isn't written over.)
@@ -101,12 +101,19 @@ class Visits extends EventEmitter {
   // It has another workspace, its conversations' folders ([from, to]) with it (src/visit-place.js). What's on its way to or from
   // one of them goes on in the new place (nowAt).
   placed(v, ws, dirs) {
-    v.ws = ws; this.save();
+    v.ws = ws; this.moved++; this.save();
     for (const [from, to] of dirs) { this.moves.delete(to); this.moves.set(from, to); }
   }
   nowAt(f) {
     for (let d; (d = [...this.moves.keys()].find((x) => f === x || f.startsWith(x + path.sep)));) f = this.moves.get(d) + f.slice(d.length);
     return f;
+  }
+  // Something done with a file by its path. Moved before that opened it: done again, where it is now.
+  async there(f, act) {
+    for (;;) {
+      const n = this.moved;
+      try { return await act(this.nowAt(f)); } catch (e) { if (n === this.moved) throw e; }
+    }
   }
   open(v) {
     const l = new Link({ key: v.key, room: v.room, relay: v.relay, home: false }), g = { link: l, on: false, talks: 0, words: new Map() };
@@ -245,7 +252,7 @@ class Visits extends EventEmitter {
   async send(v, paths) {
     const ids = [];
     for (const p of paths || []) {
-      const f = crypto.randomBytes(8).toString('hex'), b = await fs.promises.readFile(this.nowAt(p));
+      const f = crypto.randomBytes(8).toString('hex'), b = await this.there(p, (x) => fs.promises.readFile(x));
       if (b.length > MAX) throw new Error(`${path.basename(p)} is over 50 MB.`);
       for (let at = 0; at === 0 || at < b.length; at += PIECE) await this.call(v, 'file', { f, name: path.basename(p), first: !at, last: at + PIECE >= b.length, d: b.subarray(at, at + PIECE).toString('base64') });
       ids.push(f);
@@ -279,7 +286,7 @@ class Visits extends EventEmitter {
     if (!KEEP.within(KEEP.real(path.dirname(to)), KEEP.real(root))) throw new Error('That file has no place here.');
     const half = `${to}.${crypto.randomBytes(4).toString('hex')}`;
     fs.writeFileSync(half, Buffer.concat(parts), { flag: 'wx', mode: 0o600 });
-    try { await mark(half); fs.renameSync(this.nowAt(half), this.nowAt(to)); } catch (e) { fs.rmSync(this.nowAt(half), { force: true }); throw e; }
+    try { await this.there(half, mark); fs.renameSync(this.nowAt(half), this.nowAt(to)); } catch (e) { fs.rmSync(this.nowAt(half), { force: true }); throw e; }
     return this.nowAt(to);
   }
   // What the files kept without asking come to.
