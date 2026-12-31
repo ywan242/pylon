@@ -139,7 +139,7 @@ const pausedNow = (t) => (stOf(t) !== 'waits' ? '' : t.there ? TROUBLE.paused((t
 function thereView(t) {
   const on = thereOn(t), st = stOf(t), H = t.there, mine = !!H.mine;
   const wrote = (H.out || []).some((m) => !m.no) || (H.queue || []).some((m) => !m.who && !m.from && !m.by); // (a message of the user's waits there)
-  return { kind: 'agent', status: st, waiting: st === 'needs' ? 'question' : '', working: st === 'running', ask: thereAsk(t), agentName: '', hookCount: 0, turnOf: mine ? null : H.turn || { id: 'o', name: thereFrom(t) }, nostop: !mine || !!H.nostop,
+  return { kind: 'agent', status: st, waiting: st === 'needs' ? 'question' : '', working: st === 'running', compacting: (st === 'running' && H.compacting) || 0, ask: thereAsk(t), agentName: '', hookCount: 0, turnOf: mine ? null : H.turn || { id: 'o', name: thereFrom(t) }, nostop: !mine || !!H.nostop,
     waitsFor: st === 'running' ? H.waits || '' : '', ai: st === 'waits' ? THEIR_AI.words(H.ai, thereFrom(t), wrote) : null, paused: pausedNow(t),
     there: { from: thereFrom(t), on, over: !!t.archived },
     queue: (H.queue || []).map((m) => Object.assign({}, m, on ? {} : { fixed: true })).concat((H.out || []).map((m) => ({ id: m.id, text: m.text, files: m.files, out: m.sent || (on && !m.no) ? 'going' : 'waits', no: m.no || '', ...(m.comments ? { comments: m.comments } : {}) }))) };

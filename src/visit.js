@@ -29,7 +29,7 @@ const whoIn = (w) => (w && typeof w === 'object' && str(w.name, 100) ? { id: str
 const fromIn = (f) => (f && typeof f === 'object' && str(f.name, 100) ? { id: '', name: str(f.name, 100), ...(f.hook ? { hook: 'hook', kind: str(f.kind, 10) } : {}) } : null);
 // A step, each field of the type its page takes it for: an odd one would keep the page, or a phone's whole list, from being drawn.
 // A kind that isn't drawn here stands as an empty one: the owner's side counts the steps.
-const KINDS = new Set(['text', 'you', 'cmd', 'files', 'agent', 'hooknote', 'plan', 'made']);
+const KINDS = new Set(['text', 'you', 'cmd', 'files', 'agent', 'hooknote', 'plan', 'made', 'compacted']);
 const WORDS = { text: 200000, cmd: 20000, desc: 2000, out: 20000, state: 20, sub: 100, id: 100, title: 300, re: 2000, tone: 20 };
 // v: whose agent it is. A message with nobody's name is the owner's; the user's own has none here.
 const said = (x, v) => { const from = fromIn(x.from), who = whoIn(x.who); return from ? { from } : x.by === 'pylon' ? { by: 'pylon' } : who && who.id === v.me ? {} : { who: who || { id: 'o', name: v.from, n: 0 } }; };
@@ -46,7 +46,7 @@ function stepIn(x, v) {
   if (o.kind === 'you') Object.assign(o, said(x, v));
   if (o.kind === 'you' && x.job && typeof x.job.name === 'string') o.job = { id: String(x.job.id || '').slice(0, 40), project: '', name: x.job.name.slice(0, 1000) };
   if (['you', 'made'].includes(o.kind)) { const l = THEIRS.cardsIn(x.things), c = o.kind === 'you' && THEIRS.commentsIn(x.comments); if (l.length) o.things = l; else if (o.kind === 'made') o.things = []; if (c) o.comments = c; }
-  if (o.kind === 'cmd') o.cmd = o.cmd || ''; else if (o.kind === 'files') o.names = o.names || []; else if (o.kind === 'agent') o.title = o.title || 'Subagent'; else if (o.kind !== 'plan') o.text = o.text || '';
+  if (o.kind === 'cmd') o.cmd = o.cmd || ''; else if (o.kind === 'files') o.names = o.names || []; else if (o.kind === 'agent') o.title = o.title || 'Subagent'; else if (!['plan', 'compacted'].includes(o.kind)) o.text = o.text || '';
   return o;
 }
 // The steps, with no more words in them than there's room for: the newest keep theirs.
@@ -174,7 +174,7 @@ class Visits extends EventEmitter {
     const status = ['running', 'needs', 'done', 'stopped', 'failed', 'waits'].includes(h.status) ? h.status : 'done', first = !t.there.seen;
     this.o.tasks.set(t.id, { name: str(h.name, 100) || t.name, about: str(h.about, 1000), starts: list(h.starts, 5).map((s) => ({ say: str(s.say, 200), makes: str(s.makes, 40) })), prompt, from: fromIn(h.from), attached: (Array.isArray(h.attached) ? h.attached : []).slice(0, 200).map(below).filter(Boolean),
       steps, answer, error: str(h.error, 2000), turnAt: here(h.turnAt), ms: num(h.ms),
-      there: Object.assign({}, t.there, { seen: true, size, under: str(h.under, 40), status, waits: str(h.waits, 100), ai: THEIR_AI.takenIn(h.ai, here), mine: !!h.mine, nostop: !!h.nostop, turn: whoIn(h.turn), ask: q || null, queue, out: (t.there.out || []).filter((m) => !m.sent) }) }, first);
+      there: Object.assign({}, t.there, { seen: true, size, under: str(h.under, 40), status, compacting: here(h.compacting), waits: str(h.waits, 100), ai: THEIR_AI.takenIn(h.ai, here), mine: !!h.mine, nostop: !!h.nostop, turn: whoIn(h.turn), ask: q || null, queue, out: (t.there.out || []).filter((m) => !m.sent) }) }, first);
     this.fetch(v, t.id);
   }
   // The words of an answer as they're written, some at a time (src/words-out.js): put together here, for its page. Kept nowhere:

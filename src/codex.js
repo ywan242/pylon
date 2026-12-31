@@ -79,11 +79,20 @@ const imageOf = (result) => {
 // tool, and before the next one (not while one runs: Codex has no hook then). Codex runs only hooks
 // it was told to trust, by their hash: it's asked for those of these two, once for each version, and no
 // others are trusted. An older Codex, or no answer: none, and messages wait for the end of the turn.
-const HOOKS = ['PostToolUse', 'PreToolUse'].flatMap((e) => ['-c', `hooks.${e}=[{matcher="",hooks=[{type="command",command="pyl tasks inbox --hook ${e}",timeout=130}]}]`]);
+// It says only by a hook that it shortens its conversation in the middle of a turn, too (COMPACTS: before and after; one that
+// has no such hooks gets the others alone).
+const hookOf = (e) => ['-c', `hooks.${e}=[{matcher="",hooks=[{type="command",command="pyl tasks inbox --hook ${e}",timeout=${/Compact/.test(e) ? 10 : 130}}]}]`];
+const MESSAGES = ['PostToolUse', 'PreToolUse'], COMPACTS = ['PreCompact', 'PostCompact'];
 let hooked = null;
 function hookArgs(c) {
   if (hooked && hooked.of === c.version) return hooked.args;
-  const args = new Promise((resolve) => {
+  const args = trusted(c, MESSAGES.concat(COMPACTS)).then((l) => (l.length ? l : trusted(c, MESSAGES)));
+  hooked = { of: c.version, args };
+  return args;
+}
+function trusted(c, events) {
+  const HOOKS = events.flatMap(hookOf);
+  return new Promise((resolve) => {
     let buf = '', p;
     const end = (list) => { clearTimeout(timer); try { p.kill(); } catch (e) { /* gone */ } resolve(list); };
     const timer = setTimeout(() => end([]), 10000);
@@ -95,15 +104,13 @@ function hookArgs(c) {
         let m; try { m = JSON.parse(l); } catch (e) { continue; }
         if (m.id !== 2) continue;
         const ours = ((((m.result || {}).data || [])[0] || {}).hooks || []).filter((h) => h.source === 'sessionFlags' && /^pyl tasks inbox --hook \w+$/.test(h.command || '') && h.key && h.currentHash);
-        end(ours.length === 2 ? [...HOOKS, '-c', `hooks.state={${ours.map((h) => `${JSON.stringify(h.key)}={trusted_hash=${JSON.stringify(h.currentHash)}}`).join(',')}}`] : []);
+        end(ours.length === events.length ? [...HOOKS, '-c', `hooks.state={${ours.map((h) => `${JSON.stringify(h.key)}={trusted_hash=${JSON.stringify(h.currentHash)}}`).join(',')}}`] : []);
         return;
       }
       buf = buf.slice(buf.lastIndexOf('\n') + 1);
     });
     for (const m of [{ id: 1, method: 'initialize', params: { clientInfo: { name: 'pylon', version: '1' }, capabilities: { experimentalApi: true } } }, { method: 'initialized' }, { id: 2, method: 'hooks/list', params: { cwds: [os.tmpdir()] } }]) p.stdin.write(JSON.stringify(m) + '\n');
   });
-  hooked = { of: c.version, args };
-  return args;
 }
 
 class CodexRunner extends Base {

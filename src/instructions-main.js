@@ -140,10 +140,18 @@ function sysSeen(t) {
 // Once after each time its conversation was shortened, with its next step or message: where the rest of it is.
 // Claude Code says when it does (sysShort); of Codex and Antigravity it's seen in their files. Kept with the task
 // (shortened), as its next message may come hours later, after a restart of Pylon.
+// In the conversation it's a step (compacted): for its page only, no words of anyone's and no work.
+const compactedIn = (t, more) => ({ steps: (t.steps || []).concat([Object.assign({ kind: 'compacted', at: Date.now() }, more)]) });
+// (Antigravity's: its file is looked in before each of its steps and as its turn ends.)
+function shortSeen(id) {
+  const t = conns.task(id);
+  if (t && t.agent === 'antigravity' && t.session && !t.there && FIND.shortened(t.agent, t.session)) conns.updateTask(id, Object.assign({ shortened: Date.now() }, compactedIn(t)));
+}
 function shortNote(id) {
   const t = conns.task(id);
   if (!t) return '';
-  const now = ['codex', 'antigravity'].includes(t.agent) && t.session && !t.there && FIND.shortened(t.agent, t.session, codexEnv()), was = t.shortened;
+  shortSeen(id);
+  const now = t.agent === 'codex' && t.session && !t.there && FIND.shortened(t.agent, t.session, codexEnv()), was = t.shortened;
   if (was) conns.updateTask(id, { shortened: 0 });
   return now || was ? '[Pylon: your conversation was shortened. What’s no longer in it (what was said, a command’s output) you find in a moment: pyl agents find "<words>".]\n\n' : '';
 }
@@ -197,10 +205,11 @@ function shortNow(id, r, ended) {
     shorts.delete(id);
     const now = free();
     if (!done || !to || to === from || !now || now.session !== from) return;
-    conns.updateTask(id, { session: to, sessions: [...(now.sessions || []), from], shortened: Date.now() }); // (a copy has what came since the shortening before: pyl agents find looks in all)
+    conns.updateTask(id, { session: to, sessions: [...(now.sessions || []), from], shortened: Date.now(), ...compactedIn(now) }); // (a copy has what came since the shortening before: pyl agents find looks in all)
     r.sessionId = to; r.size = 0;
     sysShort(id);
     saveNow();
+    sendPages('tasks', null);
   });
   shorts.set(id, s);
   trace('shortening ' + id, `${r.size} tokens`);
@@ -222,9 +231,10 @@ function shortHere(t, r) {
     if (u && u.used && u.at >= at) USE.item(id, { kind: 'tokens', session: `${t.session} shortened ${at}`, from: 'new', model: it.model, total: { '': { new: (u.used.input_tokens || 0) - (u.used.cached_input_tokens || 0), again: u.used.cached_input_tokens || 0, out: u.used.output_tokens || 0 } } });
     trace('shortened ' + id, `${r.size} to ${(u || {}).size} tokens, ${Math.round((Date.now() - at) / 1000)} s`);
     r.size = 0; r.offAt = 0;
-    conns.updateTask(id, { shortened: Date.now() });
+    conns.updateTask(id, Object.assign({ shortened: Date.now() }, compactedIn(conns.task(id))));
     sysWrite(conns.task(id), system); // it begins with these now
     saveNow();
+    sendPages('tasks', null);
   });
   shorts.set(id, s);
   trace('shortening ' + id, `${r.size} tokens`);
@@ -470,6 +480,6 @@ function setupPrompt(c) {
 }
 
 module.exports = { take,
-  memPath, memOf, taskSystem, sysRead, sysBegin, sysGiven, sysLost, sysFrom, sysStep, sysSeen, shortNote, sysShort, shorts,
+  memPath, memOf, taskSystem, sysRead, sysBegin, sysGiven, sysLost, sysFrom, sysStep, sysSeen, shortNote, shortSeen, compactedIn, sysShort, shorts,
   shortOff, shortHold, shortOn, shortSoon, sysTold, sysChanges, sysAgain, tidySoon, leadNote, AGENT_HEAD, agentMemPath, openOwn, agentSystem,
   ASSISTANT_ABOUT, firstOf, writeStarts, setupPrompt };
