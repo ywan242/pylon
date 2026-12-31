@@ -296,12 +296,12 @@ function drawHome() {
   $('.whose span').textContent = mac(); drawNew();
   const need = h.needs.length ? `<h2 class="g first">Needs you</h2><div class="need">${h.needs.map((n) => `<button class="r" data-go="${esc(n.id)}" data-q="${esc(n.q || '')}">${mark(n.name)}<span class="c"><b>${esc(n.title)}</b><small>${esc(n.name)} · ${esc(n.kind)}</small></span><time data-ago="${n.at}">${agoOf(n.at)}</time>${I.right}</button>`).join('')}</div>` : '';
   const tell = canPush && S.vapid && !S.push && !kept('pylon-tell') && Notification.permission === 'default' ? '<div class="tell"><b>Know when an agent needs you</b><p>Or when it finishes what you asked, with the first words of its answer.</p><div class="bs"><button class="bt" data-do="tellno">Not now</button><button class="bt p" data-do="tellyes">Turn on</button></div></div>' : '';
-  // x: someone else's project it's on. Whose it is stands on the project's row, or on its own when it's all of it (of).
+  // x: someone else's project it's on. Whose it is stands on the project's row.
   const whose = (x) => `<span class="yof">${esc(x.from)}${x.off ? ', offline' : ''}</span>`;
-  const row = (r, d, x, one) => `<button class="r d${Math.min(d, 3)}${x && x.off ? ' off' : ''}" data-go="${esc(r.id)}">${mark(r.name)}<span class="c"><b>${esc(r.name)}</b><small>${esc(r.line)}</small></span>${one ? whose(x) : ''}${r.mark === 'paused' ? pauseMark(r.paused) : MARK[r.mark] || ''}</button>`;
+  const row = (r, d, x) => `<button class="r d${Math.min(d, 3)}${x && x.off ? ' off' : ''}" data-go="${esc(r.id)}">${mark(r.name)}<span class="c"><b>${esc(r.name)}</b><small>${esc(r.line)}</small></span>${r.mark === 'paused' ? pauseMark(r.paused) : MARK[r.mark] || ''}</button>`;
   // A project, the agents on it under it; then those on none.
-  // Someone else's have no page: the row opens its first agent, as on the Mac. One agent with the project's own name is one row.
-  const theirs = (x, l) => (l.length === 1 && l[0].name === x.name ? row(l[0], 0, x, true) : `<button class="r${x.off ? ' off' : ''}"${l[0] ? ` data-go="${esc(l[0].id)}"` : ''}>${plainIcon(PI.box)}<span class="c"><b>${esc(x.name)}</b></span>${whose(x)}${I.right}</button>${l.map((r) => row(r, r.d + 1, x)).join('')}`);
+  // Someone else's have no page: the row opens its first agent, as on the Mac.
+  const theirs = (x, l) => `<button class="r${x.off ? ' off' : ''}"${l[0] ? ` data-go="${esc(l[0].id)}"` : ''}>${plainIcon(PI.box)}<span class="c"><b>${esc(x.name)}</b></span>${whose(x)}${I.right}</button>${l.map((r) => row(r, r.d + 1, x)).join('')}`;
   const of = (g) => { const pj = g.projects || [], th = g.theirs || [], on = (r) => pj.concat(th).some((p) => p.id === r.pj); return pj.map((p) => `<button class="r" data-pj="${esc(p.id)}">${plainIcon(p.pylon ? PI.pylon : PI.box)}<span class="c"><b>${esc(p.name)}</b></span>${I.right}</button>${g.rows.filter((r) => r.pj === p.id).map((r) => row(r, r.d + 1)).join('')}`).join('') + th.map((x) => theirs(x, g.rows.filter((r) => r.pj === x.id))).join('') + g.rows.filter((r) => !on(r)).map((r) => row(r, r.d)).join(''); };
   const list = h.groups.map((g, i) => `<h2 class="g${!need && !tell && !i ? ' first' : ''}">${esc(g.name)}</h2>${of(g)}`).join('');
   $('.scroll').innerHTML = `${tell}${need}<div class="list">${list || `<p class="empty">No agents yet. Make one on ${esc(mac())}.</p>`}</div>`;

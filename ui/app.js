@@ -289,8 +289,7 @@ function filesBtn(w) {
   const p = (S.files || {}).page;
   return `<span class="wsplus wsfiles${p && p.ws === w.id && !p.of ? ' on' : ''}" role="button" data-filesof="${esc(w.id)}" aria-label="Files in ${esc(w.name)}" title="Files">${ic16(MI.folder, 14)}</span>`;
 }
-// one: it's all there is of someone else's project (theirsOne), so its row is the project's too.
-function agentRow(t, depth, one) {
+function agentRow(t, depth) {
   // Lit for its conversation, and for its files on the Files page.
   const on = S.activeTask === t.id || !!(S.files && S.files.page && S.files.page.of === t.id);
   const title = t.status === 'needs' ? `Needs you${t.waiting ? ': ' + t.waiting : ''}` : t.status === 'running' ? 'Working' : t.paused || '';
@@ -298,20 +297,16 @@ function agentRow(t, depth, one) {
   const pad = `style="padding-left:${10 + depth * 16}px"`;
   const av = mark(t.title), own = !t.there, of = t.there && projectBy(t.project), off = of && of.there && !of.there.on; // (one of someone else's project stays where it is)
   if (RN.kind === 'agent' && RN.id === t.id) return renameRow('trow arow' + (on ? ' on' : ''), av).replace('class="trow', `${pad} class="trow`);
-  return `<button class="trow arow ${on ? 'on' : ''} ${menuOn('agent', t.id) || (one && menuOn('project', one.id)) ? 'menu' : ''}${off ? ' off' : ''}${one ? theirsCls(one) : ''}" ${pad} ${own ? `draggable="true" data-agent="${esc(t.id)}" ` : one ? `draggable="true" data-theirs="${esc(one.id)}" ` : ''}data-task="${esc(t.id)}" title="${esc(t.paused || t.about || t.title)}">${av}<span class="name">${esc(t.title)}</span>${one ? whose(one) : ''}${cue(k, title)}${own ? dots('agent', t.id) : one ? dots('project', one.id) : ''}</button>`;
+  return `<button class="trow arow ${on ? 'on' : ''} ${menuOn('agent', t.id) ? 'menu' : ''}${off ? ' off' : ''}" ${pad} ${own ? `draggable="true" data-agent="${esc(t.id)}" ` : ''}data-task="${esc(t.id)}" title="${esc(t.paused || t.about || t.title)}">${av}<span class="name">${esc(t.title)}</span>${cue(k, title)}${own ? dots('agent', t.id) : ''}</button>`;
 }
 // A workspace's agents, each followed by its team, oldest first (an agent stays where you put it);
 // Assistant, the one Pylon comes with, before them.
 const projectBy = (id) => (S.projects || []).find((p) => p.id === id) || null;
 const projectsOf = (ws) => (S.projects || []).filter((p) => p.ws === ws);
 const ownProjects = (ws) => projectsOf(ws).filter((p) => !p.there); // not those of others, shared with the user: nobody is put on one here
-// Someone else's, shared with the user: whose it is, and that their Mac is off. One agent with the project's own name is one row, not two.
+// Someone else's, shared with the user: whose it is, and that their Mac is off. (Its agents stand under it, also a single one of the same name: a project always looks like one.)
 const whose = (p) => `<span class="yof">${esc(p.there.from)}${p.there.on ? '' : ', offline'}</span>`;
 const theirsCls = (p) => (dragTheirs === p.id ? ' dragged' : '');
-function theirsOne(p) {
-  const l = p.there ? (S.tasks || []).filter((t) => t.there && t.project === p.id) : [];
-  return l.length === 1 && l[0].title === p.name ? l[0] : null;
-}
 // A project's row: a place, so a plain icon as Apps has, no letter and no working mark (docs/PROJECTS.md).
 function projectRow(p) {
   const on = S.src === 'project:' + p.id, ico = `<span class="pico">${ic16(p.pylon ? MI.pylon : MI.box, 16)}</span>`;
@@ -319,7 +314,7 @@ function projectRow(p) {
   return `<button class="trow prow ${on ? 'on' : ''} ${menuOn('project', p.id) ? 'menu' : ''}${p.there ? `${p.there.on ? '' : ' off'}${theirsCls(p)}` : ''}" ${p.there ? `draggable="true" data-theirs="${esc(p.id)}" ` : ''}data-project="${esc(p.id)}" title="${esc(p.name)}">${ico}<span class="name">${esc(p.name)}</span>${p.there ? whose(p) : ''}${dots('project', p.id)}</button>`;
 }
 // A workspace's projects, each followed by the agents on it; then the agents on none.
-const wsTree = (ws, agents) => projectsOf(ws).map((p) => { const one = theirsOne(p); return one ? agentRow(one, 0, p) : projectRow(p) + agentTree(agents.filter((t) => t.project === p.id), 1); }).join('') + agentTree(agents.filter((t) => !projectBy(t.project)));
+const wsTree = (ws, agents) => projectsOf(ws).map((p) => projectRow(p) + agentTree(agents.filter((t) => t.project === p.id), 1)).join('') + agentTree(agents.filter((t) => !projectBy(t.project)));
 function agentTree(list, from) {
   const ids = new Set(list.map((t) => t.id)), out = [];
   const kids = (p) => list.filter((t) => (t.parent && ids.has(t.parent) ? t.parent : '') === p).sort((a, b) => !!b.assistant - !!a.assistant || (a.created || 0) - (b.created || 0));
