@@ -63,28 +63,61 @@ function mountSheet(root, opt) {
   // (The grid ends where it ends; measuring past it doesn't make it longer.)
   const X = (c) => { while (c >= E.cx.length) E.cx.push(E.cx[E.cx.length - 1] + wOf(E.cx.length - 1)); return E.cx[c]; };
   const colAt = (x) => { let lo = 0, hi = E.cols - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (E.cx[m] <= x) lo = m; else hi = m - 1; } return lo; };
-  const fw = () => X(E.freeze.c), fh = () => E.freeze.r * SE_RH;
+  // Measure with the grid's actual fonts and wrapping. Batch layout reads and
+  // cache row offsets across scrolls. Unused rows beyond the data stay uniform.
+  let offsets = [0], fitPending = true;
+  function fitRows() {
+    const probe = document.createElement('div');
+    probe.className = 'se-q se-measure';
+    const rows = [];
+    for (const [k, cell] of E.cells) {
+      if (!cell.s?.wrap || !cell.t) continue;
+      const node = document.createElement('div');
+      node.className = 'c wrap' + (cell.s.b ? ' b' : '') + (cell.s.i ? ' i' : '');
+      node.style.width = wOf(k % SE_KEY) + 'px';
+      node.textContent = cell.t;
+      probe.append(node);
+      rows.push(Math.floor(k / SE_KEY));
+    }
+    offsets = [0];
+    if (!rows.length) return;
+    root.append(probe);
+    const heights = new Map();
+    rows.forEach((r, i) => heights.set(r, Math.max(heights.get(r) || SE_RH, probe.children[i].offsetHeight)));
+    probe.remove();
+    for (let r = 0; r <= E.maxR; r++) offsets.push(offsets[r] + (heights.get(r) || SE_RH));
+  }
+  const Y = (r) => offsets[r] ?? offsets.at(-1) + (r - offsets.length + 1) * SE_RH;
+  const heightOf = (r) => Y(r + 1) - Y(r);
+  function rowAt(y) {
+    let lo = 0, hi = offsets.length - 1;
+    if (y >= offsets[hi]) return hi + Math.floor((y - offsets[hi]) / SE_RH);
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (Y(m) <= y) lo = m; else hi = m - 1; }
+    return lo;
+  }
+  const fw = () => X(E.freeze.c), fh = () => Y(E.freeze.r);
   // A cell's box in the view's own coordinates (from the grid's corner, after the headers).
   function box(r, c) {
     const sx = c < E.freeze.c ? 0 : scroll.scrollLeft, sy = r < E.freeze.r ? 0 : scroll.scrollTop;
-    return { x: RW + X(c) - sx, y: SE_HH + r * SE_RH - sy, w: wOf(c), h: SE_RH };
+    return { x: RW + X(c) - sx, y: SE_HH + Y(r) - sy, w: wOf(c), h: heightOf(r) };
   }
   // The cell under a point in the view.
   function hit(px, py) {
     const gx = px - RW, gy = py - SE_HH;
     const c = gx < fw() ? colAt(Math.max(0, gx)) : colAt(gx + scroll.scrollLeft);
-    const r = gy < fh() ? Math.max(0, Math.floor(gy / SE_RH)) : Math.floor((gy + scroll.scrollTop) / SE_RH);
+    const r = gy < fh() ? rowAt(gy) : rowAt(gy + scroll.scrollTop);
     // Past the grid's end (it stops a row and a column after what's in it): its last cell.
     const out = r > E.rows - 1 || gx + (gx < fw() ? 0 : scroll.scrollLeft) > E.cx[E.cols];
     return { r: Math.max(0, Math.min(r, E.rows - 1)), c: Math.max(0, c), inCh: py < SE_HH, inRh: px < RW, out };
   }
   function sizeSpace() {
+    if (fitPending) { fitRows(); fitPending = false; }
     E.rows = Math.max(E.maxR + 2, E.act.r + 1, 2);
     E.cols = Math.max(E.maxC + 2, E.act.c + 1, 2);
     buildCx();
     RW = Math.max(46, 18 + String(E.rows).length * 8);
     space.style.width = RW + E.cx[E.cols] + 'px';
-    space.style.height = SE_HH + E.rows * SE_RH + 'px';
+    space.style.height = SE_HH + Y(E.rows) + 'px';
     view.style.width = scroll.clientWidth + 'px';
     view.style.height = scroll.clientHeight + 'px';
   }
@@ -100,17 +133,17 @@ function mountSheet(root, opt) {
     if (cell.e) cls.push('err');
     const fl = E.flash.get(r * SE_KEY + c);
     if (fl && fl > Date.now()) cls.push('flash');
-    const st = `left:${x}px;top:${y}px;width:${spanW || w}px;${s.color ? 'color:' + s.color + ';' : ''}${s.fill ? 'background:' + s.fill + ';' : ''}`;
+    const st = `left:${x}px;top:${y}px;width:${spanW || w}px;height:${heightOf(r)}px;${s.color ? 'color:' + s.color + ';' : ''}${s.fill ? 'background:' + s.fill + ';' : ''}`;
     return `<div class="${cls.join(' ')}" style="${st}">${esc(cell.t)}</div>`;
   }
   // One part of the grid: rows r0..r1, columns c0..c1, drawn from (ox, oy).
   function part(el, r0, r1, c0, c1, ox, oy) {
-    // Lines: one per column (they differ in width); rows are a repeating background.
+    // Draw grid lines at the measured row and column boundaries.
     let h = '';
     for (let c = c0; c <= c1; c++) h += `<i class="vl" style="left:${X(c + 1) - ox - 1}px"></i>`;
-    el.style.backgroundPositionY = `${-(oy % SE_RH)}px`;
     for (let r = r0; r <= r1; r++) {
-      const y = r * SE_RH - oy;
+      const y = Y(r) - oy;
+      h += `<i class="hl" style="top:${Y(r + 1) - oy - 1}px"></i>`;
       for (let c = c0; c <= c1; c++) {
         const cell = cellOf(r, c);
         if (!cell) continue;
@@ -136,11 +169,11 @@ function mountSheet(root, opt) {
     const sl = scroll.scrollLeft, st = scroll.scrollTop;
     const FW = fw(), FH = fh();
     // Where the grid ends when it's smaller than the view: no lines after it.
-    const pyl = Math.min(W - RW, E.cx[E.cols] - sl), gh = Math.min(H - SE_HH, E.rows * SE_RH - st);
+    const pyl = Math.min(W - RW, E.cx[E.cols] - sl), gh = Math.min(H - SE_HH, Y(E.rows) - st);
     const place = (el, x, y, w, h) => { el.style.cssText = `left:${x}px;top:${y}px;width:${Math.max(0, w)}px;height:${Math.max(0, h)}px`; };
     place(Q[11], RW, SE_HH, FW, FH); place(Q[12], RW + FW, SE_HH, pyl - FW, FH);
     place(Q[21], RW, SE_HH + FH, FW, gh - FH); place(Q[22], RW + FW, SE_HH + FH, pyl - FW, gh - FH);
-    const rFirst = Math.max(E.freeze.r, Math.floor((st + FH) / SE_RH)), rLast = Math.min(E.rows - 1, Math.ceil((st + gh) / SE_RH));
+    const rFirst = Math.max(E.freeze.r, rowAt(st + FH)), rLast = Math.min(E.rows - 1, rowAt(st + gh));
     const cFirst = Math.max(E.freeze.c, colAt(sl + FW)), cLast = Math.min(E.cols - 1, colAt(sl + pyl) + 1);
     if (E.freeze.r && E.freeze.c) part(Q[11], 0, E.freeze.r - 1, 0, E.freeze.c - 1, 0, 0); else Q[11].innerHTML = '';
     if (E.freeze.r) part(Q[12], 0, E.freeze.r - 1, cFirst, cLast, sl + FW, 0); else Q[12].innerHTML = '';
@@ -155,9 +188,9 @@ function mountSheet(root, opt) {
     chEl.innerHTML = ch;
     chEl.style.width = RW + pyl + 'px';
     let rh = '';
-    const rowH = (r, y) => `<div class="h${r >= s.r1 && r <= s.r2 ? ' on' : ''}${s.c1 === 0 && s.c2 >= E.cols - 1 && r >= s.r1 && r <= s.r2 ? ' all' : ''}" style="top:${y}px;width:${RW}px">${r + 1}</div>`;
-    for (let r = 0; r < E.freeze.r; r++) rh += rowH(r, SE_HH + r * SE_RH);
-    for (let r = rFirst; r <= rLast; r++) rh += rowH(r, SE_HH + r * SE_RH - st);
+    const rowH = (r, y) => `<div class="h${r >= s.r1 && r <= s.r2 ? ' on' : ''}${s.c1 === 0 && s.c2 >= E.cols - 1 && r >= s.r1 && r <= s.r2 ? ' all' : ''}" style="top:${y}px;width:${RW}px;height:${heightOf(r)}px;line-height:${heightOf(r)}px">${r + 1}</div>`;
+    for (let r = 0; r < E.freeze.r; r++) rh += rowH(r, SE_HH + Y(r));
+    for (let r = rFirst; r <= rLast; r++) rh += rowH(r, SE_HH + Y(r) - st);
     rhEl.innerHTML = rh;
     rhEl.style.height = SE_HH + gh + 'px';
     rhEl.style.width = RW + 'px';
@@ -168,6 +201,7 @@ function mountSheet(root, opt) {
     view.style.setProperty('--fy', E.freeze.r ? SE_HH + FH + 'px' : '-10px');
     drawSel();
     placeEditor();
+    placePins();
   }
   function drawSel() {
     const s = E.sel;
@@ -232,10 +266,10 @@ function mountSheet(root, opt) {
         setTimeout(() => { if (E.marks.get(flashBy) === m) { E.marks.delete(flashBy); drawSel(); } }, 4600);
       }
     }
+    fitPending = true;
     E.cols = Math.max(E.cols, E.maxC + 2);
     buildCx();
     draw();
-    placePins();
     showBar();
     status();
   }
@@ -272,7 +306,7 @@ function mountSheet(root, opt) {
     const b = box(p.r, p.c);
     const W = scroll.clientWidth, H = scroll.clientHeight;
     if (p.c >= E.freeze.c) { if (b.x < RW + fw()) scroll.scrollLeft -= RW + fw() - b.x; else if (b.x + b.w > W - 2) scroll.scrollLeft += b.x + b.w - W + 2; }
-    if (p.r >= E.freeze.r) { if (b.y < SE_HH + fh()) scroll.scrollTop -= SE_HH + fh() - b.y; else if (b.y + b.h > H - 2) scroll.scrollTop += b.y + b.h - H + 2; }
+    if (p.r >= E.freeze.r) { if (b.y < SE_HH + fh() || b.h > H - SE_HH - fh()) scroll.scrollTop -= SE_HH + fh() - b.y; else if (b.y + b.h > H - 2) scroll.scrollTop += b.y + b.h - H + 2; }
   }
   // The foot: the picked cell, and what's typed in it (or the formula it's a part of the result of).
   function showBar() {
@@ -503,7 +537,7 @@ function mountSheet(root, opt) {
     }
     if (E.edit) commit();
     if (h.inCh) {
-      if (e.shiftKey) { E.sel = { r1: 0, r2: E.rows - 1, c1: Math.min(E.anchor.c, h.c), c2: Math.max(E.anchor.c, h.c) }; } else { E.anchor = { r: 0, c: h.c }; E.act = { r: Math.max(0, Math.floor(scroll.scrollTop / SE_RH)), c: h.c }; E.act.r = 0; E.sel = { r1: 0, r2: E.rows - 1, c1: h.c, c2: h.c }; }
+      if (e.shiftKey) { E.sel = { r1: 0, r2: E.rows - 1, c1: Math.min(E.anchor.c, h.c), c2: Math.max(E.anchor.c, h.c) }; } else { E.anchor = { r: 0, c: h.c }; E.act = { r: 0, c: h.c }; E.sel = { r1: 0, r2: E.rows - 1, c1: h.c, c2: h.c }; }
       E.drag = { kind: 'cols' }; draw(); showBar(); status(); e.preventDefault(); focusGrid(); return;
     }
     if (h.inRh) {
@@ -527,7 +561,7 @@ function mountSheet(root, opt) {
     if (!E.drag) return;
     const p = pt(e);
     const h = hit(Math.max(RW + 1, p.x), Math.max(SE_HH + 1, p.y));
-    if (E.drag.kind === 'size') { E.colW[E.drag.c] = Math.max(24, Math.round(E.drag.w0 + e.clientX - E.drag.x0)); buildCx(); draw(); return; }
+    if (E.drag.kind === 'size') { E.colW[E.drag.c] = Math.max(24, Math.round(E.drag.w0 + e.clientX - E.drag.x0)); fitPending = true; buildCx(); draw(); return; }
     if (E.drag.kind === 'cells') { select(h.r, h.c, true); }
     if (E.drag.kind === 'cols') { E.sel = { r1: 0, r2: E.rows - 1, c1: Math.min(E.anchor.c, h.c), c2: Math.max(E.anchor.c, h.c) }; draw(); status(); }
     if (E.drag.kind === 'rows') { E.sel = { c1: 0, c2: E.cols - 1, r1: Math.min(E.anchor.r, h.r), r2: Math.max(E.anchor.r, h.r) }; draw(); status(); }
@@ -642,7 +676,17 @@ function mountSheet(root, opt) {
     if (e.key === 'Tab') { move(0, e.shiftKey ? -1 : 1); e.preventDefault(); return; }
     if (e.key === 'F2') { startEdit('', true); E.edit && (E.edit.keep = true); e.preventDefault(); return; }
     if (e.key === 'Backspace' || e.key === 'Delete') { op({ op: 'clear', range: E.sel, what: 'values' }); e.preventDefault(); return; }
-    if (e.key === 'PageDown' || e.key === 'PageUp') { const n = Math.floor((scroll.clientHeight - SE_HH) / SE_RH) - 1; move(e.key === 'PageDown' ? n : -n, 0, e.shiftKey); scroll.scrollTop += (e.key === 'PageDown' ? 1 : -1) * n * SE_RH; e.preventDefault(); return; }
+    if (e.key === 'PageDown' || e.key === 'PageUp') {
+      const dir = e.key === 'PageDown' ? 1 : -1;
+      const r = (e.shiftKey && E.cursor || E.act).r;
+      const page = Math.max(SE_RH, scroll.clientHeight - SE_HH - fh() - SE_RH);
+      // Round toward the starting row in both directions.
+      const target = Math.max(0, Y(r) + dir * page);
+      const next = rowAt(target);
+      const delta = next + (dir < 0 && Y(next) < target ? 1 : 0) - r;
+      scroll.scrollTop += dir * page;
+      move(delta || dir, 0, e.shiftKey); e.preventDefault(); return;
+    }
     if (e.key === 'Home') { select(meta ? 0 : E.act.r, 0, e.shiftKey); e.preventDefault(); return; }
     if (e.key === 'End' && meta) { select(E.maxR, E.maxC, e.shiftKey); e.preventDefault(); return; }
     if (e.key === 'Escape') { if (!$q('.se-find').hidden) findClose(); return; }
