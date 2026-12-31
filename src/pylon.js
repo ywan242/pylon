@@ -2020,16 +2020,11 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     return r && !r.isError ? out_body(textOf(r)) : '';
   };
   const docOf = async (tab) => `${tab.id} ${await tools.docNow(tab)}`; // another page's refs aren't this one's
-  function whatChanged(was, now, sameDoc, id, reads) {
+  function whatChanged(was, now, sameDoc, id, step) {
     const cut = (s, n) => (s.length > n ? `${s.slice(0, s.lastIndexOf('\n', n) > 0 ? s.lastIndexOf('\n', n) : n)}\n… (${s.length - n} more characters: pyl web ${id} read)` : s);
     if (!now) return '';
-    // Only the automatic outline can refer back. All requested reads stay in
-    // full, and even a changed ref or a single changed line needs a fresh copy.
-    function whole() {
-      const step = reads && now.length >= 256 && reads.get(now);
-      if (step) return `\nThe current page outline exactly matches step ${step} above.`;
-      return `\nThe page now:\n${cut(now, 6000)}`;
-    }
+    if (step && now === was) return `\nThe current page outline exactly matches step ${step} above.`;
+    const whole = () => `\nThe page now:\n${cut(now, 6000)}`;
     if (!sameDoc || !was) return whole();
     const left = new Map(), lines = (s) => s.split('\n').filter((l) => l.trim());
     for (const l of lines(was)) left.set(l.trim(), (left.get(l.trim()) || 0) + 1);
@@ -2038,7 +2033,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const gone = [...left].flatMap(([l, n]) => Array(n).fill(l));
     if (!added.length && !gone.length) return '\nNothing on the page changed, so far.';
     if (added.length > 20 && added.length > all.length * 0.6) return whole();
-    return `\nWhat changed on the page:${added.length ? `\n${cut(added.join('\n'), 4000)}` : ''}${gone.length ? `\nGone: ${gone.length > 6 ? `${gone.length} lines` : gone.map((l) => l.slice(0, 120)).join('  |  ')}` : ''}`;
+    return `\nWhat changed on the page${step ? ` since step ${step}` : ''}:${added.length ? `\n${cut(added.join('\n'), 4000)}` : ''}${gone.length ? `\nGone: ${gone.length > 6 ? `${gone.length} lines` : gone.map((l) => l.slice(0, 120)).join('  |  ')}` : ''}`;
   }
   const STEPS = new Set(['open', 'back', 'forward', 'reload', 'click', 'type', 'key', 'select', 'scroll', 'wait', 'find', 'read', 'text', 'screenshot', 'upload']);
   async function doSteps(conn, steps, who, ctx) {
@@ -2055,7 +2050,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const refs = new Map(); // each ref named, and the page it was read on (before reading it again here)
     for (const a of list) if (/^ref_\d+$/.test(a[1] || '') && !refs.has(a[1])) refs.set(a[1], await tools.docRead(tab0, a[1]));
     const doc = await docOf(tab0), was = await outlineOf(tab0, who, ctx);
-    const said = [], reads = new Map();
+    const said = [];
+    let read;
     let code = 0, tab = tab0;
     for (let i = 0; i < list.length && !code; i++) {
       const a = list[i], at = `${i + 1}. `;
@@ -2071,7 +2067,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (!r.none || Date.now() > until) break;
         await sleep(200);
       }
-      if (a[0] === 'read' && !r.code && !r.file && r.out) reads.set(out_body(r.out), i + 1);
+      if (r.read) read = { ...r.read, step: i + 1 };
       said.push(at + String(r.out || '').trim());
       code = r.code || 0;
       if (code && i + 1 < list.length) said.push(`Stopped there: ${list.length - i - 1 === 1 ? 'the step after it wasn’t' : `the ${list.length - i - 1} steps after it weren’t`} done.`);
@@ -2079,7 +2075,15 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     tab = await ensureWebTab(conn);
     const last = list[list.length - 1][0], open = tab.dialog && !tab.dialog.done;
-    const more = !open && code !== 3 && !(['read', 'text'].includes(last) && !code) ? whatChanged(was, await outlineOf(tab, who, ctx), await docOf(tab) === doc, conn.id, code ? null : reads) : '';
+    let more = '';
+    if (!open && code !== 3 && !(['read', 'text'].includes(last) && !code)) {
+      const now = await outlineOf(tab, who, ctx), here = await docOf(tab);
+      // Only compare with what was actually printed for this document. The
+      // original checks on refs passed into the batch still use the starting page.
+      more = !code && read && read.doc === here
+        ? whatChanged(read.body, now, true, conn.id, read.step)
+        : whatChanged(was, now, here === doc, conn.id);
+    }
     return { out: said.join('\n') + more, code };
   }
   const forAnyone = (conn) => `This is a page for anyone: nobody is signed in to ${conn.name}, and the user stopped the sign-in it was asked for. Go on with this page if it will do. Only when the user wants to sign in after all, click its “Sign in”.`;
@@ -2304,6 +2308,14 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (action === 'screenshot') { const m = out.match(/saved to (\/.+?\.(png|jpe?g))/i); if (m) file = m[1]; // (its path has a space in it)
       if (file && outFile) { const p = outPath(outFile, ctx); fs.copyFileSync(file, p); return { out: `Screenshot saved: ${p}\nRead that file to see it.`, code: 0, file: p }; }
       out = file ? `Screenshot saved: ${seeable(file, ctx)}\nRead that file to see it.` : out; }
+    // A partial or filtered read cannot stand in for a full page. Keep the
+    // original tool text separate from notices about downloads and sign-ins.
+    if (ctx.steps && action === 'read' && !r.isError && !args.filter && !maxChars && !waited && !doc.endsWith(' 0')) {
+      const body = out_body(textOf(r));
+      if (body && !body.includes('… (cut at ') && doc === `${tab.id} ${await tools.docRead(tab)}`) {
+        return { out, code: 0, read: { doc, body } };
+      }
+    }
     return { out, code: r.isError ? 1 : 0, file };
   }
 
