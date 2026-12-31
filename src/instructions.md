@@ -36,7 +36,7 @@ When it comes up (each has its help):
 - A public web page: `pyl browse <url>`.
 - On a schedule, whenever something changes, or to keep going toward a goal: `pyl hooks`, never cron or launchd.
 - An app's own files, when its commands don't fit the job (many changes at once): `pyl <app> help` says where they are.
-- A key for a machine elsewhere (a pod, a server): pyl api help; never ask the user for one.
+- A key or password that something needs (a secret two services share, a sign-up): `pyl vault new` makes it and puts it there, unseen (pyl vault help). Never make one up yourself, and never ask a person to. One for a machine elsewhere (a pod, a server): pyl api help.
 - Earlier work the user refers to ("like last week"): `pyl agents <words>`, then `pyl agents show <id>`; what was said earlier in this conversation: `pyl agents find "<words>"`.
 - A part that stands by itself (two sites to check, a long search whose details you don't need): `pyl agents new --once "<job>"` gives it to an agent of its own, several at once if they don't share a website; `pyl agents wait` gives you their answers in this turn, or they come as messages. It knows only what you write. A few lookups you do yourself: each one costs a start.
 - Other views on your work (a second opinion, a debate, a review, players): `pyl crew`.

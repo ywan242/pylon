@@ -19,6 +19,7 @@ const EW = require('./edit-watch');
 const { activity } = require('./activity');
 const path = require('path');
 const AWS = require('./aws-sign');
+const MK = require('./made-keys');
 const { isEssential, APPS, inWs, wsOf: CWS } = require('./connections');
 const AS = require('./assistant');
 const SV = require('./services');
@@ -521,7 +522,8 @@ The memo is a file, MEMO.md in the connection's folder: edit it directly. add is
   pyl web <conn> type <ref|"field"> "<text>" [--clear] [--submit]
                                              --clear replaces what the field holds (code editors too);
                                              --submit presses Enter after; --file <path> instead of
-                                             "<text>": long text (a policy, a script) from a file
+                                             "<text>": long text (a policy, a script) from a file.
+                                             "{{key <NAME>}}": a key Pylon made, unseen (pyl vault new)
   pyl web <conn> select <ref> "<option>"     pick an option in a dropdown (a <select>), or set a date,
                                              a time, a slider
   pyl web <conn> upload <ref|"text"> <file> [<file>…]
@@ -542,6 +544,7 @@ The page's own API calls:
   pyl web <conn> fetch <url|path> [--like <id>] [--method M] [--json '<body>'|@file] [-H 'K: V'] [--out <file>]
                                              a call from the signed-in page: Pylon adds the cookies
                                              and tokens; --like <id> copies that request's headers.
+                                             {{key <NAME>}} in the body or a header: pyl vault help
                                              Many pages: pyl run a script.
 
 The user's part:
@@ -549,7 +552,10 @@ The user's part:
                                              only they know): they read it on a card in the
                                              conversation, and the command waits until they've done
                                              it, so don't end your turn to tell them. Short, naming what to press
-                                             as the page does; one page at a time
+                                             as the page does; one page at a time. Never to make up,
+                                             copy or paste a key or password: pyl vault new, new-password.
+                                             What the page sends meanwhile, and what they type in a box
+                                             that shows dots, requests doesn't show; other boxes read as any
 
   pyl web <conn> pay --amount <39.00> --to '<who>' [--what '<what for>'] [--currency USD] [--button <ref|"text">]
                                              pay at a checkout with one of the user's saved cards:
@@ -587,8 +593,10 @@ Files and secrets:
                                              An SSH key or AWS access key .csv goes into the vault;
                                              anything else is saved in your task folder, its path
                                              printed; --for files puts it in the user's Files
-  pyl web <conn> new-password                a sign-up form's password: Pylon makes one, types it in
-                                             the form and keeps it in the vault, unseen
+  pyl web <conn> new-password [--length <n>] [--symbols]
+                                             a sign-up form's password: Pylon makes one by the form's
+                                             rules, types it in and keeps it in the vault, unseen. The page
+                                             wants another make-up: the options of pyl vault new
   pyl web <conn> save-secret <ref|"label"> [--as password|token|ssh-key] [--user <name or key id>] [--for <conn>]
                                              a secret the page shows (a new password, a token, an
                                              AWS secret access key with --user <key id>): into the
@@ -609,6 +617,9 @@ are separate connections (stripe, stripe-web): pyl list shows both.`,
   AWS S3: GET / lists the buckets; GET /<bucket>?list-type=2 lists a bucket; /<bucket>/<key> is
   one object. Many calls, or paging: pyl run a script.
 
+A secret two services share, or any random key one needs: pyl vault new <NAME> makes it, and
+{{key <NAME>}} in the body or a -H header puts it there, unseen (pyl vault help).
+
 Keys for a machine elsewhere (a pod, a server) that needs its own: write a placeholder where the key
 goes, in a body (pyl api, pyl run) or an SSH command. Pylon makes a new temporary key, only for that
 bucket, and fills it in on the way out; you never see it, and replies have it masked.
@@ -625,7 +636,8 @@ on the connection's page, where the user can take it back.`,
   pyl ssh <conn> -- <command>                runs for up to 15 minutes
   pyl ssh <conn> put <local file> <remote path> [--sudo]   copy a file there (--sudo: with sudo, as root)
   pyl ssh <conn> get <remote path> <local file>            copy a file here
-  A key the server needs: {{key <s3 conn> --bucket <name> --as env}} in the command (pyl api help).`,
+  A key the server needs: {{key <s3 conn> --bucket <name> --as env}} in the command (pyl api help);
+  a random one Pylon makes: {{key <NAME>}} (pyl vault help).`,
 
   run: `pyl run — code that uses a connection directly. Pylon signs every call; the script never
 sees a cookie, token or key.
@@ -641,6 +653,8 @@ sees a cookie, token or key.
                                                POST {PYL_URL}/exec  {"command": "uptime"}  → {"code", "output"}
                                              Everything goes straight through, but for changes on a
                                              connection marked production: those ask the user.
+                                             {{key <NAME>}} in a body or header: a key Pylon made
+                                             (pyl vault new), filled in unseen; an answer has it as ****
   pyl run <conn> <function|script> --until "<text>" [--every 30s] [--for 9m]
                                              the same run again until its output has the text (a pod
                                              that's up, a job that's done): no shell loop or sleep.
@@ -796,6 +810,22 @@ twice; an address that doesn't answer isn't added.
   vault: `pyl vault — secrets Pylon keeps. You see names, ids and fingerprints, never values. Each
 save and each use for a connection asks the user, except, in a task the user started, a
 new connection's first key, one in place of a key that was refused, and a key for another address of the service it's used for.
+A key Pylon made asks nobody.
+
+A random key, secret or password that something needs (a webhook or shared secret two services must both
+have, a signing or encryption key, an admin password): Pylon makes it and puts it in each place. Never
+make one yourself, and never ask a person to make, copy or paste one.
+  pyl vault new <NAME> [--about "<what it's for>"] [--length 48] [--symbols ["-_!"]]
+                                             48 letters and digits, which nearly everything takes.
+                                             --symbols: some of those too (all, or only the ones given).
+                                             Or --hex 32, --base64 32 (bytes), --digits 12. You get its
+                                             name; the same name again is the same key
+  {{key <NAME>}}                             where the value goes, in as many places as need it, today or
+                                             weeks later: pyl web <conn> type <field> "{{key <NAME>}}";
+                                             a body or header of pyl api, pyl web fetch, pyl run; a
+                                             pyl ssh command. All you read has it hidden. pyl vault list
+                                             says what each is for, its make-up, and where it was put.
+                                             Check that it works by what the services do with it
 
   pyl vault list                             what's in it, and which connections use each item
   pyl vault import <file> [--for <conn>] [--name <name>]
@@ -1711,6 +1741,31 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   const isText = (type, buf) => /json|text|xml|javascript|html|csv|urlencoded|graphql/i.test(type || '') || (!/^(image|audio|video|font)\/|pdf|zip|office/i.test(type || '') && !buf.subarray(0, 4000).includes(0) && Buffer.from(buf.toString('utf8'), 'utf8').equals(buf));
   // What became of a call that met the end of a sign-in, when it isn't made again.
   const notAgain = (verdict, method, url) => (verdict === 'maybe' && !/^(GET|HEAD|OPTIONS)$/.test(method) ? `Whether ${method} ${url} was done before that isn't known; it wasn't made again.` : `${method} ${url} was refused before that, and wasn't made again.`);
+  // What the user typed in a box that shows dots, during a guide: out of what's told of the page's calls after it, too.
+  const veil = (tab, x) => {
+    if (Buffer.isBuffer(x)) { const s = tab.guideTyped && tab.guideTyped.size ? x.toString('utf8') : '', v = veil(tab, s); return MK.hideBuf(vault, s && v !== MK.hide(vault, s) ? Buffer.from(v) : x); }
+    let s = MK.hide(vault, String(x));
+    for (const v of tab.guideTyped || []) for (const f of new Set([v, encodeURIComponent(v), JSON.stringify(v).slice(1, -1), JSON.stringify(JSON.stringify(v)).slice(3, -3)])) if (f) s = s.split(f).join('•••• (typed by the user)');
+    return s;
+  };
+  // {{key NAME}} (made-keys.js) in what goes to a connection → { text, put(): it went, so the vault says where it is }.
+  // Not in an address: those are written down, here and at the service.
+  function putKeys(conn, ctx, text, what, how) {
+    if (!MK.has(text)) return { text, put() {} };
+    if (!vault.available()) throw new Error('The vault needs the macOS Keychain, which isn’t available.');
+    const r = MK.fill(vault, wsOf(ctx), text, how, (n) => !!conns.find(n));
+    return { text: r.text, put: (at) => { if (r.used.length) { MK.put(vault, r.used, conn, at || what); keeper.changed(); } } };
+  }
+  const noKeyIn = (url) => { if (MK.has(url)) throw new Error('A key goes in the body or a header, never in the address: addresses are written down.'); };
+  const formBody = (headers) => Object.entries(headers || {}).some(([k, v]) => /^content-type$/i.test(k) && /urlencoded/i.test(v)) ? 'form' : '';
+  // A call's headers and body together. body: words, or bytes (a script's), which stay as they are but for the key.
+  function putInCall(conn, ctx, method, url, headers, body) {
+    noKeyIn(url);
+    const what = `${method} ${(() => { try { return new URL(url).pathname; } catch (e) { return String(url).split('?')[0]; } })()}`.slice(0, 120), all = [];
+    const one = (s, how) => { const r = putKeys(conn, ctx, s, what, how); all.push(r); return r.text; };
+    const h = Object.fromEntries(Object.entries(headers || {}).map(([k, v]) => [k, one(String(v))])), raw = Buffer.isBuffer(body), had = raw ? body.toString('latin1') : body, now = one(had, formBody(headers));
+    return { headers: h, body: now === had ? body : raw ? Buffer.from(now, 'latin1') : now, put: () => all.forEach((r) => r.put()) };
+  }
   async function pageApi(conn, action, argv, who, ctx) {
     const tab = await ensureWebTab(conn);
     const reqs = Array.from(tab.reqs.values());
@@ -1718,7 +1773,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const all = argv.includes('--all');
       const match = valueOf(argv, '--match');
       let list = reqs.filter((r) => all || /^(fetch|xhr)$/i.test(r.type || ''));
-      if (match) list = list.filter((r) => r.url.includes(match) || (r.post || '').includes(match));
+      if (match) list = list.filter((r) => r.url.includes(match) || veil(tab, r.post || '').includes(match));
       const n = Number(valueOf(argv, '--limit')) || 30;
       const total = list.length;
       list = list.slice(-n);
@@ -1729,11 +1784,12 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (action === 'request') {
       const id = argv.find((a) => !a.startsWith('--'));
       const x = id && tab.reqs.get(id);
+      if (x && x.kept === 'guide') return { out: 'The page made that request while the user did their part (guide), so what it sent isn’t shown.', code: 1 };
       if (x && x.kept) return { out: 'That request was part of the user’s sign-in, so it isn’t shown. Load the page again for its own.', code: 1 };
       if (!x) return { out: `No request “${id || ''}” on ${conn.name}'s page now (requests are kept for the page that's open). List them: pyl web ${conn.id} requests`, code: 1 };
       const heads = Object.entries(x.headers || {}).map(([k, v]) => `  ${k}: ${SECRET_HEADER.test(k) ? '(kept by Pylon; fetch --like uses it)' : v}`).join('\n');
       let body = '', buf = null;
-      try { const b = await tab.cdp('Network.getResponseBody', { requestId: id }); buf = Buffer.from(b.body, b.base64Encoded ? 'base64' : 'utf8'); body = buf.toString('utf8'); } catch (e) { /* not kept */ }
+      try { const b = await tab.cdp('Network.getResponseBody', { requestId: id }); buf = veil(tab, Buffer.from(b.body, b.base64Encoded ? 'base64' : 'utf8')); body = buf.toString('utf8'); } catch (e) { /* not kept */ }
       const out = valueOf(argv, '--out');
       let tail;
       const again = `${/^(GET|HEAD)$/.test(x.method) ? 'Get it again' : 'See it when the page makes the call again, or make it again'} with: pyl web ${conn.id} fetch --like ${id} --out <file>`;
@@ -1741,7 +1797,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (out) { const p = outPath(out, ctx); fs.writeFileSync(p, buf); tail = `Response body (${buf.length} bytes) saved to ${p}`; }
       else if (buf && buf.length && !isText(x.mime, buf)) tail = `Response body: ${x.mime || 'a file'}, ${buf.length} bytes, not shown. Save it with --out <file>.`;
       else { let s = body; if (/^\s*[[{]/.test(s)) { try { s = JSON.stringify(JSON.parse(s), null, 2); } catch (e) { /* as is */ } } tail = s ? `Response body${s.length > 20000 ? ' (first 20000 chars; --out <file> for all of it)' : ''}:\n${s.slice(0, 20000)}` : '(no response body kept)'; }
-      return { out: `${x.method} ${x.url}\nHTTP ${x.status || '…'} · ${x.mime || ''}\nRequest headers the page set:\n${heads || '  (none)'}${x.post ? `\nRequest body:\n${x.post}` : ''}\n\n${tail}`, code: 0 };
+      return { out: `${x.method} ${x.url}\nHTTP ${x.status || '…'} · ${x.mime || ''}\nRequest headers the page set:\n${heads || '  (none)'}${x.post ? `\nRequest body:\n${veil(tab, x.post)}` : ''}\n\n${tail}`, code: 0 };
     }
     // fetch <url|path> [--like <id>] [--method M] [--data|--json '<body>'] [-H 'K: V'] [--out file]
     const like = valueOf(argv, '--like');
@@ -1762,6 +1818,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (body === undefined && base && base.post && !positional[0]) body = base.post;
     const reads = /^(GET|HEAD|OPTIONS)$/.test(method);
     if (asOther(conn, ctx.givenAt)) return otherStop(conn, action);
+    const keyed = putInCall(conn, ctx, method, url, headers, body);
+    Object.assign(headers, keyed.headers); body = keyed.body;
     const call = (heads) => `fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(method)}, headers: ${JSON.stringify(heads)}, credentials: 'include', signal: AbortSignal.timeout(120000)${body !== undefined && !/^(GET|HEAD)$/.test(method) ? `, body: ${JSON.stringify(String(body))}` : ''} }).then(async (r) => {
       const u = new Uint8Array(await r.arrayBuffer());
       let s = '';
@@ -1793,8 +1851,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
     }
     if (!r || r.error) return { out: `${method} ${url} failed in the page: ${(r && r.error) || 'no answer'}${r && /2 minutes/.test(r.error) ? '' : ` (a page on another site can't call this one: open a page of ${conn.name} first)`}.`, code: 1 };
+    if (r.status >= 200 && r.status < 400) keyed.put();
     // The values Pylon added are never echoed back.
-    let buf = Buffer.from(r.b64 || '', 'base64');
+    let buf = veil(tab, Buffer.from(r.b64 || '', 'base64'));
     const plain = isText(r.type, buf);
     let text = plain ? buf.toString('utf8') : '';
     if (plain && base) {
@@ -1865,9 +1924,16 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // beside it with nothing drawn on it (the user, 2026-12-29: "it should just say it in the conversation"), and
   // waited for, so the agent carries on once it's done, without the user coming back to say so.
   const guides = new Map(); // task → what the user is asked to do on a page now: { id, tab, conn, name, say, end: how it was ended: on its card, on a phone, by a message }
+  const keyTold = new Set();
   async function guideUser(conn, argv, who, ctx) {
     const say = String(argv[0] || '').trim();
     if (argv.length !== 1 || !say || /^(ref_\d+|--\S*)$/.test(say)) throw new Error(`pyl web ${conn.id} guide "<what to do>"\nIt's the user's card in the conversation, word for word, and a click on it opens the page: one short sentence that says what to do, naming the button or box as the page does (“Tick “I’m not a robot”, then press Continue.”).`);
+    // Asked to make up a key: Pylon does that. (Once: what only they can choose goes through when it's said again.)
+    const told = `${ctx.task || ''} ${say}`;
+    if (MK.asksOne(say) && !keyTold.has(told)) {
+      keyTold.add(told);
+      return { out: `Not shown to the user: nobody has to make up a key or a password. pyl vault new <NAME> makes one, unseen, and pyl web ${conn.id} type <field> "{{key <NAME>}}" puts it in the field (pyl vault help). A sign-up's password: pyl web ${conn.id} new-password. Is it one that only the user can choose? Then give the same guide again.`, code: 64 };
+    }
     // A site whose sign-ins are manual: the user drives its sign-in page.
     if (conn.manual) { const t = await ensureWebTab(conn); if (!(await signedIn(t, conn))) { const ok = await waitForSignIn(conn, t, who, ctx); stillHas(conn, ctx, 'guide', who); return ok ? { out: `${conn.name} needed a sign-in, and the user has signed in now. Read the page again.`, code: 4 } : { out: notSignedIn(conn, ctx), code: 3 }; } }
     const tab = await ensureWebTab(conn);
@@ -1886,6 +1952,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const G = { id: require('crypto').randomBytes(6).toString('hex'), tab, conn: conn.id, name: conn.name, say, end: '' };
     const key = ctx.task;
     guides.set(key, G);
+    // Meanwhile the page's calls are noted without what they send, and what's typed in boxes that show dots is known, to hide it later.
+    tab.guided = true;
+    const typed = async () => { const l = await MK.typedOn(tab).catch(() => []); for (const v of l) (tab.guideTyped || (tab.guideTyped = new Set())).add(v); };
     // The page went on to another one or loaded again (they sent the form, a robot check let them by): the agent sees whether something is left.
     let went = false;
     const on = () => { went = true; };
@@ -1893,14 +1962,16 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (ctx.onWait) ctx.onWait('guide');
     const until = Date.now() + waitMs();
     let end = '';
-    while (Date.now() < until && !end) {
+    for (let n = 0; Date.now() < until && !end; n++) {
       await sleep(300);
+      if (!(n % 4) && !wc.isDestroyed()) typed();
       if (ctx.signal && ctx.signal.aborted) end = 'stopped';
       else if (wc.isDestroyed()) end = 'gone';
       else if (G.end) end = G.end;
       else if (went || place() !== at) end = 'moved';
     }
-    if (!wc.isDestroyed()) wc.off('did-navigate', on);
+    if (!wc.isDestroyed()) { wc.off('did-navigate', on); await typed(); }
+    tab.guided = false;
     if (guides.get(key) === G) guides.delete(key);
     if (ctx.task && o.closed && ['said', 'closed', 'moved', 'wrote'].includes(end)) o.closed(ctx.task, G.id, 'open', end === 'wrote' ? 'You wrote instead' : end === 'closed' ? 'You chose Not now' : end === 'moved' ? 'The page went on' : 'You did it');
     if (ctx.onResume) ctx.onResume();
@@ -2076,6 +2147,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     stillHas(conn, ctx, argv.join(' ') || 'open', who); // (it may have waited for its turn)
     if (asOther(conn, ctx.givenAt)) return otherStop(conn, action);
     if (action === 'do') return doSteps(conn, argv.slice(1), who, ctx);
+    let keyed = null, called = ''; // type: a key Pylon made in its text, and the field's name
     const justIn = !!ctx && ctx.justIn === conn.id;
     if (justIn) ctx.justIn = ''; // for the step that waited only
     if (action === 'signed-in') {
@@ -2119,7 +2191,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (action === 'guide') return guideUser(conn, argv.slice(1), who, ctx);
     if (action === 'pay') return payHere(conn, argv.slice(1), who, ctx);
     if (action === 'download') return download(conn, argv.slice(1), who, ctx);
-    if (action === 'new-password') return newPassword(conn, who, ctx);
+    if (action === 'new-password') return newPassword(conn, argv.slice(1), who, ctx);
     if (action === 'save-secret' || action === 'keep') return keepOnPage(conn, argv.slice(1), who, ctx);
     if (action === 'requests' || action === 'request' || action === 'fetch') return pageApi(conn, action, argv.slice(1), who, ctx);
     // A window the page opened a while after your last click (once a file was ready, say): reading
@@ -2171,6 +2243,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       args.ref = rest[0]; args.text = fromFile ? bodyArg('@' + fromFile, ctx) : rest.slice(1).join(' '); if (flags.includes('--submit')) args.submit = true;
       if (flags.includes('--clear')) args.clear = true; // replace what's in the field, not add to it
       if (!args.ref || (rest.length < 2 && !fromFile)) throw new Error('pyl web <conn> type <ref|"field"> "<text>" (or --file <path>): get refs with read or find.');
+      if (MK.has(args.text)) { keyed = putKeys(conn, ctx, args.text, ''); args.text = keyed.text; }
       args.ref = await refFor(conn, tab, args.ref, who, ctx, true);
     } else if (action === 'select') { args.ref = await refFor(conn, tab, rest[0] || '', who, ctx, true); args.value = rest.slice(1).join(' '); }
     else if (action === 'click') {
@@ -2185,7 +2258,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (args.ref && ['click', 'type', 'select', 'upload'].includes(action)) {
       const l = await tools.labelOf(tab, args.ref);
       if (!l) throw new Error(`${/^ref_\d+$/.test(rest[0] || '') ? `${args.ref} is no longer on the page` : `Nothing on the page matches “${rest[0]}” now`}. Read the page again for fresh refs.`);
-      args.sig = l.sig; args.doc = await tools.docRead(tab, args.ref);
+      args.sig = l.sig; args.doc = await tools.docRead(tab, args.ref); called = l.name;
     } else if (action === 'key') args.doc = await tools.docNow(tab);
     // Enter presses the button that has focus, or sends the form: the same one still, or (after other keys, or with none
     // before) not one that deletes, pays or sends.
@@ -2208,11 +2281,12 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       return { content: [{ type: 'text', text: `Now at ${tab.title || '(no title)'} · ${at}` }] };
     };
     // (Right after a sign-in, a site may still be going on to a page of its own: src/arrive.js.)
-    const act = () => tools.call(spec.tool, args, { who, task: ctx.taskTitle });
+    const act = () => tools.call(spec.tool, args, { who, task: ctx.taskTitle, made: !!keyed });
     const inAt = freshSignIn.get(conn.id) || 0, lately = justIn || drove || (Date.now() - inAt < 120000 && arrivedFor.get(conn.id) !== inAt);
     const openIt = () => { arrivedFor.set(conn.id, freshSignIn.get(conn.id) || 0); return ARRIVE.arrive(tab, args.url, signInUrl, act, () => stillHas(conn, ctx, action, who, 'The page wasn\'t opened again.')); };
     let r = (justIn && action === 'open' && await landed()) || await busyIn(conn, tab, action === 'open' && lately ? openIt : act);
     if (r.asking) return { out: r.out, code: 4 };
+    if (keyed && !r.isError) keyed.put(`field “${String(called).slice(0, 60)}”`);
     // It opened a new tab: say so, and go on there.
     let opened = null;
     if (['click', 'key', 'type'].includes(action) && followTab) {
@@ -2326,10 +2400,14 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       conn = conns.get(conn.id);
     }
     let masks = [];
+    const keyed = putInCall(conn, ctx, method, url, headers, body);
+    body = keyed.body;
     if (handover.has(body)) {
       try { const f = await handover.fill(body, conn, `${method} ${p.split('?')[0]}`, Object.assign({ who }, ctx)); body = f.text; masks = f.masks; } catch (e) { return { out: e.message, code: e.code || 1 }; }
     }
-    return send(conn, { method, url, headers, body, out, p, masks }, who, ctx, true);
+    const r = await send(conn, { method, url, headers: keyed.headers, body, out, p, masks }, who, ctx, true);
+    if (!r.code) keyed.put();
+    return r;
   }
   // The user's answer about a key: null once it's saved, else what to tell the agent.
   async function askKey(conn, who, ctx, refused) {
@@ -2468,7 +2546,10 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (own) {
         try { secret = await signApi(as, method, url, h, body); } catch (e) { e.sign = true; throw e; }
         for (const [k, v] of Object.entries(h)) if (headers[k] !== v && (k.toLowerCase() === named || SECRET_HEADER.test(k))) for (const x of [String(v), String(v).replace(/^\S+\s+/, '')]) hidden.add(x);
-      } else for (const k of Object.keys(h)) if (SECRET_HEADER.test(k)) delete h[k];
+      } else {
+        for (const k of Object.keys(h)) if (SECRET_HEADER.test(k)) delete h[k];
+        if (MK.any(vault) && MK.shows(vault, [String(body || ''), ...Object.values(h)].join('\n'))) throw new Error(`it was sent on to ${new URL(url).host}, and a key made for this connection doesn't go there`);
+      }
       const res = await fetch(url, { method, headers: h, redirect: 'manual', body: ['GET', 'HEAD'].includes(method) ? undefined : body, signal: AbortSignal.timeout(60000) });
       const to = [301, 302, 303, 307, 308].includes(res.status) && res.headers.get('location');
       if (!to) return { res, secret, hidden, buf: Buffer.from(await res.arrayBuffer()) };
@@ -2557,7 +2638,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     else if ((res.status === 401 || res.status === 403) && worked) head += `\nThe key works for other calls, so it isn't allowed this one. Don't ask the user for a new key.${ctx.userTask && conn.secretId ? (ctx.setup ? ' Give the key that access yourself: open its settings on the site (its website connection) and add it, or make another in its place (pyl web <conn> save-secret … --for ' + conn.id + ').' : ` If the job needs it, do it on the service's website when that's a connection here, signed in. Or: pyl connect ${conn.id} --for "<the access you need>" gets the key that access; the job stays yours.`) : ''}`;
     else if (res.status === 401 && sameKey(conn)) head += `\n${otherWay(conn, sameKey(conn))}`;
     else if (res.status === 401 || res.status === 403) head += `\nThe sign-in was refused. Tell the user ${conn.name}'s token may need replacing.`;
-    if (out) { fs.writeFileSync(out, plain ? text : buf); return { out: `${head}\nBody saved to ${out}`, code: res.ok ? 0 : 1 }; }
+    if (out) { fs.writeFileSync(out, MK.hideBuf(vault, plain ? text : buf)); return { out: `${head}\nBody saved to ${out}`, code: res.ok ? 0 : 1 }; }
     return { out: `${head}\n\n${/json|text|xml|csv|javascript|html/.test(ct) || !ct ? clip(text, 60000) : `(${ct} body not shown; use --out <file>)`}`, code: res.ok ? 0 : 1 };
   }
 
@@ -2661,14 +2742,17 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         : { ask: cls === 'sudo' ? `Run as admin (sudo) on ${conn.name}?` : `Run on ${conn.name}?`, what: cmd, mono: true, yes: 'Run it', no: 'Don’t run', also: hash(cmd) };
     if (!(await allowed(conn, cls, who, card, ctx))) return (ctx.noAnswer ? { out: `No answer from the user about: ${cmd} (the card ran out of time). That isn't a no: ask them, then try again.`, code: 6 } : { out: `The user said no to: ${cmd}`, code: 2 });
     // Keys handed over ({{key s3 …}}): filled in only in what's sent; logs and the agent see the placeholder.
-    let sent = cmd, masks = [];
-    if (!copy && handover.has(cmd)) {
-      try { const f = await handover.fill(cmd, conn, `${conn.name} over SSH`, Object.assign({ who }, ctx)); sent = f.text; masks = f.masks; } catch (e) { return { out: e.message, code: e.code || 1 }; }
+    let sent = cmd, masks = [], keyed = null;
+    if (!copy) { try { keyed = putKeys(conn, ctx, cmd, 'a command', 'shell'); sent = keyed.text; } catch (e) { return { out: e.message, code: 1 }; } }
+    if (!copy && handover.has(sent)) {
+      try { const f = await handover.fill(sent, conn, `${conn.name} over SSH`, Object.assign({ who }, ctx)); sent = f.text; masks = f.masks; } catch (e) { return { out: e.message, code: e.code || 1 }; }
     }
     const seen = { asked: !!ctx.asked, task: ctx.task || '', label: copy ? card.what : '' };
     if (onAgentSsh) onAgentSsh(conn, who, cmd, null, seen);
     const r = await run([...sshBase(conn), '-o', 'ControlMaster=no', '-o', 'BatchMode=yes', target(conn), '--', sent], SSH_MS, data, copy === 'get');
     if (masks.length && !copy) { r.stdout = handover.mask(r.stdout, masks); r.stderr = handover.mask(r.stderr, masks); }
+    if (copy) r.stdout = MK.hideBuf(vault, r.stdout); else { r.stdout = MK.hide(vault, r.stdout); if (!r.code) keyed.put(); }
+    r.stderr = MK.hide(vault, r.stderr);
     if (onAgentSsh) onAgentSsh(conn, who, cmd, r.code || 0, Object.assign(seen, { output: copy === 'get' ? '' : (r.stdout + r.stderr) }));
     if (copy) {
       if (r.code === 255 && copy === 'get' && !ctx.dropped && !(await sessionOpen(conn))) return ssh(conn, argv, who, Object.assign({}, ctx, { dropped: true }));
@@ -2819,7 +2903,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     try { runHas(conn, run, rq); conns.markUsed(conn.id); r = conn.kind === 'web' ? await proxyWeb(conn, run, rq) : conn.kind === 'api' ? await proxyApi(conn, run, rq) : await proxySsh(conn, run, rq); }
     catch (e) { r = ans(e.gone ? 403 : 502, { error: e.message }); }
     if (!(r.status >= 200 && r.status < 400)) run.failed++;
-    return r;
+    // (a key Pylon made never comes back: made-keys.js)
+    return Object.assign({}, r, { headers: Object.fromEntries(Object.entries(r.headers || {}).map(([k, v]) => [k, String(MK.hideBuf(vault, String(v)))])), body: MK.hideBuf(vault, r.body) });
   }
   // A dashboard tile (an app's function that reads) only reads; anything else is refused, never asked.
   function runMay(run, method, url) {
@@ -2968,7 +3053,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (asOther(conn, run.started)) return stopOther();
     const method = String(rq.method || 'GET').toUpperCase();
     if (!rq.mayGo && !runMay(run, method, url)) return refused(method, url, run);
-    const b64 = rq.body && rq.body.length && !/^(GET|HEAD)$/.test(method) ? rq.body.toString('base64') : null;
+    const keyed = putInCall(conn, run.ctx, method, url, rq.headers, rq.body);
+    const b64 = keyed.body && keyed.body.length && !/^(GET|HEAD)$/.test(method) ? keyed.body.toString('base64') : null;
     let added = {}, began = 0, end = '';
     const send = async () => {
       runHas(conn, run, rq, end);
@@ -2977,7 +3063,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       began = Date.now();
       added = pageHeaders(conn, tab, url);
       const headers = Object.assign({}, added);
-      for (const [k, v] of Object.entries(rq.headers || {})) if (!HOP.test(k)) headers[k.toLowerCase()] = String(v);
+      for (const [k, v] of Object.entries(keyed.headers)) if (!HOP.test(k)) headers[k.toLowerCase()] = String(v);
       const code = `(async () => {
         const b = ${JSON.stringify(b64)};
         try {
@@ -3016,6 +3102,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       else { run.again = (run.again || 0) + 1; tab = await ensureWebTab(conn); r = await politely(conn, run, send); if (r.held) return proxyWeb(conn, run, Object.assign({}, rq, { mayGo: true })); }
     }
     if (r.error) return ans(502, { error: `${method} ${url} failed in ${conn.name}'s page: ${r.error}${run.quiet ? ' (its sign-in may have run out)' : ''}` });
+    if (r.status >= 200 && r.status < 400) keyed.put();
     let body = Buffer.from(r.b64 || '', 'base64');
     // The values Pylon added are never handed back, even when a site echoes them.
     if (/json|text|xml|html|javascript/.test(r.type)) {
@@ -3046,7 +3133,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (k) return ans(401, { error: k.out });
       conn = conns.get(conn.id);
     }
-    let body = rq.body && rq.body.length && !/^(GET|HEAD)$/.test(method) ? rq.body : undefined;
+    const keyed = putInCall(conn, run.ctx, method, url, rq.headers, rq.body);
+    let body = keyed.body && keyed.body.length && !/^(GET|HEAD)$/.test(method) ? keyed.body : undefined;
     let masks = [];
     if (body && handover.has(body.toString('utf8'))) {
       try { const f = await handover.fill(body.toString('utf8'), conn, `${method} ${url.slice(base.length).split('?')[0] || '/'}`, Object.assign({ who: run.who }, run.ctx)); body = Buffer.from(f.text); masks = f.masks; } catch (e) { if (e.code === 6 && run.ctx.task) { run.late = `${method} ${url}`; return refused(method, url, run); } return ans(e.code === 2 ? 403 : 400, { error: e.message }); }
@@ -3055,7 +3143,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const send = async () => {
       runHas(conn, run, rq);
       const headers = {};
-      for (const [k, v] of Object.entries(rq.headers || {})) if (!HOP.test(k) && !/^authorization$/i.test(k)) headers[k] = String(v);
+      for (const [k, v] of Object.entries(keyed.headers)) if (!HOP.test(k) && !/^authorization$/i.test(k)) headers[k] = String(v);
       try { secret = await signApi(as, method, url, headers, body ? body.toString('utf8') : ''); } catch (e) { return { status: 0, error: e.message, refused: !!e.refused }; }
       try {
         const res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(120000) });
@@ -3089,6 +3177,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (r.res.ok) wentThrough(conn, method, url);
       }
     }
+    if (r.res.ok) keyed.put();
     let buf = r.buf;
     const ct = r.res.headers.get('content-type') || '';
     if (secret && /json|text|xml|html/.test(ct)) {
@@ -4905,7 +4994,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (r.status >= 400) return { out: `HTTP ${r.status} for ${url}${from ? '' : '. If its site turns scripts away, give the page it was linked from: --from <page url>'}.`, code: 1 };
       const name = out || decodeURIComponent(new URL(url).pathname.split('/').pop() || 'download') || 'download';
       const p = outPath(name, ctx);
-      fs.writeFileSync(p, r.buf);
+      fs.writeFileSync(p, MK.hideBuf(vault, r.buf));
       return { out: `Saved ${r.buf.length.toLocaleString()} bytes (${r.type.split(';')[0] || 'unknown type'}) to ${p}${/pdf/.test(r.type) ? '. Read it like any file (your Read tool reads PDFs).' : ''}`, code: 0, file: p };
     }
     if (rest.includes('--screenshot')) {
@@ -4922,7 +5011,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       return { out: `${pg.title || pg.url}\n${uniq.length} link${uniq.length === 1 ? '' : 's'}${m ? ` matching “${m}”` : ''}:\n` + uniq.map((l) => `${l.text || '(no text)'}  →  ${l.href}`).join('\n'), code: 0 };
     }
     const text = `${pg.title}\n${pg.url}\n\n${pg.text}`;
-    if (out) { const p = outPath(out, ctx); fs.writeFileSync(p, text); return { out: `Saved the page's text (${text.length.toLocaleString()} characters) to ${p}`, code: 0, file: p }; }
+    if (out) { const p = outPath(out, ctx); fs.writeFileSync(p, MK.hideBuf(vault, text)); return { out: `Saved the page's text (${text.length.toLocaleString()} characters) to ${p}`, code: 0, file: p }; }
     const max = Number(valueOf(rest, '--max-chars')) || 20000;
     return { out: text.length > max ? text.slice(0, max) + `\n… (first ${max} characters of ${text.length}; --out <file> for all of it)` : text, code: 0 };
   }
@@ -5398,6 +5487,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
     }
     let r = await runCommand(argv, ctx);
+    if (r && typeof r.out === 'string') { const s = MK.hide(vault, r.out); if (s !== r.out) r = Object.assign({}, r, { out: s }); } // (a key Pylon made never comes back)
     // A failure always says something (an agent that gets only an exit code guesses).
     if (r && r.code && !r.run && typeof r.out === 'string' && !r.out.trim()) r = Object.assign({}, r, { out: `pyl ${argv.slice(0, 2).join(' ')} failed (exit ${r.code}) without saying why. Read the page or the state again, then try once more.` });
     // The first use of a skill's app in a task (by its agent, or a crew member) comes with the skill.
@@ -5445,8 +5535,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // Runs a command and keeps it in the activity log: conn is what it was for (a function when only known after).
     const logged = async (run, conn = '', failed = 1) => {
       let r;
-      try { r = await run(); } catch (e) { if (o.threw) o.threw(e); r = { out: e.message, code: e.gone ? 2 : failed }; }
-      log({ who, task: ctx.task || '', conn: (typeof conn === 'function' ? conn() : conn) || '', cmd: saidAs, code: r.code, result: String(r.out).split('\n')[0].slice(0, 200) });
+      try { r = await run(); } catch (e) { e.message = MK.hide(vault, e.message); if (o.threw) o.threw(e); r = { out: e.message, code: e.gone ? 2 : failed }; }
+      log({ who, task: ctx.task || '', conn: (typeof conn === 'function' ? conn() : conn) || '', cmd: saidAs, code: r.code, result: MK.hide(vault, String(r.out).split('\n')[0]).slice(0, 200) });
       if (!r.code && ctx.task && !ctx.crew && o.didThing) { let card = false; try { card = o.didThing(argv, ctx); } catch (e) { console.error('A card for what it did:', e.message); } if (KN.isOpen(argv)) r = Object.assign({}, r, { out: r.out + whereOpen(ctx, card) }); }
       return r;
     };
@@ -5581,11 +5671,38 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     return { pos, f };
   }
-  const VAULT_USAGE = 'pyl vault list | pyl vault import <file> [--for <conn>] [--name <name>] | pyl vault use <id> --for <conn>';
+  // How a key or password is made up: --length 32, --symbols (or only some: --symbols "-_!"), --hex 32, --base64 32 (bytes), --digits 12.
+  const MAKE_UP = '[--length <n>] [--symbols ["<those allowed>"]] | --hex [<bytes>] | --base64 [<bytes>] | --digits [<n>]';
+  function makeUp(argv, valued) {
+    const l = [], f = {};
+    for (let i = 0; i < argv.length; i++) {
+      const m = /^--(symbols|hex|base64|digits)(?:=(.*))?$/.exec(argv[i]), next = argv[i + 1];
+      if (!m) { l.push(argv[i]); if (/^--[a-z]+$/.test(argv[i]) && next !== undefined) l.push(argv[++i]); continue; }
+      f[m[1]] = m[2] !== undefined ? m[2] : next !== undefined && (m[1] === 'symbols' ? !/^--[a-z]/.test(next) && !/[A-Za-z0-9]/.test(next) : /^\d+$/.test(next)) ? argv[++i] : true;
+    }
+    const r = opts(l, ['length', ...valued]), odd = Object.keys(r.f).find((k) => k !== 'length' && !valued.includes(k));
+    if (odd) throw new Error(`No --${odd} here: ${MAKE_UP}`);
+    return { pos: r.pos, f: Object.assign(r.f, f) };
+  }
+  // A new random key (made-keys.js): kept in the vault, put where it goes by {{key NAME}}.
+  function vaultNew(argv, ctx) {
+    const { pos, f } = makeUp(argv, ['about']), name = pos[0];
+    if (!name || pos.length > 1) return { out: `pyl vault new <NAME> [--about "<what for>"] ${MAKE_UP}`, code: 64 };
+    if (!vault.available()) return { out: 'The vault needs the macOS Keychain, which isn’t available.', code: 1 };
+    const how = (n) => `Put it where it goes, in each place, by {{key ${n}}}: pyl web <conn> type <field> "{{key ${n}}}", a body or header of pyl api, pyl web fetch and pyl run, a command of pyl ssh. Pylon fills it in; you never see it.`;
+    const had = MK.find(vault, wsOf(ctx), name);
+    if (had) return { out: `There is one already, and it stays as it is: ${MK.say(had)}\n${how(had.title)}\nTo replace it, make one by another name and put it in each of those places.`, code: 0 };
+    if (conns.find(name)) return { out: `${name} is a connection's name. Name the key as the services call it, like CREW_INGEST_SECRET.`, code: 64 };
+    const i = MK.add(vault, wsOf(ctx), name, f.about, f);
+    keeper.changed();
+    return { out: `Made, and in the vault: ${i.title} (${i.id}), ${i.made.kind}.\n${how(i.title)}`, code: 0 };
+  }
+  const VAULT_USAGE = 'pyl vault new <NAME> [--about "<what for>"] | pyl vault list | pyl vault import <file> [--for <conn>] [--name <name>] | pyl vault use <id> --for <conn>';
   async function vaultCmd(argv, who, ctx) {
+    if (/^(new|make|create|generate|random)$/.test(argv[0] || '')) return vaultNew(argv.slice(1), ctx);
     const { pos, f } = opts(argv, ['for', 'name']);
     const sub = pos[0];
-    if (!sub || sub === 'list') return { out: keeper.list(), code: 0 };
+    if (!sub || sub === 'list') return { out: keeper.list(wsOf(ctx)), code: 0 };
     if (sub === 'import') {
       const file = pos[1];
       if (!file) return { out: VAULT_USAGE, code: 64 };
@@ -5596,7 +5713,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     if (sub === 'use') {
       if (!pos[1] || !f.for) return { out: VAULT_USAGE, code: 64 };
-      return keeper.use({ id: pos[1], forConn: f.for, who, task: ctx.task, asked: !!ctx.userTask });
+      const mk = MK.find(vault, wsOf(ctx), pos[1]), to = conns.find(f.for);
+      if (mk && to && !usable(to, ctx)) return notHere(to, ctx, `pyl vault use ${pos[1]} --for ${f.for}`, who);
+      return keeper.use({ id: mk ? mk.id : pos[1], forConn: f.for, who, task: ctx.task, asked: !!ctx.userTask });
     }
     return { out: VAULT_USAGE, code: 64 };
   }
@@ -5694,17 +5813,31 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   }
   // A sign-up form's password: made here, typed into its boxes and kept, never shown. The same one when
   // the form is filled in again.
-  async function newPassword(conn, who, ctx) {
+  // Its make-up: what's asked for (as pyl vault new), else what the form says it takes (its fields' lengths, passwordrules, pattern).
+  async function newPassword(conn, argv, who, ctx) {
+    const { pos, f } = makeUp(argv, []), own = Object.keys(f).length ? MK.random(Object.assign({ length: f.hex || f.base64 || f.digits ? undefined : 20 }, f)).value : '';
+    if (pos.length) return { out: `pyl web <conn> new-password ${MAKE_UP}`, code: 64 };
     if (!vault.available()) return { out: 'The vault needs the macOS Keychain, which isn’t available.', code: 1 };
     const tab = await ensureWebTab(conn), site = hostOf(tab.url), user = o.email.me() ? o.email.me().address : '';
     if (!site) return { out: `Open the sign-up page first: pyl web ${conn.id} open <address>.`, code: 3 };
-    let it = vault.load().find((i) => i.kind === 'login' && i.site === site && i.fields.username === user && i.fields.password && Date.now() - (i.created || 0) < 60 * 60000);
+    const boxes = await tab.evalIsolated("[...document.querySelectorAll('input[type=password]')].filter((e) => e.getClientRects().length && !e.disabled && !e.readOnly).map((e) => ({ min: e.minLength, max: e.maxLength, rules: e.getAttribute('passwordrules') || '', pattern: e.pattern }))", 'pyl-new-password').catch(() => []) || [];
+    const rules = MK.rulesOf(boxes);
+    // The page itself says which of some fits its pattern (one that takes for ever is the page's own trouble): → its place, -1 none.
+    const fits = async (l) => (boxes.some((b) => b.pattern) ? Promise.race([tab.evalIsolated(`(${JSON.stringify(l)}).findIndex((v) => [...document.querySelectorAll('input[type=password]')].every((e) => { if (!e.pattern || !e.getClientRects().length) return true; const t = document.createElement('input'); t.pattern = e.pattern; t.value = v; return !t.validity.patternMismatch; }))`, 'pyl-new-password').catch(() => 0), new Promise((r) => setTimeout(r, 5000, 0))]) : 0);
+    // (the newest first: one asked for again with another make-up)
+    let it = own ? null : vault.load().filter((i) => i.kind === 'login' && i.site === site && i.fields.username === user && i.fields.password && Date.now() - (i.created || 0) < 60 * 60000).pop();
+    if (it && ((rules.max && it.fields.password.length > rules.max) || await fits([it.fields.password]) < 0)) it = null;
     const fresh = !it;
-    if (fresh) it = vault.add('login', { username: user, password: madePassword() }, { site, title: conn.name });
+    let odd = false;
+    if (fresh) {
+      const l = own ? [own] : MK.passwords(rules, madePassword), n = await fits(l);
+      odd = n < 0 || (!!own && ((!!rules.max && own.length > rules.max) || own.length < rules.min));
+      it = vault.add('login', { username: user, password: l[Math.max(0, n)] }, { site, title: conn.name });
+    }
     const r = await tools.call('vault_fill', { tab_id: tab.id, item_id: it.id, made: true }, { who, user: true, task: ctx.task });
     const said = (r.content || []).map((x) => x.text || '').join('\n');
     if (r.isError || !/password →/.test(said)) { if (fresh) vault.remove(it.id); return { out: `No password box to fill in on this page. ${r.isError ? said : 'Go to the step that asks for one, then run this again.'}`, code: 1 }; }
-    return { out: `A new password is in the form and in the vault (${it.id})${user ? `, with ${user}` : ''}. You don't see it. Go on with the form.`, code: 0 };
+    return { out: `A new password is in the form and in the vault (${it.id})${user ? `, with ${user}` : ''}. You don't see it. ${odd ? `The form's own rules (${rules.min ? `at least ${rules.min}, ` : ''}${rules.max ? `at most ${rules.max} characters, ` : ''}or its pattern) may not take it: when the page says so, run this again with what it wants (${MAKE_UP}).` : 'Go on with the form.'}`, code: 0 };
   }
   // A secret the page shows (a new password, a token, a key's secret): into the vault, unseen.
   async function keepOnPage(conn, argv, who, ctx) {
@@ -5724,7 +5857,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
 
   // A connection that's gone: one added again by its name starts afresh.
   const forget = (id) => { freshSignIn.delete(id); doorShut.delete(id); signInStopped.delete(id); keyWorked.delete(id); keyGood.delete(id); lookedIn.delete(id); otherIn.delete(id); sentBy.delete(id); signedInAs.delete(id); ended.forget(id); };
-  return { signedInAs: (id, as) => { signedInAs.set(id, as); }, waitForWatch, maybeIn: (id) => { const w = signInWaits.get(id); if (w) w.told = true; }, signInFirst, serverFirst, addedBy: (id, task) => addedIn.set(id, task), near, forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, runBack, taskOfRun: (key) => ((runs.get(key) || {}).ctx || {}).task || '', tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { signedInAs: (id, as) => { signedInAs.set(id, as); }, waitForWatch, maybeIn: (id) => { const w = signInWaits.get(id); if (w) w.told = true; }, signInFirst, serverFirst, addedBy: (id, task) => addedIn.set(id, task), near, forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, keyOn: (tab) => MK.onPage(vault, tab), manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, runBack, taskOfRun: (key) => ((runs.get(key) || {}).ctx || {}).task || '', tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

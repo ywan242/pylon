@@ -533,7 +533,7 @@ class Tab {
       const en = p.entry || {};
       this.log(en.level === 'warning' ? 'warn' : en.level, (en.text || '') + (en.url ? `  (${en.url})` : ''));
     } else if (method === 'Network.requestWillBeSent') {
-      const r = p.request || {}, kept = this.private;
+      const r = p.request || {}, kept = this.private || (this.guided && 'guide'); // (the user's part: pyl web … guide)
       const prev = this.reqs.get(p.requestId);
       this.reqs.set(p.requestId, Object.assign(prev || {}, {
         id: p.requestId, method: r.method, from: prev && !kept ? prev.from || prev.url : '', how: prev ? prev.how || prev.method : '', url: kept ? String(r.url).split(/[?#]/)[0] : r.url, kept, type: p.type || '', time: Date.now(),

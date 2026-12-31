@@ -4,6 +4,7 @@
 // a key file on disk. Every save and every tie asks the user first, with a card. What comes back
 // to the agent is names, ids and fingerprints only.
 const fs = require('fs');
+const MK = require('./made-keys');
 const path = require('path');
 const SSHKEYS = require('./ssh-keys');
 const { siteOf } = require('./services');
@@ -64,6 +65,8 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     const s = x.id !== c.id && x.kind === 'api' && x.secretId === item.id && together(x, c) ? ownSite(x) : '';
     return !!s && (hostAt(c) === s || hostAt(c).endsWith('.' + s));
   });
+  // One Pylon made itself (made-keys.js), for a connection that has none that works: no card, nothing of the user's is given away.
+  const free = (item, c) => !!item.made && wsOf(c).includes(item.made.ws) && (!c[slotFor(item, c)] || keyRefused(c));
   async function tie(item, c) {
     const slot = slotFor(item, c);
     const patch = { [slot]: item.id };
@@ -93,7 +96,7 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     if (existing) {
       if (!c) return { out: `Already in the vault: ${describe(existing)}. Nothing new kept.`, code: 0, item: existing };
       if ([c.keyId, c.passwordId, c.secretId].includes(existing.id)) return { out: `Already in the vault, and ${c.name} already uses it: ${describe(existing)}.`, code: 0, item: existing };
-      const r = asked && sameService(existing, c) ? 'allow' : await approve({ kind: 'vault-keep', who, task, host: '', conn: c.id, ask: `Use your ${KIND_NAME[existing.kind] || 'item'} for ${c.name}?`, what: `“${existing.title}” (already in your vault)`, yes: 'Use it', no: 'Don’t use' });
+      const r = free(existing, c) || (asked && sameService(existing, c)) ? 'allow' : await approve({ kind: 'vault-keep', who, task, host: '', conn: c.id, ask: `Use your ${KIND_NAME[existing.kind] || 'item'} for ${c.name}?`, what: `“${existing.title}” (already in your vault)`, yes: 'Use it', no: 'Don’t use' });
       if (r !== 'allow') return refused(r, `using ${existing.title} for ${c.name}`);
       const out = `Already in the vault: ${describe(existing)}.\n` + await tie(existing, c);
       return { out, code: /does NOT work/.test(out) ? 5 : 0, item: existing };
@@ -144,7 +147,7 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     const base = path.basename(name || 'download').replace(/[\/\\:*?"<>|\x00-\x1f]+/g, '_').trim() || 'download';
     let p = path.join(into, base);
     for (let n = 2; fs.existsSync(p); n++) p = path.join(into, base.replace(/(\.[^.]*)?$/, ` (${n})$1`));
-    fs.writeFileSync(p, buf);
+    fs.writeFileSync(p, MK.hideBuf(vault, buf));
     return { out: `Downloaded ${name} (${buf.length} bytes) to ${p}`, code: 0, file: p };
   }
 
@@ -174,19 +177,21 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     const c = conns.find(forConn);
     if (!c) throw new Error(`No connection “${forConn}”. See pyl list.`);
     if (!slotFor(item, c)) return { out: cantUse(item, c), code: 1 };
-    const ok = asked && sameService(item, c) ? 'allow' : await approve({ kind: 'vault-keep', who, task, host: '', conn: c.id, ask: `Use your ${KIND_NAME[item.kind] || 'item'} for ${c.name}?`, what: `“${item.title}”`, yes: 'Use it', no: 'Don’t use' });
+    const ok = free(item, c) || (asked && sameService(item, c)) ? 'allow' : await approve({ kind: 'vault-keep', who, task, host: '', conn: c.id, ask: `Use your ${KIND_NAME[item.kind] || 'item'} for ${c.name}?`, what: `“${item.title}”`, yes: 'Use it', no: 'Don’t use' });
     if (ok !== 'allow') return refused(ok, `using ${item.title} for ${c.name}`);
     const out = await tie(item, c);
     return { out, code: /does NOT work/.test(out) ? 5 : 0 };
   }
 
   // What's in the vault, for an agent: names, kinds, what uses each, fingerprints. Never values.
-  function list() {
-    const items = vault.load();
+  // Those Pylon made with all that's known of them, and only their own workspace's (ws).
+  function list(ws) {
+    const items = vault.load().filter((i) => !i.made || i.made.ws === ws);
     if (!items.length) return 'The vault is empty.';
     const users = (id) => conns.list().filter((c) => [c.keyId, c.passwordId, c.secretId].includes(id)).map((c) => c.id);
     return items.map((i) => {
       const u = users(i.id);
+      if (i.made) return MK.say(i) + (u.length ? ` · used by ${u.join(', ')}` : '');
       const bits = [i.id, (KIND_NAME[i.kind] || i.kind).padEnd(8), `“${i.title}”`];
       if (i.site) bits.push(`for ${i.site}`);
       if (i.kind === 'sshkey') bits.push(i.fields.fingerprint + (i.fields.passphrase ? ' (has a passphrase)' : ''));
@@ -196,7 +201,7 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     }).join('\n');
   }
 
-  return { keepFile, keepText, use, list, classify };
+  return { keepFile, keepText, use, list, classify, changed: () => onVault && onVault() };
 }
 
 module.exports = { makeKeeper, classify };

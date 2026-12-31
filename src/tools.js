@@ -6,6 +6,7 @@ const path = require('path');
 const { shotFile } = require('./shots');
 const { PAGE_LIB } = require('./page-lib');
 const { PARTITION, sleep } = require('./tabs');
+const MK = require('./made-keys');
 const { guess, valueFor, sameSite, hostOf, KINDS } = require('./vault');
 
 
@@ -36,7 +37,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
   // agent never sees one, even before it's saved (pyl web <conn> save-secret keeps it unseen).
   // Not an AWS access key ID (AKIA…): it isn't secret, and it's needed as --user.
   const redact = (s) => {
-    let out = String(s);
+    let out = MK.hide(vault, String(s));
     for (const v of secrets) if (out.includes(v)) out = out.split(v).join('•••• (from the vault)');
     return out.replace(KEYLIKE, (m) => `${m.slice(0, Math.min(6, m.length))}•••• (a key: save it with save-secret)`);
   };
@@ -334,10 +335,12 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
 
   async function capture(t, full) {
     if (t.vaultFilled) throw new ToolError('This page has fields filled from the vault, so it can’t be captured until it moves on to another page. Use read_page to see it; filled fields show as “filled from the vault”.');
+    const none = async () => { const k = await MK.onPage(vault, t); if (k) throw new ToolError(`The page shows the key ${k}, so there’s no picture of it. Use read_page: it’s hidden there.`); };
+    await none();
     await show(t);
     // The agent's pointer is for the user: out of the agent's screenshot.
     await POINTER.hide(t, true);
-    try { return await captureNow(t, full); } finally { POINTER.hide(t, false); }
+    try { const got = await captureNow(t, full); await none(); return got; } finally { POINTER.hide(t, false); }
   }
   async function captureNow(t, full) {
     const vp = await page(t, '__cb.viewport()').catch(() => ({ w: 0, h: 0 }));
@@ -583,6 +586,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
   }, TAB), ['text'], async (a, c) => {
     const t = pick(a); tabs.touch(t); await show(t);
     let desc = 'the focused element', held = null;
+    if (c.made) t.vaultFilled = true; // a key Pylon made (made-keys.js): no picture from before its first letter
     const text = String(a.text), doc = await docFor(t, a), not = 'anything was typed, so nothing was';
     await same(t, a, doc, not);
     if (a.ref) {

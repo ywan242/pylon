@@ -312,7 +312,7 @@ const cardLog = (task, id, kind, what) => trace('card ' + task, id, kind, what);
 // The history of it: what came of every card (needs-past.js). From when the open ones are back on their cards (openAsks).
 let needsPast = null;
 const needsPastNow = () => needsPast;
-const hideKeys = (s) => tools.redact(s).replace(/•••• \((?:from the vault|a key: save it with save-secret)\)/g, '••••');
+const hideKeys = (s) => tools.redact(s).replace(/•••• \((?:from the vault|a key: save it with save-secret|the key [\w-]+)\)/g, '••••');
 function openPast() {
   needsPast = PAST.past({ file: file('needs-past.jsonl'),
     hide: hideKeys,
