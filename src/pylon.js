@@ -2020,17 +2020,24 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     return r && !r.isError ? out_body(textOf(r)) : '';
   };
   const docOf = async (tab) => `${tab.id} ${await tools.docNow(tab)}`; // another page's refs aren't this one's
-  function whatChanged(was, now, sameDoc, id) {
+  function whatChanged(was, now, sameDoc, id, reads) {
     const cut = (s, n) => (s.length > n ? `${s.slice(0, s.lastIndexOf('\n', n) > 0 ? s.lastIndexOf('\n', n) : n)}\n… (${s.length - n} more characters: pyl web ${id} read)` : s);
     if (!now) return '';
-    if (!sameDoc || !was) return `\nThe page now:\n${cut(now, 6000)}`;
+    // Only the automatic outline can refer back. All requested reads stay in
+    // full, and even a changed ref or a single changed line needs a fresh copy.
+    function whole() {
+      const step = reads && now.length >= 256 && reads.get(now);
+      if (step) return `\nThe current page outline exactly matches step ${step} above.`;
+      return `\nThe page now:\n${cut(now, 6000)}`;
+    }
+    if (!sameDoc || !was) return whole();
     const left = new Map(), lines = (s) => s.split('\n').filter((l) => l.trim());
     for (const l of lines(was)) left.set(l.trim(), (left.get(l.trim()) || 0) + 1);
     const added = [], all = lines(now);
     for (const l of all) { const n = left.get(l.trim()) || 0; if (n) left.set(l.trim(), n - 1); else added.push(l); }
     const gone = [...left].flatMap(([l, n]) => Array(n).fill(l));
     if (!added.length && !gone.length) return '\nNothing on the page changed, so far.';
-    if (added.length > 20 && added.length > all.length * 0.6) return `\nThe page now:\n${cut(now, 6000)}`;
+    if (added.length > 20 && added.length > all.length * 0.6) return whole();
     return `\nWhat changed on the page:${added.length ? `\n${cut(added.join('\n'), 4000)}` : ''}${gone.length ? `\nGone: ${gone.length > 6 ? `${gone.length} lines` : gone.map((l) => l.slice(0, 120)).join('  |  ')}` : ''}`;
   }
   const STEPS = new Set(['open', 'back', 'forward', 'reload', 'click', 'type', 'key', 'select', 'scroll', 'wait', 'find', 'read', 'text', 'screenshot', 'upload']);
@@ -2048,7 +2055,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const refs = new Map(); // each ref named, and the page it was read on (before reading it again here)
     for (const a of list) if (/^ref_\d+$/.test(a[1] || '') && !refs.has(a[1])) refs.set(a[1], await tools.docRead(tab0, a[1]));
     const doc = await docOf(tab0), was = await outlineOf(tab0, who, ctx);
-    const said = [];
+    const said = [], reads = new Map();
     let code = 0, tab = tab0;
     for (let i = 0; i < list.length && !code; i++) {
       const a = list[i], at = `${i + 1}. `;
@@ -2064,6 +2071,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (!r.none || Date.now() > until) break;
         await sleep(200);
       }
+      if (a[0] === 'read' && !r.code && !r.file && r.out) reads.set(out_body(r.out), i + 1);
       said.push(at + String(r.out || '').trim());
       code = r.code || 0;
       if (code && i + 1 < list.length) said.push(`Stopped there: ${list.length - i - 1 === 1 ? 'the step after it wasn’t' : `the ${list.length - i - 1} steps after it weren’t`} done.`);
@@ -2071,7 +2079,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     tab = await ensureWebTab(conn);
     const last = list[list.length - 1][0], open = tab.dialog && !tab.dialog.done;
-    const more = !open && code !== 3 && !(['read', 'text'].includes(last) && !code) ? whatChanged(was, await outlineOf(tab, who, ctx), await docOf(tab) === doc, conn.id) : '';
+    const more = !open && code !== 3 && !(['read', 'text'].includes(last) && !code) ? whatChanged(was, await outlineOf(tab, who, ctx), await docOf(tab) === doc, conn.id, code ? null : reads) : '';
     return { out: said.join('\n') + more, code };
   }
   const forAnyone = (conn) => `This is a page for anyone: nobody is signed in to ${conn.name}, and the user stopped the sign-in it was asked for. Go on with this page if it will do. Only when the user wants to sign in after all, click its “Sign in”.`;
