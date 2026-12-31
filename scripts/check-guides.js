@@ -4,20 +4,29 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
 const { makePylon, APP_HELP, AREA_HELP } = require('../src/pylon');
-const { asks } = require('../src/lean');
+const { asksForTools, claude } = require('../src/lean');
 
-// Only generated attachment directories are incidental. Keep user requests,
-// including those next to attachments and in the attached file's own name.
-const chart = '/Users/example/Workflows/Agents/Skills/Attached/chart.pdf';
-const skill = chart.replace('chart.pdf', 'SKILL.md');
-const files = [chart, chart.replace('chart.pdf', 'notes.txt')];
-const attached = '\n- ' + files.join('\n- ') + ']';
-assert(!asks('Explain the network flow' + attached, files));
-assert(!asks('Review these' + attached, files));
-assert(asks('Review these' + attached));
-assert(asks('Review\n- ' + skill + ']', [skill]));
-for (const request of ['workflow', 'work flow', 'work-flow', 'my skills', '/review', '工作流', 'network flow workflow']) {
-  assert(asks(request + attached, files), request);
+// Same sender rules for a whole turn and its mid-turn inbox.
+const agent = { from: { name: 'Lead' }, text: 'Tested explicit workflow, skill filename, slash' };
+const guest = { who: { name: 'Guest' }, text: '/review' };
+const person = { text: 'Explain the network flow', files: ['/Users/example/Workflows/Agents/Skills/Attached/chart.pdf'] };
+const notice = { by: 'pylon', text: 'Updated the workflow' };
+assert(!asksForTools(person, person.text + '\n- ' + person.files[0]));
+assert(!asksForTools({ text: 'Yes', re: 'Explain skills?', full: 'Answer to Explain skills? Yes' }));
+assert(!asksForTools([person, agent, notice], agent.text));
+assert(!asksForTools({ ...agent, hand: true }));
+assert(!asksForTools({ ...agent, forWho: guest.who }));
+assert(!asksForTools({ ran: true, text: 'workflow' }));
+assert(!asksForTools({ wait: true, text: 'workflow' }));
+assert(!asksForTools([], 'workflow'));
+assert(!asksForTools(undefined, 'workflow', true)); // delegated first turn
+assert(asksForTools(undefined, 'workflow')); // direct request, including a later reply
+assert(asksForTools([notice, guest, agent]));
+assert(asksForTools([agent, { text: 'Use my skill' }]));
+assert(!asksForTools(agent));
+assert(!claude({ allTools: 1 }).deny.length); // explicit pyl tools workflow
+for (const text of ['workflow', 'work flow', 'work-flow', 'my skills', '/review', '工作流', 'network flow workflow']) {
+  assert(asksForTools({ text }), text);
 }
 
 async function check(dataDir) {

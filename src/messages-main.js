@@ -245,7 +245,7 @@ function takeInbox(id, idle, before) {
   handings++;
   if (!q.length) return say;
   // Asked for in the middle of a turn: this process can't get the tools any more.
-  const tools = t.agent === 'claude' && !t.allTools && q.some((m) => m.by !== 'pylon' && LEAN.asks(m.text)) ? `\n\n[Pylon: ${LEAN.PUT_AWAY}]` : '';
+  const tools = t.agent === 'claude' && !t.allTools && LEAN.asksForTools(q) ? `\n\n[Pylon: ${LEAN.PUT_AWAY}]` : '';
   conns.updateTask(id, { handed: has });
   saveNow();
   trace('inbox ' + id, { messages: q.length });

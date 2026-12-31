@@ -385,6 +385,7 @@ function runTaskNow(task, text, first, shown) {
   if (task.there) throw new Error('That agent works on another Mac.');
   // A turn the user didn't start (a hook, another agent): what was selected when they last wrote isn't meant.
   { const from = [].concat(shown || []); if (from.length && from.every((m) => m && (m.from || m.who || (m.by && m.by !== 'pylon')))) screenSaw.delete(task.id); }
+  const originalText = text;
   if (task.assistant && !isQuitting() && !(taskRunners.get(task.id) || {}).busy) text = beginReach(task, Array.isArray(shown) ? shown[0] || { by: 'pylon' } : shown) + text;
   // Whose turn it is. (Pylon goes on with one: it stays theirs, or is whose it says, forWho.)
   let back = '';
@@ -417,7 +418,7 @@ function runTaskNow(task, text, first, shown) {
   if (!on) conns.updateTask(task.id, { turnAt: Date.now(), show: [] }); // the files this turn shows, or makes, go under it
   const now = conns.task(task.id) || task;
   if (now.agent === 'claude') {
-    if (!now.allTools && LEAN.asks(text, [].concat(shown || []).flatMap((m) => m?.files || []))) conns.updateTask(task.id, { allTools: Date.now() });
+    if (!now.allTools && LEAN.asksForTools(shown, originalText, first && (now.from || now.setup))) conns.updateTask(task.id, { allTools: Date.now() });
     // (Its runner may be the last turn's, with that one's tools.)
     if (r.pyl) r.pyl.deny = r.pyl.deny.filter((x) => !LEAN.RARE.includes(x)).concat(LEAN.claude(conns.task(task.id) || now).deny);
   }

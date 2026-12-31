@@ -22,17 +22,19 @@ const RARE = ['Workflow', 'ScheduleWakeup', 'ReportFindings', 'Task', 'Agent', '
 const WORDS = /ultracode|(?<!net)work-?\s?flow|orchestrat|orquest|\bskills?\b|技能|スキル|스킬|habilidad|fähigkeit|deep-?\s?research|dataviz|compétence|competenza|multi-?\s?agent|sub-?agent|fan(ning)?[ -]?(it |them |this )?out|agents? (in parallel|at once)|arbeitsabl|flujos? de trabajo|flux de travail|fluxos? de trabalho|fluss[io] di lavoro|工作流|ワークフロー|워크플로/i;
 const SLASH = /(?:^|[\s("“'`])\/(?!(?:compact|clear)\b)[a-z][\w:-]*(?![\w:/-])/i;
 // (Naming the command that brings them back isn't asking for them: agents who change Pylon write about it.)
-// The workspace and agent names in an attachment path are Pylon's, not
-// requests for tools. Only ignore known paths, and keep the file name.
-const asks = (text, files = []) => {
-  let s = String(text || '').replace(/\bpyl (?:tools workflow|tasks tools)\b/g, '');
-  if (files.length) {
-    const paths = new Set(files);
-    s = s.replace(/^- (\/[^\n]+\/Attached\/([^/\n]+?))(?=\]?$)/gm,
-      (line, file, name) => paths.has(file) ? '- ' + name : line);
-  }
+const asks = (text) => {
+  const s = String(text || '').replace(/\bpyl (?:tools workflow|tasks tools)\b/g, '');
   return WORDS.test(s) || SLASH.test(s);
 };
+// Inspect the person's words, never the assembled prompt (other agents,
+// attachment paths, quoted questions and Pylon notices can mention tools).
+// An agent-created one-off may have a sender only on the task at launch.
+// Later replies on that same task can come directly from a person.
+function asksForTools(shown, text, delegated = false) {
+  if (delegated) return false;
+  if (!shown) return asks(text);
+  return [].concat(shown).some((m) => m && !m.from && !m.by && !m.hand && !m.wait && !m.ran && asks(m.text));
+}
 const PUT_AWAY = 'To save tokens, Claude Code\'s tools that pyl has too (subagents, web fetch, schedules), its Workflow and the user\'s Claude skills are put away. Instead of a subagent: `pyl agents new --once`, then `pyl agents wait`. When the user asks for a workflow or a Claude skill, in any words, run `pyl tools workflow` and end your turn: the next one begins by itself, with them.';
 
 const claude = (t) => ({
@@ -62,4 +64,4 @@ const shortIn = (size) => (size >= short.full ? short.fullAfter : size >= short.
 // ten was read again after, and that was a sixth of what was. The names of its places are short, and find it at once.)
 const SHORTEN = '/compact The last job is done and its answer given; the next message may be about it or something new. Keep: what was asked for and decided, in the words used, and what must not be done; how things stand now (branches, versions, files, ids, numbers); what is still open or awaited, and from whom; what was tried and didn\'t work. For code still being worked on, name the file and the functions, each with what it does. Leave out how finished work was done, step by step, and what commands printed.';
 
-module.exports = { other, claude, asks, RARE, PUT_AWAY, short, shortIn, SHORTEN };
+module.exports = { other, claude, asksForTools, RARE, PUT_AWAY, short, shortIn, SHORTEN };
