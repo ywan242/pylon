@@ -57,6 +57,7 @@ const CUE = { running: ['run', 'Working'], needs: ['needs', 'Needs you'], waits:
 const cue = (k, title) => (k && CUE[k] ? `<span class="cue ${CUE[k][0]}" role="img" aria-label="${esc(title || CUE[k][1])}" title="${esc(title || CUE[k][1])}"></span>` : '');
 /* A row's ⋯ (on hover, where its status cue is): a menu of what to do with it. Rename happens in
    the row itself; removing or deleting asks in the menu. */
+let dragTheirs = ''; // someone else's project, being dragged
 const RM = { kind: '', id: '', confirm: false };
 const RN = { kind: '', id: '', value: '', err: '', fresh: false };
 const DOTS = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>';
@@ -97,7 +98,7 @@ function menuItems() {
   if (RM.kind === 'project') {
     const p = projectBy(RM.id);
     if (!p) return '';
-    if (p.there) return RM.confirm ? conf(`Archive <b>${esc(p.name)}</b>? It leaves the list with its agents, and ${esc(p.there.from)} would have to invite you again. Your conversations are kept in Settings › Archived agents.`, 'project-archive-yes', 'Archive') : (S.ws.list.length > 1 ? subm('move', 'Move to workspace') + sep : '') + mi('delete', 'archive', 'Archive project…');
+    if (p.there) return RM.confirm ? conf(`Archive <b>${esc(p.name)}</b>? It leaves the list with its agents, and ${esc(p.there.from)} would have to invite you again. Your conversations are kept in Settings › Archived agents.`, 'project-archive-yes', 'Archive') : (theirsOne(p) ? mi('project-open', 'box', 'Open project') : '') + (S.ws.list.length > 1 ? subm('move', 'Move to workspace') + sep : '') + mi('delete', 'archive', 'Archive project…');
     if (RM.confirm) return conf(`Archive <b>${esc(p.name)}</b>? It leaves the list with its agents. Nothing is deleted: its files and changes are kept, and Settings › Archived agents brings it back.`, 'project-archive-yes', 'Archive');
     return mi('project-agent', 'plus', 'New agent here') + mi('rename', 'pen', 'Rename') + mi('project-reveal', 'folder', 'Show in Finder') + sep + mi('delete', 'archive', 'Archive project…');
   }
@@ -237,6 +238,7 @@ async function rowAct(act) {
   else if (act === 'project-new') newProject(id);
   else if (act === 'new-project') newProject(S.ws.cur);
   else if (act === 'project-agent') { const p = projectBy(id); if (p) newAgent(p.ws, '', '', p.id); }
+  else if (act === 'project-open') api.invoke('project-open', id).catch(err);
   else if (act === 'project-reveal') api.invoke('project-reveal', id).catch(err);
   else if (act === 'project-archive-yes') api.invoke('project-archive', id).catch(err);
   else if (act === 'ws-memory') api.invoke('ws-memory', id);
@@ -288,29 +290,37 @@ function filesBtn(w) {
   const p = (S.files || {}).page;
   return `<span class="wsplus wsfiles${p && p.ws === w.id && !p.of ? ' on' : ''}" role="button" data-filesof="${esc(w.id)}" aria-label="Files in ${esc(w.name)}" title="Files">${ic16(MI.folder, 14)}</span>`;
 }
-function agentRow(t, depth) {
+// one: it's all there is of someone else's project (theirsOne), so its row is the project's too.
+function agentRow(t, depth, one) {
   // Lit for its conversation, and for its files on the Files page.
   const on = S.activeTask === t.id || !!(S.files && S.files.page && S.files.page.of === t.id);
   const title = t.status === 'needs' ? `Needs you${t.waiting ? ': ' + t.waiting : ''}` : t.status === 'running' ? 'Working' : t.paused || '';
   const k = t.status === 'needs' ? 'needs' : t.status === 'running' ? 'running' : t.status === 'waits' ? 'waits' : t.unseen && (t.status === 'done' || t.status === 'failed') ? t.status : '';
   const pad = `style="padding-left:${10 + depth * 16}px"`;
-  const av = mark(t.title), own = !t.there; // (one of someone else's project stays where it is)
+  const av = mark(t.title), own = !t.there, of = t.there && projectBy(t.project), off = of && of.there && !of.there.on; // (one of someone else's project stays where it is)
   if (RN.kind === 'agent' && RN.id === t.id) return renameRow('trow arow' + (on ? ' on' : ''), av).replace('class="trow', `${pad} class="trow`);
-  return `<button class="trow arow ${on ? 'on' : ''} ${menuOn('agent', t.id) ? 'menu' : ''}" ${pad} ${own ? `draggable="true" data-agent="${esc(t.id)}" ` : ''}data-task="${esc(t.id)}" title="${esc(t.paused || t.about || t.title)}">${av}<span class="name">${esc(t.title)}</span>${cue(k, title)}${own ? dots('agent', t.id) : ''}</button>`;
+  return `<button class="trow arow ${on ? 'on' : ''} ${menuOn('agent', t.id) || (one && menuOn('project', one.id)) ? 'menu' : ''}${off ? ' off' : ''}${one ? theirsCls(one) : ''}" ${pad} ${own ? `draggable="true" data-agent="${esc(t.id)}" ` : one ? `draggable="true" data-theirs="${esc(one.id)}" ` : ''}data-task="${esc(t.id)}" title="${esc(t.paused || t.about || t.title)}">${av}<span class="name">${esc(t.title)}</span>${one ? whose(one) : ''}${cue(k, title)}${own ? dots('agent', t.id) : one ? dots('project', one.id) : ''}</button>`;
 }
 // A workspace's agents, each followed by its team, oldest first (an agent stays where you put it);
 // Assistant, the one Pylon comes with, before them.
 const projectBy = (id) => (S.projects || []).find((p) => p.id === id) || null;
 const projectsOf = (ws) => (S.projects || []).filter((p) => p.ws === ws);
 const ownProjects = (ws) => projectsOf(ws).filter((p) => !p.there); // not those of others, shared with the user: nobody is put on one here
+// Someone else's, shared with the user: whose it is, and that their Mac is off. One agent with the project's own name is one row, not two.
+const whose = (p) => `<span class="yof">${esc(p.there.from)}${p.there.on ? '' : ', offline'}</span>`;
+const theirsCls = (p) => (dragTheirs === p.id ? ' dragged' : '');
+function theirsOne(p) {
+  const l = p.there ? (S.tasks || []).filter((t) => t.there && t.project === p.id) : [];
+  return l.length === 1 && l[0].title === p.name ? l[0] : null;
+}
 // A project's row: a place, so a plain icon as Apps has, no letter and no working mark (docs/PROJECTS.md).
 function projectRow(p) {
   const on = S.src === 'project:' + p.id, ico = `<span class="pico">${ic16(p.pylon ? MI.pylon : MI.box, 16)}</span>`;
   if (RN.kind === 'project' && RN.id === p.id) return renameRow('trow' + (on ? ' on' : ''), ico);
-  return `<button class="trow prow ${on ? 'on' : ''} ${menuOn('project', p.id) ? 'menu' : ''}" ${p.there ? 'draggable="true" ' : ''}data-project="${esc(p.id)}" title="${esc(p.name)}">${ico}<span class="name">${esc(p.name)}</span>${p.there ? `<span class="yof">${p.there.on ? `${esc(p.there.from)}’s` : 'Offline'}</span>` : ''}${dots('project', p.id)}</button>`;
+  return `<button class="trow prow ${on ? 'on' : ''} ${menuOn('project', p.id) ? 'menu' : ''}${p.there ? `${p.there.on ? '' : ' off'}${theirsCls(p)}` : ''}" ${p.there ? `draggable="true" data-theirs="${esc(p.id)}" ` : ''}data-project="${esc(p.id)}" title="${esc(p.name)}">${ico}<span class="name">${esc(p.name)}</span>${p.there ? whose(p) : ''}${dots('project', p.id)}</button>`;
 }
 // A workspace's projects, each followed by the agents on it; then the agents on none.
-const wsTree = (ws, agents) => projectsOf(ws).map((p) => projectRow(p) + agentTree(agents.filter((t) => t.project === p.id), 1)).join('') + agentTree(agents.filter((t) => !projectBy(t.project)));
+const wsTree = (ws, agents) => projectsOf(ws).map((p) => { const one = theirsOne(p); return one ? agentRow(one, 0, p) : projectRow(p) + agentTree(agents.filter((t) => t.project === p.id), 1); }).join('') + agentTree(agents.filter((t) => !projectBy(t.project)));
 function agentTree(list, from) {
   const ids = new Set(list.map((t) => t.id)), out = [];
   const kids = (p) => list.filter((t) => (t.parent && ids.has(t.parent) ? t.parent : '') === p).sort((a, b) => !!b.assistant - !!a.assistant || (a.created || 0) - (b.created || 0));
@@ -727,17 +737,20 @@ document.addEventListener('drop', (e) => {
   else if (me && me.ws !== t.dataset.wsl) api.invoke('agent-move', { id, ws: t.dataset.wsl }).catch((err) => sideToast(String(err.message || err)));
   else api.invoke('agent-under', { id, parent: '' }).catch((err) => sideToast(plainErr(err)));
 });
-// Someone else's project, dragged onto another workspace's label, moves there with its agents.
-let dragTheirs = '';
+// Someone else's project, dragged onto another workspace's label, moves there with its agents. (dragTheirs: above, as its row says it)
 const theirsAt = (e) => { const t = dragTheirs && e.target.closest && e.target.closest('[data-wsl]'), p = t && projectBy(dragTheirs); return p && p.ws !== t.dataset.wsl ? t : null; };
-document.addEventListener('dragstart', (e) => { const r = e.target.closest && e.target.closest('.prow[draggable]'); if (!r) return; dragTheirs = r.dataset.project; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('pylon/project', dragTheirs); });
-document.addEventListener('dragend', () => { dragTheirs = ''; });
+document.addEventListener('dragstart', (e) => { const r = e.target.closest && e.target.closest('[data-theirs]'); if (!r) return; dragTheirs = r.dataset.theirs; setTimeout(() => { if (dragTheirs) r.classList.add('dragged'); }, 0); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('pylon/project', dragTheirs); });
+// (Its row may have been drawn anew meanwhile, and then no dragend comes; the mouse moves only once it's over.)
+const theirsLeft = () => { if (dragTheirs) { dragTheirs = ''; document.querySelectorAll('.dragged').forEach((x) => x.classList.remove('dragged')); } };
+document.addEventListener('dragend', theirsLeft);
+document.addEventListener('mousemove', (e) => { if (!e.buttons) theirsLeft(); });
 document.addEventListener('dragover', (e) => { const t = theirsAt(e); if (t) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; t.classList.add('dropon'); } });
 document.addEventListener('drop', (e) => {
   const t = theirsAt(e);
   if (!t) return;
   e.preventDefault(); t.classList.remove('dropon');
   api.invoke('project-move', { id: dragTheirs, ws: t.dataset.wsl }).catch((err) => sideToast(plainErr(err)));
+  theirsLeft();
 });
 const SUX = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 2l6 6M8 2l-6 6"/></svg>';
 const SUTICK = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.5l2.3 2.3 4.7-5.3"/></svg>';

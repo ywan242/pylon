@@ -253,7 +253,8 @@ function offerVisit(link, page) {
   if (!page) bringUp();
   const no = (title, detail) => prompt({ title, detail, tone: 'needs', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
   if (guests && Object.values(guests.data.invites).some((x) => x.room === L.room)) { no('That’s your own link', 'Send it to the person it’s for.'); return true; }
-  prompt({ title: `${L.from} shares ${L.agents.length === 1 && L.agents[0].length === 1 ? 'an agent' : 'agents'} with you`, agents: L.agents.map(([name, ...team]) => ({ name, team })), detail: `${L.agents.length === 1 && L.agents[0].length === 1 ? 'It joins' : 'They join'} your left panel. You and ${L.from} write in the same conversations, and see all of them.`,
+  const one = L.agents.length === 1 && L.agents[0].length === 1;
+  prompt({ title: `${L.from} shares ${one ? 'an agent' : 'agents'} with you`, agents: L.agents.map(([name, ...team]) => ({ name, team })), detail: `${one ? 'It joins' : 'They join'} your left panel, under ${PLACE.sharedName({ workspaces, settings })}. You and ${L.from} write in the same ${one ? 'conversation, and see all of it' : 'conversations, and see all of them'}.`,
     buttons: [{ id: 'add', label: 'Add', primary: true }, { id: 'no', label: 'Not now' }] }, async (choice) => {
     if (choice !== 'add') return;
     try {

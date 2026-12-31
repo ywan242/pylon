@@ -58,6 +58,8 @@ h2.g.first { padding-top: 4px; }
 .r time { color: var(--text-faint); font-size: 13px; flex: none; }
 .list .r { min-height: 56px; }
 .r.d1 { padding-left: 44px; } .r.d2 { padding-left: 68px; } .r.d3 { padding-left: 92px; }
+/* Someone else's, shared with the user: whose, and fainter with their Mac off. */
+.r .yof { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); font-size: 14px; } .r.off b { color: var(--text-dim); } .r.off .mk { opacity: .5; }
 /* A project: a plain icon where an agent has its letter; the button of a part at its heading. */
 .fpl { width: 28px; display: grid; place-items: center; flex: none; color: var(--text-dim); }
 .fpg { display: flex; justify-content: space-between; align-items: center; } .fpg button { font: inherit; color: var(--text); min-height: 44px; margin: -12px -12px -12px 0; padding: 0 12px; }

@@ -5,17 +5,21 @@ const fs = require('fs');
 const path = require('path');
 
 // The workspace "Shared", known by its id, so it may have another name. Gone or archived, the user's own of that name is
-// it, or a new one is made. o: { workspaces, settings, made(w) }. → its id
-function sharedWs({ workspaces, settings, made }) {
-  const live = workspaces.list(), same = (n) => (w) => w.name.toLowerCase() === n.toLowerCase();
-  let w = live.find((x) => x.id === settings.get('sharedWs')) || live.find(same('Shared'));
-  if (!w) {
-    // (An archived one keeps its name.)
-    let n = 'Shared';
-    for (let i = 2; live.concat(workspaces.archived).some(same(n)); i++) n = `Shared ${i}`;
-    w = workspaces.add(n);
-    made(w);
-  }
+// it, or a new one is made. o: { workspaces, settings, made(w) }
+const called = (n) => (w) => w.name.toLowerCase() === n.toLowerCase();
+const sharedNow = ({ workspaces, settings }) => workspaces.list().find((x) => x.id === settings.get('sharedWs')) || workspaces.list().find(called('Shared'));
+// Its name, also before it's made. (An archived one keeps its own.)
+function sharedName(o) {
+  const w = sharedNow(o), all = o.workspaces.list().concat(o.workspaces.archived);
+  let n = 'Shared';
+  for (let i = 2; !w && all.some(called(n)); i++) n = `Shared ${i}`;
+  return w ? w.name : n;
+}
+// → its id
+function sharedWs(o) {
+  const { workspaces, settings, made } = o;
+  let w = sharedNow(o);
+  if (!w) { w = workspaces.add(sharedName(o)); made(w); }
   if (settings.get('sharedWs') !== w.id) settings.set('sharedWs', w.id);
   return w.id;
 }
@@ -45,4 +49,4 @@ function moveVisit(v, ws, { visits, wsDir, moved }) {
   for (const [from, to] of done) moved(from, to);
   return true;
 }
-module.exports = { sharedWs, moveVisit };
+module.exports = { sharedWs, sharedName, moveVisit };

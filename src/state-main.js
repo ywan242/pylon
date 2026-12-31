@@ -101,6 +101,8 @@ const USE_MS = 15000;
 let useTimer = null;
 // A connection's address, as its row says it.
 const whereIs = (c) => (c.kind === 'web' ? c.url : c.kind === 'api' ? c.baseUrl : c.kind === 'ssh' ? `${c.user ? c.user + '@' : ''}${c.host || ''}` : '') || '';
+// Others' projects, shared with the user, as the left panel and the phone list them.
+const theirsLive = () => (visits ? visits.live() : []).map((v) => ({ id: v.id, name: v.name, ws: workspaces.of(v.ws).id, created: v.added, there: { from: v.from, on: visits.on_(v.id) } }));
 function pylState() {
   const act = tabs.active;
   const cur = act ? tabView(act) : null;
@@ -117,7 +119,7 @@ function pylState() {
     conns: conns.list().filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, setup: settingUp ? settingUp.view(c) : null, need: connNeeds(c), here: inNow(c), name: c.name, kind: c.kind, where: whereIs(c), state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     files: { page: filesShown(act) },
-    tasks: taskList(activeTask), needs: needsList().length, projects: projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, created: x.created, ...(ofPylon(x) ? { pylon: true } : {}) })).concat((visits ? visits.live() : []).map((v) => ({ id: v.id, name: v.name, ws: workspaces.of(v.ws).id, created: v.added, there: { from: v.from, on: visits.on_(v.id) } }))), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setNeeds: settingsNeedsNow() + aiNeeds(), aiTrouble: aiView(), prefs: prefs(), ws: wsView(), pylOnPath: pylOnPathNow(),
+    tasks: taskList(activeTask), needs: needsList().length, projects: projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, created: x.created, ...(ofPylon(x) ? { pylon: true } : {}) })).concat(theirsLive()), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setNeeds: settingsNeedsNow() + aiNeeds(), aiTrouble: aiView(), prefs: prefs(), ws: wsView(), pylOnPath: pylOnPathNow(),
     devices: devices ? devices.view(usedThere()) : null,
     talk: talkHere(),
     update: updater && updater.state().ready ? updater.state().ready : '',
@@ -166,5 +168,5 @@ function dockDot() {
 }
 
 module.exports = { take,
-  tabView, USE_MS, pylState, thereOn, thereFrom, thereRaw, stOf, thereAsk, thereView, forThem, stateSaid, sendState, atWork,
+  tabView, USE_MS, pylState, thereOn, thereFrom, thereRaw, stOf, thereAsk, theirsLive, thereView, forThem, stateSaid, sendState, atWork,
   dockDot };

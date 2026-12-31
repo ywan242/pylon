@@ -37,7 +37,7 @@ const { withCsp } = require('./ground');
 //   shelf-main: shelf
 //   signin-main: signedInAt
 //   sites-main: look
-//   state-main: thereView forThem
+//   state-main: theirsLive thereView forThem
 //   taskview-main: taskList
 //   terminal-main: runsNow runAsk runOut runInTaskTerm runStop runAnswer
 //   things-main: videoMain
@@ -50,7 +50,7 @@ let conns, workspaces, wsOfTask, look, cardsOver, firstOf, thingsNow, taskName, 
   attachThumb, videoMain, apps, linkedDesign, file, shelf, bundle, projects, theirsLink, theirsCopy, pastList, needsPastNow,
   taskList, stepsNow, runInTaskTerm, runStop, runAnswer, offMay, screenPhone, replyTask, attachMove, answerTask, answeredHere,
   answer, stopTask, sendNow, attachPut, phoneVoice, voiceScreen, trace, ofPylon, projectView, projectJobs, projectJob, projectFile, projectAdd, improve,
-  projectBack, agentMake, talkPhone, talkSeen, aiView, aiKey, usageAsk, usageNow, AI_NAME, aiPaused;
+  projectBack, agentMake, talkPhone, talkSeen, aiView, aiKey, usageAsk, usageNow, AI_NAME, aiPaused, theirsLive;
 function take(o) {
   ({ conns = conns, workspaces = workspaces, wsOfTask = wsOfTask, look = look, cardsOver = cardsOver, firstOf = firstOf,
     thingsNow = thingsNow, taskName = taskName, thereView = thereView, needsIn = needsIn, atRest = atRest,
@@ -67,7 +67,8 @@ function take(o) {
     attachPut = attachPut, phoneVoice = phoneVoice, voiceScreen = voiceScreen, trace = trace, ofPylon = ofPylon,
     projectView = projectView, projectJobs = projectJobs, projectJob = projectJob, projectFile = projectFile, projectAdd = projectAdd, improve = improve, projectBack = projectBack,
     agentMake = agentMake, talkPhone = talkPhone, talkSeen = talkSeen, aiView = aiView, aiKey = aiKey, usageAsk = usageAsk,
-    usageNow = usageNow, AI_NAME = AI_NAME, aiPaused = aiPaused } = o);
+    usageNow = usageNow, AI_NAME = AI_NAME, aiPaused = aiPaused,
+    theirsLive = theirsLive } = o);
 }
 
 /* What a phone may see and do (phone.js): conversations the left panel lists, and their cards. */
@@ -218,7 +219,7 @@ const forPhones = () => ({
   seen: (id) => { const t = phoneMay(id); if (t && t.unseen) conns.updateTask(id, { unseen: false }); },
   save: (name, type, data) => attachPut({ name, type, data }), pic: phonePic, view: phoneView, bytes: phoneBytes, sound: phoneSound,
   voice: (who, a) => phoneVoice(who, a), limits: limitsPhone, talk: talkPhone, looked: () => { voiceScreen(); talkSeen(); }, noKeys: (tap) => trace('phone', tap ? `tap: ${tap}` : 'the message box was tapped and no keyboard came: a new box'),
-  projects: () => projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, ...(ofPylon(x) ? { pylon: true } : {}) })),
+  projects: () => projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, ...(ofPylon(x) ? { pylon: true } : {}) })).concat(theirsLive()),
   project: {
     look: async (id, rel) => { const [v, jobs] = await Promise.all([projectView(id, rel), projectJobs(id)]); return v && Object.assign(v, { versions: v.versions.slice(0, 100), jobs }); },
     job: (id, job) => projectJob(id, job),

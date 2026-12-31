@@ -256,8 +256,10 @@ function homeOf(rows, spaces, mac, projects) {
     const mine = rows.filter((r) => r.ws === w.id && r.agent), ids = new Set(mine.map((r) => r.id)), out = [];
     const walk = (p, d) => { for (const r of mine.filter((x) => (ids.has(x.parent) ? x.parent : '') === p).sort((a, b) => !!b.assistant - !!a.assistant || (a.created || 0) - (b.created || 0))) { out.push({ id: r.id, name: r.name, d, ...(r.project ? { pj: r.project } : {}), line: lineOf(r.task), mark: r.status === 'needs' ? 'needs' : r.status === 'running' ? 'work' : r.paused ? 'paused' : r.unseen ? 'new' : '', ...(r.paused ? { paused: r.paused } : {}) }); walk(r.id, d + 1); } };
     walk('', 0);
-    const pj = (projects || []).filter((x) => x.ws === w.id).map(({ id, name, pylon }) => ({ id, name, ...(pylon ? { pylon } : {}) }));
-    return Object.assign({ name: w.name, rows: out }, pj.length ? { projects: pj } : {});
+    const pj = (projects || []).filter((x) => x.ws === w.id && !x.there).map(({ id, name, pylon }) => ({ id, name, ...(pylon ? { pylon } : {}) }));
+    // Someone else's, shared with the user, are apart: they have no page of their own.
+    const th = (projects || []).filter((x) => x.ws === w.id && x.there).map((x) => ({ id: x.id, name: x.name, from: x.there.from, ...(x.there.on ? {} : { off: true }) }));
+    return Object.assign({ name: w.name, rows: out }, pj.length ? { projects: pj } : {}, th.length ? { theirs: th } : {});
   }).filter((g) => g.rows.length || g.projects);
   return { mac, needs, groups };
 }

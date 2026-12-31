@@ -226,7 +226,8 @@ A guest is trusted as someone with the user's agent in hand: it does for them wh
 page at `/g/`). Opened in the guest's Pylon it asks there, then the two talk over the sealed link devices use. A guest is no device:
 they reach only the calls in src/guests.js, each for an agent that's shared with them now.
 
-**On the guest's Mac** the agents stand in the left panel under the project's name with whose they are, or "Offline". Their
+**On the guest's Mac** the agents stand in the left panel under the project's name with whose it is ("Lily", or "Lily, offline"); one agent
+with the project's own name is one row (`theirsOne` in ui/app.js, `theirs` in phone/app.js). Their
 conversations are of kind `there` (`task.there`; state-main.js, `thereOn` and what follows it): kept here, so they can be read while the
 owner's Mac is off, and carried out there, so nothing of them runs here. Such a conversation is always at rest here
 (`status: 'done'`); how it stands is `stOf(t)`. A message written meanwhile waits (`out`) and goes when the owner's Mac is on
