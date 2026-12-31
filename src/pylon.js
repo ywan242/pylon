@@ -5359,11 +5359,12 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       + skillsOf(ctx).filter((k) => !k.app || !builds).map(skillLine).join('\n');
   }
   const skillFind = (ctx, w) => { w = String(w || '').toLowerCase(); return skillsOf(ctx).find((k) => k.id === w || k.cmd === w || k.name.toLowerCase() === w || (w === 'cal' && k.id === 'calendar') || (w === 'sheet' && k.id === 'sheets')); };
-  async function skillBody(k, ctx) {
-    if (!k.app) return `${k.name}: ${k.when}.\n${k.how}\n\n${APP_HELP[k.id] || ''}`.trim();
+  async function skillBody(k, ctx, omitHelp = false) {
+    if (!k.app) return `${k.name}: ${k.when}.\n${k.how}\n\n${omitHelp ? '' : APP_HELP[k.id] || ''}`.trim();
     if (k.app.guide) { try { const r = await runCommand([k.cmd, 'guide'], ctx); if (r && !r.code && r.out) return `${r.out}\n\nIts commands: pyl ${k.cmd} help`; } catch (e) { /* its help, then */ } }
     return k.app.help || `pyl ${k.cmd} help`;
   }
+  const helpTurn = new Map(); // Full command reference already returned this turn.
   const skillShown = new Set(); // task|crew member|skill: its guide has been given
   async function skillsCmd(argv, ctx) {
     const [sub, ...rest] = argv;
@@ -5398,13 +5399,19 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // The first use of a skill's app in a task (by its agent, or a crew member) comes with the skill.
     // (Not with a slip, where it would bury the one line, nor --json, which a script reads as it is.)
     if (ctx.task && r && !r.run && r.code !== 77 && r.code !== 64 && !argv.includes('--json')) {
-      const k = skillFind(ctx, argv[0]);
+      const helpFirst = /^(help|--help|-h)$/.test(argv[0]);
+      const k = skillFind(ctx, helpFirst ? argv[1] : argv[0]);
       const key = k && `${ctx.task}|${ctx.crew || ''}|${k.id}`;
       // pyl <app> help doesn't count (it's only the commands); pyl <app> guide is the skill itself.
-      if (k && !skillShown.has(key) && !/^(help|--help|-h)$/.test(argv[1] || '')) {
+      if (k && !skillShown.has(key) && !k.app && !r.code && r.out && r.out === APP_HELP[k.id]) {
+        const turn = conns.task(ctx.task)?.turnAt;
+        if (turn) helpTurn.set(key, turn);
+      } else if (!helpFirst && k && !skillShown.has(key) && !/^(help|--help|-h)$/.test(argv[1] || '')) {
+        const seen = helpTurn.get(key);
+        helpTurn.delete(key);
         skillShown.add(key);
         if (argv[1] !== 'guide') {
-          let body = ''; try { body = await skillBody(k, ctx); } catch (e) { /* none */ }
+          let body = ''; try { body = await skillBody(k, ctx, seen && seen === conns.task(ctx.task)?.turnAt); } catch (e) { /* none */ }
           if (body) r = Object.assign({}, r, { skill: `[${k.name}, the first time in this task: how to use it]\n${body}\n[end of ${k.name}'s guide]` });
         }
       }
