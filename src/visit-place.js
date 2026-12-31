@@ -1,0 +1,48 @@
+'use strict';
+// Where someone else's project (src/visit.js) stands in the left panel: joined, in the workspace "Shared"; then wherever the
+// user moves it. Only here: its owner's Mac isn't told.
+const fs = require('fs');
+const path = require('path');
+
+// The workspace "Shared", known by its id, so it may have another name. Gone or archived, the user's own of that name is
+// it, or a new one is made. o: { workspaces, settings, made(w) }. → its id
+function sharedWs({ workspaces, settings, made }) {
+  const live = workspaces.list(), same = (n) => (w) => w.name.toLowerCase() === n.toLowerCase();
+  let w = live.find((x) => x.id === settings.get('sharedWs')) || live.find(same('Shared'));
+  if (!w) {
+    // (An archived one keeps its name.)
+    let n = 'Shared';
+    for (let i = 2; live.concat(workspaces.archived).some(same(n)); i++) n = `Shared ${i}`;
+    w = workspaces.add(n);
+    made(w);
+  }
+  if (settings.get('sharedWs') !== w.id) settings.set('sharedWs', w.id);
+  return w.id;
+}
+
+// Its conversations' folders go along, as they're in their workspace's. All of them, or none.
+// o: { visits, wsDir(ws), moved(from, to): a folder has another place }. → whether it moved
+function moveVisit(v, ws, { visits, wsDir, moved }) {
+  if (!v || v.over || v.ws === ws) return false;
+  const T = visits.o.tasks, done = [];
+  try {
+    for (const t of T.of(v)) {
+      const from = T.dir(t.id), to = path.join(wsDir(ws), 'Tasks', t.id);
+      if (from === to) continue;
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.renameSync(from, to);
+      done.push([from, to]);
+    }
+  } catch (e) {
+    for (const [from, to] of done) try { fs.renameSync(to, from); } catch (e2) { console.error('Moving it back:', e2.message); }
+    throw new Error(`Couldn’t move ${v.name}: ${e.message}`);
+  }
+  visits.placed(v, ws, done);
+  for (const t of T.of(v)) {
+    const out = (t.there.out || []).map((m) => Object.assign({}, m, { files: (m.files || []).map((f) => visits.nowAt(f)) }));
+    T.set(t.id, { ws, there: Object.assign({}, t.there, { out }) });
+  }
+  for (const [from, to] of done) moved(from, to);
+  return true;
+}
+module.exports = { sharedWs, moveVisit };

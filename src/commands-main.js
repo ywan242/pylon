@@ -17,7 +17,7 @@ const SCR = require('./screens');
 //   projects-main: agentProject openProject projectNew projects projectArchive projectAdd
 //   run-main: taskRunners runTask tabManual
 //   screen-main: onScreen
-//   share-main: linkJoin
+//   share-main: linkJoin visitMove
 //   shelf-main: agentFiles openFiles shelfPin
 //   signin-main: accountsOf
 //   sites-main: siteSuggest
@@ -39,7 +39,7 @@ let conns, answer, asksLive, refusals, cmdScope, pylon, keepOk, taskName, turnKe
   switchWs, openTask, setSideHidden, renameTask, agentFiles, openFiles, shelfPin, bundle, deleteTask, along, giveKeys,
   agentMake, commentPage, commentPick, showBeside, paneKey, agentMove, agentUnder, agentProject, openProject, projectNew,
   projects, sendPages, openOwn, visits, projectArchive, projectAdd, agentSystem, agentMemPath, memOf, memPath, removeWs,
-  siteSuggest, mailNow, wsView, dialogShut, connAdd, accountsOf, talkOk, talkCmd;
+  siteSuggest, mailNow, wsView, dialogShut, connAdd, accountsOf, talkOk, talkCmd, visitMove;
 function take(o) {
   ({ conns = conns, answer = answer, asksLive = asksLive, refusals = refusals, cmdScope = cmdScope, pylon = pylon, keepOk = keepOk,
     taskName = taskName, turnKeys = turnKeys, taskRunners = taskRunners, stillWaiting = stillWaiting, runTask = runTask,
@@ -61,7 +61,8 @@ function take(o) {
     projectNew = projectNew, projects = projects, sendPages = sendPages, openOwn = openOwn, visits = visits,
     projectArchive = projectArchive, projectAdd = projectAdd, agentSystem = agentSystem, agentMemPath = agentMemPath,
     memOf = memOf, memPath = memPath, removeWs = removeWs, siteSuggest = siteSuggest, mailNow = mailNow, wsView = wsView,
-    dialogShut = dialogShut, connAdd = connAdd, accountsOf = accountsOf, talkOk = talkOk, talkCmd = talkCmd } = o);
+    dialogShut = dialogShut, connAdd = connAdd, accountsOf = accountsOf, talkOk = talkOk, talkCmd = talkCmd,
+    visitMove = visitMove } = o);
 }
 
 // One pyl command, in a scope of its own. waits: told as it begins and ends to wait for the user (did.js).
@@ -235,6 +236,7 @@ async function command(cmd, arg) {
     case 'project-rename': { const ok = projects().rename(String(arg.id), arg.name); pushState(); sendPages('project', arg.id); return ok; }
     case 'project-reveal': { const p = projects().get(String(arg)); if (p) openOwn(projects().dir(p.id)); return !!p; }
     case 'project-archive': { const V = visits && visits.get(String(arg)); return V ? visits.leave(V).then(() => true) : projectArchive(String(arg)); }
+    case 'project-move': return visitMove((arg || {}).id, (arg || {}).ws);
     case 'project-drop': return projectAdd((arg || {}).id, (arg || {}).paths);
     case 'agent-memory': { const t = conns.task(String(arg)); if (!t || t.kind !== 'agent') return false; agentSystem(t); openOwn(agentMemPath(t)); return true; }
     case 'ws-memory': { const w = workspaces.get(String(arg)); if (!w) return false; memOf(w.id).ensure(); openOwn(memPath(w.id)); return true; }

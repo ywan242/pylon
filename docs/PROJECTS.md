@@ -233,6 +233,11 @@ owner's Mac is off, and carried out there, so nothing of them runs here. Such a 
 again; until then it can be taken back. Whatever takes any conversation by its id has to say what it does with one of these: most
 refuse, or pass it on.
 
+Joined, it stands in the workspace "Shared" (src/visit-place.js), made with the first one and known by its id (`sharedWs` in the
+settings), so it may be renamed; gone or archived, the next one makes another. The user moves the whole project to any workspace, by
+dragging it onto the workspace's name or in its ⋯ menu (`project-move`): its conversations and their folders go along, its owner
+isn't told. One of its agents alone stays on it.
+
 **What a guest can open** (src/theirs.js, ui/pages/theirs.js). The designs, notes, sheets and dashboards that are part of the
 conversation: on a card in it, linked in the agent's words, or made or opened by its commands (`Parts`; one it only read is not).
 The owner's Mac decides, each time: a `look` for anything else gets `not`, never the thing. It says in the event `things` which

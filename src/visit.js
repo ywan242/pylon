@@ -71,7 +71,7 @@ function below(rel) {
 class Visits extends EventEmitter {
   constructor(o) {
     super();
-    this.o = o; this.links = new Map(); this.data = { list: [] };
+    this.o = o; this.links = new Map(); this.moves = new Map(); this.data = { list: [] };
     try { if (fs.existsSync(o.file)) this.data = Object.assign(this.data, JSON.parse(o.safe.decryptString(Buffer.from(fs.readFileSync(o.file, 'utf8'), 'base64')))); } catch (e) { console.error('Visits:', e.message); this.shut = true; }
   }
   // (What couldn't be opened isn't written over.)
@@ -85,17 +85,28 @@ class Visits extends EventEmitter {
   older(id) { const g = this.links.get(id); return !!g && !!g.older; }
   on_(id) { const g = this.links.get(id); return !!g && g.on && g.link.isOpen; }
 
-  /* An invitation, taken: L from parseInvite. → the project here. */
+  /* An invitation, taken: L from parseInvite. ws: the workspace it goes into, or what gives it, asked once it's joined (a link
+     that's no good makes none). → the project here. */
   async join(L, ws, signal) {
     if (this.shut || !this.o.safe.isEncryptionAvailable()) throw new Error('Pylon can’t open its Keychain, where the project’s key is kept.');
     const was = this.data.list.find((v) => v.invite === L.room);
     if (was && !was.over) return was;
     const j = await joinLink(L, { name: this.o.me(), kind: 'mac', signal });
-    const v = { id: 'v' + crypto.randomBytes(5).toString('hex'), ws, invite: L.room, name: L.project, from: first(L.from), key: j.key, room: j.room, relay: j.relay, added: Date.now(), over: 0, agents: [] };
+    const v = { id: 'v' + crypto.randomBytes(5).toString('hex'), ws: typeof ws === 'function' ? ws() : ws, invite: L.room, name: L.project, from: first(L.from), key: j.key, room: j.room, relay: j.relay, added: Date.now(), over: 0, agents: [] };
     this.data.list.push(v); this.save();
     this.o.outside(() => this.open(v));
     this.o.changed(v);
     return v;
+  }
+  // It has another workspace, its conversations' folders ([from, to]) with it (src/visit-place.js). What's on its way to or from
+  // one of them goes on in the new place (nowAt).
+  placed(v, ws, dirs) {
+    v.ws = ws; this.save();
+    for (const [from, to] of dirs) { this.moves.delete(to); this.moves.set(from, to); }
+  }
+  nowAt(f) {
+    for (let d; (d = [...this.moves.keys()].find((x) => f === x || f.startsWith(x + path.sep)));) f = this.moves.get(d) + f.slice(d.length);
+    return f;
   }
   open(v) {
     const l = new Link({ key: v.key, room: v.room, relay: v.relay, home: false }), g = { link: l, on: false, talks: 0, words: new Map() };
@@ -234,7 +245,7 @@ class Visits extends EventEmitter {
   async send(v, paths) {
     const ids = [];
     for (const p of paths || []) {
-      const f = crypto.randomBytes(8).toString('hex'), b = await fs.promises.readFile(p);
+      const f = crypto.randomBytes(8).toString('hex'), b = await fs.promises.readFile(this.nowAt(p));
       if (b.length > MAX) throw new Error(`${path.basename(p)} is over 50 MB.`);
       for (let at = 0; at === 0 || at < b.length; at += PIECE) await this.call(v, 'file', { f, name: path.basename(p), first: !at, last: at + PIECE >= b.length, d: b.subarray(at, at + PIECE).toString('base64') });
       ids.push(f);
@@ -263,12 +274,13 @@ class Visits extends EventEmitter {
       parts.push(b); at += b.length;
       if (!size) break;
     }
+    to = this.nowAt(to); root = this.nowAt(root);
     fs.mkdirSync(path.dirname(to), { recursive: true });
     if (!KEEP.within(KEEP.real(path.dirname(to)), KEEP.real(root))) throw new Error('That file has no place here.');
     const half = `${to}.${crypto.randomBytes(4).toString('hex')}`;
     fs.writeFileSync(half, Buffer.concat(parts), { flag: 'wx', mode: 0o600 });
-    try { await mark(half); fs.renameSync(half, to); } catch (e) { fs.rmSync(half, { force: true }); throw e; }
-    return to;
+    try { await mark(half); fs.renameSync(this.nowAt(half), this.nowAt(to)); } catch (e) { fs.rmSync(this.nowAt(half), { force: true }); throw e; }
+    return this.nowAt(to);
   }
   // What the files kept without asking come to.
   held(v) { let n = 0; for (const t of this.o.tasks.of(v)) for (const f of Object.keys(t.there.got || {})) try { n += fs.statSync(path.join(this.o.tasks.dir(t.id), f)).size; } catch (e) { /* not here */ } for (const t of this.o.tasks.of(v)) for (const f of this.kept(t)) n += f.size; return n; }
@@ -376,7 +388,7 @@ class Visits extends EventEmitter {
         let room = FILES - this.held(v);
         for (const [n, at] of due) {
           if (got[n] === at || !this.on_(v.id)) continue;
-          try { await this.take(v, (from) => this.call(v, 'shown', { agent: t.there.agent, name: n, from }), path.join(dir, n), dir, Math.max(0, Math.min(room, MAX))); room -= fs.statSync(path.join(dir, n)).size; delete later[n]; } catch (e) { if (!this.on_(v.id)) break; if (e.size) later[n] = e.size; else console.error('Visits, a file:', e.message); }
+          try { const f = await this.take(v, (from) => this.call(v, 'shown', { agent: t.there.agent, name: n, from }), path.join(dir, n), dir, Math.max(0, Math.min(room, MAX))); room -= fs.statSync(f).size; delete later[n]; } catch (e) { if (!this.on_(v.id)) break; if (e.size) later[n] = e.size; else console.error('Visits, a file:', e.message); }
           got[n] = at; this.o.tasks.set(one, { there: Object.assign({}, t.there, { got: Object.assign({}, got), later: Object.assign({}, later) }) });
         }
         await this.renew(v, t);

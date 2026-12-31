@@ -13,15 +13,18 @@ const SHARE = require('./shared');
 const SCR = require('./screens');
 const USE = require('./usage');
 const THEIRS = require('./theirs');
+const PLACE = require('./visit-place');
 const PV = require('./phone-view');
 const crypto = require('crypto');
 // Handed in (main.js, give):
 //   asks-main: prompt answer
+//   attach-main: attachedMoved
 //   connections-main: openConn
 //   export-main: designOut noteOut theirSheetOut
 //   ground: RELAY wsNow pushState sendPages kindOf send param taskName
 //   layout-main: paneNow
 //   made-main: appOpened openNote openDesign inWelcome
+//   mail-main: mailNow
 //   main: settings conns workspaces apps devices visits guests
 //   messages-main: replyTask
 //   projects-main: openProject
@@ -33,7 +36,7 @@ const crypto = require('crypto');
 let settings, RELAY, bundle, conns, prompt, wsNow, switchWs, workspaces, apps, pushState, appOpened, sendPages, usedThere,
   sheetsConn, kindOf, openConn, openSheet, openNote, openDesign, openAgain, devices, toast, bringUp, send, visits, paneNow,
   guests, openProject, answer, inWelcome, openSettings, thereFrom, param, designOut, noteOut, theirSheetOut, taskName,
-  replyTask;
+  replyTask, mailNow, attachedMoved;
 function take(o) {
   ({ settings = settings, RELAY = RELAY, bundle = bundle, conns = conns, prompt = prompt, wsNow = wsNow, switchWs = switchWs,
     workspaces = workspaces, apps = apps, pushState = pushState, appOpened = appOpened, sendPages = sendPages,
@@ -41,7 +44,8 @@ function take(o) {
     openNote = openNote, openDesign = openDesign, openAgain = openAgain, devices = devices, toast = toast, bringUp = bringUp,
     send = send, visits = visits, paneNow = paneNow, guests = guests, openProject = openProject, answer = answer,
     inWelcome = inWelcome, openSettings = openSettings, thereFrom = thereFrom, param = param, designOut = designOut,
-    noteOut = noteOut, theirSheetOut = theirSheetOut, taskName = taskName, replyTask = replyTask } = o);
+    noteOut = noteOut, theirSheetOut = theirSheetOut, taskName = taskName, replyTask = replyTask, mailNow = mailNow,
+    attachedMoved = attachedMoved } = o);
 }
 
 /* ---------- Sharing (share.js): Sheets and Notes say what they share; the rest is here ---------- */
@@ -230,6 +234,15 @@ const JOIN_WHY = { old: (L) => `Ask ${L.from} for a new one.`, used: (L) => `It 
 let openWhen = ''; // one just joined: its first agent opens once it has come
 const opensWhen = () => openWhen;
 const setOpenWhen = (v) => { openWhen = v; };
+// The workspace it goes into. One can't be made: it's in the one shown.
+const sharedPlace = () => { try { return PLACE.sharedWs({ workspaces, settings, made: (w) => { bundle(w.id); mailNow().mail(w.id); sendPages('ws', null); } }); } catch (e) { console.error('The workspace Shared:', e.message); return wsNow(); } };
+// Moved to another workspace by the user, with its agents and all that was said.
+function visitMove(id, ws) {
+  const v = visits && visits.get(String(id)), w = workspaces.list().find((x) => x.id === String(ws || ''));
+  if (!v || !w || !PLACE.moveVisit(v, w.id, { visits, wsDir: (x) => workspaces.dir(x), moved: attachedMoved })) return false;
+  pushState(); sendPages('tasks', null);
+  return true;
+}
 function offerVisit(link, page) {
   const L = visits && parseInvite(link), own = String(process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY).replace(/\/+$/, '');
   if (!L) return false;
@@ -240,13 +253,11 @@ function offerVisit(link, page) {
   if (!page) bringUp();
   const no = (title, detail) => prompt({ title, detail, tone: 'needs', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
   if (guests && Object.values(guests.data.invites).some((x) => x.room === L.room)) { no('That’s your own link', 'Send it to the person it’s for.'); return true; }
-  const wl = workspaces.list();
   prompt({ title: `${L.from} shares ${L.agents.length === 1 && L.agents[0].length === 1 ? 'an agent' : 'agents'} with you`, agents: L.agents.map(([name, ...team]) => ({ name, team })), detail: `${L.agents.length === 1 && L.agents[0].length === 1 ? 'It joins' : 'They join'} your left panel. You and ${L.from} write in the same conversations, and see all of them.`,
-    fields: wl.length > 1 ? [{ name: 'ws', label: 'Into', options: wl.map((w) => ({ value: w.id, label: w.name })), value: wsNow() }] : [],
-    buttons: [{ id: 'add', label: 'Add', primary: true }, { id: 'no', label: 'Not now' }] }, async (choice, values) => {
+    buttons: [{ id: 'add', label: 'Add', primary: true }, { id: 'no', label: 'Not now' }] }, async (choice) => {
     if (choice !== 'add') return;
     try {
-      const v = await visits.join(L, workspaces.get(values && values.ws) ? values.ws : wsNow());
+      const v = await visits.join(L, sharedPlace);
       // The link's own page, if it was opened here, has done its job.
       for (const t of tabs.all().slice()) if (t.wc.getURL().includes(`/g/${L.room}`)) tabs.close(t.id);
       if (!openProject(v.id)) openWhen = v.id;
@@ -344,5 +355,5 @@ async function theirsCommand(t, a) {
 
 module.exports = { take,
   shareNow, appShareNow, catalogNow, shareBy, sheetItem, startSharing, noteGone, shareCommand, offerShare, linksEarly,
-  linkOpened, connectPage, opensWhen, setOpenWhen, linkJoin, connectedNotice, usageNotice, usageTold, theirsCopy, theirsPic,
+  linkOpened, connectPage, opensWhen, setOpenWhen, linkJoin, visitMove, connectedNotice, usageNotice, usageTold, theirsCopy, theirsPic,
   theirsLink, theirsCommand };

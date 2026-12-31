@@ -11,6 +11,7 @@ const DEFAULTS = {
   uiText: 'default',      // small | default | large
   pageZoom: 100,          // default zoom for web pages, in percent
   pylonProject: '',       // the project whose agents change Pylon itself: here, where no agent writes
+  sharedWs: '',           // the workspace others' projects go into (src/visit-place.js), by its id
   assistantMade: false,   // Assistant, the agent Pylon comes with, was made (once: the user may archive it)
   welcomed: false,        // Welcome was done (an AI connected, Start pressed): it never shows again
   tabsAt: 'top',          // top (a tab strip) | left (the tab column)
