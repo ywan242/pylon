@@ -103,7 +103,7 @@ function wstepHtml(t, { x: it, in: did }) {
   if (s.kind === 'compacted') return box(`<div class="say wsay">${compactSays(s.at, clockAt)}</div>`);
   if (it.cmd || s.kind !== 'text') return box(rowHtml(t, it, true));
   const key = 's' + i, open = did.length > 0 && T.groups.has(key);
-  return box(`<div class="say wsay"${did.length ? ` data-step="${i}" role="button" tabindex="0" aria-expanded="${open}"` : ''}>${sayHtml(s.text, t, s.at)}</div>${open ? inner() : ''}`);
+  return box(`<div class="say wsay"${rowSpace(clockAt(s.at))}${did.length ? ` data-step="${i}" role="button" tabindex="0" aria-expanded="${open}"` : ''}>${sayHtml(s.text, t, s.at)}</div>${open ? inner() : ''}`);
 }
 const firstOf = (s) => noHash(gist(s.text).first) || (s.files || []).map((p) => p.split('/').pop()).join(', ');
 // One thing it did. step: it's a step by itself, as nothing was said before it.

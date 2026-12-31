@@ -21,7 +21,7 @@ const { safely } = require('../src/typed-secret.js');
 const { runHtml, runMover, runCopied, runPicked } = require('../ui/pages/runcard.js');
 const { FADE, takes, nearer, beat, less, still, evenPace, cardPart, fadeWords } = require('../ui/pages/words.js');
 const { noHash, compactSays } = require('../ui/pages/turns.js');
-const { ownRow } = require('../ui/pages/msgrow.js');
+const { ownRow, rowSpace } = require('../ui/pages/msgrow.js');
 const { talker } = require('./voice.js');
 const { writer } = require('./saying.js');
 const { folder } = require('./fold.js');
@@ -671,7 +671,7 @@ function stepHtml({ k, x, in: did }) {
   const open = S.open.has(x.t === 'msg' ? x.k : k), inner = did.length ? `<div class="wlin">${did.map(itemHtml).join('')}</div>` : '', first = () => esc(noHash(gist(x.text).first) || [].concat(x.things || [], x.files || []).map((y) => y.name).join(', '));
   if (x.t === 'msg' && !x.to) return `<div class="wst">${open ? itemHtml(x) + inner : `<button class="wsay" data-open="${esc(x.k)}" aria-expanded="false">${esc(x.who)}: ${first()}</button>`}</div>`;
   if (x.t === 'compacted') return `<div class="wst"><div class="wsay">${compactSays(x.at, timeOf)}</div></div>`;
-  if (x.t === 'say') return `<div class="wst"><div class="say wsay"${did.length ? ` data-open="${esc(k)}" role="button" aria-expanded="${open}"` : ''}>${md(loose(x.text))}</div>${open ? inner : ''}</div>`;
+  if (x.t === 'say') return `<div class="wst"><div class="say wsay"${rowSpace(timeOf(x.at))}${did.length ? ` data-open="${esc(k)}" role="button" aria-expanded="${open}"` : ''}>${md(loose(x.text))}</div>${open ? inner : ''}</div>`;
   return `<div class="wst">${x.t === 'row' ? `<div class="wsay">${esc(x.text)}${x.bad ? '<i class="bad">failed</i>' : ''}</div>` : itemHtml(x)}</div>`;
 }
 const group = (x) => { const d = document.createElement('div'); d.className = 'list-in'; d.dataset.k = x.k; d.innerHTML = itemHtml(x); return d; };
@@ -690,7 +690,7 @@ function boxHigh(px) {
 // The work of a turn in one line (phone/fold.js).
 const folds = folder({ $, S, glide: (n) => writing.glide(n), rise: (n) => writing.rise(n), tight: () => sentMoves.room(0), call, writing, draw: (f) => drawTalk(-1, f), lost: (e) => drop(S.up ? e.message : `Not connected to ${mac()}. Try again when it’s back.`) });
 // The row under a message, once it's tapped; another tap takes it away (ui/pages/msgrow.js). What a tap does already, it still does.
-const ownRows = ownRow({ low: 14, holder: () => (S.page === 'talk' ? $('.cv') : null), still, fade: FADE, said: (ok) => drop(ok ? 'Copied.' : 'Couldn’t copy it.'), of: (e) => {
+const ownRows = ownRow({ holder: () => (S.page === 'talk' ? $('.cv') : null), still, fade: FADE, said: (ok) => drop(ok ? 'Copied.' : 'Couldn’t copy it.'), of: (e) => {
   const w = e.dataset.w, m = w === undefined ? null : S.tail[w], g = e.closest('#items > [data-k]'), x = g && folds.item(g.dataset.k), y = x && x.t === 'step' ? x.x : x, b = e.matches('.fm-msg') && e.querySelector('[data-open]'), k = b && b.dataset.open;
   const z = m || (!y || !k || y.k === k ? y : folds.item(k) || [...(x.in || []), ...(y.list || [])].find((l) => l.k === k));
   if (!z || !(m || ['you', 'say', 'msg'].includes(z.t))) return null;
