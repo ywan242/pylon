@@ -1745,7 +1745,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   const veil = (tab, x) => {
     if (Buffer.isBuffer(x)) { const s = tab.guideTyped && tab.guideTyped.size ? x.toString('utf8') : '', v = veil(tab, s); return MK.hideBuf(vault, s && v !== MK.hide(vault, s) ? Buffer.from(v) : x); }
     let s = MK.hide(vault, String(x));
-    for (const v of tab.guideTyped || []) for (const f of new Set([v, encodeURIComponent(v), JSON.stringify(v).slice(1, -1), JSON.stringify(JSON.stringify(v)).slice(3, -3)])) if (f) s = s.split(f).join('•••• (typed by the user)');
+    for (const v of tab.guideTyped || []) for (const f of MK.spellings(v)) if (f) s = s.split(f).join('•••• (typed by the user)');
     return s;
   };
   // {{key NAME}} (made-keys.js) in what goes to a connection → { text, put(): it went, so the vault says where it is }.
@@ -5826,12 +5826,12 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const fits = async (l) => (boxes.some((b) => b.pattern) ? Promise.race([tab.evalIsolated(`(${JSON.stringify(l)}).findIndex((v) => [...document.querySelectorAll('input[type=password]')].every((e) => { if (!e.pattern || !e.getClientRects().length) return true; const t = document.createElement('input'); t.pattern = e.pattern; t.value = v; return !t.validity.patternMismatch; }))`, 'pyl-new-password').catch(() => 0), new Promise((r) => setTimeout(r, 5000, 0))]) : 0);
     // (the newest first: one asked for again with another make-up)
     let it = own ? null : vault.load().filter((i) => i.kind === 'login' && i.site === site && i.fields.username === user && i.fields.password && Date.now() - (i.created || 0) < 60 * 60000).pop();
-    if (it && ((rules.max && it.fields.password.length > rules.max) || await fits([it.fields.password]) < 0)) it = null;
+    if (it && (!MK.takes(rules, it.fields.password) || await fits([it.fields.password]) < 0)) it = null;
     const fresh = !it;
     let odd = false;
     if (fresh) {
       const l = own ? [own] : MK.passwords(rules, madePassword), n = await fits(l);
-      odd = n < 0 || (!!own && ((!!rules.max && own.length > rules.max) || own.length < rules.min));
+      odd = n < 0 || !MK.takes(rules, l[n]);
       it = vault.add('login', { username: user, password: l[Math.max(0, n)] }, { site, title: conn.name });
     }
     const r = await tools.call('vault_fill', { tab_id: tab.id, item_id: it.id, made: true }, { who, user: true, task: ctx.task });

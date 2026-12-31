@@ -136,6 +136,20 @@ A message from the user never ends a sign-in: they often write while they're at 
 it?"). For an agent that can't read while its command waits (Codex, Antigravity), the command ends, the card and the
 wait stay, and it's told to run the command again (`letGo`, src/pylon.js); in without that, it's told (`signedInLate`).
 
+## A key Pylon makes itself
+
+What two services must share, or a sign-up wants, nobody has to make up: `pyl vault new <NAME>` makes it (src/made-keys.js), and
+`{{key NAME}}` puts it in a field, a call, a script's call or a server's command. The agent knows its name, what it's for, its
+make-up and where it was put (`made` on the vault's item), never the value. No card, because nothing of the user's goes anywhere;
+that holds only for these keys, in the workspace they were made in.
+
+- Not in an address: those are written down on the way. Nor is a call with one in it sent on to another place.
+- Whatever comes back to an agent goes through `MK.hide` (text) or `MK.hideBuf` (bytes): a new way for a page's, a call's or a
+  server's words to reach an agent needs it too. A page that shows a key isn't pictured (`MK.onPage`).
+- `pyl web … guide` that asks a person to make one up isn't shown the first time: its answer points here (`asksOne`). During a
+  guide the page's calls are noted without what they send, and what was typed in a box that shows dots stays hidden after it.
+- `new-password` keeps to the rules the form states (`rulesOf`, `takes`).
+
 ## A sign-in that runs out while an agent works
 
 - A website (`sessionGone`, src/pylon.js; src/ended.js): seen by its page (sent to a sign-in, also another site's; a box

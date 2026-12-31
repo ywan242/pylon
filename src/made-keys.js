@@ -62,6 +62,8 @@ function rulesOf(fields) {
   }
   return out;
 }
+// Does one keep to them?
+const takes = (r, v) => v.length >= r.min && (!r.max || v.length <= r.max) && r.sets.every((s) => [...v].some((c) => s.includes(c))) && (!r.more || [...v].every((c) => r.more.includes(c) || r.sets.join('').includes(c)));
 // Passwords for a form, the likeliest first: the page says which its pattern takes.
 function passwords(rules, usual) {
   const r = rules, n = Math.min(r.max || 200, Math.max(r.min, 20)), l = [];
@@ -133,16 +135,19 @@ function fill(vault, ws, text, how, isConn) {
 // Hidden wherever eight characters in a row are a key's (a page or a log often shows only its beginning), in any case, also
 // as an address, a page's source or base64 (a Basic sign-in) writes it.
 const LEAST = 8;
+function spellings(v) {
+  const l = new Set([v, encodeURIComponent(v), v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), JSON.stringify(v).slice(1, -1), JSON.stringify(JSON.stringify(v)).slice(3, -3)]);
+  // (base64 of it with 0, 1 or 2 characters before it, without the ends those and what follows change)
+  if (v.length >= LEAST) for (let n = 0; n < 3; n++) l.add(Buffer.from('x'.repeat(n) + v).toString('base64').replace(/=+$/, '').slice(n ? n + 1 : 0, -1));
+  return l;
+}
 let table = { sig: '', grams: new Map(), size: [] };
 function tableOf(vault) {
   const l = madeIn(vault), sig = l.map((i) => `${i.id} ${i.title} ${i.fields.value}`).join('\n');
   if (sig === table.sig) return table;
   const grams = new Map(), size = new Set();
   for (const i of l) {
-    const v = i.fields.value, forms = new Set([v, encodeURIComponent(v), v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')]);
-    // (base64 of it with 0, 1 or 2 characters before it, without the ends those and what follows change)
-    if (v.length >= 12) for (let n = 0; n < 3; n++) forms.add(Buffer.from('x'.repeat(n) + v).toString('base64').replace(/=+$/, '').slice(n ? n + 1 : 0, -1));
-    for (const f of forms) {
+    for (const f of spellings(i.fields.value)) {
       const s = f.toLowerCase(), g = Math.min(LEAST, s.length);
       size.add(g);
       for (let k = 0; k + g <= s.length; k++) if (!grams.has(s.slice(k, k + g))) grams.set(s.slice(k, k + g), i.title);
@@ -210,4 +215,4 @@ const asksOne = (say) => {
     || /\brandom (letters|characters|digits|string|key|secret|password|token)\b|\bpassword (manager|generator)\b/i.test(s);
 };
 
-module.exports = { random, rulesOf, passwords, find, add, put, say, has, fill, hide, hideBuf, shows, any, onPage, typedOn, asksOne };
+module.exports = { random, rulesOf, takes, spellings, passwords, find, add, put, say, has, fill, hide, hideBuf, shows, any, onPage, typedOn, asksOne };
