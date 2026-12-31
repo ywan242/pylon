@@ -1,12 +1,11 @@
 'use strict';
-// The small row under a message, any message: Copy and when it was written, only while that's pointed at (the Mac, task.js) or once it's
+// The small row under a message: Copy and when it was written, only while that's pointed at (the Mac, task.js) or once it's
 // tapped (the phone, phone/app.js). One element over the conversation, so nothing moves: the room under a message is always there (the CSS).
-// A step in an opened list has none: there it's at the right end of the step's first line, where the words leave room for it.
+// Only what's final has it: the user's messages, answers, other agents' messages. What an agent says on the way has none, neither while it's
+// at work (o.of says so) nor in the list its line opens.
 const ROW_COPY = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/></svg>';
 const ROW_OWN = '.you, .youfiles, .yf', ROW_OF = `${ROW_OWN}, .say, .fm-msg, .queued`;
-const ROW_IN = '.wst > .say, .abody > .say'; // (those have it in their first line)
-// A step's words leave that room (the CSS): when, its time in words; one of an earlier day is longer.
-const rowSpace = (when) => (when ? ` data-rt="${when.includes(',') ? 'far' : 'near'}"` : '');
+const ROW_NOT = '.wst, .wlin, .abody'; // (a step in a list, a subagent's)
 // The words as they were written, and with their looks for what takes those (html: '' when they have none).
 function copyWords(text, html) {
   const as = (type, s) => new Blob([s], { type });
@@ -22,7 +21,7 @@ function ownRow(o) {
   const inRow = (y) => !!el && !!y && el.contains(y);
   function messageAt(y) {
     const h = o.holder(), m = y && y.closest && h && y.closest(ROW_OF);
-    if (!m || !h.contains(m) || m.dataset.saying !== undefined) return null; // (still being written)
+    if (!m || !h.contains(m) || m.dataset.saying !== undefined || m.closest(ROW_NOT)) return null; // (still being written)
     const n = m.matches('.youfiles, .yf') ? m.nextElementSibling : null; // (a picture sent with words: those are the message)
     return m.closest('.queued') || (n && n.matches('.you') ? n : m); // (one that waits: with what's under it, Send now)
   }
@@ -49,11 +48,11 @@ function ownRow(o) {
     if (said !== is) { is = said; el.innerHTML = `${x.text ? `<button aria-label="Copy" title="Copy">${ROW_COPY}</button>` : ''}${x.when ? `<time>${x.when}</time>` : ''}`; }
     if (came) host.append(el);
     // (An agent's message has its words beside its letter.)
-    const b = on.querySelector(':scope > .fm-body') || on, inline = on.matches(ROW_IN), u = under(b), p = placeOf(b, host), end = placeOf(u, host).top + u.offsetHeight;
+    const b = on.querySelector(':scope > .fm-body') || on, u = under(b), p = placeOf(b, host), end = placeOf(u, host).top + u.offsetHeight;
     const n = (on.closest('.convo > *') || on).nextElementSibling, ago = n && n.querySelector(':scope > .ago'); // ("5 min ago": gone meanwhile)
-    el.className = `ownrow${mine ? ' mine' : ''}${inline ? ' in' : ''}${ago ? ' last' : ''}`;
-    el.style.left = mine || inline ? '' : `${p.left}px`; el.style.right = mine || inline ? `${host.clientWidth - p.left - b.offsetWidth}px` : '';
-    el.style.top = `${inline ? p.top + ((parseFloat(getComputedStyle(b).lineHeight) || 20) - 20) / 2 : end - 1}px`; // (a pixel over it: places are rounded, and the mouse must not fall between)
+    el.className = `ownrow${mine ? ' mine' : ''}${ago ? ' last' : ''}`;
+    el.style.left = mine ? '' : `${p.left}px`; el.style.right = mine ? `${host.clientWidth - p.left - b.offsetWidth}px` : '';
+    el.style.top = `${end - 1}px`; // (a pixel over it: places are rounded, and the mouse must not fall between)
     if (came && !o.still()) el.animate([{ opacity: 0 }, { opacity: 1 }], o.fade);
   }
   function point(target) {
@@ -65,4 +64,4 @@ function ownRow(o) {
   }
   return { point, put, has: (y) => !!on && (inRow(y) || messageAt(y) === on) };
 }
-if (typeof module !== 'undefined') module.exports = { ownRow, rowSpace };
+if (typeof module !== 'undefined') module.exports = { ownRow };

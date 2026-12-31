@@ -1082,7 +1082,7 @@ const rowWords = (m) => (m.comments ? m.comments.items.map((y) => y.text).join('
 const ownRows = ownRow({ hover: true, holder: () => (FLOAT || T.member ? null : $('convo')), still, fade: FADE, said: (ok) => toast(ok ? 'Copied.' : 'Couldn’t copy it.'), of: (el) => {
   const t = T.task, d = el.dataset, key = d.mkey || d.wait || (d.i !== undefined ? `m${d.i}` : el.parentElement.dataset.wst !== undefined ? `m${el.parentElement.dataset.wst}` : d.parts ? `c${d.parts}` : ''), id = key.slice(1);
   const m = !t || !key ? null : key === 'mp' ? { text: t.prompt, at: t.created } : key[0] === 'm' ? t.steps[id] : (t.queue || []).find((q) => (key[0] === 'c' ? q.comments && q.comments.id === id : String(q.id) === id));
-  if (!m || m.kind === 'compacted') return null;
+  if (!m || m.kind === 'compacted' || (el.matches('.say') && Fold.turns.some((y) => y.on && id >= y.from))) return null; // (at work: not final)
   return { key, when: m.at ? esc(clockAt(m.at)) : '', text: el.matches('.youfiles') ? '' : rowWords(m), html: el.matches('.say, .fm-msg') ? (s) => md(loose(s)) : null };
 } });
 // (With the button down something is being selected: it stays as it is.)

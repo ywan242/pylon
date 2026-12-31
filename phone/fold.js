@@ -112,6 +112,8 @@ function folder({ $, S, glide, rise, tight, call, lost, writing, draw }) {
     }
   }
   const app = () => $('.cv');
+  // Whether those words are final: not of the turn at work.
+  function over(k) { const t = S.talk, at = (y) => t.items.findIndex((x) => x.k === y), i = at(k); return !t.on || (i >= 0 && i < at(t.turn)); }
   // An item by its key, also one in a line.
   function item(k) { return S.talk.items.find((x) => x.k === k) || F.list.flatMap((e) => (e.in ? inside(e.x) : [e.x])).find((x) => x.k === k); }
 
@@ -153,6 +155,6 @@ function folder({ $, S, glide, rise, tight, call, lost, writing, draw }) {
   /* The words being written (saying.js): whether they stand there; or may now, and so do. */
   const stands = (k) => !S.talk.turn || !S.talk.on || place.k() === k || S.talk.items.some((x) => x.k === k && x.t === 'say' && !x.now); // (also those a turn before ended with)
   const begins = (k) => { if (place.may(k)) draw(); };
-  return { step, show, before: view.before, follow: (fold) => { if (S.end || fold) view.after(); else view.follow(); }, came, soon, moved, list, same, alike, gray, item, press, shut, stands, begins, named: place.named, whole: place.whole, was: place.was, room: place.room, go: place.go, has: (k) => F.got.has(k), clear: () => { clearTimeout(F.t); clearTimeout(F.more); view.clear(); F.got.clear(); F.kept.clear(); F.now = null; place.clear(); F.list = []; } };
+  return { over, step, show, before: view.before, follow: (fold) => { if (S.end || fold) view.after(); else view.follow(); }, came, soon, moved, list, same, alike, gray, item, press, shut, stands, begins, named: place.named, whole: place.whole, was: place.was, room: place.room, go: place.go, has: (k) => F.got.has(k), clear: () => { clearTimeout(F.t); clearTimeout(F.more); view.clear(); F.got.clear(); F.kept.clear(); F.now = null; place.clear(); F.list = []; } };
 }
 module.exports = { folder };
