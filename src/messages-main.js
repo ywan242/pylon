@@ -423,15 +423,17 @@ async function messageTask(fromTask, task, text, sent, attach, chosen, hand, nam
 /* An agent's question (pyl ask) goes to whoever's job it's on, as a message: the user gets one only from the agent they talk
    to, which knows what it's about. Kept with both: asked: [{ id, to, ask, at }] on the one that asks, whose job stays open;
    owes: [{ id, from, ask, at, via, told }] on the other. Anything it writes to the one that asked is its answer. via: who it
-   came through, so that it never goes round; told: it was reminded. */
+   came through, so that it never goes round; told: it was reminded; who, with both: the guest whose job it's on. */
 const parentIs = (a) => (conns.task(a) || {}).parent || '', starterIs = (a) => ((conns.task(a) || {}).from || {}).id;
 const viaOf = (t) => [...new Set((t.owes || []).flatMap((o) => [o.from, ...(o.via || [])]))];
+// Nobody answers there: off the list, stopped or failed. (Nothing starts it again but whoever writes to it.)
+const askOff = (a) => !a || a.archived || (['stopped', 'failed'].includes(a.status) && !a.interrupted && !busyTask(a.id));
 // Who a question of it goes to: an agent's id, or '' for the user. (A connection's own agent asks them: it's about their accounts.)
 function askWhom(id) {
   const t = conns.task(id);
   if (!t || t.setup || t.assistant || t.there || t.hidden) return '';
   const to = JOBS.whom(t, parentIs, starterIs), a = to && conns.task(to);
-  return a && !a.archived && !a.there && !viaOf(t).includes(to) ? to : '';
+  return !askOff(a) && !a.there && !viaOf(t).includes(to) ? to : '';
 }
 // q: { question, options, multi, pics, files, attach, ws } → { name: who has it, had: it had it already }
 async function askLead(id, to, q) {
@@ -445,10 +447,10 @@ async function askLead(id, to, q) {
 }
 // Written from one to another: its question, or its answer to what that one had asked.
 function asked(from, to, q) {
-  const f = conns.task(from), t = conns.task(to);
+  const f = conns.task(from), t = conns.task(to), who = f.turnOf ? { who: f.turnOf } : {};
   if (q) {
-    conns.updateTask(from, { asked: (f.asked || []).concat([{ id: q.id, to, ask: q.ask, at: Date.now() }]) });
-    conns.updateTask(to, { owes: (t.owes || []).concat([{ id: q.id, from, ask: q.ask, at: Date.now(), via: q.via }]) });
+    conns.updateTask(from, { asked: (f.asked || []).concat([{ id: q.id, to, ask: q.ask, at: Date.now(), ...who }]) });
+    conns.updateTask(to, { owes: (t.owes || []).concat([{ id: q.id, from, ask: q.ask, at: Date.now(), via: q.via, ...who }]) });
   } else askOver((f.owes || []).filter((o) => o.from === to), from, to);
 }
 function askOver(l, from, to) {
@@ -458,8 +460,8 @@ function askOver(l, from, to) {
   if (t) conns.updateTask(to, { asked: (t.asked || []).filter((x) => !is(x)) });
 }
 // pyl ask --cancel, of one that went to an agent: not read yet, it never comes. → [{ ask, read: by whom, when it was }]
-function askBack(id, words) {
-  const w = String(words || '').trim().toLowerCase(), l = ((conns.task(id) || {}).asked || []).filter((x) => x.ask.toLowerCase().includes(w));
+function askBack(id, words, one) {
+  const w = String(words || '').trim().toLowerCase(), l = ((conns.task(id) || {}).asked || []).filter((x) => (one ? x.id === one : x.ask.toLowerCase().includes(w)));
   return l.map((x) => {
     const a = conns.task(x.to), m = a && (a.queue || []).find((y) => y.asks === x.id), gone = !!m && !handedOf(x.to)[m.id];
     if (gone) conns.updateTask(x.to, { queue: a.queue.filter((y) => y !== m) });
@@ -473,36 +475,50 @@ function owesOver(id) {
   const x = conns.task(id), l = x.owes || [];
   if (!l.length || x.status !== 'done' || x.archived || busyTask(id) || (x.queue || []).length || (x.asked || []).length || cardsWait(x).length) return;
   if (awaits(x, Math.min(...l.map((o) => o.at)), l.map((o) => ({ id: o.from })))) return;
-  const off = (o) => { const a = conns.task(o.from); return !a || a.archived; }, no = l.filter((o) => o.told || off(o)), now = l.filter((o) => !no.includes(o));
-  for (const o of no) { askOver([o], id, o.from); if (!off(o)) noAnswer(o, x, 'It ended its turn without one.'); }
+  // (One guest's, or the user's, at a time: the turn it begins is theirs. The others at the end of that one.)
+  const gone = (o) => { const a = conns.task(o.from); return !a || a.archived || guestGone(o.who, x); }, no = l.filter((o) => o.told || gone(o)), rest = l.filter((o) => !no.includes(o)), now = rest.filter((o) => sameOne(o.who, rest[0].who));
+  for (const o of no) { askOver([o], id, o.from); noAnswer(o, x, 'It ended its turn without one.'); }
   if (!now.length) return;
-  conns.updateTask(id, { owes: now.map((o) => Object.assign({}, o, { told: Date.now() })) });
+  conns.updateTask(id, { owes: rest.map((o) => (now.includes(o) ? Object.assign({}, o, { told: Date.now() }) : o)) });
   trace('owes ' + id, { reminded: now.length });
   const one = now.length === 1, who = (o) => `“${taskName(conns.task(o.from))}” (${o.from})`;
-  runTask(x, `[From Pylon, not the user] Still waiting for your answer:\n${now.map((o) => `- ${who(o)}: “${o.ask}”`).join('\n')}\n\n[Answer ${one ? 'it' : 'each'} now, as you were told with ${one ? 'it' : 'them'}. Without one, ${one ? 'it goes' : 'they go'} on by ${one ? 'its' : 'their'} own judgment.]`, false, Object.assign({ text: `Pylon: ${now.map((o) => taskName(conns.task(o.from))).join(', ')} still waits for an answer.`, by: 'pylon' }, x.assistant ? { reach: x.reach } : {}));
+  runTask(x, `[From Pylon, not the user] Still waiting for your answer:\n${now.map((o) => `- ${who(o)}: “${o.ask}”`).join('\n')}\n\n[Answer ${one ? 'it' : 'each'} now, as you were told with ${one ? 'it' : 'them'}. Without one, ${one ? 'it goes' : 'they go'} on by ${one ? 'its' : 'their'} own judgment.]`, false, Object.assign({ text: `Pylon: ${now.map((o) => taskName(conns.task(o.from))).join(', ')} still waits for an answer.`, by: 'pylon', forWho: now[0].who || null }, x.assistant ? { reach: x.reach } : {}));
 }
-function noAnswer(q, of, why) {
+// off: it's stopped, failed or gone, so the same question now goes to the person the job is for (askWhom).
+function noAnswer(q, of, why, off) {
   const t = conns.task(q.from), from = of ? fromOf(of) : { id: q.to || '', name: 'The agent you asked' };
-  const text = `No answer to “${q.ask}”. ${why}`, full = `[From Pylon, not the user:] No answer from “${from.name}” to your question “${q.ask}”. ${why}\n\n[Don't ask it again. Go on with your best judgment, and say in your result what you assumed.]`, m = { text, from, over: true };
+  if (!t || t.archived || guestGone(q.who, t)) return;
+  const next = off ? 'Go on with what doesn\'t depend on it. Need it still? Ask again with pyl ask: it goes to the person the job is for now, who hasn\'t seen this, so say what it\'s about.' : 'Don\'t ask it again. Go on with your best judgment, and say in your result what you assumed.';
+  const text = `No answer to “${q.ask}”. ${why}`, full = `[From Pylon, not the user:] No answer from “${from.name}” to your question “${q.ask}”. ${why}\n\n[${next}]`, m = Object.assign({ text, from, over: true }, q.who ? { forWho: q.who } : {});
   try { if (busyTask(t.id)) toQueue(t.id, Object.assign({ full }, m)); else runTask(t, full, false, m); } catch (e) { console.error('A question without an answer:', e.message); }
 }
-// One it asked is gone from the list: nobody answers.
-const askGone = (t) => (t.asked || []).filter((q) => { const a = conns.task(q.to); return !a || a.archived; });
+// Questions of one at rest that no answer comes to. Stopped or failed itself: they go with it, and nothing starts it again.
+const askGone = (t) => (t.asked || []).filter((q) => ['stopped', 'failed'].includes(t.status) || askOff(conns.task(q.to)));
+function askEnds(t, q) {
+  const a = conns.task(q.to), by = (a && a.stopBy) || 'The user';
+  askBack(t.id, '', q.id);
+  if (t.status === 'done') noAnswer(Object.assign({ from: t.id }, q), a, !a || a.archived ? 'It’s off the list.' : a.status === 'failed' ? 'It failed.' : `${by} stopped it.`, true);
+}
 /* A lead's own way with a question of an agent under it that's on a card (the user began that turn): answered or taken back, in
    the lead's name. Only what an agent asked: an approval, a sign-in, a key, a payment and Pylon's own questions are the user's.
+   And only one for the person whose turn the lead is on: a guest never answers for the user, nor the user for them.
    say: the answer, or null to take it back. → { l: the questions the words fit, left: of those done, how many no command waited for } */
 async function leadCard(lead, id, words, say) {
-  const w = String(words || '').trim().toLowerCase(), t = conns.task(id), kept = new Set((t.open || []).filter((x) => !x.okey).map((x) => x.id));
-  const l = asks.line(id).filter((q) => q.type === 'question' && kept.has(q.id) && q.ask.toLowerCase().includes(w)), left = l.filter((q) => q.left).length;
+  const w = String(words || '').trim().toLowerCase(), t = conns.task(id), kept = new Set((t.open || []).filter((x) => !x.okey).map((x) => x.id)), who = (conns.task(lead.id) || lead).turnOf;
+  const l = asks.line(id).filter((q) => q.type === 'question' && kept.has(q.id) && sameOne(q.who, who) && q.ask.toLowerCase().includes(w)), left = l.filter((q) => q.left).length;
   if (!l.length || (say !== null && l.length > 1)) return { l: l.map((q) => q.ask), left };
   const by = taskName(lead);
   for (const q of l) {
     const o = say === null ? null : (q.options || []).find((x) => x.label.toLowerCase() === say.toLowerCase()), v = { picked: o ? [o.label] : [], text: o ? '' : say || '', by }, text = `Answer to “${q.ask}”: ${say}`;
     if (say === null) { if (q.left) cardBack(id, q); else answer(q.id, 'back', { by }); continue; }
     if (q.left) {
+      const kept = (t.open || []).find((x) => x.id === q.id);
       dropAsk(id, q.id);
+      try { await messageTask(lead, conns.task(id), text); } catch (e) { // (not sent: it's there as before)
+        if (conns.task(id)) { asks.set(id, q); conns.updateTask(id, { open: (conns.task(id).open || []).concat([kept]) }); }
+        throw e;
+      }
       closed(id, q.id, 'question', askedSaid(q.ask, 'answer', v), saidOn('question', 'answer', v));
-      await messageTask(lead, conns.task(id), text);
     } else {
       conns.updateTask(id, { steps: conns.task(id).steps.concat([{ kind: 'you', text, from: fromOf(lead), over: true, in: true, at: Date.now() }]) });
       answer(q.id, 'answer', v);
@@ -595,7 +611,7 @@ function heldEnds() {
     for (const t of held()) {
       if (busyTask(t.id)) continue;
       const q = askGone(t)[0];
-      if (q) { conns.updateTask(t.id, { asked: t.asked.filter((x) => x.id !== q.id) }); noAnswer(Object.assign({ from: t.id }, q), conns.task(q.to), 'It’s off the list.'); continue; }
+      if (q) { askEnds(t, q); continue; }
       if ((t.jobs || []).length) jobOver(t.id, true);
       owesOver(t.id);
     }

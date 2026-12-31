@@ -129,14 +129,16 @@ too, for a day at least. The user bringing it back (Settings › Archived agents
 
 An agent's question goes to whoever gave it the job. A turn the user began, or wrote in: the user's card. One that came from
 another agent: a message to that one, with the answers to choose from, pictures and files; the asker goes on or ends its turn, and its
-job stays open. It's the user's card too when that agent is archived or the question came by it already (`via`), and for Assistant, an agent
+job stays open. It's the user's card too when that agent is archived, stopped or failed, or the question came by it already (`via`), and for Assistant, an agent
 that sets up a connection and a turn that no one's job is behind. A question left in an agent's words (run-main.js) goes the same way.
 
 Whatever the asked one writes to the asker is its answer. It asks further up, or the user, with its own `pyl ask`. It ends its turn without a word:
 it's reminded once (`owes`, looked at by `heldEnds`), and after that the asker hears that no answer comes and decides itself (`asked`).
+Stopped, failed or archived with it: the asker hears that at once, and may ask again, now with a card. The asker itself stopped or failed:
+its questions go with it (`askEnds`). A guest's job stays theirs all the way (`who` on both).
 
-A lead can answer or take back a card its team has at the user (`pyl ask --of "<agent>" --answer | --cancel`): questions only.
-The card then says that the lead answered. It isn't told that a card is there.
+A lead can answer or take back a card its team has at the user (`pyl ask --of "<agent>" --answer | --cancel`): questions only,
+and only of the person whose turn the lead is on. The card then says that the lead answered. It isn't told that a card is there.
 
 ### Jobs (src/project-jobs.js, src/projectjobs-main.js, src/job-branches.js)
 

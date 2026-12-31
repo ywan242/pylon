@@ -386,9 +386,9 @@ function runTaskNow(task, text, first, shown) {
   // A turn the user didn't start (a hook, another agent): what was selected when they last wrote isn't meant.
   { const from = [].concat(shown || []); if (from.length && from.every((m) => m && (m.from || m.who || (m.by && m.by !== 'pylon')))) screenSaw.delete(task.id); }
   if (task.assistant && !isQuitting() && !(taskRunners.get(task.id) || {}).busy) text = beginReach(task, Array.isArray(shown) ? shown[0] || { by: 'pylon' } : shown) + text;
-  // Whose turn it is. (Pylon goes on with one: it stays theirs.)
+  // Whose turn it is. (Pylon goes on with one: it stays theirs, or is whose it says, forWho.)
   let back = '';
-  { const l = [].concat(shown || []), m = l.find((x) => x && x.by !== 'pylon'), t = conns.task(task.id) || task, was = t.turnOf || null;
+  { const l = [].concat(shown || []), m = l.find((x) => x && (x.by !== 'pylon' || x.forWho !== undefined)), t = conns.task(task.id) || task, was = t.turnOf || null;
     if (m || !l.length) {
       const now = personOf(m);
       if (!(m && (m.from || m.by)) && !/^\/[\w:-]/.test(text)) back = again(was, now);

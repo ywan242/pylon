@@ -5278,7 +5278,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const me = ctx.task && conns.task(ctx.task), t = agentBy(of);
     if (!t) return { out: `No agent “${of}”. pyl agents lists them.`, code: 64 };
     if (!me || ctx.crew || !leads(me, t)) return { out: `${t.name} isn’t under you: its question is for the user, or for the one that leads it.`, code: 77 };
-    const r = await o.leadCard(me, t.id, words.join(' '), say), all = r.l.map((q) => `“${q}”`).join(', ');
+    let r;
+    try { r = await o.leadCard(me, t.id, words.join(' '), say); } catch (e) { return { out: `Not answered: ${e.message}`, code: e.code || 1 }; }
+    const all = r.l.map((q) => `“${q}”`).join(', ');
     if (!r.l.length) return { out: `${t.name} has no such question on a card. (An approval, a sign-in, a key or a payment is the user’s.)`, code: 1 };
     if (say !== null && r.l.length > 1) return { out: `${t.name} has ${r.l.length}: ${all}. Give words of the one you answer.`, code: 64 };
     return { out: say !== null ? `Answered for ${t.name}: ${all}.` : `Taken back: ${all}.${r.left ? ` ${t.name} wasn’t waiting at it any more, and hears nothing of this: write to it if it should.` : ''}`, code: 0 };
