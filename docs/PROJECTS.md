@@ -140,6 +140,25 @@ its questions go with it (`askEnds`). A guest's job stays theirs all the way (`w
 A lead can answer or take back a card its team has at the user (`pyl ask --of "<agent>" --answer | --cancel`): questions only,
 and only of the person whose turn the lead is on. The card then says that the lead answered. It isn't told that a card is there.
 
+### Messages that only inform (src/news.js)
+
+A turn sends the whole conversation, so a message that only informs ("V42 is live", "Noted") doesn't begin one: it waits on
+the receiver (`news` on its task), shown in its conversation as not read yet, with Send now. Its next turn, whatever begins it,
+starts with all that waits, in full, as one block (`NEWS.out`, in runTaskNow). An agent at work reads it with its next step, as any message.
+
+Pylon decides, not the sender: a mark an agent must set costs words in every prompt and is wrong when it's forgotten.
+`look` sorts out most from what Pylon knows. At once: work, an answer or result the receiver waits for (from who has a job of it, or was
+asked something), whatever a member writes to its lead, a question, an agent's `pyl ask`, anything with something attached, anything to or from
+Assistant, a one-off job or another workspace. Only "Thanks", with nothing else, waits unasked. What's left is read by the small model with the last
+messages between the two (`RULES`): Codex's own for a sender on Codex, else Claude's (src/small.js). In doubt,
+on an error, after 20 seconds or when Pylon restarted meanwhile, it goes. A person's message is never looked at.
+
+- A step made of one (`news: true`) began no turn: jobs, pieces and "ended its turn without writing back" pass over it.
+- Read, it's told as only informing, but what one asks is to be done all the same.
+- Archived while the small model read it: it goes once the agent is back (`away`).
+- Only a turn of the same person's takes it along (`who`), a first turn and `/compact` don't.
+- An agent that only waits for its own command in the background isn't told of it before that ends.
+
 ### Jobs (src/project-jobs.js, src/projectjobs-main.js, src/job-branches.js)
 
 What the project's agents are doing and did, on its page and in `pyl agents jobs`. Nobody keeps the list: a message between

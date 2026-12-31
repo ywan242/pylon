@@ -222,7 +222,7 @@ class ProjectJobs {
     else if (j.paused) note.push(`Paused until the user says go. Once they do: pyl agents jobs "${j.name}" --go.`);
     if (j.state === 'done' && !j.done && j.open.length) j.state = 'open';
     this.now_();
-    return { job: said(j, j.n), words: ' ' + note.join(' '), branch };
+    return { job: said(j, j.n), words: ' ' + note.join(' '), branch, begins: fresh && !j.auto };
   }
   // On disk with the message itself; the list hears of it a moment later.
   now_() { this.o.save(this.items); this.dirty = true; this.o.later(); }
@@ -241,7 +241,8 @@ class ProjectJobs {
     j.at = at;
     if (asks) return false;
     if (back) this.answered(j, to.id, from.id, true);
-    else if (gist(text)) { j.open = j.open.filter((h) => h.from !== from.id || h.to !== to.id).concat({ from: from.id, to: to.id, at, was: j.done }); j.done = null; return true; }
+    const had = j.open.find((h) => h.from === from.id && h.to === to.id);
+    if (!back && gist(text)) { j.open = j.open.filter((h) => h.from !== from.id || h.to !== to.id).concat({ from: from.id, to: to.id, at, was: j.done, ...(had ? { had } : {}) }); j.done = null; return true; }
     return false;
   }
   // It answered: what it had asked of others for this is over too, once it owes nobody.
@@ -251,6 +252,14 @@ class ProjectJobs {
     j.answered = well; j.did = by;
   }
   end(j, by) { j.done = { at: Date.now(), by }; j.paused = false; j.open = []; }
+  // A message only informs after all (news-main.js): nobody waits for an answer to it. m: its job as the message has it.
+  informs(m, asker, by) {
+    const j = this.get(m.id), at = ((j && j.msgs.find((x) => x.n === m.n)) || {}).at, h = j && j.open.find((x) => x.from === asker && x.to === by && x.at === at);
+    if (!h) return;
+    j.open = j.open.filter((x) => x !== h).concat(h.had ? [h.had] : []);
+    if (h.was && !j.open.length) j.done = h.was;
+    this.now_();
+  }
   // A turn is over and nothing was written back (messages-main.js, tellEnded). waits: whether something was asked at all; how: 'done',
   // 'failed' or 'stopped'. → what the note to the one who asked has of the job
   over(asker, by, how, waits) {

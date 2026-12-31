@@ -79,11 +79,12 @@ function shareTo(p, s) {
   const had = new Map(onProject(p).map((t) => [t.id, SHARE.guestsOf(p).filter((g) => guestOn(t, g)).map((g) => g.id)]));
   projects().share(p.id, s);
   // Lost to whom: the agent was theirs and isn't now, or they're no guest at all (also a job of theirs another agent was handed).
-  const on = onProject(p), away = conns.tasks.filter((t) => !on.includes(t) && !t.there && [t.turnOf].concat((t.queue || []).map(personOf)).some((w) => w && were.has(w.id)));
+  const on = onProject(p), away = conns.tasks.filter((t) => !on.includes(t) && !t.there && [t.turnOf].concat((t.queue || []).concat(t.news || []).map(personOf)).some((w) => w && were.has(w.id)));
   for (const t of on.concat(away)) {
     const lost = (w) => !!w && (on.includes(t) || were.has(w.id)) && (!SHARE.guestOf(p, w.id) || ((had.get(t.id) || []).includes(w.id) && !guestOn(t, w)));
     const queue = (t.queue || []).filter((m) => !lost(personOf(m)));
     if (queue.length !== (t.queue || []).length) conns.updateTask(t.id, { queue });
+    if ((t.news || []).some((m) => lost(personOf(m)))) conns.updateTask(t.id, { news: t.news.filter((m) => !lost(personOf(m))) });
     if (!lost(t.turnOf) || !isBusy(t)) continue;
     // (With someone else's command still running in it, it goes on, as the user's.)
     if (mayStop(t, t.turnOf)) stopTask(t.id); else conns.updateTask(t.id, { turnOf: null });

@@ -164,10 +164,7 @@ const calling = new Set(); // the calls of agents' scripts at work
 let goesAway = false; // and takes no new command of theirs any more
 const isGoingAway = () => goesAway;
 const setGoesAway = (v) => { goesAway = v; };
-// Sonnet, not Haiku: in tests Haiku stopped early and judged results poorly, and Sonnet, taking
-// fewer steps, finished sooner. (An app's quick asks ran on it too, 16–30 s a search, until they went to
-// the agent responsible, which works on its own model.)
-const FAST_MODEL = { claude: { model: 'sonnet', effort: 'low' } };
+const { FAST_MODEL } = require('./small');
 const cap1 = (x) => x.charAt(0).toUpperCase() + x.slice(1);
 const mtimeOf = (f) => { try { return fs.statSync(f).mtimeMs; } catch (e) { return 0; } };
 function withCsp(html) {

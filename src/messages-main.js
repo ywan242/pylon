@@ -14,10 +14,10 @@ const path = require('path');
 const KN = require('./kinds');
 const JOBS = require('./jobs');
 const SHARE = require('./shared');
-const { codexThink } = require('./codex');
-const { think } = require('./claude');
+const { small } = require('./small');
 const { safely } = require('./typed-secret');
 const NEEDS = require('./needs');
+const { News } = require('./news');
 const { file } = require('./ground');
 // Handed in (main.js, give):
 //   agents-main: offMay AGENTS
@@ -25,7 +25,7 @@ const { file } = require('./ground');
 //   asks-main: takeBack cardsWait restsOn signWaits answer asks closed askedSaid saidOn askShown answeredHere hideKeys dropAsk
 //     keepOk lateSaid cardBack keepSoon
 //   attach-main: attachLines ATT_DIR IMG_EXT attachSent attachedDir attachMove
-//   ground: AGENT_LABEL wsNow pushState trace wsOfTask taskName FAST_MODEL isQuitting sendPages
+//   ground: AGENT_LABEL wsNow pushState trace wsOfTask taskName isQuitting sendPages
 //   guests-main: sameOne personOf guestOn
 //   hooks-main: userWrote
 //   instructions-main: setupPrompt shortNote sysAgain sysGiven
@@ -42,7 +42,7 @@ const { file } = require('./ground');
 let conns, AGENT_LABEL, setupPrompt, workspaces, wsNow, settings, attachLines, pushState, taskRunners, sameOne, personOf, trace,
   visits, thereOn, takeBack, wsOfTask, runTask, shortNote, sysAgain, sysGiven, isBusy, taskName, bundle, ATT_DIR, shotDesign,
   pylon, sourcesShut, videoMain, IMG_EXT, attachSent, attachedDir, thereFrom, seesEvery, wsHome, reachFrom, jobEnded, projects,
-  guestOn, busyTask, cardsWait, restsOn, FAST_MODEL, isQuitting, liveCards, shelf, look, offMay, AGENTS, userWrote, signWaits,
+  guestOn, busyTask, cardsWait, restsOn, isQuitting, liveCards, shelf, look, offMay, AGENTS, userWrote, signWaits,
   keyWaits, payWaits, answer, asks, aiOf, thereAsk, closed, askedSaid, saidOn, attachMove, askShown, answeredHere, hideKeys,
   dropAsk, sendPages, keepOk, lateSaid, projJobs, cardBack, keepSoon;
 function take(o) {
@@ -53,7 +53,7 @@ function take(o) {
     bundle = bundle, ATT_DIR = ATT_DIR, shotDesign = shotDesign, pylon = pylon, sourcesShut = sourcesShut, videoMain = videoMain,
     IMG_EXT = IMG_EXT, attachSent = attachSent, attachedDir = attachedDir, thereFrom = thereFrom, seesEvery = seesEvery,
     wsHome = wsHome, reachFrom = reachFrom, jobEnded = jobEnded, projects = projects, guestOn = guestOn, busyTask = busyTask,
-    cardsWait = cardsWait, restsOn = restsOn, FAST_MODEL = FAST_MODEL, isQuitting = isQuitting, liveCards = liveCards,
+    cardsWait = cardsWait, restsOn = restsOn, isQuitting = isQuitting, liveCards = liveCards,
     shelf = shelf, look = look, offMay = offMay, AGENTS = AGENTS, userWrote = userWrote, signWaits = signWaits,
     keyWaits = keyWaits, payWaits = payWaits, answer = answer, asks = asks, aiOf = aiOf, thereAsk = thereAsk, closed = closed,
     askedSaid = askedSaid, saidOn = saidOn, attachMove = attachMove, askShown = askShown, answeredHere = answeredHere,
@@ -120,6 +120,10 @@ function queueReply(task, text, files, more) {
 }
 // A message taken in is on disk before whoever sent it hears so: it isn't lost, whatever happens to Pylon next.
 function saveNow() { try { conns.flushTasks(); } catch (e) { console.error('Saving tasks:', e.message); conns.saveTasks(); } }
+// Those between agents that only inform (news.js).
+const NEWS = new News({ tasks: () => conns.tasks, task: (id) => conns.task(id), set: (id, what) => conns.updateTask(id, what), save: () => { saveNow(); pushState(); }, busy: (id) => busyTask(id),
+  person: (m) => personOf(m), same: (a, b) => sameOne(a, b), think: small, watch: (f) => conns.on('tasks', f), beside: (a, b) => !!conns.task(a) && wsOfTask(conns.task(a)) === wsOfTask(conns.task(b)), queue: (id, m) => toQueue(id, m), send: (id) => sendQueued(id), near: (id) => queueNow(id), first: (id) => sendNowAt.get(id),
+  only: (m, id) => { if (m.job) projJobs.informs(m.job, m.from.id, id); }, closing: () => isQuitting(), trace: (...a) => trace(...a) });
 // Every message that waits for an agent at work goes in here.
 function toQueue(id, m) {
   conns.updateTask(id, { queue: ((conns.task(id) || {}).queue || []).concat([Object.assign({ id: crypto.randomBytes(4).toString('hex'), at: Date.now() }, m)]) });
@@ -140,7 +144,7 @@ function stepAside(id) {
 // Its agent only waits for a command of its own in the background, which may take hours: what's queued
 // goes now: straight in, or (an agent that can't be told) by stopping it, which it hears.
 function queueNow(id) {
-  const r = taskRunners.get(id), q = (conns.task(id) || {}).queue || [];
+  const r = taskRunners.get(id), q = ((conns.task(id) || {}).queue || []).filter((m) => !NEWS.still(m)); // (what only informs waits for its next step)
   if (!r || !(r.idle || r.hears) || r.stopped || !q.length) return;
   // (One that isn't for this turn, an Assistant's from another workspace, waits for its end.)
   if (r.hears) { const text = takeInbox(id, true); if (text) r.tell(text); return; }
@@ -152,6 +156,7 @@ function queueNow(id) {
 }
 function sendNow(id, qid) {
   { const t = conns.task(id); if (t && t.there) return visits.now(t, qid); }
+  NEWS.now(id, qid);
   if (!((conns.task(id) || {}).queue || []).some((m) => m.id === qid)) return false; // it went already (a second tap)
   const r = taskRunners.get(id);
   if (r && r.busy) { const t = conns.task(id); if (!sameOne(personOf(t.queue.find((m) => m.id === qid)), t.turnOf)) return false; sendNowAt.set(id, qid); r.stop(true); return true; } // (never into someone else's turn: nobody's work is cut into)
@@ -172,8 +177,9 @@ function oneAtATime(q, n, upTo) {
 }
 // A message as its step in the conversation: every way one comes in makes it here. safe: what may be shown of it when what
 // was typed is secret; re: the question it answers. read: it came into a turn that was already on.
-const youStep = (x, read) => ({ kind: 'you', text: x.text, on: x.on, in: !!read, ...(x.re ? { re: x.re } : {}), ...(x.safe ? { safe: x.safe } : {}), ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.from && x.forWho ? { whose: x.forWho.id } : {}), ...(x.over ? { over: true } : {}), ...(x.asks ? { asks: x.asks } : {}), ...(x.ans === undefined ? {} : { ans: x.ans }), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.job ? { job: x.job } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), ...(x.who ? { who: x.who } : {}), at: Date.now() });
+const youStep = (x, read) => ({ kind: 'you', text: x.text, on: x.on, in: !!read, ...(x.re ? { re: x.re } : {}), ...(x.safe ? { safe: x.safe } : {}), ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.from && x.forWho ? { whose: x.forWho.id } : {}), ...(x.over ? { over: true } : {}), ...(x.news ? { news: true } : {}), ...(x.asks ? { asks: x.asks } : {}), ...(x.ans === undefined ? {} : { ans: x.ans }), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.job ? { job: x.job } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), ...(x.who ? { who: x.who } : {}), at: Date.now() });
 function sendQueued(id, upTo) {
+  if (!upTo && !(taskRunners.get(id) || {}).busy) NEWS.rest(id);
   const t = conns.task(id);
   const q = (t && t.queue) || [];
   const n = upTo ? q.findIndex((x) => x.id === upTo) + 1 : q.length;
@@ -222,7 +228,7 @@ function tellCommand(t, m) {
 }
 function takeInbox(id, idle, before) {
   const t = conns.task(id), has = handedOf(id);
-  const all = ((t && t.queue) || []).filter((m) => { const h = has[m.id]; return !m.alone && (!h || (!h.got && (!idle || !h.at) && Date.now() - h.at > HOOK_MS)); });
+  const all = ((t && t.queue) || []).filter((m) => { const h = has[m.id]; return !m.alone && !(idle && NEWS.still(m)) && (!h || (!h.got && (!idle || !h.at) && Date.now() - h.at > HOOK_MS)); });
   const ready = mayGo(t, all, idle), may = beforeCommand(ready);
   if (!(taskRunners.get(id) || {}).busy) return '';
   if (idle && ready.length && !may.length) return tellCommand(t, ready[0]);
@@ -302,7 +308,7 @@ const again = (was, now) => (was && !now ? `[This is the user again, not ${was.n
 // the sender's name. While the task works it waits, as the person's messages do, and a task that
 // is done starts again with it. The user's cards (a sign-in, an approval) are left as they are.
 const fromOf = (t) => ({ id: t.id, name: taskName(t) });
-const messageFor = (from, text) => `[A message from “${from.name}” (${from.id}), not from the user:]\n${text}\n\n[Answer it with: pyl agents message ${from.id} "<your answer>" (--attach "<name>" or --attach <path> sends a design, note, sheet, video, picture or file with it; put the outcome in the first line). It goes to that agent, not to the user. When it asked for a job, send the result once it's done. When it only says how something went, or thanks you, there's nothing to answer: never write just to acknowledge, each message costs the other a turn.]`;
+const messageFor = (from, text) => `[A message from “${from.name}” (${from.id}), not from the user:]\n${text}\n\n[Answer it with: pyl agents message ${from.id} "<your answer>" (--attach "<name>" or --attach <path> sends a design, note, sheet, video, picture or file with it; put the outcome in the first line). It goes to that agent, not to the user. When it asked for a job, send the result once it's done. When it only informs or thanks you, write nothing: not to confirm, nor to pass it on to who has it. Each message costs the other a turn.]`;
 // A question of an agent (pyl ask) to the one whose job it's on.
 const askFor = (from, text) => `[“${from.name}” (${from.id}) asks you this, on what you gave it. It goes on with the rest meanwhile:]\n${text}\n\n[Answer from what you know: pyl agents message ${from.id} "<your answer>". Only the user can say? Ask them yourself with pyl ask, in your own words and with what they need to know to choose, then pass on what they say.]`;
 // The first message an agent gets, from the one that made it. Its answer is for the user.
@@ -418,15 +424,18 @@ async function messageTask(fromTask, task, text, sent, attach, chosen, hand, nam
   } finally { for (const x of list) fs.rmSync(x.dir, { recursive: true, force: true }); }
   const got = list.map((x) => x.thing);
   const forWho = (conns.task(fromTask.id) || fromTask).turnOf; // (a guest's job, handed on, is still theirs: also what's asked in it)
+  const was = conns.task(fromTask.id) || fromTask; // (before this one is written down)
   const carried = projJobs.carry(conns.task(fromTask.id) || fromTask, task, text, Object.assign({ intro: hand }, named));
   named.words = carried.words;
   const branch = carried.branch ? `[Pylon: this job is “${carried.job.name}”. If you change code for it: git switch -c ${carried.branch}, from what you build on. Once all its branches are in the main one, it's done.]` : '';
-  const full = (hand ? handoverFor : named.asks ? askFor : messageFor)(from, [text, thingLines(list, from.name), attachLines(files, from.name), branch].filter(Boolean).join('\n\n'));
+  const body = [text, thingLines(list, from.name), attachLines(files, from.name), branch].filter(Boolean).join('\n\n'), full = (hand ? handoverFor : named.asks ? askFor : messageFor)(from, body);
+  const way = NEWS.look(was, task, text, { hand, asks: !!named.asks, begins: !!branch || !!carried.begins, more: !!(files.length || got.length), away: wsOfTask(was) !== wsOfTask(task) });
   const withIt = Object.assign(carried.job ? { job: carried.job } : {}, { ans: JOBS.answers(conns.task(fromTask.id) || fromTask, task.id) }, forWho ? { forWho } : {}, files.length ? { files } : {}, got.length ? { things: got } : {}, named.asks ? { asks: named.asks.id } : {});
   asked(fromTask.id, task.id, named.asks);
   conns.updateTask(fromTask.id, { steps: (conns.task(fromTask.id) || fromTask).steps.concat([Object.assign({ kind: 'sent', to: fromOf(task), text, at: Date.now() }, withIt, { forWho: undefined, ans: undefined }, gives ? { gives: true } : {})]) });
   if (fromTask.assistant) { const g = (conns.task(fromTask.id) || fromTask).gave; conns.updateTask(fromTask.id, { gave: reply ? AS.goesOn(task.id, fromTask.reach || wsOfTask(fromTask), g) : gives ? AS.giveTo(task.id, fromTask.reach || wsOfTask(fromTask), g) : g }); }
   if (task.assistant) { Object.assign(withIt, { reach: reachFrom(fromTask, task) }); if (!named.asks) jobEnded(task, fromTask.id, 'done'); }
+  if (NEWS.in(task.id, Object.assign({ text, full, body, from }, withIt), way, fromTask.agent)) return got; // (it only informs, or may)
   if ((taskRunners.get(task.id) || {}).busy) {
     toQueue(task.id, Object.assign({ text, full, from }, withIt));
   } else runTask(task, full, false, Object.assign({ text, from }, withIt, hand ? { hand: true } : {}));
@@ -583,7 +592,7 @@ function jobOver(id, held) {
 // Whether it waits for another agent, or a task it started: one it wrote to that's still on it.
 function awaits(x, since, givers) {
   const on = (b) => !!b && !b.archived && (isBusy(b) || b.status === 'waits' || !!(b.jobs || []).length || !!b.interrupted || (b.queue || []).some((m) => m.from && m.from.id === x.id));
-  const heard = (id, at) => (x.steps || []).some((s) => s.kind === 'you' && s.from && s.from.id === id && s.at >= at);
+  const heard = (id, at) => (x.steps || []).some((s) => s.kind === 'you' && s.from && s.from.id === id && !s.news && s.at >= at);
   return (x.steps || []).some((s) => s.kind === 'sent' && s.to && s.at >= since && !givers.some((g) => g.id === s.to.id) && !heard(s.to.id, s.at) && on(conns.task(s.to.id)))
     || conns.tasks.some((b) => b.from && b.from.id === x.id && (b.created || 0) >= since && !heard(b.id, b.created) && on(b));
 }
@@ -592,7 +601,7 @@ async function tellEnded(id, j, to) {
   const [tell] = await Promise.all([Promise.all(to.map(async (g) => {
     if (g.started || conns.task(g.id).assistant) return true;
     const input = `<written>\n${g.asked.join('\n\n').slice(-6000)}\n</written>\n<back>\n${g.said.join('\n\n').slice(-3000)}\n</back>\n<ended>${how}</ended>\n<last>\n${last.slice(-2000)}\n</last>`;
-    try { return JOBS.waits(x.agent === 'codex' ? await codexThink(JOBS.RULES, input) : await think(JOBS.RULES, input, { model: FAST_MODEL.claude.model, effort: FAST_MODEL.claude.effort, ms: 60000 })); } catch (e) { return true; }
+    try { return JOBS.waits(await small(x.agent, JOBS.RULES, input)); } catch (e) { return true; }
   })), new Promise((ok) => setTimeout(ok, 1500))]);
   // It went on meanwhile (a check of its work, a hook, a message): how that ends is told then.
   const now = conns.task(id);
@@ -672,7 +681,7 @@ function thingsNow(task) {
     return out;
   }
   const work = new Set([...liveCards].filter(([id]) => (taskRunners.get(id) || {}).busy).flatMap(([, l]) => [...l]));
-  for (const s of (task.steps || []).concat(task.queue || [])) for (const x of s.things || []) {
+  for (const s of (task.steps || []).concat(task.queue || [], task.news || [])) for (const x of s.things || []) {
     const k = thingKey(x) + '|' + x.at;
     if (!out[k] && (x.kind === 'doc' || x.kind === 'shown')) { const y = shelf().get(`${x.kind}|${x.ws}|${x.item}`); out[k] = { title: (y || x).title, state: y ? '' : 'gone', away: '', pinned: !!y && y.pin }; }
     if (!out[k]) { try { out[k] = Object.assign(THINGS.now(x), { pinned: shelf().pinned(`${x.kind}|${x.ws}|${x.item}`) }, { away: x.ws === wsOfTask(task) && !task.assistant ? '' : workspaces.of(x.ws).name }, work.has(thingKey(x)) ? { work: true } : {}, KN.long(x, THINGS), x.kind === 'app' ? { icon: look({ id: 'app:' + x.item, name: x.title }) } : {}); } catch (e) { out[k] = { title: x.title, state: 'gone', away: '' }; } }
@@ -795,4 +804,4 @@ module.exports = { take,
   taskPrompt, sendNowAt, queueReply, saveNow, toQueue, queueNow, sendNow, stopTask, youStep, sendQueued, handedOf, handingsNow,
   HOOK_MS, GOES_ON, partOf, takeInbox, agentTools, inboxGot, inboxRead, forTurn, mayStop, again, fromOf, messageFor, THINGS,
   openTo, askShow, fileShown, messageTask, jobOn, jobOver, awaits, heldEnds, tellConnected, thingKey, thingsNow, replyTask,
-  answerTask, linkedDesign, askWhom, askLead, askBack, leadCard };
+  answerTask, linkedDesign, askWhom, askLead, askBack, leadCard, NEWS };

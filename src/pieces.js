@@ -21,7 +21,7 @@ const wrote = (t) => last(t.steps, (s) => s.kind === 'you' && !s.from && !s.by);
 function taken(t, lead, busy) {
   const read = last(lead.steps, (s) => s.kind === 'you' && s.from && s.from.id === t.id);
   const said = last(t.steps, (s) => s.kind === 'sent' && s.to && s.to.id === lead.id);
-  const asked = last(t.steps, (s) => s.kind === 'you' && s.from && s.from.id === lead.id && !s.over);
+  const asked = last(t.steps, (s) => s.kind === 'you' && s.from && s.from.id === lead.id && !s.over && !s.news);
   if (!read) return { why: 'no result yet' };
   if (read < said || (lead.queue || []).some((m) => m.from && m.from.id === t.id)) return { why: 'its lead hasn’t read it' };
   // (told: its turn on the lead's last words ended with nothing to say to them, as after "thanks": messages-main.js, tellEnded.)
