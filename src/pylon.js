@@ -5,6 +5,7 @@
 const { watchSecrets, asksCode } = require('./phone-page');
 const SIGNING = require('./signing');
 const ARRIVE = require('./arrive');
+const { whatChanged, batchChanges } = require('./web-outline');
 const { makeEnded, SAYS, ASKS_WHO } = require('./ended');
 const { sameName, nameIn } = require('./signed-as');
 const { hasWords } = require('./words');
@@ -2020,39 +2021,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     return r && !r.isError ? out_body(textOf(r)) : '';
   };
   const docOf = async (tab) => `${tab.id} ${await tools.docNow(tab)}`; // another page's refs aren't this one's
-  function whatChanged(was, now, sameDoc, id, step) {
-    const cut = (s, n) => (s.length > n ? `${s.slice(0, s.lastIndexOf('\n', n) > 0 ? s.lastIndexOf('\n', n) : n)}\n… (${s.length - n} more characters: pyl web ${id} read)` : s);
-    if (!now) return '';
-    if (step && now === was) return `\nThe current page outline exactly matches step ${step} above.`;
-    const whole = () => `\nThe page now:\n${cut(now, 6000)}`;
-    if (!sameDoc || !was) return whole();
-    const left = new Map(), lines = (s) => s.split('\n').filter((l) => l.trim());
-    const before = lines(was);
-    for (const l of before) left.set(l.trim(), (left.get(l.trim()) || 0) + 1);
-    const added = [], all = lines(now);
-    // Counts alone miss sorting or regrouping. Match controls by ref so
-    // moving and renaming one in the same step is still seen as a move.
-    if (step) {
-      const identity = (l) => l.replace(/^( *)- .*\[(ref_\d+)\](?: → .*|$)/, '$1$2');
-      const order = before.map(identity), known = new Set(order);
-      let pos = 0;
-      for (const l of all) {
-        const key = identity(l);
-        if (!known.has(key)) {
-          if (left.has(l.trim())) return whole(); // same line at a different depth
-          continue;
-        }
-        const at = order.indexOf(key, pos);
-        if (at < 0) return whole();
-        pos = at + 1;
-      }
-    }
-    for (const l of all) { const n = left.get(l.trim()) || 0; if (n) left.set(l.trim(), n - 1); else added.push(l); }
-    const gone = [...left].flatMap(([l, n]) => Array(n).fill(l));
-    if (!added.length && !gone.length) return '\nNothing on the page changed, so far.';
-    if (added.length > 20 && added.length > all.length * 0.6) return whole();
-    return `\nWhat changed on the page${step ? ` since step ${step}` : ''}:${added.length ? `\n${cut(added.join('\n'), 4000)}` : ''}${gone.length ? `\nGone: ${gone.length > 6 ? `${gone.length} lines` : gone.map((l) => l.slice(0, 120)).join('  |  ')}` : ''}`;
-  }
   const STEPS = new Set(['open', 'back', 'forward', 'reload', 'click', 'type', 'key', 'select', 'scroll', 'wait', 'find', 'read', 'text', 'screenshot', 'upload']);
   async function doSteps(conn, steps, who, ctx) {
     const list = steps.map(stepWords), bad = list.findIndex((a) => !STEPS.has(a[0]));
@@ -2098,9 +2066,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const now = await outlineOf(tab, who, ctx), here = await docOf(tab);
       // Only compare with what was actually printed for this document. The
       // original checks on refs passed into the batch still use the starting page.
-      more = !code && read && read.doc === here
-        ? whatChanged(read.body, now, true, conn.id, read.step)
-        : whatChanged(was, now, here === doc, conn.id);
+      more = batchChanges(was, doc, now, here, conn.id, !code && read);
     }
     return { out: said.join('\n') + more, code };
   }
