@@ -30,7 +30,7 @@ const { file } = require('./ground');
 //   hooks-main: userWrote
 //   instructions-main: setupPrompt shortNote sysAgain sysGiven
 //   made-main: liveCards
-//   main: conns workspaces settings visits pylon projJobs
+//   main: conns workspaces settings visits pylon projJobs DID
 //   paykey-main: keyWaits payWaits
 //   projects-main: projects
 //   run-main: taskRunners runTask isBusy busyTask
@@ -44,7 +44,7 @@ let conns, AGENT_LABEL, setupPrompt, workspaces, wsNow, settings, attachLines, p
   pylon, sourcesShut, videoMain, IMG_EXT, attachSent, attachedDir, thereFrom, seesEvery, wsHome, reachFrom, jobEnded, projects,
   guestOn, busyTask, cardsWait, restsOn, FAST_MODEL, isQuitting, liveCards, shelf, look, offMay, AGENTS, userWrote, signWaits,
   keyWaits, payWaits, answer, asks, aiOf, thereAsk, closed, askedSaid, saidOn, attachMove, askShown, answeredHere, hideKeys,
-  dropAsk, sendPages, keepOk, lateSaid, projJobs;
+  dropAsk, sendPages, keepOk, lateSaid, projJobs, DID;
 function take(o) {
   ({ conns = conns, AGENT_LABEL = AGENT_LABEL, setupPrompt = setupPrompt, workspaces = workspaces, wsNow = wsNow,
     settings = settings, attachLines = attachLines, pushState = pushState, taskRunners = taskRunners, sameOne = sameOne,
@@ -57,7 +57,8 @@ function take(o) {
     shelf = shelf, look = look, offMay = offMay, AGENTS = AGENTS, userWrote = userWrote, signWaits = signWaits,
     keyWaits = keyWaits, payWaits = payWaits, answer = answer, asks = asks, aiOf = aiOf, thereAsk = thereAsk, closed = closed,
     askedSaid = askedSaid, saidOn = saidOn, attachMove = attachMove, askShown = askShown, answeredHere = answeredHere,
-    hideKeys = hideKeys, dropAsk = dropAsk, sendPages = sendPages, keepOk = keepOk, lateSaid = lateSaid, projJobs = projJobs } = o);
+    hideKeys = hideKeys, dropAsk = dropAsk, sendPages = sendPages, keepOk = keepOk, lateSaid = lateSaid, projJobs = projJobs,
+    DID = DID } = o);
 }
 
 function taskPrompt(task, text, first) {
@@ -583,6 +584,24 @@ function replyTask(task, text, files, more) {
   else runTask(task, text, false);
   return true;
 }
+/* A card left open and answered right after a restart, before the command that waited for it has asked again (did.js): the
+   answer goes as a message, as always, and is kept a moment. The command asks: it gets it there, the message comes off the
+   queue when the agent hasn't had it yet, and no card goes up again. what: the question, or an approval's key. */
+const SOON = 130000; // as long as pyl waits for Pylon to be back
+const soon = new Map(); // task + what → { r, at, q: its message }
+function keepSoon(task, what, r) {
+  const t = conns.task(task);
+  if (!t || !t.run || !DID || !DID.waited(t.run)) return;
+  soon.set(`${task}\n${what}`, { r, at: Date.now(), q: ((t.queue || []).slice(-1)[0] || {}).id });
+}
+function answeredSoon(task, what) {
+  const k = `${task}\n${what}`, x = soon.get(k);
+  soon.delete(k);
+  if (!x || Date.now() - x.at > SOON) return null;
+  const t = conns.task(task), m = t && (t.queue || []).find((y) => y.id === x.q);
+  if (m && !handedOf(task)[m.id]) { conns.updateTask(task, { queue: t.queue.filter((y) => y !== m), steps: t.steps.concat([youStep(m, true)]) }); saveNow(); }
+  return x.r;
+}
 // The card of a task, answered: on its page, or on a phone (its name).
 // who: the guest who answers, when it's not the user.
 function answerTask(a, phone, who) {
@@ -605,14 +624,19 @@ function answerTask(a, phone, who) {
           const names = new Set(q.options.map((o) => o.label)), picked = [].concat(a.picked || []).map(String).filter((l) => names.has(l)), own = String(a.text || '').trim();
           const full = [`[${them} answered your question “${q.ask}”]`, picked.length ? `They ${q.multi ? 'picked' : 'chose'}: ${picked.join('; ')}` : '', own ? `${picked.length ? 'And wrote' : 'They wrote'}: ${own}` : '', files.length ? attachLines(files) : ''].filter(Boolean).join('\n');
           closed(t.id, q.id, 'question', askedSaid(q.ask, 'answer', { picked, text: own, files: files.length }), saidOn('question', 'answer', { picked, own, files: files.length }));
-          if (picked.length || own || files.length) replyTask(conns.task(t.id), said, files, { full, late: true, re: q.ask, ...(safe ? { safe } : {}), ...(who ? { who } : {}) });
+          if (picked.length || own || files.length) {
+            replyTask(conns.task(t.id), said, files, { full, late: true, re: q.ask, ...(safe ? { safe } : {}), ...(who ? { who } : {}) });
+            keepSoon(t.id, q.ask, { picked, text: [own, files.length ? attachLines(files) : ''].filter(Boolean).join('\n\n'), ...(who ? { by: who.name } : {}) });
+          }
+          saveNow();
           return true;
         }
         if (t && (said || files.length)) conns.updateTask(t.id, { steps: t.steps.concat([{ kind: 'you', text: said, answer: true, in: true, re: q.ask, ...(safe ? { safe } : {}), ...(who ? { who } : {}), ...(files.length ? { files } : {}), at: Date.now() }]) });
         const text = [String(a.text || '').trim(), files.length ? attachLines(files) : ''].filter(Boolean).join('\n\n');
         answer(q.id, 'answer', { picked: a.picked, text, own: String(a.text || ''), files: files.length });
+        saveNow(); // (Pylon gone in the next moment: the card stays away)
       }
-      else if (a.choice === 'skip') { if (q.left) { closed(String(a.id), q.id, 'question', who ? `${who.name} skipped it` : 'You skipped it', saidOn('question', 'skip')); dropAsk(String(a.id), q.id); sendPages('tasks', null); } else answer(q.id, null); }
+      else if (a.choice === 'skip') { if (q.left) { closed(String(a.id), q.id, 'question', who ? `${who.name} skipped it` : 'You skipped it', saidOn('question', 'skip')); dropAsk(String(a.id), q.id); keepSoon(String(a.id), q.ask, { skipped: true, picked: [], ...(who ? { by: who.name } : {}) }); sendPages('tasks', null); } else answer(q.id, null); saveNow(); }
       return true;
     }
     // Its command has gone: the agent hears it, and after a yes its next try goes through.
@@ -624,11 +648,14 @@ function answerTask(a, phone, who) {
       lateSaid(id, (opts.find((o) => o.id === a.choice) || opts[0]).label, yes
         ? `[The user said yes to the card you left open:]\n${on}\n\n[From Pylon: do it now, just as it was (the same command, or the same step on the same page): it goes through without asking, once. Anything else asks again. Then carry on with what waited for it.]`
         : `[The user said no to the card you left open:]\n${on}\n\n[From Pylon: don't do it, nor another way. Say so in a line, and carry on with what doesn't need it.]`, q.ask);
+      keepSoon(id, q.okey, { choice: a.choice });
+      saveNow();
       return true;
     }
     // Its own third answer (Always allow Runpod) is the caller's to keep.
-    if (q.alwaysFirst) { answer(q.id, a.choice); return true; }
+    if (q.alwaysFirst) { answer(q.id, a.choice); saveNow(); return true; }
     answer(q.id, a.choice === 'deny' ? 'deny' : 'allow');
+    saveNow();
     return true;
 }
 // A design, or an artboard of it, as a link in an agent's words says it: [words](design:<design>/<artboard>).
@@ -644,4 +671,4 @@ module.exports = { take,
   taskPrompt, sendNowAt, queueReply, saveNow, toQueue, queueNow, sendNow, stopTask, youStep, sendQueued, handedOf, handingsNow,
   HOOK_MS, GOES_ON, partOf, takeInbox, agentTools, inboxGot, inboxRead, forTurn, mayStop, again, fromOf, messageFor, THINGS,
   openTo, askShow, fileShown, messageTask, jobOn, jobOver, awaits, heldEnds, tellConnected, thingKey, thingsNow, replyTask,
-  answerTask, linkedDesign };
+  answerTask, linkedDesign, answeredSoon };

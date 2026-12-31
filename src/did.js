@@ -55,6 +55,8 @@ class Did {
   // Whether that call is new: one asked for again, that was begun, isn't made twice.
   call(run, n) { const r = this.of(run); if (r.calls.has(n)) return false; r.calls.add(n); this.write(run, { c: n }); return true; }
   scripts(run) { return [...this.of(run).scripts.values()]; }
+  // Whether a command of that run waited for the user as Pylon went, and hasn't asked again yet.
+  waited(run) { const r = this.runs.get(run); return !!r && [...r.began].some(([n, x]) => x.w && !r.done.has(n) && !r.live.has(n)); }
   // Those at work now, not waiting for the user.
   busy() { let n = 0; for (const r of this.runs.values()) for (const x of r.live.values()) if (!x.w) n++; return n; }
   // One command, by its number: do(waits) does it, and says as it begins and ends to wait for the user.
@@ -73,7 +75,8 @@ class Did {
     r.live.set(n, x);
     x.p = Promise.resolve().then(() => go((w) => { if (x.w === !!w) return; x.w = !!w; this.write(run, { n, w: x.w }); })).catch((e) => ({ out: e.message, code: 1 })).then((a) => {
       r.live.delete(n);
-      if (!this.o.closing()) { this.write(run, { n, r: a }); r.done.set(n, a); if (r.done.size > 40) r.done.delete(r.done.keys().next().value); }
+      // (A question's answer is written as Pylon goes too: it was given, and isn't asked for twice.)
+      if (!this.o.closing() || (argv[0] === 'ask' && !a.code)) { this.write(run, { n, r: a }); r.done.set(n, a); if (r.done.size > 40) r.done.delete(r.done.keys().next().value); }
       return a;
     });
     return x.p;

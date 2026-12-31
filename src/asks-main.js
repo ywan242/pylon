@@ -18,7 +18,7 @@ const { Waits } = require('./ground');
 //   guests-main: guestsAsk
 //   layout-main: paneNow signHeld awayWins
 //   main: conns devices settingUp pylon workspaces tools settings voice guests DID
-//   messages-main: sendNowAt replyTask fileShown
+//   messages-main: sendNowAt replyTask fileShown answeredSoon
 //   notify-main: notifyAway awayNow allAway taskUp
 //   paykey-main: keyWaits payWaits latePays lateMakes
 //   phone-main: phoneMay
@@ -35,7 +35,7 @@ let cmdScope, prompts, conns, pushState, notifyAway, sendNote, pagesHere, device
   settingUp, keyWaits, payWaits, taskRunners, sendNowAt, latePays, lateMakes, replyTask, atRest, guestsAsk, thereAsk, pylon,
   runAsk, look, phoneMay, taskName, workspaces, wsOfTask, isQuitting, tools, file, signHeld, thereOn, sendPages, wsNow,
   switchWs, openTask, AGENT_LABEL, settings, agentName, fileShown, allAway, voice, voicePhoneNow, isGoingAway, guests, calling,
-  DID, terms, productsNow, videoWorkNow, awayWins, allTabs, WS, taskUp, trace;
+  DID, terms, productsNow, videoWorkNow, awayWins, allTabs, WS, taskUp, trace, answeredSoon;
 function take(o) {
   ({ cmdScope = cmdScope, prompts = prompts, conns = conns, pushState = pushState, notifyAway = notifyAway, sendNote = sendNote,
     pagesHere = pagesHere, devices = devices, paneNow = paneNow, connOfTab = connOfTab, awayNow = awayNow, kindOf = kindOf,
@@ -47,7 +47,7 @@ function take(o) {
     AGENT_LABEL = AGENT_LABEL, settings = settings, agentName = agentName, fileShown = fileShown, allAway = allAway,
     voice = voice, voicePhoneNow = voicePhoneNow, isGoingAway = isGoingAway, guests = guests, calling = calling, DID = DID,
     terms = terms, productsNow = productsNow, videoWorkNow = videoWorkNow, awayWins = awayWins, allTabs = allTabs, WS = WS,
-    taskUp = taskUp, trace = trace } = o);
+    taskUp = taskUp, trace = trace, answeredSoon = answeredSoon } = o);
 }
 
 const refusals = new Map(); // task → its latest pyl commands that ended on the user's own answer (NEEDS.theirs): no failed steps
@@ -67,6 +67,7 @@ function prompt(p, onAnswer, ms) {
   // Its command waits for the user, so it's asked again after a restart (did.js): not for a notice, nor a card a website raised.
   const waited = scope && scope.waits && p.task && p.type !== 'ack' ? scope : null;
   if (waited) waited.waits(true);
+  if (p.task && p.type !== 'ack') cardLog(p.task, id, p.type, 'put up');
   // of: the screen it's on: the one that asked, or the one with its tab. None: every one, and the first answer counts.
   const entry = { onAnswer, p, waited, timer: null, of: p.tab ? SCR.all().find((s) => s.tabs && s.tabs.get(p.tab)) || SCR.here : SCR.asked() };
   prompts.set(id, entry);
@@ -266,7 +267,7 @@ const restsOn = (task, q) => [signWaits, keyWaits].some((W) => W.line(task).some
 const askHere = (id) => { const t = conns.task(id), l = t ? myAsks(t) : asks.line(id); return l.find((x) => !x.left) || (atRest(t) && l[0]) || null; };
 // As Pylon starts: the questions still open, back on their cards.
 function openAsks() {
-  for (const t of conns.tasks) for (const q of t.open || []) if (!asks.line(t.id).some((x) => x.id === q.id)) asks.set(t.id, q.okey ? { ...q, left: true } : { ...q, type: 'question', options: q.options || [], why: '', left: true });
+  for (const t of conns.tasks) for (const q of t.open || []) if (!asks.line(t.id).some((x) => x.id === q.id)) { asks.set(t.id, q.okey ? { ...q, left: true } : { ...q, type: 'question', options: q.options || [], why: '', left: true }); cardLog(t.id, q.id, q.okey ? 'approve' : 'question', 'put back'); }
 }
 /* Everything that waits for the user, newest first: every card of every agent, in every workspace. It's between the
    agent and the user: no other agent is told of it, not its lead either (the user, 28 Dec 2026). */
@@ -288,6 +289,8 @@ function needsList() {
   if (needsPast && !isQuitting()) try { needsPast.saw(out); } catch (e) { console.error('The history of Needs you:', e); }
   return out.sort((a, b) => b.at - a.at);
 }
+// What becomes of every card, for pyl pylon log: which one and of what kind, never a word of it.
+const cardLog = (task, id, kind, what) => trace('card ' + task, id, kind, what);
 // The history of it: what came of every card (needs-past.js). From when the open ones are back on their cards (openAsks).
 let needsPast = null;
 const needsPastNow = () => needsPast;
@@ -346,6 +349,7 @@ function needsMoved() { if (!needsTimer) needsTimer = setTimeout(() => { needsTi
 // What came of a card, kept with its agent: the line that stays where it was shown in a conversation.
 // more: what they picked or wrote, for the history (saidOn).
 function closed(task, id, kind, said, more) {
+  if (task) cardLog(task, id, kind, !said ? 'no answer now' : kind === 'question' && more && more.choice === 'skip' ? 'skipped' : 'answered');
   if (task && needsPast) needsPast.did(task, id, said, more);
   const t = task && said && conns.task(task);
   if (t) conns.updateTask(task, { closed: (t.closed || []).filter((x) => x.id !== id).concat([{ id, kind, said, at: Date.now() }]).slice(-40) });
@@ -399,7 +403,7 @@ const frontOf = (id) => { const f = fronts.get(id); if (f && Date.now() - f.at >
 // pyl ask --cancel: the agent takes one back (its words), or all of its questions (an approval only by its words).
 function cancelAsk(task, words) {
   const w = String(words || '').trim().toLowerCase(), l = asks.line(task).filter((x) => x.left && (w ? `${x.ask} ${x.detail || ''}`.toLowerCase().includes(w) : !x.okey));
-  for (const q of l) { if (needsPast) needsPast.went(task, q.id, 'back'); dropAsk(task, q.id); }
+  for (const q of l) { if (needsPast) needsPast.went(task, q.id, 'back'); cardLog(task, q.id, q.type, 'taken back'); dropAsk(task, q.id); }
   const cards = w ? [keyWaits, payWaits].flatMap((W) => W.line(task).filter((x) => x.left && x.title.toLowerCase().includes(w))) : [];
   for (const x of cards) { if (needsPast) needsPast.went(task, x.id, 'back'); answer(x.id, null); }
   if (l.length || cards.length) sendPages('tasks', null);
@@ -428,9 +432,10 @@ function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what,
   const scope = cmdScope.getStore() || {};
   const okey = task && conns.task(task) ? okeyOf([kind, host || '', ask || title || '', what !== undefined ? what : detail || ''], conn, exact, also) : '';
   // Said yes to after its last command had gone.
-  const had = okey && okd(task, okey);
+  const had = okey && okd(task, okey), soon = okey && task && answeredSoon(task, okey);
   const say = (r) => { if (r === 'deny') scope.no = true; else if (r !== 'none' && okey && !exact) (scope.oks = scope.oks || []).push([task, okey, r, `${ask || title || ''}\n${what !== undefined ? what : detail || ''}`]); return r; };
   if (had) return Promise.resolve(say(had));
+  if (soon) return Promise.resolve(say(soon.choice === 'deny' ? 'deny' : 'allow'));
   return new Promise((resolve) => {
     const name = agentName(who);
     const risky = kind === 'danger' || kind === 'sudo';
@@ -538,6 +543,8 @@ function asksLive(id) { return [...asks.m.values()].some((l) => l.some((x) => x.
 function askUser({ task, who, question, options, multi, ms, auto, keep, things, files, own }) {
   const key = own ? Symbol('own') : (task || who || '') + '\n' + question;
   if (questions.has(key)) return questions.get(key);
+  const soon = !own && task && keep && answeredSoon(task, question);
+  if (soon) return Promise.resolve(soon);
   const opts = (options || []).slice(0, 6);
   const w = new Promise((resolve) => {
     const t0 = task && conns.task(task);
@@ -553,7 +560,8 @@ function askUser({ task, who, question, options, multi, ms, auto, keep, things, 
       const q = task && asks.line(task).find((x) => x.id === id);
       // Stopped by the user themself: they're done with it.
       const stays = q && keep && (c === 'timeout' || (c === 'gone' && !calledOff(task)));
-      if (stays) { q.left = true; q.ran = false; sendPages('tasks', null); } else if (q && !isQuitting()) { dropAsk(task, id); sendPages('tasks', null); }
+      // (Cut off as Pylon quits, it comes back; answered or skipped just then, it doesn't.)
+      if (stays) { q.left = true; q.ran = false; sendPages('tasks', null); } else if (q && (!isQuitting() || c !== 'gone')) { dropAsk(task, id); sendPages('tasks', null); }
       waitDone(task, ran);
       // Who answered, when it's a guest.
       const g = q && guestsAsk(conns.task(task), q), by = g ? { by: q.who.name } : {};
