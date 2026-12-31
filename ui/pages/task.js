@@ -201,23 +201,6 @@ async function pickFiles() {
   const b = attBox();
   if (b) b.focus();
 }
-// A picture shown large over the task: its thumbnail at once, then the full picture. A click
-// anywhere or Esc closes it.
-function viewPic(p, thumb, name, full) {
-  closePic();
-  const box = document.createElement('div');
-  box.className = 'picview';
-  box.setAttribute('role', 'dialog');
-  box.setAttribute('aria-label', name || 'Picture');
-  const img = document.createElement('img');
-  img.alt = name || '';
-  if (thumb) img.src = thumb;
-  box.append(img);
-  box.addEventListener('click', (e) => { e.stopPropagation(); closePic(); });
-  document.body.append(box);
-  sendPane();
-  (full ? full() : call('attach-full', p)).then((src) => { if (src && box.isConnected) img.src = src; }).catch(() => {});
-}
 function closePic() { const v = document.querySelector('.picview'); if (v) { v.remove(); sendPane(); return true; } return false; }
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && closePic()) { e.preventDefault(); e.stopPropagation(); }
@@ -291,7 +274,7 @@ function cardsOf(m) {
     if (pk && !(pk in T.cards)) WANTS.set(pk, () => cardGet(pk, 'thing-pic', t.there ? { there: T.id, id: x.pic } : x.pic));
     const icon = now.icon || (t.thingIcons || {})[x.kind], gone = now.state === 'gone', arch = now.state === 'arch';
     return { name: now.title, note: gone ? 'can’t be found' : arch ? 'archived' : [now.long, now.work && 'in progress', now.away].filter(Boolean).join(' · '), tip: now.state === 'changed' ? `${now.title}, changed since` : now.title, icon: icon ? chipOf(small(icon), 18) : '',
-      pic: isPic && !gone && src !== null, img: src ? `<img src="${esc(src)}" alt="">` : '', off: gone, dim: arch, attrs: `data-thing="${esc(key)}" data-name="${esc(now.title)}"${arch ? ' data-arch' : ''}${want(pk)}`,
+      pic: isPic && !gone && src !== null, img: src ? `<img src="${esc(src)}" alt="">` : '', off: gone, dim: arch, attrs: `data-thing="${esc(key)}"${isPic && !gone && !arch && src !== null ? ` data-picture="${esc(x.pic)}"` : ''} data-name="${esc(now.title)}"${arch ? ' data-arch' : ''}${want(pk)}`,
       act: m.pin && !gone ? { label: now.pinned ? 'Pinned' : 'Pin', attrs: `data-pin="${esc(key)}" aria-pressed="${!!now.pinned}"` } : null };
   });
   const files = (m.files || []).map((p) => {
@@ -1612,8 +1595,15 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-how]'))) { setHow(b.dataset.how, b.dataset.v || '', b.dataset.agent || ''); return; }
   if ((b = el('[data-manual]'))) { call('tab-manual', { id: b.dataset.manual, on: b.dataset.on === '1', back: b.dataset.back === '1' }).then(reload).catch(() => {}); return; }
   if ((b = el('[data-unatt]'))) { T.att.splice(Number(b.dataset.unatt), 1); drawAtt(); return; }
-  if ((b = el('[data-outpic]'))) { const name = b.dataset.outpic; viewPic('', T.thumbs[b.dataset.thumbkey] || '', name, () => call('task-file', { id: T.id, name, act: 'full' })); return; }
-  if ((b = el('[data-attview]'))) { viewPic(b.dataset.attview, b.dataset.thumb || T.thumbs[b.dataset.attview] || '', b.getAttribute('title') || ''); return; }
+  if ((b = el('[data-outpic], [data-attview], [data-picture]'))) {
+    pictureViewer(b, { host: document.body, close: closePic, thumb: (item) => T.thumbs[item.dataset.attview || item.dataset.thumbkey], load: ({ dataset: d }) => {
+      if (d.outpic) return call('task-file', { id: T.id, name: d.outpic, act: 'full' });
+      if (d.picture) return call('thing-pic', T.task.there ? { there: T.id, id: d.picture } : { id: d.picture, big: true });
+      return call('attach-full', d.attview);
+    } });
+    sendPane();
+    return;
+  }
   if ((b = el('[data-attopen]'))) { call('attach-open', { id: T.id, path: b.dataset.attopen }).then((r) => { if (r && r.tab) { paneShow(r.tab); reload(); } }).catch(() => {}); return; }
   if ((b = el('[data-thing]'))) { openThing(b); return; }
   if ((b = el('[data-allcards]'))) { T.allCards.add(b.dataset.allcards); renderTask(); return; }

@@ -72,3 +72,11 @@
 }
 @media (prefers-reduced-motion: reduce) { .fm-fold svg, .fm-turn svg { transition: none; } .fm-spin { animation-duration: 1.6s; } }
 :is(.fm-head, .fm-atts) > [hidden] { display: none; }
+/* The viewer stays in place as the picture changes. */
+.picview:has(.picture-arrow) { animation: none; }
+.picture-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; padding: 0; border: none; border-radius: 50%; background: rgba(0,0,0,.48); color: white; cursor: pointer; }
+.picture-arrow:not([hidden]) { display: grid; place-items: center; }
+.picture-arrow.prev { left: 12px; }
+.picture-arrow.prev svg { transform: rotate(180deg); }
+.picture-arrow.next { right: 12px; }
+.view .picture-arrow { width: 44px; height: 44px; }

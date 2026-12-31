@@ -21,6 +21,7 @@ const { safely } = require('../src/typed-secret.js');
 const { runHtml, runMover, runCopied, runPicked } = require('../ui/pages/runcard.js');
 const { FADE, takes, nearer, beat, less, still, evenPace, cardPart, fadeWords } = require('../ui/pages/words.js');
 const { noHash, compactSays } = require('../ui/pages/turns.js');
+const { pictureViewer } = require('../ui/pages/pictures.js');
 const { ownRow } = require('../ui/pages/msgrow.js');
 const { talker } = require('./voice.js');
 const { writer } = require('./saying.js');
@@ -1271,11 +1272,6 @@ function fillSounds() {
   heard.paint();
 }
 function closeBig() { const b = $('.view'); if (b) b.remove(); }
-function showBig(key) {
-  app.append(el(`<div class="view" role="dialog" aria-label="Picture"><button class="ib" data-do="bigoff" aria-label="Close">${I.x(22)}</button><div class="z"><span class="spin"></span></div></div>`));
-  pic(key, true).then((src) => { const z = $('.view .z'); if (z && src) { const i = new Image(); i.src = src; i.alt = ''; z.replaceChildren(i); } }).catch((e) => { closeBig(); drop(e.message); });
-}
-
 /* ---------- What an agent shows, looked at (src/phone-view.js): over the conversation ---------- */
 // of: whose card it's on, when it isn't in this conversation's own words.
 function see(key, name, to, of) { history.pushState({ talk: at(), see: { key, name: name || '', to: to || '', ...(of ? { of } : {}) } }, '', location.href); moved(); }
@@ -1715,7 +1711,7 @@ const DO = {
   pjadd: () => { picking = Date.now(); $('#pfile').click(); }, pjnew: newPjAgent,
   back: () => history.back(), doing: running, mac: () => { sheet(); limitsAsk(); }, sheetoff: closeSheet, sure: () => sheet(true),
   disconnect: async () => { closeSheet(); if (!S.up) { drop(`Not connected. Disconnect it on ${mac()}, in Settings, Devices.`); return; } try { await call('off', {}); } catch (e) { /* it's gone there */ } off(); },
-  earlier: () => { S.end = false; S.want += MORE; look(); }, renew: () => { if (newer && !busyNow()) renew(); else drawNew(); }, attach: () => { adds = ''; picking = Date.now(); $('#file').click(); }, send, bigoff: closeBig, open: openFile, site: () => { history.pushState({ talk: at(), see: { site: true } }, '', location.href); moved(); }, siteback: () => handBack(true), siteback1: () => handBack(false), sitetype: siteType, code: sendOtp, pagenot: () => answer('page', { does: 'back', not: true }), rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
+  earlier: () => { S.end = false; S.want += MORE; look(); }, renew: () => { if (newer && !busyNow()) renew(); else drawNew(); }, attach: () => { adds = ''; picking = Date.now(); $('#file').click(); }, send, open: openFile, site: () => { history.pushState({ talk: at(), see: { site: true } }, '', location.href); moved(); }, siteback: () => handBack(true), siteback1: () => handBack(false), sitetype: siteType, code: sendOtp, pagenot: () => answer('page', { does: 'back', not: true }), rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
   stop: () => call('stop', { id: S.talk.id }).catch((e) => drop(e.message)),
   voice: () => {
     if (voice.V.state !== 'off') { voice.stop(); return; }
@@ -1794,7 +1790,11 @@ app.addEventListener('click', (e) => {
   if ((b = q('[data-box]'))) { const V = S.see; closeSheet(); if (V) { V.box = ''; pageCall('box', { ok: b.dataset.box === '1' }).catch((err) => drop(err.message)).finally(() => soonSite(V, 200)); } return; }
   if ((b = q('[data-part]'))) { seePart(S.see.part + Number(b.dataset.part)); return; }
   if ((b = q('[data-tab]'))) { seePart(Number(b.dataset.tab)); return; }
-  if ((b = q('[data-pic]'))) { showBig(b.dataset.pic); return; }
+  if ((b = q('[data-pic]'))) {
+    pictureViewer(b, { phone: true, host: app, cross: I.x(22), close: closeBig,
+      load: (item) => pic(item.dataset.pic, true), failed: (e) => { closeBig(); drop(e.message); } });
+    return;
+  }
   if (q('.box') && !q('textarea')) $('#text').focus(); // the box's edge is the box too
 });
 app.addEventListener('input', (e) => {
