@@ -34,7 +34,7 @@ function makeJobs() {
     changed: (id) => { sendPages('project-jobs', { id }); if (devices) devices.phones.project(id); },
     later: () => setImmediate(() => { if (!isQuitting()) { look(); branches(); } }),
     heads: (id) => (inGit.has(id) ? [...inGit.get(id).heads.keys()] : null), inGit: (t) => { const p = projectOf(t); return !!p && inGit.has(p.id) && buildsPylon(t); },
-mark: (ids, f) => { for (const t of ids.map((x) => conns.task(x)).filter(Boolean)) conns.updateTask(t.id, { steps: (t.steps || []).map((x) => mark(x, f)), queue: (t.queue || []).map((x) => mark(x, f)), ...(t.job ? { job: f(t.job) || undefined } : {}) }); },
+mark: (ids, f) => { for (const t of ids.map((x) => conns.task(x)).filter(Boolean)) conns.updateTask(t.id, { steps: (t.steps || []).map((x) => mark(x, f)), queue: (t.queue || []).map((x) => mark(x, f)), ...(t.news ? { news: t.news.map((x) => mark(x, f)) } : {}), ...(t.job ? { job: f(t.job) || undefined } : {}) }); },
   });
   Object.assign(J, { tell: jobsNote, heard: jobsTold }); // (what a turn begins with: run-main.js)
   try { J.mend(); } catch (e) { console.error('The jobs after a crash:', e); }

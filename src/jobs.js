@@ -21,10 +21,10 @@ function askers(task, parentOf, startedBy = () => '') {
   if (task.from) Object.assign(of(task.from.id), { jobs: 1, gave: true });
   const steps = task.steps || [];
   const inTurn = (s) => !!task.turnAt && s.at >= task.turnAt - 1000;
-  const first = steps.find((s) => s.kind === 'you' && inTurn(s)); // what began this turn
+  const first = steps.find((s) => s.kind === 'you' && inTurn(s) && !s.news); // what began this turn
   let last = ''; // the other agent whose job goes on
   for (const s of steps) {
-    if (s.kind === 'you' && s.hand) continue; // the handover it was made with: no job
+    if (s.kind === 'you' && (s.hand || s.news)) continue; // the handover it was made with, or word that only informs: no job
     if (s.kind === 'sent' && s.asks) continue; // its question on a job: that goes on
     if (s.kind === 'you' && s.from && !s.wait) {
       const x = of(s.from.id);
@@ -46,7 +46,7 @@ function askers(task, parentOf, startedBy = () => '') {
 // Who a question of it is for (pyl ask): the id of the agent whose job it's on, or '' for the user. The user's own words in this
 // turn: them. Else whoever gave it something last, the user or one of askers. A hook's turn is the user's.
 function whom(task, parentOf, startedBy) {
-  const steps = task.steps || [], at = steps.findIndex((s) => s.kind === 'you' && !!task.turnAt && s.at >= task.turnAt - 1000);
+  const steps = task.steps || [], at = steps.findIndex((s) => s.kind === 'you' && !s.news && !!task.turnAt && s.at >= task.turnAt - 1000);
   const own = (s) => s.kind === 'you' && !s.from && !s.by && !s.wait, first = steps[at];
   if (at >= 0 && (steps.slice(at).some(own) || (first.from && first.from.hook))) return '';
   const l = askers(task, parentOf, startedBy), over = new Set(); // (over: those it sits under, whatever it wrote back on the way)
@@ -54,7 +54,7 @@ function whom(task, parentOf, startedBy) {
   for (let i = steps.length - 1; i >= 0; i--) {
     const s = steps[i];
     if (own(s)) return '';
-    if (s.kind === 'you' && s.from && !s.wait && !s.over && !s.hand && (over.has(s.from.id) || l.includes(s.from.id))) return s.from.id;
+    if (s.kind === 'you' && s.from && !s.wait && !s.over && !s.hand && !s.news && (over.has(s.from.id) || l.includes(s.from.id))) return s.from.id;
   }
   return task.from && l.includes(task.from.id) && !steps.some((s) => s.kind === 'you' && s.hand) ? task.from.id : '';
 }
@@ -69,7 +69,7 @@ function givers(task, since, parentOf, startedBy = () => '', whose = null) {
   const out = new Map(), gave = new Set(), asked = new Set(); // asked: who it waits to hear from
   if (task.from) { gave.add(task.from.id); if ((task.created || 0) >= since - 5000 && (whose === null || (task.whose || '') === whose)) out.set(task.from.id, { id: task.from.id, asked: [String(task.prompt || '')], said: [], started: true }); }
   for (const s of task.steps || []) {
-    if (s.kind === 'you' && s.from && !s.from.hook && !s.wait && !s.hand) {
+    if (s.kind === 'you' && s.from && !s.from.hook && !s.wait && !s.hand && !s.news) {
       const id = s.from.id;
       // Pylon's word that a job it gave has ended is none itself. Nor is an answer: said when it was sent (answers, below),
       // or, in an older one, the first word after it asked.
@@ -93,7 +93,7 @@ function answers(task, to) {
   let read = task.from && task.from.id === to && (task.created || 0) > closed ? 1 : 0, said = 0;
   for (const s of task.steps || []) {
     if (s.at <= closed) continue;
-    if (s.kind === 'you' && s.from && s.from.id === to && !s.from.hook && !s.wait && !s.hand && !s.over) read++;
+    if (s.kind === 'you' && s.from && s.from.id === to && !s.from.hook && !s.wait && !s.hand && !s.over && !s.news) read++;
     else if (s.kind === 'sent' && s.to && s.to.id === to && !s.asks) { if (s.at >= now) said++; else read = 0; }
   }
   return said < read;

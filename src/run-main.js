@@ -35,7 +35,7 @@ const NEEDS = require('./needs');
 //   made-main: designTab designsConn openDesign cardsUnder
 //   main: conns conf TEMP pylon workspaces RUNS DID settings settingUp projJobs
 //   messages-main: sendNowAt again youStep saveNow taskPrompt queueNow inboxGot inboxRead handedOf jobOn tellConnected jobOver
-//     sendQueued
+//     sendQueued NEWS
 //   notify-main: pingLater
 //   phone-main: phoneOpen
 //   projects-main: projectsShut projectOf projects onProject hasCopy codeOf copyReady copySave movesDue
@@ -57,7 +57,7 @@ let ACTIVE, conns, PYL_BIN, AGENT_LABEL, conf, turnKey, subagentEnv, TEMP, appro
   designsConn, taskName, openDesign, syncComments, queueNow, AI_NAME, aiKey, inboxGot, inboxRead, sysTold, sysShort, sysStep,
   handedOf, sysBegin, placesIn, refusals, bothEnds, aiTrouble, aiClear, jobOn, aiHit, seenTask, copySave, movesDue, sysSeen,
   tidySoon, paneNew, cardsNamed, shelfStale, pinCards, cardsUnder, tellConnected, jobOver, jobEnded, shortSoon, sendQueued,
-  askWhom, askLead, asks, FAST_MODEL, keepAsk, pingLater, usageTurn, projJobs;
+  askWhom, askLead, asks, FAST_MODEL, keepAsk, pingLater, usageTurn, projJobs, NEWS;
 function take(o) {
   ({ ACTIVE = ACTIVE, conns = conns, PYL_BIN = PYL_BIN, AGENT_LABEL = AGENT_LABEL, conf = conf, turnKey = turnKey,
     subagentEnv = subagentEnv, TEMP = TEMP, approvalWait = approvalWait, pylon = pylon, workspaces = workspaces,
@@ -80,7 +80,7 @@ function take(o) {
     movesDue = movesDue, sysSeen = sysSeen, tidySoon = tidySoon, paneNew = paneNew, cardsNamed = cardsNamed,
     shelfStale = shelfStale, pinCards = pinCards, cardsUnder = cardsUnder, tellConnected = tellConnected, jobOver = jobOver,
     jobEnded = jobEnded, shortSoon = shortSoon, sendQueued = sendQueued, askWhom = askWhom, askLead = askLead, asks = asks, FAST_MODEL = FAST_MODEL,
-    keepAsk = keepAsk, pingLater = pingLater, usageTurn = usageTurn, projJobs = projJobs } = o);
+    keepAsk = keepAsk, pingLater = pingLater, usageTurn = usageTurn, projJobs = projJobs, NEWS = NEWS } = o);
 }
 
 const busyTask = (id) => !!(taskRunners.get(id) || {}).busy;
@@ -408,11 +408,13 @@ function runTaskNow(task, text, first, shown) {
   if (r.busy || (conns.task(task.id) || {}).run) throw new Error('This task is still working.'); // (run: as Pylon starts, before it's taken up)
   if (task.setup) { settingUp.goesOn(task.id); if ((conns.task(task.id) || {}).archived) conns.updateTask(task.id, { archived: 0 }); } // a setup's conversation goes on
   // Carrying on a turn a restart of Pylon cut off: what it picked to show so far, and since when, stay.
+  // What only informed it since its last turn is read with this one (src/news.js), and stands before it.
+  const news = first || /^\/[\w:-]/.test(text) ? { text: '', list: [] } : NEWS.out(task.id);
   const on = !first && !!(conns.task(task.id) || {}).interrupted && !!(conns.task(task.id) || {}).turnAt;
   if (!first) {
     const t = conns.task(task.id);
     const add = Array.isArray(shown) ? shown.map(youStep) : [shown ? youStep(shown) : { kind: 'you', text, at: Date.now(), in: false }];
-    conns.updateTask(task.id, { status: 'running', stopBy: '', steps: t.steps.concat(add), answer: '', error: '', interrupted: false, cut: null, next: '' });
+    conns.updateTask(task.id, { status: 'running', stopBy: '', steps: t.steps.concat(news.list.map((m) => youStep(m)), add), answer: '', error: '', interrupted: false, cut: null, next: '' });
     saveNow();
   }
   if (!on) conns.updateTask(task.id, { turnAt: Date.now(), show: [] }); // the files this turn shows, or makes, go under it
@@ -423,7 +425,7 @@ function runTaskNow(task, text, first, shown) {
     if (r.pyl) r.pyl.deny = r.pyl.deny.filter((x) => !LEAN.RARE.includes(x)).concat(LEAN.claude(conns.task(task.id) || now).deny);
   }
   const short = first || /^\/[\w:-]+(\s|$)/.test(text) ? '' : shortNote(now.id), files = filesNote(now, first, text, short);
-  text = short + sysChanges(now, r, first, text) + planNote(now, text) + goneNote(now, text) + leadNote(now, shown, text) + wordsNote(now, text) + back + text;
+  text = short + sysChanges(now, r, first, text) + planNote(now, text) + goneNote(now, text) + leadNote(now, shown, text) + wordsNote(now, text) + news.text + back + text;
   lastTurn.set(task.id, text); // (without what's in Files: worked out again when it's told again)
   text = files + text;
   const pj = now.kind === 'agent' && !/^\/[\w:-]+(\s|$)/.test(text) && codeOf(now), ready = pj && projects().copies(pj.id)[now.id] ? { ready: () => copyReady(pj, now.id) } : {};
@@ -773,6 +775,7 @@ function wireTask(id, r) {
       shelfStale(wsOfTask(conns.task(id) || {}), 'shown');
       if (now && (now.pinAsk || []).length) pinCards(now).catch((e) => console.error('A pin it suggests:', e.message));
       cardsUnder(id).catch((e) => console.error('What it made:', e.message));
+      NEWS.rest(id);
       // How a job another agent gave it ended (jobOver); not done, Assistant's row says so at once. Stopped for a
       // message that goes now, it goes on: that's told when that turn is over.
       if (now && sendNowAt.has(id)) conns.updateTask(id, { jobs: jobOn(now, { said: now.answer || '', status: 'done' }) });

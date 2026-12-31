@@ -242,10 +242,11 @@ function cardsOf(t, mac) {
 }
 function talkOf(t, want, mac, had = -1, more = 0) {
   const l = foldedOf(t, want, mac, had, more);
+  const waits = (m) => ({ id: m.id, k: 'q' + m.id, who: m.from ? m.from.name : '', ...(m.who ? { by: m.who.name } : {}), ...(((m.who || {}).id || '') !== ((t.turnOf || {}).id || '') ? { after: t.turnOf ? `${t.turnOf.name}’s` : 'yours' } : {}), text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.safe || m.text, re: m.re || '', files: files(m.files) });
   return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working && !(t.there && t.nostop), now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), cards: cardsOf(t, mac), ...(t.signedIn ? { in: t.signedIn } : {}), site: t.site ? { conn: t.site.conn, name: t.site.name, host: t.site.host || '' } : null, error: t.error || '', ...(t.paused ? { paused: t.paused } : {}), ...(t.ai ? { ai: { name: t.ai.name, line: t.ai.line.replace('on this Mac', 'on your Mac'), ...(t.ai.needs ? { needs: true } : {}) } } : {}), cut: t.status === 'stopped' && !!t.interrupted,
     first: t.first && t.first.about ? { about: t.first.about.replace('on this Mac', 'on your Mac'), starts: t.first.starts, wait: !!t.first.wait } : null,
     took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
-    queue: (t.queue || []).filter((m) => !m.ran).map((m) => ({ id: m.id, k: 'q' + m.id, who: m.from ? m.from.name : '', ...(m.who ? { by: m.who.name } : {}), ...(((m.who || {}).id || '') !== ((t.turnOf || {}).id || '') ? { after: t.turnOf ? `${t.turnOf.name}’s` : 'yours' } : {}), text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.safe || m.text, re: m.re || '', files: files(m.files) })), runs: runsOf(t, l.items) }, l);
+    queue: (t.queue || []).filter((m) => !m.ran).map(waits), ...((t.news || []).length ? { news: t.news.map(waits) } : {}), runs: runsOf(t, l.items) }, l);
 }
 const WAITS = { guide: 'your turn', approval: 'approval', question: 'question', 'sign-in': 'sign-in', manual: 'sign-in', key: 'key', pay: 'payment', command: 'command' };
 // rows: phone-main.js's list, each with its task. → what needs the user first, then every agent by workspace, as a tree.

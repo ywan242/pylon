@@ -81,9 +81,10 @@ function attachedMoved(from, to) {
   const all = (l) => l.map((x) => (x && x.files && x.files.some((f) => at(f) !== f) ? Object.assign({}, x, { files: x.files.map(at) }) : x));
   const same = (a, b) => a.every((x, i) => x === b[i]);
   for (const t of conns.tasks.slice()) {
-    const steps = all(t.steps || []), queue = all(t.queue || []), attached = (t.attached || []).map(at), up = {};
+    const steps = all(t.steps || []), queue = all(t.queue || []), news = all(t.news || []), attached = (t.attached || []).map(at), up = {};
     if (!same(steps, t.steps || [])) up.steps = steps;
     if (!same(queue, t.queue || [])) up.queue = queue;
+    if (!same(news, t.news || [])) up.news = news;
     if (!same(attached, t.attached || [])) up.attached = attached;
     if (Object.keys(up).length) conns.updateTask(t.id, up);
   }

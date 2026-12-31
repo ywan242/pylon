@@ -320,7 +320,7 @@ function msgHtml(m, who, key, o) {
   o = o || {};
   const long = o.to || isLong(m.text, o.near ? 2 : 4), open = T.msgs.has(key), g = gist(m.text), at = `data-msg="${esc(key)}"`;
   const name = who.hook ? `<button class="fm-name" data-hookshow="${esc(who.hook)}" title="This agent’s hooks">${esc(hookWho(who))}</button>` : `<button class="fm-name" data-open="${esc(who.id)}" title="Open that conversation">${o.to ? '<i>To</i> ' : ''}${esc(who.name)}</button>`;
-  const foot = !o.queued ? '' : `<div class="fm-foot"><span>${T.task && T.task.ai ? `Waits for ${esc(T.task.ai.name)}.` : `Queued. ${esc((T.task || {}).name || 'It')} reads it when this step is done.`}</span><button class="ui-button quiet sm" data-sendnow="${esc(o.queued)}">Send now</button></div>`;
+  const foot = !o.queued ? '' : `<div class="fm-foot"><span>${T.task && T.task.ai ? `Waits for ${esc(T.task.ai.name)}.` : o.later ? `Not read yet. ${esc((T.task || {}).name || 'It')} reads it with its next work.` : `Queued. ${esc((T.task || {}).name || 'It')} reads it when this step is done.`}</span><button class="ui-button quiet sm" data-sendnow="${esc(o.queued)}">Send now</button></div>`;
   return msgBox({ attrs: `data-mkey="${esc(key)}"`, mark: whoMark(who), name, job: jobName(m.job && T.task && T.task.there ? { name: m.job.name } : m.job), time: clockAt(m.at) + (who.round ? ` · round ${who.round}` : ''), fold: at, long, open,
     html: open || !long ? md(loose(m.text)) : '', first: g.first, rest: g.rest, atts: thingsHtml(m, open ? '' : at, open), foot });
 }
@@ -1205,6 +1205,8 @@ function drawTask() {
   } else if (t.status === 'needs' && !t.ask && !t.key && !t.pay && !(t.cards || []).some((c) => c.acts && c.task === T.id)) h += '<div class="cline wait"><span class="ui-dot agent"></span><span>Waiting for you on the page.</span></div>';
   else if (t.status === 'running' && !T.liveAt) { h += doingRow(t); T.liveAt = 'end'; }
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
+  // From other agents, only to know: read with its next turn (src/news.js).
+  for (const m of t.news || []) h += msgHtml(m, m.from, 'q' + m.id, { queued: m.id, later: true });
   // Sent while it worked: waiting for the turn to end (or Send now).
   for (const m of t.queue || []) h += m.from ? msgHtml(m, m.from, 'q' + m.id, { queued: m.id }) : m.out ? outHtml(m, t.there) : m.comments ? byHtml(m.who, partsHtml(m.comments, m.id)) : `<div class="queued">${byHtml(m.who, youFiles(m.files) + (m.text || m.re ? `<div class="you">${youOn(m.re)}${esc(m.safe || m.text)}</div>` : ''))}<div class="qfoot">${queuedFoot(m, t)}</div></div>`;
   // What it shows: each turn's are under that turn's answer (its 'files' step). A task that
@@ -1230,7 +1232,7 @@ function drawTask() {
   if (member || t.status !== 'running') T.liveAt = '';
   // Only what came in moves the rest (moving.js): a picture arriving, or the page drawn again, just stays at the end.
   // (A step that's done gets its row only then: that's one that came in too. So are words that had to wait for their place.)
-  const said = `${(t.steps || []).length}/${(t.queue || []).length}/${t.status}/${(t.steps || []).filter((x) => x.kind === 'cmd' && x.state === 'run').length}/${place.k()}`, grew = said !== T.said;
+  const said = `${(t.steps || []).length}/${(t.queue || []).length + (t.news || []).length}/${t.status}/${(t.steps || []).filter((x) => x.kind === 'cmd' && x.state === 'run').length}/${place.k()}`, grew = said !== T.said;
   T.said = said;
   const top = scroller.scrollTop, high = scroller.clientHeight, had = rowsNow(), dcard = () => ($('dcard') ? $('dcard').offsetHeight : 0), cardH = dcard();
   const moves = T.drawnOnce && !T.still && !cut, folds = moves && Fold.now && !member, ran = moves && !folds ? runMoves.was() : null;

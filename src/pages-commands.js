@@ -584,7 +584,7 @@ async function pageCommand(t, cmd, arg) {
     case 'thing-open': {
       // (q: what a card is about, whoever's; beside: the conversation it's shown in, none on Needs you.)
       const task = conns.task(String((a.q ? a.beside : a.id) || ''));
-      const x = a.q ? ((asks.one(String(a.id), a.q) || {}).things || []).find((y) => thingKey(y) === a.key) : task && (task.steps || []).concat(task.queue || [], (task.there || {}).queue || []).flatMap((s) => s.things || []).find((y) => thingKey(y) === a.key);
+      const x = a.q ? ((asks.one(String(a.id), a.q) || {}).things || []).find((y) => thingKey(y) === a.key) : task && (task.steps || []).concat(task.queue || [], task.news || [], (task.there || {}).queue || []).flatMap((s) => s.things || []).find((y) => thingKey(y) === a.key);
       if (!x) throw new Error('That isn’t there any more.');
       if (task && task.there && !a.q) return theirsOpen(task, x.item);
       if (x.kind === 'doc' || x.kind === 'shown') return shelfOpen(a.key);

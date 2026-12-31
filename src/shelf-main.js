@@ -38,7 +38,7 @@ function shelfMoved(from, to) {
   sendPages('files', { moved: [from, to] });
   const k = SHELF.parseKey(to), name = path.basename(k.item), title = name.replace(/\.[^.]+$/, '') || name, has = (s) => (s.things || []).some((x) => thingKey(x) === from);
   const on = (l) => l.map((s) => (has(s) ? Object.assign({}, s, { things: s.things.map((x) => (thingKey(x) === from ? Object.assign({}, x, { item: k.item, title }, x.name ? { name } : {}, x.sub && x.sub === x.name ? { sub: name } : {}) : x)) }) : s));
-  for (const t of conns.tasks) if ((t.steps || []).some(has) || (t.queue || []).some(has)) conns.updateTask(t.id, { steps: on(t.steps || []), ...(t.queue ? { queue: on(t.queue) } : {}) });
+  for (const t of conns.tasks) if ((t.steps || []).some(has) || (t.queue || []).some(has) || (t.news || []).some(has)) conns.updateTask(t.id, { steps: on(t.steps || []), ...(t.queue ? { queue: on(t.queue) } : {}), ...(t.news ? { news: on(t.news) } : {}) });
 }
 // Something there was made, changed or deleted: the lists follow in a moment (many changes, once).
 const shelfSoon = { what: new Set(), timer: null };

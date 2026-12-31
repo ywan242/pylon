@@ -101,7 +101,7 @@ function phoneSite(t) {
 const drawnHere = (t) => (t.away || tabs.active === t || paneNow() === t ? SHUT.draws(SCR.here.win) : SCR.here.run(() => behind(t)));
 const PAGES_SEEN = PP.pages({ tab: phoneSite, awake: drawnHere, guide: (id) => pylon.guideOf(id), signin: (id) => { const w = signWaits.get(id); return w ? { id: w.id, tab: w.key.tab, page: signPage(w), name: w.key.name, went: (on) => { w.key.went = on ? Date.now() : 0; sendPages('tasks', null); } } : null; }, said: (t) => { t.touched = Date.now(); }, mac: () => devices.name() });
 // What's shown in a conversation, by where it is there (at: its step, a queued message's id, or the first message), never by a path.
-const phoneAt = (t, at) => (at === 'p' ? { files: t.attached } : at[0] === 'q' ? (t.queue || []).find((m) => 'q' + m.id === at) : (t.steps || [])[Number(at)]) || null;
+const phoneAt = (t, at) => (at === 'p' ? { files: t.attached } : at[0] === 'q' ? (t.queue || []).concat(t.news || []).find((m) => 'q' + m.id === at) : (t.steps || [])[Number(at)]) || null;
 // A file of it: { file, root: the folder it must really be in, below which nothing is a link }.
 function phoneFile(t, s, n) {
   if (s.kind === 'files') { const p = shownFiles(t).some((f) => f.name === (s.names || [])[n]) ? taskFilePath(t.id, s.names[n]) : ''; return p ? { file: p, root: path.dirname(pylon.taskDir(t.id)) } : null; }

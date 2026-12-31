@@ -867,6 +867,8 @@ any other, in any workspace. A one-off job is an agent for just that job, not in
                                              write to an agent (its name or id; a one-off job: its id), or
                                              pylon (to ask for a change to Pylon). It gets the message
                                              with your name and sends its answer back the same way.
+                                             One that only informs waits for its next turn; questions,
+                                             work and results arrive at once.
                                              --attach: what it's about, once for each: a design, note
                                              or sheet by its name (design:, note: or sheet: in front
                                              when several have it), or a picture or file by its path
@@ -3924,7 +3926,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (!on.length) return out(ended);
       const way = on.filter(onTheWay);
       if (way.length) return out(`${names(way)} wrote on the way, and isn’t done: read that first (it comes with this).`, still + '.', ended);
-      if (comes().some((x) => !before.has(x.id) && !l.some((t) => from(x, t.id)))) return out('Someone else wrote to you: read that first (it comes with this).', still + '.', ended);
+      if (comes().some((x) => !before.has(x.id) && !x.body && !l.some((t) => from(x, t.id)))) return out('Someone else wrote to you: read that first (it comes with this).', still + '.', ended);
       if (Date.now() > end) return out(still + '; or go on, and their answers come as messages.', ended);
     }
   }
