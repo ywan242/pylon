@@ -123,9 +123,23 @@ class News {
   }
   // One that waits for something in the background isn't woken for it.
   still(m) { return !!m.news || this.asking.has(m.id); }
-  // Pylon closed while the small model was asked: those go, and an archived one's once it's back.
+  // Not news, but it waits as well: until a shortening of its conversation is over (shortHold), and through a restart of Pylon.
+  // (l: from its queue, or new. They stay before what came since.)
+  hold(id, l) {
+    const at = Date.now(), own = l.map((m) => Object.assign({ id: crypto.randomBytes(4).toString('hex'), at }, m, { held: true })), q = (this.o.task(id) || {}).queue || [];
+    this.o.set(id, { queue: q.filter((m) => m.at <= own[0].at).concat(own, q.filter((m) => m.at > own[0].at)) });
+    this.o.save();
+  }
+  // It's over, one way or another. (What may only inform starts no turn then.)
+  held(id) {
+    const t = this.o.task(id);
+    if (this.o.closing() || !t || !(t.queue || []).some((m) => m.held)) return;
+    if (t.archived) this.away.add(id); // (once it's back)
+    else try { this.o.send(id); } catch (e) { console.error('A message that waited for a shortening:', e.message); }
+  }
+  // Pylon closed while the small model was asked, or while one waited for a shortening (held): those go, and an archived one's once it's back.
   start() {
-    for (const t of this.o.tasks()) if (t.archived && t.kind === 'agent' && (t.queue || []).some((m) => m.body)) this.away.add(t.id);
+    for (const t of this.o.tasks()) if (t.archived && t.kind === 'agent' && (t.queue || []).some((m) => m.body || m.held)) this.away.add(t.id);
     this.o.watch(() => this.back());
     this.left();
   }
@@ -135,7 +149,7 @@ class News {
     if (l.length) setTimeout(() => this.left(), 1000); // (a message that brought it back begins its turn first)
   }
   left() {
-    for (const t of this.o.tasks()) if (t.kind === 'agent' && !t.there && !t.archived && !t.interrupted && ['done', 'failed', 'stopped'].includes(t.status) && !this.o.busy(t.id) && (t.queue || []).some((m) => m.body && !this.asking.has(m.id))) try { this.o.send(t.id); } catch (e) { console.error('A message from before the restart:', e.message); }
+    for (const t of this.o.tasks()) if (t.kind === 'agent' && !t.there && !t.archived && !t.interrupted && ['done', 'failed', 'stopped'].includes(t.status) && !this.o.busy(t.id) && (t.queue || []).some((m) => m.held || (m.body && !this.asking.has(m.id)))) try { this.o.send(t.id); } catch (e) { console.error('A message from before the restart:', e.message); }
   }
 }
 

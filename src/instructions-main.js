@@ -169,12 +169,12 @@ function sysShort(id) {
 // Between two jobs (when, and why: src/lean.js): in a copy of the conversation, which takes its place once that's done. So a
 // message meanwhile goes at once, in the conversation as it was, and nothing of it is lost however the shortening ended. Codex's:
 // in the conversation itself (lean.js, codex), and what another agent or a hook sends meanwhile waits for it (shortHold).
-const shorts = new Map(); // task id → { timer } while it waits, { run } while it's done
+const shorts = new Map(); // task id → { timer } while it waits, { run } while it's done (late: how long a message waits for it)
 function shortOff(id) {
   const s = shorts.get(id);
   if (!s) return;
   shorts.delete(id);
-  clearTimeout(s.timer);
+  clearTimeout(s.timer); clearTimeout(s.late);
   if (s.run) { trace('shortening ' + id, 'called off'); if (s.r) s.r.offAt = Date.now(); s.run.stopped = true; if (s.run.proc) s.run.proc.kill('SIGKILL'); }
 }
 function shortSoon(id) {
@@ -220,17 +220,18 @@ function shortNow(id, r, ended) {
 const waitsNow = (t) => !!(cardsWait(t).length || (t.asked || []).length
   || awaits(t, t.turnAt || 0, [t.parent, (t.from || {}).id, ...(t.steps || []).filter((s) => s.kind === 'you' && s.from && s.at >= (t.turnAt || 0) - 1000).map((s) => s.from.id)].filter(Boolean).map((id) => ({ id }))));
 function shortHere(t, r) {
-  const id = t.id, at = Date.now(), system = taskSystem(t), q = new CodexShort({ cwd: r.cwd, pyl: Object.assign({}, r.pyl, { system }), thread: t.session }), s = { run: q, r };
+  const id = t.id, from = t.session, at = Date.now(), system = taskSystem(t), q = new CodexShort({ cwd: r.cwd, pyl: Object.assign({}, r.pyl, { system }), thread: from }), s = { run: q, r };
   q.on('item', (it) => {
     if (it.kind === 'note' && it.tone === 'error') console.error('Shortening', id, it.text);
-    if (it.kind === 'end' && shorts.get(id) === s) shorts.delete(id);
+    if (it.kind === 'end' && shorts.get(id) === s) { shorts.delete(id); clearTimeout(s.late); if (s.over) s.over(); }
     if (it.kind !== 'compact' || !conns.task(id)) return;
     USE.item(id, { kind: 'compact', tokens: r.size });
     // (Its own total leaves this call out, so it's counted as a conversation by itself.)
-    const u = FIND.lastCall(t.session, codexEnv());
-    if (u && u.used && u.at >= at) USE.item(id, { kind: 'tokens', session: `${t.session} shortened ${at}`, from: 'new', model: it.model, total: { '': { new: (u.used.input_tokens || 0) - (u.used.cached_input_tokens || 0), again: u.used.cached_input_tokens || 0, out: u.used.output_tokens || 0 } } });
+    const u = FIND.lastCall(from, codexEnv());
+    if (u && u.used && u.at >= at) USE.item(id, { kind: 'tokens', session: `${from} shortened ${at}`, from: 'new', model: it.model, total: { '': { new: (u.used.input_tokens || 0) - (u.used.cached_input_tokens || 0), again: u.used.cached_input_tokens || 0, out: u.used.output_tokens || 0 } } });
     trace('shortened ' + id, `${r.size} to ${(u || {}).size} tokens, ${Math.round((Date.now() - at) / 1000)} s`);
     r.size = 0; r.offAt = 0;
+    if (conns.task(id).session !== from) return; // (it's on another AI since, in a conversation of its own)
     conns.updateTask(id, Object.assign({ shortened: Date.now() }, compactedIn(conns.task(id))));
     sysWrite(conns.task(id), system); // it begins with these now
     saveNow();
@@ -241,14 +242,16 @@ function shortHere(t, r) {
   q.run('', thinksWith(t));
 }
 // A turn that nobody's waiting to see begin (a hook's, another agent's) lets a shortening that's on its way end first: called off
-// each time, it would be paid for and never done. Not when a person writes, or stops it. → what goes before its message
-async function shortHold(id, r) {
-  const s = shorts.get(id), until = Date.now() + LEAN.codex.hold;
-  while (shorts.get(id) === s && s && !r.stopped && !isQuitting() && Date.now() < until && !((conns.task(id) || {}).queue || []).some((m) => !m.from && !m.by)) await new Promise((ok) => setTimeout(ok, 200));
-  shortOff(id);
-  return shortNote(id);
+// each time, it would be paid for and never done. Its messages wait in the queue, so a restart of Pylon loses none (held: they're
+// to go then, news.js). Not when a person writes, or presses Send now, or for a command. l: the messages, text: all of them,
+// over: called once they can go. → whether they wait
+function shortHold(id, l, text, over) {
+  const s = shorts.get(id);
+  if (!s || !s.r || !l.length || !l.every((m) => m && (m.from || m.by) && !m.now) || /^\/[\w:-]+(\s|$)/.test(text)) return false;
+  s.over = over;
+  if (!s.late) s.late = setTimeout(() => { if (shorts.get(id) !== s) return; shortOff(id); s.over(); }, LEAN.codex.hold);
+  return true;
 }
-const shortOn = (id) => !!(shorts.get(id) || {}).r;
 // It goes on: what it was told with this, it knows.
 function sysTold(id) {
   const g = sysGiven.get(id), t = g && g.got && conns.task(id);
@@ -481,5 +484,5 @@ function setupPrompt(c) {
 
 module.exports = { take,
   memPath, memOf, taskSystem, sysRead, sysBegin, sysGiven, sysLost, sysFrom, sysStep, sysSeen, shortNote, shortSeen, compactedIn, sysShort, shorts,
-  shortOff, shortHold, shortOn, shortSoon, sysTold, sysChanges, sysAgain, tidySoon, leadNote, AGENT_HEAD, agentMemPath, openOwn, agentSystem,
+  shortOff, shortHold, shortSoon, sysTold, sysChanges, sysAgain, tidySoon, leadNote, AGENT_HEAD, agentMemPath, openOwn, agentSystem,
   ASSISTANT_ABOUT, firstOf, writeStarts, setupPrompt };
