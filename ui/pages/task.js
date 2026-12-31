@@ -444,12 +444,14 @@ function buildTask() {
   new ResizeObserver(() => { const n = paneRoom(); if (n !== fits) { fits = n; if (T.pane.open && T.task) renderTask(); } }).observe($('ptabs').parentElement);
   $('poldfind').querySelector('input').addEventListener('input', (e) => { T.pane.find = e.target.value; renderTask(); });
   // The divider: drag it to give the conversation or the panel more room (kept for next time);
-  // double-click puts it back. The page in the panel is hidden while it moves, and shown after.
+  // double-click puts it back. The page in the panel is hidden while it moves, and shown after
+  // (not from the press on: a click, which moves nothing, would make the page blink).
   const tp = $('main').querySelector('.tp'), rz = $('resizer');
   try { const w = Number(localStorage.getItem('taskLeftW')); if (w) tp.style.setProperty('--leftw', w + 'px'); } catch (e) { /* none kept */ }
-  let sizing = false;
+  let sizing = false, from = 0;
   const move = (e) => {
     if (!sizing) return;
+    if (!T.pane.moving) { if (Math.abs(e.clientX - from) < 3) return; T.pane.moving = true; sendPane(); }
     const w = Math.round(Math.max(300, Math.min(window.innerWidth - 380, e.clientX)));
     tp.style.setProperty('--leftw', w + 'px');
   };
@@ -460,6 +462,7 @@ function buildTask() {
     window.removeEventListener('mouseup', done);
     rz.classList.remove('drag');
     tp.classList.remove('sizing');
+    if (!T.pane.moving) return;
     T.pane.moving = false;
     T.pane.sent = '';
     sendPane();
@@ -468,11 +471,9 @@ function buildTask() {
   rz.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    sizing = true;
+    sizing = true; from = e.clientX;
     rz.classList.add('drag');
     tp.classList.add('sizing');
-    T.pane.moving = true;
-    sendPane();
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', done);
   });
