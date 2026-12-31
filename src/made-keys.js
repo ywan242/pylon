@@ -125,12 +125,16 @@ function placeIn(s, at) {
       continue;
     }
     if (c === '\\') i++;
-    else if (c === '"' || c === "'") { q = c; from = i; }
-    else if (c === '#' && (!i || /[\s;]/.test(s[i - 1]))) { while (i + 1 < at && s[i + 1] !== '\n') i++; }
+    else if (c === '$' && s[i + 1] === "'") { // ($'…': a \' doesn't end it, and \ means something in it)
+      let k = i + 2; while (k < s.length && s[k] !== "'") k += s[k] === '\\' ? 2 : 1;
+      if (k >= at) return { q: "'", here: '', twice: true };
+      i = k;
+    } else if (c === '"' || c === "'") { q = c; from = i; }
+    else if (c === '#' && (!i || /[\s;(&|]/.test(s[i - 1]))) { while (i + 1 < at && s[i + 1] !== '\n') i++; }
     else if (s.startsWith('<<<', i)) i += 2;
     else if (s.startsWith('<<', i)) {
       const m = /^<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|(\\?)([\w.-]+))/.exec(s.slice(i, i + 200));
-      if (m) { docs.push({ tab: !!m[1], end: m[2] || m[3] || m[5], raw: !m[5] || !!m[4], twice: SHELL.test(s.slice(s.lastIndexOf('\n', i) + 1, i)) }); i += m[0].length - 1; } else i++;
+      if (m) { docs.push({ tab: !!m[1], end: m[2] || m[3] || m[5], raw: !m[5] || !!m[4], twice: SHELL.test(s.slice(s.lastIndexOf('\n', i) + 1, (s.indexOf('\n', i) + 1 || s.length + 1) - 1)) }); i += m[0].length - 1; } else i++;
     } else if (c === '\n' && docs.length) {
       let k = i + 1;
       for (const d of docs) {
@@ -143,7 +147,10 @@ function placeIn(s, at) {
       docs = []; i = k - 1;
     }
   }
-  return { q, here: '', twice: !!q && /(?:^|\s)-\w*c\s*$|\beval\s*$|\b(?:ssh|watch)\b[^|;&\n]*$/.test(s.slice(0, from)) };
+  // (bare, too: eval echo {{key K}}, sh -c echo\\ {{key K}}. And "${X:-{{key K}}}", where quotes of ours would stay in it.)
+  const before = s.slice(0, q ? from : at);
+  return { q, here: '', twice: q ? /(?:^|\s)-\w*c\s*$|\beval\b[^|;&\n]*$|\b(?:ssh|watch)\b[^|;&\n]*$/.test(before) || (q === '"' && /\$\{[^}]*$/.test(s.slice(from, at)))
+    : /\beval\b[^|;&\n]*$|\b(?:ba|z|da|k|a)?sh\s+(?:-\w+\s+)*-\w*c\s+(?:\\.|[^\s'"\\])*$/.test(before) };
 }
 // how: '' as it is, 'form' (an address-coded body), 'shell'. isConn(name): a connection's (handover.js: a temporary key of its own).
 // A name nobody knows, where a value stands by itself, is refused: a service would keep the words as its key.
@@ -241,9 +248,18 @@ function typedIn(tab, sent) {
   if (!t || Date.now() - t.at > TYPED_MS) { tab.guideTyped = null; return []; }
   return [...t.boxes.values()].filter((v) => v.length >= (sent ? 4 : LEAST));
 }
-const lone = (s, a, b) => !/[A-Za-z0-9]/.test(s[a - 1] || '') && !/[A-Za-z0-9]/.test(s[b] || '');
-function hideTyped(tab, x, sent) {
-  const l = typedIn(tab, sent);
+// (what an address or JSON writes for a sign, %22 or \n, is no letter beside it)
+const lone = (s, a, b) => (!/[A-Za-z0-9]/.test(s[a - 1] || '') || /(?:%[0-9a-f]{2}|\\[a-z]|\\u[0-9a-f]{4})$/i.test(s.slice(Math.max(0, a - 6), a))) && !/[A-Za-z0-9]/.test(s[b] || '');
+// A call of the page's, as it's noted (tabs.js): the words it carries, kept with it, so they stay hidden in it and its answer after
+// the tab has forgotten them. null: none.
+function typedNow(tab, r) {
+  const l = typedIn(tab, true); if (!l.length) return null;
+  const all = [r.url, r.postData || '', ...Object.values(r.headers || {})].map(String), in_ = l.filter((v) => all.some((s) => hideTyped(tab, s, true, [v]) !== s));
+  return in_.length ? in_ : null;
+}
+// words: those of one call (typedNow), instead of the tab's.
+function hideTyped(tab, x, sent, words) {
+  const l = words ? words.filter((v) => v.length >= (sent ? 4 : LEAST)) : typedIn(tab, sent);
   if (!l.length) return x;
   if (Buffer.isBuffer(x)) {
     const s = x.toString('latin1'); let out = x;
@@ -296,4 +312,4 @@ const asksOne = (say) => {
     || /\brandom (letters|characters|digits|string|key|secret|password|token)\b|\bpassword (manager|generator)\b/i.test(s);
 };
 
-module.exports = { random, rulesOf, takes, spellings, passwords, find, add, put, say, has, fill, hide, hideBuf, hideTyped, shows, any, onPage, typedOn, asksOne };
+module.exports = { random, rulesOf, takes, spellings, passwords, find, add, put, say, has, fill, hide, hideBuf, hideTyped, typedNow, shows, any, onPage, typedOn, asksOne };

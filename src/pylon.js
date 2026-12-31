@@ -825,7 +825,8 @@ make one yourself, and never ask a person to make, copy or paste one.
                                              a body or header of pyl api, pyl web fetch, pyl run; a
                                              pyl ssh command. All you read has it hidden. pyl vault list
                                              says what each is for, its make-up, and where it was put.
-                                             Check that it works by what the services do with it
+                                             Check that it works by what the services do with it.
+                                             In a file a shell reads (.env, a script): one without --symbols
 
   pyl vault list                             what's in it, and which connections use each item
   pyl vault import <file> [--for <conn>] [--name <name>]
@@ -1742,7 +1743,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // What became of a call that met the end of a sign-in, when it isn't made again.
   const notAgain = (verdict, method, url) => (verdict === 'maybe' && !/^(GET|HEAD|OPTIONS)$/.test(method) ? `Whether ${method} ${url} was done before that isn't known; it wasn't made again.` : `${method} ${url} was refused before that, and wasn't made again.`);
   // What the user typed in a box that shows dots, during a guide: out of what's told of the page's calls after it, too.
-  const veil = (tab, x, sent) => MK.hideTyped(tab, Buffer.isBuffer(x) ? MK.hideBuf(vault, x) : MK.hide(vault, String(x)), sent);
+  // (words: one call's own, when it was noted with some)
+  const veil = (tab, x, sent, words) => MK.hideTyped(tab, Buffer.isBuffer(x) ? MK.hideBuf(vault, x) : MK.hide(vault, String(x)), sent, words);
   // A file an agent's click brought into Downloads: a key in it is starred there, once it's all in. (One the user got stays whole.)
   function keyless(got) {
     if (!got.agent || !got.done || !got.path || !MK.any(vault)) return;
@@ -1802,9 +1804,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (x && x.kept === 'guide') return { out: 'The page made that request while the user did their part (guide), so what it sent isn’t shown.', code: 1 };
       if (x && x.kept) return { out: 'That request was part of the user’s sign-in, so it isn’t shown. Load the page again for its own.', code: 1 };
       if (!x) return { out: `No request “${id || ''}” on ${conn.name}'s page now (requests are kept for the page that's open). List them: pyl web ${conn.id} requests`, code: 1 };
-      const heads = Object.entries(x.headers || {}).map(([k, v]) => `  ${k}: ${SECRET_HEADER.test(k) ? '(kept by Pylon; fetch --like uses it)' : v}`).join('\n');
+      const heads = Object.entries(x.headers || {}).map(([k, v]) => `  ${k}: ${SECRET_HEADER.test(k) ? '(kept by Pylon; fetch --like uses it)' : x.typed ? veil(tab, v, true, x.typed) : v}`).join('\n');
       let body = '', buf = null;
-      try { const b = await tab.cdp('Network.getResponseBody', { requestId: id }); buf = veil(tab, Buffer.from(b.body, b.base64Encoded ? 'base64' : 'utf8')); body = buf.toString('utf8'); } catch (e) { /* not kept */ }
+      try { const b = await tab.cdp('Network.getResponseBody', { requestId: id }); buf = veil(tab, Buffer.from(b.body, b.base64Encoded ? 'base64' : 'utf8'), false, x.typed); body = buf.toString('utf8'); } catch (e) { /* not kept */ }
       const out = valueOf(argv, '--out');
       let tail;
       const again = `${/^(GET|HEAD)$/.test(x.method) ? 'Get it again' : 'See it when the page makes the call again, or make it again'} with: pyl web ${conn.id} fetch --like ${id} --out <file>`;
@@ -1820,6 +1822,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (like && !base) return { out: `No request “${like}” on the page now. List them: pyl web ${conn.id} requests`, code: 1 };
     const valuedNames = ['--like', '--method', '--data', '--json', '--out', '-H', '--header'];
     const positional = argv.filter((a, i) => !a.startsWith('-') && !valuedNames.includes(argv[i - 1]));
+    if (base && !positional[0] && [base.url, base.post].some((s) => String(s).includes('•••• (typed by the user)'))) return { out: 'That call carries what the user typed during guide, so it isn’t made again for you. Do it on the page.', code: 1 };
     const target = positional[0] || (base && base.url);
     if (!target) return { out: `pyl web ${conn.id} fetch <url or path> [--like <request id>] [--method POST] [--json '<body>'] [--out <file>]`, code: 64 };
     let url;
@@ -2310,6 +2313,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (['click', 'key', 'type'].includes(action) && followTab) {
       for (let i = 0; i < 4 && !opened; i++) { opened = followTab(conn, tab, since); if (!opened) await sleep(40); }
       tab.actAt = opened ? 0 : since;
+      if (opened) opened.forAgent = true; // (what it brings while it's still empty is the agent's: a file)
       if (opened) {
         await opened.waitLoad(15000).catch(() => {});
         return { out: `${textOf(r)}\nThat opened a new tab: ${opened.id} · ${opened.title || '(no title)'} · ${opened.url}. Your pyl web ${conn.id} commands work in it now; when it closes, they go back to ${tab.id}.${tell ? whatChanged('', await outlineOf(opened, who, ctx), false, conn.id) : ' Read it next.'}`, code: r.isError ? 1 : 0 };

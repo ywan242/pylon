@@ -317,7 +317,8 @@ async function start() {
     // An agent's only when it came from its page, or a window that page opened: what you download
     // meanwhile is yours.
     const from = tabs.all().find((x) => x.wc === wc);
-    if (from) from.got = { at: Date.now(), name: item.getFilename() || 'a file', path: '' }; // told to an agent whose click or address it was
+    if (from) from.got = { at: Date.now(), name: item.getFilename() || 'a file', path: '', agent: !!from.forAgent && /^(about:blank)?$/.test(wc.getURL()) }; // told to an agent whose click or address it was
+    if (from && from.opener && /^(about:blank)?$/.test(wc.getURL())) from.opener.got = from.got; // (a link that opens a window just for the file)
     const p = dlWait.pending && (!from || !dlWait.pending.tab || [from, from.opener].some((x) => x && x.id === dlWait.pending.tab.id)) ? dlWait.pending : null;
     if (!p) {
       // Yours (not an agent's): straight to the Downloads folder, never a "where to save" dialog;

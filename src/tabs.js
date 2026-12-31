@@ -9,6 +9,7 @@ const PARTITION = 'persist:browser';
 // Pylon's own pages are served on browser:// (see serve-main.js); home is where an empty window starts.
 const NEWTAB = 'about:blank'; // a tab an agent opens without an address
 const OUT = require('./app-out');
+const MK = require('./made-keys');
 const PAGE_PRELOAD = path.join(__dirname, 'page-preload.js');
 const POPUP_PRELOAD = path.join(__dirname, 'popup-preload.js');
 const MAX_LOGS = 500, MAX_REQS = 600;
@@ -427,10 +428,11 @@ class Tab {
     wc.on('did-start-navigation', (e, url, inPlace, mainFrame) => {
       const main = e && typeof e.isMainFrame === 'boolean' ? e.isMainFrame : mainFrame;
       const same = e && typeof e.isSameDocument === 'boolean' ? e.isSameDocument : inPlace;
-      if (main && !same) { this.drawn = false; this.reqs.clear(); this.error = null; this.favicon = ''; this.vaultFilled = false; if (!this.guided) this.guideTyped = null; this.domReady = 0; }
+      if (main && !same) { this.drawn = false; this.reqs.clear(); this.error = null; this.favicon = ''; this.vaultFilled = false; this.domReady = 0; }
     });
     wc.on('did-navigate', (e, url, code, text) => {
       this.worlds = {}; this.fworlds = {};
+      if (!this.guided) this.guideTyped = null; // (only now: the call that brought this page may carry what was typed)
       this.status = code; this.statusText = text || ''; this.titled = false;
       this.view.setBackgroundColor(this.mgr.background(url));
       this.mgr.onVisit(url);
@@ -536,8 +538,8 @@ class Tab {
       const r = p.request || {}, kept = this.private || (this.guided && 'guide'); // (the user's part: pyl web … guide)
       const prev = this.reqs.get(p.requestId);
       this.reqs.set(p.requestId, Object.assign(prev || {}, {
-        id: p.requestId, method: r.method, from: prev && !kept ? prev.from || prev.url : '', how: prev ? prev.how || prev.method : '', url: kept ? String(r.url).split(/[?#]/)[0] : r.url, kept, type: p.type || '', time: Date.now(),
-        post: r.postData && !kept ? r.postData.slice(0, 20000) : '', status: 0, mime: '', size: 0, done: false, failed: '',
+        id: p.requestId, method: r.method, from: prev && !kept ? prev.from || prev.url : '', how: prev ? prev.how || prev.method : '', url: kept ? String(r.url).split(/[?#]/)[0] : MK.hideTyped(this, String(r.url), true), kept, typed: MK.typedNow(this, r), type: p.type || '', time: Date.now(),
+        post: r.postData && !kept ? MK.hideTyped(this, r.postData, true).slice(0, 20000) : '', status: 0, mime: '', size: 0, done: false, failed: '',
         headers: r.headers || {}, // the ones the page set (pyl web fetch --like copies them; cookies are the browser's)
       }));
       if (this.reqs.size > MAX_REQS) this.reqs.delete(this.reqs.keys().next().value);

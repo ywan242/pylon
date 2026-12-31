@@ -149,9 +149,11 @@ that holds only for these keys, in the workspace they were made in.
   (a Google sheet), at a service a key was put in: what it says can't be read here. An address with a key in it is kept without it
   (`settings.bare`). This keeps a key from being shown by accident; an agent set on it could have a server say it backwards.
 - `pyl web … guide` that asks a person to make one up isn't shown the first time: its answer points here (`asksOne`). During a
-  guide the page's calls are noted without what they send, and what was typed in a box that shows dots stays hidden for ten minutes, or until the page goes on (`hideTyped`).
+  guide the page's calls are noted without what they send, and what was typed in a box that shows dots stays hidden for ten minutes, or until the next page is there (`hideTyped`). A call that carries it has it hidden
+  as it's noted (tabs.js), so it stays so.
 - In a server's command it goes in as what the shell there reads, never as an argument (`ps`). A key with symbols where a shell would
-  read it twice (`bash -c '…'`, `"$(…)"`) is refused.
+  read it twice (`bash -c '…'`, `"$(…)"`) is refused. A file a shell reads later (.env, a script) can't be told from another: a key without
+  symbols there.
 - `new-password` keeps to the rules the form states (`rulesOf`, `takes`).
 
 ## A sign-in that runs out while an agent works
