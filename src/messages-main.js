@@ -147,7 +147,7 @@ function sendNow(id, qid) {
 }
 // (Its yeses not used yet go with it: the user wants it to stop.)
 // by: who stopped it, when it's a guest.
-function stopTask(id, by) { const th = conns.task(id); if (th && !th.there) conns.updateTask(id, { stopBy: by || '' }); if (th && th.there) return thereOn(th) ? visits.stop(th) : false; takeBack(id); const r = taskRunners.get(id); if (r && r.busy) r.stop(); else { const was = (conns.task(id) || {}).status; conns.updateTask(id, { status: 'stopped' }); if (['needs', 'waits', 'running'].includes(was)) { tellConnected(conns.task(id)); jobOver(id); } } return true; }
+function stopTask(id, by) { const th = conns.task(id); if (th && !th.there) conns.updateTask(id, { stopBy: by || '' }); if (th && th.there) return thereOn(th) ? visits.stop(th) : false; takeBack(id); const r = taskRunners.get(id); if (r && r.busy) r.stop(); else { const was = (conns.task(id) || {}).status; conns.updateTask(id, { status: 'stopped' }); asksOver(id); if (['needs', 'waits', 'running'].includes(was)) { tellConnected(conns.task(id)); jobOver(id); } } return true; }
 // Whose turn a message may be in: its own person's. (Pylon's own notes go with anyone's.)
 const goesIn = (m, who) => m.by === 'pylon' || sameOne(personOf(m), who);
 const firstOne = (l) => personOf(l.find((m) => m.by !== 'pylon'));
@@ -476,7 +476,7 @@ function owesOver(id) {
   if (!l.length || x.status !== 'done' || x.archived || busyTask(id) || (x.queue || []).length || (x.asked || []).length || cardsWait(x).length) return;
   if (awaits(x, Math.min(...l.map((o) => o.at)), l.map((o) => ({ id: o.from })))) return;
   // (One guest's, or the user's, at a time: the turn it begins is theirs. The others at the end of that one.)
-  const gone = (o) => { const a = conns.task(o.from); return !a || a.archived || guestGone(o.who, x); }, no = l.filter((o) => o.told || gone(o)), rest = l.filter((o) => !no.includes(o)), now = rest.filter((o) => sameOne(o.who, rest[0].who));
+  const gone = (o) => askOff(conns.task(o.from)) || guestGone(o.who, x), no = l.filter((o) => o.told || gone(o)), rest = l.filter((o) => !no.includes(o)), now = rest.filter((o) => sameOne(o.who, rest[0].who));
   for (const o of no) { askOver([o], id, o.from); noAnswer(o, x, 'It ended its turn without one.'); }
   if (!now.length) return;
   conns.updateTask(id, { owes: rest.map((o) => (now.includes(o) ? Object.assign({}, o, { told: Date.now() }) : o)) });
@@ -487,7 +487,7 @@ function owesOver(id) {
 // off: it's stopped, failed or gone, so the same question now goes to the person the job is for (askWhom).
 function noAnswer(q, of, why, off) {
   const t = conns.task(q.from), from = of ? fromOf(of) : { id: q.to || '', name: 'The agent you asked' };
-  if (!t || t.archived || guestGone(q.who, t)) return;
+  if (askOff(t) || guestGone(q.who, t)) return; // (stopped or failed: nothing starts it again)
   const next = off ? 'Go on with what doesn\'t depend on it. Need it still? Ask again with pyl ask: it goes to the person the job is for now, who hasn\'t seen this, so say what it\'s about.' : 'Don\'t ask it again. Go on with your best judgment, and say in your result what you assumed.';
   const text = `No answer to “${q.ask}”. ${why}`, full = `[From Pylon, not the user:] No answer from “${from.name}” to your question “${q.ask}”. ${why}\n\n[${next}]`, m = Object.assign({ text, from, over: true }, q.who ? { forWho: q.who } : {});
   try { if (busyTask(t.id)) toQueue(t.id, Object.assign({ full }, m)); else runTask(t, full, false, m); } catch (e) { console.error('A question without an answer:', e.message); }
@@ -498,6 +498,12 @@ function askEnds(t, q) {
   const a = conns.task(q.to), by = (a && a.stopBy) || 'The user';
   askBack(t.id, '', q.id);
   if (t.status === 'done') noAnswer(Object.assign({ from: t.id }, q), a, !a || a.archived ? 'It’s off the list.' : a.status === 'failed' ? 'It failed.' : `${by} stopped it.`, true);
+}
+// It was stopped, or failed: its questions go at once, so that no answer to one starts it again. (Not with a message that goes to
+// it now: it goes on.)
+function asksOver(id) {
+  const t = conns.task(id);
+  if (t && ['stopped', 'failed'].includes(t.status) && !t.interrupted && !(t.queue || []).length) askBack(id, '');
 }
 /* A lead's own way with a question of an agent under it that's on a card (the user began that turn): answered or taken back, in
    the lead's name. Only what an agent asked: an approval, a sign-in, a key, a payment and Pylon's own questions are the user's.
@@ -550,6 +556,7 @@ function toHear(x, j) {
 }
 // held: no turn of its ended, what held a job may be gone (heldEnds).
 function jobOver(id, held) {
+  asksOver(id);
   const x = conns.task(id);
   if (!x || x.setup) return;
   const l = (held ? x.jobs || [] : jobOn(x, { said: x.answer || '', status: x.status, error: x.error || '', by: x.stopBy || '' })).map((j) => Object.assign({ j }, toHear(x, j))).filter((y) => y.to.length);
@@ -559,7 +566,7 @@ function jobOver(id, held) {
   const now = l.filter(({ j, all }) => j.status !== 'done' || !(cardsWait(x).some((c) => !restsOn(x.id, c.q)) || awaits(x, j.at - 1000, all) || (x.asked || []).length));
   if (!now.length) return;
   telling.add(id);
-  Promise.all(now.map(({ j, to }) => tellEnded(id, j, to))).catch((e) => console.error('Telling of a job’s end:', e.message)).finally(() => telling.delete(id));
+  Promise.all(now.map(({ j, to }) => tellEnded(id, j, to))).catch((e) => console.error('Telling of a job’s end:', e.message)).finally(() => { telling.delete(id); heldEnds(); }); // (what waited for that)
 }
 // Whether it waits for another agent, or a task it started: one it wrote to that's still on it.
 function awaits(x, since, givers) {
