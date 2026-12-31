@@ -47,7 +47,8 @@ function fitWords(text, room, wide, dots) {
 }
 
 // o: { at(): what holds it, kind: 'mac' or 'phone', arrow: its svg, less, still (words.js) }
-// → { set(id, now), end() }. id: the conversation; now: null (nothing runs), or { text, time ('': none yet), over (its turn is over,
+// → { set(id, now), end() }. id: the conversation; now: null (nothing runs), or { text, since (when it began, 0: not known),
+//   clock(ms) (how long that is, in words; with none, ''), over (its turn is over,
 //   it only waits), mark (HTML in place of the crystal), open, data (its data- attributes when it can be clicked), tip }
 function rowMover(o) {
   const Z = ROW[o.kind];
@@ -60,7 +61,7 @@ function rowMover(o) {
     el.type = 'button';
     mk.append(gem()); ar.innerHTML = o.arrow; me.setAttribute('aria-hidden', 'true');
     ly.append(w, t); el.append(mk, ly, ar, me);
-    return { el, mk, ly, w, t, me, now: null, next: null, words: [], slot: 0, since: 0, wide: 0, mark: '', max: 0 };
+    return { el, mk, ly, w, t, me, now: null, next: null, from: 0, words: [], slot: 0, since: 0, wide: 0, mark: '', max: 0 };
   }
   // Words of the text that fit now.
   function fit(text) {
@@ -135,6 +136,8 @@ function rowMover(o) {
   }
   function show(now, moves) {
     const same = R.now && R.now.text === now.text;
+    // The time is there from the first second, and goes on for as long as the words stay: “Thinking” may be several thoughts.
+    R.from = same && R.from && now.since ? Math.min(R.from, now.since) : now.since || 0;
     R.now = now; R.next = null; clearTimeout(T);
     if (!same) {
       R.el.setAttribute('aria-label', now.text);
@@ -143,7 +146,7 @@ function rowMover(o) {
     }
     mark(now.mark || '', moves);
     R.el.classList.toggle('over', !!now.over); // (the crystal rests: it only waits)
-    clock(now.time || '', moves);
+    clock(now.clock ? now.clock(R.from) : '', moves);
     size(moves);
   }
 

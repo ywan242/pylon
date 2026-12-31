@@ -145,23 +145,23 @@ function fitMenu() {
   if (m.classList.contains('howmenu')) m.style.maxHeight = `${Math.round(Math.min(480, top - 16))}px`;
   m.style.right = `${Math.min(-6, Math.round(by.right - 8 - m.offsetWidth))}px`;
 }
+const ran = (from) => (from ? lasting(Date.now() - from) : ''); // (from: when it began)
 // What the row of the work going on says: the step running, else what the agent is doing between steps.
 function nowText(t) {
   const run = [...t.steps].reverse().find((s) => s.kind === 'cmd' && !s.sub && s.state === 'run');
   const several = run && t.steps.filter((s) => s.kind === 'cmd' && !s.sub && s.state === 'run').length > 1;
   if (run && !several && !/^pyl\s+crew\b/.test(pylPart(run.cmd))) {
-    const ms = Date.now() - (run.at || Date.now());
     const ids = (t.stepUses || {})[t.steps.indexOf(run)] || [], u = (t.used || {})[ids[ids.length - 1]];
     const said = ing(describe(run.cmd, run.out, run.desc).text);
-    return { text: u && !u.app && !said.toLowerCase().includes(u.name.toLowerCase()) ? `${said} · ${u.name}` : said, time: ms > 2000 ? lasting(ms) : '', mark: u ? useChips(t, [t.steps.indexOf(run)]).replace(/^.*(<span class="ause")/, '$1') : '' };
+    return { text: u && !u.app && !said.toLowerCase().includes(u.name.toLowerCase()) ? `${said} · ${u.name}` : said, since: run.at || 0, clock: ran, mark: u ? useChips(t, [t.steps.indexOf(run)]).replace(/^.*(<span class="ause")/, '$1') : '' };
   }
   // A crew member at work: its face, and what it's doing.
   if (run && t.live) {
     const m = ((t.crew && t.crew.members) || []).find((x) => x.now);
-    return { text: t.live.label, time: '', mark: m ? `<span class="ause" data-member="${esc(m.name)}" title="Open ${esc(m.name)}">${crewFace(m.name, 'busy')}</span>` : '' };
+    return { text: t.live.label, since: t.live.since || 0, clock: ran, mark: m ? `<span class="ause" data-member="${esc(m.name)}" title="Open ${esc(m.name)}">${crewFace(m.name, 'busy')}</span>` : '' };
   }
-  const n = nowOf(t) || { text: 'Thinking', since: 0 }, ms = n.since ? Date.now() - n.since : 0;
-  return { text: n.text, over: n.over, time: [t.live && !n.over && n.text === String(t.live.label).replace(/…$/, '') ? t.live.kb : '', ms > 2000 ? lasting(ms) : ''].filter(Boolean).join(' · ') };
+  const n = nowOf(t) || { text: 'Thinking', since: 0 }, kb = t.live && !n.over && n.text === String(t.live.label).replace(/…$/, '') ? t.live.kb : '';
+  return { text: n.text, over: n.over, since: n.since, clock: (from) => [kb, ran(from)].filter(Boolean).join(' · ') };
 }
 /* ---------- Files attached to a message ---------- */
 // Dropped, pasted or picked: main keeps a copy and the agent gets its path. Images show small.

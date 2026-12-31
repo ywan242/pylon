@@ -204,7 +204,7 @@ function nowOf(t) {
   if (left.length && t.left.over) return { text: left.length > 1 ? `${left.length} commands still running` : `Still running: ${left[0].text.replace(/^[A-Z](?=[a-z]+ing\b)/, (c) => c.toLowerCase())}`, since: left[0].since, over: true };
   const L = t.live, last = t.steps.filter((s) => !s.sub).pop();
   if (L) return { text: String(L.label || 'Thinking').replace(/…$/, '').replace(/^Working$/, 'Thinking'), since: L.since || 0 };
-  return !last || last.kind === 'you' ? { text: 'Starting', since: 0 } : { text: 'Thinking', since: (last.at || 0) + (last.ms || 0) };
+  return !last || last.kind === 'you' ? { text: 'Starting', since: (last && last.at) || 0 } : { text: 'Thinking', since: (last.at || 0) + (last.ms || 0) };
 }
 // The last steps of this turn that are over, the newest first.
 function beforeOf(t, n) {

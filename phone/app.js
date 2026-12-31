@@ -804,8 +804,8 @@ function drawTail() {
 const rowLive = rowMover({ kind: 'phone', at: () => $('#rowat'), arrow: I.right, less, still });
 function drawRow() {
   if (S.page !== 'talk' || !S.talk || !$('#rowat')) return;
-  const n = S.talk.now, ms = n && n.since ? now() - n.since : 0;
-  rowLive.set(S.talk.id, n ? { text: n.text, over: n.over, time: ms > 2000 ? lasting(ms) : '', data: n.look ? { do: 'doing' } : null } : null);
+  const n = S.talk.now;
+  rowLive.set(S.talk.id, n ? { text: n.text, over: n.over, since: n.since, clock: (from) => (from ? lasting(now() - from) : ''), data: n.look ? { do: 'doing' } : null } : null);
 }
 // A finger on it is the conversation's, so it scrolls from there too (app.css); a tap there is its own.
 function rowTaps(sc) {
@@ -817,7 +817,7 @@ function rowTaps(sc) {
 }
 function ticks() {
   drawRow();
-  for (const i of app.querySelectorAll('[data-since]')) { const a = Number(i.dataset.since), ms = a ? now() - a : 0; i.textContent = ms > 2000 ? lasting(ms) : ''; }
+  for (const i of app.querySelectorAll('[data-since]')) { const a = Number(i.dataset.since); i.textContent = a ? lasting(now() - a) : ''; }
   for (const i of app.querySelectorAll('[data-run]')) i.textContent = span(now() - Number(i.dataset.run));
   runTicks();
 }

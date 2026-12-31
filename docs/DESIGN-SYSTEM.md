@@ -540,7 +540,7 @@ room for it, or takes the room that's free, goes at one even speed, 720px a seco
   ends, 100ms; while an answer is written it stays, and says so. Another message: the old words go up 6px and out while the new ones come
   from 6px below, 100ms, together; those both start with stay. The width follows in the same time. Its mark is Pylon's crystal, light going round its four faces, 1.8s a round (drawn in "A new mark for working"; only here, everywhere else at work
   keeps its dot); when it only waits, and with less motion, it rests with all faces lit. Each message stays 800ms at
-  least, then the newest shows. Its list opens in the conversation, right above it (on the phone, over the page).
+  least, then the newest shows. After the words, always, how long the step has gone on, from 0:00 (`since`); it goes on while the words stay the same. Its list opens in the conversation, right above it (on the phone, over the page).
 - **An answer being written** (`words.js`): a paragraph, heading, list item, table or code block shows once it's all there, in one fade
   of 100ms, and the conversation comes up once for it, evenly. A heading comes with what follows it; what's ready at once comes together; the
   next piece waits 160ms. The last one comes as soon as the answer is there. Cut off (Stop, an error), what was
