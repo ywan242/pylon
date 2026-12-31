@@ -8,8 +8,9 @@ const os = require('os');
 const KEEP = require('./keep');
 const DISKS = require('./disks');
 const SEATBELT = require('./seatbelt');
-const { CodexRunner, codexThink } = require('./codex');
-const { Runner, think } = require('./claude');
+const { CodexRunner } = require('./codex');
+const { small } = require('./small');
+const { Runner } = require('./claude');
 const { inWs } = require('./connections');
 const SHAPE = require('./sound-shape');
 const CROWD = require('./crowd');
@@ -27,7 +28,7 @@ const NEEDS = require('./needs');
 //   commands-main: pylContext
 //   comments-main: syncComments
 //   ground: ACTIVE PYL_BIN AGENT_LABEL wsOfTask AntigravityRunner wsNow param trace isQuitting pushState sendPages kindOf
-//     taskName FAST_MODEL
+//     taskName
 //   guests-main: personOf
 //   instructions-main: taskSystem sysFrom sysRead sysLost shortOff shortNote sysChanges leadNote sysTold sysShort sysStep sysBegin
 //     sysSeen tidySoon shortSoon
@@ -57,7 +58,7 @@ let ACTIVE, conns, PYL_BIN, AGENT_LABEL, conf, turnKey, subagentEnv, TEMP, appro
   designsConn, taskName, openDesign, syncComments, queueNow, AI_NAME, aiKey, inboxGot, inboxRead, sysTold, sysShort, sysStep,
   handedOf, sysBegin, placesIn, refusals, bothEnds, aiTrouble, aiClear, jobOn, aiHit, seenTask, copySave, movesDue, sysSeen,
   tidySoon, paneNew, cardsNamed, shelfStale, pinCards, cardsUnder, tellConnected, jobOver, jobEnded, shortSoon, sendQueued,
-  askWhom, askLead, asks, FAST_MODEL, keepAsk, pingLater, usageTurn, projJobs, NEWS;
+  askWhom, askLead, asks, keepAsk, pingLater, usageTurn, projJobs, NEWS;
 function take(o) {
   ({ ACTIVE = ACTIVE, conns = conns, PYL_BIN = PYL_BIN, AGENT_LABEL = AGENT_LABEL, conf = conf, turnKey = turnKey,
     subagentEnv = subagentEnv, TEMP = TEMP, approvalWait = approvalWait, pylon = pylon, workspaces = workspaces,
@@ -79,7 +80,7 @@ function take(o) {
     aiTrouble = aiTrouble, aiClear = aiClear, jobOn = jobOn, aiHit = aiHit, seenTask = seenTask, copySave = copySave,
     movesDue = movesDue, sysSeen = sysSeen, tidySoon = tidySoon, paneNew = paneNew, cardsNamed = cardsNamed,
     shelfStale = shelfStale, pinCards = pinCards, cardsUnder = cardsUnder, tellConnected = tellConnected, jobOver = jobOver,
-    jobEnded = jobEnded, shortSoon = shortSoon, sendQueued = sendQueued, askWhom = askWhom, askLead = askLead, asks = asks, FAST_MODEL = FAST_MODEL,
+    jobEnded = jobEnded, shortSoon = shortSoon, sendQueued = sendQueued, askWhom = askWhom, askLead = askLead, asks = asks,
     keepAsk = keepAsk, pingLater = pingLater, usageTurn = usageTurn, projJobs = projJobs, NEWS = NEWS } = o);
 }
 
@@ -827,7 +828,7 @@ async function suggestNext(id) {
     .map((q) => q.ask).concat(wrote);
   const input = `<asked by="${you && you.from ? 'another agent' : 'the person'}">\n${asked}\n</asked>\n<already>\n${had.join('\n')}\n</already>\n<agent>\n${String(t.answer).slice(-3000)}\n</agent>`;
   let out = '';
-  try { out = t.agent === 'codex' ? await codexThink(NEEDS.ASK_RULES, input) : await think(NEEDS.ASK_RULES, input, { model: FAST_MODEL.claude.model, effort: FAST_MODEL.claude.effort, ms: 60000 }); } catch (e) { return; }
+  try { out = await small(t.agent, NEEDS.ASK_RULES, input); } catch (e) { return; }
   const r = NEEDS.readAsk(out);
   if (!r) return;
   if (r.question) {

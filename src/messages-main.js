@@ -14,8 +14,7 @@ const path = require('path');
 const KN = require('./kinds');
 const JOBS = require('./jobs');
 const SHARE = require('./shared');
-const { codexThink } = require('./codex');
-const { think } = require('./claude');
+const { small } = require('./small');
 const { safely } = require('./typed-secret');
 const NEEDS = require('./needs');
 const { News } = require('./news');
@@ -26,7 +25,7 @@ const { file } = require('./ground');
 //   asks-main: takeBack cardsWait restsOn signWaits answer asks closed askedSaid saidOn askShown answeredHere hideKeys dropAsk
 //     keepOk lateSaid cardBack keepSoon
 //   attach-main: attachLines ATT_DIR IMG_EXT attachSent attachedDir attachMove
-//   ground: AGENT_LABEL wsNow pushState trace wsOfTask taskName FAST_MODEL isQuitting sendPages
+//   ground: AGENT_LABEL wsNow pushState trace wsOfTask taskName isQuitting sendPages
 //   guests-main: sameOne personOf guestOn
 //   hooks-main: userWrote
 //   instructions-main: setupPrompt shortNote sysAgain sysGiven
@@ -43,7 +42,7 @@ const { file } = require('./ground');
 let conns, AGENT_LABEL, setupPrompt, workspaces, wsNow, settings, attachLines, pushState, taskRunners, sameOne, personOf, trace,
   visits, thereOn, takeBack, wsOfTask, runTask, shortNote, sysAgain, sysGiven, isBusy, taskName, bundle, ATT_DIR, shotDesign,
   pylon, sourcesShut, videoMain, IMG_EXT, attachSent, attachedDir, thereFrom, seesEvery, wsHome, reachFrom, jobEnded, projects,
-  guestOn, busyTask, cardsWait, restsOn, FAST_MODEL, isQuitting, liveCards, shelf, look, offMay, AGENTS, userWrote, signWaits,
+  guestOn, busyTask, cardsWait, restsOn, isQuitting, liveCards, shelf, look, offMay, AGENTS, userWrote, signWaits,
   keyWaits, payWaits, answer, asks, aiOf, thereAsk, closed, askedSaid, saidOn, attachMove, askShown, answeredHere, hideKeys,
   dropAsk, sendPages, keepOk, lateSaid, projJobs, cardBack, keepSoon;
 function take(o) {
@@ -54,7 +53,7 @@ function take(o) {
     bundle = bundle, ATT_DIR = ATT_DIR, shotDesign = shotDesign, pylon = pylon, sourcesShut = sourcesShut, videoMain = videoMain,
     IMG_EXT = IMG_EXT, attachSent = attachSent, attachedDir = attachedDir, thereFrom = thereFrom, seesEvery = seesEvery,
     wsHome = wsHome, reachFrom = reachFrom, jobEnded = jobEnded, projects = projects, guestOn = guestOn, busyTask = busyTask,
-    cardsWait = cardsWait, restsOn = restsOn, FAST_MODEL = FAST_MODEL, isQuitting = isQuitting, liveCards = liveCards,
+    cardsWait = cardsWait, restsOn = restsOn, isQuitting = isQuitting, liveCards = liveCards,
     shelf = shelf, look = look, offMay = offMay, AGENTS = AGENTS, userWrote = userWrote, signWaits = signWaits,
     keyWaits = keyWaits, payWaits = payWaits, answer = answer, asks = asks, aiOf = aiOf, thereAsk = thereAsk, closed = closed,
     askedSaid = askedSaid, saidOn = saidOn, attachMove = attachMove, askShown = askShown, answeredHere = answeredHere,
@@ -122,9 +121,8 @@ function queueReply(task, text, files, more) {
 // A message taken in is on disk before whoever sent it hears so: it isn't lost, whatever happens to Pylon next.
 function saveNow() { try { conns.flushTasks(); } catch (e) { console.error('Saving tasks:', e.message); conns.saveTasks(); } }
 // Those between agents that only inform (news.js).
-const quick = (agent, rules, input, ms) => (agent === 'codex' ? codexThink(rules, input, { ms }) : think(rules, input, { model: FAST_MODEL.claude.model, effort: FAST_MODEL.claude.effort, ms }));
 const NEWS = new News({ tasks: () => conns.tasks, task: (id) => conns.task(id), set: (id, what) => conns.updateTask(id, what), save: () => { saveNow(); pushState(); }, busy: (id) => busyTask(id),
-  person: (m) => personOf(m), same: (a, b) => sameOne(a, b), think: quick, queue: (id, m) => toQueue(id, m), send: (id) => sendQueued(id), near: (id) => queueNow(id), first: (id) => sendNowAt.get(id),
+  person: (m) => personOf(m), same: (a, b) => sameOne(a, b), think: small, watch: (f) => conns.on('tasks', f), beside: (a, b) => !!conns.task(a) && wsOfTask(conns.task(a)) === wsOfTask(conns.task(b)), queue: (id, m) => toQueue(id, m), send: (id) => sendQueued(id), near: (id) => queueNow(id), first: (id) => sendNowAt.get(id),
   only: (m, id) => { if (m.job) projJobs.informs(m.job, m.from.id, id); }, closing: () => isQuitting(), trace: (...a) => trace(...a) });
 // Every message that waits for an agent at work goes in here.
 function toQueue(id, m) {
@@ -431,7 +429,7 @@ async function messageTask(fromTask, task, text, sent, attach, chosen, hand, nam
   named.words = carried.words;
   const branch = carried.branch ? `[Pylon: this job is “${carried.job.name}”. If you change code for it: git switch -c ${carried.branch}, from what you build on. Once all its branches are in the main one, it's done.]` : '';
   const body = [text, thingLines(list, from.name), attachLines(files, from.name), branch].filter(Boolean).join('\n\n'), full = (hand ? handoverFor : named.asks ? askFor : messageFor)(from, body);
-  const way = NEWS.look(was, task, text, { hand, asks: !!named.asks, begins: !!branch || !!carried.begins });
+  const way = NEWS.look(was, task, text, { hand, asks: !!named.asks, begins: !!branch || !!carried.begins, more: !!(files.length || got.length), away: wsOfTask(was) !== wsOfTask(task) });
   const withIt = Object.assign(carried.job ? { job: carried.job } : {}, { ans: JOBS.answers(conns.task(fromTask.id) || fromTask, task.id) }, forWho ? { forWho } : {}, files.length ? { files } : {}, got.length ? { things: got } : {}, named.asks ? { asks: named.asks.id } : {});
   asked(fromTask.id, task.id, named.asks);
   conns.updateTask(fromTask.id, { steps: (conns.task(fromTask.id) || fromTask).steps.concat([Object.assign({ kind: 'sent', to: fromOf(task), text, at: Date.now() }, withIt, { forWho: undefined, ans: undefined }, gives ? { gives: true } : {})]) });
@@ -603,7 +601,7 @@ async function tellEnded(id, j, to) {
   const [tell] = await Promise.all([Promise.all(to.map(async (g) => {
     if (g.started || conns.task(g.id).assistant) return true;
     const input = `<written>\n${g.asked.join('\n\n').slice(-6000)}\n</written>\n<back>\n${g.said.join('\n\n').slice(-3000)}\n</back>\n<ended>${how}</ended>\n<last>\n${last.slice(-2000)}\n</last>`;
-    try { return JOBS.waits(x.agent === 'codex' ? await codexThink(JOBS.RULES, input) : await think(JOBS.RULES, input, { model: FAST_MODEL.claude.model, effort: FAST_MODEL.claude.effort, ms: 60000 })); } catch (e) { return true; }
+    try { return JOBS.waits(await small(x.agent, JOBS.RULES, input)); } catch (e) { return true; }
   })), new Promise((ok) => setTimeout(ok, 1500))]);
   // It went on meanwhile (a check of its work, a hook, a message): how that ends is told then.
   const now = conns.task(id);

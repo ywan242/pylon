@@ -4,16 +4,16 @@
 // (News, below). Whether one only informs isn't for the sender to say, who would forget it: it's seen here, by who waits for
 // whom, and what that leaves open a small model is asked (RULES). In doubt it isn't news, and goes at once.
 const crypto = require('crypto');
-const { gist } = require('./project-jobs');
 const { givers } = require('./jobs');
 
 // What was written between the two last, as the sender has it: { mine: by the sender }.
 const between = (from, to, n = 6) => (from.steps || []).filter((s) => (s.kind === 'you' && s.from && s.from.id === to && !s.hand) || (s.kind === 'sent' && s.to && s.to.id === to)).slice(-n).map((s) => ({ mine: s.kind === 'sent', text: String(s.text || ''), news: !!s.news, over: !!s.over, ans: !!s.ans }));
 const QUESTION = /[?？]/;
+const THANKS = /^\s*(?:(?:many )?thanks|thank you|谢谢)(?: (?:a lot|so much|very much))?[\s.!。！]*$/i; // (that and nothing else)
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n * 0.7)}\n…\n${s.slice(-n * 0.3)}` : s);
 
 // from, to: the two agents, before this one is written down with either. o: { hand: a handover, asks: a question (pyl ask), begins: a
-// new job, parentOf, startedBy: as for givers }. → { go: at once } or { news: it's sure } or { ask: what the small model gets }
+// new job, more: something goes with it, away: to another workspace, parentOf, startedBy: as for givers }. → { go: at once } or { news: it's sure } or { ask: what the small model gets }
 function look(from, to, text, o) {
   const go = (why) => ({ go: why });
   if (o.hand || o.asks) return go('asks');
@@ -21,14 +21,16 @@ function look(from, to, text, o) {
   if ([from, to].some((t) => t.kind !== 'agent' || t.assistant || t.setup || t.there)) return go('kind');
   if ((from.owes || []).some((q) => q.from === to.id)) return go('answers');
   if (o.begins) return go('begins a job');
+  if (o.more || o.away) return go(o.more ? 'brings something' : 'another workspace');
   if (QUESTION.test(text)) return go('a question');
   // It's at work for that one, in this turn or on a job held open: "On it" too, as the result may be all that comes.
   const since = Math.min(from.turnAt || Infinity, ...(from.jobs || []).map((j) => j.at || Infinity)) - 1000;
   if (givers(from, Number.isFinite(since) ? since : 0, o.parentOf, o.startedBy).some((g) => g.id === to.id)) return go('works for it');
   const l = between(from, to.id), last = l.filter((m) => !m.mine).pop();
   if (last && !last.news && QUESTION.test(last.text)) return go('was asked');
-  // Nothing was ever wanted of it by that one, and by its own words it's only thanks or word of how something went.
-  if (!(from.steps || []).some((s) => s.kind === 'you' && s.from && s.from.id === to.id && !s.news && !s.over && !s.hand) && !gist(text)) return { news: true };
+  if (THANKS.test(text)) return { news: true };
+  // To its lead, who made it or gave it its topic: a result can come turns after the job, and by another word than that.
+  if (o.parentOf(from.id) === to.id || (from.from || {}).id === to.id || (from.steps || []).some((s) => s.kind === 'you' && s.hand && s.from && s.from.id === to.id)) return go('to its lead');
   return { ask: `<before>\n${l.map((m) => `${m.mine ? 'WRITER' : 'READER'}: ${cut(m.text, 700)}`).join('\n\n')}\n</before>\n<message>\n${cut(String(text), 4000)}\n</message>` };
 }
 
@@ -41,10 +43,10 @@ const informs = (out) => /"informs"\s*:\s*true/.test(String(out)) && !/"informs"
 
 // As the next turn begins with them. l: [{ from, text: all of it, with what's attached, at, also: [names it was sent to as well] }]
 const clock = (at) => new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const words = (l) => (l.length ? `[From other agents, not the user, since your last turn. Only for you to know: nothing to answer or confirm, nor to pass on.]\n\n${l.map((m) => `From “${m.from.name}” (${m.from.id}), ${clock(m.at)}${m.also.length ? `, to ${m.also.join(', ')} too` : ''}:\n${m.text}`).join('\n\n')}\n\n[End of these. Now:]\n` : '');
+const words = (l) => (l.length ? `[From other agents, not the user, since your last turn. They seem only to inform: nothing to answer, confirm or pass on then. What one does ask of you, do.]\n\n${l.map((m) => `From “${m.from.name}” (${m.from.id}), ${clock(m.at)}${m.also.length ? `, to ${m.also.join(', ')} too` : ''}:\n${m.text}`).join('\n\n')}\n\n[End of these. Now:]\n` : '');
 // Who else got the same from the same one: that's no news to them.
 const SAME = 10 * 60000;
-const also = (sender, m, me) => [...new Set(((sender || {}).steps || []).filter((s) => s.kind === 'sent' && s.to && s.to.id !== me && s.text === m.text && Math.abs(s.at - m.at) < SAME).map((s) => s.to.name))];
+const also = (sender, m, me, near = () => true) => [...new Set(((sender || {}).steps || []).filter((s) => s.kind === 'sent' && s.to && s.to.id !== me && near(s.to.id) && s.text === m.text && Math.abs(s.at - m.at) < SAME).map((s) => s.to.name))];
 
 /* ---------- What's kept, and when it's read ---------- */
 // Never in the queue of one at rest: what's there goes now, for all that look at it.
@@ -52,8 +54,9 @@ const WAIT = 20000; // (the small model takes longer than this: the message goes
 class News {
   // o: { tasks(), task(id), set(id, what), save(): on disk, busy(id), person(m): whose turn it may be in, same(a, b): two of those, think(agent,
   // rules, input, ms): the small model, queue(id, m), send(id): what's queued begins a turn, near(id): what's queued for one that waits for
-  // something in the background, first(id): the message Send now was pressed on, only(m, id): it asks for nothing, for its job, closing(), trace }
-  constructor(o) { this.o = o; this.asking = new Set(); this.asked = new Map(); } // asking: those the small model is asked about. (Not kept: after a restart they go, start.)
+  // something in the background, first(id): the message Send now was pressed on, only(m, id): it asks for nothing, for its job, closing(), trace,
+  // beside(a, b): in one workspace, watch(f): f is called when an agent changed }
+  constructor(o) { this.o = o; this.asking = new Set(); this.asked = new Map(); this.away = new Set(); } // asking: those the small model is asked about. (Not kept: after a restart they go, start.) away: archived, with one that's to go once it's back.
   look(from, to, text, o) {
     try { return look(from, to, text, Object.assign({ parentOf: (id) => (this.o.task(id) || {}).parent || '', startedBy: (id) => ((this.o.task(id) || {}).from || {}).id }, o)); } catch (e) { console.error('Whether a message only informs:', e); return { go: 'fault' }; }
   }
@@ -82,7 +85,8 @@ class News {
       if (yes) { this.is(id, m.id); return; }
       this.asking.delete(m.id);
       const t = this.o.task(id);
-      if (!t || t.archived || !(t.queue || []).some((x) => x.id === m.id)) return; // (read meanwhile)
+      if (!t || !(t.queue || []).some((x) => x.id === m.id)) return; // (read meanwhile)
+      if (t.archived) { this.away.add(id); return; }
       this.o.set(id, { queue: t.queue.map((x) => (x.id === m.id ? Object.assign({}, x, { body: undefined }) : x)) }); // (body: only on one that informs, or may)
       if (this.o.busy(id)) this.o.near(id); else this.o.send(id);
     }).catch((e) => console.error('A message that may only inform:', e));
@@ -110,7 +114,7 @@ class News {
     if (!l.length) return { text: '', list: [] };
     this.o.set(id, { news: t.news.filter((m) => !l.includes(m)) });
     this.o.trace('news read ' + id, { messages: l.length });
-    return { list: l, text: words(l.map((m) => ({ from: m.from, at: m.at, text: m.body || m.text, also: also(this.o.task(m.from.id), m, id) }))) };
+    return { list: l, text: words(l.map((m) => ({ from: m.from, at: m.at, text: m.body || m.text, also: also(this.o.task(m.from.id), m, id, (x) => this.o.beside(x, id)) }))) };
   }
   // Send now, on one that waits: it's a message like any other from here on.
   now(id, mid) {
@@ -119,8 +123,18 @@ class News {
   }
   // One that waits for something in the background isn't woken for it.
   still(m) { return !!m.news || this.asking.has(m.id); }
-  // Pylon closed while the small model was asked: those go.
+  // Pylon closed while the small model was asked: those go, and an archived one's once it's back.
   start() {
+    for (const t of this.o.tasks()) if (t.archived && t.kind === 'agent' && (t.queue || []).some((m) => m.body)) this.away.add(t.id);
+    this.o.watch(() => this.back());
+    this.left();
+  }
+  back() {
+    const l = [...this.away].filter((id) => !(this.o.task(id) || {}).archived);
+    for (const id of l) this.away.delete(id);
+    if (l.length) setTimeout(() => this.left(), 1000); // (a message that brought it back begins its turn first)
+  }
+  left() {
     for (const t of this.o.tasks()) if (t.kind === 'agent' && !t.there && !t.archived && !t.interrupted && ['done', 'failed', 'stopped'].includes(t.status) && !this.o.busy(t.id) && (t.queue || []).some((m) => m.body && !this.asking.has(m.id))) try { this.o.send(t.id); } catch (e) { console.error('A message from before the restart:', e.message); }
   }
 }
