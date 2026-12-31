@@ -428,7 +428,7 @@ function runTaskNow(task, text, first, shown) {
   const pj = now.kind === 'agent' && !/^\/[\w:-]+(\s|$)/.test(text) && codeOf(now), ready = pj && projects().copies(pj.id)[now.id] ? { ready: () => copyReady(pj, now.id) } : {};
   USE.begins(task.id, thinksWith(now).model);
   { const l = [].concat(shown || []); if (!l.length || l.some((m) => m && !m.from && !m.who && !m.by)) { USE.used(); USE.got('message'); } }
-  r.run(taskPrompt(task, text, first), Object.assign(ready, thinksWith(now)));
+  r.run(taskPrompt(task, text, first, shown), Object.assign(ready, thinksWith(now)));
   pushState();
 }
 // A subagent's report as Claude Code hands it back: without the framing around it (the hand-back

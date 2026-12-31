@@ -61,13 +61,24 @@ function take(o) {
     cardBack = cardBack, keepSoon = keepSoon } = o);
 }
 
-function taskPrompt(task, text, first) {
+function taskPrompt(task, text, first, shown) {
   // Switched to another agent: the new one starts its own conversation, with the old one's in brief.
   // Or its own conversation is gone (cleared by the agent after a while, or it never started): the same.
   const now = conns.task(task.id) || task;
   const ho = !first && !(now.kind === 'agent' && !now.steps.some((x) => x.kind === 'text')) && (now.handoff || (!now.session && AGENT_LABEL[now.agent || 'claude'])); // a new agent's first message isn't a hand-over
   if (ho) {
-    const said = (conns.task(task.id) || task).steps.filter((x) => (x.kind === 'you' || x.kind === 'text') && x.text).slice(0, -1).slice(-60)
+    // sendQueued appends the whole batch to steps before this call. Plain user
+    // messages are already in the current prompt. Keep attributed or rewritten
+    // messages in history as before, and never infer a batch from text alone.
+    const history = now.steps.filter((x) => (x.kind === 'you' || x.kind === 'text') && x.text);
+    const batch = Array.isArray(shown) && shown.length > 1 && shown.every((m) =>
+      m.text && !m.from && !m.who && !m.by && !m.full && !m.files?.length) &&
+      text.endsWith(shown.map((m) => m.text).join('\n\n')) &&
+      shown.every((m, i) => {
+        const step = history[history.length - shown.length + i];
+        return step?.kind === 'you' && step.text === m.text && !step.from && !step.who;
+      });
+    const said = history.slice(0, batch ? -shown.length : -1).slice(-60)
       .map((x) => `${x.kind === 'you' ? (x.from ? 'From ' + x.from.name : x.who ? `${x.who.name} (a guest)` : 'User') : ho}: ${String(x.text).slice(0, 3000)}`).join('\n\n');
     return taskPrompt(task, `${now.handoff ? `[The user switched this task to you from ${ho}.` : '[Your earlier conversation of this task is gone, so you begin a new one.'} What was said so far (its files are in your working folder):]\nUser: ${String(task.prompt || '').slice(0, 20000)}\n\n${said.length > 60000 ? '…' + said.slice(-60000) : said}\n\n${now.turnOf ? '[Now:]' : '[Now the user says:]'}\n${text}`, true);
   }
