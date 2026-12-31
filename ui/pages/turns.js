@@ -121,6 +121,12 @@ const compactSays = (at, clock) => `Conversation compacted${at ? ` · ${clock(at
 const inWork = (S, x, i) => { for (let j = i + 1; j < x.to; j++) if (!S[j].sub && (WORK.has(S[j].kind) || S[j].kind === 'text' || S[j].kind === 'you')) return true; return false; };
 const compactedOnce = (S, i) => { let j = i + 1; while (j < S.length && (S[j].sub || S[j].kind === 'made')) j++; return !S[j] || S[j].kind !== 'compacted'; };
 function compactedIn(S, x, on) { for (let i = x.from; i < x.to; i++) if (S[i].kind === 'compacted') { if (on || inWork(S, x, i)) x.fold.add(i); else x.fold.delete(i); } }
+// A turn's answer once it's over: the steps whose words stand there, of which the last has the row under it (msgrow.js). None: [].
+function endOf(t, x) {
+  const out = [];
+  if (!x.on) for (let i = x.from; i < x.to; i++) { const s = t.steps[i]; if (s.kind === 'text' && !s.sub && !x.fold.has(i) && s.text.trim()) out.push(i); }
+  return out;
+}
 // What a line opens, step by step: a step is what the agent said (or was told), and what it did then is in it. Did it something before it
 // said anything, that is a step itself. head(x): whether that one begins a step; alone(x): it's one by itself, and what's done after it is
 // still in the one before. → [{ x, in: [x…] }]
@@ -174,4 +180,4 @@ function aheadOf(steps, n, had = 0, more = null) {
   }
   return x;
 }
-if (typeof module !== 'undefined') module.exports = { turnsOf, aheadOf, names, lasted, listOf, isFull, noHash, compactSays, compactedOnce };
+if (typeof module !== 'undefined') module.exports = { turnsOf, endOf, aheadOf, names, lasted, listOf, isFull, noHash, compactSays, compactedOnce };

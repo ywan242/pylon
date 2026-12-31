@@ -99,7 +99,7 @@ h2.g.first { padding-top: 4px; }
 
 /* The conversation */
 .cvc { display: flex; flex-direction: column; min-height: 100%; overflow: clip; position: relative; } /* the glide (phone/saying.js) moves .cv: never past the end */
-.cv { display: flex; flex-direction: column; gap: 20px; padding: 16px 16px 14px; flex: 1 0 auto; }
+.cv { display: flex; flex-direction: column; gap: 20px; padding: 16px 20px 14px; flex: 1 0 auto; }
 .cv > * { flex: none; max-width: 100%; }
 .cv .list-in { display: contents; }
 .say:empty:not([style*="min-height"]) { display: none; }
@@ -121,7 +121,7 @@ h2.g.first { padding-top: 4px; }
 .say a, .rich a { color: var(--link); text-decoration: none; }
 .say code, .rich code { font: 14px/20px var(--mono); background: var(--bg-soft); border-radius: 5px; padding: 1px 5px; }
 .mdpre { font: 13px/19px var(--mono); background: var(--bg-soft); border-radius: 12px; padding: 12px 14px; overflow-x: auto; white-space: pre; }
-.mdtable { overflow-x: auto; margin: 0 -16px 10px; padding: 0 16px; } .mdtable table { border-collapse: collapse; font-size: 15px; line-height: 20px; }
+.mdtable { overflow-x: auto; margin: 0 -20px 10px; padding: 0 20px; } .mdtable table { border-collapse: collapse; font-size: 15px; line-height: 20px; }
 .mdtable th, .mdtable td { padding: 9px 14px 9px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; } .mdtable th { font-weight: 500; color: var(--text-dim); font-size: 14px; } .mdtable .short { white-space: nowrap; } .mdtable .long { min-width: 220px; }
 /* A sound (ui/pages/sounds.js): play, its name and time, its shape under them. */
 /* Messages between agents, and what's attached: family.css. Here only what a thumb needs. */
@@ -143,8 +143,8 @@ h2.g.first { padding-top: 4px; }
 /* The row at work (ui/pages/rowmove.js): over the conversation, always as far above the box, in one line with Talk when that's
    there, as wide as Talk leaves free. The room at the conversation's end is for both (.cv's padding); with the keyboard up there's
    no Talk, and the row has a room of its own (.rowroom), which stays. A finger on it is the conversation's, so it scrolls from there too (rowTaps in phone/app.js). */
-#rowat { position: absolute; left: 16px; right: 16px; bottom: calc(100% + 14px); height: 0; } #app:not(.kb) .dock:has(> .mc:not([hidden])) #rowat { right: 122px; } /* (Talk: 12 + 100, and 10 between) */
-.rowroom { flex: none; height: 44px; } #app:not(.kb) .scroll:has(+ .dock > .mc:not(.none)) .rowroom { display: none; }
+#rowat { position: absolute; left: 20px; right: 20px; bottom: calc(100% + 14px); height: 0; } #app:not(.kb) .dock:has(> .mc:not([hidden])) #rowat { right: 130px; } /* (Talk: 20 + 100, and 10 between) */
+.rowroom { flex: none; height: 44px; } #items:has(> .list-in:last-child > .arw) ~ #tail > .rowroom:first-child { height: 10px; } #app:not(.kb) .scroll:has(+ .dock > .mc:not(.none)) .rowroom { display: none; }
 .rowm { position: absolute; left: 0; bottom: 0; height: 44px; padding: 0; border-radius: 12px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-strong), 0 1px 3px rgba(0,0,0,.06); color: var(--text); font: 15px/44px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: left; overflow: hidden; contain: layout paint; pointer-events: none; }
 .rowm:disabled { opacity: 1; } .rowm.down, .rowm.down .rar { background: linear-gradient(var(--pressed), var(--pressed)), var(--bg); }
 .rmk { position: absolute; left: 11px; top: 15px; }
@@ -164,9 +164,13 @@ button.wl::after { content: ""; position: absolute; inset: -8px 0; } .wl[aria-ex
 .wl > i { flex: none; margin-left: 6px; font-style: normal; } .wl > .bad { color: var(--bad); } .wl > svg { flex: none; margin-left: 4px; } .wl.sum[aria-expanded="true"] > svg { transform: rotate(90deg); }
 .foldgone > .say { transition: none; }
 .wl.sum { margin-bottom: -12px; } #items:has(+ #writing:empty) > .list-in:last-child > .wl.sum, .list-in:has(+ .list-in > :is(.you, .yf, .cpl):first-child) > .wl.sum { margin-bottom: 0; }
-/* The conversation was shortened, between two jobs; and a message's time, once it's tapped (ui/pages/times.js). */
+/* The conversation was shortened, between two jobs. */
 .cpl { display: flex; align-items: center; gap: 12px; height: 28px; color: var(--text-faint); font: 14px/28px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; } .cpl::after { content: ""; flex: 1; height: 1px; background: var(--line-strong); }
-.tmh { position: absolute; color: var(--text-faint); font: 13px/23px var(--font); font-variant-numeric: tabular-nums; white-space: pre; text-align: right; pointer-events: none; user-select: none; -webkit-user-select: none; }
+/* The row under an answer, and under the user's own message once it's tapped (ui/pages/msgrow.js); 44 to tap. Last in the conversation it
+   stands where the row at work was, in the room of that and Talk, so an answer that ends moves nothing. */
+.arw { display: flex; align-items: center; height: 32px; margin: -18px 0 0 -8px; color: var(--text-faint); font: 14px/32px var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; user-select: none; -webkit-user-select: none; }
+.arw button { position: relative; width: 34px; height: 32px; margin-right: 4px; display: grid; place-items: center; color: inherit; } .arw button::after { content: ""; position: absolute; inset: -6px -5px; } .arw button:active { color: var(--text); } .arw svg { width: 18px; height: 18px; } .arw time { margin-left: 4px; }
+.ownrow { position: absolute; } .ownrow .arw { margin: -2px 2px 0 0; } .ownrow button { order: 1; margin: 0 -6px 0 2px; }
 .wst { min-width: 0; } .list-in:has(> .wst) + .list-in > .wst { margin-top: -12px; }
 .wsay, .wst > .say.wsay { display: block; position: relative; max-width: 100%; padding: 0; color: var(--text-dim); font: 15px/22px var(--font); text-align: left; overflow-wrap: anywhere; } .wsay > .bad { margin-left: 6px; font-style: normal; color: var(--bad); }
 :is(button, [data-open]).wsay::after { content: ""; position: absolute; inset: -4px 0; } .wsay a { position: relative; z-index: 1; }
@@ -203,17 +207,17 @@ button.fm-did { position: relative; } button.fm-did::after { content: ""; positi
 .bot.rb[hidden] { display: none; }
 
 /* Below it: the card that asks, and the box to write in */
-.dock { flex: none; padding: 0 12px var(--foot); background: var(--bg); }
+.dock { flex: none; padding: 0 20px var(--foot); background: var(--bg); }
 #app.kb .dock { padding-bottom: 10px; }
 .box { border-radius: 24px; box-shadow: inset 0 0 0 1px var(--line-strong), 0 2px 10px rgba(0,0,0,.05); background: var(--bg-raised); padding: 2px; }
 .box .ln { display: flex; align-items: flex-end; }
 .box textarea { flex: 1; min-width: 0; height: 44px; max-height: 160px; padding: 11px 0 10px; margin: 0; border: 0; outline: 0; resize: none; background: none; color: var(--text); font: 16px/23px var(--font); border-radius: 0; }
 .box textarea::placeholder { color: var(--text-faint); opacity: 1; }
 /* Talking has a button of its own, over the box on the right; the conversation ends above it. */
-.dock { position: relative; } .mc { position: absolute; right: 12px; bottom: calc(100% + 10px); width: 100px; justify-content: center; }
+.dock { position: relative; } .mc { position: absolute; right: 20px; bottom: calc(100% + 10px); width: 100px; justify-content: center; }
 /* (In one line with the row at work, as high as it: 44, its edge within. A finger has 4 more over and under it.) */
 .dock > .mc { bottom: calc(100% + 14px); height: 44px; border-radius: 22px; box-shadow: inset 0 0 0 1px var(--line-strong), 0 6px 20px rgba(0,0,0,.12); } .dock > .mc::before { content: ''; position: absolute; inset: -4px 0; }
-.mc[hidden], #app.kb .mc { display: none; } #app:not(.kb) .scroll:has(+ .dock > .mc:not(.none)) .cv { padding-bottom: 76px; }
+.mc[hidden], #app.kb .mc { display: none; } #app:not(.kb) .scroll:has(+ .dock > .mc:not(.none)) .cv { padding-bottom: 76px; } #app:not(.kb) .scroll:has(+ .dock > .mc:not(.none)) .cv:has(> #items > .list-in:last-child > .arw):has(> #writing:empty):not(:has(> #tail > :not(.rowroom))) { padding-bottom: 42px; }
 .snd { width: 44px; height: 44px; display: grid; place-items: center; flex: none; }
 .snd > span { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--solid); color: var(--on-solid); }
 .snd.o > span { background: var(--pressed); color: var(--text-faint); }
@@ -241,7 +245,7 @@ button.fm-did { position: relative; } button.fm-did::after { content: ""; positi
 #dmove { position: relative; pointer-events: none; } .dock.cmv { background: none; } .cmv #dmove { z-index: 1; } .cmv #card { position: relative; z-index: 2; }
 .cm-s { position: absolute; left: 0; bottom: 10px; } .cm-c, .cm-w { position: absolute; overflow: clip; } .cm-w { left: 0; bottom: 0; } .cm-p { position: absolute; box-sizing: border-box; will-change: transform; }
 .cm-i, .cm-g { position: absolute; left: 0; } .cm-g { top: 0; } .cm-i { width: 100%; will-change: transform; }
-.cm-h { position: absolute; bottom: 0; left: -12px; right: -12px; overflow: clip; } .cm-f { position: absolute; left: 0; right: 0; background: var(--bg); will-change: transform; }
+.cm-h { position: absolute; bottom: 0; left: -20px; right: -20px; overflow: clip; } .cm-f { position: absolute; left: 0; right: 0; background: var(--bg); will-change: transform; }
 .cmv #card :is(.ask, .fd), .cm-g > * { background: none; box-shadow: none; } .cmv #card .nx { opacity: 0; } .cmv-free #card .in { overflow: visible; }
 .cmv #card .stk { clip-path: inset(-100vh 0 0 0 round 0 0 18px 18px); }
 /* Another agent's card under a voice call: flat. */

@@ -11,7 +11,7 @@ const { EventEmitter } = require('events');
 const { Link } = require('./link');
 const { push, cleanSub } = require('./push');
 const STEPS = require('../ui/pages/steps.js');
-const { turnsOf, aheadOf, listOf, compactedOnce } = require('../ui/pages/turns.js');
+const { turnsOf, endOf, aheadOf, listOf, compactedOnce } = require('../ui/pages/turns.js');
 const { tail } = require('./suggested');
 const { WordsOut } = require('./words-out');
 
@@ -148,11 +148,13 @@ function foldedOf(t, want, mac, had = -1, more = 0) {
     // Back to where a turn begins, unless that's far: the line knows what it doesn't see (aheadOf).
     const far = Math.max(0, Math.floor((n - back) / STEP_CUT) * STEP_CUT), a = had >= 0 && n - had < want * 240 ? Math.min(far, had) : far, x0 = a && aheadOf(t.steps, a), from = x0 && a - x0.i < 600 ? x0.i : a;
     const w = maker(t, mac, true), l = turnsAt(t, from), z = l[l.length - 1];
+    // An answer's last words have the row under them (msgrow.js), end: which are part of it.
+    const ends = (out, x) => { const e = endOf(t, x).map(String), y = e.length && out.find((o) => o.t === 'say' && o.k === e[e.length - 1]); if (y) y.end = e; };
     if (!from) w.prompt();
     // (It began with something that's in its turn's line now: with that turn, then.)
     const over = l.find((x) => x.line && x.fold.has(had)), first = over ? over.from : had;
     for (const x of l) {
-      if (!x.line) { w.walk(x.from, x.to); continue; }
+      if (!x.line) { w.walk(x.from, x.to); ends(w.out, x); continue; }
       const head = x.from + x.head;
       w.walk(x.from, head);
       w.out.push({ k: foldK(x), t: 'fold', text: x.line, at: x.on ? 0 : x.at, ...(x.stopped ? { stop: true } : {}), ...(x.on ? { on: true } : {}), v: inOf(t, x).filter((i) => t.steps[i].state !== 'run').length });
@@ -160,6 +162,7 @@ function foldedOf(t, want, mac, had = -1, more = 0) {
       let i = head;
       for (const f of x.fold) if ((t.needsIn || {})[f]) { w.walk(i, f, (j) => !x.fold.has(j)); w.near(f); i = f; }
       w.walk(i, x.to, (j) => !x.fold.has(j));
+      ends(w.out, x);
       const now = x.now >= 0 && w.out.find((y) => y.t === 'say' && y.k === String(x.now));
       if (now) Object.assign(now, { now: true, ...(x.keeps ? { keeps: true } : x.did ? { did: true } : {}) });
     }

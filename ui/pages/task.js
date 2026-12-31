@@ -571,7 +571,7 @@ function stepHtml(s, i, t, n) {
   if (s.kind === 'you' && s.from) return msgHtml(s, s.from, 'm' + i);
   if (s.kind === 'you') return byHtml(s.who, youFiles(s.files, i) + (s.text || s.on || s.re ? `<div class="you" data-i="${i}">${youOn(s.on || s.re)}${esc(s.safe || s.text)}</div>` : ''));
   if (s.kind === 'text' && sayOn(i)) return '<div class="say" data-saying></div>'; // being written: saying.js
-  if (s.kind === 'text') return `<div class="say" data-i="${i}">${sayHtml(s.text, t, s.at)}</div>${needsUnder((t.needsIn || {})[i])}`;
+  if (s.kind === 'text') return `<div class="say" data-i="${i}">${sayHtml(s.text, t, s.at)}</div>${Fold.ends.has(i) ? rowHtmlOf(i, s.at ? esc(clockAt(s.at)) : '') : ''}${needsUnder((t.needsIn || {})[i])}`;
   if (s.kind === 'sent') { const j = t.assist && t.assist.jobs[i]; return j ? jobHtml(s, 'm' + i, j) : sentHtml(s, 'm' + i); }
   if (s.kind === 'made') return madeHtml(s, 'm' + i);
   // Under a turn's answer: what the agent showed, or how many files it saved. (Older turns: all it made.)
@@ -1094,15 +1094,20 @@ const cards = cardMover({ card: () => $('dcard'), at: () => $('dmove'), dock: ()
 // A turn that folds into its line (foldmove.js).
 const foldMoves = foldMover({ holder: () => $('convo'), clip: () => $('convo').parentElement, view: () => $('scroller'), still, takes, fade: FADE });
 const sentMoves = sentMover({ holder: () => $('convo'), rows: () => [...$('convo').children].slice(-8).filter((x) => x.matches('.you, .queued, .by, [data-mkey^="q"]')), now: glideNow, even: glideEven, pace: evenPace, still });
-// When a message was written, as it's pointed at (times.js).
-const times = messageTimes({ kind: 'mac', holder: () => (FLOAT || T.member ? null : $('convo')), still, fade: FADE, when: (el) => {
-  const w = el.closest('[data-wst]'), i = w ? w.dataset.wst : el.dataset.i, t = T.task;
-  const s = !t || i === undefined ? null : i === 'p' ? { at: t.created } : t.steps[i];
-  return s && s.at && s.kind !== 'compacted' ? clockAt(s.at) : '';
+// The row under the user's own message, as it's pointed at (msgrow.js). An answer's is drawn with it (stepHtml).
+const ownRows = ownRow({ holder: () => (FLOAT || T.member ? null : $('convo')), still, fade: FADE, of: (el) => {
+  const i = el.dataset.i, t = T.task, s = !t || i === undefined ? null : i === 'p' ? { at: t.created } : t.steps[i];
+  return s && { key: i, when: s.at ? esc(clockAt(s.at)) : '', copy: el.matches('.you') };
 } });
 // (With the button down something is being selected: it stays as it is.)
-document.addEventListener('mouseover', (e) => { if (!e.buttons) times.point(e.target, e.clientY); });
-document.addEventListener('mouseleave', () => times.point(null));
+document.addEventListener('mouseover', (e) => { if (!e.buttons) ownRows.point(e.target); });
+document.addEventListener('mouseleave', () => ownRows.point(null));
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-copyrow]'), t = T.task;
+  if (!b || !t) return;
+  const i = b.dataset.copyrow, s = t.steps[i], l = Fold.ends.get(Number(i)), text = i === 'p' ? t.prompt : !s ? '' : l ? l.map((n) => t.steps[n].text.trim()).join('\n\n') : s.comments ? s.comments.items.map((x) => x.text).join('\n') : s.safe || s.text;
+  if (text) copyWords(text, l ? md(text) : '').then(() => toast('Copied.'), () => toast('Couldn’t copy it.'));
+});
 // The row at work, over the box (rowmove.js).
 const rowLive = rowMover({ kind: 'mac', at: () => $('rowat'), arrow: iconSvg('chev'), less, still });
 function drawTask() {
@@ -1227,12 +1232,12 @@ function drawTask() {
   // Cut off by a restart of Pylon: one click carries on where it was.
   if (t.status === 'stopped' && t.interrupted) h += '<div class="cline">Stopped when Pylon restarted.<button class="fm-word" data-act="resume">Continue</button></div>';
   else if (t.status === 'stopped' && !(ended && ended.stopped)) h += '<div class="cline">Stopped.</div>';
-  // Under the last message: how long ago it was sent (kept fresh by tickAgo). A turn that has its line says it there, when pointed at.
+  // Under the user's last message: how long ago it was sent (kept fresh by tickAgo). An answer's row says when that was.
   const lastAt = (t.steps || []).reduce((m, x) => (!x.sub && (x.kind === 'text' || x.kind === 'you') && x.at > m ? x.at : m), 0);
   const agoHtml = lastAt ? `<span class="ago" data-ago="${lastAt}" title="${esc(new Date(lastAt).toLocaleString())}">${esc(ago(lastAt))}</span>` : '';
-  if (agoHtml && !working && !(t.queue || []).length && !ended) {
+  const lastStep = (t.steps || []).filter((x) => !x.sub && (x.kind === 'text' || x.kind === 'you')).pop();
+  if (agoHtml && !working && !(t.queue || []).length && !ended && !(lastStep && lastStep.kind === 'text')) {
     // On the right when the last message is the user's own.
-    const lastStep = (t.steps || []).filter((x) => !x.sub && (x.kind === 'text' || x.kind === 'you')).pop();
     h += `<div class="cline meta${lastStep && lastStep.kind === 'you' && !lastStep.from && !lastStep.who ? ' mine' : ''}">${agoHtml}</div>`;
   }
   // The row at work stands over it, always last. Once there its room stays, also when the turn is over: nothing comes down.
@@ -1258,7 +1263,7 @@ function drawTask() {
   tickLive();
   // Pinned over the box while it works: a plan of this turn, or one still open. A finished plan from an
   // earlier message stays where it was in the conversation.
-  times.put();
+  ownRows.put();
   put($('plandock'), !member && planPinned(t) ? planHtml(t, true) : '');
 
   renderDock(t, cur, busy, working);

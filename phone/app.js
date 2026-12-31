@@ -21,7 +21,7 @@ const { safely } = require('../src/typed-secret.js');
 const { runHtml, runMover, runCopied, runPicked } = require('../ui/pages/runcard.js');
 const { FADE, takes, nearer, beat, less, still, evenPace, cardPart, fadeWords } = require('../ui/pages/words.js');
 const { noHash, compactSays } = require('../ui/pages/turns.js');
-const { messageTimes } = require('../ui/pages/times.js');
+const { rowHtmlOf, copyWords, ownRow } = require('../ui/pages/msgrow.js');
 const { talker } = require('./voice.js');
 const { writer } = require('./saying.js');
 const { folder } = require('./fold.js');
@@ -646,6 +646,7 @@ function itemHtml(x) {
   const open = S.open.has(x.k);
   if (x.t === 'you') return `${(x.files || []).length ? `<div class="yf">${x.files.map((f, n) => fileHtml(f, x.k, n)).join('')}</div>` : ''}${x.text || x.re ? `<div class="you">${x.by ? `<small>${esc(x.by)}</small>` : ''}${x.on || x.re ? `<small>${esc(x.re || `On ${x.on}`)}</small>` : ''}${esc(x.text)}</div>` : ''}`;
   if (x.t === 'say') return sayHtml(x);
+  if (x.t === 'end') return rowHtmlOf(esc(x.of), esc(timeOf(x.at)));
   if (x.t === 'msg') {
     const g = gist(x.text), at1 = `data-open="${esc(x.k)}"`, long = x.to || x.line || isLong(x.text, 5, 42);
     if (x.line && !open) return `<button class="wl" ${at1} aria-expanded="false"><span>Wrote to ${esc(x.who)}: ${esc(noHash(g.first) || [].concat(x.things || [], x.files || []).map((y) => y.name).join(', '))}</span></button>`;
@@ -689,11 +690,15 @@ function boxHigh(px) {
 }
 // The work of a turn in one line (phone/fold.js).
 const folds = folder({ $, S, glide: (n) => writing.glide(n), rise: (n) => writing.rise(n), tight: () => sentMoves.room(0), call, writing, draw: (f) => drawTalk(-1, f), lost: (e) => drop(S.up ? e.message : `Not connected to ${mac()}. Try again when it’s back.`) });
-// When a message was written, once it's tapped; another tap takes it away (ui/pages/times.js). What a tap does already, it still does.
-const times = messageTimes({ kind: 'phone', holder: () => (S.page === 'talk' ? $('.cv') : null), still, fade: FADE, when: (e) => { const g = e.closest('#items > [data-k]'), x = g && folds.item(g.dataset.k), y = x && x.t === 'step' ? x.x : x; return y && ['you', 'say'].includes(y.t) ? timeOf(y.at) : ''; } });
-function timeTap(e) {
+// The row under the user's own message, once it's tapped; another tap takes it away (ui/pages/msgrow.js). An answer's is an item of its own (phone/fold.js).
+const ownRows = ownRow({ holder: () => (S.page === 'talk' ? $('.cv') : null), still, fade: FADE, of: (e) => { const g = e.closest('#items > [data-k]'), x = g && folds.item(g.dataset.k); return x && x.t === 'you' ? { key: esc(x.k), when: esc(timeOf(x.at)), copy: e.matches('.you') } : null; } });
+function ownTap(e) {
   if (S.page !== 'talk' || e.target.closest('a, button, input, textarea, [role="button"], [data-open], .runcard') || !getSelection().isCollapsed) return;
-  times.point(times.has(e.target) ? null : e.target, e.clientY);
+  ownRows.point(ownRows.has(e.target) ? null : e.target);
+}
+function copyRow(k) {
+  const x = folds.item(k), l = x && x.end, text = !x ? '' : l ? l.map((n) => (folds.item(n) || { text: '' }).text.trim()).filter(Boolean).join('\n\n') : x.text;
+  if (text) copyWords(text, l ? md(loose(text)) : '').then(() => drop('Copied.'), () => drop('Couldn’t copy it.'));
 }
 function buildTalk() {
   page('talk', `${bar(S.talk.name)}<div class="scroll"><div class="cvc"><div class="cv"><button class="bt q earlier" data-do="earlier" hidden>Show earlier</button><div class="list-in" id="items"></div><div class="list-in" id="writing"></div><div class="list-in" id="tail"></div></div></div><div id="room"></div></div><div class="dock"><div id="rowat"></div><button class="talk mc" data-do="voice" aria-label="Talk to ${esc(S.talk.name)}">${I.mic(20)}Talk</button><div id="vb"></div><div id="card"></div><div id="dmove" aria-hidden="true"></div><div class="box"><div class="pics" hidden></div><div class="ln"><button class="ib" data-do="attach" aria-label="Add a photo or file">${I.plus}</button><textarea id="text" rows="1" enterkeyhint="enter"></textarea><button class="snd o" data-do="send" aria-label="Send"><span>${I.send}</span></button></div></div><input type="file" id="file" multiple hidden></div>`);
@@ -757,7 +762,7 @@ function drawTalk(from, fold) {
   const old = new Map(from ? [...kids].slice(from).map((g, i) => [g.dataset.k, { g, e: had[from + i] }]) : []), rows = l.slice(from).map((e) => { const o = old.get(e.x.k); return o && folds.alike(o.e, e) ? o.g : group(e.x); }), stays = new Set(rows);
   for (const g of [...kids].slice(from)) if (!stays.has(g)) g.remove();
   rows.forEach((g, i) => { if (kids[from + i] !== g) box.insertBefore(g, kids[from + i] || null); });
-  writing.place(); folds.gray(); folds.room(swap); times.put();
+  writing.place(); folds.gray(); folds.room(swap); ownRows.put();
   stay(); sel();
   $('[data-do="earlier"]').hidden = !t.more;
   drawFirst();
@@ -777,7 +782,7 @@ function drawTalk(from, fold) {
   folds.go(swap); writing.came1();
 }
 // What the user answered, among the last rows: a line that wasn't there fades in, and comes up with the rest, as a message sent does.
-const ROWS = '#items > :nth-last-child(-n+30) :is(.you, .fm-did.said), #tail .you';
+const ROWS = '#items > :nth-last-child(-n+30) :is(.you, .fm-did.said, .arw), #tail .you';
 const answers = () => new Set([...app.querySelectorAll(ROWS)].map((x) => x.textContent));
 function answersCome(were) {
   if (document.hidden) return;
@@ -1724,7 +1729,8 @@ app.addEventListener('click', (e) => {
   const q = (s) => e.target.closest(s);
   let b;
   if (heard.click(e)) return;
-  timeTap(e);
+  if ((b = q('[data-copyrow]'))) { copyRow(b.dataset.copyrow); return; }
+  ownTap(e);
   if ((b = q('[data-act]'))) { signAct(b.dataset.act); return; }
   if ((b = q('a[data-href]'))) { e.preventDefault(); window.open(b.dataset.href, '_blank', 'noopener'); return; }
   if ((b = q('a[data-dlink]'))) { e.preventDefault(); const g = b.closest('.list-in'); if (g && g.dataset.k) see(`${g.dataset.k.replace(/^s/, '')}:0:link`, b.textContent, b.dataset.dlink); return; }

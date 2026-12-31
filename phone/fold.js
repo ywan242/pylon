@@ -91,7 +91,7 @@ function folder({ $, S, glide, rise, tight, call, lost, writing, draw }) {
     const shown = new Set(l.filter((x) => x !== not).map((x) => x.k));
     for (const x of l) {
       if (x === not) { if (now) out.push({ x: now }); continue; }
-      if (x.t !== 'fold') { out.push({ x }); continue; }
+      if (x.t !== 'fold') { out.push({ x }); if (x.end) out.push({ x: { k: `${x.k}e`, t: 'end', of: x.k, at: x.at } }); continue; }
       const open = isOpen(x.k);
       out.push({ x, open });
       if (open) for (const e of F.got.get(x.k).items) if (!shown.has(e.x.k)) out.push({ x: e, in: true });
@@ -99,7 +99,7 @@ function folder({ $, S, glide, rise, tight, call, lost, writing, draw }) {
     return F.list = out;
   }
   // How many of the first stand as they did; and whether one does.
-  const NOT = new Set(['v', 'now', 'did', 'keeps']);
+  const NOT = new Set(['v', 'now', 'did', 'keeps', 'end']);
   const words = (e) => `${e.open || ''}${JSON.stringify(e.x, (k, v) => (NOT.has(k) ? undefined : v))}`;
   const alike = (a, b) => a.open === b.open && (a.x === b.x || words(a) === words(b));
   function same(a, b) { let n = 0; while (n < a.length && n < b.length && alike(a[n], b[n])) n++; return n; }
