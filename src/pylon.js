@@ -2305,6 +2305,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const act = () => tools.call(spec.tool, args, { who, task: ctx.taskTitle, made: !!keyed });
     const inAt = freshSignIn.get(conn.id) || 0, lately = justIn || drove || (Date.now() - inAt < 120000 && arrivedFor.get(conn.id) !== inAt);
     const openIt = () => { arrivedFor.set(conn.id, freshSignIn.get(conn.id) || 0); return ARRIVE.arrive(tab, args.url, signInUrl, act, () => stillHas(conn, ctx, action, who, 'The page wasn\'t opened again.')); };
+    if (spec.cls !== 'read' || spec.tool === 'navigate') tab.agentAt = since; // (a file that comes soon after is the agent's: main.js, will-download)
     let r = (justIn && action === 'open' && await landed()) || await busyIn(conn, tab, action === 'open' && lately ? openIt : act);
     if (r.asking) return { out: r.out, code: 4 };
     if (keyed && !r.isError) keyed.put(`field “${String(called).slice(0, 60)}”`);
@@ -2313,7 +2314,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (['click', 'key', 'type'].includes(action) && followTab) {
       for (let i = 0; i < 4 && !opened; i++) { opened = followTab(conn, tab, since); if (!opened) await sleep(40); }
       tab.actAt = opened ? 0 : since;
-      if (opened) opened.forAgent = true; // (what it brings while it's still empty is the agent's: a file)
       if (opened) {
         await opened.waitLoad(15000).catch(() => {});
         return { out: `${textOf(r)}\nThat opened a new tab: ${opened.id} · ${opened.title || '(no title)'} · ${opened.url}. Your pyl web ${conn.id} commands work in it now; when it closes, they go back to ${tab.id}.${tell ? whatChanged('', await outlineOf(opened, who, ctx), false, conn.id) : ' Read it next.'}`, code: r.isError ? 1 : 0 };
