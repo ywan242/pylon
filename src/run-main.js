@@ -29,7 +29,7 @@ const NEEDS = require('./needs');
 //   ground: ACTIVE PYL_BIN AGENT_LABEL wsOfTask AntigravityRunner wsNow param trace isQuitting pushState sendPages kindOf
 //     taskName FAST_MODEL
 //   guests-main: personOf
-//   instructions-main: taskSystem sysFrom sysRead sysLost shortOff shortNote sysChanges leadNote sysTold sysShort sysStep sysBegin
+//   instructions-main: taskSystem sysFrom sysRead sysLost shortOff shortHold shortOn shortNote sysChanges leadNote sysTold sysShort sysStep sysBegin
 //     sysSeen tidySoon shortSoon
 //   layout-main: farSite paneNew
 //   made-main: designTab designsConn openDesign cardsUnder
@@ -52,7 +52,7 @@ let ACTIVE, conns, PYL_BIN, AGENT_LABEL, conf, turnKey, subagentEnv, TEMP, appro
   projectsShut, buildsPylon, pylonFolders, closedFor, improverOf, sourcesShut, taskSystem, seesEvery, wsHome, AntigravityRunner,
   wsNow, param, FILE_KEY, trace, projectOf, projects, filesConn, bundle, onProject, agentsLive, hasCopy, RUNS, turnKeys,
   isQuitting, DID, pylContext, pushState, sendPages, sendNowAt, sysFrom, sysRead, sysLost, settings, claudeDefaultModel,
-  agyModelsNow, outside, screenSaw, beginReach, personOf, again, shortOff, settingUp, youStep, saveNow, shortNote, sysChanges,
+  agyModelsNow, outside, screenSaw, beginReach, personOf, again, shortOff, shortHold, shortOn, settingUp, youStep, saveNow, shortNote, sysChanges,
   goneNote, leadNote, codeOf, copyReady, taskPrompt, phoneOpen, farSite, usedThere, connOfTab, designTab, closeTab, kindOf,
   designsConn, taskName, openDesign, syncComments, queueNow, AI_NAME, aiKey, inboxGot, inboxRead, sysTold, sysShort, sysStep,
   handedOf, sysBegin, placesIn, refusals, bothEnds, aiTrouble, aiClear, jobOn, aiHit, seenTask, copySave, movesDue, sysSeen,
@@ -69,7 +69,7 @@ function take(o) {
     isQuitting = isQuitting, DID = DID, pylContext = pylContext, pushState = pushState, sendPages = sendPages,
     sendNowAt = sendNowAt, sysFrom = sysFrom, sysRead = sysRead, sysLost = sysLost, settings = settings,
     claudeDefaultModel = claudeDefaultModel, agyModelsNow = agyModelsNow, outside = outside, screenSaw = screenSaw,
-    beginReach = beginReach, personOf = personOf, again = again, shortOff = shortOff, settingUp = settingUp, youStep = youStep,
+    beginReach = beginReach, personOf = personOf, again = again, shortOff = shortOff, shortHold = shortHold, shortOn = shortOn, settingUp = settingUp, youStep = youStep,
     saveNow = saveNow, shortNote = shortNote, sysChanges = sysChanges, goneNote = goneNote, leadNote = leadNote, codeOf = codeOf,
     copyReady = copyReady, taskPrompt = taskPrompt, phoneOpen = phoneOpen, farSite = farSite, usedThere = usedThere,
     connOfTab = connOfTab, designTab = designTab, closeTab = closeTab, kindOf = kindOf, designsConn = designsConn,
@@ -404,7 +404,8 @@ function runTaskNow(task, text, first, shown) {
   if (r && !r.busy && r.power !== power) { taskRunners.delete(task.id); r = null; }
   if (!r) r = runnerOf(task, power);
   if (isQuitting()) throw new Error('Pylon is closing.');
-  shortOff(task.id);
+  const hold = shortOn(task.id) && [].concat(shown || []).length > 0 && [].concat(shown).every((m) => m && (m.from || m.by)) && !/^\/[\w:-]+(\s|$)/.test(text);
+  if (!hold) shortOff(task.id);
   if (r.busy || (conns.task(task.id) || {}).run) throw new Error('This task is still working.'); // (run: as Pylon starts, before it's taken up)
   if (task.setup) { settingUp.goesOn(task.id); if ((conns.task(task.id) || {}).archived) conns.updateTask(task.id, { archived: 0 }); } // a setup's conversation goes on
   // Carrying on a turn a restart of Pylon cut off: what it picked to show so far, and since when, stay.
@@ -427,6 +428,7 @@ function runTaskNow(task, text, first, shown) {
   lastTurn.set(task.id, text); // (without what's in Files: worked out again when it's told again)
   text = files + text;
   const pj = now.kind === 'agent' && !/^\/[\w:-]+(\s|$)/.test(text) && codeOf(now), ready = pj && projects().copies(pj.id)[now.id] ? { ready: () => copyReady(pj, now.id) } : {};
+  if (hold) { const then = ready.ready; ready.ready = async () => { const note = await shortHold(now.id, r); return (then ? await then() : '') + note; }; }
   USE.begins(task.id, thinksWith(now).model);
   { const l = [].concat(shown || []); if (!l.length || l.some((m) => m && !m.from && !m.who && !m.by)) { USE.used(); USE.got('message'); } }
   r.run(taskPrompt(task, text, first, shown), Object.assign(ready, thinksWith(now)));

@@ -4,7 +4,7 @@ const path = require('path');
 const MEM = require('./memory');
 const LEAN = require('./lean');
 const FIND = require('./find');
-const { codexEnv, codexThink } = require('./codex');
+const { codexEnv, codexThink, CodexShort } = require('./codex');
 const { Runner, think } = require('./claude');
 const USE = require('./usage');
 const TIDY = require('./tidy');
@@ -15,10 +15,11 @@ const STARTS = require('./starts');
 const ACC = require('./access');
 // Handed in (main.js, give):
 //   agents-main: agentTeam agentsLive
+//   asks-main: cardsWait
 //   ground: wsOfTask isSetup trace isQuitting ACTIVE FAST_MODEL sendPages
 //   improve-main: improvePrompt
 //   main: workspaces pylon conns settings
-//   messages-main: saveNow HOOK_MS partOf GOES_ON
+//   messages-main: saveNow HOOK_MS partOf GOES_ON awaits
 //   projects-main: projectOf projects hasCopy onProject products accessConns
 //   run-main: taskRunners thinksWith
 //   shelf-main: memRead memPlain memWrite
@@ -26,7 +27,7 @@ const ACC = require('./access');
 //   workspaces-main: buildsPylon improverOf ofPylon
 let workspaces, pylon, wsOfTask, buildsPylon, conns, isSetup, memRead, trace, taskRunners, isQuitting, saveNow, thinksWith,
   HOOK_MS, partOf, GOES_ON, ACTIVE, memPlain, memWrite, FAST_MODEL, settings, agentTeam, usedThere, improverOf, improvePrompt,
-  agentsLive, projectOf, projects, hasCopy, onProject, ofPylon, products, accessConns, sendPages;
+  agentsLive, projectOf, projects, hasCopy, onProject, ofPylon, products, accessConns, sendPages, cardsWait, awaits;
 function take(o) {
   ({ workspaces = workspaces, pylon = pylon, wsOfTask = wsOfTask, buildsPylon = buildsPylon, conns = conns, isSetup = isSetup,
     memRead = memRead, trace = trace, taskRunners = taskRunners, isQuitting = isQuitting, saveNow = saveNow,
@@ -34,7 +35,7 @@ function take(o) {
     memWrite = memWrite, FAST_MODEL = FAST_MODEL, settings = settings, agentTeam = agentTeam, usedThere = usedThere,
     improverOf = improverOf, improvePrompt = improvePrompt, agentsLive = agentsLive, projectOf = projectOf, projects = projects,
     hasCopy = hasCopy, onProject = onProject, ofPylon = ofPylon, products = products, accessConns = accessConns,
-    sendPages = sendPages } = o);
+    sendPages = sendPages, cardsWait = cardsWait, awaits = awaits } = o);
 }
 
 /* ---------- Tasks ---------- */
@@ -158,25 +159,32 @@ function sysShort(id) {
   if (has !== null) sysWrite(t, has);
 }
 // Between two jobs (when, and why: src/lean.js): in a copy of the conversation, which takes its place once that's done. So a
-// message meanwhile goes at once, in the conversation as it was, and nothing of it is lost however the shortening ended.
+// message meanwhile goes at once, in the conversation as it was, and nothing of it is lost however the shortening ended. Codex's:
+// in the conversation itself (lean.js, codex), and what another agent or a hook sends meanwhile waits for it (shortHold).
 const shorts = new Map(); // task id → { timer } while it waits, { run } while it's done
 function shortOff(id) {
   const s = shorts.get(id);
   if (!s) return;
   shorts.delete(id);
   clearTimeout(s.timer);
-  if (s.run) { trace('shortening ' + id, 'called off'); s.run.stopped = true; if (s.run.proc) s.run.proc.kill('SIGKILL'); }
+  if (s.run) { trace('shortening ' + id, 'called off'); if (s.r) s.r.offAt = Date.now(); s.run.stopped = true; if (s.run.proc) s.run.proc.kill('SIGKILL'); }
 }
 function shortSoon(id) {
   shortOff(id);
-  const r = taskRunners.get(id), t = conns.task(id), wait = t && r && t.agent === 'claude' && t.kind === 'agent' && !t.there ? LEAN.shortIn(r.size || 0) : 0, ended = Date.now();
+  const r = taskRunners.get(id), t = conns.task(id), ended = Date.now();
+  if (!t || !r || t.kind !== 'agent' || t.there || !['claude', 'codex'].includes(t.agent)) return;
+  const codex = t.agent === 'codex';
+  if (codex) r.size = t.session ? (FIND.lastCall(t.session, codexEnv()) || {}).size || 0 : 0;
+  let wait = LEAN.shortIn(r.size || 0, codex ? LEAN.codex : LEAN.short);
+  if (wait && codex && r.offAt) wait = LEAN.codex.after; // (called off last time: that was paid for nothing)
   if (wait) shorts.set(id, { timer: setTimeout(() => shortNow(id, r, ended), wait) });
 }
 function shortNow(id, r, ended) {
   shorts.delete(id);
   const free = () => { const t = conns.task(id); return !isQuitting() && t && t.status === 'done' && !t.archived && !t.run && !(t.queue || []).length && !r.busy && taskRunners.get(id) === r ? t : null; };
   const t = free(), from = t && t.session;
-  if (!from || Date.now() - ended > LEAN.short.warm) return; // (the Mac slept)
+  if (!from || Date.now() - ended > (t.agent === 'codex' ? LEAN.codex : LEAN.short).warm) return; // (the Mac slept)
+  if (t.agent === 'codex') { if (!waitsNow(t)) shortHere(t, r); return; }
   const q = new Runner({ cwd: r.cwd, pyl: r.pyl }), s = { run: q };
   Object.assign(q, { sessionId: from, copy: true });
   let to = '', done = false;
@@ -198,6 +206,39 @@ function shortNow(id, r, ended) {
   trace('shortening ' + id, `${r.size} tokens`);
   q.run(LEAN.SHORTEN, thinksWith(t));
 }
+// In the middle of something, though its turn is over: a card or a question of its own is open, or one it wrote to is at it.
+// (Not the one it works for: that's its answer.)
+const waitsNow = (t) => !!(cardsWait(t).length || (t.asked || []).length
+  || awaits(t, t.turnAt || 0, [t.parent, (t.from || {}).id, ...(t.steps || []).filter((s) => s.kind === 'you' && s.from && s.at >= (t.turnAt || 0) - 1000).map((s) => s.from.id)].filter(Boolean).map((id) => ({ id }))));
+function shortHere(t, r) {
+  const id = t.id, at = Date.now(), system = taskSystem(t), q = new CodexShort({ cwd: r.cwd, pyl: Object.assign({}, r.pyl, { system }), thread: t.session }), s = { run: q, r };
+  q.on('item', (it) => {
+    if (it.kind === 'note' && it.tone === 'error') console.error('Shortening', id, it.text);
+    if (it.kind === 'end' && shorts.get(id) === s) shorts.delete(id);
+    if (it.kind !== 'compact' || !conns.task(id)) return;
+    USE.item(id, { kind: 'compact', tokens: r.size });
+    // (Its own total leaves this call out, so it's counted as a conversation by itself.)
+    const u = FIND.lastCall(t.session, codexEnv());
+    if (u && u.used && u.at >= at) USE.item(id, { kind: 'tokens', session: `${t.session} shortened ${at}`, from: 'new', model: it.model, total: { '': { new: (u.used.input_tokens || 0) - (u.used.cached_input_tokens || 0), again: u.used.cached_input_tokens || 0, out: u.used.output_tokens || 0 } } });
+    trace('shortened ' + id, `${r.size} to ${(u || {}).size} tokens, ${Math.round((Date.now() - at) / 1000)} s`);
+    r.size = 0; r.offAt = 0;
+    conns.updateTask(id, { shortened: Date.now() });
+    sysWrite(conns.task(id), system); // it begins with these now
+    saveNow();
+  });
+  shorts.set(id, s);
+  trace('shortening ' + id, `${r.size} tokens`);
+  q.run('', thinksWith(t));
+}
+// A turn that nobody's waiting to see begin (a hook's, another agent's) lets a shortening that's on its way end first: called off
+// each time, it would be paid for and never done. Not when a person writes, or stops it. → what goes before its message
+async function shortHold(id, r) {
+  const s = shorts.get(id), until = Date.now() + LEAN.codex.hold;
+  while (shorts.get(id) === s && s && !r.stopped && !isQuitting() && Date.now() < until && !((conns.task(id) || {}).queue || []).some((m) => !m.from && !m.by)) await new Promise((ok) => setTimeout(ok, 200));
+  shortOff(id);
+  return shortNote(id);
+}
+const shortOn = (id) => !!(shorts.get(id) || {}).r;
 // It goes on: what it was told with this, it knows.
 function sysTold(id) {
   const g = sysGiven.get(id), t = g && g.got && conns.task(id);
@@ -430,5 +471,5 @@ function setupPrompt(c) {
 
 module.exports = { take,
   memPath, memOf, taskSystem, sysRead, sysBegin, sysGiven, sysLost, sysFrom, sysStep, sysSeen, shortNote, sysShort, shorts,
-  shortOff, shortSoon, sysTold, sysChanges, sysAgain, tidySoon, leadNote, AGENT_HEAD, agentMemPath, openOwn, agentSystem,
+  shortOff, shortHold, shortOn, shortSoon, sysTold, sysChanges, sysAgain, tidySoon, leadNote, AGENT_HEAD, agentMemPath, openOwn, agentSystem,
   ASSISTANT_ABOUT, firstOf, writeStarts, setupPrompt };
