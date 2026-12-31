@@ -98,7 +98,7 @@ function menuItems() {
   if (RM.kind === 'project') {
     const p = projectBy(RM.id);
     if (!p) return '';
-    if (p.there) return RM.confirm ? conf(`Archive <b>${esc(p.name)}</b>? It leaves the list with its agents, and ${esc(p.there.from)} would have to invite you again. Your conversations are kept in Settings › Archived agents.`, 'project-archive-yes', 'Archive') : (theirsOne(p) ? mi('project-open', 'box', 'Open project') : '') + (S.ws.list.length > 1 ? subm('move', 'Move to workspace') + sep : '') + mi('delete', 'archive', 'Archive project…');
+    if (p.there) return RM.confirm ? conf(`Archive <b>${esc(p.name)}</b>? It leaves the list with its agents, and ${esc(p.there.from)} would have to invite you again. Your conversations are kept in Settings › Archived agents.`, 'project-archive-yes', 'Archive') : (S.ws.list.length > 1 ? subm('move', 'Move to workspace') + sep : '') + mi('delete', 'archive', 'Archive project…');
     if (RM.confirm) return conf(`Archive <b>${esc(p.name)}</b>? It leaves the list with its agents. Nothing is deleted: its files and changes are kept, and Settings › Archived agents brings it back.`, 'project-archive-yes', 'Archive');
     return mi('project-agent', 'plus', 'New agent here') + mi('rename', 'pen', 'Rename') + mi('project-reveal', 'folder', 'Show in Finder') + sep + mi('delete', 'archive', 'Archive project…');
   }
@@ -238,7 +238,6 @@ async function rowAct(act) {
   else if (act === 'project-new') newProject(id);
   else if (act === 'new-project') newProject(S.ws.cur);
   else if (act === 'project-agent') { const p = projectBy(id); if (p) newAgent(p.ws, '', '', p.id); }
-  else if (act === 'project-open') api.invoke('project-open', id).catch(err);
   else if (act === 'project-reveal') api.invoke('project-reveal', id).catch(err);
   else if (act === 'project-archive-yes') api.invoke('project-archive', id).catch(err);
   else if (act === 'ws-memory') api.invoke('ws-memory', id);
