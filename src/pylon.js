@@ -5360,7 +5360,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   }
   const skillFind = (ctx, w) => { w = String(w || '').toLowerCase(); return skillsOf(ctx).find((k) => k.id === w || k.cmd === w || k.name.toLowerCase() === w || (w === 'cal' && k.id === 'calendar') || (w === 'sheet' && k.id === 'sheets')); };
   async function skillBody(k, ctx, omitHelp = false) {
-    if (!k.app) return `${k.name}: ${k.when}.\n${k.how}\n\n${omitHelp ? '' : APP_HELP[k.id] || ''}`.trim();
+    if (!k.app) return `${k.name}: ${k.when}.\n${k.how}\n\n${omitHelp ? `Its commands: pyl ${k.cmd} help, as you had them this turn.` : APP_HELP[k.id] || ''}`.trim(); // (the pointer: help may have been cut by head or grep)
     if (k.app.guide) { try { const r = await runCommand([k.cmd, 'guide'], ctx); if (r && !r.code && r.out) return `${r.out}\n\nIts commands: pyl ${k.cmd} help`; } catch (e) { /* its help, then */ } }
     return k.app.help || `pyl ${k.cmd} help`;
   }
