@@ -1,6 +1,6 @@
 'use strict';
-// What an agent wrote, read by the small model of the AI it works with itself, never by another company's. Antigravity has
-// none that only answers: that throws, as when the model can't be reached, and who asks goes on without.
+// What an agent wrote, read by a small model: Codex's own for one on Codex, else Claude's, on the user's own sign-in. (Antigravity
+// has none that only answers.) Without that sign-in it throws, and who asks goes on without.
 const { think } = require('./claude');
 const { codexThink } = require('./codex');
 
@@ -9,10 +9,9 @@ const { codexThink } = require('./codex');
 // the agent responsible, which works on its own model.)
 const FAST_MODEL = { claude: { model: 'sonnet', effort: 'low' } };
 
-async function small(agent, rules, input, ms = 60000) {
+async function small(agent, rules, input, ms) {
   if (agent === 'codex') return codexThink(rules, input, { ms });
-  if ((agent || 'claude') === 'claude') return think(rules, input, { model: FAST_MODEL.claude.model, effort: FAST_MODEL.claude.effort, ms });
-  throw new Error('No small model of its own.');
+  return think(rules, input, { model: FAST_MODEL.claude.model, effort: FAST_MODEL.claude.effort, ms: ms || 60000 });
 }
 
 module.exports = { small, FAST_MODEL };

@@ -150,7 +150,7 @@ Pylon decides, not the sender: a mark an agent must set costs words in every pro
 `look` sorts out most from what Pylon knows. At once: work, an answer or result the receiver waits for (from who has a job of it, or was
 asked something), whatever a member writes to its lead, a question, an agent's `pyl ask`, anything with something attached, anything to or from
 Assistant, a one-off job or another workspace. Only "Thanks", with nothing else, waits unasked. What's left is read by the small model with the last
-messages between the two (`RULES`): that of the sender's own AI, never another company's (src/small.js). Antigravity has none, so those go at once. In doubt,
+messages between the two (`RULES`): Codex's own for a sender on Codex, else Claude's (src/small.js). In doubt,
 on an error, after 20 seconds or when Pylon restarted meanwhile, it goes. A person's message is never looked at.
 
 - A step made of one (`news: true`) began no turn: jobs, pieces and "ended its turn without writing back" pass over it.
