@@ -78,7 +78,8 @@ function taskPrompt(task, text, first, shown) {
         const step = history[history.length - shown.length + i];
         return step?.kind === 'you' && step.text === m.text && !step.from && !step.who;
       });
-    const said = history.slice(0, batch ? -shown.length : -1).slice(-60)
+    // Keep the original 60-message window start. Backfilling older messages can cost more than the duplicates.
+    const said = history.slice(-61, batch ? -shown.length : -1)
       .map((x) => `${x.kind === 'you' ? (x.from ? 'From ' + x.from.name : x.who ? `${x.who.name} (a guest)` : 'User') : ho}: ${String(x.text).slice(0, 3000)}`).join('\n\n');
     return taskPrompt(task, `${now.handoff ? `[The user switched this task to you from ${ho}.` : '[Your earlier conversation of this task is gone, so you begin a new one.'} What was said so far (its files are in your working folder):]\nUser: ${String(task.prompt || '').slice(0, 20000)}\n\n${said.length > 60000 ? '…' + said.slice(-60000) : said}\n\n${now.turnOf ? '[Now:]' : '[Now the user says:]'}\n${text}`, true);
   }
