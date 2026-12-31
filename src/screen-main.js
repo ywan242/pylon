@@ -141,7 +141,7 @@ async function screenCmd(argv, who, ctx) {
     if (shut()) return { out: shut(), code: 77 };
     const keyed = async () => await pylon.keyOn(t) || (at !== t && await pylon.keyOn(at)); // (a key Pylon made: made-keys.js)
     const url = at.wc.getURL(), had = await keyed(), img = had ? null : await screenShot(at), key = had || await keyed();
-    if (key) return { out: `That page shows the key ${key}, so there’s no picture of it.`, code: 77 };
+    if (key) return { out: `That page ${key}, so there’s no picture of it.`, code: 77 };
     if (shut()) return { out: shut(), code: 77 };
     if (at.wc.getURL() !== url) return { out: 'The page changed while it was being pictured. Try again.', code: 4 };
     if (!img) return { out: 'The page couldn’t be pictured. Try again, or pyl screen selection for what’s selected.', code: 1 };

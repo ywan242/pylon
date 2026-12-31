@@ -245,7 +245,7 @@ function saveSession() {
   if (SCR.now() !== SCR.here) return; // a device's tabs last as long as Pylon runs
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    const at = (t) => linkBare(t.wc.getURL() || t.wanted || ''); // (no address of its own until its page answers)
+    const at = (t) => settings.bare(linkBare(t.wc.getURL() || t.wanted || '')); // (no address of its own until its page answers)
     const list = tabs.all().map((t) => ({ url: at(t), conn: t.agentTab ? t.conn || '' : '', src: t.src || '' }))
       .filter((x) => x.url && !x.url.startsWith('data:') && x.url !== 'about:blank' && !/^browser:\/\/(task|file|hooks|access|theirs)\//.test(x.url) && !/^browser:\/\/memo\/\?agent=|^browser:\/\/files\/.*[?&]of=/.test(x.url));
     const active = Math.max(0, list.findIndex((x) => tabs.active && x.url === at(tabs.active)));

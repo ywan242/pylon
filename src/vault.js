@@ -4,6 +4,7 @@
 // the browser itself puts the values into the page, so they never pass through an agent.
 const fs = require('fs');
 const KEEP = require('./keep');
+const MK = require('./made-keys');
 const path = require('path');
 const crypto = require('crypto');
 
@@ -177,6 +178,9 @@ class Vault {
     this.safe = safeStorage;
     this.items = null;
   }
+
+  // Words to be kept somewhere, without the keys Pylon made.
+  bare(s) { return MK.hide(this, s); }
 
   available() { try { return this.safe.isEncryptionAvailable(); } catch (e) { return false; } }
 

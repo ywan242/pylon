@@ -90,11 +90,13 @@ function put(vault, items, conn, what) {
   for (const i of items) {
     const l = i.made.to || (i.made.to = []), had = l.find((x) => x.conn === conn.id && x.what === what);
     if (had && Date.now() - had.at < 3600000) continue;
-    if (had) had.at = Date.now(); else l.push({ conn: conn.id, name: conn.name, what, at: Date.now() });
+    if (had) had.at = Date.now(); else l.push({ conn: conn.id, name: conn.name, site: siteOf(conn.url || conn.baseUrl), what, at: Date.now() });
     i.used = Date.now(); news = true;
   }
   if (news) vault.save();
 }
+// (a service's website and its API are one: a key put in a sheet by the API shows on the sheet's page)
+const siteOf = (u) => { try { return new URL(u).hostname.split('.').slice(-2).join('.').replace('googleapis.com', 'google.com'); } catch (e) { return ''; } };
 const day = (at) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 // One, for an agent: all but the value.
 const say = (i) => [i.id, 'made key', `“${i.title}”`, i.made.kind, i.made.about ? `for: ${i.made.about}` : '', `made ${day(i.created)}`,
@@ -104,11 +106,44 @@ const say = (i) => [i.id, 'made key', `“${i.title}”`, i.made.kind, i.made.ab
 // Also as a form or a script's library writes it in an address-coded body: %7B%7Bkey+NAME%7D%7D.
 const SPOT = /\{\{\s*key\s+([A-Za-z0-9_-]+)\s*\}\}|%7B%7B(?:\+|%20)*key(?:\+|%20)+([A-Za-z0-9_-]+?)(?:\+|%20)*%7D%7D/gi;
 const has = (s) => typeof s === 'string' && s.search(SPOT) >= 0;
-// Which quotes a shell command is in at a place.
-function quoted(s) {
-  let q = '';
-  for (let i = 0; i < s.length; i++) { const c = s[i]; if (c === '\\' && q !== "'") i++; else if (q) { if (c === q) q = ''; } else if (c === '"' || c === "'") q = c; }
-  return q;
+// Where in a shell's script a place is → { q: the quotes it's in, here: in a text given with << ('raw', or 'open': its $ are filled in),
+// twice: a shell reads what stands there a second time (bash -c '…', "$(…)", ssh … <<), so no quotes of ours are sure to be right }.
+const SHELL = /\b(?:ba|z|da|k|a)?sh\b/;
+function placeIn(s, at) {
+  let q = '', from = 0, docs = [];
+  for (let i = 0; i < at; i++) {
+    const c = s[i];
+    if (q) {
+      if (c === '\\' && q === '"') i++;
+      else if (c === q) q = '';
+      else if (q === '"' && (c === '`' || s.startsWith('$(', i))) { // (a command within the quotes, with quotes of its own)
+        let k = i + 1;
+        if (c === '`') k = s.indexOf('`', k); else for (let deep = 0; k < s.length; k++) if (s[k] === '(') deep++; else if (s[k] === ')' && !--deep) break;
+        if (k < 0 || k >= at) return { q, here: '', twice: true };
+        i = k;
+      }
+      continue;
+    }
+    if (c === '\\') i++;
+    else if (c === '"' || c === "'") { q = c; from = i; }
+    else if (c === '#' && (!i || /[\s;]/.test(s[i - 1]))) { while (i + 1 < at && s[i + 1] !== '\n') i++; }
+    else if (s.startsWith('<<<', i)) i += 2;
+    else if (s.startsWith('<<', i)) {
+      const m = /^<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|(\\?)([\w.-]+))/.exec(s.slice(i, i + 200));
+      if (m) { docs.push({ tab: !!m[1], end: m[2] || m[3] || m[5], raw: !m[5] || !!m[4], twice: SHELL.test(s.slice(s.lastIndexOf('\n', i) + 1, i)) }); i += m[0].length - 1; } else i++;
+    } else if (c === '\n' && docs.length) {
+      let k = i + 1;
+      for (const d of docs) {
+        let stop = k, over = -1;
+        while (stop <= s.length) { const e = s.indexOf('\n', stop), line = s.slice(stop, e < 0 ? s.length : e); if ((d.tab ? line.replace(/^\t+/, '') : line) === d.end) { over = stop; break; } if (e < 0) break; stop = e + 1; }
+        if (over < 0) continue; // (never ended: it was no text, as in $((1<<2)))
+        if (at < over) return { q: '', here: d.raw ? 'raw' : 'open', twice: d.twice };
+        k = over;
+      }
+      docs = []; i = k - 1;
+    }
+  }
+  return { q, here: '', twice: !!q && /(?:^|\s)-\w*c\s*$|\beval\s*$|\b(?:ssh|watch)\b[^|;&\n]*$/.test(s.slice(0, from)) };
 }
 // how: '' as it is, 'form' (an address-coded body), 'shell'. isConn(name): a connection's (handover.js: a temporary key of its own).
 // A name nobody knows, where a value stands by itself, is refused: a service would keep the words as its key.
@@ -124,41 +159,51 @@ function fill(vault, ws, text, how, isConn) {
     if (!used.includes(i)) used.push(i);
     const v = i.fields.value;
     if (b || how === 'form') return encodeURIComponent(v);
-    if (how !== 'shell' || /^[A-Za-z0-9]+$/.test(v)) return v;
-    const q = quoted(whole.slice(0, at));
-    return q === "'" ? v : q ? `"'${v}'"` : `'${v}'`;
+    if (how !== 'shell' || /^[A-Za-z0-9+/=]+$/.test(v)) return v; // (letters, digits, hex and base64 are the same to a shell, wherever they stand)
+    const p = placeIn(whole, at);
+    if (p.twice) throw new Error(`The key “${i.title}” has symbols, and a shell would read them its own way there. Write the command without a shell in the shell, or make a key without symbols (pyl vault new <NAME>, or --base64).`);
+    if (p.here) return p.here === 'open' ? v.replace(/\$/g, '\\$&') : v;
+    return p.q === "'" ? v : p.q ? `"'${v}'"` : `'${v}'`;
   });
   return { text: out, used };
 }
 
 /* Out: a value never comes back */
 // Hidden wherever eight characters in a row are a key's (a page or a log often shows only its beginning), in any case, also
-// as an address, a page's source or base64 (a Basic sign-in) writes it.
+// as an address, a page's source, hex or base64 (a Basic sign-in) writes it. That keeps one from being shown by accident; an agent
+// set on it could still have a server say it backwards.
 const LEAST = 8;
 function spellings(v) {
-  const l = new Set([v, encodeURIComponent(v), v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), JSON.stringify(v).slice(1, -1), JSON.stringify(JSON.stringify(v)).slice(3, -3)]);
+  const l = new Set([v, encodeURIComponent(v), encodeURIComponent(v).replace(/[!'()*~]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase()), v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), JSON.stringify(v).slice(1, -1), JSON.stringify(JSON.stringify(v)).slice(3, -3)]);
   // (base64 of it with 0, 1 or 2 characters before it, without the ends those and what follows change)
+  if (v.length >= LEAST) l.add(Buffer.from(v).toString('hex'));
   if (v.length >= LEAST) for (let n = 0; n < 3; n++) l.add(Buffer.from('x'.repeat(n) + v).toString('base64').replace(/=+$/, '').slice(n ? n + 1 : 0, -1));
   return l;
 }
-let table = { sig: '', grams: new Map(), size: [] };
+let table = { sig: '', grams: new Map(), size: [], digits: [] };
 function tableOf(vault) {
   const l = madeIn(vault), sig = l.map((i) => `${i.id} ${i.title} ${i.fields.value}`).join('\n');
   if (sig === table.sig) return table;
-  const grams = new Map(), size = new Set();
+  const grams = new Map(), size = new Set(), digits = [];
   for (const i of l) {
+    // Digits only: just the whole of it, with no digit beside it, or ordinary numbers would be starred.
+    if (/^\d+$/.test(i.fields.value)) { digits.push([i.fields.value, i.title]); continue; }
+    const hex = Buffer.from(i.fields.value).toString('hex');
     for (const f of spellings(i.fields.value)) {
-      const s = f.toLowerCase(), g = Math.min(LEAST, s.length);
+      // (hex is mostly digits: sixteen, or ordinary numbers would be starred)
+      const s = f.toLowerCase(), g = Math.min(f === hex ? 16 : LEAST, s.length);
       size.add(g);
       for (let k = 0; k + g <= s.length; k++) if (!grams.has(s.slice(k, k + g))) grams.set(s.slice(k, k + g), i.title);
     }
   }
-  return (table = { sig, grams, size: [...size] });
+  return (table = { sig, grams, size: [...size], digits });
 }
 // Where in a text: [from, to, the key's name].
 function spots(vault, text) {
-  const { grams, size } = tableOf(vault), out = [];
-  if (!grams.size) return out;
+  const { grams, size, digits } = tableOf(vault), out = [], num = (c) => c >= '0' && c <= '9';
+  for (const [v, name] of digits) for (let a = text.indexOf(v); a >= 0; a = text.indexOf(v, a + 1)) if (!num(text[a - 1]) && !num(text[a + v.length])) out.push([a, a + v.length, name]);
+  if (!grams.size) return out.sort((x, y) => x[0] - y[0]);
+  const whole = out.splice(0);
   const s = text.replace(/[A-Z]+/g, (m) => m.toLowerCase()); // (as long as before, which toLowerCase of all isn't in every language)
   for (let i = 0; i < s.length; i++) for (const g of size) {
     const name = i + g <= s.length && grams.get(s.slice(i, i + g));
@@ -166,7 +211,8 @@ function spots(vault, text) {
     const last = out[out.length - 1];
     if (last && i <= last[1]) last[1] = Math.max(last[1], i + g); else out.push([i, i + g, name]);
   }
-  return out;
+  // (a number that stands within one of the others is hidden with it)
+  return whole.length ? out.concat(whole.filter(([a, b]) => !out.some((x) => a < x[1] && b > x[0]))).sort((x, y) => x[0] - y[0]) : out;
 }
 function hide(vault, text) {
   if (typeof text !== 'string' || !text) return text;
@@ -177,7 +223,7 @@ function hide(vault, text) {
 // In bytes (an answer for a script, a file): stars, as many as there were, so the rest stays as it was.
 function hideBuf(vault, buf) {
   if (typeof buf === 'string') buf = Buffer.from(buf);
-  if (!Buffer.isBuffer(buf) || !buf.length || !tableOf(vault).grams.size) return buf;
+  if (!Buffer.isBuffer(buf) || !buf.length || !any(vault)) return buf;
   let out = buf;
   if (buf.length > 8e6) { // (a long file: only the values as they are, or looking takes seconds)
     for (const i of madeIn(vault)) for (let at = buf.indexOf(i.fields.value); at >= 0; at = buf.indexOf(i.fields.value, at + 1)) { if (out === buf) out = Buffer.from(buf); out.fill('*', at, at + i.fields.value.length); }
@@ -185,6 +231,28 @@ function hideBuf(vault, buf) {
   }
   for (const [a, b] of spots(vault, buf.toString('latin1'))) { if (out === buf) out = Buffer.from(buf); out.fill('*', a, b); }
   return out;
+}
+// What the user typed in boxes that show dots, during a guide (typedOn): out of what's told of the page for ten minutes, or until it
+// goes on to another. In answers only from eight characters: a PIN is a number like any other there. In what the page sent
+// (sent), shorter ones too, where they stand alone.
+const TYPED_MS = 600000;
+function typedIn(tab, sent) {
+  const t = tab.guideTyped;
+  if (!t || Date.now() - t.at > TYPED_MS) { tab.guideTyped = null; return []; }
+  return [...t.boxes.values()].filter((v) => v.length >= (sent ? 4 : LEAST));
+}
+const lone = (s, a, b) => !/[A-Za-z0-9]/.test(s[a - 1] || '') && !/[A-Za-z0-9]/.test(s[b] || '');
+function hideTyped(tab, x, sent) {
+  const l = typedIn(tab, sent);
+  if (!l.length) return x;
+  if (Buffer.isBuffer(x)) {
+    const s = x.toString('latin1'); let out = x;
+    for (const v of l) for (const f of spellings(v)) { const k = Buffer.from(f).toString('latin1'); for (let a = s.indexOf(k); k && a >= 0; a = s.indexOf(k, a + 1)) { if (out === x) out = Buffer.from(x); out.fill('*', a, a + k.length); } }
+    return out;
+  }
+  let s = x;
+  for (const v of l) for (const f of spellings(v)) for (let a = s.indexOf(f); f && a >= 0; a = s.indexOf(f, a)) { if (v.length >= LEAST || lone(s, a, a + f.length)) { s = s.slice(0, a) + '•••• (typed by the user)' + s.slice(a + f.length); a += 24; } else a++; }
+  return s;
 }
 const shows = (vault, text) => { const l = spots(vault, String(text || '')); return l.length ? l[0][2] : ''; };
 const any = (vault) => madeIn(vault).length > 0;
@@ -197,16 +265,29 @@ const WORDS = `(() => { const out = [], into = (d) => {
   while (w.nextNode()) { const n = w.currentNode; if (n.nodeType === 3) s += n.data; else { if (n.shadowRoot) roots.push(n.shadowRoot); if (/^(INPUT|TEXTAREA)$/.test(n.tagName) && !/^(password|hidden)$/.test(n.type)) out.push(n.value); } }
   out.push(s); roots.forEach(into); };
   into(document); return out.join('\\n'); })()`;
-// What stands in its boxes that show dots.
-const DOTS = `(() => { const out = [], into = (d) => { for (const e of d.querySelectorAll('*')) { if (e.shadowRoot) into(e.shadowRoot);
-  if (e.tagName === 'INPUT' && e.value.length > 3 && (e.type === 'password' || /disc|circle|square/.test(getComputedStyle(e).webkitTextSecurity || ''))) out.push(e.value); } }; into(document); return out; })()`;
+// What stands in its boxes that show dots: [the box, its words]. (Its own number, so words half typed give way to the whole.)
+const DOTS = `(() => { const ids = globalThis.__pylonBoxes || (globalThis.__pylonBoxes = new WeakMap()), out = [], into = (d) => { for (const e of d.querySelectorAll('*')) { if (e.shadowRoot) into(e.shadowRoot);
+  if (e.tagName === 'INPUT' && e.value.length > 3 && (e.type === 'password' || /disc|circle|square/.test(getComputedStyle(e).webkitTextSecurity || ''))) { if (!ids.has(e)) ids.set(e, String(Math.random())); out.push([ids.get(e), e.value]); } } }; into(document); return out; })()`;
 async function inPage(tab, code) {
   const late = (p) => Promise.race([p.catch(() => null), new Promise((r) => setTimeout(r, 2000, null))]);
   const frames = tab.wc.mainFrame.framesInSubtree.length > 1 ? (await late(tab.frames(800))) || [] : [];
   return (await Promise.all([late(tab.evalIsolated(code, 'pylon-keys')), ...frames.filter((f) => !f.hung).map((f) => late(tab.evalFrame(f, code, 'pylon-keys')))])).filter(Boolean);
 }
-const onPage = async (vault, tab) => (any(vault) ? shows(vault, (await inPage(tab, WORDS)).join('\n')) : '');
-const typedOn = async (tab) => (await inPage(tab, DOTS)).flat().map(String);
+// A page that draws its words (a sheet of Google's) can't be read here: is a part of it drawn, larger than an icon?
+const DRAWN = `(() => { let n = 0; for (const c of document.querySelectorAll('canvas')) { const r = c.getBoundingClientRect(); n += Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)); } return n > 20000 ? 'drawn' : ''; })()`;
+// Why there's no picture of a page: “shows the key X”, or ''. On a drawn one, any key that was put at that service may be in it.
+async function onPage(vault, tab) {
+  if (!any(vault)) return '';
+  const k = shows(vault, (await inPage(tab, WORDS)).join('\n'));
+  if (k) return `shows the key ${k}`;
+  const site = siteOf(tab.wc.getURL()), i = madeIn(vault).find((x) => (x.made.to || []).some((t) => (tab.conn && t.conn === tab.conn) || (site && t.site === site)));
+  return i && (await inPage(tab, DRAWN)).length ? `draws its words instead of writing them, and may show the key ${i.title}` : '';
+}
+// Kept on the tab while the user does their part (hideTyped).
+async function typedOn(tab) {
+  const l = (await inPage(tab, DOTS)).flat();
+  if (l.length) { const t = tab.guideTyped || (tab.guideTyped = { boxes: new Map() }); t.at = Date.now(); for (const [id, v] of l) t.boxes.set(id, String(v)); }
+}
 
 // A card that asks a person to make up a key or a password: that's this file's work. (What stands in quotes is a button's or a box's name.)
 const asksOne = (say) => {
@@ -215,4 +296,4 @@ const asksOne = (say) => {
     || /\brandom (letters|characters|digits|string|key|secret|password|token)\b|\bpassword (manager|generator)\b/i.test(s);
 };
 
-module.exports = { random, rulesOf, takes, spellings, passwords, find, add, put, say, has, fill, hide, hideBuf, shows, any, onPage, typedOn, asksOne };
+module.exports = { random, rulesOf, takes, spellings, passwords, find, add, put, say, has, fill, hide, hideBuf, hideTyped, shows, any, onPage, typedOn, asksOne };

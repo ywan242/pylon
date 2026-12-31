@@ -145,9 +145,13 @@ that holds only for these keys, in the workspace they were made in.
 
 - Not in an address: those are written down on the way. Nor is a call with one in it sent on to another place.
 - Whatever comes back to an agent goes through `MK.hide` (text) or `MK.hideBuf` (bytes): a new way for a page's, a call's or a
-  server's words to reach an agent needs it too. A page that shows a key isn't pictured (`MK.onPage`).
+  server's words to reach an agent needs it too. A page that shows a key isn't pictured (`MK.onPage`). Nor is one that draws its words on a canvas
+  (a Google sheet), at a service a key was put in: what it says can't be read here. An address with a key in it is kept without it
+  (`settings.bare`). This keeps a key from being shown by accident; an agent set on it could have a server say it backwards.
 - `pyl web … guide` that asks a person to make one up isn't shown the first time: its answer points here (`asksOne`). During a
-  guide the page's calls are noted without what they send, and what was typed in a box that shows dots stays hidden after it.
+  guide the page's calls are noted without what they send, and what was typed in a box that shows dots stays hidden for ten minutes, or until the page goes on (`hideTyped`).
+- In a server's command it goes in as what the shell there reads, never as an argument (`ps`). A key with symbols where a shell would
+  read it twice (`bash -c '…'`, `"$(…)"`) is refused.
 - `new-password` keeps to the rules the form states (`rulesOf`, `takes`).
 
 ## A sign-in that runs out while an agent works

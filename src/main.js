@@ -258,7 +258,7 @@ async function start() {
   writeJson('connect.json', conf);
   settings = new Settings(app.getPath('userData'));
   give({ settings });
-  vault = new Vault(app.getPath('userData'), sealer());
+  vault = new Vault(app.getPath('userData'), sealer()); settings.bare = (s) => vault.bare(s);
   give({ vault });
   cards = new Cards({ vault, dir: app.getPath('userData') });
   give({ cards });
@@ -327,7 +327,7 @@ async function start() {
       let f = path.join(dir, base);
       for (let n = 2; fs.existsSync(f); n++) f = path.join(dir, base.replace(/(\.[^.]*)?$/, ` (${n})$1`));
       item.setSavePath(f);
-      if (from) from.got.path = f;
+      const got = from && from.got; if (got) got.path = f;
       loading.add(item);
       item.once('done', (ev, state) => {
         loading.delete(item);
@@ -339,6 +339,7 @@ async function start() {
           if (state === 'interrupted') prompt({ tab: at && tabs.get(at.id) ? at.id : '', type: 'ack', tone: 'needs', from: 'Downloads', state: '', title: `Couldn’t download ${path.basename(f)}`, detail: 'The connection broke off, or the disk is full. Try it again.', buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {});
           return;
         }
+        if (got) { got.done = true; pylon.keyless(got); }
         prompt({ tab: at && tabs.get(at.id) ? at.id : '', type: 'ack', tone: 'done', from: 'Downloads', state: '', title: `Downloaded ${path.basename(f)}`, detail: `In your Downloads folder.`,
           buttons: [{ id: 'show', label: 'Show in Finder', primary: true }, { id: 'ok', label: 'OK' }], fade: true }, (c) => { if (c === 'show') shell.showItemInFolder(f); });
       });

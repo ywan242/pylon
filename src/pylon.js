@@ -1742,19 +1742,19 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // What became of a call that met the end of a sign-in, when it isn't made again.
   const notAgain = (verdict, method, url) => (verdict === 'maybe' && !/^(GET|HEAD|OPTIONS)$/.test(method) ? `Whether ${method} ${url} was done before that isn't known; it wasn't made again.` : `${method} ${url} was refused before that, and wasn't made again.`);
   // What the user typed in a box that shows dots, during a guide: out of what's told of the page's calls after it, too.
-  const veil = (tab, x) => {
-    if (Buffer.isBuffer(x)) { const s = tab.guideTyped && tab.guideTyped.size ? x.toString('utf8') : '', v = veil(tab, s); return MK.hideBuf(vault, s && v !== MK.hide(vault, s) ? Buffer.from(v) : x); }
-    let s = MK.hide(vault, String(x));
-    for (const v of tab.guideTyped || []) for (const f of MK.spellings(v)) if (f) s = s.split(f).join('•••• (typed by the user)');
-    return s;
-  };
+  const veil = (tab, x, sent) => MK.hideTyped(tab, Buffer.isBuffer(x) ? MK.hideBuf(vault, x) : MK.hide(vault, String(x)), sent);
+  // A file an agent's click brought into Downloads: a key in it is starred there, once it's all in. (One the user got stays whole.)
+  function keyless(got) {
+    if (!got.agent || !got.done || !got.path || !MK.any(vault)) return;
+    try { if (fs.statSync(got.path).size > 100e6) return; const b = fs.readFileSync(got.path), h = MK.hideBuf(vault, b); if (h !== b) fs.writeFileSync(got.path, h); } catch (e) { /* moved, or opened elsewhere */ }
+  }
   // {{key NAME}} (made-keys.js) in what goes to a connection → { text, put(): it went, so the vault says where it is }.
   // Not in an address: those are written down, here and at the service.
   function putKeys(conn, ctx, text, what, how) {
-    if (!MK.has(text)) return { text, put() {} };
+    if (!MK.has(text)) return { text, used: false, put() {} };
     if (!vault.available()) throw new Error('The vault needs the macOS Keychain, which isn’t available.');
     const r = MK.fill(vault, wsOf(ctx), text, how, (n) => !!conns.find(n));
-    return { text: r.text, put: (at) => { if (r.used.length) { MK.put(vault, r.used, conn, at || what); keeper.changed(); } } };
+    return { text: r.text, used: r.used.length > 0, put: (at) => { if (r.used.length) { MK.put(vault, r.used, conn, at || what); keeper.changed(); } } };
   }
   const noKeyIn = (url) => { if (MK.has(url)) throw new Error('A key goes in the body or a header, never in the address: addresses are written down.'); };
   const formBody = (headers) => Object.entries(headers || {}).some(([k, v]) => /^content-type$/i.test(k) && /urlencoded/i.test(v)) ? 'form' : '';
@@ -1764,7 +1764,22 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const what = `${method} ${(() => { try { return new URL(url).pathname; } catch (e) { return String(url).split('?')[0]; } })()}`.slice(0, 120), all = [];
     const one = (s, how) => { const r = putKeys(conn, ctx, s, what, how); all.push(r); return r.text; };
     const h = Object.fromEntries(Object.entries(headers || {}).map(([k, v]) => [k, one(String(v))])), raw = Buffer.isBuffer(body), had = raw ? body.toString('latin1') : body, now = one(had, formBody(headers));
-    return { headers: h, body: now === had ? body : raw ? Buffer.from(now, 'latin1') : now, put: () => all.forEach((r) => r.put()) };
+    return { headers: h, body: now === had ? body : raw ? Buffer.from(now, 'latin1') : now, used: all.some((r) => r.used), put: () => all.forEach((r) => r.put()) };
+  }
+  // With a key in it a call isn't sent on by the page: where to, only the page's browser knows. (type 'opaqueredirect')
+  const SENT_ON = 'the site answered by sending the call on to another address. It wasn’t followed, as a key was in it. Whether it was done isn’t known: look, and if not, call the address where it ends.';
+  // The same from here: on at the same server, never to another.
+  async function fetchKept(url, x) {
+    for (let hop = 0; hop < 10; hop++) {
+      const res = await fetch(url, Object.assign({}, x, { redirect: 'manual' })), to = [301, 302, 303, 307, 308].includes(res.status) && res.headers.get('location');
+      if (!to) return res;
+      await res.arrayBuffer().catch(() => {});
+      const next = new URL(to, url);
+      if (next.origin !== new URL(url).origin) throw new Error(`it was sent on to ${next.host}, and a key made for this connection doesn't go there`);
+      url = next.toString();
+      if ((res.status === 303 && x.method !== 'HEAD') || (res.status < 303 && x.method === 'POST')) x = Object.assign({}, x, { method: 'GET', body: undefined, headers: Object.fromEntries(Object.entries(x.headers).filter(([k]) => !/^content-/i.test(k))) });
+    }
+    throw new Error('it was sent on more than 10 times');
   }
   async function pageApi(conn, action, argv, who, ctx) {
     const tab = await ensureWebTab(conn);
@@ -1773,7 +1788,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const all = argv.includes('--all');
       const match = valueOf(argv, '--match');
       let list = reqs.filter((r) => all || /^(fetch|xhr)$/i.test(r.type || ''));
-      if (match) list = list.filter((r) => r.url.includes(match) || veil(tab, r.post || '').includes(match));
+      if (match) list = list.filter((r) => veil(tab, r.url, true).includes(match) || veil(tab, r.post || '', true).includes(match));
       const n = Number(valueOf(argv, '--limit')) || 30;
       const total = list.length;
       list = list.slice(-n);
@@ -1797,7 +1812,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (out) { const p = outPath(out, ctx); fs.writeFileSync(p, buf); tail = `Response body (${buf.length} bytes) saved to ${p}`; }
       else if (buf && buf.length && !isText(x.mime, buf)) tail = `Response body: ${x.mime || 'a file'}, ${buf.length} bytes, not shown. Save it with --out <file>.`;
       else { let s = body; if (/^\s*[[{]/.test(s)) { try { s = JSON.stringify(JSON.parse(s), null, 2); } catch (e) { /* as is */ } } tail = s ? `Response body${s.length > 20000 ? ' (first 20000 chars; --out <file> for all of it)' : ''}:\n${s.slice(0, 20000)}` : '(no response body kept)'; }
-      return { out: `${x.method} ${x.url}\nHTTP ${x.status || '…'} · ${x.mime || ''}\nRequest headers the page set:\n${heads || '  (none)'}${x.post ? `\nRequest body:\n${veil(tab, x.post)}` : ''}\n\n${tail}`, code: 0 };
+      return { out: `${x.method} ${x.url}\nHTTP ${x.status || '…'} · ${x.mime || ''}\nRequest headers the page set:\n${heads || '  (none)'}${x.post ? `\nRequest body:\n${veil(tab, x.post, true)}` : ''}\n\n${tail}`, code: 0 };
     }
     // fetch <url|path> [--like <id>] [--method M] [--data|--json '<body>'] [-H 'K: V'] [--out file]
     const like = valueOf(argv, '--like');
@@ -1820,7 +1835,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (asOther(conn, ctx.givenAt)) return otherStop(conn, action);
     const keyed = putInCall(conn, ctx, method, url, headers, body);
     Object.assign(headers, keyed.headers); body = keyed.body;
-    const call = (heads) => `fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(method)}, headers: ${JSON.stringify(heads)}, credentials: 'include', signal: AbortSignal.timeout(120000)${body !== undefined && !/^(GET|HEAD)$/.test(method) ? `, body: ${JSON.stringify(String(body))}` : ''} }).then(async (r) => {
+    const call = (heads) => `fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(method)}, headers: ${JSON.stringify(heads)}, credentials: 'include', ${keyed.used ? "redirect: 'manual', " : ''}signal: AbortSignal.timeout(120000)${body !== undefined && !/^(GET|HEAD)$/.test(method) ? `, body: ${JSON.stringify(String(body))}` : ''} }).then(async (r) => {
+      if (r.type === 'opaqueredirect') return { status: 0, on: true };
       const u = new Uint8Array(await r.arrayBuffer());
       let s = '';
       for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
@@ -1850,6 +1866,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         try { r = await now.evalIsolated(call(fresh), 'pyl-fetch'); } catch (e) { return { out: `The page couldn't make the call: ${e.message}`, code: 1 }; }
       }
     }
+    if (r && r.on) { keyed.put(); return { out: `${method} ${url}: ${SENT_ON}`, code: 4 }; }
     if (!r || r.error) return { out: `${method} ${url} failed in the page: ${(r && r.error) || 'no answer'}${r && /2 minutes/.test(r.error) ? '' : ` (a page on another site can't call this one: open a page of ${conn.name} first)`}.`, code: 1 };
     if (r.status >= 200 && r.status < 400) keyed.put();
     // The values Pylon added are never echoed back.
@@ -1954,7 +1971,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     guides.set(key, G);
     // Meanwhile the page's calls are noted without what they send, and what's typed in boxes that show dots is known, to hide it later.
     tab.guided = true;
-    const typed = async () => { const l = await MK.typedOn(tab).catch(() => []); for (const v of l) (tab.guideTyped || (tab.guideTyped = new Set())).add(v); };
+    tab.guideTyped = null;
+    const typed = () => MK.typedOn(tab).catch(() => {});
     // The page went on to another one or loaded again (they sent the form, a robot check let them by): the agent sees whether something is left.
     let went = false;
     const on = () => { went = true; };
@@ -2351,7 +2369,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (action === 'open' && !r.isError && shut() && sameSite(args.url, conn.url) && ARRIVE.elsewhere(tab, args.url, signInUrl)) out += `\n${forAnyone(conn)}`;
     if (action === 'wait') { const x = await later(); if (x) out += '\n' + x.trim(); }
     // A file it sent down: where that is.
-    if (action !== 'open' && tab.got && tab.got.at >= since) out += `\nThat downloaded ${tab.got.name}${tab.got.path ? ` to the user's Downloads folder (${tab.got.path})` : ''}. To have a file in your own folder, use: pyl web ${conn.id} download <ref>`;
+    if (action !== 'open' && tab.got && tab.got.at >= since) tab.got.agent = true;
+    if (action !== 'open' && tab.got && tab.got.agent && tab.got.at >= since) keyless(tab.got), out += `\nThat downloaded ${tab.got.name}${tab.got.path ? ` to the user's Downloads folder (${tab.got.path})` : ''}. To have a file in your own folder, use: pyl web ${conn.id} download <ref>`;
     if (tell && !r.isError && !waited) out += whatChanged(seenAs, await outlineOf(tab, who, ctx), await docOf(tab) === doc, conn.id);
     const left = ((r.content || [])).left || 0;
     // Say so, or the agent takes the site for one that needs no sign-in.
@@ -2747,9 +2766,11 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (!copy && handover.has(sent)) {
       try { const f = await handover.fill(sent, conn, `${conn.name} over SSH`, Object.assign({ who }, ctx)); sent = f.text; masks = f.masks; } catch (e) { return { out: e.message, code: e.code || 1 }; }
     }
+    // With a key in it the command goes in as what the server's shell reads: as an argument, any program here or there could see it (ps).
+    const byInput = !copy && sent !== cmd;
     const seen = { asked: !!ctx.asked, task: ctx.task || '', label: copy ? card.what : '' };
     if (onAgentSsh) onAgentSsh(conn, who, cmd, null, seen);
-    const r = await run([...sshBase(conn), '-o', 'ControlMaster=no', '-o', 'BatchMode=yes', target(conn), '--', sent], SSH_MS, data, copy === 'get');
+    const r = await run([...sshBase(conn), '-o', 'ControlMaster=no', '-o', 'BatchMode=yes', target(conn), '--', byInput ? 'eval "$(cat)"' : sent], SSH_MS, byInput ? sent : data, copy === 'get');
     if (masks.length && !copy) { r.stdout = handover.mask(r.stdout, masks); r.stderr = handover.mask(r.stderr, masks); }
     if (copy) r.stdout = MK.hideBuf(vault, r.stdout); else { r.stdout = MK.hide(vault, r.stdout); if (!r.code) keyed.put(); }
     r.stderr = MK.hide(vault, r.stderr);
@@ -3067,7 +3088,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const code = `(async () => {
         const b = ${JSON.stringify(b64)};
         try {
-          const r = await fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(method)}, headers: ${JSON.stringify(headers)}, credentials: 'include', body: b === null ? undefined : Uint8Array.from(atob(b), (c) => c.charCodeAt(0)) });
+          const r = await fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(method)}, headers: ${JSON.stringify(headers)}, credentials: 'include', ${keyed.used ? "redirect: 'manual', " : ''}body: b === null ? undefined : Uint8Array.from(atob(b), (c) => c.charCodeAt(0)) });
+          if (r.type === 'opaqueredirect') return { status: 0, on: true };
           const u = new Uint8Array(await r.arrayBuffer());
           let s = '';
           for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
@@ -3101,6 +3123,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       else if (asOther(conn, run.started)) return stopOther();
       else { run.again = (run.again || 0) + 1; tab = await ensureWebTab(conn); r = await politely(conn, run, send); if (r.held) return proxyWeb(conn, run, Object.assign({}, rq, { mayGo: true })); }
     }
+    if (r.on) { keyed.put(); return ans(409, { error: `${method} ${url}: ${SENT_ON}` }); }
     if (r.error) return ans(502, { error: `${method} ${url} failed in ${conn.name}'s page: ${r.error}${run.quiet ? ' (its sign-in may have run out)' : ''}` });
     if (r.status >= 200 && r.status < 400) keyed.put();
     let body = Buffer.from(r.b64 || '', 'base64');
@@ -3146,7 +3169,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       for (const [k, v] of Object.entries(keyed.headers)) if (!HOP.test(k) && !/^authorization$/i.test(k)) headers[k] = String(v);
       try { secret = await signApi(as, method, url, headers, body ? body.toString('utf8') : ''); } catch (e) { return { status: 0, error: e.message, refused: !!e.refused }; }
       try {
-        const res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(120000) });
+        const res = await (keyed.used ? fetchKept : fetch)(url, { method, headers, body, signal: AbortSignal.timeout(120000) });
         return { status: res.status, res, buf: Buffer.from(await res.arrayBuffer()), retryAfter: res.headers.get('retry-after') || '' };
       } catch (e) { return { status: 0, error: (e.cause && e.cause.message) || e.message }; }
     };
@@ -5857,7 +5880,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
 
   // A connection that's gone: one added again by its name starts afresh.
   const forget = (id) => { freshSignIn.delete(id); doorShut.delete(id); signInStopped.delete(id); keyWorked.delete(id); keyGood.delete(id); lookedIn.delete(id); otherIn.delete(id); sentBy.delete(id); signedInAs.delete(id); ended.forget(id); };
-  return { signedInAs: (id, as) => { signedInAs.set(id, as); }, waitForWatch, maybeIn: (id) => { const w = signInWaits.get(id); if (w) w.told = true; }, signInFirst, serverFirst, addedBy: (id, task) => addedIn.set(id, task), near, forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, keyOn: (tab) => MK.onPage(vault, tab), manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, runBack, taskOfRun: (key) => ((runs.get(key) || {}).ctx || {}).task || '', tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { signedInAs: (id, as) => { signedInAs.set(id, as); }, waitForWatch, maybeIn: (id) => { const w = signInWaits.get(id); if (w) w.told = true; }, signInFirst, serverFirst, addedBy: (id, task) => addedIn.set(id, task), near, forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, keyOn: (tab) => MK.onPage(vault, tab), keyless, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, runBack, taskOfRun: (key) => ((runs.get(key) || {}).ctx || {}).task || '', tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, signedIn, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

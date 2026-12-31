@@ -95,6 +95,7 @@ class Settings extends EventEmitter {
     // Pages, for suggestions as you type an address: one row per address, most recent kept.
     this.pages = KEEP.readJson(this.pagesFile, [], KEEP.isList);
     this.visitTimer = null;
+    this.bare = (s) => s; // (what mustn't be kept, out of an address or a title: main.js, a key Pylon made)
   }
 
   get all() { return JSON.parse(JSON.stringify(this.v)); }
@@ -130,7 +131,8 @@ class Settings extends EventEmitter {
 
   // A visit to a site: one row per host, with the last page seen there.
   visit(url, title) {
-    url = linkBare(url); // (a link that connects a Mac: its secret isn't kept)
+    url = this.bare(linkBare(url)); // (a link that connects a Mac: its secret isn't kept)
+    if (title) title = this.bare(String(title));
     let u;
     try { u = new URL(url); } catch (e) { return; }
     if (!/^https?:$/.test(u.protocol)) return;

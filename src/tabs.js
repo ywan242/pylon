@@ -427,7 +427,7 @@ class Tab {
     wc.on('did-start-navigation', (e, url, inPlace, mainFrame) => {
       const main = e && typeof e.isMainFrame === 'boolean' ? e.isMainFrame : mainFrame;
       const same = e && typeof e.isSameDocument === 'boolean' ? e.isSameDocument : inPlace;
-      if (main && !same) { this.drawn = false; this.reqs.clear(); this.error = null; this.favicon = ''; this.vaultFilled = false; this.domReady = 0; }
+      if (main && !same) { this.drawn = false; this.reqs.clear(); this.error = null; this.favicon = ''; this.vaultFilled = false; if (!this.guided) this.guideTyped = null; this.domReady = 0; }
     });
     wc.on('did-navigate', (e, url, code, text) => {
       this.worlds = {}; this.fworlds = {};

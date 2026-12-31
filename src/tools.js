@@ -335,7 +335,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
 
   async function capture(t, full) {
     if (t.vaultFilled) throw new ToolError('This page has fields filled from the vault, so it can’t be captured until it moves on to another page. Use read_page to see it; filled fields show as “filled from the vault”.');
-    const none = async () => { const k = await MK.onPage(vault, t); if (k) throw new ToolError(`The page shows the key ${k}, so there’s no picture of it. Use read_page: it’s hidden there.`); };
+    const none = async () => { const k = await MK.onPage(vault, t); if (k) throw new ToolError(`The page ${k}, so there’s no picture of it.${/^shows/.test(k) ? ' Use read_page: it’s hidden there.' : ''}`); };
     await none();
     await show(t);
     // The agent's pointer is for the user: out of the agent's screenshot.
