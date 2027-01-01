@@ -267,8 +267,8 @@ they reach only the calls in src/guests.js, each for an agent that's shared with
 a single one of the project's own name (`projectRow` in ui/app.js, `theirs` in phone/app.js). Their
 conversations are of kind `there` (`task.there`; state-main.js, `thereOn` and what follows it): kept here, so they can be read while the
 owner's Mac is off, and carried out there, so nothing of them runs here. Such a conversation is always at rest here
-(`status: 'done'`); how it stands is `stOf(t)`. A message written meanwhile waits (`out`) and goes when the owner's Mac is on
-again; until then it can be taken back. Whatever takes any conversation by its id has to say what it does with one of these: most
+(`status: 'done'`); how it stands is `stOf(t)`. A message written meanwhile waits (`out`), on the relay too, and is done when the owner's Mac is on
+again, also with the guest's Pylon closed by then (docs/DEVICES.md, “Away and back”); until then it can be taken back. Whatever takes any conversation by its id has to say what it does with one of these: most
 refuse, or pass it on.
 
 Joined, it stands in the workspace "Shared" (src/visit-place.js), made with the first one and known by its id (`sharedWs` in the

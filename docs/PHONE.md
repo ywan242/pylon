@@ -8,6 +8,8 @@ conversations and cards, and sends what the person writes and answers. Drawn in 
 | `phone/app.js` | The app: first time, Home, a conversation, its cards (several over one box: `ui/pages/deck.js`, how they move: `ui/pages/cardmove.js`; the row at work: `ui/pages/rowmove.js`; a message sent while it writes: `ui/pages/sentmove.js`; a suggested command: `ui/pages/runcard.js`; messages between agents and what's attached: `ui/pages/family.js`; as on the Mac), the message box |
 | `phone/saying.js` | An answer as it's being written: a paragraph at a time, and following at the end (`glider` in `ui/pages/words.js`) |
 | `phone/fold.js` | A turn's work in one line, opened and folded, and its newest words in their one place (`ui/pages/place.js`, the Mac's too); what's opened near the end comes into view (`ui/pages/openview.js`, the Mac's too) |
+| `phone/waits.js` | What's written while the Mac is off, put on the relay (docs/DEVICES.md, “Away and back”) |
+| `phone/kept.js` | The list and the last conversations, kept to read while the Mac is off |
 | `phone/node.js`, `shim-*.js`, `globals.js` | What `src/link.js` needs of Node, for a browser |
 | `relay/phone/` | What the relay serves at `/phone/`: `index.html`, `app.css`, and what `scripts/build-phone.js` puts there: `app.js`, **built** from `phone/app.js`, and `family.css`, a copy of `ui/pages/family.css`. Never edit those two |
 | `src/phone.js` | The Mac's side: all a phone may ask, and what it's sent |
@@ -155,6 +157,14 @@ back, and when its own clock stood still; it cuts off what's open, tries at once
 `src/link.js`), and a request to the relay that gets no answer in 4 seconds is given up, the next after twice as long. When only the network changed and it's still connected, it asks first, so calls under way aren't lost. What it says of the
 network is as it is at that moment. If the relay still isn't reached after 20 seconds though it answers a plain request, the page
 loads itself again: not while something would be lost (`inUse`), and at most every five minutes.
+
+## While the Mac is off
+The list and the 30 conversations opened last stay on the phone (`phone/kept.js`), 60 items of each, text only: a browser gives a
+page little room, and it's the latest that's read on the way. No cards, no sign-ins, nothing typed on a card. `S.stale` says that
+what's shown is this; the Mac's own takes its place when it comes. Gone with Disconnect, on either side: done on the Mac while the
+phone was off, the phone hears it when it's opened (`mail.over`). One that left the list goes with the next list.
+
+Messages and answers wait (`S.out`, a row with `box`, `why`, `no`; taken back with `data-takeback`). A yes or a command doesn't.
 
 ## Its own updates
 An iPhone keeps a web app open for days. The relay says which app it has (`/phone/version`, made from the files there,

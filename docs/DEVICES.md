@@ -22,6 +22,7 @@ shared (conversations, agents, approvals, connections, files).
   lost or can't be reached. What was typed and not sent is given back after either side started again.
 - `src/devices.js`: what's kept (devices.json, sealed with the vault's protection), pairing for the
   window, which Pylon is shown, Keep this Mac awake.
+- `src/waits.js`: what's written here to an agent of that Mac while it's off. See “Away and back” below.
 - `src/site-far.js`: a website of the home's, shown and used on a device, whose side is `ui/pages/site.*`. See below.
 - `ui/pages/away.*`: the full-window states (and the page in a website's place, when the home is older than that).
 
@@ -49,6 +50,36 @@ Worth knowing when you change something:
 - To test: one test copy can connect to itself. Run `relay/server.js`, set it as the relay in
   Settings, show a code, and `api.invoke('device-join', code)` in the same window. A link: open it in a
   tab; the window says it's for another Mac, so `DV.fault = ''; dvDraw()` there, then Connect.
+
+## Straight, or over the relay
+Every connection begins over the relay, and the relay always stays the way back. While there's much to carry, the two also try
+to reach each other directly (WebRTC: Electron's own and the phone browser's, no package). For the user's Macs, guests and the phone.
+
+- `src/ways.js`: which way a note goes. Both carry the same sealed, numbered notes of `src/link.js`: one that didn't arrive goes
+  the other way, one that came twice counts once. So nobody sees a switch, also when the direct way dies in the middle.
+- `src/direct.js`, `ui/direct*.js`: the connection itself, in a page out of sight (about 90 MB), there only while it's worth it. The
+  phone has it in its own page.
+- Offers go sealed through the relay. The relay's machine also answers STUN (UDP 3478, `relay/server.js`), which says what a
+  device's address is from outside. No TURN.
+- Only addresses from outside are ever tried, never one of the local network: trying one makes macOS ask the user whether Pylon
+  may look for devices there. For the same reason two with one public address (the same Wi-Fi) stay on the relay.
+- A Pylon or phone page from before this says nothing of it, and all stays on the relay. Shared sheets, notes and designs are
+  logs on the relay, always.
+
+## Away and back
+The Mac asked may be off, asleep or without a network, and may come back any time (`src/comings.js`: seen soon, both ways). A gap of
+a few seconds shows nothing. What was last seen stays to read.
+
+- A message or an answer written meanwhile waits. It's kept by the one who wrote it, and after four seconds also sealed in a
+  place on the relay (`src/mailbox.js`), so it's done when that Mac is back, also with the writer's Pylon closed by then. Nothing
+  else waits: a stop, a yes or a command is for now, and would be wrong later.
+- Each has a number (`mid`), and the Mac does a number once, whichever way it came first. The step it becomes carries it, so the
+  waiting row goes when its message shows. In the order written: a taken-back one is gone, read before any is done.
+- For seven days, 100 messages and 20 MB for each device: what one relay can hold for everybody, and what somebody back from a
+  holiday still wants done. What doesn't fit stays with the writer, and goes when both are on.
+- Only the Mac it's for can empty that place. Disconnecting a device, or taking a guest off, ends it, and says so there: the device
+  reads that later and clears itself. A guest's message is checked when it's done, not when it was written.
+- One writer for all three (`Waiting`): `src/waits.js` for another Mac of the user's, `src/visit.js` for a guest, `phone/waits.js` for the phone.
 
 ## A website, used from a device
 
