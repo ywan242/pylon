@@ -1483,8 +1483,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
             clear = 0;
             card.notYet();
           }
-          card.look(step, beside);
           const u = bare(tab.wc.getURL()), told = !!w.told;
+          if (step || !at.proof || u === provedAt) card.look(step, beside); // (an agent that joined a script's wait, or a watch's: asked only where proof couldn't tell)
           w.told = false;
           if (step === 'box') provedAt = '';
           if (at.proof && (step === 'box' ? told && beside : !step && clear > 1 && (told || Date.now() > lookAt || u !== provedAt))) {
