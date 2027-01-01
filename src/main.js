@@ -129,7 +129,7 @@ const PAYKEY_ = require('./paykey-main'), { payOnPage, keyCard } = PAYKEY_;
 const PHONE_ = require('./phone-main');
 const PINS_ = require('./pins-main');
 const PROJECTJOBS_ = require('./projectjobs-main'), { makeJobs, jobsCmd } = PROJECTJOBS_;
-const PROJECTS_ = require('./projects-main'), { projects, closedAll, versionsRead, ACCESS_API, team } = PROJECTS_;
+const PROJECTS_ = require('./projects-main'), { projects, closedAll, versionsRead, ACCESS_API, team, editedBy } = PROJECTS_;
 const RUN_ = require('./run-main'), { taskRunners, taskKeys, resumeInterrupted, takenUp, pagesAnew, takeUp } = RUN_;
 const SAVEFORMS_ = require('./saveforms-main'), { offerSave } = SAVEFORMS_;
 const SCREEN_ = require('./screen-main'), { screenCmd } = SCREEN_;
@@ -426,7 +426,7 @@ async function start() {
     newTask: agentNewTask, agentTools, forTurn, thereFrom, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     didThing, inFront: seenNow, showThing, openThing: openFor,
     madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), ctx.task, ctx.who); } },
-    usable, access: ACCESS_API, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), teamFile: { path: (ctx) => team().file(wsFor(ctx)), heard: (ctx) => team().heard(wsFor(ctx)) }, wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, jobsCmd, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
+    usable, access: ACCESS_API, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), teamFile: { path: (ctx) => team().file(wsFor(ctx)), heard: (ctx, sure) => { const l = team().heard(wsFor(ctx)); editedBy(wsFor(ctx), ctx.task, sure); return l; } }, wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, jobsCmd, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
     buildsPylon: (t) => buildsPylon(t), reachGone, pylonAgent, pylonMake,
     accounts: { choose: (url, o) => accountsOf().choose(url, o) },
     proxyBase: () => `http://127.0.0.1:${mcp ? mcp.port : conf.port}`,

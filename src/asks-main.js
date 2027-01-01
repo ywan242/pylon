@@ -270,6 +270,8 @@ function dropAsk(task, id) {
   asks.drop(task, id);
   if (openOf(task).some((x) => x.id === id)) conns.updateTask(task, { open: openOf(task).filter((x) => x.id !== id) });
 }
+// Its agent is archived: a card of Pylon's own there (approve's `stays`) ends, so that what waits for it does too. Not a yes.
+function staysOver(task) { for (const q of asks.line(task)) if (q.stays && !q.left) { answer(q.id, 'back'); dropAsk(task, q.id); } }
 // (A sign-in goes on when its agent's turn has ended: pylon.js letGo.)
 const openNow = (t) => atRest(t) && (signWaits.has(t.id) || myAsks(t).length > 0 || keyWaits.has(t.id) || payWaits.has(t.id));
 const myAsks = (t) => asks.line(t.id).filter((q) => !guestsAsk(t, q)); // (one for a guest is answered over there)
@@ -465,7 +467,8 @@ function whyOf(kind, task, conn) {
 function approve(o) { return approveWhy(o).then((r) => r === 'allow'); }
 const approvalWait = () => { const m = (settings.get('gate') || {}).wait; return m > 0 ? m * 60000 : 7 * 24 * 3600000; };
 // `always`: a third answer, first and primary ("Always allow Runpod"), resolving to 'always'.
-function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what, mono, yes, no, always: alwaysLabel, exact, also, shows }) {
+// `stays`: no command of the agent's waits for it, so a message to the agent isn't a no; it ends as the agent is archived (staysOver).
+function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what, mono, yes, no, always: alwaysLabel, exact, also, shows, stays }) {
   const scope = cmdScope.getStore() || {};
   const okey = task && conns.task(task) ? okeyOf([kind, host || '', ask || title || '', what !== undefined ? what : detail || ''], conn, exact, also) : '';
   // Said yes to after its last command had gone.
@@ -497,7 +500,7 @@ function approveWhy({ kind, who, host, title, detail, ms, task, conn, ask, what,
     if (task && conns.task(task)) {
       // On the task's page, a question: "Run a command on prod-web-1?"
       const always = alwaysLabel || '';
-      const x = { id, ran, type: 'approve', okey, title: p.title, ask: q, detail: p.detail, mono: p.mono, yes: yes || '', no: no || '', why: p.why, kind, conn: conn || '', always, alwaysFirst: !!alwaysLabel, from: p.from, risky, things: (shows || []).slice(0, 3).map(fileShown).filter(Boolean) };
+      const x = { id, ran, type: 'approve', okey, title: p.title, ask: q, detail: p.detail, mono: p.mono, yes: yes || '', no: no || '', why: p.why, kind, conn: conn || '', always, alwaysFirst: !!alwaysLabel, from: p.from, risky, things: (shows || []).slice(0, 3).map(fileShown).filter(Boolean), ...(stays ? { stays: true } : {}) };
       // Asked again (or the same to the user's eye: its script or file has changed since): the new card takes the old one's place.
       const asSeen = (y) => y.okey && y.conn === x.conn && y.ask === q && y.detail === p.detail && !/… \(cut at \d+/.test(p.detail);
       for (const y of asks.line(task)) if (y.left && (y.okey === okey || asSeen(y))) { x.at = y.at; dropAsk(task, y.id); }
@@ -638,7 +641,7 @@ function askUser({ task, who, question, options, multi, ms, auto, keep, things, 
 
 module.exports = { take,
   refusals, outside, prompt, answeredHere, answer, syncCards, cardsWaiting, seenTask, stillWaiting, writings, asks, keepAsk,
-  calledOff, keepOk, takeBack, lateSaid, dropAsk, openNow, openKind, waitShown, askShown, restsOn, openAsks, cardsWait,
+  calledOff, keepOk, takeBack, lateSaid, dropAsk, staysOver, openNow, openKind, waitShown, askShown, restsOn, openAsks, cardsWait,
   needsList, needsPastNow, hideKeys, openPast, pastList, pastOpen, placeAt, placeOf, askedSaid, saidOn, needsMoved, closed, cardsNamed,
   needsIn, cardsOver, cardFront, frontOf, cancelAsk, cardBack, keepSoon, signWaits, approve, approvalWait, approveWhy, touched, setTouchedAt,
   inCall, cutOff, othersBusy, quiet, loading, asksLive, askUser };

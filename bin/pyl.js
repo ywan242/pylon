@@ -376,6 +376,7 @@ function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null')
         const own = process.env.CLAUDE_CODE_TMPDIR, at = Object.assign({ cwd: h.cwd || process.cwd() }, own ? { tmp: path.join(own, `claude-${process.getuid()}`) } : {});
         if (!asked(ti.command, at)) { const w = wide(ti.command, at); argv.push(...(w ? ['--wide', w.slice(0, 200)] : ['--boxed'])); }
       }
+      if (/agents\.json/.test(ti.command || '')) argv.push('--team'); // (whose edit of it this is: src/projects-main.js, editedBy)
       if (h.tool_use_id) argv.push('--id', String(h.tool_use_id));
       for (const f of [ti.file_path, ti.notebook_path]) if (f) argv.push('--path', path.resolve(h.cwd || process.cwd(), String(f)));
     } catch (e) { /* no details: Pylon checks by time, as for other agents */ }

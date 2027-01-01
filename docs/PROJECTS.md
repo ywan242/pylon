@@ -25,7 +25,7 @@ every connection. Its page has no Products; its Changes are the updates that wen
 A wish for Pylon (`pyl agents message pylon`) goes to the first agent on it. With none yet, Assistant's first such message
 makes the project and its agent, Builder. An agent put on it by the file agents.json waits for the user's yes, for it
 and those then under it; the user's own click in the left panel is one. So does one an agent brings back from the archive, and
-a new name or “about” in the file. What its agents go by (their own folders, the project's) no other agent, script or program
+a new name or “about” in the file: all of one edit on one card, in the conversation of the agent that made it. What its agents go by (their own folders, the project's) no other agent, script or program
 writes, and the workspace's Memory.md, which every agent there writes, isn't in their instructions. A downloaded Pylon has no source, so none of this.
 
 ## Who can read it
