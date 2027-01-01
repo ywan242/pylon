@@ -10,7 +10,7 @@ const THEIR_AI = require('./their-ai');
 const TROUBLE = require('./trouble');
 const ORDER = require('./order');
 // Handed in (main.js, give):
-//   ai-main: aiNeeds aiView aiPaused
+//   ai-main: aiNeeds aiPaused
 //   asks-main: cardsWaiting needsList
 //   cli-main: settingsNeedsNow pylOnPathNow
 //   comments-main: commentPage
@@ -30,7 +30,7 @@ const ORDER = require('./order');
 //   workspaces-main: inUse connNeeds ofPylon
 let kindOf, connOfTab, cardsWaiting, look, products, pylon, farSite, param, projects, APP_PAGES, apps, catalogNow, wsNow,
   commentPage, taskName, conns, workspaces, inUse, pushState, srcOf, stripTabs, bare, settingUp, connNeeds, inNow, siteOf,
-  filesShown, taskList, needsList, ofPylon, visits, srcTabs, settingsNeedsNow, aiNeeds, aiView, prefs, wsView, pylOnPathNow,
+  filesShown, taskList, needsList, ofPylon, visits, srcTabs, settingsNeedsNow, aiNeeds, prefs, wsView, pylOnPathNow,
   devices, usedThere, updater, settings, waitsFor, projectOf, send, talkHere, aiPaused;
 function take(o) {
   ({ kindOf = kindOf, connOfTab = connOfTab, cardsWaiting = cardsWaiting, look = look, products = products, pylon = pylon,
@@ -38,7 +38,7 @@ function take(o) {
     wsNow = wsNow, commentPage = commentPage, taskName = taskName, conns = conns, workspaces = workspaces, inUse = inUse,
     pushState = pushState, srcOf = srcOf, stripTabs = stripTabs, bare = bare, settingUp = settingUp, connNeeds = connNeeds,
     inNow = inNow, siteOf = siteOf, filesShown = filesShown, taskList = taskList, needsList = needsList, ofPylon = ofPylon,
-    visits = visits, srcTabs = srcTabs, settingsNeedsNow = settingsNeedsNow, aiNeeds = aiNeeds, aiView = aiView, prefs = prefs,
+    visits = visits, srcTabs = srcTabs, settingsNeedsNow = settingsNeedsNow, aiNeeds = aiNeeds, prefs = prefs,
     wsView = wsView, pylOnPathNow = pylOnPathNow, devices = devices, usedThere = usedThere, updater = updater,
     settings = settings, waitsFor = waitsFor, projectOf = projectOf, send = send, talkHere = talkHere, aiPaused = aiPaused } = o);
 }
@@ -120,7 +120,7 @@ function pylState() {
     conns: conns.list().filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, setup: settingUp ? settingUp.view(c) : null, need: connNeeds(c), here: inNow(c), name: c.name, kind: c.kind, where: whereIs(c), state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     files: { page: filesShown(act) },
-    tasks: taskList(activeTask), needs: needsList().length, projects: projectList(), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setNeeds: settingsNeedsNow() + aiNeeds(), aiTrouble: aiView(), prefs: prefs(), ws: wsView(), pylOnPath: pylOnPathNow(),
+    tasks: taskList(activeTask), needs: needsList().length, projects: projectList(), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setNeeds: settingsNeedsNow() + aiNeeds(), prefs: prefs(), ws: wsView(), pylOnPath: pylOnPathNow(),
     devices: devices ? devices.view(usedThere()) : null,
     talk: talkHere(),
     update: updater && updater.state().ready ? updater.state().ready : '',

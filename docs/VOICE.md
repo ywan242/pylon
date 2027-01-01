@@ -2,7 +2,7 @@
 
 Talking to Pylon: GPT-Live listens and speaks; a Codex conversation behind it, the desk, routes
 what's asked to tasks. `src/voice.js` runs Codex's app server and the desk; `ui/voice.js` is the
-microphone and speaker over WebRTC in the window.
+microphone and speaker over WebRTC in the window, `ui/talk.js` what begins and ends a call there.
 
 ## How it fits
 
@@ -35,13 +35,19 @@ microphone ⇄ WebRTC (ui/voice.js) ⇄ GPT-Live (ChatGPT's servers)
 
 ## Using it
 
-- **Talk to Pylon**, at the bottom of the side panel, or ⌥Space from anywhere on the Mac (a
-  global shortcut; another app may hold it): starts, and again stops. The row says Starting…,
-  Listening… (green) or Speaking… (blue, while Pylon talks; talk over it to interrupt), or what's
-  missing when it can't start (its tooltip has the whole message).
-- The voice bar (ui/voicebar.html, its own view over the page, placed by `placeVbar`): how loud
-  (green: you, blue: Pylon), the last thing said, the task it went to (click to open), Open when a
-  task needs you, and stop. Over a task's conversation when a page is open beside it.
+- The **Talk mark** in an agent's message box, beside Send (`ui/pages/talkmark.js`; its tip: "Talk to Orders (⌥Space)"):
+  a call with that agent. `talkMark` (src/voice-main.js) says how it is, in the conversation's `task-get`: none, `can`, or
+  `on` while a call begins or goes on, when it isn't seen but its place stays. None where a call couldn't be with them: a
+  one-off task, a conversation someone else shares. Pressed: `talk-begin` → `voice-toggle {to}` to the window, which has
+  the microphone.
+- ⌥Space from anywhere on the Mac (a global shortcut; another app may hold it), or View › Talk to Pylon: starts, and again
+  stops. The only way on a page without a message box.
+- The voice bar (ui/voicebar.html, its own view over the page, placed by `placeVbar`): right over the message box (the page
+  says how high with `dock-high`; it goes up as the box grows, is never wider than the box, and its words end in dots), and at the
+  bottom of any other page. How loud (green: you, blue: Pylon), the last thing said, until then Listening… or Speaking…,
+  the task it went to (click to open), Open when a task needs you, another agent's question with Take it, and End. Whom
+  it's with is named only when that agent's conversation isn't the one in front. From the press until Codex begins, and
+  when nothing could begin, the window says it itself (`voice-soon`). Over a task's conversation when a page is open beside it.
 - "Show me…" or "open…" is not a task: the desk's `show` brings a connection, a task, Apps,
   Connections, Settings or Set up to the front (and the window). A task's prompt is the user's
   request in their words, without guesses about Pylon's parts. What they name to open may be an
@@ -106,7 +112,7 @@ the one speaking isn't confirmed.)
 
 ## Before a call
 
-Whether ChatGPT is connected is known before Talk is pressed, so nothing starts that can't go on: no microphone, no Codex.
+Whether ChatGPT is connected is known before a call is asked for, so nothing starts that can't go on: no microphone, no Codex.
 
 - `src/talk.js` decides: `ready` (true, false, null: not looked yet), `why` (`none`: no Codex; `signedout`; `apikey`;
   `noplus`: Free or Go, or a call was refused for it, believed for an hour or until the account changes) and `line`, the
@@ -116,18 +122,11 @@ Whether ChatGPT is connected is known before Talk is pressed, so nothing starts 
   Codex's `auth.json` changes (its date, never what's in it), and when the window or a phone comes back and it wasn't ready.
 - The window has it in its state (`S.talk`), a phone in `look` and the event `talks` (`voice.V.can`). `stood` is how it was
   when last known (`talk.json`), so nothing blinks while Pylon that just opened looks. The main process says no too (`talkOk`).
-- Not ready, on the Mac: the row is gray, just "Talk", and one word beside it can be pressed (`micOff`, ui/app.js): Connect ChatGPT;
-  Connecting… (its page again); Try again (why is in its title); Needs Plus (`Talk.plans()`: ChatGPT's plans in the browser, and
-  the plan is asked for again each time Pylon comes to the front); a code, where it takes one (copied, and the page opened).
-  ⌥Space is left to other apps and the menu's Talk to Pylon is gray (`talkKeys`, src/window-main.js). Once connected it doesn't
-  start by itself. On the phone there's no Talk at all then, and it comes by itself (`noTalk`, phone/app.js).
+- Not ready, for any reason: no Talk mark in any message box, nor a word about it. ⌥Space is left to other apps and the
+  menu's Talk to Pylon is gray (`talkKeys`, src/window-main.js). Once connected the mark comes by itself; no call starts by
+  itself. On the phone there's no Talk at all then either, and it comes by itself (`noTalk`, phone/app.js).
+- Connecting ChatGPT is in Settings › AI, nowhere else.
 - On screen it's always ChatGPT, never Codex.
-- Connecting from there: `Talk.connect() / open() / stop() / again()` in the window; not on the phone, which only hears
-  whether they can talk. How it goes is `S.talk.connect`: `{ how, state: installing | starting | waiting | failed, message }`.
-  On this Mac (`how: browser`) as Settings › AI does it. On another Mac's screen, and with Pylon on a server, with a code
-  (`how: code`): the page (`url`) opens in the browser there and the `code` is typed in it. Only the screen that asked is
-  given it, and it ends when that Mac is taken off this one. The usual page can't be used there: it comes back to an address on the Mac itself. An agent can't start or stop any of it.
-- It takes the place of the sign-in Codex had, an API key too.
 
 ## Tested (14 Dec 2026, codex-cli 0.177.4, ChatGPT Plus)
 

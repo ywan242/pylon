@@ -1,30 +1,22 @@
-/* The voice bar: over the page, at the bottom in the middle, while voice is on (see voicebar.js). */
+/* The voice bar: over the page, at the bottom in the middle, while voice is on (see voicebar.js). It has no system.css: its
+   colors are those of the tokens, light first. */
+:root { --bar: #FFFFFF; --text: #16171A; --dim: #5D6067; --accent: #4F5BD5; --you: #2F9E57; --still: #A6A8AD; --edge: #DEDED9; --drop: rgba(16, 17, 20, .14); --well: #F0F0ED; }
+@media (prefers-color-scheme: dark) { :root { --bar: #1E1F23; --text: #F2F2F0; --dim: #A3A3AD; --accent: #8D96F2; --you: #6FD08C; --still: #5C5C66; --edge: rgba(255, 255, 255, .14); --drop: rgba(0, 0, 0, .4); --well: #2E3036; } }
 * { box-sizing: border-box; margin: 0; }
 html, body { background: transparent; overflow: hidden; }
-body { font: 13px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; padding: 10px 14px 16px; display: inline-block; user-select: none; }
-button { font: inherit; border: 0; background: none; color: inherit; cursor: default; }
-.vbar { display: inline-flex; align-items: center; gap: 12px; height: 44px; padding: 0 9px 0 16px; border-radius: 22px; background: #1C1D21; color: #F2F2F2; box-shadow: 0 8px 24px rgba(0, 0, 0, .24), 0 0 0 1px rgba(255, 255, 255, .06); white-space: nowrap; }
-.vbar.quiet { padding-right: 16px; }
+body { font: 13px/20px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; padding: 10px 14px 16px; display: inline-block; max-width: 100%; user-select: none; }
+body.whole, body.whole .vbar { max-width: none; } /* (measured: as wide as it would be, see size) */
+button { font: inherit; border: 0; padding: 0; background: none; color: inherit; cursor: default; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.vbar { display: inline-flex; align-items: center; gap: 10px; max-width: 100%; height: 40px; padding: 0 16px; border-radius: 20px; background: var(--bar); color: var(--text); box-shadow: 0 0 0 1px var(--edge), 0 4px 12px var(--drop); white-space: nowrap; }
 .lv { display: inline-flex; gap: 2px; align-items: center; height: 16px; flex: none; }
-.lv b { width: 3px; height: 4px; border-radius: 2px; background: #6FD08C; transition: height 120ms ease-out; }
-.lv.it b { background: #7FA8FF; }
-.lv.idle b { background: #6B6D73; }
+.lv b { width: 2px; height: 4px; border-radius: 2px; background: var(--you); transition: height 120ms ease-out; }
+.lv.it b { background: var(--accent); }
+.lv.idle b { background: var(--still); }
 .to { flex: none; max-width: 200px; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
-.sub { color: #9A9A9F; flex: none; }
-.line { max-width: 420px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.line em { font-style: normal; color: #9A9A9F; }
-.chip { background: #2E3036; border-radius: 999px; padding: 3px 10px; font-size: 12px; color: #DDD; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
-.chip:hover { background: #3A3C42; }
-.open { flex: none; background: #F2F2F2; color: #1C1D21; border-radius: 999px; padding: 3px 11px; font-size: 12px; font-weight: 450; }
-.stop { width: 26px; height: 26px; border-radius: 50%; background: #3A3C42; display: grid; place-items: center; flex: none; }
-.stop:hover { background: #4A4C53; }
-.stop i { width: 9px; height: 9px; background: #F2F2F2; border-radius: 2px; }
-/* Light, as Pylon is then (it has no system.css). */
-@media (prefers-color-scheme: light) {
-  .vbar { background: #FFFFFF; color: #16171A; box-shadow: 0 0 0 1px #DEDED9, 0 4px 12px rgba(16,17,20,.14); }
-  .lv b { background: #2F9E57; } .lv.it b { background: #3F6FD9; } .lv.idle b { background: #8C8F96; }
-  .line em, .sub { color: #5D6067; }
-  .chip { background: #F0F0ED; color: #24262B; } .chip:hover { background: #E5E5E0; }
-  .open { background: #16171A; color: #FFFFFF; }
-  .stop { background: #F0F0ED; } .stop:hover { background: #E5E5E0; } .stop i { background: #16171A; }
-}
+.sub { color: var(--dim); flex: none; }
+.line { max-width: 420px; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
+.line.how { min-width: 66px; } /* Listening… and Speaking…, as wide */
+.chip { background: var(--well); border-radius: 999px; padding: 1px 10px; font-size: 12px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.open { flex: none; color: var(--accent); } .open:hover { text-decoration: underline; }
+.stop { flex: none; margin-left: 6px; font-weight: 500; } .stop:hover { text-decoration: underline; }

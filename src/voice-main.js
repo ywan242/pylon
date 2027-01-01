@@ -5,7 +5,7 @@ const SCR = require('./screens');
 // Handed in (main.js, give):
 //   agents-main: agentTeam agentsLive
 //   asks-main: cardsWait asks needsList askShown signWaits inCall
-//   ground: taskName sendPages trace wsOfTask isTask param send
+//   ground: taskName sendPages trace wsOfTask isTask param send pushState
 //   layout-main: sendVbar paneTab setSideHidden
 //   main: conns voice devices workspaces pylon
 //   messages-main: answerTask replyTask queueReply stopTask
@@ -16,14 +16,15 @@ const SCR = require('./screens');
 //   screen-main: screenKeep onScreen
 //   state-main: tabView
 //   tabs-main: openTask closeTab showSource openSettings
-//   talk-main: talkOk talkPhone talkRefused
+//   talk-main: talkOk canTalk talkPhone talkRefused
 //   taskview-main: taskPages
 //   window-main: bringUp talkKeys
 //   workspaces-main: assistant switchWs
 let phoneMay, conns, assistant, cardsWait, voice, taskName, busyTask, agentTeam, asks, answerKey, needsList, answerTask,
   replyTask, sendPages, sendVbar, devices, trace, agentsLive, workspaces, wsOfTask, askShown, screenKeep, payWaits, keyWaits,
   signWaits, pylon, taskRunners, queueReply, openTask, bringUp, tabView, isTask, param, onScreen, stopTask, taskPages, paneTab,
-  setSideHidden, switchWs, closeTab, needsNow, phoneTask, inCall, send, showSource, openSettings, talkOk, talkPhone, talkRefused, talkKeys;
+  setSideHidden, switchWs, closeTab, needsNow, phoneTask, inCall, send, showSource, openSettings, talkOk, canTalk, talkPhone, talkRefused, talkKeys,
+  pushState;
 function take(o) {
   ({ phoneMay = phoneMay, conns = conns, assistant = assistant, cardsWait = cardsWait, voice = voice, taskName = taskName,
     busyTask = busyTask, agentTeam = agentTeam, asks = asks, answerKey = answerKey, needsList = needsList,
@@ -33,8 +34,8 @@ function take(o) {
     queueReply = queueReply, openTask = openTask, bringUp = bringUp, tabView = tabView, isTask = isTask, param = param,
     onScreen = onScreen, stopTask = stopTask, taskPages = taskPages, paneTab = paneTab, setSideHidden = setSideHidden,
     switchWs = switchWs, closeTab = closeTab, needsNow = needsNow, phoneTask = phoneTask, inCall = inCall, send = send,
-    showSource = showSource, openSettings = openSettings, talkOk = talkOk, talkPhone = talkPhone, talkRefused = talkRefused,
-    talkKeys = talkKeys } = o);
+    showSource = showSource, openSettings = openSettings, talkOk = talkOk, canTalk = canTalk, talkPhone = talkPhone, talkRefused = talkRefused,
+    talkKeys = talkKeys, pushState = pushState } = o);
 }
 
 // A call: whom it's with, what the others do meanwhile, and answers given by voice (src/voice-call.js decides it all).
@@ -361,8 +362,24 @@ const setVoiceLast = (v) => { voiceLast = v; };
 let voiceAt = SCR.here; // the screen it was started on: what it shows and does is there
 const voiceAtNow = () => voiceAt;
 const setVoiceAt = (v) => { voiceAt = v; };
+// A call the window has just begun (the microphone opens, macOS may ask): on that screen it's on already, so the strip comes and
+// the mark goes at the click. state: starting, off, or error with why.
+let soonAt = null;
+function voiceSoon({ state, message }) {
+  const was = soonAt;
+  if (state === 'off' && !was) return;
+  soonAt = state === 'starting' ? SCR.now() : null;
+  sendVbar('voice', { type: 'state', state: state === 'starting' ? state : state === 'error' ? 'error' : 'off', message: String(message || '') });
+  pushState();
+}
+// The Talk mark in t's message box (ui/pages/talkmark.js): only where a call from it would be with t.
+const talkMark = (t) => {
+  if (t.kind !== 'agent' || !phoneMay(t.id) || !canTalk()) return '';
+  return soonAt === SCR.now() || (voice && voice.state() !== 'off' && !voicePhone && voiceAt === SCR.now()) ? 'on' : 'can';
+};
 function voiceEvent(e) {
   voiceLast = Date.now();
+  if (e.type === 'state') { soonAt = null; pushState(); }
   if (e.type === 'state') trace('voice', e.state, e.reason || '', e.message || '', voicePhone ? 'on a phone' : '');
   if (e.type === 'state') talkKeys();
   if (e.type === 'state' && e.why) talkRefused(e.why);
@@ -403,4 +420,4 @@ function voiceScreen() {
 module.exports = { take,
   setVoiceSeen, voiceToNow, setVoiceSent, voiceMay, voiceTalks, voiceHome, call, voiceToLine, voiceSide, voiceTurn, voiceNew,
   voiceTasks, viewLine, frontTask, voicePhoneNow, setVoicePhone, voiceActs, phoneVoice, setVoiceLast, voiceAtNow, setVoiceAt,
-  voiceEvent, setVoiceView, voiceScreen };
+  voiceEvent, voiceSoon, talkMark, setVoiceView, voiceScreen };
