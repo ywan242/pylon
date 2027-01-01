@@ -19,6 +19,7 @@ const crypto = require('crypto');
 const os = require('os');
 const zlib = require('zlib');
 const { EventEmitter } = require('events');
+const { Ways } = require('./ways.js');
 
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // without 0 O 1 I L
 const b64u = (b) => Buffer.from(b).toString('base64url');
@@ -413,11 +414,12 @@ class Link extends EventEmitter {
     this.room.on('note', (m) => { try { this.got(m); } catch (e) { console.error('Link:', e.message); } });
     this.room.on('up', () => { if (this.S) this.again(0); if (!this.home) this.hello(); });
     // Said soon when this end lost the relay; the other end going quiet shows by LOST_MS.
-    this.room.on('down', () => { clearTimeout(this.downT); this.downT = setTimeout(() => { if (!this.room.up) this.lose(); }, DOWN_MS); });
+    this.room.on('down', () => { clearTimeout(this.downT); this.downT = setTimeout(() => { if (!this.ways.up()) this.lose(); }, DOWN_MS); });
     this.room.on('gone', () => { if (!this.home) this.emit('gone'); });
     // Events are numbered over all connections: each says, on a new one, the last it had of the other's,
     // and the rest come again. So none said as a connection dropped is lost, and none comes twice.
     this.inst = b64u(rand(9)); this.peer = ''; this.evn = 0; this.evin = 0; this.evs = []; this.synced = false; this.mark = 0;
+    this.ways = new Ways(this); // the relay, and straight to the other device beside it
     this.tick = setInterval(() => this.beat(), 2000);
   }
   start() { this.room.listen(); return this; }
@@ -473,21 +475,25 @@ class Link extends EventEmitter {
     if (S.held.has(m.q) || m.q > S.in + 4000) return;
     const d = open(S.rx, m.q, m.d);
     if (!d) return;
+    this.ways.count(m.d.length);
     this.heard = Date.now();
     S.held.set(m.q, d);
     while (S.held.has(S.in + 1)) { const x = S.held.get(++S.in); S.held.delete(S.in); this.take(S, x); if (this.S !== S) return; }
     this.ack();
   }
+  // What came straight: only what's sealed and numbered goes that way.
+  heardBy(s) { try { const m = JSON.parse(s); if (m && (m.t === 'x' || m.t === 'a')) this.got(m); } catch (e) { console.error('Link:', e.message); } }
   use(S) {
     const was = this.isOpen;
     // Whatever a call was waiting for was asked on the last one: it can't come any more.
+    this.ways.lost();
     this.S = S; this.heard = Date.now(); this.isOpen = true;
     this.failCalls('The connection was lost.');
     this.synced = false; this.mark = this.evn;
     this.had();
     this.emit('open', was);
   }
-  ack() { const S = this.S; if (S.ackT) return; S.ackT = setTimeout(() => { S.ackT = null; if (this.S === S) this.room.post({ t: 'a', s: S.s, a: S.in }).catch(() => {}); }, ACK_MS); }
+  ack() { const S = this.S; if (S.ackT) return; S.ackT = setTimeout(() => { S.ackT = null; if (this.S === S) this.ways.post({ t: 'a', s: S.s, a: S.in }).catch(() => {}); }, ACK_MS); }
   // First byte: what it is (1: more pieces follow, 2: packed).
   take(S, b) {
     S.parts.push(b.subarray(1));
@@ -498,12 +504,14 @@ class Link extends EventEmitter {
   on1(o) {
     if (o.had) {
       const h = o.had;
+      this.ways.hears(h);
       if (h.me !== this.peer) { this.peer = h.me; this.evin = 0; }
       // The other side started anew: what was said to the one before it isn't for it.
       if (h.of === this.inst) this.evs = this.evs.filter((e) => e.n > h.n); else if (!this.synced) this.evs = this.evs.filter((e) => e.n > this.mark);
       if (!this.synced) { this.synced = true; for (const e of this.evs) this.send(e); }
       return;
     }
+    if (o.dw) { this.ways.got(o.dw).catch((e) => console.error('Link:', e.message)); return; }
     if (o.ev) { if (o.n <= this.evin) return; this.evin = o.n; this.emit('event', o.ev, o.d); return; }
     if (o.lo) { this.emit('event', o.lo, o.d); return; }
     if (o.call) {
@@ -522,7 +530,7 @@ class Link extends EventEmitter {
   event(ev, d) { if (!this.isOpen) return; const e = { ev, d, n: ++this.evn }; this.evs.push(e); if (this.synced) this.send(e); }
   // Only worth something now (a picture of a page, a move of the mouse): not kept for after a lost connection.
   loose(ev, d) { if (this.isOpen) this.send({ lo: ev, d }); }
-  had() { this.send({ had: { me: this.inst, of: this.peer, n: this.evin } }); }
+  had() { this.send({ had: Object.assign({ me: this.inst, of: this.peer, n: this.evin }, this.ways.says()) }); }
   send(o) {
     const S = this.S;
     if (!S) return;
@@ -532,8 +540,8 @@ class Link extends EventEmitter {
   // All that's waiting goes as one, in pieces the relay takes; a few on their way at a time.
   flush() {
     const S = this.S;
-    if (!S || !this.room.up || S.flying >= AT_ONCE || S.sent.size > 200) return;
-    if (S.queue.length) {
+    if (!S || !this.ways.up() || S.flying >= AT_ONCE) return;
+    if (S.queue.length && S.sent.size <= 200) { // (what's to go again always may)
       let b = Buffer.from(JSON.stringify(S.queue)), packed = 0;
       S.queue = [];
       if (b.length > 600) { const z = zlib.deflateRawSync(b, { level: 4 }); if (z.length < b.length * 0.9) { b = z; packed = 2; } }
@@ -545,10 +553,10 @@ class Link extends EventEmitter {
     for (const [q, x] of S.sent) { if (S.flying >= AT_ONCE) break; if (!x.at) this.put(S, q, x); }
   }
   put(S, q, x) {
-    x.at = Date.now(); S.flying++;
-    this.room.post({ t: 'x', s: S.s, q, d: x.d }).catch(() => { x.at = 0; return wait(400); }).then(() => { S.flying--; if (this.S === S) this.flush(); });
+    x.at = Date.now(); x.straight = this.ways.on; S.flying++; this.ways.count(x.d.length);
+    this.ways.post({ t: 'x', s: S.s, q, d: x.d }).catch(() => { x.at = 0; return wait(400); }).then(() => { S.flying--; if (this.S === S) this.flush(); });
   }
-  again(ms) { const S = this.S; for (const x of S.sent.values()) if (x.at && Date.now() - x.at > ms) x.at = 0; this.flush(); }
+  again(ms) { const S = this.S; if (!S) return; for (const x of S.sent.values()) if (x.at && Date.now() - x.at > ms) x.at = 0; this.flush(); }
   beat() {
     if (this.S && this.isOpen) {
       this.again(RESEND_MS);
@@ -571,9 +579,9 @@ class Link extends EventEmitter {
     if (asks) { this.had(); this.askT = setTimeout(() => { if (!this.ended && this.room.up && this.room.last < t) this.room.soon(true); }, 2500); }
     this.beat();
   }
-  lose() { if (!this.isOpen) return; this.isOpen = false; this.S = null; this.failCalls('The connection was lost.'); this.emit('lost'); }
+  lose() { if (!this.isOpen) return; this.isOpen = false; this.S = null; this.ways.lost(); this.failCalls('The connection was lost.'); this.emit('lost'); }
   // The home disconnects this device for good: its place on the relay goes too.
-  end(owner) { this.ended = true; clearInterval(this.tick); clearTimeout(this.askT); this.failCalls('Disconnected.'); this.isOpen = false; this.S = null; const r = this.room; r.end(); if (owner) r.remove(owner); this.removeAllListeners(); }
+  end(owner) { this.ended = true; clearInterval(this.tick); clearTimeout(this.askT); this.ways.end(); this.failCalls('Disconnected.'); this.isOpen = false; this.S = null; const r = this.room; r.end(); if (owner) r.remove(owner); this.removeAllListeners(); }
 }
 
 // What pages and Pylon say to each other may hold bytes (a pasted picture): kept through JSON.
