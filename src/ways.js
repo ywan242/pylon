@@ -6,6 +6,7 @@
 // The side that comes offers, the home answers, both inside the link: the relay sees neither's words nor addresses. An older
 // Pylon or phone never says it can (`had`, dw), and all stays on the relay.
 const STUCK_MS = 2000; // sent straight, not said to have come, and nothing moved: that way is over
+const HELD_MS = 1500; // looked no more often than this: the device stood still (a page out of sight looks once a second)
 // It costs a Mac a page out of sight (some 90 MB), so it's there while there's much to carry: from this much in a minute (another
 // Mac's Pylon opened, a website shown), until there was less than a little in every minute for a while.
 const WORTH = 200 * 1024, LITTLE = 30 * 1024, MINUTE = 60000, CALM_MS = 180000;
@@ -72,7 +73,7 @@ class Ways {
   }
   // Something went straight and isn't said to have come: on a slow line it still moves; else it goes over the relay.
   look() {
-    const S = this.l.S, t = Date.now(), held = t - this.looked > STUCK_MS / 2;
+    const S = this.l.S, t = Date.now(), held = t - this.looked > HELD_MS;
     this.looked = t;
     if (held) this.moved = t; // (this device itself stood still, as at its start: what came meanwhile isn't read yet)
     if (S && t - this.moved > STUCK_MS) for (const x of S.sent.values()) if (x.at && x.straight && t - x.at > STUCK_MS) { this.fell('cut'); return; }
