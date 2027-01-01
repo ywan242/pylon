@@ -1230,10 +1230,9 @@ function drawTask() {
     // The sign-in itself is the card in the dock; here, only while there's no card.
     if (!t.signin) h += `<div class="cline wait"><span class="ui-dot agent"></span><span>Waiting for you to sign in${w ? ` to <b>${esc(w.name)}</b>` : ''}.</span></div>`;
   } else if (t.status === 'needs' && t.waiting === 'manual') {
-    const mp = (t.pages || []).find((p) => p.manual && (!t.waitingOn || p.conn === t.waitingOn.id));
-    h += `<div class="cline wait"><span class="ui-dot agent"></span><span>You’re driving${t.waitingOn ? ` <b>${esc(t.waitingOn.name)}</b>` : ' the page'}: sign in on the page. The agent carries on once you’re signed in.</span>${mp ? `<button class="fm-word" data-manual="${esc(mp.tab)}" data-on="0" data-back="1">Hand back to agent</button>` : ''}</div>`;
-  } else if (t.status === 'needs' && !t.ask && !t.key && !t.pay && !(t.cards || []).some((c) => c.acts && c.task === T.id)) h += '<div class="cline wait"><span class="ui-dot agent"></span><span>Waiting for you on the page.</span></div>';
-  else if (t.status === 'running' && !T.liveAt) { h += doingRow(t); T.liveAt = 'end'; }
+    const mp = (t.pages || []).find((p) => p.manual && p.handBack && (!t.waitingOn || p.conn === t.waitingOn.id));
+    if (mp) h += `<div class="cline wait"><span class="ui-dot agent"></span><span>You’re driving <button class="fm-word" data-ptab="${esc(mp.tab)}">${esc(mp.name || mp.title)}</button>: sign in on the page. The agent carries on once you’re signed in.</span><button class="fm-word" data-manual="${esc(mp.tab)}" data-on="0" data-back="1">Hand back to agent</button></div>`;
+  } else if (t.status === 'running' && !T.liveAt) { h += doingRow(t); T.liveAt = 'end'; }
   if (t.error) h += `<div class="say err">${esc(t.error)}</div>`;
   // From other agents, only to know: read with its next turn (src/news.js).
   for (const m of t.news || []) h += msgHtml(m, m.from, 'q' + m.id, { queued: m.id, later: true });

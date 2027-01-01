@@ -201,7 +201,8 @@ function taskGet(task, a, t) {
   const run = task.status === 'needs' && task.steps.slice().reverse().find((x) => x.kind === 'cmd' && x.state === 'run');
   const m = run && ran(run.cmd).match(PYL_CMD);
   // (Or a card left open while it's at rest.)
-  const sw = !run && atRest(task) && signWaits.get(task.id), on = sw && sw.key ? conns.get(sw.key.term || (sw.key.tab || {}).conn) : m && conns.find(m[2]);
+  const manual = task.waiting === 'manual' && pylon && pylon.manualOf(task.id);
+  const sw = !run && atRest(task) && signWaits.get(task.id), on = manual ? conns.get(manual) : sw && sw.key ? conns.get(sw.key.term || (sw.key.tab || {}).conn) : m && conns.find(m[2]);
   const some = stepsSince(task.steps || [], a), old = new Set(some.old.map(([i]) => i));
   return Object.assign({}, task, { steps: undefined, part: some }, { live: taskLive.get(task.id) || null, left: leftOf(task.id), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), compacting: (r && r.busy && r.compacting) || 0, ask: askShown(task.id), needsIn: near, cards: cardsOver(task, near), front: frontOf(task.id), place: placeOf(task.id),
     key: waitShown(keyWaits, task) ? (({ id, fields, title, detail, create, left }) => ({ id, fields, title, detail, create, left }))(waitShown(keyWaits, task)) : null,

@@ -174,13 +174,27 @@ const WHY = {
   handover: 'Handing a key to a new place always asks',
 };
 // What a task still waits on, if anything: one wait ending doesn't end the others.
-const stillWaiting = (task) => (signWaits.live(task) ? 'sign-in' : asks.line(task).some((x) => !x.left) ? (asks.get(task).type === 'question' ? 'question' : 'approval') : keyWaits.live(task) ? 'key' : payWaits.live(task) ? 'pay' : '');
+function stillWaiting(task) {
+  if (signWaits.live(task)) return 'sign-in';
+  const card = asks.line(task).find(x => !x.left);
+  if (card) return card.type === 'question' ? 'question' : 'approval';
+  if (keyWaits.live(task)) return 'key';
+  if (payWaits.live(task)) return 'pay';
+  const guide = pylon && pylon.guideOf(task);
+  if (guide && !guide.end) return 'guide';
+  return pylon && pylon.manualOf(task) ? 'manual' : '';
+}
 function waitDone(task, ran) {
   const now = task && conns.task(task);
   if (!now || now.status !== 'needs') return;
   const left = stillWaiting(task);
   if (left) { if (now.waiting !== left) conns.updateTask(task, { waiting: left }); }
-  else if (ran && ['approval', 'question'].includes(now.waiting)) conns.updateTask(task, { status: 'running', waiting: '' });
+  else if (['approval', 'question'].includes(now.waiting)) {
+    // pyl ask calls onWait before the first card exists. Every overlapping card can therefore
+    // have ran=false, even though the runner is still working when the last card closes.
+    const running = ran || (taskRunners.get(task) || {}).busy;
+    conns.updateTask(task, { status: running ? 'running' : 'done', waiting: '' });
+  }
 }
 // Something is being written for it: on a page that's still there (a closed one took its words with it), or in the floating one.
 // (Beside the question, not in it: a question goes to its pages whole.)
@@ -295,7 +309,7 @@ function cardsWait(t) {
   const on = t.status === 'needs', l = (W) => W.line(t.id); // (a card there waits, whatever its agent is at)
   const g = on && pylon && pylon.guideOf(t.id);
   const c = NEEDS.cardsOf({ asks: myAsks(t), signs: l(signWaits), keys: l(keyWaits), pays: l(payWaits), guide: g && !g.end ? g : null, runAsk: runAsk(t.id),
-    page: on && !stillWaiting(t.id) && t.waiting !== 'sign-in' ? (t.waiting === 'manual' ? 'Waits for you to hand the page back' : 'Waits for you on its page') : '' });
+    page: on && t.waiting === 'manual' && pylon && pylon.manualOf(t.id) ? 'Waits for you to hand the page back' : '' });
   for (const x of c) { const s = x.conn && conns.get(x.conn); if (s) x.site = Object.assign({ name: s.name }, look(s)); }
   for (const x of c) if (!x.at) { const k = `${t.id} ${x.q}`; if (!openSince.has(k)) openSince.set(k, Date.now()); x.at = openSince.get(k); }
   return c;
