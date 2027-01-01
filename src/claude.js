@@ -333,8 +333,8 @@ class Runner extends Base {
   counted(ev) {
     const l = Object.entries(ev.modelUsage || {}), u = ev.usage || {};
     if (!l.length) return;
-    this.emit('item', { kind: 'tokens', session: ev.session_id, from: this.from, total: Object.fromEntries(l.map(([m, v]) => [m, { new: (v.inputTokens || 0) + (v.cacheCreationInputTokens || 0), again: v.cacheReadInputTokens || 0, out: v.outputTokens || 0 }])),
-      turn: { new: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0), again: u.cache_read_input_tokens || 0, out: u.output_tokens || 0 } });
+    this.emit('item', { kind: 'tokens', session: ev.session_id, from: this.from, total: Object.fromEntries(l.map(([m, v]) => [m, { new: (v.inputTokens || 0) + (v.cacheCreationInputTokens || 0), writes: v.cacheCreationInputTokens, again: v.cacheReadInputTokens || 0, out: v.outputTokens || 0 }])),
+      turn: { new: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0), writes: u.cache_creation_input_tokens, again: u.cache_read_input_tokens || 0, out: u.output_tokens || 0 } });
   }
   bgAdd(id, x) { this.bgOf.set(id, Object.assign(this.bgOf.get(id) || {}, x)); }
   // What it left running in the background: { over: its turn is over, stops: a message stops them (queueNow),

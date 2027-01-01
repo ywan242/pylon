@@ -1,6 +1,5 @@
 'use strict';
 const { fromForm, guess, KINDS, hostOf } = require('./vault');
-const { signInUrl } = require('./pylon');
 const { ipcMain } = require('electron');
 const { signsIn, nameIn } = require('./signed-as');
 // Handed in (main.js, give):
@@ -87,8 +86,8 @@ function dropPending(id) {
 async function formWorked(t, p) {
   if (!(await formGone(t, p))) return false;
   if (!p.fields.some((f) => f.type === 'password')) return true;
-  if (t.wc.isDestroyed() || t.wc.isLoading() || signInUrl(t.wc.getURL())) return false;
-  // Some sites keep the sign-in steps at an ordinary address: a password or code box still shown.
+  if (t.wc.isDestroyed() || t.wc.isLoading()) return false;
+  // A password or code box still shown: not through yet.
   try {
     return !(await t.evalIsolated(`Array.from(document.querySelectorAll('input')).some((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (el.type === 'password' || el.autocomplete === 'one-time-code'); })`, 'pylon-forms'));
   } catch (e) { return false; }
@@ -113,9 +112,9 @@ ipcMain.on('form-sent', (e, data) => {
   const t = tabs && tabs.all().find((x) => x.wc === e.sender);
   if (!t || t.isInternal() || !data || !Array.isArray(data.fields)) return;
   // Who signs in, for whether it's the same account as before (in a window the page opened too).
-  // Only a form one signs in with, while a sign-in is waited for there or on a sign-in page: one inside the site has other people's names.
+  // Only a form one signs in with, while a sign-in is waited for there or on a page that asks for a password: one inside the site has other people's names.
   const chain = []; for (let x = t; x && chain.length < 5; x = x.opener) chain.push(x);
-  const signs = signsIn(data.fields) && (chain.some((x) => x.signing && !x.leftOff) || !!signInUrl(data.url || t.url)), name = signs ? nameIn(data.url || t.url, data.fields) : null;
+  const signs = signsIn(data.fields) && (chain.some((x) => x.signing && !x.leftOff) || !!t.asks), name = signs ? nameIn(data.url || t.url, data.fields) : null;
   if (name) for (const x of chain) x.signName = Object.assign({ at: Date.now() }, name);
   if (!settings || !settings.get('vaultOffer')) return;
   const host = hostOf(data.url || t.url);

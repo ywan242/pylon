@@ -5,7 +5,8 @@ const SV = require('./services');
 const { hostOf } = require('./vault');
 const KEY_PLACE = require('./key-place');
 const OUT = require('./out-of-sight');
-const { signInUrl } = require('./pylon');
+const { PASSWORD, asksPassword } = require('./signed-out');
+const { asksCode } = require('./phone-page'), SIGNING = require('./signing');
 const SCR = require('./screens');
 // Handed in (main.js, give):
 //   ground: pushState kindOf sleep
@@ -127,8 +128,7 @@ async function learnIcon(c, pageUrl) {
 // What seals the vault and the devices' keys (src/key-place.js: where its key is).
 const sealer = () => KEY_PLACE.place({ dir: app.getPath('userData'), own: !!process.env.PYLON_DATA_DIR, safeStorage });
 
-// A website connection's signed-in page: where a tab of it lands when it leaves the sign-in
-// pages (the AWS console, after its sign-in). Its tab opens there, and the check looks there.
+// A website connection's signed-in page (its home): its tab opens there, and the check looks there.
 // A page that looks signed in: something to sign out with, or the account's own button ("Google
 // Account: …", "Your profile"), and no Sign in / Log in button on show. For a site signed in to
 // already (Gmail, after signing in to Google once), where no sign-in is ever seen.
@@ -150,98 +150,43 @@ function homeFrom(t, c) {
   if (c.home !== home) conns.update(c.id, { home });
   conns.setState(c.id, { state: 'ok', note: 'Signed in' });
 }
-// Still signed in? A quick look, without a tab: the connection's signed-in page, loaded in a
-// hidden page with Pylon's cookies, and where it ends up. Landing on a sign-in page means the
-// session ended (AWS's console signs out after hours, with a script that sends you on). Anything
-// else (offline, a slow site, one showing its sign-in at the same address) leaves the status as is.
-async function stillSignedIn(c) {
-  if (!c || c.kind !== 'web' || !c.home || c.state !== 'ok') return null;
+// A connection's page out of sight, with Pylon's cookies, once it has settled: fn(wc, its status) → what it shows. null: it didn't load.
+async function lookAt(c, url, fn) {
   const part = c.partition || PARTITION;
   readySession(part);
-  const v = new WebContentsView({ webPreferences: { partition: part, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
-  const wc = OUT.mark(v.webContents);
-  let unguard = () => {};
-  wc.setAudioMuted(true);
-  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
-  try {
-    let last = Date.now(), stopped = '';
-    wc.on('did-start-navigation', () => { last = Date.now(); });
-    // Its sign-in page answering says enough: it never opens. Some sites send a code the moment it
-    // does (GoDaddy), and nobody asked for one. (Passing through one and back is still signed in.)
-    unguard = guardSignIn(wc, (url) => { stopped = url; return true; });
-    const land = async (to) => {
-      last = Date.now();
-      stopped = '';
-      wc.loadURL(to).catch(() => {});
-      // Settled: no navigation for 3 s (or 25 s in all).
-      const until = Date.now() + 25000;
-      while (!stopped && Date.now() < until && (wc.isLoading() || Date.now() - last < 3000)) await new Promise((r) => setTimeout(r, 300));
-      if (stopped) wc.stop();
-      return stopped || wc.getURL();
-    };
-    let url = await land(c.home);
-    // The page it landed on after signing in can be one that's used once (Shopify's sign-up
-    // store picker goes back through its account chooser): the last page seen signed in says
-    // more. When that one still opens, it's the home from now on.
-    if (signInUrl(url) && c.lastOk && c.lastOk !== c.home) {
-      const again = await land(c.lastOk);
-      if (!signInUrl(again) && /^https?:/.test(again) && !wc.isLoading()) { conns.update(c.id, { home: c.lastOk }); return true; }
-    }
-    if (signInUrl(url)) {
-      const now = conns.get(c.id);
-      if (now && now.state === 'ok') { conns.setState(c.id, { state: 'needs', note: 'Signed out' }); pushState(); }
-      return false;
-    }
-    return /^https?:/.test(url) && !wc.isLoading() ? true : null;
-  } catch (e) { return null; } finally { unguard(); try { wc.close(); } catch (e) { /* gone */ } }
-}
-// A page out of sight with a store's sign-in, for a look (src/really-in.js).
-const peek = (partition) => { readySession(partition); return OUT.openOut(partition || PARTITION, guardSignIn); };
-// Does this page of the connection ask for a sign-in now? Looked at out of sight, so that the tab, with what's typed in it,
-// stays as it is until that's sure. code(url): what says so on a page. → true, false, or null: it didn't load.
-async function asksSignIn(c, url, code) {
-  const part = c.partition || PARTITION;
-  let still = Date.now(), failed = false, held = false; // (held for good: once stopped, the page it was on can start another)
-  readySession(part);
-  const p = OUT.openOut(part, (wc, fn) => guardSignIn(wc, (to) => { held = true; return fn(to); })), wc = p.wc;
-  wc.on('did-start-navigation', () => { still = Date.now(); });
+  const p = OUT.openOut(part), wc = p.wc;
+  let last = Date.now(), failed = false, status = 0;
+  wc.on('did-start-navigation', (e) => { if (e.isMainFrame) last = Date.now(); });
+  wc.on('did-navigate', (e, u, code) => { status = code; });
   try {
     wc.loadURL(url).catch((e) => { if (!/ABORTED/.test(e.message) || !wc.getURL()) failed = true; }); // (aborted with no page: the address was a file)
-    for (const until = Date.now() + 15000; Date.now() < until;) {
-      await new Promise((r) => setTimeout(r, 200));
-      if (held) return true;
+    for (const until = Date.now() + 25000; Date.now() < until;) {
+      await sleep(300);
       if (failed) return null;
-      if (wc.isLoadingMainFrame() || !/^https?:/.test(wc.getURL())) { still = Date.now(); continue; }
-      if (await Promise.race([wc.executeJavaScriptInIsolatedWorld(1200, [{ code: code(wc.getURL()) }]).catch(() => false), new Promise((r) => setTimeout(() => r(false), 3000))])) return true;
-      if (!wc.isLoading() && Date.now() - still > 2000) return false; // (a page drawn by scripts finds out a moment after it loaded)
+      if (wc.isLoadingMainFrame() || !/^https?:/.test(wc.getURL())) { last = Date.now(); continue; }
+      // (a page drawn by scripts, or sent on by one, finds out a moment after it loaded: a form shown until then says nothing. Some never stop loading.)
+      if (Date.now() - last > (wc.isLoading() ? 8000 : 2500)) return await fn(wc, status);
     }
-    return held;
+    return null;
   } catch (e) { return null; } finally { p.close(); }
 }
-// A page Pylon opens by itself, not one the person is looking at: when a site's sign-in page
-// answers in it (the page itself, not a pass through one and back), fn(url) says whether it's held
-// back before anything on it runs. Only while one is watched does a store see its responses.
-// (A sign-in that passes through a page answering 200 and moving on by script, as Microsoft's and
-// some work SAML ones do, reads as signed out here: look here first when one says so wrongly.)
-const signGuards = new Map(); // webContents id → fn
-const guardedStores = new Map(); // session → how many pages are watched in it
-function guardSignIn(wc, fn) {
-  const id = wc.id, ses = wc.session;
-  signGuards.set(id, fn);
-  const n = guardedStores.get(ses) || 0;
-  if (!n) ses.webRequest.onHeadersReceived((d, cb) => {
-    const f = d.resourceType === 'mainFrame' && d.statusCode >= 200 && d.statusCode < 300 && signGuards.get(d.webContentsId);
-    cb(f && signInUrl(d.url) && f(d.url) ? { cancel: true } : {});
-  });
-  guardedStores.set(ses, n + 1);
-  let done = false;
-  return () => {
-    if (done) return;
-    done = true;
-    signGuards.delete(id);
-    const m = (guardedStores.get(ses) || 1) - 1;
-    if (m) guardedStores.set(ses, m); else { guardedStores.delete(ses); ses.webRequest.onHeadersReceived(null); }
-  };
+// Does this page of the connection ask for a password now? The tab, with what's typed in it, stays as it is. → true, false, or null: can't tell.
+const evalOut = (wc, code) => Promise.race([wc.executeJavaScriptInIsolatedWorld(1200, [{ code }]).catch(() => false), sleep(3000).then(() => false)]);
+const asksSignIn = (c, url) => lookAt(c, url, (wc) => evalOut(wc, PASSWORD));
+// Does this page show them in now? It opens at its own address with no box for a password or a code, and has a way to sign out.
+// Without one only when it was seen asking for a password (asked), and they stand somewhere else (at): a step in between may have
+// no box (“Check your phone”), and a front page never has. An error says nothing.
+const showsIn = (c, url, asked, at) => lookAt(c, url, async (wc, status) => status < 400 && SIGNING.samePage(wc.getURL(), url)
+  && !(await evalOut(wc, PASSWORD)) && !(await asksCode({ wc, evalIsolated: (code) => evalOut(wc, code) }, true))
+  && ((asked && !SIGNING.samePage(url, at)) || !!(await evalOut(wc, LOOKS_SIGNED_IN))));
+// Still signed in? A quiet look at the page they were in at. Only one that asks for a password says no (AWS's console sends
+// you on to one after hours); anything else (offline, a slow site) leaves the status as is. Where they landed after signing in
+// can be a page that's used once (Shopify's sign-up store picker): the last one seen signed in says more then, and is the home from now on.
+async function stillSignedIn(c) {
+  if (!c || c.kind !== 'web' || !c.home || c.state !== 'ok' || await asksSignIn(c, c.home) !== true) return;
+  if (c.lastOk && c.lastOk !== c.home && await asksSignIn(c, c.lastOk) === false) { conns.update(c.id, { home: c.lastOk }); return; }
+  const now = conns.get(c.id);
+  if (now && now.state === 'ok') { conns.setState(c.id, { state: 'needs', note: 'Signed out' }); pushState(); }
 }
 const lookedAt = new Map(); // connection id → when it was last looked at quietly
 function lookAgain(c, minMs) {
@@ -249,53 +194,27 @@ function lookAgain(c, minMs) {
   lookedAt.set(c.id, Date.now());
   stillSignedIn(c).catch(() => {});
 }
+// A page that loaded tells whether they're in, by what it shows (not while they sign in there: rememberSignIn, src/pylon.js).
+// t.asks: it asks for a password. t.inAt: when it last showed them in.
 const lastOkAt = new Map(); // connection id → when its last signed-in page was written
 function learnHome(t) {
   if (kindOf(t) !== 'web' || !/^https?:/.test(t.url)) return;
-  if (t.private && !t.leftOff) return; // a step of signing in: where that ends is noted when it's over (rememberSignIn)
-  // A window a page opened to sign in somewhere else ("Continue with Google", "Connect Slack"),
-  // and the page it hands the answer to: not this site's own sign-in, nor its home.
-  if (t.opener && tabs.get(t.opener.id)) {
-    const on = connOfTab(t);
-    if (signInUrl(t.url) && on && on.kind === 'web' && SV.siteOf(t.url) !== SV.siteOf(on.url)) t.forOther = true;
-    if (t.forOther) return;
-  }
-  if (signInUrl(t.url)) {
-    t.wasSignIn = true;
-    // Its sign-in page: whatever the status said, it needs signing in now. Not when it only passes by (a site that sends
-    // one through its sign-in and back).
-    clearTimeout(t.signSoon);
-    t.signSoon = setTimeout(() => {
-      if (t.wc.isDestroyed() || !signInUrl(t.url) || (t.private && !t.leftOff)) return;
-      const c = connOfTab(t);
-      if (c && c.kind === 'web' && c.state !== 'needs') conns.setState(c.id, { state: 'needs', note: 'Needs you to sign in' });
-    }, 1500);
-    // The page after it may load for good (one that keeps asking its server): it counts once it's drawn, and has stayed.
-    if (!t.signNext) {
-      t.signNext = true;
-      t.wc.once('dom-ready', () => { t.signNext = false; const at = t.url; setTimeout(() => { if (t.wasSignIn && !t.wc.isDestroyed() && t.url === at) learnHome(t); }, 2000); });
-    }
-    return;
-  }
-  if (!t.wasSignIn) {
-    const c = connOfTab(t);
-    // Signed in and somewhere on the site: the last such page, for the quiet look (stillSignedIn).
-    if (c && c.kind === 'web' && c.home && c.state === 'ok') {
-      let at = '';
-      try { const u = new URL(t.url); at = u.origin + u.pathname; } catch (e) { /* no address */ }
-      if (at && at !== c.lastOk && at !== c.home && Date.now() - (lastOkAt.get(c.id) || 0) > 60000) { lastOkAt.set(c.id, Date.now()); conns.update(c.id, { lastOk: at }); }
-    }
-    // Never seen signing in here: if the page shows it's signed in already, that's its home.
-    if (c && c.kind === 'web' && !c.home && !t.lookedSignedIn) {
-      t.lookedSignedIn = true;
-      setTimeout(() => { looksSignedIn(t).then((yes) => { const n = conns.get(c.id); if (yes && n && !n.home && !t.wc.isDestroyed() && !(t.private && !t.leftOff) && connOfTab(t) === n) homeFrom(t, n); }); }, 1500);
-    }
-    return;
-  }
-  t.wasSignIn = false;
-  const c = connOfTab(t);
-  if (!c || c.kind !== 'web') return;
-  homeFrom(t, c);
+  clearTimeout(t.lookSoon);
+  t.lookSoon = setTimeout(async () => { // (not at a page that only passes by)
+    const own = () => { const c = !t.wc.isDestroyed() && !(t.private && !t.leftOff) && connOfTab(t); return c && c.kind === 'web' && (!t.opener || SV.siteOf(t.url) === SV.siteOf(c.url)) ? c : null; }; // (a window to sign in somewhere else isn't this site's)
+    if (t.wc.isDestroyed() || t.manual) return;
+    const url = t.url, asks = await asksPassword(t), is = !asks && await looksSignedIn(t), c = own();
+    if (t.wc.isDestroyed() || t.url !== url) return;
+    const was = t.asks;
+    t.asks = asks;
+    if (!c) return;
+    if (asks) { if (c.state !== 'needs') conns.setState(c.id, { state: 'needs', note: 'Needs you to sign in' }); return; }
+    if (is) { t.inAt = Date.now(); if (!c.home || was) { homeFrom(t, c); return; } if (c.state !== 'ok') conns.setState(c.id, { state: 'ok', note: 'Signed in' }); }
+    // Somewhere on the site, signed in: the last such page, for the quiet look.
+    let at = '';
+    try { const u = new URL(url); at = u.origin + u.pathname; } catch (e) { return; }
+    if (is && at !== c.lastOk && at !== c.home && Date.now() - (lastOkAt.get(c.id) || 0) > 60000) { lastOkAt.set(c.id, Date.now()); conns.update(c.id, { lastOk: at }); }
+  }, 1500);
 }
 
 // Sites for what's typed into "Add a connection" (linkedin → www.linkedin.com): the ones you've
@@ -470,6 +389,6 @@ async function fillAndSend(tab, item) {
 }
 
 module.exports = { take,
-  ownStore, sharedConn, eachSession, readySession, allStores, look, learnIcon, sealer, looksSignedIn, homeFrom, peek,
-  asksSignIn, guardSignIn, lookAgain, learnHome, siteSuggest, ensureWebTab, letGo, pageBeside, followTab, googleButton,
+  ownStore, sharedConn, eachSession, readySession, allStores, look, learnIcon, sealer, looksSignedIn, homeFrom,
+  asksSignIn, showsIn, lookAgain, learnHome, siteSuggest, ensureWebTab, letGo, pageBeside, followTab, googleButton,
   pressGoogle, fillAndSend };

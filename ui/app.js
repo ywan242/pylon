@@ -57,7 +57,6 @@ const CUE = { running: ['run', 'Working'], needs: ['needs', 'Needs you'], waits:
 const cue = (k, title) => (k && CUE[k] ? `<span class="cue ${CUE[k][0]}" role="img" aria-label="${esc(title || CUE[k][1])}" title="${esc(title || CUE[k][1])}"></span>` : '');
 /* A row's ⋯ (on hover, where its status cue is): a menu of what to do with it. Rename happens in
    the row itself; removing or deleting asks in the menu. */
-let dragTheirs = ''; // someone else's project, being dragged
 const RM = { kind: '', id: '', confirm: false };
 const RN = { kind: '', id: '', value: '', err: '', fresh: false };
 const DOTS = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>';
@@ -297,30 +296,32 @@ function agentRow(t, depth) {
   const pad = `style="padding-left:${10 + depth * 16}px"`;
   const av = mark(t.title), own = !t.there, of = t.there && projectBy(t.project), off = of && of.there && !of.there.on; // (one of someone else's project stays where it is)
   if (RN.kind === 'agent' && RN.id === t.id) return renameRow('trow arow' + (on ? ' on' : ''), av).replace('class="trow', `${pad} class="trow`);
-  return `<button class="trow arow ${on ? 'on' : ''} ${menuOn('agent', t.id) ? 'menu' : ''}${off ? ' off' : ''}" ${pad} ${own ? `draggable="true" data-agent="${esc(t.id)}" ` : ''}data-task="${esc(t.id)}" title="${esc(t.paused || t.about || t.title)}">${av}<span class="name">${esc(t.title)}</span>${cue(k, title)}${own ? dots('agent', t.id) : ''}</button>`;
+  return `<button class="trow arow ${on ? 'on' : ''} ${menuOn('agent', t.id) ? 'menu' : ''}${off ? ' off' : ''}" ${pad} data-d="${depth}" ${own ? `draggable="true" data-agent="${esc(t.id)}" ` : ''}data-task="${esc(t.id)}" title="${esc(t.paused || t.about || t.title)}">${av}<span class="name">${esc(t.title)}</span>${cue(k, title)}${own ? dots('agent', t.id) : ''}</button>`;
 }
-// A workspace's agents, each followed by its team, oldest first (an agent stays where you put it);
-// Assistant, the one Pylon comes with, before them.
+// A workspace's agents, each followed by its team, in the user's order (src/order.js gives each its number, n).
 const projectBy = (id) => (S.projects || []).find((p) => p.id === id) || null;
 const projectsOf = (ws) => (S.projects || []).filter((p) => p.ws === ws);
 const ownProjects = (ws) => projectsOf(ws).filter((p) => !p.there); // not those of others, shared with the user: nobody is put on one here
 // Someone else's, shared with the user: whose it is, and that their Mac is off. (Its agents stand under it, also a single one of the same name: a project always looks like one.)
 const whose = (p) => `<span class="yof">${esc(p.there.from)}${p.there.on ? '' : ', offline'}</span>`;
-const theirsCls = (p) => (dragTheirs === p.id ? ' dragged' : '');
 // A project's row: a place, so a plain icon as Apps has, no letter and no working mark (docs/PROJECTS.md).
 function projectRow(p) {
   const on = S.src === 'project:' + p.id, ico = `<span class="pico">${ic16(p.pylon ? MI.pylon : MI.box, 16)}</span>`;
   if (RN.kind === 'project' && RN.id === p.id) return renameRow('trow' + (on ? ' on' : ''), ico);
-  return `<button class="trow prow ${on ? 'on' : ''} ${menuOn('project', p.id) ? 'menu' : ''}${p.there ? `${p.there.on ? '' : ' off'}${theirsCls(p)}` : ''}" ${p.there ? `draggable="true" data-theirs="${esc(p.id)}" ` : ''}data-project="${esc(p.id)}" title="${esc(p.name)}">${ico}<span class="name">${esc(p.name)}</span>${p.there ? whose(p) : ''}${dots('project', p.id)}</button>`;
+  return `<button class="trow prow ${on ? 'on' : ''} ${menuOn('project', p.id) ? 'menu' : ''}${p.there ? (p.there.on ? '' : ' off') : ''}" draggable="true" data-project="${esc(p.id)}" title="${esc(p.name)}">${ico}<span class="name">${esc(p.name)}</span>${p.there ? whose(p) : ''}${dots('project', p.id)}</button>`;
 }
 // A workspace's projects, each followed by the agents on it; then the agents on none.
 const wsTree = (ws, agents) => projectsOf(ws).map((p) => projectRow(p) + agentTree(agents.filter((t) => t.project === p.id), 1)).join('') + agentTree(agents.filter((t) => !projectBy(t.project)));
 function agentTree(list, from) {
   const ids = new Set(list.map((t) => t.id)), out = [];
-  const kids = (p) => list.filter((t) => (t.parent && ids.has(t.parent) ? t.parent : '') === p).sort((a, b) => !!b.assistant - !!a.assistant || (a.created || 0) - (b.created || 0));
+  const kids = (p) => list.filter((t) => (t.parent && ids.has(t.parent) ? t.parent : '') === p).sort((a, b) => a.n - b.n);
   const walk = (p, d) => { for (const t of kids(p)) { out.push(agentRow(t, d)); walk(t.id, d + 1); } };
   walk('', from || 0);
   return out.join('');
+}
+function wsBody(w) {
+  const agents = (S.tasks || []).filter((t) => t.ws === w.id && t.agent);
+  return wsTree(w.id, agents) + (agents.length || projectsOf(w.id).length ? '' : `<button class="trow newag" data-wsadd="${esc(w.id)}"><span class="plusm">${PLUS}</span><span class="name">New agent</span></button>`);
 }
 function wsGroups() {
   if (!S.ws) return '';
@@ -329,10 +330,9 @@ function wsGroups() {
     const mine = all.filter((t) => t.ws === w.id && t.agent), folded = FOLD.has(w.id), cur = w.id === S.ws.cur;
     const n = mine.filter((t) => t.status === 'needs').length;
     const label = RN.kind === 'ws' && RN.id === w.id ? renameRow('wsl', '')
-      : `<div class="wsl ${cur ? 'cur' : ''} ${menuOn('ws', w.id) ? 'menu' : ''}" data-wsl="${esc(w.id)}"><button class="wsn" data-wsfold="${esc(w.id)}" aria-expanded="${!folded}" title="${esc(w.folder)}"><span class="chev ${folded ? 'shut' : ''}">${CHEV}</span><span class="name">${esc(w.name)}</span>${folded && n ? '<span class="cue needs"></span>' : ''}</button>${filesBtn(w)}<span class="wsplus" role="button" data-wsadd="${esc(w.id)}" aria-label="New agent in ${esc(w.name)}" title="New agent here">${PLUS}</span>${dots('ws', w.id)}</div>`;
+      : `<div class="wsl ${cur ? 'cur' : ''} ${menuOn('ws', w.id) ? 'menu' : ''}" draggable="true" data-wsl="${esc(w.id)}"><button class="wsn" data-wsfold="${esc(w.id)}" aria-expanded="${!folded}" title="${esc(w.folder)}"><span class="chev ${folded ? 'shut' : ''}">${CHEV}</span><span class="name">${esc(w.name)}</span>${folded && n ? '<span class="cue needs"></span>' : ''}</button>${filesBtn(w)}<span class="wsplus" role="button" data-wsadd="${esc(w.id)}" aria-label="New agent in ${esc(w.name)}" title="New agent here">${PLUS}</span>${dots('ws', w.id)}</div>`;
     if (folded) return `<div class="wsg">${label}</div>`;
-    const agents = mine.filter((t) => t.agent);
-    return `<div class="wsg">${label}<div class="tlist">${wsTree(w.id, agents)}${agents.length || projectsOf(w.id).length ? '' : `<button class="trow newag" data-wsadd="${esc(w.id)}"><span class="plusm">${PLUS}</span><span class="name">New agent</span></button>`}</div></div>`;
+    return `<div class="wsg">${label}<div class="tlist">${wsBody(w)}</div></div>`;
   }).join('');
   return h;
 }
@@ -708,44 +708,6 @@ document.addEventListener('drop', (e) => {
   }
   api.invoke('shelf-drop', { ws: t.dataset.wsl, paths }).then((n) => sideToast(n ? `Adding ${n === 1 ? 'a file' : `${n} files`} to Files` : 'Those can’t be added.')).catch((err) => sideToast(plainErr(err)));
 });
-// Dragging an agent onto another puts it under that one; onto a project, on it; onto a workspace's label, at its top level.
-let dragId = '';
-document.addEventListener('dragstart', (e) => { const r = e.target.closest && e.target.closest('[data-agent]'); if (!r) return; dragId = r.dataset.agent; e.dataTransfer.effectAllowed = 'copyMove'; e.dataTransfer.setData('text/plain', dragId); e.dataTransfer.setData(`pylon/agent-${dragId}`, dragId); }); // (its number in the type too: a project's page, which it may be dropped on, reads only that before the drop)
-document.addEventListener('dragend', () => { dragId = ''; document.querySelectorAll('.dropon').forEach((x) => x.classList.remove('dropon')); });
-const dropAt = (e) => (dragId && e.target.closest ? e.target.closest('[data-agent], [data-project], [data-wsl]') : null);
-document.addEventListener('dragover', (e) => {
-  const t = dropAt(e);
-  document.querySelectorAll('.dropon').forEach((x) => { if (x !== t) x.classList.remove('dropon'); });
-  if (!t || t.dataset.agent === dragId) return;
-  e.preventDefault(); e.dataTransfer.dropEffect = 'move'; t.classList.add('dropon');
-});
-document.addEventListener('drop', (e) => {
-  const t = dropAt(e);
-  if (!t || t.dataset.agent === dragId) return;
-  e.preventDefault();
-  const id = dragId; dragId = '';
-  document.querySelectorAll('.dropon').forEach((x) => x.classList.remove('dropon'));
-  const me = (S.tasks || []).find((x) => x.id === id);
-  if (t.dataset.project) { if ((projectBy(t.dataset.project) || {}).there) return; api.invoke('agent-project', { id, project: t.dataset.project }).catch((err) => sideToast(plainErr(err))); }
-  else if (t.dataset.agent) api.invoke('agent-under', { id, parent: t.dataset.agent }).catch((err) => sideToast(String(err.message || err)));
-  else if (me && me.ws !== t.dataset.wsl) api.invoke('agent-move', { id, ws: t.dataset.wsl }).catch((err) => sideToast(String(err.message || err)));
-  else api.invoke('agent-under', { id, parent: '' }).catch((err) => sideToast(plainErr(err)));
-});
-// Someone else's project, dragged onto another workspace's label, moves there with its agents. (dragTheirs: above, as its row says it)
-const theirsAt = (e) => { const t = dragTheirs && e.target.closest && e.target.closest('[data-wsl]'), p = t && projectBy(dragTheirs); return p && p.ws !== t.dataset.wsl ? t : null; };
-document.addEventListener('dragstart', (e) => { const r = e.target.closest && e.target.closest('[data-theirs]'); if (!r) return; dragTheirs = r.dataset.theirs; setTimeout(() => { if (dragTheirs) r.classList.add('dragged'); }, 0); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('pylon/project', dragTheirs); });
-// (Its row may have been drawn anew meanwhile, and then no dragend comes; the mouse moves only once it's over.)
-const theirsLeft = () => { if (dragTheirs) { dragTheirs = ''; document.querySelectorAll('.dragged').forEach((x) => x.classList.remove('dragged')); } };
-document.addEventListener('dragend', theirsLeft);
-document.addEventListener('mousemove', (e) => { if (!e.buttons) theirsLeft(); });
-document.addEventListener('dragover', (e) => { const t = theirsAt(e); if (t) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; t.classList.add('dropon'); } });
-document.addEventListener('drop', (e) => {
-  const t = theirsAt(e);
-  if (!t) return;
-  e.preventDefault(); t.classList.remove('dropon');
-  api.invoke('project-move', { id: dragTheirs, ws: t.dataset.wsl }).catch((err) => sideToast(plainErr(err)));
-  theirsLeft();
-});
 const SUX = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 2l6 6M8 2l-6 6"/></svg>';
 const SUTICK = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.5l2.3 2.3 4.7-5.3"/></svg>';
 // Set up and ready: its row goes by itself after ten seconds, once someone is there to see it (commands-main.js looks).
@@ -796,7 +758,7 @@ function renderSide() {
     + navRow('allconns', onConns, ICON.plug, 'Connections', 0, waits ? `<span class="cue needs"></span><span class="count">${waits}</span>` : '')
     + busy.slice(0, 5).map(setupRow).join('') + (busy.length > 5 ? `<button class="row dim" data-src="allconns"><span class="ico"></span><span class="name">${busy.length - 5} more</span></button>` : ''));
   // Each workspace with its agents and tasks: none hidden behind a Show more; the list scrolls.
-  put($('tasks'), groups);
+  if (!DRAG.held()) put($('tasks'), groups); // (drag.js)
   put($('setNav'), aiRow() + macRow() + micRow());
   renderRowMenu();
   const i = $('rnInput');

@@ -63,7 +63,7 @@ const WATCH = require('./watch');
 const WATCHWAIT = require('./watch-wait');
 let watches = null, watchWaits = null; // connections' watches, once Pylon is up, and what they wait for the user for
 const CAL = require('./calendar');
-const { makePylon, signInUrl } = require('./pylon');
+const { makePylon } = require('./pylon');
 const VOICE = require('./voice');
 const SSHKEYS = require('./ssh-keys');
 const design = require('./design');
@@ -136,7 +136,7 @@ const SERVE_ = require('./serve-main'), { designChanged, designCmd, watchDesign,
 const SHARE_ = require('./share-main'), { shareNow, appShareNow, catalogNow, startSharing, linksEarly, linkOpened, connectedNotice, usageNotice } = SHARE_;
 const SHELF_ = require('./shelf-main'), { shelfStale, suggestPin } = SHELF_;
 const SIGNIN_ = require('./signin-main'), { accountsOf, signInWith, signInCard } = SIGNIN_;
-const SITES_ = require('./sites-main'), { eachSession, readySession, learnIcon, sealer, peek, asksSignIn, guardSignIn, lookAgain, ensureWebTab, pageBeside, followTab } = SITES_;
+const SITES_ = require('./sites-main'), { eachSession, readySession, learnIcon, sealer, asksSignIn, showsIn, lookAgain, ensureWebTab, pageBeside, followTab } = SITES_;
 const STATE_ = require('./state-main'), { thereFrom } = STATE_;
 const TABS_ = require('./tabs-main'), { normalize, connOfTab, giveKeys, showSource } = TABS_;
 const TALK_ = require('./talk-main'), { talkStart, talkSeen } = TALK_;
@@ -420,7 +420,7 @@ async function start() {
     // The other workspaces' folders, closed to a task's agent (one that changes Pylon reads them all).
     shutTo,
     signedInLate: (id, name) => lateSaid(id, `Signed in to ${name}`, `[The user signed in to ${name}, from the card that stayed open.]\n\n[From Pylon: carry on with what needed it.]`),
-    peek, connOfTab, conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, askWhom: MESSAGES_.askWhom, askLead: MESSAGES_.askLead, askBack: MESSAGES_.askBack, leadCard: MESSAGES_.leadCard, calledOff, keepRun: (id, x) => { const run = (conns.task(id) || {}).run; if (run) DID.script(run, x); }, runOver: (id, key) => { const run = (conns.task(id) || {}).run; if (run) DID.scriptOver(run, key); }, asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, inboxGot, codexCompacts: RUN_.codexCompacts, handings: () => handingsNow(), ensureWebTab, pageBeside, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
+    connOfTab, conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, askWhom: MESSAGES_.askWhom, askLead: MESSAGES_.askLead, askBack: MESSAGES_.askBack, leadCard: MESSAGES_.leadCard, calledOff, keepRun: (id, x) => { const run = (conns.task(id) || {}).run; if (run) DID.script(run, x); }, runOver: (id, key) => { const run = (conns.task(id) || {}).run; if (run) DID.scriptOver(run, key); }, asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, inboxGot, codexCompacts: RUN_.codexCompacts, handings: () => handingsNow(), ensureWebTab, pageBeside, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
     newTask: agentNewTask, agentTools, forTurn, thereFrom, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     didThing, inFront: seenNow, showThing, openThing: openFor,
     madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), ctx.task, ctx.who); } },
@@ -469,7 +469,7 @@ async function start() {
     seen: () => { seenTask(); pushState(); sendPages('tasks', null); }, // a setup said how it goes
     addConn: (spec) => {
       const keyNote = spec.kind === 'ssh' ? adoptKey(spec) : '';
-      // Gmail added by an agent has a sign-in of its own: the one in Settings › Email has its switch there.
+      // Gmail added by an agent has a sign-in of its own: the one the user signed in to for their email isn't one of those.
       const c = conns.add(spec.kind === 'web' && mailNow().isMail(spec.url) ? Object.assign({ own: true }, spec) : spec);
       pushState();
       if (c.kind !== 'ssh') learnIcon(c, '').catch(() => {});
@@ -478,7 +478,7 @@ async function start() {
     },
     checkSsh,
     sshConnect,
-    asksSignIn,
+    asksSignIn, showsIn,
     sshWhy: (c) => (terms.get(c.id) || {}).why || null,
     // An agent's command on a host whose terminal is open: shown there as it runs, in the agent's
     // color, so the user sees what's being done on their server. (Its output goes to the agent.)
@@ -539,8 +539,8 @@ async function start() {
   } catch (err) { /* none */ }
   Object.assign(keeperRef, makeKeeper({ vault, conns, approve: approveWhy, sshDir: pylon.sshDir, downloadsDir: () => path.join(workspaces.dir(wsNow()), 'Downloads'), checkSsh, onVault: () => sendPages('vault', vault.forUser()) }));
   conns.on('change', pushState);
-  // Settings names the connections that share the email's sign-in: added, renamed, removed or signed out.
-  conns.on('change', () => { if (emailNames() !== emailNamedNow()) { setEmailNamed(emailNames()); sendPages('email', null); } });
+  // Settings › You goes by the connections that share the email's sign-in: added, renamed, removed or signed out.
+  conns.on('change', () => { if (emailNames() !== emailNamedNow()) { setEmailNamed(emailNames()); sendPages('google-id', null); } });
   conns.on('tasks', () => M.time('on tasks', () => { M.time('voiceTasks', voiceTasks); M.time('watchTasks', watchTasks); M.time('syncOld', syncOld); M.time('syncComments', syncComments); heldEnds(); team().changed(); pushState(); sendPages('tasks', null); }));
   setInterval(() => M.time('dashTick', () => SCR.each(dashTick)), 20000); // (what each screen shows)
   // Test copies still open from before Pylon started anew: nobody is using them, so they close.
@@ -706,18 +706,11 @@ async function start() {
   const urls = process.argv.filter((a) => /^https?:\/\//.test(a));
   if (urls.length) urls.forEach((u) => tabs.open(u));
   else if (settings.get('restoreTabs') && saved && saved.v === 2 && saved.tabs.length) {
-    // A site's sign-in page isn't brought back, and a tab whose sign-in page answers as it comes back
-    // closes (passing through one and back is fine):
+    // A page that asked for a password isn't brought back:
     // opening it can send a code nobody asked for (GoDaddy does). Its connection says to sign in.
     // Welcome isn't brought back: it opens again by itself while it's still needed. Nor is Set up, a page Pylon had.
-    for (const x of saved.tabs.filter((y) => !/^browser:\/\/(build(er)?\/|task\/(?!\?(.*&)?id=)|settings\/\?welcome=1|home\/(?!\?))/.test(y.url) && !signInUrl(y.url))) {
-      const ready = (t) => {
-        if (!/^https?:/.test(x.url)) return;
-        const off = guardSignIn(t.wc, () => { if (tabs.active === t || t.asked) return false; setImmediate(() => { if (tabs.get(t.id) && tabs.active !== t) tabs.close(t.id); }); return true; });
-        setTimeout(off, 20000);
-        t.wc.once('destroyed', off);
-      };
-      const t = tabs.open(x.url, { later: true, ready, src: conns.get(x.src) ? x.src : conns.partitionOf(x.conn) ? x.conn : '' });
+    for (const x of saved.tabs.filter((y) => !/^browser:\/\/(build(er)?\/|task\/(?!\?(.*&)?id=)|settings\/\?welcome=1|home\/(?!\?))/.test(y.url) && !y.asks)) {
+      const t = tabs.open(x.url, { later: true, src: conns.get(x.src) ? x.src : conns.partitionOf(x.conn) ? x.conn : '' });
       t.before = true; // (whose workspace it was used in isn't known: goneTo)
       if (x.conn && conns.get(x.conn)) { t.conn = x.conn; t.agentTab = true; }
     }

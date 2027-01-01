@@ -83,6 +83,15 @@ const clean = (where, s) => { for (const x of PRIVATE) assert(!s.toLowerCase().i
   } }, usage: { input_tokens: 12, cache_creation_input_tokens: 88, cache_read_input_tokens: 700, output_tokens: 7 } };
   for (let i = 0; i < 2; i++) Runner.prototype.counted.call({ emit, from: 'resumed' }, event);
   assert.deepStrictEqual(U.today().tokens[model], { new: 231, again: 3200, out: 67 });
+  assert.deepStrictEqual(U.inputSplit(), { [model]: { fresh: 12, writes: 88 } });
+  U.save();
+  begin('http://test/usage');
+  event.modelUsage[model].cacheCreationInputTokens += 21;
+  event.modelUsage[model].inputTokens += 3;
+  for (let i = 0; i < 2; i++) Runner.prototype.counted.call({ emit, from: 'resumed' }, event);
+  assert.deepStrictEqual(U.inputSplit(), { [model]: { fresh: 15, writes: 109 } });
+  assert.deepStrictEqual(U.today().tokens[model], { new: 255, again: 3200, out: 67 });
+  assert(!('inputSplit' in U.today()));
   // A loud day stays within its size, and one loud fault leaves room.
   for (let i = 0; i < 500; i++) U.threw(mess(new TypeError(p)));
   assert(U.today().wrong.filter((w) => w.at === 'tabs.js:412' && w.step === 'other' && w.type === 'TypeError').length <= 20);

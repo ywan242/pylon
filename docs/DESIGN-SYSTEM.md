@@ -517,6 +517,12 @@ Drawn in the design "Nimble and light"; every animation should feel nimble and l
     What an app made by a person animates itself is at its end at once.
 12. Scrolling to a place goes there at once.
 
+### Dragging
+
+Where it will land shows as a slot between rows, or as the row lit in the accent color; nothing else marks it. Rows make room and the
+copy flies into its place at 720px a second, 160ms at most. Where it can't go nothing lights, and it goes back. A click that
+slips a few pixels is still a click. The left panel's (ui/drag.js) is the one to follow.
+
 ### A conversation
 
 `ui/pages/moving.js` (and `saying.js`, for an answer being written; on the phone `phone/saying.js`; what both share is in

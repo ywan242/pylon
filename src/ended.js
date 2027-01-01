@@ -3,34 +3,12 @@
 // One refusal says little: a 401 or 403 is also what a page this account may not see answers. So what worked before
 // is asked again: refused now too, the sign-in is over. Only Pylon looks; an agent gets none of it.
 
-// A page or a box over it that says so in words, with no box for a password: “Your session has expired. Sign in again”.
-const WORDS = String.raw`your (\w+ )?(session|sign-?in|log-?in) (has |have |is |was )?(now )?(expired|timed out|ended)|session (has )?(expired|timed out)|(signed|logged) you out|you(.ve| have| were|.re)? (been )?(automatically )?(signed|logged) out|(sign|log) (back )?in again`;
-const SAYS = `(() => {
-  const W = new RegExp(${JSON.stringify(WORDS)}, 'i');
-  const shown = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
-  const label = (e) => String(e.innerText || e.value || e.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim();
-  const press = (o) => [...o.querySelectorAll('a, button, input[type=submit], [role=button]')];
-  const door = (o) => press(o).some((e) => shown(e) && !e.closest('nav, header') && /^(sign|log) ?(back )?in( again| (to|with) .{2,30})?$/i.test(label(e)));
-  // Said to who reads it, not about it: a help page has “If you see ‘Your session has expired’ …”.
-  const tells = (t) => t.split(/\\n|[.!?](?=\\s)/).some((s) => { const m = W.exec(s); return m && s.length < 200 && !/\\b(if|when|whenever|why|how|what|says?|see|seeing|message|error)\\b|["“‘«]\\s*$/i.test(s.slice(0, m.index)); });
-  const says = (o) => { const t = String(o.innerText || '').trim(); return t.length < 1500 && tells(t) && door(o); };
-  if ([...document.querySelectorAll('dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]')].some((e) => shown(e) && says(e))) return true;
-  return !!document.body && !press(document).some((e) => /^(sign|log) ?(out|off)$/i.test(label(e))) && says(document.body);
-})()`;
-// A page that asks who you are, without a password yet (a company's own sign-in, on another site).
-const ASKS_WHO = `(() => {
-  const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  const label = (e) => String(e.innerText || e.value || '').replace(/\\s+/g, ' ').trim();
-  return String((document.body && document.body.innerText) || '').trim().length < 1500
-    && [...document.querySelectorAll('input')].some((e) => shown(e) && (e.type === 'email' || /username|email/.test(e.autocomplete) || /^(e-?mail|user(name)?|identifier|login(fmt)?)$/i.test(e.name)))
-    && [...document.querySelectorAll('button, input[type=submit], [role=button]')].some((e) => shown(e) && /^(next|continue|(sign|log) ?in)$/i.test(label(e)));
-})()`;
-
-// o: signInUrl(url), sameSite(a, b)
+// o: sameSite(a, b)
 function makeEnded(o) {
   const good = new Map(); // connection id → [{ url, headers }], calls that only read and were answered, the latest first
   const fine = new Map(); // connection id → { a refused call: when it turned out to be about that call alone }
-  const said = new RegExp(WORDS, 'i'), signIn = /session|expired|unauthenticated|not authenticated|(sign|log)(ged|ed)?[ -]?in\b/i;
+  const shut = new Map(); // connection id → those of good that were refused at the last look
+  const signIn = /session|expired|unauthenticated|not authenticated|(sign|log)(ged|ed)?[ -]?in\b/i;
   const READS = /^(GET|HEAD|OPTIONS)$/i;
   // An address made for one call: asked again it's refused, signed in or not.
   const ONCE = /[?&](ticket|token|t|nonce|sig|signature|code|key|expires|once|x-amz-[a-z-]+)=/i;
@@ -46,13 +24,11 @@ function makeEnded(o) {
     return v === 'out' && !READS.test(method || 'GET') && r.url && pathOf(r.url) !== pathOf(asked) ? 'maybe' : v;
   }
   function verdict(asked, r) {
-    if (o.signInUrl(asked)) return ''; // (the sign-in page itself was asked for)
     if (r.error || !r.status) return 'maybe'; // sent on to another site's sign-in, a call can't follow: the page only hears that it failed
     if (r.status === 401) return 'out';
     const text = String(r.text || '').slice(0, 4000);
     if (r.status === 403) return signIn.test(text) ? 'out' : '';
-    if (r.url && r.url !== asked && o.signInUrl(r.url)) return 'out';
-    if (/html/.test(r.type || '') && r.url && pathOf(r.url) !== pathOf(asked) && (/<input[^>]+type=["']?password/i.test(text) || said.test(text.replace(/<[^>]+>/g, ' ')))) return 'out';
+    if (/html/.test(r.type || '') && r.url && pathOf(r.url) !== pathOf(asked) && /<input[^>]+type=["']?password/i.test(text)) return 'out';
     return '';
   }
   // headers: those it went with; kept by Pylon only, as the page's own are.
@@ -70,7 +46,7 @@ function makeEnded(o) {
     for (const x of tab.reqs.values()) {
       if (x.kept || !(x.done || x.status) || x.time < since || !/^(fetch|xhr)$/i.test(x.type || '') || !o.sameSite(x.from || x.url, conn.url)) continue;
       const sent = x.from && x.from !== x.url; // sent on to another address
-      if (x.failed ? !/ABORTED/.test(x.failed) : [401, 403].includes(x.status) || (sent && (o.signInUrl(x.url) || /html/.test(x.mime)))) out.push({ method: x.how || x.method, url: x.from || x.url, sure: READS.test(x.how || x.method) || (!sent && [401, 403].includes(x.status)) });
+      if (x.failed ? !/ABORTED/.test(x.failed) : [401, 403].includes(x.status) || (sent && /html/.test(x.mime))) out.push({ no: [401, 403].includes(x.status), method: x.how || x.method, url: x.from || x.url, sure: READS.test(x.how || x.method) || (!sent && [401, 403].includes(x.status)) });
       else if (x.method === 'GET' && x.status === 200 && !sent && /json/.test(x.mime)) worked(conn.id, x.url, Object.fromEntries(Object.entries(x.headers || {}).filter(([k]) => !OWN.test(k))));
     }
     return out;
@@ -85,18 +61,28 @@ function makeEnded(o) {
   // reasons of its own for; or nothing is known yet that worked. 'refused': several, however they're asked, and none that works.
   async function look(conn, home, ask) {
     const r = home ? await ask(home, {}) : null, v = r ? judge(home, r) : '';
-    if (v === 'out') return 'out';
-    let bad = 0, fine = 0;
+    const bad = [];
+    let fine = 0;
     for (const g of (good.get(conn.id) || []).slice(0, 3)) {
-      const a = await ask(g.url, g.headers, true);
-      if (!a) continue;
-      if (!judge(g.url, a)) { fine++; continue; }
-      const b = await ask(g.url, {}); // (its token may have been changed for a new one since)
-      if (b && !judge(g.url, b)) fine++; else bad++;
+      const a = await answered(g, ask);
+      if (a) fine++; else if (a === false) bad.push(g);
     }
-    return bad > 1 && !fine ? 'refused' : bad || v || !fine ? 'maybe' : 'in';
+    shut.set(conn.id, bad);
+    if (v === 'out') return 'out';
+    return bad.length > 1 && !fine ? 'refused' : bad.length || v || !fine ? 'maybe' : 'in';
   }
-  const before = (id, url) => (good.get(id) || []).some((x) => pathOf(x.url) === pathOf(url));
-  return { judge, worked, fromPage, known, alone, before, look, forget: (id) => { good.delete(id); fine.delete(id); } };
+  // A call that worked before: does it now? null: it didn't get through.
+  async function answered(g, ask) {
+    const a = await ask(g.url, g.headers, true);
+    if (!a || !judge(g.url, a)) return a && true;
+    const b = await ask(g.url, {}); // (its token may have been changed for a new one since)
+    return !!b && !judge(g.url, b);
+  }
+  // Is one that was refused at the last look answered now? They're in again.
+  async function back(conn, ask) {
+    for (const g of shut.get(conn.id) || []) if (await answered(g, ask)) return true;
+    return false;
+  }
+  return { judge, worked, fromPage, known, alone, look, back, forget: (id) => { good.delete(id); shut.delete(id); fine.delete(id); } };
 }
-module.exports = { makeEnded, SAYS, ASKS_WHO };
+module.exports = { makeEnded };
