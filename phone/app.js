@@ -22,7 +22,7 @@ const { runHtml, runMover, runCopied, runPicked } = require('../ui/pages/runcard
 const { FADE, takes, nearer, beat, less, still, evenPace, cardPart, fadeWords } = require('../ui/pages/words.js');
 const { noHash, compactSays } = require('../ui/pages/turns.js');
 const { pictureViewer } = require('../ui/pages/pictures.js');
-const { ownRow } = require('../ui/pages/msgrow.js');
+const { rowUnder } = require('../ui/pages/msgrow.js');
 const { talker } = require('./voice.js');
 const { writer } = require('./saying.js');
 const { folder } = require('./fold.js');
@@ -691,7 +691,7 @@ function boxHigh(px) {
 // The work of a turn in one line (phone/fold.js).
 const folds = folder({ $, S, glide: (n) => writing.glide(n), rise: (n) => writing.rise(n), tight: () => sentMoves.room(0), call, writing, draw: (f) => drawTalk(-1, f), lost: (e) => drop(S.up ? e.message : `Not connected to ${mac()}. Try again when it’s back.`) });
 // The row under a message, once it's tapped; another tap takes it away (ui/pages/msgrow.js). What a tap does already, it still does.
-const ownRows = ownRow({ holder: () => (S.page === 'talk' ? $('.cv') : null), still, fade: FADE, said: (ok) => drop(ok ? 'Copied.' : 'Couldn’t copy it.'), of: (e) => {
+const ownRows = rowUnder({ holder: () => (S.page === 'talk' ? $('.cv') : null), still, fade: FADE, said: (ok) => drop(ok ? 'Copied.' : 'Couldn’t copy it.'), of: (e) => {
   const w = e.dataset.w, m = w === undefined ? null : S.tail[w], g = e.closest('#items > [data-k]'), x = g && folds.item(g.dataset.k), y = x && x.t === 'step' ? x.x : x, b = e.matches('.fm-msg') && e.querySelector('[data-open]'), k = b && b.dataset.open;
   const z = m || (!y || !k || y.k === k ? y : folds.item(k) || [...(x.in || []), ...(y.list || [])].find((l) => l.k === k));
   if (!z || !(m || ['you', 'say', 'msg'].includes(z.t)) || (!m && z.t === 'say' && !folds.over(z.k))) return null;

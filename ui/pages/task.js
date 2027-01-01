@@ -1079,7 +1079,7 @@ const foldMoves = foldMover({ holder: () => $('convo'), clip: () => $('convo').p
 const sentMoves = sentMover({ holder: () => $('convo'), rows: () => [...$('convo').children].slice(-8).filter((x) => x.matches('.you, .queued, .by, [data-mkey^="q"]')), now: glideNow, even: glideEven, pace: evenPace, still });
 // The row under a message, as it's pointed at (msgrow.js).
 const rowWords = (m) => (m.comments ? m.comments.items.map((y) => y.text).join('\n') : m.safe || m.text || m.re || m.on || '');
-const ownRows = ownRow({ hover: true, holder: () => (FLOAT || T.member ? null : $('convo')), still, fade: FADE, said: (ok) => toast(ok ? 'Copied.' : 'Couldn’t copy it.'), of: (el) => {
+const ownRows = rowUnder({ hover: true, holder: () => (FLOAT || T.member ? null : $('convo')), still, fade: FADE, said: (ok) => toast(ok ? 'Copied.' : 'Couldn’t copy it.'), of: (el) => {
   const t = T.task, d = el.dataset, key = d.mkey || d.wait || (d.i !== undefined ? `m${d.i}` : el.parentElement.dataset.wst !== undefined ? `m${el.parentElement.dataset.wst}` : d.parts ? `c${d.parts}` : ''), id = key.slice(1);
   const m = !t || !key ? null : key === 'mp' ? { text: t.prompt, at: t.created } : key[0] === 'm' ? t.steps[id] : (t.queue || []).find((q) => (key[0] === 'c' ? q.comments && q.comments.id === id : String(q.id) === id));
   if (!m || m.kind === 'compacted' || (el.matches('.say') && Fold.turns.some((y) => y.on && id >= y.from))) return null; // (at work: not final)

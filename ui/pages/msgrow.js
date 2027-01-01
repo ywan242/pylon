@@ -16,7 +16,7 @@ function copyWords(text, html) {
 // o: { holder(): the conversation (what it's in is what scrolls with it), of(el) → { key, when, text, html: its looks (none: ''; a function) } of
 //   that message, null: none, hover: a mouse points, still, fade (FADE, words.js), said(ok): it was copied }
 // → { point(target): that's pointed at now (null: nothing), has(target): its message shows its row, put(): it was drawn again }
-function ownRow(o) {
+function rowUnder(o) {
   let el = null, on = null, x = null, is = '', watch = null;
   const inRow = (y) => !!el && !!y && el.contains(y);
   function messageAt(y) {
@@ -64,4 +64,4 @@ function ownRow(o) {
   }
   return { point, put, has: (y) => !!on && (inRow(y) || messageAt(y) === on) };
 }
-if (typeof module !== 'undefined') module.exports = { ownRow };
+if (typeof module !== 'undefined') module.exports = { rowUnder };

@@ -1,5 +1,6 @@
 'use strict';
-// npm run check: a name that's used but defined nowhere, and one taken from another of our files that doesn't give it.
+// npm run check: a name that's used but defined nowhere, one that two scripts of a page both have, and one taken from
+// another of our files that doesn't give it.
 // Reading as JavaScript doesn't find those: they only show when that line runs, on someone's screen.
 // A page's scripts share their names, so each page (html) is read as a whole. No guesses: what it can't tell, it leaves.
 const fs = require('fs');
@@ -83,6 +84,9 @@ for (const p of pages) {
   for (const r of l) for (const n of r.ast.body) { const t = r.esm && n.source && find(r.f, n.source.value), m = t && files.includes(t) && read(t); if (m && !l.includes(m)) l.push(m); } // (what it imports is on the page too)
   const all = new Set([...PAGE, ...EXPOSED]);
   for (const r of l) for (const n of [...r.onWindow, ...(r.esm ? [] : r.own)]) all.add(n);
+  // Two scripts of a page with the same name at their top: the later one takes it from the first, without a word.
+  const whose = new Map();
+  for (const r of new Set(l)) if (!r.esm) for (const n of r.own) { const a = whose.get(n); if (a) say(r.f, r.sm.globalScope.set.get(n).defs[0].name, `${n} is also in ${a} (both on ${p})`); else whose.set(n, r.f); }
   for (const r of l) {
     onPages.add(r.f);
     for (const n of r.elsewhere) if (all.has(n)) (found.get(r.f) || found.set(r.f, new Set()).get(r.f)).add(n);
