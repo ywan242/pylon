@@ -512,7 +512,6 @@ function makeEmail(o) {
   }
   const gave = new Map(); // … and the address it was given
   function begin(conn) { began.set(conn.id, Date.now()); gave.set(conn.id, who().address); }
-  // While it signs up, a password box on the page is the form's own, not a sign-in to ask the user for.
   // The newest message from the service since its sign-up began, and what's in it to confirm with.
   async function find(conn, ms) {
     const since = (began.get(conn.id) || Date.now() - 10 * 60000) - 60000, service = serviceOf(conn);
