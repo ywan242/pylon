@@ -133,7 +133,7 @@ class Visits extends EventEmitter {
     }
   }
   open(v) {
-    const l = new Link({ key: v.key, room: v.room, relay: v.relay, home: false }), g = { link: l, on: false, talks: 0, words: new Map(), lostAt: 0, box: null };
+    const l = new Link({ name: v.from, key: v.key, room: v.room, relay: v.relay, home: false }), g = { link: l, on: false, talks: 0, words: new Map(), lostAt: 0, box: null };
     g.box = this.waiting(v, g);
     // (As this Pylon starts, it isn't said to be off before it could answer.)
     if (v.last) { g.lostAt = Date.now() - GAP_MS + 5000; g.gapT = setTimeout(() => this.o.changed(v), 5050); }

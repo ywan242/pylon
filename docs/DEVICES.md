@@ -63,6 +63,8 @@ to reach each other directly (WebRTC: Electron's own and the phone browser's, no
   device's address is from outside. No TURN.
 - Only addresses from outside are ever tried, never one of the local network: trying one makes macOS ask the user whether Pylon
   may look for devices there. For the same reason two with one public address (the same Wi-Fi) stay on the relay.
+- Pylon's log says each try (`pyl pylon log --grep direct`): with which device, who offered, and why it didn't come or ended
+  (`WHY` in `src/comings.js`). Never an address. Two Macs that each open the other have two connections, so two rows of tries.
 - A Pylon or phone page from before this says nothing of it, and all stays on the relay. Shared sheets, notes and designs are
   logs on the relay, always.
 

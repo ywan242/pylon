@@ -110,7 +110,7 @@ class Home extends EventEmitter {
 
   /* ---------- Devices ---------- */
   add(d) {
-    const l = new Link({ key: d.key, room: d.room, relay: d.relay, home: true }), seat = new Seat(this, d, l);
+    const l = new Link({ name: d.name, key: d.key, room: d.room, relay: d.relay, home: true }), seat = new Seat(this, d, l);
     this.seats.set(d.id, seat);
     const using = (fn) => (a) => { if (!seat.on) throw new Error('Not open.'); return seat.screen.run(() => fn(a)); };
     l.handle('take', (a) => this.sit(seat, a || {}));

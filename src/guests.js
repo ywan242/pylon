@@ -113,7 +113,7 @@ class Guests extends EventEmitter {
 
   /* What a guest may ask. */
   add(d) {
-    const l = new Link({ key: d.key, room: d.room, relay: d.relay, home: true }), g = { d, link: l, on: false, sent: new Map(), things: new Map(), files: new Map() };
+    const l = new Link({ name: d.name, key: d.key, room: d.room, relay: d.relay, home: true }), g = { d, link: l, on: false, sent: new Map(), things: new Map(), files: new Map() };
     this.on_.set(d.id, g);
     // The words of an answer as they're written: { agent, at, from, text }, only of what's shared with them now.
     g.words = new WordsOut({ steps: this.o.steps, first: () => this.send(g), send: (agent, x) => { if (g.on && this.o.kept(d) && this.o.guest(d) && this.o.agents(d).some((y) => y.id === agent)) l.event('say', Object.assign({ agent }, x)); } });

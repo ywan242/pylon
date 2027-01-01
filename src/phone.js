@@ -308,7 +308,7 @@ class Phones extends EventEmitter {
   shows(id) { return this.open().some((p) => p.talk === id); }
 
   add(d) {
-    const l = new Link({ key: d.key, room: d.room, relay: d.relay, home: true }), p = new Phone(d, l);
+    const l = new Link({ name: d.name, key: d.key, room: d.room, relay: d.relay, home: true }), p = new Phone(d, l);
     this.all.set(d.id, p);
     // The words of an answer as they're written, in the conversation on its screen: { id, k (the item it will be), from, text }.
     p.words = new WordsOut({ steps: this.o.steps, first: () => this.send(p), send: (id, { at, from, text }) => { if (p.on && p.talk === id) l.event('say', { id, k: String(at), from, text }); } });

@@ -405,12 +405,12 @@ const PIECE = 480 * 1024, AT_ONCE = 4, RESEND_MS = 4000, PING_MS = 8000, LOST_MS
 // A call that got no answer, as its connection ended: not a no. It may have been done there; the connection may be up again already (use).
 const cut = (msg) => Object.assign(new Error(msg), { lost: true });
 const ACK_MS = 100; // what came is said in one: a request for each picture of a page would be half of all (relay/server.js, FAIR)
-// o: { key, room, relay, home: true | false }. 'open' (connected, or again), 'lost', 'gone' (the home
+// o: { key, room, relay, home: true | false, name: the other device's, for Pylon's log }. 'open' (connected, or again), 'lost', 'gone' (the home
 // disconnected this device), 'event' (name, data). handle(name, fn): answers the other's calls.
 class Link extends EventEmitter {
   constructor(o) {
     super();
-    this.key = un(o.key); this.home = !!o.home; this.fns = new Map(); this.calls = new Map(); this.nextCall = 1;
+    this.key = un(o.key); this.home = !!o.home; this.who = o.name || ''; this.fns = new Map(); this.calls = new Map(); this.nextCall = 1;
     this.room = new Room(o.relay, o.room);
     this.S = null; this.next = new Map(); this.trying = null; this.ended = false; this.isOpen = false; this.heard = 0;
     this.room.on('note', (m) => { try { this.got(m); } catch (e) { console.error('Link:', e.message); } });

@@ -37,7 +37,7 @@ class Ways {
 
   peer() {
     const n = ++this.n, mine = (fn) => (x) => { if (this.n === n && !this.ended) fn(x); };
-    return make({ stun: stunOf(this.l.room.base),
+    return make({ stun: stunOf(this.l.room.base), who: this.l.who, offers: !this.l.home,
       open: mine(() => { this.on = true; this.tries = 0; this.moved = this.busy = Date.now(); clearInterval(this.watch); this.watch = setInterval(() => this.look(), 500); this.l.emit('way', 'direct'); this.l.flush(); }),
       note: mine((s) => { this.moved = Date.now(); this.l.heardBy(s); }), moved: mine(() => { this.moved = Date.now(); }), over: mine(() => this.fell()) });
   }
@@ -52,41 +52,42 @@ class Ways {
       if (d.no) why = d.no; else this.l.send({ dw: { o: d.sdp, k: this.n } });
       this.k = this.n;
     } catch (e) { why = 'failed'; }
-    if (why && this.p === p) { this.drop(); this.later(why); }
+    if (why && this.p === p) { this.drop(why); this.later(why); }
   }
   // What the other side says of it, inside the link.
   async got(d) {
     if (!make || this.ended || !d || typeof d !== 'object') return;
     if (this.l.home && typeof d.o === 'string') {
-      this.drop(); // (its one before, if there was any: they begin anew)
+      this.drop('anew'); // (its one before, if there was any: they begin anew)
       const p = this.p = this.peer();
       const a = await p.answer({ sdp: d.o }).catch(() => ({ no: 'failed' }));
       if (this.p !== p && !a.no) return;
-      if (a.no && this.p === p) this.drop();
+      if (a.no && this.p === p) this.drop(a.why || a.no);
       this.l.send({ dw: a.no ? { no: a.no, k: d.k } : { a: a.sdp, k: d.k } });
     } else if (!this.l.home && this.p && d.k === this.k && !this.on && (d.a || d.no)) {
       const p = this.p, r = await p.take(d.no ? { no: String(d.no) } : { sdp: String(d.a) }).catch(() => ({ no: 'failed' }));
-      if (r.no && (this.p === p || !this.p)) { this.drop(); this.later(r.no); }
-    } else if (d.rest && this.l.home) this.drop();
+      if (r.no && (this.p === p || !this.p)) { this.drop(r.why || r.no); this.later(r.no); }
+    } else if (d.rest && this.l.home) this.drop('rest');
     else if (!this.l.home && d.off && !this.on && !this.p) this.soon();
   }
   // Something went straight and isn't said to have come: on a slow line it still moves; else it goes over the relay.
   look() {
     const S = this.l.S, t = Date.now();
-    if (S && t - this.moved > STUCK_MS) for (const x of S.sent.values()) if (x.at && x.straight && t - x.at > STUCK_MS) { this.fell(); return; }
+    if (S && t - this.moved > STUCK_MS) for (const x of S.sent.values()) if (x.at && x.straight && t - x.at > STUCK_MS) { this.fell('cut'); return; }
     // Little to carry for a while: the other side is told, and closes it.
     if (!this.l.home && t - this.busy > CALM_MS && !this.rests) { this.rests = true; this.l.send({ dw: { rest: 1 } }); }
   }
   // That way is over: all that went by it and isn't said to have come goes again. The network may have changed, so the relay's
   // stream is asked too.
-  fell() {
+  fell(why) {
     const was = this.on, rests = this.rests;
-    this.drop();
+    this.drop(why);
     if (rests) { this.l.again(0); return; }
     if (was) { this.l.emit('way', 'relay'); if (this.l.home) this.l.send({ dw: { off: 1 } }); this.l.again(0); this.l.now(true, true); }
     this.later('');
   }
-  drop() { const p = this.p; this.p = null; this.on = this.rests = false; this.n++; clearInterval(this.watch); if (p) p.end(); }
+  // (Why goes to whoever made it, for Pylon's log: src/comings.js.)
+  drop(why) { const p = this.p; this.p = null; this.on = this.rests = false; this.n++; clearInterval(this.watch); if (p) p.end(why); }
   later(why) {
     clearTimeout(this.timer); this.timer = null;
     if (this.l.home || this.ended) return;
@@ -95,7 +96,7 @@ class Ways {
   }
   // Another network: what didn't work may now.
   soon() { this.tries = 0; if (!this.l.home && !this.p && this.can) { clearTimeout(this.timer); this.timer = setTimeout(() => { this.timer = null; this.start(); }, 1000); } }
-  lost() { this.drop(); clearTimeout(this.timer); this.timer = null; this.can = false; }
+  lost() { this.drop('link'); clearTimeout(this.timer); this.timer = null; this.can = false; }
   end() { this.ended = true; this.lost(); }
 }
 module.exports = { Ways, use, stunOf };

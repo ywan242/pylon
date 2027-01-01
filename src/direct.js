@@ -10,7 +10,7 @@ const REST_MS = 30000; // the last one over: the page stays this long, for one t
 let win = null, ready = null, n = 0, rest = null;
 const peers = new Map(), asked = new Map();
 
-const fail = (e) => { for (const a of asked.values()) a.no(e); asked.clear(); for (const p of [...peers.values()]) p.ended(); };
+const fail = (e) => { for (const a of asked.values()) a.no(e); asked.clear(); for (const p of [...peers.values()]) p.ended('page'); };
 function page() {
   clearTimeout(rest);
   if (ready) return ready;
@@ -35,13 +35,13 @@ function page() {
 }
 // The networks this Mac is in now, as their IPv6 addresses say.
 const nets = () => Object.values(os.networkInterfaces()).flat().filter((a) => a && a.family === 'IPv6' && !a.internal).map((a) => netOf(a.address));
-// One connection, as ui/direct-peer.js has it. o: { stun, open, note, moved, over }
+// One connection, as ui/direct-peer.js has it. o: { stun, open, note, moved, over(why) }
 class Far {
   constructor(o) {
     this.o = o; this.id = ++n; this.over = false;
     peers.set(this.id, this);
     this.made = page().then((w) => { w.webContents.send('direct', { id: this.id, does: 'new', d: { stun: o.stun, nets: nets() } }); return w; });
-    this.made.catch(() => this.ended());
+    this.made.catch(() => this.ended('page'));
   }
   async ask(does, d) {
     const w = await this.made;
@@ -52,14 +52,14 @@ class Far {
   answer(d) { return this.ask('answer', d); }
   take(d) { return this.ask('take', d); }
   send(text) { return this.ask('send', text); }
-  got(what, d) { if (what === 'over') this.ended(); else if (!this.over) this.o[what](d); }
-  end() { if (!this.over && win && !win.isDestroyed()) win.webContents.send('direct', { id: this.id, does: 'end' }); this.ended(); }
-  ended() {
+  got(what, d) { if (what === 'over') this.ended(d); else if (!this.over) this.o[what](d); }
+  end(why) { if (!this.over && win && !win.isDestroyed()) win.webContents.send('direct', { id: this.id, does: 'end' }); this.ended(why); }
+  ended(why) {
     if (this.over) return;
     this.over = true; peers.delete(this.id);
     for (const [k, a] of asked) if (a.id === this.id) { asked.delete(k); a.no(new Error('Not connected')); }
     if (!peers.size) { clearTimeout(rest); rest = setTimeout(() => { if (!peers.size && win && !win.isDestroyed()) win.destroy(); }, REST_MS); }
-    this.o.over();
+    this.o.over(why);
   }
 }
 module.exports = { Far };

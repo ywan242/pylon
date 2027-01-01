@@ -4,7 +4,7 @@ const peers = new Map(), B = window.direct;
 B.on(async ({ id, does, d, ask }) => {
   if (does === 'new') {
     const say = (what) => (x) => B.say({ id, what, d: x });
-    peers.set(id, new DIRECT.Peer({ stun: d.stun, nets: d.nets, open: say('open'), note: say('note'), moved: say('moved'), over: () => { peers.delete(id); B.say({ id, what: 'over' }); } }));
+    peers.set(id, new DIRECT.Peer({ stun: d.stun, nets: d.nets, open: say('open'), note: say('note'), moved: say('moved'), over: (why) => { peers.delete(id); B.say({ id, what: 'over', d: why }); } }));
     return;
   }
   const p = peers.get(id);

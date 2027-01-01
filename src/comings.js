@@ -7,13 +7,22 @@ const { use } = require('./ways');
 const { Far } = require('./direct');
 let trace = () => {};
 
-// Nobody sees which way is in use, so Pylon's log says it (pyl pylon log --grep direct): begun, there, over. Never an address.
+// Nobody sees which way is in use, so Pylon's log says it (pyl pylon log --grep direct): with which device, begun, there, over,
+// and why (ui/direct-peer.js, src/ways.js). Never an address.
+const WHY = {
+  none: 'this Mac didn’t learn its address from outside', farnone: 'the other device gave no address from outside', same: 'both are in the same network',
+  noanswer: 'no answer came to the offer', kinds: 'one has only IPv4 from outside, the other only IPv6',
+  nothing: 'no way through: addresses exchanged, but nothing came through to this Mac', half: 'no way through: the other device gets through to this Mac, but no answer to this Mac does', slow: 'they reached each other, but it didn’t open in time',
+  cut: 'nothing gets through any more', closed: 'the other device closed it (little to carry, or it’s gone)', rest: 'little to carry', anew: 'the other device began anew', link: 'the connection over the relay ended',
+  page: 'the page for it is gone', failed: 'it failed on this Mac', farfailed: 'it failed on the other device',
+};
 function far(o) {
+  const who = `${String(o.who || 'a device').replace(/\s+/g, ' ').slice(0, 60)}${o.offers ? ', offered from here' : ', offered from there'}`;
   const at = Date.now(), sec = () => Math.round((Date.now() - at) / 1000); let there = false;
-  trace('direct', 'begun');
+  trace('direct', `${who}: begun`);
   return new Far(Object.assign({}, o, {
-    open: (d) => { there = true; trace('direct', `there, after ${sec()} s`); o.open(d); },
-    over: (d) => { trace('direct', there ? `over, after ${sec()} s: by the relay again` : `didn’t come, after ${sec()} s: by the relay`); o.over(d); },
+    open: (d) => { there = true; trace('direct', `${who}: there, after ${sec()} s`); o.open(d); },
+    over: (why) => { trace('direct', `${who}: ${there ? 'over' : 'didn’t come'}, after ${sec()} s, by the relay: ${WHY[why] || 'not known why'}`); o.over(why); },
   }));
 }
 function start(say) {

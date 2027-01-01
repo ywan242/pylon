@@ -32,14 +32,26 @@
 
   /* ---------- The connection ---------- */
   // o: { stun: its address, nets: the networks this device is in (IPv6, as netOf), open(), note(text), moved() (something went or
-  //   came), over() }. One offers, the other answers; a description is { sdp } with its outside addresses, or { no: why }.
+  //   came), over(why) (words: src/comings.js) }. One offers, the other answers; a description is { sdp } with its outside addresses, or { no, why }: whoever
+  // asked then ends it (not itself: the word that it's over would come before the why).
   class Peer {
     constructor(o) {
-      this.o = o; this.parts = []; this.waits = []; this.over = false;
+      this.o = o; this.parts = []; this.waits = []; this.over = false; this.far = null; this.seen = {};
       this.near = /^stun:(127\.0\.0\.1|localhost):/.test(o.stun); // the relay is on this very device (a test): so is the other side
       const pc = this.pc = new RTCPeerConnection({ iceServers: [{ urls: o.stun }] });
-      pc.onconnectionstatechange = () => { if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) this.end(); };
-      this.late = setTimeout(() => { if (!this.isOpen()) this.end(); }, OPEN_MS + GATHER_MS);
+      pc.onconnectionstatechange = () => { if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) this.end(this.was ? 'cut' : this.stopped()); };
+      this.late = setTimeout(() => { if (!this.isOpen()) this.end(this.stopped()); }, OPEN_MS + GATHER_MS);
+    }
+    // How far a try came that never opened. (What was seen of it is kept as it goes: once it has failed, the browser forgets.)
+    stopped() {
+      if (!this.far) return 'noanswer';
+      const kinds = (l) => new Set(l.map((x) => x.ip.includes(':'))), own = kinds(this.own);
+      if (![...kinds(this.far)].some((k) => own.has(k))) return 'kinds';
+      return this.seen.back ? 'slow' : this.seen.came ? 'half' : 'nothing';
+    }
+    async look() {
+      const all = await this.pc.getStats().catch(() => null);
+      if (all) all.forEach((x) => { if (x.type === 'candidate-pair') { if (x.requestsReceived) this.seen.came = true; if (x.responsesReceived) this.seen.back = true; } });
     }
     isOpen() { return !!this.ch && this.ch.readyState === 'open' && !this.over; }
     use(ch) {
@@ -47,8 +59,8 @@
       let had = 0;
       // What waits to go gets less: it's getting there, however slowly.
       this.tick = setInterval(() => { const n = ch.bufferedAmount; if (n < had) this.o.moved(); had = n; }, 500);
-      ch.onopen = () => { clearTimeout(this.late); this.o.open(); };
-      ch.onclose = () => this.end();
+      ch.onopen = () => { this.was = true; clearTimeout(this.late); clearInterval(this.looks); this.o.open(); };
+      ch.onclose = () => this.end(this.was ? 'closed' : this.stopped());
       ch.onbufferedamountlow = () => { for (const w of this.waits.splice(0)) w(); };
       // First letter of a message: whether more of it follows.
       ch.onmessage = (e) => {
@@ -78,13 +90,13 @@
       await this.pc.setRemoteDescription({ type: 'offer', sdp: bare(d.sdp) });
       await this.pc.setLocalDescription(await this.pc.createAnswer());
       const me = await this.mine(), no = me.no || this.wrong(d.sdp);
-      if (no) { this.end(); return { no }; }
+      if (no) return { no, why: !me.no && no === 'none' ? 'farnone' : no };
       await this.reach(d.sdp);
       return me;
     }
     async take(d) {
       const no = d.no || this.wrong(d.sdp);
-      if (no) { this.end(); return { no }; }
+      if (no) return { no, why: no === 'same' ? no : no === 'none' ? 'farnone' : 'farfailed' };
       await this.pc.setRemoteDescription({ type: 'answer', sdp: bare(d.sdp) });
       await this.reach(d.sdp);
       return {};
@@ -94,7 +106,10 @@
       const l = outside(sdp, this.near), here = new Set(this.own.map((x) => netOf(x.ip)).concat(this.o.nets || []));
       return !l.length ? 'none' : !this.near && l.some((x) => here.has(netOf(x.ip))) ? 'same' : '';
     }
-    async reach(sdp) { for (const x of outside(sdp, this.near)) await this.pc.addIceCandidate({ candidate: x.line, sdpMLineIndex: 0 }).catch(() => {}); }
+    async reach(sdp) {
+      this.far = outside(sdp, this.near); this.looks = setInterval(() => this.look(), 1000);
+      for (const x of this.far) await this.pc.addIceCandidate({ candidate: x.line, sdpMLineIndex: 0 }).catch(() => {});
+    }
     // Settles once there's room for more; fails when the connection is over.
     async send(text) {
       if (!this.isOpen()) throw new Error('Not connected');
@@ -102,13 +117,13 @@
       if (this.ch.bufferedAmount > FULL) await new Promise((r) => this.waits.push(r));
       if (this.over) throw new Error('Not connected');
     }
-    end() {
+    end(why) {
       if (this.over) return;
       this.over = true;
-      clearTimeout(this.late); clearInterval(this.tick);
+      clearTimeout(this.late); clearInterval(this.tick); clearInterval(this.looks);
       for (const w of this.waits.splice(0)) w();
       try { this.pc.close(); } catch (e) { /* closed */ }
-      this.o.over();
+      this.o.over(why);
     }
   }
   const all = { Peer, outside, bare, isPublic, netOf };
