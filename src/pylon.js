@@ -4728,7 +4728,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
     }
     // The agents (src/team.js): an edit counts at once; what in it didn't is said.
-    if (o.teamFile && !ctx.crew) { const f = o.teamFile.path(ctx); if (f && newer(f)) { const l = o.teamFile.heard(ctx); if (l.length) problems.push(`The agents (${f}). What isn't named here counts; this didn't:\n${l.slice(0, 8).map((x) => '  - ' + x).join('\n')}`); } }
+    if (o.teamFile && !ctx.crew) { const f = o.teamFile.path(ctx); if (f && newer(f)) { const l = o.teamFile.heard(ctx, !!paths || argv.includes('--team')); if (l.length) problems.push(`The agents (${f}). What isn't named here counts; this didn't:\n${l.slice(0, 8).map((x) => '  - ' + x).join('\n')}`); } }
     // Sheets edited as files: read again (shown live); one that can't be read is said.
     const sh = o.sheets && o.sheets(ctx);
     if (sh) {
