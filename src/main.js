@@ -540,7 +540,7 @@ async function start() {
   Object.assign(keeperRef, makeKeeper({ vault, conns, approve: approveWhy, sshDir: pylon.sshDir, downloadsDir: () => path.join(workspaces.dir(wsNow()), 'Downloads'), checkSsh, onVault: () => sendPages('vault', vault.forUser()) }));
   conns.on('change', pushState);
   // Settings names the connections that share the email's sign-in: added, renamed, removed or signed out.
-  conns.on('change', () => { if (emailNames() !== emailNamedNow()) { setEmailNamed(emailNames()); sendPages('email', null); } });
+  conns.on('change', () => { if (emailNames() !== emailNamedNow()) { setEmailNamed(emailNames()); sendPages('email', null); sendPages('google-id', null); } });
   conns.on('tasks', () => M.time('on tasks', () => { M.time('voiceTasks', voiceTasks); M.time('watchTasks', watchTasks); M.time('syncOld', syncOld); M.time('syncComments', syncComments); heldEnds(); team().changed(); pushState(); sendPages('tasks', null); }));
   setInterval(() => M.time('dashTick', () => SCR.each(dashTick)), 20000); // (what each screen shows)
   // Test copies still open from before Pylon started anew: nobody is using them, so they close.

@@ -26,7 +26,7 @@ function makeAccounts({ conns, vault, uses = () => new Map(), email = () => null
   }
   const nameOf = (list) => { const e = email(); return list.map((c) => c.name + (e && e.address && e.conn === c.id ? ` (${e.address})` : '')).join(', '); };
   // Those a new connection at this address can be in: not one where that app is connected already. An agent's (may:
-  // whether it may use a connection) are those it gets into by one it may use, and never the store of the user's email for their mail (Settings › Email has its switch).
+  // whether it may use a connection) are those it gets into by one it may use, and never the store of the user's email for their mail (src/email.js, shut).
   function open(url, ws, may) {
     const n = uses(ws);
     return google().filter((a) => !a.list.some((c) => appOf(c.url) === appOf(url)) && !(may && !a.store && appOf(url) === 'mail.google.com'))
