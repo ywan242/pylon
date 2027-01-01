@@ -291,7 +291,7 @@ function openAsks() {
    agent and the user: no other agent is told of it, not its lead either (the user, 28 Dec 2026). */
 const openSince = new Map(); // what has no card of its own (steps on a page, a command): since when
 function cardsWait(t) {
-  if (t.there) { const q = thereAsk(t); return q ? NEEDS.cardsOf({ asks: [Object.assign({ at: t.updated }, q)], signs: [], keys: [], pays: [] }) : []; }
+  if (t.there) { const q = thereAsk(t, true); return q ? NEEDS.cardsOf({ asks: [Object.assign({ at: t.updated }, q)], signs: [], keys: [], pays: [] }) : []; }
   const on = t.status === 'needs', l = (W) => W.line(t.id); // (a card there waits, whatever its agent is at)
   const g = on && pylon && pylon.guideOf(t.id);
   const c = NEEDS.cardsOf({ asks: myAsks(t), signs: l(signWaits), keys: l(keyWaits), pays: l(payWaits), guide: g && !g.end ? g : null, runAsk: runAsk(t.id),

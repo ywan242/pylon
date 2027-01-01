@@ -76,9 +76,9 @@ const jobOf = (t, s) => (s.job && s.job.name ? { job: t.there ? { name: s.job.na
 function maker(t, mac, each) {
   const out = [];
   const you = (k, s) => {
-    if (s.comments) out.push({ k, t: 'you', text: (s.comments.items || []).map((x) => `${x.n}. ${x.text}`).join('\n'), on: s.comments.on, at: s.at });
+    if (s.comments) out.push({ k, t: 'you', ...(s.mid ? { mid: s.mid } : {}), text: (s.comments.items || []).map((x) => `${x.n}. ${x.text}`).join('\n'), on: s.comments.on, at: s.at });
     else if (s.from) out.push({ k, t: 'msg', who: s.from.name, text: s.text, files: files(s.files), things: things(t, s.things), at: s.at, ...jobOf(t, s) });
-    else out.push({ k, t: 'you', ...(s.who ? { by: s.who.name } : {}), text: s.safe || s.text, on: s.on || '', re: s.re || '', files: files(s.files), at: s.at });
+    else out.push({ k, t: 'you', ...(s.mid ? { mid: s.mid } : {}), ...(s.who ? { by: s.who.name } : {}), text: s.safe || s.text, on: s.on || '', re: s.re || '', files: files(s.files), at: s.at });
   };
   const prompt = () => { if (t.kind !== 'agent' || t.prompt) you('p', { text: t.prompt, from: t.from, ...(t.there ? { who: { name: t.there.from } } : {}), files: t.attached, at: t.created }); };
   let run = [];
@@ -244,10 +244,10 @@ function cardsOf(t, mac) {
 }
 function talkOf(t, want, mac, had = -1, more = 0) {
   const l = foldedOf(t, want, mac, had, more);
-  const waits = (m) => ({ id: m.id, k: 'q' + m.id, at: m.at, who: m.from ? m.from.name : '', ...(m.who ? { by: m.who.name } : {}), ...(((m.who || {}).id || '') !== ((t.turnOf || {}).id || '') ? { after: t.turnOf ? `${t.turnOf.name}’s` : 'yours' } : {}), text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.safe || m.text, re: m.re || '', files: files(m.files) });
+  const waits = (m) => ({ id: m.id, k: 'q' + m.id, ...(m.mid ? { mid: m.mid } : {}), ...(m.out ? { out: m.out, box: m.box, why: m.why, no: m.no, ...(m.q ? { q: m.q } : {}) } : {}), at: m.at, who: m.from ? m.from.name : '', ...(m.who ? { by: m.who.name } : {}), ...(((m.who || {}).id || '') !== ((t.turnOf || {}).id || '') ? { after: t.turnOf ? `${t.turnOf.name}’s` : 'yours' } : {}), text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.safe || m.text, re: m.re || '', files: files(m.files) });
   return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working && !(t.there && t.nostop), now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), cards: cardsOf(t, mac), ...(t.signedIn ? { in: t.signedIn } : {}), site: t.site ? { conn: t.site.conn, name: t.site.name, host: t.site.host || '' } : null, error: t.error || '', ...(t.paused ? { paused: t.paused } : {}), ...(t.ai ? { ai: { name: t.ai.name, line: t.ai.line.replace('on this Mac', 'on your Mac'), ...(t.ai.needs ? { needs: true } : {}) } } : {}), cut: t.status === 'stopped' && !!t.interrupted,
     first: t.first && t.first.about ? { about: t.first.about.replace('on this Mac', 'on your Mac'), starts: t.first.starts, wait: !!t.first.wait } : null,
-    took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
+    ...(t.there ? { there: t.there } : {}), took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
     queue: (t.queue || []).filter((m) => !m.ran).map(waits), ...((t.news || []).length ? { news: t.news.map(waits) } : {}), runs: runsOf(t, l.items) }, l);
 }
 const WAITS = { guide: 'your turn', approval: 'approval', question: 'question', 'sign-in': 'sign-in', manual: 'sign-in', key: 'key', pay: 'payment', command: 'command' };
@@ -261,7 +261,7 @@ function homeOf(rows, spaces, mac, projects) {
     walk('', 0);
     const pj = (projects || []).filter((x) => x.ws === w.id && !x.there).map(({ id, name, pylon }) => ({ id, name, ...(pylon ? { pylon } : {}) }));
     // Someone else's, shared with the user, are apart: they have no page of their own.
-    const th = (projects || []).filter((x) => x.ws === w.id && x.there).map((x) => ({ id: x.id, name: x.name, from: x.there.from, ...(x.there.on ? {} : { off: true }) }));
+    const th = (projects || []).filter((x) => x.ws === w.id && x.there).map((x) => ({ id: x.id, name: x.name, from: x.there.from, ...(x.there.on ? {} : { off: true, since: x.there.since }) }));
     return Object.assign({ name: w.name, rows: out }, pj.length ? { projects: pj } : {}, th.length ? { theirs: th } : {});
   }).filter((g) => g.rows.length || g.projects);
   return { mac, needs, groups };
@@ -376,6 +376,8 @@ class Phones extends EventEmitter {
       for (const f of ids) p.files.delete(f);
       return n;
     }));
+    // A message of theirs to someone else's agent, that waits for that one's Mac, taken back. → { text, files: their names } or null
+    l.handle('takeback', did((a) => { may(a.id); return this.o.takeBack(String(a.id), String(a.mid)); }));
     l.handle('doing', did((a) => { const t = may(a.id), one = String(a.one || ''); return doingOf(t, one) || { gone: true }; }));
     // Where its notifications go (none: it doesn't want them).
     l.handle('push', did((a) => { const was = JSON.stringify(d.push || null); d.push = a.sub ? cleanSub(a.sub) : null; if (JSON.stringify(d.push) !== was) this.o.keep(d); return !!d.push; }));
@@ -391,7 +393,8 @@ class Phones extends EventEmitter {
     const p = this.all.get(d.id);
     if (!p) return;
     this.all.delete(d.id);
-    p.hush(); this.unlive(p); p.box.end(true);
+    // (Not there now: it finds on the relay that it's disconnected, and forgets what it kept of this Mac.)
+    p.hush(); this.unlive(p); p.box.bye().catch(() => p.box.end(true));
     p.link.event('bye', {});
     setTimeout(() => p.link.end(d.owner), 1500);
   }
@@ -513,8 +516,8 @@ class Phones extends EventEmitter {
       const card = t.ask;
       // Words while a question waits are its answer.
       // (Written on a card, it's for that question wherever it stands in line; one that's over by now is told as a message.)
-      if ((a.q && this.o.asked(t.id, String(a.q))) || (card && card.type === 'question' && a.q === card.id)) await this.o.answer(t.id, { q: String(a.q), choice: 'answer', picked, text, files: list }, p.name);
-      else await this.o.say(t.id, picked.concat(text || []).join('\n'), list);
+      if ((a.q && this.o.asked(t.id, String(a.q))) || (card && card.type === 'question' && a.q === card.id)) await this.o.answer(t.id, { q: String(a.q), choice: 'answer', picked, text, files: list, mid }, p.name);
+      else await this.o.say(t.id, picked.concat(text || []).join('\n'), list, mid);
     } catch (e) { d.said = d.said.filter((x) => x !== mid); throw e; }
     this.o.keep(d);
     for (const f of a.files || []) p.files.delete(String(f));

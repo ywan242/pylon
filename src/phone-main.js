@@ -212,7 +212,7 @@ const forPhones = () => ({
   past: (a) => pastList(a.before, a.n), pastNew: () => (needsPastNow() ? needsPastNow().newest() : ''),
   rows: () => taskList().map((r) => Object.assign(r, { name: r.title, task: phoneTask(r.id) }, r.status !== 'needs' && runAsk(r.id) ? { status: 'needs', waiting: 'command' } : {})).filter((r) => r.task), task: phoneTask, steps: stepsNow,
   run: { start: (id, cmd, said) => runInTaskTerm(phoneMay(id), cmd, said, true), stop: runStop, answer: runAnswer, out: runOut },
-  off: offMay, say: (id, text, files) => { const t = phoneMay(id) || offMay(id); if (t) screenPhone(t); return replyTask(t, text, attachMove(t, files)); },
+  off: offMay, say: (id, text, files, mid) => { const t = phoneMay(id) || offMay(id); if (t) screenPhone(t); return replyTask(t, text, attachMove(t, files), mid ? { mid } : undefined); },
   answer: (id, a, phone) => answerTask(Object.assign({ id }, a), phone), asked: (id, q) => { const x = asks.one(id, q); return !!x && x.type === 'question'; },
   decline: (id, q, phone) => { for (const W of [keyWaits, payWaits, signWaits]) if (q && W.one(id, q)) { answeredHere(id, q, phone); answer(q, 'stop'); return true; } return true; },
   stop: (id) => stopTask(id), now: (id, qid) => sendNow(id, qid),

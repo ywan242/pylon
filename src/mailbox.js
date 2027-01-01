@@ -46,10 +46,58 @@ class MailOut extends Box {
     for (let i = 0, n = Math.ceil(all.length / PART); i < n; i++) await this.write({ mid: m.mid, i, n, at: Date.now() }, all.subarray(i * PART, (i + 1) * PART));
   }
   undo(mid) { return this.write({ undo: mid }); }
+  // That Mac disconnected this device while it was away (MailIn.bye).
+  async over() { return (await this.ask('GET', '/m')).log.some((x) => { const y = this.read1(x.d); return !!y && !!y[0].bye; }); }
   write(head, b) { return this.ask('POST', '/m', this.shut(head, b), { 'x-write': this.word }); }
 }
 // Whether one more fits beside those that wait there already. l: [{ size, at (when it was put) }]
 const fits = (l, size) => { const w = l.filter((x) => Date.now() - x.at < WAIT_MS); return w.length < MANY && w.reduce((n, x) => n + x.size, size) <= SIZE; };
+
+// Waited there as long as it may: it isn't done any more (m: one that waits, as Waiting marks it).
+const old = (m) => m.box === 'in' && Date.now() - m.boxAt > WAIT_MS;
+
+// What someone wrote here to a Mac that isn't there, put on the relay too, one after another in the order written. o: {
+//   dev (key, room, relay), up() (that Mac is there), all() → those that wait ({ id or mid, box: '' | 'in' | 'full' (it stays here
+//   only, till both are on), boxSize, boxAt }), size(m), pack(m) → { fn, a, files }, mark(m, what's new of it), room() }
+const numOf = (m) => m.mid || m.id;
+class Waiting {
+  constructor(o) { this.o = o; this.mail = new MailOut(o.dev); this.from = Date.now(); this.none = false; this.at = ''; }
+  later(ms) { clearTimeout(this.timer); this.timer = setTimeout(() => this.go(), ms); if (this.timer.unref) this.timer.unref(); }
+  soon() { if (!this.over && !this.o.up()) this.later(Math.max(0, this.from + AFTER_MS - Date.now())); }
+  lost() { this.from = Date.now(); this.soon(); }
+  open() { this.none = false; clearTimeout(this.timer); }
+  async go() {
+    if (this.busy || this.none || this.over || this.o.up()) return;
+    this.busy = true; clearTimeout(this.timer);
+    const all = () => this.o.all();
+    try {
+      const line = this.o.room(); // (this side without the internet doesn't know how that Mac is)
+      if (line && line.up) for (const m of all()) if (old(m)) this.o.mark(m, { why: 'days' });
+      for (let m; !this.over && !this.o.up() && (m = all().find((x) => x.box !== 'in'));) {
+        const size = this.o.size(m), has = () => all().some((x) => numOf(x) === numOf(m));
+        // In the order written: past one that doesn't fit, none goes. It goes when both are there, as all did before.
+        if (!fits(all().filter((x) => x.box === 'in').map((x) => ({ size: x.boxSize, at: x.boxAt })), size)) { if (m.box !== 'full') this.o.mark(m, { box: 'full' }); break; }
+        this.at = numOf(m);
+        const x = await this.o.pack(m);
+        if (!has()) continue; // (taken back meanwhile)
+        this.putting = this.mail.put(Object.assign({ mid: this.at }, x));
+        await this.putting;
+        if (has()) this.o.mark(m, { box: 'in', boxSize: size, boxAt: Date.now() });
+        const r = this.o.room();
+        if (r) r.post({ t: 'mail' }).catch(() => {}); // (it may be there after all)
+      }
+      // Some may get too old while it's away; one that didn't fit may fit then.
+      if (!this.over && !this.o.up() && all().length) this.later(3600000);
+    } catch (e) { if (e.code === 410) this.none = true; else if (!this.over) this.later(15000); } finally { this.busy = false; this.at = ''; this.putting = null; }
+  }
+  // Taken back there first, or that Mac would still find it.
+  async undo(m) {
+    if (m.box !== 'in' && this.at !== numOf(m)) return;
+    await Promise.resolve(this.putting).catch(() => {});
+    if (!old(m)) await this.mail.undo(numOf(m)).catch(() => { throw new Error('It can’t be taken back now: Pylon can’t reach the internet.'); });
+  }
+  end() { this.over = true; clearTimeout(this.timer); }
+}
 
 // The Mac it's for. o: { key, relay, owner, mids: { its number: when } (what came this way, kept by whoever keeps the device), save(), does(m) }
 class MailIn extends Box {
@@ -96,6 +144,8 @@ class MailIn extends Box {
     const h = (s) => sha(s).toString('hex');
     await this.ask('PUT', '', JSON.stringify({ write: h(this.word), owner: h(this.own) })).catch((e) => { if (e.code !== 409) throw e; });
   }
+  // Disconnected while that device is away: it finds this, and forgets what it kept.
+  async bye() { this.over = true; await this.ask('PUT', '/keep', JSON.stringify({ to: Number.MAX_SAFE_INTEGER, keep: [], add: this.shut({ bye: 1 }) }), { 'x-owner': this.own }); }
   end(gone) { this.over = true; if (gone) this.ask('DELETE', '', undefined, { 'x-owner': this.own }).catch(() => {}); }
 }
 
@@ -108,6 +158,8 @@ function mailIn(d, l, save) {
     const r = await l.fns.get(m.fn)(Object.assign({}, m.a, { mid: m.mid }));
     if (r && r.files) throw new Error('Its files didn’t arrive.');
   } });
+  // One that waited too long is only sent if it was done in time: the one who wrote it asks.
+  l.handle('had', (a) => { const mid = String((a && a.mid) || ''); return !!mid && ((d.said || []).includes(mid) || !!d.mids[mid]); });
   l.room.on('up', () => box.read());
   l.room.on('note', (m) => { if (m.t === 'mail') box.read(); }); // (just put there, by one who found no connection)
   return box;
@@ -122,4 +174,4 @@ function single(fn) {
     return now.get(k);
   };
 }
-module.exports = { MailOut, MailIn, mailIn, single, fits, AFTER_MS, WAIT_MS, MANY, SIZE };
+module.exports = { MailOut, MailIn, Waiting, mailIn, single, fits, old, AFTER_MS, WAIT_MS, MANY, SIZE };

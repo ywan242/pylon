@@ -26,7 +26,7 @@ const base = (p) => String(p).split('/').pop();
 const whoOf = (w) => ({ id: w.id, name: w.name, n: w.n || 0 });
 const fromOf = (f) => ({ name: f.name || '', ...(f.hook ? { hook: 'hook', kind: f.kind || '' } : {}) });
 // A step as the guest's Pylon draws it. Only what's named here: something new in a step isn't sent by itself.
-const STEP = ['kind', 'text', 'cmd', 'desc', 'out', 'state', 'sub', 'id', 'title', 'names', 'shown', 'at', 're', 'answer', 'tone', 'items', 'ms', 'by', 'in', 'end'];
+const STEP = ['kind', 'text', 'cmd', 'desc', 'out', 'state', 'sub', 'id', 'title', 'names', 'shown', 'at', 're', 'answer', 'tone', 'items', 'ms', 'by', 'in', 'end', 'mid'];
 function stepOf(s, bare) {
   const o = {};
   for (const k of STEP) if (s[k] !== undefined && !(bare && k === 'out')) o[k] = typeof s[k] === 'string' ? cut(s[k], k === 'text' ? 200000 : OUT) : s[k];
@@ -47,7 +47,7 @@ function headOf(a, t, id, o) {
   const turn = t.turnOf || null;
   return { agent: a.id, name: a.name, about: a.about || '', starts: a.starts || [], under: a.under || '', status: (t.steps || []).length || t.prompt || t.status === 'waits' ? t.status : 'new', waits: o.waits || '', ...(o.ai ? { ai: o.ai } : {}), ...(o.compacting ? { compacting: o.compacting } : {}), mine: !!turn && turn.id === id, nostop: !turn || turn.id !== id || (t.alsoOf || []).some((x) => x !== id), turn: turn && whoOf(turn),
     prompt: t.prompt, ...(t.from ? { from: fromOf(t.from) } : {}), attached: (t.attached || []).map(base), created: t.created, updated: t.updated, turnAt: t.turnAt || 0, ms: t.ms || 0, error: t.error || '', answer: t.answer || '',
-    queue: (t.queue || []).filter((m) => !m.ran).map((m) => ({ id: m.id, text: m.safe || m.text, files: (m.files || []).map(base), ...(m.who ? { who: whoOf(m.who) } : {}), ...(m.from ? { from: fromOf(m.from) } : {}), ...(m.things ? { things: cardsOut(m.things) } : {}), ...(m.comments ? { comments: commentsOut(m.comments) } : {}) })),
+    queue: (t.queue || []).filter((m) => !m.ran).map((m) => ({ id: m.id, ...(m.mid ? { mid: m.mid } : {}), text: m.safe || m.text, files: (m.files || []).map(base), ...(m.who ? { who: whoOf(m.who) } : {}), ...(m.from ? { from: fromOf(m.from) } : {}), ...(m.things ? { things: cardsOut(m.things) } : {}), ...(m.comments ? { comments: commentsOut(m.comments) } : {}) })),
     ask: o.q ? { id: o.q.id, type: 'question', ask: o.q.ask, options: (o.q.options || []).map((x) => ({ label: x.label, desc: x.desc || '' })), multi: !!o.q.multi } : null };
 }
 
@@ -129,7 +129,7 @@ class Guests extends EventEmitter {
     // They're there: all they may see is sent, then what changes.
     l.handle('hi', did(() => { g.on = true; g.sent.clear(); g.things.clear(); g.words.clear(); g.ids = null; d.last = Date.now(); this.save(); setImmediate(() => this.send(g)); return { v: V, look: true, id: d.id, from: this.o.me(), project: this.o.project(d.project).name }; }));
     l.handle('say', single(need((a, x) => this.say(g, x, a), true))); // (true: one off the list too, which this brings back)
-    l.handle('answer', need((a, x) => (['answer', 'skip'].includes(a.choice) ? this.o.answer(d, x, { q: String(a.q), choice: a.choice, picked: (Array.isArray(a.picked) ? a.picked : []).map(String).slice(0, 10), text: cut(a.text, 20000), files: this.took(g, a.files) }) : false)));
+    l.handle('answer', single(need((a, x) => this.answer(g, x, a))));
     l.handle('stop', need((a, x) => this.o.stop(d, x)));
     l.handle('now', need((a, x) => this.o.now(d, x, String(a.qid))));
     l.handle('file', did((a) => this.file(g, a)));
@@ -224,9 +224,22 @@ class Guests extends EventEmitter {
     const files = this.took(g, a.files), items = a.on && typeof a.on === 'object' ? itemsIn(a.on.items) : [];
     if (!text && !files.length) return false;
     d.said = d.said.concat(mid).slice(-KEPT);
-    try { await this.o.say(d, x, text, files, items.length ? { k: String(a.on.k), items } : null); } catch (e) { d.said = d.said.filter((m) => m !== mid); throw e; }
+    try { await this.o.say(d, x, text, files, items.length ? { k: String(a.on.k), items } : null, mid); } catch (e) { d.said = d.said.filter((m) => m !== mid); throw e; }
     this.save();
     return true;
+  }
+  // (From an older Pylon it has no number.)
+  async answer(g, x, a) {
+    const d = g.d, mid = cut(a.mid, 40);
+    if (!['answer', 'skip'].includes(a.choice)) return false;
+    if (mid && d.said.includes(mid)) return true;
+    const files = this.took(g, a.files), picked = (Array.isArray(a.picked) ? a.picked : []).map(String).slice(0, 10), text = cut(a.text, 20000);
+    let ok = await this.o.answer(d, x, { q: String(a.q), choice: a.choice, picked, text, files, ...(mid ? { mid } : {}) });
+    // One that waited, for a question that's over by now: told as a message.
+    const words = picked.concat(text.trim() || []).join('\n');
+    if (!ok && mid && a.choice === 'answer' && (words || files.length)) { await this.o.say(d, x, words, files, null, mid); ok = true; }
+    if (mid) { d.said = d.said.concat(mid).slice(-KEPT); this.save(); }
+    return ok || !!mid;
   }
 }
 module.exports = { Guests };

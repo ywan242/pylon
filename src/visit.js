@@ -16,13 +16,15 @@ const { first } = require('./shared');
 const { execFile } = require('child_process');
 const THEIRS = require('./theirs');
 const THEIR_AI = require('./their-ai');
-const { MailOut, fits, AFTER_MS } = require('./mailbox');
+const { Waiting, old } = require('./mailbox');
 
 const PIECE = 240 * 1024, MAX = 50 * 1024 * 1024, STEPS = 4100;
 // How much of one project is kept here without the user asking for it: what's sent is the owner's to say, the disk isn't.
 // Files past it come when they're opened; of longer conversations the oldest steps lose what came back, then their words.
 const FILES = 200 * 1024 * 1024, TALK = 8e6, TALKS = 60e6, LIST = 1e6, MANY = 300;
 const GAP_MS = 15000; // their Mac is away this long before it shows: a new start of Pylon there, another network
+// Why one that waited didn't go, as its screen says it (the words of any other are their Mac's).
+const whyOf = (m) => (/isn’t shared/.test(m) ? 'unshared' : /agent isn’t there any more/.test(m) ? 'gone' : 'other');
 const str = (s, n) => (typeof s === 'string' ? s.slice(0, n) : '');
 const num = (n) => (Number.isFinite(n) ? n : 0);
 const list = (l, n) => (Array.isArray(l) ? l : []).slice(0, n).filter((x) => x && typeof x === 'object');
@@ -32,7 +34,7 @@ const fromIn = (f) => (f && typeof f === 'object' && str(f.name, 100) ? { id: ''
 // A step, each field of the type its page takes it for: an odd one would keep the page, or a phone's whole list, from being drawn.
 // A kind that isn't drawn here stands as an empty one: the owner's side counts the steps.
 const KINDS = new Set(['text', 'you', 'cmd', 'files', 'agent', 'hooknote', 'plan', 'made', 'compacted']);
-const WORDS = { text: 200000, cmd: 20000, desc: 2000, out: 20000, state: 20, sub: 100, id: 100, title: 300, re: 2000, tone: 20 };
+const WORDS = { text: 200000, cmd: 20000, desc: 2000, out: 20000, state: 20, sub: 100, id: 100, title: 300, re: 2000, tone: 20, mid: 40 };
 // v: whose agent it is. A message with nobody's name is the owner's; the user's own has none here.
 const said = (x, v) => { const from = fromIn(x.from), who = whoIn(x.who); return from ? { from } : x.by === 'pylon' ? { by: 'pylon' } : who && who.id === v.me ? {} : { who: who || { id: 'o', name: v.from, n: 0 } }; };
 const withIn = (m) => { const things = THEIRS.cardsIn(m.things), comments = THEIRS.commentsIn(m.comments); return { ...(things.length ? { things } : {}), ...(comments ? { comments } : {}) }; };
@@ -79,8 +81,16 @@ class Visits extends EventEmitter {
   // (What couldn't be opened isn't written over.)
   save() { clearTimeout(this.saveT); this.saveT = null; if (!this.shut) KEEP.write(this.o.file, this.o.safe.encryptString(JSON.stringify(this.data)).toString('base64'), { mode: 0o600 }); }
   later() { if (!this.saveT) this.saveT = setTimeout(() => this.save(), 2000); }
-  start() { for (const v of this.live()) this.open(v); }
-  quit() { if (this.saveT) this.save(); for (const g of this.links.values()) g.link.end(); }
+  start() {
+    for (const v of this.live()) this.open(v);
+    // (When their Mac was last there, also if this Pylon ends without a word.)
+    setInterval(() => { for (const v of this.live()) if (this.on_(v.id)) { v.last = Date.now(); this.later(); } }, 300000).unref();
+  }
+  quit() {
+    for (const v of this.live()) if (this.on_(v.id)) { v.last = Date.now(); this.later(); }
+    if (this.saveT) this.save();
+    for (const g of this.links.values()) { g.box.end(); g.link.end(); }
+  }
   live() { return this.data.list.filter((v) => !v.over); }
   get(id) { return this.data.list.find((v) => v.id === id) || null; }
   // Its Pylon is from before its things could be looked at: it doesn’t say what's part of a conversation.
@@ -88,6 +98,9 @@ class Visits extends EventEmitter {
   on_(id) { const g = this.links.get(id); return !!g && g.on && g.link.isOpen; }
   // As it's shown: a short gap isn't.
   seen(id) { const g = this.links.get(id); return this.on_(id) || (!!g && Date.now() - g.lostAt < GAP_MS); }
+
+  // Since when their Mac isn't there; 0: it is, or it never was.
+  since(id) { const v = this.get(id); return !v || this.seen(id) ? 0 : v.last || 0; }
 
   /* An invitation, taken: L from parseInvite. ws: the workspace it goes into, or what gives it, asked once it's joined (a link
      that's no good makes none). → the project here. */
@@ -120,25 +133,28 @@ class Visits extends EventEmitter {
     }
   }
   open(v) {
-    const l = new Link({ key: v.key, room: v.room, relay: v.relay, home: false }), g = { link: l, on: false, talks: 0, words: new Map(), lostAt: 0, from: Date.now(), mail: new MailOut(v), none: false };
+    const l = new Link({ key: v.key, room: v.room, relay: v.relay, home: false }), g = { link: l, on: false, talks: 0, words: new Map(), lostAt: 0, box: null };
+    g.box = this.waiting(v, g);
+    // (As this Pylon starts, it isn't said to be off before it could answer.)
+    if (v.last) { g.lostAt = Date.now() - GAP_MS + 5000; g.gapT = setTimeout(() => this.o.changed(v), 5050); }
     this.links.set(v.id, g);
     const safely = (fn) => (d) => { try { if (this.links.get(v.id) === g) fn(d && typeof d === 'object' ? d : {}); } catch (e) { console.error('Visits:', e.message); } };
     const hi = () => l.call('hi', { v: 2 }).then((r) => {
       if (this.links.get(v.id) !== g) return;
-      g.on = true; g.lostAt = 0; g.none = false; clearTimeout(g.gapT); g.older = !r.look; v.me = str(r.id, 40); v.from = first(str(r.from, 100)) || v.from; v.name = str(r.project, 100) || v.name; this.later();
+      g.on = true; g.lostAt = 0; g.box.open(); clearTimeout(g.gapT); v.last = Date.now(); g.older = !r.look; v.me = str(r.id, 40); v.from = first(str(r.from, 100)) || v.from; v.name = str(r.project, 100) || v.name; this.later();
       this.o.changed(v); this.pump(v);
     }, (e) => { if (l.isOpen && /isn’t shared/.test(e.message)) this.end(v, 'stopped'); });
     l.on('open', hi);
     l.on('lost', () => {
-      if (g.on) g.lostAt = Date.now();
-      g.on = false; g.words.clear(); g.from = Date.now(); this.o.changed(v); this.boxSoon(v);
+      if (g.on) { g.lostAt = v.last = Date.now(); this.later(); }
+      g.on = false; g.words.clear(); this.o.changed(v); g.box.lost();
       clearTimeout(g.gapT); g.gapT = setTimeout(() => this.o.changed(v), GAP_MS + 50);
     });
-    l.room.on('up', () => this.boxSoon(v));
+    l.room.on('up', () => g.box.soon());
     l.on('gone', () => this.end(v, 'stopped'));
     l.on('event', (ev, d) => ({ talk: safely((x) => this.talk(v, x)), say: safely((x) => this.words(v, g, x)), things: safely((x) => this.things(v, x)), agents: safely((x) => this.agents(v, x)), bye: () => this.end(v, 'stopped'),
       // Its owner put it away, or has it back.
-      away: safely((x) => { if (x.on) { g.on = false; g.lostAt = 0; this.o.changed(v); } else hi(); }) }[ev] || (() => {}))(d));
+      away: safely((x) => { if (x.on) { if (g.on) v.last = Date.now(); g.on = false; g.lostAt = 0; this.o.changed(v); } else hi(); }) }[ev] || (() => {}))(d));
     l.start();
   }
   // It isn't shared any more, or the user put it away: it leaves the left panel, and its conversations are kept.
@@ -147,8 +163,11 @@ class Visits extends EventEmitter {
     v.over = Date.now(); this.save();
     const g = this.links.get(v.id);
     this.links.delete(v.id);
-    if (g) { clearTimeout(g.gapT); clearTimeout(g.boxT); g.link.end(); }
-    for (const t of this.o.tasks.of(v)) this.forget(t);
+    if (g) { clearTimeout(g.gapT); g.box.end(); g.link.end(); }
+    for (const t of this.o.tasks.of(v)) {
+      this.forget(t);
+      if ((t.there.out || []).some((m) => !m.sent && !m.why)) this.outs(t, (l) => l.map((m) => (m.sent || m.why ? m : Object.assign({}, m, why === 'left' ? { no: 'You left the project.', why: 'other' } : { no: 'It isn’t shared any more.', why: 'unshared' }))));
+    }
     this.o.over(v, why);
   }
   async leave(v) {
@@ -156,7 +175,7 @@ class Visits extends EventEmitter {
     // (Not there now: the owner sees them as a guest until they stop it. Nothing more of it comes here.)
     if (this.on_(v.id)) await Promise.race([g.link.call('leave', {}).catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
     // What still waits for that Mac on the relay isn't done any more.
-    else if (g) await Promise.race([Promise.all(this.o.tasks.of(v).flatMap((t) => (t.there.out || []).filter((m) => m.box === 'in' && !m.sent).map((m) => g.mail.undo(m.id).catch(() => {})))), new Promise((r) => setTimeout(r, 3000))]);
+    else if (g) await Promise.race([Promise.all(this.o.tasks.of(v).flatMap((t) => (t.there.out || []).filter((m) => m.box === 'in' && !m.sent).map((m) => g.box.mail.undo(m.id).catch(() => {})))), new Promise((r) => setTimeout(r, 3000))]);
     this.end(v, 'left');
   }
   // (In a short gap it waits for its end.)
@@ -180,14 +199,16 @@ class Visits extends EventEmitter {
     const by = Date.now() - num(d.clock), off = Math.abs(by) > 2000 && num(d.clock) ? by : 0, here = (x) => (x ? num(x) + off : 0);
     const others = this.others(v, t), left = Math.min(TALK, TALKS - others - (t.there.listed || 0)), room = Math.max(5e4, left);
     // (What's around the steps counts too, and past the room only its beginning is kept.)
-    const most = left > 0 ? 200000 : 2000, prompt = str(h.prompt, most), answer = str(h.answer, most), queue = list(h.queue, 50).map((m) => ({ id: str(m.id, 40), text: str(m.text, most / 10), ...said(m, v), files: (Array.isArray(m.files) ? m.files : []).slice(0, 200).map(below).filter(Boolean), ...withIn(m) }));
+    const most = left > 0 ? 200000 : 2000, prompt = str(h.prompt, most), answer = str(h.answer, most), queue = list(h.queue, 50).map((m) => ({ id: str(m.id, 40), ...(str(m.mid, 40) ? { mid: m.mid.slice(0, 40) } : {}), text: str(m.text, most / 10), ...said(m, v), files: (Array.isArray(m.files) ? m.files : []).slice(0, 200).map(below).filter(Boolean), ...withIn(m) }));
     const steps = fit((t.steps || []).slice(0, Math.max(0, d.keep | 0)).concat(list(d.steps, STEPS).map((s) => { const x = stepIn(s, v); if (x.at) x.at = here(x.at); return x; })).slice(-STEPS), room);
     const size = steps.reduce((n, s) => n + long(s) + (s.out || '').length, prompt.length + answer.length + queue.reduce((n, m) => n + long(m), 0));
+    // (What was written here and has come there is that one: it has its number.)
+    const came = new Set(steps.slice(-200).concat(queue).map((x) => x.mid).filter(Boolean));
     const q = h.ask && { id: str(h.ask.id, 40), type: 'question', ask: str(h.ask.ask, 2000), options: list(h.ask.options, 20).map((o) => ({ label: str(o.label, 300), desc: str(o.desc, 500) })), multi: !!h.ask.multi };
     const status = ['running', 'needs', 'done', 'stopped', 'failed', 'waits'].includes(h.status) ? h.status : 'done', first = !t.there.seen;
     this.o.tasks.set(t.id, { name: str(h.name, 100) || t.name, about: str(h.about, 1000), starts: list(h.starts, 5).map((s) => ({ say: str(s.say, 200), makes: str(s.makes, 40) })), prompt, from: fromIn(h.from), attached: (Array.isArray(h.attached) ? h.attached : []).slice(0, 200).map(below).filter(Boolean),
       steps, answer, error: str(h.error, 2000), turnAt: here(h.turnAt), ms: num(h.ms),
-      there: Object.assign({}, t.there, { seen: true, size, under: str(h.under, 40), status, compacting: here(h.compacting), waits: str(h.waits, 100), ai: THEIR_AI.takenIn(h.ai, here), mine: !!h.mine, nostop: !!h.nostop, turn: whoIn(h.turn), ask: q || null, queue, out: (t.there.out || []).filter((m) => !m.sent) }) }, first);
+      there: Object.assign({}, t.there, { seen: true, size, under: str(h.under, 40), status, compacting: here(h.compacting), waits: str(h.waits, 100), ai: THEIR_AI.takenIn(h.ai, here), mine: !!h.mine, nostop: !!h.nostop, turn: whoIn(h.turn), ask: q || null, queue, out: (t.there.out || []).filter((m) => !m.sent && !came.has(m.id)) }) }, first);
     this.fetch(v, t.id);
   }
   // The words of an answer as they're written, some at a time (src/words-out.js): put together here, for its page. Kept nowhere:
@@ -223,75 +244,77 @@ class Visits extends EventEmitter {
     this.fetch(v, t.id);
   }
 
-  /* What goes. A message waits here until the owner's Mac has it. */
-  // on: comments on one of its things: { k, name, items: [{ text, label, board, boardTitle, anchor }] }
-  say(t, text, files, on) {
-    const id = crypto.randomBytes(8).toString('hex'), items = on ? THEIRS.itemsIn(on.items) : [];
-    const more = items.length ? { on: { k: on.k, items }, comments: { id, on: on.name, items: items.map((x) => ({ n: x.n, text: x.text, label: x.label, spot: '' })) } } : {};
-    this.o.tasks.set(t.id, { there: Object.assign({}, t.there, { out: (t.there.out || []).concat({ id, text: items.length ? THEIRS.itemsText(on.name, items) : text, files: files || [], at: Date.now(), ...more }) }) });
-    const v = this.get(t.there.v);
-    if (v) { this.pump(v); this.boxSoon(v); }
+  /* What goes. A message, or an answer, waits here until the owner's Mac has it: a row of there.out, { id, text, files, at,
+     comments, on, q, sent, no, why ('' | 'days': it waited too long | 'unshared' | 'gone' | 'other': no says it), box, … (mailbox.js) };
+     an answer has q (the question's number), choice, picked and own (what was written beside). */
+  outs(t, fn) { this.o.tasks.set(t.id, { there: Object.assign({}, t.there, { out: fn(t.there.out || []) }) }); }
+  note(t, id, patch) { this.outs(t, (l) => l.map((x) => (x.id === id ? Object.assign({}, x, patch) : x))); }
+  put(t, m) {
+    this.outs(t, (l) => l.concat(Object.assign({ id: crypto.randomBytes(8).toString('hex'), at: Date.now() }, m)));
+    const v = this.get(t.there.v), g = v && this.links.get(v.id);
+    if (g) { this.pump(v); g.box.soon(); }
     return true;
   }
+  // on: comments on one of its things: { k, name, items: [{ text, label, board, boardTitle, anchor }] }
+  say(t, text, files, on) {
+    const items = on ? THEIRS.itemsIn(on.items) : [];
+    const more = items.length ? { on: { k: on.k, items }, comments: { id: crypto.randomBytes(8).toString('hex'), on: on.name, items: items.map((x) => ({ n: x.n, text: x.text, label: x.label, spot: '' })) } } : {};
+    return this.put(t, { text: items.length ? THEIRS.itemsText(on.name, items) : text, files: files || [], ...more });
+  }
+  // Of this question, one: the first.
+  answer(t, a, files) {
+    const q = String(a.q || (t.there.ask || {}).id || ''), picked = (a.picked || []).map(String), own = String(a.text || '');
+    if ((t.there.out || []).some((m) => m.q === q && !m.no && !m.why)) return true;
+    return this.put(t, { q, choice: a.choice, picked, own, text: a.choice === 'skip' ? '' : picked.concat(own.trim() || []).join('\n'), files: files || [] });
+  }
+  // → { text, files }, and of an answer { q, picked } (text: what was written beside)
   async takeBack(t, id) {
-    const g = this.links.get(t.there.v), of = () => (t.there.out || []).find((x) => x.id === id && !x.sent && this.going !== id);
-    if (!of()) return null;
-    // On the relay too: taken back there first, or their Mac would still find it.
-    if (g && (of().box === 'in' || g.boxing === id)) {
-      if (this.on_(t.there.v)) return null; // (it has it by now)
-      await g.boxed; await g.mail.undo(id).catch(() => { throw new Error('It can’t be taken back now: Pylon can’t reach the internet.'); });
-    }
-    const m = of();
+    const g = this.links.get(t.there.v), of = () => (t.there.out || []).find((x) => x.id === id && !x.sent && this.going !== id), m = of();
     if (!m) return null;
-    this.o.tasks.set(t.id, { there: Object.assign({}, t.there, { out: t.there.out.filter((x) => x !== m) }) });
-    return { text: m.text, files: m.files };
+    if (g && !m.no && !m.why) {
+      if (this.on_(t.there.v) && m.box === 'in') return null; // (it has it by now)
+      await g.box.undo(m);
+    }
+    if (!of()) return null;
+    this.outs(t, (l) => l.filter((x) => x.id !== id));
+    return m.q ? { text: m.own, files: m.files, q: m.q, picked: m.picked } : { text: m.text, files: m.files };
   }
+  // All that wait for one Mac, in the order written: [its conversation, the row].
+  rows(v, but) { return this.o.tasks.of(v).flatMap((t) => (t.there.out || []).filter((m) => !m.sent && !m.no && but(m)).map((m) => [t, m])).sort((a, b) => a[1].at - b[1].at); }
   // Their Mac isn't there: what waits here waits on the relay as well (src/mailbox.js), for when this Pylon is closed by then.
-  boxSoon(v) {
-    const g = this.links.get(v.id);
-    if (!g || this.on_(v.id)) return;
-    clearTimeout(g.boxT);
-    g.boxT = setTimeout(() => this.box(v).catch((e) => console.error('Visits, what waits:', e.message)), Math.max(0, g.from + AFTER_MS - Date.now()));
-  }
-  async box(v) {
-    const g = this.links.get(v.id);
-    if (!g || g.boxing || g.none) return;
-    const all = () => this.o.tasks.of(v).flatMap((t) => (t.there.out || []).filter((m) => !m.sent && !m.no).map((m) => [t, m])).sort((a, b) => a[1].at - b[1].at);
-    const mark = (t, id, patch) => this.o.tasks.set(t.id, { there: Object.assign({}, t.there, { out: (t.there.out || []).map((x) => (x.id === id ? Object.assign({}, x, patch) : x)) }) });
-    try {
-      for (let x; !this.on_(v.id) && this.links.get(v.id) === g && (x = all().find(([, m]) => m.box !== 'in'));) {
-        const [t, m] = x, files = [];
-        g.boxing = m.id;
-        // In the order written: past one that doesn't fit, none goes. It goes when both are there, as all did before.
-        const size = (m.files || []).reduce((n, f) => { try { return n + fs.statSync(this.nowAt(f)).size; } catch (e) { return n; } }, m.text.length);
-        if (!fits(all().filter(([, y]) => y.box === 'in').map(([, y]) => ({ size: y.boxSize, at: y.boxAt })), size)) { if (m.box !== 'full') mark(t, m.id, { box: 'full' }); return; }
+  waiting(v, g) {
+    const all = () => this.rows(v, (m) => !m.why), of = (m) => all().find(([, x]) => x.id === m.id);
+    return new Waiting({ dev: v, up: () => this.on_(v.id) || this.links.get(v.id) !== g, room: () => g.link.room, all: () => all().map(([, m]) => m),
+      size: (m) => (m.files || []).reduce((n, f) => { try { return n + fs.statSync(this.nowAt(f)).size; } catch (e) { return n; } }, m.text.length),
+      mark: (m, patch) => { const x = of(m); if (x) this.note(x[0], m.id, patch); },
+      pack: async (m) => {
+        const files = [], agent = of(m)[0].there.agent;
         for (const p of m.files || []) files.push({ f: crypto.randomBytes(8).toString('hex'), name: path.basename(p), b: await this.there(p, (y) => fs.promises.readFile(y)) });
-        if (!all().some(([, y]) => y.id === m.id)) continue; // (taken back meanwhile)
-        g.boxed = g.mail.put({ mid: m.id, fn: 'say', a: { agent: t.there.agent, text: m.text, files: files.map((y) => y.f), ...(m.on ? { on: m.on } : {}) }, files });
-        try { await g.boxed; } catch (e) { g.boxed = null; if (e.code === 410) { g.none = true; return; } throw e; }
-        mark(t, m.id, { box: 'in', boxSize: size, boxAt: Date.now() });
-        g.link.room.post({ t: 'mail' }).catch(() => {}); // (it may be there after all)
-      }
-    } catch (e) { clearTimeout(g.boxT); g.boxT = setTimeout(() => this.box(v).catch(() => {}), 30000); throw e; } finally { g.boxing = ''; }
+        return { ...this.asked(m, agent, files.map((y) => y.f)), files };
+      } });
   }
+  asked(m, agent, files) { return m.q ? { fn: 'answer', a: { agent, q: m.q, choice: m.choice, picked: m.picked, text: m.own, files } } : { fn: 'say', a: { agent, text: m.text, files, ...(m.on ? { on: m.on } : {}) } }; }
   async pump(v) {
     const g = this.links.get(v.id);
     if (!g || g.pumping || !this.on_(v.id)) return;
     g.pumping = true;
-    const next = () => { for (const t of this.o.tasks.of(v)) { const m = (t.there.out || []).find((x) => !x.sent && !x.no); if (m) return [t, m]; } return null; };
-    const note = (t, m, patch) => this.o.tasks.set(t.id, { there: Object.assign({}, t.there, { out: (t.there.out || []).map((x) => (x.id === m.id ? Object.assign({}, x, patch) : x)) }) });
     try {
-      for (let x; this.on_(v.id) && (x = next());) {
+      for (let x; this.on_(v.id) && (x = this.rows(v, (m) => !m.sure && (!m.why || m.why === 'days'))[0]);) {
         const [t, m] = x;
         try {
           this.going = m.id;
-          const fs_ = await this.send(v, m.files);
-          await this.call(v, 'say', { agent: t.there.agent, mid: m.id, text: m.text, files: fs_, ...(m.on ? { on: m.on } : {}) });
-          note(t, m, { sent: Date.now() }); // (shown until its conversation comes with it)
-          setTimeout(() => { const y = (t.there.out || []).filter((z) => z.id !== m.id); if (y.length !== (t.there.out || []).length) this.o.tasks.set(t.id, { there: Object.assign({}, t.there, { out: y }) }); }, 3000);
+          // One that waited too long goes only if their Mac had it in time.
+          if (m.why || old(m)) {
+            if (!await this.call(v, 'had', { mid: m.id })) { this.note(t, m.id, { why: 'days', sure: true }); continue; }
+          } else {
+            const { fn, a } = this.asked(m, t.there.agent, await this.send(v, m.files)), r = await this.call(v, fn, { ...a, mid: m.id });
+            if (m.q && r && (t.there.ask || {}).id === m.q) this.o.tasks.set(t.id, { there: Object.assign({}, t.there, { ask: null, status: 'running' }) }); // (until it says so itself)
+          }
+          this.note(t, m.id, { sent: Date.now(), why: '' }); // (shown until its conversation comes with it)
+          setTimeout(() => { if ((t.there.out || []).some((z) => z.id === m.id)) this.outs(t, (l) => l.filter((z) => z.id !== m.id)); }, 3000);
         } catch (e) {
           if (!this.on_(v.id)) break; // (it goes again once they're back; its number says it's the same one)
-          note(t, m, { no: e.message });
+          this.note(t, m.id, { no: e.message, why: whyOf(e.message) });
         } finally { this.going = ''; }
       }
     } finally { g.pumping = false; }
@@ -306,12 +329,6 @@ class Visits extends EventEmitter {
       ids.push(f);
     }
     return ids;
-  }
-  async answer(t, a, files) {
-    const v = this.get(t.there.v);
-    const ok = await this.call(v, 'answer', { agent: t.there.agent, q: String(a.q || (t.there.ask || {}).id || ''), choice: a.choice, picked: a.picked, text: a.text, files: await this.send(v, files) });
-    if (ok) this.o.tasks.set(t.id, { there: Object.assign({}, t.there, { ask: null, status: 'running' }) }); // (until it says so itself)
-    return true;
   }
   stop(t) { return this.call(this.get(t.there.v), 'stop', { agent: t.there.agent }); }
   now(t, qid) { return this.call(this.get(t.there.v), 'now', { agent: t.there.agent, qid }); }

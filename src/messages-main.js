@@ -177,7 +177,8 @@ function oneAtATime(q, n, upTo) {
 }
 // A message as its step in the conversation: every way one comes in makes it here. safe: what may be shown of it when what
 // was typed is secret; re: the question it answers. read: it came into a turn that was already on.
-const youStep = (x, read) => ({ kind: 'you', text: x.text, on: x.on, in: !!read, ...(x.re ? { re: x.re } : {}), ...(x.safe ? { safe: x.safe } : {}), ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.from && x.forWho ? { whose: x.forWho.id } : {}), ...(x.over ? { over: true } : {}), ...(x.news ? { news: true } : {}), ...(x.asks ? { asks: x.asks } : {}), ...(x.ans === undefined ? {} : { ans: x.ans }), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.job ? { job: x.job } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), ...(x.who ? { who: x.who } : {}), at: Date.now() });
+// (mid: its number where it was written, on a phone, a guest's Pylon or another Mac: there it stands as one that waits till this comes.)
+const youStep = (x, read) => ({ kind: 'you', text: x.text, on: x.on, in: !!read, ...(x.mid ? { mid: x.mid } : {}), ...(x.re ? { re: x.re } : {}), ...(x.safe ? { safe: x.safe } : {}), ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.from && x.forWho ? { whose: x.forWho.id } : {}), ...(x.over ? { over: true } : {}), ...(x.news ? { news: true } : {}), ...(x.asks ? { asks: x.asks } : {}), ...(x.ans === undefined ? {} : { ans: x.ans }), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.job ? { job: x.job } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), ...(x.who ? { who: x.who } : {}), at: Date.now() });
 function sendQueued(id, upTo) {
   if (!upTo && !(taskRunners.get(id) || {}).busy) NEWS.rest(id);
   const t = conns.task(id);
@@ -724,7 +725,7 @@ function replyTask(task, text, files, more) {
     toQueue(task.id, Object.assign({ text, files }, more));
     return true;
   }
-  if (more && more.full) { runTask(task, more.full, false, { text, re: more.re, safe: more.safe, comments: more.comments, who: more.who, ...(files.length ? { files } : {}) }); return true; }
+  if (more && more.full) { runTask(task, more.full, false, { text, mid: more.mid, re: more.re, safe: more.safe, comments: more.comments, who: more.who, ...(files.length ? { files } : {}) }); return true; }
   if (more) { runTask(task, files.length ? (text || 'See the attached files.') + '\n\n' + attachLines(files) : text, false, Object.assign({ text, files }, more)); return true; }
   if (files.length) runTask(task, (text || 'See the attached files.') + '\n\n' + attachLines(files), false, { text, files });
   else runTask(task, text, false);
@@ -759,13 +760,13 @@ function answerTask(a, phone, who) {
           const full = [`[${them} answered your question “${q.ask}”]`, picked.length ? `They ${q.multi ? 'picked' : 'chose'}: ${picked.join('; ')}` : '', own ? `${picked.length ? 'And wrote' : 'They wrote'}: ${own}` : '', files.length ? attachLines(files) : ''].filter(Boolean).join('\n');
           closed(t.id, q.id, 'question', askedSaid(q.ask, 'answer', { picked, text: own, files: files.length }), saidOn('question', 'answer', { picked, own, files: files.length }));
           if (picked.length || own || files.length) {
-            replyTask(conns.task(t.id), said, files, { full, late: true, re: q.ask, ...(safe ? { safe } : {}), ...(who ? { who } : {}) });
+            replyTask(conns.task(t.id), said, files, { full, late: true, mid: a.mid, re: q.ask, ...(safe ? { safe } : {}), ...(who ? { who } : {}) });
             keepSoon(t.id, q.ask, { picked, text: [own, files.length ? attachLines(files) : ''].filter(Boolean).join('\n\n'), ...(who ? { by: who.name } : {}) }, soonOf(t.id));
           }
           saveNow();
           return true;
         }
-        if (t && (said || files.length)) conns.updateTask(t.id, { steps: t.steps.concat([{ kind: 'you', text: said, answer: true, in: true, re: q.ask, ...(safe ? { safe } : {}), ...(who ? { who } : {}), ...(files.length ? { files } : {}), at: Date.now() }]) });
+        if (t && (said || files.length)) conns.updateTask(t.id, { steps: t.steps.concat([{ kind: 'you', text: said, answer: true, in: true, ...(a.mid ? { mid: a.mid } : {}), re: q.ask, ...(safe ? { safe } : {}), ...(who ? { who } : {}), ...(files.length ? { files } : {}), at: Date.now() }]) });
         const text = [String(a.text || '').trim(), files.length ? attachLines(files) : ''].filter(Boolean).join('\n\n');
         answer(q.id, 'answer', { picked: a.picked, text, own: String(a.text || ''), files: files.length });
         saveNow(); // (Pylon gone in the next moment: the card stays away)

@@ -102,7 +102,7 @@ let useTimer = null;
 // A connection's address, as its row says it.
 const whereIs = (c) => (c.kind === 'web' ? c.url : c.kind === 'api' ? c.baseUrl : c.kind === 'ssh' ? `${c.user ? c.user + '@' : ''}${c.host || ''}` : '') || '';
 // Others' projects, shared with the user, as the left panel and the phone list them.
-const theirsLive = () => (visits ? visits.live() : []).map((v) => ({ id: v.id, name: v.name, ws: workspaces.of(v.ws).id, created: v.added, there: { from: v.from, on: visits.seen(v.id) } }));
+const theirsLive = () => (visits ? visits.live() : []).map((v) => ({ id: v.id, name: v.name, ws: workspaces.of(v.ws).id, created: v.added, there: { from: v.from, on: visits.seen(v.id), since: visits.since(v.id) } }));
 function pylState() {
   const act = tabs.active;
   const cur = act ? tabView(act) : null;
@@ -131,18 +131,21 @@ function pylState() {
    rest, so nothing here takes it for one of its own at work; what it's at is worked out here, for the screens. */
 const thereOn = (t) => !!visits && visits.seen(t.there.v);
 const thereFrom = (t) => ((visits && visits.get(t.there.v)) || { from: 'Someone' }).from;
-const thereRaw = (t) => (t.there.ask ? 'needs' : t.there.waits ? 'running' : t.there.status || 'done');
+const thereDid = (t, q) => (t.there.out || []).some((m) => m.q === q.id && !m.no && !m.why); // (its answer is on its way)
+const thereRaw = (t) => (t.there.ask ? (thereDid(t, t.there.ask) ? 'running' : 'needs') : t.there.waits ? 'running' : t.there.status || 'done');
 const stOf = (t) => { if (!t.there) return t.status; const s = thereRaw(t); return !thereOn(t) ? (['running', 'needs', 'waits'].includes(s) ? 'done' : s) : s; };
-const thereAsk = (t) => (t.there.ask && thereOn(t) && !t.archived ? t.there.ask : null);
+// Its question, as its page and a phone show it: also while that Mac is off, when an answer waits for it. needs: only as one that
+// needs the user, so while it's there and nothing answers it yet.
+const thereAsk = (t, needs) => { const q = (!t.archived && t.there.ask) || null; return q && needs && (!thereOn(t) || thereDid(t, q)) ? null : q; };
 // Paused: what its mark says, '' when it isn't. (By its owner's Mac, for one of someone else's.)
 const pausedNow = (t) => (stOf(t) !== 'waits' ? '' : t.there ? TROUBLE.paused((t.there.ai || {}).until) : aiPaused(t));
 function thereView(t) {
   const on = thereOn(t), st = stOf(t), H = t.there, mine = !!H.mine;
-  const wrote = (H.out || []).some((m) => !m.no) || (H.queue || []).some((m) => !m.who && !m.from && !m.by); // (a message of the user's waits there)
+  const wrote = (H.out || []).some((m) => !m.no && !m.why) || (H.queue || []).some((m) => !m.who && !m.from && !m.by); // (a message of the user's waits there)
   return { kind: 'agent', status: st, waiting: st === 'needs' ? 'question' : '', working: st === 'running', compacting: (st === 'running' && H.compacting) || 0, ask: thereAsk(t), agentName: '', hookCount: 0, turnOf: mine ? null : H.turn || { id: 'o', name: thereFrom(t) }, nostop: !mine || !!H.nostop,
     waitsFor: st === 'running' ? H.waits || '' : '', ai: st === 'waits' ? THEIR_AI.words(H.ai, thereFrom(t), wrote) : null, paused: pausedNow(t),
-    there: { from: thereFrom(t), on, over: !!t.archived },
-    queue: (H.queue || []).map((m) => Object.assign({}, m, on ? {} : { fixed: true })).concat((H.out || []).map((m) => ({ id: m.id, text: m.text, files: m.files, out: m.sent || (on && !m.no) ? 'going' : 'waits', no: m.no || '', box: m.box || '', ...(m.comments ? { comments: m.comments } : {}) }))) };
+    there: { from: thereFrom(t), on, over: !!t.archived, since: visits ? visits.since(t.there.v) : 0 },
+    queue: (H.queue || []).map((m) => Object.assign({}, m, on ? {} : { fixed: true })).concat((H.out || []).map((m) => ({ id: m.id, text: m.text, files: m.files, out: m.sent || (on && !m.no && !m.why) ? 'going' : 'waits', no: m.no || '', why: m.why || (m.no ? 'other' : ''), box: m.box || '', ...(m.q ? { q: m.q, skip: m.choice === 'skip' } : {}), ...(m.comments ? { comments: m.comments } : {}) }))) };
 }
 // The same of an agent here that waits for a guest's answer: it's at work, for whom it says.
 const forThem = (t) => { const g = waitsFor(t); return g ? { status: 'running', waiting: '', paused: '', nostop: true, waitsFor: SHARE.short(projectOf(t), g) } : {}; };

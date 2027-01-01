@@ -86,7 +86,7 @@ function pingOut(list, done) {
 }
 // (In a moment: its card, with the words, comes just after it says it waits.)
 function pingSoon(id) { pings.set(id, Date.now()); setTimeout(pingNow, 1500).unref(); }
-const needsNow = (t) => (t.there ? !!thereAsk(t) : (t.status === 'needs' && !waitsFor(t)) || !!runAsk(t.id) || openNow(t)); // (or a command it suggested waits for them, or a question it left open)
+const needsNow = (t) => (t.there ? !!thereAsk(t, true) : (t.status === 'needs' && !waitsFor(t)) || !!runAsk(t.id) || openNow(t)); // (or a command it suggested waits for them, or a question it left open)
 function pingNow() {
   if (!devices) return;
   const due = [];
