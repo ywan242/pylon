@@ -213,8 +213,11 @@ It needs git 2.38 or newer, Pylon's own or the Mac's; without, all work in Code 
 
 ## On screen
 
-- Left panel: a box icon and a name, its agents under it. Drag an agent onto it to put it on the
-  project, files onto it to add them.
+- Left panel: a box icon and a name, its agents under it. Files dropped on it are added to it.
+- Dragging there (ui/drag.js): onto a row, an agent goes on that project or under that agent, and an agent or a shared project
+  into that workspace; between two rows, an agent, a project or a workspace takes that place (`order-put`: where and place in one call).
+  One function (`find`) says which. The order is src/order.js's (order.json, this Mac's only, so a shared project has its place in
+  each one's own list); what was never moved comes as it always did, and the phone and the project's page follow the same order.
 - The page (ui/pages/project.html): Products, Jobs, Resources, Agents (names only), Sharing, Changes.
 - Jobs (ui/pages/project-jobs.js, the phone's phone/jobs.js, both on ui/pages/jobs.js): the name, who has it now, how it stands
   (Needs you, else the paused mark, else the working mark and In review; no word when nobody is at it), how long. Two who have it

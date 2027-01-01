@@ -149,7 +149,13 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 .wsl:hover .wsplus, .wsl.menu .wsplus { display: grid; }
 .wsl .rdots { margin: 0 -2px 0 0; }
 .wsl:hover .rdots, .wsl .rdots.open { display: grid; }
-.wsl.dropon, .trow.dropon { background: var(--side-hover); box-shadow: inset 0 0 0 1.5px var(--ember); }
+/* Dragged (drag.js): the row it goes onto, the slot it goes into, and the copy in the hand. */
+.wsl.dropon, .trow.dropon { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent-text); } .wsl.dropon .wsn, .trow.dropon .pico { color: var(--accent-text); }
+.taken, .wsdrag .tlist { display: none !important; }
+.dslot { flex: none; height: 28px; border-radius: 6px; background: var(--side-hover); } .dslot.empty { background: none; } .wsgroups > .dslot { margin-right: 8px; }
+.dhand { display: flex; align-items: center; gap: 8px; width: max-content; max-width: 200px; height: 28px; padding: 0 14px 0 10px; border-radius: 6px; background: var(--bg-raised); color: var(--text); box-shadow: var(--e-2); white-space: nowrap; } .dhand > :last-child { overflow: hidden; text-overflow: ellipsis; }
+.dhand.ws { gap: 4px; color: var(--side-dim); font-size: var(--t-sm); font-weight: var(--w-label); } .dhand .pico { width: 18px; display: grid; place-items: center; color: var(--side-dim); } .dhand .chev { display: grid; place-items: center; width: 14px; height: 14px; transform: rotate(-90deg); }
+.dpad { position: fixed; left: 0; top: -200px; padding: 20px 24px 28px 12px; } .dhand.going { position: fixed; left: 0; top: 0; z-index: var(--z-toast); pointer-events: none; }
 .wsl.renaming { padding-left: 8px; }
 .wsg .tlist { margin-top: 1px; }
 .trow { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px 0 10px; border-radius: 6px; color: var(--side-text); text-align: left; flex: none; }
@@ -166,7 +172,7 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 .trow .pico { width: 18px; display: grid; place-items: center; flex: none; color: var(--side-dim); } .trow.on .pico { color: inherit; }
 /* Someone else's project, shared with the user: whose, at the end (its ⋯ stands there on hover); their Mac off, it's fainter. */
 .trow .yof { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--side-dim); font-size: var(--t-sm); font-weight: 400; } .trow:hover .yof, .trow.menu .yof { display: none; }
-.trow.off { color: var(--side-dim); } .trow.off .ui-mark { opacity: .5; } .trow.dragged { opacity: .45; }
+.trow.off { color: var(--side-dim); } .trow.off .ui-mark { opacity: .5; }
 .trow.dropf { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent-text); } .trow.dropf .pico { color: var(--accent-text); }
 .rdots { width: 22px; height: 22px; margin: 0 -5px 0 -14px; border-radius: 5px; display: none; place-items: center; color: var(--side-dim); flex: none; }
 .rdots > span { display: grid; place-items: center; }

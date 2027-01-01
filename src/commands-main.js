@@ -3,6 +3,7 @@ const USE = require('./usage');
 const NEEDS = require('./needs');
 const { clipboard, systemPreferences } = require('electron');
 const SCR = require('./screens');
+const ORDER = require('./order');
 // Handed in (main.js, give):
 //   agents-main: agentsLive renameTask deleteTask agentMake agentMove agentUnder
 //   asks-main: answer asksLive refusals keepOk stillWaiting
@@ -21,10 +22,11 @@ const SCR = require('./screens');
 //   shelf-main: agentFiles openFiles shelfPin
 //   signin-main: accountsOf
 //   sites-main: siteSuggest
-//   state-main: pylState
+//   state-main: pylState projectList
 //   tabs-main: keysBack openSettings pagesHere goneTo normalize keysHere newTab showSource selectTab closeTab openTask along
 //     giveKeys dialogShut
 //   talk-main: talkOk talkCmd
+//   taskview-main: taskList
 //   test-main: testCommand
 //   voice-main: voicePhoneNow voiceAtNow call setVoiceLast setVoicePhone setVoiceAt setVoiceSent frontTask voiceTurn voiceMay
 //     voiceHome voiceToNow setVoiceSeen setVoiceView voiceSide voiceTalks voiceToLine
@@ -39,7 +41,7 @@ let conns, answer, asksLive, refusals, cmdScope, pylon, keepOk, taskName, turnKe
   switchWs, openTask, setSideHidden, renameTask, agentFiles, openFiles, shelfPin, bundle, deleteTask, along, giveKeys,
   agentMake, commentPage, commentPick, showBeside, paneKey, agentMove, agentUnder, agentProject, openProject, projectNew,
   projects, sendPages, openOwn, visits, projectArchive, projectAdd, agentSystem, agentMemPath, memOf, memPath, removeWs,
-  siteSuggest, mailNow, wsView, dialogShut, connAdd, accountsOf, talkOk, talkCmd, visitMove;
+  siteSuggest, mailNow, wsView, dialogShut, connAdd, accountsOf, talkOk, talkCmd, visitMove, projectList, taskList;
 function take(o) {
   ({ conns = conns, answer = answer, asksLive = asksLive, refusals = refusals, cmdScope = cmdScope, pylon = pylon, keepOk = keepOk,
     taskName = taskName, turnKeys = turnKeys, taskRunners = taskRunners, stillWaiting = stillWaiting, runTask = runTask,
@@ -62,7 +64,7 @@ function take(o) {
     projectArchive = projectArchive, projectAdd = projectAdd, agentSystem = agentSystem, agentMemPath = agentMemPath,
     memOf = memOf, memPath = memPath, removeWs = removeWs, siteSuggest = siteSuggest, mailNow = mailNow, wsView = wsView,
     dialogShut = dialogShut, connAdd = connAdd, accountsOf = accountsOf, talkOk = talkOk, talkCmd = talkCmd,
-    visitMove = visitMove } = o);
+    visitMove = visitMove, projectList = projectList, taskList = taskList } = o);
 }
 
 // One pyl command, in a scope of its own. waits: told as it begins and ends to wait for the user (did.js).
@@ -231,6 +233,12 @@ async function command(cmd, arg) {
     case 'agent-move': return agentMove(arg.id, arg.ws);
     case 'agent-under': return agentUnder(arg.id, arg.parent || '');
     case 'agent-project': return agentProject(arg.id, arg.project || '');
+    // One drop in the left panel: where it goes and its place there.
+    case 'order-put': {
+      const ok = ORDER.put(arg || {}, { workspaces: () => workspaces.list(), projects: projectList, rows: taskList, agentUnder, agentProject, agentMove, visitMove });
+      if (ok) { pushState(); sendPages((arg || {}).kind === 'ws' ? 'ws' : 'tasks', null); }
+      return ok;
+    }
     case 'project-open': return openProject(String(arg));
     case 'project-new': { const p = projectNew((arg || {}).ws, (arg || {}).name); openProject(p.id); return { id: p.id }; }
     case 'project-rename': { const ok = projects().rename(String(arg.id), arg.name); pushState(); sendPages('project', arg.id); return ok; }
