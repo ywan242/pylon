@@ -1302,8 +1302,8 @@ function makePylon(o) {
     return over === 'maybe' ? 'in' : 'shut';
   }
   // They're in again, with nobody to judge: only by something that shows it. No box is no sign: a step in between may have none
-  // (“Check your phone”). A call that was refused is answered, or page (it asked for a password) shows them in.
-  const inAgain = async (conn, tab, page) => await ended.back(conn, (url, headers, own) => askPage(conn, tab, url, headers, own)) || (!!o.showsIn && await o.showsIn(conn, page, tab.wc.isDestroyed() ? '' : tab.wc.getURL()) === true);
+  // (“Check your phone”). A call that was refused is answered, or page shows them in. asked: it was seen asking for a password.
+  const inAgain = async (conn, tab, page, asked) => await ended.back(conn, (url, headers, own) => askPage(conn, tab, url, headers, own)) || (!!o.showsIn && await o.showsIn(conn, page, asked, tab.wc.isDestroyed() ? '' : tab.wc.getURL()) === true);
   // An address with a question mark may do something each time it's opened (/add?item=1): not opened again. The home page always is.
   const ownPages = (conn, was, home) => [...new Set([/\?/.test(was.split('#')[0]) ? '' : was, home, /\?/.test(conn.url || '') ? '' : conn.url])].filter((x) => /^https?:/.test(x || '') && sameSite(x, conn.url)).map((x) => mailPlace(conn, x)).filter((x) => !mailShut(conn, x));
   const gone = new Map(); // connection id → the look under way: several calls turned away at once are one sign-in
@@ -1337,7 +1337,7 @@ function makePylon(o) {
     if (r.over === 'in' || r.over === 'shut') return r.over;
     if (quiet) { conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' }); return 'no'; }
     // (another call turned away at the same time may have waited it out by now)
-    const ok = fresh() > at || await waitForSignIn(conn, r.own ? r.own.tab : tab, who, ctx, { opened: r.was, own: r.own, proof: inAgain });
+    const ok = fresh() > at || await waitForSignIn(conn, r.own ? r.own.tab : tab, who, ctx, { opened: r.was, asked: r.was, own: r.own, proof: inAgain });
     if (r.own && !signInWaits.has(conn.id)) r.own.over(ok);
     if (ok) learned.delete(conn.id); // what its page sent along was the old session's
     return ok ? 'again' : 'no';
@@ -1414,8 +1414,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // They're in once the agent that waits says so (makeJudge, src/signed-out.js), or the user does (“I'm signed in”), and no box for a
   // password or a code is there. With nobody to judge (a script, a watch): proof (inAgain), looked at
   // once at each page they come to, as a look may have a site send another code; never while they're at a box.
-  // opened: the page that was asked for. own: the page beside the connection's that it's asked on (pageBeside).
-  async function waitForSignIn(conn, tab, who, ctx, { opened = '', own = null, proof = null } = {}) {
+  // opened: the page that was asked for. asked: one seen asking for a password, for proof. own: the page beside the connection's that it's asked on (pageBeside).
+  async function waitForSignIn(conn, tab, who, ctx, { opened = '', asked = '', own = null, proof = null } = {}) {
     // On the page here; in Chrome first only when the user set it so.
     const via = o.signInWith ? await o.signInWith() : null;
     if (!signInWaits.has(conn.id)) { asideNow.delete(`${ctx.task || ''} ${conn.id}`); lookNow.delete(`${ctx.task || ''} ${conn.id}`); } // over since: what it's told is how it ended
@@ -1428,12 +1428,12 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     lookNow.delete(key);
     if (ctx.onWait) ctx.onWait('sign-in');
     let w = signInWaits.get(conn.id);
-    if (w) { w.want.join(ctx); w.late.delete(ctx.task); w.at.proof = w.at.proof || proof; }
+    if (w) { w.want.join(ctx); w.late.delete(ctx.task); w.at.proof = w.at.proof || proof; w.at.asked = w.at.asked || asked; }
     else {
       const want = wanting(), late = new Set(); // late: tasks whose command was let go (letGo), and that haven't come back
       want.join(ctx);
       // at.page: one nobody has judged yet (the agent was at something else when they came there).
-      const at = { card: null, page: null, proof };
+      const at = { card: null, page: null, proof, asked };
       const ask = (page) => {
         at.page = page;
         const g = [...w.go].find((x) => x.look);
@@ -1490,7 +1490,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
           if (at.proof && (step === 'box' ? told && beside : !step && clear > 1 && (told || Date.now() > lookAt || u !== provedAt))) {
             provedAt = u;
             lookAt = Date.now() + ELSEWHERE_MS;
-            if (await at.proof(conn, tab, opened || conn.home || conn.url)) { T('in, by proof'); ok = true; elsewhere = step === 'box'; break; }
+            if (await at.proof(conn, tab, at.asked || opened || conn.home || conn.url, !!at.asked)) { T('in, by proof'); ok = true; elsewhere = step === 'box'; break; }
             if (told && conns.get(conn.id)) conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' });
           }
           if (u !== seenAt) { seenAt = u; T('page', { url: u, step }); pointOut(); }
@@ -1561,7 +1561,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (tab.wc.isLoading()) await tab.waitLoad(10000);
     if (!sameSite(tab.wc.getURL(), conn.url) && !signInWaits.has(conn.id)) tab = await toOwnPage(conn, tab);
     const home = conn.home || conn.url;
-    if (signInWaits.has(conn.id) || (await asksPassword(tab) && await asksNow(conn, home) !== false)) g = await waitForSignIn(conn, tab, ctx.who, ctx, { opened: home, proof: inAgain }) ? 'again' : 'no';
+    let asks = null; // (null: can't tell)
+    if (signInWaits.has(conn.id) || (await asksPassword(tab) && (asks = await asksNow(conn, home)) !== false)) g = await waitForSignIn(conn, tab, ctx.who, ctx, { opened: home, asked: asks ? home : '', proof: inAgain }) ? 'again' : 'no';
     else if (w.busy(tab)) return ''; // its page has to be loaded again, and the user is at it: the next look asks
     else g = await sessionGone(conn, tab, ctx.who, ctx, Date.now(), false);
     if (g === 'again' && asOther(conn, began)) return 'other';
@@ -2938,9 +2939,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (!sameSite(tab.wc.getURL(), conn.url)) { if (run.quiet) tab = await toOwnPage(conn, tab); else { await tab.go(mailPlace(conn, conn.home || conn.url)); await tab.waitLoad(15000); } }
       // A page that asks for a password, and so does the home page. (The tab may stand on a sign-in still, though they're in by another tab.)
       if (await asksPassword(tab) && !(Date.now() - (freshSignIn.get(conn.id) || 0) < 10 * 60000)) {
-        const home = conn.home || conn.url;
-        if (await asksNow(conn, home) === false) tab = await toOwnPage(conn, tab);
-        else if (run.quiet || !(await signIn({ opened: home, proof: inAgain }))) { if (!run.quiet) run.shut.add(conn.id); return noSignIn(); }
+        const home = conn.home || conn.url, asks = await asksNow(conn, home);
+        if (asks === false) tab = await toOwnPage(conn, tab);
+        else if (run.quiet || !(await signIn({ opened: home, asked: asks ? home : '', proof: inAgain }))) { if (!run.quiet) run.shut.add(conn.id); return noSignIn(); }
       }
       run.ready.add(conn.id);
     }

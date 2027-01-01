@@ -150,13 +150,14 @@ function homeFrom(t, c) {
   if (c.home !== home) conns.update(c.id, { home });
   conns.setState(c.id, { state: 'ok', note: 'Signed in' });
 }
-// A connection's page out of sight, with Pylon's cookies, once it has settled: fn(wc) → what it shows. null: it didn't load.
+// A connection's page out of sight, with Pylon's cookies, once it has settled: fn(wc, its status) → what it shows. null: it didn't load.
 async function lookAt(c, url, fn) {
   const part = c.partition || PARTITION;
   readySession(part);
   const p = OUT.openOut(part), wc = p.wc;
-  let last = Date.now(), failed = false;
+  let last = Date.now(), failed = false, status = 0;
   wc.on('did-start-navigation', (e) => { if (e.isMainFrame) last = Date.now(); });
+  wc.on('did-navigate', (e, u, code) => { status = code; });
   try {
     wc.loadURL(url).catch((e) => { if (!/ABORTED/.test(e.message) || !wc.getURL()) failed = true; }); // (aborted with no page: the address was a file)
     for (const until = Date.now() + 25000; Date.now() < until;) {
@@ -164,7 +165,7 @@ async function lookAt(c, url, fn) {
       if (failed) return null;
       if (wc.isLoadingMainFrame() || !/^https?:/.test(wc.getURL())) { last = Date.now(); continue; }
       // (a page drawn by scripts, or sent on by one, finds out a moment after it loaded: a form shown until then says nothing. Some never stop loading.)
-      if (Date.now() - last > (wc.isLoading() ? 8000 : 2500)) return await fn(wc);
+      if (Date.now() - last > (wc.isLoading() ? 8000 : 2500)) return await fn(wc, status);
     }
     return null;
   } catch (e) { return null; } finally { p.close(); }
@@ -172,10 +173,12 @@ async function lookAt(c, url, fn) {
 // Does this page of the connection ask for a password now? The tab, with what's typed in it, stays as it is. → true, false, or null: can't tell.
 const evalOut = (wc, code) => Promise.race([wc.executeJavaScriptInIsolatedWorld(1200, [{ code }]).catch(() => false), sleep(3000).then(() => false)]);
 const asksSignIn = (c, url) => lookAt(c, url, (wc) => evalOut(wc, PASSWORD));
-// Does this page, which asked for a password before, show them in now? It opens at its own address with no box for a password or a
-// code (a step in between may have none, but is somewhere else), and if that's where they stand (at), it has a way to sign out too.
-const showsIn = (c, url, at) => lookAt(c, url, async (wc) => SIGNING.samePage(wc.getURL(), url) && !(await evalOut(wc, PASSWORD)) && !(await asksCode({ wc, evalIsolated: (code) => evalOut(wc, code) }, true))
-  && (!SIGNING.samePage(url, at) || !!(await evalOut(wc, LOOKS_SIGNED_IN))));
+// Does this page show them in now? It opens at its own address with no box for a password or a code, and has a way to sign out.
+// Without one only when it was seen asking for a password (asked), and they stand somewhere else (at): a step in between may have
+// no box (“Check your phone”), and a front page never has. An error says nothing.
+const showsIn = (c, url, asked, at) => lookAt(c, url, async (wc, status) => status < 400 && SIGNING.samePage(wc.getURL(), url)
+  && !(await evalOut(wc, PASSWORD)) && !(await asksCode({ wc, evalIsolated: (code) => evalOut(wc, code) }, true))
+  && ((asked && !SIGNING.samePage(url, at)) || !!(await evalOut(wc, LOOKS_SIGNED_IN))));
 // Still signed in? A quiet look at the page they were in at. Only one that asks for a password says no (AWS's console sends
 // you on to one after hours); anything else (offline, a slow site) leaves the status as is. Where they landed after signing in
 // can be a page that's used once (Shopify's sign-up store picker): the last one seen signed in says more then, and is the home from now on.
