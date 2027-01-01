@@ -16,6 +16,7 @@
 //   GET    /c/:id                                the same for a link that connects a Mac (src/link.js)
 //   GET    /g/:id                                and for an invitation to someone's agents
 //   GET    /phone/<file>                         Pylon on the phone: the files in phone/
+const dgram = require('dgram');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -314,4 +315,29 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, e.code === 413 ? 413 : 500, { error: e.code === 413 ? 'Too big' : 'Something went wrong' });
   }
 });
+// Two devices that connect directly (src/ways.js) ask here how they look from outside (STUN, RFC 8489: a question of 20 bytes or
+// more, its sender's address as the answer). Nothing of it is kept. The port is closed or taken: they stay on the relay.
+const STUN = Number(process.env.STUN_PORT) || 3478, COOKIE = Buffer.from('2112a442', 'hex');
+function stunAnswer(q, from) {
+  if (q.length < 20 || q.readUInt16BE(0) !== 1 || !q.subarray(4, 8).equals(COOKIE) || q.readUInt16BE(2) !== q.length - 20) return null;
+  const v4 = /^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$/i.exec(from.address);
+  let ip;
+  if (v4) ip = Buffer.from(v4[1].split('.').map(Number));
+  else {
+    const [head, tail] = from.address.split('%')[0].split('::'), h = head ? head.split(':') : [], t = tail ? tail.split(':') : [];
+    ip = Buffer.from((tail === undefined ? h : h.concat(Array(8 - h.length - t.length).fill('0'), t)).map((x) => x.padStart(4, '0')).join(''), 'hex');
+  }
+  const a = Buffer.alloc(28 + ip.length);
+  a.writeUInt16BE(0x0101, 0); a.writeUInt16BE(8 + ip.length, 2); q.copy(a, 4, 4, 20);
+  a.writeUInt16BE(0x0020, 20); a.writeUInt16BE(4 + ip.length, 22); a[25] = v4 ? 1 : 2; a.writeUInt16BE(from.port ^ 0x2112, 26);
+  for (let i = 0; i < ip.length; i++) a[28 + i] = ip[i] ^ q[4 + i];
+  return a;
+}
+function stun(type) {
+  const s = dgram.createSocket({ type });
+  s.on('message', (q, from) => { const a = stunAnswer(q, from); if (a) s.send(a, from.port, from.address, () => {}); });
+  s.on('error', (e) => { try { s.close(); } catch (x) { /* closed */ } if (type === 'udp6' && e.code !== 'EADDRINUSE') stun('udp4'); else console.error('STUN:', e.message); });
+  s.bind(STUN); // (udp6 takes both)
+}
+stun('udp6');
 server.listen(PORT, () => console.log(`Pylon relay on :${PORT} (${DIR})`));
