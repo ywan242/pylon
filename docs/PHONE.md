@@ -167,6 +167,11 @@ One that has waited ten minutes shows as an Update button on the list of agents,
 The list has a workspace's projects first, each with its agents under it. Tapped, its page: Versions, Jobs (one
 opened is a sheet with its messages), Resources, Agents (`project` in src/phone.js; docs/PROJECTS.md). A file comes over a piece at a time, then opens on the phone.
 
+## What's pinned
+Its rows stand where they do in the left panel, above the agents of their workspace or project (`pins` in `homeOf`). Tapped, one opens
+over the list, as what an agent shows does; the calendar shows today. It's asked for by its pin (`pin` with `view`, `bytes`, `sound`), and
+only what's pinned at that moment is given (`pinSeen` in src/phone-main.js). A folder can't be opened here yet, so it isn't listed.
+
 ## Changing it
 Build (`node scripts/build-phone.js <folder with the modules>`), commit `relay/phone/app.js` with it, and put
 `relay/phone` on the relay (docs/SHARING.md). A phone may run a newer or older app than the Mac's Pylon: add

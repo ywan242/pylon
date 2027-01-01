@@ -15,11 +15,12 @@ const ORDER = require('./order');
 //   mail-main: mailNow
 //   main: conns pylon devices settings voice workspaces settingUp visits
 //   notify-main: awayNow
+//   pins-main: shelfPin pinOpen pinPut pinDrop
 //   projects-main: agentProject openProject projectNew projects projectArchive projectAdd
 //   run-main: taskRunners runTask tabManual
 //   screen-main: onScreen
 //   share-main: linkJoin visitMove
-//   shelf-main: agentFiles openFiles shelfPin
+//   shelf-main: agentFiles openFiles
 //   signin-main: accountsOf
 //   sites-main: siteSuggest
 //   state-main: pylState projectList
@@ -38,7 +39,7 @@ let conns, answer, asksLive, refusals, cmdScope, pylon, keepOk, taskName, turnKe
   frontTask, voiceTurn, voiceMay, voiceHome, voiceToNow, setVoiceSeen, onScreen, setVoiceView, trace, agentsLive, workspaces,
   wsOfTask, voiceSide, voiceTalks, voiceToLine, kindOf, goneTo, normalize, keysHere, newTab, showSource, connsWs, tabManual,
   commentToggle, connsWsCheck, selectTab, closeTab, openConn, setUpGo, settingUp, pushState, awayNow, sideHidden, wsNow,
-  switchWs, openTask, setSideHidden, renameTask, agentFiles, openFiles, shelfPin, bundle, deleteTask, along, giveKeys,
+  switchWs, openTask, setSideHidden, renameTask, agentFiles, openFiles, shelfPin, pinOpen, pinPut, pinDrop, bundle, deleteTask, along, giveKeys,
   agentMake, commentPage, commentPick, showBeside, paneKey, agentMove, agentUnder, agentProject, openProject, projectNew,
   projects, sendPages, openOwn, visits, projectArchive, projectAdd, agentSystem, agentMemPath, memOf, memPath, removeWs,
   siteSuggest, mailNow, wsView, dialogShut, connAdd, accountsOf, talkOk, talkAsk, visitMove, projectList, taskList;
@@ -57,7 +58,7 @@ function take(o) {
     commentToggle = commentToggle, connsWsCheck = connsWsCheck, selectTab = selectTab, closeTab = closeTab, openConn = openConn,
     setUpGo = setUpGo, settingUp = settingUp, pushState = pushState, awayNow = awayNow, sideHidden = sideHidden, wsNow = wsNow,
     switchWs = switchWs, openTask = openTask, setSideHidden = setSideHidden, renameTask = renameTask, agentFiles = agentFiles,
-    openFiles = openFiles, shelfPin = shelfPin, bundle = bundle, deleteTask = deleteTask, along = along, giveKeys = giveKeys,
+    openFiles = openFiles, shelfPin = shelfPin, pinOpen = pinOpen, pinPut = pinPut, pinDrop = pinDrop, bundle = bundle, deleteTask = deleteTask, along = along, giveKeys = giveKeys,
     agentMake = agentMake, commentPage = commentPage, commentPick = commentPick, showBeside = showBeside, paneKey = paneKey,
     agentMove = agentMove, agentUnder = agentUnder, agentProject = agentProject, openProject = openProject,
     projectNew = projectNew, projects = projects, sendPages = sendPages, openOwn = openOwn, visits = visits,
@@ -219,6 +220,10 @@ async function command(cmd, arg) {
     // An agent's files in the side panel, and each workspace's Files row.
     case 'shelf-files': openFiles(String((arg || {}).ws || ''), ''); return true;
     case 'shelf-pin': return shelfPin(arg || {});
+    // A pin in the left panel: opened (alone: as a page of its own), dragged to its place, taken off.
+    case 'pin-open': return pinOpen(String((arg || {}).key || ''), !!(arg || {}).alone);
+    case 'pin-put': return pinPut(String((arg || {}).key || ''), arg || {});
+    case 'pin-drop': return pinDrop(String((arg || {}).key || ''));
     case 'shelf-drop': { const w = workspaces.get(String((arg || {}).ws || '')), l = ((arg || {}).paths || []).map(String).filter(Boolean); if (!w || !l.length) return 0; return bundle(w.id).files.add(l, { by: 'You' }).items.length; }
     case 'row-task-delete': return deleteTask(String(arg));
     // A field in the left panel (a name being typed): the keys come here, then go back to the page.

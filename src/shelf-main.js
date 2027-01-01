@@ -6,7 +6,7 @@ const fs = require('fs');
 const SH = require('./sheets');
 const KN = require('./kinds');
 // Handed in (main.js, give):
-//   ground: wsOfTask taskName sendPages pushState wsNow kindOf param isTask allTabs send wsFor
+//   ground: wsOfTask taskName sendPages pushState wsNow kindOf param isTask allTabs wsFor
 //   layout-main: beside
 //   made-main: madeBy openThing
 //   main: workspaces conns
@@ -18,14 +18,14 @@ const KN = require('./kinds');
 //   workspaces-main: bundle switchWs pageWs wsq WS
 let workspaces, bundle, madeBy, conns, wsOfTask, taskName, taskFilePath, sendPages, thingKey, pushState, wsNow, switchWs,
   filesConn, kindOf, param, pageWs, keysHere, fileUrl, filesViewUrl, wsq, isTask, openThing, fileView, beside, openPage,
-  filesViewer, WS, allTabs, renameSheet, send, wsFor, THINGS;
+  filesViewer, WS, allTabs, renameSheet, wsFor, THINGS;
 function take(o) {
   ({ workspaces = workspaces, bundle = bundle, madeBy = madeBy, conns = conns, wsOfTask = wsOfTask, taskName = taskName,
     taskFilePath = taskFilePath, sendPages = sendPages, thingKey = thingKey, pushState = pushState, wsNow = wsNow,
     switchWs = switchWs, filesConn = filesConn, kindOf = kindOf, param = param, pageWs = pageWs, keysHere = keysHere,
     fileUrl = fileUrl, filesViewUrl = filesViewUrl, wsq = wsq, isTask = isTask, openThing = openThing, fileView = fileView,
     beside = beside, openPage = openPage, filesViewer = filesViewer, WS = WS, allTabs = allTabs, renameSheet = renameSheet,
-    send = send, wsFor = wsFor, THINGS = THINGS } = o);
+    wsFor = wsFor, THINGS = THINGS } = o);
 }
 
 /* ---------- Everything that's a file: the side panel's lists and the Files page (src/shelf.js) ---------- */
@@ -126,12 +126,12 @@ const shelfUrl = (x, task) => {
   const p = KN.inProject(x.item);
   return `${p ? `browser://file/?pj=${p.id}&f=${encodeURIComponent(p.rel)}` : filesViewUrl(x.item)}${task ? `&task=${encodeURIComponent(task)}&name=${encodeURIComponent(x.name)}` : ''}${wsq(x.ws)}`;
 };
-// One opened: beside the conversation that's open, else as a page of its own (a document, beside the
+// One opened: beside the conversation that's open (not when alone), else as a page of its own (a document, beside the
 // Files page), in its workspace.
-async function shelfOpen(key) {
+async function shelfOpen(key, alone) {
   const x = shelf().get(String(key || ''));
   if (!x || (x.kind === 'shown' && !taskFilePath(x.task, x.item.slice(x.task.length + 1)))) { shelfStale(SHELF.parseKey(key).ws, SHELF.parseKey(key).kind); throw new Error('That isn’t there any more.'); }
-  const a = tabs.active, task = a && isTask(a) && conns.task(param(a, 'id'));
+  const a = tabs.active, task = !alone && a && isTask(a) && conns.task(param(a, 'id'));
   const B = bundle(x.ws), p = x.kind === 'sheet' ? path.join(B.sheets.dir, x.item) : '';
   if (task) {
     const pk = `${x.kind}:${p || x.item}`;
@@ -209,16 +209,6 @@ function shelfReveal(key) {
   if (p) shell.showItemInFolder(p);
   return !!p;
 }
-// The user's alone. told: from a page, where the side panel's list may be closed: it says so, with Undo.
-function shelfPin(a, told) {
-  const key = String(a.key || ''), k = SHELF.parseKey(key);
-  if (!workspaces.get(k.ws)) return false;
-  shelf().pin(key, !!a.on, a.before ? String(a.before) : '');
-  if (told) send('side-toast', { text: a.on ? 'Pinned' : 'Unpinned', pin: { key, on: !a.on } });
-  pushState();
-  sendPages('files', { change: true });
-  return true;
-}
 // An agent suggests one (pyl files suggest): a card with Pin under its answer, once for each.
 function suggestPin(name, ctx) {
   const task = ctx && ctx.task && conns.task(ctx.task);
@@ -251,4 +241,4 @@ const filesShown = (t) => (t && kindOf(t) === 'files' ? { ws: pageWs(t) || wsNow
 
 module.exports = { take,
   shelf, shelfMoved, shelfStale, sheetSays, openFiles, memPlain, memRead, memWrite, memOurs, memWatch, agentFiles, shelfUrl,
-  shelfOpen, shelfView, fileMoved, shelfRename, shelfReveal, shelfPin, suggestPin, pinCards, filesShown };
+  shelfOpen, shelfView, fileMoved, shelfRename, shelfReveal, suggestPin, pinCards, filesShown };

@@ -1,5 +1,5 @@
 'use strict';
-// Dragging in the left panel: agents, projects and workspaces, all in one gesture (app.js draws the rows). Between two rows
+// Dragging in the left panel: agents, projects, workspaces and what's pinned, all in one gesture (app.js draws the rows). Between two rows
 // it changes the order, onto a row it puts an agent on a project or under an agent, or takes it to a workspace. Where it
 // would go is found in one place (find), and shown as a slot between rows or as the row lit. The list isn't drawn anew
 // meanwhile (held): the row that's dragged has to stay, or the drag would never end. Files from the Mac are app.js's.
@@ -7,7 +7,7 @@ const DRAG = (() => {
   const SPEED = 0.72, MOST = 160, EDGE = 32, HOLD = 400, OUT = 26, FAR = 4; // px a ms; ms; px; ms; px into the row; px
   let D = null, down = false, late = false, hit = null;
   const list = () => $('tasks'), mid = () => document.querySelector('.mid'), calm = matchMedia('(prefers-reduced-motion: reduce)');
-  const keyOf = (el) => el.dataset.task || el.dataset.project || (el.dataset.wsl ? 'ws:' + el.dataset.wsl : '');
+  const keyOf = (el) => el.dataset.task || el.dataset.project || el.dataset.pin || (el.dataset.wsl ? 'ws:' + el.dataset.wsl : '');
   const rowsIn = (el) => [...el.querySelectorAll('.wsl, .trow')];
   const taskBy = (id) => (S.tasks || []).find((t) => t.id === id);
   // Whom an agent stands under: as src/order.js has it.
@@ -33,14 +33,20 @@ const DRAG = (() => {
   function spaces() {
     const off = mid().scrollTop, at = (el) => ({ el, top: el.offsetTop - off, end: el.offsetTop - off + el.offsetHeight });
     return [...list().querySelectorAll('.wsg')].filter((g) => !g.classList.contains('taken')).map((g) => {
-      const l = g.querySelector('.wsl'), w = { ...at(l), id: l.dataset.wsl || '', gone: !S.ws.list.some((x) => x.id === l.dataset.wsl), box: g, rows: [], slot: null };
+      const l = g.querySelector('.wsl'), w = { ...at(l), id: l.dataset.wsl || '', gone: !S.ws.list.some((x) => x.id === l.dataset.wsl), box: g, rows: [], pins: [], all: [], slot: null };
       for (const el of g.querySelectorAll('.tlist > .trow, .tlist > .dslot')) {
         if (!el.offsetParent) continue;
         if (el === D.slot) { w.slot = at(el); continue; }
+        if (el.dataset.pin) { // (beside the rows: an agent or a project goes past them)
+          const q = PINS.by(el.dataset.pin), d = Number(el.dataset.d) || 0, r = { ...at(el), id: el.dataset.pin, pin: q || {}, gone: !q || q.ws !== w.id || (q.project ? 1 : 0) !== d, d };
+          w.pins.push(r); w.all.push(r);
+          continue;
+        }
         const p = el.dataset.project && projectBy(el.dataset.project), t = !p && taskBy(el.dataset.task);
         if (p || t || keyOf(el)) w.rows.push({ ...at(el), id: keyOf(el), p, t, gone: (p || t || {}).ws !== w.id || (!!t && D.ups.has(t.id) && D.ups.get(t.id) !== upOf(t)), there: !!(p || t || {}).there, d: p ? 0 : Number(el.dataset.d) || 0 });
+        if (w.rows.length && w.rows[w.rows.length - 1].el === el) w.all.push(w.rows[w.rows.length - 1]);
       }
-      w.end = Math.max(w.end, ...w.rows.map((r) => r.end), w.slot ? w.slot.end : 0);
+      w.end = Math.max(w.end, ...w.all.map((r) => r.end), w.slot ? w.slot.end : 0);
       return w;
     });
   }
@@ -65,6 +71,10 @@ const DRAG = (() => {
     const onto = (r) => (r ? !r.there && !(D.pinned && r.p) && { on: r.el, by: [r.el], kind: r.p ? 'project' : 'agent', id: r.id, ws: w.id } : { on: w.el, by: [w.el], kind: 'ws', id: w.id, ws: w.id }) || null;
     if (!w.box.querySelector('.tlist') || y < w.el.offsetTop - mid().scrollTop + w.el.offsetHeight) return onto(null);
     if (w.slot && y >= w.slot.top && y < w.slot.end + 1) { const i = R.findIndex((r) => r.top >= w.slot.end); return between(w, i < 0 ? R[R.length - 1] : R[i - 1], R[i], '', x); }
+    // Over what's pinned: first after it, in that project or in the workspace.
+    const pin = w.pins.find((r) => y >= r.top && y < r.end + 1);
+    if (pin && pin.d) { const i = R.findIndex((r) => r.p && r.id === pin.pin.project); return i < 0 ? null : between(w, R[i], R[i + 1], 'a', x) || onto(R[i]); }
+    if (pin) return (R[0] && R[0].t && between(w, null, R[0], 'b', x)) || onto(null);
     const i = R.findIndex((r) => y < r.end + 1);
     if (i < 0) return between(w, R[R.length - 1], null, 'a', x);
     if (R[i].gone) return null;
@@ -79,9 +89,28 @@ const DRAG = (() => {
     if (other && (!w.box.querySelector('.tlist') || y < w.el.offsetTop - mid().scrollTop + w.el.offsetHeight)) return { on: w.el, by: [w.el], kind: 'ws', id: w.id, ws: w.id };
     // Each project with its agents is one block: over its upper half before it, else after it.
     const P = w.rows.filter((r) => r.p || (r.gone && r.el.dataset.project)), rest = w.rows.find((r) => r.t && !projectBy(r.t.project));
-    const end = (i) => (P[i + 1] ? P[i + 1].top : rest ? rest.top : w.end), n = P.find((p, i) => y < (p.top + w.rows.filter((r) => r.top < end(i)).pop().end) / 2);
+    const end = (i) => (P[i + 1] ? P[i + 1].top : rest ? rest.top : w.end), n = P.find((p, i) => y < (p.top + w.all.filter((r) => r.top < end(i)).pop().end) / 2);
     if (n && n.gone) return null;
     return { in: w.id, before: n ? n.id : '', ws: w.id, d: 0, by: [n && n.el, w.el], tip: n ? n.el : rest ? rest.el : null, box: w.box };
+  }
+  // Something pinned: between two of a place, or onto a project or the workspace's name (last there). It stays in its workspace:
+  // agents of another can't read it.
+  function pinAt(W, y) {
+    const w = W.filter((g) => g.top <= y).pop() || W[0], A = w.all, ws = { on: w.el, by: [w.el], kind: 'ws', id: w.id, ws: w.id };
+    if (w.gone || w.id !== D.ws) return null;
+    if (!w.box.querySelector('.tlist') || y < w.el.offsetTop - mid().scrollTop + w.el.offsetHeight) return ws;
+    const onto = (r) => (r && !r.gone && !r.there ? { on: r.el, by: [r.el], kind: 'project', id: r.id, ws: w.id } : null);
+    const gap = (a, b) => {
+      if ((a && a.gone) || (b && b.gone)) return null;
+      const at = b && b.pin ? { in: b.pin.project || w.id, before: b.id, d: b.d } : a && a.pin ? { in: a.pin.project || w.id, before: '', d: a.d } : a && a.p && !a.there ? { in: a.id, before: '', d: 1 } : !a ? { in: w.id, before: '', d: 0 } : null;
+      return at && { ...at, ws: w.id, by: [a && a.el, b && b.el, w.el], tip: b ? b.el : null, box: w.box };
+    };
+    if (w.slot && y >= w.slot.top && y < w.slot.end + 1) { const i = A.findIndex((r) => r.top >= w.slot.end); return gap(i < 0 ? A[A.length - 1] : A[i - 1], A[i]); }
+    const i = A.findIndex((r) => y < r.end + 1), r = A[i], part = r ? (y - r.top) / (r.end - r.top) : 0;
+    if (!r) return gap(A[A.length - 1], null) || ws;
+    if (r.pin) return part < 0.5 ? gap(A[i - 1], r) : gap(r, A[i + 1]);
+    if (r.p) return (part < 0.25 ? gap(A[i - 1], r) : part > 0.75 ? gap(r, A[i + 1]) : null) || onto(r);
+    return r.t.project && projectBy(r.t.project) ? onto(w.rows.find((p) => p.p && p.id === r.t.project)) : (!i && part < 0.5 && gap(null, r)) || ws;
   }
   function spaceAt(W, y) {
     // (The list got short under the hand: until it has moved half a label's step, it's still where it was.)
@@ -94,7 +123,7 @@ const DRAG = (() => {
   function find(x, y) {
     const m = mid().getBoundingClientRect(), W = spaces();
     if (x < m.left || x >= m.right || y < m.top || y > m.bottom || !W.length) return null;
-    return D.kind === 'ws' ? spaceAt(W, y) : D.kind === 'project' ? projectAt(W, y) : agentAt(W, y, x - m.left - 8);
+    return D.kind === 'ws' ? spaceAt(W, y) : D.kind === 'project' ? projectAt(W, y) : D.kind === 'pin' ? pinAt(W, y) : agentAt(W, y, x - m.left - 8);
   }
 
   /* ---------- Shown ---------- */
@@ -157,7 +186,7 @@ const DRAG = (() => {
   /* ---------- The gesture ---------- */
   // In the hand: a raised copy of the row, 12px beside the pointer. The system draws it, so it's over the pages too.
   function copy(r, kind) {
-    const c = document.createElement('div'), lead = r.querySelector(kind === 'ws' ? '.chev' : kind === 'project' ? '.pico' : '.ui-mark').cloneNode(true);
+    const c = document.createElement('div'), lead = r.querySelector(kind === 'ws' ? '.chev' : kind === 'project' || kind === 'pin' ? '.pico' : '.ui-mark').cloneNode(true);
     c.className = `dhand ${kind}`;
     if (kind === 'ws') lead.classList.add('shut');
     const n = document.createElement('span'); n.textContent = r.querySelector('.name').textContent;
@@ -168,7 +197,7 @@ const DRAG = (() => {
     const r = e.target.closest && e.target.closest('#tasks [draggable="true"]');
     if (!r) return;
     if (D) over();
-    const agent = r.dataset.agent, pj = r.dataset.project, kind = agent ? 'agent' : pj ? 'project' : 'ws', id = agent || pj || r.dataset.wsl, t = agent && taskBy(agent), p = pj && projectBy(pj);
+    const agent = r.dataset.agent, pj = r.dataset.project, pin = r.dataset.pin, kind = agent ? 'agent' : pj ? 'project' : pin ? 'pin' : 'ws', id = agent || pj || pin || r.dataset.wsl, t = agent && taskBy(agent), p = pj ? projectBy(pj) : pin ? PINS.by(pin) : null;
     const c = copy(r, kind), pad = document.createElement('div');
     pad.className = 'dpad'; pad.append(c); document.body.append(pad); setTimeout(() => pad.remove());
     e.dataTransfer.setDragImage(pad, 0, c.offsetTop + c.offsetHeight / 2);
@@ -176,7 +205,7 @@ const DRAG = (() => {
     e.dataTransfer.effectAllowed = agent ? 'copyMove' : 'move';
     if (agent) { e.dataTransfer.setData('text/plain', id); e.dataTransfer.setData(`pylon/agent-${id}`, id); } else e.dataTransfer.setData(`pylon/${kind}`, id);
     const ups = new Map((S.tasks || []).filter((x) => x.agent).map((x) => [x.id, upOf(x)]));
-    D = { kind, id, r, ups, px: e.clientX, py: e.clientY, ws: (t || p || { ws: id }).ws, theirs: !!(p && p.there), pinned: !!(t && t.assistant), x: e.clientX, y: e.clientY, d: 0, to: null, over: '', subs: kind === 'ws' ? [] : teamOf(id) };
+    D = { kind, id, r, ups, px: e.clientX, py: e.clientY, ws: (t || p || { ws: id }).ws, theirs: !!(p && p.there), pinned: !!(t && t.assistant), x: e.clientX, y: e.clientY, d: 0, to: null, over: '', subs: kind === 'ws' ? [] : teamOf(id).concat(pj ? ((S.pins || {}).rows || []).filter((x) => x.project === id).map((x) => x.key) : []) };
   });
   function begin(r) {
     const s = D.slot = document.createElement('div'); s.className = 'dslot';
@@ -185,6 +214,10 @@ const DRAG = (() => {
         const g = r.closest('.wsg'), n = g.nextElementSibling;
         g.classList.add('taken'); list().classList.add('wsdrag'); list().querySelectorAll('.chev').forEach((c) => c.classList.add('shut'));
         D.home = { in: '', before: n ? n.querySelector('.wsl').dataset.wsl : '', ws: '', d: 0, tip: n, box: null };
+      } else if (D.kind === 'pin') {
+        const g = r.closest('.wsg'), me = PINS.by(D.id) || {}, n = r.nextElementSibling, q = n && PINS.by(n.dataset.pin);
+        r.classList.add('taken');
+        D.home = { in: me.project || D.ws, before: q && q.project === me.project ? q.key : '', ws: D.ws, d: Number(r.dataset.d) || 0, tip: n, box: g };
       } else {
         const g = r.closest('.wsg'), its = new Set([D.id, ...D.subs]), all = [...g.querySelectorAll('.tlist > .trow')];
         for (const el of all) if (its.has(keyOf(el))) el.classList.add('taken');
@@ -240,6 +273,7 @@ const DRAG = (() => {
     over();
   }
   function send(d, to) {
+    if (d.kind === 'pin') { const at = to.on ? to.id : to.in; return api.invoke('pin-put', { key: d.id, ws: to.ws, project: at === to.ws ? '' : at, before: to.before || '' }); }
     if (!to.on) return api.invoke('order-put', { kind: d.kind, id: d.id, before: to.before, ws: to.ws, ...(d.kind === 'agent' && to.in !== to.ws ? (projectBy(to.in) ? { project: to.in } : { parent: to.in }) : {}) });
     if (d.kind === 'project') return api.invoke('project-move', { id: d.id, ws: to.id });
     if (to.kind === 'project') return api.invoke('agent-project', { id: d.id, project: to.id });

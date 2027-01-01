@@ -1,14 +1,14 @@
 'use strict';
 // Everything a workspace holds that the user would call a file, in one list: documents in Files,
 // notes, sheets, designs, and files an agent showed under an answer (pyl show). The Files page lists
-// them. Who made each comes from made.js and stays with it, whoever edits it later. Pins are the user's alone, kept in Pylon's data folder: an agent can
-// suggest one (pyl files suggest), never set it. A pinned thing comes first wherever it's listed.
+// them. Who made each comes from made.js and stays with it, whoever edits it later. What's pinned (pins.js) is the user's alone: an
+// agent can suggest one (pyl files suggest), never set it.
 const fs = require('fs');
 const path = require('path');
-const KEEP = require('./keep');
 const KN = require('./kinds');
+const { Pins } = require('./pins');
 
-const YOU = 'You', LISTED = ['video', 'dashboard'];
+const YOU = 'You', LISTED = ['video', 'dashboard'], KIND = ['note', 'sheet', 'design', ...LISTED, 'doc'];
 const TABLE = /\.(xlsx?|xlsm|csv|tsv|numbers|ods)$/i, PICTURE = /\.(png|jpe?g|gif|webp|heic|heif|tiff?|bmp|avif|svg)$/i;
 const keyOf = (kind, ws, item) => `${kind}|${ws}|${item}`;
 function parseKey(key) { const [kind, ws, ...item] = String(key || '').split('|'); return { kind, ws, item: item.join('|') }; }
@@ -21,11 +21,10 @@ const sizeOf = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 10
 class Shelf {
   constructor(o) {
     this.o = o;
-    this.pins = KEEP.readJson(o.file, {}, KEEP.isMap) || {};
+    this.pins = new Pins(o.file);
     this.kept = new Map(); // `${ws}|${kind}` → what was listed last, until it changes
     this.seen = new Map(); // task → the files it showed
   }
-  save() { KEEP.writeJson(this.o.file, this.pins); }
   // Something of this kind changed there: listed again when next asked for.
   stale(ws, kind) { if (kind === 'shown') this.seen.clear(); else this.kept.delete(`${ws}|${kind}`); }
 
@@ -63,7 +62,7 @@ class Shelf {
         const p = this.o.path(t.id, name);
         if (!p) continue;
         const st = fs.statSync(p), base = path.basename(name), item = `${t.id}/${name}`;
-        list.push({ kind: 'shown', ws, item, key: keyOf('shown', ws, item), title: base.replace(/\.[^.]+$/, '') || base, name: base, at: st.mtimeMs, size: st.size, about: `${PICTURE.test(base) ? 'Picture' : (path.extname(base).slice(1).toUpperCase() || 'File')}, ${sizeOf(st.size)}`, folder: '', look: lookOf('shown', base), task: t.id });
+        list.push({ kind: 'shown', ws, item, file: p, key: keyOf('shown', ws, item), title: base.replace(/\.[^.]+$/, '') || base, name: base, at: st.mtimeMs, size: st.size, about: `${PICTURE.test(base) ? 'Picture' : (path.extname(base).slice(1).toUpperCase() || 'File')}, ${sizeOf(st.size)}`, folder: '', look: lookOf('shown', base), task: t.id });
       } catch (e) { /* gone */ }
     }
     this.seen.set(t.id, { n, sig, list });
@@ -81,7 +80,7 @@ class Shelf {
   full(x) { return Object.assign({}, x, this.owner(x), { pin: this.pinned(x.key) }, x.kind === 'sheet' ? { about: (this.o.about(x.file) || {}).text || '' } : {}); }
   raw() {
     const out = [], live = new Set(this.o.ids());
-    for (const ws of live) for (const k of ['note', 'sheet', 'design', ...LISTED, 'doc']) out.push(...this.source(ws, k));
+    for (const ws of live) for (const k of KIND) out.push(...this.source(ws, k));
     for (const t of this.o.tasks()) if (!t.hidden && !t.improve && live.has(this.o.wsOf(t))) out.push(...this.shownBy(t));
     return out;
   }
@@ -91,23 +90,14 @@ class Shelf {
     const { kind, ws, item } = parseKey(key);
     if (kind !== 'doc' || !KN.inProject(item)) return null;
     try {
-      const name = path.basename(item), st = fs.statSync(KN.docFile(this.o.bundle(ws).files, item));
-      return { kind, ws, item, key, title: name.replace(/\.[^.]+$/, '') || name, name, at: st.mtimeMs, about: '', size: st.size, folder: '', look: lookOf(kind, name) };
+      const name = path.basename(item), file = KN.docFile(this.o.bundle(ws).files, item), st = fs.statSync(file);
+      return { kind, ws, item, key, file, title: name.replace(/\.[^.]+$/, '') || name, name, at: st.mtimeMs, about: '', size: st.size, folder: '', look: lookOf(kind, name) };
     } catch (e) { return null; }
   }
 
   /* ---------- Lists ---------- */
-  // Pinned first, in the order the user has them, then the newest.
-  order(list) {
-    const at = new Map();
-    for (const l of Object.values(this.pins)) l.forEach((k, i) => at.set(k, i));
-    return list.sort((a, b) => (at.has(b.key) - at.has(a.key)) || (at.has(a.key) ? at.get(a.key) - at.get(b.key) : b.at - a.at));
-  }
-  // For the Files page: a workspace's, or one agent's in every workspace.
-  list(ws, of) {
-    const l = this.raw().filter((x) => (of ? this.owner(x).maker === of : x.ws === ws)).map((x) => this.full(x));
-    return this.order(l);
-  }
+  // For the Files page: a workspace's, or one agent's in every workspace; the newest first.
+  list(ws, of) { return this.raw().filter((x) => (of ? this.owner(x).maker === of : x.ws === ws)).map((x) => this.full(x)).sort((a, b) => b.at - a.at); }
   // By name and what's in them, best first. hit: the words around what matched, when it's in the text.
   search(ws, of, q) {
     const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -127,25 +117,24 @@ class Shelf {
   // One an agent names, by its title or its file's name: its own first. Listed anew, as it may have
   // made it a moment ago.
   find(ws, name, task) {
-    for (const kind of ['note', 'sheet', 'design', ...LISTED, 'doc', 'shown']) this.stale(ws, kind);
+    for (const kind of [...KIND, 'shown']) this.stale(ws, kind);
     const q = String(name || '').trim().toLowerCase(), l = this.list(ws).filter((x) => [x.title, x.name, x.item, x.kind === 'shown' ? x.item.slice(x.task.length + 1) : ''].some((n) => String(n).toLowerCase() === q));
     const mine = l.filter((x) => x.maker === task);
     return mine.length ? mine : l;
   }
 
   /* ---------- Pins ---------- */
-  pinned(key) { return (this.pins[parseKey(key).ws] || []).includes(key); }
-  // before: the pin it goes in front of (dragged there); else last.
-  pin(key, on, before) {
-    const { ws } = parseKey(key), l = (this.pins[ws] || []).filter((k) => k !== key), at = before ? l.indexOf(before) : -1;
-    if (on) l.splice(at < 0 ? l.length : at, 0, key);
-    this.pins[ws] = l;
-    this.save();
-  }
-  // Renamed or moved: its pin goes with it. A folder's: everything in it too.
-  moved(from, to) {
-    for (const [ws, l] of Object.entries(this.pins)) this.pins[ws] = l.map((k) => (k === from ? to : k));
-    this.save();
+  pinned(key) { return this.pins.has(key); }
+  moved(from, to) { this.pins.moved(from, to); }
+  // One of them by itself, without listing all there is (the left panel asks often): null once it's gone.
+  one(key) {
+    const { kind, ws, item } = parseKey(key);
+    if (!this.o.ids().includes(ws)) return null;
+    if (kind === 'shown') { const t = this.o.task(item.split('/')[0]); return (t && this.o.wsOf(t) === ws && this.shownBy(t).find((x) => x.key === key)) || null; }
+    if (kind === 'folder') {
+      try { const B = this.o.bundle(ws).files; return item && fs.statSync(B.abs(item)).isDirectory() ? { kind, ws, item, key, title: path.basename(item), name: path.basename(item), look: 'folder' } : null; } catch (e) { return null; }
+    }
+    return this.inProject(key) || (KIND.includes(kind) && this.source(ws, kind).find((x) => x.key === key)) || null;
   }
 }
 module.exports = { Shelf, keyOf, parseKey };

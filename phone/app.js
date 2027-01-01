@@ -304,16 +304,21 @@ function drawHome() {
   // A project, the agents on it under it; then those on none.
   // Someone else's have no page: the row opens its first agent, as on the Mac.
   const theirs = (x, l) => `<button class="r${x.off ? ' off' : ''}"${l[0] ? ` data-go="${esc(l[0].id)}"` : ''}>${plainIcon(PI.box)}<span class="c"><b>${esc(x.name)}</b></span>${whose(x)}${I.right}</button>${l.map((r) => row(r, r.d + 1, x)).join('')}`;
-  const of = (g) => { const pj = g.projects || [], th = g.theirs || [], on = (r) => pj.concat(th).some((p) => p.id === r.pj); return pj.concat(th).sort((a, b) => (a.at || 0) - (b.at || 0)).map((p) => (p.from ? theirs(p, g.rows.filter((r) => r.pj === p.id)) : `<button class="r" data-pj="${esc(p.id)}">${plainIcon(p.pylon ? PI.pylon : PI.box)}<span class="c"><b>${esc(p.name)}</b></span>${I.right}</button>${g.rows.filter((r) => r.pj === p.id).map((r) => row(r, r.d + 1)).join('')}`)).join('') + g.rows.filter((r) => !on(r)).map((r) => row(r, r.d)).join(''); };
+  // Pinned there: above its agents, the Mac's order; opened over the list.
+  const pins = (g, id) => (g.pins || []).filter((x) => (x.pj || '') === id).map((x) => `<button class="r d${id ? 1 : 0} pn" data-pn="${esc(x.key)}">${plainIcon(PK[x.look] || PK.doc, ` k k-${esc(x.look)}`)}<span class="c"><b>${esc(x.name)}</b></span></button>`).join('');
+  const of = (g) => { const pj = g.projects || [], th = g.theirs || [], on = (r) => pj.concat(th).some((p) => p.id === r.pj); return pins(g, '') + pj.concat(th).sort((a, b) => (a.at || 0) - (b.at || 0)).map((p) => (p.from ? theirs(p, g.rows.filter((r) => r.pj === p.id)) : `<button class="r" data-pj="${esc(p.id)}">${plainIcon(p.pylon ? PI.pylon : PI.box)}<span class="c"><b>${esc(p.name)}</b></span>${I.right}</button>${pins(g, p.id)}${g.rows.filter((r) => r.pj === p.id).map((r) => row(r, r.d + 1)).join('')}`)).join('') + g.rows.filter((r) => !on(r)).map((r) => row(r, r.d)).join(''); };
   const list = h.groups.map((g, i) => `<h2 class="g${!need && !tell && !i ? ' first' : ''}">${esc(g.name)}</h2>${of(g)}`).join('');
   $('.scroll').innerHTML = `${tell}${need}<div class="list">${list || `<p class="empty">No agents yet. Make one on ${esc(mac())}.</p>`}</div>`;
   clearNotes().catch(() => {});
   if (homeTop) { $('.scroll').scrollTop = homeTop; homeTop = 0; }
+  if (history.state && history.state.see && history.state.see.pin) drawSee();
 }
 
 /* ---------- A project: what it makes, its files, its agents, its changes (docs/PROJECTS.md) ---------- */
 const PI = { pylon: 'M8 1.7L3.1 8 8 14.3 12.9 8z M3.1 8L8 9.8 12.9 8', made: 'M3.5 3h9A1.5 1.5 0 0 1 14 4.5v7a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7A1.5 1.5 0 0 1 3.500 3z M2 6h12', box: 'M8 2.2l5 2.9v5.8l-5 2.9-5-2.9V5.1z M3 5.1l5 2.9 5-2.9 M8 8v5.8', file: 'M4 2.5h5l3 3v8H4z M9 2.5v3h3', folder: 'M2 4.7c0-.7.5-1.2 1.2-1.2h2.9l1.5 1.7h5.2c.7 0 1.2.5 1.2 1.2v5.1c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2z', version: 'M2.8 8a5.2 5.2 0 1 0 1.7-3.85M2.8 2.8v2.4h2.4M8 5.2V8l2 1.3' };
-const plainIcon = (d) => `<span class="fpl"><svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg></span>`;
+// Each kind of thing as the Mac draws it (KINDS in ui/system/ui.js), in its color (app.css).
+const PK = { note: 'M4 2.5h5l3 3v8H4z M9 2.5v3h3M6 8.5h4M6 11h3', sheet: 'M4 3h8a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4 3z M2.5 6.5h11M6.5 6.5V13', design: 'M4.5 4.5h7v7h-7zM4.5 1.75v1M11.5 1.75v1M4.5 13.25v1M11.5 13.25v1M1.75 4.5h1M1.75 11.5h1M13.25 4.5h1M13.25 11.5h1', video: 'M3.5 3h9A1.5 1.5 0 0 1 14 4.5v7a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7A1.5 1.5 0 0 1 3.5 3z M6.75 6v4L10 8z', dashboard: 'M3 13V8M6.33 13V4M9.67 13V6.5M13 13V3', event: 'M4 3.5h8A1.5 1.5 0 0 1 13.5 5v7a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V5A1.5 1.5 0 0 1 4 3.5z M2.5 6.5h11M5.5 2v2.5M10.5 2v2.5', picture: 'M4 3h8a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4 3z M2.5 11l3-3 3 3 2-2 2.5 2.5', doc: 'M4 2.5h5l3 3v8H4z M9 2.5v3h3' };
+const plainIcon = (d, cls) => `<span class="fpl${cls || ''}"><svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg></span>`;
 const pjRel = () => (history.state && history.state.rel) || '';
 const pjCall = (does, o) => call('project', Object.assign({ does, id: inPj() }, o));
 const dayWord = (t) => (!t ? '' : new Date(t).toDateString() === new Date().toDateString() ? 'Today' : new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }));
@@ -1275,6 +1280,8 @@ function closeBig() { const b = $('.view'); if (b) b.remove(); }
 /* ---------- What an agent shows, looked at (src/phone-view.js): over the conversation ---------- */
 // of: whose card it's on, when it isn't in this conversation's own words.
 function see(key, name, to, of) { history.pushState({ talk: at(), see: { key, name: name || '', to: to || '', ...(of ? { of } : {}) } }, '', location.href); moved(); }
+// Something pinned, from the list: seen by its pin.
+function seePin(key, name) { saveTop(); history.pushState({ see: { key, pin: key, name } }, '', location.href); moved(); }
 // The one that plays is listened to until it's shown, or gone.
 let hearing = null;
 function deaf() { if (hearing) removeEventListener('message', hearing); hearing = null; }
@@ -1291,7 +1298,7 @@ function drawSee() {
   app.append(el(`<div class="see" role="dialog" aria-label="${esc(x.name || 'What it shows')}"><div class="tb"><button class="ib" data-do="back" aria-label="Back">${I.back}</button><span class="t2"><b>${esc(x.name)}</b><small></small></span></div><div class="lk"><span class="spin"></span></div></div>`));
   seePart(0);
 }
-const one = (x) => { const [a, n, what] = x.key.split(':'); return { id: x.of || at(), at: a, n: Number(n), what, to: x.to }; };
+const one = (x) => { if (x.pin) return { pin: x.pin }; const [a, n, what] = x.key.split(':'); return { id: x.of || at(), at: a, n: Number(n), what, to: x.to }; };
 // One part of it: an artboard, a page, a tab. The one it was stays until the next has come.
 async function seePart(part, want) {
   const V = S.see, n = ++V.n, live = () => S.see === V && V.n === n;
@@ -1736,6 +1743,7 @@ app.addEventListener('click', (e) => {
   if ((b = q('[data-go]'))) { if (b.dataset.q !== undefined) S.front = { id: b.dataset.go, q: b.dataset.q }; go(b.dataset.go); return; }
   if (jobs.tap(q)) return;
   if ((b = q('[data-jobgo]'))) { const [p, j] = b.dataset.jobgo.split(':'); jobs.ask(j); goPj(p); return; }
+  if ((b = q('[data-pn]'))) { seePin(b.dataset.pn, b.querySelector('b').textContent); return; }
   if ((b = q('[data-pj]'))) { goPj(b.dataset.pj); return; }
   if ((b = q('[data-pjf]'))) { const f = S.pj.items.find((x) => x.rel === b.dataset.pjf); if (f) openPjFile(f); return; }
   if ((b = q('[data-pjd]'))) { goPj(inPj(), b.dataset.pjd); return; }

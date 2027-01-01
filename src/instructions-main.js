@@ -20,6 +20,7 @@ const ACC = require('./access');
 //   improve-main: improvePrompt
 //   main: workspaces pylon conns settings
 //   messages-main: saveNow HOOK_MS partOf GOES_ON awaits
+//   pins-main: pinsSystem
 //   projects-main: projectOf projects hasCopy onProject products accessConns
 //   run-main: taskRunners thinksWith
 //   shelf-main: memRead memPlain memWrite
@@ -27,7 +28,7 @@ const ACC = require('./access');
 //   workspaces-main: buildsPylon improverOf ofPylon
 let workspaces, pylon, wsOfTask, buildsPylon, conns, isSetup, memRead, trace, taskRunners, isQuitting, saveNow, thinksWith,
   HOOK_MS, partOf, GOES_ON, ACTIVE, memPlain, memWrite, FAST_MODEL, settings, agentTeam, usedThere, improverOf, improvePrompt,
-  agentsLive, projectOf, projects, hasCopy, onProject, ofPylon, products, accessConns, sendPages, cardsWait, awaits;
+  agentsLive, projectOf, projects, hasCopy, onProject, ofPylon, products, accessConns, sendPages, cardsWait, awaits, pinsSystem;
 function take(o) {
   ({ workspaces = workspaces, pylon = pylon, wsOfTask = wsOfTask, buildsPylon = buildsPylon, conns = conns, isSetup = isSetup,
     memRead = memRead, trace = trace, taskRunners = taskRunners, isQuitting = isQuitting, saveNow = saveNow,
@@ -35,7 +36,7 @@ function take(o) {
     memWrite = memWrite, FAST_MODEL = FAST_MODEL, settings = settings, agentTeam = agentTeam, usedThere = usedThere,
     improverOf = improverOf, improvePrompt = improvePrompt, agentsLive = agentsLive, projectOf = projectOf, projects = projects,
     hasCopy = hasCopy, onProject = onProject, ofPylon = ofPylon, products = products, accessConns = accessConns,
-    sendPages = sendPages, cardsWait = cardsWait, awaits = awaits } = o);
+    sendPages = sendPages, cardsWait = cardsWait, awaits = awaits, pinsSystem = pinsSystem } = o);
 }
 
 /* ---------- Tasks ---------- */
@@ -93,7 +94,8 @@ function taskSystem(task) {
       + `It says now:\n${body}`;
   } catch (e) { /* without */ }
   if (isSetup(task)) return [SETUP_SYSTEM, mem].filter(Boolean).join('\n\n');
-  return [TASK_SYSTEM, (conns.task(task.id) || task).agent === 'claude' ? LEAN.PUT_AWAY : '', mem, agentSystem(task), idx].filter(Boolean).join('\n\n');
+  let pins = ''; try { pins = pinsSystem(task); } catch (e) { console.error('What’s pinned:', e.message); }
+  return [TASK_SYSTEM, (conns.task(task.id) || task).agent === 'claude' ? LEAN.PUT_AWAY : '', mem, agentSystem(task), pins, idx].filter(Boolean).join('\n\n');
 }
 // A conversation keeps the instructions it began with: a resumed one never sees them again (Claude
 // Code drops a new --append-system-prompt on --resume; Codex and Antigravity alike). So an agent,

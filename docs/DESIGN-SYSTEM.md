@@ -473,7 +473,12 @@ gray letter tile, name and time, and under the name its words. Several are one u
 - Pages draw them inline as SVG. An icon-only button always has an
   `aria-label`, and a tooltip with the same words.
 - Color: `--text-dim` at rest, `--text` on hover and when chosen. Never the accent unless the icon
-  is the selected state itself.
+  is the selected state itself. A kind of thing has its own (below).
+
+**Kinds.** Each kind of thing has one drawing (`ui.kind(k)`, KINDS in `ui/system/ui.js`) and one color (`.ui-k-…` in
+`components.css`), in the left panel and in Files: note orange, sheet green, design pink, video yellow, dashboard teal, calendar blue;
+file, folder and picture the accent. Its fill is 14% of that, with no tile; in dark the color is mixed with a third white. That sets
+things apart from agents (a letter) and projects (a gray box). The phone has the same (`.k-…` in `relay/phone/app.css`).
 
 **App icons.** Their glyphs are in `ui/system/icons.json`; `src/app-icons.js` makes each app's
 icon (a large and a small drawing). Each built-in app has its own glyph, never a letter: Calendar (a page with rings and

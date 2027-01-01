@@ -67,9 +67,11 @@ function freshText() {
   const last = Math.max(0, ...kept.map((t) => t.okAt || 0));
   return last ? 'Updated ' + whenAt(last) : '';
 }
+const PIN = pinsOf(() => ({ kind: 'dashboard', item: ITEM }), () => { if (S.d) fresh(); });
 // What's in …: here and in the panel's bar.
 const moreItems = () => [
   ...(S.d.tiles.some((t) => t.state === 'kept') ? [{ id: 'refresh', label: 'Refresh now', run: refreshAll }] : []),
+  ...PIN.items(),
   { id: 'finder', label: 'Show in Finder', run: () => call('dash-reveal', { item: ITEM }) },
 ];
 function fresh() {

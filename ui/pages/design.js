@@ -46,10 +46,12 @@ function exportItems() {
 // … : Share, then Export (the artboard picked, else the whole design).
 function moreItems() {
   const sb = selBoard(), one = sb && S.d && S.d.boards.length > 1;
-  return [{ id: 'share', label: 'Share…' }, { sep: true }, ...exportItems().map((x) => (x.sep || x.id === 'all' ? x : Object.assign({}, x, { label: `Export ${one ? 'artboard ' : ''}as ${x.label}` }))), { sep: true }, { id: 'reveal', label: 'Show in Finder' }];
+  return [{ id: 'share', label: 'Share…' }, { sep: true }, ...exportItems().map((x) => (x.sep || x.id === 'all' ? x : Object.assign({}, x, { label: `Export ${one ? 'artboard ' : ''}as ${x.label}` }))), { sep: true }, ...PIN.items(), { id: 'reveal', label: 'Show in Finder' }];
 }
-function moreMenu() { popMenu($('pbMore'), moreItems(), exportPick); }
+const PIN = pinsOf(() => ({ kind: 'design', item: ITEM }), () => { if (S.d) header(); });
+function moreMenu() { PIN.look().then(() => popMenu($('pbMore'), moreItems(), exportPick)); }
 function exportPick(id) {
+  if (PIN.act(id)) return;
   if (id === 'share') { sharePop($('pbMore'), 'designs', ITEM, S.d ? S.d.title : ''); return; }
   if (id === 'reveal') { call('design-reveal', { item: ITEM }); return; }
   if (id === 'all') { select(null); setTimeout(() => moreMenu(), 0); return; }

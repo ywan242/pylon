@@ -62,6 +62,11 @@ h2.g.first { padding-top: 4px; }
 .r .yof { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); font-size: 14px; } .r.off b { color: var(--text-dim); } .r.off .mk { opacity: .5; }
 /* A project: a plain icon where an agent has its letter; the button of a part at its heading. */
 .fpl { width: 28px; display: grid; place-items: center; flex: none; color: var(--text-dim); }
+/* Something pinned: its kind's icon in its color, as on the Mac (.ui-k in components.css), lighter in dark. */
+.list .pn { min-height: 44px; }
+.k { --k: var(--accent); color: var(--k); } .k svg { fill: color-mix(in srgb, var(--k) 14%, transparent); }
+.k-note { --k: #D9692B; } .k-sheet { --k: #3A8C5C; } .k-design { --k: #C2477F; } .k-video { --k: #C69214; } .k-dashboard { --k: #2E8A94; } .k-event { --k: #3F6FD9; }
+@media (prefers-color-scheme: dark) { .k-note { --k: color-mix(in srgb, #D9692B 68%, #fff); } .k-sheet { --k: color-mix(in srgb, #3A8C5C 68%, #fff); } .k-design { --k: color-mix(in srgb, #C2477F 68%, #fff); } .k-video { --k: color-mix(in srgb, #C69214 68%, #fff); } .k-dashboard { --k: color-mix(in srgb, #2E8A94 68%, #fff); } .k-event { --k: color-mix(in srgb, #3F6FD9 68%, #fff); } }
 .fpg { display: flex; justify-content: space-between; align-items: center; } .fpg button { font: inherit; color: var(--text); min-height: 44px; margin: -12px -12px -12px 0; padding: 0 12px; }
 /* Its jobs: a name in two lines at most, who has it now, how it stands, how long. Opened (a sheet), the parts of its code and its messages. */
 .list .jr { padding-top: 7px; padding-bottom: 7px; }
