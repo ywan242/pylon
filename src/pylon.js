@@ -1294,6 +1294,7 @@ function makePylon(o) {
   // → 'out', 'shut' (it refuses, and no page asks for a password: an agent has to look) or 'in' (also: can't tell).
   async function outNow(conn, tab) {
     const home = conn.home || conn.url, was = tab.wc.isDestroyed() ? '' : tab.wc.getURL();
+    if (was) ended.fromPage(conn, tab, 0); // (what its page got before)
     const over = await ended.look(conn, home, (url, headers, own) => askPage(conn, tab, url, headers, own));
     if (over === 'in') return 'in';
     const pages = ownPages(conn, was, home);
@@ -2224,9 +2225,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // The click closed its own tab (a popup's Close, a sign-in window that finished).
     if (tab.wc.isDestroyed()) { const back = await ensureWebTab(conn); return { out: `${textOf(r)}\nThat closed the tab. Your pyl web ${conn.id} commands work in ${back.id} · ${back.title || '(no title)'} · ${back.url} again.`, code: r.isError ? 1 : 0 }; }
     // The page as it is: whether it's one to sign in at, the agent judges. What's evidence of it is told in a line.
-    const asks = await asksPassword(tab), turned = conn.url && !tab.wc.isDestroyed() ? ended.fromPage(conn, tab, tab.callsAt || 0).filter((x) => x.no && !ended.known(conn.id, x)) : [];
+    const asks = await asksPassword(tab), turned = conn.url && !tab.wc.isDestroyed() ? ended.fromPage(conn, tab, tab.callsAt || 0).filter((x) => x.no && !ended.known('told ' + conn.id, x)) : [];
     tab.callsAt = since;
-    turned.forEach((x) => ended.alone(conn.id, x)); // (told once: a page may make it all day)
+    turned.forEach((x) => ended.alone('told ' + conn.id, x)); // (told once: a page may make it all day)
     const hint = turned.length ? `The site refused what the page asked it for (${turned.slice(0, 3).map((x) => `${x.method} ${x.url.split('?')[0]}`).join(', ')}).` : asks ? 'This page asks for a password.' : action === 'open' && conn.state !== 'ok' ? 'A page to sign in at?' : '';
     if (!asks && !turned.length && conn.state !== 'ok' && !r.isError) conns.setState(conn.id, { state: 'ok', note: 'Signed in' });
     // It led to the user's mail (a link, a redirect), which is closed: nothing opened.

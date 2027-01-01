@@ -71,7 +71,6 @@ function makeEnded(o) {
     }
     return bad > 1 && !fine ? 'refused' : bad || v || !fine ? 'maybe' : 'in';
   }
-  const before = (id, url) => (good.get(id) || []).some((x) => pathOf(x.url) === pathOf(url));
-  return { judge, worked, fromPage, known, alone, before, look, forget: (id) => { good.delete(id); fine.delete(id); } };
+  return { judge, worked, fromPage, known, alone, look, forget: (id) => { good.delete(id); fine.delete(id); } };
 }
 module.exports = { makeEnded };

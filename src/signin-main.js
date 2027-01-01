@@ -135,7 +135,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
   // "I'm signed in": many people will do just that.
   // Known to be behind the sign-in: the page that was asked for, and where the site landed before, signed in.
   const behind = (url) => [want, conn.home, conn.lastOk, conn.url].some((x) => x && CHROME.samePage(x, url));
-  const newJudge = () => makeJudge({ known: behind, ask: Object.assign((x) => { T('asks the agent', x.url); ask(x); }, { there: () => !!ask && ask.there() }) });
+  const newJudge = () => { const j = makeJudge({ known: behind, ask: Object.assign((x) => { T('asks the agent', x.url); ask(x); }, { there: () => !!ask && ask.there() }) }); if (began && !(browser && browser.fresh)) j.begin({ url: tab.wc.getURL() }); return j; };
   let judge = newJudge(), at = null; // at: where they are by the page here
   // (other sites' pages aren't asked about in Chrome: their mail, where they look for a code)
   const ours = (p) => /^https?:/.test(p.url) && sites().includes(CHROME.siteOf(hostOf(p.url)));
@@ -205,7 +205,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
   const withChrome = async (reopen) => {
     if (!browser || !open) return;
     try {
-      chrome = { state: 'waiting' }; judge = newJudge(); show();
+      chrome = { state: 'waiting' }; show();
       // macOS keeps Pylon out of the browser's own sign-ins: a window of its own to sign in in.
       // Two accounts of the site: their own browser may be signed in to the other one, so a window of its own too.
       let before = '';
@@ -215,6 +215,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
       // Signed in there already: that may be all it takes.
       if (before && !reopen && await bringOver('already signed in there?') && (await isIn()).ok) { judge.away(); for (let i = 0; open && i < 50; i++) await sleep(500); } // (the agent says so by the page here, and the wait ends this)
       if (!open) return;
+      if (browser.fresh) judge = newJudge(); // (begins where its window does)
       await CHROME.open(browser, startUrl());
       if (browser.fresh && !TEST_COPY) inFrontSoon();
       await watch(before);
