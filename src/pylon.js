@@ -1397,6 +1397,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
           if ((ctx.gone && ctx.gone()) || (calledOff && calledOff(me.task))) for (const x of [...on]) if (x === me || (x.cut && x.task === me.task)) on.delete(x);
         });
       },
+      includes: (task) => [...on].some(x => x.task === task),
       none: () => !on.size,
     };
   }
@@ -1610,6 +1611,10 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const when = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
       try { conns.addToMemo(conn.id, 'pitfall', `Sign-in refuses a browser an agent drives (noted by Pylon, ${when}). Pylon keeps out of the page while the user signs in: pyl web ${conn.id} needs-sign-in.`, '', 'Sign-in refuses a browser an agent drives'); } catch (e) { /* the memo is a help */ }
     }
+  }
+  function manualOf(task) {
+    for (const [id, w] of manualWaits) if (w.want.includes(task)) return id;
+    return '';
   }
   async function waitManual(conn, tab, who, ctx) {
     if (ctx.onWait) ctx.onWait('manual');
@@ -5770,7 +5775,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
 
   // A connection that's gone: one added again by its name starts afresh.
   const forget = (id) => { freshSignIn.delete(id); signInStopped.delete(id); keyWorked.delete(id); keyGood.delete(id); otherIn.delete(id); signedInAs.delete(id); ended.forget(id); };
-  return { signedInAs: (id, as) => { signedInAs.set(id, as); }, waitForWatch, maybeIn: (id) => { const w = signInWaits.get(id); if (w) w.told = true; }, signInFirst, serverFirst, addedBy: (id, task) => addedIn.set(id, task), near, forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, keyOn: (tab) => MK.onPage(vault, tab), keyless, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, runBack, taskOfRun: (key) => ((runs.get(key) || {}).ctx || {}).task || '', tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { signedInAs: (id, as) => { signedInAs.set(id, as); }, waitForWatch, maybeIn: (id) => { const w = signInWaits.get(id); if (w) w.told = true; }, signInFirst, serverFirst, addedBy: (id, task) => addedIn.set(id, task), near, forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, keyOn: (tab) => MK.onPage(vault, tab), keyless, manualOf, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, runBack, taskOfRun: (key) => ((runs.get(key) || {}).ctx || {}).task || '', tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).
