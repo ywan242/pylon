@@ -5,7 +5,8 @@
 // open: the turns whose line is opened; kept: those opened while they were at work: they fold once they're over (foldReady);
 // now: one folds in this drawing.
 const Fold = { open: new Set(), kept: new Set(), now: false, turns: [] };
-const turnGoes = (t) => t.status === 'running' || (t.status === 'needs' && !!(t.working || t.there));
+const turnGoes = (t) => t.status === 'running' || !!t.midway || // (midway: its Mac went while it was at work; it stays as it was)
+  (t.status === 'needs' && !!(t.working || t.there));
 const lineOfTurn = (k) => document.querySelector(`#convo > [data-turn="${k}"]`);
 const place = placer({
   line: lineOfTurn, words: (k) => document.querySelector(sayOn(k) ? '#convo > [data-saying]' : `#convo > .say[data-i="${k}"]`),

@@ -24,7 +24,7 @@ shared (conversations, agents, approvals, connections, files).
   window, which Pylon is shown, Keep this Mac awake.
 - `src/waits.js`: what's written here to an agent of that Mac while it's off. See “Away and back” below.
 - `src/site-far.js`: a website of the home's, shown and used on a device, whose side is `ui/pages/site.*`. See below.
-- `ui/pages/away.*`: the full-window states (and the page in a website's place, when the home is older than that).
+- `ui/pages/away.*`: the full-window states, only as it opens or is used from a third Mac (and the page in a website's place, when the home is older than that).
 
 Worth knowing when you change something:
 - A new way for main to talk to a page: use `wc.send`, `sendPages`, `send`; they find the copy in use.
@@ -80,6 +80,18 @@ a few seconds shows nothing. What was last seen stays to read.
 - Only the Mac it's for can empty that place. Disconnecting a device, or taking a guest off, ends it, and says so there: the device
   reads that later and clears itself. A guest's message is checked when it's done, not when it was written.
 - One writer for all three (`Waiting`): `src/waits.js` for another Mac of the user's, `src/visit.js` for a guest, `phone/waits.js` for the phone.
+
+### When a Mac is offline, on screen
+
+Nothing lies over the window: the last screen stays, readable, and nothing in it moves (the design “When a Mac is offline”). The words
+are `ui/pages/offline.js`'s, for the Mac and the phone alike.
+
+- `src/there.js` says it to its pages (`off`: the Mac's name, since when, what waits), 15 s after the connection went (`GAP_MS`); a shorter
+  gap says nothing. That it opens and nobody answers (15 s) brings this Mac's own Pylon back, with a word.
+- The page (`offTask` in `ui/pages/task.js`) shows nothing at work then, and what's written as rows that wait, with “Take back”. A question
+  whose answer waits isn't asked again (`waitAsks`). A yes and a command say when they can be given.
+- Another agent can be opened if its page is still kept here; that Mac follows once it's back. Its Pylon started again there: the old pages
+  lie over the new ones till those have drawn (`stays`, `newer`).
 
 ## A website, used from a device
 

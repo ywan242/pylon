@@ -2,7 +2,7 @@
 // Another Mac's Pylon, used here (that Mac's side is home.js; the connection, link.js): a window of
 // its own with a view for each of that Pylon's, loading its pages from there and passing on what
 // they ask. Nothing is kept here but the pages' own small settings (what's folded). When the
-// connection drops the last screen stays, faded, with what was typed in it, and goes on when it's back.
+// connection drops the last screen stays, to read and to write in, and says since when (away); it goes on when it's back.
 const { LIGHTS } = require('./lights');
 const { app, BaseWindow, WebContentsView, Menu, session, shell, systemPreferences, nativeTheme } = require('electron');
 const { notify } = require('./notify');
@@ -18,21 +18,25 @@ const OUT = require('./app-out');
 
 const EARLY_MS = 5000; // said to a page not made here yet: kept this long
 const KEEP_VIEWS = 10; // pages not on screen that stay as they are, for coming back to
-const LOST_MS = 15000, GAP_MS = 5000; // (covered only after a while: a short gap shows nothing, and what a page asks waits: ready)
+const LOST_MS = 15000, GAP_MS = 15000; // how long it's tried when it opens; a gap, or a new start of Pylon there, that shows nothing: what a page asks waits for its end (ready)
+const FRESH_MS = 4000; // after a new start of it, its pages as they were lie over the new ones at most this long, till those have drawn
+const taskIn = (u) => { const m = /^browser:\/\/task\/\?(?:.*&)?id=([^&#]+)/.exec(u || ''); return m ? decodeURIComponent(m[1]) : ''; };
 const HOLD_MS = 800; // the conversation before stays this long at most, as on that Mac itself (tabs-main.js, holdOver): what's asked goes over the relay
 const isTalk = (x) => !!x && x.kind === 'page' && /^browser:\/\/task\/\?(?!.*float=1)/.test(x.url);
 const HOP = new Set(['content-encoding', 'content-length', 'transfer-encoding', 'connection']);
 
 // o: { home: { id, name, key, room, relay, last, can (it takes what was written while it was off) }, waits (src/waits.js), files: { save(a) → a file to
 //      write with, as the message box shows it, mine(path) (it's one of those), thumb(path, side), put }, bounds, partition (this Pylon's own, for its pages about the connection), bg() }
-// 'waits' (what's written here and waits for that Mac changed: waits.list(task)), 'change', 'bye' (disconnected for good there), 'close' (its window was closed), 'reached' (its name)
+// 'waits' (what's written here and waits for that Mac changed: waits.list(task)), 'change', 'bye' (disconnected for good there), 'close' (its window was closed), 'reached' (its name), 'unreached' (it didn't answer as it opened)
 class There extends EventEmitter {
   constructor(o) {
     super();
     this.o = o; this.home = o.home; this.waits = o.waits;
     this.views = new Map(); // its number there → { view, kind, n, url, files: paths dropped on it }
     this.kept = new Map(); // address → its answer, for this start of that Pylon
-    this.state = 'opening'; // opening, on, lost, far (can't be reached), taken
+    this.state = 'opening'; // opening, on, lost, taken
+    this.off = 0; // it's away for more than a gap: since when
+    this.old = []; // its pages from before it started again, over the new ones for a moment
     this.saving = new Map();
     this.early = new Map(); // a page's number → what was said to it before it was made here
     this.partition = `persist:there-${o.home.id}`;
@@ -49,9 +53,9 @@ class There extends EventEmitter {
     this.link.start();
     this.link.on('open', () => { if (this.state !== 'taken') this.take().catch((e) => console.error('There:', e.message)); });
     this.link.on('lost', () => { if (this.state === 'on') this.say('lost'); });
-    this.link.on('gone', () => { this.gone = true; if (this.state !== 'taken') this.say('far'); });
     this.link.on('event', (n, d) => this.got(n, d));
     this.usedAt = 0;
+    this.on('waits', () => this.sayOff());
     this.answers();
     this.say('opening');
   }
@@ -64,8 +68,8 @@ class There extends EventEmitter {
     const loose = this.loose && this.views.size > 0;
     const r = await this.link.call('take', { w, h, boot: this.boot || '', focused: this.win.isFocused(), auto: !!this.was });
     if (r.taken) { this.by = r.taken; this.say('taken'); return; }
+    const met = this.was;
     this.was = true;
-    this.gone = false;
     if (!r.again) {
       // Another start of it, or taken back there meanwhile: its pages begin again, once what was typed
       // in them is saved (a start has other pages: they're found by address, see ask).
@@ -75,6 +79,7 @@ class There extends EventEmitter {
         try { const drafts = loose ? await this.settle() : this.unsent; this.unsent = null; await this.link.call('drafts', { drafts }); } catch (e) { console.error('There:', e.message); }
       }
       const had = this.at && this.views.get(this.at);
+      if (met) this.stays();
       for (const id of [...this.views.keys()]) this.forget(id);
       // (Its numbers are other ones now: the page they were in is known by its address.)
       if (this.at) this.want = had && had.kind === 'page' ? { url: had.url, at: Date.now() } : null;
@@ -91,6 +96,7 @@ class There extends EventEmitter {
     this.draws = !!r.drawn; // (an older Pylon doesn't say when a conversation has drawn)
     if (['light', 'dark', 'system'].includes(r.theme)) nativeTheme.themeSource = r.theme;
     this.say('on');
+    this.away(0);
     for (const x of this.views.values()) if (x.kind === 'web' && !x.view.webContents.isDestroyed()) x.view.webContents.send('page:site', { again: true });
     if (this.o.said) { this.o.said = false; this.hello(); }
     if (r.again) for (const [v, x] of this.views) if (x.asked) { x.asked = false; this.tell('loaded', { v }); }
@@ -98,24 +104,85 @@ class There extends EventEmitter {
   // Use it here, when it was taken there.
   again() { this.was = false; this.state = 'opening'; if (this.link.isOpen) return this.take(); this.say('opening'); return Promise.resolve(); }
 
-  /* ---------- What's over it: connecting, lost, can't be reached, taken ---------- */
-  say(state, now) {
-    const gap = state === 'lost' && this.state === 'on' && !now;
+  /* ---------- What's over it, and what it says while it's away ---------- */
+  say(state) {
     clearTimeout(this.lostT); clearTimeout(this.gapT); clearTimeout(this.helloT); this.small = false;
     this.state = state;
-    if (state === 'far' || state === 'taken') DOCK.count('there', 0); // (what waits there isn't heard of any more; it's said again once it's back)
-    if (state === 'opening' || state === 'lost') this.lostT = setTimeout(() => this.say('far'), LOST_MS);
-    if (gap) { this.over.setVisible(false); this.fitOver(); this.gapT = setTimeout(() => this.cover(), GAP_MS); this.emit('change'); return; }
+    if (state === 'taken') DOCK.count('there', 0); // (what waits there isn't heard of any more; it's said again once it's back)
+    if (state === 'opening') this.lostT = setTimeout(() => { if (!this.ended) this.emit('unreached'); }, LOST_MS);
+    if (state === 'lost') { const at = Date.now(); this.gapT = setTimeout(() => this.away(at), GAP_MS); }
     this.cover();
     this.emit('change');
   }
+  // It's away since then (0: back). Its last screen stays as it is; each page says what has changed for it (the event 'off', ui/app.js and
+  // ui/pages/task.js): { name ('': it's there), since, task (the agent on screen, for the left panel), waits (what was written here to that one) }
+  away(since) {
+    const was = this.off;
+    this.off = since;
+    if (since) DOCK.count('there', 0);
+    if (since || was) this.sayOff();
+    const id = !since && this.picked;
+    if (!since) this.picked = '';
+    if (id) this.goTo(id);
+  }
+  offOf(x) {
+    const id = x.kind === 'page' ? taskIn(x.url) : '';
+    return { name: this.off ? this.home.name : '', since: this.off, ...(x.kind === 'shell' ? { task: this.picked || this.onTask() } : {}),
+      waits: !id || !this.waits ? [] : this.waits.list(id).map((m) => (this.off || m.why ? m : Object.assign(m, { out: 'going' }))) }; // (in a gap it's only on its way)
+  }
+  onTask() { const i = this.last && this.last.list.find((y) => y.k === 'page' && isTalk(this.views.get(y.v))); return i ? taskIn(this.views.get(i.v).url) : ''; }
+  sayOff(only) {
+    for (const x of only ? [only] : this.views.values()) if (x.kind !== 'web' && !x.loading && !x.view.webContents.isDestroyed()) x.view.webContents.send(x.kind === 'shell' ? 'off' : 'page:off', this.offOf(x));
+  }
+  // Another agent, picked while it's away: as it was here last, if its page is still kept.
+  pick(id) {
+    const s = this.last, of = (v) => taskIn((this.views.get(v) || {}).url), to = [...this.views].find(([, x]) => isTalk(x) && taskIn(x.url) === id && x.drew);
+    const on = s && s.list.find((i) => i.k === 'page' && isTalk(this.views.get(i.v)));
+    if (!to || !on) { const u = this.shell('index.html'); if (u) u.send('side-toast', { text: `Opens when ${this.home.name} is on.` }); this.sayOff(); return null; }
+    if (of(on.v) !== id) { this.picked = id; this.scene(Object.assign({}, s, { list: s.list.map((i) => (i === on ? Object.assign({}, on, { v: to[0], n: to[1].n, u: to[1].url }) : i)) })); this.sayOff(); }
+    return null;
+  }
+  // Back: that Mac goes to it too. What it shows till then isn't drawn here.
+  goTo(id) {
+    const u = this.shell('index.html'), f = u && this.of(u);
+    if (!f) return;
+    const P = this.going = { id, s: null }, done = () => { if (this.going !== P) return; this.going = null; clearTimeout(t); if (P.s) this.scene(P.s); }, t = setTimeout(done, 3000);
+    P.done = done;
+    this.link.call('invoke', { v: f.v, ch: 'ui', cmd: 'open-task', arg: pack({ id, at: Date.now() }) }).catch(done);
+  }
+  // Pylon started again there: what's on screen stays over its new pages till they have drawn (scene, newer).
+  stays() {
+    const cv = this.win.contentView;
+    for (const o of this.old.splice(0)) this.drop(o);
+    for (const [v, x] of [...this.views]) if (x.kind !== 'web' && x.view.getVisible() && cv.children.includes(x.view)) { this.views.delete(v); this.old.push(x); }
+    clearTimeout(this.oldT);
+    this.oldT = setTimeout(() => this.newer(true), FRESH_MS);
+  }
+  async newer(now) {
+    if (!this.old.length || this.looking) return;
+    const l = [...this.views.values()].filter((x) => x.view.getVisible() && x.kind !== 'web');
+    if (!now) {
+      if (!l.some((x) => x.kind === 'page') || l.some((x) => x.loading || (this.draws && isTalk(x) && !x.drew))) return;
+      this.looking = true;
+      // (Two frames: they're on screen by then, not only in the page.)
+      await Promise.race([Promise.all(l.map((x) => x.view.webContents.executeJavaScript('new Promise((r) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 150)).then(() => 1)').catch(() => {}))), new Promise((r) => setTimeout(r, 1500))]);
+      this.looking = false;
+    }
+    clearTimeout(this.oldT);
+    for (const x of this.old.splice(0)) this.drop(x);
+    this.hand();
+  }
+  drop(x) {
+    try { this.win.contentView.removeChildView(x.view); } catch (e) { /* not there */ }
+    if (!x.view.webContents.isDestroyed()) x.view.webContents.close();
+  }
+  // Over it: that it opens, or is in use elsewhere.
   cover() {
-    const { state } = this, show = state !== 'on';
+    const { state } = this, show = state === 'opening' || state === 'taken';
     if (this.ended) return;
     if (show) {
-      const s = state === 'far' && this.gone ? 'gone' : state;
-      this.over.webContents.loadURL(`browser://away/?state=${s}&name=${encodeURIComponent(this.home.name)}&by=${encodeURIComponent(this.by || '')}&last=${this.home.last || 0}`).catch(() => {});
-      this.over.setBackgroundColor(state === 'lost' ? '#00000000' : this.o.bg());
+      this.over.webContents.loadURL(`browser://away/?state=${state}&name=${encodeURIComponent(this.home.name)}&by=${encodeURIComponent(this.by || '')}`).catch(() => {});
+      this.over.setBackgroundColor(this.o.bg());
     }
     this.over.setVisible(show);
     this.fitOver();
@@ -173,15 +240,16 @@ class There extends EventEmitter {
   // While the connection is down for a moment, what a page asks waits for it.
   async call(fn, d) { await this.ready(fn); return this.link.call(fn, d); }
   async ready(fn) {
-    for (const end = Date.now() + 60000; !this.ended && this.state !== 'taken' && Date.now() < end && !(this.link.isOpen && (this.state === 'on' || fn === 'take'));) await new Promise((r) => setTimeout(r, 100));
+    for (const end = Date.now() + 60000; !this.ended && this.state !== 'taken' && Date.now() < end && !(this.link.isOpen && (this.state === 'on' || fn === 'take'));) { if (this.off) throw new Error(`${this.home.name} is offline.`); await new Promise((r) => setTimeout(r, 100)); }
   }
   of(wc) { for (const [v, x] of this.views) if (x.view.webContents === wc) return { v, x }; return null; }
-  owns(wc) { return wc === this.over.webContents || [...this.views.values()].some((x) => x.view.webContents === wc); }
+  owns(wc) { return wc === this.over.webContents || [...this.views.values(), ...this.old].some((x) => x.view.webContents === wc); }
   async ask(wc, ch, cmd, arg) {
     const f = this.of(wc);
     if (!f) return null;
     const own = this.here(f.x, cmd, arg);
     if (own) return own;
+    if (this.off && ch === 'ui' && cmd === 'open-task') return this.pick(String((arg && arg.id) || arg));
     const a = pack(await this.carry(f.x, arg));
     if (cmd === 'open-task' && ch === 'ui') this.went = { at: Date.now() }; // a click in the side panel
     await this.ready('invoke');
@@ -290,12 +358,15 @@ class There extends EventEmitter {
     const kept = !!x.drew;
     x.drew = true;
     if (this.held && this.held.v === v) this.letGo(v);
+    this.newer();
     const w = this.went;
     if (w && v === this.front) { this.went = null; this.tell('switched', { ms: Date.now() - w.at, kept, late: !!w.late }); }
     return { typed: typedIn(x) };
   }
   scene(s) {
     if (this.later) { this.later.s = s; return; }
+    if (this.going) { this.going.s = s; if (s.list.some((i) => taskIn(i.u) === this.going.id)) this.going.done(); return; }
+    this.last = s;
     this.hold(s);
     const want = [];
     // Pylon's own layer, always there: cards and the voice bar say themselves when they're to show.
@@ -318,6 +389,7 @@ class There extends EventEmitter {
     for (const [v] of idle.slice(KEEP_VIEWS)) this.forget(v);
     const cv = this.win.contentView, kids = cv.children.filter((v) => want.includes(v));
     if (!(kids.length === want.length && kids.every((v, i) => v === want[i]))) for (const v of want) cv.addChildView(v);
+    for (const x of this.old) cv.addChildView(x.view);
     this.fitOver();
     this.hand();
   }
@@ -342,7 +414,7 @@ class There extends EventEmitter {
     if (web) return x;
     if (this.draws && isTalk({ kind: it.k, url: it.u || '' })) keepTyped(x, wc);
     wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) { x.loading = true; x.drew = false; } });
-    wc.on('did-finish-load', () => { x.loading = false; for (const d of x.q.splice(0)) wc.send(d.ch, ...unpack(d.a)); });
+    wc.on('did-finish-load', () => { x.loading = false; for (const d of x.q.splice(0)) wc.send(d.ch, ...unpack(d.a)); if (this.off || (this.waits && x.kind === 'page')) this.sayOff(x); this.newer(); });
     wc.on('will-navigate', (e) => { e.preventDefault(); if (it.k === 'page' && OUT.may(wc, e.url, e.initiator)) this.tell('nav', { v: it.v, url: e.url }); });
     wc.setWindowOpenHandler(({ url }) => { if (OUT.may(wc, url)) this.tell('open', { v: it.v, url }); return { action: 'deny' }; });
     wc.on('did-navigate-in-page', (e, url, main) => { if (main && it.k === 'page' && url !== x.url) { x.url = url; this.tell('inpage', { v: it.v, url }); } });
@@ -409,8 +481,8 @@ class There extends EventEmitter {
       const d = await this.settle();
       this.loose = false;
       if (a && a.off) this.unsent = d; // it starts again with none of its pages: given back then
-      // It's closing: covered at once, and looked for anew rather than waited for.
-      if (a && a.off) { this.say('lost', true); setTimeout(() => this.link.lose(), 500); }
+      // It's closing: looked for anew rather than waited for.
+      if (a && a.off) { this.say('lost'); setTimeout(() => this.link.lose(), 500); }
       return d;
     });
     l.handle('popup', (a) => new Promise((done) => {
@@ -469,10 +541,10 @@ class There extends EventEmitter {
     if (this.link.isOpen && this.state === 'on') { const drafts = await this.settle(); await Promise.race([this.link.call('leave', { drafts }).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]); }
     this.ended = true;
     DOCK.count('there', 0);
-    clearTimeout(this.lostT); clearTimeout(this.gapT);
+    for (const t of [this.lostT, this.gapT, this.helloT, this.oldT]) clearTimeout(t);
     this.link.end();
     if (!this.win.isDestroyed()) this.win.destroy();
-    for (const x of [...this.views.values(), { view: this.over }]) if (!x.view.webContents.isDestroyed()) x.view.webContents.close();
+    for (const x of [...this.views.values(), ...this.old, { view: this.over }]) if (!x.view.webContents.isDestroyed()) x.view.webContents.close();
     this.views.clear();
   }
 }

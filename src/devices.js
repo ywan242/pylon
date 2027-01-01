@@ -253,15 +253,17 @@ class Devices extends EventEmitter {
     const T = this.there = new There(Object.assign({ home: h, bounds, said, waits: this.waitsOf(h) }, this.o.there));
     T.on('reached', (name) => { if (name) h.name = name; this.save(); });
     T.on('bye', () => { if (this.there === T) { this.showHere(); this.forget(id); this.o.say(`${h.name} disconnected this Mac.`); } });
+    T.on('unreached', () => { if (this.there === T) { this.showHere(true); this.o.say(`${h.name} can’t be reached.`); } });
     T.on('close', () => this.o.close());
     win.hide();
     this.o.opened();
     this.data.shown = id; this.save(); this.o.changed();
   }
-  async showHere() {
+  // next: that Mac is still the one to show, at the next start.
+  async showHere(next) {
     if (!this.there) return;
     const win = this.o.win(), b = this.there.win.getBounds();
-    this.data.shown = ''; this.save();
+    if (!next) { this.data.shown = ''; this.save(); }
     await this.close();
     win.setBounds(b); win.show(); win.focus();
     this.o.changed();

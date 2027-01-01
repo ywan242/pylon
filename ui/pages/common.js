@@ -31,11 +31,16 @@ function every(ms, fn) {
   api.on('seen', (on) => { if (on) fn(); });
 }
 const CHEVRON = '<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>';
+// Another Mac's Pylon, shown here, and that Mac can't be reached (src/there.js): what a page asks for by itself meanwhile fails
+// without a word; only what was just clicked or sent says so.
+let macOff = false, didAt = 0;
+api.on('off', (d) => { macOff = !!(d && d.name); });
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { didAt = Date.now(); }, true);
 const CALLS = new Set(); // on their way to Pylon
 async function call(cmd, arg) {
   const p = api.invoke(cmd, arg);
   CALLS.add(p);
-  try { return await p; } catch (e) { toast(String(e.message || e)); throw e; } finally { CALLS.delete(p); }
+  try { return await p; } catch (e) { if (!macOff || Date.now() - didAt < 800) toast(String(e.message || e)); throw e; } finally { CALLS.delete(p); }
 }
 // Boxes that save when you leave them (a name, what it's for). Closing the page with one half
 // typed counts as leaving it: Pylon waits for pylonLeave (src/tabs.js). pylonEdit: the page's own.

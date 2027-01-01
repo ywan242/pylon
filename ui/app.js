@@ -290,9 +290,9 @@ function filesBtn(w) {
 }
 function agentRow(t, depth) {
   // Lit for its conversation, and for its files on the Files page.
-  const on = S.activeTask === t.id || !!(S.files && S.files.page && S.files.page.of === t.id);
+  const on = ((OFF && OFF.task) || S.activeTask) === t.id || !!(S.files && S.files.page && S.files.page.of === t.id);
   const title = t.status === 'needs' ? `Needs you${t.waiting ? ': ' + t.waiting : ''}` : t.status === 'running' ? 'Working' : t.paused || '';
-  const k = t.status === 'needs' ? 'needs' : t.status === 'running' ? 'running' : t.status === 'waits' ? 'waits' : t.unseen && (t.status === 'done' || t.status === 'failed') ? t.status : '';
+  const k = t.status === 'needs' ? 'needs' : OFF && ['running', 'waits'].includes(t.status) ? '' : t.status === 'running' ? 'running' : t.status === 'waits' ? 'waits' : t.unseen && (t.status === 'done' || t.status === 'failed') ? t.status : '';
   const pad = `style="padding-left:${10 + depth * 16}px"`;
   const av = mark(t.title), own = !t.there, of = t.there && projectBy(t.project), off = of && of.there && !of.there.on; // (one of someone else's project stays where it is)
   if (RN.kind === 'agent' && RN.id === t.id) return renameRow('trow arow' + (on ? ' on' : ''), av).replace('class="trow', `${pad} class="trow`);
@@ -906,6 +906,7 @@ function micRow() {
   const name = { starting: 'Starting…', live: 'Listening…', speaking: 'Speaking…' }[st] || 'Talk to Pylon';
   const tail = st === 'error' ? `<span class="count micerr" title="${esc(VS.error)}">Didn’t start</span>`
     : st === 'starting' ? '' : '<span class="kbd">⌥ Space</span>';
+  if (OFF) return `<div class="row mic v-no" id="micRow"><span class="ico">${MIC}</span><span class="name">Talk to Pylon</span><span class="kbd">⌥ Space</span></div>`;
   return `<button class="row mic v-${st}" id="micRow" title="${st === 'error' ? esc(VS.error) : 'Talk to Pylon (⌥Space)'}"><span class="ico">${MIC}</span><span class="name">${name}</span>${tail}</button>`;
 }
 // Which Mac's Pylon this is, once there's another: the row over Talk to Pylon opens a menu of them.
@@ -915,13 +916,16 @@ function micRow() {
 function aiRow() {
   return (S.aiTrouble || []).filter((a) => a.kind !== 'limit').map((a) => `<button class="row airow" data-ai="${esc(a.agent)}" title="${esc(a.line)}">${a.needs ? '<span class="ico"><span class="ui-dot agent"></span></span>' : '<span class="ico"></span>'}<span class="name">${esc(a.short)}</span></button>`).join('');
 }
+// The Mac whose Pylon this is can't be reached (src/there.js): { name, since, task (shown meanwhile, when another was clicked) }.
+let OFF = null;
+api.on('off', (d) => { const was = OFF; OFF = d && d.name ? d : null; if (S && (was || OFF)) renderSide(); });
 function macRow() {
   const d = S.devices;
   if (!d) return '';
   // Others use this Pylon now: said quietly, and where to see which.
   const also = !d.on && (d.also || []).length ? `<button class="row macrow" id="alsoRow" title="Settings › Devices"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LAPTOP}</svg></span><span class="name">Also on ${esc(d.also.length > 1 ? `${d.also.length} devices` : d.also[0])}</span></button>` : '';
   if (!d.on && !d.homes.length) return also;
-  return also + `<button class="row macrow" id="macRow" aria-haspopup="menu" title="Which Mac’s Pylon is shown"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI.mac}</svg></span><span class="name">${esc(d.on ? d.mac : 'This Mac')}</span><svg class="dn" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.2L8 3.2l3 3M5 9.8l3 3 3-3"/></svg></button>`;
+  return also + `<button class="row macrow${OFF ? ' ofl' : ''}" id="macRow" aria-haspopup="menu" title="Which Mac’s Pylon is shown"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI.mac}</svg></span><span class="name">${esc(d.on ? d.mac : 'This Mac')}${OFF ? ', offline' : ''}</span><svg class="dn" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.2L8 3.2l3 3M5 9.8l3 3 3-3"/></svg></button>`;
 }
 function renderMic() { const r = $('micRow'); if (r) r.outerHTML = micRow(); }
 function talk(o) {

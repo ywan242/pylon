@@ -12,7 +12,7 @@ body { min-height: 100vh; }
 .hhead { -webkit-app-region: drag; }
 .hhead button, .hhead a, .hhead label, .hhead input { -webkit-app-region: no-drag; }
 .hhead > .ui-spacer { margin-left: auto; }
-.thead .tof { color: var(--text-faint); white-space: nowrap; flex: none; }
+.thead .tof { color: var(--text-dim); white-space: nowrap; flex: none; }
 .hbody { padding: var(--s-2) var(--page-pad) var(--s-12); display: flex; flex-direction: column; }
 .ptab .n { color: var(--text-faint); font-weight: 400; }
 

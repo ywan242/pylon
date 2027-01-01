@@ -60,6 +60,7 @@ body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
 .row.airow { color: var(--side-dim); }
 .row.airow .ico { display: inline-flex; align-items: center; justify-content: center; }
 /* Which Mac's Pylon is shown, over Talk to Pylon. */
+.row.macrow.ofl, .row.macrow.ofl .ico { color: var(--side-dim); } .row.mic.v-no .kbd { opacity: .5; }
 .row.macrow .dn { margin-left: auto; flex: none; color: var(--side-faint); }
 /* Connect a device. */
 #dvForm { width: 480px; }

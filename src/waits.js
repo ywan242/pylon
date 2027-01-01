@@ -19,7 +19,7 @@ class Waits extends EventEmitter {
     super();
     this.h = h; this.o = o; this.link = null; this.own = null;
     if (!h.out) h.out = [];
-    this.box = new Waiting({ dev: h, up: () => this.on(), room: () => this.link && this.link.room, all: () => h.out.filter((m) => !m.sent && !m.no && !m.why),
+    this.box = new Waiting({ dev: h, up: () => this.up(), room: () => this.link && this.link.room, all: () => h.out.filter((m) => !m.sent && !m.no && !m.why),
       size: (m) => m.files.reduce((n, f) => { try { return n + fs.statSync(f).size; } catch (e) { return n; } }, m.text.length),
       mark: (m, patch) => this.note(m, patch),
       pack: async (m) => {
@@ -27,11 +27,11 @@ class Waits extends EventEmitter {
         for (const p of m.files) files.push({ f: crypto.randomBytes(8).toString('hex'), name: path.basename(p), b: await fs.promises.readFile(p) });
         return { ...this.asked(m, files.map((x) => x.f)), files };
       } });
-    this.seen = setInterval(() => { if (this.on()) { h.last = Date.now(); o.save(); } }, 300000);
+    this.seen = setInterval(() => { if (this.up()) { h.last = Date.now(); o.save(); } }, 300000);
     if (this.seen.unref) this.seen.unref();
     this.use(null);
   }
-  on() { return !!this.link && this.link.isOpen; }
+  up() { return !!this.link && this.link.isOpen; }
   moved() { this.o.save(); this.emit('change'); }
   note(m, patch) { if (!this.h.out.includes(m)) return; Object.assign(m, patch); this.moved(); }
   // The connection: the window's while it shows that Mac; else one of its own, only while something waits.
@@ -69,7 +69,7 @@ class Waits extends EventEmitter {
   }
   // Those for one agent there, as its page shows them.
   list(task) {
-    return this.h.out.filter((m) => m.task === task).map((m) => ({ id: m.id, text: m.text, files: m.files, at: m.at, out: m.sent || (this.on() && !m.no && !m.why) ? 'going' : 'waits', box: m.box || '', no: m.no || '', why: m.why || (m.no ? 'other' : ''), ...(m.q ? { q: m.q, skip: m.choice === 'skip' } : {}) }));
+    return this.h.out.filter((m) => m.task === task).map((m) => ({ id: m.id, text: m.text, files: m.files, at: m.at, out: m.sent || (this.up() && !m.no && !m.why) ? 'going' : 'waits', box: m.box || '', no: m.no || '', why: m.why || (m.no ? 'other' : ''), ...(m.q ? { q: m.q, skip: m.choice === 'skip' } : {}) }));
   }
   has(id) { return this.h.out.some((m) => m.id === id); }
   // Something for this agent still has to go: what's written next goes after it.
@@ -78,7 +78,7 @@ class Waits extends EventEmitter {
   async back(id) {
     const of = () => this.h.out.find((m) => m.id === id && !m.sent && this.going !== id), m = of();
     if (!m) return null;
-    if (!m.no && !m.why) { if (this.on() && m.box === 'in') return null; await this.box.undo(m); }
+    if (!m.no && !m.why) { if (this.up() && m.box === 'in') return null; await this.box.undo(m); }
     if (!of()) return null;
     const files = m.files.flatMap((f) => { try { return [this.o.put({ path: f })]; } catch (e) { return []; } });
     this.drop(m);
@@ -103,10 +103,10 @@ class Waits extends EventEmitter {
     return ids;
   }
   async pump() {
-    if (this.pumping || !this.on()) return;
+    if (this.pumping || !this.up()) return;
     this.pumping = true;
     try {
-      for (let m; this.on() && (m = this.h.out.find((x) => !x.sent && !x.no && !x.sure && (!x.why || x.why === 'days')));) {
+      for (let m; this.up() && (m = this.h.out.find((x) => !x.sent && !x.no && !x.sure && (!x.why || x.why === 'days')));) {
         const { link } = this;
         try {
           this.going = m.id;
@@ -120,7 +120,7 @@ class Waits extends EventEmitter {
           this.note(m, { sent: Date.now(), why: '' }); // (shown until its conversation has it)
           setTimeout(() => this.drop(m), 3000);
         } catch (e) {
-          if (!this.on() || this.link !== link) break; // (it goes again once it's back; its number says it's the same one)
+          if (!this.up() || this.link !== link) break; // (it goes again once it's back; its number says it's the same one)
           this.note(m, { no: e.message, why: /isn’t there any more/.test(e.message) ? 'gone' : 'other' });
         } finally { this.going = ''; }
       }

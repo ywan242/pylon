@@ -87,7 +87,6 @@ function askedHere(ch, e, cmd, arg, judged) {
 function awayCommand(wc, cmd) {
   const T = devices.there, over = T && wc === T.over.webContents;
   if (cmd === 'away-here' && over) T.again().catch((e) => console.error('Devices:', e.message)); // (a Pylon from before it could be used from several at once)
-  else if (cmd === 'away-try' && over) T.link.now();
   else if (cmd === 'away-local' && over) devices.showHere();
   else if (cmd === 'away-back' && T) { const f = T.of(wc); if (f) T.tell('webback', { v: f.v }); }
   return true;

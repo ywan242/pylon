@@ -41,7 +41,7 @@ p { margin: 0; }
 .hh h1 { margin: 0; flex: 1; font-size: 28px; line-height: 34px; font-weight: 600; letter-spacing: -.02em; }
 .hh .whose { min-width: 0; min-height: 44px; max-width: 60%; display: flex; align-items: center; gap: 4px; padding: 0 12px; color: var(--text-dim); font-size: 15px; }
 .upd { position: relative; flex: none; height: 32px; padding: 0 14px; border-radius: 16px; background: var(--ask-soft); font-size: 15px; font-weight: 500; } .upd::after { content: ""; position: absolute; inset: -6px 0; } .upd[hidden] { display: none; }
-.whose span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hh.off .whose { max-width: 78%; } .whose i { flex: none; margin-left: -4px; font-style: normal; white-space: pre; } .whose i:empty { display: none; } .whose span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .whose svg { flex: none; }
 .home { padding-bottom: calc(var(--foot) + 92px); }
 h2.g { margin: 0; padding: 18px 20px 4px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--text-dim); }
@@ -95,6 +95,7 @@ h2.g.first { padding-top: 4px; }
 .ib { width: 44px; height: 44px; display: grid; place-items: center; color: var(--text-dim); flex: none; }
 .tb .ib:first-child { color: var(--text); }
 .tb .n { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding-right: 12px; }
+.tb .n .c { min-width: 0; display: flex; flex-direction: column; } .tb .n small { font-size: 13px; line-height: 16px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .tb .n small:not([hidden]) { margin-top: -2px; }
 .tb b { font-weight: 500; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* The conversation */
@@ -190,7 +191,7 @@ button.fm-did { position: relative; } button.fm-did::after { content: ""; positi
 .rcmore { flex: 1 0 100%; min-height: 32px; margin: 6px 0 -6px; padding: 0 14px; font: 14px/20px var(--font); color: var(--text-faint); position: relative; } .rcmore::after { content: ""; position: absolute; inset: -4px 0; }
 .rcfoot { flex: 1 0 auto; max-width: 100%; display: flex; align-items: center; gap: 12px; padding: 1px 3px 1px 14px; }
 .rcinfo { flex: 1; min-width: 0; display: flex; align-items: center; font-size: 14px; line-height: 20px; color: var(--text-faint); } .rcat { position: relative; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 44px; color: var(--text-faint); } .rcsep { flex: none; margin: 0 4px; }
-.rcfoot > .rcinfo:empty { display: none; } .rcbtns { flex: none; display: flex; align-items: center; } .rcfoot > .rcbtns { margin-left: auto; }
+.rcfoot:has(.nd) { --run: 114px; } .rcbtns .nd { line-height: 44px; } .rcfoot > .rcinfo:empty { display: none; } .rcbtns { flex: none; display: flex; align-items: center; } .rcfoot > .rcbtns { margin-left: auto; }
 .rcicon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; color: var(--text-faint); } .rcicon.ok { color: var(--ok); }
 .rcgo { flex: none; height: 44px; padding: 0 12px; font-size: 16px; font-weight: 500; color: var(--act); } :is(.rcgo, .rcicon, .rcword):disabled { opacity: .5; }
 .rcline { display: flex; align-items: center; gap: 9px; min-height: 44px; max-width: 100%; }
@@ -371,6 +372,8 @@ button.fm-did { position: relative; } button.fm-did::after { content: ""; positi
 @media (min-width: 700px) { .cv, .home, .dock { width: 100%; max-width: 720px; margin-left: auto; margin-right: auto; } }
 /* An agent before its first message: what it's for and what to begin with, in the middle of the page. */
 .cv.first { min-height: 100%; display: flex; flex-direction: column; justify-content: center; }
+.cv.none:not(:has(.opens)) > #tail > :first-child { margin-top: auto; }
+.opens { flex: 1; display: grid; place-items: center; margin: 0; color: var(--text-dim); } .cv:has(.opens) { min-height: 100%; display: flex; flex-direction: column; }
 .pw p { margin: 0 0 14px; font-size: 20px; line-height: 28px; letter-spacing: -.01em; color: var(--text); }
 .prs { min-height: 138px; }
 .pr { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 0; border: 0; background: none; color: var(--text-dim); font: 400 15px/22px var(--font); text-align: left; }

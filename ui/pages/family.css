@@ -80,3 +80,10 @@
 .picture-arrow.prev svg { transform: rotate(180deg); }
 .picture-arrow.next { right: 12px; }
 .view .picture-arrow { width: 44px; height: 44px; }
+
+/* ---------- In place of a card's or a command's buttons, while its Mac is off (offline.js) ---------- */
+.nd { color: var(--text-dim); font-size: var(--t-sm); }
+.opts.nd { min-height: 32px; padding-right: 8px; display: flex; align-items: center; }
+/* (In the room Run had, or what it leaves beside a short command: the card doesn't grow when that Mac goes. --run: how wide Run's foot is.) */
+.runcard:has(.nd) > .rcwords { flex-grow: 0; } .rcfoot:has(.nd) { --run: 88px; flex: 1 1 var(--run); min-width: var(--run); } .rcfoot:has(.nd) .rcbtns { flex: 0 1 auto; min-width: 0; }
+.rcbtns .nd { min-width: 0; padding: 0 8px; line-height: 28px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

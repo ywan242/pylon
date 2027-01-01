@@ -23,6 +23,7 @@ const { FADE, takes, nearer, beat, less, still, evenPace, cardPart, fadeWords } 
 const { noHash, compactSays } = require('../ui/pages/turns.js');
 const { pictureViewer } = require('../ui/pages/pictures.js');
 const { rowUnder } = require('../ui/pages/msgrow.js');
+const { offSince, waitSays } = require('../ui/pages/offline.js');
 const { talker } = require('./voice.js');
 const { writer } = require('./saying.js');
 const { folder } = require('./fold.js');
@@ -38,7 +39,7 @@ const KEY = 'pylon', FAR_MS = 9000, GAP_MS = 6000, HOLD_MS = 15000, MORE = 40, P
 const name = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android phone' : 'Phone';
 const apple = /^iP/.test(name);
 const alone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-const S = { auds: new Map(), tunes: new Map(), dev: null, link: null, up: false, met: false, far: false, gone: false, page: '', home: null, talk: null, open: new Set(), want: MORE, skew: 0, drafts: {}, files: {}, out: [], done: null, went: new Set(), card: null, front: null, decks: new Map(), pics: new Map(), busy: '', running: '', notKept: '' }; // running: the card whose Run is on its way; notKept: the conversation open now, which isn't on the phone to read while the Mac is off
+const S = { auds: new Map(), tunes: new Map(), dev: null, link: null, up: false, met: false, off: false, gone: false, page: '', home: null, talk: null, open: new Set(), want: MORE, skew: 0, drafts: {}, files: {}, out: [], done: null, went: new Set(), card: null, front: null, decks: new Map(), pics: new Map(), busy: '', running: '', notKept: '' }; // running: the card whose Run is on its way; notKept: the conversation open now, which isn't on the phone to read while the Mac is off
 
 /* ---------- What's kept ---------- */
 const keep = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* full, or not allowed */ } };
@@ -73,12 +74,12 @@ const timeOf = (at) => { if (!at) return ''; const d = new Date(at + S.skew), t 
 let dropT = 0;
 // A word over the page, for a moment (or until drop('')).
 function drop(text, o) {
-  clearTimeout(dropT); lostSaid = false;
+  clearTimeout(dropT);
   const was = $('.drop');
   if (was) was.remove();
   if (!text) return;
   app.append(el(`<div class="drop" role="status">${o && o.spin ? '<span class="spin"></span>' : ''}<span>${esc(text)}</span></div>`));
-  if (!(o && o.stay)) dropT = setTimeout(() => { drop(''); lost(); }, 3500);
+  if (!(o && o.stay)) dropT = setTimeout(() => drop(''), 3500);
 }
 
 /* ---------- The first time ---------- */
@@ -139,7 +140,7 @@ const seen = lastSeen();
 Object.defineProperty(S, 'stale', { get: () => { const x = at() ? S.talk : S.home; return !!x && !!x.stale; } });
 async function showKept(id) {
   // (The Mac is quicker, mostly: then nothing old comes up first.)
-  if (id && (S.up || !S.far)) await new Promise((r) => setTimeout(r, 400));
+  if (id && (S.up || !S.off)) await new Promise((r) => setTimeout(r, 400));
   const dev = S.dev, have = () => S.dev !== dev || !dev || (id ? at() !== id || S.talk : S.home);
   if (have()) return;
   const d = await seen.get(id || 'home');
@@ -153,30 +154,39 @@ function metNow() { if (S.up && S.dev) { S.dev.last = Date.now(); keep(KEY, S.de
 setInterval(metNow, 60000);
 function start() {
   if (S.link) S.link.end();
-  Object.assign(S, { up: false, met: false, far: false, gone: false, home: null, talk: null });
+  Object.assign(S, { up: false, met: false, off: false, gone: false, home: null, talk: null });
   const l = S.link = new Link({ key: S.dev.key, room: S.dev.room, relay: S.dev.relay });
   l.calm = () => document.hidden; // (the same phone's page open twice: the one in front is the one that talks)
-  l.on('open', () => { S.up = true; S.met = true; S.far = false; S.gone = false; clearTimeout(S.farT); S.dev.last = Date.now(); keep(KEY, S.dev); drop(''); mail.open(); look(); pump(); newest(); voice.link(true); });
+  l.on('open', () => { S.up = true; S.met = true; S.off = false; S.gone = false; clearTimeout(S.farT); S.dev.last = Date.now(); keep(KEY, S.dev); drop(''); mail.open(); offDraw(); look(); pump(); newest(); voice.link(true); });
   l.on('lost', () => { metNow(); S.up = false; S.lostAt = Date.now(); mail.lost(); lost(); voice.link(false); });
   mail.begin(S.dev);
   l.on('gone', () => { S.gone = true; mail.gone(); });
   l.on('event', got);
   l.start();
-  S.farT = setTimeout(() => { if (!S.up) { S.far = true; draw(); } }, FAR_MS);
+  S.farT = setTimeout(isOff, FAR_MS);
   draw(); showKept(''); if (at()) showKept(at());
 }
-// Lost while something is on screen: it stays, and a word over it says so.
-let lostT = 0, lostSaid = false; // (said now)
-const sayLost = () => { const off = navigator.onLine === false; drop(off ? 'This phone is offline' : 'Trying again…', { spin: !off, stay: true }); lostSaid = true; };
+// Lost: what's on screen stays, and its head says since when (ui/pages/offline.js). S.off: it's said.
+let lostT = 0;
+const isOff = () => { if (S.up || !S.link || S.off) return; S.off = true; offDraw(); };
+const offWord = (word) => (navigator.onLine === false ? 'This phone is offline' : offSince(S.dev.last, word));
+// The Mac a conversation is on can't be reached: this phone's, or the one of whoever shared it. → as offline.js says it, or null.
+const offOf = (t) => (S.off ? { who: mac(), since: S.dev.last, words: offWord() } : t && t.there && !t.there.over && !t.there.on ? { who: `${t.there.from}’s Mac`, since: t.there.since, words: offSince(t.there.since) } : null);
+const offWords = (t) => ({ who: S.off || !t.there ? mac() : `${t.there.from}’s Mac`, from: t.there ? t.there.from : '', name: t.name, both: S.off || !t.there ? 'both' : 'both Macs' });
+// It went, or it's back: only what says so changes, and what it's asked for while it's away.
+function offDraw() {
+  if (S.page === 'home') drawHome();
+  else if (S.page === 'talk' && S.talk) { headOff(); drawRuns(); drawTail(); drawCard(); }
+  else if (S.page !== 'project') draw();
+}
+function headOff() {
+  const o = S.talk && S.page === 'talk' && offOf(S.talk), s = $('.tb .n small');
+  if (s) { s.textContent = o ? o.words : ''; s.hidden = !o; }
+}
 function lost() {
   clearTimeout(lostT);
-  lostT = setTimeout(() => {
-    if (S.up || !S.link) return;
-    if (shown()) sayLost();
-    drawTail();
-  }, navigator.onLine === false ? 1200 : S.met || !S.far ? GAP_MS : 0); // (a short gap shows nothing: what's asked waits for its end)
+  lostT = setTimeout(isOff, navigator.onLine === false ? 1200 : GAP_MS); // (a short gap shows nothing: what's asked waits for its end)
 }
-const shown = () => ['home', 'project', 'talk'].includes(S.page) || (S.page === 'opening' && S.met);
 const gap = () => !S.up && S.met && navigator.onLine !== false && Date.now() - (S.lostAt || 0) < HOLD_MS;
 const call = async (fn, d) => {
   for (const l = S.link; fn !== 'away' && gap() && S.link === l;) await new Promise((r) => setTimeout(r, 100));
@@ -304,20 +314,24 @@ let homeTop = Number(brief('pylon-top')) || 0; brief('pylon-top', null);
 const saveTop = () => { if (S.page === 'home' && $('.scroll')) homeTop = $('.scroll').scrollTop; };
 function draw() {
   if (!S.dev) return;
-  if (inPj()) { if (S.pj && S.pj.id === inPj()) return drawPj(); if (S.up || !S.far) { lookPj(); return opening(); } }
-  if (at()) { if (S.talk) return S.page === 'talk' && app.dataset.id === at() ? drawTalk(0) : buildTalk(); if (S.up || !S.far) return opening(); }
+  if (inPj()) { if (S.pj && S.pj.id === inPj()) return drawPj(); if (S.up || !S.off) lookPj(); return opening(); }
+  if (at()) { if (S.talk) return S.page === 'talk' && app.dataset.id === at() ? drawTalk(0) : buildTalk(); if (!S.off || S.notKept !== at()) return opening(); S.talk = notHere(at()); return buildTalk(); }
   else if (S.home && !inPj()) return drawHome();
-  else if (!S.far) return opening();
+  else if (!S.off) return opening();
   if (navigator.onLine === false) return page('far', `<div class="one">${I.off}<h1>This phone is offline</h1><p>Pylon connects as soon as it’s back.</p></div>`);
   const d = new Date(S.dev.last || Date.now());
   return page('far', `<div class="one">${I.mac}<h1>${esc(mac())} can’t be reached</h1><p>It may be asleep, off or offline. Pylon keeps trying.</p><p class="f">Last reached ${d.toDateString() === new Date().toDateString() ? 'today' : d.toLocaleDateString([], { month: 'long', day: 'numeric' })} at ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</p></div><div class="feet"><button class="bt big" data-do="try">Try now</button>${S.gone ? '<button class="bt big q" data-do="type">Type a code</button>' : ''}</div>`);
+}
+// A conversation this phone hasn't got: it says when it opens, and what's written waits meanwhile.
+function notHere(id) {
+  const r = S.home && S.home.groups.flatMap((g) => g.rows).find((x) => x.id === id);
+  return { id, name: r ? r.name : '', none: true, stale: true, items: [], queue: [], news: [], runs: [], cards: [], status: 'done' };
 }
 function opening() {
   if (at() || inPj()) {
     const r = S.home && S.home.groups.flatMap((g) => g.rows).find((x) => x.id === at());
     // (A call goes on meanwhile: its End stays.)
-    page('opening', `${bar(r ? r.name : '')}<div class="one"><span class="spin"></span></div><div class="dock"><div id="vb"></div></div>`);
-    if (!S.up && S.met) lost();
+    page('opening', `${bar(r ? r.name : '')}<div class="one">${S.off && inPj() ? `<p>Opens when ${esc(mac())} is on</p>` : '<span class="spin"></span>'}</div><div class="dock"><div id="vb"></div></div>`);
     return undefined;
   }
   return page('opening', '<div class="one"><span class="spin"></span></div>');
@@ -329,13 +343,14 @@ const MARK = { needs: '<span class="dot" role="img" aria-label="Needs you"></spa
 const pauseMark = (said) => `<span class="pau" role="img" aria-label="${esc(said || 'Paused')}"></span>`;
 function drawHome() {
   const h = S.home;
-  if (S.page !== 'home') { page('home', `<div class="hh"><h1>Pylon</h1><button class="upd" data-do="renew" aria-label="Update Pylon" hidden>Update</button><button class="whose" data-do="mac"><span></span>${I.down}</button></div><div class="scroll home"></div><div class="fadeb"></div><div id="vb" class="at"></div>`); if (!S.up) lost(); }
-  $('.whose span').textContent = mac(); drawNew();
+  if (S.page !== 'home') { page('home', `<div class="hh"><h1>Pylon</h1><button class="upd" data-do="renew" aria-label="Update Pylon" hidden>Update</button><button class="whose" data-do="mac"><span></span><i></i>${I.down}</button></div><div class="scroll home"></div><div class="fadeb"></div><div id="vb" class="at"></div>`); }
+  const away = S.off && navigator.onLine !== false; // (a long name gives way, not since when)
+  $('.whose span').textContent = S.off && !away ? offWord() : mac(); $('.whose i').textContent = away ? `, ${offWord('offline')}` : ''; $('.hh').classList.toggle('off', !!S.off); drawNew();
   const need = h.needs.length ? `<h2 class="g first">Needs you</h2><div class="need">${h.needs.map((n) => `<button class="r" data-go="${esc(n.id)}" data-q="${esc(n.q || '')}">${mark(n.name)}<span class="c"><b>${esc(n.title)}</b><small>${esc(n.name)} · ${esc(n.kind)}</small></span><time data-ago="${n.at}">${agoOf(n.at)}</time>${I.right}</button>`).join('')}</div>` : '';
   const tell = canPush && S.vapid && !S.push && !kept('pylon-tell') && Notification.permission === 'default' ? '<div class="tell"><b>Know when an agent needs you</b><p>Or when it finishes what you asked, with the first words of its answer.</p><div class="bs"><button class="bt" data-do="tellno">Not now</button><button class="bt p" data-do="tellyes">Turn on</button></div></div>' : '';
   // x: someone else's project it's on. Whose it is stands on the project's row.
   const whose = (x) => `<span class="yof">${esc(x.from)}${x.off ? ', offline' : ''}</span>`;
-  const row = (r, d, x) => `<button class="r d${Math.min(d, 3)}${x && x.off ? ' off' : ''}" data-go="${esc(r.id)}">${mark(r.name)}<span class="c"><b>${esc(r.name)}</b><small>${esc(r.line)}</small></span>${r.mark === 'paused' ? pauseMark(r.paused) : MARK[r.mark] || ''}</button>`;
+  const row = (r, d, x) => `<button class="r d${Math.min(d, 3)}${x && x.off ? ' off' : ''}" data-go="${esc(r.id)}">${mark(r.name)}<span class="c"><b>${esc(r.name)}</b><small>${esc(r.line)}</small></span>${r.mark === 'paused' ? pauseMark(r.paused) : S.off && r.mark === 'work' ? '' : MARK[r.mark] || ''}</button>`;
   // A project, the agents on it under it; then those on none.
   // Someone else's have no page: the row opens its first agent, as on the Mac.
   const theirs = (x, l) => `<button class="r${x.off ? ' off' : ''}"${l[0] ? ` data-go="${esc(l[0].id)}"` : ''}>${plainIcon(PI.box)}<span class="c"><b>${esc(x.name)}</b></span>${whose(x)}${I.right}</button>${l.map((r) => row(r, r.d + 1, x)).join('')}`;
@@ -452,7 +467,7 @@ async function addPjFiles(list) {
 }
 
 /* ---------- A conversation ---------- */
-const bar = (n) => `<div class="tb"><button class="ib" data-do="back" aria-label="Back">${I.back}</button><span class="n">${n ? mark(n) : ''}<b>${esc(n)}</b></span></div>`;
+const bar = (n) => `<div class="tb"><button class="ib" data-do="back" aria-label="Back">${I.back}</button><span class="n">${n ? mark(n) : ''}<span class="c"><b>${esc(n)}</b><small hidden></small></span></span></div>`;
 const picBox = (k, n, what, cls, name) => `<button class="${cls}" data-pic="${esc(k)}:${n}:${what}" data-as="${esc(name)}" aria-label="Show the picture large"></button>`;
 const fileHtml = (f, k, n) => (f.img ? picBox(k, n, 'file', 'pic', f.name) : attOne(fileOne(f, k, n)));
 // What's attached, as on the Mac (ui/pages/family.js). Their apps' own icons; a picture comes after (fillPics).
@@ -492,9 +507,9 @@ function drawRuns() {
     const key = b.dataset.rc, [k, n] = key.split(':'), r = runOf(k, Number(n)), x = S.talk.items.find((y) => y.k === k), c = x && shells(x.text)[Number(n)];
     if (!r || !c) continue;
     const at1 = esc(key), tail = b.querySelector('.rcout pre');
-    const { look, html } = runHtml({ shown: c.shown, cmd: c.cmd, state: r.state, open: S.open.has(`${r.state ? 'row' : 'card'} ${key}`), full: S.open.has(`at ${key}`), wait: S.running === key,
-      when: r.state === 'running' ? `<time data-ran="${r.since}"></time>` : r.state === 'done' ? (r.since ? `<time data-ago="${r.since}"></time>` : '') : r.state && esc(runWord(r)), // (an older Pylon on the Mac doesn't say when)
-      copy: `data-rcopy="${at1}"`, run: `data-rgo="${at1}"`, more: `data-ropen="${at1}"`, at: `data-rat="${at1}"`, act: `<button class="rcword" data-rstop="${at1}"${stopOff(r)}>${stopWord(r)}</button>`,
+    const { look, html } = runHtml({ shown: c.shown, cmd: c.cmd, state: S.off && r.state === 'running' ? 'waiting' : r.state, open: S.open.has(`${r.state ? 'row' : 'card'} ${key}`), full: S.open.has(`at ${key}`), wait: S.running === key,
+      when: S.off && going(r) ? '' : r.state === 'running' ? `<time data-ran="${r.since}"></time>` : r.state === 'done' ? (r.since ? `<time data-ago="${r.since}"></time>` : '') : r.state && esc(runWord(r)), // (an older Pylon on the Mac doesn't say when)
+      copy: `data-rcopy="${at1}"`, run: `data-rgo="${at1}"`, more: `data-ropen="${at1}"`, at: `data-rat="${at1}"`, act: `<button class="rcword" data-rstop="${at1}"${stopOff(r)}>${stopWord(r)}</button>`, off: offOf(S.talk) ? `Run when ${esc(offOf(S.talk).who)} is on` : '',
       out: r.tail ? `<button class="rcout" data-rout="${at1}"><pre></pre><span class="all">All output${I.right}</span></button>` : '' });
     let to = b;
     if (b._html !== html) {
@@ -635,7 +650,7 @@ function ownSend(id, q, picked, ask) {
     const wait = () => setTimeout(() => { if (S.up && S.out.includes(m) && !m.gone) wait(); else back(q); }, 1500); // (as long as it's on its way)
     went(q); wait();
   } else { NEAR.delete(q); ownDraw(q); if (here) drawCard(); } // (m.off: answered while the Mac is away; its card goes, its words stand in the conversation)
-  if (here) { S.end = true; const were = answers(); drawTail(); answersCome(were); } else if (!S.up) drop(`Your answer goes when ${mac()} is back.`);
+  if (here) { S.end = true; const were = answers(); drawTail(); answersCome(were); } else if (!S.up) drop(`Your answer goes when ${mac()} is on.`);
   pump(); mail.soon();
 }
 const NEAR = new Map(); // the question → what's ticked, in one with several to pick
@@ -781,7 +796,6 @@ function buildTalk() {
   });
   S.watch.observe(sc); S.watch.observe($('.cv'));
   drawTalk(0); grow(); drawPics();
-  if (!S.up) lost();
 }
 // from: how many of the first rows stand as they are (-1: see which); fold: a turn folds into its line with it (that does the moving).
 function drawTalk(from, fold) {
@@ -802,7 +816,7 @@ function drawTalk(from, fold) {
   stay(); sel();
   $('[data-do="earlier"]').hidden = !t.more;
   drawFirst();
-  $('.tb b').textContent = t.name;
+  $('.tb b').textContent = t.name; headOff();
   drawRuns(); drawTail(); drawCard(true); fillPics(); fillSounds();
   if (S.see && S.see.out) { outWords(); outLoad(S.see); }
   if (S.end) S.room.none(); else S.room.trim();
@@ -824,6 +838,20 @@ function answersCome(were) {
   if (document.hidden) return;
   for (const x of app.querySelectorAll(ROWS)) if (!were.has(x.textContent)) x.animate([{ opacity: 0 }, { opacity: 1 }], FADE);
 }
+// Under what waits: for what, and a way to take it back (m.box, m.why: phone/waits.js, src/visit.js).
+function waitRow(m, t, back) {
+  const s = waitSays(m, offWords(t)), id = esc(m.mid || m.id);
+  return `<div class="meta r1">${esc(s.text)}<button ${s.act === 'copy' ? `data-wcopy="${id}">Copy` : `${back}="${id}">Take back`}</button></div>`;
+}
+// One to someone else's agent, taken back from this phone's Mac, where it waits: its words are in the box again.
+async function theirBack(b) {
+  const id = S.talk.id;
+  b.disabled = true;
+  try {
+    const r = await call('takeback', { id, mid: b.dataset.tback }), box = $('#text');
+    if (r && r.text && at() === id && box) { box.value = [box.value.trim(), r.text].filter(Boolean).join('\n'); S.drafts[id] = box.value; saveDrafts(); grow(); drawSend(); }
+  } catch (e) { b.disabled = false; drop(e.message); }
+}
 // After the conversation itself: the work going on, what waits to go, how it ended.
 function drawTail() {
   if (S.page !== 'talk' || !S.talk) return;
@@ -832,19 +860,20 @@ function drawTail() {
   S.tail = []; const own = (m, text) => `data-w="${S.tail.push({ text, at: m.at }) - 1}"`;
   const had = $('#site'), kept1 = had && t.site && had.dataset.c === t.site.conn ? had : null;
   if (t.site) h += '<div id="sitehere"></div>';
+  if (t.none && !mine.length) h += `<p class="opens">Opens when ${esc(mac())} is on</p>`;
   if (t.error) h += `<div class="meta bad">${esc(gist(t.error).first)}</div>`;
-  for (const m of (t.news || []).concat(t.queue)) h += `${m.files.length ? `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>` : ''}${m.text ? `<div class="you" ${own(m, m.text)}>${m.by ? `<small>${esc(m.by)}</small>` : ''}${m.who || m.re ? `<small>${esc(m.who || m.re)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}<div class="meta r1">${(t.news || []).includes(m) ? 'Not read yet: goes with its next work' : t.ai ? `Waits for ${esc(t.ai.name)}` : m.after ? `Queued after ${esc(m.after)}` : 'Goes when this step is done'}${m.after || m.by ? '' : `<button data-now="${esc(m.id)}">Send now</button>`}</div>`;
-  for (const m of mine) { const all = [...(m.picked || []), m.text].filter(Boolean).join('\n'), said = (m.q && safely(m.ask, m.text, all)) || all; h += `${m.files.length ? `<div class="yf">${m.files.map((f) => attOne({ name: f.name, still: true })).join('')}</div>` : ''}${said ? `<div class="you" ${own(m, said)}>${esc(said)}</div>` : ''}${!S.up ? `<div class="meta r1">Goes when ${esc(mac())} is back</div>` : m.q || !['running', 'needs'].includes(t.status) ? '' : '<div class="meta r1">Goes when this step is done</div>'}`; } // (as the queue will say it, so it has its line at once)
+  for (const m of (t.news || []).concat(t.queue)) h += `${m.files.length ? `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>` : ''}${m.text ? `<div class="you" ${own(m, m.text)}>${m.by ? `<small>${esc(m.by)}</small>` : ''}${m.who || m.re ? `<small>${esc(m.who || m.re)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}${m.out === 'waits' ? waitRow(m, t, 'data-tback') : `<div class="meta r1">${m.out ? 'Sending' : (t.news || []).includes(m) ? 'Not read yet: goes with its next work' : t.ai ? `Waits for ${esc(t.ai.name)}` : m.after ? `Queued after ${esc(m.after)}` : 'Goes when this step is done'}${m.after || m.by || m.out ? '' : `<button data-now="${esc(m.id)}">Send now</button>`}</div>`}`;
+  for (const m of mine) { const all = [...(m.picked || []), m.text].filter(Boolean).join('\n'), said = (m.q && safely(m.ask, m.text, all)) || all; h += `${m.files.length ? `<div class="yf">${m.files.map((f) => attOne({ name: f.name, still: true })).join('')}</div>` : ''}${said ? `<div class="you" ${own(m, said)}>${esc(said)}</div>` : ''}${S.off || m.why ? waitRow(m, t, 'data-takeback') : m.q || !['running', 'needs'].includes(t.status) ? '' : '<div class="meta r1">Goes when this step is done</div>'}`; } // (as the queue will say it, so it has its line at once)
   if (t.ai) h += `<div class="meta ail">${t.ai.needs ? MARK.needs : t.paused ? pauseMark(t.paused) : ''}<span>${esc(t.ai.line)}</span></div>`; // (its AI can't go on: why)
   if (t.status === 'stopped' && !(t.said && !t.cut)) h += `<div class="meta">${t.cut ? 'Stopped when Pylon restarted.' : 'Stopped.'}</div>`;
   // The row at work stands over it, always last. Once there it stays, also when the turn is over: nothing comes down (until the keyboard goes, fit).
   if (t.now) S.rowOf = t.id;
   if (S.rowOf === t.id) h += '<div class="rowroom"></div>';
-  $('#tail').innerHTML = h; ownRows.put();
+  $('#tail').innerHTML = h; $('.cv').classList.toggle('none', !!t.none); ownRows.put();
   // The website's card stays the one it was: its picture doesn't blink with every step.
   if (t.site) {
     const b = kept1 || el(`<button class="site" id="site" data-do="site" data-c="${esc(t.site.conn)}"><span class="pg"></span><span class="ft"><span class="c"><b>${esc(t.site.name)}</b><small></small></span>${I.right}</span></button>`);
-    b.querySelector('small').innerHTML = `${t.now ? '<i class="car"></i>' : ''}${esc(doing())}`;
+    b.querySelector('small').innerHTML = `${t.now && !offOf(t) ? '<i class="car"></i>' : ''}${offOf(t) ? '' : esc(doing())}`;
     $('#sitehere').replaceWith(b);
     if (!kept1) siteCard();
   }
@@ -855,7 +884,7 @@ function drawTail() {
 const rowLive = rowMover({ kind: 'phone', at: () => $('#rowat'), arrow: I.right, less, still });
 function drawRow() {
   if (S.page !== 'talk' || !S.talk || !$('#rowat')) return;
-  const n = S.talk.now;
+  const n = offOf(S.talk) ? null : S.talk.now;
   rowLive.set(S.talk.id, n ? { text: n.text, over: n.over, since: n.since, clock: (from) => (from ? lasting(now() - from) : ''), data: n.look ? { do: 'doing' } : null } : null);
 }
 // A finger on it is the conversation's, so it scrolls from there too (app.css); a tap there is its own.
@@ -983,7 +1012,7 @@ function drawCard(quiet) {
   S.card = c;
   // The first one, its own question: the box answers it, also while it's folded.
   S.boxQ = !stays && l[0] && l[0].id === S.talk.id && l[0].k === 'question' ? l[0] : null;
-  const key = JSON.stringify([c, S.done && S.done.by, S.busy, l.length, fold && l[0], n && [n.q, n.title, n.who]]);
+  const off = offOf(S.talk), key = JSON.stringify([c, off && off.who, S.done && S.done.by, S.busy, l.length, fold && l[0], n && [n.q, n.title, n.who]]);
   if (box.dataset.key === key) { drawSend(); return; }
   const now = c ? c.q : l.length ? 'folded' : '', was = box.dataset.q || '', sc = $('.scroll'), top = sc.scrollTop, before = box.dataset.key === undefined ? null : cards.was(), at1 = (x) => `data-k="${esc(`${x.id} ${x.q}`)}"`;
   box.dataset.key = key; box.dataset.q = now;
@@ -996,6 +1025,8 @@ function drawCard(quiet) {
     const site = (words, gray) => `${detail}${about}<div class="tl"><button class="tn${gray ? ' gray' : ''}" data-do="site" ${c.k === 'page' ? '' : wait}><span class="chip">${esc(((c.mark || {}).letter || c.site || '?').slice(0, 1).toUpperCase())}</span><span>Open ${esc(c.site)}</span>${I.right}</button>${words}</div>`;
     if (S.done) h += `${detail}<div class="done">${I.tick()}Answered on ${esc(S.done.by)}</div>`;
     else if (c.k === 'question') h += `${detail}${about}${opsHtml(c, c.id, on, 'data-op', wait)}${ownHtml(c, wait, 'data-do="picked"')}`;
+    // (Its Mac can't be reached: an answer waits like a message; all else is for when it's there.)
+    else if (off) h += `${detail}${about}<div class="opts nd">Answer when ${esc(off.who)} is on</div>`;
     else if (c.k === 'approve') end(yesNo(c, `data-say="deny" ${wait}`, `data-say="allow" ${wait}`));
     // (Another agent's key, payment, sign-in or step on a page: in its own conversation.)
     else if (c.id !== S.talk.id) end(doWord('Open', 'yes', `data-go="${esc(c.id)}" data-q="${esc(c.q)}"`));
@@ -1766,7 +1797,7 @@ function upSheet(body) {
 /* ---------- Touches ---------- */
 const DO = {
   connect: () => connect(scanned()), type: () => { if (S.link) S.link.end(); S.link = null; S.dev = null; typeCode(); },
-  try: () => { S.far = false; draw(); wake(true); clearTimeout(S.farT); S.farT = setTimeout(() => { if (!S.up) { S.far = true; draw(); } }, FAR_MS); },
+  try: () => { S.off = false; draw(); wake(true); clearTimeout(S.farT); S.farT = setTimeout(isOff, FAR_MS); },
   tellyes: pushOn, tellno: () => { keep('pylon-tell', 1); drawHome(); },
   push: async () => { if (!S.up) { drop(`Not connected to ${mac()}.`); return; } try { await (S.push ? pushOff() : pushOn()); } catch (e) { drop(e.message); } pushSet(); },
   pjadd: () => { picking = Date.now(); $('#pfile').click(); }, pjnew: newPjAgent,
@@ -1839,6 +1870,8 @@ app.addEventListener('click', (e) => {
   }
   if ((b = q('[data-try]'))) { if (!S.out.some((m) => m.id === S.talk.id)) send(b.dataset.try); return; } // (tapped twice: once)
   if ((b = q('[data-takeback]'))) { takeBack(b.dataset.takeback); return; }
+  if ((b = q('[data-tback]'))) { theirBack(b); return; }
+  if ((b = q('[data-wcopy]'))) { const m = S.talk.queue.concat(S.out).find((x) => (x.mid || x.id) === b.dataset.wcopy); if (m) navigator.clipboard.writeText(m.text || '').then(() => drop('Copied'), () => {}); return; }
   if ((b = q('[data-now]'))) { b.disabled = true; call('now', { id: S.talk.id, qid: b.dataset.now }).catch((err) => drop(err.message)); return; }
   if ((b = q('.pown'))) {
     const o = b.dataset.own, x = q('[data-orm]');
@@ -2042,7 +2075,7 @@ function wake(hard, ask) {
   if (!S.link) return;
   ticked = Date.now(); wasOn = navigator.onLine;
   S.link.now(hard, ask);
-  if (!S.up) { if (lostSaid) sayLost(); else if (S.page === 'far') draw(); } // what it says of the network is as it is now
+  if (!S.up && S.off) offDraw(); // what it says of the network is as it is now
   // Not even the relay after a while, though it answers a plain question: this page is stuck, and a new one isn't.
   clearTimeout(backT);
   const t = Date.now();
@@ -2058,7 +2091,7 @@ setInterval(() => {
   ticked = Date.now();
   if (document.hidden) return;
   putBack();
-  if (gap > 8000) wake(true); else if (on && !wasOn) wake(true, true); else if (on !== wasOn && !S.up) { if (lostSaid) sayLost(); else if (S.page === 'far') draw(); }
+  if (gap > 8000) wake(true); else if (on && !wasOn) wake(true, true); else if (on !== wasOn && !S.up && S.off) offDraw();
   wasOn = on;
 }, 2000);
 window.addEventListener('pageshow', (e) => { if (e.persisted) wake(true); });
@@ -2071,7 +2104,7 @@ document.addEventListener('visibilitychange', () => {
   cameBack();
 });
 window.addEventListener('online', () => wake(true, true));
-window.addEventListener('offline', () => { if (S.met) lost(); else draw(); });
+window.addEventListener('offline', () => { if (S.off) offDraw(); else if (S.met) lost(); });
 window.addEventListener('popstate', () => { if (S.dev) moved(); });
 
 (async () => {

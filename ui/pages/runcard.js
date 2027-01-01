@@ -28,16 +28,16 @@ const runWords = (text) => `<span class="rctext">${runEsc(text.replace(/\t/g, ' 
 const runIcon = (kind, name, attrs) => `<button class="rcicon" ${attrs} aria-label="${name}" title="${name}">${RUN_ICON[kind]}</button>`;
 
 // o: { shown, cmd, state ('': not run yet, or one of RUN_SAYS), open, full (with its folder, as it was written), wait (Run was
-// pressed), when: how it stands or since when (html), tip, copy, run, act: (html: what a running one has), more, at, out (html, under
-// it when it's open) }; copy, run, more and at are the attributes that say what those buttons do. → { look: card | more | row | open, html }
+// pressed), when: how it stands or since when (html), tip, copy, run, act: (html: what a running one has), more, at, off (html: what it waits for, when its Mac can't be
+// reached), out (html, under it when it's open) }; copy, run, more and at are the attributes that say what those buttons do. → { look: card | more | row | open, html }
 function runHtml(o) {
   const { dir, rest } = runAt(o.shown), text = o.full ? o.shown : rest;
   const at = dir ? `<button class="rcat" ${o.at} aria-expanded="${!!o.full}" title="${o.full ? 'Without the folder' : runEsc(dir)}">${o.full ? 'Less' : `in ${runEsc(runDir(dir))}`}</button>` : '';
   if (!o.state) {
     const l = text.split('\n'), left = l.length > RUN_LINES && !o.open ? l.length - RUN_LINES + 1 : 0;
-    return { look: o.open ? 'more' : 'card', html: `<div class="rcwords${l.length > 1 ? ' ml' : ''}">${runWords(left ? l.slice(0, -left).join('\n') : text)}</div>${left ? `<button class="rcmore" ${o.more}>${left} more lines</button>` : ''}<div class="rcfoot"><span class="rcinfo">${at}</span><span class="rcbtns">${runIcon('copy', 'Copy', o.copy)}<button class="rcgo" ${o.run}${o.wait ? ' disabled' : ''}>Run</button></span></div>` };
+    return { look: o.open ? 'more' : 'card', html: `<div class="rcwords${l.length > 1 ? ' ml' : ''}">${runWords(left ? l.slice(0, -left).join('\n') : text)}</div>${left ? `<button class="rcmore" ${o.more}>${left} more lines</button>` : ''}<div class="rcfoot"><span class="rcinfo">${at}</span><span class="rcbtns">${runIcon('copy', 'Copy', o.copy)}${o.off ? `<span class="nd">${o.off}</span>` : `<button class="rcgo" ${o.run}${o.wait ? ' disabled' : ''}>Run</button>`}</span></div>` };
   }
-  const on = o.state === 'running' || o.state === 'waiting', does = on ? o.act : runIcon('again', 'Run again', `${o.run}${o.wait ? ' disabled' : ''}`), when = o.when ? `<span class="rcwhen">${o.when}</span>` : '';
+  const on = o.state === 'running' || o.state === 'waiting', does = o.off ? '' : on ? o.act : runIcon('again', 'Run again', `${o.run}${o.wait ? ' disabled' : ''}`), when = o.when ? `<span class="rcwhen">${o.when}</span>` : '';
   const line = (words, more) => `<div class="rcline"><span class="rcsign ${o.state}" role="img" aria-label="${RUN_SAYS[o.state]}">${RUN_ICON[o.state]}</span><span class="rcwords" ${o.more} role="button" tabindex="0" aria-expanded="${!!o.open}"${o.tip ? ` title="${runEsc(o.tip)}"` : ''}>${words}</span>${more}</div>`;
   if (!o.open) return { look: 'row', html: line(runEsc(runLine(o.cmd)), when + does) };
   return { look: 'open', html: `${line(runWords(text), '')}<div class="rcunder"><span class="rcinfo">${at}${at && when ? '<span class="rcsep">·</span>' : ''}${when}</span><span class="rcbtns">${runIcon('copy', 'Copy', o.copy)}${does}</span></div>${o.out || ''}` };
