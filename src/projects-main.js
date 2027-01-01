@@ -17,7 +17,7 @@ const PH = require('./phone');
 // Handed in (main.js, give):
 //   ai-main: aiPaused
 //   agents-main: agentsLive agentTeam agentMove renameTask
-//   asks-main: approve openNow outside
+//   asks-main: approve openNow outside staysOver
 //   ground: sendPages taskName wsOfTask wsNow pushState isTask param
 //   guests-main: visitTasks forWhom shareView waitsFor
 //   improve-main: pylonPlaces
@@ -35,7 +35,7 @@ let filesLook, filesThink, workspaces, sendPages, devices, pylon, agentsLive, cl
   keysHere, apps, replyTask, conns, taskName, wsOfTask, ofPylon, visits, visitTasks, openTask, wsNow, switchWs, pushState,
   agentTeam, isBusy, agentMove, buildsPylon, look, pageBounds, accessOf, approve, onPylon, renameTask, writeStarts,
   pylonProject, taskRunners, guests, srcOf, isTask, param, showSource, forWhom, runTask, shareView, improve, openNow, waitsFor,
-  phoneTask, aiPaused, outside;
+  phoneTask, aiPaused, outside, staysOver;
 function take(o) {
   ({ filesLook = filesLook, filesThink = filesThink, workspaces = workspaces, sendPages = sendPages, devices = devices,
     pylon = pylon, agentsLive = agentsLive, closedFor = closedFor, sourcesShut = sourcesShut, pylonPlaces = pylonPlaces,
@@ -46,7 +46,7 @@ function take(o) {
     renameTask = renameTask, writeStarts = writeStarts, pylonProject = pylonProject, taskRunners = taskRunners, guests = guests,
     srcOf = srcOf, isTask = isTask, param = param, showSource = showSource, forWhom = forWhom, runTask = runTask,
     shareView = shareView, improve = improve, openNow = openNow, waitsFor = waitsFor, phoneTask = phoneTask, aiPaused = aiPaused,
-    outside = outside } = o);
+    outside = outside, staysOver = staysOver } = o);
 }
 
 // Projects (src/projects.js, docs/PROJECTS.md): a place with Resources, Code and its versions, and the agents
@@ -319,7 +319,7 @@ async function askSay(e) {
       : all.map(({ t, w }) => `${t.name}${w.name !== undefined ? ` → ${w.name}` : ''}${w.about !== undefined ? `, for: ${w.about || '(nothing)'}` : ''}`).concat('Changed in the file agents.json. The agents go by it, and they can change Pylon itself.');
     const title = one ? (about ? `Change what ${one.t.name} is for?` : `Rename ${one.t.name}?`) : about ? `Change ${all.length} agents?` : `Rename ${all.length} agents?`;
     // No command's (outside): the step that made the edit is over, and the card stays. also: a yes after a restart counts for the same edit made again.
-    const ok = await outside(() => approve({ kind: 'agent', who: at.name, task: at.id, title, detail: lines.join('\n'), yes: one ? 'Change it' : 'Change them', no: one ? 'Leave it' : 'Leave them', also: JSON.stringify([...e.to]) }));
+    const ok = await outside(() => approve({ kind: 'agent', who: at.name, task: at.id, title, detail: lines.join('\n'), yes: one ? 'Change it' : 'Change them', no: one ? 'Leave it' : 'Leave them', also: JSON.stringify([...e.to]), stays: true }));
     if (ok) for (const { id, w, t } of all) if (conns.task(id) === t && !t.archived) try {
       if (w.about !== undefined) { conns.updateTask(id, { about: w.about, starts: null }); writeStarts(id); }
       if (w.name !== undefined) renameTask(id, w.name);
@@ -332,7 +332,7 @@ function projectArchive(id) {
   if (!p || p.archived) return false;
   const mine = onProject(p), busy = mine.find(isBusy), at = Date.now();
   if (busy) throw new Error(`${busy.name} is working. Archive the project once it’s done.`);
-  for (const t of mine) { conns.updateTask(t.id, { archived: at, archivedWith: p.id }); taskRunners.delete(t.id); }
+  for (const t of mine) { staysOver(t.id); conns.updateTask(t.id, { archived: at, archivedWith: p.id }); taskRunners.delete(t.id); }
   products().stopAll(p.id);
   projects().archive(p.id, at);
   if (guests) guests.sync();

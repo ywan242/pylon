@@ -7,7 +7,7 @@ const { inWs } = require('./connections');
 const AS = require('./assistant');
 const SCR = require('./screens');
 // Handed in (main.js, give):
-//   asks-main: approveWhy cardsWait openNow takeBack asks dropAsk answer
+//   asks-main: approveWhy cardsWait openNow takeBack asks dropAsk staysOver answer
 //   attach-main: attachedMoved DRAFTS
 //   ground: wsNow wsOfTask pushState ACTIVE sendPages wsByName wsFor trace taskName isTask param
 //   guests-main: forWhom
@@ -28,7 +28,7 @@ let conns, workspaces, settings, agentMemPath, AGENT_HEAD, wsNow, projects, wsOf
   projectLead, ofPylon, buildsPylon, seesEvery, approveWhy, accessOf, messageTask, onPylon, cardsWait, openNow, leftOf, awaits,
   seenNow, voiceToNow, devices, DRAFTS, trace, onProject, shutTo, sameProject, products, productPlay, taskName, forWhom,
   directBy, innerText, clashed, clashText, fileList, projectBack, projectNew, mentionsIn, fromOf, runTask, messageFor, takeBack,
-  asks, dropAsk, keyWaits, payWaits, answer, isTask, param, showSource, projJobs;
+  asks, dropAsk, staysOver, keyWaits, payWaits, answer, isTask, param, showSource, projJobs;
 function take(o) {
   ({ conns = conns, workspaces = workspaces, settings = settings, agentMemPath = agentMemPath, AGENT_HEAD = AGENT_HEAD,
     wsNow = wsNow, projects = projects, wsOfTask = wsOfTask, writeStarts = writeStarts, switchWs = switchWs, openTask = openTask,
@@ -41,7 +41,7 @@ function take(o) {
     sameProject = sameProject, products = products, productPlay = productPlay, taskName = taskName, forWhom = forWhom,
     directBy = directBy, innerText = innerText, clashed = clashed, clashText = clashText, fileList = fileList,
     projectBack = projectBack, projectNew = projectNew, mentionsIn = mentionsIn, fromOf = fromOf, runTask = runTask,
-    messageFor = messageFor, takeBack = takeBack, asks = asks, dropAsk = dropAsk, keyWaits = keyWaits, payWaits = payWaits,
+    messageFor = messageFor, takeBack = takeBack, asks = asks, dropAsk = dropAsk, staysOver = staysOver, keyWaits = keyWaits, payWaits = payWaits,
     answer = answer, isTask = isTask, param = param, showSource = showSource, projJobs = projJobs } = o);
 }
 
@@ -184,6 +184,7 @@ const AGENTS = {
     if (ok === 'none') return { out: 'No answer from the user (the card ran out of time). That isn’t a no: ask them, then try again.', code: 6 };
     if (ok !== 'allow') return { out: 'The user said no.', code: 2 };
     const at = Date.now();
+    for (const x of all) staysOver(x.id);
     for (const x of all) conns.updateTask(x.id, { archived: at, offBy: ctx.task || '', offYes: !own }); // offYes: the user said yes to it, so no guest brings it back
     pushState();
     sendPages('ws', null);
@@ -313,6 +314,7 @@ function deleteTask(id) {
   for (const x of all) {
     const r = taskRunners.get(x.id);
     takeBack(x.id);
+    staysOver(x.id);
     if (r && r.busy) r.stop();
     for (const q of asks.line(x.id)) if (!q.left) dropAsk(x.id, q.id); // (one left open comes back with it)
     for (const W of [keyWaits, payWaits]) for (const w of W.line(x.id)) answer(w.id, null);

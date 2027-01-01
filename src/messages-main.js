@@ -710,7 +710,7 @@ function replyTask(task, text, files, more) {
     // A website's sign-in goes on: only its command ends, so that the agent reads this (pylon.js letGo).
     const goesOn = pylon ? pylon.letGo(task.id) : new Set();
     for (const W of [signWaits, keyWaits, payWaits]) for (const w of W.line(task.id)) if (!w.left && !(W === signWaits && w.key && w.key.tab && goesOn.has(w.key.tab))) answer(w.id, 'stop', { wrote: true });
-    for (const q of asks.line(task.id)) if (q.type !== 'question' && !q.left) answer(q.id, 'deny', { wrote: true });
+    for (const q of asks.line(task.id)) if (q.type !== 'question' && !q.left && !q.stays) answer(q.id, 'deny', { wrote: true });
     const g = pylon && pylon.guideOf(task.id);
     if (g) g.end = 'wrote';
   }
