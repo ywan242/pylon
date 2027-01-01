@@ -1602,7 +1602,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (!conn.manual) {
       conns.update(conn.id, { manual: true });
       const when = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-      try { conns.addToMemo(conn.id, 'pitfall', `Sign-in refuses a browser an agent drives (noted by Pylon, ${when}). Pylon keeps out of the page while the user signs in: any pyl web command waits for them.`, '', 'Sign-in refuses a browser an agent drives'); } catch (e) { /* the memo is a help */ }
+      try { conns.addToMemo(conn.id, 'pitfall', `Sign-in refuses a browser an agent drives (noted by Pylon, ${when}). Pylon keeps out of the page while the user signs in: pyl web ${conn.id} needs-sign-in.`, '', 'Sign-in refuses a browser an agent drives'); } catch (e) { /* the memo is a help */ }
     }
   }
   async function waitManual(conn, tab, who, ctx) {
