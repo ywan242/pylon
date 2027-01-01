@@ -2,6 +2,7 @@
 const { Projects } = require('./projects');
 const { app, Menu, dialog } = require('electron');
 const { Files } = require('./files');
+const ORDER = require('./order');
 const { loginEnv, cleanEnv } = require('./claude');
 const { Products } = require('./products');
 const os = require('os');
@@ -385,7 +386,7 @@ async function projectView(id, rel) {
   return Object.assign(own ? { pylon: true } : {}, { id: p.id, name: p.name, busy: busy ? busy.name : '', share: !own ? shareView(p) : null }, projects().list(p.id, String(rel || '')), {
     products: own ? null : products().view(p.id, (v) => (fixerOf(p, v) || {}).name || ''),
     versions: own ? await improve.updates(30) : await projects().versions(p.id).catch((e) => { console.error('Changes of', p.name, e.message); return []; }), inner: [...new Set((projects().inner.get(p.id) || []).concat(Object.values(projects().copies(p.id)).flatMap((c) => c.inner || [])))], trouble: projects().trouble.get(p.id) || projects().held(p.id, mine.map((x) => x.id)),
-    agents: mine.sort((a, b) => a.created - b.created).map((t) => ({ id: t.id, name: t.name, under: !!t.parent, status: openNow(t) ? 'needs' : waitsFor(t) ? 'running' : t.status, busy: isBusy(t) || !!waitsFor(t), paused: openNow(t) || isBusy(t) || waitsFor(t) ? '' : aiPaused(t), waiting: t.waiting || '', unseen: !!t.unseen, line: isBusy(t) || waitsFor(t) ? PH.lineOf(phoneTask(t.id) || t) : '' })) });
+    agents: ORDER.inProject(p.id, mine).map((t) => ({ id: t.id, name: t.name, under: !!t.parent, status: openNow(t) ? 'needs' : waitsFor(t) ? 'running' : t.status, busy: isBusy(t) || !!waitsFor(t), paused: openNow(t) || isBusy(t) || waitsFor(t) ? '' : aiPaused(t), waiting: t.waiting || '', unseen: !!t.unseen, line: isBusy(t) || waitsFor(t) ? PH.lineOf(phoneTask(t.id) || t) : '' })) });
 }
 // A file of its Resources, by its place there.
 function projectFile(id, rel) {

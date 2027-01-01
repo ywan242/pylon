@@ -8,6 +8,7 @@ const DOCK = require('./dock');
 const MENUBAR = require('./menubar');
 const THEIR_AI = require('./their-ai');
 const TROUBLE = require('./trouble');
+const ORDER = require('./order');
 // Handed in (main.js, give):
 //   ai-main: aiNeeds aiView aiPaused
 //   asks-main: cardsWaiting needsList
@@ -119,7 +120,7 @@ function pylState() {
     conns: conns.list().filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, setup: settingUp ? settingUp.view(c) : null, need: connNeeds(c), here: inNow(c), name: c.name, kind: c.kind, where: whereIs(c), state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     files: { page: filesShown(act) },
-    tasks: taskList(activeTask), needs: needsList().length, projects: projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, created: x.created, ...(ofPylon(x) ? { pylon: true } : {}) })).concat(theirsLive()), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setNeeds: settingsNeedsNow() + aiNeeds(), aiTrouble: aiView(), prefs: prefs(), ws: wsView(), pylOnPath: pylOnPathNow(),
+    tasks: taskList(activeTask), needs: needsList().length, projects: projectList(), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setNeeds: settingsNeedsNow() + aiNeeds(), aiTrouble: aiView(), prefs: prefs(), ws: wsView(), pylOnPath: pylOnPathNow(),
     devices: devices ? devices.view(usedThere()) : null,
     talk: talkHere(),
     update: updater && updater.state().ready ? updater.state().ready : '',
@@ -127,6 +128,8 @@ function pylState() {
     svcs: Object.fromEntries([...SV.services(conns.list(), settings.get('svcNames'))].map(([site, v]) => [site, v.name])),
   };
 }
+// All of them, in the user's order.
+const projectList = () => ORDER.projects(projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, created: x.created, ...(ofPylon(x) ? { pylon: true } : {}) })).concat(theirsLive()));
 /* An agent of someone else's project (src/visit.js): a conversation of kind 'there', whose work runs on their Mac. Kept as at
    rest, so nothing here takes it for one of its own at work; what it's at is worked out here, for the screens. */
 const thereOn = (t) => !!visits && visits.on_(t.there.v);
@@ -168,5 +171,5 @@ function dockDot() {
 }
 
 module.exports = { take,
-  tabView, USE_MS, pylState, thereOn, thereFrom, thereRaw, stOf, thereAsk, theirsLive, thereView, forThem, stateSaid, sendState, atWork,
+  tabView, USE_MS, pylState, thereOn, thereFrom, thereRaw, stOf, thereAsk, projectList, thereView, forThem, stateSaid, sendState, atWork,
   dockDot };

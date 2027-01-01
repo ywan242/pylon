@@ -6,6 +6,7 @@
 const EventEmitter = require('events');
 const fs = require('fs');
 const KEEP = require('./keep');
+const ORDER = require('./order');
 const path = require('path');
 
 const FIRST = 'personal';
@@ -25,6 +26,7 @@ class Workspaces extends EventEmitter {
     super();
     this.file = file;
     this.root = root;
+    ORDER.open(path.join(path.dirname(file), 'order.json'));
     let saved = null;
     try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { /* first run */ }
     this.hidden = [];
@@ -75,7 +77,7 @@ class Workspaces extends EventEmitter {
   }
   saveCurrent() { KEEP.writeJson(this.file, { current: this.current }); }
   save() { this.writeMeta(); this.saveCurrent(); this.emit('change'); }
-  list() { return this.items.slice(); }
+  list() { return ORDER.workspaces(this.items); } // as the user has them in the left panel
   // A workspace of Pylon's own, not in the list and never the one shown: Improve Pylon's, in
   // ~/Pylon/.Improve Pylon (its mockups, notes and task folder stay out of the user's).
   addHidden(w) { if (!this.hidden.some((x) => x.id === w.id)) this.hidden.push(Object.assign({ hidden: true, created: 0 }, w)); fs.mkdirSync(path.join(this.root, w.folder), { recursive: true }); }
