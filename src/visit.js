@@ -175,7 +175,7 @@ class Visits extends EventEmitter {
     // (Not there now: the owner sees them as a guest until they stop it. Nothing more of it comes here.)
     if (this.on_(v.id)) await Promise.race([g.link.call('leave', {}).catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
     // What still waits for that Mac on the relay isn't done any more.
-    else if (g) await Promise.race([Promise.all(this.o.tasks.of(v).flatMap((t) => (t.there.out || []).filter((m) => m.box === 'in' && !m.sent).map((m) => g.box.mail.undo(m.id).catch(() => {})))), new Promise((r) => setTimeout(r, 3000))]);
+    else if (g) await Promise.race([Promise.all(this.o.tasks.of(v).flatMap((t) => (t.there.out || []).filter((m) => m.box === 'in' && !m.sent).map((m) => g.box.mail.undo(m.id, m.boxSeq).catch(() => {})))), new Promise((r) => setTimeout(r, 3000))]);
     this.end(v, 'left');
   }
   // (In a short gap it waits for its end.)
@@ -313,7 +313,7 @@ class Visits extends EventEmitter {
           this.note(t, m.id, { sent: Date.now(), why: '' }); // (shown until its conversation comes with it)
           setTimeout(() => { if ((t.there.out || []).some((z) => z.id === m.id)) this.outs(t, (l) => l.filter((z) => z.id !== m.id)); }, 3000);
         } catch (e) {
-          if (!this.on_(v.id)) break; // (it goes again once they're back; its number says it's the same one)
+          if (e.lost || e.off || !this.on_(v.id)) continue; // (it goes again, now or once they're back; its number says it's the same one)
           this.note(t, m.id, { no: e.message, why: whyOf(e.message) });
         } finally { this.going = ''; }
       }

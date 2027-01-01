@@ -402,6 +402,8 @@ async function joinLink(L, o) {
 
 /* ---------- The channel ---------- */
 const PIECE = 480 * 1024, AT_ONCE = 4, RESEND_MS = 4000, PING_MS = 8000, LOST_MS = 20000, STALE_MS = 12000, DOWN_MS = 5000;
+// A call that got no answer, as its connection ended: not a no. It may have been done there; the connection may be up again already (use).
+const cut = (msg) => Object.assign(new Error(msg), { lost: true });
 const ACK_MS = 100; // what came is said in one: a request for each picture of a page would be half of all (relay/server.js, FAIR)
 // o: { key, room, relay, home: true | false }. 'open' (connected, or again), 'lost', 'gone' (the home
 // disconnected this device), 'event' (name, data). handle(name, fn): answers the other's calls.
@@ -529,7 +531,7 @@ class Link extends EventEmitter {
     if (o.re) { const c = this.calls.get(o.re); if (!c) return; this.calls.delete(o.re); if (o.err !== undefined) c.no(new Error(o.err)); else c.yes(o.d); }
   }
   call(fn, d) {
-    if (!this.isOpen) return Promise.reject(new Error('The connection was lost.'));
+    if (!this.isOpen) return Promise.reject(cut('The connection was lost.'));
     return new Promise((yes, no) => { const call = this.nextCall++; this.calls.set(call, { yes, no }); this.send({ call, fn, d }); });
   }
   event(ev, d) { if (!this.isOpen) return; const e = { ev, d, n: ++this.evn }; this.evs.push(e); if (this.synced) this.send(e); }
@@ -573,7 +575,7 @@ class Link extends EventEmitter {
     if ((this.isOpen || !this.home) && this.room.up && Date.now() - since > STALE_MS && this.room.stop) { this.fresh = Date.now(); this.room.stop.abort(); }
     if (!this.home && !this.isOpen && this.room.up && (!this.trying || Date.now() - this.trying.at > 4000)) this.hello();
   }
-  failCalls(msg) { for (const c of this.calls.values()) c.no(new Error(msg)); this.calls.clear(); }
+  failCalls(msg) { for (const c of this.calls.values()) c.no(cut(msg)); this.calls.clear(); }
   // Tried again at once, not at its next turn. hard: what's open may be dead, and is cut; ask: only when it doesn't
   // answer, as calls under way would be lost with it.
   now(hard, ask) {
