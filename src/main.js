@@ -469,7 +469,7 @@ async function start() {
     seen: () => { seenTask(); pushState(); sendPages('tasks', null); }, // a setup said how it goes
     addConn: (spec) => {
       const keyNote = spec.kind === 'ssh' ? adoptKey(spec) : '';
-      // Gmail added by an agent has a sign-in of its own: the one in Settings › Email has its switch there.
+      // Gmail added by an agent has a sign-in of its own: the one the user signed in to for their email isn't one of those.
       const c = conns.add(spec.kind === 'web' && mailNow().isMail(spec.url) ? Object.assign({ own: true }, spec) : spec);
       pushState();
       if (c.kind !== 'ssh') learnIcon(c, '').catch(() => {});
@@ -539,8 +539,8 @@ async function start() {
   } catch (err) { /* none */ }
   Object.assign(keeperRef, makeKeeper({ vault, conns, approve: approveWhy, sshDir: pylon.sshDir, downloadsDir: () => path.join(workspaces.dir(wsNow()), 'Downloads'), checkSsh, onVault: () => sendPages('vault', vault.forUser()) }));
   conns.on('change', pushState);
-  // Settings names the connections that share the email's sign-in: added, renamed, removed or signed out.
-  conns.on('change', () => { if (emailNames() !== emailNamedNow()) { setEmailNamed(emailNames()); sendPages('email', null); sendPages('google-id', null); } });
+  // Settings › You goes by the connections that share the email's sign-in: added, renamed, removed or signed out.
+  conns.on('change', () => { if (emailNames() !== emailNamedNow()) { setEmailNamed(emailNames()); sendPages('google-id', null); } });
   conns.on('tasks', () => M.time('on tasks', () => { M.time('voiceTasks', voiceTasks); M.time('watchTasks', watchTasks); M.time('syncOld', syncOld); M.time('syncComments', syncComments); heldEnds(); team().changed(); pushState(); sendPages('tasks', null); }));
   setInterval(() => M.time('dashTick', () => SCR.each(dashTick)), 20000); // (what each screen shows)
   // Test copies still open from before Pylon started anew: nobody is using them, so they close.

@@ -10,7 +10,7 @@ const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 addEventListener('paste', (e) => { if (e.isTrusted) ipcRenderer.send('pasted'); }, true);
 
 if (location.protocol === 'browser:') {
-  const EVENTS = ['seen', 'sidehid', 'shown', 'theirs', 'site', 'cards', 'email', 'google-id', 'usage', 'pyl', 'settings', 'status', 'ai-usage', 'login', 'vault', 'focus', 'tasks', 'picked', 'barover', 'needs', 'memo', 'term', 'pane', 'notes', 'hooks', 'access', 'project', 'project-jobs', 'calendar', 'files', 'sheet', 'sheets', 'designs', 'dashboards', 'videos', 'share', 'frame', 'tasklive', 'tasksay', 'draft', 'designlive', 'changefocus', 'comments', 'commentfocus', 'asks', 'setup', 'ws', 'design', 'devices', 'answered', 'quiet'];
+  const EVENTS = ['seen', 'sidehid', 'shown', 'theirs', 'site', 'cards', 'google-id', 'usage', 'pyl', 'settings', 'status', 'ai-usage', 'login', 'vault', 'focus', 'tasks', 'picked', 'barover', 'needs', 'memo', 'term', 'pane', 'notes', 'hooks', 'access', 'project', 'project-jobs', 'calendar', 'files', 'sheet', 'sheets', 'designs', 'dashboards', 'videos', 'share', 'frame', 'tasklive', 'tasksay', 'draft', 'designlive', 'changefocus', 'comments', 'commentfocus', 'asks', 'setup', 'ws', 'design', 'devices', 'answered', 'quiet'];
   let seen = true; // on screen now (src/page-tell.js); document.hidden doesn't know
   ipcRenderer.on('page:seen', (e, on) => { seen = !!on; });
   // An error comes as main threw it: Electron puts "Error invoking remote method 'page': Error:" before its words. Taken off

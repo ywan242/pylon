@@ -68,7 +68,7 @@ Sign-ins are shared by all pages, so after signing in to Google once, a site's "
 - Passkeys: those in Pylon's vault work. For one kept elsewhere (iCloud, a phone, Chrome) the sign-in's card says so, never a box over the page.
   The debugger gives each page its help for them; a tab's or a window's very first page asks for it (page-preload.js, popup-preload.js).
 
-The user's email (Settings, or the card before an agent's first sign-up) is signed in to the same way: Google's page
+The user's email (the card an agent raises when it first needs the inbox) is signed in to the same way: Google's page
 opens in a tab in front, or beside that conversation, and closes once they're in (`onPaper`, src/email.js). Stopped,
 closed or refused, the Google sign-ins that were there before come back.
 

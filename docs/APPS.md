@@ -226,7 +226,7 @@ exports.remind = async (args, ctx) => {
 | `emit(event, values)` | sends one of its events: to agents' hooks, and to open pages |
 | `notify(title, body, { item })` | a notification on this Mac; clicking it opens the app (with `item`) |
 | `by` | who called: `{ name, agent, task }`, such as "Alex", or "Alex · Claude Code" in a task |
-| `me` | the name of the person on this Mac (Settings › Your name) |
+| `me` | the name of the person on this Mac (Settings › You) |
 | `page.run(name, args)` | hands work to the page (`pylon.jobs.on(name, fn)`), for what only a page can do: drawing with WebGL, measuring layout. It runs in a hidden copy of the page, so the person's view never moves; `fn`'s answer comes back (Blobs and ArrayBuffers as bytes). Up to about 3 minutes |
 | `dataDir` | the absolute path of its `data/` folder, to give agents paths they can open |
 

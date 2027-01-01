@@ -40,7 +40,7 @@ const { VERSION } = require('./mcp');
 //     awayWins beside showUse paneMine showTab
 //   made-main: welcomeStart inWelcome appsMine inNow openHome openThing madeKey wsAgents notesConn openNote noteTab designsConn
 //     designGo openDesign
-//   mail-main: emailView emailDo googleView googleDo mailNow
+//   mail-main: googleView googleDo mailNow
 //   main: settings apps workspaces conns pylon vault devices improve visits cards setup conf mcp updater
 //   media-main: crewOn
 //   messages-main: sendNow stopTask replyTask THINGS thingKey linkedDesign answerTask
@@ -67,7 +67,7 @@ const { VERSION } = require('./mcp');
 //   voice-main: voiceNew
 //   window-main: prefs usedThere confirmOwner clearData
 //   workspaces-main: bundle switchWs wsList pageWs wsEmpty removeWs restoreWs ofPylon assistant
-let prefs, bare, setSideHidden, openSettings, welcomeStart, inWelcome, usageTold, sendPages, emailView, emailDo, googleView, googleDo, aiTry,
+let prefs, bare, setSideHidden, openSettings, welcomeStart, inWelcome, usageTold, sendPages, googleView, googleDo, aiTry,
   catalogNow, pylState, settings, pushState, appsMine, apps, workspaces, bundle, wsNow, switchWs, showSource, send, conns,
   inNow, siteOf, look, lookAgain, sshStill, seenTask, connView, apiSecret, dropSecret, connCheck, pylon, removeConn, wsList,
   pageWs, openPage, wsOfTask, projects, taskName, AGENTS, openHome, wsEmpty, connsWs, connsWsCheck, removeWs, restoreWs,
@@ -94,7 +94,7 @@ let prefs, bare, setSideHidden, openSettings, welcomeStart, inWelcome, usageTold
 let jobAsk = null; // { id: a project, job }: come for that one on its page
 function take(o) {
   ({ prefs = prefs, bare = bare, setSideHidden = setSideHidden, openSettings = openSettings, welcomeStart = welcomeStart,
-    inWelcome = inWelcome, usageTold = usageTold, sendPages = sendPages, emailView = emailView, emailDo = emailDo, googleView = googleView, googleDo = googleDo, aiTry = aiTry,
+    inWelcome = inWelcome, usageTold = usageTold, sendPages = sendPages, googleView = googleView, googleDo = googleDo, aiTry = aiTry,
     catalogNow = catalogNow, pylState = pylState, settings = settings, pushState = pushState, appsMine = appsMine, apps = apps,
     workspaces = workspaces, bundle = bundle, wsNow = wsNow, switchWs = switchWs, showSource = showSource, send = send,
     conns = conns, inNow = inNow, siteOf = siteOf, look = look, lookAgain = lookAgain, sshStill = sshStill, seenTask = seenTask,
@@ -160,8 +160,6 @@ async function pageCommand(t, cmd, arg) {
     // “You”: who the user is at Google, and the mail's own sign-in with it (mail-main.js, googleView). The event google-id: look again.
     case 'google-state': return googleView();
     case 'google-begin': case 'google-cancel': case 'google-out': return googleDo(cmd.slice(7));
-    case 'email': return emailView();
-    case 'email-do': return emailDo(String((a || {}).what), (a || {}).arg);
     case 'welcome-icon': return fs.readFileSync(path.join(__dirname, '..', 'assets', 'icon.svg'), 'utf8').replace(/<!--[\s\S]*?-->/g, '').replace(/width="1024" height="1024"/, 'width="44" height="44"').replace('viewBox="0 0 1024 1024"', 'viewBox="100 100 824 824"').replace(/ filter="url\(#shadow\)"/, '');
     // The AI's line: Try now, or Start again after a crash.
     case 'ai-try': return aiTry(String(a || 'claude'));
