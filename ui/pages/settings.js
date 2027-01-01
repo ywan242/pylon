@@ -257,40 +257,10 @@ function renderWelcome() {
   if (!S.s) return;
   const st = S.status, ready = !!st && AIS.some(on);
   $('welcome').innerHTML = `<div class="ob">${S.icon ? `<span class="ic">${S.icon}</span>` : '<span class="ic"></span>'}<h1>Welcome to Pylon</h1><p class="lead">Agents that work on this Mac for you.</p>`
-    + head('Connect your AI') + `<div class="group">${st ? AIS.map(aiRow).join('') : '<div class="empty">Checking…</div>'}</div>`
-    + head('Email') + `<div class="group">${emailRow()}</div>` + note((S.email && S.email.me ? '' : 'Optional. ') + AGENTS_DO)
+    + youFirst() + head('Connect your AI') + `<div class="group">${st ? AIS.map(aiRow).join('') : '<div class="empty">Checking…</div>'}</div>`
     + head('This Mac') + '<div class="group">' + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + usageRow() + '</div>'
     + `<div class="go">${ready ? btn('Start', 'welcome-start', {}, 'primary') : ''}</div></div>`;
 }
-
-/* ---------- Email ----------
-   Signed in to once (src/email.js): agents sign up for services with it. The same row on the first
-   page; while you sign in, it says where that is. */
-const GOOGLE = '<svg class="goog" width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.540 0 6.710 1.220 9.210 3.600l6.850-6.850C35.900 2.380 30.470 0 24 0 14.620 0 6.510 5.380 2.560 13.220l7.980 6.190C12.430 13.720 17.740 9.500 24 9.500z"/><path fill="#4285F4" d="M46.980 24.550c0-1.570-.150-3.090-.380-4.550H24v9.020h12.940c-.580 2.960-2.260 5.480-4.780 7.180l7.730 6c4.510-4.180 7.090-10.360 7.090-17.650z"/><path fill="#FBBC05" d="M10.530 28.590c-.480-1.450-.760-2.990-.760-4.590s.270-3.140.760-4.590l-7.980-6.190C.920 16.460 0 20.120 0 24c0 3.880.920 7.540 2.560 10.780l7.970-6.190z"/><path fill="#34A853" d="M24 48c6.480 0 11.930-2.130 15.890-5.810l-7.730-6c-2.150 1.450-4.920 2.300-8.160 2.300-6.260 0-11.570-4.220-13.470-9.910l-7.980 6.190C6.510 42.620 14.620 48 24 48z"/></svg>';
-const AGENTS_DO = 'Agents sign up for services with it, accept their terms, and can read and write your mail. They can open Drive, Photos and other Google sites too.';
-function emailRow() {
-  const E = S.email, s = E && E.state, b = E ? E.browser : '', does = (label, what, arg, cls) => btn(label, 'email-do', { what, ...(arg ? { arg } : {}) }, 'small' + (cls || ''));
-  const line = (t, d, r) => `<div class="row"><span class="gmark">${GOOGLE}</span><div class="l"><div class="t">${esc(t)}</div>${d ? `<div class="d">${esc(d)}</div>` : ''}</div><div class="r">${r}</div></div>`;
-  if (!E) return line('Your email', '', '');
-  if (s && s.at === 'looking') return line('Your email', '', '<span class="st">Checking…</span>' + does('Stop', 'cancel'));
-  if (s && s.at === 'waiting' && E.here) return line('Sign in to Google', 'On the page that opened. This goes on once you’re in.', does('Show it', 'again') + does('Stop', 'cancel'));
-  if (s && s.at === 'refused') return line('Google didn’t let you sign in here', s.browser ? `Sign in with ${s.browser} instead. Pylon brings the sign-in over.` : 'Install Chrome to sign in with, then try again.', s.browser ? does(`Sign in with ${s.browser}`, 'chrome') : does('Try again', 'start'));
-  if (s && s.at === 'waiting') return line(`Finish signing in in ${b}${E.where || ''}`, E.fresh ? `In the new ${b} window. It closes once you’re in.` : `If macOS asks about ${b}’s sign-ins, choose Always Allow.`, does('Open again', 'again') + does('Stop', 'cancel'));
-  if (s && s.at === 'pick') return line('Which email should agents use?', '', does('Another account', 'other')) + s.accounts.map((a) => row(esc(a.address), esc(a.name), does('Use', 'choose', a.address))).join('');
-  if (s && s.at === 'failed') return line('Couldn’t sign in to Google', s.message, does('Try again', 'start'));
-  // The user's own Google connections in the same sign-in: signing out of the email leaves Google signed in for them.
-  const o = E.others || [], names = o.length > 2 ? `${o[0]}, ${o[1]} and ${o.length - 2} more` : o.join(' and ');
-  if (!E.me) return line('Your email', names && `Google stays signed in for ${names}.`, does('Sign in with Google', 'start'));
-  return line(E.me.name || E.me.address, E.me.name ? `${E.me.address}. Agents fill in sign-up forms with both.` : 'Agents fill in sign-up forms with it.', does(o.length ? 'Stop using it' : 'Sign out', 'signout'));
-}
-function renderEmail() {
-  if (WELCOME) return renderWelcome();
-  const me = S.email && S.email.me;
-  $('email').innerHTML = head('Email') + `<div class="group">${emailRow()}${me ? row('Confirm sign-ups by email', 'Pylon opens only the service’s message, for its code or link.', toggle('emailConfirm', S.s.emailConfirm))
-    + row('Agents can work with your mail', S.s.emailMail ? 'They read, sort and write it. Adds Gmail to Connections.' : 'Only through a Gmail connection you added yourself.', toggle('emailMail', S.s.emailMail)) : ''}</div>`
-    + note(me ? 'Agents sign up for the services they need and accept their terms. They ask before anything that costs money. They can open Drive, Photos and other Google sites too.' : AGENTS_DO);
-}
-async function loadEmail() { S.email = await call('email'); renderEmail(); }
 
 /* ---------- This Mac ---------- */
 function renderMac() {
@@ -386,8 +356,7 @@ document.addEventListener('focusout', (e) => { if (e.target.dataset && e.target.
 /* ---------- Sharing ---------- */
 function renderSharing() {
   let h = head('Sharing');
-  h += '<div class="group">' + row('Your name', 'Shown to people you share with.', `<input class="ui-field" data-set-text="yourName" value="${esc(S.s.yourName)}" placeholder="As on this Mac" spellcheck="false" aria-label="Your name">`)
-    + row('Relay', 'Leave empty to use Pylon’s.', `<input class="ui-field mono" data-set-text="shareRelay" value="${esc(S.s.shareRelay)}" placeholder="https://relay.pylonapp.dev" spellcheck="false" aria-label="Relay address">`)
+  h += '<div class="group">' + row('Relay', 'Leave empty to use Pylon’s.', `<input class="ui-field mono" data-set-text="shareRelay" value="${esc(S.s.shareRelay)}" placeholder="https://relay.pylonapp.dev" spellcheck="false" aria-label="Relay address">`)
     + row('Open a shared link', '', btn('Paste link', 'share-paste', {}, 'small')) + '</div>';
   $('sharing').innerHTML = h;
 }
@@ -585,7 +554,7 @@ function renderAbout(following) { // following: only its own row is drawn again,
 
 function renderAll() {
   if (!S.s) return;
-  renderAgents(); renderEmail(); renderMac(); renderDevices(); renderWorkspaces(); renderVault(); renderAppearance(); renderPrivacy(); renderArchived(); renderAbout(); renderCli(); renderSetup(); renderMemos(); renderSharing();
+  renderYou(); renderAgents(); renderMac(); renderDevices(); renderWorkspaces(); renderVault(); renderAppearance(); renderPrivacy(); renderArchived(); renderAbout(); renderCli(); renderSetup(); renderMemos(); renderSharing();
 }
 
 /* ---------- Loading ---------- */
@@ -710,7 +679,7 @@ document.addEventListener('click', async (e) => {
     case 'vault-hide': delete S.revealed[d.id]; if (S.edit && S.edit.id === d.id) S.edit = null; renderVault(); break;
     case 'vault-copy': if (await call('vault-copy', { id: d.id, field: d.field })) toast('Copied. Clears in a minute.'); break;
     case 'share-paste': await call('share-paste', {}); break;
-    case 'email-do': await call('email-do', { what: d.what, arg: d.arg }); break;
+    case 'you-do': await youDo(d.what); break;
     case 'setup-install': b.disabled = true; { const r = await call('setup-install', d.runs ? { id: d.id, runs: d.runs } : d.id); if (r && !r.ok && r.message) toast(r.message); } break;
     case 'setup-all': b.disabled = true; await call('setup-install-all'); break;
     case 'setup-check': S.setup = null; renderSetup(); await loadSetup(true); break;
@@ -774,7 +743,7 @@ document.addEventListener('keydown', (e) => {
 
 /* ---------- The section you're in ---------- */
 // Older names (Set up's buttons, a connection's page, pyl) land where those rows are now.
-const MOVED = { agents: 'ai', accounts: 'ai', images: 'models', pictures: 'models', voice: 'models', crew: 'models', helpers: 'models', devai: 'models', approval: 'ai', setup: 'setup', tools: 'setup', cli: 'cli', memos: 'memos', sharing: 'sharing', cards: 'vault', appearance: 'appearance' };
+const MOVED = { email: 'you', agents: 'ai', accounts: 'ai', images: 'models', pictures: 'models', voice: 'models', crew: 'models', helpers: 'models', devai: 'models', approval: 'ai', setup: 'setup', tools: 'setup', cli: 'cli', memos: 'memos', sharing: 'sharing', cards: 'vault', appearance: 'appearance' };
 const IN_DEV = new Set(['cli', 'setup', 'memos', 'sharing', 'devmore', 'dev']);
 function goTo(section) {
   if (section === 'usage') { usageSee().catch(() => {}); section = 'privacy'; } // (the note to a Pylon already in use: See what's sent)
@@ -791,7 +760,7 @@ let picked = '';
 function lightNav() {
   let on = picked;
   if (!on) for (const s of document.querySelectorAll('main > section')) if (s.offsetHeight && s.getBoundingClientRect().top <= innerHeight * 0.2) on = s.id;
-  if (on === 'needs' || !on) on = 'ai';
+  if (on === 'needs' || !on) on = 'you';
   for (const a of document.querySelectorAll('#nav a')) a.classList.toggle('on', a.dataset.s === on);
 }
 addEventListener('scroll', lightNav, { passive: true });
@@ -802,6 +771,7 @@ new ResizeObserver(lightNav).observe(document.querySelector('main'));
 
 /* ---------- What you're typing ---------- */
 // These are drawn again when something changes elsewhere (an agent signs in, a key is saved).
+renderYou = ui.keeping('you', renderYou);
 renderAgents = ui.keeping('ai', renderAgents);
 renderWelcome = ui.keeping('welcome', renderWelcome);
 renderSetup = ui.keeping('setup', renderSetup);
@@ -827,7 +797,7 @@ function took(v) {
   if (now !== had) { had = now; renderAll(); }
 }
 api.on('settings', (v) => { took(v); api.invoke('prefs').then(prefs); });
-api.on('email', () => loadEmail());
+api.on('google-id', () => loadYou().catch(() => {}));
 api.on('usage', () => loadUsage().catch(() => {}));
 api.on('status', (st) => { if (st) { S.status = st; renderAgents(); renderCli(); if (S.setup) renderSetup(); } });
 api.on('ai-usage', (o) => { usedN++; if (!WELCOME) tookUsed(o); });
@@ -865,7 +835,7 @@ $('devFold').addEventListener('toggle', () => { $('devNote').hidden = $('devFold
   const g = await call('settings-get');
   S.kinds = g.kinds;
   prefs(await call('prefs'));
-  took(g.settings); loadEmail(); loadUsage().catch(() => {});
+  took(g.settings); loadYou().catch(() => {}); loadUsage().catch(() => {});
   if (!WELCOME) loadLogin().catch(() => {});
   // Its window at once, not after the AIs are looked at (seconds); not again on a reload.
   if (location.hash === '#usage') { history.replaceState(null, '', '#privacy'); usageSee().catch(() => {}); }

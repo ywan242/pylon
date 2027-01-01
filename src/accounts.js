@@ -6,7 +6,7 @@ const { hostOf, sameSite } = require('./vault');
 const { siteOf } = require('./chrome');
 
 // uses(workspace) → connection id → in how many conversations there it was used; email() → { conn, address }: the
-// connection of the email in Settings, and its address.
+// connection of the user's email, and its address.
 function makeAccounts({ conns, vault, uses = () => new Map(), email = () => null }) {
   const web = () => conns.list().filter((x) => x.kind === 'web');
   const store = (c) => c.partition || '';

@@ -45,7 +45,7 @@ function makeMail() {
   // A test copy's own Google: pages on this Mac, and a browser that's only a file.
   let fake = null;
   if (TEST_COPY && process.env.PYLON_DATA_DIR) try { fake = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'test-google.json'), 'utf8')); } catch (e) { /* the real one */ }
-  const told = () => { sendPages('email', null); sendPages('google-id', null); pushState(); for (const c of mailCards.values()) c.show(); };
+  const told = () => { sendPages('google-id', null); pushState(); for (const c of mailCards.values()) c.show(); };
   GID.setUp({ settings, tell: told, log: (how) => trace('google name', how) });
   EMAIL = makeEmail({
     who: GID.who,
