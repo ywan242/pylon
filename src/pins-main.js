@@ -50,7 +50,9 @@ function pinShown(t) {
   const k = t && !isTask(t) ? kindOf(t) : '', ws = k && (pageWs(t) || wsNow());
   if (!k) return '';
   if (k === 'calendar') return calKey(ws);
-  if (k === 'files') return param(t, 'at') && !param(t, 'of') ? SHELF.keyOf('folder', ws, param(t, 'at')) : '';
+  // Files says in its address what it shows: a file open there, else its folder.
+  if (k === 'files') return shelf().pins.has(param(t, 'open')) ? param(t, 'open') : param(t, 'at') && !param(t, 'of') ? SHELF.keyOf('folder', ws, param(t, 'at')) : '';
+  if (k === 'file' && param(t, 'f')) return SHELF.keyOf('doc', ws, param(t, 'pj') ? `pj:${param(t, 'pj')}/${param(t, 'f')}` : param(t, 'f'));
   const K = KN.KINDS.find((y) => y.page === k && y.arg && param(t, y.arg)), v = K && param(t, K.arg);
   return K ? SHELF.keyOf(K.kind, ws, K.kind === 'sheet' ? path.basename(v) : v) : '';
 }

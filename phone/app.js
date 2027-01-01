@@ -1372,8 +1372,8 @@ function closeBig() { const b = $('.view'); if (b) b.remove(); }
 /* ---------- What an agent shows, looked at (src/phone-view.js): over the conversation ---------- */
 // of: whose card it's on, when it isn't in this conversation's own words.
 function see(key, name, to, of) { history.pushState({ talk: at(), see: { key, name: name || '', to: to || '', ...(of ? { of } : {}) } }, '', location.href); moved(); }
-// Something pinned, from the list: seen by its pin.
-function seePin(key, name) { saveTop(); history.pushState({ see: { key, pin: key, name } }, '', location.href); moved(); }
+// Something pinned, from the list: seen by its pin, with where it's pinned under its name.
+function seePin(key, name) { const g = S.home.groups.find((y) => (y.pins || []).some((x) => x.key === key)), x = g && g.pins.find((y) => y.key === key), p = x && (g.projects || []).find((y) => y.id === x.pj); saveTop(); history.pushState({ see: { key, pin: key, name, place: (p || g || { name: '' }).name } }, '', location.href); moved(); }
 // The one that plays is listened to until it's shown, or gone.
 let hearing = null;
 function deaf() { if (hearing) removeEventListener('message', hearing); hearing = null; }
@@ -1387,7 +1387,7 @@ function drawSee() {
   if (x.doing) { openDoing(x.doing); return; }
   if (x.out) { if (cardAt(x.out).r) openOut(x.out); return; }
   S.see = { x, part: 0, want: 0, n: 0 };
-  app.append(el(`<div class="see" role="dialog" aria-label="${esc(x.name || 'What it shows')}"><div class="tb"><button class="ib" data-do="back" aria-label="Back">${I.back}</button><span class="t2"><b>${esc(x.name)}</b><small></small></span></div><div class="lk"><span class="spin"></span></div></div>`));
+  app.append(el(`<div class="see" role="dialog" aria-label="${esc(x.name || 'What it shows')}"><div class="tb"><button class="ib" data-do="back" aria-label="Back">${I.back}</button><span class="t2"><b>${esc(x.name)}</b><small>${esc(x.place || '')}</small></span></div><div class="lk"><span class="spin"></span></div></div>`));
   seePart(0);
 }
 const one = (x) => { if (x.pin) return { pin: x.pin }; const [a, n, what] = x.key.split(':'); return { id: x.of || at(), at: a, n: Number(n), what, to: x.to }; };
@@ -1402,7 +1402,7 @@ async function seePart(part, want) {
   if (!live()) return;
   deaf();
   const box = $('.see'), lk = el(`<div class="lk v-${r.v}"></div>`), old = box.querySelector('.lk'), same = r.v === 'sheet' && V.got && V.got.tab === r.tab && V.want;
-  if (r.name) { $('.see b').textContent = r.name; $('.see small').textContent = `${r.type} · View only`; }
+  if (r.name) { $('.see b').textContent = r.name; $('.see small').textContent = V.x.place || `${r.type} · View only`; }
   V.got = r;
   if (r.part !== undefined) V.part = r.part; // (a link to one of them: the Mac says which it is)
   for (const x of box.querySelectorAll('.pill, .tabs')) x.remove();
