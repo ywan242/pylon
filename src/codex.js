@@ -156,7 +156,7 @@ class CodexRunner extends Base {
 
   wire(proc, started) {
     let err = '', answered = false, failed = false;
-    this.open = new Set();
+    this.open = new Map();
     this.lines(proc, (ev) => {
       const r = this.onEvent(ev, started);
       if (r === 'answer') answered = true;
@@ -178,10 +178,12 @@ class CodexRunner extends Base {
   onEvent(ev, started) {
     const item = ev.item || {};
     // It goes on (see claude.js), with what came between its steps: a new step or words, with no step still open.
-    // (Its exec holds commands of its own: it reads what came with those only when that's over.)
+    // (Its exec holds commands of its own: it reads what came with those only when that's over. Words are its own all the same: it
+    // speaks while a command runs on in the background, for minutes maybe. open: since when those do, as what came just before
+    // one of them may be held with it.)
     if (/^item\.(started|completed)$/.test(ev.type) && item.type !== 'error') {
-      if (!this.open.has(item.id) && !this.open.size) this.emit('item', { kind: 'goes' });
-      if (ev.type === 'item.started') this.open.add(item.id); else this.open.delete(item.id);
+      if (!this.open.has(item.id) && (!this.open.size || /^(agent_message|reasoning)$/.test(item.type))) this.emit('item', { kind: 'goes', open: [...this.open.values()] });
+      if (ev.type === 'item.started') this.open.set(item.id, Date.now()); else this.open.delete(item.id);
     }
     if (ev.type === 'thread.started' && ev.thread_id) { this.threadId = ev.thread_id; this.emit('item', { kind: 'session', id: ev.thread_id, from: this.from }); }
     else if (item.type === 'todo_list' && Array.isArray(item.items)) {

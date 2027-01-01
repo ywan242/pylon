@@ -280,11 +280,12 @@ function inboxGot(id, n) {
   const g = sysGiven.get(id);
   if (g && n && g.n === n) g.got = true;
 }
-// The agent goes on: what had arrived by then, it has read.
-function inboxRead(id) {
+// The agent goes on: what had arrived by then, it has read. (open: since when its commands in the background run. What was handed
+// over just before one of those may be held with it, src/codex.js: that waits for the next time.)
+function inboxRead(id, open = []) {
   const t = conns.task(id), has = t && t.handed;
   if (!has) return;
-  const q = (t.queue || []).filter((m) => { const h = has[m.id]; return h && h.got && !h.before; });
+  const q = (t.queue || []).filter((m) => { const h = has[m.id]; return h && h.got && !h.before && !open.some((at) => at >= h.at && at - h.at < 3000); });
   for (const m of q.slice()) { const h = has[m.id]; if (h.to < queuedText(m).length) { Object.assign(h, { from: h.to, at: 0, got: false }); q.splice(q.indexOf(m), 1); } }
   if (!q.length) return;
   for (const m of q) delete has[m.id];

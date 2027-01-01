@@ -10,6 +10,7 @@ const DISKS = require('./disks');
 const SEATBELT = require('./seatbelt');
 const { CodexRunner } = require('./codex');
 const { small } = require('./small');
+const { bare } = require('../ui/pages/steps.js');
 const { Runner } = require('./claude');
 const { inWs } = require('./connections');
 const SHAPE = require('./sound-shape');
@@ -624,7 +625,7 @@ function wireTask(id, r) {
     if (r.compacting && !it.parent && ['compact', 'tool', 'text', 'done', 'end'].includes(it.kind)) compacting(id, r, 0); // (however it ended)
     if (it.kind === 'live') { onLive(id, it); return; }
     if (it.kind === 'got') { inboxGot(id); return; }
-    if (it.kind === 'goes') { inboxRead(id); sysTold(id); return; }
+    if (it.kind === 'goes') { inboxRead(id, it.open); sysTold(id); return; }
     if (it.kind === 'tokens') { USE.item(id, Object.assign({}, it, { model: it.model || thinksWith(t).model })); return; }
     if (['session', 'text', 'compact'].includes(it.kind)) USE.item(id, it);
     else if (it.kind === 'tool') USE.item(id, Object.assign({}, it, { at: at() }));
@@ -681,7 +682,7 @@ function wireTask(id, r) {
       pending.set(it.id, steps.length);
       // What the command is for, in the agent's words (Claude Code's description), shown instead of the command itself.
       const desc = it.command && inp.description ? String(inp.description).slice(0, 140) : '';
-      steps.push(Object.assign({ kind: 'cmd', cmd: cmd.replace(/^(\/bin\/)?(bash|zsh|sh) -l?c '([\s\S]*)'$/, '$3'), at: at(), state: 'run' }, k, desc ? { desc } : {}, sub, t.assistant && /pyl /.test(cmd) ? { places: placesIn(t, cmd) } : {}));
+      steps.push(Object.assign({ kind: 'cmd', cmd: bare(cmd), at: at(), state: 'run' }, k, desc ? { desc } : {}, sub, t.assistant && /pyl /.test(cmd) ? { places: placesIn(t, cmd) } : {}));
       conns.updateTask(id, { steps });
     } else if (it.kind === 'result') {
       const i = pending.get(it.id);
