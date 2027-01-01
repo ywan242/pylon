@@ -128,7 +128,7 @@ function makeDevices() {
     // Before another Mac's Pylon takes this window's place: what's typed is saved, the call ends.
     leave: leaveHere, shut: () => SHUT.is, opened: () => { if (SHUT.is) SHUT.seen(SCR.here.win); },
     close: () => (SHUT.on ? shutWindow() : app.quit()),
-    outside, there: { partition: PARTITION, bg: pageBg },
+    outside, waitsDir: file('waits'), there: { partition: PARTITION, bg: pageBg, files: forPhones().files },
     home: {
       views: mineViews, name: () => devices.name(), theme: () => settings.get('theme'), css: () => designCss(),
       sites: (s) => s.run(() => { const x = paneSite(); if (!x) return []; const c = connOfTab(x.t), b = x.b; return [{ wc: x.t.wc, over: tabs.active.view, b: [b.x, b.y, b.width, b.height], what: c ? c.name : '', url: x.t.url }]; }),

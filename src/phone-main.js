@@ -26,7 +26,7 @@ const { withCsp } = require('./ground');
 //   guests-main: stepsNow
 //   instructions-main: firstOf
 //   layout-main: paneNow behind
-//   main: conns workspaces pylon devices apps improve
+//   main: conns workspaces pylon devices apps improve visits
 //   messages-main: thingsNow THINGS linkedDesign replyTask answerTask stopTask sendNow
 //   paykey-main: keyWaits payWaits
 //   projectjobs-main: projectJobs projectJob
@@ -46,7 +46,7 @@ const { withCsp } = require('./ground');
 //   workspaces-main: bundle ofPylon
 let conns, workspaces, wsOfTask, look, cardsOver, firstOf, thingsNow, taskName, thereView, needsIn, atRest, taskRunners, taskLive,
   leftOf, leftOut, askShown, waitShown, keyWaits, payWaits, signWaits, signedInAt, runsNow, runAsk, runOut, pylon, forThem,
-  paneNow, behind, sendPages, devices, shownFiles, taskFilePath, inAtt, staged, ATT_DIR, asks, THINGS, theirsPic, IMG_EXT,
+  paneNow, behind, sendPages, devices, visits, shownFiles, taskFilePath, inAtt, staged, ATT_DIR, asks, THINGS, theirsPic, IMG_EXT,
   attachThumb, videoMain, apps, linkedDesign, file, shelf, bundle, projects, theirsLink, theirsCopy, pastList, needsPastNow,
   taskList, stepsNow, runInTaskTerm, runStop, runAnswer, offMay, screenPhone, replyTask, attachMove, answerTask, answeredHere,
   answer, stopTask, sendNow, attachPut, phoneVoice, voiceScreen, trace, ofPylon, projectView, projectJobs, projectJob, projectFile, projectAdd, improve,
@@ -58,7 +58,7 @@ function take(o) {
     waitShown = waitShown, keyWaits = keyWaits, payWaits = payWaits, signWaits = signWaits, signedInAt = signedInAt,
     runsNow = runsNow, runAsk = runAsk, runOut = runOut, pylon = pylon, forThem = forThem, paneNow = paneNow, behind = behind,
     sendPages = sendPages, devices = devices, shownFiles = shownFiles, taskFilePath = taskFilePath, inAtt = inAtt,
-    staged = staged, ATT_DIR = ATT_DIR, asks = asks, THINGS = THINGS, theirsPic = theirsPic, IMG_EXT = IMG_EXT,
+    visits = visits, staged = staged, ATT_DIR = ATT_DIR, asks = asks, THINGS = THINGS, theirsPic = theirsPic, IMG_EXT = IMG_EXT,
     attachThumb = attachThumb, videoMain = videoMain, apps = apps, linkedDesign = linkedDesign, file = file, shelf = shelf,
     bundle = bundle, projects = projects, theirsLink = theirsLink, theirsCopy = theirsCopy, pastList = pastList,
     needsPastNow = needsPastNow, taskList = taskList, stepsNow = stepsNow, runInTaskTerm = runInTaskTerm, runStop = runStop,
@@ -228,6 +228,10 @@ const forPhones = () => ({
     back: (id, to) => { const p = projects().get(id); if (!p || p.archived) throw new Error('That project isn’t there any more.'); if (ofPylon(p)) return improve.takeBack(to, { who: 'You' }); return projectBack(p, to, 'You'); },
     agent: (id, name, about) => { const p = projects().get(id); if (!p || p.archived) throw new Error('That project isn’t there any more.'); return { id: agentMake({ ws: p.ws, name, about, project: p.id, quiet: true }).id }; },
   },
+  // Files written with here, for a message to another Mac that's off (there.js).
+  files: { put: attachPut, mine: (f) => !!f && typeof f === 'string' && !!staged(f), thumb: attachThumb,
+    save: async (a) => { const f = attachPut(a), image = IMG_EXT.test(f); return { path: f, name: path.basename(f), size: fs.statSync(f).size, image, thumb: image ? await attachThumb(f) : '' }; } },
+  takeBack: async (id, mid) => { const t = phoneMay(id), m = t && t.there ? await visits.takeBack(t, mid) : null; return m && Object.assign(m, { files: (m.files || []).map((f) => path.basename(f)) }); },
   livePage: (id) => { const t = phoneMay(id); return t && t.status === 'needs' ? PAGES_SEEN.live(id) : null; },
   far: () => devices.home.far, touched: (t) => { t.touched = t.phoneAt = Date.now(); },
   signAct: (id, q, act) => {

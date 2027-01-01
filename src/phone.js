@@ -399,6 +399,14 @@ class Phones extends EventEmitter {
     setTimeout(() => p.link.end(d.owner), 1500);
   }
   quit() { for (const p of this.all.values()) p.link.end(); }
+  // What another Mac of the user's writes while this one is off (src/waits.js): taken as a phone's. l: its connection. → where it waits
+  writes(d, l) {
+    const p = { d, name: d.name, files: new Map() }, may = (id) => { const t = this.o.off(String(id || '')) || this.o.task(String(id || '')); if (!t) throw new Error('That conversation isn’t there any more.'); return t; };
+    l.handle('file', (a) => this.file(p, a || {}));
+    l.handle('say', single(async (a) => this.say(p, may(a.id), a)));
+    l.handle('answer', (a) => { may(a.id); return a.choice === 'skip' && this.o.answer(String(a.id), { q: String(a.q), choice: 'skip', picked: [] }, p.name); });
+    return mailIn(d, l, () => this.o.keep(d));
+  }
 
   /* ---------- A page used from it, live (site-far.js) ---------- */
   live(p, id, a) {

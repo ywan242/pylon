@@ -23,12 +23,13 @@ const HOLD_MS = 800; // the conversation before stays this long at most, as on t
 const isTalk = (x) => !!x && x.kind === 'page' && /^browser:\/\/task\/\?(?!.*float=1)/.test(x.url);
 const HOP = new Set(['content-encoding', 'content-length', 'transfer-encoding', 'connection']);
 
-// o: { home: { id, name, key, room, relay, last }, bounds, partition (this Pylon's own, for its pages about the connection), bg() }
-// 'change', 'bye' (disconnected for good there), 'close' (its window was closed), 'reached' (its name)
+// o: { home: { id, name, key, room, relay, last, can (it takes what was written while it was off) }, waits (src/waits.js), files: { save(a) → a file to
+//      write with, as the message box shows it, mine(path) (it's one of those), thumb(path, side), put }, bounds, partition (this Pylon's own, for its pages about the connection), bg() }
+// 'waits' (what's written here and waits for that Mac changed: waits.list(task)), 'change', 'bye' (disconnected for good there), 'close' (its window was closed), 'reached' (its name)
 class There extends EventEmitter {
   constructor(o) {
     super();
-    this.o = o; this.home = o.home;
+    this.o = o; this.home = o.home; this.waits = o.waits;
     this.views = new Map(); // its number there → { view, kind, n, url, files: paths dropped on it }
     this.kept = new Map(); // address → its answer, for this start of that Pylon
     this.state = 'opening'; // opening, on, lost, far (can't be reached), taken
@@ -44,7 +45,8 @@ class There extends EventEmitter {
     this.over = new WebContentsView({ webPreferences: { partition: o.partition, sandbox: true, contextIsolation: true, preload: path.join(__dirname, 'page-preload.js') } });
     this.over.setBackgroundColor('#00000000');
     this.win.contentView.addChildView(this.over);
-    this.link = new Link(Object.assign({ home: false }, o.home)).start();
+    this.waits.use(this.link = new Link(Object.assign({ home: false }, o.home)));
+    this.link.start();
     this.link.on('open', () => { if (this.state !== 'taken') this.take().catch((e) => console.error('There:', e.message)); });
     this.link.on('lost', () => { if (this.state === 'on') this.say('lost'); });
     this.link.on('gone', () => { this.gone = true; if (this.state !== 'taken') this.say('far'); });
@@ -84,7 +86,7 @@ class There extends EventEmitter {
       if (s) this.scene(s);
     }
     this.loose = true;
-    this.home.last = Date.now();
+    this.home.last = Date.now(); this.home.can = !!r.waits;
     this.emit('reached', r.name);
     this.draws = !!r.drawn; // (an older Pylon doesn't say when a conversation has drawn)
     if (['light', 'dark', 'system'].includes(r.theme)) nativeTheme.themeSource = r.theme;
@@ -178,6 +180,8 @@ class There extends EventEmitter {
   async ask(wc, ch, cmd, arg) {
     const f = this.of(wc);
     if (!f) return null;
+    const own = this.here(f.x, cmd, arg);
+    if (own) return own;
     const a = pack(await this.carry(f.x, arg));
     if (cmd === 'open-task' && ch === 'ui') this.went = { at: Date.now() }; // a click in the side panel
     await this.ready('invoke');
@@ -187,6 +191,21 @@ class There extends EventEmitter {
     if (cmd === 'task-drawn') return this.drew(f.v, f.x);
     return unpack(await this.link.call('invoke', anew ? { url: f.x.url, ch, cmd, arg: a } : { v: f.v, ch, cmd, arg: a }));
   }
+  // What a page writes to an agent while that Mac is off, and the files for it, stay here meanwhile (waits.js). → null: not one of these
+  here(x, cmd, a) {
+    const { waits: W, o: { files: F } } = this, off = !(this.link.isOpen && this.state === 'on'), one = a && typeof a === 'object' ? a : {}, mine = (l) => (Array.isArray(l) ? l : []).some((f) => F.mine(f));
+    if (cmd === 'task-take-back' && W.has(one.qid)) return W.back(one.qid).then((r) => { for (const f of (r && r.files) || []) x.files.add(f); return r; });
+    if (['attach-thumb', 'attach-full'].includes(cmd) && F.mine(a)) return F.thumb(a, cmd === 'attach-full' ? 2400 : 0);
+    if (!this.home.can) return null;
+    if (cmd === 'task-reply' && (off || mine(a.files) || W.first(String(a.id)))) return !!(String(a.text || '').trim() || (a.files || []).length) && !!W.say({ task: a.id, text: a.text, files: this.had(a.files) });
+    if (cmd === 'task-answer' && ['answer', 'skip'].includes(a.choice) && a.q && (off || mine(a.files))) return !!W.say({ task: a.id, text: a.text, files: this.had(a.files), q: { id: a.q, choice: a.choice, picked: a.picked } });
+    if (!off) return null;
+    if (cmd === 'attach-add') return F.save(a);
+    if (cmd === 'attach-pick') return real.open.call(require('electron').dialog, this.win, { title: 'Add files or photos', buttonLabel: 'Add', properties: ['openFile', 'multiSelections'] }).then((r) => Promise.all((r.canceled ? [] : r.filePaths.slice(0, 20)).map((p) => F.save({ path: p }).catch((e) => ({ error: e.message })))));
+    return null;
+  }
+  // (A file that went over before that Mac was off is there, not here.)
+  had(l) { const files = (Array.isArray(l) ? l : []).map(String); if (files.some((f) => !this.o.files.mine(f))) throw new Error(`Add the files again: ${this.home.name} is off, and they’re there.`); return files; }
   // A file dropped on a page is named by where it is on this Mac: it goes over, and the page's
   // request names where it is there.
   dropped(wc, p) { const f = this.of(wc); if (f && p) f.x.files.add(String(p)); }

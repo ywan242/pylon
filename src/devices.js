@@ -10,6 +10,7 @@ const KEEP = require('./keep');
 const { Offer, join, LinkOffer, joinLink, makeLink, parseConnect, deviceName, Link } = require('./link');
 const { Home } = require('./home');
 const { There } = require('./there');
+const { Waits } = require('./waits');
 const { Phones } = require('./phone');
 const { newKeys } = require('./push');
 const qrcode = require('./qrcode'); // qrcode-generator by Kazuhiko Arase (MIT)
@@ -25,7 +26,8 @@ class Devices extends EventEmitter {
     this.offer = null; this.joining = null;
     this.waiting = null; // the link that waits to be opened (kept as data.link), as it listens
     this.asked = new Map(); // links asked about here, not used yet: id → link
-    this.home = new Home(o.home);
+    this.home = new Home(Object.assign({ writes: (d, l) => this.phones.writes(d, l) }, o.home));
+    this.waits = new Map(); // what's written here to another Mac that's off, by that Mac (waits.js)
     this.home.on('change', (seat) => { const d = seat && this.device(seat.id); if (d) { d.last = Date.now(); this.save(); } this.awake(); o.changed(); });
     this.home.on('menu', (p) => this.emit('menu', p));
     this.phones = new Phones(Object.assign({ keep: () => this.save(), off: (d) => this.disconnect(d.id), pushKeys: () => { if (!this.data.push) { this.data.push = newKeys(); this.save(); } return this.data.push; } }, o.phone));
@@ -37,11 +39,20 @@ class Devices extends EventEmitter {
   start() {
     for (const d of this.data.devices) this.on_(d).add(d);
     if (this.data.link) this.linkWait();
+    for (const h of this.data.homes) this.waitsOf(h);
     this.awake();
     if (!this.o.shut()) this.reopen();
   }
   // Where a device is kept: a phone isn't given a screen here, as a Mac is.
   on_(d) { return d.kind === 'phone' ? this.phones : this.home; }
+  waitsOf(h) {
+    if (!this.waits.has(h.id)) {
+      const w = new Waits(h, { dir: this.o.waitsDir, save: () => this.save(), put: this.o.there.files.put, outside: this.o.outside });
+      w.on('change', () => { if (this.there && this.there.home === h) this.there.emit('waits'); });
+      this.waits.set(h.id, w);
+    }
+    return this.waits.get(h.id);
+  }
   device(id) { return this.data.devices.find((d) => d.id === id); }
   homeOf(id) { return this.data.homes.find((d) => d.id === id); }
   // (What couldn't be opened isn't written over.)
@@ -227,6 +238,7 @@ class Devices extends EventEmitter {
     if (!h) return false;
     if (this.there && this.there.home.id === id) this.showHere();
     this.data.homes = this.data.homes.filter((x) => x !== h);
+    this.waitsOf(h).end(true); this.waits.delete(id);
     this.save(); this.o.changed();
     return true;
   }
@@ -238,7 +250,7 @@ class Devices extends EventEmitter {
     await this.o.leave();
     const bounds = (this.there ? this.there.win : win).getBounds();
     if (this.there) await this.close();
-    const T = this.there = new There(Object.assign({ home: h, bounds, said }, this.o.there));
+    const T = this.there = new There(Object.assign({ home: h, bounds, said, waits: this.waitsOf(h) }, this.o.there));
     T.on('reached', (name) => { if (name) h.name = name; this.save(); });
     T.on('bye', () => { if (this.there === T) { this.showHere(); this.forget(id); this.o.say(`${h.name} disconnected this Mac.`); } });
     T.on('close', () => this.o.close());
@@ -269,7 +281,7 @@ class Devices extends EventEmitter {
   async ask(name, fn, arg, secs = 25) {
     const k = String(name).toLowerCase(), l = this.data.homes, h = l.find((x) => x.id === name || x.name.toLowerCase() === k) || l.find((x) => x.name.toLowerCase().includes(k));
     if (!h) throw new Error(`No connected Pylon “${name}”. ${l.length ? `This Mac can open: ${l.map((x) => x.name).join(', ')}.` : 'This Mac isn’t connected to another Pylon: + › Connect a device.'}${this.data.devices.some((d) => d.name.toLowerCase().includes(k)) ? ' That one uses this Pylon, not the other way round: to read its own log, connect this Mac to it.' : ''}`);
-    const own = this.there && this.there.home.id === h.id ? this.there.link : null, link = own || new Link(Object.assign({ home: false }, h)).start();
+    const own = this.waitsOf(h).link, link = own || new Link(Object.assign({ home: false }, h)).start();
     let late;
     try {
       let gone = false;
@@ -296,7 +308,7 @@ class Devices extends EventEmitter {
     const l = await Promise.all(this.data.homes.map(async (h) => `${h.name} · ${await this.ask(h.id, 'remote', { argv: ['hi'] }, 10).then((r) => `answers · ${r.got.out}`, (e) => e.message)}`));
     return { out: `${l.join('\n')}\n\nWhat's on one: pyl remote "<Mac>" list`, code: 0 };
   }
-  async close() { const T = this.there; this.there = null; if (!T) return; T.win.hide(); await T.end(); nativeTheme.themeSource = this.o.settings.get('theme'); }
+  async close() { const T = this.there; this.there = null; if (!T) return; T.win.hide(); await T.end(); if (T.waits.link === T.link) T.waits.use(null); nativeTheme.themeSource = this.o.settings.get('theme'); }
   // The row at the bottom of the side panel: which Pylon is shown.
   menu(at, openSettings) {
     const shown = this.there ? this.there.home.id : '';
