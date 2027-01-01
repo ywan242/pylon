@@ -71,7 +71,7 @@ class Room extends EventEmitter {
   }
   async remove(owner) { await fetch(this.url(), { method: 'DELETE', headers: { 'x-owner': owner }, signal: AbortSignal.timeout(15000) }).catch(() => {}); }
   async post(o) {
-    const r = await fetch(this.url('/hi'), { method: 'POST', body: JSON.stringify(Object.assign({ f: this.me }, o)), signal: AbortSignal.timeout(20000) });
+    const r = await fetch(this.url(`/hi?me=${this.me}`), { method: 'POST', body: JSON.stringify(Object.assign({ f: this.me }, o)), signal: AbortSignal.timeout(20000) });
     await r.arrayBuffer();
     if (r.status === 410) { this.set(false); this.emit('gone'); }
     if (!r.ok) throw new Error(`The relay answered ${r.status}.`);
@@ -84,11 +84,11 @@ class Room extends EventEmitter {
       const alive = (ms) => { this.last = Date.now(); clearTimeout(quiet); quiet = setTimeout(() => { late = !!ms; stop.abort(); }, ms || QUIET_MS); };
       try {
         alive(Math.min(ANSWER_MS * 2 ** this.slow, QUIET_MS));
-        // The relay's answer starts with the first note passed on: one of our own brings it at once.
+        // An older relay's answer starts with the first note passed on: one of our own brings it at once.
         const t0 = Date.now();
         const tap = () => { knock = setTimeout(() => { this.post({ t: 'here' }).catch(() => {}); tap(); }, Date.now() - t0 < 1000 ? 60 : 1500); };
         tap();
-        const r = await fetch(this.url('/live'), { signal: stop.signal });
+        const r = await fetch(this.url(`/live?me=${this.me}`), { signal: stop.signal });
         clearTimeout(knock);
         if (r.status === 410) { this.emit('gone'); throw new Error('gone'); }
         if (!r.ok) throw new Error(String(r.status));

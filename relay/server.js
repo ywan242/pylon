@@ -136,6 +136,9 @@ function event(res, m) {
   res.write(t);
 }
 function fanout(s, m) { for (const res of s.live) event(res, m); }
+// A note goes to the others. Who sent it only hears that its own stream is alive (a comment, a few bytes), not what it said
+// itself. Both are asked with the same ?me=; an older Pylon doesn't say who it is, and gets its own back as before.
+function pass(s, m, me) { for (const res of s.live) if (me && res.me === me) { if (!res.writableEnded) res.write(': had\n\n'); } else event(res, m); }
 
 // The page a link opens. The key stays in the address's # part: the page hands it to Pylon and
 // never sends it here.
@@ -287,7 +290,7 @@ const server = http.createServer(async (req, res) => {
       const d = await body(req);
       if (!allowBytes(who, d.length)) return busy(res);
       if (!(s = load(id))) return send(res, 410, { error: 'Not shared any more' });
-      fanout(s, { hi: d });
+      pass(s, { hi: d }, u.searchParams.get('me'));
       return send(res, 200, { ok: true });
     }
     if (req.method === 'GET' && (what === 'm' || what === 'live')) {
@@ -299,7 +302,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-log': `${s.size}/${MAX_LOG}/${lastOf(s)}`, 'access-control-allow-origin': '*' });
       res.flushHeaders(); // (else they wait for the first message or ping, up to 20 s, and nobody hears that this one is here)
       for (const x of past) res.write(`data: ${JSON.stringify(x)}\n\n`); // counted above
-      res.who = who;
+      res.who = who; res.me = u.searchParams.get('me') || '';
       s.live.add(res); who.live++;
       const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 20000);
       req.on('close', () => { clearInterval(ping); s.live.delete(res); s.at = Date.now(); who.live--; who.at = Date.now(); });
