@@ -33,7 +33,8 @@ async function stepOf(tab) {
 function makeJudge({ ask, known }) {
   const asked = new Map(), wrong = new Set(); // what it was asked about; and where its yes was wrong: not asked again, whatever the title (Chrome puts its own on a page it can't show again)
   let first = '', left = 0, on = { key: '', since: 0 };
-  const place = (p) => `${left} ${p.url}`, key = (p) => `${left} ${CHROME.told.url(p.url)} ${CHROME.told.title(p.title)}`;
+  // (key: without numbers, a title may count down: “Approve within 4:59”)
+  const place = (p) => `${left} ${p.url}`, key = (p) => `${left} ${CHROME.told.url(p.url)} ${CHROME.told.title(p.title).replace(/\d+/g, '#')}`;
   const about = (p, quiet) => {
     const a = Object.assign(asked.get(key(p)) || { n: asked.size + 1 }, { url: p.url, title: p.title });
     asked.set(key(p), a);
@@ -58,7 +59,7 @@ function makeJudge({ ask, known }) {
     says(n, p) {
       const a = [...asked.values()].find((x) => x.n === n);
       if (wrong.has(place(p))) return 'no';
-      if (!a || a.url !== p.url || (a.title !== p.title && a.title)) return { page: about(p, true) };
+      if (!a || a.url !== p.url || (asked.get(key(p)) !== a && a.title)) return { page: about(p, true) };
       wrong.add(place(p)); // (in, this is over; else a second yes there would end it again)
       return 'in';
     },

@@ -7,6 +7,7 @@
 function makeEnded(o) {
   const good = new Map(); // connection id → [{ url, headers }], calls that only read and were answered, the latest first
   const fine = new Map(); // connection id → { a refused call: when it turned out to be about that call alone }
+  const shut = new Map(); // connection id → those of good that were refused at the last look
   const signIn = /session|expired|unauthenticated|not authenticated|(sign|log)(ged|ed)?[ -]?in\b/i;
   const READS = /^(GET|HEAD|OPTIONS)$/i;
   // An address made for one call: asked again it's refused, signed in or not.
@@ -60,17 +61,28 @@ function makeEnded(o) {
   // reasons of its own for; or nothing is known yet that worked. 'refused': several, however they're asked, and none that works.
   async function look(conn, home, ask) {
     const r = home ? await ask(home, {}) : null, v = r ? judge(home, r) : '';
-    if (v === 'out') return 'out';
-    let bad = 0, fine = 0;
+    const bad = [];
+    let fine = 0;
     for (const g of (good.get(conn.id) || []).slice(0, 3)) {
-      const a = await ask(g.url, g.headers, true);
-      if (!a) continue;
-      if (!judge(g.url, a)) { fine++; continue; }
-      const b = await ask(g.url, {}); // (its token may have been changed for a new one since)
-      if (b && !judge(g.url, b)) fine++; else bad++;
+      const a = await answered(g, ask);
+      if (a) fine++; else if (a === false) bad.push(g);
     }
-    return bad > 1 && !fine ? 'refused' : bad || v || !fine ? 'maybe' : 'in';
+    shut.set(conn.id, bad);
+    if (v === 'out') return 'out';
+    return bad.length > 1 && !fine ? 'refused' : bad.length || v || !fine ? 'maybe' : 'in';
   }
-  return { judge, worked, fromPage, known, alone, look, forget: (id) => { good.delete(id); fine.delete(id); } };
+  // A call that worked before: does it now? null: it didn't get through.
+  async function answered(g, ask) {
+    const a = await ask(g.url, g.headers, true);
+    if (!a || !judge(g.url, a)) return a && true;
+    const b = await ask(g.url, {}); // (its token may have been changed for a new one since)
+    return !!b && !judge(g.url, b);
+  }
+  // Is one that was refused at the last look answered now? They're in again.
+  async function back(conn, ask) {
+    for (const g of shut.get(conn.id) || []) if (await answered(g, ask)) return true;
+    return false;
+  }
+  return { judge, worked, fromPage, known, alone, look, back, forget: (id) => { good.delete(id); shut.delete(id); fine.delete(id); } };
 }
 module.exports = { makeEnded };

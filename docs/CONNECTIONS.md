@@ -50,8 +50,10 @@ Sign-ins are shared by all pages, so after signing in to Google once, a site's "
   `pyl web <conn> signed-in`, or the same command again to wait on. Not asked: the page they began at, one with a box for a
   password or a code, or while a window it opened is there (`stepOf`). Its yes counts only while they're still at the page it was told of.
 - After some ten seconds with no such box the card has "I'm signed in" too; the user is believed unless a box is there.
-- With no agent to judge (a script, a watch, a connection just added), only evidence counts: what showed they were out no longer
-  does (`proof`). Can't tell isn't signed out: it goes on, and the next agent that looks at the page says.
+- With no agent to judge (a script, a watch), only evidence counts: a call that was refused is answered again, or the page that
+  asked for a password opens at its own address without (`inAgain`; where they stand themselves, it must have a way to sign out
+  too). No box alone is no sign: "Check your phone" has none. Looked at once at each page they come to, never while they're at a
+  box: a look can have the site send another code. Else "I'm signed in" ends it. A connection just added waits for its agent. Can't tell isn't signed out: it goes on, and the next agent that looks at the page says.
 - A page out of sight (src/out-of-sight.js) opens no sign-in page, window or dialog, and saves no file.
 - The page is the user's meanwhile, with any window it opened (`private`, src/tabs.js): every tool of an agent's is
   refused there (src/tools.js), and its requests are noted without what was sent, their answers never shown.

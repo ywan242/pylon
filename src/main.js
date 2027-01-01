@@ -136,7 +136,7 @@ const SERVE_ = require('./serve-main'), { designChanged, designCmd, watchDesign,
 const SHARE_ = require('./share-main'), { shareNow, appShareNow, catalogNow, startSharing, linksEarly, linkOpened, connectedNotice, usageNotice } = SHARE_;
 const SHELF_ = require('./shelf-main'), { shelfStale, suggestPin } = SHELF_;
 const SIGNIN_ = require('./signin-main'), { accountsOf, signInWith, signInCard } = SIGNIN_;
-const SITES_ = require('./sites-main'), { eachSession, readySession, learnIcon, sealer, asksSignIn, lookAgain, ensureWebTab, pageBeside, followTab } = SITES_;
+const SITES_ = require('./sites-main'), { eachSession, readySession, learnIcon, sealer, asksSignIn, showsIn, lookAgain, ensureWebTab, pageBeside, followTab } = SITES_;
 const STATE_ = require('./state-main'), { thereFrom } = STATE_;
 const TABS_ = require('./tabs-main'), { normalize, connOfTab, giveKeys, showSource } = TABS_;
 const TALK_ = require('./talk-main'), { talkStart, talkSeen } = TALK_;
@@ -478,7 +478,7 @@ async function start() {
     },
     checkSsh,
     sshConnect,
-    asksSignIn,
+    asksSignIn, showsIn,
     sshWhy: (c) => (terms.get(c.id) || {}).why || null,
     // An agent's command on a host whose terminal is open: shown there as it runs, in the agent's
     // color, so the user sees what's being done on their server. (Its output goes to the agent.)

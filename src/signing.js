@@ -4,6 +4,8 @@
 const siteOf = (url) => { try { return require('./chrome').siteOf(new URL(url).hostname); } catch (e) { return ''; } };
 const way = (u) => u.host + u.pathname.replace(/\/+$/, '') + (/^#!?\//.test(u.hash) ? u.hash.replace(/\?.*|\/+$/g, '') : ''); // (an app's own addresses can come after the #)
 const samePage = (a, b) => { try { return way(new URL(a)) === way(new URL(b)); } catch (e) { return false; } };
+// At the page asked for, with all that was asked after its “?” (/item?id=7 isn't /item?id=5).
+const isAt = (now, asked) => samePage(now, asked) && [...new URL(asked).searchParams].every(([k, v]) => new URL(now).searchParams.getAll(k).includes(v));
 // Where a front page's “Log in” leads: a link, shown. '' when it has none, or a way to sign out.
 const DOOR = String.raw`(() => {
   const shown = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
@@ -24,4 +26,4 @@ function refusedBy(url) {
   try { why += Buffer.from(why, 'base64').toString('latin1'); } catch (e) { /* as it is */ }
   return /disallowed_useragent/.test(why) ? 'Google' : '';
 }
-module.exports = { samePage, doorOf, refusedBy, siteOf };
+module.exports = { samePage, isAt, doorOf, refusedBy, siteOf };

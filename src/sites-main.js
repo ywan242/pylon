@@ -6,6 +6,7 @@ const { hostOf } = require('./vault');
 const KEY_PLACE = require('./key-place');
 const OUT = require('./out-of-sight');
 const { PASSWORD, asksPassword } = require('./signed-out');
+const { asksCode } = require('./phone-page'), SIGNING = require('./signing');
 const SCR = require('./screens');
 // Handed in (main.js, give):
 //   ground: pushState kindOf sleep
@@ -155,22 +156,26 @@ async function lookAt(c, url, fn) {
   readySession(part);
   const p = OUT.openOut(part), wc = p.wc;
   let last = Date.now(), failed = false;
-  wc.on('did-start-navigation', () => { last = Date.now(); });
+  wc.on('did-start-navigation', (e) => { if (e.isMainFrame) last = Date.now(); });
   try {
     wc.loadURL(url).catch((e) => { if (!/ABORTED/.test(e.message) || !wc.getURL()) failed = true; }); // (aborted with no page: the address was a file)
     for (const until = Date.now() + 25000; Date.now() < until;) {
       await sleep(300);
       if (failed) return null;
       if (wc.isLoadingMainFrame() || !/^https?:/.test(wc.getURL())) { last = Date.now(); continue; }
-      const x = await fn(wc);
-      if (x) return x;
-      if (!wc.isLoading() && Date.now() - last > 2500) return false; // (a page drawn by scripts, or sent on by one, finds out a moment after it loaded)
+      // (a page drawn by scripts, or sent on by one, finds out a moment after it loaded: a form shown until then says nothing. Some never stop loading.)
+      if (Date.now() - last > (wc.isLoading() ? 8000 : 2500)) return await fn(wc);
     }
     return null;
   } catch (e) { return null; } finally { p.close(); }
 }
 // Does this page of the connection ask for a password now? The tab, with what's typed in it, stays as it is. → true, false, or null: can't tell.
-const asksSignIn = (c, url) => lookAt(c, url, (wc) => Promise.race([wc.executeJavaScriptInIsolatedWorld(1200, [{ code: PASSWORD }]).catch(() => false), sleep(3000).then(() => false)]));
+const evalOut = (wc, code) => Promise.race([wc.executeJavaScriptInIsolatedWorld(1200, [{ code }]).catch(() => false), sleep(3000).then(() => false)]);
+const asksSignIn = (c, url) => lookAt(c, url, (wc) => evalOut(wc, PASSWORD));
+// Does this page, which asked for a password before, show them in now? It opens at its own address with no box for a password or a
+// code (a step in between may have none, but is somewhere else), and if that's where they stand (at), it has a way to sign out too.
+const showsIn = (c, url, at) => lookAt(c, url, async (wc) => SIGNING.samePage(wc.getURL(), url) && !(await evalOut(wc, PASSWORD)) && !(await asksCode({ wc, evalIsolated: (code) => evalOut(wc, code) }, true))
+  && (!SIGNING.samePage(url, at) || !!(await evalOut(wc, LOOKS_SIGNED_IN))));
 // Still signed in? A quiet look at the page they were in at. Only one that asks for a password says no (AWS's console sends
 // you on to one after hours); anything else (offline, a slow site) leaves the status as is. Where they landed after signing in
 // can be a page that's used once (Shopify's sign-up store picker): the last one seen signed in says more then, and is the home from now on.
@@ -382,5 +387,5 @@ async function fillAndSend(tab, item) {
 
 module.exports = { take,
   ownStore, sharedConn, eachSession, readySession, allStores, look, learnIcon, sealer, looksSignedIn, homeFrom,
-  asksSignIn, lookAgain, learnHome, siteSuggest, ensureWebTab, letGo, pageBeside, followTab, googleButton,
+  asksSignIn, showsIn, lookAgain, learnHome, siteSuggest, ensureWebTab, letGo, pageBeside, followTab, googleButton,
   pressGoogle, fillAndSend };
