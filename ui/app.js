@@ -759,7 +759,7 @@ function renderSide() {
     + busy.slice(0, 5).map(setupRow).join('') + (busy.length > 5 ? `<button class="row dim" data-src="allconns"><span class="ico"></span><span class="name">${busy.length - 5} more</span></button>` : ''));
   // Each workspace with its agents and tasks: none hidden behind a Show more; the list scrolls.
   if (!DRAG.held()) put($('tasks'), groups); // (drag.js)
-  put($('setNav'), aiRow() + macRow() + micRow());
+  put($('setNav'), macRow());
   renderRowMenu();
   const i = $('rnInput');
   if (i && RN.fresh) { RN.fresh = false; i.focus(); i.select(); }
@@ -885,79 +885,18 @@ function endEdit() {
   if (S) renderBar();
 }
 
-/* ---------- Talk to Pylon: the mic at the bottom of the side panel (ui/voice.js does the call) ---------- */
-const MIC = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="2" width="5" height="7" rx="2.5"/><path d="M3 7a5 5 0 0 0 10 0M8 12v2"/></svg>';
-const VS = { state: 'off', speaking: false, error: '' };
-// What stands in the way of talking (src/talk.js): '' nothing; just opened, and still looking: as it was last time.
-const talkWhy = () => { const t = S && S.talk; return !t ? '' : t.ready === null ? (t.stood === null ? 'looking' : t.stood) : t.ready ? '' : t.why; };
-// Can't talk: gray, and the one word beside it that mends it can be pressed.
-function micOff(why) {
-  const c = S.talk.connect || {}, w = (word, act, title, q) => `<button class="nd${q ? ' q' : ''}" data-mic="${act}"${title ? ` title="${esc(title)}"` : ''}>${esc(word)}</button>`;
-  const word = why === 'looking' ? '' : c.state === 'failed' ? w('Try again', 'connect', c.message)
-    // (On another Mac ChatGPT's page can't come back by itself: it takes this code there.)
-    : c.code ? w(c.code, 'code', 'Copy the code and open ChatGPT')
-      : c.state ? w('Connecting…', 'open', c.state === 'waiting' ? 'Open ChatGPT’s page again' : '', true) : why === 'noplus' ? w('Needs Plus', 'plans', 'Talking needs ChatGPT Plus') : w('Connect ChatGPT', 'connect');
-  return `<div class="row mic v-no" id="micRow"><span class="ico">${MIC}</span><span class="name">Talk</span>${word}</div>`;
-}
-function micRow() {
-  const why = talkWhy();
-  if (why && !['starting', 'live'].includes(VS.state)) return micOff(why);
-  const st = VS.state === 'starting' ? 'starting' : VS.state === 'live' ? (VS.speaking ? 'speaking' : 'live') : VS.error ? 'error' : 'off';
-  const name = { starting: 'Starting…', live: 'Listening…', speaking: 'Speaking…' }[st] || 'Talk to Pylon';
-  const tail = st === 'error' ? `<span class="count micerr" title="${esc(VS.error)}">Didn’t start</span>`
-    : st === 'starting' ? '' : '<span class="kbd">⌥ Space</span>';
-  if (OFF) return `<div class="row mic v-no" id="micRow"><span class="ico">${MIC}</span><span class="name">Talk to Pylon</span><span class="kbd">⌥ Space</span></div>`;
-  return `<button class="row mic v-${st}" id="micRow" title="${st === 'error' ? esc(VS.error) : 'Talk to Pylon (⌥Space)'}"><span class="ico">${MIC}</span><span class="name">${name}</span>${tail}</button>`;
-}
-// Which Mac's Pylon this is, once there's another: the row over Talk to Pylon opens a menu of them.
+/* ---------- The panel's foot: another Mac ---------- */
+// Which Mac's Pylon this is, once there's another: the row at the bottom of the side panel opens a menu of them.
 // (Shown on another Mac, this Pylon's window is drawn there: the row has this Mac's name.)
-// The AI's trouble, one plain line over Talk to Pylon (ember dot: only you can mend it). Opens Settings at AI. (A limit that's
-// used up isn't said here: the conversation that waits for it says so, and Settings has how much is used.)
-function aiRow() {
-  return (S.aiTrouble || []).filter((a) => a.kind !== 'limit').map((a) => `<button class="row airow" data-ai="${esc(a.agent)}" title="${esc(a.line)}">${a.needs ? '<span class="ico"><span class="ui-dot agent"></span></span>' : '<span class="ico"></span>'}<span class="name">${esc(a.short)}</span></button>`).join('');
-}
 // The Mac whose Pylon this is can't be reached (src/there.js): { name, since, task (shown meanwhile, when another was clicked) }.
 let OFF = null;
 api.on('off', (d) => { const was = OFF; OFF = d && d.name ? d : null; if (S && (was || OFF)) renderSide(); });
 function macRow() {
   const d = S.devices;
   if (!d) return '';
-  // Others use this Pylon now: said quietly, and where to see which.
-  const also = !d.on && (d.also || []).length ? `<button class="row macrow" id="alsoRow" title="Settings › Devices"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LAPTOP}</svg></span><span class="name">Also on ${esc(d.also.length > 1 ? `${d.also.length} devices` : d.also[0])}</span></button>` : '';
-  if (!d.on && !d.homes.length) return also;
-  return also + `<button class="row macrow${OFF ? ' ofl' : ''}" id="macRow" aria-haspopup="menu" title="Which Mac’s Pylon is shown"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI.mac}</svg></span><span class="name">${esc(d.on ? d.mac : 'This Mac')}${OFF ? ', offline' : ''}</span><svg class="dn" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.2L8 3.2l3 3M5 9.8l3 3 3-3"/></svg></button>`;
+  if (!d.on && !d.homes.length) return '';
+  return `<button class="row macrow${OFF ? ' ofl' : ''}" id="macRow" aria-haspopup="menu" title="Which Mac’s Pylon is shown"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI.mac}</svg></span><span class="name">${esc(d.on ? d.mac : 'This Mac')}${OFF ? ', offline' : ''}</span><svg class="dn" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.2L8 3.2l3 3M5 9.8l3 3 3-3"/></svg></button>`;
 }
-function renderMic() { const r = $('micRow'); if (r) r.outerHTML = micRow(); }
-function talk(o) {
-  if (!window.Voice) return;
-  if (!(o && o.stop) && (VS.state === 'off' || VS.state === 'error')) talkBegin();
-  else if (VS.state !== 'off') Voice.stop();
-}
-// What the row said of ChatGPT goes once it's connected, or says what it is now.
-function talkNow(st) { const was = S && S.talk && S.talk.line; if (VS.state === 'error' && was && VS.error === was && st.talk && st.talk.line !== was) { VS.error = st.talk.line; if (!VS.error) VS.state = 'off'; renderMic(); } }
-// Only when ChatGPT is there for it: else nothing begins, no microphone either, and the row says what it needs. Pylon only
-// just open, and still looking: that's waited for first.
-let asking = false;
-async function talkBegin() {
-  if (asking) return;
-  asking = true;
-  try {
-    const t = S && S.talk && S.talk.ready !== null ? S.talk : await api.invoke('talk-ready');
-    if (t && t.ready === false) return;
-    VS.state = 'starting'; VS.error = ''; renderMic();
-    await Voice.start();
-  } catch (e) { VS.state = 'error'; VS.error = e.message; renderMic(); } finally { asking = false; }
-}
-async function micAct(act) {
-  if (act === 'code') { const c = (S.talk && S.talk.connect) || {}; await navigator.clipboard.writeText(c.code || '').catch(() => {}); }
-  await (act === 'connect' ? Talk.connect() : act === 'plans' ? Talk.plans() : Talk.open());
-}
-api.on('voice-toggle', (o) => talk(o));
-document.addEventListener('pylon-voice', (ev) => {
-  const e = ev.detail || {};
-  if (e.type === 'state') { VS.state = e.state; if (e.state === 'error') VS.error = e.message || 'Voice didn’t start.'; if (e.state !== 'live') VS.speaking = false; renderMic(); }
-});
-document.addEventListener('pylon-voice-level', (ev) => { const sp = VS.state === 'live' && ev.detail.it > 0.03; if (sp !== VS.speaking) { VS.speaking = sp; renderMic(); } });
 
 function render() {
   if (!S) return;
@@ -1180,10 +1119,6 @@ document.addEventListener('click', async (e) => {
   }
   if (q('#sideHide') || q('#sideShow')) { S.prefs = await api.invoke('side-hidden', { hidden: !S.prefs.panelHidden }); render(); return; }
   if (q('#setBtn')) { api.invoke('show-src', 'settings'); return; }
-  if ((el = q('[data-mic]'))) { micAct(el.dataset.mic).catch((err) => sideToast(plainErr(err))); return; }
-  if (q('#micRow')) { if (!q('.v-no')) talk(); return; }
-  if (q('.airow')) { api.invoke('settings-open', 'ai'); return; }
-  if (q('#alsoRow')) { api.invoke('devices-open'); return; }
   if (q('#macRow')) { const r = $('macRow').getBoundingClientRect(); api.invoke('devices-menu', { x: r.left + 8, y: r.top - 8 }); return; }
   if ((el = q('[data-project]'))) { api.invoke('project-open', el.dataset.project).catch((err) => sideToast(plainErr(err))); return; }
   if ((el = q('[data-task]'))) { S.activeTask = el.dataset.task; api.invoke('open-task', { id: el.dataset.task, at: Date.now() }); renderSide(); return; } // (its row is lit at once)
@@ -1216,7 +1151,7 @@ document.addEventListener('keydown', (e) => {
   if (i < 0 || (e.shiftKey ? i === 0 : i === f.length - 1)) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
 });
 
-api.on('pyl', (st) => { talkNow(st); S = st; render(); });
+api.on('pyl', (st) => { S = st; render(); });
 api.on('prefs', (p) => { if (S) { S.prefs = p; render(); } });
 api.on('add-conn', (p) => openAdd(p));
 api.on('agent-window', (p) => newAgent(p.ws, '', p.page, p.project));

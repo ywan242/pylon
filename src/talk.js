@@ -38,7 +38,7 @@ function setUp({ find, auth, account, changed, other, trace }) {
     let r;
     try { r = await read(o.fresh); } catch (e) { trace('couldn’t look:', e.message); r = is || { why: '' }; }
     lookedAt = Date.now();
-    if (r.unsure) r = is && !o.signed && !o.anew ? is : { why: '', unsure: true };
+    if (r.unsure) r = is && !o.signed ? is : { why: '', unsure: true };
     // (An account that couldn't be told is taken for the one before.)
     const moved = is && ((is.why === '') !== (r.why === '') || is.why !== r.why || (is.who && r.who && is.who !== r.who));
     if (r.who === undefined && is && !moved) r.who = is.who;
@@ -60,8 +60,6 @@ function setUp({ find, auth, account, changed, other, trace }) {
     ask: async () => (is ? view() : look()),
     // The user looks at Pylon again, maybe back from ChatGPT's page: what stands in the way may be gone.
     seen: () => { if (why() && !doing && Date.now() - lookedAt > 60000) look({ fresh: is.why === 'noplus' && Date.now() - freshAt > 5 * 60000 }).catch(() => {}); },
-    // They say it's in order now: a refusal counts no more, and the plan is asked for again.
-    again: () => { no = null; return look({ anew: true, fresh: !!is && !['none', 'signedout'].includes(is.why) }); },
     refused: (w) => { if (w === 'noplus') { no = { why: w, at: Date.now() }; clearTimeout(timer); timer = setTimeout(tell, REFUSED_MS + 1000); if (timer.unref) timer.unref(); tell(); } else look().catch(() => {}); } };
 }
 

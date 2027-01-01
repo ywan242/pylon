@@ -466,7 +466,7 @@ function barRoom() {
   barOver = t;
   if (t) t.wc.send('page:barover', true);
 }
-// The voice bar: at the bottom of the page in the middle, above a task's reply box.
+// The voice bar: at the bottom of the page in the middle, right over a conversation's message box.
 function placeVbar() {
   barRoom();
   if (!vbar || !win || win.isDestroyed() || !vbarBox.visible) return;
@@ -476,9 +476,11 @@ function placeVbar() {
   // A task with a page open beside it: over the conversation, not across both.
   if (a && isTask(a) && pane && pane.open && pane.owner === a.id && pane.rect) {
     const col = Math.round(pane.rect.x * pane.z);
-    if (col > vbarBox.w + 24) b.width = col; // too narrow for it: across both, as before
+    if (col > 260) b.width = col; // (its words give way; too narrow for even those: across both)
   }
-  const bw = Math.min(vbarBox.w, b.width - 24), lift = a && isTask(a) ? 92 + (a.dockCard ? Math.min(a.dockCard * (a.wc.getZoomFactor() || 1), b.height - 240) : 0) : 24;
+  // (10px over the box: its own room for its shadow, 16 under it, and the dock's under the box are counted in both.)
+  const high = a && isTask(a) ? (a.dockHigh === undefined ? 98 : a.dockHigh) : 0, bw = Math.min(vbarBox.w, b.width - (high ? 50 : 24)), // (never wider than the box)
+    lift = high ? Math.min(high * (a.wc.getZoomFactor() || 1), b.height - 148) - 6 : 24;
   const front = a && isTask(a) ? param(a, 'id') : '';
   if (front !== vbarBox.front) { vbarBox.front = front; sendVbar('voice', { type: 'front', id: front }); }
   setBounds(vbar, { x: Math.round(b.x + (b.width - bw) / 2), y: Math.max(b.y, b.y + b.height - vbarBox.h - lift), width: bw, height: vbarBox.h });

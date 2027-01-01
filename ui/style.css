@@ -47,20 +47,9 @@ body.sidehid { --sidew: 0px; }
 body.sidehid #side { visibility: hidden; }
 body.sidehid #strip { padding-left: 92px; }
 body.sidehid #sideShow { display: grid; }
-.row.mic .kbd { margin-left: auto; font-size: calc(var(--fs) - 2.5px); color: var(--side-faint); box-shadow: inset 0 0 0 1px var(--side-line); border-radius: 4px; padding: 0 4px; line-height: 16px; }
-.row.mic.v-starting { color: var(--side-faint); }
-.row.mic.v-live, .row.mic.v-live .ico { color: #2E8B4E; }
-.row.mic.v-speaking, .row.mic.v-speaking .ico { color: var(--accent); }
-.row.mic .micerr { margin-left: auto; color: #C4552D; }
-/* Can't talk: gray, and the word that mends it. */
-.row.mic.v-no, .row.mic.v-no .ico { color: var(--side-faint); } .row.mic.v-no:hover { background: none; } .row.mic.v-no .ico, .row.mic.v-no .name { opacity: .7; }
-.row.mic .nd { flex: none; height: 28px; margin-left: auto; color: var(--accent); white-space: nowrap; } .row.mic .nd.q { color: var(--side-faint); } .row.mic .nd:hover { text-decoration: underline; }
-body.dark .row.mic.v-live, body.dark .row.mic.v-live .ico { color: #6FD08C; }
-/* The AI's trouble, over Talk to Pylon: plain, dim words. */
-.row.airow { color: var(--side-dim); }
-.row.airow .ico { display: inline-flex; align-items: center; justify-content: center; }
-/* Which Mac's Pylon is shown, over Talk to Pylon. */
-.row.macrow.ofl, .row.macrow.ofl .ico { color: var(--side-dim); } .row.mic.v-no .kbd { opacity: .5; }
+/* Which Mac's Pylon is shown: nothing there, nor its line, while no other is connected. */
+.foot:not(:has(.row)) { display: none; }
+.row.macrow.ofl, .row.macrow.ofl .ico { color: var(--side-dim); }
 .row.macrow .dn { margin-left: auto; flex: none; color: var(--side-faint); }
 /* Connect a device. */
 #dvForm { width: 480px; }

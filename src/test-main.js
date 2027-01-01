@@ -22,12 +22,13 @@ const crypto = require('crypto');
 //   sites-main: ensureWebTab
 //   state-main: atWork
 //   tabs-main: openTask showSource
+//   talk-main: talkLook
 //   window-main: setTestQuit askQuit frameBg
 //   workspaces-main: bundle turnKeys
 let devices, TRACE, panelNow, pieces, writeJson, setTestQuit, askQuit, quiet, atWork, pylonReport, setTestAuth, agentStatus,
   sendPages, checkSetup, aiClear, conns, wireTask, lastTurn, aiView, openTask, bundle, wsOfTask, ensureWebTab, signWaits,
   showTab, openDesign, pylon, apps, kindOf, showSource, isTask, param, openNote, cmdScope, pylContext, turnKeys, paneNow,
-  askUser, othersBusy, frameBg, usageAnew;
+  askUser, othersBusy, frameBg, usageAnew, talkLook;
 function take(o) {
   ({ devices = devices, TRACE = TRACE, panelNow = panelNow, pieces = pieces, writeJson = writeJson, setTestQuit = setTestQuit,
     askQuit = askQuit, quiet = quiet, atWork = atWork, pylonReport = pylonReport, setTestAuth = setTestAuth,
@@ -36,7 +37,7 @@ function take(o) {
     ensureWebTab = ensureWebTab, signWaits = signWaits, showTab = showTab, openDesign = openDesign, pylon = pylon, apps = apps,
     kindOf = kindOf, showSource = showSource, isTask = isTask, param = param, openNote = openNote, cmdScope = cmdScope,
     pylContext = pylContext, turnKeys = turnKeys, paneNow = paneNow, askUser = askUser, othersBusy = othersBusy,
-    frameBg = frameBg, usageAnew = usageAnew } = o);
+    frameBg = frameBg, usageAnew = usageAnew, talkLook = talkLook } = o);
 }
 
 // What's on screen, bottom to top: { v, b: its place in the window }, with the views laid over another one.
@@ -81,7 +82,7 @@ async function testCommand(cmd, arg) {
   if (cmd === 'test-fake-ai') {
     // How much of its plan is used, as ai-usage.js would say it: {claude: {plan: 'Max', windows: [{name: 'week', used: 91, resets: …}], full: false, until: 0}}.
     // Shown as signed out: {claude: false, codex: false, antigravity: false}; null shows them as they are.
-    setTestAuth(arg || null); usageAnew();
+    setTestAuth(arg || null); usageAnew(); await talkLook();
     const st = await agentStatus();
     sendPages('status', st);
     checkSetup();
