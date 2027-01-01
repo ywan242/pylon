@@ -57,7 +57,7 @@ relay as the `pylon-relay` service with its data in `/var/lib/pylon/relay`, and 
 security updates. To update the relay later, run them all again. `relay/phone` is
 Pylon on the phone, at `/phone/`.
 
-It also answers STUN on UDP 3478, so two devices can find a direct way (docs/DEVICES.md): that port has to be open at the
+It also answers STUN on UDP 3478 and 3479, so two devices can find a direct way (docs/DEVICES.md): those ports have to be open at the
 server's host too. Without it all goes over the relay, as with any firewall in between.
 
 `relay/usage.js` takes in the daily usage reports at `/usage`: a service (`pylon-usage`) and a user of its own beside the

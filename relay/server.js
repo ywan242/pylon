@@ -316,7 +316,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 // Two devices that connect directly (src/ways.js) ask here how they look from outside (STUN, RFC 8489: a question of 20 bytes or
-// more, its sender's address as the answer). Nothing of it is kept. The port is closed or taken: they stay on the relay.
+// more, its sender's address as the answer), on two ports: a router may show another port to each. Nothing of it is kept. The port is closed or taken: they stay on the relay.
 const STUN = Number(process.env.STUN_PORT) || 3478, COOKIE = Buffer.from('2112a442', 'hex');
 function stunAnswer(q, from) {
   if (q.length < 20 || q.readUInt16BE(0) !== 1 || !q.subarray(4, 8).equals(COOKIE) || q.readUInt16BE(2) !== q.length - 20) return null;
@@ -333,11 +333,11 @@ function stunAnswer(q, from) {
   for (let i = 0; i < ip.length; i++) a[28 + i] = ip[i] ^ q[4 + i];
   return a;
 }
-function stun(type) {
+function stun(port, type) {
   const s = dgram.createSocket({ type });
   s.on('message', (q, from) => { const a = stunAnswer(q, from); if (a) s.send(a, from.port, from.address, () => {}); });
-  s.on('error', (e) => { try { s.close(); } catch (x) { /* closed */ } if (type === 'udp6' && e.code !== 'EADDRINUSE') stun('udp4'); else console.error('STUN:', e.message); });
-  s.bind(STUN); // (udp6 takes both)
+  s.on('error', (e) => { try { s.close(); } catch (x) { /* closed */ } if (type === 'udp6' && e.code !== 'EADDRINUSE') stun(port, 'udp4'); else console.error('STUN:', e.message); });
+  s.bind(port); // (udp6 takes both)
 }
-stun('udp6');
+for (const p of [STUN, STUN + 1]) stun(p, 'udp6');
 server.listen(PORT, () => console.log(`Pylon relay on :${PORT} (${DIR})`));

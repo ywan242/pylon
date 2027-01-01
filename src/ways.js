@@ -14,8 +14,8 @@ const AGAIN = [4000, 15000, 60000, 300000], SAME_MS = 600000;
 // What makes a direct connection, where there's one to be had: set by src/main.js on a Mac and by the phone's app.
 let make = null;
 const use = (fn) => { make = fn; };
-// Where a device learns its own address from outside: the relay's own machine.
-const stunOf = (relay) => `stun:${new URL(relay).hostname}:3478`;
+// Where a device learns its own address from outside: the relay's own machine, on two ports (ui/direct-peer.js says why).
+const stunOf = (relay) => [3478, 3479].map((p) => `stun:${new URL(relay).hostname}:${p}`);
 
 class Ways {
   constructor(link) { this.l = link; this.p = null; this.on = false; this.can = false; this.tries = 0; this.n = 0; this.ended = false; this.moved = 0; this.from = 0; this.sum = 0; this.busy = 0; }
@@ -38,7 +38,7 @@ class Ways {
   peer() {
     const n = ++this.n, mine = (fn) => (x) => { if (this.n === n && !this.ended) fn(x); };
     return make({ stun: stunOf(this.l.room.base), who: this.l.who, offers: !this.l.home,
-      open: mine(() => { this.on = true; this.tries = 0; this.moved = this.busy = Date.now(); clearInterval(this.watch); this.watch = setInterval(() => this.look(), 500); this.l.emit('way', 'direct'); this.l.flush(); }),
+      open: mine(() => { this.on = true; this.tries = 0; this.moved = this.busy = this.looked = Date.now(); clearInterval(this.watch); this.watch = setInterval(() => this.look(), 500); this.l.emit('way', 'direct'); this.l.flush(); }),
       note: mine((s) => { this.moved = Date.now(); this.l.heardBy(s); }), moved: mine(() => { this.moved = Date.now(); }), over: mine(() => this.fell()) });
   }
   async try() {
@@ -72,7 +72,9 @@ class Ways {
   }
   // Something went straight and isn't said to have come: on a slow line it still moves; else it goes over the relay.
   look() {
-    const S = this.l.S, t = Date.now();
+    const S = this.l.S, t = Date.now(), held = t - this.looked > STUCK_MS / 2;
+    this.looked = t;
+    if (held) this.moved = t; // (this device itself stood still, as at its start: what came meanwhile isn't read yet)
     if (S && t - this.moved > STUCK_MS) for (const x of S.sent.values()) if (x.at && x.straight && t - x.at > STUCK_MS) { this.fell('cut'); return; }
     // Little to carry for a while: the other side is told, and closes it.
     if (!this.l.home && t - this.busy > CALM_MS && !this.rests) { this.rests = true; this.l.send({ dw: { rest: 1 } }); }
