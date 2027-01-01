@@ -28,16 +28,17 @@ const DRAG = (() => {
   }
 
   /* ---------- Where it would go ---------- */
-  // The rows as they stand (a row still on its way counts as there): by workspace, its label first.
+  // The rows as they stand (a row still on its way counts as there): by workspace, its label first. gone: archived or moved
+  // away since the drag began, and still drawn: nothing goes on it or beside it.
   function spaces() {
     const off = mid().scrollTop, at = (el) => ({ el, top: el.offsetTop - off, end: el.offsetTop - off + el.offsetHeight });
     return [...list().querySelectorAll('.wsg')].filter((g) => !g.classList.contains('taken')).map((g) => {
-      const l = g.querySelector('.wsl'), w = { ...at(l), id: l.dataset.wsl || '', box: g, rows: [], slot: null };
+      const l = g.querySelector('.wsl'), w = { ...at(l), id: l.dataset.wsl || '', gone: !S.ws.list.some((x) => x.id === l.dataset.wsl), box: g, rows: [], slot: null };
       for (const el of g.querySelectorAll('.tlist > .trow, .tlist > .dslot')) {
         if (!el.offsetParent) continue;
         if (el === D.slot) { w.slot = at(el); continue; }
         const p = el.dataset.project && projectBy(el.dataset.project), t = !p && taskBy(el.dataset.task);
-        if (p || t) w.rows.push({ ...at(el), id: (p || t).id, p, t, there: !!(p || t).there, d: p ? 0 : Number(el.dataset.d) || 0 });
+        if (p || t || keyOf(el)) w.rows.push({ ...at(el), id: keyOf(el), p, t, gone: (p || t || {}).ws !== w.id || (!!t && D.ups.has(t.id) && D.ups.get(t.id) !== upOf(t)), there: !!(p || t || {}).there, d: p ? 0 : Number(el.dataset.d) || 0 });
       }
       w.end = Math.max(w.end, ...w.rows.map((r) => r.end), w.slot ? w.slot.end : 0);
       return w;
@@ -45,6 +46,7 @@ const DRAG = (() => {
   }
   // An agent between rows a and b of workspace w (either may be none). Where a project ends, two places meet: in it, or out.
   function between(w, a, b, from, x) {
+    if ((a && a.gone) || (b && b.gone)) return null;
     const own = b && b.t && !b.there ? b : null;
     if (b && b.t && b.there) return null;
     const least = b ? (b.p ? 1 : b.d) : 0, most = Math.max(own ? own.d : 0, !a || a.there ? 0 : a.p ? 1 : a.d);
@@ -55,33 +57,39 @@ const DRAG = (() => {
     else if (!d) at = { in: w.id, before: '' };
     else if (a.p) at = { in: a.id, before: '' };
     else { let t = a.t; for (let n = a.d; n > d; n--) t = taskBy(upOf(t)); at = { in: upOf(t), before: '' }; }
-    return D.pinned && at.in !== w.id ? null : { ...at, ws: w.id, d, tip: b ? b.el : null, box: w.box };
+    return D.pinned && at.in !== w.id ? null : { ...at, ws: w.id, d, by: [a && a.el, b && b.el, w.el], tip: b ? b.el : null, box: w.box };
   }
   function agentAt(W, y, x) {
     const w = W.filter((g) => g.top <= y).pop() || W[0], R = w.rows;
-    const onto = (r) => (r ? !r.there && !(D.pinned && r.p) && { on: r.el, kind: r.p ? 'project' : 'agent', id: r.id, ws: w.id } : { on: w.el, kind: 'ws', id: w.id, ws: w.id }) || null;
+    if (w.gone) return null;
+    const onto = (r) => (r ? !r.there && !(D.pinned && r.p) && { on: r.el, by: [r.el], kind: r.p ? 'project' : 'agent', id: r.id, ws: w.id } : { on: w.el, by: [w.el], kind: 'ws', id: w.id, ws: w.id }) || null;
     if (!w.box.querySelector('.tlist') || y < w.el.offsetTop - mid().scrollTop + w.el.offsetHeight) return onto(null);
     if (w.slot && y >= w.slot.top && y < w.slot.end + 1) { const i = R.findIndex((r) => r.top >= w.slot.end); return between(w, i < 0 ? R[R.length - 1] : R[i - 1], R[i], '', x); }
     const i = R.findIndex((r) => y < r.end + 1);
     if (i < 0) return between(w, R[R.length - 1], null, 'a', x);
-    const r = R[i], part = (y - r.top) / (r.end - r.top), over = () => between(w, R[i - 1], r, 'b', x), after = () => between(w, r, R[i + 1], 'a', x);
+    if (R[i].gone) return null;
+    const r = R[i], part = (y - r.top) / (r.end - r.top), beside = part < 0.25 ? R[i - 1] : part > 0.75 ? R[i + 1] : null;
+    if (beside && beside.gone) return null;
+    const over = () => between(w, R[i - 1], r, 'b', x), after = () => between(w, r, R[i + 1], 'a', x);
     return (part < 0.25 ? over() : part > 0.75 ? after() : onto(r)) || onto(r) || (part < 0.5 ? over() || after() : after() || over());
   }
   function projectAt(W, y) {
     const w = W.filter((g) => g.top <= y).pop() || W[0], other = w.id !== D.ws;
-    if (other && !D.theirs) return null;
-    if (other && (!w.box.querySelector('.tlist') || y < w.el.offsetTop - mid().scrollTop + w.el.offsetHeight)) return { on: w.el, kind: 'ws', id: w.id, ws: w.id };
+    if (w.gone || (other && !D.theirs) || w.rows.some((r) => r.gone && y >= r.top && y < r.end + 1)) return null;
+    if (other && (!w.box.querySelector('.tlist') || y < w.el.offsetTop - mid().scrollTop + w.el.offsetHeight)) return { on: w.el, by: [w.el], kind: 'ws', id: w.id, ws: w.id };
     // Each project with its agents is one block: over its upper half before it, else after it.
-    const P = w.rows.filter((r) => r.p), rest = w.rows.find((r) => r.t && !projectBy(r.t.project));
+    const P = w.rows.filter((r) => r.p || (r.gone && r.el.dataset.project)), rest = w.rows.find((r) => r.t && !projectBy(r.t.project));
     const end = (i) => (P[i + 1] ? P[i + 1].top : rest ? rest.top : w.end), n = P.find((p, i) => y < (p.top + w.rows.filter((r) => r.top < end(i)).pop().end) / 2);
-    return { in: w.id, before: n ? n.id : '', ws: w.id, d: 0, tip: n ? n.el : rest ? rest.el : null, box: w.box };
+    if (n && n.gone) return null;
+    return { in: w.id, before: n ? n.id : '', ws: w.id, d: 0, by: [n && n.el, w.el], tip: n ? n.el : rest ? rest.el : null, box: w.box };
   }
   function spaceAt(W, y) {
     // (The list got short under the hand: until it has moved half a label's step, it's still where it was.)
     if (!D.far && Math.abs(y - D.py) < 16) return null;
     D.far = true;
     const n = W.find((w) => y < (w.top + w.el.offsetHeight / 2));
-    return { in: '', before: n ? n.id : '', ws: '', d: 0, tip: n ? n.box : null, box: null };
+    if (n && n.gone) return null;
+    return { in: '', before: n ? n.id : '', ws: '', d: 0, by: [n && n.el], tip: n ? n.box : null, box: null };
   }
   function find(x, y) {
     const m = mid().getBoundingClientRect(), W = spaces();
@@ -128,7 +136,15 @@ const DRAG = (() => {
       D.open = { id, box, body, chev };
     }, HOLD);
   }
-  function look() { if (!D || D.done || !D.slot) return; const to = find(D.x, D.y); show(to); hold(to); }
+  function look() {
+    if (!D || D.done || !D.slot) return;
+    // Where it would go has just left: back to its old place. The rows close up under the hand, so it's there until that moves on.
+    if (D.to && D.S !== S) { const gone = spaces().flatMap((w) => [w, ...w.rows]).filter((r) => r.gone).map((r) => r.el); if (D.to.by.some((el) => gone.includes(el))) D.lost = [D.x, D.y]; }
+    D.S = S;
+    if (D.lost && Math.hypot(D.x - D.lost[0], D.y - D.lost[1]) >= 14) D.lost = null;
+    const to = D.lost ? null : find(D.x, D.y);
+    show(to); hold(to);
+  }
   // Near the list's top or bottom, it scrolls: the nearer, the faster.
   function roll(t) {
     if (!D || D.done) return;
@@ -159,7 +175,8 @@ const DRAG = (() => {
     // (An agent may also be dropped on a project's page, on a person: that reads its number in the type, all that's told before the drop.)
     e.dataTransfer.effectAllowed = agent ? 'copyMove' : 'move';
     if (agent) { e.dataTransfer.setData('text/plain', id); e.dataTransfer.setData(`pylon/agent-${id}`, id); } else e.dataTransfer.setData(`pylon/${kind}`, id);
-    D = { kind, id, r, px: e.clientX, py: e.clientY, ws: (t || p || { ws: id }).ws, theirs: !!(p && p.there), pinned: !!(t && t.assistant), x: e.clientX, y: e.clientY, d: 0, to: null, over: '', subs: kind === 'ws' ? [] : teamOf(id) };
+    const ups = new Map((S.tasks || []).filter((x) => x.agent).map((x) => [x.id, upOf(x)]));
+    D = { kind, id, r, ups, px: e.clientX, py: e.clientY, ws: (t || p || { ws: id }).ws, theirs: !!(p && p.there), pinned: !!(t && t.assistant), x: e.clientX, y: e.clientY, d: 0, to: null, over: '', subs: kind === 'ws' ? [] : teamOf(id) };
   });
   function begin(r) {
     const s = D.slot = document.createElement('div'); s.className = 'dslot';
@@ -185,11 +202,11 @@ const DRAG = (() => {
   document.addEventListener('dragover', (e) => {
     if (!D || D.done) return;
     e.preventDefault(); e.dataTransfer.dropEffect = 'move';
-    if (e.clientX === D.x && e.clientY === D.y && D.seen) return;
+    if (e.clientX === D.x && e.clientY === D.y && D.seen === S) return;
     D.x = e.clientX; D.y = e.clientY;
     // (The system begins a drag after 2px, which a hand that only clicks moves too: nothing shows before 4.)
     if (!D.slot && Math.hypot(D.x - D.px, D.y - D.py) >= FAR) begin(D.r);
-    D.seen = !!D.slot; look();
+    D.seen = D.slot ? S : null; look();
   });
   document.addEventListener('dragleave', (e) => { if (D && !D.done && !e.relatedTarget) { D.x = -1; look(); } });
   document.addEventListener('drop', (e) => { if (!D || D.done) return; e.preventDefault(); if (!D.slot) {

@@ -50,25 +50,26 @@ function place(key, live, id, before) {
   const next = Object.assign({}, all(), { [key]: l });
   // An agent or a project is in one list only.
   const kind = key.split(':')[0] + ':';
-  if (key.includes(':')) for (const k of Object.keys(next)) if (k !== key && k.startsWith(kind) && next[k].includes(id)) next[k] = next[k].filter((x) => x !== id);
+  if (key.includes(':')) for (const k of Object.keys(next)) if (k !== key && k.startsWith(kind) && Array.isArray(next[k]) && next[k].includes(id)) next[k] = next[k].filter((x) => x !== id);
   KEEP.writeJson(file, next);
   kept = next;
 }
 
 // One drop: where it goes and its place there. a: { kind: agent | project | ws, id, before ('' : last), and where to:
 // parent (an agent), project or ws }. The move itself is the one there always was, with what it refuses; refused, the
-// order stays too. o: { workspaces(), projects(), rows(), agentUnder, agentProject, agentMove, visitMove }. → whether it's done.
+// order stays too; so it does when the one it should stand before has left that place meanwhile. o: { workspaces(), projects(), rows(), agentUnder, agentProject, agentMove, visitMove }. → whether it's done.
 function put(a, o) {
   const id = String(a.id || ''), before = String(a.before || ''), one = (l, x) => l.find((y) => y.id === String(x || ''));
   if (a.kind === 'ws') {
     const l = o.workspaces();
-    if (!one(l, id)) return false;
+    if (!one(l, id) || (before && !one(l, before))) return false;
     place('workspaces', l.map((w) => w.id), id, before);
     return true;
   }
   if (a.kind === 'project') {
     const p = one(o.projects(), id), ws = String(a.ws || (p || {}).ws || '');
     if (!p || !one(o.workspaces(), ws)) return false;
+    if (before && (one(o.projects(), before) || {}).ws !== ws) return false;
     if (p.ws !== ws && !(p.there && o.visitMove(id, ws))) return false; // (the user's own stay in their workspace)
     place('projects:' + ws, o.projects().filter((x) => x.ws === ws).map((x) => x.id), id, before);
     return true;
@@ -76,7 +77,7 @@ function put(a, o) {
   const rows = o.rows(), by = new Map(rows.map((t) => [t.id, t])), t = by.get(id), up = a.parent && by.get(String(a.parent));
   if (a.kind !== 'agent' || !t || !t.agent || t.there || (a.parent && (!up || !up.agent || up.there))) return false;
   const pj = !a.parent && a.project && one(o.projects(), a.project), ws = !a.parent && !a.project && one(o.workspaces(), a.ws || t.ws), to = up || pj || ws;
-  if (!to || to.there) return false;
+  if (!to || to.there || (before && (!by.has(before) || placeOf(by.get(before), by) !== to.id))) return false;
   if (placeOf(t, by) !== to.id && !(up ? o.agentUnder(id, up.id) : pj ? o.agentProject(id, pj.id) : t.ws !== ws.id ? o.agentMove(id, ws.id) : o.agentUnder(id, ''))) return false;
   const now = o.rows(), then = new Map(now.map((x) => [x.id, x]));
   if (placeOf(then.get(id) || {}, then) !== to.id) return false;
