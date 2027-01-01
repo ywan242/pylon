@@ -64,7 +64,7 @@ const { VERSION } = require('./mcp');
 //   things-main: sheetsConn sheetPath openSheet sheetOp calIcs filesConn filesPath filesViewUrl filesView videosConn videoMain
 //     videoGo openVideo videoSavedNow setVideoSaved dashboardsConn dashView openDashboard dashAsk dashRefresh tileStop
 //     dashTick calState calGo calDay
-//   voice-main: voiceNew
+//   voice-main: voiceNew talkMark
 //   window-main: prefs usedThere confirmOwner clearData
 //   workspaces-main: bundle switchWs wsList pageWs wsEmpty removeWs restoreWs ofPylon assistant
 let prefs, bare, setSideHidden, openSettings, welcomeStart, inWelcome, usageTold, sendPages, googleView, googleDo, aiTry,
@@ -81,7 +81,7 @@ let prefs, bare, setSideHidden, openSettings, welcomeStart, inWelcome, usageTold
   THINGS, asks, thingKey, theirsOpen, shelfOpen, openThing, attachThumb, fileUrl, fileView, keyWaits, answeredHere, answer,
   payWaits, cards, billingFrom, sheetSays, shareNow, sheetsConn, shareCommand, sheetPath, openConn, openSheet, sheetOp,
   sheetOut, saveTo, safeName, calIcs, filesConn, shelf, madeKey, shelfView, shelfPin, shelfRename, shelfReveal, openFiles,
-  filesPath, filesViewUrl, filesView, wsAgents, assistant, voiceNew, openTask, notesConn, openNote, noteTab, closeTab,
+  filesPath, filesViewUrl, filesView, wsAgents, assistant, voiceNew, talkMark, openTask, notesConn, openNote, noteTab, closeTab,
   designsConn, hostId, homeTask, designGo, me, askOf, sendAsks, oldReply, oldChange, undoChange, commentCommand, theirsCommand,
   commentUndo, commentShow, commentOf, sendComments, openDesign, theirsLink, beside, linkedDesign, videosConn, videoMain,
   videoGo, openVideo, videoSavedNow, setVideoSaved, dashboardsConn, dashView, openDashboard, dashAsk, dashRefresh, tileStop,
@@ -124,7 +124,7 @@ function take(o) {
     sheetOp = sheetOp, sheetOut = sheetOut, saveTo = saveTo, safeName = safeName, calIcs = calIcs, filesConn = filesConn,
     shelf = shelf, madeKey = madeKey, shelfView = shelfView, shelfPin = shelfPin, shelfRename = shelfRename,
     shelfReveal = shelfReveal, openFiles = openFiles, filesPath = filesPath, filesViewUrl = filesViewUrl, filesView = filesView,
-    wsAgents = wsAgents, assistant = assistant, voiceNew = voiceNew, openTask = openTask, notesConn = notesConn,
+    wsAgents = wsAgents, assistant = assistant, voiceNew = voiceNew, talkMark = talkMark, openTask = openTask, notesConn = notesConn,
     openNote = openNote, noteTab = noteTab, closeTab = closeTab, designsConn = designsConn, hostId = hostId, homeTask = homeTask,
     designGo = designGo, me = me, askOf = askOf, sendAsks = sendAsks, oldReply = oldReply, oldChange = oldChange,
     undoChange = undoChange, commentCommand = commentCommand, theirsCommand = theirsCommand, commentUndo = commentUndo,
@@ -372,7 +372,7 @@ async function pageCommand(t, cmd, arg) {
       const task = conns.task(String(a.id));
       if (!task) return null;
       const S = bundle(wsOfTask(task));
-      return KEEP.once([S.notes, S.designs, S.dashboards, designs], () => taskGet(task, a, t));
+      return KEEP.once([S.notes, S.designs, S.dashboards, designs], () => { const v = taskGet(task, a, t); return v && Object.assign(v, { talk: talkMark(task) }); });
     }
     // What's written to it and not sent yet, kept over a restart: { text, files }. (On whichever screen it's open.)
     case 'draft-keep': {
@@ -413,8 +413,10 @@ async function pageCommand(t, cmd, arg) {
       stack();
       return true;
     }
-    // How tall the card above its message box is: the voice bar keeps clear of it.
-    case 'dock-card': t.dockCard = Math.max(0, Math.min(600, Number(a) || 0)); placeVbar(); return true;
+    // How tall its message box is, with the card above it: the voice bar stands over it.
+    case 'dock-high': t.dockHigh = Math.max(0, Math.min(900, Number(a) || 0)); placeVbar(); return true;
+    // Talk, in its message box: a call with that agent. The window has the microphone.
+    case 'talk-begin': send('voice-toggle', { to: String(a || '') }); return true;
     case 'pane-nav': {
       const p = paneNow() || (paneSite() || {}).t;
       if (!p || p.id !== a.tab) return false;

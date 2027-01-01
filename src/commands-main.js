@@ -25,30 +25,30 @@ const ORDER = require('./order');
 //   state-main: pylState projectList
 //   tabs-main: keysBack openSettings pagesHere goneTo normalize keysHere newTab showSource selectTab closeTab openTask along
 //     giveKeys dialogShut
-//   talk-main: talkOk talkCmd
+//   talk-main: talkOk talkAsk
 //   taskview-main: taskList
 //   test-main: testCommand
-//   voice-main: voicePhoneNow voiceAtNow call setVoiceLast setVoicePhone setVoiceAt setVoiceSent frontTask voiceTurn voiceMay
+//   voice-main: voicePhoneNow voiceAtNow call setVoiceLast setVoicePhone setVoiceAt setVoiceSent frontTask voiceSoon voiceTurn voiceMay
 //     voiceHome voiceToNow setVoiceSeen setVoiceView voiceSide voiceTalks voiceToLine
 //   window-main: prefs usedThere
 //   workspaces-main: turnKeys switchWs bundle removeWs
 let conns, answer, asksLive, refusals, cmdScope, pylon, keepOk, taskName, turnKeys, taskRunners, stillWaiting, runTask, placeNote,
   stack, keysBack, prefs, TEST_COPY, testCommand, farSite, pylState, devices, send, settings, linkJoin, openSettings,
-  voicePhoneNow, voiceAtNow, sendVbar, call, setVoiceLast, usedThere, pagesHere, voice, setVoicePhone, setVoiceAt, setVoiceSent,
+  voicePhoneNow, voiceAtNow, voiceSoon, sendVbar, call, setVoiceLast, usedThere, pagesHere, voice, setVoicePhone, setVoiceAt, setVoiceSent,
   frontTask, voiceTurn, voiceMay, voiceHome, voiceToNow, setVoiceSeen, onScreen, setVoiceView, trace, agentsLive, workspaces,
   wsOfTask, voiceSide, voiceTalks, voiceToLine, kindOf, goneTo, normalize, keysHere, newTab, showSource, connsWs, tabManual,
   commentToggle, connsWsCheck, selectTab, closeTab, openConn, setUpGo, settingUp, pushState, awayNow, sideHidden, wsNow,
   switchWs, openTask, setSideHidden, renameTask, agentFiles, openFiles, shelfPin, bundle, deleteTask, along, giveKeys,
   agentMake, commentPage, commentPick, showBeside, paneKey, agentMove, agentUnder, agentProject, openProject, projectNew,
   projects, sendPages, openOwn, visits, projectArchive, projectAdd, agentSystem, agentMemPath, memOf, memPath, removeWs,
-  siteSuggest, mailNow, wsView, dialogShut, connAdd, accountsOf, talkOk, talkCmd, visitMove, projectList, taskList;
+  siteSuggest, mailNow, wsView, dialogShut, connAdd, accountsOf, talkOk, talkAsk, visitMove, projectList, taskList;
 function take(o) {
   ({ conns = conns, answer = answer, asksLive = asksLive, refusals = refusals, cmdScope = cmdScope, pylon = pylon, keepOk = keepOk,
     taskName = taskName, turnKeys = turnKeys, taskRunners = taskRunners, stillWaiting = stillWaiting, runTask = runTask,
     placeNote = placeNote, stack = stack, keysBack = keysBack, prefs = prefs, TEST_COPY = TEST_COPY, testCommand = testCommand,
     farSite = farSite, pylState = pylState, devices = devices, send = send, settings = settings, linkJoin = linkJoin,
     openSettings = openSettings, voicePhoneNow = voicePhoneNow, voiceAtNow = voiceAtNow, sendVbar = sendVbar, call = call,
-    setVoiceLast = setVoiceLast, usedThere = usedThere, pagesHere = pagesHere, voice = voice, setVoicePhone = setVoicePhone,
+    setVoiceLast = setVoiceLast, voiceSoon = voiceSoon, usedThere = usedThere, pagesHere = pagesHere, voice = voice, setVoicePhone = setVoicePhone,
     setVoiceAt = setVoiceAt, setVoiceSent = setVoiceSent, frontTask = frontTask, voiceTurn = voiceTurn, voiceMay = voiceMay,
     voiceHome = voiceHome, voiceToNow = voiceToNow, setVoiceSeen = setVoiceSeen, onScreen = onScreen, setVoiceView = setVoiceView,
     trace = trace, agentsLive = agentsLive, workspaces = workspaces, wsOfTask = wsOfTask, voiceSide = voiceSide,
@@ -63,7 +63,7 @@ function take(o) {
     projectNew = projectNew, projects = projects, sendPages = sendPages, openOwn = openOwn, visits = visits,
     projectArchive = projectArchive, projectAdd = projectAdd, agentSystem = agentSystem, agentMemPath = agentMemPath,
     memOf = memOf, memPath = memPath, removeWs = removeWs, siteSuggest = siteSuggest, mailNow = mailNow, wsView = wsView,
-    dialogShut = dialogShut, connAdd = connAdd, accountsOf = accountsOf, talkOk = talkOk, talkCmd = talkCmd,
+    dialogShut = dialogShut, connAdd = connAdd, accountsOf = accountsOf, talkOk = talkOk, talkAsk = talkAsk,
     visitMove = visitMove, projectList = projectList, taskList = taskList } = o);
 }
 
@@ -155,8 +155,6 @@ async function command(cmd, arg) {
     case 'device-link-copy': return devices.link().then((r) => { clipboard.writeText(r.url); return true; });
     case 'device-link-cancel': return devices.linkCancel();
     case 'device-link-join': return linkJoin(arg);
-    case 'devices-open': openSettings('devices'); return true;
-    case 'settings-open': openSettings(String(arg || '')); return true;
     case 'devices-menu': return devices.menu({ x: Number(arg && arg.x) || 0, y: Number(arg && arg.y) || 0 }, () => openSettings('devices'));
     // Voice: the window's WebRTC offer in, Codex's answer out (src/voice.js).
     case 'voice-level': if (voicePhoneNow() || voiceAtNow() !== SCR.now()) return true; sendVbar('voice-level', arg); if (arg && arg.me > 0.1) call.heard(); if (arg && (arg.me > 0.04 || arg.it > 0.04)) setVoiceLast(Date.now()); return true;
@@ -169,8 +167,8 @@ async function command(cmd, arg) {
       if (voicePhoneNow()) { await voice.stop('taken'); setVoicePhone(null); }
       if (voiceAtNow() !== SCR.now() && voice.state() !== 'off') { voiceAtNow().run(() => send('voice-toggle', { stop: true })); await voice.stop(); }
       setVoiceAt(SCR.now()); setVoiceSent({});
-      // Started at an agent's conversation, it's that agent they talk to.
-      { const f = frontTask(); voiceTurn(f && f.kind === 'agent' && voiceMay(f.id) ? f.id : voiceHome()); call.begin(voiceToNow()); }
+      // Started at an agent's conversation (to: by its Talk), it's that agent they talk to.
+      { const f = (arg && arg.to && conns.task(String(arg.to))) || frontTask(); voiceTurn(f && f.kind === 'agent' && voiceMay(f.id) ? f.id : voiceHome()); call.begin(voiceToNow()); }
       setVoiceSeen(new Map(conns.tasks.map((x) => [x.id, x.status])));
       // What the voice knows from the start, gathered while Codex starts the call (it's needed only at the end).
       const t0 = Date.now();
@@ -184,9 +182,11 @@ async function command(cmd, arg) {
       });
       return voice.start(String((arg || {}).sdp || ''), now, voiceToLine(voiceTalks()));
     }
-    // Is ChatGPT connected for it, and connecting it from there (talk-main.js).
-    case 'talk-ready': case 'talk-connect': case 'talk-connect-open': case 'talk-connect-stop': case 'talk-plans': return talkCmd(cmd, arg);
-    case 'voice-stop': return !voicePhoneNow() && voiceAtNow() === SCR.now() ? voice.stop() : true;
+    // Is ChatGPT connected for it (talk-main.js)?
+    case 'talk-ready': return talkAsk();
+    // It begins, or couldn't: said before the voice itself has anything to say.
+    case 'voice-soon': voiceSoon(arg || {}); return true;
+    case 'voice-stop': voiceSoon({ state: 'off' }); return !voicePhoneNow() && voiceAtNow() === SCR.now() ? voice.stop() : true;
     // How long each part of a start took, from the click (ui/voice.js): for pyl pylon log.
     case 'voice-times': { const m = arg || {}; trace('voice', `start: microphone ${m.mic} ms, call answered ${m.answer} ms, sound through ${m.connected} ms, listening ${m.ready} ms`); return true; }
     case 'navigate': if (!String(arg || '').trim()) return false; if (t && kindOf(t) === 'web') { goneTo(t); t.go(normalize(arg)); keysHere(t); } else tabs.open(normalize(arg)); return true;

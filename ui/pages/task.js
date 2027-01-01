@@ -476,8 +476,8 @@ function buildTask() {
   // The row at work isn't in what scrolls: the wheel over it scrolls the conversation all the same.
   $('rowat').addEventListener('wheel', (e) => { if (e.ctrlKey || !e.deltaY) return; sc.dispatchEvent(new WheelEvent('wheel', { deltaY: e.deltaY, deltaMode: e.deltaMode })); sc.scrollTop += e.deltaY; }, { passive: true });
   new ResizeObserver(() => { if (T.atEnd) sc.scrollTop = sc.scrollHeight; }).observe(sc);
-  // (For the voice bar, which keeps clear of a card.)
-  new ResizeObserver(() => { const x = $('dcard') && $('dcard').firstElementChild, h = x ? x.offsetHeight + 10 : 0; if (h !== T.cardH) { T.cardH = h; api.invoke('dock-card', h); } }).observe($('dock'));
+  // (For the voice bar, which stands right over it: the box, as tall as what's written in it, and the card above it.)
+  new ResizeObserver(() => { const h = $('dock').offsetHeight; if (h !== T.dockH) { T.dockH = h; api.invoke('dock-high', h); } }).observe($('dock'));
   T.built = 'task';
 }
 // A step, said in a few plain words with an icon, from its pyl command and what it printed:
@@ -705,7 +705,7 @@ function renderDock(t, cur, busy, working) {
     // The card and the chip each have a place of their own, so the box stays put as they come and go.
     // Its AI has trouble (signed out, its limit…): one quiet line says so, with what helps.
     const ai = t.ai, aiAct = ai && ai.act ? `<button type="button" class="ailink" data-act="ai" data-ai="${esc(ai.act === 'Sign in' || ai.act === 'Install' ? 'settings' : 'try')}">${esc(ai.act)}</button>` : '';
-    patch($('dbox'), `<div>` + (ai ? `<div class="ailine">${ai.needs ? '<span class="ui-dot agent"></span>' : t.paused ? `<span class="ui-pause" role="img" aria-label="${esc(t.paused)}" title="${esc(t.paused)}"></span>` : ''}<span>${esc(ai.line)}</span>${aiAct}</div>` : '') + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `</div><form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button>${t.nostop ? '' : '<button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>'}` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
+    patch($('dbox'), `<div>` + (ai ? `<div class="ailine">${ai.needs ? '<span class="ui-dot agent"></span>' : t.paused ? `<span class="ui-pause" role="img" aria-label="${esc(t.paused)}" title="${esc(t.paused)}"></span>` : ''}<span>${esc(ai.line)}</span>${aiAct}</div>` : '') + (rt ? `<div class="rchip"><span class="chg-n">${rt.n}</span>Replying to ${esc(rt.on)}<button type="button" class="ui-button ui-icon-button sm rx" data-act="unreply" aria-label="Stop replying to this change">${ICONS.x}</button></div>` : '') + `</div><form class="bar2${rt ? ' toch' : ''}" id="reply"><div class="attwrap">${attHtml()}</div><button type="button" class="ui-button ui-icon-button ic" data-act="attach" aria-label="Add files or photos">${ICONS.plus}</button><textarea id="replyText" rows="1" spellcheck="true"></textarea>${talkMark(t)}${busy ? `<button class="send" id="sendBtn" data-busy="1" aria-label="Send" data-tip="Send when this step is done (↵)">${ICONS.up}</button>${t.nostop ? '' : '<button type="button" class="stopb" data-act="stop" aria-label="Stop" data-tip="Stop"><span></span></button>'}` : `<button class="send" id="sendBtn" aria-label="Send" data-tip="Send (↵)">${ICONS.up}</button>`}</form>`
       + (T.built === 'task' && !t.there ? `<div class="under"><span class="sp"></span><span class="howwrap">${howPicker(t.agent || 'claude', t.model || '', t.effort || '')}</span></div>` : ''));
     const r = $('replyText');
     // A task done: a likely next task, gray in the empty box. Tab puts it in; typing replaces it.
@@ -1720,6 +1720,7 @@ document.addEventListener('click', async (e) => {
   if (!(b = el('[data-act]'))) return;
   const act = b.dataset.act;
   if (act === 'ai') { if (b.dataset.ai === 'settings') call('settings', 'ai'); else { b.disabled = true; call('ai-try', (T.task || {}).agent || 'claude').then(reload); } return; }
+  if (act === 'talk') { call('talk-begin', T.id).catch((err) => toast(String((err && err.message) || err))); return; }
   if (act === 'unreply') { T.replyTo = null; pointAt(''); renderTask(); return; }
   if (act === 'crewback') { T.member = null; T.stick = true; renderTask(); return; }
   if (act === 'stop') call('task-stop', T.id);
