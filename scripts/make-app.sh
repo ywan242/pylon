@@ -42,6 +42,7 @@ else
 fi
 
 # The app: a copy of Electron.app, renamed, with this repo as its app.
+AGAIN=""; [[ ! -f $APP/Contents/Resources/source/start.js || -n ${PYLON_APP_SRC:-} ]] || AGAIN=1 # signed by sign-app.sh: said at the end
 rm -rf "$APP"
 ditto "$SRC" "$APP"
 R="$APP/Contents/Resources"
@@ -175,3 +176,4 @@ touch "$APP"
 echo "Built $APP"
 if [[ -n $SIGNED ]]; then echo "Signed by team $SIGNED."; else echo "Signed for this Mac only, without passkeys."; fi
 echo "Open it from Finder or Spotlight (\"Pylon\"). To keep it in the Dock: right-click its icon › Options › Keep in Dock."
+[[ -z $AGAIN ]] || echo "The one before was signed so it could send notifications. For this one: scripts/sign-app.sh swap"

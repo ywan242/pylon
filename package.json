@@ -4,7 +4,7 @@
   "version": "0.1.33",
   "description": "Pylon: coding agents use websites, APIs and SSH hosts through the pyl command, and Pylon keeps the sign-ins.",
   "main": "src/boot.js",
-  "googleClient": "",
+  "googleClient": "11848736607-evh19f5334qbtqi072biub59rr820fhe.apps.googleusercontent.com",
   "scripts": {
     "start": "electron .",
     "dev": "PYLON_DEV=1 electron .",

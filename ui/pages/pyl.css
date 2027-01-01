@@ -244,9 +244,11 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .bar2 textarea::placeholder { color: var(--text-faint); }
 /* A suggested next task, gray in the empty box, with the key that puts it in. */
 .bar2.ghost:has(textarea:placeholder-shown)::after { content: 'Tab'; align-self: center; margin: 0 4px; padding: 1px 6px; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text-faint); font-size: var(--t-xs); line-height: 16px; order: 1; }
-.bar2.ghost .send { order: 2; }
+.bar2.ghost :is(.send, .talkb) { order: 2; }
 .bar2 .ic { width: var(--h-lg); height: var(--h-lg); margin: 2px 0; }
 .bar2 .ic svg { width: 16px; height: 16px; }
+/* Talk (talkmark.js). In a call it's away, its place kept. */
+.bar2 .talkb { color: var(--text-dim); } .bar2 .talkb:hover { color: var(--text); } .bar2 .talkb.away { visibility: hidden; }
 .send, .stopb { width: var(--h-lg); height: var(--h-lg); margin: 2px; border: 0; padding: 0; border-radius: 50%; background: var(--solid); color: var(--on-solid); display: grid; place-items: center; flex: none; }
 .send:hover, .stopb:hover { background: color-mix(in srgb, var(--solid) 86%, var(--bg)); }
 .send.off { opacity: 0.3; }
