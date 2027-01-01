@@ -56,6 +56,19 @@ async function testCommand(cmd, arg) {
     if (a.do === 'dock') app.emit('activate', {}, false);
     if (a.do === 'press') MENUBAR.press(String(a.label));
     if (a.do === 'login') SHUT.pretend(String(a.status));
+    // Opt in for this process only. Restart returns to the previous AI, including any saved stand-in.
+    if (a.do === 'replay') {
+      const file = require.resolve('../scripts/replay-claude');
+      require('fs').accessSync(file, require('fs').constants.X_OK);
+      const old = process.env.CLAUDE_PATH;
+      process.env.CLAUDE_PATH = file;
+      const c = await require('./claude').findClaude(true);
+      if (c.path === file) return { replay: true };
+      if (old === undefined) delete process.env.CLAUDE_PATH;
+      else process.env.CLAUDE_PATH = old;
+      await require('./claude').findClaude(true);
+      throw new Error('Could not start Claude replay');
+    }
     if (a.do === 'ai') { process.env.CLAUDE_PATH = String(a.path); writeJson('stand-in.json', { claude: String(a.path) }); await require('./claude').findClaude(true); } // (a stand-in for the AI, also after a restart: src/crowd.js)
     if (a.do === 'quit') { setTestQuit(async (w) => { asks.push(w); return a.answer === 'quit'; }); await askQuit(); setTestQuit(null); }
     if (a.do === 'off') { require('electron').powerMonitor.emit('shutdown'); app.quit(); }
