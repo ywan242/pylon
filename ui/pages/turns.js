@@ -33,7 +33,7 @@ const hookSays = (w) => (w.kind === 'loop' ? 'Keep going' : w.name);
 /* The turns of steps[from…], in order.
    o: { on: its last turn goes on, say: words after all of them are being written, stopped: it was stopped, ahead: when the turn at `from`
         began before it (aheadOf) }
-   → [{ key: its first step, from, to: the steps it has here, on, head: how many of the first it's an answer to (the user's words),
+   → [{ key: its first step, from, to: the steps it has here, on, head: how many of the first it's an answer to (the user's words, or Pylon's),
         fold: the steps that go in its line, line: its words, '' for none, at: when it ended;
         at work: now: its newest words' step, -1: none; keeps: they stay when more words come; did: something was done after them }] */
 function turnsOf(t, from, o = {}) {
@@ -55,7 +55,7 @@ function turnsOf(t, from, o = {}) {
 function tell(t, x, end) {
   const S = t.steps, ahead = x.ahead || {}, fold = x.fold = new Set(), who = [...(ahead.who || [])], heard = [...(ahead.heard || [])], hooks = [...(ahead.hooks || [])];
   let at = ahead.at || 0, over = ahead.over || 0, worked = !!ahead.work, last = -1, said = -1, waited = ahead.waited || 0;
-  x.head = !x.ahead && x.to > x.from && theirs(S[x.from]) ? 1 : 0;
+  x.head = !x.ahead && x.to > x.from && S[x.from].kind === 'you' && !goesIn(t, x.from) ? 1 : 0; // (what Pylon told it too: its line comes under that)
   for (let i = x.from; i < x.to; i++) {
     const s = S[i];
     if (s.sub) continue;
