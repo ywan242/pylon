@@ -3,7 +3,7 @@
 // one place for Google: “Continue with Google” gives Pylon a name and an address (src/google-id.js), and agents may use the
 // same account's inbox once the user signed in to that, on a card in a conversation (src/email.js). Sign out ends both
 // (mail-main.js, googleView and googleDo).
-const GSI = '<button class="gsi" data-act="you-do" data-what="begin"><i></i>Continue with Google</button>';
+const GSI = '<button class="ui-button" data-act="you-do" data-what="begin"><span class="gsg"></span>Continue with Google</button>';
 const YOU_USE = 'Only your name and email. Agents use them to sign up for services and accept their terms.';
 
 // What the row says of it. The inbox is another account's when they signed in to that one on the card; agents don't

@@ -27,13 +27,9 @@ section h2, .ui-section-head h2 { margin: 0; font-size: var(--t-sm); line-height
 .needs .group { box-shadow: var(--e-1), inset 0 0 0 1px var(--line-strong); }
 .needs .row > .ui-dot { margin: 0 3px; flex: none; }
 .ui-dot.new { background: var(--accent); }
-/* Google's own button, as its rules for it say: its mark, its letters (Google Sans, only the ones in these words; SIL Open
-   Font License), its colors, the same in every theme's sizes. */
-@font-face { font-family: 'Google Sans'; font-weight: 500; src: url(google-sans.ttf) format('truetype'); }
-.gsi { flex: none; display: inline-flex; align-items: center; gap: 10px; height: 32px; padding: 0 12px 0 10px; border: 1px solid #747775; border-radius: 4px; background: #FFFFFF; color: #1F1F1F; font: 500 14px/20px 'Google Sans', sans-serif; white-space: nowrap; }
-.gsi i { flex: none; width: 18px; height: 18px; background: url(google-light.png) center/36px 36px no-repeat; }
-.gsg { flex: none; width: 18px; height: 18px; background: url(google-light.png) center/36px 36px no-repeat; }
-@media (prefers-color-scheme: dark) { .gsi { border-color: #8E918F; background: #131314; color: #E3E3E3; } .gsi i, .gsg { background-image: url(google-dark.png); } }
+/* Google's mark, its own colors: on “Continue with Google” (a button like any other) and before the address. */
+.gsg { flex: none; width: 18px; height: 18px; background: url(google.png) center/contain no-repeat; }
+.ui-button .gsg { width: 16px; height: 16px; }
 /* An AI: its mark, its name, its state in two words. */
 .aimark { flex: none; width: 18px; height: 18px; }
 .row .st { display: inline-flex; align-items: center; gap: 6px; color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; }
