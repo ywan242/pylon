@@ -30,13 +30,15 @@ const liveSite = require('./live.js');
 const { use } = require('../src/ways.js');
 const { Peer } = require('../ui/direct-peer.js');
 const { waits } = require('./waits.js');
+const { old } = require('../src/mailbox.js');
+const { kept: lastSeen } = require('./kept.js');
 
 const app = document.getElementById('app');
 const KEY = 'pylon', FAR_MS = 9000, GAP_MS = 6000, HOLD_MS = 15000, MORE = 40, PIECE = 600 * 1024;
 const name = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android phone' : 'Phone';
 const apple = /^iP/.test(name);
 const alone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-const S = { auds: new Map(), tunes: new Map(), dev: null, link: null, up: false, met: false, far: false, gone: false, page: '', home: null, talk: null, open: new Set(), want: MORE, skew: 0, drafts: {}, files: {}, out: [], done: null, went: new Set(), card: null, front: null, decks: new Map(), pics: new Map(), busy: '', running: '' }; // running: the card whose Run is on its way
+const S = { auds: new Map(), tunes: new Map(), dev: null, link: null, up: false, met: false, far: false, gone: false, page: '', home: null, talk: null, open: new Set(), want: MORE, skew: 0, drafts: {}, files: {}, out: [], done: null, went: new Set(), card: null, front: null, decks: new Map(), pics: new Map(), busy: '', running: '', notKept: '' }; // running: the card whose Run is on its way; notKept: the conversation open now, which isn't on the phone to read while the Mac is off
 
 /* ---------- What's kept ---------- */
 const keep = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* full, or not allowed */ } };
@@ -123,7 +125,7 @@ async function sendCode(code) {
 }
 function joined(r) {
   S.dev = { key: r.key, room: r.room, relay: r.relay, name: r.name, last: Date.now() };
-  keep(KEY, S.dev);
+  keep(KEY, S.dev); seen.clear().then(() => seen.begin());
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   start();
 }
@@ -131,20 +133,37 @@ function joined(r) {
 /* ---------- The connection ---------- */
 // Straight to the Mac beside the relay, while there's much to carry (src/ways.js).
 if (window.RTCPeerConnection) use((o) => new Peer(o));
-const mail = waits({ S, rand, save: (m) => { db('readwrite', (s) => s.put(m)); } });
+const mail = waits({ S, rand, save: (m) => { db('readwrite', (s) => s.put(m)); if (S.page === 'talk') drawTail(); }, over: () => off() });
+// The list and the last conversations, to read while the Mac is off. What's on screen is from there until the Mac sends it: S.stale.
+const seen = lastSeen();
+Object.defineProperty(S, 'stale', { get: () => { const x = at() ? S.talk : S.home; return !!x && !!x.stale; } });
+async function showKept(id) {
+  // (The Mac is quicker, mostly: then nothing old comes up first.)
+  if (id && (S.up || !S.far)) await new Promise((r) => setTimeout(r, 400));
+  const dev = S.dev, have = () => S.dev !== dev || !dev || (id ? at() !== id || S.talk : S.home);
+  if (have()) return;
+  const d = await seen.get(id || 'home');
+  if (have()) return;
+  if (!d) { if (id) { S.notKept = id; draw(); } return; }
+  if (id) { S.talk = d; folds.came(d); } else S.home = d;
+  draw();
+}
+// When the two were last connected, for what's said while they aren't.
+function metNow() { if (S.up && S.dev) { S.dev.last = Date.now(); keep(KEY, S.dev); } }
+setInterval(metNow, 60000);
 function start() {
   if (S.link) S.link.end();
   Object.assign(S, { up: false, met: false, far: false, gone: false, home: null, talk: null });
   const l = S.link = new Link({ key: S.dev.key, room: S.dev.room, relay: S.dev.relay });
   l.calm = () => document.hidden; // (the same phone's page open twice: the one in front is the one that talks)
   l.on('open', () => { S.up = true; S.met = true; S.far = false; S.gone = false; clearTimeout(S.farT); S.dev.last = Date.now(); keep(KEY, S.dev); drop(''); mail.open(); look(); pump(); newest(); voice.link(true); });
-  l.on('lost', () => { S.up = false; S.lostAt = Date.now(); mail.lost(); lost(); voice.link(false); });
+  l.on('lost', () => { metNow(); S.up = false; S.lostAt = Date.now(); mail.lost(); lost(); voice.link(false); });
   mail.begin(S.dev);
-  l.on('gone', () => { S.gone = true; });
+  l.on('gone', () => { S.gone = true; mail.gone(); });
   l.on('event', got);
   l.start();
   S.farT = setTimeout(() => { if (!S.up) { S.far = true; draw(); } }, FAR_MS);
-  draw();
+  draw(); showKept(''); if (at()) showKept(at());
 }
 // Lost while something is on screen: it stays, and a word over it says so.
 let lostT = 0, lostSaid = false; // (said now)
@@ -155,7 +174,7 @@ function lost() {
     if (S.up || !S.link) return;
     if (shown()) sayLost();
     drawTail();
-  }, !S.met ? 0 : navigator.onLine === false ? 1200 : GAP_MS); // (a short gap shows nothing: what's asked waits for its end)
+  }, navigator.onLine === false ? 1200 : S.met || !S.far ? GAP_MS : 0); // (a short gap shows nothing: what's asked waits for its end)
 }
 const shown = () => ['home', 'project', 'talk'].includes(S.page) || (S.page === 'opening' && S.met);
 const gap = () => !S.up && S.met && navigator.onLine !== false && Date.now() - (S.lostAt || 0) < HOLD_MS;
@@ -172,7 +191,7 @@ function look() {
     if (r.mac && r.mac !== S.dev.name) { S.dev.name = r.mac; keep(KEY, S.dev); }
     S.vapid = r.key || ''; S.push = !!r.push; voice.can(r.voice); limitsSet(r.limits);
     subAgain(); if (S.page === 'home') drawHome();
-    if (at() && !r.talk) { drop('That conversation isn’t there any more.'); leave(); }
+    if (at() && !r.talk) { seen.drop(at()); drop('That conversation isn’t there any more.'); leave(); }
   }).catch(() => {});
 }
 const voice = talker({ call: (does, d) => call('voice', Object.assign({ does }, d)), changed: (V, level) => { if (level) { voiceLevel(); return; } drawVoice(); if (V.state === 'off' && called) afterCall(); called = V.state !== 'off'; } });
@@ -184,9 +203,9 @@ function got(ev, d) {
   if (ev === 'talks') { voice.can(d); return undefined; }
   if (ev === 'limits') { limitsSet(d); return undefined; }
   if (d && d.clock) S.skew = Date.now() - d.clock;
-  if (ev === 'home') { S.home = d; if (inPj()) lookPj(); else if (!at()) draw(); return undefined; }
+  if (ev === 'home') { S.home = d; seen.home(d); if (inPj()) lookPj(); else if (!at()) draw(); return undefined; }
   if (ev === 'project') { if (d.id === inPj()) lookPj(); return undefined; }
-  if (ev === 'gone') { if (d.id === at()) { drop('That conversation isn’t there any more.'); leave(); } return undefined; }
+  if (ev === 'gone') { seen.drop(d.id); if (d.id === at()) { drop('That conversation isn’t there any more.'); leave(); } return undefined; }
   if (ev === 'answered' && d.id === at() && S.talk) {
     // (Answered here too, but that one got there first: its card is gone already, and is back to say so. With another card open, or folded, a word over the page does.)
     const lost = S.went.has(d.q), c = S.card && S.card.q === d.q ? S.card : lost && !S.card && !deck().fold ? cardsHere().find((x) => x.q === d.q) : null;
@@ -195,12 +214,16 @@ function got(ev, d) {
   }
   if (ev === 'say') { if (d.id === at() && S.page === 'talk' && !document.hidden) writing.more(d); return undefined; }
   if (ev === 'talk' && d.id === at()) {
-    const was = S.talk && S.talk.id === d.id ? S.talk.items : [];
+    const aged = S.talk && S.talk.id === d.id && S.talk.stale, was = S.talk && S.talk.id === d.id && !aged ? S.talk.items : [];
     if (d.keep > was.length) { look(); return undefined; } // (not what it was said to)
     S.talk = Object.assign(d, { items: was.slice(0, d.keep).concat(d.items) });
-    if (S.page === 'talk') writing.came(S.talk, was);
+    seen.talk(S.talk);
+    if (S.page === 'talk' && !aged) writing.came(S.talk, was);
     const goes = folds.came(S.talk);
     siteOver();
+    // (One that came there on its way over the relay is in it already.)
+    const came = new Set(S.talk.items.concat(S.talk.queue).map((x) => x.mid).filter(Boolean));
+    for (const m of S.out) if (came.has(m.mid) && !m.gone) { m.gone = true; db('readwrite', (s) => s.delete(m.mid)); }
     S.out = S.out.filter((m) => !m.gone);
     S.busy = '';
     if (S.page === 'talk' && was.length) { if (goes) folds.moved((f) => drawTalk(-1, f)); else drawTalk(-1); } else draw();
@@ -214,7 +237,7 @@ function off() {
   if (S.link) S.link.end();
   for (const k of [KEY, 'pylon-drafts', 'pylon-push', 'pylon-tell']) keep(k, null);
   if (canPush) navigator.serviceWorker.getRegistration('/phone/').then(async (reg) => { const s = reg && await reg.pushManager.getSubscription(); if (s) s.unsubscribe(); }).catch(() => {});
-  db('readwrite', (s) => s.clear());
+  db('readwrite', (s) => s.clear()); seen.clear(); mail.end();
   const n = mac();
   Object.assign(S, { dev: null, link: null, up: false, home: null, talk: null, drafts: {}, files: {}, out: [] });
   S.pics.clear(); drop('');
@@ -246,7 +269,7 @@ async function pushOn() {
 async function pushOff() { keep('pylon-push', null); S.push = false; await call('push', { sub: null }); }
 // What's seen here isn't also on the lock screen.
 async function clearNotes() {
-  if (!canPush || document.hidden) return;
+  if (!canPush || document.hidden || (S.home && S.home.stale)) return;
   const reg = await navigator.serviceWorker.getRegistration('/phone/');
   if (reg) for (const n of await reg.getNotifications()) n.close();
   if (S.home && navigator.setAppBadge) (S.home.needs.length ? navigator.setAppBadge(S.home.needs.length) : navigator.clearAppBadge()).catch(() => {});
@@ -269,7 +292,7 @@ function go(id) { saveTop(); history.pushState({ talk: id }, '', location.href);
 function moved() {
   if (S.talk && S.page === 'talk' && S.talk.id === at() && app.dataset.id === at()) { closeBig(); closeSheet(); drawSee(); return; } // something in it opened, or closed again
   heard.stop(); writing.stop();
-  S.want = MORE; S.open.clear(); folds.clear(); S.went.clear(); S.done = S.card = S.boxQ = null; S.busy = ''; S.talk = null; closeBig(); closeSheet(); closeSee(); draw(); if (inPj() && S.page === 'project') lookPj(); look();
+  S.want = MORE; S.open.clear(); folds.clear(); S.went.clear(); S.done = S.card = S.boxQ = null; S.busy = S.notKept = ''; S.talk = null; closeBig(); closeSheet(); closeSee(); draw(); if (inPj() && S.page === 'project') lookPj(); look(); if (at()) showKept(at());
 }
 // Where the voice takes them: an agent's conversation, or the list ('').
 function visit(id) {
@@ -603,7 +626,7 @@ function boxEmpty(id) { delete S.files[id]; delete S.drafts[id]; saveDrafts(); $
 // Words, files and what was picked, as one message: it waits like any other while the Mac is away.
 // ask: the question it answers. (With a password in what's typed, the message on its way doesn't show it.)
 function ownSend(id, q, picked, ask) {
-  const k = ownKey(q), files = S.files[k] || [], m = { mid: rand(9), id, own: true, picked, ask, text: (S.drafts[k] || '').trim(), files: files.map(({ name: n, type, data }) => ({ name: n, type, data })), q, at: Date.now() };
+  const k = ownKey(q), files = S.files[k] || [], m = { mid: rand(9), id, own: true, picked, ask, text: (S.drafts[k] || '').trim(), files: files.map(({ name: n, type, data }) => ({ name: n, type, data })), q, off: !S.up, at: Date.now() };
   for (const f of files) if (f.url) URL.revokeObjectURL(f.url);
   delete S.files[k]; delete S.drafts[k]; saveDrafts();
   S.out.push(m); db('readwrite', (st) => st.put(m)).then((x) => { m.safe = x === m.mid; });
@@ -611,7 +634,7 @@ function ownSend(id, q, picked, ask) {
   if (here && S.up && S.card && S.card.q === q) {
     const wait = () => setTimeout(() => { if (S.up && S.out.includes(m) && !m.gone) wait(); else back(q); }, 1500); // (as long as it's on its way)
     went(q); wait();
-  } else { NEAR.delete(q); ownDraw(q); }
+  } else { NEAR.delete(q); ownDraw(q); if (here) drawCard(); } // (m.off: answered while the Mac is away; its card goes, its words stand in the conversation)
   if (here) { S.end = true; const were = answers(); drawTail(); answersCome(were); } else if (!S.up) drop(`Your answer goes when ${mac()} is back.`);
   pump(); mail.soon();
 }
@@ -647,7 +670,7 @@ async function nearDo(b) {
     if (c.multi && v !== 'send') { if (on.has(i)) on.delete(i); else on.add(i); NEAR.set(c.q, on); b.closest('.op').classList.toggle('on', on.has(i)); b.setAttribute('aria-pressed', on.has(i)); return; }
     if (c.multi && !on.size && !ownHas(c.q)) { drop('Pick at least one.'); return; }
     a = { choice: 'answer', picked: c.multi ? [...on].sort((p, q) => p - q).map((n) => c.options[n].label) : [c.options[i].label] };
-    if (ownHas(c.q)) { ownSend(x.id, c.q, a.picked, c.title); return; }
+    if (ownHas(c.q) || !S.up) { ownSend(x.id, c.q, a.picked, c.title); return; }
   }
   if (!S.up) { drop(`Not connected to ${mac()}. Your answer wasn’t sent.`); return; }
   const bs = [...b.closest('.ask').querySelectorAll('button')];
@@ -921,7 +944,8 @@ function openDoing(key) {
 S.more = new Set(); // whose long words are open
 function cardsHere() {
   const t = S.talk;
-  if (t.cards) return t.cards;
+  // (One answered while the Mac is away is out of the way: what was answered waits in the conversation.)
+  if (t.cards) return t.cards.filter((c) => !S.out.some((m) => m.off && m.q === c.q && !m.gone && !m.why));
   // (A Mac with an older Pylon: its one card, and those in its conversation.)
   return (t.card ? [Object.assign({ id: t.id, who: t.card.k === 'run' || t.card.run ? '' : t.name }, t.card)] : []).concat(t.items.filter((x) => x.t === 'need' && x.card).map((x) => Object.assign({}, x.card, { id: x.id, who: x.who })));
 }
@@ -1087,6 +1111,8 @@ async function sendOtp() {
 }
 async function answer(fn, a) {
   const c = S.card;
+  // (An answer waits like a message. A yes to something is for now: that doesn't.)
+  if (!S.up && fn === 'answer' && a.choice === 'answer' && c.k === 'question') { ownSend(c.id, c.q, a.picked, c.title); return; }
   if (!S.up) { drop(`Not connected to ${mac()}. Your answer wasn’t sent.`); return; }
   went(c.q);
   try { await call(fn, Object.assign({ id: c.id, q: c.q }, a)); } catch (e) { drop(S.up ? e.message : 'The connection was lost. Check whether your answer went.'); back(c.q); return; }
@@ -1160,7 +1186,7 @@ function send(say) {
   const c = say ? null : S.boxQ;
   if (c && (ownHas(c.q) || picks(c.q).size) && boxHas(c.q)) { if (boxToo(c.q)) ownSend(c.id, c.q, labels(c), c.title); return; }
   const sc = $('.scroll'), top = sc.scrollTop, high = barHigh(), were = answers();
-  const m = { mid: rand(9), id: t.id, text, files, q: S.boxQ ? S.boxQ.q : '', ask: S.boxQ ? S.boxQ.title : '', at: Date.now() };
+  const m = { mid: rand(9), id: t.id, text, files, q: S.boxQ ? S.boxQ.q : '', ask: S.boxQ ? S.boxQ.title : '', off: !S.up, at: Date.now() };
   if (!say) {
   for (const f of S.files[t.id] || []) if (f.url) URL.revokeObjectURL(f.url);
   boxEmpty(t.id);
@@ -1173,16 +1199,42 @@ function send(say) {
   pump(); mail.soon();
 }
 const b64 = (buf) => { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
+// One that didn't go stays in its conversation, with why: 'days', 'unshared', 'gone'.
+function stays(m, patch) { Object.assign(m, patch); db('readwrite', (s) => s.put(m)); drawTail(); }
+// Written back into its box, words and files.
+function back1(m) {
+  const box = m.own ? ownKey(m.q) : m.id;
+  S.drafts[box] = [m.text, S.drafts[box]].filter(Boolean).join('\n'); saveDrafts();
+  S.files[box] = m.files.map((f) => Object.assign({ url: /^image\//.test(f.type) ? URL.createObjectURL(new Blob([f.data], { type: f.type })) : '' }, f)).concat(S.files[box] || []);
+  if (m.own) { for (const t of app.querySelectorAll(`.pown[data-own="${CSS.escape(m.q)}"] textarea`)) t.value = S.drafts[box]; ownDraw(m.q); } else if (S.page === 'talk' && S.talk && S.talk.id === m.id) { $('#text').value = S.drafts[m.id]; grow(); drawPics(); }
+  S.out = S.out.filter((x) => x !== m);
+  // (Its question may be over by now: then they go on in the message box, as with one answered elsewhere: deckNow.)
+  if (m.own) { if (!S.decks.has(m.id)) S.decks.set(m.id, deckNew()); const D = S.decks.get(m.id); D.were = new Map(D.were || []).set(m.q, { id: m.id, who: '' }); drawCard(); }
+}
+// Taken back while it waits, or when it didn't go: its words and files are in the box again.
+async function takeBack(mid) {
+  const m = S.out.find((x) => x.mid === mid && !x.gone);
+  if (!m || m.taking || (!m.why && S.up && (S.going === mid || m.box === 'in'))) return; // (the Mac has it by now)
+  m.taking = true;
+  try { if (!m.why) await mail.undo(m); } catch (e) { m.taking = false; drop(e.message); pump(); return; }
+  if (!S.out.includes(m) || m.gone) return; // (the Mac was back, and has it)
+  await db('readwrite', (s) => s.delete(mid));
+  back1(m); drawTail(); drawSend();
+}
 // What waits goes, one after another in the order written. One cut off half way is said again, by the same
 // number: the Mac takes it once.
 async function pump() {
   if (S.pumping) return;
   S.pumping = true;
   try {
-    for (let m; S.up && (m = S.out.find((x) => !x.gone));) {
+    for (let m; S.up && (m = S.out.find((x) => !x.gone && !x.taking && !x.sure && (!x.why || x.why === 'days')));) {
       let end = false;
+      S.going = m.mid;
       try {
-        for (let again = 0; ; again++) {
+        // One that waited too long goes only if the Mac had it in time.
+        const late = !!m.why || old(m);
+        if (late && !await call('had', { mid: m.mid })) { stays(m, { why: 'days', sure: true }); continue; }
+        for (let again = 0; !late; again++) {
           const ids = [];
           for (const f of m.files) {
             const id = rand(6); ids.push(id);
@@ -1195,20 +1247,17 @@ async function pump() {
         end = true;
       } catch (e) {
         if (!S.up || /connection was lost|Disconnected/.test(e.message)) break; // it waits, and goes when the Mac is back
+        // Its conversation is gone: there's no box to put it back in. It stays where it is, to copy.
+        const why = /isn’t shared/.test(e.message) ? 'unshared' : /isn’t there any more/.test(e.message) ? 'gone' : '';
+        if (why) { stays(m, { why, no: e.message, sure: true }); continue; }
         end = true;
         drop(e.message);
         // Back in the box, words and files: nothing written is lost.
-        const box = m.own ? ownKey(m.q) : m.id;
-        S.drafts[box] = [m.text, S.drafts[box]].filter(Boolean).join('\n'); saveDrafts();
-        S.files[box] = m.files.map((f) => Object.assign({ url: /^image\//.test(f.type) ? URL.createObjectURL(new Blob([f.data], { type: f.type })) : '' }, f)).concat(S.files[box] || []);
-        if (m.own) { for (const t of app.querySelectorAll(`.pown[data-own="${CSS.escape(m.q)}"] textarea`)) t.value = S.drafts[box]; ownDraw(m.q); } else if (S.page === 'talk' && S.talk && S.talk.id === m.id) { $('#text').value = S.drafts[m.id]; grow(); drawPics(); }
-        S.out = S.out.filter((x) => x !== m);
-        // (Its question may be over by now: then they go on in the message box, as with one answered elsewhere: deckNow.)
-        if (m.own) { if (!S.decks.has(m.id)) S.decks.set(m.id, deckNew()); const D = S.decks.get(m.id); D.were = new Map(D.were || []).set(m.q, { id: m.id, who: '' }); drawCard(); }
+        back1(m);
       }
       if (end) { m.gone = true; await db('readwrite', (s) => s.delete(m.mid)); setTimeout(() => { if (S.out.includes(m)) { S.out = S.out.filter((x) => x !== m); drawTail(); } }, 1500); }
     }
-  } finally { S.pumping = false; }
+  } finally { S.pumping = false; S.going = ''; }
   drawTail();
 }
 
@@ -1789,6 +1838,7 @@ app.addEventListener('click', (e) => {
     return;
   }
   if ((b = q('[data-try]'))) { if (!S.out.some((m) => m.id === S.talk.id)) send(b.dataset.try); return; } // (tapped twice: once)
+  if ((b = q('[data-takeback]'))) { takeBack(b.dataset.takeback); return; }
   if ((b = q('[data-now]'))) { b.disabled = true; call('now', { id: S.talk.id, qid: b.dataset.now }).catch((err) => drop(err.message)); return; }
   if ((b = q('.pown'))) {
     const o = b.dataset.own, x = q('[data-orm]');
@@ -2015,7 +2065,7 @@ window.addEventListener('pageshow', (e) => { if (e.persisted) wake(true); });
 document.addEventListener('visibilitychange', () => {
   if (!S.link) return;
   if (document.hidden) letGo();
-  if (document.hidden) { mail.now(); voice.stop('left'); hid = Date.now(); call('away', {}).catch(() => {}); return; }
+  if (document.hidden) { metNow(); seen.flush(); mail.now(); voice.stop('left'); hid = Date.now(); call('away', {}).catch(() => {}); return; }
   wake(!S.up || Date.now() - hid > 8000);
   if (S.up) { look(); pump(); }
   cameBack();
