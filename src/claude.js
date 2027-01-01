@@ -273,7 +273,7 @@ class Runner extends Base {
       if (!ev.parent_tool_use_id) this.ended = null; // it goes on
       if (ev.message.model === '<synthetic>') return; // the CLI's own error stand-in; the result explains it
       const u = !ev.parent_tool_use_id && ev.message.usage; // how long its conversation is now, in tokens
-      if (u) this.size = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0);
+      if (u) { const was = this.size; this.size = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0); if (!was) this.shortLeft = this.size; } // (shortLeft: what a shortening left of it, if there was one)
       if (u && this.first) { this.first = false; this.emit('item', { kind: 'tokens', first: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) }); }
       // parent: the subagent's own tool call (Task) when a subagent said or did this; '' for the agent itself.
       const parent = ev.parent_tool_use_id || '';

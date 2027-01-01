@@ -158,7 +158,7 @@ function shortNote(id) {
 // Claude Code shortened its conversation.
 function sysShort(id) {
   const t = conns.task(id);
-  if (t) conns.updateTask(id, { shortened: Date.now() });
+  if (t) conns.updateTask(id, { shortened: Date.now(), shortLeft: { session: t.session, size: 0 } });
   if (!t || t.kind !== 'agent') return;
   if (t.allTools && t.allTools < (t.turnAt || 0)) conns.updateTask(id, { allTools: 0 }); // (put away again: what's kept of the conversation is new to the AI's cache now anyway)
   trace('shortened ' + id, 'it has the instructions this turn was started with');
@@ -177,13 +177,22 @@ function shortOff(id) {
   clearTimeout(s.timer); clearTimeout(s.late);
   if (s.run) { trace('shortening ' + id, 'called off'); if (s.r) s.r.offAt = Date.now(); s.run.stopped = true; if (s.run.proc) s.run.proc.kill('SIGKILL'); }
 }
+// How long its conversation was right after it was last shortened (0: it never was). Claude Code's first answer after says it (size 0
+// until then); kept with the task, for after a restart of Pylon and a long time on, and with its conversation: another one begins anew.
+function leftAfter(t, seen) {
+  const l = t.shortLeft && t.shortLeft.session === t.session ? t.shortLeft : null;
+  const size = t.agent === 'codex' ? seen || (l && l.size) || 0 : l ? l.size || seen || 0 : 0;
+  if (size && (!l || l.size !== size)) conns.updateTask(t.id, { shortLeft: { session: t.session, size } });
+  return size;
+}
 function shortSoon(id) {
   shortOff(id);
   const r = taskRunners.get(id), t = conns.task(id), ended = Date.now();
   if (!t || !r || t.kind !== 'agent' || t.there || !['claude', 'codex'].includes(t.agent)) return;
   const codex = t.agent === 'codex';
-  if (codex) r.size = t.session ? (FIND.lastCall(t.session, codexEnv()) || {}).size || 0 : 0;
-  let wait = LEAN.shortIn(r.size || 0, codex ? LEAN.codex : LEAN.short);
+  const u = codex && t.session ? FIND.lastCall(t.session, codexEnv()) || {} : {};
+  if (codex) r.size = u.size || 0;
+  let wait = LEAN.shortIn(r.size || 0, leftAfter(t, codex ? u.left : r.size && r.shortLeft), codex ? LEAN.codex : LEAN.short);
   if (wait && codex && r.offAt) wait = LEAN.codex.after; // (called off last time: that was paid for nothing)
   if (wait) shorts.set(id, { timer: setTimeout(() => shortNow(id, r, ended), wait) });
 }
