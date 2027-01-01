@@ -23,6 +23,7 @@ const FAULTS = {
   late: 'Nothing came back from Google. Try again.',
   browser: 'Your browser didn’t open. Try again.',
   offline: 'Pylon couldn’t reach Google. Check your internet connection and try again.',
+  unsaved: 'Pylon couldn’t save your name and address on this Mac. Is its disk full?',
   wrong: 'Google’s answer wasn’t right, so Pylon didn’t use it. Try again.',
 };
 
@@ -77,10 +78,10 @@ async function begin() {
     x.timer = setTimeout(() => { if (now === x && x.step === 'waiting') end('late'); }, WAIT);
     x.timer.unref();
     fault = '';
-    if (!test) app.setAsDefaultProtocolClient(schemeOf(g.client)); // (of two Pylons on this Mac, the answer is this one's)
     o.tell();
   }
   const x = now;
+  if (!test) app.setAsDefaultProtocolClient(schemeOf(x.client)); // (of two Pylons on this Mac, the answer goes to where it was pressed last)
   if (x.step === 'waiting') try { await shell.openExternal(x.url); } catch (e) { if (now === x && x.step === 'waiting') end('browser'); }
   return state();
 }
@@ -115,7 +116,7 @@ async function finish(x, code) {
     how = r.status >= 500 ? 'offline' : 'wrong';
     const it = r.ok ? read((await r.json()).id_token, x) : null;
     if (now !== x) return; // (cancelled meanwhile)
-    if (it) { keep(it); how = 'signed in'; }
+    if (it) { how = 'unsaved'; keep(it); how = 'signed in'; }
   } catch (e) { /* how says it: the error's own words could hold what was sent */ }
   if (now === x) end(how);
 }
@@ -133,7 +134,7 @@ function keep(who) {
   const was = kept(), mine = settings.get('yourName');
   let filled = '';
   if (who.name && (!mine || (was && was.filled === mine))) { settings.set('yourName', who.name); filled = settings.get('yourName'); }
-  KEEP.writeJson(file(), { name: who.name, address: who.address, filled }, { mode: 0o600 });
+  try { KEEP.writeJson(file(), { name: who.name, address: who.address, filled }, { mode: 0o600 }); } catch (e) { if (filled) settings.set('yourName', mine || ''); throw e; }
 }
 
 module.exports = { setUp, state, who, begin, cancel, out, took };

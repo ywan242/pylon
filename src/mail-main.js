@@ -114,15 +114,19 @@ const INBOX_DOES = 'Agents can then read and write your mail, and open Drive, Ph
 const mailCards = new Map(); // task id → its card
 function emailCard(name, taskId, why, signal) {
   const had = mailCards.get(taskId);
-  if (had) return had.wait;
+  // (A sign-up's card is over once it's known who they are. Who waits on it for the mail then asks with a card of its own.)
+  if (had) { had.join(signal); return had.wait.then((r) => (r !== 'in' || why === 'who' || EMAIL.me() ? r : signal && signal.aborted ? 'later' : emailCard(name, taskId, why, signal))); }
   const key = { name: why === 'mail' ? 'your email' : name }, before = EMAIL.me() && EMAIL.me().at, mine = why === 'who' ? `sign up to ${name}` : `confirm ${name}`;
-  let id = '', done, left = false; // left: its command has gone (a time limit), so what the user did is told to the agent
+  let id = '', done, waiting = 0; // waiting: its commands still there. None (a time limit): what the user did is told to the agent
   const wait = new Promise((r) => { done = r; });
   const end = (r) => { if (mailCards.get(taskId) !== me) return; clearTimeout(timer); mailCards.delete(taskId); signWaits.drop(taskId, key); const old = id; id = ''; answer(old, r === 'in' ? 'done' : r === 'self' ? 'self' : 'stop'); done(r);
-    if (left && (r === 'in' || r === 'self')) lateSaid(taskId, r === 'in' ? 'Signed in to my email' : `I’ll ${mine} myself`, `[${r === 'in' ? 'The user signed in to their email' : `The user wants to ${mine} themselves`}, from the card you left open.]\n\n[From Pylon: ${r === 'in' ? 'run your pyl email command again, and carry on' : why === 'who' ? 'say what you need the account for and where to sign up, and go on with what doesn’t need it' : 'say what they have to do, and go on with what doesn’t need it'}.]`); };
+    const how = r !== 'in' ? '' : EMAIL.me() ? 'signed in to their email' : 'continued with Google: Pylon knows their name and email address now';
+    if (!waiting && (r === 'in' || r === 'self')) lateSaid(taskId, r === 'in' ? (EMAIL.me() ? 'Signed in to my email' : 'Continued with Google') : `I’ll ${mine} myself`, `[${r === 'in' ? `The user ${how}` : `The user wants to ${mine} themselves`}, from the card you left open.]\n\n[From Pylon: ${r === 'in' ? 'run your pyl email command again, and carry on' : why === 'who' ? 'say what you need the account for and where to sign up, and go on with what doesn’t need it' : 'say what they have to do, and go on with what doesn’t need it'}.]`); };
   const show = () => {
     const v = emailView(), s = v.state, b = v.browser;
-    if ((v.me && v.me.at !== before) || (why === 'who' && EMAIL.who())) return end('in');
+    if (v.me && v.me.at !== before) return end('in');
+    // (Known from “Continue with Google”: the sign-in to the mail that this card began isn't needed.)
+    if (why === 'who' && EMAIL.who()) { end('in'); if (s && (key.tab || !mailCards.size)) EMAIL.cancel(); return; }
     const btn = (i, label, primary) => ({ id: i, label, primary: !!primary });
     const self = why === 'mail' ? btn('stop', 'Not now') : btn('self', why === 'who' ? 'I’ll sign up myself' : 'I’ll do it myself');
     const [title, detail, buttons] = !s ? [why === 'again' ? 'Sign in to your email again' : why === 'who' ? `${name} needs an account` : `${name} needs to read your inbox`,
@@ -150,9 +154,10 @@ function emailCard(name, taskId, why, signal) {
     sendPages('tasks', null);
   };
   const timer = setTimeout(() => end('later'), approvalWait());
-  const me = { show, wait };
+  const join = (sig) => { waiting++; if (sig) sig.addEventListener('abort', () => { waiting--; if (calledOff(taskId)) end('no'); }); };
+  const me = { show, wait, join };
   mailCards.set(taskId, me);
-  if (signal) signal.addEventListener('abort', () => { left = true; if (calledOff(taskId)) end('no'); });
+  join(signal);
   show();
   return wait;
 }

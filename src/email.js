@@ -190,7 +190,8 @@ function makeEmail(o) {
     put(null);
   }
   // One account: that's the one. Several, or the one just signed out of (unless they signed in to it just now): the user says which.
-  function found(list, now) {
+  // were: who was in before Google's page opened. One of those didn't sign in just now.
+  function found(list, now, were = []) {
     if (!list.length) return false;
     const same = me() && list.find((x) => x.address === me().address); // signed in again
     if (same) { finish(same); return true; }
@@ -198,13 +199,13 @@ function makeEmail(o) {
     if (want()) {
       const it = list.find((x) => x.address === want());
       if (!it && !now) return false;
-      if (it || (list.length === 1 && now !== 'ask')) { finish(it || list[0]); return true; }
+      if (it || (list.length === 1 && now !== 'ask' && !were.some((x) => x.address === list[0].address))) { finish(it || list[0]); return true; }
     } else if (list.length === 1 && (now === true || list[0].address !== settings.get('emailWas'))) { finish(list[0]); return true; }
     shutWindow(); put({ at: 'pick', accounts: list });
     return true;
   }
   // On Google's own page in Pylon: they're in once it goes on to their account.
-  async function onPaper(other, task, on) {
+  async function onPaper(other, task, on, were) {
     await alone(async () => { if (on()) await hold(); });
     if (!on()) return;
     const p = paper = o.page(signinAt(other), task);
@@ -226,7 +227,7 @@ function makeEmail(o) {
       if (p.loading() || !url.startsWith(G.account) || Date.now() - looked < 5000) continue;
       looked = Date.now();
       const l = await accounts();
-      if (on() && found(l, true)) return;
+      if (on() && found(l, true, were)) return;
     }
     if (on()) { turn++; shutWindow(); putBack(); put(null); }
   }
@@ -234,13 +235,14 @@ function makeEmail(o) {
   async function start(other, how = {}) {
     const mine = ++turn, on = () => mine === turn;
     another = !!other;
+    let were = (state && state.accounts) || [];
     shutWindow();
     put({ at: 'looking' });
     try {
       // Signed in to Google in Pylon already (a Gmail connection): no more to do.
-      if (!other && (await cookies()).some((c) => c.name === 'SID') && found(await accounts().then((l) => (on() ? l : [])))) return;
+      if (!other && (await cookies()).some((c) => c.name === 'SID') && found(were = await accounts().then((l) => (on() ? l : [])))) return;
       if (!on()) return;
-      if (!how.chrome) return await onPaper(other, how.task, on);
+      if (!how.chrome) return await onPaper(other, how.task, on, were);
       browser = await CHROME.pick(true);
       if (!browser) return put({ at: 'failed', message: 'Pylon signs in to Google with Chrome, Arc, Brave or Edge. Install one of them, then try again.' });
       const over = async (now) => { const st = await bring(browser, on); if (!st.copied || !on()) return false; const l = await accounts(); return on() && found(l, now); };

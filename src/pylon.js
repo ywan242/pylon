@@ -5806,18 +5806,19 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       return { out: `${as()}\nConfirming sign-ups by email: ${v.confirm ? 'on' : 'off, the user enters the codes'}\nTheir mail: ${v.mail && g ? `yours to read and write, connection ${g.id} (pyl memo ${g.id})` : mine.length ? `through the user's own connection ${mine.map((c) => c.id).join(', ')}, which may show another address` : v.mail ? 'no connection in this workspace' : 'not for agents'}`, code: 0 };
     }
     // Signed in to the mail, or signed in again: null, or what to tell the agent.
-    const signIn = async (of, why) => {
+    const signIn = async (c, why) => { // c: the service it's for; none for the mail itself
+      const of = c ? c.name : 'Your agent';
       if (!ctx.task) return { out: 'The user signs in to their email on a card in the conversation of the agent that needs it. This isn’t run from one.', code: 3 };
       if (ctx.onWait) ctx.onWait('sign-in');
       const r = await E.ask(of, ctx.task, why, ctx.signal);
       if (ctx.onResume) ctx.onResume();
-      return r === 'in' ? null : r === 'self' ? { out: why === 'who' ? `The user signs up to ${of} themselves. Say what you need the account for and where to sign up, and stop there.` : `The user confirms ${of} themselves. For a code: pyl web ${conn.id} guide "Type the code from ${of}’s email"; for a link, tell them to open it.`, code: 2 }
+      return r === 'in' ? null : r === 'self' ? { out: !c ? 'The user does what the card was for themselves, and didn’t sign in to their mail. Don’t ask again: go on without it, or say what you can’t do.' : why === 'who' ? `The user signs up to ${of} themselves. Say what you need the account for and where to sign up, and stop there.` : `The user confirms ${of} themselves. For a code: pyl web ${c.id} guide "Type the code from ${of}’s email"; for a link, tell them to open it.`, code: 2 }
         : r === 'no' ? { out: 'The user doesn’t want to sign in to their email now. Don’t ask again: go on without it, or say what you can’t do.', code: 2 } : { out: 'The user hasn’t signed in to their email yet. Try again later.', code: 6 };
     };
     // To read or write it: signed in to first, then its Gmail connection.
     if (what === 'mail' && argv.length === 1) {
       const own = E.own().find((c) => usable(c, ctx)), there = () => [E.gmail()].find((c) => c && usable(c, ctx)) || own;
-      if (!me() && !own) { const no = await signIn('Your agent', 'mail'); if (no) return no; }
+      if (!me() && !own) { const no = await signIn(null, 'mail'); if (no) return no; }
       const g = there();
       return g ? { out: `Their mail is connection ${g.id}: pyl memo ${g.id}, then pyl web ${g.id}.`, code: 0 } : { out: E.view().mail ? 'Their mail has no connection in this workspace.' : MAIL_SHUT, code: 3 };
     }
@@ -5827,20 +5828,20 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (!usable(conn, ctx)) return notHere(conn, ctx, `pyl email ${what} ${name}`, who);
     if (!user() && what !== 'signup') return { out: `Begin with pyl email signup ${conn.id}.`, code: 3 };
     if (what === 'signup') {
-      if (!user()) { const no = await signIn(conn.name, 'who'); if (no) return no; }
+      if (!user()) { const no = await signIn(conn, 'who'); if (no) return no; }
       E.begin(conn);
       return { out: `${as()}\nSign up to ${conn.name} with these${me() ? ', or with its “Continue with Google”' : ''}. Its terms are yours to accept. Password: pyl web ${conn.id} new-password. A code or link by email: pyl email confirm ${conn.id}. Once the account works: pyl email done ${conn.id}.`, code: 0 };
     }
     if (what === 'done') { E.end(conn.id); E.signedUp(ctx.task, conn.name, conn.id); return { out: `Signed up to ${conn.name} as ${E.signedAs(conn.id) || user().address}. The user sees that line in the conversation.`, code: 0 }; }
     if (me() && !E.view().confirm) return { out: `The user confirms sign-ups themselves. Ask them for the code: pyl web ${conn.id} guide "Type the code from ${conn.name}’s email"; for a link, tell them to open it.`, code: 3 };
-    if (!me()) { const no = await signIn(conn.name, 'code'); if (no) return no; }
+    if (!me()) { const no = await signIn(conn, 'code'); if (no) return no; }
     // (They signed in to another account than the one the service was told.)
     const gave = E.signedAs(conn.id);
     if (gave && gave !== me().address) return { out: `${conn.name} writes to ${gave}, but the user signed in to the mail of ${me().address}. Ask them for the code: pyl web ${conn.id} guide "Type the code from ${conn.name}’s email"; for a link, tell them to open it.`, code: 3 };
     let got;
     try { got = await E.find(conn, 90000); } catch (e) {
       if (!e.out) throw e;
-      const no = await E.renew() ? null : await signIn(conn.name, 'again'); if (no) return no;
+      const no = await E.renew() ? null : await signIn(conn, 'again'); if (no) return no;
       got = await E.find(conn, 90000);
     }
     const g = [E.gmail(), ...E.own()].find((c) => c && usable(c, ctx));
