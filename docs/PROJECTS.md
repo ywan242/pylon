@@ -137,8 +137,8 @@ wait: a helper for just that part. Nobody's subject: a new agent with a clear su
 An agent under its maker is for a topic, or for one piece of work (`--temporary`, `piece` on its task). One for a piece goes
 off the list by itself (src/pieces.js, looked at once a minute): its lead has read its result and that turn is over, it
 asked for nothing more, nothing of it runs, waits or asks, and an hour has passed; a day when the user wrote to it. Its lead
-hears it with its next turn, and a message from its lead brings it back, before another agent that has its name since; when
-that one is in the lead's team or wrote to it, the lead is asked which. What the user or a guest writes to it brings it back
+hears it with its next turn, and a message from its lead brings it back; by its id, when an agent in
+the list that the lead may write to has its name since. What the user or a guest writes to it brings it back
 too, for a day at least. The user bringing it back (Settings › Archived agents) keeps it in the list. One for a topic never goes by itself, nor one from before this mark.
 
 ### Questions (src/messages-main.js, `askWhom` and `askLead`; `whom` in src/jobs.js)

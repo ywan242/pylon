@@ -3800,9 +3800,6 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   }
   // A message to one its lead had made for a piece, done and off the list since (src/pieces.js): it's back first.
   const offList = (me, q) => (/^(improve|pylon)$/i.test(q || '') ? null : PIECES.back(conns.tasks, me, q));
-  // Its name on another agent since: whether the sender may well mean that one, as it's in its team (or its lead), wrote to it, or the
-  // user added it. If not, its own goes first.
-  const maybeMeant = (me, t) => t.parent === me.id || t.id === me.parent || (!!me.parent && t.parent === me.parent) || wroteMe(me, t.id) || (!!o.access && o.access.said(me, 'agents', t.id) === true);
   async function bringBack(t, argv, who, ctx) {
     if (!o.agents || ctx.crew || !argv.slice(2).join(' ').trim()) return { out: `${t.name} is off the list. Write to it, and it’s back: pyl agents message "${t.name}" "<text>"`, code: 64 };
     const r = await o.agents.restore(t, who, ctx);
@@ -3830,11 +3827,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       // pylon is always the agent that changes Pylon, even with one named Pylon.
       let t = /^(improve|pylon)$/i.test(argv[1] || '') ? null : agentBy(argv[1]);
       const off = offList(me, argv[1]);
-      // (One it made itself after the other went: it means that one.)
-      if (t && off && t.id !== ctx.task && !(t.madeBy === me.id && t.parent === me.id && t.created > off.archived)) {
-        if (maybeMeant(me, t)) return { out: `Two are called ${t.name}: ${t.id}, in the list, and ${off.id}, which you had made and is off the list. Write to the one you mean by its id: pyl agents message <id> "<text>". Nothing was sent.`, code: 64 };
-        t = null;
-      }
+      // Its name is on one in the list since: that one is meant, where this one may write to it. (The other goes by its id.)
+      if (t && off && t.id !== ctx.task && mayWrite(me, t)) t = null;
       // A one-off job's id (one you gave out, or that wrote to you), or pylon (the agent that changes Pylon):
       // the one way to write to anyone.
       if (!t && !off && (/^t[0-9a-f]{8}$/.test(argv[1] || '') || /^(improve|pylon)$/i.test(argv[1] || ''))) return tasksCmd(argv, who, ctx);
@@ -3854,7 +3848,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (sender && o.messageTask) { try { got = await o.messageTask(sender, t, text, ctx.files, ctx.attach, ctx.ws, false, jb.job); } catch (e) { return { out: e.message, code: e.code || 1 }; } }
       else if (ctx.attach && ctx.attach.length) return { out: 'Only an agent can attach something from an app. Nothing was sent.', code: 64 };
       else o.replyTask(t, text, ctx.files);
-      return { out: `Sent to ${t.name}${withFiles(ctx, got)}${busy ? ': it reads it when this step is done' : ''}.${jb.job.words || ''}${sender ? ' Its answer comes back to you as a message.' : ''}`, code: 0 };
+      return { out: `Sent to ${t.name}${withFiles(ctx, got)}${busy ? ': it reads it when this step is done' : ''}.${jb.job.words || ''}${sender ? ' Its answer comes back to you as a message.' : ''}${off && off.id !== t.id ? ` (Not to ${off.id}, which you had made and is off the list: that one goes by its id.)` : ''}`, code: 0 };
     }
     if (sub === 'wait') return agentsWait(argv.slice(1), me, ctx);
     // For one job only: a task of its own, which isn't in the user's list of agents.
@@ -3993,9 +3987,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // One it may write to (near), and of a project only for those on it: a conversation says what's in it.
     const asks = ctx.task && conns.task(ctx.task), mayRead = (t) => all || !asks || t.id === asks.id || (near(asks, t) && (!o.project || o.project.same(asks, t)));
     const here = conns.tasks.filter((t) => all || (t.ws || 'personal') === ws), seen = here.filter(mayRead);
-    const shutOne = (t) => (t && !mayRead(t) ? { out: `${t.name || t.id}’s conversation is for ${near(asks, t) ? 'those on its project' : 'its team'}. Ask it, or who leads it, for what you need (pyl agents).`, code: 77 } : null);
-    // One by its id, or its name: of several, one that's still in the list.
-    const oneOf = (q) => { const k = String(q || '').trim().replace(/^@/, '').toLowerCase(), of = (l) => l.find((t) => t.id === k) || l.filter((t) => t.name && t.name.toLowerCase() === k).sort((a, b) => !!a.archived - !!b.archived || (b.kind === 'agent') - (a.kind === 'agent'))[0]; return k ? of(seen) || of(here) : undefined; };
+    const shutOne = (t) => (t && !here.includes(t) ? { out: `${t.name} is in another workspace, so its conversation isn’t read from here. Ask it: pyl agents message "${t.name}" "<text>"`, code: 77 } : t && !mayRead(t) ? { out: `${t.name || t.id}’s conversation is for ${near(asks, t) ? 'those on its project' : 'its team'}. Ask it, or who leads it, for what you need (pyl agents).`, code: 77 } : null);
+    // One by its id, or its name: of several, an agent in the list first, also in another workspace, if this one may write to it.
+    const oneOf = (q) => { const k = String(q || '').trim().replace(/^@/, '').toLowerCase(), rank = (t) => [t.archived, t.kind !== 'agent', !here.includes(t), !mayRead(t)].reduce((n, x) => n * 2 + (x ? 1 : 0), 0); return k ? here.find((t) => t.id === k) || here.concat(agentsAll().filter((t) => !t.archived && !here.includes(t) && near(asks, t))).filter((t) => t.name && t.name.toLowerCase() === k).sort((a, b) => rank(a) - rank(b))[0] : undefined; };
     const inId = (t) => (t.kind === 'agent' && oneOf(t.name) === t ? `"${t.name}"` : t.id);
     const noOne = (q) => ({ out: `No agent or one-off job “${q}”${where}. pyl agents lists the agents; pyl agents <words> finds past jobs too.`, code: 64 });
     const mine = seen.filter((t) => t.id !== ctx.task && (!t.archived || t.improve)); // archived: show still finds them (and words, what Improve Pylon did)
