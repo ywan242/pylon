@@ -79,7 +79,7 @@ function wordsOf(name, kind) {
   const what = kind === 'key' ? `${name} refused its key while your watch on it ran. The user has a card for a new one`
     : kind === 'shut' ? '' : `The sign-in to ${name} ran out while your watch on it ran. The user has a card for it`;
   const full = kind === 'shut'
-    ? `[From Pylon, not the user] ${name} refuses what your watch on it reads, as if its sign-in had run out, but none of its pages asks for one. If it has a sign-in page of its own, open that (pyl web <conn> open <address>): the user is asked there, and the watch goes on by itself once they're in. If the watch's function is what's wrong, fix it.`
+    ? `[From Pylon, not the user] ${name} refuses what your watch on it reads, as if its sign-in had run out, but none of its pages asks for a password. Look at it (pyl web <conn> open): signed out, pyl web <conn> needs-sign-in puts it to the user, and the watch goes on by itself once they're in. If the watch's function is what's wrong, fix it.`
     : `[From Pylon, not the user] ${what}, and the watch goes on by itself after, with what it missed. Nothing for you to do: don't ask them too, and don't try it meanwhile. You aren't told again for this one.`;
   return { text, full };
 }

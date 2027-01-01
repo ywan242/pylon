@@ -6,7 +6,7 @@ const SCR = require('./screens');
 const { hostOf, sameSite } = require('./vault');
 const SV = require('./services');
 const CHROMECARD = require('./chromecard');
-const { signInUrl } = require('./pylon');
+const { asksPassword, stepOf, makeJudge } = require('./signed-out');
 const PP = require('./phone-page');
 const NEEDS = require('./needs');
 // Handed in (main.js, give):
@@ -45,7 +45,7 @@ const signCards = new Map(); // tab id → its open sign-in card's { chrome(), b
 const lastUsedThere = () => { const l = devices ? devices.home.using().sort((a, b) => b.used - a.used)[0] : null; return !!l && Date.now() - l.used < macIdle(); };
 const userThere = () => !!usedThere() || lastUsedThere();
 async function signInWith() { return userThere() || settings.get('signInWith') !== 'chrome' ? null : CHROME.pick().catch(() => null); }
-// ask: ({ n, title, url, known }), and ask.there(), whether there is one to ask: the agent it's for says whether that page of the sign-in window is behind the sign-in (pylon.js).
+// ask: ({ n, title, url, known }), and ask.there(), whether there is one to ask: the agent it's for says whether that page is behind the sign-in (pylon.js).
 // rests: no command waits for it, a watch does (src/watch-wait.js); still: told of it before Pylon restarted.
 function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given, ask, rests, still }) {
   const T = (...a) => trace('sign-in ' + conn.id, ...a);
@@ -70,7 +70,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
   // card: for what only Chrome has (a saved password, a passkey), and the first one when the site turned Pylon away.
   // There (src/chrome.js) Pylon copies that site's sign-in over after. Not from another Mac: Chrome opens on this one.
   // chrome: null, or { state: 'waiting' | 'failed', message }.
-  let other = null, refused = '', passkey = false, unsure = false, said = false, notYet = false; // other: the browser that button opens
+  let other = null, refused = '', passkey = false, unsure = false, said = null, notYet = false; // other: the browser that button opens
   let browser = given || null, chrome = null, onPage = false; // onPage: a password was filled in on the page in Pylon, which shows from then on
   // The card over Chrome (src/chromecard.js), while Pylon isn't in front: there the conversation shows the
   // same. Not for a sign-in used from another Mac: Chrome opens on this one's screen.
@@ -100,7 +100,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
   // Copies what Chrome has for the site into this tab's session, and loads the site again.
   // Then the page the agent asked for, not the sign-in page it was sent to (a sign-in address is
   // often good once: reloaded, it shows the sign-in again).
-  const after = () => (want && /^https?:/.test(want) ? want : tab && !tab.wc.isDestroyed() && !signInUrl(tab.wc.getURL()) && !REFUSES.test(tab.wc.getURL()) ? tab.wc.getURL() : conn.home || conn.url || startUrl());
+  const after = () => (want && /^https?:/.test(want) ? want : conn.home || conn.url || startUrl());
   const bringOver = async (why) => {
     T('bring over', why || '', { from: browser.name, sites: sites() });
     let n = 0;
@@ -118,12 +118,13 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
     }
     return n;
   };
-  // In as the wait sees it (pylon.js): twice, and not at a page that asks for a one-time code.
+  // No longer asked to sign in, here: twice, not at a page that asks for a one-time code, and not where it began.
+  const began = tab && !tab.wc.isDestroyed() ? tab.wc.getURL() : '';
   const isIn = async () => {
     for (let k = 0, yes = 0; k < 4 && open && !tab.wc.isDestroyed(); k++) {
       if (k) await sleep(700);
       if (await PP.asksCode(tab).catch(() => null)) return { code: true };
-      yes = await pylon.signedIn(tab) ? yes + 1 : 0;
+      yes = !(await asksPassword(tab)) && (!CHROME.samePage(tab.wc.getURL(), began) || CHROME.samePage(began, want)) ? yes + 1 : 0;
       if (yes >= 2) return { ok: true };
       if (!yes && k >= 1) break;
     }
@@ -134,68 +135,60 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
   // "I'm signed in": many people will do just that.
   // Known to be behind the sign-in: the page that was asked for, and where the site landed before, signed in.
   const behind = (url) => [want, conn.home, conn.lastOk, conn.url].some((x) => x && CHROME.samePage(x, url));
-  const asked = new Map(); // a page, as the agent is told of it → { n: its number, by which the answer is about that one, url, title }
-  const wrong = new Set(); // addresses where the agent said yes and they weren't in: not asked about again, whatever the title (Chrome puts its own on a page it can't show again)
-  let page = { url: '', since: 0 };
-  const pageKey = (p) => CHROME.told.url(p.url) + ' ' + CHROME.told.title(p.title);
-  const judged = (p) => /^https?:/.test(p.url) && !signInUrl(p.url) && sites().includes(CHROME.siteOf(hostOf(p.url)));
-  const askAbout = (p, quiet) => {
-    const was = asked.get(pageKey(p)), a = Object.assign(was || { n: asked.size + 1 }, { url: p.url, title: p.title });
-    asked.set(pageKey(p), a);
-    const x = { n: a.n, title: CHROME.told.title(p.title), url: CHROME.told.url(p.url), known: behind(p.url) };
-    T('asks the agent', x.url);
-    if (!quiet) ask(x);
-    return x;
+  const newJudge = () => makeJudge({ known: behind, ask: Object.assign((x) => { T('asks the agent', x.url); ask(x); }, { there: () => !!ask && ask.there() }) });
+  let judge = newJudge(), at = null; // at: where they are by the page here
+  // (other sites' pages aren't asked about in Chrome: their mail, where they look for a code)
+  const ours = (p) => /^https?:/.test(p.url) && sites().includes(CHROME.siteOf(hostOf(p.url)));
+  const inWindow = () => !!chrome && !!browser.fresh && (chrome.state === 'waiting' || chrome.state === 'checking' && !tabNow);
+  const here = (t) => ({ url: t.wc.getURL(), title: t.wc.getTitle(), beside: t !== tab, far: !ours({ url: t.wc.getURL() }) });
+  // The wait looked at the page here. step: stepOf; beside: another tab of it, which shows them in.
+  const look = (step, beside) => {
+    if (inWindow() || tab.wc.isDestroyed()) return;
+    at = beside || tab;
+    if (beside) judge.away(); else if (step) { judge.step(); return; }
+    judge.at(here(at));
   };
-  // The agent says they're in, at page n: only while they're still there. An agent takes some seconds, and the page they
-  // went on to may be one to enter a code at. → 'in', { page } the one they're at now, 'on' at a step of signing in,
-  // 'no' when a yes at that page was wrong before, or ''.
+  // The agent says they're in, at page n: only while they're still there. → 'in', { page } the one they're at now,
+  // 'on' at a step of signing in, 'no' when a yes at that page was wrong before, or ''.
   const agentSaysIn = async (n) => {
-    if (!open || !chrome || chrome.state !== 'waiting' || !browser || !browser.fresh) return '';
+    if (!open || (chrome && chrome.state === 'checking')) return '';
+    if (!inWindow()) {
+      const t = at && !at.wc.isDestroyed() ? at : tab;
+      if (t.wc.isDestroyed() || (t === tab && await stepOf(tab))) return 'on';
+      const r = judge.says(n, here(t));
+      if (r === 'in') said = { by: 'agent', beside: t !== tab };
+      return r;
+    }
     const mine = chrome;
     await sleep(3000); // Chrome writes down where they went up to three seconds later
     const p = (await CHROME.trail(browser)).pop();
     if (!open || chrome !== mine) return '';
-    if (p && !judged(p)) return 'on';
-    // (its title may have come since)
-    const a = [...asked.values()].find((x) => x.n === n), same = p && a && a.url === p.url && (a.title === p.title || !a.title);
-    if (p && wrong.has(p.url)) return 'no';
-    if (p && !same) return { page: askAbout(p, true) };
-    if (p) wrong.add(p.url); // (in, this is over; else a second yes there would close their window again)
-    saidIn('agent');
-    return 'in';
+    if (p && !ours(p)) return 'on';
+    const r = p ? judge.says(n, Object.assign({ chrome: true }, p)) : 'in';
+    if (r === 'in') broughtIn('agent');
+    return r;
   };
-  let guessed = false; // once: a page taken wrongly for "in" would be closed again and again
+  let tabNow = false; // their window in Chrome was closed: the page here tells
   const watch = async (last) => {
     const mine = chrome;
     let had = false, none = 0;
+    // An agent waits for it: it judges, at each page once.
     const came = async () => {
-      const at = guessed && !ask ? [] : await CHROME.trail(browser);
-      // An agent waits for it: it judges, by the page's title and address, at each page once. (Not asked about: the one they
-      // begin at, those whose address says signing in, and other sites': their mail, where they look for a code.)
-      if (ask && ask.there() && browser.fresh) {
-        const p = at[at.length - 1];
-        if (!open || chrome !== mine || at.length < 2 || !judged(p) || wrong.has(p.url) || asked.has(pageKey(p))) return false;
-        if (page.url !== p.url) page = { url: p.url, since: Date.now() };
-        // Its title says the most, and comes up to ten seconds after it; a page they were signed in at before needs none.
-        if (p.title || behind(p.url) || Date.now() - page.since > 9000) askAbout(p);
-        return false;
-      }
-      if (!open || chrome !== mine || !CHROME.landed(at, behind, signInUrl)) return false;
-      guessed = true;
-      T('came to', CHROME.told.url(at[at.length - 1].url));
-      saidIn('landed');
-      return true;
+      const l = ask && ask.there() && browser.fresh ? await CHROME.trail(browser) : [], p = l[l.length - 1];
+      if (!p || !open || chrome !== mine) return;
+      judge.begin(l[0]);
+      if (ours(p)) judge.at(Object.assign({ chrome: true }, p)); else judge.away();
     };
     while (open && chrome === mine) {
       await sleep(1000);
-      if (await came()) break;
+      await came();
       await sleep(1000);
-      if (await came() || !open || chrome !== mine) break;
+      await came();
+      if (!open || chrome !== mine) break;
       const pid = CHROME.pidOf(browser);
       if (pid) { const s = await CHROMECARD.look(pid); if (s.windows) { had = true; none = 0; } else if (had && s.seen) none++; } else if (had) none = 2;
       if (!open || chrome !== mine) break;
-      if (none >= 2) { T('window closed'); saidIn('closed'); break; }
+      if (none >= 2) { T('window closed'); broughtIn('closed'); break; }
       const now = await marks();
       if (!open || chrome !== mine) break;
       if (now !== last) { T('chrome changed', { cookies: now ? now.split('\n').length : 0 }); last = now; await sleep(1500); if (open && chrome === mine) await bringOver('chrome changed'); }
@@ -212,7 +205,7 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
   const withChrome = async (reopen) => {
     if (!browser || !open) return;
     try {
-      chrome = { state: 'waiting' }; show();
+      chrome = { state: 'waiting' }; judge = newJudge(); show();
       // macOS keeps Pylon out of the browser's own sign-ins: a window of its own to sign in in.
       // Two accounts of the site: their own browser may be signed in to the other one, so a window of its own too.
       let before = '';
@@ -220,22 +213,22 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
       try { before = await marks(); } catch (e) { if (!e.blocked) throw e; if (!open) return; browser = CHROME.fresh(browser); const old = id; show(); answer(old, 'refresh'); }
       T('with chrome', { browser: browser.name, site: site(), cookiesBefore: before ? before.split('\n').length : 0, reopen: !!reopen });
       // Signed in there already: that may be all it takes.
-      if (before && !reopen && await bringOver('already signed in there?') && (await isIn()).ok) { for (let i = 0; open && i < 20; i++) await sleep(500); } // (the wait sees it too, and ends this)
+      if (before && !reopen && await bringOver('already signed in there?') && (await isIn()).ok) { judge.away(); for (let i = 0; open && i < 50; i++) await sleep(500); } // (the agent says so by the page here, and the wait ends this)
       if (!open) return;
       await CHROME.open(browser, startUrl());
       if (browser.fresh && !TEST_COPY) inFrontSoon();
       await watch(before);
     } catch (e) { T('with chrome failed', e.message); if (open) { chrome = { state: 'failed', message: e.message }; again(); back(); } }
   };
-  // In, as they say or as the page they came to tells (how: 'landed'), or as the agent judged by it ('agent'): what they have there now, not what the
+  // In, as they say, or as the agent judged by the page they came to ('agent'): what they have there now, not what the
   // browser has got round to saving. Not in after all: their window again as it was, and the card says so if
   // they had said it (their window closed: Pylon says so, and opens none).
-  const saidIn = async (how) => {
+  const broughtIn = async (how) => {
     if (!chrome || chrome.state !== 'waiting') { if (open) again(); return; }
     const mine = chrome = { state: 'checking' }; again();
     try {
       const pid = CHROME.pidOf(browser), was = pid ? await CHROMECARD.look(pid) : { front: 0, windows: 0 };
-      const auto = how === 'landed' || how === 'agent';
+      const auto = how === 'agent';
       if (auto && !pid) how = 'closed'; // they quit it that very moment
       clicked = !auto || was.front === pid; elsewhere = !clicked;
       const elsewhereWas = elsewhere;
@@ -244,22 +237,25 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
       // A browser of the user's own can't be closed: it may take half a minute to save the sign-in.
       for (let i = 0; !ok && open && chrome === mine && i < (browser.fresh ? 1 : 12); i++) {
         if (i) await sleep(2500);
-        await bringOver(how === 'landed' || how === 'agent' ? 'the page they came to' : 'the user said signed in');
+        await bringOver(how === 'agent' ? 'the page they came to' : 'the user said signed in');
         ({ ok = false, code = false } = await isIn());
         if (code) break;
       }
       T('said in', { how: how || 'click', closed, ok, code });
       // The page that wants the code came over too: finished in Pylon, where it's open.
       if (code && open) { chrome = { state: 'code' }; again(); back(); showTab(tab, taskId); return; }
-      // The wait sees it too, and ends this. If it doesn't (in for a moment only), they aren't in.
-      for (let i = 0; ok && open && chrome === mine && i < 20; i++) await sleep(500);
+      // The wait ends this. A window closed says little: then the agent judges by the page here.
+      tabNow = how === 'closed';
+      if (ok && tabNow) judge.away(); else if (ok) said = { by: auto ? 'agent' : 'user' };
+      for (let i = 0; ok && open && chrome === mine && i < 50; i++) await sleep(500);
+      tabNow = false;
       if (!open || chrome !== mine) return;
       clicked = elsewhere = false;
       if (how === 'closed') { chrome = { state: 'closed' }; again(); back(); return; }
       const had = await marks();
       if (closed) await (was.windows || !was.seen ? CHROME.reopen(browser, elsewhereWas) : CHROME.open(browser, startUrl()));
       if (!open) return;
-      chrome = { state: 'waiting', notYet: how !== 'landed' }; again();
+      chrome = { state: 'waiting', notYet: true }; again();
       await watch(had);
     } catch (e) { T('said in failed', e.message); if (open) { clicked = elsewhere = false; chrome = { state: 'failed', message: e.message }; again(); back(); } }
   };
@@ -340,11 +336,11 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
         if (!browser) { T('to chrome', refused || (passkey ? 'passkey' : 'chosen')); browser = other; if (tab) for (const x of SCR.here.tabs.all().filter((y) => y.opener === tab)) SCR.here.tabs.close(x.id); } // (its Google window goes)
         withChrome(); return;
       }
-      if (choice === 'page-done' && open) { said = true; show(); return; }
+      if (choice === 'page-done' && open) { said = { by: 'user' }; show(); return; }
       if (choice === 'chrome-open' && open) { const pid = CHROME.pidOf(browser); (pid ? CHROMECARD.toFront(pid) : Promise.resolve(false)).then((ok) => ok || CHROME.open(browser, startUrl())).catch(() => {}); show(); return; }
       if (choice !== 'refresh') T('choice', choice);
-      if (choice === 'chrome-done' && open) { saidIn('click'); return; }
-      if (choice === 'here' && open) { floatEnd(); CHROME.done(browser); browser = null; chrome = null; refused = ''; if (conn.manual) tab.setManual(true); show(); if (tab && !tab.wc.isDestroyed()) showTab(tab, taskId); look4google(); return; }
+      if (choice === 'chrome-done' && open) { broughtIn('click'); return; }
+      if (choice === 'here' && open) { floatEnd(); CHROME.done(browser); browser = null; chrome = null; refused = ''; judge = newJudge(); if (conn.manual) tab.setManual(true); show(); if (tab && !tab.wc.isDestroyed()) showTab(tab, taskId); look4google(); return; }
       if (taskId && open && (choice === 'google' || (choice === 'fill' && item))) signHeld.set(taskId, { card: {}, key: mine }); // (the page stays the one that needs them)
       if (taskId) signWaits.drop(taskId, mine);
       if (choice === 'google' && open) {
@@ -420,12 +416,12 @@ function signInCard({ conn, who, task, taskId, terminal, tab, want, with: given,
   look4google();
   return {
     open: () => open,
-    agentSaysIn,
+    agentSaysIn, look,
     onPage: () => !!tab && !inChrome(),
     notYet: () => { notYet = true; unsure = false; if (open) again(); },
-    saidIn: () => { const s = said; said = false; return s; },
+    saidIn: () => { const s = said; said = null; return s; },
     // What the wait saw on the page: a site that turned Pylon away stays so on the card; unsure: it can't tell whether they're in.
-    sees: (x) => { const r = refused || x.refused; if (!open || browser || (r === refused && x.unsure === unsure)) return; if (r !== refused) T('refused by', r); refused = r; unsure = x.unsure; again(); },
+    sees: (x) => { const r = refused || x.refused; if (!open || (browser && !onPage) || (r === refused && x.unsure === unsure)) return; if (r !== refused) T('refused by', r); refused = r; unsure = x.unsure; again(); },
     close: (ok) => {
       if (tab) signCards.delete(tab.id);
       floatEnd();

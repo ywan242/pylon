@@ -583,14 +583,14 @@ class Tab {
     return true;
   }
   // Its page loads in a moment (TabManager.loadLater), or at once when it's needed (wake). Until then it says where it's
-  // going and that it's loading, as a page on its way does. ready: just before it loads. asked: someone waits for it,
+  // going and that it's loading, as a page on its way does. asked: someone waits for it,
   // it isn't only its turn (wake(true)).
-  later(url, ready) {
+  later(url) {
     const wc = this.wc, own = { getURL: () => url, isLoading: () => true, isLoadingMainFrame: () => true };
     this.wanted = url;
     Object.assign(wc, own);
     const over = this.notLater = () => { if (!this.wake) return; this.wake = null; if (!wc.isDestroyed()) for (const k of Object.keys(own)) delete wc[k]; this.mgr.nextLater(); };
-    this.wake = (turn) => { if (!turn) this.asked = true; if (ready) ready(this); this.go(url); };
+    this.wake = (turn) => { if (!turn) this.asked = true; this.go(url); };
     wc.once('did-start-navigation', over); // (sent somewhere else meanwhile)
     wc.once('destroyed', over);
   }
@@ -686,7 +686,7 @@ class TabManager {
     this.list.splice(at > 0 ? at : this.list.length, 0, t);
     this.win.contentView.addChildView(t.view);
     t.view.setVisible(false);
-    if (o.later) { t.later(url, o.ready); this.changed(true); return t; }
+    if (o.later) { t.later(url); this.changed(true); return t; }
     if (!o.adopt) t.go(url || NEWTAB);
     if (placed) this.onPlaced(t);
     // (A page that isn't on screen doesn't bring what it opens on screen.)
