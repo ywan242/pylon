@@ -50,6 +50,15 @@ async function load() {
   } finally { loading = false; if (again) { again = false; load(); } }
 }
 
+// What it shows, in its own address: its row in the left panel is lit by it (pins-main.js pinShown), and it's there again
+// when the page comes back. Beside a task the address stays as it was.
+function here() {
+  if (Q.get('for')) return;
+  const u = new URLSearchParams({ id: Q.get('id') || '' }), list = F.view === 'list';
+  for (const [k, v] of [['of', F.of], ['at', list && !F.q ? F.rel : ''], ['open', F.open ? F.open.key : '']]) if (v) u.set(k, v);
+  if (`?${u}` !== location.search) history.replaceState(null, '', `?${u}`);
+}
+
 /* ---------- Header ---------- */
 function header() {
   const d = F.data;
@@ -107,6 +116,7 @@ Frame.on(async (id) => {
 
 /* ---------- The list ---------- */
 function render() {
+  here();
   if (document.querySelector('.rn')) return; // a name being typed: drawn once it's done
   header();
   const body = $('body');
@@ -218,7 +228,7 @@ $('ask').addEventListener('input', () => {
 // One of them opened: a document beside the list, the rest on their own pages (beside a task, in its panel).
 async function openItem(key) {
   const kind = key.split('|')[0];
-  if (kind === 'folder') { go(key.split('|').slice(2).join('|')); return; } // (pinned in the left panel)
+  if (kind === 'folder') { closeSide(); go(key.split('|').slice(2).join('|')); return; } // (pinned in the left panel)
   if (F.open && F.open.key === key) { closeSide(); return; }
   if (Frame.framed || (kind !== 'doc' && kind !== 'shown')) { await call('shelf-open', { key }); return; }
   const r = await call('shelf-view', { key });
@@ -611,7 +621,7 @@ let changeT = 0;
 api.on('files', (d) => {
   if (!d) return;
   if (d.frame) { F.frame = d.frame; sideBar(); }
-  if (d.open) openItem(d.open);
+  if (d.open && !(F.open && F.open.key === d.open)) openItem(d.open);
   if (d.moved && F.open && F.open.key === d.moved[0]) { // renamed while it's beside the list: still that one
     const [kind, , ...item] = d.moved[1].split('|');
     F.open.key = d.moved[1];

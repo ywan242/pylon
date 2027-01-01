@@ -92,11 +92,12 @@ async function readSheets() {
 function openFiles(ws, of, open) {
   if (ws && ws !== wsNow()) switchWs(ws);
   const c = filesConn() || conns.add({ kind: 'app', app: 'files' });
+  // (its address follows what it shows: ui/pages/files.js, here)
   const url = `browser://files/?id=${encodeURIComponent(c.id)}${of ? `&of=${encodeURIComponent(of)}` : ''}${open ? `&open=${encodeURIComponent(open)}` : ''}`;
   const t = tabs.all().find((x) => !x.wc.isDestroyed() && kindOf(x) === 'files' && !param(x, 'for') && !pageWs(x));
   if (!t) return tabs.open(url);
   tabs.select(t.id);
-  if ((t.wc.getURL() || t.wanted) !== url) { t.go(url); keysHere(t); } else if (open) t.wc.send('page:files', { open });
+  if (t.wc.getURL() && !t.wc.isLoading() && param(t, 'id') === c.id && param(t, 'of') === (of || '')) { if (open) t.wc.send('page:files', { open }); } else if ((t.wc.getURL() || t.wanted) !== url) { t.go(url); keysHere(t); }
   return t;
 }
 // An agent's memory is in its folder, where it can write: a plain file in plain folders from the
