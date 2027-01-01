@@ -68,11 +68,12 @@ Sign-ins are shared by all pages, so after signing in to Google once, a site's "
 - Passkeys: those in Pylon's vault work. For one kept elsewhere (iCloud, a phone, Chrome) the sign-in's card says so, never a box over the page.
   The debugger gives each page its help for them; a tab's or a window's very first page asks for it (page-preload.js, popup-preload.js).
 
-The user's email (Settings, or the card before an agent's first sign-up) is signed in to the same way: Google's page
-opens in a tab in front, or beside that conversation, and closes once they're in (`onPaper`, src/email.js). Stopped,
-closed or refused, the Google sign-ins that were there before come back.
+The user's email is signed in to the same way, on the card an agent raises when it first needs the mail (`emailCard`,
+src/mail-main.js; `pyl email confirm`, `pyl email mail`): Google's page opens beside that conversation, begins with the
+address from “You” (below), and closes once they're in (`onPaper`, src/email.js). Another account than that one counts only when
+the user signed in to it there. Stopped, closed or refused, the Google sign-ins that were there before come back.
 
-Google connections of the user's own in the shared store share the email's sign-in. With one there, Settings says
+Google connections of the user's own in the shared store share the email's sign-in. With one there, “You” says
 "Stop using it" in place of "Sign out": Google stays signed in for them, and they're named under it (`others`). Once
 the last one is removed and no email is chosen, Pylon signs Google out (`left`), as nothing would show that sign-in.
 Other sites stay signed in; their next "Continue with Google" asks for Google again.
@@ -84,6 +85,21 @@ looks up who is signed in (`look`), and again when the sign-in changes; one it c
 When the numbers change, the user's own Gmail opens by its address instead (`place`). A Gmail the user adds with "+"
 themselves opens the account Google shows first, also one signed out of: they added it.
 "Sign out of every website" ends a sign-in under way first, so nothing set aside for it comes back (`everyOut`).
+
+### Your Google name
+
+"Continue with Google" in “You” (src/google-id.js) tells Pylon the user's Google name and email address, and nothing more: scopes
+`openid email profile`, in their own browser, with PKCE, state and nonce. No token is kept. Agents sign up for services with
+both; the mail, Gmail, Calendar and websites have sign-ins of their own. The page gets one state for this and the mail's
+sign-in (`googleView`, src/mail-main.js), and its "Sign out" ends both.
+
+- The client in Google's console is of the kind iOS, Google's own for Mac apps: it has no secret. Its ID is `googleClient` in
+  package.json. Google answers with a link of the client's own scheme, which the app's Info.plist has to name: scripts/make-app.sh
+  puts it there, so a new ID needs the app made anew. Without it `ready` is false, and only the card signs in.
+- A browser page that's closed tells nobody: it waits ten minutes, or until Cancel. A link without this sign-in's state changes nothing.
+- "Your name" is filled only when it's empty, and emptied at sign-out while it's still the one Google gave.
+- With the mail of another account signed in, sign-ups go by that one's address, as its codes can be read.
+- A test copy's pretend Google: test-google-id.json in its data, `{ client, auth, token }`.
 
 ### Several accounts of one site
 
