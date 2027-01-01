@@ -75,6 +75,9 @@ make() {
   # (its name and version as the source's: Electron, src/place.js read them here)
   printf '{ "name": "%s", "version": "%s", "main": "start.js" }\n' "$(plutil -extract name raw -o - "$src/package.json")" "$(plutil -extract version raw -o - "$src/package.json")" > "$r/source/package.json"
   printf '{ "root": "%s", "key": "%s", "keep": "%s" }\n' "$src" "$KEY_NAME" "$KEEP" > "$r/source/root.json"
+  # Google's answer to "Continue with Google" comes as a link of its client's own, which an app made before hasn't (as in make-app.sh).
+  local google=$(plutil -extract googleClient raw -o - "$src/package.json" 2>/dev/null || true)
+  [[ ! $google =~ '^[a-z0-9-]+[.]apps[.]googleusercontent[.]com$' ]] || plutil -replace CFBundleURLTypes -json "[{\"CFBundleURLName\":\"Google sign-in\",\"CFBundleTypeRole\":\"Editor\",\"CFBundleURLSchemes\":[\"com.googleusercontent.apps.${google%%.*}\"]}]" "$NEW/Contents/Info.plist"
   cat > "$r/source/start.js" <<'JS'
 'use strict';
 // Runs Pylon from its source (root.json), as the link that was here did. Made by scripts/sign-app.sh.
