@@ -236,7 +236,13 @@ function tokens(x, it) {
   if (!it.total) return;
   if (it.model && !x.model) x.model = W.modelOf(it.model);
   const sum = {};
-  for (const [m, v] of Object.entries(it.total)) { const k = m ? W.modelOf(m) : '', s = sum[k] || (sum[k] = { new: 0, again: 0, out: 0 }); for (const f of ['new', 'again', 'out']) s[f] += Math.max(0, Math.round(Number(v[f]) || 0)); }
+  for (const [m, v] of Object.entries(it.total)) {
+    const k = m ? W.modelOf(m) : '', s = sum[k] || (sum[k] = { new: 0, again: 0, out: 0 });
+    for (const f of ['new', 'again', 'out']) s[f] += Math.max(0, Math.round(Number(v[f]) || 0));
+    if (Number.isSafeInteger(v.writes) && v.writes >= 0 && v.writes <= v.new) s.writes = (s.writes ?? 0) + v.writes;
+    else s.writes = NaN; // A merged model needs a complete breakdown.
+  }
+  for (const v of Object.values(sum)) if (!Number.isFinite(v.writes)) delete v.writes;
   const all = (t) => Object.values(t).reduce((n, v) => n + v.new + v.again + v.out, 0);
   let was = D.last[key(it.session)] || (it.from && it.from !== 'new' && D.last[key(it.from)]) || (it.from === 'new' ? {} : null);
   if (was && all(was) > all(sum)) was = {}; // it began to count anew
@@ -248,6 +254,15 @@ function tokens(x, it) {
   for (const [m, v] of Object.entries(more)) {
     if (!(v.new + v.again + v.out)) continue;
     const k = m || x.model || 'other', t = d.tokens[k] || (d.tokens[k] = { new: 0, again: 0, out: 0 });
+    // Local diagnostics only. Old baselines lack a split, so leave that input unclassified.
+    const prior = was && was[m];
+    const writes = was ? sum[m].writes - (prior ? prior.writes : 0) : v.writes;
+    if (Number.isSafeInteger(writes) && writes >= 0 && writes <= v.new) {
+      const splits = d.inputSplit ||= {};
+      const part = splits[k] ||= { fresh: 0, writes: 0 };
+      part.fresh += v.new - writes;
+      part.writes += writes;
+    }
     for (const f of ['new', 'again', 'out']) { t[f] += v[f]; x.spent += v[f]; }
   }
 }
@@ -336,4 +351,5 @@ function set(on) { if (!D) return state(); today_(); D.on = !!on; if (!D.on) for
 // The user has seen what's sent: from today on it goes.
 function tell() { if (!D || D.told) return state(); const day = dayOf(now()); for (const d of Object.keys(D.days)) if (d < day) delete D.days[d]; D.told = true; today_(); save(); return state(); }
 
-module.exports = { start, known, today, goes, state, set, tell, send, save, printed: safe(printed), threw: safe(threw), inPage: safe(inPage), crashed: safe(crashed), wrong: safe(add), command: safe(command), begins: safe(begins), item: safe(item), stepped: safe(stepped), ended: safe(ended), signedIn: safe(signedIn), got: safe(got), used: safe(used), why, kindOf, ofCommand };
+const inputSplit = () => D ? structuredClone(today_().inputSplit || {}) : {};
+module.exports = { inputSplit, start, known, today, goes, state, set, tell, send, save, printed: safe(printed), threw: safe(threw), inPage: safe(inPage), crashed: safe(crashed), wrong: safe(add), command: safe(command), begins: safe(begins), item: safe(item), stepped: safe(stepped), ended: safe(ended), signedIn: safe(signedIn), got: safe(got), used: safe(used), why, kindOf, ofCommand };
