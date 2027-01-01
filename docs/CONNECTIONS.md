@@ -41,30 +41,24 @@ Sign-ins are shared by all pages, so after signing in to Google once, a site's "
 
 - Google takes Pylon because it's told what Pylon is: requests to its sign-in say Electron, those to other sites
   plain Chrome (src/says-who.js). Nothing pretends to be something else to Google; when it was plain Chrome, it refused.
-- In, by what the page shows (`at`, src/signing.js): not while it loads, a password or a code is asked for, its window
-  for Google is open, its address or words are a step's ("check your phone", a sign-up, an account to choose), it's
-  another site's, or it still offers to log in (a front page). When Pylon can't tell for some ten seconds, the card has
-  "I'm signed in" too. Then Pylon looks in a page out of sight (`reallyIn`, src/really-in.js), so theirs stays as it is.
-  Only what's sure counts: the page that was asked for, which had sent them to sign in, opens at its own address now; so
-  does the one they landed on before, or the sign-in page sends them on there; or a page it comes to has a way to sign
-  out. All else (the front page without "Log in", too) is "not yet", and at the next page inside it goes on by itself.
-- The site's inside can be on another domain (twitter.com → x.com). Where the connection's address, the page asked for or
-  the sign-in page leads by itself in that look counts as the site's too (`led`), for this wait only: not a step, not a
-  service sites sign in through (Google, Okta…), but for a firm's apps there: its address or the page asked for leads to
-  them, and they have a way to sign out. Their page there is believed as on the site's own domain, but not the front page.
-- An agent that asked for a sign-up goes on when they're back at its address from another page, or it has a way to sign out:
-  a sign-up's next step is often at the same address. Where they are after signing in isn't opened again.
+- No address says "sign-in page", "signed out" or "signed in" (src/signed-out.js): /auth is a part of an app at one site and a
+  sign-in at the next. An agent gets the page as it is, reads it, and judges. Only when it can't go on without the user does it
+  say so: `pyl web <conn> needs-sign-in` puts up the card and waits. What's evidence comes with the page's answer in a line (it
+  asks for a password, its calls were answered 401 or 403), and never stops it.
+- In, the same way: at each new page that stays a moment, the agent that waits is asked (`makeJudge`), by the page's title and address
+  without what's theirs (`told`, src/chrome.js), never what's on it. Its command ends with that page (`lookTold`), and it runs
+  `pyl web <conn> signed-in`, or the same command again to wait on. Not asked: the page they began at, one with a box for a
+  password or a code, or while a window it opened is there (`stepOf`). Its yes counts only while they're still at the page it was told of.
+- After some ten seconds with no such box the card has "I'm signed in" too; the user is believed unless a box is there.
+- With no agent to judge (a script, a watch), only evidence counts: a call that was refused is answered again, or the page that
+  asked for a password opens at its own address without (`inAgain`; one not seen asking for it, or where they stand themselves, must have
+  a way to sign out too; an error page says nothing). No box alone is no sign: "Check your phone" has none. Looked at once at each page they come to, never while they're at a
+  box: a look can have the site send another code. Else "I'm signed in" ends it. A connection just added waits for its agent. Can't tell isn't signed out: it goes on, and the next agent that looks at the page says.
 - A page out of sight (src/out-of-sight.js) opens no sign-in page, window or dialog, and saves no file.
 - The page is the user's meanwhile, with any window it opened (`private`, src/tabs.js): every tool of an agent's is
   refused there (src/tools.js), and its requests are noted without what was sent, their answers never shown.
 - A site known to refuse a browser an agent drives (`manual`): the same, with nothing of Pylon's in the page.
-- The first page an agent opens after a sign-in is looked at until it stays (`arrive`, src/arrive.js): when the site sent it
-  by its sign-in and on to another page, it's opened once more. Not when the site's own answer is another page,
-  also after renewing its session on the way.
-- Signed out, an address can lead to a page for anyone on another host (Google Calendar): `pyl web … open` follows its
-  "Sign in" (`door`), when that leads back to the address, or it's the page they were in at before.
-  When the user stops that sign-in, the agent gets the page for anyone, and isn't led to a sign-in from it again until they've signed in.
-- "Needs you to sign in" comes once a page has stayed at a sign-in for 1.5 s: many only pass by one (`learnHome`).
+- "Needs you to sign in" comes by itself once a page has asked for a password for 1.5 s (`learnHome`), and goes when one shows them in.
 - Passkeys: those in Pylon's vault work. For one kept elsewhere (iCloud, a phone, Chrome) the sign-in's card says so, never a box over the page.
   The debugger gives each page its help for them; a tab's or a window's very first page asks for it (page-preload.js, popup-preload.js).
 
@@ -137,12 +131,8 @@ there. Not from another Mac. "Sign in here instead" goes back. Pylon brings that
 
 Nobody has to say they're in there either. In a Chrome window of Pylon's own (macOS 27 on), Pylon reads which page that window
 is at (`trail`, src/chrome.js): its title and address, never what's on it (Chrome gives that only when told it is
-automated, and then says so to every site, and Google refuses). The agent that waits judges: at each new page its command ends
-with that page (`lookTold`, src/pylon.js), and it runs `pyl web <conn> signed-in`, or the same command again to wait on.
-It's never told a code, a mail address or a one-time link
-(`told`, src/chrome.js), nor of another site's page (their mail); its yes counts only while they're still at the page it was
-told of. With no agent waiting (or only a script), only a page known to be behind the sign-in counts (the page asked for, where the site landed
-before: `landed`). In, it closes the window, brings the sign-in over and looks. At any other page the window stays: it may
+automated, and then says so to every site, and Google refuses). The agent that waits judges, as on a page in Pylon, but isn't
+told of another site's page (their mail). With no agent waiting, it takes until Chrome has written the sign-in down. In, it closes the window, brings the sign-in over and looks. At any other page the window stays: it may
 be a step in between, and a code page closed can be lost. There it waits until Chrome writes the sign-in down, up to
 half a minute, or for "I'm signed in". Not in after all, once: the window opens again as it was. In the
 user's own Chrome (older macOS) their pages are never read: it takes up to that half minute. It opens there in a
@@ -174,17 +164,14 @@ that holds only for these keys, in the workspace they were made in.
 
 ## A sign-in that runs out while an agent works
 
-- A website (`sessionGone`, src/pylon.js; src/ended.js): seen by its page (sent to a sign-in, also another site's; a box
-  over it; "Your session has expired"), or by a call that's refused, the page's own, a `fetch` or a script's. A refusal
-  alone says little (a 403 is also a right that's missing, a 401 a call with a token or a ticket of its own). The home page
-  sent to a sign-in says it's over. Else, when calls that worked before are refused too (or none is known), the site's pages are loaded out of
-  sight (`asksSignIn`, src/sites-main.js), and only one that asks for a sign-in gets a card. Until then the tab stays as it is, with
-  what's typed there. Nothing is downloaded from a page out of sight, and an address with a question mark isn't opened again
-  (`/add?item=1`); the home page always is looked at. After a look that said "in", a minute's rest for the page's own calls,
-  but for one that worked before; a call of the agent's or a script's is always looked into.
-- Once they're in, a refused call is made again and a script goes on where it was; the answer says they signed in again in
-  between. One that may have been done isn't made again, and the agent is told: a change that failed, or was answered with the
-  sign-in page ("sign out everywhere"). Only a 401, or a 403 that says so, was surely not done. After a click it reads the page.
+- An agent's page or `fetch` that's turned away: the answer says so, and the agent judges, as above.
+- A script's call (`sessionGone`, src/pylon.js; src/ended.js): a refusal alone says little (a 403 is also a right that's missing, a 401
+  a call with a token or a ticket of its own). It's over when the home page is refused or asks for a password, or, as calls that worked before are
+  refused too (or none is known), when one of the site's pages, loaded out of sight, asks for a password (`asksSignIn`, src/sites-main.js). Then the card comes.
+  Refused all over with no such page: the script hears that, and its agent looks. Until then the tab stays as it is, with what's
+  typed there. An address with a question mark isn't opened again (`/add?item=1`); the home page always is looked at.
+- Once they're in, a refused call is made again and a script goes on where it was. One that may have been done isn't made again, and the agent is told: a change that failed, or was answered with the
+  sign-in page ("sign out everywhere"). Only a 401, or a 403 that says so, was surely not done.
 - Back as another account (src/signed-as.js: the name typed in the form differs from the one before): nothing is made again,
   every command given before that stops, a script's calls are refused from then on, and the agent is told. Told only by two
   e-mail addresses or two user names; two kinds, or phone numbers, can't tell, and then it goes on. Only a form one signs in

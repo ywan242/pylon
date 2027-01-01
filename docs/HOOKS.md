@@ -66,12 +66,12 @@ but the looks go on and find out when it works.
   it (`pageBeside`, src/sites-main.js), behind what's on screen, and takes no keys. In: that page is the connection's from then on, and the
   one with the words is the user's. Stopped: it closes.
 - In by another way (another tab of the site, another connection to it with the same cookies): the wait looks out of sight
-  (`insideOf`: src/really-in.js, in doubt "not yet") as the state turns ok, else every 5 minutes, and the watch goes on. A look
-  whose page still stands on a sign-in no longer needed goes to the connection's own page first.
+  (`inAgain`, src/pylon.js) as another tab shows them in, else every 5 minutes unless their page is at a box, and the watch goes on. A look
+  whose page still asks for a password no longer needed goes to the connection's own page first.
 - A look that went through sets the connection's state right. Removed, the connection takes its card with it. An agent the user
   turned the connection off for isn't asked: the next with a hook on it is, or the connection shows it.
 
-No page of the site asks for a sign-in: the agent is told, and there's no card.
+No page of the site asks for a password: the agent is told, and there's no card.
 Back as another account: what's there then counts as seen, and the agent is told.
 
 ## Where it shows

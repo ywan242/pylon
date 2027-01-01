@@ -432,6 +432,11 @@ function lib() {
     }
     return '';
   }
+  // What lies over el, by something one can find: a bare layer's own words are those of the box around it (a pop-up's).
+  function coverOf(top, el) {
+    for (let n = top; n && n !== document.body && !within(n, el); n = up(n)) { const d = describe(n); if (/\s/.test(d)) return d; }
+    return describe(top);
+  }
   // What to press for an element: itself, or the label standing for a box the site hides.
   const handle = (el) => standIn(el) || el;
   // Where el's document starts in this window (it may be in a frame of the same site).
@@ -457,7 +462,7 @@ function lib() {
     if (sp.length) { x = sp[0][0]; y = sp[0][1]; }
     let covered = '';
     const top = topAt(el, x, y);
-    if (top && !within(el, top) && !within(top, el) && !Array.from(self.labels || []).some((l) => within(l, top))) covered = describe(top);
+    if (top && !within(el, top) && !within(top, el) && !Array.from(self.labels || []).some((l) => within(l, top))) covered = coverOf(top, el);
     covered = covered || overAt(el, x, y);
     const o = offset(el);
     return { x: Math.round(x + o.x), y: Math.round(y + o.y), desc: describe(self), covered };

@@ -8,6 +8,7 @@ const { execFile } = require('child_process');
 const AS = require('./assistant');
 const SCR = require('./screens');
 const KEYSITE = require('./key-site');
+const { asksPassword } = require('./signed-out');
 const fs = require('fs');
 // Handed in (main.js, give):
 //   agents-main: deleteTask
@@ -95,11 +96,10 @@ function connsWsCheck(a) {
 
 async function connCheck(c) {
   if (c.kind === 'web') {
-    // Signed in means its signed-in page opens without a sign-in. A site where no sign-in has
-    // been seen (a public one, or one not signed in to yet) can't be called signed in.
+    // Signed in means its signed-in page opens and asks for no password. A site never seen signed in can't be called so.
     const t = await ensureWebTab(c);
     if (c.home && hostOf(t.url) !== hostOf(c.home)) { t.wc.loadURL(c.home).catch(() => {}); await new Promise((r) => setTimeout(r, 300)); await t.waitLoad(20000); }
-    const ok = await pylon.signedIn(t);
+    const ok = !(await asksPassword(t));
     if (ok && !c.home && (await looksSignedIn(t))) { homeFrom(t, c); return null; }
     conns.setState(c.id, !ok ? { state: 'needs', note: 'Needs you to sign in' } : c.home ? { state: 'ok', note: 'Signed in' } : { state: '', note: 'Not signed in yet' });
   } else if (c.kind === 'api') {
