@@ -1567,13 +1567,14 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // it joins the wait. there(): it's ready for them → false when they stopped it.
   async function signInFirst(conn, ctx, { door, there }) {
     const tab = await ensureWebTab(conn);
+    let led = conn.url; // the address that led to the box: once in, it no longer does
     const go = (async () => {
       if (!sameSite(tab.wc.getURL(), conn.url)) await tab.go(conn.url);
       await tab.waitLoad(15000);
       if (tab.wc.isDestroyed() || await asksPassword(tab)) return;
       for (let i = 0, to = ''; door && !to && i < 6 && !tab.wc.isDestroyed(); i++) { // (a front page drawn by scripts has it a moment later)
         to = await SIGNING.doorOf(tab);
-        if (to) { await tab.go(to); await tab.waitLoad(15000); await sleep(600); } else await sleep(500);
+        if (to) { led = to; await tab.go(to); await tab.waitLoad(15000); await sleep(600); } else await sleep(500);
       }
     })().catch(() => {});
     const turn = Promise.all([tabTurns.get(conn.id), go]).then(() => {}, () => {});
@@ -1581,8 +1582,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     await go;
     if (tab.wc.isDestroyed() || (ctx.signal && ctx.signal.aborted) || signInWaits.has(conn.id) || !(await asksPassword(tab))) return false; // (one that asks for a name first: its agent says so)
     if (!there()) return false;
-    const asks = tab.wc.getURL();
-    return waitForSignIn(conn, tab, ctx.who || '', ctx, { opened: conn.url, proof: async () => await asksNow(conn, asks) === false });
+    return waitForSignIn(conn, tab, ctx.who || '', Object.assign({}, ctx, { noLook: true }), { opened: conn.url, proof: async () => await asksNow(conn, led) === false });
   }
 
   // Manual mode (tabs.js): the user drives the connection's tab and Pylon keeps out of the page, for
