@@ -14,10 +14,11 @@ const STEPS = require('../ui/pages/steps.js');
 const { turnsOf, aheadOf, listOf, compactedOnce } = require('../ui/pages/turns.js');
 const { tail } = require('./suggested');
 const { WordsOut } = require('./words-out');
+const { mailIn, single } = require('./mailbox');
 
 const V = 1; // what's said between the two: the phone's app may be newer or older than this Pylon
 const IN_USE = 5 * 60000, SOON = 200;
-const FILE_MAX = 50 * 1024 * 1024, KEPT = 60;
+const FILE_MAX = 50 * 1024 * 1024, KEPT = 200;
 const MORE = 40, STEP_CUT = 100, OUT_MAX = 60000;
 
 /* ---------- What it sees ---------- */
@@ -309,7 +310,7 @@ class Phones extends EventEmitter {
     // The words of an answer as they're written, in the conversation on its screen: { id, k (the item it will be), from, text }.
     p.words = new WordsOut({ steps: this.o.steps, first: () => this.send(p), send: (id, { at, from, text }) => { if (p.on && p.talk === id) l.event('say', { id, k: String(at), from, text }); } });
     const may = (id) => { const t = this.o.task(String(id || '')); if (!t) throw new Error('That conversation isn’t there any more.'); return t; };
-    const did = (fn) => async (a) => { p.used = Date.now(); if (!p.on) { p.on = true; this.emit('change', p); } return fn(a || {}); };
+    const did = (fn) => async (a) => { p.used = Date.now(); if (!p.on && l.isOpen) { p.on = true; this.emit('change', p); } return fn(a || {}); };
     // What's on its screen: the list, or one conversation (talk), so far back (want). It's sent as it is, then as it changes.
     l.handle('look', did((a) => {
       const talk = a.talk && this.o.task(String(a.talk)) ? String(a.talk) : '', T = talk && this.o.task(talk);
@@ -338,7 +339,7 @@ class Phones extends EventEmitter {
     // What a turn's one line stands for, opened there.
     l.handle('fold', did((a) => ({ items: foldOf(may(a.id), String(a.k || ''), this.o.name()) })));
     l.handle('past', did((a) => this.o.past({ before: String(a.before || ''), n: a.n | 0 })));
-    l.handle('say', did((a) => this.say(p, this.o.off(String(a.id || '')) || may(a.id), a))); // (off: an agent off the list, which this brings back)
+    l.handle('say', single(did((a) => this.say(p, this.o.off(String(a.id || '')) || may(a.id), a)))); // (off: an agent off the list, which this brings back)
     l.handle('file', did((a) => this.file(p, a)));
     l.handle('answer', did((a) => { may(a.id); if (!['allow', 'deny', 'answer', 'skip'].includes(a.choice)) return false; return this.o.answer(String(a.id), { q: String(a.q), choice: String(a.choice), picked: (Array.isArray(a.picked) ? a.picked : []).map(String) }, p.name); }));
     l.handle('decline', did((a) => { may(a.id); return this.o.decline(String(a.id), String(a.q), p.name); }));
@@ -382,6 +383,7 @@ class Phones extends EventEmitter {
     l.on('open', () => { p.last = { first: p.last.first }; p.words.clear(); this.emit('change', p); });
     l.on('lost', () => { this.unlive(p); if (p.on) { p.on = false; this.emit('change', p); } });
     l.room.on('gone', () => l.room.make(d.owner).catch(() => {}));
+    p.box = mailIn(d, l, () => this.o.keep(d)); // what was written on it while this Mac was away
     l.start();
     return l;
   }
@@ -389,7 +391,7 @@ class Phones extends EventEmitter {
     const p = this.all.get(d.id);
     if (!p) return;
     this.all.delete(d.id);
-    p.hush(); this.unlive(p);
+    p.hush(); this.unlive(p); p.box.end(true);
     p.link.event('bye', {});
     setTimeout(() => p.link.end(d.owner), 1500);
   }

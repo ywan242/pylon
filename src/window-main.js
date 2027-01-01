@@ -9,6 +9,7 @@ const { LIGHTS } = require('./lights');
 const UNSEEN = require('./unseen');
 const path = require('path');
 const USE = require('./usage');
+const COMINGS = require('./comings');
 const { PARTITION, TabManager } = require('./tabs');
 const { parseLink } = require('./share');
 const CHROME = require('./chrome');
@@ -422,12 +423,13 @@ app.on('before-quit', (e) => {
   // The agents go on without it: what they have Pylon do at this moment is done first (one that waits for the user isn't: it asks again).
   if (isComingBack()) setGoesAway(true);
   const doing = isComingBack() && !leftSaved && DID && (DID.busy() || calling.size) ? [new Promise((ok) => { const from = Date.now(), t = setInterval(() => { if ((DID.busy() || calling.size) && Date.now() - from < 14000) return; clearInterval(t); setTimeout(ok, 100); }, 50); })] : [];
-  if (un.length || books.length || T || used || talks || doing.length) {
+  const near = !leftSaved && !!devices && COMINGS.any(); // (whoever is connected hears that it goes)
+  if (un.length || books.length || T || used || talks || doing.length || near) {
     e.preventDefault();
     leftSaved = true;
     // A call ends first, and the phone hears so: its sound goes past Pylon, and would go on without it.
     const hung = talks ? [Promise.race([voice.stop('quit'), new Promise((r) => setTimeout(r, 1500))]).then(() => new Promise((r) => setTimeout(r, voicePhoneNow() ? 700 : 0)))] : [];
-    Promise.race([Promise.all(hung.concat(doing, un.map((t) => tabs.leave(t)), books.map((s) => s.saveAll()), T ? [T.end()] : [], used ? [devices.home.quit().then(() => Promise.all([...WS.values()].map((B) => B.sheets && B.sheets.unsaved().length && B.sheets.saveAll())))] : [])), new Promise((r) => setTimeout(r, goingOff ? 3000 : 15000))]).finally(() => app.quit());
+    Promise.race([Promise.all(hung.concat(doing, un.map((t) => tabs.leave(t)), books.map((s) => s.saveAll()), T ? [T.end()] : [], used ? [devices.home.quit().then(() => Promise.all([...WS.values()].map((B) => B.sheets && B.sheets.unsaved().length && B.sheets.saveAll())))] : [])), new Promise((r) => setTimeout(r, goingOff ? 3000 : 15000))]).finally(() => COMINGS.quit().finally(() => app.quit()));
     return;
   }
   SHUT.quits(isComingBack());

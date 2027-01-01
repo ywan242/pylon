@@ -27,9 +27,12 @@ const { talker } = require('./voice.js');
 const { writer } = require('./saying.js');
 const { folder } = require('./fold.js');
 const liveSite = require('./live.js');
+const { use } = require('../src/ways.js');
+const { Peer } = require('../ui/direct-peer.js');
+const { waits } = require('./waits.js');
 
 const app = document.getElementById('app');
-const KEY = 'pylon', FAR_MS = 9000, MORE = 40, PIECE = 600 * 1024;
+const KEY = 'pylon', FAR_MS = 9000, GAP_MS = 6000, HOLD_MS = 15000, MORE = 40, PIECE = 600 * 1024;
 const name = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android phone' : 'Phone';
 const apple = /^iP/.test(name);
 const alone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
@@ -126,13 +129,17 @@ function joined(r) {
 }
 
 /* ---------- The connection ---------- */
+// Straight to the Mac beside the relay, while there's much to carry (src/ways.js).
+if (window.RTCPeerConnection) use((o) => new Peer(o));
+const mail = waits({ S, rand, save: (m) => { db('readwrite', (s) => s.put(m)); } });
 function start() {
   if (S.link) S.link.end();
   Object.assign(S, { up: false, met: false, far: false, gone: false, home: null, talk: null });
   const l = S.link = new Link({ key: S.dev.key, room: S.dev.room, relay: S.dev.relay });
   l.calm = () => document.hidden; // (the same phone's page open twice: the one in front is the one that talks)
-  l.on('open', () => { S.up = true; S.met = true; S.far = false; S.gone = false; clearTimeout(S.farT); S.dev.last = Date.now(); keep(KEY, S.dev); drop(''); look(); pump(); newest(); voice.link(true); });
-  l.on('lost', () => { S.up = false; lost(); voice.link(false); });
+  l.on('open', () => { S.up = true; S.met = true; S.far = false; S.gone = false; clearTimeout(S.farT); S.dev.last = Date.now(); keep(KEY, S.dev); drop(''); mail.open(); look(); pump(); newest(); voice.link(true); });
+  l.on('lost', () => { S.up = false; S.lostAt = Date.now(); mail.lost(); lost(); voice.link(false); });
+  mail.begin(S.dev);
   l.on('gone', () => { S.gone = true; });
   l.on('event', got);
   l.start();
@@ -148,10 +155,15 @@ function lost() {
     if (S.up || !S.link) return;
     if (shown()) sayLost();
     drawTail();
-  }, S.met ? 1200 : 0);
+  }, !S.met ? 0 : navigator.onLine === false ? 1200 : GAP_MS); // (a short gap shows nothing: what's asked waits for its end)
 }
 const shown = () => ['home', 'project', 'talk'].includes(S.page) || (S.page === 'opening' && S.met);
-const call = (fn, d) => (S.up ? S.link.call(fn, d) : Promise.reject(new Error('The connection was lost.')));
+const gap = () => !S.up && S.met && navigator.onLine !== false && Date.now() - (S.lostAt || 0) < HOLD_MS;
+const call = async (fn, d) => {
+  for (const l = S.link; fn !== 'away' && gap() && S.link === l;) await new Promise((r) => setTimeout(r, 100));
+  if (!S.up) throw new Error('The connection was lost.');
+  return S.link.call(fn, d);
+};
 // Says what's on this phone's screen; what comes back, and every change of it, are events.
 function look() {
   if (document.hidden) return;
@@ -601,7 +613,7 @@ function ownSend(id, q, picked, ask) {
     went(q); wait();
   } else { NEAR.delete(q); ownDraw(q); }
   if (here) { S.end = true; const were = answers(); drawTail(); answersCome(were); } else if (!S.up) drop(`Your answer goes when ${mac()} is back.`);
-  pump();
+  pump(); mail.soon();
 }
 const NEAR = new Map(); // the question → what's ticked, in one with several to pick
 const picks = (q) => { if (!NEAR.has(q)) NEAR.set(q, new Set()); return NEAR.get(q); };
@@ -1158,7 +1170,7 @@ function send(say) {
   // (The box is smaller at once; its top edge and the conversation above come down together.)
   sc.scrollTop = sc.scrollHeight;
   writing.rise(sc.scrollTop - top, Math.max(0, high - barHigh()));
-  pump();
+  pump(); mail.soon();
 }
 const b64 = (buf) => { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
 // What waits goes, one after another in the order written. One cut off half way is said again, by the same
@@ -2003,7 +2015,7 @@ window.addEventListener('pageshow', (e) => { if (e.persisted) wake(true); });
 document.addEventListener('visibilitychange', () => {
   if (!S.link) return;
   if (document.hidden) letGo();
-  if (document.hidden) { voice.stop('left'); hid = Date.now(); call('away', {}).catch(() => {}); return; }
+  if (document.hidden) { mail.now(); voice.stop('left'); hid = Date.now(); call('away', {}).catch(() => {}); return; }
   wake(!S.up || Date.now() - hid > 8000);
   if (S.up) { look(); pump(); }
   cameBack();

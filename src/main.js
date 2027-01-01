@@ -738,9 +738,7 @@ async function start() {
   devices.on('notice', connectedNotice);
   // It stopped using Pylon: what it said aloud ends with it.
   devices.home.on('change', (seat) => { if (seat && !seat.on && voice && !voicePhoneNow() && voiceAtNow() === seat.screen) voice.stop(); });
-  // Connected devices also talk straight to each other, beside the relay (src/ways.js).
-  require('./ways').use((o) => new (require('./direct').Far)(o));
-  devices.start();
+  require('./comings').start(); devices.start();
   visits = makeVisits(); visits.start();
   give({ visits });
   guests = makeGuests(); guests.start();

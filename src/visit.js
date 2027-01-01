@@ -16,11 +16,13 @@ const { first } = require('./shared');
 const { execFile } = require('child_process');
 const THEIRS = require('./theirs');
 const THEIR_AI = require('./their-ai');
+const { MailOut, fits, AFTER_MS } = require('./mailbox');
 
 const PIECE = 240 * 1024, MAX = 50 * 1024 * 1024, STEPS = 4100;
 // How much of one project is kept here without the user asking for it: what's sent is the owner's to say, the disk isn't.
 // Files past it come when they're opened; of longer conversations the oldest steps lose what came back, then their words.
 const FILES = 200 * 1024 * 1024, TALK = 8e6, TALKS = 60e6, LIST = 1e6, MANY = 300;
+const GAP_MS = 15000; // their Mac is away this long before it shows: a new start of Pylon there, another network
 const str = (s, n) => (typeof s === 'string' ? s.slice(0, n) : '');
 const num = (n) => (Number.isFinite(n) ? n : 0);
 const list = (l, n) => (Array.isArray(l) ? l : []).slice(0, n).filter((x) => x && typeof x === 'object');
@@ -84,6 +86,8 @@ class Visits extends EventEmitter {
   // Its Pylon is from before its things could be looked at: it doesn’t say what's part of a conversation.
   older(id) { const g = this.links.get(id); return !!g && !!g.older; }
   on_(id) { const g = this.links.get(id); return !!g && g.on && g.link.isOpen; }
+  // As it's shown: a short gap isn't.
+  seen(id) { const g = this.links.get(id); return this.on_(id) || (!!g && Date.now() - g.lostAt < GAP_MS); }
 
   /* An invitation, taken: L from parseInvite. ws: the workspace it goes into, or what gives it, asked once it's joined (a link
      that's no good makes none). → the project here. */
@@ -116,20 +120,25 @@ class Visits extends EventEmitter {
     }
   }
   open(v) {
-    const l = new Link({ key: v.key, room: v.room, relay: v.relay, home: false }), g = { link: l, on: false, talks: 0, words: new Map() };
+    const l = new Link({ key: v.key, room: v.room, relay: v.relay, home: false }), g = { link: l, on: false, talks: 0, words: new Map(), lostAt: 0, from: Date.now(), mail: new MailOut(v), none: false };
     this.links.set(v.id, g);
     const safely = (fn) => (d) => { try { if (this.links.get(v.id) === g) fn(d && typeof d === 'object' ? d : {}); } catch (e) { console.error('Visits:', e.message); } };
     const hi = () => l.call('hi', { v: 2 }).then((r) => {
       if (this.links.get(v.id) !== g) return;
-      g.on = true; g.older = !r.look; v.me = str(r.id, 40); v.from = first(str(r.from, 100)) || v.from; v.name = str(r.project, 100) || v.name; this.later();
+      g.on = true; g.lostAt = 0; g.none = false; clearTimeout(g.gapT); g.older = !r.look; v.me = str(r.id, 40); v.from = first(str(r.from, 100)) || v.from; v.name = str(r.project, 100) || v.name; this.later();
       this.o.changed(v); this.pump(v);
     }, (e) => { if (l.isOpen && /isn’t shared/.test(e.message)) this.end(v, 'stopped'); });
     l.on('open', hi);
-    l.on('lost', () => { g.on = false; g.words.clear(); this.o.changed(v); });
+    l.on('lost', () => {
+      if (g.on) g.lostAt = Date.now();
+      g.on = false; g.words.clear(); g.from = Date.now(); this.o.changed(v); this.boxSoon(v);
+      clearTimeout(g.gapT); g.gapT = setTimeout(() => this.o.changed(v), GAP_MS + 50);
+    });
+    l.room.on('up', () => this.boxSoon(v));
     l.on('gone', () => this.end(v, 'stopped'));
     l.on('event', (ev, d) => ({ talk: safely((x) => this.talk(v, x)), say: safely((x) => this.words(v, g, x)), things: safely((x) => this.things(v, x)), agents: safely((x) => this.agents(v, x)), bye: () => this.end(v, 'stopped'),
       // Its owner put it away, or has it back.
-      away: safely((x) => { if (x.on) { g.on = false; this.o.changed(v); } else hi(); }) }[ev] || (() => {}))(d));
+      away: safely((x) => { if (x.on) { g.on = false; g.lostAt = 0; this.o.changed(v); } else hi(); }) }[ev] || (() => {}))(d));
     l.start();
   }
   // It isn't shared any more, or the user put it away: it leaves the left panel, and its conversations are kept.
@@ -138,7 +147,7 @@ class Visits extends EventEmitter {
     v.over = Date.now(); this.save();
     const g = this.links.get(v.id);
     this.links.delete(v.id);
-    if (g) g.link.end();
+    if (g) { clearTimeout(g.gapT); clearTimeout(g.boxT); g.link.end(); }
     for (const t of this.o.tasks.of(v)) this.forget(t);
     this.o.over(v, why);
   }
@@ -146,11 +155,15 @@ class Visits extends EventEmitter {
     const g = this.links.get(v.id);
     // (Not there now: the owner sees them as a guest until they stop it. Nothing more of it comes here.)
     if (this.on_(v.id)) await Promise.race([g.link.call('leave', {}).catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
+    // What still waits for that Mac on the relay isn't done any more.
+    else if (g) await Promise.race([Promise.all(this.o.tasks.of(v).flatMap((t) => (t.there.out || []).filter((m) => m.box === 'in' && !m.sent).map((m) => g.mail.undo(m.id).catch(() => {})))), new Promise((r) => setTimeout(r, 3000))]);
     this.end(v, 'left');
   }
-  call(v, fn, a) {
+  // (In a short gap it waits for its end.)
+  async call(v, fn, a) {
     const g = this.links.get(v.id);
-    if (!this.on_(v.id)) return Promise.reject(Object.assign(new Error(`${v.from}’s Mac is off.`), { off: true }));
+    while (!this.on_(v.id) && this.seen(v.id)) await new Promise((r) => setTimeout(r, 100));
+    if (!this.on_(v.id) || this.links.get(v.id) !== g) throw Object.assign(new Error(`${v.from}’s Mac is off.`), { off: true });
     return g.link.call(fn, a || {});
   }
 
@@ -217,14 +230,49 @@ class Visits extends EventEmitter {
     const more = items.length ? { on: { k: on.k, items }, comments: { id, on: on.name, items: items.map((x) => ({ n: x.n, text: x.text, label: x.label, spot: '' })) } } : {};
     this.o.tasks.set(t.id, { there: Object.assign({}, t.there, { out: (t.there.out || []).concat({ id, text: items.length ? THEIRS.itemsText(on.name, items) : text, files: files || [], at: Date.now(), ...more }) }) });
     const v = this.get(t.there.v);
-    if (v) this.pump(v);
+    if (v) { this.pump(v); this.boxSoon(v); }
     return true;
   }
-  takeBack(t, id) {
-    const m = (t.there.out || []).find((x) => x.id === id);
-    if (!m || m.sent || this.going === m.id) return null;
+  async takeBack(t, id) {
+    const g = this.links.get(t.there.v), of = () => (t.there.out || []).find((x) => x.id === id && !x.sent && this.going !== id);
+    if (!of()) return null;
+    // On the relay too: taken back there first, or their Mac would still find it.
+    if (g && (of().box === 'in' || g.boxing === id)) {
+      if (this.on_(t.there.v)) return null; // (it has it by now)
+      await g.boxed; await g.mail.undo(id).catch(() => { throw new Error('It can’t be taken back now: Pylon can’t reach the internet.'); });
+    }
+    const m = of();
+    if (!m) return null;
     this.o.tasks.set(t.id, { there: Object.assign({}, t.there, { out: t.there.out.filter((x) => x !== m) }) });
     return { text: m.text, files: m.files };
+  }
+  // Their Mac isn't there: what waits here waits on the relay as well (src/mailbox.js), for when this Pylon is closed by then.
+  boxSoon(v) {
+    const g = this.links.get(v.id);
+    if (!g || this.on_(v.id)) return;
+    clearTimeout(g.boxT);
+    g.boxT = setTimeout(() => this.box(v).catch((e) => console.error('Visits, what waits:', e.message)), Math.max(0, g.from + AFTER_MS - Date.now()));
+  }
+  async box(v) {
+    const g = this.links.get(v.id);
+    if (!g || g.boxing || g.none) return;
+    const all = () => this.o.tasks.of(v).flatMap((t) => (t.there.out || []).filter((m) => !m.sent && !m.no).map((m) => [t, m])).sort((a, b) => a[1].at - b[1].at);
+    const mark = (t, id, patch) => this.o.tasks.set(t.id, { there: Object.assign({}, t.there, { out: (t.there.out || []).map((x) => (x.id === id ? Object.assign({}, x, patch) : x)) }) });
+    try {
+      for (let x; !this.on_(v.id) && this.links.get(v.id) === g && (x = all().find(([, m]) => m.box !== 'in'));) {
+        const [t, m] = x, files = [];
+        g.boxing = m.id;
+        // In the order written: past one that doesn't fit, none goes. It goes when both are there, as all did before.
+        const size = (m.files || []).reduce((n, f) => { try { return n + fs.statSync(this.nowAt(f)).size; } catch (e) { return n; } }, m.text.length);
+        if (!fits(all().filter(([, y]) => y.box === 'in').map(([, y]) => ({ size: y.boxSize, at: y.boxAt })), size)) { if (m.box !== 'full') mark(t, m.id, { box: 'full' }); return; }
+        for (const p of m.files || []) files.push({ f: crypto.randomBytes(8).toString('hex'), name: path.basename(p), b: await this.there(p, (y) => fs.promises.readFile(y)) });
+        if (!all().some(([, y]) => y.id === m.id)) continue; // (taken back meanwhile)
+        g.boxed = g.mail.put({ mid: m.id, fn: 'say', a: { agent: t.there.agent, text: m.text, files: files.map((y) => y.f), ...(m.on ? { on: m.on } : {}) }, files });
+        try { await g.boxed; } catch (e) { g.boxed = null; if (e.code === 410) { g.none = true; return; } throw e; }
+        mark(t, m.id, { box: 'in', boxSize: size, boxAt: Date.now() });
+        g.link.room.post({ t: 'mail' }).catch(() => {}); // (it may be there after all)
+      }
+    } catch (e) { clearTimeout(g.boxT); g.boxT = setTimeout(() => this.box(v).catch(() => {}), 30000); throw e; } finally { g.boxing = ''; }
   }
   async pump(v) {
     const g = this.links.get(v.id);

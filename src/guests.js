@@ -11,10 +11,11 @@ const fs = require('fs');
 const KEEP = require('./keep');
 const { LinkOffer, Link, makeInvite } = require('./link');
 const { WordsOut } = require('./words-out');
+const { mailIn, single } = require('./mailbox');
 const { SHOWN, cardsOut, commentsOut, itemsIn } = require('./theirs');
 
 const V = 2; // what's said between the two: the guest's Pylon may be newer or older
-const SOON = 200, FILE_MAX = 50 * 1024 * 1024, KEPT = 60, OUT = 20000;
+const SOON = 200, FILE_MAX = 50 * 1024 * 1024, KEPT = 200, OUT = 20000;
 const IN_USE = 5 * 60000; // since they last read or wrote something here: its Pylon stays connected with nobody at it
 const STEPS = 3000, MORE = 1000, OUTS = 400; // how far back a conversation is sent, by how much it may grow, and from where on with what commands printed
 const cut = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n) : s; };
@@ -127,7 +128,7 @@ class Guests extends EventEmitter {
     const need = (fn, off) => did((a, x) => { if (!x) throw new Error('Say which agent.'); return fn(a, x); }, off);
     // They're there: all they may see is sent, then what changes.
     l.handle('hi', did(() => { g.on = true; g.sent.clear(); g.things.clear(); g.words.clear(); g.ids = null; d.last = Date.now(); this.save(); setImmediate(() => this.send(g)); return { v: V, look: true, id: d.id, from: this.o.me(), project: this.o.project(d.project).name }; }));
-    l.handle('say', need((a, x) => this.say(g, x, a), true)); // (true: one off the list too, which this brings back)
+    l.handle('say', single(need((a, x) => this.say(g, x, a), true))); // (true: one off the list too, which this brings back)
     l.handle('answer', need((a, x) => (['answer', 'skip'].includes(a.choice) ? this.o.answer(d, x, { q: String(a.q), choice: a.choice, picked: (Array.isArray(a.picked) ? a.picked : []).map(String).slice(0, 10), text: cut(a.text, 20000), files: this.took(g, a.files) }) : false)));
     l.handle('stop', need((a, x) => this.o.stop(d, x)));
     l.handle('now', need((a, x) => this.o.now(d, x, String(a.qid))));
@@ -138,6 +139,7 @@ class Guests extends EventEmitter {
     l.handle('leave', () => { setImmediate(() => { this.o.left(d.project, d.id); }); return true; });
     l.on('lost', () => { g.on = false; });
     l.room.on('gone', () => l.room.make(d.owner).catch(() => {}));
+    g.box = mailIn(d, l, () => this.save()); // what they wrote while this Mac was away
     l.start();
     return g;
   }
@@ -145,12 +147,12 @@ class Guests extends EventEmitter {
     this.data.links = this.data.links.filter((x) => x !== d); this.save();
     const g = this.on_.get(d.id);
     this.on_.delete(d.id);
-    if (g) { g.on = false; g.link.fns.clear(); g.link.event('bye', {}); setTimeout(() => g.link.end(d.owner), 1500); } // (they hear it first; not there: their next call finds no such place)
+    if (g) { g.on = false; g.box.end(true); g.link.fns.clear(); g.link.event('bye', {}); setTimeout(() => g.link.end(d.owner), 1500); } // (they hear it first; not there: their next call finds no such place)
   }
   // The names of those connected.
   here() { return [...this.on_.values()].filter((g) => g.on).map((g) => g.d.name || 'Someone'); }
   using() { return [...this.on_.values()].filter((g) => g.on && Date.now() - (g.used || 0) < IN_USE); }
-  quit() { for (const g of this.on_.values()) g.link.end(); for (const w of this.waits.values()) if (w.room) w.room.end(); }
+  quit() { for (const g of this.on_.values()) { g.box.end(); g.link.end(); } for (const w of this.waits.values()) if (w.room) w.room.end(); }
 
   /* What changed, to those who are there. */
   tell() {

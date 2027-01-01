@@ -18,7 +18,7 @@ const OUT = require('./app-out');
 
 const EARLY_MS = 5000; // said to a page not made here yet: kept this long
 const KEEP_VIEWS = 10; // pages not on screen that stay as they are, for coming back to
-const LOST_MS = 15000;
+const LOST_MS = 15000, GAP_MS = 5000; // (covered only after a while: a short gap shows nothing, and what a page asks waits: ready)
 const HOLD_MS = 800; // the conversation before stays this long at most, as on that Mac itself (tabs-main.js, holdOver): what's asked goes over the relay
 const isTalk = (x) => !!x && x.kind === 'page' && /^browser:\/\/task\/\?(?!.*float=1)/.test(x.url);
 const HOP = new Set(['content-encoding', 'content-length', 'transfer-encoding', 'connection']);
@@ -97,12 +97,19 @@ class There extends EventEmitter {
   again() { this.was = false; this.state = 'opening'; if (this.link.isOpen) return this.take(); this.say('opening'); return Promise.resolve(); }
 
   /* ---------- What's over it: connecting, lost, can't be reached, taken ---------- */
-  say(state) {
-    clearTimeout(this.lostT); clearTimeout(this.helloT); this.small = false;
+  say(state, now) {
+    const gap = state === 'lost' && this.state === 'on' && !now;
+    clearTimeout(this.lostT); clearTimeout(this.gapT); clearTimeout(this.helloT); this.small = false;
     this.state = state;
     if (state === 'far' || state === 'taken') DOCK.count('there', 0); // (what waits there isn't heard of any more; it's said again once it's back)
     if (state === 'opening' || state === 'lost') this.lostT = setTimeout(() => this.say('far'), LOST_MS);
-    const show = state !== 'on';
+    if (gap) { this.over.setVisible(false); this.fitOver(); this.gapT = setTimeout(() => this.cover(), GAP_MS); this.emit('change'); return; }
+    this.cover();
+    this.emit('change');
+  }
+  cover() {
+    const { state } = this, show = state !== 'on';
+    if (this.ended) return;
     if (show) {
       const s = state === 'far' && this.gone ? 'gone' : state;
       this.over.webContents.loadURL(`browser://away/?state=${s}&name=${encodeURIComponent(this.home.name)}&by=${encodeURIComponent(this.by || '')}&last=${this.home.last || 0}`).catch(() => {});
@@ -111,7 +118,6 @@ class There extends EventEmitter {
     this.over.setVisible(show);
     this.fitOver();
     if (show && this.win.isFocused()) this.over.webContents.focus();
-    this.emit('change');
   }
   // “Connected to …”, for a moment, over what it shows: only as big as its words need.
   hello() {
@@ -385,7 +391,7 @@ class There extends EventEmitter {
       this.loose = false;
       if (a && a.off) this.unsent = d; // it starts again with none of its pages: given back then
       // It's closing: covered at once, and looked for anew rather than waited for.
-      if (a && a.off) { this.say('lost'); setTimeout(() => this.link.lose(), 500); }
+      if (a && a.off) { this.say('lost', true); setTimeout(() => this.link.lose(), 500); }
       return d;
     });
     l.handle('popup', (a) => new Promise((done) => {
@@ -444,7 +450,7 @@ class There extends EventEmitter {
     if (this.link.isOpen && this.state === 'on') { const drafts = await this.settle(); await Promise.race([this.link.call('leave', { drafts }).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]); }
     this.ended = true;
     DOCK.count('there', 0);
-    clearTimeout(this.lostT);
+    clearTimeout(this.lostT); clearTimeout(this.gapT);
     this.link.end();
     if (!this.win.isDestroyed()) this.win.destroy();
     for (const x of [...this.views.values(), { view: this.over }]) if (!x.view.webContents.isDestroyed()) x.view.webContents.close();

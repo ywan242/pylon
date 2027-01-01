@@ -412,7 +412,8 @@ class Link extends EventEmitter {
     this.room = new Room(o.relay, o.room);
     this.S = null; this.next = new Map(); this.trying = null; this.ended = false; this.isOpen = false; this.heard = 0;
     this.room.on('note', (m) => { try { this.got(m); } catch (e) { console.error('Link:', e.message); } });
-    this.room.on('up', () => { if (this.S) this.again(0); if (!this.home) this.hello(); });
+    // (The home is back: whoever waits for it hears so, and greets it at once.)
+    this.room.on('up', () => { if (this.S) this.again(0); if (!this.home) this.hello(); else if (!this.isOpen && !Link.asleep) this.room.post({ t: 'back', m: b64u(hmac(this.key, 'back')) }).catch(() => {}); });
     // Said soon when this end lost the relay; the other end going quiet shows by LOST_MS.
     this.room.on('down', () => { clearTimeout(this.downT); this.downT = setTimeout(() => { if (!this.ways.up()) this.lose(); }, DOWN_MS); });
     this.room.on('gone', () => { if (!this.home) this.emit('gone'); });
@@ -422,12 +423,12 @@ class Link extends EventEmitter {
     this.ways = new Ways(this); // the relay, and straight to the other device beside it
     this.tick = setInterval(() => this.beat(), 2000);
   }
-  start() { this.room.listen(); return this; }
+  start() { Link.all.add(this); this.room.listen(); return this; }
   handle(name, fn) { this.fns.set(name, fn); return this; }
 
   /* Hello: the one that comes says it, the home answers; only then do they have keys. */
   hello() {
-    if (this.home || this.ended || !this.room.up || (this.calm && this.calm())) return;
+    if (this.home || this.ended || Link.asleep || !this.room.up || (this.calm && this.calm())) return;
     this.trying = { s: b64u(rand(12)), me: keyPair(), at: Date.now() };
     const { s, me } = this.trying;
     this.room.post({ t: 'hello', s, e: me.pub, m: b64u(hmac(this.key, 'hello', s, me.pub)) }).catch(() => {});
@@ -439,6 +440,7 @@ class Link extends EventEmitter {
   }
   got(m) {
     if (m.t === 'hello' && this.home) {
+      if (Link.asleep) return;
       if (!same(un(m.m), hmac(this.key, 'hello', String(m.s), String(m.e)))) return;
       const me = keyPair();
       // Not the one in use until it has shown it holds the keys: an old hello sent again is nothing.
@@ -458,6 +460,9 @@ class Link extends EventEmitter {
     }
     // The home has no such connection any more (it started anew, or gave this one up): greeted again at once.
     if (m.t === 'new' && !this.home) { if (this.S && m.s === this.S.s && same(un(m.m), hmac(this.key, 'new', this.S.s))) { this.lose(); this.hello(); } return; }
+    // The other side goes (Link.goes), or is back.
+    if (m.t === 'off') { if (this.S && m.s === this.S.s && same(un(m.m), hmac(this.key, 'off', this.home ? 'join' : 'home', this.S.s))) this.lose(); return; }
+    if (m.t === 'back') { if (!this.home && !this.isOpen && (!this.trying || Date.now() - this.trying.at > 500) && same(un(m.m), hmac(this.key, 'back'))) this.hello(); return; }
     if (m.t !== 'x' && m.t !== 'a') return;
     if (this.home && m.t === 'x' && this.next.has(m.s)) {
       const n = this.next.get(m.s);
@@ -573,6 +578,7 @@ class Link extends EventEmitter {
   // answer, as calls under way would be lost with it.
   now(hard, ask) {
     this.trying = null;
+    if (hard) this.ways.soon();
     const t = Date.now(), asks = hard && ask && this.isOpen && this.room.up;
     if (hard) clearTimeout(this.askT);
     this.room.soon(hard && !asks);
@@ -580,9 +586,19 @@ class Link extends EventEmitter {
     this.beat();
   }
   lose() { if (!this.isOpen) return; this.isOpen = false; this.S = null; this.ways.lost(); this.failCalls('The connection was lost.'); this.emit('lost'); }
+  // This side goes for now: the other hears it, and doesn't wait for it to go quiet.
+  goes() {
+    const S = this.S;
+    if (!S) return Promise.resolve();
+    const said = this.room.post({ t: 'off', s: S.s, m: b64u(hmac(this.key, 'off', this.home ? 'home' : 'join', S.s)) }).catch(() => {});
+    this.lose();
+    return said;
+  }
   // The home disconnects this device for good: its place on the relay goes too.
-  end(owner) { this.ended = true; clearInterval(this.tick); clearTimeout(this.askT); this.ways.end(); this.failCalls('Disconnected.'); this.isOpen = false; this.S = null; const r = this.room; r.end(); if (owner) r.remove(owner); this.removeAllListeners(); }
+  end(owner) { this.ended = true; Link.all.delete(this); clearInterval(this.tick); clearTimeout(this.askT); this.ways.end(); this.failCalls('Disconnected.'); this.isOpen = false; this.S = null; const r = this.room; r.end(); if (owner) r.remove(owner); this.removeAllListeners(); }
 }
+Link.all = new Set(); // those of this Pylon
+Link.asleep = false; // this Mac sleeps, or Pylon closes: nobody is let in, and none is greeted (src/comings.js)
 
 // What pages and Pylon say to each other may hold bytes (a pasted picture): kept through JSON.
 function pack(v) {
@@ -610,4 +626,4 @@ function unpack(v) {
 // A link's address without what's after its #, for what's written down (tabs, history).
 const linkBare = (url) => (parseConnect(url) || parseInvite(url) ? String(url).replace(/#.*$/, '') : url);
 
-module.exports = { linkBare, pack, unpack, Offer, join, LinkOffer, joinLink, makeLink, parseConnect, makeInvite, parseInvite, LINK_MS, Link, Room, makeCode, cleanCode, isCode, deviceName };
+module.exports = { linkBare, pack, unpack, Offer, join, LinkOffer, joinLink, makeLink, parseConnect, makeInvite, parseInvite, LINK_MS, Link, Room, seals: { b64u, un, rand, sha, derive, seal, open }, makeCode, cleanCode, isCode, deviceName };
