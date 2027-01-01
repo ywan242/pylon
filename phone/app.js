@@ -190,7 +190,7 @@ function lost() {
 const gap = () => !S.up && S.met && navigator.onLine !== false && Date.now() - (S.lostAt || 0) < HOLD_MS;
 const call = async (fn, d) => {
   for (const l = S.link; fn !== 'away' && gap() && S.link === l;) await new Promise((r) => setTimeout(r, 100));
-  if (!S.up) throw new Error('The connection was lost.');
+  if (!S.up || !S.link) throw Object.assign(new Error('The connection was lost.'), { lost: true });
   return S.link.call(fn, d);
 };
 // Says what's on this phone's screen; what comes back, and every change of it, are events.
@@ -1258,7 +1258,7 @@ async function pump() {
   if (S.pumping) return;
   S.pumping = true;
   try {
-    for (let m; S.up && (m = S.out.find((x) => !x.gone && !x.taking && !x.sure && (!x.why || x.why === 'days')));) {
+    for (let m; S.up && S.link && (m = S.out.find((x) => !x.gone && !x.taking && !x.sure && (!x.why || x.why === 'days')));) {
       let end = false;
       S.going = m.mid;
       try {
@@ -1277,7 +1277,7 @@ async function pump() {
         }
         end = true;
       } catch (e) {
-        if (!S.up || /connection was lost|Disconnected/.test(e.message)) break; // it waits, and goes when the Mac is back
+        if (!S.up || e.lost) continue; // it goes again, now or when the Mac is back
         // Its conversation is gone: there's no box to put it back in. It stays where it is, to copy.
         const why = /isn’t shared/.test(e.message) ? 'unshared' : /isn’t there any more/.test(e.message) ? 'gone' : '';
         if (why) { stays(m, { why, no: e.message, sure: true }); continue; }

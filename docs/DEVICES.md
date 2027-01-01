@@ -75,6 +75,11 @@ a few seconds shows nothing. What was last seen stays to read.
   else waits: a stop, a yes or a command is for now, and would be wrong later.
 - Each has a number (`mid`), and the Mac does a number once, whichever way it came first. The step it becomes carries it, so the
   waiting row goes when its message shows. In the order written: a taken-back one is gone, read before any is done.
+- Taken back or read, only one of them: that Mac writes in the log how far it has read before it does any (`read`), and whoever
+  takes one back reads the log after writing `undo`. The one that stands first there holds, for both. So one done while nobody
+  was here to hear it isn't given back: its row says that Mac has it already (`box: 'there'`), until both are on.
+- A call that ended with its connection (`e.lost`, `src/link.js`) is no refusal: it goes again by the same number. The connection
+  may be up again already then, without ever having said it was lost.
 - For seven days, 100 messages and 20 MB for each device: what one relay can hold for everybody, and what somebody back from a
   holiday still wants done. What doesn't fit stays with the writer, and goes when both are on.
 - Only the Mac it's for can empty that place. Disconnecting a device, or taking a guest off, ends it, and says so there: the device

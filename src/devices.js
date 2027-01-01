@@ -49,6 +49,7 @@ class Devices extends EventEmitter {
     if (!this.waits.has(h.id)) {
       const w = new Waits(h, { dir: this.o.waitsDir, save: () => this.save(), put: this.o.there.files.put, outside: this.o.outside });
       w.on('change', () => { if (this.there && this.there.home === h) this.there.emit('waits'); });
+      w.on('over', () => this.byeOf(h));
       this.waits.set(h.id, w);
     }
     return this.waits.get(h.id);
@@ -242,6 +243,7 @@ class Devices extends EventEmitter {
     this.save(); this.o.changed();
     return true;
   }
+  byeOf(h) { if (this.forget(h.id)) this.o.say(`${h.name} disconnected this Mac.`); }
   // Pylon's window shows that Mac's. This one's goes on behind it: its own agents, its own devices.
   // said: it just connected with a link, and says so once it's there.
   async show(id, said) {
@@ -252,7 +254,7 @@ class Devices extends EventEmitter {
     if (this.there) await this.close();
     const T = this.there = new There(Object.assign({ home: h, bounds, said, waits: this.waitsOf(h) }, this.o.there));
     T.on('reached', (name) => { if (name) h.name = name; this.save(); });
-    T.on('bye', () => { if (this.there === T) { this.showHere(); this.forget(id); this.o.say(`${h.name} disconnected this Mac.`); } });
+    T.on('bye', () => { if (this.there === T) this.byeOf(h); });
     T.on('unreached', () => { if (this.there === T) { this.showHere(true); this.o.say(`${h.name} can’t be reached.`); } });
     T.on('close', () => this.o.close());
     win.hide();

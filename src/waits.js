@@ -13,7 +13,7 @@ const PIECE = 240 * 1024;
 
 // h: the Mac, as it's kept. o: { dir (where files of these wait), save() (h changed), put({ path }) → a copy among the files being
 // written with, outside(fn) }
-// 'change': what waits. A row: { id, task (its number there), text, files, at, q, choice, picked, own (of an answer: as in visit.js), box, … }
+// 'change': what waits; 'over': that Mac disconnected this one while it was away. A row: { id, task (its number there), text, files, at, q, choice, picked, own (of an answer: as in visit.js), box, … }
 class Waits extends EventEmitter {
   constructor(h, o) {
     super();
@@ -45,6 +45,7 @@ class Waits extends EventEmitter {
     link.on('open', mine(() => { this.h.last = Date.now(); this.box.open(); this.pump(); }));
     link.on('lost', mine(() => { this.h.last = Date.now(); this.o.save(); this.box.lost(); }));
     link.room.on('up', mine(() => this.box.soon()));
+    link.on('gone', mine(() => this.box.mail.over().then((yes) => { if (yes && this.link === link) this.emit('over'); }, () => {})));
     if (link.isOpen) this.pump(); else this.box.lost();
   }
   // Nothing waits any more: its own connection goes.
@@ -120,7 +121,7 @@ class Waits extends EventEmitter {
           this.note(m, { sent: Date.now(), why: '' }); // (shown until its conversation has it)
           setTimeout(() => this.drop(m), 3000);
         } catch (e) {
-          if (!this.up() || this.link !== link) break; // (it goes again once it's back; its number says it's the same one)
+          if (e.lost || !this.up() || this.link !== link) continue; // (it goes again, now or once it's back; its number says it's the same one)
           this.note(m, { no: e.message, why: /isn’t there any more/.test(e.message) ? 'gone' : 'other' });
         } finally { this.going = ''; }
       }
@@ -130,7 +131,7 @@ class Waits extends EventEmitter {
   // gone: that Mac isn't connected with this one any more, by this one's word.
   end(gone) {
     clearInterval(this.seen);
-    if (gone) { for (const m of this.h.out) if (m.box === 'in' && !m.sent && !m.why) this.box.mail.undo(m.id).catch(() => {}); for (const m of this.h.out) fs.rmSync(path.join(this.o.dir, m.id), { recursive: true, force: true }); }
+    if (gone) { for (const m of this.h.out) if (m.box === 'in' && !m.sent && !m.why) this.box.mail.undo(m.id, m.boxSeq).catch(() => {}); for (const m of this.h.out) fs.rmSync(path.join(this.o.dir, m.id), { recursive: true, force: true }); }
     this.box.end();
     if (this.own) this.own.end();
     this.link = this.own = null;

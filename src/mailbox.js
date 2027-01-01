@@ -8,7 +8,8 @@
 //
 // The one who wrote it keeps it too, until that Mac itself says it has it (visit.js, pump; phone/app.js): what's in the log is
 // only a second way there. So nothing is lost when the log is, and each has its number (mid), so it's done once, whichever way
-// it came first. Taken back: a word in the log after it. That Mac reads all of it before it does any.
+// it came first. Taken back: a word in the log after it. That Mac reads all of it before it does any, and says in the log how far it
+// has read before the first: of that and a word to take one back, the one that stands first there holds, for both sides.
 const { seals } = require('./link');
 const { b64u, un, rand, sha, derive, seal, open } = seals;
 
@@ -38,14 +39,30 @@ class Box {
   read1(d) { const [s, x] = String(d).split('.'), b = open(derive(this.k, un(s), 'mail'), 1, x); try { return b && split2(b); } catch (e) { return null; } }
 }
 
+// How far that Mac has read the log, by this word of it (read: before it did them; done: they're cleared away).
+const readTo = (h) => Number(h.read || h.done) || 0;
+
 // The side that writes. None there (an older Pylon on that Mac): fails with code 410, and it waits here as before.
 class MailOut extends Box {
   // m: { mid, fn, a (what fn is asked with), files: [{ f (its number in a), name, type, b }] }
   async put(m) {
     const files = m.files || [], all = join2({ at: Date.now(), fn: m.fn, a: m.a, files: files.map((x) => ({ f: x.f, name: x.name, type: x.type || '', n: x.b.length })) }, Buffer.concat(files.map((x) => x.b)));
-    for (let i = 0, n = Math.ceil(all.length / PART); i < n; i++) await this.write({ mid: m.mid, i, n, at: Date.now() }, all.subarray(i * PART, (i + 1) * PART));
+    let seq = 0;
+    for (let i = 0, n = Math.ceil(all.length / PART); i < n; i++) ({ seq } = await this.write({ mid: m.mid, i, n, at: Date.now() }, all.subarray(i * PART, (i + 1) * PART)));
+    return seq; // (where it stands in the log)
   }
-  undo(mid) { return this.write({ undo: mid }); }
+  // seq: where it stands (0: not known). → false: that Mac had read it before.
+  async undo(mid, seq) {
+    const u = (await this.write({ undo: mid })).seq;
+    let at = seq || 0, read = 0;
+    for (const x of await this.after(at)) {
+      if (x.seq >= u) break;
+      if (!seq && x.h.mid === mid) at = x.seq;
+      read = Math.max(read, x.read);
+    }
+    return !at || read < at;
+  }
+  async after(seq) { return (await this.ask('GET', `/m?after=${seq}`)).log.map(({ seq: n, d }) => { const h = (this.read1(d) || [{}])[0]; return { seq: n, h, read: readTo(h) }; }); }
   // That Mac disconnected this device while it was away (MailIn.bye).
   async over() { return (await this.ask('GET', '/m')).log.some((x) => { const y = this.read1(x.d); return !!y && !!y[0].bye; }); }
   write(head, b) { return this.ask('POST', '/m', this.shut(head, b), { 'x-write': this.word }); }
@@ -58,10 +75,10 @@ const old = (m) => m.box === 'in' && Date.now() - m.boxAt > WAIT_MS;
 
 // What someone wrote here to a Mac that isn't there, put on the relay too, one after another in the order written. o: {
 //   dev (key, room, relay), up() (that Mac is there), all() → those that wait ({ id or mid, box: '' | 'in' | 'full' (it stays here
-//   only, till both are on), boxSize, boxAt }), size(m), pack(m) → { fn, a, files }, mark(m, what's new of it), room() }
+//   only, till both are on) | 'there' (that Mac has read it), boxSize, boxAt, boxSeq }), size(m), pack(m) → { fn, a, files }, mark(m, what's new of it), room() }
 const numOf = (m) => m.mid || m.id;
 class Waiting {
-  constructor(o) { this.o = o; this.mail = new MailOut(o.dev); this.from = Date.now(); this.none = false; this.at = ''; }
+  constructor(o) { this.o = o; this.mail = new MailOut(o.dev); this.from = Date.now(); this.none = false; this.at = ''; this.put = new Set(); this.backs = new Set(); } // put: those that may be there; backs: taken back
   later(ms) { clearTimeout(this.timer); this.timer = setTimeout(() => this.go(), ms); if (this.timer.unref) this.timer.unref(); }
   soon() { if (!this.over && !this.o.up()) this.later(Math.max(0, this.from + AFTER_MS - Date.now())); }
   lost() { this.from = Date.now(); this.soon(); }
@@ -71,18 +88,22 @@ class Waiting {
     this.busy = true; clearTimeout(this.timer);
     const all = () => this.o.all();
     try {
+      // That Mac may have been there while this side wasn't. (Before any is put: what it says stands after the last of them.)
+      const last = Math.max(0, ...all().filter((m) => m.box === 'in').map((m) => m.boxSeq || 0));
+      if (last) { const read = Math.max(0, ...(await this.mail.after(last)).map((x) => x.read)); for (const m of all()) if (m.box === 'in' && m.boxSeq <= read) this.o.mark(m, { box: 'there' }); }
       const line = this.o.room(); // (this side without the internet doesn't know how that Mac is)
       if (line && line.up) for (const m of all()) if (old(m)) this.o.mark(m, { why: 'days' });
-      for (let m; !this.over && !this.o.up() && (m = all().find((x) => x.box !== 'in'));) {
-        const size = this.o.size(m), has = () => all().some((x) => numOf(x) === numOf(m));
+      for (let m; !this.over && !this.o.up() && (m = all().find((x) => x.box !== 'in' && x.box !== 'there' && !this.backs.has(numOf(x))));) {
+        const size = this.o.size(m), k = numOf(m), has = () => !this.backs.has(k) && all().some((x) => numOf(x) === k);
         // In the order written: past one that doesn't fit, none goes. It goes when both are there, as all did before.
         if (!fits(all().filter((x) => x.box === 'in').map((x) => ({ size: x.boxSize, at: x.boxAt })), size)) { if (m.box !== 'full') this.o.mark(m, { box: 'full' }); break; }
-        this.at = numOf(m);
+        this.at = k; this.putting = null;
         const x = await this.o.pack(m);
         if (!has()) continue; // (taken back meanwhile)
-        this.putting = this.mail.put(Object.assign({ mid: this.at }, x));
-        await this.putting;
-        if (has()) this.o.mark(m, { box: 'in', boxSize: size, boxAt: Date.now() });
+        this.put.add(k);
+        this.putting = this.mail.put(Object.assign({ mid: k }, x));
+        const boxSeq = await this.putting;
+        if (all().some((y) => numOf(y) === k)) this.o.mark(m, { box: 'in', boxSize: size, boxAt: Date.now(), boxSeq });
         const r = this.o.room();
         if (r) r.post({ t: 'mail' }).catch(() => {}); // (it may be there after all)
       }
@@ -92,9 +113,14 @@ class Waiting {
   }
   // Taken back there first, or that Mac would still find it.
   async undo(m) {
-    if (m.box !== 'in' && this.at !== numOf(m)) return;
-    await Promise.resolve(this.putting).catch(() => {});
-    if (!old(m)) await this.mail.undo(numOf(m)).catch(() => { throw new Error('It can’t be taken back now: Pylon can’t reach the internet.'); });
+    const k = numOf(m), there = () => new Error('It can’t be taken back: that Mac has it already.');
+    if (m.box === 'there') throw there();
+    this.backs.add(k);
+    if (m.box !== 'in' && !this.put.has(k)) return;
+    try {
+      const seq = (this.at === k && await Promise.resolve(this.putting).catch(() => 0)) || m.boxSeq;
+      if (!old(m) && !await this.mail.undo(k, seq).catch(() => { throw new Error('It can’t be taken back now: Pylon can’t reach the internet.'); })) { this.o.mark(m, { box: 'there' }); throw there(); }
+    } catch (e) { this.backs.delete(k); throw e; }
   }
   end() { this.over = true; clearTimeout(this.timer); }
 }
@@ -111,19 +137,24 @@ class MailIn extends Box {
   async once() {
     let log;
     try { log = (await this.ask('GET', '/m')).log; } catch (e) { if (e.code !== 410 || this.over) throw e; await this.make(); return; }
-    const all = new Map(), undone = new Set(), t = Date.now(), last = log.length ? log[log.length - 1].seq : 0;
-    let any = false, size = 0, many = 0;
+    const all = new Map(), undone = new Set(), t = Date.now(), { mids } = this.o, half = [], last = log.length ? log[log.length - 1].seq : 0;
+    let any = false, size = 0, many = 0, read = 0;
+    // (One it had read by then isn't taken back any more, and whoever wrote it knows.)
+    const undo = (id) => { const m = all.get(id); if (!m || !m.seqs.length || m.seqs[m.seqs.length - 1] > read) undone.add(id); };
     for (const { seq, d } of log) {
       const x = this.read1(d), h = x && x[0];
-      if (!h || h.done) { if (!h) any = true; continue; }
+      if (!h || readTo(h)) { if (h) read = Math.max(read, readTo(h)); else any = true; continue; }
       any = true;
-      if (h.undo) { undone.add(String(h.undo)); continue; }
+      if (h.undo) { undo(String(h.undo)); continue; }
       const mid = String(h.mid || ''), m = all.get(mid) || { n: h.n, at: 0, seqs: [], parts: new Map() };
       if (!mid || !(h.i >= 0 && h.i < h.n && h.n === m.n)) continue;
       m.parts.set(h.i, x[1]); m.seqs.push(seq); m.at = Number(h.at) || 0; all.set(mid, m);
     }
-    const { mids } = this.o, half = [];
     for (const k of Object.keys(mids)) if (t - mids[k] > WAIT_MS * 2) delete mids[k];
+    if ([...all].some(([mid, m]) => !undone.has(mid) && !mids[mid] && m.parts.size === m.n)) {
+      const { seq } = await this.ask('POST', '/m', this.shut({ read: last }), { 'x-write': this.word });
+      for (const x of (await this.ask('GET', `/m?after=${last}`)).log) { const h = x.seq < seq && (this.read1(x.d) || [{}])[0]; if (h && h.undo) undo(String(h.undo)); }
+    }
     for (const [mid, m] of all) {
       if (this.over) return;
       if (undone.has(mid) || mids[mid]) continue;
