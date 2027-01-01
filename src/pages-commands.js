@@ -48,13 +48,14 @@ const { VERSION } = require('./mcp');
 //   paykey-main: keyWaits payWaits billingFrom
 //   phone-main: PAGES_SEEN
 //   projectjobs-main: projectJobs projectJob
+//   pins-main: shelfPin pinItems pinAct
 //   projects-main: openProject projects projectView projectAdd projectFile products productOpen productFix projectBack projectRestore accessView
 //     accessSet accessMenu
 //   run-main: taskRunners tabManual soundOf rawUrl fileUrl taskFilePath leftOf leftOut
 //   screen-main: screenKeep
 //   serve-main: designDir showDesignPage designChanged FILE_KEY
 //   share-main: usageTold catalogNow theirsPic shareNow shareCommand theirsCommand theirsLink
-//   shelf-main: agentFiles memWatch memPlain memRead memOurs memWrite shelfOpen sheetSays shelf shelfView shelfPin shelfRename
+//   shelf-main: agentFiles memWatch memPlain memRead memOurs memWrite shelfOpen sheetSays shelf shelfView shelfRename
 //     shelfReveal openFiles
 //   sites-main: look lookAgain ensureWebTab allStores
 //   state-main: pylState
@@ -80,7 +81,7 @@ let prefs, bare, setSideHidden, openSettings, welcomeStart, inWelcome, usageTold
   attachMove, screenKeep, replyTask, tabManual, attachSave, inAtt, IMG_EXT, THUMBS, attachedOf, soundOf, rawUrl, theirsPic,
   THINGS, asks, thingKey, theirsOpen, shelfOpen, openThing, attachThumb, fileUrl, fileView, keyWaits, answeredHere, answer,
   payWaits, cards, billingFrom, sheetSays, shareNow, sheetsConn, shareCommand, sheetPath, openConn, openSheet, sheetOp,
-  sheetOut, saveTo, safeName, calIcs, filesConn, shelf, madeKey, shelfView, shelfPin, shelfRename, shelfReveal, openFiles,
+  sheetOut, saveTo, safeName, calIcs, filesConn, shelf, madeKey, shelfView, shelfPin, pinItems, pinAct, shelfRename, shelfReveal, openFiles,
   filesPath, filesViewUrl, filesView, wsAgents, assistant, voiceNew, talkMark, openTask, notesConn, openNote, noteTab, closeTab,
   designsConn, hostId, homeTask, designGo, me, askOf, sendAsks, oldReply, oldChange, undoChange, commentCommand, theirsCommand,
   commentUndo, commentShow, commentOf, sendComments, openDesign, theirsLink, beside, linkedDesign, videosConn, videoMain,
@@ -122,7 +123,7 @@ function take(o) {
     payWaits = payWaits, cards = cards, billingFrom = billingFrom, sheetSays = sheetSays, shareNow = shareNow,
     sheetsConn = sheetsConn, shareCommand = shareCommand, sheetPath = sheetPath, openConn = openConn, openSheet = openSheet,
     sheetOp = sheetOp, sheetOut = sheetOut, saveTo = saveTo, safeName = safeName, calIcs = calIcs, filesConn = filesConn,
-    shelf = shelf, madeKey = madeKey, shelfView = shelfView, shelfPin = shelfPin, shelfRename = shelfRename,
+    shelf = shelf, madeKey = madeKey, shelfView = shelfView, shelfPin = shelfPin, pinItems = pinItems, pinAct = pinAct, shelfRename = shelfRename,
     shelfReveal = shelfReveal, openFiles = openFiles, filesPath = filesPath, filesViewUrl = filesViewUrl, filesView = filesView,
     wsAgents = wsAgents, assistant = assistant, voiceNew = voiceNew, talkMark = talkMark, openTask = openTask, notesConn = notesConn,
     openNote = openNote, noteTab = noteTab, closeTab = closeTab, designsConn = designsConn, hostId = hostId, homeTask = homeTask,
@@ -713,17 +714,18 @@ async function pageCommand(t, cmd, arg) {
       const of = a.of && conns.task(String(a.of)), ws = pageWs(t) || wsNow(), B = bundle(ws);
       B.files.scan().catch(() => {});
       return { list: shelf().list(ws, of ? of.id : ''), folders: of ? [] : B.files.list('').folders.map((f) => ({ key: madeKey('folder', ws, f.rel), kind: 'folder', look: 'folder', item: f.rel, title: f.name, name: f.name, about: f.about, count: f.count, at: f.updated, kept: f.pinned, pin: shelf().pinned(madeKey('folder', ws, f.rel)) })),
-        pins: shelf().pins[ws] || [], active: B.files.active(), of: of ? { id: of.id, name: taskName(of), all: !!of.assistant, folder: of.kind === 'agent' || !!of.there } : null, ws, wss: workspaces.list().map((w) => ({ id: w.id, name: w.name })) };
+        pins: shelf().pins.of(ws), active: B.files.active(), of: of ? { id: of.id, name: taskName(of), all: !!of.assistant, folder: of.kind === 'agent' || !!of.there } : null, ws, wss: workspaces.list().map((w) => ({ id: w.id, name: w.name })) };
     }
     case 'shelf-search': return shelf().search(pageWs(t) || wsNow(), String(a.of || ''), String(a.q || ''));
     case 'shelf-open': return shelfOpen(a.key);
     case 'shelf-view': return shelfView(t, a.key);
-    case 'shelf-pin': return shelfPin(a, true);
+    case 'shelf-pin': return shelfPin(a, t);
     case 'shelf-rename': return shelfRename(a.key, a.name);
     case 'shelf-reveal': return shelfReveal(a.key);
     case 'shelf-files': openFiles(String(a.ws || ''), String(a.of || '')); return true;
-    // A folder or a file of the Files app pinned? (a page that names it by its path)
-    case 'shelf-key': { const key = madeKey(String(a.kind), pageWs(t) || wsNow(), String(a.item)); return { key, pin: shelf().pinned(key) }; }
+    // What a thing's menu says of pinning it ({ key } or { kind, item }), and one of those picked.
+    case 'pin-items': return pinItems(a || {}, t);
+    case 'pin-act': return pinAct(a || {}, t);
     case 'files-history': return files.batches().slice(0, 50);
     // A folder of Files in Finder (a file is shown in its folder, never opened).
     case 'files-reveal': { const p = files && files.abs(String((a && a.rel) || '')); if (!p) return null; if (fs.existsSync(p) && fs.statSync(p).isDirectory()) openOwn(p); else shell.showItemInFolder(p); return true; }

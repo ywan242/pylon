@@ -213,5 +213,21 @@
     };
   }
 
-  window.ui = { version: 1, keeping, menu, closeMenu, popover, dialog, confirm, toast, place };
+  // One drawing for each kind of thing, in its color (.ui-k-… in the style): the left panel, Files, a card, an app's empty page.
+  const KINDS = {
+    note: '<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3M6 8.5h4M6 11h3"/>',
+    sheet: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M6.5 6.5V13"/>',
+    folder: '<path d="M2.5 4.5v8h11v-6.5H8L6.5 4.5z"/>',
+    design: '<path d="M4.5 4.5h7v7h-7zM4.5 1.75v1M11.5 1.75v1M4.5 13.25v1M11.5 13.25v1M1.75 4.5h1M1.75 11.5h1M13.25 4.5h1M13.25 11.5h1"/>',
+    video: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6.75 6v4L10 8z"/>',
+    dashboard: '<path d="M3 13V8M6.33 13V4M9.67 13V6.5M13 13V3"/>',
+    event: '<rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v2.5M10.5 2v2.5"/>',
+    app: '<rect x="3" y="3" width="10" height="10" rx="2.5"/>',
+    picture: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 11l3-3 3 3 2-2 2.5 2.5"/>',
+    doc: '<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/>',
+  };
+  const kinds = Object.fromEntries(Object.entries(KINDS).map(([k, d]) => [k, `<svg class="ui-k ui-k-${k}" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`]));
+  const kind = (k) => kinds[k] || kinds.doc;
+
+  window.ui = { version: 1, kinds, kind, keeping, menu, closeMenu, popover, dialog, confirm, toast, place };
 })();

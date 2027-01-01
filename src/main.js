@@ -127,6 +127,7 @@ const PAGES_COMMANDS_ = require('./pages-commands');
 const PASSKEYS_ = require('./passkeys-main'), { setUpPasskeys, setUpSiteAsks, setUpPasskeyPicker } = PASSKEYS_;
 const PAYKEY_ = require('./paykey-main'), { payOnPage, keyCard } = PAYKEY_;
 const PHONE_ = require('./phone-main');
+const PINS_ = require('./pins-main');
 const PROJECTJOBS_ = require('./projectjobs-main'), { makeJobs, jobsCmd } = PROJECTJOBS_;
 const PROJECTS_ = require('./projects-main'), { projects, closedAll, versionsRead, ACCESS_API, team } = PROJECTS_;
 const RUN_ = require('./run-main'), { taskRunners, taskKeys, resumeInterrupted, takenUp, pagesAnew, takeUp } = RUN_;
@@ -180,6 +181,7 @@ const PARTS = [
   PASSKEYS_,
   PAYKEY_,
   PHONE_,
+  PINS_,
   PROJECTJOBS_,
   PROJECTS_,
   RUN_,

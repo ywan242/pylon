@@ -312,9 +312,10 @@ function taskPages(task, o) {
   }
   // Files, when it added to or used the user's files: a Files page of its own beside it, open at the
   // folder where what it added went (from the "… → Folder/name" lines pyl printed).
-  const fc = filesConn();
-  if (fc && fsteps.length) {
-    const base = `browser://files/?id=${encodeURIComponent(fc.id)}&for=${encodeURIComponent(task.id)}`;
+  // (Or the user opened a pinned folder there.)
+  const fc = filesConn(), base = fc ? `browser://files/?id=${encodeURIComponent(fc.id)}&for=${encodeURIComponent(task.id)}` : '';
+  const ft = fc && tabs.all().find((y) => !y.wc.isDestroyed() && !y.ownOf && (y.wc.getURL() || y.wanted || '').startsWith(base));
+  if (fc && (fsteps.length || ft)) {
     const open = () => {
       const dests = [];
       for (const st of fsteps) for (const m of String(st.out || '').matchAll(/ → (.+?\/)[^/\n]+$/gm)) dests.push(m[1].replace(/\/$/, '').split('/'));
@@ -322,7 +323,7 @@ function taskPages(task, o) {
       for (const d of dests) { let i = 0; while (i < at.length && at[i] === d[i]) i++; at = at.slice(0, i); }
       return mine(base + (at.length ? `&at=${encodeURIComponent(at.join('/'))}` : ''))();
     };
-    add('files', Math.max(...fsteps.map((st) => st.at || 0)), tabs.all().find((y) => !y.wc.isDestroyed() && !y.ownOf && (y.wc.getURL() || y.wanted || '').startsWith(base)), open, Object.assign({ kind: 'files', conn: fc.id, name: fc.name, title: fc.name }, look(fc)));
+    add('files', Math.max(0, ...fsteps.map((st) => st.at || 0)), ft, open, Object.assign({ kind: 'files', conn: fc.id, name: fc.name, title: fc.name }, look(fc)));
   }
   // Sheets it made, read or changed (from its pyl sheet commands).
   if (TB.sheets) {

@@ -27,6 +27,7 @@ made for one piece of work.)
 | workspaces-main.js | workspaces, their folders and stores, what an agent may reach |
 | made-main.js | what agents make: its cards, opening one of anything, Home and Welcome |
 | shelf-main.js | the side panel's file lists and the Files page |
+| pins-main.js | pins in the left panel: listed, opened, pinned, and what agents are told of them (pins.js keeps them) |
 | taskview-main.js | what a conversation's page is told: steps, its pages, list of agents |
 | state-main.js | what the window draws: the state, what's in use |
 | share-main.js | sharing, links that are opened, someone else's things |

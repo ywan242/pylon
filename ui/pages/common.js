@@ -74,10 +74,20 @@ api.on('settings', () => api.invoke('prefs').then(applyPrefs));
 
 document.addEventListener('click', (e) => { const a = e.target.closest('a[data-href]'); if (a) { e.preventDefault(); api.invoke('open', { url: a.dataset.href }); } });
 
-// Pin or Unpin in the ⋯ of a note, a sheet or a design: first wherever files are listed.
-async function pinChoice(kind, item) {
-  const x = await call('shelf-key', { kind, item });
-  return { id: 'pin', label: x.pin ? 'Unpin' : 'Pin', run: () => call('shelf-pin', { key: x.key, on: !x.pin }) };
+// What a thing's ⋯ says of pinning it in the left panel: “Pin to” its project and its workspace, “Unpin” (src/pins-main.js).
+// what: { key } or { kind, item }.
+async function pinItems(what) {
+  const r = await api.invoke('pin-items', what).catch(() => null);
+  return ((r && r.items) || []).map((x) => ({ id: x.id, label: x.label, run: () => call('pin-act', { key: r.key, act: x.id }) }));
+}
+// The same kept at hand, for a menu in the panel's bar, which is said before it opens: what() is what's on the page (null: nothing
+// to pin), drawn() says the bar again. → { items(), act(id): it was one of these }
+function pinsOf(what, drawn) {
+  let l = [];
+  const look = async () => { const w = what(), now = w ? await pinItems(w) : [], is = (x) => x.map((y) => y.id + y.label).join('|'), same = is(now) === is(l); l = now; if (!same) drawn(); };
+  api.on('files', look); api.on('seen', (on) => { if (on) look(); });
+  look();
+  return { look, items: () => l, act: (id) => { const x = l.find((y) => y.id === id); if (x) x.run(); return !!x; } };
 }
 
 // The panel's frame (docs/PANEL.md). Beside a task, a page has no header of its own: the panel draws
@@ -241,20 +251,8 @@ const byAt = (by, t) => [by, whenAt(t)].filter(Boolean).join(' · ');
 // A row in an app's list. o: { cls, attrs, icon, name, badge: '<html>', line, end: '<html at the
 // right>', mark: fn (how words are written: the ones searched for marked) }
 const appRow = (o) => { const w = o.mark || esc; return `<div class="irow${o.cls ? ' ' + o.cls : ''}" ${o.attrs || ''} role="button" tabindex="0">${o.icon || ''}<span class="nm"><b><span class="t">${w(o.name)}</span>${o.badge || ''}</b>${o.line ? `<small>${w(o.line)}</small>` : ''}</span><span class="st">${o.end || ''}</span></div>`; };
-// One drawing for each kind of thing, in its app's color (.k-… in page.css); a file or a picture is gray.
-const kindIcon = (k, d) => `<svg class="k-${k}" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-const KIND_ICON = {
-  note: kindIcon('note', '<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3M6 8.5h4M6 11h3"/>'),
-  sheet: kindIcon('sheet', '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M6.5 6.5V13"/>'),
-  folder: kindIcon('folder', '<path d="M2.5 4.5v8h11v-6.5H8L6.5 4.5z"/>'),
-  design: kindIcon('design', '<path d="M4.5 4.5h7v7h-7zM4.5 1.75v1M11.5 1.75v1M4.5 13.25v1M11.5 13.25v1M1.75 4.5h1M1.75 11.5h1M13.25 4.5h1M13.25 11.5h1"/>'),
-  video: kindIcon('video', '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6.75 6v4L10 8z"/>'),
-  dashboard: kindIcon('dashboard', '<path d="M3 13V8M6.33 13V4M9.67 13V6.5M13 13V3"/>'),
-  event: kindIcon('file', '<rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v2.5M10.5 2v2.5"/>'),
-  app: kindIcon('file', '<rect x="3" y="3" width="10" height="10" rx="2.5"/>'),
-  picture: kindIcon('file', '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 11l3-3 3 3 2-2 2.5 2.5"/>'),
-  doc: kindIcon('file', '<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/>'),
-};
+// One drawing for each kind of thing, in its color (system/ui.js).
+const KIND_ICON = window.ui.kinds;
 // Draws only what differs, the rest stays as it is (a card doesn't come in anew, selected text stays selected): for what
 // changes all the time while an agent works, the conversation and what needs you.
 // el._was: what was drawn, before anything on the page touched it, to compare with.

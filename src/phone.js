@@ -251,8 +251,8 @@ function talkOf(t, want, mac, had = -1, more = 0) {
     queue: (t.queue || []).filter((m) => !m.ran).map(waits), ...((t.news || []).length ? { news: t.news.map(waits) } : {}), runs: runsOf(t, l.items) }, l);
 }
 const WAITS = { guide: 'your turn', approval: 'approval', question: 'question', 'sign-in': 'sign-in', manual: 'sign-in', key: 'key', pay: 'payment', command: 'command' };
-// rows: phone-main.js's list, each with its task. → what needs the user first, then every agent by workspace, as a tree.
-function homeOf(rows, spaces, mac, projects) {
+// rows: phone-main.js's list, each with its task; pins: what's pinned in the left panel that a phone can open. → what needs the user first, then every agent by workspace, as a tree.
+function homeOf(rows, spaces, mac, projects, pins) {
   const word = (r) => WAITS[r.waiting] || 'needs you';
   const needs = rows.filter((r) => r.status === 'needs').map((r) => { const c = cardOf(r.task, mac); return { id: r.id, q: (c && c.q) || '', name: r.name, title: cut((c && c.title) || r.name, 160), kind: word(r), at: (r.task.ask && r.task.ask.at) || r.updated }; }).sort((a, b) => b.at - a.at);
   const groups = spaces.map((w) => {
@@ -263,8 +263,9 @@ function homeOf(rows, spaces, mac, projects) {
     const pj = all.filter((x) => !x.there).map((x) => ({ id: x.id, name: x.name, at: at(x), ...(x.pylon ? { pylon: true } : {}) }));
     // Someone else's, shared with the user, are apart: they have no page of their own.
     const th = all.filter((x) => x.there).map((x) => ({ id: x.id, name: x.name, at: at(x), from: x.there.from, ...(x.there.on ? {} : { off: true, since: x.there.since }) }));
-    return Object.assign({ name: w.name, rows: out }, pj.length ? { projects: pj } : {}, th.length ? { theirs: th } : {});
-  }).filter((g) => g.rows.length || g.projects);
+    const pn = (pins || []).filter((x) => x.ws === w.id).map((x) => ({ key: x.key, look: x.look, name: x.name, ...(x.project ? { pj: x.project } : {}) }));
+    return Object.assign({ name: w.name, rows: out }, pn.length ? { pins: pn } : {}, pj.length ? { projects: pj } : {}, th.length ? { theirs: th } : {});
+  }).filter((g) => g.rows.length || g.projects || g.pins);
   return { mac, needs, groups };
 }
 
@@ -291,6 +292,7 @@ class Phone {
 }
 
 // o: { name(), rows(), spaces(), task(id) (null: not one a phone may see), steps(id) (its steps, as they are), say(id, text, files), answer(id, a, name), asked(id, q): that question still waits, decline(id, q, name),
+//      pins() (those it can open; view and bytes take one's key, a.pin, for no conversation),
 //      run: { start(id, cmd, said), stop(id, force), answer(id, q, yes), out(id, cmd, said) }, stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, view(id, a), bytes(id, a) (phone-view.js), page(id, does, a) (phone-page.js), livePage(id) (the tab it may use now), far() (site-far.js), touched(tab), signAct(id, q, act) (a button of a sign-in's card), keep(device), off(device), pushKeys() }
 // 'change' (phone): it began or stopped using this Pylon.
 class Phones extends EventEmitter {
@@ -348,10 +350,12 @@ class Phones extends EventEmitter {
     l.handle('now', did((a) => { may(a.id); return this.o.now(String(a.id), String(a.qid)); }));
     l.handle('pic', did((a) => { may(a.id); return this.o.pic(String(a.id), String(a.at), a.n | 0, ['thing', 'answer', 'about'].includes(a.what) ? a.what : 'file', !!a.big); }));
     // What's shown there, looked at: an artboard, a page, a note, a sheet; or a file, a piece at a time.
-    const one = (a) => ({ at: String(a.at), n: a.n | 0, what: ['thing', 'link', 'answer', 'about'].includes(a.what) ? a.what : 'file', to: String(a.to || '') });
-    l.handle('view', did((a) => { may(a.id); return this.o.view(String(a.id), Object.assign(one(a), { part: a.part | 0, turned: !!a.turned, want: Math.min(5000, a.want | 0) })); }));
-    l.handle('bytes', did((a) => { may(a.id); return this.o.bytes(String(a.id), Object.assign(one(a), { from: Math.max(0, a.from | 0) })); }));
-    l.handle('sound', did((a) => { may(a.id); return this.o.sound(String(a.id), Object.assign(one(a), { from: Math.max(-1, a.from | 0) })); }));
+    const one = (a) => ({ at: String(a.at), n: a.n | 0, what: ['thing', 'link', 'answer', 'about'].includes(a.what) ? a.what : 'file', to: String(a.to || ''), ...(a.pin ? { pin: String(a.pin) } : {}) });
+    // (Something pinned is in no conversation: it's asked for by its pin, and seen only while it's pinned, phone-main.js.)
+    const from = (a) => { if (a.pin) return ''; may(a.id); return String(a.id); };
+    l.handle('view', did((a) => this.o.view(from(a), Object.assign(one(a), { part: a.part | 0, turned: !!a.turned, want: Math.min(5000, a.want | 0) }))));
+    l.handle('bytes', did((a) => this.o.bytes(from(a), Object.assign(one(a), { from: Math.max(0, a.from | 0) }))));
+    l.handle('sound', did((a) => this.o.sound(from(a), Object.assign(one(a), { from: Math.max(-1, a.from | 0) }))));
     // The website it's on: as it looks now; and, while it waits for the user there, used from here (phone-page.js).
     l.handle('page', did((a) => {
       may(a.id);
@@ -441,7 +445,7 @@ class Phones extends EventEmitter {
   }
   sendHome(p) {
     // (past: the last card that ended; another one, and the history of Needs you has more.)
-    const h = Object.assign(homeOf(this.o.rows(), this.o.spaces(), this.o.name(), this.o.projects()), { past: this.o.pastNew() }), s = JSON.stringify(h);
+    const h = Object.assign(homeOf(this.o.rows(), this.o.spaces(), this.o.name(), this.o.projects(), this.o.pins()), { past: this.o.pastNew() }), s = JSON.stringify(h);
     if (p.last.home === s) return;
     // An agent paused, or on again: its project's page, if that's the one on show, is asked for anew.
     const paused = {}, had = p.last.paused;

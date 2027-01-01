@@ -74,7 +74,7 @@ const wsShown = (id) => SCR.open().some((s) => s.tabs && s.run(wsNow) === id);
 // To Pylon's own pages open in tabs, on every screen: a device's go over once, for all it has (home.js).
 function sendPages(channel, data) {
   M.time('send ' + channel, () => SCR.each(() => pagesHere(channel, data)));
-  if (devices && (channel === 'tasks' || channel === 'tasklive')) devices.phones.tell();
+  if (devices && (channel === 'tasks' || channel === 'tasklive' || channel === 'files')) devices.phones.tell();
   if (guests && ['tasks', 'tasklive', 'project'].includes(channel)) guests.tell();
   if (channel === 'ai-usage' && devices) devices.phones.limits();
   if (channel === 'tasksay') { if (devices) devices.phones.saying(data.id, data.text); if (guests) guests.saying(data.id, data.text); }

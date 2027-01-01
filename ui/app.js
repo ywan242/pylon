@@ -101,6 +101,7 @@ function menuItems() {
     if (RM.confirm) return conf(`Archive <b>${esc(p.name)}</b>? It leaves the list with its agents. Nothing is deleted: its files and changes are kept, and Settings › Archived agents brings it back.`, 'project-archive-yes', 'Archive');
     return mi('project-agent', 'plus', 'New agent here') + mi('rename', 'pen', 'Rename') + mi('project-reveal', 'folder', 'Show in Finder') + sep + mi('delete', 'archive', 'Archive project…');
   }
+  if (RM.kind === 'pin') return PINS.menu(mi, RM.id);
   const t = (S.tasks || []).find((x) => x.id === RM.id);
   if (!t) return '';
   if (RM.kind === 'agent') {
@@ -246,6 +247,8 @@ async function rowAct(act) {
   else if (act === 'new-agent') newAgent(S.ws.cur, '');
   else if (act === 'new-conn') openAdd();
   else if (act === 'device') deviceDialog('');
+  else if (act === 'pin-alone') PINS.open(id, true);
+  else if (act === 'pin-drop') PINS.drop(id);
   else if (act === 'ws-archive-yes') api.invoke('ws-archive', id).catch(err);
 }
 document.addEventListener('input', (e) => { if (e.target.id === 'rnInput') { RN.value = e.target.value; if (RN.err) { RN.err = ''; const x = e.target.parentNode.nextElementSibling; if (x && x.classList.contains('rerr')) x.remove(); } } });
@@ -310,8 +313,8 @@ function projectRow(p) {
   if (RN.kind === 'project' && RN.id === p.id) return renameRow('trow' + (on ? ' on' : ''), ico);
   return `<button class="trow prow ${on ? 'on' : ''} ${menuOn('project', p.id) ? 'menu' : ''}${p.there ? (p.there.on ? '' : ' off') : ''}" draggable="true" data-project="${esc(p.id)}" title="${esc(p.name)}">${ico}<span class="name">${esc(p.name)}</span>${p.there ? whose(p) : ''}${dots('project', p.id)}</button>`;
 }
-// A workspace's projects, each followed by the agents on it; then the agents on none.
-const wsTree = (ws, agents) => projectsOf(ws).map((p) => projectRow(p) + agentTree(agents.filter((t) => t.project === p.id), 1)).join('') + agentTree(agents.filter((t) => !projectBy(t.project)));
+// What's pinned in a workspace (pins.js), its projects, each followed by what's pinned in it and the agents on it; then the agents on none.
+const wsTree = (ws, agents) => PINS.rows(ws) + projectsOf(ws).map((p) => projectRow(p) + PINS.rows(ws, p.id) + agentTree(agents.filter((t) => t.project === p.id), 1)).join('') + agentTree(agents.filter((t) => !projectBy(t.project)));
 function agentTree(list, from) {
   const ids = new Set(list.map((t) => t.id)), out = [];
   const kids = (p) => list.filter((t) => (t.parent && ids.has(t.parent) ? t.parent : '') === p).sort((a, b) => a.n - b.n);
@@ -748,7 +751,7 @@ function renderSide() {
   const srcConn = S.conns.find((x) => x.id === S.src);
   // A file's own row here, or its workspace's Files, is lit instead of Apps.
   const groups = wsGroups(), onFile = /class="trow (?:fit|fall)[^"]* on\b/.test(groups) || !!(S.files && S.files.page);
-  const onApps = !onFile && (S.src === 'allapps' || /^app:/.test(S.src || '') || !!(srcConn && srcConn.kind === 'app'));
+  const onApps = !onFile && !PINS.by((S.pins || {}).on) && (S.src === 'allapps' || /^app:/.test(S.src || '') || !!(srcConn && srcConn.kind === 'app'));
   const onConns = S.src === 'allconns' || S.src === 'loose' || !!(srcConn && srcConn.kind !== 'app');
   const navRow = (src, on, ico, name, n, tail) => `<button class="row${on ? ' on' : ''}" data-src="${src}"><span class="ico">${ico}</span><span class="name">${name}</span>${tail || (n ? `<span class="count">${n}</span>` : '')}</button>`;
   // What waits for you, all of it: a row only while there is something, or its page is on show.
@@ -1120,6 +1123,7 @@ document.addEventListener('click', async (e) => {
   if (q('#sideHide') || q('#sideShow')) { S.prefs = await api.invoke('side-hidden', { hidden: !S.prefs.panelHidden }); render(); return; }
   if (q('#setBtn')) { api.invoke('show-src', 'settings'); return; }
   if (q('#macRow')) { const r = $('macRow').getBoundingClientRect(); api.invoke('devices-menu', { x: r.left + 8, y: r.top - 8 }); return; }
+  if ((el = q('#tasks [data-pin]'))) { PINS.open(el.dataset.pin); return; }
   if ((el = q('[data-project]'))) { api.invoke('project-open', el.dataset.project).catch((err) => sideToast(plainErr(err))); return; }
   if ((el = q('[data-task]'))) { S.activeTask = el.dataset.task; api.invoke('open-task', { id: el.dataset.task, at: Date.now() }); renderSide(); return; } // (its row is lit at once)
   // Connections at the top: all of them, in every workspace.

@@ -34,6 +34,7 @@ async function load() {
 }
 
 /* ---------- Header ---------- */
+const PIN = pinsOf(() => ({ kind: 'calendar' }), () => { if (C.data) header(); });
 function header() {
   const [a] = range();
   if (C.view === 'week') {
@@ -52,6 +53,7 @@ function header() {
     { id: 'more', icon: 'more', title: 'More', menu: [
       C.view === 'week' ? { id: 'view:month', label: 'Show the month' } : { id: 'view:week', label: 'Show the week' }, { sep: true },
       ...ex.map((x) => ({ id: 'export:' + x.id, label: x.id ? `Export ${x.label} as .ics` : 'Export all calendars as .ics' })),
+      ...(PIN.items().length ? [{ sep: true }, ...PIN.items()] : []),
     ] },
   ] });
 }
@@ -66,6 +68,7 @@ async function calExport(id) {
 }
 Frame.on((id) => {
   if (id === 'comment') { if (CM) CM.toggle(); return; }
+  if (PIN.act(id)) return;
   const [k, ...rest] = id.split(':'), v = rest.join(':');
   if (k === 'export') { calExport(v); return; }
   const b = k === 'nav' ? document.querySelector(`.chd [data-nav="${v}"]`) : k === 'view' ? document.querySelector(`.chd [data-view="${v}"]`) : null;
@@ -358,7 +361,8 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-act]'))) {
     if (b.dataset.act === 'more') {
       const ex = calExports().filter((x) => !x.sep);
-      window.ui.menu(b, [{ group: 'Export as .ics' }, ...ex.map((x) => ({ label: x.label, run: () => calExport(x.id) }))]);
+      await PIN.look();
+      window.ui.menu(b, [{ group: 'Export as .ics' }, ...ex.map((x) => ({ label: x.label, run: () => calExport(x.id) })), ...(PIN.items().length ? ['sep', ...PIN.items()] : [])]);
     }
     return;
   }

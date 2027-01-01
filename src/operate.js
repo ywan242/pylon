@@ -15,7 +15,7 @@ const FREE = list(`
   memo-set memo-get memo-open conn-setup-open conn-setup-aside conn-setup-seen task-how task-get task-drawn pane pane-keep pane-earlier pane-nav pane-open pane-menu pane-back pane-away float-size agent-open project-get project-jobs project-job project-job-open project-job-asked
   project-open project-play mem-get frame draft-held devices-state devices-open framed frame-act shot tasks-recent attach-card thing-pic thing-open attach-thumb
   attach-full attach-open cards-list apps-glance sheets-list share-get sheets-show sheet-open sheet-data sheet-op sheet-undo sheet-copy cal-state cal-show
-  files-list shelf-list shelf-search shelf-open shelf-view shelf-pin shelf-rename shelf-files shelf-key files-history files-undo files-pin files-search files-parts
+  files-list shelf-list shelf-search shelf-open shelf-view shelf-rename shelf-files pin-items pin-open files-history files-undo files-pin files-search files-parts
   files-open files-close notes-search notes-list note-get note-save unsaved note-open notes-folder designs-list design-get design-change-point design-change-focus comment-show
   comment-point design-open videos-list video-cover video-get video-open dashboards-list dash-get dash-open dash-discard dash-tile-set dash-refresh dash-stop access-get hooks-list conn-hooks look-show look-open file-info
   task-pane-close task-doing task-show ask-writing needs-list needs-past needs-past-open agents-ready settings-get status cli-info memos open-conn open-list open-task vault-list privacy-info

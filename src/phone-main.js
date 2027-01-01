@@ -29,6 +29,7 @@ const { withCsp } = require('./ground');
 //   main: conns workspaces pylon devices apps improve visits
 //   messages-main: thingsNow THINGS linkedDesign replyTask answerTask stopTask sendNow
 //   paykey-main: keyWaits payWaits
+//   pins-main: pinRows
 //   projectjobs-main: projectJobs projectJob
 //   projects-main: projects projectView projectFile projectAdd projectBack
 //   run-main: atRest taskRunners taskLive leftOf leftOut shownFiles taskFilePath
@@ -50,7 +51,7 @@ let conns, workspaces, wsOfTask, look, cardsOver, firstOf, thingsNow, taskName, 
   attachThumb, videoMain, apps, linkedDesign, file, shelf, bundle, projects, theirsLink, theirsCopy, pastList, needsPastNow,
   taskList, stepsNow, runInTaskTerm, runStop, runAnswer, offMay, screenPhone, replyTask, attachMove, answerTask, answeredHere,
   answer, stopTask, sendNow, attachPut, phoneVoice, voiceScreen, trace, ofPylon, projectView, projectJobs, projectJob, projectFile, projectAdd, improve,
-  projectBack, agentMake, talkPhone, talkSeen, aiView, aiKey, usageAsk, usageNow, AI_NAME, aiPaused, projectList;
+  projectBack, agentMake, talkPhone, talkSeen, aiView, aiKey, usageAsk, usageNow, AI_NAME, aiPaused, projectList, pinRows;
 function take(o) {
   ({ conns = conns, workspaces = workspaces, wsOfTask = wsOfTask, look = look, cardsOver = cardsOver, firstOf = firstOf,
     thingsNow = thingsNow, taskName = taskName, thereView = thereView, needsIn = needsIn, atRest = atRest,
@@ -68,7 +69,7 @@ function take(o) {
     projectView = projectView, projectJobs = projectJobs, projectJob = projectJob, projectFile = projectFile, projectAdd = projectAdd, improve = improve, projectBack = projectBack,
     agentMake = agentMake, talkPhone = talkPhone, talkSeen = talkSeen, aiView = aiView, aiKey = aiKey, usageAsk = usageAsk,
     usageNow = usageNow, AI_NAME = AI_NAME, aiPaused = aiPaused,
-    projectList = projectList } = o);
+    projectList = projectList, pinRows = pinRows } = o);
 }
 
 /* What a phone may see and do (phone.js): conversations the left panel lists, and their cards. */
@@ -148,7 +149,15 @@ async function phonePic(id, at, n, what, big) {
 const lent = new Map(); // PDFs being drawn: their address → what's in them
 const VIEW = { csp: withCsp, partition: PARTITION, picture: (f) => attachThumb(f, 2000, false), copy: phoneCopy, lend: (f) => { const k = crypto.randomBytes(16).toString('hex'); lent.set(k, f); return 'browser://file/lent/' + k; }, unlend: (u) => lent.delete(u.split('/').pop()),
   cover: (ws, item) => videoMain().cover(ws, item), app: async (ws, cmd, part) => { const { files } = await apps.shot(ws, cmd, 480, null), n = Math.min(part, files.length - 1); try { return { src: 'data:image/png;base64,' + fs.readFileSync(files[n]).toString('base64'), part: n, parts: files.length }; } finally { for (const f of files) fs.unlinkSync(f); } } };
+// Pinned in the left panel: what a phone can open of it. A folder it can't yet, so that isn't listed there.
+const phonePins = () => pinRows().filter((x) => x.look !== 'folder');
+function pinSeen(key) {
+  const p = phonePins().find((x) => x.key === key), [kind, ws, ...item] = key.split('|'), d = new Date();
+  if (!p) throw new Error('That isn’t pinned any more.');
+  return kind === 'calendar' ? { kind: 'event', ws, store: THINGS.store('event', ws), item: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, name: p.name, mac: devices.name() } : thingSeen({ kind, ws, item: item.join('|'), title: p.name });
+}
 function phoneSeen(id, a) {
+  if (a.pin) return pinSeen(a.pin);
   const t = phoneMay(id), card = ['answer', 'about'].includes(a.what), s = t && !card && phoneAt(t, a.at), gone = () => { throw new Error('That isn’t there any more.'); };
   if (!s && !card) gone();
   if (t && t.there && ['link', 'thing'].includes(a.what)) gone(); // (phoneThere)
@@ -161,7 +170,10 @@ function phoneSeen(id, a) {
   if (on && on.kind === 'path') { const f = inAtt(on.path); return f ? { kind: 'file', file: f, name: path.basename(f), root: path.dirname(path.dirname(path.dirname(f))) } : gone(); }
   if (on && on.kind === 'pic') { const f = THINGS.kept(on.pic, true); return f ? { kind: 'file', file: f, name: on.title, root: file('sent') } : gone(); }
   if (!on && a.what !== 'thing') { const f = phoneFile(t, s, a.n); return f ? Object.assign({ kind: 'file', name: path.basename(f.file) }, f) : gone(); }
-  const x = on || (s.things || [])[a.n];
+  return thingSeen(on || (s.things || [])[a.n]);
+}
+function thingSeen(x) {
+  const gone = () => { throw new Error('That isn’t there any more.'); };
   if (!x || !workspaces.get(x.ws)) gone();
   if (x.kind === 'doc' || x.kind === 'shown') {
     const y = shelf().get(`${x.kind}|${x.ws}|${x.item}`), p = y && (x.kind === 'doc' ? KN.docFile(bundle(x.ws).files, x.item) : taskFilePath(y.task, y.item.slice(y.task.length + 1)));
@@ -219,7 +231,7 @@ const forPhones = () => ({
   seen: (id) => { const t = phoneMay(id); if (t && t.unseen) conns.updateTask(id, { unseen: false }); },
   save: (name, type, data) => attachPut({ name, type, data }), pic: phonePic, view: phoneView, bytes: phoneBytes, sound: phoneSound,
   voice: (who, a) => phoneVoice(who, a), limits: limitsPhone, talk: talkPhone, looked: () => { voiceScreen(); talkSeen(); }, noKeys: (tap) => trace('phone', tap ? `tap: ${tap}` : 'the message box was tapped and no keyboard came: a new box'),
-  projects: projectList,
+  projects: projectList, pins: phonePins,
   project: {
     look: async (id, rel) => { const [v, jobs] = await Promise.all([projectView(id, rel), projectJobs(id)]); return v && Object.assign(v, { versions: v.versions.slice(0, 100), jobs }); },
     job: (id, job) => projectJob(id, job),

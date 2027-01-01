@@ -181,6 +181,11 @@ input[type="checkbox"].ui-check, input[type="radio"].ui-check { width: 14px; hei
 .ui-mark { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; flex: none; background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--line); color: var(--text-dim); font: 600 10px/1 var(--font); }
 .ui-mark.sm { width: 16px; height: 16px; border-radius: var(--r-sm); font-size: 9px; }
 .ui-mark.lg { width: 28px; height: 28px; border-radius: var(--r-lg); font-size: 13px; }
+/* ---------- Kinds: a thing's icon (ui.kinds) in its color, lighter in dark; an app's own stays gray. */
+.ui-k { --k: var(--accent); color: var(--k); fill: color-mix(in srgb, var(--k) 14%, transparent); }
+.ui-k-app { --k: var(--text-dim); fill: none; }
+.ui-k-note { --k: var(--c-orange); } .ui-k-sheet { --k: var(--c-green); } .ui-k-design { --k: var(--c-pink); } .ui-k-video { --k: var(--c-yellow); } .ui-k-dashboard { --k: var(--c-teal); } .ui-k-event { --k: var(--c-blue); }
+@media (prefers-color-scheme: dark) { .ui-k-note { --k: color-mix(in srgb, var(--c-orange) 68%, #fff); } .ui-k-sheet { --k: color-mix(in srgb, var(--c-green) 68%, #fff); } .ui-k-design { --k: color-mix(in srgb, var(--c-pink) 68%, #fff); } .ui-k-video { --k: color-mix(in srgb, var(--c-yellow) 68%, #fff); } .ui-k-dashboard { --k: color-mix(in srgb, var(--c-teal) 68%, #fff); } .ui-k-event { --k: color-mix(in srgb, var(--c-blue) 68%, #fff); } }
 /* ---------- Face: someone else who writes here (a guest, or whose agent it is), their first letter in a color that stays theirs. */
 .ui-face { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--c-teal); color: #fff; font: var(--w-label) 10px/1 var(--font); }
 .ui-face[data-n="1"] { background: var(--c-blue); } .ui-face[data-n="2"] { background: var(--c-pink); } .ui-face[data-n="3"] { background: var(--c-orange); } .ui-face[data-n="4"] { background: var(--c-purple); } .ui-face[data-n="5"] { background: var(--c-green); }

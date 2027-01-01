@@ -48,6 +48,22 @@ Agents reach their peers, their lead and those under them (near in src/pylon.js)
 answer, the project's holds. Agents are told each turn what's new in either, what others changed in
 Code, and who is at work now. Drafts stay in the agent's own folder. Secrets are never files.
 
+## Pins (src/pins.js, src/pins-main.js, ui/pins.js)
+
+What the user keeps at hand in the left panel: a note, sheet, design, video, dashboard, file, folder, or the whole calendar. Each is
+a row in one place, a project or its workspace, above the agents there.
+
+- Pinned from the thing's own menu (Pin to …), by a row of Files dragged into the panel, or moved there by dragging its row. The
+  project offered is that of the conversation it's open beside, else of the agent that made it. It stays in its own workspace.
+- A click opens it beside the conversation in front if that's in the same workspace, else as a page of its own.
+- Only the user pins. An agent can suggest one (`pyl files suggest`).
+- `pins.json` has them by workspace, in their order, as before there were places; `pin-places.json` says which are in a project. So a
+  Pylon from before reads its own file and loses nothing. Renamed or moved in Pylon, a thing keeps its pin; deleted, its row goes, and is
+  back when the thing is. A project in the archive keeps its own.
+- Agents are told the names of what's pinned in their project and workspace and how to read one, never what's in them. Only
+  when that changed, with their next message (`pinsSystem`). Another order isn't a change.
+- A guest sees none: a project's files don't show there either.
+
 ## Tools
 
 The agents think of the tools before a big or new kind of job, choose and install them themselves (TASK_SYSTEM and
