@@ -155,7 +155,7 @@ async function pageCommand(t, cmd, arg) {
     case 'settings': openSettings(a ? String(a) : ''); return true;
     case 'welcome-start': return welcomeStart();
     // The daily usage report (src/usage.js): its switch, and with report the whole of it as it stands now.
-    case 'usage-get': return Object.assign({ on: USE.state().on }, a.report ? { report: USE.today(), goes: USE.goes() } : {});
+    case 'usage-get': return Object.assign({ on: USE.state().on }, a.inputSplit ? { inputSplit: USE.inputSplit() } : {}, a.report ? { report: USE.today(), goes: USE.goes() } : {});
     case 'usage-set': USE.set(!!a.on); if (!inWelcome()) usageTold(); sendPages('usage', null); return { on: USE.state().on };
     case 'email': return emailView();
     case 'email-do': return emailDo(String((a || {}).what), (a || {}).arg);
