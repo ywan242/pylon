@@ -69,6 +69,7 @@ try {
   fs.symlinkSync(path.join(D, 'disk', 'Apps'), path.join(R, 'Empty', 'Apps')); assert.strictEqual(has('Empty', 'notes'), null, 'a link to a disk that’s away');
   fs.symlinkSync(path.join(D, 'disk'), path.join(R, 'Work')); assert.ok(S.missing());
   put(path.join(D, 'disk', '.pylon', 'workspace.json'), '{"id":"work","name":"Work"}'); assert.ok(S.missing(), 'back, not in the list yet'); S.items = S.scan(); assert.ok(!S.missing());
+  for (const [n, to] of [['linked', path.join(apps, 'notes')], ['lost', path.join(D, 'nowhere')]]) { fs.symlinkSync(to, path.join(apps, n)); assert.strictEqual(has('Personal', n), false, 'a link isn’t listed as an app'); }
   if (process.getuid && process.getuid()) for (const d of [apps, path.join(apps, 'notes')]) { fs.chmodSync(d, 0); const r = has('Personal', 'notes'); fs.chmodSync(d, 0o755); assert.strictEqual(r, null, 'shut'); }
 } finally { fs.rmSync(D, { recursive: true, force: true }); }
 console.log('Apps’ stores by workspace: all right.');

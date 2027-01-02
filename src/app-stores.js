@@ -16,6 +16,7 @@ const at = (p) => { try { fs.statSync(p); return true; } catch (e) { if (!NONE.h
 // Whether a workspace's folder has that app: true, false, or null when it can't be said. Not there is only sure in a folder that is.
 function hasApp(dir, cmd) {
   const app = path.join(dir, 'Apps', cmd, 'app.json');
+  try { if (cmd && fs.lstatSync(path.dirname(app)).isSymbolicLink()) return false; } catch (e) {} // (a link there is no app: Apps.cmds() doesn't list it)
   for (let p = app; p.length >= dir.length; p = path.dirname(p)) { const is = at(p); if (is !== false) return is && p === app; }
   return null;
 }
