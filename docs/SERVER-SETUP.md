@@ -31,7 +31,7 @@ Ubuntu's security fixes come by themselves too, and the machine starts again for
 days: that cuts agents off, and they carry on after it.
 
 Pylon and root tell each other through small files (`src/on-server.js` lists them). A start counts once Pylon has said
-it's up. A new version that hasn't within 90 seconds, twice, is taken back: the one before runs again, that version is
+it's up. A new version that hasn't within 90 seconds, or ended before, twice, is taken back: the one before runs again, that version is
 never tried again, and Settings says so. So does one that crashes.
 
 - What a new version needs of Ubuntu goes in `server/packages`: it's there before that version starts.

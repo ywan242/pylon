@@ -7,7 +7,7 @@
 #   install   the newest Pylon and all it needs, started
 #   tend      every ten minutes: looks for a newer one (hourly), and restarts into it once nobody is at work
 #   start     before each start of Pylon: puts in the version that's ready, or goes back from one that didn't start
-#   started   after it: waits until Pylon says it's up
+#   started   after it: waits until Pylon says it's up, or has ended
 #   link      the link the first device connects with
 #   join <Cloud> <code>   install, on a machine rented for someone's Pylon: Cloud hears how it goes (docs/SERVER-CLOUD.md)
 #   daemon    what talks with Cloud there
@@ -186,6 +186,8 @@ started() {
       systemctl --no-block try-restart pylon-daemon 2>/dev/null
       return 0
     fi
+    # (Its process, as systemd gives it. The next start waits for this to end, so not for one that's gone. start counted it.)
+    [ -z "${MAINPID:-}" ] || [ -d "/proc/$MAINPID" ] || { say "Pylon $v ended before it was up."; return 1; }
     sleep 0.5
   done
   say "Pylon $v isn’t up after 90 seconds."

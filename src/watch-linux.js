@@ -74,6 +74,7 @@ class Watch extends EventEmitter {
     if (!told) { told = true; console.error(`No room to watch more folders (${e.code}; Linux’s fs.inotify.max_user_watches): what changes in ${path.join(this.dir, rel)} and in others is seen when it’s opened. Tried again every ${Math.round(AGAIN / 1000)} seconds.`); }
   }
   later(rel) {
+    if (this.closed) return; // (by the one who listens, while it was told)
     this.left.add(rel);
     if (!this.t) { this.t = setTimeout(() => this.again(), AGAIN); this.t.unref(); }
   }
