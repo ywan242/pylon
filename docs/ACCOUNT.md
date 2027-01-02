@@ -65,9 +65,9 @@ For a page: `account-state`, and the event `account` says look again. It gives
   `account-remove {value: id}` gives the same afterwards; this Mac's own id signs out here.
 - Agents get name and address from the account (`pyl email`), and from "Continue with Google" when there's none. An inbox's sign-in begins with the account's address only when they signed in to it with Google.
 - To do, each giving the view after it: `account-google`, `account-ask {value: address}`, `account-again`, `account-code {value}`,
-  `account-new`, `account-cancel`, `account-out`, and Identity's own page `account-ways` (the account is closed there too).
+  `account-new`, `account-cancel`, `account-out`. Another way in is added, and the account closed, on Identity's own page (`/account`); nothing in Settings leads there: few need it, and the user didn't know what the row was for.
 - The right code or link signs them in, always: an address without an account gets one in the same go, still at `checking`. Only an address that an account
-  has from Google asks first (`new`, above), so nobody gets a second account by mistake. Another address is added to an account on Identity's page (`account-ways`), once signed in.
+  has from Google asks first (`new`, above), so nobody gets a second account by mistake. Another address is added to an account on Identity's page, once signed in.
 - `account-out` has `listed: true` when Identity didn't answer: signed out here, but still on the account's list. It's waited for 6 seconds.
 
 ## What needs the user

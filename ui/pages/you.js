@@ -34,7 +34,7 @@ function renderYou() {
   if (WELCOME) return renderWelcome();
   const on = A.v.on; // a Pylon account (account.js), in place of Google's own row
   $('you').innerHTML = head('You') + `<div class="group">${on ? acctRows() + acctOlder() : youRow()}`
-    + row('Your name', 'Shown to people you share with.', `<input class="ui-field" data-set-text="yourName" value="${esc(S.s.yourName)}" placeholder="${window.ui.server ? '' : 'As on this Mac'}" spellcheck="false" aria-label="Your name">`) + (on ? acctWaysRow() + '</div>' + acctNote() + acctMacs() : '</div>');
+    + row('Your name', 'Shown to people you share with.', `<input class="ui-field" data-set-text="yourName" value="${esc(S.s.yourName)}" placeholder="${window.ui.server ? '' : 'As on this Mac'}" spellcheck="false" aria-label="Your name">`) + (on ? '</div>' + acctNote() + acctMacs() : '</div>');
   acctDrawn();
 }
 async function loadYou() { S.google = await call('google-state'); renderYou(); }

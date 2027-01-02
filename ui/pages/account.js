@@ -1,5 +1,5 @@
 'use strict';
-// “You” with a Pylon account: signing in with Google or an email address, its Macs, its ways in (docs/ACCOUNT.md has the calls;
+// “You” with a Pylon account: signing in with Google or an email address, its Macs (docs/ACCOUNT.md has the calls;
 // you.js puts it on the first page and in Settings). Shown once the account's address is set (on); until then you.js draws
 // Google's own sign-in. The code from the email stays in its field: no state, log or HTML of this page has it.
 const A = { v: { on: false }, more: null, typed: '', code: '', was: '', told: '', sent: 0, wrong: false, about: '', resent: false, mine: false, ask: '', busy: false };
@@ -59,11 +59,7 @@ function acctOlder() {
 }
 const acctNote = () => (A.v.signedIn ? '' : note(ACCT_USE));
 
-// In Settings, signed in: how to sign in, and the Macs.
-function acctWaysRow() {
-  const l = A.more && A.more.ways;
-  return !A.v.signedIn ? '' : aRow('', 'Ways to sign in', l ? esc(l.map((w) => (w.kind === 'google' ? 'Google' : w.address)).join(' and ')) : '', A.v.browser ? aBtn('Change in your browser', 'ways', {}, 'small') : '');
-}
+// In Settings, signed in: the Macs.
 function aLast(t) {
   const d = t ? new Date(t) : null, now = new Date();
   if (!d || isNaN(d)) return '';
@@ -145,7 +141,7 @@ async function acctDo(what, d) {
   A.about = what;
   if (what === 'out') { if (A.busy) return; A.busy = true; acctPut(); } // (one click, and it's seen at once: the service can take a moment)
   let v; try { v = await (what === 'google' ? call('account-google') : what === 'ask' ? call('account-ask', { value: A.typed.trim() }) : what === 'again' ? call('account-again') : what === 'code' ? call('account-code', { value: A.code })
-    : what === 'new' ? call('account-new') : what === 'out' ? call('account-out') : what === 'ways' ? call('account-ways') : call('account-cancel')); } finally { if (what === 'out') A.busy = false; }
+    : what === 'new' ? call('account-new') : what === 'out' ? call('account-out') : call('account-cancel')); } finally { if (what === 'out') A.busy = false; }
   if (what === 'again' && v.step === 'code' && !v.word && !v.fault) {
     A.code = ''; A.resent = true; A.sent = Math.max(v.resendAt || 0, Date.now() + 3000);
     clearTimeout(sentT); sentT = setTimeout(acctPut, A.sent - Date.now() + 50);

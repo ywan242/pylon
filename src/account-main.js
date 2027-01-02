@@ -87,7 +87,6 @@ async function act(what, value, there) {
   if (what === 'browser') { if (!there) await a.begin(); } else if (what === 'google') { if (!there) await a.begin({ way: 'google' }); }
   else if (what === 'ask') await a.ask(value); else if (what === 'again') await a.again(); else if (what === 'code') await a.code(value); else if (what === 'new') await a.makeNew();
   else if (what === 'cancel') a.cancel(); else if (what === 'out') more = { listed: (await a.out()).listed };
-  else if ((what === 'ways' || what === 'close') && !there) await open(`${a.where().identity}/${what === 'ways' ? 'account' : 'close'}`);
   else throw new Error(`No account-${what}`);
   return Object.assign(view(there), more);
 }

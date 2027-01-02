@@ -187,7 +187,7 @@ async function pageCommand(t, cmd, arg) {
     case 'account-online': return ACCOUNT.onlinePage(a.id);
     case 'account-online-do': return ACCOUNT.onlineDo(a);
     case 'project-online-open': { const p = a.project ? { id: String(a.project) } : ACCOUNT.projectOf(String(a.id || '')); return !!p && openProject(p.id); }
-    case 'account-more': case 'account-remove': case 'account-google': case 'account-ask': case 'account-again': case 'account-code': case 'account-new': case 'account-cancel': case 'account-out': case 'account-ways': return ACCOUNT.act(cmd.slice(8), a.value, !!usedThere());
+    case 'account-more': case 'account-remove': case 'account-google': case 'account-ask': case 'account-again': case 'account-code': case 'account-new': case 'account-cancel': case 'account-out': return ACCOUNT.act(cmd.slice(8), a.value, !!usedThere());
     case 'google-begin': case 'google-cancel': case 'google-out': return googleDo(cmd.slice(7));
     case 'welcome-icon': return require('./own-icon')();
     // The AI's line: Try now, or Start again after a crash.
