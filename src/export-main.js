@@ -47,7 +47,8 @@ async function exportNote(rel, as, out, store) {
     try {
       const pics = require('./note-word').pictures();
       fs.writeFileSync(tmp, noteHtml(rel, store, pics.mark));
-      await toWord(tmp, out); await pics.into(out);
+      const made = path.join(dir, 'note.docx'); // (then put in its place: a link put there meanwhile is followed by the programs that make it)
+      await toWord(tmp, made); await pics.into(made); fs.copyFileSync(made, out);
     } finally { PLACE.gone(dir); }
     return out;
   }

@@ -19,6 +19,7 @@ const path = require('path');
 const seatbelt = require('./seatbelt');
 const LEAN = require('./lean');
 const { loginEnv, cleanEnv, sh, explain } = require('./claude');
+const OWN = require('./own-start');
 
 const SETTINGS = process.env.AGY_SETTINGS || path.join(os.homedir(), '.gemini', 'antigravity-cli', 'settings.json');
 // The commands a task may run (run-main.js gives the list; these if it doesn't).
@@ -50,9 +51,9 @@ async function findAgy(force) {
 async function agyAuth() {
   const c = await findAgy();
   if (!c.ok) return { signedIn: false };
-  const st = await sh(c.path, ['login', '--status'], { env: c.env, cwd: os.homedir(), timeout: 15000 });
+  const st = await sh(c.path, ['login', '--status'], { env: c.env, cwd: OWN.where(), timeout: 15000 });
   if (st.code !== 0) return { signedIn: false, detail: (st.stdout + st.stderr).trim().split('\n').pop() };
-  const r = await sh(c.path, ['models'], { env: c.env, cwd: os.homedir(), timeout: 20000 });
+  const r = await sh(c.path, ['models'], { env: c.env, cwd: OWN.where(), timeout: 20000 });
   return { signedIn: true, method: 'Google', models: r.code === 0 ? modelsFrom(r.stdout) : [] };
 }
 // agy models: one per line, "<slug><tab><name>" ("gemini-4-neon-high	Gemini 4 Neon (High)").
@@ -92,7 +93,7 @@ let cheap = null;
 async function testModel(c) {
   if (process.env.PYLON_TEST_COPY !== '1') return '';
   if (cheap === null) {
-    const r = await sh(c.path, ['models'], { env: c.env, cwd: os.homedir(), timeout: 20000 });
+    const r = await sh(c.path, ['models'], { env: c.env, cwd: OWN.where(), timeout: 20000 });
     if (r.code !== 0) return '';
     cheap = (modelsFrom(r.stdout).find((m) => /hydrogen-low$/.test(m.id)) || { id: '' }).id;
   }

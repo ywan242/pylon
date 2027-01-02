@@ -9,8 +9,8 @@
 // not said), as trouble.js' limit. credits: what's bought beside the plan, only when there is some: { left, unlimited }
 // (ChatGPT's own credits) or { used, limit, currency } (Claude's, in money; limit null: none).
 const { spawn } = require('child_process');
-const os = require('os');
-const { findClaude, authStatus, sh } = require('./claude');
+const { findClaude, authStatus, sh, ITSELF } = require('./claude');
+const OWN = require('./own-start');
 const { findCodex } = require('./codex');
 const { limits, quit } = require('./codex-account');
 
@@ -34,12 +34,10 @@ function made(plan, windows, { goes, shut, credits }) {
 // taken for granted). skip_behaviors: else it reads a week of conversations for it. No message is sent, so no turn begins.
 function claudeAsk(c) {
   return new Promise((resolve) => {
-    // The user's settings count (a key instead of a plan is set there); their hooks don't run for this.
-    const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
-      '--setting-sources', 'user', '--settings', '{"disableAllHooks":true}'];
+    const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--tools', '', ...ITSELF];
     let p, buf = '', timer = null;
     const end = (r) => { clearTimeout(timer); resolve(r); if (p) quit(p); };
-    try { p = spawn(c.path, args, { cwd: os.tmpdir(), env: c.env, stdio: ['pipe', 'pipe', 'ignore'] }); } catch (e) { resolve(null); return; }
+    try { p = spawn(c.path, args, { cwd: OWN.where(), env: c.env, stdio: ['pipe', 'pipe', 'ignore'] }); } catch (e) { resolve(null); return; }
     timer = setTimeout(() => end(null), 30000);
     p.on('error', () => end(null)); p.on('close', () => end(null)); p.stdin.on('error', () => { /* its close says so */ });
     p.stdout.setEncoding('utf8');
@@ -114,7 +112,7 @@ async function antigravity(findAgy) {
   const c = await findAgy();
   if (!c.ok) return { why: 'none' };
   if (!c.usage) return { why: 'old' }; // (asked anyway, it would take the word for a message)
-  const how = { env: c.env, cwd: os.tmpdir(), timeout: 30000, killSignal: 'SIGKILL' }, r = await sh(c.path, ['usage', '--json'], how);
+  const how = { env: c.env, cwd: OWN.where(), timeout: 30000, killSignal: 'SIGKILL' }, r = await sh(c.path, ['usage', '--json'], how);
   if (r.code === 0) return agyOf(r.stdout);
   return { why: (await sh(c.path, ['login', '--status'], how)).code ? 'signedout' : 'failed' };
 }

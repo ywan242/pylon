@@ -127,7 +127,7 @@ async function imageEdit(rest, flag, ctx) {
   const task = ctx.task ? conns.task(ctx.task) : null;
   const base = ctx.cwd || (task ? pylon.taskDir(task.id) : path.join(pylon.filesRoot, 'Images'));
   const src = path.isAbsolute(file) ? file : path.join(base, file);
-  pylon.mayReach(src, ctx);
+  pylon.mayReach(src, ctx, rest.includes('--in-place'));
   if (!fs.existsSync(src)) return { out: `No picture at ${src}.`, code: 64 };
   if (!/\.(png|jpe?g|webp)$/i.test(src)) return { out: 'It edits PNG, JPEG and WebP pictures.', code: 64 };
   const want = flag('with');
@@ -147,8 +147,9 @@ async function imageEdit(rest, flag, ctx) {
     if (path.extname(r.file).toLowerCase() === ext || (ext === '.jpeg' && /\.jpg$/i.test(r.file))) fs.copyFileSync(r.file, src);
     else {
       const fmt = /\.jpe?g$/.test(ext) ? 'jpeg' : ext === '.webp' ? 'webp' : 'png';
-      const c = require('child_process').spawnSync(...picture(r.file, src, { kind: fmt }), { encoding: 'utf8' });
-      if (c.status !== 0) { fs.copyFileSync(r.file, stem + path.extname(r.file)); return { out: `Edited with ${r.name}, but couldn't save it as ${fmt}: it's at ${stem + path.extname(r.file)}.`, code: 1 }; }
+      const as = path.join(dir, 'as' + ext), c = require('child_process').spawnSync(...picture(r.file, as, { kind: fmt }), { encoding: 'utf8' });
+      if (c.status === 0) fs.copyFileSync(as, src); // (made in our own folder first: that program follows a link put in its place)
+      else { fs.copyFileSync(r.file, stem + path.extname(r.file)); return { out: `Edited with ${r.name}, but couldn't save it as ${fmt}: it's at ${stem + path.extname(r.file)}.`, code: 1 }; }
     }
     return { out: `Edited with ${r.name} in ${Math.round(r.ms / 1000)} s, over ${src}.`, code: 0 };
   } catch (e) { return { out: e.message, code: 1 }; } finally { if (dir) PLACE.gone(dir); }

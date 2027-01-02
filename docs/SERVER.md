@@ -23,6 +23,17 @@ gives it out on Linux, so its callers don't know the difference.
   which writes only where Pylon's user can: the home folder, temp, disks.
 - A helper's own folders are known by their number (`number`, `LOOK`): a mount follows a link put in a folder's place.
 - A path that isn't there can't be closed. `~/.ssh` is made first; others are left out until the next turn.
+- What Pylon, the person's shell or an AI runs or obeys in the home folder is only to be read for agents
+  (`src/home-closed.js`: one list, each with its reason; a Mac's sandbox could take it too): the shell's files, git's, npm's and
+  curl's settings, the folders on the PATH, the AIs' settings and programs, what Electron loads, the user's services. An agent
+  that wrote there ran as Pylon, outside its box. What Pylon writes or moves for an agent, at a path it names (`--out`, a file
+  put in Files), has no box round it: it's refused there by the same list (`refused` in pylon.js's `mayTouch`; `places` in
+  guard.js's zones, for a link put in the way while Pylon is busy). All the rest of the home folder stays open. One that isn't there is made, in a
+  form that changes nothing. The person's terminal, the Run button and Pylon's own installs have no box, so they write there.
+  An agent that's refused is told to hand over the command (`bin/pyl.js`, by both AIs' hooks).
+  Left: a file the person replaces while an agent works (an editor, `sed -i`) is open in that agent's box until its turn ends; one
+  that's a link of theirs is closed where it leads, but its name can be given to another; `less`, `vim` and the like obey files of
+  their own, run only by the person.
 - What makes a picture or a sound for an agent (`src/maker-linux.js`) gets that agent's words, so its box begins with nothing
   and has only what's put in: `/usr`, a few files of `/etc`, Codex's program, its working folder and a home made for that
   one time. The network is open, as on a Mac: what listens on the server itself is as near as it is there. Of the sign-in it gets
@@ -34,6 +45,13 @@ gives it out on Linux, so its callers don't know the difference.
 - A file Pylon makes of another on its way (a note's picture made smaller, a PDF's pages to be looked at, a note for Word) is
   made in that folder too, as is an answer Codex gives Pylon, never in `/tmp`: the converter's output is written by Pylon's user, and would follow a link an
   agent put there. `scripts/check-converted.js` is an agent that tries.
+  What goes into an agent's own folder (a picture changed in place, a design's picture, a note for Word) is made there first and then
+  copied by Pylon itself (`src/saved.js`), which `guard.js` looks after. On a Mac too, what Pylon only passes on is there
+  (`PLACE.shut`): a file from another device, a phone's preview, another person's sheet, a sign-in's address, an
+  install for Terminal.
+- What Pylon asks Claude Code, Codex and Antigravity for itself (who's signed in, a task's name, an answer, the voice) runs outside
+  every sandbox. It starts in `<data>/own` (`src/own-start.js`, on a Mac too): closed to agents, with an empty repository in it, so
+  neither a hook, an AGENTS.md or CLAUDE.md nor a repository's user and commits from the temporary or the home folder gets in.
 
 ## The screen
 

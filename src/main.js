@@ -392,7 +392,7 @@ async function start() {
   // kept where they were in the list.
   const built = conns.tasks.filter((t) => t.build && !t.under);
   if (built.length) { for (const t of built) Object.assign(t, { build: false, hidden: false }); conns.saveTasks(); }
-  require('./maker-place').setUp(app.getPath('userData')); // (on a server; before all who make something there, as it empties what was left)
+  for (const m of ['maker-place', 'own-start']) require('./' + m).setUp(app.getPath('userData')); // (where things are made, where Pylon asks its AI; before all who use them, as what was left goes)
   workspaces = new Workspaces(file('workspaces.json'), filesRoot);
   give({ workspaces });
   MEM.moveOld(app.getPath('userData'), workspaces.list().map((w) => memPath(w.id)));
@@ -414,7 +414,7 @@ async function start() {
   try { openPast(); } catch (e) { console.error('The history of Needs you:', e); } // (it hides what's secret with the tools)
   GUARD.setZones(() => {
     const d = app.getPath('userData'), home = os.homedir(), at = pylon && pylon.filesRoot;
-    return [{ dir: d, but: at ? [at, path.join(d, 'downloads')] : [path.join(d, 'downloads')] }, ...(pylon ? [{ dir: pylon.sshDir }] : []), { dir: path.join(home, '.ssh') }, { dir: path.join(home, 'Library', 'Keychains') },
+    return [{ dir: d, but: at ? [at, path.join(d, 'downloads')] : [path.join(d, 'downloads')] }, ...(pylon ? [{ dir: pylon.sshDir }] : []), { dir: path.join(home, '.ssh') }, { dir: path.join(home, 'Library', 'Keychains') }, ...require('./home-closed').places().map((dir) => ({ dir, view: true })),
       ...workspaces.folders().flatMap((dir) => [{ dir }, { dir: path.join(dir, 'Projects') }]), // (a project: only for those on it)
       ...(pylon ? sourcesShut(null) : []).map((x) => ({ dir: x })),
       // What the user turned off for an agent (Access): for links where that agent writes. Links elsewhere are the user's own.
