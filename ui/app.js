@@ -730,8 +730,8 @@ function renderSide() {
   const cs = S.conns.filter((x) => x.kind !== 'app');
   const busy = [], rowOf = new Map(), FIRST = ['needs', 'stopped', 'running', 'ready'];
   for (const c of cs.filter((x) => x.setup && (x.setup.state === 'running' || (x.setup.state === 'needs' && !x.setup.aside) || x.setup.unseen)).sort((a, b) => a.setup.at - b.setup.at)) {
-    const svc = (S.svcs || {})[c.svc], k = svc ? `svc:${c.svc}:${c.setup.task || ''}` : c.id, r = rowOf.get(k);
-    if (!r) { const n = Object.assign({}, c, { ids: [c.id] }, svc ? { name: svc } : {}); rowOf.set(k, n); busy.push(n); continue; }
+    const svc = (S.svcs || {})[c.svc], job = c.setup.title, k = job ? `job:${c.setup.task}` : svc ? `svc:${c.svc}:${c.setup.task || ''}` : c.id, r = rowOf.get(k); // (job: one an agent asked for, by its name)
+    if (!r) { const n = Object.assign({}, c, { ids: [c.id] }, job || svc ? { name: job || svc } : {}); rowOf.set(k, n); busy.push(n); continue; }
     r.ids.push(c.id);
     // Where it is: the part that needs the most says it, and a click opens that one's.
     if (FIRST.indexOf(c.setup.state) < FIRST.indexOf(r.setup.state)) Object.assign(r, { id: c.id, setup: c.setup });
@@ -739,7 +739,7 @@ function renderSide() {
   busy.sort((a, b) => FIRST.indexOf(a.setup.state) - FIRST.indexOf(b.setup.state)); // those that need you first
   readyRows(busy.slice(0, 5).filter((x) => x.setup.state === 'ready').flatMap((x) => x.ids));
   // (One whose row under it says so already isn't counted on Connections too.)
-  const said = new Set(busy.slice(0, 5).filter((x) => ['needs', 'stopped'].includes(x.setup.state)).map((x) => ((S.svcs || {})[x.svc] ? x.svc : x.id)));
+  const said = new Set(busy.slice(0, 5).filter((x) => ['needs', 'stopped'].includes(x.setup.state)).flatMap((x) => cs.filter((c) => x.ids.includes(c.id))).map((x) => ((S.svcs || {})[x.svc] ? x.svc : x.id)));
   const waits = new Set(cs.filter((x) => x.need).map((x) => ((S.svcs || {})[x.svc] ? x.svc : x.id)).filter((k) => !said.has(k))).size;
   const setupRow = (c) => {
     const s = c.setup, st = s.state, q = s.ask || {};

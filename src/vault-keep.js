@@ -65,6 +65,13 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     const s = x.id !== c.id && x.kind === 'api' && x.secretId === item.id && together(x, c) ? ownSite(x) : '';
     return !!s && (hostAt(c) === s || hostAt(c).endsWith('.' + s));
   });
+  // An AWS key for another of AWS's services (STS, S3, IAM: each an address of its own), which a new account needs several
+  // of. Customers share amazonaws.com, yet this needs no card: AWS's way signs each call, so the secret never leaves this
+  // Mac and the address gets only a signature, good for that one call. A token or a password would be sent, so it asks
+  // (and a connection that has an AWS key can't be changed to send it: add, src/pylon.js).
+  const atAws = (c) => c.kind === 'api' && (c.auth || {}).type === 'aws' && /\.amazonaws\.com(\.cn)?$/.test(hostAt(c));
+  const signsOnly = (item, c) => atAws(c) && (!c.secretId || keyRefused(c)) && conns.list().some((x) => x.id !== c.id && x.secretId === item.id && atAws(x) && together(x, c));
+  const goesAlong = (item, c) => sameService(item, c) || signsOnly(item, c);
   // One Pylon made itself (made-keys.js), for a connection that has none that works: no card, nothing of the user's is given away.
   const free = (item, c) => !!item.made && wsOf(c).includes(item.made.ws) && (!c[slotFor(item, c)] || keyRefused(c));
   async function tie(item, c) {
@@ -96,7 +103,7 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     if (existing) {
       if (!c) return { out: `Already in the vault: ${describe(existing)}. Nothing new kept.`, code: 0, item: existing };
       if ([c.keyId, c.passwordId, c.secretId].includes(existing.id)) return { out: `Already in the vault, and ${c.name} already uses it: ${describe(existing)}.`, code: 0, item: existing };
-      const r = free(existing, c) || (asked && sameService(existing, c)) ? 'allow' : await approve({ kind: 'vault-keep', who, task, host: '', conn: c.id, ask: `Use your ${KIND_NAME[existing.kind] || 'item'} for ${c.name}?`, what: `“${existing.title}” (already in your vault)`, yes: 'Use it', no: 'Don’t use' });
+      const r = free(existing, c) || (asked && goesAlong(existing, c)) ? 'allow' : await approve({ kind: 'vault-keep', who, task, host: '', conn: c.id, ask: `Use your ${KIND_NAME[existing.kind] || 'item'} for ${c.name}?`, what: `“${existing.title}” (already in your vault)`, yes: 'Use it', no: 'Don’t use' });
       if (r !== 'allow') return refused(r, `using ${existing.title} for ${c.name}`);
       const out = `Already in the vault: ${describe(existing)}.\n` + await tie(existing, c);
       return { out, code: /does NOT work/.test(out) ? 5 : 0, item: existing };
@@ -177,7 +184,7 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
     const c = conns.find(forConn);
     if (!c) throw new Error(`No connection “${forConn}”. See pyl list.`);
     if (!slotFor(item, c)) return { out: cantUse(item, c), code: 1 };
-    const ok = free(item, c) || (asked && sameService(item, c)) ? 'allow' : await approve({ kind: 'vault-keep', who, task, host: '', conn: c.id, ask: `Use your ${KIND_NAME[item.kind] || 'item'} for ${c.name}?`, what: `“${item.title}”`, yes: 'Use it', no: 'Don’t use' });
+    const ok = free(item, c) || (asked && goesAlong(item, c)) ? 'allow' : await approve({ kind: 'vault-keep', who, task, host: '', conn: c.id, ask: `Use your ${KIND_NAME[item.kind] || 'item'} for ${c.name}?`, what: `“${item.title}”`, yes: 'Use it', no: 'Don’t use' });
     if (ok !== 'allow') return refused(ok, `using ${item.title} for ${c.name}`);
     const out = await tie(item, c);
     return { out, code: /does NOT work/.test(out) ? 5 : 0 };

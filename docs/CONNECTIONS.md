@@ -17,6 +17,9 @@ far it is (`c.setup`, src/settingup.js), and its page, the Connections list and 
   several accounts, or the address doesn't say whose it is (then it asks the user for the website's address).
 - A connection task signs in and makes a key with full access, nothing more: what's done there (creating,
   deploying, checking a page) stays with the task that asked, and the connection task hands it back.
+- `--for` reaches it whole. `--name` is what the user sees: the conversation's title, its row (one for all the addresses
+  that job adds) and its cards. Without one, the start of `--for`, then a small model's name for it; never the address.
+- An AWS key goes to another AWS service without a card (`signsOnly`, src/vault-keep.js): only signatures leave this Mac.
 - Asked again for the same connection, it's told only what's needed now, not the earlier requests.
 - Whoever sets it up reports with `pyl setup <conn> now | done --works … --untested … | problem "<why>" --short "<two or three words>"`
   (the short words stand on the Connections page).

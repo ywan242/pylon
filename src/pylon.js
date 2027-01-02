@@ -9,6 +9,7 @@ const { whatChanged, batchChanges } = require('./web-outline');
 const { makeEnded } = require('./ended');
 const { sameName, nameIn } = require('./signed-as');
 const { hasWords } = require('./words');
+const { startOf } = require('./settingup');
 const FIND = require('./find');
 const { execFile } = require('child_process');
 const fs = require('fs');
@@ -738,12 +739,14 @@ one in your answer, and its card is under it.`,
 
   connect: `pyl connect — a website, API or server you need that isn't in pyl list, or one there that lacks what you need.
 
-  pyl connect <address> --for "<what you need it for>"
+  pyl connect <address> --for "<what you need it for>" [--name "<the job, in a few words>"]
                                              starts an agent for it: it signs in (with the user),
                                              makes the key, tests it and writes the memo. Say all you
                                              need: "push code and publish releases with files"
                                              (a server: user@host). Several Google accounts here: say
-                                             which with --account "<a connection in it>"|another
+                                             which with --account "<a connection in it>"|another.
+                                             --name: what the user sees on its conversation and its
+                                             cards, so say what it's for: "AWS account for the shop"
   pyl connect <connection> --for "…"         one that's there: more access, or another address of the
                                              same service
 It gets you in, with a key that may do everything there; it doesn't do your job. What you do there is yours:
@@ -5064,8 +5067,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   }
   // pyl connect: a task that needs a connection gets one from an agent that sets it up, and goes on when it's there.
   async function connect(argv, who, ctx) {
-    const use = String(valueOf(argv, '--for') || ''), account = String(valueOf(argv, '--account') || ''), own = ['--for', '--account'], where = argv.filter((a, i, l) => !own.includes(a) && !own.includes(l[i - 1]));
-    if (where.length !== 1 || !use.trim()) return { out: 'Say what, and what you need it for: pyl connect <address or connection> --for "<what you need it for>"', code: 64 };
+    const use = String(valueOf(argv, '--for') || ''), account = String(valueOf(argv, '--account') || ''), own = ['--for', '--account', '--name'], where = argv.filter((a, i, l) => !own.includes(a) && !own.includes(l[i - 1]));
+    if (where.length !== 1 || !use.trim()) return { out: 'Say what, and what you need it for: pyl connect <address or connection> --for "<what you need it for>" --name "<the job, in a few words>"', code: 64 };
     if (ctx.setup) return { out: 'You are the one setting this up: add what it needs with pyl add (pyl add help).', code: 2 };
     if (!o.connectTask) return { out: 'Connecting isn’t available here.', code: 3 };
     const at = where[0], ws = wsOf(ctx);
@@ -5086,9 +5089,10 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     // One that had a use already keeps it; the task is told only what's needed now (earlier requests, with
     // limits that no longer hold, stay out of it: the memo says what's there).
-    const now = use.replace(/\s+/g, ' ').trim().slice(0, 600), had = c.usedFor || '';
-    if (!had) conns.update(c.id, { usedFor: now });
-    const t = o.connectTask(conns.get(c.id), ctx.task || '', ws, had ? `Needed now: ${now}` : '');
+    // The brief goes to it whole, as written; the connection keeps its start, for the line on its page and in pyl list.
+    const had = c.usedFor || '';
+    if (!had) conns.update(c.id, { usedFor: startOf(use, 200) });
+    const t = o.connectTask(conns.get(c.id), ctx.task || '', ws, { use: use.trim(), had: !!had, name: String(valueOf(argv, '--name') || '') });
     if (fresh && !t.busy) addedIn.set(c.id, t.id); // that task's own to take back, when the address turns out wrong
     if (t.busy) return { out: `${c.name} is being set up already, by the agent ${t.id}. Tell it what you need too, and it answers you: pyl agents message ${t.id} "…". Then end your turn.`, code: 0 };
     return { out: `Connecting ${c.name}: the agent ${t.id} does it, and asks the user to sign in if that's needed.${said ? ' ' + said : ''}${ctx.task ? ' Do what doesn\'t depend on it, then end your turn: when it\'s connected you get a message, and go on from there. Don\'t wait for it or look in between.' : ''}`, code: 0 };
@@ -5169,6 +5173,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (existing && !inWs(existing, wsOf(ctx))) return { out: `Already a connection: ${existing.id} (${existing.name}), but in another workspace. To use it here too, add “${wsName(wsOf(ctx))}” to “workspaces” in ${conns.infoPath(existing.id)}.`, code: 2 };
     // The task that sets an API up may correct how it signs in (no key needed, a header of its own): nothing to
     // remove and add again. A key it has stays, and still goes only to that address.
+    // (Not an AWS key: signing keeps its secret here, any other way would send it, and no card may have been asked: src/vault-keep.js.)
+    if (existing && kind === 'api' && existing.secretId && (existing.auth || {}).type === 'aws' && (f.header || (f.auth && f.auth !== 'aws'))) return { out: `${existing.id} (${existing.name}) is there already and has an AWS key, which only signs its calls: it isn't sent any other way. Nothing changed.`, code: 2 };
     if (existing && kind === 'api' && ctx.setup && (existing.setup || {}).task === ctx.task && (f.auth || f.header) && (existing.secretId ? ['bearer', 'header', 'basic'] : ['none', 'bearer', 'header', 'basic']).includes(spec.authType)) {
       conns.update(existing.id, { authType: spec.authType, authHeader: spec.authHeader });
       if (seen) seen();
