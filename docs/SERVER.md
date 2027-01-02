@@ -25,7 +25,7 @@ gives it out on Linux, so its callers don't know the difference.
 - A path that isn't there can't be closed. `~/.ssh` is made first; others are left out until the next turn.
 - What Pylon, the person's shell or an AI runs or obeys in the home folder is only to be read for agents
   (`src/home-closed.js`: one list, each with its reason and, when not for both, where it counts; a Mac's part: docs/RUNS.md): the shell's files (zsh's compiled ones, `.zshrc.zwc`, too), git's, npm's and
-  curl's settings, the folders on the PATH, the AIs' settings and programs, what Electron loads, the user's services. An agent
+  curl's settings, the folders on the PATH, the AIs' settings and programs, what Claude Code runs before each command (`~/.claude/shell-snapshots`), what Electron loads, the user's services. An agent
   that wrote there ran as Pylon, outside its box. What Pylon writes or moves for an agent, at a path it names (`--out`, a file
   put in Files), has no box round it: it's refused there by the same list (`refused` in pylon.js's `mayTouch`; `places` in
   guard.js's zones, for a link put in the way while Pylon is busy). All the rest of the home folder stays open. One that isn't there is made, in a

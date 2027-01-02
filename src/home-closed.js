@@ -13,6 +13,7 @@ const os = require('os');
 const path = require('path');
 const KEEP = require('./keep');
 const MACS = require('./home-mac');
+const WORDS = require('./shell-words');
 
 const home = () => os.homedir();
 const kind = (p) => { try { const s = fs.lstatSync(p); return s.isSymbolicLink() ? 'link' : s.isDirectory() ? 'dir' : 'file'; } catch (e) { return ''; } };
@@ -70,9 +71,14 @@ const ALL = () => [
   ]),
 
   ...list(['.claude/settings.json', '.claude/settings.local.json'], CLAUDE, '{}\n'),
-  ...list(['.claude/CLAUDE.md', 'CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md'], CLAUDE, ''), // (those in the home folder are above every agent's own)
+  ...list(['.claude/CLAUDE.md', '.claude/AGENTS.md', 'CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md'], CLAUDE, ''), // (those in the home folder are above every agent's own)
   ...list(['.claude/hooks', '.claude/skills', '.claude/agents', '.claude/commands', '.claude/plugins', '.claude/rules', '.claude/output-styles', '.claude/workflows'], CLAUDE, DIR),
   { at: '.claude.json', why: CLAUDE, make: '{}\n' },
+  // .config.json it takes in place of .claude.json, but not an empty one; .mcp.json goes for all below the home folder (run).
+  { at: '.claude/.config.json', why: CLAUDE, make: '' },
+  { at: '.mcp.json', why: CLAUDE, make: '{"mcpServers":{}}\n' },
+  // It runs the first before every command, and what's in the second for that conversation. It writes both itself, outside.
+  ...list(['.claude/shell-snapshots', '.claude/session-env'], 'Claude Code runs it before its commands', DIR),
 
   ...list(['.codex/config.toml', '.codex/.env'], CODEX, sh()),
   { at: '.codex/hooks.json', why: CODEX, make: '{}\n' },
@@ -121,6 +127,8 @@ function named() {
   }
   // (oh-my-zsh's name for .zcompdump has the machine's in it.)
   if (!mac()) try { for (const n of fs.readdirSync(home())) if (/^\.zcompdump-/.test(n)) out.add(at(n)); } catch (e) { /* not there */ }
+  // (codex --profile work goes by work.config.toml. One that isn't there nobody starts Codex with: it ends then.)
+  for (const d of new Set([at('.codex'), mac() && ENV.CODEX_HOME].filter(Boolean))) try { for (const n of fs.readdirSync(d)) if (/\.config\.toml$/i.test(n)) out.add(path.join(d, n)); } catch (e) { /* not there */ }
   return [...out];
 }
 // The PATH the login shell gave (claude.js says it): its folders in the home folder, with what npm puts beside them.
@@ -198,18 +206,19 @@ const every = () => LIST().concat(PATHS.map((d) => ({ at: path.relative(home(), 
 const inOne = (p) => { const as = mac() ? MACS.fold : (x) => x, q = as(path.resolve(p)); return every().find((x) => { const d = as(path.join(home(), x.at)); return q === d || q.startsWith(d + '/'); }); };
 const words = (x) => `~/${x.at} is closed to agents${mac() ? '' : ' on a server'}, as it works outside your limits: ${x.why}. Don’t try it another way. If it’s what the user needs, give them the command, alone in a \`\`\`sh block: it gets a Run button, and runs as them.${mac() ? '' : ' A program for your own work goes in your project’s Tools folder (pyl tools help).'}`;
 // A command about to run that writes straight into one (> ~/.bashrc): Claude Code refuses it by a rule, in words of its own.
+// Only when it's sure (shell-words.js), also of where home is.
 function shutWrite(command) {
-  for (const m of String(command || '').matchAll(/(?:>>?\|?|\btee(?:[ \t]+-a)?)[ \t]*("[^"\n]+"|'[^'\n]+'|[^\s;&|<>()]+)/g)) { const p = told(m[1]), x = p && inOne(p); if (x) return words(x); }
+  if (/\bHOME=/.test(command)) return '';
+  for (const w of WORDS.writes(command)) { const p = told(w), x = p && inOne(p); if (x) return words(x); }
   return '';
 }
-// A command that ran, and what came back: only when that says it was refused, and one of these is named.
+// What came back of a command that ran: only when a line of it says it was refused, and names one of these.
 const NO = /read-only file system|device or resource busy|permission denied|operation not permitted|\b(EROFS|EBUSY|EACCES|EPERM)\b|cross-device link/i;
 function shutCommand(command, back) {
   if (!NO.test(back)) return '';
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), lines = String(back).split('\n').filter((l) => NO.test(l)).join('\n');
   const all = every().concat(mac() ? missing() : []).sort((a, b) => b.at.length - a.at.length);
-  const named1 = (text) => all.find((x) => new RegExp(`(?:${esc(home())}|~|\\$HOME|\\$\\{HOME\\})/${esc(x.at)}${x.above ? '(?![\\w/-])' : '(?![\\w-])'}`, mac() ? 'i' : '').test(text));
-  const x = named1(lines) || named1(String(command || ''));
+  const x = all.find((x) => new RegExp(`(?:${esc(home())}|~|\\$HOME|\\$\\{HOME\\})/${esc(x.at)}${x.above ? '(?![\\w/-])' : '(?![\\w-])'}`, mac() ? 'i' : '').test(lines));
   return x ? words(x) : '';
 }
 
