@@ -314,8 +314,7 @@ function cardsWait(t) {
   const c = NEEDS.cardsOf({ asks: myAsks(t), signs: l(signWaits), keys: l(keyWaits), pays: l(payWaits), guide: g && !g.end ? g : null, runAsk: runAsk(t.id),
     page: on && t.waiting === 'manual' && pylon && pylon.manualOf(t.id) ? 'Waits for you to hand the page back' : '' });
   for (const x of c) { const s = x.conn && conns.get(x.conn); if (s) x.site = Object.assign({ name: s.name }, look(s)); }
-  const line = setupAsks.lineFor(t); // (whom a setup is for, and what)
-  if (line) for (const x of c) x.for = line;
+  if (t.setup) for (const x of c) x.for = setupAsks.lineFor(t); // (whom it's for, and what; '' when the user began it)
   for (const x of c) if (!x.at) { const k = `${t.id} ${x.q}`; if (!openSince.has(k)) openSince.set(k, Date.now()); x.at = openSince.get(k); }
   return c;
 }
