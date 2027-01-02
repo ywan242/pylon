@@ -28,7 +28,7 @@ class Log {
     const l = this.held; this.held = [];
     for (const x of l) this.put(x);
   }
-  add(kind, text) { this.put(`${time()} ${kind} ${clean(logUrls(String(text)).slice(0, 4000)).replace(/\n/g, '\n    ').slice(0, 3000)}\n`); }
+  add(kind, text) { this.put(`${time()} ${kind} ${clean(logUrls(String(text).slice(0, 4000))).replace(/\n/g, '\n    ').slice(0, 3000)}\n`); }
   put(s) {
     if (!this.file) { if (this.held.length < 500) this.held.push(s); return; }
     try {
@@ -153,6 +153,8 @@ async function report(o) {
 }
 
 // Local diagnostics keep useful routes. Reports shared with another Mac keep only the host.
-const logLine = (text) => clean(logUrls(text), true);
+// Bound the work before running the filters on the main thread. Keep the beginning
+// so a clipped URL still includes the part that identifies it as a URL.
+const logLine = (text) => clean(logUrls(text.slice(0, 4000)), true);
 
 module.exports = { Log, clean, logLine, shape, wrong, failures, report };

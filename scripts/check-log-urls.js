@@ -9,6 +9,9 @@ const site = 'https://example.invalid';
 const error = (url) => 'Failed to load URL: ' + url + ' with error: ERR_BLOCKED_BY_RESPONSE';
 const line = error(site + '/handoff?token=FAKE&redir=' + site + '/confirm/FAKE#FAKE');
 const more = ['localhost:3000/cb?code=FAKE', 'site.com/cb?code=FAKE&state=FAKE', 'GET /auth/callback?code=FAKE',
+  'site.com/login/FAKE', site + '/FAKE12cd', '{"code":"FAKE"}',
+  ...['127.0.0.1:3000/cb', '[::1]:3000/cb', 'url:/cb', 'cb', 'myapp:/callback', '[a,/cb', '‘/cb'].map((p) => p + '?code=FAKE'),
+  'cb#code=FAKE', 'cb&code=FAKE', '%2Fcb%3Fcode%3DFAKE', encodeURIComponent(encodeURIComponent(site + '/a?code=FAKE')),
   'pylon://login/FAKE', encodeURIComponent(site + '/a?token=FAKE'), 'https:\\u002F\\u002Fsite/a?token=FAKE',
   ...['c', 's', 'accept', 'session', 'code', 'confirmEmail'].map((route) => site + '/' + route + '/FAKE')];
 for (const text of [...more, 'Authorization: Bearer FAKE', '{"access_token":"FAKE"}', 'token=FAKE',
@@ -16,6 +19,8 @@ for (const text of [...more, 'Authorization: Bearer FAKE', '{"access_token":"FAK
 const stack = 'file:///Users/me/Application%20Support/auth/index.js:10:5';
 assert.equal(logLine(stack), stack);
 assert.equal(logLine(line), error(site + '/handoff'));
+for (const s of ['\\', 'a-b_', 'ab.cd.']) assert(logLine(s.repeat(200000 / s.length)).length <= 4000);
+assert(!logLine(' '.repeat(3950) + site + '/cb?code=FAKE' + 'x'.repeat(5000)).includes('FAKE'));
 assert.equal(logUrls(line), error(site + '/handoff'));
 assert.equal(logUrls('https://dummy:FAKE@example.invalid/a/b#FAKE ' + site + '/c?FAKE'), site + '/a/b ' + site + '/c');
 assert.equal(logUrls(JSON.stringify({ url: site + '/path?FAKE' })), JSON.stringify({ url: site + '/path' }));
