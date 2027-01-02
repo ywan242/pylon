@@ -395,16 +395,15 @@ function runTaskNow(task, text, first, shown) {
   const originalText = text;
   if (task.assistant && !isQuitting() && !(taskRunners.get(task.id) || {}).busy) text = beginReach(task, Array.isArray(shown) ? shown[0] || { by: 'pylon' } : shown) + text;
   // Whose turn it is. (Pylon goes on with one: it stays theirs, or is whose it says, forWho.)
-  let back = '', cut = (conns.task(task.id) || task).cut || null, tells = !/^\/[\w:-]/.test(text); // (cut: what a restart cut off and it hasn't heard yet)
+  let back = '', cut = (conns.task(task.id) || task).cut || null; // (cut: what a restart cut off and it hasn't heard yet)
   { const l = [].concat(shown || []), m = l.find((x) => x && (x.by !== 'pylon' || x.forWho !== undefined)), t = conns.task(task.id) || task, was = t.turnOf || null;
     if (m || !l.length) {
       const now = personOf(m);
       if (!(m && (m.from || m.by)) && !/^\/[\w:-]/.test(text)) back = again(was, now);
       if (was || now) conns.updateTask(t.id, { turnOf: now });
-      if (((was || {}).id || '') !== ((now || {}).id || '')) tells = false;
     }
     // A message got there before it went on by itself: it hears both. (In another person's turn, or a /command: the next one tells it.)
-    if (cut && tells) {
+    if (cut && !/^\/[\w:-]/.test(text) && (cut.who || '') === ((conns.task(t.id).turnOf || {}).id || '')) {
       if (!originalText.startsWith(CUT_OFF)) back = `${CUT_OFF} on what came before this message.${cutWords(cut)} Carry on with that too, unless the message says otherwise.]\n\n${back}`;
       cut = null;
     }
