@@ -30,7 +30,7 @@ const unit = (p) => (/^(?:Designs|Videos|Dashboards|Apps)\/[^/]+(?=\/)/.exec(p) 
 const loose = (p) => /^Dashboards\/[^/]+\/data\//.test(p); // (what its tiles read last: each Pylon reads it itself)
 const main = (p) => /^[^/]+\/[^/]+\/(design|video|dashboard)\.json$/.test(p);
 // more: of others. held: what Files holds to have a key in it; of others it's looked for here, in the same way.
-const list = (root, o = {}) => F.list(root, { only: WHERE.concat(o.more || []), skip: own, times: true, quick: o.quick, names: o.quick, key: o.held && ((rel) => (ours(rel) ? o.held.has(rel) : !/(^|\/)\.git\//.test(rel) && holdsKey(path.join(root, rel)))) });
+const list = (root, o = {}) => F.list(root, { only: WHERE.concat(o.more || []), skip: own, times: true, quick: o.quick, names: o.quick, look: o.held && ((rel) => !ours(rel)), key: o.held && ((rel) => (ours(rel) ? o.held.has(rel) : !/(^|\/)\.git\//.test(rel) && holdsKey(path.join(root, rel)))) });
 
 /* ---------- The calendar: one file for all of it, so it goes entry by entry ---------- */
 // → { files: as a folder's list, text: { <name>: what's in it } }

@@ -119,11 +119,10 @@ function put(B, steps, came, as, read, pic) {
   for (const key of keys) C.save(key);
   return both;
 }
-const open = (B) => B.comments.list.filter((b) => OPEN.has(b.state)).length; // (an agent is still at them)
 // What of them stays, in words.
 function stays(B) {
-  const l = B.comments.list, n = open(B), undo = l.some((b) => undoHere(b) && !b.undone);
-  return [n ? `${n === 1 ? 'A comment an agent is' : `${n} comments agents are`} still at work on` : '', undo ? 'Undo of what a comment changed in an app' : ''].filter(Boolean);
+  const l = B.comments.list, open = l.filter((b) => OPEN.has(b.state)).length, undo = l.some((b) => undoHere(b) && !b.undone);
+  return [open ? `${open === 1 ? 'A comment an agent is' : `${open} comments agents are`} still at work on` : '', undo ? 'Undo of what a comment changed in an app' : ''].filter(Boolean);
 }
 
-module.exports = { list, names, open, put, stays };
+module.exports = { list, names, put, stays };

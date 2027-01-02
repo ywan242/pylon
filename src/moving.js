@@ -283,9 +283,9 @@ class Side {
         if (now) { plan[k] = F.plan(now, p.files, base, p.left, r.peer.name, { split: this.splitOf(k, r.peer) }); split[k] = F.split(plan[k], now, p.files, this.toldOf(k, r.peer)); }
         if (!r.to[k]) continue;
         const all = new Set([...Object.keys(p.files), ...Object.keys(base)]), git = [...all].some((f) => /(^|\/)\.git\//.test(f)), own = this.host.looks(k), fold = F.folds(r.to[k]);
-        const only = (l) => F.list(r.to[k], { only: l }), had = own && (await own.list(r.to[k])).files;
+        const may = (f) => all.has(f), only = (l) => F.list(r.to[k], { only: l, may }), had = own && (await own.list(r.to[k])).files;
         // (also what's here under a name that came, though a look at the folder leaves it out: built, say, or with a key in it)
-        const here = own ? Object.assign({}, (await only([...all].filter((f) => !had[f]))).files, had) : (await (git ? F.list(r.to[k], { all: true }) : only([...all]))).files;
+        const here = own ? Object.assign({}, (await only([...all].filter((f) => !had[f]))).files, had) : (await (git ? F.list(r.to[k], { all: true, may }) : only([...all]))).files;
         plan[k] = F.plan(here, p.files, base, p.left, r.peer.name, Object.assign({ fold }, own ? { unit: own.unit, loose: own.loose, main: own.main, split: this.splitOf(k, r.peer) } : {}));
         if (own) split[k] = F.split(plan[k], here, p.files, this.toldOf(k, r.peer), own.unit);
       }

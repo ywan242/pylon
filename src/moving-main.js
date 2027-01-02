@@ -177,14 +177,15 @@ async function gather(what, out, r) {
     }
     const v = await P.inLine(id, () => G.pack(P, id, path.join(out, `${id}.bundle`), r.whole ? '' : side.heads(r.peer)[id]));
     heads[id] = v.head; if (v.since) since[id] = v.since;
-    parts['proj:' + id] = await F.list(P.dir(id), { skip: projSkip, kept: await builtKept(id) });
+    parts['proj:' + id] = await F.list(P.dir(id), { skip: projSkip, kept: await builtKept(id), look: () => true });
     parts['hist:' + id] = await F.list(out, { only: [`${id}.bundle`] });
-    repos.push({ dir: P.gitDir(id), at: `the changes of ${p.name}` });
+    repos.push({ dir: P.gitDir(id), at: `the changes of ${p.name}`, part: 'proj:' + id, under: 'Code/' });
     ps.push({ id, name: p.name, ws: wsIn(p.ws), dir: P.dir(id), jobs: jobsOut(id), archived: p.archived || 0 });
   }
   for (const id of what.agents) {
     const t = agentOf(id), dir = pylon.taskDir(id), told = path.join(out, 'told', id);
-    parts['agent:' + id] = await F.list(dir, { skip: (rel) => NOTED.test(rel) });
+    // (its memory goes whatever is in it, as what was said with it does: without it, it's another agent)
+    parts['agent:' + id] = await F.list(dir, { skip: (rel) => NOTED.test(rel), look: (rel) => !/^Memory[^/]*\.md$/.test(rel) });
     fs.mkdirSync(told, { recursive: true, mode: 0o700 });
     const steps = JSON.stringify(t.steps || []);
     fs.writeFileSync(path.join(told, 'steps.json'), steps, { mode: 0o600 });
@@ -223,15 +224,17 @@ async function gather(what, out, r) {
   }
   for (const w of Object.values(wss)) parts['ws:' + w.name.toLowerCase()] = await F.list(w.dir, { only: ['Memory.md'] });
   const roots = rootsOf({ tasks, projects: ps, wss, things });
-  for (const [k, p] of Object.entries(parts)) for (const f of Object.keys(p.files)) if (/(^|\/)\.git\/HEAD$/.test(f) && roots[k]) repos.push({ dir: path.join(roots[k], path.dirname(f)), at: path.join(nameOfPart(k, tasks, ps), path.dirname(path.dirname(f))) });
+  for (const [k, p] of Object.entries(parts)) for (const f of Object.keys(p.files)) if (/(^|\/)\.git\/HEAD$/.test(f) && roots[k]) repos.push({ dir: path.join(roots[k], path.dirname(f)), at: path.join(nameOfPart(k, tasks, ps), path.dirname(path.dirname(f))), part: k, under: f.slice(0, -'.git/HEAD'.length) });
   // A file that holds a key stays by its name. In a repository's history it can't be left out: that's for the user to say.
   // (What the other Pylon has already isn't asked about again.)
+  for (const x of repos) x.also = new Set(parts[x.part].left.filter((l) => l.why === 'key' && l.p.startsWith(x.under)).map((l) => l.p.slice(x.under.length)));
   const saved = await G.keysIn(P, repos, path.join(out, 'look'));
   if (!what.keysSeen) {
     const known = side.known(r.peer), l = saved.map((x) => ({ at: x.at, names: [...new Set(Object.entries(x.files).filter(([h]) => !known.has(h)).map(([h, n]) => n))] })).filter((x) => x.names.length);
     if (l.length) throw Object.assign(new Error(`There may be keys or passwords in files that were saved earlier: ${l.map((x) => `${list(x.names)} (in ${x.at})`).join('; ')}. Look at them first. If they may go, move again with --keys-seen.`), { code: 'keys' });
   }
   fs.rmSync(path.join(out, 'look'), { recursive: true, force: true });
+  await G.withHistory(parts, repos, saved, roots);
   const files = Object.values(parts).reduce((n, p) => n + Object.keys(p.files).length, 0), bytes = Object.values(parts).reduce((n, p) => n + F.bytes(p.files), 0);
   return { parts, things, keys: [...new Set(saved.flatMap((x) => Object.keys(x.files)))], heads, since, tasks, projects: ps, wss, conns: [...cs.values()], hooks, hands,
     from: { name: devices.name(), platform: process.platform, home: os.homedir(), root: workspaces.root },
@@ -485,11 +488,11 @@ async function holding() {
   for (const w of workspaces.list()) {
     const B = bundle(w.id), { anything, links } = await T.look(B, othersIn(B), workspaces.root), l = conns.tasks.filter((t) => wsOfTask(t) === w.id), { here, aside, held } = unmoved(w.id), put = l.filter(putAway).length;
     if (anything || put || P.gone().some((p) => p.ws === w.id && !ofPylon(p))) holds.push(w.name);
-    const what = T.lost(B, { links, comments: SAID.open(B), tasks: l.filter(jobs).length, agents: put + here, aside, held });
+    const what = T.lost(B, { links, comments: B.comments.open().length, tasks: l.filter(jobs).length, agents: put + here, aside, held });
     if (what.length) lost.push({ ws: w.name, what });
   }
   for (const w of workspaces.archived) lost.push({ ws: w.name, what: ['the whole workspace, archived'] });
-  return { holds, lost, off: P.gone().filter((p) => !ofPylon(p)).map((p) => p.id) };
+  return { holds, lost, off: P.gone().filter((p) => !ofPylon(p)).map((p) => ({ id: p.id, name: p.name, ws: workspaces.of(p.ws).name })) };
 }
 const whatsHere = () => ({ agents: agentsLive().filter((t) => !t.assistant && !t.hidden && !buildsPylon(t)).map((t) => ({ id: t.id, name: t.name, ws: workspaces.of(wsOfTask(t)).name, project: (projectOf(t) || { name: '' }).name, under: (agentOf(t.parent) || { name: '' }).name, away: t.away ? t.away.to : '', going: !!t.away && !t.away.sure, busy: isBusy(t) })),
   projects: projects().live().filter((p) => !ofPylon(p)).map((p) => ({ id: p.id, name: p.name, ws: workspaces.of(p.ws).name })) });
@@ -613,9 +616,12 @@ async function there(home) {
 async function onlyThere(home) {
   const h = devices.homeOf(home), peer = h && { id: h.id, name: h.name };
   if (!h) throw new Error('This Pylon isn’t connected with that one.');
-  const { all, holds, lost, off } = await withLink(peer, () => far(peer, { op: 'what', what: {}, holds: true }, 120)), here = new Set(projects().live().map((p) => p.id)), had = new Set(projects().gone().map((p) => p.id)), at = all.agents.filter((t) => !t.away);
-  if (!Array.isArray(holds) || !Array.isArray(lost)) throw new Error('It didn’t say what it has.');
-  return { agents: at.length, projects: all.projects.filter((p) => !here.has(p.id)).length + (off || []).filter((id) => !here.has(id) && !had.has(id)).length, back: [...new Set([...at, ...all.projects].map((x) => x.ws).concat(holds))], lost };
+  const { all, holds, lost, off } = await withLink(peer, () => far(peer, { op: 'what', what: {}, holds: true }, 120)), here = new Set(projects().live().map((p) => p.id)), at = all.agents.filter((t) => !t.away);
+  if (!Array.isArray(holds) || !Array.isArray(lost) || !Array.isArray(off)) throw new Error('It didn’t say what it has.');
+  // (an archived project stays there as well, so it's lost only when it isn't here)
+  const kept = new Set(projects().items.filter((p) => !p.arriving).map((p) => p.id));
+  for (const p of off.filter((x) => !kept.has(x.id))) { let w = lost.find((x) => x.ws === p.ws); if (!w) lost.push(w = { ws: p.ws, what: [] }); w.what.push(`${p.name}, an archived project`); }
+  return { agents: at.length, projects: all.projects.filter((p) => !here.has(p.id)).length, back: [...new Set([...at, ...all.projects].map((x) => x.ws).concat(holds))], lost };
 }
 
 // What a page asks with (devices-main.js); it hears 'moves', with the other Pylon's id, when something moved on.

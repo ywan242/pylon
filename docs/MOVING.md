@@ -7,11 +7,12 @@ that's connected with the other (the Mac) drives both ways; the other answers.
 - `src/moving.js`: the record of each move, on both sides, and its steps (`Side`, `Trips`). Kept in `<data>/moving`.
 - `src/moving-files.js`: what's in a folder, what stays behind, and how files are put in place and taken out again.
 - `src/moving-git.js`: a project's versions, and names of key files in earlier ones.
+- `src/moving-keys.js`: which files may hold a key, by name and by how they begin.
 - `src/moving-main.js`: what belongs to an agent or a project, how it's put in its place here, and `pyl move`.
 - `src/moving-things.js`: what a whole workspace takes along: notes, sheets, designs, videos, dashboards, files, apps, calendar, and its other folders.
 - `src/moving-comments.js`: its comments, one at a time.
 - `src/moving-ws.js`: whole workspaces, kept and seen to until all of it is there (`Wants`).
-- Checks: `scripts/check-moving-ws.js`, `scripts/check-moving-things.js` (with Pylon's own apps on both sides), `scripts/check-moving.js` (two sides, killed midway again and again), `scripts/check-moving-git.js`.
+- Checks: `scripts/check-moving-ws.js`, `scripts/check-moving-things.js` (with Pylon's own apps on both sides), `scripts/check-moving.js` (two sides, killed midway again and again), `scripts/check-moving-git.js`, `scripts/check-moving-keys.js`.
 
 ## One place at work
 
@@ -31,8 +32,13 @@ Until then both could work: it's for a Pylon that won't come back, and the user 
 - Hooks arrive paused, both ways.
 - Connections: names, what they're for and memos. Never a sign-in, password or key: what's missing is listed after.
 - Left behind and named: what's fetched or built again (node_modules, build output) and files that may hold keys.
-  In earlier versions (git) those can't be left out: it stops and names them, until `--keys-seen`. What went to that
-  Pylon once isn't asked about again, unless there's another key in it.
+  Looked for by the name, and in a project, an agent's folder and other folders also by the first 64 KB (`src/moving-keys.js`): a
+  private key, what services' keys look like, an address with a password, and in files of settings a name like `password` with a
+  value of its own. Not seen: one further on in a file, a password in code under a name of its own, a database's dump, Google's
+  `AIza…` in code. What was said with an agent and its memory go as they are, whatever is in them.
+  In earlier versions (git), looked at in the same way (up to 2 MB each), those can't be left out: it stops and names them, until `--keys-seen`. What went to that
+  Pylon once isn't asked about again, unless there's another key in it. A file that's in those versions just as it is then goes
+  too (`withHistory`): left out, that Pylon would save it as deleted.
 - Not in it: agents' copies of a project and its Set aside.
 
 ## What a whole workspace holds
@@ -55,7 +61,7 @@ of it rests here: it's in both places from then on, each with its own changes, u
   waiting, what was set aside in a project, and changes of agents that left and were never joined.
 - Whatever else is in its folder goes too (`others`): other folders, loose files, and in Agents and Projects the folders no agent
   and no project has. Whatever its size, virtual machines' disks too: nothing says they could be made again. Only what's fetched or
-  built again stays, and is named; so does a file that may hold a key, looked for by its name and its first 64 KB (`holdsKey`),
+  built again stays, and is named; so does a file that may hold a key, looked for by its name and its first 64 KB (`holdsKey`, `keyInside`),
   but not inside .git. Without room there for all of it, it says how much is needed.
 - Comments (`said:`): one sent, one not sent yet and a picture are an item each, compared like files. What they're on can stand
   under another name there: `names` keeps which, for each Pylon, so a comment stays with its own design. Nothing that was sent is
@@ -87,7 +93,7 @@ a time. One at work is waited for while the rest goes. What failed three times i
   now: on their way. things: what the workspace holds is on its way (now is empty then). stays: what stays where it was, in
   words, and of that only what a person would miss (`missed`, moving-things.js; `pyl move` says all of it). beside: what was changed in both places, so it's there twice, by its new name. waits: still at work. missing: what isn't signed in there (`{ name, kind, host }`). left: files that
   may hold keys, left behind. unread: files that couldn't be read. hooks: paused there.
-- `move-there` `home` → how many agents are at work there, or a guess when it doesn't answer. `move-left` `home` → `{ agents, projects }` that are only there, and `back`: the workspaces there with anything in them, by name, and `lost`: what no move takes along, `[{ ws, what }]` in words (Downloads, what a link in it leads to elsewhere on that machine, a comment an agent is still at, one-off jobs, archived agents that didn't come, Set aside, changes never joined, a whole workspace that's archived; not links to what's shared, pins or a yes to a tile: those are set again in a moment); no answer: it fails.
+- `move-there` `home` → how many agents are at work there, or a guess when it doesn't answer. `move-left` `home` → `{ agents, projects }` that are only there, and `back`: the workspaces there with anything in them, by name, and `lost`: what no move takes along, `[{ ws, what }]` in words (Downloads, what a link in it leads to elsewhere on that machine, a comment an agent is still at, one-off jobs, archived agents and projects that are still only there, Set aside, changes never joined, a whole workspace that's archived; not links to what's shared, pins or a yes to a tile: those are set again in a moment); no answer: it fails.
 - `move-forget` `home`: that Pylon was removed. What was on its way there or back is given up, and the agents that rested for it work here again. (The page of a Pylon in the cloud asks it, no other.)
 - `move-stop` `{ home, names }`: named, also one that's over without all of it gone stays here, and has no error any more.
 - A page hears `moves` (with the home's id) when something moved on.

@@ -160,6 +160,10 @@ function put() {
     fs.mkdirSync(B(path.dirname(to)), { recursive: true });
     fs.renameSync(copy, B(to));
   });
+  // For Pylon's Devices (src/on-server.js): what was disconnected since that backup may be here again. ("server" is in none.)
+  const from = Math.round(fs.statSync(path.join(COPIES, 'take')).mtimeMs), own = path.join(DATA, 'server');
+  fs.mkdirSync(own, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(own, 'put-back'), JSON.stringify({ at: Date.now(), from }), { mode: 0o600 });
   fs.rmSync(COPIES, { recursive: true });
 }
 

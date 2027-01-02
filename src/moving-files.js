@@ -5,20 +5,14 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { mayHoldKey, keyInConfig, keyInside } = require('./moving-keys');
 
 // Fetched or built again there, and for another kind of machine: by the folder's name.
 const AGAIN = new Set(['node_modules', '.venv', 'venv', '__pycache__', '.next', '.nuxt', '.turbo', '.cache', '.parcel-cache', '.gradle', '.tox', '.pytest_cache', '.mypy_cache', 'DerivedData']);
 // Built, when what it's built from stands beside it.
 const BUILT = new Set(['dist', 'build', 'out', 'target', 'coverage']);
 const SOURCES = ['package.json', 'Cargo.toml', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'pyproject.toml', 'setup.py', 'CMakeLists.txt', 'Makefile'];
-// What may hold a key or a sign-in: never goes by itself, and is named.
-const KEYS = [/^\.env(\..*)?$/i, /\.(pem|key|p12|pfx|jks|keystore|kdbx|ppk)$/i, /^id_(rsa|ed25519|ecdsa|dsa)$/i, /^\.(npmrc|netrc|pypirc|git-credentials|pgpass|htpasswd)$/i,
-  /^(credentials|auth|\.credentials)(\.json)?$/i, /^(service[-_]?account|client_secret).*\.json$/i, /^cookies(\.(txt|sqlite|json))?$/i];
-const FINE = /^\.env\.(example|sample|template)$/i;
 const SKIP = new Set(['.DS_Store', '.localized', 'Thumbs.db']);
-const mayHoldKey = (n) => !FINE.test(n) && KEYS.some((r) => r.test(n));
-// A repository's settings may have a password in an address, or a header that signs in.
-const keyInConfig = (s) => /:\/\/[^/\s@]+@/.test(s.replace(/:\/\/git@/g, '://')) || /extraheader|^\s*(password|token|helper)\s*=/im.test(s);
 
 const hashOf = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const RD = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0);
@@ -44,7 +38,8 @@ async function bytesIn(dir) {
 }
 
 // o.kept(rel): that folder is in the project's versions, so it goes though it looks built.
-// o.key(rel): one known to hold a key, whatever its name. o.times: with when each was last changed (t).
+// o.key(rel): one known to hold a key, whatever its name. o.look(rel): whether to look for one in it, too. o.may(rel): goes, key or not.
+// o.times: with when each was last changed (t).
 // o.names: what's left isn't measured.
 // o.skip(rel, isDir): not looked at, and not named (it goes another way). o.only: just these paths in it.
 async function list(root, o = {}) {
@@ -67,8 +62,9 @@ async function list(root, o = {}) {
     }
     if (!e.isFile()) { leave(rel, 0, 'other'); return; }
     const size = await fs.promises.lstat(p).then((s) => s.size, () => 0);
-    if (mayHoldKey(n) || (o.key && await o.key(rel))) { leave(rel, size, 'key'); return; }
-    if (n === 'config' && /(^|\/)\.git(\/modules\/.*)?$/.test(path.dirname(rel)) && keyInConfig(await fs.promises.readFile(p, 'utf8').catch(() => ''))) { leave(rel, size, 'key'); return; }
+    const may = !!o.may && o.may(rel), git = /(^|\/)\.git\//.test(rel);
+    if (!may && (mayHoldKey(n) || (o.key && await o.key(rel)) || (o.look && !o.quick && !git && o.look(rel) && await keyInside(p)))) { leave(rel, size, 'key'); return; }
+    if (!may && n === 'config' && /(^|\/)\.git(\/modules\/.*)?$/.test(path.dirname(rel)) && keyInConfig(await fs.promises.readFile(p, 'utf8').catch(() => ''))) { leave(rel, size, 'key'); return; }
     if (o.quick) { files[rel] = { s: size, h: '', m: 0 }; return; } // (only how much it is)
     try { files[rel] = await sumFile(p); if (o.times) files[rel].t = Math.round((await fs.promises.lstat(p)).mtimeMs); } catch (x) { leave(rel, size, 'unread'); }
   };

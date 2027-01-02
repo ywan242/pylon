@@ -43,6 +43,9 @@ agents), and the live ones left out: SQLite (cookies, `index.sqlite`, any of the
 for its turn; websites' storage (LevelDB) until no file came or went meanwhile. Chromium holds two others locked (`DIPS`,
 `declarative_performance_observer.db`), and makes them again. A cookie set in the last moments may not be on the disk yet.
 
+Put back, `<data>/server/put-back` says when that backup was made (`{ at, from }`), for Devices: one disconnected since then
+may be there again. `scripts/check-put-back.js` tries it.
+
 ## Root and that user's files
 
 Root makes the backup, as it holds the keys. The home folder is its user's, who can swap any file or folder there for a
