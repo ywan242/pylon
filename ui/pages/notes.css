@@ -40,6 +40,8 @@
 .doc .pic img { display: block; max-width: 100%; max-height: 420px; border-radius: var(--r-lg); }
 .doc img[data-l] { max-width: 100%; cursor: default; }
 .doc .fl { display: flex; align-items: center; gap: 10px; height: 40px; margin: 0 0 var(--s-3); padding: 0 var(--s-3); border: 1px solid var(--line); border-radius: var(--r-lg); font-size: var(--t-base); line-height: 20px; cursor: default; user-select: none; }
+.doc.taking .fl { display: block; }
+.doc.taking .fl, .doc.taking .fl * { user-select: text; }
 .doc .fl + .fl { margin-top: -4px; }
 .doc .fl svg, .doc .flin svg { flex: none; color: var(--text-dim); }
 .doc .fl .n { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

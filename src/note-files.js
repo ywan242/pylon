@@ -40,18 +40,22 @@ function headOf(file) {
 
 /* ---------- In the text ---------- */
 const blank = (s) => s.replace(/[^\r\n]/g, ' ');
+// Without its comments. (Only up to where the last one ends: one that's never closed isn't looked for from each start.)
+const uncomment = (s) => { const z = s.lastIndexOf('-->') + 3; return z > 2 ? s.slice(0, z).replace(/<!--[\s\S]*?-->/g, blank) + s.slice(z) : s; };
 // Each picture and link in it: { at, end, pic, label, to (as it's written), where its address stands: [from, to] }. Not
 // those in code or comments. A path with spaces in it, which Markdown doesn't take, counts for a picture (an agent's).
-const LINK = /(!?)\[((?:\\[\s\S]|[^\]\\])*)\]\([ \t]*(<[^>\n]*>|(?:\\.|[^\s()\\<]|\([^\s()]*\))+|(?<=!\[(?:\\[\s\S]|[^\]\\])*\]\([ \t]*)(?:~?\/|file:)(?:[^()\n"]|\([^()\n"]*\))*?)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?[ \t]*\)/g;
+const LABEL = String.raw`(?:\\[\s\S]|[^\[\]\\]|\[[^\[\]]*\])*`; // (to the next "[" at most, but for a pair: a log's colours are all "[")
+const LINK = new RegExp(String.raw`(!?)\[(${LABEL})\]\([ \t]*(<[^>\n]*>|(?:\\.|[^\s()\\<]|\([^\s()]*\))+|(?<=!\[${LABEL}\]\([ \t]*)(?:~?\/|file:)(?:[^()\n"]|\([^()\n"]*\))*?)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?[ \t]*\)`, 'g');
 function links(text) {
-  const seen = String(text).replace(/<!--[\s\S]*?-->/g, blank).replace(/^[ \t]*(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?)??(?:\n[ \t]*\1[`~]*[ \t]*\r?$|(?![\s\S]))/gm, blank).replace(/(`+)(?!`)[^\n]*?[^`\n]\1(?!`)/g, blank);
+  const seen = uncomment(String(text)).replace(/^[ \t]*(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?)??(?:\n[ \t]*\1[`~]*[ \t]*\r?$|(?![\s\S]))/gm, blank).replace(/(`+)(?!`)[^\n]*?[^`\n]\1(?!`)/g, blank);
   return [...seen.matchAll(LINK)].map((m) => {
     const from = m.index + m[0].indexOf(m[3], m[1].length + m[2].length + 3);
     return { at: m.index, end: m.index + m[0].length, pic: !!m[1], label: String(text).substr(m.index + m[1].length + 1, m[2].length).replace(/\\([\s\S])/g, '$1'), to: m[3].replace(/^<([\s\S]*)>$/, '$1').trim(), spot: [from, from + m[3].length] };
   });
 }
 // Its text without where things are: for the list, and what a search finds.
-const words = (text) => String(text).replace(/!\[((?:\\[\s\S]|[^\]\\])*)\]\([^)\n]*\)/g, '').replace(/\[((?:\\[\s\S]|[^\]\\])*)\]\((?![a-z][a-z0-9+.-]*:)[^)\n]*\)/gi, '$1');
+const SHOWS = new RegExp(String.raw`!\[${LABEL}\]\([^)\n]*\)`, 'g'), GOES = new RegExp(String.raw`\[(${LABEL})\]\((?![a-z][a-z0-9+.-]*:)[^)\n]*\)`, 'gi');
+const words = (text) => String(text).replace(SHOWS, '').replace(GOES, '$1');
 const line = (x) => `${x.pic ? '!' : ''}[${String(x.label).replace(/\s+/g, ' ').replace(/[\\[\]]/g, '\\$&')}](${x.link})`;
 // The line put into the text: under the block that has those words, or at the end of a heading's section; else at the
 // end. null: no such words.
@@ -167,6 +171,8 @@ function put(store, rel, src, label) {
       const t = path.join(dir, `.${path.basename(link)}.tmp`);
       try { fs.copyFileSync(from, t, fs.constants.COPYFILE_FICLONE); fs.chmodSync(t, 0o644); fs.renameSync(t, to); } catch (e) { fs.rmSync(t, { force: true }); throw e; }
     }
+    // (Put in here: ours to send, whoever named it before.)
+    for (const k of ['theirs', 'due']) { const m = (store.meta.files[rel] || {})[k]; if (m) delete m[link]; }
     return { link: link.split('/').map(encodeURIComponent).join('/'), label: String(label || '').trim() || (kind ? path.basename(as, path.extname(as)) : as), pic: !!kind, size };
   } finally { if (temp) fs.rmSync(temp, { recursive: true, force: true }); }
 }
@@ -208,12 +214,21 @@ function move(from, to) {
 const copy = (from, to) => { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE); };
 // The note went to the trash as `to`: what's in it too, a copy of what another note still has (that one may go later).
 function gone(store, rel, text, to) {
-  for (const l of named(text)) { const f = path.join(dirOf(store, rel), l), bin = path.join(to + '.files', path.basename(l)); if (here(store, f)) try { (shares(store, rel, l) ? copy : move)(f, bin); } catch (e) { /* stays */ } }
+  const { theirs } = store.info(rel);
+  if (theirs) (store.meta.gone = store.meta.gone || {})[rel] = theirs;
+  for (const l of named(text).filter((x) => !(theirs || {})[x])) { const f = path.join(dirOf(store, rel), l), bin = path.join(to + '.files', path.basename(l)); if (here(store, f)) try { (shares(store, rel, l) ? copy : move)(f, bin); } catch (e) { /* stays */ } }
+}
+// It's in another place now, or back from the trash (from: ''), or this is another version of it: what others named in it
+// is still theirs.
+function follow(store, from, to) {
+  const was = from ? (store.meta.files[from] || {}).theirs : (store.meta.gone || {})[to];
+  if (was) store.info(to).theirs = Object.assign({}, was, store.info(to).theirs);
+  if (!from && was) delete store.meta.gone[to];
 }
 // A note that's here (moved, back from the trash) without what's in it: from the trash it was in, else from beside where
 // it was. Another note there still has it: a copy.
 function settle(store, rel, text) {
-  const miss = remember(store, rel, text).filter((l) => !fs.existsSync(path.join(dirOf(store, rel), l)));
+  const theirs = store.info(rel).theirs || {}, miss = remember(store, rel, text).filter((l) => !theirs[l] && !fs.existsSync(path.join(dirOf(store, rel), l)));
   if (!miss.length) return false;
   const trash = path.join(store.dir, '.pylon', 'trash'), end = '-' + rel.replace(/[\\/]/g, '__') + '.files', name = '__' + path.basename(rel) + '.files';
   let bins = [], any = false;
@@ -258,7 +273,8 @@ function values(store, rel, text, state) {
     Object.defineProperty(o, 'd', { enumerable: true, get: () => fs.readFileSync(f.file).toString('base64') });
     v[KEY(x)] = o;
   }
-  // (One someone else put in the text by a name that's here: theirs to send, never ours. As it's shared, if it is.)
+  // (One someone else put in the text: theirs to send, never ours, also when a file of that name comes here later. As
+  // it's shared, if it is.)
   for (const x of named(text)) if ((m.theirs || {})[x] && was(x)) v[KEY(x)] = was(x);
   return v;
 }
@@ -272,7 +288,8 @@ function receive(store, rel, v, was, text) {
   for (const l of named(text)) {
     const f = path.join(d, l), isHere = !!here(store, f);
     if (had.has(l)) continue;
-    if (isHere) (m.theirs = m.theirs || {})[l] = true; else (m.due = m.due || {})[l] = Date.now();
+    (m.theirs = m.theirs || {})[l] = true;
+    if (!isHere) (m.due = m.due || {})[l] = Date.now();
   }
   for (const [k, x] of Object.entries(v)) {
     if (!isKey(k) || !x || typeof x.d !== 'string' || x.d.length > SEND * 1.4) continue;
@@ -341,12 +358,12 @@ function told(store, rel, text) {
 }
 
 // Someone who may read the conversation gets a copy of the note (theirs.js): its pictures in it, its files by name. Not
-// one that another person put in by the name of a file here.
+// one that another person put in by the name of a file here, nor one that lies outside files/.
 function pack(store, rel, text) {
   const theirs = store.info(rel).theirs || {};
   let left = SEND;
   return [...held(store, rel, text)].slice(0, 500).map(([to, x]) => {
-    const no = theirs[own(to)], d = x.pic && !no && x.size <= left ? dataUrl(x) : '';
+    const no = !own(to) || theirs[own(to)], d = x.pic && !no && x.size <= left ? dataUrl(x) : '';
     left -= d.length;
     return { to, name: x.name, pic: x.pic, size: no ? 0 : x.size, data: d, state: no ? 'gone' : x.state === 'kept' ? 'big' : x.pic && x.file && !d ? 'big' : x.state };
   });
@@ -358,4 +375,4 @@ function unpack(l) {
     data: typeof x.data === 'string' && /^data:image\/(?:png|jpeg|gif|webp|avif|bmp|svg\+xml);base64,[A-Za-z0-9+/=]*$/.test(x.data) ? x.data : '', state: ['gone', 'coming', 'big'].includes(x.state) ? x.state : '' }]));
 }
 
-module.exports = { look, made, SIDE, places, row, pack, unpack, toHtml, beside, DIR, PIC, MIME, headOf, SEND, sizeOf, picKind, links, words, line, insert, own, held, shown, oneOf, dataUrl, put, takeIn, remember, gone, settle, values, norm, light, isKey, receive, told, named };
+module.exports = { look, made, SIDE, places, row, pack, unpack, toHtml, beside, DIR, PIC, MIME, headOf, SEND, sizeOf, picKind, links, words, line, insert, own, held, shown, oneOf, dataUrl, put, takeIn, remember, gone, follow, settle, values, norm, light, isKey, receive, told, named };

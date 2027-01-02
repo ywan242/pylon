@@ -21,13 +21,15 @@ export function noteFiles({ doc, td, rel, note, edited }) {
   // A paragraph of nothing but those, as a block each.
   function apart(tokens) {
     const out = [];
+    // (A picture's words are its Markdown here, for the renderer below: as it's written, whatever is in it.)
+    marked.walkTokens(tokens, (k) => { if (k.type === 'image' && of(k.href)) k.text = k.raw; });
     for (const t of tokens) {
       const its = t.type === 'paragraph' ? t.tokens.filter((k) => !(k.type === 'br' || (k.type === 'text' && !k.raw.trim()))) : [];
       if (!its.length || !its.every((k) => (k.type === 'image' || k.type === 'link') && of(k.href))) { out.push(t); continue; }
       let from = 0;
       its.forEach((k, i) => {
         const start = t.raw.indexOf(k.raw, from), end = start + k.raw.length, next = its[i + 1] ? t.raw.indexOf(its[i + 1].raw, end) : t.raw.length;
-        out.push({ type: 'noteFile', raw: k.raw, gap: t.raw.slice(end, next), html: block(k.href, of(k.href), k.type === 'image', k.raw) });
+        out.push({ type: 'noteFile', raw: (i ? '' : t.raw.slice(0, start)) + k.raw, gap: t.raw.slice(end, next), html: block(k.href, of(k.href), k.type === 'image', k.raw) });
         from = end;
       });
     }
@@ -37,10 +39,9 @@ export function noteFiles({ doc, td, rel, note, edited }) {
   // A picture among words.
   const renderer = new marked.Renderer();
   const plain = renderer.image;
-  renderer.image = function (href, title, text) {
+  renderer.image = function (href, title, md) {
     const x = of(href);
-    if (!x) return plain.call(this, href, title, text);
-    const md = `![${text}](${href}${title ? ` "${title}"` : ''})`;
+    if (!x) return plain.call(this, href, title, md);
     return SAY[x.state] ? `<span class="flin gone" contenteditable="false" ${at(href, x, md)}>${PIC}<span class="n">${esc(x.name)}</span></span>` : `<img src="${esc(srcOf(href, x))}" alt="${esc(x.name)}" ${at(href, x, md)}>`;
   };
   td.addRule('noteFile', { filter: (n) => n.nodeType === 1 && n.hasAttribute('data-md'), replacement: (c, n) => (n.nodeName === 'P' ? `\n\n${n.getAttribute('data-md')}\n\n` : n.getAttribute('data-md')) });
@@ -135,12 +136,33 @@ export function noteFiles({ doc, td, rel, note, edited }) {
     const x = back ? b.previousElementSibling : b.nextElementSibling;
     if (r.toString().replace(/\n/g, '') || !x || !x.hasAttribute('data-md')) return;
     e.preventDefault();
-    // (As the browser takes it out, so that Undo brings it back.)
-    const at = s.getRangeAt(0).cloneRange(), q = document.createRange();
-    q.selectNode(x); s.removeAllRanges(); s.addRange(q);
-    document.execCommand('delete');
-    if (x.isConnected) { x.remove(); edited(); }
+    const at = s.getRangeAt(0).cloneRange();
+    take(x);
     if (at.startContainer.isConnected) { s.removeAllRanges(); s.addRange(at); }
+  });
+  // As the browser takes it out, so that Undo brings it back. Taken alone, the browser joins what's before and after it:
+  // so it's taken as the end of a line in front of it, one that's there only for that.
+  let taken = null;
+  function take(x) {
+    const t = document.createElement('p'), q = document.createRange(), s = getSelection();
+    t.textContent = '.';
+    x.before(t);
+    x.contentEditable = 'true';
+    doc.classList.add('taking');
+    q.setStart(t.firstChild, 1); q.setEnd(x, x.childNodes.length);
+    s.removeAllRanges(); s.addRange(q);
+    document.execCommand('delete');
+    x.contentEditable = 'false';
+    doc.classList.remove('taking');
+    t.remove();
+    if (x.isConnected) x.remove();
+    taken = x;
+    edited();
+  }
+  // (Brought back, the cursor would be in that line.)
+  doc.addEventListener('input', (e) => {
+    const s = getSelection(), n = taken && taken.isConnected && (taken.nextElementSibling || taken.previousElementSibling);
+    if (e.inputType === 'historyUndo' && n && !n.hasAttribute('data-md') && !(s.rangeCount && s.anchorNode !== doc && doc.contains(s.anchorNode))) caret(n);
   });
   // Under the last one there's always a line to type on.
   doc.addEventListener('mousedown', (e) => {

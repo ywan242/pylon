@@ -129,7 +129,7 @@ function noteGone(B, data) {
   if (!data.outside) { share.removed('notes', B.id, data.rel); return; }
   const s = share.find('notes', B.id, data.rel), text = s && s.state.text && s.state.text.v;
   const to = s && B.notes.list().find((n) => { try { return B.notes.read(n.rel) === text && !share.find('notes', B.id, n.rel); } catch (e) { return false; } });
-  if (to) share.moved('notes', B.id, data.rel, to.rel);
+  if (to) { NF.follow(B.notes, data.rel, to.rel); share.moved('notes', B.id, data.rel, to.rel); }
 }
 // What a share's page shows: who has it, its link. ref: a sheet's file or a note's path.
 function shareRef(appName, ref) {

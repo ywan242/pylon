@@ -38,7 +38,9 @@ Each goes as a value of its own, in pieces, after the text. Together up to 20 MB
 64 MB; one that's too big stays on its Mac, and both sides see that.
 
 - Only `files/<name>` is ever sent, and only what the person or their agents put there. A line someone else wrote is
-  never followed to a file here: not taken in by a path, not sent by a name (`theirs`, `said`).
+  never followed to a file here: not taken in by a path, not sent by a name (`theirs`, `said`), also when a file of that
+  name comes here later. That stays so when the note is moved or comes back from the trash, until they send the file
+  themselves or it's put in here.
 - One that hasn't come is "On its way" for ten minutes, then missing.
 - A guest who may read a conversation gets a copy of the note: its pictures in it, its files by name.
 

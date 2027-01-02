@@ -105,7 +105,7 @@ class Notes extends EventEmitter {
   // The pictures and files in one (note-files.js), by their links.
   held(rel) { return NF.held(this, rel, this.read(rel)); }
   // It's back where it was (from the trash, by Undo): with what was in it.
-  back(rel) { NF.settle(this, rel, this.read(rel)); this.known.add(rel); this.saveMeta(); this.emit('change', rel); }
+  back(rel) { NF.follow(this, '', rel); NF.settle(this, rel, this.read(rel)); this.known.add(rel); this.saveMeta(); this.emit('change', rel); }
   // Writing: by the user (the editor) or by an agent.
   // shared: a change from someone it's shared with, which goes in even when it's locked here.
   write(rel, text, by, cause, shared) {
@@ -150,6 +150,7 @@ class Notes extends EventEmitter {
     const t = summary(now, rel).title + ' (other version)';
     let to = path.join(path.dirname(rel), slug(t) + '.md');
     for (let n = 2; fs.existsSync(path.join(this.dir, to)); n++) to = path.join(path.dirname(rel), `${slug(t)} ${n}.md`);
+    NF.follow(this, rel, to);
     this.write(to, /^#\s/m.test(now) ? now.replace(/^(#\s.*?)\s*$/m, '$1 (other version)') : now, by);
     return t;
   }
