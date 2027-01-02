@@ -155,7 +155,8 @@ class Offer extends EventEmitter {
       this.drop();
       this.code = code; this.room = room; this.owner = owner; this.now = null;
       this.timer = setTimeout(() => this.end('old'), CODE_MS);
-      room.on('note', (m) => this.got(m).catch(() => this.bad()));
+      // (The old code's place hears on for a moment: who still tries it there isn't at this one.)
+      room.on('note', (m) => { if (this.room === room) this.got(m).catch(() => this.bad()); });
       room.listen();
       this.emit('code', code);
       return code;

@@ -38,6 +38,15 @@ const APPS = {
 // Their icons: Pylon's own glyphs (ui/system/icons.json), a large and a small drawing.
 for (const [id, a] of Object.entries(APPS)) { a.icon = appIcons.uri(id) || a.icon; a.iconSmall = appIcons.uri(id, true); }
 const isEssential = (c) => !!(c && c.kind === 'app' && APPS[c.app] && APPS[c.app].essential);
+// A server's address as ssh is given it. A host or a user that begins with "-" would be one of ssh's own options, and some of
+// those run a command on this Mac.
+function serverAt(x) {
+  const host = String(x.host || '').trim(), user = String(x.user || '').trim(), port = Number(x.port || 22);
+  if (!/^[a-z0-9._][a-z0-9._-]*$/i.test(host)) throw new Error('Give the SSH host, like 10.0.4.21 or prod.example.com.');
+  if (/^-|[\s\p{Cc}]/u.test(user)) throw new Error('Give the user you sign in as, like ubuntu: no spaces, and not beginning with “-”.');
+  if (!(Number.isInteger(port) && port > 0 && port < 65536)) throw new Error('The port is a number from 1 to 65535.');
+  return { host, user, port };
+}
 // The workspaces a connection is in: Pylon's apps are in every one; a connection from before
 // workspaces is in the first (workspaces.js).
 const wsOf = (c) => (c && Array.isArray(c.ws) && c.ws.length ? c.ws : ['personal']);
@@ -351,11 +360,7 @@ class Connections extends EventEmitter {
       c.secretId = spec.secretId || '';
       c.testPath = String(spec.testPath || '').trim();
     } else {
-      const host = String(spec.host || '').trim();
-      if (!/^[a-z0-9._-]+$/i.test(host)) throw new Error('Give the SSH host, like 10.0.4.21 or prod.example.com.');
-      c.host = host;
-      c.user = String(spec.user || '').trim();
-      c.port = Number(spec.port) || 22;
+      Object.assign(c, serverAt(spec));
       c.keyPath = String(spec.keyPath || '').trim();
       c.keyId = String(spec.keyId || '');
       c.production = !!spec.production;
@@ -369,6 +374,7 @@ class Connections extends EventEmitter {
   update(id, patch) {
     const c = this.get(id);
     if (!c) throw new Error('No connection ' + id);
+    if (c.kind === 'ssh' && ['host', 'user', 'port'].some((k) => k in patch)) serverAt(Object.assign({}, c, patch));
     for (const k of ['name', 'url', 'baseUrl', 'testPath', 'host', 'user', 'port', 'keyPath', 'keyId', 'production', 'secretId', 'askBefore', 'always', 'sshOpts', 'icon', 'iconFrom', 'checkedAt', 'passwordId', 'home', 'lastOk', 'pace', 'about', 'mail', 'usedFor', 'ws', 'of', 'manual', 'handover', 'handed', 'setup', 'watch', 'login']) if (patch[k] !== undefined) c[k] = patch[k];
     if (patch.authType) c.auth = Object.assign({}, c.auth, { type: patch.authType });
     if (patch.authHeader) c.auth = Object.assign({}, c.auth, { header: patch.authHeader });
@@ -552,4 +558,4 @@ class Connections extends EventEmitter {
   }
 }
 
-module.exports = { APPS, isEssential, wsOf, inWs, Connections, slug, hostOf, KINDS, tidy };
+module.exports = { APPS, isEssential, wsOf, inWs, serverAt, Connections, slug, hostOf, KINDS, tidy };
