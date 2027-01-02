@@ -14,9 +14,9 @@ export function noteFiles({ doc, td, rel, note, edited }) {
   const at = (l, x, md) => `data-l="${esc(l)}" data-k="${esc(x.state + x.v)}" data-md="${esc(md)}"`;
   // One on a line of its own.
   function block(l, x, pic, md) {
-    if (pic && !SAY[x.state]) return `<p class="pic" contenteditable="false" ${at(l, x, md)}><img src="${esc(srcOf(l, x))}" alt="${esc(x.name)}" draggable="false"></p>`;
+    if (pic && !SAY[x.state]) return `<p class="pic" contenteditable="false" ${at(l, x, md)} data-label="${esc(`Picture “${x.name}”`)}"><img src="${esc(srcOf(l, x))}" alt="${esc(x.name)}" draggable="false"></p>`;
     const gone = SAY[x.state];
-    return `<p class="fl${gone ? ' gone' : ''}" contenteditable="false" ${at(l, x, md)}>${pic ? PIC : FILE}<span class="n">${esc(x.name)}</span><span class="s">${gone || (x.state === 'kept' ? `${x.size}, not shared` : x.size)}</span></p>`;
+    return `<p class="fl${gone ? ' gone' : ''}" contenteditable="false" ${at(l, x, md)} data-label="${esc(`${pic ? 'Picture' : 'File'} “${x.name}”`)}">${pic ? PIC : FILE}<span class="n">${esc(x.name)}</span><span class="s">${gone || (x.state === 'kept' ? `${x.size}, not shared` : x.size)}</span></p>`;
   }
   // A paragraph of nothing but those, as a block each.
   function apart(tokens) {

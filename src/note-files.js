@@ -205,9 +205,10 @@ function move(from, to) {
   fs.renameSync(from, to);
   try { fs.rmdirSync(path.dirname(from)); } catch (e) { /* others in it */ }
 }
-// The note went to the trash as `to`: with it, those no other note has.
+const copy = (from, to) => { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE); };
+// The note went to the trash as `to`: what's in it too, a copy of what another note still has (that one may go later).
 function gone(store, rel, text, to) {
-  for (const l of named(text)) { const f = path.join(dirOf(store, rel), l); if (here(store, f) && !shares(store, rel, l)) try { move(f, path.join(to + '.files', path.basename(l))); } catch (e) { /* stays */ } }
+  for (const l of named(text)) { const f = path.join(dirOf(store, rel), l), bin = path.join(to + '.files', path.basename(l)); if (here(store, f)) try { (shares(store, rel, l) ? copy : move)(f, bin); } catch (e) { /* stays */ } }
 }
 // A note that's here (moved, back from the trash) without what's in it: from the trash it was in, else from beside where
 // it was. Another note there still has it: a copy.
@@ -226,7 +227,7 @@ function settle(store, rel, text) {
       const [r] = was.find(([r, m]) => m.holds.includes(l) && here(store, path.join(dirOf(store, r), l))) || [];
       if (!r) continue;
       const f = path.join(dirOf(store, r), l);
-      if (shares(store, r, l)) { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(f, to, fs.constants.COPYFILE_FICLONE); } else move(f, to);
+      (shares(store, r, l) ? copy : move)(f, to);
       any = true;
     } catch (e) { console.error('A note’s file:', e.message); }
   }

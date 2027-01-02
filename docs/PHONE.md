@@ -52,7 +52,7 @@ A message has a number of its own (`mid`). One cut off half way is sent again wi
 path. A design comes an artboard at a time and a PDF a page at a time, as pictures drawn on the Mac. An artboard that
 moves (`playing`) also comes as its page, which plays over the picture in `relay/phone/board.html`: no scripts, no
 network, no way back to the app. A note comes as
-HTML made of its Markdown alone; a sheet as the text its cells show, 400 rows at a time. Any other file comes
+HTML made of its Markdown alone, its pictures and files each asked for by its line there (`in`, docs/NOTES.md); a sheet as the text its cells show, 400 rows at a time. Any other file comes
 in pieces (`bytes`) and the phone opens it itself. A link to an artboard works if it's in that message's words.
 
 A sound plays in the conversation (`ui/pages/sounds.js`, the Mac's too): `sound` gives its length and shape (60
