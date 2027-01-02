@@ -100,7 +100,7 @@ function mac(cloud, name, { at = path.join(dir, name), cards } = {}) {
   const api = cloud.for(jkt), kept = new Kept({ file, safe }), m = (h) => cloud.machines[h.server];
   const keys = new Keys({ kept, again: 30, tell() {}, has: (id) => homes.some((h) => h.id === id), ask: async (id, fn, a) => { it.asked++; const h = homes.concat(away).find((x) => x.id === id); if (!m(h).devices.has(h.device)) throw new Error('not reached'); return m(h).keys.answer({ id: h.device }, a); } });
   const pylons = new Pylons({ account, cloud: api, asks: makeAsks({ account, cloud: api, open: async () => {}, cards }), kept, keys, tell() {}, toast: (t) => toasts.push(t), listen() {}, retry: 20,
-    devices: { read: (t) => (/^link-/.test(t) ? t : null), has: (id) => homes.some((h) => h.id === id), by: (id) => (id && (homes.find((h) => h.cloud === id) || {}).id) || '', show() {},
+    devices: { read: (t) => (/^link-/.test(t) ? t : null), has: (id) => homes.some((h) => h.id === id), by: (id) => (id && (homes.find((h) => h.cloud === id) || {}).id) || '', show() {}, needs: (id) => (homes.find((h) => h.id === id) || {}).needs || 0,
       hidden: (id) => away.some((h) => h.id === id), aside(id) { const i = homes.findIndex((h) => h.id === id); if (i >= 0) away.push(...homes.splice(i, 1)); }, back(id) { const i = away.findIndex((h) => h.id === id); if (i >= 0) homes.push(...away.splice(i, 1)); },
       drop(id) { for (const l of [homes, away]) { const i = l.findIndex((h) => h.id === id); if (i >= 0) l.splice(i, 1); } }, mark(id, cloud) { homes.concat(away).find((h) => h.id === id).cloud = cloud; },
       async join(once, id, name) {
@@ -139,6 +139,9 @@ const TESTS = {
     const r = a.pylons.act({ do: 'paper', name: 'home' }); await sleep(30); t.m.root_(); const p = await r;
     assert.match(p.paper, /^([A-HJ-NP-Z2-9]{4}-){6}[A-HJ-NP-Z2-9]{4}$/); assert.strictEqual(p.works, true);
     assert.deepStrictEqual(await a.pylons.act({ do: 'paper', name: 'home' }), p, 'the same one again'); assert.strictEqual(t.m.opens.size, 2); plain(a);
+    // Written down: said once, and kept. How many things wait for the user there comes with the row.
+    assert.deepStrictEqual([a.pylons.view().list[0].paperAt, a.pylons.view().list[0].needs], [0, 0]); await a.pylons.act({ do: 'paper-kept', name: 'home' }); a.homes[0].needs = 2;
+    assert(Date.now() - a.pylons.view().list[0].paperAt < 5000); assert.strictEqual(a.pylons.view().list[0].needs, 2); assert(a.kept.data.keys[0].paperAt);
     // This Mac is taken off: its key goes, the one on paper stays.
     t.m.keys.off({ id: a.homes[0].device }); t.m.root_(); assert.deepStrictEqual([...t.m.opens], [`paper-${a.homes[0].device} ${p.paper}`]);
     a.close();

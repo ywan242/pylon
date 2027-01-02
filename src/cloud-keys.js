@@ -90,12 +90,19 @@ class Keys {
   // What it opens is gone for good.
   drop(home) { this.o.kept.data.keys = this.all.filter((k) => k.home !== home); this.o.kept.save(); }
   // The one on paper: made when it's first asked for, the same each time after. works: it opens the backups already.
+  // at: when they said they wrote it down.
+  paperOf(id) { return this.sure([id]).find((x) => x.things.includes(id)) || this.sure([id])[0] || this.all.find((x) => x.id === id || x.home === id); }
   async paper(id) {
-    const k = this.sure([id]).find((x) => x.things.includes(id)) || this.sure([id])[0] || this.all.find((x) => x.id === id || x.home === id);
+    const k = this.paperOf(id);
     if (!k) throw new Refused('not_connected', 'This Mac isn’t connected with that Pylon yet.');
     if (!k.paper) { k.paper = newKey(); k.paperGiven = ''; try { this.o.kept.save(); } catch (e) { k.paper = ''; throw e; } }
     if (!k.paperGiven || k.paperGiven !== k.given) await this.reached({ id: k.home, name: k.name });
-    return { paper: k.paper, works: !!k.paperGiven };
+    return { paper: k.paper, works: !!k.paperGiven, at: k.paperAt || 0 };
+  }
+  paperKept(id) {
+    const k = this.paperOf(id);
+    if (!k || !k.paper) throw new Refused('no_paper', 'There’s no paper key for it yet.');
+    k.paperAt = Date.now(); this.o.kept.save();
   }
 }
 

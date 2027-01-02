@@ -26,6 +26,8 @@ There's no screen yet: what one needs is below.
 - The user's window stays where it is: a toast says it's ready.
 - From then on it's one more device, like another Mac (docs/DEVICES.md: the menu, offline, notices), under the name it was ordered with.
   `homes` in the devices' view marks it with `cloud: true`. Its agents are seen only there, never among this Mac's.
+- `needs` in its row and in `homes`: how many things wait for the user there (docs/DEVICES.md). `paperAt`: when they said they wrote its
+  paper key down (`paper-kept`).
 - Removed at Cloud, its entry leaves by itself, and is kept unseen (`away`, devices.js) while its backup is. Brought back, the same entry
   shows again once the key has opened the backup. Paused, or on a new machine, it stays. Not in Cloud's list any more: unseen at once, and
   dropped with its key a week later, so one wrong answer loses nothing.
