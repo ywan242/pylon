@@ -156,6 +156,8 @@ function parseInput(x) {
   if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t)) && realDay(+m[3], +m[1], +m[2])) return { v: serialOf(+m[3], +m[1], +m[2]), z: 'm/d/yyyy' };
   return { v: s };
 }
+// Whether it's a number format of Excel's: a place for the value, or only the letters of a date.
+const isFormat = (z) => { const t = String(z).replace(/"[^"]*"|\\.|\[[^\]]*\]/g, ''); return /[0#?@]|General/i.test(t) || (/[ymdhs]/i.test(t) && !/[a-z]/i.test(t.replace(/am\/pm|a\/p/gi, '').replace(/[ymdhs]/gi, ''))); };
 const isErr = (v) => !!(v && typeof v === 'object' && v.e);
 // A value as the sheet shows it: its number format, or Excel's General look.
 function display(v, z) {
@@ -199,10 +201,19 @@ function engine() {
   const out = (x) => { const e = errOf(x); if (e) return e; if (x === undefined) return null; return x; };
   // Operators on ranges work item by item, as in today's Excel: B2:B9>200 is a column of TRUE/FALSE
   // (for FILTER), B2:B9*C2:C9 a column of products. The parser itself only takes the first item.
-  const { Infix } = require('fast-formula-parser/formulas/operators');
+  const { Infix, Prefix } = require('fast-formula-parser/formulas/operators');
+  // (The parser's own copies the whole list again for every item: 5,000 running totals took 10 s.)
+  require('fast-formula-parser/formulas/helpers').FormulaHelpers.flattenDeep = (a) => a.flat(Infinity);
   const FNS = require('./sheet-fns')({ FormulaError, val, flat, parseInput });
   if (!Infix.pylon) {
     Infix.pylon = true;
+    // A minus makes a number of each item: --(A1:A9="x") is a column of 1 and 0, to be counted.
+    Prefix.unaryOp = (signs, v) => {
+      if (!signs.includes('-')) return v ?? 0;
+      const less = signs.filter((x) => x === '-').length % 2 ? -1 : 1;
+      const each = (x) => { if (Array.isArray(x)) return x.map(each); const n = x instanceof FormulaError ? x : FNS.number(x); return n instanceof FormulaError ? n : n && n * less; };
+      return each(v);
+    };
     const first = (x, is) => (is && Array.isArray(x) ? (Array.isArray(x[0]) ? x[0][0] : x[0]) : x);
     Infix.compareOp = (a, op, b, isA, isB) => FNS.compare(first(a, isA), op, first(b, isB));
   }
@@ -224,13 +235,15 @@ function engine() {
     };
   }
   const probe = new FP({ onCell: () => null, onRange: () => [[null]] });
+  // A range of its own, for functions that write in the one they're given.
+  const own = (v) => (Array.isArray(v) ? v.map(own) : v);
   const functions = {};
   for (const [name, fn] of Object.entries(FJ)) {
     if (typeof fn !== 'function' || !/^[A-Z][A-Z0-9]*$/.test(name)) continue;
     let missing = false;
     try { probe.parse(name + '()', { sheet: 'S', row: 1, col: 1 }); } catch (e) { missing = /not implemented/i.test(e.message); }
     if (!missing) continue;
-    functions[name] = (...args) => { try { return out(fn(...args.map(val))); } catch (e) { return errOf(e) || FormulaError.VALUE; } };
+    functions[name] = (...args) => { try { return out(fn(...args.map((a) => own(val(a))))); } catch (e) { return errOf(e) || FormulaError.VALUE; } };
   }
   // Dotted names (STDEV.S, PERCENTILE.INC…) to formula.js's own.
   for (const [dotted, own] of Object.entries({ 'STDEV.S': 'STDEVS', 'STDEV.P': 'STDEVP', 'VAR.S': 'VARS', 'VAR.P': 'VARP', 'MODE.SNGL': 'MODESNGL', 'PERCENTILE.INC': 'PERCENTILEINC', 'PERCENTILE.EXC': 'PERCENTILEEXC', 'QUARTILE.INC': 'QUARTILEINC', 'QUARTILE.EXC': 'QUARTILEEXC', 'RANK.EQ': 'RANKEQ', 'RANK.AVG': 'RANKAVG', 'CEILING.MATH': 'CEILINGMATH', 'FLOOR.MATH': 'FLOORMATH', 'NORM.DIST': 'NORMDIST', 'NORM.INV': 'NORMINV', 'NETWORKDAYS.INTL': 'NETWORKDAYSINTL', 'WORKDAY.INTL': 'WORKDAYINTL' })) {
@@ -383,12 +396,26 @@ class Book {
           if (!sh) return [[FormulaError.REF]];
           const ex = book.extentCache.get(sh) || book.extent(sh);
           const r2 = Math.min(ref.to.row - 1, Math.max(ex.r2, ref.from.row - 1)), c2 = Math.min(ref.to.col - 1, Math.max(ex.c2, ref.from.col - 1));
-          const out = [];
+          // A row read before is known, once all in it is worked out; so is a whole range, of the last few.
+          // They're shared: a function that writes in what it's given gets a copy (own, in engine()).
+          const c1 = ref.from.col - 1, id = `${c1}:${c2}`, out = [], all = `${sh.name}!${ref.from.row}:${r2}:${id}`;
+          if (book.rangesRead.has(all)) return book.rangesRead.get(all);
+          let of = book.rowsRead.get(sh);
+          if (!of) book.rowsRead.set(sh, of = new Map());
+          let known = of.get(id);
+          if (!known) of.set(id, known = new Map());
+          let sure = true;
           for (let r = ref.from.row - 1; r <= r2; r++) {
-            const row = [];
-            for (let c = ref.from.col - 1; c <= c2; c++) row.push(wrap(book.evalAt(sh, r, c)));
+            let row = known.get(r);
+            if (!row) {
+              row = [];
+              let whole = true;
+              for (let c = c1; c <= c2; c++) { row.push(wrap(book.evalAt(sh, r, c))); if (!book.worked(sh, K(r, c))) whole = false; }
+              if (whole) known.set(r, row); else sure = false;
+            }
             out.push(row);
           }
+          if (sure) { book.rangesRead.set(all, out); if (book.rangesRead.size > 16) book.rangesRead.delete(book.rangesRead.keys().next().value); }
           return out;
         },
       }));
@@ -399,13 +426,19 @@ class Book {
       const before = this.sheets.map((sh) => [...sh.spill.keys()].map((k) => `${k}:${sh.spill.get(k).rows}x${sh.spill.get(k).cols}`).join(',')).join('|');
       for (const sh of this.sheets) { sh.val = new Map(); sh.done = new Set(); this.extentCache.set(sh, this.extent(sh)); }
       this.stack = new Set();
+      this.rowsRead = new Map(); this.rangesRead = new Map();
       for (const sh of this.sheets) for (const [k, cell] of sh.cells) if (cell.f) this.evalAt(sh, rOf(k), cOf(k));
       const after = this.sheets.map((sh) => [...sh.spill.keys()].map((k) => `${k}:${sh.spill.get(k).rows}x${sh.spill.get(k).cols}`).join(',')).join('|');
       if (before === after) break;
       for (const sh of this.sheets) this.extentCache.set(sh, this.extent(sh));
     }
     for (const sh of this.sheets) delete sh.done;
-    this.stack = null;
+    this.stack = this.rowsRead = this.rangesRead = null;
+  }
+  // Whether a cell's value is final in this pass (not one that is still being worked out).
+  worked(sh, k) {
+    const cell = sh.cells.get(k), at = cell && cell.f ? k : cell && cell.v !== null && cell.v !== undefined ? undefined : sh.spillOf.get(k);
+    return at === undefined || (sh.done || sh.val).has(at);
   }
   evalAt(sh, r, c) {
     const k = K(r, c), cell = sh.cells.get(k);
@@ -483,11 +516,12 @@ class Book {
     if (!this.parser) this.recalc();
     this.extentCache = new Map(this.sheets.map((s) => [s, this.extent(s)]));
     this.stack = new Set();
+    this.rowsRead = new Map(); this.rangesRead = new Map();
     let v;
     this.depth = 1;
     try { v = this.parserAt(1).parse(String(f).replace(/^=/, ''), { sheet: sh.name, row: 1, col: 1 }, true); } catch (e) { v = e; }
     this.depth = 0;
-    this.stack = null;
+    this.stack = this.rowsRead = this.rangesRead = null;
     return this.norm(v);
   }
 }
@@ -748,6 +782,7 @@ class Sheets extends EventEmitter {
     this.meta = KEEP.readJson(this.metaFile, {}, KEEP.isMap);
     if (!this.meta.books) this.meta.books = {}; // abs path → {by, at, opened}
     this.open = new Map(); // abs path → Book (or a promise of one)
+    this.making = new Set(); // paths of sheets being made
     setInterval(() => this.tidy(), 60000).unref();
   }
   saveMeta() { try { KEEP.writeJson(this.metaFile, this.meta); } catch (e) { /* later */ } }
@@ -800,7 +835,11 @@ class Sheets extends EventEmitter {
     const dir = o.dir || this.dir;
     fs.mkdirSync(dir, { recursive: true });
     let p = path.join(dir, `${name}.xlsx`);
-    for (let n = 2; fs.existsSync(p); n++) p = path.join(dir, `${name} ${n}.xlsx`);
+    for (let n = 2; fs.existsSync(p) || this.making.has(p); n++) p = path.join(dir, `${name} ${n}.xlsx`);
+    this.making.add(p); // (two made at once with one name are two sheets)
+    try { return await this.make(p, o); } finally { this.making.delete(p); }
+  }
+  async make(p, o) {
     const book = new Book(p, { by: o.by });
     if (o.from) {
       const src = new Book(o.from);
@@ -810,6 +849,7 @@ class Sheets extends EventEmitter {
     if (o.rows) setRows(book, book.sheets[0], 0, 0, o.rows);
     book.recalc();
     await save(book);
+    book.savedAt = fs.statSync(p).mtimeMs;
     this.open.set(p, book);
     this.remember(p, { by: o.by || YOU, at: Date.now(), opened: Date.now() });
     this.emit('list');
@@ -841,15 +881,21 @@ class Sheets extends EventEmitter {
     b.last = Date.now();
     let st;
     try { st = fs.statSync(b.file); } catch (e) { return b; }
+    // Read once for all who wait for it: a second reading would undo what the first one changed since.
     if (Math.abs(st.mtimeMs - b.savedAt) > 1 && !b.saving && !b.pending) {
-      const nb = new Book(b.file);
-      try { await load(nb); } catch (e) { return b; }
-      Object.assign(b, { sheets: nb.sheets, xl: nb.xl, xlTabs: nb.xlTabs, xlLast: nb.xlLast, csv: nb.csv, readOnly: nb.readOnly, savedAt: st.mtimeMs, undoStack: [], redoStack: [], by: 'Outside Pylon', at: st.mtimeMs });
-      b.recalc();
-      b.version++;
-      this.emit('change', { file: b.file, by: 'Outside Pylon', full: true });
+      if (!b.reading) b.reading = this.reread(b, st).finally(() => { b.reading = null; });
+      await b.reading;
     }
     return b;
+  }
+  async reread(b, st) {
+    const nb = new Book(b.file);
+    try { await load(nb); } catch (e) { return; }
+    if (b.pending || b.saving) return; // (changed here meanwhile: that stays)
+    Object.assign(b, { sheets: nb.sheets, xl: nb.xl, xlTabs: nb.xlTabs, xlLast: nb.xlLast, csv: nb.csv, readOnly: nb.readOnly, savedAt: st.mtimeMs, undoStack: [], redoStack: [], by: 'Outside Pylon', at: st.mtimeMs });
+    b.recalc();
+    b.version++;
+    this.emit('change', { file: b.file, by: 'Outside Pylon', full: true });
   }
   tidy() {
     for (const [p, b] of this.open) if (!(b instanceof Promise) && !b.pending && !b.saving && Date.now() - (b.last || 0) > 10 * 60000 && !(b.watchers > 0)) this.open.delete(p);
@@ -1249,4 +1295,4 @@ function editText(v, z) {
 
 module.exports = { Sheets, Book, tabName, load, save, exportBook, textRows, toHtml, K, rOf, cOf, COLS, ROWS, colName, colIndex, addr, parseCell, parseRange, rangeName, quoteSheet,
   moveFormula, shiftFormula, renameInFormula, parseInput, display, plain, isErr, setRows, setCell, RICH, keepRich, clearRange, formatRange, shift, sortRange, fillRange, pasteCells, moveCells,
-  describe, readRange, findIn, snapshot, cellView, rangeIn, parseDelimited, READABLE };
+  describe, readRange, findIn, snapshot, cellView, rangeIn, parseDelimited, isFormat, sepOf, textOf, READABLE };
