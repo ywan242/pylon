@@ -16,7 +16,7 @@ const problems = [], ok = (v, what) => { if (!v) problems.push(what); };
     const OWN = require('../src/own-start'), home = `${T}/data/own`;
     ok(OWN.where() === '/', `Before its folder is there it starts in ${OWN.where()}`);
     fs.mkdirSync(`${home}/left`, { recursive: true }); fs.writeFileSync(`${home}/AGENTS.md`, 'left');
-    OWN.setUp(`${T}/data`);
+    require('../src/maker-place').setUp(`${T}/data`); OWN.setUp(`${T}/data`); // (both, as Pylon does at its start)
     ok(OWN.where() === home && fs.readdirSync(home).join() === '.git', `Its folder is ${OWN.where()}, with ${fs.readdirSync(home)}`);
     const git = (...a) => require('child_process').spawnSync('git', ['-C', home, ...a], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: T } }).stdout.trim();
     ok(git('rev-parse', '--show-toplevel') === home, `git goes on above it, to ${git('rev-parse', '--show-toplevel')}`);

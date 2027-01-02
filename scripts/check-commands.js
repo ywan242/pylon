@@ -68,6 +68,8 @@ function said(s) {
   }
   return out;
 }
+// The helps in src/pylon.js are written for a Mac: on a server they're given out with its own words in place of those, so they're read with them here too.
+const { PUT, fit } = require('../src/server-words'), given = (line) => Object.keys(PUT).reduce((l, k) => fit(k, l), line);
 const sources = [];
 const walk = (p) => { const st = fs.statSync(p); if (st.isDirectory()) { for (const f of fs.readdirSync(p)) if (f !== 'node_modules' && !f.startsWith('.')) walk(path.join(p, f)); } else if (/\.(js|md|html|json)$/.test(p)) sources.push(p); };
 for (const d of ['src', 'templates', 'bin']) { const p = path.join(__dirname, '..', d); if (fs.existsSync(p)) walk(p); }
@@ -76,6 +78,7 @@ for (const p of sources) {
   fs.readFileSync(p, 'utf8').split('\n').forEach((line, i) => {
     if (/\.js$/.test(p) && /^\s*(\/\/|\*)/.test(line)) return; // a comment isn't said to anyone
     if (/\.js$/.test(p)) line = line.replace(/\s\/\/\s.*$/, ''); // nor one at a line's end
+    if (rel === path.join('src', 'pylon.js')) line = given(line);
     for (const m of line.matchAll(/(?:^|[\s`'"(:>\[])pyl ([a-z][^\n`]*)/g)) {
       const a = said(m[1]);
       if (!a.length || /\$\{|[?(\\|]/.test(a[0])) continue; // a pattern that reads commands, or a name filled in

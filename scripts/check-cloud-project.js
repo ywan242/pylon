@@ -16,6 +16,7 @@ const { Online, vaultFor, guess } = require('../src/cloud-project');
 const { makePage } = require('../src/cloud-project-page');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cloud-project-')), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), copy = (x) => JSON.parse(JSON.stringify(x));
+fs.mkdirSync(path.join(dir, 'data')); require('../src/maker-place').setUp(path.join(dir, 'data')); // (as Pylon does at its start)
 const b64 = (v) => Buffer.from(v).toString('base64url'), sha = (v) => crypto.createHash('sha256').update(v).digest('hex');
 let n = 0;
 const fresh = () => { const d = path.join(dir, String(++n)); fs.mkdirSync(d); return d; };
