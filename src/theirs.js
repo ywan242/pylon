@@ -17,6 +17,7 @@ const { checkData, RANGES, AS } = require('./dashboards');
 
 const MANY = 300, PIECE = 240 * 1024, HOLD = 60000, HELD = 100 * 1024 * 1024, MOST = 20;
 const KN = require('./kinds');
+const NF = require('./note-files');
 const KINDS = ['design', 'note', 'sheet', 'dashboard'];
 // Known to be there, by name, and opened only on the owner's Mac.
 const FAR = KN.KINDS.map((k) => k.kind).filter((k) => !KINDS.includes(k)), CARDS = KINDS.concat(FAR);
@@ -163,7 +164,7 @@ class Parts {
       if (kind === 'sheet') await B.sheets.flush(this.file(kind, ws, item)); // an edit of a moment ago
       let f;
       try { f = this.o.copy({ kind, ws, item, title, file: kind === 'design' ? B.designs.full(item) : this.file(kind, ws, item) }, dir); } catch (e) { throw new Error(/50 MB/.test(e.message) ? `${title} is over 50 MB. It can’t be opened from here.` : `${title} can’t be opened from here.`); }
-      if (kind === 'note') return out({ text: fs.readFileSync(f, 'utf8') });
+      if (kind === 'note') { const text = fs.readFileSync(f, 'utf8'); return out({ text, files: NF.pack(B.notes, item, text) }); }
       if (kind === 'sheet') return out({ ext: path.extname(f).toLowerCase(), file: fs.readFileSync(f).toString('base64') });
       const { Designs } = require('./designs'), S = new Designs(dir), at = path.basename(f);
       return out({ boards: S.meta(at).boards.map((b) => ({ id: b.id, title: b.title, w: b.w, h: b.h, html: safe(() => S.shown(at, b.id)) })) });
@@ -210,7 +211,7 @@ const commentsOut = (c) => ({ id: c.id, on: c.on, items: (c.items || []).map((x)
 function open(buf) {
   const x = JSON.parse(buf.toString('utf8')), title = str(x && x.title, 200) || 'Untitled';
   if (!x || !KINDS.includes(x.kind)) throw new Error('That can’t be shown here.');
-  if (x.kind === 'note') return { kind: 'note', title, text: str(x.text, 5e6) };
+  if (x.kind === 'note') return { kind: 'note', title, text: str(x.text, 5e6), files: NF.unpack(x.files) };
   if (x.kind === 'sheet') return { kind: 'sheet', title, ext: ['.xlsx', '.csv', '.tsv'].includes(x.ext) ? x.ext : '.xlsx', file: Buffer.from(str(x.file, 7e7), 'base64') };
   if (x.kind === 'design') { const seen = new Set(); return { kind: 'design', title, boards: list(x.boards, 500).map((b) => ({ id: str(b.id, 120), title: str(b.title, 200) || 'Artboard', w: Math.min(10000, Math.max(50, num(b.w) || 1280)), h: num(b.h) > 0 ? Math.min(50000, Math.max(50, b.h)) : 0, html: str(b.html, 6e7) })).filter((b) => /^[a-z0-9][a-z0-9-]*$/.test(b.id) && !seen.has(b.id) && seen.add(b.id)) }; }
   const size = (n, most) => Math.min(most, Math.max(1, Math.round(num(n)) || 1));
@@ -221,7 +222,7 @@ function store(c) {
   if (c.kind === 'sheet') return { dir: '', table: (tab, want) => sheet(c, { op: 'table', tab, want }) };
   if (c.kind === 'design') return { dir: '', theirs: true, exists: () => true, meta: () => ({ title: c.title, at: c.at || 0, boards: c.boards.map(({ html, ...b }) => b) }), shown: (i, id) => { const b = c.boards.find((x) => x.id === id); if (!b) throw new Error('That artboard isn’t in the design any more.'); return b.html; },
     boardOf: (i, name) => { const q = low(name), b = c.boards.find((x) => x.id === q) || c.boards.find((x) => low(x.title) === q); return b ? { id: b.id, title: b.title, w: b.w, h: b.h } : null; } };
-  return { dir: '', get: () => ({ rel: '', title: c.title, text: c.text, at: c.at || 0 }), read: () => c.text };
+  return { dir: '', get: () => ({ rel: '', title: c.title, text: c.text, at: c.at || 0 }), read: () => c.text, held: () => c.files || new Map() };
 }
 // A sheet's copy, as a table to look at or on its way out (src/theirs-sheet.js: a). It's in a file only while that takes.
 async function sheet(c, a) {

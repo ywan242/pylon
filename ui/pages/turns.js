@@ -5,7 +5,7 @@
 // user is never in it: their own messages, cards, files, and the answer.
 const TURNS = typeof require === 'function' && typeof module !== 'undefined' ? require('./steps.js') : { shells };
 const theirs = (s) => s.kind === 'you' && !s.from && s.by !== 'pylon'; // the user's own words (or a guest's)
-const WORK = new Set(['cmd', 'sent', 'agent', 'crew', 'changed', 'signup']);
+const WORK = new Set(['cmd', 'sent', 'agent', 'crew', 'changed', 'signup', 'online']);
 const cutOff = (s) => s.kind === 'cmd' && s.state === 'error' && String(s.out || '').trim() === 'Stopped.';
 // A turn begins with what the user says; with an agent's message, or an answer to a card, only when the one before it was over
 // (s.in: whether it came in while the agent worked). The cards of what it made come after its answer: last is the step before those.

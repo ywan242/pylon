@@ -110,7 +110,7 @@ function setSideHidden(on) {
 // Pages with no tab row above them: those that are one page (Home, a task, Settings…), and a
 // connection's own page, or an app's list, while nothing else of it is open (a site, a memo, a
 // terminal, a note bring the row).
-const BARE = new Set(['home', 'task', 'calendar', 'files', 'sheets', 'settings']);
+const BARE = new Set(['home', 'task', 'calendar', 'files', 'sheets', 'settings', 'cloud']);
 const BARE_ALONE = new Set(['project', 'connection', 'notes', 'designs', 'dashboards', 'videos']);
 const bare = (t) => !!t && (BARE.has(kindOf(t)) || (BARE_ALONE.has(kindOf(t)) && srcTabs(srcOf(t)).length <= 1));
 function pageBounds(t) {

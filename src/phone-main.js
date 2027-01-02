@@ -16,6 +16,9 @@ const { IS_SOUND } = require('../ui/pages/sounds');
 const { limitsOf } = require('../ui/pages/limits');
 const SHAPE = require('./sound-shape');
 const { withCsp } = require('./ground');
+const NP = require('./note-page');
+const ACCOUNT = require('./account-main');
+const { PhoneCloud } = require('./phone-cloud');
 // Handed in (main.js, give):
 //   agents-main: offMay agentMake
 //   ai-main: aiView aiKey AI_NAME aiPaused
@@ -160,7 +163,15 @@ function pinSeen(key) {
   if (!p) throw new Error('That isn’t pinned any more.');
   return kind === 'calendar' ? { kind: 'event', ws, store: THINGS.store('event', ws), item: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, name: p.name, mac: devices.name() } : thingSeen({ kind, ws, item: item.join('|'), title: p.name });
 }
+// in: a picture or file in a note that's seen there (note-files.js).
 function phoneSeen(id, a) {
+  const x = phoneThing(id, a);
+  if (!a.in) return x;
+  const f = x.kind === 'note' && NP.fileIn(x.store, x.item, a.in);
+  if (!f) throw new Error('That isn’t there any more.');
+  return { kind: 'file', file: f, name: NP.nameIn(x.store, x.item, a.in), root: x.store.dir };
+}
+function phoneThing(id, a) {
   if (a.pin) return pinSeen(a.pin);
   const t = phoneMay(id), card = ['answer', 'about'].includes(a.what), s = t && !card && phoneAt(t, a.at), gone = () => { throw new Error('That isn’t there any more.'); };
   if (!s && !card) gone();
@@ -193,6 +204,7 @@ async function phoneThere(t, a) {
   if (!k) throw new Error('That isn’t there any more.');
   const { x, c } = await theirsCopy(t, k);
   if (!c) throw new Error(THEIRS.line(x, x.from));
+  if (a.in) { const y = c.kind === 'note' && c.files.get(a.in); if (!y || !y.data) throw new Error(y ? `It opens only on ${x.from}’s Mac.` : 'That isn’t there any more.'); return { kind: 'data', name: y.name, src: y.data }; }
   const store = THEIRS.store(c), b = on && on.board && !a.turned && c.kind === 'design' ? store.boardOf('', on.board) : null;
   return { kind: c.kind, store, item: `${t.id}|${k}|${x.at}`, name: c.title, board: b ? b.id : '' };
 }
@@ -225,7 +237,11 @@ async function phoneSound(id, a) {
 const limitsPhone = (ask) => Object.entries(ask ? usageAsk() : usageNow()).map(([ai, x]) => ({ ai, name: AI_NAME[ai], rows: limitsOf(x) })).filter((x) => x.rows.length);
 // (far: the AI it waits to be signed in to, on a server; its card only for the one on show.)
 const withFar = (t, far = t && farAi.of(t), card) => (far ? Object.assign(t, { far: card ? farAi.card(far) : { ai: far, name: AI_NAME[far] } }) : t);
+// The user's cloud on a phone, as this Mac's own pages show it.
+const phoneCloud = () => new PhoneCloud({ page: ACCOUNT.cloudPage, pageDo: ACCOUNT.cloudPageDo, side: ACCOUNT.cloudSide, aiPage: ACCOUNT.cloudAiPage, mine: () => ACCOUNT.mine(), mineDo: (a) => ACCOUNT.mineDo(a),
+  mac: () => devices.name(), project: ACCOUNT.projectOf, changed: () => devices.phones.cloud() });
 const forPhones = () => ({
+  cloud: phoneCloud(),
   ai: { needs: () => farAi.needs(phoneMay), opened: farAi.opened, code: farAi.code },
   name: () => devices.name(), spaces: () => workspaces.list().map((w) => ({ id: w.id, name: w.name })),
   past: (a) => pastList(a.before, a.n), pastNew: () => (needsPastNow() ? needsPastNow().newest() : ''),

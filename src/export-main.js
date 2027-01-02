@@ -7,6 +7,7 @@ const { execFile } = require('child_process');
 const { dialog, app, shell } = require('electron');
 const DX = require('./design-export');
 const SH = require('./sheets');
+const NF = require('./note-files');
 const THEIRS = require('./theirs');
 const { shotFile } = require('./shots');
 const { toWord } = require('./convert');
@@ -23,11 +24,10 @@ main{max-width:720px;margin:0 auto;padding:48px 32px}h1{font-size:30px;line-heig
 p{margin:0 0 12px}ul,ol{margin:0 0 12px;padding-left:24px}li{margin:2px 0}table{border-collapse:collapse;width:100%;margin:0 0 14px;font-size:14px}
 th,td{border-bottom:1px solid #EDEDEA;padding:7px 10px;text-align:left}[align=right]{text-align:right}[align=center]{text-align:center}th{background:#FAFAF8;font-weight:600}code{font:13px ui-monospace,Menlo,monospace;background:#F3F3F0;padding:1px 4px;border-radius:4px}
 pre{background:#F7F7F5;padding:12px 14px;border-radius:8px;overflow:auto}pre code{background:none;padding:0}blockquote{margin:0 0 12px;padding-left:14px;border-left:3px solid #E2E2DE;color:#5D6067}
-a{color:#B4441E}input[type=checkbox]{margin-right:8px}li:has(> input[type=checkbox]){list-style:none;margin-left:-20px}`;
-function noteHtml(rel, store) {
-  const { marked } = require('marked');
-  const n = (store || notes).get(rel);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${n.title.replace(/</g, '&lt;')}</title><style>${NOTE_CSS}</style></head><body><main>${marked.parse(n.text.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, ''), { gfm: true })}</main></body></html>`;
+a{color:#B4441E}img{max-width:100%;border-radius:6px}.gone{color:#8A8D93}input[type=checkbox]{margin-right:8px}li:has(> input[type=checkbox]){list-style:none;margin-left:-20px}`;
+function noteHtml(rel, store, mark) {
+  const S = store || notes, n = S.get(rel);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${n.title.replace(/</g, '&lt;')}</title><style>${NOTE_CSS}</style></head><body><main>${NF.toHtml(n.text, S.held(rel), mark)}</main></body></html>`;
 }
 async function renderNote(rel, fn, store) {
   const { BrowserWindow } = require('electron');
@@ -39,13 +39,14 @@ async function renderNote(rel, fn, store) {
 }
 // Export: PDF, Word, Markdown, a web page.
 async function exportNote(rel, as, out, store) {
-  if (as === 'md') { fs.writeFileSync(out, (store || notes).read(rel)); return out; }
+  if (as === 'md') { const S = store || notes; fs.writeFileSync(out, S.read(rel)); NF.beside(S.held(rel), path.dirname(out)); return out; }
   if (as === 'html') { fs.writeFileSync(out, noteHtml(rel, store)); return out; }
   if (as === 'pdf') { const buf = await renderNote(rel, (w) => w.webContents.printToPDF({ printBackground: true, pageSize: 'A4', margins: { marginType: 'default' } }), store); fs.writeFileSync(out, buf); return out; }
   if (as === 'docx') {
     const tmp = path.join(os.tmpdir(), `pyl-note-${process.pid}-${Date.now()}.html`);
-    fs.writeFileSync(tmp, noteHtml(rel, store));
-    try { await toWord(tmp, out); }
+    const pics = require('./note-word').pictures();
+    fs.writeFileSync(tmp, noteHtml(rel, store, pics.mark));
+    try { await toWord(tmp, out); await pics.into(out); }
     finally { try { fs.unlinkSync(tmp); } catch (e) { /* gone */ } }
     return out;
   }

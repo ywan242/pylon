@@ -9,6 +9,7 @@ const MENUBAR = require('./menubar');
 const THEIR_AI = require('./their-ai');
 const TROUBLE = require('./trouble');
 const ORDER = require('./order');
+const ACCOUNT = require('./account-main');
 // Handed in (main.js, give):
 //   ai-main: aiNeeds aiPaused
 //   asks-main: cardsWaiting needsList
@@ -72,6 +73,7 @@ function tabView(t) {
   else if (k === 'file') v.title = (param(t, 'name') || '').split('/').pop() || (param(t, 'f') || '').split('/').pop() || 'File';
   else if (k === 'theirs') v.title = t.title && !/^browser:/.test(t.title) ? t.title : 'Shared';
   else if (k === 'settings') v.title = 'Settings';
+  else if (k === 'cloud') v.title = t.wc.getTitle() || 'Pylon Cloud';
   else if (k === 'look') v.title = 'Design';
   else if (k === 'app') {
     // An app made for Pylon: its name, its letter, and what its page put in the bar (pylon.frame).
@@ -122,8 +124,8 @@ function pylState() {
     conns: conns.list().filter((c) => !(c.kind === 'app' && OFF_SIDE.has(c.app))).map((c) => Object.assign({ id: c.id, setup: settingUp ? settingUp.view(c) : null, need: connNeeds(c), here: inNow(c), name: c.name, kind: c.kind, where: whereIs(c), state: c.state || '', stateNote: c.stateNote || '', working: working.has(c.id), ask: waiting.connsOn.has(c.id), hosts: c.kind === 'web' ? c.hosts || [] : undefined, own: !!c.partition, ws: c.kind === 'app' ? undefined : wsOf(c), created: c.created || 0, usedAt: c.usedAt || 0, site: siteOf(c), svc: SV.serviceOf(c, conns.list()), about: c.kind === 'app' && APPS[c.app] ? APPS[c.app].blurb || '' : undefined }, look(c)))
       .concat(apps ? apps.sidebar().map((a) => Object.assign(a, { working: false, ask: false, created: 0, usedAt: 0 }, look({ id: a.id, name: a.name, icon: a.icon }))) : []),
     files: { page: filesShown(act) }, pins: { rows: pinRows(), on: pinShown(act) },
-    tasks: taskList(activeTask), needs: needsList().length, projects: projectList(), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setNeeds: settingsNeedsNow() + aiNeeds(), prefs: prefs(), ws: wsView(), pylOnPath: pylOnPathNow(),
-    devices: devices ? devices.view(usedThere()) : null,
+    tasks: taskList(activeTask), needs: needsList().length, projects: projectList(), connsWs: workspaces.get(connsFilter) && !workspaces.isHidden(connsFilter) ? connsFilter : '', looseCount: srcTabs('loose').length, setNeeds: settingsNeedsNow() + aiNeeds() + ACCOUNT.mineNeeds(), prefs: prefs(), ws: wsView(), pylOnPath: pylOnPathNow(),
+    devices: devices ? { ...devices.view(usedThere()), cloud: ACCOUNT.cloudSide() } : null, // (cloud: whether one is on offer, and theirs)
     talk: talkHere(),
     update: updater && updater.state().ready ? updater.state().ready : '',
     // A website and its APIs, grouped in the sidebar: site → its name.
@@ -131,7 +133,7 @@ function pylState() {
   };
 }
 // All of them, in the user's order.
-const projectList = () => ORDER.projects(projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, created: x.created, ...(ofPylon(x) ? { pylon: true } : {}) })).concat(theirsLive()));
+const projectList = () => ORDER.projects(projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, created: x.created, ...(ofPylon(x) ? { pylon: true } : {}), ...((m) => m && { online: m })(ACCOUNT.onlineMark(x.id)) })).concat(theirsLive()));
 /* An agent of someone else's project (src/visit.js): a conversation of kind 'there', whose work runs on their Mac. Kept as at
    rest, so nothing here takes it for one of its own at work; what it's at is worked out here, for the screens. */
 const thereOn = (t) => !!visits && visits.seen(t.there.v);
@@ -172,6 +174,7 @@ function dockDot() {
   const n = needsList().length;
   DOCK.count('here', n);
   MENUBAR.show(n, atWork());
+  if (devices) devices.home.needs(n);
   if (devices) for (const s of devices.home.seated()) if (s.badge !== n) { s.badge = n; s.out('badge', { n }); }
 }
 

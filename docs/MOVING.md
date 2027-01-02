@@ -86,13 +86,16 @@ The user ticks workspaces and presses one button; then nothing is asked. An agen
 looked at once more, for what was written meanwhile. Each part that belongs together (a project with its agents and their teams) is a trip of its own, one at
 a time. One at work is waited for while the rest goes. What failed three times is said, and holds nothing up.
 
-- `move-able` → `[{ ws, name, agents, projects, archived, busy, stays }]`. archived: how many archived agents go too. stays: why it's better left here, or ''.
-- `move-ws` `{ home, ws: [ids], dir: 'to' | 'back', keysSeen }`: starts it, or has what didn't go tried again. → as `moves`.
-- `moves` `home` → `[{ ws, name, dir, done, total, archived, now, things, waits, state, err, step, missing, left, hooks, stays, beside }]`. done and total: agents, without the archived ones: archived says how many of those went.
+- `move-able` → `[{ ws, name, ais, agents, projects, archived, busy, stays }]`. ais: what its agents run on. archived: how many archived agents go too. stays: why it's better left here, or ''.
+- `move-ws` `{ home, ws: [ids], dir: 'to' | 'back', keysSeen, names }`: starts it, or has what didn't go tried again. → as `moves`. names: for the way back, also
+  workspaces that are only there (`ws` is '' in `moves` then): each is made here as its things come.
+- `moves` `home` → `[{ ws, name, dir, began, done, total, archived, now, things, waits, state, err, step, missing, left, unread, hooks, stays, beside }]`. done and total: agents, without the archived ones: archived says how many of those went.
   now: on their way. things: what the workspace holds is on its way (now is empty then). stays: what stays where it was, in
   words. beside: what was changed in both places, so it's there twice, by its new name. waits: still at work. missing: what isn't signed in there (`{ name, kind, host }`). left: files that
-  may hold keys, left behind. hooks: paused there.
-- `move-there` `home` → how many agents are at work there. `move-stop` `{ home, names }`.
+  may hold keys, left behind. unread: files that couldn't be read. hooks: paused there.
+- `move-there` `home` → how many agents are at work there, or a guess when it doesn't answer. `move-left` `home` → `{ agents, projects }` that are only there, and `back`: the workspaces there with anything in them, by name, and `lost`: what no move takes along, `[{ ws, what }]` in words (Downloads, one-off jobs, a comment an agent is at work on, Set aside, changes never joined, and an archived agent or project that's still only there; not links, pins or a yes to a tile: those are set again in a moment); no answer: it fails.
+- `move-forget` `home`: that Pylon was removed. What was on its way there or back is given up, and the agents that rested for it work here again. (The page of a Pylon in the cloud asks it, no other.)
+- `move-stop` `{ home, names }`: named, also one that's over without all of it gone stays here, and has no error any more.
 - A page hears `moves` (with the home's id) when something moved on.
 
 ## Worth knowing

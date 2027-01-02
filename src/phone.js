@@ -8,14 +8,14 @@
 // What it looks at is sent again whenever it changes, only the part that did.
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
-const { Link } = require('./link');
+const { Link, Room } = require('./link');
 const { push, cleanSub } = require('./push');
 const STEPS = require('../ui/pages/steps.js');
 const { mayTake } = require('../ui/pages/offline.js');
 const { turnsOf, aheadOf, listOf, compactedOnce, setsLast } = require('../ui/pages/turns.js');
 const { tail } = require('./suggested');
 const { WordsOut } = require('./words-out');
-const { mailIn, single } = require('./mailbox');
+const { mailIn, single, MailIn } = require('./mailbox');
 
 const V = 1; // what's said between the two: the phone's app may be newer or older than this Pylon
 const IN_USE = 5 * 60000, SOON = 200;
@@ -128,6 +128,7 @@ function maker(t, mac, each) {
       else if (s.kind === 'agent') out.push({ k, t: 'did', text: `Subagent: ${s.title}`, bad: s.state === 'error' ? 1 : 0, list: [], going: s.state === 'run', sign: s.state === 'run' ? 'run' : s.state === 'error' ? 'bad' : 'ok' });
       else if (s.kind === 'crew' && s.op === 'msg') out.push({ k, t: 'msg', who: s.from, text: s.text, files: [], things: [], at: s.at });
       else if (s.kind === 'signup') out.push({ k, t: 'did', text: `Signed up to ${s.name}${s.as ? ` as ${s.as}` : ''}`, bad: 0, list: [], sign: 'ok' });
+      else if (s.kind === 'online') out.push({ k, t: 'did', text: `${s.name} ${s.what === 'domain' ? 'has its own domain' : 'is online'}: ${s.to}`, bad: 0, list: [], sign: 'ok' });
       else if (s.kind === 'setup') out.push({ k, t: 'setup', name: s.name, task: s.task, set: (t.setups || {})[s.task] || null });
       else if (s.kind === 'changed') out.push({ k, t: 'did', text: `Changed ${(s.names || []).join(', ') || 'it'}`, bad: 0, list: [], sign: 'ok' });
       else if (s.kind === 'note' && s.text) out.push({ k, t: 'meta', text: s.text, bad: s.tone === 'error' });
@@ -273,7 +274,7 @@ function homeOf(rows, spaces, mac, projects, pins, ai) {
     const walk = (p, d) => { for (const r of mine.filter((x) => (ids.has(x.parent) ? x.parent : '') === p).sort((a, b) => a.n - b.n)) { out.push({ id: r.id, name: r.name, d, ...(r.project ? { pj: r.project } : {}), line: lineOf(r.task), mark: r.status === 'needs' || r.task.far ? 'needs' : r.status === 'running' ? 'work' : r.paused ? 'paused' : r.unseen ? 'new' : '', ...(r.paused ? { paused: r.paused } : {}) }); walk(r.id, d + 1); } };
     walk('', 0);
     const all = (projects || []).filter((x) => x.ws === w.id), at = (x) => all.indexOf(x); // (at: its place among them all)
-    const pj = all.filter((x) => !x.there).map((x) => ({ id: x.id, name: x.name, at: at(x), ...(x.pylon ? { pylon: true } : {}) }));
+    const pj = all.filter((x) => !x.there).map((x) => ({ id: x.id, name: x.name, at: at(x), ...(x.pylon ? { pylon: true } : {}), ...(x.online ? { online: x.online } : {}) }));
     // Someone else's, shared with the user, are apart: they have no page of their own.
     const th = all.filter((x) => x.there).map((x) => ({ id: x.id, name: x.name, at: at(x), from: x.there.from, ...(x.there.on ? {} : { off: true, since: x.there.since }) }));
     const pn = (pins || []).filter((x) => x.ws === w.id).map((x) => ({ key: x.key, look: x.look, name: x.name, ...(x.project ? { pj: x.project } : {}) }));
@@ -307,7 +308,9 @@ class Phone {
 // o: { name(), rows(), spaces(), task(id) (null: not one a phone may see), steps(id) (its steps, as they are), say(id, text, files), answer(id, a, name), asked(id, q): that question still waits, decline(id, q, name),
 //      ai: { needs(), opened(ai), code(ai, code) } (farsign-main.js),
 //      pins() (those it can open; view and bytes take one's key, a.pin, for no conversation),
-//      run: { start(id, cmd, said), stop(id, force), answer(id, q, yes), out(id, cmd, said) }, stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, view(id, a), bytes(id, a) (phone-view.js), page(id, does, a) (phone-page.js), livePage(id) (the tab it may use now), far() (site-far.js), touched(tab), signAct(id, q, act) (a button of a sign-in's card), keep(device), off(device), pushKeys() }
+//      run: { start(id, cmd, said), stop(id, force), answer(id, q, yes), out(id, cmd, said) }, stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, view(id, a), bytes(id, a) (phone-view.js), page(id, does, a) (phone-page.js), livePage(id) (the tab it may use now), far() (site-far.js), touched(tab), signAct(id, q, act) (a button of a sign-in's card), keep(device), out(device) (it disconnected itself), off(id) (an agent off the list), pushKeys(),
+//      cloud: phone-cloud.js's,
+//      pylons() → { list, gone } (the user's in the cloud), pylonJoin(device, { id, room }), phonesAre(device, a) }
 // 'change' (phone): it began or stopped using this Pylon.
 class Phones extends EventEmitter {
   constructor(o) {
@@ -330,6 +333,8 @@ class Phones extends EventEmitter {
     const did = (fn) => async (a) => { p.used = Date.now(); if (!p.on && l.isOpen) { p.on = true; this.emit('change', p); } return fn(a || {}); };
     // What's on its screen: the list, or one conversation (talk), so far back (want). It's sent as it is, then as it changes.
     l.handle('look', did((a) => {
+      // (own: the Mac that brought this phone isn't on it any more, so it takes this Pylon's own key for notifications.)
+      if (a.own && d.pushKeys) { d.pushKeys = null; d.push = null; this.o.keep(d); }
       const talk = a.talk && this.o.task(String(a.talk)) ? String(a.talk) : '', T = talk && this.o.task(talk);
       // (to: a step to go to. So many that the list begins before it: lastOf.)
       const to = T && a.to >= 0 ? Math.max(0, Math.min(Math.floor(a.to), T.steps.length - 1) - 6) : -1;
@@ -342,7 +347,8 @@ class Phones extends EventEmitter {
       if (p.talk) this.o.seen(p.talk);
       this.o.looked(); p.limits = JSON.stringify(this.o.limits());
       setImmediate(() => this.send(p));
-      return { v: V, mac: this.o.name(), talk: p.talk, want, push: !!d.push, key: this.o.pushKeys().pub, voice: this.o.talk(), limits: JSON.parse(p.limits) };
+      const cloud = this.o.cloud ? this.o.cloud.brief() : null; p.brief = JSON.stringify(cloud);
+      return { v: V, ...(cloud ? { cloud } : {}), offs: true, mac: this.o.name(), talk: p.talk, want, push: !!d.push, key: (d.pushKeys || this.o.pushKeys()).pub, voice: this.o.talk(), limits: JSON.parse(p.limits) };
     }));
     // The sheet with how much of the AIs' plans is used opened: what's known now; what's new comes as the event limits.
     l.handle('limits', did(() => { const v = this.o.limits(true); p.limits = JSON.stringify(v); return v; }));
@@ -366,7 +372,7 @@ class Phones extends EventEmitter {
     l.handle('now', did((a) => { may(a.id); return this.o.now(String(a.id), String(a.qid)); }));
     l.handle('pic', did((a) => { may(a.id); return this.o.pic(String(a.id), String(a.at), a.n | 0, ['thing', 'answer', 'about'].includes(a.what) ? a.what : 'file', !!a.big); }));
     // What's shown there, looked at: an artboard, a page, a note, a sheet; or a file, a piece at a time.
-    const one = (a) => ({ at: String(a.at), n: a.n | 0, what: ['thing', 'link', 'answer', 'about'].includes(a.what) ? a.what : 'file', to: String(a.to || ''), ...(a.pin ? { pin: String(a.pin) } : {}) });
+    const one = (a) => ({ at: String(a.at), n: a.n | 0, what: ['thing', 'link', 'answer', 'about'].includes(a.what) ? a.what : 'file', to: String(a.to || ''), ...(a.in ? { in: String(a.in).slice(0, 2000) } : {}), ...(a.pin ? { pin: String(a.pin) } : {}) });
     // (Something pinned is in no conversation: it's asked for by its pin, and seen only while it's pinned, phone-main.js.)
     const from = (a) => { if (a.pin) return ''; may(a.id); return String(a.id); };
     l.handle('view', did((a) => this.o.view(from(a), Object.assign(one(a), { part: a.part | 0, turned: !!a.turned, want: Math.min(5000, a.want | 0) }))));
@@ -402,17 +408,26 @@ class Phones extends EventEmitter {
     l.handle('doing', did((a) => { const t = may(a.id), one = String(a.one || ''); return doingOf(t, one) || { gone: true }; }));
     // Where its notifications go (none: it doesn't want them).
     l.handle('push', did((a) => { const was = JSON.stringify(d.push || null); d.push = a.sub ? cleanSub(a.sub) : null; if (JSON.stringify(d.push) !== was) this.o.keep(d); return !!d.push; }));
-    l.handle('off', () => { setImmediate(() => this.o.off(d)); return true; });
-    l.on('open', () => { p.last = { first: p.last.first }; p.words.clear(); this.emit('change', p); });
+    // The user's other Pylons, for this phone to connect with by itself (phone-pylons.js); which there are comes as an event from then on.
+    l.handle('pylons', did(() => { const said = this.o.pylons(); p.pylons = JSON.stringify(said); return said; }));
+    l.handle('pylon-join', did((a) => this.o.pylonJoin(d, { id: String(a.id || ''), room: String(a.room || '') })));
+    // The user's cloud: its pages, and what their buttons do (phone-cloud.js).
+    l.handle('cloud', did((a) => this.o.cloud.open(p, a)));
+    l.handle('cloud-do', did((a) => this.o.cloud.press(p, a)));
+    l.handle('off', () => { setImmediate(() => this.o.out(d)); return true; });
+    l.on('open', () => { p.cloud = null; p.brief = undefined; p.last = { first: p.last.first }; p.words.clear(); this.emit('change', p); });
     l.on('lost', () => { this.unlive(p); if (p.on) { p.on = false; this.emit('change', p); } });
     l.room.on('gone', () => l.room.make(d.owner).catch(() => {}));
-    p.box = mailIn(d, l, () => this.o.keep(d)); // what was written on it while this Mac was away
+    p.box = mailIn(d, l, () => this.o.keep(d), { off: () => this.o.out(d) }); // what was written on it while this Mac was away
     l.start();
     return l;
   }
   remove(d) {
     const p = this.all.get(d.id);
-    if (!p) return;
+    if (!p) { // (not let in yet, since this start: devices.js)
+      if (d.room) { new MailIn({ key: d.key, relay: d.relay, owner: d.owner, mids: {} }).bye().catch(() => {}); new Room(d.relay, d.room).remove(d.owner); }
+      return;
+    }
     this.all.delete(d.id);
     // (Not there now: it finds on the relay that it's disconnected, and forgets what it kept of this Mac.)
     p.hush(); this.unlive(p); p.box.bye().catch(() => p.box.end(true));
@@ -427,7 +442,7 @@ class Phones extends EventEmitter {
     l.handle('file', (a) => this.file(p, a || {}));
     l.handle('say', single(async (a) => this.say(p, may(a.id), a)));
     l.handle('answer', (a) => { may(a.id); return a.choice === 'skip' && this.o.answer(String(a.id), { q: String(a.q), choice: 'skip', picked: [] }, p.name); });
-    return mailIn(d, l, () => this.o.keep(d));
+    return mailIn(d, l, () => this.o.keep(d), { phones: (a) => this.o.phonesAre(d, a) });
   }
 
   /* ---------- A page used from it, live (site-far.js) ---------- */
@@ -493,6 +508,8 @@ class Phones extends EventEmitter {
     const v = this.o.limits(), s = JSON.stringify(v);
     for (const p of on) if (p.limits !== s) { p.limits = s; p.link.event('limits', v); }
   }
+  // Something of the cloud changed: those that asked hear it.
+  cloud() { if (this.o.cloud) this.o.cloud.tell(() => this.open()); }
   // A card answered: the other phones that show it say where, for a moment.
   answered(id, q, by, not) { for (const p of this.open()) if (p.name !== not && p.talk === id) p.link.event('answered', { id, q, by }); }
 
@@ -502,7 +519,8 @@ class Phones extends EventEmitter {
     for (const { d } of this.all.values()) {
       if (!d.push) continue;
       const at = d.push;
-      push(this.o.pushKeys(), at, o).then((r) => { if (r === 'gone' && d.push === at) { d.push = null; this.o.keep(d); } else if (r !== 'ok') console.error('Phone notification:', r); }, (e) => console.error('Phone notification:', e.message));
+      // (py: which of the phone's Pylons says it)
+      push(d.pushKeys || this.o.pushKeys(), at, Object.assign({ py: d.room.slice(0, 12) }, o)).then((r) => { if (r === 'gone' && d.push === at) { d.push = null; this.o.keep(d); } else if (r !== 'ok') console.error('Phone notification:', r); }, (e) => console.error('Phone notification:', e.message));
     }
   }
 

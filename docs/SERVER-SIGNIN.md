@@ -38,6 +38,16 @@ real link: a phone opens a page only from the tap itself.
 - “This is a new code” is said once it's there; until then it's getting ready.
 - What couldn't begin is tried again after 6 seconds, then twice as long each time, 5 minutes at most.
 
+## From the Mac
+
+On the page of a Pylon in the cloud (docs/CLOUD-PYLON.md), without that Pylon being shown: `src/home-ai.js` answers over the connection, only
+the owner's own Macs, checked on the machine. It's the same sign-in as the one above: whoever presses second joins it.
+
+- `look` says how each AI is. `start` installs it first when it's missing. `page` gives the address and a code to type, `code` takes the
+  pasted one, `cancel` ends it. Nothing opens on the machine.
+- The Mac opens the address only when it's https at the AI's own site (`mayOpen`, src/cloud-page.js), and puts a code to type on the clipboard.
+- The address and the codes are in no log, no state and no error's words, on either side.
+
 ## Trying it
 
 `scripts/check-signin-far.js` (in `npm run check`) goes through it with made-up programs. What only a real account shows is the

@@ -514,7 +514,7 @@ async function start() {
     readSecret: (tab, ref) => tools.readSecret(tab, ref),
   });
   give({ pylon });
-  ACCOUNT.setUp({ settings, safe: sealer(), reach: (f, writing, ctx) => pylon.reach(f, writing, ctx), tell: () => { sendPages('account', null); MAIL_.told(); }, log: (how) => trace('account', how), toast, wake: HOOKS_.wake, hears: HOOKS_.hears, card: { signWaits: ASKS_.signWaits, prompt, answer, approvalWait: ASKS_.approvalWait, lateSaid, calledOff, sendPages, idle: macIdle, mac: () => (SCR.now().seat ? require('./link').deviceName() : '') } });
+  ACCOUNT.setUp({ move: MOVING_.movePage, signed: AI_.signedHere, copy: (t) => require('electron').clipboard.writeText(t), side: () => { pushState(); devices.placed(); devices.phones.cloud(); }, settings, safe: sealer(), reach: (f, writing, ctx) => pylon.reach(f, writing, ctx), tell: () => { sendPages('account', null); MAIL_.told(); devices.phones.cloud(); }, mine: () => { sendPages('cloud-mine', null); pushState(); devices.phones.cloud(); }, log: (how) => trace('account', how), toast, wake: HOOKS_.wake, hears: HOOKS_.hears, devices, vault, conns, projects: PROJECTS_, wsOf: (task) => wsFor({ task }), sendPages, reply: replyTask, open: (id) => TABS_.openTask(id), busy: (t) => RUN_.isBusy(t), ofPylon: WORKSPACES_.ofPylon, newAgent: (p) => send('agent-window', { ws: p.ws, project: p.id }), card: { signWaits: ASKS_.signWaits, prompt, answer, approvalWait: ASKS_.approvalWait, lateSaid, calledOff, sendPages, idle: macIdle, mac: () => (SCR.now().seat ? require('./link').deviceName() : '') } });
   try { crewOn().fresh(); } catch (e) { console.error('Crews:', e.message); }
   voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), trace: (...x) => trace('voice', ...x), onEvent: voiceEvent, acts: voiceActs(),
     run: (argv) => pylon.command(argv, { who: 'Pylon voice', onWait() {}, onResume() {} }) });
@@ -525,7 +525,7 @@ async function start() {
     bundle, wsNow, wsFor, tabs: () => tabs, conns: () => conns, pylon: () => pylon, me, pushState, PAGES, ROOT, designCss: (id) => design.css(workspaces.dir(workspaces.of(id || wsNow()).id)),
     taskDir: (id) => pylon.taskDir(id), commentOn, commentPins, agentAsk, sendAsks, askFocus, filesRoot: () => filesRoot,
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
-    shareMark: (ws, cmd) => (appShareNow() ? appShareNow().mark(ws, cmd) : null), catalogMark: (ws, cmd) => (catalogNow() ? catalogNow().mark(ws, cmd) : null),
+    shareMark: (ws, cmd) => (appShareNow() ? appShareNow().mark(ws, cmd) : null), catalogMark: (ws, cmd) => (catalogNow() ? catalogNow().mark(ws, cmd) : null), madeHere: SHARE_.madeHere, seller: ACCOUNT.seller, prompt,
     readySession, wsName: (id) => workspaces.of(id).name, openThing: openFor,
     onOpen: (ws, cmd, byYou) => { if (byYou) appOpened(ws, cmd, Date.now()); if (appShareNow() && shareNow()) appShareNow().offerUpdate(ws, cmd); if (catalogNow()) catalogNow().offerUpdate(ws, cmd); },
     web: appWeb,
@@ -648,8 +648,7 @@ async function start() {
   // Outside the data folder (the sandbox can't read that) and short enough for a socket path.
   const sock = path.join(os.homedir(), 'Library', 'Caches', 'Pylon', 'pyl-' + crypto.createHash('sha256').update(app.getPath('userData')).digest('hex').slice(0, 10) + '.sock');
   projJobs = makeJobs();
-  give({ projJobs });
-  movingStarts(); takeUp(); startHooks();
+  give({ projJobs }); movingStarts(); takeUp(); startHooks();
   mcp = await startMcp({ port: conf.port, sock, tokens: { [conf.token]: 'terminal' }, taskOf: (k) => taskKeys.get(k) || '', tools, onCall: onToolCall,
     // Each command runs in its own scope, so the cards it opens can be withdrawn if its caller
     // goes away: a card nobody is waiting on any more only gets in the way.

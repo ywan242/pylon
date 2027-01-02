@@ -8,9 +8,10 @@ const TALKS = 30, ITEMS = 60, LETTERS = 200000;
 const TALK = ['id', 'name', 'error', 'took', 'turn', 'said', 'cut', 'queue', 'news', 'paused'];
 
 // A database of its own: a phone page from before this one opens the other as it was.
-function kept() {
+// id: the Pylon's (phone/pylons.js); '': the Mac that was scanned.
+function kept(id) {
   let DB = null;
-  const open = () => DB || (DB = new Promise((yes) => { try { const r = indexedDB.open('pylon-kept', 1); r.onupgradeneeded = () => r.result.createObjectStore('kept', { keyPath: 'id' }); r.onsuccess = () => yes(r.result); r.onerror = () => yes(null); } catch (e) { yes(null); } }));
+  const open = () => DB || (DB = new Promise((yes) => { try { const r = indexedDB.open(id ? `pylon-kept-${id}` : 'pylon-kept', 1); r.onupgradeneeded = () => r.result.createObjectStore('kept', { keyPath: 'id' }); r.onsuccess = () => yes(r.result); r.onerror = () => yes(null); } catch (e) { yes(null); } }));
   const db = async (how, fn) => { const d = await open(); if (!d) return undefined; return new Promise((yes) => { try { const t = d.transaction('kept', how), x = fn(t.objectStore('kept')); t.oncomplete = () => yes(x && x.result); t.onerror = t.onabort = () => yes(undefined); } catch (e) { yes(undefined); } }); };
   const late = new Map(); // what came, kept a moment later: an agent at work changes its conversation all the time
   let timer = 0, rows = null, over = false;

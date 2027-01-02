@@ -30,7 +30,13 @@ const unit = (p) => (/^(?:Designs|Videos|Dashboards|Apps)\/[^/]+(?=\/)/.exec(p) 
 const loose = (p) => /^Dashboards\/[^/]+\/data\//.test(p); // (what its tiles read last: each Pylon reads it itself)
 const main = (p) => /^[^/]+\/[^/]+\/(design|video|dashboard)\.json$/.test(p);
 // more: of others. held: what Files holds to have a key in it; of others it's looked for here, in the same way.
-const list = (root, o = {}) => F.list(root, { only: WHERE.concat(o.more || []), skip: own, times: true, look: o.held && ((rel) => !ours(rel)), key: o.held && ((rel) => (ours(rel) ? o.held.has(rel) : !/(^|\/)\.git\//.test(rel) && holdsKey(path.join(root, rel)))) });
+const list = (root, o = {}) => F.list(root, { only: WHERE.concat(o.more || []), skip: own, times: true, quick: o.quick, look: o.held && ((rel) => !ours(rel)), key: o.held && ((rel) => (ours(rel) ? o.held.has(rel) : !/(^|\/)\.git\//.test(rel) && holdsKey(path.join(root, rel)))) });
+// Whether there's anything in it that goes, or would be named as it stays. more: of others.
+async function holds(B, more) {
+  if (B.calendar.entries.length || commented(B)) return true;
+  const l = await list(B.dir, { quick: true, more });
+  return Object.keys(l.files).length > 0 || l.left.some((x) => x.why === 'key');
+}
 
 /* ---------- The calendar: one file for all of it, so it goes entry by entry ---------- */
 // → { files: as a folder's list, text: { <name>: what's in it } }
@@ -76,16 +82,27 @@ function about(B, o) {
   for (const f of B.files.db.prepare("select rel, about, pinned from folders where about <> '' or pinned = 1").all()) folders[f.rel] = { about: f.about, pinned: f.pinned };
   return { notes, sheets, made, folders };
 }
+const filled = (dir) => { try { return fs.readdirSync(dir).some((n) => !n.startsWith('.')); } catch (e) { return false; } };
+const some = (l) => `${l.slice(0, 8).join(', ')}${l.length > 8 ? ` and ${l.length - 8} more` : ''}`;
+// What would be lost with this Pylon, as it doesn't go: the user's own, not what can be set again in a moment (links, pins, a yes).
+// o: { tasks: one-off jobs, agents: archived ones still here, open: comments an agent is at work on, aside, held: the names of projects
+// with something set aside, and with changes never joined }. → in words
+function lost(B, o) {
+  const n = (k, one, more) => (k ? [k === 1 ? one : `${k} ${more}`] : []);
+  return [...(filled(path.join(B.dir, 'Downloads')) ? ['Downloads'] : []), ...n(o.open, 'a comment an agent is at work on', 'comments agents are at work on'),
+    ...n(o.tasks, 'a one-off job', 'one-off jobs'), ...n(o.agents, 'an archived agent', 'archived agents'), ...(o.aside.length ? [`what was set aside in ${some(o.aside)}`] : []), ...(o.held.length ? [`changes never joined in ${some(o.held)}`] : [])];
+}
+const commented = (B) => B.comments.list.length > 0 || Object.values(B.comments.drafts).some((l) => (l || []).length > 0);
 // What stays where it is, in words, for the answer.
 function stays(B, o) {
-  const out = [], has = (...p) => { try { return fs.readdirSync(path.join(B.dir, ...p)).some((n) => !n.startsWith('.')); } catch (e) { return false; } };
+  const out = [];
   const shared = o.share ? [...o.share.S.values()].filter((s) => s.ws === o.id && !s.ending).map((s) => String(s.item).replace(/\.(md|xlsx)$/i, '')) : [];
-  if (shared.length) out.push(`Links to what’s shared with others: ${shared.slice(0, 8).join(', ')}${shared.length > 8 ? ` and ${shared.length - 8} more` : ''}`);
+  if (shared.length) out.push(`Links to what’s shared with others: ${some(shared)}`);
   if (o.pins) out.push('What’s pinned');
   if (B.dashboards.list().some((d) => { try { return B.dashboards.meta(d.item).tiles.some((t) => t.state === 'kept' && t.src); } catch (e) { return false; } })) out.push('Your yes to a dashboard’s tiles: keep them there once, and they refresh there');
   if (B.apps.cmds().some((c) => Object.keys(B.apps.local(c)).length)) out.push('Which connection an app uses: pick it there once');
   if (o.tasks) out.push(`${o.tasks === 1 ? 'A one-off job' : `${o.tasks} one-off jobs`} without an agent`);
-  if (has('Downloads')) out.push('Downloads');
+  if (filled(path.join(B.dir, 'Downloads'))) out.push('Downloads');
   return out.concat(o.more || []);
 }
 // Before files are put in Notes: its own watcher would tell hooks of each, as if someone wrote it now.
@@ -123,4 +140,4 @@ function tell(B, o, steps, came, from) {
   B.files.soon();
 }
 
-module.exports = { list, others, unit, loose, main, calendar, calendarIn, settled, about, stays, expect, tell };
+module.exports = { list, holds, others, unit, loose, main, calendar, calendarIn, settled, about, stays, lost, filled, expect, tell };

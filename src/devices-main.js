@@ -6,11 +6,16 @@ const SHUT = require('./shut');
 const { app } = require('electron');
 const { PARTITION } = require('./tabs');
 const PP = require('./phone-page');
+const SERVER = require('./on-server');
+const { makeKeys } = require('./on-server-keys');
+const { makeAi } = require('./home-ai');
+const ACCOUNT = require('./account-main');
 // Handed in (main.js, give):
+//   ai-main: agentStatus installed
 //   asks-main: syncCards outside setTouchedAt touched seenTask
 //   commands-main: command noteCommand
 //   comments-main: commentOver commentOverCommand
-//   ground: TEST_COPY wsNow kindOf prompts sendNote file RELAY pushState sendPages RADIUS isTask
+//   ground: TEST_COPY wsNow kindOf prompts sendNote file RELAY pushState sendPages RADIUS isTask signIns
 //   improve-main: pylonReport pylonRemote
 //   layout-main: vbarCommand floatOwner paneSite paneNow round layout stack radii
 //   main: devices apps settings mcp workspaces
@@ -24,7 +29,7 @@ const PP = require('./phone-page');
 //   shelf-main: shelfStale
 //   sites-main: sealer
 //   state-main: stateSaid
-//   tabs-main: connOfTab setKeysFrom giveKeys wentIn closeTab
+//   tabs-main: connOfTab setKeysFrom giveKeys wentIn closeTab openPage
 //   test-main: testCommand
 //   window-main: usedThere buildMenu toast leaveHere shutWindow pageBg openScreen closeScreen
 //   workspaces-main: pageWs useWs
@@ -33,7 +38,7 @@ let TEST_COPY, testCommand, devices, linkJoin, usedThere, uiAsked, apps, stateSa
   sealer, settings, RELAY, pushState, sendPages, mcp, buildMenu, toast, forPhones, leaveHere, shutWindow, outside, pageBg,
   designCss, paneSite, connOfTab, macIdle, paneNow, round, RADIUS, layout, stack, radii, internal, setKeysFrom, workspaces,
   openScreen, watchDesign, giveKeys, closeScreen, wentIn, setTouchedAt, touched, seenTask, shelfStale, pylonReport, pylonRemote,
-  closeTab, isTask, moveAnswer, movePage;
+  closeTab, isTask, agentStatus, installed, signIns, openPage, moveAnswer, movePage;
 function take(o) {
   ({ TEST_COPY = TEST_COPY, testCommand = testCommand, devices = devices, linkJoin = linkJoin, usedThere = usedThere,
     uiAsked = uiAsked, apps = apps, stateSaid = stateSaid, command = command, noteCommand = noteCommand,
@@ -46,7 +51,9 @@ function take(o) {
     layout = layout, stack = stack, radii = radii, internal = internal, setKeysFrom = setKeysFrom, workspaces = workspaces,
     openScreen = openScreen, watchDesign = watchDesign, giveKeys = giveKeys, closeScreen = closeScreen, wentIn = wentIn,
     setTouchedAt = setTouchedAt, touched = touched, seenTask = seenTask, shelfStale = shelfStale, pylonReport = pylonReport,
-    pylonRemote = pylonRemote, closeTab = closeTab, isTask = isTask, moveAnswer = moveAnswer, movePage = movePage } = o);
+    pylonRemote = pylonRemote, closeTab = closeTab, isTask = isTask, agentStatus = agentStatus, installed = installed,
+    signIns = signIns, openPage = openPage, moveAnswer = moveAnswer,
+    movePage = movePage } = o);
 }
 
 // What Pylon's pages ask: its own layer ('ui'), its pages ('page'), apps ('app'). From another Mac's
@@ -123,15 +130,15 @@ function viewsHere() {
 // The cards a page of its own shows come back with it when it loads again.
 const notesAgain = () => { inNote.clear(); for (const p of prompts.values()) if (p.said && (!p.of || p.of === SCR.now())) sendNote('prompt', p.said); syncCards(); };
 function makeDevices() {
-  const D = require('./devices');
-  return new D.Devices({
+  const D = require('./devices'), keys = SERVER.on ? makeKeys({ dir: app.getPath('userData'), root: process.env.PYLON_SERVER }) : null;
+  const all = new D.Devices({
     file: file('devices.json'), safe: sealer(), settings,
-    relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, win: () => SCR.here.win, changed: () => { pushState(); sendPages('devices', null); if (mcp) buildMenu(); },
+    relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, win: () => SCR.here.win, cloud: SERVER.on, putBack: () => SERVER.putBack(app.getPath('userData')), changed: () => { if (devices) devices.pylons.tell(); pushState(); sendPages('devices', null); if (mcp) buildMenu(); },
     say: (text) => toast(text), phone: forPhones(),
     // Before another Mac's Pylon takes this window's place: what's typed is saved, the call ends.
     leave: leaveHere, shut: () => SHUT.is, opened: () => { if (SHUT.is) SHUT.seen(SCR.here.win); },
     close: () => (SHUT.on ? shutWindow() : app.quit()),
-    outside, waitsDir: file('waits'), there: { partition: PARTITION, bg: pageBg, files: forPhones().files },
+    outside, waitsDir: file('waits'), cloud: () => ACCOUNT.cloudSide(), page: (url) => openPage(url), there: { partition: PARTITION, bg: pageBg, files: forPhones().files },
     home: {
       views: mineViews, name: () => devices.name(), theme: () => settings.get('theme'), css: () => designCss(),
       sites: (s) => s.run(() => { const x = paneSite(); if (!x) return []; const c = connOfTab(x.t), b = x.b; return [{ wc: x.t.wc, over: tabs.active.view, b: [b.x, b.y, b.width, b.height], what: c ? c.name : '', url: x.t.url }]; }),
@@ -167,7 +174,9 @@ function makeDevices() {
       touched: () => { setTouchedAt(Date.now()); touched(); },
       focused: (on) => { if (on) { if (keysTo !== 'side') giveKeys(tabs.active); seenTask(); shelfStale('', 'shown'); } },
       open: (url, wc) => { const t = tabs.all().find((x) => x.wc === wc); if (/^(https?|browser|app):/.test(url)) tabs.open(url, t ? { after: t, opener: t } : {}); },
-      say: (text) => toast(text), report: (name) => pylonReport(name), remote: (name, argv) => pylonRemote(name, argv), move: (peer, a) => moveAnswer(peer, a),
+      say: (text) => toast(text), report: (name) => pylonReport(name), remote: (name, argv) => pylonRemote(name, argv), backupKey: (d, a) => (keys ? keys.answer(d, a) : { takes: false }),
+      move: (peer, a) => moveAnswer(peer, a),
+      ai: makeAi({ signIns, status: () => agentStatus(), installed: (id) => installed(id), outside: (fn) => outside(fn) }),
       // Back, on the page that stands for a website: the panel closes; a tab of its own closes.
       webBack: (wc) => { const a = tabs.active, t = tabs.all().find((x) => x.wc === wc); if (t && a === t) closeTab(t.id); else if (a && isTask(a)) a.wc.send('page:pane', { act: 'hide' }); },
       pageFor: async (url) => {
@@ -181,6 +190,8 @@ function makeDevices() {
       },
     },
   });
+  if (keys) all.on('off', (d, again) => { if (!again) keys.off(d); }); // (again: it's here anew, and its key from before may be the one it has)
+  return all;
 }
 
 module.exports = { take,

@@ -8,6 +8,8 @@
 //                        device (it knows some), last (when one was here last), added (when the newest was) }
 //   /opt/pylon/cloud.json   from that daemon: { server (its number), link (since when a link is wanted though devices are known) }
 //   <data>/server/link   the link the first device connects with, as long as none is connected
+//   <data>/server/put-back   from server/backup-parts.js, when a backup was put back: { at, from (when the backup was made) }.
+//                        Settings › Devices says so, until the user has seen it (the folder itself is in no backup)
 //   <data>/server/look   someone clicked Check for updates: root's looks now
 //   /opt/pylon/state.json   what root's found: { at, latest, ready, error }
 // Pylon's data folder is closed to agents, so none of this comes from one.
@@ -18,6 +20,14 @@ const path = require('path');
 const ROOT = process.env.PYLON_SERVER || '';
 const on = process.platform === 'linux' && !!ROOT;
 const EVERY = 30 * 1000, LOOK = 5 * 60 * 1000, DAY = 24 * 3600 * 1000; // LOOK: a download is 110 MB
+
+// dir: Pylon's data. seen: the user saw it. → when the backup was made that this Pylon was brought back from, or 0
+function putBack(dir, seen) {
+  if (!on) return 0;
+  const f = path.join(dir, 'server', 'put-back');
+  if (seen) fs.rmSync(f, { force: true });
+  try { return Number(JSON.parse(fs.readFileSync(f, 'utf8')).from) || 0; } catch (e) { return 0; } // (most were never brought back)
+}
 
 // o: { dir (Pylon's data), busy() → something a restart would cut off, devices, changed(state) }
 function setUp({ dir, busy, devices, changed }) {
@@ -90,4 +100,4 @@ function setUp({ dir, busy, devices, changed }) {
     up() { put('up', state.version); tick(); setInterval(tick, EVERY).unref(); setInterval(() => { seen(); if (wanted().link) link(); }, 3000).unref(); } };
 }
 
-module.exports = { on, setUp };
+module.exports = { on, setUp, putBack };

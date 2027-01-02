@@ -50,6 +50,10 @@ function pylon(dir, here, trips, how) {
   await until(() => P.w.say('h1')[0].state === 'off', 'the end with one that can’t go');
   const f = P.w.say('h1')[0];
   ok(f.done === 1 && f.total === 2 && /keys/.test(f.err) && more.length === 4, `one that can’t go: ${JSON.stringify(f)}`);
+  // Kept here after all: no error any more, and what went stays there.
+  P.w.stop('h1', ['Other']); ok(/keys/.test(P.w.say('h1')[0].err), 'another one’s stop took this error');
+  P.w.stop('h1', ['Work']); const kept = P.w.say('h1')[0];
+  ok(kept.state === 'off' && kept.err === 'Stopped.' && kept.done === 1, `kept here: ${JSON.stringify(kept)}`);
   how.fail = {}; how.lost = true; P.w.add('h1', peer, 'work', 'Work', 'to', true);
   await until(() => /answer/.test(P.w.say('h1')[0].err), 'said that it doesn’t answer');
   how.lost = false;

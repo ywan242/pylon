@@ -793,4 +793,4 @@ class Files extends EventEmitter {
   }
 }
 
-module.exports = { Files, INBOX, META, IMAGES, holdsKey };
+module.exports = { Files, SECRET_NAME, SECRET_TEXT, INBOX, META, IMAGES, holdsKey };

@@ -25,6 +25,8 @@ function cases(fn) {
 function scripts(html) {
   const text = read(html), dir = path.dirname(html);
   const l = [...text.matchAll(/<script[^>]*\bsrc="([^":]+)"/g)].map((m) => path.join(dir, m[1].replace(/\?.*/, ''))).filter((f) => fs.existsSync(path.join(root, f)));
+  // (And those a module of it brings in from beside it.)
+  for (const f of l) for (const m of read(f).matchAll(/^import [^;]*?from '\.\/([^']+)';/gm)) { const g = path.join(path.dirname(f), m[1]); if (!l.includes(g) && fs.existsSync(path.join(root, g))) l.push(g); }
   return [html, ...l];
 }
 // What's asked for: the first argument of each call, whole, or each side of its ? and :.
@@ -56,6 +58,9 @@ const SIDES = [
 ];
 const own = new Set([...bare(main).matchAll(/(?<![\w.$])command\('([\w-]+)'/g)].map((m) => m[1])); // what main.js asks of itself
 
+// Built before the page that asks for them (docs/CLOUD-PYLON.md; Settings and the phone). Out of here once it does.
+const SOON = ['account-pylons', 'account-pylons-do', 'cloud-pylon-open', 'cloud-pylon-back', 'cloud-pylon-order'];
+
 // Moving to another Pylon, answered to the window and a page alike (devices-main.js), before either's own.
 const moves = cases('movePage');
 
@@ -65,7 +70,7 @@ for (const s of SIDES) {
   for (const f of s.also || []) for (const x of cases(f)) has.add(x);
   const js = files.map((f) => bare(read(f)));
   const said = new Set(js.flatMap((t) => [...t.matchAll(/['"`]([a-z][\w-]*)['"`]/g)].map((m) => m[1]))); // (also a name kept in a variable first)
-  for (const x of has) { every.add(x); if (!x.startsWith('test-') && !said.has(x) && !(s.fn === 'command' && own.has(x))) bad.push(`main.js ${s.fn}() has a case '${x}' that ${s.what} never asks for`); }
+  for (const x of has) { every.add(x); if (SOON.includes(x)) { if (said.has(x)) bad.push(`${x} has its page now: take it out of SOON in scripts/check-callers.js`); continue; } if (!x.startsWith('test-') && !said.has(x) && !(s.fn === 'command' && own.has(x))) bad.push(`main.js ${s.fn}() has a case '${x}' that ${s.what} never asks for`); }
   files.forEach((f, i) => { for (const x of asked(js[i])) if (!has.has(x) && !moves.has(x) && !s.more.includes(f) && !elsewhere(x, f, s)) bad.push(`${f} asks for '${x}', which ${s.fn}() in main.js doesn't have`); });
 }
 // A script that both the window and pages load asks each for its own.
