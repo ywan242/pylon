@@ -4,6 +4,7 @@
 // (server/pylon-root): Pylon only reads it. They tell each other through small files:
 //   <data>/server/up     Pylon is up, and which version: the service waits for it, or goes back to the version before
 //   <data>/server/idle   a restart now cuts nothing off (new each half minute; not there while someone's at work)
+//   <data>/server/state  each half minute: { at, device (one is connected, or was) }: root's daemon tells it on (server/daemon)
 //   <data>/server/link   the link the first device connects with, as long as none is connected
 //   <data>/server/look   someone clicked Check for updates: root's looks now
 //   /opt/pylon/state.json   what root's found: { at, latest, ready, error }
@@ -67,6 +68,7 @@ function setUp({ dir, busy, devices, changed }) {
   function tick() {
     read();
     try { if (busy()) gone('idle'); else put('idle', String(Date.now())); } catch (e) { console.error('Idle:', e.message); }
+    try { put('state', JSON.stringify({ at: Date.now(), device: devices.view().devices.length > 0 })); } catch (e) { console.error('State:', e.message); }
     link();
   }
   gone('idle');

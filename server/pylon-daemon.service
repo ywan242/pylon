@@ -1,0 +1,22 @@
+# What talks with Cloud, on a machine rented for someone's Pylon (docs/SERVER-CLOUD.md).
+[Unit]
+Description=Pylon's daemon
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/etc/pylon-cloud.json
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/local/sbin/pylon-root daemon
+StateDirectory=pylon-daemon
+StateDirectoryMode=0700
+Restart=always
+RestartSec=5
+MemoryMax=300M
+NoNewPrivileges=no
+ProtectHome=read-only
+PrivateTmp=yes
+IPAddressDeny=169.254.169.254/32 fd00:ec2::254/128
+
+[Install]
+WantedBy=multi-user.target
