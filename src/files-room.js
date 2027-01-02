@@ -40,16 +40,14 @@ async function fits(abs, ext, R) {
     const { b, shift, count } = dir;
     let left = R.file - size;
     for (let i = 0, k = 0; i + 46 <= b.length && (slides ? b.readUInt32LE(i) === 0x02014b50 : k < count); k++) {
-      const how = b.readUInt16LE(i + 10), n = b.readUInt16LE(i + 28), more = b.readUInt16LE(i + 30), name = b.toString('utf8', i + 46, i + 46 + n);
+      const said = b.readUInt16LE(i + 10), n = b.readUInt16LE(i + 28), more = b.readUInt16LE(i + 30), name = b.toString('utf8', i + 46, i + 46 + n);
       const [, packed, from] = wide(b.subarray(i + 46 + n, i + 46 + n + more), [24, 20, 42].map((x) => b.readUInt32LE(i + x)));
       i += 46 + n + more + b.readUInt16LE(i + 32);
       if (slides && PACKED.test(name)) continue;
-      if (!how) left -= Math.min(packed, size);
-      else {
-        const own = await at(shift + from, 30);
-        if (own.length < 30) return false;
-        left = await unpack(at, shift + from + 30 + own.readUInt16LE(26) + own.readUInt16LE(28), size, left); // (to its own end: the length it says isn't always looked at)
-      }
+      const own = await at(shift + from, 30);
+      if (own.length < 30) return false;
+      if (!(slides ? said : own.readUInt16LE(8))) left -= Math.min(packed, size); // (whether it's packed: JSZip goes by the list, SheetJS by the part itself)
+      else left = await unpack(at, shift + from + 30 + own.readUInt16LE(26) + own.readUInt16LE(28), size, left); // (to its own end: the length it says isn't always looked at)
       if (left < 0) return false;
     }
     return true;

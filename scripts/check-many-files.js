@@ -135,6 +135,9 @@ if (process.argv[2]) { new Files(process.argv[2], {}); setInterval(() => {}, 100
     fs.writeFileSync(`${big}/good before.pptx`, Buffer.concat([Buffer.alloc(64), good])); fs.writeFileSync(`${big}/good newer.pptx`, ends(good));
     const less = await pack('less.xlsx', { 'xl/media/a.bin': zeros }); for (let i = 0; (i = less.indexOf('PK\x01\x02', i, 'latin1')) >= 0; i += 4) less.writeUInt32LE(1, i + 20);
     fs.writeFileSync(`${big}/less.xlsx`, less);
+    // (And one whose list says its parts aren't packed.)
+    const flat = await pack('flat.xlsx', { 'xl/media/a.bin': zeros }); for (let i = 0; (i = flat.indexOf('PK\x01\x02', i, 'latin1')) >= 0; i += 4) flat.writeUInt16LE(0, i + 10);
+    fs.writeFileSync(`${big}/flat.xlsx`, flat);
     // (A list whose first column is called PK is no zip, and a very long one is read at its start.)
     fs.writeFileSync(`${big}/keys.csv`, `PK,name\n${'1,melon\n'.repeat(4e4)}`); fs.writeFileSync(`${big}/long.tsv`, `PK\tname\n${'1\tmelon\n'.repeat(5e5)}`);
     await pack('photos.pptx', { ...slide, 'ppt/media/a.jpg': zeros }); await pack('zeros.xlsx', { 'xl/media/a.bin': zeros });
