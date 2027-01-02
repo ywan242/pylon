@@ -8,14 +8,16 @@ const crypto = require('crypto');
 const KEEP = require('./keep');
 const { wait } = require('./cloud');
 const { told } = require('./cloud-words');
+const PYLON = require('./cloud-pylon-cmd');
 
 const WAITS = 25; // seconds (a call of account.js ends after 30)
 const EARLY = 5000; // ms: an answer without news that came sooner than this didn't wait for any
-const FOR_AGENTS = ['near_tier', 'tier', 'move_stopped', 'tier_full', 'held', 'data_goes_soon'];
+const FOR_AGENTS = ['near_tier', 'tier', 'move_stopped', 'tier_full', 'held', 'data_goes_soon', ...PYLON.HEARS];
 
 class Events {
   // o: { account, cloud, asks: cloud-asks.js's, file, tell(task, { text, full }),
-  //   hears(task): who hears what that one ordered → { task, by: the name of the one that ordered, when it's another }, null: there's no agent at all, look(): open cards look again, rest: ms after no answer (tests) }
+  //   hears(task): who hears what that one ordered → { task, by: the name of the one that ordered, when it's another }, null: there's no agent at all, look(): open cards look again,
+  //   also(): they're wanted without an agent's order, heard(e): each one ({ what: 'missed' }: some were; → true: a command waits for it, so its agent isn't told): cloud-pylon.js's; rest: ms after no answer (tests) }
   constructor(o) {
     this.o = o; this.hears = o.hears || ((task) => ({ task })); this.on = ''; this.early = []; this.full = new Set();
     this.all = KEEP.readJson(o.file, {}, (v) => !!v && typeof v === 'object' && !Array.isArray(v));
@@ -33,19 +35,21 @@ class Events {
     for (const e of mine) this.take(me, e);
     this.look();
   }
+  wanted(me) { return (!!me && Object.keys(me.of).length > 0) || (!!this.o.also && this.o.also()); }
   // Signed in or out, or the first order: listens, or stops. Called as often as anything of the account changes.
   look() {
-    const k = this.who(), on = k && this.o.account.where().cloud && this.all[k] && Object.keys(this.all[k].of).length ? k : '';
+    const k = this.who(), on = k && this.o.account.where().cloud && this.wanted(this.all[k]) ? k : '';
     if (on === this.on) return;
     if (this.stop) this.stop.abort();
     this.on = on; this.stop = null;
     if (!on) return;
     this.stop = new AbortController();
+    this.all[on] = this.all[on] || { of: {}, stops: {} };
     this.listen(this.all[on], this.stop.signal).catch((e) => { if (e.word !== 'stopped') console.error('The cloud’s events:', e.message); if (this.on === on) this.on = ''; });
   }
   async listen(me, signal) {
     for (const e of Object.values(me.stops)) this.again(me, e);
-    while (!signal.aborted && Object.keys(me.of).length) {
+    while (!signal.aborted && this.wanted(me)) {
       this.late(me);
       const began = Date.now(); let none = false;
       try {
@@ -64,6 +68,7 @@ class Events {
     if (!signal.aborted) this.on = ''; // (nothing of this Pylon's is left there)
   }
   take(me, e) {
+    const waited = !!this.o.heard && this.o.heard(e) === true;
     if (e.what === 'state' && ['gone', 'failed'].includes(e.state)) { delete me.of[e.id]; delete me.stops[e.id]; this.drop(me, (x) => x.id === e.id); }
     if (e.what === 'tier') this.drop(me, (x) => x.id === e.id && x.what === 'move_stopped'); // (it moved after all)
     const task = me.of[e.id];
@@ -72,12 +77,12 @@ class Events {
     if (!task) { this.early = [...this.early, e].slice(-50); return; } // (an order's answer may come after its first news)
     // (What the end of the top tier leads to was said with it.)
     if (e.what === 'tier_full') this.full.add(e.id); else if (e.what === 'held' && this.full.delete(e.id) && e.held) return;
-    this.say(me, e);
+    if (!waited) this.say(me, e);
   }
   say(me, e) {
     const to = this.hears(me.of[e.id]);
     if (!to) { this.drop(me, (x) => x.id === e.id && x.what === e.what); me.left = [...(me.left || []), e].slice(-50); delete me.stops[e.id]; this.save(); return; }
-    const asked = e.what === 'move_stopped' && this.card(me, e, to.task), words = told(e, !!asked, to.by);
+    const asked = e.what === 'move_stopped' && this.card(me, e, to.task), words = PYLON.HEARS.includes(e.what) ? PYLON.told(e, to.by) : told(e, !!asked, to.by);
     if (words) this.o.tell(to.task, words);
   }
   // No agent was there to hear it: told once there is one.
@@ -110,6 +115,7 @@ class Events {
   }
   // Too long away: Cloud no longer has the events since. What still stands in the way of something is told from how it is now.
   async missed(me, signal) {
+    if (this.o.heard) this.o.heard({ what: 'missed' });
     const found = []; // (told once all of it is known: what fails halfway is looked at again, and nothing twice)
     const { resources: l } = await this.o.cloud.get('cloud', 'list', {}, { signal });
     for (const r of l.filter((x) => me.of[x.id] && x.move_stopped && !me.stops[x.id])) {
