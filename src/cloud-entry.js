@@ -18,7 +18,7 @@ class Entries {
     for (const [home, all] of homes) {
       for (const m of all) if (m.gone && at(m)) { delete m.gone; p.save(); }
       const ids = all.map((m) => m.id), live = all.filter((m) => at(m) && at(m).state !== 'copy');
-      if (live.length) { if (devices.hidden(home) && live.some((m) => this.opened(m.id))) devices.back(home); continue; }
+      if (live.length) { if (devices.hidden(home) && live.some((m) => p.opened(p.seen.get(m.id)))) { devices.back(home); for (const m of live) p.connected(m, home); } continue; }
       if (devices.has(home)) Promise.resolve(devices.aside(home)).catch((e) => console.error('Devices:', e.message));
       // (A new one that still waits for its key is made from it.)
       if (all.some(at) || p.mine().some((m) => !m.gone && ids.includes(m.was)) || !all.every((m) => m.gone && Date.now() - m.gone > GRACE)) continue;
@@ -27,8 +27,6 @@ class Entries {
     }
     if (!this.finding) this.finding = this.find(l).catch((e) => console.error('A Pylon in the cloud:', e.message)).finally(() => { this.finding = null; });
   }
-  // It's past its key: this device can open it.
-  opened(id) { const r = this.p.seen.get(id); return !!r && !r.needs_key && r.setup !== 'restoring' && r.state !== 'removing'; }
   // Another Mac of theirs ordered it, and this one is connected with it as with any Mac: it's known by the machine's number.
   met(r) {
     const { p } = this, m = p.of(r.id);

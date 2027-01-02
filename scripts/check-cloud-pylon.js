@@ -100,7 +100,7 @@ function mac(cloud, name, { at = path.join(dir, name), cards } = {}) {
   const api = cloud.for(jkt), kept = new Kept({ file, safe }), m = (h) => cloud.machines[h.server];
   const keys = new Keys({ kept, again: 30, tell() {}, has: (id) => homes.some((h) => h.id === id), ask: async (id, fn, a) => { it.asked++; const h = homes.concat(away).find((x) => x.id === id); if (!m(h).devices.has(h.device)) throw new Error('not reached'); return m(h).keys.answer({ id: h.device }, a); } });
   const pylons = new Pylons({ account, cloud: api, asks: makeAsks({ account, cloud: api, open: async () => {}, cards }), kept, keys, tell() {}, toast: (t) => toasts.push(t), listen() {}, retry: 20,
-    devices: { read: (t) => (/^link-/.test(t) ? t : null), has: (id) => homes.some((h) => h.id === id), by: (id) => (homes.find((h) => h.cloud === id) || {}).id || '', show() {},
+    devices: { read: (t) => (/^link-/.test(t) ? t : null), has: (id) => homes.some((h) => h.id === id), by: (id) => (id && (homes.find((h) => h.cloud === id) || {}).id) || '', show() {},
       hidden: (id) => away.some((h) => h.id === id), aside(id) { const i = homes.findIndex((h) => h.id === id); if (i >= 0) away.push(...homes.splice(i, 1)); }, back(id) { const i = away.findIndex((h) => h.id === id); if (i >= 0) homes.push(...away.splice(i, 1)); },
       drop(id) { for (const l of [homes, away]) { const i = l.findIndex((h) => h.id === id); if (i >= 0) l.splice(i, 1); } }, mark(id, cloud) { homes.concat(away).find((h) => h.id === id).cloud = cloud; },
       async join(once, id, name) {
@@ -132,7 +132,7 @@ const TESTS = {
     t.m.link(); a.pylons.heard({ what: 'ready', id: t.id });
     await until(() => a.homes.length, 'connecting'); await until(() => a.toasts.length, 'the toast');
     assert(!a.kept.data.machines[0].priv, 'the half is thrown away'); assert.strictEqual(a.homes[0].name, 'home', 'the name it was ordered with'); running(c, 'home');
-    await until(() => a.kept.data.keys.length, 'a key'); assert.strictEqual(a.kept.data.keys[0].given, false);
+    await until(() => a.kept.data.keys.length, 'a key'); assert.strictEqual(a.kept.data.keys[0].given, '');
     t.m.root_(); await until(() => a.kept.data.keys[0].given, 'the key taken');
     assert.deepStrictEqual([...t.m.opens], [`mac-${a.homes[0].device} ${a.kept.data.keys[0].key}`]);
     assert.deepStrictEqual(a.kept.data.keys[0].things, [t.id]);
@@ -196,7 +196,8 @@ const TESTS = {
     card = null; asked = a.pylons.bringBack('home', { task: 't1' }); await until(() => card, 'the card'); assert(!JSON.stringify(card.x.view()).includes(key)); await card.x.open(); assert.strictEqual(card.x.ready(), true); card.done('done'); await asked;
     assert.deepStrictEqual(t.m.got, { key, server: t.m.server }); assert(!JSON.stringify(c.calls).includes(key), 'Cloud could read it');
     await a.pylons.look(); assert.strictEqual(row(a, 'home').state, 'restoring'); a.pylons.heard({ what: 'machine', id: t.id, do: 'key', result: 'wrong_key' }); assert.deepStrictEqual([row(a, 'home').state, row(a, 'home').said.result], ['needs_key', 'wrong_key']);
-    t.needs_key = false; t.state = 'running'; await a.pylons.look(); assert.strictEqual(row(a, 'home').home, a.homes[0].id); assert(a.kept.data.keys[0].things.includes(t.id)); plain(a); a.close();
+    assert.strictEqual(await word(a.pylons.act({ do: 'key', name: 'home' })), 'fine');
+    t.needs_key = false; t.state = 'running'; await until(async () => { await a.pylons.look(); return a.homes.length; }, 'the entry back'); assert.strictEqual(row(a, 'home').home, a.homes[0].id); assert(a.kept.data.keys[0].things.includes(t.id)); plain(a); a.close();
   },
   async 'removed: its entry leaves the menu, and comes back with it'() {
     const c = new Cloud(), a = mac(c, 'a11'), ready = async (x) => { await x.pylons.look(); await until(() => x.homes.length, 'connecting'); await until(() => x.kept.data.keys.length, 'the key'); };
@@ -223,6 +224,31 @@ const TESTS = {
     a.out = true; t.state = 'gone'; a.pylons.changed(); await a.pylons.look(); assert.strictEqual(a.homes.length, 1, 'signed out'); a.out = false; a.pylons.changed(); await a.pylons.look(); await a.pylons.look(); assert.strictEqual(a.away.length, 1);
     a.kept.data.machines[0].gone -= 8 * 86400000; c.off = true; await a.pylons.look(); assert.strictEqual(a.kept.data.keys.length, 1, 'no answer isn’t gone'); c.off = false;
     await a.pylons.look(); assert.deepStrictEqual([a.homes.length, a.away.length, a.kept.data.keys.length, a.kept.data.machines.length], [0, 0, 0, 0]); a.close();
+  },
+  async 'the wrong key says nothing about whose it is, and the right one can still be given'() {
+    let card; const c = new Cloud(), a = mac(c, 'a13', { cards: { where: () => '', wait: (x) => new Promise((done) => { card = { x, done }; }) } });
+    for (const n of ['one', 'two']) { await order(a, n); const t = c.thing(n); t.m.link(); await a.pylons.look(); await until(() => a.kept.data.keys.some((k) => k.things.includes(t.id)), 'its key'); t.m.root_(); await until(() => a.kept.data.keys.find((k) => k.things.includes(t.id)).given === t.id, 'given'); t.state = 'running'; }
+    const [one, two] = a.kept.data.keys; await order(a, 'back', { from: 'bk_9' }); const t = c.thing('back'), give = (key) => a.pylons.act({ do: 'key', name: 'back', ...(key && { key }) }); t.needs_key = true; await a.pylons.look();
+    assert.deepStrictEqual((await give()).fault.needs.keys.map((k) => k.name), ['one', 'two']); assert.strictEqual(await word(give(one.id)), 'fine'); a.pylons.heard({ what: 'machine', id: t.id, do: 'key', result: 'wrong_key' }); await a.pylons.look();
+    assert.deepStrictEqual([row(a, 'back').home, row(a, 'back').keys, one.things.includes(t.id)], ['', 2, false]); assert.strictEqual(await word(give(two.id)), 'fine'); assert.strictEqual(t.m.got.key, two.key);
+    // One key only, and another's: it's said so, and it isn't given without a pick.
+    a.pylons.heard({ what: 'machine', id: t.id, do: 'key', result: 'wrong_key' }); a.kept.data.keys = [one]; await a.pylons.look(); assert.strictEqual(await word(give()), 'which');
+    const p = a.pylons.bringBack('back', { task: 't1' }); await until(() => card, 'the card'); assert.match(card.x.view().detail, /only has the key of one/); const sent = c.calls.length;
+    // Another has its name by the time it's clicked.
+    t.state = 'gone'; const n = { ...t, id: 'r_new', state: 'creating' }; c.things.push(n); await assert.rejects(card.x.open(), (e) => e.word === 'changed'); assert.strictEqual(card.x.gone(), true); card.done('gone'); await assert.rejects(p, (e) => e.word === 'not_ready'); assert.strictEqual(c.calls.length, sent); a.close();
+  },
+  async 'another machine gets the keys too, and is tried again until it has them'() {
+    const c = new Cloud(), a = mac(c, 'a14'); await order(a, 'home'); const t = c.thing('home'); t.m.link(); await a.pylons.look(); await until(() => a.kept.data.keys.length, 'the key'); t.m.root_(); await until(() => a.kept.data.keys[0].given === t.id, 'given'); t.state = 'running'; await a.pylons.look();
+    const pp = a.pylons.act({ do: 'paper', name: 'home' }); await sleep(30); t.m.root_(); await pp; const h = a.homes[0], m2 = c.machines['r_1-2'] = new Machine('r_1-2', {}); m2.devices.add(h.device); h.server = 'r_1-2';
+    await a.keys.reached({ id: h.id, name: 'home' }); assert.strictEqual(a.kept.data.keys[0].given, '', 'not taken yet'); await sleep(50); m2.root_(); await until(() => { m2.root_(); return a.kept.data.keys[0].paperGiven === 'r_1-2'; }, 'both given again'); assert.strictEqual(m2.opens.size, 2);
+    // Nobody connects, but Cloud says that nobody could open its backups.
+    a.keys.asked.clear(); const n = a.asked; t.machine = { backup: { only_you_can_open: false } }; await a.pylons.look(); await until(() => a.asked > n, 'asked again'); a.close();
+  },
+  async 'another Mac of theirs: no other Mac is taken for it; a file that opens later isn’t put aside'() {
+    const c = new Cloud(), a = mac(c, 'a15'); await order(a, 'home'); const t = c.thing('home'); t.m.link(); await a.pylons.look(); await until(() => a.kept.data.keys.length, 'the key'); t.state = 'running';
+    const b = mac(c, 'a15-other'); b.homes.push({ id: '0rdinary', name: 'Mac mini' }); b.pylons.changed(); await b.pylons.look(); assert.strictEqual(row(b, 'home').home, ''); assert.strictEqual(await word(b.pylons.act({ do: 'open', name: 'home' })), 'not_connected'); b.close(); a.close();
+    const real = safe.decryptString, say = console.error; console.error = () => {}; safe.decryptString = () => { throw new Error('not now'); }; const d = mac(c, 'a15'); safe.decryptString = real; console.error = say; assert(d.kept.shut);
+    await order(d, 'two'); assert.strictEqual(d.kept.data.keys.length, 1); assert(!fs.readdirSync(d.at).some((f) => f.includes('.shut-'))); d.close();
   },
   async 'every device lost: the paper opens it, and the new Mac gets the link'() {
     const c = new Cloud(), a = mac(c, 'a9'); await order(a, 'home', { from: 'bk_1' }); const t = c.thing('home'); t.needs_key = true; await a.pylons.look(); const paper = SEAL.newKey();
