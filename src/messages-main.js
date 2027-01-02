@@ -20,6 +20,7 @@ const { safely } = require('./typed-secret');
 const NEEDS = require('./needs');
 const { News } = require('./news');
 const { file } = require('./ground');
+const { picture } = require('./convert');
 // Handed in (main.js, give):
 //   agents-main: offMay AGENTS
 //   ai-main: aiOf
@@ -350,10 +351,10 @@ async function askShow(c, pics) {
   const t = c.task && conns.task(c.task), out = { pics: [], things: [], files: [] };
   if (!t) return out;
   const no = (m) => Object.assign(new Error(`${m} The user wasn't asked.`), { code: 64 });
-  // (An iPhone's HEIC, a WebP or a GIF: made a PNG first, by the Mac's own sips.)
+  // (An iPhone's HEIC, a WebP or a GIF: made a PNG first.)
   const keep = (f) => keptFrom(f.name, Buffer.from(f.data, 'base64'), async (from, dir) => {
     const png = path.join(dir, 'as.png');
-    await new Promise((res) => require('child_process').execFile('/usr/bin/sips', ['-s', 'format', 'png', from, '--out', png], { timeout: 30000 }, () => res()));
+    await new Promise((res) => require('child_process').execFile(...picture(from, png, { kind: 'png' }), { timeout: 30000 }, () => res()));
     return fs.existsSync(png) ? THINGS.keep(png, String(f.name).slice(0, 120)) : null;
   });
   for (const f of pics) { const x = await keep(f); if (!x) throw no(`${f.name} can't be read as a picture: make it a PNG or a JPEG.`); out.pics.push(x.pic); }

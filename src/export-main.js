@@ -9,6 +9,7 @@ const DX = require('./design-export');
 const SH = require('./sheets');
 const THEIRS = require('./theirs');
 const { shotFile } = require('./shots');
+const { toWord } = require('./convert');
 // Handed in (main.js, give):
 //   ground: safeName withCsp file
 let safeName, withCsp, file;
@@ -36,7 +37,7 @@ async function renderNote(rel, fn, store) {
     return await fn(w);
   } finally { w.destroy(); }
 }
-// Export: PDF, Word (macOS's textutil turns the page into .docx), Markdown, a web page.
+// Export: PDF, Word, Markdown, a web page.
 async function exportNote(rel, as, out, store) {
   if (as === 'md') { fs.writeFileSync(out, (store || notes).read(rel)); return out; }
   if (as === 'html') { fs.writeFileSync(out, noteHtml(rel, store)); return out; }
@@ -44,7 +45,7 @@ async function exportNote(rel, as, out, store) {
   if (as === 'docx') {
     const tmp = path.join(os.tmpdir(), `pyl-note-${process.pid}-${Date.now()}.html`);
     fs.writeFileSync(tmp, noteHtml(rel, store));
-    try { await new Promise((res, rej) => execFile('/usr/bin/textutil', ['-convert', 'docx', '-output', out, tmp], (e) => (e ? rej(e) : res()))); }
+    try { await toWord(tmp, out); }
     finally { try { fs.unlinkSync(tmp); } catch (e) { /* gone */ } }
     return out;
   }

@@ -15,17 +15,20 @@ const BREW = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'];
 // Node from nodejs.org (its newest LTS) into ~/.local, when there's no Homebrew.
 const NODE_TARBALL = `set -e
 V=$(curl -fsSL https://nodejs.org/dist/index.tab | awk -F'\\t' 'NR>1 && $10!="-" {print $1; exit}')
-A=$(uname -m | sed 's/x86_64/x64/')
+A=$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/')
 mkdir -p "$HOME/.local/lib" "$HOME/.local/bin"
-curl -fsSL "https://nodejs.org/dist/$V/node-$V-darwin-$A.tar.gz" | tar -xz -C "$HOME/.local/lib"
-rm -rf "$HOME/.local/lib/node" && mv "$HOME/.local/lib/node-$V-darwin-$A" "$HOME/.local/lib/node"
+curl -fsSL "https://nodejs.org/dist/$V/node-$V-${process.platform}-$A.tar.gz" | tar -xz -C "$HOME/.local/lib"
+rm -rf "$HOME/.local/lib/node" && mv "$HOME/.local/lib/node-$V-${process.platform}-$A" "$HOME/.local/lib/node"
 for b in node npm npx; do ln -sf "$HOME/.local/lib/node/bin/$b" "$HOME/.local/bin/$b"; done`;
 const NODE = `command -v node >/dev/null || { if [ -x "${BREW[0]}" ] || [ -x "${BREW[1]}" ]; then brew install node; else ${NODE_TARBALL.replace(/\n/g, '\n')}\nfi; }`;
+
+// On a server npm's own place is another (~/.npm-global), so Codex's updater would put the new one beside the one in use.
+const CODEX = `${NODE}\nnpm install -g --prefix "$HOME/.local" @openai/codex`;
 
 // kind: 'tool' (Setup) or 'agent' (Agents). cmd: the command it puts on the PATH. needs: what
 // must be there first. how: 'run' (a script, here), 'apple' (Apple's own installer window),
 // 'terminal' (the user types the Mac's password there).
-const TOOLS = [
+const MAC = [
   { id: 'git', name: 'Developer tools', about: 'git, make and compilers, from Apple', cmd: 'git', how: 'apple', check: 'xcode-select -p >/dev/null && git --version' },
   { id: 'brew', name: 'Homebrew', about: 'Installs everything else', cmd: 'brew', how: 'terminal', needs: ['git'],
     install: '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"', check: 'brew --version | head -1' },
@@ -44,9 +47,12 @@ const TOOLS = [
   // update: its own updater. A newer agent knows the newest models (an older Claude Code takes
   // "fable" to an older Fable), so Pylon keeps them current.
   { id: 'claude', kind: 'agent', name: 'Claude Code', cmd: 'claude', install: 'curl -fsSL https://claude.ai/install.sh | bash', update: 'claude update', check: 'claude --version' },
-  { id: 'codex', kind: 'agent', name: 'Codex', cmd: 'codex', install: `${NODE}\nnpm install -g --prefix "$HOME/.local" @openai/codex`, update: 'codex update', check: 'codex --version' },
+  { id: 'codex', kind: 'agent', name: 'Codex', cmd: 'codex', install: CODEX, update: process.platform === 'linux' ? CODEX : 'codex update', check: 'codex --version' },
   { id: 'antigravity', kind: 'agent', name: 'Antigravity', cmd: 'agy', install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', update: 'agy update', check: 'agy --version' },
 ];
+
+const SERVER = process.platform === 'linux' ? require('./setup-linux') : null;
+const TOOLS = SERVER ? SERVER.forServer(MAC) : MAC;
 
 // closed(): the places closed to agents.
 function setUp({ dataDir, env, changed, closed }) {
@@ -220,6 +226,8 @@ function setUp({ dataDir, env, changed, closed }) {
     how = String(how || '').trim();
     if (how.length > 300 || /[\p{Cc}\p{Cf}]/u.test(how)) throw new Error('One line, up to 300 characters: the user reads it before it runs. Something longer goes in a folder of yours instead.');
     if (!how) throw new Error('Say how it installs: --install "brew install ffmpeg".');
+    const no = SERVER && SERVER.cant(how);
+    if (no) throw new Error(no);
     const v = read();
     const known = TOOLS.find((t) => t.cmd === cmd);
     if (known) return { already: known.name };

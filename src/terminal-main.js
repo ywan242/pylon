@@ -6,6 +6,7 @@ const os = require('os');
 const { spawn, execFile } = require('child_process');
 const crypto = require('crypto');
 const SAID = require('./suggested');
+const TTY = require('./terminal'); // how a terminal is opened, on a Mac and on Linux
 const { runFor, runBegun } = require('../ui/pages/steps.js');
 // Handed in (main.js, give):
 //   asks-main: needsMoved
@@ -105,10 +106,8 @@ function termStart(c, cols, rows) {
   // The key, in a private copy for this sign-in only: removed once the session is open, or ssh ends.
   const keyFile = c.keyId ? SSHKEYS.keyFile(vault, c.keyId, pylon.sshDir, c.id) : '';
   const cmd = `stty cols ${Math.max(20, cols | 0) || 100} rows ${Math.max(5, rows | 0) || 30} 2>/dev/null; exec /usr/bin/ssh ${sshArgs(c, keyFile).map(shq).join(' ')}`;
-  // script wants its input to be a terminal or a plain pipe; Node's is a socket (and so is a named
-  // pipe on macOS), so cat hands it over through a pipe.
-  const proc = spawn('/bin/bash', ['-c', `exec /usr/bin/script -q /dev/null /bin/sh -c ${shq(cmd)} < <(exec /bin/cat 2>/dev/null)`],
-    { env: Object.assign({}, process.env, { TERM: 'xterm-256color' }), stdio: ['pipe', 'pipe', 'pipe'] });
+  const proc = spawn(...TTY.open(cmd),
+    { env: Object.assign({}, process.env, { TERM: 'xterm-256color' }, TTY.env()), stdio: ['pipe', 'pipe', 'pipe'] });
   const tm = { proc, buf: have ? have.buf : '', write: (d) => { if (!proc.stdin.destroyed) proc.stdin.write(String(d)); } };
   // Pylon's own line in the terminal, kept with its output (a terminal opened later shows it).
   tm.say = (text) => { tm.buf = (tm.buf + text).slice(-200000); sendPages('term', { id: c.id, data: text }); };
@@ -207,17 +206,18 @@ function localTermStart(taskId, cols, rows) {
   tm.cols = Math.max(20, cols | 0) || tm.cols || 100;
   tm.rows = Math.max(5, rows | 0) || tm.rows || 30;
   tm.word = crypto.randomBytes(9).toString('hex');
-  let sh = process.env.SHELL || (os.userInfo().shell) || '/bin/zsh';
-  if (!/\/(zsh|bash)$/.test(sh)) sh = '/bin/zsh';
+  let sh = process.env.SHELL || (os.userInfo().shell) || TTY.shell;
+  if (!/\/(zsh|bash)$/.test(sh)) sh = TTY.shell;
   const hook = /zsh$/.test(sh)
     ? `setopt no_bang_hist; __pylon_done(){ printf '\\033]7770;${tm.word};%s\\007' "$?"; }; precmd_functions=(__pylon_done $precmd_functions); __pylon_run(){ printf '\\033]7772;${tm.word}\\007'; }; preexec_functions+=(__pylon_run); setopt interactive_comments`
-    : `set +H; __pylon_done(){ printf '\\033]7770;${tm.word};%s\\007' "$?"; }; PROMPT_COMMAND="__pylon_done\${PROMPT_COMMAND:+;$PROMPT_COMMAND}"`;
+    : `set +H; __pylon_done(){ printf '\\033]7770;${tm.word};%s\\007' "$?"; }; PROMPT_COMMAND="__pylon_done\${PROMPT_COMMAND:+;$PROMPT_COMMAND}"${TTY.tells(sh) ? `; PS0='\\033]7772;${tm.word}\\007'` : ''}`;
   const cmd = `stty cols ${tm.cols} rows ${tm.rows} 2>/dev/null; exec ${shq(sh)} -l`;
-  const proc = spawn('/bin/bash', ['-c', `exec /usr/bin/script -q /dev/null /bin/sh -c ${shq(cmd)} < <(exec /bin/cat 2>/dev/null)`],
-    { cwd: pylon.taskDir(taskId), env: Object.assign({}, process.env, { TERM: 'xterm-256color' }), stdio: ['pipe', 'pipe', 'pipe'] });
+  const proc = spawn(...TTY.open(cmd),
+    { cwd: pylon.taskDir(taskId), env: Object.assign({}, process.env, { TERM: 'xterm-256color' }, TTY.env()), stdio: ['pipe', 'pipe', 'pipe'] });
   tm.proc = proc;
   tm.zsh = /zsh$/.test(sh);
-  tm.running = false; // something runs in it now, the person's own too (zsh says when one starts)
+  tm.tells = TTY.tells(sh);
+  tm.running = false; // something runs in it now, the person's own too (zsh says when one starts, and a newer bash)
   tm.seen = '';
   tm.ready = false;
   tm.pending = null;
@@ -231,7 +231,7 @@ function localTermStart(taskId, cols, rows) {
       tail = (tail + s).slice(-4000);
       const m = done.exec(tail);
       if (!m) return;
-      const tty = /\x1b\]7771;(\/dev\/[\w.]+);(\d+)\x07/.exec(tail);
+      const tty = /\x1b\]7771;(\/dev\/[\w./]+);(\d+)\x07/.exec(tail);
       if (tty) { tm.tty = tty[1]; tm.shell = Number(tty[2]); localTermSize(tm, tm.cols, tm.rows); }
       tm.ready = true;
       s = tail.slice(m.index + m[0].length);
@@ -273,7 +273,7 @@ function localTermStart(taskId, cols, rows) {
     if (tm.pending) localTermDone(tm, code == null ? 1 : code, tm.pending.out);
     sendPages('term', { id, exit: code });
   });
-  // Its terminal's name, so a resize of the page can reach it (stty -f).
+  // Its terminal's name, so a resize of the page can reach it (stty).
   tm.write(` printf '\\033]7771;%s;%s\\007' "$(tty)" "$$"; ${hook}\r`);
   terms.set(id, tm);
   return tm;
@@ -281,7 +281,7 @@ function localTermStart(taskId, cols, rows) {
 function localTermSize(tm, cols, rows) {
   tm.cols = Math.max(20, cols | 0) || tm.cols;
   tm.rows = Math.max(5, rows | 0) || tm.rows;
-  if (tm.tty && tm.proc) execFile('/bin/stty', ['-f', tm.tty, 'cols', String(tm.cols), 'rows', String(tm.rows)], () => {});
+  if (tm.tty && tm.proc) execFile(...TTY.stty(tm.tty, 'cols', String(tm.cols), 'rows', String(tm.rows)), () => {});
 }
 function localTermSend(tm, cmd) {
   // Several lines go as one command, so it's over when the last one is, not the first. What was
@@ -322,7 +322,7 @@ function localTermDone(tm, code, raw) {
   pushState();
 }
 const OUT_KEPT = 20000, OUTS = 6;
-// What it printed so far. (bash doesn't say when it starts: the shell's echo of the command is the first lines.)
+// What it printed so far. (A Mac's bash doesn't say when it starts: the shell's echo of the command is the first lines.)
 const runText = (p, raw) => { const t = SAID.plain(raw === undefined ? p.out : raw); return p.began ? t : t.split('\n').slice(p.lines || 1).join('\n'); };
 const runNow = (id) => { const tm = terms.get(localTermId(id)); return tm && tm.proc && tm.pending ? tm : null; };
 // Something new to show of it: at most once a second, to the phones; to all when it began or stopped waiting.
@@ -335,8 +335,8 @@ function runTold(tm, all) {
 // changes with anything it prints or is told.
 function runWatch(tm) {
   const p = tm.pending;
-  if (!p || !tm.tty || p.ask || Date.now() - p.quiet < 600 || (!p.began && tm.zsh)) return;
-  execFile('/bin/stty', ['-f', tm.tty, '-a'], { timeout: 2000 }, (e, out) => {
+  if (!p || !tm.tty || p.ask || Date.now() - p.quiet < 600 || (!p.began && tm.tells)) return;
+  execFile(...TTY.stty(tm.tty, '-a'), { timeout: 2000 }, (e, out) => {
     if (e || tm.pending !== p || p.ask) return;
     const a = SAID.asks(p.began ? p.out : runText(p), out, Date.now() - p.quiet);
     if (!a) return;
@@ -395,7 +395,7 @@ async function atPrompt(tm) {
   const ask = (cmd, args) => new Promise((ok) => execFile(cmd, args, { timeout: 2000 }, (e, out) => ok(e ? '' : String(out))));
   if (!tm.tty || !tm.shell) return false;
   for (let i = 0; ; i++) {
-    const [front, tty] = await Promise.all([ask('/bin/ps', ['-o', 'tpgid=', '-p', String(tm.shell)]), ask('/bin/stty', ['-f', tm.tty, '-a'])]);
+    const [front, tty] = await Promise.all([ask('/bin/ps', ['-o', 'tpgid=', '-p', String(tm.shell)]), ask(...TTY.stty(tm.tty, '-a'))]);
     if (Number(front.trim()) === tm.shell && /(^|\s)-icanon\b/.test(tty)) break;
     if (i === 3 || !tm.proc) return false;
     await new Promise((r) => setTimeout(r, 200)); // (its prompt may be on its way)

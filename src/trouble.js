@@ -4,11 +4,12 @@
 // Pylon can carry on by itself once it's over. Pure: no Electron, no state (ai-main.js keeps that).
 //
 //   signedout  its account isn't signed in (or the sign-in ran out)      → waits for Sign in
-//   missing    its command isn't on this Mac                               → waits for Install
+//   missing    its command isn't on this Mac, or the server               → waits for Install
 //   limit      its plan's usage is used up; `until` when it resets, if said → goes by itself then
 //   offline    no internet, or the service busy or down                    → tries again by itself
 //   crash      it stopped without an answer, for no reason it gave         → tried again once, then Start again
 
+const HERE = process.platform === 'linux' ? 'your server' : 'this Mac'; // where Pylon runs, as the user reads it
 const SIGNED_OUT = /not logged in|log ?in again|please (run )?\/?login|authenticat|unauthori[sz]ed|\b401\b|invalid (api )?key|oauth token|token (has )?expired|not signed in|isn[’']t signed in|sign in again/i;
 const MISSING = /isn[’']t installed|not installed|command not found|ENOENT/i;
 const LIMIT = /usage limit|limit reached|hit your (usage )?limit|rate[- ]limit|quota|out of credits|credit balance|too many requests|\b429\b|5-hour limit|weekly limit/i;
@@ -74,7 +75,7 @@ function day(ms, now) {
 function words(t, name, now) {
   switch (t.kind) {
     case 'signedout': return { line: `${name} is signed out.`, act: 'Sign in', short: `${name} is signed out`, needs: true };
-    case 'missing': return { line: `${name} isn’t on this Mac any more.`, act: 'Install', short: `${name} isn’t installed`, needs: true };
+    case 'missing': return { line: `${name} isn’t on ${HERE} any more.`, act: 'Install', short: `${name} isn’t installed`, needs: true };
     case 'limit': return t.until
       ? { line: `${name}’s limit is used up until ${day(t.until, now)}. Your message goes by itself then.`, act: '', short: `${name}: until ${day(t.until, now)}` }
       : { line: `${name}’s limit is used up. Your message goes by itself once it resets.`, act: '', short: `${name}: limit reached` };

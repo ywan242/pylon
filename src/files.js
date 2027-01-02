@@ -8,6 +8,7 @@
 // Pylon's own data lives in ~/Pylon/Files/.pylon (the index, the history, folders' notes).
 const fs = require('fs');
 const KEEP = require('./keep');
+const AS = require('./convert');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
@@ -303,15 +304,15 @@ class Files extends EventEmitter {
         return chunks(text || '', 'part');
       }
       if (ext === 'pdf') {
-        const out = await run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', PDF_JXA, abs]);
+        const out = await AS.pdfText(abs);
         if (!out) return [];
-        const pages = JSON.parse(out).map((t) => String(t || '').trim());
+        const pages = out.map((t) => String(t || '').trim());
         // Pages that are pictures of text (a scan): looked at.
         const scans = pages.map((t, i) => (t.replace(/\s+/g, '').length < 30 ? i + 1 : 0)).filter(Boolean).slice(0, LOOK_PAGES);
         if (scans.length && this.o.look) {
           const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'pyl-pages-'));
           try {
-            const made = JSON.parse(await run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', PAGES_JXA, abs, tmp, JSON.stringify(scans)]) || '[]');
+            const made = await AS.pdfPages(abs, tmp, scans);
             const seen = await this.see(made.map((f) => ({ src: f, ready: true })));
             made.forEach((f, k) => { const n = Number(/page-(\d+)\.png$/.exec(f)[1]); if (seen[k]) pages[n - 1] = seen[k]; });
           } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
@@ -349,7 +350,7 @@ class Files extends EventEmitter {
       }
       if (TEXTUTIL.has(ext) || ext === 'pages') {
         if (ext === 'pages') return [];
-        const out = await run('/usr/bin/textutil', ['-convert', 'txt', '-stdout', abs]);
+        const out = await AS.wordText(abs);
         return chunks(out || '', 'part');
       }
       if (PLAIN.has(ext)) {
@@ -374,7 +375,7 @@ class Files extends EventEmitter {
         const it = list[i];
         if (it.ready) { imgs.push(it.src); continue; }
         const to = path.join(tmp, `${i + 1}.jpg`);
-        const ok = await run('/usr/bin/sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '80', '-Z', '2000', it.src, '--out', to]);
+        const ok = await run(...AS.picture(it.src, to, { kind: 'jpeg', quality: 80, side: 2000 }));
         imgs.push(ok !== null && fs.existsSync(to) ? to : '');
       }
       for (let i = 0; i < imgs.length; i += LOOK_BATCH) {
@@ -784,35 +785,5 @@ class Files extends EventEmitter {
     return { answer, sources: order.map((n, k) => Object.assign({ n: k + 1 }, hits[n - 1], { snippet: undefined })) };
   }
 }
-
-// PDF text by page, with macOS's own PDFKit (no extra software).
-const PDF_JXA = `ObjC.import('PDFKit');
-function run(argv) {
-  const d = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0]));
-  if (!d || d.isNil()) return '[]';
-  const out = [];
-  for (let i = 0; i < d.pageCount; i++) { const s = d.pageAtIndex(i).string; out.push(s && !s.isNil() ? ObjC.unwrap(s) : ''); }
-  return JSON.stringify(out);
-}`;
-
-// Pages of a PDF as PNG pictures (about 1600 px on the long side): argv path, folder, [page numbers].
-const PAGES_JXA = `ObjC.import('PDFKit'); ObjC.import('AppKit');
-function run(argv) {
-  const d = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0]));
-  if (!d || d.isNil()) return '[]';
-  const out = [];
-  for (const n of JSON.parse(argv[2])) {
-    const pg = d.pageAtIndex(n - 1);
-    if (!pg || pg.isNil()) continue;
-    const b = pg.boundsForBox(0);
-    const sc = 1600 / Math.max(b.size.width, b.size.height, 1);
-    const img = pg.thumbnailOfSizeForBox($.NSMakeSize(b.size.width * sc, b.size.height * sc), 0);
-    const rep = $.NSBitmapImageRep.imageRepWithData(img.TIFFRepresentation);
-    const png = rep.representationUsingTypeProperties(4, $({}));
-    const f = argv[1] + '/page-' + n + '.png';
-    if (png.writeToFileAtomically(f, true)) out.push(f);
-  }
-  return JSON.stringify(out);
-}`;
 
 module.exports = { Files, INBOX, META, IMAGES };

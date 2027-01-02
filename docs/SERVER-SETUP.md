@@ -12,6 +12,11 @@ A plain Ubuntu 24.04 becomes one person's Pylon, by itself (two to three minutes
 - Nothing from outside gets in but SSH: Pylon only calls out. The address where clouds hand a machine its own keys
   (169.254.169.254) is closed to Pylon and its agents.
 - Its screen is a service of its own (`pylon-screen`): closed together with it, Pylon would crash before it has saved.
+- Websites are drawn twice as sharp, as a laptop's screen shows them. Measured with 2 processors, a page of 1440x900 seen from
+  a laptop: 18 pictures a second while it's scrolled (half as sharp meanwhile), whole and sharp 0.3 s after, a click seen after
+  0.12 s and the time of the line, nothing used at rest; something that keeps turning takes one and a half processors. What holds
+  it up is Chromium putting the page together, on one processor. At 1.5 times it's 30 pictures a second. How many are on their way at once follows the line (Viewer.line): on a
+  faster machine 30 a second also came through at 80 ms there and back with 20 Mbit/s, 12 with 8 Mbit/s, 6 with 4. `src/site-far.js`, cast.
 - Never start it with `--inspect` or `--remote-debugging-port`: agents reach 127.0.0.1.
 
 ## Updates

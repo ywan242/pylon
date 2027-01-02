@@ -9,13 +9,17 @@
 #   start     before each start of Pylon: puts in the version that's ready, or goes back from one that didn't start
 #   started   after it: waits until Pylon says it's up
 #   link      the link the first device connects with
+#   join <Cloud> <code>   install, on a machine rented for someone's Pylon: Cloud hears how it goes (docs/SERVER-CLOUD.md)
+#   daemon    what talks with Cloud there
+#   storage   where its backups go, and the keys to it for the next hours
 #
 # In /opt/pylon: a folder for each version, current (a link to one), next (the version that's ready), good (the last
 # one that came up), bad (those that didn't: never tried again), state.json (what Pylon reads: src/on-server.js).
 # In /etc/pylon.conf, for a test: PYLON_FEED, where releases are looked for, and PYLON_SIGNERS, whose it takes.
 set -uo pipefail
 umask 022
-PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin # (Pylon's service has one of its own, with folders agents write in)
+# (Pylon's service has a PATH and a home of its own, with folders agents write in: a ~/.jq there would be run by root's jq.)
+export HOME=/root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 D=/opt/pylon U=pylon
 # Whose builds are taken: the public halves of the key that signs and of its spare (scripts/server-sign.js).
 SIGNERS=''
@@ -27,9 +31,11 @@ SAID=/home/$U/.config/Pylon/server
 WAIT=$((12 * 60)) # minutes a new version waits for a quiet moment; then it goes in anyway: agents work on meanwhile (docs/RUNS.md)
 REBOOT=$((3 * 24 * 60)) # and a restart of the machine, which cuts them off (they're told, and carry on)
 
+CLOUD=/etc/pylon-cloud.json
 say() { echo "$*"; }
-# Pylon's folder is read as Pylon's user: a link put there leads root nowhere.
-said() { runuser -u $U -- head -c 300 "$SAID/$1" 2>/dev/null; }
+step() { put step "$1"; }
+# Pylon's folder is read as Pylon's user: a link put there leads root nowhere. (timeout: a pipe put there would never end.)
+said() { timeout 5 runuser -u $U -- head -c 300 "$SAID/$1" 2>/dev/null | tr -cd '[:print:]\n'; }
 word() { head -c 100 "$D/$1" 2>/dev/null; }
 now() { local l; l=$(readlink "$D/current" 2>/dev/null) && basename "$l"; }
 # (sync: a new file is empty after a power cut until it's on the disk, and this one says which Pylon starts.)
@@ -72,6 +78,7 @@ look() {
   [[ $sum == sha256:* ]] || { tell "$v" 'The download can’t be checked: GitHub gives no checksum.'; return 1; }
   sig=$(jq -r --arg n "Pylon-linux-$a.tar.xz.sig" '.assets[]? | select(.name == $n) | .browser_download_url' <<<"$rel")
   [ -n "$sig" ] || { tell "$v" "Pylon $v isn’t signed by its maker, so it wasn’t installed."; return 1; }
+  rm -rf "$D"/.get-* # (of one that a power cut broke off; only one looks at a time)
   T=$(mktemp -d "$D/.get-XXXXXX") || return 1
   if ! curl -fsSL --retry 3 --speed-limit 1000 --speed-time 60 "$url" -o "$T/p.tar.xz"; then rm -rf "$T"; tell "$v" 'The download broke off.'; return 1; fi
   if [ "$(sha256sum "$T/p.tar.xz" | cut -d' ' -f1)" != "${sum#sha256:}" ]; then rm -rf "$T"; tell "$v" 'The download isn’t the one GitHub has, so it wasn’t installed.'; return 1; fi
@@ -120,7 +127,7 @@ leftover() {
 start() {
   local v n tries good
   leftover
-  runuser -u $U -- rm -f "$SAID/up" "$SAID/idle"
+  runuser -u $U -- rm -rf "$SAID/up" "$SAID/idle"
   n=$(word next); v=$(now); good=$(word good)
   if [ -n "$n" ] && [ -d "$D/$n" ]; then use "$n"; v=$n; put tries 0; fi
   rm -f "$D/next"
@@ -144,6 +151,7 @@ started() {
       for d in "$D"/[0-9]*; do case $(basename "$d") in "$v" | "$was") ;; *) pgrep -f "$d/" >/dev/null || rm -rf "$d" ;; esac; done
       # This file and the services as this version has them, from the next start on.
       bash "$D/$v/server/setup.sh" services
+      systemctl --no-block try-restart pylon-daemon 2>/dev/null
       return 0
     fi
     sleep 0.5
@@ -160,10 +168,32 @@ install() {
   { apt-get -qq -o DPkg::Lock::Timeout=600 update && apt-get -qq -o DPkg::Lock::Timeout=600 install -y --no-install-recommends curl ca-certificates jq xz-utils openssl; } >/var/log/pylon-setup.log 2>&1 || { say 'Ubuntu’s packages couldn’t be installed: /var/log/pylon-setup.log'; return 1; }
   if [ -z "$(now)" ] && [ -z "$(word next)" ]; then look || { jq -r .error "$D/state.json"; return 1; }; fi
   v=$(word next); v=${v:-$(now)}
-  bash "$D/$v/server/setup.sh" || return 1
-  systemctl start pylon || { say 'Pylon didn’t start: journalctl -u pylon'; return 1; }
+  # From here on Cloud hears: Node.js is there.
+  if [ -f "$CLOUD" ]; then
+    command install -m 644 "$D/$v/server/pylon-daemon.service" /etc/systemd/system/ && systemctl daemon-reload && systemctl -q enable --now pylon-daemon
+  fi
+  step system; bash "$D/$v/server/setup.sh" || return 1
+  step starting; systemctl start pylon || { say 'Pylon didn’t start: journalctl -u pylon'; return 1; }
+  rm -f "$D/step"
   say "Pylon $(now) runs."
 }
+
+# The code works once, for an hour. Joined already: only the setup again, where it stopped.
+join() {
+  [[ ${1:-} =~ ^https://[A-Za-z0-9./:_-]+$|^http://127\.0\.0\.1:[0-9]+$ ]] && [[ ${2:-} =~ ^[A-Za-z0-9_-]{20,100}$ ]] || { say 'pylon-root join <Cloud’s address> <code>'; return 2; }
+  if [ ! -s "$CLOUD" ]; then
+    (umask 077; printf '{"cloud":"%s","code":"%s"}\n' "${1%/}" "$2" > "$CLOUD.new") && sync "$CLOUD.new" && mv "$CLOUD.new" "$CLOUD"
+  fi
+  # In its first minute a new machine may have no network yet.
+  local i; for i in 1 2 3; do install && return 0; sleep 20; done
+  [ ! -d "$D" ] || step failed
+  return 1
+}
+daemon() {
+  local v; v=$(now); v=${v:-$(word next)}
+  exec /opt/node/bin/node "$D/$v/server/daemon/main.js" ${1:+"$1"}
+}
+storage() { daemon storage; }
 
 link() {
   local l i
@@ -171,4 +201,4 @@ link() {
   say 'No link: a device is connected already, or the relay can’t be reached.'; return 1
 }
 
-case ${1:-} in install | tend | start | started | link) "$1" ;; *) sed -n '2,11p' "$0"; exit 2 ;; esac
+case ${1:-} in install | tend | start | started | link | daemon | storage) "$1" ;; join) join "${2:-}" "${3:-}" ;; *) sed -n '2,14p' "$0"; exit 2 ;; esac
