@@ -9,7 +9,7 @@ SERVICE=${PYLON_SERVICE:-pylon} UNIT=${PYLON_BACKUP_UNIT:-pylon-backup}
 . "$(dirname "$(readlink -f "$0")")/backup-lib.sh"
 which=latest over=''
 while [ $# -gt 0 ]; do case $1 in --which) which=${2:?which one?}; shift 2 ;; --over) over=1; shift ;; *) sed -n '2,5p' "$0"; exit 2 ;; esac; done
-die() { echo "Not put back: $1" >&2; exit "${2:-1}"; }
+die() { ! lost || set -- "$LOST" "${2:-1}"; echo "Not put back: $1" >&2; exit "${2:-1}"; }
 [ "$(id -u)" = 0 ] || die "run it as root."
 home=$(getent passwd "$USER_" | cut -d: -f6) || die "there’s no user $USER_ here. Install Pylon first."
 stamp=$(date +%Y%m%d-%H%M%S) new=$(dirname "$home")/.pylon-new before=$home.before-$stamp
@@ -18,10 +18,11 @@ if [ -z "$over" ]; then
 fi
 
 run=$(mktemp -d /run/pylon-restore.XXXXXX) # (in memory: the keys are never on the disk as they are)
+HOLD=$run/storage
 alone='' stopped='' moving=''
 end() {
   local code=$?
-  rm -rf "$run"
+  let_go; rm -rf "$run"
   [ "$code" = 0 ] || [ -z "$alone" ] && return # (not alone: what's beside the home folder is another's)
   if [ -n "$moving" ]; then chown root: "$before" 2>/dev/null || true; echo "It stopped halfway. What was here is in $before. Pylon isn’t started, and won’t be when the machine starts again. Run this again, with --over: the backup is as it was." >&2
   else rm -rf "$new"; [ -z "$stopped" ] || systemctl start "$SERVICE" || true; fi
@@ -75,7 +76,6 @@ env -i CREDENTIALS_DIRECTORY="$run" "${parts[@]}" opens "$new$home" "$(id -u "$U
 systemd-creds encrypt --name=vault-key "$run/vault-key" "$run/try" 2>"$run/errors" || die "this machine can’t keep a key: $(words "$run/errors")"
 # This machine gets a key to the backups of its own: the one given stays its keeper's, who may take it away one day.
 make_key > "$run/backup-key"
-fresh || die "the storage’s key couldn’t be had again."
 restic key add --user "server-$stamp" --host pylon --new-password-file "$run/backup-key" >/dev/null 2>"$run/errors" || die "it can’t add a key of its own to the backups: $(words "$run/errors")"
 
 # Then in its place, as its user: a link in a home folder leads that user nowhere new.
