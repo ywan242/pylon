@@ -132,7 +132,7 @@ class There extends EventEmitter {
   }
   onTask() { const i = this.last && this.last.list.find((y) => y.k === 'page' && isTalk(this.views.get(y.v))); return i ? taskIn(this.views.get(i.v).url) : ''; }
   // To its left panel: how it's called on this Mac when it's the user's own in the cloud, and whether another Pylon of theirs needs them.
-  place(only) { for (const x of only ? [only] : this.views.values()) if (x.kind === 'shell' && !x.loading && !x.view.webContents.isDestroyed()) x.view.webContents.send('place', { cloud: this.home.cloud ? this.home.name : '', needs: this.o.elsewhere() }); }
+  place(only) { for (const x of only ? [only] : this.views.values()) if (x.kind === 'shell' && !x.loading && !x.view.webContents.isDestroyed()) x.view.webContents.send('place', { cloud: this.home.cloud ? this.home.name : '', needs: this.o.elsewhere(), paused: this.o.paused() }); }
   sayOff(only) {
     for (const x of only ? [only] : this.views.values()) if (x.kind !== 'web' && !x.loading && !x.view.webContents.isDestroyed()) x.view.webContents.send(x.kind === 'shell' ? 'off' : 'page:off', this.offOf(x));
   }

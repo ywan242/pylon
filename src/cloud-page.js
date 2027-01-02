@@ -64,7 +64,7 @@ class CloudPage {
   // For the left panel and the menu of devices. state: '' (it runs), 'setup', 'paused', 'offline' or 'back' (it waits for the key).
   side() {
     const w = this.want;
-    const list = this.rows().filter((r) => !['copy', 'removing'].includes(r.state)).map((r) => {
+    const list = this.rows().filter((r) => !['copy', 'removing', 'failed', 'gone'].includes(r.state)).map((r) => {
       const x = this.more(r), state = r.state === 'needs_key' ? 'back' : r.state === 'restoring' || NEXT.includes(r.state) ? 'setup' : ['paused', 'pausing'].includes(r.state) ? 'paused' : r.health === 'down' ? 'offline' : '';
       return { id: r.id, name: r.title, home: r.home, state, needs: state === 'back' || !!r.confirm || this.stuck(x) || (r.needs || 0) > 0 };
     });
@@ -133,9 +133,12 @@ class CloudPage {
     return this.go(true);
   }
   no(say) { this.said = say; this.told(); return { fault: { word: 'no', say, needs: null } }; }
+  // Who is signed in. An order is one person's: with another signed in meanwhile it ends, and no page of the first one's opens.
+  who() { const i = this.o.account.in(); return i ? JSON.stringify([i.iss, i.sub]) : ''; }
+  mine(w) { const k = this.who(); if (this.want !== w) return false; if (!w.who || !k || w.who === k) { w.who = w.who || k; return true; } this.want = null; this.said = ''; this.told(); return false; }
   async go(pressed) {
     const w = this.want;
-    if (!w || w.busy) return {};
+    if (!w || w.busy || !this.mine(w)) return {};
     w.busy = true; this.said = ''; w.waits = ''; w.opened = 0; this.told();
     let r;
     try {
@@ -145,7 +148,7 @@ class CloudPage {
         const f = this.freeName(w.n + 1); w.n = f.n; w.name = f.s;
       }
     } finally { w.busy = false; }
-    if (this.want !== w) return {};
+    if (!this.mine(w)) return {};
     if (!r.fault) { this.want = null; this.last = r.id || ''; this.told(); return { id: r.id || '' }; }
     const { word, say } = r.fault, l = (r.fault.needs || {}).limit || {}, missing = Number((r.fault.needs || {}).missing_micros ?? l.missing_micros);
     const waits = { signed_out: 'account', no_card: 'card', card_failed: 'bill' }[word] || (word === 'limit_reached' && missing > 0 && (!l.jkt || l.jkt === (this.o.account.key() || {}).jkt) ? 'limit' : '');
@@ -160,12 +163,16 @@ class CloudPage {
   }
   async openIt() {
     const w = this.want;
-    if (!w || !w.waits) return {};
+    if (!w || !w.waits || !this.mine(w)) return {};
     try {
       if (w.waits === 'account') await this.o.account.begin();
-      else if (w.waits === 'limit') { const p = await this.o.asks.setLimit(w.agent, w.to); if (p.page) await this.o.asks.open(p); } else await this.o.asks.open(await this.o.asks.cardPage());
+      else {
+        const p = w.waits === 'limit' ? await this.o.asks.setLimit(w.agent, w.to) : await this.o.asks.cardPage();
+        if (!this.mine(w)) return {};
+        if (w.waits !== 'limit' || p.page) await this.o.asks.open(p);
+      }
       w.opened = Date.now();
-    } catch (e) { this.said = e.message; }
+    } catch (e) { if (this.want === w) this.said = e.message; }
     this.told(); this.later();
     return {};
   }
@@ -173,12 +180,13 @@ class CloudPage {
   async ready() {
     const w = this.want, { asks, account } = this.o;
     let ok = false;
+    if (!this.mine(w)) return;
     try {
       if (w.waits === 'account') ok = !!account.in();
       else if (w.waits === 'limit') ok = await asks.allowed(w.agent, w.to);
       else { const b = await asks.bills(); ok = !!b.card && (w.waits === 'card' || b.state === 'fine'); }
     } catch (e) { return; } // (again in a moment)
-    if (ok && this.want === w && w.opened && Date.now() - w.opened < LONG) await this.go(true);
+    if (this.mine(w) && ok && w.opened && Date.now() - w.opened < LONG) await this.go(true);
   }
   cancel() { const w = this.want; if (w && w.waits === 'account') this.o.account.cancel(); if (w && !w.busy) this.want = null; this.said = ''; this.told(); return {}; }
 

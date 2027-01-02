@@ -1,0 +1,135 @@
+'use strict';
+// The screens of a Pylon in the cloud without a window (npm run check): what the page says in each state, what the menu of devices
+// has, and what goes on by itself after a press (src/cloud-page.js), with Cloud, the browser and the machine played here.
+const assert = require('assert');
+const { CloudPage, mayOpen } = require('../src/cloud-page');
+const { menuRows } = require('../src/devices-menu');
+const { cpPage, cpWhen, cpGroups, cpOff } = require('../ui/pages/cloud-words');
+
+const rest = (ms) => new Promise((r) => setTimeout(r, ms));
+const wait = async (f, what) => { for (let i = 0; i < 400; i++) { if (f()) return; await rest(5); } throw new Error(`never: ${what}`); };
+const SIZE = { processors: 2, memory_gb: 8, disk_gb: 80 };
+const ROW = { id: 'r1', name: 'pylon-cloud', title: 'Pylon Cloud', state: 'running', step: '', tier: 'Small', month: 15e6, pausedFor: [], confirm: null, health: 'ok', why: '', help: '', includes: SIZE, backup: { last: '', failed: '' }, home: 'h1', needs: 0, paperAt: 0, keys: 1, said: null, fault: '', keptUntil: '', nextBill: '', feeUntil: '' };
+
+// A Mac with one offer. order: what Cloud answers to each order; x.rows: what's at Cloud; x.ai: how the AIs there are.
+function mac(order = []) {
+  const x = { rows: [], ordered: [], did: [], opened: [], copied: [], asked: [], moved: [], moves: [], there: 0, card: false, in: { iss: 'i', sub: 'ada' }, ai: { claude: {}, codex: {} }, kept: {} };
+  const pylons = {
+    view: () => ({ down: '', at: 1, list: x.rows }), of: (id) => x.kept[id], save() {}, look() {},
+    offers: async () => [{ offer: 'pylon', rate: 'r1', tiers: [{ tier: 'Small', month_micros: 15e6, includes: SIZE }] }],
+    act: async (a) => { x.did.push(a); if (a.do !== 'order') return {}; x.ordered.push(a); const word = order.shift(); return word ? { fault: { word, say: word, needs: null } } : { id: 'r1' }; },
+  };
+  x.page = new CloudPage({ pylons, polls: 5, main: () => 'claude', tell() {}, side() {}, open: async (u) => { x.opened.push(u); }, copy: (t) => x.copied.push(t),
+    account: { in: () => x.in, key: () => ({ jkt: 'k' }), begin: async () => { x.opened.push('account'); }, cancel() {} },
+    asks: { cardPage: async () => 'card', open: async (p) => { x.opened.push(p); }, setLimit: async () => ({ page: 'limit' }), allowed: async () => false, bills: async () => ({ card: x.card, state: 'fine' }) },
+    ask: async (home, fn, a) => { x.asked.push(a); if (x.off) throw new Error('off'); return a.do === 'look' ? { takes: true, ais: x.ai } : a.do === 'page' ? x.link || {} : {}; },
+    move: (cmd, a) => {
+      if (cmd === 'move-able') return [{ ws: 'w1', name: 'Mossbowl', agents: ['A'], projects: [], stays: '' }];
+      if (cmd === 'moves') return x.moves;
+      if (cmd === 'move-there') return Promise.resolve(x.there);
+      x.moved.push(a); return null;
+    } });
+  x.end = () => { clearTimeout(x.page.timer); x.page.later = () => {}; };
+  return x;
+}
+const press = (x) => x.page.act({ do: 'order', offer: 'pylon', tier: 'Small', move: ['w1'] });
+const says = (v, id) => JSON.stringify(cpPage(v, id, { move: {}, tier: '', sure: '' }, Date.now()));
+const V = (r, more) => ({ on: true, down: '', at: 1, main: 'claude', offers: [], movable: [], said: '', order: null, list: r ? [{ ...ROW, fee: '$15', ais: null, chosen: [], moves: [], there: 0, leaving: null, wrong: '', ...r }] : [], ...more });
+
+const TESTS = {
+  async 'an order waits for the card, then goes on by itself at the same price'() {
+    const x = mac(['no_card']); await x.page.offered();
+    await press(x);
+    assert.equal(x.page.view().order.waits, 'card'); assert.deepEqual(x.opened, ['card']);
+    assert.deepEqual(x.page.side().list.map((r) => [r.state, r.needs]), [['setup', true]]);
+    x.card = true; await wait(() => x.ordered.length === 2 && !x.page.want, 'the second order'); x.end();
+    assert.equal(x.ordered[1].rate, x.ordered[0].rate); assert.deepEqual(x.ordered[1].move, ['w1']); assert.equal(x.page.view().last, 'r1');
+  },
+  async 'another price is never taken without a press'() {
+    const x = mac(['rate_changed']); await x.page.offered();
+    const r = await press(x); await rest(30); x.end();
+    assert.ok(r.fault || x.page.view().said); assert.equal(x.ordered.length, 1); assert.equal(x.page.want, null);
+  },
+  async 'cancelled: nothing is ordered after it'() {
+    const x = mac(['no_card']); await x.page.offered(); await press(x); await x.page.act({ do: 'cancel' });
+    x.card = true; await rest(40); x.end(); assert.equal(x.ordered.length, 1);
+  },
+  async 'another account signed in meanwhile: the first one’s order ends, and none of its pages opens'() {
+    const x = mac(['no_card']); await x.page.offered(); await press(x);
+    x.in = { iss: 'i', sub: 'bob' }; x.card = true; await wait(() => !x.page.want, 'the end'); x.end(); assert.equal(x.ordered.length, 1);
+    const y = mac(['no_card']); await y.page.offered(); y.page.o.asks.cardPage = async () => { y.in = { iss: 'i', sub: 'bob' }; return 'card'; };
+    await press(y); y.end(); assert.deepEqual(y.opened, []); assert.equal(y.page.want, null);
+  },
+  async 'signed out: it waits for the sign-in, whoever’s it is'() {
+    const x = mac(['signed_out']); x.in = null; await x.page.offered(); await press(x); assert.deepEqual(x.opened, ['account']);
+    x.in = { iss: 'i', sub: 'bob' }; await wait(() => x.ordered.length === 2, 'the order'); x.end();
+  },
+  async 'the chosen workspaces move once the AI there is signed in, and only once'() {
+    const x = mac(); x.rows = [{ ...ROW }]; x.kept.r1 = { move: ['w1'] };
+    x.page.changed(); await wait(() => x.asked.length > 1, 'looking'); assert.equal(x.moved.length, 0); assert.equal(x.page.side().list[0].needs, true);
+    x.ai.claude = { signedIn: true }; await wait(() => x.moved.length, 'the move'); x.page.changed(); await rest(30); x.end();
+    assert.equal(x.moved.length, 1); assert.equal(x.moved[0].dir, 'to'); assert.equal(x.kept.r1.move, undefined);
+  },
+  async 'a sign-in there: only the AI’s own page opens, and no code or address is in view()'() {
+    for (const u of ['http://claude.ai/x', 'https://claude.ai.evil.com/', 'https://evil.com/claude.ai', 'https://a@claude.ai/', 'https://claude.ai:444/', 'file:///x', 'javascript:1', 'https://notclaude.ai/', '']) assert.equal(mayOpen(u), false, u);
+    for (const u of ['https://claude.ai/oauth', 'https://platform.claude.com/x', 'https://auth.openai.com/codex/device']) assert.equal(mayOpen(u), true, u);
+    const x = mac(); x.rows = [{ ...ROW }]; x.ai.codex = { going: true, page: true, way: 'type' }; x.link = { url: 'https://auth.openai.com/codex/device?u=SECRETU', type: 'ABCD-EFGH' };
+    await x.page.act({ do: 'ai', id: 'r1', ai: 'codex', what: 'start' }); assert.equal(x.opened.length, 1); assert.deepEqual(x.copied, ['ABCD-EFGH']);
+    await x.page.act({ do: 'ai', id: 'r1', ai: 'claude', what: 'code', code: 'SECRETC' });
+    assert.ok(!/SECRET|ABCD-EFGH/.test(JSON.stringify(x.page.view())));
+    x.link = { url: 'https://evil.com/' }; await x.page.act({ do: 'ai', id: 'r1', ai: 'claude', what: 'start' }); x.end();
+    assert.equal(x.opened.length, 1);
+  },
+  async 'removing: its agents come back first, and what can’t is asked about'() {
+    const x = mac(), gone = () => x.did.filter((a) => a.do === 'remove').length; x.rows = [{ ...ROW }]; x.kept.r1 = { went: ['w1'] }; x.moves = [{ ws: 'w1', dir: 'back', state: 'on' }];
+    await x.page.act({ do: 'remove', id: 'r1', keep: true }); await rest(30); assert.equal(gone(), 0); assert.equal(x.moved[0].dir, 'back');
+    x.moves = [{ ws: 'w1', dir: 'back', state: 'done' }]; x.there = 2; await wait(() => x.kept.r1.left === 2, 'the question'); assert.equal(gone(), 0);
+    x.there = 0; await wait(() => gone() === 1, 'removed'); x.end();
+  },
+  async 'removing: not while something didn’t come back, nor while it doesn’t answer'() {
+    const x = mac(); x.rows = [{ ...ROW }]; x.kept.r1 = {}; x.moves = [{ ws: 'w1', dir: 'back', state: 'off', err: 'No room.' }];
+    await x.page.act({ do: 'remove', id: 'r1', keep: true }); await wait(() => x.page.view().list[0].wrong, 'why not');
+    x.moves = []; x.off = true; await x.page.act({ do: 'remove', id: 'r1', keep: true }); await wait(() => x.kept.r1.off, 'no answer'); x.end();
+    assert.equal(x.did.length, 0);
+  },
+  'the menu of devices'() {
+    const m = (o) => menuRows({ shown: '', homes: [], cloud: { offer: true, list: [] }, up: () => true, needs: () => 0, ...o }).map((r) => (r.line ? '-' : `${r.on ? '*' : ''}${r.label}${r.page !== undefined ? ' >' : ''}`));
+    const c = (state, needs) => ({ cloud: { offer: true, list: [{ id: 'r1', name: 'Pylon Cloud', home: 'h1', state, needs }] }, homes: [{ id: 'h1', name: 'x', cloud: 'r1' }] });
+    assert.deepEqual(m(), ['*This Mac', '-', 'Run Pylon in the cloud… >']);
+    assert.deepEqual(m({ cloud: { offer: false, list: [] } }), ['*This Mac', '-']);
+    assert.deepEqual(m(c('', true)), ['*This Mac', 'Pylon Cloud, needs you', '-']);
+    assert.deepEqual(m({ ...c(''), shown: 'h1' }), ['This Mac', '*Pylon Cloud', '-']);
+    assert.deepEqual(m({ ...c('paused'), shown: 'h1' }), ['This Mac', '*Pylon Cloud, paused >', '-']);
+    assert.deepEqual(m({ ...c(''), shown: 'h1', up: () => false }), ['This Mac', '*Pylon Cloud, offline', '-']);
+    assert.deepEqual(m(c('back', true)), ['*This Mac', 'Pylon Cloud, can come back >', '-']);
+    assert.deepEqual(m({ ...c('setup'), homes: [{ id: 'h2', name: 'Studio Mac' }], needs: () => 1 }), ['*This Mac', 'Studio Mac, needs you', 'Pylon Cloud, being set up >', '-']);
+  },
+  'one that failed or was removed leaves the menu'() {
+    const x = mac();
+    for (const state of ['failed', 'gone', 'copy', 'removing']) { x.rows = [{ ...ROW, state }]; assert.equal(x.page.side().list.length, 0, state); }
+  },
+  'what the page says'() {
+    const offers = [{ offer: 'pylon', rate: 'r', tiers: [{ tier: 'S', fee: '$15', includes: SIZE }] }], begin = says(V(null, { offers }), '');
+    assert.match(begin, /\$15 a month/); assert.match(begin, /we could look inside it/); assert.ok(!/"Size"/.test(begin));
+    assert.match(says(V({ health: 'down', why: 'x' }), 'r1'), /"Restart"/); assert.ok(!/"Restart"/.test(says(V({ health: 'care', why: 'x' }), 'r1')));
+    assert.ok(!/Processor/.test(says(V({}), 'r1'))); assert.match(says(V({ processor: 0.1 }), 'r1'), /Processor/); // (only once it's reported)
+    assert.match(says(V({ state: 'paused', pausedFor: ['card'] }), 'r1'), /bill isn’t paid.*Change card/);
+    assert.match(says(V({ state: 'needs_key' }), 'r1'), /This Mac has the key to it/); assert.match(says(V({ state: 'needs_key', keys: 0 }), 'r1'), /28 letters/);
+    assert.match(says(V(null), 'r9'), /isn’t there any more/);
+    for (const state of ['setting_up', 'starting', 'running', 'backing_up', 'changing', 'pausing', 'paused', 'removing', 'restoring', 'needs_key', 'copy', 'failed', 'gone']) {
+      const all = says(V({ state }), 'r1'); assert.ok(!/undefined|NaN|Invalid/.test(all), `${state}: ${all}`); assert.ok(!/only you can open/i.test(all));
+    }
+  },
+  'days, and the letters of the paper key'() {
+    const now = new Date(2027, 0, 2, 12).getTime();
+    assert.match(cpWhen(new Date(2027, 0, 2, 4), now), /^today, 4:00\sAM$/); assert.match(cpWhen(new Date(2027, 0, 1, 4), now), /^yesterday/); assert.equal(cpWhen('', now), '');
+    assert.deepEqual(cpGroups('ABCD-EFGH-JK'), ['ABCD', 'EFGH', 'JK']);
+    assert.equal(cpOff({ down: '', list: [] }), ''); assert.match(cpOff({ down: 'x', at: now, list: [1] }), /This is from/);
+  },
+};
+(async () => {
+  let bad = 0;
+  for (const [name, f] of Object.entries(TESTS)) { try { await f(); } catch (e) { bad++; console.error(`${name}: ${e.stack}`); } }
+  console.log(bad ? `${bad} failed.` : `${Object.keys(TESTS).length} checks, all right.`);
+  process.exit(bad ? 1 : 0);
+})();

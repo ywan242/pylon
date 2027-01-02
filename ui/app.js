@@ -896,7 +896,7 @@ function endEdit() {
 let OFF = null;
 api.on('off', (d) => { const was = OFF; OFF = d && d.name ? d : null; if (S && (was || OFF)) renderSide(); });
 // It's shown from another Mac (src/there.js, place): { cloud: how it's called there when it's the user's own in the cloud, needs: something
-// on another Pylon of theirs waits for them }
+// on another Pylon of theirs waits for them, paused: it is }
 let PLACE = null;
 api.on('place', (p) => { PLACE = p || null; if (S) renderSide(); });
 function macRow() {
@@ -904,7 +904,7 @@ function macRow() {
   if (!d) return '';
   const c = d.cloud || { offer: false, list: [] }, cloud = (PLACE && PLACE.cloud) || '', needs = PLACE ? PLACE.needs : !d.on && (d.homes.some((h) => h.needs) || c.list.some((x) => x.needs));
   if (!d.on && !d.homes.length && !c.offer && !c.list.length) return '';
-  return `<button class="row macrow${OFF ? ' ofl' : ''}" id="macRow" aria-haspopup="menu" title="Which Mac’s Pylon is shown"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${cloud ? MI.cloud : MI.mac}</svg></span><span class="name">${esc(cloud || (d.on ? d.mac : 'This Mac'))}${OFF ? ', offline' : ''}</span>${needs ? '<i class="mneed" title="Something on another Pylon needs you"></i>' : ''}<svg class="dn" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.2L8 3.2l3 3M5 9.8l3 3 3-3"/></svg></button>`;
+  return `<button class="row macrow${OFF || (PLACE && PLACE.paused) ? ' ofl' : ''}" id="macRow" aria-haspopup="menu" title="Which Mac’s Pylon is shown"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${cloud ? MI.cloud : MI.mac}</svg></span><span class="name">${esc(cloud || (d.on ? d.mac : 'This Mac'))}${PLACE && PLACE.paused ? ', paused' : OFF ? ', offline' : ''}</span>${needs ? '<i class="mneed" title="Something on another Pylon needs you"></i>' : ''}<svg class="dn" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.2L8 3.2l3 3M5 9.8l3 3 3-3"/></svg></button>`;
 }
 
 function render() {
