@@ -32,7 +32,7 @@ gives it out on Linux, so its callers don't know the difference.
   sound's place. It's emptied when Pylon starts. A picture is taken out only from where it really is, and only when
   it is one. Gemini isn't there yet.
 - A file Pylon makes of another on its way (a note's picture made smaller, a PDF's pages to be looked at, a note for Word) is
-  made in that folder too, never in `/tmp`: the converter's output is written by Pylon's user, and would follow a link an
+  made in that folder too, as is an answer Codex gives Pylon, never in `/tmp`: the converter's output is written by Pylon's user, and would follow a link an
   agent put there. `scripts/check-converted.js` is an agent that tries.
 
 ## The screen

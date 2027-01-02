@@ -8,6 +8,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const seatbelt = require('./seatbelt');
 const LEAN = require('./lean');
+const PLACE = require('./maker-place');
 const os = require('os');
 const path = require('path');
 const { loginEnv, cleanEnv, sh, explain } = require('./claude');
@@ -272,7 +273,7 @@ async function codexThink(system, input, o) {
   o = o || {};
   const c = await findCodex();
   if (!c || !c.ok) throw new Error('Codex isn’t set up. Go to Settings › AI.');
-  const out = path.join(os.tmpdir(), `pyl-think-${process.pid}-${Date.now()}.txt`);
+  const dir = PLACE.folder('pyl-think-'), out = path.join(dir, 'answer.txt'); // (on a server where no agent reaches: one could answer for it)
   // o.images: pictures attached to the prompt, in order.
   const args = ['exec'];
   for (const im of o.images || []) args.push('-i', im);
@@ -283,15 +284,16 @@ async function codexThink(system, input, o) {
   return new Promise((resolve, reject) => {
     let err = '';
     let proc;
-    try { proc = spawn(c.path, args, { cwd: os.tmpdir(), env: c.env, stdio: ['pipe', 'ignore', 'pipe'] }); } catch (e) { reject(e); return; }
+    try { proc = spawn(c.path, args, { cwd: os.tmpdir(), env: c.env, stdio: ['pipe', 'ignore', 'pipe'] }); } catch (e) { PLACE.gone(dir); reject(e); return; }
     const timer = setTimeout(() => { try { proc.kill(); } catch (e) { /* gone */ } }, o.ms || 300000);
     proc.stderr.setEncoding('utf8');
     proc.stderr.on('data', (d) => { err += d; });
-    proc.on('error', (e) => { clearTimeout(timer); reject(e); });
+    proc.on('error', (e) => { clearTimeout(timer); PLACE.gone(dir); reject(e); });
     proc.on('close', (code) => {
       clearTimeout(timer);
       let text = '';
-      try { text = fs.readFileSync(out, 'utf8'); fs.unlinkSync(out); } catch (e) { /* none */ }
+      try { text = fs.readFileSync(out, 'utf8'); } catch (e) { /* none */ }
+      PLACE.gone(dir);
       if (code === 0 && text.trim()) resolve(text.trim());
       else reject(new Error((err.trim().split('\n').pop() || 'Codex didn’t answer.').slice(0, 300)));
     });
