@@ -37,6 +37,9 @@ never tried again, and Settings says so. So does one that crashes.
 - What a new version needs of Ubuntu goes in `server/packages`: it's there before that version starts.
 - Its services (`server/*.service`) go in once it's up, and count from the next start. A version that can't start
   without a new service must come after one that brings it.
+- Linux allows only so many watched folders, few on a small machine: `setup.sh services` raises that, so an update does too.
+  Pylon leaves out `node_modules`, `.git` and the like (`src/watch-linux.js`), and goes on when there's no room: what isn't
+  watched is seen when it's opened.
 - Files are written through to the disk (`sync`) before they're relied on. A power cut right after a setup left them empty.
 
 ## Its signature

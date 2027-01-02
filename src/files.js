@@ -158,7 +158,7 @@ class Files extends EventEmitter {
     this.scanning = null;
     this.ready = this.scan().catch((e) => console.error('Files scan:', e.message));
     try {
-      this.watcher = KEEP.watch(dir, { recursive: true }, (ev, f) => { if (f && !String(f).startsWith(META) && !this.working) this.soon(); });
+      this.watcher = KEEP.watch(dir, { recursive: true, want: (f) => !/(^|\/)\./.test(f) }, (ev, f) => { if (f && !String(f).startsWith(META) && !this.working) this.soon(); });
     } catch (e) { /* no watching: scans on open */ }
   }
   // Files moved in but not placed when Pylon closed: sorted now. Twice interrupted (or stopped

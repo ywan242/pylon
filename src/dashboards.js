@@ -404,7 +404,7 @@ Dashboards.prototype.watch = function watch() {
   if (this.watcher) return;
   const timers = new Map();
   try {
-    this.watcher = KEEP.watch(this.dir, { recursive: true }, (ev, name) => {
+    this.watcher = KEEP.watch(this.dir, { recursive: true, want: (f) => !f.startsWith('.') && f.split('/')[1] !== 'data' }, (ev, name) => {
       const parts = String(name || '').split(path.sep);
       const item = parts[0];
       if (!item || item.startsWith('.') || parts[1] === 'data' || /\.tmp$|\.kept$/.test(name)) return;

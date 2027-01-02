@@ -224,7 +224,7 @@ class Videos extends EventEmitter {
   // An edit of a file shows on the page by itself.
   watch() {
     try {
-      this.w = KEEP.watch(this.dir, { recursive: true }, (ev, f) => {
+      this.w = KEEP.watch(this.dir, { recursive: true, want: (f) => !f.startsWith('.') && (!f.includes('/') || /^(media|words)$/.test(f.split('/')[1])) }, (ev, f) => {
         const [item, a] = String(f || '').split(path.sep);
         if (!item || item.startsWith('.') || !['video.json', 'media', 'words'].includes(a)) return;
         clearTimeout(this.soon.get(item));

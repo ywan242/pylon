@@ -73,7 +73,17 @@ system() {
   fi
 }
 
+# Watched folders: on a small machine Ubuntu allows too few for a Pylon and what its agents run (src/watch-linux.js). Never
+# fewer than there are. (With the services, so that it comes to a server with an update too.)
+watches() {
+  local f=/etc/sysctl.d/60-pylon.conf most=524288
+  [ "$(cat /proc/sys/fs/inotify/max_user_watches)" -lt $most ] || return 0
+  printf '# Pylon and its agents watch many folders (server/setup.sh).\nfs.inotify.max_user_watches = %s\n' $most > $f.new && sync $f.new && mv $f.new $f
+  sysctl -q -p $f || echo 'The number of watched folders couldn’t be raised.' >&2
+}
+
 services() {
+  watches
   # Each put in its place whole, and on the disk first: a power cut now would leave empty ones, and no Pylon.
   local f to
   for f in "$HERE/pylon-root" "$HERE"/*.service "$HERE"/*.timer "$HERE"/*.path; do

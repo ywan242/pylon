@@ -15,6 +15,7 @@ class Watched {
     this.clear();
     this.w = watch(dir, { recursive: true }, (ev, f) => (f ? this.note(String(f).split(path.sep).join('/')) : this.clear()));
     this.w.on('error', () => { this.over = true; }); // (it has stopped: walked from now on, till a new one)
+    this.w.on('whole', () => this.clear()); // (Linux had no room for some of it until now: w.part, watch-linux.js)
   }
   clear() { this.from = Date.now() + START; this.at = new Map(); this.tops = new Map(); }
   note(rel) {
@@ -27,9 +28,9 @@ class Watched {
   alive() { try { return !this.over && fs.statSync(this.dir).ino === this.ino; } catch (e) { return false; } }
   close() { try { this.w.close(); } catch (e) { /* closed */ } }
   // The paths noted since t under sub ('' is all); null when it wasn't watching yet then.
-  since(t, sub) { return t < this.from ? null : [...this.at].filter(([r, at]) => at >= t && (!sub || r === sub || r.startsWith(sub + '/'))).map(([r]) => r); }
+  since(t, sub) { return t < this.from || this.w.part ? null : [...this.at].filter(([r, at]) => at >= t && (!sub || r === sub || r.startsWith(sub + '/'))).map(([r]) => r); }
   // Nothing in this folder of it changed since t.
-  quiet(top, t) { return t >= this.from && (this.tops.get(top) || 0) < t; }
+  quiet(top, t) { return t >= this.from && !this.w.part && (this.tops.get(top) || 0) < t; }
 }
 
 const all = new Map(); // folder → Watched

@@ -71,7 +71,9 @@ const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 // A folder watched for changes. A watch can fail later on (its folder gone, too many files open):
 // said in the log and stopped, never an error that closes Pylon. Pages read the folder when opened.
+// want(name): of the folders in it, only these, where each one counts (Linux: watch-linux.js). A Mac watches them all.
 function watch(dir, opts, fn) {
+  if (process.platform === 'linux') return require('./watch-linux').watch(dir, opts, fn);
   const w = fs.watch(dir, opts, fn);
   w.on('error', (e) => { console.error('Watching stopped:', dir, e.message); try { w.close(); } catch (err) { /* closed */ } });
   return w;

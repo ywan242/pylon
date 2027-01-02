@@ -3,6 +3,9 @@
 An update, a crash or the watchdog (`src/still.js`) closes Pylon. The agents at work don't notice: they go on, and
 Pylon picks them up where they are when it's back. The user's own Quit still ends them.
 
+On a server the watchdog only ends Pylon, and its service starts it again. An error nobody caught ends nothing there: it's a
+line in the log (`src/unseen.js`), never a box that waits for an Ok.
+
 ## The holder (`src/holder.js`)
 
 Each turn's program (Claude Code, Codex, Antigravity) runs under a small process of its own, started detached, so it

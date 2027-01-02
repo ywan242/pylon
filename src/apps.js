@@ -259,7 +259,7 @@ class Apps extends EventEmitter {
     const seen = new Set(this.cmds());
     for (const cmd of seen) if (!this.watchers.has(cmd)) {
       try {
-        const w = KEEP.watch(this.folder(cmd), { recursive: true }, (ev, f) => {
+        const w = KEEP.watch(this.folder(cmd), { recursive: true, want: (f) => !f.startsWith('.pylon') }, (ev, f) => {
           // Its data changed by something other than its functions (an agent editing it directly):
           // its open pages show it again.
           if (f && /^data([\\/]|$)/.test(String(f))) {

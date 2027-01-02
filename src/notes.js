@@ -206,7 +206,7 @@ class Notes extends EventEmitter {
     let soon = null;
     const changed = new Set();
     try {
-      this.watcher = KEEP.watch(this.dir, { recursive: true }, (ev, name) => {
+      this.watcher = KEEP.watch(this.dir, { recursive: true, want: (f) => !/(^|\/)\./.test(f) }, (ev, name) => {
         if (!name || name.split(path.sep).some((s) => s.startsWith('.'))) return;
         // A picture or file beside notes, put there or changed: those that have it show it.
         if (!/\.md$/i.test(name)) {
