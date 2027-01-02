@@ -660,7 +660,7 @@ function tellConnected(x) {
 }
 function tellAsker(x, id) {
   const to = conns.task(id), c = conns.get(x.connId), s = (c && c.setup && c.setup.task === x.id && c.setup) || {};
-  const wrote = (x.steps || []).some((y) => y.kind === 'sent' && y.to && y.to.id === id && y.at >= (s.doneAt ? 0 : (((x.jobs || [])[0] || {}).at || x.turnAt || 0) - 1000));
+  const wrote = (x.steps || []).some((y) => y.kind === 'sent' && y.to && y.to.id === id && y.at >= (s.doneAt ? s.at || 0 : (((x.jobs || [])[0] || {}).at || x.turnAt || 0) - 1000));
   if (!to || to.archived || (wrote && (s.doneAt || x.status === 'done'))) return;
   const from = fromOf(x), name = c ? c.name : from.name;
   const how = s.doneAt ? `${name} is connected.` : !c ? `${name} was removed: it isn't connected.` : x.status === 'stopped' ? `The user stopped connecting ${name}.` : x.status === 'failed' ? `Connecting ${name} failed.` : `Connecting ${name} ended before it was ready.`;
