@@ -21,8 +21,8 @@ const NEEDS = require('./needs');
 const MOVING = require('./moving');
 const { News } = require('./news');
 const { file } = require('./ground');
-const { picture } = require('./convert');
 const { mayTake } = require('../ui/pages/offline');
+const { picture } = require('./convert');
 // Handed in (main.js, give):
 //   agents-main: offMay AGENTS
 //   ai-main: aiOf

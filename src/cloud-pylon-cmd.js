@@ -48,20 +48,21 @@ function told(e, by) {
 
 /* ---------- Told once ---------- */
 // What a command waits for is in its answer, so its agent isn't told it as an event too, whichever of the two comes first.
-const ONCE = ['ready', 'needs_key', 'remove_failed'], SOON = 2 * 60000; // (the event comes that much later, at most)
+const ONCE = ['ready', 'needs_key', 'remove_failed', 'backup_failed', 'restore_failed', 'confirm'], SOON = 2 * 60000; // (the event comes that much later, at most)
+const nth = (what, version) => (version === undefined ? what : `${what} ${version}`);
 class Waited {
-  constructor() { this.on = new Set(); this.said = new Map(); }
-  // → done(): it waits no longer. said(id, what): that's in its answer.
+  constructor(once = ONCE) { this.once = once; this.on = new Set(); this.said = new Map(); }
+  // → done(): it waits no longer. said(id, what, version): that's in its answer (version: of a project's, whose news may come after the next one's).
   for(name) {
     const w = { name, had: new Set() };
     this.on.add(w);
-    return Object.assign(() => this.on.delete(w), { said: (id, what) => { if (!w.had.has(what)) this.said.set(`${id} ${what}`, Date.now() + SOON); } });
+    return Object.assign(() => this.on.delete(w), { said: (id, what, version) => { const k = nth(what, version); if (!w.had.has(k)) this.said.set(`${id} ${k}`, Date.now() + SOON); } });
   }
   // An event: does a command answer it?
   takes(e) {
-    if (!ONCE.includes(e.what)) return false;
-    const k = `${e.id} ${e.what}`, until = this.said.get(k), l = [...this.on].filter((w) => w.name === e.name);
-    this.said.delete(k); for (const w of l) w.had.add(e.what);
+    if (!this.once.includes(e.what)) return false;
+    const what = nth(e.what, e.version), k = `${e.id} ${what}`, until = this.said.get(k), l = [...this.on].filter((w) => w.name === e.name);
+    this.said.delete(k); for (const w of l) w.had.add(what);
     return l.length > 0 || until > Date.now();
   }
 }
@@ -140,7 +141,7 @@ function commands(o) {
       } else {
         if (!asks.can(ctx)) throw new Refused('not_yet', 'Only the user can say that nothing new is kept, on a card in a conversation.');
         let gone = false;
-        const b = ((x.machine || {}).backup || {}).last, how = await asks.stands(ctx, { what: `remove ${x.id} ${opt.copy}`, still: true, said: `Removed ${name}`, done: `You removed ${name}`,
+        const b = ((x.machine || {}).backup || {}).last, how = await asks.stands(ctx, { what: `remove ${x.id} ${opt.copy}`, still: true, here: true, said: `Removed ${name}`, done: `You removed ${name}`,
           view: () => ({ title: keep ? `Remove ${name} without a new backup?` : `Remove ${name} and keep nothing?`, detail: keep ? `What changed since the last backup${b ? ` (${day(b)})` : ''} is lost.` : 'Everything in it goes, its backups too. It can’t be brought back.', label: 'Remove it' }),
           // (By its name: another may have it, when the card was open long.)
           open: async () => { const now = await show(name).catch((e) => { if (e.word === 'not_found') return {}; throw e; }); gone = now.id !== x.id || now.state === 'copy'; if (gone) throw new Refused('not_found', `${name} is gone already.`); r = await go(); }, ready: () => !!r, gone: () => gone });

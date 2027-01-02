@@ -61,6 +61,7 @@ const RM = { kind: '', id: '', confirm: false };
 const RN = { kind: '', id: '', value: '', err: '', fresh: false };
 const DOTS = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>';
 const MI = {
+  globe: '<g stroke-width="1.2"><circle cx="8" cy="8" r="5.6"/><path d="M2.4 8h11.2M8 2.4c3.6 3.6 3.6 7.600 0 11.200M8 2.400c-3.600 3.600-3.600 7.600 0 11.200"/></g>',
   pen: '<path d="M10.5 2.5l3 3-8 8h-3v-3z"/>',
   plus: '<path d="M8 2.5v11M2.5 8h11"/>',
   go: '<path d="M3.5 12.5l9-9M5.5 3.5h7v7"/>',
@@ -312,7 +313,7 @@ const whose = (p) => `<span class="yof">${esc(p.there.from)}${p.there.on ? '' : 
 function projectRow(p) {
   const on = S.src === 'project:' + p.id, ico = `<span class="pico">${ic16(p.pylon ? MI.pylon : MI.box, 16)}</span>`;
   if (RN.kind === 'project' && RN.id === p.id) return renameRow('trow' + (on ? ' on' : ''), ico);
-  return `<button class="trow prow ${on ? 'on' : ''} ${menuOn('project', p.id) ? 'menu' : ''}${p.there ? (p.there.on ? '' : ' off') : ''}" draggable="true" data-project="${esc(p.id)}" title="${esc(p.name)}">${ico}<span class="name">${esc(p.name)}</span>${p.there ? whose(p) : ''}${dots('project', p.id)}</button>`;
+  return `<button class="trow prow ${on ? 'on' : ''} ${menuOn('project', p.id) ? 'menu' : ''}${p.there ? (p.there.on ? '' : ' off') : ''}" draggable="true" data-project="${esc(p.id)}" title="${esc(p.name)}">${ico}<span class="name">${esc(p.name)}</span>${p.there ? whose(p) : ''}${p.online ? `<span class="onl${p.online === 'bad' ? ' bad' : ''}" role="img" aria-label="${p.online === 'bad' ? 'Online, but down' : 'Online'}">${ic16(MI.globe, 13)}</span>` : ''}${dots('project', p.id)}</button>`;
 }
 // What's pinned in a workspace (pins.js), its projects, each followed by what's pinned in it and the agents on it; then the agents on none.
 const wsTree = (ws, agents) => PINS.rows(ws) + projectsOf(ws).map((p) => projectRow(p) + PINS.rows(ws, p.id) + agentTree(agents.filter((t) => t.project === p.id), 1)).join('') + agentTree(agents.filter((t) => !projectBy(t.project)));

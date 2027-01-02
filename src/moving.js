@@ -370,6 +370,14 @@ class Trips {
   stop(id) { const t = this.get(id); if (!t || t.state !== 'on') return null; t.stop = true; this.save(); this.go(t); return t; }
   // Without the other side's word, which can't be had: the agents here work again (moving-main.js, wake: their number says who's right).
   giveUp(id) { const t = this.get(id); if (t && t.state === 'on') { Object.assign(t, { state: 'off', step: 'off', over: Date.now(), given: true }); this.save(); this.o.over(t); } }
+  // That Pylon was removed, so it's waited for no more: what was on its way there or back ends, and the agents that rested for it work here again.
+  forget(peer) {
+    for (const t of this.open().filter((x) => x.peer.id === peer)) {
+      const r = this.side.get(t.id);
+      this.giveUp(t.id);
+      if (r && r.side === 'take') this.side.drop(t.id); else if (r && r.state !== 'gone') this.side.keep(t.id);
+    }
+  }
   async run(t) {
     const here = { id: 'here', name: this.o.name() };
     const near = (a) => (a.op === 'read' ? this.side.read(t.id, a.l) : a.op === 'put' ? this.side.put(t.id, a.l, a.b) : a.op === 'give' ? this.side.give(t.id, a.what, t.peer) : a.op === 'offer' ? this.side.offer(t.id, a.head, t.peer) : a.op === 'gone' ? this.side.gone(t.id, a.split) : this.side[a.op](t.id));

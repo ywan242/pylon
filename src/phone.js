@@ -128,6 +128,7 @@ function maker(t, mac, each) {
       else if (s.kind === 'agent') out.push({ k, t: 'did', text: `Subagent: ${s.title}`, bad: s.state === 'error' ? 1 : 0, list: [], going: s.state === 'run', sign: s.state === 'run' ? 'run' : s.state === 'error' ? 'bad' : 'ok' });
       else if (s.kind === 'crew' && s.op === 'msg') out.push({ k, t: 'msg', who: s.from, text: s.text, files: [], things: [], at: s.at });
       else if (s.kind === 'signup') out.push({ k, t: 'did', text: `Signed up to ${s.name}${s.as ? ` as ${s.as}` : ''}`, bad: 0, list: [], sign: 'ok' });
+      else if (s.kind === 'online') out.push({ k, t: 'did', text: `${s.name} ${s.what === 'domain' ? 'has its own domain' : 'is online'}: ${s.to}`, bad: 0, list: [], sign: 'ok' });
       else if (s.kind === 'setup') out.push({ k, t: 'setup', name: s.name, task: s.task, set: (t.setups || {})[s.task] || null });
       else if (s.kind === 'changed') out.push({ k, t: 'did', text: `Changed ${(s.names || []).join(', ') || 'it'}`, bad: 0, list: [], sign: 'ok' });
       else if (s.kind === 'note' && s.text) out.push({ k, t: 'meta', text: s.text, bad: s.tone === 'error' });
@@ -371,7 +372,7 @@ class Phones extends EventEmitter {
     l.handle('now', did((a) => { may(a.id); return this.o.now(String(a.id), String(a.qid)); }));
     l.handle('pic', did((a) => { may(a.id); return this.o.pic(String(a.id), String(a.at), a.n | 0, ['thing', 'answer', 'about'].includes(a.what) ? a.what : 'file', !!a.big); }));
     // What's shown there, looked at: an artboard, a page, a note, a sheet; or a file, a piece at a time.
-    const one = (a) => ({ at: String(a.at), n: a.n | 0, what: ['thing', 'link', 'answer', 'about'].includes(a.what) ? a.what : 'file', to: String(a.to || ''), ...(a.pin ? { pin: String(a.pin) } : {}) });
+    const one = (a) => ({ at: String(a.at), n: a.n | 0, what: ['thing', 'link', 'answer', 'about'].includes(a.what) ? a.what : 'file', to: String(a.to || ''), ...(a.in ? { in: String(a.in).slice(0, 2000) } : {}), ...(a.pin ? { pin: String(a.pin) } : {}) });
     // (Something pinned is in no conversation: it's asked for by its pin, and seen only while it's pinned, phone-main.js.)
     const from = (a) => { if (a.pin) return ''; may(a.id); return String(a.id); };
     l.handle('view', did((a) => this.o.view(from(a), Object.assign(one(a), { part: a.part | 0, turned: !!a.turned, want: Math.min(5000, a.want | 0) }))));

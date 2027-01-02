@@ -7,7 +7,9 @@ const task = params.get('task'), fname = params.get('name');
 const ff = params.get('f'), floc = params.get('loc') || '';
 // Or any spreadsheet by its path (?sheet=): those open in the sheet editor, as do task's and Files'.
 const fsheet = params.get('sheet');
-const fileAct = (act, as) => call('task-file', Object.assign(fsheet ? { sheet: fsheet } : ff ? { f: ff } : { id: task, name: fname }, { act, as }));
+// Or one in a note (?note=, l=its link there).
+const fnote = params.get('note');
+const fileAct = (act, as) => call('task-file', Object.assign(fnote ? { note: fnote, l: params.get('l'), ws: params.get('ws') } : fsheet ? { sheet: fsheet } : ff ? { f: ff } : { id: task, name: fname }, { act, as }));
 const SHEET_EXT = ['xlsx', 'xlsm', 'xlsb', 'xls', 'ods', 'numbers', 'csv', 'tsv'];
 let editor = null;
 let canReload = true; // a sheet is live: nothing to reload
@@ -21,7 +23,7 @@ const MAX_TEXT = 4 * 1024 * 1024;
 
 const size = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
 // A sheet opened by its path (?sheet=, as agents open them) has the bar it has in Sheets.
-$('bar').outerHTML = pageBar(fsheet ? { app: 'sheets', back: true, title: '', kbd: false } : { title: '' });
+$('bar').outerHTML = pageBar(fsheet ? { app: 'sheets', back: true, title: '', kbd: false } : fnote ? { app: 'notes', title: '' } : { title: '' });
 let inSheets = false; // whether it's one of Sheets' own
 const view = $('view');
 // One line about it: how many pages, lines or pixels, else its size; and when it changed.
@@ -29,9 +31,9 @@ const meta = (extra) => { $('pbMeta').textContent = info ? [extra || size(info.s
 // Beside a task its bar is the panel's (docs/PANEL.md); beside Files' list, the one over it there.
 function frame() {
   // Comment, and … with what takes it out of Pylon: Export as …, Show in Finder.
-  $('comment').hidden = !info;
+  $('comment').hidden = !info || !!fnote;
   Frame.set({ title: $('pbName').textContent, meta: $('pbMeta').textContent, actions: [
-    ...(info ? [{ id: 'comment', icon: 'comment', label: 'Comment', on: !!(CM && CM.mode) }] : []),
+    ...(info && !fnote ? [{ id: 'comment', icon: 'comment', label: 'Comment', on: !!(CM && CM.mode) }] : []),
     { id: 'more', icon: 'more', title: 'More', menu: MORE() },
   ] });
 }
@@ -39,7 +41,7 @@ const MORE = () => { if (fsheet && editor) return sheetMore(); const ex = export
 function act(id) { if (id === 'comment') { if (CM) CM.toggle(); } else if (id === 'reload') render(); else if (id === 'reveal') fileAct(id); else if (id.startsWith('x:')) exportAs(id.slice(2)); else if (id === 'share') sharePop($('pbMore'), 'sheets', fsheet, $('pbName').textContent); else PIN.act(id); }
 const sheetMore = () => [...(inSheets && info.ext === 'xlsx' ? [{ id: 'share', label: 'Share…' }, { sep: true }] : []), ...SHEET_EXPORT.map((x) => ({ id: 'x:' + x.id, label: `Export as ${x.label}` })), { sep: true }, ...PIN.items(), { id: 'reveal', label: 'Show in Finder' }];
 // (One of Sheets' own, a file in Files or in a project, or one an agent showed.)
-const PIN = pinsOf(() => (fsheet ? (inSheets ? { kind: 'sheet', item: fsheet.split('/').pop() } : null) : ff ? { kind: 'doc', item: (params.get('pj') ? `pj:${params.get('pj')}/` : '') + ff } : { kind: 'shown', item: `${task}/${fname}` }), frame);
+const PIN = pinsOf(() => (fnote ? null : fsheet ? (inSheets ? { kind: 'sheet', item: fsheet.split('/').pop() } : null) : ff ? { kind: 'doc', item: (params.get('pj') ? `pj:${params.get('pj')}/` : '') + ff } : { kind: 'shown', item: `${task}/${fname}` }), frame);
 Frame.on(act);
 // What it exports to: a spreadsheet as Excel, CSV, TSV or PDF; a picture as PNG, JPEG, HEIC, TIFF or PDF.
 const PIC_EXPORT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'heic', 'heif', 'tif', 'tiff'];
@@ -218,7 +220,8 @@ function filePart(el, x, y) {
   at.dataset.label = `Page ${pg.dataset.pageNumber}${line ? `, “${line.textContent.trim().slice(0, 60)}”` : ''}`;
   return at;
 }
-var CM = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => (fsheet ? 'sheet:' + fsheet : 'file:' + (ff || `${task}/${fname}`)), part: filePart, typed: () => !!editor, onMode: (on) => { document.body.classList.toggle('commenting', on); frame(); },
+// (One in a note: what's said about it goes on the note.)
+var CM = typeof pylonPageComments === 'function' && !fnote ? pylonPageComments({ key: () => (fsheet ? 'sheet:' + fsheet : 'file:' + (ff || `${task}/${fname}`)), part: filePart, typed: () => !!editor, onMode: (on) => { document.body.classList.toggle('commenting', on); frame(); },
   area: () => { const h = document.querySelector('.pdfbar') || document.querySelector('.pgbar'), top = h ? Math.max(0, h.getBoundingClientRect().bottom) : 0; return { left: 0, top, width: document.documentElement.clientWidth, height: innerHeight - top }; } }) : null;
 
 // The cells selected in a sheet, for an agent that asks (pyl screen).

@@ -4,7 +4,8 @@
 // Each change has an order number, the same one each time it's asked again. That of a new thing is kept in a file until its
 // answer is there: the same command given again after an answer that was lost (no internet, Pylon closed) sends the same
 // number, and nothing is rented twice. Only there: every other change says how a thing should be, so doing it twice does no
-// harm, while an old number would get its old answer and change nothing, whatever happened to the thing since.
+// harm, while an old number would get its old answer and change nothing, whatever happened to the thing since. (A restore done twice does: it's
+// sent once, and cloud-backup-cmd.js looks before it's sent again.)
 const crypto = require('crypto');
 const KEEP = require('./keep');
 const { Refused, place } = require('./account');
@@ -30,12 +31,15 @@ class Cloud {
     if (!w) throw new Refused('off', 'Pylon’s cloud isn’t set up here.');
     return which === 'cloud' ? { service: w.cloud, at: '/v1' } : { service: w.payment, at: '' };
   }
-  // Asked again a few times when there's no answer, or another change of the same thing is under way.
-  async ask(which, method, path, json, { signal, open } = {}) {
+  number() { return `o_${crypto.randomBytes(15).toString('base64url')}`; }
+  // Another try may do: no answer, or another change of the same thing is under way.
+  again(e) { return !!(e.down || e.word === 'try_later' || e.word === 'busy' || (e.word === 'not_ready' && e.again)); }
+  // Asked again a few times then. once: not by itself.
+  async ask(which, method, path, json, { signal, open, once } = {}) {
     const { service, at } = this.base(which);
     for (let n = 0; ; n++) {
       try { return await this.account.call(service, method, `${at}/${path}`, json, signal, open); } catch (e) {
-        if (n >= this.pauses.length || !(e.down || e.word === 'try_later' || e.word === 'busy' || (e.word === 'not_ready' && e.again))) {
+        if (once || n >= this.pauses.length || !this.again(e)) {
           if (e.down) e.message = `${which === 'cloud' ? 'Pylon’s cloud' : 'Pylon’s payment service'} doesn’t answer now. What runs keeps running. Try again in a few minutes.`;
           throw e;
         }
@@ -49,15 +53,16 @@ class Cloud {
   }
   async change(which, path, content, more) {
     const { service } = this.base(which), me = this.account.in();
-    const number = () => `o_${crypto.randomBytes(15).toString('base64url')}`, of = (x) => sha(JSON.stringify([me.iss, me.sub, service, x]));
+    const of = (x) => sha(JSON.stringify([me.iss, me.sub, service, x]));
     const files = path === 'new' && content.choices && content.choices.files, as = (x) => (files ? { ...content, choices: { ...content.choices, files: x } } : content);
-    const k = me && path === 'new' ? sha(JSON.stringify([me.iss, me.sub, service, path, as(this.sums.get(files) || files)])) : '';
-    if (k && !this.orders[k]) { this.orders[k] = { order: number(), at: Date.now(), of: of(content.name), ...(files && { files }) }; this.save(); }
+    const inIt = (f) => (f && typeof f === 'object' ? Object.fromEntries(Object.entries(f).map(([part, x]) => [part, inIt(x)])) : this.sums.get(f) || f); // (a project has files for each part)
+    const k = me && path === 'new' ? sha(JSON.stringify([me.iss, me.sub, service, path, as(inIt(files))])) : '';
+    if (k && !this.orders[k]) { this.orders[k] = { order: this.number(), at: Date.now(), of: of(content.name), ...(files && { files }) }; this.save(); }
     const mine = this.orders[k];
     // (Removed, a thing by that name is a new one.)
     if (me && path === 'remove') for (const [y, x] of Object.entries(this.orders)) if (x.of === of(content.name)) this.done(y);
     try {
-      const r = await this.ask(which, 'POST', path, { order: mine ? mine.order : me ? number() : undefined, ...(mine && mine.files ? as(mine.files) : content) }, more);
+      const r = await this.ask(which, 'POST', path, { order: mine ? mine.order : me ? (more && more.order) || this.number() : undefined, ...(mine && mine.files ? as(mine.files) : content) }, more);
       this.done(k, mine);
       return r;
     } catch (e) {
@@ -75,12 +80,15 @@ class Cloud {
   async buy(path, content, more) {
     try { return await this.change('cloud', path, content, more); } catch (e) {
       if (e.word !== 'no_payer') throw e;
-      const w = this.account.where(), asked = place(e.needs && e.needs.payment);
-      if (!w || asked !== w.payment) throw new Refused('no_payer', `The cloud wants to be paid through ${asked || 'another service'}, which isn’t the one Pylon uses. Nothing was ordered.`);
-      const { note } = await this.change('payment', 'payers', { service: w.cloud }, more);
-      await this.change('cloud', 'payer', { note }, more);
+      await this.payer(e.needs && e.needs.payment, more);
       return this.change('cloud', path, content, more);
     }
+  }
+  async payer(payment, more) {
+    const w = this.account.where(), asked = place(payment);
+    if (!w || asked !== w.payment) throw new Refused('no_payer', `The cloud wants to be paid through ${asked || 'another service'}, which isn’t the one Pylon uses. Nothing was ordered.`);
+    const { note } = await this.change('payment', 'payers', { service: w.cloud }, more);
+    await this.change('cloud', 'payer', { note }, more);
   }
   // A file for a new thing (a website's .tar.gz) → its number for the order.
   async upload(body, agent, { signal } = {}) {

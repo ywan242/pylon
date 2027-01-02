@@ -559,6 +559,7 @@ function stepHtml(s, i, t, n) {
   if (s.kind === 'you' && s.comments) return byHtml(s.who, partsHtml(s.comments, '', i));
   if (s.kind === 'changed') return changedHtml(s, t);
   if (s.kind === 'signup') return didRow({ sign: 'ok', html: `<span>Signed up to ${esc(s.name)}${s.as ? ` as ${esc(s.as)}` : ''}</span>` });
+  if (s.kind === 'online') return didRow({ sign: 'ok', press: s.project ? `data-online="${esc(s.project)}"` : '', html: `<b>${esc(s.name)} ${s.what === 'domain' ? 'has its own domain' : 'is online'}</b><i>${esc(s.to)}</i>` });
   if (s.kind === 'setup') return setRow(s, (t.setups || {})[s.task], `data-open="${esc(s.task)}"`);
   if (s.kind === 'compacted') return `<div class="cpl"><span>${compactSays(s.at, clockAt)}</span></div>`;
   if (s.kind === 'hooknote') return `<div class="hooknote">${esc(s.text)}</div>`;
@@ -849,7 +850,7 @@ function dockCard(c, cur) {
   // Paying at a checkout: who is paid and how much, which card, Pay. The card's number goes from the vault into the page; only a
   // security code, when the card asks for one, is typed here.
   if (c.k === 'pay') return form('payForm', `<div class="in">${payIn(c, q, detail, word('data-pay'))}</div>`);
-  if (c.k === 'signin' && c.plain) return box('', ['', q, cardEnd(detail, signWords(c, word('data-signin')))]);
+  if (c.k === 'signin' && c.plain) return box('', ['', q, askParts(c) + (c.rows ? detail : '') + cardEnd(c.rows ? '' : detail, signWords(c, word('data-signin')))]);
   // Something only they can do on a page, or a sign-in (needs.js). On show beside it: that page, or one it opened to sign in with.
   if (isTurn(c)) {
     const there = !!cur && ((!!c.tab && (cur.tab === c.tab || cur.parent === c.tab)) || (!!c.conn && cur.conn === c.conn)), long = c.title.length > DECK_LONG / 2 || c.title.includes('\n');
@@ -1355,7 +1356,7 @@ function foldLive(on) {
 }
 const BAR_ICONS = {
   comment: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/></svg>',
-  back: ICONS.back, reload: ICONS.reload,
+  back: ICONS.back, reload: ICONS.reload, clip: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 7.5l-4.7 4.7a2.7 2.7 0 0 1-3.8-3.8l5-5a1.8 1.8 0 0 1 2.6 2.6l-4.9 4.9a.9.9 0 0 1-1.3-1.3l4.4-4.4"/></svg>',
   fwd: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>',
   plus: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg>',
   search: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>',
@@ -1671,6 +1672,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-runopen]'))) { if (!runPicked(b)) foldRun(b); return; }
   if ((b = el('[data-pold]'))) { oldOpen(b.dataset.pold); return; }
   if ((b = el('[data-ptab]'))) { paneShow(b.dataset.ptab); renderTask(); reload(); return; }
+  if ((b = el('[data-online]'))) { call('project-online-open', { project: b.dataset.online }); return; }
   if ((b = el('[data-open]'))) { call('open-task', b.dataset.open); return; }
   if ((b = el('[data-jobgo]'))) { const [project, job] = b.dataset.jobgo.split(':'); call('project-job-open', { id: project, job }); return; }
   if ((b = el('[data-answer]'))) { answer(b.dataset.answer); return; }

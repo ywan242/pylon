@@ -212,6 +212,8 @@ function payIn(c, q, detail, word) {
 }
 // What a card says under its title: what it's about, and whose it is when that's the setup of a connection (c.for: “For Builder, to …”).
 const askDetail = (c) => (c.detail && c.mono ? `<div class="askcmd">${esc(c.detail)}</div>` : '') + ((l) => (l.length ? `<div class="askwhat">${esc(l.join('\n'))}</div>` : ''))([c.mono ? '' : c.detail, c.for].filter(Boolean));
+// What it's for, a line each: what, and how much of it.
+const askParts = (c) => ((c.rows || []).length ? `<div class="askparts">${c.rows.map(([a, b]) => `<span>${esc(a)}</span><span>${esc(b)}</span>`).join('')}</div>` : '');
 // c: one card; o.said: what came of it.
 function needCard(c, o) {
   o = o || {};
@@ -228,7 +230,7 @@ function needCard(c, o) {
   if (c.k === 'approve') return box(c.risky ? 'risky' : '', `${q}${askEnd(detail, askAbout(c), opts(c.opts))}`);
   if (c.k === 'key') return box('', `${q}${detail}${askFields(c)}${cardEnd('', keyWords(c, btn))}`, 'form');
   if (c.k === 'pay') return box('', payIn(c, q, detail, btn), 'form');
-  if (c.k === 'signin' && c.plain) return box('', `${q}${cardEnd(detail, signWords(c, btn))}`);
+  if (c.k === 'signin' && c.plain) return box('', `${q}${askParts(c)}${c.rows ? detail : ''}${cardEnd(c.rows ? '' : detail, signWords(c, btn))}`);
   if (isTurn(c)) { const t = turnRow(c, false, 'data-nd'); return box(`turn${t.go ? ' go' : ''}`, q + detail + t.row); }
   return box('', `${q}${cardEnd(detail, btn('go', c.go || 'Open', 'yes'))}`);
 }

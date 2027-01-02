@@ -49,10 +49,10 @@ class Mine {
     if (!k) return;
     this.tried = Date.now();
     try {
-      const l = ((await cloud.get('cloud', 'list')).resources || []).filter((r) => !GONE.includes(r.state)), things = [];
+      const got = await cloud.get('cloud', 'list'), l = (got.resources || []).filter((r) => !GONE.includes(r.state)), things = [];
       for (const r of l) things.push(this.needsMore(r) ? { ...r, ...await this.show(r) } : r);
       const offer = l.length ? null : await this.pylonOffer();
-      if (l.length && here() && !this.bought[k]) { this.bought[k] = true; KEEP.writeJson(this.o.file, this.bought, { mode: 0o600 }); }
+      if ((l.length || got.ever) && here() && !this.bought[k]) { this.bought[k] = true; KEEP.writeJson(this.o.file, this.bought, { mode: 0o600 }); } // (ever: something was, and all of it is removed: its bills are still there)
       const [bill, limits] = this.bought[k] ? await Promise.all([cloud.get('payment', 'bills'), cloud.get('payment', 'limits')]) : [null, null];
       if (!here()) return;
       Object.assign(this, { things, offer, bill, limits, at: Date.now(), tried: Date.now(), down: '' });

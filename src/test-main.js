@@ -83,6 +83,9 @@ async function testCommand(cmd, arg) {
   // The pages the account and its cloud would have opened in the user's browser, for the test to go to itself.
   if (cmd === 'test-opened') return ACCOUNT.opened.slice();
   if (cmd === 'test-cloud') { ACCOUNT.play(arg || null); sendPages('account', null); pushState(); devices.placed(); devices.phones.cloud(); return true; }
+  // A pyl command as that agent's own, without an AI to write it: {task, argv} → { out, code }. Its cards are in its conversation as ever.
+  if (cmd === 'test-pyl') { const t = conns.task(String(arg.task)); return cmdScope.run({ prompts: new Set(), task: t.id }, () => pylon.command(arg.argv, Object.assign(pylContext({ agent: 'Claude Code', task: t.id, turn: turnKeys.get(t.id) }), { userTask: true }))); }
+  if (cmd === 'test-pay') return require('./account-main').pay({ play: String(arg || 'card') }); // the trial's pretend card: put in, or refused
   if (cmd === 'test-hold') { const until = Date.now() + Math.min(5000, Number(arg) || 1000); while (Date.now() < until); return true; }
   if (cmd === 'test-fake-ai') {
     // How much of its plan is used, as ai-usage.js would say it: {claude: {plan: 'Max', windows: [{name: 'week', used: 91, resets: …}], full: false, until: 0}}.

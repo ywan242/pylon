@@ -133,7 +133,7 @@ function pylState() {
   };
 }
 // All of them, in the user's order.
-const projectList = () => ORDER.projects(projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, created: x.created, ...(ofPylon(x) ? { pylon: true } : {}) })).concat(theirsLive()));
+const projectList = () => ORDER.projects(projects().live().map((x) => ({ id: x.id, name: x.name, ws: x.ws, created: x.created, ...(ofPylon(x) ? { pylon: true } : {}), ...((m) => m && { online: m })(ACCOUNT.onlineMark(x.id)) })).concat(theirsLive()));
 /* An agent of someone else's project (src/visit.js): a conversation of kind 'there', whose work runs on their Mac. Kept as at
    rest, so nothing here takes it for one of its own at work; what it's at is worked out here, for the screens. */
 const thereOn = (t) => !!visits && visits.seen(t.there.v);

@@ -25,6 +25,8 @@ function cases(fn) {
 function scripts(html) {
   const text = read(html), dir = path.dirname(html);
   const l = [...text.matchAll(/<script[^>]*\bsrc="([^":]+)"/g)].map((m) => path.join(dir, m[1].replace(/\?.*/, ''))).filter((f) => fs.existsSync(path.join(root, f)));
+  // (And those a module of it brings in from beside it.)
+  for (const f of l) for (const m of read(f).matchAll(/^import [^;]*?from '\.\/([^']+)';/gm)) { const g = path.join(path.dirname(f), m[1]); if (!l.includes(g) && fs.existsSync(path.join(root, g))) l.push(g); }
   return [html, ...l];
 }
 // What's asked for: the first argument of each call, whole, or each side of its ? and :.

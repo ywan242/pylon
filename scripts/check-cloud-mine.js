@@ -20,7 +20,7 @@ function made(name, { things = [], bill = BILL, limits = LIMITS, who = 'ann', of
   const get = async (at, what, q) => {
     w.asked.push(`${at} ${what}`);
     if (w.fault) throw w.fault;
-    if (what === 'list') return { resources: w.things };
+    if (what === 'list') return { resources: w.things, ...(w.ever && { ever: true }) };
     if (what === 'show') { const r = w.things.find((x) => x.name === q.name); if (!r) throw new Refused('not_found', 'Gone.'); return r; }
     if (what === 'offers') return { offers: w.offers };
     if (what === 'bills') return q && q.number ? { number: q.number, charge_date: '2027-01-20', total_micros: $(12.31), lines: [] } : w.bill;
@@ -44,6 +44,8 @@ const one = async (kind, more, o) => SAY.cloudThing((await made('one', { ...o, t
   // Nothing bought: what a Pylon costs, and Payment isn't asked (that would make an account there).
   w = made('none'); let v = await w.look();
   assert.deepStrictEqual(v.offer, { month: $(39), opens: 'order-it' }); assert.strictEqual(v.pay, null); assert.ok(!w.asked.some((x) => x.startsWith('payment')));
+  // All of it removed since, perhaps from another Mac: its bills are there.
+  w = made('ever'); w.ever = true; v = await w.look(); assert.ok(v.pay); assert.strictEqual(v.things.length, 0);
   w = made('no-offer', { offers: [{ kind: 'server', tiers: [{}] }] }); assert.strictEqual((await w.look()).offer, null);
 
   // Bought: the whole of it. Removed since: its bills are still asked for.

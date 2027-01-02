@@ -71,11 +71,13 @@ a time. One at work is waited for while the rest goes. What failed three times i
 - `move-able` → `[{ ws, name, ais, agents, projects, busy, stays }]`. ais: what its agents run on. stays: why it's better left here, or ''.
 - `move-ws` `{ home, ws: [ids], dir: 'to' | 'back', keysSeen, names }`: starts it, or has what didn't go tried again. → as `moves`. names: for the way back, also
   workspaces that are only there (`ws` is '' in `moves` then): each is made here as its things come.
-- `moves` `home` → `[{ ws, name, dir, began, done, total, now, things, waits, state, err, step, missing, left, hooks, stays, beside }]`. done and total: agents.
+- `moves` `home` → `[{ ws, name, dir, began, done, total, now, things, waits, state, err, step, missing, left, unread, hooks, stays, beside }]`. done and total: agents.
   now: on their way. things: what the workspace holds is on its way (now is empty then). stays: what stays where it was, in
   words. beside: what was changed in both places, so it's there twice, by its new name. waits: still at work. missing: what isn't signed in there (`{ name, kind, host }`). left: files that
-  may hold keys, left behind. hooks: paused there.
-- `move-there` `home` → how many agents are at work there, or a guess when it doesn't answer. `move-left` `home` → `{ agents, projects }` that are only there, and `back`: the workspaces there with anything in them, by name; no answer: it fails. `move-stop` `{ home, names }`: named, also one that's over without all of it gone stays here, and has no error any more.
+  may hold keys, left behind. unread: files that couldn't be read. hooks: paused there.
+- `move-there` `home` → how many agents are at work there, or a guess when it doesn't answer. `move-left` `home` → `{ agents, projects }` that are only there, and `back`: the workspaces there with anything in them, by name, and `lost`: what no move takes along, `[{ ws, what }]` in words (other folders, loose files beside them, Downloads, comments, one-off jobs, what's archived, Set aside; not links, pins or a yes to a tile: those are set again in a moment); no answer: it fails.
+- `move-forget` `home`: that Pylon was removed. What was on its way there or back is given up, and the agents that rested for it work here again. (The page of a Pylon in the cloud asks it, no other.)
+- `move-stop` `{ home, names }`: named, also one that's over without all of it gone stays here, and has no error any more.
 - A page hears `moves` (with the home's id) when something moved on.
 
 ## Worth knowing
