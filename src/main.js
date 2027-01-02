@@ -258,7 +258,6 @@ if (TEST_COPY) app.commandLine.appendSwitch('mute-audio'); // and never heard
 let touchID = false;
 
 async function start() {
-  if (!app.hasSingleInstanceLock()) return; // (a second one, on its way out: what follows is the first one's, and setUp would empty its folder)
   conf = readJson('connect.json', {});
   give({ conf });
   if (!conf.token) conf.token = crypto.randomBytes(24).toString('hex');
@@ -798,4 +797,4 @@ function keepSignIns(ses) {
 }
 // Everything is there now: each piece gets what the others and main.js have. The stores follow in start, as they're made.
 for (const p of PARTS) give(p);
-app.whenReady().then(() => DOCK.start(TEST_COPY)).then(plainUserAgent).then(start).catch((e) => { console.error(e); app.quit(); });
+app.whenReady().then(() => DOCK.start(TEST_COPY)).then(plainUserAgent).then(() => app.hasSingleInstanceLock() && start()).catch((e) => { console.error(e); app.quit(); });

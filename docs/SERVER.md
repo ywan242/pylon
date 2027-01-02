@@ -48,7 +48,8 @@ gives it out on Linux, so its callers don't know the difference.
   file from another device, a phone's preview, another person's sheet, a sign-in's address, an install for Terminal, an update): the
   temporary files of a Mac are open to every agent too. A program Pylon runs on a file that may be an agent's (`sips`, `textutil`,
   `afconvert` …) gets a copy from there (`lent`), and what it makes is made there, then put in its place by Pylon itself: `guard.js`
-  sees what Pylon opens, not what another program does. `scripts/check-converted.js` is an agent that tries, on both.
+  sees what Pylon opens, not what another program does. The folder is emptied when Pylon starts, so a second Pylon,
+  on its way out as the first has the lock, doesn't come that far (the end of `src/main.js`). `scripts/check-converted.js` is an agent that tries, on both.
 - What Pylon asks Claude Code, Codex and Antigravity for itself (who's signed in, a task's name, an answer, the voice) runs outside
   every sandbox. It starts in `<data>/own` (`src/own-start.js`, on a Mac too): closed to agents, with an empty repository in it, so
   neither a hook, an AGENTS.md or CLAUDE.md nor a repository's user and commits from the temporary or the home folder gets in.
