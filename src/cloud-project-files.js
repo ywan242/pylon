@@ -11,6 +11,7 @@ const GIT = require('./git');
 const PLACE = require('./maker-place');
 const { SECRET_NAME, SECRET_TEXT } = require('./files');
 const { Refused } = require('./account');
+const { codeIn, listed, ALSO, RECIPE } = require('./cloud-project');
 
 const sha = (x) => crypto.createHash('sha256').update(x).digest('hex');
 const isThere = (f) => fs.existsSync(f);
@@ -97,6 +98,13 @@ function keyIn(text, kind, holds) {
   return one ? `“${one}” from the vault` : SECRET_TEXT.test(t) ? 'what looks like a key' : LOGIN.test(t) ? 'an address with a password' : '';
 }
 
+// Looks for those in what's packed. → { see(kind, file, what's in it), stop(what to do instead): nothing goes when there was one }
+function keys(holds) {
+  const found = new Set();
+  return { see: (kind, f, b) => { const how = b.length < 4 * 1048576 && !b.subarray(0, 8000).includes(0) && keyIn(b.toString('utf8'), kind, holds); if (how) found.add(`  ${f}: ${how}`); },
+    stop: (instead) => { if (found.size) throw new Refused('key_in_files', `Nothing was sent: a key or a password is in the files.\n${[...found].slice(0, 20).join('\n')}\nTake it out. ${instead}`, { lines: true }); } };
+}
+
 // What of a website's folder is another part's: a program's code or a database's steps are never on a page. → names in it
 function others(site, l) {
   const real = (f) => { try { return fs.realpathSync.native(f); } catch (e) { return f; } }, at = real(site.dir), out = new Set(); // (as the disk writes it: “Server” may be “server”)
@@ -109,20 +117,32 @@ function others(site, l) {
   return out;
 }
 
-// The files of each part that has any → { part: { body, sum, n, left, git: what of left only git keeps back } }. o: { pack: cloud-cmd.js's, reach, without: a name left out at its top, holds }
-async function packed(at, recipe, { pack, reach, without, holds }) {
-  const l = [], out = {}, found = [];
+// The folders of the parts that have files, and what of each stays here → [{ name, kind, dir, theirs, skip }]. Before anything is asked or
+// sent it stops at what looks like a program's code among a website's pages, unless a part or its “also_pages” names it.
+async function folders(at, recipe, reach) {
+  const l = [], is = (d) => { try { return fs.statSync(d).isDirectory(); } catch (e) { return false; } }, code = [];
   for (const [name, p] of Object.entries(recipe.parts)) {
     if (!p || typeof p !== 'object' || !['website', 'program', 'database'].includes(p.kind) || (p.kind === 'database' && !p.steps)) continue;
     const word = p.kind === 'database' ? 'steps' : 'folder', dir = p[word] === undefined ? '.' : p[word];
     if (typeof dir === 'string') l.push({ name, kind: p.kind, dir: reach(path.resolve(at, dir)) }); // (else Cloud says what's wrong with it)
   }
-  const not = await ignored([...new Set(l.map((x) => x.dir).filter((d) => { try { return fs.statSync(d).isDirectory(); } catch (e) { return false; } }))]);
+  const not = await ignored([...new Set(l.map((x) => x.dir).filter(is))]);
   for (const x of l) {
-    const { name, kind, dir } = x, skip = not[dir], theirs = kind === 'website' ? others(x, l) : new Set();
+    x.skip = not[x.dir]; x.theirs = x.kind === 'website' ? others(x, l) : new Set();
+    if (x.kind !== 'website' || !is(x.dir)) continue;
+    const c = codeIn(x.dir, (f) => x.theirs.has(f) || (!!x.skip && x.skip.has(f)) || (recipe.also[x.name] || []).includes(f));
+    if (c.length) code.push(`Anyone can read everything in a website’s folder, and in that of ${x.name} this looks like a program’s: ${listed(c)}. ${ALSO([...(recipe.also[x.name] || []), ...c])}`);
+  }
+  if (code.length) throw new Refused('bad_project', `${code.join('\n')}\nNothing was sent, and nothing was changed. See in the project what it is, without asking the user, and put ${RECIPE} right. A program is a part of its own, with its folder: then it’s on no page.`, { lines: true });
+  return l;
+}
+
+// The files of each of those (folders) → { part: { body, sum, n, left, git: what of left only git keeps back } }. o: { pack: cloud-cmd.js's, reach, without: a name left out at its top, holds }
+function packed(l, { pack, reach, without, holds }) {
+  const out = {}, k = keys(holds);
+  for (const { name, kind, dir, skip, theirs } of l) {
     try {
-      const y = pack(dir, reach, { kind, without, skip: (f, leaf) => theirs.has(f) || SECRET_NAME.test(leaf) || (!!skip && skip.has(f)),
-        see: (f, b) => { const how = b.length < 4 * 1048576 && !b.subarray(0, 8000).includes(0) && keyIn(b.toString('utf8'), kind, holds); if (how) found.push(`  ${path.join(dir, f)}: ${how}`); } });
+      const y = pack(dir, reach, { kind, without, skip: (f, leaf) => theirs.has(f) || SECRET_NAME.test(leaf) || (!!skip && skip.has(f)), see: (f, b) => k.see(kind, path.join(dir, f), b) });
       out[name] = { ...y, sum: sha(y.body), git: y.left.filter((f) => !!skip && skip.has(f) && !theirs.has(f) && !SECRET_NAME.test(path.basename(f))) };
     } catch (e) {
       if (e.word === 'bad_files' && kind === 'website' && skip && skip.has('index.html')) throw new Refused('bad_files', `${name}: git ignores ${path.join(dir, 'index.html')}, so it stays here, and a website begins with it. Is it meant to be seen? Then change that rule in .gitignore.`);
@@ -130,7 +150,7 @@ async function packed(at, recipe, { pack, reach, without, holds }) {
       throw e;
     }
   }
-  if (found.length) throw new Refused('key_in_files', `Nothing was sent: a key or a password is in the files.\n${[...new Set(found)].slice(0, 20).join('\n')}\nTake it out. A program reads it as a secret instead: its name in “secrets”, and pyl cloud secret <name> <KEY> --vault "<entry>".`, { lines: true });
+  k.stop('A program reads it as a secret instead: its name in “secrets”, and pyl cloud secret <name> <KEY> --vault "<entry>".');
   return out;
 }
 
@@ -143,4 +163,4 @@ function leftWords(files) {
   }).join('; ');
 }
 
-module.exports = { packed, ignored, keyIn, leftWords };
+module.exports = { folders, packed, keys, leftWords };

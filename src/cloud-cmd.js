@@ -7,6 +7,8 @@ const path = require('path');
 const zlib = require('zlib');
 const { Refused } = require('./account');
 const { wait } = require('./cloud');
+const { SECRET_NAME } = require('./files');
+const { keys } = require('./cloud-project-files');
 const WORDS = require('./cloud-words');
 const PYLON = require('./cloud-pylon-cmd');
 const BACKUP = require('./cloud-backup-cmd');
@@ -74,6 +76,7 @@ const NEEDS = {
   link: (w) => (!w[1] ? 'pyl cloud link <website> <name> [--off]' : ''),
 };
 const KEEPS_OUT = /^(node_modules|\.(?!well-known$).*)$/; // never in a website's files: what begins with a dot can hold secrets (.env, .git)
+const NO_PAGE = /\.(sqlite3?|s?db3?|s3db|sl3|mdb|accdb|rdb|sql|dump|bak)(-(wal|shm|journal))?(\.(gz|zip|bz2|xz|zst))?$/i; // nor a database, or a copy of one: anyone could take it
 const MOST_FILES = 20000, MOST_BYTES = 500 * 1048576;
 const MOVING = ['creating', 'changing', 'pausing', 'starting', 'removing', 'backing_up', 'restoring']; // on its way to another state
 
@@ -90,7 +93,7 @@ function pack(at, reach, { kind = 'website', without, skip = () => false, see = 
     for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
       const name = under + e.name, file = path.join(dir, e.name);
       if (name === without) continue;
-      if (KEEPS_OUT.test(e.name) || skip(name, e.name) || !(e.isFile() || e.isDirectory())) left.push(name); // (a link isn't followed: it could lead anywhere)
+      if (KEEPS_OUT.test(e.name) || (kind === 'website' && (NO_PAGE.test(e.name) || SECRET_NAME.test(e.name))) || skip(name, e.name) || !(e.isFile() || e.isDirectory())) left.push(name); // (a link isn't followed: it could lead anywhere)
       else if (e.isDirectory()) walk(file, `${name}/`); else add(file, name);
     }
   };
@@ -169,7 +172,9 @@ function commands(o) {
   }
   async function files(opt, agent, ctx) {
     if (!opt.files) return '';
-    const p = pack(o.reach(opt.files, false, ctx), (f) => o.reach(f, false, ctx));
+    const at = o.reach(opt.files, false, ctx), one = fs.statSync(at, { throwIfNoEntry: false }), k = keys((t) => (o.vault ? o.vault.holds(t, []) : ''));
+    const p = pack(at, (f) => o.reach(f, false, ctx), { see: (f, b) => k.see('website', one.isDirectory() ? path.join(at, f) : at, b) });
+    k.stop('Anyone can read what’s on a website.');
     opt.choice.files = await cloud.upload(p.body, agent, { signal: ctx.signal });
     return `\n${p.n} ${p.n === 1 ? 'file' : 'files'}${p.left.length ? `, without ${p.left.slice(0, 8).join(', ')}${p.left.length > 8 ? ` and ${p.left.length - 8} more` : ''}` : ''}.`;
   }
