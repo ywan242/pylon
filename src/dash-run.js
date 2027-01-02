@@ -7,6 +7,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 const BELT = require('./seatbelt');
 const KEEP = require('./keep');
+const { own } = require('./python-own');
 const { checkData, fromRows, rangeDates } = require('./dashboards');
 
 const RUN_MS = 60000;
@@ -58,7 +59,7 @@ function makeRunner(o) {
     if (!py) env.ELECTRON_RUN_AS_NODE = '1';
     if (!env.TZ) delete env.TZ;
     try {
-      const out = await new Promise((res) => execFile(...BELT.wrap(bin, [f], o.box(ws, run.ctx, tile)), { cwd: path.dirname(f), env, timeout: RUN_MS, maxBuffer: MAX_OUT, killSignal: 'SIGKILL' },
+      const out = await new Promise((res) => execFile(...BELT.wrap(bin, py ? own(f) : [f], o.box(ws, run.ctx, tile)), { cwd: path.dirname(f), env, timeout: RUN_MS, maxBuffer: MAX_OUT, killSignal: 'SIGKILL' },
         (e, stdout, stderr) => res({ e, stdout: String(stdout || ''), stderr: String(stderr || '') })));
       const used = r.end() || {};
       if (out.e) {
