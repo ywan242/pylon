@@ -111,6 +111,7 @@ const COMMENTS_ = require('./comments-main'), { me, commentOn, commentPins, sync
 const CONNECTIONS_ = require('./connections-main'), { connCheck, applyConnInfo, removeConn, setUp, setUpAsks } = CONNECTIONS_;
 const DEVICES_ = require('./devices-main'), { asked, makeDevices } = DEVICES_;
 const EXPORT_ = require('./export-main'), { exportNote, shotNote } = EXPORT_;
+const FARSIGN_ = require('./farsign-main'), { farAi } = FARSIGN_;
 const GUESTS_ = require('./guests-main'), { makeGuests, makeVisits } = GUESTS_;
 const HOOKS_ = require('./hooks-main'), { watchOwner, tellWatch } = HOOKS_;
 const IMPROVE_ = require('./improve-main'), { improveAfterStart, remoteCmd, pylonCmd } = IMPROVE_;
@@ -167,6 +168,7 @@ const PARTS = [
   CONNECTIONS_,
   DEVICES_,
   EXPORT_,
+  FARSIGN_,
   GUESTS_,
   HOOKS_,
   IMPROVE_,
@@ -689,6 +691,7 @@ async function start() {
     s.on('note', (n) => sendPages('login', Object.assign({ id, state: 'waiting', url: s.url }, s.now(), { note: n })));
     s.on('done', (r) => onSignInDone(id, r));
   }
+  farAi.watch();
 
   ipcMain.handle('app', (e, op, arg) => asked('app', e, op, arg));
   ipcMain.handle('ui', (e, cmd, arg) => asked('ui', e, cmd, arg));

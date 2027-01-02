@@ -50,7 +50,7 @@ class FarSignIn extends SignIn {
   // file: says that one is under way, so a Pylon that starts anew knows it was cut off.
   constructor({ file, ...o }) {
     super(Object.assign(o, { args: WAYS[o.id].args }));
-    Object.assign(this, { file, said: '', end: '', fails: 0, notBefore: 0 });
+    Object.assign(this, { file, said: '', end: '', fails: 0, notBefore: 0, began: 0 });
     this.clear();
     this.cutOff();
   }
@@ -79,7 +79,7 @@ class FarSignIn extends SignIn {
     try {
       const c = await this.find();
       if (!c.ok) return { ok: false, message: `${this.name} isn’t installed.` };
-      this.clear(); this.quiet = !!quiet; this.said = '';
+      this.clear(); this.began = Date.now(); this.quiet = !!quiet; this.said = '';
       if (!quiet) this.end = '';
       this.run(c);
       return Object.assign({ ok: true }, this.now());
@@ -156,10 +156,10 @@ class FarSignIn extends SignIn {
   // It couldn't be begun (no network, a full disk), or gave up for a reason of its own: the card tries again, later each time.
   later() { this.fails++; const ms = Math.min(5 * 60000, 3000 * 2 ** this.fails); this.notBefore = Date.now() + ms; setTimeout(() => this.emit('again'), ms + 50).unref(); }
   failed(why) { this.end = ''; this.said = String(why || 'It didn’t install.'); this.later(); }
-  // → { ai, name, way, url, type (the code to type there), opened, checking, getting (it isn't ready yet), say, bad }
+  // → { ai, name, way, run (which try this is), url, type (the code to type there), opened, checking, getting (it isn't ready yet), say, bad }
   card() {
     const n = NAMES[this.id], paste = this.way === 'paste', of = CARD[this.way][this.end];
-    const r = { ai: this.id, name: n, way: this.way, url: this.url, type: this.type, opened: this.opened, checking: this.checking, getting: !this.url, bad: false };
+    const r = { ai: this.id, name: n, way: this.way, run: this.began, url: this.url, type: this.type, opened: this.opened, checking: this.checking, getting: !this.url, bad: false };
     if (this.note) return Object.assign(r, { say: this.note, bad: true });
     if (of) return Object.assign(r, { say: of, bad: ['wrong', 'no'].includes(this.end) });
     if (this.said) return Object.assign(r, { say: this.said, bad: true });
