@@ -51,7 +51,7 @@ function makeMail() {
   GID.setUp({ settings, tell: told, log: (how) => trace('google name', how) });
   EMAIL = makeEmail({
     // Who they are at Google, which an inbox's sign-in begins with: a Pylon account says it only when it's Google they signed in to it with.
-    google: atGoogle, who: () => atGoogle() || ACCOUNT.who(),
+    atGoogle, who: () => atGoogle() || ACCOUNT.who(),
     trace: (...a) => trace('email', ...a),
     settings, conns, session: () => session.fromPartition(PARTITION), aside: () => session.fromPartition('persist:email-before'), remove: (id) => removeConn(id), wsIds: () => workspaces.list().map((w) => w.id), icon: (c) => { learnIcon(c, '').catch(() => {}); },
     changed: () => { emailNamed = emailNames(); told(); },
