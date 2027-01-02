@@ -12,7 +12,9 @@ this Mac), empty in the code: an agent on Pylon's project sets one with `pyl pyl
 |---|---|
 | src/account.js | the key, signing in and out, passes, signed calls |
 | src/cloud.js | what's asked of Payment and Cloud: order numbers, asking again, who pays, uploads |
-| src/cloud-open.js | tickets, and what they open: a server, storage, a database |
+| src/cloud-open.js | tickets, and what they open: storage, a database |
+| src/cloud-server.js | and a server: its commands, sealed to it |
+| src/cloud-seal.js | sealing, and checking what's signed |
 | src/cloud-cmd.js | `pyl cloud`: its help and its commands |
 | src/cloud-words.js | how fees, tiers, bills and events are said: nothing is asked of anyone there |
 | src/cloud-asks.js | what the user is needed for: signing in, a card, a higher limit, a move to another tier |
@@ -94,6 +96,8 @@ An agent's program that began for a guest and goes on in the user's turn is refu
 - Done, but no answer to how it is now: the agent hears that it was done (code 0), and to look later.
 - The first order makes Cloud ask who pays: Payment signs a note, by itself, and only Payment at the address in the setting.
 - A ticket is to read first. Only when the thing says it takes one to write (it has done nothing then) Pylon gets that.
-- A server signs its answers with the key Cloud named, for this very question; any other answer is thrown away.
+- What goes to a server is sealed to a key it signed, and its answer to a secret that went with the question: Cloud, which passes both on, reads neither. A server signs its answers, for this very question; any other answer is thrown away.
+- It makes a new key to seal to each day. Sealed to one that's gone it did nothing and says so with the new one (`seal_changed`): once more, to that.
+- Its own key never changes. cloud-servers.json keeps its number (the first one seen counts); another one for the same server: nothing is sent, the user gets a notice and the agent is told to say so.
 - A website's files are packed without names that begin with a dot (.env, .git), node_modules and links.
 - A test copy never opens the browser: `require('./account-main').opened` has the addresses.
