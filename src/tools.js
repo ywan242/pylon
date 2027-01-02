@@ -207,6 +207,24 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
       await sleep(1300); // a number by it changed: does it change by itself?
     }
   }
+  // Only for a separate caption: check for handlers registered by script on the
+  // hit path, stopping short of the shared wrapper that operates the control.
+  async function passiveLayers(t, frame, layers) {
+    const session = frame && frame.session;
+    const contextId = frame ? t.fworlds[frame.frameId + '|pylon-tools'] : t.worlds['pylon-tools'];
+    if (!contextId || layers.length > 32) return false;
+    for (const ref of layers) {
+      const expression = '__cb.el(' + JSON.stringify(ref) + ')';
+      const { result, exceptionDetails } = await t.cdp('Runtime.evaluate', { expression, contextId }, session);
+      if (exceptionDetails || !result.objectId) return false;
+      const objectId = result.objectId;
+      try {
+        const { listeners } = await t.cdp('DOMDebugger.getEventListeners', { objectId, depth: 1, pierce: true }, session);
+        if (listeners.some((l) => /^(click|dblclick|auxclick|contextmenu|(?:mouse|pointer)(?:down|up))$/.test(l.type))) return false;
+      } finally { t.cdp('Runtime.releaseObject', { objectId }, session).catch(() => {}); }
+    }
+    return true;
+  }
   // Clicks the control a.ref, with the pointer brought to p by aim: the page itself stops a press that would land on
   // anything else (page-lib's arm), so nothing can slip in between the look and the press. → p, where it was clicked.
   async function press(t, a, doc, done, p, sig, o) {
@@ -215,11 +233,17 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     for (let i = 0; ; i++) {
       await mouse(t, 'mouseMoved', p.x, p.y, { modifiers: (o || {}).modifiers || 0 });
       await same(t, a, doc, done);
-      let x = p.x, y = p.y;
-      if (no) { const fs = await framesOf(t), f = fs.find((q) => q.no === no); if (!f || await overFrames(t, fs, f, x, y)) throw stopped(); const at = await frameAt(t, fs, f); x -= at.x; y -= at.y; }
+      let x = p.x, y = p.y, f;
+      if (no) { const fs = await framesOf(t); f = fs.find((q) => q.no === no); if (!f || await overFrames(t, fs, f, x, y)) throw stopped(); const at = await frameAt(t, fs, f); x -= at.x; y -= at.y; }
+      const began = Date.now();
       const r = await page(t, `__cb.arm(${JSON.stringify(a.ref)}, ${JSON.stringify(sig)}, ${x}, ${y}, ${!!p.covered})`).catch(() => 'gone');
       if (!r) break;
-      if (r === 'covered') throw new ToolError(`${p.covered || 'Something'} covers ${p.desc}, so nothing was clicked. Close or move that first, then click again.`);
+      if (r.layers) {
+        // Leave time for the guarded press before the page's five-second disarm.
+        if (await passiveLayers(t, f, r.layers).catch(() => false) && Date.now() - began < 3000) break;
+        await page(t, `__cb.disarm(${JSON.stringify(a.ref)})`).catch(() => {});
+      }
+      if (r === 'covered' || r.cover || r.layers) throw new ToolError(`${r.cover || p.covered || 'Something'} covers ${p.desc}, so nothing was clicked. Close or move that first, then click again.`);
       if (i > 2 || !['ticks', 'moved'].includes(r)) throw r === 'moved' ? stopped() : changed(p.desc, done);
       if (r === 'ticks') await sleep(1300);
       else p = await aim(t, a, await target(t, a)); // the page moved it: there
