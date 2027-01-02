@@ -121,7 +121,7 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
     if (was === want) { const to = PICS.test(out) ? out : `${out}.${was === 'jpeg' ? 'jpg' : was}`; fs.copyFileSync(from, to); return to; }
     if (want !== 'webp') {
       const tmp = path.join(os.tmpdir(), `pylon-as-${process.pid}-${Date.now()}.${want}`);
-      const ok = await new Promise((res) => execFile('/usr/bin/sips', ['-s', 'format', want, from, '--out', tmp], { timeout: 60000 }, (e) => res(!e && fs.existsSync(tmp))));
+      const ok = await new Promise((res) => execFile(...require('./convert').picture(from, tmp, { kind: want }), { timeout: 60000 }, (e) => res(!e && fs.existsSync(tmp))));
       if (ok) { fs.copyFileSync(tmp, out); fs.rmSync(tmp, { force: true }); return out; }
     }
     const ext = path.extname(from).toLowerCase();

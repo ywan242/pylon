@@ -7,6 +7,7 @@ const IMAGES = require('./images');
 const path = require('path');
 const fs = require('fs');
 const SOUNDS = require('./sounds');
+const { picture } = require('./convert');
 const os = require('os');
 // Handed in (main.js, give):
 //   ai-main: claudeDefaultModel agentName
@@ -143,7 +144,7 @@ async function imageEdit(rest, flag, ctx) {
     if (path.extname(r.file).toLowerCase() === ext || (ext === '.jpeg' && /\.jpg$/i.test(r.file))) fs.copyFileSync(r.file, src);
     else {
       const fmt = /\.jpe?g$/.test(ext) ? 'jpeg' : ext === '.webp' ? 'webp' : 'png';
-      const c = require('child_process').spawnSync('sips', ['-s', 'format', fmt, r.file, '--out', src], { encoding: 'utf8' });
+      const c = require('child_process').spawnSync(...picture(r.file, src, { kind: fmt }), { encoding: 'utf8' });
       if (c.status !== 0) { fs.copyFileSync(r.file, stem + path.extname(r.file)); return { out: `Edited with ${r.name}, but couldn't save it as ${fmt}: it's at ${stem + path.extname(r.file)}.`, code: 1 }; }
     }
     try { fs.rmSync(r.file, { force: true }); } catch (e) { /* gone */ }
@@ -186,7 +187,7 @@ async function toolsCmd(argv, who, ctx) {
     while (Date.now() < until) {
       await new Promise((r) => setTimeout(r, 2000));
       const now = setup.list().find((x) => x.id === t.id);
-      if (now.ok) return { out: `${now.name} is installed (${now.version}).`, code: 0 };
+      if (now.ok) return { out: `${now.name} is installed (${now.version || 'yes'}).`, code: 0 };
       const busy = setup.list().some((x) => x.state === 'installing' || x.state === 'waiting');
       if (!busy) return { out: `${now.name} didn’t install: ${(now.message || 'something it needs is missing').replace(/[.]+$/, '')}. It’s in Settings › Tools.`, code: 1 };
     }

@@ -401,7 +401,8 @@ class Projects {
       if (fs.existsSync(at.work)) { c.dir = `${c.dir} ${Date.now().toString(36)}`; at.work = this.copyDir(id, task); } // (one Pylon knows nothing of any more: left as it is)
       // Cloned (cp -c): at once, and taking no room until something changes, so what's installed or built comes too.
       // Not a repository of the project's own: two of those would go their own ways.
-      await this.run('/bin/sh', ['-c', 'mkdir "$1" || exit 1; for f in .* *; do case "$f" in .|..|.git|.DS_Store) continue;; esac; { [ -e "$f" ] || [ -L "$f" ]; } && cp -cRp "$f" "$1/"; done; exit 0', 'copy', at.work], this.shutIn(id), { cwd: this.code(id), timeout: 1800000 });
+      await this.run('/bin/sh', ['-c', 'mkdir "$1" || exit 1; for f in .* *; do case "$f" in .|..|.git|.DS_Store) continue;; esac; { [ -e "$f" ] || [ -L "$f" ]; } && cp '
+        + (process.platform === 'linux' ? '-Rp --reflink=auto' : '-cRp') + ' "$f" "$1/"; done; exit 0', 'copy', at.work], this.shutIn(id), { cwd: this.code(id), timeout: 1800000 });
       fs.mkdirSync(path.dirname(at.index), { recursive: true });
       fs.copyFileSync(path.join(this.gitDir(id), 'index'), at.index);
       const lost = (await this.git(id, ['ls-files', '-z', '-d'], undefined, at)).split('\0').filter(Boolean); // (a disk that's full: it would say all that was deleted)

@@ -13,6 +13,7 @@ const COMINGS = require('./comings');
 const { PARTITION, TabManager } = require('./tabs');
 const { parseLink } = require('./share');
 const CHROME = require('./chrome');
+const { hang: HANG } = require('./terminal');
 // Handed in (main.js, give):
 //   asks-main: needsList prompt answer syncCards inCall
 //   commands-main: command
@@ -454,7 +455,7 @@ app.on('before-quit', (e) => {
   if (visits) visits.quit();
   if (productsNow()) productsNow().stopAll();
   CHROME.doneAll();
-  for (const tm of terms.values()) if (tm.proc) tm.proc.kill('SIGHUP');
+  for (const tm of terms.values()) if (tm.proc) tm.proc.kill(HANG);
 });
 
 module.exports = { take,

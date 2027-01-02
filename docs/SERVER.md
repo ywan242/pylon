@@ -24,3 +24,26 @@ gives it out on Linux, so its callers don't know the difference.
 
 Electron draws nothing without one (`--ozone-platform=headless` starts, and every picture is 1 × 1). So Xvfb runs beside
 it, with `-nolisten tcp -nolisten local`; its socket in `/tmp/.X11-unix` is closed to agents.
+A window that isn't shown never draws there, and `Page.captureScreenshot` of it never answers (`capturePage` does). So one
+that's pictured that way is shown without the keyboard (`showInactive`, `src/design-export.js`): nobody sees that screen.
+
+## Terminals: `src/terminal.js`
+
+`script` and `stty` take other words there; the rest is one code. The shell is bash 5, which says when a command starts
+(`PS0`), as zsh does and a Mac's own bash doesn't. A terminal doesn't get the names of Pylon's screen and key.
+
+The service stops Pylon alone (`KillMode=process`), and `script` there doesn't hear SIGHUP. So it's ended with SIGKILL
+(`hang`), which closes its terminal: the shell in it gets the SIGHUP. `setpriv --pdeathsig` does the same when Pylon is
+killed.
+
+## Files made into others: `src/convert.js`, `src/convert-linux.js`
+
+What sips, PDFKit and textutil do on a Mac: ImageMagick, poppler, catdoc and pandoc. Each runs in the sandbox, without a
+network and with the person's folder closed: it gets the file as its input and gives the other as its output, and is told
+what kind it is by its first bytes. It needs of Ubuntu: `imagemagick libheif-plugin-libde265 poppler-utils catdoc pandoc`
+(the second reads an iPhone's HEIC). Not there: making a HEIC, and reading a Mac's web archive.
+
+## Tools: `src/setup-linux.js`
+
+git, python3, gh, rg and jq come with the server (`server/packages`): only root puts them in, and nobody has Homebrew
+there. A missing one says so. ffmpeg is fetched when a task needs it, as a build of its own (Ubuntu's brings 96 packages).
