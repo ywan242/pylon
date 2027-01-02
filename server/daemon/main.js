@@ -83,7 +83,8 @@ orders.key = async (o) => {
   if (!s) return { result: 'refused', why: 'seal_changed' };
   const k = json(open(o.sealed, s.key));
   if (k.server !== S.server || !/^([A-HJ-NP-Z2-9]{4}-){6}[A-HJ-NP-Z2-9]{4}$/.test(k.key || '')) return { result: 'refused' };
-  const r = await run('/opt/pylon/current/server/restore.sh', ['--over', '--which', S.from], 2 * 3600000, k.key + '\n');
+  // (A service of its own: this one may not write in the home folders. The key goes in by its input, so it's in no list of programs.)
+  const r = await run('systemd-run', ['--quiet', '--wait', '--pipe', '--collect', '--unit=pylon-restore', '/opt/pylon/current/server/restore.sh', '--over', '--which', S.from], 2 * 3600000, k.key + '\n');
   if (!r.ok) { console.error('The copy wasn’t put back:', r.err.slice(-300)); return r.code === 3 ? { result: 'wrong_key' } : { result: 'failed' }; }
   // Whoever gave the key and isn't one of its devices gets one link. Cloud can't ask for it: it has no key that opens a copy.
   if (k.to) { S.to = point(k.to); S.asked = Date.now(); } else S.to = null;
@@ -140,7 +141,8 @@ async function report(only) {
   const waits = fs.existsSync(WAITS);
   if (waits && !doing && a.report.state === 'running') a.report.state = 'needs_key';
   // Only one that was really here, on this machine, counts: Cloud charges from then on. A copy brings devices it knew.
-  if (!waits && a.last > S.joined && !S.device) { S.device = true; save(); }
+  const here = Math.max(a.last, a.added) > S.joined;
+  if (!waits && here && !S.device) { S.device = true; save(); }
   // Once a new one has come in, no link goes out again, whatever Pylon says later.
   if (S.to && !waits && a.added > (S.asked || S.joined)) { S.to = null; if (S.asked) { S.asked = 0; tellPylon(); } save(); }
   if (S.to && !waits && !doing && a.link && (!a.known || S.asked)) {

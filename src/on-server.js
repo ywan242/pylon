@@ -4,8 +4,8 @@
 // (server/pylon-root): Pylon only reads it. They tell each other through small files:
 //   <data>/server/up     Pylon is up, and which version: the service waits for it, or goes back to the version before
 //   <data>/server/idle   a restart now cuts nothing off (new each half minute; not there while someone's at work)
-//   <data>/server/state  each half minute, for root's daemon on a rented machine (server/daemon): { at, device (it knows some),
-//                        last (when one was here last), added (when the newest was) }
+//   <data>/server/state  for root's daemon on a rented machine (server/daemon): { at (new each half minute),
+//                        device (it knows some), last (when one was here last), added (when the newest was) }
 //   /opt/pylon/cloud.json   from that daemon: { server (its number), link (since when a link is wanted though devices are known) }
 //   <data>/server/link   the link the first device connects with, as long as none is connected
 //   <data>/server/look   someone clicked Check for updates: root's looks now
@@ -70,15 +70,24 @@ function setUp({ dir, busy, devices, changed }) {
       else if (!v.link || !fs.existsSync(path.join(own, 'link'))) put('link', (await devices.link()).url + '\n');
     } catch (e) { console.error('The first device’s link:', e.message); } finally { linking = false; }
   }
+  // Said at least each half minute, and within a few seconds when someone connects.
+  let said = '';
+  function seen(again) {
+    try {
+      const l = devices.data.devices, top = (k) => Math.max(0, ...l.map((d) => Number(d[k]) || 0)), now = { device: l.length > 0, last: top('last'), added: top('added') };
+      if (!again && JSON.stringify(now) === said) return;
+      said = JSON.stringify(now); put('state', JSON.stringify({ at: Date.now(), ...now }));
+    } catch (e) { console.error('State:', e.message); }
+  }
   function tick() {
     read();
     try { if (busy()) gone('idle'); else put('idle', String(Date.now())); } catch (e) { console.error('Idle:', e.message); }
-    try { const l = devices.data.devices, top = (k) => Math.max(0, ...l.map((d) => Number(d[k]) || 0)); put('state', JSON.stringify({ at: Date.now(), device: l.length > 0, last: top('last'), added: top('added') })); } catch (e) { console.error('State:', e.message); }
+    seen(true);
     link();
   }
   gone('idle');
   return { check, updateNow, state: () => Object.assign({}, state), restart: () => (state.ready ? (restart(), true) : false),
-    up() { put('up', state.version); tick(); setInterval(tick, EVERY).unref(); } };
+    up() { put('up', state.version); tick(); setInterval(tick, EVERY).unref(); setInterval(() => { seen(); if (wanted().link) link(); }, 3000).unref(); } };
 }
 
 module.exports = { on, setUp };
