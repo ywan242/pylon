@@ -92,7 +92,7 @@ function png(w, h, noise) {
     const ways = {
       'a note’s picture, from a file': async () => [inNote(NF.put(notes, name, { file: `${T}/big.png` }, 'a'))],
       'a note’s picture, pasted': async () => [inNote(NF.put(notes, name, { bytes: big, name: 'b.png' }, 'b'))],
-      'a small file, pasted': async () => [inNote(NF.put(notes, name, { bytes: others.subarray(0, 300), name: 'c.dat' }, 'c'))],
+      'a small file, pasted': async () => [inNote(NF.put(notes, name, { bytes: others.subarray(0, 150), name: 'c.dat' }, 'c'))], // (before the agent's mark at its end: on Linux it's 177 bytes)
       'a picture looked at': async () => { seen.length = 0; await files.textOf(`${T}/scan.jpg`); return [...seen]; },
       'a PDF’s page looked at': async () => { seen.length = 0; await files.textOf(`${T}/scan.pdf`); return [...seen]; },
       'a note for Word': async () => { const out = `${T}/one.docx`; fs.rmSync(out, { force: true }); await require('../src/export-main').exportNote(name, 'docx', out, notes); return [fs.readFileSync(out)]; },
