@@ -77,7 +77,7 @@ function confirmOf(msg, service) {
   const path = (u) => { try { return new URL(u).pathname; } catch (e) { return ''; } };
   const l = (msg.is === 'site' || msg.is === 'name' ? msg.links || [] : []).filter((x) => /^https?:/i.test(x.href) && !NO.test(x.text) && !UNDO.test(path(x.href)) && ours(x.href));
   const at = l.find((x) => YES.test(x.text)) || l.find((x) => /verif|confirm|activat|validat|magic|token=/i.test(x.href));
-  if (at) out.link = at.href;
+  if (at) { out.link = at.href; out.sure = /\b(confirm|verif|activat|validat)/i.test(`${at.text} ${path(at.href)}`); }
   return out.code || out.link ? out : null;
 }
 
@@ -498,7 +498,18 @@ function makeEmail(o) {
   function gone(c) { const box = settings.get('emailOwn') || {}, g = gmail(); if (c.id in box) settings.set('emailOwn', Object.fromEntries(Object.entries(box).filter(([k]) => k !== c.id))); if (!taking && me() && g && c && g.id === c.id) { settings.set('emailHad', { id: c.id, name: c.name, usedFor: c.usedFor || '', address: me().address }); settings.set('emailConn', ''); settings.set('emailMail', false); } }
 
   /* Confirming a sign-up: only the service's own new message is opened. */
-  const began = new Map(), used = new Set(); // connection id → when its sign-up began; messages already used
+  // A sign-up is remembered on disk (Pylon may reopen before its email comes), two days: connection → { at: when it began (0
+  // once it's over), as: the address it was given, other: one the user or the job named, pw: its password's place in the
+  // vault, used: messages already used }
+  const ups = () => settings.get('signUps') || {}, up = (id) => ups()[id] || null;
+  const setUp = (id, x) => settings.set('signUps', Object.fromEntries(Object.entries(Object.assign({}, ups(), { [id]: Object.assign({ over: Date.now() }, up(id), x) })).filter(([, u]) => Date.now() - (u.at || u.over || 0) < 2 * 86400000)));
+  function begin(conn, as) {
+    const was = up(conn.id), a = as || who().address;
+    // (Asked for again on the way: still the one that began, or its message would be too old.)
+    if (was && was.at && was.as === a && Date.now() - was.at < 60 * 60000) return false;
+    setUp(conn.id, { at: Date.now(), as: a, other: !!as, pw: '', over: 0, used: [] });
+    return true;
+  }
   const mailAt = () => `${G.mail}/mail/u/${encodeURIComponent(me().address)}/`;
   async function feed() {
     const r = await o.session().fetch(mailAt() + 'feed/atom', { credentials: 'include' });
@@ -510,20 +521,24 @@ function makeEmail(o) {
     const r = await onPage(`${mailAt()}#all/${id}`, `(() => { const b = [...document.querySelectorAll('.a3s')].filter((x) => x.innerText.trim()).pop(); return b ? { text: b.innerText.slice(0, 20000), links: [...b.querySelectorAll('a[href]')].slice(0, 200).map((a) => ({ href: a.href, text: (a.innerText || (a.querySelector('img') || {}).alt || '').trim().slice(0, 200) })) } : null; })()`, 30000);
     return r;
   }
-  const gave = new Map(); // … and the address it was given
-  function begin(conn) { began.set(conn.id, Date.now()); gave.set(conn.id, who().address); }
+  // "You already have an account": what a service writes when its page doesn't say so. Not "Already have one? Sign in".
+  const TAKEN = /(?<!\bif )\b(?:you|there(?:['’]s| is)|we) already (?:have |an? |got )*(?:registered|(?:\w+ )?account)\b(?![^.!?\n]*\?)|\baccount already exists\b|\balready (?:registered|in use)\b/i;
   // The newest message from the service since its sign-up began, and what's in it to confirm with.
-  async function find(conn, ms) {
-    const since = (began.get(conn.id) || Date.now() - 10 * 60000) - 60000, service = serviceOf(conn);
+  // box: where it arrives when that isn't the user's own mail (src/mail-box.js): { key, feed(since), open(id) }
+  async function find(conn, ms, box) {
+    const it = up(conn.id), since = ((it && it.at) || Date.now() - 10 * 60000) - 60000, service = serviceOf(conn);
+    const key = (x) => (box ? box.key : '') + x.id, used = () => (up(conn.id) || {}).used || [];
     let odd = '', other = ''; // a message with nothing to confirm with; one under its name from another site
     for (const until = Date.now() + ms; ;) {
-      const all = (await feed()).map((x) => Object.assign(x, { is: isFrom(x, service) })).filter((x) => x.is && x.at >= since && !used.has(x.id)).sort((a, b) => b.at - a.at);
+      const all = (await (box ? box.feed(since) : feed())).map((x) => Object.assign(x, { is: isFrom(x, service) })).filter((x) => x.is && x.at >= since && !used().includes(key(x))).sort((a, b) => b.at - a.at);
       const l = all.filter((x) => x.is !== 'other'), o1 = all.find((x) => x.is === 'other');
       if (o1) other = C.siteOf(o1.from.split('@')[1] || '');
       for (const x of l) {
-        const c = confirmOf(Object.assign({}, x, await openMessage(x.id) || { text: x.summary }), service);
-        used.add(x.id);
-        if (c) return Object.assign(c, { id: x.id });
+        const m = Object.assign({}, x, await (box ? box.open(x.id) : openMessage(x.id)) || { text: x.summary }), taken = TAKEN.test(`${x.title}\n${m.text || ''}`), c = confirmOf(m, service);
+        setUp(conn.id, { used: used().concat(key(x)).slice(-50) });
+        // (sure: a mail that confirms may speak of accounts as well, “already registered? Ignore this”.)
+        if (taken && !(c && (c.code || c.sure))) return { taken: x.title };
+        if (c) return Object.assign(c, { id: key(x) });
         odd = x.title;
       }
       if (Date.now() >= until) return odd ? { odd } : other ? { other } : null;
@@ -531,7 +546,7 @@ function makeEmail(o) {
     }
   }
   const theirs = (conn, url) => { const s = C.siteOf(hostOf(url)); return !s || serviceOf(conn).sites.includes(s); };
-  return { shut, look, unsure, place, isMail, theirs, own, mailUrl: G.mail, view, me, who, start, renew, choose, cancel, signOut, everyOut, isGoogle, forget: () => alone(clear), mail, gone, left, begin, signedAs: (id) => gave.get(id) || '', end: (id) => began.delete(id), find, unuse: (id) => used.delete(id), again: () => (paper ? paper.show() : browser && openIn(another || (!want() && !!settings.get('emailWas')))), gmail };
+  return { shut, look, unsure, place, isMail, theirs, own, mailUrl: G.mail, view, me, who, start, renew, choose, cancel, signOut, everyOut, isGoogle, forget: () => alone(clear), mail, gone, left, begin, signedAs: (id, other) => { const u = up(id); return (u && (!other || u.other) && u.as) || ''; }, signingUp: (id) => { const u = up(id); return u && u.at ? u : null; }, madePw: (id, pw) => { if (up(id)) setUp(id, { pw }); }, end: (id) => { if (up(id)) setUp(id, { at: 0, over: Date.now() }); }, find, unuse: (id, m) => { const u = up(id); if (u) setUp(id, { used: (u.used || []).filter((x) => x !== m) }); }, again: () => (paper ? paper.show() : browser && openIn(another || (!want() && !!settings.get('emailWas')))), gmail };
 }
 
 module.exports = { makeEmail, accountOf, feedOf, isFrom, serviceOf, confirmOf };

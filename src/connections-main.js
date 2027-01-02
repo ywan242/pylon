@@ -8,7 +8,10 @@ const { execFile } = require('child_process');
 const AS = require('./assistant');
 const SCR = require('./screens');
 const KEYSITE = require('./key-site');
+const { titleOf } = require('./settingup');
+const { nameTask } = require('./claude');
 const { asksPassword } = require('./signed-out');
+const { placesOf } = require('./mail-box');
 const fs = require('fs');
 // Handed in (main.js, give):
 //   agents-main: deleteTask
@@ -164,6 +167,8 @@ function applyConnInfo(id, d) {
     const ws = Array.from(new Set(d.workspaces.map((x) => { const v = String(x).trim().toLowerCase(); const w = all.find((y) => y.id === v || y.name.toLowerCase() === v); return w && w.id; }).filter(Boolean)));
     if (ws.length && ws.join() !== wsOf(c).join()) patch.ws = ws;
   }
+  const mail = placesOf(d.mail);
+  if (mail.join() !== (c.mail || []).join()) patch.mail = mail;
   if (Object.keys(patch).length) conns.update(c.id, patch); else conns.writeInfos();
   pushState();
 }
@@ -256,16 +261,23 @@ function dropSecret(sid) {
 // Set it up: a task like any other, whose prompt is written for the user. The connection's page says
 // who is at it (src/settingup.js); a click there opens the conversation. more: what the user asked
 // for on that page, when there's no conversation to carry on.
-// from: the task that needs it (pyl connect): its result goes back to that one, which goes on.
-function setUp(c, more, { ws, from } = {}) {
+// from: the task that needs it (pyl connect): its result goes back to that one, which goes on. said: what that one
+// wrote: { use: what it's needed for, whole; had: the connection had a use already; name: what to call the job }.
+function setUp(c, more, { ws, from, said } = {}) {
   const lower = (x) => (/^[A-Z][a-z]/.test(x) ? x[0].toLowerCase() + x.slice(1) : x);
-  const task = conns.addTask({ connId: c.id, setup: true, name: `Set up ${c.name}`, agent: settings.get('agent'), ws: ws || wsNow(),
-    prompt: `Set up ${c.name}${c.usedFor && !more ? ' for ' + lower(c.usedFor).replace(/[.\s]+$/, '') : ''}.${more ? ' ' + more : ''}` });
+  const given = said ? String(said.name || '').replace(/\s+/g, ' ').trim().slice(0, 80) : '', name = said ? given || titleOf(said.use) : `Set up ${c.name}`;
+  if (said && said.had) more = `Needed now: ${said.use}`;
+  const use = said ? said.use : c.usedFor, long = !!use && /\n/.test(use);
+  const task = conns.addTask({ connId: c.id, setup: true, name, agent: settings.get('agent'), ws: ws || wsNow(),
+    prompt: `Set up ${c.name}${use && !more && !long ? ' for ' + lower(use).replace(/[.\s]+$/, '') : ''}.${more ? ' ' + more : long ? '\n\n' + use : ''}` });
+  if (said) conns.updateTask(task.id, { titled: true }); // (its name says more than the address: src/settingup.js)
+  if (said && !given) nameTask(said.use).then((n) => { const t = conns.task(task.id); if (n && t && t.name === name) { conns.updateTask(t.id, { name: n }); pushState(); } }).catch(() => {}); // (as any task's: ground.js)
   if (from) conns.updateTask(task.id, { from: fromOf(from) });
   if (from && from.assistant) conns.updateTask(from.id, { gave: AS.giveTo(task.id, from.reach || wsOfTask(from), from.gave) }); // (as agentNewTask)
   settingUp.begin(c, task.id);
   runTask(task, from ? messageFor(fromOf(from), task.prompt) : task.prompt, true);
-  if (['web', 'ssh'].includes(c.kind) && !more) signInAtOnce(c, task, !from);
+  // (A website an agent asked for: it may need no sign-in, or a new account. The one that sets it up reads the page, and says.)
+  if ((c.kind === 'ssh' || (c.kind === 'web' && !from)) && !more) signInAtOnce(c, task, !from);
   if (c.kind === 'api' && !more) keySiteAtOnce(c, task, !from).catch((e) => trace('sign-in ' + c.id, 'its website', e.message));
   pushState();
   return task;
@@ -308,7 +320,7 @@ async function comeForward(S, c, site, taskId, off) {
 // An API without its key: the key is made on the service's website, so that one's sign-in comes at once too. The one
 // there is, or a new one (src/key-site.js), which this setup has as if its agent had added it. Left to the agent: a key
 // in the vault that may fit, several accounts of the site, a website that can't be told from the address.
-async function keySiteAtOnce(c, task, door) { // door: from their own “+”
+async function keySiteAtOnce(c, task, door) { // door: from their own “+”; asked for by an agent, only the website is added
   if (c.secretId || !['bearer', 'header', 'client'].includes((c.auth || {}).type)) return;
   const site = SV.serviceOf(c, conns.list()), ws = wsOfTask(task), at = KEYSITE.frontOf(c.baseUrl), own = KEYSITE.isOwn(at);
   const theirs = () => conns.list().filter((x) => x.id !== c.id && SV.serviceOf(x, conns.list()) === site);
@@ -327,7 +339,7 @@ async function keySiteAtOnce(c, task, door) { // door: from their own “+”
     settingUp.begin(web, task.id);
     pushState();
   }
-  signInAtOnce(web, task, true, door ? c : null);
+  if (door) signInAtOnce(web, task, true, c);
 }
 // "Ask for more" on a connection's page: the conversation that set it up goes on, back from the
 // archive; without one, a new setup.

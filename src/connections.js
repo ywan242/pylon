@@ -115,7 +115,7 @@ class Connections extends EventEmitter {
       KEEP.watch(this.connsDir, { recursive: true }, (ev, f) => {
         const m = /^([^/\\]+)[/\\]MEMO\.md$/.exec(String(f || ''));
         if (m && this.get(m[1])) this.emit('memo', m[1]);
-        // connection.json edited (its name, about, workspaces): Pylon applies it (connections-main.js).
+        // connection.json edited (its name, about, workspaces, mail): Pylon applies it (connections-main.js).
         const j = /^([^/\\]+)[/\\]connection\.json$/.exec(String(f || ''));
         if (j && this.get(j[1])) { const d = this.readInfo(j[1]); if (d && JSON.stringify(d) !== JSON.stringify(this.info(this.get(j[1])))) this.emit('info', j[1], d); }
       });
@@ -192,7 +192,7 @@ class Connections extends EventEmitter {
   // and approval rules stay in Pylon's data folder (changed through pyl or its page), so an edit
   // can't send a key somewhere else or take an approval away.
   infoPath(id) { return path.join(this.connsDir, String(id), 'connection.json'); }
-  info(c) { return { name: c.name, about: c.about || '', workspaces: wsOf(c) }; }
+  info(c) { return Object.assign({ name: c.name, about: c.about || '', workspaces: wsOf(c) }, (c.mail || []).length ? { mail: c.mail } : {}); } // mail: src/mail-box.js
   readInfo(id) { try { const d = JSON.parse(fs.readFileSync(this.infoPath(id), 'utf8')); return d && typeof d === 'object' ? d : null; } catch (e) { return null; } }
   writeInfos() {
     for (const c of this.items) {
@@ -369,7 +369,7 @@ class Connections extends EventEmitter {
   update(id, patch) {
     const c = this.get(id);
     if (!c) throw new Error('No connection ' + id);
-    for (const k of ['name', 'url', 'baseUrl', 'testPath', 'host', 'user', 'port', 'keyPath', 'keyId', 'production', 'secretId', 'askBefore', 'always', 'sshOpts', 'icon', 'iconFrom', 'checkedAt', 'passwordId', 'home', 'lastOk', 'pace', 'about', 'usedFor', 'ws', 'of', 'manual', 'handover', 'handed', 'setup', 'watch', 'login']) if (patch[k] !== undefined) c[k] = patch[k];
+    for (const k of ['name', 'url', 'baseUrl', 'testPath', 'host', 'user', 'port', 'keyPath', 'keyId', 'production', 'secretId', 'askBefore', 'always', 'sshOpts', 'icon', 'iconFrom', 'checkedAt', 'passwordId', 'home', 'lastOk', 'pace', 'about', 'mail', 'usedFor', 'ws', 'of', 'manual', 'handover', 'handed', 'setup', 'watch', 'login']) if (patch[k] !== undefined) c[k] = patch[k];
     if (patch.authType) c.auth = Object.assign({}, c.auth, { type: patch.authType });
     if (patch.authHeader) c.auth = Object.assign({}, c.auth, { header: patch.authHeader });
     if (patch.url) c.hosts = [hostOf(patch.url)];

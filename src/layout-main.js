@@ -11,7 +11,7 @@ const OUT = require('./out-of-sight');
 //   devices-main: screenOf
 //   ground: SIDE sendPages pushState send kindOf STRIP BAR GAP isTask param RADIUS cmdScope prompts
 //   made-main: inWelcome
-//   main: pylon conns settings devices
+//   main: pylon conns settings devices setupAsks
 //   paykey-main: payWaits
 //   run-main: taskFilePath
 //   sites-main: ensureWebTab
@@ -23,7 +23,7 @@ const OUT = require('./out-of-sight');
 let pylon, signWaits, payWaits, conns, ensureWebTab, fileAt, fileView, taskPages, taskFilePath, inWelcome, settings, SIDE, prefs,
   sendPages, pushState, send, kindOf, srcTabs, srcOf, winSize, STRIP, BAR, GAP, isHeld, isTask, usedThere, param, along,
   keysHere, connOfTab, quietly, devices, RADIUS, syncCards, pageBg, toast, cmdScope, screenOf, showWeb, termFor, openConn,
-  NOTE_INSET, NOTE_ASK_W, NOTE_W, NOTE_PAD, prompts, call, openTask;
+  NOTE_INSET, NOTE_ASK_W, NOTE_W, NOTE_PAD, prompts, call, openTask, setupAsks;
 function take(o) {
   ({ pylon = pylon, signWaits = signWaits, payWaits = payWaits, conns = conns, ensureWebTab = ensureWebTab, fileAt = fileAt,
     fileView = fileView, taskPages = taskPages, taskFilePath = taskFilePath, inWelcome = inWelcome, settings = settings,
@@ -32,7 +32,8 @@ function take(o) {
     usedThere = usedThere, param = param, along = along, keysHere = keysHere, connOfTab = connOfTab, quietly = quietly,
     devices = devices, RADIUS = RADIUS, syncCards = syncCards, pageBg = pageBg, toast = toast, cmdScope = cmdScope,
     screenOf = screenOf, showWeb = showWeb, termFor = termFor, openConn = openConn, NOTE_INSET = NOTE_INSET,
-    NOTE_ASK_W = NOTE_ASK_W, NOTE_W = NOTE_W, NOTE_PAD = NOTE_PAD, prompts = prompts, call = call, openTask = openTask } = o);
+    NOTE_ASK_W = NOTE_ASK_W, NOTE_W = NOTE_W, NOTE_PAD = NOTE_PAD, prompts = prompts, call = call, openTask = openTask,
+    setupAsks = setupAsks } = o);
 }
 
 // What's beside a conversation (docs/PANEL.md): `pages`, a tab each, is what's in use now: what the user
@@ -48,7 +49,7 @@ function paneSaid(task) { // since when it counts as now: the turn of the user's
 }
 // A page the user has something to do on now: { id, tab }.
 const signHeld = new Map(); // task id → its sign-in's wait while Pylon fills it in: no card for a moment, the same page
-function paneHands(task) {
+function handsOf(task) {
   // Handed to them by its agent (pyl web … manual), also once its turn is over: it asked for that in its answer.
   const given = SCR.here.tabs.all().find((x) => x.manual && x.handed && x.handed.task === task.id && !x.wc.isDestroyed());
   if (task.status !== 'needs') return given ? { id: `m${given.id}:${given.handed.at}`, tab: given.id } : null;
@@ -65,6 +66,8 @@ function paneHands(task) {
   const m = task.waiting === 'manual' && SCR.here.tabs.all().find((x) => x.manual && !x.wc.isDestroyed() && x.usedBy && x.usedBy.task === task.id);
   return m ? { id: 'm' + m.id, tab: m.id } : null;
 }
+// (Also one of something it has set up: src/setup-asks.js.)
+const paneHands = (task) => handsOf(task) || setupAsks.handsFor(task);
 // The user opened it: its tab stays a day from now, and after that it's under Earlier. A page that's only a tab (its
 // memory, a popup) keeps it itself.
 function paneMine(task, key, x) {
@@ -362,6 +365,7 @@ function showTab(t, taskId) {
     t.paneAt = Date.now();
     pushState();
     beside(t, taskId, true);
+    for (const x of setupAsks.askersOf(conns.task(taskId))) beside(t, x.id, true); // (and beside the conversation that asked for a setup)
     return;
   }
   if (!reveal(t)) showWeb(t);
@@ -548,7 +552,7 @@ function stack() {
 }
 
 module.exports = { take,
-  PANE_DAY, paneKept, paneSaid, signHeld, paneHands, paneMine, paneTab, paneFresh, sideHidden, setSideHidden, bare, pageBounds,
+  PANE_DAY, paneKept, paneSaid, signHeld, handsOf, paneHands, paneMine, paneTab, paneFresh, sideHidden, setSideHidden, bare, pageBounds,
   layout, paneNow, paneSite, farSite, siteOpened, siteGone, farUrl, radii, round, setBounds, drawnFar, outOfPane, placePane,
   floatOwner, placeFloat, awayWins, sendAway, reveal, onStage, behind, showTab, showUse, beside, paneNew, placeNote, placeVbar,
   sendVbar, vbarCommand, winDrag, stack };

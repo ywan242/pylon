@@ -20,6 +20,12 @@ function scopeOf(host) {
   return { service: '', region: '' };
 }
 
+// An address that is one of AWS's APIs (sts.us-west-2.amazonaws.com), not a website or a machine its customers keep there.
+function isApi(at) {
+  const h = String(at || '').trim().replace(/^https?:\/\//i, '').split(/[/?#:]/)[0].toLowerCase(), s = scopeOf(h).service;
+  return !!s && !/^(s3-website|elb|rds|cache|redshift|compute(-\d+)?)$/.test(s);
+}
+
 // Signs a request in place: adds Host, X-Amz-Date, X-Amz-Content-Sha256 (S3) and Authorization
 // (and X-Amz-Security-Token for temporary keys). `headers` is a plain object.
 function sign({ method, url, headers, body, key, secret, token, region, service, now }) {
@@ -73,4 +79,4 @@ function presign({ method, url, key, secret, token, region, seconds, now }) {
   return `${u.protocol}//${u.host}${path}?${query}&X-Amz-Signature=${signature}`;
 }
 
-module.exports = { sign, scopeOf, presign };
+module.exports = { sign, scopeOf, presign, isApi };

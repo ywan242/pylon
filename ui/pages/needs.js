@@ -210,11 +210,13 @@ function payIn(c, q, detail, word) {
   const words = word('stop', 'Not now', 'no') + word('pay', c.title.replace(/^Pay (.*) to .*\?$/, 'Pay $1'), 'yes'), fields = askFields(c, true), one = c.fields.length === 1 && c.fields[0].options;
   return `${q}${detail}${c.note ? `<div class="askwhat">${esc(c.note)}</div>` : ''}${one ? '' : fields}${cardEnd(one ? fields : '', words)}`;
 }
+// What a card says under its title: what it's about, and whose it is when that's the setup of a connection (c.for: “For Builder, to …”).
+const askDetail = (c) => (c.detail && c.mono ? `<div class="askcmd">${esc(c.detail)}</div>` : '') + ((l) => (l.length ? `<div class="askwhat">${esc(l.join('\n'))}</div>` : ''))([c.mono ? '' : c.detail, c.for].filter(Boolean));
 // c: one card; o.said: what came of it.
 function needCard(c, o) {
   o = o || {};
   const from = `<span class="askfrom">${c.risky ? '<b>Risky</b> · ' : ''}</span>`, q = `<div class="askq">${from}${esc(c.title)}</div>`;
-  const detail = c.detail ? `<div class="${c.mono ? 'askcmd' : 'askwhat'}">${esc(c.detail)}</div>` : '';
+  const detail = askDetail(c);
   const btn = (v, label, how) => doWord(label, how, `data-nd="${esc(v)}"`), opts = (l) => askWords(c, l, (x) => `data-nd="${esc(x.v)}"`);
   const box = (cls, inner, tag) => `<${tag || 'div'} class="ask needc${cls ? ' ' + cls : ''}" role="group" aria-label="${esc(c.title)}" data-nt="${esc(c.task)}" data-nq="${esc(c.q)}" data-nk="${esc(c.k)}">${inner}</${tag || 'div'}>`;
   if (o.said) return box('', `${q}<div class="answered" role="status">${NTICK}<span>${esc(o.said)}</span></div>`);
@@ -227,7 +229,7 @@ function needCard(c, o) {
   if (c.k === 'key') return box('', `${q}${detail}${askFields(c)}${cardEnd('', keyWords(c, btn))}`, 'form');
   if (c.k === 'pay') return box('', payIn(c, q, detail, btn), 'form');
   if (c.k === 'signin' && c.plain) return box('', `${q}${cardEnd(detail, signWords(c, btn))}`);
-  if (isTurn(c)) { const t = turnRow(c, false, 'data-nd'); return box(`turn${t.go ? ' go' : ''}`, q + t.row); }
+  if (isTurn(c)) { const t = turnRow(c, false, 'data-nd'); return box(`turn${t.go ? ' go' : ''}`, q + detail + t.row); }
   return box('', `${q}${cardEnd(detail, btn('go', c.go || 'Open', 'yes'))}`);
 }
 // Under an agent's words: how the cards of those it named ended, a line each. (While one waits, it's over the message box: task.js.)

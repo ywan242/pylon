@@ -1,7 +1,7 @@
 # Setting up a connection
 
 Adding one starts a connection task that sets it up (`setUp`, src/connections-main.js). A task that needs a connection
-doesn't set it up itself: `pyl connect <address or connection> --for "…"` starts one, and the
+doesn't set it up itself: `pyl connect <address or connection> --for "…" --why "<to …>"` starts one, and the
 result comes back to it as a message, so it goes on. `pyl add` only saves one. The two have instructions of
 their own: `SETUP_SYSTEM` for a connection task (signing in, keys, APIs, pages that get in the way), and
 `TASK_SYSTEM` for every other (one line about `pyl connect`). Keep `SETUP_SYSTEM` short and true of any
@@ -10,13 +10,17 @@ far it is (`c.setup`, src/settingup.js), and its page, the Connections list and 
 
 - A website's sign-in page is there a few seconds after "+", before the agent has started (`signInAtOnce`,
   src/connections-main.js; `signInFirst`, src/pylon.js), also from a front page, by its "Log in" link. The conversation comes up
-  with the page beside it if the user is still on the new connection's page; the agent's first command joins the wait.
+  with the page beside it if the user is still on the new connection's page; the agent's first command joins the wait. Not for one
+  an agent asked for: it may need no sign-in, or a new account, so the agent that sets it up reads the page first.
 - An API added without its key: its key is made on the service's website, so that one's sign-in page comes at once
   too (`keySiteAtOnce`, src/connections-main.js; src/key-site.js): the website connection there is, or a new one, when the front page
   at the API's own domain has a "Log in" link. The agent does it instead when a key in the vault may fit, the site has
   several accounts, or the address doesn't say whose it is (then it asks the user for the website's address).
 - A connection task signs in and makes a key with full access, nothing more: what's done there (creating,
   deploying, checking a page) stays with the task that asked, and the connection task hands it back.
+- `--for` reaches it whole. `--name` is what the user sees: the conversation's title, its row (one for all the addresses
+  that job adds) and its cards. Without one, the start of `--for`, then a small model's name for it; never the address.
+- An AWS key goes to another AWS service without a card (`signsOnly`, src/vault-keep.js): only signatures leave this Mac.
 - Asked again for the same connection, it's told only what's needed now, not the earlier requests.
 - Whoever sets it up reports with `pyl setup <conn> now | done --works … --untested … | problem "<why>" --short "<two or three words>"`
   (the short words stand on the Connections page).
@@ -30,12 +34,21 @@ far it is (`c.setup`, src/settingup.js), and its page, the Connections list and 
 - A setup that ends ready, with nothing failed, signed out or left over, archives its conversation.
   "Ask for more" on the page (or a reply in it) brings it back and goes on with it.
 - A turn that ends without a report leaves it "not finished", with Carry on.
+- What it needs from the user shows where it was asked for, too (src/setup-asks.js): a card in that conversation, its page
+  beside it, and one row there saying how far it is (a step `{ kind: 'setup', task, name, at }`, kept; `setups` in the view says
+  how each stands). Answered in either place, it's gone from both. Each of its cards says whose it is: "For Builder, to move the
+  shop", from `--why`. An agent that asks for a connection another one has asked for joins it: its conversation shows the same,
+  it's told at the end too, and the line goes on naming the first. One the user began with "+" keeps its cards to itself.
+- The key of a connection goes to the same service's next address without a card only when the one asking may use that
+  connection itself (`mayTake`, src/pylon.js), in a job of the user's: not for a guest, nor an agent it's turned off for.
 
 ## Signing in and signing up: on the page in Pylon
 
 The user signs in, or makes the account, on the site's own page beside the conversation (`waitForSignIn`,
 src/pylon.js; the card: `signInCard`, src/signin-main.js). The panel opens at it, and the agent's command goes on by itself
-once they're in. A connection task never fills in a sign-up. The card says what to do on that page, and a click on it opens the page;
+once they're in. A setup makes the account itself when its job
+says there is none yet or asks for a new one (SETUP_SYSTEM; `pyl email signup --as` for an address the job named); when nothing says so, they
+sign in or sign up on that page. An agent takes its own card back with `needs-sign-in --stop` (`takeBack`, src/pylon.js). The card says what to do on that page, and a click on it opens the page;
 with a password in the vault, its Sign in fills it in and sends it (`fillAndSend`, src/sites-main.js).
 Sign-ins are shared by all pages, so after signing in to Google once, a site's "Continue with Google" is a click.
 
@@ -71,6 +84,14 @@ Google connections of the user's own in the shared store share the email's sign-
 "Stop using it" in place of "Sign out": Google stays signed in for them, and they're named under it (`others`). Once
 the last one is removed and no email is chosen, Pylon signs Google out (`left`), as nothing would show that sign-in.
 Other sites stay signed in; their next "Continue with Google" asks for Google again.
+
+An address the agents manage (billing@shop.com) needs no one: the connection its mail arrives with says so in its connection.json
+(`"mail": ["shop.com"]`) and has a function `mail` that lists and reads it. `pyl email confirm` runs that itself, only reading
+(src/mail-box.js), and takes from it only what it would from the user's mail: the service's own new message since the sign-up
+began, to that address, its code or link never shown. A list marks mail whose sender can't be trusted `"forged": true`. None named: the user's own address.
+A sign-up under way is kept in the setting `signUps`, so it goes on when Pylon reopens: when it began, its address, its password's
+place in the vault (`new-password` types the same one on the page to sign in after). An address that has an account already, by
+the page or the service's email: nobody signs up twice; it's put to the user with `needs-sign-in`.
 
 The mail of every address signed out of that way (`emailShut`) stays closed to agents, through any connection, also while
 another email is in use: until that address is chosen again or Pylon signs Google out. The user's own Gmail connection

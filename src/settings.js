@@ -44,6 +44,7 @@ const DEFAULTS = {
   emailWas: '',            // the one last signed out of: signing in again asks which
   emailConn: '',           // the Gmail connection Pylon made for it (its id)
   emailHalf: false,        // Google's sign-in is here, and no account chosen yet
+  signUps: {},             // the sign-ups agents began: connection → { at, as, other, pw, used, done } (src/email.js)
   emailShut: [],           // the addresses signed out of while Google stays signed in: closed to agents until chosen again
   emailOwn: {},            // then: connection id → the address each Gmail connection of their own is for
   emailThen: '',           // Google's sign-in as it was at that sign-out, as a fingerprint

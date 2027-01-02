@@ -30,7 +30,7 @@ const { file } = require('./ground');
 //   hooks-main: userWrote
 //   instructions-main: setupPrompt shortNote sysAgain sysGiven
 //   made-main: liveCards
-//   main: conns workspaces settings visits pylon projJobs
+//   main: conns workspaces settings visits pylon projJobs setupAsks
 //   paykey-main: keyWaits payWaits
 //   projects-main: projects
 //   run-main: taskRunners runTask isBusy busyTask
@@ -44,7 +44,7 @@ let conns, AGENT_LABEL, setupPrompt, workspaces, wsNow, settings, attachLines, p
   pylon, sourcesShut, videoMain, IMG_EXT, attachSent, attachedDir, thereFrom, seesEvery, wsHome, reachFrom, jobEnded, projects,
   guestOn, busyTask, cardsWait, restsOn, isQuitting, liveCards, shelf, look, offMay, AGENTS, userWrote, signWaits,
   keyWaits, payWaits, answer, asks, aiOf, thereAsk, closed, askedSaid, saidOn, attachMove, askShown, answeredHere, hideKeys,
-  dropAsk, sendPages, keepOk, lateSaid, projJobs, cardBack, passedBack, keepSoon;
+  dropAsk, sendPages, keepOk, lateSaid, projJobs, cardBack, passedBack, keepSoon, setupAsks;
 function take(o) {
   ({ conns = conns, AGENT_LABEL = AGENT_LABEL, setupPrompt = setupPrompt, workspaces = workspaces, wsNow = wsNow,
     settings = settings, attachLines = attachLines, pushState = pushState, taskRunners = taskRunners, sameOne = sameOne,
@@ -58,7 +58,8 @@ function take(o) {
     keyWaits = keyWaits, payWaits = payWaits, answer = answer, asks = asks, aiOf = aiOf, thereAsk = thereAsk, closed = closed,
     askedSaid = askedSaid, saidOn = saidOn, attachMove = attachMove, askShown = askShown, answeredHere = answeredHere,
     hideKeys = hideKeys, dropAsk = dropAsk, sendPages = sendPages, keepOk = keepOk, lateSaid = lateSaid, projJobs = projJobs,
-    cardBack = cardBack, passedBack = passedBack, keepSoon = keepSoon } = o);
+    cardBack = cardBack, passedBack = passedBack, keepSoon = keepSoon,
+    setupAsks = setupAsks } = o);
 }
 
 function taskPrompt(task, text, first, shown) {
@@ -677,15 +678,19 @@ function heldEnds() {
     }
   }, 1500);
 }
-// A connection task another task started (pyl connect), its turn over however it ended: that one waits for
+// A connection task others asked for (pyl connect), its turn over however it ended: each waits for
 // it, so when it wasn't written to, Pylon tells it. Once it's connected and told, that's the end of it: what
 // the user asks for later on the connection's page is theirs.
 function tellConnected(x) {
-  if (!x.setup || !x.from || x.interrupted || x.toldFrom || !['done', 'failed', 'stopped'].includes(x.status)) return;
+  const by = setupAsks.askedBy(x);
+  if (!by.length || x.interrupted || x.toldFrom || !['done', 'failed', 'stopped'].includes(x.status)) return;
   if (x.status === 'done' && cardsWait(x).length) return; // a card it left open: it goes on once that's answered
-  const to = conns.task(x.from.id), c = conns.get(x.connId), s = (c && c.setup && c.setup.task === x.id && c.setup) || {};
-  const wrote = (x.steps || []).some((y) => y.kind === 'sent' && y.to && y.to.id === x.from.id && y.at >= (s.doneAt ? 0 : (((x.jobs || [])[0] || {}).at || x.turnAt || 0) - 1000));
-  if (s.doneAt) conns.updateTask(x.id, { toldFrom: true });
+  if (((conns.get(x.connId) || {}).setup || {}).task === x.id && conns.get(x.connId).setup.doneAt) conns.updateTask(x.id, { toldFrom: true });
+  for (const a of by) tellAsker(x, a.id);
+}
+function tellAsker(x, id) {
+  const to = conns.task(id), c = conns.get(x.connId), s = (c && c.setup && c.setup.task === x.id && c.setup) || {};
+  const wrote = (x.steps || []).some((y) => y.kind === 'sent' && y.to && y.to.id === id && y.at >= (s.doneAt ? s.at || 0 : (((x.jobs || [])[0] || {}).at || x.turnAt || 0) - 1000));
   if (!to || to.archived || (wrote && (s.doneAt || x.status === 'done'))) return;
   const from = fromOf(x), name = c ? c.name : from.name;
   const how = s.doneAt ? `${name} is connected.` : !c ? `${name} was removed: it isn't connected.` : x.status === 'stopped' ? `The user stopped connecting ${name}.` : x.status === 'failed' ? `Connecting ${name} failed.` : `Connecting ${name} ended before it was ready.`;

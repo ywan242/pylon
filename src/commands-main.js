@@ -91,7 +91,7 @@ function pylContext(body, note) {
     // makes says so, and comments on it go back to it.
     who: String((task && task.kind === 'agent' && taskName(task)) || body.agent || 'An agent').slice(0, 60), task: task ? task.id : '', stray: !!(task && task.assistant && body.turn !== turnKeys.get(task.id)),
     // A task the user started (not a trigger): what they asked for there needs no second OK.
-    userTask: !!(task && !task.byTrigger), trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '', setup: task && task.setup ? task.connId : '', taskTitle: task ? task.prompt.split('\n')[0].slice(0, 60) : '',
+    userTask: !!(task && !task.byTrigger), trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '', setup: task && task.setup ? task.connId : '', taskTitle: task && task.setup && task.name ? task.name : task ? task.prompt.split('\n')[0].slice(0, 60) : '',
     guest: (task && task.turnOf && (task.turnOf.name || 'someone')) || '', // whose job this turn is, when it isn't the user's
     cwd: typeof body.cwd === 'string' ? body.cwd : '',
     files: Array.isArray(body.files) ? body.files : [], // a message's (--file), read by pyl
@@ -99,10 +99,10 @@ function pylContext(body, note) {
     pics: (Array.isArray(body.pics) ? body.pics : []).filter((f) => f && typeof f.data === 'string').slice(0, 4).map((f) => ({ name: String(f.name || ''), data: f.data })), // each answer's (pyl ask)
     // A crew member of that task (pyl crew, --can work): pyl keeps the outward commands from it.
     crew: task && typeof body.crew === 'string' ? body.crew.slice(0, 24) : '', quiet: !!body.quiet,
-    onWait: (why) => {
+    onWait: (why, conn) => {
       { const s = cmdScope.getStore(); if (s) s.waited = true; if (s && s.waits) s.waits(true); }
       if (task) conns.updateTask(task.id, { status: 'needs', waiting: why });
-      if (note) note(why === 'check' ? 'Checking that it connects…' : why === 'sign-in' ? 'Waiting for the user to sign in…' : why === 'manual' ? 'Waiting for you: you’re driving the page in Pylon…' : why === 'guide' ? 'Waiting for you to do your part on the page, in Pylon…' : 'Waiting for your OK in Pylon…');
+      if (note) note(why === 'check' ? 'Checking that it connects…' : why === 'sign-in' ? `Waiting for the user to sign in…${conn ? ` (Not needed after all: pyl web ${conn} needs-sign-in --stop)` : ''}` : why === 'manual' ? 'Waiting for you: you’re driving the page in Pylon…' : why === 'guide' ? 'Waiting for you to do your part on the page, in Pylon…' : 'Waiting for your OK in Pylon…');
     },
     onResume: (signedIn) => {
       { const s = cmdScope.getStore(); if (s && s.waits) s.waits(false); }

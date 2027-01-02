@@ -42,7 +42,7 @@ const { VERSION } = require('./mcp');
 //   made-main: welcomeStart inWelcome appsMine inNow openHome openThing madeKey wsAgents notesConn openNote noteTab designsConn
 //     designGo openDesign
 //   mail-main: googleView googleDo mailNow
-//   main: settings apps workspaces conns pylon vault devices improve visits cards setup conf mcp updater
+//   main: settings apps workspaces conns pylon vault devices improve visits cards setup conf mcp updater setupAsks
 //   media-main: crewOn
 //   messages-main: sendNow stopTask replyTask THINGS thingKey linkedDesign answerTask
 //   oldchanges-main: hostId homeTask askOf sendAsks oldReply oldChange undoChange oldStop
@@ -92,7 +92,7 @@ let prefs, bare, setSideHidden, openSettings, welcomeStart, inWelcome, usageTold
   PAGES_SEEN, cardsWait, signWaits, cardFront, showUse, paneMine, showTab, writings, leftOf, leftOut, answerTask, needsList,
   needsPastNow, pastList, pastOpen, placeAt, openProject, findAgy, agentOptions, terms, localTermStart, termStart, localTermSize, mailNow, checkSetup,
   agentStatus, installed, signIns, setup, testAuthNow, signInTabs, conf, writeJson, mcp, cliInfo, cliInstall, confirmOwner, allStores,
-  dirSize, clearData, updater, projectJobs, projectJob, usageAsk;
+  dirSize, clearData, updater, projectJobs, projectJob, usageAsk, setupAsks;
 let jobAsk = null; // { id: a project, job }: come for that one on its page
 function take(o) {
   ({ prefs = prefs, bare = bare, setSideHidden = setSideHidden, openSettings = openSettings, welcomeStart = welcomeStart,
@@ -145,7 +145,8 @@ function take(o) {
     terms = terms, localTermStart = localTermStart, termStart = termStart, localTermSize = localTermSize, mailNow = mailNow,
     checkSetup = checkSetup, agentStatus = agentStatus, installed = installed, signIns = signIns, setup = setup, testAuthNow = testAuthNow,
     signInTabs = signInTabs, conf = conf, writeJson = writeJson, mcp = mcp, cliInfo = cliInfo, cliInstall = cliInstall,
-    confirmOwner = confirmOwner, allStores = allStores, dirSize = dirSize, clearData = clearData, updater = updater, projectJobs = projectJobs, projectJob = projectJob, usageAsk = usageAsk } = o);
+    confirmOwner = confirmOwner, allStores = allStores, dirSize = dirSize, clearData = clearData, updater = updater, projectJobs = projectJobs, projectJob = projectJob, usageAsk = usageAsk,
+    setupAsks = setupAsks } = o);
 }
 
 async function pageCommand(t, cmd, arg) {
@@ -998,8 +999,8 @@ async function pageCommand(t, cmd, arg) {
       if (!a.beside) { openTask(own.id); cardFront(own.id, String(a.q)); }
       const x = c.tab && SCR.here.tabs.get(c.tab);
       if (!x || !c.conn || x.conn !== c.conn) return c.conn ? showUse(at, c.conn) : null;
-      paneMine(at, 'conn:' + c.conn, x);
-      showTab(x, at.id);
+      // (Beside the one that asked for a setup it is while that waits; the page stays the setup's.)
+      if (!setupAsks.askersOf(own).some((y) => y.id === at.id)) { paneMine(at, 'conn:' + c.conn, x); showTab(x, at.id); }
       return { tab: x.id };
     }
     case 'task-signin': {
@@ -1061,7 +1062,7 @@ async function pageCommand(t, cmd, arg) {
     }
     // Settings
     case 'settings-get': return { settings: settings.all, kinds: KINDS };
-    case 'settings-set': { if (['pylonProject', 'sharedWs', 'email', 'emailWas', 'emailHad', 'emailConn', 'emailHalf', 'emailKept', 'emailShut', 'emailOwn', 'emailThen'].includes(String(a.key).split('.')[0])) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'emailMail') { mailNow().mail(); pushState(); } if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
+    case 'settings-set': { if (['pylonProject', 'sharedWs', 'email', 'emailWas', 'emailHad', 'emailConn', 'emailHalf', 'emailKept', 'emailShut', 'emailOwn', 'emailThen', 'signUps'].includes(String(a.key).split('.')[0])) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'emailMail') { mailNow().mail(); pushState(); } if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
     case 'status': return agentStatus();
     // How much of each AI's plan is used (aiusage-main.js): what's known now; the event ai-usage has what's new.
     case 'ai-usage': return usageAsk();

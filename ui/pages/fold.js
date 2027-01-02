@@ -76,6 +76,7 @@ function foldPast() {
 const fromAgent = (it) => !!it.s && it.s.kind === 'you' && !!it.s.from && !it.s.comments;
 const isFolded = (x) => !!x.line && !x.on;
 function turnHtml(t, x, items) {
+  items = setsLast(items, (it) => !!it.s && it.s.kind === 'setup');
   if (!x.line) return flowHtml(t, items);
   const open = Fold.open.has(x.key), head = items.filter((it) => it.i < x.from + x.head), rest = items.slice(head.length), last = x === Fold.turns[Fold.turns.length - 1];
   const tip = x.at && !x.on ? ` title="${esc(`${x.stopped ? 'Stopped' : 'Ended'} ${new Date(x.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}${last && t.agentName ? ` · ${t.agentName}` : ''}`)}"` : '';

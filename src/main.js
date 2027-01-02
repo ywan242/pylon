@@ -37,7 +37,7 @@ const SETUP = require('./setup');
 const IMAGES = require('./images');
 const SOUNDS = require('./sounds');
 let updater = null;
-const SETTING_UP = require('./settingup');
+const SETTING_UP = require('./settingup'), SETUP_ASKS = require('./setup-asks');
 let settingUp = null; // src/settingup.js: who is setting up a connection, and how far it is
 let setup = null; // src/setup.js: developer tools and agents to install
 let sounds = null; // src/sounds.js: sounds, made through Codex
@@ -284,6 +284,8 @@ async function start() {
   settingUp = SETTING_UP({ conns, asks: setUpAsks,
     who: (t) => (t.kind === 'agent' ? taskName(t) : t.setup ? AGENT_LABEL[t.agent] || t.agent : `“${taskName(t)}”`) });
   give({ settingUp });
+  const setupAsks = SETUP_ASKS({ conns, settingUp, cardsWait: ASKS_.cardsWait, handsOf: LAYOUT_.handsOf, setUp, taskName, sendPages, pushState }); // (what a setup needs, where it was asked)
+  give({ setupAsks });
   // Signed-in websites, looked at quietly soon after start and every half hour after, so the
   // status says when a session has ended rather than what it was hours ago.
   const lookAll = () => { for (const c of conns.list()) if (c.kind === 'web' && c.state === 'ok') lookAgain(c, 20 * 60000); };
@@ -419,12 +421,12 @@ async function start() {
   makeMail();
   pylon = makePylon({
     threw: (e) => { const s = cmdScope.getStore(); if (s) s.threw = e; }, // (where a command's error came from: src/usage.js)
-    email: Object.assign(mailNow(), { ask: emailCard, code: mailCode, signedUp }),
+    email: Object.assign(mailNow(), { ask: emailCard, code: mailCode, signedUp, box: (ws, ctx) => scriptBox([ws], ctx, [ctx.task]) }),
     // The other workspaces' folders, closed to a task's agent (one that changes Pylon reads them all).
     shutTo,
     signedInLate: (id, name) => lateSaid(id, `Signed in to ${name}`, `[The user signed in to ${name}, from the card that stayed open.]\n\n[From Pylon: carry on with what needed it.]`),
     connOfTab, conns, vault, settings, approve, approveWhy, askUser, askShow, signInWith, cancelAsk, askWhom: MESSAGES_.askWhom, askStands: MESSAGES_.askStands, askLead: MESSAGES_.askLead, askBack: MESSAGES_.askBack, leadCard: MESSAGES_.leadCard, calledOff, keepRun: (id, x) => { const run = (conns.task(id) || {}).run; if (run) DID.script(run, x); }, runOver: (id, key) => { const run = (conns.task(id) || {}).run; if (run) DID.scriptOver(run, key); }, asking: (id) => { const q = asks.get(id); return q && q.type === 'question' ? q.ask : ''; }, closed, trace, takeInbox, inboxGot, codexCompacts: RUN_.codexCompacts, handings: () => handingsNow(), ensureWebTab, pageBeside, followTab, signInCard, openTerminal, dataDir: app.getPath('userData'),
-    newTask: agentNewTask, agentTools, forTurn, thereFrom, connectTask: (c, fromId, ws, more) => { const s = settingUp.stateOf(c); if (['running', 'needs'].includes(s) && c.setup.task !== fromId) return { id: c.setup.task, busy: true }; return { id: setUp(c, more, { ws, from: conns.task(fromId) }).id }; }, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
+    newTask: agentNewTask, agentTools, forTurn, thereFrom, connectTask: setupAsks.connectTask, replyTask: (task, text, sent) => replyTask(task, text, attachSent(task, sent), task.assistant ? { reach: wsOfTask(task) } : undefined), messageTask, // (to Assistant, from a terminal: who it is isn't known)
     didThing, inFront: seenNow, showThing, openThing: openFor,
     madeDesign: (item, ctx) => { if (ctx && ctx.task) { const B = bundle(wsFor(ctx)); madeBy().made(madeKey('design', B.id, item), ctx.task, ctx.who); } },
     usable, access: ACCESS_API, pickWs, seesEvery: (ctx) => seesEvery(ctx.task && conns.task(ctx.task)), teamFile: { path: (ctx) => team().file(wsFor(ctx)), heard: (ctx, sure) => { const l = team().heard(wsFor(ctx)); editedBy(wsFor(ctx), ctx.task, sure); return l; } }, wsIds: () => workspaces.list().map((w) => w.id), agents: AGENTS, workspaces: WORKSPACES, project: PROJECT_API, jobsCmd, homes: () => (devices ? devices.data.homes.map((h) => ({ name: h.name, last: h.last })) : []), devices: () => (devices ? devices.data.devices.map((d) => ({ name: d.name, kind: d.kind, last: d.last })) : []), deviceCard,
