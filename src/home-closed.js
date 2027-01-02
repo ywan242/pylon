@@ -120,7 +120,7 @@ function named() {
       const p = told(m[1], text);
       if (p && inHome(p) && (mac() || kind(p)) && !out.has(p)) { out.add(p); shell.push(p); if (mac()) for (const q of [p + '.zwc', ...MACS.folderOf(p)]) out.add(q); }
     }
-    if (mac()) for (const p of MACS.loops(text, told).concat(told('$ZSH_CUSTOM', text)).filter((x) => x && inHome(x))) out.add(p);
+    if (mac()) for (const p of MACS.loops(text, told, ENV).concat(told('$ZSH_CUSTOM', text)).filter((x) => x && inHome(x))) out.add(p);
   }
   for (let i = 0; i < git.length && i < 30; i++) for (const m of read(git[i]).matchAll(/^\s*(path|hooksPath|attributesFile)\s*=\s*(.+?)\s*$/gim)) {
     const w = m[2].replace(/^"(.*)"$/, '$1'), p = told(/^[~/]/.test(w) ? w : path.join(path.dirname(git[i]), w));
@@ -204,7 +204,7 @@ function refused(p, moved) {
 // A Mac's folders that aren't there, and so can't be made (home-mac.js, ready).
 const missing = () => { const b = KEEP.real(home()); return forMac().names.filter((p) => !kind(p) && p.startsWith(b + '/')).map((p) => ({ at: path.relative(b, p), why: 'it isn’t there yet, and what would be in it is run or obeyed', above: true })); };
 const every = () => LIST().concat(PATHS.map((d) => ({ at: path.relative(home(), d), why: PROGRAM })), mac() ? onMac().filter(inHome).map((p) => ({ at: path.relative(home(), p), why: 'what’s run or obeyed in the home folder names it' })) : []);
-const inOne = (p) => { const as = mac() ? MACS.fold : (x) => x, q = as(path.resolve(p)); return every().find((x) => { const d = as(path.join(home(), x.at)); return q === d || q.startsWith(d + '/'); }); };
+const inOne = (p, all = every()) => { const as = mac() ? MACS.fold : (x) => x, q = as(path.resolve(p)); return all.find((x) => { const d = as(path.join(home(), x.at)); return q === d || q.startsWith(d + '/'); }); };
 const words = (x) => `~/${x.at} is closed to agents${mac() ? '' : ' on a server'}, as it works outside your limits: ${x.why}. Don’t try it another way. If it’s what the user needs, give them the command, alone in a \`\`\`sh block: it gets a Run button, and runs as them.${mac() ? '' : ' A program for your own work goes in your project’s Tools folder (pyl tools help).'}`;
 // A command about to run that writes straight into one (> ~/.bashrc): Claude Code refuses it by a rule, in words of its own.
 // Only when it's sure (shell-words.js), also of where home is.
@@ -212,7 +212,9 @@ function shutWrite(command) {
   if (/\bHOME=/.test(command)) return '';
   let l = [];
   try { l = WORDS.writes(command); } catch (e) { return ''; } // (thousands of ( in one another: no room left to count them)
-  for (const w of l) { const p = told(w), x = p && inOne(p); if (x) return words(x); }
+  l = l.map((w) => told(w)).filter(Boolean);
+  const all = l.length ? every() : []; // (once: it reads the shell's files)
+  for (const p of l) { const x = inOne(p, all); if (x) return words(x); }
   return '';
 }
 // What came back of a command that ran: only when a line of it says it was refused, and names one of these.

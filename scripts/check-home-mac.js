@@ -77,6 +77,22 @@ module.exports = ({ root, HOME, ok, sandbox }) => {
       ok(!off.length, `a closed file was changed (${who}): ${off.slice(0, 8).map((x) => x.slice(0, 90)).join(' | ')}`);
     }
   }
+  // What a shell's file runs in a loop: the folder whole (=), or only the files there now, never one agents write in all day.
+  {
+    const h = path.join(root, 'mac loops'), b = path.join(h, '.config'), all = ['.zshrc.d/sub/a.zsh', '.config/zsh/sub/a.zsh', '.config/one/x.zsh', '.config/x.zsh', '.local/share/one/x.zsh', '.claude/one/x.zsh', '.cache/one/x.zsh', 'projects/app/env.sh', 'projects/app/deep/env.sh', 'projects/app/other.sh', 'projects/.hid/env.sh', 'one/x.zsh', 'x.zsh', '.sh_one'];
+    for (const n of all) { fs.mkdirSync(path.dirname(path.join(h, n)), { recursive: true }); fs.writeFileSync(path.join(h, n), ''); } fs.mkdirSync(path.join(h, 'projects/none')); fs.symlinkSync('gone', path.join(h, 'projects/none/env.sh')); process.env.HOME = h;
+    const of = (word) => { fs.writeFileSync(path.join(h, '.zshrc'), `for f in ${word}; do\n  source "$f"\ndone\n`); return HOME.named().filter((p) => !p.endsWith('.zwc')).map((p) => path.relative(h, p) + (fs.existsSync(p) && fs.statSync(p).isDirectory() ? '=' : '')).sort().join(' '); };
+    for (const [word, want] of [['~/.zshrc.d/*.zsh', '.zshrc.d='], ['~/.zshrc.d/**/*.zsh', '.zshrc.d='], ['"$HOME"/.zshrc.d/*/*.zsh(N)', '.zshrc.d='], ['~/.config/zsh/*/*.zsh', '.config/zsh='], ['~/projects/**/env.sh', 'projects='],
+      ['~/projects/*/env.sh', 'projects/app/env.sh projects/none/env.sh'], ['~/projects/a[op]?/*.sh', 'projects/app/env.sh projects/app/other.sh'], ['~/projects/*/deep/env.sh', 'projects/app/deep/env.sh'], ['~/.config/*/x.zsh', '.config/one/x.zsh'], ['~/.config/**/x.zsh', '.config/one/x.zsh .config/x.zsh'], ['~/.config/*.zsh', '.config/x.zsh'],
+      ['~/.local/share/*/x.zsh', '.local/share/one/x.zsh'], ['~/.claude/*/x.zsh', '.claude/one/x.zsh'], ['~/.cache/*/*.zsh', '.cache/one/x.zsh'], ['~/**/x.zsh', 'one/x.zsh x.zsh'], ['~/.sh_*', '.sh_one'], ['~/*/gone.sh', ''], ['/*/x.zsh', '']]) ok(of(word) === want, `on a Mac for f in ${word} closes: ${of(word) || 'nothing'}`);
+    of('~/projects/*/env.sh'); ok(HOME.refused(path.join(h, 'projects/app/env.sh.zwc')) && !HOME.refused(path.join(h, 'projects/app/new.sh')), 'on a Mac zsh’s compiled one beside a file a loop runs is open, or its folder closed');
+    // ~/.config kept elsewhere, and given by the login shell: it's as little closed whole.
+    fs.renameSync(b, path.join(h, 'dot')); fs.symlinkSync('dot', b); ok(of('~/dot/*.zsh') === 'dot/x.zsh', `on a Mac what ~/.config leads to is closed whole: ${of('~/dot/*.zsh')}`);
+    // However much is there, it looks at so much and no more.
+    for (let i = 0; i < 1200; i++) { fs.mkdirSync(path.join(h, 'many', String(i)), { recursive: true }); if (i < 300) fs.writeFileSync(path.join(h, 'many', String(i), 'env.sh'), ''); }
+    const list = fs.readdirSync; let looks = 0; fs.readdirSync = (...a) => { if (String(a[0]).startsWith(path.join(h, 'many'))) looks++; return list(...a); };
+    let n = 0; try { n = of('~/many/*/*.sh').split(' ').length; } finally { fs.readdirSync = list; } ok(n === 200 && looks <= 1001, `on a Mac a loop over 1200 folders closes ${n} files, after looking in ${looks}`);
+  }
   // In the account's own home folder (a made-up one, said to be it): only when it's the person's Pylon, and never over a link.
   const h = path.join(root, 'mac theirs'), ask = (js) => spawnSync(process.execPath, ['-e', `const os=require('os'),u=os.userInfo();os.userInfo=()=>({...u,homedir:${JSON.stringify(h)}});Object.defineProperty(process,'platform',{value:'darwin'});const H=require(${JSON.stringify(path.join(__dirname, '../src/home-closed'))});${js}`], { env: { HOME: h, PATH: '/usr/bin:/bin', XDG_CONFIG_HOME: path.join(h, 'xdg'), ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8' });
   fs.mkdirSync(h); let r = ask('H.ready()'); ok(!r.status && !fs.readdirSync(h).length, `a script made ${fs.readdirSync(h)} in the account’s home folder ${r.stderr}`);

@@ -349,7 +349,8 @@ function takeHandover(argv) {
 // Its errors are thrown away (2>/dev/null): a message for the agent, said there, would be lost, so it waits.
 function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null'); return a.isCharacterDevice() && a.rdev === b.rdev; } catch (e) { return false; } }
 
-const SHUT = () => require('../src/home-closed.js');
+// (A try of its own: should it fail, the rest of the hook goes on.)
+const SHUT = (ask, ...of) => { try { return require('../src/home-closed.js')[ask](...of); } catch (e) { return ''; } };
 const said = (x) => process.stdout.write(x ? JSON.stringify({ hookSpecificOutput: x }) : '', () => process.exit(0));
 // What a hook says to the agent, with more words added.
 function also(out, more) {
@@ -382,12 +383,12 @@ function also(out, more) {
       // Refused in the home folder (src/home-closed.js): what to do instead, said at once.
       const { command: did } = h.tool_input || {};
       if (h.hook_event_name === 'PreToolUse' && argv[0] === 'check-edits') {
-        const no = SHUT().shutWrite(did);
+        const no = SHUT('shutWrite', did);
         if (no) { said({ hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: no }); return; }
       }
       if (argv[0] === 'tasks' && /^PostToolUse/.test(h.hook_event_name || '')) {
         const back = [h.tool_response, h.error].filter(Boolean).map((x) => (typeof x === 'string' ? x : JSON.stringify(x).replace(/\\n/g, '\n'))).join('\n');
-        shut = SHUT().shutCommand(Array.isArray(did) ? did.join(' ') : did, back);
+        shut = SHUT('shutCommand', Array.isArray(did) ? did.join(' ') : did, back);
         if (h.hook_event_name === 'PostToolUseFailure') { said(shut && { hookEventName: 'PostToolUseFailure', additionalContext: shut }); return; }
       }
       if (argv[0] === 'tasks') { if (h.agent_id) process.exit(0); const ti = h.tool_input || {}, f = ti.file_path || ti.notebook_path; if (f) argv.push('--path', path.resolve(h.cwd || process.cwd(), String(f))); throw null; } // a message for the task is its main agent's

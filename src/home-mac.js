@@ -53,15 +53,44 @@ function moved(list, env, zdot) {
   return out;
 }
 
-// What a shell's file runs more of than home-closed.js's named() sees: all in a folder (for f in ~/.zshrc.d/*, when it runs each;
-// not ~/projects/*/env.sh, which would close all of ~/projects), and what starts many of its own (oh-my-zsh and the like: its folder). at: the file it names, '' for the file's text itself.
+// What starts many of its own (oh-my-zsh and the like): its folder. at: the file a shell's file names.
 const MANY = /\/(oh-my-zsh\.sh|oh-my-bash\.sh|bash_it\.sh|antigen\.zsh|antidote\.zsh|zinit\.zsh|\.?zprezto\/init\.zsh)$/;
 const folderOf = (at) => (MANY.test(at) && path.dirname(at) !== home() ? [path.dirname(at)] : []);
-function loops(text, told) {
+
+// The folders agents and their AIs write in all day: never closed whole.
+const WIDE = ['', '.config', '.local', '.local/share', '.local/state', '.cache', '.claude', '.codex', '.gemini', '.gemini/config', '.gemini/antigravity-cli', 'Library', 'Library/Application Support'];
+function wide(d, env) {
+  const r = fold(KEEP.real(d)), l = WIDE.map((n) => path.join(home(), n)).concat(Object.values(MOVED).map((n) => env[n]).filter((p) => p && path.isAbsolute(p)));
+  return l.some((p) => { const q = fold(KEEP.real(p)); return q === r || q.startsWith(r + '/'); });
+}
+// The files there now that a pattern finds in folder d, as the shell would: one level for each *, and for ** none or one. This
+// runs before every agent's start, so it looks at LOOK names a level and takes FOUND files at most. An agent gains nothing by
+// making more than that: one it makes itself is open anyway.
+const LOOK = 1000, FOUND = 200;
+function found(d, pattern) {
+  const parts = pattern.split('/').filter(Boolean);
+  let at = [d];
+  parts.forEach((part, n) => {
+    if (!/[*?[]/.test(part)) { at = at.map((a) => path.join(a, part)); return; }
+    const as = new RegExp(`^${part.replace(/\[[^\]]+\]|[*?]|[.+^${}()|[\]\\]/g, (m) => (m === '*' ? '.*' : m === '?' || m.length > 1 ? '.' : '\\' + m))}$`), out = part === '**' ? [...at] : [];
+    for (const a of at) {
+      if (out.length >= LOOK) break;
+      try { for (const e of fs.readdirSync(a, { withFileTypes: true })) if (as.test(e.name) && (e.name[0] !== '.' || part[0] === '.') && (n === parts.length - 1 || e.isDirectory() || e.isSymbolicLink())) out.push(path.join(a, e.name)); } catch (e) { /* no folder */ }
+    }
+    at = out.slice(0, LOOK);
+  });
+  // (A link that leads nowhere too: what it leads to could be made.)
+  return at.filter((p) => { try { return fs.statSync(p).isFile(); } catch (e) { return !!there(p); } }).slice(0, FOUND);
+}
+// What a shell's file runs in a loop (for f in ~/.zshrc.d/*, when it runs each): that folder, with what's put there later. For one
+// that's wide, or the person's work (~/projects/*/env.sh), only the files there now, and zsh's compiled ones beside them.
+function loops(text, told, env) {
   const out = [];
   for (const m of text.matchAll(/(?:^|[\s;])for[ \t]+(\w+)[ \t]*(?:in\b|\()([^;\n)]*)/gm)) if (new RegExp(`(?:\\.|source)[ \\t]+["']?\\$\\{?${m[1]}\\b`).test(text.slice(m.index, m.index + 600))) for (const w of m[2].match(/(?:"[^"\n]*"|'[^'\n]*'|[^\s"'])+/g) || []) {
-    const s = w.replace(/["']/g, ''), i = s.search(/[*?[]/), d = i > 0 && !s.includes('/', i) && told(s.slice(0, s.lastIndexOf('/', i)), text);
-    if (d) out.push(d);
+    const s = w.replace(/["']/g, '').replace(/\(.*$/, ''), i = s.search(/[*?[]/), cut = s.lastIndexOf('/', i) + 1, d = i > 0 && cut && told(s.slice(0, cut), text).replace(/(.)\/$/, '$1');
+    if (!d || !(d + '/').startsWith(home() + '/')) continue;
+    const rest = s.slice(cut), whole = (!rest.includes('/') || rest.includes('**') || path.relative(home(), d)[0] === '.') && !wide(d, env);
+    out.push(...(whole ? [d] : found(d, rest).flatMap((p) => [p, p + '.zwc'])));
   }
   return out;
 }

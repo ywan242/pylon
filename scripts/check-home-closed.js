@@ -78,6 +78,18 @@ try {
     for (const n of ['.claude/shell-snapshots', '.claude/session-env', '.claude/.config.json', '.claude/AGENTS.md', '.claude/loop.md', '.mcp.json', '.codex/work.config.toml']) ok(HOME.closed().includes(at(n)) && HOME.refused(at(n)), `on ${on} ~/${n} is open`);
     for (const n of ['.claude/projects', '.claude/sessions', '.codex/sessions']) ok(!HOME.refused(at(n)), `on ${on} ~/${n} is closed`);
   });
+  // The list is made once for a command, however many files it writes.
+  as('darwin', () => { const r = fs.readFileSync; let n = 0; fs.readFileSync = (...a) => { if (a[0] === at('.bashrc')) n++; return r(...a); }; const reads = (c) => { n = 0; HOME.shutWrite(c); return n; }; try { const one = reads('echo x > a1'), many = reads(Array.from({ length: 50 }, (_, i) => `echo x > ~/a${i}`).join('\n')), none = reads('ls'); ok(one <= 2 && many <= 2 && !none, `the shell’s files are read ${none}, ${one} and ${many} times for a command that writes 0, 1 and 50 files`); } finally { fs.readFileSync = r; } });
+  // The hook says to Pylon what it knows, and passes on what Pylon has for the agent, also when what's asked here fails. (Pylon is made up, in that process.)
+  {
+    const pre = path.join(root, 'pre.js'), home2 = path.join(root, 'hook'); fs.mkdirSync(home2);
+    fs.writeFileSync(pre, `const M=require(${JSON.stringify(path.join(__dirname, '../src/home-closed.js'))});M.shutWrite=M.shutCommand=()=>{throw new Error('no')};const {EventEmitter}=require('events');
+require('http').request=(o,f)=>{const q=new EventEmitter();q.end=(d)=>{const r=new EventEmitter();r.setEncoding=()=>{};r.statusCode=200;r.complete=true;f(r);r.emit('data',JSON.stringify({out:'sent '+JSON.parse(d).argv.join(' ')}));r.emit('end')};return q};`);
+    const hook = (args, h) => { const r = spawnSync(process.execPath, ['-r', pre, path.join(__dirname, '../bin/pyl.js'), ...args, '--hook'], { env: { HOME: home2, PATH: '/usr/bin:/bin', PYL_CONNECT: '{"token":"made-up","port":1}', ELECTRON_RUN_AS_NODE: '1' }, input: JSON.stringify(h), encoding: 'utf8', cwd: root, timeout: 20000 }); return r.stdout.trim() + r.stderr; };
+    const pr = hook(['check-edits'], { hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_use_id: 'id1', tool_input: { command: 'x', file_path: '/a/b' } }), po = hook(['tasks', 'inbox'], { hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: '/a/b' }, tool_response: 'x' });
+    ok(pr === 'sent check-edits --hook --event PreToolUse --tool Edit --id id1 --path /a/b', `when shutWrite fails, the hook: ${pr}`); ok(po === 'sent tasks inbox --hook --path /a/b', `when shutCommand fails, the hook: ${po}`);
+    ok(hook(['tasks', 'inbox'], { hook_event_name: 'PostToolUse', agent_id: 'sub', tool_input: {} }) === '', 'when shutCommand fails, a subagent takes the message that’s its main agent’s');
+  }
   // What Pylon itself writes for an agent, at a path it names: no sandbox is round that (pylon.js mayTouch, guard.js).
   if (LINUX) {
     const no = (n, moved) => HOME.refused(at(n), moved);
