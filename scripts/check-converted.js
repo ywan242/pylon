@@ -6,7 +6,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync, spawn } = require('child_process');
+const { execFileSync, spawn, spawnSync } = require('child_process');
 const fsAs = { ...fs }; // (this check's own hand, past the guard)
 
 let without = '';
@@ -118,10 +118,12 @@ function png(w, h, noise) {
     fsAs.writeFileSync(`${data}/c.png`, png(900, 700)); into(`${data}/c.png`, `${data}/c.jpg`, 'jpeg'); into(`${data}/c.jpg`, `${data}/c.pdf`, 'pdf');
     const big2 = png(2600, 1800, true); fs.writeFileSync(`${T}/own.png`, big2); fsAs.writeFileSync(`${data}/note.png`, png(2600, 1800));
     fs.writeFileSync(`${T}/own.rtf`, '{\\rtf1 My own words.}'); fsAs.writeFileSync(`${data}/c.rtf`, '{\\rtf1 CLOSED words.}');
+    fs.writeFileSync(`${T}/own.mov`, 'My own recording.'); fsAs.writeFileSync(`${data}/c.mov`, 'CLOSED recording.');
     const small = (l) => l.some((b) => b.length < 200000), at = (x) => `${T}/ws/swapped${path.extname(x)}`, looked = async (f) => { seen.length = 0; await files.textOf(f); return small(seen); };
     for (const [what, own, shut, go] of [
       ['a picture looked at', 'scan.jpg', 'c.jpg', looked], ['a PDF', 'scan.pdf', 'c.pdf', looked],
       ['an older Word file', 'own.rtf', 'c.rtf', async (f) => JSON.stringify(await files.textOf(f)).includes('CLOSED')],
+      ['a recording, as its program opens it', 'own.mov', 'c.mov', (f) => PLACE.opened(f, async (at, dir, fd) => { const r = spawnSync('/bin/cat', [at], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore', fd] }).stdout; if (!r) ok(false, 'A recording’s program reads nothing'); return r.includes('CLOSED'); })],
       ['a picture put in a note', 'own.png', 'note.png', async (f) => small([inNote(NF.put(notes, name, { file: f }, 'd'))])],
     ]) {
       const f = at(own); fs.linkSync(`${T}/${own}`, f);

@@ -14,8 +14,8 @@ const problems = [], ok = (v, what) => { if (!v) problems.push(what); };
   const T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'check saved '))), data = `${T}/data`, work = `${T}/work`, closed = `${T}/closed`, kept = 'as it was';
   const left = () => fs.readdirSync(`${data}/maker`).join(', ');
   try {
-    fs.mkdirSync(data); fs.mkdirSync(work); fs.writeFileSync(closed, kept);
-    const PLACE = require('../src/maker-place'); PLACE.setUp(data);
+    fs.mkdirSync(`${data}/drawn`, { recursive: true }); fs.mkdirSync(work); fs.writeFileSync(closed, kept); fs.writeFileSync(`${data}/drawn/a.html`, 'left by one that was cut off');
+    const PLACE = require('../src/maker-place'); PLACE.setUp(data); ok(!fs.existsSync(`${data}/drawn/a.html`), 'A page that was being drawn when Pylon was cut off stays');
     const AS = require('../src/convert'), PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
     const jpeg = (f) => fs.readFileSync(f).subarray(0, 2).toString('hex') === 'ffd8', to = `${work}/a.jpg`, o = { kind: 'jpeg', quality: 80 };
     fs.writeFileSync(`${work}/a.png`, PNG); fs.writeFileSync(`${work}/no.png`, 'not a picture');

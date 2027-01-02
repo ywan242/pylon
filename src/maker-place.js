@@ -16,7 +16,7 @@ function setUp(data) {
   at = '';
   try {
     const own = fs.realpathSync(data), d = path.join(own, 'maker');
-    for (const n of fs.readdirSync(own)) if (/^maker(-\w{6})?$/.test(n)) gone(path.join(own, n));
+    for (const n of fs.readdirSync(own)) if (/^(maker(-\w{6})?|drawn)$/.test(n)) gone(path.join(own, n));
     try { fs.mkdirSync(d, { mode: 0o700 }); at = d; } catch (e) { at = fs.mkdtempSync(d + '-'); } // (something in it couldn't be taken away: another)
   } catch (e) { console.error('The folder things are made in:', e.message); }
 }
@@ -36,7 +36,9 @@ function kept(name) {
 // A file that may be an agent's, for a program that opens it by its path: that could lead to a closed one by then (Pylon's own
 // reading can't be led there: guard.js). So the program gets a copy from in here: fn(the copy, a folder to make something in).
 // A large one isn't copied but gets a second name here, where its disk can: that stays the same file, whatever comes in its old place.
-const BIG = 64e6;
+// Recordings, which may be huge and on any disk, are never copied: opened().
+const BIG = 64e6, SPARE = 1e9; // (SPARE: what's left free on the disk, whatever is made)
+const free = (dir) => { const d = fs.statfsSync(dir); return d.bavail * d.bsize; };
 function named(file, to) {
   const fd = fs.openSync(file, 'r');
   try {
@@ -50,7 +52,12 @@ function named(file, to) {
 }
 function lending(file) {
   const dir = folder('lent-'), to = path.join(dir, 'in' + path.extname(file)), s = fs.statSync(file, { throwIfNoEntry: false });
-  const there = () => !!s && s.size > BIG && named(file, to); // (without a second name it's copied)
+  const there = () => { // (without a second name it's copied, if there's room)
+    if (!s || s.size <= BIG) return false;
+    if (named(file, to)) return true;
+    if (s.size + SPARE > free(dir)) throw new Error(`There isn’t room on this ${server ? 'server' : 'Mac'} for the copy of ${path.basename(file)} that’s needed to read it (${Math.ceil(s.size / 1e6)} MB).`);
+    return false;
+  };
   return { dir, to, there, times: () => { if (s) fs.utimesSync(to, s.atime, s.mtime); } };
 }
 async function lent(file, fn) {
@@ -61,6 +68,15 @@ function lentNow(file, fn) {
   const l = lending(file);
   try { if (!l.there()) { fs.copyFileSync(file, l.to); l.times(); } return fn(l.to, l.dir); } finally { gone(l.dir); }
 }
+// The same for a program that only reads it from start to end or in pieces, without a copy, on any disk: Pylon opens it and the
+// program gets that, as its file number 3, under a name here with the right ending. fn(the name, a folder, the number to give as
+// the fourth of its stdio), for one program once: a second would go on where the
+// first stopped reading. Not for sips: it asks for a real file.
+async function opened(file, fn) {
+  const dir = folder('open-'), to = path.join(dir, 'in' + path.extname(file));
+  let fd;
+  try { fd = fs.openSync(file, 'r'); fs.symlinkSync('/dev/fd/3', to); return await fn(to, dir, fd); } finally { if (fd !== undefined) fs.closeSync(fd); gone(dir); }
+}
 // A folder taken away: also one that was closed to everybody by who wrote in it.
 function gone(d) {
   try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 3 }); return; } catch (e) { /* below */ }
@@ -69,4 +85,4 @@ function gone(d) {
 }
 
 // closed(): for a sandbox that doesn't close all of Pylon's data.
-module.exports = { setUp, folder, kept, lent, lentNow, gone, closed: () => (at ? [at] : []) };
+module.exports = { setUp, folder, kept, lent, lentNow, opened, full: (dir) => free(dir) < SPARE, gone, closed: () => (at ? [at] : []) };
