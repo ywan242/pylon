@@ -35,10 +35,19 @@ async function watching() {
     for (let i = 0; i < 20; i++) { fs.rmSync(path.join(d, 'a/b'), { recursive: true }); put(path.join(d, 'a/b/c/f')); }
     await wait(200); heard = []; put(path.join(d, 'a/b/c/h')); ok(await has('a/b/c/h') && open === 4, `a folder made again isn’t watched (${open})`);
     fs.renameSync(path.join(d, 'a/b'), path.join(d, 'moved')); await until(() => heard.includes('moved/c/h')); heard = []; put(path.join(d, 'moved/c/i')); ok(await has('moved/c/i') && !heard.includes('a/b/c/i') && open === 4, `a folder moved: ${heard} (${open})`);
-    put(path.join(d, 'moved/moved')); await has('moved/moved'); fs.rmSync(path.join(d, 'moved/moved')); await wait(100); heard = []; put(path.join(d, 'moved/j')); ok(await has('moved/j'), 'a file with its folder’s name, removed, ends the watch');
+    put(path.join(d, 'moved/moved')); await has('moved/moved'); await wait(100); heard = []; fs.rmSync(path.join(d, 'moved/moved')); ok(await has('moved/moved'), 'a file with its folder’s name, removed, isn’t heard'); heard = []; put(path.join(d, 'moved/j')); ok(await has('moved/j'), 'a file with its folder’s name, removed, ends the watch');
     heard = []; put(path.join(d, 'a/node_modules/y/f')); await wait(150); ok(!heard.length, `node_modules is heard: ${heard}`);
     fs.symlinkSync('/usr', path.join(d, 'usr')); await wait(100); ok(open === 4, 'a link is followed');
+    put(path.join(d, 'same/same/f')); await has('same/same/f'); heard = []; fs.rmSync(path.join(d, 'same/same'), { recursive: true }); ok(await has('same/same') && await until(() => open === 5), `a folder with its folder’s name, removed: ${heard} (${open})`);
+    fs.rmSync(path.join(d, 'same'), { recursive: true }); ok(await until(() => open === 4), `and then that: ${open}`);
     w.close(); ok(open === 0, `closed, ${open} are still watched`);
+    // The watched folder itself: gone for a while, and back.
+    const g = at('gone'); put(path.join(g, 'in/f')); heard = []; let back = 0; const z = W.watch(g, { recursive: true }, (ev, n) => heard.push(n)); z.on('whole', () => back++);
+    fs.renameSync(g, at('away')); ok(await until(() => open === 0 && z.part), `the folder itself is gone: ${open} watched`); await wait(700); ok(!back && z.part, 'gone, it counts as watched');
+    put(path.join(g, 'in/h')); ok(await has('in/h') && back === 1 && !z.part, `back, it isn’t heard: ${heard} (${back})`); heard = []; put(path.join(g, 'in/i')); ok(await has('in/i') && open === 2, `back, it isn’t watched (${open})`);
+    fs.rmSync(g, { recursive: true }); await until(() => z.part); z.close(); await wait(400); ok(open === 0, `closed while it’s gone: ${open}`);
+    put(path.join(g, 'in/f')); put(at('other/in/f')); const q = W.watch(g, { recursive: true }, () => q.close()); fs.renameSync(g, at('away2')); fs.renameSync(at('other'), g);
+    ok(await until(() => q.closed) && open === 0 && !q.t, 'closed by the one who listens as another folder takes its place, it’s tried again for good');
     // Only what's wanted; a folder that isn't there; one alone.
     const v = W.watch(d, { recursive: true, want: (f) => !f.includes('/') }, () => {}); ok(open === 3, `wanted: ${open}`); v.close();
     let no = ''; try { W.watch(at('none'), { recursive: true }, () => {}); } catch (e) { no = e.code; } ok(no === 'ENOENT', 'a folder that isn’t there is watched');

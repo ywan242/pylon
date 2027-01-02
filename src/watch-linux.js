@@ -4,7 +4,8 @@
 // Node's own way takes every file and every folder, node_modules too, and a folder that comes when there's no room left
 // throws where nobody can catch it: on 2 Jan 2027 that held a server's Pylon up for good. So here:
 // - only folders are watched, without those nobody needs to hear of (SKIP), and only those the one who asks wants;
-// - no room is no error: what's watched goes on, the log says so once, and it's tried again every minute.
+// - no room is no error: what's watched goes on, the log says so once, and it's tried again every minute;
+// - so is the watched folder itself, when it's gone: once it's back, it's watched again.
 const fs = require('fs');
 const path = require('path');
 const { EventEmitter } = require('events');
@@ -69,14 +70,20 @@ class Watch extends EventEmitter {
   // Not watched. No room: later, perhaps. Anything else (it's gone, it may not be read): it's left out.
   short(rel, e) {
     if (!FULL.has(e.code) || this.closed) return;
-    this.left.add(rel);
+    this.later(rel);
     if (!told) { told = true; console.error(`No room to watch more folders (${e.code}; Linux’s fs.inotify.max_user_watches): what changes in ${path.join(this.dir, rel)} and in others is seen when it’s opened. Tried again every ${Math.round(AGAIN / 1000)} seconds.`); }
+  }
+  later(rel) {
+    if (this.closed) return; // (by the one who listens, while it was told)
+    this.left.add(rel);
     if (!this.t) { this.t = setTimeout(() => this.again(), AGAIN); this.t.unref(); }
   }
   again() {
     this.t = null;
     const l = [...this.left];
     this.left.clear();
+    // (The folder itself is still gone, or back: then all in it is new.)
+    if (!this.top) { this.add('', true); if (!this.top) this.later(''); if (this.left.size) { for (const r of l) this.left.add(r); return; } }
     for (let i = 0; i < l.length; i++) {
       this.add(l[i], false);
       if (this.left.size) { for (const r of l.slice(i + 1)) this.left.add(r); return; } // (still no room)
@@ -97,9 +104,10 @@ class Watch extends EventEmitter {
     if (!n.w || this.closed) return;
     if (name === null || name === undefined) { this.fn(ev, n.rel || null); return; }
     const full = path.join(this.dir, n.rel);
-    // Of the folder itself Linux says its own name, as if it were in it: it's gone, moved, or another by now.
-    if (name === path.basename(full) && !fs.existsSync(path.join(full, name))) {
-      if (ev === 'rename') { this.drop(n); this.add(n.rel, true); }
+    // Of the folder itself Linux says its own name, as if it were in it: it's gone, moved, or another by now. (Still the
+    // same one: then what was in it by that name is gone.)
+    if (name === path.basename(full) && !fs.existsSync(path.join(full, name)) && (ev !== 'rename' || look(full, !n.rel) !== n.id)) {
+      if (ev === 'rename') { this.drop(n); this.add(n.rel, true); if (!this.top) this.later(''); }
       return;
     }
     const rel = n.rel ? `${n.rel}/${name}` : name;

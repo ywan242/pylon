@@ -73,12 +73,15 @@ system() {
   fi
 }
 
-# Watched folders: on a small machine Ubuntu allows too few for a Pylon and what its agents run (src/watch-linux.js). Never
-# fewer than there are. (With the services, so that it comes to a server with an update too.)
+# Watched folders: on a small machine Ubuntu allows too few for a Pylon and what its agents run (src/watch-linux.js), and
+# everywhere too few programs that watch: 128, and an agent takes four or five. Never fewer than there are. (With the services, so that it comes to a server with an update too.)
 watches() {
-  local f=/etc/sysctl.d/60-pylon.conf most=524288
-  [ "$(cat /proc/sys/fs/inotify/max_user_watches)" -lt $most ] || return 0
-  printf '# Pylon and its agents watch many folders (server/setup.sh).\nfs.inotify.max_user_watches = %s\n' $most > $f.new && sync $f.new && mv $f.new $f
+  local f=/etc/sysctl.d/60-pylon.conf at=/proc/sys/fs/inotify most=524288 programs=512 w i
+  w=$(cat $at/max_user_watches) i=$(cat $at/max_user_instances)
+  [ "$w" -lt $most ] || [ "$i" -lt $programs ] || return 0
+  [ "$w" -lt $most ] || most=$w
+  [ "$i" -lt $programs ] || programs=$i
+  printf '# Pylon and its agents watch many folders (server/setup.sh).\nfs.inotify.max_user_watches = %s\nfs.inotify.max_user_instances = %s\n' $most $programs > $f.new && sync $f.new && mv $f.new $f
   sysctl -q -p $f || echo 'The number of watched folders couldn’t be raised.' >&2
 }
 
