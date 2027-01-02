@@ -8,6 +8,7 @@ const { Account } = require('./account');
 const { Cloud } = require('./cloud');
 const { Opener } = require('./cloud-open');
 const { commands } = require('./cloud-cmd');
+const { makeCards } = require('./account-card');
 const { deviceName } = require('./link');
 
 // A test copy never opens the user's browser: the page's address is kept for the test, which goes there itself.
@@ -15,15 +16,16 @@ const test = !!(process.env.PYLON_TEST_COPY === '1' && process.env.PYLON_DATA_DI
 const opened = [];
 let it = null, toast = () => {}, open = async () => {};
 
-// o: { settings, safe, reach(file, writing, ctx), tell(), log(how), toast }
+// o: { settings, safe, reach(file, writing, ctx), tell(), log(how), toast, card: what account-card.js takes }
 function setUp(o) {
   const file = (n) => path.join(app.getPath('userData'), n), ask = (...a) => net.fetch(...a);
   open = async (url) => { if (test) opened.push(url); else await shell.openExternal(url); };
-  const account = new Account({ file: file('account.sealed'), safe: o.safe, fetch: ask, open, name: deviceName, where: () => o.settings.get('services'), tell: o.tell, log: o.log });
+  const cards = makeCards(o.card);
+  const account = new Account({ file: file('account.sealed'), safe: o.safe, fetch: ask, open, name: deviceName, where: () => o.settings.get('services'), tell: () => { o.tell(); cards.look(); }, log: o.log });
   const cloud = new Cloud({ account, file: file('cloud-orders.json'), fetch: ask });
   const opener = new Opener({ account, cloud, fetch: ask, reach: o.reach });
   toast = o.toast;
-  it = { account, cloud, opener, cmd: commands({ account, cloud, opener, open, reach: o.reach }) };
+  it = { account, cloud, opener, cmd: commands({ account, cloud, opener, open, reach: o.reach, cards }) };
 }
 const on = () => !!it && !!it.account.where();
 const cmd = (...a) => it.cmd(...a);

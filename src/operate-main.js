@@ -44,10 +44,10 @@ function uiShut(P) {
 function uiPlace(ctx, who) {
   let P = uiPlaces.get(ctx.task);
   const ws = wsFor(ctx);
-  if (P && P.ws !== ws) { uiShut(P); P = null; } // Assistant, in another workspace this time
+  if (P && (P.ws !== ws || P.guest !== ctx.guest)) { uiShut(P); P = null; } // Assistant, in another workspace this time; or someone else's turn: what's open in it is for who had it opened
   if (!P) {
     P = new OP.Place('u' + crypto.randomBytes(4).toString('hex'), ctx.task, agentName(who));
-    P.ws = ws;
+    P.ws = ws; P.guest = ctx.guest;
     outside(() => { P.screen = new SCR.Screen(P.id, P); P.screen.ws = ws; SCR.others.set(P.id, P.screen); uiPlaces.set(P.task, P); openScreen(P.screen); });
   }
   P.who = who; P.ctx = ctx;
@@ -70,7 +70,7 @@ function uiHere(P, cmd, a) {
 // What a page in an agent's window asks of Pylon: on, refused, or put to the user first.
 async function uiAsked(P, ch, e, cmd, arg) {
   if (ch === 'app') { P.no = 'An app’s own page is used with pyl apps play.'; return null; }
-  const m = OP.may(cmd, arg, (c, a) => uiHere(P, c, a));
+  const m = /^account-/.test(cmd) && (conns.task(P.task) || {}).turnOf ? { no: 'The user’s Pylon account isn’t for a guest’s job.' } : OP.may(cmd, arg, (c, a) => uiHere(P, c, a));
   P.from = cmd;
   if (m.skip) return true;
   if (m.ok) return askedHere(ch, e, cmd, arg, true);

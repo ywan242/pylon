@@ -130,12 +130,13 @@ class Hooks extends EventEmitter {
   listening(from) { return this.list().filter((t) => t.when.kind === 'event' && t.when.from === from); }
   get(id) { const t = this.items.get(String(id)); return t && !t.archived ? t : null; }
   // Assistant's, which works in every workspace: reach, how far the turn that made it reached (it comes
-  // with that); of, the workspace whose apps it listens to.
-  add({ owner, when, cond, act, name, by, reach, of }) {
+  // with that); of, the workspace whose apps it listens to. whose: the guest it was made for, so its turns are theirs too.
+  add({ owner, when, cond, act, name, by, reach, of, whose }) {
     const t = { id: 'hk_' + crypto.randomBytes(4).toString('hex'), owner, name: String(name || '').slice(0, 80), when, if: cond || null, do: act,
       on: true, by: by || 'You', created: Date.now(), last: null, history: [] };
     if (reach) t.reach = reach;
     if (of) t.of = of;
+    if (whose) t.whose = whose;
     if (when.kind === 'time') t.next = nextAt(when, Date.now());
     this.items.set(t.id, t);
     this.save(t);
@@ -149,6 +150,7 @@ class Hooks extends EventEmitter {
     if (patch.text !== undefined) t.do = Object.assign({}, t.do, { text: String(patch.text) });
     if (patch.reach) t.reach = patch.reach;
     if (patch.of) t.of = patch.of;
+    if (patch.whose !== undefined) { if (patch.whose) t.whose = patch.whose; else delete t.whose; }
     if (patch.goal !== undefined) t.do = Object.assign({}, t.do, { goal: String(patch.goal) });
     if (patch.on !== undefined && !!patch.on !== t.on) {
       t.on = !!patch.on; t.rounds = 0;
