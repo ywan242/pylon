@@ -145,7 +145,7 @@ function newRunner(agent, task, who = (conns.task(task.id) || task).turnOf) {
     'grep', 'rg', 'sed', 'awk', 'sort', 'uniq', 'cut', 'tr', 'find', 'xargs', 'diff', 'cmp', 'cp', 'mv', 'rm', 'mkdir', 'touch', 'ln', 'chmod', 'echo', 'printf',
     'date', 'tee', 'tar', 'zip', 'unzip', 'gzip', 'gunzip', 'which', 'file', 'stat', 'du', 'basename', 'dirname', 'realpath', 'test', 'true', 'sleep'];
   const allow = CMDS.flatMap((c) => [`Bash(${c}:*)`, `Bash(${c} *)`]).concat(['Read', 'Write', 'Edit', 'WebFetch', 'WebSearch', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch', 'NotebookEdit', 'Task', 'Agent']);
-  const deny = ['AskUserQuestion', ...claude.deny, `Read(/${RP(data)}/**)`, `Write(/${RP(data)}/**)`, `Edit(/${RP(data)}/**)`, ...[path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].flatMap((d) => [`Write(/${RP(d)}/**)`, `Edit(/${RP(d)}/**)`]), `Bash(*${data.replace(home, '')}/*)`, `Bash(*${data.replace(home, '')})`, `Bash(*${pylon.sshDir}*)`,
+  const deny = ['AskUserQuestion', ...claude.deny, ...SEATBELT.denyClaude(), `Read(/${RP(data)}/**)`, `Write(/${RP(data)}/**)`, `Edit(/${RP(data)}/**)`, ...[path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].flatMap((d) => [`Write(/${RP(d)}/**)`, `Edit(/${RP(d)}/**)`]), `Bash(*${data.replace(home, '')}/*)`, `Bash(*${data.replace(home, '')})`, `Bash(*${pylon.sshDir}*)`,
     ...others.flatMap((d) => (readAll ? [`Write(/${RP(d)}/**)`, `Edit(/${RP(d)}/**)`] : [`Read(/${RP(d)}/**)`, `Write(/${RP(d)}/**)`, `Edit(/${RP(d)}/**)`, `Bash(*${d.replace(home, '')}/*)`].concat(as ? [`Read(/${RP(d)})`, `Write(/${RP(d)})`, `Edit(/${RP(d)})`] : []))),
     ...reads.flatMap((d) => [`Write(/${RP(d)}/**)`, `Edit(/${RP(d)}/**)`]),
     ...acc.shut.flatMap((d) => accRule(d, 'Read', 'Write', 'Edit')), ...acc.readOnly.flatMap((d) => accRule(d, 'Write', 'Edit')),
@@ -193,7 +193,7 @@ function newRunner(agent, task, who = (conns.task(task.id) || task).turnOf) {
     },
   };
   const opts = { cwd: wdir, pyl: { system: taskSystem(task), env, allow: allow.concat(['Bash']), deny, writable: (as ? workspaces.list().map((w) => workspaces.dir(w.id)).filter((d) => seesEvery(conns.task(task.id)) || d === workspaces.dir(wsHome(conns.task(task.id)))).concat(dir) : [mine]).concat([cdir], imp ? [im.src, im.base] : []), home, closed, noWrite, cmds: CMDS, settings: settingsJson } };
-  SEATBELT.forClaude(settingsJson.sandbox); // (on Linux: Pylon's socket opened, others' places closed)
+  SEATBELT.forClaude(settingsJson.sandbox); // (on Linux: Pylon's socket opened, others' places and the AIs' sign-ins closed)
   return Object.assign(agent === 'codex' ? new CodexRunner(opts) : agent === 'antigravity' ? new AntigravityRunner(opts) : new Runner(opts), { key });
 }
 const mentionsIn = (text, ws) => {

@@ -33,6 +33,7 @@ const { Direct } = require('../ui/direct-peer.js');
 const { waits } = require('./waits.js');
 const { old } = require('../src/mailbox.js');
 const { kept: lastSeen } = require('./kept.js');
+const { aiCard } = require('./aicard.js');
 
 const app = document.getElementById('app');
 const KEY = 'pylon', FAR_MS = 9000, GAP_MS = 6000, HOLD_MS = 15000, MORE = 40, PIECE = 600 * 1024;
@@ -83,13 +84,14 @@ function drop(text, o) {
 }
 
 /* ---------- The first time ---------- */
+// (“Your computer”: where the code shows. A phone that isn't connected yet can't know whether that Pylon runs on a Mac or a server.)
 // What was scanned: <relay>/phone/#<where they meet>.<secret>.<until>.<the Mac's name>
 function scanned() {
   const [room, secret, until, ...n] = location.hash.slice(1).split('.');
   if (!/^[\w-]{16,64}$/.test(room || '') || !/^[\w-]{43}$/.test(secret || '')) return null;
   let who = '';
   try { who = decodeURIComponent(n.join('.')); } catch (e) { /* cut off */ }
-  return { relay: location.origin, room, secret, until: parseInt(until, 36) * 1000 || 0, name: who || 'your Mac' };
+  return { relay: location.origin, room, secret, until: parseInt(until, 36) * 1000 || 0, name: who || 'your Pylon' };
 }
 const ICON = '<img class="ic" src="/phone/icon.png" alt="">';
 const page = (id, html) => { S.page = id; app.innerHTML = html; drawVoice(); };
@@ -108,20 +110,20 @@ async function connect(L) {
   const b = $('[data-do="connect"]');
   b.disabled = true; b.textContent = 'Connecting…';
   try { joined(await joinLink(L, { name, kind: 'phone' })); } catch (e) {
-    if (e.code === 'old' || e.code === 'used') typeCode(e.code === 'old' ? 'That QR code has run out. Show a new one on your Mac, and type the code under it.' : 'That QR code was used already. Show a new one on your Mac, and type the code under it.');
+    if (e.code === 'old' || e.code === 'used') typeCode(e.code === 'old' ? 'That QR code has run out. Show a new one on your computer, and type the code under it.' : 'That QR code was used already. Show a new one on your computer, and type the code under it.');
     else askConnect(L, e.code === 'offline' ? `${L.name} doesn’t answer. Is the QR code still open there?` : 'No connection. Check this phone’s internet.');
   }
 }
 function typeCode(why, err) {
-  page('code', `<div class="one top"><h1>Type the code</h1><p>${esc(why || 'It’s under the QR code on your Mac.')}</p><div class="codein"><input id="code" aria-label="Code" maxlength="12" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"><div class="boxes" aria-hidden="true"></div></div><p class="err" role="alert" ${err ? '' : 'hidden'}>${esc(err || '')}</p></div>`);
+  page('code', `<div class="one top"><h1>Type the code</h1><p>${esc(why || 'It’s under the QR code on your computer.')}</p><div class="codein"><input id="code" aria-label="Code" maxlength="12" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"><div class="boxes" aria-hidden="true"></div></div><p class="err" role="alert" ${err ? '' : 'hidden'}>${esc(err || '')}</p></div>`);
   boxes(); $('#code').focus();
 }
 const typed = () => $('#code').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 function boxes() { const v = typed(), b = (i) => `<b class="${i === Math.min(v.length, 7) ? 'on' : ''}">${esc(v[i] || '')}</b>`; $('.boxes').innerHTML = [0, 1, 2, 3].map(b).join('') + '<u></u>' + [4, 5, 6, 7].map(b).join(''); }
 async function sendCode(code) {
   page('wait', '<div class="one"><span class="spin"></span><h1>Connecting…</h1></div>');
-  try { joined(await join({ relay: location.origin, code, name, kind: 'phone', step: () => { if (S.page === 'wait') $('.one').innerHTML = '<span class="spin"></span><h1>Say yes on your Mac</h1>'; } })); } catch (e) {
-    typeCode('', { wrong: 'That code doesn’t work. Check it, or show a new one on your Mac.', old: 'That code has run out. Show a new one on your Mac.', no: 'Your Mac said not now.', busy: 'Another device is using that code. Try again in a moment.' }[e.code] || 'Your Mac didn’t answer. Is the code still showing there?');
+  try { joined(await join({ relay: location.origin, code, name, kind: 'phone', step: () => { if (S.page === 'wait') $('.one').innerHTML = '<span class="spin"></span><h1>Say yes on your computer</h1>'; } })); } catch (e) {
+    typeCode('', { wrong: 'That code doesn’t work. Check it, or show a new one on your computer.', old: 'That code has run out. Show a new one on your computer.', no: 'Your computer said not now.', busy: 'Another device is using that code. Try again in a moment.' }[e.code] || 'Pylon didn’t answer. Is the code still showing on your computer?');
   }
 }
 function joined(r) {
@@ -346,7 +348,7 @@ function drawHome() {
   if (S.page !== 'home') { page('home', `<div class="hh"><h1>Pylon</h1><button class="upd" data-do="renew" aria-label="Update Pylon" hidden>Update</button><button class="whose" data-do="mac"><span></span><i></i>${I.down}</button></div><div class="scroll home"></div><div class="fadeb"></div><div id="vb" class="at"></div>`); }
   const away = S.off && navigator.onLine !== false; // (a long name gives way, not since when)
   $('.whose span').textContent = S.off && !away ? offWord() : mac(); $('.whose i').textContent = away ? `, ${offWord('offline')}` : ''; $('.hh').classList.toggle('off', !!S.off); drawNew();
-  const need = h.needs.length ? `<h2 class="g first">Needs you</h2><div class="need">${h.needs.map((n) => `<button class="r" data-go="${esc(n.id)}" data-q="${esc(n.q || '')}">${mark(n.name)}<span class="c"><b>${esc(n.title)}</b><small>${esc(n.name)} · ${esc(n.kind)}</small></span><time data-ago="${n.at}">${agoOf(n.at)}</time>${I.right}</button>`).join('')}</div>` : '';
+  const need = h.needs.length ? `<h2 class="g first">Needs you</h2><div class="need">${h.needs.map((n) => `<button class="r" data-go="${esc(n.id)}" data-q="${esc(n.q || '')}">${mark(n.name)}<span class="c"><b>${esc(n.title)}</b><small>${n.say ? esc(n.say) : `${esc(n.name)} · ${esc(n.kind)}`}</small></span><time data-ago="${n.at}">${agoOf(n.at)}</time>${I.right}</button>`).join('')}</div>` : '';
   const tell = canPush && S.vapid && !S.push && !kept('pylon-tell') && Notification.permission === 'default' ? '<div class="tell"><b>Know when an agent needs you</b><p>Or when it finishes what you asked, with the first words of its answer.</p><div class="bs"><button class="bt" data-do="tellno">Not now</button><button class="bt p" data-do="tellyes">Turn on</button></div></div>' : '';
   // x: someone else's project it's on. Whose it is stands on the project's row.
   const whose = (x) => `<span class="yof">${esc(x.from)}${x.off ? ', offline' : ''}</span>`;
@@ -870,7 +872,7 @@ function drawTail() {
   if (t.error) h += `<div class="meta bad">${esc(gist(t.error).first)}</div>`;
   for (const m of (t.news || []).concat(t.queue)) h += `${m.files.length ? `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>` : ''}${m.text ? `<div class="you" ${own(m, m.text)}>${m.by ? `<small>${esc(m.by)}</small>` : ''}${m.who || m.re ? `<small>${esc(m.who || m.re)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}${m.out === 'waits' ? waitRow(m, t, 'data-tback') : `<div class="meta r1">${m.out ? 'Sending' : (t.news || []).includes(m) ? 'Not read yet: goes with its next work' : t.ai ? `Waits for ${esc(t.ai.name)}` : m.after ? `Queued after ${esc(m.after)}` : 'Goes when this step is done'}${m.after || m.by || m.out ? '' : `<button data-now="${esc(m.id)}">Send now</button>`}</div>`}`;
   for (const m of mine) { const all = [...(m.picked || []), m.text].filter(Boolean).join('\n'), said = (m.q && safely(m.ask, m.text, all)) || all; h += `${m.files.length ? `<div class="yf">${m.files.map((f) => attOne({ name: f.name, still: true })).join('')}</div>` : ''}${said ? `<div class="you" ${own(m, said)}>${esc(said)}</div>` : ''}${S.off || m.why ? waitRow(m, t, 'data-takeback') : m.q || !['running', 'needs'].includes(t.status) ? '' : '<div class="meta r1">Goes when this step is done</div>'}`; } // (as the queue will say it, so it has its line at once)
-  if (t.ai) h += `<div class="meta ail">${t.ai.needs ? MARK.needs : t.paused ? pauseMark(t.paused) : ''}<span>${esc(t.ai.line)}</span></div>`; // (its AI can't go on: why)
+  if (t.ai && !t.ai.card) h += `<div class="meta ail">${t.ai.needs ? MARK.needs : t.paused ? pauseMark(t.paused) : ''}<span>${esc(t.ai.line)}</span></div>`; // (its AI can't go on: why)
   if (t.status === 'stopped' && !(t.said && !t.cut)) h += `<div class="meta">${t.cut ? 'Stopped when Pylon restarted.' : 'Stopped.'}</div>`;
   // The row at work stands over it, always last. Once there it stays, also when the turn is over: nothing comes down (until the keyboard goes, fit).
   if (t.now) S.rowOf = t.id;
@@ -1008,6 +1010,7 @@ function deckNow() {
   for (const q of S.went) if (!there.has(q)) { S.went.delete(q); NEAR.delete(q); }
   return { l: l.filter((c) => !S.went.has(c.q)), fold: D.fold };
 }
+const AI = aiCard({ S, keep, kept, esc, call, drop, drawCard: () => drawCard(), mac });
 const asks1 = (c) => esc(c.k === 'question' ? deckSplit(c.title).ask : c.title);
 const whose = (c) => (c.who ? `<span>${esc(c.who)} · </span>` : '');
 // quiet: the conversation is being drawn too, and does the scrolling (drawTalk).
@@ -1015,12 +1018,12 @@ function drawCard(quiet) {
   if (S.page !== 'talk' || !S.talk) return;
   const { l, fold } = deckNow(), box = $('#card');
   const stays = S.done ? S.done.card : null, c = stays || (fold ? null : l[0] || null), n = stays ? null : l[1];
-  S.card = c;
+  S.card = c; AI.over(S.talk.id, l);
   // Come from “Open …” on its card in the conversation that asked for it: that page, at once.
   if (S.toSite === S.talk.id) { S.toSite = ''; if (signAsk()) setTimeout(() => { if (S.page === 'talk' && !S.see && signAsk()) DO.site(); }, 0); }
   // The first one, its own question: the box answers it, also while it's folded.
   S.boxQ = !stays && l[0] && l[0].id === S.talk.id && l[0].k === 'question' ? l[0] : null;
-  const off = offOf(S.talk), key = JSON.stringify([c, off && off.who, S.done && S.done.by, S.busy, l.length, fold && l[0], n && [n.q, n.title, n.who]]);
+  const off = offOf(S.talk), key = JSON.stringify([c, off && off.who, S.done && S.done.by, S.busy, AI.key(c), l.length, fold && l[0], n && [n.q, n.title, n.who]]);
   if (box.dataset.key === key) { drawSend(); return; }
   const now = c ? c.q : l.length ? 'folded' : '', was = box.dataset.q || '', sc = $('.scroll'), top = sc.scrollTop, before = box.dataset.key === undefined ? null : cards.was(), at1 = (x) => `data-k="${esc(`${x.id} ${x.q}`)}"`;
   box.dataset.key = key; box.dataset.q = now;
@@ -1028,7 +1031,7 @@ function drawCard(quiet) {
   else if (!c) box.innerHTML = `<button class="fd" ${at1(l[0])} data-do="dopen" aria-expanded="false" aria-label="Show what waits"><span class="dot"></span><span class="t">${whose(l[0])}${asks1(l[0])}</span>${l.length > 1 ? `<i>${l.length - 1} more</i>` : ''}${I.up2}</button>`;
   else {
     const wait = S.busy === c.q || c.going ? 'disabled' : '', on = picks(c.q), { ask, rest } = c.k === 'question' ? deckSplit(c.title) : { ask: c.title, rest: '' }, long = c.k === 'question' && !rest && c.title.length > 60, more = stays ? box.querySelector('.nx') : null;
-    let h = `<div class="stk" ${at1(c)}>${more ? more.outerHTML : n ? `<button class="nx" ${at1(n)} data-do="dnext" aria-label="Show the next"><span class="t">${whose(n)}${asks1(n)}</span>${l.length > 2 ? `<i>${l.length - 2} more</i>` : ''}${I.right}</button>` : ''}<div class="ask${(c.k === 'page' || (c.page && c.k !== 'code')) && !S.done && c.id === S.talk.id ? ' turn" data-do="site' : ''}">${S.done ? '' : `<button class="fo" data-do="dfold" aria-label="Fold">${I.down}</button>`}<div class="in"><div class="q${long ? ' cut3' : ''}">${!c.for && (l.length > 1 || c.id !== S.talk.id) ? whose(c) : ''}${c.risky ? '<i>Risky</i><span> · </span>' : ''}${long ? `<b data-full="${esc(c.title)}"></b>` : esc(ask)}</div>${rest ? `<div class="d rest"><b data-full="${esc(rest)}"></b></div>` : ''}`;
+    let h = `<div class="stk" ${at1(c)}>${more ? more.outerHTML : n ? `<button class="nx" ${at1(n)} data-do="dnext" aria-label="Show the next"><span class="t">${whose(n)}${asks1(n)}</span>${l.length > 2 ? `<i>${l.length - 2} more</i>` : ''}${I.right}</button>` : ''}<div class="ask${(c.k === 'page' || (c.page && c.k !== 'code')) && !S.done && c.id === S.talk.id ? ' turn" data-do="site' : ''}">${S.done ? '' : `<button class="fo" data-do="dfold" aria-label="Fold">${I.down}</button>`}<div class="in"><div class="q${long ? ' cut3' : ''}">${!c.for && (c.k === 'ai' || l.length > 1 || c.id !== S.talk.id) ? whose(c) : ''}${c.risky ? '<i>Risky</i><span> · </span>' : ''}${long ? `<b data-full="${esc(c.title)}"></b>` : esc(ask)}</div>${rest ? `<div class="d rest"><b data-full="${esc(rest)}"></b></div>` : ''}`;
     const detail = detailOf(c), about = S.done ? '' : aboutHtml(c, c.id), end = (words) => { h += endOf(detail, about, words); }, stop = (label) => doWord(label, 'no', `data-do="decline" ${wait}`);
     const site = (words, gray, go = 'data-do="site"') => `${detail}${about}<div class="tl"><button class="tn${gray ? ' gray' : ''}" ${go} ${c.k === 'page' ? '' : wait}><span class="chip">${esc(((c.mark || {}).letter || c.site || '?').slice(0, 1).toUpperCase())}</span><span>Open ${esc(c.site)}</span>${I.right}</button>${words}</div>`;
     if (S.done) h += `${detail}<div class="done">${I.tick()}Answered on ${esc(S.done.by)}</div>`;
@@ -1047,8 +1050,10 @@ function drawCard(quiet) {
       h += here.length ? site(done, true) + cardEnd('', stop(c.no) + here.map((x, i) => doWord(wait && i === here.length - 1 ? 'Signing in…' : x === 'fill' ? 'Sign in' : 'Continue with Google', i === here.length - 1 ? 'yes' : '', `data-act="${x}" ${wait}`)).join('')) : site(done + stop(c.no));
     }
     else if (c.k === 'page') h += site(doWord(c.no, 'no', `data-do="pagenot" ${wait}`));
+    else if (c.k === 'ai') h += AI.html(c);
     else if (c.k === 'mac' && c.no) end(stop(c.no));
     else h += detail + about;
+    const typing = document.activeElement && document.activeElement.id === 'aicode' ? document.activeElement.selectionStart : -1;
     const had = c.k === 'code' && $('#otp'), here = had && document.activeElement === had, v = c.k === 'code' && S.code && S.code.q === c.q ? S.code.v : '';
     const stay = ownStay(), y = was === now && box.querySelector('.in') ? box.querySelector('.in').scrollTop : 0;
     box.innerHTML = h + '</div></div></div>';
@@ -1056,6 +1061,7 @@ function drawCard(quiet) {
     cutWords(); box.querySelector('.in').scrollTop = y;
     for (const t of box.querySelectorAll('.pown textarea')) ownGrow(t);
     fillPics(); voiceTick();
+    if (typing >= 0 && $('#aicode') && !$('#aicode').disabled) { $('#aicode').focus(); $('#aicode').setSelectionRange(typing, typing); }
     if (c.k === 'code' && !S.done) { $('#otp').value = v; otp(); if (here) $('#otp').focus(); }
     stay();
   }
@@ -1831,6 +1837,8 @@ app.addEventListener('click', (e) => {
   if (heard.click(e)) return;
   ownTap(e);
   if ((b = q('[data-act]'))) { signAct(b.dataset.act); return; }
+  if (q('[data-aipage]')) { AI.page(S.card); return; }
+  if (q('[data-aigo]')) { AI.send(S.card); return; }
   if ((b = q('a[data-href]'))) { e.preventDefault(); window.open(b.dataset.href, '_blank', 'noopener'); return; }
   if ((b = q('a[data-dlink]'))) { e.preventDefault(); const g = b.closest('.list-in'); if (g && g.dataset.k) see(`${g.dataset.k.replace(/^s/, '')}:0:link`, b.textContent, b.dataset.dlink); return; }
   if ((b = q('[data-do]'))) { DO[b.dataset.do](); return; }
@@ -1906,11 +1914,12 @@ app.addEventListener('click', (e) => {
 });
 app.addEventListener('input', (e) => {
   if (e.target.id === 'code') { const v = typed(); e.target.value = v; boxes(); $('.err').hidden = true; if (v.length === 8) { e.target.blur(); sendCode(v); } }
+  if (e.target.id === 'aicode') AI.typed(S.card, e.target, e.inputType === 'insertFromPaste');
   if (e.target.id === 'otp') { const c = S.card, v = otp(); if (c.n && v.length === c.n) sendOtp(); }
   if (e.target.matches('.pown textarea')) { const o = e.target.closest('.pown').dataset.own, v = e.target.value; if (v) S.drafts[ownKey(o)] = v; else delete S.drafts[ownKey(o)]; saveDrafts(); ownGrow(e.target); sendShow(e.target.closest('.pown'), o); }
   if (e.target.id === 'text') { const v = e.target.value; if (v) S.drafts[S.talk.id] = v; else delete S.drafts[S.talk.id]; saveDrafts(); grow(); drawSend(); }
 });
-app.addEventListener('keydown', (e) => { if (e.target.id === 'otp' && e.key === 'Enter') { e.preventDefault(); sendOtp(); } if (e.target.id === 'field' && e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); siteType(); } });
+app.addEventListener('keydown', (e) => { if (e.target.id === 'aicode' && e.key === 'Enter') { e.preventDefault(); AI.send(S.card); } if (e.target.id === 'otp' && e.key === 'Enter') { e.preventDefault(); sendOtp(); } if (e.target.id === 'field' && e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); siteType(); } });
 app.addEventListener('submit', (e) => { e.preventDefault(); if (e.target.className === 'pjnew') makePjAgent(); });
 app.addEventListener('change', (e) => { if (e.target.id === 'pfile') { const l = [...e.target.files]; e.target.value = ''; picking = 0; addPjFiles(l); return; } if (e.target.id === 'file') { const l = [...e.target.files]; e.target.value = ''; adding++; picking = 0; attach(l, adds).finally(() => { adding--; }); } });
 
@@ -2129,6 +2138,6 @@ window.addEventListener('popstate', () => { if (S.dev) moved(); });
   if (S.dev) { S.out = ((await db('readonly', (s) => s.getAll())) || []).sort((a, b) => a.at - b.at); for (const m of S.out) m.safe = true; S.open = new Set((brief('pylon-open') || '').split('\n').filter(Boolean)); brief('pylon-open', null); start(); }
   else if (apple && !alone && L) addToHome();
   else if (L) askConnect(L);
-  else if (alone || !apple) typeCode('Open Settings, Devices on your Mac and choose Show QR code. The code is under it.');
-  else page('none', `<div class="one">${ICON}<h1>Pylon on your phone</h1><p>On your Mac, open Settings, Devices and choose Show QR code. Then scan it with this phone’s camera.</p></div>`);
+  else if (alone || !apple) typeCode('On your computer, open Settings, Devices in Pylon and choose Show QR code. The code is under it.');
+  else page('none', `<div class="one">${ICON}<h1>Pylon on your phone</h1><p>On your computer, open Settings, Devices in Pylon and choose Show QR code. Then scan it with this phone’s camera.</p></div>`);
 })();

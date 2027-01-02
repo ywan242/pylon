@@ -133,7 +133,8 @@ class CodexRunner extends Base {
     // other agents', so Codex's own is off: its workspace-write mode allows no writes outside its
     // roots (package caches, Downloads), and can't keep it from Pylon's data.
     const own = seatbelt.available();
-    const args = ['exec', '--json', '--skip-git-repo-check', '--sandbox', own ? 'danger-full-access' : 'workspace-write', '-C', this.cwd];
+    const box = own && seatbelt.forCodex(); // (on a server: its commands in one more, without its sign-in)
+    const args = ['exec', '--json', '--skip-git-repo-check', ...(box || ['--sandbox', own ? 'danger-full-access' : 'workspace-write']), '-C', this.cwd];
     for (const x of conf) args.push('-c', x);
     args.push(...await hookArgs(c));
     args.push('-c', `model_auto_compact_token_limit=${LEAN.other.at}`); // (shortened there: src/lean.js)
@@ -145,7 +146,7 @@ class CodexRunner extends Base {
 
     const started = Date.now();
     const env = Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH });
-    const [cmd, argv] = own ? seatbelt.wrap(c.path, args, this.pyl) : [c.path, args];
+    const [cmd, argv] = own ? seatbelt.wrap(c.path, args, this.pyl, 'codex') : [c.path, args];
     if (this.halted()) return;
     this.from = this.threadId || 'new'; this.model = model;
     const proc = startAgent('codex', c.path, cmd, argv, { cwd: this.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] }, this.start.bind(this));
@@ -234,7 +235,7 @@ class CodexShort extends Base {
     if (!c.ok) { this.fail('Codex isn’t installed.'); return; }
     const own = seatbelt.available(), model = o.model || await liveModel(c), args = ['app-server', '-c', 'sandbox_workspace_write.network_access=true'];
     if (o.effort) args.push('-c', `model_reasoning_effort="${o.effort}"`);
-    const [cmd, argv] = own ? seatbelt.wrap(c.path, args, this.pyl) : [c.path, args];
+    const [cmd, argv] = own ? seatbelt.wrap(c.path, args, this.pyl, 'codex') : [c.path, args];
     if (this.halted()) return;
     const proc = startAgent('codex', c.path, cmd, argv, { cwd: this.cwd, env: Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }), stdio: ['pipe', 'pipe', 'pipe'], detached: true }, this.start.bind(this));
     this.began(proc);
@@ -275,7 +276,7 @@ async function codexThink(system, input, o) {
   // o.images: pictures attached to the prompt, in order.
   const args = ['exec'];
   for (const im of o.images || []) args.push('-i', im);
-  args.push('--skip-git-repo-check', '--sandbox', 'read-only', '-C', os.tmpdir(), '-o', out);
+  args.push('--skip-git-repo-check', ...(seatbelt.forCodex(true) || ['--sandbox', 'read-only']), '-C', os.tmpdir(), '-o', out);
   const model = o.model || await liveModel(c);
   if (model) args.push('-m', model);
   args.push('-');

@@ -9,6 +9,9 @@
 #   start     before each start of Pylon: puts in the version that's ready, or goes back from one that didn't start
 #   started   after it: waits until Pylon says it's up
 #   link      the link the first device connects with
+#   join <Cloud> <code>   install, on a machine rented for someone's Pylon: Cloud hears how it goes (docs/SERVER-CLOUD.md)
+#   daemon    what talks with Cloud there
+#   storage   where its backups go, and the keys to it for the next hours
 #
 # In /opt/pylon: a folder for each version, current (a link to one), next (the version that's ready), good (the last
 # one that came up), bad (those that didn't: never tried again), state.json (what Pylon reads: src/on-server.js).
@@ -28,7 +31,9 @@ SAID=/home/$U/.config/Pylon/server
 WAIT=$((12 * 60)) # minutes a new version waits for a quiet moment; then it goes in anyway: agents work on meanwhile (docs/RUNS.md)
 REBOOT=$((3 * 24 * 60)) # and a restart of the machine, which cuts them off (they're told, and carry on)
 
+CLOUD=/etc/pylon-cloud.json
 say() { echo "$*"; }
+step() { put step "$1"; }
 # Pylon's folder is read as Pylon's user: a link put there leads root nowhere. (timeout: a pipe put there would never end.)
 said() { timeout 5 runuser -u $U -- head -c 300 "$SAID/$1" 2>/dev/null | tr -cd '[:print:]\n'; }
 word() { head -c 100 "$D/$1" 2>/dev/null; }
@@ -146,6 +151,7 @@ started() {
       for d in "$D"/[0-9]*; do case $(basename "$d") in "$v" | "$was") ;; *) pgrep -f "$d/" >/dev/null || rm -rf "$d" ;; esac; done
       # This file and the services as this version has them, from the next start on.
       bash "$D/$v/server/setup.sh" services
+      systemctl --no-block try-restart pylon-daemon 2>/dev/null
       return 0
     fi
     sleep 0.5
@@ -162,10 +168,32 @@ install() {
   { apt-get -qq -o DPkg::Lock::Timeout=600 update && apt-get -qq -o DPkg::Lock::Timeout=600 install -y --no-install-recommends curl ca-certificates jq xz-utils openssl; } >/var/log/pylon-setup.log 2>&1 || { say 'Ubuntu’s packages couldn’t be installed: /var/log/pylon-setup.log'; return 1; }
   if [ -z "$(now)" ] && [ -z "$(word next)" ]; then look || { jq -r .error "$D/state.json"; return 1; }; fi
   v=$(word next); v=${v:-$(now)}
-  bash "$D/$v/server/setup.sh" || return 1
-  systemctl start pylon || { say 'Pylon didn’t start: journalctl -u pylon'; return 1; }
+  # From here on Cloud hears: Node.js is there.
+  if [ -f "$CLOUD" ]; then
+    command install -m 644 "$D/$v/server/pylon-daemon.service" /etc/systemd/system/ && systemctl daemon-reload && systemctl -q enable --now pylon-daemon
+  fi
+  step system; bash "$D/$v/server/setup.sh" || return 1
+  step starting; systemctl start pylon || { say 'Pylon didn’t start: journalctl -u pylon'; return 1; }
+  rm -f "$D/step"
   say "Pylon $(now) runs."
 }
+
+# The code works once, for an hour. Joined already: only the setup again, where it stopped.
+join() {
+  [[ ${1:-} =~ ^https://[A-Za-z0-9./:_-]+$|^http://127\.0\.0\.1:[0-9]+$ ]] && [[ ${2:-} =~ ^[A-Za-z0-9_-]{20,100}$ ]] || { say 'pylon-root join <Cloud’s address> <code>'; return 2; }
+  if [ ! -s "$CLOUD" ]; then
+    (umask 077; printf '{"cloud":"%s","code":"%s"}\n' "${1%/}" "$2" > "$CLOUD.new") && sync "$CLOUD.new" && mv "$CLOUD.new" "$CLOUD"
+  fi
+  # In its first minute a new machine may have no network yet.
+  local i; for i in 1 2 3; do install && return 0; sleep 20; done
+  [ ! -d "$D" ] || step failed
+  return 1
+}
+daemon() {
+  local v; v=$(now); v=${v:-$(word next)}
+  exec /opt/node/bin/node "$D/$v/server/daemon/main.js" ${1:+"$1"}
+}
+storage() { daemon storage; }
 
 link() {
   local l i
@@ -173,4 +201,4 @@ link() {
   say 'No link: a device is connected already, or the relay can’t be reached.'; return 1
 }
 
-case ${1:-} in install | tend | start | started | link) "$1" ;; *) sed -n '2,11p' "$0"; exit 2 ;; esac
+case ${1:-} in install | tend | start | started | link | daemon | storage) "$1" ;; join) join "${2:-}" "${3:-}" ;; *) sed -n '2,14p' "$0"; exit 2 ;; esac

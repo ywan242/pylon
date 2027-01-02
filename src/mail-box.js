@@ -60,7 +60,7 @@ function makeBoxes(o) {
     const f = o.fnList(conn).find((x) => x.name === 'mail');
     if (!f) throw new Error(`${conn.name} has no function “mail” to read it with (pyl memo help).`);
     const ext = path.extname(f.file), bin = ext === '.py' ? python() : ext === '.sh' ? '/bin/bash' : process.execPath;
-    if (!bin) throw new Error('python3 isn’t on this Mac.');
+    if (!bin) throw new Error(`python3 isn’t on this ${process.platform === 'linux' ? 'server' : 'Mac'}.`);
     const r = o.run([conn.id], `mail (${conn.name}'s function)`, 'Pylon', { task: ctx.task || '' }, true);
     try {
       const env = Object.assign({ PATH: '/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin', HOME: require('os').homedir(), LANG: 'en_US.UTF-8', PYL_SINCE: String(since || 0) }, r.env, bin === process.execPath ? { ELECTRON_RUN_AS_NODE: '1' } : {});

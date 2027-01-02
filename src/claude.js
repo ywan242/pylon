@@ -27,7 +27,7 @@ function loginEnv() {
   return asking.then((env) => env && Object.assign({}, env));
 }
 async function readLogin() {
-  const shell = process.env.SHELL || '/bin/zsh';
+  const shell = process.env.SHELL || (process.platform === 'linux' ? '/bin/bash' : '/bin/zsh');
   const base = ['HOME=' + os.homedir(), 'USER=' + os.userInfo().username, 'LOGNAME=' + os.userInfo().username,
     'SHELL=' + shell, 'TMPDIR=' + os.tmpdir(), 'LANG=' + (process.env.LANG || 'en_US.UTF-8'), 'TERM=xterm-256color'];
   for (const flags of ['-ilc', '-lc']) {
@@ -415,7 +415,7 @@ async function think(system, input, o) {
       '--permission-mode', 'default', '--settings', JSON.stringify(P.settings), '--append-system-prompt', system]
     : ['-p', '--output-format', pics.length ? 'stream-json' : 'text', '--no-session-persistence', '--tools', o.tools || '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--system-prompt', system];
   if (pics.length) args.push('--input-format', 'stream-json', '--verbose');
-  if (o.tools && !P) args.push('--allowedTools', o.tools);
+  if (o.tools && !P) args.push('--allowedTools', o.tools, ...(seatbelt.denyClaude().length ? ['--disallowedTools', ...seatbelt.denyClaude()] : []));
   const model = modelOf(o.model);
   if (model) args.push('--model', model);
   if (o.effort) args.push('--effort', o.effort);
