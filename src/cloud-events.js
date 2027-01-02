@@ -1,9 +1,10 @@
 'use strict';
 // What happens to the things an agent ordered at Pylon's cloud, for that agent (docs/ACCOUNT.md): one nears the end of its tier,
 // moved to the next, or needs one it may not have, which is put to the user at a card too. Cloud is asked only while signed in,
-// and only once this Pylon ordered something: one call that waits there until there's news. In the file: the last one heard, whose
-// each thing is, the cards still open, and what nobody was there to hear. So each is told once, and a card is there again after
-// Pylon reopens. The one that ordered is archived: its lead hears it, else another agent (hears), and the card is there.
+// and only once this Pylon ordered something: one call that waits there until there's news or, where Cloud keeps none open, one as
+// often as it says (again_ms). In the file: the last one heard, whose each thing is, the cards still open, and what nobody was there
+// to hear. So each is told once, and a card is there again after Pylon reopens. The one that ordered is archived: its lead hears it,
+// else another agent (hears), and the card is there.
 const crypto = require('crypto');
 const KEEP = require('./keep');
 const { wait } = require('./cloud');
@@ -13,6 +14,7 @@ const PROJECT = require('./cloud-project-cmd');
 
 const WAITS = 25; // seconds (a call of account.js ends after 30)
 const EARLY = 5000; // ms: an answer without news that came sooner than this didn't wait for any
+const SOON = 1000, LATE = 10 * 60000; // ms: again_ms is taken within these
 const FOR_AGENTS = ['near_tier', 'tier', 'move_stopped', 'tier_full', 'held', 'data_goes_soon', 'confirm', 'backup_failed', 'restore_failed', ...PYLON.HEARS, ...PROJECT.HEARS];
 
 class Events {
@@ -54,10 +56,11 @@ class Events {
       this.late(me);
       const began = Date.now(); let none = false;
       try {
-        const l = (await this.o.cloud.get('cloud', 'events', { after: me.n || 0, wait: WAITS }, { signal })).events || [];
+        const r = await this.o.cloud.get('cloud', 'events', { after: me.n || 0, wait: WAITS }, { signal }), l = r.events || [];
         if (signal.aborted) return;
         for (const e of l) { this.take(me, e); me.n = e.n; this.save(); }
         none = !l.length;
+        if (r.again_ms > 0) { await wait(Math.min(Math.max(r.again_ms, SOON), LATE), signal).catch(() => {}); continue; }
       } catch (e) {
         if (signal.aborted || e.word === 'stopped') return;
         if (e.word === 'signed_out') { this.on = ''; return; } // (signing in again begins it anew)
