@@ -8,13 +8,12 @@ const { shotFile } = require('./shots');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { BrowserWindow } = require('electron');
-const { serveFile, mediaType, TYPES } = require('./serve-file');
+const { serveFile, typeOf } = require('./serve-file');
 const KEEP = require('./keep');
 const PLAN = require('../ui/pages/video-plan');
 
 const HEAR = ['faster-whisper==1.2.1', 'av==19.1.0'];
 const MODELS = path.join(os.homedir(), 'Library', 'Caches', 'Pylon', 'speech');
-const typeOf = (p) => mediaType(p) || TYPES[path.extname(p).toLowerCase()] || 'application/octet-stream';
 
 // o: { key (Pylon's own pages' key for files), partition, bundle(ws), has(ws), wsNow(), shots (folder), send(what), env() }
 function setUp(o) {

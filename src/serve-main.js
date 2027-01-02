@@ -8,7 +8,7 @@ const SCR = require('./screens');
 const { AREA_HELP } = require('./pylon');
 const { net } = require('electron');
 const { pathToFileURL } = require('url');
-const { mediaType, serveFile } = require('./serve-file');
+const { typeOf, serveFile } = require('./serve-file');
 const THEIRS = require('./theirs');
 const NP = require('./note-page');
 const { svg: appIconSvg } = require('./app-icons');
@@ -156,10 +156,9 @@ function internal(req) {
       const p = ok && (nt ? N && NP.fileIn(N, nt, u.searchParams.get('l')) : u.searchParams.get('pj') ? projectFile(u.searchParams.get('pj'), u.searchParams.get('f')) : u.searchParams.get('f') ? F && F.abs(u.searchParams.get('f')) : taskFilePath(u.searchParams.get('task'), u.searchParams.get('name')));
       if (!p) return new Response('Not found', { status: 404 });
       // Pictures Chromium can't show (HEIC from an iPhone, TIFF): shown as a JPEG made of them.
-      if (/\.(heic|heif|tiff?)$/i.test(p)) return viewable(p).then((j) => net.fetch(pathToFileURL(j || p).toString()));
-      const media = mediaType(p);
-      if (media && fs.existsSync(p)) return serveFile(p, media, req);
-      return net.fetch(pathToFileURL(p).toString());
+      if (/\.(heic|heif|tiff?)$/i.test(p)) return viewable(p).then((j) => serveFile(j || p, typeOf(j || p), req));
+      // Read by Pylon, never by Chromium from its path: an agent could put a link there to a closed file (src/guard.js).
+      return serveFile(p, typeOf(p), req);
     }
     // A picture in a note: on the note's own page.
     if (u.hostname === 'note' && u.pathname === '/in') {
