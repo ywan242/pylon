@@ -29,7 +29,7 @@ const KINDS = [
     read: (x) => `pyl designs shot "${x.item}" shows it, pyl designs read "${x.item}" its pages` },
   { kind: 'note', name: 'Note', app: 'notes', cmd: 'notes?', of: (B) => B.notes, page: 'note', arg: 'f',
     trash: { dir: (S) => path.join(S.dir, '.pylon', 'trash'), when: (n, item) => { const m = /^(\d{13})-([\s\S]*)$/.exec(n); return m && m[2] === String(item).replace(/[\\/]/g, '__') ? Number(m[1]) : 0; } },
-    uses: 'new|add|edit|append|open|show', does: 'new|add|edit|append|open|show',
+    uses: 'new|add|edit|append|attach|open|show', does: 'new|add|edit|append|attach|open|show',
     list: (S) => S.list().map((n) => ({ item: n.rel, title: n.title, names: [n.title, path.basename(n.rel, '.md'), n.rel], file: path.join(S.dir, n.rel) })),
     at: (S, item) => mtime(S.full(item)), read: (x) => `pyl notes read "${x.item}"` },
   { kind: 'sheet', name: 'Sheet', app: 'sheets', cmd: 'sheets?', of: (B) => B.sheets, page: 'file', arg: 'sheet',

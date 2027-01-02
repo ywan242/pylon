@@ -5,6 +5,7 @@ const { app, clipboard } = require('electron');
 const fs = require('fs');
 const SHS = require('./sheet-share');
 const { mergeText } = require('./merge-text');
+const NF = require('./note-files');
 const { makeAppShare } = require('./app-share');
 const { makeCatalog } = require('./catalog');
 const SHUT = require('./shut');
@@ -78,11 +79,16 @@ function startSharing() {
     label: 'Note',
     title: (ws, item) => { try { return bundle(ws).notes.get(item).title; } catch (e) { return path.basename(item, '.md'); } },
     exists: (ws, item) => { try { bundle(ws).notes.full(item); return fs.existsSync(path.join(bundle(ws).notes.dir, item)); } catch (e) { return false; } },
-    read: (ws, item) => ({ text: bundle(ws).notes.read(item) }),
+    // (Its pictures and files: note-files.js.)
+    read: (ws, item) => { const N = bundle(ws).notes, s = share.find('notes', ws, item); return NF.values(N, item, N.read(item), (s && s.state) || {}); },
+    norm: NF.norm, light: NF.light, late: NF.isKey, weigh: (k, v) => (NF.isKey(k) && v && !v.big ? v.n * 1.34 : 0),
     merge: mergeText,
     keep: (ws, item, k, text, by) => { bundle(ws).notes.other(item, text, by); },
-    write: (ws, item, v, by) => { bundle(ws).notes.write(item, String(v.text || ''), by, null, true); },
-    create: (ws, title, v, by) => { const N = bundle(ws).notes; const rel = N.create(title, '', '', by); N.write(rel, String(v.text || ''), by, null, true); return rel; },
+    write: (ws, item, v, by) => {
+      const N = bundle(ws).notes, was = N.read(item), text = String(v.text || ''), got = NF.receive(N, item, v, was, text);
+      if (text !== was) N.write(item, text, by, null, true); else if (got) N.emit('change', item);
+    },
+    create: (ws, title, v, by) => { const N = bundle(ws).notes, rel = N.create(title, '', '', by); NF.receive(N, rel, v, '', String(v.text || '')); N.write(rel, String(v.text || ''), by, null, true); return rel; },
   });
   share.register('designs', {
     label: 'Design',
@@ -123,7 +129,7 @@ function noteGone(B, data) {
   if (!data.outside) { share.removed('notes', B.id, data.rel); return; }
   const s = share.find('notes', B.id, data.rel), text = s && s.state.text && s.state.text.v;
   const to = s && B.notes.list().find((n) => { try { return B.notes.read(n.rel) === text && !share.find('notes', B.id, n.rel); } catch (e) { return false; } });
-  if (to) share.moved('notes', B.id, data.rel, to.rel);
+  if (to) { NF.follow(B.notes, data.rel, to.rel); share.moved('notes', B.id, data.rel, to.rel); }
 }
 // What a share's page shows: who has it, its link. ref: a sheet's file or a note's path.
 function shareRef(appName, ref) {
@@ -325,7 +331,7 @@ async function theirsCommand(t, a) {
     if (!c) return r;
     r.name = c.title;
     if (c.kind === 'design') r.boards = c.boards.map(({ html, ...b }) => b);
-    else if (c.kind === 'note') r.html = PV.reading(c.text);
+    else if (c.kind === 'note') r.html = PV.reading(c.text, c.files, true);
     else if (c.kind === 'sheet') r.table = await THEIRS.store(c).table(Math.max(0, a.tab | 0), a.want | 0);
     else { r.tiles = c.tiles; r.range = c.range; }
     return r;

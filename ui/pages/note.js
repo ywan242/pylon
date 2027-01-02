@@ -3,15 +3,17 @@
 import { marked } from './marked.js';
 import TurndownService from './turndown.js';
 import { gfm } from './turndown-gfm.js';
+import { noteFiles } from './note-files.js';
 
 const REL = params.get('f') || '';
-$('bar').outerHTML = pageBar({ back: true });
+$('bar').outerHTML = pageBar({ back: true, extra: `<button class="ui-button ui-icon-button quiet" id="clip" title="Add a picture or file" aria-label="Add a picture or file" hidden>${PB_ICON.clip}</button>` });
 $('pbMeta').insertAdjacentHTML('afterend', '<span class="nwho" id="who" hidden></span>');
 const doc = $('doc');
 const S = { note: null, text: '', dirty: false, savedAt: 0, typedAt: 0, saving: null, first: true };
 
 const td = new TurndownService({ headingStyle: 'atx', bulletListMarker: '-', codeBlockStyle: 'fenced', emDelimiter: '*', hr: '---' });
 td.use(gfm);
+const FILES = noteFiles({ doc, td, rel: REL, note: () => S.note, edited });
 // A checklist item: "- [x] " (turndown's own leaves a stray space).
 td.addRule('taskItem', { filter: (n) => n.nodeName === 'INPUT' && n.type === 'checkbox', replacement: (c, n) => (n.hasAttribute('checked') ? '[x]' : '[ ]') });
 // List items as people write them: "- item", "1. item" (turndown's own pads them: "-   item").
@@ -62,15 +64,15 @@ function draw(n, keep) {
   const page = document.createElement('div');
   let was = null;
   const blocks = [];
-  for (const tok of tokens) {
+  for (const tok of FILES.apart(tokens)) {
     const box = document.createElement('div');
     const one = [tok]; one.links = tokens.links;
-    box.innerHTML = marked.parser(one, { gfm: true });
+    box.innerHTML = tok.html || marked.parser(one, { gfm: true, renderer: FILES.renderer });
     const el = box.children.length === 1 && isBlock(box.firstElementChild) && ![...box.childNodes].some((x) => x.nodeType === 3 && x.textContent.trim()) ? box.firstElementChild : null;
     // Nothing to see (space, a comment, a link's address): kept where it was.
     if (!box.children.length && !box.textContent.trim()) { if (was) was.gap += tok.raw; else lead += tok.raw; continue; }
-    const tail = /\s*$/.exec(tok.raw)[0];
-    if (el) { was = { i: blocks.length, raw: tok.raw.slice(0, tok.raw.length - tail.length), gap: tail, el }; blocks.push(was); page.append(el); }
+    const tail = tok.gap === undefined ? /\s*$/.exec(tok.raw)[0] : tok.gap;
+    if (el) { was = { i: blocks.length, raw: tok.html ? tok.raw : tok.raw.slice(0, tok.raw.length - tail.length), gap: tail, el }; blocks.push(was); page.append(el); }
     else { was = { i: blocks.length, gap: tail }; blocks.push(was); page.append(...box.childNodes); }
   }
   if (!page.firstChild) page.innerHTML = '<p><br></p>';
@@ -82,7 +84,7 @@ function draw(n, keep) {
 // Someone else's version goes in block by block: the ones that read the same are left alone, also
 // the one you're in. When yours is one that changed, the cursor goes to the same place in it.
 function into(page) {
-  const md = (n) => { if (!isBlock(n)) return null; const s = SRC.get(n); return (s && s.html === n.outerHTML ? s.raw : blockMd(n.outerHTML)).trim(); };
+  const md = (n) => { if (!isBlock(n)) return null; const s = SRC.get(n); return (s && s.html === n.outerHTML ? s.raw : blockMd(n.outerHTML)).trim() + FILES.stateOf(n); };
   const old = [...doc.childNodes], neu = [...page.childNodes], O = old.map(md), N = neu.map(md);
   const stays = new Array(neu.length).fill(-1); // a new block → the one there that says the same
   let a = 0, z = 0;
@@ -146,7 +148,9 @@ function chrome() {
   $('pbMeta').textContent = folder + (n.locked ? n.locked.replace(/ Make a copy.*$/, '') : how);
   titled();
   // Beside a task its name, this and the menus are the panel's bar (docs/PANEL.md); formatting stays here.
+  $('clip').hidden = !!n.locked;
   Frame.set({ title: document.title, meta: $('pbMeta').textContent, actions: [
+    ...(n.locked ? [] : [{ id: 'clip', icon: 'clip', title: 'Add a picture or file' }]),
     { id: 'comment', icon: 'comment', label: 'Comment', on: !!(C && C.mode) },
     { id: 'more', icon: 'more', title: 'More', menu: MORE() },
   ] });
@@ -160,7 +164,7 @@ $('scroll').addEventListener('scroll', titled, { passive: true });
 // … : what takes the note out of Pylon or looks after it. What's in it changes by typing or asking.
 const MORE = () => [{ id: 'share', label: 'Share…' }, { sep: true }, { id: 'x:pdf', label: 'Export as PDF' }, { id: 'x:docx', label: 'Export as Word' }, { id: 'x:md', label: 'Export as Markdown' }, { id: 'x:html', label: 'Export as web page' }, { id: 'x:copy', label: 'Copy as Markdown' }, { sep: true }, ...PIN.items(), { id: 'reveal', label: 'Show in Finder' }, { sep: true }, { id: 'delete', label: 'Delete note…', danger: true }];
 Frame.on((id) => {
-  if (id === 'comment') { if (C) C.toggle(); } else moreDo(id);
+  if (id === 'comment') { if (C) C.toggle(); } else if (id === 'clip') FILES.pick(); else moreDo(id);
 });
 function moreDo(id) {
   if (id === 'share') sharePop($('pbMore'), 'notes', REL, document.title);
@@ -185,14 +189,15 @@ async function load(force) {
   // You typed while it was on its way: after that's saved (with theirs in it), not over it.
   if (!force && n && (S.dirty || S.saving)) { again(); return; }
   if (!n) { document.title = 'Note'; doc.removeAttribute('contenteditable'); doc.innerHTML = '<p class="faint">Note not found.</p>'; return; }
-  const same = S.note && n.text === S.text;
+  const same = S.note && n.text === S.text, held = JSON.stringify(n.files), came = held !== S.held;
   // Someone else's change (an agent, someone it's shared with): their name, in their color.
   if (S.note && !same && n.by && n.by !== 'You') showWho(n.by);
   S.note = n;
   // Shared with you to view: read, not written.
   doc.setAttribute('contenteditable', n.locked ? 'false' : 'true');
   document.body.classList.toggle('locked', !!n.locked);
-  if (force || !same) {
+  S.held = held;
+  if (force || !same || came) {
     // Keep the reader's place when the note changes under them.
     const top = $('scroll').scrollTop;
     S.text = n.text;
@@ -262,7 +267,7 @@ doc.addEventListener('click', (e) => {
   const c = e.target.closest('input[type=checkbox]');
   if (c) { c.toggleAttribute('checked', c.checked); edited(); return; }
   const a = e.target.closest('a[data-href]');
-  if (a && (e.metaKey || e.ctrlKey)) { e.preventDefault(); call('open', { url: a.dataset.href }).catch(() => {}); }
+  if (a && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (FILES.open(a.dataset.href)) return; call('open', { url: a.dataset.href }).catch(() => {}); }
 });
 
 // Typing Markdown at the start of a line: "# " a heading, "- " a list, "1. " a numbered list,
@@ -319,6 +324,7 @@ function check() {
 // The bar: back to the list, and … (Comment is pylonPageComments').
 document.addEventListener('click', async (e) => {
   if (e.target.closest('#pbBack')) { call('open-list', 'notes'); return; }
+  if (e.target.closest('#clip')) { FILES.pick(); return; }
   const m = e.target.closest('#pbMore');
   if (!m) return;
   await PIN.look();
