@@ -1,7 +1,7 @@
 'use strict';
 // The user's Pylon account and its cloud in this Pylon (docs/ACCOUNT.md): account.js, cloud.js, cloud-open.js and cloud-cmd.js
-// put together, with Electron's parts. Until the three services' addresses are in the setting `services`, on() is false and
-// nothing of it shows: no command, no help, no line for agents.
+// put together, with Electron's parts. Until Identity's address is in the setting `services` nothing of the
+// account shows; until all three are, on() is false and nothing of the cloud does: no command, no help, no line for agents.
 const path = require('path');
 const { app, net, shell } = require('electron');
 const { Account } = require('./account');
@@ -25,12 +25,14 @@ function setUp(o) {
   const cloud = new Cloud({ account, file: file('cloud-orders.json'), fetch: ask });
   const opener = new Opener({ account, cloud, fetch: ask, reach: o.reach });
   toast = o.toast;
+  o.settings.on('change', (k) => { if (String(k).startsWith('services')) o.tell(); });
   it = { account, cloud, opener, cmd: commands({ account, cloud, opener, open, reach: o.reach, cards }) };
 }
-const on = () => !!it && !!it.account.where();
+const at = () => it && it.account.where(); // the account's
+const on = () => { const w = at(); return !!w && !!w.payment && !!w.cloud; }; // the cloud's
 const cmd = (...a) => it.cmd(...a);
 const account = () => it && it.account;
-const who = () => (on() ? it.account.who() : null);
+const who = () => (at() ? it.account.who() : null);
 // A link macOS brought to Pylon → true: it was the sign-in email's.
 function took(url) {
   const how = it ? it.account.took(url) : '';
@@ -45,7 +47,7 @@ const view = (there) => (it ? Object.assign(it.account.state(), { browser: !ther
 // more, remove: its ways in and its Macs (Account's more()). What its other buttons do → the view after it. out's has `listed: true` when Identity didn't answer, so this Pylon is on its list still.
 async function act(what, value, there) {
   const a = it && it.account;
-  if (!a || !on()) return view(there);
+  if (!at()) return view(there);
   if (what === 'more') return a.more();
   if (what === 'remove') return a.remove(value);
   let more = {};

@@ -2,7 +2,11 @@
 
 Three services beside Pylon: Identity (whose account it is, and its Pylons), Payment (the money in it) and Cloud (websites, servers,
 storage, databases rented for it). Their addresses are the setting `services` (`services.identity`, `.payment`, `.cloud`; https, or
-this Mac). While one is empty nothing of this shows: no command, no help, no line for agents, and the pages get `on: false`.
+this Mac), empty in the code: an agent on Pylon's project sets one with `pyl pylon service identity <address>`, and the user says yes to it.
+
+- No Identity: nothing of this shows, and the pages get `on: false`.
+- Identity alone: the account shows, signs in, renews and signs out. No pass is asked for a service that isn't set.
+- All three: `pyl cloud` too, with its help, its cards and its line for agents.
 
 | File | What's in it |
 |---|---|
@@ -18,7 +22,7 @@ this Mac). While one is empty nothing of this shows: no command, no help, no lin
 - This Pylon's key and the renewal token are in account.sealed, sealed as the vault is (key-place.js). A file that can't be opened is never
   written over: the next sign-in puts it aside (account.sealed.shut-…) and begins a new one. The key outlives a sign-out, so signing in again adds no second Pylon.
 - Passes (5 minutes, one service each) and tickets (an hour at most) are only in memory. Every request is signed with the key (DPoP),
-  so a copied one opens nothing elsewhere. The renewal token goes only to the address that gave it.
+  so a copied one opens nothing elsewhere. The first one, at signing in, is for Identity itself. The renewal token goes only to the address that gave it.
 - An agent gets none of them, nor the address of a page that's only for a person: it says that the page is open in the browser.
 
 ## Signing in
@@ -33,8 +37,8 @@ For a page: `account-state`, and the event `account` says look again. It gives
 - `on`: false: show nothing. `browser`: false on another Mac's screen: only the address and its code work there.
 - `step`: `''`; `browser` (waiting for them there; `google`: on Google's page, else on Identity's, with every way); `checking`; `code` (to type; `address` is where it went); `new` (the address is theirs and has no account:
   make one, or open the one they have. `knownBy` has `google` when that address is known by Google).
-- `say`: the service's own sentence for this step (a wrong code). `fault`: how the last try ended, in words. `resendAt`: from when a new code can be asked for (ms).
-- `word`: the fixed word of the last refusal (`wrong_code`, `wrong_link`, `too_soon`, `too_many`, `bad_address`, `offline`, `refused`, `late`, `over`…), else `''`.
+- `say`: the service's own sentence for this step (a wrong code; "If … may sign in, we sent it a code": Identity says the same to everyone, so Pylon can't tell who may). `fault`: how the last try ended, in words. `resendAt`: from when a new code can be asked for (ms).
+- `word`: the fixed word of the last refusal (`wrong_code`, `wrong_link`, `too_soon`, `too_many`, `bad_address`, `offline`, `not_open` (not open to everyone yet), `refused`, `late`, `over`…), else `''`.
   `code_over` at step `code`: the old code no longer worked and a new one went out by itself. `link_only`: after ten wrong codes
   in a day only the email's link works.
 - After a failed `account-ask` `address` stays, with step `''`. `who.way`: `google` or `email`; `''` until `account-more` has learned it.

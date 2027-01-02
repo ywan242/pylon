@@ -45,13 +45,14 @@ let images = null; // src/images.js: pictures, made by the coding agents the per
 const { makeImprove } = require('./improve');
 let improve = null; // src/improve.js: how an agent of a workspace that changes Pylon does it (its copy, the test copy, an update)
 let improveOpts = null; // what it was made with: an agent that changes Pylon gets one of its own the same way
+const { logLine } = require('./report');
 const USE = require('./usage'); // the daily usage report: what's counted for it, and its sending
 {
   const orig = console.error.bind(console);
   console.error = (...a) => {
-    try { RECENT_ERRORS.push(`${new Date().toISOString().slice(5, 19).replace('T', ' ')}  ${a.map((x) => (x && x.stack) || (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')}`.slice(0, 3000)); LOG.add('error', RECENT_ERRORS[RECENT_ERRORS.length - 1].slice(16)); if (RECENT_ERRORS.length > 300) RECENT_ERRORS.shift(); } catch (e) { /* */ }
+    try { RECENT_ERRORS.push(logLine(`${new Date().toISOString().slice(5, 19).replace('T', ' ')}  ${a.map((x) => (x && x.stack) || (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')}`).slice(0, 3000)); LOG.add('error', RECENT_ERRORS[RECENT_ERRORS.length - 1].slice(16)); if (RECENT_ERRORS.length > 300) RECENT_ERRORS.shift(); } catch (e) { /* */ }
     USE.printed(a, new Error().stack);
-    orig(...a);
+    orig(logLine(require('util').format(...a)));
   };
 }
 const { setupApps } = require('./apps-main');

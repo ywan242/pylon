@@ -55,7 +55,7 @@ const DEFAULTS = {
   appsOpened: {},          // when you last opened each app made or got: { '<workspace>/<app>': time }; 0: got, not opened yet
   svcOpen: {},             // the sidebar's services (a website and its APIs) open: { 'github.com': true }
   svcNames: {},            // services the user renamed: { 'amazon.com': 'AWS' }
-  services: { identity: '', payment: '', cloud: '' }, // the Pylon account's three services, by address (src/account.js); one empty: nothing of it shows
+  services: { identity: '', payment: '', cloud: '' }, // the Pylon account's three services, by address (src/account.js): without identity nothing of it shows, without all three no cloud; pyl pylon service sets them
   shareRelay: '',         // another relay than Pylon's own (relay/server.js); empty: Pylon's
   signInWith: 'auto',      // auto and pylon: on the page in Pylon; chrome: in Chrome, when it's there
   chromeSites: [],         // not used any more
