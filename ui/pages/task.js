@@ -559,6 +559,7 @@ function stepHtml(s, i, t, n) {
   if (s.kind === 'you' && s.comments) return byHtml(s.who, partsHtml(s.comments, '', i));
   if (s.kind === 'changed') return changedHtml(s, t);
   if (s.kind === 'signup') return didRow({ sign: 'ok', html: `<span>Signed up to ${esc(s.name)}${s.as ? ` as ${esc(s.as)}` : ''}</span>` });
+  if (s.kind === 'online') return didRow({ sign: 'ok', press: s.project ? `data-online="${esc(s.project)}"` : '', html: `<b>${esc(s.name)} ${s.what === 'domain' ? 'has its own domain' : 'is online'}</b><i>${esc(s.to)}</i>` });
   if (s.kind === 'setup') return setRow(s, (t.setups || {})[s.task], `data-open="${esc(s.task)}"`);
   if (s.kind === 'compacted') return `<div class="cpl"><span>${compactSays(s.at, clockAt)}</span></div>`;
   if (s.kind === 'hooknote') return `<div class="hooknote">${esc(s.text)}</div>`;
@@ -849,7 +850,7 @@ function dockCard(c, cur) {
   // Paying at a checkout: who is paid and how much, which card, Pay. The card's number goes from the vault into the page; only a
   // security code, when the card asks for one, is typed here.
   if (c.k === 'pay') return form('payForm', `<div class="in">${payIn(c, q, detail, word('data-pay'))}</div>`);
-  if (c.k === 'signin' && c.plain) return box('', ['', q, cardEnd(detail, signWords(c, word('data-signin')))]);
+  if (c.k === 'signin' && c.plain) return box('', ['', q, askParts(c) + (c.rows ? detail : '') + cardEnd(c.rows ? '' : detail, signWords(c, word('data-signin')))]);
   // Something only they can do on a page, or a sign-in (needs.js). On show beside it: that page, or one it opened to sign in with.
   if (isTurn(c)) {
     const there = !!cur && ((!!c.tab && (cur.tab === c.tab || cur.parent === c.tab)) || (!!c.conn && cur.conn === c.conn)), long = c.title.length > DECK_LONG / 2 || c.title.includes('\n');
@@ -1671,6 +1672,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-runopen]'))) { if (!runPicked(b)) foldRun(b); return; }
   if ((b = el('[data-pold]'))) { oldOpen(b.dataset.pold); return; }
   if ((b = el('[data-ptab]'))) { paneShow(b.dataset.ptab); renderTask(); reload(); return; }
+  if ((b = el('[data-online]'))) { call('project-online-open', { project: b.dataset.online }); return; }
   if ((b = el('[data-open]'))) { call('open-task', b.dataset.open); return; }
   if ((b = el('[data-jobgo]'))) { const [project, job] = b.dataset.jobgo.split(':'); call('project-job-open', { id: project, job }); return; }
   if ((b = el('[data-answer]'))) { answer(b.dataset.answer); return; }

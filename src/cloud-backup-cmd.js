@@ -6,7 +6,7 @@ const { wait } = require('./cloud');
 const { flat, day, size, no } = require('./cloud-words');
 
 const WHY = { asked: 'asked for', daily: 'made by itself', before_restore: 'what was there before a restore', copied: 'made for a copy of it', last: 'the last one' };
-const brings = (x) => `pyl cloud order ${flat(x.offer || x.kind, 60) || '<offer>'} --name ${x.name} --from ${x.name}`;
+const brings = (x) => (x.kind === 'project' ? 'pyl cloud online <folder>' : `pyl cloud order ${flat(x.offer || x.kind, 60) || '<offer>'} --name ${x.name} --from ${x.name}`);
 const line = (b) => `${flat(b.backup, 60)}  ${flat(b.of, 60)}${b.kind ? ` (${flat(b.kind, 40)})` : ''}  ${flat(b.at, 16).replace('T', ' ')} UTC  ${size(Number(b.bytes) || 0)}  ${WHY[b.why] || flat(b.why, 40)}${b.until ? `, kept until ${day(b.until)}` : ''}`;
 const FAILED = ['backup_failed', 'restore_failed'];
 

@@ -31,7 +31,7 @@ function makeAsks(o) {
   // Waits at a card in the agent's conversation until the user has done it, or won't. here: the click itself does it, no page opens on this Mac.
   async function stands(ctx, x) {
     if (ctx.onWait) ctx.onWait('sign-in');
-    try { return await o.cards.wait(Object.assign({ task: ctx.task, signal: ctx.signal, ...x }, { view: () => { const v = x.view(); return Object.assign(v, { mac: x.here ? `${v.title} ${v.detail}` : `${v.title.replace(o.cards.where(), '')}, on {mac}. ${v.detail}` }); } })); } finally {
+    try { return await o.cards.wait(Object.assign({ task: ctx.task, signal: ctx.signal, ...x }, { view: () => { const v = x.view(); return Object.assign(v, { mac: x.here ? `${v.title} ${v.detail}` : `${v.title.replace(o.cards.where(), '').replace(/\?$/, '')}, on {mac}. ${v.detail}` }); } })); } finally {
       if (ctx.onResume) ctx.onResume();
       // (Its command ran out of time: the agent hears it and runs it again, so this one may not go on and do it too.)
       if (ctx.signal && ctx.signal.aborted) throw new Refused('not_yet', 'The command was over before the user had done it.');

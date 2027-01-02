@@ -11,6 +11,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
+const CONVERT = require('./convert');
 
 const DIR = 'files';
 const SIDE = 2400; // a picture's longest side here; larger is made smaller
@@ -121,12 +122,12 @@ function dataUrl(x) {
 }
 
 /* ---------- Put in ---------- */
-const sips = (args) => spawnSync('/usr/bin/sips', args, { encoding: 'utf8', timeout: 60000 });
-function look(file) { const s = sips(['-g', 'pixelWidth', '-g', 'pixelHeight', '-g', 'hasAlpha', file]).stdout || '', n = (k) => Number((new RegExp(k + ':\\s*(\\d+)').exec(s) || [])[1]) || 0; return { w: n('pixelWidth'), h: n('pixelHeight'), clear: /hasAlpha:\s*yes/i.test(s) }; }
+const ran = ([cmd, args]) => spawnSync(cmd, args, { encoding: 'utf8', timeout: 60000 });
+function look(file) { const i = CONVERT.readInfo(ran(CONVERT.info(file)).stdout); return { w: i.w, h: i.h, clear: i.alpha }; }
 // A copy of a picture as another kind, no larger than side; in a folder of its own. '': it couldn't be.
 function made(file, kind, side) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pyl-pic-')), to = path.join(dir, 'p.' + kind), { w, h } = look(file);
-  const r = sips([...(kind === 'jpg' ? ['-s', 'format', 'jpeg', '-s', 'formatOptions', '85'] : ['-s', 'format', 'png']), ...(Math.max(w, h) > side ? ['-Z', String(side)] : []), file, '--out', to]);
+  const r = ran(CONVERT.picture(file, to, { ...(kind === 'jpg' ? { kind: 'jpeg', quality: 85 } : { kind: 'png' }), ...(Math.max(w, h) > side && { side }) }));
   if (!r.status && fs.existsSync(to)) return to;
   fs.rmSync(dir, { recursive: true, force: true });
   return '';

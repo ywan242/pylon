@@ -101,4 +101,4 @@ function told(e, asked, by) {
   return r && { text: r[0], full: `[From Pylon, not the user] ${r[1]}${end}` };
 }
 
-module.exports = { flat, size, no, money, micros, fee, day, shownName, amounts, tierAt, why, full, from, offer, line, all, paidNow, bill, bills, card, nextBill, limit, told };
+module.exports = { number, flat, size, no, money, micros, fee, day, shownName, amounts, tierAt, why, full, from, offer, line, all, paidNow, bill, bills, card, nextBill, limit, told };
