@@ -13,7 +13,7 @@ const run = (args, name) => new Promise((done) => execFile(process.execPath, arg
   if (e) { bad++; console.error(`${name}\n${(out + err).trim()}\n`); }
   done();
 }));
-const jobs = files.map((f) => () => run(['--check', f], f)).concat(['scripts/check-names.js', 'scripts/check-voice-call.js', 'scripts/check-commands.js', 'scripts/check-log-urls.js', 'scripts/check-aws-upload.js', 'scripts/check-guides.js', 'scripts/check-web-outline.js', 'scripts/check-usage.js', 'scripts/check-replay.js', 'scripts/check-app-out.js', 'scripts/check-callers.js', 'scripts/check-pieces.js', 'scripts/check-cloud-pylon.js', 'scripts/check-cloud-pylon-cmd.js'].map((f) => () => run([f], f)));
+const jobs = files.map((f) => () => run(['--check', f], f)).concat(['scripts/check-names.js', 'scripts/check-voice-call.js', 'scripts/check-commands.js', 'scripts/check-log-urls.js', 'scripts/check-aws-upload.js', 'scripts/check-guides.js', 'scripts/check-web-outline.js', 'scripts/check-usage.js', 'scripts/check-replay.js', 'scripts/check-app-out.js', 'scripts/check-callers.js', 'scripts/check-pieces.js', 'scripts/check-cloud-pylon.js', 'scripts/check-cloud-pylon-cmd.js', 'scripts/check-cloud-mine.js'].map((f) => () => run([f], f)));
 const next = async () => { while (jobs.length) await jobs.shift()(); };
 Promise.all(Array.from({ length: Math.min(8, os.cpus().length) }, next)).then(() => {
   console.log(bad ? `${bad} failed.` : `${files.length} files, all right.`);

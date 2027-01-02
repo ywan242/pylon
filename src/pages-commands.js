@@ -167,6 +167,9 @@ async function pageCommand(t, cmd, arg) {
     // Their Pylons in the cloud (docs/CLOUD-PYLON.md).
     case 'account-pylons': return ACCOUNT.pylons();
     case 'account-pylons-do': return ACCOUNT.pylonsDo(a);
+    // "Cloud" in Settings (src/cloud-mine.js). The event cloud-mine: look again.
+    case 'account-cloud': return ACCOUNT.mine(!!usedThere());
+    case 'account-cloud-do': return ACCOUNT.mineDo(a, !!usedThere());
     case 'account-more': case 'account-remove': case 'account-google': case 'account-ask': case 'account-again': case 'account-code': case 'account-new': case 'account-cancel': case 'account-out': case 'account-ways': return ACCOUNT.act(cmd.slice(8), a.value, !!usedThere());
     case 'google-begin': case 'google-cancel': case 'google-out': return googleDo(cmd.slice(7));
     case 'welcome-icon': return fs.readFileSync(path.join(__dirname, '..', 'assets', 'icon.svg'), 'utf8').replace(/<!--[\s\S]*?-->/g, '').replace(/width="1024" height="1024"/, 'width="44" height="44"').replace('viewBox="0 0 1024 1024"', 'viewBox="100 100 824 824"').replace(/ filter="url\(#shadow\)"/, '');

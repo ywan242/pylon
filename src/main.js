@@ -511,7 +511,7 @@ async function start() {
     readSecret: (tab, ref) => tools.readSecret(tab, ref),
   });
   give({ pylon });
-  ACCOUNT.setUp({ settings, safe: sealer(), reach: (f, writing, ctx) => pylon.reach(f, writing, ctx), tell: () => { sendPages('account', null); MAIL_.told(); }, log: (how) => trace('account', how), toast, wake: HOOKS_.wake, hears: HOOKS_.hears, devices, card: { signWaits: ASKS_.signWaits, prompt, answer, approvalWait: ASKS_.approvalWait, lateSaid, calledOff, sendPages, idle: macIdle, mac: () => (SCR.now().seat ? require('./link').deviceName() : '') } });
+  ACCOUNT.setUp({ settings, safe: sealer(), reach: (f, writing, ctx) => pylon.reach(f, writing, ctx), tell: () => { sendPages('account', null); MAIL_.told(); }, mine: () => { sendPages('cloud-mine', null); pushState(); }, log: (how) => trace('account', how), toast, wake: HOOKS_.wake, hears: HOOKS_.hears, devices, card: { signWaits: ASKS_.signWaits, prompt, answer, approvalWait: ASKS_.approvalWait, lateSaid, calledOff, sendPages, idle: macIdle, mac: () => (SCR.now().seat ? require('./link').deviceName() : '') } });
   try { crewOn().fresh(); } catch (e) { console.error('Crews:', e.message); }
   voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), trace: (...x) => trace('voice', ...x), onEvent: voiceEvent, acts: voiceActs(),
     run: (argv) => pylon.command(argv, { who: 'Pylon voice', onWait() {}, onResume() {} }) });
