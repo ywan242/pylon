@@ -17,6 +17,8 @@ const F = require('./moving-files');
 
 const CHUNK = 1 << 20, AT_ONCE = 4, PAGE = 2000;
 const VERSION = 1;
+// An agent that isn't at work here: task.away (src/moving-main.js). For whoever wants something of it.
+const awayWords = (t) => (t.away.sure ? `${t.name} works on ${t.away.to} now.` : `${t.name} is on its way to ${t.away.to}.`);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const isId = (s) => /^mv[0-9a-f]{12}$/.test(String(s));
 const isHash = (s) => /^[0-9a-f]{64}$/.test(String(s));
@@ -28,7 +30,8 @@ const no = (msg, code) => Object.assign(new Error(msg), { code: code || 'no' });
 //   roots(man, out, move) → { part: its folder }, to read from
 //   left(move, man): they work there now              fits(man, move) → why they can't come, or ''
 //   places(man, move) → { part: folder } here         place(man, move, blob) what isn't plain files (git)
-//   live(man, move, report): the agents are here, all at once; changed(): something to show
+//   live(man, move, report, blob): the agents are here, all at once; lives(move): they are already; undone(move): it was called off
+//   hold(man, fn): fn, with nobody else at the same folders meanwhile; changed(): something to show
 class Side {
   constructor(dir, host) {
     this.dir = dir; this.host = host; this.recs = new Map(); this.at = new Map(); this.lines = new Map(); this.works = new Map();
@@ -202,6 +205,8 @@ class Side {
       return { state: r.state, bad: bad.length };
     });
   }
+  // It was put to work here, and then this Pylon ended before it said so: said now, before the other side can ask.
+  lived(r) { if (r.state !== 'placing' || !r.report || !this.host.lives(r)) return false; this.save(r, { state: 'placed', err: '' }); return true; }
   // All is here: put in its place. Goes on by itself; look says how it is.
   commit(id) {
     const r = this.get(id);
@@ -221,38 +226,43 @@ class Side {
     this.work(r.id, async () => {
       if (r.state !== 'placing') return;
       if (r.err) this.save(r, { err: '' });
-      const man = this.man(r.id), id = r.id, P = this.in(id, 'plan.json');
+      const man = this.man(r.id);
       if (!r.to) this.save(r, { to: this.host.places(man, r) });
-      let plan = KEEP.readJson(P, null, KEEP.isMap); // (made once: done again, it would take what's in place already for a change made here)
-      if (!plan) {
-        plan = {};
-        for (const [k, p] of Object.entries(man.parts)) {
-          if (!r.to[k]) continue;
-          const all = new Set([...Object.keys(p.files), ...Object.keys(this.base(k))]), git = [...all].some((f) => /(^|\/)\.git\//.test(f));
-          const here = (await F.list(r.to[k], git ? { all: true } : { only: [...all] })).files;
-          plan[k] = F.plan(here, p.files, this.base(k), p.left, r.peer.name);
-        }
-        KEEP.write(P, JSON.stringify(plan), { mode: 0o600 });
-      }
-      const off = () => r.state !== 'placing'; // (called off meanwhile)
-      for (const [k, steps] of Object.entries(plan)) { if (off()) return; await F.put(r.to[k], steps, man.parts[k].files, (h) => this.blob(id, h), this.in(id, 'was', encodeURIComponent(k)), man.parts[k].private, off); }
-      if (off()) return;
-      const more = await this.host.place(man, r, (h) => this.blob(id, h)) || {};
-      const report = Object.assign({ beside: Object.entries(plan).flatMap(([k, l]) => l.filter((x) => x.do === 'beside' || x.repo).map((x) => ({ part: k, p: x.repo || x.p, to: x.repo ? x.to.slice(0, x.to.indexOf(`(from ${r.peer.name})`) + `(from ${r.peer.name})`.length) : x.to }))).filter((x, i, l) => l.findIndex((y) => y.part === x.part && y.to === x.to) === i) }, more);
-      if (off()) return;
-      this.keepBase(man);
-      // Here it changes hands: nothing waits between the two, and cut off in between it's done again, to the same end.
-      this.host.live(man, r, report);
-      this.save(r, { state: 'placed', report });
-      fs.rmSync(this.in(id, 'blobs'), { recursive: true, force: true }); fs.rmSync(P, { force: true });
+      await this.host.hold(man, () => this.placed(r, man));
     });
+  }
+  async placed(r, man) {
+    const id = r.id, P = this.in(id, 'plan.json');
+    let plan = KEEP.readJson(P, null, KEEP.isMap); // (made once: done again, it would take what's in place already for a change made here)
+    if (!plan) {
+      plan = {};
+      for (const [k, p] of Object.entries(man.parts)) {
+        if (!r.to[k]) continue;
+        const all = new Set([...Object.keys(p.files), ...Object.keys(this.base(k))]), git = [...all].some((f) => /(^|\/)\.git\//.test(f));
+        const here = (await F.list(r.to[k], git ? { all: true } : { only: [...all] })).files;
+        plan[k] = F.plan(here, p.files, this.base(k), p.left, r.peer.name);
+      }
+      KEEP.write(P, JSON.stringify(plan), { mode: 0o600 });
+    }
+    const off = () => r.state !== 'placing'; // (called off meanwhile)
+    for (const [k, steps] of Object.entries(plan)) { if (off()) return; await F.put(r.to[k], steps, man.parts[k].files, (h) => this.blob(id, h), this.in(id, 'was', encodeURIComponent(k)), man.parts[k].private, off); }
+    if (off()) return;
+    const more = await this.host.place(man, r, (h) => this.blob(id, h)) || {};
+    const report = Object.assign({ beside: Object.entries(plan).flatMap(([k, l]) => l.filter((x) => x.do === 'beside' || x.repo).map((x) => ({ part: k, p: x.repo || x.p, to: x.repo ? x.to.slice(0, x.to.indexOf(`(from ${r.peer.name})`) + `(from ${r.peer.name})`.length) : x.to }))).filter((x, i, l) => l.findIndex((y) => y.part === x.part && y.to === x.to) === i) }, more);
+    if (off()) return;
+    this.keepBase(man);
+    // Here it changes hands: nothing waits between the two, and cut off in between it's done again, to the same end.
+    this.save(r, { report });
+    this.host.live(man, r, report, (h) => this.blob(id, h));
+    this.save(r, { state: 'placed', report });
+    fs.rmSync(this.in(id, 'blobs'), { recursive: true, force: true }); fs.rmSync(P, { force: true });
   }
   // Called off: never to be put in its place, whatever still comes.
   drop(id) {
     const r = this.get(id);
     if (!r) { this.save({ id, side: 'take', state: 'dropped', peer: {} }); return { state: 'dropped' }; }
     if (r.side !== 'take') throw no('That move is another one.');
-    if (r.state !== 'placed' && r.state !== 'dropped') { this.save(r, { state: 'dropped', undo: true }); this.undo(r); }
+    if (r.state !== 'placed' && r.state !== 'dropped' && !this.lived(r)) { this.save(r, { state: 'dropped', undo: true }); this.undo(r); }
     return { state: r.state };
   }
   // What was put in place before it was called off is taken out again, and what was there comes back.
@@ -261,12 +271,13 @@ class Side {
       await (this.lines.get(r.id) || null);
       const plan = KEEP.readJson(this.in(r.id, 'plan.json'), null, KEEP.isMap);
       if (plan) { const man = this.man(r.id); for (const [k, steps] of Object.entries(plan)) await F.undo(r.to[k], steps, man.parts[k].files, this.in(r.id, 'was', encodeURIComponent(k))); }
+      await this.host.undone(r);
       for (const n of ['plan.json', 'blobs', 'man.json']) fs.rmSync(this.in(r.id, n), { recursive: true, force: true });
       this.save(r, { undo: false });
     });
   }
   // After a start: what was being put in its place goes on, and what was being looked at.
-  again() { for (const r of this.recs.values()) { if (r.side === 'take' && r.state === 'placing') this.place(r); if (r.undo) this.undo(r); if (r.side === 'give' && r.state === 'scanning') this.scan(r); } }
+  again() { for (const r of this.recs.values()) { if (r.side === 'take' && r.state === 'placing' && !this.lived(r)) this.place(r); if (r.undo) this.undo(r); if (r.side === 'give' && r.state === 'scanning') this.scan(r); } }
   open() { return [...this.recs.values()].filter((r) => ['scanning', 'ready', 'staging', 'placing'].includes(r.state)); }
   // What the other Pylon asks over the link. peer: who it is, as this one knows it.
   async answer(peer, a) {
@@ -308,6 +319,8 @@ class Trips {
   step(t, step, more) { Object.assign(t, { step }, more); this.save(); }
   // Called off by the person: from the next step on. What's there already stays there.
   stop(id) { const t = this.get(id); if (!t || t.state !== 'on') return null; t.stop = true; this.save(); this.go(t); return t; }
+  // Without the other side's word, which can't be had: the agents here work again (moving-main.js, wake: their number says who's right).
+  giveUp(id) { const t = this.get(id); if (t && t.state === 'on') { Object.assign(t, { state: 'off', step: 'off', over: Date.now(), given: true }); this.save(); this.o.over(t); } }
   async run(t) {
     const here = { id: 'here', name: this.o.name() };
     const near = (a) => (a.op === 'read' ? this.side.read(t.id, a.l) : a.op === 'put' ? this.side.put(t.id, a.l, a.b) : a.op === 'give' ? this.side.give(t.id, a.what, t.peer) : a.op === 'offer' ? this.side.offer(t.id, a.head, t.peer) : this.side[a.op](t.id));
@@ -322,6 +335,7 @@ class Trips {
           if (!t.off) { t.off = Date.now(); this.save(); } // (said as: waiting for it)
           if (this.o.closing()) throw e;
           await wait(this.pace);
+          if (t.state !== 'on') throw no('Given up.', 'given');
         }
       }
     };
@@ -359,6 +373,7 @@ class Trips {
       this.step(t, 'done', { state: 'done', over: Date.now(), err: '' });
     } catch (e) {
       if (e.lost || this.o.closing()) throw e; // (goes on at the next start)
+      if (t.state !== 'on') return t;
       await this.off(t, e, G, T);
     }
     this.o.over(t);
@@ -425,4 +440,4 @@ class Trips {
   }
 }
 
-module.exports = { Side, Trips, CHUNK, VERSION };
+module.exports = { Side, Trips, CHUNK, VERSION, awayWords };

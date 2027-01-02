@@ -14,6 +14,7 @@ const PP = require('./phone-page');
 //   improve-main: pylonReport pylonRemote
 //   layout-main: vbarCommand floatOwner paneSite paneNow round layout stack radii
 //   main: devices apps settings mcp workspaces
+//   moving-main: moveAnswer
 //   notify-main: macIdle
 //   operate-main: uiAsked
 //   pages-commands: pageCommand
@@ -32,7 +33,7 @@ let TEST_COPY, testCommand, devices, linkJoin, usedThere, uiAsked, apps, stateSa
   sealer, settings, RELAY, pushState, sendPages, mcp, buildMenu, toast, forPhones, leaveHere, shutWindow, outside, pageBg,
   designCss, paneSite, connOfTab, macIdle, paneNow, round, RADIUS, layout, stack, radii, internal, setKeysFrom, workspaces,
   openScreen, watchDesign, giveKeys, closeScreen, wentIn, setTouchedAt, touched, seenTask, shelfStale, pylonReport, pylonRemote,
-  closeTab, isTask;
+  closeTab, isTask, moveAnswer;
 function take(o) {
   ({ TEST_COPY = TEST_COPY, testCommand = testCommand, devices = devices, linkJoin = linkJoin, usedThere = usedThere,
     uiAsked = uiAsked, apps = apps, stateSaid = stateSaid, command = command, noteCommand = noteCommand,
@@ -45,7 +46,7 @@ function take(o) {
     layout = layout, stack = stack, radii = radii, internal = internal, setKeysFrom = setKeysFrom, workspaces = workspaces,
     openScreen = openScreen, watchDesign = watchDesign, giveKeys = giveKeys, closeScreen = closeScreen, wentIn = wentIn,
     setTouchedAt = setTouchedAt, touched = touched, seenTask = seenTask, shelfStale = shelfStale, pylonReport = pylonReport,
-    pylonRemote = pylonRemote, closeTab = closeTab, isTask = isTask } = o);
+    pylonRemote = pylonRemote, closeTab = closeTab, isTask = isTask, moveAnswer = moveAnswer } = o);
 }
 
 // What Pylon's pages ask: its own layer ('ui'), its pages ('page'), apps ('app'). From another Mac's
@@ -163,7 +164,7 @@ function makeDevices() {
       touched: () => { setTouchedAt(Date.now()); touched(); },
       focused: (on) => { if (on) { if (keysTo !== 'side') giveKeys(tabs.active); seenTask(); shelfStale('', 'shown'); } },
       open: (url, wc) => { const t = tabs.all().find((x) => x.wc === wc); if (/^(https?|browser|app):/.test(url)) tabs.open(url, t ? { after: t, opener: t } : {}); },
-      say: (text) => toast(text), report: (name) => pylonReport(name), remote: (name, argv) => pylonRemote(name, argv),
+      say: (text) => toast(text), report: (name) => pylonReport(name), remote: (name, argv) => pylonRemote(name, argv), move: (peer, a) => moveAnswer(peer, a),
       // Back, on the page that stands for a website: the panel closes; a tab of its own closes.
       webBack: (wc) => { const a = tabs.active, t = tabs.all().find((x) => x.wc === wc); if (t && a === t) closeTab(t.id); else if (a && isTask(a)) a.wc.send('page:pane', { act: 'hide' }); },
       pageFor: async (url) => {

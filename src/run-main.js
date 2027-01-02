@@ -22,6 +22,7 @@ const SAID = require('./suggested');
 const SCR = require('./screens');
 const TROUBLE = require('./trouble');
 const NEEDS = require('./needs');
+const MOVING = require('./moving');
 // Handed in (main.js, give):
 //   agents-main: agentsLive goneNote
 //   ai-main: subagentEnv claudeDefaultModel agyModelsNow AI_NAME aiKey aiTrouble aiClear aiHit
@@ -386,6 +387,7 @@ function thinksWith(t) {
 function runTask(...a) { return outside(() => runTaskNow(...a)); }
 function runTaskNow(task, text, first, shown) {
   if (task.there) throw new Error('That agent works on another Mac.');
+  { const t = conns.task(task.id); if (t && t.away) throw new Error(MOVING.awayWords(t)); } // (never two at work)
   { const l = [].concat(shown || []);
     if (!first && !isQuitting() && shortHold(task.id, l, text, () => NEWS.held(task.id))) { NEWS.hold(task.id, Array.isArray(shown) ? l : [Object.assign({}, shown, { full: text })]); return; } }
   // A turn the user didn't start (a hook, another agent): what was selected when they last wrote isn't meant.

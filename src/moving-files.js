@@ -43,6 +43,7 @@ async function bytesIn(dir) {
   return n;
 }
 
+// o.kept(rel): that folder is in the project's versions, so it goes though it looks built.
 // o.skip(rel, isDir): not looked at, and not named (it goes another way). o.only: just these paths in it.
 async function list(root, o = {}) {
   const files = {}, left = [];
@@ -57,7 +58,7 @@ async function list(root, o = {}) {
       return;
     }
     if (e.isDirectory()) {
-      if (AGAIN.has(n)) { leave(rel, await bytesIn(p), 'again'); return; }
+      if (AGAIN.has(n) && !(o.kept && o.kept(rel))) { leave(rel, await bytesIn(p), 'again'); return; }
       if (BUILT.has(n) && !o.all && SOURCES.some((x) => fs.existsSync(path.join(path.dirname(p), x))) && !(o.kept && o.kept(rel))) { leave(rel, await bytesIn(p), 'again'); return; }
       await walk(rel);
       return;
@@ -66,6 +67,7 @@ async function list(root, o = {}) {
     const size = await fs.promises.lstat(p).then((s) => s.size, () => 0);
     if (mayHoldKey(n)) { leave(rel, size, 'key'); return; }
     if (n === 'config' && /(^|\/)\.git(\/modules\/.*)?$/.test(path.dirname(rel)) && keyInConfig(await fs.promises.readFile(p, 'utf8').catch(() => ''))) { leave(rel, size, 'key'); return; }
+    if (o.quick) { files[rel] = { s: size, h: '', m: 0 }; return; } // (only how much it is)
     try { files[rel] = await sumFile(p); } catch (x) { leave(rel, size, 'unread'); }
   };
   const walk = async (rel) => {

@@ -46,6 +46,7 @@ made for one piece of work.)
 | projectjobs-main.js | a project's jobs, kept from the messages between its agents |
 | agents-main.js | agents made, moved, renamed, archived |
 | guests-main.js | guests, and agents of others |
+| moving-main.js | agents and projects that go to another Pylon, and back (docs/MOVING.md) |
 | devices-main.js | other Macs and phones, and what they may ask |
 | run-main.js | a turn: its program, started, followed, ended |
 | hooks-main.js | hooks and watches, as messages |

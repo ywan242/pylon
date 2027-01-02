@@ -8,7 +8,7 @@ module.exports = new Set(`
   run run-start run-end call call-start
   ask show screen look browse image images sound tools skill skills crew
   agents tasks hooks hook watch on trigger triggers check-edits
-  project projects product products changes workspaces access devices remote email pylon
+  project projects product products changes workspaces access devices move remote email pylon
   app apps note notes file files sheet sheets calendar cal design designs dashboard dashboards
   video videos card cards cloud
 `.trim().split(/\s+/));
