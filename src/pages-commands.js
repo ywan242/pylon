@@ -427,7 +427,7 @@ async function pageCommand(t, cmd, arg) {
       const p = paneNow() || (paneSite() || {}).t;
       if (!p || p.id !== a.tab) return false;
       if (a.what === 'back') p.step(-1);
-      if (a.what === 'reload') { if (p.wc.isLoading()) p.wc.stop(); else p.wc.reload(); }
+      if (a.what === 'reload') p.reload(true);
       keysHere(p);
       return true;
     }
