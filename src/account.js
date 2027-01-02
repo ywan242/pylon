@@ -88,7 +88,7 @@ class Account {
   // step: '', 'browser' (waiting for them there), 'code' (to type), 'new' (the address is right and has no account: ask), 'checking'.
   state() {
     const x = this.now;
-    return { on: !!this.where(), signedIn: !!this.in(), who: this.who(), step: x ? x.step : '', fault: this.fault && (FAULTS[this.fault] || this.fault),
+    return { on: !!this.where(), signedIn: !!this.in(), who: this.who(), step: x ? x.step : '', google: !!x && x.way === 'google', fault: this.fault && (FAULTS[this.fault] || this.fault),
       address: (x ? x.address : this.left.address) || '', word: (x ? x.word : this.left.word) || '', say: (x && x.say) || '', triesLeft: x ? x.tries : undefined, resendAt: x ? x.resendAt : undefined, knownBy: (x && x.knownBy) || [] };
   }
 

@@ -31,7 +31,7 @@ For a page: `account-state`, and the event `account` says look again. It gives
 `{ on, browser, signedIn, who: { name, address, way }, step, fault, word, address, say, triesLeft, resendAt, knownBy }`.
 
 - `on`: false: show nothing. `browser`: false on another Mac's screen: only the address and its code work there.
-- `step`: `''`; `browser` (waiting for them there); `checking`; `code` (to type; `address` is where it went); `new` (the address is theirs and has no account:
+- `step`: `''`; `browser` (waiting for them there; `google`: on Google's page, else on Identity's, with every way); `checking`; `code` (to type; `address` is where it went); `new` (the address is theirs and has no account:
   make one, or open the one they have. `knownBy` has `google` when that address is known by Google).
 - `say`: the service's own sentence for this step (a wrong code). `fault`: how the last try ended, in words. `resendAt`: from when a new code can be asked for (ms).
 - `word`: the fixed word of the last refusal (`wrong_code`, `wrong_link`, `too_soon`, `too_many`, `bad_address`, `offline`, `refused`, `late`, `over`…), else `''`.

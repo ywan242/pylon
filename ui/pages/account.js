@@ -33,7 +33,7 @@ function acctRows(first) {
     return aRow(mark, esc(w.address), first ? '' : 'Agents sign up for services with it.', first ? aBtn('Sign out', 'out') : '');
   }
   if (at === 'browser') return v.step === 'checking' ? aRow('', 'Google account', '', '<span class="st">Checking…</span>' + aBtn('Cancel', 'cancel'))
-    : aRow('', 'Finish in your browser', 'Pick your Google account there.', aBtn('Open again', 'google') + aBtn('Cancel', 'cancel'));
+    : aRow('', 'Finish in your browser', v.google ? 'Pick your Google account there.' : 'Sign in there.' /* (an agent's card opened it: any way) */, aBtn('Open again', 'google') + aBtn('Cancel', 'cancel'));
   if (at === 'code') return acctCode();
   if (at === 'new') return aRow(MAIL, esc(A.proven || v.address), aBad(v.fault || (v.word && v.say)) || 'No account with it yet.', `<button class="ui-button" data-act="acct-do" data-what="new"${v.step === 'checking' ? ' disabled' : ''}>Make a new account</button>`)
     + (A.other ? acctWays() : aRow(IN, 'You already have an account', 'This address is added to it.', aBtn('Sign in another way', 'other')));
