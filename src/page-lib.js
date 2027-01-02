@@ -429,6 +429,18 @@ function lib() {
     const top = topAt(el, px, py);
     return !!top && owns(el, top);
   }
+  // A custom checkbox can draw its tick on an unnamed sibling and toggle the
+  // native box from that sibling's listener. Keep the same hit path guard.
+  function drawnTick(el, layers) {
+    if (!el.matches('input[type=checkbox]') || !layers.length) return false;
+    const mark = layers[layers.length - 1];
+    if (mark.parentElement !== el.parentElement || mark.textContent.trim()) return false;
+    const named = '[aria-label],[aria-labelledby],[title],[alt],[role],[tabindex],a[href],button,input,select,textarea';
+    if (mark.matches(named) || mark.querySelector(named)) return false;
+    const b = el.getBoundingClientRect(), r = mark.getBoundingClientRect();
+    return r.width <= 48 && r.height <= 48 && r.left >= b.left - 8 && r.right <= b.right + 8 &&
+      r.top >= b.top - 8 && r.bottom <= b.bottom + 8;
+  }
   // Places to click an element, best first: on its own text (the widest runs), then across it.
   function spots(el, b) {
     if (b.width * b.height <= 400) return [];
@@ -601,17 +613,18 @@ function lib() {
     const layers = [], top = topAt(h, x - o.x, y - o.y);
     if (!top || overAt(h, x - o.x, y - o.y)) return covered ? 'covered' : 'moved';
     if (!owns(h, top, layers)) return covered ? { cover: coverOf(top, h) } : 'moved';
+    const tick = drawnTick(h, layers);
     let down = false; // it was on it when pressed: what the page does from there on is its own
     const f = (e) => {
       if (down && armed && !armed.stopped) return;
       const hit = e.composedPath()[0], now = [];
       const on = hit && hit.nodeType === 1 && owns(h, hit, now) &&
-        now.length === layers.length && now.every((n, i) => n === layers[i]);
+        now.length === layers.length && now.every((n, i) => n === layers[i]) && (!tick || drawnTick(h, now));
       if (on && !(armed && armed.stopped) && stillIs(el, sig, true) !== 'other') down = true; else stop(e);
     };
     hold(win === window ? [[window, f]] : [[win, f], [window, stop]]);
     // A sibling that looks passive may have its own scripted click handler.
-    return layers.length ? { layers: layers.map(ref), cover: coverOf(top, h) } : '';
+    return layers.length && !tick ? { layers: layers.map(ref), cover: coverOf(top, h) } : '';
   }
   // What Enter presses: the button or link that has focus, or the button that sends the form of
   // the field that has it (r: the field, else the one with focus).
