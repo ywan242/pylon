@@ -15,6 +15,7 @@ const { real, sendFile } = require('./home');
 const { keepTyped, typedIn } = require('./typed');
 const DOCK = require('./dock');
 const OUT = require('./app-out');
+const { loadAgain } = require('./old-page');
 
 const EARLY_MS = 5000; // said to a page not made here yet: kept this long
 const KEEP_VIEWS = 10; // pages not on screen that stay as they are, for coming back to
@@ -443,7 +444,9 @@ class There extends EventEmitter {
       const url = `browser://site/?state=web&by=${encodeURIComponent(this.home.name)}&what=${encodeURIComponent(it.what || '')}&back=${it.back ? 1 : ''}`;
       if (!x.url) { x.url = url; wc.loadURL(url).catch(() => {}); }
     } else {
-      if (x.n !== it.n) { x.n = it.n; x.url = it.u; x.files.clear(); wc.loadURL(it.u).catch(() => {}); }
+      // An app's page that loads again (its files changed) shows what it showed until the new one is drawn, as on the home.
+      const again = x.n >= 0 && x.url === it.u && /^app:/.test(it.u);
+      if (x.n !== it.n) { x.n = it.n; x.url = it.u; x.files.clear(); if (again) { x.loading = true; loadAgain(wc, x.view.getVisible()); } else wc.loadURL(it.u).catch(() => {}); }
       if (x.z !== it.z) { x.z = it.z; wc.setZoomFactor(it.z || 1); }
     }
     if (!x.view.getVisible()) x.view.setVisible(true);
