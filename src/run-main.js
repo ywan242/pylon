@@ -778,7 +778,7 @@ function wireTask(id, r) {
       // It ended on the AI's trouble: the task waits (what's queued too), and goes on once it's over.
       const h = r.aiHit;
       r.aiHit = null;
-      conns.updateTask(id, { status: 'waits', waiting: 'ai', error: '', jobs: jobOn(t, { said: t.answer || '', status: 'done' }), steps: steps.map((x) => (x.state === 'run' ? Object.assign({}, x, { state: 'error', out: x.out || 'Stopped.' }) : x)) });
+      conns.updateTask(id, { status: 'waits', waiting: 'ai', ...OUT.only(false), error: '', jobs: jobOn(t, { said: t.answer || '', status: 'done' }), steps: steps.map((x) => (x.state === 'run' ? Object.assign({}, x, { state: 'error', out: x.out || 'Stopped.' }) : x)) });
       USE.ended(id, 'waits', h.text, t.turnAt ? Date.now() - t.turnAt : undefined, h.tr.kind);
       sendNowAt.delete(id);
       { const p = t.kind === 'agent' && codeOf(t); if (p) projects().hold(p.id, id, `${taskName(t)} waits for its AI. Its next turn goes on with them.`).catch((e) => console.error('A copy of', p.name, e.message)); }

@@ -25,6 +25,9 @@ class SignedOut extends EventEmitter {
     return this.here && tr && tr.kind === 'signedout' && NETWORK.test(said) && !SURELY.test(said) ? { kind: 'offline' } : tr;
   }
 
+  // Kept with a task that waits: only its message does, no turn was cut. After a restart that goes, and no turn before it.
+  only(yes) { return this.here ? { onlyQueue: yes } : {}; }
+
   // A turn just ended on it. Nothing done since counts any more.
   hit(t) { if (this.asks(t)) { t.refused = !!t.again; t.signed = false; } }
   // What its own program says of it (st: { found, signedIn }). Not there, or not signed in: sure at once. Signed in, and refused:

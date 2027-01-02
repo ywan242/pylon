@@ -20,7 +20,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-ai-out-'));
 
 /* ---------- The world ---------- */
 const AI = { found: true, signedIn: true, says: '' }; // says: the error each turn ends on, '' when it works
-const noted = [], pinged = [], runs = {};
+const noted = [], pinged = [], runs = {}, given = {};
 const { explain } = require('../src/claude');
 const load = Module._load, src = path.join(__dirname, '..', 'src');
 let away = true, using = [], idle = 1e7;
@@ -38,7 +38,8 @@ const OUT = require('../src/ai-out'), A = require('../src/ai-main'), F = require
 OUT.soon = 40; OUT.later = 400;
 const TASKS = [], runners = new Map(), lastTurn = new Map(), conns = { tasks: TASKS, task: (id) => TASKS.find((t) => t.id === id), updateTask: (id, x) => Object.assign(conns.task(id), x) };
 // A turn, as run-main.js ends one.
-function runTask(t) {
+function runTask(t, text) {
+  (given[t.id] = given[t.id] || []).push(text || '');
   const r = { busy: true }; runners.set(t.id, r); runs[t.id] = (runs[t.id] || 0) + 1; t.status = 'running';
   r.end = () => {
     if (!r.busy) return;
@@ -51,7 +52,7 @@ function runTask(t) {
 const sign = { claude: Object.assign(new EventEmitter(), { now: () => null }), codex: Object.assign(new EventEmitter(), { now: () => null }), antigravity: { now: () => null } };
 const devices = { home: { using: () => [], seated: () => [], note: (x) => { noted.push(x); return { on() {}, show() {}, close() {} }; } }, phones: { tell() {}, wants: () => true, using: () => using, ping: (x) => pinged.push(x) } };
 const ws = { of: () => ({ name: 'Personal' }) }, one = { q: 'x', task: 'z', at: 1 }, needsList = () => [one];
-A.take({ trace() {}, sendPages() {}, pushState() {}, TEST_COPY: true, taskRunners: runners, conns, findAgy: async () => ({ ok: false }), agyAuth: async () => ({}), settings: { get: (k) => ({ agent: 'claude', models: {}, efforts: {} }[k]) }, mcp: { port: 1 }, signIns: sign, conf: { token: '' }, signInTabs: {}, checkSetup() {}, lastTurn, runTask, sendQueued: (id) => { const t = conns.task(id); t.queue = []; runTask(t); } });
+A.take({ trace() {}, sendPages() {}, pushState() {}, TEST_COPY: true, taskRunners: runners, conns, findAgy: async () => ({ ok: false }), agyAuth: async () => ({}), settings: { get: (k) => ({ agent: 'claude', models: {}, efforts: {} }[k]) }, mcp: { port: 1 }, signIns: sign, conf: { token: '' }, signInTabs: {}, checkSetup() {}, lastTurn, runTask, sendQueued: (id) => { const t = conns.task(id); const q = t.queue; t.queue = []; runTask(t, q.join()); } });
 F.take({ aiTrouble: A.aiTrouble, aiKey: A.aiKey, aiLook: A.aiLook, agentStatus: A.agentStatus, signIns: sign, taskName: (t) => t.name, sendPages() {}, devices, needsList, file: (n) => path.join(dir, n), conns, workspaces: ws, wsOfTask: () => 'personal' });
 N.take({ usedThere: () => null, inFront: () => false, conns, devices, needsNow: () => false, waitsFor: () => null, runAsk: () => null, openNow: () => false });
 global.win = null;
@@ -65,7 +66,7 @@ const signIn = () => { AI.signedIn = true; AI.found = true; AI.says = ''; sign.c
 function anew(x) {
   for (const t of A.aiTrouble.values()) clearTimeout(t.timer);
   A.aiTrouble.clear(); runners.clear(); TASKS.length = 0; noted.length = 0; pinged.length = 0; OUT.forget('claude');
-  for (const k of Object.keys(runs)) delete runs[k];
+  for (const o of [runs, given]) for (const k of Object.keys(o)) delete o[k];
   Object.assign(AI, { found: true, signedIn: true, says: '' }, x); away = true; using = []; idle = 1e7;
 }
 const SAYS = 'Failed to authenticate. API Error: 401 {"error":{"type":"authentication_error","message":"OAuth token has been revoked"}}';
@@ -129,6 +130,10 @@ async function server() {
   await until(() => rows().length, 'asked'); await wait(60); assert.deepEqual([noted.length, pinged.length], [1, 1], 'told once over a restart');
   conns.task('Travel').status = 'stopped'; assert.equal(rows().length, 0); await until(() => !OUT.told.claude, 'forgotten');
   runTask(job('Orders')); await until(() => noted.length === 2, 'told anew');
+
+  // …and one whose message waits, no turn of it cut: it gets that, and no "carry on" before it.
+  anew({ signedIn: false, says: 'Not logged in' }); job('Travel', { status: 'waits', ...OUT.only(false) }); job('Orders', { status: 'waits', queue: ['Add up'], ...OUT.only(true) }); A.aiResume();
+  await until(() => rows().length && rows()[0].detail.includes('1 more'), 'asked'); signIn(); await until(() => conns.task('Orders').status === 'done', 'goes on'); assert.deepEqual([given.Orders, given.Travel.length], [['Add up'], 2]);
 
   // Whoever goes first is stopped by the person: the next one goes, and the rest.
   anew({ signedIn: false, says: 'Not logged in' }); runTask(job('Travel')); runTask(job('Orders')); await until(() => rows().length && rows()[0].detail.includes('1 more'), 'asked');

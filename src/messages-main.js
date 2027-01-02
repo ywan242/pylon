@@ -1,5 +1,6 @@
 'use strict';
 const os = require('os');
+const OUT = require('./ai-out');
 const SV = require('./services');
 const { inWs } = require('./connections');
 const crypto = require('crypto');
@@ -778,7 +779,7 @@ function replyTask(task, text, files, more) {
   const ai = aiOf(task);
   if (ai) {
     if (!ai.tasks.has(task.id)) ai.tasks.set(task.id, task.status === 'waits' ? 'turn' : 'queue');
-    if (task.status !== 'waits') conns.updateTask(task.id, { status: 'waits', waiting: 'ai' });
+    if (task.status !== 'waits') conns.updateTask(task.id, Object.assign({ status: 'waits', waiting: 'ai' }, OUT.only(true)));
     toQueue(task.id, Object.assign({ text, files }, more));
     return true;
   }

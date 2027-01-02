@@ -396,7 +396,7 @@ function aiResume() {
     if (x.status !== 'waits' || x.archived) continue;
     const k = aiKey(x);
     if (!aiTrouble.has(k)) aiTrouble.set(k, { kind: 'offline', tries: 1, since: Date.now(), until: 0, tasks: new Map() });
-    aiTrouble.get(k).tasks.set(x.id, 'turn');
+    aiTrouble.get(k).tasks.set(x.id, OUT.here && x.onlyQueue && (x.queue || []).length ? 'queue' : 'turn');
   }
   for (const k of aiTrouble.keys()) aiTry(k);
   if (OUT.here) { OUT.resumed = true; aiChanged(); }
