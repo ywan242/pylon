@@ -10,7 +10,7 @@ const { serveFile, TYPES } = require('./serve-file');
 const { argsOf, helpOf } = require('./apps');
 const AD = require('./app-data');
 const gpu = require('./gpu');
-const { loadAgain } = require('./old-page');
+const { makeAppPages } = require('./app-pages');
 const OUT = require('./app-out');
 const { AppSeller, no: sellerNo } = require('./app-seller');
 const BEGUN = require('./begun');
@@ -122,21 +122,16 @@ function setupApps(M) {
     } finally { run.end(); }
   }
 
-  // What a page of the app shows: every tab and view on app://<cmd>/.
-  function appViews(cmd) {
-    const out = [];
-    for (const t of M.tabs().all()) if (!t.wc.isDestroyed() && hostIn(t.wc.getURL()) === cmd) out.push(t.wc);
-    return out;
-  }
-  const onShow = (wc) => { const t = M.tabs().all().find((x) => x.wc === wc); return !!t && t.view.getVisible(); };
   const hostIn = (u) => { try { const x = new URL(u); return x.protocol === 'app:' ? x.hostname : ''; } catch (e) { return ''; } };
   const hostOf = hostIn;
   // A page's app and where it runs.
   const pageOf = (u, ws) => ({ cmd: hostIn(u), sp: ws });
-  function toPages(cmd, msg) { for (const wc of appViews(cmd)) wc.send('app:event', msg); }
+  // Its open pages, on every screen that shows its workspace (app-pages.js).
+  const pages = makeAppPages({ wsNow: M.wsNow, hostIn });
+  const toPages = (sp, cmd, msg) => pages.send(sp, cmd, 'app:event', msg);
 
   function emit(sp, app, event, values, caller) {
-    if (sp === M.wsNow()) toPages(app.cmd, { event, values });
+    toPages(sp, app.cmd, { event, values });
     // The task that caused it, so what an agent did doesn't set off its own hooks.
     const data = Object.assign({}, values || {}, caller && caller.task ? { task: caller.task } : {});
     try { M.bundle(sp).tell('app:' + app.cmd, event, data); } catch (e) { /* no hooks for it */ }
@@ -208,7 +203,7 @@ function setupApps(M) {
   // The seller's calls (account.js): only for an app made in this Pylon and shared with nobody, and only while its page, or a command in a job of
   // the user's own, waits for it. A page Pylon opened for a job may do that for anyone's. Whose its files are: app-seller.js.
   const sellers = new AppSeller({ file: path.join(require('electron').app.getPath('userData'), 'seller-apps.json'), tasks: () => M.conns().tasks, prompt: M.prompt, stale: (ws, cmd) => runner.reload(ws, cmd),
-    again: (ws, cmd) => { if (ws === M.wsNow()) for (const wc of appViews(cmd)) loadAgain(wc, onShow(wc)); } });
+    again: (ws, cmd) => pages.again(ws, cmd) });
   BEGUN.told(() => sellers.came());
   const sells = (ws, cmd) => { try { return store(ws).get(cmd).needs.includes('seller'); } catch (e) { return false; } };
   function seller(ws, app, service, p, call, code) {
@@ -224,23 +219,19 @@ function setupApps(M) {
   const runner = makeAppRunner({ store, conn: connCall, emit, notify, log, web: M.web, ai: M.ai, image: M.image, seller, page: pageRun });
 
   // Item changes reach open pages (anyone's edit, a function's, a shared one coming in).
-  function onItem(sp, ev) { if (sp === M.wsNow()) toPages(ev.cmd, { event: 'item.changed', values: { item: ev.id, values: ev.item, by: (ev.by && ev.by.name) || ev.by || '' } }); }
+  function onItem(sp, ev) { toPages(sp, ev.cmd, { event: 'item.changed', values: { item: ev.id, values: ev.item, by: (ev.by && ev.by.name) || ev.by || '' } }); }
   // Its files changed: its functions load again and its pages reload (an app being built shows
   // each change as it's made).
   // Its data/ edited from outside (an agent, with any tool): a page that listens for data.changed
   // reads it again itself; any other page reloads (page-preload.js).
-  function onData(sp, ev) {
-    if (sp !== M.wsNow()) return;
-    for (const wc of appViews(ev.cmd)) wc.send('app:data', { files: ev.files || [ev.file] });
-  }
+  function onData(sp, ev) { pages.send(sp, ev.cmd, 'app:data', { files: ev.files || [ev.file] }); }
   const checkData = (sp, cmd, files) => runner.checkData(sp, cmd, files);
   function onFiles(sp, ev) {
     runner.reload(sp, ev.cmd);
     sellers.changed(sp, ev.cmd, store(sp).folder(ev.cmd));
     if (/^(page[\\/]|app\.json)/.test(ev.file) || !ev.file) stopJobs(ev.cmd, sp);
-    if (sp !== M.wsNow()) return;
-    if (/^(page[\\/]|app\.json)/.test(ev.file) || !ev.file) for (const wc of appViews(ev.cmd)) loadAgain(wc, onShow(wc));
-    M.pushState();
+    if (/^(page[\\/]|app\.json)/.test(ev.file) || !ev.file) pages.again(sp, ev.cmd);
+    if (pages.shown(sp)) M.pushState();
   }
 
   /* ---------- Its page ---------- */
@@ -316,7 +307,7 @@ function setupApps(M) {
       M.pushState();
       return true;
     }
-    if (op === 'again') { loadAgain(e.sender, onShow(e.sender)); return true; } // its data changed, and it doesn't listen for that
+    if (op === 'again') { pages.againOne(e.sender); return true; } // its data changed, and it doesn't listen for that
     if (op === 'toast') { M.toast(String(a || '').slice(0, 200)); return true; }
     // A page job's answer: only from the hidden page Pylon opened for jobs.
     if (op === 'job-done') { if (!e.sender.jobPage) throw new Error('Not allowed'); return jobDone(a); }

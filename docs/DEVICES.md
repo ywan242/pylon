@@ -31,7 +31,7 @@ Worth knowing when you change something:
 - A new way for main to talk to a page: use `wc.send`, `sendPages`, `send`; they find the copy in use.
   The window's size is `winSize()`, whether the user is looking is `inFront()`: not `win`'s own.
 - `sendPages` reaches every open screen, `pagesHere` only the one that asked. Something that changed
-  for everyone: `SCR.each(fn)`. Work that goes on after what asked for it (an agent's run): `outside(fn)`,
+  for everyone: `SCR.each(fn)`. An app's open pages: `src/app-pages.js`, on every screen that shows its workspace. Work that goes on after what asked for it (an agent's run): `outside(fn)`,
   or it stays in that screen.
 - A card that asks shows on every screen with its task. The first answer counts; the others say who
   answered (`answered`). Send the card's id with an answer (`q`), so a late click does nothing.

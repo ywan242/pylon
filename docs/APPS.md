@@ -275,7 +275,8 @@ Every app follows these rules:
    reads. A function's own `ctx.data.write` gets the schema check too, and throws if it doesn't fit.
 4. **Its page shows changes from outside.** Read data when it's needed; keep no copy that a save
    would write back over someone else's edit. A page that listens for `data.changed` reads again
-   itself (keeping what the person was typing); one that doesn't is reloaded.
+   itself (keeping what the person was typing); one that doesn't is reloaded. Also where it's open on a
+   device that uses this Pylon (docs/DEVICES.md).
 5. **Functions stay conveniences:** each reads the files fresh, does one thing, and writes them
    back. `pyl apps files <cmd>` gives an agent the folder and each file's `about` and shape.
 6. **What runs on its own isn't trusted from data alone.** If something runs without the user
