@@ -22,7 +22,7 @@ const SV = require('./services');
 const OUT = require('./out-of-sight');
 const { findClaude, loginEnv, cleanEnv } = require('./claude');
 const { findCodex, codexAuth, liveModel: codexLiveModel } = require('./codex');
-const { SignIn } = require('./signin');
+const FAR = require('./signin-far'); // signing in to an AI, and the same on a server
 const { Settings } = require('./settings');
 const { Vault } = require('./vault');
 const { Cards } = require('./cards');
@@ -592,7 +592,7 @@ async function start() {
   for (const w of workspaces.list()) bundle(w.id);
   useWs(wsNow());
   if (welcomeDue()) setWelcoming(true);
-  else try { ensureAssistant(); } catch (e) { console.error('Assistant:', e); }
+  if (FAR.on || !welcomeDue()) try { ensureAssistant(); } catch (e) { console.error('Assistant:', e); }
   // A website signing out can set off hooks in any workspace that has it.
   conns.on('state', (c, was) => { if (c.kind === 'web' && was === 'ok' && c.state === 'needs') for (const B of WS.values()) B.hooks.event(c.id, 'signed_out', { name: c.name, note: c.stateNote || '' }); });
   // Connections' watches (src/watch.js): what's new on them, as events for agents' hooks.
@@ -682,13 +682,11 @@ async function start() {
   conf.livePort = mcp.port; conf.sock = mcp.sock;
   writeJson('connect.json', conf);
   writeJson('tools.json', { version: VERSION, instructions: INSTRUCTIONS, tools: tools.list });
-  const openScript = path.join(app.getAppPath(), 'bin', 'pylon-open');
-  signIns.claude = new SignIn({ id: 'claude', name: 'Claude Code', args: ['auth', 'login'], find: findClaude, openScript });
-  signIns.codex = new SignIn({ id: 'codex', name: 'Codex', args: ['login'], find: findCodex, openScript });
-  signIns.antigravity = new SignIn({ id: 'antigravity', name: 'Antigravity', args: ['login'], find: findAgy, openScript });
+  const signIn = (id, name, args, find) => { signIns[id] = FAR.make({ id, name, args, find, openScript: path.join(app.getAppPath(), 'bin', 'pylon-open'), dir: app.getPath('userData') }); };
+  signIn('claude', 'Claude Code', ['auth', 'login'], findClaude); signIn('codex', 'Codex', ['login'], findCodex); signIn('antigravity', 'Antigravity', ['login'], findAgy);
   for (const [id, s] of Object.entries(signIns)) {
     s.on('open', (url) => onSignInOpen(id, url));
-    s.on('note', (n) => sendPages('login', { id, state: 'waiting', url: s.url, note: n }));
+    s.on('note', (n) => sendPages('login', Object.assign({ id, state: 'waiting', url: s.url }, s.now(), { note: n })));
     s.on('done', (r) => onSignInDone(id, r));
   }
 

@@ -22,6 +22,9 @@ rm -rf "$HOME/.local/lib/node" && mv "$HOME/.local/lib/node-$V-darwin-$A" "$HOME
 for b in node npm npx; do ln -sf "$HOME/.local/lib/node/bin/$b" "$HOME/.local/bin/$b"; done`;
 const NODE = `command -v node >/dev/null || { if [ -x "${BREW[0]}" ] || [ -x "${BREW[1]}" ]; then brew install node; else ${NODE_TARBALL.replace(/\n/g, '\n')}\nfi; }`;
 
+// On a server npm's own place is another (~/.npm-global), so Codex's updater would put the new one beside the one in use.
+const CODEX = `${NODE}\nnpm install -g --prefix "$HOME/.local" @openai/codex`;
+
 // kind: 'tool' (Setup) or 'agent' (Agents). cmd: the command it puts on the PATH. needs: what
 // must be there first. how: 'run' (a script, here), 'apple' (Apple's own installer window),
 // 'terminal' (the user types the Mac's password there).
@@ -44,7 +47,7 @@ const TOOLS = [
   // update: its own updater. A newer agent knows the newest models (an older Claude Code takes
   // "fable" to an older Fable), so Pylon keeps them current.
   { id: 'claude', kind: 'agent', name: 'Claude Code', cmd: 'claude', install: 'curl -fsSL https://claude.ai/install.sh | bash', update: 'claude update', check: 'claude --version' },
-  { id: 'codex', kind: 'agent', name: 'Codex', cmd: 'codex', install: `${NODE}\nnpm install -g --prefix "$HOME/.local" @openai/codex`, update: 'codex update', check: 'codex --version' },
+  { id: 'codex', kind: 'agent', name: 'Codex', cmd: 'codex', install: CODEX, update: process.platform === 'linux' ? CODEX : 'codex update', check: 'codex --version' },
   { id: 'antigravity', kind: 'agent', name: 'Antigravity', cmd: 'agy', install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', update: 'agy update', check: 'agy --version' },
 ];
 
