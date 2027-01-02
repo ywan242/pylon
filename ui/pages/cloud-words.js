@@ -160,11 +160,12 @@ function cpOwn(v, r, ui, now) {
   sections.push(cpMachine(r, ui, now));
   return { title: r.title, back: true, live: cpLive(r), sections, fine: [] };
 }
-const cpOnly = (a, p, files) => [a + p > 0 && `${cpList([a && cpN(a, 'agent'), p && cpN(p, 'project')].filter(Boolean))} ${a + p === 1 ? 'is' : 'are'} only there and can’t move.`, files.length > 0 && `Left there, may hold keys: ${files.join(', ')}.`, `Its last backup keeps ${a + p + files.length === 1 ? 'it' : 'them'}.`].filter(Boolean).join('\n');
+// lost: [{ ws, what: [in words] }], what no move takes along.
+const cpOnly = (a, p, files, lost) => [a + p > 0 && `${cpList([a && cpN(a, 'agent'), p && cpN(p, 'project')].filter(Boolean))} ${a + p === 1 ? 'is' : 'are'} only there and can’t move.`, files.length > 0 && `Left there, may hold keys: ${files.join(', ')}.`, ...lost.map((x) => `Doesn’t move from ${x.ws}: ${x.what.join('; ')}.`), `Its last backup keeps ${a + p + files.length + lost.reduce((n, x) => n + x.what.length, 0) === 1 ? 'it' : 'them'}.`].filter(Boolean).join('\n');
 // Being removed: the question, its agents on their way back, and what can go wrong with it.
 function cpLeaving(r, ui, x, now) {
   const t = `Remove ${r.title}?`, no = { label: 'Cancel', cls: 'quiet', x: x({ do: 'stay' }) }, go = (label, more) => ({ label, cls: 'danger', x: x({ do: 'remove', keep: true, ...more }) }), l = r.leaving;
-  if (l && (l.left || l.projects || (l.files || []).length)) return [{ icon: 'cloud', t, d: cpOnly(l.left, l.projects || 0, l.files || []), acts: [no, go('Remove', { now: true })] }];
+  if (l && (l.left || l.projects || (l.files || []).length || (l.lost || []).length)) return [{ icon: 'cloud', t, d: cpOnly(l.left, l.projects || 0, l.files || [], l.lost || []), acts: [no, go('Remove', { now: true })] }];
   if (l && l.off) return [{ icon: 'cloud', t, d: 'It doesn’t answer, so nothing can move from it. Its last backup keeps what’s there.', acts: [no, go('Remove anyway', { now: true })] }];
   if (l) { const m = r.moves.filter((y) => y.dir === 'back' && y.state === 'on').map((y) => cpMove(r, y)); return [...m, { icon: 'cloud', t: r.title, d: 'It’s removed once everything is back.', st: m.length ? null : cpWork('Looking'), acts: [{ label: 'Stop', x: x({ do: 'stay' }) }] }]; }
   if (ui.sure === 'nokey' || ui.sure === 'failed') return [{ icon: 'cloud', t, d: r.backup.last ? `No new backup can be made. The last one is from ${cpWhen(r.backup.last, now)}.` : 'There is no backup of it.', bad: true, acts: [{ ...no, x: null, ui: ['sure', ''] }, ...(r.backup.last ? [{ ...go('Remove, keep that one', { keep: 'last', now: true }), cls: '' }] : []), { label: 'Remove without a backup', cls: 'danger', ui: ['none'] }] }];

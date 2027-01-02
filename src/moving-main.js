@@ -439,11 +439,20 @@ async function moveAnswer(peer, a) {
   const op = a && a.op;
   if (op === 'hello') { settleHands(a.hands, peer); return { v: VERSION, hands: handsNow() }; }
   if (op === 'units') return unitsOf(a.name);
-  if (op === 'what') return { what: whole(a.what || {}), all: whatsHere(), ...(a.holds && { holds: await holding() }) };
+  if (op === 'what') return { what: whole(a.what || {}), all: whatsHere(), ...(a.holds && { holds: await holding(), lost: losing() }) };
   return side.answer(peer, a);
 }
 // The workspaces here whose apps keep anything, by name.
 async function holding() { const out = []; for (const w of workspaces.list()) if (await T.holds(bundle(w.id))) out.push(w.name); return out; }
+// What no move takes along, for each workspace with any (moving-things.js, lost): the user is asked before this Pylon is removed.
+function losing() {
+  const ours = (t) => !t.assistant && !t.hidden && !buildsPylon(t), P = projects();
+  return workspaces.list().map((w) => {
+    const l = conns.tasks.filter((t) => wsOfTask(t) === w.id), ps = P.items.filter((p) => p.ws === w.id && !p.arriving && !ofPylon(p));
+    return { ws: w.name, what: T.lost(bundle(w.id), { tasks: l.filter((t) => t.kind !== 'agent' && !t.archived && !t.hidden).length, agents: l.filter((t) => t.kind === 'agent' && t.archived && !t.away && ours(t)).length,
+      projects: ps.filter((p) => p.archived).length, aside: ps.filter((p) => !p.archived && T.filled(path.join(P.dir(p.id), 'Set aside'))).map((p) => p.name) }) };
+  }).filter((x) => x.what.length);
+}
 const whatsHere = () => ({ agents: agentsLive().filter((t) => !t.assistant && !t.hidden && !buildsPylon(t)).map((t) => ({ id: t.id, name: t.name, ws: workspaces.of(wsOfTask(t)).name, project: (projectOf(t) || { name: '' }).name, under: (agentOf(t.parent) || { name: '' }).name, away: t.away ? t.away.to : '', going: !!t.away && !t.away.sure, busy: isBusy(t) })),
   projects: projects().live().filter((p) => !ofPylon(p)).map((p) => ({ id: p.id, name: p.name, ws: workspaces.of(p.ws).name })) });
 const held = new Map(); // trip → what it holds the connection with
@@ -548,13 +557,13 @@ async function there(home) {
 }
 
 // What would go with that Pylon: its agents, and the projects that aren't here too. back: the workspaces there with anything in
-// them, by name. Only its own answer counts: without one it throws.
+// them, by name. lost: what no move takes along, [{ ws, what: [in words] }]. Only its own answer counts: without one it throws.
 async function onlyThere(home) {
   const h = devices.homeOf(home), peer = h && { id: h.id, name: h.name };
   if (!h) throw new Error('This Pylon isn’t connected with that one.');
-  const { all, holds } = await withLink(peer, () => far(peer, { op: 'what', what: {}, holds: true }, 30)), here = new Set(projects().live().map((p) => p.id)), at = all.agents.filter((t) => !t.away);
-  if (!Array.isArray(holds)) throw new Error('It didn’t say what it has.');
-  return { agents: at.length, projects: all.projects.filter((p) => !here.has(p.id)).length, back: [...new Set([...at, ...all.projects].map((x) => x.ws).concat(holds))] };
+  const { all, holds, lost } = await withLink(peer, () => far(peer, { op: 'what', what: {}, holds: true }, 30)), here = new Set(projects().live().map((p) => p.id)), at = all.agents.filter((t) => !t.away);
+  if (!Array.isArray(holds) || !Array.isArray(lost)) throw new Error('It didn’t say what it has.');
+  return { agents: at.length, projects: all.projects.filter((p) => !here.has(p.id)).length, back: [...new Set([...at, ...all.projects].map((x) => x.ws).concat(holds))], lost };
 }
 
 // What a page asks with (devices-main.js); it hears 'moves', with the other Pylon's id, when something moved on.
@@ -565,6 +574,7 @@ function movePage(cmd, arg) {
     case 'moves': return moves(String(arg || ''));
     case 'move-there': return there(String(arg || ''));
     case 'move-left': return onlyThere(String(arg || ''));
+    case 'move-forget': return trips && trips.forget(String(arg || ''));
     case 'move-ws': return moveWs(String(a.home), a.ws, a.dir, { keysSeen: !!a.keysSeen, names: a.names });
     case 'move-stop': return stopMoves(String(a.home), a.names);
     default: return null;

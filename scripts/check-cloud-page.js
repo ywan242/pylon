@@ -14,7 +14,7 @@ const ROW = { id: 'r1', name: 'pylon-cloud', title: 'Pylon Cloud', state: 'runni
 
 // A Mac with one offer. order: what Cloud answers to each order; x.rows: what's at Cloud; x.ai: how the AIs there are.
 function mac(order = []) {
-  const x = { rows: [], ordered: [], did: [], opened: [], copied: [], asked: [], moved: [], moves: [], there: 0, projects: 0, back: [], ws: [{ ws: 'w1', name: 'Mossbowl', ais: ['claude'], agents: ['A'], projects: [], stays: '' }], mine: ['claude', 'codex'], lost: false, card: false, in: { iss: 'i', sub: 'ada' }, ai: { claude: {}, codex: {} }, kept: {} };
+  const x = { rows: [], ordered: [], did: [], opened: [], copied: [], asked: [], moved: [], moves: [], there: 0, projects: 0, back: [], gone: [], forgot: [], ws: [{ ws: 'w1', name: 'Mossbowl', ais: ['claude'], agents: ['A'], projects: [], stays: '' }], mine: ['claude', 'codex'], lost: false, card: false, in: { iss: 'i', sub: 'ada' }, ai: { claude: {}, codex: {} }, kept: {} };
   const pylons = {
     view: () => ({ down: '', at: 1, list: x.rows }), of: (id) => x.kept[id], save() {}, look() {},
     offers: async () => [{ offer: 'pylon', rate: 'r1', tiers: [{ tier: 'Small', month_micros: 15e6, includes: SIZE }] }],
@@ -28,7 +28,8 @@ function mac(order = []) {
       if (cmd === 'move-able') return x.ws;
       if (cmd === 'moves') return x.moves;
       if (cmd === 'move-there') return Promise.resolve(x.lost ? 0 : x.there); // (as it is: only a guess without an answer)
-      if (cmd === 'move-left') return x.lost || x.off ? Promise.reject(new Error('Not ready yet.')) : Promise.resolve({ agents: x.there, projects: x.projects, back: x.back });
+      if (cmd === 'move-left') return x.lost || x.off ? Promise.reject(new Error('Not ready yet.')) : Promise.resolve({ agents: x.there, projects: x.projects, back: x.back, lost: x.gone });
+      if (cmd === 'move-forget') return x.forgot.push(a);
       x.moved.push(a); return null;
     } });
   x.end = () => { clearTimeout(x.page.timer); x.page.later = () => {}; };
@@ -123,6 +124,18 @@ const TESTS = {
     await x.page.act({ do: 'remove', id: 'r1', keep: true }); await wait(() => x.moved.length, 'the stop'); assert.deepEqual(x.moved[0], { home: 'h1', names: ['Mossbowl'] });
     x.moves = [{ ...to, state: 'off', err: 'Stopped.' }]; x.moved.length = 0; await rest(30); assert.equal(x.moved.length, 0); assert.equal(x.did.length, 0);
     x.moves = [{ ...to, state: 'off', err: 'Stopped.', step: '' }]; await wait(() => x.moved.length, 'the way back'); x.end(); assert.equal(x.moved[0].dir, 'back'); assert.equal(x.did.length, 0);
+  },
+  async 'removing: silent while something is on its way there, it’s asked about, and then nothing waits for it'() {
+    const x = mac(), to = { ws: 'w1', name: 'Mossbowl', dir: 'to', state: 'on', began: 5, now: ['A'], step: 'sending' }; x.rows = [{ ...ROW }]; x.kept.r1 = {}; x.moves = [to]; x.lost = true;
+    await x.page.act({ do: 'remove', id: 'r1', keep: true }); await wait(() => x.kept.r1.off, 'the question'); assert.equal(x.did.length, 0); assert.match(says(V(x.page.view().list[0]), 'r1'), /Remove anyway/);
+    x.lost = false; await wait(() => !x.kept.r1.off, 'it answers again'); x.lost = true; await wait(() => x.kept.r1.off, 'silent again'); assert.deepEqual(x.forgot, []);
+    await x.page.act({ do: 'remove', id: 'r1', keep: true, now: true }); x.end(); assert.equal(x.did.length, 1); assert.deepEqual(x.forgot, ['h1']);
+  },
+  async 'removing: what no move takes along is asked about, also when there’s nothing else'() {
+    const x = mac(); x.rows = [{ ...ROW }]; x.kept.r1 = {}; x.gone = [{ ws: 'Shop', what: ['the folder Contracts', 'comments'] }];
+    await x.page.act({ do: 'remove', id: 'r1', keep: true }); await wait(() => x.kept.r1.leftLost, 'the question'); await rest(30); assert.equal(x.did.length, 0);
+    assert.match(says(V(x.page.view().list[0]), 'r1'), /Doesn’t move from Shop: the folder Contracts; comments\.\\nIts last backup keeps them/);
+    await x.page.act({ do: 'stay', id: 'r1' }); assert.equal(x.kept.r1.leftLost, undefined); x.end();
   },
   async 'removing: not while something didn’t come back, nor while it doesn’t answer'() {
     const x = mac(); x.rows = [{ ...ROW }]; x.kept.r1 = {}; x.moves = [{ ws: 'w1', dir: 'back', state: 'off', err: 'No room.', began: Infinity }];

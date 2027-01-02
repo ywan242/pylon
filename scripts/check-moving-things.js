@@ -3,7 +3,7 @@
 // from one Pylon's folder to another's with Pylon's own apps on both sides, are changed here, there and in both, and come
 // back: nothing is overwritten, and what's known of each comes too. By itself: node scripts/check-moving-things.js
 const fs = require('fs'), os = require('os'), path = require('path');
-const F = require('../src/moving-files'), T = require('../src/moving-things'), { Side, Trips } = require('../src/moving');
+const F = require('../src/moving-files'), T = require('../src/moving-things'), { Side, Trips, VERSION } = require('../src/moving');
 const { Notes } = require('../src/notes'), { Sheets } = require('../src/sheets'), { Designs } = require('../src/designs'), { Calendar } = require('../src/calendar');
 const { Files } = require('../src/files'), { Videos } = require('../src/videos'), { Dashboards } = require('../src/dashboards'), { Apps } = require('../src/apps'), { Comments } = require('../src/comments'), { Made } = require('../src/made');
 const top = fs.mkdtempSync(path.join(os.tmpdir(), 'moving-things-'));
@@ -66,6 +66,9 @@ function pylon(name, id) {
   ok(read(srv, 'Files/Bills/.env') === null && read(srv, 'Files/plain.txt') === null && r.left.filter((x) => x.why === 'key').length === 2, `a file with a key went along, or wasn't named: ${JSON.stringify(r.left)}`);
   ok(same(S.apps.items('tally'), { a: { n: 1 } }) && read(srv, 'Apps/tally/data/n.json') === '1' && read(srv, 'Apps/tally/.pylon/local.json') === null, 'an app');
   ok(S.calendar.entries.map((e) => e.title).sort().join() === 'Call,Day off,Fair,Server’s own' && S.calendar.cal('work').name === 'Shop work', `the calendar: ${S.calendar.entries.map((e) => e.title)}`);
+  const none = { tasks: 0, agents: 0, projects: 0, aside: [] }, bare = T.lost(S, none).join(); write(srv, 'Contracts/rent.txt', 'signed'); write(srv, 'plan.txt', 'x'); S.comments.list.push({ id: 'c1' });
+  const lost = T.lost(S, { tasks: 2, agents: 1, projects: 0, aside: ['Site'] }); ok(!/Contracts|comments/.test(bare) && ['the folder Contracts', 'the file plan.txt', 'comments', '2 one-off jobs', 'an archived agent', 'what was set aside in Site'].every((x) => lost.includes(x)), `what would be lost: ${bare} / ${lost}`);
+  for (const f of ['Contracts', 'plan.txt']) fs.rmSync(path.join(srv.dir, f), { recursive: true }); S.comments.list.pop();
   ok(['Downloads', 'What’s pinned'].every((x) => r.stays.includes(x)) && r.stays.some((x) => /^Which connection/.test(x)), `what stays: ${r.stays}`);
   ok(read(srv, 'Downloads/x.zip') === null && read(srv, 'Designs/.trash/Old/design.json') === null, 'something went that stays');
   await new Promise((r) => setTimeout(r, 700));
@@ -112,5 +115,15 @@ function pylon(name, id) {
   ok(p(twins, one, twins, [], 'Y') === 'put a (from X).md', 'two names that are one there: both stay here');
   ok(p(h({ 'a.md': 2, 'A.md': 2, 'a (from X).md': 1 }), three, one, [], 'X', { fold: true }) === '', 'and back again: nothing more');
   ok(p(h({ 'a.md': 1 }), h({ 'A.md': 1 }), h({ 'a.md': 1 }), [], 'Y') === 'put A.md, gone a.md', 'a name whose case changed there');
+  // That Pylon goes silent half way and is removed: nothing waits for it, and what rested here is awake again.
+  {
+    let asked = 0, woke = 0; mac.side.host.wake = () => { woke++; };
+    const T2 = new Trips(mac.side, { pace: 10, name: () => 'Mac', closing: () => false, changed() {}, over() {}, far: async (p, a) => { if (a.op === 'hello') return { v: VERSION }; asked++; throw Object.assign(new Error('lost'), { lost: true }); } });
+    const t = T2.start('to', { id: 's9', name: 'Gone' }, { agents: [], projects: [], things: ['Shop'] });
+    for (let i = 0; i < 300 && !t.off; i++) await new Promise((r) => setTimeout(r, 10));
+    T2.stop(t.id); T2.forget('another'); ok(t.off && t.state === 'on', 'forgotten with another one');
+    T2.forget('s9'); await new Promise((r) => setTimeout(r, 50)); const n = asked; await new Promise((r) => setTimeout(r, 50));
+    ok(t.state === 'off' && woke === 1 && mac.side.get(t.id).state === 'kept' && asked === n && !T2.open().length, `removed while silent: ${t.state} ${woke} ${mac.side.get(t.id).state} ${asked - n}`);
+  }
   if (bad.length) { console.error(bad.join('\n')); process.exitCode = 1; } else console.log('What a workspace holds, there and back: all right.');
 })().catch((e) => { console.error(e); process.exitCode = 1; }).finally(() => { fs.rmSync(top, { recursive: true, force: true }); process.exit(); });

@@ -10,7 +10,7 @@ const LONG = 30 * 60000; // how long something begun in the browser is waited fo
 const PAGES = ['claude.ai', 'claude.com', 'anthropic.com', 'openai.com', 'chatgpt.com']; // where an AI's sign-in may be
 const AIS = ['claude', 'codex'];
 const NOT_THEIRS = 'That isn’t the AI’s own page, so Pylon didn’t open it.';
-const STAYS = { leaving: undefined, left: undefined, leftProjects: undefined, leftFiles: undefined, off: undefined }; // (it isn't being removed)
+const STAYS = { leaving: undefined, left: undefined, leftProjects: undefined, leftFiles: undefined, leftLost: undefined, off: undefined }; // (it isn't being removed)
 const NEXT = ['setting_up', 'starting', 'restoring']; // (on its way)
 // A sign-in page that came from another machine: only ever the AI's own.
 const mayOpen = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && !x.username && !x.password && !x.port && PAGES.some((h) => x.hostname === h || x.hostname.endsWith(`.${h}`)); } catch (e) { return false; } };
@@ -32,8 +32,8 @@ class CloudPage {
   moves(home) { return this.o.move('moves', home); }
   carry(home, ids, dir, keysSeen, names) { return ids.length || (names || []).length ? this.o.move('move-ws', { home, ws: ids, dir, keysSeen, ...(names && { names }) }) : null; }
   async lookThere(home) { const n = await this.o.move('move-there', home); this.count.set(home, n); return n; }
-  // What is only there, and the workspaces to bring back (back), by its own answer: without one it throws.
-  async leftThere(home) { const n = await this.o.move('move-left', home); if (!n || !(n.agents >= 0) || !(n.projects >= 0) || !Array.isArray(n.back)) throw new Error('no answer'); return n; }
+  // What is only there, the workspaces to bring back (back) and what no move takes along (lost), by its own answer: without one it throws.
+  async leftThere(home) { const n = await this.o.move('move-left', home); if (!n || !(n.agents >= 0) || !(n.projects >= 0) || !Array.isArray(n.back) || !Array.isArray(n.lost)) throw new Error('no answer'); return n; }
   rows() { return this.o.pylons.view().list; }
   row(id) { return this.rows().find((r) => r.id === id) || null; }
   // What this Mac keeps about one (the sealed file, cloud-keys.js).
@@ -61,7 +61,7 @@ class CloudPage {
   }
   more(r) {
     const m = this.kept(r.id) || {};
-    return { ...r, fee: money(r.month || 0), ais: this.aisOf(r), chosen: this.choice(m), moves: r.home ? this.moves(r.home) : [], there: this.count.get(r.home) || 0, leaving: m.leaving ? { left: m.left || 0, projects: m.leftProjects || 0, files: m.leftFiles || [], off: !!m.off } : null, wrong: this.wrong.get(r.id) || '' };
+    return { ...r, fee: money(r.month || 0), ais: this.aisOf(r), chosen: this.choice(m), moves: r.home ? this.moves(r.home) : [], there: this.count.get(r.home) || 0, leaving: m.leaving ? { left: m.left || 0, projects: m.leftProjects || 0, files: m.leftFiles || [], lost: m.leftLost || [], off: !!m.off } : null, wrong: this.wrong.get(r.id) || '' };
   }
   choice(m) { if (!(m.move || []).length) return []; const l = this.movable(); return (m.move || []).map((id) => l.find((x) => x.ws === id)).filter(Boolean).map((w) => ({ ...w, needs: this.needs(w) })); }
   main() { const a = this.o.main(); return AIS.includes(a) ? a : 'claude'; }
@@ -302,23 +302,26 @@ class CloudPage {
     }
     if (m) this.keep(m, STAYS);
     this.stopMoves(r.home, 'to'); this.stopMoves(r.home, 'back');
-    return this.o.pylons.act({ do: 'remove', name: r.name, keep: x.keep });
+    const a = await this.o.pylons.act({ do: 'remove', name: r.name, keep: x.keep });
+    // (It may never answer again: an agent that was on its way there mustn't rest here for good.)
+    if (r.home && !(a && a.fault)) this.o.move('move-forget', r.home);
+    return a;
   }
-  // left, leftProjects, leftFiles: agents, projects and files that may hold keys that didn't come along: the user says whether it goes all the same (now).
+  // It may have stopped answering, and then what's on its way never ends: asked about, until it answers again.
+  async heard(r, m, patient) {
+    const ok = await this.leftThere(r.home).then(() => true, () => false), since = ok ? 0 : this.mute.get(r.id) || Date.now();
+    if (since) this.mute.set(r.id, since); else this.mute.delete(r.id);
+    const off = !ok && (!patient || Date.now() - since > 60000);
+    if (m.leaving && off !== !!m.off) { this.keep(m, { off: off || undefined }); this.told(); }
+  }
+  // left, leftProjects, leftFiles, leftLost: agents, projects, files that may hold keys and what no move takes along: the user says whether it goes all the same (now).
   async leave(r, m) {
     // Nothing goes there any more. One under way is waited for: the two ways of one workspace can't be at once.
     const to = this.moves(r.home).filter((y) => y.dir === 'to' && (y.state === 'on' || y.step));
-    if (to.length) { this.stopMoves(r.home, 'to'); return; }
+    if (to.length) { this.stopMoves(r.home, 'to'); return this.heard(r, m, false); }
     const on = this.moves(r.home).filter((y) => y.dir === 'back');
     const going = on.filter((y) => y.state === 'on');
-    if (going.length) {
-      // It may have stopped answering, and then they never come: asked about, until it answers again. (One on its way is given a minute.)
-      const ok = await this.leftThere(r.home).then(() => true, () => false), since = ok ? 0 : this.mute.get(r.id) || Date.now();
-      if (since) this.mute.set(r.id, since); else this.mute.delete(r.id);
-      const off = !ok && (!going.some((y) => (y.now || []).length) || Date.now() - since > 60000);
-      if (m.leaving && off !== !!m.off) { this.keep(m, { off: off || undefined }); this.told(); }
-      return;
-    }
+    if (going.length) return this.heard(r, m, going.some((y) => (y.now || []).length)); // (one on its way is given a minute)
     const no = on.find((y) => y.state === 'off' && y.err && y.began >= m.leaving);
     if (no) { this.keep(m, { leaving: undefined }); this.wrong.set(r.id, 'Not everything came back, so it wasn’t removed.'); this.told(); return; }
     // Asked of it itself: what's only known here isn't enough to remove it by.
@@ -329,7 +332,8 @@ class CloudPage {
     const back = on.filter((y) => y.state === 'done' && y.began >= m.leaving), names = n.back.filter((s) => !back.some((y) => y.name.toLowerCase() === s.toLowerCase()));
     if (names.length) { this.keep(m, { off: undefined }); this.carry(r.home, [], 'back', false, names); this.told(); return; }
     const files = [...new Set(back.flatMap((y) => y.left || []))];
-    if (n.agents + n.projects + files.length > 0) { this.keep(m, { left: n.agents, leftProjects: n.projects, leftFiles: files, off: undefined }); this.told(); return; }
+    const lost = n.lost.concat(back.filter((y) => (y.unread || []).length).map((y) => ({ ws: y.name, what: y.unread.map((f) => `${f}, which couldn’t be read`) })));
+    if (n.agents + n.projects + files.length + lost.length > 0) { this.keep(m, { left: n.agents, leftProjects: n.projects, leftFiles: files, leftLost: lost, off: undefined }); this.told(); return; }
     this.keep(m, STAYS);
     const a = await this.o.pylons.act({ do: 'remove', name: r.name, keep: true });
     if (a.fault) this.wrong.set(r.id, a.fault.say);

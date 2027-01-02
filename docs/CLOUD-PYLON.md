@@ -98,7 +98,8 @@ unless the three services are set and Cloud has an offer (or there is one alread
   waited for; none left, or only another one: either of the two will do (docs/MOVING.md, "Whole workspaces").
   One with files that may hold keys waits, the others go on: the user moves it all, or keeps it here (`keep-here`). Until then it needs them.
 - Removing brings everything back first, by what the machine says it has: every workspace with agents, projects, notes, files or the like in it, also one made
-  there. Something didn't come back: it isn't removed. What is only there after that, files left there as they may hold keys, or a machine that doesn't say what it has (`move-left`; `move-there` may be a guess, for showing only): the user is asked.
+  there. Something didn't come back: it isn't removed. What is only there after that, files left there as they may hold keys, what no move takes along (`lost`), or a machine that doesn't say what it has (`move-left`; `move-there` may be a guess, for showing only): the user is asked.
+  Something still on its way there is stopped first; a machine that went silent meanwhile is asked about too. Removed anyway, nothing waits for it any more (`move-forget`).
 - The paper key is in the page only while it's looked at; it goes when the page leaves the screen. The voice never gets this page's words (`ownKeys`, screen-main.js).
 - A test copy never opens the browser: `test-opened` gives the addresses. `test-cloud {page, side}` shows made-up states. Ask both from a page.
 
