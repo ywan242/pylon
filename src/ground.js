@@ -1,4 +1,5 @@
 'use strict';
+require('./net-hint');
 const AGY = require('./antigravity');
 const path = require('path');
 const { app } = require('electron');
