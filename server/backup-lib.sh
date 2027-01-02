@@ -15,7 +15,8 @@ a_place() { [[ $1 =~ ^(/|s3:)[A-Za-z0-9._:/-]+$ && ! $1/ =~ /\.\.?/ ]]; }
 storage() {
   unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_DEFAULT_REGION; lasts=''
   if [ -e "$CLOUD" ]; then
-    local said; said=$("$ROOT" storage 2>/dev/null) || return 1
+    # (Cloud out of reach for a moment shouldn't cost a night's backup.)
+    local said i; for i in 1 2 3; do said=$("$ROOT" storage 2>/dev/null) && break; [ $i != 3 ] || return 1; sleep 10; done
     { read -r WHERE; read -r PYLON_BACKUP_REGION; read -r AWS_ACCESS_KEY_ID; read -r AWS_SECRET_ACCESS_KEY; read -r AWS_SESSION_TOKEN; read -r lasts; } \
       < <(printf %s "$said" | jq -r '.place, .region, .key, .secret, .session, .until | . // "" | tostring | gsub("[\n\r]"; "")') || return 1
     [[ $WHERE == s3:* ]] && a_place "$WHERE" && [ -n "$AWS_SECRET_ACCESS_KEY" ] || return 1
@@ -110,5 +111,11 @@ say_keys() {
     jq -Rn '[inputs | split("\t") | {(.[0]): .[1]}] | add // {}' > "$SAID.new" && chmod 644 "$SAID.new" && sync "$SAID.new" && mv "$SAID.new" "$SAID"
 }
 
-# What went wrong, out of what restic or rclone printed.
-words() { grep -v '^Is there a repository\|^s3:\|^/\|^ *$' "$1" | tail -n 3 | tr '\n' ' ' | cut -c1-400; }
+# Is there an answer from the place, and does the key open it? (restic by itself asks a storage that's silent for a quarter of an hour.)
+answers() { local code=0; timeout -k 5 90 restic cat config --no-lock || code=$?; [ $code != 124 ] || echo 'There’s no answer from it.' >&2; return $code; }
+
+# What went wrong, out of what restic or rclone printed: without times, numbers of requests and the same said again.
+words() {
+  sed -E 's/^<[0-9]>//; s/^[0-9]{4}\/[0-9\/]+ [0-9:]+ //; s/^(ERROR|NOTICE|CRITICAL) *: *(: *)?//; s/^Failed to [a-z]+( with [0-9]+ errors)?: (last error was: )?//; s/^error (listing|in ListJSON): //; s/^Attempt [0-9]+\/[0-9]+ failed.*//; /^Config file .* not found/d' "$1" |
+    grep -v '^Is there a repository\|^s3:\|^/\|^[[:space:]]*status code: \|^[[:space:]]*$' | awk '!had[$0]++' | tail -n 3 | tr '\n' ' ' | cut -c1-300
+}

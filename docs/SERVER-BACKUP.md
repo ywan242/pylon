@@ -86,7 +86,7 @@ A copy of the backups made before that still opens with the old key.
 On a new machine with Pylon installed, and the same user name and home folder. First where the backups are, if that's not a
 folder on it (its storage key is two lines, name and secret):
 
-    /opt/pylon/current/server/backups.sh place s3:https://<host>/<bucket>/<folder> < storage-key
+    /opt/pylon/current/server/backups.sh place s3:https://<host>/<bucket>/<folder> --other < storage-key
     /opt/pylon/current/server/restore.sh --over < key-file        (or without a file: it asks)
 
 It puts all of it beside the home folder, tries whether the key opens the vault, and only then moves it in place and starts
@@ -103,6 +103,7 @@ A folder on the machine itself (`/var/backups/pylon`) until told otherwise: no h
 <where>` moves them, to another folder or to storage that speaks S3, with every older one and every keeper's key: it's copied as
 it is, tried there, and only then is the new place the one. The old place isn't touched. The storage's key is handed over by the
 system as the others are (`storage-key`); the place itself is in `/etc/pylon-backup.conf`. The same place again: a new storage key.
+Doesn't the old place answer any more, or is it empty, then only a place that has this machine's backups already will do.
 
 On a rented machine (`/etc/pylon-cloud.json`) none of this: `pylon-root storage` says the place, and gives a key for a few hours. It's
 asked for when it's needed, again when it ends within the hour, and is on no disk.
@@ -112,14 +113,16 @@ asked for when it's needed, again when it ends within the hour, and is on no dis
 They have its keys, so also the storage's. What that one may do is up to the storage:
 
 - **Versions (best).** The bucket keeps versions, and the key may write and delete but not destroy a version
-  (`s3:DeleteObjectVersion`), nor change the bucket's rules. A delete then only hides. A rule of the bucket destroys what's been
+  (`s3:DeleteObjectVersion`), nor change the bucket's rules (`s3:PutLifecycleConfiguration`, `s3:PutBucketVersioning`). **Refuse these
+  by name** (`"Effect": "Deny"`): only not allowing them isn't enough everywhere. On MinIO a key with just `s3:DeleteObject` destroyed
+  every version; with the refusal none. At a seller, try it before anyone relies on it: delete with `--versions`, as the thief would. A delete then only hides. A rule of the bucket destroys what's been
   hidden for 30 days. So old backups are cleared as always, and after a break-in there are 30 days to go back:
   `backups.sh before "2026-01-31 12:00" <folder>` gets them as they were. Costs what was cleared in the last 30 days.
-- **Only add** (`place … --no-clear`): no delete but for `locks/`. Nothing is ever cleared from here. Someone else must, and needs a
+- **Only add** (`place … --no-clear`): no delete but for `locks/`. With versions too, as what may be written may be written over. Nothing is ever cleared from here. Someone else must, and needs a
   key that opens the backups for it, not only the storage's: we hold none, so they grow for ever.
 
 In both the key also needs `s3:GetObject`, `s3:PutObject`, `s3:ListBucket`; for `before` also `s3:GetObjectVersion`, `s3:ListBucketVersions`.
-By their documents (December 2026; not tried at any): AWS can do the first, with a policy. Backblaze B2 too: a key
+Tried on MinIO. By their documents (December 2026; not tried at any): AWS can do the first, with a policy. Backblaze B2 too: a key
 without `deleteFiles`, and `daysFromHidingToDeleting`. Hetzner has versions, that rule and policies, but whether a policy can
 refuse just this isn't said, and a key reaches every bucket of its project. Cloudflare R2 has no versions: only locks, by age, and a locked
 object can't be deleted, so clearing breaks on the young ones.

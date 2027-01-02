@@ -34,7 +34,7 @@ read_key > "$run/given" || die "it needs a key that opens the backups." 3
 storage "$run/storage-key" || die "the storage’s key couldn’t be had."
 export RESTIC_PASSWORD_FILE=$run/given RESTIC_CACHE_DIR=$run/cache
 
-restic cat config --no-lock > "$run/config" 2>"$run/errors" || { code=1; ! grep -q 'wrong password or no key' "$run/errors" || code=3; die "the backups in $WHERE don’t open: $(words "$run/errors")" $code; }
+answers > "$run/config" 2>"$run/errors" || { code=1; ! grep -q 'wrong password or no key' "$run/errors" || code=3; die "the backups in $WHERE don’t open: $(words "$run/errors")" $code; }
 # One at a time. A backup at work is ended (only now, with the right key): it's of the Pylon that goes, and it may stand
 # still. What it had locked in the backups is cleared.
 if ! alone; then
