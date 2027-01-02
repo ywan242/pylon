@@ -10,7 +10,7 @@ const peer = { id: 'h1', name: 'Server' };
 function pylon(dir, here, trips, how) {
   const P = { most: 0, n: 0 };
   P.w = new Wants(dir, { pace: 10, closing: () => !!P.ended, over() {}, changed() {}, trip: (id) => trips.find((t) => t.id === id), busy: () => trips.some((t) => t.state === 'on'),
-    units: async () => { if (how.lost) throw Object.assign(new Error('Server doesn’t answer.'), { lost: true }); return here.map((u) => ({ agents: u.agents.filter((a) => !u.away), projects: u.projects, names: u.agents, busy: u.busy ? u.agents : [] })).filter((u) => u.agents.length || u.projects.length); },
+    units: async () => { if (how.lost) throw Object.assign(new Error('Server doesn’t answer.'), { lost: true }); return here.map((u) => ({ agents: u.agents.filter((a) => !u.away), projects: u.projects, names: u.agents, busy: u.busy ? u.agents : [], off: u.off })).filter((u) => u.agents.length || u.projects.length); },
     start: (w, u) => {
       if (u.things) P.things = (P.things || 0) + 1; else if (!P.things && !P.w.l.some((x) => x.had)) bad.push('an agent before what the workspace holds');
       const t = { id: `mv${++P.n}-${trips.length}`, state: 'on', peer, what: u, want: w.name }; trips.push(t); P.most = Math.max(P.most, trips.filter((x) => x.state === 'on').length);
@@ -27,22 +27,22 @@ function pylon(dir, here, trips, how) {
   return P;
 }
 (async () => {
-  const here = [{ agents: ['t1', 't2'], projects: ['p1'] }, { agents: ['t3'], projects: [], busy: true }, { agents: ['t4'], projects: [] }, { agents: [], projects: ['p2'] }], trips = [], how = {};
+  const here = [{ agents: ['t8', 't9'], projects: ['p3'], off: true }, { agents: ['t1', 't2'], projects: ['p1'] }, { agents: ['t3'], projects: [], busy: true }, { agents: ['t4'], projects: [] }, { agents: [], projects: ['p2'] }], trips = [], how = {};
   let P = pylon(top, here, trips, how);
   P.w.add('h1', peer, 'personal', 'Personal', 'to');
-  await until(() => trips.length === 4 && trips.every((t) => t.state !== 'on'), 'those not at work');
+  await until(() => trips.length === 4 && !trips.some((t) => t.what.off) && trips.every((t) => t.state !== 'on'), 'those not at work');
   const s = P.w.say('h1')[0];
   ok(s.state === 'on' && s.waits.join() === 't3' && s.total === 4, `one at work: ${JSON.stringify(s)}`);
   // Ended while one goes, and it was over before the next start: said as gone.
-  P.ended = true; here[1].busy = false;
-  const t = { id: 'mvx', state: 'done', peer, want: 'Personal', what: { agents: ['t3'], projects: [] } }; here[1].away = true; trips.push(t);
+  P.ended = true; here[2].busy = false;
+  const t = { id: 'mvx', state: 'done', peer, want: 'Personal', what: { agents: ['t3'], projects: [] } }; here[2].away = true; trips.push(t);
   P.w.l[0].trip = 'mvx'; P.w.l[0].unit = 't3'; P.w.save(P.w.l[0]); clearTimeout(P.w.timer);
   P = pylon(top, here, trips, how); P.w.again();
   await until(() => P.w.say('h1')[0].state === 'done', 'the end after a start anew');
   const d = P.w.say('h1')[0];
-  ok(d.done === 4 && d.total === 4 && d.missing.length === 1 && d.left.join() === 'Shop/.env', `the end: ${JSON.stringify(d)}`);
+  ok(d.done === 4 && d.total === 4 && d.archived === 2 && trips[trips.length - 2].what.off && d.missing.length === 1 && d.left.join() === 'Shop/.env', `the end: ${JSON.stringify(d)}`);
   ok(d.stays.join() === 'Downloads' && trips.filter((x) => (x.what.things || []).length).length === 2, `what it holds, first and last: ${JSON.stringify(trips.map((x) => x.what))}`);
-  ok(trips.length === 6 && P.most <= 1, `more trips than parts, or two at once: ${trips.length}`);
+  ok(trips.length === 7 && P.most <= 1, `more trips than parts, or two at once: ${trips.length}`);
   // One that can't go: said, and the rest goes. Asked again once it can: it goes too.
   const two = [{ agents: ['t5'], projects: [] }, { agents: ['t6'], projects: [] }], more = [];
   how.fail = { t5: 'There may be keys or passwords in files that were saved earlier: .env.' };

@@ -22,7 +22,6 @@ const SV = require('./services');
 const OUT = require('./out-of-sight');
 const { findClaude, loginEnv, cleanEnv } = require('./claude');
 const { findCodex, codexAuth, liveModel: codexLiveModel } = require('./codex');
-const FAR = require('./signin-far'); // signing in to an AI, and the same on a server
 const { Settings } = require('./settings');
 const { Vault } = require('./vault');
 const { Cards } = require('./cards');
@@ -111,7 +110,7 @@ const COMMENTS_ = require('./comments-main'), { me, commentOn, commentPins, sync
 const CONNECTIONS_ = require('./connections-main'), { connCheck, applyConnInfo, removeConn, setUp, setUpAsks } = CONNECTIONS_;
 const DEVICES_ = require('./devices-main'), { asked, makeDevices } = DEVICES_;
 const EXPORT_ = require('./export-main'), { exportNote, shotNote } = EXPORT_;
-const FARSIGN_ = require('./farsign-main'), { farAi } = FARSIGN_;
+const FARSIGN_ = require('./farsign-main'), { farAi, FAR } = FARSIGN_; // (FAR: signing in to an AI, and the same on a server)
 const GUESTS_ = require('./guests-main'), { makeGuests, makeVisits } = GUESTS_;
 const HOOKS_ = require('./hooks-main'), { watchOwner, tellWatch } = HOOKS_;
 const IMPROVE_ = require('./improve-main'), { improveAfterStart, remoteCmd, pylonCmd } = IMPROVE_;

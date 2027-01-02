@@ -8,7 +8,8 @@ that's connected with the other (the Mac) drives both ways; the other answers.
 - `src/moving-files.js`: what's in a folder, what stays behind, and how files are put in place and taken out again.
 - `src/moving-git.js`: a project's versions, and names of key files in earlier ones.
 - `src/moving-main.js`: what belongs to an agent or a project, how it's put in its place here, and `pyl move`.
-- `src/moving-things.js`: what a whole workspace takes along: notes, sheets, designs, videos, dashboards, files, apps, calendar.
+- `src/moving-things.js`: what a whole workspace takes along: notes, sheets, designs, videos, dashboards, files, apps, calendar, and its other folders.
+- `src/moving-comments.js`: its comments, one at a time.
 - `src/moving-ws.js`: whole workspaces, kept and seen to until all of it is there (`Wants`).
 - Checks: `scripts/check-moving-ws.js`, `scripts/check-moving-things.js` (with Pylon's own apps on both sides), `scripts/check-moving.js` (two sides, killed midway again and again), `scripts/check-moving-git.js`.
 
@@ -49,7 +50,18 @@ of it rests here: it's in both places from then on, each with its own changes, u
 - Two names that differ only in capitals are one on a Mac: there the second stands beside the first, and both keep their names on Linux.
 - Left and named as keys: also what Files holds to have a key in it.
 - Stays, said in words (`stays`): links to what's shared with others (they're this Pylon's), comments, pins, the user's yes to a
-  dashboard's tiles, which connection an app uses, one-off jobs, Downloads, other folders in the workspace.
+  dashboard's tiles, which connection an app uses, one-off jobs, Downloads, a comment an agent is still at work on (it follows
+  once that's over), Undo of what a comment changed in an app, archived agents that changed this Pylon itself or have a message
+  waiting, what was set aside in a project, and changes of agents that left and were never joined.
+- Whatever else is in its folder goes too (`others`): other folders, loose files, and in Agents and Projects the folders no agent
+  and no project has. Whatever its size, virtual machines' disks too: nothing says they could be made again. Only what's fetched or
+  built again stays, and is named; so does a file that may hold a key, looked for by its name and its first 64 KB (`holdsKey`),
+  but not inside .git. Without room there for all of it, it says how much is needed.
+- Comments (`said:`): one sent, one not sent yet and a picture are an item each, compared like files. What they're on can stand
+  under another name there: `names` keeps which, for each Pylon, so a comment stays with its own design. Nothing that was sent is
+  taken out; seen or put back on one side, it is on both. A draft changed in both is there twice.
+- Archived agents and projects (`offUnits`) go last, by teams, and arrive archived, their hooks paused. Here they're `away` with
+  `off`, and can't be restored until they're back: an agent is in one place only. `pyl move` itself doesn't take them.
 - An entry's reminder comes from each Pylon that runs, as the entry is in both.
 
 ## Back, and again
@@ -68,14 +80,14 @@ The user ticks workspaces and presses one button; then nothing is asked. An agen
 looked at once more, for what was written meanwhile. Each part that belongs together (a project with its agents and their teams) is a trip of its own, one at
 a time. One at work is waited for while the rest goes. What failed three times is said, and holds nothing up.
 
-- `move-able` → `[{ ws, name, ais, agents, projects, busy, stays }]`. ais: what its agents run on. stays: why it's better left here, or ''.
+- `move-able` → `[{ ws, name, ais, agents, projects, archived, busy, stays }]`. ais: what its agents run on. archived: how many archived agents go too. stays: why it's better left here, or ''.
 - `move-ws` `{ home, ws: [ids], dir: 'to' | 'back', keysSeen, names }`: starts it, or has what didn't go tried again. → as `moves`. names: for the way back, also
   workspaces that are only there (`ws` is '' in `moves` then): each is made here as its things come.
-- `moves` `home` → `[{ ws, name, dir, began, done, total, now, things, waits, state, err, step, missing, left, unread, hooks, stays, beside }]`. done and total: agents.
+- `moves` `home` → `[{ ws, name, dir, began, done, total, archived, now, things, waits, state, err, step, missing, left, unread, hooks, stays, beside }]`. done and total: agents, without the archived ones: archived says how many of those went.
   now: on their way. things: what the workspace holds is on its way (now is empty then). stays: what stays where it was, in
-  words. beside: what was changed in both places, so it's there twice, by its new name. waits: still at work. missing: what isn't signed in there (`{ name, kind, host }`). left: files that
+  words, and of that only what a person would miss (`missed`, moving-things.js; `pyl move` says all of it). beside: what was changed in both places, so it's there twice, by its new name. waits: still at work. missing: what isn't signed in there (`{ name, kind, host }`). left: files that
   may hold keys, left behind. unread: files that couldn't be read. hooks: paused there.
-- `move-there` `home` → how many agents are at work there, or a guess when it doesn't answer. `move-left` `home` → `{ agents, projects }` that are only there, and `back`: the workspaces there with anything in them, by name, and `lost`: what no move takes along, `[{ ws, what }]` in words (other folders, loose files beside them, Downloads, comments, one-off jobs, what's archived, Set aside; not links, pins or a yes to a tile: those are set again in a moment); no answer: it fails.
+- `move-there` `home` → how many agents are at work there, or a guess when it doesn't answer. `move-left` `home` → `{ agents, projects }` that are only there, and `back`: the workspaces there with anything in them, by name, and `lost`: what no move takes along, `[{ ws, what }]` in words (Downloads, what a link in it leads to elsewhere on that machine, a comment an agent is still at, one-off jobs, archived agents that didn't come, Set aside, changes never joined, a whole workspace that's archived; not links to what's shared, pins or a yes to a tile: those are set again in a moment); no answer: it fails.
 - `move-forget` `home`: that Pylon was removed. What was on its way there or back is given up, and the agents that rested for it work here again. (The page of a Pylon in the cloud asks it, no other.)
 - `move-stop` `{ home, names }`: named, also one that's over without all of it gone stays here, and has no error any more.
 - A page hears `moves` (with the home's id) when something moved on.

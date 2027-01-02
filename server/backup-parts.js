@@ -131,16 +131,15 @@ async function copy() {
     if (db) await one(p, copyDatabase);
   };
   for (const p of take) { const k = kind(p); if (k === 'dir') await walk(p); else if (k === 'file') await file(p); }
-  // Two lists for restic: names one after another with a zero between, and patterns, one on a line, where some letters mean
-  // something and spaces at the end don't count. A name that can't be said there is never put in: it could stand for
-  // another, and that one would be missing. It's then in the backup as it is too, and its copy goes over it when it's put
-  // back. ("left" says the same by name, for backup-check.js, which looks whether anything else is missing.)
+  // Names, one after another with a zero between: what to take, and what not. Of the second, backup.sh makes restic's list of
+  // patterns, one on a line, where spaces at the end don't count. A name that can't be said there isn't in it: it could
+  // stand for another, and that one would be missing. It's then in the backup as it is too, and its copy goes over it when
+  // it's put back.
   const can = (p) => !/[\r\n\ufffd]|[\s\u0085]$/.test(T(p)), sayable = leave.filter(can);
   for (const p of leave) if (!can(p) && path.basename(p) === 'Cookies') wrong.push(`${JSON.stringify(T(path.relative(home, p)))} (its name can’t be left out, so its sign-ins are in it)`);
   const write = (n, words) => fs.writeFileSync(path.join(COPIES, n), B(words));
   write('take', take.map((p) => p + '\0').join(''));
   write('left', sayable.map((p) => p + '\0').join(''));
-  write('leave', sayable.map((p) => p.replace(/[\\*?[]/g, '\\$&').replace(/\$/g, '$$$$') + '\n').join(''));
   // (A name that isn't words: its bytes, in a list of one.)
   fs.writeFileSync(path.join(COPIES, 'made.json'), JSON.stringify(made.map((p) => (T(p).includes('\ufffd') ? [B(p).toString('base64')] : T(p)))));
   if (wrong.length) console.log(`Not whole: ${wrong.join('; ')}`);

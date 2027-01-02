@@ -1,6 +1,7 @@
 #!/bin/bash
 # Makes a plain Ubuntu 24.04 ready for the Pylon this file came with. Root runs it (server/pylon-root), as often as it
-# likes: it only puts in what's missing. "packages": only what Ubuntu has to have; "services": only the services.
+# likes: it only puts in what's missing. "packages": only what it needs of Ubuntu and
+# Node.js; "node": only that; "services": only the services.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -16,7 +17,11 @@ packages() {
   if [ ${#miss[@]} -gt 0 ]; then
     { apt-get -qq -o DPkg::Lock::Timeout=600 update && apt-get -qq -o DPkg::Lock::Timeout=600 install -y --no-install-recommends "${miss[@]}"; } >>$LOG 2>&1 || fail "Ubuntu’s packages couldn’t be installed: $LOG"
   fi
-  # Node.js for what agents build. Ubuntu's is too old for the coding agents.
+  node
+}
+
+# Node.js for what agents build. Ubuntu's is too old for the coding agents.
+node() {
   if ! /opt/node/bin/node --version 2>/dev/null | grep -q "^v$NODE\."; then
     local a t f; a=$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/'); t=$(mktemp -d)
     curl -fsSL --retry 3 "https://nodejs.org/dist/latest-v$NODE.x/SHASUMS256.txt" -o "$t/sums"
@@ -77,15 +82,16 @@ services() {
     install -m "$(stat -c %a "$f")" "$f" "$to.new"; sync "$to.new"; mv "$to.new" "$to"
   done
   systemctl daemon-reload
-  systemctl -q enable pylon.service pylon-tend.timer pylon-look.path pylon-backup.timer
+  systemctl -q enable pylon.service pylon-tend.timer pylon-look.path pylon-keys.path pylon-backup.timer
   sync
-  systemctl start pylon-tend.timer pylon-look.path pylon-backup.timer
+  systemctl start pylon-tend.timer pylon-look.path pylon-keys.path pylon-backup.timer
 }
 
 case ${1:-all} in
   packages) packages ;;
+  node) node ;;
   services) services ;;
   all) . /etc/os-release; [ "${VERSION_ID:-}" = 24.04 ] || fail "Pylon’s server needs Ubuntu 24.04, not ${PRETTY_NAME:-this}."
     packages; system; services ;;
-  *) fail 'setup.sh [packages | services]' ;;
+  *) fail 'setup.sh [packages | node | services]' ;;
 esac

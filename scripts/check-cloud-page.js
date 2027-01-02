@@ -131,6 +131,14 @@ const TESTS = {
     x.lost = false; await wait(() => !x.kept.r1.off, 'it answers again'); x.lost = true; await wait(() => x.kept.r1.off, 'silent again'); assert.deepEqual(x.forgot, []);
     await x.page.act({ do: 'remove', id: 'r1', keep: true, now: true }); x.end(); assert.equal(x.did.length, 1); assert.deepEqual(x.forgot, ['h1']);
   },
+  async 'archived ones: named before they go, not counted on the way, and said after'() {
+    const w = { ws: 'w1', name: 'Mossbowl', ais: ['claude'], agents: ['A'], projects: [], archived: 2, stays: '' }, offers = [{ offer: 'pylon', rate: 'r1', tiers: [{ tier: 'Small', fee: '$15', includes: SIZE }] }];
+    const at = (movable) => says(V(null, { offers, movable }), ''), m = (more) => says(V({ moves: [{ ws: 'w1', name: 'Mossbowl', dir: 'to', state: 'on', done: 1, total: 1, archived: 0, now: [], waits: [], missing: [], left: [], stays: [], err: '', ...more }] }), 'r1');
+    assert.match(at([w]), /"A and 2 archived agents"/); assert.match(at([{ ...w, agents: [], archived: 1 }]), /"1 archived agent"/); assert.doesNotMatch(at([{ ...w, agents: [], archived: 0 }]), /Mossbowl/);
+    assert.match(m({ now: ['2 archived agents'] }), /What’s archived/); assert.match(m({ now: ['2 archived agents'], done: 0, total: 0 }), /What’s archived/); assert.match(m({ now: ['A'], done: 0 }), /0 of 1/);
+    const done = m({ state: 'done', archived: 2, left: 'abcdefg'.split('').map((n) => `${n}/.env`), stays: ['Downloads'] });
+    assert.match(done, /With 2 archived agents\\nLeft here, may hold keys: a\/.env, b\/.env, c\/.env, d\/.env, e\/.env and 2 more\\nStays here: Downloads/);
+  },
   async 'removing: what no move takes along is asked about, also when there’s nothing else'() {
     const x = mac(); x.rows = [{ ...ROW }]; x.kept.r1 = {}; x.gone = [{ ws: 'Shop', what: ['Contracts', 'comments'] }];
     await x.page.act({ do: 'remove', id: 'r1', keep: true }); await wait(() => x.kept.r1.leftLost, 'the question'); await rest(30); assert.equal(x.did.length, 0);

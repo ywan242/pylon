@@ -45,6 +45,7 @@ async function bytesIn(dir) {
 
 // o.kept(rel): that folder is in the project's versions, so it goes though it looks built.
 // o.key(rel): one known to hold a key, whatever its name. o.times: with when each was last changed (t).
+// o.names: what's left isn't measured.
 // o.skip(rel, isDir): not looked at, and not named (it goes another way). o.only: just these paths in it.
 async function list(root, o = {}) {
   const files = {}, left = [];
@@ -59,14 +60,14 @@ async function list(root, o = {}) {
       return;
     }
     if (e.isDirectory()) {
-      if (AGAIN.has(n) && !(o.kept && o.kept(rel))) { leave(rel, await bytesIn(p), 'again'); return; }
-      if (BUILT.has(n) && !o.all && SOURCES.some((x) => fs.existsSync(path.join(path.dirname(p), x))) && !(o.kept && o.kept(rel))) { leave(rel, await bytesIn(p), 'again'); return; }
+      if (AGAIN.has(n) && !(o.kept && o.kept(rel))) { leave(rel, o.names ? 0 : await bytesIn(p), 'again'); return; }
+      if (BUILT.has(n) && !o.all && SOURCES.some((x) => fs.existsSync(path.join(path.dirname(p), x))) && !(o.kept && o.kept(rel))) { leave(rel, o.names ? 0 : await bytesIn(p), 'again'); return; }
       await walk(rel);
       return;
     }
     if (!e.isFile()) { leave(rel, 0, 'other'); return; }
     const size = await fs.promises.lstat(p).then((s) => s.size, () => 0);
-    if (mayHoldKey(n) || (o.key && o.key(rel))) { leave(rel, size, 'key'); return; }
+    if (mayHoldKey(n) || (o.key && await o.key(rel))) { leave(rel, size, 'key'); return; }
     if (n === 'config' && /(^|\/)\.git(\/modules\/.*)?$/.test(path.dirname(rel)) && keyInConfig(await fs.promises.readFile(p, 'utf8').catch(() => ''))) { leave(rel, size, 'key'); return; }
     if (o.quick) { files[rel] = { s: size, h: '', m: 0 }; return; } // (only how much it is)
     try { files[rel] = await sumFile(p); if (o.times) files[rel].t = Math.round((await fs.promises.lstat(p)).mtimeMs); } catch (x) { leave(rel, size, 'unread'); }

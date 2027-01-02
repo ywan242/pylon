@@ -81,7 +81,8 @@ class Projects {
     this.make(id); this.save_();
     return this.get(id);
   }
-  landed(id) { const p = this.get(id); if (!p || !(p.arriving || p.archived)) return; delete p.arriving; this.restore(id); this.seen.delete(id); this.o.changed(id, 'versions'); }
+  // at: it was archived there, and is here.
+  landed(id, at) { const p = this.get(id); if (!p || !(p.arriving || p.archived)) return; delete p.arriving; if (at) { p.archived = at; this.save_(); } else this.restore(id); this.seen.delete(id); this.o.changed(id, 'versions'); }
   // It won't come after all: nothing of it was in use.
   untake(id) {
     const p = this.get(id);

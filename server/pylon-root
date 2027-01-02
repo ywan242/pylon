@@ -90,8 +90,9 @@ look() {
   fi
   chown -R root:root "$T/x"; chmod -R go-w "$T/x"; chmod 755 "$T/x"
   chmod 4755 "$T/x/node_modules/electron/dist/chrome-sandbox"
-  # What this version needs of the system and the one before didn't: there before it starts.
-  if ! bash "$T/x/server/setup.sh" packages; then rm -rf "$T"; tell "$v" 'What it needs couldn’t be installed.'; return 1; fi
+  # What this version needs of the system and the one before didn't: there before it starts. (The first one: install does it,
+  # once Cloud hears how it goes.)
+  if [ -n "$have" ] && ! bash "$T/x/server/setup.sh" packages; then rm -rf "$T"; tell "$v" 'What it needs couldn’t be installed.'; return 1; fi
   sync -f "$D"; rm -rf "${D:?}/$v"; mv "$T/x" "$D/$v"; rm -rf "$T"
   put next "$v"; tell "$v" ''
   say "Pylon $v is ready."
@@ -168,11 +169,13 @@ install() {
   { apt-get -qq -o DPkg::Lock::Timeout=600 update && apt-get -qq -o DPkg::Lock::Timeout=600 install -y --no-install-recommends curl ca-certificates jq xz-utils openssl; } >/var/log/pylon-setup.log 2>&1 || { say 'Ubuntu’s packages couldn’t be installed: /var/log/pylon-setup.log'; return 1; }
   if [ -z "$(now)" ] && [ -z "$(word next)" ]; then look || { jq -r .error "$D/state.json"; return 1; }; fi
   v=$(word next); v=${v:-$(now)}
-  # From here on Cloud hears: Node.js is there.
+  # From here on Cloud hears how it goes: its daemon needs Node.js, and the rest takes minutes.
+  step system
   if [ -f "$CLOUD" ]; then
+    bash "$D/$v/server/setup.sh" node || return 1
     command install -m 644 "$D/$v/server/pylon-daemon.service" /etc/systemd/system/ && systemctl daemon-reload && systemctl -q enable --now pylon-daemon
   fi
-  step system; bash "$D/$v/server/setup.sh" || return 1
+  bash "$D/$v/server/setup.sh" || return 1
   step starting; systemctl start pylon || { say 'Pylon didn’t start: journalctl -u pylon'; return 1; }
   rm -f "$D/step"
   say "Pylon $(now) runs."

@@ -4,7 +4,7 @@
 // for what was written meanwhile: without it no agent goes. What belongs together goes together, a part at a time (a trip of its own each, src/moving.js). One at work
 // doesn't hold up the rest: it goes once it's done. No Electron here.
 // o: units(want) → a promise of [{ agents: [id], projects: [id], names: [of the agents], busy: [names] }], what's still to go of
-//   that workspace, or null: there's no such workspace; throws with lost when the other side can't be reached now
+//   that workspace (off: archived ones, which go last), or null: there's no such workspace; throws with lost when the other side can't be reached now
 //   start(want, unit) → its trip; a unit with things: [the workspace's name] is what its apps keep
 //   trip(id) → that trip, or null      busy() → whether any trip is on      over(want)      changed(home)      closing()
 const path = require('path');
@@ -62,11 +62,11 @@ class Wants {
       const key = (u) => (u.things ? THINGS : [...u.agents, ...u.projects].sort().join(' '));
       // (an agent that's gone isn't in it any more; a project stays in both places, so it's remembered)
       const all = units.filter((u) => u.agents.length || !u.projects.every((id) => w.gone.includes(id))), to = all.filter((u) => !w.failed[key(u)]);
-      const waits = to.flatMap((u) => u.busy), total = w.gone.filter((id) => id[0] === 't').length + all.reduce((n, u) => n + u.agents.length, 0), fails = [w.failed[THINGS], ...all.map((u) => w.failed[key(u)])].filter(Boolean), err = [...new Set(fails)].join('\n');
+      const waits = to.flatMap((u) => u.busy), total = w.gone.filter((id) => this.counts(w, id)).length + all.reduce((n, u) => n + (u.off ? 0 : u.agents.length), 0), fails = [w.failed[THINGS], ...all.map((u) => w.failed[key(u)])].filter(Boolean), err = [...new Set(fails)].join('\n');
       if (waits.join() !== w.waits.join() || total !== w.total || err !== (w.err || '')) { Object.assign(w, { waits, total, err }); this.save(w); }
       const last = !to.length && w.since && !w.failed[THINGS];
       if (!last && (!to.length && w.had || w.failed[THINGS])) { this.end(w, fails.length ? 'off' : 'done', err); continue; }
-      const u = !w.had || last ? { agents: [], projects: [], names: [], busy: [], things: [w.name] } : to.find((x) => !x.busy.length);
+      const u = !w.had || last ? { agents: [], projects: [], names: [], busy: [], things: [w.name] } : to.find((x) => !x.busy.length && (!x.off || to.every((y) => y.off)));
       if (!u) continue;
       const t = this.o.start(w, u);
       Object.assign(w, { trip: t.id, unit: key(u), names: u.names }); this.save(w);
@@ -80,7 +80,8 @@ class Wants {
     const k = w.unit;
     w.trip = ''; w.unit = '';
     if (t.state === 'done') {
-      if (k === THINGS) Object.assign(w, { had: true, since: false }); else w.since = true;
+      if (k === THINGS) Object.assign(w, { had: true, since: false, stays: [] }); else w.since = true; // (what stays is said anew each time it's looked at)
+      if (t.what.off) w.off = [...new Set([...(w.off || []), ...t.what.agents])];
       w.gone = [...new Set([...w.gone, ...t.what.agents, ...t.what.projects])];
       const r = t.report || {}, add = (to, l, same) => { for (const x of l || []) if (!to.some((y) => same(x, y))) to.push(x); };
       add(w.missing, (r.missing || []).map((c) => ({ name: c.name, kind: c.kind, host: c.host || '' })), (x, y) => x.name === y.name && x.host === y.host);
@@ -98,10 +99,12 @@ class Wants {
     this.soon(t.state === 'done' ? 0 : this.pace);
     return true;
   }
-  // For a page. things: what its apps keep is on its way. stays: what doesn't go, in words. beside: changed in both places, so
+  // An agent that's at work, or was: archived ones aren't counted with them.
+  counts(w, id) { return id[0] === 't' && !(w.off || []).includes(id); }
+  // For a page. archived: how many of those went. things: what its apps keep is on its way. stays: what doesn't go, in words. beside: changed in both places, so
   // it's there twice. waits: still at work. missing: not signed in there. left: files that may hold keys, left behind. unread: those that couldn't be read.
   say(home) {
-    return this.of(home).map((w) => ({ ws: w.ws, name: w.name, dir: w.dir, began: w.began, done: w.gone.filter((id) => id[0] === 't').length, total: w.total, now: w.trip ? w.names : [], things: !!w.trip && w.unit === THINGS, trip: w.trip, waits: w.waits, state: w.state, err: w.err || '', missing: w.missing, left: w.left, unread: w.unread || [], hooks: w.hooks || [], stays: w.stays || [], beside: w.beside || [] }));
+    return this.of(home).map((w) => ({ ws: w.ws, name: w.name, dir: w.dir, began: w.began, done: w.gone.filter((id) => this.counts(w, id)).length, total: w.total, archived: (w.off || []).length, now: w.trip ? w.names : [], things: !!w.trip && w.unit === THINGS, trip: w.trip, waits: w.waits, state: w.state, err: w.err || '', missing: w.missing, left: w.left, unread: w.unread || [], hooks: w.hooks || [], stays: w.stays || [], beside: w.beside || [] }));
   }
 }
 
