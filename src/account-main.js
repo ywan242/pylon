@@ -34,7 +34,7 @@ function setUp(o) {
   const cards = makeCards(o.card);
   let events = null, pylons = null, page = null, mine = null, online = null, onPage = null;
   const told = () => { if (page && on()) page.changed(); else { o.tell(); o.side(); } };
-  const account = new Account({ file: file('account.sealed'), safe: o.safe, fetch: ask, open, name: deviceName, where: () => o.settings.get('services'), tell: () => { told(); cards.look(); if (pylons) pylons.changed(); if (mine) mine.changed(); if (events) events.look(); }, log: o.log });
+  const account = new Account({ file: file('account.sealed'), safe: o.safe, fetch: ask, open, icon: require('./own-icon'), name: deviceName, where: () => o.settings.get('services'), tell: () => { told(); cards.look(); if (pylons) pylons.changed(); if (mine) mine.changed(); if (events) events.look(); }, log: o.log });
   const cloud = new Cloud({ account, file: file('cloud-orders.json'), fetch: ask });
   const servers = { file: file('cloud-servers.json'), alarm: (name, why) => o.toast(why ? `Pylon’s list of your servers’ keys was damaged: the key of ${name} counts as new` : `${name} has another key than before, so Pylon sent it nothing. Somebody may stand in between.`) };
   const opener = new Opener({ account, cloud, fetch: ask, reach: o.reach, ...servers });

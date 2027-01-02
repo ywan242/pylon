@@ -40,30 +40,35 @@ this Mac), empty in the code: an agent on Pylon's project sets one with `pyl pyl
 
 ## Signing in
 
-On Identity's page in the user's own browser (it answers at 127.0.0.1, at a port open only meanwhile), or with an address typed in Pylon
+On Identity's page in the user's own browser (it answers at 127.0.0.1, at a port open only meanwhile; that page says “You’re signed in” only once Pylon is, else why not), or with an address typed in Pylon
 and the code mailed to it. That mail has a link too: its page opens `pylon://signed-in?word=…`, and the Pylon that asked hands the word in
 instead of the code; another one says it isn't for it.
 A code has 6 digits, or 12 after ten wrong ones for its address in a day; nobody tells Pylon which. So 12 digits, or 6 pasted, go at once, and 6 typed
 after a pause of 1.5 s or with Enter.
 
 For a page: `account-state`, and the event `account` says look again. It gives
-`{ on, browser, signedIn, who: { name, address, way }, step, fault, word, address, say, triesLeft, resendAt, knownBy }`.
+`{ on, browser, signedIn, who: { name, address, way }, step, fault, word, address, say, triesLeft, resendAt, knownBy, link, just }`.
 
 - `on`: false: show nothing. `browser`: false on another Mac's screen: only the address and its code work there.
-- `step`: `''`; `browser` (waiting for them there; `google`: on Google's page, else on Identity's, with every way); `checking`; `code` (to type; `address` is where it went); `new` (the address is theirs and has no account:
-  make one, or open the one they have. `knownBy` has `google` when that address is known by Google).
+- `step`: `''`; `browser` (waiting for them there; `google`: on Google's page, else on Identity's, with every way); `checking`; `code` (to type; `address` is where it went); `new` (the address is theirs, and
+  `account-new` goes on without a new code. `knownBy` has `google`: an account that opens with Google has that address, so they say which they want: that one
+  (`account-google`, which adds the address, so that its code opens that account too) or a new one. `knownBy` empty, with `word: 'offline'`: no answer came, and the same again goes on).
 - `say`: the service's own sentence for this step (a wrong code; "If … may sign in, we sent it a code": Identity says the same to everyone, so Pylon can't tell who may). `fault`: how the last try ended, in words. `resendAt`: from when a new code can be asked for (ms).
 - `word`: the fixed word of the last refusal (`wrong_code`, `wrong_link`, `too_soon`, `too_many`, `bad_address`, `offline`, `not_open` (not open to everyone yet), `refused`, `late`, `over`…), else `''`.
   `code_over` at step `code`: the old code no longer worked and a new one went out by itself. `link_only`: after ten wrong codes
   in a day only the email's link works.
+- `just`: on the day they signed in here, until Pylon reopens: `new` (an account was made: Pylon asked for it, or Identity's answer at /token has `account_made: true`),
+  `added` (Google's account opened, and the address proven just before was added to it), `again`; else `''`.
+- `link`: the email's link was opened and no answer came: `account-code` without a value tries it again.
 - After a failed `account-ask` `address` stays, with step `''`. `who.way`: `google` or `email`; `''` until `account-more` has learned it.
 - `account-more`: `{ ways: [{ kind: 'google' | 'email', address }], macs: [{ id, name, last, this }] }` (`last`: ms or `''`), or `{ fault }`.
   `account-remove {value: id}` gives the same afterwards; this Mac's own id signs out here.
 - Agents get name and address from the account (`pyl email`), and from "Continue with Google" when there's none. An inbox's sign-in begins with the account's address only when they signed in to it with Google.
 - To do, each giving the view after it: `account-google`, `account-ask {value: address}`, `account-again`, `account-code {value}`,
   `account-new`, `account-cancel`, `account-out`, and Identity's own page `account-ways` (the account is closed there too).
-- At `new`, `account-google` or `account-ask` with another address adds the proven address to the account that one opens.
-- `account-out` has `listed: true` when Identity didn't answer: signed out here, but still on the account's list.
+- The right code or link signs them in, always: an address without an account gets one in the same go, still at `checking`. Only an address that an account
+  has from Google asks first (`new`, above), so nobody gets a second account by mistake. Another address is added to an account on Identity's page (`account-ways`), once signed in.
+- `account-out` has `listed: true` when Identity didn't answer: signed out here, but still on the account's list. It's waited for 6 seconds.
 
 ## What needs the user
 
