@@ -152,7 +152,7 @@ const VOICE_ = require('./voice-main'), { voiceTasks, voicePhoneNow, voiceActs, 
 const WINDOW_ = require('./window-main'), { bringUp, shutWindow, askQuit, openAgain, prefs, frameBg, applyAppearance, tabBg, menuActs, menuGo, buildMenu, toast,
   openWindow, leftSavedNow } = WINDOW_;
 const WORKSPACES_ = require('./workspaces-main'), { WS, IMPROVE_WS, buildsPylon, pylonAgent, pylonMake, pylonMoved, improverOf, sourcesShut, assistant, reachGone, seesEvery,
-  shutTo, usable, closedFor, scriptBox, pickWs, bundle, useWs } = WORKSPACES_;
+  shutTo, usable, closedFor, scriptBox, pickWs, bundle, useWs, startHooks } = WORKSPACES_;
 const PARTS = [
   GROUND_,
   AGENTS_,
@@ -647,6 +647,7 @@ async function start() {
   projJobs = makeJobs();
   give({ projJobs });
   takeUp();
+  startHooks();
   mcp = await startMcp({ port: conf.port, sock, tokens: { [conf.token]: 'terminal' }, taskOf: (k) => taskKeys.get(k) || '', tools, onCall: onToolCall,
     // Each command runs in its own scope, so the cards it opens can be withdrawn if its caller
     // goes away: a card nobody is waiting on any more only gets in the way.
