@@ -41,7 +41,8 @@ const packed = (p) => p.includes('.asar') && !!process.resourcesPath && within(p
 function install(fs) {
   if (fs.__guarded) return;
   Object.defineProperty(fs, '__guarded', { value: true });
-  const C = fs.constants, as = (x) => Object.create(null, Object.getOwnPropertyDescriptors(x)), O = as(fs), P = as(fs.promises), { told, byFd, flagsOf, MAC } = HELD;
+  const C = fs.constants, as = (x) => Object.create(null, Object.getOwnPropertyDescriptors(x)), E = as(fs), EP = as(fs.promises), O = as(HELD.plain(fs)), P = as(HELD.plain(fs).promises), { told, byFd, flagsOf, MAC } = HELD;
+  // E, EP: as they were, for what's off. O, P: the same without Electron's .asar, to which an app in the user's folder is a folder.
   const off = (p) => !p || busy || packed(p); // (a number or a file already open: checked when it was opened)
   const look = (p, writing) => (to) => check(p, to, writing);
   const open = (p, flags, mode) => HELD.open(p, flags, mode, look(p, typeof flags === 'string' ? flags !== 'r' : !!(flags & (3 | C.O_CREAT | C.O_TRUNC))));
@@ -55,55 +56,59 @@ function install(fs) {
 
   // What's read or written whole: opened here, then done by its number.
   for (const [name, usual] of [['readFile', 'r'], ['writeFile', 'w'], ['appendFile', 'a']]) {
-    const at = (more) => (usual === 'r' ? more[0] : more[1]), get = (p, more) => open(p, flagOf(at(more), usual), modeOf(at(more)));
+    const at = (more) => (usual === 'r' ? more[0] : more[1]), get = (p, more) => {
+      const fd = open(p, flagOf(at(more), usual), modeOf(at(more)));
+      if (usual === 'r' && O.fstatSync(fd).isDirectory()) { O.closeSync(fd); throw HELD.refuse('EISDIR', p, 'is a folder, not a file.'); } // (by its number Node gives '')
+      return fd;
+    };
     fs[`${name}Sync`] = function guarded(f, ...more) {
       const p = str(f);
-      if (off(p)) return O[`${name}Sync`].call(this, f, ...more);
+      if (off(p)) return E[`${name}Sync`].call(this, f, ...more);
       const fd = get(p, more);
       try { return O[`${name}Sync`].call(this, fd, ...more); } finally { O.closeSync(fd); }
     };
     fs[name] = function guarded(f, ...more) {
       const p = str(f), cb = cbOf(more);
-      if (off(p)) return O[name].call(this, f, ...more);
+      if (off(p)) return E[name].call(this, f, ...more);
       let fd;
       try { fd = get(p, more.slice(0, -1)); } catch (e) { process.nextTick(cb, e); return undefined; }
       return O[name].call(this, fd, ...more.slice(0, -1), (...r) => { O.closeSync(fd); cb(...r); });
     };
     fs.promises[name] = async function guarded(f, ...more) {
       const p = str(f);
-      if (off(p)) return P[name](f, ...more);
+      if (off(p)) return EP[name](f, ...more);
       const fd = get(p, more);
       try { return await new Promise((done, no) => { O[name](fd, ...more, (e, r) => (e ? no(e) : done(r))); }); } finally { O.closeSync(fd); }
     };
   }
-  fs.openSync = function openSync(f, flags, mode) { const p = str(f); return off(p) ? O.openSync(f, flags, mode) : open(p, flags, mode); };
-  fs.open = function guarded(f, ...more) { const p = str(f); return off(p) ? O.open(f, ...more) : later(p, () => open(p, ...more.slice(0, -1)), more); }; // (streams open with it)
+  fs.openSync = function openSync(f, flags, mode) { const p = str(f); return off(p) ? E.openSync(f, flags, mode) : open(p, flags, mode); };
+  fs.open = function guarded(f, ...more) { const p = str(f); return off(p) ? E.open(f, ...more) : later(p, () => open(p, ...more.slice(0, -1)), more); }; // (streams open with it)
   fs.promises.open = async function guarded(f, flags, mode) {
     const p = str(f);
-    if (off(p)) return P.open(f, flags, mode);
+    if (off(p)) return EP.open(f, flags, mode);
     const made = C.O_CREAT | C.O_EXCL | C.O_TRUNC;
     for (let n = 0; ; n++) {
       const fd = open(p, flags, mode);
-      try { return await P.open(byFd(fd, p), flagsOf(flags) & ~made & ~C.O_NOFOLLOW); } catch (e) { swapped(e, n, p); } finally { O.closeSync(fd); }
+      try { return await EP.open(byFd(fd, p), flagsOf(flags) & ~made & ~C.O_NOFOLLOW); } catch (e) { swapped(e, n, p); } finally { O.closeSync(fd); }
     }
   };
-  fs.truncateSync = function truncateSync(f, n) { const p = str(f); if (off(p)) return O.truncateSync(f, n); const fd = open(p, 'r+'); try { return O.ftruncateSync(fd, n); } finally { O.closeSync(fd); } };
+  fs.truncateSync = function truncateSync(f, n) { const p = str(f); if (off(p)) return E.truncateSync(f, n); const fd = open(p, 'r+'); try { return O.ftruncateSync(fd, n); } finally { O.closeSync(fd); } };
 
   // A folder's list. Each in it says the folder that was asked for.
   const names = (p, at, l) => { for (const x of l) if (x && typeof x.parentPath === 'string') x.parentPath = p + x.parentPath.slice(at.length); return l; };
   fs.readdirSync = function readdirSync(f, ...more) {
     const p = str(f);
-    if (off(p)) return O.readdirSync(f, ...more);
+    if (off(p)) return E.readdirSync(f, ...more);
     const d = HELD.list(p, look(p));
     try { return names(p, d.at, O.readdirSync(d.at, ...more)); } catch (e) { throw told(e, d.at, p); } finally { d.end(); }
   };
   fs.promises.readdir = async function guarded(f, ...more) {
     const p = str(f);
-    if (off(p)) return P.readdir(f, ...more);
+    if (off(p)) return EP.readdir(f, ...more);
     const d = HELD.list(p, look(p));
     try { return names(p, d.at, await P.readdir(d.at, ...more)); } catch (e) { throw told(e, d.at, p); } finally { d.end(); }
   };
-  fs.readdir = function guarded(f, ...more) { const p = str(f), cb = cbOf(more); if (off(p)) return O.readdir(f, ...more); fs.promises.readdir(p, ...more.slice(0, -1)).then((l) => process.nextTick(cb, null, l), (e) => process.nextTick(cb, e)); return undefined; };
+  fs.readdir = function guarded(f, ...more) { const p = str(f), cb = cbOf(more); if (off(p)) return E.readdir(f, ...more); fs.promises.readdir(p, ...more.slice(0, -1)).then((l) => process.nextTick(cb, null, l), (e) => process.nextTick(cb, e)); return undefined; };
 
   // By name, in a folder that's held: a link there counts as itself.
   const held = (p) => HELD.place(p, true, look(p, true));
@@ -111,14 +116,14 @@ function install(fs) {
     const gone = (e, o) => n === 'rmSync' && o && o.force && e.code === 'ENOENT', name = n.slice(0, -4);
     fs[n] = function guarded(f, ...more) {
       const p = str(f);
-      if (off(p)) return O[n](f, ...more);
+      if (off(p)) return E[n](f, ...more);
       let s;
       try { s = held(p); } catch (e) { if (gone(e, more[0])) return undefined; throw e; }
       try { return O[n](s.at, ...more); } catch (e) { throw told(e, s.at, p); } finally { s.end(); }
     };
     fs.promises[name] = async function guarded(f, ...more) {
       const p = str(f);
-      if (off(p)) return P[name](f, ...more);
+      if (off(p)) return EP[name](f, ...more);
       let s;
       try { s = held(p); } catch (e) { if (gone(e, more[0])) return undefined; throw e; }
       try { return await P[name](s.at, ...more); } catch (e) { throw told(e, s.at, p); } finally { s.end(); }
@@ -126,17 +131,17 @@ function install(fs) {
   }
   fs.renameSync = function renameSync(a, b) {
     const p = str(a), q = str(b);
-    if (off(p) || off(q)) return O.renameSync(a, b);
+    if (off(p) || off(q)) return E.renameSync(a, b);
     const s = held(p);
     try { const t = held(q); try { return O.renameSync(s.at, t.at); } catch (e) { throw told(told(e, s.at, p), t.at, q); } finally { t.end(); } } finally { s.end(); }
   };
   fs.promises.rename = async (a, b) => fs.renameSync(a, b);
-  fs.symlinkSync = function symlinkSync(to, f, ...more) { const p = str(f); if (off(p)) return O.symlinkSync(to, f, ...more); const s = held(p); try { return O.symlinkSync(to, s.at, ...more); } catch (e) { throw told(e, s.at, p); } finally { s.end(); } };
+  fs.symlinkSync = function symlinkSync(to, f, ...more) { const p = str(f); if (off(p)) return E.symlinkSync(to, f, ...more); const s = held(p); try { return O.symlinkSync(to, s.at, ...more); } catch (e) { throw told(e, s.at, p); } finally { s.end(); } };
   const mkdir = (p, mode) => { const s = held(p); try { O.mkdirSync(s.at, mode === undefined ? {} : { mode }); } catch (e) { throw told(e, s.at, p); } finally { s.end(); } };
   const isDir = (p) => { const s = O.statSync(p, { throwIfNoEntry: false }); return !!s && s.isDirectory(); };
   fs.mkdirSync = function mkdirSync(f, o) {
     const p = str(f), deep = !!o && typeof o === 'object' && o.recursive, mode = o && typeof o === 'object' ? o.mode : o;
-    if (off(p)) return O.mkdirSync(f, o);
+    if (off(p)) return E.mkdirSync(f, o);
     if (!deep) { mkdir(p, mode); return undefined; }
     let d = real(p), first;
     check(p, d, true);
@@ -145,11 +150,11 @@ function install(fs) {
     for (const x of none) try { mkdir(x, mode); first = first || x; } catch (e) { if (e.code !== 'EEXIST' || !isDir(x)) throw e; }
     return first;
   };
-  fs.mkdir = function guarded(f, ...more) { const p = str(f); return off(p) ? O.mkdir(f, ...more) : later(p, () => fs.mkdirSync(p, ...more.slice(0, -1)), more); };
+  fs.mkdir = function guarded(f, ...more) { const p = str(f); return off(p) ? E.mkdir(f, ...more) : later(p, () => fs.mkdirSync(p, ...more.slice(0, -1)), more); };
   fs.promises.mkdir = async (f, o) => fs.mkdirSync(f, o);
-  fs.mkdtempSync = function mkdtempSync(f, ...more) { const p = str(f); if (off(p)) return O.mkdtempSync(f, ...more); const s = held(`${p}x`), at = s.at.slice(0, -1); try { return p + O.mkdtempSync(at, ...more).slice(at.length); } catch (e) { throw told(e, at, p); } finally { s.end(); } };
+  fs.mkdtempSync = function mkdtempSync(f, ...more) { const p = str(f); if (off(p)) return E.mkdtempSync(f, ...more); const s = held(`${p}x`), at = s.at.slice(0, -1); try { return p + O.mkdtempSync(at, ...more).slice(at.length); } catch (e) { throw told(e, at, p); } finally { s.end(); } };
   // Its mode, its times: on the file itself, also one that may not be read.
-  for (const n of ['chmodSync', 'utimesSync']) fs[n] = function guarded(f, ...more) { const p = str(f); if (off(p)) return O[n](f, ...more); const s = HELD.thing(p, look(p, true)); try { return O[n](s.at, ...more); } catch (e) { throw told(e, s.at, p); } finally { s.end(); } };
+  for (const n of ['chmodSync', 'utimesSync']) fs[n] = function guarded(f, ...more) { const p = str(f); if (off(p)) return E[n](f, ...more); const s = HELD.thing(p, look(p, true)); try { return O[n](s.at, ...more); } catch (e) { throw told(e, s.at, p); } finally { s.end(); } };
   fs.promises.chmod = async (f, mode) => fs.chmodSync(f, mode);
 
   // A copy: both opened first, then copied by their numbers. copy gets those, and what's left of how.
@@ -173,13 +178,13 @@ function install(fs) {
     }
   }
   fs.copyFileSync = function copyFileSync(a, b, how) {
-    if (off(str(a)) || off(str(b))) return O.copyFileSync(a, b, how);
+    if (off(str(a)) || off(str(b))) return E.copyFileSync(a, b, how);
     const c = copying(a, b, how | 0);
     for (let x = c.next(); !x.done;) { let bad; try { O.copyFileSync(...x.value); } catch (e) { bad = e; } x = bad ? c.throw(bad) : c.next(); }
     return undefined;
   };
   fs.promises.copyFile = async function guarded(a, b, how) {
-    if (off(str(a)) || off(str(b))) return P.copyFile(a, b, how);
+    if (off(str(a)) || off(str(b))) return EP.copyFile(a, b, how);
     const c = copying(a, b, how | 0);
     for (let x = c.next(); !x.done;) { let bad; try { await P.copyFile(...x.value); } catch (e) { bad = e; } x = bad ? c.throw(bad) : c.next(); }
     return undefined;

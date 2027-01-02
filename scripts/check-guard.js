@@ -27,6 +27,12 @@ async function race(t, l, fns, ms) {
   }
   ok(good > 20 && n - good > 20, `the race was none: ${good} of ${n}`);
 }
+// In Electron too, whose fs isn't quite Node's: at the same time.
+let inElectron = null;
+if (!process.versions.electron) try {
+  const E = spawn(require('electron'), [__filename], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
+  inElectron = new Promise((r) => { let said = ''; E.stderr.on('data', (b) => { said += b; }); E.on('error', (e) => r([1, e.message])); E.on('close', (c) => r([c, said])); });
+} catch (e) { /* not installed here */ }
 (async () => {
   try {
     for (const f of Object.keys(KEPT)) { fs.mkdirSync(path.dirname(`${SHUT}/${f}`), { recursive: true }); fs.writeFileSync(`${SHUT}/${f}`, KEPT[f]); }
@@ -39,7 +45,7 @@ async function race(t, l, fns, ms) {
     ok(fs.readFileSync(f, 'utf8') === 'abcd' && await P.readFile(f, 'utf8') === 'abcd' && await cb('readFile', f, 'utf8') === 'abcd' && await stream(f) === 'abcd' && String(fs.readFileSync(f)) === 'abcd', 'reading and adding');
     fs.writeFileSync(f, 'zz'); ok(fs.readFileSync(f, 'utf8') === 'zz', 'a shorter one'); await P.writeFile(f, 'y'); await cb('writeFile', `${f}2`, 'y', { mode: 0o600 });
     ok(fs.readFileSync(f, 'utf8') === 'y' && (fs.statSync(`${f}2`).mode & 0o777) === 0o600, 'its mode');
-    ok(code(() => fs.writeFileSync(f, '', { flag: 'wx' })) === 'EEXIST' && code(() => fs.readFileSync(`${D}/none/f`)) === 'ENOENT' && code(() => fs.readFileSync(D)) === 'EISDIR' && await codeOf(P.readFile(`${D}/none`)) === 'ENOENT' && await codeOf(stream(`${D}/none`)) === 'ENOENT', 'its errors');
+    ok(code(() => fs.writeFileSync(f, '', { flag: 'wx' })) === 'EEXIST' && code(() => fs.readFileSync(`${D}/none/f`)) === 'ENOENT' && code(() => fs.readFileSync(D)) === 'EISDIR' && await codeOf(P.readFile(D)) === 'EISDIR' && await codeOf(cb('readFile', D)) === 'EISDIR' && await codeOf(P.readFile(`${D}/none`)) === 'ENOENT' && await codeOf(stream(`${D}/none`)) === 'ENOENT', 'its errors');
     try { fs.renameSync(`${D}/none`, `${D}/b`); } catch (e) { ok(e.path === `${D}/none` && e.dest === `${D}/b` && e.message.includes(`${D}/none`) && !/\/\.vol|\/proc\/self/.test(e.message + e.stack), `an error names another path: ${e.message}`); }
     { const h = await P.open(f, 'r+'); await h.write('Q'); await h.close(); const w = fs.createWriteStream(`${f}3`); w.end('W'); await new Promise((r) => { w.on('close', r); }); ok(fs.readFileSync(f, 'utf8') === 'Q' && fs.readFileSync(`${f}3`, 'utf8') === 'W', 'opened to write'); }
     fs.writeFileSync(`${f}3`, 'longer than it', { mode: 0o755 }); fs.copyFileSync(f, `${f}3`); await P.copyFile(f, `${f}4`, fs.constants.COPYFILE_FICLONE); fs.copyFileSync(f, f); fs.chmodSync(f, 0o444); fs.copyFileSync(f, `${f}5`);
@@ -49,6 +55,12 @@ async function race(t, l, fns, ms) {
     { const a = fs.mkdtempSync(`${D}/p/t-`), b = fs.mkdtempSync(`${D}/p/`); ok(a.startsWith(`${D}/p/t-`) && path.dirname(b) === `${D}/p` && fs.existsSync(a) && fs.existsSync(b), 'a folder of its own'); }
     ok(fs.readdirSync(`${D}/x`, { withFileTypes: true }).every((e) => e.parentPath === `${D}/x`) && (await P.readdir(`${D}/x`)).includes('f') && (await cb('readdir', `${D}/x`)).includes('f') && code(() => fs.readdirSync(f)) === 'ENOTDIR', 'lists');
     fs.symlinkSync('../x/f', `${D}/p/l`); fs.cpSync(`${D}/p`, `${D}/c`, { recursive: true, verbatimSymlinks: true }); ok(fs.readlinkSync(`${D}/c/l`) === '../x/f' && fs.existsSync(`${D}/c/q/r`) && code(() => fs.cpSync(D, `${D}/c/in`, { recursive: true })) === 'ERR_FS_CP_EINVAL', 'a folder copied');
+    // An app in a folder, as Electron lies in a project's node_modules: a file like any other. (Electron's fs takes a real archive for a folder.)
+    { const head = '{"files":{"a":{"size":1,"offset":"0"}}}', n = head.length, pad = (4 - (n % 4)) % 4, b = Buffer.alloc(16); [4, n + pad + 8, n + pad + 4, n].forEach((x, i) => b.writeUInt32LE(x, i * 4));
+      const app = Buffer.concat([b, Buffer.from(head), Buffer.alloc(pad), Buffer.from('A')]), at = `${D}/app/in/app.asar`; fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, app);
+      fs.cpSync(`${D}/app`, `${D}/app2`, { recursive: true }); fs.copyFileSync(at, `${D}/app2/b.asar`); await P.copyFile(at, `${D}/app2/c.asar`); fs.renameSync(`${D}/app2/c.asar`, `${D}/app2/d.asar`);
+      for (const x of ['in/app.asar', 'b.asar', 'd.asar']) ok(app.equals(fs.readFileSync(`${D}/app2/${x}`)) && app.equals(await P.readFile(`${D}/app2/${x}`)), `an app in a folder, copied: ${x}`);
+      fs.rmSync(`${D}/app`, { recursive: true }); await P.rm(`${D}/app2`, { recursive: true }); ok(!fs.existsSync(`${D}/app`) && !fs.existsSync(`${D}/app2`), 'an app in a folder, removed'); }
     fs.renameSync(`${D}/c`, `${D}/c2`); fs.rmSync(`${D}/c2`, { recursive: true }); await P.rm(`${D}/p`, { recursive: true }); fs.rmSync(`${D}/p`, { force: true }); fs.rmSync(`${D}/no/p`, { force: true }); await P.rm(`${D}/no/p`, { force: true });
     ok(!fs.existsSync(`${D}/c2`) && !fs.existsSync(`${D}/p`) && fs.existsSync(f) && code(() => fs.rmSync(`${D}/p`)) === 'ENOENT', 'removing');
     // The user's own links: to a file, a folder, one that isn't there yet.
@@ -76,6 +88,7 @@ async function race(t, l, fns, ms) {
     await race(`${D}/x`, `${SHUT}/x`, reads, MS); await race(`${D}/x`, `${SHUT}/x`, writes.concat(inIt), MS);
     ok(state() === was, `something closed was changed in a race: ${state()}`);
   } catch (e) { problems.push(e.stack || String(e)); } finally { raw.rm(T, { recursive: true, force: true }); }
+  if (inElectron) { const [c, said] = await inElectron; ok(c === 0, `in Electron: ${said.trim() || c}`); }
   if (problems.length) { console.error(`check-guard:\n  ${problems.slice(0, 20).join('\n  ')}`); process.exit(1); }
   process.exitCode = 0;
   console.log('guard: nothing closed by a swap, no waiting for a pipe.');
