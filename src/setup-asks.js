@@ -46,8 +46,9 @@ module.exports = function setupAsks({ conns, settingUp, cardsWait, handsOf, setU
   // → { id, busy: it was going on, joined: and this one hears of it }
   function connectTask(c, fromId, ws, said) {
     const state = settingUp.stateOf(c), from = conns.task(fromId), had = ['running', 'needs'].includes(state) && c.setup.task !== fromId ? conns.task(c.setup.task) : null;
-    const t = had || setUp(c, '', { ws, from, said }), by = had ? askedBy(t) : [], joins = !!from && (!had || by.length > 0);
-    if (!had && from) conns.updateTask(t.id, { why: whyOf(said.why) });
+    // (One that was ready and told everyone, and goes on for more since: it begins anew with whoever asks now.)
+    const t = had || setUp(c, '', { ws, from, said }), anew = !had || !!t.toldFrom, by = anew ? [] : askedBy(t), joins = !!from && (anew || by.length > 0);
+    if (anew && from) conns.updateTask(t.id, { why: whyOf(said.why), from: { id: from.id, name: taskName(from) }, toldFrom: false });
     if (joins && !by.some((a) => a.id === from.id)) {
       conns.updateTask(t.id, { askers: by.concat([{ id: from.id, name: taskName(from) }]) });
       conns.updateTask(from.id, { steps: conns.task(from.id).steps.concat([{ kind: 'setup', task: t.id, name: taskName(t), at: Date.now() }]) });
