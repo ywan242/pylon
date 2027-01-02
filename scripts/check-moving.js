@@ -24,7 +24,7 @@ function one(dir, name) {
     lacks: async () => false,
     here: (man) => Object.fromEntries(man.agents.map((a) => ['agent:' + a, path.join(dir, 'agents', a)])),
     places: (man) => Object.fromEntries(man.agents.map((a) => ['agent:' + a, path.join(dir, 'agents', a)])),
-    async place() { await sleep(3); },
+    now: () => null, looks: () => null, placing() {}, async place() { await sleep(3); },
     live(man, r) { const v = read(); for (const a of man.agents) if (!v[a] || v[a].came !== r.id) v[a] = { came: r.id }; write(v); },
     lives(r) { const v = read(); return Object.values(v).some((x) => x.came === r.id); }, hold: (man, fn) => fn(), async undone() {},
     left(r) { const v = read(); for (const a of r.what.agents) if (v[a].away && v[a].away.move === r.id) v[a].away.sure = true; write(v); },

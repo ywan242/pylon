@@ -32,7 +32,10 @@ const no = (msg, code) => Object.assign(new Error(msg), { code: code || 'no' });
 //   lacks(man) → whether something it builds on isn't here (any more)
 //   here(man) → { part: its folder }, of what's here already
 //   places(man, move) → { part: folder } here         place(man, move, blob) what isn't plain files (git)
-//   live(man, move, report, blob): the agents are here, all at once; lives(move): they are already; undone(move): it was called off
+//   now(man, move, part) → what's here of a part without a folder (its files' list), which live puts in place; or null
+//   looks(part) → how a part's folder is looked at, when not as any other: { list(root), unit, loose, main }; or null
+//   placing(man, move, plan): files are about to be put in place
+//   live(man, move, report, blob, plan): the agents are here, all at once; lives(move): they are already; undone(move): it was called off
 //   hold(man, fn): fn, with nobody else at the same folders meanwhile; changed(): something to show
 class Side {
   constructor(dir, host) {
@@ -57,15 +60,21 @@ class Side {
     if (this.works.has(id)) return;
     this.works.set(id, this.line(id, fn).catch((e) => { const r = this.get(id.split(' ')[0]); console.error('Move', id, e); if (r) this.save(r, { err: e.message }); }).finally(() => this.works.delete(id)));
   }
-  // The same file here as on the other side when they last had the same: for each part, { path: { h } }.
-  base(part) { return KEEP.readJson(path.join(this.dir, 'base', encodeURIComponent(part) + '.json'), {}, KEEP.isMap); }
+  // The same file here as on that Pylon when they last had the same: for each part, { path: { h } }.
+  baseFile(part, peer) { return path.join(this.dir, 'base', `${encodeURIComponent(part)} ${encodeURIComponent((peer || {}).id || '')}.json`); }
+  base(part, peer) { return KEEP.readJson(this.baseFile(part, peer), {}, KEEP.isMap); }
   // The files of earlier versions that may hold a key and went along to that Pylon, or came from it: not asked about again.
   known(peer) { return new Set(KEEP.readJson(path.join(this.dir, 'base', `keys ${encodeURIComponent(peer.id)}.json`), [], KEEP.isList)); }
   // Where each project's versions stood when that Pylon last had the same: the next time only what came after goes.
   heads(peer) { return KEEP.readJson(path.join(this.dir, 'base', `heads ${encodeURIComponent(peer.id)}.json`), {}, KEEP.isMap); }
-  keepBase(man, peer) {
+  // What that Pylon had under names of ours, when ours was put beside it (moving-files.js, plan).
+  splitOf(part, peer) { return KEEP.readJson(this.baseFile('split ' + part, peer), {}, KEEP.isMap); }
+  // And what was here under names of theirs.
+  toldOf(part, peer) { return KEEP.readJson(this.baseFile('told ' + part, peer), {}, KEEP.isMap); }
+  keepBase(man, peer, split, told) {
     fs.mkdirSync(path.join(this.dir, 'base'), { recursive: true, mode: 0o700 });
-    for (const [k, p] of Object.entries(man.parts)) KEEP.write(path.join(this.dir, 'base', encodeURIComponent(k) + '.json'), JSON.stringify(Object.fromEntries(Object.entries(p.files).map(([f, x]) => [f, { h: x.h }]))), { mode: 0o600 });
+    for (const [k, p] of Object.entries(man.parts)) KEEP.write(this.baseFile(k, peer), JSON.stringify(Object.fromEntries(Object.entries(p.files).map(([f, x]) => [f, { h: x.h }]))), { mode: 0o600 });
+    for (const k of Object.keys(man.parts)) for (const [name, l] of [['split', split], ['told', told]]) { if (!l) continue; const s = l[k], f = this.baseFile(`${name} ${k}`, peer); if (KEEP.isMap(s) && Object.keys(s).length) KEEP.writeJson(f, s, { mode: 0o600 }); else fs.rmSync(f, { force: true }); }
     if (man.heads && peer && peer.id) KEEP.writeJson(path.join(this.dir, 'base', `heads ${encodeURIComponent(peer.id)}.json`), Object.assign(this.heads(peer), man.heads), { mode: 0o600 });
     if ((man.keys || []).length && peer && peer.id) KEEP.writeJson(path.join(this.dir, 'base', `keys ${encodeURIComponent(peer.id)}.json`), [...new Set([...this.known(peer), ...man.keys.filter((x) => typeof x === 'string')])], { mode: 0o600 });
   }
@@ -130,8 +139,8 @@ class Side {
     }
     return Buffer.concat(out);
   }
-  // They work there now.
-  gone(id) {
+  // They work there now. split: what was there under a name of ours already.
+  gone(id, split) {
     return this.line(id, () => {
       const r = this.get(id);
       if (!r || r.side !== 'give') throw no('No such move here.');
@@ -139,7 +148,7 @@ class Side {
       if (r.state !== 'ready') throw no(`That move is ${r.state}.`);
       const man = this.man(id);
       this.host.left(r, man);
-      this.keepBase(man, r.peer);
+      this.keepBase(man, r.peer, split);
       this.save(r, { state: 'gone' });
       fs.rmSync(this.in(id, 'out'), { recursive: true, force: true }); this.at.delete(id);
       return true;
@@ -185,7 +194,7 @@ class Side {
         if (why) throw no(why);
         fs.writeFileSync(this.in(id, 'man.json'), JSON.stringify(man), { mode: 0o600 });
         if (await this.host.lacks(man)) return { state: r.state, need: [], whole: true };
-        await this.mine(id, man);
+        await this.mine(id, man, r.peer);
         this.save(r, { seen: true, sum: man.sum });
       }
       const want = new Map();
@@ -199,10 +208,10 @@ class Side {
     });
   }
   // What's here since the last time and still the same needn't come again.
-  async mine(id, man) {
+  async mine(id, man, peer) {
     const at = this.host.here(man);
     for (const [k, p] of Object.entries(man.parts)) {
-      const base = at[k] ? this.base(k) : {};
+      const base = at[k] ? this.base(k, peer) : {};
       for (const [f, x] of Object.entries(p.files)) {
         if (x.l !== undefined || !x.s || !base[f] || base[f].h !== x.h || this.has(id, x.h)) continue;
         const from = path.join(at[k], f), to = this.blob(id, x.h), tmp = to + '.mine';
@@ -268,24 +277,31 @@ class Side {
     let plan = KEEP.readJson(P, null, KEEP.isMap); // (made once: done again, it would take what's in place already for a change made here)
     if (!plan) {
       plan = {};
+      const split = {};
       for (const [k, p] of Object.entries(man.parts)) {
+        const base = this.base(k, r.peer), now = r.to[k] ? null : this.host.now(man, r, k);
+        if (now) { plan[k] = F.plan(now, p.files, base, p.left, r.peer.name, { split: this.splitOf(k, r.peer) }); split[k] = F.split(plan[k], now, p.files, this.toldOf(k, r.peer)); }
         if (!r.to[k]) continue;
-        const all = new Set([...Object.keys(p.files), ...Object.keys(this.base(k))]), git = [...all].some((f) => /(^|\/)\.git\//.test(f));
-        const here = (await F.list(r.to[k], git ? { all: true } : { only: [...all] })).files;
-        plan[k] = F.plan(here, p.files, this.base(k), p.left, r.peer.name);
+        const all = new Set([...Object.keys(p.files), ...Object.keys(base)]), git = [...all].some((f) => /(^|\/)\.git\//.test(f)), own = this.host.looks(k), fold = F.folds(r.to[k]);
+        const only = () => F.list(r.to[k], { only: [...all] }), here = own ? Object.assign({}, fold ? (await only()).files : {}, (await own.list(r.to[k])).files) : (await (git ? F.list(r.to[k], { all: true }) : only())).files;
+        plan[k] = F.plan(here, p.files, base, p.left, r.peer.name, Object.assign({ fold }, own ? { unit: own.unit, loose: own.loose, main: own.main, split: this.splitOf(k, r.peer) } : {}));
+        if (own) split[k] = F.split(plan[k], here, p.files, this.toldOf(k, r.peer), own.unit);
       }
+      this.save(r, { split });
       KEEP.write(P, JSON.stringify(plan), { mode: 0o600 });
     }
     const off = () => r.state !== 'placing'; // (called off meanwhile)
-    for (const [k, steps] of Object.entries(plan)) { if (off()) return; await F.put(r.to[k], steps, man.parts[k].files, (h) => this.blob(id, h), this.in(id, 'was', encodeURIComponent(k)), man.parts[k].private, off); }
+    if (off()) return;
+    this.host.placing(man, r, plan);
+    for (const [k, steps] of Object.entries(plan)) { if (off()) return; if (r.to[k]) await F.put(r.to[k], steps, man.parts[k].files, (h) => this.blob(id, h), this.in(id, 'was', encodeURIComponent(k)), man.parts[k].private, off); }
     if (off()) return;
     const more = await this.host.place(man, r, (h) => this.blob(id, h)) || {};
-    const report = Object.assign({ beside: Object.entries(plan).flatMap(([k, l]) => l.filter((x) => x.do === 'beside' || x.repo).map((x) => ({ part: k, p: x.repo || x.p, to: x.repo ? x.to.slice(0, x.to.indexOf(`(from ${r.peer.name})`) + `(from ${r.peer.name})`.length) : x.to }))).filter((x, i, l) => l.findIndex((y) => y.part === x.part && y.to === x.to) === i) }, more);
+    const report = Object.assign({ split: r.split, beside: Object.entries(plan).filter(([k]) => r.to[k]).flatMap(([k, l]) => l.filter((x) => x.do === 'beside' || x.repo).map((x) => ({ part: k, p: x.repo || x.p, to: x.at || x.to }))).filter((x, i, l) => l.findIndex((y) => y.part === x.part && y.to === x.to) === i) }, more);
     if (off()) return;
-    this.keepBase(man, r.peer);
+    this.keepBase(man, r.peer, null, r.split);
     // Here it changes hands: nothing waits between the two, and cut off in between it's done again, to the same end.
     this.save(r, { report });
-    this.host.live(man, r, report, (h) => this.blob(id, h));
+    this.host.live(man, r, report, (h) => this.blob(id, h), plan);
     this.save(r, { state: 'placed', report });
     fs.rmSync(this.in(id, 'blobs'), { recursive: true, force: true }); fs.rmSync(P, { force: true });
   }
@@ -302,7 +318,7 @@ class Side {
     this.work(r.id + ' undo', async () => {
       await (this.lines.get(r.id) || null);
       const plan = KEEP.readJson(this.in(r.id, 'plan.json'), null, KEEP.isMap);
-      if (plan) { const man = this.man(r.id); for (const [k, steps] of Object.entries(plan)) await F.undo(r.to[k], steps, man.parts[k].files, this.in(r.id, 'was', encodeURIComponent(k))); }
+      if (plan) { const man = this.man(r.id); for (const [k, steps] of Object.entries(plan)) if (r.to[k]) await F.undo(r.to[k], steps, man.parts[k].files, this.in(r.id, 'was', encodeURIComponent(k))); }
       await this.host.undone(r);
       for (const n of ['plan.json', 'blobs', 'man.json']) fs.rmSync(this.in(r.id, n), { recursive: true, force: true });
       this.save(r, { undo: false });
@@ -320,7 +336,8 @@ class Side {
     if (op === 'put') return this.put(id, a.l, Buffer.from(String(a.b), 'base64'));
     if (op === 'give') return this.give(id, a.what, peer);
     if (op === 'offer') return this.offer(id, a.head, peer);
-    if (['look', 'rescan', 'gone', 'keep', 'commit', 'drop'].includes(op)) return this[op](id, !!a.whole);
+    if (op === 'gone') return this.gone(id, a.split);
+    if (['look', 'rescan', 'keep', 'commit', 'drop'].includes(op)) return this[op](id, !!a.whole);
     throw no('Not known.');
   }
 }
@@ -355,7 +372,7 @@ class Trips {
   giveUp(id) { const t = this.get(id); if (t && t.state === 'on') { Object.assign(t, { state: 'off', step: 'off', over: Date.now(), given: true }); this.save(); this.o.over(t); } }
   async run(t) {
     const here = { id: 'here', name: this.o.name() };
-    const near = (a) => (a.op === 'read' ? this.side.read(t.id, a.l) : a.op === 'put' ? this.side.put(t.id, a.l, a.b) : a.op === 'give' ? this.side.give(t.id, a.what, t.peer) : a.op === 'offer' ? this.side.offer(t.id, a.head, t.peer) : this.side[a.op](t.id));
+    const near = (a) => (a.op === 'read' ? this.side.read(t.id, a.l) : a.op === 'put' ? this.side.put(t.id, a.l, a.b) : a.op === 'give' ? this.side.give(t.id, a.what, t.peer) : a.op === 'offer' ? this.side.offer(t.id, a.head, t.peer) : a.op === 'gone' ? this.side.gone(t.id, a.split) : this.side[a.op](t.id));
     const far = async (a) => {
       for (;;) {
         try {
@@ -400,9 +417,9 @@ class Trips {
         await wait(Math.min(this.pace, 400)); p = await T({ op: 'look' });
       }
       if (p.state !== 'placed') throw no('Stopped.', 'stop');
-      t.report = p.report;
+      t.report = Object.assign({}, p.report, { split: undefined });
       this.step(t, 'telling');
-      await G({ op: 'gone' });
+      await G({ op: 'gone', split: p.report.split || {} });
       this.step(t, 'done', { state: 'done', over: Date.now(), err: '' });
     } catch (e) {
       if (e.lost || this.o.closing()) throw e; // (goes on at the next start)
@@ -419,8 +436,8 @@ class Trips {
     const d = t.offered ? await T({ op: 'drop' }) : { state: 'dropped' }; // (never offered: nor will it be)
     if (d.state === 'placed') {
       const p = await T({ op: 'look' });
-      t.report = p.report; t.late = !!t.stop;
-      await G({ op: 'gone' });
+      t.report = Object.assign({}, p.report, { split: undefined }); t.late = !!t.stop;
+      await G({ op: 'gone', split: p.report.split });
       this.step(t, 'done', { state: 'done', over: Date.now(), err: '' });
       return;
     }
