@@ -195,6 +195,6 @@ async function main() {
     }
   }
 }
-// pylon-root storage: where backups go and the keys to it, good for three hours. For server/backup.sh and restore.sh, on their way in only.
+// pylon-root storage: where backups go and the keys to it, good for as long as `until` says (an hour or so). For server/backup.sh and restore.sh, on their way in only.
 if (process.argv[2] === 'storage') ask('/daemon/storage', {}).then((a) => { console.log(JSON.stringify(a)); }).catch((e) => { console.error(e.message); process.exitCode = 1; });
 else main();
