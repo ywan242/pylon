@@ -57,7 +57,7 @@ class A: pass\nprint(json.dumps({"argv": sys.argv, "file": __file__, "name": __n
   "class": A.__module__, "source": inspect.getsource(here), "loader": type(__loader__).__name__, "path": [p for p in sys.path if "made-up" not in p and ${JSON.stringify(home)} not in p]}))\n`;
   const spread = 'import multiprocessing as m, mypkg\ndef twice(x): return x * 2\nif __name__ == "__main__":\n    m.set_start_method("spawn")\n    with m.Pool(1) as p: print(p.map(twice, [1, 2]), mypkg.word)\n';
   for (const p of pythons) {
-    const go = (args, cwd) => { const x = spawnSync(p, args, { encoding: 'utf8', cwd: cwd || root, env: { HOME: home, PATH: '/usr/bin:/bin', PYL_URL: 'made-up-token', LANG: 'en_US.UTF-8' } }); return { code: x.status, out: x.stdout, err: x.stderr }; };
+    const go = (args, cwd, py) => { const x = spawnSync(py || p, args, { encoding: 'utf8', cwd: cwd || root, env: { HOME: home, PATH: '/usr/bin:/bin', PYL_URL: 'made-up-token', LANG: 'en_US.UTF-8' } }); return { code: x.status, out: x.stdout, err: x.stderr }; };
     fs.symlinkSync(put('look.py', look), at('linked.py'));
     for (const [file, cwd] of [[path.join(fns, 'look.py')], ['look.py', fns], ['functions/look.py'], [at('linked.py')]]) {
       const a = go(['-s', file, 'one', '-x', 'two words', ''], cwd), b = go(own(file, ['one', '-x', 'two words', '']), cwd);
@@ -69,6 +69,15 @@ class A: pass\nprint(json.dumps({"argv": sys.argv, "file": __file__, "name": __n
     }
     const s = go(own(put('spread.py', spread))); ok(s.out === '[2, 4] mine\n', `${p}, a script that starts others of itself: ${s.out}${s.err}`);
     r = ranOf(); ok(!r, `${p}: ran by itself: ${r}`);
+    // A virtual environment: the user's packages are there when it was made with --system-site-packages, as with Python alone.
+    for (const [kind, more, want] of [['a virtual environment', [], 'none'], ['a virtual environment with the system’s packages', ['--system-site-packages'], 'mine']]) {
+      const v = at('venv'), made = go(['-s', '-m', 'venv', '--without-pip', ...more, v]), py = path.join(v, 'bin/python3');
+      if (made.code !== 0) { ok(false, `${p}, ${kind}: couldn’t be made: ${made.err}`); continue; }
+      const s = put('venv.py', 'try:\n    import mypkg\n    print(mypkg.word)\nexcept ModuleNotFoundError:\n    print("none")\n');
+      const plain = go([s], root, py); ranOf(); const ours = go(own(s), root, py), by = ranOf();
+      ok(plain.out === `${want}\n`, `${p}, ${kind}: Python alone says ${plain.out}${plain.err}`); ok(ours.out === plain.out && !by, `${p}, ${kind}: Python alone says ${plain.out.trim()}, ours ${ours.out.trim()}${ours.err}${by && `, and ran by itself: ${by}`}`);
+      fs.rmSync(v, { recursive: true, force: true });
+    }
     // (The made-up ones do run where Python starts as ever: else this says nothing.)
     go([put('plain.py', 'print(1)\n')]); r = ranOf(); ok(/usercustomize/.test(r) && /pth/.test(r), `${p}: what’s made up doesn’t run at all: ${r}`);
   }
