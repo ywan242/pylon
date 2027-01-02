@@ -153,7 +153,7 @@ it's reminded once (`owes`, looked at by `heldEnds`), and after that the asker h
 Stopped, failed or archived with it: the asker hears that at once, and may ask again, now with a card. The asker itself stopped or failed:
 its questions go with it (`askEnds`). A guest's job stays theirs all the way (`who` on both).
 
-A lead can answer or take back a card its team has at the user (`pyl ask --of "<agent>" --answer | --cancel`): questions only,
+A question taken back (`pyl ask --cancel`) takes along what the one asked had made of it: its card for the user, or its question to another agent, if its turn was on that alone. A lead can answer or take back a card its team has at the user (`pyl ask --of "<agent>" --answer | --cancel`): questions only,
 and only of the person whose turn the lead is on. The card then says that the lead answered. It isn't told that a card is there.
 
 ### Messages that only inform (src/news.js)

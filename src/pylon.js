@@ -5285,8 +5285,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (args.includes('--of')) return askOf(args, ctx);
     if (args.includes('--cancel')) {
       const words = args.filter((a) => a !== '--cancel').join(' '), to = ctx.task && o.askBack ? o.askBack(ctx.task, words) : [];
-      const gone = (ctx.task && cancelAsk ? cancelAsk(ctx.task, words, true) : []).concat(to.map((x) => x.ask)), read = [...new Set(to.map((x) => x.read).filter(Boolean))];
-      return { out: gone.length ? `Taken back: ${gone.map((q) => `“${q}”`).join(', ')}${read.length ? `. ${read.join(', ')} had read it: write only if it shouldn’t look into it.` : ''}` : 'You have no such open question.', code: gone.length ? 0 : 1 };
+      const gone = (ctx.task && cancelAsk ? cancelAsk(ctx.task, words, true) : []).concat(to.map((x) => x.ask)), names = (l) => [...new Set(l.map((x) => x.read).filter(Boolean))].join(', '), read = names(to.filter((x) => !x.card)), card = names(to.filter((x) => x.card));
+      return { out: gone.length ? `Taken back: ${gone.map((q) => `“${q}”`).join(', ')}${card ? `. ${card} had read it, and drops it: no need to write.` : ''}${read ? `. ${read} had read it: write only if it shouldn’t look into it.` : ''}` : 'You have no such open question.', code: gone.length ? 0 : 1 };
     }
     let question = '';
     const options = [];
@@ -5308,11 +5308,13 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (options.length === 1) throw new Error(`One answer isn't a choice: give two to four (the user can always type their own), or none for an open question.\n${ASK_USAGE}`);
     if (options.length > 4) throw new Error(`Give at most four answers: the most likely ones (the user can always type their own).\n${ASK_USAGE}`);
     if (new Set(options.map((o) => o.label.toLowerCase())).size !== options.length) throw new Error('Two answers have the same words: make each one different.');
+    const on = (ctx.task && o.askStands && o.askStands(ctx.task)) || {};
+    if (on.back) return { out: `${on.back} took the question back, so it needs no answer: don't ask it. Go on.`, code: 0 };
     // On a job another agent gave it: that one's to answer, or to ask the user.
     const lead = ctx.task && o.askWhom ? o.askWhom(ctx.task) : '';
     if (lead) {
       let r;
-      try { r = await o.askLead(ctx.task, lead, { question, options, multi, pics: ctx.pics, files: ctx.files, attach: ctx.attach, ws: ctx.ws }); } catch (e) { return { out: e.message, code: e.code || 1 }; }
+      try { r = await o.askLead(ctx.task, lead, { question, options, multi, pics: ctx.pics, files: ctx.files, attach: ctx.attach, ws: ctx.ws, for: on.id }); } catch (e) { return { out: e.message, code: e.code || 1 }; }
       return { out: `Your question is with ${r.name}${r.had ? ' already' : ', which gave you this'}. The answer comes to you as a message: don't ask it again or wait for it. Go on with what doesn't depend on it, or end your turn.`, code: 0 };
     }
     if (!askUser) return { out: 'There is no way to ask the user here.', code: 1 };
@@ -5320,7 +5322,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const pics = ctx.pics || [], about = pics.length || (ctx.files || []).length || (ctx.attach || []).length ? await o.askShow(ctx, pics) : null;
     if (about) for (const [i, id] of about.pics.entries()) if (options[i]) options[i].pic = id;
     if (ctx.onWait) ctx.onWait('question');
-    const r = await askUser({ task: ctx.task || '', who, question, options, multi, keep: !!ctx.task, things: about ? about.things : [], files: about ? about.files : [] });
+    const r = await askUser({ task: ctx.task || '', who, question, options, multi, keep: !!ctx.task, things: about ? about.things : [], files: about ? about.files : [], for: on.id });
     if (ctx.onResume) ctx.onResume();
     if (r && r.none) return { out: ctx.task ? 'No answer yet. The question stays open on its card, and the answer comes to you as a message: don\'t ask again. Go on with what doesn\'t need it, or finish. No longer needed: pyl ask --cancel.' : 'No answer from the user yet (the question ran out of time). That isn\'t a no: ask again later.', code: 6 };
     if (r && r.back) return { out: `${r.by || 'You'} took this question back, so it needs no answer: don't ask it again. Go on.`, code: 0 };

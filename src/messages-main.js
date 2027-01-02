@@ -23,7 +23,7 @@ const { file } = require('./ground');
 //   agents-main: offMay AGENTS
 //   ai-main: aiOf
 //   asks-main: takeBack cardsWait restsOn signWaits answer asks closed askedSaid saidOn askShown answeredHere hideKeys dropAsk
-//     keepOk lateSaid cardBack keepSoon
+//     keepOk lateSaid cardBack passedBack keepSoon
 //   attach-main: attachLines ATT_DIR IMG_EXT attachSent attachedDir attachMove
 //   ground: AGENT_LABEL wsNow pushState trace wsOfTask taskName isQuitting sendPages
 //   guests-main: sameOne personOf guestOn
@@ -44,7 +44,7 @@ let conns, AGENT_LABEL, setupPrompt, workspaces, wsNow, settings, attachLines, p
   pylon, sourcesShut, videoMain, IMG_EXT, attachSent, attachedDir, thereFrom, seesEvery, wsHome, reachFrom, jobEnded, projects,
   guestOn, busyTask, cardsWait, restsOn, isQuitting, liveCards, shelf, look, offMay, AGENTS, userWrote, signWaits,
   keyWaits, payWaits, answer, asks, aiOf, thereAsk, closed, askedSaid, saidOn, attachMove, askShown, answeredHere, hideKeys,
-  dropAsk, sendPages, keepOk, lateSaid, projJobs, cardBack, keepSoon;
+  dropAsk, sendPages, keepOk, lateSaid, projJobs, cardBack, passedBack, keepSoon;
 function take(o) {
   ({ conns = conns, AGENT_LABEL = AGENT_LABEL, setupPrompt = setupPrompt, workspaces = workspaces, wsNow = wsNow,
     settings = settings, attachLines = attachLines, pushState = pushState, taskRunners = taskRunners, sameOne = sameOne,
@@ -58,7 +58,7 @@ function take(o) {
     keyWaits = keyWaits, payWaits = payWaits, answer = answer, asks = asks, aiOf = aiOf, thereAsk = thereAsk, closed = closed,
     askedSaid = askedSaid, saidOn = saidOn, attachMove = attachMove, askShown = askShown, answeredHere = answeredHere,
     hideKeys = hideKeys, dropAsk = dropAsk, sendPages = sendPages, keepOk = keepOk, lateSaid = lateSaid, projJobs = projJobs,
-    cardBack = cardBack, keepSoon = keepSoon } = o);
+    cardBack = cardBack, passedBack = passedBack, keepSoon = keepSoon } = o);
 }
 
 function taskPrompt(task, text, first, shown) {
@@ -133,11 +133,12 @@ function toQueue(id, m) {
   stepAside(id);
 }
 // The user's message doesn't wait for a command that's running: that goes to the background, and the
-// agent reads the message now (takeInbox). One that waits for the user too: its card stays open.
+// agent reads the message now (takeInbox). One that waits for the user too: its card stays open. So does a word from
+// whoever's question this turn is on, which may be that it needs no answer.
 const asideT = new Map();
 function stepAside(id) {
   const r = taskRunners.get(id), t = conns.task(id);
-  if (!t || !r || !r.busy || !r.aside || !beforeCommand((t.queue || []).filter((m) => goesIn(m, t.turnOf))).some((m) => !m.from && !m.by && sameOne(personOf(m), t.turnOf))) return;
+  if (!t || !r || !r.busy || !r.aside || !beforeCommand((t.queue || []).filter((m) => goesIn(m, t.turnOf))).some((m) => (m.from ? t.status === 'needs' && (t.steps || []).some((s) => s.asks && s.kind === 'you' && s.from.id === m.from.id && s.at >= t.turnAt - 1000) : !m.by && sameOne(personOf(m), t.turnOf)))) return;
   if (r.aside()) trace('aside ' + id, 'a command went to the background for a message');
   clearTimeout(asideT.get(id)); asideT.set(id, setTimeout(() => stepAside(id), 2000));
 }
@@ -178,7 +179,7 @@ function oneAtATime(q, n, upTo) {
 // A message as its step in the conversation: every way one comes in makes it here. safe: what may be shown of it when what
 // was typed is secret; re: the question it answers. read: it came into a turn that was already on.
 // (mid: its number where it was written, on a phone, a guest's Pylon or another Mac: there it stands as one that waits till this comes.)
-const youStep = (x, read) => ({ kind: 'you', text: x.text, on: x.on, in: !!read, ...(x.mid ? { mid: x.mid } : {}), ...(x.re ? { re: x.re } : {}), ...(x.safe ? { safe: x.safe } : {}), ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.from && x.forWho ? { whose: x.forWho.id } : {}), ...(x.over ? { over: true } : {}), ...(x.news ? { news: true } : {}), ...(x.asks ? { asks: x.asks } : {}), ...(x.ans === undefined ? {} : { ans: x.ans }), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.job ? { job: x.job } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), ...(x.who ? { who: x.who } : {}), at: Date.now() });
+const youStep = (x, read) => ({ kind: 'you', text: x.text, on: x.on, in: !!read, ...(x.mid ? { mid: x.mid } : {}), ...(x.re ? { re: x.re } : {}), ...(x.safe ? { safe: x.safe } : {}), ...(x.files && x.files.length ? { files: x.files } : {}), ...(x.things ? { things: x.things } : {}), ...(x.comments ? { comments: x.comments } : {}), ...(x.from ? { from: x.from } : {}), ...(x.from && x.forWho ? { whose: x.forWho.id } : {}), ...(x.over ? { over: true } : {}), ...(x.news ? { news: true } : {}), ...(x.asks ? { asks: x.asks } : {}), ...(x.back ? { back: true } : {}), ...(x.ans === undefined ? {} : { ans: x.ans }), ...(x.by ? { by: x.by } : {}), ...(x.wait ? { wait: x.wait } : {}), ...(x.job ? { job: x.job } : {}), ...(x.hand ? { hand: true } : {}), ...(x.fresh ? { fresh: true } : {}), ...(x.ran ? { ran: true } : {}), ...(x.who ? { who: x.who } : {}), at: Date.now() });
 function sendQueued(id, upTo) {
   if (!upTo && !(taskRunners.get(id) || {}).busy) NEWS.rest(id);
   const t = conns.task(id);
@@ -464,7 +465,7 @@ async function askLead(id, to, q) {
   if ((t.asked || []).some((x) => x.to === to && x.ask === q.question)) return { name, had: true };
   const pics = (q.pics || []).map((f, i) => ({ name: `${String((q.options[i] || {}).label || i + 1).replace(/[/\\:]/g, ' ').slice(0, 60)}${path.extname(f.name || '') || '.png'}`, data: f.data }));
   const text = [q.question, q.options.map((o) => `- ${o.label}${o.desc ? `: ${o.desc}` : ''}`).join('\n'), q.multi ? 'It can be several of them.' : ''].filter(Boolean).join('\n\n');
-  await messageTask(t, a, text, pics.concat(q.files || []), q.attach, q.ws, false, { asks: { id: 'q' + crypto.randomBytes(4).toString('hex'), ask: q.question, via: viaOf(t) } });
+  await messageTask(t, a, text, pics.concat(q.files || []), q.attach, q.ws, false, { asks: { id: 'q' + crypto.randomBytes(4).toString('hex'), ask: q.question, via: viaOf(t), for: q.for } });
   trace('asked ' + id, { of: to });
   return { name };
 }
@@ -472,7 +473,7 @@ async function askLead(id, to, q) {
 function asked(from, to, q) {
   const f = conns.task(from), t = conns.task(to), who = f.turnOf ? { who: f.turnOf } : {};
   if (q) {
-    conns.updateTask(from, { asked: (f.asked || []).concat([{ id: q.id, to, ask: q.ask, at: Date.now(), ...who }]) });
+    conns.updateTask(from, { asked: (f.asked || []).concat([{ id: q.id, to, ask: q.ask, at: Date.now(), ...(q.for ? { for: q.for } : {}), ...who }]) });
     conns.updateTask(to, { owes: (t.owes || []).concat([{ id: q.id, from, ask: q.ask, at: Date.now(), via: q.via, ...who }]) });
   } else askOver((f.owes || []).filter((o) => o.from === to), from, to);
 }
@@ -482,14 +483,29 @@ function askOver(l, from, to) {
   if (f) conns.updateTask(from, { owes: (f.owes || []).filter((x) => !is(x)) });
   if (t) conns.updateTask(to, { asked: (t.asked || []).filter((x) => !is(x)) });
 }
-// pyl ask --cancel, of one that went to an agent: not read yet, it never comes. → [{ ask, read: by whom, when it was }]
+// What it asks now stands for a question it was asked, when its turn is on that alone and it owes no other answer: → { id: that one's,
+// back: whoever asked took it back since }, or null: it can't be told.
+function askStands(id) {
+  const t = conns.task(id) || {}, owes = t.owes || [], now = (at) => !!t.turnAt && at >= t.turnAt - 1000;
+  const l = (t.steps || []).filter((s) => s.kind === 'you' && !s.news && !s.wait && !s.answer && s.by !== 'pylon' && now(s.at)), q = l[0];
+  if (l.length > 1 || (q && !q.asks)) return null;
+  if (q && q.back && !owes.length) return { id: q.asks, back: q.from.name };
+  return owes.length === 1 && (q ? owes[0].id === q.asks : now(owes[0].told || 0)) ? { id: owes[0].id } : null; // (none: Pylon reminded it)
+}
+// pyl ask --cancel, of one that went to an agent: not read yet, it never comes. Passed on to the user or another agent: that one
+// goes too. → [{ ask, read: by whom, when it was, card: what it had made of it went }]
 function askBack(id, words, one) {
   const w = String(words || '').trim().toLowerCase(), l = ((conns.task(id) || {}).asked || []).filter((x) => (one ? x.id === one : x.ask.toLowerCase().includes(w)));
   return l.map((x) => {
     const a = conns.task(x.to), m = a && (a.queue || []).find((y) => y.asks === x.id), gone = !!m && !handedOf(x.to)[m.id];
     if (gone) conns.updateTask(x.to, { queue: a.queue.filter((y) => y !== m) });
     askOver([x], x.to, id);
-    return { ask: x.ask, read: a && !gone ? taskName(a) : '' };
+    if (!a || gone) return { ask: x.ask, read: '' };
+    const b = conns.task(x.to), its = (s) => (s.asks === x.id && s.kind !== 'sent' ? Object.assign({}, s, { back: true }) : s);
+    conns.updateTask(x.to, { steps: (b.steps || []).map(its), queue: (b.queue || []).map(its) });
+    const on = (a.asked || []).filter((y) => y.for === x.id), card = passedBack(x.to, x.id, taskName(conns.task(id)));
+    for (const y of on) askBack(x.to, '', y.id);
+    return { ask: x.ask, read: taskName(a), card: card || !!on.length };
   });
 }
 // Its turn is over and a question to it has no answer: it's reminded, once. Still none: the one that asked goes on without. Not
@@ -806,4 +822,4 @@ module.exports = { take,
   taskPrompt, sendNowAt, queueReply, saveNow, toQueue, queueNow, sendNow, stopTask, youStep, sendQueued, handedOf, handingsNow,
   HOOK_MS, GOES_ON, partOf, takeInbox, agentTools, inboxGot, inboxRead, forTurn, mayStop, again, fromOf, messageFor, THINGS,
   openTo, askShow, fileShown, messageTask, jobOn, jobOver, awaits, heldEnds, tellConnected, thingKey, thingsNow, replyTask,
-  answerTask, linkedDesign, askWhom, askLead, askBack, leadCard, NEWS };
+  answerTask, linkedDesign, askWhom, askStands, askLead, askBack, leadCard, NEWS };

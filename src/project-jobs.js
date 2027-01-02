@@ -222,7 +222,7 @@ class ProjectJobs {
     else if (j.paused) note.push(`Paused until the user says go. Once they do: pyl agents jobs "${j.name}" --go.`);
     if (j.state === 'done' && !j.done && j.open.length) j.state = 'open';
     this.now_();
-    // (given: a job its sender named, and the first word of it between the two: src/jobs.js)
+    // (given: it asks for a job its sender named, and is the one of the two who gives it: src/jobs.js)
     return { job: Object.assign(said(j, j.n), asks && by === 'name' && !want.done && !want.paused ? { given: true } : {}), words: ' ' + note.join(' '), branch, begins: fresh && !j.auto };
   }
   // On disk with the message itself; the list hears of it a moment later.

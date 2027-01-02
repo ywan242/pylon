@@ -26,7 +26,7 @@ function askers(task, parentOf, startedBy = () => '') {
   const first = steps.find((s) => s.kind === 'you' && inTurn(s) && !s.news); // what began this turn
   let last = ''; // the other agent whose job goes on
   for (const s of steps) {
-    if (s.kind === 'you' && (s.hand || s.news)) continue; // the handover it was made with, or word that only informs: no job
+    if (s.kind === 'you' && (s.hand || s.news || s.back)) continue; // the handover it was made with, word that only informs, a question taken back: no job
     if (s.kind === 'sent' && s.asks) continue; // its question on a job: that goes on
     if (s.kind === 'you' && s.from && !s.wait) {
       const x = of(s.from.id), id = s.from.id, given = !!(s.job && s.job.given);
@@ -58,7 +58,7 @@ function whom(task, parentOf, startedBy) {
   for (let i = steps.length - 1; i >= 0; i--) {
     const s = steps[i];
     if (own(s)) return '';
-    if (s.kind === 'you' && s.from && !s.wait && !s.over && !s.hand && !s.news && (over.has(s.from.id) || l.includes(s.from.id))) return s.from.id;
+    if (s.kind === 'you' && s.from && !s.wait && !s.over && !s.hand && !s.news && !s.back && (over.has(s.from.id) || l.includes(s.from.id))) return s.from.id;
   }
   return task.from && l.includes(task.from.id) && !steps.some((s) => s.kind === 'you' && s.hand) ? task.from.id : '';
 }
@@ -73,7 +73,7 @@ function givers(task, since, parentOf, startedBy = () => '', whose = null) {
   const out = new Map(), gave = new Set(), asked = new Set(); // asked: who it waits to hear from
   if (task.from) { gave.add(task.from.id); if ((task.created || 0) >= since - 5000 && (whose === null || (task.whose || '') === whose)) out.set(task.from.id, { id: task.from.id, asked: [String(task.prompt || '')], said: [], started: true }); }
   for (const s of task.steps || []) {
-    if (s.kind === 'you' && s.from && !s.from.hook && !s.wait && !s.hand && !s.news) {
+    if (s.kind === 'you' && s.from && !s.from.hook && !s.wait && !s.hand && !s.news && !s.back) {
       const id = s.from.id;
       // Pylon's word that a job it gave has ended is none itself. Nor is an answer: said when it was sent (answers, below),
       // or, in an older one, the first word after it asked.

@@ -212,7 +212,7 @@ const openOf = (task) => (conns.task(task) || {}).open || [];
 const sameAsk = (x, q) => x.id === q.id || (q.okey || x.okey ? x.okey === q.okey : x.ask === q.ask);
 function keepAsk(task, q) {
   const its = q.okey ? Object.fromEntries(['type', 'okey', 'title', 'detail', 'mono', 'yes', 'no', 'why', 'kind', 'conn', 'always', 'alwaysFirst', 'risky', 'things'].map((k) => [k, q[k]])) : { options: q.options, multi: q.multi, things: q.things, files: q.files };
-  conns.updateTask(task, { open: openOf(task).filter((x) => !sameAsk(x, q)).concat([{ id: q.id, ask: q.ask, ...its, ...(q.who ? { who: q.who } : {}), from: q.from, at: q.at || Date.now() }]) });
+  conns.updateTask(task, { open: openOf(task).filter((x) => !sameAsk(x, q)).concat([{ id: q.id, ask: q.ask, ...its, ...(q.who ? { who: q.who } : {}), ...(q.for ? { for: q.for } : {}), from: q.from, at: q.at || Date.now() }]) });
 }
 // The user stopped the agent themself: they're done with what it asked.
 // Its command was cut off because nobody wants it any more: the user pressed Stop, or the agent itself just stopped it
@@ -437,6 +437,13 @@ function cardFront(id, q) {
 const frontOf = (id) => { const f = fronts.get(id); if (f && Date.now() - f.at > 15000) fronts.delete(id); return fronts.get(id) || null; };
 const tookBack = (task, id, kind) => { if (needsPast) needsPast.went(task, id, 'back'); cardLog(task, id, kind, 'taken back'); };
 const cardBack = (task, q) => { tookBack(task, q.id, q.type); dropAsk(task, q.id); };
+// Its question to the user that stands for another agent's, which that one (by) took back. → whether there was one
+function passedBack(task, asked, by) {
+  const l = asks.line(task).filter((q) => q.for === asked);
+  for (const q of l) if (q.left) cardBack(task, q); else answer(q.id, 'back', { by });
+  if (l.length) sendPages('tasks', null);
+  return l.length > 0;
+}
 // pyl ask --cancel: the agent takes one back (its words), or all of its questions (an approval only by its words).
 // live: also a question a command of its still waits for (in the background, say).
 function cancelAsk(task, words, live) {
@@ -580,7 +587,8 @@ app.on('web-contents-created', (e, wc) => { for (const ev of ['did-navigate', 'd
 function asksLive(id) { return [...asks.m.values()].some((l) => l.some((x) => x.id === id && x.type === 'question')); }
 // keep: it stays open when the command stops waiting (see keepAsk).
 // own: Pylon's question, never answered by one of the same words that an agent asked.
-function askUser({ task, who, question, options, multi, ms, auto, keep, things, files, own }) {
+// for: the question of another agent it stands for (messages-main.js, askStands).
+function askUser({ task, who, question, options, multi, ms, auto, keep, things, files, own, for: stands }) {
   const key = own ? Symbol('own') : (task || who || '') + '\n' + question;
   if (questions.has(key)) return questions.get(key);
   const had = !own && task && keep && answeredSoon(task, question);
@@ -612,8 +620,8 @@ function askUser({ task, who, question, options, multi, ms, auto, keep, things, 
       resolve({ picked: multi ? picked : picked.slice(0, 1), text: String(values.text || '').trim(), auto: !!values.auto, ...by }); // (whole, as any message: its files' lines come last)
     }, ms || approvalWait());
     if (task && conns.task(task)) {
-      const ask = { id, ran, type: 'question', ...(!own && (conns.task(task).turnOf) ? { who: conns.task(task).turnOf } : {}), ask: question, options: opts, multi: !!multi, from: p.from, why: p.why, things: things || [], files: files || [] };
-      for (const x of asks.line(task)) if (x.left && !x.okey && x.ask === question) { ask.at = x.at; asks.drop(task, x.id); } // asked again: still the same question, since then
+      const ask = { id, ran, type: 'question', ...(!own && (conns.task(task).turnOf) ? { who: conns.task(task).turnOf } : {}), ask: question, ...(stands ? { for: stands } : {}), options: opts, multi: !!multi, from: p.from, why: p.why, things: things || [], files: files || [] };
+      for (const x of asks.line(task)) if (x.left && !x.okey && x.ask === question) { ask.at = x.at; if (x.for) ask.for = x.for; asks.drop(task, x.id); } // asked again: still the same question, since then
       asks.set(task, ask);
       if (keep) keepAsk(task, ask);
       if (auto) {
@@ -643,5 +651,5 @@ module.exports = { take,
   refusals, outside, prompt, answeredHere, answer, syncCards, cardsWaiting, seenTask, stillWaiting, writings, asks, keepAsk,
   calledOff, keepOk, takeBack, lateSaid, dropAsk, staysOver, openNow, openKind, waitShown, askShown, restsOn, openAsks, cardsWait,
   needsList, needsPastNow, hideKeys, openPast, pastList, pastOpen, placeAt, placeOf, askedSaid, saidOn, needsMoved, closed, cardsNamed,
-  needsIn, cardsOver, cardFront, frontOf, cancelAsk, cardBack, keepSoon, signWaits, approve, approvalWait, approveWhy, touched, setTouchedAt,
+  needsIn, cardsOver, cardFront, frontOf, cancelAsk, cardBack, passedBack, keepSoon, signWaits, approve, approvalWait, approveWhy, touched, setTouchedAt,
   inCall, cutOff, othersBusy, quiet, loading, asksLive, askUser };
