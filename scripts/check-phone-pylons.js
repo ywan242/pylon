@@ -165,6 +165,14 @@ const groups = [{
     w.M.disconnect(w.M.data.devices[0].id); await until(() => !phonesOf(w.C).length, 'It’s out'); await until(() => c.bye || c.gone, 'Its bye');
     c.link.end(); w.p.link.end();
   },
+  async 'a copied Mac (another Pylon that says it’s the same one) leaves the first one its phones'(w) {
+    const p = await scan(w.M), id = w.M.data.homes[0].id, c = await connect((await p.call('pylon-join', { id })).link); await c.up();
+    const by = w.C.data.devices.find((d) => d.kind === 'phone').by, K = pylon('Copy', false, w.at);
+    await mac(K, w.C); const d = w.C.data.devices.filter((x) => x.kind !== 'phone').pop(), first = w.C.data.devices.find((x) => x.id === by);
+    await w.M.ask(id, 'phones-are', { of: w.M.pylons.ours(), n: w.M.pylons.next(w.M.data.homes[0]), mac: w.M.pylons.me() });
+    await sleep(20); w.C.pylons.adopt(d, first.mac); assert.strictEqual(w.C.data.devices.find((x) => x.kind === 'phone').by, by);
+    c.link.end(); p.link.end(); K.quit(); w.M.disconnect(w.M.data.devices[0].id); await until(() => !phonesOf(w.C).length, 'It’s out');
+  },
   async 'a phone that forgot it had one joins it anew: the old one makes room'(w) {
     const p = w.p = await scan(w.M), id = w.M.data.homes[0].id, c = await connect((await p.call('pylon-join', { id })).link); await c.up();
     const c2 = await connect((await p.call('pylon-join', { id, room: '' })).link); await c2.up();

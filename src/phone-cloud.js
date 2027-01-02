@@ -22,6 +22,7 @@ function mayPage(a) {
     // (Without any backup only on the Mac: that can't be taken back.)
     case 'remove': return KEEPS.includes(x.keep) ? one({ do: 'remove', keep: x.keep, ...(x.now === true ? { now: true } : {}) }) : null;
     case 'move': return one({ do: 'move', ws: s(x.ws), dir: x.dir === 'back' ? 'back' : 'to', ...(x.keysSeen === true ? { keysSeen: true } : {}) });
+    case 'keep-here': return one({ do: 'keep-here', ws: s(x.ws) });
     case 'key': return one({ do: 'key', ...(x.key ? { key: s(x.key, 200) } : {}) }); // (one this Mac has: never a typed one)
     // Its page opens on the phone, as it's the one in their hand.
     case 'ai': return ['start', 'code', 'cancel'].includes(x.what) ? one({ do: 'ai', ai: s(x.ai, 20), what: x.what, ...(x.what === 'start' ? { far: true } : {}), ...(x.what === 'code' ? { code: s(x.code, 4000) } : {}) }) : null;
@@ -52,14 +53,17 @@ class PhoneCloud {
   }
 
   /* ---------- What's on a phone's screen ---------- */
+  // Its answer has the sheet's rows too: the Mac is also asked while another Pylon is on the phone's screen.
   // p: the phone (phone.js). a: { at: 'page' (id: which; '': where it begins), 'bills', or '': none }. → { page } or {}
   open(p, a) {
     const at = a.at === 'bills' ? 'bills' : a.at === 'page' ? 'page' : '', id = at === 'page' ? s(a.id) : '';
-    if (!at || !this.brief()) { p.cloud = null; return { page: null }; }
+    const b = this.brief();
+    p.brief = JSON.stringify(b);
+    if (!at || !b) { p.cloud = null; return { brief: b, page: null }; }
     const same = p.cloud && p.cloud.at === at && p.cloud.id === id;
     if (!same) p.cloud = { at, id, ui: { move: {}, tier: '', sure: '', which: null }, all: false, ordering: false, last: this.o.page().last || '' };
     if (at === 'page') Promise.resolve(this.o.pageDo({ do: 'look', ...(id ? { id } : {}) })).catch(() => {});
-    return this.now(p);
+    return { brief: b, ...this.now(p) };
   }
   // → { page, to: another is its page now }. What's sent is remembered: only what's new goes out by itself.
   now(p) {
@@ -98,7 +102,11 @@ class PhoneCloud {
   row(r) {
     const x = { ...r, t: this.here(r.t), d: this.here(r.d) };
     if (r.r) x.r = this.here(r.r);
+    // (A box's words are under its name, a line each: on the Mac they're at the right.)
+    if (x.r && r.box !== undefined) { x.d = [x.d, x.r].filter(Boolean).join('\n'); x.r = ''; }
     if (x.r && !x.d && !(x.acts || []).length && !x.st && x.r.length > 14 && !r.radio && r.radio !== false) { x.d = x.r; x.r = ''; }
+    if (r.ab) { x.d = [this.here(r.ab), x.d].filter(Boolean).join('\n'); delete x.ab; }
+    if (x.acts) x.acts = x.acts.map((a) => ({ ...a, label: this.here(a.label) }));
     return x;
   }
   page(c) {

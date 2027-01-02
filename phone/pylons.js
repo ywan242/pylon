@@ -5,6 +5,7 @@
 const { Link, Room, joinLink } = require('../src/link.js');
 const { Waiting, MailOut } = require('../src/mailbox.js');
 const { kept: lastSeen } = require('./kept.js');
+const { aiAt } = require('./aicard.js');
 
 const MAC = 'pylon', MORE = 'pylon-more'; // the first as a phone page from before this one has it: it goes on with that one alone
 const AGAIN = 5 * 60000, REACH = 7000;
@@ -109,7 +110,7 @@ function pylons({ keep, kept, rand, name, changed, sub }) {
     if (!p) return;
     all.delete(id);
     if (p.w) p.w.end();
-    keep(draftsAt(id), null);
+    keep(draftsAt(id), null); keep(aiAt(id), null);
     if (id) { if (P.shown === id) P.shown = all.has('') ? '' : (others()[0] || { id: '' }).id; saveMore(); } else { keep(MAC, null); if (!P.shown && others().length) P.shown = others()[0].id; saveMore(); }
     await Promise.all([p.seen.clear(), p.db('readwrite', (s) => s.clear())]);
   }
@@ -134,7 +135,7 @@ function pylons({ keep, kept, rand, name, changed, sub }) {
     pyOf,
     // The key its notifications are signed with: one for all, the Mac's while it has one.
     vapid(own) { const m = all.get(''); return m ? m.dev.vapid || (P.shown ? '' : own) : own; },
-    mac: () => all.has(''),
+    mac: () => all.has(''), first: () => all.get('') || null,
     // What others of them have waiting when the page opens: on its way, too.
     async rest() { for (const p of all.values()) if (p.id !== P.shown) { await load(p); away(p); } },
     // Out of all of them. call: to the one on screen, or null. → the names of those that can't be told now; then nothing was done.

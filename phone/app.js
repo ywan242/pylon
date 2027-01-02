@@ -34,6 +34,7 @@ const { waits } = require('./waits.js');
 const { old } = require('../src/mailbox.js');
 const { pylons: makePylons } = require('./pylons.js');
 const { aiCard } = require('./aicard.js');
+const { cloud: makeCloud } = require('./cloud.js');
 
 const app = document.getElementById('app');
 const FAR_MS = 9000, GAP_MS = 6000, HOLD_MS = 15000, MORE = 40, PIECE = 600 * 1024;
@@ -139,8 +140,8 @@ async function joined(r) {
 // Straight to the Mac beside the relay, while there's much to carry (src/ways.js).
 if (window.RTCPeerConnection) use((o) => new Direct(o));
 const mail = waits({ S, rand, save: (m, py) => { py.db('readwrite', (s) => s.put(m)); if (S.py === py && S.page === 'talk') drawTail(); }, over: () => off() });
-const pylons = makePylons({ keep, kept, rand, name, sub: subNow, changed: () => { if (S.page === 'home') drawHome(); if ($('.sh [data-py]')) sheet(); } });
-const cloud = require('./cloud.js').cloud({});
+const pylons = makePylons({ keep, kept, rand, name, sub: subNow, changed: () => { if (S.page === 'home') drawHome(); if ($('.sh .pys')) sheet(); } });
+const cloud = makeCloud({ $, S, I, page: (...a) => page(...a), drop, upSheet: (h) => upSheet(h), closeSheet: () => closeSheet(), call: (...a) => call(...a), pylons, moved: () => moved(), saveTop: () => saveTop(), swap: (id) => swap(pylons.show(id)), goPj: (id) => goPj(id), sheet: () => sheet() });
 const saveDev = () => { if (S.py) pylons.save(S.dev); };
 // The list and the last conversations, to read while the Mac is off. What's on screen is from there until the Mac sends it: S.stale.
 const seen = Object.fromEntries(['home', 'talk', 'get', 'drop', 'flush'].map((k) => [k, async (...a) => (S.py ? S.py.seen[k](...a) : null)]));
@@ -204,6 +205,7 @@ const call = async (fn, d) => {
 function look() {
   if (document.hidden) return;
   const py = S.py;
+  cloud.look();
   // (own: no Mac of theirs is on this phone, so this one's own key signs its notifications.)
   call('look', { talk: at(), want: S.want, folds: 2, to: jobs.wants(at()), ...(pylons.mac() ? {} : { own: true }) }).then((r) => {
     if (S.py !== py) return;
@@ -211,6 +213,7 @@ function look() {
     // (One in the cloud is called as it was ordered: its Mac says so.)
     const d = JSON.stringify(S.dev);
     if (r.mac && !S.dev.id) S.dev.name = r.mac;
+    if (!S.dev.id) cloud.brief(r.cloud);
     S.dev.offs = !!r.offs; S.dev.vapid = r.key || '';
     if (JSON.stringify(S.dev) !== d) saveDev();
     S.vapid = pylons.vapid(r.key || ''); if (!S.dev.id) pylons.look(call);
@@ -224,6 +227,7 @@ let called = false; // a call was on
 function got(ev, d) {
   if (ev === 'bye') return off();
   if (ev === 'pylons') { pylons.look(call, d); return undefined; }
+  if (ev === 'cloud') { cloud.came(d); return undefined; }
   if (ev === 'site') { if (S.see && S.see.live) S.see.live.got(d); return undefined; }
   if (ev === 'voice') { if (d.type === 'go') visit(d.task ? d.task.id : ''); else voice.event(d); return undefined; }
   if (ev === 'talks') { voice.can(d); return undefined; }
@@ -273,12 +277,12 @@ function rest() {
 async function shows(p, to) {
   if (S.link) S.link.end();
   pylons.show(p.id);
-  const inOne = at() || inPj();
+  const inOne = at() || inPj() || cloud.on();
   Object.assign(S, blank(), { py: p, dev: p.dev });
   history.replaceState(to ? { talk: to } : null, '', location.href);
   // (Forward goes nowhere: what was there is the other one's.)
   if (!to && !inOne) { history.pushState(null, '', location.href); history.back(); }
-  app.dataset.id = '';
+  app.dataset.id = ''; cloud.went();
   await pylons.load(p);
   if (S.py === p) start();
 }
@@ -391,7 +395,7 @@ function go(id) { saveTop(); history.pushState({ talk: id }, '', location.href);
 function moved() {
   if (S.talk && S.page === 'talk' && S.talk.id === at() && app.dataset.id === at()) { closeBig(); closeSheet(); drawSee(); return; } // something in it opened, or closed again
   heard.stop(); writing.stop();
-  S.want = MORE; S.open.clear(); folds.clear(); S.went.clear(); S.done = S.card = S.boxQ = null; S.busy = S.notKept = ''; S.talk = null; closeBig(); closeSheet(); closeSee(); draw(); if (inPj() && S.page === 'project') lookPj(); look(); if (at()) showKept(at());
+  S.want = MORE; S.open.clear(); folds.clear(); S.went.clear(); S.done = S.card = S.boxQ = null; S.busy = S.notKept = ''; S.talk = null; closeBig(); closeSheet(); closeSee(); cloud.went(); draw(); if (inPj() && S.page === 'project') lookPj(); look(); if (at()) showKept(at());
 }
 // Where the voice takes them: an agent's conversation, or the list ('').
 function visit(id) {
@@ -403,6 +407,7 @@ let homeTop = Number(brief('pylon-top')) || 0; brief('pylon-top', null);
 const saveTop = () => { if (S.page === 'home' && $('.scroll')) homeTop = $('.scroll').scrollTop; };
 function draw() {
   if (!S.dev) return;
+  if (cloud.on()) return cloud.draw();
   if (inPj()) { if (S.pj && S.pj.id === inPj()) return drawPj(); if (S.up || !S.off) lookPj(); return opening(); }
   if (at()) { if (S.talk) return S.page === 'talk' && app.dataset.id === at() ? drawTalk(0) : buildTalk(); if (!S.off || S.notKept !== at()) return opening(); S.talk = notHere(at()); return buildTalk(); }
   else if (S.home && !inPj()) return drawHome();
@@ -445,7 +450,7 @@ function drawHome() {
   const theirs = (x, l) => `<button class="r${x.off ? ' off' : ''}"${l[0] ? ` data-go="${esc(l[0].id)}"` : ''}>${plainIcon(PI.box)}<span class="c"><b>${esc(x.name)}</b></span>${whose(x)}${I.right}</button>${l.map((r) => row(r, r.d + 1, x)).join('')}`;
   // Pinned there: above its agents, the Mac's order; opened over the list.
   const pins = (g, id) => (g.pins || []).filter((x) => (x.pj || '') === id).map((x) => `<button class="r d${id ? 1 : 0} pn" data-pn="${esc(x.key)}">${plainIcon(PK[x.look] || PK.doc, ` k k-${esc(x.look)}`)}<span class="c"><b>${esc(x.name)}</b></span></button>`).join('');
-  const of = (g) => { const pj = g.projects || [], th = g.theirs || [], on = (r) => pj.concat(th).some((p) => p.id === r.pj); return pins(g, '') + pj.concat(th).sort((a, b) => (a.at || 0) - (b.at || 0)).map((p) => (p.from ? theirs(p, g.rows.filter((r) => r.pj === p.id)) : `<button class="r" data-pj="${esc(p.id)}">${plainIcon(p.pylon ? PI.pylon : PI.box)}<span class="c"><b>${esc(p.name)}</b></span>${I.right}</button>${pins(g, p.id)}${g.rows.filter((r) => r.pj === p.id).map((r) => row(r, r.d + 1)).join('')}`)).join('') + g.rows.filter((r) => !on(r)).map((r) => row(r, r.d)).join(''); };
+  const of = (g) => { const pj = g.projects || [], th = g.theirs || [], on = (r) => pj.concat(th).some((p) => p.id === r.pj); return pins(g, '') + pj.concat(th).sort((a, b) => (a.at || 0) - (b.at || 0)).map((p) => (p.from ? theirs(p, g.rows.filter((r) => r.pj === p.id)) : `<button class="r" data-pj="${esc(p.id)}">${plainIcon(p.pylon ? PI.pylon : PI.box)}<span class="c"><b>${esc(p.name)}</b></span>${p.online ? cloud.globe(p.online) : I.right}</button>${pins(g, p.id)}${g.rows.filter((r) => r.pj === p.id).map((r) => row(r, r.d + 1)).join('')}`)).join('') + g.rows.filter((r) => !on(r)).map((r) => row(r, r.d)).join(''); };
   const list = h.groups.map((g, i) => `<h2 class="g${!need && !tell && !i ? ' first' : ''}">${esc(g.name)}</h2>${of(g)}`).join('');
   $('.scroll').innerHTML = `${tell}${need}<div class="list">${list || `<p class="empty">No agents yet. Make one on ${esc(mac())}.</p>`}</div>`;
   clearNotes().catch(() => {});
@@ -1881,7 +1886,7 @@ function limitsSet(l) {
 function pyRows() {
   const l = pylons.list(), more = cloud.rows();
   if (l.length < 2 && !more) return '';
-  return `<div class="pys">${l.map((p) => `<button class="sr" data-py="${esc(p.id)}"${p.on ? ' aria-current="true"' : ''}>${p.id ? I.cloud : I.mac1}<span>${esc(p.name)}</span>${p.on ? `${S.up ? '' : '<em>Not connected</em>'}${I.tick(20)}` : ''}</button>`).join('')}${more}</div>`;
+  return `<div class="pys">${l.map((p) => { const c = p.id && cloud.pick(p.at), w = c ? c.word : p.on && !S.up ? 'Not connected' : ''; return `<button class="sr" ${c && c.id ? `data-clo="page" data-clid="${esc(c.id)}"` : `data-py="${esc(p.id)}"`}${p.on ? ' aria-current="true"' : ''}>${p.id ? I.cloud : I.mac1}<span>${esc(p.name)}</span>${w ? `<em>${esc(w)}</em>` : ''}${p.on ? I.tick(20) : c && c.id ? I.right : ''}</button>`; }).join('')}${more}</div>`;
 }
 function sheet(sure) {
   const l = pylons.list(), rows = pyRows(), first = l.find((p) => !p.id) || l[0], all = l.map((p) => p.name).join(' and ');
@@ -1941,6 +1946,7 @@ app.addEventListener('click', (e) => {
   if ((b = q('a[data-href]'))) { e.preventDefault(); window.open(b.dataset.href, '_blank', 'noopener'); return; }
   if ((b = q('a[data-dlink]'))) { e.preventDefault(); const g = b.closest('.list-in'); if (g && g.dataset.k) see(`${g.dataset.k.replace(/^s/, '')}:0:link`, b.textContent, b.dataset.dlink); return; }
   if ((b = q('[data-do]'))) { DO[b.dataset.do](); return; }
+  { const c = cloud.click(q); if (c) { if (c !== 'link') e.preventDefault(); return; } }
   if ((b = q('[data-py]'))) { const p = b.dataset.py; closeSheet(); if (S.py && p !== S.py.id) swap(pylons.list().some((x) => x.id === p) ? pylons.show(p) : null); return; }
   if ((b = q('[data-visit]'))) { visit(b.dataset.visit); return; }
   if (q('[data-more]')) { moreWords(); return; }
@@ -2013,14 +2019,15 @@ app.addEventListener('click', (e) => {
   if (q('.box') && !q('textarea')) $('#text').focus(); // the box's edge is the box too
 });
 app.addEventListener('input', (e) => {
+  if (cloud.input(e.target)) return;
   if (e.target.id === 'code') { const v = typed(); e.target.value = v; boxes(); $('.err').hidden = true; if (v.length === 8) { e.target.blur(); sendCode(v); } }
   if (e.target.id === 'aicode') AI.typed(S.card, e.target, e.inputType === 'insertFromPaste');
   if (e.target.id === 'otp') { const c = S.card, v = otp(); if (c.n && v.length === c.n) sendOtp(); }
   if (e.target.matches('.pown textarea')) { const o = e.target.closest('.pown').dataset.own, v = e.target.value; if (v) S.drafts[ownKey(o)] = v; else delete S.drafts[ownKey(o)]; saveDrafts(); ownGrow(e.target); sendShow(e.target.closest('.pown'), o); }
   if (e.target.id === 'text') { const v = e.target.value; if (v) S.drafts[S.talk.id] = v; else delete S.drafts[S.talk.id]; saveDrafts(); grow(); drawSend(); }
 });
-app.addEventListener('keydown', (e) => { if (e.target.id === 'aicode' && e.key === 'Enter') { e.preventDefault(); AI.send(S.card); } if (e.target.id === 'otp' && e.key === 'Enter') { e.preventDefault(); sendOtp(); } if (e.target.id === 'field' && e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); siteType(); } });
-app.addEventListener('submit', (e) => { e.preventDefault(); if (e.target.className === 'pjnew') makePjAgent(); });
+app.addEventListener('keydown', (e) => { if (e.key === 'Enter' && cloud.key(e.target)) { e.preventDefault(); return; } if (e.target.id === 'aicode' && e.key === 'Enter') { e.preventDefault(); AI.send(S.card); } if (e.target.id === 'otp' && e.key === 'Enter') { e.preventDefault(); sendOtp(); } if (e.target.id === 'field' && e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); siteType(); } });
+app.addEventListener('submit', (e) => { e.preventDefault(); if (cloud.submit(e.target)) return; if (e.target.className === 'pjnew') makePjAgent(); });
 app.addEventListener('change', (e) => { if (e.target.id === 'pfile') { const l = [...e.target.files]; e.target.value = ''; picking = 0; addPjFiles(l); return; } if (e.target.id === 'file') { const l = [...e.target.files]; e.target.value = ''; adding++; picking = 0; attach(l, adds).finally(() => { adding--; }); } });
 
 attFits(); // how many attachments fit in a row

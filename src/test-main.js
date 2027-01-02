@@ -49,7 +49,6 @@ const viewsInOrder = () => viewsIn(shownWin().contentView, 0, 0);
 async function testCommand(cmd, arg) {
   // Pylon held up for a while, as by heavy work: what the window does meanwhile (its menus, a click).
   if (cmd === 'test-log') return TRACE.filter((l) => !arg || l.includes(String(arg))).slice(-60); // what pyl pylon log shows of the Pylon in use
-  if (cmd === "test-eval") return eval(`((require) => (${arg}))`)(require); // TEMP
   if (cmd === 'test-panel') return panelNow();
   if (cmd === 'test-pieces') return pieces.look(Date.now() + (Number((arg || {}).later) || 0)); // who goes off the list, as if it were so much later
   if (cmd === 'test-shut') {

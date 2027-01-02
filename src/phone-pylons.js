@@ -92,8 +92,11 @@ class PhonePylons {
   adopt(d, mac) {
     if (!/^[0-9a-f]{32}$/.test(mac || '')) return;
     d.mac = mac;
-    // (Its entry from before may still be here: a Mac that disconnects doesn't always get to say so.)
-    const gone = (by) => { const o = by !== d.id && this.D.device(by); return by !== d.id && (!o || (o.mac === mac && o.added <= d.added)); };
+    // (Its entry from before may still be here: a Mac that disconnects doesn't always get to say so. One that was heard from since this
+    // one came is a Mac of its own: a copy of it, which says the same of who it is, doesn't get its phones.)
+    d.phonesAt = Date.now();
+    const heard = (o) => { const x = this.D.home.seats.get(o.id); return Math.max(o.phonesAt || 0, (x && x.link.heard) || 0); };
+    const gone = (by) => { const o = by !== d.id && this.D.device(by); return by !== d.id && (!o || (o.mac === mac && o.added <= d.added && heard(o) <= d.added)); };
     for (const x of this.D.data.devices) if (x.kind === 'phone' && x.by && (x.mac === mac ? gone(x.by) : x.by === d.id)) { x.by = d.id; x.mac = mac; }
     for (const x of this.D.data.phonesOff || []) if (x.mac === mac && gone(x.by)) x.by = d.id;
   }
