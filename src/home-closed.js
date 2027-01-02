@@ -100,7 +100,13 @@ function onPath(PATH) {
 }
 
 /* ---------- For a sandbox ---------- */
+// On a Mac nothing is made in the person's own home folder, whoever asks: only in a made-up one (HOME says another than the account's).
+function mayMake() {
+  if (process.platform === 'linux') return true;
+  try { return KEEP.real(home()) !== KEEP.real(os.userInfo().homedir); } catch (e) { return false; }
+}
 function make(p, what) {
+  if (!mayMake()) return;
   try {
     if (what === DIR) fs.mkdirSync(p, { recursive: true });
     else { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, what, { flag: 'wx' }); } // (never over one that's there)

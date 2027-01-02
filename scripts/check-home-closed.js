@@ -20,6 +20,19 @@ try {
   put('.bashrc', 'export NVM_DIR="$HOME/.nvm"\n[ -s "$NVM_DIR/nvm.sh" ] && \\. "$NVM_DIR/nvm.sh"\n. "$HOME/.cargo/env"\n# . ~/gone.sh\n: ~/elsewhere.sh\n');
   put('.gitconfig', '[include]\n  path = .git-work\n[core]\n  hooksPath = ~/.hooks\n'); put('.profile', 'GREETED=yes\n');
   HOME.onPath(`${home}/.tools/bin:/usr/bin:${home}/.local/bin`);
+  // Off Linux nothing is made in the account's own home folder, and closed() still says what's there. (Never tried on the real
+  // one: the made-up one is said to be the account's.)
+  const info = os.userInfo, sys = Object.getOwnPropertyDescriptor(process, 'platform'), all = () => fs.readdirSync(home, { recursive: true }).sort().join('\n'), first = all();
+  let there = [];
+  try {
+    Object.defineProperty(process, 'platform', { ...sys, value: 'darwin' }); os.userInfo = () => ({ ...info(), homedir: home });
+    fs.symlinkSync(home, path.join(root, 'same'));
+    for (const h of [home, `${home}/`, path.join(root, 'same')]) { process.env.HOME = h; there = HOME.closed(); ok(all() === first, `on a Mac something was made in the person’s own home folder (HOME ${h === home ? 'as it is' : 'written another way'})`); }
+    process.env.HOME = home; there = HOME.closed();
+    os.userInfo = () => { throw new Error('no such account'); }; HOME.closed(); ok(all() === first, 'on a Mac something was made where the account’s home folder can’t be told');
+  } finally { os.userInfo = info; Object.defineProperty(process, 'platform', sys); process.env.HOME = home; }
+  for (const n of ['.bashrc', '.profile', '.gitconfig', '.nvm/nvm.sh', '.cargo/env', '.git-work', '.hooks']) ok(there.includes(at(n)), `where nothing is made, ${n} isn’t said to be there`);
+  ok(there.every((p) => fs.existsSync(p)) && !there.includes(at('.npmrc')), 'where nothing is made, one that isn’t there is said to be');
   const l = HOME.closed();
   for (const n of ['.bashrc', '.bash_profile', '.profile', '.gitconfig', '.config/git', '.local/bin', 'bin', '.tools/bin', '.claude/settings.json', '.codex/config.toml', '.nvm/nvm.sh', '.cargo/env', '.git-work', '.hooks']) ok(l.includes(at(n)), `${n} isn’t closed`);
   ok(l.includes(at('.local/lib')), 'Python’s packages aren’t closed: what’s put there runs in a tile');
