@@ -64,7 +64,7 @@ function parts(t) {
   let k = '';
   for (const l of m ? m[1].split(/\r?\n/) : []) {
     const a = /^([\w-]+):\s*(.*)$/.exec(l), b = /^\s*-\s+(.+)$/.exec(l), bare = (s) => s.trim().replace(/^(["'])(.*)\1$/, '$2');
-    if (a) { k = a[1]; head[k] = /^\[.*\]$/.test(a[2]) ? commas(a[2].slice(1, -1)).map(bare) : bare(a[2]); } else if (b && k && (!head[k] || Array.isArray(head[k]))) head[k] = (head[k] || []).concat(bare(b[1]));
+    if (a) { k = a[1]; head[k] = /^\[.*\]$/.test(a[2]) ? commas(a[2].slice(1, -1)).map(bare) : bare(a[2]); } else if (b && k && (!head[k] || Array.isArray(head[k]))) (head[k] = head[k] || []).push(bare(b[1]));
   }
   return { head, body: said(m ? t.slice(m[0].length) : t) };
 }
