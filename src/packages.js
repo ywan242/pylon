@@ -8,6 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
+const ORDER = require('./memory-order');
 
 // Takes a folder away. Electron's own fs takes its default_app.asar for a folder and leaves it there; the next copy would then land inside what's left.
 const away = (dir) => (process.versions.electron ? require('original-fs') : fs).promises.rm(dir, { recursive: true, force: true }).catch((e) => console.error('Packages:', e.message));
@@ -64,9 +65,11 @@ function look(root, pkg, lock) {
 async function npm(args, cwd, loginEnv) {
   const own = await Promise.resolve(loginEnv ? loginEnv() : null).catch(() => null) || {};
   const PATH = [own.PATH, process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].filter(Boolean).join(':');
-  return new Promise((resolve) => execFile('npm', args, { cwd, timeout: 5 * 60 * 1000, maxBuffer: 16 * 1024 * 1024, env: Object.assign({}, process.env, { PATH }) }, (err, out, errOut) => {
+  return new Promise((resolve) => execFile(...ORDER.command(['npm', args]), { cwd, timeout: 5 * 60 * 1000, maxBuffer: 16 * 1024 * 1024, env: Object.assign({}, process.env, { PATH }) }, (err, out, errOut) => {
     const said = String(errOut || '').split('\n').map((x) => x.replace(/^npm (error|ERR!) ?/, '').trim()).filter((x) => x && !/^npm warn|complete log of this run|^\/.*\.log$/i.test(x));
-    resolve({ ok: !err, why: !err ? '' : err.code === 'ENOENT' ? 'npm isn’t there. Install Node.js, then update again.' : err.killed ? 'npm took over 5 minutes.' : said.slice(0, 8).join('\n') || err.message });
+    // (127 is also npm's own, when a package's script calls a program that isn't there: then npm says so.)
+    const none = err && (err.code === 'ENOENT' || (err.code === 127 && !/^npm (error|ERR!)/m.test(errOut)));
+    resolve({ ok: !err, why: !err ? '' : none ? 'npm isn’t there. Install Node.js, then update again.' : err.killed ? 'npm took over 5 minutes.' : said.slice(0, 8).join('\n') || err.message });
   }));
 }
 const copy = (from, to) => new Promise((yes, no) => execFile('/bin/cp', [process.platform === 'darwin' ? '-Rcp' : '-a', from, to], { timeout: 5 * 60 * 1000 }, (e, out, err) => (e ? no(new Error(String(err || e.message).trim().split('\n')[0])) : yes())));
@@ -131,4 +134,4 @@ function atStart(dir) {
 // Pylon is up and stays: what was kept for going back isn't needed.
 const stood = async (dir) => busy ? null : away(path.join(real(dir), APART));
 
-module.exports = { look, ready, atStart, stood, lacks, APART };
+module.exports = { look, ready, atStart, stood, lacks, APART, npm };
