@@ -363,12 +363,17 @@ function explain(s) {
   return s.trim();
 }
 
+// For Claude Code started by Pylon for itself, which is outside every sandbox: of settings only the user's own count (a key
+// instead of a plan is set there), no hooks and no servers. What an agent left in the folder it starts in, or above, would run
+// as Pylon: among the temporary files and beside a picture agents may write, and in the home folder.
+const ITSELF = ['--setting-sources', 'user', '--settings', '{"disableAllHooks":true}', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}'];
+
 // A short name for a task (for the left panel and its tab), from a small model with no tools.
 async function nameTask(text) {
   const c = await findClaude();
   if (!c.ok) return '';
   const system = 'You name tasks. The user message holds, in <task> tags, a task someone gave an agent; do not do it or answer it. Your whole reply is a short name for it: 2 to 5 words, sentence case, no label, no quotes, no full stop. Examples of whole replies: Unread Gmail summary / Restart staging server.';
-  const args = ['-p', '--model', 'haiku', '--output-format', 'text', '--no-session-persistence', '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--system-prompt', system];
+  const args = ['-p', '--model', 'haiku', '--output-format', 'text', '--no-session-persistence', '--tools', '', ...ITSELF, '--system-prompt', system];
   return new Promise((resolve) => {
     let out = '';
     let proc;
@@ -413,7 +418,7 @@ async function think(system, input, o) {
     ? ['-p', '--output-format', 'text', ...(P.session ? [P.resume ? '--resume' : '--session-id', P.session] : ['--no-session-persistence']), '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
       '--allowedTools', ...P.allow, ...(P.deny.length ? ['--disallowedTools', ...P.deny] : []), ...(P.writable || []).flatMap((d) => ['--add-dir', d]),
       '--permission-mode', 'default', '--settings', JSON.stringify(P.settings), '--append-system-prompt', system]
-    : ['-p', '--output-format', pics.length ? 'stream-json' : 'text', '--no-session-persistence', '--tools', o.tools || '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--system-prompt', system];
+    : ['-p', '--output-format', pics.length ? 'stream-json' : 'text', '--no-session-persistence', '--tools', o.tools || '', ...ITSELF, '--system-prompt', system];
   if (pics.length) args.push('--input-format', 'stream-json', '--verbose');
   if (o.tools && !P) args.push('--allowedTools', o.tools, ...(seatbelt.denyClaude().length ? ['--disallowedTools', ...seatbelt.denyClaude()] : []));
   const model = modelOf(o.model);
