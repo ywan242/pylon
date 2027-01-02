@@ -81,12 +81,19 @@ function pylon(name, id) {
   ok(read(srv, 'Files/Bills/.env') === null && read(srv, 'Files/plain.txt') === null && r.left.filter((x) => x.why === 'key' && x.p.startsWith('Files/')).length === 2, `a file with a key went along, or wasn't named: ${JSON.stringify(r.left)}`);
   ok(same(S.apps.items('tally'), { a: { n: 1 } }) && read(srv, 'Apps/tally/data/n.json') === '1' && read(srv, 'Apps/tally/.pylon/local.json') === null, 'an app');
   ok(S.calendar.entries.map((e) => e.title).sort().join() === 'Call,Day off,Fair,Server’s own' && S.calendar.cal('work').name === 'Shop work', `the calendar: ${S.calendar.entries.map((e) => e.title)}`);
-  // Whether there's anything to bring back: also only a loose file, only one with a key, or only a comment.
-  const bare = pylon('Bare', 's7'), any = () => T.holds(bare.B, T.others(bare.dir, [])); ok(!await any(), 'an empty one holds something');
-  for (const f of ['plan.txt', 'Contracts/.env']) { write(bare, f, 'x'); ok(await any(), `only ${f}: nothing to bring back`); fs.rmSync(path.join(bare.dir, f.split('/')[0]), { recursive: true }); }
-  bare.B.comments.draft('design:Home', { text: 'x' }); ok(await any(), 'only a comment: nothing to bring back');
-  const none = { tasks: 0, agents: 0, open: 0, aside: [], held: [] }; ok(T.lost(S, none).join() === '' && T.lost(M, none).join() === 'Downloads', `what would be lost: ${T.lost(S, none)}`);
-  const lost = T.lost(S, { tasks: 2, agents: 1, open: 1, aside: ['Site'], held: ['Old'] }); ok(['2 one-off jobs', 'an archived agent', 'a comment an agent is at work on', 'what was set aside in Site', 'changes never joined in Old'].every((x) => lost.includes(x)), `what would be lost: ${lost}`);
+  // What would be lost if it were removed now: what came along isn't in it; a link to something elsewhere is, a dead one or one to the system isn't.
+  const none = { links: [], comments: 0, tasks: 0, agents: 0, aside: [], held: [] }, root = path.join(top, 'Server'), had = S.comments.list; fs.mkdirSync(path.join(top, 'elsewhere'), { recursive: true });
+  const bare = await T.look(S, T.others(srv.dir, []), root); ok(bare.anything && !bare.links.length && !T.lost(S, none).length, `nothing would be lost: ${bare.links} / ${T.lost(S, none)}`);
+  for (const [n, to] of [['Linked', '../../elsewhere'], ['Dead', '../../nowhere'], ['System', '/usr/bin'], ['Inside', path.join(srv.dir, 'Notes')]]) fs.symlinkSync(to, path.join(srv.dir, n));
+  write(srv, 'Downloads/y.zip', 'y'); S.comments.list = had.concat([{ id: 'c1', state: 'working' }]);
+  const l = (await T.look(S, T.others(srv.dir, []), root)).links, lost = T.lost(S, { links: l, comments: S.comments.open().length, tasks: 2, agents: 1, aside: ['Site'], held: ['Shop'] });
+  ok(same(lost, ['Downloads', 'what Linked leads to', 'a comment an agent is still at work on', '2 one-off jobs', 'an archived agent', 'what was set aside in Site', 'changes never joined in Shop']), `what would be lost: ${lost}`);
+  for (const f of ['Linked', 'Dead', 'System', 'Inside', 'Downloads']) fs.rmSync(path.join(srv.dir, f), { recursive: true }); S.comments.list = had;
+  const empty = pylon('Empty', 'e'), any = async () => (await T.look(empty.B, T.others(empty.dir, []), path.join(top, 'Empty'))).anything;
+  ok(!await any(), 'an empty workspace has something'); write(empty, 'Plans/.env', 'X=made-up'); ok(await any(), 'one with only a file that may hold a key has nothing'); fs.rmSync(path.join(empty.dir, 'Plans'), { recursive: true });
+  empty.B.comments.list.push({ id: 'c1' }); ok(await any(), 'one with only a comment has nothing'); empty.B.comments.list.pop();
+  ok(same(T.missed([...r.stays, 'Undo of what a comment changed in an app', '2 archived agents that changed this Pylon itself', 'A one-off job without an agent']), ['Downloads', 'A comment an agent is still at work on', 'A one-off job without an agent']), `what a person would miss: ${T.missed(r.stays)}`);
+  empty.B.comments.draft('design:Home', { text: 'x' }); ok(await any(), 'one with only a comment not sent yet has nothing');
   ok(['Downloads', 'What’s pinned'].every((x) => r.stays.includes(x)) && r.stays.some((x) => /^Which connection/.test(x)), `what stays: ${r.stays}`);
   ok(read(srv, 'Downloads/x.zip') === null && read(srv, 'Designs/.trash/Old/design.json') === null, 'something went that stays');
   await new Promise((r) => setTimeout(r, 700));

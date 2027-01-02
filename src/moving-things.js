@@ -30,13 +30,7 @@ const unit = (p) => (/^(?:Designs|Videos|Dashboards|Apps)\/[^/]+(?=\/)/.exec(p) 
 const loose = (p) => /^Dashboards\/[^/]+\/data\//.test(p); // (what its tiles read last: each Pylon reads it itself)
 const main = (p) => /^[^/]+\/[^/]+\/(design|video|dashboard)\.json$/.test(p);
 // more: of others. held: what Files holds to have a key in it; of others it's looked for here, in the same way.
-const list = (root, o = {}) => F.list(root, { only: WHERE.concat(o.more || []), skip: own, times: true, quick: o.quick, look: o.held && ((rel) => !ours(rel)), key: o.held && ((rel) => (ours(rel) ? o.held.has(rel) : !/(^|\/)\.git\//.test(rel) && holdsKey(path.join(root, rel)))) });
-// Whether there's anything in it that goes, or would be named as it stays. more: of others.
-async function holds(B, more) {
-  if (B.calendar.entries.length || commented(B)) return true;
-  const l = await list(B.dir, { quick: true, more });
-  return Object.keys(l.files).length > 0 || l.left.some((x) => x.why === 'key');
-}
+const list = (root, o = {}) => F.list(root, { only: WHERE.concat(o.more || []), skip: own, times: true, quick: o.quick, names: o.quick, look: o.held && ((rel) => !ours(rel)), key: o.held && ((rel) => (ours(rel) ? o.held.has(rel) : !/(^|\/)\.git\//.test(rel) && holdsKey(path.join(root, rel)))) });
 
 /* ---------- The calendar: one file for all of it, so it goes entry by entry ---------- */
 // → { files: as a folder's list, text: { <name>: what's in it } }
@@ -84,15 +78,24 @@ function about(B, o) {
 }
 const filled = (dir) => { try { return fs.readdirSync(dir).some((n) => !n.startsWith('.')); } catch (e) { return false; } };
 const some = (l) => `${l.slice(0, 8).join(', ')}${l.length > 8 ? ` and ${l.length - 8} more` : ''}`;
-// What would be lost with this Pylon, as it doesn't go: the user's own, not what can be set again in a moment (links, pins, a yes).
-// o: { tasks: one-off jobs, agents: archived ones still here, open: comments an agent is at work on, aside, held: the names of projects
-// with something set aside, and with changes never joined }. → in words
+// What's in its folder: anything: whether any of it goes, or is a file that may hold a key. links: those to something elsewhere on
+// this machine, which no move takes along (not to another workspace, or to what came with the system). more: of others. root: where all workspaces are.
+const SYSTEM = /^\/(usr|bin|sbin|lib\w*|etc|opt|nix|System|Library)(\/|$)/;
+async function look(B, more, root) {
+  const { files, left } = await list(B.dir, { more, quick: true }), to = (p) => { try { return fs.realpathSync(path.join(B.dir, p)); } catch (e) { return ''; } };
+  const links = left.filter((x) => x.why === 'link').filter((x) => { const t = to(x.p); return t && !SYSTEM.test(t) && !KEEP.within(t, KEEP.real(root)); }).map((x) => x.p);
+  return { anything: links.length > 0 || Object.keys(files).length > 0 || left.some((x) => x.why === 'key') || B.calendar.entries.length > 0 || B.comments.list.length > 0 || Object.values(B.comments.drafts).some((l) => (l || []).length > 0), links };
+}
+// What would be lost with this Pylon, as no move takes it along: the user's own, not what can be set again in a moment (links to what's shared, pins, a yes).
+// o: { links: of look, comments: those an agent is still at, tasks: one-off jobs, agents: archived ones still here, aside, held: the names of projects with something set aside, or changes never joined }. → in words
 function lost(B, o) {
   const n = (k, one, more) => (k ? [k === 1 ? one : `${k} ${more}`] : []);
-  return [...(filled(path.join(B.dir, 'Downloads')) ? ['Downloads'] : []), ...n(o.open, 'a comment an agent is at work on', 'comments agents are at work on'),
+  return [...(filled(path.join(B.dir, 'Downloads')) ? ['Downloads'] : []), ...(o.links.length ? [`what ${some(o.links)} ${o.links.length === 1 ? 'leads' : 'lead'} to`] : []), ...n(o.comments, 'a comment an agent is still at work on', 'comments agents are still at work on'),
     ...n(o.tasks, 'a one-off job', 'one-off jobs'), ...n(o.agents, 'an archived agent', 'archived agents'), ...(o.aside.length ? [`what was set aside in ${some(o.aside)}`] : []), ...(o.held.length ? [`changes never joined in ${some(o.held)}`] : [])];
 }
-const commented = (B) => B.comments.list.length > 0 || Object.values(B.comments.drafts).some((l) => (l || []).length > 0);
+// Of what stays, what a person would miss: for a page. The rest is set again in a moment, or nobody looks for it there.
+const SMALL = /^(What’s pinned|Your yes to a dashboard|Which connection an app uses|Undo of what a comment|(An|\d+) archived agents? that changed)/;
+const missed = (l) => l.filter((x) => !SMALL.test(x));
 // What stays where it is, in words, for the answer.
 function stays(B, o) {
   const out = [];
@@ -140,4 +143,4 @@ function tell(B, o, steps, came, from) {
   B.files.soon();
 }
 
-module.exports = { list, holds, others, unit, loose, main, calendar, calendarIn, settled, about, stays, lost, filled, expect, tell };
+module.exports = { list, others, look, unit, loose, main, calendar, calendarIn, settled, about, stays, missed, lost, filled, expect, tell };

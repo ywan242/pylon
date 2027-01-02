@@ -46,16 +46,17 @@ function cpBegin(v, ui) {
   page.sections.push({ h: 'What you get', rows: [{ icon: 'clock', t: 'Always on', r: 'Agents work on with this Mac closed' }, { icon: 'chip', t: 'A machine of its own', r: cpSize(p.includes) },
     { icon: 'claude', t: 'Your own AI', r: 'Your Claude or ChatGPT plan works there too' }, { icon: 'shield', t: 'Backed up every day', r: 'And kept up to date' }] });
   if (tiers.length > 1) page.sections.push({ h: 'Size', rows: tiers.map((t) => ({ radio: `${t.offer} ${t.tier}` === `${p.offer} ${p.tier}`, t: t.tier, d: cpSize(t.includes), r: t.fee, act: ['tier', `${t.offer} ${t.tier}`] })) });
-  const ws = v.movable.filter((w) => w.agents.length || w.projects.length);
+  const ws = v.movable.filter((w) => w.agents.length || w.projects.length || w.archived);
   if (ws.length) page.sections.push({ h: 'What moves there', rows: ws.map((w) => ({ box: cpGoes(w, ui), t: w.name, d: cpHas(w), r: w.stays, act: ['move', w.ws] })) });
   page.pay = { t: `${p.fee} a month`, d: 'Plus tax. Remove it any time.', bad: v.said, act: { label: 'Run in the cloud', cls: 'primary', busy: !!v.order, x: { do: 'order', offer: p.offer, rate: p.rate, tier: p.tier, move: ws.filter((w) => cpGoes(w, ui)).map((w) => w.ws) } } };
   page.fine = ['We run the machine, so we could look inside it while it’s on.', 'Some websites turn away machines in the cloud.'];
   return page;
 }
-// “Bookkeeping, Newsletter and the project Shop”; of many, the first few.
+// “Bookkeeping, Newsletter, the project Shop and 2 archived agents”; of many, the first few.
+const cpPut = (n) => cpN(n, 'archived agent');
 function cpHas(w) {
   const a = w.agents.slice(0, 3), p = w.projects.slice(0, 2), more = w.agents.length + w.projects.length - a.length - p.length;
-  return cpList([...a, ...p.map((n, i) => (i ? n : `the project${p.length > 1 ? 's' : ''} ${n}`)), ...(more > 0 ? [`${more} more`] : [])]);
+  return cpList([...a, ...p.map((n, i) => (i ? n : `the project${p.length > 1 ? 's' : ''} ${n}`)), ...(more > 0 ? [`${more} more`] : []), ...(w.archived ? [cpPut(w.archived)] : [])]);
 }
 // What stands in the way of an order, done in the browser.
 function cpOrdering(v) {
@@ -87,6 +88,7 @@ function cpAi(r, id, ui, needed) {
 const CP_KEYS = /^There may be keys or passwords in files that were saved earlier: ([\s\S]*?)\. Look at them first/gm;
 // “Earlier versions of Shop may hold keys: .env”, a line for each folder.
 const cpKeys = (err) => [...String(err || '').matchAll(CP_KEYS)].flatMap((m) => m[1].split('; ')).map((x) => { const p = /^(.*) \(in (.*)\)$/.exec(x); return p ? `Earlier versions of ${p[2]} may hold keys: ${p[1]}` : `Earlier versions may hold keys: ${x}`; });
+const cpFew = (l) => (l.length > 6 ? `${l.slice(0, 5).join(', ')} and ${l.length - 5} more` : l.join(', '));
 function cpMove(r, m) {
   const row = { icon: 'box', t: m.name }, back = m.dir === 'back', again = (more) => ({ do: 'move', id: r.id, ws: m.ws, name: m.name, dir: m.dir, ...more }), n = `${m.done} of ${m.total}`, keys = cpKeys(m.err);
   // (On its way back there's nothing to keep here: what stays there is asked about by the removing.)
@@ -94,16 +96,18 @@ function cpMove(r, m) {
   if (m.state === 'off' && m.err === 'Stopped.') return { ...row, d: m.done || back ? m.err : 'It stays on this Mac.', acts: [{ label: m.done || back ? 'Go on' : 'Move it', x: again() }] };
   if (m.state === 'off') return { ...row, d: cpStop(m.err), bad: true, acts: [{ label: 'Try again', x: again() }] };
   if (m.state === 'done') {
-    const at = back ? 'here' : 'there', l = [m.missing.length && `Not connected ${at}: ${m.missing.map((x) => x.name).join(', ')}`, m.left.length && `Left ${back ? 'there' : 'here'}, may hold keys: ${m.left.join(', ')}`, (m.hooks || []).length && `Paused ${at}: ${m.hooks.map((h) => h.replace(': ', ', ')).join('; ')}`, (m.beside || []).length && `Changed in both places, so there twice: ${m.beside.join(', ')}`, (m.stays || []).length && `Stays ${back ? 'there' : 'here'}: ${m.stays.map((s) => s[0].toLowerCase() + s.slice(1)).join('; ')}`].filter(Boolean);
+    const at = back ? 'here' : 'there', l = [m.archived && `With ${cpPut(m.archived)}`, m.missing.length && `Not connected ${at}: ${m.missing.map((x) => x.name).join(', ')}`, m.left.length && `Left ${back ? 'there' : 'here'}, may hold keys: ${cpFew(m.left)}`, (m.hooks || []).length && `Paused ${at}: ${m.hooks.map((h) => h.replace(': ', ', ')).join('; ')}`, (m.beside || []).length && `Changed in both places, so there twice: ${m.beside.join(', ')}`, (m.stays || []).length && `Stays ${back ? 'there' : 'here'}: ${m.stays.map((s) => (s === 'Downloads' ? s : s[0].toLowerCase() + s.slice(1))).join('; ')}`].filter(Boolean);
     return { ...row, d: l.join('\n'), st: cpDone('Moved') };
   }
   if (m.things) return { ...row, st: cpWork(m.total && m.done === m.total ? 'Finishing' : 'Notes and files') };
   const wait = m.waits.length ? `${cpList(m.waits)} ${m.waits.length === 1 ? 'moves when it’s' : 'move when they’re'} done.` : '';
   if (m.err) return { ...row, d: cpStop(m.err), bad: true, r: n };
+  // (The archived ones go last, and aren't counted.)
+  if (m.now.length && m.done >= m.total) return { ...row, st: cpWork('What’s archived') };
   if (!m.total) return { ...row, st: cpWork('Getting ready') };
   return wait && !m.now.length ? { ...row, d: wait, st: cpWork(n) } : { ...row, d: wait, bar: m.done / m.total, num: n };
 }
-const cpWaits = (r, w) => ({ icon: 'box', t: w.name, ab: cpList([w.agents.length && cpN(w.agents.length, 'agent'), w.projects.length && cpN(w.projects.length, 'project')].filter(Boolean)), d: `Moves once ${(w.needs || []).length ? cpList(w.needs.map((id) => CP_AI[id])) : 'Claude or ChatGPT'} ${(w.needs || []).length > 1 ? 'are' : 'is'} connected`, acts: r.state === 'running' ? [{ label: 'Keep it on this Mac', cls: 'quiet', x: { do: 'keep-here', id: r.id, ws: w.ws } }] : [] });
+const cpWaits = (r, w) => ({ icon: 'box', t: w.name, ab: cpList([w.agents.length && cpN(w.agents.length, 'agent'), w.projects.length && cpN(w.projects.length, 'project'), w.archived && cpPut(w.archived)].filter(Boolean)), d: `Moves once ${(w.needs || []).length ? cpList(w.needs.map((id) => CP_AI[id])) : 'Claude or ChatGPT'} ${(w.needs || []).length > 1 ? 'are' : 'is'} connected`, acts: r.state === 'running' ? [{ label: 'Keep it on this Mac', cls: 'quiet', x: { do: 'keep-here', id: r.id, ws: w.ws } }] : [] });
 
 /* ---------- Being set up ---------- */
 const cpTo = (r) => r.moves.filter((m) => m.dir === 'to');

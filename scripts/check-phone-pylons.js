@@ -12,6 +12,7 @@ const { EventEmitter } = require('events');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-pylons-'));
 const any = () => new Proxy(function () {}, { get: (t, k) => (k === 'prototype' ? {} : k === 'on' || k === 'once' ? () => {} : k === 'isSupported' || k === 'isOnBatteryPower' ? () => false : k === Symbol.toPrimitive ? () => '' : any()), apply: () => any() });
+require('../src/net-hint');
 const load = Module._load;
 Module._load = function (what, ...a) { return what === 'electron' ? { app: Object.assign(new EventEmitter().setMaxListeners(0), { getVersion: () => '0', getPath: () => dir, isPackaged: false }), Menu: class {}, Notification: any(), powerMonitor: any(), powerSaveBlocker: any(), nativeTheme: {}, dialog: {}, clipboard: {}, shell: {}, webContents: any(), nativeImage: any(), BaseWindow: class {}, WebContentsView: class {}, session: any(), systemPreferences: any(), ipcMain: any(), screen: any() } : load.call(this, what, ...a); };
 const { Devices } = require('../src/devices');
@@ -232,18 +233,23 @@ const groups = [{
 
 (async () => {
   let bad = 0;
-  // (All the ports at once: one that was given back may be given to the next who asks.)
-  const ports = await Promise.all(groups.flatMap(() => [port(), port()]));
   await Promise.all(groups.map(async (tests, i) => {
-    const w = { at: `${i}-` }, at = ports[2 * i], stun = ports[2 * i + 1], relay = relays[w.at] = `http://127.0.0.1:${at}`;
-    const server = spawn(process.execPath, [path.join(__dirname, '..', 'relay', 'server.js')], { env: { ...process.env, PORT: at, STUN_PORT: stun, RELAY_DIR: path.join(dir, `relay${i}`) }, stdio: 'ignore' });
-    let name = 'The start';
+    const w = { at: `${i}-` };
+    let name = 'The start', server;
     try {
-      await until(() => fetch(`${relay}/phone/`).then(() => true, () => false), 'The relay');
+      // A port given back may be taken by another check before the relay has it: it ends then, and begins again on others.
+      for (let n = 1, up; !up; n++) {
+        const at = await port(), relay = relays[w.at] = `http://127.0.0.1:${at}`; let over = false;
+        server = spawn(process.execPath, [path.join(__dirname, '..', 'relay', 'server.js')], { env: { ...process.env, PORT: at, STUN_PORT: await port(), RELAY_DIR: path.join(dir, `relay${i}`) }, stdio: 'ignore' });
+        server.on('exit', () => { over = true; });
+        await until(() => over || fetch(`${relay}/phone/`).then(() => true, () => false), 'The relay', 20000);
+        await sleep(100); up = !over;
+        if (!up && n === 5) throw new Error('The relay ended five times');
+      }
       w.M = pylon('Mac', false, w.at); w.C = pylon('Cloud', true, w.at); w.id = await mac(w.M, w.C); w.p = await scan(w.M);
       for (const [n, f] of Object.entries(tests)) { const t = Date.now(); name = n; await f(w); if (process.argv[2]) console.log(`ok  ${n} (${Date.now() - t} ms)`); }
     } catch (e) { bad++; console.error(`NO  ${name}\n${e.stack}`); }
-    server.kill();
+    if (server) server.kill();
   }));
   fs.rmSync(dir, { recursive: true, force: true });
   process.exit(bad ? 1 : 0);
