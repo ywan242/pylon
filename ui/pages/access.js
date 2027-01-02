@@ -16,7 +16,7 @@ function draw() {
   const twice = new Set(d.conns.map((c) => c.name).filter((n, i, l) => l.indexOf(n) !== i));
   const kind = { web: 'Website', api: 'API', ssh: 'Server' };
   $('body').innerHTML = section('Connections', 'conns', d.conns.map((c) => row('conns', c.id, c.name, chipOf(c, 18), { on: c.on }, twice.has(c.name) ? kind[c.kind] : '')), 'None')
-    + section('Folders', 'folders', [row('mac', '', 'This Mac', `<span class="ai">${MAC}</span>`, d.mac)].concat(d.folders.map((f) => row('folder', f.path, f.name, `<span class="ai">${FOLDER}</span>`, f, f.gone ? 'Not there now' : f.tight ? 'All of it: too many files to leave some open' : '', f.where))), '', A.moved ? `Folders change once ${d.name} is done with what it’s doing.` : '')
+    + section('Folders', 'folders', [row('mac', '', window.ui.server ? 'This server' : 'This Mac', `<span class="ai">${MAC}</span>`, d.mac)].concat(d.folders.map((f) => row('folder', f.path, f.name, `<span class="ai">${FOLDER}</span>`, f, f.gone ? 'Not there now' : f.tight ? 'All of it: too many files to leave some open' : '', f.where))), '', A.moved ? `Folders change once ${d.name} is done with what it’s doing.` : '')
     + section('Agents', 'agents', d.agents.map((x) => row('agents', x.id, x.name, mark(x.name), { on: x.on })), 'None');
 }
 const at = (b) => { const r = b.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; };
