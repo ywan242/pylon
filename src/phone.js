@@ -254,7 +254,8 @@ const WAITS = { guide: 'your turn', approval: 'approval', question: 'question', 
 // rows: phone-main.js's list, each with its task; pins: what's pinned in the left panel that a phone can open. → what needs the user first, then every agent by workspace, as a tree.
 function homeOf(rows, spaces, mac, projects, pins) {
   const word = (r) => WAITS[r.waiting] || 'needs you';
-  const needs = rows.filter((r) => r.status === 'needs').map((r) => { const c = cardOf(r.task, mac); return { id: r.id, q: (c && c.q) || '', name: r.name, title: cut((c && c.title) || r.name, 160), kind: word(r), at: (r.task.ask && r.task.ask.at) || r.updated }; }).sort((a, b) => b.at - a.at);
+  const needs = rows.filter((r) => r.status === 'needs' && !r.setup) // (what it had set up is there itself)
+    .map((r) => { const c = cardOf(r.task, mac); return { id: r.id, q: (c && c.q) || '', name: r.name, title: cut((c && c.title) || r.name, 160), kind: word(r), at: (r.task.ask && r.task.ask.at) || r.updated }; }).sort((a, b) => b.at - a.at);
   const groups = spaces.map((w) => {
     const mine = rows.filter((r) => r.ws === w.id && r.agent), ids = new Set(mine.map((r) => r.id)), out = [];
     const walk = (p, d) => { for (const r of mine.filter((x) => (ids.has(x.parent) ? x.parent : '') === p).sort((a, b) => a.n - b.n)) { out.push({ id: r.id, name: r.name, d, ...(r.project ? { pj: r.project } : {}), line: lineOf(r.task), mark: r.status === 'needs' ? 'needs' : r.status === 'running' ? 'work' : r.paused ? 'paused' : r.unseen ? 'new' : '', ...(r.paused ? { paused: r.paused } : {}) }); walk(r.id, d + 1); } };

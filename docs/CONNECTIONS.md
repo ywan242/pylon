@@ -1,7 +1,7 @@
 # Setting up a connection
 
 Adding one starts a connection task that sets it up (`setUp`, src/connections-main.js). A task that needs a connection
-doesn't set it up itself: `pyl connect <address or connection> --for "…"` starts one, and the
+doesn't set it up itself: `pyl connect <address or connection> --for "…" --why "<to …>"` starts one, and the
 result comes back to it as a message, so it goes on. `pyl add` only saves one. The two have instructions of
 their own: `SETUP_SYSTEM` for a connection task (signing in, keys, APIs, pages that get in the way), and
 `TASK_SYSTEM` for every other (one line about `pyl connect`). Keep `SETUP_SYSTEM` short and true of any
@@ -33,6 +33,13 @@ far it is (`c.setup`, src/settingup.js), and its page, the Connections list and 
 - A setup that ends ready, with nothing failed, signed out or left over, archives its conversation.
   "Ask for more" on the page (or a reply in it) brings it back and goes on with it.
 - A turn that ends without a report leaves it "not finished", with Carry on.
+- What it needs from the user shows where it was asked for, too (src/setup-asks.js): a card in that conversation, its page
+  beside it, and one row there saying how far it is (a step `{ kind: 'setup', task, name, at }`, kept; `setups` in the view says
+  how each stands). Answered in either place, it's gone from both. Each of its cards says whose it is: "For Builder, to move the
+  shop", from `--why`. An agent that asks for a connection another one has asked for joins it: its conversation shows the same,
+  it's told at the end too, and the line goes on naming the first. One the user began with "+" keeps its cards to itself.
+- The key of a connection goes to the same service's next address without a card only when the one asking may use that
+  connection itself (`mayTake`, src/pylon.js), in a job of the user's: not for a guest, nor an agent it's turned off for.
 
 ## Signing in and signing up: on the page in Pylon
 
