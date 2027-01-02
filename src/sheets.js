@@ -418,8 +418,8 @@ class Book {
           if (sure) { book.rangesRead.set(all, out); if (book.rangesRead.size > 16) book.rangesRead.delete(book.rangesRead.keys().next().value); }
           return out;
         },
-      }));
-    this.extentCache = new Map();
+      }), (name) => book.subtotals(book.sheet(name)));
+    this.extentCache = new Map(); this.subs = new Map();
     // Spills are found again: a pass works them out, the next one sees them, until they settle.
     for (const sh of this.sheets) { sh.spill = new Map(); sh.spillOf = new Map(); }
     for (let pass = 0; pass < 4; pass++) {
@@ -434,6 +434,12 @@ class Book {
     }
     for (const sh of this.sheets) delete sh.done;
     this.stack = this.rowsRead = this.rangesRead = null;
+  }
+  // The cells of a sheet with a SUBTOTAL or AGGREGATE in them: another one leaves them out.
+  subtotals(sh) {
+    if (!sh) return [];
+    if (!this.subs.has(sh)) this.subs.set(sh, [...sh.cells].filter(([, c]) => c.f && /\b(SUBTOTAL|AGGREGATE)\s*\(/i.test(c.f)).map(([k]) => ({ row: rOf(k) + 1, col: cOf(k) + 1 })));
+    return this.subs.get(sh);
   }
   // Whether a cell's value is final in this pass (not one that is still being worked out).
   worked(sh, k) {

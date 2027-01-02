@@ -222,7 +222,8 @@ function readTime(s) {
   if (h > 23 || mi > 59) return null;
   return [h, mi];
 }
-function parseText(text, now) {
+// timed: its day and time are given apart from it, so all but how often it repeats is the title (“Night shift”, “Friday drinks”).
+function parseText(text, now, timed) {
   now = now || new Date();
   let s = ' ' + String(text || '').replace(/\s+/g, ' ').trim() + ' ';
   const took = (re, fn) => { const m = re.exec(s); if (!m) return null; s = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length); return fn ? fn(m) : m; };
@@ -237,6 +238,7 @@ function parseText(text, now) {
   took(/\b(?:every week|weekly)\b/i, () => { repeat = 'week'; });
   took(/\b(?:every month|monthly)\b/i, () => { repeat = 'month'; });
   took(/\b(?:every year|yearly|annually)\b/i, () => { repeat = 'year'; });
+  if (timed) { const t = s.replace(/\s+/g, ' ').replace(/^[\s,;:-]+|[\s,;:-]+$/g, ''); return { title: t.charAt(0).toUpperCase() + t.slice(1), start: '', end: '', allDay: false, repeat, agent: false, bad: '' }; }
   // A range of days: "Nov 23 - Nov 27", "Dec 21 to Jan 1", "Apr 12-16"
   let last = null;
   const MON = '(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec)\\.?'; // whole names only: “Mark 12:30” isn't March 12
