@@ -12,6 +12,7 @@ const PLACE = require('./maker-place');
 const os = require('os');
 const path = require('path');
 const { loginEnv, cleanEnv, sh, explain } = require('./claude');
+const OWN = require('./own-start');
 
 let found = null;
 async function findCodex(force) {
@@ -36,7 +37,7 @@ const codexEnv = () => (found || {}).env || process.env; // (as last looked)
 async function codexAuth() {
   const c = await findCodex();
   if (!c.ok) return { signedIn: false };
-  const r = await sh(c.path, ['login', 'status'], { env: c.env, cwd: os.homedir(), timeout: 15000 });
+  const r = await sh(c.path, ['login', 'status'], { env: c.env, cwd: OWN.where(), timeout: 15000 });
   const out = (r.stdout + r.stderr).trim();
   return { signedIn: r.code === 0 && !/not logged in/i.test(out), method: /chatgpt/i.test(out) ? 'ChatGPT' : /api key/i.test(out) ? 'API key' : '', detail: out.split('\n').pop() };
 }
@@ -47,7 +48,7 @@ async function codexAuth() {
 let offered = null; // { at, models: [{ id, name }] }
 async function codexModels(c) {
   if (offered && Date.now() - offered.at < 6 * 3600 * 1000) return offered.models;
-  const r = await sh(c.path, ['debug', 'models'], { env: c.env, timeout: 10000 });
+  const r = await sh(c.path, ['debug', 'models'], { env: c.env, cwd: OWN.where(), timeout: 10000 });
   try {
     const list = JSON.parse(r.stdout).models.filter((m) => m.visibility !== 'hide').sort((a, b) => (a.priority || 99) - (b.priority || 99));
     offered = { at: Date.now(), models: list.map((m) => ({ id: m.slug, name: m.display_name || m.slug })) };
@@ -97,7 +98,7 @@ function trusted(c, events) {
     let buf = '', p;
     const end = (list) => { clearTimeout(timer); try { p.kill(); } catch (e) { /* gone */ } resolve(list); };
     const timer = setTimeout(() => end([]), 10000);
-    try { p = spawn(c.path, ['app-server', ...HOOKS], { cwd: os.tmpdir(), env: c.env, stdio: ['pipe', 'pipe', 'ignore'] }); } catch (e) { end([]); return; }
+    try { p = spawn(c.path, ['app-server', ...HOOKS], { cwd: OWN.where(), env: c.env, stdio: ['pipe', 'pipe', 'ignore'] }); } catch (e) { end([]); return; }
     p.on('error', () => end([])); p.on('close', () => end([])); p.stdin.on('error', () => {});
     p.stdout.on('data', (d) => {
       buf += d;
@@ -110,7 +111,7 @@ function trusted(c, events) {
       }
       buf = buf.slice(buf.lastIndexOf('\n') + 1);
     });
-    for (const m of [{ id: 1, method: 'initialize', params: { clientInfo: { name: 'pylon', version: '1' }, capabilities: { experimentalApi: true } } }, { method: 'initialized' }, { id: 2, method: 'hooks/list', params: { cwds: [os.tmpdir()] } }]) p.stdin.write(JSON.stringify(m) + '\n');
+    for (const m of [{ id: 1, method: 'initialize', params: { clientInfo: { name: 'pylon', version: '1' }, capabilities: { experimentalApi: true } } }, { method: 'initialized' }, { id: 2, method: 'hooks/list', params: { cwds: [OWN.where()] } }]) p.stdin.write(JSON.stringify(m) + '\n');
   });
 }
 
@@ -277,14 +278,14 @@ async function codexThink(system, input, o) {
   // o.images: pictures attached to the prompt, in order.
   const args = ['exec'];
   for (const im of o.images || []) args.push('-i', im);
-  args.push('--skip-git-repo-check', ...(seatbelt.forCodex(true) || ['--sandbox', 'read-only']), '-C', os.tmpdir(), '-o', out);
+  args.push('--skip-git-repo-check', ...(seatbelt.forCodex(true) || ['--sandbox', 'read-only']), '-C', OWN.where(), '-o', out);
   const model = o.model || await liveModel(c);
   if (model) args.push('-m', model);
   args.push('-');
   return new Promise((resolve, reject) => {
     let err = '';
     let proc;
-    try { proc = spawn(c.path, args, { cwd: os.tmpdir(), env: c.env, stdio: ['pipe', 'ignore', 'pipe'] }); } catch (e) { PLACE.gone(dir); reject(e); return; }
+    try { proc = spawn(c.path, args, { cwd: OWN.where(), env: c.env, stdio: ['pipe', 'ignore', 'pipe'] }); } catch (e) { PLACE.gone(dir); reject(e); return; }
     const timer = setTimeout(() => { try { proc.kill(); } catch (e) { /* gone */ } }, o.ms || 300000);
     proc.stderr.setEncoding('utf8');
     proc.stderr.on('data', (d) => { err += d; });

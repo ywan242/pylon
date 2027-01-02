@@ -10,6 +10,7 @@ const { spawn } = require('child_process');
 const EventEmitter = require('events');
 const fs = require('fs');
 const os = require('os');
+const OWN = require('./own-start');
 const path = require('path');
 
 class SignIn extends EventEmitter {
@@ -31,7 +32,7 @@ class SignIn extends EventEmitter {
     const file = path.join(os.tmpdir(), `pylon-open-${process.pid}-${this.id}.txt`);
     try { fs.writeFileSync(file, ''); } catch (e) { /* tmp not writable: fall back to the printed address */ }
     const env = Object.assign({}, c.env, { BROWSER: this.openScript, PYLON_OPEN_FILE: file });
-    const p = spawn(c.path, this.args, { env, cwd: os.homedir(), stdio: ['pipe', 'pipe', 'pipe'] });
+    const p = spawn(c.path, this.args, { env, cwd: OWN.where(), stdio: ['pipe', 'pipe', 'pipe'] });
     this.proc = p;
     p.stdin.on('error', () => { /* it has closed: 'close' says how */ });
     p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8');
