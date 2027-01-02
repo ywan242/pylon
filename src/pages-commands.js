@@ -25,6 +25,7 @@ const crypto = require('crypto');
 const { VERSION } = require('./mcp');
 const NP = require('./note-page');
 const CONVERT = require('./convert');
+const { saved } = require('./saved');
 const { hang: HANG } = require('./terminal');
 // Handed in (main.js, give):
 //   agents-main: AGENTS
@@ -981,7 +982,7 @@ async function pageCommand(t, cmd, arg) {
         if (as === 'copy' || !as) return saveTo(base, ext, (out) => fs.copyFileSync(p, out));
         const fmt = { png: 'png', jpg: 'jpeg', heic: 'heic', tiff: 'tiff', pdf: 'pdf' }[as];
         if (!fmt) throw new Error('Export as PNG, JPEG, HEIC, TIFF or PDF.');
-        return saveTo(base, as, (out) => (ext === as || (ext === 'jpeg' && as === 'jpg') ? fs.copyFileSync(p, out) : runFile(...CONVERT.picture(p, out, { kind: fmt }))));
+        return saveTo(base, as, (out) => (ext === as || (ext === 'jpeg' && as === 'jpg') ? fs.copyFileSync(p, out) : saved(out, (to) => runFile(...CONVERT.picture(p, to, { kind: fmt })))));
       }
       return { tab: (await fileView(a.id, fileUrl(a.id, a.name))).id };
     }

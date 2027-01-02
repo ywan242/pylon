@@ -12,6 +12,7 @@
 // Agents write artboards (pyl designs); people ask for changes with comments (comments.js).
 const fs = require('fs');
 const KEEP = require('./keep');
+const { saved } = require('./saved');
 const path = require('path');
 const { EventEmitter } = require('events');
 
@@ -154,16 +155,16 @@ class Designs extends EventEmitter {
     const ext = keep ? ext0 : alpha ? '.png' : '.jpg';
     const base = slug(want || path.basename(src, path.extname(src))).replace(/-?\d{8,}$/, '') || 'picture';
     let name = base + ext;
-    for (let n = 2; fs.existsSync(path.join(dir, name)); n++) name = `${base}-${n}${ext}`;
+    for (let n = 2; fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false }); n++) name = `${base}-${n}${ext}`; // (a link to nothing is there too)
     const dest = path.join(dir, name);
-    if (keep) fs.copyFileSync(src, dest);
-    else {
+    if (keep) fs.copyFileSync(src, dest, fs.constants.COPYFILE_EXCL);
+    else saved(dest, (to) => {
       for (const [side, q] of [[1800, 82], [1400, 72], [1000, 65]]) {
-        const r = run(AS.picture(src, dest, { kind: ext === '.jpg' ? 'jpeg' : 'png', quality: ext === '.jpg' ? q : 0, side: big > side ? side : 0 }));
-        if (r.status !== 0) { fs.copyFileSync(src, dest); break; }
-        if (fs.statSync(dest).size <= PIC_MAX) break;
+        const r = run(AS.picture(src, to, { kind: ext === '.jpg' ? 'jpeg' : 'png', quality: ext === '.jpg' ? q : 0, side: big > side ? side : 0 }));
+        if (r.status !== 0) { fs.copyFileSync(src, to); break; }
+        if (fs.statSync(to).size <= PIC_MAX) break;
       }
-    }
+    }, true);
     return name;
   }
   // Add an artboard, or replace one: its whole HTML. o: title, w, h (h 0: as tall as its content).

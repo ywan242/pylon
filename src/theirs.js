@@ -10,7 +10,6 @@
 // Pylon takes it as someone else's: every field is checked, and nothing of it runs.
 const crypto = require('crypto');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { anchorOf } = require('./comments');
 const { checkData, RANGES, AS } = require('./dashboards');
@@ -18,6 +17,7 @@ const { checkData, RANGES, AS } = require('./dashboards');
 const MANY = 300, PIECE = 240 * 1024, HOLD = 60000, HELD = 100 * 1024 * 1024, MOST = 20;
 const KN = require('./kinds');
 const NF = require('./note-files');
+const PLACE = require('./maker-place');
 const KINDS = ['design', 'note', 'sheet', 'dashboard'];
 // Known to be there, by name, and opened only on the owner's Mac.
 const FAR = KN.KINDS.map((k) => k.kind).filter((k) => !KINDS.includes(k)), CARDS = KINDS.concat(FAR);
@@ -159,7 +159,7 @@ class Parts {
       const m = json(path.join(dir, 'dashboard.json'));
       return out({ range: m.range, tiles: list(m.tiles, 100).filter((t) => ['kept', 'new'].includes(t.state) && /^[\w-]+$/.test(t.id)).map((t) => { const d = safe(() => json(path.join(dir, 'data', t.id + '.json'))) || {}; let data = null; try { data = d.data ? checkData(t.as, d.data) : null; } catch (e) { /* none */ } return { id: t.id, title: t.title, as: t.as, w: t.w, h: t.h, range: t.range, data, at: d.okAt || d.at || 0 }; }) });
     }
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pyl-theirs-'));
+    const dir = PLACE.shut('theirs-');
     try {
       if (kind === 'sheet') await B.sheets.flush(this.file(kind, ws, item)); // an edit of a moment ago
       let f;
@@ -226,7 +226,7 @@ function store(c) {
 }
 // A sheet's copy, as a table to look at or on its way out (src/theirs-sheet.js: a). It's in a file only while that takes.
 async function sheet(c, a) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pyl-theirs-'));
+  const dir = PLACE.shut('theirs-');
   try { const file = path.join(dir, 'sheet' + c.ext); fs.writeFileSync(file, c.file, { mode: 0o600 }); return await require('./theirs-sheet').read(Object.assign({ file }, a)); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 // The line for one that can't be seen, word for word as the user agreed on it. x: the entry, or { state: 'off' | 'over', name }

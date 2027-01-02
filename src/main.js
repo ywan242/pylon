@@ -392,7 +392,7 @@ async function start() {
   // kept where they were in the list.
   const built = conns.tasks.filter((t) => t.build && !t.under);
   if (built.length) { for (const t of built) Object.assign(t, { build: false, hidden: false }); conns.saveTasks(); }
-  for (const m of ['maker-place', 'own-start']) require('./' + m).setUp(app.getPath('userData')); // (where things are made on a server, where Pylon asks its AI; before all who use them, as what was left goes)
+  for (const m of ['maker-place', 'own-start']) require('./' + m).setUp(app.getPath('userData')); // (where things are made, where Pylon asks its AI; before all who use them, as what was left goes)
   workspaces = new Workspaces(file('workspaces.json'), filesRoot);
   give({ workspaces });
   MEM.moveOld(app.getPath('userData'), workspaces.list().map((w) => memPath(w.id)));
