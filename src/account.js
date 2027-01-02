@@ -142,7 +142,7 @@ class Account {
     const i = this.in(), w = this.where();
     if (!i) throw new Refused('signed_out', 'Not signed in to a Pylon account.');
     const p = this.send(w.identity, 'POST', '/token', { form: { grant_type: 'refresh_token', refresh_token: i.renew, client_id: CLIENT, resource: service } }).then(({ status, data }) => {
-      if (this.in() !== i) throw new Refused('signed_out', 'Signed out.');
+      if ((this.in() || {}).renew !== i.renew) throw new Refused('signed_out', 'Signed out.'); // (the same sign-in: more() may have noted its way meanwhile)
       if (data.error === 'invalid_grant') { this.forget('removed'); throw new Refused('signed_out', FAULTS.removed); }
       if (status !== 200 || typeof data.access_token !== 'string') throw new Refused(data.error || 'wrong_answer', data.say || `Identity gave no pass for ${service}.`);
       this.keepPass(service, data);
