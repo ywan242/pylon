@@ -24,6 +24,8 @@ gives it out on Linux, so its callers don't know the difference.
 
 Electron draws nothing without one (`--ozone-platform=headless` starts, and every picture is 1 × 1). So Xvfb runs beside
 it, with `-nolisten tcp -nolisten local`; its socket in `/tmp/.X11-unix` is closed to agents.
+A window that isn't shown never draws there, and `Page.captureScreenshot` of it never answers (`capturePage` does). So one
+that's pictured that way is shown without the keyboard (`showInactive`, `src/design-export.js`): nobody sees that screen.
 
 ## Terminals: `src/terminal.js`
 

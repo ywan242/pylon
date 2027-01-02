@@ -187,7 +187,7 @@ async function toolsCmd(argv, who, ctx) {
     while (Date.now() < until) {
       await new Promise((r) => setTimeout(r, 2000));
       const now = setup.list().find((x) => x.id === t.id);
-      if (now.ok) return { out: `${now.name} is installed (${now.version}).`, code: 0 };
+      if (now.ok) return { out: `${now.name} is installed (${now.version || 'yes'}).`, code: 0 };
       const busy = setup.list().some((x) => x.state === 'installing' || x.state === 'waiting');
       if (!busy) return { out: `${now.name} didn’t install: ${(now.message || 'something it needs is missing').replace(/[.]+$/, '')}. It’s in Settings › Tools.`, code: 1 };
     }
