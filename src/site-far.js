@@ -9,7 +9,9 @@ const { BaseWindow, Menu, dialog } = require('electron');
 
 // On a server nobody sits at the screen: the window takes the keyboard, and a page left alone shows where it writes.
 const ALONE = process.platform === 'linux';
-const FLY = 6, FLY_BYTES = 250e3; // pictures on their way at once: enough for a line where each takes a while, few enough to stay now
+// Pictures on their way at once: enough for a line where each takes a while, few enough to stay now. How many bytes, the line
+// says itself (Viewer.line): 250 KB at least, 1 MB at most.
+const FLY = 20, FLY_LEAST = 250e3, FLY_MOST = 1e6;
 const EVERY = 45; // while much of it moves (a scroll): 20 a second. A picture takes some 10 ms to make, on Pylon's own thread.
 const SCROLLS = 150; // no turn of the wheel for this long: it isn't scrolled any more
 const REST = 200; // nothing big moved for this long: sharp again
@@ -57,13 +59,28 @@ function changed(was, now, w, h) {
 class Viewer {
   constructor(P, seat, a) {
     Object.assign(this, { P, seat, g: Number(a.g) || 0, half: Number(a.k) < 1.5 }); // g: this look's number; what's of an earlier one is let go
-    this.fly = new Map(); this.bytes = 0; this.n = 0;
+    this.fly = new Map(); this.bytes = 0; this.n = 0; // number → { b, at, done }: on their way
+    this.done = 0; this.most = FLY_LEAST; this.least = 0; this.leastAt = 0;
     this.img = null; this.last = null; this.was = null; this.size = '';
     this.moving = false; this.bigAt = 0; this.sentAt = 0; this.rest = null; this.soon = null;
   }
   picture(i) { this.img = i; this.imgAt = Date.now(); this.go(); }
-  drew(n) { for (const [k, b] of this.fly) if (k <= n) { this.fly.delete(k); this.bytes -= b; } if (this.more && !this.full()) this.more(); this.go(); }
-  full() { return this.fly.size >= FLY || (this.fly.size > 0 && this.bytes > FLY_BYTES); }
+  drew(n) {
+    let f = null;
+    for (const [k, x] of this.fly) if (k <= n) { this.fly.delete(k); this.bytes -= x.b; this.done += x.b; f = x; }
+    if (f && f.b > 30e3) this.line(f);
+    if (this.more && !this.full()) this.more();
+    this.go();
+  }
+  // What the line holds: how fast it takes them, times how long one takes when nothing's in its way. More than that, so that
+  // it grows where there's room; once they queue, each takes longer, and it stops growing.
+  line(f) {
+    const now = Date.now(), took = Math.max(1, now - f.at);
+    if (!this.least || took < this.least || now - this.leastAt > 10000) { this.least = took; this.leastAt = now; }
+    const holds = (this.done - f.done) / took * this.least * 1.5;
+    this.most = Math.min(FLY_MOST, Math.max(FLY_LEAST, this.most + (holds - this.most) * 0.3));
+  }
+  full() { return this.fly.size >= FLY || (this.fly.size > 0 && this.bytes > this.most); }
   go(sharp) {
     if ((!this.img && !sharp) || this.full() || this.soon) return;
     const now = Date.now();
@@ -103,7 +120,7 @@ class Viewer {
   }
   send(d, r, s) {
     this.sentAt = Date.now();
-    this.fly.set(++this.n, d.length); this.bytes += d.length;
+    this.fly.set(++this.n, { b: d.length, at: this.sentAt, done: this.done }); this.bytes += d.length;
     const say = { v: this.P.id, g: this.g, n: this.n, b: [r.x, r.y, r.width, r.height], s, d: d.toString('base64') };
     if (this.seat.phone) this.ifClear(say, this.at); else this.seat.link.loose('site', say);
   }
@@ -173,16 +190,18 @@ class Page {
     const got = (e, m, p, s) => {
       if (m !== 'Page.screencastFrame' || s || this.casting !== c) return;
       const at = Date.now();
-      // The next one is made once this one is asked for: so never more than the line takes.
-      v.more = () => { v.more = null; c.next = setTimeout(() => this.t.cdp('Page.screencastFrameAck', { sessionId: p.sessionId }).catch(() => {}), Math.max(0, EVERY - (Date.now() - at))); };
+      // The next one is made once this one is answered: so never more than the line takes. (Chromium has up to three unanswered:
+      // each is answered, or it makes fewer and fewer.)
+      c.owed.push(() => { const a = setTimeout(() => this.t.cdp('Page.screencastFrameAck', { sessionId: p.sessionId }).catch(() => {}), Math.max(0, EVERY - (Date.now() - at))); c.next.push(a); });
       v.send(Buffer.from(p.data, 'base64'), all, [w, h]);
-      if (v.more && !v.full()) v.more();
+      if (!v.full()) v.more();
     };
-    const c = this.casting = { end: () => {
-      this.casting = null; clearInterval(c.look); clearTimeout(c.next); v.more = null; v.moving = false; clearTimeout(v.rest);
+    const c = this.casting = { owed: [], next: [], end: () => {
+      this.casting = null; clearInterval(c.look); c.next.forEach(clearTimeout); v.more = null; v.moving = false; clearTimeout(v.rest);
       wc.debugger.off('message', got);
       if (!wc.isDestroyed()) this.t.cdp('Page.stopScreencast').catch(() => {});
     } };
+    v.more = () => { for (const f of c.owed.splice(0)) f(); };
     clearTimeout(this.first); wc.endFrameSubscription(); clearTimeout(v.rest);
     wc.debugger.on('message', got);
     c.look = setInterval(() => { if (this.casting === c && (Date.now() - this.wheelAt > SCROLLS || this.seen.size !== 1)) { c.end(); this.begin(); } }, 40);
