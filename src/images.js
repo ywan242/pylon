@@ -8,6 +8,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const MAKER = require('./maker');
+const PLACE = require('./maker-place');
+const { server } = require('./where');
 
 const SOURCES = {
   openai: { name: 'OpenAI', via: 'Codex', agent: 'codex', sign: 'ChatGPT' },
@@ -36,7 +38,7 @@ function newPics(dir, since, depth) {
       const p = path.join(d, e.name);
       if (e.isDirectory()) { if (n > 0) walk(p, n - 1); continue; }
       if (!PICS.test(e.name)) continue;
-      try { const st = fs.statSync(p); if (st.mtimeMs >= since && st.size > 1000) out.push({ p, t: st.mtimeMs }); } catch (e2) { /* gone */ }
+      try { const st = fs.lstatSync(p); if (st.isFile() && st.mtimeMs >= since && st.size > 1000) out.push({ p, t: st.mtimeMs }); } catch (e2) { /* gone */ }
     }
   };
   walk(dir, depth);
@@ -65,11 +67,11 @@ function run(cmd, args, o) {
 function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) {
   // Whether each can make pictures now: installed and signed in.
   async function ready() {
-    const [x, g] = await Promise.all([findCodex(), findAgy()]);
+    const [x, g] = await Promise.all([findCodex(), server ? {} : findAgy()]); // (Gemini: not on a server yet, maker.js)
     const [xa, ga] = await Promise.all([x.ok ? codexAuth().catch(() => ({})) : {}, g.ok ? agyAuth().catch(() => ({})) : {}]);
     return {
-      openai: { installed: !!x.ok, signedIn: !!(x.ok && xa.signedIn) },
-      nanobanana: { installed: !!g.ok, signedIn: !!(g.ok && ga.signedIn) },
+      openai: Object.assign({ installed: !!x.ok, signedIn: !!(x.ok && xa.signedIn) }, MAKER.keyOnly(xa) ? { signedIn: false, key: true } : {}),
+      nanobanana: Object.assign({ installed: !!g.ok, signedIn: !!(g.ok && ga.signedIn) }, server ? { no: true } : {}),
     };
   }
   // Which to use: the one chosen in Settings › AI, or (Automatic) the first signed in.
@@ -88,17 +90,21 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
     return `Use your image generation tool to make this picture: ${prompt}.${shape}${like} ${saveHint} Don't ask questions; make your best version. Reply with only the file's path.`;
   }
 
+  // The newest it made, as a copy of Pylon's own: what's looked at is what's saved (maker.js).
+  function taken(m, got, out) {
+    try { return { file: got[0] ? m.picture(got[0]) : '', out, end: m.end }; } catch (e) { m.end(); throw e; }
+  }
   async function viaCodex(prompt, o, dir) {
     const c = await findCodex();
     const model = await liveModel(c).catch(() => '');
     const started = Date.now();
     let m;
-    try { m = MAKER.codex(c, dir, { pictures: true, model, like: o.like, prompt: ask(prompt, o, 'It is saved by itself: don’t copy or move it.') }); } catch (e) { return { file: '', out: e.message }; }
+    await MAKER.fresh(c);
+    try { m = MAKER.codex(c, dir, { pictures: true, model, like: o.like, prompt: ask(prompt, o, 'It is saved by itself: don’t copy or move it.') }); } catch (e) { return { file: '', out: e.message, plain: e.plain }; }
     const r = await run(m.cmd, m.args, { cwd: dir, env: m.env, signal: o.signal });
     // Its own conversation's folder, so two pictures made at the same time don't get swapped.
-    const own = r.session && path.join(MAKER.codexHome(c), 'generated_images', r.session);
-    const got = own && fs.existsSync(own) ? newPics(own, started, 1) : [];
-    return { file: got[0] || '', out: r.out };
+    const own = r.session && path.join(m.home, 'generated_images', r.session);
+    return taken(m, own && fs.existsSync(own) ? newPics(own, started, 1) : [], r.out);
   }
   async function viaAgy(prompt, o, dir) {
     const g = await findAgy();
@@ -107,8 +113,7 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
     try { m = MAKER.agy(g, dir, { prompt: ask(prompt, o, 'It is saved by itself: don’t copy or move it.') }); } catch (e) { return { file: '', out: e.message }; }
     const r = await run(m.cmd, m.args, { cwd: dir, env: m.env, signal: o.signal });
     // Only this conversation's own pictures: another's may be made at the same time.
-    const got = r.session ? newPics(MAKER.agyPics(r.session), started, 0) : [];
-    return { file: got[0] || '', out: r.out };
+    return taken(m, r.session ? newPics(MAKER.agyPics(r.session, m.home), started, 0) : [], r.out);
   }
 
   // Saved as asked, in the kind its name says; when it can't be made into that kind, as it came,
@@ -120,7 +125,7 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
     fs.mkdirSync(path.dirname(out), { recursive: true });
     if (was === want) { const to = PICS.test(out) ? out : `${out}.${was === 'jpeg' ? 'jpg' : was}`; fs.copyFileSync(from, to); return to; }
     if (want !== 'webp') {
-      const tmp = path.join(os.tmpdir(), `pylon-as-${process.pid}-${Date.now()}.${want}`);
+      const tmp = path.join(server ? path.dirname(from) : os.tmpdir(), `pylon-as-${process.pid}-${Date.now()}.${want}`);
       const ok = await new Promise((res) => execFile(...require('./convert').picture(from, tmp, { kind: want }), { timeout: 60000 }, (e) => res(!e && fs.existsSync(tmp))));
       if (ok) { fs.copyFileSync(tmp, out); fs.rmSync(tmp, { force: true }); return out; }
     }
@@ -139,21 +144,24 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
     prompt = String(prompt || '').trim().slice(0, 4000);
     if (!prompt) throw new Error('Say what the picture shows.');
     const order = await pick(o.with);
-    if (!order.length) throw new Error('No image maker is ready: sign in to Codex (ChatGPT) or Antigravity (Google) in Settings › AI.');
+    if (!order.length && (await ready()).openai.key) throw new Error(MAKER.NO_KEY);
+    if (!order.length) throw new Error(!server ? 'No image maker is ready: sign in to Codex (ChatGPT) or Antigravity (Google) in Settings › AI.'
+      : (await ready()).openai.signedIn ? `${MAKER.NO_GEMINI} Settings › AI says to use it: choose ChatGPT or Automatic there.` : `No image maker is ready: sign in to ChatGPT in Settings › AI. ${MAKER.NO_GEMINI}`);
     const tried = [];
     for (const k of order) {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-image-'));
+      const dir = PLACE.folder('pylon-image-');
+      let r = {};
       try {
         const started = Date.now();
         // The picture to start from, as a copy beside it: it can open no other file.
         if (o.like) { const to = path.join(dir, 'reference' + path.extname(like).toLowerCase()); fs.copyFileSync(like, to); o.like = to; }
-        const r = k === 'openai' ? await viaCodex(prompt, o, dir) : await viaAgy(prompt, o, dir);
+        r = k === 'openai' ? await viaCodex(prompt, o, dir) : await viaAgy(prompt, o, dir);
         if (r.file) {
           const dest = await save(r.file, out);
           return { file: dest, with: k, name: SOURCES[k].name, ms: Date.now() - started };
         }
-        tried.push(`${SOURCES[k].name}: ${MAKER.why(MAKER.answerOf(r.out), r.out) || 'No picture came back. Say it another way.'}`);
-      } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+        tried.push(`${SOURCES[k].name}: ${(r.plain && r.out) || MAKER.why(MAKER.answerOf(r.out), r.out) || 'No picture came back. Say it another way.'}`);
+      } finally { if (r.end) r.end(); fs.rmSync(dir, { recursive: true, force: true }); }
       if (o.signal && o.signal.aborted) break;
     }
     throw new Error('Couldn’t make the picture. ' + tried.join(' · '));

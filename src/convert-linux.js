@@ -14,7 +14,7 @@ const MAX = 64e6, WAIT = 120000;
 const PIPE = 'from=$1 to=$2; shift 2; [ -n "$to" ] || exec "$@" < "$from"; "$@" < "$from" > "$to" && [ -s "$to" ] || { rm -f -- "$to"; exit 1; }';
 const pipe = (from, to, cmd, args) => ['/bin/sh', ['-c', PIPE, 'pipe', from, to, ...shut(cmd, args)]];
 // (ImageMagick keeps its input in a file while it works: in the sandbox's own /dev/shm, gone with it.)
-const shut = (cmd, args) => { const [c, a] = BELT.wrapHelper('/usr/bin/env', ['TMPDIR=/dev/shm', 'MAGICK_TMPDIR=/dev/shm', cmd, ...args], { closed: [os.homedir(), os.tmpdir()], open: [], writes: [] }); return [c, ...a]; };
+const shut = (cmd, args) => { const [c, a] = BELT.wrapHelper('/usr/bin/env', ['TMPDIR=/dev/shm', 'MAGICK_TMPDIR=/dev/shm', cmd, ...args], { closed: [os.homedir(), os.tmpdir(), ...require('./maker-place').closed()], open: [], writes: [] }); return [c, ...a]; };
 const run = (argv, opts) => new Promise((resolve) => execFile(...argv, Object.assign({ maxBuffer: MAX, timeout: WAIT }, opts || {}), (err, out) => resolve(err ? null : out)));
 
 /* ---------- Pictures ---------- */
@@ -87,4 +87,4 @@ async function toWord(html, out) {
   try { if (await run(pipe(plain, out, '/usr/bin/pandoc', ['-f', 'html', '-t', 'docx', '-o', '-'])) === null) throw new Error('The Word file couldn’t be made. Export it as PDF instead.'); } finally { fs.rmSync(plain, { force: true }); }
 }
 
-module.exports = { info, readInfo, picture, pdfText, pdfPages, wordText, toWord };
+module.exports = { kindOf, info, readInfo, picture, pdfText, pdfPages, wordText, toWord };

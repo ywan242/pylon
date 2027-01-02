@@ -625,6 +625,7 @@ async function start() {
   // Setup (Settings › Tools and the agents' Install): a tool installed changes what agents find.
   let agentsWere = '';
   setTimeout(() => { updateAgents(); setInterval(updateAgents, 3600 * 1000); }, 60 * 1000);
+  require('./maker-place').setUp(app.getPath('userData')); // (on a server; before either, as it empties what was left)
   sounds = SOUNDS.setUp({ findCodex, codexAuth, liveModel: codexLiveModel });
   give({ sounds });
   images = IMAGES.setUp({ findCodex, codexAuth, liveModel: codexLiveModel, findAgy, agyAuth, settings });
