@@ -1,0 +1,48 @@
+# The Pylon account and its cloud
+
+Three services beside Pylon: Identity (whose account it is, and its Pylons), Payment (the money in it) and Cloud (websites, servers,
+storage, databases rented for it). Their addresses are the setting `services` (`services.identity`, `.payment`, `.cloud`; https, or
+this Mac). While one is empty nothing of this shows: no command, no help, no line for agents, and the pages get `on: false`.
+
+| File | What's in it |
+|---|---|
+| src/account.js | the key, signing in and out, passes, signed calls |
+| src/cloud.js | what's asked of Payment and Cloud: order numbers, asking again, who pays, uploads |
+| src/cloud-open.js | tickets, and what they open: a server, storage, a database |
+| src/cloud-cmd.js | `pyl cloud`: its help and its words |
+| src/account-main.js | the four put together, with Electron's parts; what the pages ask |
+
+## Secrets
+
+- This Pylon's key and the renewal token are in account.sealed, sealed as the vault is (key-place.js). A file that can't be opened is never
+  written over. The key outlives a sign-out, so signing in again adds no second Pylon.
+- Passes (5 minutes, one service each) and tickets (an hour at most) are only in memory. Every request is signed with the key (DPoP),
+  so a copied one opens nothing elsewhere. The renewal token goes only to the address that gave it.
+- An agent gets none of them, nor the address of a page that's only for a person: it says that the page is open in the browser.
+
+## Signing in
+
+On Identity's page in the user's own browser (it answers at 127.0.0.1, at a port open only meanwhile), or with an address typed in Pylon
+and the code mailed to it. That mail has a link too: its page opens `pylon://signed-in?word=…`, and the Pylon that asked hands the word in
+instead of the code; another one says it isn't for it. A command that needs the account opens the browser page by itself and waits.
+
+For a page: `account-state`, and the event `account` says look again. It gives
+`{ on, browser, signedIn, who: { name, address }, step, fault, address, say, triesLeft, resendAt, knownBy }`.
+
+- `on`: false: show nothing. `browser`: false on another Mac's screen: only the address and its code work there.
+- `step`: `''`; `browser` (waiting for them there); `checking`; `code` (to type; `address` is where it went); `new` (the address is theirs and has no account:
+  make one, or open the one they have. `knownBy` has `google` when that address is known by Google).
+- `say`: the service's own sentence for this step (a wrong code). `fault`: how the last try ended, in words. `resendAt`: from when a new code can be asked for (ms).
+- To do, each giving the view after it: `account-browser`, `account-google`, `account-ask {value: address}`, `account-again`, `account-code {value}`,
+  `account-new`, `account-cancel`, `account-out`, and Identity's own pages `account-ways`, `account-close`.
+- At `new`, `account-google` or `account-ask` with another address adds the proven address to the account that one opens.
+- `account-out` has `listed: true` when Identity didn't answer: signed out here, but still on the account's list.
+
+## Asking for things
+
+- Every change has an order number, kept in cloud-orders.json until its answer is there. The same command after a lost answer sends the same number.
+- The first order makes Cloud ask who pays: Payment signs a note, by itself, and only Payment at the address in the setting.
+- A ticket is to read first. Only when the thing says it takes one to write (it has done nothing then) Pylon gets that.
+- A server signs its answers with the key Cloud named, for this very question; any other answer is thrown away.
+- A website's files are packed without names that begin with a dot (.env, .git), node_modules and links.
+- A test copy never opens the browser: `require('./account-main').opened` has the addresses.

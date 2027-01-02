@@ -56,6 +56,8 @@ function money(m) {
 }
 // “$5”, “5” or “5.50” → millionths; NaN: not an amount.
 const micros = (s) => (/^\$?\d{1,7}(\.\d{1,2})?$/.test(String(s)) ? Math.round(Number(String(s).replace('$', '')) * 1e6) : NaN);
+const MOVING = ['reserving', 'creating', 'changing', 'pausing', 'starting', 'removing']; // on its way to another state
+const WHY = { user: 'by hand', money: 'no money left', cap: 'its cap is reached' };
 const day = (s) => (s ? String(s).slice(0, 10) : '');
 
 // A website's files as one .tar.gz, the same bytes for the same files. → { body, n, left: what wasn't taken }
@@ -130,21 +132,21 @@ function commands(o) {
     return { out: `${what} It’s open in the user’s browser, and good for half an hour. Nothing has changed until they’re done there.`, code: 0 };
   }
 
-  const health = (x) => (!x.health || x.health === 'ok' || x.state !== 'running' ? '' : ` (${x.health}${x.why ? `: ${flat(x.why)}` : ''})`);
+  const health = (x) => (x.paused_for ? ` (${x.paused_for.map((w) => WHY[w] || flat(w)).join(', ')})` : x.state === 'copy' ? ` (removed; its copy goes ${day(x.data_goes || x.copy_until)})` : !x.health || x.health === 'ok' || x.state !== 'running' ? '' : ` (${x.health}${x.health_why ? `: ${flat(x.health_why)}` : ''})`);
   const line = (x) => `${x.name}  ${x.kind || ''}  ${x.state}${x.state === 'running' && x.health === 'ok' ? ', well' : ''}${health(x)}  ${money(x.this_month_micros)} this month${x.month_micros === undefined ? '' : `, about ${money(x.month_micros)} a full one`}, paused at ${money(x.cap_micros)}`;
   const left = (l) => `${money(l.free_micros)} free, ${money(l.aside_micros)} set aside${l.days === null || l.days === undefined ? '' : `, lasts ${l.days > 730 ? 'over two years' : `about ${l.days} ${l.days === 1 ? 'day' : 'days'}`}`}${l.state === 'out' ? '. It’s out of money: what runs will be paused' : l.state === 'nearly_out' ? '. Nearly out' : ''}`;
   const offer = (x) => `${x.offer}  about ${money(x.month_micros)} a month, paused at ${money(x.cap_micros)} unless you say otherwise${(x.choices || []).length ? `  choices: ${x.choices.map((c) => (typeof c === 'string' ? c : flat(JSON.stringify(c)))).join(', ')}` : ''}${x.about ? `\n    ${flat(x.about)}` : ''}`;
   function all(x) { // one thing: what an agent asks for first, then the rest as it came
-    const { name, kind, state, health: h, why, help, this_month_micros, month_micros, cap_micros, address, links, ordered_by, id, ...more } = x;
-    return [line(x), address && `Address: ${address}`, h && h !== 'ok' && help && `What helps: ${flat(help)}`, (links || []).length && `Linked with: ${links.map((l) => flat(typeof l === 'string' ? l : l.name)).join(', ')}`,
+    const { name, kind, state, health, health_why, health_help: help, paused_for, rate, this_month_micros, month_micros, cap_micros, address, links, ordered_by, id, ...more } = x;
+    return [line(x), address && `Address: ${address}`, help && `What helps: ${flat(help)}`, (links || []).length && `Linked with: ${links.map((l) => flat(typeof l === 'string' ? l : l.name)).join(', ')}`,
       ordered_by && `Ordered by: ${flat(ordered_by.agent)}${ordered_by.jkt && ordered_by.jkt !== account.key().jkt ? ', on another Pylon of this account' : ''}`,
       ...Object.entries(more).filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k, v]) => `${k.replace(/_micros$/, '').replace(/_/g, ' ')}: ${/_micros$/.test(k) ? money(v) : flat(typeof v === 'object' ? JSON.stringify(v) : v, 600)}`)].filter(Boolean).join('\n');
   }
   // A change answers at once with a state on the way; this waits for where it gets to, two minutes at most.
-  async function settled(name, going, signal) {
+  async function settled(name, signal) {
     for (let n = 0, x; ; n++) {
       x = await cloud.get('cloud', 'show', { name }, { signal });
-      if (!going.includes(x.state) || n >= 60) return x;
+      if (!MOVING.includes(x.state) || n >= 60) return x;
       await wait(o.polls || 2000, signal);
     }
   }
@@ -168,8 +170,9 @@ function commands(o) {
       if (!x) return bad(`There’s no “${words[0]}”. There are: ${offers.map((y) => y.offer).join(', ')}.`);
       const said = await files(opt, agent, ctx);
       await cloud.buy('new', { agent, offer: x.offer, rate: x.rate, name: opt.name, choices: opt.choice, cap_micros: cap || x.cap_micros }, more);
-      const r = await settled(opt.name, ['creating'], ctx.signal);
-      return { out: `${r.state === 'creating' ? `Ordered; it’s still being made. pyl cloud show ${opt.name} says when it runs.\n` : ''}${all(r)}${said}`, code: /^(creating|running)$/.test(r.state) ? 0 : 1 };
+      let r;
+      try { r = await settled(opt.name, ctx.signal); } catch (e) { if (e.word === 'not_found') throw new Refused('failed', `${opt.name} couldn’t be made, so it costs nothing. Try again later, or another offer.`); throw e; }
+      return { out: `${MOVING.includes(r.state) ? `Ordered; it’s still being made. pyl cloud show ${opt.name} says when it runs.\n` : ''}${all(r)}${said}`, code: r.state === 'running' || MOVING.includes(r.state) ? 0 : 1 };
     },
     async show({ words, more }) { return { out: all(await cloud.get('cloud', 'show', { name: words[0] }, more)), code: 0 }; },
     async open({ words, opt, agent, ctx }) {
@@ -187,22 +190,22 @@ function commands(o) {
       if (!cap && !opt.files && !Object.keys(opt.choice).length) return bad('Say what changes: --files, --choice <word>=<value> or --cap <dollars>.');
       const said = await files(opt, agent, ctx);
       await cloud.buy('change', { agent, name: words[0], ...(Object.keys(opt.choice).length && { choices: opt.choice }), ...(cap && { cap_micros: cap }) }, more);
-      return { out: all(await settled(words[0], ['changing', 'creating'], ctx.signal)) + said, code: 0 };
+      return { out: all(await settled(words[0], ctx.signal)) + said, code: 0 };
     },
     async cap(x) { if (!x.words[1]) return bad('pyl cloud cap <name> <dollars>'); x.opt.cap = x.words[1]; return DO.change(x); },
     async link({ words, opt, agent, ctx, more }) {
       if (!words[1]) return bad('pyl cloud link <website> <name> [--off]');
       await cloud.buy('link', { agent, website: words[0], to: words[1], on: !opt.off }, more);
-      const r = await settled(words[0], ['changing'], ctx.signal);
+      const r = await settled(words[0], ctx.signal);
       return { out: `${opt.off ? 'Unlinked' : 'Linked'}.\n${all(r)}`, code: 0 };
     },
     async pause({ words, agent, ctx, more }) {
-      const r = await cloud.change('cloud', 'pause', { agent, name: words[0], on: true }, more), x = await settled(words[0], ['pausing'], ctx.signal);
+      const r = await cloud.change('cloud', 'pause', { agent, name: words[0], on: true }, more), x = await settled(words[0], ctx.signal);
       return { out: `${words[0]} is ${x.state}. Its data is kept${r.still_costs_month_micros ? `, which costs ${money(r.still_costs_month_micros)} a month` : ''}.`, code: 0 };
     },
     async 'go-on'({ words, agent, ctx, more }) {
       await cloud.buy('pause', { agent, name: words[0], on: false }, more);
-      const x = await settled(words[0], ['starting', 'changing', 'creating', 'resuming'], ctx.signal);
+      const x = await settled(words[0], ctx.signal);
       return { out: all(x), code: x.state === 'paused' ? 1 : 0 };
     },
     async remove({ words, agent, more }) {

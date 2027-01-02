@@ -260,7 +260,7 @@ class Account {
     if (typeof data.authorization_code === 'string') await this.trade(x, data.authorization_code);
     else if (data.error === 'code_required' && x.session) { x.step = 'code'; x.tries = undefined; this.o.tell(); }
     else if (data.error === 'account_unknown' && x.session) { x.step = 'new'; x.knownBy = (Array.isArray(data.known_by) ? data.known_by : []).filter((k) => typeof k === 'string'); this.o.tell(); }
-    else if (['wrong_code', 'code_over', 'too_soon', 'too_many'].includes(data.error) && x.session) { x.step = from; if (data.error === 'wrong_code') x.tries = data.tries_left; this.o.tell(); }
+    else if (['wrong_code', 'wrong_link', 'code_over', 'too_soon', 'too_many'].includes(data.error) && x.session) { x.step = from; if (data.error === 'wrong_code') x.tries = data.tries_left; this.o.tell(); }
     else if (data.error === 'redirect_to_web') { this.end('cancelled'); return this.begin(); }
     else this.end(data.error === 'invalid_session' ? 'over' : x.say || 'wrong');
     return this.state();

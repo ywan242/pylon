@@ -32,7 +32,7 @@ class Cloud {
     const { service, at } = this.base(which);
     for (let n = 0; ; n++) {
       try { return await this.account.call(service, method, `${at}/${path}`, json, signal, open); } catch (e) {
-        if (n >= this.pauses.length || !(e.down || e.word === 'try_later' || e.word === 'busy')) {
+        if (n >= this.pauses.length || !(e.down || e.word === 'try_later' || e.word === 'busy' || (e.word === 'not_ready' && e.again))) {
           if (e.down) e.message = `${which === 'cloud' ? 'Pylon’s cloud' : 'Pylon’s payment service'} doesn’t answer now. What runs keeps running. Try again in a few minutes.`;
           throw e;
         }

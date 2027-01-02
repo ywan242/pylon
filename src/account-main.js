@@ -13,12 +13,12 @@ const { deviceName } = require('./link');
 // A test copy never opens the user's browser: the page's address is kept for the test, which goes there itself.
 const test = !!(process.env.PYLON_TEST_COPY === '1' && process.env.PYLON_DATA_DIR);
 const opened = [];
-let it = null, toast = () => {};
+let it = null, toast = () => {}, open = async () => {};
 
 // o: { settings, safe, reach(file, writing, ctx), tell(), log(how), toast }
 function setUp(o) {
   const file = (n) => path.join(app.getPath('userData'), n), ask = (...a) => net.fetch(...a);
-  const open = async (url) => { if (test) opened.push(url); else await shell.openExternal(url); };
+  open = async (url) => { if (test) opened.push(url); else await shell.openExternal(url); };
   const account = new Account({ file: file('account.sealed'), safe: o.safe, fetch: ask, open, name: deviceName, where: () => o.settings.get('services'), tell: o.tell, log: o.log });
   const cloud = new Cloud({ account, file: file('cloud-orders.json'), fetch: ask });
   const opener = new Opener({ account, cloud, fetch: ask, reach: o.reach });
@@ -36,4 +36,20 @@ function took(url) {
   return !!how;
 }
 
-module.exports = { setUp, on, cmd, account, took, opened };
+// For the page: Account's state() (docs/ACCOUNT.md says what's in it). there: seen on another Mac's screen, where the browser
+// that would open is this one's: only an address and its code work there.
+const view = (there) => (it ? Object.assign(it.account.state(), { browser: !there }) : { on: false, signedIn: false, step: '' });
+// What its buttons do → the view after it. out's has `listed: true` when Identity didn't answer, so this Pylon is on its list still.
+async function act(what, value, there) {
+  const a = it && it.account;
+  if (!a || !on()) return view(there);
+  let more = {};
+  if (what === 'browser') { if (!there) await a.begin(); } else if (what === 'google') { if (!there) await a.begin({ way: 'google' }); }
+  else if (what === 'ask') await a.ask(value); else if (what === 'again') await a.again(); else if (what === 'code') await a.code(value); else if (what === 'new') await a.makeNew();
+  else if (what === 'cancel') a.cancel(); else if (what === 'out') more = { listed: (await a.out()).listed };
+  else if ((what === 'ways' || what === 'close') && !there) await open(`${a.where().identity}/${what === 'ways' ? 'account' : 'close'}`);
+  else throw new Error(`No account-${what}`);
+  return Object.assign(view(there), more);
+}
+
+module.exports = { setUp, on, cmd, account, took, view, act, opened };
