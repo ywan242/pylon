@@ -5,11 +5,15 @@
 // folder they were dropped on. Each add is one sort, kept in the history with Undo.
 // Everything is indexed (its text, by page, slide, sheet or part) in a SQLite full-text index, so
 // they can be searched, and asked about: the agent answers from the parts that match, citing them.
+// The reading and the writing of that index are on a thread of its own (files-reader.js, files-index.js).
 // Pylon's own data lives in ~/Pylon/Files/.pylon (the index, the history, folders' notes).
 const fs = require('fs');
 const KEEP = require('./keep');
 const AS = require('./convert');
 const PLACE = require('./maker-place');
+const INDEX = require('./files-index');
+const READER = require('./files-reader');
+const { PACKAGE, PLAIN, SHEETS, IMAGES, TEXTUTIL, NO_TEXT, SECRET_NAME, SECRET_TEXT, KEPT_UNREAD, extOf, chunks, needsPylon } = require('./files-text');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
@@ -17,10 +21,6 @@ const { EventEmitter } = require('events');
 
 const META = '.pylon';
 const INBOX = 'Inbox';
-const PLAIN = new Set(['txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'log', 'yaml', 'yml', 'xml', 'html', 'htm', 'ini', 'toml', 'py', 'js', 'ts', 'sh', 'sql', 'tex', 'srt', 'vtt', 'eml']);
-const SHEETS = new Set(['xlsx', 'xlsm', 'xls', 'ods', 'numbers']);
-// Pictures: the agent looks at them (and at scanned PDF pages) and writes down what they show.
-const IMAGES = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'heif', 'tif', 'tiff', 'bmp', 'avif']);
 const LOOK_BATCH = 5; // pictures in one look
 const LOOK_PAGES = 40; // scanned pages of one PDF worth looking at
 const SEE = [
@@ -32,47 +32,15 @@ const SEE = [
   '<every piece of readable text in it, transcribed faithfully, in reading order; a table as one row per line, cells separated by " | ";',
   'write "(none)" when there is no text>',
   'Never guess or invent anything that is not visible; write [unclear] for what cannot be read.'].join('\n');
-const TEXTUTIL = new Set(['doc', 'rtf', 'rtfd', 'odt', 'webarchive', 'wordml']);
-const CHUNK = 1800; // characters in one part of the index
-const MAX_TEXT = 3e6; // characters of one file worth indexing
 const STOP = new Set(('a an and are as at be but by can do does for from had has have how i if in into is it its me my of on or our so ' +
   'that the their them then there these they this to was we were what when where which who why will with you your about any all ' +
   'did get got just more most much no not now off out over same some such than too very want would should could tell show find').split(' '));
 
 const run = (cmd, args, opts) => new Promise((resolve) => execFile(cmd, args, Object.assign({ maxBuffer: 64e6, timeout: 120000 }, opts || {}), (err, out) => resolve(err ? null : out)));
-const extOf = (name) => path.extname(name).slice(1).toLowerCase();
 const now = () => Date.now();
 const id = () => crypto.randomBytes(5).toString('hex');
 // A name that is safe as one file or folder name.
 const clean = (s) => String(s || '').replace(/[/\\:\u0000-\u001f]/g, '-').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').slice(0, 180);
-function chunks(text, label) {
-  const out = [];
-  text = String(text || '').replace(/\r/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-  for (let i = 0, n = 1; i < text.length && i < MAX_TEXT; n++) {
-    let end = Math.min(text.length, i + CHUNK);
-    if (end < text.length) { const br = text.lastIndexOf('\n', end); if (br > i + CHUNK / 2) end = br; }
-    out.push({ loc: `${label} ${n}`, text: text.slice(i, end).trim() });
-    i = end;
-  }
-  if (out.length === 1) out[0].loc = '';
-  return out;
-}
-// A folder the Mac shows as one file (an app, an older Pages document): its insides are never taken apart.
-const PACKAGE = /\.(app|bundle|framework|photoslibrary|aplibrary|musiclibrary|tvlibrary|imovielibrary|fcpbundle|band|logicx|garageband|rtfd|pages|key|numbers|graffle|sketch|xcodeproj|xcworkspace|playground|workflow|sparsebundle|plugin|prefpane|kext|appex|download|scriv|bear|epub|ooutline|vbox|vmwarevm|pvm|utm)$/i;
-// Text as it was saved: UTF-8, or UTF-16 (what Windows' Notepad and Excel can write), from its first bytes.
-function readText(abs, max) {
-  const fd = fs.openSync(abs, 'r');
-  let b;
-  try { b = Buffer.alloc(Math.min(fs.fstatSync(fd).size, max)); b = b.subarray(0, fs.readSync(fd, b, 0, b.length, 0)); } finally { fs.closeSync(fd); }
-  const as = b[0] === 0xff && b[1] === 0xfe ? 'utf-16le' : b[0] === 0xfe && b[1] === 0xff ? 'utf-16be' : 'utf-8';
-  return new TextDecoder(as).decode(b);
-}
-// What may hold a key or a password: kept and sorted by its name, never read, searched or shown to an
-// agent. By its name, then by what's in it.
-const SECRET_NAME = /^\.?env(\..*)?$|\.env$|^id_(rsa|dsa|ecdsa|ed25519)(?!.*\.pub$)|\.(pem|key|p12|pfx|ppk|kdbx?|jks|keystore|p8|asc|gpg|ovpn|agilekeychain|1pux|keychain(-db)?)$|^\.?(credentials?|secrets?|netrc|npmrc|pypirc|pgpass|htpasswd|git-credentials)(\.[a-z]+)?$|access_?keys?( \(\d+\))?\.csv$|^rootkey.*\.csv$/i;
-const SECRET_TEXT = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----|PuTTY-User-Key-File|\bsecret access key\s*(?:[,|\t]|$)|\baws_secret_access_key\s*[=:]|\b(?:sk-(?:ant|proj)-|sk_live_|rk_live_|ghp_|github_pat_|glpat-|xox[abp]-|AIza)[\w-]{16,}/im;
-// Types with no text to read here.
-const NO_TEXT = new Set(['zip', 'gz', 'tar', 'dmg', 'pkg', 'mp3', 'm4a', 'wav', 'aiff', 'flac', 'mp4', 'mov', 'm4v', 'webm', 'psd', 'ai', 'sketch', 'fig', 'numbers', 'pages', 'ttf', 'otf', 'woff', 'woff2', 'glb', 'icns', 'eps', 'epub', 'rar', '7z', 'bz2', 'xz', 'avi', 'mkv', 'ogg', 'indd', 'xd', 'blend', 'stl', 'obj', 'fbx', 'usdz', 'ico', 'key']);
 // The same for a file that isn't in Files (src/moving-things.js): by its name, or how it begins. Never through a link.
 async function holdsKey(abs) {
   if (SECRET_NAME.test(path.basename(abs))) return true;
@@ -80,10 +48,8 @@ async function holdsKey(abs) {
   let f;
   try { f = await fs.promises.open(abs, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0)); const b = Buffer.alloc(1 << 16), r = await f.read(b, 0, b.length, 0); return SECRET_TEXT.test(b.toString('utf8', 0, r.bytesRead)); } catch (e) { return false; } finally { if (f) await f.close(); }
 }
-const KEPT_UNREAD = 'Not read: it may hold a key or a password';
 // The types Files knows: a new name ending in one of these has its type already.
 const KNOWN = (ext) => PLAIN.has(ext) || SHEETS.has(ext) || IMAGES.has(ext) || TEXTUTIL.has(ext) || /^(pdf|docx|pptx|ppt|pages|key|zip|gz|tar|dmg|pkg|mp3|m4a|wav|mp4|mov|m4v|webm|svg|epub|ics|vcf|psd|ai)$/.test(ext);
-const MAX_BOOK = 80e6; // bytes of one spreadsheet, Word file or slides opened whole to read it
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u; // written without spaces between words
 // Moved, also from another disk (a rename can't cross one).
 function move(from, to) {
@@ -130,29 +96,11 @@ class Files extends EventEmitter {
     this.o = o || {};
     this.meta = path.join(dir, META);
     fs.mkdirSync(this.meta, { recursive: true });
-    const { DatabaseSync } = require('node:sqlite');
-    this.db = new DatabaseSync(path.join(this.meta, 'index.sqlite'));
-    this.db.exec(`create table if not exists files (rel text primary key, name text, ext text, size int, mtime int, summary text default '', parts int default 0, added int);
-      create table if not exists folders (rel text primary key, about text default '', pinned int default 0);
-      create virtual table if not exists parts using fts5(rel unindexed, loc unindexed, name, text, tokenize='porter unicode61');`);
-    this.db.exec("delete from parts where text like '%PRIVATE KEY-----%'"); // read before keys were left out
-    // secret: it may hold a key, 1 for what's in it (judged again when it changes), 2 for a name it has
-    // or had (for good); seen: when it was last read here; by: the task that put it here then.
-    const cols = new Set(this.db.prepare('pragma table_info(files)').all().map((c) => c.name));
-    if (!cols.has('seen')) {
-      this.db.exec('begin');
-      for (const c of ['secret int default 0', 'seen int default 0', "by text default ''"]) if (!cols.has(c.split(' ')[0])) this.db.exec(`alter table files add column ${c}`);
-      // From before: one without text may have been left unread for a key, under a name it no longer has.
-      // Taken as one, never read again to find out; but for types that never have text.
-      for (const f of this.db.prepare('select rel, name, ext, size, parts, summary from files').all()) {
-        const k = SECRET_NAME.test(f.name) || f.summary === KEPT_UNREAD ? 2 : f.parts || !f.size || NO_TEXT.has(f.ext) ? 0 : IMAGES.has(f.ext) || f.ext === 'pdf' ? 1 : 2;
-        if (k) this.db.prepare('update files set secret = ? where rel = ?').run(k, f.rel);
-      }
-      this.db.exec('commit');
-    }
+    this.db = INDEX.open(path.join(this.meta, 'index.sqlite'));
     this.histFile = path.join(this.meta, 'history.json');
     this.history = KEEP.readJson(this.histFile, [], KEEP.isList);
     this.queue = [];
+    this.coming = new Map(); // sorts of thousands still being moved in: their id → until it's done
     this.working = null;
     this.resume();
     this.scanning = null;
@@ -192,9 +140,17 @@ class Files extends EventEmitter {
     this.soon();
   }
   // Its folder is about to move: nothing here holds on to it.
-  close() { this.shut = true; clearTimeout(this.scanTimer); clearTimeout(this.chTimer); try { if (this.watcher) this.watcher.close(); } catch (e) { /* closed */ } Promise.resolve(this.scanning).catch(() => {}).then(() => { try { this.db.close(); } catch (e) { /* closed */ } }); }
-  soon() { if (this.shut) return; clearTimeout(this.scanTimer); this.scanTimer = setTimeout(() => this.scan().catch(() => {}), 1500); }
+  close() { this.shut = true; clearTimeout(this.scanTimer); clearTimeout(this.chTimer); try { if (this.watcher) this.watcher.close(); } catch (e) { /* closed */ } READER.close(this.dir).catch(() => {}).then(() => { try { this.db.close(); } catch (e) { /* closed */ } }); }
+  // (What comes while it's read may be in a folder looked through already: once more, then.)
+  soon() { if (this.shut) return; if (this.scanning) { this.again = true; return; } clearTimeout(this.scanTimer); this.scanTimer = setTimeout(() => this.scan().catch(() => {}), 1500); }
   saveHistory() { KEEP.writeJson(this.histFile, this.history.slice(-200).map((b) => Object.assign({}, b, { items: (b.items || []).map((it) => Object.assign({}, it, { parts: undefined })) }))); }
+  // How a sort is getting on, kept and told. One of thousands: now and then, as each time it's all of them.
+  step(b, save) {
+    if (b.items.length > 50 && Date.now() - (this.stepAt || 0) < 1000) return;
+    if (save) this.saveHistory();
+    this.emit('progress', this.view(b));
+    this.stepAt = Date.now();
+  }
   changed() { clearTimeout(this.chTimer); this.chTimer = setTimeout(() => this.emit('change'), 150); }
 
   /* ---------- Where things are ---------- */
@@ -224,7 +180,7 @@ class Files extends EventEmitter {
       if (e.name.startsWith('.')) continue;
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) {
-        const s = this.db.prepare("select count(*) n, max(mtime) m from files where rel like ? escape '\\'").get(r.replace(/[%_\\]/g, '\\$&') + '/%');
+        const s = this.db.prepare(`select count(*) n, max(mtime) m from files where ${INDEX.IN}`).get(...INDEX.within(r));
         const f = this.folderRow(r);
         let updated = s.m || 0;
         if (!updated) try { updated = fs.statSync(path.join(dir, e.name)).mtimeMs; } catch (err) { /* gone */ }
@@ -285,7 +241,7 @@ class Files extends EventEmitter {
         if (!e.isDirectory() || e.name.startsWith('.')) continue;
         const r = this.rel(path.join(d, e.name));
         const f = this.folderRow(r);
-        const n = this.db.prepare("select count(*) n from files where rel like ? escape '\\'").get(r.replace(/[%_\\]/g, '\\$&') + '/%').n;
+        const n = this.db.prepare(`select count(*) n from files where ${INDEX.IN}`).get(...INDEX.within(r)).n;
         out.push({ rel: r, about: f.about, pinned: !!f.pinned, count: n });
         if (depth < (maxDepth || 4)) walk(path.join(d, e.name), depth + 1);
       }
@@ -304,9 +260,10 @@ class Files extends EventEmitter {
   }
   async textOf(abs) {
     const ext = extOf(abs);
+    if (!needsPylon(ext)) return READER.text(abs);
     try {
       const size = fs.statSync(abs).size;
-      if (!size || (size > MAX_BOOK && (ext === 'docx' || ext === 'pptx' || SHEETS.has(ext)))) return [];
+      if (!size) return [];
       if (IMAGES.has(ext)) {
         const [text] = await this.see([{ src: abs }]);
         return chunks(text || '', 'part');
@@ -327,49 +284,9 @@ class Files extends EventEmitter {
         }
         return pages.map((t, i) => ({ loc: `page ${i + 1}`, text: t })).filter((p) => p.text);
       }
-      if (ext === 'docx') {
-        const mammoth = require('mammoth');
-        const r = await mammoth.extractRawText({ path: abs });
-        return chunks(r.value, 'part');
-      }
-      if (ext === 'pptx') {
-        const JSZip = require('jszip');
-        const zip = await JSZip.loadAsync(fs.readFileSync(abs));
-        const names = Object.keys(zip.files).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a, b) => parseInt(a.replace(/\D/g, ''), 10) - parseInt(b.replace(/\D/g, ''), 10));
-        const out = [];
-        for (const n of names) {
-          const xml = await zip.files[n].async('string');
-          const text = [...xml.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map((m) => m[1]).join(' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'");
-          if (text.trim()) out.push({ loc: `slide ${n.replace(/\D/g, '')}`, text: text.trim() });
-        }
-        return out;
-      }
-      if (SHEETS.has(ext) || ext === 'csv' || ext === 'tsv') {
-        if (ext === 'numbers') return [];
-        const XLSX = require('xlsx');
-        if (!SHEETS.has(ext) && size > MAX_TEXT) return chunks(readText(abs, MAX_TEXT), 'part'); // a very long list: its start, as text
-        const book = XLSX.read(fs.readFileSync(abs), { type: 'buffer', dense: true });
-        const out = [];
-        for (const name of book.SheetNames) {
-          const csv = XLSX.utils.sheet_to_csv(book.Sheets[name], { blankrows: false });
-          for (const c of chunks(csv, 'part')) out.push({ loc: `${book.SheetNames.length > 1 || ext !== 'csv' ? `sheet ${name}` : ''}${c.loc ? (book.SheetNames.length > 1 || ext !== 'csv' ? ', ' : '') + c.loc : ''}`, text: c.text });
-        }
-        return out;
-      }
-      if (TEXTUTIL.has(ext) || ext === 'pages') {
-        if (ext === 'pages') return [];
-        const out = await AS.wordText(abs);
-        return chunks(out || '', 'part');
-      }
-      if (PLAIN.has(ext)) {
-        let text = readText(abs, MAX_TEXT);
-        if (ext === 'html' || ext === 'htm') text = text.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ');
-        return chunks(text, 'part');
-      }
-      // Another type, or none (README, code): read when it is text after all.
-      if (size < 1e6) { const text = readText(abs, size); if (!/[\u0000\ufffd]/.test(text.slice(0, 8192))) return chunks(text, 'part'); }
+      const out = await AS.wordText(abs);
+      return chunks(out || '', 'part');
     } catch (e) { return []; }
-    return [];
   }
   // What pictures show, written down by the agent: [text for each] ('' where it couldn't).
   // Each is made a JPEG of at most 2000 px first (HEIC and TIFF too), unless it's ready.
@@ -407,66 +324,27 @@ class Files extends EventEmitter {
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
     return list.map((_, i) => out[i] || '');
   }
-  // Into the index (again): the file's facts and its parts.
-  async index(rel, o) {
-    const abs = this.abs(rel);
-    if (!abs || !fs.existsSync(abs)) { this.forget(rel); return null; }
-    const st = fs.statSync(abs);
-    const old = this.db.prepare('select summary, added, secret from files where rel = ?').get(rel);
-    const name = path.basename(abs);
-    // A name that says it holds a key counts for good: under a clearer one it's still not read.
-    const named = (old && old.secret === 2) || (o && o.secret) || SECRET_NAME.test(name) || SECRET_NAME.test((o && o.was) || '');
-    const parts = named ? [] : (o && o.parts) || await this.extract(abs);
-    const secret = named ? 2 : parts.secret ? 1 : 0, was = old && (secret || old.summary !== KEPT_UNREAD) ? old.summary : '';
-    this.db.exec('begin'); // all at once: a long file's parts one by one hold everything up
-    try {
-    this.db.prepare('delete from parts where rel = ?').run(rel);
-    const ins = this.db.prepare('insert into parts (rel, loc, name, text) values (?, ?, ?, ?)');
-    ins.run(rel, '', name.replace(/[._-]+/g, ' '), '');
-    for (const p of parts) ins.run(rel, p.loc, '', p.text);
-    this.db.prepare('insert or replace into files (rel, name, ext, size, mtime, summary, parts, added, secret, seen, by) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(rel, name, extOf(name), st.size, Math.round(st.mtimeMs), (o && o.summary) || was || (secret ? KEPT_UNREAD : ''), parts.length, (old && old.added) || now(), secret, now(), (o && o.by) || '');
-    this.db.exec('commit');
-    } catch (e) { this.db.exec('rollback'); throw e; }
-    return parts;
+  // Into the index (again): the file's facts and its parts, read already (files-reader.js, put).
+  index(rel, o) { const { parts, ...more } = o; return READER.put(this.dir, rel, { ...more, parts: [...parts], keyed: !!parts.secret }); }
+  // One that may hold a key, known by its name before it's at its place: a scan that finds it there first doesn't read it.
+  unread(rel, was) {
+    const st = fs.statSync(was);
+    this.db.prepare(`insert into files (rel, name, ext, size, mtime, summary, added, secret, seen, num) values (?, ?, ?, ?, ?, ?, ?, 2, ?, ?) on conflict (rel) do update set secret = 2`)
+      .run(rel, path.basename(rel), extOf(rel), st.size, Math.round(st.mtimeMs), KEPT_UNREAD, now(), now(), INDEX.newNum());
   }
-  forget(rel) {
-    this.db.prepare('delete from files where rel = ?').run(rel);
-    this.db.prepare('delete from parts where rel = ?').run(rel);
-  }
+  // Found no more at once; its parts go at the next scan.
+  forget(rel) { this.db.prepare('delete from files where rel = ?').run(rel); }
   // The index caught up with the folder: files new or changed since (put there in Finder, say)
-  // are read, files gone are dropped.
+  // are read, files gone are dropped. On a thread of its own: thousands at once take minutes.
   scan() {
     if (this.scanning) return this.scanning;
-    this.scanning = (async () => {
-      const seen = new Set();
-      const todo = [];
-      const walk = (d) => {
-        let list = [];
-        try { list = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
-        for (const e of list) {
-          if (e.name.startsWith('.')) continue;
-          const p = path.join(d, e.name);
-          if (e.isDirectory()) { if (!PACKAGE.test(e.name)) walk(p); continue; }
-          if (!e.isFile()) continue;
-          const rel = this.rel(p);
-          seen.add(rel);
-          let st;
-          try { st = fs.statSync(p); } catch (err) { continue; }
-          const row = this.db.prepare('select size, mtime from files where rel = ?').get(rel);
-          if (!row || row.size !== st.size || Math.abs(row.mtime - st.mtimeMs) > 1500) todo.push([rel, st]);
-        }
-      };
-      walk(this.dir);
-      let gone = 0;
-      // One not read for its name, renamed or copied outside Pylon: the same size and date under a new name.
-      const keys = this.db.prepare('select size, mtime from files where secret = 2').all();
-      for (const r of this.db.prepare('select rel from files').all()) if (!seen.has(r.rel)) { this.forget(r.rel); gone++; }
-      for (const [rel, st] of todo) await this.index(rel, { secret: keys.some((k) => k.size === st.size && Math.abs(k.mtime - st.mtimeMs) <= 1500) });
+    if (this.shut) return Promise.resolve();
+    this.scanning = READER.scan(this.dir, { read: (abs) => this.textOf(abs), some: () => this.changed() }).then((did) => {
+      if (this.shut) return;
       // Folders' notes for folders that are no longer there.
       for (const f of this.db.prepare('select rel from folders').all()) if (!fs.existsSync(path.join(this.dir, f.rel))) this.db.prepare('delete from folders where rel = ?').run(f.rel);
-      if (todo.length || gone) this.changed();
-    })().finally(() => { this.scanning = null; });
+      if (did) this.changed();
+    }).finally(() => { this.scanning = null; if (this.again) { this.again = false; this.soon(); } });
     return this.scanning;
   }
 
@@ -504,20 +382,25 @@ class Files extends EventEmitter {
     if (whole.length) b.error = `${whole.length === 1 ? `${whole[0]} was` : `${whole.length} (${whole.slice(0, 3).join(', ')}) were`} left where ${whole.length === 1 ? 'it was' : 'they were'}: Files can’t keep a folder the Mac shows as one file`;
     fs.mkdirSync(stage, { recursive: true });
     // Moved now (so they're out of Downloads at once), placed when read.
-    const dirs = new Set();
-    for (const it of b.items) {
-      try { move(it.src, it.stage); dirs.add(path.dirname(it.src)); } catch (e) { it.state = 'failed'; it.error = e.message; it.stage = ''; }
+    const bring = (it) => {
+      try { move(it.src, it.stage); } catch (e) { it.state = 'failed'; it.error = e.message; it.stage = ''; }
       if (it.src.startsWith(this.dir + path.sep)) {
         const rel = this.rel(it.src), row = this.db.prepare('select secret from files where rel = ?').get(rel);
         if (row && row.secret === 2) it.secret = true; // still not read, by the sorter either
         this.forget(rel);
       }
-    }
+    };
     // A folder dropped in leaves nothing behind once its files are moved out (only empty folders go).
     // Never a folder of the Mac's own (Downloads, Desktop…): those stay, emptied.
     const home = require('os').homedir();
-    for (const p of paths || []) { const src = path.resolve(String(p)); if (path.dirname(src) !== home && src !== home && src.split(path.sep).length > 3) rmEmpty(src); }
+    const tidy = () => { for (const p of paths || []) { const src = path.resolve(String(p)); if (path.dirname(src) !== home && src !== home && src.split(path.sep).length > 3) rmEmpty(src); } };
     this.history.push(b);
+    // Thousands: some at a time, and sorted once they're all in. (Cut off, those not in yet are where they were.)
+    for (const it of b.items.slice(0, 200)) bring(it);
+    if (b.items.length > 200) this.coming.set(b.id, (async () => {
+      for (let i = 200; i < b.items.length; i++) { if (i % 20 === 0) await new Promise((r) => setImmediate(r)); if (b.items[i].state === 'waiting') bring(b.items[i]); }
+      tidy();
+    })().catch((e) => console.error('Files: moving in:', e.message))); else tidy();
     this.saveHistory();
     this.queue.push(b);
     this.emit('progress', this.view(b));
@@ -546,6 +429,8 @@ class Files extends EventEmitter {
     }
   }
   async sort(b) {
+    await this.coming.get(b.id);
+    this.coming.delete(b.id);
     const items = b.items.filter((it) => it.state === 'waiting');
     // Read each, three at a time (a picture waits on the agent looking at it).
     const todo = items.slice();
@@ -553,7 +438,7 @@ class Files extends EventEmitter {
       for (let it; (it = todo.shift());) {
         if (it.state === 'undone') continue;
         it.state = 'reading';
-        this.emit('progress', this.view(b));
+        this.step(b);
         try { it.parts = it.secret ? Object.assign([], { secret: true }) : await this.extract(it.stage, it.was); } catch (e) { it.parts = []; }
         if (it.state !== 'undone') it.state = 'placing';
       }
@@ -569,11 +454,11 @@ class Files extends EventEmitter {
         try { plan = plan.concat(await this.place(group, b.into, i)); } catch (e) { b.error = e.message || String(e); }
       }
     } else if (!pin) b.error = 'No coding agent to sort with: they’re in Inbox.';
-    const folderNotes = {};
+    const folderNotes = {}, planned = new Map(plan.slice().reverse().map((x) => [x.i, x]));
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       if (it.state === 'undone') continue;
-      const p = plan.find((x) => x.i === i + 1) || {};
+      const p = planned.get(i + 1) || {};
       let folder = pin ? b.into : String(p.folder || '').replace(/^\/+|\/+$/g, '').split('/').map(clean).filter(Boolean).join('/');
       if (!folder || !this.abs(folder)) folder = b.into || INBOX;
       // Inbox is the one at the top, for what nobody placed: one told where to go goes there.
@@ -588,16 +473,15 @@ class Files extends EventEmitter {
       for (let k = 1; k <= parts.length; k++) { const f = parts.slice(0, k).join('/'); if (!fs.existsSync(path.join(this.dir, f))) b.made.push(f); }
       fs.mkdirSync(dir, { recursive: true });
       const to = path.join(dir, free(dir, name));
-      try { move(it.stage, to); } catch (e) { it.error = e.message; continue; } // to Inbox, by rescue()
+      const rel = this.rel(to);
+      try { if (it.secret || SECRET_NAME.test(it.was)) this.unread(rel, it.stage); move(it.stage, to); } catch (e) { this.forget(rel); it.error = e.message; continue; } // to Inbox, by rescue()
       it.to = to;
-      this.saveHistory();
       it.summary = String(p.summary || '').slice(0, 300);
       it.state = folder === INBOX ? 'inbox' : 'done';
-      const rel = this.rel(to);
       try { await this.index(rel, { parts: it.parts, summary: it.summary, by: b.task, was: it.was, secret: it.secret }); } catch (e) { console.error('Files: not read:', rel, e.message); }
       delete it.parts;
       this.emit('event', 'file.added', { name: path.basename(to), folder, by: b.by, task: b.task || '', trigger: b.trigger || '' });
-      this.emit('progress', this.view(b));
+      this.step(b, true);
       if (p.about) folderNotes[folder] = p.about;
     }
     for (const f of plan.filter((x) => x.folderAbout)) Object.assign(folderNotes, f.folderAbout);
@@ -646,7 +530,7 @@ class Files extends EventEmitter {
     let back = 0;
     for (const it of b.items) {
       const at = it.to && fs.existsSync(it.to) ? it.to : it.state !== 'done' && it.stage && fs.existsSync(it.stage) ? it.stage : '';
-      if (!at) continue;
+      if (!at) { if (it.state === 'waiting') it.state = 'undone'; continue; } // (not moved in yet: it stays where it is)
       let dest = it.src;
       if (fs.existsSync(dest)) dest = path.join(path.dirname(dest), free(path.dirname(dest), path.basename(dest)));
       try { move(at, dest); back++; if (it.to) this.forget(this.rel(it.to)); it.state = 'undone'; } catch (e) { it.error = e.message; }
@@ -687,18 +571,21 @@ class Files extends EventEmitter {
     // The same file under its own name, or with other capitals, isn't in its own way.
     let to = path.join(dir, as);
     try { const a = fs.statSync(to), f = fs.statSync(from); if (a.ino !== f.ino || a.dev !== f.dev) to = path.join(dir, free(dir, as)); } catch (e) { to = path.join(dir, free(dir, as)); }
-    if (to !== from) move(from, to);
     const nrel = this.rel(to);
+    let rows = [];
+    // Held while it moves: the thread that reads doesn't take it for gone.
+    INDEX.all(this.db, () => {
+    if (to !== from) move(from, to);
     // What's known of folders goes with them (what's in them, pinned), and the history finds its files.
-    for (const r of this.db.prepare("select rel from folders where rel = ? or rel like ? escape '\\'").all(rel, rel.replace(/[%_\\]/g, '\\$&') + '/%')) this.db.prepare('update or replace folders set rel = ? where rel = ?').run(nrel + r.rel.slice(rel.length), r.rel);
+    for (const r of this.db.prepare(`select rel from folders where rel = ? or (${INDEX.IN})`).all(rel, ...INDEX.within(rel))) this.db.prepare('update or replace folders set rel = ? where rel = ?').run(nrel + r.rel.slice(rel.length), r.rel);
+    rows = this.db.prepare(`select rel, num from files where rel = ? or (${INDEX.IN})`).all(rel, ...INDEX.within(rel));
+    const put = this.db.prepare("update or replace files set rel = ?, name = ?, seen = ?, by = '' where num = ?");
+    for (const r of rows) { const n = nrel + r.rel.slice(rel.length); put.run(n, path.basename(n), now(), r.num); }
+    // (The first part is its name.)
+    if (rows.length === 1 && rows[0].rel === rel) this.db.prepare('update parts set name = ? where rowid = (select min(row) from part_of where num = ?)').run(path.basename(nrel).replace(/[._-]+/g, ' '), rows[0].num);
+    });
     for (const b of this.history) for (const it of b.items || []) if (it.to === from || (it.to && it.to.startsWith(from + path.sep))) it.to = to + it.to.slice(from.length);
     this.saveHistory();
-    const rows = this.db.prepare("select rel from files where rel = ? or rel like ? escape '\\'").all(rel, rel.replace(/[%_\\]/g, '\\$&') + '/%');
-    for (const r of rows) {
-      const n = nrel + r.rel.slice(rel.length);
-      this.db.prepare("update files set rel = ?, name = ?, seen = ?, by = '' where rel = ?").run(n, path.basename(n), now(), r.rel);
-      this.db.prepare('update parts set rel = ? where rel = ?').run(n, r.rel);
-    }
     this.emit('moved', rel, nrel, rows.map((r) => [r.rel, nrel + r.rel.slice(rel.length)]));
     this.changed();
     return nrel;
@@ -717,12 +604,13 @@ class Files extends EventEmitter {
     const match = words.map((w) => `"${w.replace(/"/g, '')}"*`).join(' OR ');
     let rows = [];
     try {
-      rows = this.db.prepare(`select rel, loc, snippet(parts, 3, '«', '»', '…', 18) snip, snippet(parts, 2, '«', '»', '…', 12) nsnip, bm25(parts, 0, 0, 4, 1) score
-        from parts where parts match ? order by score limit ?`).all(match, (limit || 20) * 3);
+      // (parts.parts: the full-text table itself; files has a column of that name.)
+      rows = this.db.prepare(`select f.rel, parts.loc, snippet(parts.parts, 3, '«', '»', '…', 18) snip, snippet(parts.parts, 2, '«', '»', '…', 12) nsnip, bm25(parts.parts, 0, 0, 4, 1) score
+        from parts cross join part_of o on o.row = parts.rowid cross join files f on f.num = o.num where parts.parts match ? order by score limit ?`).all(match, (limit || 20) * 3);
     } catch (e) { return []; }
     if (runs.length) {
       const like = (c) => runs.map(() => `${c} like ? escape '\\'`).join(' or '), args = runs.map((w) => `%${w.replace(/[%_\\]/g, '\\$&')}%`);
-      for (const r of this.db.prepare(`select rel, loc, text, name from parts where ${like('text')} or ${like('name')} limit 200`).all(...args, ...args)) {
+      for (const r of this.db.prepare(`select f.rel, p.loc, p.text, p.name from parts p cross join part_of o on o.row = p.rowid cross join files f on f.num = o.num where ${like('p.text')} or ${like('p.name')} limit 200`).all(...args, ...args)) {
         const w = runs.find((x) => `${r.text}\n${r.name}`.toLowerCase().includes(x)), src = r.text.toLowerCase().includes(w) ? r.text : r.name, at = src.toLowerCase().indexOf(w);
         rows.push({ rel: r.rel, loc: r.loc, snip: `${at > 30 ? '…' : ''}${src.slice(Math.max(0, at - 30), at)}«${src.slice(at, at + w.length)}»${src.slice(at + w.length, at + 60)}…` });
       }
@@ -740,7 +628,7 @@ class Files extends EventEmitter {
     return out;
   }
   part(rel, loc) {
-    const r = this.db.prepare('select text from parts where rel = ? and loc = ? order by length(text) desc').get(rel, loc || '');
+    const r = this.partsOf(rel, loc || '').sort((a, b) => b.text.length - a.text.length)[0];
     return r ? r.text : '';
   }
   // A file's text, all of it or one page/part.
@@ -767,9 +655,10 @@ class Files extends EventEmitter {
     return like.length ? like : all.filter((r) => is(loose(r.replace(/\.[a-z0-9]{1,6}$/i, ''))));
   }
   // Everything read from a file, part by part, in order.
-  parts(rel) { return this.db.prepare("select loc, text from parts where rel = ? and text != '' order by rowid").all(rel); }
+  partsOf(rel, loc) { return this.db.prepare(`select p.loc, p.text from files f cross join part_of o on o.num = f.num cross join parts p on p.rowid = o.row where f.rel = ?${loc === undefined ? '' : ' and p.loc = ?'} order by o.row`).all(...(loc === undefined ? [rel] : [rel, loc])); }
+  parts(rel) { return this.partsOf(rel).filter((p) => p.text !== ''); }
   read(rel, loc) {
-    const rows = loc ? this.db.prepare('select loc, text from parts where rel = ? and loc = ?').all(rel, loc) : this.db.prepare("select loc, text from parts where rel = ? and text != ''").all(rel);
+    const rows = loc ? this.partsOf(rel, loc) : this.parts(rel);
     return rows.map((r) => (r.loc ? `[${r.loc}]\n` : '') + r.text).join('\n\n');
   }
   // A question answered from the files: the best-matching parts go to the agent, which answers
