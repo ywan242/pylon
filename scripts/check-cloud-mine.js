@@ -64,7 +64,11 @@ const one = async (kind, more, o) => SAY.cloudThing((await made('one', { ...o, t
 
   // Each moment of a thing.
   let t = await one('server', { health: 'down', health_why: 'It doesn’t answer', health_help: 'Restart it.' });
-  assert.deepStrictEqual([t.state.text, t.state.cls, t.d], ['Offline', 'bad', 'It doesn’t answer. Restart it.']);
+  assert.deepStrictEqual([t.state.text, t.state.cls, t.d], ['Down', 'bad', 'It doesn’t answer. Restart it.']);
+  const at = new Date(now); at.setHours(0, 5); const since = at.toISOString(); // (today, wherever this runs)
+  t = await one('pylon', { health: 'down', health_why: 'the machine doesn’t answer', health_help: 'Cloud restarts it by itself.', health_since: since }); assert.strictEqual(t.d, 'Down since 12:05 AM. Cloud restarts it by itself.');
+  t = await one('project', { health: 'down', health_why: 'web doesn’t run: it stopped', health_help: 'Look at its log.', health_since: '2027-01-30T12:00:00Z' }); assert.strictEqual(t.d, 'Down since January 30. Web doesn’t run: it stopped.');
+  t = await one('server', { health: 'care', health_why: 'disk 93% full', health_help: 'free space, or change its size' }); assert.strictEqual(t.d, 'Disk 93% full. Free space, or change its size.');
   t = await one('website', { used_percent: 86, next_tier: { tier: 'tier 2', month_micros: $(29) } }); assert.deepStrictEqual([t.used, t.state, t.d], [86, null, 'Full, it moves to tier 2: $29 a month.']);
   t = await one('database', { used_percent: 90, when_full: 'nothing_new' }); assert.ok(/nothing new/.test(t.d));
   t = await one('server', { at_next_bill: { tier: 'Small', month_micros: $(7), date: '2027-02-14' } }); assert.strictEqual(t.d, 'Small, $7 a month, from February 14');
