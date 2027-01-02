@@ -240,6 +240,7 @@ const needsUnder = (l) => (l || []).filter((n) => !n.card).map((n) => didRow({ c
 const needHeld = steady('.needc', (x) => `${x.dataset.nt} ${x.dataset.nq}`);
 function needDo(box, v, i) {
   const { nt: id, nq: q, nk: k } = box.dataset, key = `${id} ${q}`, on = NC.on.get(key) || new Set(), labels = [...box.querySelectorAll('.ql')].map((x) => x.textContent);
+  if (v === 'open' && q.startsWith('ai:')) { window.browser.invoke('settings', q); return; } // (an AI to sign in to, on a server)
   if (v === 'open') { window.browser.invoke('open-task', id); return; } // (not 'go': that's a card's own button, as “Put online”)
   if (v === 'turn') { window.browser.invoke('card-page', { id, q }).catch((e) => toast(String((e && e.message) || e))); return; }
   const values = Object.fromEntries([...box.querySelectorAll('input, select')].map((x) => [x.name, x.value]));

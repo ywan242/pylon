@@ -196,7 +196,7 @@ class Runner extends Base {
       else if (this.stopped) this.emit('item', { kind: 'note', tone: 'meta', text: 'Stopped.' });
       else if (!gotResult) {
         const tail = err.trim().split('\n').slice(-6).join('\n');
-        this.emit('item', { kind: 'note', tone: 'error', text: explain(tail) || `Claude Code stopped without an answer (exit ${code}).` });
+        this.emit('item', { kind: 'note', tone: 'error', text: explain(tail) || `Claude Code stopped without an answer (exit ${code}).`, why: tail });
       }
       this.emit('item', { kind: 'end', ms: Date.now() - started });
     });
@@ -322,7 +322,7 @@ class Runner extends Base {
       if (this.stopped && ev.is_error) return;
       // Claude Code cleared its old conversation (after a month, say): told, and begun again by the task.
       if (ev.is_error && (ev.startup_failure_reason === 'resume_target_not_found' || /No conversation found/i.test((ev.errors || []).join(' ')))) { this.sessionId = null; this.emit('item', { kind: 'lost' }); return; }
-      if (ev.is_error) this.emit('item', { kind: 'note', tone: 'error', text: explain(ev.result || ev.subtype) || String(ev.result || ev.subtype) });
+      if (ev.is_error) this.emit('item', { kind: 'note', tone: 'error', text: explain(ev.result || ev.subtype) || String(ev.result || ev.subtype), why: String(ev.result || ev.subtype) }); // (why: its own words, for ai-out.js)
       this.spent += ev.duration_ms || 0;
       if (this.bg.length && !ev.is_error) this.emit('item', { kind: 'told' }); // its answer, though it may go on after
       this.ended = this.said = { kind: 'done', ms: this.spent, cost: ev.total_cost_usd, turns: ev.num_turns, isError: !!ev.is_error };

@@ -245,7 +245,7 @@ const forPhones = () => ({
   ai: { needs: () => farAi.needs(phoneMay), opened: farAi.opened, code: farAi.code },
   name: () => devices.name(), spaces: () => workspaces.list().map((w) => ({ id: w.id, name: w.name })),
   past: (a) => pastList(a.before, a.n), pastNew: () => (needsPastNow() ? needsPastNow().newest() : ''),
-  rows: () => taskList().map((r) => Object.assign(r, { name: r.title, task: withFar(phoneTask(r.id)) }, (r.status !== 'needs' || r.setup) && runAsk(r.id) ? { status: 'needs', waiting: 'command', setup: '' } : {})).filter((r) => r.task), task: (id, card) => withFar(phoneTask(id), undefined, card), steps: stepsNow,
+  rows: () => taskList().map((r) => Object.assign(r, { name: r.title, task: withFar(phoneTask(r.id)) }, (r.status !== 'needs' || r.setup) && runAsk(r.id) ? { status: 'needs', waiting: 'command', setup: '' } : r.far && !r.setup ? { status: conns.task(r.id).status, paused: aiPaused(conns.task(r.id)) } : {})).filter((r) => r.task), task: (id, card) => withFar(phoneTask(id), undefined, card), steps: stepsNow,
   run: { start: (id, cmd, said) => runInTaskTerm(phoneMay(id), cmd, said, true), stop: runStop, answer: runAnswer, out: runOut },
   off: offMay, say: (id, text, files, mid) => { const t = phoneMay(id) || offMay(id); if (t) screenPhone(t); return replyTask(t, text, attachMove(t, files), mid ? { mid } : undefined); },
   answer: (id, a, phone) => answerTask(Object.assign({ id }, a), phone), asked: (id, q) => { const x = asks.one(id, q); return !!x && x.type === 'question'; },

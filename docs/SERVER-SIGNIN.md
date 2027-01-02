@@ -48,7 +48,23 @@ the owner's own Macs, checked on the machine. It's the same sign-in as the one a
 - The Mac opens the address only when it's https at the AI's own site (`mayOpen`, src/cloud-page.js), and puts a code to type on the clipboard.
 - The address and the codes are in no log, no state and no error's words, on either side.
 
+## Signed out
+
+Nobody sits at the server, so an AI that's signed out, or that nobody signed in yet, is said where the person is (`src/ai-out.js`; on a Mac
+none of this is used). Whoever stops for it waits: an agent, a hook's job, a one-off job, a helper.
+
+- One row per AI under Needs you, however many wait: “Sign in to Claude”, “Travel and 2 more wait”. Its button begins the sign-in in
+  Settings › AI. A hidden job counts as the agent it works for. On the phone it's the row and card above, and only on the owner's.
+- One notification on the laptop once everybody's away from it, and one on the phone. Who was told is in `ai-out.json`, so a restart doesn't tell
+  again; it's forgotten when the AI is back or nobody waits any more.
+- Signed in again, one agent goes first. Once it's answered the others go on, each once.
+- It's asked only when it's sure. Its program is missing or says it's signed out: at once. Its program says it's signed in and the AI
+  refuses: once it was tried again and refused again. After that it's tried every 10 minutes, and at once after a sign-in.
+- A used-up limit, no network or a busy AI never asks for it, also when the error speaks of signing in (`meant` reads the AI's own words).
+
 ## Trying it
+
+`scripts/check-ai-out.js` goes through "Signed out" with a made-up AI, as a server and as a Mac.
 
 `scripts/check-signin-far.js` (in `npm run check`) goes through it with made-up programs. What only a real account shows is the
 last step: a good code.
