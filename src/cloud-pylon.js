@@ -126,7 +126,7 @@ class Pylons {
       if (m) { m.id = r.id; this.save(); }
     }
     if (GONE.includes(r.state)) { if (m) this.over(m); return; }
-    if (m && m.tried && this.opened(r)) this.settle(m);
+    if (m && m.tried && this.opened(r)) this.settle(m, r).catch((e) => console.error('A Pylon in the cloud:', e.message));
     if (m && this.home(m)) {
       this.connected(m, this.home(m));
       if (r.state === 'running' && ((r.machine || {}).backup || {}).only_you_can_open === false) this.o.keys.again(this.home(m));
@@ -143,8 +143,16 @@ class Pylons {
   // It has its contents: no key is waited for, or not any more.
   opened(r) { return !!r && !r.needs_key && r.setup !== 'restoring' && r.state !== 'removing'; }
   // The key this Mac gave opened it. So it's that Pylon, and knows this Mac; its machine is another one, without this Mac's key yet.
-  settle(m) {
-    const k = this.o.keys.all.find((x) => x.id === m.tried);
+  async settle(m, r) {
+    const id = m.tried, k = this.o.keys.all.find((x) => x.id === id);
+    // (Only a guess, and another device may have given the right one since: the machine at that connection says which it is.)
+    if (k && !this.o.keys.sure([m.id, m.was]).includes(k)) {
+      if (this.asking === m.id) return;
+      this.asking = m.id; let at; try { at = await this.o.keys.server(k.home); } finally { this.asking = ''; }
+      if (m.tried !== id || !at) return; // (not there yet: at the next look)
+      if (at !== m.id && !at.startsWith(`${m.id}-`)) { delete m.tried; delete m.gave; this.save(); return; }
+      this.soon(0); // (its entry comes back with the next look)
+    }
     delete m.tried; delete m.gave;
     if (k && (this.o.devices.has(k.home) || this.o.devices.hidden(k.home))) { m.home = k.home; this.o.keys.tie(k.home, m.id); if (this.o.devices.has(k.home)) this.o.keys.again(k.home, true); }
     this.save();
@@ -261,6 +269,7 @@ class Pylons {
     const gave = this.trying(r);
     const state = !coming ? r.state : r.needs_key ? (gave ? 'restoring' : 'needs_key') : r.setup === 'restoring' ? 'restoring' : r.state === 'starting' ? 'starting' : 'setting_up';
     let keys = 0; if (state === 'needs_key') keys = this.o.keys.fits([r.id, m.was]).length;
+    const home = state === 'copy' ? '' : this.home({ ...m, id: r.id }), paper = this.o.keys.paperOf(r.id);
     return { id: r.id, name: r.name, title: shownName(r.name), state, step: state !== 'setting_up' ? '' : r.link || !['system', 'pylon', 'starting'].includes(r.setup) ? 'connecting' : r.setup,
       tier: r.tier, month: r.month_micros, pausedFor: r.paused_for || [], confirm: r.confirm || null, keptUntil: r.copy_until || '',
       health: r.health || '', why: r.health_why || '', help: r.health_help || '',
@@ -268,7 +277,8 @@ class Pylons {
       version: c.version || '', update: (c.update || {}).ready || '', updateFailed: (c.update || {}).error || '', disk: c.disk, memory: c.memory, processor: c.processor,
       // onlyYou: a device of the user's has a key, so "only you can open them" is true. Before that they can't be relied on.
       backup: { last: b.last || '', bytes: b.bytes || 0, failed: b.error || '', onlyYou: b.only_you_can_open === true },
-      home: state === 'copy' ? '' : this.home({ ...m, id: r.id }), fault: m.fault || '', orderedHere: !!m.id && !m.other, keys, // keys: how many of this device's may open it
+      // needs: how many things wait for the user there. paperAt: when they wrote its paper key down, 0: not yet.
+      home, needs: home ? this.o.devices.needs(home) : 0, paperAt: (paper && paper.paperAt) || 0, fault: m.fault || '', orderedHere: !!m.id && !m.other, keys, // keys: how many of this device's may open it
       said: said || null };
   }
   // Those that can be ordered, also by who isn't signed in yet.
@@ -298,6 +308,7 @@ class Pylons {
       case 'connect': { const m = r && this.of(r.id); if (!r || !COMING.includes(r.state)) throw new Refused('not_ready', 'It makes no link now.'); const y = m || { of: this.who(), id: r.id, name, at: Date.now() }; if (!m) { this.o.kept.anew(); this.all.push(y); } await this.relink(y, true); return {}; }
       case 'key': return this.give(name, { paper: x.paper, id: x.key });
       case 'paper': return keys.paper(r ? r.id : String(x.id || ''));
+      case 'paper-kept': keys.paperKept(r ? r.id : String(x.id || '')); return {}; // they wrote it down, or printed it
       case 'open': { const h = r && this.home(this.of(r.id) || { id: r.id }); if (!h) throw new Refused('not_connected', 'This Mac isn’t connected with it.'); await devices.show(h); return {}; }
       case 'restart': case 'update': if (r) this.said.delete(r.id); return this.tells(name, { do: x.do, ...(x.do === 'restart' && { what: x.what === 'machine' ? 'machine' : 'pylon' }) });
       case 'back-up': return cloud.change('cloud', 'backup', who);

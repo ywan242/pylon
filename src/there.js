@@ -52,7 +52,7 @@ class There extends EventEmitter {
     this.waits.use(this.link = new Link(Object.assign({ home: false }, o.home)));
     this.link.start();
     this.link.on('open', () => { if (this.state !== 'taken') this.take().catch((e) => console.error('There:', e.message)); });
-    this.link.on('lost', () => { if (this.state === 'on') this.say('lost'); });
+    this.link.on('lost', () => { if (this.state === 'on') this.say('lost'); this.emit('needs', 0); });
     this.link.on('event', (n, d) => this.got(n, d));
     this.usedAt = 0;
     this.on('waits', () => this.sayOff());
@@ -330,7 +330,7 @@ class There extends EventEmitter {
     else if (name === 'copy') { if (d.t) real.write.call(require('electron').clipboard, d.t); else real.clear.call(require('electron').clipboard); }
     else if (name === 'browse') { if (/^(https?|mailto):/i.test(d.u)) real.external.call(shell, d.u); }
     else if (name === 'theme') nativeTheme.themeSource = d.t;
-    else if (name === 'badge') { DOCK.count('there', d.n); }
+    else if (name === 'badge') { DOCK.count('there', d.n); this.emit('needs', d.n); }
   }
   // Another conversation, not drawn yet: the one on screen stays over it until it has (task-drawn), or for HOLD_MS.
   hold(s) {

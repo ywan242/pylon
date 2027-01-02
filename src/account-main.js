@@ -38,10 +38,11 @@ function setUp(o) {
   const D = o.devices, kept = new Kept({ file: file('cloud-pylons.sealed'), safe: o.safe });
   const keys = new Keys({ kept, tell: o.tell, has: (id) => !!D.homeOf(id), ask: async (...a) => (await D.ask(...a)).got });
   pylons = new Pylons({ account, cloud, asks, kept, keys, tell: told, toast: o.toast, listen: () => events.look(),
-    devices: { read: (text) => (D.linkOpened(text) || {}).L || null, join: (L, id, name) => D.cloudJoin(L, id, name), has: (id) => !!D.homeOf(id), by: (id) => (id && (D.data.homes.find((h) => h.cloud === id) || {}).id) || '', show: (id) => D.show(id),
+    devices: { read: (text) => (D.linkOpened(text) || {}).L || null, join: (L, id, name) => D.cloudJoin(L, id, name), has: (id) => !!D.homeOf(id), by: (id) => (id && (D.data.homes.find((h) => h.cloud === id) || {}).id) || '', show: (id) => D.show(id), needs: (id) => D.needs(id),
       aside: (id) => D.aside(id), hidden: (id) => D.data.away.some((h) => h.id === id), back: (id) => D.back(id), drop: (id) => D.forget(id), mark: (id, cloud) => D.mark(id, cloud) } });
   page = new CloudPage({ pylons, account, asks, open, copy: o.copy, tell: o.tell, side: o.side, main: () => o.settings.get('agent'), ask: async (...a) => (await D.ask(...a)).got, moves: null }); // (moves: what carries workspaces there, docs/CLOUD-PYLON.md)
   D.on('reached', (h) => keys.reached(h));
+  D.on('needs', (id) => { if ((D.homeOf(id) || {}).cloud) told(); });
   it = { account, cloud, opener, events, pylons, page, cmd: commands({ pylons, account, cloud, opener, asks, open, reach: o.reach, ordered: (id, task) => events.ordered(id, task) }) };
   setTimeout(() => { events.look(); pylons.changed(); keys.start(); if (on()) page.offered(); }, 10000).unref(); // (once Pylon is up: the conversations with a card are there then)
   o.settings.on('change', (k) => { if (String(k).startsWith('services')) { account.moved(); page.offers = null; page.offersAt = 0; told(); pylons.changed(); events.look(); if (on()) page.offered(); } });

@@ -22,7 +22,7 @@ class Entries {
       if (devices.has(home)) Promise.resolve(devices.aside(home)).catch((e) => console.error('Devices:', e.message));
       // (A new one that still waits for its key is made from it.)
       if (all.some(at) || p.mine().some((m) => !m.gone && ids.includes(m.was)) || !all.every((m) => m.gone && Date.now() - m.gone > GRACE)) continue;
-      devices.drop(home); keys.drop(home);
+      devices.drop(home); keys.over(home);
       for (const m of all) p.drop(m);
     }
     if (!this.finding) this.finding = this.find(l).catch((e) => console.error('A Pylon in the cloud:', e.message)).finally(() => { this.finding = null; });
