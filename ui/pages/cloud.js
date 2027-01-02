@@ -138,7 +138,7 @@ async function load() {
   const v = await api.invoke('cloud-pylon-state').catch(() => null);
   if (!v) return;
   // (what was waited for in the browser is done: its page)
-  if (!ID && V && V.order && !v.order && v.last && v.last !== V.last) { go(v.last); return; }
+  if (!ID && V && !v.order && v.last && v.last !== V.last) { go(v.last); return; }
   if (!ID && v.order) ordering = true;
   const r = v.list.find((x) => x.id === ID);
   // It was ordered again from its backup, and has another number now.

@@ -46,19 +46,19 @@ class Pylons {
     const of = this.who();
     if (!of) throw new Refused('signed_out', 'Sign in to your Pylon account first.');
     this.o.kept.anew();
-    // Asked again after an answer that was lost: the same key, or it would be another order.
+    // Asked again after an answer that was lost: the same key, or it would be another order. lost: until the answer is here (cloud-page.js, found).
     let m = this.mine().find((y) => !y.id && y.name === name);
     if (!m) this.all.push(m = { of, name });
-    Object.assign(m, { at: Date.now(), from: from || '', was: was || '' }, move && { move }, m.pub ? null : this.half());
+    Object.assign(m, { at: Date.now(), from: from || '', was: was || '', lost: true }, move && { move }, m.pub ? null : this.half());
     this.save();
     let made;
     try {
       made = await this.o.asks.buy('new', { agent, offer, rate, name, choices: { ...choices, to: m.pub }, ...(tier && { tier }), ...(from && { from }) }, ctx);
     } catch (e) {
-      if (!m.id && !e.down && !['stopped', 'try_later', 'signed_out', 'busy', 'no_payer', 'not_in', 'not_yet'].includes(e.word)) this.drop(m); // (as cloud.js: a refusal did nothing)
+      if (!m.id && !e.down && !['stopped', 'try_later', 'signed_out', 'busy', 'no_payer', 'not_in', 'not_yet', 'wrong_answer'].includes(e.word)) this.drop(m); // (as cloud.js: a refusal did nothing)
       throw e;
     }
-    m.id = made.id; this.save();
+    m.id = made.id; delete m.lost; this.save();
     this.o.listen(); this.look();
     return made;
   }

@@ -3,6 +3,7 @@
 // has, and what goes on by itself after a press (src/cloud-page.js), with Cloud, the browser and the machine played here.
 const assert = require('assert');
 const { CloudPage, mayOpen } = require('../src/cloud-page');
+const { makeAi } = require('../src/home-ai');
 const { menuRows } = require('../src/devices-menu');
 const { cpPage, cpWhen, cpGroups, cpOff } = require('../ui/pages/cloud-words');
 
@@ -13,7 +14,7 @@ const ROW = { id: 'r1', name: 'pylon-cloud', title: 'Pylon Cloud', state: 'runni
 
 // A Mac with one offer. order: what Cloud answers to each order; x.rows: what's at Cloud; x.ai: how the AIs there are.
 function mac(order = []) {
-  const x = { rows: [], ordered: [], did: [], opened: [], copied: [], asked: [], moved: [], moves: [], there: 0, card: false, in: { iss: 'i', sub: 'ada' }, ai: { claude: {}, codex: {} }, kept: {} };
+  const x = { rows: [], ordered: [], did: [], opened: [], copied: [], asked: [], moved: [], moves: [], there: 0, projects: 0, lost: false, card: false, in: { iss: 'i', sub: 'ada' }, ai: { claude: {}, codex: {} }, kept: {} };
   const pylons = {
     view: () => ({ down: '', at: 1, list: x.rows }), of: (id) => x.kept[id], save() {}, look() {},
     offers: async () => [{ offer: 'pylon', rate: 'r1', tiers: [{ tier: 'Small', month_micros: 15e6, includes: SIZE }] }],
@@ -22,11 +23,12 @@ function mac(order = []) {
   x.page = new CloudPage({ pylons, polls: 5, main: () => 'claude', tell() {}, side() {}, open: async (u) => { x.opened.push(u); }, copy: (t) => x.copied.push(t),
     account: { in: () => x.in, key: () => ({ jkt: 'k' }), begin: async () => { x.opened.push('account'); }, cancel() {} },
     asks: { cardPage: async () => 'card', open: async (p) => { x.opened.push(p); }, setLimit: async () => ({ page: 'limit' }), allowed: async () => false, bills: async () => ({ card: x.card, state: 'fine' }) },
-    ask: async (home, fn, a) => { x.asked.push(a); if (x.off) throw new Error('off'); return a.do === 'look' ? { takes: true, ais: x.ai } : a.do === 'page' ? x.link || {} : {}; },
+    ask: async (home, fn, a) => { x.asked.push(a); if (x.off) throw new Error('off'); return a.do === 'look' ? { takes: true, ais: x.ai } : a.do === 'page' ? x.link || {} : a.do === 'code' ? { took: x.took !== false } : {}; },
     move: (cmd, a) => {
       if (cmd === 'move-able') return [{ ws: 'w1', name: 'Mossbowl', agents: ['A'], projects: [], stays: '' }];
       if (cmd === 'moves') return x.moves;
-      if (cmd === 'move-there') return Promise.resolve(x.there);
+      if (cmd === 'move-there') return Promise.resolve(x.lost ? 0 : x.there); // (as it is: only a guess without an answer)
+      if (cmd === 'move-left') return x.lost || x.off ? Promise.reject(new Error('Not ready yet.')) : Promise.resolve({ agents: x.there, projects: x.projects });
       x.moved.push(a); return null;
     } });
   x.end = () => { clearTimeout(x.page.timer); x.page.later = () => {}; };
@@ -44,6 +46,13 @@ const TESTS = {
     assert.deepEqual(x.page.side().list.map((r) => [r.state, r.needs]), [['setup', true]]);
     x.card = true; await wait(() => x.ordered.length === 2 && !x.page.want, 'the second order'); x.end();
     assert.equal(x.ordered[1].rate, x.ordered[0].rate); assert.deepEqual(x.ordered[1].move, ['w1']); assert.equal(x.page.view().last, 'r1');
+  },
+  async 'an order whose answer was lost is opened once it’s there, never ordered twice'() {
+    const x = mac(['down']); await x.page.offered(); await press(x); assert.equal(x.page.view().said, 'down');
+    x.rows = [{ ...ROW, state: 'setting_up' }]; x.kept.r1 = { lost: true, move: ['w1'] }; // (cloud-pylon.js found it in the list)
+    assert.deepEqual(await press(x), { id: 'r1' }); assert.equal(x.ordered.length, 1); assert.equal(x.page.view().last, 'r1'); assert.equal(x.page.view().said, '');
+    await press(x); assert.equal(x.ordered[1].name, 'pylon-cloud-2'); // (now it's another one, and meant)
+    const y = mac(); y.rows = x.rows; y.kept.r1 = { lost: true }; y.page.changed(); await rest(10); x.end(); y.end(); assert.equal(y.page.view().last, 'r1'); // (also without a press)
   },
   async 'another price is never taken without a press'() {
     const x = mac(['rate_changed']); await x.page.offered();
@@ -80,6 +89,23 @@ const TESTS = {
     x.link = { url: 'https://evil.com/' }; await x.page.act({ do: 'ai', id: 'r1', ai: 'claude', what: 'start' }); x.end();
     assert.equal(x.opened.length, 1);
   },
+  async 'a sign-in there: one page for a press and the timer, and a code that came too late is said'() {
+    const x = mac(); x.rows = [{ ...ROW }]; x.ai.claude = { going: true, page: true }; x.link = { url: 'https://claude.ai/x' };
+    x.page.o.open = async (u) => { await rest(40); x.opened.push(u); };
+    const g = x.page.act({ do: 'ai', id: 'r1', ai: 'claude', what: 'start' }); await rest(10); await x.page.follow('h1 claude'); await g; await rest(60); assert.equal(x.opened.length, 1);
+    await x.page.act({ do: 'ai', id: 'r1', ai: 'claude', what: 'again' }); assert.equal(x.opened.length, 2);
+    assert.deepEqual(await x.page.act({ do: 'ai', id: 'r1', ai: 'claude', what: 'code', code: 'SECRETC' }), {});
+    x.took = false; const r = await x.page.act({ do: 'ai', id: 'r1', ai: 'claude', what: 'code', code: 'SECRETC' }); x.end(); assert.match(r.fault.say, /had ended/); assert.ok(!/SECRET/.test(JSON.stringify(r)));
+  },
+  async 'on the machine: cancelled while it’s installed it doesn’t begin, and a phone’s own card isn’t the Mac’s'() {
+    let done, began = 0, ended = 0; const s = { busy: false, quiet: false, way: 'paste', url: '', start: async () => { began++; return { ok: true }; }, cancel: () => { ended++; }, code: () => true };
+    const ask = makeAi({ on: true, signIns: { claude: s, codex: { ...s } }, status: async () => ({}), installed: () => new Promise((ok) => { done = ok; }), outside: (fn) => fn() }), look = async () => (await ask({ do: 'look' })).ais.claude;
+    await ask({ do: 'start', id: 'claude' }); assert.equal((await look()).going, true);
+    await ask({ do: 'cancel', id: 'claude' }); assert.equal((await look()).going, false); done({ ok: true }); await rest(5); assert.equal(began, 0);
+    await ask({ do: 'start', id: 'claude' }); done({ ok: true }); await rest(5); assert.equal(began, 1);
+    Object.assign(s, { busy: true, quiet: true, url: 'https://claude.ai/q', end: 'wrong' }); const v = await look(); assert.equal(v.going, false); assert.equal(v.page, false); assert.ok(v.said);
+    const was = ended; await ask({ do: 'cancel', id: 'claude' }); assert.equal(ended, was); s.quiet = false; await ask({ do: 'cancel', id: 'claude' }); assert.equal(ended, was + 1);
+  },
   async 'removing: its agents come back first, and what can’t is asked about'() {
     const x = mac(), gone = () => x.did.filter((a) => a.do === 'remove').length; x.rows = [{ ...ROW }]; x.kept.r1 = { went: ['w1'] }; x.moves = [{ ws: 'w1', dir: 'back', state: 'on' }];
     await x.page.act({ do: 'remove', id: 'r1', keep: true }); await rest(30); assert.equal(gone(), 0); assert.equal(x.moved[0].dir, 'back');
@@ -91,6 +117,20 @@ const TESTS = {
     await x.page.act({ do: 'remove', id: 'r1', keep: true }); await wait(() => x.page.view().list[0].wrong, 'why not');
     x.moves = []; x.off = true; await x.page.act({ do: 'remove', id: 'r1', keep: true }); await wait(() => x.kept.r1.off, 'no answer'); x.end();
     assert.equal(x.did.length, 0);
+  },
+  async 'removing: never by a guess, nor with a project that is only there'() {
+    const x = mac(); x.rows = [{ ...ROW }]; x.kept.r1 = {}; x.ai.claude = { signedIn: true }; x.lost = true; // (the AI answers, the count doesn't)
+    await x.page.act({ do: 'remove', id: 'r1', keep: true }); await wait(() => x.kept.r1.off, 'no answer'); await rest(30); assert.equal(x.did.length, 0);
+    x.lost = false; x.projects = 1; await wait(() => x.kept.r1.leftProjects === 1, 'the question'); await rest(30); assert.equal(x.did.length, 0);
+    assert.match(says(x.page.view().list[0] && V(x.page.view().list[0]), 'r1'), /1 project is only there and can’t move/);
+    await x.page.act({ do: 'stay', id: 'r1' }); assert.equal(x.kept.r1.leftProjects, undefined); x.end();
+  },
+  async 'a sign-in that ended there without a word isn’t followed, and a wrong page is said'() {
+    const x = mac(); x.rows = [{ ...ROW }]; x.ai.claude = { going: true };
+    await x.page.act({ do: 'ai', id: 'r1', ai: 'claude', what: 'start' }); assert.equal(x.page.going.size, 1);
+    x.ai.claude = {}; await wait(() => !x.page.going.size, 'the end'); x.ai.claude = { going: true, page: true }; x.link = { url: 'https://claude.ai/x' }; await rest(30); assert.deepEqual(x.opened, []);
+    x.ai.claude = {}; x.link = { url: 'https://evil.com/SECRETU' }; await x.page.act({ do: 'ai', id: 'r1', ai: 'claude', what: 'start' }); x.end();
+    assert.deepEqual(x.opened, []); const all = says(V(x.page.view().list[0]), 'r1'); assert.match(all, /isn’t the AI’s own page.*Try again/); assert.ok(!/SECRETU/.test(all)); assert.ok(x.asked.some((a) => a.do === 'cancel'));
   },
   async 'files that may hold keys: only the user says, either way, and the panel tells them'() {
     const err = 'There may be keys or passwords in files that were saved earlier: .env and a.pem (in Shop); .env (in Site). Look at them first. If they may go, move again with --keys-seen.';
@@ -110,6 +150,23 @@ const TESTS = {
     const last = p({ backup: { last: new Date(2027, 0, 2, 4).toISOString(), failed: '' } }, { sure: 'nokey' }), none = p({}, { sure: 'nokey' });
     assert.match(last, /No new backup can be made\. The last one is from today, 4:00\sAM\./); assert.match(last, /"Cancel".*"Remove, keep that one","cls":"".*"Remove without a backup","cls":"danger"/);
     assert.match(none, /There is no backup of it\./); assert.ok(!/keep that one/.test(none)); assert.match(none, /"Remove without a backup"/);
+  },
+  async 'it stops answering while its agents come back: asked about, until it answers'() {
+    const x = mac(), on = { ws: 'w1', name: 'Mossbowl', dir: 'back', state: 'on', err: 'Pylon Cloud doesn’t answer.', now: [] }; x.rows = [{ ...ROW }]; x.kept.r1 = { went: ['w1'] }; x.moves = [on]; x.lost = true;
+    await x.page.act({ do: 'remove', id: 'r1', keep: true }); await wait(() => x.kept.r1.off, 'the question'); assert.equal(x.did.length, 0);
+    x.lost = false; await wait(() => !x.kept.r1.off, 'its answer'); assert.ok(x.kept.r1.leaving);
+    x.moves = [{ ...on, now: ['A'] }]; x.lost = true; await rest(40); assert.ok(!x.kept.r1.off); // (one on its way isn't given up at once)
+    await x.page.act({ do: 'remove', id: 'r1', keep: true, now: true }); x.end();
+    assert.equal(x.did.length, 1); assert.deepEqual(x.moved.pop(), { home: 'h1', names: ['Mossbowl'] });
+    x.kept.r1.leaving = 1; x.rows = []; assert.deepEqual(await x.page.act({ do: 'stay', id: 'r1' }), {});
+  },
+  async 'set up without an AI there: it can be left, and another AI than these two waits for either'() {
+    const x = mac(); x.rows = [{ ...ROW }]; x.kept.r1 = { move: ['w1'] }; x.page.changed(); await wait(() => x.page.view().list[0].ais, 'looking');
+    const all = says(x.page.view(), 'r1'); assert.match(all, /being set up.*Moves once Claude is signed in.*Keep it on this Mac.*Paper key.*Pause.*Remove…/);
+    assert.match(JSON.stringify(cpPage(x.page.view(), 'r1', { move: {}, tier: '', sure: 'yes' }, Date.now())), /Remove Pylon Cloud\?/);
+    await x.page.act({ do: 'keep-here', id: 'r1', ws: 'w1' }); assert.deepEqual(x.kept.r1.move, []); assert.ok(!/being set up/.test(says(x.page.view(), 'r1'))); x.end(); assert.equal(x.moved.length, 0);
+    const y = mac(); y.page.o.main = () => 'antigravity'; y.rows = [{ ...ROW }]; y.kept.r1 = { move: ['w1'] }; y.page.changed(); await wait(() => y.page.view().list[0].ais, 'looking');
+    assert.match(says(y.page.view(), 'r1'), /Moves once an AI is signed in/); y.ai.codex = { signedIn: true }; await wait(() => y.moved.length === 1, 'the move'); y.end();
   },
   'the menu of devices'() {
     const m = (o) => menuRows({ shown: '', homes: [], cloud: { offer: true, list: [] }, up: () => true, needs: () => 0, ...o }).map((r) => (r.line ? '-' : `${r.on ? '*' : ''}${r.label}${r.page !== undefined ? ' >' : ''}`));
