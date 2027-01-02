@@ -17,6 +17,7 @@ const SHAPE = require('./sound-shape');
 const CROWD = require('./crowd');
 const AGY = require('./antigravity');
 const USE = require('./usage');
+const BEGUN = require('./begun');
 const SAID = require('./suggested');
 const SCR = require('./screens');
 const TROUBLE = require('./trouble');
@@ -89,14 +90,14 @@ const busyTask = (id) => !!(taskRunners.get(id) || {}).busy;
 const atRest = (t) => !!t && !t.archived && ['done', 'failed', 'stopped'].includes(t.status) && !busyTask(t.id);
 const isBusy = (x) => ACTIVE.has(x.status) || !!(taskRunners.get(x.id) || {}).busy;
 const taskRunners = new Map(); // task id → runner
-// Each task's own key for pyl: what comes with it is that task's, whatever name the command gives.
+// Each task's own key for pyl, one for each person it works for (begun.js): what comes with it is that task's, whatever name the command gives.
 const taskKeys = new Map(); // key → task id
-const taskKey = (id) => { for (const [k, x] of taskKeys) if (x === id) return k; const k = crypto.randomBytes(24).toString('hex'); taskKeys.set(k, id); return k; };
-function newRunner(agent, task) {
+const taskKey = (id, who) => { for (const [k, x] of taskKeys) if (x === id && BEGUN.same(k, who)) return k; const k = crypto.randomBytes(24).toString('hex'); taskKeys.set(k, id); BEGUN.of(k, who); return k; };
+function newRunner(agent, task, who = (conns.task(task.id) || task).turnOf) {
   // PYL_CONNECT: where pyl finds Pylon, as the sandbox keeps it from Pylon's connect.json.
   // Its key is its own (taskKey), so Pylon knows whose a command is.
-  const claude = agent === 'claude' ? LEAN.claude(conns.task(task.id) || task) : { env: {}, deny: [], settings: {} };
-  const env = { ...claude.env, PATH_PREFIX: PYL_BIN, PYL_TASK: task.id, PYL_AGENT: AGENT_LABEL[agent] || agent, PYL_CONNECT: JSON.stringify({ port: conf.livePort || conf.port, sock: conf.sock, token: taskKey(task.id), data: app.getPath('userData') }) };
+  const key = taskKey(task.id, who), claude = agent === 'claude' ? LEAN.claude(conns.task(task.id) || task) : { env: {}, deny: [], settings: {} };
+  const env = { ...claude.env, PATH_PREFIX: PYL_BIN, PYL_TASK: task.id, PYL_AGENT: AGENT_LABEL[agent] || agent, PYL_CONNECT: JSON.stringify({ port: conf.livePort || conf.port, sock: conf.sock, token: key, data: app.getPath('userData') }) };
   if (process.env.PYLON_DATA_DIR) env.PYLON_DATA_DIR = process.env.PYLON_DATA_DIR;
   if (task.assistant) env.PYL_TURN = turnKey(task.id);
   Object.assign(env, subagentEnv(agent), TEMP.env(task.id)); // (its own $TMPDIR)
@@ -193,7 +194,7 @@ function newRunner(agent, task) {
   };
   const opts = { cwd: wdir, pyl: { system: taskSystem(task), env, allow: allow.concat(['Bash']), deny, writable: (as ? workspaces.list().map((w) => workspaces.dir(w.id)).filter((d) => seesEvery(conns.task(task.id)) || d === workspaces.dir(wsHome(conns.task(task.id)))).concat(dir) : [mine]).concat([cdir], imp ? [im.src, im.base] : []), home, closed, noWrite, cmds: CMDS, settings: settingsJson } };
   SEATBELT.forClaude(settingsJson.sandbox); // (on Linux: Pylon's socket opened, others' places closed)
-  return agent === 'codex' ? new CodexRunner(opts) : agent === 'antigravity' ? new AntigravityRunner(opts) : new Runner(opts);
+  return Object.assign(agent === 'codex' ? new CodexRunner(opts) : agent === 'antigravity' ? new AntigravityRunner(opts) : new Runner(opts), { key });
 }
 const mentionsIn = (text, ws) => {
   const out = [];
@@ -311,8 +312,8 @@ function planNote(t, text) {
   if (!open.length) return '';
   return `[Your plan from before still has open steps: ${open.map((x) => `"${x.text}"`).join(', ')}. Mark the ones that are done as completed, or carry on with them.]\n\n`;
 }
-function runnerOf(task, power) {
-  const r = newRunner(task.agent, task), id = task.id;
+function runnerOf(task, power, who) {
+  const r = newRunner(task.agent, task, who), id = task.id;
   r.power = power;
   // The agent's own conversation, kept with the task: a reply after Pylon restarted (or the
   // agent stopped) carries on the same conversation instead of starting over.
@@ -327,7 +328,7 @@ const takenUp = new Map(); // task id → a promise: all it said meanwhile is re
 const pagesAnew = new Set(); // task ids: Pylon restarted under it, and it hasn't used a website since
 function holdRun(id, r, cmd, args, opts) {
   try {
-    const p = RUNS.start(cmd, args, opts, { task: id, agent: conns.task(id).agent, key: taskKey(id), turn: turnKeys.get(id) || '', power: r.power, ...(opts.real ? { real: true } : {}) }, (run) => { conns.updateTask(id, { run, runAt: 0 }); conns.flushTasks(); });
+    const p = RUNS.start(cmd, args, opts, { task: id, agent: conns.task(id).agent, key: r.key, who: BEGUN.guest(r.key), turn: turnKeys.get(id) || '', power: r.power, ...(opts.real ? { real: true } : {}) }, (run) => { conns.updateTask(id, { run, runAt: 0 }); conns.flushTasks(); });
     p.once('over', () => runOver(id, p.run));
     return p;
   } catch (e) { // (no room on the disk, say: it works all the same, and ends with Pylon)
@@ -351,9 +352,9 @@ function takeUp() {
     if (!t.run) continue;
     const run = t.run, m = RUNS.meta(run) || {};
     try {
-      if (m.key) taskKeys.set(m.key, t.id);
+      if (m.key) { taskKeys.set(m.key, t.id); BEGUN.of(m.key, m.who); }
       if (m.turn) turnKeys.set(t.id, m.turn);
-      const r = runnerOf(t, m.power), p = RUNS.take(run);
+      const r = runnerOf(t, m.power, m.who || null), p = RUNS.take(run);
       p.once('over', () => runOver(t.id, run));
       if (m.real) CROWD.counts(p);
       DID.take(run);
@@ -405,7 +406,7 @@ function runTaskNow(task, text, first, shown) {
   // put on the project Pylon or taken off it (itself, or another agent, whose folder is closed to it then), a workspace made, renamed or moved since
   // (closed to it only then), or an external disk plugged in or taken out.
   const power = JSON.stringify([buildsPylon(conns.task(task.id) || task), wsOfTask(conns.task(task.id) || task), workspaces.folders(), projectsShut(conns.task(task.id) || task), pylonFolders(), task.agent === 'claude' ? DISKS.external() : [], closedFor(conns.task(task.id) || task)]);
-  if (r && !r.busy && r.power !== power) { taskRunners.delete(task.id); r = null; }
+  if (r && !r.busy && (r.power !== power || !BEGUN.same(r.key, (conns.task(task.id) || task).turnOf))) { taskRunners.delete(task.id); r = null; }
   if (!r) r = runnerOf(task, power);
   if (isQuitting()) throw new Error('Pylon is closing.');
   shortOff(task.id);

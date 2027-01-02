@@ -70,7 +70,7 @@ function uiHere(P, cmd, a) {
 // What a page in an agent's window asks of Pylon: on, refused, or put to the user first.
 async function uiAsked(P, ch, e, cmd, arg) {
   if (ch === 'app') { P.no = 'An app’s own page is used with pyl apps play.'; return null; }
-  const m = /^account-/.test(cmd) && (conns.task(P.task) || {}).turnOf ? { no: 'The user’s Pylon account isn’t for a guest’s job.' } : OP.may(cmd, arg, (c, a) => uiHere(P, c, a));
+  const m = /^account-/.test(cmd) && ((P.ctx || {}).guest || (conns.task(P.task) || {}).turnOf) ? { no: 'The user’s Pylon account isn’t for a guest’s job.' } : OP.may(cmd, arg, (c, a) => uiHere(P, c, a));
   P.from = cmd;
   if (m.skip) return true;
   if (m.ok) return askedHere(ch, e, cmd, arg, true);

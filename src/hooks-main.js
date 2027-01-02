@@ -120,8 +120,16 @@ function watchOwner(c) {
 function tellWatch(c, agent, kind) {
   if (!agent) { if (kind === 'key') notifyAway(`${c.name} refused its key`, 'Its watch waits for a new one.', null); return; }
   const { text, full } = WATCHWAIT.wordsOf(c.name, kind);
-  if ((taskRunners.get(agent.id) || {}).busy) { toQueue(agent.id, { text, full, by: 'pylon' }); return; }
-  try { runTask(conns.task(agent.id), full, false, { text, by: 'pylon' }); } catch (e) { console.error('Watch, telling its agent:', e.message); }
+  wake(agent.id, { text, full });
+}
+// Pylon tells an agent something the user has a hand in: at once, or behind what it's at. → false when it's gone, or archived.
+// It's the user's own: an agent at work for a guest gets it in a turn after that.
+function wake(id, { text, full }) {
+  const t = conns.task(id);
+  if (!t || t.archived) return false;
+  if ((taskRunners.get(id) || {}).busy) { toQueue(id, { text, full, by: 'pylon', forWho: null, ...(t.turnOf && { alone: true }) }); return true; }
+  try { runTask(t, full, false, { text, by: 'pylon', forWho: null }); } catch (e) { console.error('Telling an agent:', e.message); }
+  return true;
 }
 // A connection's page: its watch, the events it sends, and the agents' hooks that listen.
 function connHooks(id) {
@@ -135,4 +143,4 @@ function connHooks(id) {
 }
 
 module.exports = { take,
-  hookAgent, hookName, runHook, hookStopped, userWrote, hooksOf, hookSet, watchOwner, tellWatch, connHooks };
+  hookAgent, hookName, runHook, hookStopped, userWrote, hooksOf, hookSet, watchOwner, tellWatch, wake, connHooks };

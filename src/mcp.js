@@ -68,7 +68,8 @@ function startMcp({ port, sock, tokens: initial, taskOf, tools, onCall, pyl, pro
     if (url === '/pyl' && pyl && req.method === 'POST') {
       let body;
       try { body = JSON.parse(raw || '{}'); } catch (e) { return reply(400, { out: 'Bad request', code: 64 }); }
-      if (its) body.task = its; // an agent can't leave its name off, or go by another's
+      delete body.key;
+      if (its) Object.assign(body, { task: its, key }); // an agent can't leave its name off, or go by another's
       // The command can wait for the user; don't let Node's server cut it off.
       req.setTimeout(0); res.setTimeout(0);
       // The command's caller went away (stopped, killed): what it asked the user is withdrawn.
