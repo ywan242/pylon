@@ -293,6 +293,8 @@ function aiChanged() { pushState(); sendPages('tasks', null); if (OUT.here) OUT.
 function aiHit(agent, tr, id, why) {
   const was = aiTrouble.get(agent);
   const t = was && was.kind === tr.kind ? was : { kind: tr.kind, tries: 0, since: Date.now(), tasks: was ? was.tasks : new Map() };
+  const a = aiAnswered.get(agent); // it answered, and soon after that same turn fell to the same: one trouble, so its wait still grows and it's said
+  if (a && a.id === id && a.kind === t.kind && a.turn === turnOf(id) && Date.now() - a.at < 5 * 60000) { t.tries = Math.max(t.tries, a.tries); t.since = Math.min(t.since, a.since); }
   t.until = tr.until || 0; t.counted = false; t.tries += 1; t.probe = '';
   if (id) t.tasks.set(id, 'turn');
   aiTrouble.set(agent, t); OUT.hit(t);
@@ -386,7 +388,14 @@ function aiTry(agent) {
 }
 // The one that went first did a step: its AI answers, so the rest needn't wait for the end of its turn, which can be hours.
 // (Not after a crash: one that always crashes after a step would be tried for ever.)
-function aiAnswers(agent, id) { const t = aiTrouble.get(agent); if (t && t.probe === id && t.kind !== 'crash') aiClear(agent); }
+const aiAnswered = new Map(); // agent → { id, turn, kind, tries, since, at }: the trouble that was there, for when it's not over after all
+const turnOf = (id) => (conns.task(id) || {}).turnAt || 0;
+function aiAnswers(agent, id) {
+  const t = aiTrouble.get(agent);
+  if (!t || t.probe !== id || t.kind === 'crash') return;
+  aiAnswered.set(agent, { id, turn: turnOf(id), kind: t.kind, tries: t.tries, since: t.since, at: Date.now() });
+  aiClear(agent);
+}
 // Over: every task that waited goes on.
 function aiClear(agent) {
   const t = aiTrouble.get(agent);

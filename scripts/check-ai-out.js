@@ -161,6 +161,10 @@ async function first() {
     A.aiAnswers('claude', 'Travel'); assert.deepEqual([runs.Travel, runs.Orders || 0, runs.News || 0], [1, n, n], kind);
     runners.get('Travel').end(); await until(() => TASKS.every((t) => t.status === 'done'), 'all done'); assert.deepEqual([runs.Travel, runs.Orders, runs.News], [1, 1, 1], kind);
   }
+  // One that always does a step and then fails: still one trouble, its tries counted on. In a later turn it's another.
+  anew(); job('Travel', { status: 'waits', turnAt: 1, slow: true }); A.aiHit('claude', { kind: 'offline' }, 'Travel', ''); const since = A.aiTrouble.get('claude').since;
+  for (const n of [2, 3, 4]) { A.aiTry('claude'); A.aiAnswers('claude', 'Travel'); assert.ok(!A.aiTrouble.has('claude')); await wait(3); A.aiHit('claude', { kind: 'offline' }, 'Travel', ''); runners.get('Travel').busy = false; conns.task('Travel').status = 'waits'; assert.deepEqual([A.aiTrouble.get('claude').tries, A.aiTrouble.get('claude').since], [n, since]); }
+  A.aiTry('claude'); A.aiAnswers('claude', 'Travel'); conns.task('Travel').turnAt = 2; A.aiHit('claude', { kind: 'offline' }, 'Travel', ''); assert.equal(A.aiTrouble.get('claude').tries, 1);
 }
 (there === 'linux' ? server() : mac()).then(first).then(() => { console.log(`An AI that's signed out, ${there === 'linux' ? 'on a server' : 'on a Mac'}: all right.`); process.exit(0); }, (e) => { console.error(e); process.exit(1); })
   .finally(() => { /* exits above */ });
