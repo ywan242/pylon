@@ -1783,6 +1783,14 @@ document.addEventListener('click', async (e) => {
   else if (act === 'first-conns') call('choose-conns');
   else if (act === 'attach') pickFiles();
 });
+// It didn't go: it's in the box again, over what was written since.
+const boxAgain = (text, files) => {
+  const r = $('replyText');
+  T.att = files.concat(T.att);
+  if (!r) T.draft = [text, T.draft].filter(Boolean).join('\n');
+  else { r.value = [text, r.value].filter(Boolean).join('\n'); r.dispatchEvent(new Event('input', { bubbles: true })); grow(r); }
+  drawAtt();
+};
 // Sent: the box is empty and one line high again.
 const emptyBox = (id) => {
   const b = $(id), bar = b && b.closest('.bar2'), h = bar ? bar.offsetHeight : 0, sc = $('scroller'), top = sc ? sc.scrollTop : 0;
@@ -1828,9 +1836,12 @@ document.addEventListener('submit', async (e) => {
     await loadTask();
     return;
   }
-  try { await call('task-reply', { id: T.id, text, files: T.att.map((f) => f.path) }); } catch (err) { return; }
+  // The box is free at once: to another Mac it takes a while, and what's written meanwhile is the next message.
+  const files = T.att;
   T.att = [];
   emptyBox('replyText');
+  if (files.length) drawAtt();
+  try { await call('task-reply', { id: T.id, text, files: files.map((f) => f.path) }); } catch (err) { boxAgain(text, files); return; }
   T.saidNo = false;
   T.stick = true;
   await loadTask();
