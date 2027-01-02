@@ -331,6 +331,7 @@ function selectTab(id) {
 // in; its public address until a sign-in has been seen); on a server's, its terminal; anywhere
 // else (an API, Home, a task), a blank tab with the address ready to type.
 function newTab() {
+  if (inWelcome()) { openHome(); return; } // (Welcome fills the window: a page over it had no panel and no way back)
   const c = conns.get(srcOf(tabs.active));
   if (c && c.kind === 'web') tabs.open(c.home || c.url, { src: c.id, after: tabs.active || undefined });
   else if (c && c.kind === 'ssh') openTermTab(c);
