@@ -19,7 +19,7 @@ say() {
   [ "$1" = true ] && good=$(date -Is)
   jq -n --argjson ok "$1" --arg why "$2" --arg when "$(date -Is)" --arg good "$good" --argjson took $(($(date +%s) - began)) \
     --argjson size "${3:-0}" --argjson added "${4:-0}" --arg id "${5:-}" '{$ok, $why, $when, $good, $took, $size, $added, $id}' > "$last.new" &&
-    chmod 644 "$last.new" && mv "$last.new" "$last"
+    chmod 644 "$last.new" && sync "$last.new" && mv "$last.new" "$last" && sync "$STATE"
 }
 fail() { say false "$1"; echo "The backup failed: $1" >&2; exit 1; }
 words() { tail -n 3 "$errors" | tr '\n' ' ' | cut -c1-400; }
@@ -41,9 +41,11 @@ keys=${CREDENTIALS_DIRECTORY:-/none}
 export RESTIC_PASSWORD_FILE=$keys/backup-key
 home=$(getent passwd "$USER_" | cut -d: -f6); data=$home/.config/Pylon copies=$home/.config/Pylon/backup-copies
 [ -n "$home" ] || fail "There’s no user $USER_ here."
-as_user() { runuser -u "$USER_" -- env -i HOME="$home" ELECTRON_RUN_AS_NODE=1 "$APP/node_modules/electron/dist/electron" "$APP/server/backup-parts.js" "$@"; }
+# as_him <seconds> …: as that user, who can also make it stand still (SIGSTOP): never waited for without an end.
+as_him() { local t=$1; shift; timeout -k 5 "$t" runuser -u "$USER_" -- "$@"; }
+parts() { as_him "${PYLON_BACKUP_COPYING:-1h}" env -i HOME="$home" ELECTRON_RUN_AS_NODE=1 "$APP/node_modules/electron/dist/electron" "$APP/server/backup-parts.js" "$@"; }
 run=$(mktemp -d /run/pylon-backup.XXXXXX) || fail "There’s no room in /run."
-trap 'rm -rf "$run"; runuser -u "$USER_" -- rm -rf "$copies"' EXIT
+trap 'rm -rf "$run" "$STATE"/seen.*; as_him 60 rm -rf "$copies"' EXIT
 trap 'exit 143' TERM INT
 
 # Where the backups are. Made once: gone later (a disk that isn't there), an empty new one would look like all is well.
@@ -54,23 +56,33 @@ fi
 touch "$STATE/made"
 restic unlock -q --remove-all 2>/dev/null # (one that was cut off left its lock; no other is at work, see above)
 
-as_user copy "$home" 2>"$errors" || fail "Its databases couldn’t be copied: $(words)"
-for f in take leave made.json wrong; do timeout 60 runuser -u "$USER_" -- head -c 50M "$copies/$f" > "$run/$f" 2>"$errors" || fail "What to take couldn’t be read: $(words)"; done
+parts copy "$home" 2>"$errors"; code=$?
+case $code in 0) ;; 124 | 137) fail "Copying its databases didn’t come to an end, so it was stopped." ;; *) fail "Its databases couldn’t be copied: $(words)" ;; esac
+for f in take leave left made.json wrong; do as_him 60 head -c 50M "$copies/$f" > "$run/$f" 2>"$errors" || fail "What to take couldn’t be read: $(words)"; done
 wrong=$(head -c 400 "$run/wrong" | tr -d '\0')
 while IFS= read -r -d '' p; do
   case $p/ in *//* | */../*) ;; "$home"/?*) continue ;; esac
   fail "A strange name in what to take: $p" # (restore.sh wouldn't put it back)
 done < "$run/take"
 
-# restic with the home folder (only to read), the backups, and nothing else of this machine: no key, no /etc, no /proc. A
-# link that leads out of the home folder leads nowhere. Its own key comes in by its input, and is in no file and no variable
-# there: restic puts variables into the patterns in "leave", which are that user's, and says those it can't read.
+# A program with the home folder (only to read), the backups, and nothing else of this machine: no key, no /etc, no /proc. A
+# link that leads out of the home folder leads nowhere. restic's own key comes in by its input, and is in no file and no
+# variable there: restic puts variables into the patterns in "leave", which are that user's, and says those it can't read.
 # (aa-exec: with a profile Ubuntu has for bwrap, not in use by itself, what runs in it couldn't read that user's files.)
 boxed() {
   aa-exec -p unconfined -- bwrap --clearenv --setenv RESTIC_REPOSITORY "$RESTIC_REPOSITORY" --setenv RESTIC_CACHE_DIR "$RESTIC_CACHE_DIR" --unshare-pid --unshare-ipc --unshare-net --die-with-parent --cap-add CAP_DAC_READ_SEARCH \
     --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --dev /dev --tmpfs /tmp --ro-bind "$home" "$home" \
     --bind "$RESTIC_REPOSITORY" "$RESTIC_REPOSITORY" --bind "$RESTIC_CACHE_DIR" "$RESTIC_CACHE_DIR" --ro-bind-data 8 /take --ro-bind-data 9 /leave \
-    --chdir / /usr/bin/restic "$@" < "$keys/backup-key" 8<"$run/take" 9<"$run/leave"
+    --chdir / "$@" 8<"$run/take" 9<"$run/leave"
+}
+# seen <before|after>: all that should be in it, looked up without the lists above but for where to look: what isn't hidden
+# in the home folder, and "take". No sockets, as restic has none. With each its number and when it was made: a new file
+# often gets the number of one just deleted.
+seen() {
+  { boxed /usr/bin/find "$home" -mindepth 1 -maxdepth 1 ! -name '.*' -print0 && cat "$run/take"; } < /dev/null 2>"$errors" | sort -zu > "$STATE/seen.top" || fail "What’s in the home folder couldn’t be looked up: $(words)"
+  boxed /usr/bin/find -files0-from - ! -type s -print0 < "$STATE/seen.top" 2>"$errors" | boxed /usr/bin/xargs -0 stat --printf '%i-%.9W %n\0' > "$STATE/seen.$1" 2>>"$errors"
+  local e; e=$(grep -av ': No such file or directory$' "$errors" | head -n 3 | tr '\n' ' ')
+  [ -z "$e" ] || wrong="$wrong couldn’t be looked up: $e"
 }
 # The vault's key by itself, not among that user's files: a new one only when it changed. The backup's tag says which.
 same_key() { [ -n "$sealed" ] && restic dump -q "$sealed" /vault-key 2>/dev/null | cmp -s - "$keys/vault-key"; }
@@ -79,7 +91,8 @@ same_key || sealed=$(restic backup --json --host pylon-key --stdin --stdin-filen
 same_key || fail "The vault’s key couldn’t be put in it: $(words)"
 
 mkdir -p "$RESTIC_CACHE_DIR"
-out=$(boxed backup --json --host pylon --group-by host --tag "key-$sealed" --files-from-raw /take --exclude-file /leave 2>"$errors" | tail -n 1)
+seen before
+out=$(boxed /usr/bin/restic backup --json --host pylon --group-by host --tag "key-$sealed" --files-from-raw /take --exclude-file /leave < "$keys/backup-key" 2>"$errors" | tail -n 1)
 code=$? # (restic's: pipefail)
 # 3: it couldn't read some. Those that were gone by then (Pylon is at work) are no fault.
 if [ "$code" = 3 ]; then
@@ -88,13 +101,17 @@ if [ "$code" = 3 ]; then
 elif [ "$code" != 0 ]; then fail "$(words)"; fi
 id=$(jq -r '.snapshot_id // empty' <<<"$out")
 [ -n "$id" ] || fail "restic didn’t say what it made."
+seen after
 
 # Is it one that can be put back? The vault is in it (its key was looked at above), and what's kept is whole.
-! runuser -u "$USER_" -- test -e "$data/vault.bin" || [ "$(restic dump "$id" "$data/vault.bin" 2>"$errors" | wc -c)" -gt 0 ] || fail "The vault isn’t in it."
+! as_him 60 test -e "$data/vault.bin" || [ "$(restic dump "$id" "$data/vault.bin" 2>"$errors" | wc -c)" -gt 0 ] || fail "The vault isn’t in it."
 for f in take made.json; do restic dump -q "$id" "$copies/$f" 2>"$errors" | cmp -s - "$run/$f" && continue
   restic forget -q "$id" 2>/dev/null # (or it would be the newest, the one restore.sh takes)
   fail "The list of what’s in it was changed while it was made, so it couldn’t be put back. The one before is still there."
 done
+missing=$(restic ls --json "$id" 2>"$errors" | env -i ELECTRON_RUN_AS_NODE=1 "$APP/node_modules/electron/dist/electron" "$APP/server/backup-check.js" "$STATE/seen.before" "$STATE/seen.after" "$run/left" "$copies" "$(jq length "$run/made.json")" 2>>"$errors") ||
+  fail "It’s made, but what’s in it couldn’t be compared with what should be: $(words)"
+[ -z "$missing" ] || wrong="$missing. $wrong"
 restic check -q --read-data-subset=5% >/dev/null 2>"$errors" || fail "It’s made, but what’s kept isn’t whole: $(words)"
 [ -z "$wrong" ] || fail "It’s made, but not whole: $wrong"
 # (Only now: one that isn't good never takes an older one's place.)
