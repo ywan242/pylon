@@ -4350,13 +4350,15 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     };
     const tabOf = (b) => b.sheetOr(flag('--tab') || undefined);
     const fail = (e) => ({ out: e.message, code: e.code || 1 });
+    // Done is said only once it's on the disk: Pylon may end a moment later. (Typing on the page doesn't wait for it.)
+    const onDisk = (p) => store.flush(p).catch((e) => { throw new Error(`The change is in “${nameOf(p)}” as Pylon shows it, but it couldn’t be saved: ${e.message}. Pylon keeps trying; don’t make the change again. pyl sheet check "${nameOf(p)}" says whether it’s saved.`); });
     try {
       // Direct editing: the .xlsx or .csv itself, with any tool (openpyxl, csv); then check reads it
       // again, shows it live and lists formula errors.
       if (sub === 'files' || sub === 'check') {
         const p = fileOf(pos[0]);
         if (sub === 'files') return { out: `${p}\n\nEdit it with any tool (Python's openpyxl for .xlsx keeps formulas as "=SUM(B2:B9)"; Pylon works their values out). Then run pyl sheet check "${nameOf(p)}". Don't edit it while the user has unsaved typing in it: check first, edit, check again.`, code: 0 };
-        await store.flush(p);
+        await onDisk(p);
         const b = await store.get(p);
         b.by = who;
         return report(b, {}, `Read again: ${nameOf(p)} · ${b.sheets.map((sh) => sh.name).join(', ')}`);
@@ -4380,6 +4382,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
       if (!pos[0]) return { out: SHEET_USAGE, code: 64 };
       const p = fileOf(pos[0]);
+      const change = async (label, fn) => { const r = await store.change(p, who, label, fn); await onDisk(p); return r; };
       if (['info', 'read', 'find', 'calc', 'path'].includes(sub)) {
         const b = await store.get(p);
         if (api.seen) api.seen(p, ctx);
@@ -4409,6 +4412,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
       if (sub === 'undo' || sub === 'redo') {
         const label = await store.undo(p, who, sub === 'redo');
+        if (label) await onDisk(p);
         return { out: label ? `${sub === 'undo' ? 'Undid' : 'Redid'}: ${label}.` : `Nothing to ${sub}.`, code: 0 };
       }
       // The rest change it.
@@ -4418,14 +4422,14 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
           const rows = rowsIn();
           if (!rows) return { out: 'pyl sheet set <sheet> --at <cell> (--file <rows.csv|.tsv|.json> | --rows \'[["a",1],["b",2]]\')', code: 64 };
           let g;
-          const r = await store.change(p, who, `Set ${rows.length} rows at ${at}`, (b) => { g = range(b, at, flag('--tab')); const n = S.setRows(b, b.sheetOr(g.sheet || undefined), g.r1, g.c1, rows); g.n = n; });
+          const r = await change(`Set ${rows.length} rows at ${at}`, (b) => { g = range(b, at, flag('--tab')); const n = S.setRows(b, b.sheetOr(g.sheet || undefined), g.r1, g.c1, rows); g.n = n; });
           const w = rows.reduce((m, x) => Math.max(m, x.length), 0);
           return report(r.book, r, `Set ${S.rangeName({ r1: g.r1, c1: g.c1, r2: g.r1 + rows.length - 1, c2: g.c1 + Math.max(0, w - 1) })} (${rows.length} row${rows.length === 1 ? '' : 's'}) in “${nameOf(p)}”.`);
         }
         const pairs = pos.slice(1).map((x) => { const i = x.indexOf('='); return i > 0 ? [x.slice(0, i), x.slice(i + 1)] : null; });
         if (!pairs.length || pairs.some((x) => !x)) return { out: 'pyl sheet set <sheet> A1=Item B2=1200 D2="=SUM(B2:C2)"  (or --at <cell> --file <rows>)', code: 64 };
         const done = [];
-        const r = await store.change(p, who, `Set ${pairs.map((x) => x[0]).join(', ')}`.slice(0, 80), (b) => {
+        const r = await change(`Set ${pairs.map((x) => x[0]).join(', ')}`.slice(0, 80), (b) => {
           for (const [a, v] of pairs) {
             const g = range(b, a, flag('--tab'));
             const sh = b.sheetOr(g.sheet || undefined);
@@ -4440,13 +4444,13 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         const rows = rowsIn();
         if (!rows) return { out: 'pyl sheet append <sheet> (--file <rows> | --rows \'[["a",1]]\') [--tab <tab>]', code: 64 };
         let first;
-        const r = await store.change(p, who, `Add ${rows.length} rows`, (b) => { const sh = tabOf(b); first = b.extent(sh).r2 + 1; S.setRows(b, sh, first, 0, rows); });
+        const r = await change(`Add ${rows.length} rows`, (b) => { const sh = tabOf(b); first = b.extent(sh).r2 + 1; S.setRows(b, sh, first, 0, rows); });
         return report(r.book, r, `Added ${rows.length} row${rows.length === 1 ? '' : 's'} (${first + 1}–${first + rows.length}) to “${nameOf(p)}”.`);
       }
       if (sub === 'clear') {
         if (!pos[1]) return { out: 'pyl sheet clear <sheet> <range> [--formats|--all]', code: 64 };
         let n = 0;
-        const r = await store.change(p, who, `Clear ${pos[1]}`, (b) => { n = S.clearRange(b, range(b, pos[1], flag('--tab')), has('--formats') ? 'formats' : has('--all') ? 'all' : 'values'); });
+        const r = await change(`Clear ${pos[1]}`, (b) => { n = S.clearRange(b, range(b, pos[1], flag('--tab')), has('--formats') ? 'formats' : has('--all') ? 'all' : 'values'); });
         return report(r.book, r, `Cleared ${pos[1]} (${n} cell${n === 1 ? '' : 's'}).`);
       }
       if (sub === 'insert' || sub === 'delete') {
@@ -4458,13 +4462,13 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         const at = idx(a), last = z ? idx(z) : at;
         if (!(at >= 0) || !(last >= at)) return { out: `“${spec}” isn’t ${isRow ? 'a row number like 5 or 5:7' : 'a column like C or C:E'}.`, code: 64 };
         const n = last - at + 1;
-        const r = await store.change(p, who, `${sub === 'insert' ? 'Insert' : 'Delete'} ${kind} ${spec}`, (b) => { S.shift(b, tabOf(b), isRow ? 'r' : 'c', at, sub === 'insert' ? n : -n); return { full: true }; });
+        const r = await change(`${sub === 'insert' ? 'Insert' : 'Delete'} ${kind} ${spec}`, (b) => { S.shift(b, tabOf(b), isRow ? 'r' : 'c', at, sub === 'insert' ? n : -n); return { full: true }; });
         return report(r.book, r, `${sub === 'insert' ? 'Inserted' : 'Deleted'} ${n} ${isRow ? 'row' : 'column'}${n === 1 ? '' : 's'} at ${spec}.`);
       }
       if (sub === 'fill') {
         if (!pos[1] || !pos[2]) return { out: 'pyl sheet fill <sheet> <from> <to>   e.g. fill D2 D3:D40 (formulas adjust; 1, 2, 3 continues)', code: 64 };
         let n = 0;
-        const r = await store.change(p, who, `Fill ${pos[2]}`, (b) => {
+        const r = await change(`Fill ${pos[2]}`, (b) => {
           const a = range(b, pos[1], flag('--tab')), t = range(b, pos[2], flag('--tab'));
           // The target as a whole block from the source on.
           const whole = { sheet: a.sheet, r1: Math.min(a.r1, t.r1), c1: Math.min(a.c1, t.c1), r2: Math.max(a.r2, t.r2), c2: Math.max(a.c2, t.c2) };
@@ -4477,7 +4481,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         const by = flag('--by');
         if (!pos[1] || !by) return { out: 'pyl sheet sort <sheet> <range> --by <col>[,<col>…] [--desc] [--header]', code: 64 };
         let n = 0;
-        const r = await store.change(p, who, `Sort ${pos[1]} by ${by}`, (b) => {
+        const r = await change(`Sort ${pos[1]} by ${by}`, (b) => {
           const g = range(b, pos[1], flag('--tab'));
           const keys = by.split(',').map((x) => ({ c: /^\d+$/.test(x) ? g.c1 + Number(x) - 1 : S.colIndex(x.trim().replace(/^-/, '')), desc: has('--desc') || x.trim().startsWith('-') }));
           n = S.sortRange(b, g, keys, has('--header'));
@@ -4501,7 +4505,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (flag('--num') !== undefined) { const z = flag('--num'); if (!(z in NUMS) && !S.isFormat(z)) return { out: `“${z}” isn’t a number format: ${Object.keys(NUMS).join(', ')}, or an Excel one like "#,##0.0".`, code: 64 }; d.z = z in NUMS ? NUMS[z] || null : z; }
         const width = Number(flag('--width'));
         if (!Object.keys(d).length && !width) return { out: 'Say what to change: --bold, --fill #hex, --num money, --width 140…', code: 64 };
-        const r = await store.change(p, who, `Format ${pos[1]}`, (b) => {
+        const r = await change(`Format ${pos[1]}`, (b) => {
           const g = range(b, pos[1], flag('--tab'));
           if (Object.keys(d).length) S.formatRange(b, g, d);
           if (width) { const sh = b.sheetOr(g.sheet || undefined); for (let c = g.c1; c <= Math.min(g.c2, g.c1 + 200); c++) sh.colW[c] = Math.max(24, Math.min(800, Math.round(width))); }
@@ -4512,7 +4516,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (sub === 'tab' || sub === 'tabs') {
         const act = pos[1], name = pos[2];
         if (!['add', 'rename', 'delete', 'freeze'].includes(act || '') || !name) return { out: 'pyl sheet tab <sheet> add <name> | rename <name> <new name> | delete <name> | freeze <name> <rows> [<cols>]', code: 64 };
-        const r = await store.change(p, who, `${act[0].toUpperCase() + act.slice(1)} tab ${name}`, (b) => {
+        const r = await change(`${act[0].toUpperCase() + act.slice(1)} tab ${name}`, (b) => {
           if (act === 'add') b.sheets.push(S.Book.newSheet(S.tabName(b, name)));
           if (act === 'rename') {
             if (!pos[3]) throw Object.assign(new Error('pyl sheet tab <sheet> rename <name> <new name>'), { code: 64 });
