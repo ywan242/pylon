@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { clipboard, dialog, shell, Menu, nativeImage, app, session } = require('electron');
 const SV = require('./services');
-const { wsOf } = require('./connections');
+const { wsOf, serverAt } = require('./connections');
 const os = require('os');
 const KEEP = require('./keep');
 const SCR = require('./screens');
@@ -286,11 +286,7 @@ async function pageCommand(t, cmd, arg) {
         if (!/^https?:\/\/[^\s]+$/i.test(u)) throw new Error('Give the API’s base URL, like https://api.example.com/v1.');
         conns.update(c.id, { baseUrl: u });
       } else {
-        const host = String(a.host || '').trim();
-        if (!/^[a-z0-9._-]+$/i.test(host)) throw new Error('Give the SSH host, like 10.0.4.21 or prod.example.com.');
-        const port = Number(a.port || 22);
-        if (!(port > 0 && port < 65536)) throw new Error('The port is a number from 1 to 65535.');
-        const user = String(a.user || '').trim();
+        const { host, user, port } = serverAt(a);
         if (host !== c.host || user !== (c.user || '') || port !== (c.port || 22)) {
           // The session to the old address ends (before the address changes: its socket is named by it).
           await endSsh(c);
@@ -315,7 +311,7 @@ async function pageCommand(t, cmd, arg) {
       if (!c || c.kind !== 'ssh') throw new Error('No such SSH connection');
       if (!a.password) { conns.update(c.id, { passwordId: '' }); return connView(c.id); }
       if (!vault.available()) throw new Error('Keeping a password needs the macOS Keychain, which isn’t available.');
-      const user = String(a.username || c.user || '').trim();
+      const { user } = serverAt({ host: c.host, user: a.username || c.user });
       const item = vault.add('login', { username: user, password: String(a.password) }, { site: c.host, title: `${user ? user + '@' : ''}${c.host} (SSH)` });
       conns.update(c.id, Object.assign({ passwordId: item.id }, !c.user && user ? { user } : {}));
       sendPages('vault', vault.forUser());

@@ -1,5 +1,5 @@
 'use strict';
-const { wsOf, isEssential } = require('./connections');
+const { wsOf, isEssential, serverAt } = require('./connections');
 const { hostOf } = require('./vault');
 const SV = require('./services');
 const { PARTITION } = require('./tabs');
@@ -140,7 +140,7 @@ async function connAdd(spec) {
   delete s.token; delete s.password; delete s.username;
   if (s.kind === 'web') { const a = accountsOf().choose(s.url, { ws: wsNow(), said: s.account }); if (a) s.store = a.store; }
   delete s.account;
-  if (s.kind === 'ssh') adoptKey(s);
+  if (s.kind === 'ssh') { serverAt(s); adoptKey(s); }
   const c = conns.add(s);
   if (c.kind === 'ssh' && !spec.setup) checkSsh(c).catch((e) => console.error('SSH check:', e.message)); // (set up: signed in to at once, which tells the same)
   if (c.kind !== 'ssh') learnIcon(c, '').catch(() => {});
