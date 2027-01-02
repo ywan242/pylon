@@ -56,7 +56,9 @@ function setupApps(M) {
   require('electron').app.on('web-contents-created', (e, wc) => {
     if (wc.jobPage) return;
     // What the files of an app with the seller's calls were as its page came up: one that won't go away can't use a yes for later ones.
-    wc.on('did-navigate', (ev, url) => { const m = /^app:\/\/([a-z0-9-]+)\//.exec(url), ws = m && wsOfPage(wc.session); wc.madeOf = m && sells(ws, m[1]) ? sellers.print(store(ws).folder(m[1])) : ''; });
+    const appAt = (url) => { const m = /^app:\/\/([a-z0-9-]+)\//.exec(url), ws = m && wsOfPage(wc.session); return m ? { ws, cmd: m[1] } : null; };
+    wc.on('did-start-navigation', (ev) => { const x = ev.isMainFrame && !ev.isSameDocument && appAt(ev.url); if (x) wc.madeIn = sellers.turn(x.ws, x.cmd); });
+    wc.on('did-navigate', (ev, url) => { const x = appAt(url); wc.madeOf = x && sells(x.ws, x.cmd) ? sellers.page(store(x.ws).folder(x.cmd), wc.madeIn) : ''; });
     wc.on('console-message', (ev, level, text, line, src) => {
       if (level < 2 || wc.jobPage) return;
       const m = /^app:\/\/([a-z0-9-]+)\//.exec(String(wc.getURL() || ''));
@@ -279,14 +281,17 @@ function setupApps(M) {
     else f = St.inside(cmd, 'page', rel === '/' ? 'index.html' : rel.slice(1));
     if (!f || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return new Response('Not found', { status: 404, headers: head });
     let type = TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream';
-    if (rel.startsWith('/_data/') && app.needs.includes('seller') && /script|html/.test(type)) type = 'application/octet-stream'; // (only what app-seller.js looks at runs in it)
+    const asks = sellers.allowed(sp, cmd); // (not by its needs: app.json may be another one for this moment)
+    if (rel.startsWith('/_data/') && (asks || app.needs.includes('seller')) && /script|html/.test(type)) type = 'application/octet-stream'; // (only what app-seller.js looks at runs in it)
+    const sent = () => { const b = fs.readFileSync(f); if (asks) sellers.sent(sp, cmd, path.relative(St.folder(cmd), f), b); return b; };
     if (/^\/(index\.html)?$/.test(rel)) {
       // Its page gets Pylon's design system (page.css) before its own styles.
-      let html = fs.readFileSync(f, 'utf8');
+      let html = sent().toString('utf8');
       const link = '<link rel="stylesheet" href="/_pylon/page.css">';
       html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (h) => h + link) : link + html;
       return new Response(html, { headers: Object.assign({ 'content-type': type }, head) });
     }
+    if (asks && !rel.startsWith('/_data/') && !/^(image\/(?!svg)|audio\/|video\/|font\/)/.test(type)) return new Response(sent(), { headers: Object.assign({ 'content-type': type }, head) }); // (what can run)
     // Big files (assets) stream, with ranges.
     return serveFile(f, type, req, head);
   }
