@@ -13,6 +13,7 @@ const SHARE = require('./shared');
 const SCR = require('./screens');
 const USE = require('./usage');
 const GID = require('./google-id');
+const ACCOUNT = require('./account-main');
 const THEIRS = require('./theirs');
 const PLACE = require('./visit-place');
 const PV = require('./phone-view');
@@ -192,7 +193,7 @@ async function offerShare(link) {
 // pylon://share?u=… from the relay's page in another browser.
 const linksEarly = [];
 const linkOpened = (url) => { if (SHUT.is) openAgain(); if (!offerVisit(url) && !offerConnect(url)) offerShare(url); };
-app.on('open-url', (e, url) => { e.preventDefault(); if (GID.took(url)) return; if (share && devices && devices.began) linkOpened(url); else linksEarly.push(url); });
+app.on('open-url', (e, url) => { e.preventDefault(); if (GID.took(url) || ACCOUNT.took(url)) return; if (share && devices && devices.began) linkOpened(url); else linksEarly.push(url); });
 // A link that connects this Mac to another one's Pylon (src/devices.js): the window asks once. Only
 // Connect there uses the link up, never a page that opens or a preview. → true: it was one
 // page: from a page shown here, so Pylon isn't brought to the front for it.

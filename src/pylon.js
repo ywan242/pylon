@@ -320,6 +320,8 @@ More:
 Some commands wait for the user, then carry on. Exit codes: 0 done · 1 failed · 2 the user said no · 3 needs
 something first · 4 the page changed · 5 added, not working · 6 no answer yet · 64 wrong command · 77 not allowed.`;
 
+const { HELP: CLOUD_HELP } = require('./cloud-cmd');
+const CLOUD_LINE = 'pyl cloud …                                websites, servers, storage, databases for the user (pyl cloud help)';
 // Where the map's list of apps ends: the apps installed here go in before it.
 const HELP_APPS_END = '\n\nSome commands wait for the user';
 const AREA_HELP = {
@@ -1226,6 +1228,8 @@ function makePylon(o) {
     fs.mkdirSync(path.dirname(p), { recursive: true });
     return p;
   }
+  // A file named in a command, from where it runs: its full path, if this agent may read it there (or write).
+  const reach = (file, writing, ctx) => (writing ? outPath(file, ctx) : inPath(file, ctx));
   // A picture Pylon saved in its own data folder (screenshots), which agents can't read: a copy in
   // the task's folder (Shots), or out of a task in Pylon's files (Screenshots). The path to print.
   function seeable(file, ctx) {
@@ -5332,7 +5336,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // A crew member has the task agent's own rights (connections, keys, questions to the user), all
   // but running a crew of its own: the moderator runs the table.
   const CREW_NO = 'Only the agent itself makes, archives or restores agents.';
-  const CREW_OFF = new Set(['crew', 'screen', 'devices']);
+  const CREW_OFF = new Set(['crew', 'screen', 'devices', 'cloud']);
   const CONN_VERBS = new Set(['memo', 'setup', 'web', 'api', 'ssh', 'limit', 'about', 'remove', 'rm', 'on', 'call', 'call-start', 'run-start']);
   // Agents without hooks (Codex, Antigravity): the apps' files they changed are checked on each
   // pyl command they run, and what's wrong is added to its output. Claude Code's hooks do this
@@ -5348,7 +5352,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   function skillIndex(ctx) {
     const builds = !!(o.buildsPylon && ctx && ctx.task && o.buildsPylon(conns.task(ctx.task)));
     return 'Skills: how to use Pylon\'s apps. Each line says when one fits; use the ones the task needs and leave the rest. The first time you use one in a task, pyl prints its guide with the answer: read it before going on (pyl <app> guide prints it again).\n'
-      + skillsOf(ctx).filter((k) => !k.app || !builds).map(skillLine).join('\n');
+      + skillsOf(ctx).filter((k) => !k.app || !builds).map(skillLine).join('\n')
+      + (o.cloud && o.cloud.on() ? '\nWhat must run or be kept online (a website, a server, storage, a database), rented on the user\'s Pylon account: pyl cloud.' : '');
   }
   const skillFind = (ctx, w) => { w = String(w || '').toLowerCase(); return skillsOf(ctx).find((k) => k.id === w || k.cmd === w || k.name.toLowerCase() === w || (w === 'cal' && k.id === 'calendar') || (w === 'sheet' && k.id === 'sheets')); };
   async function skillBody(k, ctx, omitHelp = false) {
@@ -5446,14 +5451,18 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const areaOf = (w) => (AREA_HELP[w] ? w : AREA_OF[w]);
     // The apps installed here (built, shared or from the catalog) are in the map too, a line each.
     const mine = () => { try { return ((o.userApps && o.userApps(ctx)) || []).filter((a) => !a.taken); } catch (e) { return []; } };
-    const helpMap = () => { const m = mine(); return m.length ? HELP.replace(HELP_APPS_END, `\n\nApps installed here:\n${m.map((a) => `  pyl ${a.cmd} …`.padEnd(45) + (a.about || a.name)).join('\n')}${HELP_APPS_END}`) : HELP; };
-    if (isHelp(verb) && name === 'all') return { out: helpAll(helpMap(), mine().map((a) => a.help)), code: 0 };
+    // The user's cloud is there only once its services' addresses are set (src/account-main.js): not in the map before.
+    const cloudOn = () => !!o.cloud && o.cloud.on();
+    const map = () => (cloudOn() ? HELP.replace(HELP_APPS_END, `\n  ${CLOUD_LINE}${HELP_APPS_END}`) : HELP);
+    if (cloudOn() && ((verb === 'cloud' && isHelp(name)) || (isHelp(verb) && name === 'cloud'))) return { out: CLOUD_HELP, code: 0 };
+    const helpMap = () => { const m = mine(); return m.length ? map().replace(HELP_APPS_END, `\n\nApps installed here:\n${m.map((a) => `  pyl ${a.cmd} …`.padEnd(45) + (a.about || a.name)).join('\n')}${HELP_APPS_END}`) : map(); };
+    if (isHelp(verb) && name === 'all') return { out: helpAll(helpMap(), (cloudOn() ? [CLOUD_HELP] : []).concat(mine().map((a) => a.help))), code: 0 };
     if (isHelp(verb) && name && appOf(name)) return { out: APP_HELP[appOf(name)], code: 0 };
     if (isHelp(verb) && name && areaOf(name)) return { out: AREA_HELP[areaOf(name)], code: 0 };
     if (appOf(verb) && isHelp(name)) return { out: APP_HELP[appOf(verb)], code: 0 };
     if (areaOf(verb) && isHelp(name)) return { out: AREA_HELP[areaOf(verb)], code: 0 };
     if (isHelp(verb) && name) {
-      const hits = CC.searchHelp([name, ...rest].join(' '), [['', HELP], ...Object.entries(AREA_HELP), ...Object.entries(APP_HELP).map(([k, v]) => [(APPS[k] && APPS[k].cmd) || k, v]), ...mine().filter((a) => a.help).map((a) => [a.cmd, a.help])]);
+      const hits = CC.searchHelp([name, ...rest].join(' '), [['', HELP], ...Object.entries(AREA_HELP), ...Object.entries(APP_HELP).map(([k, v]) => [(APPS[k] && APPS[k].cmd) || k, v]), ...(cloudOn() ? [['cloud', CLOUD_HELP]] : []), ...mine().filter((a) => a.help).map((a) => [a.cmd, a.help])]);
       if (hits) return { out: hits, code: 0 };
     }
     if (!verb || isHelp(verb)) return { out: helpMap() + (name ? `\n\n(Nothing in any help mentions “${[name, ...rest].join(' ')}”.)` : ''), code: 0 };
@@ -5529,6 +5538,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (!c) return { out: noConn(name, ctx, '', 'pyl limit <conn> …'), code: 64 };
       return logged(() => limitCmd(c, rest, who, ctx), c.id);
     }
+    if (verb === 'cloud' && cloudOn()) return logged(() => o.cloud.cmd(argv.slice(1), who, ctx));
     if (verb === 'sound') return logged(() => o.soundCmd ? o.soundCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 });
     if (verb === 'image' || verb === 'images') return logged(() => o.imageCmd ? o.imageCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 });
     if (verb === 'crew') return logged(() => o.crewCmd ? o.crewCmd(argv.slice(1), who, ctx) : { out: 'Not ready yet.', code: 1 });
@@ -5769,7 +5779,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
 
   // A connection that's gone: one added again by its name starts afresh.
   const forget = (id) => { freshSignIn.delete(id); signInStopped.delete(id); keyWorked.delete(id); keyGood.delete(id); otherIn.delete(id); signedInAs.delete(id); ended.forget(id); };
-  return { signedInAs: (id, as) => { signedInAs.set(id, as); }, waitForWatch, maybeIn: (id) => { const w = signInWaits.get(id); if (w) w.told = true; }, signInFirst, serverFirst, addedBy: (id, task) => addedIn.set(id, task), near, forget, letGo, mayTouch, mayReach, handover, command, skillIndex, checkEdits, keyOn: (tab) => MK.onPage(vault, tab), keyless, manualOf, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, runBack, taskOfRun: (key) => ((runs.get(key) || {}).ctx || {}).task || '', tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { signedInAs: (id, as) => { signedInAs.set(id, as); }, waitForWatch, maybeIn: (id) => { const w = signInWaits.get(id); if (w) w.told = true; }, signInFirst, serverFirst, addedBy: (id, task) => addedIn.set(id, task), near, forget, letGo, mayTouch, mayReach, reach, handover, command, skillIndex, checkEdits, keyOn: (tab) => MK.onPage(vault, tab), keyless, manualOf, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, runBack, taskOfRun: (key) => ((runs.get(key) || {}).ctx || {}).task || '', tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

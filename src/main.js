@@ -117,6 +117,7 @@ const INSTRUCTIONS_ = require('./instructions-main'), { memPath, memOf } = INSTR
 const LAYOUT_ = require('./layout-main'), { layout, paneNow, onStage, showTab, winDrag, stack } = LAYOUT_;
 const MADE_ = require('./made-main'), { didThing, showThing, ensureAssistant, setWelcoming, welcomeDue, openHome, madeBy, madeKey, appOpened, openNote, designsConn,
   openDesign, openFor, seenNow } = MADE_;
+const ACCOUNT = require('./account-main');
 const MAIL_ = require('./mail-main'), { mailNow, emailNamedNow, setEmailNamed, emailNames, makeMail, emailCard, mailCode, signedUp, deviceCard } = MAIL_;
 const MEDIA_ = require('./media-main'), { crewOn, crewCmd, imageCmd, soundCmd, toolsCmd } = MEDIA_;
 const MESSAGES_ = require('./messages-main'), { handingsNow, takeInbox, agentTools, inboxGot, forTurn, askShow, messageTask, heldEnds, replyTask } = MESSAGES_;
@@ -451,7 +452,7 @@ async function start() {
     // A workspace's apps, for pyl check-edits; and an app's own check of its data.
     appsStores: (ctx) => { const B = bundle(wsFor(ctx)); return [{ store: B.apps, sp: B.id }]; },
     appsCheckData: (sp, cmd, files) => (apps ? apps.checkData(sp, cmd, files) : []),
-    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), screenCmd: (...a) => screenCmd(...a), uiCmd: (...a) => uiCmd(...a), remoteCmd: (...a) => remoteCmd(...a), toolsCmd: (...a) => toolsCmd(...a), imageCmd: (...a) => imageCmd(...a), soundCmd: (...a) => soundCmd(...a), crewCmd: (...a) => crewCmd(...a), pylonCmd: (...a) => pylonCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
+    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), screenCmd: (...a) => screenCmd(...a), uiCmd: (...a) => uiCmd(...a), remoteCmd: (...a) => remoteCmd(...a), toolsCmd: (...a) => toolsCmd(...a), imageCmd: (...a) => imageCmd(...a), soundCmd: (...a) => soundCmd(...a), cloud: ACCOUNT, crewCmd: (...a) => crewCmd(...a), pylonCmd: (...a) => pylonCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
     filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
     tools: {
       call: (name, args, ctx) => {
@@ -507,6 +508,7 @@ async function start() {
     readSecret: (tab, ref) => tools.readSecret(tab, ref),
   });
   give({ pylon });
+  ACCOUNT.setUp({ settings, safe: sealer(), reach: (f, writing, ctx) => pylon.reach(f, writing, ctx), tell: () => sendPages('account', null), log: (how) => trace('account', how), toast });
   try { crewOn().fresh(); } catch (e) { console.error('Crews:', e.message); }
   voice = VOICE.setUp({ findCodex, log: (...x) => console.error(...x), trace: (...x) => trace('voice', ...x), onEvent: voiceEvent, acts: voiceActs(),
     run: (argv) => pylon.command(argv, { who: 'Pylon voice', onWait() {}, onResume() {} }) });

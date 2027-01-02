@@ -1,0 +1,39 @@
+'use strict';
+// The user's Pylon account and its cloud in this Pylon (docs/ACCOUNT.md): account.js, cloud.js, cloud-open.js and cloud-cmd.js
+// put together, with Electron's parts. Until the three services' addresses are in the setting `services`, on() is false and
+// nothing of it shows: no command, no help, no line for agents.
+const path = require('path');
+const { app, net, shell } = require('electron');
+const { Account } = require('./account');
+const { Cloud } = require('./cloud');
+const { Opener } = require('./cloud-open');
+const { commands } = require('./cloud-cmd');
+const { deviceName } = require('./link');
+
+// A test copy never opens the user's browser: the page's address is kept for the test, which goes there itself.
+const test = !!(process.env.PYLON_TEST_COPY === '1' && process.env.PYLON_DATA_DIR);
+const opened = [];
+let it = null, toast = () => {};
+
+// o: { settings, safe, reach(file, writing, ctx), tell(), log(how), toast }
+function setUp(o) {
+  const file = (n) => path.join(app.getPath('userData'), n), ask = (...a) => net.fetch(...a);
+  const open = async (url) => { if (test) opened.push(url); else await shell.openExternal(url); };
+  const account = new Account({ file: file('account.sealed'), safe: o.safe, fetch: ask, open, name: deviceName, where: () => o.settings.get('services'), tell: o.tell, log: o.log });
+  const cloud = new Cloud({ account, file: file('cloud-orders.json'), fetch: ask });
+  const opener = new Opener({ account, cloud, fetch: ask, reach: o.reach });
+  toast = o.toast;
+  it = { account, cloud, opener, cmd: commands({ account, cloud, opener, open, reach: o.reach }) };
+}
+const on = () => !!it && !!it.account.where();
+const cmd = (...a) => it.cmd(...a);
+const account = () => it && it.account;
+// A link macOS brought to Pylon → true: it was the sign-in email's.
+function took(url) {
+  const how = it ? it.account.took(url) : '';
+  if (how === 'other') toast('That sign-in link isn’t for this Pylon now. Open it where you asked for it, or type the code from the email.');
+  if (how === 'in') toast('You’re already signed in here.');
+  return !!how;
+}
+
+module.exports = { setUp, on, cmd, account, took, opened };

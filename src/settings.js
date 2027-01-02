@@ -4,6 +4,7 @@
 const EventEmitter = require('events');
 const KEEP = require('./keep');
 const { linkBare } = require('./link');
+const { place } = require('./account');
 const path = require('path');
 
 const DEFAULTS = {
@@ -53,6 +54,7 @@ const DEFAULTS = {
   appsOpened: {},          // when you last opened each app made or got: { '<workspace>/<app>': time }; 0: got, not opened yet
   svcOpen: {},             // the sidebar's services (a website and its APIs) open: { 'github.com': true }
   svcNames: {},            // services the user renamed: { 'amazon.com': 'AWS' }
+  services: { identity: '', payment: '', cloud: '' }, // the Pylon account's three services, by address (src/account.js); one empty: nothing of it shows
   shareRelay: '',         // another relay than Pylon's own (relay/server.js); empty: Pylon's
   signInWith: 'auto',      // auto and pylon: on the page in Pylon; chrome: in Chrome, when it's there
   chromeSites: [],         // not used any more
@@ -109,6 +111,7 @@ class Settings extends EventEmitter {
       if (typeof DEFAULTS[a] !== 'object' || Array.isArray(DEFAULTS[a])) throw new Error('No setting ' + key);
       if (a === 'gate' && b !== 'wait') throw new Error('No setting ' + key);
       if (a === 'gate' && b === 'wait') value = Math.max(0, Math.min(1440, Number(value) || 0));
+      if (a === 'services') { if (!(b in DEFAULTS.services)) throw new Error('No setting ' + key); const at = place(value); if (value && !at) throw new Error('A service is an https address, or one on this Mac.'); value = at; }
       if (a === 'models') value = String(value || '').trim().slice(0, 80);
       if (a === 'efforts' && !['', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(value)) throw new Error('No effort ' + value);
       this.v[a] = Object.assign({}, this.v[a], { [b]: value });

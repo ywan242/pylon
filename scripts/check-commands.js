@@ -5,7 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const { HELP, APP_HELP, AREA_HELP, commandList } = require('../src/pylon');
-const ALL = [HELP, ...Object.values(AREA_HELP)].join('\n');
+const ALL = [HELP, ...Object.values(AREA_HELP), require('../src/cloud-cmd').HELP].join('\n'); // (the cloud's shows only once it's set up)
 const { APPS } = require('../src/connections');
 
 const src = fs.readFileSync(path.join(__dirname, '../src/pylon.js'), 'utf8');

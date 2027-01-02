@@ -10,5 +10,5 @@ module.exports = new Set(`
   agents tasks hooks hook watch on trigger triggers check-edits
   project projects product products changes workspaces access devices remote email pylon
   app apps note notes file files sheet sheets calendar cal design designs dashboard dashboards
-  video videos card cards
+  video videos card cards cloud
 `.trim().split(/\s+/));
