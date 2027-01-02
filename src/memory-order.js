@@ -1,10 +1,12 @@
 'use strict';
 // A server whose memory runs out: who is stopped first (Linux only; a Mac does this its own way, and nothing here acts there).
 // Linux goes by a number each program hands on to what it starts, highest first:
-//   600   what agents run, what they made and Pylon runs for them, and the terminals in Pylon
+//   600   what agents run, what they made and Pylon runs for them (an app's functions too), the terminals in Pylon, and
+//         what can take much: converters, the speech model, npm, someone else's sheet
 //   300   websites (Chromium sets that itself; its graphics process 200)
 //   100   the agents' own programs
-//   -500  Pylon, its holders, its watchdog and its screen (server/*.service)
+//   -500  Pylon, its holders, its watchdog and its screen (server/*.service); and Pylon's own short questions to an AI
+//         (names, usage, voice, sign-in), outside the agents' limit: they run no commands and soon end
 // And agents with all they run are in a group of their own that has a limit (server/pylon-root, groups): full, one of them
 // is stopped, and Pylon keeps its share. Where something of this isn't there, all starts as it would without.
 const fs = require('fs');
@@ -54,7 +56,7 @@ function env(e) {
 }
 
 // For what counts as a command and Pylon starts itself. [program, its arguments] → the same, by a shell that puts itself
-// there and becomes it.
+// there and becomes it. (A program that isn't there is then exit code 127, not ENOENT.)
 const MOVE = (group) => `{ echo ${COMMAND} > ${SCORE}; echo $$ > ${group}; } 2>/dev/null; `;
 function command([cmd, args]) { return LINUX ? ['/bin/sh', ['-c', `${MOVE('"$1"')}shift; exec "$@"`, 'command', (groups() || {}).agents || '', cmd, ...args]] : [cmd, args]; }
 // The same for a line of shell (a terminal's).

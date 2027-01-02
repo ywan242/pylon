@@ -48,7 +48,7 @@ The kernel stops what has the highest number first (`oom_score_adj`), and of tho
 
 | Number | What |
 |---|---|
-| 600 | agents' commands, what Pylon runs of theirs (products, tiles, watches), converters, terminals in Pylon |
+| 600 | agents' commands, what Pylon runs of theirs (apps' functions, products, tiles, watches), converters, the speech model, npm, others' sheets, terminals in Pylon |
 | 300, 200 | websites, and Chromium's graphics process |
 | 100 | agents' programs |
 | -500 | Pylon, the holders, the watchdog, the screen |

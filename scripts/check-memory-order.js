@@ -4,6 +4,7 @@
 const { spawnSync, spawn } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
 const ORDER = require('../src/memory-order'), LINUX = process.platform === 'linux';
+let skipped = '';
 const problems = [], ok = (x, what) => { if (!x) problems.push(what); };
 const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'memory-order-')), at = (n) => path.join(root, n);
 const score = () => Number(fs.readFileSync('/proc/self/oom_score_adj', 'utf8')), SCORE = 'cat /proc/self/oom_score_adj';
@@ -36,9 +37,35 @@ async function starts() {
   const log = []; ORDER.tell((k, t) => log.push(t)); ORDER.tell((k, t) => log.push(t)); ok(log.length <= 1, `it’s said ${log.length} times`);
 }
 
+// What Pylon starts itself and talks with still answers through the shell: an app's functions, and someone else's sheet.
+async function answers() {
+  fs.writeFileSync(at('functions.js'), 'module.exports = { add: async ({ a, b }, ctx) => ({ sum: a + b, has: await ctx.data.read("n.json") }) };\n');
+  fs.mkdirSync(at('data')); fs.writeFileSync(at('data/n.json'), '[7]');
+  const app = { name: 'Made up', functions: { add: { does: 'read' } }, uses: {}, events: {} }, said = [];
+  const R = require('../src/app-run').makeAppRunner({ store: () => ({ get: () => app, folder: () => root, inside: (c, d, f) => path.join(root, d, f) }), log: (ws, c, l) => said.push(l.text) });
+  // (An agent's own sandbox on a Mac allows none within it, so there they can't start: said, not taken for a fault.)
+  const shut = LINUX ? require('../src/bubble').why() : spawnSync('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)', '/usr/bin/true']).status !== 0;
+  if (shut) skipped = ' (An app’s functions weren’t tried: no sandbox can start here.)';
+  else try {
+    const got = JSON.stringify(await R.call('w', 'made-up', 'add', { a: 2, b: 3 }, {}));
+    ok(got === '{"sum":5,"has":[7]}', `an app’s function: ${got} ${said}`);
+    if (LINUX) { const n = under(process.pid, 'app-host.js'); ok(n.length && n.every((x) => x === 600), `an app’s functions have ${n.join(', ') || 'no process'}`); }
+  } catch (e) { problems.push(`an app’s function: ${e.message} ${said}`); }
+  R.stopAll();
+  fs.writeFileSync(at('theirs.csv'), 'name,many\npears,41\n');
+  const t = await require('../src/theirs-sheet').read({ file: at('theirs.csv'), op: 'csv' }).catch((e) => ({ data: e.message }));
+  ok(/pears,41/.test(String(Buffer.from(t.data))), `someone else’s sheet: ${Buffer.from(t.data)}`);
+}
+// → the numbers of this process's descendants whose command has this word.
+function under(pid, word) {
+  const all = fs.readdirSync('/proc').filter((n) => /^\d+$/.test(n)).map((n) => { try { return { n: Number(n), up: Number(/^PPid:\s*(\d+)/m.exec(fs.readFileSync(`/proc/${n}/status`, 'utf8'))[1]), cmd: fs.readFileSync(`/proc/${n}/cmdline`, 'utf8'), score: Number(fs.readFileSync(`/proc/${n}/oom_score_adj`, 'utf8')) }; } catch (e) { return null; } }).filter(Boolean);
+  const of = (p) => all.filter((x) => x.up === p).flatMap((x) => [x, ...of(x.n)]);
+  return of(pid).filter((x) => x.cmd.includes(word)).map((x) => x.score);
+}
+
 (async () => {
-  try { begins(); await starts(); } catch (e) { problems.push(e.stack); }
+  try { begins(); await starts(); await answers(); } catch (e) { problems.push(e.stack); }
   fs.rmSync(root, { recursive: true, force: true });
   if (problems.length) { console.error(`Who is stopped first without memory:\n  ${problems.join('\n  ')}`); process.exit(1); }
-  console.log('Who is stopped first without memory: all right.');
+  console.log(`Who is stopped first without memory: all right.${skipped}`);
 })();

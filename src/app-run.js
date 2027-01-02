@@ -12,6 +12,7 @@ const { checkValue } = require('./app-data');
 const { exportsOf } = require('./apps');
 const { fresh } = require('./images');
 const { no } = require('./app-seller');
+const ORDER = require('./memory-order');
 
 const HOST = path.join(__dirname, 'app-host.js');
 const CALL_MS = 180000; // a page job (a render, a video) can take a while
@@ -33,7 +34,7 @@ function makeAppRunner(o) {
     const S = o.store(ws);
     const app = S.get(cmd);
     const code = fs.readFileSync(path.join(S.folder(cmd), 'functions.js'), 'utf8');
-    const [execPath, execArgv] = boxed(['--permission', `--allow-fs-read=${HOST}`]);
+    const [execPath, execArgv] = ORDER.command(boxed(['--permission', `--allow-fs-read=${HOST}`]));
     const child = fork(HOST, [], {
       execPath, execArgv,
       env: { ELECTRON_RUN_AS_NODE: '1', HOME: '/var/empty', PATH: '/usr/bin:/bin', TZ: process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || '', LANG: 'en_US.UTF-8' },
