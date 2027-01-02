@@ -468,7 +468,15 @@ class Tab {
     });
     // A page's new window opens as a tab, still linked to its opener (window.opener): a sign-in
     // popup ("Continue with Google") hands its result back that way, then closes itself.
-    wc.setWindowOpenHandler(({ disposition, url }) => (!OUT.may(wc, url) ? { action: 'deny' } : {
+    const beside = (url, activate) => this.mgr.along(this, () => this.mgr.open(url, { activate, after: this, opener: this }));
+    wc.on('will-navigate', (e) => {
+      if (e.defaultPrevented || !(this.ofApp || /^app:/i.test(wc.getURL())) || !this.mgr.elsewhere(this, e.url)) return;
+      e.preventDefault();
+      if (!OUT.may(wc, e.url, e.initiator)) return;
+      beside(e.url);
+      if (/^(about:blank)?$/.test(wc.getURL())) setImmediate(() => this.mgr.close(this.id)); // (an empty window it had opened for it)
+    });
+    wc.setWindowOpenHandler(({ disposition, url }) => (!OUT.may(wc, url) ? { action: 'deny' } : this.mgr.elsewhere(this, url) ? (beside(url, disposition !== 'background-tab'), { action: 'deny' }) : {
       action: 'allow',
       outlivesOpener: true,
       overrideBrowserWindowOptions: { webPreferences: { ...KEYS_STAY, preload: POPUP_PRELOAD } },
@@ -645,7 +653,7 @@ class TabManager {
     this.mayShow = mayShow || (() => true);
     this.onScreen = onScreen || ((t) => t.id === this.activeId); // the user sees it now
     this.partitionOf = partitionOf || (() => '');
-    this.storeOf = storeOf || (() => ''); // the store of an app's page on a screen that isn't this Mac's own (apps-main.js)
+    this.storeOf = storeOf || (() => ''); // the store of an app's page, when it isn't the one all share (apps-main.js)
     this.onSession = onSession || (() => {});
     this.place = place || (() => false);
     this.onPlaced = onPlaced || (() => {});
@@ -680,12 +688,20 @@ class TabManager {
   get active() { return this.list.find((t) => t.id === this.activeId) || null; }
   get(id) { return this.list.find((t) => t.id === id) || null; }
 
+  // A page goes to an address that's kept in another store than its own: an app's, or what isn't one from an app in a store
+  // for those (a website there would be without its sign-ins). It opens in a tab of its own.
+  elsewhere(t, url) {
+    if (!t.ofApp && !/^app:/i.test(url)) return false;
+    const s = this.storeOf(url);
+    return s ? s !== t.partition : t.ofApp && /^(https?|browser|made|app):/i.test(url);
+  }
+
   open(url, opts) {
     const o = opts || {};
     // A page opened from another stays among that one's tabs, and in its cookie store (a popup
     // Chromium made is already in it).
     const src = o.src || (o.opener ? this.inherit(o.opener) : '');
-    // (An app's own store is for its pages only: what else is opened from one isn't kept in it.)
+    // (A store for apps is for their pages only: what else is opened from one isn't kept in it.)
     const apps = o.adopt ? '' : this.storeOf(url), from = o.opener && (o.adopt || !o.opener.ofApp) ? o.opener.partition : '';
     const partition = apps || from || this.partitionOf(src) || PARTITION;
     if (!o.adopt) this.onSession(partition);

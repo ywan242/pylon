@@ -33,43 +33,62 @@ function setUpPasskeys() {
 }
 // A website that wants the microphone, the camera or where you are asks you first, as in any
 // browser (Electron would just say yes). The answer holds for that site until Pylon closes.
+// An app's answer is its workspace's too: one of that name in another workspace asks for itself.
+const said = new Map(); // site + what → true | false
+const whatOf = (media) => (media.includes('video') ? (media.includes('audio') ? 'your camera and microphone' : 'your camera') : 'your microphone');
+const tabOf = (wc) => { const S = SCR.all().find((x) => x.tabs && x.tabs.all().some((y) => y.wc === wc)); return { S, t: S && S.tabs.all().find((x) => x.wc === wc) }; };
+function askUse({ S, t, site, key, does }, callback) {
+  if (said.has(key)) { callback(said.get(key)); return; }
+  S.run(() => prompt({ tab: t.id, type: 'approve', tone: 'needs', from: site, state: '', title: `Let ${site} ${does}?`, detail: '',
+    buttons: [{ id: 'allow', label: 'Allow', primary: true }, { id: 'deny', label: 'Don’t allow' }] }, (c) => {
+    if (c === 'allow' || c === 'deny') said.set(key, c === 'allow');
+    callback(c === 'allow');
+  }, 5 * 60 * 1000));
+}
+// The app a page is of: its name, and what its answers go by.
+function appAt(S, wc, cmd) {
+  const ws = apps ? (S || SCR.here).run(() => apps.wsOfPage(wc.session)) : '', x = ws && apps.rows(ws).find((y) => y.cmd === cmd);
+  return { site: (x && x.name) || cmd, key: `app/${ws}/${cmd}` };
+}
+// An app's page on another Mac that uses this Pylon (there.js) wants that Mac's microphone or camera. → true | false
+function mayUse(wc, media) {
+  const { S, t } = tabOf(wc), m = /^app:\/\/([a-z0-9-]+)\//.exec(wc.getURL());
+  if (!t || !m || !media.length) return Promise.resolve(false);
+  const a = appAt(S, wc, m[1]), does = `use ${whatOf(media)}`;
+  return new Promise((res) => askUse({ S, t, site: a.site, key: `${a.key}\n${does}\n${S.seat ? S.seat.id : ''}`, does }, res)); // (a yes for this Mac's isn't one for that one's)
+}
 function setUpSiteAsks() {
-  const said = new Map(); // site + what → true | false
   eachSession((ses) => ses.setPermissionRequestHandler((wc, permission, callback, d) => {
     // Only Pylon's own pages use them unasked. What a project makes, and an app made here, say their name.
+    const { S, t } = tabOf(wc);
     let site = '', key0 = '', own = false;
     for (const at of [d && d.securityOrigin, d && d.requestingUrl, wc.getURL()]) {
       let u;
       try { u = new URL(at); } catch (e) { continue; }
       if (/^https?:$/.test(u.protocol)) site = u.host;
       else if (u.protocol === 'made:') { const it = products().find(u.host); site = it ? it.x.name : 'This page'; key0 = it ? it.p.id + '/' + it.x.id : u.host; }
-      else if (u.protocol === 'app:') { const x = apps && apps.sidebar().find((y) => y.id === 'app:' + u.host); site = (x && x.name) || u.host; key0 = 'app/' + u.host; }
+      else if (u.protocol === 'app:') { const a = appAt(S, wc, u.host); site = a.site; key0 = a.key; }
       else if (/^(browser|file|devtools):$/.test(u.protocol)) own = true;
       else continue;
       break;
     }
     const media = (d && d.mediaTypes) || [];
-    const what = permission === 'geolocation' ? 'your location' : permission !== 'media' ? ''
-      : media.includes('video') ? (media.includes('audio') ? 'your camera and microphone' : 'your camera') : 'your microphone';
+    const what = permission === 'geolocation' ? 'your location' : permission !== 'media' ? '' : whatOf(media);
     // “Open in Pylon” on a connect link's page opened here: not by way of macOS, which would let any page ask.
     if (permission === 'openExternal' && (parseConnect(d && d.externalURL) || parseInvite(d && d.externalURL))) { callback(false); connectPage(tabs.all().find((x) => x.wc === wc), d.externalURL, true); return; }
     // Another app on the Mac (zoommtg:, vscode:): only Pylon's own page itself opens one unasked.
     const out = permission === 'openExternal', top = !(d && d.isMainFrame === false);
     if (own && (!out || top)) { callback(true); return; }
     // A page no tab shows gets nothing: the user can't see who asks, and an earlier yes was for the tab.
-    const S = SCR.all().find((x) => x.tabs && x.tabs.all().some((y) => y.wc === wc)), t = S && S.tabs.all().find((x) => x.wc === wc);
     if (!t) { callback(false); return; }
+    // (An app's page on another Mac: its copy here hears and sees nothing. It's asked for there: mayUse.)
+    if (what && /^app\//.test(key0) && S.seat && !S.seat.agent) { callback(false); return; }
     if (!what && !out) { callback(true); return; }
     const other = out ? app.getApplicationNameForProtocol(String((d && d.externalURL) || '')).replace(/\.app$/, '') : '';
     if (out && !other) { callback(false); return; } // nothing here opens it
     if (!site) { if (!out) { callback(false); return; } site = 'this page'; }
     const does = out ? `open ${other}` : `use ${what}`, key = (key0 || site) + '\n' + does;
-    if (said.has(key)) { callback(said.get(key)); return; }
-    S.run(() => prompt({ tab: t.id, type: 'approve', tone: 'needs', from: site, state: '', title: `Let ${site} ${does}?`, detail: '',
-      buttons: [{ id: 'allow', label: 'Allow', primary: true }, { id: 'deny', label: 'Don’t allow' }] }, (c) => {
-      if (c === 'allow' || c === 'deny') said.set(key, c === 'allow');
-      callback(c === 'allow');
-    }, 5 * 60 * 1000));
+    askUse({ S, t, site, key, does }, callback);
   }));
 }
 // Several passkeys for one site: the user picks one, or none. With Pylon passkeys the user has
@@ -165,4 +184,4 @@ function passkeyCard(t, kind) {
 }
 
 module.exports = { take,
-  setUpPasskeys, setUpSiteAsks, setUpPasskeyPicker, pylonPasskey, passkeyCard };
+  setUpPasskeys, setUpSiteAsks, mayUse, setUpPasskeyPicker, pylonPasskey, passkeyCard };

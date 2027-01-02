@@ -144,6 +144,11 @@ pylon.jobs.hidden                                              // true in the hi
 What agents play, picture or run as a page job is a copy of the page with a store of its own, so it doesn't see what
 the user's page keeps (localStorage, IndexedDB), nor change it: what a job needs goes in `data/` or its arguments.
 
+What the user's page keeps (localStorage, IndexedDB) is its workspace's: an app of the same name in another workspace has a
+store of its own (`src/app-stores.js`), on a device too. So has its yes to the microphone or camera, which lasts until Pylon
+closes. Its address is the same in both. One of them has the store all pages share, where it always was; a website's link in
+another one opens in a tab of its own, as its store has no sign-ins.
+
 **By default** the page can:
 - run its own scripts (from `page/`, with no outside scripts and no `eval`),
 - draw with canvas and WebGL,

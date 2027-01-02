@@ -527,7 +527,7 @@ async function start() {
     taskDir: (id) => pylon.taskDir(id), commentOn, commentPins, agentAsk, sendAsks, askFocus, filesRoot: () => filesRoot,
     toast: (text) => prompt({ type: 'ack', tone: 'done', from: '', state: '', title: text, detail: '', buttons: [{ id: 'ok', label: 'OK', primary: true }], fade: true }, () => {}),
     shareMark: (ws, cmd) => (appShareNow() ? appShareNow().mark(ws, cmd) : null), catalogMark: (ws, cmd) => (catalogNow() ? catalogNow().mark(ws, cmd) : null), madeHere: SHARE_.madeHere, seller: ACCOUNT.seller, prompt,
-    readySession, wsName: (id) => workspaces.of(id).name, openThing: openFor,
+    readySession, settings, workspaces, wsName: (id) => workspaces.of(id).name, openThing: openFor,
     onOpen: (ws, cmd, byYou) => { if (byYou) appOpened(ws, cmd, Date.now()); if (appShareNow() && shareNow()) appShareNow().offerUpdate(ws, cmd); if (catalogNow()) catalogNow().offerUpdate(ws, cmd); },
     web: appWeb,
     ai: appAI,

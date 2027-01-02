@@ -7,10 +7,11 @@ const path = require('path');
 const { Notification, nativeImage } = require('electron');
 const { makeAppRunner } = require('./app-run');
 const { serveFile, TYPES } = require('./serve-file');
-const { argsOf, helpOf } = require('./apps');
+const { Apps, argsOf, helpOf } = require('./apps');
 const AD = require('./app-data');
 const gpu = require('./gpu');
 const { makeAppPages } = require('./app-pages');
+const { makeAppStores } = require('./app-stores');
 const OUT = require('./app-out');
 const { AppSeller, no: sellerNo } = require('./app-seller');
 const BEGUN = require('./begun');
@@ -45,7 +46,23 @@ function setupApps(M) {
   const wsOfPage = (ses) => (ses && storeWs.get(ses)) || M.wsNow();
   // On the screen of a device, or of an agent: a page's address says the app and not its workspace, and what it loads is
   // asked from outside any screen. So its store says it, or it would get the app of that name this Mac shows.
-  const storeOf = (url, screen) => (hostIn(url) ? ownSession(M.wsNow(), `on-${screen}`) : '');
+  // On this Mac's own (no screen named): '', the store all pages share, or its workspace's, kept, when that one is another
+  // workspace's app of that name (app-stores.js).
+  const ofWs = (ws) => `persist:apps-${ws}`;
+  const spaces = () => M.workspaces.items.concat(M.workspaces.archived).map((w) => ({ id: w.id, cmds: () => new Apps(path.join(M.workspaces.dir(w.id), 'Apps')).cmds() }));
+  const stores = makeAppStores({ spaces, get: () => M.settings.get('appStores'), set: (v) => M.settings.set('appStores', v), opened: (ws, cmd) => (M.settings.get('appsOpened') || {})[`${ws}/${cmd}`] });
+  stores.settle();
+  // url → its workspace when its page has that one's store, else ''. (A device keeps them apart the same way: there.js.)
+  const apart = (url) => { const cmd = hostIn(url); return cmd ? stores.apart(M.wsNow(), cmd) : ''; };
+  function storeOf(url, screen) {
+    if (!hostIn(url)) return '';
+    if (screen) return ownSession(M.wsNow(), `on-${screen}`);
+    const ws = apart(url), p = ws && ofWs(ws);
+    if (ws) { M.readySession(p); storeWs.set(require('electron').session.fromPartition(p), ws); }
+    return p;
+  }
+  // The workspaces' stores there are, for what clears them.
+  const kept = () => M.workspaces.items.concat(M.workspaces.archived).map((w) => ofWs(w.id)).filter((p) => fs.existsSync(path.join(require('electron').app.getPath('userData'), 'Partitions', p.slice(8))));
 
   // What its page would have sent out by itself (app-out.js): in its log, and in what an agent that plays it reads.
   // (Another Mac's app shown here isn't this one's of that name: nothing of it in its log.)
@@ -888,7 +905,7 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
     return { out: AREA, code: 64 };
   }
 
-  return { runner, serve, ipc, openApp, shot, playPage, isAlone: (ses) => alone.has(ses), storeOf, rows, sidebar, onItem, onFiles, onData, checkData, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
+  return { runner, serve, ipc, openApp, shot, playPage, isAlone: (ses) => alone.has(ses), storeOf, apart, kept, wsOfPage, rows, sidebar, onItem, onFiles, onData, checkData, appsCmd, userAppCmd, userApps, isUserApp, hostOf, hostIn, pageOf, logs: (ws, cmd) => logs.get(`${ws}:${cmd}`) || [], connFor };
 }
 
 const AREA = require('./pylon').AREA_HELP.apps;
