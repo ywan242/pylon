@@ -16,6 +16,13 @@ const kind = (p) => { try { const s = fs.lstatSync(p); return s.isSymbolicLink()
 // keys and mouse are Pylon's own window's), the user's services (systemd-run), Docker, and what systemd hands to Pylon alone.
 const OUT = () => ['/tmp/.X11-unix', `/run/user/${process.getuid()}`, '/run/credentials', '/run/dbus', '/run/docker.sock', '/run/containerd', '/run/podman'].map(KEEP.real).filter(kind);
 
+// What each AI is signed in with is a file here (a Mac has its Keychain): whoever reads it is signed in as the person. An
+// agent's own AI has to read its own, so its commands get a box inside that one (forCodex; Claude Code makes its own,
+// forClaude). Of the others the whole folder is closed: a file put in the place of a covered one would show.
+const SIGNED = { claude: () => [process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), '.credentials.json'], codex: () => [process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'auth.json'] };
+const signedFile = (ai) => path.join(...SIGNED[ai]());
+const signedOthers = (ai) => Object.keys(SIGNED).filter((x) => x !== ai).map((x) => SIGNED[x]()[0]);
+
 /* ---------- Can it be made here? ---------- */
 let good = false, no = '', asked = 0;
 function why() {
@@ -50,10 +57,11 @@ const cover = (p) => (kind(p) === 'dir' ? ['--perms', '0111', '--tmpfs', p] : ['
 const shutOff = (l) => l.filter((p) => kind(p) === 'dir').flatMap((p) => ['--remount-ro', p]);
 
 // For an agent, and what an agent made: closed to read and write, noWrite to write.
-function agent({ closed, noWrite }) {
+// ai: the AI that runs in it, whose own sign-in stays open to it.
+function agent({ closed, noWrite }, ai) {
   const ssh = path.join(os.homedir(), '.ssh');
   if ((noWrite || []).map(KEEP.real).includes(KEEP.real(ssh)) && !kind(ssh)) try { fs.mkdirSync(ssh, { mode: 0o700 }); } catch (e) { /* read-only: nobody else makes it either */ } // (one that isn't there can't be mounted, and an agent could make it)
-  const shut = outer((closed || []).filter(Boolean).map(KEEP.real).concat(OUT())).filter(kind);
+  const shut = outer((closed || []).filter(Boolean).concat(signedOthers(ai)).map(KEEP.real).concat(OUT())).filter(kind);
   const read = outer((noWrite || []).filter(Boolean).map(KEEP.real)).filter((p) => kind(p) && !shut.some((d) => inside(p, d)));
   return [...BASE, '--bind', '/', '/', ...OWN,
     // Each folder above them is mounted on itself: one renamed would take what's closed in it to a path nobody closed, and a mounted one can't be.
@@ -85,10 +93,10 @@ const LOOK = 'n=$1; shift; while [ "$n" -gt 0 ]; do [ "$(stat -c %d:%i -- "$1")"
 /* ---------- As seatbelt.js gives them ---------- */
 // true: Pylon's sandbox is the one here. Whether it can be made, wrap says.
 const available = () => true;
-function wrap(cmd, args, rules) {
+function wrap(cmd, args, rules, ai) {
   if (!rules) return [cmd, args];
   const n = why();
-  return n ? refuse(n) : [at(BWRAP), [...agent(rules), '--', cmd, ...args]];
+  return n ? refuse(n) : [at(BWRAP), [...agent(rules, ai), '--', cmd, ...args]];
 }
 function wrapHelper(cmd, args, rules) {
   if (!rules) return [cmd, args];
@@ -108,9 +116,22 @@ function noNet(cmd, args) {
 // the ways out are closed as folders.
 function forClaude(s) {
   s.network.allowAllUnixSockets = true;
-  s.filesystem.denyRead = s.filesystem.denyRead.concat(OUT());
-  s.filesystem.denyWrite = s.filesystem.denyWrite.concat(OUT());
+  const shut = OUT().concat(signedFile('claude'), signedOthers('claude'));
+  s.filesystem.denyRead = s.filesystem.denyRead.concat(shut);
+  s.filesystem.denyWrite = s.filesystem.denyWrite.concat(shut);
   return s;
 }
+// Its own tools for files aren't in that one: refused by name.
+const denyClaude = () => [signedFile('claude'), ...signedOthers('claude').map((d) => d + '/**')].flatMap((p) => ['Read', 'Write', 'Edit'].map((t) => `${t}(/${p})`));
+// Codex's box for what its agent does, inside Pylon's: all but its sign-in, writing where the person's own user can
+// (its home folder, temp, and disks). On a Mac there's none (codex.js).
+function forCodex() {
+  const may = (d) => { try { fs.accessSync(d, fs.constants.W_OK); return fs.statSync(d).isDirectory(); } catch (e) { return false; } };
+  const in1 = (d) => { try { return fs.readdirSync(d).map((n) => path.join(d, n)); } catch (e) { return []; } };
+  const writes = [os.homedir(), os.tmpdir(), ...in1('/').filter((d) => !/^\/(proc|dev|sys|run)$/.test(d)), ...['/mnt', '/media', '/srv', '/opt', '/var'].flatMap(in1)].filter(may).map(KEEP.real);
+  const all = Object.assign({ ':root': 'read' }, Object.fromEntries(writes.map((d) => [d, 'write'])), { [KEEP.real(signedFile('codex'))]: 'none' });
+  const q = JSON.stringify;
+  return ['-c', 'approval_policy="never"', '-c', 'default_permissions="pylon"', '-c', `permissions.pylon.filesystem={${Object.entries(all).map(([k, v]) => `${q(k)}=${q(v)}`).join(',')}}`, '-c', 'permissions.pylon.network={enabled=true}'];
+}
 
-module.exports = { wrap, wrapHelper, noNet, available, why, claudeWhy, forClaude, EXEC: '' };
+module.exports = { wrap, wrapHelper, noNet, available, why, claudeWhy, forClaude, denyClaude, forCodex, EXEC: '' };
