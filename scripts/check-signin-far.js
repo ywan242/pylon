@@ -64,11 +64,18 @@ async function cut() {
   const s = make('codex', codex('sleep 60 & wait')), ev = when(s, 'open'); await s.start(); await ev;
   const pid = s.proc.pid, there = () => { try { process.kill(-pid, 0); return true; } catch (e) { return false; } };
   s.quit(); await when(s, 'done');
-  assert.ok(fs.existsSync(s.file)); assert.ok(!there());
+  assert.ok(fs.existsSync(s.file));
+  // (All were ended at once, but one may take a moment to be gone: it's the system that takes it away.)
+  for (const t = Date.now(); there() && Date.now() - t < 5000;) await new Promise((r) => setTimeout(r, 5));
+  assert.ok(!there());
   if (process.platform !== 'linux') return;
-  const n = make('codex', codex('exit 0'));
+  const n = make('codex', codex('sleep 60 & wait'));
   assert.equal(n.said, 'Pylon restarted while you were signing in. Sign in again: the old code no longer works.');
+  // (Said once the new one is there.)
+  assert.equal(n.card().say, 'Getting ChatGPT ready…');
+  const next = when(n, 'open'); await n.start(true); await next;
   assert.equal(n.card().say, 'Pylon restarted while you were signing in. This is a new code.');
+  const end = when(n, 'done'); n.cancel(); await end;
 }
 assert.equal(needOf('claude', ['Assistant', 'Travel', 'Orders'], 'a', 1).say, 'Assistant and 2 more wait');
 Promise.all([paste(), type().then(cut)]).then(() => { console.log('Signing in on a server: all right.'); }, (e) => { console.error(e); process.exitCode = 1; })
