@@ -116,7 +116,7 @@ const TESTS = {
     x.moves = ways('on', { now: ['A'] }); await rest(30); assert.equal(gone(), 0); x.moved.length = 0;
     x.moves = ways('done'); x.there = 2; await wait(() => x.kept.r1.left === 2, 'the question'); assert.equal(gone(), 0); assert.equal(x.moved.length, 0);
     x.there = 0; x.moves = ways('done', { left: ['Shop/.env'] }); await wait(() => (x.kept.r1.leftFiles || []).length, 'the files'); assert.equal(gone(), 0);
-    assert.match(says(V(x.page.view().list[0]), 'r1'), /Left there, may hold keys: Shop\/\.env\.\\nIts last backup keeps it/);
+    assert.match(says(V(x.page.view().list[0]), 'r1'), /Left there, may hold keys: Shop\/\.env\\nIts last backup keeps it/);
     x.moves = ways('done'); await wait(() => gone() === 1, 'removed'); x.end();
   },
   async 'removing: what’s still on its way there is stopped first, and waited for'() {
@@ -132,9 +132,9 @@ const TESTS = {
     await x.page.act({ do: 'remove', id: 'r1', keep: true, now: true }); x.end(); assert.equal(x.did.length, 1); assert.deepEqual(x.forgot, ['h1']);
   },
   async 'removing: what no move takes along is asked about, also when there’s nothing else'() {
-    const x = mac(); x.rows = [{ ...ROW }]; x.kept.r1 = {}; x.gone = [{ ws: 'Shop', what: ['the folder Contracts', 'comments'] }];
+    const x = mac(); x.rows = [{ ...ROW }]; x.kept.r1 = {}; x.gone = [{ ws: 'Shop', what: ['Contracts', 'comments'] }];
     await x.page.act({ do: 'remove', id: 'r1', keep: true }); await wait(() => x.kept.r1.leftLost, 'the question'); await rest(30); assert.equal(x.did.length, 0);
-    assert.match(says(V(x.page.view().list[0]), 'r1'), /Doesn’t move from Shop: the folder Contracts; comments\.\\nIts last backup keeps them/);
+    assert.match(says(V(x.page.view().list[0]), 'r1'), /Left there from Shop: Contracts, comments\\nIts last backup keeps them/);
     await x.page.act({ do: 'stay', id: 'r1' }); assert.equal(x.kept.r1.leftLost, undefined); x.end();
   },
   async 'removing: not while something didn’t come back, nor while it doesn’t answer'() {

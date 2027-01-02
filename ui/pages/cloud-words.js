@@ -161,7 +161,7 @@ function cpOwn(v, r, ui, now) {
   return { title: r.title, back: true, live: cpLive(r), sections, fine: [] };
 }
 // lost: [{ ws, what: [in words] }], what no move takes along.
-const cpOnly = (a, p, files, lost) => [a + p > 0 && `${cpList([a && cpN(a, 'agent'), p && cpN(p, 'project')].filter(Boolean))} ${a + p === 1 ? 'is' : 'are'} only there and can’t move.`, files.length > 0 && `Left there, may hold keys: ${files.join(', ')}.`, ...lost.map((x) => `Doesn’t move from ${x.ws}: ${x.what.join('; ')}.`), `Its last backup keeps ${a + p + files.length + lost.reduce((n, x) => n + x.what.length, 0) === 1 ? 'it' : 'them'}.`].filter(Boolean).join('\n');
+const cpOnly = (a, p, files, lost) => [a + p > 0 && `${cpList([a && cpN(a, 'agent'), p && cpN(p, 'project')].filter(Boolean))} ${a + p === 1 ? 'is' : 'are'} only there and can’t move.`, files.length > 0 && `Left there, may hold keys: ${files.join(', ')}`, ...lost.map((x) => `Left there from ${x.ws}: ${x.what.join(', ')}`), `Its last backup keeps ${a + p + files.length + lost.reduce((n, x) => n + x.what.length, 0) === 1 ? 'it' : 'them'}.`].filter(Boolean).join('\n');
 // Being removed: the question, its agents on their way back, and what can go wrong with it.
 function cpLeaving(r, ui, x, now) {
   const t = `Remove ${r.title}?`, no = { label: 'Cancel', cls: 'quiet', x: x({ do: 'stay' }) }, go = (label, more) => ({ label, cls: 'danger', x: x({ do: 'remove', keep: true, ...more }) }), l = r.leaving;

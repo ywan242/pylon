@@ -75,8 +75,8 @@ const some = (l) => `${l.slice(0, 8).join(', ')}${l.length > 8 ? ` and ${l.lengt
 // What would be lost with this Pylon, as it doesn't go: the user's own, not what can be set again in a moment (links, pins, a yes).
 // o: { tasks: one-off jobs, agents, projects: archived ones, aside: the names of projects with something set aside }. → in words
 function lost(B, o) {
-  const n = (k, one, more) => (k ? [k === 1 ? one : `${k} ${more}`] : []), named = (w, l) => (l.length ? [`the ${w}${l.length === 1 ? '' : 's'} ${some(l)}`] : []);
-  return [...named('folder', others(B)), ...named('file', besides(B)), ...(filled(path.join(B.dir, 'Downloads')) ? ['Downloads'] : []), ...(commented(B) ? ['comments'] : []),
+  const n = (k, one, more) => (k ? [k === 1 ? one : `${k} ${more}`] : []), l = others(B).concat(besides(B));
+  return [...(l.length ? [some(l)] : []), ...(filled(path.join(B.dir, 'Downloads')) ? ['Downloads'] : []), ...(commented(B) ? ['comments'] : []),
     ...n(o.tasks, 'a one-off job', 'one-off jobs'), ...n(o.agents, 'an archived agent', 'archived agents'), ...n(o.projects, 'an archived project', 'archived projects'), ...(o.aside.length ? [`what was set aside in ${some(o.aside)}`] : [])];
 }
 const commented = (B) => B.comments.list.length > 0 || Object.values(B.comments.drafts).some((l) => (l || []).length > 0);

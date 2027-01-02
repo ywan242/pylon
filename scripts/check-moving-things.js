@@ -67,7 +67,7 @@ function pylon(name, id) {
   ok(same(S.apps.items('tally'), { a: { n: 1 } }) && read(srv, 'Apps/tally/data/n.json') === '1' && read(srv, 'Apps/tally/.pylon/local.json') === null, 'an app');
   ok(S.calendar.entries.map((e) => e.title).sort().join() === 'Call,Day off,Fair,Server’s own' && S.calendar.cal('work').name === 'Shop work', `the calendar: ${S.calendar.entries.map((e) => e.title)}`);
   const none = { tasks: 0, agents: 0, projects: 0, aside: [] }, bare = T.lost(S, none).join(); write(srv, 'Contracts/rent.txt', 'signed'); write(srv, 'plan.txt', 'x'); S.comments.list.push({ id: 'c1' });
-  const lost = T.lost(S, { tasks: 2, agents: 1, projects: 0, aside: ['Site'] }); ok(!/Contracts|comments/.test(bare) && ['the folder Contracts', 'the file plan.txt', 'comments', '2 one-off jobs', 'an archived agent', 'what was set aside in Site'].every((x) => lost.includes(x)), `what would be lost: ${bare} / ${lost}`);
+  const lost = T.lost(S, { tasks: 2, agents: 1, projects: 0, aside: ['Site'] }); ok(!/Contracts|comments/.test(bare) && ['Contracts, plan.txt', 'comments', '2 one-off jobs', 'an archived agent', 'what was set aside in Site'].every((x) => lost.includes(x)), `what would be lost: ${bare} / ${lost}`);
   for (const f of ['Contracts', 'plan.txt']) fs.rmSync(path.join(srv.dir, f), { recursive: true }); S.comments.list.pop();
   ok(['Downloads', 'What’s pinned'].every((x) => r.stays.includes(x)) && r.stays.some((x) => /^Which connection/.test(x)), `what stays: ${r.stays}`);
   ok(read(srv, 'Downloads/x.zip') === null && read(srv, 'Designs/.trash/Old/design.json') === null, 'something went that stays');
