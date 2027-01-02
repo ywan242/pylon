@@ -43,7 +43,7 @@ const isEssential = (c) => !!(c && c.kind === 'app' && APPS[c.app] && APPS[c.app
 function serverAt(x) {
   const host = String(x.host || '').trim(), user = String(x.user || '').trim(), port = Number(x.port || 22);
   if (!/^[a-z0-9._][a-z0-9._-]*$/i.test(host)) throw new Error('Give the SSH host, like 10.0.4.21 or prod.example.com.');
-  if (/^-|[\s\p{Cc}]/u.test(user)) throw new Error('Give the user you sign in as, like ubuntu: no spaces, and not beginning with “-”.');
+  if (/^-|[^\S ]|\p{Cc}/u.test(user)) throw new Error('Give the user you sign in as, like ubuntu: on one line, not beginning with “-”.'); // (“Ann Lee” is one, on Windows)
   if (!(Number.isInteger(port) && port > 0 && port < 65536)) throw new Error('The port is a number from 1 to 65535.');
   return { host, user, port };
 }

@@ -252,7 +252,7 @@ function removeConn(id, keep, by, slip) {
 async function endSsh(c) {
   const tm = terms.get(c.id);
   if (tm && tm.proc) tm.proc.kill('SIGHUP');
-  await new Promise((r) => execFile('/usr/bin/ssh', ['-S', pylon.sockOf(c), '-O', 'exit', pylon.target(c)], { timeout: 8000 }, () => r()));
+  await new Promise((r) => execFile('/usr/bin/ssh', ['-S', pylon.sockOf(c), '-O', 'exit', ...pylon.sshTo(c)], { timeout: 8000 }, () => r()));
 }
 // A key no connection uses any more goes from the vault; one another still uses stays.
 function dropSecret(sid) {
