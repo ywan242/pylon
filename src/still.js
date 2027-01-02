@@ -8,7 +8,10 @@ const fs = require('fs');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
 
+const LINUX = process.platform === 'linux';
 const HOLDER = path.join(__dirname, 'holder.js');
+// (On a server an agent may have begun under the version before, whose holder is in another folder: as server/pylon-root has it.)
+const held = (command) => (LINUX ? /\/src\/holder\.js /.test(command) : command.includes(HOLDER));
 const num = (k, d) => Number(process.env[k]) || d; // (shorter, in a test)
 const BEAT = num('PYLON_STILL_BEAT', 5000), STILL = num('PYLON_STILL_STILL', 90000), AGAIN = num('PYLON_STILL_AGAIN', 45000);
 
@@ -49,6 +52,12 @@ function watch(pid, file, args) {
   let at = 0, from = 0, sample = ''; // when its graphics process was ended, since when it stood still, and where
   const run = (cmd, a) => new Promise((r) => execFile(cmd, a, { timeout: 60000, maxBuffer: 5e7 }, (e, out) => r(String(out || ''))));
   const isIt = async (p, what) => (await run('/bin/ps', ['-ww', '-o', 'command=', '-p', String(p)])).includes(what); // (a number may be another program's by now)
+  // Is Pylon there still, and not another program with its number? A Mac goes by its command. On a server that's written by
+  // another way (/opt/pylon/current/…, a link) than Pylon knows itself by, and the next version's is the same: there it goes by
+  // when it began, which Linux counts in 1/100 s since the machine's start. (Z, X: it has ended, only not been cleared away.)
+  const began = () => { try { const l = fs.readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^.*\) /s, '').split(' '); return /[ZX]/.test(l[0]) ? '' : l[19]; } catch (e) { return ''; } };
+  const first = LINUX ? began() : '';
+  const there = async () => (LINUX ? !!first && began() === first : isIt(pid, args[0]));
   const moving = () => { // it answers again
     if (!at || busy || last <= at) return;
     process.stdout.write(`${JSON.stringify({ from, at: last, did: 'it went on once its graphics process was ended', sample })}\n`);
@@ -78,7 +87,7 @@ function watch(pid, file, args) {
     const all = new Set();
     for (let i = 0, more = true; more && i < 10; i++) {
       more = false;
-      const l = (await run('/bin/ps', ['-axwwo', 'pid=,ppid=,command='])).split('\n').filter((x) => !x.includes(HOLDER)).map((x) => x.trim().split(/\s+/, 2).map(Number));
+      const l = (await run('/bin/ps', ['-axwwo', 'pid=,ppid=,command='])).split('\n').filter((x) => !held(x)).map((x) => x.trim().split(/\s+/, 2).map(Number));
       for (let found = true; found;) {
         found = false;
         for (const [p, up] of l) if (p > 1 && p !== process.pid && up !== process.pid && !all.has(p) && (up === pid || all.has(up))) { all.add(p); found = more = true; try { process.kill(p, 'SIGSTOP'); } catch (e) { /* gone */ } }
@@ -88,13 +97,13 @@ function watch(pid, file, args) {
   }
   async function again() { // then: all of it
     if (last > at) return;
-    if (gone || !await isIt(pid, args[0])) process.exit(0);
+    if (gone || !await there()) process.exit(0);
     const kids = await under();
     if (gone || last > at) { for (const p of kids) try { process.kill(p, 'SIGCONT'); } catch (e) { /* gone */ } return; } // it went on after all
     fs.writeFileSync(file, JSON.stringify({ from, at: Date.now(), did: 'ending its graphics process didn’t help, so it was started again', sample }));
     for (const p of [pid].concat(kids)) try { process.kill(p, 'SIGKILL'); } catch (e) { /* gone */ }
     // Only once it's really gone: the new one would find the old one's lock, and quit.
-    do await new Promise((r) => setTimeout(r, 1000)); while (await isIt(pid, args[0]));
+    do await new Promise((r) => setTimeout(r, 1000)); while (await there());
     const env = Object.assign({}, process.env);
     delete env.ELECTRON_RUN_AS_NODE;
     if (!env.PYLON_TEST_COPY && !env.PYLON_SERVER) spawn(args[0], args.slice(1), { env, detached: true, stdio: 'ignore' }).unref(); // (a test copy only ends: who started it wouldn't know the new one; on a server its service starts it)
