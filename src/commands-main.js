@@ -5,6 +5,7 @@ const NEEDS = require('./needs');
 const { clipboard, systemPreferences } = require('electron');
 const SCR = require('./screens');
 const ORDER = require('./order');
+const { fileWords } = require('./file-words');
 // Handed in (main.js, give):
 //   agents-main: agentsLive renameTask deleteTask agentMake agentMove agentUnder
 //   asks-main: answer asksLive refusals keepOk stillWaiting
@@ -70,11 +71,24 @@ function take(o) {
     visitMove = visitMove, projectList = projectList, taskList = taskList } = o);
 }
 
+// What a command says is done is on the disk before it says so, whatever happens to Pylon next. Only what the command itself
+// changed in the tasks (an agent made, moved, renamed…): the rest of them is written within a second (connections.js).
+let listening = false;
+function listen() { if (listening) return; listening = true; conns.on('tasks', () => { const s = cmdScope.getStore(); if (s) s.changed = true; }); }
+function onDisk(scope, r) {
+  if (!scope.changed || !r) return r;
+  try { conns.flushTasks(); return r; } catch (e) {
+    console.error('Saving tasks:', e.message); conns.saveTasks();
+    return Object.assign({}, r, { out: `${r.out || ''}\nBut it couldn’t be saved: ${fileWords(e.message)} Don’t do it again: Pylon keeps trying to save it. If Pylon closes before that works, it’s gone. Tell the user.`.trim(), code: r.code || 1 });
+  }
+}
 // One pyl command, in a scope of its own. waits: told as it begins and ends to wait for the user (did.js).
 function pylDo(body, signal, note, waits) {
   const scope = { prompts: new Set(), task: body.task && conns.task(body.task) ? String(body.task) : '', trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '', argv: Array.isArray(body.argv) ? body.argv.map(String) : [], cwd: typeof body.cwd === 'string' ? body.cwd : '', signal, waits };
   if (signal) signal.addEventListener('abort', () => { for (const id of scope.prompts) answer(id, asksLive(id) ? 'gone' : null); });
-  const began = Date.now(), ended = (r) => {
+  listen();
+  const began = Date.now(), ended = (x) => {
+    const r = onDisk(scope, x);
     USE.command(scope.task, scope.argv, r, scope.threw, scope.waited ? undefined : Date.now() - began);
     if (scope.task && NEEDS.theirs(r, scope.argv[0], scope.no || scope.kept)) refusals.set(scope.task, (refusals.get(scope.task) || []).slice(-19).concat([{ out: r.out, code: r.code, at: Date.now() }]));
     return r;
@@ -82,7 +96,7 @@ function pylDo(body, signal, note, waits) {
   return cmdScope.run(scope, () => pylon.command(scope.argv, Object.assign(pylContext(body, note), { signal }))).then((r) => {
     if (!scope.kept) return ended(r);
     // (One it did get a yes for on the way counts for the next try: nothing was done with it yet.)
-    for (const x of scope.oks || []) keepOk(...x);
+    for (const x of scope.oks || []) { keepOk(...x); scope.changed = true; }
     return ended(!scope.no && r && r.code ? NEEDS.late(r) : r);
   }, (e) => { USE.command(scope.task, scope.argv, { code: 1 }, e, Date.now() - began); throw e; });
 }
