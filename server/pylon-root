@@ -90,8 +90,9 @@ look() {
   fi
   chown -R root:root "$T/x"; chmod -R go-w "$T/x"; chmod 755 "$T/x"
   chmod 4755 "$T/x/node_modules/electron/dist/chrome-sandbox"
-  # What this version needs of the system and the one before didn't: there before it starts.
-  if ! bash "$T/x/server/setup.sh" packages; then rm -rf "$T"; tell "$v" 'What it needs couldn’t be installed.'; return 1; fi
+  # What this version needs of the system and the one before didn't: there before it starts. (The first one: install does it,
+  # once Cloud hears how it goes.)
+  if [ -n "$have" ] && ! bash "$T/x/server/setup.sh" packages; then rm -rf "$T"; tell "$v" 'What it needs couldn’t be installed.'; return 1; fi
   sync -f "$D"; rm -rf "${D:?}/$v"; mv "$T/x" "$D/$v"; rm -rf "$T"
   put next "$v"; tell "$v" ''
   say "Pylon $v is ready."
