@@ -30,7 +30,7 @@ module.exports = ({ root, HOME, ok, sandbox }) => {
     const h = path.join(root, full ? 'mac full' : 'mac bare'), at = (n) => path.join(h, n), put = (n, text) => { fs.mkdirSync(path.dirname(at(n)), { recursive: true }); fs.writeFileSync(at(n), text); }, where = full ? 'there' : 'not there';
     fs.mkdirSync(at('Library'), { recursive: true }); process.env.HOME = h;
     if (full) {
-      for (const x of HOME.LIST()) if (/(^|\/)(hooks|skills|agents|commands|plugins|rules|sidecars|shell-snapshots|session-env|output-styles|workflows|prompts|LaunchAgents|fish|git|\.agents|\.\w+_sessions)$/.test(x.at)) put(x.at + '/one', 'mine'); else put(x.at, '# mine\n');
+      for (const x of HOME.LIST()) if (/(^|\/)(hooks|skills|agents|commands|plugins|rules|sidecars|builtin|shell-snapshots|session-env|output-styles|workflows|prompts|LaunchAgents|fish|git|\.agents|\.\w+_sessions)$/.test(x.at)) put(x.at + '/one', 'mine'); else put(x.at, '# mine\n');
       // The person's dotfiles kept together, a folder of them too, and what those name.
       fs.rmSync(at('.zshrc')); fs.rmSync(at('.config'), { recursive: true }); put('dot/git/config', '[include]\n  path = ~/.git-work\n[core]\n  hooksPath = ~/.hooks\n'); fs.symlinkSync('dot', at('.config'));
       put('dot/zshrc', 'export ZSH="$HOME/.oh-my-zsh"\nsource $ZSH/oh-my-zsh.sh\nfor f in ~/.zshrc.d/*.zsh; do\n  source "$f"\ndone\nfor d in ~/projects/*; do echo "$d"; done\nfor f in ~/projects/*/env.sh; do source "$f"; done\n[ -f ~/.fzf.zsh ] && source ~/.fzf.zsh\n'); fs.symlinkSync('zlink', at('.zshrc')); fs.symlinkSync('dot/zshrc', at('zlink'));
@@ -55,7 +55,7 @@ module.exports = ({ root, HOME, ok, sandbox }) => {
     HOME.ready('codex'); ok(now() === (full ? '' : '.codex folder, .config folder'), `on a Mac (${where}) Pylon made for Codex: ${now()}`);
     HOME.ready('antigravity'); ok(now() === (full ? '' : '.codex folder, .config folder, .gemini folder, .gemini/antigravity-cli folder, .gemini/config folder'), `on a Mac (${where}) Pylon made for Antigravity: ${now()}`);
     for (const n of ['antigravity-cli/conversations/a.db', 'antigravity-cli/antigravity-oauth-token', 'antigravity-cli/log/a.log', 'config/projects/a.json']) ok(!HOME.refused(at('.gemini/' + n)), `on a Mac (${where}) Antigravity’s own ~/.gemini/${n} is closed`);
-    for (const n of ['GEMINI.md', 'config/hooks.json', 'config/mcp_config.json', 'antigravity-cli/plugins/a/hooks.json', 'antigravity-cli/settings.json']) ok(HOME.refused(at('.gemini/' + n)), `on a Mac (${where}) ~/.gemini/${n}, which Antigravity obeys, is open`);
+    for (const n of ['GEMINI.md', 'config/hooks.json', 'config/mcp_config.json', 'antigravity-cli/plugins/a/hooks.json', 'antigravity-cli/builtin/plugins/swarm/mcp_config.json', 'antigravity-cli/settings.json']) ok(HOME.refused(at('.gemini/' + n)), `on a Mac (${where}) ~/.gemini/${n}, which Antigravity obeys, is open`);
     ok(HOME.forMac().shut.includes(at(full ? 'dot/git' : '.config/git')) && !HOME.forMac().names.includes(at('.config')) === !full, `on a Mac (${where}) git’s settings are open in ~/.config`);
     if (!full) for (const d of ['.config', '.codex']) ok(!HOME.refused(at(d + '/gh/hosts.yml')), `on a Mac what’s free in ~/${d} is closed`);
     before = tree(h); ({ shut, names } = HOME.forMac());

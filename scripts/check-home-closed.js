@@ -75,7 +75,7 @@ try {
     for (const [c, back] of [['source ~/.bashrc; git push', 'git@github.com: Permission denied (publickey).'], ['. ~/.nvm/nvm.sh && npm run build', "Error: EACCES: permission denied, open '/etc/x'"], ['cat ~/.gitconfig; touch /x', `${home}/.bashrc\ntouch: /x: Operation not permitted`]])
       ok(!HOME.shutCommand(c, back), `on ${on} the wrong reason for: ${back}`);
     ok(/^~\/\.bashrc is closed/.test(HOME.shutCommand('sh install.sh', `one\ninstall.sh: line 3: ${home}/.bashrc: Operation not permitted`)), `on ${on} no word about a closed file a script was refused`);
-    for (const n of ['.claude/shell-snapshots', '.claude/session-env', '.claude/.config.json', '.claude/AGENTS.md', '.mcp.json', '.codex/work.config.toml']) ok(HOME.closed().includes(at(n)) && HOME.refused(at(n)), `on ${on} ~/${n} is open`);
+    for (const n of ['.claude/shell-snapshots', '.claude/session-env', '.claude/.config.json', '.claude/AGENTS.md', '.claude/loop.md', '.mcp.json', '.codex/work.config.toml']) ok(HOME.closed().includes(at(n)) && HOME.refused(at(n)), `on ${on} ~/${n} is open`);
     for (const n of ['.claude/projects', '.claude/sessions', '.codex/sessions']) ok(!HOME.refused(at(n)), `on ${on} ~/${n} is closed`);
   });
   // What Pylon itself writes for an agent, at a path it names: no sandbox is round that (pylon.js mayTouch, guard.js).

@@ -92,7 +92,8 @@ outside every sandbox. `src/home-closed.js` has the one list, a server's too (do
   settings; `~/.codex` for Codex; `~/.gemini`, its `config` and its `antigravity-cli` for Antigravity. Those two don't start
   without. Claude Code makes `~/.claude`, outside. Only where there's nothing at all, and in the account's own home folder only
   by the person's Pylon, never by a copy or a script.
-- Of `~/.gemini` only what Antigravity obeys is closed (hooks, MCP servers, plugins, skills, rules, instructions, settings), as its
+- Of `~/.gemini` only what Antigravity obeys is closed (hooks, MCP servers, plugins, skills, those it comes with
+  too, rules, instructions, settings), as its
   program runs in the box whole: its sign-in, conversations, projects and log are its own to write. What it would save to a
   closed file itself (an MCP server or plugin added by an agent's command) fails; in the person's terminal it works.
 - A file that's a link is closed where it leads, and the links on the way stay as they are. What `.zshrc` takes in from

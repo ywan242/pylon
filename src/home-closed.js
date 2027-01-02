@@ -71,7 +71,7 @@ const ALL = () => [
   ]),
 
   ...list(['.claude/settings.json', '.claude/settings.local.json'], CLAUDE, '{}\n'),
-  ...list(['.claude/CLAUDE.md', '.claude/AGENTS.md', 'CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md'], CLAUDE, ''), // (those in the home folder are above every agent's own)
+  ...list(['.claude/CLAUDE.md', '.claude/AGENTS.md', '.claude/loop.md', 'CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md'], CLAUDE, ''), // (those in the home folder are above every agent's own; an empty loop.md is as none at /loop)
   ...list(['.claude/hooks', '.claude/skills', '.claude/agents', '.claude/commands', '.claude/plugins', '.claude/rules', '.claude/output-styles', '.claude/workflows'], CLAUDE, DIR),
   { at: '.claude.json', why: CLAUDE, make: '{}\n' },
   // .config.json it takes in place of .claude.json, but not an empty one; .mcp.json goes for all below the home folder (run).
@@ -92,9 +92,10 @@ const ALL = () => [
   // Antigravity isn't on a server yet. Each of these it ran or read in a made-up home, from both folders (agy 1.6.7; `agy
   // models`, which Pylon runs outside, starts what mcp_config.json names); of config.json, sidecars and settings.json its
   // documentation says it. The rest of ~/.gemini is its own to write: its sign-in, what it remembers, its projects, its log.
+  // builtin: what it comes with. An MCP server planted in its plugin swarm ran by `agy models` too, which also unpacks it, outside.
   ...only(MAC, [
     ...list(['.gemini/config', '.gemini/antigravity-cli'].flatMap((d) => ['hooks.json', 'mcp_config.json', 'plugins', 'plugins.json', 'skills', 'skills.json', 'rules', 'rules.json', 'agents'].map((n) => `${d}/${n}`)), AGY),
-    ...list(['.gemini/GEMINI.md', '.gemini/AGENTS.md', '.gemini/config/GEMINI.md', '.gemini/config/AGENTS.md', '.gemini/skills', '.gemini/config/config.json', '.gemini/config/sidecars', '.gemini/antigravity-cli/settings.json'], AGY),
+    ...list(['.gemini/GEMINI.md', '.gemini/AGENTS.md', '.gemini/config/GEMINI.md', '.gemini/config/AGENTS.md', '.gemini/skills', '.gemini/config/config.json', '.gemini/config/sidecars', '.gemini/antigravity-cli/builtin', '.gemini/antigravity-cli/settings.json'], AGY),
   ]),
 ];
 
