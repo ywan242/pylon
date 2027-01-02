@@ -478,7 +478,13 @@ function lib() {
   }
   // The other places to click an element after the pointer moved onto it (a hover can show buttons
   // over it: a mail row's Archive), and whether a place is still the element itself.
-  function spotsOf(r) { const el = handle(get(r)), o = offset(el); return spots(el, el.getBoundingClientRect()).slice(0, 14).map(([px, py]) => [Math.round(px + o.x), Math.round(py + o.y)]); }
+  function spotsOf(r) {
+    const el = handle(get(r)), o = offset(el), b = el.getBoundingClientRect();
+    // Small controls only have a centre. It can move as the page settles.
+    const x = b.left + b.width / 2, y = b.top + b.height / 2;
+    if (b.width * b.height <= 400) return b.width && b.height && ownAt(el, x, y) ? [[Math.round(x + o.x), Math.round(y + o.y)]] : [];
+    return spots(el, b).slice(0, 14).map(([px, py]) => [Math.round(px + o.x), Math.round(py + o.y)]);
+  }
   function stillOn(r, px, py) { const el = handle(get(r)), o = offset(el); return ownAt(el, px - o.x, py - o.y) && !overAt(el, px - o.x, py - o.y); }
   // Something over the frame el is in, at el's point there: what it is ('' when nothing is).
   function overAt(el, x, y) {
