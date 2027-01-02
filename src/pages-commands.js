@@ -1062,7 +1062,7 @@ async function pageCommand(t, cmd, arg) {
     }
     // Settings
     case 'settings-get': return { settings: settings.all, kinds: KINDS };
-    case 'settings-set': { if (['pylonProject', 'sharedWs', 'email', 'emailWas', 'emailHad', 'emailConn', 'emailHalf', 'emailKept', 'emailShut', 'emailOwn', 'emailThen'].includes(String(a.key).split('.')[0])) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'emailMail') { mailNow().mail(); pushState(); } if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
+    case 'settings-set': { if (['pylonProject', 'sharedWs', 'email', 'emailWas', 'emailHad', 'emailConn', 'emailHalf', 'emailKept', 'emailShut', 'emailOwn', 'emailThen', 'signUps'].includes(String(a.key).split('.')[0])) throw new Error('Not from a page.'); const r = settings.set(a.key, a.value); if (a.key === 'emailMail') { mailNow().mail(); pushState(); } if (a.key === 'agent') checkSetup(); if (a.key === 'keepAwake' && devices) devices.awake(); return r; }
     case 'status': return agentStatus();
     // How much of each AI's plan is used (aiusage-main.js): what's known now; the event ai-usage has what's new.
     case 'ai-usage': return usageAsk();

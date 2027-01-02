@@ -421,7 +421,7 @@ async function start() {
   makeMail();
   pylon = makePylon({
     threw: (e) => { const s = cmdScope.getStore(); if (s) s.threw = e; }, // (where a command's error came from: src/usage.js)
-    email: Object.assign(mailNow(), { ask: emailCard, code: mailCode, signedUp }),
+    email: Object.assign(mailNow(), { ask: emailCard, code: mailCode, signedUp, box: (ws, ctx) => scriptBox([ws], ctx, [ctx.task]) }),
     // The other workspaces' folders, closed to a task's agent (one that changes Pylon reads them all).
     shutTo,
     signedInLate: (id, name) => lateSaid(id, `Signed in to ${name}`, `[The user signed in to ${name}, from the card that stayed open.]\n\n[From Pylon: carry on with what needed it.]`),

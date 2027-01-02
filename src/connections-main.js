@@ -11,6 +11,7 @@ const KEYSITE = require('./key-site');
 const { titleOf } = require('./settingup');
 const { nameTask } = require('./claude');
 const { asksPassword } = require('./signed-out');
+const { placesOf } = require('./mail-box');
 const fs = require('fs');
 // Handed in (main.js, give):
 //   agents-main: deleteTask
@@ -166,6 +167,8 @@ function applyConnInfo(id, d) {
     const ws = Array.from(new Set(d.workspaces.map((x) => { const v = String(x).trim().toLowerCase(); const w = all.find((y) => y.id === v || y.name.toLowerCase() === v); return w && w.id; }).filter(Boolean)));
     if (ws.length && ws.join() !== wsOf(c).join()) patch.ws = ws;
   }
+  const mail = placesOf(d.mail);
+  if (mail.join() !== (c.mail || []).join()) patch.mail = mail;
   if (Object.keys(patch).length) conns.update(c.id, patch); else conns.writeInfos();
   pushState();
 }

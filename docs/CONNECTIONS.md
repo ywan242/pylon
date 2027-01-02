@@ -47,7 +47,7 @@ far it is (`c.setup`, src/settingup.js), and its page, the Connections list and 
 The user signs in, or makes the account, on the site's own page beside the conversation (`waitForSignIn`,
 src/pylon.js; the card: `signInCard`, src/signin-main.js). The panel opens at it, and the agent's command goes on by itself
 once they're in. A setup makes the account itself when its job
-says there is none yet or asks for a new one (SETUP_SYSTEM; `pyl email signup --as` for an address the user named); when nothing says so, they
+says there is none yet or asks for a new one (SETUP_SYSTEM; `pyl email signup --as` for an address the job named); when nothing says so, they
 sign in or sign up on that page. An agent takes its own card back with `needs-sign-in --stop` (`takeBack`, src/pylon.js). The card says what to do on that page, and a click on it opens the page;
 with a password in the vault, its Sign in fills it in and sends it (`fillAndSend`, src/sites-main.js).
 Sign-ins are shared by all pages, so after signing in to Google once, a site's "Continue with Google" is a click.
@@ -84,6 +84,14 @@ Google connections of the user's own in the shared store share the email's sign-
 "Stop using it" in place of "Sign out": Google stays signed in for them, and they're named under it (`others`). Once
 the last one is removed and no email is chosen, Pylon signs Google out (`left`), as nothing would show that sign-in.
 Other sites stay signed in; their next "Continue with Google" asks for Google again.
+
+An address the agents manage (billing@shop.com) needs no one: the connection its mail arrives with says so in its connection.json
+(`"mail": ["shop.com"]`) and has a function `mail` that lists and reads it. `pyl email confirm` runs that itself, only reading
+(src/mail-box.js), and takes from it only what it would from the user's mail: the service's own new message since the sign-up
+began, to that address, its code or link never shown. A list marks mail whose sender can't be trusted `"forged": true`. None named: the user's own address.
+A sign-up under way is kept in the setting `signUps`, so it goes on when Pylon reopens: when it began, its address, its password's
+place in the vault (`new-password` types the same one on the page to sign in after). An address that has an account already, by
+the page or the service's email: nobody signs up twice; it's put to the user with `needs-sign-in`.
 
 The mail of every address signed out of that way (`emailShut`) stays closed to agents, through any connection, also while
 another email is in use: until that address is chosen again or Pylon signs Google out. The user's own Gmail connection

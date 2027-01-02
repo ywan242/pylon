@@ -21,6 +21,8 @@ const { activity } = require('./activity');
 const path = require('path');
 const AWS = require('./aws-sign');
 const MK = require('./made-keys');
+const { makeBoxes } = require('./mail-box');
+const { siteOf: wholeSite } = require('./chrome'); // (of a host, shop.co.uk too)
 const { isEssential, APPS, inWs, wsOf: CWS } = require('./connections');
 const AS = require('./assistant');
 const SV = require('./services');
@@ -356,7 +358,8 @@ Times are UTC. Long answers: > <file>, then search it.`,
   pyl email signup <conn> [--as <address>]   before you fill in a sign-up on the connection's site
                                              (pyl add web <address> first): the name and address to
                                              use. Not known yet: the user signs in on a card.
-                                             --as: the address the user wants for it, when it's another
+                                             --as: the address the job names, when it's another: one the
+                                             agents manage too (billing@shop.com)
   pyl web <conn> new-password                the form's password: Pylon makes one, types it and
                                              keeps it in the vault, unseen
   pyl email confirm <conn>                   the code or link the service emails: Pylon waits for the
@@ -365,6 +368,11 @@ Times are UTC. Long answers: > <file>, then search it.`,
   pyl email mail                             to read or write their mail: its connection, once they've
                                              signed in
   pyl email done <conn>                      once the account works: tells the user, in one line
+
+An address the agents manage: confirm needs no one when a connection says it gets its mail. Its
+connection.json (pyl memo help) has "mail": ["shop.com"] (all there; or whole addresses), and its function
+mail prints what came in, as JSON [{"id", "title", "from", "to", "at"}], and with read <id> one mail: its
+lines, an empty line, its text or HTML. pyl email lists those addresses. None named: the user's own.
 
 Once the user is signed in to their mail (pyl email says so), a site's "Continue with Google" works too,
 with no password or email to confirm. They accepted, once, that agents accept services' terms. Anything that costs money
@@ -505,7 +513,8 @@ The memo is a file, MEMO.md in the connection's folder: edit it directly. add is
   "- \`name\`: how (the pyl commands or steps) (tested <date>)", what went wrong and how to avoid it under Pitfalls.
   Merge repeats; a number that has changed is changed, not added to.
   Beside it, connection.json has the connection's name, what it's for ("about": pyl list shows it, and finds
-  it by it) and the workspaces it's in (by name or id): edit it directly. Every connection has a folder there,
+  it by it) and the workspaces it's in (by name or id): edit it directly. One that gets mail for addresses
+  of the agents' own says so there too: "mail": ["shop.com"] (pyl email help). Every connection has a folder there,
   also those not in this workspace. Its address and keys aren't in it: those change through pyl.`,
 
   web: `pyl web — a connection's website, in its own tab, signed in. The user can watch.
@@ -5709,17 +5718,20 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       : r.no ? { out: 'The user didn’t connect it. Don’t ask again unless they do.', code: 2 }
         : { out: r.end === 'old' ? 'The code ran out after 10 minutes, unused. Run it again when the user is at the laptop.' : `Not connected: ${r.end}`, code: r.end === 'old' ? 6 : 1 };
   }
-  // Signing up as the user: with their name and address, confirmed from their mail (src/email.js).
+  // Signing up as the user: with their name and address, confirmed from their mail (src/email.js), or with an address the
+  // agents manage, confirmed from where its mail arrives (src/mail-box.js).
+  const boxes = makeBoxes({ conns, usable, run: tileRun, fnList, wsOf, box: o.email ? o.email.box : () => ({}) });
   async function emailCmd(argv, who, ctx) {
     const as_ = argv.indexOf('--as'), other = as_ >= 0 ? String(argv[as_ + 1] || '').trim().toLowerCase() : '';
     if (as_ >= 0) { if (argv[0] !== 'signup' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(other)) return { out: 'pyl email signup <conn> --as <address>: an email address of the user’s.', code: 64 }; argv = argv.filter((a, i) => i !== as_ && i !== as_ + 1); }
     const E = o.email, [what, name] = argv, me = () => E.me(), user = () => E.who();
     const as = () => `Name: ${user().name || '(none on the Google account: ask with pyl ask)'}\nEmail: ${user().address}`;
     if (!what) {
-      if (!user()) return { out: 'The user has no email here yet. pyl email signup <conn> asks them to sign in, once.', code: 0 };
-      if (!me()) return { out: `${as()}\nTheir mail: not signed in to. pyl email confirm <conn> and pyl email mail ask them to, once.`, code: 0 };
+      const l = boxes.all(ctx), ours = l.length ? `\nAddresses of your own (--as): ${l.map((c) => `${c.mail.map((m) => (m.includes('@') ? m : `any at ${m}`)).join(', ')} · arrives with ${c.id}`).join('; ')}` : '';
+      if (!user()) return { out: 'The user has no email here yet. pyl email signup <conn> asks them to sign in, once.' + ours, code: 0 };
+      if (!me()) return { out: `${as()}\nTheir mail: not signed in to. pyl email confirm <conn> and pyl email mail ask them to, once.${ours}`, code: 0 };
       const v = E.view(), g = [E.gmail()].find((c) => c && usable(c, ctx)), mine = E.own().filter((c) => usable(c, ctx));
-      return { out: `${as()}\nConfirming sign-ups by email: ${v.confirm ? 'on' : 'off, the user enters the codes'}\nTheir mail: ${v.mail && g ? `yours to read and write, connection ${g.id} (pyl memo ${g.id})` : mine.length ? `through the user's own connection ${mine.map((c) => c.id).join(', ')}, which may show another address` : v.mail ? 'no connection in this workspace' : 'not for agents'}`, code: 0 };
+      return { out: `${as()}\nConfirming sign-ups by email: ${v.confirm ? 'on' : 'off, the user enters the codes'}\nTheir mail: ${v.mail && g ? `yours to read and write, connection ${g.id} (pyl memo ${g.id})` : mine.length ? `through the user's own connection ${mine.map((c) => c.id).join(', ')}, which may show another address` : v.mail ? 'no connection in this workspace' : 'not for agents'}${ours}`, code: 0 };
     }
     // Signed in to the mail, or signed in again: null, or what to tell the agent.
     const signIn = async (c, why) => { // c: the service it's for; none for the mail itself
@@ -5742,38 +5754,59 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const conn = name && conns.find(name);
     if (!conn || conn.kind !== 'web') return { out: noConn(name, ctx, 'web', `pyl email ${what} <conn>`), code: 64 };
     if (!usable(conn, ctx)) return notHere(conn, ctx, `pyl email ${what} ${name}`, who);
-    if (!user() && what !== 'signup') return { out: `Begin with pyl email signup ${conn.id}.`, code: 3 };
+    const given = E.signedAs(conn.id, true); // the address named for it, when that isn't the user's own here
+    if (!user() && !given && what !== 'signup') return { out: `Begin with pyl email signup ${conn.id}.`, code: 3 };
+    const TAKEN = `Don't sign up again, nor with another address. Its password is in the user's vault, or only they know it: pyl web ${conn.id} needs-sign-in puts it to them, and say in your answer that there was one.`;
     if (what === 'signup') {
-      if (!user()) { const no = await signIn(conn, 'who'); if (no) return no; }
-      const far = other && ![(me() || {}).address, user().address].includes(other);
-      E.begin(conn, far ? other : '');
-      return { out: `${other ? as().replace(/\nEmail: .*/, `\nEmail: ${other}`) : as()}\nSign up to ${conn.name} with these${me() && !other ? ', or with its “Continue with Google”' : ''}. Its terms are yours to accept. Password: pyl web ${conn.id} new-password. A code or link by email: pyl email confirm ${conn.id}${far ? `, or wherever mail to ${other} arrives (pyl list mail)` : ''}. Once the account works: pyl email done ${conn.id}.`, code: 0 };
+      // (An address was named: who the user is needn't be known for it.)
+      if (!user() && !other) { const no = await signIn(conn, 'who'); if (no) return no; }
+      const mine = [me(), user()].filter(Boolean).map((u) => u.address), far = other && !mine.includes(other) ? other : '', to = other || user().address;
+      const begun = E.begin(conn, far), box = far && boxes.of(far, ctx);
+      // One Pylon has a password for already, from before this sign-up.
+      const site = wholeSite(hostOf(conn.url)), had = begun && site && vault.available() ? vault.load().filter((i) => i.kind === 'login' && wholeSite(i.site || '') === site && String(i.fields.username || '').toLowerCase() === to && i.fields.password).pop() : null;
+      return { out: `${user() ? as().replace(/\nEmail: .*/, '') : 'Name: as the job says, else the business or project it’s for'}\nEmail: ${to}${had ? `\nThe vault has a password for ${had.site} with this address already${had.created ? ` (${new Date(had.created).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })})` : ''}: there may be an account. If so: ${TAKEN}` : ''}\nSign up to ${conn.name} with these${me() && !other ? ', or with its “Continue with Google”' : ''}. Its terms are yours to accept. Password: pyl web ${conn.id} new-password (the same one again on a page that asks for it after). A code or link by email: pyl email confirm ${conn.id}${box ? ` (it arrives with ${box.id})` : far ? `, or wherever mail to ${far} arrives (pyl list mail)` : ''}. The page says there's an account with this address already: ${had ? 'the same' : TAKEN[0].toLowerCase() + TAKEN.slice(1)} Once the account works: pyl email done ${conn.id}.`, code: 0 };
     }
     if (what === 'done') { E.end(conn.id); E.signedUp(ctx.task, conn.name, conn.id); return { out: `Signed up to ${conn.name} as ${E.signedAs(conn.id) || user().address}. The user sees that line in the conversation.`, code: 0 }; }
+    const taken = (t) => ({ out: `${conn.name} wrote (“${t}”): there's an account with ${E.signedAs(conn.id) || me().address} already. ${TAKEN}`, code: 1 });
+    // To an address the agents manage: where that arrives. Nobody is asked for it.
+    const box = given && boxes.of(given, ctx), readIt = box ? `pyl run ${box.id} mail, then mail read <id>` : '';
+    let got;
+    if (box) {
+      try { got = await E.find(conn, 90000, boxes.source(box, given, ctx)); } catch (e) { return { out: `The mail of ${given} couldn't be read with ${box.id}: ${e.message}`, code: 1 }; }
+      if (got && got.taken) return taken(got.taken);
+      if (got && got.other) return { out: `A message under ${conn.name}'s name came from ${got.other}, not from ${conn.name}'s site or a mail service Pylon knows, so it wasn't opened: it may be meant for another site. See for yourself whether it belongs to this sign-up: ${readIt}.`, code: 1 };
+      if (!got) return { out: `No new message from ${conn.name} to ${given}, after 90 seconds. Check on the page that it was sent, and to that address, then run this again. Or look yourself: ${readIt}.`, code: 1 };
+      if (got.odd) return { out: `${conn.name} wrote (“${got.odd}”), but Pylon found no code or link in it. Read it yourself: ${readIt}.`, code: 1 };
+      return putIn(conn, got);
+    }
     if (me() && !E.view().confirm) return { out: `The user confirms sign-ups themselves. Ask them for the code: pyl web ${conn.id} guide "Type the code from ${conn.name}’s email"; for a link, tell them to open it.`, code: 3 };
-    const far = E.signedAs(conn.id, true); // (the address the user wanted for it: its mail may come here too)
-    const there = `Look where mail to ${far} arrives (pyl list mail), or ask for the code: pyl web ${conn.id} guide "Type the code from ${conn.name}’s email to ${far}".`;
-    if (!me()) { if (far) return { out: `The user isn’t signed in to their mail here. ${there}`, code: 3 }; const no = await signIn(conn, 'code'); if (no) return no; }
+    const there = `Look where mail to ${given} arrives (pyl list mail), or ask for the code: pyl web ${conn.id} guide "Type the code from ${conn.name}’s email to ${given}".`; // (it may come here too)
+    if (!me()) { if (given) return { out: `No connection says it gets the mail of ${given} (pyl email help), and the user isn’t signed in to theirs here. ${there}`, code: 3 }; const no = await signIn(conn, 'code'); if (no) return no; }
     // (They signed in to another account than the one the service was told.)
     const gave = E.signedAs(conn.id);
-    if (gave && !far && gave !== me().address) return { out: `${conn.name} writes to ${gave}, but the user signed in to the mail of ${me().address}. Ask them for the code: pyl web ${conn.id} guide "Type the code from ${conn.name}’s email"; for a link, tell them to open it.`, code: 3 };
-    let got;
+    if (gave && !given && gave !== me().address) return { out: `${conn.name} writes to ${gave}, but the user signed in to the mail of ${me().address}. Ask them for the code: pyl web ${conn.id} guide "Type the code from ${conn.name}’s email"; for a link, tell them to open it.`, code: 3 };
     try { got = await E.find(conn, 90000); } catch (e) {
       if (!e.out) throw e;
       const no = await E.renew() ? null : await signIn(conn, 'again'); if (no) return no;
       got = await E.find(conn, 90000);
     }
     const g = [E.gmail(), ...E.own()].find((c) => c && usable(c, ctx));
+    if (got && got.taken) return taken(got.taken);
     if (got && got.other) return { out: `A message under ${conn.name}'s name came from ${got.other}, not from ${conn.name}'s site or a mail service Pylon knows, so it wasn't opened: it may be meant for another site.${g && (E.view().mail || g !== E.gmail()) ? ` See for yourself whether it belongs to this sign-up: pyl web ${g.id}.` : ' Ask the user to look at it.'}`, code: 1 };
-    if (!got && far && far !== me().address) return { out: `No new message from ${conn.name} in the mail of ${me().address}. ${there}`, code: 1 };
+    if (!got && given && given !== me().address) return { out: `No new message from ${conn.name} in the mail of ${me().address}. ${there}`, code: 1 };
     if (!got) return { out: `No new message from ${conn.name} to confirm with, after 90 seconds. Check on the page that it was sent (and to ${me().address}), then run this again.${g && E.view().mail && usable(g, ctx) ? ` Or look in the mail yourself, spam too: pyl web ${g.id}.` : ''}`, code: 1 };
     if (got.odd) return { out: `${conn.name} wrote (“${got.odd}”), but Pylon found no code or link in it.${g && E.view().mail && usable(g, ctx) ? ` Read it yourself: pyl web ${g.id}.` : ' Ask the user to look at it.'}`, code: 1 };
+    return putIn(conn, got);
+  }
+  // What was found, into the service's page: unseen by the agent.
+  async function putIn(conn, got) {
+    const E = o.email;
     const tab = await ensureWebTab(conn);
     if (got.code && await asksCode(tab)) {
       const r = await E.code(tab, conn.name, got.code);
       return r && r.why ? { out: `The code from ${conn.name}'s email didn't go through: ${r.why}`, code: 1 } : { out: `Confirmed: the code from ${conn.name}'s email is in, and the page went on. Read it to see where it is.`, code: 0 };
     }
-    if (!got.link) { E.unuse(got.id); return { out: `${conn.name}'s email has a code, but the page has no box for one. Go to the page that asks for it, then run this again.`, code: 4 }; }
+    if (!got.link) { E.unuse(conn.id, got.id); return { out: `${conn.name}'s email has a code, but the page has no box for one. Go to the page that asks for it, then run this again.`, code: 4 }; }
     await tab.wc.loadURL(got.link).catch(() => {});
     await tab.waitLoad(15000).catch(() => {});
     const at = tab.wc.getURL();
@@ -5793,7 +5826,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // The page itself says which of some fits its pattern (one that takes for ever is the page's own trouble): → its place, -1 none.
     const fits = async (l) => (boxes.some((b) => b.pattern) ? Promise.race([tab.evalIsolated(`(${JSON.stringify(l)}).findIndex((v) => [...document.querySelectorAll('input[type=password]')].every((e) => { if (!e.pattern || !e.getClientRects().length) return true; const t = document.createElement('input'); t.pattern = e.pattern; t.value = v; return !t.validity.patternMismatch; }))`, 'pyl-new-password').catch(() => 0), new Promise((r) => setTimeout(r, 5000, 0))]) : 0);
     // (the newest first: one asked for again with another make-up)
-    let it = own ? null : vault.load().filter((i) => i.kind === 'login' && i.site === site && i.fields.username === user && i.fields.password && Date.now() - (i.created || 0) < 60 * 60000).pop();
+    // During a sign-up it's that one's, at any page of the same site: the one to sign in on after the email is confirmed.
+    const up = o.email.signingUp(conn.id), same = (i) => i.kind === 'login' && i.fields.username === user && i.fields.password;
+    let it = own ? null : vault.load().filter((i) => same(i) && (up && up.pw ? i.id === up.pw && wholeSite(i.site) === wholeSite(site) : i.site === site && Date.now() - (i.created || 0) < 60 * 60000)).pop();
     if (it && (!MK.takes(rules, it.fields.password) || await fits([it.fields.password]) < 0)) it = null;
     const fresh = !it;
     let odd = false;
@@ -5802,9 +5837,11 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       odd = n < 0 || !MK.takes(rules, l[n]);
       it = vault.add('login', { username: user, password: l[Math.max(0, n)] }, { site, title: conn.name });
     }
+    const was = up ? up.pw : '';
+    if (up) o.email.madePw(conn.id, it.id);
     const r = await tools.call('vault_fill', { tab_id: tab.id, item_id: it.id, made: true }, { who, user: true, task: ctx.task });
     const said = (r.content || []).map((x) => x.text || '').join('\n');
-    if (r.isError || !/password →/.test(said)) { if (fresh) vault.remove(it.id); return { out: `No password box to fill in on this page. ${r.isError ? said : 'Go to the step that asks for one, then run this again.'}`, code: 1 }; }
+    if (r.isError || !/password →/.test(said)) { if (fresh) { vault.remove(it.id); if (up) o.email.madePw(conn.id, was); } return { out: `No password box to fill in on this page. ${r.isError ? said : 'Go to the step that asks for one, then run this again.'}`, code: 1 }; }
     return { out: `A new password is in the form and in the vault (${it.id})${user ? `, with ${user}` : ''}. You don't see it. ${odd ? `The form's own rules (${rules.min ? `at least ${rules.min}, ` : ''}${rules.max ? `at most ${rules.max} characters, ` : ''}or its pattern) may not take it: when the page says so, run this again with what it wants (${MAKE_UP}).` : 'Go on with the form.'}`, code: 0 };
   }
   // A secret the page shows (a new password, a token, a key's secret): into the vault, unseen.
