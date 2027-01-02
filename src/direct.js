@@ -4,16 +4,19 @@
 const { BrowserWindow } = require('electron');
 const path = require('path');
 const os = require('os');
-const { netOf } = require('../ui/direct-peer.js');
+const { netOf, AT_ONCE } = require('../ui/direct-peer.js');
 
 const REST_MS = 30000; // the last one over: the page stays this long, for one that comes back
-let win = null, ready = null, n = 0, rest = null;
+const MOST = 300; // a page may begin some 500 connections, and closed ones count until its memory is cleared: a new page before that
+let made = 0, win = null, ready = null, n = 0, rest = null;
 const peers = new Map(), asked = new Map();
 
 const fail = (e) => { for (const a of asked.values()) a.no(e); asked.clear(); for (const p of [...peers.values()]) p.ended('page'); };
 function page() {
   clearTimeout(rest);
-  if (ready) return ready;
+  if (made > MOST && peers.size < 2 && win) { const w = win; win = ready = null; if (!w.isDestroyed()) w.destroy(); }
+  if (ready) { made += AT_ONCE; return ready; }
+  made = AT_ONCE;
   const w = win = new BrowserWindow({ show: false, focusable: false, width: 100, height: 100, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false, partition: 'direct', preload: path.join(__dirname, 'direct-preload.js') } });
   const gone = () => { if (win !== w) return; win = null; ready = null; fail(new Error('Not connected')); };
   // Its address on the internet only, and no name for it is called out in the network it's in: macOS would ask (ui/direct-peer.js).

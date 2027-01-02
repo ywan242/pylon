@@ -8,15 +8,16 @@
 // just like a job here, so it ends early: with an answer to it, or with the user's own next message
 // (counted on, one report had its sender told of every later card, about ten of them). What came into a
 // turn begun by something else isn't what that turn is on.
-// Never the agents under it (they work for it), nor an answer to something it asked.
+// Never the agents under it (they work for it), nor an answer to something it asked, however often both wrote before: what it
+// writes to another one whose job doesn't go on is work it gives, and what that one answers (`ans`, as it was sent) is no job.
 // task: { id, from, steps, turnAt }; parentOf: an agent's id → the id of the one it sits under, or ''.
 // startedBy: a task's id → who started it: what a task this one started writes is its result, no job.
 function askers(task, parentOf, startedBy = () => '') {
   const sits = (id, top) => { for (let p = parentOf(id), n = 0; p && n < 50; p = parentOf(p), n++) if (p === top) return true; return false; };
   const lead = (id) => (task.from && task.from.id === id) || sits(task.id, id);
   const mine = (id) => id === task.id || startedBy(id) === task.id || sits(id, task.id);
-  const at = new Map(); // id → { jobs: how many not answered; gave: gave one, ever; asked: this task waits on an answer from it; now: wrote in this turn }
-  const of = (id) => { if (!at.has(id)) at.set(id, { jobs: 0, gave: false, asked: false, now: false }); return at.get(id); };
+  const at = new Map(); // id → { jobs: how many not answered; gave: gave one, ever; asked: this task waits on an answer from it; ours: the last between them was work this task gave; late: its answer is still to come; did: it has done work for this task; now: wrote in this turn }
+  const of = (id) => { if (!at.has(id)) at.set(id, { jobs: 0, gave: false, asked: false, ours: false, late: false, did: false, now: false }); return at.get(id); };
   // Who started it (pyl agents new --once, pyl connect): that message is its prompt, not a step.
   if (task.from) Object.assign(of(task.from.id), { jobs: 1, gave: true });
   const steps = task.steps || [];
@@ -27,15 +28,16 @@ function askers(task, parentOf, startedBy = () => '') {
     if (s.kind === 'you' && (s.hand || s.news)) continue; // the handover it was made with, or word that only informs: no job
     if (s.kind === 'sent' && s.asks) continue; // its question on a job: that goes on
     if (s.kind === 'you' && s.from && !s.wait) {
-      const x = of(s.from.id);
-      if (x.asked || s.over) { x.asked = false; continue; } // (over: Pylon's word that a job it was given ended)
-      x.jobs++; x.gave = true;
+      const x = of(s.from.id), id = s.from.id;
+      if (s.over) { x.late = x.asked; x.asked = false; continue; } // (Pylon's word that a job it was given ended)
+      if (lead(id) ? x.asked : x.late || (x.ours && (s.ans || (x.asked && s.ans === undefined)))) { x.asked = x.late = false; x.did = true; if (last === id) last = ''; continue; }
+      x.jobs++; x.gave = true; x.ours = x.asked; // (one that crossed ours: its answer is still to come)
       if (inTurn(s)) x.now = true;
       if (!lead(s.from.id) && !mine(s.from.id) && (!inTurn(s) || s === first)) last = s.from.id;
-    } else if (s.kind === 'you' && !s.from && !s.wait && !s.by && !s.answer) last = ''; // the user's own
+    } else if (s.kind === 'you' && !s.from && !s.wait && !s.by && !s.answer) { if (!s.in || !last || of(last).did) last = ''; } // the user's own (a word of theirs into a turn on a job: that goes on, unless the other one works for this one too, and had only reported)
     else if (s.kind === 'sent' && s.to) {
       const x = of(s.to.id);
-      if (x.gave) x.jobs = Math.max(0, x.jobs - 1); else x.asked = true;
+      if (lead(s.to.id) ? x.gave : s.to.id === last) { x.jobs = Math.max(0, x.jobs - 1); x.ours = false; } else x.asked = x.ours = true;
       // ("On it", and then a card, in the turn its message began: still its job.)
       if (s.to.id === last && !(inTurn(s) && first && first.from && first.from.id === last)) last = '';
     }

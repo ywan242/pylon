@@ -7,7 +7,7 @@
 // address are in the same network: they stay on the relay ('same').
 (function () {
   const GATHER_MS = 4000, MORE_MS = 1000, OPEN_MS = 12000, REACH_MS = 6000; // (MORE_MS: the first address there, for the rest. REACH_MS: both have each other's)
-  const SOCKETS = 8;
+  const AT_ONCE = 8;
   const PART = 48 * 1024, FULL = 1 << 20; // a message every browser takes; this much waiting, and no more is handed over
 
   /* ---------- Addresses ---------- */
@@ -41,23 +41,12 @@
     constructor(o) {
       this.o = o; this.parts = []; this.waits = []; this.over = false; this.far = null; this.seen = {};
       this.near = /^stun:(127\.0\.0\.1|localhost):/.test(o.stun[0]); // the relay is on this very device (a test): so is the other side
+      this.pc = new RTCPeerConnection({ iceServers: [{ urls: o.stun }] }); this.watch();
       this.by(OPEN_MS + GATHER_MS);
     }
     by(ms) { clearTimeout(this.late); this.late = setTimeout(() => { if (!this.isOpen()) this.end(this.stopped()); }, ms); }
-    // A socket the other device can reach. Many routers give some of a device's sockets the same port towards everyone and others
-    // a new one towards each (which, goes by the socket's own port): of those, the port learned here is no use to the other
-    // device. The relay's machine answers on two ports, so it shows at once, and another socket is taken, some eighth of a second
-    // each. None of them: the last, for the other side's router may let it in all the same.
-    async socket(begin) {
-      for (let i = 1; ; i++) {
-        const pc = this.pc = new RTCPeerConnection({ iceServers: [{ urls: this.o.stun }] });
-        await begin(pc);
-        const me = await this.mine();
-        if (!this.over && !me.no && mixed(this.own) && i < SOCKETS) { pc.close(); continue; }
-        pc.onconnectionstatechange = () => { if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) this.end(this.was ? 'cut' : this.stopped()); };
-        return me;
-      }
-    }
+    // pc ends: this does, with how far it came.
+    watch() { this.pc.onconnectionstatechange = () => { if (['failed', 'closed', 'disconnected'].includes(this.pc.connectionState)) this.end(this.was ? 'cut' : this.stopped()); }; }
     // How far a try came that never opened. (What was seen of it is kept as it goes: once it has failed, the browser forgets.)
     stopped() {
       if (!this.far) return 'noanswer';
@@ -81,6 +70,7 @@
       // First letter of a message: whether more of it follows.
       ch.onmessage = (e) => {
         const s = String(e.data);
+        if (s === '=') { this.o.taken(); return; }
         this.o.moved(); this.parts.push(s.slice(1));
         if (s[0] === '+') return;
         const whole = this.parts.join(''); this.parts = [];
@@ -100,18 +90,16 @@
       return l.length ? { sdp: bare(sdp) + l.map((x) => `a=${x.line}\r\n`).join('') } : { no: 'none' };
     }
     async offer() {
-      let ch;
-      const me = await this.socket(async (pc) => { ch = pc.createDataChannel('pylon'); await pc.setLocalDescription(await pc.createOffer()); });
-      if (!this.over) this.use(ch);
-      return me;
+      this.use(this.pc.createDataChannel('pylon'));
+      await this.pc.setLocalDescription(await this.pc.createOffer());
+      return this.mine();
     }
     // (Theirs without their addresses first: nothing is sent to any before they've been looked at.)
     async answer(d) {
-      const me = await this.socket(async (pc) => {
-        pc.ondatachannel = (e) => this.use(e.channel);
-        await pc.setRemoteDescription({ type: 'offer', sdp: bare(d.sdp) });
-        await pc.setLocalDescription(await pc.createAnswer());
-      }), no = me.no || this.wrong(d.sdp);
+      this.pc.ondatachannel = (e) => this.use(e.channel);
+      await this.pc.setRemoteDescription({ type: 'offer', sdp: bare(d.sdp) });
+      await this.pc.setLocalDescription(await this.pc.createAnswer());
+      const me = await this.mine(), no = me.no || this.wrong(d.sdp);
       if (no) return { no, why: !me.no && no === 'none' ? 'farnone' : no };
       await this.reach(d.sdp);
       return me;
@@ -148,6 +136,68 @@
       this.o.over(why);
     }
   }
-  const all = { Peer, outside, mixed, bare, isPublic, netOf };
+  // What src/ways.js has: several of them begun at once, and the first that opens is the one; the rest are closed. Some routers give
+  // a socket the same port towards some devices and a new one towards others (measured on a real one: half and half, by the
+  // socket's port and the device's address together). The other device can only be told the port the relay saw, so about every
+  // second socket can't be reached, and nothing shows which before it's tried. The relay answers on two ports, for it may see
+  // the new one on the first. The side that offers picks, and says so there ('='). An older Pylon knows of one: then it's that one.
+  const RANK = ['slow', 'half', 'mixed', 'nothing'];
+  class Direct {
+    constructor(o) { this.o = o; this.all = []; this.on = null; this.over = false; this.whys = []; }
+    one() {
+      const p = new Peer({ stun: this.o.stun, nets: this.o.nets,
+        open: () => { if (this.offers || !this.many) this.pick(p); }, taken: () => { if (!this.offers) this.pick(p); },
+        note: (s) => { if (this.on === p) this.o.note(s); }, moved: () => { if (this.on === p) this.o.moved(); }, over: (why) => this.gone(p, why) });
+      this.all.push(p); return p;
+    }
+    pick(p) {
+      if (this.on || this.over) return;
+      this.on = p;
+      if (this.offers && this.many) p.ch.send('=');
+      for (const x of this.all.splice(0)) if (x !== p) x.end();
+      this.o.open();
+    }
+    gone(p, why) {
+      if (this.on) { if (this.on === p) this.end(why); return; }
+      this.all = this.all.filter((x) => x !== p); this.whys.push(why);
+      if (!this.all.length && !this.asking) this.end(RANK.find((w) => this.whys.includes(w)) || why);
+    }
+    // All of them asked at once. One that can't is no longer among them; none can: why the first couldn't. (Whoever asked ends it.)
+    async each(list, fn) {
+      this.asking = true;
+      const r = await Promise.all(list.map((p, i) => (p ? fn(p, i).catch(() => ({ no: 'failed' })) : { no: 'none' })));
+      r.forEach((x, i) => { if (x.no && list[i]) list[i].end(); });
+      this.asking = false;
+      return this.over ? { no: 'over' } : r.every((x) => x.no) ? r[0] : { r };
+    }
+    async offer() {
+      this.offers = true;
+      const l = Array.from({ length: AT_ONCE }, () => this.one()), d = await this.each(l, (p) => p.offer());
+      if (d.no) return d;
+      const sdps = d.r.map((x) => x.sdp).filter(Boolean);
+      this.sent = l.filter((p, i) => d.r[i].sdp); // (what comes back is in this order)
+      return { sdp: sdps[0], more: sdps.slice(1) };
+    }
+    async answer(d) {
+      const l = several(d); this.many = l.length > 1;
+      const a = await this.each(l.map(() => this.one()), (p, i) => p.answer({ sdp: l[i] }));
+      return a.no ? a : { sdp: a.r[0].sdp || '', more: a.r.slice(1).map((x) => x.sdp || '') };
+    }
+    async take(d) {
+      if (d.no) return this.all.length ? this.all[0].take(d) : { no: d.no };
+      const l = several(d); this.many = l.length > 1;
+      const r = await this.each(this.sent, (p, i) => (l[i] && !p.over ? p.take({ sdp: l[i] }) : Promise.resolve({ no: 'none' })));
+      return r.no ? r : {};
+    }
+    send(text) { return this.on ? this.on.send(text) : Promise.reject(new Error('Not connected')); }
+    end(why) {
+      if (this.over) return;
+      this.over = true;
+      for (const x of this.all.splice(0).concat(this.on || [])) x.end();
+      this.o.over(why);
+    }
+  }
+  const several = (d) => [d.sdp].concat(Array.isArray(d.more) ? d.more : []).slice(0, AT_ONCE).map((x) => String(x || ''));
+  const all = { Direct, AT_ONCE, Peer, outside, mixed, bare, isPublic, netOf };
   if (typeof module === 'object' && module.exports) module.exports = all; else globalThis.DIRECT = all;
 })();

@@ -61,10 +61,10 @@ to reach each other directly (WebRTC: Electron's own and the phone browser's, no
   phone has it in its own page.
 - Offers go sealed through the relay. The relay's machine also answers STUN (UDP 3478 and 3479, `relay/server.js`), which says
   what a device's address is from outside. No TURN.
-- Two ports, for many routers give some sockets the same port towards everyone and others a new one towards each (seen on a real
-  one: about half, by the socket's own port). Only the first kind can be reached by the other device, so each side takes another
-  socket until it has one (`socket` in `ui/direct-peer.js`). With a relay that answers on one port only it can't tell, and about
-  one try in two or four comes, as before.
+- Eight are begun at once and the first that opens is kept (`Direct` in `ui/direct-peer.js`): some routers give a socket the same
+  port towards some devices and a new one towards others (seen on a real one: half and half, by the socket's port and the
+  device's address together), and nothing shows before a try which it will be. The relay answers on two ports as one may see the
+  kept port and the other not. With an older Pylon on the other side it's one at a time, so about every second try comes.
 - Only addresses from outside are ever tried, never one of the local network: trying one makes macOS ask the user whether Pylon
   may look for devices there. For the same reason two with one public address (the same Wi-Fi) stay on the relay.
 - Pylon's log says each try (`pyl pylon log --grep direct`): with which device, who offered, and why it didn't come or ended
