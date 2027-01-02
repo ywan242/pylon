@@ -12,6 +12,7 @@ const { hasWords } = require('./words');
 const FIND = require('./find');
 const { execFile } = require('child_process');
 const fs = require('fs');
+const { isUtf8 } = require('buffer');
 const KN = require('./kinds');
 const USE = require('./usage');
 const KEEP = require('./keep');
@@ -2285,7 +2286,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const headers = {};
     for (let i = 2; i < argv.length; i++) {
       const a = argv[i];
-      if (a === '--json' || a === '--data' || a === '-d') { body = bodyArg(argv[++i], ctx); if (a === '--json' && !Object.keys(headers).some((k) => /^content-type$/i.test(k))) headers['Content-Type'] = 'application/json'; }
+      if (a === '--json' || a === '--data' || a === '-d') { body = bodyArg(argv[++i], ctx, a !== '--json'); if (a === '--json' && !Object.keys(headers).some((k) => /^content-type$/i.test(k))) headers['Content-Type'] = 'application/json'; }
       else if (a === '-H' || a === '--header') { const h = argv[++i] || ''; const at = h.indexOf(':'); if (at > 0) headers[h.slice(0, at).trim()] = h.slice(at + 1).trim(); }
       else if (a === '--out') out = outPath(argv[++i] || '', ctx);
     }
@@ -2428,12 +2429,16 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   }
   // A request body as given, or @<file>: read from that file (relative to the caller's folder), so a
   // long JSON or XML body needn't be squeezed through shell quoting.
-  const bodyArg = (v, ctx) => {
+  const bodyArg = (v, ctx, allowBytes = false) => {
     if (typeof v !== 'string' || !v.startsWith('@') || v.length < 2) return v;
     const c = ctx || {};
     const f = path.resolve(c.task && !(c.cwd && path.isAbsolute(c.cwd)) ? taskDir(c.task) : c.cwd || process.cwd(), v.slice(1).replace(/^~(?=$|\/)/, require('os').homedir()));
     const at = mayReach(f, c); // never Pylon's own data (its vault, sign-ins, settings) into a request, nor what's closed to the agent
-    try { return fs.readFileSync(at, 'utf8'); } catch (e) { throw new Error(`Couldn't read ${f}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`); }
+    try {
+      const bytes = fs.readFileSync(at);
+      // Keep text substitution and fetch's text content type when decoding is lossless.
+      return allowBytes && !isUtf8(bytes) ? bytes : bytes.toString('utf8');
+    } catch (e) { throw new Error(`Couldn't read ${f}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`); }
   };
   // A call, and where it's sent on to: signed for each address of the same server, never for another, as the key (which may be in any
   // header, not only those fetch itself takes off) is this one's.
@@ -3042,7 +3047,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const keyed = putInCall(conn, run.ctx, method, url, rq.headers, rq.body);
     let body = keyed.body && keyed.body.length && !/^(GET|HEAD)$/.test(method) ? keyed.body : undefined;
     let masks = [];
-    if (body && handover.has(body.toString('utf8'))) {
+    if (body && isUtf8(body) && handover.has(body.toString('utf8'))) {
       try { const f = await handover.fill(body.toString('utf8'), conn, `${method} ${url.slice(base.length).split('?')[0] || '/'}`, Object.assign({ who: run.who }, run.ctx)); body = Buffer.from(f.text); masks = f.masks; } catch (e) { if (e.code === 6 && run.ctx.task) { run.late = `${method} ${url}`; return refused(method, url, run); } return ans(e.code === 2 ? 403 : 400, { error: e.message }); }
     }
     let secret = null, as = signedAs(conn, url);
@@ -3050,7 +3055,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       runHas(conn, run, rq);
       const headers = {};
       for (const [k, v] of Object.entries(keyed.headers)) if (!HOP.test(k) && !/^authorization$/i.test(k)) headers[k] = String(v);
-      try { secret = await signApi(as, method, url, headers, body ? body.toString('utf8') : ''); } catch (e) { return { status: 0, error: e.message, refused: !!e.refused }; }
+      try { secret = await signApi(as, method, url, headers, body); } catch (e) { return { status: 0, error: e.message, refused: !!e.refused }; }
       try {
         const res = await (keyed.used ? fetchKept : fetch)(url, { method, headers, body, signal: AbortSignal.timeout(120000) });
         return { status: res.status, res, buf: Buffer.from(await res.arrayBuffer()), retryAfter: res.headers.get('retry-after') || '' };
