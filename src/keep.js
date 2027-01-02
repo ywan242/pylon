@@ -9,9 +9,11 @@ const path = require('path');
 const unread = new Set(); // there, but couldn't be read: kept aside before anything takes its place
 const aside = (file) => `${file}.damaged-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`;
 function write(file, data, opts) {
-  require('./guard').check(file, '', true); // a link's own file is written: not one in a closed place
-  // A link's own file is written, not the link; and it keeps who may read it.
-  try { file = fs.realpathSync.native(file); } catch (e) { /* new */ }
+  // A link's own file is written, not the link, and not one in a closed place; and it keeps who may read it.
+  let there = '';
+  try { there = fs.realpathSync.native(file); } catch (e) { /* new */ }
+  require('./guard').check(file, there, true);
+  file = there || file;
   if (unread.has(file)) { if (fs.existsSync(file)) fs.renameSync(file, aside(file)); unread.delete(file); }
   let mode;
   try { mode = fs.statSync(file).mode & 0o777; } catch (e) { /* new */ }
@@ -38,7 +40,7 @@ const writeJson = (file, value, opts) => write(file, JSON.stringify(value, null,
 function readText(file) {
   for (let n = 0; ; n++) {
     try { return fs.readFileSync(file, 'utf8'); } catch (e) {
-      if (e.code === 'ENOENT' || n >= 3) throw e;
+      if (e.code === 'ENOENT' || e.refused || n >= 3) throw e;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60);
     }
   }
@@ -91,11 +93,16 @@ function once(stores, fn) {
 }
 
 // Where a path really leads: links followed, and names spelled as on the disk (macOS opens ~/.SSH as
-// ~/.ssh). The end of it may not exist yet.
+// ~/.ssh). The end of it may not exist yet, also what a link leads to: writing there makes it.
 function real(p) {
-  const rest = [];
-  for (let d = path.resolve(String(p)); ; d = path.dirname(d)) {
-    try { return path.join(fs.realpathSync.native(d), ...rest); } catch (e) { if (path.dirname(d) === d) return path.resolve(String(p)); rest.unshift(path.basename(d)); }
+  const all = path.resolve(String(p)), rest = [];
+  for (let d = all, links = 0; ;) {
+    try { return path.join(fs.realpathSync.native(d), ...rest); } catch (e) { /* not there */ }
+    const up = path.dirname(d);
+    if (up === d) return all;
+    let to = '';
+    try { const s = fs.lstatSync(d, { throwIfNoEntry: false }); if (s && s.isSymbolicLink() && links++ < 40) to = path.resolve(fs.realpathSync.native(up), fs.readlinkSync(d)); } catch (e) { /* may not be looked at */ }
+    if (to) d = to; else { rest.unshift(path.basename(d)); d = up; }
   }
 }
 // p is dir, or in it, whatever the case it's written in. Both from real().
