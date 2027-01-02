@@ -168,11 +168,13 @@ install() {
   { apt-get -qq -o DPkg::Lock::Timeout=600 update && apt-get -qq -o DPkg::Lock::Timeout=600 install -y --no-install-recommends curl ca-certificates jq xz-utils openssl; } >/var/log/pylon-setup.log 2>&1 || { say 'Ubuntu’s packages couldn’t be installed: /var/log/pylon-setup.log'; return 1; }
   if [ -z "$(now)" ] && [ -z "$(word next)" ]; then look || { jq -r .error "$D/state.json"; return 1; }; fi
   v=$(word next); v=${v:-$(now)}
-  # From here on Cloud hears: Node.js is there.
+  # From here on Cloud hears how it goes: its daemon needs Node.js, and the rest takes minutes.
+  step system
   if [ -f "$CLOUD" ]; then
+    bash "$D/$v/server/setup.sh" node || return 1
     command install -m 644 "$D/$v/server/pylon-daemon.service" /etc/systemd/system/ && systemctl daemon-reload && systemctl -q enable --now pylon-daemon
   fi
-  step system; bash "$D/$v/server/setup.sh" || return 1
+  bash "$D/$v/server/setup.sh" || return 1
   step starting; systemctl start pylon || { say 'Pylon didn’t start: journalctl -u pylon'; return 1; }
   rm -f "$D/step"
   say "Pylon $(now) runs."
