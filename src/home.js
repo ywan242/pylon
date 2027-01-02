@@ -126,6 +126,9 @@ class Home extends EventEmitter {
     l.handle('remote', (a) => this.o.remote(d.name, a && Array.isArray(a.argv) ? a.argv.slice(0, 50) : []));
     // Its key to this Pylon's backups, on a rented machine (on-server-keys.js).
     l.handle('backup-key', (a) => this.o.backupKey(d, a || {}));
+    // This Mac's phones, on a Pylon in the cloud (phone-pylons.js).
+    l.handle('phone-let', (a) => this.o.phoneLet(d, a || {}));
+    l.handle('phones-are', (a) => this.o.phonesAre(d, a || {}));
     l.handle('put', using((a) => this.put(a)));
     l.on('event', (name, a) => { if (seat.on) seat.screen.run(() => this.got(seat, name, a || {})); });
     l.on('open', () => {

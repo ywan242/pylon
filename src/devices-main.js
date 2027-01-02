@@ -124,7 +124,7 @@ function makeDevices() {
   const D = require('./devices'), keys = SERVER.on ? makeKeys({ dir: app.getPath('userData'), root: process.env.PYLON_SERVER }) : null;
   const all = new D.Devices({
     file: file('devices.json'), safe: sealer(), settings,
-    relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, win: () => SCR.here.win, changed: () => { pushState(); sendPages('devices', null); if (mcp) buildMenu(); },
+    relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, win: () => SCR.here.win, cloud: SERVER.on, changed: () => { if (devices) devices.pylons.tell(); pushState(); sendPages('devices', null); if (mcp) buildMenu(); },
     say: (text) => toast(text), phone: forPhones(),
     // Before another Mac's Pylon takes this window's place: what's typed is saved, the call ends.
     leave: leaveHere, shut: () => SHUT.is, opened: () => { if (SHUT.is) SHUT.seen(SCR.here.win); },

@@ -13,6 +13,7 @@ const { There } = require('./there');
 const { Waits } = require('./waits');
 const { Phones } = require('./phone');
 const { newKeys } = require('./push');
+const { PhonePylons } = require('./phone-pylons');
 const qrcode = require('./qrcode'); // qrcode-generator by Kazuhiko Arase (MIT)
 
 const PHONE_MS = 10 * 60000; // how long a QR code works
@@ -26,21 +27,27 @@ class Devices extends EventEmitter {
     this.offer = null; this.joining = null;
     this.waiting = null; // the link that waits to be opened (kept as data.link), as it listens
     this.asked = new Map(); // links asked about here, not used yet: id → link
-    this.home = new Home(Object.assign({ writes: (d, l) => this.phones.writes(d, l) }, o.home));
+    const pushKeys = () => { if (!this.data.push) { this.data.push = newKeys(); this.save(); } return this.data.push; };
+    this.pylons = new PhonePylons(this, { relay: o.relay, may: !!o.cloud, pushKeys }); // the user's Pylon in the cloud, on their phone too
+    this.home = new Home(Object.assign({ writes: (d, l) => this.phones.writes(d, l), phoneLet: (d, a) => this.pylons.let(d, a), phonesAre: (d, a) => this.pylons.are(d, a) }, o.home));
     this.waits = new Map(); // what's written here to another Mac that's off, by that Mac (waits.js)
     this.home.on('change', (seat) => { const d = seat && this.device(seat.id); if (d) { d.last = Date.now(); this.save(); } this.awake(); o.changed(); });
     this.home.on('menu', (p) => this.emit('menu', p));
-    this.phones = new Phones(Object.assign({ keep: () => this.save(), off: (d) => this.disconnect(d.id), pushKeys: () => { if (!this.data.push) { this.data.push = newKeys(); this.save(); } return this.data.push; } }, o.phone));
+    this.phones = new Phones(Object.assign({ keep: () => this.save(), out: (d) => this.disconnect(d.id), pushKeys, pylons: () => this.pylons.list(), pylonJoin: (d, a) => this.pylons.join(d, a), phonesAre: (d, a) => this.pylons.are(d, a) }, o.phone));
     this.phones.on('change', (p) => { if (p && p.on) { p.d.last = Date.now(); this.save(); } o.changed(); });
     this.data = { devices: [], homes: [], away: [], shown: '', link: null, notice: '' };
     try { if (fs.existsSync(o.file)) this.data = Object.assign(this.data, JSON.parse(o.safe.decryptString(Buffer.from(fs.readFileSync(o.file, 'utf8'), 'base64')))); } catch (e) { console.error('Devices:', e.message); this.shut = true; }
     for (const ev of ['on-ac', 'on-battery']) powerMonitor.on(ev, () => this.awake());
   }
   start() {
-    for (const d of this.data.devices) this.on_(d).add(d);
+    for (const d of this.data.devices.filter((x) => !x.by)) this.on_(d).add(d);
+    for (const d of this.data.devices.filter((x) => x.by)) { // (brought by a Mac: phone-pylons.js, first)
+      const f = this.pylons.first(d), add = () => { if (this.device(d.id) === d) this.phones.add(d); };
+      if (f) f.then(add); else add();
+    }
     if (this.data.link) this.linkWait();
     for (const h of this.data.homes) this.waitsOf(h);
-    this.awake();
+    this.awake(); this.pylons.say();
     if (!this.o.shut()) this.reopen();
   }
   // Where a device is kept: a phone isn't given a screen here, as a Mac is.
@@ -65,8 +72,8 @@ class Devices extends EventEmitter {
     return { mac: this.name(), on: of ? of.name : '', also, awake: !!this.o.settings.get('keepAwake'),
       // (When it ends, never the link itself: this goes to many places.)
       link: this.data.link ? { until: this.data.link.until } : null,
-      devices: this.data.devices.map((d) => ({ id: d.id, name: d.name, phone: d.kind === 'phone', last: d.last || 0, now: on.some((s) => s.id === d.id) })),
-      homes: this.data.homes.map((h) => ({ id: h.id, name: h.name, last: h.last || 0, cloud: !!h.cloud })) };
+      devices: this.data.devices.map((d) => ({ id: d.id, name: d.name, phone: d.kind === 'phone', last: d.last || 0, now: on.some((s) => s.id === d.id), ...(this.pylons.by(d).length && { phones: this.pylons.by(d).map((x) => x.name) }) })),
+      homes: this.data.homes.map((h) => ({ id: h.id, name: h.name, last: h.last || 0, cloud: !!h.cloud, ...((h.phonesOut || []).length && { out: h.phonesOut.map((x) => x.name) }) })) };
   }
   // Only while it's plugged in: so agents keep working, and devices can reach it. The screen sleeps.
   awake() {
@@ -123,7 +130,7 @@ class Devices extends EventEmitter {
   // (A second iPhone is “iPhone 2”: they don't say whose they are.)
   called(name) { const has = (x) => this.data.devices.some((d) => d.name === x); let x = name; for (let n = 2; has(x); n++) x = `${name} ${n}`; return x; }
   added(r) {
-    const d = { id: crypto.randomBytes(6).toString('hex'), name: this.called(r.name || 'Another Mac'), kind: r.kind || 'mac', key: r.key, room: r.room, owner: r.owner, relay: r.relay, added: Date.now(), last: 0 };
+    const d = { id: crypto.randomBytes(6).toString('hex'), name: this.called(r.name || 'Another Mac'), kind: r.kind || 'mac', key: r.key, room: r.room, owner: r.owner, relay: r.relay, added: Date.now(), last: 0, ...(r.by && { by: r.by, of: r.of, pushKeys: r.pushKeys }) };
     this.data.devices.push(d); this.save();
     // Its connection lives on after what let it in: added by an agent's command (pyl devices connect), all
     // that's done on it later would count as that agent's, and no page it opens would come to its screen.
@@ -177,13 +184,17 @@ class Devices extends EventEmitter {
     n.on('click', () => { const w = this.o.win(); if (w && !w.isDestroyed() && !this.there) { this.o.opened(); w.show(); w.focus(); } });
     n.show();
   }
-  disconnect(id) {
+  // again: not for good, by Pylon itself (phone-pylons.js). phones: a Mac's, with the phones it brought here.
+  disconnect(id, again, phones) {
     const d = this.device(id);
     if (!d) return false;
+    if (phones) for (const x of this.pylons.by(d)) this.disconnect(x.id);
+    if (!again) this.pylons.off(d);
     this.data.devices = this.data.devices.filter((x) => x !== d);
     if (this.data.notice === id) { this.data.notice = ''; this.emit('notice'); }
     this.save(); this.on_(d).remove(d); this.awake(); this.o.changed();
     this.emit('off', d);
+    if (d.kind === 'phone') this.pylons.lost(d); // (out of the Pylon in the cloud too, where this one brought it)
     return true;
   }
 
@@ -284,7 +295,7 @@ class Devices extends EventEmitter {
     const bounds = (this.there ? this.there.win : win).getBounds();
     if (this.there) await this.close();
     const T = this.there = new There(Object.assign({ home: h, bounds, said, waits: this.waitsOf(h) }, this.o.there));
-    T.on('reached', (name) => { if (name && !h.cloud) h.name = name; this.save(); this.emit('reached', h); });
+    T.on('reached', (name) => { if (name && !h.cloud) h.name = name; this.save(); this.emit('reached', h); this.pylons.say(); });
     T.on('bye', () => { if (this.there === T) this.byeOf(h); });
     T.on('unreached', () => { if (this.there === T) { this.showHere(true); this.o.say(`${h.name} can’t be reached.`); } });
     T.on('close', () => this.o.close());
