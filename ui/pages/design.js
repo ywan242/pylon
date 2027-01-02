@@ -46,10 +46,12 @@ function exportItems() {
 // … : Share, then Export (the artboard picked, else the whole design).
 function moreItems() {
   const sb = selBoard(), one = sb && S.d && S.d.boards.length > 1;
-  return [{ id: 'share', label: 'Share…' }, { sep: true }, ...exportItems().map((x) => (x.sep || x.id === 'all' ? x : Object.assign({}, x, { label: `Export ${one ? 'artboard ' : ''}as ${x.label}` }))), { sep: true }, { id: 'reveal', label: 'Show in Finder' }];
+  return [{ id: 'share', label: 'Share…' }, { sep: true }, ...exportItems().map((x) => (x.sep || x.id === 'all' ? x : Object.assign({}, x, { label: `Export ${one ? 'artboard ' : ''}as ${x.label}` }))), { sep: true }, ...PIN.items(), { id: 'reveal', label: 'Show in Finder' }];
 }
-function moreMenu() { popMenu($('pbMore'), moreItems(), exportPick); }
+const PIN = pinsOf(() => ({ kind: 'design', item: ITEM }), () => { if (S.d) header(); });
+function moreMenu() { PIN.look().then(() => popMenu($('pbMore'), moreItems(), exportPick)); }
 function exportPick(id) {
+  if (PIN.act(id)) return;
   if (id === 'share') { sharePop($('pbMore'), 'designs', ITEM, S.d ? S.d.title : ''); return; }
   if (id === 'reveal') { call('design-reveal', { item: ITEM }); return; }
   if (id === 'all') { select(null); setTimeout(() => moreMenu(), 0); return; }
@@ -256,14 +258,10 @@ function setZoom(z, at) {
   S.py = ay - wy * S.zoom;
   layout();
 }
-function panBy(dx, dy, smooth) {
+function panBy(dx, dy) {
   S.fit = false; S.down = 0; S.goto = '';
   S.px += dx;
   S.py += dy;
-  if (smooth) {
-    stage.style.transition = 'transform var(--d-slow) var(--ease-move)';
-    setTimeout(() => { stage.style.transition = ''; }, 260);
-  }
   place();
 }
 
@@ -440,8 +438,7 @@ async function load() {
   C.get();
   if (d.go) goBoard(d.go);
 }
-let soon = null;
-const later = () => { clearTimeout(soon); soon = setTimeout(load, 120); };
+const later = settle(load, 120);
 api.on('designlive', (m) => {
   if (!m || m.item !== ITEM) return;
   if (m.draft && (!S.live || S.live.n > m.draft.n || S.live.board !== m.draft.board)) S.liveV = S.d ? S.d.version : 0;
@@ -454,11 +451,12 @@ api.on('comments', (m) => {
   if ('point' in m) C.point(m.point); else C.get();
 });
 api.on('designs', (ev) => { if (!ev || !ev.item || ev.item === ITEM) later(); });
-api.on('share', later);
 // Agents at work change little here (whose it is, what they were asked): looked at once in a while.
 let looked = 0;
-api.on('tasks', () => { if (!looked) looked = setTimeout(() => { looked = 0; later(); }, 5000); });
-setInterval(() => { if (document.visibilityState === 'visible' && S.d) header(); }, 60000);
+const look = () => { clearTimeout(looked); looked = 0; load(); };
+api.on('tasks', () => { if (!looked) looked = setTimeout(look, 5000); });
+api.on('seen', (on) => { if (on && looked) look(); });
+every(60000, () => { if (S.d) header(); });
 load();
 
 // The artboard that's picked, for an agent that asks (pyl screen).

@@ -101,7 +101,7 @@ function makeAppShare(M) {
   }
 
   // A new version from the owner: in, unless it needs more than it had.
-  function write(ws, cmd, values, by) {
+  function write(ws, cmd, values) {
     const St = M.bundle(ws).apps;
     const sh = sharedOf(St, cmd);
     if (!sh || !St.exists(cmd)) return;
@@ -139,7 +139,7 @@ function makeAppShare(M) {
     const meta = values.meta || {};
     const mine = changedHere(St, cmd, sh);
     const need = needs(St, cmd, meta) || (mine ? { why: 'changed', roles: [] } : null);
-    if (!need) { write(ws, cmd, values, sh.from); return; }
+    if (!need) { write(ws, cmd, values); return; }
     offered.add(ws + ':' + cmd);
     const done = () => offered.delete(ws + ':' + cmd);
     const name = meta.name || cmd;

@@ -8,11 +8,15 @@
 //   POST   /v1/s/:id/hi                          a passing note (who's here), not kept
 //   GET    /v1/s/:id/m?after=n                   the log after n
 //   GET    /v1/s/:id/live?after=n                the log after n, then what comes, as events
+//                                                what's in it: x-log: bytes/most/last number
+//   PUT    /v1/s/:id/keep       x-owner: token   {to, keep, add}: of the log up to number `to` only those in
+//                                                keep stay; add: a message put after it, at once  → {size}
 //   DELETE /v1/s/:id            x-owner: token   stop sharing: the log is gone
 //   GET    /s/:id                                the page a link opens: “Open in Pylon”
 //   GET    /c/:id                                the same for a link that connects a Mac (src/link.js)
 //   GET    /g/:id                                and for an invitation to someone's agents
 //   GET    /phone/<file>                         Pylon on the phone: the files in phone/
+const dgram = require('dgram');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -21,7 +25,8 @@ const crypto = require('crypto');
 const PORT = Number(process.env.PORT) || 8787;
 const DIR = process.env.RELAY_DIR || path.join(__dirname, 'data');
 const MAX_MSG = 1 << 20; // a message: 1 MB
-const MAX_LOG = 64 << 20; // a share's log: 64 MB
+const MAX_LOG = Number(process.env.RELAY_LOG) || 64 << 20; // a share's log: 64 MB (its owner's Pylon makes it short again well before)
+const MAX_KEEP = 8 << 20; // which of its messages stay: their numbers, and one more message
 fs.mkdirSync(DIR, { recursive: true });
 
 // Fair use, per address (Caddy passes the sender's on; only trusted from this machine), so one
@@ -75,35 +80,50 @@ const busy = (res, why) => { res.setHeader('retry-after', '5'); send(res, 429, {
 
 const hash = (s) => crypto.createHash('sha256').update(String(s || '')).digest('hex');
 const ID = /^[A-Za-z0-9_-]{16,64}$/;
-const shares = new Map(); // id → {meta, log: [{seq, d}], size, live: Set<res>}
+const shares = new Map(); // id → {meta, log: [{seq, d}], size, end: how long its file is, live: Set<res>}
 const fileOf = (id) => path.join(DIR, id + '.jsonl');
 const metaOf = (id) => path.join(DIR, id + '.json');
+const newOf = (id) => fileOf(id) + '.new'; // while it's made short: none is left behind, also not by a crash
+for (const f of fs.readdirSync(DIR)) if (f.endsWith('.jsonl.new')) try { fs.unlinkSync(path.join(DIR, f)); } catch (e) { /* the next start */ }
 
+const lastOf = (s) => (s.log.length ? s.log[s.log.length - 1].seq : 0);
+// Not listened to or asked for in this long: out of memory (its file stays; the next one who comes reads it again).
+const IDLE_MS = Number(process.env.RELAY_IDLE) || 5 * 60000;
+setInterval(() => { const old = Date.now() - IDLE_MS; for (const [id, s] of shares) if (!s.live.size && s.at < old) shares.delete(id); }, Math.min(60000, IDLE_MS)).unref();
 function load(id) {
-  if (shares.has(id)) return shares.get(id);
-  let meta;
-  try { meta = JSON.parse(fs.readFileSync(metaOf(id), 'utf8')); } catch (e) { return null; }
-  const log = [];
+  if (shares.has(id)) { const s = shares.get(id); s.at = Date.now(); return s; }
+  // Only a file that isn't there says so. One that can't be read now (too many open) is an error, and asked for again:
+  // on "not shared any more" its owner's Pylon would drop it.
+  const read = (f) => { try { return fs.readFileSync(f); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+  const about = read(metaOf(id));
+  if (!about) return null;
+  const meta = JSON.parse(about), log = [], b = read(fileOf(id)) || Buffer.alloc(0);
   let size = 0;
-  try {
-    const text = fs.readFileSync(fileOf(id), 'utf8');
-    for (const line of text.split('\n')) { if (!line) continue; let m; try { m = JSON.parse(line); } catch (e) { continue; } log.push(m); size += m.d.length; }
-    // Cut off mid-line (a crash): the next one starts a line of its own.
-    if (text && !text.endsWith('\n')) fs.appendFileSync(fileOf(id), '\n');
-  } catch (e) { /* empty */ }
-  const s = { meta, log, size, live: new Set() };
+  // Cut off mid-line (a crash, a full disk): nobody was told it's there, so that half goes.
+  const end = b.lastIndexOf(10) + 1;
+  if (end < b.length) fs.truncateSync(fileOf(id), end);
+  for (const line of b.toString('utf8', 0, end).split('\n')) { if (!line) continue; let m; try { m = JSON.parse(line); } catch (e) { continue; } log.push(m); size += m.d.length; }
+  const s = { meta, log, size, end, live: new Set(), at: Date.now() };
   shares.set(id, s);
   return s;
+}
+// A message into its file: all of it, or nothing (a full disk). end: how long the file is, whole lines only.
+function write(id, s, msg) {
+  const line = JSON.stringify(msg) + '\n', back = () => { try { fs.truncateSync(fileOf(id), s.end); } catch (e) { if (e.code !== 'ENOENT') throw e; } s.torn = false; };
+  if (s.torn) back();
+  s.torn = true;
+  try { fs.appendFileSync(fileOf(id), line); } catch (e) { try { back(); } catch (x) { /* before the next one */ } throw e; }
+  s.end += Buffer.byteLength(line); s.torn = false;
 }
 function send(res, code, body, type) {
   res.writeHead(code, { 'content-type': type || 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' });
   res.end(type ? body : JSON.stringify(body));
 }
-function body(req) {
+function body(req, max = MAX_MSG) {
   return new Promise((resolve, reject) => {
     const parts = [];
     let n = 0;
-    req.on('data', (c) => { n += c.length; if (n > MAX_MSG) { req.pause(); reject(Object.assign(new Error('Too big'), { code: 413 })); } else parts.push(c); });
+    req.on('data', (c) => { n += c.length; if (n > max) { req.pause(); reject(Object.assign(new Error('Too big'), { code: 413 })); } else parts.push(c); });
     req.on('end', () => resolve(Buffer.concat(parts).toString('utf8')));
     req.on('error', reject);
   });
@@ -117,6 +137,9 @@ function event(res, m) {
   res.write(t);
 }
 function fanout(s, m) { for (const res of s.live) event(res, m); }
+// A note goes to the others. Who sent it only hears that its own stream is alive (a comment, a few bytes), not what it said
+// itself. Both are asked with the same ?me=; an older Pylon doesn't say who it is, and gets its own back as before.
+function pass(s, m, me) { for (const res of s.live) if (me && res.me === me) { if (!res.writableEnded) res.write(': had\n\n'); } else event(res, m); }
 
 // The page a link opens. The key stays in the address's # part: the page hands it to Pylon and
 // never sends it here.
@@ -194,7 +217,7 @@ const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
     const who = userOf(req);
     if (!allow(who)) return busy(res);
-    const m = /^\/(v1\/)?s\/([^/]+)(?:\/(m|hi|live))?\/?$/.exec(u.pathname);
+    const m = /^\/(v1\/)?s\/([^/]+)(?:\/(m|hi|live|keep))?\/?$/.exec(u.pathname);
     if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,PUT,DELETE', 'access-control-allow-headers': 'content-type,x-write,x-owner' }); return res.end(); }
     if (u.pathname === '/' || u.pathname === '/health') return send(res, 200, { ok: true });
     const ph = /^\/phone(?:\/([a-z0-9.-]*))?$/.exec(u.pathname);
@@ -216,17 +239,17 @@ const server = http.createServer(async (req, res) => {
       const b = JSON.parse(await body(req) || '{}');
       if (!/^[0-9a-f]{64}$/.test(b.write || '') || !/^[0-9a-f]{64}$/.test(b.owner || '')) return send(res, 400, { error: 'Needs write and owner' });
       const meta = { write: b.write, owner: b.owner, at: Date.now() };
-      fs.writeFileSync(metaOf(id), JSON.stringify(meta));
-      shares.set(id, { meta, log: [], size: 0, live: new Set() });
+      try { fs.writeFileSync(metaOf(id), JSON.stringify(meta)); } catch (e) { try { fs.unlinkSync(metaOf(id)); } catch (x) { /* none */ } throw e; } // (half of one could never be read)
+      shares.set(id, { meta, log: [], size: 0, end: 0, live: new Set(), at: Date.now() });
       return send(res, 201, { ok: true });
     }
-    const s = load(id);
+    let s = load(id);
     if (!s) return send(res, 410, { error: 'Not shared any more' });
     if (req.method === 'DELETE' && !what) {
       if (hash(req.headers['x-owner']) !== s.meta.owner) return send(res, 403, { error: 'Only its owner can stop sharing it' });
       for (const r of s.live) { event(r, { gone: true }); r.end(); }
       shares.delete(id);
-      try { fs.unlinkSync(fileOf(id)); } catch (e) { /* none */ }
+      for (const f of [fileOf(id), newOf(id)]) try { fs.unlinkSync(f); } catch (e) { /* none */ }
       fs.unlinkSync(metaOf(id));
       return send(res, 200, { ok: true });
     }
@@ -234,17 +257,41 @@ const server = http.createServer(async (req, res) => {
       if (hash(req.headers['x-write']) !== s.meta.write) return send(res, 403, { error: 'This link can only view' });
       const d = await body(req);
       if (!allowBytes(who, d.length)) return busy(res);
+      if (!(s = load(id))) return send(res, 410, { error: 'Not shared any more' }); // (stopped, or let go of, while this came in)
       if (!d || s.size + d.length > MAX_LOG) return send(res, 413, { error: 'Too much' });
-      const msg = { seq: (s.log.length ? s.log[s.log.length - 1].seq : 0) + 1, d };
+      const msg = { seq: lastOf(s) + 1, d };
+      write(id, s, msg);
       s.log.push(msg); s.size += d.length;
-      fs.appendFileSync(fileOf(id), JSON.stringify(msg) + '\n');
       fanout(s, msg);
       return send(res, 200, { seq: msg.seq });
+    }
+    // Which messages still count, its owner's Pylon says (src/share-log.js). Numbers stay as they are, and
+    // so does all that came after `to`, which it hadn't read yet.
+    if (req.method === 'PUT' && what === 'keep') {
+      if (hash(req.headers['x-owner']) !== s.meta.owner) return send(res, 403, { error: 'Only its owner can' });
+      const text = await body(req, MAX_KEEP);
+      if (!allowBytes(who, text.length)) return busy(res);
+      let b; try { b = JSON.parse(text); } catch (e) { b = null; }
+      const add = b && b.add ? String(b.add) : '';
+      if (!b || !(b.to > 0) || !Array.isArray(b.keep) || add.length > MAX_MSG) return send(res, 400, { error: 'Needs to and keep' });
+      if (!(s = load(id))) return send(res, 410, { error: 'Not shared any more' });
+      const keep = new Set(b.keep), last = lastOf(s), log = s.log.filter((x) => x.seq > b.to || keep.has(x.seq));
+      const msg = add ? { seq: last + 1, d: add } : null;
+      if (msg) log.push(msg);
+      if (!log.length || log[log.length - 1].seq < last) return send(res, 400, { error: 'The last one stays' }); // the next number goes by it
+      const size = log.reduce((n, x) => n + x.d.length, 0);
+      if (size > MAX_LOG) return send(res, 413, { error: 'Too much' });
+      const all = Buffer.from(log.map((x) => JSON.stringify(x) + '\n').join(''));
+      try { fs.writeFileSync(newOf(id), all); fs.renameSync(newOf(id), fileOf(id)); } catch (e) { try { fs.unlinkSync(newOf(id)); } catch (x) { /* none */ } throw e; }
+      Object.assign(s, { log, size, end: all.length, torn: false });
+      if (msg) fanout(s, msg);
+      return send(res, 200, { size });
     }
     if (req.method === 'POST' && what === 'hi') {
       const d = await body(req);
       if (!allowBytes(who, d.length)) return busy(res);
-      fanout(s, { hi: d });
+      if (!(s = load(id))) return send(res, 410, { error: 'Not shared any more' });
+      pass(s, { hi: d }, u.searchParams.get('me'));
       return send(res, 200, { ok: true });
     }
     if (req.method === 'GET' && (what === 'm' || what === 'live')) {
@@ -253,12 +300,13 @@ const server = http.createServer(async (req, res) => {
       if (!allowBytes(who, past.reduce((n, x) => n + x.d.length, 0))) return busy(res);
       if (what === 'm') return send(res, 200, { log: past });
       if (who.live >= FAIR.live) return busy(res, 'Too many open at once');
-      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'access-control-allow-origin': '*' });
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-log': `${s.size}/${MAX_LOG}/${lastOf(s)}`, 'access-control-allow-origin': '*' });
+      res.flushHeaders(); // (else they wait for the first message or ping, up to 20 s, and nobody hears that this one is here)
       for (const x of past) res.write(`data: ${JSON.stringify(x)}\n\n`); // counted above
-      res.who = who;
+      res.who = who; res.me = u.searchParams.get('me') || '';
       s.live.add(res); who.live++;
       const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 20000);
-      req.on('close', () => { clearInterval(ping); s.live.delete(res); who.live--; who.at = Date.now(); });
+      req.on('close', () => { clearInterval(ping); s.live.delete(res); s.at = Date.now(); who.live--; who.at = Date.now(); });
       return;
     }
     send(res, 405, { error: 'No' });
@@ -267,4 +315,29 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, e.code === 413 ? 413 : 500, { error: e.code === 413 ? 'Too big' : 'Something went wrong' });
   }
 });
+// Two devices that connect directly (src/ways.js) ask here how they look from outside (STUN, RFC 8489: a question of 20 bytes or
+// more, its sender's address as the answer), on two ports: a router may show another port to each. Nothing of it is kept. The port is closed or taken: they stay on the relay.
+const STUN = Number(process.env.STUN_PORT) || 3478, COOKIE = Buffer.from('2112a442', 'hex');
+function stunAnswer(q, from) {
+  if (q.length < 20 || q.readUInt16BE(0) !== 1 || !q.subarray(4, 8).equals(COOKIE) || q.readUInt16BE(2) !== q.length - 20) return null;
+  const v4 = /^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$/i.exec(from.address);
+  let ip;
+  if (v4) ip = Buffer.from(v4[1].split('.').map(Number));
+  else {
+    const [head, tail] = from.address.split('%')[0].split('::'), h = head ? head.split(':') : [], t = tail ? tail.split(':') : [];
+    ip = Buffer.from((tail === undefined ? h : h.concat(Array(8 - h.length - t.length).fill('0'), t)).map((x) => x.padStart(4, '0')).join(''), 'hex');
+  }
+  const a = Buffer.alloc(28 + ip.length);
+  a.writeUInt16BE(0x0101, 0); a.writeUInt16BE(8 + ip.length, 2); q.copy(a, 4, 4, 20);
+  a.writeUInt16BE(0x0020, 20); a.writeUInt16BE(4 + ip.length, 22); a[25] = v4 ? 1 : 2; a.writeUInt16BE(from.port ^ 0x2112, 26);
+  for (let i = 0; i < ip.length; i++) a[28 + i] = ip[i] ^ q[4 + i];
+  return a;
+}
+function stun(port, type) {
+  const s = dgram.createSocket({ type });
+  s.on('message', (q, from) => { const a = stunAnswer(q, from); if (a) s.send(a, from.port, from.address, () => {}); });
+  s.on('error', (e) => { try { s.close(); } catch (x) { /* closed */ } if (type === 'udp6' && e.code !== 'EADDRINUSE') stun(port, 'udp4'); else console.error('STUN:', e.message); });
+  s.bind(port); // (udp6 takes both)
+}
+for (const p of [STUN, STUN + 1]) stun(p, 'udp6');
 server.listen(PORT, () => console.log(`Pylon relay on :${PORT} (${DIR})`));

@@ -63,11 +63,11 @@ conversation, with Undo; a reply on one goes to the agent responsible, with what
 
 - `src/comments.js`: what's kept, per workspace, in Pylon's data folder (`comments/`): drafts,
   messages sent and their state, who was picked, pictures not sent yet, an app's files for Undo.
-- `src/main.js`, "Comments": who it goes to, the pictures, the agent's text, the state
+- `src/comments-main.js`: who it goes to, the pictures, the agent's text, the state
   (`syncComments`, with the agent's turns), Undo. `askSend`: what's asked with a page's own button.
 - `ui/pages/comment.js`: pointing, the box, the pins, in a closed shadow root. `design.js` and
   `dashboard.js` say what a part is; Pylon's other pages use `pylonPageComments` (its `part`, and
-  `C.on(el)` to begin on one), and `ownPage` in main.js says whose they are. On an app's page Pylon runs it in the preload's own world for the
+  `C.on(el)` to begin on one), and `ownPage` in comments-main.js says whose they are. On an app's page Pylon runs it in the preload's own world for the
   pins, and to say where parts are (`commentOn`, `commentPins`, `pylonPart.ask`).
 - `ui/pages/comment.html`, `comment-over.js`: the view over an app's page (`commentWrite`). It may ask
   Pylon for comments and the app's parts, nothing else (`commentOverCommand`).

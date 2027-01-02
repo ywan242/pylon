@@ -21,7 +21,7 @@ const LEAN = require('./lean');
 const { loginEnv, cleanEnv, sh, explain } = require('./claude');
 
 const SETTINGS = process.env.AGY_SETTINGS || path.join(os.homedir(), '.gemini', 'antigravity-cli', 'settings.json');
-// The commands a task may run (main.js gives the list; these if it doesn't).
+// The commands a task may run (run-main.js gives the list; these if it doesn't).
 let PYL_RULES = ['command(pyl)', 'command(node)', 'command(python3)', 'command(jq)', 'command(ls)', 'command(head)', 'command(wc)'];
 
 let found = null;
@@ -39,7 +39,7 @@ async function findAgy(force) {
     const ver = ((v.stdout + v.stderr).match(/\d+\.\d+\.\d+\S*/) || [''])[0];
     // --no-server: alone in its own process, so inside Pylon's sandbox whatever else of it runs on this Mac.
     const h = await sh(c, ['--help'], { env, timeout: 15000 });
-    found = { ok: true, path: c, version: ver || '?', env, alone: /--no-server\b/.test(h.stdout + h.stderr) };
+    found = { ok: true, path: c, version: ver || '?', env, alone: /--no-server\b/.test(h.stdout + h.stderr), usage: /^\s+usage\s/m.test(h.stdout + h.stderr) };
     return found;
   }
   found = { ok: false, env };
@@ -130,7 +130,7 @@ function hookIn(cwd) {
 class AntigravityRunner extends Base {
   constructor({ cwd, pyl }) {
     super();
-    Object.assign(this, { cwd, pyl: pyl || null });
+    Object.assign(this, { cwd, pyl });
     this.conversationId = null;
   }
 
@@ -141,13 +141,13 @@ class AntigravityRunner extends Base {
     if (!c.ok) { this.fail('Antigravity’s command line (agy) isn’t installed. Install it with: curl -fsSL https://antigravity.google/cli/install.sh | bash — then run agy once in Terminal to sign in, and press Check again in Settings › AI.'); return; }
     fs.mkdirSync(this.cwd, { recursive: true });
     // Pylon's instructions, where agy looks for them.
-    if (this.pyl) fs.writeFileSync(path.join(this.cwd, 'GEMINI.md'), '# Working through Pylon\n\n' + this.pyl.system + '\n');
-    if (this.pyl) hookIn(this.cwd);
+    fs.writeFileSync(path.join(this.cwd, 'GEMINI.md'), '# Working through Pylon\n\n' + this.pyl.system + '\n');
+    hookIn(this.cwd);
     // On a Mac, agy runs in Pylon's own sandbox (src/seatbelt.js), the boundary every agent has:
     // so its own prompts are off for this run only (--settings, never saved), and it may read,
     // write and run anything there. Without it: only the usual commands, added to its settings.
-    const own = !!this.pyl && seatbelt.available();
-    if (!own && this.pyl && this.pyl.cmds) PYL_RULES = this.pyl.cmds.map((c) => `command(${c})`);
+    const own = seatbelt.available();
+    if (!own && this.pyl.cmds) PYL_RULES = this.pyl.cmds.map((c) => `command(${c})`);
     if (!own) allowPyl();
     // accept-edits: allowed commands (pyl) run straight away. In agy's default mode for print runs
     // ("auto") they're tried in its terminal sandbox first, where pyl can't run, so each first try
@@ -161,11 +161,11 @@ class AntigravityRunner extends Base {
     if (o.effort) args.push('--effort', o.effort);
     if (this.conversationId) args.push('--conversation', this.conversationId);
     // The task's folder first: agy runs its commands in a workspace folder, not where it started.
-    for (const d of this.pyl ? [this.cwd].concat(this.pyl.writable || []) : []) args.push('--add-dir', d);
+    for (const d of [this.cwd].concat(this.pyl.writable || [])) args.push('--add-dir', d);
 
     const started = Date.now();
-    const env = this.pyl ? Object.assign({}, c.env, { AGY_CLI_AUTO_COMPACT_OVERRIDE: String(LEAN.other.at) }, this.pyl.env, { // (shortened there: src/lean.js)
-      PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : c.env;
+    const env = Object.assign({}, c.env, { AGY_CLI_AUTO_COMPACT_OVERRIDE: String(LEAN.other.at) }, this.pyl.env, { // (shortened there: src/lean.js)
+      PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH });
     const [cmd, argv] = own ? seatbelt.wrap(c.path, args, this.pyl) : [c.path, args];
     if (this.halted()) return;
     this.from = this.conversationId || 'new'; this.model = model;

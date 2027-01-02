@@ -20,10 +20,7 @@
   .away p { margin: 6px 0 18px; color: var(--text-dim); }
   .away .b { display: flex; gap: 8px; justify-content: center; }
   button { -webkit-app-region: no-drag; }
-  .away .f { margin-top: 18px; color: var(--text-faint); font-size: var(--t-sm); }
-  /* The connection dropped: the last screen stays under it, faded. */
-  body.lost { background: color-mix(in srgb, var(--bg) 55%, transparent); }
-  .note { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 14px; border-radius: 8px; background: var(--float); color: var(--on-float); box-shadow: var(--e-3); white-space: nowrap; animation: ui-drop var(--d-slow) var(--ease-out); }
+  .note { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 14px; border-radius: 8px; background: var(--float); color: var(--on-float); box-shadow: var(--e-3); white-space: nowrap; animation: ui-fade var(--d-fade) var(--ease); }
   .note svg.ok { color: var(--float-ok); }
   body.connected { background: transparent; -webkit-app-region: no-drag; }
   body.connected .note { top: 12px; max-width: calc(100vw - 24px); overflow: hidden; text-overflow: ellipsis; }

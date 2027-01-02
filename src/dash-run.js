@@ -42,7 +42,7 @@ function errorOf(err) {
 }
 
 function makeRunner(o) {
-  // box(ws, ctx, tile): what the script can't reach, as the sandbox of the agents' own commands (main.js scriptBox).
+  // box(ws, ctx, tile): what the script can't reach, as the sandbox of the agents' own commands (workspaces-main.js scriptBox).
   // o: tileRun (pylon's), sheetsFor(store) → the Sheets store of the dashboard's workspace, base (folder for sheet paths)
   async function runScript(store, item, tile, range, run, ws) {
     const f = store.script(item, tile);

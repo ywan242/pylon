@@ -13,6 +13,7 @@ and apps used to have (src/hooks.js; the design "Hooks").
   (its watch's events, `signed_out`), or the agent itself (`done`: Keep going).
 - **If** (`--if key=value`, `key~words`): only events whose data holds.
 - **Tell me**: the words the agent gets with what happened (each event's own data, as JSON lines).
+- **For whom** (`whose`): made in a guest's turn, it's that guest's, and so are the turns it begins.
 
 A file each, in Pylon's data folder (`hooks/<workspace>/hk_<id>.json`), where agents can't write:
 only `pyl hooks` makes one, for the agent running it. Each time a hook comes, Pylon checks again that
@@ -63,15 +64,15 @@ anything from coming twice. A restart brings back the card, not the message (`wa
 but the looks go on and find out when it works.
 
 - Words on the connection's page (any, however old: src/words.js) are never lost to a watch: the sign-in comes on a page beside
-  it (`pageBeside`, src/main.js), behind what's on screen, and takes no keys. In: that page is the connection's from then on, and the
+  it (`pageBeside`, src/sites-main.js), behind what's on screen, and takes no keys. In: that page is the connection's from then on, and the
   one with the words is the user's. Stopped: it closes.
 - In by another way (another tab of the site, another connection to it with the same cookies): the wait looks out of sight
-  (`insideOf`: src/really-in.js, in doubt "not yet") as the state turns ok, else every 5 minutes, and the watch goes on. A look
-  whose page still stands on a sign-in no longer needed goes to the connection's own page first.
+  (`inAgain`, src/pylon.js) as another tab shows them in, else every 5 minutes unless their page is at a box, and the watch goes on. A look
+  whose page still asks for a password no longer needed goes to the connection's own page first.
 - A look that went through sets the connection's state right. Removed, the connection takes its card with it. An agent the user
   turned the connection off for isn't asked: the next with a hook on it is, or the connection shows it.
 
-No page of the site asks for a sign-in: the agent is told, and there's no card.
+No page of the site asks for a password: the agent is told, and there's no card.
 Back as another account: what's there then counts as seen, and the agent is told.
 
 ## Where it shows

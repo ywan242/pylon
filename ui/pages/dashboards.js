@@ -35,5 +35,5 @@ let soon = null;
 const later = () => { clearTimeout(soon); soon = setTimeout(load, 200); };
 api.on('dashboards', (ev) => { if (!ev || ev.what !== 'busy') later(); });
 load();
-// Comment: on a dashboard's row; it goes to Assistant (ownPage in main.js).
+// Comment: on a dashboard's row; it goes to Assistant (ownPage in comments-main.js).
 const CM = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'dashboards:' }) : null;

@@ -29,7 +29,7 @@ function lib() {
   };
   const q = (s) => '"' + s.replace(/"/g, '\\"') + '"';
   // Up and through the page as it's drawn: out of a web component's shadow to the element holding it.
-  const up = (n) => n.parentElement || (n.getRootNode && n.getRootNode().host) || null;
+  const up = (n) => n.assignedSlot || n.parentElement || (n.getRootNode && n.getRootNode().host) || null;
   const within = (el, n) => { for (; n; n = up(n)) if (n === el) return true; return false; };
   // The innermost element at a point of el's own document (a component's inside too).
   const topAt = (el, px, py) => {
@@ -394,9 +394,62 @@ function lib() {
   const CTL = 'button,a[href],input,select,textarea,label,[role],[tabindex],[onclick],[jsaction],[title],[aria-label],[data-tooltip]';
   // (A web component's own inside is the component, not something apart from it.)
   function apart(el, n) { for (; n && n !== el; n = up(n)) { if (n.getRootNode().host === el) return false; if (n.matches && n.matches(CTL)) return true; } return false; }
+  // Use the same ownership check when aiming, just before pressing and on the event itself.
+  function owns(el, hit, layers) {
+    if (within(el, hit)) return !apart(el, hit);
+    for (const label of el.labels || []) if (within(label, hit)) return !apart(label, hit);
+    // Some controls put the visible caption in a separate layer over the button.
+    // Keep captions in a tight wrapper, never a second control or a popup.
+    const role = roleOf(el, getComputedStyle(el));
+    const field = ['textbox', 'combobox', 'checkbox', 'searchbox', 'radio', 'switch'].includes(role) || el.tagName === 'SELECT';
+    if (!field && !['button', 'clickable', 'link'].includes(role)) return false;
+    let box = up(el);
+    // A picker may wrap its input in padding beside the drawn placeholder.
+    if (field && box && !within(box, hit) && !box.matches(CONTROL)) box = up(box);
+    if (!box || box === el.ownerDocument.body || !within(box, hit)) return false;
+    const b = el.getBoundingClientRect(), w = box.getBoundingClientRect();
+    if (!w.width || !w.height || w.width > b.width + (field ? 64 : 32) || w.height > b.height + 32 || b.width > 520 || b.height > 120) return false;
+    if (hit === box) return getComputedStyle(el).pointerEvents === 'none' && !box.matches(CONTROL + ',dialog,[role],[tabindex],[popover]');
+    let layer = hit;
+    for (let n = hit; n !== box; n = up(n)) {
+      if (layers) layers.push(n);
+      if (n.matches(CONTROL + ',label,dialog,[role],[tabindex],[popover],[contenteditable],[jsaction]') ||
+          /^(fixed|sticky)$/.test(getComputedStyle(n).position)) return false;
+      layer = n;
+    }
+    const r = layer.getBoundingClientRect();
+    const bounds = field ? w : b;
+    if (r.left < bounds.left - 2 || r.top < bounds.top - 2 || r.right > bounds.right + 2 || r.bottom > bounds.bottom + 2) return false;
+    const words = clip(layer.innerText || layer.textContent, 160);
+    if (field || !words) return true;
+    const name = nameOf(el, role);
+    return !!name && (words === name || (words.startsWith(name + ' ') && !/\p{L}/u.test(words.slice(name.length))));
+  }
   function ownAt(el, px, py) {
     const top = topAt(el, px, py);
-    return !!top && within(el, top) && !apart(el, top);
+    return !!top && owns(el, top);
+  }
+  // A scripted caption can forward the press. Match the whole name, including
+  // at event time, and keep separately actionable elements out.
+  function sameCaption(el, layers) {
+    const layer = layers[layers.length - 1];
+    if (!layer) return false;
+    const words = clip(layer.innerText || layer.textContent, 121);
+    if (!words || words.endsWith('…') || words !== nameOf(el, roleOf(el, getComputedStyle(el)))) return false;
+    const named = '[aria-label],[aria-labelledby],[title],[alt]';
+    return !layer.matches(named) && !layer.querySelector(CONTROL + ',label,dialog,[role],[tabindex],[popover],[contenteditable],[jsaction],' + named);
+  }
+  // A custom checkbox can draw its tick on an unnamed sibling and toggle the
+  // native box from that sibling's listener. Keep the same hit path guard.
+  function drawnTick(el, layers) {
+    if (!el.matches('input[type=checkbox],input[type=radio]') || !layers.length) return false;
+    const mark = layers[layers.length - 1];
+    if (mark.parentElement !== el.parentElement || mark.textContent.trim()) return false;
+    const named = '[aria-label],[aria-labelledby],[title],[alt],[role],[tabindex],a[href],button,input,select,textarea';
+    if (mark.matches(named) || mark.querySelector(named)) return false;
+    const b = el.getBoundingClientRect(), r = mark.getBoundingClientRect();
+    return r.width <= 48 && r.height <= 48 && r.left >= b.left - 8 && r.right <= b.right + 8 &&
+      r.top >= b.top - 8 && r.bottom <= b.bottom + 8;
   }
   // Places to click an element, best first: on its own text (the widest runs), then across it.
   function spots(el, b) {
@@ -432,6 +485,11 @@ function lib() {
     }
     return '';
   }
+  // What lies over el, by something one can find: a bare layer's own words are those of the box around it (a pop-up's).
+  function coverOf(top, el) {
+    for (let n = top; n && n !== document.body && !within(n, el); n = up(n)) { const d = describe(n); if (/\s/.test(d)) return d; }
+    return describe(top);
+  }
   // What to press for an element: itself, or the label standing for a box the site hides.
   const handle = (el) => standIn(el) || el;
   // Where el's document starts in this window (it may be in a frame of the same site).
@@ -457,7 +515,7 @@ function lib() {
     if (sp.length) { x = sp[0][0]; y = sp[0][1]; }
     let covered = '';
     const top = topAt(el, x, y);
-    if (top && !within(el, top) && !within(top, el) && !Array.from(self.labels || []).some((l) => within(l, top))) covered = describe(top);
+    if (top && !owns(el, top) && !within(top, el)) covered = coverOf(top, el);
     covered = covered || overAt(el, x, y);
     const o = offset(el);
     return { x: Math.round(x + o.x), y: Math.round(y + o.y), desc: describe(self), covered };
@@ -562,21 +620,22 @@ function lib() {
     const is = stillIs(el, sig, true);
     if (is) return is;
     const h = handle(el), o = offset(el), win = el.ownerDocument.defaultView;
-    let over = null;
-    if (!ownAt(h, x - o.x, y - o.y) || overAt(h, x - o.x, y - o.y)) {
-      if (!covered) return 'moved';
-      over = win === window ? topAt(h, x, y) : null;
-      if (!over) return 'covered';
-      for (let n = over; n && !within(n, el); n = up(n)) if (n.matches(CONTROL) && !Array.from(el.labels || []).some((l) => within(l, n))) return 'covered';
-    }
+    const layers = [], top = topAt(h, x - o.x, y - o.y);
+    if (!top || overAt(h, x - o.x, y - o.y)) return covered ? 'covered' : 'moved';
+    if (!owns(h, top, layers)) return covered ? { cover: coverOf(top, h) } : 'moved';
+    const tick = drawnTick(h, layers), caption = sameCaption(h, layers);
     let down = false; // it was on it when pressed: what the page does from there on is its own
     const f = (e) => {
       if (down && armed && !armed.stopped) return;
-      const hit = e.composedPath()[0], on = hit && hit.nodeType === 1 && (over ? within(over, hit) : within(h, hit) && !apart(h, hit));
+      const hit = e.composedPath()[0], now = [];
+      const on = hit && hit.nodeType === 1 && owns(h, hit, now) &&
+        now.length === layers.length && now.every((n, i) => n === layers[i]) &&
+        (!tick || drawnTick(h, now)) && (!caption || sameCaption(h, now));
       if (on && !(armed && armed.stopped) && stillIs(el, sig, true) !== 'other') down = true; else stop(e);
     };
     hold(win === window ? [[window, f]] : [[win, f], [window, stop]]);
-    return '';
+    // A sibling that looks passive may have its own scripted click handler.
+    return layers.length && !tick && !caption ? { layers: layers.map(ref), cover: coverOf(top, h) } : '';
   }
   // What Enter presses: the button or link that has focus, or the button that sends the form of
   // the field that has it (r: the field, else the one with focus).

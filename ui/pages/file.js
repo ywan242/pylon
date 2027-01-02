@@ -22,7 +22,7 @@ const MAX_TEXT = 4 * 1024 * 1024;
 const size = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
 // A sheet opened by its path (?sheet=, as agents open them) has the bar it has in Sheets.
 $('bar').outerHTML = pageBar(fsheet ? { app: 'sheets', back: true, title: '', kbd: false } : { title: '' });
-let sheetPin = null, inSheets = false; // its pin, and whether it's one of Sheets' own
+let inSheets = false; // whether it's one of Sheets' own
 const view = $('view');
 // One line about it: how many pages, lines or pixels, else its size; and when it changed.
 const meta = (extra) => { $('pbMeta').textContent = info ? [extra || size(info.size), whenAt(info.at)].filter(Boolean).join(' · ') : ''; frame(); };
@@ -35,11 +35,11 @@ function frame() {
     { id: 'more', icon: 'more', title: 'More', menu: MORE() },
   ] });
 }
-const MORE = () => { if (fsheet && editor) return sheetMore(); const ex = exportsOf().filter((x) => !x.sep).map((x) => ({ id: 'x:' + x.id, label: `Export as ${x.label}` })); return [...(canReload ? [{ id: 'reload', label: 'Reload' }, { sep: true }] : []), ...ex, ...(ex.length ? [{ sep: true }] : []), { id: 'reveal', label: 'Show in Finder' }]; };
-function act(id) { if (id === 'comment') { if (CM) CM.toggle(); } else if (id === 'reload') render(); else if (id === 'reveal') fileAct(id); else if (id.startsWith('x:')) exportAs(id.slice(2)); else if (id === 'share') sharePop($('pbMore'), 'sheets', fsheet, $('pbName').textContent); else if (id === 'pin') pinChoice('sheet', fsheet.split('/').pop()).then((p) => p && p.run()); }
-const sheetMore = () => [...(inSheets && info.ext === 'xlsx' ? [{ id: 'share', label: 'Share…' }, { sep: true }] : []), ...SHEET_EXPORT.map((x) => ({ id: 'x:' + x.id, label: `Export as ${x.label}` })), { sep: true }, ...(inSheets && sheetPin !== null ? [{ id: 'pin', label: sheetPin ? 'Unpin' : 'Pin' }] : []), { id: 'reveal', label: 'Show in Finder' }];
-const seePin = () => (fsheet && inSheets ? call('shelf-key', { kind: 'sheet', item: fsheet.split('/').pop() }).then((x) => { sheetPin = x ? !!x.pin : null; frame(); }).catch(() => {}) : null);
-api.on('files', seePin);
+const MORE = () => { if (fsheet && editor) return sheetMore(); const ex = exportsOf().filter((x) => !x.sep).map((x) => ({ id: 'x:' + x.id, label: `Export as ${x.label}` })); return [...(canReload ? [{ id: 'reload', label: 'Reload' }, { sep: true }] : []), ...ex, ...(ex.length ? [{ sep: true }] : []), ...PIN.items(), { id: 'reveal', label: 'Show in Finder' }]; };
+function act(id) { if (id === 'comment') { if (CM) CM.toggle(); } else if (id === 'reload') render(); else if (id === 'reveal') fileAct(id); else if (id.startsWith('x:')) exportAs(id.slice(2)); else if (id === 'share') sharePop($('pbMore'), 'sheets', fsheet, $('pbName').textContent); else PIN.act(id); }
+const sheetMore = () => [...(inSheets && info.ext === 'xlsx' ? [{ id: 'share', label: 'Share…' }, { sep: true }] : []), ...SHEET_EXPORT.map((x) => ({ id: 'x:' + x.id, label: `Export as ${x.label}` })), { sep: true }, ...PIN.items(), { id: 'reveal', label: 'Show in Finder' }];
+// (One of Sheets' own, a file in Files or in a project, or one an agent showed.)
+const PIN = pinsOf(() => (fsheet ? (inSheets ? { kind: 'sheet', item: fsheet.split('/').pop() } : null) : ff ? { kind: 'doc', item: (params.get('pj') ? `pj:${params.get('pj')}/` : '') + ff } : { kind: 'shown', item: `${task}/${fname}` }), frame);
 Frame.on(act);
 // What it exports to: a spreadsheet as Excel, CSV, TSV or PDF; a picture as PNG, JPEG, HEIC, TIFF or PDF.
 const PIC_EXPORT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'heic', 'heif', 'tif', 'tiff'];
@@ -96,7 +96,7 @@ async function render() {
       host.className = 'sehost';
       view.replaceChildren(host);
       const m = /^sheet (.+?)(?:, part \d+)?$/.exec(floc);
-      editor = mountSheet(host, { file: info.path, sheet: m ? m[1] : '', onInfo: (v) => { if (!fsheet) { meta(v.sheets.length > 1 ? `${v.sheets.length} sheets` : ''); return; } inSheets = !!v.here; $('pbMeta').textContent = byAt(v.by, v.at || info.at); seePin(); frame(); },
+      editor = mountSheet(host, { file: info.path, sheet: m ? m[1] : '', onInfo: (v) => { if (!fsheet) { meta(v.sheets.length > 1 ? `${v.sheets.length} sheets` : ''); return; } inSheets = !!v.here; $('pbMeta').textContent = byAt(v.by, v.at || info.at); PIN.look(); frame(); },
         onSaved: () => { if (fsheet) { $('pbMeta').textContent = 'Saved'; frame(); } },
         onCopy: (f) => call('sheets-show', { file: f }).catch(() => {}) });
       return;
@@ -178,7 +178,7 @@ async function render() {
 document.addEventListener('click', (e) => {
   const el = (s) => e.target.closest(s);
   let b;
-  if ((b = el('#pbMore'))) { popMenu(b, MORE(), act); return; }
+  if ((b = el('#pbMore'))) { PIN.look().then(() => popMenu(b, MORE(), act)); return; }
   if (el('#pbBack')) { call('open-list', 'sheets'); return; }
   if (el('[data-reveal]')) { fileAct('reveal'); return; }
   if ((b = el('[data-link]'))) { e.preventDefault(); call('open', { url: b.getAttribute('href') }).catch(() => {}); return; }

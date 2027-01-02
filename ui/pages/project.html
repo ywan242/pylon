@@ -35,6 +35,29 @@
   .pjvers .pjrow .nm { font-weight: 400; }
   .pjopen { padding: 0 12px 12px 42px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
   .pjopen p { margin: 0; max-width: var(--page-read); color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* Jobs: the name, who has it now, how long it was worked on; opened, the parts of its code and its messages. */
+  .pln { gap: 0; }
+  .pln .nm { flex: 1 1 auto; padding-right: 20px; font-weight: 400; }
+  .pln .by { flex: none; width: 236px; display: flex; align-items: center; gap: 8px; color: var(--text-dim); }
+  .pln .wn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pln .st { flex: none; margin-left: 2px; color: var(--text-faint); }
+  .pln .st.need { color: var(--agent-text, var(--agent)); }
+  .pln .st.need:hover { text-decoration: underline; text-underline-offset: 2px; }
+  .pln .tm { flex: none; width: 84px; color: var(--text-dim); text-align: right; font-variant-numeric: tabular-nums; }
+  .pln.dn .nm { color: var(--text-dim); }
+  .jms { padding: 0 4px 6px; }
+  .jm { display: flex; align-items: center; width: 100%; height: 32px; padding: 0 8px; border: 0; border-radius: var(--r-md); background: none; color: var(--text-dim); font: inherit; text-align: left; cursor: default; }
+  .jm:enabled:hover { background: var(--hover); }
+  .jm .fr { flex: none; width: 176px; padding: 0 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .jm .ab { flex: 1; min-width: 0; padding-right: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .jbs { margin-bottom: 8px; }
+  .jm time, .jm .bs { flex: none; color: var(--text-faint); font-size: var(--t-sm); }
+  /* Agents: names, three beside each other. */
+  .ui-rows.agg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 4px; }
+  .pjbody .ui-rows.agg > .agc { border: 0; border-radius: var(--r-md); }
+  .agc { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: default; }
+  .agc:hover { background: var(--hover); }
+  .agc .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Sharing */
   .shw { position: relative; display: flex; }
   .shb.on { background: var(--pressed); }
@@ -73,6 +96,8 @@
 <script src="sidehid.js"></script>
 <script src="md.js"></script>
 <script src="common.js"></script>
+<script src="jobs.js"></script>
+<script src="project-jobs.js"></script>
 <script src="project.js"></script>
 </body>
 </html>

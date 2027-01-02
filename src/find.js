@@ -190,7 +190,7 @@ function around(text, words) {
   return (a ? '…' : '') + text.slice(a, b).replace(/\s+/g, ' ').trim() + (b < text.length ? '…' : '');
 }
 // (files: its conversation's files, the oldest first: Claude Code begins another when Pylon has it shortened between two
-// jobs, main.js. A piece of the second is number.1, of the third number.2.)
+// jobs, run-main.js. A piece of the second is number.1, of the third number.2.)
 function find({ agent, files, words }) {
   const all = { hits: [], seen: new Set() };
   for (let i = files.length - 1; i >= 0 && all.hits.length < MOST; i--) if (files[i]) findIn({ agent, file: files[i], words, of: i ? '.' + i : '' }, all);
@@ -262,8 +262,23 @@ function shortened(agent, id, env) {
   } catch (e) { return false; }
 }
 
+// Codex: how long the conversation is (its last call, or what a shortening left), what the last shortening left (left; 0: none seen in
+// the end of its file), and what its last call took. null: not known.
+function lastCall(id, env) {
+  try {
+    const f = fileOf('codex', id, env), size = fs.statSync(f).size, fd = fs.openSync(f, 'r');
+    let l; try { l = readAt(fd, Math.max(0, size - PART), size).toString('utf8').split('\n'); } finally { fs.closeSync(fd); }
+    const last = (type) => { for (let i = l.length - 1; i > 0; i--) if (l[i].slice(0, 300).includes(`"type":"${type}"`)) try { return JSON.parse(l[i]); } catch (e) { /* cut */ } return null; };
+    const n = last('token_count'), u = last('token_usage_record');
+    const long = (x) => ((((x || {}).payload || {}).info || {}).last_token_usage || {}).total_tokens || 0, is = (x, type) => x.slice(0, 300).includes(`"type":"${type}"`);
+    const c = l.findLastIndex((x) => is(x, 'compacted')), after = c < 0 ? '' : l.slice(c).find((x) => is(x, 'token_count'));
+    let left = 0; try { left = after ? long(JSON.parse(after)) : 0; } catch (e) { /* being written */ }
+    return { size: long(n), left, at: u ? Date.parse(u.timestamp) : 0, used: u ? u.payload.usage : null };
+  } catch (e) { return null; }
+}
+
 if (!isMainThread && workerData && workerData.find) {
   const o = workerData.find, files = o.sessions.map((id) => fileOf(o.agent, id, o.env));
   parentPort.postMessage(!files.some(Boolean) ? null : o.words ? { hits: find({ ...o, files }) } : { piece: open({ ...o, files }) });
 }
-module.exports = { look, shortened, fileOf, find, open, said, bare, TOP, END, MOST };
+module.exports = { look, shortened, lastCall, fileOf, find, open, said, bare, TOP, END, MOST };

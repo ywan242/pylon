@@ -8,16 +8,19 @@
 }
 
 /* A message from an agent: no frame. Its letter, name and time, and under the name its words. */
-.fm-msg { min-width: 0; overflow-wrap: anywhere; }
+.fm-msg { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .fm-head { display: flex; align-items: center; gap: 8px; min-height: var(--fm-head); background: var(--bg); }
 .fm-msg.open > .fm-head { position: sticky; top: 0; z-index: 2; } /* (its arrow stays near while you read) */
 .fm-mark { flex: none; width: 20px; height: 20px; border-radius: 5px; display: grid; place-items: center; background: var(--bg-soft); color: var(--text-dim); font-size: 11px; line-height: 1; font-weight: 500; }
 .fm-mark svg { width: 14px; height: 14px; }
 .fm-name { min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: 500 var(--fm-text)/var(--fm-line) var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fm-name i { font-style: normal; font-weight: 400; color: var(--text-dim); }
+.fm-head:has(> .fm-job) > .fm-name { flex: none; max-width: 60%; }
+.fm-job { flex: 0 1 auto; min-width: 0; padding: 0; border: 0; background: none; color: var(--text-dim); font: 400 var(--fm-text)/var(--fm-line) var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* (a long one gives way, not whose it is) */
+.fm-job::before { content: "·"; margin-right: 8px; color: var(--text-faint); }
 .fm-head time { flex: none; font-size: var(--fm-small); color: var(--text-faint); white-space: nowrap; }
 .fm-fold { position: relative; flex: none; width: 24px; height: 24px; margin-left: auto; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-faint); display: grid; place-items: center; }
-.fm-fold svg { transition: transform 120ms ease-out; } .fm-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
+.fm-fold svg { transition: transform var(--d-fade) var(--ease); } .fm-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
 .fm-body { padding-left: 28px; user-select: text; -webkit-user-select: text; }
 .fm-body .rich { line-height: var(--fm-line); }
 .fm-cut { margin: 0; line-height: var(--fm-line); cursor: default; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .fm-cut span { color: var(--text-dim); }
@@ -59,13 +62,28 @@
 .fm-did { display: flex; align-items: center; gap: var(--fm-gap); width: fit-content; max-width: 100%; min-width: 0; min-height: var(--fm-low); padding: 0; border: 0; background: none; color: var(--text-dim); font: var(--fm-text)/20px var(--font); text-align: left; }
 .fm-did > span { min-width: 0; overflow-wrap: anywhere; } .fm-did b { font-weight: 400; color: var(--text); }
 .fm-did > :is(b, i) { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .fm-did > i { flex: 0 9 auto; font-style: normal; font-size: var(--fm-small); color: var(--text-faint); }
-.fm-did > .fm-sign, .fm-did > .fm-turn, .fm-did > .fm-word { flex: none; } .fm-sign { display: grid; place-items: center; width: 16px; height: 16px; } .fm-isok { color: var(--ok); } .fm-isbad { color: var(--bad); }
-.fm-turn { display: grid; color: var(--text-faint); } .fm-turn svg { transition: transform 120ms ease-out; } .fm-did[aria-expanded="true"] > .fm-turn svg { transform: rotate(90deg); }
+.fm-did > .fm-sign, .fm-did > .fm-turn, .fm-did > .fm-word { flex: none; } .fm-sign { display: grid; place-items: center; width: 16px; height: 16px; } .fm-isok { color: var(--ok); } .fm-iswait > i { width: 7px; height: 7px; border-radius: 50%; background: var(--agent); } .fm-isbad { color: var(--bad); }
+.fm-turn { display: grid; color: var(--text-faint); } .fm-turn svg { transition: transform var(--d-fade) var(--ease); } .fm-did[aria-expanded="true"] > .fm-turn svg { transform: rotate(90deg); }
 .fm-spin { box-sizing: border-box; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--line-strong); border-top-color: var(--text-dim); animation: fm-round 800ms linear infinite; } @keyframes fm-round { to { transform: rotate(1turn); } }
 @media (hover: hover) {
   .fm-do:hover:not(:disabled) { background: var(--ask-soft, var(--hover)); } button.fm-did:hover, button.fm-did:hover > i { color: var(--text); }
   .fm-doc:not(:disabled, .fm-two:has(.fm-in:disabled)):hover, .fm-pic:not(:disabled):hover { box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 26%, transparent); }
-  .fm-word:hover { background: var(--hover); } .fm-fold:hover, .fm-more:hover, button.fm-row:hover, button.fm-row:hover .fm-x { color: var(--text); } button.fm-name:hover, .fm-act:hover { text-decoration: underline; text-underline-offset: 2px; }
+  .fm-word:hover { background: var(--hover); } .fm-fold:hover, .fm-more:hover, button.fm-row:hover, button.fm-row:hover .fm-x { color: var(--text); } button.fm-name:hover, button.fm-job:hover, .fm-act:hover { text-decoration: underline; text-underline-offset: 2px; }
 }
 @media (prefers-reduced-motion: reduce) { .fm-fold svg, .fm-turn svg { transition: none; } .fm-spin { animation-duration: 1.6s; } }
 :is(.fm-head, .fm-atts) > [hidden] { display: none; }
+/* The viewer stays in place as the picture changes. */
+.picview:has(.picture-arrow) { animation: none; }
+.picture-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; padding: 0; border: none; border-radius: 50%; background: rgba(0,0,0,.48); color: white; cursor: pointer; }
+.picture-arrow:not([hidden]) { display: grid; place-items: center; }
+.picture-arrow.prev { left: 12px; }
+.picture-arrow.prev svg { transform: rotate(180deg); }
+.picture-arrow.next { right: 12px; }
+.view .picture-arrow { width: 44px; height: 44px; }
+
+/* ---------- In place of a card's or a command's buttons, while its Mac is off (offline.js) ---------- */
+.nd { color: var(--text-dim); font-size: var(--t-sm); }
+.opts.nd { min-height: 32px; padding-right: 8px; display: flex; align-items: center; }
+/* (In the room Run had, or what it leaves beside a short command: the card doesn't grow when that Mac goes. --run: how wide Run's foot is.) */
+.runcard:has(.nd) > .rcwords { flex-grow: 0; } .rcfoot:has(.nd) { --run: 88px; flex: 1 1 var(--run); min-width: var(--run); } .rcfoot:has(.nd) .rcbtns { flex: 0 1 auto; min-width: 0; }
+.rcbtns .nd { min-width: 0; padding: 0 8px; line-height: 28px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

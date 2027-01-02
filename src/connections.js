@@ -22,8 +22,7 @@ const hostOf = (u) => { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : 'http
 // ending: admin.example.com → pyl web admin-example.
 function hostPort(u) { try { return new URL(/^[a-z]+:\/\//i.test(u) ? u : 'https://' + u).host.replace(/^www\./, '').toLowerCase(); } catch (e) { return ''; } }
 // Pylon's own apps: their names, a line for people (blurb; about is for agents), and icons (a rounded square, like a site's). An essential app is
-// always there (added at start, never removed, nothing to add); the task's mode still decides
-// what agents ask before in it (deleting…).
+// always there (added at start, never removed, nothing to add).
 const appIcons = require('./app-icons');
 const APPS = {
   calendar: { essential: true, blurb: 'Events, deadlines and agent work on a schedule', cmd: 'calendar', about: 'Your calendar: dates, deadlines and events; its Agents calendar shows agents’ timer hooks (pyl hooks)', name: 'Calendar', icon: '' },
@@ -102,7 +101,7 @@ function tidy(md) {
 class Connections extends EventEmitter {
   // connsDir: the connections' own folders (~/Pylon/Connections), where each memo is a file, MEMO.md,
   // that agents read and edit directly.
-  // goesOn(task): its agent was left at work, and is taken up again (main.js, takeUp).
+  // goesOn(task): its agent was left at work, and is taken up again (run-main.js, takeUp).
   constructor(dir, connsDir, goesOn) {
     super();
     this.dir = dir;
@@ -116,7 +115,7 @@ class Connections extends EventEmitter {
       KEEP.watch(this.connsDir, { recursive: true }, (ev, f) => {
         const m = /^([^/\\]+)[/\\]MEMO\.md$/.exec(String(f || ''));
         if (m && this.get(m[1])) this.emit('memo', m[1]);
-        // connection.json edited (its name, about, workspaces): Pylon applies it (main.js).
+        // connection.json edited (its name, about, workspaces, mail): Pylon applies it (connections-main.js).
         const j = /^([^/\\]+)[/\\]connection\.json$/.exec(String(f || ''));
         if (j && this.get(j[1])) { const d = this.readInfo(j[1]); if (d && JSON.stringify(d) !== JSON.stringify(this.info(this.get(j[1])))) this.emit('info', j[1], d); }
       });
@@ -138,7 +137,6 @@ class Connections extends EventEmitter {
     this.stepsOn = new Map(); // task id → its StepFile
     this.stepsUnread = new Map(); // a task whose steps file couldn't be read → the empty list it has instead
     this.stepsSaid = new Map(); // task id → its list of steps as last written (a step added or changed makes a new list)
-    this.stepsFold = new Set(); // tasks whose turn has ended: one file again, with the next save
     this.stepsFailed = 0; // how many files couldn't be written the last time (said when it changes)
     let inOne = false;
     for (const t of this.tasks) {
@@ -194,7 +192,7 @@ class Connections extends EventEmitter {
   // and approval rules stay in Pylon's data folder (changed through pyl or its page), so an edit
   // can't send a key somewhere else or take an approval away.
   infoPath(id) { return path.join(this.connsDir, String(id), 'connection.json'); }
-  info(c) { return { name: c.name, about: c.about || '', workspaces: wsOf(c) }; }
+  info(c) { return Object.assign({ name: c.name, about: c.about || '', workspaces: wsOf(c) }, (c.mail || []).length ? { mail: c.mail } : {}); } // mail: src/mail-box.js
   readInfo(id) { try { const d = JSON.parse(fs.readFileSync(this.infoPath(id), 'utf8')); return d && typeof d === 'object' ? d : null; } catch (e) { return null; } }
   writeInfos() {
     for (const c of this.items) {
@@ -230,11 +228,9 @@ class Connections extends EventEmitter {
         this.stepsSaid.set(t.id, said); this.stepsUnread.delete(t.id);
       } catch (e) { failed.add(t); why = e.message; }
     }
-    for (const id of this.stepsFold) { const t = this.task(id); if (t && !failed.has(t)) this.foldSteps(t); }
-    this.stepsFold.clear();
     if (failed.size && failed.size !== this.stepsFailed) console.error(`Saving the steps of ${failed.size} tasks (${[...failed][0].id}…), kept in tasks.json:`, why);
     this.stepsFailed = failed.size;
-    const all = JSON.stringify(this.tasks.map((t) => (failed.has(t) ? t : Object.assign({}, t, { steps: undefined }))), null, 2);
+    const all = JSON.stringify(this.tasks.map((t) => (failed.has(t) ? t : Object.assign({}, t, { steps: undefined }))));
     this.wrote += all.length;
     KEEP.write(this.tasksFile, all, { mode: 0o600 });
     for (const t of gone) { this.stepsSaid.delete(t.id); this.stepsUnread.delete(t.id); this.stepsAt(t.id).drop(); this.stepsOn.delete(t.id); }
@@ -373,7 +369,7 @@ class Connections extends EventEmitter {
   update(id, patch) {
     const c = this.get(id);
     if (!c) throw new Error('No connection ' + id);
-    for (const k of ['name', 'url', 'baseUrl', 'testPath', 'host', 'user', 'port', 'keyPath', 'keyId', 'production', 'secretId', 'askBefore', 'always', 'sshOpts', 'icon', 'iconFrom', 'checkedAt', 'passwordId', 'home', 'lastOk', 'pace', 'about', 'usedFor', 'ws', 'of', 'manual', 'handover', 'handed', 'setup', 'watch', 'login']) if (patch[k] !== undefined) c[k] = patch[k];
+    for (const k of ['name', 'url', 'baseUrl', 'testPath', 'host', 'user', 'port', 'keyPath', 'keyId', 'production', 'secretId', 'askBefore', 'always', 'sshOpts', 'icon', 'iconFrom', 'checkedAt', 'passwordId', 'home', 'lastOk', 'pace', 'about', 'mail', 'usedFor', 'ws', 'of', 'manual', 'handover', 'handed', 'setup', 'watch', 'login']) if (patch[k] !== undefined) c[k] = patch[k];
     if (patch.authType) c.auth = Object.assign({}, c.auth, { type: patch.authType });
     if (patch.authHeader) c.auth = Object.assign({}, c.auth, { header: patch.authHeader });
     if (patch.url) c.hosts = [hostOf(patch.url)];
@@ -404,15 +400,14 @@ class Connections extends EventEmitter {
     if (changed) this.save();
     if (was !== state.state) this.emit('state', c, was);
   }
-  markUsed(id, who) {
+  // An agent works with it: the latest used come first in pyl list and on the Connections page. Once an
+  // hour is enough for that: a script makes hundreds of calls, and each save writes them all down.
+  markUsed(id) {
     const c = this.get(id);
-    if (!c) return false;
-    c.usedBy = c.usedBy || [];
-    const first = !c.usedBy.includes(who);
-    if (first) c.usedBy.push(who);
+    if (!c || Date.now() - (c.usedAt || 0) < 3600000) return;
+    delete c.usedBy; // (kept until 0.1.29, for nobody)
     c.usedAt = Date.now();
     this.save();
-    return first;
   }
 
   /* ---------- Memos ---------- */
@@ -540,7 +535,7 @@ class Connections extends EventEmitter {
   /* ---------- Tasks ---------- */
   addTask(spec) {
     const t = { id: 't' + crypto.randomBytes(4).toString('hex'), connId: spec.connId || '', prompt: String(spec.prompt || '').trim(), mentions: spec.mentions || [],
-      agent: spec.agent || 'claude', mode: spec.mode || 'risky', ws: spec.ws || 'personal', status: (spec.kind === 'agent' && !spec.prompt) || spec.there ? 'done' : 'running',
+      agent: spec.agent || 'claude', ws: spec.ws || 'personal', status: (spec.kind === 'agent' && !spec.prompt) || spec.there ? 'done' : 'running',
       ...(spec.kind === 'agent' ? { kind: 'agent', name: spec.name, about: spec.about || '', dir: spec.dir, ...(spec.parent ? { parent: spec.parent } : {}), ...(spec.project ? { project: spec.project } : {}), folder: true } : {}), ...(spec.there ? { kind: 'there', there: spec.there, name: spec.name, folder: true } : {}), ...(spec.setup && spec.kind !== 'agent' ? { setup: true, name: spec.name } : {}), ...(spec.byTrigger ? { byTrigger: spec.byTrigger } : {}), ...((spec.behind || []).length ? { behind: spec.behind } : {}), steps: [], answer: '', created: Date.now(), updated: Date.now() };
     this.tasks.push(t);
     this.saveTasks();

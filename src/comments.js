@@ -7,7 +7,7 @@
 //   text, pic, thumb }]. to: page key → { id, once }: the agent picked for it (once: for the next
 //   message only). last: page key → the last comment's number.
 // list: the messages sent: { id, key, title, to, at, state, items: [a draft, as it was sent],
-//   edits (what the agent changed for it: src/main.js, commentEdits), undone, seen }.
+//   edits (what the agent changed for it: src/comments-main.js, commentEdited), undone, seen }.
 //   ask: asked with the page's own button, not Comment (a new tile, pylon.agent.ask, the look): one
 //   item, no pin; files, about: what an app said it's on; tile: the one being made on a dashboard.
 //   state: waiting (the agent is on something else) | working | needs | done | failed.

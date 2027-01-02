@@ -158,16 +158,17 @@ function titled() {
 }
 $('scroll').addEventListener('scroll', titled, { passive: true });
 // … : what takes the note out of Pylon or looks after it. What's in it changes by typing or asking.
-const MORE = () => [{ id: 'share', label: 'Share…' }, { sep: true }, { id: 'x:pdf', label: 'Export as PDF' }, { id: 'x:docx', label: 'Export as Word' }, { id: 'x:md', label: 'Export as Markdown' }, { id: 'x:html', label: 'Export as web page' }, { id: 'x:copy', label: 'Copy as Markdown' }, { sep: true }, { id: 'pin', label: S.pin ? 'Unpin' : 'Pin' }, { id: 'reveal', label: 'Show in Finder' }, { sep: true }, { id: 'delete', label: 'Delete note…', danger: true }];
-Frame.on(async (id) => {
-  if (id === 'comment') { if (C) C.toggle(); return; }
-  if (id === 'share') { sharePop($('pbMore'), 'notes', REL, document.title); return; }
-  if (id.startsWith('x:')) {
-    exportAs(id.slice(2));
-  } else if (id === 'reveal') call('note-reveal', REL);
-  else if (id === 'pin') pinChoice('note', REL).then((p) => p.run());
-  else if (id === 'delete') askDelete();
+const MORE = () => [{ id: 'share', label: 'Share…' }, { sep: true }, { id: 'x:pdf', label: 'Export as PDF' }, { id: 'x:docx', label: 'Export as Word' }, { id: 'x:md', label: 'Export as Markdown' }, { id: 'x:html', label: 'Export as web page' }, { id: 'x:copy', label: 'Copy as Markdown' }, { sep: true }, ...PIN.items(), { id: 'reveal', label: 'Show in Finder' }, { sep: true }, { id: 'delete', label: 'Delete note…', danger: true }];
+Frame.on((id) => {
+  if (id === 'comment') { if (C) C.toggle(); } else moreDo(id);
 });
+function moreDo(id) {
+  if (id === 'share') sharePop($('pbMore'), 'notes', REL, document.title);
+  else if (id.startsWith('x:')) exportAs(id.slice(2));
+  else if (id === 'reveal') call('note-reveal', REL);
+  else if (id === 'delete') askDelete();
+  else PIN.act(id);
+}
 // Export and delete, from the toolbar's menus or the panel's bar.
 async function exportAs(as) {
   await save();
@@ -175,9 +176,7 @@ async function exportAs(as) {
   if (r && r.copied) toast('Copied as Markdown');
   else if (r && r.saved) toast('Exported');
 }
-const seePin = () => call('shelf-key', { kind: 'note', item: REL }).then((x) => { if (x && x.pin !== S.pin) { S.pin = x.pin; if (S.note) chrome(); } }).catch(() => {});
-api.on('files', seePin);
-seePin();
+const PIN = pinsOf(() => ({ kind: 'note', item: REL }), () => { if (S.note) chrome(); });
 async function askDelete() {
   if (await window.ui.confirm(`Delete “${document.title}”?`, 'It moves to the Trash.', 'Delete', { danger: true })) { clearTimeout(saveTimer); S.dirty = false; if (S.saving) await S.saving; await call('note-delete', REL); }
 }
@@ -243,7 +242,7 @@ async function save() {
   S.dirty = false;
   // With the text this began from: what someone else changed meanwhile is kept, not written over.
   let failed = '';
-  S.saving = call('note-save', { rel: REL, ws: S.note.ws, text, base: S.text }).catch((e) => { failed = String(e.message || e).replace(/^Error invoking.*?: (Error: )?/, ''); return null; });
+  S.saving = call('note-save', { rel: REL, ws: S.note.ws, text, base: S.text }).catch((e) => { failed = String(e.message || e); return null; });
   chrome();
   const r = await S.saving;
   S.saving = null;
@@ -322,15 +321,8 @@ document.addEventListener('click', async (e) => {
   if (e.target.closest('#pbBack')) { call('open-list', 'notes'); return; }
   const m = e.target.closest('#pbMore');
   if (!m) return;
-  const items = MORE(), p = await pinChoice('note', REL);
-  items.splice(items.findIndex((x) => x.id === 'pin'), 1, p);
-  popMenu(m, items, (id) => {
-    if (id === 'share') sharePop(m, 'notes', REL, document.title);
-    else if (id.startsWith('x:')) exportAs(id.slice(2));
-    else if (id === 'pin') p.run();
-    else if (id === 'reveal') call('note-reveal', REL);
-    else if (id === 'delete') askDelete();
-  });
+  await PIN.look();
+  popMenu(m, MORE(), moreDo);
 });
 // Comment: on a paragraph, a heading, a list item or a row of a table in the note.
 const C = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'note:' + REL, part: (el) => (el.closest('#doc') ? el.closest('li, p, h1, h2, h3, h4, h5, h6, pre, blockquote, tr') || null : null) }) : null;
@@ -346,7 +338,7 @@ function again() {
   clearTimeout(soon);
   if (S.dirty || S.saving || Date.now() - S.typedAt < 1500) soon = setTimeout(again, 800); else load();
 }
-setInterval(() => { if (S.note && !S.dirty) chrome(); }, 30000);
+every(30000, () => { if (S.note && !S.dirty) chrome(); });
 // Shared, or not any more: whether it can be written may have changed.
-api.on('share', async () => { const n = await call('note-get', REL).catch(() => null); if (n && S.note && !!n.locked !== !!S.note.locked) load(); });
+api.on('share', async (x) => { if (!x || !x.list || x.app !== 'notes' || x.item !== REL) return; const n = await call('note-get', REL).catch(() => null); if (n && S.note && !!n.locked !== !!S.note.locked) load(); });
 load(true);

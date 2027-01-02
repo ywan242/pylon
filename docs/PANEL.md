@@ -17,7 +17,7 @@ same for every kind of page. A page only owns what is under it.
 
 ## When it's open, and which tabs
 
-Drawn in the design “The panel beside a conversation”. taskPages, paneHands and beside (src/main.js) decide; the
+Drawn in the design “The panel beside a conversation”. taskPages (src/taskview-main.js), paneHands and beside (src/layout-main.js) decide; the
 page (ui/pages/task.js, paneFit to handsDown) draws.
 
 - It opens for the user's click (a card, a chip, Memory, the button), and for a page they have something to do on
@@ -91,7 +91,7 @@ differs is kept, on the agent (`task.access`), and it holds for its tasks and cr
 - `pyl access off | on "<name>"`: an agent turns its own off when the user says so. On asks the user on a card: words
   on a page or in a mail could tell an agent to do it.
 - Pylon keeps to it as well, where it runs or reads something for an agent: a dashboard tile's script and a watch's
-  run in the same sandbox (`scriptBox`, src/main.js), a program on a project's page goes by what's off for the agents on it, and a
+  run in the same sandbox (`scriptBox`, src/workspaces-main.js), a program on a project's page goes by what's off for the agents on it, and a
   link in the agent's workspace doesn't lead Pylon into a closed folder (src/guard.js).
 - An agent made by another starts with its maker's access.
 - What isn't covered: with an open folder inside a closed one, the closed one is closed by what's in it as the turn

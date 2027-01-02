@@ -11,6 +11,7 @@ const { argsOf, helpOf } = require('./apps');
 const AD = require('./app-data');
 const gpu = require('./gpu');
 const { loadAgain } = require('./old-page');
+const OUT = require('./app-out');
 
 const LOG_MAX = 400;
 
@@ -38,8 +39,16 @@ function setupApps(M) {
   }
   // (Nor does a window one opens come up on the user's screen.)
   // Nor is it heard: the user would hear a game they aren't playing.
-  const shutWindows = (w) => { w.webContents.setAudioMuted(true); w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); return w; };
+  const shutWindows = (w) => { OUT.unseen(w.webContents); w.webContents.setAudioMuted(true); w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); return w; };
   const wsOfPage = (ses) => (ses && storeWs.get(ses)) || M.wsNow();
+
+  // What its page would have sent out by itself (app-out.js): in its log, and in what an agent that plays it reads.
+  OUT.watch(require('electron').app, (wc, cmd, where) => {
+    const text = `it tried to open ${where || 'an address'} with nobody clicking: held back. A page without "net" in needs opens one when the person clicks.`;
+    log(wsOfPage(wc.session), cmd, { level: 'error', text: `page: ${text}` });
+    for (const p of plays.values()) if (p.w.webContents === wc) p.logs.push(`note: ${text}`);
+  }, (ses, cmd) => { try { return store(wsOfPage(ses)).get(cmd).needs.includes('net'); } catch (e) { return true; } }); // (one it doesn't know may have it)
+  require('electron').ipcMain.on('app-typed', (e) => OUT.typed(e.sender));
 
   // Errors on an app's own pages go to its log (pyl apps logs <cmd>), wherever the page is shown.
   require('electron').app.on('web-contents-created', (e, wc) => {
@@ -235,9 +244,14 @@ function setupApps(M) {
         { status: St.exists(cmd) ? 200 : 404, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'" } });
     }
     const head = { 'content-security-policy': csp(app), 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp', 'cross-origin-resource-policy': 'same-origin' };
+    OUT.served(ses, req.url, head['content-security-policy']);
+    // No WebRTC (calls to other computers), which csp can't keep it from. Every address passes here (*:* is mailto: and the like), for what the user clicks: csp and app-out.js mind those.
+    if (!app.needs.includes('net')) head['connection-allowlist'] = '("*://*:*/*" "*:*"); webrtc=block';
     const rel = decodeURIComponent(u.pathname);
     let f = '';
-    if (rel === '/_pylon/page.css') return new Response(M.designCss(sp), { headers: Object.assign({ 'content-type': 'text/css; charset=utf-8' }, head) });
+    // With less motion, what an app moves by itself is at its end at once (Pylon's own pages say it one by one).
+    const LESS = '\n@media (prefers-reduced-motion: reduce) { *:not(.ui-spinner), *::before, *::after { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; } }\n';
+    if (rel === '/_pylon/page.css') return new Response(M.designCss(sp) + LESS, { headers: Object.assign({ 'content-type': 'text/css; charset=utf-8' }, head) });
     if (rel === '/_pylon/ui.js') return new Response(fs.readFileSync(path.join(M.ROOT, 'ui', 'system', 'ui.js')), { headers: Object.assign({ 'content-type': 'text/javascript; charset=utf-8' }, head) });
     else if (rel.startsWith('/_data/')) f = St.inside(cmd, 'data', rel.slice(7));
     else if (rel.startsWith('/_assets/')) f = St.inside(cmd, 'assets', rel.slice(9));
@@ -281,7 +295,7 @@ function setupApps(M) {
     if (op === 'job-done') { if (!e.sender.jobPage) throw new Error('Not allowed'); return jobDone(a); }
     if (op === 'job-page') return !!e.sender.jobPage;
     // Comments' pins on its page (ui/pages/comment.js), beside an agent. Nothing is
-    // written or sent from here: that's in a view of Pylon's own (commentWrite in main.js).
+    // written or sent from here: that's in a view of Pylon's own (commentWrite in comments-main.js).
     if (op === 'beside') return M.commentOn(e.sender);
     if (op === 'comments') return M.commentPins(e.sender, a || {});
     // Its changes, for the rings on what's being changed; a click on one shows it in its agent's conversation.
@@ -694,7 +708,7 @@ function setupApps(M) {
   // The apps installed in a task's workspace, for pyl help and pyl list: each with its own help.
   function userApps(ctx) {
     const St = M.bundle(M.wsFor(ctx)).apps;
-    return St.list().map((a) => { let help = '', events = []; try { const x = St.get(a.cmd); help = helpOf(x, null, true); events = Object.keys(x.events); } catch (e) { /* has problems */ } return { cmd: a.cmd, name: a.name, about: a.about, ok: a.ok, help, events, page: a.page, skill: a.skill, guide: a.guide }; });
+    return St.list().map((a) => { let help = '', events = []; try { const x = St.get(a.cmd); help = helpOf(x, null, true); events = Object.keys(x.events); } catch (e) { /* has problems */ } return { cmd: a.cmd, taken: a.taken, name: a.name, about: a.about, ok: a.ok, help, events, page: a.page, skill: a.skill, guide: a.guide }; });
   }
   async function userAppCmd(cmd, argv, who, ctx, h) {
     const ws = M.wsFor(ctx);
@@ -708,7 +722,6 @@ function setupApps(M) {
     if (rest[0] === 'help' && rest.length === 1 || rest.some((x) => /^(--help|-h)$/.test(x))) return { out: helpOf(app, fn), code: 0 };
     let args;
     try { args = argsOf(f, rest, readFrom(ctx)); } catch (e) { return { out: `${e.message}\n\n${helpOf(app, fn)}`, code: 64 }; }
-    if (!(await h.appAllowed(app, f.does, who, `pyl ${cmd} ${fn} ${rest.join(' ')}`.trim().slice(0, 300), ctx))) return ctx.noAnswer ? { out: `No answer from the user about pyl ${cmd} ${fn} (the card ran out of time). That isn’t a no: ask them, then try again.`, code: 6 } : { out: `The user said no to pyl ${cmd} ${fn}.`, code: 2 };
     try {
       if (ctx.task) try { St.worked(cmd, [], ctx.task); } catch (e) { /* not recorded */ }
       const v = await runner.call(ws, cmd, fn, args, { by: { name: M.me(), agent: who, task: ctx.task || '' }, me: M.me(), from: 'pyl', task: ctx.task || '' });
@@ -729,7 +742,7 @@ Tokens (CSS variables):
   type    --t-xs --t-sm --t-base --t-md --t-lg --t-xl; --font, --mono. Weights 400, 500, 600.
   space   --s-1 (4px) … --s-12 (48px); control heights --h-sm 24px, --h-md 28px, --h-lg 32px
   shape   --r-sm --r-md --r-lg --r-xl --r-full; shadows --e-0 … --e-3
-  motion  --d-fast --d-base --d-slow; --ease-out (arriving) --ease-in (leaving) --ease-move
+  motion  --d-fade (what appears fades in) --d-move (what changes place, at most); --ease. Hover at once
 Dark mode comes by itself (prefers-color-scheme): use tokens, not colors, and it just works.
 
 Components (classes):
@@ -777,7 +790,7 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
     if (!sub || sub === 'list' || sub === 'ls') {
       const l = St.list();
       if (!l.length) return { out: `No apps here yet. pyl apps new <cmd> makes one (folder: ${St.dir}).`, code: 0 };
-      return { out: l.map((a) => `  ${a.cmd.padEnd(16)} ${a.name}${a.about ? ' — ' + a.about : ''}${a.ok ? '' : `\n${' '.repeat(19)}Has problems: pyl apps check ${a.cmd}`}`).join('\n') + `\n\nFolder: ${St.dir}`, code: 0 };
+      return { out: l.map((a) => `  ${a.cmd.padEnd(16)} ${a.name}${a.about ? ' — ' + a.about : ''}${a.ok && !a.taken ? '' : `\n${' '.repeat(19)}${a.ok ? 'Its commands can’t be reached' : 'Has problems'}: pyl apps check ${a.cmd}`}`).join('\n') + `\n\nFolder: ${St.dir}`, code: 0 };
     }
     // What was asked on its page before that went as a message to its agent, with the replies.
     if (sub === 'changes') {
@@ -802,7 +815,6 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
     if (sub === 'files') {
       let app;
       try { app = St.get(cmd); } catch (e) { return { out: `${e.message}\n\nFix it, then pyl apps check ${cmd}.`, code: 1 }; }
-      if (!(await h.appAllowed(app, 'change', who, `Edit ${app.name}'s data files directly`, ctx))) return { out: 'The user said no.', code: 2 };
       if (ctx.task) try { St.worked(cmd, [], ctx.task); } catch (e) { /* not recorded */ }
       const dir = path.join(St.folder(cmd), 'data');
       const list = [];

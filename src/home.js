@@ -30,7 +30,7 @@ const IN_USE = 5 * 60000; // a device counts as using Pylon this long after it w
 class Seat {
   constructor(H, d, link) {
     Object.assign(this, { H, id: d.id, name: d.name, link });
-    this.screen = null; // made when it first uses Pylon (main.js), kept while Pylon runs
+    this.screen = null; // made when it first uses Pylon (devices-main.js), kept while Pylon runs
     this.on = false; // its window is open there
     this.size = [1440, 900]; this.focused = false; this.used = 0;
     this.hold = []; // said while the connection was lost, for when it's back
@@ -110,7 +110,7 @@ class Home extends EventEmitter {
 
   /* ---------- Devices ---------- */
   add(d) {
-    const l = new Link({ key: d.key, room: d.room, relay: d.relay, home: true }), seat = new Seat(this, d, l);
+    const l = new Link({ name: d.name, key: d.key, room: d.room, relay: d.relay, home: true }), seat = new Seat(this, d, l);
     this.seats.set(d.id, seat);
     const using = (fn) => (a) => { if (!seat.on) throw new Error('Not open.'); return seat.screen.run(() => fn(a)); };
     l.handle('take', (a) => this.sit(seat, a || {}));
@@ -135,6 +135,7 @@ class Home extends EventEmitter {
     l.on('lost', () => { this.far.gone(seat); if (seat.on) this.emit('change', null); });
     // Its place on the relay went (the relay lost it): made again, so the device finds it.
     l.room.on('gone', () => l.room.make(d.owner).catch(() => {}));
+    seat.box = this.o.writes(d, l);
     l.start();
     return l;
   }
@@ -167,6 +168,7 @@ class Home extends EventEmitter {
     this.left(seat);
     this.seats.delete(d.id);
     if (seat.screen) this.o.gone(seat);
+    seat.box.bye().catch(() => seat.box.end(true));
     seat.link.event('bye', {});
     setTimeout(() => seat.link.end(d.owner), 1500);
   }
@@ -180,7 +182,7 @@ class Home extends EventEmitter {
     clearInterval(seat.timer);
     seat.timer = setInterval(() => this.look(seat), TICK);
     this.emit('change', seat);
-    return { boot: this.boot, again, name: this.o.name(), theme: this.o.theme(), version: app.getVersion(), drawn: true }; // (drawn: its conversations say when they have)
+    return { boot: this.boot, again, name: this.o.name(), theme: this.o.theme(), version: app.getVersion(), drawn: true, waits: true }; // (drawn: its conversations say when they have; waits: what's written while this Mac is off waits for it, phone.js, writes)
   }
   left(seat) {
     if (!seat.on) return;

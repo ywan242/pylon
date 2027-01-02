@@ -4,7 +4,7 @@
 // that's never shown (home.js shows it there). So everyone works at the same time, and what they
 // share is what's behind the screens: agents, connections, files.
 //
-// main.js is written for one screen: `tabs`, `pane`, `ui` and the rest (NAMES) always mean those of
+// main.js and its pieces are written for one screen: `tabs`, `pane`, `ui` and the rest (NAMES) always mean those of
 // the screen that asked. Which one that is follows the work, over every await and timer
 // (AsyncLocalStorage): what a page asks runs in its screen (run). What no screen asked for (an
 // agent's command, a timer, a file that changed) runs in none: there, the names mean this Mac's.
@@ -17,8 +17,8 @@ class Screen {
   constructor(id, seat) {
     this.id = id; this.seat = seat || null;
     this.ws = ''; // the workspace it shows ('': this Mac's, kept in workspaces.js)
-    this.apps = {}; // the notes, sheets, designs… of the workspace it works in now (main.js, useWs)
-    this.held = null; // the conversation before, on screen until the new one has drawn (main.js, holdOver)
+    this.apps = {}; // the notes, sheets, designs… of the workspace it works in now (workspaces-main.js, useWs)
+    this.held = null; // the conversation before, on screen until the new one has drawn (tabs-main.js, holdOver)
     this.went = null; // the switch going on, for the log: { t, at, kept, late }
     this.sideHidden = null; // null: as this Mac's setting
     Object.assign(this, {
@@ -29,7 +29,6 @@ class Screen {
       inNote: new Set(), // ids of app cards the note view has now
       lastTab: {}, // source → the tab last shown in it (never a task)
       curSrc: 'home', prevSrc: 'home', keysTo: '', connsFilter: '',
-      slide: null, // { from, to, at, timer } while the side panel moves
       pane: null, // the page beside a task: { owner: the task page's tab id, tab, rect, open }
       inPane: null, // the tab laid over it now
       floatView: null, floatFor: '', floatSize: { w: 0, h: 0 }, // the conversation over an expanded page
@@ -40,7 +39,7 @@ class Screen {
   }
   run(fn) { return scope.run(this, fn); }
 }
-const NAMES = ['win', 'ui', 'note', 'tabs', 'vbar', 'vbarBox', 'overlay', 'noteBox', 'inNote', 'lastTab', 'curSrc', 'prevSrc', 'keysTo', 'connsFilter', 'slide', 'pane', 'inPane', 'floatView', 'floatFor', 'floatSize', 'lastFocus', 'lastPage', 'overFrom'];
+const NAMES = ['win', 'ui', 'note', 'tabs', 'vbar', 'vbarBox', 'overlay', 'noteBox', 'inNote', 'lastTab', 'curSrc', 'prevSrc', 'keysTo', 'connsFilter', 'pane', 'inPane', 'floatView', 'floatFor', 'floatSize', 'lastFocus', 'lastPage', 'overFrom'];
 const APPS = ['notes', 'hooks', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'videos'];
 
 const here = new Screen('');

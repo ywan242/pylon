@@ -89,6 +89,8 @@ mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile
 systemctl daemon-reload
 systemctl enable --now pylon-relay
 systemctl restart pylon-relay
+# Devices that connect directly ask the relay how they look from outside, on UDP 3478 and 3479 (open them in the host's own firewall too).
+if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then ufw allow 3478:3479/udp >/dev/null; fi
 # One that runs is never stopped for this: when it doesn't take the new one, it goes on with the old.
 if systemctl is-active -q caddy; then systemctl reload caddy && ok=1 || ok=; else systemctl start caddy && ok=1 || ok=; fi
 if [ -z "$ok" ]; then

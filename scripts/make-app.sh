@@ -42,6 +42,7 @@ else
 fi
 
 # The app: a copy of Electron.app, renamed, with this repo as its app.
+AGAIN=""; [[ ! -f $APP/Contents/Resources/source/start.js || -n ${PYLON_APP_SRC:-} ]] || AGAIN=1 # signed by sign-app.sh: said at the end
 rm -rf "$APP"
 ditto "$SRC" "$APP"
 R="$APP/Contents/Resources"
@@ -60,6 +61,12 @@ plutil -replace CFBundleIconFile -string electron.icns "$P"
 VERSION=$(plutil -extract version raw -o - "$ROOT/package.json" 2>/dev/null || echo 0.0.0)
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$P"
 plutil -replace CFBundleVersion -string "$VERSION" "$P"
+# Google's answer to "Continue with Google" is a link of its client's own scheme: the client's ID, backwards (src/google-id.js).
+GOOGLE=$(plutil -extract googleClient raw -o - "$ROOT/package.json" 2>/dev/null || true)
+if [[ -n $GOOGLE ]]; then
+  [[ $GOOGLE =~ '^[a-z0-9-]+[.]apps[.]googleusercontent[.]com$' ]] || { echo "googleClient in package.json isn't a Google client ID." >&2; exit 1; }
+  plutil -replace CFBundleURLTypes -json "[{\"CFBundleURLName\":\"Google sign-in\",\"CFBundleTypeRole\":\"Editor\",\"CFBundleURLSchemes\":[\"com.googleusercontent.apps.${GOOGLE%%.*}\"]}]" "$P"
+fi
 # Its program is called Pylon, not Electron, so macOS names it right (the Keychain asking
 # "Pylon wants to use…", Activity Monitor), and an "Always Allow" given to it isn't confused
 # with any other Electron app. Electron finds its helpers by the program's name, so they're
@@ -169,3 +176,4 @@ touch "$APP"
 echo "Built $APP"
 if [[ -n $SIGNED ]]; then echo "Signed by team $SIGNED."; else echo "Signed for this Mac only, without passkeys."; fi
 echo "Open it from Finder or Spotlight (\"Pylon\"). To keep it in the Dock: right-click its icon › Options › Keep in Dock."
+[[ -z $AGAIN ]] || echo "The one before was signed so it could send notifications. For this one: scripts/sign-app.sh swap"

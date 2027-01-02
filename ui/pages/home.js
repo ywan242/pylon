@@ -9,14 +9,9 @@ const STATE_WORD = (c) => c.stateNote || (c.state === 'ok' ? 'Ready' : c.state =
 const VIEW = { apps: 'apps', needs: 'needs' }[new URLSearchParams(location.search).get('view')] || 'conns';
 const H = { q: '' };
 const apps = () => (S.conns || []).filter((c) => c.kind === 'app');
-// The page header (ui-page-head): the title, then on the right at most one primary button. With
-// several workspaces it's the workspace's name, and its folder is in the ⋯ menu.
-const head = (title, extra, all) => {
-  const ws = !all && S.ws && S.ws.list.length > 1 ? S.ws.list.find((w) => w.id === S.ws.cur) : null;
-  return `<header class="ui-page-head hhead"><h1>${esc(title || (ws ? ws.name : 'Home'))}${title && ws ? `<span class="hws">in ${esc(ws.name)}</span>` : ''}</h1>${!title && ws ? `<button class="ui-button ui-icon-button sm" data-act="ws-more" data-align="start" aria-label="More" aria-haspopup="menu" aria-expanded="false">${DOTS}</button>` : ''}<span class="ui-spacer"></span>${extra}</header>`;
-};
+// The page header (ui-page-head): the title, then on the right at most one primary button.
+const head = (title, extra) => `<header class="ui-page-head hhead"><h1>${esc(title)}</h1><span class="ui-spacer"></span>${extra}</header>`;
 const PLUS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
-const DOTS = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>';
 // A connection's or app's icon: the small drawing at 16 to 20px, the full one from 28px.
 const iconOf = (c, size) => chipOf(c && size < 28 && c.iconSmall ? Object.assign({}, c, { icon: c.iconSmall }) : c, size);
 const waitNote = (a) => (a.state === 'needs' ? a.stateNote || 'Needs you' : '');
@@ -110,7 +105,7 @@ function renderNeeds() {
   for (const h of [...HELD.values()].sort((a, b) => a.i - b.i)) l.splice(h.i, 0, h);
   if (!$('nnow')) {
     document.documentElement.classList.add('needspage');
-    $('main').innerHTML = head('Needs you', '', true) + '<div class="hbody needs"><div id="nnow"></div><div id="npast" class="nh"></div></div>';
+    $('main').innerHTML = head('Needs you', '') + '<div class="hbody needs"><div id="nnow"></div><div id="npast" class="nh"></div></div>';
   }
   const on = new Set(l.map(({ c }) => rowKey(c))), key = `${PAST.ver} ${new Date().toDateString()} ${[...on].join(' ')}`;
   if (key !== PAST.drawn) { PAST.drawn = key; patch($('npast'), pastHtml(on)); }
@@ -406,13 +401,13 @@ function renderApps() {
   const group = (title, l, row, note) => (l.length ? `<section class="ui-section"><div class="ui-section-head"><h2>${title}</h2>${note ? `<span class="aws">${esc(note)}</span>` : ''}</div><div class="ui-rows apps">${l.map(row).join('')}</div></section>` : '');
   paint(`<div class="hbody acol">${group('Pylon’s', pylons, pylonRow, MINE.ws && `${MINE.ws} workspace`)}${group('Your apps', MINE.mine, mineRow)}${group('Get more', MINE.more, moreRow)}</div>`);
 }
-// Asked at most once a second (a page behind another may still count as visible), and not while hidden.
+// Asked at most once a second, and not while another page is in front.
 let mineSoon = null, mineAt = 0;
 function mineAgain() {
-  if (VIEW !== 'apps' || mineSoon || document.visibilityState !== 'visible') return;
+  if (VIEW !== 'apps' || mineSoon || !api.seen()) return;
   mineSoon = setTimeout(() => { mineSoon = null; mineAt = Date.now(); call('apps-mine').then((m) => { if (m) { MINE = m; render(); } }).catch(() => {}); }, Math.max(60, 1000 - (Date.now() - mineAt)));
 }
-document.addEventListener('visibilitychange', mineAgain);
+api.on('seen', (on) => { if (on) { mineAt = 0; mineAgain(); } });
 // What's in the apps changes as agents work: looked at again when Pylon says something changed.
 function glanceAgain() { if (VIEW === 'apps' && G) call('apps-glance').then((g) => { G = g || {}; render(); }).catch(() => {}); }
 // Only when something changed: the keyboard stays on the row it's on, and hover doesn't flicker.
@@ -455,9 +450,6 @@ document.addEventListener('click', (e) => {
   if (!b) return;
   const act = b.dataset.act;
   if (act === 'add') call('add-conn', {});
-  if (act === 'ws-more') popMenu(b, [{ id: 'reveal', label: 'Show in Finder' }], () => call('ws-reveal', S.ws.cur));
-  if (act === 'allapps') call('show-src', 'allapps');
-  if (act === 'allconns') call('show-src', 'allconns');
   if (act === 'loose') call('show-src', 'loose');
 });
 // Connections shown: typing searches.
@@ -465,8 +457,8 @@ const toSearch = () => { if ($('cq') && (!document.activeElement || document.act
 window.addEventListener('focus', toSearch);
 api.on('pyl', (st) => { S = st; if (wsWas && st.ws.list.length > wsWas) { wsWas = 0; SEL.clear(); } render(); mineAgain(); });
 api.on('tasks', () => glanceAgain());
-let nSoon = null;
-for (const ev of VIEW === 'needs' ? ['needs', 'tasks', 'pyl'] : []) api.on(ev, () => { clearTimeout(nSoon); nSoon = setTimeout(loadNeeds, 60); });
-if (VIEW === 'needs') { setInterval(renderNeeds, 30000); document.addEventListener('scroll', pastMore, { passive: true }); window.addEventListener('resize', pastMore); }
+const nSoon = settle(loadNeeds, 60);
+for (const ev of VIEW === 'needs' ? ['needs', 'tasks', 'pyl'] : []) api.on(ev, () => nSoon());
+if (VIEW === 'needs') { every(30000, renderNeeds); document.addEventListener('scroll', pastMore, { passive: true }); window.addEventListener('resize', pastMore); }
 loadNeeds();
 (async () => { S = await call('home'); render(); if (document.hasFocus()) toSearch(); })();

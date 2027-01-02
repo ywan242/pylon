@@ -10,7 +10,7 @@ const seatbelt = require('./seatbelt');
 const LEAN = require('./lean');
 const os = require('os');
 const path = require('path');
-const { loginEnv, cleanEnv, sh, explain, SYSTEM } = require('./claude');
+const { loginEnv, cleanEnv, sh, explain } = require('./claude');
 
 let found = null;
 async function findCodex(force) {
@@ -53,13 +53,6 @@ async function codexModels(c) {
   } catch (e) { return (offered && offered.models) || []; }
   return offered.models;
 }
-function configModel() {
-  try {
-    const top = fs.readFileSync(path.join(os.homedir(), '.codex', 'config.toml'), 'utf8').split(/^\s*\[/m)[0];
-    const m = /^\s*model\s*=\s*"([^"]*)"/m.exec(top);
-    return m ? m[1] : '';
-  } catch (e) { return ''; }
-}
 // The newest model Codex offers ('' when it can't say: then its own default). In a test copy the newest Sol, not the
 // dearest, which is listed first (as crowd.js, modelOf, for Claude).
 async function liveModel(c) {
@@ -86,11 +79,20 @@ const imageOf = (result) => {
 // tool, and before the next one (not while one runs: Codex has no hook then). Codex runs only hooks
 // it was told to trust, by their hash: it's asked for those of these two, once for each version, and no
 // others are trusted. An older Codex, or no answer: none, and messages wait for the end of the turn.
-const HOOKS = ['PostToolUse', 'PreToolUse'].flatMap((e) => ['-c', `hooks.${e}=[{matcher="",hooks=[{type="command",command="pyl tasks inbox --hook ${e}",timeout=130}]}]`]);
+// It says only by a hook that it shortens its conversation in the middle of a turn, too (COMPACTS: before and after; one that
+// has no such hooks gets the others alone).
+const hookOf = (e) => ['-c', `hooks.${e}=[{matcher="",hooks=[{type="command",command="pyl tasks inbox --hook ${e}",timeout=${/Compact/.test(e) ? 10 : 130}}]}]`];
+const MESSAGES = ['PostToolUse', 'PreToolUse'], COMPACTS = ['PreCompact', 'PostCompact'];
 let hooked = null;
 function hookArgs(c) {
   if (hooked && hooked.of === c.version) return hooked.args;
-  const args = new Promise((resolve) => {
+  const args = trusted(c, MESSAGES.concat(COMPACTS)).then((l) => (l.length ? l : trusted(c, MESSAGES)));
+  hooked = { of: c.version, args };
+  return args;
+}
+function trusted(c, events) {
+  const HOOKS = events.flatMap(hookOf);
+  return new Promise((resolve) => {
     let buf = '', p;
     const end = (list) => { clearTimeout(timer); try { p.kill(); } catch (e) { /* gone */ } resolve(list); };
     const timer = setTimeout(() => end([]), 10000);
@@ -102,21 +104,19 @@ function hookArgs(c) {
         let m; try { m = JSON.parse(l); } catch (e) { continue; }
         if (m.id !== 2) continue;
         const ours = ((((m.result || {}).data || [])[0] || {}).hooks || []).filter((h) => h.source === 'sessionFlags' && /^pyl tasks inbox --hook \w+$/.test(h.command || '') && h.key && h.currentHash);
-        end(ours.length === 2 ? [...HOOKS, '-c', `hooks.state={${ours.map((h) => `${JSON.stringify(h.key)}={trusted_hash=${JSON.stringify(h.currentHash)}}`).join(',')}}`] : []);
+        end(ours.length === events.length ? [...HOOKS, '-c', `hooks.state={${ours.map((h) => `${JSON.stringify(h.key)}={trusted_hash=${JSON.stringify(h.currentHash)}}`).join(',')}}`] : []);
         return;
       }
       buf = buf.slice(buf.lastIndexOf('\n') + 1);
     });
     for (const m of [{ id: 1, method: 'initialize', params: { clientInfo: { name: 'pylon', version: '1' }, capabilities: { experimentalApi: true } } }, { method: 'initialized' }, { id: 2, method: 'hooks/list', params: { cwds: [os.tmpdir()] } }]) p.stdin.write(JSON.stringify(m) + '\n');
   });
-  hooked = { of: c.version, args };
-  return args;
 }
 
 class CodexRunner extends Base {
-  constructor({ mcpUrl, token, cwd, pyl }) {
+  constructor({ cwd, pyl }) {
     super();
-    Object.assign(this, { mcpUrl, token, cwd, pyl: pyl || null });
+    Object.assign(this, { cwd, pyl });
     this.threadId = null;
   }
 
@@ -127,22 +127,16 @@ class CodexRunner extends Base {
     if (!c.ok) { this.fail('Codex isn’t installed. Install it with `npm install -g @openai/codex`, then press Check again in Settings › AI.'); return; }
     fs.mkdirSync(this.cwd, { recursive: true });
     const q = (s) => JSON.stringify(s);
-    const conf = [
-      `mcp_servers.browser.url=${q(this.mcpUrl)}`,
-      'mcp_servers.browser.bearer_token_env_var="PYLON_MCP_TOKEN"',
-      'mcp_servers.browser.default_tools_approval_mode="approve"',
-      `developer_instructions=${q(SYSTEM.replace(/You are Claude Code/, 'You are Codex'))}`,
-    ];
     // A Pylon task: no MCP; pyl reaches Pylon on 127.0.0.1, so the sandbox lets it connect.
-    const pylConf = this.pyl ? [`developer_instructions=${q(this.pyl.system)}`, 'sandbox_workspace_write.network_access=true', ...(this.pyl.writable ? [`sandbox_workspace_write.writable_roots=${JSON.stringify(this.pyl.writable)}`] : []), `shell_environment_policy.set=${'{'}${Object.entries(this.pyl.env).filter(([k]) => k !== 'PATH_PREFIX').map(([k, v]) => `${k}=${q(v)}`).join(', ')}${'}'}`] : null;
+    const conf = [`developer_instructions=${q(this.pyl.system)}`, 'sandbox_workspace_write.network_access=true', ...(this.pyl.writable ? [`sandbox_workspace_write.writable_roots=${JSON.stringify(this.pyl.writable)}`] : []), `shell_environment_policy.set=${'{'}${Object.entries(this.pyl.env).filter(([k]) => k !== 'PATH_PREFIX').map(([k, v]) => `${k}=${q(v)}`).join(', ')}${'}'}`];
     // A Pylon task on a Mac runs in Pylon's own sandbox (src/seatbelt.js), the same boundary as the
     // other agents', so Codex's own is off: its workspace-write mode allows no writes outside its
     // roots (package caches, Downloads), and can't keep it from Pylon's data.
-    const own = this.pyl && seatbelt.available();
-    const args = ['exec', '--json', '--skip-git-repo-check', '--sandbox', own ? 'danger-full-access' : this.pyl ? 'workspace-write' : 'read-only', '-C', this.cwd];
-    for (const x of pylConf || conf) args.push('-c', x);
-    if (this.pyl) args.push(...await hookArgs(c));
-    if (this.pyl) args.push('-c', `model_auto_compact_token_limit=${LEAN.other.at}`); // (shortened there: src/lean.js)
+    const own = seatbelt.available();
+    const args = ['exec', '--json', '--skip-git-repo-check', '--sandbox', own ? 'danger-full-access' : 'workspace-write', '-C', this.cwd];
+    for (const x of conf) args.push('-c', x);
+    args.push(...await hookArgs(c));
+    args.push('-c', `model_auto_compact_token_limit=${LEAN.other.at}`); // (shortened there: src/lean.js)
     const model = o.model || await liveModel(c);
     if (model) args.push('-m', model);
     if (o.effort) args.push('-c', `model_reasoning_effort="${o.effort}"`);
@@ -150,7 +144,7 @@ class CodexRunner extends Base {
     args.push('-');
 
     const started = Date.now();
-    const env = this.pyl ? Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }) : Object.assign({}, c.env, { PYLON_MCP_TOKEN: this.token });
+    const env = Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH });
     const [cmd, argv] = own ? seatbelt.wrap(c.path, args, this.pyl) : [c.path, args];
     if (this.halted()) return;
     this.from = this.threadId || 'new'; this.model = model;
@@ -162,7 +156,7 @@ class CodexRunner extends Base {
 
   wire(proc, started) {
     let err = '', answered = false, failed = false;
-    this.open = new Set();
+    this.open = new Map();
     this.lines(proc, (ev) => {
       const r = this.onEvent(ev, started);
       if (r === 'answer') answered = true;
@@ -184,10 +178,12 @@ class CodexRunner extends Base {
   onEvent(ev, started) {
     const item = ev.item || {};
     // It goes on (see claude.js), with what came between its steps: a new step or words, with no step still open.
-    // (Its exec holds commands of its own: it reads what came with those only when that's over.)
+    // (Its exec holds commands of its own: it reads what came with those only when that's over. Words are its own all the same: it
+    // speaks while a command runs on in the background, for minutes maybe. open: since when those do, as what came just before
+    // one of them may be held with it.)
     if (/^item\.(started|completed)$/.test(ev.type) && item.type !== 'error') {
-      if (!this.open.has(item.id) && !this.open.size) this.emit('item', { kind: 'goes' });
-      if (ev.type === 'item.started') this.open.add(item.id); else this.open.delete(item.id);
+      if (!this.open.has(item.id) && (!this.open.size || /^(agent_message|reasoning)$/.test(item.type))) this.emit('item', { kind: 'goes', open: [...this.open.values()] });
+      if (ev.type === 'item.started') this.open.set(item.id, Date.now()); else this.open.delete(item.id);
     }
     if (ev.type === 'thread.started' && ev.thread_id) { this.threadId = ev.thread_id; this.emit('item', { kind: 'session', id: ev.thread_id, from: this.from }); }
     else if (item.type === 'todo_list' && Array.isArray(item.items)) {
@@ -218,6 +214,48 @@ class CodexRunner extends Base {
       return 'failed';
     }
     return null;
+  }
+}
+
+// Shortens a conversation where it is, by Codex's own app-server (thread/compact/start; exec can't). OpenAI writes the summary: it
+// can't be told what for, but what the person and others wrote stays word for word. The new beginning has the instructions
+// given here. Says 'compact' once it's done; killed before, the conversation is as it was.
+class CodexShort extends Base {
+  constructor({ cwd, pyl, thread }) { super(); Object.assign(this, { cwd, pyl, thread }); }
+
+  // (All of it at once: npm's codex is a program that starts another, which would write on.)
+  began(proc) {
+    proc.kill = (how) => { try { process.kill(-proc.pid, how || 'SIGTERM'); return true; } catch (e) { return false; } };
+    super.began(proc);
+  }
+
+  async launch(prompt, o) {
+    const c = await findCodex();
+    if (!c.ok) { this.fail('Codex isn’t installed.'); return; }
+    const own = seatbelt.available(), model = o.model || await liveModel(c), args = ['app-server', '-c', 'sandbox_workspace_write.network_access=true'];
+    if (o.effort) args.push('-c', `model_reasoning_effort="${o.effort}"`);
+    const [cmd, argv] = own ? seatbelt.wrap(c.path, args, this.pyl) : [c.path, args];
+    if (this.halted()) return;
+    const proc = startAgent('codex', c.path, cmd, argv, { cwd: this.cwd, env: Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }), stdio: ['pipe', 'pipe', 'pipe'], detached: true }, this.start.bind(this));
+    this.began(proc);
+    const send = (m) => proc.stdin.write(JSON.stringify(m) + '\n'), threadId = this.thread, late = setTimeout(() => proc.kill('SIGKILL'), 180000);
+    const over = (why) => { if (why) this.emit('item', { kind: 'note', tone: 'error', text: explainCodex(why) }); proc.stdin.end(); setTimeout(() => { if (this.proc === proc) proc.kill('SIGKILL'); }, 2000); };
+    let short = false;
+    proc.stderr.on('data', () => { /* its log */ });
+    this.lines(proc, (m) => {
+      const p = m.params || {};
+      if (m.error) over(m.error.message);
+      else if (m.id === 1) { send({ method: 'initialized' }); send({ id: 2, method: 'thread/resume', params: Object.assign({ threadId, excludeTurns: true, cwd: this.cwd, developerInstructions: this.pyl.system, approvalPolicy: 'never', sandbox: own ? 'danger-full-access' : 'workspace-write' }, model ? { model } : {}) }); }
+      else if (m.id === 2) send({ id: 3, method: 'thread/compact/start', params: { threadId } });
+      else if (m.method === 'item/completed' && (p.item || {}).type === 'contextCompaction') short = true;
+      else if (m.method === 'turn/completed') {
+        if (short && (p.turn || {}).status === 'completed' && !this.stopped) this.emit('item', { kind: 'compact', model });
+        over(((p.turn || {}).error || {}).message);
+      }
+    });
+    proc.on('error', () => { /* its close says so */ });
+    proc.on('close', () => { clearTimeout(late); this.proc = null; this.emit('item', { kind: 'end' }); });
+    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'pylon', version: '1' }, capabilities: { experimentalApi: true } } });
   }
 }
 
@@ -265,4 +303,4 @@ function codexLook(system, input, images, o) {
   return codexThink(system, `${input}\n\nThe ${images.length} images attached, in order, are 1 to ${images.length}.`, Object.assign({}, o, { images }));
 }
 
-module.exports = { CodexRunner, findCodex, codexEnv, codexAuth, codexThink, codexLook, liveModel, configModel, forgetModels };
+module.exports = { CodexRunner, CodexShort, findCodex, codexEnv, codexAuth, codexThink, codexLook, liveModel, forgetModels };

@@ -6,7 +6,7 @@ program. Only on a Mac: on a server, closing Pylon quits it, and its service sta
 - `src/shut.js`: whether the window is closed (`SHUT.is`), kept in `window.json` in Pylon's data; opening at login.
 - `src/menubar.js`: the icon in the menu bar and its menu.
 - `src/ask-quit.js`: what ⌘Q says first when agents work or a guest is connected.
-- `src/main.js`: `shutWindow`, `openAgain`, `openUp`, `askQuit`, `quiet`.
+- `src/window-main.js`: `shutWindow`, `openAgain`, `openUp`, `askQuit`; `quiet` in `src/asks-main.js`.
 
 ## Closed
 
@@ -74,3 +74,17 @@ In a test copy: `api.invoke('test-shut', {do})` with `close`, `dock`, `press` (`
 (`answer`: 'quit' or 'keep'), `login` (`status`: what macOS says), `off` (the Mac shuts down), `ai` (`path`: a program in
 place of Claude Code). Each answers how it stands. The icon, the question and the login list are the user's Mac's, so a
 test copy only pretends them. To start one without its window: `{"since": <ms>, "back": <now>}` in `window.json`.
+
+### Replaying a Claude conversation in tests
+
+For tests of message display, ordering and resuming, use a quiet test copy and run
+`pyl pylon test eval index "api.invoke('test-shut',{do:'replay'})"`.
+Check for `{"replay":true}` before sending anything. This replaces Claude for the entire test
+process until `pyl pylon test restart`. Other providers still use real models.
+
+Choose Claude for a new conversation. Send `Reply only with BLUE`, then `Reply only with GREEN`,
+then `Reply only with RED` on separate turns. Expect one answer per turn in the same session.
+The fixture keeps the init, answer and completion from a Haiku 5.5 trial. It omits usage,
+thinking, rate limits and streaming. Unmatched prompts fail. Use real models for tests of
+reasoning, tool selection, cost or model behavior. Run `node scripts/check-replay.js` to
+check the fixture through Pylon's Claude runner without opening a test copy.

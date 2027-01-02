@@ -6,13 +6,19 @@
 //   tells the browser, which may offer to save it to the vault. Nothing is kept unless you say so.
 const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 
-// Pasted, from a menu too: an update by itself waits for what's half written (main.js, quiet).
+// Pasted, from a menu too: an update by itself waits for what's half written (asks-main.js, quiet).
 addEventListener('paste', (e) => { if (e.isTrusted) ipcRenderer.send('pasted'); }, true);
 
 if (location.protocol === 'browser:') {
-  const EVENTS = ['shown', 'theirs', 'site', 'cards', 'email', 'usage', 'pyl', 'settings', 'status', 'login', 'vault', 'focus', 'tasks', 'picked', 'barover', 'needs', 'memo', 'term', 'gate', 'pane', 'notes', 'triggers', 'hooks', 'access', 'project', 'calendar', 'files', 'sheet', 'sheets', 'designs', 'dashboards', 'videos', 'share', 'frame', 'tasklive', 'tasksay', 'draft', 'designlive', 'changepoint', 'changefocus', 'comments', 'commentfocus', 'asks', 'setup', 'ws', 'design', 'devices', 'answered', 'quiet'];
+  const EVENTS = ['seen', 'sidehid', 'shown', 'theirs', 'site', 'cards', 'google-id', 'account', 'usage', 'pyl', 'settings', 'status', 'ai-usage', 'login', 'vault', 'focus', 'tasks', 'picked', 'barover', 'needs', 'memo', 'term', 'pane', 'notes', 'hooks', 'access', 'project', 'project-jobs', 'calendar', 'files', 'sheet', 'sheets', 'designs', 'dashboards', 'videos', 'share', 'frame', 'tasklive', 'tasksay', 'draft', 'designlive', 'changefocus', 'comments', 'commentfocus', 'asks', 'setup', 'ws', 'design', 'devices', 'answered', 'quiet', 'off'];
+  let seen = true; // on screen now (src/page-tell.js); document.hidden doesn't know
+  ipcRenderer.on('page:seen', (e, on) => { seen = !!on; });
+  // An error comes as main threw it: Electron puts "Error invoking remote method 'page': Error:" before its words. Taken off
+  // here, so no page shows it.
+  const asSaid = (p) => p.catch((e) => { throw new Error(String((e && e.message) || e).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')); });
   contextBridge.exposeInMainWorld('browser', {
-    invoke: (cmd, arg) => ipcRenderer.invoke('page', cmd, arg),
+    seen: () => seen,
+    invoke: (cmd, arg) => asSaid(ipcRenderer.invoke('page', cmd, arg)),
     // Where a file dropped on the page is on disk (Files moves it from there).
     pathOf: (f) => { try { const p = webUtils.getPathForFile(f) || ''; ipcRenderer.send('dropped', p); return p; } catch (e) { return ''; } },
     on: (ch, fn) => { if (EVENTS.includes(ch)) ipcRenderer.on('page:' + ch, (e, d) => fn(d)); },
@@ -44,6 +50,8 @@ if (location.protocol === 'browser:') {
   // An app made for Pylon (docs/APPS.md): its page gets one object, pylon, and nothing else of
   // Pylon's. Calls go to its own functions only (main checks the page is the app's own).
   const cmd = location.hostname;
+  // Text put in without a key (dictated, pasted from a menu, from the phone): Enter after it is no click (app-out.js).
+  addEventListener('beforeinput', (e) => { if (e.isTrusted) ipcRenderer.send('app-typed'); }, true);
   const ev = {};
   const frameFns = [];
   const fire = (name, v) => { for (const fn of ev[name] || []) { try { fn(v); } catch (e) { console.error(e); } } };
@@ -67,7 +75,7 @@ if (location.protocol === 'browser:') {
     const leave = () => {
       if (left) return;
       left = true; clearTimeout(quiet); look.disconnect();
-      const a = box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 100 : 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: 'forwards' });
+      const a = box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, fill: 'forwards' });
       a.onfinish = a.oncancel = () => box.remove();
     };
     // Drawn: loaded, something in it, and nothing more put there for a moment. One that never rests, or stays empty, isn't waited for.
@@ -227,7 +235,7 @@ function askRings(list, point) {
 }
 
 if (location.protocol !== 'app:' && location.protocol !== 'browser:') {
-  // Passkeys on a tab's very first page, before its scripts run (main.js, passkey-help). Later ones have it already.
+  // Passkeys on a tab's very first page, before its scripts run (saveforms-main.js, passkey-help). Later ones have it already.
   if (/^https?:$/.test(location.protocol) && history.length <= 1 && window.PublicKeyCredential) {
     const help = ipcRenderer.sendSync('passkey-help');
     if (help) webFrame.executeJavaScript(help).catch(() => {});

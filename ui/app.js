@@ -17,17 +17,10 @@ function put(el, html) {
   if (at) { const b = [...el.querySelectorAll('button')].find((x) => data(x) === at); if (b) b.focus({ preventScroll: true }); }
   return true;
 }
-// A menu leaving fades out: a copy of it, as the real one is gone at once.
-function fadeOut(m, where) {
-  const g = m.cloneNode(true);
-  g.removeAttribute('id'); g.classList.add('leaving'); g.inert = true; g.setAttribute('aria-hidden', 'true');
-  (where || document.body).appendChild(g);
-  setTimeout(() => g.remove(), 100);
-}
 // The side panel's menus from the keyboard, as the pages' menus (ui.menu): arrows move, Home and
 // End jump, Enter picks, Escape closes and goes back to the button.
 document.addEventListener('keydown', (e) => {
-  const m = $('rowSub') && $('rowSub').contains(document.activeElement) ? $('rowSub') : $('rowMenu') || document.querySelector('.wsmenu:not(.leaving)');
+  const m = $('rowSub') && $('rowSub').contains(document.activeElement) ? $('rowSub') : $('rowMenu') || document.querySelector('.wsmenu');
   if (!m || e.target.tagName === 'INPUT') return;
   const list = [...m.querySelectorAll('button:not(:disabled)')], i = list.indexOf(document.activeElement);
   const to = { ArrowDown: list[i + 1] || list[0], ArrowUp: i < 0 ? list[list.length - 1] : list[i - 1] || list[list.length - 1], Home: list[0], End: list[list.length - 1] }[e.key];
@@ -56,12 +49,12 @@ const chip = (o) => (o && o.icon && !NOICON.has(o.iconSmall || o.icon) ? `<span 
 
 /* ---------- Left ---------- */
 // Home, Apps and Connections as rows that open their pages; then every task, none hidden.
-const MARK = (status) => (status === 'running' ? '<i></i>' : status === 'needs' ? '<b></b>' : '<s></s>');
+const MARK = (status, paused) => (status === 'running' ? '<i></i>' : status === 'needs' ? '<b></b>' : status === 'waits' ? `<span class="ui-pause" role="img" aria-label="${esc(paused || 'Paused')}"></span>` : '<s></s>');
 // One status cue, the same for tasks and connections, at the right of the row: a blinking cursor
 // while it's working, an orange dot when it needs you, a blue dot when a task finished and you
-// haven't opened it yet (red when it failed). Nothing when there's nothing to say.
-const CUE = { running: ['run', 'Working'], needs: ['needs', 'Needs you'], done: ['new', 'Done, not opened'], failed: ['bad', 'Failed, not opened'] };
-const cue = (k, title) => (k && CUE[k] ? `<span class="cue ${CUE[k][0]}" title="${esc(title || CUE[k][1])}"></span>` : '');
+// haven't opened it yet (red when it failed), two still bars while it's paused (its AI can't go on). Nothing when there's nothing to say.
+const CUE = { running: ['run', 'Working'], needs: ['needs', 'Needs you'], waits: ['paused ui-pause', 'Paused'], done: ['new', 'Done, not opened'], failed: ['bad', 'Failed, not opened'] };
+const cue = (k, title) => (k && CUE[k] ? `<span class="cue ${CUE[k][0]}" role="img" aria-label="${esc(title || CUE[k][1])}" title="${esc(title || CUE[k][1])}"></span>` : '');
 /* A row's ⋯ (on hover, where its status cue is): a menu of what to do with it. Rename happens in
    the row itself; removing or deleting asks in the menu. */
 const RM = { kind: '', id: '', confirm: false };
@@ -70,12 +63,8 @@ const DOTS = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor
 const MI = {
   pen: '<path d="M10.5 2.5l3 3-8 8h-3v-3z"/>',
   plus: '<path d="M8 2.5v11M2.5 8h11"/>',
-  tick: '<path d="M3 8.5 6.5 12 13 4.5"/>',
-  check: '<path d="M13.5 8a5.5 5.5 0 1 1-1.61-3.89L13.5 5.5M13.5 2.5v3h-3"/>',
   go: '<path d="M3.5 12.5l9-9M5.5 3.5h7v7"/>',
-  term: '<path d="M3 4l4 4-4 4M8.5 12H13"/>',
   copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 5.5v-1a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h1"/>',
-  trash: '<path d="M3 4.5h10M6 4.5V4a2 2 0 0 1 4 0v.5M4 4.5l.55 7.65A2 2 0 0 0 6.55 14h2.9a2 2 0 0 0 2-1.85L12 4.5"/>',
   plug: '<path d="M5.5 2v3M10.5 2v3M3 5h10v2a5 5 0 0 1-10 0zM8 12v2"/>',
   memo: '<path d="M5 2h4.5L13 5.5V12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM6 8h4M6 10.5h4"/>',
   box: '<path d="M8 2.2l5 2.9v5.8l-5 2.9-5-2.9V5.1zM3 5.1l5 2.9 5-2.9M8 8v5.8"/>',
@@ -83,12 +72,9 @@ const MI = {
   chat: '<path d="M4 2.5h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7.5L4.5 14v-2.5H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z"/>',
   agent: '<circle cx="8" cy="4.5" r="2.5"/><path d="M3 14a5 4.5 0 0 1 10 0"/>',
   archive: '<rect x="2" y="3" width="12" height="3" rx="1"/><path d="M3 6v5a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V6M6.5 9h3"/>',
-  stop: '<rect x="3.5" y="3.5" width="9" height="9" rx="2"/>',
-  again: '<path d="M2.5 8a5.5 5.5 0 0 1 9.39-3.89L13.5 5.5M13.5 2.5v3h-3M13.5 8a5.5 5.5 0 0 1-9.39 3.89L2.5 10.5M2.5 13.5v-3h3"/>',
   pin: '<path d="M5 2h6M6 2v4.5L3.5 9v1.5h9V9L10 6.5V2M8 10.5V14"/>',
   folder: '<path d="M2 5a2 2 0 0 1 2-2h2l2 2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/>',
   mac: '<rect x="2" y="2.5" width="12" height="8.5" rx="2"/><path d="M8 11v2.5M5.5 13.5h5"/>',
-  code: '<path d="M6 4 2 8l4 4M10 4l4 4-4 4"/>',
 };
 const menuOn = (kind, id) => RM.kind === kind && RM.id === id;
 const dots = (kind, id) => `<span class="rdots ${menuOn(kind, id) ? 'open' : ''}" role="button" data-rmenu="${kind}" data-rid="${esc(id)}" aria-label="More" title="More"><span>${DOTS}</span></span>`;
@@ -96,43 +82,30 @@ function renameRow(cls, lead) {
   return `<div class="${cls} renaming">${lead}<input class="rname" id="rnInput" value="${esc(RN.value)}" spellcheck="false" autocomplete="off" aria-label="Name"></div>${RN.err ? `<div class="rerr">${esc(RN.err)}</div>` : ''}`;
 }
 function menuItems() {
-  const mi = (act, ic, label, extra) => `<button class="wsi ${act === 'remove' ? 'red' : ''}" role="menuitem" data-ract="${act}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI[ic]}</svg><span class="name">${esc(label)}</span>${extra ? `<span class="k">${esc(extra)}</span>` : ''}</button>`;
+  const mi = (act, ic, label, extra) => `<button class="wsi" role="menuitem" data-ract="${act}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI[ic]}</svg><span class="name">${esc(label)}</span>${extra ? `<span class="k">${esc(extra)}</span>` : ''}</button>`;
   const sep = '<div class="sep"></div>';
-  if (RM.kind === 'multi') return multiItems(mi, sep);
+  const subm = (act, label) => `<button class="wsi${RM.sub === act ? ' on' : ''}" role="menuitem" aria-haspopup="menu" aria-expanded="${RM.sub === act}" data-ract="step:${act}" data-sub="${act}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI[act === 'move' ? 'go' : act === 'project' ? 'box' : 'agent']}</svg><span class="name">${esc(label)}</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>`;
   if (RM.kind === 'new') return mi('new-ws', 'folder', 'New workspace') + mi('new-project', 'box', 'New project') + mi('new-agent', 'chat', 'New agent') + mi('new-conn', 'plug', 'New connection') + sep + mi('device', 'mac', 'Connect a device…'); // the + at the top
-  if (RM.kind === 'svc') return mi('rename', 'pen', 'Rename');
-  if (RM.kind === 'conn') {
-    const c = S.conns.find((x) => x.id === RM.id);
-    if (!c) return '';
-    if (RM.confirm) return `<div class="conf">Remove <b>${esc(c.name)}</b>? ${c.kind === 'app' ? 'Its data on this Mac is deleted. You can get it again.' : 'Its sign-in and memo are deleted.'}</div><div class="cb"><button class="r" data-ract="remove-yes">Remove</button><button class="q" data-ract="cancel">Cancel</button></div>`;
-    if (c.kind === 'app') return mi('unpin', 'pin', 'Remove from sidebar') + (c.fromCatalog ? sep + mi('remove', 'trash', 'Remove…') : '');
-    const go = c.kind === 'web' ? (c.state === 'needs' ? ['check', 'Sign in'] : ['go', 'Open']) : c.kind === 'ssh' ? ['term', 'Open terminal'] : ['check', 'Check'];
-    return mi('rename', 'pen', 'Rename') + mi('go', go[0], go[1]) + mi('copy', 'copy', 'Copy pyl name', c.id) + sep + mi('remove', 'trash', 'Remove…');
-  }
   const conf = (text, act, label) => `<div class="conf">${text}</div><div class="cb"><button class="r" data-ract="${act}">${label}</button><button class="q" data-ract="cancel">Cancel</button></div>`;
   if (RM.kind === 'ws') {
     const w = S.ws && S.ws.list.find((x) => x.id === RM.id);
     if (!w) return '';
-    if (RM.confirm) return conf(`Archive <b>${esc(w.name)}</b>? It leaves the list with its agents and tasks. Nothing is deleted: its folder stays where it is, and Settings › Archived brings it back.`, 'ws-archive-yes', 'Archive');
+    if (RM.confirm) return conf(`Archive <b>${esc(w.name)}</b>? It leaves the list with its agents and tasks. Nothing is deleted: its folder stays where it is, and Settings › Archived agents brings it back.`, 'ws-archive-yes', 'Archive');
     return mi('agent-new', 'plus', 'New agent here') + mi('project-new', 'box', 'New project here') + mi('rename', 'pen', 'Rename') + mi('ws-conns', 'plug', 'Connections') + mi('ws-memory', 'memo', 'Memory') + mi('ws-reveal', 'folder', 'Show in Finder')
       + (S.ws.list.length > 1 ? sep + mi('delete', 'archive', 'Archive workspace…') : '');
   }
   if (RM.kind === 'project') {
     const p = projectBy(RM.id);
     if (!p) return '';
-    if (p.there) return RM.confirm ? conf(`Archive <b>${esc(p.name)}</b>? It leaves the list with its agents, and ${esc(p.there.from)} would have to invite you again. Your conversations are kept in Settings › Archived.`, 'project-archive-yes', 'Archive') : mi('delete', 'archive', 'Archive project…');
-    if (RM.confirm) return conf(`Archive <b>${esc(p.name)}</b>? It leaves the list with its agents. Nothing is deleted: its files and changes are kept, and Settings › Archived brings it back.`, 'project-archive-yes', 'Archive');
+    if (p.there) return RM.confirm ? conf(`Archive <b>${esc(p.name)}</b>? It leaves the list with its agents, and ${esc(p.there.from)} would have to invite you again. Your conversations are kept in Settings › Archived agents.`, 'project-archive-yes', 'Archive') : (S.ws.list.length > 1 ? subm('move', 'Move to workspace') + sep : '') + mi('delete', 'archive', 'Archive project…');
+    if (RM.confirm) return conf(`Archive <b>${esc(p.name)}</b>? It leaves the list with its agents. Nothing is deleted: its files and changes are kept, and Settings › Archived agents brings it back.`, 'project-archive-yes', 'Archive');
     return mi('project-agent', 'plus', 'New agent here') + mi('rename', 'pen', 'Rename') + mi('project-reveal', 'folder', 'Show in Finder') + sep + mi('delete', 'archive', 'Archive project…');
   }
-  if (RM.kind === 'file') {
-    const x = fileOf(RM.id);
-    return x ? mi('file-pin', 'pin', x.pin ? 'Unpin' : 'Pin') + mi('rename', 'pen', 'Rename') + (['design', 'video', 'dashboard'].includes(x.kind) ? '' : mi('file-reveal', 'folder', 'Show in Finder')) : '';
-  }
+  if (RM.kind === 'pin') return PINS.menu(mi, RM.id);
   const t = (S.tasks || []).find((x) => x.id === RM.id);
   if (!t) return '';
   if (RM.kind === 'agent') {
     if (RM.confirm) return conf(`Archive <b>${esc(t.title)}</b>? It leaves the list${(S.tasks || []).some((x) => x.parent === t.id) ? ', with the agents under it' : ''}. Nothing is deleted: its conversation, memory and files are kept.`, 'delete-yes', 'Archive');
-    const subm = (act, label) => `<button class="wsi${RM.sub === act ? ' on' : ''}" role="menuitem" aria-haspopup="menu" aria-expanded="${RM.sub === act}" data-ract="step:${act}" data-sub="${act}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI[act === 'move' ? 'go' : act === 'project' ? 'box' : 'agent']}</svg><span class="name">${esc(label)}</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>`;
     return mi('rename', 'pen', 'Rename') + mi('agent-memory', 'memo', 'Memory') + mi('files', 'folder', 'Show files')
       + (S.ws.list.length > 1 ? subm('move', 'Move to workspace') : '') + (ownProjects(t.ws).length && !t.assistant ? subm('project', 'Put in a project') : '') + subm('under', 'Put under an agent') + mi('agent-sub', 'plus', 'New agent under it')
       + sep + mi('delete', 'archive', 'Archive agent…');
@@ -158,25 +131,16 @@ function menuOver(on) {
 }
 function renderRowMenu() {
   let m = $('rowMenu');
-  const multi = RM.kind === 'multi' && SEL.size > 0;
-  const row = !multi && RM.kind && document.querySelector(`[data-rmenu="${RM.kind}"][data-rid="${CSS.escape(RM.id)}"]`);
-  const html = multi || row ? menuItems() : '';
+  const row = RM.kind && document.querySelector(`[data-rmenu="${RM.kind}"][data-rid="${CSS.escape(RM.id)}"]`);
+  const html = row ? menuItems() : '';
   const nb = $('newBtn'), nu = RM.kind === 'new' && !!html; // lit while its menu is open, and no tooltip over it
   nb.classList.toggle('on', nu); nb.setAttribute('aria-expanded', nu); nb.title = nu ? '' : 'New';
-  if (!html) { if (m) { fadeOut(m); m.remove(); } const f = $('rowSub'); if (f) f.remove(); menuOver(false); if (RM.kind) { RM.kind = ''; RM.id = ''; RM.confirm = false; } return; }
+  if (!html) { if (m) m.remove(); const f = $('rowSub'); if (f) f.remove(); menuOver(false); if (RM.kind) { RM.kind = ''; RM.id = ''; RM.confirm = false; } return; }
   menuOver(true);
   if (!m) { m = document.createElement('div'); m.id = 'rowMenu'; m.className = 'rowmenu'; m.setAttribute('role', 'menu'); document.body.appendChild(m); }
   put(m, html);
-  m.classList.toggle('wide', multi && RM.step === 'confirm');
   m.classList.toggle('waits', !menuAt);
   const room = menuAt === 'in' ? $('side').getBoundingClientRect().right : window.innerWidth;
-  if (multi) {
-    const h = m.offsetHeight, w = m.offsetWidth;
-    m.style.left = Math.max(8, Math.min(RM.at.x, room - w - 8)) + 'px';
-    m.style.top = Math.max(8, Math.min(RM.at.y, window.innerHeight - h - 8)) + 'px';
-    renderSub();
-    return;
-  }
   // It starts at its button and goes on over the page, as any menu does.
   let r = row.getBoundingClientRect();
   if (!r.width) r = (row.closest('.row, .trow, .wsl') || row).getBoundingClientRect();
@@ -185,82 +149,24 @@ function renderRowMenu() {
   m.style.top = (r.bottom + 4 + h > window.innerHeight - 8 ? Math.max(8, r.top - 4 - h) : r.bottom + 4) + 'px';
   renderSub();
 }
-function closeMenu() { if (!RM.kind) return; RM.kind = ''; RM.id = ''; RM.confirm = false; RM.step = ''; RM.sub = ''; RM.check = null; renderSide(); }
+function closeMenu() { if (!RM.kind) return; RM.kind = ''; RM.id = ''; RM.confirm = false; RM.sub = ''; renderSide(); }
 
-/* Several connections at once: ⌘-click or ⇧-click rows in Connections to pick them, then right-click
-   (or right-click one) for Add to / Move to another workspace. A connection is shared, so Add keeps
-   it here too; Move takes it out of this workspace, and says first what here would stop working. */
-const SEL = new Set();
-let selAnchor = '';
-const unitOf = (el) => el && el.closest('#conns [data-src], #conns [data-svc]');
-function unitIds(el) {
-  if (el.dataset.svc) return S.conns.filter((c) => c.svc === el.dataset.svc && c.kind !== 'app').map((c) => c.id);
-  const c = S.conns.find((x) => x.id === el.dataset.src);
-  return c && c.kind !== 'app' ? [c.id] : [];
-}
-function pickUnit(el, range) {
-  const ids = unitIds(el);
-  if (!ids.length) return;
-  if (range && selAnchor) {
-    const order = [...document.querySelectorAll('#conns [data-src], #conns [data-svc]')].flatMap(unitIds);
-    let i = order.indexOf(selAnchor), j = order.indexOf(ids[0]);
-    if (i > j) [i, j] = [j, i];
-    if (i >= 0) order.slice(i, j + ids.length).forEach((id) => SEL.add(id));
-    ids.forEach((id) => SEL.add(id));
-  } else {
-    if (ids.every((id) => SEL.has(id))) ids.forEach((id) => SEL.delete(id));
-    else ids.forEach((id) => SEL.add(id));
-    selAnchor = ids[0];
-  }
-  renderSide();
-}
 const wsNameOf = (id) => ((S.ws && S.ws.list.find((w) => w.id === id)) || { name: id }).name;
-function selLabel(ids) {
-  if (ids.length === 1) return (S.conns.find((c) => c.id === ids[0]) || { name: ids[0] }).name;
-  return `${ids.length} connections`;
-}
-function multiItems(mi, sep) {
-  const ids = [...SEL], label = selLabel(ids), here = S.ws ? S.ws.cur : '';
-  const others = S.ws ? S.ws.list.filter((w) => w.id !== here) : [];
-  const go = (act, label, sub) => `<button class="wsi${RM.sub && act === 'step:' + RM.sub ? ' on' : ''}" role="menuitem" aria-haspopup="menu" aria-expanded="${RM.sub && act === 'step:' + RM.sub ? 'true' : 'false'}" data-ract="${act}" data-sub="${act.slice(5)}"><span class="name">${esc(label)}</span>${sub ? `<span class="k">${esc(sub)}</span>` : ''}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>`;
-  if (RM.step === 'confirm') {
-    const to = wsNameOf(RM.to), from = wsNameOf(here);
-    return `<div class="conf">Move <b>${esc(label)}</b> to <b>${esc(to)}</b>? ${ids.length === 1 ? 'It leaves' : 'They leave'} ${esc(from)}, with ${ids.length === 1 ? 'its' : 'their'} sign-ins, keys and memos. In ${esc(from)}, these stop working until you add ${ids.length === 1 ? 'it' : 'them'} back:</div>`
-      + `<div class="brk">${RM.check.breaks.map((b) => `<div><b>${esc(b.name)}</b> <span>${esc({ dashboard: 'dashboard', trigger: 'trigger', app: 'app' }[b.kind] || '')}</span><i>${esc(b.what)}</i></div>`).join('')}</div>`
-      + `<div class="conf">Tasks, files and dashboards stay in ${esc(from)}.</div>`
-      + `<div class="cb"><button class="p" data-ract="move-yes">Move</button><button class="q" data-ract="add-instead">Add to ${esc(to)} instead</button><button class="q" data-ract="cancel">Cancel</button></div>`;
-  }
-  let h = `<div class="mh">${esc(label)}</div>`;
-  // A service's own row (a website and its APIs): its name is Pylon's to change.
-  const svcIds = RM.svc ? S.conns.filter((c) => c.svc === RM.svc && c.kind !== 'app').map((c) => c.id) : [];
-  if (svcIds.length && svcIds.length === ids.length && svcIds.every((id) => SEL.has(id))) h += mi('rename-svc', 'pen', 'Rename') + sep;
-  if (others.length) h += go('step:add', 'Add to') + go('step:move', 'Move to');
-  else h += `<div class="conf">Add ${ids.length === 1 ? 'it' : 'them'} to another workspace: make one first.</div>` + mi('newws', 'plus', 'New workspace');
-  return h;
-}
-// Add to / Move to: the workspaces, in a submenu beside the item, open while the pointer is on it.
-function subItems() {
-  const ids = [...SEL], here = S.ws ? S.ws.cur : '', add = RM.sub === 'add';
-  return (S.ws ? S.ws.list.filter((w) => w.id !== here) : []).map((w) => {
-    const there = add && ids.every((id) => ((S.conns.find((c) => c.id === id) || {}).ws || []).includes(w.id));
-    return `<button class="wsi" role="menuitem" data-ract="ws:${esc(w.id)}"${there ? ' disabled' : ''}>${mark(w.name, 'sm')}<span class="name">${esc(w.name)}</span>${there ? '<span class="k">Already there</span>' : ''}</button>`;
-  }).join('');
-}
 function renderSub() {
   let f = $('rowSub');
   const m = $('rowMenu');
   const item = m && RM.sub && m.querySelector(`[data-sub="${RM.sub}"]`);
-  if (!item || (RM.kind !== 'multi' && RM.kind !== 'agent') || RM.step === 'confirm') { if (f) f.remove(); return; }
+  if (!item || !['agent', 'project'].includes(RM.kind)) { if (f) f.remove(); return; }
   if (!f) { f = document.createElement('div'); f.id = 'rowSub'; f.className = 'rowmenu'; f.setAttribute('role', 'menu'); document.body.appendChild(f); }
-  put(f, RM.kind === 'agent' ? agentSubItems() : subItems());
+  put(f, agentSubItems());
   const r = item.getBoundingClientRect(), mr = m.getBoundingClientRect(), w = f.offsetWidth, h = f.offsetHeight;
   const right = mr.right + 2 + w <= window.innerWidth - 8;
   f.style.left = (right ? mr.right + 2 : Math.max(8, mr.left - 2 - w)) + 'px';
   f.style.top = Math.max(8, Math.min(r.top - 4, window.innerHeight - h - 8)) + 'px';
 }
-// An agent's Move to workspace / Put under an agent: where it can go.
+// An agent's Move to workspace / Put under an agent: where it can go. (A project of someone else's: Move to workspace.)
 function agentSubItems() {
-  const all = S.tasks || [], me = all.find((x) => x.id === RM.id);
+  const all = S.tasks || [], me = RM.kind === 'project' ? projectBy(RM.id) : all.find((x) => x.id === RM.id);
   if (!me) return '';
   if (RM.sub === 'move') return S.ws.list.filter((w) => w.id !== me.ws).map((w) => `<button class="wsi" role="menuitem" data-ract="move:${esc(w.id)}">${mark(w.name, 'sm')}<span class="name">${esc(w.name)}</span></button>`).join('');
   if (RM.sub === 'project') return (me.project ? '<button class="wsi" role="menuitem" data-ract="project:"><span class="name">No project</span></button><div class="sep"></div>' : '')
@@ -272,83 +178,28 @@ function agentSubItems() {
     + (can.length ? can.map((x) => `<button class="wsi" role="menuitem" data-ract="under:${esc(x.id)}"${x.id === me.parent ? ' disabled' : ''}>${mark(x.title, 'sm')}<span class="name">${esc(x.title)}</span>${x.id === me.parent ? '<span class="k">Now</span>' : ''}</button>`).join('') : '<div class="conf">No other agents in this workspace yet.</div>');
 }
 document.addEventListener('mouseover', (e) => {
-  if ((RM.kind !== 'multi' && RM.kind !== 'agent') || !e.target.closest) return;
+  if (!['agent', 'project'].includes(RM.kind) || !e.target.closest) return;
   if (e.target.closest('#rowSub')) return;
   const it = e.target.closest('#rowMenu [data-sub]');
   const sub = it ? it.dataset.sub : e.target.closest('#rowMenu .wsi') ? '' : RM.sub;
   if (sub !== RM.sub) { RM.sub = sub; renderRowMenu(); }
 });
-async function multiAct(act) {
-  const ids = [...SEL], here = S.ws.cur;
-  if (act.startsWith('step:')) { RM.sub = act.slice(5); renderRowMenu(); return; } // a click opens its submenu too
-  if (act === 'cancel') { closeMenu(); return; }
-  if (act === 'rename-svc') { const svc = RM.svc; closeMenu(); startRename('svc', svc); return; }
-  if (act === 'newws') { closeMenu(); newWs(ids); return; }
-  if (act === 'move-yes') { const to = RM.to; closeMenu(); doMove(ids, here, to); return; }
-  if (act === 'add-instead') { const to = RM.to; closeMenu(); doAdd(ids, to); return; }
-  if (act.startsWith('ws:')) {
-    const to = act.slice(3);
-    RM.step = RM.sub;
-    if (RM.step === 'add') { closeMenu(); doAdd(ids, to); return; }
-    const check = await api.invoke('conns-ws-check', { ids, from: here }).catch(() => ({ breaks: [] }));
-    if (!check.breaks.length) { closeMenu(); doMove(ids, here, to); return; }
-    Object.assign(RM, { step: 'confirm', to, check });
-    renderRowMenu();
-  }
-}
-const cnt = (n) => `${n} connection${n === 1 ? '' : 's'}`;
-async function doAdd(ids, to) {
-  const label = selLabel(ids);
-  const r = await api.invoke('conns-ws', { ids, add: [to] });
-  SEL.clear(); renderSide();
-  if (!r.added.length) { sideToast(`${ids.length === 1 ? label + ' is' : 'They’re'} already in ${wsNameOf(to)}.`); return; }
-  sideToast(`Added ${r.added.length === 1 ? selLabel(r.added) : cnt(r.added.length)} to ${wsNameOf(to)}`, [
-    ['Undo', () => api.invoke('conns-ws', { ids: r.added, remove: [to] })],
-    [`Go to ${wsNameOf(to)}`, () => api.invoke('ws-switch', to)],
-  ]);
-}
-async function doMove(ids, from, to) {
-  const label = selLabel(ids);
-  const r = await api.invoke('conns-ws', { ids, add: [to], remove: [from] });
-  SEL.clear(); renderSide();
-  sideToast(`Moved ${ids.length === 1 ? label : cnt(ids.length)} to ${wsNameOf(to)}`, [
-    ['Undo', async () => { await api.invoke('conns-ws', { ids: r.removed, add: [from] }); await api.invoke('conns-ws', { ids: r.added, remove: [to] }); }],
-    [`Go to ${wsNameOf(to)}`, () => api.invoke('ws-switch', to)],
-  ]);
-}
 let toastTimer = null;
 function sideToast(text, actions) {
   let t = $('sideToast');
   if (!t) { t = document.createElement('div'); t.id = 'sideToast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
   t.innerHTML = `<span>${esc(text)}</span>` + (actions || []).map((a, i) => `<button data-tact="${i}">${esc(a[0])}</button>`).join('');
   t.onclick = (e) => { const b = e.target.closest('[data-tact]'); if (!b) return; const a = actions[Number(b.dataset.tact)]; t.remove(); a[1](); };
-  t.hidden = false;
+  t.classList.remove('leaving');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.remove(), 9000);
+  toastTimer = setTimeout(() => { t.classList.add('leaving'); toastTimer = setTimeout(() => t.remove(), 100); }, 9000); // (--d-fade)
 }
-const plainErr = (e) => String(e.message || e).replace(/^Error invoking remote method 'ui': (Error: )?/, '');
-document.addEventListener('contextmenu', (e) => {
-  const r = e.target.closest && e.target.closest('#tasks [data-file]');
-  if (!r) return;
-  e.preventDefault();
-  Object.assign(RM, { kind: 'file', id: r.dataset.file, confirm: false, step: '', sub: '' });
-  renderSide();
-});
-document.addEventListener('contextmenu', (e) => {
-  const u = unitOf(e.target);
-  if (!u) return;
-  e.preventDefault();
-  const ids = unitIds(u);
-  if (!ids.length) return;
-  if (!ids.every((id) => SEL.has(id))) { SEL.clear(); ids.forEach((id) => SEL.add(id)); selAnchor = ids[0]; }
-  Object.assign(RM, { kind: 'multi', id: '', svc: u.dataset.svc || '', confirm: false, step: '', sub: '', check: null, at: { x: e.clientX, y: e.clientY } });
-  renderSide();
-});
+const plainErr = (e) => String(e.message || e);
 function startRename(kind, id) {
-  const x = kind === 'file' ? fileOf(id) : kind === 'svc' ? (S.svcs || {})[id] && { name: S.svcs[id] } : kind === 'conn' ? S.conns.find((c) => c.id === id) : kind === 'ws' ? S.ws.list.find((w) => w.id === id) : kind === 'project' ? projectBy(id) : (S.tasks || []).find((t) => t.id === id);
+  const x = kind === 'ws' ? S.ws.list.find((w) => w.id === id) : kind === 'project' ? projectBy(id) : (S.tasks || []).find((t) => t.id === id);
   if (!x) return;
   RM.kind = ''; RM.id = ''; RM.confirm = false;
-  Object.assign(RN, { kind, id, value: kind === 'task' || kind === 'agent' || kind === 'file' ? x.title : x.name, err: '', fresh: true });
+  Object.assign(RN, { kind, id, value: kind === 'agent' ? x.title : x.name, err: '', fresh: true });
   renderSide();
   sideKeys(true).then(() => { const i = $('rnInput'); if (i && document.activeElement !== i) { i.focus(); i.select(); } });
 }
@@ -356,11 +207,11 @@ async function endRename(save) {
   if (!RN.kind || RN.busy) return;
   const { kind, id } = RN;
   const name = RN.value.replace(/\s+/g, ' ').trim();
-  const was = kind === 'file' ? (fileOf(id) || {}).title : kind === 'svc' ? (S.svcs || {})[id] : kind === 'conn' ? (S.conns.find((c) => c.id === id) || {}).name : kind === 'ws' ? (S.ws.list.find((w) => w.id === id) || {}).name : kind === 'project' ? (projectBy(id) || {}).name : ((S.tasks || []).find((t) => t.id === id) || {}).title;
+  const was = kind === 'ws' ? (S.ws.list.find((w) => w.id === id) || {}).name : kind === 'project' ? (projectBy(id) || {}).name : ((S.tasks || []).find((t) => t.id === id) || {}).title;
   if (save && name && name !== was) {
     RN.busy = true;
-    try { await api.invoke(kind === 'file' ? 'shelf-rename' : kind === 'svc' ? 'svc-rename' : kind === 'conn' ? 'row-conn-rename' : kind === 'ws' ? 'ws-rename' : kind === 'project' ? 'project-rename' : 'row-task-rename', kind === 'svc' ? { svc: id, name } : { id, name }); }
-    catch (err) { RN.busy = false; RN.err = String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, ''); RN.fresh = true; renderSide(); return; }
+    try { await api.invoke(kind === 'ws' ? 'ws-rename' : kind === 'project' ? 'project-rename' : 'row-task-rename', { id, name }); }
+    catch (err) { RN.busy = false; RN.err = String(err.message || err); RN.fresh = true; renderSide(); return; }
     RN.busy = false;
   }
   RN.kind = ''; RN.id = ''; RN.err = '';
@@ -368,27 +219,18 @@ async function endRename(save) {
   sideKeys(false);
 }
 async function rowAct(act) {
-  if (RM.kind === 'multi') return multiAct(act);
   const { kind, id } = RM;
   const [ok, v] = act.split(':');
-  const c = kind === 'conn' ? S.conns.find((x) => x.id === id) : null;
   if (act === 'rename') { startRename(kind, id); return; }
-  if (act === 'remove' || act === 'delete') { RM.confirm = true; renderRowMenu(); return; }
+  if (act === 'delete') { RM.confirm = true; renderRowMenu(); return; }
   if (act.startsWith('step:')) { RM.sub = act.slice(5); renderRowMenu(); return; }
-  const err = (e) => sideToast(String(e.message || e).replace(/^Error invoking remote method 'ui': (Error: )?/, ''));
-  if (ok === 'move' && v) { closeMenu(); api.invoke('agent-move', { id, ws: v }).catch(err); return; }
+  const err = (e) => sideToast(String(e.message || e));
+  if (ok === 'move' && v) { closeMenu(); api.invoke(kind === 'project' ? 'project-move' : 'agent-move', { id, ws: v }).catch(err); return; }
   if (ok === 'project' && act.includes(':')) { closeMenu(); api.invoke('agent-project', { id, project: v || '' }).catch(err); return; }
   if (ok === 'under') { closeMenu(); api.invoke('agent-under', { id, parent: v || '' }).catch(err); return; }
   if (act === 'cancel') { RM.confirm = false; renderRowMenu(); return; }
   closeMenu();
-  if (act === 'unpin') api.invoke('app-pin', { id, on: false });
-  else if (act === 'go') api.invoke('row-conn-go', id);
-  else if (act === 'copy') api.invoke('row-copy', id);
-  else if (act === 'remove-yes') api.invoke(c && c.kind === 'app' ? 'app-remove' : 'row-conn-remove', id);
-  else if (act === 'stop') api.invoke('row-task-stop', id);
-  else if (act === 'files') api.invoke('row-task-files', id).catch(err);
-  else if (act === 'file-pin') api.invoke('shelf-pin', { key: id, on: !(fileOf(id) || {}).pin }).catch(err);
-  else if (act === 'file-reveal') api.invoke('shelf-reveal', { key: id }).catch(err);
+  if (act === 'files') api.invoke('row-task-files', id).catch(err);
   else if (act === 'delete-yes') api.invoke('row-task-delete', id);
   else if (act === 'agent-memory') api.invoke('agent-memory', id);
   else if (act === 'agent-sub') { const me = (S.tasks || []).find((x) => x.id === id); if (me) newAgent(me.ws, id); }
@@ -405,6 +247,8 @@ async function rowAct(act) {
   else if (act === 'new-agent') newAgent(S.ws.cur, '');
   else if (act === 'new-conn') openAdd();
   else if (act === 'device') deviceDialog('');
+  else if (act === 'pin-alone') PINS.open(id, true);
+  else if (act === 'pin-drop') PINS.drop(id);
   else if (act === 'ws-archive-yes') api.invoke('ws-archive', id).catch(err);
 }
 document.addEventListener('input', (e) => { if (e.target.id === 'rnInput') { RN.value = e.target.value; if (RN.err) { RN.err = ''; const x = e.target.parentNode.nextElementSibling; if (x && x.classList.contains('rerr')) x.remove(); } } });
@@ -427,7 +271,6 @@ document.addEventListener('keydown', (e) => {
     const row = id && document.querySelector(`[data-rmenu="${kind}"][data-rid="${CSS.escape(id)}"]`);
     if (row) (row.closest('button') || row).focus();
   }
-  else if (e.key === 'Escape' && SEL.size) { e.stopPropagation(); SEL.clear(); renderSide(); }
 }, true);
 document.addEventListener('focusout', (e) => { if (e.target.id === 'rnInput' && !RN.busy) setTimeout(() => { if (document.activeElement && document.activeElement.id === 'rnInput') return; endRename(true); }, 0); });
 document.addEventListener('mousedown', (e) => { if (RM.kind && !e.target.closest('#rowMenu') && !e.target.closest('#rowSub') && !e.target.closest('[data-rmenu]')) closeMenu(); });
@@ -442,52 +285,46 @@ const PLUS = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke
 let FOLD = new Set();
 try { FOLD = new Set(JSON.parse(localStorage.getItem('pylon.fold') || '[]')); } catch (e) { /* none folded */ }
 const fold = (id, on) => { if (on) FOLD.add(id); else FOLD.delete(id); localStorage.setItem('pylon.fold', JSON.stringify([...FOLD])); };
-// The agents opened to the files they made (the arrow in the letter's place); Pylon remembers which.
 const ic16 = (d, size) => `<svg width="${size || 14}" height="${size || 14}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-const FICON = {
-  note: '<rect x="3" y="2" width="10" height="12" rx="2"/><path d="M5.5 5.5h5M5.5 8h5M5.5 10.5h3"/>',
-  sheet: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M2 6.5h12M6.5 6.5V13"/>',
-  picture: '<rect x="2" y="3" width="12" height="10" rx="2"/><circle cx="5.5" cy="6.5" r="1"/><path d="M2.5 12 6 9l2 1.75L10.5 8 14 11"/>',
-  design: '<path d="M4.5 2v9.5H14M2 4.5h9.5V14"/>',
-  doc: '<path d="M5 2h4.5L13 5.5V12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM9.5 2v3.5H13"/>',
-  folder: '<path d="M2 5a2 2 0 0 1 2-2h2l2 2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/>',
-  pin: '<path d="M5 2h6M6 2v4.5L3.5 9v1.5h9V9L10 6.5V2M8 10.5V14"/>',
-};
-const fileOf = (key) => { for (const a of Object.values((S.files || {}).agents || {})) { const x = a.list.find((y) => y.key === key); if (x) return x; } return null; };
 // Beside a workspace's name, as its + and ⋯: everything in it that's a file, on the Files page. Lit while that's open.
 function filesBtn(w) {
   const p = (S.files || {}).page;
-  return `<span class="wsplus wsfiles${p && p.ws === w.id && !p.of ? ' on' : ''}" role="button" data-filesof="${esc(w.id)}" aria-label="Files in ${esc(w.name)}" title="Files">${ic16(FICON.folder, 14)}</span>`;
+  return `<span class="wsplus wsfiles${p && p.ws === w.id && !p.of ? ' on' : ''}" role="button" data-filesof="${esc(w.id)}" aria-label="Files in ${esc(w.name)}" title="Files">${ic16(MI.folder, 14)}</span>`;
 }
 function agentRow(t, depth) {
   // Lit for its conversation, and for its files on the Files page.
-  const on = S.activeTask === t.id || !!(S.files && S.files.page && S.files.page.of === t.id);
-  const title = t.status === 'needs' ? `Needs you${t.waiting ? ': ' + t.waiting : ''}` : t.status === 'running' ? 'Working' : '';
-  const k = t.status === 'needs' ? 'needs' : t.status === 'running' ? 'running' : t.unseen && (t.status === 'done' || t.status === 'failed') ? t.status : '';
+  const on = ((OFF && OFF.task) || S.activeTask) === t.id || !!(S.files && S.files.page && S.files.page.of === t.id);
+  const title = t.status === 'needs' ? `Needs you${t.waiting ? ': ' + t.waiting : ''}` : t.status === 'running' ? 'Working' : t.paused || '';
+  const k = t.status === 'needs' ? 'needs' : OFF && ['running', 'waits'].includes(t.status) ? '' : t.status === 'running' ? 'running' : t.status === 'waits' ? 'waits' : t.unseen && (t.status === 'done' || t.status === 'failed') ? t.status : '';
   const pad = `style="padding-left:${10 + depth * 16}px"`;
-  const av = mark(t.title), own = !t.there; // (one of someone else's project stays where it is)
+  const av = mark(t.title), own = !t.there, of = t.there && projectBy(t.project), off = of && of.there && !of.there.on; // (one of someone else's project stays where it is)
   if (RN.kind === 'agent' && RN.id === t.id) return renameRow('trow arow' + (on ? ' on' : ''), av).replace('class="trow', `${pad} class="trow`);
-  return `<button class="trow arow ${on ? 'on' : ''} ${menuOn('agent', t.id) ? 'menu' : ''}" ${pad} ${own ? `draggable="true" data-agent="${esc(t.id)}" ` : ''}data-task="${esc(t.id)}" title="${esc(t.about || t.title)}">${av}<span class="name">${esc(t.title)}</span>${cue(k, title)}${own ? dots('agent', t.id) : ''}</button>`;
+  return `<button class="trow arow ${on ? 'on' : ''} ${menuOn('agent', t.id) ? 'menu' : ''}${off ? ' off' : ''}" ${pad} data-d="${depth}" ${own ? `draggable="true" data-agent="${esc(t.id)}" ` : ''}data-task="${esc(t.id)}" title="${esc(t.paused || t.about || t.title)}">${av}<span class="name">${esc(t.title)}</span>${cue(k, title)}${own ? dots('agent', t.id) : ''}</button>`;
 }
-// A workspace's agents, each followed by its team, oldest first (an agent stays where you put it);
-// Assistant, the one Pylon comes with, before them.
+// A workspace's agents, each followed by its team, in the user's order (src/order.js gives each its number, n).
 const projectBy = (id) => (S.projects || []).find((p) => p.id === id) || null;
 const projectsOf = (ws) => (S.projects || []).filter((p) => p.ws === ws);
 const ownProjects = (ws) => projectsOf(ws).filter((p) => !p.there); // not those of others, shared with the user: nobody is put on one here
+// Someone else's, shared with the user: whose it is, and that their Mac is off. (Its agents stand under it, also a single one of the same name: a project always looks like one.)
+const whose = (p) => `<span class="yof">${esc(p.there.from)}${p.there.on ? '' : ', offline'}</span>`;
 // A project's row: a place, so a plain icon as Apps has, no letter and no working mark (docs/PROJECTS.md).
 function projectRow(p) {
   const on = S.src === 'project:' + p.id, ico = `<span class="pico">${ic16(p.pylon ? MI.pylon : MI.box, 16)}</span>`;
   if (RN.kind === 'project' && RN.id === p.id) return renameRow('trow' + (on ? ' on' : ''), ico);
-  return `<button class="trow prow ${on ? 'on' : ''} ${menuOn('project', p.id) ? 'menu' : ''}" data-project="${esc(p.id)}" title="${esc(p.name)}">${ico}<span class="name">${esc(p.name)}</span>${p.there ? `<span class="yof">${p.there.on ? `${esc(p.there.from)}’s` : 'Offline'}</span>` : ''}${dots('project', p.id)}</button>`;
+  return `<button class="trow prow ${on ? 'on' : ''} ${menuOn('project', p.id) ? 'menu' : ''}${p.there ? (p.there.on ? '' : ' off') : ''}" draggable="true" data-project="${esc(p.id)}" title="${esc(p.name)}">${ico}<span class="name">${esc(p.name)}</span>${p.there ? whose(p) : ''}${dots('project', p.id)}</button>`;
 }
-// A workspace's projects, each followed by the agents on it; then the agents on none.
-const wsTree = (ws, agents) => projectsOf(ws).map((p) => projectRow(p) + agentTree(agents.filter((t) => t.project === p.id), 1)).join('') + agentTree(agents.filter((t) => !projectBy(t.project)));
+// What's pinned in a workspace (pins.js), its projects, each followed by what's pinned in it and the agents on it; then the agents on none.
+const wsTree = (ws, agents) => PINS.rows(ws) + projectsOf(ws).map((p) => projectRow(p) + PINS.rows(ws, p.id) + agentTree(agents.filter((t) => t.project === p.id), 1)).join('') + agentTree(agents.filter((t) => !projectBy(t.project)));
 function agentTree(list, from) {
   const ids = new Set(list.map((t) => t.id)), out = [];
-  const kids = (p) => list.filter((t) => (t.parent && ids.has(t.parent) ? t.parent : '') === p).sort((a, b) => !!b.assistant - !!a.assistant || (a.created || 0) - (b.created || 0));
+  const kids = (p) => list.filter((t) => (t.parent && ids.has(t.parent) ? t.parent : '') === p).sort((a, b) => a.n - b.n);
   const walk = (p, d) => { for (const t of kids(p)) { out.push(agentRow(t, d)); walk(t.id, d + 1); } };
   walk('', from || 0);
   return out.join('');
+}
+function wsBody(w) {
+  const agents = (S.tasks || []).filter((t) => t.ws === w.id && t.agent);
+  return wsTree(w.id, agents) + (agents.length || projectsOf(w.id).length ? '' : `<button class="trow newag" data-wsadd="${esc(w.id)}"><span class="plusm">${PLUS}</span><span class="name">New agent</span></button>`);
 }
 function wsGroups() {
   if (!S.ws) return '';
@@ -496,10 +333,9 @@ function wsGroups() {
     const mine = all.filter((t) => t.ws === w.id && t.agent), folded = FOLD.has(w.id), cur = w.id === S.ws.cur;
     const n = mine.filter((t) => t.status === 'needs').length;
     const label = RN.kind === 'ws' && RN.id === w.id ? renameRow('wsl', '')
-      : `<div class="wsl ${cur ? 'cur' : ''} ${menuOn('ws', w.id) ? 'menu' : ''}" data-wsl="${esc(w.id)}"><button class="wsn" data-wsfold="${esc(w.id)}" aria-expanded="${!folded}" title="${esc(w.folder)}"><span class="chev ${folded ? 'shut' : ''}">${CHEV}</span><span class="name">${esc(w.name)}</span>${folded && n ? '<span class="cue needs"></span>' : ''}</button>${filesBtn(w)}<span class="wsplus" role="button" data-wsadd="${esc(w.id)}" aria-label="New agent in ${esc(w.name)}" title="New agent here">${PLUS}</span>${dots('ws', w.id)}</div>`;
+      : `<div class="wsl ${cur ? 'cur' : ''} ${menuOn('ws', w.id) ? 'menu' : ''}" draggable="true" data-wsl="${esc(w.id)}"><button class="wsn" data-wsfold="${esc(w.id)}" aria-expanded="${!folded}" title="${esc(w.folder)}"><span class="chev ${folded ? 'shut' : ''}">${CHEV}</span><span class="name">${esc(w.name)}</span>${folded && n ? '<span class="cue needs"></span>' : ''}</button>${filesBtn(w)}<span class="wsplus" role="button" data-wsadd="${esc(w.id)}" aria-label="New agent in ${esc(w.name)}" title="New agent here">${PLUS}</span>${dots('ws', w.id)}</div>`;
     if (folded) return `<div class="wsg">${label}</div>`;
-    const agents = mine.filter((t) => t.agent);
-    return `<div class="wsg">${label}<div class="tlist">${wsTree(w.id, agents)}${agents.length || projectsOf(w.id).length ? '' : `<button class="trow newag" data-wsadd="${esc(w.id)}"><span class="plusm">${PLUS}</span><span class="name">New agent</span></button>`}</div></div>`;
+    return `<div class="wsg">${label}<div class="tlist">${wsBody(w)}</div></div>`;
   }).join('');
   return h;
 }
@@ -548,7 +384,7 @@ $('agForm').addEventListener('submit', async (e) => {
     if (AG.project) await api.invoke('project-new', { ws, name: $('agName').value });
     else await api.invoke('agent-new', { ws, ...(projectBy($('agUnder').value) ? { project: $('agUnder').value } : { parent: $('agUnder').value }), name: $('agName').value, about: $('agAbout').value, page: AG.page });
     fold(ws, false); closeAgent(); renderSide();
-  } catch (err) { agErr(String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '')); $('agName').focus(); $('agName').select(); }
+  } catch (err) { agErr(String(err.message || err)); $('agName').focus(); $('agName').select(); }
   AG.busy = false; agCan();
 });
 $('agForm').addEventListener('input', (e) => {
@@ -644,7 +480,7 @@ $('wsForm').addEventListener('submit', async (e) => {
     } else await api.invoke('ws-new', { name: $('wsName').value, conns: [...WD.on] });
     closeWs();
   } catch (err) {
-    const t = String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '');
+    const t = String(err.message || err);
     if (WD.ws) $('wsListNote').textContent = t; else { wsErr(t); $('wsName').focus(); $('wsName').select(); }
   }
   WD.busy = false; wsCan();
@@ -717,7 +553,7 @@ async function dvGetLink() {
   if (S.devices) S.devices.link = { until: r.until };
   dvDraw();
 }
-// A link opened on this Mac (main.js, offerConnect): x is { name, until, fault }, never the link itself.
+// A link opened on this Mac (share-main.js, offerConnect): x is { name, until, fault }, never the link itself.
 // One that comes while another is asked about waits for nothing: the question on show keeps its name and its link.
 function dvLinkOpened(x) {
   if (!$('dvModal').hidden && DV.step === 'open' && !DV.fault) return;
@@ -875,32 +711,9 @@ document.addEventListener('drop', (e) => {
   }
   api.invoke('shelf-drop', { ws: t.dataset.wsl, paths }).then((n) => sideToast(n ? `Adding ${n === 1 ? 'a file' : `${n} files`} to Files` : 'Those can’t be added.')).catch((err) => sideToast(plainErr(err)));
 });
-// Dragging an agent onto another puts it under that one; onto a project, on it; onto a workspace's label, at its top level.
-let dragId = '';
-document.addEventListener('dragstart', (e) => { const r = e.target.closest && e.target.closest('[data-agent]'); if (!r) return; dragId = r.dataset.agent; e.dataTransfer.effectAllowed = 'copyMove'; e.dataTransfer.setData('text/plain', dragId); e.dataTransfer.setData(`pylon/agent-${dragId}`, dragId); }); // (its number in the type too: a project's page, which it may be dropped on, reads only that before the drop)
-document.addEventListener('dragend', () => { dragId = ''; document.querySelectorAll('.dropon').forEach((x) => x.classList.remove('dropon')); });
-const dropAt = (e) => (dragId && e.target.closest ? e.target.closest('[data-agent], [data-project], [data-wsl]') : null);
-document.addEventListener('dragover', (e) => {
-  const t = dropAt(e);
-  document.querySelectorAll('.dropon').forEach((x) => { if (x !== t) x.classList.remove('dropon'); });
-  if (!t || t.dataset.agent === dragId) return;
-  e.preventDefault(); e.dataTransfer.dropEffect = 'move'; t.classList.add('dropon');
-});
-document.addEventListener('drop', (e) => {
-  const t = dropAt(e);
-  if (!t || t.dataset.agent === dragId) return;
-  e.preventDefault();
-  const id = dragId; dragId = '';
-  document.querySelectorAll('.dropon').forEach((x) => x.classList.remove('dropon'));
-  const me = (S.tasks || []).find((x) => x.id === id);
-  if (t.dataset.project) { if ((projectBy(t.dataset.project) || {}).there) return; api.invoke('agent-project', { id, project: t.dataset.project }).catch((err) => sideToast(plainErr(err))); }
-  else if (t.dataset.agent) api.invoke('agent-under', { id, parent: t.dataset.agent }).catch((err) => sideToast(String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '')));
-  else if (me && me.ws !== t.dataset.wsl) api.invoke('agent-move', { id, ws: t.dataset.wsl }).catch((err) => sideToast(String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '')));
-  else api.invoke('agent-under', { id, parent: '' }).catch((err) => sideToast(plainErr(err)));
-});
 const SUX = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 2l6 6M8 2l-6 6"/></svg>';
 const SUTICK = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.5l2.3 2.3 4.7-5.3"/></svg>';
-// Set up and ready: its row goes by itself after ten seconds, once someone is there to see it (main.js looks).
+// Set up and ready: its row goes by itself after ten seconds, once someone is there to see it (commands-main.js looks).
 let readyT = null, readyIds = '';
 function readyRows(ids) {
   const k = ids.join(' ');
@@ -917,8 +730,8 @@ function renderSide() {
   const cs = S.conns.filter((x) => x.kind !== 'app');
   const busy = [], rowOf = new Map(), FIRST = ['needs', 'stopped', 'running', 'ready'];
   for (const c of cs.filter((x) => x.setup && (x.setup.state === 'running' || (x.setup.state === 'needs' && !x.setup.aside) || x.setup.unseen)).sort((a, b) => a.setup.at - b.setup.at)) {
-    const svc = (S.svcs || {})[c.svc], k = svc ? `svc:${c.svc}:${c.setup.task || ''}` : c.id, r = rowOf.get(k);
-    if (!r) { const n = Object.assign({}, c, { ids: [c.id] }, svc ? { name: svc } : {}); rowOf.set(k, n); busy.push(n); continue; }
+    const svc = (S.svcs || {})[c.svc], job = c.setup.title, k = job ? `job:${c.setup.task}` : svc ? `svc:${c.svc}:${c.setup.task || ''}` : c.id, r = rowOf.get(k); // (job: one an agent asked for, by its name)
+    if (!r) { const n = Object.assign({}, c, { ids: [c.id] }, job || svc ? { name: job || svc } : {}); rowOf.set(k, n); busy.push(n); continue; }
     r.ids.push(c.id);
     // Where it is: the part that needs the most says it, and a click opens that one's.
     if (FIRST.indexOf(c.setup.state) < FIRST.indexOf(r.setup.state)) Object.assign(r, { id: c.id, setup: c.setup });
@@ -926,19 +739,19 @@ function renderSide() {
   busy.sort((a, b) => FIRST.indexOf(a.setup.state) - FIRST.indexOf(b.setup.state)); // those that need you first
   readyRows(busy.slice(0, 5).filter((x) => x.setup.state === 'ready').flatMap((x) => x.ids));
   // (One whose row under it says so already isn't counted on Connections too.)
-  const said = new Set(busy.slice(0, 5).filter((x) => ['needs', 'stopped'].includes(x.setup.state)).map((x) => ((S.svcs || {})[x.svc] ? x.svc : x.id)));
+  const said = new Set(busy.slice(0, 5).filter((x) => ['needs', 'stopped'].includes(x.setup.state)).flatMap((x) => cs.filter((c) => x.ids.includes(c.id))).map((x) => ((S.svcs || {})[x.svc] ? x.svc : x.id)));
   const waits = new Set(cs.filter((x) => x.need).map((x) => ((S.svcs || {})[x.svc] ? x.svc : x.id)).filter((k) => !said.has(k))).size;
   const setupRow = (c) => {
     const s = c.setup, st = s.state, q = s.ask || {};
-    const words = { running: s.agent ? s.who : 'Setting up', needs: q.question ? 'Answer' : q.why === 'sign-in' ? 'Sign in' : 'Open', stopped: 'Retry', ready: 'Ready' }[st];
+    const words = { running: s.agent ? s.who : '', needs: q.question ? 'Answer' : q.why === 'sign-in' ? 'Sign in' : 'Open', stopped: 'Retry', ready: 'Ready' }[st];
     const why = { running: s.now || `${s.who} is setting it up`, needs: q.question ? 'It has a question for you' : q.why === 'sign-in' ? 'It needs you to sign in' : 'It waits for you', stopped: s.problem || 'The setup isn’t finished', ready: 'Ready' }[st];
     const away = ['needs', 'stopped'].includes(st) ? `<span class="sux" data-aside="${esc(c.ids.join(' '))}" role="button" aria-label="Put away" title="Put away">${SUX}</span>` : '';
-    return `<button class="row setup${away ? ' act' : ''}${!s.agent && S.activeTask === s.task ? ' on' : ''}" data-setup="${esc(c.id)}" title="${esc(`${c.name}: ${why}`)}"><span class="ico">${chip(c)}</span><span class="name">${esc(c.name)}</span><span class="slab">${esc(words)}</span>${st === 'ready' ? `<span class="sutick">${SUTICK}</span>` : `<span class="cue ${st === 'running' ? 'run' : 'needs'}"></span>`}${away}</button>`;
+    return `<button class="row setup${away ? ' act' : ''}${!s.agent && S.activeTask === s.task ? ' on' : ''}" data-setup="${esc(c.id)}" title="${esc(`${c.name}: ${why}`)}"><span class="ico">${chip(c)}</span><span class="name">${esc(c.name)}</span>${words ? `<span class="slab">${esc(words)}</span>` : ''}${st === 'ready' ? `<span class="sutick">${SUTICK}</span>` : st === 'running' ? '<span class="cue run"></span>' : (s.askers || []).length ? '' : '<span class="cue needs"></span>'}${away}</button>`; // (asked for by an agent: the dot is at that one)
   };
   const srcConn = S.conns.find((x) => x.id === S.src);
   // A file's own row here, or its workspace's Files, is lit instead of Apps.
   const groups = wsGroups(), onFile = /class="trow (?:fit|fall)[^"]* on\b/.test(groups) || !!(S.files && S.files.page);
-  const onApps = !onFile && (S.src === 'allapps' || /^app:/.test(S.src || '') || !!(srcConn && srcConn.kind === 'app'));
+  const onApps = !onFile && !PINS.by((S.pins || {}).on) && (S.src === 'allapps' || /^app:/.test(S.src || '') || !!(srcConn && srcConn.kind === 'app'));
   const onConns = S.src === 'allconns' || S.src === 'loose' || !!(srcConn && srcConn.kind !== 'app');
   const navRow = (src, on, ico, name, n, tail) => `<button class="row${on ? ' on' : ''}" data-src="${src}"><span class="ico">${ico}</span><span class="name">${name}</span>${tail || (n ? `<span class="count">${n}</span>` : '')}</button>`;
   // What waits for you, all of it: a row only while there is something, or its page is on show.
@@ -948,8 +761,8 @@ function renderSide() {
     + navRow('allconns', onConns, ICON.plug, 'Connections', 0, waits ? `<span class="cue needs"></span><span class="count">${waits}</span>` : '')
     + busy.slice(0, 5).map(setupRow).join('') + (busy.length > 5 ? `<button class="row dim" data-src="allconns"><span class="ico"></span><span class="name">${busy.length - 5} more</span></button>` : ''));
   // Each workspace with its agents and tasks: none hidden behind a Show more; the list scrolls.
-  put($('tasks'), groups);
-  put($('setNav'), aiRow() + macRow() + micRow());
+  if (!DRAG.held()) put($('tasks'), groups); // (drag.js)
+  put($('setNav'), macRow());
   renderRowMenu();
   const i = $('rnInput');
   if (i && RN.fresh) { RN.fresh = false; i.focus(); i.select(); }
@@ -971,7 +784,7 @@ document.addEventListener('error', (e) => {
   renderTabs(); renderBar();
 }, true);
 function tabLead(t) {
-  if (t.kind === 'task') return t.task ? `<span class="chip tmark ${esc(t.status)}">${MARK(t.status)}</span>` : `<span class="chip gearchip">${ICON.spark}</span>`;
+  if (t.kind === 'task') return t.task ? `<span class="chip tmark ${esc(t.status)}">${MARK(t.status, t.paused)}</span>` : `<span class="chip gearchip">${ICON.spark}</span>`;
   if (t.kind === 'settings') return `<span class="chip gearchip">${ICON.gear}</span>`;
   if (t.kind === 'home') return `<span class="chip gearchip">${ICON.home}</span>`;
   if (t.kind === 'term') return '<span class="chip termchip">›</span>';
@@ -1014,6 +827,7 @@ function renderAppBar() {
   c.setAttribute('aria-pressed', String(!!t.commenting));
   c.lastChild.textContent = t.commenting ? 'Comment · Esc' : 'Comment';
 }
+let noteT = null;
 function renderBar() {
   renderAppBar();
   const t = S.cur;
@@ -1037,7 +851,8 @@ function renderBar() {
     $('addrPath').textContent = rest;
   }
   const n = t.note;
-  const live = n && Date.now() - n.at < 15000 && t.busy;
+  const left = n && t.busy ? n.at + 15000 - Date.now() : 0, live = left > 0; // the agent's note on a tab goes after a while
+  clearTimeout(noteT); noteT = live ? setTimeout(() => { if (S) renderBar(); }, left + 50) : null;
   $('agentPill').hidden = !live;
   if (live) $('agentText').textContent = `${n.who} is using this tab · ${n.label}${n.task ? ` · “${n.task}”` : ''}`;
   // A connection's page: Auto (agents can use it) or Manual (you drive it; see tabs.js).
@@ -1073,42 +888,18 @@ function endEdit() {
   if (S) renderBar();
 }
 
-/* ---------- Talk to Pylon: the mic at the bottom of the side panel (ui/voice.js does the call) ---------- */
-const MIC = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="2" width="5" height="7" rx="2.5"/><path d="M3 7a5 5 0 0 0 10 0M8 12v2"/></svg>';
-const VS = { state: 'off', speaking: false, error: '' };
-function micRow() {
-  const st = VS.state === 'starting' ? 'starting' : VS.state === 'live' ? (VS.speaking ? 'speaking' : 'live') : VS.error ? 'error' : 'off';
-  const name = { starting: 'Starting…', live: 'Listening…', speaking: 'Speaking…' }[st] || 'Talk to Pylon';
-  const tail = st === 'error' ? `<span class="count micerr" title="${esc(VS.error)}">${/Codex/.test(VS.error) ? 'Needs Codex' : /Plus/.test(VS.error) ? 'Needs Plus' : 'Didn’t start'}</span>`
-    : st === 'starting' ? '' : '<span class="kbd">⌥ Space</span>';
-  return `<button class="row mic v-${st}" id="micRow" title="${st === 'error' ? esc(VS.error) : 'Talk to Pylon (⌥Space)'}"><span class="ico">${MIC}</span><span class="name">${name}</span>${tail}</button>`;
-}
-// Which Mac's Pylon this is, once there's another: the row over Talk to Pylon opens a menu of them.
+/* ---------- The panel's foot: another Mac ---------- */
+// Which Mac's Pylon this is, once there's another: the row at the bottom of the side panel opens a menu of them.
 // (Shown on another Mac, this Pylon's window is drawn there: the row has this Mac's name.)
-// The AI's trouble, one plain line over Talk to Pylon (ember dot: only you can mend it). Opens Settings at AI.
-function aiRow() {
-  return (S.aiTrouble || []).map((a) => `<button class="row airow" data-ai="${esc(a.agent)}" title="${esc(a.line)}">${a.needs ? '<span class="ico"><span class="ui-dot agent"></span></span>' : '<span class="ico"></span>'}<span class="name">${esc(a.short)}</span></button>`).join('');
-}
+// The Mac whose Pylon this is can't be reached (src/there.js): { name, since, task (shown meanwhile, when another was clicked) }.
+let OFF = null;
+api.on('off', (d) => { const was = OFF; OFF = d && d.name ? d : null; if (S && (was || OFF)) renderSide(); });
 function macRow() {
   const d = S.devices;
   if (!d) return '';
-  // Others use this Pylon now: said quietly, and where to see which.
-  const also = !d.on && (d.also || []).length ? `<button class="row macrow" id="alsoRow" title="Settings › Devices"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LAPTOP}</svg></span><span class="name">Also on ${esc(d.also.length > 1 ? `${d.also.length} devices` : d.also[0])}</span></button>` : '';
-  if (!d.on && !d.homes.length) return also;
-  return also + `<button class="row macrow" id="macRow" aria-haspopup="menu" title="Which Mac’s Pylon is shown"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI.mac}</svg></span><span class="name">${esc(d.on ? d.mac : 'This Mac')}</span><svg class="dn" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.2L8 3.2l3 3M5 9.8l3 3 3-3"/></svg></button>`;
+  if (!d.on && !d.homes.length) return '';
+  return `<button class="row macrow${OFF ? ' ofl' : ''}" id="macRow" aria-haspopup="menu" title="Which Mac’s Pylon is shown"><span class="ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MI.mac}</svg></span><span class="name">${esc(d.on ? d.mac : 'This Mac')}${OFF ? ', offline' : ''}</span><svg class="dn" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.2L8 3.2l3 3M5 9.8l3 3 3-3"/></svg></button>`;
 }
-function renderMic() { const r = $('micRow'); if (r) r.outerHTML = micRow(); }
-function talk(o) {
-  if (!window.Voice) return;
-  if (!(o && o.stop) && (VS.state === 'off' || VS.state === 'error')) { VS.state = 'starting'; VS.error = ''; renderMic(); Voice.start().catch((e) => { VS.state = 'error'; VS.error = e.message; renderMic(); }); }
-  else if (VS.state !== 'off') Voice.stop();
-}
-api.on('voice-toggle', (o) => talk(o));
-document.addEventListener('pylon-voice', (ev) => {
-  const e = ev.detail || {};
-  if (e.type === 'state') { VS.state = e.state; if (e.state === 'error') VS.error = e.message || 'Voice didn’t start.'; if (e.state !== 'live') VS.speaking = false; renderMic(); }
-});
-document.addEventListener('pylon-voice-level', (ev) => { const sp = VS.state === 'live' && ev.detail.it > 0.03; if (sp !== VS.speaking) { VS.speaking = sp; renderMic(); } });
 
 function render() {
   if (!S) return;
@@ -1252,7 +1043,7 @@ async function add(setup) {
     await api.invoke('conn-add', s);
     closeAdd();
   } catch (err) {
-    $('addError').textContent = String(err.message || err).replace(/^Error invoking remote method 'ui': (Error: )?/, '');
+    $('addError').textContent = String(err.message || err);
     $('addError').hidden = false;
   } finally { $('addOk').disabled = false; }
 }
@@ -1317,8 +1108,6 @@ document.addEventListener('click', async (e) => {
   if ((el = q('[data-rmenu]'))) { e.stopPropagation(); if (menuOn(el.dataset.rmenu, el.dataset.rid)) closeMenu(); else { RM.kind = el.dataset.rmenu; RM.id = el.dataset.rid; RM.confirm = false; renderSide(); } return; }
   if ((el = q('[data-ract]'))) { if (!el.disabled) rowAct(el.dataset.ract); return; }
   if (q('.renaming')) return;
-  if ((el = unitOf(e.target)) && (e.metaKey || e.shiftKey)) { e.preventDefault(); pickUnit(el, e.shiftKey); return; }
-  if (SEL.size && !q('#sideToast')) { SEL.clear(); selAnchor = ''; renderSide(); }
   if ((el = q('[data-connect]'))) { e.stopPropagation(); api.invoke('connect-tab', el.dataset.connect); return; }
   if ((el = q('#abarComment'))) { e.stopPropagation(); api.invoke('app-comment', el.dataset.tab); return; }
   if ((el = q('#modePill'))) { e.stopPropagation(); api.invoke('tab-manual', { id: el.dataset.tab, on: el.dataset.manual === '1' }); return; }
@@ -1327,18 +1116,14 @@ document.addEventListener('click', async (e) => {
   if ((el = q('[data-select]'))) { api.invoke('tab-select', el.dataset.select); return; }
   if ((el = q('[data-wsadd]'))) { newAgent(el.dataset.wsadd, ''); return; }
   if ((el = q('[data-wsfold]'))) {
-    // The chevron folds; the name shows that workspace (its apps and connections), and opens it.
+    // Only opens or folds it, and the page beside it stays: an agent or a project opened in it brings its workspace along.
     const id = el.dataset.wsfold;
-    if (q('.chev') || id === S.ws.cur) { fold(id, !FOLD.has(id)); renderSide(); return; }
-    fold(id, false); api.invoke('ws-switch', id); return;
+    fold(id, !FOLD.has(id)); renderSide(); return;
   }
   if (q('#sideHide') || q('#sideShow')) { S.prefs = await api.invoke('side-hidden', { hidden: !S.prefs.panelHidden }); render(); return; }
   if (q('#setBtn')) { api.invoke('show-src', 'settings'); return; }
-  if (q('#micRow')) { talk(); return; }
-  if (q('.airow')) { api.invoke('settings-open', 'ai'); return; }
-  if (q('#alsoRow')) { api.invoke('devices-open'); return; }
   if (q('#macRow')) { const r = $('macRow').getBoundingClientRect(); api.invoke('devices-menu', { x: r.left + 8, y: r.top - 8 }); return; }
-  if ((el = q('[data-svc]'))) { const k = el.dataset.svc; S.prefs = await api.invoke('svc-open', { svc: k, open: !((S.prefs || {}).svcOpen || {})[k] }); renderSide(); return; }
+  if ((el = q('#tasks [data-pin]'))) { PINS.open(el.dataset.pin); return; }
   if ((el = q('[data-project]'))) { api.invoke('project-open', el.dataset.project).catch((err) => sideToast(plainErr(err))); return; }
   if ((el = q('[data-task]'))) { S.activeTask = el.dataset.task; api.invoke('open-task', { id: el.dataset.task, at: Date.now() }); renderSide(); return; } // (its row is lit at once)
   // Connections at the top: all of them, in every workspace.
@@ -1377,6 +1162,4 @@ api.on('agent-window', (p) => newAgent(p.ws, '', p.page, p.project));
 api.on('new-ws', (p) => newWs(p && p.conns));
 api.on('choose-conns', (p) => chooseConns(p.ws));
 api.on('focus-address', startEdit);
-// The agent's note on a tab fades after a few seconds.
-setInterval(() => { if (S) renderBar(); }, 1000);
 api.invoke('state').then((st) => { S = st; render(); });

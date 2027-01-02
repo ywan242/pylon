@@ -67,7 +67,7 @@ function pylonComments(o) {
     .part { border-radius: 5px; box-shadow: 0 0 0 1.5px var(--accent); }
     .part.wait { box-shadow: 0 0 0 1px var(--accent); opacity: .7; } .part.hover { background: var(--accent-soft); }
     .tag { background: var(--accent); color: var(--bg); font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 4px; white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
-    .pin { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: var(--w-title, 500) 11px/1 var(--font, system-ui); font-variant-numeric: tabular-nums; background: var(--bg); color: var(--text-dim); box-shadow: 0 0 0 1px var(--line-strong), 0 1px 3px rgba(16,17,20,.16); pointer-events: auto; transition: opacity 160ms; }
+    .pin { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: var(--w-title, 500) 11px/1 var(--font, system-ui); font-variant-numeric: tabular-nums; background: var(--bg); color: var(--text-dim); box-shadow: 0 0 0 1px var(--line-strong), 0 1px 3px rgba(16,17,20,.16); pointer-events: auto; transition: opacity 100ms linear; }
     .pin::after { content: ''; position: absolute; inset: -5px; border-radius: 50%; }
     .pin.draft { color: var(--accent-text); box-shadow: 0 0 0 1.5px var(--accent), 0 1px 3px rgba(16,17,20,.16); }
     .pin.working { color: var(--text); box-shadow: 0 0 0 2px var(--agent), 0 1px 3px rgba(16,17,20,.16); }
@@ -90,7 +90,6 @@ function pylonComments(o) {
     .menu button { width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 6px; text-align: left; white-space: nowrap; }
     .menu button:hover, .menu button:focus { background: var(--hover); outline: 0; } .menu .d { margin-left: auto; padding-left: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-faint); font-size: 12px; } .menu .nm { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
     .menu svg { width: 16px; height: 16px; color: var(--text-dim); } .menu hr { border: 0; height: 1px; background: var(--line); margin: 4px 0; }
-    @media (prefers-reduced-motion: reduce) { .pin { transition: none; } }
   </style><div class="layer" id="layer" hidden></div><div id="hover"></div><div id="pins"></div><div id="boxes"></div>`;
   const $ = (id) => root.getElementById(id);
   let A = { left: 0, top: 0, width: 0, height: 0 }; // where the host is now
@@ -216,7 +215,7 @@ function pylonComments(o) {
       if (r) d.n = r.n;
     }).catch((e) => { fail(e); }));
   }
-  function fail(e) { S.err = String((e && e.message) || e).replace(/^Error invoking remote method '\w+': (Error: )?/, ''); boxes(); }
+  function fail(e) { S.err = String((e && e.message) || e); boxes(); }
   function boxes() {
     const at = $('boxes'), d = S.cur;
     if (!d) { at.innerHTML = ''; return; }
@@ -462,7 +461,7 @@ if (typeof pylonPart !== 'undefined' && pylonPart && !pylonPart.on) {
 // Pylon's own apps' pages (a note, a sheet, the lists, Files, Calendar): Comment in the page bar
 // (#comment, pageBar in common.js) and C, the parts (an element with data-part and data-label, else
 // what's under the pointer), and the pins. o: { key() (the page's, as Pylon names it: ownPage in
-// main.js), part(el) (the part an element is in, or null), area() (where it may draw), typed() (true
+// comments-main.js), part(el) (the part an element is in, or null), area() (where it may draw), typed() (true
 // where C is typed into the page, as in a sheet: then only the button turns Comment on), onMode(on) }
 function pylonPageComments(o) {
   const btn = () => document.getElementById('comment');

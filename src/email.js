@@ -1,7 +1,7 @@
 'use strict';
-// The user's email: signed in to once, in Settings (or on the first page). Agents sign up for
-// services with its name and address, Pylon opens the emails that confirm a sign-up, and agents work
-// with the mail itself through its Gmail connection. The user signs in on Google's page in Pylon
+// The user's email: signed in to once, on the card that an agent raises when it first needs the mail. Pylon opens the
+// emails that confirm a sign-up, and agents work with the mail itself through its Gmail connection. Who the user is
+// can be known before (o.who, src/google-id.js: “Continue with Google”): the sign-in begins with that account. The user signs in on Google's page in Pylon
 // (o.page); in Chrome, from which it's brought over (src/chrome.js), when Google turns Pylon away.
 const C = require('./chrome');
 const { refusedBy } = require('./signing');
@@ -77,19 +77,19 @@ function confirmOf(msg, service) {
   const path = (u) => { try { return new URL(u).pathname; } catch (e) { return ''; } };
   const l = (msg.is === 'site' || msg.is === 'name' ? msg.links || [] : []).filter((x) => /^https?:/i.test(x.href) && !NO.test(x.text) && !UNDO.test(path(x.href)) && ours(x.href));
   const at = l.find((x) => YES.test(x.text)) || l.find((x) => /verif|confirm|activat|validat|magic|token=/i.test(x.href));
-  if (at) out.link = at.href;
+  if (at) { out.link = at.href; out.sure = /\b(confirm|verif|activat|validat)/i.test(`${at.text} ${path(at.href)}`); }
   return out.code || out.link ? out : null;
 }
 
 /* ---------- The sign-in, the switches and the mail ---------- */
-// o: { settings, conns, session, aside (a store of its own, where Google's cookies wait), window, page, remove, wsIds, changed, open, google, trace }
+// o: { settings, conns, who, session, aside (a store of its own, where Google's cookies wait), window, page, remove, wsIds, changed, open, google, trace }
 // page(url, task): Google's sign-in where the user sees it → { url(), loading(), show(), close() }, or null once it's closed.
 function makeEmail(o) {
   const G = Object.assign({}, GOOGLE, o.google || {});
   const { settings, conns } = o, CHROME = o.chrome || C;
   const T = o.trace || (() => {}); // each step, for pyl pylon log: hosts and counts, never who
   let state = null; // the sign-in under way: { at: 'looking' | 'waiting' | 'pick' | 'failed', … }
-  let turn = 0, browser = null, paper = null; // paper: Google's page the user signs in on
+  let turn = 0, another = false, browser = null, paper = null; // paper: Google's page the user signs in on
   /* Google's sign-in here, as cookies: brought over only for the time of asking, until an account is
      chosen. Stopped before that, what there was goes back. One change at a time, in order. */
   const isGoogle = (d) => { const s = C.siteOf(String(d || '').replace(/^\./, '')); return /^(google|youtube|gmail|googleusercontent|blogger)\.com$/.test(s) || /^google\.[a-z.]+$/.test(s); };
@@ -130,11 +130,13 @@ function makeEmail(o) {
   else alone(async () => { before = (await o.aside().cookies.get({})).filter((c) => isGoogle(c.domain)); await restore(); });
   const pages = new Set(); // Google's pages open out of sight
   const me = () => settings.get('email') || null;
+  const who = () => me() || (o.who && o.who()) || null; // { name, address }
+  const want = () => (me() ? '' : ((o.atGoogle || who)() || {}).address || ''); // the account it begins with
   const put = (s) => { state = s; T('state', s ? s.at : 'none', (s && s.message) || ''); o.changed(); };
   // others: the names of those the sign-in is shared with; once the email is signed out, those it was kept for (not one
   // the user has signed out since, on its own page).
   const shared = () => (me() ? others() : settings.get('emailKept') ? others().filter((c) => c.state !== 'needs') : []).map((c) => c.name);
-  const view = () => ({ me: me(), others: shared(), state, browser: browser ? browser.name : '', fresh: !!(browser && browser.fresh), here: !!paper, confirm: settings.get('emailConfirm'), mail: settings.get('emailMail') });
+  const view = () => ({ me: me(), want: want(), others: shared(), state, browser: browser ? browser.name : '', fresh: !!(browser && browser.fresh), here: !!paper, confirm: settings.get('emailConfirm'), mail: settings.get('emailMail') });
 
   // A page of Google's, opened out of sight in the user's sign-ins; what `js` finds on it, or null.
   async function onPage(url, js, ms, stop) {
@@ -179,6 +181,8 @@ function makeEmail(o) {
     shutWindow();
     settings.set('emailHalf', false); // chosen: this sign-in stays, also should Pylon quit now
     alone(settled);
+    // (Signed in anew: both on. Nothing on screen turns them on or off any more; who had one off keeps it so until then.)
+    if (!me()) { settings.set('emailConfirm', true); settings.set('emailMail', true); }
     settings.set('email', { name: a.name, address: a.address, at: Date.now() });
     settings.set('emailWas', '');
     if (closed().includes(a.address)) settings.set('emailShut', closed().filter((x) => x !== a.address));
@@ -186,16 +190,22 @@ function makeEmail(o) {
     put(null);
   }
   // One account: that's the one. Several, or the one just signed out of (unless they signed in to it just now): the user says which.
-  function found(list, now) {
+  // were: who was in before Google's page opened. One of those didn't sign in just now.
+  function found(list, now, were = []) {
     if (!list.length) return false;
     const same = me() && list.find((x) => x.address === me().address); // signed in again
     if (same) { finish(same); return true; }
-    if (list.length === 1 && (now || list[0].address !== settings.get('emailWas'))) finish(list[0]);
-    else { shutWindow(); put({ at: 'pick', accounts: list }); }
+    // Known who they are: that account. Another one only if they signed in to it just now, on Google's page here; else they're asked.
+    if (want()) {
+      const it = list.find((x) => x.address === want());
+      if (!it && !now) return false;
+      if (it || (list.length === 1 && now !== 'ask' && !were.some((x) => x.address === list[0].address))) { finish(it || list[0]); return true; }
+    } else if (list.length === 1 && (now === true || list[0].address !== settings.get('emailWas'))) { finish(list[0]); return true; }
+    shutWindow(); put({ at: 'pick', accounts: list });
     return true;
   }
   // On Google's own page in Pylon: they're in once it goes on to their account.
-  async function onPaper(other, task, on) {
+  async function onPaper(other, task, on, were) {
     await alone(async () => { if (on()) await hold(); });
     if (!on()) return;
     const p = paper = o.page(signinAt(other), task);
@@ -217,23 +227,25 @@ function makeEmail(o) {
       if (p.loading() || !url.startsWith(G.account) || Date.now() - looked < 5000) continue;
       looked = Date.now();
       const l = await accounts();
-      if (on() && found(l, true)) return;
+      if (on() && found(l, true, were)) return;
     }
     if (on()) { turn++; shutWindow(); putBack(); put(null); }
   }
   // how: { chrome: in the user's browser instead, task: the conversation it's beside }
   async function start(other, how = {}) {
     const mine = ++turn, on = () => mine === turn;
+    another = !!other;
+    let were = (state && state.accounts) || [];
     shutWindow();
     put({ at: 'looking' });
     try {
       // Signed in to Google in Pylon already (a Gmail connection): no more to do.
-      if (!other && (await cookies()).some((c) => c.name === 'SID') && found(await accounts().then((l) => (on() ? l : [])))) return;
+      if (!other && (await cookies()).some((c) => c.name === 'SID') && found(were = await accounts().then((l) => (on() ? l : [])))) return;
       if (!on()) return;
-      if (!how.chrome) return await onPaper(other, how.task, on);
+      if (!how.chrome) return await onPaper(other, how.task, on, were);
       browser = await CHROME.pick(true);
       if (!browser) return put({ at: 'failed', message: 'Pylon signs in to Google with Chrome, Arc, Brave or Edge. Install one of them, then try again.' });
-      const over = async () => { const st = await bring(browser, on); if (!st.copied || !on()) return false; const l = await accounts(); return on() && found(l); };
+      const over = async (now) => { const st = await bring(browser, on); if (!st.copied || !on()) return false; const l = await accounts(); return on() && found(l, now); };
       // macOS keeps Pylon out of the browser's own sign-ins: a window of its own to sign in in.
       let last = '';
       try { last = await CHROME.mark(browser, 'google.com'); } catch (e) { if (!e.blocked) throw e; if (!on()) return; browser = CHROME.fresh(browser); }
@@ -254,7 +266,7 @@ function makeEmail(o) {
           T('landed');
           if (!on()) return;
           const closed = await CHROME.settle(browser);
-          if (on() && await over()) return;
+          if (on() && await over('ask')) return;
           if (!on()) return;
           if (closed) await CHROME.reopen(browser);
         }
@@ -271,12 +283,12 @@ function makeEmail(o) {
         last = now;
         T('browser changed');
         await sleep(1500);
-        if (on() && await over()) return;
+        if (on() && await over('ask')) return;
       }
       if (on()) { shutWindow(); putBack(); put(null); }
     } catch (e) { if (on()) { shutWindow(); putBack(); put({ at: 'failed', message: e.message }); } }
   }
-  const signinAt = (other) => `${G.signin}/${other ? 'AddSession' : 'ServiceLogin'}?continue=${encodeURIComponent(G.account + '/')}`;
+  const signinAt = (other) => `${G.signin}/${other || want() ? 'AddSession' : 'ServiceLogin'}?continue=${encodeURIComponent(G.account + '/')}${!other && want() ? '&Email=' + encodeURIComponent(want()) : ''}`;
   const openIn = (other) => CHROME.open(browser, signinAt(other));
   // Google ended the sign-in here: brought over again from the browser, with nothing for the user to do. → worked or not.
   let renewing = null;
@@ -486,7 +498,18 @@ function makeEmail(o) {
   function gone(c) { const box = settings.get('emailOwn') || {}, g = gmail(); if (c.id in box) settings.set('emailOwn', Object.fromEntries(Object.entries(box).filter(([k]) => k !== c.id))); if (!taking && me() && g && c && g.id === c.id) { settings.set('emailHad', { id: c.id, name: c.name, usedFor: c.usedFor || '', address: me().address }); settings.set('emailConn', ''); settings.set('emailMail', false); } }
 
   /* Confirming a sign-up: only the service's own new message is opened. */
-  const began = new Map(), used = new Set(); // connection id → when its sign-up began; messages already used
+  // A sign-up is remembered on disk (Pylon may reopen before its email comes), two days: connection → { at: when it began (0
+  // once it's over), as: the address it was given, other: one the user or the job named, pw: its password's place in the
+  // vault, used: messages already used }
+  const ups = () => settings.get('signUps') || {}, up = (id) => ups()[id] || null;
+  const setUp = (id, x) => settings.set('signUps', Object.fromEntries(Object.entries(Object.assign({}, ups(), { [id]: Object.assign({ over: Date.now() }, up(id), x) })).filter(([, u]) => Date.now() - (u.at || u.over || 0) < 2 * 86400000)));
+  function begin(conn, as) {
+    const was = up(conn.id), a = as || who().address;
+    // (Asked for again on the way: still the one that began, or its message would be too old.)
+    if (was && was.at && was.as === a && Date.now() - was.at < 60 * 60000) return false;
+    setUp(conn.id, { at: Date.now(), as: a, other: !!as, pw: '', over: 0, used: [] });
+    return true;
+  }
   const mailAt = () => `${G.mail}/mail/u/${encodeURIComponent(me().address)}/`;
   async function feed() {
     const r = await o.session().fetch(mailAt() + 'feed/atom', { credentials: 'include' });
@@ -498,21 +521,24 @@ function makeEmail(o) {
     const r = await onPage(`${mailAt()}#all/${id}`, `(() => { const b = [...document.querySelectorAll('.a3s')].filter((x) => x.innerText.trim()).pop(); return b ? { text: b.innerText.slice(0, 20000), links: [...b.querySelectorAll('a[href]')].slice(0, 200).map((a) => ({ href: a.href, text: (a.innerText || (a.querySelector('img') || {}).alt || '').trim().slice(0, 200) })) } : null; })()`, 30000);
     return r;
   }
-  function begin(conn) { began.set(conn.id, Date.now()); }
-  // While it signs up, a password box on the page is the form's own, not a sign-in to ask the user for.
-  const signingUp = (id) => Date.now() - (began.get(id) || 0) < 60 * 60000;
+  // "You already have an account": what a service writes when its page doesn't say so. Not "Already have one? Sign in".
+  const TAKEN = /(?<!\bif )\b(?:you|there(?:['’]s| is)|we) already (?:have |an? |got )*(?:registered|(?:\w+ )?account)\b(?![^.!?\n]*\?)|\baccount already exists\b|\balready (?:registered|in use)\b/i;
   // The newest message from the service since its sign-up began, and what's in it to confirm with.
-  async function find(conn, ms) {
-    const since = (began.get(conn.id) || Date.now() - 10 * 60000) - 60000, service = serviceOf(conn);
+  // box: where it arrives when that isn't the user's own mail (src/mail-box.js): { key, feed(since), open(id) }
+  async function find(conn, ms, box) {
+    const it = up(conn.id), since = ((it && it.at) || Date.now() - 10 * 60000) - 60000, service = serviceOf(conn);
+    const key = (x) => (box ? box.key : '') + x.id, used = () => (up(conn.id) || {}).used || [];
     let odd = '', other = ''; // a message with nothing to confirm with; one under its name from another site
     for (const until = Date.now() + ms; ;) {
-      const all = (await feed()).map((x) => Object.assign(x, { is: isFrom(x, service) })).filter((x) => x.is && x.at >= since && !used.has(x.id)).sort((a, b) => b.at - a.at);
+      const all = (await (box ? box.feed(since) : feed())).map((x) => Object.assign(x, { is: isFrom(x, service) })).filter((x) => x.is && x.at >= since && !used().includes(key(x))).sort((a, b) => b.at - a.at);
       const l = all.filter((x) => x.is !== 'other'), o1 = all.find((x) => x.is === 'other');
       if (o1) other = C.siteOf(o1.from.split('@')[1] || '');
       for (const x of l) {
-        const c = confirmOf(Object.assign({}, x, await openMessage(x.id) || { text: x.summary }), service);
-        used.add(x.id);
-        if (c) return Object.assign(c, { id: x.id });
+        const m = Object.assign({}, x, await (box ? box.open(x.id) : openMessage(x.id)) || { text: x.summary }), taken = TAKEN.test(`${x.title}\n${m.text || ''}`), c = confirmOf(m, service);
+        setUp(conn.id, { used: used().concat(key(x)).slice(-50) });
+        // (sure: a mail that confirms may speak of accounts as well, “already registered? Ignore this”.)
+        if (taken && !(c && (c.code || c.sure))) return { taken: x.title };
+        if (c) return Object.assign(c, { id: key(x) });
         odd = x.title;
       }
       if (Date.now() >= until) return odd ? { odd } : other ? { other } : null;
@@ -520,7 +546,7 @@ function makeEmail(o) {
     }
   }
   const theirs = (conn, url) => { const s = C.siteOf(hostOf(url)); return !s || serviceOf(conn).sites.includes(s); };
-  return { shut, look, unsure, place, isMail, theirs, own, mailUrl: G.mail, view, me, start, renew, choose, cancel, signOut, everyOut, isGoogle, forget: () => alone(clear), mail, gone, left, begin, signingUp, end: (id) => began.delete(id), find, unuse: (id) => used.delete(id), again: () => (paper ? paper.show() : browser && openIn(!!settings.get('emailWas'))), gmail };
+  return { shut, look, unsure, place, isMail, theirs, own, mailUrl: G.mail, view, me, who, start, renew, choose, cancel, signOut, everyOut, isGoogle, forget: () => alone(clear), mail, gone, left, begin, signedAs: (id, other) => { const u = up(id); return (u && (!other || u.other) && u.as) || ''; }, signingUp: (id) => { const u = up(id); return u && u.at ? u : null; }, madePw: (id, pw) => { if (up(id)) setUp(id, { pw }); }, end: (id) => { if (up(id)) setUp(id, { at: 0, over: Date.now() }); }, find, unuse: (id, m) => { const u = up(id); if (u) setUp(id, { used: (u.used || []).filter((x) => x !== m) }); }, again: () => (paper ? paper.show() : browser && openIn(another || (!want() && !!settings.get('emailWas')))), gmail };
 }
 
 module.exports = { makeEmail, accountOf, feedOf, isFrom, serviceOf, confirmOf };

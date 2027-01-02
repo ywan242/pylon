@@ -58,8 +58,40 @@ const clean = (where, s) => { for (const x of PRIVATE) assert(!s.toLowerCase().i
   U.item(A, { kind: 'tokens', session: 'older', from: 'older', total: { 'claude-opus-5-6': { new: 9e6, again: 0, out: 0 } } }); // one from before it counted: no guess
   assert.deepStrictEqual(U.today().tokens['claude-opus-5-6'], { new: 131, again: 2500, out: 60 });
   // Codex says only the total, whichever models it had: what's more goes to the one it's on.
-  for (const [m, n] of [['gpt-6-luna', 100], ['gpt-6-sol', 150], ['gpt-6-sol', 150]]) { U.begins('b', m); U.item('b', { kind: 'tokens', session: 'cx', from: n === 100 ? 'new' : 'cx', total: { '': { new: n, again: 0, out: 1 } } }); }
-  assert.strictEqual(U.today().tokens['gpt-6-luna'].new, 100); assert.strictEqual(U.today().tokens['gpt-6-sol'].new, 50);
+  // Run the adapters on synthetic provider events. No processes or credentials.
+  const emit = (_, it) => { if (it.kind === 'tokens') U.item('b', it); };
+  const { CodexRunner } = require('../src/codex');
+  const codex = (model, from, input, cached, output) => {
+    U.begins('b', model);
+    CodexRunner.prototype.onEvent.call({ emit, model, from, threadId: 'cx' }, {
+      type: 'turn.completed', usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output },
+    }, Date.now());
+  };
+  codex('gpt-6-luna', 'new', 1000, 900, 30);
+  codex('gpt-6-sol', 'cx', 1800, 1650, 43);
+  codex('gpt-6-sol', 'cx', 1800, 1650, 43); // same result delivered twice
+  assert.deepStrictEqual(U.today().tokens['gpt-6-luna'], { new: 100, again: 900, out: 30 });
+  assert.deepStrictEqual(U.today().tokens['gpt-6-sol'], { new: 50, again: 750, out: 13 });
+  codex('gpt-6-sol', 'cx', 1900, 1740, 45); // a real retry spends more
+  assert.deepStrictEqual(U.today().tokens['gpt-6-sol'], { new: 60, again: 840, out: 15 });
+  // A resumed Claude session without a baseline uses just this turn, including cache writes.
+  const { Runner } = require('../src/claude');
+  const model = 'claude-opus-5-6';
+  U.begins('b', model);
+  const event = { session_id: 'resumed', modelUsage: { [model]: {
+    inputTokens: 5000, cacheCreationInputTokens: 10000, cacheReadInputTokens: 90000, outputTokens: 2000,
+  } }, usage: { input_tokens: 12, cache_creation_input_tokens: 88, cache_read_input_tokens: 700, output_tokens: 7 } };
+  for (let i = 0; i < 2; i++) Runner.prototype.counted.call({ emit, from: 'resumed' }, event);
+  assert.deepStrictEqual(U.today().tokens[model], { new: 231, again: 3200, out: 67 });
+  assert.deepStrictEqual(U.inputSplit(), { [model]: { fresh: 12, writes: 88 } });
+  U.save();
+  begin('http://test/usage');
+  event.modelUsage[model].cacheCreationInputTokens += 21;
+  event.modelUsage[model].inputTokens += 3;
+  for (let i = 0; i < 2; i++) Runner.prototype.counted.call({ emit, from: 'resumed' }, event);
+  assert.deepStrictEqual(U.inputSplit(), { [model]: { fresh: 15, writes: 109 } });
+  assert.deepStrictEqual(U.today().tokens[model], { new: 255, again: 3200, out: 67 });
+  assert(!('inputSplit' in U.today()));
   // A loud day stays within its size, and one loud fault leaves room.
   for (let i = 0; i < 500; i++) U.threw(mess(new TypeError(p)));
   assert(U.today().wrong.filter((w) => w.at === 'tabs.js:412' && w.step === 'other' && w.type === 'TypeError').length <= 20);

@@ -65,23 +65,19 @@ of a second before the first word and after the last), look at each with --file,
 
 const ago = (t) => { const x = (Date.now() - t) / 1000; return x < 60 ? 'now' : x < 3600 ? Math.round(x / 60) + ' min ago' : x < 86400 ? Math.round(x / 3600) + ' h ago' : Math.round(x / 86400) + ' d ago'; };
 const size = (n) => (n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.ceil(n / 1000) + ' KB');
-const NO = { out: 'The user said no.', code: 2 };
 const bad = (s) => Object.assign(new Error(s), { code: 64 });
 
-// D: { store, conn, open(item), look, make, hear } (video-main.js, for this workspace). h: pylon's { allowed, outPath, seeable, valueOf }
+// D: { store, conn, open(item), look, make, hear } (video-main.js, for this workspace). h: pylon's { outPath, seeable, valueOf }
 async function run(D, h, argv, who, ctx) {
   const { store } = D, sub = argv[0] || 'list', rest = argv.slice(1), flags = new Set(['--again', '--json']);
   const pos = rest.filter((a, i) => !a.startsWith('--') && !((rest[i - 1] || '').startsWith('--') && !flags.has(rest[i - 1]))), val = (k) => h.valueOf(rest, k);
   const find = () => { const it = store.resolve(pos[0]); if (!it) throw bad(`No video “${pos[0] || ''}”. pyl video list shows them.`); return it; };
-  const read = () => h.allowed(D.conn, 'read', who, { ask: `Let ${who} look at your videos?`, what: '', yes: 'Allow', no: 'Don’t allow' }, ctx);
-  const change = (what) => h.allowed(D.conn, 'change', who, { ask: `Let ${who} change your videos?`, what, yes: 'Allow', no: 'Don’t allow' }, ctx);
   const time = (v, k) => { if (v === undefined) return undefined; const t = secs(v); if (!(t >= 0)) throw bad(`${k} is a time: 4.2 or 1:04.2.`); return t; };
   const lines = (n) => (n.length ? '\n' + n.map((x) => '- ' + x).join('\n') : '');
   const parts = (P) => P.tracks.map((T) => `${T.id} ${T.clips.length}`).join(', ');
   if (rest.includes('--help') || rest.includes('-h')) return { out: HELP, code: 0 };
   try {
     if (sub === 'list' || sub === 'ls') {
-      if (!(await read())) return NO;
       const l = store.list();
       return { out: l.length ? l.map((d) => `${d.title}  · ${d.version ? `v${d.version}, ${clock(d.length)}` : 'not checked yet'}, ${d.size.join(' × ')} · ${d.by || 'You'}, ${ago(d.at)}`).join('\n') : `No videos yet. Folder: ${store.dir}`, code: 0 };
     }
@@ -89,21 +85,18 @@ async function run(D, h, argv, who, ctx) {
       if (!pos[0]) throw bad('pyl video new "<title>" [--size 1080x1920]');
       const s = val('--size'), m = s === undefined ? null : /^(\d+)\s*[x×]\s*(\d+)$/i.exec(s);
       if (s !== undefined && (!m || m.slice(1).some((n) => n % 2 || n < 64 || n > 4096))) throw bad('--size is width x height, even numbers from 64 to 4096: 1080x1920 for a phone, 1920x1080 for a wide one.');
-      if (!(await change(`New video: ${pos[0]}`))) return NO;
       const it = store.create(pos[0], who, ctx, m ? [Number(m[1]), Number(m[2])] : null);
       D.open(it);
       return { out: `Added “${store.summary(it).title}”: ${store.full(it)}\nPut its files in media/ (cp -c), write video.json (pyl video help has the format), then pyl video check "${store.summary(it).title}".`, code: 0 };
     }
     if (sub === 'files') {
       const it = find();
-      if (!(await read())) return NO;
       const media = await store.mediaOf(it), said = store.saidOf(it, Object.keys(media));
       const l = Object.entries(media).sort(([a], [b]) => a.localeCompare(b)).map(([n, x]) => `  ${n}  ${x.error || [x.length ? clock(x.length) : '', x.w ? `${x.w} × ${x.h}` : '', x.length && !x.sound ? 'no sound' : x.sound && !x.picture ? 'sound' : '', said[n] ? 'words written down' : ''].filter(Boolean).join(', ')}`);
       return { out: `${store.full(it)}\n  video.json\n${l.join('\n') || '  media/  (empty)'}\n\nEdit video.json with any tool, then pyl video check "${store.summary(it).title}" (pyl video help has the format).`, code: 0 };
     }
     if (sub === 'check') {
       const it = find();
-      if (!(await change('Changes made to a video'))) return NO;
       const r = await store.check(it, who, ctx, false, val('--say'));
       if (r.errors) return { out: `Not right yet; fix these and run pyl video check again:${lines(r.errors.slice(0, 30))}`, code: 1 };
       D.open(it);
@@ -111,7 +104,6 @@ async function run(D, h, argv, who, ctx) {
     }
     if (sub === 'look' || sub === 'shot') {
       const it = find();
-      if (!(await read())) return NO;
       const every = val('--every') === undefined ? undefined : Number(val('--every'));
       if (every !== undefined && !(every >= 0.03)) throw bad('--every is seconds between pictures, like 5.');
       const file = val('--file');
@@ -120,7 +112,6 @@ async function run(D, h, argv, who, ctx) {
     }
     if (sub === 'words') {
       const it = find();
-      if (!(await change('Write down what’s said in a video'))) return NO;
       const media = await store.mediaOf(it), all = Object.keys(media), had = store.saidOf(it, all), lang = val('--language') || '';
       if (lang && !/^[a-z]{2,3}$/.test(lang)) throw bad('--language is its short code: en, de, zh.');
       const want = pos.slice(1).map((n) => { const f = n.startsWith('media/') ? n : 'media/' + n; if (!media[f]) throw bad(`${f} isn't there. It has: ${all.join(', ') || 'nothing yet'}.`); if (!media[f].sound) throw bad(`${f} has no sound.`); return f; });
@@ -143,14 +134,12 @@ async function run(D, h, argv, who, ctx) {
     if (sub === 'convert') {
       const it = find(), n = pos[1] || '';
       if (!n) throw bad('pyl video convert <video> <file>');
-      if (!(await change('Convert a recording in a video'))) return NO;
       const f = await D.convert(it, n.startsWith('media/') ? n : 'media/' + n);
       return { out: `Converted: ${f}. Use that one in video.json.`, code: 0 };
     }
     if (sub === 'export') {
       const it = find(), height = val('--height') === undefined ? undefined : Number(val('--height'));
       if (height !== undefined && !(height >= 64 && height <= 4096)) throw bad('--height is in pixels, like 720.');
-      if (!(await read())) return NO;
       const name = store.summary(it).title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Video', to = h.outPath(val('--out') || pos[1] || `${name}.mp4`, ctx), p = /\.(mp4|srt)$/i.test(to) ? to : to + '.mp4';
       if (/\.srt$/i.test(p)) {
         const x = await store.get(it), text = x.P ? require('../ui/pages/video-plan').srt(x.P, x.said) : '';
@@ -163,26 +152,22 @@ async function run(D, h, argv, who, ctx) {
     }
     if (sub === 'versions') {
       const it = find();
-      if (!(await read())) return NO;
       return { out: store.log(it).slice().reverse().map((v) => `v${v.v}  ${v.what ? v.what + ' · ' : ''}${clock(v.length)}, ${v.by}, ${ago(v.at)}`).join('\n') || 'None yet: pyl video check makes one.', code: 0 };
     }
     if (sub === 'restore') {
       const it = find(), v = Number(String(pos[1] || '').replace(/^v/, ''));
       if (!Number.isInteger(v) || v < 1) throw bad('pyl video restore <video> <version>');
-      if (!(await change(`Put version ${v} back`))) return NO;
       const r = await store.restore(it, v, who, ctx);
       return { out: `Version ${v} is back, as v${r.version}.`, code: 0 };
     }
     if (sub === 'open' || sub === 'show') {
       const it = find();
-      if (!(await read())) return NO;
       return D.open(it) ? { out: `${store.summary(it).title} is open ${ctx.task ? 'beside the conversation' : 'in Pylon'}.`, code: 0 } : { out: 'It couldn’t be shown in Pylon. It’s saved; the user finds it in Videos.', code: 1 };
     }
     if (sub === 'delete') {
-      const it = find(), d = store.summary(it);
-      if (!(await h.allowed(D.conn, 'danger', who, { ask: `Delete the video “${d.title}”?`, what: 'It goes to Videos’ trash, with its files.', yes: 'Delete', no: 'Don’t delete' }, ctx))) return NO;
+      const it = find(), { title } = store.summary(it);
       store.remove(it, who);
-      return { out: `Deleted ${d.title}. It’s in ${path.join(store.dir, '.trash')}.`, code: 0 };
+      return { out: `Deleted ${title}. It’s in ${path.join(store.dir, '.trash')}.`, code: 0 };
     }
     return { out: USAGE, code: 64 };
   } catch (e) { return { out: e.message, code: e.code && Number.isInteger(e.code) ? e.code : 1 }; }

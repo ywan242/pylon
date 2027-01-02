@@ -2,8 +2,8 @@
 // How a turn folds into its one line (docs/DESIGN-SYSTEM.md, "A conversation"): the Mac's page and the phone's. It's laid out at once as it
 // ends up; what stays comes to its place by a transform, and a copy of what's gone goes in under the line as its room closes, so
 // at the end of a conversation the answer doesn't move at all.
-// o: { holder: what the rows are in, clip: what cuts them off (they're drawn in it), view: what scrolls, still }
-const FOLD_MS = 450, FOLD_EASE = 'cubic-bezier(0.25, 0.2, 0.15, 0.95)';
+// All of it takes as long as what has furthest to go; what's gone and what's new cross in one fade.
+// o: { holder: what the rows are in, clip: what cuts them off (they're drawn in it), view: what scrolls, still, takes, fade (FADE, words.js) }
 function foldMover(o) {
   // (A message that waited is one of the rows by itself: it's the same one once it's taken up.)
   const rows = (h, l = []) => { for (const x of h.children) { if (x.matches('.queued') || getComputedStyle(x).display === 'contents') rows(x, l); else if (!x.closest('.foldgone')) l.push(x); } return l; };
@@ -22,7 +22,7 @@ function foldMover(o) {
   }
   function go(a) {
     if (!a || o.still()) return;
-    const v = o.view().getBoundingClientRect(), all = [], how = { duration: FOLD_MS, easing: FOLD_EASE, fill: 'backwards' };
+    const v = o.view().getBoundingClientRect(), all = [];
     a.l.forEach((x, i) => { x.i = i; });
     const now = rows(o.holder()).map((el) => ({ el, r: el.getBoundingClientRect() })).filter((x) => x.r.height);
     // Which is which: as many as can be, in their order (two lines may say the same: "Worked for 3s"), and of two the last.
@@ -30,14 +30,12 @@ function foldMover(o) {
     for (let i = 1; i <= is.length; i++) for (let j = 1; j <= n; j++) most[i][j] = is[i - 1] === a.l[j - 1].is ? most[i - 1][j - 1] + 1 : Math.max(most[i - 1][j], most[i][j - 1]);
     for (let i = is.length, j = n; i && j;) { if (is[i - 1] === a.l[j - 1].is) now[--i].was = a.l[--j]; else if (most[i - 1][j] >= most[i][j - 1]) i--; else j--; }
     const kept = now.filter((x) => x.was), by = (x) => x.was.y - x.r.top;
-    // (What's new where something goes shows once that's faded: never two lines of words through each other.)
-    const goes = kept.some((x, k) => a.l.slice(k ? kept[k - 1].was.i + 1 : 0, x.was.i).some((y) => y.copy));
-    const come = (d) => [{ opacity: 0, transform: `translateY(${d}px)` }, ...(goes ? [{ opacity: 0, offset: 0.45 }] : []), { opacity: 1, transform: 'none' }];
+    const ms = o.takes(Math.max(0, ...kept.map((x) => Math.abs(by(x)))));
     for (const [k, x] of now.entries()) {
       const up = now.slice(0, k).findLast((y) => y.was), d = x.was ? by(x) : up ? by(up) : 0;
       if (Math.max(x.r.bottom, x.r.bottom + d) < v.top || Math.min(x.r.top, x.r.top + d) > v.bottom) continue;
-      if (!x.was) all.push(x.el.animate(come(d), how));
-      else if (Math.abs(d) > 0.5) all.push(x.el.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], how));
+      if (Math.abs(d) > 0.5) all.push(x.el.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], ms));
+      if (!x.was) all.push(x.el.animate([{ opacity: 0 }, { opacity: 1 }], o.fade));
     }
     // What's gone, between two rows that stayed: it goes along with the one over it, and is cut off where the one under it comes.
     const clip = o.clip(), c = clip.getBoundingClientRect(), gone = [];
@@ -53,9 +51,9 @@ function foldMover(o) {
         box.append(x.copy);
       }
       clip.append(box); gone.push(box);
-      all.push(box.animate([{ opacity: 1, transform: 'none', clipPath: 'inset(0 0 0 0)' }, { opacity: 0, offset: 0.55 }, { opacity: 0, transform: `translateY(${d}px)`, clipPath: `inset(0 0 ${tall}px 0)` }], { ...how, fill: 'both' }));
+      all.push(box.animate([{ transform: 'none', clipPath: 'inset(0 0 0 0)' }, { transform: `translateY(${d}px)`, clipPath: `inset(0 0 ${tall}px 0)` }], { duration: ms, fill: 'both' }), box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: o.fade, fill: 'both' }));
     }
-    const t = setTimeout(() => end && end(), FOLD_MS + 30); // (by the clock: off screen no frames are drawn, and an animation wouldn't end)
+    const t = setTimeout(() => end && end(), Math.max(ms, o.fade) + 30); // (by the clock: off screen no frames are drawn, and an animation wouldn't end)
     end = () => { clearTimeout(t); end = null; for (const x of all) x.cancel(); for (const x of gone) x.remove(); };
   }
   return { was, go };

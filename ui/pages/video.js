@@ -69,9 +69,10 @@ function note() {
 /* ---------- The bar ---------- */
 let cbar = { on: false, label: 'Comment', key: 'C' };
 const pct = () => Math.round((S.exp || 0) * 100) + '%';
+const PIN = pinsOf(() => ({ kind: 'video', item: ITEM }), () => { if (S.v) bar(); });
 function menuItems() {
   const has = !!S.P;
-  return [{ id: 'versions', label: 'Earlier versions', disabled: !S.v.versions.length }, { sep: true }, { id: 'mp4', label: 'Export as MP4', disabled: !has || S.exp !== null }, { id: 'srt', label: 'Export the captions', detail: 'SRT', disabled: !has }, { sep: true }, { id: 'reveal', label: 'Show in Finder' }];
+  return [{ id: 'versions', label: 'Earlier versions', disabled: !S.v.versions.length }, { sep: true }, { id: 'mp4', label: 'Export as MP4', disabled: !has || S.exp !== null }, { id: 'srt', label: 'Export the captions', detail: 'SRT', disabled: !has }, { sep: true }, ...PIN.items(), { id: 'reveal', label: 'Show in Finder' }];
 }
 function bar() {
   const v = S.v, old = S.shown && v.versions.find((x) => x.v === S.shown), len = S.v.P ? VideoPlan.clock(v.P.length, true) + (v.of ? `, from ${VideoPlan.clock(v.of, true)}` : '') : '';
@@ -87,6 +88,7 @@ function bar() {
     { id: 'more', icon: 'more', title: 'More', menu: menuItems().filter((x) => !x.disabled).map((x) => (x.sep ? x : { id: x.id, label: x.label })) }] });
 }
 async function act(id) {
+  if (PIN.act(id)) return;
   if (id === 'comment') { if (!S.shown && S.P) C.toggle(); }
   else if (id === 'versions') { if (S.vers) { closeVersions(); return; } S.vers = true; side(); size(); drawStrip(); }
   else if (id === 'close') closeVersions();
@@ -306,13 +308,12 @@ let soon = 0;
 api.on('videos', (ev) => {
   if (!ev || ev.item !== ITEM || S.gone || !S.v || (ev.ws && ev.ws !== S.v.ws)) return;
   if (ev.what === 'export') { S.exp = ev.p; bar(); return; }
-  if (ev.what === 'hearing') return;
   if (ev.what === 'go') { if (S.P) player.seek(Number(ev.at) || 0); return; }
   clearTimeout(soon); soon = setTimeout(() => load(), 150);
 });
 let wide = 0;
 new ResizeObserver(() => { size(); if (stripWidth() !== wide) drawStrip(); }).observe($('stage'));
-setInterval(() => { if (S.v && !document.hidden) bar(); }, 30000); // "2 min ago"
+every(30000, () => { if (S.v) bar(); }); // "2 min ago"
 addEventListener('pagehide', () => { if (player) player.close(); });
 window.videoPage = { S, view, rows, get player() { return player; } }; // (for the test)
 load();

@@ -3,8 +3,10 @@ const { session, nativeImage, clipboard } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { shotFile } = require('./shots');
 const { PAGE_LIB } = require('./page-lib');
 const { PARTITION, sleep } = require('./tabs');
+const MK = require('./made-keys');
 const { guess, valueFor, sameSite, hostOf, KINDS } = require('./vault');
 
 
@@ -35,7 +37,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
   // agent never sees one, even before it's saved (pyl web <conn> save-secret keeps it unseen).
   // Not an AWS access key ID (AKIA…): it isn't secret, and it's needed as --user.
   const redact = (s) => {
-    let out = String(s);
+    let out = MK.hide(vault, String(s));
     for (const v of secrets) if (out.includes(v)) out = out.split(v).join('•••• (from the vault)');
     return out.replace(KEYLIKE, (m) => `${m.slice(0, Math.min(6, m.length))}•••• (a key: save it with save-secret)`);
   };
@@ -205,6 +207,24 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
       await sleep(1300); // a number by it changed: does it change by itself?
     }
   }
+  // Only for a separate caption: check for handlers registered by script on the
+  // hit path, stopping short of the shared wrapper that operates the control.
+  async function passiveLayers(t, frame, layers) {
+    const session = frame && frame.session;
+    const contextId = frame ? t.fworlds[frame.frameId + '|pylon-tools'] : t.worlds['pylon-tools'];
+    if (!contextId || layers.length > 32) return false;
+    for (const ref of layers) {
+      const expression = '__cb.el(' + JSON.stringify(ref) + ')';
+      const { result, exceptionDetails } = await t.cdp('Runtime.evaluate', { expression, contextId }, session);
+      if (exceptionDetails || !result.objectId) return false;
+      const objectId = result.objectId;
+      try {
+        const { listeners } = await t.cdp('DOMDebugger.getEventListeners', { objectId, depth: 1, pierce: true }, session);
+        if (listeners.some((l) => /^(click|dblclick|auxclick|contextmenu|(?:mouse|pointer)(?:down|up))$/.test(l.type))) return false;
+      } finally { t.cdp('Runtime.releaseObject', { objectId }, session).catch(() => {}); }
+    }
+    return true;
+  }
   // Clicks the control a.ref, with the pointer brought to p by aim: the page itself stops a press that would land on
   // anything else (page-lib's arm), so nothing can slip in between the look and the press. → p, where it was clicked.
   async function press(t, a, doc, done, p, sig, o) {
@@ -213,11 +233,17 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     for (let i = 0; ; i++) {
       await mouse(t, 'mouseMoved', p.x, p.y, { modifiers: (o || {}).modifiers || 0 });
       await same(t, a, doc, done);
-      let x = p.x, y = p.y;
-      if (no) { const fs = await framesOf(t), f = fs.find((q) => q.no === no); if (!f || await overFrames(t, fs, f, x, y)) throw stopped(); const at = await frameAt(t, fs, f); x -= at.x; y -= at.y; }
+      let x = p.x, y = p.y, f;
+      if (no) { const fs = await framesOf(t); f = fs.find((q) => q.no === no); if (!f || await overFrames(t, fs, f, x, y)) throw stopped(); const at = await frameAt(t, fs, f); x -= at.x; y -= at.y; }
+      const began = Date.now();
       const r = await page(t, `__cb.arm(${JSON.stringify(a.ref)}, ${JSON.stringify(sig)}, ${x}, ${y}, ${!!p.covered})`).catch(() => 'gone');
       if (!r) break;
-      if (r === 'covered') throw new ToolError(`${p.covered || 'Something'} covers ${p.desc}, so nothing was clicked. Close or move that first, then click again.`);
+      if (r.layers) {
+        // Leave time for the guarded press before the page's five-second disarm.
+        if (await passiveLayers(t, f, r.layers).catch(() => false) && Date.now() - began < 3000) break;
+        await page(t, `__cb.disarm(${JSON.stringify(a.ref)})`).catch(() => {});
+      }
+      if (r === 'covered' || r.cover || r.layers) throw new ToolError(`${r.cover || p.covered || 'Something'} covers ${p.desc}, so nothing was clicked. Close or move that first, then click again.`);
       if (i > 2 || !['ticks', 'moved'].includes(r)) throw r === 'moved' ? stopped() : changed(p.desc, done);
       if (r === 'ticks') await sleep(1300);
       else p = await aim(t, a, await target(t, a)); // the page moved it: there
@@ -229,9 +255,10 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
       if (!t.wc.isDestroyed()) { off = await page(t, `__cb.disarm(${JSON.stringify(a.ref)})`).catch(() => false); if (inner) off = await pageMain(t, '__cb.disarm()').catch(() => false) || off; }
     }
     if (off) throw stopped();
-    return p;
+    // arm accepted this press even if a previous cover disappeared on hover.
+    return Object.assign({}, p, { covered: '' });
   }
-  // What Enter (or Space) presses can change too: the control asked about (a.asked), or one a.mayPress lets through.
+  // What Enter (or Space) presses can change too: the control seen before (a.asked), or one a.mayPress lets through.
   async function presses(t, a, moved) {
     if (!a.mayPress) return;
     for (let i = 0; ; i++) {
@@ -333,10 +360,12 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
 
   async function capture(t, full) {
     if (t.vaultFilled) throw new ToolError('This page has fields filled from the vault, so it can’t be captured until it moves on to another page. Use read_page to see it; filled fields show as “filled from the vault”.');
+    const none = async () => { const k = await MK.onPage(vault, t); if (k) throw new ToolError(`The page ${k}, so there’s no picture of it.${/^shows/.test(k) ? ' Use read_page: it’s hidden there.' : ''}`); };
+    await none();
     await show(t);
     // The agent's pointer is for the user: out of the agent's screenshot.
     await POINTER.hide(t, true);
-    try { return await captureNow(t, full); } finally { POINTER.hide(t, false); }
+    try { const got = await captureNow(t, full); await none(); return got; } finally { POINTER.hide(t, false); }
   }
   async function captureNow(t, full) {
     const vp = await page(t, '__cb.viewport()').catch(() => ({ w: 0, h: 0 }));
@@ -525,13 +554,9 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     const ext = shot.mime === 'image/png' ? 'png' : 'jpg';
     const p = a.save_to
       ? path.resolve(String(a.save_to).replace(/^~(?=$|\/)/, os.homedir()))
-      : path.join(shotsDir || os.tmpdir(), `${t.id}-${new Date().toISOString().replace(/[:.]/g, '-')}.${ext}`);
+      : shotFile(shotsDir, `${t.id}-${new Date().toISOString().replace(/[:.]/g, '-')}.${ext}`);
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.writeFileSync(p, shot.buf);
-    if (!a.save_to && shotsDir) {
-      const old = fs.readdirSync(shotsDir).filter((f) => /\.(png|jpg)$/.test(f)).sort();
-      for (const f of old.slice(0, Math.max(0, old.length - 40))) fs.rmSync(path.join(shotsDir, f), { force: true });
-    }
     const saved = ` Also saved to ${p}.`;
     return [
       { type: 'image', data: shot.buf.toString('base64'), mimeType: shot.mime },
@@ -586,6 +611,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
   }, TAB), ['text'], async (a, c) => {
     const t = pick(a); tabs.touch(t); await show(t);
     let desc = 'the focused element', held = null;
+    if (c.made) t.vaultFilled = true; // a key Pylon made (made-keys.js): no picture from before its first letter
     const text = String(a.text), doc = await docFor(t, a), not = 'anything was typed, so nothing was';
     await same(t, a, doc, not);
     if (a.ref) {
@@ -832,7 +858,7 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
     try { item = vault.get(String(a.item_id)); } catch (e) { throw new ToolError(`No vault item ${a.item_id}. Use vault_list.`); }
     if (item.kind === 'note') throw new ToolError('Secure notes can’t be filled into pages.');
     const host = hostOf(t.url);
-    if (item.kind === 'login' && !sameSite(host, item.site)) throw new ToolError(`That sign-in is for ${item.site}, and this page is ${host || 'not a website'}. Sign-ins only fill on their own site.`);
+    if (item.kind === 'login' && !sameSite(host, item.site) && !(a.sister && a.made && ctx && ctx.user)) throw new ToolError(`That sign-in is for ${item.site}, and this page is ${host || 'not a website'}. Sign-ins only fill on their own site.`);
     // What goes where: fields named by the agent, or the browser's own reading of the form.
     const inputs = await page(t, '__cb.inputs()');
     const plan = [];
@@ -1002,7 +1028,6 @@ function makeTools({ tabs, normalize, shotsDir, vault, memory, settings, approve
       return v;
     },
     redact, // without what the vault filled in since Pylon started, and what looks like a key
-    hideSecret: (v) => { if (v && String(v).length >= 4) secrets.add(String(v)); },
     inPage: page,
     // A control's own words (asking the user about a click by ref), and what Enter would press.
     labelOf: (t, ref) => page(t, `__cb.label(${JSON.stringify(ref)})`).catch(() => null),

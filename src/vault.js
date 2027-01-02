@@ -4,6 +4,7 @@
 // the browser itself puts the values into the page, so they never pass through an agent.
 const fs = require('fs');
 const KEEP = require('./keep');
+const MK = require('./made-keys');
 const path = require('path');
 const crypto = require('crypto');
 
@@ -14,7 +15,7 @@ const KINDS = {
   identity: { name: 'Personal info', fields: [['first', 'First name'], ['last', 'Last name'], ['email', 'Email'], ['phone', 'Phone'], ['birthday', 'Birthday'], ['company', 'Company']] },
   note: { name: 'Secure note', fields: [['text', 'Note', true]] },
   token: { name: 'API token', fields: [['value', 'Token', true]] },
-  // A passkey Pylon made for a site (see passkeys in main.js). Its site is the passkey's
+  // A passkey Pylon made for a site (see passkeys-main.js). Its site is the passkey's
   // relying party (rpId); the private key never leaves the vault except into the tab's
   // authenticator, for one request the user approved with Touch ID.
   // An SSH key Pylon keeps for connections (see ssh-keys.js); agents never see it.
@@ -178,6 +179,9 @@ class Vault {
     this.items = null;
   }
 
+  // Words to be kept somewhere, without the keys Pylon made.
+  bare(s) { return MK.hide(this, s); }
+
   available() { try { return this.safe.isEncryptionAvailable(); } catch (e) { return false; } }
 
   load() {
@@ -216,6 +220,7 @@ class Vault {
     const site = kind === 'login' ? hostOf(opts.site || '') : kind === 'passkey' ? String(opts.site || '').toLowerCase() : '';
     const clean = this.clean(kind, fields);
     const item = { id: 'v' + crypto.randomBytes(3).toString('hex'), kind, site, title: String(opts.title || '').trim().slice(0, 80) || this.title(kind, clean, site), fields: clean, created: Date.now(), updated: Date.now(), used: 0 };
+    if (opts.made) item.made = opts.made; // one Pylon made itself (made-keys.js)
     this.load().push(item);
     this.save();
     return item;
@@ -225,7 +230,11 @@ class Vault {
     const item = this.get(id);
     if (patch.title !== undefined) item.title = String(patch.title).trim().slice(0, 80) || item.title;
     if (patch.site !== undefined && item.kind === 'login') item.site = hostOf(patch.site);
-    if (patch.fields) item.fields = this.clean(item.kind, Object.assign({}, item.fields, patch.fields));
+    if (patch.fields) {
+      const was = item.fields.value;
+      item.fields = this.clean(item.kind, Object.assign({}, item.fields, patch.fields));
+      if (item.made && item.fields.value !== was) delete item.made; // the user's own now
+    }
     item.updated = Date.now();
     this.save();
     return item;
@@ -243,7 +252,8 @@ class Vault {
       const fields = {};
       for (const [k, , secret] of KINDS[i.kind].fields) fields[k] = secret ? (i.fields[k] ? '•'.repeat(Math.min(12, Math.max(6, i.fields[k].length))) : '') : i.fields[k];
       let sub = '';
-      if (i.kind === 'login') sub = [i.site, i.fields.username].filter(Boolean).join(' · ');
+      if (i.made) sub = ['Made by Pylon', i.made.about, (i.made.to || []).length ? `in ${[...new Set(i.made.to.map((x) => x.name))].join(', ')}` : ''].filter(Boolean).join(' · ');
+      else if (i.kind === 'login') sub = [i.site, i.fields.username].filter(Boolean).join(' · ');
       else if (i.kind === 'card') sub = `${brand(i.fields.number)} ending ${digits(i.fields.number).slice(-4)}${i.fields.exp ? ' · ' + i.fields.exp : ''}`;
       else if (i.kind === 'address') sub = [i.fields.line1, i.fields.city, i.fields.postal].filter(Boolean).join(', ');
       else if (i.kind === 'sshkey') sub = [i.fields.fingerprint, i.fields.from ? 'from ' + i.fields.from : '', i.fields.passphrase ? 'has a passphrase' : ''].filter(Boolean).join(' · ');
@@ -269,6 +279,7 @@ class Vault {
     const items = this.load();
     if (offer.kind === 'login') {
       const here = items.filter((i) => i.kind === 'login' && sameSite(i.site, host)), pw = offer.fields.password;
+      if (items.some((i) => i.made && i.fields.value === pw)) return null; // a key Pylon made, typed in by an agent
       let same = here.find((i) => i.fields.username === offer.fields.username);
       // No name on the form: the one this password is (or was) of.
       if (!same && !offer.fields.username) same = here.find((i) => i.fields.password === pw) || (offer.was && here.find((i) => i.fields.password === offer.was));

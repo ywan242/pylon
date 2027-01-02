@@ -10,7 +10,7 @@ const KIND_LABEL = { web: 'Website', api: 'API', ssh: 'SSH', app: 'App' };
 
 const S = {
   s: null, search: [], kinds: {}, status: null, login: {}, vault: null, revealed: {}, edit: null,
-  memos: null, cli: null, privacy: null, about: null, msg: {}, setup: null,
+  memos: null, cli: null, privacy: null, about: null, setup: null,
 };
 
 // A toast: the shared one (ui.toast in ui.js).
@@ -21,7 +21,7 @@ const CALLS = new Set(); // on their way to Pylon
 async function call(cmd, arg) {
   const p = api.invoke(cmd, arg);
   CALLS.add(p);
-  try { return await p; } catch (e) { toast(String(e.message || e).replace(/^Error invoking remote method 'page': (Error: )?/, '')); throw e; } finally { CALLS.delete(p); }
+  try { return await p; } catch (e) { toast(String(e.message || e)); throw e; } finally { CALLS.delete(p); }
 }
 
 /* ---------- Bits ---------- */
@@ -35,7 +35,6 @@ const state = (cls, text) => `<span class="state"><span class="ui-dot ${DOT[cls]
 const head = (title, act) => `<div class="ui-section-head"><h2>${esc(title)}</h2>${act || ''}</div>`;
 // A quiet line under a group.
 const note = (t) => `<p class="note">${t}</p>`;
-const msg = (key) => { const m = S.msg[key]; return m ? `<div class="msg ${m.bad ? 'bad' : 'ok'}">${esc(m.text)}</div>` : ''; };
 
 /* ---------- Appearance ---------- */
 // Page zoom, On opening and Search with are gone from here (20 Dec 2026): their prefs stay, at
@@ -53,14 +52,6 @@ function renderAppearance() {
 // The AIs agents think with, by the name people know them by (the tool's own name is under For
 // developers). Gemini is Google's Antigravity (agy), which signs in like the others.
 const AI_NAME = { claude: 'Claude', codex: 'ChatGPT', antigravity: 'Gemini' };
-// Their own logos (paths from @lobehub/icons-static-svg, MIT). Gemini's colors are gradients, named
-// anew each time: two on a page must not share one.
-let gems = 0;
-const AI_MARK = {
-  claude: () => '<path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z" fill="#D97757" fill-rule="nonzero"></path>',
-  codex: () => '<path d="M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z"></path>',
-  antigravity: (n = '-' + ++gems) => '<path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="#3186FF"></path><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#gem0-ID)"></path><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#gem1-ID)"></path><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#gem2-ID)"></path><defs><linearGradient gradientUnits="userSpaceOnUse" id="gem0-ID" x1="7" x2="11" y1="15.5" y2="12"><stop stop-color="#08B962"></stop><stop offset="1" stop-color="#08B962" stop-opacity="0"></stop></linearGradient><linearGradient gradientUnits="userSpaceOnUse" id="gem1-ID" x1="8" x2="11.5" y1="5.5" y2="11"><stop stop-color="#F94543"></stop><stop offset="1" stop-color="#F94543" stop-opacity="0"></stop></linearGradient><linearGradient gradientUnits="userSpaceOnUse" id="gem2-ID" x1="3.5" x2="17.5" y1="13.5" y2="12"><stop stop-color="#FABC12"></stop><stop offset=".46" stop-color="#FABC12" stop-opacity="0"></stop></linearGradient></defs>'.replace(/-ID/g, n),
-};
 const mark = (id) => `<svg class="aimark" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true">${AI_MARK[id]()}</svg>`;
 const TICK = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
 const word = (t, ok) => `<span class="st">${ok ? `<span class="ok">${TICK}</span>` : ''}${esc(t)}</span>`;
@@ -81,17 +72,28 @@ function acct(id) {
 }
 const on = (id) => acct(id).at === 'connected';
 const onWay = (id) => ['installing', 'opening', 'waiting'].includes(acct(id).at);
+// A connected one: how much of its plan is used (limits.js), or just that it's connected.
+function aiUsed(id) {
+  const l = WELCOME ? [] : limitsOf((S.used || {})[id]);
+  if (!l.length) return word('Connected', true);
+  const one = (w) => `<div class="um"><div class="uh"><span>${w.name}</span><span>${esc(resetsAt(w.resets, Date.now()))}</span></div><div class="ul">${limitBar(w)}<span class="un${nearFull(w) ? ' lo' : ''}">${w.used}% used</span></div></div>`;
+  return `<div class="us2">${l.map(one).join('')}</div>`;
+}
+// Only those, as they change: a code being typed in a row stays.
+function renderUsed() {
+  for (const id of AIS) { const r = on(id) && document.querySelector(`#ai [data-ai="${id}"] > .r`); if (r) r.innerHTML = aiUsed(id); }
+}
 function aiRow(id) {
   const x = acct(id), name = AI_NAME[id];
   // Claude's page can show a code to bring back; the other two always come back by themselves.
   const coding = id === 'claude' && x.at === 'waiting' && S.coding;
-  const r = x.at === 'connected' ? word('Connected', true)
+  const r = x.at === 'connected' ? aiUsed(id)
     : x.at === 'waiting' ? (id === 'claude' && !coding ? btn('Paste code', 'login-paste', {}, 'small quiet') : '') + btn('Open again', 'login-tab', { id }, 'small quiet') + btn('Cancel', 'login-cancel', { id }, 'small quiet')
       : x.at === 'none' || x.at === 'failed' ? `<button class="ui-button sm" data-act="connect" data-id="${id}" aria-label="${x.at === 'none' ? 'Connect' : 'Try again:'} ${name}">${x.at === 'none' ? 'Connect' : 'Try again'}</button>`
         : word(x.words || '…');
   // The one agents think with, missing: they wait for it.
   const waits = x.at === 'none' && id === S.s.agent && !WELCOME;
-  return `<div class="row ai">${mark(id)}<div class="l"><div class="t">${name}</div>${x.text ? `<div class="d">${esc(x.text)}</div>` : waits ? '<div class="d waits"><span class="ui-dot agent"></span>Agents wait until it’s connected.</div>' : ''}${x.note ? `<div class="d bad">${esc(x.note)}</div>` : ''}</div><div class="r">${r}</div></div>`
+  return `<div class="row ai" data-ai="${id}">${mark(id)}<div class="l"><div class="t">${name}</div>${x.text ? `<div class="d">${esc(x.text)}</div>` : waits ? '<div class="d waits"><span class="ui-dot agent"></span>Agents wait until it’s connected.</div>' : ''}${x.note ? `<div class="d bad">${esc(x.note)}</div>` : ''}</div><div class="r">${r}</div></div>`
     + (coding ? `<div class="coderow"><input class="ui-field" id="code-claude" aria-label="Code" placeholder="Code from the page" autocomplete="off" spellcheck="false">${btn('Continue', 'login-code', { id }, 'small')}</div>` : '');
 }
 
@@ -154,7 +156,7 @@ function renderModels() {
    narrows it down, and own(typed), the items for a name that isn't in it. */
 let picking = null;
 function openPick(key, groups, find) {
-  const up = picking && picking.pop.isConnected && !picking.pop.classList.contains('leaving'), again = up && picking.key === key;
+  const up = picking && picking.pop.isConnected, again = up && picking.key === key;
   if (up) picking.pop.close();
   picking = null;
   const at = () => document.querySelector(`[data-pick="${key}"]`);
@@ -227,7 +229,7 @@ const PICK = {
   },
 };
 // A newer Pylon, ready: a row on top with its button, and a blue dot at the gear and at About. The AI agents think
-// with, missing, is said at its own row (aiRow) and by the dot at AI; the gear counts it (src/main.js settingsNeeds).
+// with, missing, is said at its own row (aiRow) and by the dot at AI; the gear counts it (src/cli-main.js settingsNeeds).
 function renderNeeds() {
   const x = acct(S.s.agent), u = S.about && S.about.update;
   let h = '';
@@ -246,7 +248,7 @@ function renderAgents() {
   $('ai').innerHTML = head('AI') + (S.status ? `<div class="group">${AIS.map(aiRow).join('')}</div>` + renderModels() : '<div class="group"><div class="empty">Checking…</div></div>');
 }
 
-/* ---------- Welcome: a fresh Pylon's first page (src/main.js openWelcome) ----------
+/* ---------- Welcome: a fresh Pylon's first page (src/made-main.js openWelcome) ----------
    The whole window: connect an AI right here (install and sign in, as in AI above), keep the Mac
    awake, and Start once one is connected. */
 const WELCOME = new URLSearchParams(location.search).has('welcome');
@@ -255,40 +257,11 @@ function renderWelcome() {
   if (!S.s) return;
   const st = S.status, ready = !!st && AIS.some(on);
   $('welcome').innerHTML = `<div class="ob">${S.icon ? `<span class="ic">${S.icon}</span>` : '<span class="ic"></span>'}<h1>Welcome to Pylon</h1><p class="lead">Agents that work on this Mac for you.</p>`
-    + head('Connect your AI') + `<div class="group">${st ? AIS.map(aiRow).join('') : '<div class="empty">Checking…</div>'}</div>`
-    + head('Email') + `<div class="group">${emailRow()}</div>` + note((S.email && S.email.me ? '' : 'Optional. ') + AGENTS_DO)
+    + youFirst() + head('Connect your AI') + `<div class="group">${st ? AIS.map(aiRow).join('') : '<div class="empty">Checking…</div>'}</div>`
     + head('This Mac') + '<div class="group">' + row('Keep it awake while plugged in', '', toggle('keepAwake', S.s.keepAwake)) + usageRow() + '</div>'
     + `<div class="go">${ready ? btn('Start', 'welcome-start', {}, 'primary') : ''}</div></div>`;
+  acctDrawn();
 }
-
-/* ---------- Email ----------
-   Signed in to once (src/email.js): agents sign up for services with it. The same row on the first
-   page; while you sign in, it says where that is. */
-const GOOGLE = '<svg class="goog" width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.540 0 6.710 1.220 9.210 3.600l6.850-6.850C35.900 2.380 30.470 0 24 0 14.620 0 6.510 5.380 2.560 13.220l7.980 6.190C12.430 13.720 17.740 9.500 24 9.500z"/><path fill="#4285F4" d="M46.980 24.550c0-1.570-.150-3.090-.380-4.550H24v9.020h12.940c-.580 2.960-2.260 5.480-4.780 7.180l7.730 6c4.510-4.180 7.090-10.360 7.090-17.650z"/><path fill="#FBBC05" d="M10.530 28.590c-.480-1.450-.760-2.990-.760-4.590s.270-3.140.760-4.590l-7.980-6.190C.920 16.460 0 20.120 0 24c0 3.880.920 7.540 2.560 10.780l7.970-6.190z"/><path fill="#34A853" d="M24 48c6.480 0 11.930-2.130 15.890-5.810l-7.730-6c-2.150 1.450-4.920 2.300-8.160 2.300-6.260 0-11.570-4.220-13.470-9.910l-7.980 6.190C6.510 42.620 14.620 48 24 48z"/></svg>';
-const AGENTS_DO = 'Agents sign up for services with it, accept their terms, and can read and write your mail. They can open Drive, Photos and other Google sites too.';
-function emailRow() {
-  const E = S.email, s = E && E.state, b = E ? E.browser : '', does = (label, what, arg, cls) => btn(label, 'email-do', { what, ...(arg ? { arg } : {}) }, 'small' + (cls || ''));
-  const line = (t, d, r) => `<div class="row"><span class="gmark">${GOOGLE}</span><div class="l"><div class="t">${esc(t)}</div>${d ? `<div class="d">${esc(d)}</div>` : ''}</div><div class="r">${r}</div></div>`;
-  if (!E) return line('Your email', '', '');
-  if (s && s.at === 'looking') return line('Your email', '', '<span class="st">Checking…</span>' + does('Stop', 'cancel'));
-  if (s && s.at === 'waiting' && E.here) return line('Sign in to Google', 'On the page that opened. This goes on once you’re in.', does('Show it', 'again') + does('Stop', 'cancel'));
-  if (s && s.at === 'refused') return line('Google didn’t let you sign in here', s.browser ? `Sign in with ${s.browser} instead. Pylon brings the sign-in over.` : 'Install Chrome to sign in with, then try again.', s.browser ? does(`Sign in with ${s.browser}`, 'chrome') : does('Try again', 'start'));
-  if (s && s.at === 'waiting') return line(`Finish signing in in ${b}${E.where || ''}`, E.fresh ? `In the new ${b} window. It closes once you’re in.` : `If macOS asks about ${b}’s sign-ins, choose Always Allow.`, does('Open again', 'again') + does('Stop', 'cancel'));
-  if (s && s.at === 'pick') return line('Which email should agents use?', '', does('Another account', 'other')) + s.accounts.map((a) => row(esc(a.address), esc(a.name), does('Use', 'choose', a.address))).join('');
-  if (s && s.at === 'failed') return line('Couldn’t sign in to Google', s.message, does('Try again', 'start'));
-  // The user's own Google connections in the same sign-in: signing out of the email leaves Google signed in for them.
-  const o = E.others || [], names = o.length > 2 ? `${o[0]}, ${o[1]} and ${o.length - 2} more` : o.join(' and ');
-  if (!E.me) return line('Your email', names && `Google stays signed in for ${names}.`, does('Sign in with Google', 'start'));
-  return line(E.me.name || E.me.address, E.me.name ? `${E.me.address}. Agents fill in sign-up forms with both.` : 'Agents fill in sign-up forms with it.', does(o.length ? 'Stop using it' : 'Sign out', 'signout'));
-}
-function renderEmail() {
-  if (WELCOME) return renderWelcome();
-  const me = S.email && S.email.me;
-  $('email').innerHTML = head('Email') + `<div class="group">${emailRow()}${me ? row('Confirm sign-ups by email', 'Pylon opens only the service’s message, for its code or link.', toggle('emailConfirm', S.s.emailConfirm))
-    + row('Agents can work with your mail', S.s.emailMail ? 'They read, sort and write it. Adds Gmail to Connections.' : 'Only through a Gmail connection you added yourself.', toggle('emailMail', S.s.emailMail)) : ''}</div>`
-    + note(me ? 'Agents sign up for the services they need and accept their terms. They ask before anything that costs money. They can open Drive, Photos and other Google sites too.' : AGENTS_DO);
-}
-async function loadEmail() { S.email = await call('email'); renderEmail(); }
 
 /* ---------- This Mac ---------- */
 function renderMac() {
@@ -342,23 +315,30 @@ function renderWorkspaces() {
     let r = (cur ? '<span class="st">Current</span>' : btn('Switch', 'ws-switch', { id: w.id }, 'small quiet')) + btn('Show in Finder', 'ws-reveal', { id: w.id }, 'small quiet');
     if (W.list.length > 1) r += btn('Archive…', 'confirm', { key: 'ws:' + w.id }, 'small quiet');
     return row(name, what, r);
-  }).join('') + '</div>'
-    + msg('ws');
+  }).join('') + '</div>';
   $('workspaces').innerHTML = h;
 }
-/* ---------- Archived ---------- */
+/* ---------- Archived agents ---------- */
 // Pylon deletes nothing: an archived workspace or agent is kept as it was, and Restore brings
 // it back (a workspace with the agents archived along with it; an agent with its team).
+// The newest few, the rest behind Show all, as on a project's page: never a lone one behind it.
+const FIRST = 3;
 function renderArchived() {
-  const W = S.ws, A = S.archived || [];
-  let h = head('Archived');
-  const after = note('Nothing in Pylon is deleted. What you archive is kept here as it was.');
-  const ws = (W && W.archived) || [];
-  if (!ws.length && !A.length) { $('archived').innerHTML = h + '<div class="group">' + row('Nothing archived', '') + '</div>' + after; return; }
   const when = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-  if (ws.length) h += '<div class="group">' + ws.map((w) => row(esc(w.name), `Workspace · <span class="mono">${esc(tilde(w.folder))}</span>`, btn('Restore', 'ws-restore', { id: w.id }, 'small quiet'))).join('') + '</div>';
-  if (A.length) h += '<div class="group">' + A.map((t) => row(esc(t.name), `${t.project ? `Project · ${esc(t.ws)}` : t.agent ? `Agent · ${esc(t.ws)}` : 'Conversation'} · archived ${esc(when(t.at))}`, t.project ? btn('Restore', 'project-restore', { id: t.id }, 'small quiet') : t.agent ? btn('Restore', 'task-restore', { id: t.id }, 'small quiet') : btn('Open', 'task-read', { id: t.id }, 'small quiet'))).join('') + '</div>';
-  $('archived').innerHTML = h + after;
+  const said = (kind, x) => [kind, esc(x.ws || ''), `archived ${esc(when(x.at))}`].filter(Boolean).join(' · ');
+  const agents = (S.archived || []).filter((x) => x.agent);
+  const other = ((S.ws && S.ws.archived) || []).map((w) => Object.assign({ space: true }, w)).concat((S.archived || []).filter((x) => !x.agent)).sort((x, y) => y.at - x.at);
+  const agentRow = (x) => row(esc(x.name), said('', x), btn('Restore', 'task-restore', { id: x.id }, 'small quiet'));
+  const otherRow = (x) => (x.space ? row(esc(x.name), `Workspace · <span class="mono">${esc(tilde(x.folder))}</span>`, btn('Restore', 'ws-restore', { id: x.id }, 'small quiet'))
+    : x.project ? row(esc(x.name), said('Project', x), btn('Restore', 'project-restore', { id: x.id }, 'small quiet'))
+      : row(esc(x.name), said('Conversation', x), btn('Open', 'task-read', { id: x.id }, 'small quiet')));
+  const group = (list, line, of) => {
+    const all = (S.archAll || {})[of] || list.length <= FIRST + 1;
+    return `<div class="group" data-of="${of}">${(all ? list : list.slice(0, FIRST)).map(line).join('')}${all ? '' : `<button class="row open all" data-act="archived-all" data-of="${of}"><span class="l">Show all ${list.length}</span>${CHEVR}</button>`}</div>`;
+  };
+  $('archived').innerHTML = head('Archived agents') + (agents.length ? group(agents, agentRow, 'agents') : '<div class="group">' + row('No archived agents', '') + '</div>')
+    + (other.length ? head('Other archived') + group(other, otherRow, 'other') : '')
+    + note('Nothing in Pylon is deleted. What you archive is kept here as it was.');
 }
 async function loadArchived() { S.archived = await call('archived-list').catch(() => []); renderArchived(); }
 async function loadWs() { S.ws = await call('ws-list'); if (!document.activeElement || !document.activeElement.classList.contains('wsname')) renderWorkspaces(); loadArchived(); }
@@ -377,8 +357,7 @@ document.addEventListener('focusout', (e) => { if (e.target.dataset && e.target.
 /* ---------- Sharing ---------- */
 function renderSharing() {
   let h = head('Sharing');
-  h += '<div class="group">' + row('Your name', 'Shown to people you share with.', `<input class="ui-field" data-set-text="yourName" value="${esc(S.s.yourName)}" placeholder="As on this Mac" spellcheck="false" aria-label="Your name">`)
-    + row('Relay', 'Leave empty to use Pylon’s.', `<input class="ui-field mono" data-set-text="shareRelay" value="${esc(S.s.shareRelay)}" placeholder="https://relay.pylonapp.dev" spellcheck="false" aria-label="Relay address">`)
+  h += '<div class="group">' + row('Relay', 'Leave empty to use Pylon’s.', `<input class="ui-field mono" data-set-text="shareRelay" value="${esc(S.s.shareRelay)}" placeholder="https://relay.runpyl.com" spellcheck="false" aria-label="Relay address">`)
     + row('Open a shared link', '', btn('Paste link', 'share-paste', {}, 'small')) + '</div>';
   $('sharing').innerHTML = h;
 }
@@ -401,7 +380,7 @@ function renderDevices() {
   $('devices').innerHTML = h;
 }
 const loadDevices = async () => { const first = !S.devices; S.devices = await call('devices-state'); renderDevices(); if (first && location.hash === '#devices') $('devices').scrollIntoView(); };
-api.on('devices', () => { loadDevices().catch(() => {}); });
+api.on('devices', () => { if (!WELCOME) loadDevices().catch(() => {}); });
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act^="dev-"]');
   if (!b) return;
@@ -576,16 +555,27 @@ function renderAbout(following) { // following: only its own row is drawn again,
 
 function renderAll() {
   if (!S.s) return;
-  renderAgents(); renderEmail(); renderMac(); renderDevices(); renderWorkspaces(); renderVault(); renderAppearance(); renderPrivacy(); renderArchived(); renderAbout(); renderCli(); renderSetup(); renderMemos(); renderSharing();
+  renderYou(); renderAgents(); renderMac(); renderDevices(); renderWorkspaces(); renderVault(); renderAppearance(); renderPrivacy(); renderArchived(); renderAbout(); renderCli(); renderSetup(); renderMemos(); renderSharing();
 }
 
 /* ---------- Loading ---------- */
 async function loadStatus() { S.status = await call('status'); renderAgents(); renderCli(); if (S.setup) renderSetup(); }
+// How much of the AIs' plans is used: what's known now; what's new comes by itself (ai-usage). Asked again once a window resets.
+let usedT = null, usedN = 0;
+function tookUsed(o) {
+  S.used = o || {};
+  renderUsed();
+  const now = Date.now(), next = Math.min(...AIS.flatMap((id) => limitsOf(S.used[id])).map((w) => w.resets).filter((t) => t > now));
+  clearTimeout(usedT);
+  if (next - now < 86400000) usedT = setTimeout(() => loadUsed().catch(() => {}), next - now + 2000);
+}
+// (What came by itself meanwhile is newer than the answer.)
+async function loadUsed() { if (WELCOME) return; const n = usedN, o = await api.invoke('ai-usage'); if (n === usedN) tookUsed(o); }
 async function loadSetup(fresh) { S.setup = await call('setup-list', fresh ? 1 : 0); renderSetup(); renderAgents(); }
 async function loadVault() { S.vault = await call('vault-list'); renderVault(); }
 async function loadMemos() { S.memos = await call('memos'); renderMemos(); }
 async function loadCli() { S.cli = await call('cli-info'); renderCli(); }
-loadDevices().catch(() => {});
+if (!WELCOME) loadDevices().catch(() => {});
 async function loadPrivacy() { S.privacy = await call('privacy-info'); renderPrivacy(); }
 
 /* ---------- Doing things ---------- */
@@ -616,8 +606,7 @@ document.addEventListener('click', async (e) => {
   const set = e.target.closest('[data-set]');
   if (set) {
     const key = set.dataset.set, value = JSON.parse(set.dataset.value);
-    try { S.s = await call('settings-set', { key, value }); } catch (err) { return; }
-    renderAll();
+    try { took(await call('settings-set', { key, value })); } catch (err) { return; }
     return;
   }
   const b = e.target.closest('[data-act]');
@@ -626,9 +615,6 @@ document.addEventListener('click', async (e) => {
   switch (d.act) {
     case 'copy': await call('copy', d.text); toast('Copied'); break;
     case 'look-open': call('look-open'); break;
-    case 'copy-token': await call('copy-token'); toast('Token copied'); break;
-    case 'update-check': S.about.update = Object.assign({}, S.about.update, { checking: true }); renderAbout(); S.about.update = await call('update-check'); renderAbout(); break;
-    case 'update-restart': await call('update-restart'); break;
     case 'update-now': {
       const go = !!d.go; // (Restart to update, not Check for updates)
       S.about.update = Object.assign({}, S.about.update, go ? { restarting: true } : { checking: true }); renderAbout();
@@ -642,7 +628,6 @@ document.addEventListener('click', async (e) => {
     case 'usage-see': usageSee(); break;
     case 'usage-set': usageSet().catch(() => {}); break;
     case 'welcome-start': b.disabled = true; try { await call('welcome-start'); } catch (err) { b.disabled = false; } break;
-    case 'check': S.status = null; renderAgents(); await loadStatus(); break;
     case 'connect-one': ui.menu(b, (d.job === 'pictures' ? ['codex', 'antigravity'] : AIS).map((id) => ({ label: AI_NAME[id], icon: mark(id), run: () => connect(id, d.job) }))); break;
     case 'connect': connect(d.id, d.job); break;
     case 'pick': PICK[d.pick](); break;
@@ -658,26 +643,15 @@ document.addEventListener('click', async (e) => {
     case 'login-cancel': await call('login-cancel', d.id); break;
     case 'cli-install': { try { S.cli = await call('cli-install', { replace: d.replace === 'true' || d.replace === true }); toast('pyl is on your PATH'); } catch (err) { /* shown */ } renderCli(); break; }
     case 'open-conn': call('open-conn', d.id); break;
+    case 'archived-all': {
+      S.archAll = Object.assign({}, S.archAll, { [d.of]: true }); renderArchived();
+      const next = document.querySelectorAll(`#archived .group[data-of="${d.of}"] .ui-button`)[FIRST];
+      if (next) next.focus({ preventScroll: true }); // (the keyboard goes on where it was)
+      break;
+    }
     case 'memos-all': S.memosAll = !S.memosAll; renderMemos(); break;
     case 'tools-all': S.toolsAll = !S.toolsAll; renderSetup(); break;
     case 'vault-open': S.vaultOpen = !S.vaultOpen; renderVault(); break;
-    case 'connect-add': {
-      b.disabled = true; b.textContent = 'Adding…';
-      const r = await call('connect-add');
-      S.status = r.status;
-      S.msg.claudeAdd = r.ok ? { text: 'Added.' } : { bad: true, text: r.message };
-      renderAgents(); renderCli();
-      break;
-    }
-    case 'agent-add': case 'agent-remove': {
-      b.disabled = true; b.textContent = d.act === 'agent-add' ? 'Adding…' : 'Removing…';
-      const r = await call(d.act, d.id);
-      S.status = Object.assign({}, S.status, await call('status'));
-      const name = d.id === 'codex' ? 'Codex' : ((S.status.others.find((x) => x.id === d.id) || {}).name || '');
-      S.msg[d.id] = r.ok ? { text: d.act === 'agent-add' ? `Added to ${name}. Restart ${name} to see the tools.` : `Removed from ${name}.` } : { bad: true, text: r.message };
-      renderAgents();
-      break;
-    }
     case 'confirm': confirmThen(d); break;
     case 'ws-switch': S.ws = await call('ws-switch', d.id); renderWorkspaces(); break;
     case 'ws-restore': S.ws = await call('ws-restore', d.id); renderWorkspaces(); loadArchived(); toast('Restored'); break;
@@ -686,7 +660,6 @@ document.addEventListener('click', async (e) => {
     case 'project-restore': await call('project-restore', d.id); loadArchived(); toast('Restored'); break;
     case 'ws-reveal': call('ws-reveal', d.id); break;
     case 'ws-new': call('new-ws', {}); break;
-    case 'clear': toast(await call('clear', d.what)); loadPrivacy(); break;
     case 'reveal-data': call('reveal-data'); break;
     // Vault
     case 'vault-new': S.edit = { kind: d.kind }; renderVault(); setTimeout(() => { const f = document.querySelector('[data-vault-form] input'); if (f) f.focus(); }, 0); break;
@@ -707,8 +680,8 @@ document.addEventListener('click', async (e) => {
     case 'vault-hide': delete S.revealed[d.id]; if (S.edit && S.edit.id === d.id) S.edit = null; renderVault(); break;
     case 'vault-copy': if (await call('vault-copy', { id: d.id, field: d.field })) toast('Copied. Clears in a minute.'); break;
     case 'share-paste': await call('share-paste', {}); break;
-    case 'email-do': await call('email-do', { what: d.what, arg: d.arg }); break;
-    case 'chrome-site-remove': S.s = await call('settings-set', { key: 'chromeSites', value: S.s.chromeSites.filter((h) => h !== d.host) }); renderVault(); break;
+    case 'you-do': await youDo(d.what); break;
+    case 'acct-do': await acctDo(d.what, d); break;
     case 'setup-install': b.disabled = true; { const r = await call('setup-install', d.runs ? { id: d.id, runs: d.runs } : d.id); if (r && !r.ok && r.message) toast(r.message); } break;
     case 'setup-all': b.disabled = true; await call('setup-install-all'); break;
     case 'setup-check': S.setup = null; renderSetup(); await loadSetup(true); break;
@@ -733,7 +706,7 @@ async function connect(id, job) {
     const r = await call('ai-connect', id), now = S.login[id] || {};
     if (!r.ok) S.login[id] = { state: 'failed', message: r.message || (S.status[id].found ? 'Try again.' : 'It didn’t install.') };
     else if (now.state === 'starting') S.login[id] = r.signedIn ? null : { state: 'waiting' };
-  } catch (err) { S.login[id] = { state: 'failed', message: String(err.message || err).replace(/^Error invoking remote method 'page': (Error: )?/, '') }; }
+  } catch (err) { S.login[id] = { state: 'failed', message: String(err.message || err) }; }
   await loadStatus();
 }
 
@@ -772,7 +745,7 @@ document.addEventListener('keydown', (e) => {
 
 /* ---------- The section you're in ---------- */
 // Older names (Set up's buttons, a connection's page, pyl) land where those rows are now.
-const MOVED = { agents: 'ai', accounts: 'ai', images: 'models', pictures: 'models', voice: 'models', crew: 'models', helpers: 'models', devai: 'models', approval: 'ai', setup: 'setup', tools: 'setup', cli: 'cli', memos: 'memos', sharing: 'sharing', cards: 'vault', appearance: 'appearance' };
+const MOVED = { email: 'you', agents: 'ai', accounts: 'ai', images: 'models', pictures: 'models', voice: 'models', crew: 'models', helpers: 'models', devai: 'models', approval: 'ai', setup: 'setup', tools: 'setup', cli: 'cli', memos: 'memos', sharing: 'sharing', cards: 'vault', appearance: 'appearance' };
 const IN_DEV = new Set(['cli', 'setup', 'memos', 'sharing', 'devmore', 'dev']);
 function goTo(section) {
   if (section === 'usage') { usageSee().catch(() => {}); section = 'privacy'; } // (the note to a Pylon already in use: See what's sent)
@@ -780,7 +753,7 @@ function goTo(section) {
   if (IN_DEV.has(section)) $('devFold').open = true;
   if (section === 'vault') { S.vaultOpen = true; renderVault(); }
   const el = $(section);
-  if (el) { picked = el.closest('main > section') ? el.closest('main > section').id : ''; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); lightNav(); }
+  if (el) { picked = el.closest('main > section') ? el.closest('main > section').id : ''; el.scrollIntoView({ block: 'start' }); lightNav(); }
 }
 // The one lit in the list: the last section begun above a fifth of the window (sections grow as
 // they load, so it's worked out on each scroll and resize rather than once).
@@ -789,7 +762,7 @@ let picked = '';
 function lightNav() {
   let on = picked;
   if (!on) for (const s of document.querySelectorAll('main > section')) if (s.offsetHeight && s.getBoundingClientRect().top <= innerHeight * 0.2) on = s.id;
-  if (on === 'needs' || !on) on = 'ai';
+  if (on === 'needs' || !on) on = 'you';
   for (const a of document.querySelectorAll('#nav a')) a.classList.toggle('on', a.dataset.s === on);
 }
 addEventListener('scroll', lightNav, { passive: true });
@@ -800,6 +773,7 @@ new ResizeObserver(lightNav).observe(document.querySelector('main'));
 
 /* ---------- What you're typing ---------- */
 // These are drawn again when something changes elsewhere (an agent signs in, a key is saved).
+renderYou = ui.keeping('you', renderYou);
 renderAgents = ui.keeping('ai', renderAgents);
 renderWelcome = ui.keeping('welcome', renderWelcome);
 renderSetup = ui.keeping('setup', renderSetup);
@@ -817,23 +791,39 @@ function prefs(p) {
   document.body.classList.toggle('small', p.uiText === 'small');
   document.body.classList.toggle('large', p.uiText === 'large');
 }
-api.on('settings', (v) => { S.s = v; api.invoke('prefs').then(prefs); renderAll(); });
-api.on('gate', () => {});
-api.on('email', () => loadEmail());
+// Settings as they are now, drawn once: a switch here comes twice, as its answer and as the word to every page.
+let had = '';
+function took(v) {
+  const now = JSON.stringify(v);
+  S.s = v;
+  if (now !== had) { had = now; renderAll(); }
+}
+api.on('settings', (v) => { took(v); api.invoke('prefs').then(prefs); });
+api.on('google-id', () => loadYou().catch(() => {}));
+api.on('account', () => loadAcct().catch(() => {}));
+addEventListener('focus', () => { if (A.v.signedIn && !WELCOME) acctMore().catch(() => {}); }); // (back from the browser, where its ways and Macs change)
 api.on('usage', () => loadUsage().catch(() => {}));
-// A newer Pylon ready (or gone): About, and the row on top.
-api.on('pyl', (st) => { if (st && S.about && (st.update || '') !== ((S.about.update || {}).ready || '')) call('about').then((a) => { S.about = a; renderAbout(); }).catch(() => {}); });
 api.on('status', (st) => { if (st) { S.status = st; renderAgents(); renderCli(); if (S.setup) renderSetup(); } });
-api.on('vault', () => loadVault());
+api.on('ai-usage', (o) => { usedN++; if (!WELCOME) tookUsed(o); });
+api.on('seen', (yes) => { if (yes) loadUsed().catch(() => {}); });
+api.on('vault', () => { if (!WELCOME) loadVault(); });
 api.on('setup', (l) => { S.setup = l; renderSetup(); renderAgents(); });
-api.on('ws', () => loadWs());
-api.on('memo', () => loadMemos());
-api.on('pyl', (st) => { if (S.ws && st && st.ws && st.ws.cur !== S.ws.cur) loadWs(); });
-api.on('pyl', () => { clearTimeout(memosTimer); memosTimer = setTimeout(loadMemos, 300); });
-// pyl put on the PATH (or taken off) elsewhere, like Set up's Connect: the
-// Command line section and its dot follow.
-api.on('pyl', (st) => { if (st && typeof st.pylOnPath === 'boolean' && S.cli && !!S.cli.onPath !== st.pylOnPath) loadCli(); });
-let memosTimer = null;
+api.on('ws', () => { if (!WELCOME) loadWs(); });
+api.on('memo', () => { if (!WELCOME) loadMemos(); });
+// Pylon's state, told at every change anywhere: only what a section here shows is asked for again. (The first page has
+// none of these.)
+let connsWere = '';
+api.on('pyl', (st) => {
+  if (!st || WELCOME) return;
+  // A newer Pylon ready (or gone): About, and the row on top.
+  if (S.about && (st.update || '') !== ((S.about.update || {}).ready || '')) call('about').then((a) => { S.about = a; renderAbout(); }).catch(() => {});
+  if (S.ws && st.ws && st.ws.cur !== S.ws.cur) loadWs();
+  // pyl put on the PATH (or taken off) elsewhere, like Set up's Connect: the Command line section and its dot follow.
+  if (typeof st.pylOnPath === 'boolean' && S.cli && !!S.cli.onPath !== st.pylOnPath) loadCli();
+  // A connection added, removed, named or drawn differently: the memos' rows. What's in a memo is told by itself (memo).
+  const conns = JSON.stringify((st.conns || []).map((c) => [c.id, c.name, c.icon, c.color, c.letter]));
+  if (conns !== connsWere) { connsWere = conns; loadMemos(); }
+});
 api.on('focus', (f) => { if (f && f.section) goTo(f.section); });
 api.on('login', (m) => {
   if (m.state === 'waiting') S.login[m.id] = { state: 'waiting', url: m.url, note: m.note || '' };
@@ -847,14 +837,14 @@ api.on('login', (m) => {
 $('devFold').addEventListener('toggle', () => { $('devNote').hidden = $('devFold').open; });
 (async () => {
   const g = await call('settings-get');
-  S.s = g.settings; S.search = g.search; S.kinds = g.kinds;
+  S.kinds = g.kinds;
   prefs(await call('prefs'));
-  renderAll(); loadEmail(); loadUsage().catch(() => {});
+  took(g.settings); loadYou().catch(() => {}); loadAcct().catch(() => {}); loadUsage().catch(() => {});
   if (!WELCOME) loadLogin().catch(() => {});
   // Its window at once, not after the AIs are looked at (seconds); not again on a reload.
   if (location.hash === '#usage') { history.replaceState(null, '', '#privacy'); usageSee().catch(() => {}); }
-  S.about = await call('about'); renderAbout();
-  loadWs(); loadVault(); loadMemos(); loadCli(); loadPrivacy(); loadSetup(true);
+  if (!WELCOME) { S.about = await call('about'); renderAbout(); loadWs(); loadVault(); loadMemos(); loadCli(); loadPrivacy(); }
+  loadSetup(true); loadUsed().catch(() => {});
   await loadStatus();
   if (location.hash) goTo(location.hash.slice(1));
 })();

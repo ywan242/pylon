@@ -62,13 +62,13 @@ document.addEventListener('click', async (e) => {
   if ((b = t('#pbMore'))) {
     if (!P.file) { ui.menu(b, [{ label: 'Show in Finder', icon: FINDER, run: () => call('sheet-reveal', { file: P.dir }) }]); return; }
     const x = P.list.find((y) => y.file === P.file), file = P.file, name = $('pbName').textContent;
-    const p = x && x.here ? await pinChoice('sheet', file.split('/').pop()) : null;
+    const pins = x && x.here ? await pinItems({ kind: 'sheet', item: file.split('/').pop() }) : [];
     ui.menu(b, [
       x && x.here && x.ext === 'xlsx' && { label: 'Share…', run: () => sharePop(b, 'sheets', file, name) },
       'sep',
       ...SHEET_EXPORT.map((o) => ({ label: `Export as ${o.label}`, run: () => exportSheet(file, P.editor && P.editor.sheet, o.id) })),
       'sep',
-      p && Object.assign(p, { icon: PINIT }),
+      ...pins.map((p) => Object.assign(p, { icon: PINIT })),
       { label: 'Show in Finder', icon: FINDER, run: () => call('sheet-reveal', { file }) },
     ].filter(Boolean));
     return;

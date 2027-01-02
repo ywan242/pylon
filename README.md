@@ -73,8 +73,9 @@ Settings › Command line puts `pyl` on your PATH and has a paragraph to paste i
 npm install
 npm start                                   # or: npm run dev (adds a /dev endpoint for testing)
 PYLON_DATA_DIR=/tmp/pyl-test npm run dev   # a second Pylon with its own data
-npm run check                               # syntax-checks every script
+npm run check                               # every script reads, and no name in them is missing
 npm run app                                 # ~/Applications/Pylon.app, running this checkout
+scripts/sign-app.sh swap                    # signed with your Developer ID, so macOS shows its notifications
 ```
 
 **Releasing**: bump `version` in `package.json`, commit and push, then `scripts/release.sh --publish`.
@@ -84,7 +85,7 @@ which `install.sh` and installed copies pick up. The app isn't signed by Apple: 
 Touch ID passkeys kept by macOS need a paid Apple Developer profile in `.signing/` (see
 `scripts/make-app.sh`); without one Pylon keeps its own passkeys in the vault.
 
-Layout: `src/` is the app (`main.js` the window and tasks, `pylon.js` every `pyl` command,
+Layout: `src/` is the app (`main.js` starts it, its pieces `*-main.js` do the work: [docs/MAIN.md](docs/MAIN.md); `pylon.js` every `pyl` command,
 `connections.js` connections and memos, the apps in `files.js`, `notes.js`, `calendar.js`,
 `sheets.js`), `ui/` its pages, `bin/pyl` the command line. Pages beside a task follow
 [docs/PANEL.md](docs/PANEL.md).

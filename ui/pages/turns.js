@@ -33,7 +33,7 @@ const hookSays = (w) => (w.kind === 'loop' ? 'Keep going' : w.name);
 /* The turns of steps[from…], in order.
    o: { on: its last turn goes on, say: words after all of them are being written, stopped: it was stopped, ahead: when the turn at `from`
         began before it (aheadOf) }
-   → [{ key: its first step, from, to: the steps it has here, on, head: how many of the first it's an answer to (the user's words),
+   → [{ key: its first step, from, to: the steps it has here, on, head: how many of the first it's an answer to (the user's words, or Pylon's),
         fold: the steps that go in its line, line: its words, '' for none, at: when it ended;
         at work: now: its newest words' step, -1: none; keeps: they stay when more words come; did: something was done after them }] */
 function turnsOf(t, from, o = {}) {
@@ -43,7 +43,7 @@ function turnsOf(t, from, o = {}) {
     const s = S[i];
     if (s.sub) continue;
     if (!k || begins(s, last)) { if (k) k.to = i; out.push(k = { key: i, from: i, to: S.length }); }
-    if (s.kind !== 'made') last = s;
+    if (!['made', 'setup', 'compacted'].includes(s.kind)) last = s;
   }
   if (out.length && o.ahead) Object.assign(out[0], { key: o.ahead.i, ahead: o.ahead });
   // Not a step yet, its first message is all there is: it's at work all the same.
@@ -55,10 +55,11 @@ function turnsOf(t, from, o = {}) {
 function tell(t, x, end) {
   const S = t.steps, ahead = x.ahead || {}, fold = x.fold = new Set(), who = [...(ahead.who || [])], heard = [...(ahead.heard || [])], hooks = [...(ahead.hooks || [])];
   let at = ahead.at || 0, over = ahead.over || 0, worked = !!ahead.work, last = -1, said = -1, waited = ahead.waited || 0;
-  x.head = !x.ahead && x.to > x.from && theirs(S[x.from]) ? 1 : 0;
+  x.head = !x.ahead && x.to > x.from && S[x.from].kind === 'you' && !goesIn(t, x.from) ? 1 : 0; // (what Pylon told it too: its line comes under that)
   for (let i = x.from; i < x.to; i++) {
     const s = S[i];
     if (s.sub) continue;
+    if (s.kind === 'compacted') { if (inWork(S, x, i)) worked = true; else continue; } // (between two jobs: no part of this one's time)
     if (s.at) { at = at || s.at; over = Math.max(over, stepOver(s)); }
     if (WORK.has(s.kind)) { worked = true; last = i; }
     if (s.kind === 'text') said = i;
@@ -74,6 +75,7 @@ function tell(t, x, end) {
     for (let i = x.from + x.head; i < x.to; i++) if (!S[i].sub && i !== x.now && goesIn(t, i)) fold.add(i);
     for (const i of kept(end.say ? x.to : said)) fold.delete(i);
     for (const i of [...fold]) if (S[i].kind === 'text' && isFull(S[i].text)) fold.delete(i);
+    compactedIn(S, x, true);
     x.line = `Working${who.length ? `, with ${names(who)}` : ''}`;
     return;
   }
@@ -88,6 +90,7 @@ function tell(t, x, end) {
     const i = [...fold].filter((n) => n < said && S[n].kind === 'text' && isFull(S[n].text) && S[n].text.length >= 2 * S[said].text.length).pop();
     if (i !== undefined) fold.delete(i);
   }
+  compactedIn(S, x);
   const ms = at && over > at ? Math.max(0, over - at - waited) : 0, by = names(who);
   if (!worked && !heard.length && !hooks.length) { fold.clear(); x.line = ''; return; }
   x.line = !worked ? (heard.length ? `Heard from ${names(heard)}` : `Started by ${names(hooks)}`)
@@ -112,12 +115,21 @@ function answered(S, x, said, low = 0) {
   }
   return out;
 }
+/* The conversation was shortened ({ kind: 'compacted', at }): between two jobs a line of its own, in the middle of one a step in its
+   line. Of several with nothing between them the last one shows. */
+const compactSays = (at, clock) => `Conversation compacted${at ? ` · ${clock(at)}` : ''}`;
+// A connection it asked for ({ kind: 'setup' }, family.js setRow) stands under the answer of its turn. l: what a turn shows; is(x): whether x is one.
+const setsLast = (l, is) => (l.some(is) ? l.filter((x) => !is(x)).concat(l.filter(is)) : l);
+const inWork = (S, x, i) => { for (let j = i + 1; j < x.to; j++) if (!S[j].sub && (WORK.has(S[j].kind) || S[j].kind === 'text' || S[j].kind === 'you')) return true; return false; };
+const compactedOnce = (S, i) => { let j = i + 1; while (j < S.length && (S[j].sub || S[j].kind === 'made' || S[j].kind === 'setup')) j++; return !S[j] || S[j].kind !== 'compacted'; };
+function compactedIn(S, x, on) { for (let i = x.from; i < x.to; i++) if (S[i].kind === 'compacted') { if (on || inWork(S, x, i)) x.fold.add(i); else x.fold.delete(i); } }
 // What a line opens, step by step: a step is what the agent said (or was told), and what it did then is in it. Did it something before it
-// said anything, that is a step itself. head(x): whether that one begins a step. → [{ x, in: [x…] }]
-function listOf(l, head) {
+// said anything, that is a step itself. head(x): whether that one begins a step; alone(x): it's one by itself, and what's done after it is
+// still in the one before. → [{ x, in: [x…] }]
+function listOf(l, head, alone) {
   const out = [];
   let at = null;
-  for (const x of l) if (head(x)) out.push(at = { x, in: [] }); else if (at) at.in.push(x); else out.push({ x, in: [] });
+  for (const x of l) if (alone(x)) out.push({ x, in: [] }); else if (head(x)) out.push(at = { x, in: [] }); else if (at) at.in.push(x); else out.push({ x, in: [] });
   return out;
 }
 // Words that are an answer by how much they say: in full color as they're written, before it's sure (at work the others are gray).
@@ -139,7 +151,7 @@ function goesIn(t, i) {
 // that was cut off, last: its last step, in short }, or null.
 // had: the first step that's here at all; more: this same for that one, from who has them all.
 function aheadOf(steps, n, had = 0, more = null) {
-  const prev = (i) => { while (--i >= had && (steps[i].sub || steps[i].kind === 'made')); return i; };
+  const prev = (i) => { while (--i >= had && (steps[i].sub || steps[i].kind === 'made' || steps[i].kind === 'compacted')); return i; };
   while (n > 0 && n < steps.length && steps[n].sub) n++;
   if (n <= 0 || n >= steps.length) return null;
   const news = (i, p) => begins(steps[i], p >= had ? steps[p] : more && more.last);
@@ -153,7 +165,7 @@ function aheadOf(steps, n, had = 0, more = null) {
   const m = whole ? more : null, x = m ? { ...m, who: m.who.slice(), heard: (m.heard || []).slice(), hooks: (m.hooks || []).slice() } : { i, at: 0, over: 0, who: [], heard: [], hooks: [], work: false, waited: 0 };
   for (let j = i; j < n; j++) {
     const s = steps[j];
-    if (s.sub) continue;
+    if (s.sub || s.kind === 'compacted') continue;
     x.at = x.at || s.at || 0; x.work = x.work || WORK.has(s.kind); x.waited += waits(s);
     if (WORK.has(s.kind)) x.cut = cutOff(s); else if (s.kind === 'text') x.cut = false;
     if (s.kind !== 'made') x.last = { kind: s.kind, at: s.at, ms: s.ms, ...(cutOff(s) ? { state: 'error', out: 'Stopped.' } : {}) };
@@ -164,4 +176,4 @@ function aheadOf(steps, n, had = 0, more = null) {
   }
   return x;
 }
-if (typeof module !== 'undefined') module.exports = { turnsOf, aheadOf, names, lasted, listOf, isFull, noHash };
+if (typeof module !== 'undefined') module.exports = { turnsOf, aheadOf, names, lasted, listOf, isFull, noHash, compactSays, compactedOnce, setsLast };

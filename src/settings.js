@@ -2,9 +2,9 @@
 // The browser's settings, and the sites you visit most (for the start page). Plain JSON files in
 // the browser's data folder.
 const EventEmitter = require('events');
-const fs = require('fs');
 const KEEP = require('./keep');
 const { linkBare } = require('./link');
+const { place } = require('./account');
 const path = require('path');
 
 const DEFAULTS = {
@@ -12,6 +12,7 @@ const DEFAULTS = {
   uiText: 'default',      // small | default | large
   pageZoom: 100,          // default zoom for web pages, in percent
   pylonProject: '',       // the project whose agents change Pylon itself: here, where no agent writes
+  sharedWs: '',           // the workspace others' projects go into (src/visit-place.js), by its id
   assistantMade: false,   // Assistant, the agent Pylon comes with, was made (once: the user may archive it)
   welcomed: false,        // Welcome was done (an AI connected, Start pressed): it never shows again
   tabsAt: 'top',          // top (a tab strip) | left (the tab column)
@@ -25,10 +26,6 @@ const DEFAULTS = {
   // The helpers' model. Settings › AI sets both at once; two that differed before stay so until one is picked there.
   crewModel: '',          // crew members (pyl crew): empty: Sonnet; 'task': the task's own
   subagentModel: '',      // a Claude Code task's subagents: the same
-  // What agents ask you before, in a new agent (each keeps its own): auto (nothing but what
-  // always asks), risky (delete, pay, refund, send, sudo, production), changes (anything that
-  // clicks, writes or sends).
-  mode: 'auto',        // the only one (the user, 20 Dec 2026): agents ask only for sign-ins, codes, the vault, production
   // How long an agent waits for you (minutes, 0 = no limit).
   gate: { wait: 30 },
   vaultOffer: true,       // offer to save what you type into forms
@@ -47,6 +44,7 @@ const DEFAULTS = {
   emailWas: '',            // the one last signed out of: signing in again asks which
   emailConn: '',           // the Gmail connection Pylon made for it (its id)
   emailHalf: false,        // Google's sign-in is here, and no account chosen yet
+  signUps: {},             // the sign-ups agents began: connection → { at, as, other, pw, used, done } (src/email.js)
   emailShut: [],           // the addresses signed out of while Google stays signed in: closed to agents until chosen again
   emailOwn: {},            // then: connection id → the address each Gmail connection of their own is for
   emailThen: '',           // Google's sign-in as it was at that sign-out, as a fingerprint
@@ -54,10 +52,10 @@ const DEFAULTS = {
   emailHad: null,          // its Gmail connection while the switch is off: { id, name, usedFor, address }
   yourName: '',           // what people you share with see; empty: your Mac's user name
   panelHidden: false,      // the side panel hidden (its button at the top, or ⌘\)
-  unpinnedApps: [],        // apps not on the sidebar (All apps still lists them)
   appsOpened: {},          // when you last opened each app made or got: { '<workspace>/<app>': time }; 0: got, not opened yet
   svcOpen: {},             // the sidebar's services (a website and its APIs) open: { 'github.com': true }
   svcNames: {},            // services the user renamed: { 'amazon.com': 'AWS' }
+  services: { identity: '', payment: '', cloud: '' }, // the Pylon account's three services, by address (src/account.js): without identity nothing of it shows, without all three no cloud; pyl pylon service sets them
   shareRelay: '',         // another relay than Pylon's own (relay/server.js); empty: Pylon's
   signInWith: 'auto',      // auto and pylon: on the page in Pylon; chrome: in Chrome, when it's there
   chromeSites: [],         // not used any more
@@ -77,7 +75,6 @@ const SEARCH = {
 const ALLOWED = {
   theme: ['system', 'light', 'dark'], uiText: ['small', 'default', 'large'], tabs: ['names', 'icons'],
   newTab: ['start', 'blank'], search: Object.keys(SEARCH), agent: ['claude', 'codex', 'antigravity'], suggest: ['google', 'engine', 'off'], tabsAt: ['top', 'left'],
-  mode: ['auto'],
   signInWith: ['auto', 'chrome', 'pylon'], imageWith: ['auto', 'openai', 'nanobanana'],
 };
 
@@ -92,16 +89,16 @@ class Settings extends EventEmitter {
     this.v.models = Object.assign({}, DEFAULTS.models, saved.models || {});
     this.v.efforts = Object.assign({}, DEFAULTS.efforts, saved.efforts || {});
     this.v.gate = { wait: saved.gate && saved.gate.wait !== undefined ? saved.gate.wait : DEFAULTS.gate.wait };
-    delete this.v.allow; // the rules before modes
+    delete this.v.allow; delete this.v.mode; // what agents ask before: gone (the user, 20 Dec 2026)
     // Google became the default search engine on 18 Nov; settings saved before then move to it.
     if (!saved.searchSince1118) { if (this.v.search === 'duckduckgo') this.v.search = 'google'; this.v.searchSince1118 = true; }
     if (!saved.awakeSince1220) { this.v.keepAwake = true; this.v.awakeSince1220 = true; } // on by default now (20 Dec 2026)
-    this.v.mode = 'auto'; // no modes any more (20 Dec 2026): Careful and Ask become Auto
     if (typeof this.v.suggest === 'boolean') this.v.suggest = this.v.suggest ? 'google' : 'off'; // was on or off
     this.visits = KEEP.readJson(this.visitsFile, [], KEEP.isList);
     // Pages, for suggestions as you type an address: one row per address, most recent kept.
     this.pages = KEEP.readJson(this.pagesFile, [], KEEP.isList);
     this.visitTimer = null;
+    this.bare = (s) => s; // (what mustn't be kept, out of an address or a title: main.js, a key Pylon made)
   }
 
   get all() { return JSON.parse(JSON.stringify(this.v)); }
@@ -115,6 +112,7 @@ class Settings extends EventEmitter {
       if (typeof DEFAULTS[a] !== 'object' || Array.isArray(DEFAULTS[a])) throw new Error('No setting ' + key);
       if (a === 'gate' && b !== 'wait') throw new Error('No setting ' + key);
       if (a === 'gate' && b === 'wait') value = Math.max(0, Math.min(1440, Number(value) || 0));
+      if (a === 'services') { if (!(b in DEFAULTS.services)) throw new Error('No setting ' + key); const at = place(value); if (value && !at) throw new Error('A service is an https address, or one on this Mac.'); value = at; }
       if (a === 'models') value = String(value || '').trim().slice(0, 80);
       if (a === 'efforts' && !['', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(value)) throw new Error('No effort ' + value);
       this.v[a] = Object.assign({}, this.v[a], { [b]: value });
@@ -137,7 +135,8 @@ class Settings extends EventEmitter {
 
   // A visit to a site: one row per host, with the last page seen there.
   visit(url, title) {
-    url = linkBare(url); // (a link that connects a Mac: its secret isn't kept)
+    url = this.bare(linkBare(url)); // (a link that connects a Mac: its secret isn't kept)
+    if (title) title = this.bare(String(title));
     let u;
     try { u = new URL(url); } catch (e) { return; }
     if (!/^https?:$/.test(u.protocol)) return;

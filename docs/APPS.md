@@ -152,6 +152,10 @@ the user's page keeps (localStorage, IndexedDB), nor change it: what a job needs
 It can't reach the network, connections, the vault or other apps: all of that goes through its
 functions. `needs` adds more.
 
+Nor can it send anything out in an address: going to one, opening one, a reload to one or a download by script alone is held
+back (`pyl apps logs <cmd>` says so). A click, a tap, Enter or Space opens one web address, within 5 seconds, also after a
+call to a function. Enter and Space don't while the person types: give a search box a button. Its own pages and Pylon's open without one (src/app-out.js). With `net` none of this holds.
+
 ### Asking an agent
 
 Agents do the work; the person looks and decides. When they ask for something on the page (a
@@ -222,7 +226,7 @@ exports.remind = async (args, ctx) => {
 | `emit(event, values)` | sends one of its events: to agents' hooks, and to open pages |
 | `notify(title, body, { item })` | a notification on this Mac; clicking it opens the app (with `item`) |
 | `by` | who called: `{ name, agent, task }`, such as "Alex", or "Alex · Claude Code" in a task |
-| `me` | the name of the person on this Mac (Settings › Your name) |
+| `me` | the name of the person on this Mac (Settings › You) |
 | `page.run(name, args)` | hands work to the page (`pylon.jobs.on(name, fn)`), for what only a page can do: drawing with WebGL, measuring layout. It runs in a hidden copy of the page, so the person's view never moves; `fn`'s answer comes back (Blobs and ArrayBuffers as bytes). Up to about 3 minutes |
 | `dataDir` | the absolute path of its `data/` folder, to give agents paths they can open |
 
@@ -305,7 +309,7 @@ Sheets, and every open page gets `item.changed`. Accepting one installs the app 
 
 ## The catalog
 
-Pylon's own apps (Calendar, Files, Sheets, Notes, Designs, Dashboards) are bundled and
+Pylon's own apps (Calendar, Files, Sheets, Notes, Designs, Videos, Dashboards) are bundled and
 always there. Apps made later come from the catalog: a GitHub repo that Pylon reads (src/catalog.js).
 
 - **The repo:** `apps/<id>/` holds each app (its folder, as above) and a `catalog.json`:
@@ -419,13 +423,9 @@ It writes the answers as the design, then builds:
   often a list of its projects or files: each one's name, state (working, needs you, done) and
   when it last changed, what needs the person first, and how a new one starts (an agent makes
   it; the page may take a line of brief). An empty home, before there's anything, too.
-- **An artboard per screen, shown in Pylon.** The file is only the app's own page; Pylon draws its
-  window around it: `pyl designs write <design> "<screen>" --file page.html --frame window`
-  (opened from the sidebar: Pylon's sidebar with the app chosen, its tab) or `--frame task`
-  (beside a task: the task's conversation, then the panel with Pylon's bar; give the bar
-  `--bar-title`, `--bar-meta` and `--bar-actions`). Draw home and each main screen with
-  `--frame window`, and the screens people use while an agent works with `--frame task`. Never
-  draw Pylon's sidebar, bar, or a task's conversation yourself.
+- **An artboard per screen.** Home, each main screen, and the screens people use while an agent
+  works: `pyl designs write <design> "<screen>" --file page.html`. The file is only the app's own
+  page: never draw Pylon's sidebar, bar, or a task's conversation around it.
 
 Each "ask for a change", "approve" or "new" on the page hands the request to an agent with
 `pylon.agent.ask` (see Asking an agent), naming the files it's about, and shows it as that section

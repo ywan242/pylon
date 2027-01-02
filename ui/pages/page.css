@@ -23,48 +23,9 @@ kbd { font: var(--w-label) var(--t-xs) var(--font); color: var(--text-dim); box-
 .chip.fav img { width: 100%; height: 100%; object-fit: cover; display: block; }
 @media (prefers-color-scheme: dark) { .chip.fav { background: transparent; } }
 
-/* Buttons: the same as ui-button in system.css. */
-.btn { height: var(--h-md); padding: 0 10px; border-radius: var(--r-md); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text); font-weight: var(--w-label); font-size: var(--t-base); white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); }
-.btn:hover:not(:disabled) { background: var(--bg-soft); }
-.btn:active:not(:disabled) { background: var(--pressed); }
-.btn svg { flex: none; }
-.btn.primary { background: var(--solid); color: var(--on-solid); box-shadow: none; }
-.btn .kbd { font-size: var(--t-xs); opacity: 0.6; font-weight: 400; }
-.btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--solid) 86%, var(--bg)); }
-.btn.danger { color: var(--bad); }
-.btn.quiet { background: none; box-shadow: none; color: var(--text-dim); padding: 0 8px; }
-.btn.quiet:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-.btn.small { height: var(--h-sm); padding: 0 8px; font-size: var(--t-sm); }
-.btn:disabled { opacity: 0.4; }
-
-/* Segmented choice: the same as ui-seg. */
-.seg { display: inline-flex; padding: 2px; border-radius: var(--r-md); background: var(--bg-soft); box-shadow: inset 0 0 0 1px var(--line); gap: 2px; flex: none; }
-.seg button { height: calc(var(--h-md) - 4px); padding: 0 10px; border-radius: calc(var(--r-md) - 1px); color: var(--text-dim); font-weight: var(--w-label); font-size: var(--t-sm); white-space: nowrap; transition: background-color var(--d-base) var(--ease-out), color var(--d-fast) var(--ease-out); }
-.seg button:hover { color: var(--text); }
-.seg button.on { background: var(--bg-raised); color: var(--text); box-shadow: var(--e-1); }
-
-/* Switch: the same as ui-switch. */
-.switch { width: 32px; height: 18px; border-radius: var(--r-full); background: var(--line-strong); position: relative; flex: none; transition: background-color var(--d-base) var(--ease-out); }
-.switch::after { content: ''; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,0.2); transition: transform var(--d-base) var(--ease-out); }
-.switch.on { background: var(--solid); }
-.switch.on::after { transform: translateX(14px); background: var(--on-solid); }
-
-/* Fields: the same as ui-field. */
-.field { height: var(--h-md); padding: 0 10px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--bg); outline: none; min-width: 0; transition: border-color var(--d-fast) var(--ease-out), box-shadow var(--d-fast) var(--ease-out); }
-.field::placeholder { color: var(--text-faint); }
-.field:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-textarea.field { height: auto; padding: 8px 10px; resize: vertical; line-height: 1.5; }
-select.field { padding-right: 6px; }
-
-@keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-
 /* Shared by Pylon's pages */
-.kind { font: var(--w-label) var(--t-xs) var(--font); color: var(--text-dim); background: var(--bg-soft); border-radius: var(--r-sm); padding: 0 6px; line-height: 18px; flex: none; }
 .dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--faint); }
 .dot.ok { background: var(--ok); } .dot.needs { background: var(--agent); } .dot.off { background: transparent; box-shadow: inset 0 0 0 1px var(--text-off); } .dot.bad { background: var(--bad); }
-.card { background: var(--bg); box-shadow: var(--e-0); border-radius: var(--r-lg); }
-.label { font-size: var(--t-sm); color: var(--text-faint); font-weight: var(--w-label); }
-.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); height: 36px; padding: 0 14px; display: flex; align-items: center; gap: 12px; border-radius: var(--r-lg); background: var(--float); color: var(--on-float); font-weight: var(--w-label); box-shadow: var(--e-3); animation: ui-toast-in var(--d-base) var(--ease-out); z-index: var(--z-toast); white-space: nowrap; }
 
 /* Scroll bars: in system.css. */
 
@@ -72,7 +33,7 @@ select.field { padding-right: 6px; }
 
 /* A small menu under a button (popMenu in common.js) */
 /* Share: the card under a Share button, and the marks on shared things in a list. */
-.spop { position: fixed; z-index: var(--z-popover); width: 340px; background: var(--bg-raised); border-radius: var(--r-lg); box-shadow: var(--e-2); font-size: var(--t-base); color: var(--text); animation: ui-rise var(--d-base) var(--ease-out); }
+.spop { position: fixed; z-index: var(--z-popover); width: 340px; background: var(--bg-raised); border-radius: var(--r-lg); box-shadow: var(--e-2); font-size: var(--t-base); color: var(--text); animation: ui-fade var(--d-fade) var(--ease); }
 .sp-h { padding: 12px 14px 8px; font-weight: var(--w-title); }
 .sp-note { margin: 0; padding: 0 14px 14px; color: var(--dim); font-size: 12.5px; }
 .sp-ps { padding: 0 14px 6px; }
@@ -105,13 +66,12 @@ body.sidehid .thead, body.sidehid .hhead, body.sidehid .chd, body.sidehid .fhd, 
 /* (On one line with those buttons, a page's large title too.) */
 body.sidehid :is(.hhead, .chd, .fhd, .ui-page-head) { height: 52px; }
 body.sidehid .navhead { padding-top: 40px; }
-body.sidemove :is(.thead, .hhead, .chd, .fhd, .ui-page-head) { transition: padding-left var(--d-slow) var(--ease-move); }
 /* An app's list with no tab row above it: its header moves the window. */
 body:is(.notespage, .designspage, .dashlist, .videolist):not(.framed) .ui-page-head { -webkit-app-region: drag; }
 body:is(.notespage, .designspage, .dashlist, .videolist):not(.framed) .ui-page-head > :not(.ui-spacer) { -webkit-app-region: no-drag; }
 
 /* Which workspace's notes (sheets, files…): beside the title, a quiet button that picks another. */
-.wspick { -webkit-app-region: no-drag; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; margin-left: 2px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-faint); font: inherit; font-size: var(--t-sm); cursor: pointer; transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); }
+.wspick { -webkit-app-region: no-drag; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; margin-left: 2px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-faint); font: inherit; font-size: var(--t-sm); cursor: pointer; }
 .wspick:hover, .wspick[aria-expanded="true"] { background: var(--hover); color: var(--text); }
 
 /* The page bar (pageBar in common.js): one line over an app's page, 52px like an agent's header: the window's buttons
@@ -146,12 +106,8 @@ body.framed .pgbar :is(h1, .meta, .ui-count, .back, .appi) { display: none; }
 .irow + .irow { border-top: 1px solid var(--line); }
 .irow:hover { background: var(--hover); }
 .irow:focus-visible { outline-offset: -2px; }
-.irow > svg { width: 16px; height: 16px; flex: none; color: var(--text-dim); }
+.irow > svg { width: 16px; height: 16px; flex: none; } .irow > svg:not(.ui-k) { color: var(--text-dim); }
 .irow.sel { background: var(--accent-soft); }
-/* A thing's icon in its app's color, lighter in dark; a file or a picture stays gray. */
-.k-note { --k: var(--c-orange); } .k-sheet { --k: var(--c-green); } .k-design { --k: var(--c-pink); } .k-folder { --k: var(--accent); } .k-video { --k: var(--c-yellow); } .k-dashboard { --k: var(--c-blue); }
-:is(.k-note, .k-sheet, .k-design, .k-folder, .k-video, .k-dashboard), .irow > svg:is(.k-note, .k-sheet, .k-design, .k-folder, .k-video, .k-dashboard) { color: var(--k); fill: color-mix(in srgb, var(--k) 14%, transparent); }
-@media (prefers-color-scheme: dark) { .k-note { --k: color-mix(in srgb, var(--c-orange) 68%, #fff); } .k-sheet { --k: color-mix(in srgb, var(--c-green) 68%, #fff); } .k-design { --k: color-mix(in srgb, var(--c-pink) 68%, #fff); } .k-video { --k: color-mix(in srgb, var(--c-yellow) 68%, #fff); } .k-dashboard { --k: color-mix(in srgb, var(--c-blue) 68%, #fff); } }
 .irow .nm { flex: 1; min-width: 0; }
 .irow .nm b { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: var(--w-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .irow .nm b > .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -159,9 +115,7 @@ body.framed .pgbar :is(h1, .meta, .ui-count, .back, .appi) { display: none; }
 .irow .nm small { display: block; margin-top: 1px; font-size: var(--t-sm); color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .irow .st { flex: none; color: var(--text-faint); font-size: var(--t-sm); white-space: nowrap; }
 .icol .inone { color: var(--text-faint); padding: var(--s-3) 2px; }
-.icol .iempty { color: var(--text-dim); padding: var(--s-10) 0; text-align: center; }
 /* With the side panel hidden, its button sits at the bar's left (sidehid.js). */
 body.sidehid .ui-page-head.pgbar { padding-left: max(calc(132px - var(--page-bar, 0px)), var(--s-5)); }
-body.sidemove .ui-page-head.pgbar { transition: padding-left var(--d-slow) var(--ease-move); }
 body:not(.framed) .pgbar { -webkit-app-region: drag; }
 body:not(.framed) .pgbar > :not(.ui-spacer) { -webkit-app-region: no-drag; }

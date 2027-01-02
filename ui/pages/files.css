@@ -4,7 +4,7 @@
 .fpage { height: 100vh; overflow: hidden; }
 .fsplit { position: fixed; inset: 0; display: flex; }
 .fleft { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.fside { flex: none; width: 0; overflow: hidden; display: flex; flex-direction: column; border-left: 1px solid transparent; transition: width var(--d-slow) var(--ease-move); }
+.fside { flex: none; width: 0; overflow: hidden; display: flex; flex-direction: column; border-left: 1px solid transparent; }
 .fsplit.open .fleft { --page-pad: 16px; flex: none; width: clamp(380px, 42vw, 600px); }
 .fsplit.open .fside { flex: 1; width: auto; border-left-color: var(--line); }
 /* Over an open file its own bar; the list's keeps back, its name, search (an icon) and …. */
@@ -21,7 +21,7 @@
 .fsplit.open .fhd.finding .ui-search { flex: 1; width: auto; }
 .fhd h1 { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 0 1 auto; }
 .fhd h1 > span:last-child { overflow: hidden; text-overflow: ellipsis; }
-.fhd h1 .crumb { color: var(--text-faint); cursor: default; transition: color var(--d-fast) var(--ease-out); }
+.fhd h1 .crumb { color: var(--text-faint); cursor: default; }
 .fhd h1 .crumb:hover { color: var(--text); }
 .fhd h1 .sl { color: var(--text-off); font-weight: 400; }
 .fhd h1 .who { display: inline-flex; align-items: baseline; gap: 8px; } .fhd h1 .who .ui-mark { align-self: center; }
@@ -38,7 +38,7 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 .irow.target .nm, .irow.target small { color: var(--accent-text); }
 
 /* Dragging files in: the whole page is the target, or the folder under the pointer */
-.drop { position: fixed; inset: var(--s-3); border-radius: var(--r-xl); box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--bg) 88%, transparent); display: grid; place-items: center; pointer-events: none; z-index: var(--z-popover); animation: ui-fade var(--d-base) var(--ease-out); }
+.drop { position: fixed; inset: var(--s-3); border-radius: var(--r-xl); box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--bg) 88%, transparent); display: grid; place-items: center; pointer-events: none; z-index: var(--z-popover); animation: ui-fade var(--d-fade) var(--ease); }
 .drop::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--accent-soft); }
 .drop.faint { background: transparent; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
 .drop.faint::before, .drop.faint .dropin { display: none; }
@@ -49,7 +49,7 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 .dh { font-size: var(--t-sm); color: var(--text-faint); }
 
 /* Sorting: the card in the corner */
-.sortcard { position: fixed; right: var(--s-6); bottom: var(--s-6); width: 380px; max-width: calc(100vw - 48px); border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--e-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4); display: flex; flex-direction: column; gap: var(--s-1); z-index: var(--z-popover); animation: ui-rise var(--d-base) var(--ease-out); }
+.sortcard { position: fixed; right: var(--s-6); bottom: var(--s-6); width: 380px; max-width: calc(100vw - 48px); border-radius: var(--r-lg); background: var(--bg-raised); box-shadow: var(--e-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4); display: flex; flex-direction: column; gap: var(--s-1); z-index: var(--z-popover); animation: ui-fade var(--d-fade) var(--ease); }
 .sortcard .ch { display: flex; align-items: center; gap: var(--s-2); height: var(--h-md); }
 .sortcard .ch b { font-weight: var(--w-title); }
 .sortcard .ch .of { color: var(--text-faint); font-variant-numeric: tabular-nums; }
@@ -95,12 +95,12 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 .ans p { margin: 0 0 var(--s-2); }
 .ans ul, .ans ol { margin: 0 0 var(--s-2); padding-left: var(--s-5); }
 .ans li { margin: 4px 0; }
-.cite { height: 18px; min-width: 18px; padding: 0 5px; border-radius: var(--r-sm); background: var(--bg-soft); color: var(--text-dim); font-size: var(--t-xs); font-weight: var(--w-label); vertical-align: 1px; margin: 0 1px; transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out); }
+.cite { height: 18px; min-width: 18px; padding: 0 5px; border-radius: var(--r-sm); background: var(--bg-soft); color: var(--text-dim); font-size: var(--t-xs); font-weight: var(--w-label); vertical-align: 1px; margin: 0 1px; }
 .cite:hover, .cite.on { background: var(--accent-soft); color: var(--accent-text); }
 .srcs { display: flex; flex-direction: column; gap: 6px; }
 .srcs .lab, .hits .lab { font-size: var(--t-sm); font-weight: var(--w-label); color: var(--text-faint); }
 .hits .lab { margin: 6px 0 4px; }
-.src { display: flex; align-items: center; gap: var(--s-2); min-height: 36px; padding: 4px var(--s-3); border-radius: var(--r-md); box-shadow: var(--e-0); text-align: left; transition: background-color var(--d-fast) var(--ease-out); }
+.src { display: flex; align-items: center; gap: var(--s-2); min-height: 36px; padding: 4px var(--s-3); border-radius: var(--r-md); box-shadow: var(--e-0); text-align: left; }
 .src:hover { background: var(--hover); }
 .src.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 .src .k { flex: none; width: 18px; height: 18px; border-radius: var(--r-sm); background: var(--bg-soft); color: var(--text-dim); font-size: var(--t-xs); font-weight: var(--w-label); display: grid; place-items: center; }
@@ -109,7 +109,7 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
 .src .sl { color: var(--text-faint); white-space: nowrap; }
 .src .sf { margin-left: auto; font-size: var(--t-sm); color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; padding-left: var(--s-2); }
 .acts { display: flex; gap: var(--s-2); flex-wrap: wrap; }
-.hit { display: block; width: 100%; text-align: left; padding: var(--s-2) var(--s-3); border-radius: var(--r-md); transition: background-color var(--d-fast) var(--ease-out); }
+.hit { display: block; width: 100%; text-align: left; padding: var(--s-2) var(--s-3); border-radius: var(--r-md); }
 .hit:hover { background: var(--hover); }
 .hit .hn { font-weight: var(--w-label); }
 .hit .hn .sl { color: var(--text-faint); font-weight: 400; margin-left: 6px; }

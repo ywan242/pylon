@@ -41,12 +41,22 @@ async function load() {
     if (F.q) F.found = await call('shelf-search', { q: F.q, of: F.of });
     if (d.rel !== F.rel) F.rel = d.rel; // the folder went away: back to the top
     F.data = d;
+    PINME.look();
     for (const b of d.active || []) F.batches[b.id] = b;
     if (F.view === 'history') F.hist = await call('files-history');
     if (F.open && F.open.rel && !(await call('files-there', F.open.rel))) closeSide(); // deleted while it's open
     render();
     renderCard();
   } finally { loading = false; if (again) { again = false; load(); } }
+}
+
+// What it shows, in its own address: its row in the left panel is lit by it (pins-main.js pinShown), and it's there again
+// when the page comes back. Beside a task the address stays as it was.
+function here() {
+  if (Q.get('for')) return;
+  const u = new URLSearchParams({ id: Q.get('id') || '' }), list = F.view === 'list';
+  for (const [k, v] of [['of', F.of], ['at', list && !F.q ? F.rel : ''], ['open', F.open ? F.open.key : '']]) if (v) u.set(k, v);
+  if (`?${u}` !== location.search) history.replaceState(null, '', `?${u}`);
 }
 
 /* ---------- Header ---------- */
@@ -106,6 +116,7 @@ Frame.on(async (id) => {
 
 /* ---------- The list ---------- */
 function render() {
+  here();
   if (document.querySelector('.rn')) return; // a name being typed: drawn once it's done
   header();
   const body = $('body');
@@ -136,7 +147,7 @@ function render() {
 // A folder: its name, what's in it, how many and when it last changed.
 function folderRow(f) {
   const rel = f.rel || f.item, n = f.count, at = f.updated || f.at;
-  return appRow({ cls: 'row', attrs: `data-folder="${esc(rel)}" data-kept="${f.pinned || f.kept ? 1 : ''}" data-about="${esc(f.about || '')}" data-part="folder:${esc(rel)}" data-label="${esc(`Folder “${f.name}”, Files/${rel}`)}"`, icon: KIND_ICON.folder, name: f.name, badge: f.pin || pinned('folder', rel) ? PIN : '',
+  return appRow({ cls: 'row', attrs: `draggable="true" data-folder="${esc(rel)}" data-kept="${f.pinned || f.kept ? 1 : ''}" data-about="${esc(f.about || '')}" data-part="folder:${esc(rel)}" data-label="${esc(`Folder “${f.name}”, Files/${rel}`)}"`, icon: KIND_ICON.folder, name: f.name, badge: f.pin || pinned('folder', rel) ? PIN : '',
     line: f.about, mark: marked, end: esc([n, whenAt(at)].filter((x) => x !== '' && x != null).join(' · ')) });
 }
 // Drawn again, the row the keyboard is on stays it.
@@ -168,7 +179,7 @@ function itemRow(x, last) {
   if (x.kind === 'folder') return folderRow(x);
   const file = x.kind === 'doc' || x.kind === 'shown', k = file ? kindOf(x.name) : { word: KIND_WORD[x.kind], icon: KIND_ICON[x.kind] };
   const from = last === 'ws' ? (F.shelf.wss.find((w) => w.id === x.ws) || {}).name : last === 'where' && x.folder ? crumb(x.folder) : '';
-  return appRow({ cls: 'row' + (F.open && F.open.key === x.key ? ' sel' : ''), attrs: `data-key="${esc(x.key)}" data-part="${esc(x.key)}" data-label="${esc(partLabel(x))}" title="${esc(x.name)}"`, icon: k.icon, name: file ? x.name : x.title, badge: x.pin ? PIN : '',
+  return appRow({ cls: 'row' + (F.open && F.open.key === x.key ? ' sel' : ''), attrs: `draggable="true" data-key="${esc(x.key)}" data-part="${esc(x.key)}" data-label="${esc(partLabel(x))}" title="${esc(x.name)}"`, icon: k.icon, name: file ? x.name : x.title, badge: x.pin ? PIN : '',
     line: x.hit ? `“…${x.hit.trim()}…”` : near(x.about || ''), mark: marked, end: [k.word, from, whenAt(x.at)].filter(Boolean).map(esc).join(' · ') });
 }
 function foundFolders() { const low = F.q.toLowerCase().split(/\s+/).filter(Boolean); return F.shelf.folders.filter((f) => low.every((w) => `${f.name} ${f.about}`.toLowerCase().includes(w))); }
@@ -187,16 +198,14 @@ function shelfHtml() {
     return h + '</div>';
   }
   if (of) return h + group('', sh.list) + '</div>';
-  // Pinned first; then the folders; then files in none, and the latest of what agents made (each is
-  // in its own app too, so the rest waits behind Show all).
-  const pins = inOrder(sh.list.filter((x) => x.pin).concat(sh.folders.filter((f) => f.pin)));
-  const fs = sh.folders.filter((f) => !f.pin), rest = sh.list.filter((x) => !x.pin), loose = rest.filter((x) => x.kind === 'doc' && !x.folder), made = rest.filter((x) => x.kind !== 'doc');
+  // The folders first; then files in none, and the latest of what agents made (each is in its own app too, so the rest
+  // waits behind Show all).
+  const fs = sh.folders, loose = sh.list.filter((x) => x.kind === 'doc' && !x.folder), made = sh.list.filter((x) => x.kind !== 'doc');
   const few = !F.all && made.length > 4;
-  h += group(pins.length ? 'Pinned' : '', pins) + group(pins.length ? 'Folders' : '', fs) + group('Not in a folder', loose)
+  h += group('', fs) + group('Not in a folder', loose)
     + group('Made by agents', few ? made.slice(0, 3) : made, few ? `<button class="irow all" data-act="all"><span class="nm">Show all ${made.length}</span>${CHEVRON}</button>` : '');
   return h + '</div>';
 }
-const inOrder = (l) => l.sort((a, b) => F.shelf.pins.indexOf(a.key) - F.shelf.pins.indexOf(b.key));
 // Searching as you type: names and what's inside. Return asks (an answer from the documents).
 let searchT = 0;
 // The field to type in: beside an open file it's behind its icon.
@@ -219,6 +228,7 @@ $('ask').addEventListener('input', () => {
 // One of them opened: a document beside the list, the rest on their own pages (beside a task, in its panel).
 async function openItem(key) {
   const kind = key.split('|')[0];
+  if (kind === 'folder') { closeSide(); go(key.split('|').slice(2).join('|')); return; } // (pinned in the left panel)
   if (F.open && F.open.key === key) { closeSide(); return; }
   if (Frame.framed || (kind !== 'doc' && kind !== 'shown')) { await call('shelf-open', { key }); return; }
   const r = await call('shelf-view', { key });
@@ -271,7 +281,7 @@ async function ask(q) {
   F.view = 'ask';
   render();
   call('files-search', q).then((hits) => { if (F.ask === mine) { mine.hits = hits; render(); } }).catch(() => {});
-  try { mine.res = await api.invoke('files-ask', q); } catch (e) { mine.error = String(e.message || e).replace(/^Error invoking remote method 'page': (Error: )?/, ''); }
+  try { mine.res = await api.invoke('files-ask', q); } catch (e) { mine.error = String(e.message || e); }
   if (F.ask !== mine) return;
   mine.busy = false;
   render();
@@ -307,7 +317,7 @@ function closeSide() {
   call('files-close').catch(() => {});
   render();
 }
-// The open file's bar: what its page says of it (Frame in common.js; main.js passes it on), and what's
+// The open file's bar: what its page says of it (Frame in common.js; pages-commands.js passes it on), and what's
 // pressed here goes back to it.
 function sideBar() {
   const f = F.open && F.frame && F.frame.tab === F.open.tab ? F.frame.spec : null;
@@ -327,7 +337,7 @@ function sendPane() {
   let msg = { open: false, tab: '' };
   if (F.open && $('split').classList.contains('open')) {
     const r = $('pbody').getBoundingClientRect();
-    if (r.width > 40) msg = { open: true, tab: F.open.tab, rect: { x: r.left, y: r.top, width: r.width, height: r.height }, vw: window.innerWidth };
+    if (r.width > 40) msg = { open: true, tab: F.open.tab, rect: { x: r.left, y: r.top, width: r.width, height: r.height }, vw: window.innerWidth, col: [380, 0.42, 600] }; // (files.css .fleft)
   }
   const key = JSON.stringify(msg);
   if (key === sent) return;
@@ -378,18 +388,19 @@ function showDone(b) {
   el.classList.remove('leaving');
   el.hidden = false;
   clearTimeout(doneTimer);
-  doneTimer = setTimeout(hideDone, b.error ? 9000 : 6000);
+  doneTimer = setTimeout(() => hideDone(), b.error ? 9000 : 6000);
 }
-// Leaving: a quick fade (ui-toast's .leaving), then gone.
-function hideDone() {
+// By itself: in a quick fade (ui-toast's .leaving), then gone. Closed (now): gone at once.
+function hideDone(now) {
   const el = $('done');
   if (el.hidden) return;
   clearTimeout(doneTimer);
+  if (now) { el.hidden = true; return; }
   el.classList.add('leaving');
-  doneTimer = setTimeout(() => { el.hidden = true; el.classList.remove('leaving'); }, 100);
+  doneTimer = setTimeout(() => { el.hidden = true; }, 100); // (--d-fade)
 }
 $('done').addEventListener('mouseenter', () => clearTimeout(doneTimer));
-$('done').addEventListener('mouseleave', () => { doneTimer = setTimeout(hideDone, 2500); });
+$('done').addEventListener('mouseleave', () => { doneTimer = setTimeout(() => hideDone(), 2500); });
 function onProgress(b) {
   const was = F.batches[b.id];
   F.batches[b.id] = b;
@@ -400,7 +411,7 @@ function onProgress(b) {
 // Show: the folder they all went to, or History when they went to several.
 function showBatch(id) {
   const b = F.batches[id];
-  hideDone();
+  hideDone(true);
   if (!b) return;
   const folders = [...new Set(b.items.filter((it) => it.to).map((it) => it.folder))];
   if (folders.length === 1) go(folders[0]);
@@ -459,6 +470,16 @@ function dragHide() {
   for (const r of document.querySelectorAll('.row.target')) unTarget(r);
   F.drag = null;
 }
+// A row dragged into the left panel, onto a project or a workspace, is pinned there (ui/pins.js).
+const keyOfRow = (r) => r.dataset.key || (r.dataset.folder ? `folder|${F.shelf.ws}|${r.dataset.folder}` : `doc|${F.shelf.ws}|${r.dataset.file}`);
+document.addEventListener('dragstart', (e) => {
+  const r = e.target.closest && e.target.closest('.row[draggable]');
+  if (!r || !F.shelf) return;
+  e.dataTransfer.effectAllowed = 'copy';
+  e.dataTransfer.setData('pylon/thing', keyOfRow(r));
+  const n = r.querySelector('.nm');
+  if (n) e.dataTransfer.setDragImage(n, 0, n.offsetHeight / 2);
+});
 document.addEventListener('dragover', (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
@@ -500,7 +521,7 @@ document.addEventListener('click', async (e) => {
     const act = b.dataset.act;
     if (act === 'all') { F.all = true; render(); }
     else if (act === 'min') { F.min = !F.min; renderCard(); }
-    else if (act === 'history') { hideDone(); openHistory(); }
+    else if (act === 'history') { hideDone(true); openHistory(); }
     else if (act === 'ask') ask(F.q);
     else if (act === 'task') call('files-task', F.ask.q);
     else if (act === 'again') { $('ask').value = ''; $('ask').focus(); }
@@ -516,17 +537,16 @@ document.addEventListener('click', async (e) => {
 function moreItems() {
   const who = F.of && F.shelf && F.shelf.of, inFolder = F.view === 'list' && F.rel;
   if (who) return [{ id: 'reveal', label: 'Show its folder in Finder', run: () => call('agent-open', { id: F.of, what: 'files' }) }];
-  return [{ id: 'reveal', label: 'Show in Finder', run: () => revealFolder(inFolder ? F.rel : '') }, ...(inFolder ? ['sep', ...folderItems(F.rel, !!(F.data && F.data.pinned))] : [])];
+  return [{ id: 'reveal', label: 'Show in Finder', run: () => revealFolder(inFolder ? F.rel : '') }, ...(inFolder ? ['sep', ...(PINME.items().length && folderItems(F.rel, false).length ? [...PINME.items(), 'sep'] : []), ...folderItems(F.rel, !!(F.data && F.data.pinned))] : [])];
 }
-// What a folder can be told: first in the list, and whether Files sorts into it.
+// What a folder can be told: whether Files sorts into it.
 function folderItems(rel, kept) {
   if (rel === 'Inbox') return [];
-  const on = pinned('folder', rel);
-  return [{ id: 'pin', label: on ? 'Unpin' : 'Pin', run: () => pin('folder|' + F.shelf.ws + '|' + rel, !on) },
-    { id: 'sorting', label: 'Let Files sort into it', detail: kept ? '' : '✓', run: async () => { await call('files-pin', { rel, on: !kept }); load(); } }];
+  return [{ id: 'sorting', label: 'Let Files sort into it', detail: kept ? '' : '✓', run: async () => { await call('files-pin', { rel, on: !kept }); load(); } }];
 }
-async function pin(key, on) { await call('shelf-pin', { key, on }); }
-function moreMenu(at) { window.ui.menu(at, moreItems()); }
+// The folder you're in, pinned in the left panel (a row's: asked as its menu opens).
+const PINME = pinsOf(() => (F.rel && F.rel !== 'Inbox' && !F.of ? { kind: 'folder', item: F.rel } : null), header);
+function moreMenu(at) { PINME.look().then(() => window.ui.menu(at, moreItems())); }
 function wsMenu(at) {
   const sh = F.shelf;
   window.ui.menu(at, sh.wss.map((w) => ({ label: w.name, detail: !F.of && w.id === sh.ws ? '✓' : '', run: () => call('shelf-files', { ws: w.id }) })));
@@ -561,8 +581,8 @@ async function revealFolder(rel) {
   if (f) call('task-file', { f: f.rel, act: 'reveal' });
   else toast('Open a folder with files to show it in Finder');
 }
-// Right-click a row: open it, show it in Finder, or pin a folder.
-document.addEventListener('contextmenu', (e) => {
+// Right-click a row: open it, show it in Finder, or pin it in the left panel.
+document.addEventListener('contextmenu', async (e) => {
   const row = e.target.closest('.row[data-key], .row[data-file], .row[data-folder]');
   if (!row) return;
   e.preventDefault();
@@ -570,10 +590,11 @@ document.addEventListener('contextmenu', (e) => {
   if (!row.dataset.folder) {
     const key = row.dataset.key || `doc|${F.shelf.ws}|${row.dataset.file}`, x = (F.found || []).concat(F.shelf.list).find((y) => y.key === key);
     if (!x) return;
-    window.ui.menu(at, [{ label: 'Open', run: () => (row.dataset.key ? openItem(key) : openSide(row.dataset.file, '', 0)) }, { label: pinned(x.kind, x.item) || x.pin ? 'Unpin' : 'Pin', run: () => pin(key, !x.pin) }, { label: 'Rename', run: () => renameItem(x) },
-      ...(['design', 'video', 'dashboard'].includes(x.kind) ? [] : [{ label: 'Show in Finder', run: () => call('shelf-reveal', { key }) }])]);
+    const pins = await pinItems({ key });
+    window.ui.menu(at, [{ label: 'Open', run: () => (row.dataset.key ? openItem(key) : openSide(row.dataset.file, '', 0)) }, { label: 'Rename', run: () => renameItem(x) },
+      ...(['design', 'video', 'dashboard'].includes(x.kind) ? [] : [{ label: 'Show in Finder', run: () => call('shelf-reveal', { key }) }]), ...(pins.length ? ['sep', ...pins] : [])]);
   } else {
-    const rel = row.dataset.folder, more = folderItems(rel, !!row.dataset.kept);
+    const rel = row.dataset.folder, sorts = folderItems(rel, !!row.dataset.kept), pins = sorts.length ? await pinItems({ kind: 'folder', item: rel }) : [], more = [...pins, ...sorts];
     window.ui.menu(at, [{ label: 'Open', run: () => go(rel) }, { label: 'Show in Finder', run: () => revealFolder(rel) },
       ...(more.length ? ['sep', ...more] : [])]);
   }
@@ -600,7 +621,7 @@ let changeT = 0;
 api.on('files', (d) => {
   if (!d) return;
   if (d.frame) { F.frame = d.frame; sideBar(); }
-  if (d.open) openItem(d.open);
+  if (d.open && !(F.open && F.open.key === d.open)) openItem(d.open);
   if (d.moved && F.open && F.open.key === d.moved[0]) { // renamed while it's beside the list: still that one
     const [kind, , ...item] = d.moved[1].split('|');
     F.open.key = d.moved[1];
@@ -612,10 +633,10 @@ api.on('files', (d) => {
   if (d.change) { clearTimeout(changeT); changeT = setTimeout(load, 120); }
 });
 // Back on show (another tab was in front): put the file beside it again.
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { sent = ''; sendPane(); } });
+api.on('seen', (on) => { if (on) { sent = ''; sendPane(); } });
 load().then(() => { if (Q.get('open') && F.shelf) openItem(Q.get('open')); });
 
-// Comment: on a folder, a file or a thing in the list; it goes to Assistant (ownPage in main.js).
+// Comment: on a folder, a file or a thing in the list; it goes to Assistant (ownPage in comments-main.js).
 const C = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'files:' + (F.of || ''), part: (el) => el.closest('.irow'),
   onMode: (on) => { if (F.open && F.frame && F.frame.tab === F.open.tab && !!F.over !== on) { F.over = on; sideAct('comment').catch(() => {}); } } }) : null;
 

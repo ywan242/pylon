@@ -11,13 +11,14 @@ const { EventEmitter } = require('events');
 const { Link } = require('./link');
 const { push, cleanSub } = require('./push');
 const STEPS = require('../ui/pages/steps.js');
-const { turnsOf, aheadOf, listOf } = require('../ui/pages/turns.js');
+const { turnsOf, aheadOf, listOf, compactedOnce, setsLast } = require('../ui/pages/turns.js');
 const { tail } = require('./suggested');
 const { WordsOut } = require('./words-out');
+const { mailIn, single } = require('./mailbox');
 
 const V = 1; // what's said between the two: the phone's app may be newer or older than this Pylon
 const IN_USE = 5 * 60000, SOON = 200;
-const FILE_MAX = 50 * 1024 * 1024, KEPT = 60;
+const FILE_MAX = 50 * 1024 * 1024, KEPT = 200;
 const MORE = 40, STEP_CUT = 100, OUT_MAX = 60000;
 
 /* ---------- What it sees ---------- */
@@ -39,6 +40,7 @@ const nowOf = (t) => { if (t.waitsFor) return { text: `Waiting for ${t.waitsFor}
 function lineOf(t) {
   const now = nowOf(t);
   if (now) return now.text;
+  if (t.ai && t.status === 'waits') return t.ai.short;
   if (t.error && t.status === 'failed') return cut(STEPS.gist(t.error).first, 140);
   for (let i = t.steps.length - 1; i >= 0 && i > t.steps.length - 200; i--) {
     const s = t.steps[i];
@@ -47,7 +49,7 @@ function lineOf(t) {
   }
   return cut(t.prompt ? STEPS.gist(t.prompt).first : t.about, 140);
 }
-// A conversation as a list of things to draw (t: main.js, phoneTask). → { items, more: there's earlier }
+// A conversation as a list of things to draw (t: phone-main.js, phoneTask). → { items, more: there's earlier }
 function itemsOf(t, want, mac) {
   const n = t.steps.length, w = maker(t, mac, false);
   // Only as far back as is shown: whole hundreds of steps, so what's on screen doesn't change its groups as it grows.
@@ -68,13 +70,15 @@ function lastOf(out, want, from, had = -1, more = 0) {
   if (was >= 0 && out.length - was <= want * 3) at = Math.max(0, Math.min(at, was - more));
   return { items: out.slice(at), more: at > 0 || from > 0 };
 }
+// The job a message is part of; in someone else's agent there's only its name to say.
+const jobOf = (t, s) => (s.job && s.job.name ? { job: t.there ? { name: s.job.name } : { id: s.job.id, project: s.job.project, name: s.job.name } } : {});
 // Makes them of its steps. each: one for each thing it did (row), and a message it sent is one of those (ui/pages/fold.js, rowHtml).
 function maker(t, mac, each) {
   const out = [];
   const you = (k, s) => {
-    if (s.comments) out.push({ k, t: 'you', text: (s.comments.items || []).map((x) => `${x.n}. ${x.text}`).join('\n'), on: s.comments.on, at: s.at });
-    else if (s.from) out.push({ k, t: 'msg', who: s.from.name, text: s.text, files: files(s.files), things: things(t, s.things), at: s.at });
-    else out.push({ k, t: 'you', ...(s.who ? { by: s.who.name } : {}), text: s.safe || s.text, on: s.on || '', re: s.re || '', files: files(s.files), at: s.at });
+    if (s.comments) out.push({ k, t: 'you', ...(s.mid ? { mid: s.mid } : {}), text: (s.comments.items || []).map((x) => `${x.n}. ${x.text}`).join('\n'), on: s.comments.on, at: s.at });
+    else if (s.from) out.push({ k, t: 'msg', who: s.from.name, text: s.text, files: files(s.files), things: things(t, s.things), at: s.at, ...jobOf(t, s) });
+    else out.push({ k, t: 'you', ...(s.mid ? { mid: s.mid } : {}), ...(s.who ? { by: s.who.name } : {}), text: s.safe || s.text, on: s.on || '', re: s.re || '', files: files(s.files), at: s.at });
   };
   const prompt = () => { if (t.kind !== 'agent' || t.prompt) you('p', { text: t.prompt, from: t.from, ...(t.there ? { who: { name: t.there.from } } : {}), files: t.attached, at: t.created }); };
   let run = [];
@@ -101,11 +105,11 @@ function maker(t, mac, each) {
         else run.push({ k, d, n: 1, bad, going: s.state === 'run' });
         continue;
       }
-      if (s.kind === 'plan') continue;
+      if (s.kind === 'plan' || (s.kind === 'compacted' && !compactedOnce(t.steps, i))) continue;
       const job = s.kind === 'sent' && !!((t.assist && t.assist.jobs) || {})[i], who = s.kind === 'sent' ? s.to || {} : s.kind === 'you' && !s.comments && !s.ran ? s.from : null;
       if (each && who && !job) {
         const to = s.kind === 'sent', name = (who.kind === 'loop' ? 'Keep going' : who.name) || '';
-        run.push({ msg: true, it: { k, t: 'msg', line: true, ...(to ? { to } : {}), ...(who.hook ? { hook: true } : {}), who: name, text: s.text, files: files(s.files), things: things(t, s.things), at: s.at } });
+        run.push({ msg: true, it: { k, t: 'msg', line: true, ...(to ? { to } : {}), ...(who.hook ? { hook: true } : {}), who: name, text: s.text, files: files(s.files), things: things(t, s.things), at: s.at, ...jobOf(t, s) } });
         continue;
       }
       done();
@@ -113,17 +117,19 @@ function maker(t, mac, each) {
       if (s.kind === 'you') you(k, s);
       else if (s.kind === 'text') {
         if (s.text.trim()) out.push({ k, t: 'say', text: s.text, at: s.at || 0 });
-        // The cards of the agents it speaks of (main.js, needsIn): each to answer here, or how it ended.
+        // The cards of the agents it speaks of (asks-main.js, needsIn): each to answer here, or how it ended.
         near(i);
       }
-      else if (s.kind === 'sent') out.push({ k, t: 'msg', to: true, who: (s.to || {}).name || '', text: s.text, files: files(s.files), things: things(t, s.things), at: s.at });
+      else if (s.kind === 'sent') out.push({ k, t: 'msg', to: true, who: (s.to || {}).name || '', text: s.text, files: files(s.files), things: things(t, s.things), at: s.at, ...jobOf(t, s) });
       else if (s.kind === 'made') out.push({ k, t: 'things', things: things(t, s.things) });
       else if (s.kind === 'files' && s.shown) out.push({ k, t: 'things', files: files(s.names) });
       else if (s.kind === 'agent') out.push({ k, t: 'did', text: `Subagent: ${s.title}`, bad: s.state === 'error' ? 1 : 0, list: [], going: s.state === 'run', sign: s.state === 'run' ? 'run' : s.state === 'error' ? 'bad' : 'ok' });
       else if (s.kind === 'crew' && s.op === 'msg') out.push({ k, t: 'msg', who: s.from, text: s.text, files: [], things: [], at: s.at });
       else if (s.kind === 'signup') out.push({ k, t: 'did', text: `Signed up to ${s.name}${s.as ? ` as ${s.as}` : ''}`, bad: 0, list: [], sign: 'ok' });
+      else if (s.kind === 'setup') out.push({ k, t: 'setup', name: s.name, task: s.task, set: (t.setups || {})[s.task] || null });
       else if (s.kind === 'changed') out.push({ k, t: 'did', text: `Changed ${(s.names || []).join(', ') || 'it'}`, bad: 0, list: [], sign: 'ok' });
       else if (s.kind === 'note' && s.text) out.push({ k, t: 'meta', text: s.text, bad: s.tone === 'error' });
+      else if (s.kind === 'compacted') out.push({ k, t: 'compacted', text: 'Conversation compacted', at: s.at || 0 });
       else if (s.kind === 'hooknote') out.push({ k, t: 'meta', text: s.text, bad: false });
     }
     done();
@@ -147,8 +153,10 @@ function foldedOf(t, want, mac, had = -1, more = 0) {
     if (!from) w.prompt();
     // (It began with something that's in its turn's line now: with that turn, then.)
     const over = l.find((x) => x.line && x.fold.has(had)), first = over ? over.from : had;
+    const isSet = (x) => x.t === 'setup';
     for (const x of l) {
-      if (!x.line) { w.walk(x.from, x.to); continue; }
+      const at = w.out.length, last = () => { if (w.out.slice(at).some(isSet)) w.out.push(...setsLast(w.out.splice(at), isSet)); };
+      if (!x.line) { w.walk(x.from, x.to); last(); continue; }
       const head = x.from + x.head;
       w.walk(x.from, head);
       w.out.push({ k: foldK(x), t: 'fold', text: x.line, at: x.on ? 0 : x.at, ...(x.stopped ? { stop: true } : {}), ...(x.on ? { on: true } : {}), v: inOf(t, x).filter((i) => t.steps[i].state !== 'run').length });
@@ -158,6 +166,7 @@ function foldedOf(t, want, mac, had = -1, more = 0) {
       w.walk(i, x.to, (j) => !x.fold.has(j));
       const now = x.now >= 0 && w.out.find((y) => y.t === 'say' && y.k === String(x.now));
       if (now) Object.assign(now, { now: true, ...(x.keeps ? { keeps: true } : x.did ? { did: true } : {}) });
+      last();
     }
     // Many steps may be few lines: further back then, till there's enough to read.
     if (from && w.out.length < want / 2 && tries < 8) continue;
@@ -174,7 +183,7 @@ function foldOf(t, k, mac) {
   if (!x || !x.line) return null;
   const w = maker(Object.assign({}, t, { needsIn: null }), mac, true), l = new Set(inOf(t, x));
   w.walk(x.from, x.to, (j) => l.has(j));
-  return listOf(w.out, (y) => y.t === 'say' || (y.t === 'msg' && !y.to)).map((e) => ({ k: `s${e.x.k}`, t: 'step', ...e }));
+  return listOf(w.out, (y) => y.t === 'say' || (y.t === 'msg' && !y.to), (y) => y.t === 'compacted').map((e) => ({ k: `s${e.x.k}`, t: 'step', ...e }));
 }
 /* ---------- Commands it suggested (a ```sh block in what it said) ---------- */
 // What's on its card, in one word: the command, and how it stands there. Run counts only for just that, so once.
@@ -221,42 +230,49 @@ function cardOf(t, mac) {
   if (r) return { q: r.id, k: 'mac', run: true, title: `Answer on ${mac}`, detail: r.lines, mono: true };
   return t.status === 'needs' ? { q: '', k: 'mac', title: 'Waiting for you on the page', detail: `Open this conversation on ${mac}.` } : null;
 }
-// The same for a card in another agent's words, from what main.js makes of it (needs.js).
+// The same for a card in another agent's words, from what asks-main.js makes of it (needs.js).
 function nearCard(c, mac) {
   if (c.k === 'question') return cardOf({ ask: { id: c.q, type: 'question', ask: c.title, options: c.options, multi: c.multi, things: c.things, files: c.files } }, mac);
   if (c.k === 'approve') { const l = (v) => (c.opts.find((x) => x.v === v) || {}).label; return cardOf({ ask: { id: c.q, ask: c.title, detail: c.detail, mono: c.mono, risky: c.risky, yes: l('allow'), no: l('deny'), things: c.things, files: c.files, left: c.left } }, mac); }
-  return { q: c.q, k: 'mac', title: c.title, detail: '' };
+  // (A setup's sign-in says which site; that opens in its own conversation.)
+  const at = c.for && c.k === 'signin' && !c.noPage && !c.plain && c.site;
+  return { q: c.q, k: 'mac', title: c.title, detail: '', ...(at ? { site: at.name, mark: { letter: at.letter, color: at.color, fg: at.fg }, no: 'Not now' } : {}) };
 }
-// All that wait over its message box (main.js, cardsOver), each with whose it is. Its own key, sign-in or step on a page says
+// All that wait over its message box (asks-main.js, cardsOver), each with whose it is. Its own key, sign-in or step on a page says
 // what to do about it; another agent's is settled in that one's conversation.
 function cardsOf(t, mac) {
   return (t.cards || []).map((c) => {
     const own = c.task === t.id, is = (x) => x && x.id === c.q, one = (o) => cardOf(o, mac);
     const x = !own || c.k === 'question' || c.k === 'approve' ? nearCard(c, mac) : c.k === 'key' ? one({ key: { id: c.q, title: c.title, left: c.left } }) : c.k === 'pay' ? one({ pay: { id: c.q, title: c.title, left: c.left } })
       : c.k === 'signin' ? one({ signin: is(t.signin) ? t.signin : { id: c.q, title: c.title } }) : is(t.guide) ? one({ guide: t.guide }) : is(t.runAsk) ? one({ runAsk: t.runAsk }) : Object.assign(one({ status: 'needs' }), { q: c.q });
-    return Object.assign(x, { id: c.task, who: c.name, at: c.at });
+    return Object.assign(x, { id: c.task, who: c.name, at: c.at, ...(c.for ? { for: c.for } : {}) });
   });
 }
-// folds: for a phone that knows a turn's line (foldedOf); not: one with an older page.
-function talkOf(t, want, mac, folds, had = -1, more = 0) {
-  const l = folds ? foldedOf(t, want, mac, had, more) : itemsOf(t, want, mac);
-  return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working && !(t.there && t.nostop), now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), cards: cardsOf(t, mac), ...(t.signedIn ? { in: t.signedIn } : {}), site: t.site ? { conn: t.site.conn, name: t.site.name, host: t.site.host || '' } : null, error: t.error || '', cut: t.status === 'stopped' && !!t.interrupted,
+function talkOf(t, want, mac, had = -1, more = 0) {
+  const l = foldedOf(t, want, mac, had, more);
+  const waits = (m) => ({ id: m.id, k: 'q' + m.id, ...(m.mid ? { mid: m.mid } : {}), ...(m.out ? { out: m.out, box: m.box, why: m.why, no: m.no, ...(m.q ? { q: m.q } : {}) } : {}), at: m.at, who: m.from ? m.from.name : '', ...(m.who ? { by: m.who.name } : {}), ...(((m.who || {}).id || '') !== ((t.turnOf || {}).id || '') ? { after: t.turnOf ? `${t.turnOf.name}’s` : 'yours' } : {}), text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.safe || m.text, re: m.re || '', files: files(m.files) });
+  return Object.assign({ id: t.id, name: t.name, status: t.status, working: !!t.working && !(t.there && t.nostop), now: nowOf(t), stops: !!(t.left && t.left.stops && t.status === 'running'), card: cardOf(t, mac), cards: cardsOf(t, mac), ...(t.signedIn ? { in: t.signedIn } : {}), site: t.site ? { conn: t.site.conn, name: t.site.name, host: t.site.host || '' } : null, error: t.error || '', ...(t.paused ? { paused: t.paused } : {}), ...(t.ai ? { ai: { name: t.ai.name, line: t.ai.line.replace('on this Mac', 'on your Mac'), ...(t.ai.needs ? { needs: true } : {}) } } : {}), cut: t.status === 'stopped' && !!t.interrupted,
     first: t.first && t.first.about ? { about: t.first.about.replace('on this Mac', 'on your Mac'), starts: t.first.starts, wait: !!t.first.wait } : null,
-    took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
-    queue: (t.queue || []).filter((m) => !m.ran).map((m) => ({ id: m.id, k: 'q' + m.id, who: m.from ? m.from.name : '', ...(m.who ? { by: m.who.name } : {}), ...(((m.who || {}).id || '') !== ((t.turnOf || {}).id || '') ? { after: t.turnOf ? `${t.turnOf.name}’s` : 'yours' } : {}), text: m.comments ? (m.comments.items || []).map((x) => x.text).join('\n') : m.safe || m.text, re: m.re || '', files: files(m.files) })), runs: runsOf(t, l.items) }, l);
+    ...(t.there ? { there: t.there } : {}), took: t.status === 'done' || t.status === 'failed' ? t.ms || 0 : 0,
+    queue: (t.queue || []).filter((m) => !m.ran).map(waits), ...((t.news || []).length ? { news: t.news.map(waits) } : {}), runs: runsOf(t, l.items) }, l);
 }
 const WAITS = { guide: 'your turn', approval: 'approval', question: 'question', 'sign-in': 'sign-in', manual: 'sign-in', key: 'key', pay: 'payment', command: 'command' };
-// rows: main.js's list, each with its task. → what needs the user first, then every agent by workspace, as a tree.
-function homeOf(rows, spaces, mac, projects) {
+// rows: phone-main.js's list, each with its task; pins: what's pinned in the left panel that a phone can open. → what needs the user first, then every agent by workspace, as a tree.
+function homeOf(rows, spaces, mac, projects, pins) {
   const word = (r) => WAITS[r.waiting] || 'needs you';
-  const needs = rows.filter((r) => r.status === 'needs').map((r) => { const c = cardOf(r.task, mac); return { id: r.id, q: (c && c.q) || '', name: r.name, title: cut((c && c.title) || r.name, 160), kind: word(r), at: (r.task.ask && r.task.ask.at) || r.updated }; }).sort((a, b) => b.at - a.at);
+  const needs = rows.filter((r) => r.status === 'needs' && !r.setup) // (what it had set up is there itself)
+    .map((r) => { const c = cardOf(r.task, mac); return { id: r.id, q: (c && c.q) || '', name: r.name, title: cut((c && c.title) || r.name, 160), kind: word(r), at: (r.task.ask && r.task.ask.at) || r.updated }; }).sort((a, b) => b.at - a.at);
   const groups = spaces.map((w) => {
     const mine = rows.filter((r) => r.ws === w.id && r.agent), ids = new Set(mine.map((r) => r.id)), out = [];
-    const walk = (p, d) => { for (const r of mine.filter((x) => (ids.has(x.parent) ? x.parent : '') === p).sort((a, b) => !!b.assistant - !!a.assistant || (a.created || 0) - (b.created || 0))) { out.push({ id: r.id, name: r.name, d, ...(r.project ? { pj: r.project } : {}), line: lineOf(r.task), mark: r.status === 'needs' ? 'needs' : r.status === 'running' ? 'work' : r.unseen ? 'new' : '' }); walk(r.id, d + 1); } };
+    const walk = (p, d) => { for (const r of mine.filter((x) => (ids.has(x.parent) ? x.parent : '') === p).sort((a, b) => a.n - b.n)) { out.push({ id: r.id, name: r.name, d, ...(r.project ? { pj: r.project } : {}), line: lineOf(r.task), mark: r.status === 'needs' ? 'needs' : r.status === 'running' ? 'work' : r.paused ? 'paused' : r.unseen ? 'new' : '', ...(r.paused ? { paused: r.paused } : {}) }); walk(r.id, d + 1); } };
     walk('', 0);
-    const pj = (projects || []).filter((x) => x.ws === w.id).map(({ id, name, pylon }) => ({ id, name, ...(pylon ? { pylon } : {}) }));
-    return Object.assign({ name: w.name, rows: out }, pj.length ? { projects: pj } : {});
-  }).filter((g) => g.rows.length || g.projects);
+    const all = (projects || []).filter((x) => x.ws === w.id), at = (x) => all.indexOf(x); // (at: its place among them all)
+    const pj = all.filter((x) => !x.there).map((x) => ({ id: x.id, name: x.name, at: at(x), ...(x.pylon ? { pylon: true } : {}) }));
+    // Someone else's, shared with the user, are apart: they have no page of their own.
+    const th = all.filter((x) => x.there).map((x) => ({ id: x.id, name: x.name, at: at(x), from: x.there.from, ...(x.there.on ? {} : { off: true, since: x.there.since }) }));
+    const pn = (pins || []).filter((x) => x.ws === w.id).map((x) => ({ key: x.key, look: x.look, name: x.name, ...(x.project ? { pj: x.project } : {}) }));
+    return Object.assign({ name: w.name, rows: out }, pn.length ? { pins: pn } : {}, pj.length ? { projects: pj } : {}, th.length ? { theirs: th } : {});
+  }).filter((g) => g.rows.length || g.projects || g.pins);
   return { mac, needs, groups };
 }
 
@@ -277,12 +293,13 @@ function doingOf(t, one) {
 class Phone {
   constructor(d, link) {
     this.phone = true; this.live = null; // live: the page it uses (site-far.js): { id: the conversation, at: last asked for }
-    Object.assign(this, { d, id: d.id, name: d.name, link, on: false, used: 0, talk: '', want: MORE, last: {}, folds: false, files: new Map() });
+    Object.assign(this, { d, id: d.id, name: d.name, link, on: false, used: 0, talk: '', want: MORE, last: {}, files: new Map() });
   }
   inUse() { return this.on && this.link.isOpen && Date.now() - this.used < IN_USE; }
 }
 
 // o: { name(), rows(), spaces(), task(id) (null: not one a phone may see), steps(id) (its steps, as they are), say(id, text, files), answer(id, a, name), asked(id, q): that question still waits, decline(id, q, name),
+//      pins() (those it can open; view and bytes take one's key, a.pin, for no conversation),
 //      run: { start(id, cmd, said), stop(id, force), answer(id, q, yes), out(id, cmd, said) }, stop(id), now(id, qid), seen(id), save(name, type, data) → a path, pic(id, at, n, what, big) → data URL, view(id, a), bytes(id, a) (phone-view.js), page(id, does, a) (phone-page.js), livePage(id) (the tab it may use now), far() (site-far.js), touched(tab), signAct(id, q, act) (a button of a sign-in's card), keep(device), off(device), pushKeys() }
 // 'change' (phone): it began or stopped using this Pylon.
 class Phones extends EventEmitter {
@@ -298,28 +315,33 @@ class Phones extends EventEmitter {
   shows(id) { return this.open().some((p) => p.talk === id); }
 
   add(d) {
-    const l = new Link({ key: d.key, room: d.room, relay: d.relay, home: true }), p = new Phone(d, l);
+    const l = new Link({ name: d.name, key: d.key, room: d.room, relay: d.relay, home: true }), p = new Phone(d, l);
     this.all.set(d.id, p);
     // The words of an answer as they're written, in the conversation on its screen: { id, k (the item it will be), from, text }.
     p.words = new WordsOut({ steps: this.o.steps, first: () => this.send(p), send: (id, { at, from, text }) => { if (p.on && p.talk === id) l.event('say', { id, k: String(at), from, text }); } });
     const may = (id) => { const t = this.o.task(String(id || '')); if (!t) throw new Error('That conversation isn’t there any more.'); return t; };
-    const did = (fn) => async (a) => { p.used = Date.now(); if (!p.on) { p.on = true; this.emit('change', p); } return fn(a || {}); };
+    const did = (fn) => async (a) => { p.used = Date.now(); if (!p.on && l.isOpen) { p.on = true; this.emit('change', p); } return fn(a || {}); };
     // What's on its screen: the list, or one conversation (talk), so far back (want). It's sent as it is, then as it changes.
     l.handle('look', did((a) => {
-      const talk = a.talk && this.o.task(String(a.talk)) ? String(a.talk) : '', want = Math.min(2000, Math.max(MORE, a.want | 0));
+      const talk = a.talk && this.o.task(String(a.talk)) ? String(a.talk) : '', T = talk && this.o.task(talk);
+      // (to: a step to go to. So many that the list begins before it: lastOf.)
+      const to = T && a.to >= 0 ? Math.max(0, Math.min(Math.floor(a.to), T.steps.length - 1) - 6) : -1;
+      const want = Math.min(2000, Math.max(MORE, a.want | 0, to < 0 ? 0 : Math.ceil((T.steps.length - to) / 3)));
       // The same one again (Show earlier, unlocked, back online): from the first it had, or as many more before it as it asks for.
-      const folds = a.folds >= 2, again = !!talk && talk === p.talk && want >= p.want && folds && p.folds;
+      const again = !!talk && talk === p.talk && want >= p.want;
       p.more = again ? (p.more || 0) + want - p.want : 0;
-      p.last = again ? { first: p.last.first } : {}; p.folds = folds;
+      p.last = to >= 0 ? { first: to } : again ? { first: p.last.first } : {};
       p.talk = talk; p.want = want; p.words.clear();
       if (p.talk) this.o.seen(p.talk);
-      this.o.looked();
+      this.o.looked(); p.limits = JSON.stringify(this.o.limits());
       setImmediate(() => this.send(p));
-      return { v: V, mac: this.o.name(), talk: p.talk, push: !!d.push, key: this.o.pushKeys().pub };
+      return { v: V, mac: this.o.name(), talk: p.talk, want, push: !!d.push, key: this.o.pushKeys().pub, voice: this.o.talk(), limits: JSON.parse(p.limits) };
     }));
+    // The sheet with how much of the AIs' plans is used opened: what's known now; what's new comes as the event limits.
+    l.handle('limits', did(() => { const v = this.o.limits(true); p.limits = JSON.stringify(v); return v; }));
     // Talking to Pylon: its call's offer in, the answer out (src/voice.js); what's said and done comes as events.
     const voice = { id: d.id, talk: () => p.talk, send: (e) => l.event('voice', e) };
-    l.handle('voice', did((a) => this.o.voice(voice, { does: ['stop', 'heard'].includes(a.does) ? a.does : 'start', sdp: String(a.sdp || '').slice(0, 100000), to: String(a.to || ''), take: a.does === 'heard' && !!a.take, me: a.does === 'heard' && !!a.me, cue: String(a.cue || '').replace(/[^\w ,]/g, '').slice(0, 60) })));
+    l.handle('voice', did((a) => this.o.voice(voice, { does: ['stop', 'heard', 'ready'].includes(a.does) ? a.does : 'start', sdp: String(a.sdp || '').slice(0, 100000), to: String(a.to || ''), take: a.does === 'heard' && !!a.take, me: a.does === 'heard' && !!a.me, cue: String(a.cue || '').replace(/[^\w ,]/g, '').slice(0, 60) })));
     p.hush = () => Promise.resolve(this.o.voice(voice, { does: 'stop' })).catch(() => {});
     // The message box had been tapped and no keyboard came: it got a new box. Said in the log, as nobody sees it here.
     l.handle('nokeys', did((a) => { this.o.noKeys(String(a.tap || '').replace(/[^\w ,+-]/g, '').slice(0, 200)); return true; }));
@@ -327,7 +349,7 @@ class Phones extends EventEmitter {
     // What a turn's one line stands for, opened there.
     l.handle('fold', did((a) => ({ items: foldOf(may(a.id), String(a.k || ''), this.o.name()) })));
     l.handle('past', did((a) => this.o.past({ before: String(a.before || ''), n: a.n | 0 })));
-    l.handle('say', did((a) => this.say(p, may(a.id), a)));
+    l.handle('say', single(did((a) => this.say(p, this.o.off(String(a.id || '')) || may(a.id), a)))); // (off: an agent off the list, which this brings back)
     l.handle('file', did((a) => this.file(p, a)));
     l.handle('answer', did((a) => { may(a.id); if (!['allow', 'deny', 'answer', 'skip'].includes(a.choice)) return false; return this.o.answer(String(a.id), { q: String(a.q), choice: String(a.choice), picked: (Array.isArray(a.picked) ? a.picked : []).map(String) }, p.name); }));
     l.handle('decline', did((a) => { may(a.id); return this.o.decline(String(a.id), String(a.q), p.name); }));
@@ -335,10 +357,12 @@ class Phones extends EventEmitter {
     l.handle('now', did((a) => { may(a.id); return this.o.now(String(a.id), String(a.qid)); }));
     l.handle('pic', did((a) => { may(a.id); return this.o.pic(String(a.id), String(a.at), a.n | 0, ['thing', 'answer', 'about'].includes(a.what) ? a.what : 'file', !!a.big); }));
     // What's shown there, looked at: an artboard, a page, a note, a sheet; or a file, a piece at a time.
-    const one = (a) => ({ at: String(a.at), n: a.n | 0, what: ['thing', 'link', 'answer', 'about'].includes(a.what) ? a.what : 'file', to: String(a.to || '') });
-    l.handle('view', did((a) => { may(a.id); return this.o.view(String(a.id), Object.assign(one(a), { part: a.part | 0, turned: !!a.turned, want: Math.min(5000, a.want | 0) })); }));
-    l.handle('bytes', did((a) => { may(a.id); return this.o.bytes(String(a.id), Object.assign(one(a), { from: Math.max(0, a.from | 0) })); }));
-    l.handle('sound', did((a) => { may(a.id); return this.o.sound(String(a.id), Object.assign(one(a), { from: Math.max(-1, a.from | 0) })); }));
+    const one = (a) => ({ at: String(a.at), n: a.n | 0, what: ['thing', 'link', 'answer', 'about'].includes(a.what) ? a.what : 'file', to: String(a.to || ''), ...(a.pin ? { pin: String(a.pin) } : {}) });
+    // (Something pinned is in no conversation: it's asked for by its pin, and seen only while it's pinned, phone-main.js.)
+    const from = (a) => { if (a.pin) return ''; may(a.id); return String(a.id); };
+    l.handle('view', did((a) => this.o.view(from(a), Object.assign(one(a), { part: a.part | 0, turned: !!a.turned, want: Math.min(5000, a.want | 0) }))));
+    l.handle('bytes', did((a) => this.o.bytes(from(a), Object.assign(one(a), { from: Math.max(0, a.from | 0) }))));
+    l.handle('sound', did((a) => this.o.sound(from(a), Object.assign(one(a), { from: Math.max(-1, a.from | 0) }))));
     // The website it's on: as it looks now; and, while it waits for the user there, used from here (phone-page.js).
     l.handle('page', did((a) => {
       may(a.id);
@@ -356,6 +380,7 @@ class Phones extends EventEmitter {
       if (a.does === 'bytes') return this.o.project.bytes(id, rel, Math.max(0, a.from | 0));
       if (a.does === 'back') return this.o.project.back(id, String(a.to || ''));
       if (a.does === 'agent') return this.o.project.agent(id, cut(a.name, 60), cut(a.about, 300));
+      if (a.does === 'job') return this.o.project.job(id, String(a.job || ''));
       if (a.does !== 'add') return this.o.project.look(id, rel);
       const ids = (Array.isArray(a.files) ? a.files : []).map(String), list = ids.map((f) => (p.files.get(f) || {}).path);
       if (list.some((x) => !x)) throw new Error('Those files didn’t arrive. Add them again.');
@@ -363,6 +388,8 @@ class Phones extends EventEmitter {
       for (const f of ids) p.files.delete(f);
       return n;
     }));
+    // A message of theirs to someone else's agent, that waits for that one's Mac, taken back. → { text, files: their names } or null
+    l.handle('takeback', did((a) => { may(a.id); return this.o.takeBack(String(a.id), String(a.mid)); }));
     l.handle('doing', did((a) => { const t = may(a.id), one = String(a.one || ''); return doingOf(t, one) || { gone: true }; }));
     // Where its notifications go (none: it doesn't want them).
     l.handle('push', did((a) => { const was = JSON.stringify(d.push || null); d.push = a.sub ? cleanSub(a.sub) : null; if (JSON.stringify(d.push) !== was) this.o.keep(d); return !!d.push; }));
@@ -370,6 +397,7 @@ class Phones extends EventEmitter {
     l.on('open', () => { p.last = { first: p.last.first }; p.words.clear(); this.emit('change', p); });
     l.on('lost', () => { this.unlive(p); if (p.on) { p.on = false; this.emit('change', p); } });
     l.room.on('gone', () => l.room.make(d.owner).catch(() => {}));
+    p.box = mailIn(d, l, () => this.o.keep(d)); // what was written on it while this Mac was away
     l.start();
     return l;
   }
@@ -377,11 +405,20 @@ class Phones extends EventEmitter {
     const p = this.all.get(d.id);
     if (!p) return;
     this.all.delete(d.id);
-    p.hush(); this.unlive(p);
+    // (Not there now: it finds on the relay that it's disconnected, and forgets what it kept of this Mac.)
+    p.hush(); this.unlive(p); p.box.bye().catch(() => p.box.end(true));
     p.link.event('bye', {});
     setTimeout(() => p.link.end(d.owner), 1500);
   }
   quit() { for (const p of this.all.values()) p.link.end(); }
+  // What another Mac of the user's writes while this one is off (src/waits.js): taken as a phone's. l: its connection. → where it waits
+  writes(d, l) {
+    const p = { d, name: d.name, files: new Map() }, may = (id) => { const t = this.o.off(String(id || '')) || this.o.task(String(id || '')); if (!t) throw new Error('That conversation isn’t there any more.'); return t; };
+    l.handle('file', (a) => this.file(p, a || {}));
+    l.handle('say', single(async (a) => this.say(p, may(a.id), a)));
+    l.handle('answer', (a) => { may(a.id); return a.choice === 'skip' && this.o.answer(String(a.id), { q: String(a.q), choice: 'skip', picked: [] }, p.name); });
+    return mailIn(d, l, () => this.o.keep(d));
+  }
 
   /* ---------- A page used from it, live (site-far.js) ---------- */
   live(p, id, a) {
@@ -415,15 +452,19 @@ class Phones extends EventEmitter {
   }
   sendHome(p) {
     // (past: the last card that ended; another one, and the history of Needs you has more.)
-    const h = Object.assign(homeOf(this.o.rows(), this.o.spaces(), this.o.name(), this.o.projects()), { past: this.o.pastNew() }), s = JSON.stringify(h);
+    const h = Object.assign(homeOf(this.o.rows(), this.o.spaces(), this.o.name(), this.o.projects(), this.o.pins()), { past: this.o.pastNew() }), s = JSON.stringify(h);
     if (p.last.home === s) return;
-    p.last = { home: s };
+    // An agent paused, or on again: its project's page, if that's the one on show, is asked for anew.
+    const paused = {}, had = p.last.paused;
+    for (const r of h.groups.flatMap((g) => g.rows)) if (r.pj) paused[r.pj] = (paused[r.pj] || '') + (r.paused ? `${r.id} ${r.paused};` : '');
+    p.last = { home: s, paused };
     p.link.event('home', Object.assign({ clock: Date.now() }, h));
+    if (had) for (const id of Object.keys(paused)) if (paused[id] !== (had[id] || '')) p.link.event('project', { id });
   }
   sendTalk(p) {
     const t = this.o.task(p.talk);
     if (!t) { p.link.event('gone', { id: p.talk }); p.talk = ''; return; }
-    const { items, ...head } = talkOf(t, p.want, this.o.name(), p.folds, p.last.first, p.more);
+    const { items, ...head } = talkOf(t, p.want, this.o.name(), p.last.first, p.more);
     p.more = 0;
     const all = items.map((x) => JSON.stringify(x)), was = p.last.items || [], h = JSON.stringify(head);
     let same = 0;
@@ -432,6 +473,15 @@ class Phones extends EventEmitter {
     p.last = { head: h, items: all, first: items.length ? stepOf(items[0].k) : -1 };
     // keep: how many of the first it has already; the rest follow. clock: this Mac's, for how long things take.
     p.link.event('talk', Object.assign(head, { clock: Date.now(), keep: same, items: items.slice(same) }));
+  }
+  // Whether they can talk to Pylon is another answer, or connecting ChatGPT went on (talk-main.js): each its own.
+  talks() { for (const p of this.open()) if (p.on) p.link.event('talks', this.o.talk()); }
+  // How much of an AI's plan is used changed.
+  limits() {
+    const on = this.open().filter((p) => p.on);
+    if (!on.length) return;
+    const v = this.o.limits(), s = JSON.stringify(v);
+    for (const p of on) if (p.limits !== s) { p.limits = s; p.link.event('limits', v); }
   }
   // A card answered: the other phones that show it say where, for a moment.
   answered(id, q, by, not) { for (const p of this.open()) if (p.name !== not && p.talk === id) p.link.event('answered', { id, q, by }); }
@@ -486,8 +536,8 @@ class Phones extends EventEmitter {
       const card = t.ask;
       // Words while a question waits are its answer.
       // (Written on a card, it's for that question wherever it stands in line; one that's over by now is told as a message.)
-      if ((a.q && this.o.asked(t.id, String(a.q))) || (card && card.type === 'question' && a.q === card.id)) await this.o.answer(t.id, { q: String(a.q), choice: 'answer', picked, text, files: list }, p.name);
-      else await this.o.say(t.id, picked.concat(text || []).join('\n'), list);
+      if ((a.q && this.o.asked(t.id, String(a.q))) || (card && card.type === 'question' && a.q === card.id)) await this.o.answer(t.id, { q: String(a.q), choice: 'answer', picked, text, files: list, mid }, p.name);
+      else await this.o.say(t.id, picked.concat(text || []).join('\n'), list, mid);
     } catch (e) { d.said = d.said.filter((x) => x !== mid); throw e; }
     this.o.keep(d);
     for (const f of a.files || []) p.files.delete(String(f));

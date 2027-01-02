@@ -5,16 +5,17 @@
 // open: the turns whose line is opened; kept: those opened while they were at work: they fold once they're over (foldReady);
 // now: one folds in this drawing.
 const Fold = { open: new Set(), kept: new Set(), now: false, turns: [] };
-const turnGoes = (t) => t.status === 'running' || (t.status === 'needs' && !!(t.working || t.there));
+const turnGoes = (t) => t.status === 'running' || !!t.midway || // (midway: its Mac went while it was at work; it stays as it was)
+  (t.status === 'needs' && !!(t.working || t.there));
 const lineOfTurn = (k) => document.querySelector(`#convo > [data-turn="${k}"]`);
 const place = placer({
   line: lineOfTurn, words: (k) => document.querySelector(sayOn(k) ? '#convo > [data-saying]' : `#convo > .say[data-i="${k}"]`),
-  clip: () => $('convo').parentElement, again: () => { if (T.task && !T.member && !FLOAT) renderTask(); }, grows: (k) => sayOn(k) && !Say.whole, less, still,
+  clip: () => $('convo').parentElement, again: () => { if (T.task && !T.member && !FLOAT) renderTask(); }, grows: (k) => sayOn(k) && !Say.whole, less, still, takes,
 });
 
 // A line opened near the end: its list comes into view (openview.js).
 const inView = openView({
-  view: () => $('scroller'), holder: () => $('convo'), atEnd: () => T.atEnd, glide: (n) => glide(n), tight: () => sentMoves.room(0), line: lineOfTurn, last: listEnd, on: (k) => Fold.turns.some((x) => x.key === k && x.on),
+  view: () => $('scroller'), holder: () => $('convo'), atEnd: () => T.atEnd, glide: (n) => glide(n), rise: (n) => rise(n), tight: () => sentMoves.room(0), line: lineOfTurn, last: listEnd, on: (k) => Fold.turns.some((x) => x.key === k && x.on),
 });
 // How far down that is: at work the list and the newest words under it, over the answer's first line.
 function listEnd(k, end) {
@@ -72,15 +73,15 @@ function foldPast() {
 }
 
 /* ---------- Drawing ---------- */
-const msgOf = (s) => (s.kind === 'sent' ? s.to : s.from);
 const fromAgent = (it) => !!it.s && it.s.kind === 'you' && !!it.s.from && !it.s.comments;
 const isFolded = (x) => !!x.line && !x.on;
 function turnHtml(t, x, items) {
+  items = setsLast(items, (it) => !!it.s && it.s.kind === 'setup');
   if (!x.line) return flowHtml(t, items);
   const open = Fold.open.has(x.key), head = items.filter((it) => it.i < x.from + x.head), rest = items.slice(head.length), last = x === Fold.turns[Fold.turns.length - 1];
   const tip = x.at && !x.on ? ` title="${esc(`${x.stopped ? 'Stopped' : 'Ended'} ${new Date(x.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}${last && t.agentName ? ` · ${t.agentName}` : ''}`)}"` : '';
   let h = flowHtml(t, head) + `<button class="wl sum" data-turn="${x.key}" aria-expanded="${open}"${tip}><span>${esc(x.line)}</span>${CHEV}</button>`;
-  if (open) { const l = rest.filter((it) => it.card === undefined && x.fold.has(it.i)); if (l.length) h += `<div class="wlist">${listOf(l, (it) => fromAgent(it) || (!!it.s && it.s.kind === 'text')).map((e) => wstepHtml(t, e)).join('')}</div>`; }
+  if (open) { const l = rest.filter((it) => it.card === undefined && x.fold.has(it.i)); if (l.length) h += `<div class="wlist">${listOf(l, (it) => fromAgent(it) || (!!it.s && it.s.kind === 'text'), (it) => !!it.s && it.s.kind === 'compacted').map((e) => wstepHtml(t, e)).join('')}</div>`; }
   // (What the user did about a sign-in or a card under those words stays: it's theirs.)
   const kept = rest.flatMap((it) => (it.card === undefined && x.fold.has(it.i) ? (it.s && it.s.kind === 'text' && (t.needsIn || {})[it.i] ? [{ i: it.i, card: needsUnder(t.needsIn[it.i]) }] : []) : [it]));
   return h + flowHtml(t, kept);
@@ -101,6 +102,7 @@ function wstepHtml(t, { x: it, in: did }) {
     if (T.msgs.has(key)) return box(msgHtml(s, who, key) + inner());
     return box(`<button class="wsay" data-msg="${key}" data-mkey="${key}" aria-expanded="false" title="${esc(clockAt(s.at))}">${esc(who.hook ? hookWho(who) : who.name)}: ${esc(firstOf(s))}</button>`);
   }
+  if (s.kind === 'compacted') return box(`<div class="say wsay">${compactSays(s.at, clockAt)}</div>`);
   if (it.cmd || s.kind !== 'text') return box(rowHtml(t, it, true));
   const key = 's' + i, open = did.length > 0 && T.groups.has(key);
   return box(`<div class="say wsay"${did.length ? ` data-step="${i}" role="button" tabindex="0" aria-expanded="${open}"` : ''}>${sayHtml(s.text, t, s.at)}</div>${open ? inner() : ''}`);

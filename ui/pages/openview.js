@@ -2,7 +2,7 @@
 // A turn's line, or a step in it, opened near the end of a conversation (docs/DESIGN-SYSTEM.md, "What an agent did"): what opened would
 // lie under the row and the box, so the conversation goes up as far as that needs, never so far that what was clicked leaves the top.
 // Closed, it goes back, unless the user scrolled meanwhile, and never past what was clicked. For the Mac's page (fold.js) and the phone (phone/fold.js) alike.
-// o: { view(): what scrolls, holder(): what the rows are in, atEnd(), glide(px), tight(): no room is kept at its end (sentmove.js), line(key), last(key, end): end(the list's last element, the words after it or null), null when nothing is open, on(key): it's at work }
+// o: { view(): what scrolls, holder(): what the rows are in, atEnd(), glide(px), rise(px): as something clicked moves it, and as what the agent adds does (words.js), tight(): no room is kept at its end (sentmove.js), line(key), last(key, end): end(the list's last element, the words after it or null), null when nothing is open, on(key): it's at work }
 function openView(o) {
   // What's open, lines and steps: its key → { by: how far it went up for it, end: it was at the end then, hand: how often the user had
   // scrolled then }; of a line also { at: where it stands, tail: at the end, seen: the end of its list is in view }.
@@ -45,7 +45,7 @@ function openView(o) {
       const el = o.line(k), end = el && r.hand === hands && r.seen && o.on(k) && el.getAttribute('aria-expanded') === 'true' ? last(k) : null, by = end === null ? 0 : show(el, end);
       r.by += by; n += by;
     }
-    if (n) o.glide(n);
+    if (n) o.rise(n);
     after();
   }
   // Something is opened or closed. key: the line it is, or is in; step: the key of a step in it; el, get(): what was clicked, before and

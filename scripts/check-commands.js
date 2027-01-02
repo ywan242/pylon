@@ -5,7 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const { HELP, APP_HELP, AREA_HELP, commandList } = require('../src/pylon');
-const ALL = [HELP, ...Object.values(AREA_HELP)].join('\n');
+const ALL = [HELP, ...Object.values(AREA_HELP), require('../src/cloud-cmd').HELP].join('\n'); // (the cloud's shows only once it's set up)
 const { APPS } = require('../src/connections');
 
 const src = fs.readFileSync(path.join(__dirname, '../src/pylon.js'), 'utf8');
@@ -24,6 +24,10 @@ const webBlock = src.slice(src.indexOf('const WEB = {'), src.indexOf('};', src.i
 const actions = words(/action === '([a-z-]+)'/g).concat([...webBlock.matchAll(/(\w+): \{ tool:/g)].map((m) => m[1])).filter((a) => !UNLISTED_ACTIONS.has(a));
 
 const problems = [];
+// No app can take a word of pyl's as its command (src/pyl-words.js).
+const WORDS = require('../src/pyl-words');
+for (const v of words(/verb === '([a-z-]+)'/g)) if (!WORDS.has(v)) problems.push(`pyl ${v} is a command, but src/pyl-words.js doesn't have it: an app could take it`);
+for (const w of WORDS) if (w !== 'guide' && !words(/verb === '([a-z-]+)'/g).includes(w) && !words(/'([a-z-]+)'/g).includes(w)) problems.push(`src/pyl-words.js has “${w}”, which pyl doesn't take`);
 // An app's commands are in its own help (pyl <app> help); pyl help lists the app in one line.
 const apps = Object.entries(APPS).filter(([, a]) => a.cmd);
 for (const [id, a] of apps) {

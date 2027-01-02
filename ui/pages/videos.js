@@ -42,7 +42,7 @@ document.addEventListener('click', (e) => {
   open(e);
 });
 let soon = null;
-api.on('videos', (ev) => { if (ev && ['export', 'hearing', 'go', 'edited', 'words'].includes(ev.what)) return; clearTimeout(soon); soon = setTimeout(load, 200); });
+api.on('videos', (ev) => { if (ev && ['export', 'go', 'edited', 'words'].includes(ev.what)) return; clearTimeout(soon); soon = setTimeout(load, 200); });
 load();
-// Comment: on a video's card (ownPage in main.js).
+// Comment: on a video's card (ownPage in comments-main.js).
 const CM = typeof pylonPageComments === 'function' ? pylonPageComments({ key: () => 'videos:' }) : null;

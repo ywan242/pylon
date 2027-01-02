@@ -1,33 +1,38 @@
 'use strict';
-// The voice bar (src/main.js places it over the page): how loud, the last thing said (by the user
+// The voice bar (src/window-main.js places it over the page): how loud, the last thing said (by the user
 // or by Pylon), the task it went to, and stop. When voice turns off on its own, a line says so.
 const api = window.browser;
 const $ = (id) => document.getElementById(id);
-const B = { state: 'off', line: '', who: '', task: null, open: false, fade: null, to: null, call: null };
-const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const B = { state: 'off', line: '', who: '', task: null, open: false, fade: null, to: null, call: null, it: false };
 
 function size() {
   const bar = $('bar');
   if (bar.hidden) { api.invoke('vbar-size', { w: 0, h: 0 }); return; }
+  // As wide as it would be; where there's less room, its words end in dots (placeVbar).
+  document.body.classList.add('whole');
   const r = document.body.getBoundingClientRect();
+  document.body.classList.remove('whole');
   api.invoke('vbar-size', { w: Math.ceil(r.width), h: Math.ceil(r.height) });
 }
 function render() {
   const on = B.state === 'starting' || B.state === 'live' || !!B.fade;
   $('bar').hidden = !on;
   if (on) {
-    const quiet = !!B.fade || B.state === 'starting';
-    $('bar').classList.toggle('quiet', quiet);
+    // Over (why, for a moment), or not begun yet.
+    const over = !!B.fade, quiet = over || B.state === 'starting';
     $('lv').hidden = quiet;
-    $('stop').hidden = quiet;
-    $('to').hidden = quiet || !B.to;
+    $('stop').hidden = over;
+    // Whom it's with: not in that agent's own conversation.
+    $('to').hidden = quiet || !B.to || B.to.id === B.front;
     if (B.to) $('to').textContent = B.to.name;
     // What the others do, another agent's question to take, and a card to open: src/voice-call.js says.
-    const C = B.call || {}, need = [C.card, C.ask].find((id) => id && id !== B.front) || '';
+    const C = B.call || {}, need = [C.card, C.ask].find((id) => id && id !== B.front) || '', team = C.sub === 'Waiting for its team';
     $('sub').hidden = quiet || !C.sub; $('sub').textContent = C.sub || '';
     $('take').hidden = quiet || !C.offer;
-    $('line').innerHTML = B.fade ? esc(B.fade) : B.state === 'starting' ? 'Connecting…'
-      : B.back ? esc(B.back) : B.line ? (B.who === 'user' ? `<em>You:</em> ${esc(B.line)}` : esc(B.line)) : `<em>${C.sub === 'Waiting for its team' ? '' : 'Say what you need.'}</em>`;
+    const how = !B.fade && B.state === 'live' && !C.offer && !B.back && !B.line;
+    $('line').textContent = B.fade || (B.state === 'starting' ? 'Connecting…' : C.offer ? `${C.offer.name} has a question`
+      : B.back || (B.line ? (B.who === 'user' ? `You: ${B.line}` : B.line) : team ? '' : B.it ? 'Speaking…' : 'Listening…'));
+    $('line').classList.toggle('how', how);
     $('line').hidden = !$('line').textContent;
     const other = B.task && !(B.to && B.task.id === B.to.id) && !C.offer && !need;
     $('chip').hidden = quiet || !other;
@@ -71,6 +76,10 @@ api.on('voice', (e) => {
 const H = [0.55, 1, 0.7, 0.9, 0.5];
 api.on('voice-level', (l) => {
   if (!l || $('bar').hidden) return;
+  // (Between two of Pylon's words it still speaks.)
+  if (l.it > 0.03 && l.it > l.me) B.itAt = Date.now();
+  const now = Date.now() - (B.itAt || 0) < 600;
+  if (now !== !!B.it) { B.it = now; render(); }
   const it = l.it > l.me, v = Math.max(l.me || 0, l.it || 0);
   const lv = $('lv');
   lv.classList.toggle('it', it);

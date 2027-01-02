@@ -1,7 +1,7 @@
 'use strict';
 // Calendar, Pylon's second app: calendars (Personal, Work, School, Agents, and any you add), and
 // your entries in them, kept as files in ~/Pylon/Calendar (calendars.json, entries.json). The
-// Agents calendar shows the agents' timer hooks (hooks.js), added here by main.js.
+// Agents calendar shows the agents' timer hooks (hooks.js), added here by things-main.js.
 // Times are local: "2026-12-07T08:00", or "2026-12-07" for a whole day.
 const fs = require('fs');
 const KEEP = require('./keep');
@@ -40,17 +40,6 @@ class Calendar extends EventEmitter {
   saveEntries() { KEEP.writeJson(this.entFile, this.entries); this.emit('change'); }
   cal(id) { return this.cals.find((c) => c.id === id) || null; }
   calFor(name) { const q = String(name || '').trim().toLowerCase(); return this.cals.find((c) => c.id === q || c.name.toLowerCase() === q) || null; }
-  addCal(name) {
-    const n = String(name || '').trim().slice(0, 40);
-    if (!n) throw new Error('Give the calendar a name.');
-    if (this.calFor(n)) return this.calFor(n);
-    let id = n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cal';
-    for (let i = 2; this.cal(id); i++) id = id.replace(/-\d+$/, '') + '-' + i;
-    const c = { id, name: n, color: COLORS[this.cals.length % COLORS.length] };
-    this.cals.push(c);
-    this.saveCals();
-    return c;
-  }
   setCal(id, patch) {
     const c = this.cal(id);
     if (!c) return null;
@@ -96,7 +85,7 @@ class Calendar extends EventEmitter {
   }
   /* Direct editing: an agent may edit calendars.json and entries.json itself (any tool), then
      `pyl calendar check` reads them, checks each entry by the same rules as add, and says what
-     would change against what Pylon has; the user approves, and only then is it Pylon's. */
+     changed against what Pylon has; only then is it Pylon's. */
   readFiles() {
     const errors = [];
     const read = (f, what) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { errors.push(`${path.basename(f)} isn't valid JSON (${e.message.split('\n')[0]}): it holds ${what}.`); return null; } };
@@ -167,8 +156,6 @@ class Calendar extends EventEmitter {
     KEEP.writeJson(this.calFile, this.cals);
     this.saveEntries();
   }
-  // The files back as Pylon has them (an edit the user said no to, or one never checked).
-  restoreFiles() { KEEP.writeJson(this.calFile, this.cals); KEEP.writeJson(this.entFile, this.entries); }
   // Each time an entry happens between two moments: { entry, start: Date, end: Date }.
   occurrences(from, to) {
     const out = [];
@@ -286,14 +273,5 @@ function mkDate(now, mi, d, y) {
   if (!y && dt < new Date(now.getFullYear(), now.getMonth(), now.getDate())) dt.setFullYear(dt.getFullYear() + 1);
   return dt;
 }
-// An entry's repeat, said as a hook's time: "every monday 8:00", "every weekday 9:00", "at 2026-12-15 10:00".
-function toWhen(start, repeat) {
-  const d = parseLocal(start);
-  const hm = `${d.getHours()}:${pad(d.getMinutes())}`;
-  if (repeat === 'day') return `every day ${hm}`;
-  if (repeat === 'weekday') return `every weekday ${hm}`;
-  if (repeat === 'week') return `every ${DAYS[d.getDay()]} ${hm}`;
-  return `at ${dayKey(d)} ${hm}`;
-}
 
-module.exports = { Calendar, parseText, parseLocal, toWhen, dayKey, stamp, REPEATS, DEFAULT_CALS };
+module.exports = { Calendar, parseText, parseLocal, dayKey, stamp, REPEATS, DEFAULT_CALS };

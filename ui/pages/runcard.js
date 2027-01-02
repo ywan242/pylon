@@ -28,16 +28,16 @@ const runWords = (text) => `<span class="rctext">${runEsc(text.replace(/\t/g, ' 
 const runIcon = (kind, name, attrs) => `<button class="rcicon" ${attrs} aria-label="${name}" title="${name}">${RUN_ICON[kind]}</button>`;
 
 // o: { shown, cmd, state ('': not run yet, or one of RUN_SAYS), open, full (with its folder, as it was written), wait (Run was
-// pressed), when: how it stands or since when (html), tip, copy, run, act: (html: what a running one has), more, at, out (html, under
-// it when it's open) }; copy, run, more and at are the attributes that say what those buttons do. → { look: card | more | row | open, html }
+// pressed), when: how it stands or since when (html), tip, copy, run, act: (html: what a running one has), more, at, off (html: what it waits for, when its Mac can't be
+// reached), out (html, under it when it's open) }; copy, run, more and at are the attributes that say what those buttons do. → { look: card | more | row | open, html }
 function runHtml(o) {
   const { dir, rest } = runAt(o.shown), text = o.full ? o.shown : rest;
   const at = dir ? `<button class="rcat" ${o.at} aria-expanded="${!!o.full}" title="${o.full ? 'Without the folder' : runEsc(dir)}">${o.full ? 'Less' : `in ${runEsc(runDir(dir))}`}</button>` : '';
   if (!o.state) {
     const l = text.split('\n'), left = l.length > RUN_LINES && !o.open ? l.length - RUN_LINES + 1 : 0;
-    return { look: o.open ? 'more' : 'card', html: `<div class="rcwords${l.length > 1 ? ' ml' : ''}">${runWords(left ? l.slice(0, -left).join('\n') : text)}</div>${left ? `<button class="rcmore" ${o.more}>${left} more lines</button>` : ''}<div class="rcfoot"><span class="rcinfo">${at}</span><span class="rcbtns">${runIcon('copy', 'Copy', o.copy)}<button class="rcgo" ${o.run}${o.wait ? ' disabled' : ''}>Run</button></span></div>` };
+    return { look: o.open ? 'more' : 'card', html: `<div class="rcwords${l.length > 1 ? ' ml' : ''}">${runWords(left ? l.slice(0, -left).join('\n') : text)}</div>${left ? `<button class="rcmore" ${o.more}>${left} more lines</button>` : ''}<div class="rcfoot"><span class="rcinfo">${at}</span><span class="rcbtns">${runIcon('copy', 'Copy', o.copy)}${o.off ? `<span class="nd">${o.off}</span>` : `<button class="rcgo" ${o.run}${o.wait ? ' disabled' : ''}>Run</button>`}</span></div>` };
   }
-  const on = o.state === 'running' || o.state === 'waiting', does = on ? o.act : runIcon('again', 'Run again', `${o.run}${o.wait ? ' disabled' : ''}`), when = o.when ? `<span class="rcwhen">${o.when}</span>` : '';
+  const on = o.state === 'running' || o.state === 'waiting', does = o.off ? '' : on ? o.act : runIcon('again', 'Run again', `${o.run}${o.wait ? ' disabled' : ''}`), when = o.when ? `<span class="rcwhen">${o.when}</span>` : '';
   const line = (words, more) => `<div class="rcline"><span class="rcsign ${o.state}" role="img" aria-label="${RUN_SAYS[o.state]}">${RUN_ICON[o.state]}</span><span class="rcwords" ${o.more} role="button" tabindex="0" aria-expanded="${!!o.open}"${o.tip ? ` title="${runEsc(o.tip)}"` : ''}>${words}</span>${more}</div>`;
   if (!o.open) return { look: 'row', html: line(runEsc(runLine(o.cmd)), when + does) };
   return { look: 'open', html: `${line(runWords(text), '')}<div class="rcunder"><span class="rcinfo">${at}${at && when ? '<span class="rcsep">·</span>' : ''}${when}</span><span class="rcbtns">${runIcon('copy', 'Copy', o.copy)}${does}</span></div>${o.out || ''}` };
@@ -48,10 +48,10 @@ function runCopied(b) { b.innerHTML = RUN_ICON.done; b.classList.add('ok'); setT
 const runPicked = (b) => { const s = getSelection(); return !!s && !s.isCollapsed && b.contains(s.anchorNode); };
 
 /* ---------- From card to row ---------- */
-// It's laid out at once as it ends up. The old card's paper shrinks to the row's size and fades, its words go out and the row's
-// come in, and what's under it (or over it, at the end of the conversation) comes along from where it was, on the
-// conversation's spring. Several at a time add up, so one that turns midway goes on from where it is.
-// o: { holder(): the conversation, scroller(), key(el): which card it is, still (words.js), spring }
+// It's laid out at once as it ends up. The card's frame is gone at once and the row fades in; a card that shows more lines gets there with
+// its frame. What's under it (or over it, at the end of the conversation) comes along from where it was, as fast as the
+// conversation. Several at a time add up, so one that turns midway goes on from where it is.
+// o: { holder(): the conversation, scroller(), key(el): which card it is, still, takes, fade (FADE, words.js) }
 function runMover(o) {
   const cards = () => { const h = o.holder(); return h ? [...h.querySelectorAll('.runcard[data-look]')].filter((x) => !x.closest('.rghost')) : []; };
   // Where something is laid out, whatever moves it right now.
@@ -65,6 +65,8 @@ function runMover(o) {
     const l = cards();
     return l.length ? { wide: o.holder().clientWidth, l: new Map(l.map((x) => [o.key(x), size(x)])) } : null;
   }
+  // Whether one that was there looks another way now (run, say): then it's that which moves the conversation.
+  const turned = (a) => !!a && cards().some((x) => { const y = a.l.get(o.key(x)); return !!y && y.look !== x.dataset.look; });
   // After. by: how far the conversation glides by itself (it has set out already).
   function go(a, by = 0) {
     if (!a || o.still()) return;
@@ -76,41 +78,35 @@ function runMover(o) {
   }
   function slide(changed, by) {
     const first = changed.values().next().value, view = o.scroller().getBoundingClientRect();
+    const ms = o.takes(Math.max(Math.abs(by), Math.abs(first.a.y - first.b.y - by), ...[...changed.values()].map((c) => Math.abs(c.a.h - c.b.h))));
     let d = first.a.y - first.b.y - by; // what's over the first card moved as its top did; what's under one, as its bottom
     const each = (el, had) => {
       for (const x of el.children) {
         if (x.closest('.rghost')) continue;
         if (getComputedStyle(x).display === 'contents') { each(x, had); continue; }
         const mine = d - had, c = changed.get(x), r = x.getBoundingClientRect();
-        if (Math.abs(mine) > 0.5 && r.height && r.bottom > view.top - view.height && r.top < view.bottom + view.height) x.animate([{ transform: `translateY(${mine}px)` }, { transform: 'none' }], { duration: 360, easing: o.spring, composite: 'add' });
+        if (Math.abs(mine) > 0.5 && r.height && r.bottom > view.top - view.height && r.top < view.bottom + view.height) x.animate([{ transform: `translateY(${mine}px)` }, { transform: 'none' }], { duration: ms, composite: 'add' });
         if (c) d = c.a.y + c.a.h - c.b.y - c.b.h - by;
         else if (x.querySelector('.runcard[data-look]')) each(x, d);
       }
     };
     each(o.holder(), 0);
   }
-  const OUT = 'cubic-bezier(0.2, 0.8, 0.2, 1)', IN = 'cubic-bezier(0.4, 0, 1, 1)';
-  const comes = (el, wait = 0, ms = 240) => el && el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, delay: wait, easing: OUT, fill: 'backwards' });
+  const comes = (el) => el && el.animate([{ opacity: 0 }, { opacity: 1 }], o.fade);
   function turn({ a, b, el }) {
-    const paper = (x) => x === 'card' || x === 'more';
+    const paper = (x) => x === 'card' || x === 'more', px = (n) => `${n}px`;
     if (a.look === b.look && a.full === b.full) { comes(el.querySelector('.rcsign')); comes(el.querySelector('.rcwhen')); return; } // (how it goes changed, no more)
     if (!paper(a.look)) { comes(el.querySelector('.rcwords')); comes(el.querySelector('.rcout')); return; } // opened or closed
-    const g = document.createElement('div'), old = a.el, stays = paper(b.look), px = (n) => `${n}px`;
-    g.className = 'rghost'; g.inert = true; g.setAttribute('aria-hidden', 'true');
-    const p = document.createElement('div'); p.className = 'runcard'; p.dataset.paper = ''; g.append(p);
-    const how = { duration: stays ? 360 : 240, easing: stays ? o.spring : OUT, fill: 'both' };
-    p.animate([{ width: px(a.w), height: px(a.h), opacity: 1 }, { width: px(b.w), height: px(b.h), opacity: stays ? 1 : 0 }], how).onfinish = () => g.remove();
-    if (stays) el.animate([{ borderColor: 'transparent' }, { borderColor: 'transparent' }], how.duration); // (its frame is the paper's, on the way)
-    else {
-      for (const y of [old, ...old.querySelectorAll('*')]) for (const k of [...y.attributes]) if (k.name === 'id' || (k.name.startsWith('data-') && k.name !== 'data-look')) y.removeAttribute(k.name);
-      Object.assign(old.style, { position: 'absolute', left: '-1px', top: '-1px', width: px(a.w), minWidth: 0, maxWidth: 'none', margin: 0, borderColor: 'transparent', background: 'none' });
-      old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: IN, fill: 'forwards' });
-      p.append(old);
-    }
+    if (!paper(b.look)) { for (const y of el.children) comes(y); return; } // it runs: a row
+    const g = document.createElement('div'), p = document.createElement('div'), ms = o.takes(a.h - b.h);
+    comes(el.querySelector('.rcwords'));
+    if (!ms) return;
+    g.className = 'rghost'; g.inert = true; g.setAttribute('aria-hidden', 'true'); p.className = 'runcard'; p.dataset.paper = ''; g.append(p);
+    p.animate([{ width: px(a.w), height: px(a.h) }, { width: px(b.w), height: px(b.h) }], { duration: ms, fill: 'both' }).onfinish = () => g.remove();
+    el.animate([{ borderColor: 'transparent' }, { borderColor: 'transparent' }], ms); // (its frame is the paper's, on the way)
     el.append(g);
-    if (stays) comes(el.querySelector('.rcwords')); else for (const y of el.children) if (y !== g) comes(y, 80);
   }
-  return { was, go };
+  return { was, turned, go };
 }
 if (typeof module !== 'undefined') module.exports = { runHtml, runMover, runCopied, runPicked, runLine, runAt, runDir };
 if (typeof document !== 'undefined') document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.runcard .rcwords[role=button]')) { e.preventDefault(); e.target.click(); } });

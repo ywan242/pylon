@@ -9,6 +9,23 @@ function words(cmd) { // split like a shell, keeping quoted parts together
   return out;
 }
 const short = (x, n) => { x = String(x || '').replace(/\s+/g, ' ').trim(); return x.length > (n || 48) ? x.slice(0, (n || 48) - 1) + '…' : x; };
+// What a shell was given to run (/bin/zsh -lc "…", as Codex writes every command): the command itself, out of its quotes. They
+// may be of both kinds, one after the other ("a "'$b'), and one word has none. Anything else stays as it is.
+function bare(cmd) {
+  const s = String(cmd || ''), m = /^(?:\/bin\/)?(?:bash|zsh|sh) -l?c (?=\S)/.exec(s);
+  if (!m) return s;
+  let out = '', q = '';
+  for (let i = m[0].length; i < s.length; i++) {
+    const c = s[i];
+    if (c === q) q = '';
+    else if (q === "'") out += c;
+    else if (c === '\\' && (!q || /["\\$`\n]/.test(s[i + 1] || ''))) out += s[++i] || '';
+    else if (!q && (c === '"' || c === "'")) q = c;
+    else if (!q && /\s/.test(c)) return s; // (more than the one: the shell was given words of its own)
+    else out += c;
+  }
+  return q ? s : out;
+}
 // A command's set-up (cd somewhere, NAME=value) says nothing about what it does: shown without it.
 const tidy = (cmd) => String(cmd || '').replace(/^(\s*(cd\s+("[^"]*"|'[^']*'|\S+)|[A-Za-z_]\w*=("[^"]*"|'[^']*'|[^\s;&]*))\s*(;|&&)\s*)+/, '');
 // A command without the agent's own description, in plain words: what its telling part does
@@ -73,7 +90,7 @@ function describe(cmd, out, desc) {
   if (file) return { icon: file[1] === 'read' ? 'file' : 'edit', text: `${{ read: 'Read', edit: 'Edited', write: 'Wrote' }[file[1]]} ${file[2].split('/').pop()}` };
   const look = /^search ([\s\S]+)$/.exec(cmd);
   if (look) return { icon: 'find', text: `Searched for “${short(look[1], 40)}”` };
-  cmd = tidy(cmd);
+  cmd = tidy(bare(cmd));
   const w = words(cmd);
   if (w[0] !== 'pyl') {
     const main = desc ? '' : pylPart(cmd);
@@ -124,13 +141,18 @@ function describe(cmd, out, desc) {
     return { icon: 'read', text: { add: `Brought in ${short(act, 24)}`, say: `Asked ${short(to, 24)}`, round: 'Let the crew talk on', end: 'Ended the crew', remove: `${short(act, 24)} left` }[conn] || 'Looked at the crew' };
   }
   if (verb === 'agents' || verb === 'tasks') { // (tasks: as it was called)
+    if (conn === 'wait') {
+      const end = w.findIndex((x, i) => i > 2 && /^\d?[<>|;&]/.test(x)), on = w.slice(3, end < 0 ? undefined : end).filter((x) => !x.startsWith('-')), name = on.find((x) => !/^t[0-9a-f]{8}$/.test(x)), more = on.length - 1;
+      return { icon: 'read', text: !name ? `Waited for ${on.length === 1 ? 'another agent' : on.length ? `${on.length} agents` : 'other agents'}` : `Waited for ${short(name, 30)}${more ? ` and ${more} more` : ''}` };
+    }
     const did = conn === 'new' ? (verb === 'tasks' || w.includes('--once') ? 'Gave out a one-off job' : 'Made an agent') : { message: 'Wrote to another agent', find: 'Looked for what was said earlier', brief: 'Wrote down what a subagent should know', archive: 'Archived an agent', restore: 'Brought an agent back', show: 'Looked at what an agent did', tools: 'Asked for more tools' }[conn];
     return { icon: 'read', text: did || 'Looked at the agents' };
   }
   if (verb === 'pylon') return { icon: 'run', text: { test: 'Tried it in the test copy', sync: 'Got Pylon’s latest', update: 'Asked to update Pylon', errors: 'Looked at Pylon’s errors', log: 'Looked at Pylon’s log' }[conn] || 'Looked at Pylon' };
   if (verb === 'run') return { icon: 'run', text: `Ran ${short(act || 'a script', 32)}`, where: conn };
   if (PYL_AREA[verb]) return /^(list|ls|show|read|find|search|guide|shot)$/.test(conn || 'list') ? { icon: 'read', text: `Looked at ${PYL_AREA[verb]}` } : { icon: 'run', text: `Worked on ${PYL_AREA[verb]}` };
-  return { icon: 'run', text: short(w.slice(1).join(' '), 60), mono: true };
+  if (verb === 'changes') return { icon: 'read', text: 'Looked at what changed' };
+  return { icon: 'run', text: short(words(parts(cmd)[0]).slice(1).join(' '), 60), mono: true };
 }
 const SENT_CMD = /^\s*(?:\S*\/)?pyl (agents|tasks) (message|msg|say|reply)\b/;
 const sentHere = (t, s, i) => s.kind === 'cmd' && s.state !== 'run' && s.state !== 'error' && SENT_CMD.test(s.cmd || '') && parts(s.cmd).every((c) => SENT_CMD.test(c)) && /^(Sent to [^\n]+(\n|$))+$/.test(String(s.out || '').trim()) && t.steps.slice(i + 1, i + 12).some((x) => x.kind === 'sent');
@@ -198,13 +220,14 @@ function runningOf(t) {
 // The same in one line: { text, since, over: its turn is over and it waits for what still runs }.
 function nowOf(t) {
   if (t.status !== 'running') return null;
+  if (t.compacting) return { text: 'Compacting the conversation', since: t.compacting };
   const all = runningOf(t), of = (k) => all.filter((x) => x.kind === k), cmds = of('cmd'), help = of('helper'), left = of('left');
   if (cmds.length) return { text: cmds.length > 1 ? `${cmds.length} commands running` : cmds[0].text, since: cmds[0].since };
   if (help.length) return { text: help.length > 1 ? `${help.length} helpers at work` : '1 helper at work', since: help[0].since };
   if (left.length && t.left.over) return { text: left.length > 1 ? `${left.length} commands still running` : `Still running: ${left[0].text.replace(/^[A-Z](?=[a-z]+ing\b)/, (c) => c.toLowerCase())}`, since: left[0].since, over: true };
   const L = t.live, last = t.steps.filter((s) => !s.sub).pop();
   if (L) return { text: String(L.label || 'Thinking').replace(/…$/, '').replace(/^Working$/, 'Thinking'), since: L.since || 0 };
-  return !last || last.kind === 'you' ? { text: 'Starting', since: 0 } : { text: 'Thinking', since: (last.at || 0) + (last.ms || 0) };
+  return !last || last.kind === 'you' ? { text: 'Starting', since: (last && last.at) || 0 } : { text: 'Thinking', since: (last.at || 0) + (last.ms || 0) };
 }
 // The last steps of this turn that are over, the newest first.
 function beforeOf(t, n) {
@@ -318,4 +341,4 @@ const MAKES = {
 MAKES.app = MAKES.project;
 const makesIcon = (k) => { const [c, d] = Object.prototype.hasOwnProperty.call(MAKES, k) ? MAKES[k] : MAKES.note; return `<svg class="ft" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="24" height="24" rx="6" fill="${c}" stroke="none"/><path transform="translate(3 3) scale(.75)" d="${d}"/></svg>`; };
 const goIcon = '<svg class="fgo" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 8h9M8.800 4.300L12.500 8l-3.700 3.700"/></svg>';
-if (typeof module !== 'undefined') module.exports = { makesIcon, goIcon, SHOT, IS_SHOT, words, short, tidy, parts, pylPart, describe, sentHere, didList, KIND, sumText, ing, plain, gist, isLong, loose, runnable, shells, runFor, runBegun, lasting, runningOf, nowOf, beforeOf, startAt };
+if (typeof module !== 'undefined') module.exports = { makesIcon, goIcon, SHOT, IS_SHOT, words, short, bare, tidy, parts, pylPart, describe, sentHere, didList, KIND, sumText, ing, plain, gist, isLong, loose, runnable, shells, runFor, runBegun, lasting, runningOf, nowOf, beforeOf, startAt };

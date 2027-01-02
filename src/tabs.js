@@ -1,12 +1,15 @@
 'use strict';
 const { BaseWindow, WebContentsView, Menu, clipboard, dialog } = require('electron');
 const SHUT = require('./shut');
+const TELL = require('./page-tell');
 const path = require('path');
 const USE = require('./usage');
 
 const PARTITION = 'persist:browser';
-// Pylon's own pages are served on browser:// (see main.js); home is where an empty window starts.
+// Pylon's own pages are served on browser:// (see serve-main.js); home is where an empty window starts.
 const NEWTAB = 'about:blank'; // a tab an agent opens without an address
+const OUT = require('./app-out');
+const MK = require('./made-keys');
 const PAGE_PRELOAD = path.join(__dirname, 'page-preload.js');
 const POPUP_PRELOAD = path.join(__dirname, 'popup-preload.js');
 const MAX_LOGS = 500, MAX_REQS = 600;
@@ -81,7 +84,7 @@ function passkeyScript(touchID) {
 
 const PRINT_HELD = '(its print box, which was kept closed)';
 // A page that loads leaves the keyboard where it is (Electron would hand it over at each load, an agent's too, and what someone
-// was typing would go on in that page). It gets it when the user goes there: giveKeys and keysHere, main.js.
+// was typing would go on in that page). It gets it when the user goes there: giveKeys and keysHere, tabs-main.js.
 const KEYS_STAY = { focusOnNavigation: false };
 class Tab {
   // `adopt`: the options Chromium made for a page's popup (window.open), whose page it already
@@ -101,10 +104,12 @@ class Tab {
     this.view.setBackgroundColor(mgr.background());
     // Pages sit in a card with rounded corners (see the window's layer).
     if (mgr.radius && typeof this.view.setBorderRadius === 'function') this.view.setBorderRadius(mgr.radius);
+    const show = this.view.setVisible.bind(this.view);
+    this.view.setVisible = (on) => { show(on); TELL.look(this); };
     this.wc = this.view.webContents;
     this.wcId = this.wc.id; // (known once it's closed, too)
     // A link to a new tab: Chromium itself starts its first load, and hands it the keyboard whatever KEYS_STAY says. That
-    // once it goes back (main.js, where the keyboard is noted), unless it was given (toKeys).
+    // once it goes back (tabs-main.js, where the keyboard is noted), unless it was given (toKeys).
     this.opening = !!adopt;
     if (adopt) {
       this.wc.once('did-start-navigation', () => setImmediate(() => { this.opening = false; }));
@@ -406,12 +411,14 @@ class Tab {
     wc.on('page-title-updated', (e, t) => { this.title = t; this.titled = true; changed(); });
     wc.on('page-favicon-updated', (e, f) => {
       this.favicon = (f && f[0]) || '';
+      if (OUT.closed(wc) && /^https?:/i.test(this.favicon)) this.favicon = ''; // (the window would fetch it: app-out.js)
       this.mgr.onFavicon(wc.getURL(), this.favicon);
       changed();
     });
     wc.on('did-start-loading', changed);
+    wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) TELL.loading(this); });
     // A page with no title of its own doesn't keep the one before's.
-    wc.on('dom-ready', () => { this.domReady = Date.now(); if (!this.titled && !this.error && this.title) { this.title = ''; changed(); } });
+    wc.on('dom-ready', () => { this.domReady = Date.now(); TELL.look(this); if (!this.titled && !this.error && this.title) { this.title = ''; changed(); } });
     wc.removeAllListeners('-run-dialog');
     wc.on('-run-dialog', (info, callback) => this.onDialog(info, callback));
     wc.removeAllListeners('-cancel-dialogs'); // the page that asked has gone
@@ -425,6 +432,7 @@ class Tab {
     });
     wc.on('did-navigate', (e, url, code, text) => {
       this.worlds = {}; this.fworlds = {};
+      if (!this.guided) this.guideTyped = null; // (only now: the call that brought this page may carry what was typed)
       this.status = code; this.statusText = text || ''; this.titled = false;
       this.view.setBackgroundColor(this.mgr.background(url));
       this.mgr.onVisit(url);
@@ -460,11 +468,11 @@ class Tab {
     });
     // A page's new window opens as a tab, still linked to its opener (window.opener): a sign-in
     // popup ("Continue with Google") hands its result back that way, then closes itself.
-    wc.setWindowOpenHandler(({ disposition }) => ({
+    wc.setWindowOpenHandler(({ disposition, url }) => (!OUT.may(wc, url) ? { action: 'deny' } : {
       action: 'allow',
       outlivesOpener: true,
       overrideBrowserWindowOptions: { webPreferences: { ...KEYS_STAY, preload: POPUP_PRELOAD } },
-      createWindow: (options) => this.mgr.open(null, { adopt: options, activate: disposition !== 'background-tab', after: this, opener: this }).wc,
+      createWindow: (options) => { const t = this.mgr.open(null, { adopt: options, activate: disposition !== 'background-tab', after: this, opener: this }); OUT.opened(wc, t.wc); return t.wc; },
     }));
     // The page closed itself (window.close), or its opener did.
     wc.once('destroyed', () => { if (!this.mgr.win.isDestroyed() && this.mgr.get(this.id) === this) this.mgr.along(this, () => this.mgr.close(this.id, this.opener && this.mgr.get(this.opener.id) ? this.opener.id : undefined)); });
@@ -527,11 +535,11 @@ class Tab {
       const en = p.entry || {};
       this.log(en.level === 'warning' ? 'warn' : en.level, (en.text || '') + (en.url ? `  (${en.url})` : ''));
     } else if (method === 'Network.requestWillBeSent') {
-      const r = p.request || {}, kept = this.private;
+      const r = p.request || {}, kept = this.private || (this.guided && 'guide'), typed = MK.typedNow(this, r); // (the user's part: pyl web … guide)
       const prev = this.reqs.get(p.requestId);
       this.reqs.set(p.requestId, Object.assign(prev || {}, {
-        id: p.requestId, method: r.method, from: prev && !kept ? prev.from || prev.url : '', how: prev ? prev.how || prev.method : '', url: kept ? String(r.url).split(/[?#]/)[0] : r.url, kept, type: p.type || '', time: Date.now(),
-        post: r.postData && !kept ? r.postData.slice(0, 20000) : '', status: 0, mime: '', size: 0, done: false, failed: '',
+        id: p.requestId, method: r.method, from: prev && !kept ? prev.from || prev.url : '', how: prev ? prev.how || prev.method : '', url: kept ? String(r.url).split(/[?#]/)[0] : MK.hideTyped(this, String(r.url), true, typed || []), kept, typed, type: p.type || '', time: Date.now(),
+        post: r.postData && !kept ? MK.hideTyped(this, r.postData, true, typed || []).slice(0, 20000) : '', status: 0, mime: '', size: 0, done: false, failed: '',
         headers: r.headers || {}, // the ones the page set (pyl web fetch --like copies them; cookies are the browser's)
       }));
       if (this.reqs.size > MAX_REQS) this.reqs.delete(this.reqs.keys().next().value);
@@ -575,14 +583,14 @@ class Tab {
     return true;
   }
   // Its page loads in a moment (TabManager.loadLater), or at once when it's needed (wake). Until then it says where it's
-  // going and that it's loading, as a page on its way does. ready: just before it loads. asked: someone waits for it,
+  // going and that it's loading, as a page on its way does. asked: someone waits for it,
   // it isn't only its turn (wake(true)).
-  later(url, ready) {
+  later(url) {
     const wc = this.wc, own = { getURL: () => url, isLoading: () => true, isLoadingMainFrame: () => true };
     this.wanted = url;
     Object.assign(wc, own);
     const over = this.notLater = () => { if (!this.wake) return; this.wake = null; if (!wc.isDestroyed()) for (const k of Object.keys(own)) delete wc[k]; this.mgr.nextLater(); };
-    this.wake = (turn) => { if (!turn) this.asked = true; if (ready) ready(this); this.go(url); };
+    this.wake = (turn) => { if (!turn) this.asked = true; this.go(url); };
     wc.once('did-start-navigation', over); // (sent somewhere else meanwhile)
     wc.once('destroyed', over);
   }
@@ -678,7 +686,7 @@ class TabManager {
     this.list.splice(at > 0 ? at : this.list.length, 0, t);
     this.win.contentView.addChildView(t.view);
     t.view.setVisible(false);
-    if (o.later) { t.later(url, o.ready); this.changed(true); return t; }
+    if (o.later) { t.later(url); this.changed(true); return t; }
     if (!o.adopt) t.go(url || NEWTAB);
     if (placed) this.onPlaced(t);
     // (A page that isn't on screen doesn't bring what it opens on screen.)

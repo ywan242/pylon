@@ -30,7 +30,7 @@ function sealFor(sub, text, test) {
 }
 function signed(keys, endpoint) {
   const p = un(keys.pub), key = crypto.createPrivateKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: b64u(p.subarray(1, 33)), y: b64u(p.subarray(33)), d: keys.priv } });
-  const say = [{ typ: 'JWT', alg: 'ES256' }, { aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: 'https://pylonapp.dev' }].map((x) => b64u(JSON.stringify(x))).join('.');
+  const say = [{ typ: 'JWT', alg: 'ES256' }, { aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: 'https://runpyl.com' }].map((x) => b64u(JSON.stringify(x))).join('.');
   return `vapid t=${say}.${b64u(crypto.sign('sha256', Buffer.from(say), { key, dsaEncoding: 'ieee-p1363' }))}, k=${keys.pub}`;
 }
 // → 'ok', 'gone' (the phone doesn't take them any more), or why it didn't go.

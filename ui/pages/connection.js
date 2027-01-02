@@ -5,7 +5,6 @@
 const ID = params.get('id');
 const V = { d: null, replacing: false, checking: false, test: '', allTasks: false, edit: '', more: '' };
 
-// What agents ask before here, besides the task's mode: only ever more.
 const KIND = { web: 'Website', api: 'API', ssh: 'SSH', app: 'App' };
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
 const XMARK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>';
@@ -281,7 +280,6 @@ document.addEventListener('click', async (e) => {
       try { const d = await call('conn-key', ID); V.d = d; V.test = d.test || ''; if (d.test) toast(d.test); } finally { V.checking = false; render(); }
       break;
     }
-    case 'approval-settings': call('settings', 'approval'); break;
     case 'memo-open': call('memo-open', ID); break;
     case 'setup': b.disabled = true; call('conn-setup', ID); break;
     case 'edit-addr': V.addr = true; render(); setTimeout(() => { const f = document.querySelector('#addrForm input'); if (f) f.focus(); }, 0); break;
@@ -328,7 +326,6 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && (V.replacing || V.pwForm || V.addr)) { V.replacing = false; V.pwForm = false; V.addr = false; render(); }
 });
 // The memo, the tasks and the state change as agents work; not while you type.
-let again = null;
 const filling = () => V.replacing || V.pwForm || V.addr || !!FIELDS[(document.activeElement || {}).id];
 // Meanwhile only the box at the top is kept up to date: it says when the setup needs them.
 async function loadBox() {
@@ -340,16 +337,15 @@ async function loadBox() {
   t.innerHTML = setupBox(V.d.conn);
   if (t.firstElementChild) was.replaceWith(t.firstElementChild);
 }
-const soon = () => { clearTimeout(again); again = setTimeout(() => (filling() ? loadBox() : load()), 150); };
-// They're at something here: Pylon asks before it brings the conversation forward (comeForward, main.js).
+const soon = settle(() => (filling() ? loadBox() : load()), 150);
+// They're at something here: Pylon asks before it brings the conversation forward (comeForward, connections-main.js).
 function atIt() {
   const a = document.activeElement;
   return !!(DOWN || filling() || V.edit || V.checking || V.connecting || V.more.trim() || (a && a.matches('input:not([type=checkbox]), textarea, select')) || document.querySelector('dialog[open], [role=dialog]:not([hidden]), [role=menu]:not([hidden])'));
 }
 api.on('memo', (id) => { if (id === ID) soon(); });
 api.on('hooks', () => soon()); // a watch looked, or a hook on it changed
-api.on('tasks', soon);
+api.on('tasks', () => soon());
 api.on('pyl', (st) => { const c = st.conns.find((x) => x.id === ID); if (V.d && c && (c.state !== V.d.conn.state || c.stateNote !== V.d.conn.stateNote || c.name !== V.d.conn.name || JSON.stringify(c.setup) !== JSON.stringify(V.d.setup))) soon(); });
-setInterval(() => { if (V.d && V.d.setup && V.d.setup.state === 'running' && !filling()) render(); }, 20000); // “4 min so far”
-api.on('gate', soon);
+every(20000, () => { if (V.d && V.d.setup && V.d.setup.state === 'running' && !filling()) render(); }); // “4 min so far”
 load();

@@ -7,7 +7,7 @@ const ROW = {
   hold: 800, // each message stays this long at least; then the newest shows, those in between never do
   mac: { max: 360, left: 30, right: 30, gap: 8, time: 74 }, // left: before the words; right: the arrow; gap: before the time; time: room kept for it
   phone: { max: 320, left: 32, right: 34, gap: 10, time: 44 },
-  spring: 'cubic-bezier(0.25, 0.2, 0.15, 0.95)', out: 'cubic-bezier(0.2, 0.8, 0.2, 1)', in: 'cubic-bezier(0.4, 0, 1, 1)',
+  ms: 100, up: 6, // the words before go up so far as they fade, and the new ones come from as far below, together
 };
 // Never the last word before the dots.
 const HANGS = /^(a|an|the|of|on|in|to|and|or|with|for|at|by|from|its|every|·|–|—|-|&|\+)$/i;
@@ -47,7 +47,8 @@ function fitWords(text, room, wide, dots) {
 }
 
 // o: { at(): what holds it, kind: 'mac' or 'phone', arrow: its svg, less, still (words.js) }
-// → { set(id, now), end() }. id: the conversation; now: null (nothing runs), or { text, time ('': none yet), over (its turn is over,
+// → { set(id, now), end() }. id: the conversation; now: null (nothing runs), or { text, since (when it began, 0: not known),
+//   clock(ms) (how long that is, in words; with none, ''), over (its turn is over,
 //   it only waits), mark (HTML in place of the crystal), open, data (its data- attributes when it can be clicked), tip }
 function rowMover(o) {
   const Z = ROW[o.kind];
@@ -60,7 +61,7 @@ function rowMover(o) {
     el.type = 'button';
     mk.append(gem()); ar.innerHTML = o.arrow; me.setAttribute('aria-hidden', 'true');
     ly.append(w, t); el.append(mk, ly, ar, me);
-    return { el, mk, ly, w, t, me, now: null, next: null, words: [], slot: 0, since: 0, wide: 0, mark: '', max: 0 };
+    return { el, mk, ly, w, t, me, now: null, next: null, from: 0, words: [], slot: 0, since: 0, wide: 0, mark: '', max: 0 };
   }
   // Words of the text that fit now.
   function fit(text) {
@@ -80,9 +81,9 @@ function rowMover(o) {
     if (to === R.wide) return;
     R.wide = to; R.el.style.width = `${to}px`;
     if (R.go) R.go.cancel();
-    R.go = Math.abs(from - to) > 0.5 && !o.still() ? R.el.animate([{ width: `${from}px` }, { width: `${to}px` }], { duration: 360, easing: ROW.spring }) : null;
+    R.go = Math.abs(from - to) > 0.5 && !o.still() ? R.el.animate([{ width: `${from}px` }, { width: `${to}px` }], ROW.ms) : null;
   }
-  // The words, from the one that changed on. moves: the old ones go up and the new ones come from below.
+  // The words, from the one that changed on. moves: the old ones go up as the new ones come from below.
   function say(text, moves) {
     const to = fit(text), was = R.words;
     let k = 0;
@@ -94,7 +95,7 @@ function rowMover(o) {
       for (const b of was.slice(k)) put(b, b.getBoundingClientRect().left);
       if (R.t.textContent) put(R.t, R.t.getBoundingClientRect().left);
       R.ly.append(old);
-      const a = old.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-6px)' }], { duration: 100, easing: ROW.in, fill: 'forwards' });
+      const a = old.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateY(${-ROW.up}px)` }], { duration: ROW.ms, fill: 'forwards' });
       a.onfinish = a.oncancel = () => old.remove();
     }
     R.words = was.slice(0, k);
@@ -103,26 +104,26 @@ function rowMover(o) {
       if (i) R.w.append(' ');
       if (i >= k) {
         const b = part('rw'); b.textContent = x; R.words.push(b);
-        if (!quiet) b.animate(lo ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], lo ? 100 : { duration: 240, delay: 100 + Math.min(i - k, 4) * 30, easing: ROW.out, fill: 'backwards' });
+        if (!quiet) b.animate([{ opacity: 0, transform: lo ? 'none' : `translateY(${ROW.up}px)` }, { opacity: 1, transform: 'none' }], ROW.ms);
       }
       R.w.append(R.words[i]);
     });
   }
-  // The time: its room opens, then it fades in; after that its digits just change. The room only grows during one message.
+  // The time fades in as its room opens; after that its digits just change. The room only grows during one message.
   function clock(time, moves) {
     if (R.t.textContent === time) return;
     const first = !R.t.textContent;
     R.t.textContent = time;
     const w = time ? Math.ceil(width(R.t)) + Z.gap : 0;
     if (w > R.slot) { R.slot = w; if (w > Z.time) say(R.now.text, false); } // (longer than the room kept: a word less)
-    if (first && moves && !document.hidden) R.t.animate([{ opacity: 0 }, { opacity: 1 }], o.less() ? 100 : { duration: 240, delay: 120, easing: ROW.out, fill: 'backwards' });
+    if (first && moves && !document.hidden) R.t.animate([{ opacity: 0 }, { opacity: 1 }], ROW.ms);
   }
   function mark(html, moves) {
     if (R.mark === html) return;
     R.mark = html;
     if (html) R.mk.innerHTML = html; else R.mk.replaceChildren(gem());
     R.mk.classList.toggle('in', !!html);
-    if (html && moves && !o.still()) R.mk.firstElementChild.animate([{ opacity: 0, transform: 'scale(0.6)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.3, 1.4, 0.5, 1)' });
+    if (html && moves && !document.hidden) R.mk.firstElementChild.animate([{ opacity: 0 }, { opacity: 1 }], ROW.ms);
   }
   // What a click does is always what runs now, whatever the words still say.
   function use(now) {
@@ -135,6 +136,8 @@ function rowMover(o) {
   }
   function show(now, moves) {
     const same = R.now && R.now.text === now.text;
+    // The time is there from the first second, and goes on for as long as the words stay: “Thinking” may be several thoughts.
+    R.from = same && R.from && now.since ? Math.min(R.from, now.since) : now.since || 0;
     R.now = now; R.next = null; clearTimeout(T);
     if (!same) {
       R.el.setAttribute('aria-label', now.text);
@@ -143,7 +146,7 @@ function rowMover(o) {
     }
     mark(now.mark || '', moves);
     R.el.classList.toggle('over', !!now.over); // (the crystal rests: it only waits)
-    clock(now.time || '', moves);
+    clock(now.clock ? now.clock(R.from) : '', moves);
     size(moves);
   }
 
@@ -163,7 +166,7 @@ function rowMover(o) {
     const wait = R.now && R.now.text !== now.text ? ROW.hold - (performance.now() - R.since) : 0;
     if (wait > 0) { R.next = now; clearTimeout(T); T = setTimeout(() => { if (R && R.next) show(R.next, true); }, wait); return; }
     show(now, !fresh && !!R.now);
-    if (fresh && !other && !document.hidden) R.el.animate([{ opacity: 0, transform: o.less() ? 'none' : 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: o.less() ? 100 : 160, easing: ROW.out });
+    if (fresh && !other && !document.hidden) R.el.animate([{ opacity: 0 }, { opacity: 1 }], ROW.ms);
   }
   // Another width: at once.
   function refit(max) {
@@ -183,7 +186,7 @@ function rowMover(o) {
     clearTimeout(T); R = null;
     el.inert = true; el.setAttribute('aria-hidden', 'true');
     for (const k of Object.keys(el.dataset)) delete el.dataset[k];
-    const a = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: ROW.in, fill: 'forwards' });
+    const a = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ROW.ms, fill: 'forwards' });
     a.onfinish = a.oncancel = () => el.remove();
   }
   function end() { clearTimeout(T); if (R) R.el.remove(); R = null; }

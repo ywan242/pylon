@@ -8,11 +8,15 @@ const MOST = 6; // lines in "What it can do now" and "Not tested"
 const line = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n || 160);
 
 const few = (s) => { const t = line(s); return t.length <= 24 ? t : t.slice(0, 25).replace(/\s+\S*$/, '').slice(0, 24); }; // whole words
+// The start of what an agent wrote, in whole words.
+const startOf = (s, n) => { const t = line(s, 1e6); return t.length <= n ? t : t.slice(0, n).replace(/\s+\S*$/, '').replace(/[\s.,;:(–-]+$/, '') + '…'; };
+// What a setup is called when the agent that asked for it gave it no name: its first sentence, or the start of that.
+const titleOf = (use) => { const t = startOf(String(use || '').trim().split(/\n|[.;:!?](?=\s|$)/)[0], 48); return t ? t[0].toUpperCase() + t.slice(1) : 'New connection'; };
 
 module.exports = ({ conns, who, asks }) => {
   const set = (c, patch) => conns.update(c.id, { setup: patch && Object.assign({}, c.setup, patch) });
   const of = (task) => conns.list().filter((c) => c.setup && c.setup.task === task);
-  const working = (t) => t.status === 'running' || (t.queue || []).length > 0 || (!!t.interrupted && !!t.cut && Date.now() - t.cut.at < 10 * 60000); // cut off by a restart: it carries on (resumeCut, main.js)
+  const working = (t) => t.status === 'running' || (t.queue || []).length > 0 || (!!t.interrupted && !!t.cut && Date.now() - t.cut.at < 10 * 60000); // cut off by a restart: it carries on (resumeInterrupted, run-main.js)
 
   // Where it is: ready, running, needs (the user), or stopped (it ended and never said it's ready).
   function stateOf(c) {
@@ -29,7 +33,7 @@ module.exports = ({ conns, who, asks }) => {
     const s = c.setup, state = stateOf(c);
     if (!state) return null;
     const t = conns.task(s.task);
-    return { state, task: s.task, who: t ? who(t) : 'An agent', agent: !!t && t.kind === 'agent', open: !!t, unseen: !!s.unseen, was: (s.works || []).length > 0, at: s.at, doneAt: s.doneAt || 0, now: s.now || '', more: s.more || '',
+    return { state, task: s.task, who: t ? who(t) : 'An agent', agent: !!t && t.kind === 'agent', title: t && t.titled ? t.name : '', open: !!t, unseen: !!s.unseen, askers: ((t && t.setup && (t.askers || (t.from && [t.from]))) || []).map((a) => a.id), was: (s.works || []).length > 0, at: s.at, doneAt: s.doneAt || 0, now: s.now || '', more: s.more || '',
       ask: state === 'needs' ? asks(t) : null, short: state === 'stopped' ? s.short || '' : '',
       aside: state === 'needs' && !!s.aside && s.aside === asked(c), // put away in the left panel
       list: ['running', 'needs'].includes(state) || (state === 'stopped' && !!s.unseen), // under Being set up on the Connections page (one that stopped: until it's opened or put away)
@@ -76,4 +80,4 @@ module.exports = ({ conns, who, asks }) => {
     seen(is) { let n = 0; for (const c of conns.list()) if (c.setup && c.setup.unseen && is(c)) { set(c, { unseen: false }); n++; } return n; },
   };
 };
-module.exports.MOST = MOST;
+Object.assign(module.exports, { MOST, startOf, titleOf });

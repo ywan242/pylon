@@ -3,24 +3,24 @@
 // in a window of the agent's own that nobody sees (a screen, as a device has: screens.js). What it
 // changes there is changed for everyone; what the user has on screen stays as it is.
 //
-// A page asks Pylon for things by name (main.js, pageCommand and command), so what an agent may press is
+// A page asks Pylon for things by name (pages-commands.js, pageCommand and command), so what an agent may press is
 // decided there, whatever the button looks like: FREE goes on; NEVER is the user's alone, each with why;
 // all else, also what is new and not listed here, asks the user on one card.
 
 const list = (s) => new Set(s.trim().split(/\s+/));
 // Looking, going somewhere, and what an agent may do with its own commands anyway.
 const FREE = list(`
-  prefs state side-hidden dock-card settings settings-open email home svc-open svc-rename app-pin apps-mine app-open app-get show-src add-conn conns conn-get conn-pace
+  prefs state side-hidden dock-high settings home svc-open apps-mine app-open app-get show-src add-conn conns conn-get conn-pace
   ws-list ws-here archived-list new-ws choose-conns new-agent ws-home ws-switch conns-filter conns-ws-check conn-check conn-open
-  memo-set memo-get memo-open conn-setup-open conn-setup-aside conn-setup-seen task-how task-get task-drawn pane pane-keep pane-earlier pane-nav pane-open pane-menu pane-back pane-away float-size agent-open project-get
+  memo-set memo-get memo-open conn-setup-open conn-setup-aside conn-setup-seen task-how task-get task-drawn pane pane-keep pane-earlier pane-nav pane-open pane-menu pane-back pane-away float-size agent-open project-get project-jobs project-job project-job-open project-job-asked
   project-open project-play mem-get frame draft-held devices-state devices-open framed frame-act shot tasks-recent attach-card thing-pic thing-open attach-thumb
-  attach-full attach-open cards-list apps-glance sheets-list share-get sheets-show sheet-open sheet-data sheet-op sheet-undo sheet-copy cal-state cal-parse cal-add cal-change cal-show
-  cal-new-calendar files-list shelf-list shelf-search shelf-open shelf-view shelf-pin shelf-rename shelf-files shelf-key files-history files-undo files-pin files-search files-parts
+  attach-full attach-open cards-list apps-glance sheets-list share-get sheets-show sheet-open sheet-data sheet-op sheet-undo sheet-copy cal-state cal-show
+  files-list shelf-list shelf-search shelf-open shelf-view shelf-rename shelf-files pin-items pin-open files-history files-undo files-pin files-search files-parts
   files-open files-close notes-search notes-list note-get note-save unsaved note-open notes-folder designs-list design-get design-change-point design-change-focus comment-show
   comment-point design-open videos-list video-cover video-get video-open dashboards-list dash-get dash-open dash-discard dash-tile-set dash-refresh dash-stop access-get hooks-list conn-hooks look-show look-open file-info
   task-pane-close task-doing task-show ask-writing needs-list needs-past needs-past-open agents-ready settings-get status cli-info memos open-conn open-list open-task vault-list privacy-info
-  usage-get update-check images-ready setup-list about welcome-icon copy row-copy
-  note-layout vbar-size overlay side-keys navigate back forward reload tab-select tab-close row-conn-go row-task-files devices-menu voice-times site-suggest
+  usage-get google-state account-state account-more setup-list about welcome-icon copy
+  note-layout vbar-size overlay side-keys navigate back forward reload tab-select tab-close row-task-files devices-menu voice-times talk-ready site-suggest
   ws-memory agent-memory test-log`);
 const YES = 'That’s the user’s answer to give: Pylon asked them, not you.';
 const WORDS = 'What’s sent there counts as the user’s own words. Write to an agent with pyl agents message, or say it in your answer.';
@@ -28,17 +28,17 @@ const SECRET = 'Passwords, keys and cards stay between the user and Pylon’s va
 const DOOR = 'Who gets into this Pylon is the user’s to say: pyl devices connect puts the code and the question on a card.';
 const TERM = 'A terminal of Pylon’s runs outside your own limits. Run commands in your shell; for a server, pyl ssh.';
 const NEVER = new Map([
-  [YES, 'dash-keep prompt-answer task-answer task-signin task-pay task-key login-code login-tab'],
-  [WORDS, 'task-reply task-send-now crew-talk files-ask files-task dash-ask look-ask look-task-open design-task cal-task ws-start design-change-reply design-change-stop comment-undo app-comment conn-setup conn-setup-more project-fix voice-start voice-stop voice-take voice-level'],
-  [SECRET, 'vault-reveal vault-copy vault-add vault-update cards-add cards-update cards-rules conn-secret conn-renew conn-key conn-ssh-password copy-token token-new'],
+  [YES, 'dash-keep prompt-answer task-answer task-signin task-pay task-key login-code login-tab google-begin google-cancel account-remove account-google account-ask account-again account-code account-new account-cancel account-out account-ways'],
+  [WORDS, 'task-reply task-send-now crew-talk files-ask files-task dash-ask look-ask look-task-open design-task cal-task ws-start design-change-reply design-change-stop comment-undo app-comment conn-setup conn-setup-more project-fix talk-begin voice-start voice-soon voice-stop voice-take voice-level'],
+  [SECRET, 'vault-reveal vault-copy vault-add vault-update cards-add cards-update cards-rules conn-secret conn-renew conn-key conn-ssh-password token-new'],
   [DOOR, 'device-offer device-phone device-answer device-offer-end device-link device-link-copy device-link-cancel device-link-join device-join device-join-end'],
   [TERM, 'term-open term-start term-input term-resize term-close task-run-cmd'],
 ].flatMap(([why, l]) => l.split(' ').map((c) => [c, why])));
 // Settings that only change how Pylon looks and works; the others say what agents may do.
-const LOOKS = list('theme uiText pageZoom tabsAt tabs newTab search suggest restoreTabs agent models efforts crewModel subagentModel panelHidden keepAwake yourName unpinnedApps imageWith');
+const LOOKS = list('theme uiText pageZoom tabsAt tabs newTab search suggest restoreTabs agent models efforts crewModel subagentModel panelHidden keepAwake yourName imageWith');
 
-// Free where the agent works, asked elsewhere: what each is about is in `here` (main.js, uiHere), as for pyl's own commands.
-const HERE = list('agent-new project-new project-rename conn-rename conn-about row-conn-rename row-task-rename cal-pause conn-setup-go');
+// Free where the agent works, asked elsewhere: what each is about is in `here` (operate-main.js, uiHere), as for pyl's own commands.
+const HERE = list('agent-new project-new project-rename conn-rename conn-about row-task-rename conn-setup-go');
 
 // → { ok }, { skip } (nothing done, nothing said), { no: why } or { ask }
 function may(cmd, arg, here) {
@@ -49,7 +49,6 @@ function may(cmd, arg, here) {
   if (HERE.has(cmd)) return here && here(cmd, arg || {}) ? { ok: true } : { ask: true };
   if (NEVER.has(cmd)) return { no: NEVER.get(cmd) };
   if (cmd === 'settings-set') return LOOKS.has(String((arg || {}).key).split('.')[0]) ? { ok: true } : { ask: true };
-  if (cmd === 'email-do' && ['cancel', 'again'].includes(String((arg || {}).what))) return { ok: true };
   return FREE.has(cmd) ? { ok: true } : { ask: true };
 }
 // A menu's lines act by themselves, not by a name a page asks with: those that only open or name something go on.
@@ -60,6 +59,7 @@ function inPage(what, a, b, c) {
   const W = window.__ui || (window.__ui = { refs: new Map(), of: new WeakMap(), n: 0, pre: '' });
   const seen = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && !(s.opacity === '0' && s.pointerEvents === 'none'); };
   const flat = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const hid = (e) => e.type === 'password' || e.autocomplete === 'one-time-code'; // (never said what's in it)
   const CTL = 'button, a[href], input, textarea, select, summary, [role=button], [role=switch], [role=tab], [role=checkbox], [role=menuitem], [contenteditable=true], [contenteditable=""], [data-do], [data-act], [tabindex]:not([tabindex="-1"]), .trow, .row[data-id]';
   const row = (e) => { const r = e.closest('.row, li, label'); const t = r && (r.querySelector('.t') || r); return t ? flat(t.innerText).slice(0, 80) : ''; };
   const name = (e) => flat(e.getAttribute('aria-label') || (/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) ? (e.labels && e.labels[0] && e.labels[0].innerText) || e.placeholder : e.innerText) || e.title || row(e)).slice(0, 120);
@@ -72,7 +72,7 @@ function inPage(what, a, b, c) {
     if (on) s.push(on === 'true' ? 'on' : 'off');
     if (e.getAttribute('aria-selected') === 'true' || e.getAttribute('aria-current')) s.push('chosen');
     if (e.tagName === 'SELECT') s.push(`now “${flat((e.selectedOptions[0] || {}).text)}”, of: ${[...e.options].map((o) => flat(o.text)).join(' | ').slice(0, 400)}`);
-    else if (kind(e) === 'field') { const v = e.type === 'password' ? (e.value ? '(filled in)' : '') : flat(e.isContentEditable ? e.innerText : e.value).slice(0, 200); s.push(v ? `“${v}”` : 'empty'); }
+    else if (kind(e) === 'field') { const v = hid(e) ? (e.value ? '(filled in)' : '') : flat(e.isContentEditable ? e.innerText : e.value).slice(0, 200); s.push(v ? `“${v}”` : 'empty'); }
     return s.length ? ` (${s.join(', ')})` : '';
   };
   const keys = (at, k) => {
@@ -86,7 +86,7 @@ function inPage(what, a, b, c) {
     const out = [], walk = (n) => {
       if (n.nodeType === 3) { out.push(n.nodeValue); return; }
       if (n.nodeType !== 1 || !seen(n) && getComputedStyle(n).display !== 'contents' || /^(BUTTON|SVG|svg|STYLE|SCRIPT)$/.test(n.tagName)) return;
-      if (/^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName)) { const v = n.type === 'password' ? '' : n.type === 'checkbox' || n.type === 'radio' ? (n.checked ? 'on' : 'off') : n.tagName === 'SELECT' ? (n.selectedOptions[0] || {}).text : n.value; out.push(v ? `“${flat(v).slice(0, 120)}”` : '(empty)'); return; }
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName)) { const v = hid(n) ? '' : n.type === 'checkbox' || n.type === 'radio' ? (n.checked ? 'on' : 'off') : n.tagName === 'SELECT' ? (n.selectedOptions[0] || {}).text : n.value; out.push(v ? `“${flat(v).slice(0, 120)}”` : '(empty)'); return; }
       for (const c of n.childNodes) walk(c);
       if (!/^inline/.test(getComputedStyle(n).display)) out.push('\n');
     };
@@ -104,7 +104,7 @@ function inPage(what, a, b, c) {
     for (let x = e.parentElement, n = 0; !o && x && x !== document.body && n < 6; x = x.parentElement, n++) if ([...x.querySelectorAll(typed)].some(seen)) o = x;
     if (!o) return '';
     return [...(o === e ? [e] : o.querySelectorAll(typed))].filter(seen).slice(0, 8).map((x) => {
-      const v = x.type === 'password' ? '(hidden)' : x.tagName === 'SELECT' ? (x.selectedOptions[0] || {}).text : x.value, was = x.tagName === 'SELECT' || x.type === 'password' ? '' : x.defaultValue;
+      const v = hid(x) ? '(hidden)' : x.tagName === 'SELECT' ? (x.selectedOptions[0] || {}).text : x.value, was = x.tagName === 'SELECT' || hid(x) ? '' : x.defaultValue;
       return `${name(x)}: ${was && was !== v ? `“${flat(was).slice(0, 150)}” → ` : ''}${v ? `“${flat(v).slice(0, 300)}”` : '(empty)'}`;
     }).join('\n');
   };
@@ -194,7 +194,7 @@ function inPage(what, a, b, c) {
     return { label, row: said };
   }
   if (what === 'type') {
-    if (e.type === 'password') return { none: 'A password is typed by the user, or by Pylon from its vault.' };
+    if (hid(e)) return { none: 'A password is typed by the user, or by Pylon from its vault.' };
     e.focus();
     if (e.tagName === 'SELECT') return { none: 'That’s a choice: use select.' };
     const clear = c && c.clear, whole = clear || e.isContentEditable ? b : e.value + b;
@@ -234,4 +234,4 @@ class Place {
 }
 const lines = (items, at) => items.flatMap((i) => (i.t === 'separator' || !i.l ? [] : [Object.assign({ path: i.p, say: at ? `${at} › ${i.l}` : i.l }, i)].concat(i.s ? lines(i.s, i.l) : [])));
 
-module.exports = { may, mayPick, code, Place, lines, FREE, NEVER };
+module.exports = { may, mayPick, code, Place, lines, FREE, NEVER, HERE };

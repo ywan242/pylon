@@ -48,7 +48,7 @@ function drawSide() {
   side.classList.toggle('open', !!c);
   side.setAttribute('aria-hidden', c ? 'false' : 'true');
   document.querySelector('.main').classList.toggle('withside', !!c);
-  if (!c) return; // what it showed stays while it slides out
+  if (!c) return;
   const r = c.rules;
   $('side').innerHTML = `<div class="top"><h2>Card settings</h2>${savedTag()}<button class="ui-button ui-icon-button" data-cact="shut" aria-label="Close">${CLOSE}</button></div>`
     + `<div class="plastic" style="background:${COLORS[c.brand] || COLORS.Card}"><div class="r"><span>${esc(c.title)}</span><b>${SHORT[c.brand] || ''}</b></div>`
@@ -149,7 +149,7 @@ function sheet(c, toBill) {
         if (val('number').replace(/\D/g, '').length < 12) return err('Type the whole card number.');
         C.pick = await call('cards-add', { title: val('title'), fields: { number: val('number'), exp: val('exp'), name: val('name'), cvc: val('cvc') }, address });
       }
-    } catch (e) { return err(String(e.message || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')); }
+    } catch (e) { return err(String(e.message || e)); }
     load();
     return true;
   };

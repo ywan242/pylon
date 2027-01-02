@@ -2,11 +2,11 @@
 // Voice, the window's side (src/voice.js has the rest): the microphone and the speaker over WebRTC.
 // It makes the offer; Pylon starts the session with Codex and hands back the answer. GPT-Live hears
 // the microphone and talks through the speaker; its events come over the 'oai-events' channel.
-// Voice.start() with the microphone; Voice.start({ wav: <base64> }) plays that instead (for tests).
+// Voice.start() with the microphone ({ to }: with that agent); Voice.start({ wav: <base64> }) plays that instead (for tests).
 (() => {
   const V = { pc: null, audio: null, mic: null, ctx: null, meter: null, state: 'off', said: [] };
   // How loud the user (me) and Pylon (it) are, 0 to 1, a few times a second: for the bar's level
-  // and the mic's Speaking…; and so voice knows someone is still talking.
+  // and so voice knows someone is still talking.
   function meter(mine, theirs) {
     const ctx = new AudioContext();
     const an = (stream) => { const a = ctx.createAnalyser(); a.fftSize = 512; ctx.createMediaStreamSource(stream).connect(a); return a; };
@@ -15,7 +15,6 @@
     A.listen = (stream) => { A.it = an(stream); };
     A.timer = setInterval(() => {
       const l = { me: lvl(A.me), it: lvl(A.it) };
-      document.dispatchEvent(new CustomEvent('pylon-voice-level', { detail: l }));
       api.invoke('voice-level', l);
     }, 150);
     return A;
@@ -56,7 +55,7 @@
     pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(pc.connectionState) && V.pc === pc) stop(); };
     await pc.setLocalDescription(await pc.createOffer());
     const through = new Promise((y) => { pc.addEventListener('connectionstatechange', () => { if (pc.connectionState === 'connected') { ms.connected = Math.round(performance.now() - t0); y(true); } }); setTimeout(() => y(false), 10000); });
-    const sdpP = api.invoke('voice-start', { sdp: pc.localDescription.sdp, test: !!(o && o.wav) });
+    const sdpP = api.invoke('voice-start', { sdp: pc.localDescription.sdp, to: (o && o.to) || '', test: !!(o && o.wav) });
     sdpP.catch(() => {}); // (taken below)
     let stream;
     // Not allowed yet: Pylon asks macOS for it as the call starts; then once more.
@@ -96,7 +95,7 @@
   }
   async function stop() {
     stopMedia();
-    // The mic says so at once, also when Pylon hadn't begun yet.
+    // It's off at once, also when Pylon hadn't begun yet.
     V.state = 'off';
     document.dispatchEvent(new CustomEvent('pylon-voice', { detail: { type: 'state', state: 'off' } }));
     await api.invoke('voice-stop');

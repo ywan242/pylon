@@ -2,6 +2,7 @@
 // What waits for the user, away from the agent's own page: on Needs you (home.js). Main says what's there
 // (needs-list); a card here answers as the one over the message box does (task.js), with nothing picked
 // beforehand and no number keys.
+/* global sendQ, paneShow, reload, renderNeeds */ // each only on one of its two pages (task.js, home.js): asked for first
 const NC = { on: new Map(), at: new Map() }; // what's ticked in one with several to pick; the counting ones
 const needKey = (c) => `${c.task} ${c.q}`;
 const NTICK = '<svg class="ok" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
@@ -178,7 +179,7 @@ document.addEventListener('click', (e) => {
   const { id, q } = askOf(b.closest('.ask')), here = typeof T !== 'undefined' ? T.id : '';
   (b.dataset.nfile ? window.browser.invoke('attach-open', { id: here, path: b.dataset.nfile, alone: !here }) : window.browser.invoke('thing-open', { id, q, key: b.dataset.nthing, beside: here }))
     .then((r) => { if (here && r && r.tab) { paneShow(r.tab); } if (here) reload(); })
-    .catch((err) => toast(String((err && err.message) || err).replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '')));
+    .catch((err) => toast(String((err && err.message) || err)));
 });
 // Something to do on a page, or a sign-in there: what to do is its first line; under it the page it's on, which a click
 // anywhere on the card opens, and what else there is, plain, the likeliest last. there: that page is on show now.
@@ -209,11 +210,13 @@ function payIn(c, q, detail, word) {
   const words = word('stop', 'Not now', 'no') + word('pay', c.title.replace(/^Pay (.*) to .*\?$/, 'Pay $1'), 'yes'), fields = askFields(c, true), one = c.fields.length === 1 && c.fields[0].options;
   return `${q}${detail}${c.note ? `<div class="askwhat">${esc(c.note)}</div>` : ''}${one ? '' : fields}${cardEnd(one ? fields : '', words)}`;
 }
+// What a card says under its title: what it's about, and whose it is when that's the setup of a connection (c.for: “For Builder, to …”).
+const askDetail = (c) => (c.detail && c.mono ? `<div class="askcmd">${esc(c.detail)}</div>` : '') + ((l) => (l.length ? `<div class="askwhat">${esc(l.join('\n'))}</div>` : ''))([c.mono ? '' : c.detail, c.for].filter(Boolean));
 // c: one card; o.said: what came of it.
 function needCard(c, o) {
   o = o || {};
   const from = `<span class="askfrom">${c.risky ? '<b>Risky</b> · ' : ''}</span>`, q = `<div class="askq">${from}${esc(c.title)}</div>`;
-  const detail = c.detail ? `<div class="${c.mono ? 'askcmd' : 'askwhat'}">${esc(c.detail)}</div>` : '';
+  const detail = askDetail(c);
   const btn = (v, label, how) => doWord(label, how, `data-nd="${esc(v)}"`), opts = (l) => askWords(c, l, (x) => `data-nd="${esc(x.v)}"`);
   const box = (cls, inner, tag) => `<${tag || 'div'} class="ask needc${cls ? ' ' + cls : ''}" role="group" aria-label="${esc(c.title)}" data-nt="${esc(c.task)}" data-nq="${esc(c.q)}" data-nk="${esc(c.k)}">${inner}</${tag || 'div'}>`;
   if (o.said) return box('', `${q}<div class="answered" role="status">${NTICK}<span>${esc(o.said)}</span></div>`);
@@ -226,7 +229,7 @@ function needCard(c, o) {
   if (c.k === 'key') return box('', `${q}${detail}${askFields(c)}${cardEnd('', keyWords(c, btn))}`, 'form');
   if (c.k === 'pay') return box('', payIn(c, q, detail, btn), 'form');
   if (c.k === 'signin' && c.plain) return box('', `${q}${cardEnd(detail, signWords(c, btn))}`);
-  if (isTurn(c)) { const t = turnRow(c, false, 'data-nd'); return box(`turn${t.go ? ' go' : ''}`, q + t.row); }
+  if (isTurn(c)) { const t = turnRow(c, false, 'data-nd'); return box(`turn${t.go ? ' go' : ''}`, q + detail + t.row); }
   return box('', `${q}${cardEnd(detail, btn('go', c.go || 'Open', 'yes'))}`);
 }
 // Under an agent's words: how the cards of those it named ended, a line each. (While one waits, it's over the message box: task.js.)
@@ -278,4 +281,4 @@ document.addEventListener('submit', (e) => {
   if (b && !b.disabled) needDo(box, b.dataset.nd);
 });
 // One that answers itself (Update Pylon): the seconds left.
-setInterval(() => { for (const x of document.querySelectorAll('.needc .qt')) { const u = Number(x.dataset.until); if (u) x.textContent = `in ${Math.max(0, Math.ceil((u - Date.now()) / 1000))}s`; } }, 500);
+every(500, () => { for (const x of document.querySelectorAll('.needc .qt')) { const u = Number(x.dataset.until); if (u) x.textContent = `in ${Math.max(0, Math.ceil((u - Date.now()) / 1000))}s`; } });

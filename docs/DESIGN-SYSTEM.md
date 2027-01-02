@@ -24,8 +24,8 @@ https://claude.ai/artifact/3uK6TrAeLTs9cuceaE1bfz
    looks and moves the same in the shell, in Settings and in every app.
 5. **Dense but calm.** 13px text, 28px controls, 4px grid. Space separates groups; lines are a last
    resort.
-6. **Motion explains, then gets out of the way.** Short, eased, and only for things that appear,
-   leave or move. Off when the system asks for reduced motion.
+6. **Motion is nimble and light.** Short, at one even speed, and only for things that appear or
+   change place. Nothing moves when the system asks for reduced motion.
 7. **Plain words.** Short labels, sentence case, the verb on the button.
 
 ## Where we are (audit, December 2026)
@@ -198,15 +198,16 @@ Dark uses the same shapes with `rgba(0,0,0,0.5)` shadows and a `rgba(255,255,255
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `--d-fast` | 100ms | hover and press colors, a checkbox, anything leaving |
-| `--d-base` | 160ms | menus and popovers appearing, a switch, a segmented control's thumb, a toast |
-| `--d-slow` | 240ms | a dialog, the side panel opening, a sheet sliding |
-| `--ease-out` | `cubic-bezier(0.2, 0.8, 0.2, 1)` | things arriving or settling (the curve Pylon's panel already uses) |
-| `--ease-in` | `cubic-bezier(0.4, 0, 1, 1)` | things leaving |
-| `--ease-move` | `cubic-bezier(0.4, 0, 0.2, 1)` | things moving from one place to another on screen |
+| `--d-fade` | 100ms | what appears; a toast that goes by itself; a switch, a turning arrow |
+| `--d-move` | 160ms | what changes place, at most: 720px a second |
+| `--ease` | `linear` | all of it: one even speed |
 
-Loops: the agent caret blinks once a second (`steps(1)`); a spinner turns once in 800ms; the row at
-work has a dot that breathes. Those are the only loops.
+`--d-fast`, `--d-base` (both `--d-fade`), `--d-slow` (`--d-move`), `--ease-out`, `--ease-in` and `--ease-move` (all `--ease`)
+are other names of these, for apps people made with them (components.css). Pylon's own code uses the three.
+
+Loops: the crystal turns in 1.8s, a spinner in 800ms, the agent caret blinks once a second (`steps(1)`). Two say who is
+at work, and where: the face of someone at work grows fainter and back in 1.4s (`.face.busy`), and a line runs round what an
+agent changes, a dashboard's tile or an app's page, in 1.6s (`rect.run`). Those are the only loops.
 
 ### Layers
 
@@ -242,13 +243,13 @@ outline-offset: 2px`, shown on `:focus-visible` only. Fields show it as their bo
 **Segmented control** `ui-seg`: a `--bg-soft` track, 2px inset, `--r-md`; the chosen item is a
 white thumb with `--e-1`. 24px (sm) or 28px. For 2 to 4 short choices, like Week, Month, Year.
 
-**Switch** `ui-switch`: 32×18px, off `--line-strong`, on `--solid`; the knob slides at `--d-base`.
+**Switch** `ui-switch`: 32×18px, off `--line-strong`, on `--solid`; the knob slides at `--d-fade`.
 **Checkbox** and **radio**: 14px, `--r-sm`, checked `--accent`.
 
 **Menu** `ui-menu`: `--bg-raised`, `--e-2`, `--r-lg`, 4px padding, 180 to 280px wide. Items 28px,
 `--r-md`, a 16px icon at the left, a shortcut or detail in `--text-faint` at the right, a chevron for
 a submenu. Separators: 1px `--line` with 4px around. A group title: `--t-sm` `--text-faint`. Danger
-items in `--bad`. Opens at `--d-base` (fade plus 4px), closes at `--d-fast` (fade). One menu for the
+items in `--bad`. Fades in where it stands (`--d-fade`), gone at once when closed. One menu for the
 sidebar's rows, the workspace switcher, a page's ⋯ and right-clicks.
 
 **Popover** `ui-popover`: the menu's surface with 12 to 16px padding, for small forms (Share,
@@ -308,7 +309,7 @@ Drawn in "Cards in a conversation, one family"; its parts are in `ui/pages/famil
   last the likeliest one. A click anywhere on the card opens the page beside the conversation; with the page there, the row
   names the site only, and Done comes. Nothing is ever put over a page, and no page of Pylon's has tips.
 - *Several at once* (`ui/pages/deck.js`, the Mac and the phone; drawn in "Several open cards"): one place over the message
-  box holds this agent's cards, the oldest first, then those of the agents it speaks of (`cardsOver` in `src/main.js`).
+  box holds this agent's cards, the oldest first, then those of the agents it speaks of (`cardsOver` in `src/asks-main.js`).
   One is open. The edge of the next (`.nx`, `--ask-next`) stands above it, as wide, and says how many more there are.
   A tap on it opens that one, and the open one goes to the end; a new one goes to the end too, so the open one
   never changes by itself. What's typed or ticked stays with its card; answered elsewhere
@@ -338,12 +339,12 @@ frame, 28px (the phone 44): how it goes as a sign, the command in one line, when
 time, and Show (the phone: Stop); when it asks something, "Waiting for you". Clicked, the row's command scrolls too, with its
 folder, when, and Copy under it, on the phone also the end of what it printed. It tells only of runs started from it: suggested
 again in the same words, the new one is a card with Run, and the older one keeps its result (`runFor`, ui/pages/steps.js).
-- *Moving:* the card's frame shrinks to the row and fades in 240ms, its words go in 100ms, the row's come in 240ms; what's
-  under it (over it, at the end of the conversation) comes along on the conversation's spring. Nothing moves with less motion.
+- *Moving:* the card's frame is gone at once and the row fades in, 100ms; what's under it (over it, at the end of the conversation)
+  comes along, 160ms at most. Nothing moves with less motion.
 
 **Dialog** `ui-dialog`: centered, 440px (or 560px), `--bg-raised`, `--e-3`, `--r-xl`, 24px padding;
-title `--t-md`; buttons at the bottom right, primary last. Over a `--scrim`. Opens at `--d-slow`
-(fade plus scale from 0.98), closes at `--d-fast`. Escape closes it; focus stays inside.
+title `--t-md`; buttons at the bottom right, primary last. Over a `--scrim`. Fades in
+where it stands (`--d-fade`), gone at once when closed. Escape closes it; focus stays inside.
 
 **Toast** `ui-toast`: `--float` with `--on-float` text, `--r-lg`, `--e-3`, bottom center, 36px high;
 one line and at most one action (Undo) in `--float-link`. Stays 4s, longer while hovered.
@@ -357,7 +358,9 @@ labels the page already shows.
 
 **Status dot** `ui-dot`: 6px. `ok` connected, `agent` waiting on you, `bad` failed, hollow for off.
 The **agent caret** (a 3×11px `--agent` bar, blinking) means an agent is working; it is the only
-blinking thing in Pylon.
+blinking thing in Pylon. A **paused** agent (its AI's limit is used up, or it can't go on for another
+reason: status `waits`) has two still bars in its place, `.ui-pause`, 5×8px, `--text-faint` at 75%; its hint says
+“Paused until 4:39 PM”. Which mark comes first: needs you, working, paused, then new or failed.
 
 **Tabs** `ui-tabs`: pills 28px, `--r-md`; the current one `--bg-soft` with `--line` ring and 450
 weight. Same in the shell's strip and inside apps (a sheet's tabs, Settings' sections).
@@ -375,7 +378,7 @@ Inside a card when it sits among other content; edge to edge when it is the page
 above covers its top line. Use `ui-rows` for any list or table that can sit under the header.
 
 **Card** `ui-card`: `--bg`, `--e-0`, `--r-lg`, 16px padding. A card you can open lifts to `--e-1`
-on hover at `--d-fast`. Settings groups are cards of rows split by `--line`.
+on hover, at once. Settings groups are cards of rows split by `--line`.
 
 **Page header** `ui-page-head`: one pattern for every app and Pylon page. 64px in the page
 frame (`.ui-page`), 56px in an editor's toolbar and in an app people build; the title
@@ -446,7 +449,9 @@ Order under an answer: pictures, sounds, other files.
 
 `ui/pages/family.js` and `family.css`, the Mac and the phone; drawn in "Cards in a conversation, one family". Their classes all
 start with `fm-`; the sizes that differ on the phone are variables (`--fm-…`) in `relay/phone/app.css`.
-In a conversation only the user's own words are gray, on the right. What another agent wrote has no frame (`.fm-msg`): its
+In a conversation only the user's own words are gray, on the right. In the head of a message between agents, after whose it is, the
+job it's part of (`.fm-job`, gray, one line; a long one gives way, not the name).
+What another agent wrote has no frame (`.fm-msg`): its
 gray letter tile, name and time, and under the name its words. Several are one under the other.
 - Up to four lines (one of several: two): shown whole. Longer: its first line, then the rest in gray, two lines in all, and an
   arrow at the right. A click on the words or the arrow opens it; open, its name stays at the top while you read, and
@@ -468,7 +473,12 @@ gray letter tile, name and time, and under the name its words. Several are one u
 - Pages draw them inline as SVG. An icon-only button always has an
   `aria-label`, and a tooltip with the same words.
 - Color: `--text-dim` at rest, `--text` on hover and when chosen. Never the accent unless the icon
-  is the selected state itself.
+  is the selected state itself. A kind of thing has its own (below).
+
+**Kinds.** Each kind of thing has one drawing (`ui.kind(k)`, KINDS in `ui/system/ui.js`) and one color (`.ui-k-…` in
+`components.css`), in the left panel and in Files: note orange, sheet green, design pink, video yellow, dashboard teal, calendar blue;
+file, folder and picture the accent. Its fill is 14% of that, with no tile; in dark the color is mixed with a third white. That sets
+things apart from agents (a letter) and projects (a gray box). The phone has the same (`.k-…` in `relay/phone/app.css`).
 
 **App icons.** Their glyphs are in `ui/system/icons.json`; `src/app-icons.js` makes each app's
 icon (a large and a small drawing). Each built-in app has its own glyph, never a letter: Calendar (a page with rings and
@@ -491,69 +501,95 @@ frame with a play mark), Apps (a cube), Inspiration (a picture in front of anoth
 
 ## Motion rules
 
-1. Animate only what appears, leaves, moves or changes state. Words that arrive in a conversation
-   come a paragraph at a time, whole, in one fade; words already there never change place in their line. Never numbers or whole lists when data updates; a
-   changed cell or row may flash `--accent-soft` once (600ms).
-2. Arriving: fade plus a 4px rise (menus, toasts) or scale from 0.98 (dialogs), `--ease-out`.
-   Leaving: fade only, `--d-fast`, `--ease-in`. Leaving is always faster than arriving.
-3. Moving (the side panel, a sheet, a reordered row): `--ease-move`, `--d-slow`; content inside
-   doesn't reflow while it moves.
-4. Hover and press change color only, at `--d-fast`, never size or position.
-5. Nothing waits on an animation: input works at once, and a second click while a menu opens
-   closes it.
-6. Under 100ms the eye reads a change as instant; over 300ms it reads as slow. Stay between. The
-   conversation's spring takes 360ms to rest, and is nine tenths there after 215ms.
-7. **Reduced motion** (`prefers-reduced-motion: reduce`): no movement and no scale; fades stay but
-   at `--d-fast`; the agent caret stays solid instead of blinking; spinners turn slower (1.6s)
-   so you still see that something is going on. The shared file does this for every page and app.
+Drawn in the design "Nimble and light"; every animation should feel nimble and light.
+
+1. What appears fades in where it stands: `--d-fade`.
+2. What changes place moves: 720px a second, never longer than `--d-move` (what has further to go goes faster).
+   So does a conversation, and what the user moves in it (a card, a line opened).
+3. Everything at an even speed (`--ease`): no slow end, no bounce, no scale.
+4. What the person closes is gone at once. What goes by itself (a toast) fades: `--d-fade`.
+5. One thing, one movement: all of it begins together, no delays, no word after word.
+6. Nothing big slides: a panel, a page or a sheet is simply there, in one fade. The left panel and an app's own side
+   come and go at once, without one.
+7. Hover, press and focus change color at once: no transition, never size or position.
+8. Nothing waits for a movement: clicks and keys work from the first moment, and a second one midway goes on from where
+   it is.
+9. Never animate numbers, or whole lists when data updates. A changed cell or row may flash `--accent-soft` once (600ms).
+10. Loops only say that something is at work: the five in Tokens, Motion.
+11. **Less motion** (`prefers-reduced-motion: reduce`): nothing moves, the fades stay. The caret and the crystal rest; a
+    spinner turns in 1.6s, so you still see that something is going on. The shared file stops what
+    has a transition, the caret and the spinner; a page with a movement or loop of its own says there what becomes of it.
+    What an app made by a person animates itself is at its end at once.
+12. Scrolling to a place goes there at once.
+
+### Dragging
+
+Where it will land shows as a slot between rows, or as the row lit in the accent color; nothing else marks it. Rows make room and the
+copy flies into its place at 720px a second, 160ms at most. Where it can't go nothing lights, and it goes back. A click that
+slips a few pixels is still a click. The left panel's (ui/drag.js) is the one to follow.
 
 ### A conversation
 
 `ui/pages/moving.js` (and `saying.js`, for an answer being written; on the phone `phone/saying.js`; what both share is in
 `words.js`). Everything is laid out at once
-where it ends up; a transform brings it there.
+where it ends up; a transform brings it there. All of it keeps the rules above: what comes fades in where it stands, 100ms; what makes
+room for it, or takes the room that's free, goes at one even speed, 720px a second and 160ms at most; both begin together.
 
-- **Following at the end**: one spring for all of it (critically damped, 18 a second). What comes in
-  meanwhile adds to what's left, and the speed carries on. Scrolled up, nothing in view moves; a hand
-  on the wheel ends a glide. On the phone a finger that moves it up ends the following at once; within 8px of the end, let go,
+- **Following at the end** (`glider` in `words.js`, one for the Mac and the phone): what the agent adds, and a message sent, bring the
+  conversation up at one even speed, 720px a second, and it simply stops: no slow end, no surge. By time, so it's 12px a frame at 60 a
+  second and 6 at 120, on whole pixels. What has further to go goes faster, just as evenly, to be there in 160ms (higher than the view: its last view's height);
+  what comes in meanwhile may make it faster, never slower, until it rests. It never starts with a jump. Never down. What the user does with a card or a line, and a turn that folds, moves by the same rule,
+  in step with the card's edge; both can go on at once. While a turn goes on the conversation stays a layer of its own.
+  Scrolled up, nothing in view moves; a hand on the wheel ends a move. On the phone a finger that moves it up ends the following at once; within 8px of the end, let go,
   it follows again.
-- **Your message**: fades in, rising 12px, 240ms; the box's top edge comes down on the same spring.
+- **Your message**: fades in, 100ms, and comes up with the conversation at its even speed; the box's top edge comes down in the same move.
+- **The row under a message** (`msgrow.js`, the Mac and the phone): Copy and the time, in the caption size and the faint color, only while the
+  message is pointed at (the phone: a tap, another takes it away), never standing there by itself. What's final has it: an answer once its turn is over,
+  the user's own message, one that waits, another agent's. What an agent says on the way has none, neither at work nor in an opened list. The room for it is always there: under every message 40px, 6 and
+  the row's 20 and 14, also over the message box, so nothing moves. The icon's edge is on its words', the user's own at the right end. "5 min ago" is gone while the last
+  message shows its row. Copy takes that message as written, and with its looks where the app it's pasted into takes those.
+- **A picture sent with words**: 8px over them; the two are one message.
+- **The conversation's width**: 720px at most, in the middle, with at least 9% of its own width left and right (`--talk-side`), also beside the
+  panel. The message box, the running row, cards and fold lines are on those edges; an agent's words are 680px at most, its tables, code
+  and pictures 720. The phone has 20px a side.
+- **Conversation compacted** (`.cpl`; the step `{ kind: 'compacted', at }`): between two jobs a faint line with its time and a rule to
+  the right end; in the middle of one a step in what its line opens; of several in a row the last. While it runs the row at work says so.
 - **The row at work** (`rowmove.js`, the Mac and the phone; drawn in "The running row, moving"): one line over the message box,
   outside what scrolls, so its distance to the box never changes; the conversation keeps room for it at its end (`.rowroom`).
-  On the phone it's in one line with Talk, as wide as Talk leaves free (10px between), and the room is there for as long as the
+  On the phone it's in one line with Talk, both 44px high, as wide as Talk leaves free (10px between), and the room is there for as long as the
   conversation is: words that start or a turn that ends move nothing.
-  At most 360px wide (the phone 320), whole words, then "…". It comes in 160ms and goes (100ms) once the turn
-  ends; while an answer is written it stays, and says so. Another message: the old words go up 6px in 100ms, the new ones come from 10px below, word by
-  word; those both start with stay. The width follows in 360ms on the spring. Its mark is Pylon's crystal, light going round its four faces, 1.8s a round (drawn in "A new mark for working"; only here, everywhere else at work
+  At most 360px wide (the phone 320), whole words, then "…". It fades in, and out once the turn
+  ends, 100ms; while an answer is written it stays, and says so. Another message: the old words go up 6px and out while the new ones come
+  from 6px below, 100ms, together; those both start with stay. The width follows in the same time. Its mark is Pylon's crystal, light going round its four faces, 1.8s a round (drawn in "A new mark for working"; only here, everywhere else at work
   keeps its dot); when it only waits, and with less motion, it rests with all faces lit. Each message stays 800ms at
-  least, then the newest shows. Its list opens in the conversation, right above it (on the phone, over the page).
+  least, then the newest shows. After the words, always, how long the step has gone on, from 0:00 (`since`); it goes on while the words stay the same. Its list opens in the conversation, right above it (on the phone, over the page).
 - **An answer being written** (`words.js`): a paragraph, heading, list item, table or code block shows once it's all there, in one fade
-  of 240ms, and the conversation glides up once for it. A heading comes with what follows it; what's ready at once comes together; the
-  next piece waits 360ms, so each glide ends first. The last one comes as soon as the answer is there. Cut off (Stop, an error), what was
-  written so far shows, half a paragraph too. The words More opens on a card still fade in one after the other.
+  of 100ms, and the conversation comes up once for it, evenly. A heading comes with what follows it; what's ready at once comes together; the
+  next piece waits 160ms. The last one comes as soon as the answer is there. Cut off (Stop, an error), what was
+  written so far shows, half a paragraph too. The words More opens on a card fade in all together.
 - **Your message, sent while it writes** (`sentmove.js`, the Mac and the phone): it comes in once and stays where it is; the words over
   it come up from behind it. What's at the end never goes back down in one step: a line that goes ("Queued") leaves its room
-  until what comes next takes it. The box gets smaller together with the glide. A step that's done glides in as any row does.
+  until what comes next takes it. The box gets smaller in the same move: a message sent is one steady move, not two. Put elsewhere in
+  the conversation (taken up), it goes there at the same speed.
 - **The newest words, in one place** (`place.js`, the Mac and the phone; drawn in "1. In one place, moving"): the old ones go up and out as the
-  new come from below, 360ms on the spring. Each stays 800ms at least, then the newest. "Working" to "Worked": the old word up 6px in 100ms,
-  the new one from 8px below. The line and what's over it stay put, also as the answer comes. Less motion: they just change.
-- **A turn opened at work folds into its line** (`foldmove.js`, the Mac and the phone): 450ms, `cubic-bezier(0.25, 0.2, 0.15, 0.95)`, once its answer is
-  all there. The answer stays put; what's over it comes down as the steps fade and close, then the line fades in. Scrolled up, or with
+  new come from below, 6px, 100ms, together. Each stays 800ms at least, then the newest. "Working" to "Worked": the same. The line and what's over it stay put, also as the answer comes. Less motion: they just change.
+- **A turn opened at work folds into its line** (`foldmove.js`, the Mac and the phone): 160ms at most, once its answer is
+  all there. The answer stays put; what's over it comes down as the steps fade and close and the line fades in. Scrolled up, or with
   something open or selected in it, it waits until you're back at the end. An old conversation opens folded, with no movement.
-- **Anything else new** (a message, a file): what's there makes way first, 100ms,
-  then it fades in rising 4px, 240ms.
+- **Anything else new** (a message, a file): fades in, 100ms, while what's there makes way.
 - **A card** over the box, and its row when folded (`cardmove.js`, the Mac and the phone; drawn in "Cards, moving"): one sheet.
-  Its bottom stays put and only its top edge travels, on the conversation's spring and in step with it, so the last row
+  Its bottom stays put and only its top edge travels, at the conversation's speed and in step with it, so the last row
   keeps its distance. The new card is laid out at once, where it ends up, and takes clicks there; its paper is drawn behind it
-  in pieces that slide, and afterwards it's the plain card again. Words cross-fade: out in 220ms folding, in 100ms
-  (sinking 8px) when the next comes up; in over 240ms. The one picked shows its tick for 160ms first; what was answered comes into the
-  conversation rising 12px. A click midway turns it from where it is. On the phone a swipe down takes the edge with
+  in pieces that slide, and afterwards it's the plain card again. Words cross-fade, 100ms. One answered is gone at
+  once, with no wait, and what's left comes down; it comes back if the answer didn't get through,
+  and for 2s with "Answered on …" if another device's answer got there first. What was answered fades into the
+  conversation. A click midway turns it from where it is. On the phone a swipe down takes the edge with
   the finger.
-- **The panel**: slides over from the right by transform, 360ms on the spring; the conversation is laid
-  out once at its new width, and only the box changes width along the way. It shuts in 240ms.
+- **The panel**: fades in where it stands, 100ms; the conversation is at its new width at once, what's read stays where
+  it was. Shut, it's gone at once.
 - **Drawn again, or another conversation opened**: simply there.
 - **An app's page that loads again**, as its files or data changed (`src/old-page.js`): a picture of the old one stays
-  over it until the new one is loaded, has something in it and rests for 80ms, then fades out, 240ms. It waits 3s
+  over it until the new one is loaded, has something in it and rests for 80ms, then fades out, 100ms. It waits 3s
   at most, and a click or a key ends it.
 
 ## Copy
@@ -653,7 +689,7 @@ Each step is checked in a test copy (`PYLON_DATA_DIR`), light and dark, at the t
 
 One place has all of it: **Needs you** (`browser://home/?view=needs`), a row over Apps in the left panel, always there, with a
 dot and a number while something waits. Under what waits now, the page has what came of all before (`src/needs-past.js`), by day, a
-row of 36px each; a click opens its conversation at that place (`pastOpen` in `src/main.js`, `goPlace` in `task.js`). `needsList` in `src/main.js` is the list (every agent, every workspace, every kind of
+row of 36px each; a click opens its conversation at that place (`pastOpen` in `src/asks-main.js`, `goPlace` in `task.js`). `needsList` in `src/asks-main.js` is the list (every agent, every workspace, every kind of
 card), `src/needs.js` makes the cards, `ui/pages/needs.js` draws and answers them. When an agent's words name
 another one that waits (`cardsNamed`, kept in the step as `needs`), its card is over the message box there too, with the
 agent's own (Action card, *Several at once*); answered, a line under those words says so. Never send the user to look for a card: name the agent, and it's there. Pylon tells
@@ -666,6 +702,10 @@ opens large (Esc closes only that), the name under it answers. The one thing a q
 files an upload sends, looks as in a message, between the words and what it does. Pylon keeps its own copy
 (`THINGS.keep`), so the card shows what was asked; an approval's is put there by Pylon, never by the agent.
 `askPics`, `askAbout` in `ui/pages/needs.js` draw both, on every page; `opsHtml`, `aboutHtml` on the phone.
+
+A question goes to whoever gave the job: in a turn that came from another agent, `pyl ask` is a message to that agent, not a
+card (docs/PROJECTS.md, *Questions*). The user has cards from the agents they gave work themselves; approvals, sign-ins, keys
+and payments always come to them.
 
 A question (`pyl ask`) and an approval outlive their command, their turn and a restart (`open` on the task). They never
 change the agent's status: an agent with one open is done, or at work on something else. The answer goes to it as a
