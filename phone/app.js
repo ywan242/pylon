@@ -1079,6 +1079,7 @@ function moreWords() {
 const cards = cardMover({ card: () => $('#card'), at: () => $('#dmove'), dock: () => $('.dock'), scroller: () => $('.scroll'), clip: () => $('.cvc'), over: () => [$('#rowat'), ...[$('.mc'), $('#vb:not(.at)')].filter((x) => x && x.offsetHeight)].filter(Boolean), beat, takes, nearer, fade: FADE, less });
 // The edge tapped, folded, or opened again: what's read in the conversation stays where it is.
 function deckDo(what) {
+  if (!$('#card')) return; // (the conversation was left with its card still under the finger)
   const D = deck(), a = document.activeElement;
   if (a && $('#card').contains(a)) a.blur();
   if (what === 'next') deckTurn(D); else D.fold = what === 'fold';
