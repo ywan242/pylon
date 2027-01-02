@@ -56,7 +56,7 @@ class Seat {
 // o: { views(screen) → [{ wc, view, kind: 'shell' | 'page', file }] (Pylon's own, in its window), sites(screen) → websites on this Mac
 //      that it would show: [{ wc, over (the view they lie on), b, what, url }], radius(view), invoke(channel, e, cmd, arg),
 //      switched(seat, { ms, kept, late }) (how long going to a conversation took there), get(scheme, request) → Response, name(), theme(), css(), sit(seat, again) (it uses Pylon: its screen is made, or goes on), gone(seat)
-//      (disconnected), touched() (someone there did something), layout(), fresh(wc) (a layer's page loaded there), focused(on), open(url, wc), say(text), webBack(wc),
+//      (disconnected), touched() (someone there did something), layout(), backupKey(device, a) (on-server-keys.js, answer), fresh(wc) (a layer's page loaded there), focused(on), open(url, wc), say(text), webBack(wc),
 //      pageFor(url) (the page at that address, opened behind when there's none) }: all but views and sites called in the device's screen.
 // 'change' (seat): it began or stopped using this Pylon.
 class Home extends EventEmitter {
@@ -124,6 +124,8 @@ class Home extends EventEmitter {
     // (these two with no window of it open there, too)
     l.handle('report', () => this.o.report(d.name));
     l.handle('remote', (a) => this.o.remote(d.name, a && Array.isArray(a.argv) ? a.argv.slice(0, 50) : []));
+    // Its key to this Pylon's backups, on a rented machine (on-server-keys.js).
+    l.handle('backup-key', (a) => this.o.backupKey(d, a || {}));
     l.handle('put', using((a) => this.put(a)));
     l.on('event', (name, a) => { if (seat.on) seat.screen.run(() => this.got(seat, name, a || {})); });
     l.on('open', () => {
