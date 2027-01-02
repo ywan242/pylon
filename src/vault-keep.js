@@ -8,6 +8,7 @@ const MK = require('./made-keys');
 const path = require('path');
 const SSHKEYS = require('./ssh-keys');
 const { siteOf } = require('./services');
+const { SHARED_SITES } = require('./chrome');
 const { wsOf } = require('./connections');
 
 // What a downloaded (or given) file holds: an SSH private key, an AWS access key file (the .csv
@@ -55,12 +56,11 @@ function makeKeeper({ vault, conns, approve, sshDir, downloadsDir, checkSsh, onV
   // what an agent said it belongs to, and only where the service's own API is at its domain (api.github.com):
   // on a domain its customers share (amazonaws.com, myshopify.com) the next address may be someone else's.
   // Only from a connection in one of its own workspaces: a client's key doesn't slip into the user's own.
-  const SHARED = /^((co|com|org|net|gov|gob|gouv|edu|ac|or|ne|go)\.[a-z]{2}|vercel\.app|netlify\.app|herokuapp\.com|onrender\.com|fly\.dev|pages\.dev|workers\.dev|web\.app|run\.app|railway\.app|github\.io|gitlab\.io|deno\.dev|replit\.app|ngrok\.(io|app|dev)|ngrok-free\.(app|dev)|firebaseapp\.com|azurewebsites\.net|cloudfront\.net)$/;
   const together = (a, b) => wsOf(a).some((w) => wsOf(b).includes(w));
   // Pylon itself saw its key turned down: another in its place takes nothing away (the old one stays in the vault).
   const keyRefused = (c) => c.kind === 'api' && !!c.secretId && /refused/i.test(c.stateNote || '');
   const hostAt = (c) => { try { const u = new URL(c.baseUrl); return u.protocol === 'https:' ? u.hostname.toLowerCase() : ''; } catch (e) { return ''; } };
-  const ownSite = (c) => { const h = hostAt(c).replace(/^api\./, ''); return h && siteOf('https://' + h) === h && !SHARED.test(h) ? h : ''; };
+  const ownSite = (c) => { const h = hostAt(c).replace(/^api\./, ''); return h && siteOf('https://' + h) === h && !SHARED_SITES.test('.' + h) ? h : ''; };
   const sameService = (item, c, may) => c.kind === 'api' && (!c.secretId || keyRefused(c)) && conns.list().some((x) => {
     const s = x.id !== c.id && x.kind === 'api' && x.secretId === item.id && together(x, c) && may(x) ? ownSite(x) : '';
     return !!s && (hostAt(c) === s || hostAt(c).endsWith('.' + s));

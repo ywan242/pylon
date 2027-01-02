@@ -148,9 +148,9 @@ function siteOf(host) {
 // Where siteOf says one site and many own a part of it each (anna.github.io, ben.github.io): nobody's sign-in for one goes to another.
 const SHARED_SITES = new RegExp(`\\.(?:${('myshopify.com github.io gitlab.io vercel.app netlify.app pages.dev workers.dev web.app firebaseapp.com herokuapp.com onrender.com fly.dev railway.app azurewebsites.net '
   + 'azurestaticapps.net windows.net cloudapp.net cloudfront.net amazonaws.com awsapps.com amazoncognito.com elasticbeanstalk.com appspot.com run.app blogspot.com wordpress.com wixsite.com wixstudio.io webflow.io squarespace.com weebly.com '
-  + 'zendesk.com freshdesk.com atlassian.net notion.site replit.app replit.dev repl.co streamlit.app surge.sh glitch.me ngrok.io ngrok.app ngrok-free.app ngrok.dev trycloudflare.com bubbleapps.io framer.app framer.website '
+  + 'zendesk.com freshdesk.com atlassian.net notion.site replit.app replit.dev repl.co streamlit.app surge.sh glitch.me ngrok.io ngrok.app ngrok-free.app ngrok-free.dev ngrok.dev trycloudflare.com bubbleapps.io framer.app framer.website '
   + 'carrd.co substack.com tumblr.com okta.com auth0.com salesforce.com force.com sharepoint.com deno.dev hf.space lovable.app supabase.co typepad.com godaddysites.com mystrikingly.com ghost.io readthedocs.io '
-  + 'digitaloceanspaces.com ondigitalocean.app gitbook.io duckdns.org uk.com us.com eu.com de.com co.com').replace(/\./g, '\\.').replace(/ /g, '|')}|(?:ne|or|go|gob|gov|gouv|gv|ltd|plc|me|nom|web|sch|in|gen|firm|asn|id|ind|info|biz|name|my|nic|mil|res|art|adv)\\.[a-z]{2})$`);
+  + 'digitaloceanspaces.com ondigitalocean.app gitbook.io duckdns.org uk.com us.com eu.com de.com co.com').replace(/\./g, '\\.').replace(/ /g, '|')}|(?:co|com|org|net|edu|ac|ne|or|go|gob|gov|gouv|gv|ltd|plc|me|nom|web|sch|in|gen|firm|asn|id|ind|info|biz|name|my|nic|mil|res|art|adv)\\.[a-z]{2})$`);
 
 // The pages in what a browser keeps to open its tabs again ("SNSS": a length, a kind, the rest), in the order they
 // were gone to, the one showing last. [] when it's kept another way. Kind 6: a page of a tab (a size, the tab, its
