@@ -182,7 +182,7 @@ const TESTS = {
   async 'what stays here: what git ignores, files for keys, dots; a build folder ignored whole goes'() {
     const w = world(), d = shop({ '.gitignore': 'dist\n*.sqlite\ntmp/\n', 'server/data.sqlite': 'rows', 'server/tmp/a.js': '', 'server/.env': 'A=1', 'server/key.pem': 'x', 'server/node_modules/a/index.js': '', 'server/lib/a.js': '', 'dist/a.sqlite': '' });
     fs.mkdirSync(path.join(d, '.git')); fs.writeFileSync(path.join(d, '.git/config'), `[core]\n\tfsmonitor = "touch ${path.join(d, 'RAN')}"\n`);
-    const out = good(await w.pyl(['online', d])); assert.deepStrictEqual(w.did('upload').map((u) => u.names), [['index.html'], ['lib/a.js', 'main.js'], ['001.sql']]); assert.match(out, /Not sent: site without a\.sqlite; api without .*key\.pem/); assert(!fs.existsSync(path.join(d, 'RAN')), 'the project’s git settings ran a program'); w.close();
+    const out = good(await w.pyl(['online', d])); assert.deepStrictEqual(w.did('upload').map((u) => u.names), [['index.html'], ['lib/a.js', 'main.js'], ['001.sql']]); assert.match(out, /Not sent: site without a\.sqlite \(git ignores it\); api without [^;(]*key\.pem[^;(]*, and data\.sqlite, tmp \(git ignores them\)/); assert(!fs.existsSync(path.join(d, 'RAN')), 'the project’s git settings ran a program'); w.close();
   },
   async 'a website never has the other parts in it: a program’s code, a database’s steps'() {
     const w = world(), files = { 'index.html': 'hi', 'Server/package.json': { scripts: { start: 'node .' } }, 'Server/index.js': 'private', 'db/1.sql': 'select 1' }, d = folder(files);
@@ -294,6 +294,9 @@ const TESTS = {
     w.x.tier = 'Basic'; w.x.month_micros = 10e6;
     // As pyl cloud order has it, too: never without the card, and with its secrets.
     good(await w.pyl('order project --name shop'), 64); w.x.state = 'copy'; assert.match(good(await w.pyl('order project --name shop --from shop')), /^shop is online, as shop was\./); assert.deepStrictEqual([w.cards.length, w.x.set.STRIPE_KEY, w.news.length], [4, 'made-up-stripe-value', 0]);
+    // Never in the place of one that's there: it stops before any card, also when this Pylon doesn't know it.
+    for (const known of [true, false]) { if (!known) w.online.forget('shop'); for (const from of ['bk_1', 'shop']) assert.match(good(await w.pyl(`order project --name shop --from ${from}`), 1), /^shop is there already/); assert.deepStrictEqual([w.cards.length, w.online.projectOf(w.x.id)], [4, known ? w.proj : null]); }
+    good(await w.pyl(['online', d, '--update'])); w.cards.length = 4;
     // A secret that left the vault: it says what it waits for, at once, and goes on with another.
     w.x.state = 'copy'; w.items.shift(); assert.match(good(await w.pyl('order project --name shop --from shop'), 1), /^shop waits for STRIPE_KEY\. For each: pyl cloud secret shop STRIPE_KEY/); assert.match(good(await w.pyl(['online', d]), 1), /waits for STRIPE_KEY/); w.close();
   },

@@ -108,7 +108,7 @@ function others(site, l) {
   return out;
 }
 
-// The files of each part that has any → { part: { body, sum, n, left } }. o: { pack: cloud-cmd.js's, reach, without: a name left out at its top, holds }
+// The files of each part that has any → { part: { body, sum, n, left, git: what of left only git keeps back } }. o: { pack: cloud-cmd.js's, reach, without: a name left out at its top, holds }
 async function packed(at, recipe, { pack, reach, without, holds }) {
   const l = [], out = {}, found = [];
   for (const [name, p] of Object.entries(recipe.parts)) {
@@ -122,7 +122,7 @@ async function packed(at, recipe, { pack, reach, without, holds }) {
     try {
       const y = pack(dir, reach, { kind, without, skip: (f, leaf) => theirs.has(f) || SECRET_NAME.test(leaf) || (!!skip && skip.has(f)),
         see: (f, b) => { const how = b.length < 4 * 1048576 && !b.subarray(0, 8000).includes(0) && keyIn(b.toString('utf8'), kind, holds); if (how) found.push(`  ${path.join(dir, f)}: ${how}`); } });
-      out[name] = { ...y, sum: sha(y.body) };
+      out[name] = { ...y, sum: sha(y.body), git: y.left.filter((f) => !!skip && skip.has(f) && !theirs.has(f) && !SECRET_NAME.test(path.basename(f))) };
     } catch (e) {
       if (e.word === 'bad_files' && kind === 'website' && skip && skip.has('index.html')) throw new Refused('bad_files', `${name}: git ignores ${path.join(dir, 'index.html')}, so it stays here, and a website begins with it. Is it meant to be seen? Then change that rule in .gitignore.`);
       if (e.word === 'bad_files') e.message = `${name}: ${e.message}`;
@@ -133,4 +133,13 @@ async function packed(at, recipe, { pack, reach, without, holds }) {
   return out;
 }
 
-module.exports = { packed, ignored, keyIn };
+// What didn't go, in words, and what of it git ignores: an agent can change that rule. ('': everything went)
+function leftWords(files) {
+  const some = (l) => `${l.slice(0, 6).join(', ')}${l.length > 6 ? ` and ${l.length - 6} more` : ''}`;
+  return Object.entries(files).filter(([, f]) => f.left.length).map(([k, f]) => {
+    const rest = f.left.filter((x) => !f.git.includes(x));
+    return `${k} without ${[rest.length && some(rest), f.git.length && `${some(f.git)} (git ignores ${f.git.length > 1 ? 'them' : 'it'})`].filter(Boolean).join(', and ')}`;
+  }).join('; ');
+}
+
+module.exports = { packed, ignored, keyIn, leftWords };
