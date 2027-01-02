@@ -21,8 +21,8 @@ const PROGRAMS = {
   '.codex': ['sessions', 'archived_sessions', 'session_index.jsonl', 'memories', 'skills', 'prompts', 'AGENTS.md'],
   '.gemini': ['antigravity-cli/conversations', 'antigravity-cli/brain', 'GEMINI.md'],
 };
-// What Chromium makes again, in Pylon's data folder and in each of its Partitions. (DIPS and the performance one can't be
-// copied while it runs either: it keeps them locked.)
+// What Chromium makes again, in Pylon's data folder and in each of its Partitions. (It keeps DIPS and
+// the performance one locked too, but nobody misses them.)
 const AGAIN = /^(Cache|Code Cache|GPUCache|GPUPersistentCache|Dawn\w*Cache|Shared Dictionary|blob_storage|Crashpad|Dictionaries|DIPS(-\w+)?|Trust Tokens(-\w+)?|declarative_performance_observer\.db(-\w+)?|Singleton\w+|LOCK|DevToolsActivePort)$/;
 // And Pylon: small pictures, how pyl reaches the one that runs now, what it says to root (src/on-server.js),
 // and agents at work now (src/holder.js): put back, they're cut off, and told so.
@@ -57,10 +57,67 @@ const SIDES = { '-journal': /^\xd9\xd5\x05\xf9\x20\xa1\x63\xd7/, '-wal': /^\x37\
 const sides = (p) => Object.entries(SIDES).filter(([s, is]) => { try { return kind(p + s) === 'file' && is.test(begins(p + s).head); } catch (e) { return false; } }).map(([s]) => p + s);
 // Read while it's written, a database is part old, part new. SQLite's own backup waits for its turn, page by page.
 async function copyDatabase(from, to) {
+  for (const until = Date.now() + 10000; ;) {
+    clear(to);
+    if (await byTurns(from, to) || asItIs(from, to)) break;
+    if (Date.now() > until) throw new Error('it was in use');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const s = fs.statSync(B(from));
+  fs.chmodSync(to, s.mode & 0o777); fs.utimesSync(to, s.atime, s.mtime);
+}
+const clear = (to) => { for (const p of [to, ...Object.keys(SIDES).map((s) => to + s)]) fs.rmSync(p, { recursive: true, force: true }); };
+// → false when it's locked. (Asked with a question first: backup() says of a lock only "not an error".)
+async function byTurns(from, to) {
   const { DatabaseSync, backup } = require('node:sqlite');
-  const db = new DatabaseSync(B(from), { readOnly: true, timeout: 10000 });
-  try { await backup(db, to); } finally { db.close(); }
-  const c = new DatabaseSync(to);
+  const db = new DatabaseSync(B(from), { readOnly: true, timeout: 250 });
+  try { db.prepare('select count(*) from sqlite_master').get(); await backup(db, to); } catch (e) {
+    if ((e.errcode & 255) === 5 || e.message === 'not an error') return false;
+    throw e;
+  } finally { db.close(); }
+  finish(from, to);
+  return true;
+}
+// Chromium keeps some locked for as long as it runs (QuotaManager, the list of what websites keep), so a turn never comes.
+// Then the file as it is, but only when nothing was being changed in it: no journal under way beside it, and it and its
+// -wal the same before and after, by their times and read twice (a quick write may leave the time as it was).
+// What's in a -wal belongs to it: copied with it, SQLite puts the two together, as after a power cut. → false when it isn't so now
+function asItIs(from, to) {
+  const was = still(from);
+  if (!was) return false;
+  const all = [[from, to]];
+  if (kind(from + '-wal')) all.push([from + '-wal', to + '-wal']);
+  try {
+    for (const [a, b] of all) fs.copyFileSync(B(a), b);
+    if (!all.every(([a, b]) => same(a, b)) || still(from) !== was) return false;
+    finish(from, to);
+    return true;
+  } catch (e) { if (gone(e) || e.errcode || e.message === 'it’s broken') return false; throw e; }
+}
+// How it and what's beside it are now; '' when a change may be under way. With nothing beside it that can't be known: a
+// program may have its journal in memory.
+function still(p) {
+  const beside = ['-journal', '-wal'].filter((s) => kind(p + s));
+  if (!beside.length || beside.some((s) => kind(p + s) !== 'file')) return '';
+  try {
+    if (beside.includes('-journal') && SIDES['-journal'].test(begins(p + '-journal').head)) return '';
+    return ['', ...beside].map((s) => { const x = fs.lstatSync(B(p + s), { bigint: true }); return [s, x.ino, x.size, x.mtimeNs, x.ctimeNs].join(); }).join(' ');
+  } catch (e) { if (gone(e)) return ''; throw e; }
+}
+function same(a, b) {
+  const open = [B(a), b].map((p) => fs.openSync(p, 'r')), [x, y] = [0, 0].map(() => Buffer.alloc(1 << 20));
+  try {
+    for (let at = 0; ;) {
+      const n = fs.readSync(open[0], x, 0, x.length, at), m = fs.readSync(open[1], y, 0, y.length, at);
+      if (n !== m || x.compare(y, 0, m, 0, n)) return false;
+      if (!n) return true;
+      at += n;
+    }
+  } finally { open.forEach((fd) => fs.closeSync(fd)); }
+}
+// A copy, before it counts as one.
+function finish(from, to) {
+  const c = new (require('node:sqlite').DatabaseSync)(to);
   try {
     if (path.basename(from) === 'Cookies' && inside(from, DATA)) {
       for (const h of SIGN_INS) c.prepare('delete from cookies where host_key = ? or host_key like ?').run(h, '%.' + h);
@@ -68,9 +125,9 @@ async function copyDatabase(from, to) {
     }
     const said = c.prepare('pragma quick_check').get();
     if (Object.values(said)[0] !== 'ok') throw new Error('it’s broken');
+    c.exec('pragma wal_checkpoint(truncate)'); // (all of it in the one file)
   } finally { c.close(); }
-  const s = fs.statSync(B(from));
-  fs.chmodSync(to, s.mode & 0o777); fs.utimesSync(to, s.atime, s.mtime);
+  for (const s of Object.keys(SIDES)) fs.rmSync(to + s, { force: true });
 }
 // What websites keep (LevelDB): files that are only added to, and a list of them. Whole when no file came or went
 // meanwhile; a last line cut off is dropped when it's opened.
@@ -95,7 +152,7 @@ async function copy() {
   // closed to this user (restic reads it): nothing of theirs writes in it.
   const note = (p, e, more = '') => {
     const broken = e.message === 'it’s broken' || e.code === 'EACCES' || [11, 26].includes(e.errcode & 255); // (SQLite's "corrupt" and "not a database")
-    if (inside(p, DATA) || p.includes('/.pylon/') || (!broken && !AGAIN.test(path.basename(p)))) wrong.push(`${T(path.relative(home, p))} (${e.message === 'not an error' ? 'it was in use' : e.message}${more})`);
+    if (inside(p, DATA) || p.includes('/.pylon/') || (!broken && !AGAIN.test(path.basename(p)))) wrong.push(`${T(path.relative(home, p))} (${e.message}${more})`);
     else console.log(`Taken as it is: ${JSON.stringify(T(p))} (${e.message})`);
   };
   const one = async (p, make) => {
@@ -103,7 +160,7 @@ async function copy() {
     // (In Pylon's data by name alone: what's beside its cookies has Claude's in it too.)
     const beside = () => (inside(p, DATA) ? Object.keys(SIDES).map((s) => p + s) : sides(p));
     try { await make(p, to); } catch (e) {
-      fs.rmSync(to, { recursive: true, force: true });
+      clear(to);
       if (!kind(p)) return; // gone meanwhile
       if (cookies) leave.push(p, ...beside()); // (they'd be with sign-ins that may not be copied)
       note(p, e, cookies ? ', so it’s left out' : '');
