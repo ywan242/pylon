@@ -86,7 +86,8 @@ class Pylons {
     } catch (e) { if (this.who() === k) this.down = e.message; }
     this.at = Date.now();
     this.o.listen(); this.o.tell();
-    if (this.down || this.mine().some((m) => m.id && !m.gone && !this.home(m) && COMING.includes((this.seen.get(m.id) || {}).state))) this.soon();
+    const mine = (r) => !!this.of(r.id) || this.here(r);
+    if (this.down || [...this.seen.values()].some((r) => COMING.includes(r.state) && mine(r) && !this.home(this.of(r.id) || { id: r.id }))) this.soon();
   }
   async one(name, k) {
     let r;
@@ -104,9 +105,10 @@ class Pylons {
     this.look();
   }
   home(m) { const h = (this.o.devices.has(m.home) && m.home) || this.o.devices.by(m.id); return h || ''; }
+  here(r) { return (r.ordered_by || {}).jkt === (this.o.account.key() || {}).jkt; }
   // What's next for one, from how it is.
   goOn(r) {
-    const coming = COMING.includes(r.state), here = (r.ordered_by || {}).jkt === (this.o.account.key() || {}).jkt;
+    const coming = COMING.includes(r.state), here = this.here(r);
     let m = this.of(r.id);
     if (!m && here) { // ordered here, and the answer was lost
       m = this.mine().filter((x) => !x.id && x.name === r.name).pop();
@@ -118,7 +120,8 @@ class Pylons {
     // Its half is lost (the file couldn't be opened, or is of before): a new one. Cloud shows a link only to the Pylon that ordered.
     if (!m && (!coming || this.o.kept.shut)) return;
     if (!m) { m = { of: this.who(), id: r.id, name: r.name, at: Date.now() }; this.all.push(m); }
-    if (m.priv && SEAL.sealedTo(r.link.sealed) === SEAL.thumb(m.pub)) this.connect(m, r.link).catch((e) => console.error('A Pylon in the cloud:', e.message));
+    const to = SEAL.sealedTo(r.link.sealed); // (a seal needn't say for whom it is: then opening it tells)
+    if (m.priv && (!to || to === SEAL.thumb(m.pub))) this.connect(m, r.link).catch((e) => console.error('A Pylon in the cloud:', e.message));
     else this.relink(m).catch((e) => console.error('A new link to a Pylon in the cloud:', e.message));
   }
   // Gone at Cloud. (Its keys stay: a backup may be kept.)
@@ -133,7 +136,7 @@ class Pylons {
     try {
       let L = null, got = {};
       try { got = JSON.parse(SEAL.open(link.sealed, m.priv)) || {}; L = this.o.devices.read(String(got.link || '')); } catch (e) { /* changed on its way */ }
-      if (!L) { m.fault = 'bad_link'; this.save(); await this.relink(m); return; }
+      if (!L) { if (Date.now() - (m.relinked || 0) >= LOST) m.fault = 'bad_link'; await this.relink(m); return; } // (after a new link was asked for, the old one may show a while)
       m.fault = '';
       try { this.connected(m, await this.o.devices.join(L, m.id)); this.o.toast(`${m.name} is ready.`); } catch (e) {
         if (!e.code) throw e;

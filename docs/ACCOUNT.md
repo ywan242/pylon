@@ -17,6 +17,7 @@ this Mac), empty in the code: an agent on Pylon's project sets one with `pyl pyl
 | src/cloud-words.js | how fees, tiers, bills and events are said: nothing is asked of anyone there |
 | src/cloud-asks.js | what the user is needed for: signing in, a card, a higher limit, a move to another tier |
 | src/cloud-events.js | what happens to a thing, told to the agent that ordered it |
+| src/cloud-pylon.js | the user's own Pylon in the cloud (docs/CLOUD-PYLON.md) |
 | src/begun.js | whom an agent's commands were begun for |
 | src/account-card.js | the card in an agent's conversation while a command waits for the user |
 | src/account-main.js | all of it put together, with Electron's parts; what the pages ask |
@@ -70,7 +71,7 @@ For a page: `account-state`, and the event `account` says look again. It gives
 
 ## Events
 
-- Cloud is asked for news only while signed in, and only when an agent of this Pylon ordered something: one call that waits there until there's some (25 s).
+- Cloud is asked for news only while signed in, and only when an agent of this Pylon ordered something or the account has a Pylon in the cloud: one call that waits there until there's some (25 s).
 - cloud-events.json has, for each account, the last event heard, which conversation ordered what, and the moves still waiting for the user. So each is told once, to one agent, and a card is back after Pylon reopens.
 - The one to hear it is the agent that ordered. Archived: the agent above it or the one that made it, else Assistant, else another agent (`hears` in hooks-main.js), told whose it was. A card standing in a conversation that's archived goes to that one within a minute. With no agent at all it's kept (`left`) until there is one.
 - An order's first news can come before the order's own answer: kept (`early`) until it's known whose it is.

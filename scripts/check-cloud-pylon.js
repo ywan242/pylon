@@ -19,6 +19,14 @@ async function until(f, what) { for (const end = Date.now() + 8000; ;) { const v
 const sealedAs = Buffer.from('sealed:'); // (so a secret in a file shows as one that isn't sealed)
 const safe = { isEncryptionAvailable: () => true, encryptString: (s) => Buffer.concat([sealedAs, Buffer.from([...Buffer.from(s)].map((b) => b ^ 90))]), decryptString: (b) => { if (!b.subarray(0, 7).equals(sealedAs)) throw new Error('another Keychain'); return Buffer.from([...b.subarray(7)].map((x) => x ^ 90)).toString(); } };
 
+// As the machine seals: without saying for whom (kid), when the key it got had no number.
+function nameless(text, jwk) {
+  const once = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }), { kty, crv, x, y } = once.publicKey.export({ format: 'jwk' }), iv = crypto.randomBytes(12), n = (v) => { const b = Buffer.alloc(4); b.writeUInt32BE(v); return b; };
+  const key = crypto.createHash('sha256').update(Buffer.concat([n(1), crypto.diffieHellman({ privateKey: once.privateKey, publicKey: crypto.createPublicKey({ key: jwk, format: 'jwk' }) }), n(7), Buffer.from('A256GCM'), n(0), n(0), n(256)])).digest();
+  const head = Buffer.from(JSON.stringify({ alg: 'ECDH-ES', epk: { kty, crv, x, y }, enc: 'A256GCM' })).toString('base64url'), c = crypto.createCipheriv('aes-256-gcm', key, iv).setAAD(Buffer.from(head)), body = Buffer.concat([c.update(text), c.final()]);
+  return [head, '', ...[iv, body, c.getAuthTag()].map((b) => b.toString('base64url'))].join('.');
+}
+
 // ---- a machine: its own key, what others seal to, its first link, and the real half that takes the devices' keys ----
 class Machine {
   constructor(server, { to, from }) {
@@ -32,7 +40,7 @@ class Machine {
     const b = (x) => Buffer.from(JSON.stringify(x)).toString('base64url'), t = `${b({ alg: 'ES256', typ })}.${b({ iss: server, seal: { kid: SEAL.thumb(this.sealKey.pub), ...this.sealKey.pub }, until: new Date(u).toISOString() })}`;
     return `${t}.${crypto.sign('sha256', Buffer.from(t), { key: crypto.createPrivateKey({ key: as, format: 'jwk' }), dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
   }
-  link(to = this.to) { this.to = to; this.once = `link-${this.server}-${++this.links}`; this.sealed = SEAL.seal(JSON.stringify({ link: this.once, server: this.server }), to); }
+  link(to = this.to) { this.to = to; this.once = `link-${this.server}-${++this.links}`; this.sealed = nameless(JSON.stringify({ link: this.once, server: this.server }), to); }
   // What root does with the files: takes the keys into the backups.
   root_() {
     const d = path.join(this.data, 'server', 'keys'), f = path.join(this.root, 'keys.json');
