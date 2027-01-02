@@ -170,7 +170,7 @@ class CodexRunner extends Base {
       if (this.stopped) this.emit('item', { kind: 'note', tone: 'meta', text: 'Stopped.' });
       else if (!answered && !failed) {
         const tail = err.trim().split('\n').filter((l) => !/^\s*$/.test(l)).slice(-6).join('\n');
-        this.emit('item', { kind: 'note', tone: 'error', text: explainCodex(tail) || `Codex stopped without an answer (exit ${code}).` });
+        this.emit('item', { kind: 'note', tone: 'error', text: explainCodex(tail) || `Codex stopped without an answer (exit ${code}).`, why: tail }); // (why: its own words, for ai-out.js)
       }
       this.emit('item', { kind: 'end', ms: Date.now() - started });
     });
@@ -203,7 +203,7 @@ class CodexRunner extends Base {
       this.emit('item', { kind: 'text', text: item.text });
       return 'answer';
     } else if (ev.type === 'item.completed' && item.type === 'error') {
-      this.emit('item', { kind: 'note', tone: 'error', text: explainCodex(item.message) });
+      this.emit('item', { kind: 'note', tone: 'error', text: explainCodex(item.message), why: item.message });
     } else if (ev.type === 'turn.completed') {
       // (The thread's, all since it began; what it read again is part of what went in.)
       const u = ev.usage;
@@ -211,7 +211,7 @@ class CodexRunner extends Base {
       this.emit('item', { kind: 'done', ms: Date.now() - started, usage: ev.usage });
     } else if (ev.type === 'turn.failed' || ev.type === 'error') {
       const msg = (ev.error && ev.error.message) || ev.message || 'Codex failed.';
-      this.emit('item', { kind: 'note', tone: 'error', text: explainCodex(msg) });
+      this.emit('item', { kind: 'note', tone: 'error', text: explainCodex(msg), why: msg });
       return 'failed';
     }
     return null;
@@ -240,7 +240,7 @@ class CodexShort extends Base {
     const proc = startAgent('codex', c.path, cmd, argv, { cwd: this.cwd, env: Object.assign({}, c.env, this.pyl.env, { PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH }), stdio: ['pipe', 'pipe', 'pipe'], detached: true }, this.start.bind(this));
     this.began(proc);
     const send = (m) => proc.stdin.write(JSON.stringify(m) + '\n'), threadId = this.thread, late = setTimeout(() => proc.kill('SIGKILL'), 180000);
-    const over = (why) => { if (why) this.emit('item', { kind: 'note', tone: 'error', text: explainCodex(why) }); proc.stdin.end(); setTimeout(() => { if (this.proc === proc) proc.kill('SIGKILL'); }, 2000); };
+    const over = (why) => { if (why) this.emit('item', { kind: 'note', tone: 'error', text: explainCodex(why), why }); proc.stdin.end(); setTimeout(() => { if (this.proc === proc) proc.kill('SIGKILL'); }, 2000); };
     let short = false;
     proc.stderr.on('data', () => { /* its log */ });
     this.lines(proc, (m) => {

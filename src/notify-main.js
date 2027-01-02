@@ -1,6 +1,7 @@
 'use strict';
 const SCR = require('./screens');
 const NOTICE = require('./notice');
+const OUT = require('./ai-out');
 const { app } = require('electron');
 // Handed in (main.js, give):
 //   agents-main: agentsLive
@@ -87,6 +88,21 @@ function pingOut(list, done) {
 // (In a moment: its card, with the words, comes just after it says it waits.)
 function pingSoon(id) { pings.set(id, Date.now()); setTimeout(pingNow, 1500).unref(); }
 const needsNow = (t) => (t.there ? !!thereAsk(t, true) : (t.status === 'needs' && !waitsFor(t)) || !!runAsk(t.id) || openNow(t)); // (or a command it suggested waits for them, or a question it left open)
+// An AI is signed out on a server (farsign-main.js says it, each time it's looked at): told once here, and once on the phone, however
+// many wait and however often they start anew. Never with an address or a code.
+const outs = new Map();
+OUT.on('tell', (x) => {
+  if (allAway() && OUT.tell(x.ai, 'mac')) notifyAway(x.title, x.say, x.id);
+  if (!OUT.toldOf(x.ai).phone) { outs.set(x.ai, x); pingOuts(); }
+});
+OUT.on('over', (id) => outs.delete(id));
+function pingOuts() {
+  if (!devices || !devices.phones.wants() || !macLeft() || devices.phones.using().length) return;
+  for (const [id, x] of outs) {
+    outs.delete(id);
+    if (OUT.tell(id, 'phone')) devices.phones.ping({ id: x.id, n: conns.tasks.filter((t) => needsNow(t) && !t.hidden && !t.archived).length + 1, name: x.title, text: x.say });
+  }
+}
 function pingNow() {
   if (!devices) return;
   const due = [];
@@ -101,7 +117,7 @@ function pingNow() {
   }
   if (due.length) pingOut(due);
 }
-setInterval(() => { if (pings.size && devices) pingNow(); }, 5000).unref();
+setInterval(() => { if (pings.size && devices) pingNow(); if (outs.size) pingOuts(); }, 5000).unref();
 function watchTasks() {
   const list = conns.tasks || [];
   const first = !taskWas.size;

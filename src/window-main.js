@@ -15,9 +15,10 @@ const { parseLink } = require('./share');
 const CHROME = require('./chrome');
 const { hang: HANG } = require('./terminal');
 // Handed in (main.js, give):
-//   asks-main: needsList prompt answer syncCards inCall
+//   asks-main: prompt answer syncCards inCall
 //   commands-main: command
 //   devices-main: notesAgain
+//   farsign-main: needsAll
 //   ground: trace isQuitting send AGENT_LABEL allTabs sendNote sendPages pushState file isTask writeJson ROOT cmdScope param
 //     RADIUS HOME wsNow prompts isComingBack setGoesAway calling setQuitting signIns
 //   instructions-main: shorts shortOff
@@ -41,7 +42,7 @@ const { hang: HANG } = require('./terminal');
 //   voice-main: voicePhoneNow voiceAtNow setVoiceAt
 //   workspaces-main: WS useWs
 let devices, trace, shownWin, isQuitting, WS, voicePhoneNow, voiceAtNow, voice, send, settings, atWork, guests, AGENT_LABEL,
-  sideHidden, needsList, allTabs, sendNote, sendPages, pushState, allStores, mailNow, conns, file, prompt, answer, stripTabs,
+  sideHidden, needsAll, allTabs, sendNote, sendPages, pushState, allStores, mailNow, conns, file, prompt, answer, stripTabs,
   selectTab, openSettings, newTab, closeTab, command, setSideHidden, isTask, writeJson, notesAgain, ROOT, designShell, layout,
   stack, farUrl, readySession, cmdScope, paneNow, holdOver, isHeld, onShown, syncCards, learnIcon, touchID, passkeyCard,
   pylonPasskey, pendingForms, checkPending, learnHome, shareNow, offerShare, connectPage, srcOf, siteOpened, param, taskPages,
@@ -51,7 +52,7 @@ let devices, trace, shownWin, isQuitting, WS, voicePhoneNow, voiceAtNow, voice, 
 function take(o) {
   ({ devices = devices, trace = trace, shownWin = shownWin, isQuitting = isQuitting, WS = WS, voicePhoneNow = voicePhoneNow,
     voiceAtNow = voiceAtNow, voice = voice, send = send, settings = settings, atWork = atWork, guests = guests,
-    AGENT_LABEL = AGENT_LABEL, sideHidden = sideHidden, needsList = needsList, allTabs = allTabs, sendNote = sendNote,
+    AGENT_LABEL = AGENT_LABEL, sideHidden = sideHidden, needsAll = needsAll, allTabs = allTabs, sendNote = sendNote,
     sendPages = sendPages, pushState = pushState, allStores = allStores, mailNow = mailNow, conns = conns, file = file,
     prompt = prompt, answer = answer, stripTabs = stripTabs, selectTab = selectTab, openSettings = openSettings, newTab = newTab,
     closeTab = closeTab, command = command, setSideHidden = setSideHidden, isTask = isTask, writeJson = writeJson,
@@ -133,7 +134,7 @@ function openAgain() {
 /* ---------- Appearance ---------- */
 const dark = () => nativeTheme.shouldUseDarkColors;
 const pageBg = () => (dark() ? '#131316' : '#FFFFFF');
-function prefs() { return { svcOpen: settings.get('svcOpen') || {}, uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')], panelHidden: sideHidden(), needs: needsList().length }; }
+function prefs() { return { svcOpen: settings.get('svcOpen') || {}, uiText: settings.get('uiText'), dark: dark(), agent: settings.get('agent'), agentName: AGENT_LABEL[settings.get('agent')], panelHidden: sideHidden(), needs: needsAll().length }; }
 // Behind the window's layer: the panel's color, so the edges around the page card match it.
 const frameBg = () => (dark() ? '#121215' : '#F1F1EE');
 function applyAppearance() {

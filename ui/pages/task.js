@@ -1767,7 +1767,7 @@ document.addEventListener('click', async (e) => {
   if ((b = el('[data-pin]'))) { call('shelf-pin', { key: b.dataset.pin, on: b.getAttribute('aria-pressed') !== 'true' }); return; }
   if (!(b = el('[data-act]'))) return;
   const act = b.dataset.act;
-  if (act === 'ai') { if (b.dataset.ai === 'settings') call('settings', 'ai'); else { b.disabled = true; call('ai-try', (T.task || {}).agent || 'claude').then(reload); } return; }
+  if (act === 'ai') { if (b.dataset.ai === 'settings') call('settings', ((T.task || {}).ai || {}).far ? `ai:${T.task.ai.agent}` : 'ai'); else { b.disabled = true; call('ai-try', (T.task || {}).agent || 'claude').then(reload); } return; }
   if (act === 'talk') { call('talk-begin', T.id).catch((err) => toast(String((err && err.message) || err))); return; }
   if (act === 'unreply') { T.replyTo = null; pointAt(''); renderTask(); return; }
   if (act === 'crewback') { T.member = null; T.stick = true; renderTask(); return; }

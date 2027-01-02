@@ -20,7 +20,7 @@ const USE = require('./usage');
 const BEGUN = require('./begun');
 const SAID = require('./suggested');
 const SCR = require('./screens');
-const TROUBLE = require('./trouble');
+const OUT = require('./ai-out');
 const NEEDS = require('./needs');
 const MOVING = require('./moving');
 // Handed in (main.js, give):
@@ -630,7 +630,7 @@ function wireTask(id, r) {
       if (it.kind === 'tool') { const i = has(t, it); if (i >= 0) pending.set(it.id, i); }
       else if (it.kind === 'lost') gone = true;
       else if (it.kind === 'compacting') r.compacting = it.on ? at() : 0;
-      else if (it.kind === 'note' && it.tone === 'error') { const tr = TROUBLE.classify(it.text, { exitedEmpty: false }); if (tr && AI_NAME[aiKey(t)]) r.aiHit = { tr, text: it.text }; }
+      else if (it.kind === 'note' && it.tone === 'error') { const tr = OUT.meant(it, { exitedEmpty: false }); if (tr && AI_NAME[aiKey(t)]) r.aiHit = { tr, text: it.text }; }
       else if (it.kind === 'done' && !it.isError) r.aiHit = null;
       return;
     }
@@ -759,7 +759,7 @@ function wireTask(id, r) {
       conns.updateTask(id, { steps, answer: it.text });
     } else if (it.kind === 'note' && it.tone === 'error') {
       // The AI's trouble (signed out, its limit, offline…): the task waits for it, not failed.
-      const tr = TROUBLE.classify(it.text, { exitedEmpty: /stopped without an answer/i.test(it.text) });
+      const tr = OUT.meant(it, { exitedEmpty: /stopped without an answer/i.test(it.text) });
       if (tr && AI_NAME[aiKey(t)]) { r.aiHit = { tr, text: it.text }; return; }
       conns.updateTask(id, { error: it.text });
     }

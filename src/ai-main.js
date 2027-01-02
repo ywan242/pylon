@@ -9,6 +9,7 @@ const AGY = require('./antigravity');
 const USE = require('./usage');
 const TROUBLE = require('./trouble');
 const FAR = require('./signin-far');
+const OUT = require('./ai-out');
 // Handed in (main.js, give):
 //   cli-main: checkSetup
 //   ground: trace sendPages TEST_COPY findAgy agyAuth signIns signInTabs pushState
@@ -192,7 +193,8 @@ const agyModelsNow = () => agyModels;
 let testAuth = null; // the test copy only: { claude: false } = shown signed out
 const testAuthNow = () => testAuth;
 const setTestAuth = (v) => { testAuth = v; };
-async function agentStatus() {
+// (own: as its program says it, also when the AI no longer takes that sign-in.)
+async function agentStatus(own) {
   const [c, x, g] = await Promise.all([findClaude(true), findCodex(true), findAgy(true)]);
   const url = `http://127.0.0.1:${mcp.port}/mcp`;
   const [auth, xauth, gauth] = await Promise.all([
@@ -205,6 +207,7 @@ async function agentStatus() {
   if (testAuth) for (const [id, a] of [['claude', auth], ['codex', xauth], ['antigravity', gauth]]) if (testAuth[id] === false) a.signedIn = false;
   // …or not installed (test-fake-ai {codex: 'missing'}).
   if (testAuth) for (const [id, f] of [['claude', c], ['codex', x], ['antigravity', g]]) if (testAuth[id] === 'missing') f.ok = false;
+  if (own !== true) for (const [id, a] of [['claude', auth], ['codex', xauth]]) if (OUT.refused(aiTrouble.get(id))) a.signedIn = false;
   return {
     agent: settings.get('agent'), models: settings.get('models'), efforts: settings.get('efforts'), options: await agentOptions(c, x), voice: voice ? voice.name() : '',
     claude: { found: c.ok, path: c.path, version: c.version, auth, signingIn: signIns.claude.now(), said: signIns.claude.said || '' },
@@ -273,9 +276,9 @@ function subagentEnv(agent) {
    works, the rest follow. A crash is tried again once by itself before it's shown. */
 const AI_NAME = { claude: 'Claude', codex: 'ChatGPT', antigravity: 'Gemini' };
 const aiTrouble = new Map(); // agent → { kind, until, counted: until is from its numbers, tries, since, tasks: Map(task id → 'turn' | 'queue'), probe, timer }
-const aiShown = (t) => !((t.kind === 'crash' && t.tries < 2) || (t.kind === 'offline' && Date.now() - t.since < 30000));
+const aiShown = (t) => (OUT.asks(t) ? OUT.sure(t) : !((t.kind === 'crash' && t.tries < 2) || (t.kind === 'offline' && Date.now() - t.since < 30000)));
 function aiView() {
-  return [...aiTrouble].filter(([, t]) => aiShown(t)).map(([agent, t]) => Object.assign({ agent, kind: t.kind, until: t.until || 0, name: AI_NAME[agent] || agent }, TROUBLE.words(t, AI_NAME[agent] || agent)));
+  return [...aiTrouble].filter(([, t]) => aiShown(t)).map(([agent, t]) => Object.assign({ agent, kind: t.kind, until: t.until || 0, name: AI_NAME[agent] || agent }, OUT.asks(t) ? { far: true } : {}, TROUBLE.words(t, AI_NAME[agent] || agent)));
 }
 // For the gear's dot: what only the user can mend (a sign-in, an install, Start again).
 const aiNeeds = () => aiView().filter((v) => v.needs).length;
@@ -283,17 +286,18 @@ const aiKey = (task) => (task && task.agent) || 'claude';
 const aiOf = (task) => (task && aiTrouble.get(aiKey(task))) || null;
 // An agent here that waits for its AI is paused, and its mark says until when ('' for one that isn't).
 const aiPaused = (task) => (task && task.status === 'waits' ? TROUBLE.paused((aiView().find((v) => v.agent === aiKey(task)) || {}).until) : '');
-function aiChanged() { pushState(); sendPages('tasks', null); }
+function aiChanged() { pushState(); sendPages('tasks', null); if (OUT.here) OUT.emit('moved'); }
 // A turn ended on the AI's trouble: the task waits, and the AI's state says why.
 function aiHit(agent, tr, id, why) {
   const was = aiTrouble.get(agent);
   const t = was && was.kind === tr.kind ? was : { kind: tr.kind, tries: 0, since: Date.now(), tasks: was ? was.tasks : new Map() };
   t.until = tr.until || 0; t.counted = false; t.tries += 1; t.probe = '';
   if (id) t.tasks.set(id, 'turn');
-  aiTrouble.set(agent, t);
+  aiTrouble.set(agent, t); OUT.hit(t);
   trace('ai ' + agent, `${tr.kind}${t.until ? ' until ' + new Date(t.until).toISOString() : ''} (try ${t.tries}): ${String(why || '').slice(0, 160)}`);
   aiSchedule(agent);
   aiChanged();
+  if (OUT.asks(t)) aiSure(agent, t);
   // An offline line shows only after 30 s of trying: drawn again then.
   if (tr.kind === 'offline' && t.tries === 1) setTimeout(aiChanged, 31000);
 }
@@ -325,15 +329,36 @@ function aiSchedule(agent) {
   const wait = t.kind === 'limit' ? (t.until ? Math.max(5000, t.until - Date.now() + 30000) : 5 * 60000)
     : t.kind === 'offline' ? TROUBLE.retryIn(t.tries - 1)
     : t.kind === 'crash' ? (t.tries < 2 ? 3000 : 0)
-    : 20000; // signed out, or gone: look again whether it's back
+    : OUT.asks(t) ? OUT.wait(t) : 20000; // signed out, or gone: look again whether it's back
   if (!wait) return; // crashed again: Start again
   if (wait > DAY) { t.timer = setTimeout(() => aiSchedule(agent), DAY); return; } // (setTimeout takes 24.8 days at most: more is at once)
   t.timer = setTimeout(() => (['signedout', 'missing'].includes(t.kind) ? aiLook(agent) : aiTry(agent)), wait);
+}
+// On a server: whether it's so, before anyone is asked to sign in (ai-out.js).
+async function aiSure(agent, t) {
+  const st = await aiOwn(agent);
+  if (!st || aiTrouble.get(agent) !== t) return;
+  OUT.look(t, st); aiSchedule(agent); aiChanged();
+}
+const aiOwn = (agent) => agentStatus(true).then((s) => { const x = s[agent] || {}; return { found: !!x.found, signedIn: !!(x.auth && x.auth.signedIn) }; }).catch(() => null);
+// The same there: one looks at a time, and one goes first, whoever says it's back (a sign-in that ended, the time that's up).
+async function aiLookThere(agent, t) {
+  if (!aiTrying(t)) {
+    const st = await aiOwn(agent);
+    if (aiTrouble.get(agent) !== t) return;
+    if (st && !aiTrying(t)) {
+      if (OUT.back(t, st)) { if (t.sure !== 'refused') OUT.signed(t); aiTry(agent); aiChanged(); return; }
+      if (!st.found || !st.signedIn) t.signed = false;
+      OUT.look(t, st); aiChanged();
+    }
+  }
+  aiSchedule(agent);
 }
 // Signed in again, or installed again? Then it goes on; else look again later.
 async function aiLook(agent) {
   const t = aiTrouble.get(agent);
   if (!t) return;
+  if (OUT.asks(t)) { await aiLookThere(agent, t); return; }
   let ok = false;
   try { const st = (await agentStatus())[agent] || {}; ok = !!(st.found && (t.kind === 'missing' || (st.auth && st.auth.signedIn))); } catch (e) { /* looked again later */ }
   if (aiTrouble.get(agent) !== t) return;
@@ -349,7 +374,9 @@ function aiTry(agent) {
   const first = [...t.tasks].find(([id]) => conns.task(id).status === 'waits') || [...t.tasks][0];
   if (!first) { aiClear(agent); return true; }
   t.probe = first[0];
+  OUT.tried(t);
   aiGo(first[0], first[1]);
+  if (OUT.asks(t) && aiTrouble.get(agent) === t) aiSchedule(agent); // (stopped, or ended some other way: the next one goes)
   return true;
 }
 // Over: every task that waited goes on.
@@ -372,6 +399,7 @@ function aiResume() {
     aiTrouble.get(k).tasks.set(x.id, 'turn');
   }
   for (const k of aiTrouble.keys()) aiTry(k);
+  if (OUT.here) { OUT.resumed = true; aiChanged(); }
 }
 // A task that waited on its AI goes on: its turn again (no second "you" step), or its queue.
 function aiGo(id, k) {

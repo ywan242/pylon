@@ -770,7 +770,12 @@ document.addEventListener('keydown', (e) => {
 // Older names (Set up's buttons, a connection's page, pyl) land where those rows are now.
 const MOVED = { email: 'you', agents: 'ai', accounts: 'ai', images: 'models', pictures: 'models', voice: 'models', crew: 'models', helpers: 'models', devai: 'models', approval: 'ai', setup: 'setup', tools: 'setup', cli: 'cli', memos: 'memos', sharing: 'sharing', cards: 'vault', appearance: 'appearance' };
 const IN_DEV = new Set(['cli', 'setup', 'memos', 'sharing', 'devmore', 'dev']);
+// (A phone may have begun it already: then its page opens. A code to type there is read first, and its button opens it.)
+const signInTo = (id) => { const x = acct(id); if (x.far) { if (x.far.way === 'paste') call('login-tab', id); } else if (!['connected', 'no'].includes(x.at)) connect(id); };
 function goTo(section) {
+  // “Sign in” to one AI, on a server (ai:claude): its row, and its sign-in begun.
+  const ai = /^ai:(\w+)$/.exec(section);
+  if (ai) { section = 'ai'; if (location.hash) history.replaceState(null, '', '#ai'); if (AIS.includes(ai[1])) signInTo(ai[1]); }
   if (section === 'usage') { usageSee().catch(() => {}); section = 'privacy'; } // (the note to a Pylon already in use: See what's sent)
   section = MOVED[section] || section;
   if (IN_DEV.has(section)) $('devFold').open = true;

@@ -30,13 +30,14 @@ const { hang: HANG } = require('./terminal');
 //   agents-main: AGENTS
 //   ai-main: aiTry agentOptions agentStatus testAuthNow installed
 //   aiusage-main: usageAsk
-//   asks-main: seenTask asks answeredHere answer cardsWait signWaits cardFront writings needsList needsPastNow pastList pastOpen placeAt
+//   asks-main: seenTask asks answeredHere answer cardsWait signWaits cardFront writings needsPastNow pastList pastOpen placeAt
 //   attach-main: DRAFTS staged attachInfo attachMove attachSave inAtt IMG_EXT attachedOf attachThumb
 //   cli-main: checkSetup cliInfo cliInstall
 //   comments-main: commentToggle me commentCommand commentUndo commentShow commentOf sendComments ownPage askTo askSend
 //   connections-main: connView apiSecret dropSecret connCheck removeConn connsWs connsWsCheck renameConn endSsh serverGoesOn setUp
 //     setUpMore setUpOpen setUpGo openConn
 //   export-main: sheetOut saveTo designOut noteOut runFile
+//   farsign-main: needsAll
 //   ground: sendPages pushState wsNow send siteOf wsOfTask taskName AGENT_LABEL taskHow param isTask kindOf file THUMBS
 //     safeName findAgy signIns signInTabs writeJson dirSize
 //   guests-main: shareSet inviteCopy
@@ -94,7 +95,7 @@ let prefs, bare, setSideHidden, openSettings, welcomeStart, inWelcome, usageTold
   videoGo, openVideo, videoSavedNow, setVideoSaved, dashboardsConn, dashView, openDashboard, dashAsk, dashRefresh, tileStop,
   oldStop, dashTick, designOut, calState, calGo, calDay, hooksOf, accessView, accessSet, accessMenu, hookSet, connHooks,
   designDir, showDesignPage, designChanged, ownPage, askTo, askSend, noteOut, taskFilePath, runFile, runInTaskTerm, FILE_KEY,
-  PAGES_SEEN, cardsWait, signWaits, cardFront, showUse, paneMine, showTab, writings, leftOf, leftOut, answerTask, needsList,
+  PAGES_SEEN, cardsWait, signWaits, cardFront, showUse, paneMine, showTab, writings, leftOf, leftOut, answerTask, needsAll,
   needsPastNow, pastList, pastOpen, placeAt, openProject, findAgy, agentOptions, terms, localTermStart, termStart, localTermSize, mailNow, checkSetup,
   agentStatus, installed, signIns, setup, testAuthNow, signInTabs, conf, writeJson, mcp, cliInfo, cliInstall, confirmOwner, allStores,
   dirSize, clearData, updater, projectJobs, projectJob, usageAsk, setupAsks;
@@ -145,7 +146,7 @@ function take(o) {
     designChanged = designChanged, ownPage = ownPage, askTo = askTo, askSend = askSend, noteOut = noteOut,
     taskFilePath = taskFilePath, runFile = runFile, runInTaskTerm = runInTaskTerm, FILE_KEY = FILE_KEY, PAGES_SEEN = PAGES_SEEN,
     cardsWait = cardsWait, signWaits = signWaits, cardFront = cardFront, showUse = showUse, paneMine = paneMine,
-    showTab = showTab, writings = writings, leftOf = leftOf, leftOut = leftOut, answerTask = answerTask, needsList = needsList,
+    showTab = showTab, writings = writings, leftOf = leftOf, leftOut = leftOut, answerTask = answerTask, needsAll = needsAll,
     needsPastNow = needsPastNow, pastList = pastList, pastOpen = pastOpen, placeAt = placeAt, openProject = openProject, findAgy = findAgy, agentOptions = agentOptions,
     terms = terms, localTermStart = localTermStart, termStart = termStart, localTermSize = localTermSize, mailNow = mailNow,
     checkSetup = checkSetup, agentStatus = agentStatus, installed = installed, signIns = signIns, setup = setup, testAuthNow = testAuthNow,
@@ -1053,7 +1054,7 @@ async function pageCommand(t, cmd, arg) {
     case 'task-show': { const task = conns.task(String(a.id)); return task ? showUse(task, String(a.use || '')) : null; }
     case 'task-answer': return answerTask(a);
     // What waits, and what came of those answered a moment ago (their cards say so before they go).
-    case 'needs-list': return { list: needsList(), icons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, past: needsPastNow() ? needsPastNow().newest() : '', said: Object.fromEntries(conns.tasks.flatMap((x) => (x.closed || []).filter((c) => Date.now() - c.at < 5000).map((c) => [`${x.id} ${c.id}`, c.said]))) };
+    case 'needs-list': return { list: needsAll(), icons: { design: look(designsConn()), note: look(notesConn()), sheet: look(sheetsConn()) }, past: needsPastNow() ? needsPastNow().newest() : '', said: Object.fromEntries(conns.tasks.flatMap((x) => (x.closed || []).filter((c) => Date.now() - c.at < 5000).map((c) => [`${x.id} ${c.id}`, c.said]))) };
     // What came of those before, newest first. a: { before: the id of the last one it has, n }.
     case 'needs-past': return pastList((a || {}).before, (a || {}).n);
     case 'needs-past-open': return pastOpen(String(a));
