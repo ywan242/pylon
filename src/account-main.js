@@ -28,6 +28,7 @@ function setUp(o) {
 const on = () => !!it && !!it.account.where();
 const cmd = (...a) => it.cmd(...a);
 const account = () => it && it.account;
+const who = () => (on() ? it.account.who() : null);
 // A link macOS brought to Pylon → true: it was the sign-in email's.
 function took(url) {
   const how = it ? it.account.took(url) : '';
@@ -39,10 +40,12 @@ function took(url) {
 // For the page: Account's state() (docs/ACCOUNT.md says what's in it). there: seen on another Mac's screen, where the browser
 // that would open is this one's: only an address and its code work there.
 const view = (there) => (it ? Object.assign(it.account.state(), { browser: !there }) : { on: false, signedIn: false, step: '' });
-// What its buttons do → the view after it. out's has `listed: true` when Identity didn't answer, so this Pylon is on its list still.
+// more, remove: its ways in and its Macs (Account's more()). What its other buttons do → the view after it. out's has `listed: true` when Identity didn't answer, so this Pylon is on its list still.
 async function act(what, value, there) {
   const a = it && it.account;
   if (!a || !on()) return view(there);
+  if (what === 'more') return a.more();
+  if (what === 'remove') return a.remove(value);
   let more = {};
   if (what === 'browser') { if (!there) await a.begin(); } else if (what === 'google') { if (!there) await a.begin({ way: 'google' }); }
   else if (what === 'ask') await a.ask(value); else if (what === 'again') await a.again(); else if (what === 'code') await a.code(value); else if (what === 'new') await a.makeNew();
@@ -52,4 +55,4 @@ async function act(what, value, there) {
   return Object.assign(view(there), more);
 }
 
-module.exports = { setUp, on, cmd, account, took, view, act, opened };
+module.exports = { setUp, on, cmd, account, who, took, view, act, opened };

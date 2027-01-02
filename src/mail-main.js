@@ -8,6 +8,7 @@ const { PARTITION } = require('./tabs');
 const SCR = require('./screens');
 const PP = require('./phone-page');
 const GID = require('./google-id');
+const ACCOUNT = require('./account-main');
 // Handed in (main.js, give):
 //   asks-main: signWaits answer lateSaid prompt approvalWait calledOff cancelAsk askUser
 //   connections-main: removeConn
@@ -38,6 +39,8 @@ const mailNow = () => EMAIL;
 const emailNamedNow = () => emailNamed;
 const setEmailNamed = (v) => { emailNamed = v; };
 const emailNames = () => (EMAIL ? JSON.stringify(EMAIL.view().others) : ''); // emailNamed: as Settings last heard them
+// Who the user is, or their mail, changed: the pages look again, and a card that waited for it ends.
+const told = () => { sendPages('google-id', null); pushState(); for (const c of mailCards.values()) c.show(); };
 function makeMail() {
   CHROME.keepIn(path.join(app.getPath('userData'), 'Sign-in windows'));
   if (UNSEEN.on) CHROME.quiet();
@@ -45,10 +48,9 @@ function makeMail() {
   // A test copy's own Google: pages on this Mac, and a browser that's only a file.
   let fake = null;
   if (TEST_COPY && process.env.PYLON_DATA_DIR) try { fake = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'test-google.json'), 'utf8')); } catch (e) { /* the real one */ }
-  const told = () => { sendPages('google-id', null); pushState(); for (const c of mailCards.values()) c.show(); };
   GID.setUp({ settings, tell: told, log: (how) => trace('google name', how) });
   EMAIL = makeEmail({
-    who: GID.who,
+    who: () => ACCOUNT.who() || GID.who(), // (the Pylon account's, where there is one)
     trace: (...a) => trace('email', ...a),
     settings, conns, session: () => session.fromPartition(PARTITION), aside: () => session.fromPartition('persist:email-before'), remove: (id) => removeConn(id), wsIds: () => workspaces.list().map((w) => w.id), icon: (c) => { learnIcon(c, '').catch(() => {}); },
     changed: () => { emailNamed = emailNames(); told(); },
@@ -214,5 +216,5 @@ function deviceCard(taskId, signal) {
 }
 
 module.exports = { take,
-  REFUSES, mailNow, emailNamedNow, setEmailNamed, emailNames, makeMail, emailView, emailDo, googleView, googleDo, emailCard, mailCode, signedUp,
+  REFUSES, mailNow, emailNamedNow, setEmailNamed, emailNames, makeMail, emailView, emailDo, googleView, googleDo, emailCard, mailCode, signedUp, told,
   deviceCard };
