@@ -177,14 +177,15 @@ async function gather(what, out, r) {
     }
     const v = await P.inLine(id, () => G.pack(P, id, path.join(out, `${id}.bundle`), r.whole ? '' : side.heads(r.peer)[id]));
     heads[id] = v.head; if (v.since) since[id] = v.since;
-    parts['proj:' + id] = await F.list(P.dir(id), { skip: projSkip, kept: await builtKept(id) });
+    parts['proj:' + id] = await F.list(P.dir(id), { skip: projSkip, kept: await builtKept(id), look: () => true });
     parts['hist:' + id] = await F.list(out, { only: [`${id}.bundle`] });
-    repos.push({ dir: P.gitDir(id), at: `the changes of ${p.name}` });
+    repos.push({ dir: P.gitDir(id), at: `the changes of ${p.name}`, part: 'proj:' + id, under: 'Code/' });
     ps.push({ id, name: p.name, ws: wsIn(p.ws), dir: P.dir(id), jobs: jobsOut(id), archived: p.archived || 0 });
   }
   for (const id of what.agents) {
     const t = agentOf(id), dir = pylon.taskDir(id), told = path.join(out, 'told', id);
-    parts['agent:' + id] = await F.list(dir, { skip: (rel) => NOTED.test(rel) });
+    // (its memory goes whatever is in it, as what was said with it does: without it, it's another agent)
+    parts['agent:' + id] = await F.list(dir, { skip: (rel) => NOTED.test(rel), look: (rel) => !/^Memory[^/]*\.md$/.test(rel) });
     fs.mkdirSync(told, { recursive: true, mode: 0o700 });
     const steps = JSON.stringify(t.steps || []);
     fs.writeFileSync(path.join(told, 'steps.json'), steps, { mode: 0o600 });
@@ -223,15 +224,17 @@ async function gather(what, out, r) {
   }
   for (const w of Object.values(wss)) parts['ws:' + w.name.toLowerCase()] = await F.list(w.dir, { only: ['Memory.md'] });
   const roots = rootsOf({ tasks, projects: ps, wss, things });
-  for (const [k, p] of Object.entries(parts)) for (const f of Object.keys(p.files)) if (/(^|\/)\.git\/HEAD$/.test(f) && roots[k]) repos.push({ dir: path.join(roots[k], path.dirname(f)), at: path.join(nameOfPart(k, tasks, ps), path.dirname(path.dirname(f))) });
+  for (const [k, p] of Object.entries(parts)) for (const f of Object.keys(p.files)) if (/(^|\/)\.git\/HEAD$/.test(f) && roots[k]) repos.push({ dir: path.join(roots[k], path.dirname(f)), at: path.join(nameOfPart(k, tasks, ps), path.dirname(path.dirname(f))), part: k, under: f.slice(0, -'.git/HEAD'.length) });
   // A file that holds a key stays by its name. In a repository's history it can't be left out: that's for the user to say.
   // (What the other Pylon has already isn't asked about again.)
+  for (const x of repos) x.also = new Set(parts[x.part].left.filter((l) => l.why === 'key' && l.p.startsWith(x.under)).map((l) => l.p.slice(x.under.length)));
   const saved = await G.keysIn(P, repos, path.join(out, 'look'));
   if (!what.keysSeen) {
     const known = side.known(r.peer), l = saved.map((x) => ({ at: x.at, names: [...new Set(Object.entries(x.files).filter(([h]) => !known.has(h)).map(([h, n]) => n))] })).filter((x) => x.names.length);
     if (l.length) throw Object.assign(new Error(`There may be keys or passwords in files that were saved earlier: ${l.map((x) => `${list(x.names)} (in ${x.at})`).join('; ')}. Look at them first. If they may go, move again with --keys-seen.`), { code: 'keys' });
   }
   fs.rmSync(path.join(out, 'look'), { recursive: true, force: true });
+  await G.withHistory(parts, repos, saved, roots);
   const files = Object.values(parts).reduce((n, p) => n + Object.keys(p.files).length, 0), bytes = Object.values(parts).reduce((n, p) => n + F.bytes(p.files), 0);
   return { parts, things, keys: [...new Set(saved.flatMap((x) => Object.keys(x.files)))], heads, since, tasks, projects: ps, wss, conns: [...cs.values()], hooks, hands,
     from: { name: devices.name(), platform: process.platform, home: os.homedir(), root: workspaces.root },
