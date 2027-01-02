@@ -481,12 +481,18 @@ async function moveAnswer(peer, a) {
   if (op === 'what') return { what: whole(a.what || {}), all: whatsHere(), ...(a.holds && await holding()) };
   return side.answer(peer, a);
 }
+// Its agents' and projects' own folders, to look for links in (also those of agents that went, and archived ones: what a link in them leads to is still only here)
+async function foldersIn(B, l) {
+  const out = l.filter((t) => t.kind === 'agent' && t.dir).map((t) => ({ name: t.name, dir: path.join(B.dir, 'Agents', t.dir) }));
+  for (const p of projects().items.filter((x) => x.ws === B.id && !x.arriving && !ofPylon(x))) out.push({ name: p.name, dir: projects().dir(p.id), skip: projSkip, kept: await builtKept(p.id) });
+  return out;
+}
 // For a Pylon that's to be removed. holds: the workspaces here with anything in them that goes, by name. lost: what no move takes
 // along, for each with any (moving-things.js, lost): the user is asked before. off: archived projects. An archived workspace doesn't go at all.
 async function holding() {
-  const holds = [], lost = [], jobs = (t) => t.kind !== 'agent' && !t.archived && !t.hidden && !t.improve && !t.there && !t.setup, P = projects();
+  const holds = [], lost = [], jobs = (t) => t.kind !== 'agent' && !t.hidden && !t.improve && !t.there && !t.setup, P = projects();
   for (const w of workspaces.list()) {
-    const B = bundle(w.id), { anything, links } = await T.look(B, othersIn(B), workspaces.root), l = conns.tasks.filter((t) => wsOfTask(t) === w.id), { here, aside, held } = unmoved(w.id), put = l.filter(putAway).length;
+    const B = bundle(w.id), l = conns.tasks.filter((t) => wsOfTask(t) === w.id), { anything, links } = await T.look(B, othersIn(B), workspaces.root, await foldersIn(B, l)), { here, aside, held } = unmoved(w.id), put = l.filter(putAway).length;
     if (anything || put || P.gone().some((p) => p.ws === w.id && !ofPylon(p))) holds.push(w.name);
     const what = T.lost(B, { links, comments: B.comments.open().length, tasks: l.filter(jobs).length, agents: put + here, aside, held });
     if (what.length) lost.push({ ws: w.name, what });

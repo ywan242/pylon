@@ -80,11 +80,13 @@ const filled = (dir) => { try { return fs.readdirSync(dir).some((n) => !n.starts
 const some = (l) => `${l.slice(0, 8).join(', ')}${l.length > 8 ? ` and ${l.length - 8} more` : ''}`;
 // What's in its folder: anything: whether any of it goes, or is a file that may hold a key. links: those to something elsewhere on
 // this machine, which no move takes along (not to another workspace, or to what came with the system). more: of others. root: where all workspaces are.
+// owned: its agents' and projects' own folders, looked in for links only: [{ name, dir, skip, kept }].
 const SYSTEM = /^\/(usr|bin|sbin|lib\w*|etc|opt|nix|System|Library)(\/|$)/;
-async function look(B, more, root) {
-  const { files, left } = await list(B.dir, { more, quick: true }), to = (p) => { try { return fs.realpathSync(path.join(B.dir, p)); } catch (e) { return ''; } };
-  const links = left.filter((x) => x.why === 'link').filter((x) => { const t = to(x.p); return t && !SYSTEM.test(t) && !KEEP.within(t, KEEP.real(root)); }).map((x) => x.p);
-  return { anything: links.length > 0 || Object.keys(files).length > 0 || left.some((x) => x.why === 'key') || B.calendar.entries.length > 0 || B.comments.list.length > 0 || Object.values(B.comments.drafts).some((l) => (l || []).length > 0), links };
+const leads = (dir, left, root) => left.filter((x) => x.why === 'link').map((x) => x.p).filter((p) => { let t = ''; try { t = fs.realpathSync(path.join(dir, p)); } catch (e) {} return t && !SYSTEM.test(t) && !KEEP.within(t, KEEP.real(root)); });
+async function look(B, more, root, owned) {
+  const { files, left } = await list(B.dir, { more, quick: true }), links = leads(B.dir, left, root), anything = links.length > 0 || Object.keys(files).length > 0 || left.some((x) => x.why === 'key') || B.calendar.entries.length > 0 || B.comments.list.length > 0 || Object.values(B.comments.drafts).some((l) => (l || []).length > 0);
+  for (const x of owned || []) links.push(...leads(x.dir, (await F.list(x.dir, { quick: true, names: true, skip: x.skip, kept: x.kept })).left, root).map((p) => `${x.name}/${p}`));
+  return { anything, links };
 }
 // What would be lost with this Pylon, as no move takes it along: the user's own, not what can be set again in a moment (links to what's shared, pins, a yes).
 // o: { links: of look, comments: those an agent is still at, tasks: one-off jobs, agents: archived ones still here, aside, held: the names of projects with something set aside, or changes never joined }. → in words

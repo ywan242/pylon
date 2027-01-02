@@ -88,7 +88,11 @@ function pylon(name, id) {
   write(srv, 'Downloads/y.zip', 'y'); S.comments.list = had.concat([{ id: 'c1', state: 'working' }]);
   const l = (await T.look(S, T.others(srv.dir, []), root)).links, lost = T.lost(S, { links: l, comments: S.comments.open().length, tasks: 2, agents: 1, aside: ['Site'], held: ['Shop'] });
   ok(same(lost, ['Downloads', 'what Linked leads to', 'a comment an agent is still at work on', '2 one-off jobs', 'an archived agent', 'what was set aside in Site', 'changes never joined in Shop']), `what would be lost: ${lost}`);
-  for (const f of ['Linked', 'Dead', 'System', 'Inside', 'Downloads']) fs.rmSync(path.join(srv.dir, f), { recursive: true }); S.comments.list = had;
+  // So is one in an agent's or a project's own folder, by its name; not in what's built again, nor in what's skipped. By itself it's nothing that goes.
+  for (const [n, to] of [['Agents/Ann/Data', '../../../../elsewhere'], ['Agents/Ann/Notes', '../../Notes'], ['Projects/Site/Code/raw', path.join(top, 'elsewhere')], ['Projects/Site/Code/node_modules/x', path.join(top, 'elsewhere')], ['Projects/Site/Copies/raw', path.join(top, 'elsewhere')]]) { fs.mkdirSync(path.dirname(path.join(srv.dir, n)), { recursive: true }); fs.symlinkSync(to, path.join(srv.dir, n)); }
+  const own = (d, name, skip) => ({ name, dir: path.join(srv.dir, d), skip }), deep = (await T.look(S, T.others(srv.dir, ['Agents/Ann', 'Projects/Site']), root, [own('Agents/Ann', 'Ann'), own('Projects/Site', 'Site', (rel) => rel === 'Copies'), own('Agents/Gone', 'Gone')])).links;
+  ok(same(deep, ['Linked', 'Ann/Data', 'Site/Code/raw']), `links in an agent's and a project's folder: ${deep}`);
+  for (const f of ['Agents/Ann', 'Projects/Site', 'Linked', 'Dead', 'System', 'Inside', 'Downloads']) fs.rmSync(path.join(srv.dir, f), { recursive: true }); S.comments.list = had;
   const empty = pylon('Empty', 'e'), any = async () => (await T.look(empty.B, T.others(empty.dir, []), path.join(top, 'Empty'))).anything;
   ok(!await any(), 'an empty workspace has something'); write(empty, 'Plans/.env', 'X=made-up'); ok(await any(), 'one with only a file that may hold a key has nothing'); fs.rmSync(path.join(empty.dir, 'Plans'), { recursive: true });
   empty.B.comments.list.push({ id: 'c1' }); ok(await any(), 'one with only a comment has nothing'); empty.B.comments.list.pop();
