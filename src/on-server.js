@@ -6,7 +6,8 @@
 //   <data>/server/idle   a restart now cuts nothing off (new each half minute; not there while someone's at work)
 //   <data>/server/state  for root's daemon on a rented machine (server/daemon): { at (new each half minute),
 //                        device (it knows some), last (when one was here last), added (when the newest was) }
-//   /opt/pylon/cloud.json   from that daemon: { server (its number), link (since when a link is wanted though devices are known) }
+//   /opt/pylon/cloud.json   from that daemon: { server (its number), name (it was ordered under: own-name.js), link (since when a
+//                        link is wanted though devices are known) }
 //   <data>/server/link   the link the first device connects with, as long as none is connected
 //   <data>/server/put-back   from server/backup-parts.js, when a backup was put back: { at, from (when the backup was made) }.
 //                        Settings › Devices says so, until the user has seen it (the folder itself is in no backup)
@@ -69,6 +70,7 @@ function setUp({ dir, busy, devices, changed }) {
   const wanted = () => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'cloud.json'), 'utf8')) || {}; } catch (e) { return {}; } };
   // The first device's link: a new one each time one has run out, until a device is connected.
   let linking = false;
+  const left = () => { try { return fs.readFileSync(path.join(own, 'link'), 'utf8'); } catch (e) { return ''; } };
   async function link() {
     if (linking) return;
     linking = true;
@@ -77,7 +79,8 @@ function setUp({ dir, busy, devices, changed }) {
       // (Put back with the key on paper, all its devices lost: one more may come in, docs/SERVER-CLOUD.md.)
       const at = Number(wanted().link) || 0, more = at && Date.now() - at < DAY && !devices.data.devices.some((d) => d.added > at);
       if (v.devices.length && !more) gone('link');
-      else if (!v.link || !fs.existsSync(path.join(own, 'link'))) put('link', (await devices.link()).url + '\n');
+      // (The same link says another name once the server has heard its own.)
+      else { const url = (await devices.link()).url + '\n'; if (url !== left()) put('link', url); }
     } catch (e) { console.error('The first device’s link:', e.message); } finally { linking = false; }
   }
   // Said at least each half minute, and within a few seconds when someone connects.

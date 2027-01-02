@@ -16,6 +16,9 @@ there's no /etc/pylon-cloud.json, and the daemon never starts.
   project, a file, a site or a device. What's in Pylon's folder is read as Pylon's user.
 - **The first link** is sealed to the key the buyer's Pylon made with the order. Cloud passes it on and can't read it. Once a
   device has connected no link goes out again, whoever asks: otherwise Cloud could let itself in.
+- **Its name** is the one it was ordered under (`name` in join's answer). Pylon goes by it everywhere (src/own-name.js), as the
+  machine itself is called after its address. It's in nothing the machine says to Cloud. One that joined before its name was kept
+  has none and goes by its address; on the Mac that ordered it, it has the ordered name all the same.
 - `device` starts the fee, so it's true only once one has connected to this very machine.
 
 **One that begins with a kept copy** (`from` in join's answer) says `needs_key` and makes no backup until it has it
@@ -25,5 +28,5 @@ the key goes in by its input. Whoever gave the key and isn't one of the Pylon's 
 one link, within a day, though devices are known (/opt/pylon/cloud.json tells Pylon, src/on-server.js).
 
 Files: /etc/pylon-cloud.json (Cloud's address), /var/lib/pylon-daemon/state.json (its keys, what it did; root's only),
-/opt/pylon/cloud.json (its number, for Pylon). `pylon-root storage` asks Cloud where backups go; the answer holds keys, is good
+/opt/pylon/cloud.json (its number and its name, for Pylon). `pylon-root storage` asks Cloud where backups go; the answer holds keys, is good
 until the time in it (`until`; an hour at AWS) and is never written to the disk. What it says: journalctl -u pylon-daemon.

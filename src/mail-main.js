@@ -91,7 +91,7 @@ function makeMail() {
 }
 // where: from another Mac, the browser to finish in is on this one, and the page says so.
 const atGoogle = () => { const a = ACCOUNT.who(); return a && a.way === 'google' ? a : GID.who(); };
-const emailView = () => Object.assign(EMAIL.view(), { where: usedThere() ? ` on ${require('./link').deviceName()}` : '' });
+const emailView = () => Object.assign(EMAIL.view(), { where: usedThere() ? ` on ${require('./own-name').deviceName()}` : '' });
 // “You”, for its page. ready: “Continue with Google” works here; why not: 'there' (on another Mac's screen: the answer comes to
 // the Mac its browser is on) or 'none' (not set up in this Pylon). step: '', 'waiting' or 'checking'; fault: how the last try
 // ended, in words. on: known who they are (name may be ''). inbox: the address of the mail Pylon is signed in to, if it is;

@@ -7,7 +7,8 @@ const { EventEmitter } = require('events');
 const crypto = require('crypto');
 const fs = require('fs');
 const KEEP = require('./keep');
-const { Offer, join, LinkOffer, joinLink, makeLink, parseConnect, deviceName, Link } = require('./link');
+const { Offer, join, LinkOffer, joinLink, makeLink, parseConnect, Link } = require('./link');
+const { deviceName } = require('./own-name');
 const { Home } = require('./home');
 const { There } = require('./there');
 const { Waits } = require('./waits');
@@ -183,7 +184,7 @@ class Devices extends EventEmitter {
   }
   linkWait() {
     const L = this.data.link;
-    const w = this.waiting = new LinkOffer({ link: L, name: this.name(), done: (r) => {
+    const D = this, w = this.waiting = new LinkOffer({ link: L, get name() { return D.name(); }, done: (r) => { // (a server may hear its name while it waits)
       // One save for both: the link is used, the device is there.
       this.data.link = null;
       const d = this.added(r);

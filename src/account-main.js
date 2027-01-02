@@ -18,7 +18,7 @@ const { makePage } = require('./cloud-project-page');
 const MK = require('./made-keys');
 const { Kept, Keys } = require('./cloud-keys');
 const { CloudPage } = require('./cloud-page');
-const { deviceName } = require('./link');
+const { deviceName } = require('./own-name');
 
 // A test copy never opens the user's browser: the page's address is kept for the test, which goes there itself.
 const test = !!(process.env.PYLON_TEST_COPY === '1' && process.env.PYLON_DATA_DIR);

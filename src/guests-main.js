@@ -157,9 +157,11 @@ async function inviteCopy(a) {
   clipboard.writeText(await guests.invite(p.id, l));
   return true;
 }
-// Whose Pylon this is, as a guest reads it: the name in Settings, else the Mac's user's.
+// Whose Pylon this is, as a guest reads it: the name in Settings, else the Mac's user's. (A rented server's user is always “pylon”: there it's the server's name.)
 let macUser = '';
 function macName() {
+  const own = require('./own-name').orderedName();
+  if (own) return own;
   if (!macUser) try { macUser = require('child_process').execFileSync('/usr/bin/id', ['-F'], { encoding: 'utf8', timeout: 3000 }).trim(); } catch (e) { macUser = os.userInfo().username; }
   return macUser;
 }

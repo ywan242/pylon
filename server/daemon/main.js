@@ -18,7 +18,7 @@ const conf = json(text(CONF));
 // (http only to this machine itself: for tests.)
 if (!/^https:\/\/|^http:\/\/127\.0\.0\.1(:\d+)?$/.test(conf.cloud || '')) { console.error('No cloud to call.'); process.exit(1); }
 const FILE = path.join(FOLDER, 'state.json');
-const S = Object.assign({ key: '', server: '', cloud: '', cloudKeys: null, keys: 0, joined: 0, to: null, device: false, from: '', asked: 0, seals: [], done: [], results: [] }, json(text(FILE)));
+const S = Object.assign({ key: '', server: '', name: '', cloud: '', cloudKeys: null, keys: 0, joined: 0, to: null, device: false, from: '', asked: 0, seals: [], done: [], results: [] }, json(text(FILE)));
 // (On the disk before it's relied on: a power cut must not do an order twice, nor lose the key.)
 const save = () => whole(FILE, S);
 function whole(file, what) {
@@ -30,8 +30,10 @@ const key = crypto.createPrivateKey(S.key), jwk = point(crypto.createPublicKey(k
 const look = new Look();
 // It begins with a kept copy and waits for its key: no backup is made meanwhile (server/backup.sh looks), and no link goes out.
 const WAITS = path.join(FOLDER, 'waits');
-// Who this is, for Pylon (src/on-server.js). link: one more device may come in, since then.
-const tellPylon = () => { fs.writeFileSync('/opt/pylon/cloud.json.new', JSON.stringify({ server: S.server, ...(S.asked && { link: S.asked }) }), { mode: 0o644 }); fs.renameSync('/opt/pylon/cloud.json.new', '/opt/pylon/cloud.json'); };
+// The name it was ordered under. Text from outside: one line, and short.
+const nameOf = (s) => (typeof s === 'string' ? [...s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()].slice(0, 60).join('').trim() : '');
+// Who this is, for Pylon (src/on-server.js, own-name.js). link: one more device may come in, since then.
+const tellPylon = () => { fs.writeFileSync('/opt/pylon/cloud.json.new', JSON.stringify({ server: S.server, ...(S.name && { name: S.name }), ...(S.asked && { link: S.asked }) }), { mode: 0o644 }); fs.renameSync('/opt/pylon/cloud.json.new', '/opt/pylon/cloud.json'); };
 let doing = ''; // what the machine is busy with, as the report says it
 
 // The key others seal to, for this machine alone: a new one each day, signed by this machine.
@@ -179,7 +181,7 @@ async function main() {
       if (!S.cloudKeys) {
         const a = await ask('/daemon/join', { code: conf.code, key: jwk });
         if (!a.server || !a.cloud_keys) throw new Error('/daemon/join: an answer without a place');
-        Object.assign(S, { server: a.server, cloud: a.cloud || conf.cloud, cloudKeys: a.cloud_keys, keys: a.keys || 0, to: a.to ? point(a.to) : null, from: /^[0-9a-f]{8,64}$/.test(a.from || '') ? a.from : '', joined: Date.now() });
+        Object.assign(S, { server: a.server, name: nameOf(a.name), cloud: a.cloud || conf.cloud, cloudKeys: a.cloud_keys, keys: a.keys || 0, to: a.to ? point(a.to) : null, from: /^[0-9a-f]{8,64}$/.test(a.from || '') ? a.from : '', joined: Date.now() });
         if (S.from) fs.writeFileSync(WAITS, '');
         save();
         console.log(`Joined as ${S.server}.`);
