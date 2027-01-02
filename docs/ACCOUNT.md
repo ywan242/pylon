@@ -34,8 +34,8 @@ For a page: `account-state`, and the event `account` says look again. It gives
   make one, or open the one they have. `knownBy` has `google` when that address is known by Google).
 - `say`: the service's own sentence for this step (a wrong code). `fault`: how the last try ended, in words. `resendAt`: from when a new code can be asked for (ms).
 - `word`: the fixed word of the last refusal (`wrong_code`, `wrong_link`, `too_soon`, `too_many`, `bad_address`, `offline`, `refused`, `late`, `over`…), else `''`.
-  `code_over` at step `code`: the old code no longer worked and a new one went out by itself. When after ten wrong codes in a day only the link works, `code_over`
-  comes without a new one: `say` tells it, so show `say`.
+  `code_over` at step `code`: the old code no longer worked and a new one went out by itself. `link_only`: after ten wrong codes
+  in a day only the email's link works.
 - After a failed `account-ask` `address` stays, with step `''`. `who.way`: `google` or `email`; `''` until `account-more` has learned it.
 - `account-more`: `{ ways: [{ kind: 'google' | 'email', address }], macs: [{ id, name, last, this }] }` (`last`: ms or `''`), or `{ fault }`.
   `account-remove {value: id}` gives the same afterwards; this Mac's own id signs out here.

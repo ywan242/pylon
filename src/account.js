@@ -271,7 +271,7 @@ class Account {
       x.step = 'code';
       await this.challenge(x, { resend: 'true' });
       if (this.now === x && x.step === 'code' && !x.word) { x.word = 'code_over'; x.say = 'That code no longer worked. We sent a new one.'; this.o.tell(); }
-    } else if (['wrong_code', 'wrong_link', 'code_over', 'too_soon', 'too_many'].includes(data.error) && x.session) { x.step = from; x.word = data.error; if (data.error === 'wrong_code') x.tries = data.tries_left; this.o.tell(); }
+    } else if (['wrong_code', 'wrong_link', 'code_over', 'too_soon', 'too_many'].includes(data.error) && x.session) { x.step = from; x.word = data.error === 'code_over' ? 'link_only' : data.error; if (data.error === 'wrong_code') x.tries = data.tries_left; this.o.tell(); }
     else if (data.error === 'redirect_to_web') { this.end('cancelled'); return this.begin(); }
     else this.end(data.error === 'invalid_session' ? 'over' : x.say || 'wrong', data.error === 'invalid_session' ? '' : data.error);
     return this.state();
