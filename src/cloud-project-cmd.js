@@ -20,7 +20,7 @@ const HELP = `  pyl cloud online <folder> [--check]        puts a project online
 const GUIDE = `With pyl
   Its first order asks the user once, with the fee; a new version only when the fee gets higher. Say nothing about it beforehand: the card does.
   Cut off? The same command goes on where it was.
-  “name” is its own among all the user has online. Another project’s? Choose another. --update: the one online by that name is this one, put there from elsewhere.
+  “name” is its own among all the user has online. Another project’s? Choose another. --update: the one online by that name is this one, put there from elsewhere; the user is asked once.
   Secrets before the first order: pyl cloud secret <name> <KEY> --vault "<entry>" for each (pyl vault list has the entries; pyl vault new makes one).
   Not sent: what begins with a dot, node_modules, files for keys, and what git ignores (a build folder ignored as a whole is); of a website, the other parts’ folders. A key in a file stops it.
   logs <name>/<part> and open <name>/<part> -- … are for one part.
@@ -77,7 +77,8 @@ function rows(parts, includes, entries) {
     n('database') && [KIND.database[n('database') > 1 ? 1 : 0], gb || ''], n('storage') && ['Storage', gb ? (n('database') ? `In the same ${gb}` : gb) : ''], ...entries.map((e) => [flat(e, 60), 'From your vault'])].filter(Boolean);
 }
 // What a yes to an entry of the vault means. (Its agents write the program that gets it.)
-const reads = (n) => `Its program gets ${n > 1 ? 'them' : 'it'}. Agents that work on that program can read ${n > 1 ? 'them' : 'it'}.`;
+// fee: beside a fee, where it's one line of several.
+const reads = (n, fee) => `Its program gets ${fee ? 'what’s from your vault' : n > 1 ? 'them' : 'it'}. Agents that work on that program can read ${n > 1 && !fee ? 'them' : 'it'}.`;
 // What's paid at once, when Cloud says so: “$12.31 with tax now, for the days until February 14.”
 const nowWords = (c) => (c.now_micros === undefined ? '' : Number(c.now_micros) ? `${money(c.now_micros)}${c.tax_known === false ? ' plus tax' : Number(c.tax_micros) ? ' with tax' : ''} now${c.paid_until ? `, for the days until ${date(c.paid_until)}` : ''}.` : 'Nothing is paid now.');
 
@@ -156,17 +157,29 @@ function commands(o, h) {
     return { out: '', code: r.x.state === 'running' ? 0 : 1 };
   }
   const ours = (ctx) => (ctx.task ? o.work(ctx.task) : null);
-  // Whose a name is. Another project's isn't touched: its pages would be gone, and what the user allowed it would go to this one's
-  // program. One this Pylon doesn't know as this one's (from another Mac, from a conversation on no project) only when that's said: update.
-  // x: how it is at Cloud (null: there's none), named: the command is about that very one, wherever it's from, dry: nothing is kept.
-  function claim(name, x, ctx, { update, named, dry } = {}) {
-    const proj = ours(ctx), was = P.of(name), knew = !!x && !!was && (!!was.id || P.ordered(x)), gone = !!x && x.state === 'copy';
-    if (x && was && was.project && proj && was.project !== proj.id && (!o.known || o.known(was.project))) throw new Refused('name_taken', `${name} is another project’s: “${flat(was.title || name, 60)}” ${gone ? 'was online by that name, and a copy of its data is left' : 'is online by that name'}. Nothing was changed. Give this one another “name” in ${RECIPE}.`);
-    const same = !!was && (was.project ? !!proj && was.project === proj.id : was.task === ctx.task);
-    if (x && !(same && knew) && !update && !named) throw new Refused('name_taken', `${name} is ${gone ? 'the name of one that was removed, and a copy of its data is left' : `online already${x.address ? `, at ${flat(x.address, 200)}` : ''}`}. This Pylon doesn’t know it as this one. Nothing was changed. Is it another one? Then give this one another “name” in ${RECIPE}. Is it this one, put online from another Mac or conversation? Then the same with --update.`);
+  // Whose a name is. A project's here isn't touched from outside it: its pages would be gone, and the next program by that name would have
+  // what the user allowed it. One this Pylon doesn't know as this one's (from another Mac, from a conversation on no project, of a project
+  // that's gone) only when that's said (update), and the user says yes: once, then it's this one's.
+  // x: how it is at Cloud (null: there's none), named: the command doesn't put anything in its place, dry: nothing is kept or asked.
+  async function claim(name, x, ctx, { update, named, dry } = {}) {
+    const proj = ours(ctx), was = P.of(name), gone = !!x && x.state === 'copy', isOurs = (b) => !!b && (b.project ? !!proj && b.project === proj.id : b.task === ctx.task), same = isOurs(was);
+    if (x && was && was.project && !same && (!o.known || o.known(was.project))) throw new Refused('name_taken', `${name} is another project’s: “${flat(was.title || name, 60)}” ${gone ? 'was online by that name, and a copy of its data is left' : 'is online by that name'}. Nothing was changed. Only a conversation on that project changes it. Is this another one? Then give it another “name” in ${RECIPE}.`);
+    const fine = same && (!x || !!was.id || P.ordered(x));
+    if (x && !fine && !named) {
+      if (!update) throw new Refused('name_taken', `${name} is ${gone ? 'the name of one that was removed, and a copy of its data is left' : `online already${x.address ? `, at ${flat(x.address, 200)}` : ''}`}. This Pylon doesn’t know it as this one. Nothing was changed. Is it another one? Then give this one another “name” in ${RECIPE}. Is it this one, put online from another Mac or conversation? Then the same with --update: the user is asked once.`);
+      if (dry) return;
+      if (!asks.can(ctx)) throw new Refused('not_yet', 'Only the user can say yes to that, on a card in a conversation.');
+      const title = (proj && proj.name) || (was && was.title) || name, keys = (x.secrets || []).some((s) => s.set), mine = () => { const b = P.of(name); return isOurs(b) && b.id === x.id; };
+      const how = await asks.stands(ctx, { what: `take ${name} ${x.id} ${proj ? proj.id : ''}`, still: true, said: `Yes, ${title} takes the place of ${name}`, done: 'You said yes', every: () => 3000,
+        view: () => ({ title: gone ? `Bring ${name} back for ${title}?` : `Replace what’s online as ${name}?`, detail: gone ? `It was removed. ${title} gets its data.` : `${title} takes its place${x.address ? ` at ${flat(x.address, 200).replace(/^https?:\/\/|\/+$/g, '')}` : ''} and gets its data${keys ? ' and its keys from your vault' : ''}.`, label: gone ? 'Bring back' : 'Replace' }),
+        open: async () => { if (P.of(name) === was) P.takes(name, x, { title, project: proj ? proj.id : '', task: ctx.task }); }, ready: mine, gone: () => P.of(name) !== was && !mine() });
+      if (how === 'no') throw new Refused('not_in', 'The user doesn’t want that. Nothing was changed. Don’t ask again.');
+      if (how !== 'done') throw new Refused('not_yet', how === 'gone' ? 'Another conversation took that name meanwhile. Nothing was changed.' : 'The user hasn’t answered yet. Nothing was changed. The card stays: run this again later.');
+      return;
+    }
     if (dry) return;
     if (x) P.met(name, x); else if (was && !same) P.forget(name); // (what was allowed to the one before isn't this one's)
-    if (x ? !named : !same) P.keep(name, { ...(x && { id: x.id, title: (was && was.title) || (proj && proj.name) || name }), ...(proj && { project: proj.id }), ...(ctx.task && { task: ctx.task }) });
+    if (x ? !named && !was.id : !same) P.keep(name, { ...(x && { id: x.id }), ...(proj && { project: proj.id }), ...(ctx.task && { task: ctx.task }) });
   }
   // What's wrong with it, one line each.
   const faults = (l) => new Refused('bad_project', `${RECIPE} isn’t right yet:\n${l.map((w) => `  ${w.part ? `${flat(w.part, 40)}: ` : ''}${flat(w.say, 400)}`).join('\n')}`, { lines: true });
@@ -184,8 +197,8 @@ function commands(o, h) {
       const { name } = recipe, done = P.waited.for(name);
       try {
         let x = await there(name, more);
-        const ok = () => { if (x && (x.kind !== 'project' || x.state !== 'copy')) isProject(x); claim(name, x, ctx, { update: opt.update, dry: opt.check }); }; // (a removed one comes back)
-        ok();
+        const ok = async () => { if (x && (x.kind !== 'project' || x.state !== 'copy')) isProject(x); await claim(name, x, ctx, { update: opt.update, dry: opt.check }); }; // (a removed one comes back)
+        await ok();
         const had = P.of(name), title = (had && had.title) || (proj && proj.name) || name;
         const files = await packed(at, recipe, { pack: h.pack, reach, without: RECIPE, holds: (t) => o.vault.holds(t, Object.values((had || {}).secrets || {}).filter((s) => s.ok).map((s) => s.item)) }), sum = print(recipe, files);
         let came = '', least = ''; // (least: what the removed one needs, when that's more than this version does)
@@ -204,7 +217,7 @@ function commands(o, h) {
           let c = await ask();
           if ((c.needs || {}).payer && !(c.wrong || []).length) { await cloud.payer(c.needs.payer, more); c = await ask(); } // (who pays, so it can say what's due)
           if ((c.wrong || []).length) throw faults(c.wrong);
-          if (!c.new && !x && turn < 5) { x = await there(name, more); ok(); continue; } // (another conversation ordered it just now)
+          if (!c.new && !x && turn < 5) { x = await there(name, more); await ok(); continue; } // (another conversation ordered it just now)
           const need = c.needs || {}, gone = x && x.state === 'copy', ladder = ((await cloud.get('cloud', 'offers', {}, { ...more, open: true })).offers || []).find((y) => y.offer === 'project') || { tiers: [] };
           const old = gone ? runs(x, ladder.tiers) : ''; least = least || old;
           const want = (opt.tier || least) && h.tierOf(opt.tier || least, ladder.tiers.map((t) => t.tier)), rank = (t) => ladder.tiers.findIndex((y) => y.tier === t);
@@ -225,8 +238,8 @@ function commands(o, h) {
           }
           // What needs the user's yes: a fee that's new or higher, and what's theirs in the vault.
           const more$ = month > was ? month : 0, keys = notSet.filter((k) => !P.may(name, k)), entries = keys.map((k) => P.remembered(name, k).title), next = x ? x.version + 1 : 1;
-          const first = `${flat(tier.tier, 60)}. ${nowWords(c) || 'The days until the bill are paid once it’s online.'}`;
-          await agreed(ctx, name, { money: more$, keys, view: more$ ? { title: c.new ? `Put ${title} online for ${fee(month)}` : `Put version ${next} of ${title} online for ${fee(month)}`, detail: gone ? `${first} Its data comes back.` : c.new ? first : `It’s ${fee(was)} now. This version needs ${flat(tier.tier, 60)}.`, label: 'Put online', rows: rows(recipe.parts, tier.includes, entries), done: 'You said yes' }
+          const first = `${flat(tier.tier, 60)}. ${nowWords(c) || 'The days until the bill are paid once it’s online.'}`, gets = entries.length ? ` ${reads(entries.length, true)}` : '';
+          await agreed(ctx, name, { money: more$, keys, view: more$ ? { title: c.new ? `Put ${title} online for ${fee(month)}` : `Put version ${next} of ${title} online for ${fee(month)}`, detail: `${gone ? `${first} Its data comes back.` : c.new ? first : `It’s ${fee(was)} now. This version needs ${flat(tier.tier, 60)}.`}${gets}`, label: 'Put online', rows: rows(recipe.parts, tier.includes, entries), done: 'You said yes' }
             : { title: `Let ${title} use ${entries.length === 1 ? `your “${flat(entries[0], 60)}”` : 'these from your vault'}?`, detail: reads(entries.length), label: 'Allow', rows: entries.length > 1 ? rows({}, null, entries) : undefined, done: 'You allowed it' } });
           // A removed one: as it was first, with its data. Then what's new since goes on it, as on any other.
           if (gone) {
@@ -252,7 +265,7 @@ function commands(o, h) {
             if (w.out) return w;
             const paid = c.new ? WORDS.paidNow(made) : month > was ? 'Nothing is paid now: the difference until the next bill goes on that bill.' : '';
             return { out: [`Version ${r.x.version} of ${name} is online${r.x.address ? `: ${r.x.address}` : '.'}`, about(r.x), paid || came.trim(), left && `Not sent: ${left}.`].filter(Boolean).join('\n'), code: w.code };
-          } catch (e) { if (!['rate_changed', 'needs_tier', 'bad_files', 'name_taken'].includes(e.word) || turn >= 2) throw e; x = await there(name, more); ok(); }
+          } catch (e) { if (!['rate_changed', 'needs_tier', 'bad_files', 'name_taken'].includes(e.word) || turn >= 2) throw e; x = await there(name, more); await ok(); }
         }
       } finally { done(); }
     },
@@ -264,14 +277,14 @@ function commands(o, h) {
         if (!from) throw new Refused('misuse', 'A project goes online with pyl cloud online <folder>. pyl cloud guide project says how.');
         const was = /^bk_/.test(from) ? null : await show(from, more), secrets = was ? secretsOf(was) : [], lack = secrets.filter((k) => !P.remembered(name, k));
         if (was && was.kind !== 'project') isProject(was);
-        claim(name, from === name ? was : await there(name, more), ctx, { named: true }); // (named outright)
+        await claim(name, from === name ? was : await there(name, more), ctx, { update: true }); // (named outright)
         if (lack.length) throw lacks(name, lack);
         const title = (P.of(name) || {}).title || name, keys = secrets.filter((k) => !P.may(name, k)), entries = keys.map((k) => P.remembered(name, k).title);
         const least = was ? runs(was, offer.tiers) : '';
         let made;
         for (let t = offer.tiers.find((y) => y.tier === (tier || least)) || offer.tiers[0], n = 0; !made; n++) {
           const parts = Object.fromEntries(((was || {}).parts || []).map((p) => [p.part, p]));
-          await agreed(ctx, name, { money: Number(t.month_micros), keys, view: { title: `Put ${title} online for ${fee(t.month_micros)}`, detail: `${flat(t.tier, 60)}. ${was && from === name ? 'Its data comes back.' : `It begins as ${was ? flat(from, 60) : 'that backup'} is, with its data.`}`, label: 'Put online', rows: rows(parts, t.includes, entries), done: 'You said yes' } });
+          await agreed(ctx, name, { money: Number(t.month_micros), keys, view: { title: `Put ${title} online for ${fee(t.month_micros)}`, detail: `${flat(t.tier, 60)}. ${was && from === name ? 'Its data comes back.' : `It begins as ${was ? flat(from, 60) : 'that backup'} is, with its data.`}${entries.length ? ` ${reads(entries.length, true)}` : ''}`, label: 'Put online', rows: rows(parts, t.includes, entries), done: 'You said yes' } });
           try { made = await asks.buy('new', { agent, name, offer: offer.offer, rate: offer.rate, from, choices: {}, ...((tier || n || !least) && { tier: t.tier }) }, ctx); } catch (e) {
             const up = e.word === 'needs_tier' && offer.tiers.find((y) => y.tier === (e.needs || {}).tier);
             if (!up || n) throw e;
@@ -310,7 +323,7 @@ function commands(o, h) {
     // From the vault, by its name there. Before the first order it's only remembered: the card of that one asks for all at once.
     async secret({ words: [name, key], opt, agent, ctx, more }) {
       const x = await there(name, more), live = x && x.state !== 'copy' ? isProject(x) : null;
-      claim(name, x, ctx, { named: true });
+      await claim(name, x, ctx, { named: true });
       if (opt.remove) {
         P.drop(name, key);
         if (live) await cloud.change('cloud', 'secrets', { agent, name, set: {}, drop: [key] }, more);

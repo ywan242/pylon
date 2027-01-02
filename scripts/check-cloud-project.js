@@ -182,7 +182,7 @@ const TESTS = {
   async 'what stays here: what git ignores, files for keys, dots; a build folder ignored whole goes'() {
     const w = world(), d = shop({ '.gitignore': 'dist\n*.sqlite\ntmp/\n', 'server/data.sqlite': 'rows', 'server/tmp/a.js': '', 'server/.env': 'A=1', 'server/key.pem': 'x', 'server/node_modules/a/index.js': '', 'server/lib/a.js': '', 'dist/a.sqlite': '' });
     fs.mkdirSync(path.join(d, '.git')); fs.writeFileSync(path.join(d, '.git/config'), `[core]\n\tfsmonitor = "touch ${path.join(d, 'RAN')}"\n`);
-    const out = good(await w.pyl(['online', d])); assert.deepStrictEqual(w.did('upload').map((u) => u.names), [['a.sqlite', 'index.html'], ['lib/a.js', 'main.js'], ['001.sql']]); assert.match(out, /Not sent: api without .*key\.pem/); assert(!fs.existsSync(path.join(d, 'RAN')), 'the project’s git settings ran a program'); w.close();
+    const out = good(await w.pyl(['online', d])); assert.deepStrictEqual(w.did('upload').map((u) => u.names), [['index.html'], ['lib/a.js', 'main.js'], ['001.sql']]); assert.match(out, /Not sent: site without a\.sqlite; api without .*key\.pem/); assert(!fs.existsSync(path.join(d, 'RAN')), 'the project’s git settings ran a program'); w.close();
   },
   async 'a website never has the other parts in it: a program’s code, a database’s steps'() {
     const w = world(), files = { 'index.html': 'hi', 'Server/package.json': { scripts: { start: 'node .' } }, 'Server/index.js': 'private', 'db/1.sql': 'select 1' }, d = folder(files);
@@ -192,7 +192,11 @@ const TESTS = {
   },
   async 'git’s rules at every place they’re written'() {
     const pages = { 'cloud.json': { name: 'shop', parts: { site: { kind: 'website', folder: '.' } } }, 'index.html': 'hi', 'a.csv': '1', 'sub/a.csv': '1', 'sub/b.csv': '1', 'sub/ok.html': '' }, sent = async (d) => { const w = world(); good(await w.pyl(['online', d])); w.close(); return w.did('upload')[0].names.join(); };
-    const above = folder({ '.gitignore': 'work/\n*.html\n', '.git/HEAD': '', 'work/shop/.gitignore': 'a.csv\n' }); for (const [f, t] of Object.entries(pages)) { fs.mkdirSync(path.dirname(path.join(above, 'work/shop', f)), { recursive: true }); fs.writeFileSync(path.join(above, 'work/shop', f), typeof t === 'string' ? t : JSON.stringify(t)); }
+    const above = folder({ '.gitignore': 'work/\n*.htm\n', '.git/HEAD': '', 'work/shop/.gitignore': 'a.csv\n' }); for (const [f, t] of Object.entries(pages)) { fs.mkdirSync(path.dirname(path.join(above, 'work/shop', f)), { recursive: true }); fs.writeFileSync(path.join(above, 'work/shop', f), typeof t === 'string' ? t : JSON.stringify(t)); }
+    const hid = world(); assert.match(good(await hid.pyl(['online', folder({ ...pages, '.gitignore': '*.html\n' })]), 1), /git ignores .*index\.html, so it stays here/); hid.close();
+    const built = (where, ignore) => folder({ '.git/HEAD': '', ...ignore, 'cloud.json': '{}', ...Object.fromEntries(Object.entries({ ...pages, 'cloud.json': { name: 'shop', parts: { site: { kind: 'website', folder: 'dist' } } } }).map(([f, t]) => [f === 'cloud.json' ? `${where}${f}` : `${where}dist/${f}`, t])) });
+    // A folder ignored as a whole: every other rule on the way counts in it, also one in the same list, and one said twice is set aside twice.
+    assert.deepStrictEqual(await Promise.all([built('work/shop/', { '.gitignore': 'work/\nwork\n', 'work/shop/.gitignore': 'a.csv\n' }) + '/work/shop', built('', { '.gitignore': '# built\ndist/\n*.csv\n!b.csv\n/dist\n' }), built('', { '.git/info/exclude': 'dist\na.csv\n' })].map(sent)), ['index.html,sub/b.csv,sub/ok.html', 'index.html,sub/b.csv,sub/ok.html', 'index.html,sub/b.csv,sub/ok.html']);
     assert.deepStrictEqual(await Promise.all([above + '/work/shop', // ignored as a whole by what's above it: its own list still counts
       folder({ ...pages, '.git/HEAD': '', '.git/info/exclude': 'a.csv\n' }), // its own, kept to itself
       folder({ ...pages, 'sub/.git/HEAD': '', 'sub/.gitignore': 'a.csv\n', 'sub/.git/info/exclude': 'b.csv\n' }), // a repository in it
@@ -210,7 +214,7 @@ const TESTS = {
     assert.match(good(await w.pyl(['online', d]), 1), /needs STRIPE_KEY, MAIL_KEY.*pyl cloud secret shop STRIPE_KEY --vault/); assert.strictEqual(w.cards.length, 0);
     let all = good(await w.pyl(['secret', 'shop', 'STRIPE_KEY', '--vault', 'stripe key'])) + good(await w.pyl('secret shop MAIL_KEY --vault MAIL_KEY')); assert.strictEqual(w.cards.length, 0);
     w.early = 1; all += good(await w.pyl(['online', d])); assert.deepStrictEqual(w.x.set, { STRIPE_KEY: 'made-up-stripe-value', MAIL_KEY: 'made-up-by-pylon' });
-    assert.deepStrictEqual(w.cards[0].rows.at(-1), ['Stripe key', 'From your vault']); assert.strictEqual(w.cards.length, 1); assert(!w.cards[0].rows.flat().includes('MAIL_KEY'), 'Pylon’s own key was asked for');
+    assert.deepStrictEqual(w.cards[0].rows.at(-1), ['Stripe key', 'From your vault']); assert.match(w.cards[0].detail, /14\. Its program gets what’s from your vault\. Agents that work on that program can read it\.$/); assert.strictEqual(w.cards.length, 1); assert(!w.cards[0].rows.flat().includes('MAIL_KEY'), 'Pylon’s own key was asked for');
     await sleep(20); assert(!/made-up-/.test(all + w.kept() + JSON.stringify([w.calls, w.cards, w.news, w.events])), 'a value was seen'); assert.deepStrictEqual(w.news, []); w.close();
   },
   async 'secrets of one that runs: a card for the user’s own, a no holds, one taken away'() {
@@ -234,10 +238,12 @@ const TESTS = {
     for (const argv of [['online', other], ['online', other, '--check'], ['online', other, '--update'], key]) assert.match(good(await w.pyl(argv, t2), 1), /shop is another project’s: “The Shop” is online/);
     w.x.state = 'copy'; assert.match(good(await w.pyl(['online', other], t2), 1), /a copy of its data is left/); assert.match(good(await w.pyl('order project --name shop --from shop', t2), 1), /another project’s/); w.x.state = 'running';
     assert.deepStrictEqual([w.x.version, w.cards.length, w.online.projectOf(id).id], [1, 1, 'p1']);
-    // From a conversation on no project, and once that project is gone: when it's said.
-    w.proj = null; assert.match(good(await w.pyl(['online', other], t2), 1), /online already, at https:.*--update/); w.proj = p2; w.gone.push('p1'); good(await w.pyl(['online', other], t2), 1); good(await w.pyl(['online', other, '--update'], t2)); assert.deepStrictEqual([w.x.version, w.online.projectOf(id).id], [2, 'p2']);
+    // Nor from a conversation on no project. Once that project is gone: when it's said, and the user says yes.
+    w.proj = null; for (const more of [[], ['--update']]) assert.match(good(await w.pyl(['online', other, ...more], t2), 1), /another project’s: “The Shop”/); w.proj = p2; w.gone.push('p1'); assert.match(good(await w.pyl(['online', other], t2), 1), /online already, at https:.*--update/);
+    w.card = 'no'; good(await w.pyl(['online', other, '--update'], t2), 2); assert.deepStrictEqual([w.x.version, w.online.projectOf(id).id], [1, 'p1']); w.card = 'done'; good(await w.pyl(['online', other, '--update'], t2)); assert.deepStrictEqual([w.x.version, w.online.projectOf(id).id, w.online.may('shop', 'STRIPE_KEY'), w.cards.length], [2, 'p2', false, 3]);
+    assert.deepStrictEqual([w.cards[2].title, w.cards[2].detail], ['Replace what’s online as shop?', 'Another takes its place at shop.pylon.test and gets its data and its keys from your vault.']);
     // Put online from another Mac: this one knows nothing of it. Said once, then it's known.
-    w.gone = []; w.proj = p1; w.online.forget('shop'); assert.match(good(await w.pyl(['online', other]), 1), /doesn’t know it as this one/); good(await w.pyl(['online', other, '--update'])); good(await w.pyl(['online', other])); assert.deepStrictEqual([w.x.version, w.online.projectOf(id).id], [2, 'p1']);
+    w.gone = []; w.proj = p1; w.online.forget('shop'); assert.match(good(await w.pyl(['online', other]), 1), /doesn’t know it as this one/); good(await w.pyl(['online', other, '--update'])); good(await w.pyl(['online', other])); assert.deepStrictEqual([w.x.version, w.online.projectOf(id).id, w.cards.length], [2, 'p1', 4]);
     // What was allowed to one that's gone isn't the next one's by that name.
     w.x = null; w.online.keep('shop', { secrets: { STRIPE_KEY: { item: 'v1', title: 'Stripe key', ok: 'v1' } }, yes: { fee: 10e6, at: Date.now() } }); w.proj = p2; assert.match(good(await w.pyl(['online', other], t2), 1), /needs STRIPE_KEY/); good(await w.pyl(key, t2)); const n = w.cards.length; good(await w.pyl(['online', other], t2)); assert.strictEqual(w.cards.length, n + 1); w.close();
   },

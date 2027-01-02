@@ -120,6 +120,13 @@ class Online {
     const secrets = Object.fromEntries(Object.entries(b.secrets || {}).map(([k, { ok, ...s }]) => [k, s]));
     this.keep(name, { id: x.kind === 'project' ? x.id : '', secrets, yes: null, online: null, last: null, moved: null, failed: null, sent: null });
   }
+  // The user said yes: that one (x) is another's from now on. What was allowed to the one before it isn't.
+  takes(name, x, { title, project, task }) {
+    const secrets = Object.fromEntries(Object.entries((this.of(name) || {}).secrets || {}).map(([k, { ok, ...s }]) => [k, s]));
+    const before = (this.of(name) || {}).project;
+    this.keep(name, { id: x.id, title, project, task, secrets, yes: null, online: null, last: null, moved: null, failed: null, sent: null, lined: null });
+    if (before && before !== project) this.o.tell(before);
+  }
   ordered(x) { const by = (x.ordered_by || {}).jkt; return !!by && by === this.o.account.key().jkt; }
 
   // Seals each of those to every program of the project, and sends them. x: how it is now (show).

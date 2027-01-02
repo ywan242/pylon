@@ -28,9 +28,11 @@ Nothing of it shows, on screen or in the help, while the three services aren't s
   programs it had, so its tier is named in the order: else Cloud would take a higher one at a fee nobody saw.
 - `order project --from` begins another one as one is. It goes the same way: the card, the secrets, the wait.
 - A name is one project's (`claim`). Another project's here is never replaced, brought back or given a secret by that name: the command stops and says whose it is.
-  One this Pylon doesn't know as this project's (put online from another Mac, or in a conversation on no project) needs `--update`, once.
-- Sent files: nothing that begins with a dot, no node_modules, no files for keys, nothing git ignores (a build folder ignored as a whole goes, without what
-  its own .gitignore names). Git's rules count wherever they're written: each .gitignore, a repository inside, .git/info/exclude, the user's own for all of theirs.
+  Only a conversation on that project changes it, so one on no project doesn't either. One this Pylon doesn't know as this project's (put online
+  from another Mac, in a conversation on no project, or by a project that's gone) needs `--update` and the user's yes on a card, once:
+  what Cloud holds of it, its data and its secrets, is from then on this one's.
+- Sent files: nothing that begins with a dot, no node_modules, no files for keys, nothing git ignores (a build folder ignored as a whole goes: only the
+  rule that ignores it as a whole is set aside, every other still counts in it). Git's rules count wherever they're written: each .gitignore, a repository inside, .git/info/exclude, the user's own for all of theirs.
   A website goes without the folders of the other parts; in the same folder as one of them, it's refused.
   A value of the vault in a file stops it, with the file's name. Only values the agent may know of are looked for, so it can't try out the user's others.
 
