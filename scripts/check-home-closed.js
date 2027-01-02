@@ -33,7 +33,8 @@ try {
     fs.symlinkSync(home, path.join(root, 'same'));
     for (const h of [home, `${home}/`, path.join(root, 'same')]) { process.env.HOME = h; there = HOME.closed(); ok(all() === first, `on a Mac something was made in the person’s own home folder (HOME ${h === home ? 'as it is' : 'written another way'})`); }
     process.env.HOME = home; there = HOME.closed();
-    os.userInfo = () => { throw new Error('no such account'); }; HOME.closed(); ok(all() === first, 'on a Mac something was made where the account’s home folder can’t be told');
+    HOME.ready('codex'); ok(all() === first, 'on a Mac a script makes ~/.config in the account’s own home folder');
+    os.userInfo = () => { throw new Error('no such account'); }; HOME.closed(); HOME.ready(); ok(all() === first, 'on a Mac something was made where the account’s home folder can’t be told');
   } finally { os.userInfo = info; Object.defineProperty(process, 'platform', sys); process.env.HOME = home; }
   for (const n of ['.bashrc', '.profile', '.gitconfig', '.nvm/nvm.sh', '.cargo/env', '.git-work', '.hooks']) ok(there.includes(at(n)), `where nothing is made, ${n} isn’t said to be there`);
   ok(there.includes(at('.zshrc')) && there.includes(at('.config')) && !fs.existsSync(at('.zshrc')), 'on a Mac one that isn’t there isn’t closed, or the folder above it');

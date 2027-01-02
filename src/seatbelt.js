@@ -42,12 +42,14 @@ const available = () => process.platform === 'darwin' && fs.existsSync(EXEC);
 // [command, args] to spawn: the same command inside the sandbox, or as it was where there's none. ai: the AI that runs in it.
 function wrap(cmd, args, rules, ai) {
   if (!available() || !rules) return [cmd, args];
+  HOME.ready(ai);
   const { shut, names } = HOME.forMac(ai);
   return [EXEC, ['-p', profile(Object.assign({}, rules, { noWrite: (rules.noWrite || []).concat(shut), names })), cmd, ...args]];
 }
 
 // Claude Code's own sandbox, round its commands: the same list. An agent refused there is told at once what to do (bin/pyl.js).
 function forClaude(s, hooks) {
+  HOME.ready();
   s.filesystem.denyWrite = s.filesystem.denyWrite.concat(HOME.closed());
   if (hooks) hooks.PostToolUseFailure = [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'pyl tasks inbox --hook', timeout: 10 }] }];
   return s;

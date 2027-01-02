@@ -5,8 +5,8 @@
 // what obeys it. One list for a server (bubble.js) and a Mac (seatbelt.js, and Claude Code's own sandbox).
 // The person's own terminal, the Run button, and Pylon putting in or updating an AI have no sandbox, so they write there.
 // On a Mac, the person's own computer, only what starts by itself is closed (the shell's files, git's settings, what Claude
-// and Codex obey, launchd's), not the programs on the PATH or what npm and curl obey (on: SERVER). Nothing is made or moved there:
-// its sandbox goes by paths, so it closes one that isn't there too.
+// and Codex obey, launchd's), not the programs on the PATH or what npm and curl obey (on: SERVER). Nothing of it is made or moved
+// there: its sandbox goes by paths, so it closes one that isn't there too. Only two empty folders are made (ready).
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -143,6 +143,20 @@ function closed(ai) {
   return [...new Set(l.filter((x) => !x.its || x.its !== ai).map((x) => x.p).concat(named()))].filter(kind);
 }
 
+// A folder above these that isn't there can't be made by an agent (home-mac.js). So Pylon makes ~/.config before an agent starts:
+// many Macs have none, and gh and many more keep their settings in it. And ~/.codex for Codex, which has the box round it whole
+// and doesn't start without; Claude Code makes its own, outside. Only where there's nothing, not even a link that leads nowhere.
+// In the account's own home folder only for the person's Pylon, which says so as it starts (theirs, main.js): no script does, nor a copy.
+let THEIRS = false;
+const theirs = () => { THEIRS = true; };
+function ready(ai) {
+  if (!mac() || !(THEIRS || mayMake())) return;
+  for (const n of ['.config', ...(ai === 'codex' && !ENV.CODEX_HOME ? ['.codex'] : [])]) {
+    const p = path.join(home(), n);
+    try { fs.lstatSync(p); } catch (e) { if (e.code === 'ENOENT') try { fs.mkdirSync(p, { mode: 0o700 }); } catch (x) { /* made meanwhile, or not to be made: closed, as it was */ } }
+  }
+}
+
 // A Mac's: { shut, names } (home-mac.js), there or not.
 const onMac = (ai) => { const l = LIST().filter((x) => !x.its || x.its !== ai).map((x) => x.at); return [...new Set(l.map((at) => path.join(home(), at)).concat(MACS.moved(l, ENV, zdot()), named()))]; };
 const forMac = (ai) => MACS.paths(onMac(ai));
@@ -164,7 +178,7 @@ function refused(p, moved) {
 }
 
 /* ---------- What an agent is told ---------- */
-// A Mac's folders that aren't there, and so can't be made (home-mac.js).
+// A Mac's folders that aren't there, and so can't be made (home-mac.js, ready).
 const missing = () => { const b = KEEP.real(home()); return forMac().names.filter((p) => !kind(p) && p.startsWith(b + '/')).map((p) => ({ at: path.relative(b, p), why: 'it isn’t there yet, and what would be in it is run or obeyed', above: true })); };
 const every = () => LIST().concat(PATHS.map((d) => ({ at: path.relative(home(), d), why: PROGRAM })), mac() ? onMac().filter(inHome).map((p) => ({ at: path.relative(home(), p), why: 'what’s run or obeyed in the home folder names it' })) : []);
 const inOne = (p) => { const as = mac() ? MACS.fold : (x) => x, q = as(path.resolve(p)); return every().find((x) => { const d = as(path.join(home(), x.at)); return q === d || q.startsWith(d + '/'); }); };
@@ -185,4 +199,4 @@ function shutCommand(command, back) {
   return x ? words(x) : '';
 }
 
-module.exports = { LIST, closed, forMac, places, refused, onPath, named, shutWrite, shutCommand, DIR };
+module.exports = { LIST, closed, forMac, ready, theirs, places, refused, onPath, named, shutWrite, shutCommand, DIR };

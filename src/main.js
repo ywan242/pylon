@@ -221,7 +221,7 @@ let visits = null; // the projects of others it's a guest of (src/visit.js)
 // The daily usage report (src/usage.js). A copy (a builder's, a test's, one with data of its own) sends nothing, or to the
 // address it's given; on a server there's no Mac to tell of.
 {
-  const copy = DEV || process.env.PYLON_DATA_DIR || process.env.PYLON_TEST_COPY || app.commandLine.hasSwitch('remote-debugging-port') || /[\\/]\.Builders[\\/]/.test(ROOT);
+  const copy = DEV || process.env.PYLON_DATA_DIR || process.env.PYLON_TEST_COPY || app.commandLine.hasSwitch('remote-debugging-port') || /[\\/]\.Builders[\\/]/.test(ROOT); if (!copy) require('./home-closed').theirs(); // (it may make ~/.config)
   try {
     USE.start({ file: file('usage.json'), root: ROOT, version: app.getVersion(), macos: process.getSystemVersion(), chip: process.arch === 'arm64' ? ((os.cpus()[0] || {}).model || '').trim() : 'Intel',
       log: (words) => trace('usage report', words),

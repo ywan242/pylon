@@ -38,7 +38,8 @@ module.exports = ({ root, HOME, ok, sandbox }) => {
       put('.zshenv', 'export ZDOTDIR="$HOME/.zd"\n'); put('.zd/.zprofile', '# mine\n'); put('.zcompdump-Mac-5.9', '# mine\n');
     }
     for (const n of ['projects/app/a', '.nvm/versions/a', '.local/bin/a', '.cache/a']) put(n, 'free\n');
-    const before = tree(h), { shut, names } = HOME.forMac(), places = HOME.LIST().map((x) => at(x.at)).concat(full ? ['zlink', 'dot/zshrc', 'dot/git/config', '.fzf.zsh', '.fzf.zsh.zwc', '.oh-my-zsh/custom/x.zsh', '.zshrc.d/a.zsh', '.zshrc.d/new.zsh', '.hooks/pre-commit', '.git-work', '.zd/.zshrc', '.zd/.zprofile', '.zd/.zshrc.zwc', '.zcompdump-Mac-5.9'].map(at) : ['.config', '.claude', '.codex'].map(at));
+    let before = tree(h);
+    const places = HOME.LIST().map((x) => at(x.at)).concat(full ? ['zlink', 'dot/zshrc', 'dot/git/config', '.fzf.zsh', '.fzf.zsh.zwc', '.oh-my-zsh/custom/x.zsh', '.zshrc.d/a.zsh', '.zshrc.d/new.zsh', '.hooks/pre-commit', '.git-work', '.zd/.zshrc', '.zd/.zprofile', '.zd/.zshrc.zwc', '.zcompdump-Mac-5.9'].map(at) : ['.claude'].map(at)); let { shut, names } = HOME.forMac();
     ok(tree(h).join('\n') === before.join('\n'), `on a Mac (${where}) something was made or moved`);
     for (const p of ['projects', 'projects/app', '.nvm', '.local', '.local/bin', 'Library', '.cache'].map(at)) ok(!shut.concat(names).includes(p), `on a Mac (${where}) ${p} is closed`);
     // Pylon's own writes for an agent, and what it's told.
@@ -48,6 +49,13 @@ module.exports = ({ root, HOME, ok, sandbox }) => {
     ok(/~\/\.zshrc is closed/.test(HOME.shutWrite('echo x >> ~/.ZSHRC')) && !HOME.shutWrite('echo x > ~/.npmrc') && /~\/\.gitconfig is closed/.test(HOME.shutCommand('git config --global a.b c', `error: could not lock config file ${h}/.gitconfig: Operation not permitted`)), `on a Mac (${where}) what it says of a command`);
     if (!full) ok(/~\/\.config is closed.*isn’t there yet/.test(HOME.shutCommand('mkdir ~/.config', `mkdir: ${h}/.config: Operation not permitted`)) && !/\.config is closed/.test(HOME.shutCommand('ls', `ls: ${h}/.config/gh: Operation not permitted`)), 'on a Mac what it says of a folder that can’t be made');
     // Claude Code's own sandbox and rules get all of them, but a link to a folder: it would close all that leads to.
+    // What Pylon makes before an agent starts: ~/.config, and ~/.codex for Codex. Nothing where there's a link.
+    const now = () => tree(h).filter((x) => !before.includes(x)).join(', ');
+    HOME.ready(); ok(now() === (full ? '' : '.config folder'), `on a Mac (${where}) Pylon made: ${now()}`);
+    HOME.ready('codex'); ok(now() === (full ? '' : '.codex folder, .config folder'), `on a Mac (${where}) Pylon made for Codex: ${now()}`);
+    ok(HOME.forMac().shut.includes(at(full ? 'dot/git' : '.config/git')) && !HOME.forMac().names.includes(at('.config')) === !full, `on a Mac (${where}) git’s settings are open in ~/.config`);
+    if (!full) for (const d of ['.config', '.codex']) ok(!HOME.refused(at(d + '/gh/hosts.yml')), `on a Mac what’s free in ~/${d} is closed`);
+    before = tree(h); ({ shut, names } = HOME.forMac());
     const s = BELT.available() && { filesystem: { denyWrite: [] } }, hooks = {};
     if (s) { BELT.forClaude(s, hooks); const no = BELT.denyClaude(); ok(shut.concat(names).every((p) => s.filesystem.denyWrite.includes(p) !== (full && p === at('.config'))) && hooks.PostToolUseFailure && HOME.places().every((p) => no.includes(`Write(/${p})`) && no.includes(`Edit(/${p}/**)`)), `Claude Code isn’t given all that’s closed on a Mac (${where})`); }
     if (!sandbox) continue;
@@ -66,4 +74,11 @@ module.exports = ({ root, HOME, ok, sandbox }) => {
       ok(!off.length, `a closed file was changed (${who}): ${off.slice(0, 8).map((x) => x.slice(0, 90)).join(' | ')}`);
     }
   }
+  // In the account's own home folder (a made-up one, said to be it): only when it's the person's Pylon, and never over a link.
+  const h = path.join(root, 'mac theirs'), ask = (js) => spawnSync(process.execPath, ['-e', `const os=require('os'),u=os.userInfo();os.userInfo=()=>({...u,homedir:${JSON.stringify(h)}});Object.defineProperty(process,'platform',{value:'darwin'});const H=require(${JSON.stringify(path.join(__dirname, '../src/home-closed'))});${js}`], { env: { HOME: h, PATH: '/usr/bin:/bin', XDG_CONFIG_HOME: path.join(h, 'xdg'), ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8' });
+  fs.mkdirSync(h); let r = ask('H.ready()'); ok(!r.status && !fs.readdirSync(h).length, `a script made ${fs.readdirSync(h)} in the account’s home folder ${r.stderr}`);
+  r = ask('H.theirs();H.ready();H.ready()'); ok(!r.status && fs.readdirSync(h).join() === '.config' && !fs.readdirSync(path.join(h, '.config')).length, `the person’s Pylon made: ${fs.readdirSync(h)} ${r.stderr}`);
+  fs.rmdirSync(path.join(h, '.config')); fs.symlinkSync('gone', path.join(h, '.config')); r = ask('H.theirs();H.ready()'); ok(!r.status && fs.readdirSync(h).join() === '.config' && fs.readlinkSync(path.join(h, '.config')) === 'gone', `a link that leads nowhere: ${fs.readdirSync(h)} ${r.stderr}`);
+  fs.rmSync(path.join(h, '.config')); fs.chmodSync(h, 0o500); r = ask('H.theirs();H.ready("codex");console.log(H.forMac().names.length)'); fs.chmodSync(h, 0o700); ok(!r.status && Number(r.stdout) > 0, `where it can’t be made: ${r.stdout}${r.stderr}`);
+  ok(/if \(!copy\) require\('\.\/home-closed'\)\.theirs\(\)/.test(fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8')), 'main.js doesn’t say it’s the person’s Pylon');
 };
