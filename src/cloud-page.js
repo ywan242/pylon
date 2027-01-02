@@ -15,12 +15,16 @@ const mayOpen = (u) => { try { const x = new URL(u); return x.protocol === 'http
 class CloudPage {
   // o: { pylons: cloud-pylon.js's, account, asks: cloud-asks.js's, open(url): in the browser, copy(text), ask(home, fn, arg): asks that Pylon,
   //   main(): the AI agents here use, tell(): something changed, side(): what the left panel shows did, polls: ms (tests),
-  //   moves: null, or what carries workspaces there and back: { movable(), moveWs(home, [ws], 'to' | 'back'), moves(home), there(home) } }
+  //   move(cmd, arg): what carries workspaces there and back (moving-main.js, movePage) }
   constructor(o) {
-    this.o = o; this.offers = null; this.offersAt = 0; this.offersFault = ''; this.want = null; this.said = '';
+    this.o = o; this.offers = null; this.offersAt = 0; this.offersFault = ''; this.want = null; this.said = ''; this.last = ''; // (the last one ordered here)
     this.ais = new Map(); this.going = new Map(); this.wrong = new Map(); this.timer = null; this.was = ''; this.stepping = false;
+    this.count = new Map(); // a connection → how many agents are there
   }
-  get m() { return this.o.moves || null; }
+  movable() { return this.o.move('move-able'); }
+  moves(home) { return this.o.move('moves', home); }
+  carry(home, ids, dir, keysSeen) { return ids.length ? this.o.move('move-ws', { home, ws: ids, dir, keysSeen }) : null; }
+  async lookThere(home) { const n = await this.o.move('move-there', home); this.count.set(home, n); return n; }
   rows() { return this.o.pylons.view().list; }
   row(id) { return this.rows().find((r) => r.id === id) || null; }
   // What this Mac keeps about one (the sealed file, cloud-keys.js).
@@ -42,15 +46,15 @@ class CloudPage {
   // order: { name, from, waits: '' (on its way), 'account', 'card', 'bill' or 'limit' (to: of how much), opened }
   view() {
     const v = this.o.pylons.view(), w = this.want;
-    return { on: true, down: v.down, at: v.at, signedIn: !!this.o.account.in(), main: this.main(), offers: this.offers, offersFault: this.offersFault, movable: this.m ? this.m.movable() : [], said: this.said,
+    return { on: true, down: v.down, at: v.at, signedIn: !!this.o.account.in(), main: this.main(), offers: this.offers, offersFault: this.offersFault, movable: this.movable(), said: this.said, last: this.last,
       order: w ? { title: shownName(w.name), from: w.was || '', waits: w.waits, to: w.to ? money(w.to) : '', opened: !!w.opened } : null,
       list: v.list.map((r) => this.more(r)) };
   }
   more(r) {
-    const m = this.kept(r.id) || {}, mv = this.m && r.home ? this.m.moves(r.home) : [];
-    return { ...r, fee: money(r.month || 0), ais: this.aisOf(r), chosen: this.choice(m), moves: mv, there: this.m && r.home ? this.m.there(r.home) : 0, canMove: !!this.m, leaving: !!m.leaving, wrong: this.wrong.get(r.id) || '' };
+    const m = this.kept(r.id) || {};
+    return { ...r, fee: money(r.month || 0), ais: this.aisOf(r), chosen: this.choice(m), moves: r.home ? this.moves(r.home) : [], there: this.count.get(r.home) || 0, leaving: m.leaving ? { left: m.left || 0, off: !!m.off } : null, wrong: this.wrong.get(r.id) || '' };
   }
-  choice(m) { const l = this.m ? this.m.movable() : []; return (m.move || []).map((id) => l.find((x) => x.ws === id)).filter(Boolean); }
+  choice(m) { if (!(m.move || []).length) return []; const l = this.movable(); return (m.move || []).map((id) => l.find((x) => x.ws === id)).filter(Boolean); }
   main() { const a = this.o.main(); return AIS.includes(a) ? a : 'claude'; }
   aisOf(r) {
     const x = this.ais.get(r.home);
@@ -86,18 +90,15 @@ class CloudPage {
   async steps() {
     for (const r of this.rows()) {
       const m = this.kept(r.id);
-      if (!m || !this.m || !r.home || r.state !== 'running') continue;
+      if (!m || !r.home || r.state !== 'running') continue;
       if (m.leaving) { await this.leave(r, m); continue; }
       if (!(m.move || []).length) continue;
-      if (!m.moving) {
-        await this.lookAi(r.home);
-        if (!((this.ais.get(r.home) || {})[this.main()] || {}).signedIn) continue;
-        this.keep(m, { moving: Date.now() });
-        await this.m.moveWs(r.home, m.move, 'to');
-      } else {
-        const l = this.m.moves(r.home).filter((x) => m.move.includes(x.ws));
-        if (l.length && l.every((x) => x.state === 'done')) this.keep(m, { move: undefined, moving: undefined });
-      }
+      await this.lookAi(r.home);
+      if (!((this.ais.get(r.home) || {})[this.main()] || {}).signedIn) continue;
+      // (Once begun it goes on by itself, also after a new start: moving-ws.js.)
+      const ids = m.move.filter((id) => this.movable().some((x) => x.ws === id));
+      this.keep(m, { move: undefined, went: [...new Set([...(m.went || []), ...ids])] });
+      this.carry(r.home, ids, 'to');
       this.told();
     }
   }
@@ -105,7 +106,7 @@ class CloudPage {
   later() {
     clearTimeout(this.timer);
     const waits = this.want && this.want.waits && this.want.opened && Date.now() - this.want.opened < LONG;
-    const own = this.rows().some((r) => { const m = this.kept(r.id) || {}; return r.home && r.state === 'running' && this.m && ((m.move || []).length || m.leaving); });
+    const own = this.rows().some((r) => { const m = this.kept(r.id) || {}; return r.home && r.state === 'running' && ((m.move || []).length || m.leaving); });
     if (!waits && !own && !this.going.size) return;
     this.timer = setTimeout(() => this.again(), this.o.polls || (waits || this.going.size ? 3000 : 15000));
     if (this.timer.unref) this.timer.unref();
@@ -145,7 +146,7 @@ class CloudPage {
       }
     } finally { w.busy = false; }
     if (this.want !== w) return {};
-    if (!r.fault) { this.want = null; this.told(); return { id: r.id || '' }; }
+    if (!r.fault) { this.want = null; this.last = r.id || ''; this.told(); return { id: r.id || '' }; }
     const { word, say } = r.fault, l = (r.fault.needs || {}).limit || {}, missing = Number((r.fault.needs || {}).missing_micros ?? l.missing_micros);
     const waits = { signed_out: 'account', no_card: 'card', card_failed: 'bill' }[word] || (word === 'limit_reached' && missing > 0 && (!l.jkt || l.jkt === (this.o.account.key() || {}).jkt) ? 'limit' : '');
     if (!waits) {
@@ -232,46 +233,55 @@ class CloudPage {
     return {};
   }
 
+  both(home) { this.lookAi(home); this.lookThere(home).then(() => this.told(), () => {}); }
+
   /* ---------- Removing ---------- */
   // Its agents come back first. Only once none is there is it removed, and its last backup is kept a while.
   async remove(x) {
     const r = this.row(String(x.id || '')), m = r && this.kept(r.id);
     if (!r) return this.no('It isn’t there any more.');
     this.wrong.delete(r.id);
-    if (this.m && m && r.home && r.state === 'running' && x.keep === true && this.m.there(r.home) > 0) {
-      this.keep(m, { leaving: Date.now(), move: undefined, moving: undefined });
-      await this.m.moveWs(r.home, [], 'back');
+    if (m && r.home && r.state === 'running' && x.keep === true && !x.now) {
+      const here = this.movable().map((w) => w.ws), ids = [...new Set([...(m.went || []), ...this.moves(r.home).map((w) => w.ws)])].filter((id) => here.includes(id));
+      this.keep(m, { leaving: Date.now(), move: undefined, left: undefined, off: undefined });
+      this.carry(r.home, ids, 'back');
       this.changed();
       return {};
     }
+    if (m) this.keep(m, { leaving: undefined, left: undefined, off: undefined });
     return this.o.pylons.act({ do: 'remove', name: r.name, keep: x.keep });
   }
+  // left: agents of workspaces that are only there, which can't come along: the user says whether it goes all the same (now).
   async leave(r, m) {
-    if (this.m.there(r.home) > 0) {
-      const l = this.m.moves(r.home).filter((y) => y.dir === 'back');
-      if (l.length && l.every((y) => y.state !== 'on')) { this.keep(m, { leaving: undefined }); this.wrong.set(r.id, (l.find((y) => y.err) || {}).err || 'Not everything came back, so it wasn’t removed.'); this.told(); }
-      return;
-    }
-    this.keep(m, { leaving: undefined });
+    const on = this.moves(r.home).filter((y) => y.dir === 'back');
+    if (on.some((y) => y.state === 'on')) return;
+    const no = on.find((y) => y.state === 'off' && y.err);
+    if (no) { this.keep(m, { leaving: undefined }); this.wrong.set(r.id, 'Not everything came back, so it wasn’t removed.'); this.told(); return; }
+    // Asked of it itself: what's only known here isn't enough to remove it by.
+    try { await this.o.ask(r.home, 'ai', { do: 'look' }); } catch (e) { if (!m.off) this.keep(m, { off: true }); this.told(); return; }
+    const n = await this.lookThere(r.home);
+    if (!m.leaving) return; // (stopped meanwhile)
+    if (n > 0) { this.keep(m, { left: n, off: undefined }); this.told(); return; }
+    this.keep(m, { leaving: undefined, left: undefined, off: undefined });
     const a = await this.o.pylons.act({ do: 'remove', name: r.name, keep: true });
     if (a.fault) this.wrong.set(r.id, a.fault.say);
     this.told();
   }
-  stay(x) { const m = this.kept(String(x.id || '')); if (m && m.leaving) this.keep(m, { leaving: undefined }); this.told(); return {}; }
+  stay(x) { const m = this.kept(String(x.id || '')); if (m && m.leaving) { this.keep(m, { leaving: undefined, left: undefined, off: undefined }); this.o.move('move-stop', { home: this.row(x.id).home }); } this.told(); return {}; }
 
   /* ---------- What a button does ---------- */
   // → its answer, or { fault: { word, say, needs } }. What isn't here is cloud-pylon.js's act, by the thing's id. No agent can call it (operate.js).
   async act(a) {
     const x = a || {};
     switch (x.do) {
-      case 'look': this.offered().catch(() => {}); if (this.o.account.in()) this.o.pylons.look(); return {};
+      case 'look': this.offered().catch(() => {}); if (this.o.account.in()) this.o.pylons.look(); for (const r of this.rows()) if (r.home && (!x.id || x.id === r.id) && r.state === 'running') this.both(r.home); return {};
       case 'order': return this.order(x);
       case 'open-again': return this.openIt();
       case 'cancel': return this.cancel();
       case 'ai': return this.ai(x);
       case 'remove': return this.remove(x);
       case 'stay': return this.stay(x);
-      case 'move': { const r = this.row(String(x.id || '')); if (r && r.home && this.m) await this.m.moveWs(r.home, [String(x.ws)], x.dir === 'back' ? 'back' : 'to'); return {}; }
+      case 'move': { const r = this.row(String(x.id || '')); if (r && r.home) this.carry(r.home, [String(x.ws)], x.dir === 'back' ? 'back' : 'to', x.keysSeen === true); this.told(); return {}; }
       default: { const r = this.row(String(x.id || '')); if (!r) return { fault: { word: 'not_found', say: 'It isn’t there any more.', needs: null } }; return this.o.pylons.act({ ...x, name: r.name, id: r.id }); }
     }
   }

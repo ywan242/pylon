@@ -61,7 +61,11 @@ class Devices extends EventEmitter {
   }
   // How many things wait for the user on that Pylon. 0 also when it can't be told: it's off, or too old to say.
   needs(id) { return this.needed.get(id) || 0; }
-  needIs(id, n) { if (this.needs(id) === n) return; if (n) this.needed.set(id, n); else this.needed.delete(id); this.o.changed(); this.emit('needs', id, n); }
+  needIs(id, n) { if (this.needs(id) === n) return; if (n) this.needed.set(id, n); else this.needed.delete(id); this.o.changed(); this.placed(); this.emit('needs', id, n); }
+  // Something on a Pylon of theirs that isn't the one shown waits for the user. placed: the shown one's panel is told.
+  elsewhere(id) { return this.data.homes.some((h) => h.id !== id && this.needs(h.id) > 0) || this.clouds().list.some((x) => x.needs && (!x.home || x.home !== id)); }
+  clouds() { return this.o.cloud ? this.o.cloud() : { offer: false, list: [] }; } // (account-main.js, cloudSide)
+  placed() { if (this.there) this.there.place(); }
   // One asks for each Pylon that isn't shown: the one that is says it itself.
   watch() {
     if (!this.watches) return;
@@ -302,7 +306,7 @@ class Devices extends EventEmitter {
     await this.o.leave();
     const bounds = (this.there ? this.there.win : win).getBounds();
     if (this.there) await this.close();
-    const T = this.there = new There(Object.assign({ home: h, bounds, said, waits: this.waitsOf(h) }, this.o.there));
+    const T = this.there = new There(Object.assign({ home: h, bounds, said, waits: this.waitsOf(h), elsewhere: () => this.elsewhere(h.id) }, this.o.there));
     T.on('reached', (name) => { if (name && !h.cloud) h.name = name; this.save(); this.emit('reached', h); });
     T.on('bye', () => { if (this.there === T) this.byeOf(h); });
     T.on('unreached', () => { if (this.there === T) { this.showHere(true); this.o.say(`${h.name} can’t be reached.`); } });
@@ -368,8 +372,17 @@ class Devices extends EventEmitter {
   // The row at the bottom of the side panel: which Pylon is shown.
   menu(at, openSettings) {
     const shown = this.there ? this.there.home.id : '';
-    const items = this.data.homes.map((h) => ({ label: h.name, type: 'radio', checked: h.id === shown, click: () => this.show(h.id) }));
-    Menu.buildFromTemplate([...items, { label: 'This Mac', type: 'radio', checked: !shown, click: () => this.showHere() }, { type: 'separator' }, { label: 'Devices…', click: openSettings }])
+    // Theirs in the cloud (cloud-page.js, side): one that can't be worked in now opens its page, on this Mac.
+    const c = this.clouds(), of = (h) => c.list.find((x) => x.home === h.id || (x.id && x.id === h.cloud)), page = (id) => async () => { await this.showHere(); this.o.page(`browser://cloud/${id ? `?id=${encodeURIComponent(id)}` : ''}`); };
+    const say = { setup: ', being set up', paused: ', paused', offline: ', offline', back: ', can come back' };
+    const item = (name, home, x) => {
+      const state = x ? x.state : '', off = home && home.id === shown && !this.waitsOf(home).up() ? ', offline' : '', on = home && (!state || state === 'offline');
+      return { label: `${name}${say[state] || off || ((x && x.needs) || (home && home.id !== shown && this.needs(home.id)) ? ', needs you' : '')}`, type: 'radio', checked: !!home && home.id === shown, click: on ? () => this.show(home.id) : page(x.id) };
+    };
+    const homes = this.data.homes, macs = homes.filter((h) => !h.cloud), clouds = homes.filter((h) => h.cloud);
+    Menu.buildFromTemplate([{ label: 'This Mac', type: 'radio', checked: !shown, click: () => this.showHere() }, ...macs.map((h) => item(h.name, h)), ...clouds.map((h) => item((of(h) || h).name, h, of(h))),
+      ...c.list.filter((x) => !clouds.some((h) => of(h) === x)).map((x) => item(x.name, null, x)), { type: 'separator' },
+      ...(c.offer && !c.list.length && !clouds.length ? [{ label: 'Run Pylon in the cloud…', click: page('') }] : []), { label: 'Devices…', click: openSettings }])
       .popup({ window: this.there ? this.there.win : this.o.win(), x: Math.round(at.x), y: Math.round(at.y), here: true });
     return true;
   }

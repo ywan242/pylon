@@ -56,8 +56,8 @@ const SIDES = [
 ];
 const own = new Set([...bare(main).matchAll(/(?<![\w.$])command\('([\w-]+)'/g)].map((m) => m[1])); // what main.js asks of itself
 
-// Built before their screen (docs/CLOUD-PYLON.md; its design waits for the user's yes). Out of here once a page asks for them.
-const SOON = ['account-pylons', 'account-pylons-do'];
+// Built before the page that asks for them (docs/CLOUD-PYLON.md; Settings and the phone). Out of here once it does.
+const SOON = ['account-pylons', 'account-pylons-do', 'cloud-pylon-open', 'cloud-pylon-back', 'cloud-pylon-order'];
 
 // Moving to another Pylon, answered to the window and a page alike (devices-main.js), before either's own.
 const moves = cases('movePage');

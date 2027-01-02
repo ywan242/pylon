@@ -22,7 +22,7 @@ const opened = [];
 let it = null, toast = () => {}, open = async () => {};
 
 // o: { settings, safe, reach(file, writing, ctx), tell(), log(how), toast, wake(task, { text, full }): tells an agent, hears(task): cloud-events.js's, devices, card: what account-card.js takes,
-//   copy(text), side(): what the left panel shows of the cloud changed }
+//   copy(text), side(): what the left panel shows of the cloud changed, move: moving-main.js's movePage }
 function setUp(o) {
   const file = (n) => path.join(app.getPath('userData'), n), ask = (...a) => net.fetch(...a);
   open = async (url) => { if (test) opened.push(url); else await shell.openExternal(url); };
@@ -40,7 +40,7 @@ function setUp(o) {
   pylons = new Pylons({ account, cloud, asks, kept, keys, tell: told, toast: o.toast, listen: () => events.look(),
     devices: { read: (text) => (D.linkOpened(text) || {}).L || null, join: (L, id, name) => D.cloudJoin(L, id, name), has: (id) => !!D.homeOf(id), by: (id) => (id && (D.data.homes.find((h) => h.cloud === id) || {}).id) || '', show: (id) => D.show(id), needs: (id) => D.needs(id),
       aside: (id) => D.aside(id), hidden: (id) => D.data.away.some((h) => h.id === id), back: (id) => D.back(id), drop: (id) => D.forget(id), mark: (id, cloud) => D.mark(id, cloud) } });
-  page = new CloudPage({ pylons, account, asks, open, copy: o.copy, tell: o.tell, side: o.side, main: () => o.settings.get('agent'), ask: async (...a) => (await D.ask(...a)).got, moves: null }); // (moves: what carries workspaces there, docs/CLOUD-PYLON.md)
+  page = new CloudPage({ pylons, account, asks, open, copy: o.copy, tell: o.tell, side: o.side, main: () => o.settings.get('agent'), ask: async (...a) => (await D.ask(...a)).got, move: o.move });
   D.on('reached', (h) => keys.reached(h));
   D.on('needs', (id) => { if ((D.homeOf(id) || {}).cloud) told(); });
   it = { account, cloud, opener, events, pylons, page, cmd: commands({ pylons, account, cloud, opener, asks, open, reach: o.reach, ordered: (id, task) => events.ordered(id, task) }) };

@@ -131,6 +131,8 @@ class There extends EventEmitter {
       waits: !id || !this.waits ? [] : this.waits.list(id).map((m) => (this.off || m.why ? m : Object.assign(m, { out: 'going' }))) }; // (in a gap it's only on its way)
   }
   onTask() { const i = this.last && this.last.list.find((y) => y.k === 'page' && isTalk(this.views.get(y.v))); return i ? taskIn(this.views.get(i.v).url) : ''; }
+  // To its left panel: how it's called on this Mac when it's the user's own in the cloud, and whether another Pylon of theirs needs them.
+  place(only) { for (const x of only ? [only] : this.views.values()) if (x.kind === 'shell' && !x.loading && !x.view.webContents.isDestroyed()) x.view.webContents.send('place', { cloud: this.home.cloud ? this.home.name : '', needs: this.o.elsewhere() }); }
   sayOff(only) {
     for (const x of only ? [only] : this.views.values()) if (x.kind !== 'web' && !x.loading && !x.view.webContents.isDestroyed()) x.view.webContents.send(x.kind === 'shell' ? 'off' : 'page:off', this.offOf(x));
   }
@@ -414,7 +416,7 @@ class There extends EventEmitter {
     if (web) return x;
     if (this.draws && isTalk({ kind: it.k, url: it.u || '' })) keepTyped(x, wc);
     wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) { x.loading = true; x.drew = false; } });
-    wc.on('did-finish-load', () => { x.loading = false; for (const d of x.q.splice(0)) wc.send(d.ch, ...unpack(d.a)); if (this.off || (this.waits && x.kind === 'page')) this.sayOff(x); this.newer(); });
+    wc.on('did-finish-load', () => { x.loading = false; for (const d of x.q.splice(0)) wc.send(d.ch, ...unpack(d.a)); if (this.off || (this.waits && x.kind === 'page')) this.sayOff(x); this.place(x); this.newer(); });
     wc.on('will-navigate', (e) => { e.preventDefault(); if (it.k === 'page' && OUT.may(wc, e.url, e.initiator)) this.tell('nav', { v: it.v, url: e.url }); });
     wc.setWindowOpenHandler(({ url }) => { if (OUT.may(wc, url)) this.tell('open', { v: it.v, url }); return { action: 'deny' }; });
     wc.on('did-navigate-in-page', (e, url, main) => { if (main && it.k === 'page' && url !== x.url) { x.url = url; this.tell('inpage', { v: it.v, url }); } });
