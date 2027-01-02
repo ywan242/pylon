@@ -84,13 +84,14 @@ function drop(text, o) {
 }
 
 /* ---------- The first time ---------- */
+// (“Your computer”: where the code shows. A phone that isn't connected yet can't know whether that Pylon runs on a Mac or a server.)
 // What was scanned: <relay>/phone/#<where they meet>.<secret>.<until>.<the Mac's name>
 function scanned() {
   const [room, secret, until, ...n] = location.hash.slice(1).split('.');
   if (!/^[\w-]{16,64}$/.test(room || '') || !/^[\w-]{43}$/.test(secret || '')) return null;
   let who = '';
   try { who = decodeURIComponent(n.join('.')); } catch (e) { /* cut off */ }
-  return { relay: location.origin, room, secret, until: parseInt(until, 36) * 1000 || 0, name: who || 'your Mac' };
+  return { relay: location.origin, room, secret, until: parseInt(until, 36) * 1000 || 0, name: who || 'your Pylon' };
 }
 const ICON = '<img class="ic" src="/phone/icon.png" alt="">';
 const page = (id, html) => { S.page = id; app.innerHTML = html; drawVoice(); };
@@ -109,20 +110,20 @@ async function connect(L) {
   const b = $('[data-do="connect"]');
   b.disabled = true; b.textContent = 'Connecting…';
   try { joined(await joinLink(L, { name, kind: 'phone' })); } catch (e) {
-    if (e.code === 'old' || e.code === 'used') typeCode(e.code === 'old' ? 'That QR code has run out. Show a new one on your Mac, and type the code under it.' : 'That QR code was used already. Show a new one on your Mac, and type the code under it.');
+    if (e.code === 'old' || e.code === 'used') typeCode(e.code === 'old' ? 'That QR code has run out. Show a new one on your computer, and type the code under it.' : 'That QR code was used already. Show a new one on your computer, and type the code under it.');
     else askConnect(L, e.code === 'offline' ? `${L.name} doesn’t answer. Is the QR code still open there?` : 'No connection. Check this phone’s internet.');
   }
 }
 function typeCode(why, err) {
-  page('code', `<div class="one top"><h1>Type the code</h1><p>${esc(why || 'It’s under the QR code on your Mac.')}</p><div class="codein"><input id="code" aria-label="Code" maxlength="12" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"><div class="boxes" aria-hidden="true"></div></div><p class="err" role="alert" ${err ? '' : 'hidden'}>${esc(err || '')}</p></div>`);
+  page('code', `<div class="one top"><h1>Type the code</h1><p>${esc(why || 'It’s under the QR code on your computer.')}</p><div class="codein"><input id="code" aria-label="Code" maxlength="12" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"><div class="boxes" aria-hidden="true"></div></div><p class="err" role="alert" ${err ? '' : 'hidden'}>${esc(err || '')}</p></div>`);
   boxes(); $('#code').focus();
 }
 const typed = () => $('#code').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 function boxes() { const v = typed(), b = (i) => `<b class="${i === Math.min(v.length, 7) ? 'on' : ''}">${esc(v[i] || '')}</b>`; $('.boxes').innerHTML = [0, 1, 2, 3].map(b).join('') + '<u></u>' + [4, 5, 6, 7].map(b).join(''); }
 async function sendCode(code) {
   page('wait', '<div class="one"><span class="spin"></span><h1>Connecting…</h1></div>');
-  try { joined(await join({ relay: location.origin, code, name, kind: 'phone', step: () => { if (S.page === 'wait') $('.one').innerHTML = '<span class="spin"></span><h1>Say yes on your Mac</h1>'; } })); } catch (e) {
-    typeCode('', { wrong: 'That code doesn’t work. Check it, or show a new one on your Mac.', old: 'That code has run out. Show a new one on your Mac.', no: 'Your Mac said not now.', busy: 'Another device is using that code. Try again in a moment.' }[e.code] || 'Your Mac didn’t answer. Is the code still showing there?');
+  try { joined(await join({ relay: location.origin, code, name, kind: 'phone', step: () => { if (S.page === 'wait') $('.one').innerHTML = '<span class="spin"></span><h1>Say yes on your computer</h1>'; } })); } catch (e) {
+    typeCode('', { wrong: 'That code doesn’t work. Check it, or show a new one on your computer.', old: 'That code has run out. Show a new one on your computer.', no: 'Your computer said not now.', busy: 'Another device is using that code. Try again in a moment.' }[e.code] || 'Pylon didn’t answer. Is the code still showing on your computer?');
   }
 }
 function joined(r) {
@@ -2137,6 +2138,6 @@ window.addEventListener('popstate', () => { if (S.dev) moved(); });
   if (S.dev) { S.out = ((await db('readonly', (s) => s.getAll())) || []).sort((a, b) => a.at - b.at); for (const m of S.out) m.safe = true; S.open = new Set((brief('pylon-open') || '').split('\n').filter(Boolean)); brief('pylon-open', null); start(); }
   else if (apple && !alone && L) addToHome();
   else if (L) askConnect(L);
-  else if (alone || !apple) typeCode('Open Settings, Devices on your Mac and choose Show QR code. The code is under it.');
-  else page('none', `<div class="one">${ICON}<h1>Pylon on your phone</h1><p>On your Mac, open Settings, Devices and choose Show QR code. Then scan it with this phone’s camera.</p></div>`);
+  else if (alone || !apple) typeCode('On your computer, open Settings, Devices in Pylon and choose Show QR code. The code is under it.');
+  else page('none', `<div class="one">${ICON}<h1>Pylon on your phone</h1><p>On your computer, open Settings, Devices in Pylon and choose Show QR code. Then scan it with this phone’s camera.</p></div>`);
 })();
