@@ -424,7 +424,7 @@ async function removeWs(id) {
 }
 function restoreWs(id) {
   const w = workspaces.restore(id);
-  for (const t of conns.tasks) if (t.archivedWith === id) conns.updateTask(t.id, { archived: 0, archivedWith: '' });
+  for (const t of conns.tasks) if (t.archivedWith === id && !t.away) conns.updateTask(t.id, { archived: 0, archivedWith: '' });
   bundle(w.id); // its apps and hooks again
   pushState();
   sendPages('ws', null);
