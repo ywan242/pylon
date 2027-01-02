@@ -1249,4 +1249,4 @@ function editText(v, z) {
 
 module.exports = { Sheets, Book, tabName, load, save, exportBook, textRows, toHtml, K, rOf, cOf, COLS, ROWS, colName, colIndex, addr, parseCell, parseRange, rangeName, quoteSheet,
   moveFormula, shiftFormula, renameInFormula, parseInput, display, plain, isErr, setRows, setCell, RICH, keepRich, clearRange, formatRange, shift, sortRange, fillRange, pasteCells, moveCells,
-  describe, readRange, findIn, snapshot, cellView, rangeIn, parseDelimited, READABLE };
+  describe, readRange, findIn, snapshot, cellView, rangeIn, parseDelimited, sepOf, textOf, READABLE };

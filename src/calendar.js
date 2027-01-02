@@ -23,6 +23,18 @@ const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDa
 const stamp = (d) => `${dayKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const parseLocal = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/.exec(String(s || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) : null; };
 
+// A day there is: February 31 isn't one (a Date makes it March 3).
+const realDay = (s) => { const d = parseLocal(s); return !!d && dayKey(d) === String(s).slice(0, 10) && (!/T/.test(s) || stamp(d) === String(s)); };
+// What's wrong with an entry as an agent wrote it, in words; '' when nothing is.
+function wrong(e) {
+  const allDay = !!e.allDay || !/T/.test(String(e.start || ''));
+  for (const [k, v] of [['start', e.start], ['end', e.end]]) if (v && !realDay(v)) return parseLocal(v) ? `There’s no such day or time as ${String(v).replace('T', ' ')}.` : `“${v}” isn’t a ${k}: "YYYY-MM-DD HH:MM", or "YYYY-MM-DD" for a whole day.`;
+  if (e.repeat && !REPEATS.includes(e.repeat)) return `“${e.repeat}” isn’t a repeat: ${REPEATS.join(', ')}, or none.`;
+  if (e.start && e.end && !allDay && !/T/.test(e.end)) return 'It starts at a time, so its end needs one too: "YYYY-MM-DD HH:MM".';
+  if (e.start && e.end && (allDay ? String(e.end).slice(0, 10) < String(e.start).slice(0, 10) : parseLocal(e.end) <= parseLocal(e.start))) return `It ends (${String(e.end).replace('T', ' ')}) before it starts (${String(e.start).replace('T', ' ')}).`;
+  return '';
+}
+
 class Calendar extends EventEmitter {
   constructor(dir) {
     super();
@@ -123,6 +135,8 @@ class Calendar extends EventEmitter {
       if (e.repeat && !REPEATS.includes(e.repeat)) { errors.push(`${label}: "repeat" is one of ${REPEATS.join(', ')} (or leave it out).`); return; }
       if (e.start && !parseLocal(e.start)) { errors.push(`${label}: "start" is "YYYY-MM-DDTHH:MM", or "YYYY-MM-DD" for a whole day.`); return; }
       if (e.end && !parseLocal(e.end)) { errors.push(`${label}: "end" is "YYYY-MM-DDTHH:MM" (a whole day's: its last day, "YYYY-MM-DD").`); return; }
+      const not = wrong(e);
+      if (not) { errors.push(`${label}: ${not}`); return; }
       let x;
       try { x = this.clean(Object.assign({}, e, { cal: e.cal || (cals.find((c) => !c.agents) || {}).id })); } catch (err) { errors.push(`${label}: ${err.message}`); return; }
       const id = /^ev_[0-9a-z]+$/i.test(e.id || '') && !seen.has(e.id) ? e.id : 'ev_' + crypto.randomBytes(4).toString('hex');
@@ -207,9 +221,11 @@ function parseText(text, now) {
   let s = ' ' + String(text || '').replace(/\s+/g, ' ').trim() + ' ';
   const took = (re, fn) => { const m = re.exec(s); if (!m) return null; s = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length); return fn ? fn(m) : m; };
   let repeat = '', date = null, t1 = null, t2 = null, onDay = -1, allDay = false;
+  let bad = ''; // a day there isn't: “31 Feb”
+  const mk = (mi, d, y) => { const dt = mkDate(now, mi, d, y); if (dt.getDate() !== d || mi < 0 || mi > 11) bad = `${MONTHS[mi] ? cap(MONTHS[mi]) : `month ${mi + 1},`} ${d}${y ? `, ${y}` : ''}`; return dt; };
   let part = null; // "tonight", "every morning": the time, unless one is given
   // Repeats
-  took(/\b(?:every|each)\s+(weekday|working day|work day)s?\b/i, () => { repeat = 'weekday'; });
+  took(/\b(?:(?:every|each)\s+(?:weekday|working day|work day)s?|(?:on\s+)?weekdays)\b/i, () => { repeat = 'weekday'; });
   took(/\b(?:every|each)\s+(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)s?\b/i, (m) => { repeat = 'week'; onDay = dayIndex(m[1]); });
   took(/\b(?:every ?day|daily|every morning|every evening)\b/i, (m) => { repeat = 'day'; if (/morning/i.test(m[0])) part = [8, 0]; if (/evening/i.test(m[0])) part = [18, 0]; });
   took(/\b(?:every week|weekly)\b/i, () => { repeat = 'week'; });
@@ -220,17 +236,17 @@ function parseText(text, now) {
   const MON = '(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec)\\.?'; // whole names only: “Mark 12:30” isn't March 12
   const NOTIME = '(?!\\s*(?:[:.]\\d{2}|am\\b|pm\\b))';
   took(new RegExp(`\\b(?:from\\s+)?${MON}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|–|to|until|through|thru)\\s*(?:${MON}\\s+)?(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?\\b`, 'i'), (m) => {
-    date = mkDate(now, monthIndex(m[1]), +m[2], m[5]);
-    last = new Date(m[5] ? +m[5] : date.getFullYear(), m[3] ? monthIndex(m[3]) : date.getMonth(), +m[4]);
+    date = mk(monthIndex(m[1]), +m[2], m[5]);
+    last = mk(m[3] ? monthIndex(m[3]) : date.getMonth(), +m[4], m[5] || String(date.getFullYear()));
     if (last < date) last.setFullYear(last.getFullYear() + 1);
     allDay = true;
   });
-  took(/\b(\d{4})-(\d{2})-(\d{2})\s*(?:-|–|to|until|through)\s*(\d{4})-(\d{2})-(\d{2})\b/, (m) => { date = new Date(+m[1], +m[2] - 1, +m[3]); last = new Date(+m[4], +m[5] - 1, +m[6]); allDay = true; });
+  took(/\b(\d{4})-(\d{2})-(\d{2})\s*(?:-|–|to|until|through)\s*(\d{4})-(\d{2})-(\d{2})\b/, (m) => { date = mk(+m[2] - 1, +m[3], m[1]); last = mk(+m[5] - 1, +m[6], m[4]); allDay = true; });
   // Dates
-  if (!date) took(/\b(\d{4})-(\d{2})-(\d{2})\b/, (m) => { date = new Date(+m[1], +m[2] - 1, +m[3]); });
-  if (!date) took(new RegExp(`\\b(?:on\\s+)?${MON}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b${NOTIME}(?:,?\\s+(\\d{4})\\b)?`, 'i'), (m) => { date = mkDate(now, monthIndex(m[1]), +m[2], m[3]); });
-  if (!date) took(new RegExp(`(?<![:.\\d])\\b(?:on\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+${MON}\\b(?:\\s+(\\d{4})\\b)?`, 'i'), (m) => { date = mkDate(now, monthIndex(m[2]), +m[1], m[3]); });
-  if (!date) took(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?\b/, (m) => { date = mkDate(now, +m[1] - 1, +m[2], m[3]); });
+  if (!date) took(/\b(\d{4})-(\d{2})-(\d{2})\b/, (m) => { date = mk(+m[2] - 1, +m[3], m[1]); });
+  if (!date) took(new RegExp(`\\b(?:on\\s+)?${MON}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b${NOTIME}(?:,?\\s+(\\d{4})\\b)?`, 'i'), (m) => { date = mk(monthIndex(m[1]), +m[2], m[3]); });
+  if (!date) took(new RegExp(`(?<![:.\\d])\\b(?:on\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+${MON}\\b(?:\\s+(\\d{4})\\b)?`, 'i'), (m) => { date = mk(monthIndex(m[2]), +m[1], m[3]); });
+  if (!date) took(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?\b/, (m) => { date = mk(+m[1] - 1, +m[2], m[3]); });
   if (!date) took(/\b(today|tonight|this (?:morning|afternoon|evening))\b/i, (m) => { date = new Date(now); const p = /tonight|morning|afternoon|evening/i.exec(m[1]); if (p) part = readTime(PARTS[p[0].toLowerCase()]); });
   if (!date) took(/\btomorrow(?:\s+(morning|afternoon|evening|night))?\b/i, (m) => { date = new Date(now); date.setDate(date.getDate() + 1); if (m[1]) part = readTime(PARTS[m[1].toLowerCase()]); });
   if (!date && onDay < 0) took(/\b(?:on\s+|next\s+|this\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:\s+(morning|afternoon|evening|night))?\b/i, (m) => { onDay = dayIndex(m[1]); if (m[2]) part = readTime(PARTS[m[2].toLowerCase()]); });
@@ -264,14 +280,15 @@ function parseText(text, now) {
   if (!allDay) start.setHours(t1[0], t1[1], 0, 0);
   let end = null;
   if (!allDay) { end = new Date(start); if (t2) end.setHours(t2[0], t2[1], 0, 0); else end.setMinutes(end.getMinutes() + (agent ? 30 : 60)); if (end <= start) end.setDate(end.getDate() + 1); } // “10pm-1am”: the next day
-  return { title, start: allDay ? dayKey(start) : stamp(start), end: allDay ? (last && last > start ? dayKey(last) : '') : end ? stamp(end) : '', allDay, repeat, agent };
+  return { title, start: allDay ? dayKey(start) : stamp(start), end: allDay ? (last && last > start ? dayKey(last) : '') : end ? stamp(end) : '', allDay, repeat, agent, bad };
 }
 function dayIndex(w) { const k = w.toLowerCase().slice(0, 3); return DAYS.findIndex((d) => d.startsWith(k)); }
 function monthIndex(w) { const k = w.toLowerCase().slice(0, 3); return MONTHS.findIndex((m) => m.startsWith(k)); }
+const cap = (w) => w[0].toUpperCase() + w.slice(1);
 function mkDate(now, mi, d, y) {
   const dt = new Date(y ? +y : now.getFullYear(), mi, d);
   if (!y && dt < new Date(now.getFullYear(), now.getMonth(), now.getDate())) dt.setFullYear(dt.getFullYear() + 1);
   return dt;
 }
 
-module.exports = { Calendar, parseText, parseLocal, dayKey, stamp, REPEATS, DEFAULT_CALS };
+module.exports = { Calendar, parseText, parseLocal, realDay, wrong, dayKey, stamp, REPEATS, DEFAULT_CALS };
