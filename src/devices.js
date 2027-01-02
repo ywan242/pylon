@@ -39,7 +39,7 @@ class Devices extends EventEmitter {
     this.home.on('menu', (p) => this.emit('menu', p));
     this.phones = new Phones(Object.assign({ keep: () => this.save(), out: (d) => this.disconnect(d.id), pushKeys, pylons: () => this.pylons.said(), pylonJoin: (d, a) => this.pylons.join(d, a), phonesAre: (d, a) => this.pylons.are(d, a) }, o.phone));
     this.phones.on('change', (p) => { if (p && p.on) { p.d.last = Date.now(); this.save(); } o.changed(); });
-    this.data = { devices: [], homes: [], away: [], shown: '', link: null, notice: '' };
+    this.data = { devices: [], homes: [], away: [], left: [], shown: '', link: null, notice: '' };
     try { if (fs.existsSync(o.file)) this.data = Object.assign(this.data, JSON.parse(o.safe.decryptString(Buffer.from(fs.readFileSync(o.file, 'utf8'), 'base64')))); } catch (e) { console.error('Devices:', e.message); this.shut = true; }
     for (const ev of ['on-ac', 'on-battery']) powerMonitor.on(ev, () => this.awake());
     powerMonitor.on('resume', () => { for (const c of this.counts.values()) c.woke(); });
@@ -96,6 +96,7 @@ class Devices extends EventEmitter {
     return { mac: this.name(), on: of ? of.name : '', also, awake: !!this.o.settings.get('keepAwake'),
       // (When it ends, never the link itself: this goes to many places.)
       link: this.data.link ? { until: this.data.link.until } : null,
+      back: this.data.devices.length && this.o.putBack ? this.o.putBack() : 0, // (on a server: when the backup was made that it was brought back from)
       devices: this.data.devices.map((d) => ({ id: d.id, name: d.name, phone: d.kind === 'phone', last: d.last || 0, now: on.some((s) => s.id === d.id), ...(this.pylons.by(d).length && { phones: this.pylons.by(d).map((x) => x.name) }) })),
       homes: this.data.homes.map((h) => ({ id: h.id, name: h.name, last: h.last || 0, cloud: !!h.cloud, needs: this.needs(h.id), ...(this.stay(h).length && { phones: this.stay(h) }), ...((h.phonesOut || []).length && { out: h.phonesOut.map((x) => x.name) }) })) };
   }
@@ -154,7 +155,11 @@ class Devices extends EventEmitter {
   // (A second iPhone is “iPhone 2”: they don't say whose they are.)
   called(name) { const has = (x) => this.data.devices.some((d) => d.name === x); let x = name; for (let n = 2; has(x); n++) x = `${name} ${n}`; return x; }
   added(r) {
+    // (A Mac connected anew with the user's Pylon in the cloud: its entry from before makes room, and its name is free again.)
+    const old = this.pylons.before(r);
+    for (const x of old) this.disconnect(x.id, true);
     const d = { id: crypto.randomBytes(6).toString('hex'), name: this.called(r.name || 'Another Mac'), kind: r.kind || 'mac', key: r.key, room: r.room, owner: r.owner, relay: r.relay, added: Date.now(), last: 0, ...(r.by && { by: r.by, of: r.of, pushKeys: r.pushKeys, ...(r.mac && { mac: r.mac }) }) };
+    if (old.length) this.pylons.follow(d, old);
     this.data.devices.push(d); this.save();
     // Its connection lives on after what let it in: added by an agent's command (pyl devices connect), all
     // that's done on it later would count as that agent's, and no page it opens would come to its screen.
@@ -217,7 +222,7 @@ class Devices extends EventEmitter {
     this.data.devices = this.data.devices.filter((x) => x !== d);
     if (this.data.notice === id) { this.data.notice = ''; this.emit('notice'); }
     this.save(); this.on_(d).remove(d); this.awake(); this.o.changed();
-    this.emit('off', d);
+    this.emit('off', d, !!again);
     if (d.kind === 'phone') this.pylons.lost(d); // (out of the Pylon in the cloud too, where this one brought it)
     return true;
   }
@@ -274,7 +279,7 @@ class Devices extends EventEmitter {
   // It's called as they ordered it, whatever its machine calls itself.
   async cloudJoin(L, cloud, name) {
     if (this.shut || !this.o.safe.isEncryptionAvailable()) throw Object.assign(new Error('No Keychain.'), { code: 'shut' });
-    const r = await joinLink(L, { name: this.name(), kind: 'mac' });
+    const r = await joinLink(L, { name: this.name(), kind: 'mac', was: this.data.left });
     return this.joined({ ...r, name: name || r.name }, false, cloud).id;
   }
   joinEnd() { if (this.joining) this.joining.abort(); this.joining = null; return true; }
@@ -297,16 +302,20 @@ class Devices extends EventEmitter {
   // It was connected as any Mac, and is this thing at Pylon's cloud.
   // name: what it's ordered under. (A machine calls itself after its address.)
   mark(id, cloud, name) { const h = this.homeOf(id) || this.data.away.find((x) => x.id === id); if (h && (h.cloud !== cloud || (name && h.name !== name))) { h.cloud = cloud; if (name) h.name = name; this.save(); if (this.homeOf(id)) this.pylons.came(h); this.o.changed(); } }
+  // One in the cloud this Mac gave up, or that let it go: where the two met is remembered. That Pylon may not have heard it, or be brought
+  // back from a backup with this Mac still in it; connected anew (cloudJoin), it's told, and takes that entry out. Which Pylon it was
+  // says nothing: brought back, it may be another thing at Cloud. So each of the user's own in the cloud hears them all.
+  left(h) { if (h.cloud) this.data.left = [...new Set([h.room, ...this.data.left])].slice(0, 20); }
   forget(id) {
     const h = this.homeOf(id);
     if (!h) {
       const a = this.data.away.find((x) => x.id === id);
-      if (a) { this.waitsOf(a).end(true); this.waits.delete(id); this.data.away = this.data.away.filter((x) => x !== a); this.save(); }
+      if (a) { this.waitsOf(a).end(true); this.waits.delete(id); this.data.away = this.data.away.filter((x) => x !== a); this.left(a); this.save(); }
       return false;
     }
     if (this.there && this.there.home.id === id) this.showHere();
     this.data.homes = this.data.homes.filter((x) => x !== h);
-    this.waitsOf(h).end(true); this.waits.delete(id);
+    this.waitsOf(h).end(true); this.waits.delete(id); this.left(h);
     this.save(); this.watch(); this.o.changed();
     return true;
   }

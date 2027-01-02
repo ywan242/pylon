@@ -42,7 +42,8 @@ function makeKeys({ dir, root, waits = WAITS }) {
       return { server, ...said() };
     },
     // Disconnected: its key opens the next backups no more. The one on paper stays: it's for when every device is lost.
-    off(d) { const who = `mac-${d.id}`; if (json(sums)[who]) leave(who, ''); },
+    // (before: what it was here earlier. Brought back from a backup, only root's list still says that it has one.)
+    off(d) { for (const id of [d.id, ...(d.before || [])]) { const who = `mac-${id}`; if (json(sums)[who] || has(who)) leave(who, ''); } },
   };
 }
 

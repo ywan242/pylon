@@ -350,7 +350,7 @@ class LinkOffer extends EventEmitter {
     const room = linkRoom(P.key);
     try { await new Room(this.L.relay, room).make(P.owner); } catch (e) { this.used = null; throw e; }
     if (!this.on_) { new Room(this.L.relay, room).remove(P.owner); return; } // cancelled meanwhile
-    this.o.done({ key: b64u(P.key), room, owner: P.owner, relay: this.L.relay, name: plain(d.name) || 'Another Mac', kind: d.kind === 'phone' ? 'phone' : 'mac' });
+    this.o.done({ key: b64u(P.key), room, owner: P.owner, relay: this.L.relay, name: plain(d.name) || 'Another Mac', kind: d.kind === 'phone' ? 'phone' : 'mac', ...(Array.isArray(d.was) && { was: d.was.slice(0, 20).map(String) }) });
     P.answer = seal(derive(P.key, 'home', 'hello'), 1, JSON.stringify({ name: this.o.name || deviceName() }));
     setTimeout(() => this.end('done'), 10000); // (there a little longer, in case the answer is asked for again)
     await this.room.post({ t: 'answer', to: m.f, d: P.answer });
@@ -363,6 +363,7 @@ class LinkOffer extends EventEmitter {
   }
 }
 
+// o.was: the places on the relay of connections this device had before, for a Pylon that may still have them (devices.js, left).
 // The other side. → as join, or throws with code: old, used, offline (the home doesn't answer), net (no connection here), stopped.
 async function joinLink(L, o) {
   // The home's clock decides whether its day is over; this Mac's (which may be wrong) only says why it didn't work.
@@ -393,7 +394,7 @@ async function joinLink(L, o) {
       (m) => (m.t === 'pk' && same(un(m.m), linkProof(L, 'home', me.pub, String(m.pk))) ? String(m.pk) : null), 12000);
     if (!home) throw fail(gone ? 'used' : 'offline');
     const key = linkKey(L, me.priv, home, me.pub, home), at = linkRoom(key);
-    const a = await ask({ t: 'who', d: seal(derive(key, 'join', 'hello'), 1, JSON.stringify({ name: o.name || deviceName(), kind: o.kind || 'mac' })) },
+    const a = await ask({ t: 'who', d: seal(derive(key, 'join', 'hello'), 1, JSON.stringify({ name: o.name || deviceName(), kind: o.kind || 'mac', ...((o.was || []).length && { was: o.was }) })) },
       (m) => { const d = m.t === 'answer' && open(derive(key, 'home', 'hello'), 1, m.d); return d ? JSON.parse(d.toString()) : null; }, 15000);
     // No answer, but the place only the two know of is there: it said yes, and that got lost.
     if (!a && !await new Room(L.relay, at).post({ t: 'here' }).then(() => true, () => false)) throw fail(gone ? 'used' : 'offline');

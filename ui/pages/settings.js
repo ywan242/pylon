@@ -390,7 +390,10 @@ function renderDevices() {
     ? row(`Disconnect ${esc(x.name)}?`, kind === 'device' ? `It can’t open this Pylon again until you add it with a new ${x.phone ? 'QR code' : 'code or link'}.${x.phones ? ` It brought ${names(x.phones)}.` : ''}` : `This Mac can’t open its Pylon again until you type a new code or open a new link.${stays(x)}`, btn('Cancel', 'dev-keep', {}, 'small quiet')
       + (kind === 'device' && x.phones ? btn(`Keep ${many(x.phones) ? 'the phones' : 'the phone'}`, 'dev-off', { id: x.id, kind }, 'small') + btn(`Disconnect ${many(x.phones) ? 'all' : 'both'}`, 'dev-off', { id: x.id, kind, phones: true }, 'small danger') : btn('Disconnect', 'dev-off', { id: x.id, kind }, 'small danger')))
     : `<div class="row dev">${x.phone ? PHONE : LAPTOP}<div class="l"><div class="t">${esc(x.name)}</div><div class="d">${sub}</div></div><div class="r">${btn('Disconnect', 'dev-ask', { id: x.id }, 'small quiet')}</div></div>`);
-  h += '<div class="group">' + D.devices.map((x) => one(x, 'device', x.now ? 'Using this Pylon now' : lastUsed(x.last))).join('')
+  // A Pylon in the cloud that was brought back knows its devices as they were then.
+  const when = (t) => { const d = new Date(t); return `${d.toLocaleDateString([], { day: 'numeric', month: 'long', ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) })} at ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`; };
+  h += '<div class="group">' + (D.back ? row(`Brought back from the backup of ${when(D.back)}`, 'A device you disconnected after that may be here again.', btn('OK', 'dev-back', {}, 'small')) : '')
+    + D.devices.map((x) => one(x, 'device', x.now ? 'Using this Pylon now' : lastUsed(x.last))).join('')
     + D.homes.map((x) => one(x, 'home', `Its Pylon opens here. ${lastUsed(x.last)}${x.out ? `<br>${names(x.out)} ${many(x.out) ? 'are' : 'is'} disconnected there once it’s on.` : ''}`)).join('')
     + row(D.on ? `Use ${esc(D.mac)}’s Pylon on your phone` : 'Use on your phone', '', btn('Show QR code', 'dev-phone', {}, 'small'))
     + row(D.on ? `Use ${esc(D.mac)}’s Pylon on another Mac` : 'Use on another Mac', 'Or <a href="#" data-act="dev-type">type a code</a> from one', btn('Show code', 'dev-code', {}, 'small'))
@@ -405,6 +408,7 @@ document.addEventListener('click', async (e) => {
   e.preventDefault();
   const a = b.dataset.act;
   if (a === 'dev-code' || a === 'dev-phone' || a === 'dev-type') call('devices-open', a.slice(4));
+  else if (a === 'dev-back') { await call('devices-back-seen'); loadDevices(); }
   else if (a === 'dev-off') { S.unplug = ''; await call(b.dataset.kind === 'home' ? 'devices-forget' : 'devices-disconnect', b.dataset.phones ? { id: b.dataset.id, phones: true } : b.dataset.id); loadDevices(); }
   else { S.unplug = a === 'dev-ask' ? b.dataset.id : ''; renderDevices(); }
 });

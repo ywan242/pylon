@@ -184,6 +184,42 @@ const groups = [{
     await w.M.aside(w.id); w.M.disconnect(w.M.data.devices[0].id); await sleep(300); assert.strictEqual(phonesOf(w.C).length, 1);
     w.M.back(w.id); await until(() => !phonesOf(w.C).length, 'It’s out'); c.link.end(); w.p.link.end();
   },
+}, {
+  async 'the cloud back from an old backup: a Mac connected anew takes its old entry with it, and nobody else’s'(w) {
+    const { M, p } = w, file = path.join(dir, `${w.at}Cloud.json`), macs = (D) => D.data.devices.filter((d) => d.kind !== 'phone');
+    const c = await connect((await p.call('pylon-join', { id: w.id })).link); await c.up();
+    // A copy of this Mac, which says the same of who it is, and hasn't been heard from for long: it stays.
+    const K = pylon('Copy', false, w.at); await mac(K, w.C); K.quit();
+    const [first, copy] = macs(w.C); copy.mac = first.mac; w.C.save();
+    const old = fs.readFileSync(file);
+    w.C.disconnect(first.id); M.byeOf(M.data.homes[0]); assert.deepStrictEqual(M.data.left, [first.room]);
+    await mac(M, w.C); assert.strictEqual(macs(w.C).length, 2); const mid = macs(w.C)[1]; assert(!mid.before);
+    M.forget(M.data.homes[0].id); w.C.quit(); await sleep(200);
+    fs.writeFileSync(file, old); w.C = pylon('Cloud', true, w.at); const offs = []; w.C.on('off', (d, again) => offs.push([d.id, again]));
+    assert.deepStrictEqual(macs(w.C).map((d) => d.id), [first.id, copy.id]);
+    w.id = await mac(M, w.C);
+    const now = macs(w.C); assert.deepStrictEqual([now.length, now[0].id, now[1].name, now[1].before], [2, copy.id, first.name, [first.id]]);
+    assert.deepStrictEqual(offs, [[first.id, true]], 'its key to the backups stays');
+    assert.strictEqual(w.C.data.devices.find((d) => d.kind === 'phone').by, now[1].id, 'its phone is its own again');
+    assert.deepStrictEqual(await p.call('pylon-join', { id: w.id, room: c.room }), { known: true }); c.link.end();
+  },
+  async 'given up while the cloud was off: the same'(w) {
+    const n = w.C.data.devices.length; w.C.quit(); await sleep(200); w.M.forget(w.id); w.C = pylon('Cloud', true, w.at);
+    w.id = await mac(w.M, w.C); assert.strictEqual(w.C.data.devices.length, n);
+  },
+  async 'a phone takes nobody’s entry out, nor does anyone on a Mac’s own Pylon'(w) {
+    const was = w.C.data.devices.map((d) => d.room); assert.strictEqual(w.C.pylons.before({ kind: 'phone', room: 'x', was }).length, 0);
+    assert(w.C.pylons.before({ kind: 'mac', room: 'x', was }).length); assert.strictEqual(w.M.pylons.before({ kind: 'mac', room: 'x', was: w.M.data.devices.map((d) => d.room) }).length, 0);
+    w.p.link.end();
+  },
+  async 'on a server, it says which backup it came from until that was seen'() {
+    const at = require.resolve('../src/on-server'), own = Object.getOwnPropertyDescriptor(process, 'platform'), f = path.join(dir, 'server', 'put-back');
+    fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify({ at: 2000, from: 1000 }));
+    try {
+      Object.defineProperty(process, 'platform', { ...own, value: 'linux' }); process.env.PYLON_SERVER = dir; delete require.cache[at];
+      const S = require(at); assert.deepStrictEqual([S.putBack(dir), S.putBack(dir, true), S.putBack(dir)], [1000, 0, 0]);
+    } finally { Object.defineProperty(process, 'platform', own); delete process.env.PYLON_SERVER; delete require.cache[at]; }
+  },
 }];
 
 (async () => {

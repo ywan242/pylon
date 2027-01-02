@@ -4,6 +4,7 @@ const ACCOUNT = require('./account-main');
 const fs = require('fs');
 const path = require('path');
 const { clipboard, dialog, shell, Menu, nativeImage, app, session } = require('electron');
+const SERVER = require('./on-server');
 const SV = require('./services');
 const { wsOf, serverAt } = require('./connections');
 const os = require('os');
@@ -540,6 +541,7 @@ async function pageCommand(t, cmd, arg) {
     case 'devices-state': return devices.view();
     case 'devices-open': send('device-dialog', { step: ['type', 'phone'].includes(a) ? a : 'code' }); return true;
     case 'devices-disconnect': { const x = a && typeof a === 'object' ? a : { id: a }; return devices.disconnect(String(x.id), false, x.phones === true); }
+    case 'devices-back-seen': SERVER.putBack(app.getPath('userData'), true); sendPages('devices', null); return true;
     case 'devices-forget': return devices.forget(String(a));
     case 'framed': return !!inPane && inPane.id === t.id;
     case 'frame-act': {

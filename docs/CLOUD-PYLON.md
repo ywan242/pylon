@@ -36,6 +36,10 @@ Its screens are at the end.
 - Removed at Cloud, its entry leaves by itself, and is kept unseen (`away`, devices.js) while its backup is. Brought back, the same entry
   shows again once the key has opened the backup. Paused, or on a new machine, it stays. Not in Cloud's list any more: unseen at once, and
   dropped a week later. Its key stays, as it can't be had back, but is never tried on a guess again.
+- This Mac connected anew while that Pylon still has its entry from before (it was off when the Mac left, or came back from an old
+  backup): the sealed joining says at which places on the relay the two met before (`left`, devices.js; the last 20). Only the two knew
+  those, so exactly that entry goes, with its name free again, and its phones and its keys to the backups are the new one's (`before`).
+  A copy of this Mac keeps its own. Told only to the user's own Pylons in the cloud, never to one connected with by a link or code.
 
 ## Keys to the backups
 
@@ -66,6 +70,8 @@ for a while. Pylon checks that, and gives the key only on the user's click: that
   agent's card names it. Only once a key has opened the backup is this Mac known there, and the entry its own.
 - Every device lost: the key on paper is typed (`key` with `paper`), and the machine makes one link for this new device, once the key has
   opened the backup.
+- It knows its devices as they were when that backup was made: one disconnected after is let in again. So its Settings › Devices
+  says which backup it is from, until the user clicks OK. It reads that from `put-back` (src/on-server.js), which the machine writes.
 
 ## For an agent
 

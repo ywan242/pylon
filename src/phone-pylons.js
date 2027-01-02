@@ -88,6 +88,14 @@ class PhonePylons {
   by(d) { return this.D.data.devices.filter((x) => x.kind === 'phone' && x.by === d.id); }
   isOff(d, of) { return (this.D.data.phonesOff || []).some((x) => x.by === d.id && x.of === of); }
   only(d, what) { if (!this.o.may || d.kind === 'phone') throw new Error(`Unknown: ${what}`); } // (as an older Pylon says it)
+  // The entries a Mac has here from before, by the places it says it met this Pylon at (devices.js, left): only the two knew those.
+  before(r) { const was = this.o.may && r.kind === 'mac' && Array.isArray(r.was) ? r.was : []; return was.length ? this.D.data.devices.filter((x) => x.kind !== 'phone' && x.room !== r.room && was.includes(x.room)) : []; }
+  // d takes the place of those: their phones are its own, and so are their keys to the backups (ids), until it's disconnected itself.
+  follow(d, old) {
+    const ids = old.map((x) => x.id), { data } = this.D;
+    for (const x of data.devices.concat(data.phonesOff || [])) if (ids.includes(x.by)) x.by = d.id;
+    d.before = [...new Set(old.flatMap((x) => [x.id, ...(x.before || [])]))].slice(0, 20);
+  }
   // The phones this Mac brought when it was connected here before are its own again. mac: who it is (me, above).
   adopt(d, mac) {
     if (!/^[0-9a-f]{32}$/.test(mac || '')) return;

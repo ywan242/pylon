@@ -145,6 +145,8 @@ const TESTS = {
     assert.deepStrictEqual([a.pylons.view().list[0].paperAt, a.pylons.view().list[0].needs], [0, 0]); await a.pylons.act({ do: 'paper-kept', name: 'home' }); a.homes[0].needs = 2;
     assert(Date.now() - a.pylons.view().list[0].paperAt < 5000); assert.strictEqual(a.pylons.view().list[0].needs, 2); assert(a.kept.data.keys[0].paperAt);
     // This Mac is taken off: its key goes, the one on paper stays.
+    // (Brought back from a backup it no longer knows what it was given: root's list does. And a Mac that was connected twice has two.)
+    { const id = 'abcdefabcdef'; t.m.opens.add(`mac-${id} K`); const f = path.join(t.m.root, 'keys.json'); fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), [`mac-${id}`]: 'then' })); fs.rmSync(path.join(t.m.data, 'server', 'keys-given.json')); t.m.keys.off({ id: '000000000000', before: [id] }); t.m.root_(); assert(![...t.m.opens].some((x) => x.startsWith(`mac-${id}`))); }
     t.m.keys.off({ id: a.homes[0].device }); t.m.root_(); assert.deepStrictEqual([...t.m.opens], [`paper-${a.homes[0].device} ${p.paper}`]);
     a.close();
   },

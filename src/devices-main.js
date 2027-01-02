@@ -133,7 +133,7 @@ function makeDevices() {
   const D = require('./devices'), keys = SERVER.on ? makeKeys({ dir: app.getPath('userData'), root: process.env.PYLON_SERVER }) : null;
   const all = new D.Devices({
     file: file('devices.json'), safe: sealer(), settings,
-    relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, win: () => SCR.here.win, cloud: SERVER.on, changed: () => { if (devices) devices.pylons.tell(); pushState(); sendPages('devices', null); if (mcp) buildMenu(); },
+    relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, win: () => SCR.here.win, cloud: SERVER.on, putBack: () => SERVER.putBack(app.getPath('userData')), changed: () => { if (devices) devices.pylons.tell(); pushState(); sendPages('devices', null); if (mcp) buildMenu(); },
     say: (text) => toast(text), phone: forPhones(),
     // Before another Mac's Pylon takes this window's place: what's typed is saved, the call ends.
     leave: leaveHere, shut: () => SHUT.is, opened: () => { if (SHUT.is) SHUT.seen(SCR.here.win); },
@@ -190,7 +190,7 @@ function makeDevices() {
       },
     },
   });
-  if (keys) all.on('off', (d) => keys.off(d));
+  if (keys) all.on('off', (d, again) => { if (!again) keys.off(d); }); // (again: it's here anew, and its key from before may be the one it has)
   return all;
 }
 
