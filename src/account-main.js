@@ -65,7 +65,7 @@ const cmd = (...a) => it.cmd(...a);
 const account = () => it && it.account;
 const who = () => (at() ? it.account.who() : null);
 // For an app of the user's (app-run.js, ctx.seller).
-function seller(service, path, agent) { if (!at()) throw new Error('No Pylon account is set up here.'); return it.account.seller(service, path, agent); }
+function seller(service, path, agent) { if (!at()) throw Object.assign(new Error('No Pylon account is set up here.'), { word: 'off' }); return it.account.seller(service, path, agent); }
 // A link macOS brought to Pylon → true: it was the sign-in email's.
 function took(url) {
   const how = it ? it.account.took(url) : '';

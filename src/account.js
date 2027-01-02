@@ -180,7 +180,7 @@ class Account {
       let pass; try { pass = await this.pass(base, again, 'seller'); } catch (e) { if (e.word === 'invalid_scope') throw new Refused('invalid_scope', 'This account isn’t a seller.'); throw e; }
       const { status, data } = await this.send(base, 'GET', u.href.slice(base.length), { pass, headers });
       if (status === 401 && !again) continue;
-      const word = /^[a-z_]{1,40}$/.test(data.error) ? data.error : 'refused';
+      const word = /^[a-z_]{1,40}$/.test(data.error || '') ? data.error : 'refused';
       if (status !== 200) throw new Refused(word, `${SELLS[service]} refused: ${word} (${status}).`, { status });
       return data;
     }

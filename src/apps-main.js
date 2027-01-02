@@ -12,7 +12,7 @@ const AD = require('./app-data');
 const gpu = require('./gpu');
 const { loadAgain } = require('./old-page');
 const OUT = require('./app-out');
-const { AppSeller } = require('./app-seller');
+const { AppSeller, no: sellerNo } = require('./app-seller');
 const BEGUN = require('./begun');
 
 const LOG_MAX = 400;
@@ -213,8 +213,8 @@ function setupApps(M) {
   const sells = (ws, cmd) => { try { return store(ws).get(cmd).needs.includes('seller'); } catch (e) { return false; } };
   function seller(ws, app, service, p, call, code) {
     const c = call.caller || {};
-    if (!['page', 'pyl'].includes(c.from)) throw new Error('The seller’s calls are for a function that its page or pyl calls, and only while it runs.');
-    if (!M.madeHere || !M.madeHere(ws, app.cmd)) throw new Error('The seller’s calls are only for an app made in this Pylon, which isn’t shared.');
+    if (!['page', 'pyl'].includes(c.from)) throw sellerNo('not_allowed', 'The seller’s calls are for a function that its page or pyl calls, and only while it runs.');
+    if (!M.madeHere || !M.madeHere(ws, app.cmd)) throw sellerNo('not_allowed', 'The seller’s calls are only for an app made in this Pylon, which isn’t shared.');
     sellers.may(ws, app, store(ws).folder(app.cmd), c.from === 'page' ? String(c.page || '') : undefined, code);
     return M.seller(service, p, (c.by && c.by.agent) || app.name);
   }
