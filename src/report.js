@@ -9,6 +9,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { KEYLIKE } = require('./tools');
 
+const { logUrls } = require('./log-urls');
 const MOST = 1e6; // the file, before it starts anew (the one before is kept as .1)
 const time = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 
@@ -17,11 +18,17 @@ class Log {
   // Said before Pylon knew where its data is: written now.
   open(file) {
     this.file = file;
+    for (const f of [file, file + '.1']) {
+      try {
+        const old = fs.readFileSync(f, 'utf8'), safe = logUrls(old);
+        if (old !== safe) fs.writeFileSync(f, safe);
+      } catch (e) { /* missing or read-only: tail also filters on read */ }
+    }
     try { this.size = fs.statSync(file).size; } catch (e) { this.size = 0; }
     const l = this.held; this.held = [];
     for (const x of l) this.put(x);
   }
-  add(kind, text) { this.put(`${time()} ${kind} ${clean(String(text).slice(0, 4000)).replace(/\n/g, '\n    ').slice(0, 3000)}\n`); }
+  add(kind, text) { this.put(`${time()} ${kind} ${clean(logUrls(String(text).slice(0, 4000))).replace(/\n/g, '\n    ').slice(0, 3000)}\n`); }
   put(s) {
     if (!this.file) { if (this.held.length < 500) this.held.push(s); return; }
     try {
@@ -33,13 +40,14 @@ class Log {
   // The end of it. → text
   tail(bytes) {
     let s = '';
-    for (const f of [this.file + '.1', this.file]) try { s += fs.readFileSync(f, 'utf8'); } catch (e) { /* none */ }
+    for (const f of [this.file + '.1', this.file]) try { s += logUrls(fs.readFileSync(f, 'utf8')); } catch (e) { /* none */ }
     return s.length > bytes ? s.slice(-bytes).replace(/^[^\n]*\n/, '') : s;
   }
 }
 
 // Without keys, passwords, what an address carries, and the home folder's name. Rather too much gone than too little.
 const NAMED = String.raw`(?:pass(?:word|wd|phrase|code)?|pwd|secret|token|api[-_ ]?key|access[-_ ]?key|private[-_ ]?key|credential|authorization|cookie)[\w.-]{0,40}`;
+const HOST_ONLY = /\b(https?:\/\/)([^\s/?#"'<>]{1,200})[^\s"'<>]*/g;
 const RULES = [
   [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, '(a private key)'],
   [/\b(authorization|(?:set-)?cookie)(\\?["']?\s*[:=]).*/gi, '$1$2 (hidden)'], // all of its line
@@ -55,13 +63,13 @@ const RULES = [
   [/\b(bearer|basic)\s+\S{8,}/gi, '$1 (hidden)'],
   [/\b(mysql\w*|sshpass|curl|wget|psql|redis-cli)\b[^\n]{0,400}?\s-[a-zA-Z]*[puUa][^\n]*/g, '$1 (its arguments hidden)'],
   [/\b([a-z][a-z0-9+.-]{1,20}:\/\/)[^\s/@"']{1,200}@/gi, '$1'],
-  [/\b(https?:\/\/)([^\s/?#"'<>]{1,200})[^\s"'<>]*/g, '$1$2/…'], // only whose address it is
+  [HOST_ONLY, '$1$2/…'],
   [/\bxapp-\S+|\b\d{6,}:[A-Za-z0-9_-]{25,}/g, '(a key)'],
   [/\b(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{32,}={0,2}/g, (m) => (m.includes('/') && !/[A-Za-z0-9+_-]{32,}/.test(m) ? m : '(a long code)')],
 ];
-function clean(s) {
+function clean(s, keepPath = false) {
   let t = String(s === undefined || s === null ? '' : s).replace(KEYLIKE, '(a key)');
-  for (const [re, by] of RULES) t = t.replace(re, by);
+  for (const [re, by] of RULES) if (!keepPath || re !== HOST_ONLY) t = t.replace(re, by);
   return t.split(os.homedir()).join('~');
 }
 
@@ -144,4 +152,9 @@ async function report(o) {
   return out.join('\n');
 }
 
-module.exports = { Log, clean, shape, wrong, failures, report };
+// Local diagnostics keep useful routes. Reports shared with another Mac keep only the host.
+// Bound the work before running the filters on the main thread. Keep the beginning
+// so a clipped URL still includes the part that identifies it as a URL.
+const logLine = (text) => clean(logUrls(text.slice(0, 4000)), true);
+
+module.exports = { Log, clean, logLine, shape, wrong, failures, report };
