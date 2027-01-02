@@ -117,7 +117,7 @@ An agent's program that began for a guest and goes on in the user's turn is refu
 - It makes a new key to seal to each day. Sealed to one that's gone it did nothing and says so with the new one (`seal_changed`): once more, to that.
 - Its own key never changes. cloud-servers.json keeps its number (the first one seen counts); another one for the same server: nothing is sent, the user gets a notice and the agent is told to say so.
 - A backup or a restore is over when Cloud's event says so. Its command's answer has it, so the agent isn't told it as news too; only when it went wrong with no command waiting.
-- What can't be taken back waits for the user's click (cloud-asks.js, sure): deleting a backup of a Pylon, of what was there before a restore, or the last of what was removed; and a second restore, as Cloud keeps only one from before a restore.
+- What can't be taken back waits for the user's click (cloud-asks.js, sure): deleting a backup of a Pylon, of what was there before a restore, or the last of what was removed. A restore doesn't: Cloud keeps what was there before each one until its own date.
 - A card about a thing that's gone ends without a word (about): nobody confirmed or settled anything.
 - No answer with a ticket from before: a new one is asked for. Cloud may say that it's paused, or where it is now. At the same address nothing is sent twice, as it may have got there.
 - A website's files are packed without names that begin with a dot (.env, .git), node_modules and links.
