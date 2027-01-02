@@ -23,6 +23,11 @@ const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDa
 const stamp = (d) => `${dayKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const parseLocal = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/.exec(String(s || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) : null; };
 
+// An entry's end when it moves from a to `to`: as long by the clock, so 22:00 to 06:00 stays that on a night the clocks change.
+function endAt(a, z, to) {
+  const clock = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()), e = new Date(clock(to) + clock(z) - clock(a));
+  return new Date(e.getUTCFullYear(), e.getUTCMonth(), e.getUTCDate(), e.getUTCHours(), e.getUTCMinutes());
+}
 // A day there is: February 31 isn't one (a Date makes it March 3).
 const realDay = (s) => { const d = parseLocal(s); return !!d && dayKey(d) === String(s).slice(0, 10) && (!/T/.test(s) || stamp(d) === String(s)); };
 // What's wrong with an entry as an agent wrote it, in words; '' when nothing is.
@@ -30,6 +35,7 @@ function wrong(e) {
   const allDay = !!e.allDay || !/T/.test(String(e.start || ''));
   for (const [k, v] of [['start', e.start], ['end', e.end]]) if (v && !realDay(v)) return parseLocal(v) ? `There’s no such day or time as ${String(v).replace('T', ' ')}.` : `“${v}” isn’t a ${k}: "YYYY-MM-DD HH:MM", or "YYYY-MM-DD" for a whole day.`;
   if (e.repeat && !REPEATS.includes(e.repeat)) return `“${e.repeat}” isn’t a repeat: ${REPEATS.join(', ')}, or none.`;
+  if (e.start && e.end && !/T/.test(e.start) && /T/.test(e.end)) return 'It’s a whole day, so its end is a day too: "YYYY-MM-DD". For a time, give its start one.';
   if (e.start && e.end && !allDay && !/T/.test(e.end)) return 'It starts at a time, so its end needs one too: "YYYY-MM-DD HH:MM".';
   if (e.start && e.end && (allDay ? String(e.end).slice(0, 10) < String(e.start).slice(0, 10) : parseLocal(e.end) <= parseLocal(e.start))) return `It ends (${String(e.end).replace('T', ' ')}) before it starts (${String(e.start).replace('T', ' ')}).`;
   return '';
@@ -177,7 +183,7 @@ class Calendar extends EventEmitter {
       const s0 = parseLocal(e.start); if (!s0) continue;
       // Whole days are counted as days: one the clocks change on has 23 or 25 hours.
       const days = e.allDay && e.end && parseLocal(e.end) ? Math.round((parseLocal(e.end) - s0) / 86400000) + 1 : 1;
-      const endOf = (at) => (e.allDay ? new Date(new Date(at.getFullYear(), at.getMonth(), at.getDate() + days) - 1) : new Date(at.getTime() + len));
+      const endOf = (at) => (e.allDay ? new Date(new Date(at.getFullYear(), at.getMonth(), at.getDate() + days) - 1) : endAt(s0, parseLocal(e.end) || s0, at));
       const len = e.allDay ? (e.end && parseLocal(e.end) ? Math.round((parseLocal(e.end) - s0) / 86400000) + 1 : 1) * 86400000 - 1 : Math.max(0, (parseLocal(e.end) || s0) - s0);
       let s = new Date(s0), guard = 0;
       // Jump close to the range for long repeats.
@@ -246,7 +252,7 @@ function parseText(text, now) {
   if (!date) took(/\b(\d{4})-(\d{2})-(\d{2})\b/, (m) => { date = mk(+m[2] - 1, +m[3], m[1]); });
   if (!date) took(new RegExp(`\\b(?:on\\s+)?${MON}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b${NOTIME}(?:,?\\s+(\\d{4})\\b)?`, 'i'), (m) => { date = mk(monthIndex(m[1]), +m[2], m[3]); });
   if (!date) took(new RegExp(`(?<![:.\\d])\\b(?:on\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+${MON}\\b(?:\\s+(\\d{4})\\b)?`, 'i'), (m) => { date = mk(monthIndex(m[2]), +m[1], m[3]); });
-  if (!date) took(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?\b/, (m) => { date = mk(+m[1] - 1, +m[2], m[3]); });
+  if (!date) took(/\b(?!24\/7\b)(?=\d{1,2}\/(?:0?[1-9]|1[0-2])\b|(?:0?[1-9]|1[0-2])\/)(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?\b/, (m) => { date = mk(+m[1] - 1, +m[2], m[3]); if (+m[1] > 12) bad = `month ${m[1]} (${m[0].trim()}): the month comes first, ${m[2]}/${m[1]}`; });
   if (!date) took(/\b(today|tonight|this (?:morning|afternoon|evening))\b/i, (m) => { date = new Date(now); const p = /tonight|morning|afternoon|evening/i.exec(m[1]); if (p) part = readTime(PARTS[p[0].toLowerCase()]); });
   if (!date) took(/\btomorrow(?:\s+(morning|afternoon|evening|night))?\b/i, (m) => { date = new Date(now); date.setDate(date.getDate() + 1); if (m[1]) part = readTime(PARTS[m[1].toLowerCase()]); });
   if (!date && onDay < 0) took(/\b(?:on\s+|next\s+|this\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:\s+(morning|afternoon|evening|night))?\b/i, (m) => { onDay = dayIndex(m[1]); if (m[2]) part = readTime(PARTS[m[2].toLowerCase()]); });
@@ -291,4 +297,4 @@ function mkDate(now, mi, d, y) {
   return dt;
 }
 
-module.exports = { Calendar, parseText, parseLocal, realDay, wrong, dayKey, stamp, REPEATS, DEFAULT_CALS };
+module.exports = { Calendar, parseText, parseLocal, endAt, realDay, wrong, dayKey, stamp, REPEATS, DEFAULT_CALS };

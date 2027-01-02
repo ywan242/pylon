@@ -212,7 +212,8 @@ flow through; each change prints what its formulas now say and any formula error
   pyl sheet read <sheet> [<range>] [--formulas] [--csv|--json] [--tab <tab>]
   pyl sheet set <sheet> A1=Item B2=1200 D2="=SUM(B2:C2)"     cells (a value starting = is a formula)
   pyl sheet set <sheet> --at A2 (--file <rows> | --rows '[["Rent",2400],["Food",600]]')
-  pyl sheet append <sheet> (--file <rows> | --rows '<json>')  rows after the last one
+  pyl sheet append <sheet> (--file <rows> | --rows '<json>')  rows after the last one;
+                                             '["Rent",2400]' is one row
   pyl sheet fill <sheet> D2 D3:D40           copy down or right: formulas adjust, 1, 2, 3 continues
   pyl sheet insert|delete <sheet> rows 5[:7] | cols C[:E]    formulas follow
   pyl sheet sort <sheet> A1:F90 --by C[,A] [--desc] [--header]
@@ -3210,7 +3211,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       }
       if (sub === 'list' || sub === 'ls') {
         const folder = valueOf(rest, '--folder');
-        const all = store.list().filter((n) => folder === undefined || n.folder.toLowerCase() === String(folder).toLowerCase());
+        const all = store.list().filter((n) => folder === undefined || n.folder.toLowerCase() === String(folder).replace(/^\.?\/+|\/+$/g, '').toLowerCase());
         if (rest.includes('--json')) return { out: JSON.stringify(all.map((n) => ({ title: n.title, folder: n.folder || undefined, path: n.rel, by: n.by, at: new Date(n.at).toISOString(), words: n.words })), null, 2), code: 0 };
         if (!all.length) { const f = [...new Set(store.list().map((n) => n.folder).filter(Boolean))]; return { out: folder && f.length ? `No notes in “${folder}”. Folders with notes: ${f.join(', ')}.` : `No notes yet${folder ? ` in ${folder}` : ''}. Folder: ${store.dir}`, code: 0 }; }
         return { out: `${all.length} note${all.length === 1 ? '' : 's'}, newest first (in ${store.dir}):\n` + all.map((n) => `${n.title}${n.folder ? `  [${n.folder}]` : ''}  · ${n.by}, ${ago(n.at)} · ${n.words} words\n    ${n.rel}`).join('\n'), code: 0 };
@@ -4260,8 +4261,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (j.length && !j.some((x) => x && typeof x === 'object')) return [j];
         return j.map((r) => (Array.isArray(r) ? r : [r]));
       }
-      // Columns by what its first line has most of: commas, tabs, or semicolons (then 2,5 is a number).
-      const sep = S.sepOf(text, kind), dec = (x) => (sep === ';' && /^-?\d+,\d+$/.test(x) ? x.replace(',', '.') : x);
+      // Columns by what its first line has most of: commas, tabs, or semicolons (then 2,5 and 1.234,56 are numbers).
+      const sep = S.sepOf(text, kind), dec = (x) => (sep === ';' && /^-?(\d+|\d{1,3}(\.\d{3})+),\d+$/.test(x) ? x.replace(/\./g, '').replace(',', '.') : x);
       return S.parseDelimited(text.replace(/^\uFEFF/, ''), sep).map((r) => r.map(dec)).filter((r) => r.length > 1 || r[0] !== '');
     };
     const range = (b, s, tab) => {
@@ -4437,7 +4438,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (flag('--fill') !== undefined) d.fill = hex(flag('--fill'));
         if (flag('--align') !== undefined) { const a = flag('--align'); if (!['left', 'center', 'right', 'none'].includes(a)) return { out: '--align left|center|right', code: 64 }; d.align = a === 'none' ? null : a; }
         if (has('--wrap')) d.wrap = true;
-        if (flag('--num') !== undefined) { const z = flag('--num'); if (!(z in NUMS) && !/[0#?@]|General|[ymdhs]{1,4}([^a-z]|$)/i.test(z.replace(/"[^"]*"/g, ''))) return { out: `“${z}” isn’t a number format: ${Object.keys(NUMS).join(', ')}, or an Excel one like "#,##0.0".`, code: 64 }; d.z = z in NUMS ? NUMS[z] || null : z; }
+        if (flag('--num') !== undefined) { const z = flag('--num'); if (!(z in NUMS) && !S.isFormat(z)) return { out: `“${z}” isn’t a number format: ${Object.keys(NUMS).join(', ')}, or an Excel one like "#,##0.0".`, code: 64 }; d.z = z in NUMS ? NUMS[z] || null : z; }
         const width = Number(flag('--width'));
         if (!Object.keys(d).length && !width) return { out: 'Say what to change: --bold, --fill #hex, --num money, --width 140…', code: 64 };
         const r = await store.change(p, who, `Format ${pos[1]}`, (b) => {
@@ -4860,16 +4861,24 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const flag = (n) => valueOf(rest, n);
     const C = require('./calendar'), fmt = (s) => s.replace('T', ' ');
     const bad = (m) => Object.assign(new Error(m), { code: 64 });
+    // A moment as a program writes it: its seconds go, and one of another time zone is told in this Mac's.
+    const iso = (s) => {
+      const m = /^(\d{4}-\d{2}-\d{2})[ T]+(\d{1,2}:\d{2})(?::\d{2}(?:\.\d+)?)?\s*(Z|[-+]\d{2}:?\d{2})?$/i.exec(String(s).trim());
+      if (!m) return String(s).trim().replace(/^(\d{1,2}:\d{2}):\d{2}$/, '$1');
+      const t = `${m[1]}T${m[2].padStart(5, '0')}`, d = m[3] && C.realDay(t) ? new Date(t + m[3].toUpperCase().replace(/^(...)(\d\d)$/, '$1:$2')) : null;
+      return d && !isNaN(d) ? C.stamp(d) : t;
+    };
     // A day as said: 2026-12-07, or today, tomorrow, yesterday.
     const day = (s, n) => {
       const near = { yesterday: -1, today: 0, tomorrow: 1 }[String(s).trim().toLowerCase()], d = new Date();
       if (near !== undefined) return new Date(d.getFullYear(), d.getMonth(), d.getDate() + near);
-      if (!C.realDay(s) || /T/.test(s)) throw bad(`${n} is a day: 2026-12-07, or today, tomorrow, yesterday.`);
-      return C.parseLocal(s);
+      const v = iso(s).replace(/[T ].*$/, '');
+      if (!C.realDay(v)) throw bad(`${n} is a day: 2026-12-07, or today, tomorrow, yesterday.`);
+      return C.parseLocal(v);
     };
     // --at and --end as the files have them: "2026-12-07T09:00", or the day alone; --end may be only its time.
     const moment = (s, n, on) => {
-      const m = /^(?:(\d{4}-\d{2}-\d{2})(?:[ T]+|$))?(?:(\d{1,2}):(\d{2}))?$/.exec(String(s).trim());
+      const m = /^(?:(\d{4}-\d{2}-\d{2})(?:[ T]+|$))?(?:(\d{1,2}):(\d{2}))?$/.exec(iso(s));
       const v = m && (m[1] || (on && m[2])) ? (m[1] || on.slice(0, 10)) + (m[2] ? `T${m[2].padStart(2, '0')}:${m[3]}` : '') : '';
       if (!v || !C.realDay(v)) throw bad(v ? `There’s no such day or time as ${fmt(v)}.` : `${n} "YYYY-MM-DD HH:MM"${on ? ', "HH:MM"' : ''}, or "YYYY-MM-DD" for a whole day.`);
       // “23:00 to 02:00”: the next day.
@@ -4938,7 +4947,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         patch.start = moment(flag('--at'), '--at'); patch.allDay = !/T/.test(patch.start);
         // Moved, it stays as long as it was.
         const a = C.parseLocal(e.start), z = C.parseLocal(e.end), to = C.parseLocal(patch.start), days = z ? Math.round((z - a) / 86400000) : 0;
-        patch.end = !z || patch.allDay !== !!e.allDay ? '' : e.allDay ? C.dayKey(new Date(to.getFullYear(), to.getMonth(), to.getDate() + days)) : C.stamp(new Date(to.getTime() + (z - a)));
+        patch.end = !z || patch.allDay !== !!e.allDay ? '' : e.allDay ? C.dayKey(new Date(to.getFullYear(), to.getMonth(), to.getDate() + days)) : C.stamp(C.endAt(a, z, to));
       }
       if (flag('--end')) patch.end = moment(flag('--end'), '--end', patch.start || e.start);
       if (flag('--repeat') !== undefined) patch.repeat = repeatOf(flag('--repeat'));

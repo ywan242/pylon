@@ -156,6 +156,8 @@ function parseInput(x) {
   if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t)) && realDay(+m[3], +m[1], +m[2])) return { v: serialOf(+m[3], +m[1], +m[2]), z: 'm/d/yyyy' };
   return { v: s };
 }
+// Whether it's a number format of Excel's: a place for the value, or only the letters of a date.
+const isFormat = (z) => { const t = String(z).replace(/"[^"]*"|\\.|\[[^\]]*\]/g, ''); return /[0#?@]|General/i.test(t) || (/[ymdhs]/i.test(t) && !/[a-z]/i.test(t.replace(/am\/pm|a\/p/gi, '').replace(/[ymdhs]/gi, ''))); };
 const isErr = (v) => !!(v && typeof v === 'object' && v.e);
 // A value as the sheet shows it: its number format, or Excel's General look.
 function display(v, z) {
@@ -1293,4 +1295,4 @@ function editText(v, z) {
 
 module.exports = { Sheets, Book, tabName, load, save, exportBook, textRows, toHtml, K, rOf, cOf, COLS, ROWS, colName, colIndex, addr, parseCell, parseRange, rangeName, quoteSheet,
   moveFormula, shiftFormula, renameInFormula, parseInput, display, plain, isErr, setRows, setCell, RICH, keepRich, clearRange, formatRange, shift, sortRange, fillRange, pasteCells, moveCells,
-  describe, readRange, findIn, snapshot, cellView, rangeIn, parseDelimited, sepOf, textOf, READABLE };
+  describe, readRange, findIn, snapshot, cellView, rangeIn, parseDelimited, isFormat, sepOf, textOf, READABLE };

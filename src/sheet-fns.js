@@ -27,7 +27,7 @@ module.exports = function sheetFns({ FormulaError, val, flat, parseInput }) {
   const nums = (...as) => {
     const out = [];
     for (const a of as) {
-      const v = val(a);
+      const w = val(a), v = w && w._data ? w._data : w; // (A1:A9,C1:C9): all of them
       if (Array.isArray(v)) { for (const x of flat(v)) { if (isE(x)) throw x; if (typeof x === 'number') out.push(x); } } else if (a && a.isCellRef) { if (isE(v)) throw v; if (typeof v === 'number') out.push(v); } else if (given(a)) out.push(num(a));
     }
     return out;
@@ -66,6 +66,13 @@ module.exports = function sheetFns({ FormulaError, val, flat, parseInput }) {
   const numsOf = (l) => { for (const v of l) if (isE(v)) throw v; return l.filter((v) => typeof v === 'number'); };
   const sum = (l) => l.reduce((a, b) => a + b, 0);
   const mean = (l) => (l.length ? sum(l) / l.length : fail(N.DIV0));
+  // An error in what's added up is the answer: a total that leaves it out looks right and isn't.
+  F.SUM = (...a) => { let t = 0; for (const x of nums(...a)) t += x; return t; };
+  F.AVERAGE = (...a) => mean(nums(...a));
+  F.PRODUCT = (...a) => { const l = nums(...a); return l.length ? l.reduce((x, y) => x * y, 1) : 0; };
+  F.MAX = (...a) => { let m; for (const x of nums(...a)) if (!(m >= x)) m = x; return m; };
+  F.MIN = (...a) => { let m; for (const x of nums(...a)) if (!(m <= x)) m = x; return m; };
+  F.SUMSQ = (...a) => sum(nums(...a).map((x) => x * x));
   F.COUNTIF = (r, c) => where(null, [r, c]).length;
   F.COUNTIFS = (...p) => where(null, p).length;
   F.SUMIF = (r, c, s) => sum(numsOf(where(given(s) ? s : r, [r, c])));
@@ -220,10 +227,28 @@ module.exports = function sheetFns({ FormulaError, val, flat, parseInput }) {
   const refOf = (a) => { const r = a && a.ref; if (!r) return null; return r.from ? { sheet: r.sheet, from: Object.assign({}, r.from), to: Object.assign({}, r.to) } : { sheet: r.sheet, from: { row: r.row, col: r.col }, to: { row: r.row, col: r.col } }; };
   const asRef = (r) => (r.from.row === r.to.row && r.from.col === r.to.col ? { ref: { sheet: r.sheet, row: r.from.row, col: r.from.col } } : { ref: r });
   const ctx = {};
+  const numIn = (c) => (a, d) => { if (a === null || a === undefined) return d; const x = c.retrieveRef(a); if (isE(x)) throw x; return Math.trunc(num({ value: x, isArray: Array.isArray(x) })); };
+  // INDEX gives the reference on its own tab (the parser's loses the tab, and reads the formula's).
+  ctx.INDEX = (c, from, row, col, area) => {
+    const n = numIn(c);
+    try {
+      let i = n(row, 0), j = n(col, col === undefined ? undefined : 0);
+      const a = n(area, 1), of = from && from.refs ? from.refs[a - 1] : a === 1 ? from : null;
+      if (isE(of)) return of;
+      if (of === null || of === undefined) return N.REF;
+      const r = refOf(of), G = r ? null : grid(of);
+      const H = r ? r.to.row - r.from.row + 1 : G.length, W = r ? r.to.col - r.from.col + 1 : G[0].length;
+      if (j === undefined) [i, j] = H === 1 && W > 1 ? [1, i] : [i, 1]; // one number: along a row, or down
+      if (i < 0 || j < 0) return N.VALUE;
+      if (i > H || j > W) return N.REF;
+      if (!r) return i && j ? G[i - 1][j - 1] : (i ? [G[i - 1]] : G).map((x) => (j ? [x[j - 1]] : x));
+      return asRef({ sheet: r.sheet, from: { row: r.from.row + (i ? i - 1 : 0), col: r.from.col + (j ? j - 1 : 0) }, to: { row: i ? r.from.row + i - 1 : r.to.row, col: j ? r.from.col + j - 1 : r.to.col } });
+    } catch (e) { if (isE(e)) return e; throw e; }
+  };
   ctx.OFFSET = (c, base, dr, dc, h, w) => {
     const r = refOf(base);
     if (!r) return N.VALUE;
-    const n = (a, d) => { if (a === null || a === undefined) return d; const x = c.retrieveRef(a); if (isE(x)) throw x; return Math.trunc(num({ value: x, isArray: Array.isArray(x) })); };
+    const n = numIn(c);
     try {
       const H = n(h, r.to.row - r.from.row + 1), W = n(w, r.to.col - r.from.col + 1);
       let row = r.from.row + n(dr, 0), col = r.from.col + n(dc, 0);

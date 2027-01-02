@@ -44,13 +44,13 @@ class Notes extends EventEmitter {
   // agent's edit waits for the user.
   list() {
     const out = [];
-    const walk = (d, depth) => {
+    const walk = (d) => {
       let names = [];
       try { names = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
       for (const n of names) {
         if (n.name.startsWith('.')) continue;
         const p = path.join(d, n.name);
-        if (n.isDirectory() && depth < 3) walk(p, depth + 1);
+        if (n.isDirectory()) walk(p);
         else if (n.isFile() && /\.md$/i.test(n.name)) {
           const rel = path.relative(this.dir, p);
           let text = '', st;
@@ -62,7 +62,7 @@ class Notes extends EventEmitter {
         }
       }
     };
-    walk(this.dir, 0);
+    walk(this.dir);
     return out.sort((a, b) => b.at - a.at);
   }
   // A note by its path, its file name, or its title (as agents name them).
@@ -72,14 +72,16 @@ class Notes extends EventEmitter {
     const hits = this.matches(q);
     return hits.length ? hits[0] : null;
   }
-  // All it could be: one path, else those of that title, else of that file name, else whose title begins so.
+  // All it could be: one path ("Work/Plan", "Plan.md", a whole one, "./Plan.md"), else those of that title or
+  // file name (the one at the top first), else whose title begins so.
   matches(name) {
-    const q = String(name || '').trim();
+    let q = String(name || '').trim();
+    if (q.startsWith(this.dir + path.sep) || /^\.\//.test(q)) q = path.relative(this.dir, path.resolve(this.dir, q));
     if (!q) return [];
-    const all = this.list(), same = (x) => String(x).normalize('NFC').toLowerCase(), low = same(q).replace(/\.md$/, '');
-    for (const is of [(n) => n.rel === q || n.rel === q + '.md', (n) => same(n.rel) === low + '.md', (n) => same(n.title) === low, (n) => same(path.basename(n.rel, '.md')) === low, (n) => same(n.title).startsWith(low)]) {
-      const l = all.filter(is);
-      if (l.length) return l.map((n) => n.rel);
+    const all = this.list(), same = (x) => String(x).normalize('NFC').toLowerCase(), low = same(q).replace(/\.md$/, ''), one = /[/]|\.md$/i.test(q);
+    for (const is of [(n) => n.rel === q || (one && n.rel === q + '.md'), (n) => one && same(n.rel) === low + '.md', (n) => same(n.title) === low || same(path.basename(n.rel, '.md')) === low, (n) => same(n.title).startsWith(low)]) {
+      const l = all.filter(is).map((n) => n.rel);
+      if (l.length) return l.sort((a, b) => (same(b) === low + '.md') - (same(a) === low + '.md'));
     }
     return [];
   }
