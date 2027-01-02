@@ -304,7 +304,8 @@ class CloudPage {
       return {};
     }
     // Yes to what was asked: what was made there while the question stood comes first, then it goes without asking that again.
-    if (m && m.leaving && !m.off && r.home && r.state === 'running' && x.keep === true && stuck(m).length) {
+    // (Also when it's silent just then: the page still shows that question, not yet that it doesn't answer.)
+    if (m && m.leaving && r.home && r.state === 'running' && x.keep === true && stuck(m).length) {
       this.keep(m, { ...STAYS, leaving: Date.now(), agreed: stuck(m) });
       this.changed();
       return {};

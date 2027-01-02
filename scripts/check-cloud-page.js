@@ -147,6 +147,8 @@ const TESTS = {
     x = await start({ gone: folder }); await wait(() => x.kept.r1.leftLost, 'the question'); await rest(5); await yes(x); assert.equal(x.did.length, 0); await wait(() => gone(x), 'removed after the yes'); x.end(); assert.equal(x.fetches, 2); assert.equal(x.kept.r1.agreed, undefined);
     // There's more by then than they said yes to.
     x = await start({ gone: folder, more: [{ ws: 'Shop', what: ['Contracts', 'comments'] }] }); await wait(() => x.kept.r1.leftLost, 'the question'); await yes(x); await wait(() => x.kept.r1.leftLost, 'asked about the rest'); assert.equal(x.kept.r1.leftLost[0].what.length, 2); await rest(30); assert.equal(x.did.length, 0); x.end();
+    // Yes to it while it's silent: not at once. Then it says so, and "Remove anyway" goes at once.
+    x = await start({ gone: folder }); await wait(() => x.kept.r1.leftLost, 'the question'); x.lost = true; await wait(() => x.kept.r1.off, 'silent'); await yes(x); await wait(() => x.kept.r1.off && !x.kept.r1.leftLost, 'it says so'); assert.equal(x.did.length, 0); await yes(x); x.end(); assert.equal(x.did.length, 1);
     // Silent for a while after it was fetched.
     x = await start({ there: 1 }); await wait(() => x.kept.r1.left, 'the question'); x.lost = true; await wait(() => x.kept.r1.off, 'silent'); x.there = 0; x.lost = false; await wait(() => gone(x), 'removed once it answers'); x.end(); assert.equal(x.fetches, 2);
   },
