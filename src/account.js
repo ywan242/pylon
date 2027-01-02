@@ -1,6 +1,6 @@
 'use strict';
 // The user's Pylon account: signing in to it, and the passes its services take (docs/ACCOUNT.md). Three services: Identity
-// (who it is), Payment and Cloud. Their addresses are a setting; without all three nothing of this exists in Pylon.
+// (who it is), Payment and Cloud. Their addresses are a setting; without Identity's nothing of this exists in Pylon, and without all three no cloud does (account-main.js).
 // This Pylon has a key of its own, and each request is signed with it (DPoP, RFC 9449), so a pass or a renewal token that
 // was copied opens nothing elsewhere. Key and renewal token are in one file, sealed as the vault is; passes are only in memory.
 // No agent, page, log or report gets any of them, nor a code: what goes out is in state() and who().
@@ -21,6 +21,7 @@ const FAULTS = {
   unsaved: 'Pylon couldn’t save the sign-in on this Mac. Is its disk full?',
   wrong: 'The sign-in service’s answer wasn’t right, so Pylon didn’t use it. Try again.',
   over: 'That took too long. Start again.',
+  not_open: 'Pylon accounts aren’t open to everyone yet.',
   removed: 'This Pylon was removed from the account. Sign in to add it again.',
 };
 const b64 = (x) => Buffer.from(x).toString('base64url');
@@ -82,9 +83,10 @@ class Account {
   }
 
   /* ---------- What others may know ---------- */
+  // Its services by address, or null. One that isn't set is '': nothing is asked of it, no pass either.
   where() {
     const w = this.o.where() || {}, r = { identity: place(w.identity), payment: place(w.payment), cloud: place(w.cloud) };
-    return r.identity && r.payment && r.cloud ? r : null;
+    return r.identity ? r : null;
   }
   // (Its renewal token goes only to the service that gave it: with another address in the setting, they're signed out there.)
   in() { const w = this.where(), i = this.kept.in; return w && i && i.iss === w.identity ? i : null; }
@@ -136,6 +138,7 @@ class Account {
   /* ---------- Passes ---------- */
   // One for that service, got anew a little before it ends. fresh: the one before was refused.
   async pass(service, fresh) {
+    if (!service) throw new Refused('off', 'That service isn’t set up here.');
     const had = this.passes.get(service);
     if (had && had.then) return had;
     if (had && !fresh && had.until > Date.now()) return had.pass;
@@ -232,7 +235,7 @@ class Account {
       if (req.method !== 'GET' || u.pathname !== BACK || this.now !== x || x.step !== 'browser' || q.get('state') !== x.state || (q.get('iss') && place(q.get('iss')) !== this.where()?.identity)) { page(res, 404, 'Nothing here', 'Go back to Pylon.'); return; }
       const ok = !q.get('error') && q.get('code');
       page(res, 200, ok ? 'Back to Pylon' : 'Not signed in', ok ? 'You can close this page.' : 'You can close this page and try again in Pylon.');
-      if (ok) this.trade(x, ok); else this.end(q.get('error') === 'access_denied' ? 'refused' : 'wrong');
+      if (ok) this.trade(x, ok); else this.end({ access_denied: 'refused', not_open: 'not_open' }[q.get('error')] || 'wrong');
     });
     return new Promise((done, bad) => { s.once('error', bad); s.listen(0, '127.0.0.1', () => done(s)); });
   }
@@ -286,23 +289,23 @@ class Account {
       if (this.now === x && x.step === 'code' && !x.word) { x.word = 'code_over'; x.say = 'That code no longer worked. We sent a new one.'; this.o.tell(); }
     } else if (['wrong_code', 'wrong_link', 'code_over', 'too_soon', 'too_many'].includes(data.error) && x.session) { x.step = from; x.word = data.error === 'code_over' ? 'link_only' : data.error; if (data.error === 'wrong_code') x.tries = data.tries_left; this.o.tell(); }
     else if (data.error === 'redirect_to_web') { this.end('cancelled'); return this.begin(); }
-    else this.end(data.error === 'invalid_session' ? 'over' : x.say || 'wrong', data.error === 'invalid_session' ? '' : data.error);
+    else this.end({ invalid_session: 'over', not_open: 'not_open' }[data.error] || x.say || 'wrong', data.error === 'invalid_session' ? '' : data.error);
     return this.state();
   }
-  // The code for a first pass and the renewal token, both for this key alone.
+  // The code for a first pass and the renewal token, both for this key alone. The pass is Identity's own: it's the service that's sure to be there.
   async trade(x, code) {
     const w = this.where();
     x.step = 'checking'; this.o.tell();
     let how = 'offline';
     try {
-      const { data } = await this.send(w.identity, 'POST', '/token', { form: { grant_type: 'authorization_code', code, code_verifier: x.verifier, client_id: CLIENT, pylon_name: flat(this.o.name(), 60), resource: w.cloud, ...(x.back && { redirect_uri: x.back }) } });
+      const { data } = await this.send(w.identity, 'POST', '/token', { form: { grant_type: 'authorization_code', code, code_verifier: x.verifier, client_id: CLIENT, pylon_name: flat(this.o.name(), 60), resource: w.identity, ...(x.back && { redirect_uri: x.back }) } });
       if (this.now !== x) return;
       const it = this.says(data.id_token, x, w.identity);
       how = 'wrong';
       if (it && typeof data.refresh_token === 'string' && typeof data.access_token === 'string') {
         how = 'unsaved';
         this.save(Object.assign({}, this.kept, { in: Object.assign(it, { renew: data.refresh_token, way: x.way || '' }) }));
-        this.passes.clear(); this.keepPass(w.cloud, data);
+        this.passes.clear(); this.keepPass(w.identity, data);
         how = 'signed in';
       }
     } catch (e) { /* how says it: the error's own words could hold what was sent */ }
@@ -326,7 +329,7 @@ class Account {
       const ways = list(d.ways).map((w) => ({ kind: w.kind === 'google' ? 'google' : 'email', address: flat(w.address, 254) }));
       const mine = ways.find((w) => w.address === i.address);
       if (!i.way && mine && this.in() === i) { this.save({ ...this.kept, in: { ...i, way: mine.kind } }); this.o.tell(); }
-      return { ways, macs: list(d.pylons).filter((p) => !p.removed).map((p) => ({ id: String(p.jkt), name: flat(p.name, 60), last: Date.parse(p.last_pass) || '', this: !!p.this })) };
+      return { ways, macs: list(d.pylons).filter((p) => !p.removed).map((p) => ({ id: String(p.jkt), name: flat(p.name, 60), last: Date.parse(p.last_pass || p.added) || '', this: !!p.this })) };
     } catch (e) { return { fault: e.down ? FAULTS.offline : e.message }; }
   }
   // Takes a Mac off the account → more() after it. This one: signed out.

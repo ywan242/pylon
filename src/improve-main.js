@@ -3,6 +3,7 @@ const os = require('os');
 const PACKAGES = require('./packages');
 const SCR = require('./screens');
 const path = require('path');
+const { place } = require('./account');
 const REPORT = require('./report');
 const REMOTE = require('./remote');
 const { app } = require('electron');
@@ -12,6 +13,7 @@ const { stepWords } = require('./pylon');
 // Handed in (main.js, give):
 //   ai-main: agentStatus
 //   aiusage-main: usageRead usageLines
+//   asks-main: approve
 //   ground: trace LOG STARTED wsNow RECENT_ERRORS TRACE
 //   layout-main: sideHidden
 //   made-main: inWelcome
@@ -22,13 +24,13 @@ const { stepWords } = require('./pylon');
 //   workspaces-main: pylonFolders buildsPylon bundle improverOf
 let projects, settings, pylonFolders, improve, conns, taskRunners, runTask, trace, toast, sideHidden, inWelcome, workspaces, LOG,
   tools, buildsPylon, devices, STARTED, agentStatus, wsNow, bundle, RECENT_ERRORS, pylon, improverOf, TRACE, usageRead,
-  usageLines;
+  usageLines, approve;
 function take(o) {
   ({ projects = projects, settings = settings, pylonFolders = pylonFolders, improve = improve, conns = conns,
     taskRunners = taskRunners, runTask = runTask, trace = trace, toast = toast, sideHidden = sideHidden, inWelcome = inWelcome,
     workspaces = workspaces, LOG = LOG, tools = tools, buildsPylon = buildsPylon, devices = devices, STARTED = STARTED,
     agentStatus = agentStatus, wsNow = wsNow, bundle = bundle, RECENT_ERRORS = RECENT_ERRORS, pylon = pylon,
-    improverOf = improverOf, TRACE = TRACE, usageRead = usageRead, usageLines = usageLines } = o);
+    improverOf = improverOf, TRACE = TRACE, usageRead = usageRead, usageLines = usageLines, approve = approve } = o);
 }
 
 // For a script or program Pylon runs: the project's folder too, which is closed to an agent off the project anyway.
@@ -107,6 +109,9 @@ const IMPROVE_USAGE = `pyl pylon — for changing Pylon itself, by the agents on
                                              (only a link), cp -Rc the Pylon in use's node_modules there, npm
                                              install <package>, and commit package-lock.json too. Not a new
                                              Electron: update says what to do then
+  pyl pylon service [identity|payment|cloud <address>|off]
+                                             where the Pylon account's services are, in the Pylon in use
+                                             (docs/ACCOUNT.md); a change asks the user
   pyl pylon versions                         the latest changes in the Pylon in use
   pyl pylon undo <id>                        take one back (asks the user)`;
 // What a connected Mac asks for (pyl pylon report, pyl remote): never without it showing here. Each is in the log;
@@ -205,6 +210,18 @@ async function testCmd(im, rest, t) {
   if (what === 'type') return ok(await im.type(page || 'window', plain.join(' ')));
   return { out: IMPROVE_USAGE, code: 64 };
 }
+// The user signs in at Identity's address, and pays at Payment's: another one is theirs to say yes to, whoever asks.
+async function serviceCmd([name, to], ctx, who) {
+  const all = () => Object.entries(settings.get('services')).map(([k, v]) => `${k}: ${v || 'not set'}`).join('\n');
+  if (!name) return { out: all(), code: 0 };
+  const at = to === 'off' ? '' : place(to);
+  if (!(name in settings.get('services')) || (!at && to !== 'off')) return { out: 'pyl pylon service identity|payment|cloud <an https address, or one on this Mac>|off', code: 64 };
+  if (settings.get('services')[name] === at) return { out: `It is already.\n${all()}`, code: 0 };
+  const what = { identity: 'You sign in to your Pylon account there.', payment: 'Your Pylon account’s bills are paid there.', cloud: 'Agents rent websites and servers there.' }[name];
+  if (!await approve({ task: ctx.task, who, kind: 'danger', title: at ? `Use ${at} for your Pylon account` : `Stop using ${settings.get('services')[name]} for your Pylon account`, detail: what, yes: at ? 'Use it' : 'Stop using it' })) return { out: 'The user said no. Nothing was changed.', code: 2 };
+  settings.set(`services.${name}`, at);
+  return { out: all(), code: 0 };
+}
 async function pylonCmd(argv, who, ctx) {
   const [sub, ...rest] = argv;
   const flag = (k) => { const i = rest.indexOf('--' + k); return i >= 0 ? rest[i + 1] || '' : ''; };
@@ -213,7 +230,7 @@ async function pylonCmd(argv, who, ctx) {
   const im = improverOf(t);
   if (!t || !buildsPylon(t)) return { out: 'pyl pylon is for the agents on the project that changes Pylon. To ask for a change to Pylon: pyl agents message pylon "<what and why>"', code: 3 };
   if (!sub || /^(help|--help|-h)$/.test(sub)) return { out: IMPROVE_USAGE, code: 0 };
-  if (ctx.crew && ['update', 'undo'].includes(sub)) return { out: 'Only the agent itself asks to update.', code: 3 };
+  if (ctx.crew && ['update', 'undo', 'service'].includes(sub)) return { out: 'Only the agent itself asks to update.', code: 3 };
   if (!im) return { out: 'This Pylon isn\'t run from its source, so it can\'t change itself.', code: 3 };
   try {
     if (sub === 'state' || sub === 'status') await usageRead(8000);
@@ -222,6 +239,7 @@ async function pylonCmd(argv, who, ctx) {
     if (sub === 'log') { const g = flag('grep'); return { out: TRACE.filter((l) => !g || l.toLowerCase().includes(String(g).toLowerCase())).slice(-(Number(flag('n')) || 120)).join('\n') || 'Nothing traced since Pylon started.', code: 0 }; }
     if (sub === 'report') { const to = words([]); return { out: to ? await devices.report(to) : await pylonReport(''), code: 0 }; }
     if (sub === 'sync') return await im.sync();
+    if (sub === 'service') return await serviceCmd(rest, ctx, who);
     if (sub === 'versions') return { out: await im.versions(), code: 0 };
     if (sub === 'update') return await im.update(words([]), ctx, who);
     if (sub === 'undo') return await im.undo(rest[0] || '', ctx, who);
