@@ -68,7 +68,7 @@ const ask = (what, o = {}) => new Promise((ok, no) => send({ what, ok, no, read:
 module.exports = {
   // → whether anything changed. read(abs) → the parts of a file only Pylon can read; some(): now and then, when there's news.
   scan: (dir, o) => ask({ do: 'scan', dir }, o),
-  put: (dir, rel, o) => ask({ do: 'put', dir, rel, o }),
+  put: (dir, rel, o, by) => ask({ do: 'put', dir, rel, o }, by),
   text: (abs) => ask({ do: 'text', abs }),
   close: (dir) => (thread ? ask({ do: 'close', dir }) : Promise.resolve()),
 };
@@ -175,9 +175,10 @@ if (!isMainThread && workerData && workerData.files) {
       await breathe(I);
     }
     let did = gone.length > 0, told = Date.now(), news = did;
-    // Those an agent looks at last: a picture can take it half a minute.
-    const quick = (x) => !T.needsPylon(T.extOf(x[0]));
-    for (const [rel, st] of todo.filter(quick).concat(todo.filter((x) => !quick(x)))) {
+    // Those that may hold a key first (only their name is kept: known before one is renamed), those an agent looks at last: a
+    // picture can take it half a minute.
+    const turn = (x) => (T.SECRET_NAME.test(path.basename(x[0])) ? 0 : T.needsPylon(T.extOf(x[0])) ? 2 : 1);
+    for (const [rel, st] of todo.sort((a, b) => turn(a) - turn(b))) {
       if (await put(I, id, rel, { scan: true, secret: keys.some((k) => fresh(k, st)) })) did = news = true;
       await breathe(I);
       if (news && Date.now() - told > 15000) { say({ id, some: true }); told = Date.now(); news = false; }

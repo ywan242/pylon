@@ -324,13 +324,17 @@ class Files extends EventEmitter {
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
     return list.map((_, i) => out[i] || '');
   }
-  // Into the index (again): the file's facts and its parts, read already (files-reader.js, put).
-  index(rel, o) { const { parts, ...more } = o; return READER.put(this.dir, rel, { ...more, parts: [...parts], keyed: !!parts.secret }); }
+  // Into the index (again): the file's facts and its parts: read already, or else now (files-reader.js, put).
+  index(rel, o) { const { parts, ...more } = o || {}; return READER.put(this.dir, rel, parts ? { ...more, parts: [...parts], keyed: !!parts.secret } : more, { read: (abs) => this.textOf(abs) }); }
   // One that may hold a key, known by its name before it's at its place: a scan that finds it there first doesn't read it.
+  // With its name's part, as it may stay like this. (In INDEX.all: the row and its part together.)
   unread(rel, was) {
-    const st = fs.statSync(was);
-    this.db.prepare(`insert into files (rel, name, ext, size, mtime, summary, added, secret, seen, num) values (?, ?, ?, ?, ?, ?, ?, 2, ?, ?) on conflict (rel) do update set secret = 2`)
-      .run(rel, path.basename(rel), extOf(rel), st.size, Math.round(st.mtimeMs), KEPT_UNREAD, now(), now(), INDEX.newNum());
+    if (this.db.prepare('update files set secret = 2 where rel = ?').run(rel).changes) return;
+    const st = fs.statSync(was), num = INDEX.newNum(), name = path.basename(rel);
+    const row = this.db.prepare("insert into parts (rel, loc, name, text) values (?, '', ?, '')").run(rel, name.replace(/[._-]+/g, ' ')).lastInsertRowid;
+    this.db.prepare('insert into part_of (row, num) values (?, ?)').run(row, num);
+    this.db.prepare('insert into files (rel, name, ext, size, mtime, summary, added, secret, seen, num) values (?, ?, ?, ?, ?, ?, ?, 2, ?, ?)')
+      .run(rel, name, extOf(rel), st.size, Math.round(st.mtimeMs), KEPT_UNREAD, now(), now(), num);
   }
   // Found no more at once; its parts go at the next scan.
   forget(rel) { this.db.prepare('delete from files where rel = ?').run(rel); }
@@ -474,7 +478,7 @@ class Files extends EventEmitter {
       fs.mkdirSync(dir, { recursive: true });
       const to = path.join(dir, free(dir, name));
       const rel = this.rel(to);
-      try { if (it.secret || SECRET_NAME.test(it.was)) this.unread(rel, it.stage); move(it.stage, to); } catch (e) { this.forget(rel); it.error = e.message; continue; } // to Inbox, by rescue()
+      try { if (it.secret || SECRET_NAME.test(it.was)) INDEX.all(this.db, () => this.unread(rel, it.stage)); move(it.stage, to); } catch (e) { this.forget(rel); it.error = e.message; continue; } // to Inbox, by rescue()
       it.to = to;
       it.summary = String(p.summary || '').slice(0, 300);
       it.state = folder === INBOX ? 'inbox' : 'done';
@@ -575,6 +579,8 @@ class Files extends EventEmitter {
     let rows = [];
     // Held while it moves: the thread that reads doesn't take it for gone.
     INDEX.all(this.db, () => {
+    // (One that may hold a key and hasn't been come to yet: known as such before its name no longer says so.)
+    if (SECRET_NAME.test(path.basename(from)) && fs.statSync(from).isFile()) this.unread(rel, from);
     if (to !== from) move(from, to);
     // What's known of folders goes with them (what's in them, pinned), and the history finds its files.
     for (const r of this.db.prepare(`select rel from folders where rel = ? or (${INDEX.IN})`).all(rel, ...INDEX.within(rel))) this.db.prepare('update or replace folders set rel = ? where rel = ?').run(nrel + r.rel.slice(rel.length), r.rel);

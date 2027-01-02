@@ -7,6 +7,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { DatabaseSync } = require('node:sqlite');
 const { Files } = require('../src/files');
+const { Projects } = require('../src/projects');
 
 const problems = [], ok = (v, what) => { if (!v) problems.push(what); };
 const log = console.error;
@@ -97,6 +98,23 @@ if (process.argv[2]) { new Files(process.argv[2], {}); setInterval(() => {}, 100
     await wait(() => { f.scan(); return f.batches()[0].state !== 'working'; }); await f.scan();
     ok(found(f, 'mango') === 'ok.txt' && f.batches()[0].items[0].to && whole(f), `Under another name it’s read: ${found(f, 'mango')}`);
     f.close();
+    // Nor one renamed before it's come to.
+    const soon = at('soon');
+    for (let i = 0; i < 300; i++) write(soon, `a/s ${i}.txt`, words(i));
+    write(soon, 'z/prod.env', 'A=mango');
+    f = new Files(soon, {}); f.moveTo('z/prod.env', 'z', 'settings.txt'); await f.ready; await f.scan();
+    ok(!found(f, 'mango') && found(f, 'settings') === 'z/settings.txt' && f.count() === 301 && whole(f), `Renamed before it’s come to, what may hold a key is read: ${found(f, 'mango')}`);
+    // One put in its place by others (an agent adding to Resources): read when it's told of, by Pylon too where only it can.
+    write(soon, 'told.txt', 'papaya'); write(soon, 'told.png', 'x'); f.textOf = async () => [{ loc: '', text: 'guava' }];
+    await f.index('told.txt', { by: 't1' }); await f.index('told.png', { by: 't1' });
+    ok(found(f, 'papaya') === 'told.txt' && found(f, 'guava') === 'told.png' && n(f, "select count(*) n from files where by = 't1'") === 2 && whole(f), 'One told of without its text isn’t read');
+    f.close();
+    // And so through a project's Resources.
+    const P = new Projects({ Files, data: at('data'), wsDir: () => path.join(T, 'ws'), changed: () => {} });
+    fs.mkdirSync(path.join(T, 'ws')); write(T, 'from/Prices.txt', 'papaya 12');
+    const p = P.add('w', 'Shop'), put = await P.put(p.id, [`${T}/from/Prices.txt`], 't1').catch((e) => e.message), R = P.store(p.id);
+    ok(put === 1 && found(R, 'papaya') === 'Prices.txt' && R.count() === 1, `An agent can’t add to a project’s Resources: ${put}`);
+    R.close();
 
     // Thousands added: in their place, and undone.
     const add = at('add');
