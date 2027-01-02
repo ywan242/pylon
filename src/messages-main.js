@@ -167,8 +167,9 @@ function sendNow(id, qid) {
 // by: who stopped it, when it's a guest.
 function stopTask(id, by) { const th = conns.task(id); if (th && !th.there) conns.updateTask(id, { stopBy: by || '' }); if (th && th.there) return thereOn(th) ? visits.stop(th) : false; takeBack(id); const r = taskRunners.get(id); if (r && r.busy) r.stop(); else { const was = (conns.task(id) || {}).status; conns.updateTask(id, { status: 'stopped' }); asksOver(id); if (['needs', 'waits', 'running'].includes(was)) { tellConnected(conns.task(id)); jobOver(id); } } return true; }
 // Whose turn a message may be in: its own person's. (Pylon's own notes go with anyone's.)
-const goesIn = (m, who) => m.by === 'pylon' || sameOne(personOf(m), who);
-const firstOne = (l) => personOf(l.find((m) => m.by !== 'pylon'));
+const anyones = (m) => m.by === 'pylon' && m.forWho === undefined; // (Pylon's own word, unless it says whose: null is the user's)
+const goesIn = (m, who) => anyones(m) || sameOne(personOf(m), who);
+const firstOne = (l) => personOf(l.find((m) => !anyones(m)));
 // The next turn's messages, of the first n that wait: one person's, whose stand together; the others' have a turn of their own after.
 function oneAtATime(q, n, upTo) {
   const who = upTo ? personOf(q[n - 1]) : firstOne(q), from = q.findIndex((m) => goesIn(m, who));
