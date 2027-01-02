@@ -165,14 +165,8 @@ function newRunner(agent, task, who = (conns.task(task.id) || task).turnOf) {
   const real = (d) => { try { return fs.realpathSync(d); } catch (e) { return d; } };
   const closed = [data, pylon.sshDir, ...(readAll ? [] : others), ...acc.shut].map(real);
   const noWrite = closed.concat((readAll ? others : reads).concat(acc.readOnly).map(real), [path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].map(real), sourcesShut(im).map(real));
-  // One that changes Pylon goes by the source's own CLAUDE.md, not by one in a folder above its copy, where any agent may write.
-  // (~/.claude, the user's own, is closed to agents.)
-  const above = [];
-  if (readAll) for (const from of new Set([wdir, KEEP.real(wdir)])) for (let d = path.dirname(from); ; d = path.dirname(d)) { above.push(path.join(d, 'CLAUDE.md'), path.join(d, 'CLAUDE.local.md')); if (d !== home && d !== KEEP.real(home)) above.push(path.join(d, '.claude', '**')); if (path.dirname(d) === d) break; }
-  if (readAll) above.push(...workspaces.folders().concat(cdir).flatMap((d) => ['CLAUDE.md', 'CLAUDE.local.md', '.claude/**'].map((n) => path.join(d, '**', n)))); // (nor by one beside a file it reads)
   const settingsJson = {
     ...claude.settings,
-    ...(above.length ? { claudeMdExcludes: above } : {}),
     // enableWeakerNetworkIsolation: commands may ask macOS's certificate service (trustd) whether a
     // site's certificate is good; without it gh, pip and other tools fail every https check.
     sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, enableWeakerNetworkIsolation: true,

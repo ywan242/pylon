@@ -14,6 +14,7 @@ const { execFile } = require('child_process');
 const STARTS = require('./starts');
 const ACC = require('./access');
 const WORDS = require('./server-words');
+const FOLDER = require('./folder-words');
 // Handed in (main.js, give):
 //   agents-main: agentTeam agentsLive
 //   asks-main: cardsWait
@@ -83,6 +84,24 @@ const memOf = (ws) => new MEM.Memory(memPath(ws));
 // The task's prompt: TASK_SYSTEM, then its workspace's memory, then a line for each skill its
 // workspace has (pylon.js).
 function taskSystem(task) {
+  const t = conns.task(task.id) || task;
+  return [instructions(task), t.agent === 'claude' ? folderSays(t) : ''].filter(Boolean).join('\n\n');
+}
+// Where its agent starts (newRunner), and what that folder says to it (src/folder-words.js).
+const startsIn = (t) => { const im = improverOf(t); return im ? im.src : t.session && !t.folder ? path.join(app.getPath('userData'), 'workspace') : pylon.taskDir(t.id); };
+// One that changes Pylon goes by its copy of the source alone: in the folders above it, and in the workspaces, any agent may write.
+const folderCounts = (t) => !buildsPylon(t) || !!improverOf(t);
+function folderSays(t) { try { return !folderCounts(t) ? '' : FOLDER.start(startsIn(t), { alone: buildsPylon(t), tools: !!t.allTools }); } catch (e) { console.error('What its folder says:', e.message); return ''; } }
+const folderTold = new Map(); // task id → { of: its conversation, files: what it was told in it since it was last shortened }
+function folderNear(id, files) {
+  const t = conns.task(id);
+  if (!t || t.agent !== 'claude' || !folderCounts(t)) return '';
+  let had = folderTold.get(id);
+  if (!had || (had.of && had.of !== t.session)) folderTold.set(id, had = { files: new Set() });
+  had.of = t.session;
+  try { return files.map((f) => FOLDER.near(startsIn(t), f, had.files, { alone: buildsPylon(t) })).filter(Boolean).join('\n\n'); } catch (e) { console.error('What its folder says:', e.message); return ''; }
+}
+function instructions(task) {
   let idx = ''; try { idx = pylon ? pylon.skillIndex({ task: task.id, who: 'Pylon' }) : ''; } catch (e) { /* without */ }
   let mem = '';
   try {
@@ -163,6 +182,7 @@ function shortNote(id) {
 // Claude Code shortened its conversation.
 function sysShort(id) {
   const t = conns.task(id);
+  folderTold.delete(id);
   if (t) conns.updateTask(id, { shortened: Date.now(), shortLeft: { session: t.session, size: 0 } });
   if (!t || t.kind !== 'agent') return;
   if (t.allTools && t.allTools < (t.turnAt || 0)) conns.updateTask(id, { allTools: 0 }); // (put away again: what's kept of the conversation is new to the AI's cache now anyway)
@@ -503,6 +523,6 @@ function setupPrompt(c) {
 }
 
 module.exports = { take, TASK_SYSTEM, SETUP_SYSTEM,
-  memPath, memOf, taskSystem, sysRead, sysBegin, sysGiven, sysLost, sysFrom, sysStep, sysSeen, shortNote, shortSeen, compactedIn, sysShort, shorts, sysFile,
+  memPath, memOf, taskSystem, folderSays, folderNear, sysRead, sysBegin, sysGiven, sysLost, sysFrom, sysStep, sysSeen, shortNote, shortSeen, compactedIn, sysShort, shorts, sysFile,
   shortOff, shortHold, shortSoon, sysTold, sysChanges, sysAgain, tidySoon, leadNote, AGENT_HEAD, agentMemPath, openOwn, agentSystem,
   ASSISTANT_ABOUT, firstOf, writeStarts, setupPrompt };

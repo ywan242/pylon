@@ -60,3 +60,21 @@ A crew's members, a call, tiles and apps' functions. The update's card waits for
 ## Trying it
 
 `PYLON_HOLD_ALONE` and `PYLON_HOLD_OTHER` (milliseconds) shorten the holder's two waits, `PYL_AWAY` the one of `pyl`.
+
+## The folder Claude Code starts in
+
+Any agent may write in another's folder, and what runs from there would run outside the sandbox of its commands: a hook,
+a key helper or a variable in `.claude/settings.json`, a hook in a skill. So every Claude Code starts with the user's own
+settings only (`--setting-sources user`: `THEIRS`, src/claude.js). Pylon's hooks and sandbox come with `--settings` and hold.
+
+- The words of the folder Pylon hands over itself (`src/folder-words.js`): `CLAUDE.md`, `CLAUDE.local.md` and
+  `.claude/rules` there and in the folders above, with its instructions; a subfolder's, and rules for certain files, with the
+  step that reads such a file (the hook of `pyl tasks inbox`). Over 40,000 bytes a file is named, to be read.
+- Skills, commands and subagents kept there are named as files once the agent has Claude Code's own tools (`pyl tools
+  workflow`). Their words work; hooks in them don't.
+- A link to another folder, or an import from outside the one it starts in, isn't followed.
+- An agent that changes Pylon gets only what its copy of the source says.
+- What no longer counts for Pylon's agents: hooks, settings and allowed commands a user keeps in a project's own `.claude`.
+  Those in `~/.claude` do.
+- Codex and Antigravity run whole in Pylon's sandbox, so what a folder has them start is in it too. Codex also takes nothing
+  that runs from a folder nobody trusted.

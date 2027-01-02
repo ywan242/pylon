@@ -366,7 +366,7 @@ function quiet() { try { const a = fs.fstatSync(2), b = fs.statSync('/dev/null')
     });
     try {
       const h = JSON.parse(raw || '{}');
-      if (argv[0] === 'tasks') { if (h.agent_id) process.exit(0); throw null; } // a message for the task is its main agent's
+      if (argv[0] === 'tasks') { if (h.agent_id) process.exit(0); const ti = h.tool_input || {}, f = ti.file_path || ti.notebook_path; if (f) argv.push('--path', path.resolve(h.cwd || process.cwd(), String(f))); throw null; } // a message for the task is its main agent's
       const ti = h.tool_input || {};
       if (h.hook_event_name) argv.push('--event', String(h.hook_event_name));
       if (h.tool_name) argv.push('--tool', String(h.tool_name));

@@ -8,6 +8,11 @@ const os = require('os');
 const path = require('path');
 const seatbelt = require('./seatbelt');
 
+// Every start of it: of settings only the user's own count, and no servers but those Pylon names (none). What's in the folder it
+// starts in, where other agents may write, would run outside the sandbox of its commands: a hook, a key helper. What the
+// folder says in words, Pylon hands over itself (src/folder-words.js).
+const THEIRS = ['--setting-sources', 'user', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}'];
+
 function sh(cmd, args, opts) {
   return new Promise((resolve) => {
     execFile(cmd, args, Object.assign({ timeout: 20000, maxBuffer: 4e6 }, opts || {}), (err, stdout, stderr) => {
@@ -142,7 +147,7 @@ class Runner extends Base {
     const no = seatbelt.claudeWhy(); // (on a server: Claude Code itself only says that it failed)
     if (no) { this.fail(no); return; }
     fs.mkdirSync(this.cwd, { recursive: true });
-    const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+    const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages', ...THEIRS,
       '--allowedTools', ...(this.pyl.allow || ['Bash(pyl:*)', 'Bash(pyl *)', 'Read']), ...(this.pyl.deny && this.pyl.deny.length ? ['--disallowedTools', ...this.pyl.deny] : []),
       // default, not dontAsk: that one refuses what Claude Code would ask about without looking at Pylon's hook
       // (PermissionRequest, run-main.js), so zsh it can't take apart never ran. Anything else it would ask is refused in
@@ -366,7 +371,7 @@ function explain(s) {
 // For Claude Code started by Pylon for itself, which is outside every sandbox: of settings only the user's own count (a key
 // instead of a plan is set there), no hooks and no servers. What an agent left in the folder it starts in, or above, would run
 // as Pylon: among the temporary files and beside a picture agents may write, and in the home folder.
-const ITSELF = ['--setting-sources', 'user', '--settings', '{"disableAllHooks":true}', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}'];
+const ITSELF = [...THEIRS, '--settings', '{"disableAllHooks":true}'];
 
 // A short name for a task (for the left panel and its tab), from a small model with no tools.
 async function nameTask(text) {
@@ -415,7 +420,7 @@ async function think(system, input, o) {
   const P = o.pyl;
   const args = P
     // P.session: a conversation it goes on with (resume) or starts and keeps; else none is kept.
-    ? ['-p', '--output-format', 'text', ...(P.session ? [P.resume ? '--resume' : '--session-id', P.session] : ['--no-session-persistence']), '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+    ? ['-p', '--output-format', 'text', ...(P.session ? [P.resume ? '--resume' : '--session-id', P.session] : ['--no-session-persistence']), ...THEIRS,
       '--allowedTools', ...P.allow, ...(P.deny.length ? ['--disallowedTools', ...P.deny] : []), ...(P.writable || []).flatMap((d) => ['--add-dir', d]),
       '--permission-mode', 'default', '--settings', JSON.stringify(P.settings), '--append-system-prompt', system]
     : ['-p', '--output-format', pics.length ? 'stream-json' : 'text', '--no-session-persistence', '--tools', o.tools || '', ...ITSELF, '--system-prompt', system];

@@ -134,7 +134,7 @@ function createCrew(o) {
     const doing = `${m.name} is ${m.can === 'work' ? 'working' : 'writing'}`;
     if (live) live(task.id, doing);
     busy(task.id, m.name, doing);
-    try { return String(await think(system(c, m, task), input, opts)).trim(); } finally { busy(task.id, m.name, ''); if (live) live(task.id, null); }
+    try { return String(await think([system(c, m, task), (opts.pyl || {}).folder].filter(Boolean).join('\n\n'), input, opts)).trim(); } finally { busy(task.id, m.name, ''); if (live) live(task.id, null); }
   }
 
   // The reviewer's turn (review.js): the agent's own instructions and model, the record of the task (what's
@@ -149,7 +149,7 @@ function createCrew(o) {
     const start = Date.now();
     // A conversation that goes on keeps the instructions it began with (Claude Code doesn't take new
     // ones on --resume): when they've changed since (an update of Pylon), they come with the message.
-    const sys = [P.system, RV.SYSTEM].filter(Boolean).join('\n\n'), sysKey = crypto.createHash('sha1').update(sys).digest('hex').slice(0, 16);
+    const sys = [P.system, P.folder && !P.system.includes(P.folder) ? P.folder : '', RV.SYSTEM].filter(Boolean).join('\n\n'), sysKey = crypto.createHash('sha1').update(sys).digest('hex').slice(0, 16);
     const ask = (session, resume, input, ms) => think(sys, resume && kept.sys !== sysKey ? `# Your instructions as they are now (Pylon was updated): they replace the ones you began with\n\n${sys}\n\n${input}` : input, { model: m.model || how.model || '', effort: how.effort || '', pyl: Object.assign({}, P, { session, resume }), ms, signal });
     const input = (since) => {
       const rec = RV.record(task, since, file);
