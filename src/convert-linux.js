@@ -31,7 +31,7 @@ function kindOf(file) {
   if (s.slice(4, 8) === 'ftyp') return /^avi[fs]/.test(s.slice(8, 12)) ? 'avif' : 'heic';
   return '';
 }
-const none = (words) => ['/bin/sh', ['-c', 'printf "%s\\n" "$1" >&2; exit 1', 'picture', words]];
+const none = (words) => ['/bin/sh', ['-c', 'printf "%s\\n" "$1" >&2; exit 1', 'picture', words], words];
 // The first picture in it, as it stands when looked at (a phone writes "turn me" beside it).
 const input = (kind) => `${kind}:-[0]`;
 const info = (file) => { const k = kindOf(file); return k ? pipe(file, '', '/usr/bin/identify', ['-ping', '-format', '%w %h %A %[orientation]\n', input(k)]) : none('That isn’t a picture that can be read here.'); };

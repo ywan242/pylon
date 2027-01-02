@@ -59,16 +59,18 @@ function run(argv) {
 const AS = process.platform === 'linux' ? require('./convert-linux') : { info, readInfo, picture, pdfText, pdfPages, wordText, toWord };
 
 /* ---------- For the rest of Pylon: the program never gets the file by its own path, nor writes where it's wanted (maker-place.js, lent) ---------- */
-const LONG = 60000, why = (e, err) => new Error(String(err || (e && e.message) || 'It couldn’t be made.').trim());
-const now = ([cmd, args]) => { const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: LONG }); if (r.error || r.status) throw why(r.error, r.stderr); return r.stdout; };
-const later = ([cmd, args]) => new Promise((res, rej) => execFile(cmd, args, { timeout: LONG }, (e, out, err) => (e ? rej(why(e, err)) : res(String(out)))));
+// A program's own line has a path of ours in it: it goes in the log (raw), the person gets plain words, or those convert-linux.js chose (said).
+const LONG = 60000, why = (e, err, said) => Object.assign(new Error(said || 'This picture can’t be converted. The file may be damaged.'), { raw: said ? '' : String(err || (e && e.message) || 'nothing was made').trim() });
+const told = (e) => { if (e.raw) console.error('Converting a picture:', e.raw); throw e; };
+const now = ([cmd, args, said]) => { const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: LONG }); if (r.error || r.status) throw why(r.error, r.stderr, said); return r.stdout; };
+const later = ([cmd, args, said]) => new Promise((res, rej) => execFile(cmd, args, { timeout: LONG }, (e, out, err) => (e ? rej(why(e, err, said)) : res(String(out)))));
 const made = (f) => { if (!fs.existsSync(f)) throw why(); return f; }; // (sips can fail and say nothing)
 // How big a picture is: { w, h, alpha }; w 0: not one.
 const look = (file) => PLACE.lent(file, async (f) => AS.readInfo(await later(AS.info(f)))).catch(() => AS.readInfo(''));
 const lookNow = (file) => { try { return PLACE.lentNow(file, (f) => AS.readInfo(now(AS.info(f)))); } catch (e) { return AS.readInfo(''); } };
 // A picture made into another, at to. o: picture's. An error when it can't be.
-const make = (file, to, o) => PLACE.lent(file, async (f, dir) => { const out = path.join(dir, 'out.' + o.kind); await later(AS.picture(f, out, o)); await fs.promises.copyFile(made(out), to); });
-const makeNow = (file, to, o) => PLACE.lentNow(file, (f, dir) => { const out = path.join(dir, 'out.' + o.kind); now(AS.picture(f, out, o)); fs.copyFileSync(made(out), to); });
+const make = (file, to, o) => PLACE.lent(file, async (f, dir) => { const out = path.join(dir, 'out.' + o.kind); await later(AS.picture(f, out, o)); await fs.promises.copyFile(made(out), to); }).catch(told);
+const makeNow = (file, to, o) => { try { PLACE.lentNow(file, (f, dir) => { const out = path.join(dir, 'out.' + o.kind); now(AS.picture(f, out, o)); fs.copyFileSync(made(out), to); }); } catch (e) { told(e); } };
 // (.rtfd is a folder with the text in TXT.rtf.)
 const wordsIn = (file) => (fs.statSync(file).isDirectory() ? path.join(file, 'TXT.rtf') : file);
 

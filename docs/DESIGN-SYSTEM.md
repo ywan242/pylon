@@ -443,6 +443,7 @@ has no bar: the left panel already says where you are.
 `.auds` is the box, `.aud` a row: play, name, shape, time, its file (`ui/pages/sounds.js` makes and plays them, on the
 Mac and the phone). Playing, the button and the part heard are in the accent. One plays at a time, none by itself; it
 stops when the user leaves the conversation or talks to Pylon. Under 480px wide the shape goes under the name.
+One that can’t be played says so in place of its shape, on the Mac before anyone plays it (`look` in sounds.js).
 Order under an answer: pictures, sounds, other files.
 
 ### Messages between agents

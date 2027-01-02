@@ -217,7 +217,7 @@ const baseOf = (n) => String(n).split('/').pop();
 // Its sounds: played here (sounds.js), until the user goes to another page or talks to Pylon.
 const soundAt = {}; // where each can be asked for: played before its shape is known, too
 const soundUrl = (k) => { const x = T.cards[k] && (T.cards[k].sound || T.cards[k]); return x && x.url ? x.url : soundAt[k] ? call(...soundAt[k]) : ''; };
-const heard = soundPlayer({ load: (k) => soundUrl(k) });
+const heard = soundPlayer({ look: true, load: (k) => soundUrl(k) });
 api.on('quiet', () => heard.stop());
 document.addEventListener('keydown', (e) => { if (heard.keys(e)) e.stopPropagation(); }, true);
 function outFiles(files, kb) {

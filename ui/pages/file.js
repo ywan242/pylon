@@ -127,6 +127,8 @@ async function render() {
     } else if (MEDIA.includes(ext)) {
       const tag = /^(mp3|wav|m4a|ogg|aac|flac)$/.test(ext) ? 'audio' : 'video';
       view.innerHTML = `<div class="pic"><${tag} src="${esc(info.raw)}" controls></${tag}></div>`;
+      const m = view.querySelector(tag);
+      m.onerror = () => { if (!m.readyState) empty('This file can’t be played.'); };
     } else if (ext === 'pdf') {
       // Pylon's own viewer (PDF.js), at the page an answer cited.
       const pg = /^page (\d+)$/.exec(floc);
