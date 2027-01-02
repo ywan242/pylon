@@ -279,7 +279,7 @@ class Devices extends EventEmitter {
   // It's called as they ordered it, whatever its machine calls itself.
   async cloudJoin(L, cloud, name) {
     if (this.shut || !this.o.safe.isEncryptionAvailable()) throw Object.assign(new Error('No Keychain.'), { code: 'shut' });
-    const r = await joinLink(L, { name: this.name(), kind: 'mac', was: this.data.left });
+    const r = await joinLink(L, { name: this.name(), kind: 'mac', was: this.data.left.map((x) => ({ room: x.room, ago: Math.max(0, Date.now() - x.at) })) });
     return this.joined({ ...r, name: name || r.name }, false, cloud).id;
   }
   joinEnd() { if (this.joining) this.joining.abort(); this.joining = null; return true; }
@@ -305,7 +305,7 @@ class Devices extends EventEmitter {
   // One in the cloud this Mac gave up, or that let it go: where the two met is remembered. That Pylon may not have heard it, or be brought
   // back from a backup with this Mac still in it; connected anew (cloudJoin), it's told, and takes that entry out. Which Pylon it was
   // says nothing: brought back, it may be another thing at Cloud. So each of the user's own in the cloud hears them all.
-  left(h) { if (h.cloud) this.data.left = [...new Set([h.room, ...this.data.left])].slice(0, 20); }
+  left(h) { if (h.cloud) this.data.left = [{ room: h.room, at: Date.now() }, ...this.data.left.filter((x) => x.room !== h.room)].slice(0, 20); }
   forget(id) {
     const h = this.homeOf(id);
     if (!h) {

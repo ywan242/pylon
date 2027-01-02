@@ -39,7 +39,9 @@ Its screens are at the end.
 - This Mac connected anew while that Pylon still has its entry from before (it was off when the Mac left, or came back from an old
   backup): the sealed joining says at which places on the relay the two met before (`left`, devices.js; the last 20). Only the two knew
   those, so exactly that entry goes, with its name free again, and its phones and its keys to the backups are the new one's (`before`).
-  A copy of this Mac keeps its own. Told only to the user's own Pylons in the cloud, never to one connected with by a link or code.
+  A copy of this Mac keeps its own. It has the same connection, though, so it says the same place: each is told with how long ago it was
+  given up, and an entry heard from after that stays (`heardOf`, phone-pylons.js). Not known: an original that slept all that while, or
+  a Pylon started again since; that original is then to be connected again. Told only to the user's own Pylons in the cloud, never to one connected with by a link or code.
 
 ## Keys to the backups
 

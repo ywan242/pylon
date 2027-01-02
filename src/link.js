@@ -350,7 +350,7 @@ class LinkOffer extends EventEmitter {
     const room = linkRoom(P.key);
     try { await new Room(this.L.relay, room).make(P.owner); } catch (e) { this.used = null; throw e; }
     if (!this.on_) { new Room(this.L.relay, room).remove(P.owner); return; } // cancelled meanwhile
-    this.o.done({ key: b64u(P.key), room, owner: P.owner, relay: this.L.relay, name: plain(d.name) || 'Another Mac', kind: d.kind === 'phone' ? 'phone' : 'mac', ...(Array.isArray(d.was) && { was: d.was.slice(0, 20).map(String) }) });
+    this.o.done({ key: b64u(P.key), room, owner: P.owner, relay: this.L.relay, name: plain(d.name) || 'Another Mac', kind: d.kind === 'phone' ? 'phone' : 'mac', ...(Array.isArray(d.was) && { was: d.was.slice(0, 20).map((x) => ({ room: String((x || {}).room), ago: Number((x || {}).ago) || 0 })) }) });
     P.answer = seal(derive(P.key, 'home', 'hello'), 1, JSON.stringify({ name: this.o.name || deviceName() }));
     setTimeout(() => this.end('done'), 10000); // (there a little longer, in case the answer is asked for again)
     await this.room.post({ t: 'answer', to: m.f, d: P.answer });

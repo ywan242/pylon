@@ -192,7 +192,7 @@ const groups = [{
     const K = pylon('Copy', false, w.at); await mac(K, w.C); K.quit();
     const [first, copy] = macs(w.C); copy.mac = first.mac; w.C.save();
     const old = fs.readFileSync(file);
-    w.C.disconnect(first.id); M.byeOf(M.data.homes[0]); assert.deepStrictEqual(M.data.left, [first.room]);
+    w.C.disconnect(first.id); M.byeOf(M.data.homes[0]); assert.deepStrictEqual(M.data.left.map((x) => x.room), [first.room]);
     await mac(M, w.C); assert.strictEqual(macs(w.C).length, 2); const mid = macs(w.C)[1]; assert(!mid.before);
     M.forget(M.data.homes[0].id); w.C.quit(); await sleep(200);
     fs.writeFileSync(file, old); w.C = pylon('Cloud', true, w.at); const offs = []; w.C.on('off', (d, again) => offs.push([d.id, again]));
@@ -207,9 +207,17 @@ const groups = [{
     const n = w.C.data.devices.length; w.C.quit(); await sleep(200); w.M.forget(w.id); w.C = pylon('Cloud', true, w.at);
     w.id = await mac(w.M, w.C); assert.strictEqual(w.C.data.devices.length, n);
   },
+  async 'a copied Mac gives up the connection it has from the first and connects anew: the first one keeps its entry'(w) {
+    const { M } = w, K = pylon('Copy', false, w.at), h = M.data.homes[0], macs = () => w.C.data.devices.filter((d) => d.kind !== 'phone').map((d) => d.room);
+    K.data.homes.push({ ...h }); K.forget(h.id); assert.deepStrictEqual(K.data.left.map((x) => x.room), [h.room]);
+    await sleep(1200); await M.ask(h.id, 'phones-are', { of: M.pylons.ours(), n: M.pylons.next(h), mac: M.pylons.me() });
+    const n = macs().length; await mac(K, w.C); K.quit();
+    assert.strictEqual(macs().length, n + 1); assert(macs().includes(h.room), 'the first one is out');
+    await M.ask(h.id, 'phones-are', { of: M.pylons.ours(), n: M.pylons.next(h), mac: M.pylons.me() });
+  },
   async 'a phone takes nobody’s entry out, nor does anyone on a Mac’s own Pylon'(w) {
-    const was = w.C.data.devices.map((d) => d.room); assert.strictEqual(w.C.pylons.before({ kind: 'phone', room: 'x', was }).length, 0);
-    assert(w.C.pylons.before({ kind: 'mac', room: 'x', was }).length); assert.strictEqual(w.M.pylons.before({ kind: 'mac', room: 'x', was: w.M.data.devices.map((d) => d.room) }).length, 0);
+    const places = (D) => D.data.devices.map((d) => ({ room: d.room, ago: -5000 })), was = places(w.C); assert.strictEqual(w.C.pylons.before({ kind: 'phone', room: 'x', was }).length, 0);
+    assert(w.C.pylons.before({ kind: 'mac', room: 'x', was }).length); assert.strictEqual(w.M.pylons.before({ kind: 'mac', room: 'x', was: places(w.M) }).length, 0);
     w.p.link.end();
   },
   async 'on a server, it says which backup it came from until that was seen'() {
