@@ -49,7 +49,7 @@ function pagesHere(channel, data) {
   const seat = usedThere();
   if (seat && seat.agent && ['login', 'status'].includes(channel)) data = FAR.veil(data);
   if (seat) seat.out('pages', { ch: channel, d: require('./link').pack(data) });
-  for (const t of tabs.all()) if (t.isInternal() && !t.wc.isDestroyed() && !(seat && devices.home.asleep(t.wc))) {
+  for (const t of tabs.all()) if (!t.wc.isDestroyed() && t.isInternal() && !(seat && devices.home.asleep(t.wc))) {
     if ((channel === 'tasks' || channel === 'pyl') && isTask(t) && tabs.active !== t && !t.away) tellLater(t);
     else TELL.tell(t, channel, channel !== 'pyl' || PYL_PAGES.has(kindOf(t)) ? data : null);
   }
