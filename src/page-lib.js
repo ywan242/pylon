@@ -436,8 +436,13 @@ function lib() {
     if (!layer) return false;
     const words = clip(layer.innerText || layer.textContent, 121);
     if (!words || words.endsWith('…') || words !== nameOf(el, roleOf(el, getComputedStyle(el)))) return false;
-    const named = '[aria-label],[aria-labelledby],[title],[alt]';
-    return !layer.matches(named) && !layer.querySelector(CONTROL + ',label,dialog,[role],[tabindex],[popover],[contenteditable],[jsaction],' + named);
+    const named = '[aria-label],[aria-labelledby],[alt]';
+    if (layer.matches(named) || layer.querySelector(CONTROL + ',label,dialog,[role],[tabindex],[popover],[contenteditable],[jsaction],' + named)) return false;
+    // A tooltip repeating the caption doesn't introduce another action.
+    for (const n of [layer, ...layer.querySelectorAll('[title]')]) {
+      if (n.hasAttribute('title') && clip(n.getAttribute('title'), 121) !== words) return false;
+    }
+    return true;
   }
   // A custom checkbox can draw its tick on an unnamed sibling and toggle the
   // native box from that sibling's listener. Keep the same hit path guard.
