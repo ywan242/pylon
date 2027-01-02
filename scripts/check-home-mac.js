@@ -30,16 +30,16 @@ module.exports = ({ root, HOME, ok, sandbox }) => {
     const h = path.join(root, full ? 'mac full' : 'mac bare'), at = (n) => path.join(h, n), put = (n, text) => { fs.mkdirSync(path.dirname(at(n)), { recursive: true }); fs.writeFileSync(at(n), text); }, where = full ? 'there' : 'not there';
     fs.mkdirSync(at('Library'), { recursive: true }); process.env.HOME = h;
     if (full) {
-      for (const x of HOME.LIST()) if (/(^|\/)(hooks|skills|agents|commands|plugins|rules|output-styles|workflows|prompts|LaunchAgents|fish|git|\.agents|\.\w+_sessions)$/.test(x.at)) put(x.at + '/one', 'mine'); else put(x.at, '# mine\n');
+      for (const x of HOME.LIST()) if (/(^|\/)(hooks|skills|agents|commands|plugins|rules|shell-snapshots|session-env|output-styles|workflows|prompts|LaunchAgents|fish|git|\.agents|\.\w+_sessions)$/.test(x.at)) put(x.at + '/one', 'mine'); else put(x.at, '# mine\n');
       // The person's dotfiles kept together, a folder of them too, and what those name.
       fs.rmSync(at('.zshrc')); fs.rmSync(at('.config'), { recursive: true }); put('dot/git/config', '[include]\n  path = ~/.git-work\n[core]\n  hooksPath = ~/.hooks\n'); fs.symlinkSync('dot', at('.config'));
-      put('dot/zshrc', 'export ZSH="$HOME/.oh-my-zsh"\nsource $ZSH/oh-my-zsh.sh\nfor f in ~/.zshrc.d/*.zsh; do\n  source "$f"\ndone\nfor d in ~/projects/*; do echo "$d"; done\n[ -f ~/.fzf.zsh ] && source ~/.fzf.zsh\n'); fs.symlinkSync('zlink', at('.zshrc')); fs.symlinkSync('dot/zshrc', at('zlink'));
-      put('.oh-my-zsh/oh-my-zsh.sh', '# omz\n'); put('.oh-my-zsh/custom/x.zsh', '# mine\n'); put('.zshrc.d/a.zsh', '# mine\n'); put('.hooks/pre-commit', ''); put('.git-work', '');
+      put('dot/zshrc', 'export ZSH="$HOME/.oh-my-zsh"\nsource $ZSH/oh-my-zsh.sh\nfor f in ~/.zshrc.d/*.zsh; do\n  source "$f"\ndone\nfor d in ~/projects/*; do echo "$d"; done\nfor f in ~/projects/*/env.sh; do source "$f"; done\n[ -f ~/.fzf.zsh ] && source ~/.fzf.zsh\n'); fs.symlinkSync('zlink', at('.zshrc')); fs.symlinkSync('dot/zshrc', at('zlink'));
+      put('.oh-my-zsh/oh-my-zsh.sh', '# omz\n'); put('.oh-my-zsh/custom/x.zsh', '# mine\n'); put('.zshrc.d/a.zsh', '# mine\n'); put('.hooks/pre-commit', ''); put('.git-work', ''); put('.codex/work.config.toml', '# mine\n');
       put('.zshenv', 'export ZDOTDIR="$HOME/.zd"\n'); put('.zd/.zprofile', '# mine\n'); put('.zcompdump-Mac-5.9', '# mine\n');
     }
     for (const n of ['projects/app/a', '.nvm/versions/a', '.local/bin/a', '.cache/a']) put(n, 'free\n');
     let before = tree(h);
-    const places = HOME.LIST().map((x) => at(x.at)).concat(full ? ['zlink', 'dot/zshrc', 'dot/git/config', '.fzf.zsh', '.fzf.zsh.zwc', '.oh-my-zsh/custom/x.zsh', '.zshrc.d/a.zsh', '.zshrc.d/new.zsh', '.hooks/pre-commit', '.git-work', '.zd/.zshrc', '.zd/.zprofile', '.zd/.zshrc.zwc', '.zcompdump-Mac-5.9'].map(at) : ['.claude'].map(at)); let { shut, names } = HOME.forMac();
+    const places = HOME.LIST().map((x) => at(x.at)).concat(full ? ['zlink', 'dot/zshrc', 'dot/git/config', '.fzf.zsh', '.fzf.zsh.zwc', '.oh-my-zsh/custom/x.zsh', '.zshrc.d/a.zsh', '.zshrc.d/new.zsh', '.hooks/pre-commit', '.git-work', '.codex/work.config.toml', '.zd/.zshrc', '.zd/.zprofile', '.zd/.zshrc.zwc', '.zcompdump-Mac-5.9'].map(at) : ['.claude'].map(at)); let { shut, names } = HOME.forMac();
     ok(tree(h).join('\n') === before.join('\n'), `on a Mac (${where}) something was made or moved`);
     for (const p of ['projects', 'projects/app', '.nvm', '.local', '.local/bin', 'Library', '.cache'].map(at)) ok(!shut.concat(names).includes(p), `on a Mac (${where}) ${p} is closed`);
     // Pylon's own writes for an agent, and what it's told.

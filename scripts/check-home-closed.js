@@ -22,7 +22,7 @@ try {
   // The person's own: kept as they are, and what they run from elsewhere is closed with them.
   put('.nvm/nvm.sh', '# nvm\n'); put('.cargo/env', '# cargo\n'); put('elsewhere.sh', '# not run\n'); put('.git-work', '[user]\n'); put('.hooks/pre-commit', '');
   put('.bashrc', 'export NVM_DIR="$HOME/.nvm"\n[ -s "$NVM_DIR/nvm.sh" ] && \\. "$NVM_DIR/nvm.sh"\n. "$HOME/.cargo/env"\n# . ~/gone.sh\n: ~/elsewhere.sh\n');
-  put('.gitconfig', '[include]\n  path = .git-work\n[core]\n  hooksPath = ~/.hooks\n'); put('.profile', 'GREETED=yes\n');
+  put('.gitconfig', '[include]\n  path = .git-work\n[core]\n  hooksPath = ~/.hooks\n'); put('.profile', 'GREETED=yes\n'); put('.codex/work.config.toml', '# mine\n');
   as('linux', () => HOME.onPath(`${home}/.tools/bin:/usr/bin:${home}/.local/bin`));
   // Off Linux nothing is made in the account's own home folder, and closed() still says what's there. (Never tried on the real
   // one: the made-up one is said to be the account's.)
@@ -53,6 +53,19 @@ try {
     ok(/~\/\.bashrc is closed.*```sh/.test(HOME.shutWrite('echo x >> ~/.bashrc')) && HOME.shutWrite(`tee -a "$HOME/.gitconfig"`) && !HOME.shutWrite('cat ~/.bashrc > ~/copy'), 'what it says of a command about to write');
     ok(/~\/\.gitconfig is closed/.test(HOME.shutCommand('git config --global a.b c', `error: could not write config file ${home}/.gitconfig: Device or resource busy`)) && !HOME.shutCommand('cat ~/.bashrc; ls /root', 'done') && !HOME.shutCommand('ls /root', 'Permission denied'), 'what it says of a command that was refused');
   }
+  // On both: an ordinary command is never taken for one that writes there, and only a line that says so makes it one that was refused.
+  for (const on of ['linux', 'darwin']) as(on, () => {
+    const told = (c) => (/^~\/(\S+) is closed to agents/.exec(HOME.shutWrite(c)) || ['', ''])[1];
+    for (const c of ['pyl ssh run box "echo export A=1 >> ~/.bashrc"', "docker exec c sh -c 'echo x >> ~/.bashrc'", "cat > README.md <<'E'\nAdd it: echo x >> ~/.bashrc\nE", 'cat <<-"E F" > a\n\techo x > ~/.bashrc\n\tE F\necho done', 'git commit -m "Docs: echo x >> ~/.bashrc"', 'grep -rn ">> ~/.bashrc" install.sh', 'echo \\> ~/.bashrc', 'ls # > ~/.bashrc', "echo $'it\\'s > ~/.bashrc'", 'echo "a $(echo "b > ~/.bashrc") c"', 'HOME=$PWD/h sh -c "echo x > ~/.gitconfig"', 'HOME=$PWD/h; echo x > ~/.gitconfig', 'echo x > "~/.bashrc"', "echo x > '$HOME/.bashrc'", 'echo tee ~/.bashrc', 'cat <<E | tee a\ntee ~/.bashrc\nE', 'cat ~/.bashrc > ~/copy', 'ls 2>&1', 'echo "never closed > ~/.bashrc'])
+      ok(!told(c), `on ${on} this is taken for a write to ~/${told(c)}: ${c}`);
+    for (const c of ['echo x >> ~/.bashrc', 'echo x > "$HOME/.bashrc"', 'echo x >"$HOME"/.bashrc', 'echo "it\'s" >| ${HOME}/.bashrc', 'echo x | tee -a a ~/.bashrc', 'if true; then sudo tee ~/.bashrc; fi', "cat >> ~/.bashrc <<'E'\nx\nE", "cat > a <<'E'\n'\nE\necho x > ~/.bashrc", 'echo "a" # it\'s\necho x &> ~/.bashrc'])
+      ok(told(c) === '.bashrc', `on ${on} this isn’t seen to write to ~/.bashrc: ${c}`);
+    for (const [c, back] of [['source ~/.bashrc; git push', 'git@github.com: Permission denied (publickey).'], ['. ~/.nvm/nvm.sh && npm run build', "Error: EACCES: permission denied, open '/etc/x'"], ['cat ~/.gitconfig; touch /x', `${home}/.bashrc\ntouch: /x: Operation not permitted`]])
+      ok(!HOME.shutCommand(c, back), `on ${on} the wrong reason for: ${back}`);
+    ok(/^~\/\.bashrc is closed/.test(HOME.shutCommand('sh install.sh', `one\ninstall.sh: line 3: ${home}/.bashrc: Operation not permitted`)), `on ${on} no word about a closed file a script was refused`);
+    for (const n of ['.claude/shell-snapshots', '.claude/session-env', '.claude/.config.json', '.claude/AGENTS.md', '.mcp.json', '.codex/work.config.toml']) ok(HOME.closed().includes(at(n)) && HOME.refused(at(n)), `on ${on} ~/${n} is open`);
+    for (const n of ['.claude/projects', '.claude/sessions', '.codex/sessions']) ok(!HOME.refused(at(n)), `on ${on} ~/${n} is closed`);
+  });
   // What Pylon itself writes for an agent, at a path it names: no sandbox is round that (pylon.js mayTouch, guard.js).
   if (LINUX) {
     const no = (n, moved) => HOME.refused(at(n), moved);

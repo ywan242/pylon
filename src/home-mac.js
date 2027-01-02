@@ -53,14 +53,14 @@ function moved(list, env, zdot) {
   return out;
 }
 
-// What a shell's file runs more of than home-closed.js's named() sees: all in a folder (for f in ~/.zshrc.d/*, when it runs each), and what
-// starts many of its own (oh-my-zsh and the like: its folder). at: the file it names, '' for the file's text itself.
+// What a shell's file runs more of than home-closed.js's named() sees: all in a folder (for f in ~/.zshrc.d/*, when it runs each;
+// not ~/projects/*/env.sh, which would close all of ~/projects), and what starts many of its own (oh-my-zsh and the like: its folder). at: the file it names, '' for the file's text itself.
 const MANY = /\/(oh-my-zsh\.sh|oh-my-bash\.sh|bash_it\.sh|antigen\.zsh|antidote\.zsh|zinit\.zsh|\.?zprezto\/init\.zsh)$/;
 const folderOf = (at) => (MANY.test(at) && path.dirname(at) !== home() ? [path.dirname(at)] : []);
 function loops(text, told) {
   const out = [];
   for (const m of text.matchAll(/(?:^|[\s;])for[ \t]+(\w+)[ \t]*(?:in\b|\()([^;\n)]*)/gm)) if (new RegExp(`(?:\\.|source)[ \\t]+["']?\\$\\{?${m[1]}\\b`).test(text.slice(m.index, m.index + 600))) for (const w of m[2].match(/(?:"[^"\n]*"|'[^'\n]*'|[^\s"'])+/g) || []) {
-    const s = w.replace(/["']/g, ''), i = s.search(/[*?[]/), d = i > 0 && told(s.slice(0, s.lastIndexOf('/', i)), text);
+    const s = w.replace(/["']/g, ''), i = s.search(/[*?[]/), d = i > 0 && !s.includes('/', i) && told(s.slice(0, s.lastIndexOf('/', i)), text);
     if (d) out.push(d);
   }
   return out;

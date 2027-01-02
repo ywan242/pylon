@@ -92,7 +92,8 @@ outside every sandbox. `src/home-closed.js` has the one list, a server's too (do
   settings, and `~/.codex` for Codex, which doesn't start without. Claude Code makes `~/.claude`, outside. Only where there's nothing at all,
   and in the account's own home folder only by the person's Pylon, never by a copy or a script.
 - A file that's a link is closed where it leads, and the links on the way stay as they are. What `.zshrc` takes in from
-  the home folder (`named`, `loops`) is closed as well; what can't be told from its text isn't.
+  the home folder (`named`, `loops`) is closed as well; what can't be told from its text isn't, nor what `for f in ~/projects/*/env.sh` finds: it would close all of `~/projects`.
+- Claude Code's `~/.claude/shell-snapshots` and `session-env` are closed too: it runs what's there before its commands, and writes it itself, outside.
 - Codex and Antigravity have it round them whole (`src/seatbelt.js`), Claude Code round its commands (`forClaude`), with rules
   for its own Write and Edit (`denyClaude`). What Pylon writes for an agent is refused by the same list (pylon.js's `mayTouch`).
 - The person's terminal, the Run button and Pylon's own installs have no box. A refused agent is told to hand over the command.
