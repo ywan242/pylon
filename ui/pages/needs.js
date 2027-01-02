@@ -232,7 +232,7 @@ function needCard(c, o) {
   if (c.k === 'pay') return box('', payIn(c, q, detail, btn), 'form');
   if (c.k === 'signin' && c.plain) return box('', `${q}${askParts(c)}${c.rows ? detail : ''}${cardEnd(c.rows ? '' : detail, signWords(c, btn))}`);
   if (isTurn(c)) { const t = turnRow(c, false, 'data-nd'); return box(`turn${t.go ? ' go' : ''}`, q + detail + t.row); }
-  return box('', `${q}${cardEnd(detail, btn('go', c.go || 'Open', 'yes'))}`);
+  return box('', `${q}${cardEnd(detail, btn('open', c.go || 'Open', 'yes'))}`);
 }
 // Under an agent's words: how the cards of those it named ended, a line each. (While one waits, it's over the message box: task.js.)
 const needsUnder = (l) => (l || []).filter((n) => !n.card).map((n) => didRow({ cls: 'needsaid', sign: 'ok', html: `<span><b>${esc(n.name)}</b> · ${esc(n.said)}</span>` })).join('');
@@ -240,7 +240,7 @@ const needsUnder = (l) => (l || []).filter((n) => !n.card).map((n) => didRow({ c
 const needHeld = steady('.needc', (x) => `${x.dataset.nt} ${x.dataset.nq}`);
 function needDo(box, v, i) {
   const { nt: id, nq: q, nk: k } = box.dataset, key = `${id} ${q}`, on = NC.on.get(key) || new Set(), labels = [...box.querySelectorAll('.ql')].map((x) => x.textContent);
-  if (v === 'go') { window.browser.invoke('open-task', id); return; }
+  if (v === 'open') { window.browser.invoke('open-task', id); return; } // (not 'go': that's a card's own button, as “Put online”)
   if (v === 'turn') { window.browser.invoke('card-page', { id, q }).catch((e) => toast(String((e && e.message) || e))); return; }
   const values = Object.fromEntries([...box.querySelectorAll('input, select')].map((x) => [x.name, x.value]));
   let cmd = 'task-answer', a = { choice: v };
