@@ -60,7 +60,7 @@ document.addEventListener('click', async (e) => {
   let b;
   if (t('#pbBack')) { closeBook(); return; }
   if ((b = t('#pbMore'))) {
-    if (!P.file) { ui.menu(b, [{ label: 'Show in Finder', icon: FINDER, run: () => call('sheet-reveal', { file: P.dir }) }]); return; }
+    if (!P.file) { ui.menu(b, [{ label: 'Show in Finder', icon: FINDER, run: () => call('sheet-reveal', {}) }]); return; }
     const x = P.list.find((y) => y.file === P.file), file = P.file, name = $('pbName').textContent;
     const pins = x && x.here ? await pinItems({ kind: 'sheet', item: file.split('/').pop() }) : [];
     ui.menu(b, [

@@ -733,7 +733,8 @@ async function pageCommand(t, cmd, arg) {
       if (a && a.cal && (!c || c.agents)) throw new Error('That calendar isn’t there any more.');
       return saveTo(c ? safeName(c.name, 'Calendar') : 'Pylon Calendar', 'ics', (out) => fs.writeFileSync(out, calIcs(calendar, c && c.id)));
     }
-    case 'sheet-reveal': { const p = sheetPath(a && a.file); if (p) shell.showItemInFolder(p); return true; }
+    // Show in Finder: a sheet in its folder, or (no file) the folder of them all.
+    case 'sheet-reveal': { if (!(a && a.file)) { if (sheets) openOwn(sheets.dir); return true; } const p = sheetPath(a.file); if (p) shell.showItemInFolder(p); return true; }
     case 'files-list': { if (!files) return null; files.scan().catch(() => {}); return Object.assign(files.list(String(a || '')) || files.list(''), { active: files.active(), conn: filesConn(), dir: files.dir }); }
     // The Files page: a workspace's, or one agent's (of) in every workspace; what's searched for.
     case 'shelf-list': {
