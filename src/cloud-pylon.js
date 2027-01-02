@@ -192,8 +192,9 @@ class Pylons {
     if (!known) { delete m.home; if (!m.priv) Object.assign(m, this.half()); }
     m.fault = ''; m.relinked = Date.now();
     this.save();
+    this.said.delete(r.id); // (before: its answer may come first)
     await this.tells(name, { do: 'key', sealed: SEAL.seal(JSON.stringify({ key, server: r.key_for.server, ...(!known && { to: m.pub }) }), to) }, more);
-    m.gave = r.key_for.server; this.said.delete(r.id);
+    m.gave = r.key_for.server;
     if (known) { m.home = k.home; delete m.priv; delete m.pub; }
     this.save();
     if (known) this.o.keys.tie(k.home, r.id);
