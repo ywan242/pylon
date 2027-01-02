@@ -29,9 +29,9 @@ function onlineHead() {
 }
 function addressRow(x) {
   const n = x.note, under = x.unseen ? esc(x.unseen) : n ? `${n.bad ? `<span class="badt">${esc(n.bad)}</span> ` : ''}${esc(n.say)}` : '';
-  const open = x.url && x.state.look !== 'off' ? `<button class="ui-button sm${x.changes ? '' : ' primary'}" data-oopen="${esc(x.url)}">Open</button>` : '';
-  return oRow(oIco(x.address ? 'website' : 'box'), x.address && x.url && x.state.look !== 'off' ? `<button class="olink" data-oopen="${esc(x.url)}">${esc(x.address)}</button>` : esc(x.address || x.title), under,
-    x.also.length ? `and ${esc(x.also.join(', '))}` : '', `${livt(x.state)}${x.can.on ? oBtn('go-on', x.name, 'Go on') : open}`);
+  const open = x.url ? `<button class="ui-button sm${x.changes || x.trouble ? '' : ' primary'}" data-oopen="${esc(x.url)}">Open</button>` : '';
+  return oRow(oIco(x.address ? 'website' : 'box'), x.address && x.url ? `<button class="olink" data-oopen="${esc(x.url)}">${esc(x.address)}</button>` : esc(x.address || x.title), under,
+    x.also.length && !under && !x.changes ? `and ${esc(x.also.join(', '))}` : '', `${livt(x.state)}${x.can.on ? oBtn('go-on', x.name, 'Go on') : open}`);
 }
 // A domain that doesn't lead here yet: what to put in where it was bought, its name and its value, each to copy.
 const domainRows = (d) => [oRow(oIco('website'), esc(d.domain), `${d.away ? 'It no longer leads here. ' : ''}${d.say ? `${esc(d.say)} ` : ''}Add ${d.records.length === 1 ? 'this line' : d.records.length === 2 ? 'these two lines' : 'these lines'} where you bought it.`, '', livt(d.away ? { look: 'bad', word: 'Leads elsewhere' } : { look: 'off', word: 'Waiting' })),
@@ -44,7 +44,7 @@ function onlineRows(x) {
     c ? oRow(ico(I.version), c.n === 1 ? '1 change isn’t online yet' : `${c.n} changes aren’t online yet`, esc(c.names.join(', ')), '', oBtn('put', x.name, 'Put online', 'primary')) : '',
     ...x.domains.flatMap(domainRows)].filter(Boolean);
 }
-const insideSection = (x) => (x.parts.length ? section('', 'What’s inside', 0, `<span class="odim">${esc(x.tier)}</span>`, rowsOr(x.parts.map((p) => oRow(oIco(p.kind), esc(p.name), '', '', `${p.down ? livt({ look: 'bad', word: 'Down' }) : p.bar === null ? '' : `<span class="obar${p.bar >= 90 ? ' warn' : ''}"><i style="width:${p.bar}%"></i></span>`}<span class="num">${esc(p.num)}</span>`)), '')) : '');
+const insideSection = (x) => (x.parts.length ? section('', 'What’s inside', 0, `<span class="odim">${esc(x.tier)}</span>`, rowsOr(x.parts.map((p) => oRow(oIco(p.kind), esc(p.name), '', '', `${p.down ? livt({ look: 'bad', word: 'Down' }) : p.bar === null ? '' : `<span class="obar${p.bar >= 90 ? ' warn' : ''}"><i style="width:${p.bar}%"></i></span>`}${p.num || !p.down ? `<span class="num">${esc(p.num)}</span>` : ''}`)), '')) : '');
 const VERS = 3; // shown before Show all
 function versionsSection(x) {
   const l = x.versions, some = O.all.has(x.name) || l.length <= VERS + 1 ? l : l.slice(0, VERS);

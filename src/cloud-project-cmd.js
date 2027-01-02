@@ -142,11 +142,11 @@ function commands(o, h) {
     if (r.lack) return { out: `${what} waits for ${r.lack.join(', ')}. For each: ${secretWay(r.x.name, r.lack[0])}. Then it goes on by itself.`, code: 1 };
     if (r.late) return { out: `${what} is still on its way. You hear it when it’s online, or if it isn’t to be. Don’t do it again.\n${about(r.x)}`, code: 0 };
     if (r.failed) {
-      done.said(r.x ? r.x.id : r.failed.id, 'version_failed');
+      done.said(r.x ? r.x.id : r.failed.id, 'version_failed', r.x ? before + 1 : r.failed.version);
       if (r.x) P.keep(name, { sent: null, failed: { version: before + 1, at: Date.now() } });
       return { out: `${what} didn’t go online: ${why(r.failed)}. ${first || !r.x ? 'Nothing is online, and nothing was paid.' : `Version ${r.x.version} is still online, as it was.`}${log(r.failed)}\nPut it right, then the same command again.`, code: 1 };
     }
-    done.said(r.x.id, 'version'); P.isOnline(name, r.x, task, at);
+    done.said(r.x.id, 'version', r.x.version); P.isOnline(name, r.x, task, at);
     return { out: '', code: r.x.state === 'running' ? 0 : 1 };
   }
   const ours = (ctx) => (ctx.task ? o.work(ctx.task) : null);
@@ -199,7 +199,7 @@ function commands(o, h) {
           if ((need.drop || []).length) throw new Refused('drops_data', `This version no longer has ${need.drop.join(', ')}, which ${need.drop.length === 1 ? 'goes' : 'go'} with everything in it. If the user wants that: the same with ${need.drop.map((d) => `--drop ${d}`).join(' ')}. A backup is made first. Else put it back in ${RECIPE}.`);
           if (lack.length) throw lacks(name, lack);
           if (x && !c.new && !moves.length && !notSet.length && !moving(x) && !higher && (x.secrets || []).map((s) => s.name).sort().join() === [...new Set(recipe.secrets)].sort().join()) {
-            if (mine && had.sent) done.said(x.id, 'version'); // (it got there just now: its news may still be on its way)
+            if (mine && had.sent) done.said(x.id, 'version', x.version); // (it got there just now: its news may still be on its way)
             if (mine && (had.sent || !had.online)) P.isOnline(name, x, ctx.task, (had.sent || {}).at);
             return { out: `${came ? `${name} is online again, with its data.` : `Version ${x.version} of ${name} is online already, and nothing has changed since.`}\n${about(x)}${came}`, code: 0 };
           }
@@ -250,7 +250,7 @@ function commands(o, h) {
         let made;
         for (let t = offer.tiers.find((y) => y.tier === (tier || least)) || offer.tiers[0], n = 0; !made; n++) {
           const parts = Object.fromEntries(((was || {}).parts || []).map((p) => [p.part, p]));
-          await agreed(ctx, name, { money: Number(t.month_micros), keys, view: { title: `Put ${title} online for ${fee(t.month_micros)}`, detail: `${flat(t.tier, 60)}. It begins as ${was ? flat(from, 60) : 'that backup'} is, with its data.`, label: 'Put online', rows: rows(parts, t.includes, entries), done: 'You said yes' } });
+          await agreed(ctx, name, { money: Number(t.month_micros), keys, view: { title: `Put ${title} online for ${fee(t.month_micros)}`, detail: `${flat(t.tier, 60)}. ${was && from === name ? 'Its data comes back.' : `It begins as ${was ? flat(from, 60) : 'that backup'} is, with its data.`}`, label: 'Put online', rows: rows(parts, t.includes, entries), done: 'You said yes' } });
           try { made = await asks.buy('new', { agent, name, offer: offer.offer, rate: offer.rate, from, choices: {}, ...((tier || n || !least) && { tier: t.tier }) }, ctx); } catch (e) {
             const up = e.word === 'needs_tier' && offer.tiers.find((y) => y.tier === (e.needs || {}).tier);
             if (!up || n) throw e;

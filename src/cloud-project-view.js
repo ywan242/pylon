@@ -6,6 +6,7 @@ const { flat, fee, number } = require('./cloud-words');
 const DAY = 24 * 3600000;
 const KIND = { website: 'Website', program: 'Program', database: 'Database', storage: 'Storage' };
 const ON_ITS_WAY = { starting: 'Starting', pausing: 'Pausing', removing: 'Going offline', backing_up: 'Making a backup', restoring: 'Putting a backup back' };
+const OPENS = ['running', 'changing', 'backing_up', 'restoring']; // somebody who goes to it now finds it
 const PAUSED = { card: 'Its bill isn’t paid.', move: 'It needs a higher tier.', full: 'Its top tier is full.' };
 const host = (u) => String(u || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
 const web = (u) => (/^https?:\/\//.test(u || '') ? u : '');
@@ -66,10 +67,10 @@ function facts(l, { agent, now = Date.now() }) {
     const who = agent(b.task), title = flat(b.title || name, 80), base = { id: b.id, name, title, unseen: down ? 'Pylon’s cloud doesn’t answer now. What’s online stays online.' : '' };
     if (!x) return { ...base, address: host((b.last || {}).address), url: '', also: [], state: { look: 'off', word: down ? 'Not known now' : 'Looking' }, note: null, trouble: null, changes: null, parts: [], tier: '', versions: [], domains: [], can: {} };
     const mine = (x.domains || []).filter((d) => d.state === 'online'), first = host(x.address), still = x.state === 'running', address = mine.length ? flat(mine[0].domain, 260) : x.state === 'copy' ? '' : first, bad = still && x.health === 'down';
-    const part = bad && (x.parts || []).find((p) => p.part === x.health_part), new_ = still ? changes(b, edits) : [], busy = who && who.busy;
-    return { ...base, address, url: mine.length ? `https://${address}/` : x.state === 'copy' ? '' : web(x.address), also: mine.length ? [...mine.slice(1).map((d) => flat(d.domain, 260)), first].filter(Boolean) : [], state: stands(x, now), note: note(b, x, versions, now),
+    const part = bad && (x.parts || []).find((p) => p.part === x.health_part), new_ = still && !down ? changes(b, edits) : [], busy = who && who.busy;
+    return { ...base, address, url: !OPENS.includes(x.state) ? '' : mine.length ? `https://${address}/` : web(x.address), also: mine.length ? [...mine.slice(1).map((d) => flat(d.domain, 260)), first].filter(Boolean) : [], state: down ? { look: 'off', word: 'Not known now' } : stands(x, now), note: note(b, x, versions, now),
       // (Who put it online hears that it's down, and looks.)
-      trouble: bad ? { title: part ? `The ${low(KIND[part.kind] || 'part')} doesn’t answer` : 'It doesn’t answer', say: [x.health_why && sentence(x.health_why), busy && `${flat(who.name, 60)} is on it.`].filter(Boolean).join(' '), agent: who && { id: who.id, name: flat(who.name, 60) }, busy: !!busy } : null,
+      trouble: bad && !down ? { title: part ? `The ${low(KIND[part.kind] || 'part')} doesn’t answer` : 'It doesn’t answer', say: [x.health_why && sentence(x.health_why), busy && `${flat(who.name, 60)} is on it.`].filter(Boolean).join(' '), agent: who && { id: who.id, name: flat(who.name, 60) }, busy: !!busy } : null,
       changes: new_.length ? { n: new_.length, names: new_.slice(0, 4).map((e) => flat(e.name, 120)) } : null,
       parts: x.state === 'copy' ? [] : inside(x), tier: x.state === 'copy' || !x.tier ? '' : `${flat(x.tier, 60)}${Number(x.month_micros) ? `, ${fee(x.month_micros)}` : ''}`,
       versions: x.state === 'copy' ? [] : versions.map((v) => ({ version: v.version, note: v.same_as ? `The same as version ${v.same_as}` : flat(v.note, 200) || (v.version === 1 ? 'The first one online' : ''), at: Date.parse(v.at) || 0, now: !!v.now, down: !!v.now && bad })),
@@ -77,7 +78,7 @@ function facts(l, { agent, now = Date.now() }) {
       // The fee ends with the bill that's next. (A free one has none.)
       until: Number(x.month_micros) && x.next_bill ? date(x.next_bill) : '',
       copyDays: Number(x.copy_days) || 0,
-      can: { pause: still, on: x.state === 'paused' && !(x.paused_for || []).some((w) => w !== 'user'), back: still, remove: ['running', 'paused'].includes(x.state), put: still || x.state === 'copy' } };
+      can: down ? {} : { pause: still, on: x.state === 'paused' && !(x.paused_for || []).some((w) => w !== 'user'), back: still, remove: ['running', 'paused'].includes(x.state), put: still || x.state === 'copy' } };
   });
 }
 

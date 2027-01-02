@@ -49,19 +49,20 @@ function told(e, by) {
 /* ---------- Told once ---------- */
 // What a command waits for is in its answer, so its agent isn't told it as an event too, whichever of the two comes first.
 const ONCE = ['ready', 'needs_key', 'remove_failed', 'backup_failed', 'restore_failed', 'confirm'], SOON = 2 * 60000; // (the event comes that much later, at most)
+const nth = (what, version) => (version === undefined ? what : `${what} ${version}`);
 class Waited {
   constructor(once = ONCE) { this.once = once; this.on = new Set(); this.said = new Map(); }
-  // → done(): it waits no longer. said(id, what): that's in its answer.
+  // → done(): it waits no longer. said(id, what, version): that's in its answer (version: of a project's, whose news may come after the next one's).
   for(name) {
     const w = { name, had: new Set() };
     this.on.add(w);
-    return Object.assign(() => this.on.delete(w), { said: (id, what) => { if (!w.had.has(what)) this.said.set(`${id} ${what}`, Date.now() + SOON); } });
+    return Object.assign(() => this.on.delete(w), { said: (id, what, version) => { const k = nth(what, version); if (!w.had.has(k)) this.said.set(`${id} ${k}`, Date.now() + SOON); } });
   }
   // An event: does a command answer it?
   takes(e) {
     if (!this.once.includes(e.what)) return false;
-    const k = `${e.id} ${e.what}`, until = this.said.get(k), l = [...this.on].filter((w) => w.name === e.name);
-    this.said.delete(k); for (const w of l) w.had.add(e.what);
+    const what = nth(e.what, e.version), k = `${e.id} ${what}`, until = this.said.get(k), l = [...this.on].filter((w) => w.name === e.name);
+    this.said.delete(k); for (const w of l) w.had.add(what);
     return l.length > 0 || until > Date.now();
   }
 }

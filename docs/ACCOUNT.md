@@ -21,6 +21,7 @@ this Mac), empty in the code: an agent on Pylon's project sets one with `pyl pyl
 | src/cloud-asks.js | what the user is needed for: signing in, a card, a higher limit, a move to another tier |
 | src/cloud-events.js | what happens to a thing, told to the agent that ordered it |
 | src/cloud-pylon.js | the user's own Pylon in the cloud (docs/CLOUD-PYLON.md) |
+| src/cloud-project.js | a project of theirs online (docs/CLOUD-PROJECT.md) |
 | src/begun.js | whom an agent's commands were begun for |
 | src/account-card.js | the card in an agent's conversation while a command waits for the user |
 | src/account-main.js | all of it put together, with Electron's parts; what the pages ask |
