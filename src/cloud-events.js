@@ -12,7 +12,7 @@ const PYLON = require('./cloud-pylon-cmd');
 
 const WAITS = 25; // seconds (a call of account.js ends after 30)
 const EARLY = 5000; // ms: an answer without news that came sooner than this didn't wait for any
-const FOR_AGENTS = ['near_tier', 'tier', 'move_stopped', 'tier_full', 'held', 'data_goes_soon', ...PYLON.HEARS];
+const FOR_AGENTS = ['near_tier', 'tier', 'move_stopped', 'tier_full', 'held', 'data_goes_soon', 'confirm', 'backup_failed', 'restore_failed', ...PYLON.HEARS];
 
 class Events {
   // o: { account, cloud, asks: cloud-asks.js's, file, tell(task, { text, full }),
@@ -82,7 +82,7 @@ class Events {
   say(me, e) {
     const to = this.hears(me.of[e.id]);
     if (!to) { this.drop(me, (x) => x.id === e.id && x.what === e.what); me.left = [...(me.left || []), e].slice(-50); delete me.stops[e.id]; this.save(); return; }
-    const asked = e.what === 'move_stopped' && this.card(me, e, to.task), words = PYLON.HEARS.includes(e.what) ? PYLON.told(e, to.by) : told(e, !!asked, to.by);
+    const asked = ['move_stopped', 'confirm'].includes(e.what) && this.card(me, e, to.task), words = PYLON.HEARS.includes(e.what) ? PYLON.told(e, to.by) : told(e, !!asked, to.by);
     if (words) this.o.tell(to.task, words);
   }
   // No agent was there to hear it: told once there is one.
@@ -98,13 +98,13 @@ class Events {
     const to = this.hears(me.of[e.id]);
     if (to && [e.at, me.of[e.id]].includes(to.task)) this.card(me, e, to.task); else this.say(me, e);
   }
-  // It needs a tier it may not have: the user's to settle, until it's settled or they say Not now.
+  // It needs a tier it may not have, or the bank wants its payment confirmed: the user's to settle, until it's settled or they say Not now.
   // at: the conversation it's in. That one archived meanwhile: it goes to the next.
   card(me, e, at) {
     const k = this.on, has = async () => {
-      try { const x = await this.o.cloud.get('cloud', 'show', { name: e.name }); return x.id !== e.id || !x.move_stopped || x.move_stopped.tier !== (e.next_tier || {}).tier; } catch (x) { if (x.word === 'not_found') return true; throw x; }
+      try { const x = await this.o.cloud.get('cloud', 'show', { name: e.name }); return x.id !== e.id || (e.what === 'confirm' ? !x.confirm : !x.move_stopped || x.move_stopped.tier !== (e.next_tier || {}).tier); } catch (x) { if (x.word === 'not_found') return true; throw x; }
     };
-    const w = this.o.asks.move(at, e, has, () => this.who() !== k || (!!me.of[e.id] && (this.hears(me.of[e.id]) || {}).task !== at)), s = { ...e, at };
+    const gone = () => this.who() !== k || (!!me.of[e.id] && (this.hears(me.of[e.id]) || {}).task !== at), w = e.what === 'confirm' ? this.o.asks.bank({ task: at }, e, has, gone) : this.o.asks.move(at, e, has, gone), s = { ...e, at };
     if (!w) return false;
     me.stops[e.id] = s; this.save();
     w.then((how) => {

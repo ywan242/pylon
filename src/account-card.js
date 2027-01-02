@@ -11,7 +11,7 @@ function makeCards(o) {
   // x: { task, signal, what, view(): { title, detail, label: of the button that opens, mac: for a phone }, open(): the page,
   //   ready(): is it done, every: how often that's looked at (ms), still: don't open it by itself, stopped(): Not now,
   //   lasts: how long it stays (ms), when that's not as an approval does, gone(): nobody's to answer any more, it goes without a word,
-  //   said: the user's words once it's done without its command, done: the card's line then }
+  //   said: the user's words once it's done without its command, done: the card's line then, next: what the agent does then, when it isn't its command again }
   // → 'done', 'no' (Not now), 'later' (no answer in time), 'gone'
   function wait(x) {
     const k = `${x.task} ${x.what}`, had = cards.get(k);
@@ -26,7 +26,7 @@ function makeCards(o) {
       o.answer(old, { done: 'done', gone: 'refresh' }[how] || 'stop');
       if (how === 'no' && x.stopped && ![...cards.keys()].some((y) => y.endsWith(` ${x.what}`))) x.stopped();
       over(how);
-      if (!waiting && how === 'done') o.lateSaid(x.task, x.said, `[${x.said}: the user did, from the card you left open.]\n\n[From Pylon: run your pyl cloud command again, and carry on.]`);
+      if (!waiting && how === 'done') o.lateSaid(x.task, x.said, `[${x.said}: the user did, from the card you left open.]\n\n[From Pylon: ${x.next || 'run your pyl cloud command again, and carry on.'}]`);
     };
     const open = async () => { try { await x.open(); } catch (e) { key.fault = e.message; } show(); look(); }; // (looked at from now on as often as an open page is)
     const show = () => {

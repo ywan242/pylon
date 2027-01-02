@@ -6,11 +6,11 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { Refused, place } = require('./account');
+const { size } = require('./cloud-words');
 const { server, clip, LONGEST } = require('./cloud-server');
 
 const BIGGEST = 500 * 1048576;
 const hash = (x, as = 'base64url') => crypto.createHash('sha256').update(x).digest(as);
-const size = (n) => (n < 1000 ? `${n} B` : n < 1e6 ? `${(n / 1e3).toFixed(1)} kB` : `${(n / 1e6).toFixed(1)} MB`);
 
 // A request to storage, signed as S3 wants it (Signature Version 4), at path-style addresses.
 function s3Request(a, method, key, query, body, now = new Date()) {
@@ -52,6 +52,8 @@ class Opener {
       try { return await how.call(this, t, words, { signal, seconds, may, ctx }); } catch (e) {
         fresh = false;
         if (e.word === 'read_only' && may === 'read' && n < 3) may = 'write';
+        // (No answer, with a ticket from before: paused since, which Cloud says, or at another address after a restart. At the same one it isn't sent again: it may have got there.)
+        else if (e.word === 'down' && n < 2 && (await this.ticket(name, may, agent, { signal, fresh: true })).access.address !== t.access.address) continue;
         else if (e.word === 'invalid_ticket' && n < 2) fresh = true; // (cancelled, or the thing was made anew)
         else throw e;
       }

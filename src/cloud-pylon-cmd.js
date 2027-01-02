@@ -48,7 +48,7 @@ function told(e, by) {
 
 /* ---------- Told once ---------- */
 // What a command waits for is in its answer, so its agent isn't told it as an event too, whichever of the two comes first.
-const ONCE = ['ready', 'needs_key', 'remove_failed'], SOON = 2 * 60000; // (the event comes that much later, at most)
+const ONCE = ['ready', 'needs_key', 'remove_failed', 'backup_failed', 'restore_failed', 'confirm'], SOON = 2 * 60000; // (the event comes that much later, at most)
 class Waited {
   constructor() { this.on = new Set(); this.said = new Map(); }
   // → done(): it waits no longer. said(id, what): that's in its answer.
