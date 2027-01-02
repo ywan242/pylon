@@ -53,6 +53,7 @@ const DEFAULTS = {
   yourName: '',           // what people you share with see; empty: your Mac's user name
   panelHidden: false,      // the side panel hidden (its button at the top, or ⌘\)
   appsOpened: {},          // when you last opened each app made or got: { '<workspace>/<app>': time }; 0: got, not opened yet
+  appStores: {},           // which workspace's app of a name keeps what its page saves in the store all pages share: { '<app>': '<workspace>' }, or what's known of it while a workspace can't be read (src/app-stores.js)
   svcOpen: {},             // the sidebar's services (a website and its APIs) open: { 'github.com': true }
   svcNames: {},            // services the user renamed: { 'amazon.com': 'AWS' }
   services: { identity: '', payment: '', cloud: '' }, // the Pylon account's three services, by address (src/account.js): without identity nothing of it shows, without all three no cloud; pyl pylon service sets them

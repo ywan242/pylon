@@ -211,7 +211,7 @@ async function command(cmd, arg) {
     case 'voice-stop': voiceSoon({ state: 'off' }); return !voicePhoneNow() && voiceAtNow() === SCR.now() ? voice.stop() : true;
     // How long each part of a start took, from the click (ui/voice.js): for pyl pylon log.
     case 'voice-times': { const m = arg || {}; trace('voice', `start: microphone ${m.mic} ms, call answered ${m.answer} ms, sound through ${m.connected} ms, listening ${m.ready} ms`); return true; }
-    case 'navigate': if (!String(arg || '').trim()) return false; if (t && kindOf(t) === 'web') { goneTo(t); t.go(normalize(arg)); keysHere(t); } else tabs.open(normalize(arg)); return true;
+    case 'navigate': if (!String(arg || '').trim()) return false; if (t && kindOf(t) === 'web' && !tabs.elsewhere(t, normalize(arg))) { goneTo(t); t.go(normalize(arg)); keysHere(t); } else tabs.open(normalize(arg)); return true;
     case 'back': if (t && t.step(-1)) keysHere(t); return true;
     case 'forward': if (t && t.step(1)) keysHere(t); return true;
     case 'reload': if (t && t.reload(true)) keysHere(t); return true;

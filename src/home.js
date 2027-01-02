@@ -59,6 +59,7 @@ class Seat {
 //      that it would show: [{ wc, over (the view they lie on), b, what, url }], radius(view), invoke(channel, e, cmd, arg),
 //      switched(seat, { ms, kept, late }) (how long going to a conversation took there), get(scheme, request) → Response, name(), theme(), css(), sit(seat, again) (it uses Pylon: its screen is made, or goes on), gone(seat)
 //      (disconnected), touched() (someone there did something), layout(), backupKey(device, a) (on-server-keys.js, answer), ai(a) (home-ai.js), fresh(wc) (a layer's page loaded there), focused(on), open(url, wc), say(text), webBack(wc),
+//      apart(url) → whose store an app's page has (app-stores.js), mayUse(wc, media) → true when the user lets that app,
 //      pageFor(url) (the page at that address, opened behind when there's none) }: all but views and sites called in the device's screen.
 // 'change' (seat): it began or stopped using this Pylon.
 class Home extends EventEmitter {
@@ -124,6 +125,8 @@ class Home extends EventEmitter {
     l.handle('get', using((a) => this.get(a)));
     l.handle('drafts', using((a) => { seat.drafts(a.drafts); return true; }));
     l.handle('css', using(() => this.o.css()));
+    // An app's page there wants its microphone or camera: asked as for a page here, by the one that knows whose app it is.
+    l.handle('may-use', using((a) => { const wc = webContents.fromId(Number(a.v)); return !!wc && !!this.mine(seat, wc) && this.o.mayUse(wc, Array.isArray(a.media) ? a.media : []); }));
     // A website, looked at there: only one its screen shows now.
     l.handle('site-on', using((a) => { const s = this.o.sites(seat.screen).find((x) => x.wc.id === Number(a.v)); if (!s) throw new Error('Not shown'); return this.far.on(seat, a, s); }));
     // (these two with no window of it open there, too)
@@ -166,6 +169,8 @@ class Home extends EventEmitter {
     if (!wc || !this.mine(seat, wc)) return;
     if (name === 'loaded') this.o.fresh(wc);
     else if (name === 'title') wc.emit('page-title-updated', { preventDefault() {} }, String(a.title), true);
+    // (A website that takes the place of an app's page has none there, and here no sign-ins: in a tab of its own, as from a link to a new one.)
+    else if (name === 'nav' && /^https?:/i.test(a.url) && /^app:/.test(this.urlOf(wc))) this.o.open(String(a.url), wc);
     else if (name === 'nav') wc.loadURL(String(a.url)).catch(() => {});
     else if (name === 'open') this.o.open(String(a.url), wc);
     else if (name === 'inpage') { const st = this.nav.get(wc.id), url = String(a.url); if (st) st.url = url; const f = wc.mainFrame; if (f) f.executeJavaScript(`history.replaceState(history.state, '', ${JSON.stringify(url)})`).catch(() => {}); }
@@ -197,7 +202,7 @@ class Home extends EventEmitter {
     clearInterval(seat.timer);
     seat.timer = setInterval(() => this.look(seat), TICK);
     this.emit('change', seat);
-    return { boot: this.boot, again, name: this.o.name(), theme: this.o.theme(), version: app.getVersion(), drawn: true, waits: true }; // (drawn: its conversations say when they have; waits: what's written while this Mac is off waits for it, phone.js, writes)
+    return { boot: this.boot, again, name: this.o.name(), theme: this.o.theme(), version: app.getVersion(), drawn: true, waits: true, asks: true }; // (drawn: its conversations say when they have; waits: what's written while this Mac is off waits for it, phone.js, writes; asks: may-use)
   }
   left(seat) {
     if (!seat.on) return;
@@ -223,7 +228,7 @@ class Home extends EventEmitter {
         const b = v.getBounds(), wc = v.webContents, m = mine.get(wc), st = this.nav.get(wc.id) || { n: 0, url: '' };
         if (!m || !b.width || !b.height || (m.kind !== 'shell' && !/^(browser|app):/.test(st.url))) continue;
         const it = { v: wc.id, k: m.kind, b: [x + b.x, y + b.y, b.width, b.height], r: seat.screen.run(() => this.o.radius(v)) };
-        if (m.kind === 'shell') it.f = m.file; else { it.u = st.url; it.n = st.n; it.z = Math.round((wc.getZoomFactor() || 1) * 1000) / 1000; }
+        if (m.kind === 'shell') it.f = m.file; else { it.u = st.url; it.n = st.n; if (/^app:/.test(st.url)) it.s = seat.screen.run(() => this.o.apart(st.url)); it.z = Math.round((wc.getZoomFactor() || 1) * 1000) / 1000; }
         this.asleep(wc);
         list.push(it);
         for (const w of sites) if (w.over === v) list.push({ v: w.wc.id, k: 'web', b: w.b, r: 0, what: w.what, url: w.url, back: true });

@@ -333,7 +333,7 @@ function windowIn(S) {
     made: (wc) => { if (seat) devices.home.owns(wc, seat); },
     webAs: seat ? (url, t) => farUrl(url, (t.src && conns.get(t.src)) || conns.forUrl(url)) : null,
     partitionOf: (id) => conns.partitionOf(id),
-    storeOf: seat ? (url) => (apps ? apps.storeOf(url, seat.id) : '') : null,
+    storeOf: (url) => (apps && /^app:/i.test(String(url)) ? S.run(() => apps.storeOf(url, seat ? seat.id : '')) : ''),
     onSession: readySession,
     // An agent's command for a task (pyl) never changes the tab on show, whatever it opens: its
     // pages land beside its task. Only the user does (or Pylon, when the one on show closes).

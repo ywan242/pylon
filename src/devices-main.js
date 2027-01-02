@@ -23,6 +23,7 @@ const ACCOUNT = require('./account-main');
 //   notify-main: macIdle
 //   operate-main: uiAsked
 //   pages-commands: pageCommand
+//   passkeys-main: mayUse
 //   phone-main: forPhones
 //   serve-main: designCss internal watchDesign
 //   share-main: linkJoin
@@ -38,7 +39,7 @@ let TEST_COPY, testCommand, devices, linkJoin, usedThere, uiAsked, apps, stateSa
   sealer, settings, RELAY, pushState, sendPages, mcp, buildMenu, toast, forPhones, leaveHere, shutWindow, outside, pageBg,
   designCss, paneSite, connOfTab, macIdle, paneNow, round, RADIUS, layout, stack, radii, internal, setKeysFrom, workspaces,
   openScreen, watchDesign, giveKeys, closeScreen, wentIn, setTouchedAt, touched, seenTask, shelfStale, pylonReport, pylonRemote,
-  closeTab, isTask, agentStatus, installed, signIns, openPage, moveAnswer, movePage;
+  closeTab, isTask, agentStatus, installed, signIns, openPage, moveAnswer, movePage, mayUse;
 function take(o) {
   ({ TEST_COPY = TEST_COPY, testCommand = testCommand, devices = devices, linkJoin = linkJoin, usedThere = usedThere,
     uiAsked = uiAsked, apps = apps, stateSaid = stateSaid, command = command, noteCommand = noteCommand,
@@ -53,7 +54,7 @@ function take(o) {
     setTouchedAt = setTouchedAt, touched = touched, seenTask = seenTask, shelfStale = shelfStale, pylonReport = pylonReport,
     pylonRemote = pylonRemote, closeTab = closeTab, isTask = isTask, agentStatus = agentStatus, installed = installed,
     signIns = signIns, openPage = openPage, moveAnswer = moveAnswer,
-    movePage = movePage } = o);
+    movePage = movePage, mayUse = mayUse } = o);
 }
 
 // What Pylon's pages ask: its own layer ('ui'), its pages ('page'), apps ('app'). From another Mac's
@@ -174,6 +175,7 @@ function makeDevices() {
       touched: () => { setTouchedAt(Date.now()); touched(); },
       focused: (on) => { if (on) { if (keysTo !== 'side') giveKeys(tabs.active); seenTask(); shelfStale('', 'shown'); } },
       open: (url, wc) => { const t = tabs.all().find((x) => x.wc === wc); if (/^(https?|browser|app):/.test(url)) tabs.open(url, t ? { after: t, opener: t } : {}); },
+      apart: (url) => (apps ? apps.apart(url) : ''), mayUse: (wc, media) => mayUse(wc, media),
       say: (text) => toast(text), report: (name) => pylonReport(name), remote: (name, argv) => pylonRemote(name, argv), backupKey: (d, a) => (keys ? keys.answer(d, a) : { takes: false }),
       move: (peer, a) => moveAnswer(peer, a),
       ai: makeAi({ signIns, status: () => agentStatus(), installed: (id) => installed(id), outside: (fn) => outside(fn) }),

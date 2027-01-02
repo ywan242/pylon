@@ -12,12 +12,12 @@ const SCR = require('./screens');
 //   ground: pushState kindOf sleep
 //   layout-main: paneNow
 //   mail-main: mailNow
-//   main: conns settings tools
+//   main: conns settings tools apps
 //   tabs-main: connOfTab
-let conns, pushState, kindOf, connOfTab, settings, mailNow, paneNow, sleep, tools;
+let conns, pushState, kindOf, connOfTab, settings, mailNow, paneNow, sleep, tools, apps;
 function take(o) {
   ({ conns = conns, pushState = pushState, kindOf = kindOf, connOfTab = connOfTab, settings = settings, mailNow = mailNow,
-    paneNow = paneNow, sleep = sleep, tools = tools } = o);
+    paneNow = paneNow, sleep = sleep, tools = tools, apps = apps } = o);
 }
 
 // A tab in a connection's own cookie store (a second account of a site) is that connection's.
@@ -35,7 +35,7 @@ function readySession(p) {
   sessionsReady.add(p);
   for (const fn of sessionHooks) fn(session.fromPartition(p));
 }
-const allStores = () => [PARTITION].concat(conns.list().map((c) => c.partition).filter(Boolean));
+const allStores = () => [PARTITION].concat(conns.list().map((c) => c.partition).filter(Boolean), apps ? apps.kept() : []);
 const PALETTE = ['#2F5D50', '#2C4A7A', '#7A4E9C', '#9C4E4E', '#3A6B8C', '#8C6A2F', '#4E7A3A', '#5A4E9C', '#3A3A40'];
 function look(c) {
   if (!c) return { letter: '', color: '' };

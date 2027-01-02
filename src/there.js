@@ -41,7 +41,7 @@ class There extends EventEmitter {
     this.saving = new Map();
     this.early = new Map(); // a page's number → what was said to it before it was made here
     this.partition = `persist:there-${o.home.id}`;
-    this.serve();
+    this.served = new Set(); this.serve(this.partition);
     this.win = new BaseWindow({ ...(o.bounds || { width: 1440, height: 900 }), minWidth: 960, minHeight: 600, title: 'Pylon', backgroundColor: o.bg(), titleBarStyle: 'hiddenInset', trafficLightPosition: LIGHTS });
     this.win.on('resize', () => { this.size(); this.fitOver(); });
     this.win.on('focus', () => this.tell('focus', { on: true }));
@@ -92,7 +92,7 @@ class There extends EventEmitter {
       if (s) this.scene(s);
     }
     this.loose = true;
-    this.home.last = Date.now(); this.home.can = !!r.waits;
+    this.home.last = Date.now(); this.home.can = !!r.waits; this.asks = !!r.asks; // (an older one can't ask for an app)
     this.emit('reached', r.name);
     this.draws = !!r.drawn; // (an older Pylon doesn't say when a conversation has drawn)
     if (['light', 'dark', 'system'].includes(r.theme)) nativeTheme.themeSource = r.theme;
@@ -213,10 +213,18 @@ class There extends EventEmitter {
   }
 
   /* ---------- Its pages ---------- */
-  serve() {
-    const ses = session.fromPartition(this.partition);
+  // s: the workspace of an app's page that doesn't keep what it saves in the store all share, as the home says (app-stores.js).
+  storeFor(s) {
+    const ws = String(s || '').replace(/[^a-z0-9-]/g, '');
+    if (!ws) return this.partition;
+    const p = `${this.partition}-${ws}`;
+    if (!this.served.has(p)) this.serve(p);
+    return p;
+  }
+  serve(partition) {
+    this.served.add(partition);
+    const ses = session.fromPartition(partition);
     OUT.away(ses);
-    this.ses = ses;
     const answer = async (req) => {
       const key = req.url.replace(/[?#].*$/, ''), was = req.method === 'GET' && this.kept.get(key);
       const back = (r) => new Response(r.status === 204 || r.status === 304 ? null : Buffer.from(r.body, 'base64'), { status: r.status, headers: r.headers.filter(([k]) => !HOP.has(k.toLowerCase())) });
@@ -235,6 +243,12 @@ class There extends EventEmitter {
     ses.setPermissionRequestHandler((wc, what, cb, d) => {
       const x = [...this.views.values()].find((y) => y.view.webContents === wc);
       if (!x) return cb(false);
+      // An app's page: the user says so for that app, as on the home, which knows it and its workspace.
+      if (what === 'media' && this.asks && /^app:/.test(wc.getURL())) {
+        const media = ((d && d.mediaTypes) || []).filter((m) => ['audio', 'video'].includes(m)), here = (m) => systemPreferences.askForMediaAccess(m === 'video' ? 'camera' : 'microphone');
+        this.call('may-use', { v: this.of(wc).v, media }).then(async (ok) => { for (const m of media) ok = ok && await here(m); cb(!!ok && media.length > 0); }).catch(() => cb(false));
+        return undefined;
+      }
       // Talk to Pylon: this Mac's microphone.
       if (what === 'media' && !((d && d.mediaTypes) || []).includes('video')) { systemPreferences.askForMediaAccess('microphone').then((ok) => cb(ok), () => cb(false)); return undefined; }
       return cb(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen'].includes(what));
@@ -376,6 +390,7 @@ class There extends EventEmitter {
     for (const it of s.shells || []) if (!this.views.has(it.v)) this.show(this.make(it), it);
     for (const it of s.list) {
       let x = this.views.get(it.v);
+      if (x && x.store !== this.storeFor(it.s)) { this.forget(it.v); x = null; } // (another app in that tab, kept elsewhere)
       if (!x) x = this.make(it);
       this.show(x, it);
       want.push(x.view);
@@ -407,8 +422,8 @@ class There extends EventEmitter {
   }
   make(it) {
     const web = it.k === 'web';
-    const view = new WebContentsView({ webPreferences: { partition: web ? this.o.partition : this.partition, sandbox: true, contextIsolation: true, backgroundThrottling: false, focusOnNavigation: false, preload: path.join(__dirname, it.k === 'shell' ? 'preload.js' : 'page-preload.js') } });
-    const x = { view, kind: it.k, boot: this.boot, n: -1, url: '', files: new Set(), at: 0, loading: true, q: (this.early.get(it.v) || []).filter((d) => Date.now() - d.at < EARLY_MS) }, wc = view.webContents;
+    const view = new WebContentsView({ webPreferences: { partition: web ? this.o.partition : this.storeFor(it.s), sandbox: true, contextIsolation: true, backgroundThrottling: false, focusOnNavigation: false, preload: path.join(__dirname, it.k === 'shell' ? 'preload.js' : 'page-preload.js') } });
+    const x = { view, kind: it.k, store: this.storeFor(it.s), boot: this.boot, n: -1, url: '', files: new Set(), at: 0, loading: true, q: (this.early.get(it.v) || []).filter((d) => Date.now() - d.at < EARLY_MS) }, wc = view.webContents;
     this.views.set(it.v, x); this.early.delete(it.v);
     view.setBackgroundColor(it.k === 'shell' || /[?&]float=1/.test(it.u || '') || /^browser:\/\/comment\//.test(it.u || '') ? '#00000000' : this.o.bg());
     // Someone is using it: that Pylon then counts this Mac in, and tells it what needs them.

@@ -55,6 +55,19 @@ class Workspaces extends EventEmitter {
     }
     return out.sort((a, b) => (a.id === FIRST ? -1 : b.id === FIRST ? 1 : a.created - b.created));
   }
+  // Whether a folder in ~/Pylon may be a workspace that isn't in the list: it can't be read (a link to a disk that isn't
+  // connected), or came back since.
+  missing() {
+    const all = this.items.concat(this.archived), none = (e) => e.code === 'ENOENT' || e.code === 'ENOTDIR';
+    let names;
+    try { names = fs.readdirSync(this.root); } catch (e) { return true; }
+    return names.some((folder) => {
+      if (folder.startsWith('.') || TAKEN.has(folder.toLowerCase()) || all.some((w) => w.folder === folder)) return false;
+      const dir = path.join(this.root, folder);
+      try { const m = JSON.parse(fs.readFileSync(META(dir), 'utf8')); return !all.some((w) => w.id === slug(m.id || folder)); } catch (e) { if (!none(e)) return true; } // (a copy of one in the list isn't another)
+      try { fs.statSync(dir); return false; } catch (e) { return true; }
+    });
+  }
   // The live ones; the archived go aside.
   split(all) { this.archived = all.filter((w) => w.archived); return all.filter((w) => !w.archived); }
   rescan() {
