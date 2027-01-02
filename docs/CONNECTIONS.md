@@ -57,7 +57,7 @@ Sign-ins are shared by all pages, so after signing in to Google once, a site's "
 - No address says "sign-in page", "signed out" or "signed in" (src/signed-out.js): /auth is a part of an app at one site and a
   sign-in at the next. An agent gets the page as it is, reads it, and judges. Only when it can't go on without the user does it
   say so: `pyl web <conn> needs-sign-in` puts up the card and waits. What's evidence comes with the page's answer in a line (it
-  asks for a password, its calls were answered 401 or 403), and never stops it.
+  asks for a password, or on a page just opened who it is (`asksName`), or its calls were answered 401 or 403), and never stops it.
 - In, the same way: at each new page that stays a moment, the agent that waits is asked (`makeJudge`), by the page's title and address
   without what's theirs (`told`, src/chrome.js), never what's on it. Its command ends with that page (`lookTold`), and it runs
   `pyl web <conn> signed-in`, or the same command again to wait on. Not asked: the page they began at, one with a box for a

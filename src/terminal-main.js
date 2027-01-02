@@ -97,7 +97,7 @@ function sshArgs(c, keyFile) {
   if (keyFile) a.push('-o', 'IdentitiesOnly=yes', '-i', keyFile);
   for (const o of Array.isArray(c.sshOpts) ? c.sshOpts : []) a.push('-o', String(o)); // extra options, set in connections.json
   a.push('-o', 'ConnectTimeout=10'); // (macOS waits 75 s for a machine that isn't there; ssh goes by the first it's given, so theirs holds)
-  return a.concat([pylon.target(c)]);
+  return a.concat(pylon.sshTo(c));
 }
 function termStart(c, cols, rows) {
   const have = terms.get(c.id);

@@ -16,7 +16,7 @@ const { deviceName } = require('./link');
 // A test copy never opens the user's browser: the page's address is kept for the test, which goes there itself.
 const test = !!(process.env.PYLON_TEST_COPY === '1' && process.env.PYLON_DATA_DIR);
 const opened = [];
-let it = null, toast = () => {}, open = async () => {};
+let it = null, toast = () => {}, fault = () => {}, open = async () => {};
 
 // o: { settings, safe, reach(file, writing, ctx), tell(), log(how), toast, wake(task, { text, full }): tells an agent, hears(task): cloud-events.js's, card: what account-card.js takes }
 function setUp(o) {
@@ -28,6 +28,7 @@ function setUp(o) {
   const cloud = new Cloud({ account, file: file('cloud-orders.json'), fetch: ask });
   const opener = new Opener({ account, cloud, fetch: ask, reach: o.reach });
   toast = o.toast;
+  fault = (title, detail) => o.card.prompt({ type: 'ack', tone: 'needs', from: '', state: '', title, detail, buttons: [{ id: 'ok', label: 'OK', primary: true }] }, () => {}); // (whole, and without a tick)
   const asks = makeAsks({ account, cloud, open, cards });
   events = new Events({ account, cloud, asks, file: file('cloud-events.json'), tell: o.wake, hears: o.hears, look: cards.look });
   it = { account, cloud, opener, events, cmd: commands({ account, cloud, opener, asks, open, reach: o.reach, ordered: (id, task) => events.ordered(id, task) }) };
@@ -42,7 +43,7 @@ const who = () => (at() ? it.account.who() : null);
 // A link macOS brought to Pylon → true: it was the sign-in email's.
 function took(url) {
   const how = it ? it.account.took(url) : '';
-  if (how === 'other') toast('That sign-in link isn’t for this Pylon now. Open it where you asked for it, or type the code from the email.');
+  if (how === 'other') fault('That sign-in link isn’t for this Pylon now', 'Open it where you asked for it, or type the code from the email.');
   if (how === 'in') toast('You’re already signed in here.');
   return !!how;
 }

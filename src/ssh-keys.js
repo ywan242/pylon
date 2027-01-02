@@ -96,7 +96,7 @@ function check({ host, user, port, keyPath, passphrase, password, dir }) {
   const args = ['-o', `BatchMode=${pwFile ? 'no' : 'yes'}`, '-o', 'NumberOfPasswordPrompts=1', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null',
     '-o', 'LogLevel=ERROR', '-o', 'ControlPath=none', '-p', String(port || 22)];
   if (keyPath) args.push('-o', 'IdentitiesOnly=yes', '-i', keyPath);
-  args.push(user ? `${user}@${host}` : host, 'true');
+  args.push('--', user ? `${user}@${host}` : host, 'true'); // (“--”: the address is never one of ssh's own options)
   return new Promise((resolve) => execFile('/usr/bin/ssh', args, { timeout: 25000, env }, (err, stdout, stderr) => {
     dropKeyFile(pwFile);
     const e = String(stderr || '');
