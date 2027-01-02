@@ -7,7 +7,7 @@ const { Refused } = require('./account');
 const { wait } = require('./cloud');
 const WORDS = require('./cloud-words');
 const { read, guess, print, RECIPE } = require('./cloud-project');
-const { packed, leftWords } = require('./cloud-project-files');
+const { folders, packed, leftWords } = require('./cloud-project-files');
 const { flat, day, fee, money, tierAt } = WORDS;
 
 const HELP = `  pyl cloud online <folder> [--check]        puts a project online, and each new version of it: pages, programs, a database, storage,
@@ -22,7 +22,8 @@ const GUIDE = `With pyl
   Cut off? The same command goes on where it was.
   “name” is its own among all the user has online. Another project’s? Choose another. --update: the one online by that name is this one, put there from elsewhere; the user is asked once.
   Secrets before the first order: pyl cloud secret <name> <KEY> --vault "<entry>" for each (pyl vault list has the entries; pyl vault new makes one).
-  Not sent: what begins with a dot, node_modules, files for keys, and what git ignores (a build folder ignored as a whole is); of a website, the other parts’ folders. A key in a file stops it.
+  Not sent: what begins with a dot, node_modules, files for keys, and what git ignores (a build folder ignored as a whole is); of a website, the other parts’ folders and databases. A key in a file stops it.
+  Everyone can read all of a website’s folder. What looks like a program’s code in it stops it, unless a part has it or the website says it’s meant: "also_pages": ["lib/"].
   logs <name>/<part> and open <name>/<part> -- … are for one part.
 
 Database steps that suit the version before, too: for a moment both run on it, and going back leaves the data as it is.
@@ -198,9 +199,10 @@ function commands(o, h) {
       try {
         let x = await there(name, more);
         const ok = async () => { if (x && (x.kind !== 'project' || x.state !== 'copy')) isProject(x); await claim(name, x, ctx, { update: opt.update, dry: opt.check }); }; // (a removed one comes back)
+        const parts = await folders(at, recipe, reach);
         await ok();
         const had = P.of(name), title = (had && had.title) || (proj && proj.name) || name;
-        const files = await packed(at, recipe, { pack: h.pack, reach, without: RECIPE, holds: (t) => o.vault.holds(t, Object.values((had || {}).secrets || {}).filter((s) => s.ok).map((s) => s.item)) }), sum = print(recipe, files);
+        const files = packed(parts, { pack: h.pack, reach, without: RECIPE, holds: (t) => o.vault.holds(t, Object.values((had || {}).secrets || {}).filter((s) => s.ok).map((s) => s.item)) }), sum = print(recipe, files);
         let came = '', least = ''; // (least: what the removed one needs, when that's more than this version does)
         for (let turn = 0; ; turn++) {
           const now = P.of(name), mine = now && now.id && x && now.id === x.id;

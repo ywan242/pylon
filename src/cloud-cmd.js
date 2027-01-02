@@ -8,6 +8,7 @@ const zlib = require('zlib');
 const { Refused } = require('./account');
 const { wait } = require('./cloud');
 const { SECRET_NAME } = require('./files');
+const { keys } = require('./cloud-project-files');
 const WORDS = require('./cloud-words');
 const PYLON = require('./cloud-pylon-cmd');
 const BACKUP = require('./cloud-backup-cmd');
@@ -171,7 +172,9 @@ function commands(o) {
   }
   async function files(opt, agent, ctx) {
     if (!opt.files) return '';
-    const p = pack(o.reach(opt.files, false, ctx), (f) => o.reach(f, false, ctx));
+    const at = o.reach(opt.files, false, ctx), one = fs.statSync(at, { throwIfNoEntry: false }), k = keys((t) => (o.vault ? o.vault.holds(t, []) : ''));
+    const p = pack(at, (f) => o.reach(f, false, ctx), { see: (f, b) => k.see('website', one.isDirectory() ? path.join(at, f) : at, b) });
+    k.stop('Anyone can read what’s on a website.');
     opt.choice.files = await cloud.upload(p.body, agent, { signal: ctx.signal });
     return `\n${p.n} ${p.n === 1 ? 'file' : 'files'}${p.left.length ? `, without ${p.left.slice(0, 8).join(', ')}${p.left.length > 8 ? ` and ${p.left.length - 8} more` : ''}` : ''}.`;
   }

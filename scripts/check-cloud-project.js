@@ -206,6 +206,25 @@ const TESTS = {
     // Its agent says what it is: then it's on no page.
     const w = world(); good(await w.pyl(['online', folder({ ...pages, ...CODE.backend, 'cloud.json': { name: 'shop', parts: { site: { kind: 'website', folder: '.' }, api: { kind: 'program', folder: 'backend', start: 'npm start' } } } })])); assert.deepStrictEqual(w.did('upload').map((u) => u.names), [['app.js', 'index.html'], ['index.js', 'package.json']]); w.close();
   },
+  async 'cloud.json with a program among the pages that no part names: it stops before anything, until that’s written down'() {
+    const files = { 'index.html': 'hi', 'lib/three/package.json': { scripts: { start: 'x' } }, 'lib/three/a.js': '', 'lib/three/b.db': 'x', 'backend/app.py': '', 'venv/a.py': '', '.gitignore': 'venv/\n' }, as = (site, more) => ({ name: 'shop', parts: { site: { kind: 'website', folder: '.', ...site }, ...more } });
+    const w = world(), d = folder({ ...files, 'cloud.json': as() }), put = (r) => fs.writeFileSync(path.join(d, 'cloud.json'), JSON.stringify(r));
+    for (const more of [[], ['--check'], ['--update']]) { const out = good(await w.pyl(['online', d, ...more]), 1); assert.match(out, /in that of site this looks like a program’s: backend, lib\/three\. .*"also_pages": \["backend","lib\/three"\]/); assert.match(out, /without asking the user/); }
+    put(as({ also_pages: ['./lib/'] })); assert.match(good(await w.pyl(['online', d]), 1), /a program’s: backend\. .*"also_pages": \["lib","backend"\]/);
+    for (const l of ['lib', [''], ['.'], ['../x'], ['/lib'], [1]]) { put(as({ also_pages: l })); assert.match(good(await w.pyl(['online', d]), 1), /site: “also_pages” is a list/); }
+    assert.deepStrictEqual([w.calls, w.cards], [[], []]);
+    // Written down: it goes, and only that. What's never on a page still isn't, and Cloud never hears of the word.
+    put(as({ also_pages: ['lib/'] }, { api: { kind: 'program', folder: 'backend', start: 'python app.py' } })); good(await w.pyl(['online', d]));
+    assert.deepStrictEqual([w.did('upload').map((u) => u.names), JSON.stringify(w.calls).includes('also_pages')], [[['index.html', 'lib/three/a.js', 'lib/three/package.json'], ['app.py']], false]); w.close();
+    // Not before a card of another kind either: one from another Mac.
+    const v = world(); good(await v.pyl(['online', shop()])); v.online.forget('shop'); v.cards.length = 0; good(await v.pyl(['online', folder({ ...files, 'cloud.json': as() }), '--update']), 1); assert.strictEqual(v.cards.length, 0); v.close();
+  },
+  async 'a website by itself: a key in a file stops it, by the file’s name'() {
+    const w = world(); good(await w.pyl(['online', shop()])); w.calls.length = 0;
+    const key = `sk_live_${'a1'.repeat(12)}`, d = folder({ 'index.html': 'hi', 'js/a.js': `k="${key}"`, 'js/b.js': 'made-up-by-pylon', 'js/c.js': 'made-up-stripe-value', 'js/map.js': `AIza${'b'.repeat(30)}` }), one = path.join(folder({ 'my.html': key }), 'my.html');
+    const out = good(await w.pyl(['change', 'shop', '--files', d]), 1); assert(out.includes(`${path.join(d, 'js/a.js')}: what looks like a key`) && out.includes(`${path.join(d, 'js/b.js')}: “MAIL_KEY” from the vault`), out); assert(!/c\.js|map\.js/.test(out) && !out.includes(key), out); // (an agent can't try out the user's own)
+    assert(good(await w.pyl(['change', 'shop', '--files', one]), 1).includes(`${one}: what looks like a key`)); assert.deepStrictEqual(w.calls, []); w.close();
+  },
   async 'never on a page: keys, a database or a copy of one, git’s own, node_modules, at any depth'() {
     const never = ['.env', '.env.local', 'prod.env', 'key.pem', 'id_rsa', 'credentials.json', '.git/config', '.npmrc', 'node_modules/a/i.js', 'data.sqlite', 'data.sqlite-wal', 'App.DB', 'a.sqlite3', 'dump.sql', 'dump.sql.gz', 'old.bak', 'redis.rdb'], files = { 'index.html': 'hi', 'css/a.css': '', '.well-known/a.txt': '' };
     for (const f of never) { files[f] = 'x'; files[`sub/${f}`] = 'x'; }

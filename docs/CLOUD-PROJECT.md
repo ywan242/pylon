@@ -25,6 +25,8 @@ Nothing of it shows, on screen or in the help, while the three services aren't s
 - Cut off anywhere, the same command goes on: what was sent is known by its print (`sent`), so it's only waited for.
 - No `cloud.json`: one is written from what's there (`guess`), and nothing goes online yet. Folders are found in capitals too. With what looks like a program's code
   among the pages (`codeIn`), none is written: the command says what it found, and the agent writes it. What it names as a program is on no page.
+- The same look (`folders`) is taken at what an agent wrote itself, before any card and before anything is sent: code among a website's pages that no part names stops it.
+  What's meant to be read by everyone is written down on the website: `"also_pages": ["lib/"]`. It's for Pylon alone, Cloud never gets it, and it lets no key, database or other part's folder through.
 - A removed one comes back with the same command: first as it was, with its data, then what's new. Of a copy Cloud doesn't say which
   programs it had, so its tier is named in the order: else Cloud would take a higher one at a fee nobody saw.
 - `order project --from` begins another one as one is. It goes the same way: the card, the secrets, the wait.
@@ -39,6 +41,7 @@ Nothing of it shows, on screen or in the help, while the three services aren't s
   A website goes without the folders of the other parts; in the same folder as one of them, it's refused.
   What didn't go is said, and what of it only git keeps back: a rule for libraries (`lib/`) may hold for a build folder too.
   A value of the vault in a file stops it, with the file's name. Only values the agent may know of are looked for, so it can't try out the user's others.
+  The same search (`keys`) is for a website ordered by itself with `--files`.
 
 ## Secrets
 
