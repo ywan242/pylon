@@ -74,8 +74,8 @@ class Online {
   // o: { account, cloud, asks, file, servers: { file, alarm } (cloud-server.js's known keys),
   //   vault: { find(task, entry) → { id, title, made }, look(id) → the same or null, value(id), used(id, name) },
   //   work(task): the project its conversation is on → { id, name }, or null, edits(project): its versions in Pylon, newest first → [{ id, name, by, at }],
-  //   tell(project): its page looks again }
-  // In the file, for each account and name: { id, project, title, task, secrets: { KEY: { item, title, ok } }, yes, sent, online, last, moved }
+  //   tell(project): its page looks again, line(task, { what: 'online' or 'domain', to, name, project }): in its conversation }
+  // In the file, for each account and name: { id, project, title, task, secrets: { KEY: { item, title, ok } }, yes, sent, online, last, moved, failed, lined }
   constructor(o) {
     this.o = o; this.waited = new Waited(ONCE); this.told = new Map(); this.seen = new Map();
     this.all = KEEP.readJson(o.file, {}, plain);
@@ -151,7 +151,10 @@ class Online {
     if (e.what === 'tier' && e.by_itself) this.keep(name, { moved: { tier: e.tier, fee: e.month_micros, at: Date.now() } });
     if (e.what === 'state' && ['gone', 'failed'].includes(e.state)) { this.keep(name, { id: '', online: null, last: null, moved: null, sent: null }); this.seen.delete(name); return waited; }
     if (e.what === 'health') this.keep(name, { last: { ...b.last, down: Date.now() } });
-    this.look(name);
+    // (Nobody waits for it: the user went back to it on its page, or its command is over.)
+    if (e.what === 'version' && !waited) this.keep(name, { sent: null, failed: null, online: { version: e.version, at: Date.now(), from: (b.sent || {}).at || '', by: (b.sent || {}).by || '' } });
+    if (e.what === 'version_failed' && !waited) this.keep(name, { sent: null, failed: { version: e.version, at: Date.now() } });
+    this.look(name, true);
     if (e.what !== 'secrets_needed' || waited) return waited;
     // (Its command is over. What the user allowed already goes now; only the rest is news for the agent.)
     const keys = [...new Set(Object.values(e.needs || {}).flat())], all = keys.length > 0 && keys.every((k) => this.may(name, k));
@@ -160,7 +163,7 @@ class Online {
   }
   // It's online with what was last sent (x: how it is now). at: which version of the project in Pylon that was.
   isOnline(name, x, task, at) {
-    this.keep(name, { id: x.id, yes: null, sent: null, moved: null, ...(task && { task }), online: { version: x.version, at: Date.now(), from: at || '', ...(task && { task }) } });
+    this.keep(name, { id: x.id, yes: null, sent: null, moved: null, failed: null, ...(task && { task }), online: { version: x.version, at: Date.now(), from: at || '', by: ((this.of(name) || {}).sent || {}).by || '' } });
     this.took(name, x);
   }
   took(name, x) {
@@ -169,16 +172,26 @@ class Online {
     const down = x.health === 'down' ? (Date.parse(x.health_since) || (b.last || {}).down || Date.now()) : 0;
     const last = { state: x.state, address: x.address || '', down };
     if (JSON.stringify(last) !== JSON.stringify(b.last)) this.keep(name, { last });
+    this.lines(name, x);
+  }
+  // A line in the conversation that put it online, once each: it's online, and it has a domain of the user's own.
+  lines(name, x) {
+    const b = this.of(name), had = (b.lined || {}).id === x.id ? b.lined.to : [];
+    if (!this.o.line || !b.task || !x.version || x.state !== 'running') return;
+    const l = [...(x.address ? [{ what: 'online', to: x.address.replace(/^https?:\/\//, '').replace(/\/+$/, '') }] : []), ...(x.domains || []).filter((d) => d.state === 'online').map((d) => ({ what: 'domain', to: d.domain }))].filter((y) => !had.includes(y.what === 'online' ? 'online' : y.to));
+    if (!l.length) return;
+    this.keep(name, { lined: { id: x.id, to: [...had, ...l.map((y) => (y.what === 'online' ? 'online' : y.to))] } });
+    for (const y of l) this.o.line(b.task, { ...y, name: b.title || name, project: b.project || '' });
   }
 
   /* ---------- For its page ---------- */
   names(project) { return Object.entries(this.mine()).filter(([, b]) => b.id && b.project === project).map(([n]) => n); }
   // In the left panel: 'ok', 'bad' (down), or '': not online.
   mark(project) { const l = this.names(project).map((n) => this.mine()[n].last).filter((x) => x && x.address !== undefined && !['creating', 'copy'].includes(x.state)); return l.some((x) => x.down) ? 'bad' : l.length ? 'ok' : ''; }
-  // Asks Cloud how it is. Several at once wait for the same answer.
-  look(name) {
+  // Asks Cloud how it is. Several at once wait for the same answer. anew: something has just happened, so an answer on its way is too old.
+  look(name, anew) {
     const had = this.seen.get(name);
-    if (had && had.now) return had.now;
+    if (had && had.now) return anew ? had.next = had.next || had.now.then(() => { had.next = null; return this.look(name); }) : had.now;
     const s = had || {}, b = this.of(name);
     this.seen.set(name, s);
     s.now = (async () => {

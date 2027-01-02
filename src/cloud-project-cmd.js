@@ -197,7 +197,7 @@ function commands(o, h) {
             const go = { agent, name, choices, ...((higher || need.tier || (c.new && want)) && { tier: higher ? want : c.new && want ? want : c.tier }) };
             const edits = proj ? await o.edits(proj.id).catch(() => []) : [], before = c.new ? 0 : x.version, from = (edits[0] || {}).id || '';
             const made = c.new ? await asks.buy('new', { ...go, offer: 'project', rate: c.rate }, ctx) : await asks.buy('change', go, ctx);
-            P.keep(name, { id: made.id, title, failed: null, ...(proj && { project: proj.id }), ...(ctx.task && { task: ctx.task }), sent: { print: sum, before, at: from } });
+            P.keep(name, { id: made.id, title, failed: null, ...(proj && { project: proj.id }), ...(ctx.task && { task: ctx.task }), sent: { print: sum, before, at: from, by: agent } });
             if (ctx.task && o.ordered) o.ordered(made.id, ctx.task);
             const r = await follow(name, { id: made.id, before, said: `Version ${before + 1} of ${name} was sent.`, ctx, more }), w = went(name, r, { done, first: c.new, what: `Version ${before + 1} of ${name}`, task: ctx.task, at: from, before });
             if (w.out) return w;

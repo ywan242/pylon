@@ -8,7 +8,7 @@ const AT_IT = 5 * 60000; // this Mac touched this recently: the page opens by it
 // o: { signWaits, prompt, answer, approvalWait, lateSaid, calledOff, sendPages, idle(): ms since this Mac was touched, mac(): its name when it's seen from another }
 function makeCards(o) {
   const cards = new Map(); // task and what → its card
-  // x: { task, signal, what, view(): { title, detail, label: of the button that opens, mac: for a phone }, open(): the page,
+  // x: { task, signal, what, view(): { title, detail, rows: what it's for, [[what, how much]], label: of the button that opens, mac: for a phone }, open(): the page,
   //   ready(): is it done, every: how often that's looked at (ms), still: don't open it by itself, stopped(): Not now,
   //   lasts: how long it stays (ms), when that's not as an approval does, gone(): nobody's to answer any more, it goes without a word,
   //   said: the user's words once it's done without its command, done: the card's line then, next: what the agent does then, when it isn't its command again }
@@ -34,7 +34,7 @@ function makeCards(o) {
       const v = x.view(), detail = [key.fault, v.detail].filter(Boolean).join(' '), now = JSON.stringify([v, detail]);
       if (now === drawn) return;
       drawn = now;
-      const old = id, card = { task: x.task, type: 'signin', tone: 'needs', from: '', state: '', title: v.title, detail, plain: true, mac: v.mac, said: { done: x.done, stop: 'You chose Not now' },
+      const old = id, card = { task: x.task, type: 'signin', tone: 'needs', from: '', state: '', title: v.title, detail, plain: true, ...(v.rows && { rows: v.rows }), mac: v.mac, said: { done: x.done, stop: 'You chose Not now' },
         buttons: [...(v.label ? [{ id: 'go', label: v.label, primary: true }] : []), { id: 'stop', label: 'Not now' }] };
       id = o.prompt(card, (c) => {
         if (c === 'refresh' || !id) return;

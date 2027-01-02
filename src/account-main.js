@@ -13,6 +13,7 @@ const { makeAsks } = require('./cloud-asks');
 const { Events } = require('./cloud-events');
 const { Pylons } = require('./cloud-pylon');
 const { Online, vaultFor } = require('./cloud-project');
+const { makePage } = require('./cloud-project-page');
 const MK = require('./made-keys');
 const { Kept, Keys } = require('./cloud-keys');
 const { deviceName } = require('./link');
@@ -23,12 +24,12 @@ const opened = [];
 let it = null, toast = () => {}, open = async () => {};
 
 // o: { settings, safe, reach(file, writing, ctx), tell(), log(how), toast, wake(task, { text, full }): tells an agent, hears(task): cloud-events.js's, devices, card: what account-card.js takes,
-//   vault, conns, projects: projects-main.js, wsOf(task), sendPages, pushState }
+//   vault, conns, projects: projects-main.js, wsOf(task), sendPages, pushState, reply(task, text), open(task), busy(task), newAgent(project) }
 function setUp(o) {
   const file = (n) => path.join(app.getPath('userData'), n), ask = (...a) => net.fetch(...a);
   open = async (url) => { if (test) opened.push(url); else await shell.openExternal(url); };
   const cards = makeCards(o.card);
-  let events = null, pylons = null, online = null;
+  let events = null, pylons = null, online = null, page = null;
   const account = new Account({ file: file('account.sealed'), safe: o.safe, fetch: ask, open, name: deviceName, where: () => o.settings.get('services'), tell: () => { o.tell(); cards.look(); if (pylons) pylons.changed(); if (events) events.look(); }, log: o.log });
   const cloud = new Cloud({ account, file: file('cloud-orders.json'), fetch: ask });
   const servers = { file: file('cloud-servers.json'), alarm: (name) => o.toast(`${name} has another key than before, so Pylon sent it nothing. Somebody may stand in between.`) };
@@ -42,9 +43,11 @@ function setUp(o) {
     devices: { read: (text) => (D.linkOpened(text) || {}).L || null, join: (L, id, name) => D.cloudJoin(L, id, name), has: (id) => !!D.homeOf(id), by: (id) => (id && (D.data.homes.find((h) => h.cloud === id) || {}).id) || '', show: (id) => D.show(id),
       aside: (id) => D.aside(id), hidden: (id) => D.data.away.some((h) => h.id === id), back: (id) => D.back(id), drop: (id) => D.forget(id), mark: (id, cloud) => D.mark(id, cloud) } });
   const vault = vaultFor(o.vault, MK, o.wsOf), edits = (id) => o.projects.projects().versions(id), work = (task) => { const p = o.projects.projectOf(o.conns.task(task)); return p && { id: p.id, name: p.name }; };
-  online = new Online({ account, cloud, asks, file: file('cloud-projects.json'), servers, vault, work, edits, tell: (id) => { o.sendPages('project', id); o.pushState(); } });
+  online = new Online({ account, cloud, asks, file: file('cloud-projects.json'), servers, vault, work, edits, tell: (id) => { o.sendPages('project', id); o.pushState(); },
+    line: (task, s) => { const t = o.conns.task(task); if (t) { o.conns.updateTask(task, { steps: t.steps.concat([{ kind: 'online', ...s, at: Date.now() }]) }); o.sendPages('tasks', null); } } });
+  page = makePage({ account, cloud, asks, online, projects: o.projects, conns: o.conns, reply: o.reply, open: o.open, busy: o.busy, newAgent: o.newAgent });
   D.on('reached', (h) => keys.reached(h));
-  it = { account, cloud, opener, events, pylons, online, cmd: commands({ pylons, online, vault, edits, work, account, cloud, opener, asks, open, reach: o.reach, ordered: (id, task) => events.ordered(id, task) }) };
+  it = { account, cloud, opener, events, pylons, online, page, cmd: commands({ pylons, online, vault, edits, work, account, cloud, opener, asks, open, reach: o.reach, ordered: (id, task) => events.ordered(id, task) }) };
   setTimeout(() => { events.look(); pylons.changed(); keys.start(); }, 10000).unref(); // (once Pylon is up: the conversations with a card are there then)
   o.settings.on('change', (k) => { if (String(k).startsWith('services')) { account.moved(); o.tell(); pylons.changed(); events.look(); } });
 }
@@ -86,6 +89,9 @@ const pylonsDo = (a) => (on() ? it.pylons.act(a) : { fault: { word: 'off', say: 
 // The user's projects online (cloud-project.js). projectOf: of Cloud's id, for others here → { id, name }, or null. Left panel: onlineMark.
 const online = () => (on() ? it.online : null);
 const projectOf = (id) => { const n = online(); return n ? n.projectOf(id) : null; };
+// Its page (cloud-project-page.js, view and act). The event project: look again.
+const onlinePage = (id) => (on() ? it.page.view(id) : null);
+const onlineDo = (a) => (on() ? it.page.act(a) : { fault: { word: 'off', say: 'Pylon’s cloud isn’t set up here.', needs: null } });
 const onlineMark = (project) => { const n = online(); return n ? n.mark(project) : ''; };
 
-module.exports = { online, projectOf, onlineMark, pylons, pylonsDo, setUp, on, cmd, account, who, took, view, act, opened };
+module.exports = { online, projectOf, onlineMark, onlinePage, onlineDo, pylons, pylonsDo, setUp, on, cmd, account, who, took, view, act, opened };
