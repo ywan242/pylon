@@ -432,7 +432,7 @@ function lib() {
   // A custom checkbox can draw its tick on an unnamed sibling and toggle the
   // native box from that sibling's listener. Keep the same hit path guard.
   function drawnTick(el, layers) {
-    if (!el.matches('input[type=checkbox]') || !layers.length) return false;
+    if (!el.matches('input[type=checkbox],input[type=radio]') || !layers.length) return false;
     const mark = layers[layers.length - 1];
     if (mark.parentElement !== el.parentElement || mark.textContent.trim()) return false;
     const named = '[aria-label],[aria-labelledby],[title],[alt],[role],[tabindex],a[href],button,input,select,textarea';
