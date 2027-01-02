@@ -338,8 +338,10 @@ function aiSchedule(agent) {
 async function aiSure(agent, t) {
   const st = await aiOwn(agent);
   if (!st || aiTrouble.get(agent) !== t) return;
-  OUT.look(t, st); aiSchedule(agent); aiChanged();
+  OUT.look(t, st); aiSchedule(agent); aiChanged(); if (t.sure) aiSaid();
 }
+// (A Settings page that's open said it was connected: its row offers the sign-in now, or no more.)
+const aiSaid = () => agentStatus().then((s) => sendPages('status', s)).catch(() => {});
 const aiOwn = (agent) => agentStatus(true).then((s) => { const x = s[agent] || {}; return { found: !!x.found, signedIn: !!(x.auth && x.auth.signedIn) }; }).catch(() => null);
 // The same there: one looks at a time, and one goes first, whoever says it's back (a sign-in that ended, the time that's up).
 async function aiLookThere(agent, t) {
@@ -349,7 +351,8 @@ async function aiLookThere(agent, t) {
     if (st && !aiTrying(t)) {
       if (OUT.back(t, st)) { if (t.sure !== 'refused') OUT.signed(t); aiTry(agent); aiChanged(); return; }
       if (!st.found || !st.signedIn) t.signed = false;
-      OUT.look(t, st); aiChanged();
+      const was = t.sure;
+      OUT.look(t, st); aiChanged(); if (t.sure !== was) aiSaid();
     }
   }
   aiSchedule(agent);
@@ -386,6 +389,7 @@ function aiClear(agent) {
   clearTimeout(t.timer);
   aiTrouble.delete(agent);
   trace('ai ' + agent, 'back');
+  if (OUT.here && t.sure) aiSaid();
   for (const [id, k] of t.tasks) if (id !== t.probe) aiGo(id, k);
   aiChanged();
 }

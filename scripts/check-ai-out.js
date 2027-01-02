@@ -23,7 +23,7 @@ const AI = { found: true, signedIn: true, says: '' }; // says: the error each tu
 const noted = [], pinged = [], runs = {}, given = {};
 const { explain } = require('../src/claude');
 const load = Module._load, src = path.join(__dirname, '..', 'src');
-let away = true, using = [], idle = 1e7;
+let status = null, away = true, using = [], idle = 1e7;
 Module._load = function (name, from) {
   if (name === 'electron') return { app: { getPath: () => dir, getAppPath: () => dir }, shell: {}, powerMonitor: { getSystemIdleTime: () => idle / 1000 }, Notification: class { static isSupported() { return true; } } };
   if (from && from.filename.startsWith(src)) {
@@ -52,7 +52,7 @@ function runTask(t, text) {
 const sign = { claude: Object.assign(new EventEmitter(), { now: () => null }), codex: Object.assign(new EventEmitter(), { now: () => null }), antigravity: { now: () => null } };
 const devices = { home: { using: () => [], seated: () => [], note: (x) => { noted.push(x); return { on() {}, show() {}, close() {} }; } }, phones: { tell() {}, wants: () => true, using: () => using, ping: (x) => pinged.push(x) } };
 const ws = { of: () => ({ name: 'Personal' }) }, one = { q: 'x', task: 'z', at: 1 }, needsList = () => [one];
-A.take({ trace() {}, sendPages() {}, pushState() {}, TEST_COPY: true, taskRunners: runners, conns, findAgy: async () => ({ ok: false }), agyAuth: async () => ({}), settings: { get: (k) => ({ agent: 'claude', models: {}, efforts: {} }[k]) }, mcp: { port: 1 }, signIns: sign, conf: { token: '' }, signInTabs: {}, checkSetup() {}, lastTurn, runTask, sendQueued: (id) => { const t = conns.task(id); const q = t.queue; t.queue = []; runTask(t, q.join()); } });
+A.take({ trace() {}, sendPages: (what, v) => { if (what === 'status') status = v.claude.auth.signedIn; }, pushState() {}, TEST_COPY: true, taskRunners: runners, conns, findAgy: async () => ({ ok: false }), agyAuth: async () => ({}), settings: { get: (k) => ({ agent: 'claude', models: {}, efforts: {} }[k]) }, mcp: { port: 1 }, signIns: sign, conf: { token: '' }, signInTabs: {}, checkSetup() {}, lastTurn, runTask, sendQueued: (id) => { const t = conns.task(id); const q = t.queue; t.queue = []; runTask(t, q.join()); } });
 F.take({ aiTrouble: A.aiTrouble, aiKey: A.aiKey, aiLook: A.aiLook, agentStatus: A.agentStatus, signIns: sign, taskName: (t) => t.name, sendPages() {}, devices, needsList, file: (n) => path.join(dir, n), conns, workspaces: ws, wsOfTask: () => 'personal' });
 N.take({ usedThere: () => null, inFront: () => false, conns, devices, needsNow: () => false, waitsFor: () => null, runAsk: () => null, openNow: () => false });
 global.win = null;
@@ -100,8 +100,8 @@ async function server() {
   await until(() => rows().length, 'asked at the second');
   assert.equal(runs.Travel, 2);
   assert.equal((await A.agentStatus()).claude.auth.signedIn, false); assert.equal((await A.agentStatus(true)).claude.auth.signedIn, true);
-  await wait(150); assert.equal(runs.Travel, 2, 'not every 20 s');
-  signIn(); await until(() => conns.task('Travel').status === 'done', 'goes on'); assert.deepEqual([runs.Travel, noted.length], [3, 1]);
+  await wait(150); assert.equal(runs.Travel, 2, 'not every 20 s'); assert.equal(status, false, 'an open Settings page hears it');
+  signIn(); await until(() => conns.task('Travel').status === 'done', 'goes on'); assert.deepEqual([runs.Travel, noted.length], [3, 1]); await until(() => status === true, 'and that it works');
   // …signed in, and refused all the same: asked again, told no more.
   anew({ says: SAYS }); runTask(job('Travel')); await until(() => rows().length, 'asked');
   signIn(); AI.says = SAYS; await until(() => runs.Travel === 3 && conns.task('Travel').status === 'waits' && rows().length, 'asked again'); assert.equal(noted.length, 1);
