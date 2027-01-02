@@ -167,7 +167,7 @@ class AntigravityRunner extends Base {
     const started = Date.now();
     const env = Object.assign({}, c.env, { AGY_CLI_AUTO_COMPACT_OVERRIDE: String(LEAN.other.at) }, this.pyl.env, { // (shortened there: src/lean.js)
       PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH });
-    const [cmd, argv] = own ? seatbelt.wrap(c.path, args, this.pyl) : [c.path, args];
+    const [cmd, argv] = own ? seatbelt.wrap(c.path, args, this.pyl, 'antigravity') : [c.path, args];
     if (this.halted()) return;
     this.from = this.conversationId || 'new'; this.model = model;
     const proc = startAgent('antigravity', c.path, cmd, argv, { cwd: this.cwd, env, stdio: ['ignore', 'pipe', 'pipe'] }, this.start.bind(this));

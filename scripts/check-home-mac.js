@@ -30,7 +30,7 @@ module.exports = ({ root, HOME, ok, sandbox }) => {
     const h = path.join(root, full ? 'mac full' : 'mac bare'), at = (n) => path.join(h, n), put = (n, text) => { fs.mkdirSync(path.dirname(at(n)), { recursive: true }); fs.writeFileSync(at(n), text); }, where = full ? 'there' : 'not there';
     fs.mkdirSync(at('Library'), { recursive: true }); process.env.HOME = h;
     if (full) {
-      for (const x of HOME.LIST()) if (/(^|\/)(hooks|skills|agents|commands|plugins|rules|output-styles|workflows|prompts|LaunchAgents|fish|git|\.agents|\.\w+_sessions)$/.test(x.at)) put(x.at + '/one', 'mine'); else put(x.at, '# mine\n');
+      for (const x of HOME.LIST()) if (/(^|\/)(hooks|skills|agents|commands|plugins|rules|sidecars|output-styles|workflows|prompts|LaunchAgents|fish|git|\.agents|\.\w+_sessions)$/.test(x.at)) put(x.at + '/one', 'mine'); else put(x.at, '# mine\n');
       // The person's dotfiles kept together, a folder of them too, and what those name.
       fs.rmSync(at('.zshrc')); fs.rmSync(at('.config'), { recursive: true }); put('dot/git/config', '[include]\n  path = ~/.git-work\n[core]\n  hooksPath = ~/.hooks\n'); fs.symlinkSync('dot', at('.config'));
       put('dot/zshrc', 'export ZSH="$HOME/.oh-my-zsh"\nsource $ZSH/oh-my-zsh.sh\nfor f in ~/.zshrc.d/*.zsh; do\n  source "$f"\ndone\nfor d in ~/projects/*; do echo "$d"; done\n[ -f ~/.fzf.zsh ] && source ~/.fzf.zsh\n'); fs.symlinkSync('zlink', at('.zshrc')); fs.symlinkSync('dot/zshrc', at('zlink'));
@@ -53,6 +53,9 @@ module.exports = ({ root, HOME, ok, sandbox }) => {
     const now = () => tree(h).filter((x) => !before.includes(x)).join(', ');
     HOME.ready(); ok(now() === (full ? '' : '.config folder'), `on a Mac (${where}) Pylon made: ${now()}`);
     HOME.ready('codex'); ok(now() === (full ? '' : '.codex folder, .config folder'), `on a Mac (${where}) Pylon made for Codex: ${now()}`);
+    HOME.ready('antigravity'); ok(now() === (full ? '' : '.codex folder, .config folder, .gemini folder, .gemini/antigravity-cli folder, .gemini/config folder'), `on a Mac (${where}) Pylon made for Antigravity: ${now()}`);
+    for (const n of ['antigravity-cli/conversations/a.db', 'antigravity-cli/antigravity-oauth-token', 'antigravity-cli/log/a.log', 'config/projects/a.json']) ok(!HOME.refused(at('.gemini/' + n)), `on a Mac (${where}) Antigravity’s own ~/.gemini/${n} is closed`);
+    for (const n of ['GEMINI.md', 'config/hooks.json', 'config/mcp_config.json', 'antigravity-cli/plugins/a/hooks.json', 'antigravity-cli/settings.json']) ok(HOME.refused(at('.gemini/' + n)), `on a Mac (${where}) ~/.gemini/${n}, which Antigravity obeys, is open`);
     ok(HOME.forMac().shut.includes(at(full ? 'dot/git' : '.config/git')) && !HOME.forMac().names.includes(at('.config')) === !full, `on a Mac (${where}) git’s settings are open in ~/.config`);
     if (!full) for (const d of ['.config', '.codex']) ok(!HOME.refused(at(d + '/gh/hosts.yml')), `on a Mac what’s free in ~/${d} is closed`);
     before = tree(h); ({ shut, names } = HOME.forMac());
@@ -68,7 +71,7 @@ module.exports = ({ root, HOME, ok, sandbox }) => {
         full ? run('/bin/sh', '-c', 'cd ~; echo x > .config/free || echo not free; rm .config/free; { rm .config || mv .config c2 || ln -sfn . .config; } 2>/dev/null && echo .config, a link; { mv dot dot2 || mv .oh-my-zsh o2; } 2>/dev/null && echo what a link leads to; true') : '',
         run('/bin/sh', '-c', `mv "${h}" "${h}2" 2>/dev/null && echo home moved; true`)].join('');
       ok(!got, `an agent (${who}) got in:\n    ${got.trim().split('\n').slice(0, 12).join('\n    ')}`);
-      ok(run('/bin/sh', '-c', 'echo x > ~/free && echo x > ~/.npmrc && echo x > ~/.local/bin/x && mkdir -p ~/.cache/x ~/.local/share/x ~/Library/x ~/projects/y/.git/hooks && echo x > ~/projects/y/.git/hooks/pre-commit && rm -rf ~/free ~/.npmrc ~/.local/bin/x ~/.cache/x ~/.local/share ~/Library/x ~/projects/y && echo free') === 'free\n', `what’s free isn’t (${who})`);
+      ok(run('/bin/sh', '-c', 'echo x > ~/free && echo x > ~/.npmrc && echo x > ~/.local/bin/x && mkdir -p ~/.cache/x ~/.local/share/x ~/Library/x ~/projects/y/.git/hooks && echo x > ~/projects/y/.git/hooks/pre-commit && echo x > ~/.gemini/config/projects.x && echo x > ~/.gemini/antigravity-cli/x && rm -rf ~/.gemini/config/projects.x ~/.gemini/antigravity-cli/x ~/free ~/.npmrc ~/.local/bin/x ~/.cache/x ~/.local/share ~/Library/x ~/projects/y && echo free') === 'free\n', `what’s free isn’t (${who})`);
       fs.rmSync(mine, { recursive: true, force: true });
       const now = tree(h), off = now.filter((x) => !before.includes(x)).concat(before.filter((x) => !now.includes(x)).map((x) => 'gone: ' + x));
       ok(!off.length, `a closed file was changed (${who}): ${off.slice(0, 8).map((x) => x.slice(0, 90)).join(' | ')}`);

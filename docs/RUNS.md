@@ -82,15 +82,19 @@ settings only (`--setting-sources user`: `THEIRS`, src/claude.js). Pylon's hooks
 
 ## What starts by itself from the home folder, on a Mac
 
-What the shell, git, macOS, Claude Code and Codex run or obey in the home folder (`~/.zshrc`, `~/.gitconfig`,
+What the shell, git, macOS, Claude Code, Codex and Antigravity run or obey in the home folder (`~/.zshrc`, `~/.gitconfig`,
 `~/Library/LaunchAgents`, `~/.claude`, `~/.codex`…) is only to be read for agents and all they start: written there, it runs
 outside every sandbox. `src/home-closed.js` has the one list, a server's too (docs/SERVER.md), `src/home-mac.js` how a Mac takes it.
 
 - None of them is made or moved: a Mac's sandbox goes by path, so one that isn't there is closed too. So is the making of a folder
   above it that isn't there (`~/.claude`): it could be made elsewhere, with such a file in it, and get that name.
-- Two such folders Pylon makes itself, empty, before an agent starts (`ready`): `~/.config`, where gh and many more keep their
-  settings, and `~/.codex` for Codex, which doesn't start without. Claude Code makes `~/.claude`, outside. Only where there's nothing at all,
-  and in the account's own home folder only by the person's Pylon, never by a copy or a script.
+- A few such folders Pylon makes itself, empty, before an agent starts (`ready`): `~/.config`, where gh and many more keep their
+  settings; `~/.codex` for Codex; `~/.gemini`, its `config` and its `antigravity-cli` for Antigravity. Those two don't start
+  without. Claude Code makes `~/.claude`, outside. Only where there's nothing at all, and in the account's own home folder only
+  by the person's Pylon, never by a copy or a script.
+- Of `~/.gemini` only what Antigravity obeys is closed (hooks, MCP servers, plugins, skills, rules, instructions, settings), as its
+  program runs in the box whole: its sign-in, conversations, projects and log are its own to write. What it would save to a
+  closed file itself (an MCP server or plugin added by an agent's command) fails; in the person's terminal it works.
 - A file that's a link is closed where it leads, and the links on the way stay as they are. What `.zshrc` takes in from
   the home folder (`named`, `loops`) is closed as well; what can't be told from its text isn't.
 - Codex and Antigravity have it round them whole (`src/seatbelt.js`), Claude Code round its commands (`forClaude`), with rules

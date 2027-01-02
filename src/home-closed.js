@@ -4,9 +4,10 @@
 // limits, so for agents and all they start it's only to be read. Nothing else of the home folder is: what's here says
 // what obeys it. One list for a server (bubble.js) and a Mac (seatbelt.js, and Claude Code's own sandbox).
 // The person's own terminal, the Run button, and Pylon putting in or updating an AI have no sandbox, so they write there.
-// On a Mac, the person's own computer, only what starts by itself is closed (the shell's files, git's settings, what Claude
-// and Codex obey, launchd's), not the programs on the PATH or what npm and curl obey (on: SERVER). Nothing of it is made or moved
-// there: its sandbox goes by paths, so it closes one that isn't there too. Only two empty folders are made (ready).
+// On a Mac, the person's own computer, only what starts by itself is closed (the shell's files, git's settings, what Claude,
+// Codex and Antigravity obey, launchd's), not the programs on the PATH or what npm and curl obey (on: SERVER). Nothing of
+// it is made or moved there: its sandbox goes by paths, so it closes one that isn't there too. Only a few empty folders
+// are made (ready).
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -24,6 +25,7 @@ const MADE = 'Made by Pylon, so that no agent can put one here. Yours to change.
 const sh = (rest) => `# ${MADE}\n${rest || ''}`;
 const SHELL = 'the shell runs it as it starts', GIT = 'git obeys it, and can be told there to run a program', PROGRAM = 'programs are looked for there first';
 const CLAUDE = 'Claude Code obeys it (hooks, tools, what it’s told)', CODEX = 'Codex obeys it (hooks, tools, what it’s told)';
+const AGY = 'Antigravity obeys it (hooks, tools, what it’s told)';
 const WINDOW = 'Pylon’s own window loads the programs named there';
 const list = (names, why, make) => names.map((at) => ({ at, why, make }));
 // on: where it counts, when not in both.
@@ -80,6 +82,14 @@ const ALL = () => [
   // its: that AI's program writes there itself (Codex, the skills it comes with); its agent can't all the same (forCodex).
   // Not on a Mac, where program and agent have one box: Codex goes on without, and puts them in when Pylon asks it something, outside.
   { at: '.codex/skills', why: CODEX, make: DIR, ...(mac() ? {} : { its: 'codex' }) },
+
+  // Antigravity isn't on a server yet. Each of these it ran or read in a made-up home, from both folders (agy 1.6.7; `agy
+  // models`, which Pylon runs outside, starts what mcp_config.json names); of config.json, sidecars and settings.json its
+  // documentation says it. The rest of ~/.gemini is its own to write: its sign-in, what it remembers, its projects, its log.
+  ...only(MAC, [
+    ...list(['.gemini/config', '.gemini/antigravity-cli'].flatMap((d) => ['hooks.json', 'mcp_config.json', 'plugins', 'plugins.json', 'skills', 'skills.json', 'rules', 'rules.json', 'agents'].map((n) => `${d}/${n}`)), AGY),
+    ...list(['.gemini/GEMINI.md', '.gemini/AGENTS.md', '.gemini/config/GEMINI.md', '.gemini/config/AGENTS.md', '.gemini/skills', '.gemini/config/config.json', '.gemini/config/sidecars', '.gemini/antigravity-cli/settings.json'], AGY),
+  ]),
 ];
 
 /* ---------- What those name themselves ---------- */
@@ -147,14 +157,15 @@ function closed(ai) {
 }
 
 // A folder above these that isn't there can't be made by an agent (home-mac.js). So Pylon makes ~/.config before an agent starts:
-// many Macs have none, and gh and many more keep their settings in it. And ~/.codex for Codex, which has the box round it whole
-// and doesn't start without; Claude Code makes its own, outside. Only where there's nothing, not even a link that leads nowhere.
+// many Macs have none, and gh and many more keep their settings in it. And ~/.codex for Codex, ~/.gemini and its two for
+// Antigravity, which have the box round them whole and can't make them in it; Claude Code makes its own, outside.
+// Only where there's nothing, not even a link that leads nowhere.
 // In the account's own home folder only for the person's Pylon, which says so as it starts (theirs, main.js): no script does, nor a copy.
 let THEIRS = false;
 const theirs = () => { THEIRS = true; };
 function ready(ai) {
   if (!mac() || !(THEIRS || mayMake())) return;
-  for (const n of ['.config', ...(ai === 'codex' && !ENV.CODEX_HOME ? ['.codex'] : [])]) {
+  for (const n of ['.config', ...(ai === 'codex' && !ENV.CODEX_HOME ? ['.codex'] : []), ...(ai === 'antigravity' ? ['.gemini', '.gemini/config', '.gemini/antigravity-cli'] : [])]) {
     const p = path.join(home(), n);
     try { fs.lstatSync(p); } catch (e) { if (e.code === 'ENOENT') try { fs.mkdirSync(p, { mode: 0o700 }); } catch (x) { /* made meanwhile, or not to be made: closed, as it was */ } }
   }
