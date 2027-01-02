@@ -16,8 +16,9 @@ function commands(o, settled) {
   // Only a copy is left of it: said how it comes back, as Cloud's own sentence speaks of its calls.
   async function change(what, content, more) {
     try { return await cloud.change('cloud', what, content, more); } catch (e) {
-      const x = e.word === 'not_ready' && await cloud.get('cloud', 'show', { name: content.name }, more).catch(() => null);
+      const x = (e.word === 'not_ready' || what === 'restore') && await cloud.get('cloud', 'show', { name: content.name }, more).catch(() => null);
       if (x && x.state === 'copy') throw new Refused('only_copy', `Only a copy of ${x.name} is left. This brings it back: ${brings(x)}`);
+      if (x && x.kind === 'pylon' && what === 'restore') throw new Refused('own_key', `A Pylon’s backup is opened with the user’s own key, so it isn’t put back in place. Remove ${x.name} (its last backup is kept), then begin a new one with it: ${brings(x)}`);
       throw e;
     }
   }
