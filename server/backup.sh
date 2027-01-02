@@ -20,7 +20,7 @@ say() {
     --argjson size "${3:-0}" --argjson added "${4:-0}" --arg id "${5:-}" '{$ok, $why, $when, $good, $good_id, $took, $size, $added, $id}' > "$last.new" &&
     chmod 644 "$last.new" && sync "$last.new" && mv "$last.new" "$last" && sync "$STATE"
 }
-fail() { say false "$1"; echo "The backup failed: $1" >&2; exit 1; }
+fail() { ! lost || set -- "$LOST"; say false "$1"; echo "The backup failed: $1" >&2; exit 1; }
 
 # From pylon-backup-failed.service: it was stopped, or never began (a key that's missing).
 if [ "${1:-}" = ended ]; then
@@ -39,14 +39,15 @@ say false "It hasn’t finished."
 keys=${CREDENTIALS_DIRECTORY:-/none}
 [ -s "$keys/vault-key" ] && [ -s "$keys/backup-key" ] || fail "It wasn’t handed its keys: run it as its service."
 export RESTIC_PASSWORD_FILE=$keys/backup-key
-storage "$keys/storage-key" || fail "The storage’s key couldn’t be had."
 home=$(getent passwd "$USER_" | cut -d: -f6); data=$home/.config/Pylon copies=$home/.config/Pylon/backup-copies
 [ -n "$home" ] || fail "There’s no user $USER_ here."
 parts() { as_him "${PYLON_BACKUP_COPYING:-1h}" env -i HOME="$home" ELECTRON_RUN_AS_NODE=1 "$APP/node_modules/electron/dist/electron" "$APP/server/backup-parts.js" "$@"; }
 run=$(mktemp -d /run/pylon-backup.XXXXXX) || fail "There’s no room in /run."
-trap 'rm -rf "$run" "$STATE"/seen.*; as_him 60 rm -rf "$copies"' EXIT
+HOLD=$run/storage
+trap 'let_go; rm -rf "$run" "$STATE"/seen.*; as_him 60 rm -rf "$copies"' EXIT
 trap 'exit 143' TERM INT
 
+storage "$keys/storage-key" || fail "The storage’s key couldn’t be had."
 why=$(opened "$errors") || fail "$why"
 take_keys "$run" || echo "Who can open the backups couldn’t be said." >&2
 
@@ -66,18 +67,19 @@ tr '\0' '\n' < "$run/left" | LC_ALL=C sed 's/[\\*?[]/\\&/g; s/\$/$$/g' > "$run/l
 
 # A program with the home folder (only to read), the backups, and nothing else of this machine: no key, no /etc, no /proc. A
 # link that leads out of the home folder leads nowhere. restic's own key comes in by its input, and is in no file there.
-# Backups elsewhere: then restic has the network, what it needs to find and trust that place, and the storage's key as
-# variables (by a pipe: a command line is anyone's to read). It calls only that place; the clouds' own address for a machine's
+# Backups elsewhere: then restic has the network, what it needs to find and trust that place, and the folder with the storage's
+# key, where a new one comes when it ends ("storage" in backup-lib.sh). It calls only that place; the clouds' own address for a machine's
 # keys is closed by the service. Nothing else here ever has the network.
 # (aa-exec: with a profile Ubuntu has for bwrap, not in use by itself, what runs in it couldn't read that user's files.)
 boxed() {
   local way=(--unshare-net)
-  if [[ $1 = /usr/bin/restic && $WHERE = s3:* ]]; then way=(--ro-bind /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt --ro-bind "$(readlink -f /etc/resolv.conf)" /etc/resolv.conf --ro-bind /etc/hosts /etc/hosts)
+  if [[ $1 = /usr/bin/restic && $WHERE = s3:* ]]; then way=(--ro-bind /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt --ro-bind "$(readlink -f /etc/resolv.conf)" /etc/resolv.conf --ro-bind /etc/hosts /etc/hosts
+    --ro-bind "$HOLD" "$HOLD" --setenv AWS_SHARED_CREDENTIALS_FILE "$AWS_SHARED_CREDENTIALS_FILE" --setenv AWS_DEFAULT_REGION "${AWS_DEFAULT_REGION:-}")
   elif [[ $WHERE != s3:* ]]; then way+=(--bind "$WHERE" "$WHERE"); fi
-  aa-exec -p unconfined -- bwrap --clearenv --args 10 --setenv RESTIC_REPOSITORY "$WHERE" --setenv RESTIC_CACHE_DIR "$RESTIC_CACHE_DIR" --unshare-pid --unshare-ipc --die-with-parent --cap-add CAP_DAC_READ_SEARCH \
+  aa-exec -p unconfined -- bwrap --clearenv --setenv RESTIC_REPOSITORY "$WHERE" --setenv RESTIC_CACHE_DIR "$RESTIC_CACHE_DIR" --unshare-pid --unshare-ipc --die-with-parent --cap-add CAP_DAC_READ_SEARCH \
     --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --dev /dev --tmpfs /tmp --ro-bind "$home" "$home" \
     "${way[@]}" --bind "$RESTIC_CACHE_DIR" "$RESTIC_CACHE_DIR" --ro-bind-data 8 /take --ro-bind-data 9 /leave \
-    --chdir / "$@" 8<"$run/take" 9<"$run/leave" 10< <([ "$1" != /usr/bin/restic ] || for v in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_DEFAULT_REGION; do [ -z "${!v:-}" ] || printf '%s\0' --setenv "$v" "${!v}"; done)
+    --chdir / "$@" 8<"$run/take" 9<"$run/leave"
 }
 # seen <before|after>: all that should be in it, looked up without the lists above but for where to look: what isn't hidden
 # in the home folder, and "take". No sockets, as restic has none. With each its number and when it was made: a new file
@@ -106,11 +108,11 @@ elif [ "$code" != 0 ]; then fail "$(words "$errors")"; fi
 id=$(jq -r '.snapshot_id // empty' <<<"$out")
 [ -n "$id" ] || fail "restic didn’t say what it made."
 seen after
-fresh || fail "It’s made, but the storage’s key couldn’t be had again to check it."
 
 # Is it one that can be put back? The vault is in it (its key was looked at above), and what's kept is whole.
 ! as_him 60 test -e "$data/vault.bin" || [ "$(restic dump "$id" "$data/vault.bin" 2>"$errors" | wc -c)" -gt 0 ] || fail "The vault isn’t in it."
 for f in take made.json; do restic dump -q "$id" "$copies/$f" 2>"$errors" | cmp -s - "$run/$f" && continue
+  [ ! -s "$errors" ] || fail "It’s made, but couldn’t be looked at: $(words "$errors")"
   restic forget -q "$id" 2>/dev/null # (or it would be the newest, the one restore.sh takes)
   fail "The list of what’s in it was changed while it was made, so it couldn’t be put back. The one before is still there."
 done

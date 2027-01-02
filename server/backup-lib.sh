@@ -1,35 +1,64 @@
 # What backup.sh, restore.sh and backups.sh share (sourced by them): where the backups are, and what opens them.
 # $CONF is written by "backups.sh place": PYLON_BACKUPS, a folder or s3:https://<host>/<bucket>/<folder>; PYLON_BACKUP_REGION,
 # where a seller wants one; PYLON_BACKUP_CLEAR=no, where the storage lets this machine clear nothing.
-# On a rented machine ($CLOUD is there) "pylon-root storage" says all of it instead, with a key for a few hours.
+# On a rented machine ($CLOUD is there) "pylon-root storage" says all of it instead, with a key that ends soon.
 export HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin
 CONF=${PYLON_BACKUP_CONF:-/etc/pylon-backup.conf} KEYS=${PYLON_KEYS:-/etc/credstore.encrypted} STATE=${PYLON_BACKUP_STATE:-/var/lib/pylon-backup}
 CLOUD=${PYLON_CLOUD:-/etc/pylon-cloud.json} ROOT=${PYLON_ROOT:-/usr/local/sbin/pylon-root} WAITS=${PYLON_WAITS:-/var/lib/pylon-daemon/waits}
 USER_=${PYLON_USER:-pylon} APP=${PYLON_APP:-/opt/pylon/current}
 [ ! -f "$CONF" ] || . "$CONF"
 WHERE=${PYLON_BACKUPS:-/var/backups/pylon}
+HOLD=/none # (each script says: a folder in its own, in /run)
 a_place() { [[ $1 =~ ^(/|s3:)[A-Za-z0-9._:/-]+$ && ! $1/ =~ /\.\.?/ ]]; }
 
-# storage <file>: finds the place, and puts the storage's key in the environment, as restic takes it from nowhere else that
-# isn't a file on the disk. The file: a name on the first line, a secret on the second. Not read where Cloud gives one.
+# storage <file>: finds the place, and puts the storage's key where restic and rclone find it: in $HOLD, a folder in memory that's
+# only root's. They read it again before it ends, by themselves: so it says "run this to have the key", as that's the one
+# way in which a file can say when that is. The file: a name on the first line, a secret on the second. Not read where Cloud gives one.
 storage() {
-  unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_DEFAULT_REGION; lasts=''
+  unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_DEFAULT_REGION AWS_SHARED_CREDENTIALS_FILE
+  let_go; mkdir -p "$HOLD"
   if [ -e "$CLOUD" ]; then
     # (Cloud out of reach for a moment shouldn't cost a night's backup.)
-    local said i; for i in 1 2 3; do said=$("$ROOT" storage 2>/dev/null) && break; [ $i != 3 ] || return 1; sleep 10; done
-    { read -r WHERE; read -r PYLON_BACKUP_REGION; read -r AWS_ACCESS_KEY_ID; read -r AWS_SECRET_ACCESS_KEY; read -r AWS_SESSION_TOKEN; read -r lasts; } \
-      < <(printf %s "$said" | jq -r '.place, .region, .key, .secret, .session, .until | . // "" | tostring | gsub("[\n\r]"; "")') || return 1
-    [[ $WHERE == s3:* ]] && a_place "$WHERE" && [ -n "$AWS_SECRET_ACCESS_KEY" ] || return 1
+    local i; for i in 1 2 3; do cloud_key && break; [ $i != 3 ] || return 1; sleep 10; done
     PYLON_BACKUP_CLEAR=''
-  elif [ -s "$1" ]; then { read -r AWS_ACCESS_KEY_ID; read -r AWS_SECRET_ACCESS_KEY; } < "$1"
+    keep $$ 7>&- </dev/null >/dev/null 2>&1 & keeper=$!
+  elif [ -s "$1" ]; then jq -Rne '[inputs | gsub("^\\s+|\\s+$"; "")] | select(.[0] != "" and (.[1] // "") != "") | {Version: 1, AccessKeyId: .[0], SecretAccessKey: .[1], SessionToken: "", Expiration: "2100-01-01T00:00:00Z"}' < "$1" > "$HOLD/key" || return 1
   else [[ $WHERE != s3:* ]] || return 1; fi
-  [ -z "${AWS_ACCESS_KEY_ID:-}" ] || export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
-  [ -z "${AWS_SESSION_TOKEN:-}" ] && unset AWS_SESSION_TOKEN || export AWS_SESSION_TOKEN
+  if [[ $WHERE == s3:* ]]; then
+    printf '[default]\ncredential_process = /usr/bin/cat %s/key\n' "$HOLD" > "$HOLD/credentials"; export AWS_SHARED_CREDENTIALS_FILE=$HOLD/credentials
+  fi
   [ -z "${PYLON_BACKUP_REGION:-}" ] || export AWS_DEFAULT_REGION=$PYLON_BACKUP_REGION
   export RESTIC_REPOSITORY=$WHERE
 }
-# A key for a few hours that ends within the next one: another. (A first backup can take long.)
-fresh() { [ -z "${lasts:-}" ] || [ "$(date -d "$lasts" +%s 2>/dev/null || echo 0)" -gt $(($(date +%s) + 3600)) ] || storage ''; }
+# A key from Cloud, in place of the one before. It's for the same place, or it's of no use to what's at work: $1, when there's one.
+# (Never in a command's words, which are anyone's to read.)
+cloud_key() {
+  local said where region ends
+  said=$(timeout -k 5 60 "$ROOT" storage 2>/dev/null) || return 1
+  { read -r where; read -r region; read -r ends; } < <(printf %s "$said" | jq -r '.place, .region, .until | . // "" | tostring | gsub("[\n\r]"; "")') || return 1
+  [[ $where == s3:* ]] && a_place "$where" && [[ -z "${1:-}" || $where == "$1" ]] && ends=$(date -d "$ends" +%s 2>/dev/null) && [ "$ends" -gt "$(date +%s)" ] || return 1
+  printf %s "$said" | jq -e --arg ends "$(date -u -d "@$ends" +%Y-%m-%dT%H:%M:%SZ)" 'select(.key and .secret) | {Version: 1, AccessKeyId: .key, SecretAccessKey: .secret, SessionToken: (.session // ""), Expiration: $ends}' > "$HOLD/key.new" &&
+    mv "$HOLD/key.new" "$HOLD/key" || return 1
+  WHERE=$where PYLON_BACKUP_REGION=$region lasts=$ends
+}
+# keep <pid>: beside that script for as long as it's there: a new key when half the time of the last is over, so that restic, which
+# reads it again after four fifths, and rclone, at its end, find one. None to be had until it ended: they're stopped, as each
+# would go on asking for a quarter of an hour, for every file again.
+keep() {
+  local now next p; now=$(date +%s) next=$((now + (lasts - now) / 2))
+  while sleep 1; do
+    kill -0 "$1" 2>/dev/null || { rm -rf "$HOLD"; return; }
+    if lost; then for p in $(below "$1"); do case $(ps -o comm= -p "$p") in restic | rclone) kill -KILL "$p" ;; esac; done; continue; fi
+    now=$(date +%s); [ "$now" -ge "$next" ] || continue
+    if cloud_key "$WHERE"; then next=$((now + (lasts - now) / 2))
+    elif [ "$(date +%s)" -ge "$lasts" ]; then : > "$HOLD/lost"
+    else next=$((now + (lasts - now > 40 ? 10 : 1))); fi
+  done
+}
+below() { local p; for p in $(pgrep -P "$1"); do below "$p"; echo "$p"; done; }
+lost() { [ -e "$HOLD/lost" ]; }
+LOST='The storage’s key ran out, and there was no new one to be had.'
+let_go() { [ -z "${keeper:-}" ] || kill "$keeper" 2>/dev/null || true; keeper=''; }
 
 # as_him <seconds> …: as Pylon's user, who can also make it stand still (SIGSTOP): never waited for without an end. With
 # nothing of root's in its environment, which that user could read, nor the lock.
@@ -55,7 +84,7 @@ opened() {
     [ ! -e "$STATE/made" ] || { echo "The backups can’t be opened: $(words "$1")"; return 1; }
     restic init -q 2>"$1" >/dev/null && id=$(restic cat config --no-lock 2>"$1" | jq -r .id) && [ -n "$id" ] || { echo "The place for backups can’t be made: $(words "$1")"; return 1; }
   fi
-  [ -z "$had" ] || [ "$had" = "$id" ] || { echo "There are other backups at $WHERE than this machine’s. To move them: backups.sh place"; return 1; }
+  [ -z "$had" ] || [ "$had" = "$id" ] || { echo "There are other backups at $WHERE than this machine’s. To move them: backups.sh place$([ ! -e "$CLOUD" ] || echo ' cloud')"; return 1; }
   [ "$had" = "$id" ] || { echo "$id" > "$STATE/made"; sync "$STATE/made"; }
   restic unlock -q --remove-all 2>/dev/null || true
 }

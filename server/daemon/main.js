@@ -9,6 +9,9 @@ const { Look, run, json, text } = require('./look');
 
 const CONF = process.env.PYLON_CLOUD || '/etc/pylon-cloud.json', FOLDER = process.env.PYLON_DAEMON || '/var/lib/pylon-daemon';
 const DAY = 86400000, AFTER = 2 * 3600000; // a key to seal to: a day, and two hours more for what's on its way
+// How long a backup and a restore are waited for: longer than they may take themselves (pylon-backup.service; RESTORE, in hours), so
+// none is called failed while it goes on.
+const BACKUP = 6.5 * 3600000, RESTORE = 12;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const conf = json(text(CONF));
@@ -65,7 +68,7 @@ const orders = {
   update: async () => { fs.rmSync('/opt/pylon/looked', { force: true }); await run('systemctl', ['start', '--no-block', 'pylon-tend']); },
   back_up: async () => {
     if (fs.existsSync(WAITS)) return { result: 'refused' };
-    const r = await run('systemctl', ['start', 'pylon-backup'], 2 * 3600000), l = json(text('/var/lib/pylon-backup/last.json'));
+    const r = await run('systemctl', ['start', 'pylon-backup'], BACKUP), l = json(text('/var/lib/pylon-backup/last.json'));
     return r.ok && l.ok === true ? { copy: String(l.id || ''), size: Number(l.size) || 0 } : { result: 'failed', why: String(l.why || 'It didn’t start.').slice(0, 300) };
   },
   shut_down: async () => ({ result: 'going', later: () => run('systemctl', ['poweroff']) }),
@@ -85,7 +88,7 @@ orders.key = async (o) => {
   const k = json(open(o.sealed, s.key));
   if (k.server !== S.server || !/^([A-HJ-NP-Z2-9]{4}-){6}[A-HJ-NP-Z2-9]{4}$/.test(k.key || '')) return { result: 'refused' };
   // (A service of its own: this one may not write in the home folders. The key goes in by its input, so it's in no list of programs.)
-  const r = await run('systemd-run', ['--quiet', '--wait', '--pipe', '--collect', '--unit=pylon-restore', '/opt/pylon/current/server/restore.sh', '--over', '--which', S.from], 2 * 3600000, k.key + '\n');
+  const r = await run('systemd-run', ['--quiet', '--wait', '--pipe', '--collect', '--unit=pylon-restore', `--property=RuntimeMaxSec=${RESTORE}h`, '/opt/pylon/current/server/restore.sh', '--over', '--which', S.from], (RESTORE + 0.5) * 3600000, k.key + '\n');
   if (!r.ok) { console.error('The copy wasn’t put back:', r.err.slice(-300)); return r.code === 3 ? { result: 'wrong_key' } : { result: 'failed' }; }
   // Whoever gave the key and isn't one of its devices gets one link. Cloud can't ask for it: it has no key that opens a copy.
   if (k.to) { S.to = point(k.to); S.asked = Date.now(); } else S.to = null;
@@ -195,6 +198,6 @@ async function main() {
     }
   }
 }
-// pylon-root storage: where backups go and the keys to it, good for three hours. For server/backup.sh and restore.sh, on their way in only.
+// pylon-root storage: where backups go and the keys to it, good until what it says. For server/backup-lib.sh, which asks again before that.
 if (process.argv[2] === 'storage') ask('/daemon/storage', {}).then((a) => { console.log(JSON.stringify(a)); }).catch((e) => { console.error(e.message); process.exitCode = 1; });
 else main();

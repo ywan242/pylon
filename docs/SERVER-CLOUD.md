@@ -26,4 +26,4 @@ one link, within a day, though devices are known (/opt/pylon/cloud.json tells Py
 
 Files: /etc/pylon-cloud.json (Cloud's address), /var/lib/pylon-daemon/state.json (its keys, what it did; root's only),
 /opt/pylon/cloud.json (its number, for Pylon). `pylon-root storage` asks Cloud where backups go; the answer holds keys, is good
-for three hours and is never written to the disk. What it says: journalctl -u pylon-daemon.
+until the time in it (`until`; an hour at AWS) and is never written to the disk. What it says: journalctl -u pylon-daemon.

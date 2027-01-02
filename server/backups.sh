@@ -6,6 +6,7 @@
 #                                    from now on there, with all there are; the old place stays as it is.
 #                                    --other: with those that are there already, of another machine, to put one back from
 #                                    <where>: a folder, or s3:https://<host>/<bucket>/<folder>. Its key: two lines, name and secret.
+#   backups.sh place cloud           on a rented machine: what it has in a folder from before goes to where Cloud says
 #   backups.sh before <time> <folder>   as they were then, out of storage that keeps versions
 #   backups.sh key add <who>         one more key that opens them, printed once. --given: not a new one but the one on its input
 #   backups.sh key remove <who>      that one opens them no more. "machines": those this Pylon ran on before
@@ -13,9 +14,9 @@
 set -euo pipefail
 umask 077
 . "$(dirname "$(readlink -f "$0")")/backup-lib.sh"
-die() { echo "$1" >&2; exit 1; }
+die() { ! lost || set -- "$LOST"; echo "$1" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die 'Run it as root.'
-run=$(mktemp -d /run/pylon-backups.XXXXXX); trap 'rm -rf "$run"' EXIT; trap 'exit 143' TERM INT
+run=$(mktemp -d /run/pylon-backups.XXXXXX); HOLD=$run/storage; trap 'let_go; rm -rf "$run"' EXIT; trap 'exit 143' TERM INT
 export RESTIC_CACHE_DIR=$STATE/cache RESTIC_PASSWORD_FILE=$run/backup-key
 open() {
   unseal backup-key "$run/backup-key" || die "This machine has no key to its backups ($KEYS/backup-key)."
@@ -31,17 +32,19 @@ remote() {
   if [[ $w != s3:* ]]; then echo "$w"; return; fi
   u=${w#s3:}; [[ $u == http*://* ]] || u=https://$u
   local host=${u#*://}; host=${host%%/*}
-  printf 'export RCLONE_CONFIG_%s_TYPE=s3 RCLONE_CONFIG_%s_PROVIDER=Other RCLONE_CONFIG_%s_ENDPOINT=%q RCLONE_CONFIG_%s_REGION=%q RCLONE_CONFIG_%s_ACCESS_KEY_ID=%q RCLONE_CONFIG_%s_SECRET_ACCESS_KEY=%q RCLONE_CONFIG_%s_SESSION_TOKEN=%q RCLONE_CONFIG_%s_NO_CHECK_BUCKET=true\n' \
-    "$1" "$1" "$1" "${u%%://*}://$host" "$1" "${AWS_DEFAULT_REGION:-}" "$1" "${AWS_ACCESS_KEY_ID:-}" "$1" "${AWS_SECRET_ACCESS_KEY:-}" "$1" "${AWS_SESSION_TOKEN:-}" "$1" > "$run/env-$1"
+  # (ENV_AUTH: its key out of that file, and again when it ends.)
+  printf 'export RCLONE_CONFIG_%s_TYPE=s3 RCLONE_CONFIG_%s_PROVIDER=Other RCLONE_CONFIG_%s_ENDPOINT=%q RCLONE_CONFIG_%s_REGION=%q RCLONE_CONFIG_%s_ENV_AUTH=true RCLONE_CONFIG_%s_SHARED_CREDENTIALS_FILE=%q RCLONE_CONFIG_%s_NO_CHECK_BUCKET=true\n' \
+    "$1" "$1" "$1" "${u%%://*}://$host" "$1" "${AWS_DEFAULT_REGION:-}" "$1" "$1" "${AWS_SHARED_CREDENTIALS_FILE:-}" "$1" > "$run/env-$1"
   echo "$1:${u#*://$host/}"
 }
 
 place() {
-  local to=${1:?where?} region='' clear='' other='' id='' reached='' from old=$WHERE; shift
+  local to=${1:?where?} region='' clear='' other='' id='' reached='' rented='' from old=$WHERE; shift
   while [ $# -gt 0 ]; do case $1 in --region) region=${2:?}; shift 2 ;; --no-clear) clear=no; shift ;; --other) other=1; shift ;; *) die "What’s $1?" ;; esac; done
-  [ ! -e "$CLOUD" ] || die 'This machine is rented: its backups are where Pylon’s cloud says.'
+  if [ "$to" = cloud ]; then [ -e "$CLOUD" ] && [ -z "$region$clear$other" ] || die 'Only on a rented machine, and with nothing more.'; rented=$CLOUD CLOUD='' # (until the old place is open)
+  else [ ! -e "$CLOUD" ] || die 'This machine is rented: its backups are where Pylon’s cloud says. To take those from before there: place cloud'; fi
   to=${to%/}
-  a_place "$to" || die 'A place is a folder (/…) or s3:https://<host>/<bucket>/<folder>.'
+  [ -n "$rented" ] || a_place "$to" || die 'A place is a folder (/…) or s3:https://<host>/<bucket>/<folder>.'
   [[ $region =~ ^[a-z0-9-]*$ ]] || die 'That’s no region.'
   # (The same place again: a new key for its storage, or another way of clearing.)
   [ "$to" = "$old" ] || case $to/ in "$old"/*) die 'Not inside the place they’re in now.' ;; esac
@@ -54,11 +57,12 @@ place() {
   fi
   from=$(remote FROM "$old")
   # From here on, the new place's.
-  unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION
-  if [[ $to == s3:* ]]; then
+  HOLD=$run/new-storage
+  if [[ -z $rented && $to == s3:* ]]; then
     cat > "$run/new-key"; [ "$(wc -w < "$run/new-key")" = 2 ] || die 'It needs the storage’s key: two lines, its name and its secret.'
   fi
-  WHERE=$to PYLON_BACKUP_REGION=$region; storage "$run/new-key" || die 'It needs the storage’s key.'
+  CLOUD=${rented:-$CLOUD} WHERE=$to PYLON_BACKUP_REGION=$region; storage "$run/new-key" || die 'The storage’s key couldn’t be had.'
+  to=$WHERE
   local there='' target; target=$(remote TO "$to")
   for f in FROM TO; do [ ! -f "$run/env-$f" ] || . "$run/env-$f"; done
   # Is it empty, another's, or out of reach?
@@ -73,12 +77,18 @@ place() {
     [ "$to" != "$old" ] || die "This machine’s backups aren’t at $to."
     [ -n "$reached" ] || die "Those at $old can’t be copied: $(words "$run/old-errors")"
   fi
+  # (There already, and cleared since: what's in the old place would come back.)
+  [ -z "$rented" ] || [ -n "$id" ] || die 'This machine has no backups from before.'
+  [ -z "$rented" ] || [ -z "$there" ] || { echo "They’re at $to already."; return; }
   if [ -n "$reached" ] && [ "$to" != "$old" ]; then
-    # config last: without it the place isn't one, so a copy that broke off is never taken for whole. Again goes on where it was.
-    rclone copy "$from" "$target" --exclude '/config' --exclude '/locks/**' 2>"$run/errors" && rclone copy "$from" "$target" --include '/config' 2>"$run/errors" || die "Not all could be copied, so they stay where they are: $(words "$run/errors")"
+    # config last, and only once the rest is there and the same: without it the place isn't one, so a copy that broke off is never
+    # taken for whole. Again goes on where it was.
+    rclone copy "$from" "$target" --exclude '/config' --exclude '/locks/**' 2>"$run/errors" || die "Not all could be copied, so they stay where they are: $(words "$run/errors")"
+    rclone check "$from" "$target" --one-way --exclude '/config' --exclude '/locks/**' 2>"$run/errors" || die "The copy isn’t the same, so they stay where they are: $(words "$run/errors")"
+    rclone copy "$from" "$target" --include '/config' 2>"$run/errors" || die "Not all could be copied, so they stay where they are: $(words "$run/errors")"
     restic -r "$to" check >/dev/null 2>"$run/errors" || die "The copy isn’t whole, so they stay where they are: $(words "$run/errors")"
-    rclone check "$from" "$target" --one-way --exclude '/locks/**' 2>"$run/errors" || die "The copy isn’t the same, so they stay where they are: $(words "$run/errors")"
   fi
+  [ -z "$rented" ] || { echo "The backups are where Pylon’s cloud says now, the older ones too. Those at $old are still there."; return; }
   if [[ $to == s3:* ]]; then seal storage-key "$run/new-key" || die 'This machine can’t keep the storage’s key.'; fi
   printf 'PYLON_BACKUPS=%s\nPYLON_BACKUP_REGION=%s\nPYLON_BACKUP_CLEAR=%s\n' "$to" "$region" "$clear" > "$CONF.new"; sync "$CONF.new"; mv "$CONF.new" "$CONF"
   if [ -n "$other" ]; then rm -f "$STATE/made"; echo "There are backups at $to. To put one back: restore.sh"
@@ -92,7 +102,7 @@ place() {
 # As they were at a time: storage that keeps versions has what was deleted or changed since.
 before() {
   local at=${1:?when?} to=${2:?into which folder?} from
-  [[ $WHERE == s3:* && $to == /* ]] || die 'Only from storage that keeps versions, into a folder: before "2026-01-31 12:00" /…'
+  [[ ( -e $CLOUD || $WHERE == s3:* ) && $to == /* ]] || die 'Only from storage that keeps versions, into a folder: before "2026-01-31 12:00" /…'
   at=$(date -u -d "$at" +%Y-%m-%dT%H:%M:%SZ) || die 'That’s no time.'
   [ -z "$(ls -A "$to" 2>/dev/null)" ] || die "$to isn’t empty."
   { [ -e "$CLOUD" ] || unseal storage-key "$run/storage-key"; } && storage "$run/storage-key" || die 'The storage’s key isn’t here.'
