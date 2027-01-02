@@ -1,12 +1,15 @@
-# Backups of a Pylon on a server: `server/backup.sh`, `server/restore.sh`
+# Backups of a Pylon on a server: `server/backup.sh`, `server/restore.sh`, `server/backups.sh`
 
 Every night (`pylon-backup.timer`), while Pylon runs, with restic: encrypted on the machine before it's written anywhere,
 and only what changed. Kept: 7 days, 4 weeks, 6 months. By hand: `systemctl start pylon-backup`.
 
 How it went is in its log (`journalctl -u pylon-backup`) and in `/var/lib/pylon-backup/last.json`: `ok`, `why` not, `when`,
-`good` (when the last good one was), `size`, `added`. It says "not ok" before it begins, so one that's cut off never
+`good` and `good_id` (when the last good one was, and which; kept through those that fail), `size`, `added`. It says "not ok" before it begins, so one that's cut off never
 leaves yesterday's yes; `pylon-backup-failed` says it for one that couldn't start. Whoever shows it: also look at how old
 `good` is, as a machine that's off says nothing. One that misses something is made all the same, and not ok.
+
+A machine that waits for the key to its backup (`/var/lib/pylon-daemon/waits`) makes none: an empty Pylon's would stand beside
+the real one's.
 
 ## Is all of it in there
 
@@ -18,7 +21,10 @@ others: a line break in it made a line of its own. Two things against that, each
 - `backup-check.js` compares what was in the home folder just before and after with what restic says is in the backup,
   name by name. Missing and not left out on purpose: not ok, with its name. It doesn't ask why, so it finds other causes too.
   What came, went or was replaced meanwhile is no fault. It looks at names, not at what's in the files: restic says which it
-  couldn't read.
+  couldn't read. Outside Pylon's own data only databases with a copy may be left out, whatever that list says.
+
+What runs as that user can change those lists too while they're made: one change is found, several that fit together aren't.
+That user can hide their own work from a backup, never read or change anyone else's.
 
 What runs as that user can be made to stand still by that user, so it has a time limit (copying the databases: an hour).
 
@@ -47,40 +53,77 @@ link while it's read: root once put `/etc/shadow` and the backup's own key in a 
 - restic reads the home folder in a place where there's nothing else of the machine (`boxed` in `backup.sh`, with bwrap):
   no key, no `/etc`, no `/proc`.
 - restic's key comes in by its input there, never in a variable: restic puts variables into the patterns of what to leave,
-  and repeats a bad one in its error. That list is the user's, and so is the error, in `last.json`.
+  and repeats a bad one in its error. So root makes those patterns itself, out of names, with no variable in them.
+- With a folder for backups, nothing in there has the network. With S3, restic alone has (not what looks through the home
+  folder): the machine's whole network, as restic must find the storage by name; the clouds' own addresses that hand out a
+  machine's keys are closed (`IPAddressDeny`). It also has the storage's key there, as variables, and the list of
+  authorities to trust. It runs nothing and calls only the storage; but it's restic we trust in that, not the box.
 - One at a time: backup and restore hold the same lock (`lock` in its state folder), so what a cut-off one left locked in
   the backups is cleared by the next. `restore.sh` ends a backup that's at work, once its key has opened the backups.
 - `restore.sh` puts back only what's in the home folder, and is that user for all it does there. To try the vault's key,
   `backup-parts.js opens` takes the key as root, then becomes that user before it opens a file.
 
-## Its key
+## Its keys (`server/backups.sh key`, `keys`)
 
-`backup-key` opens a backup, and the vault's key is inside: one key for both. It's kept as the vault's is (SERVER-KEY.md);
-setup makes it:
+The vault's key is inside a backup, so what opens one opens all. Each of these does, by itself:
 
-    openssl rand -hex 32 | systemd-creds encrypt --name=backup-key - /etc/credstore.encrypted/backup-key
+- **The machine's own**, made by setup (or by `restore.sh`, on a new machine), kept as the vault's key is (SERVER-KEY.md): in
+  `backup-key`. Gone with the machine.
+- **One for each of the user's devices.** Made there. Pylon leaves it in `~/.config/Pylon/server/keys/mac-<12 hex>`.
+- **One on paper**: the same, `paper-<12 hex>`. For when every device is lost too.
+- None of ours: we can't open a backup, nor help who has lost all of these. Say so before it's too late.
 
-That copy is gone with the machine, so another must be somewhere else, or no backup can be opened. Who keeps it isn't
-decided. It can change without making the backups again (`restic key add`, `restic key remove`; not tried yet).
+`pylon-keys.path` sees such a file, root reads it as Pylon's user, adds it and deletes the file; an empty one takes that key
+away. So write it whole: another name first, then rename it. A new one of the same name takes the old one's place. Who has one,
+and since when, is in `/opt/pylon/keys.json`. What runs as Pylon's user can add one too: it can read the work already.
 
-- The person's paired laptop: nothing to do, and we don't hold it. Lost with the laptop, unless there are two.
-- The person, on paper: we don't hold it, and it outlives every device. Many won't write it down, and then it's all gone.
-- We: always works, nothing to do. We could open every customer's vault, and so could who breaks in to us: say so to them.
+A key is 7 times 4 letters, without those that look alike; small letters and no dashes are fine. By hand: `backups.sh key add <who>`
+(prints one; `--given` takes it from its input), `key remove <who>`; `key remove machines`: those this Pylon ran on before.
+A copy of the backups made before that still opens with the old key.
 
 ## Putting one back
 
-On a new machine with Pylon installed, the same user name and home folder, and the backups within reach:
+On a new machine with Pylon installed, and the same user name and home folder. First where the backups are, if that's not a
+folder on it (its storage key is two lines, name and secret):
 
+    /opt/pylon/current/server/backups.sh place s3:https://<host>/<bucket>/<folder> < storage-key
     /opt/pylon/current/server/restore.sh --over < key-file        (or without a file: it asks)
 
 It puts all of it beside the home folder, tries whether the key opens the vault, and only then moves it in place and starts
 Pylon. Where there's a Pylon with data it refuses (a new one has some already); with `--over` that one goes to `/home/<user>.before-<time>` (root's, as
 cookies are in it) and its keys stay beside the new. `--which <id>` takes an older one (`restic snapshots`).
-Broken off halfway (a power cut too), Pylon doesn't start by itself: run it again with `--over`.
+Any of the keys will do. The machine makes one of its own (`server-<time>`); then take the old machine's away, with `backups.sh
+key remove machines`. It ends with 0 when it's put back, 3 when the key opens nothing (nothing is touched then), 1 otherwise.
+Broken off while it moves things in place (a power cut too), Pylon doesn't start by itself: run it again with `--over`.
 The old machine must stay off: two of one Pylon answer the same devices and do the same work.
 
 ## Where
 
-A folder now (`PYLON_BACKUPS`, `/var/backups/pylon`). On the same disk it's no help when the machine is lost: before a
-customer relies on it, it must be elsewhere (restic writes to S3; not tried yet).
-Needs `restic` and `jq` from Ubuntu. Other places and names: the `PYLON_…` lines at the top of both scripts.
+A folder on the machine itself (`/var/backups/pylon`) until told otherwise: no help when the machine is lost. `backups.sh place
+<where>` moves them, to another folder or to storage that speaks S3, with every older one and every keeper's key: it's copied as
+it is, tried there, and only then is the new place the one. The old place isn't touched. The storage's key is handed over by the
+system as the others are (`storage-key`); the place itself is in `/etc/pylon-backup.conf`. The same place again: a new storage key.
+
+On a rented machine (`/etc/pylon-cloud.json`) none of this: `pylon-root storage` says the place, and gives a key for a few hours. It's
+asked for when it's needed, again when it ends within the hour, and is on no disk.
+
+### Against someone who gets in to the machine
+
+They have its keys, so also the storage's. What that one may do is up to the storage:
+
+- **Versions (best).** The bucket keeps versions, and the key may write and delete but not destroy a version
+  (`s3:DeleteObjectVersion`), nor change the bucket's rules. A delete then only hides. A rule of the bucket destroys what's been
+  hidden for 30 days. So old backups are cleared as always, and after a break-in there are 30 days to go back:
+  `backups.sh before "2026-01-31 12:00" <folder>` gets them as they were. Costs what was cleared in the last 30 days.
+- **Only add** (`place … --no-clear`): no delete but for `locks/`. Nothing is ever cleared from here. Someone else must, and needs a
+  key that opens the backups for it, not only the storage's: we hold none, so they grow for ever.
+
+In both the key also needs `s3:GetObject`, `s3:PutObject`, `s3:ListBucket`; for `before` also `s3:GetObjectVersion`, `s3:ListBucketVersions`.
+By their documents (December 2026; not tried at any): AWS can do the first, with a policy. Backblaze B2 too: a key
+without `deleteFiles`, and `daysFromHidingToDeleting`. Hetzner has versions, that rule and policies, but whether a policy can
+refuse just this isn't said, and a key reaches every bucket of its project. Cloudflare R2 has no versions: only locks, by age, and a locked
+object can't be deleted, so clearing breaks on the young ones.
+
+## Needs
+
+`restic`, `rclone` and `jq` from Ubuntu. What the scripts share, and other places and names (`PYLON_…`), is in `backup-lib.sh`.
