@@ -15,10 +15,10 @@ const BREW = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'];
 // Node from nodejs.org (its newest LTS) into ~/.local, when there's no Homebrew.
 const NODE_TARBALL = `set -e
 V=$(curl -fsSL https://nodejs.org/dist/index.tab | awk -F'\\t' 'NR>1 && $10!="-" {print $1; exit}')
-A=$(uname -m | sed 's/x86_64/x64/')
+A=$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/'); S=$(uname -s | tr A-Z a-z)
 mkdir -p "$HOME/.local/lib" "$HOME/.local/bin"
-curl -fsSL "https://nodejs.org/dist/$V/node-$V-darwin-$A.tar.gz" | tar -xz -C "$HOME/.local/lib"
-rm -rf "$HOME/.local/lib/node" && mv "$HOME/.local/lib/node-$V-darwin-$A" "$HOME/.local/lib/node"
+curl -fsSL "https://nodejs.org/dist/$V/node-$V-$S-$A.tar.gz" | tar -xz -C "$HOME/.local/lib"
+rm -rf "$HOME/.local/lib/node" && mv "$HOME/.local/lib/node-$V-$S-$A" "$HOME/.local/lib/node"
 for b in node npm npx; do ln -sf "$HOME/.local/lib/node/bin/$b" "$HOME/.local/bin/$b"; done`;
 const NODE = `command -v node >/dev/null || { if [ -x "${BREW[0]}" ] || [ -x "${BREW[1]}" ]; then brew install node; else ${NODE_TARBALL.replace(/\n/g, '\n')}\nfi; }`;
 

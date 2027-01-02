@@ -51,7 +51,11 @@ async function type() {
     assert.ok(!JSON.stringify([r, s.said, s.card()]).includes('MADE-UP123'), JSON.stringify(r));
     s.r = r; type.all = (type.all || []).concat(s);
   }
+  // (Said once the new one is there.)
+  assert.equal(type.all[0].card().say, 'Getting ChatGPT ready…');
+  const next = when(type.all[0], 'open'); await type.all[0].start(true); await next;
   assert.equal(type.all[0].card().say, 'The code ran out. This is a new one.');
+  const end = when(type.all[0], 'done'); type.all[0].cancel(); await end;
   assert.deepEqual(type.all[1].r, { ok: false, cancelled: true });
   assert.equal(type.all[2].r.message, 'Sign-in didn’t finish. Try again.');
 }

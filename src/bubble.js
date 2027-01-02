@@ -124,14 +124,16 @@ function forClaude(s) {
 // Its own tools for files aren't in that one: refused by name.
 const denyClaude = () => [signedFile('claude'), ...signedOthers('claude').map((d) => d + '/**')].flatMap((p) => ['Read', 'Write', 'Edit'].map((t) => `${t}(/${p})`));
 // Codex's box for what its agent does, inside Pylon's: all but its sign-in, writing where the person's own user can
-// (its home folder, temp, and disks). On a Mac there's none (codex.js).
-function forCodex() {
+// (its home folder, temp, and disks). On a Mac there's none (codex.js). asks: one answer for Pylon itself, outside of
+// Pylon's box, by a program that has its tools all the same: nothing written, no network.
+function forCodex(asks) {
   const may = (d) => { try { fs.accessSync(d, fs.constants.W_OK); return fs.statSync(d).isDirectory(); } catch (e) { return false; } };
   const in1 = (d) => { try { return fs.readdirSync(d).map((n) => path.join(d, n)); } catch (e) { return []; } };
-  const writes = [os.homedir(), os.tmpdir(), ...in1('/').filter((d) => !/^\/(proc|dev|sys|run)$/.test(d)), ...['/mnt', '/media', '/srv', '/opt', '/var'].flatMap(in1)].filter(may).map(KEEP.real);
-  const all = Object.assign({ ':root': 'read' }, Object.fromEntries(writes.map((d) => [d, 'write'])), { [KEEP.real(signedFile('codex'))]: 'none' });
+  const writes = asks ? [] : [os.homedir(), os.tmpdir(), ...in1('/').filter((d) => !/^\/(proc|dev|sys|run)$/.test(d)), ...['/mnt', '/media', '/srv', '/opt', '/var'].flatMap(in1)].filter(may).map(KEEP.real);
+  const shut = [signedFile('codex')].concat(asks ? signedFile('claude') : []).filter(kind).map(KEEP.real);
+  const all = Object.fromEntries([[':root', 'read'], ...writes.map((d) => [d, 'write']), ...shut.map((p) => [p, 'none'])]);
   const q = JSON.stringify;
-  return ['-c', 'approval_policy="never"', '-c', 'default_permissions="pylon"', '-c', `permissions.pylon.filesystem={${Object.entries(all).map(([k, v]) => `${q(k)}=${q(v)}`).join(',')}}`, '-c', 'permissions.pylon.network={enabled=true}'];
+  return ['-c', 'approval_policy="never"', '-c', 'default_permissions="pylon"', '-c', `permissions.pylon.filesystem={${Object.entries(all).map(([k, v]) => `${q(k)}=${q(v)}`).join(',')}}`, '-c', `permissions.pylon.network={enabled=${!asks}}`];
 }
 
 module.exports = { wrap, wrapHelper, noNet, available, why, claudeWhy, forClaude, denyClaude, forCodex, EXEC: '' };

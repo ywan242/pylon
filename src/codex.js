@@ -276,7 +276,7 @@ async function codexThink(system, input, o) {
   // o.images: pictures attached to the prompt, in order.
   const args = ['exec'];
   for (const im of o.images || []) args.push('-i', im);
-  args.push('--skip-git-repo-check', '--sandbox', 'read-only', '-C', os.tmpdir(), '-o', out);
+  args.push('--skip-git-repo-check', ...(seatbelt.forCodex(true) || ['--sandbox', 'read-only']), '-C', os.tmpdir(), '-o', out);
   const model = o.model || await liveModel(c);
   if (model) args.push('-m', model);
   args.push('-');

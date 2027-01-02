@@ -35,6 +35,7 @@ real link: a phone opens a page only from the tap itself.
 - `run` says which try a card is of. The phone keeps two things for that try, in case Pylon is put away while the person is on the
   page: that the page was opened, and what's in the box. Another try, or none: both go.
 - A code that ran out before anyone opened the page is replaced without a word.
+- “This is a new code” is said once it's there; until then it's getting ready.
 - What couldn't begin is tried again after 6 seconds, then twice as long each time, 5 minutes at most.
 
 ## Trying it

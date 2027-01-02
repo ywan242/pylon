@@ -161,8 +161,8 @@ class FarSignIn extends SignIn {
     const n = NAMES[this.id], paste = this.way === 'paste', of = CARD[this.way][this.end];
     const r = { ai: this.id, name: n, way: this.way, run: this.began, url: this.url, type: this.type, opened: this.opened, checking: this.checking, getting: !this.url, bad: false };
     if (this.note) return Object.assign(r, { say: this.note, bad: true });
-    if (of) return Object.assign(r, { say: of, bad: ['wrong', 'no'].includes(this.end) });
-    if (this.said) return Object.assign(r, { say: this.said, bad: true });
+    if (of && (this.url || paste || this.end === 'no')) return Object.assign(r, { say: of, bad: ['wrong', 'no'].includes(this.end) });
+    if (this.said && !of) return Object.assign(r, { say: this.said, bad: true });
     if (!this.url) return Object.assign(r, { say: `Getting ${n} ready…` });
     if (!this.opened) return Object.assign(r, { say: paste ? 'Its page shows a code. Copy it and come back.' : `Paste this code on ${n}’s page.` });
     return Object.assign(r, { say: paste ? `Paste the code from ${n}’s page.` : `Paste this code on ${n}’s page. If it’s refused, turn on device code login in ${n}’s security settings.` });
