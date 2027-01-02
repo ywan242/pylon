@@ -1,6 +1,6 @@
 'use strict';
 // The card in an agent's conversation while its pyl cloud command waits for the user: to sign in to their Pylon account, or for
-// money or a higher limit there (docs/ACCOUNT.md). All three are done on a page in the browser on this Mac. The card stays until
+// a card on it or a higher limit (docs/ACCOUNT.md). All three are done on a page in the browser on this Mac. The card stays until
 // it's done, for hours too, and opens the page anew: nobody sees a page that opened while they were away. It's a sign-in's card
 // (signWaits), so it's in Needs you and on the phone, and outlives its command, as the email's does (mail-main.js, emailCard).
 const AT_IT = 5 * 60000; // this Mac touched this recently: the page opens by itself as well
@@ -10,8 +10,9 @@ function makeCards(o) {
   const cards = new Map(); // task and what → its card
   // x: { task, signal, what, view(): { title, detail, label: of the button that opens, mac: for a phone }, open(): the page,
   //   ready(): is it done, every: how often that's looked at (ms), still: don't open it by itself, stopped(): Not now,
+  //   lasts: how long it stays (ms), when that's not as an approval does, gone(): nobody's to answer any more, it goes without a word,
   //   said: the user's words once it's done without its command, done: the card's line then }
-  // → 'done', 'no' (Not now), 'later' (no answer in time)
+  // → 'done', 'no' (Not now), 'later' (no answer in time), 'gone'
   function wait(x) {
     const k = `${x.task} ${x.what}`, had = cards.get(k);
     if (had) { had.join(x.signal); return had.wait; }
@@ -22,7 +23,7 @@ function makeCards(o) {
       if (cards.get(k) !== me) return;
       clearTimeout(timer); clearTimeout(next); cards.delete(k); o.signWaits.drop(x.task, key);
       const old = id; id = '';
-      o.answer(old, how === 'done' ? 'done' : 'stop');
+      o.answer(old, { done: 'done', gone: 'refresh' }[how] || 'stop');
       if (how === 'no' && x.stopped && ![...cards.keys()].some((y) => y.endsWith(` ${x.what}`))) x.stopped();
       over(how);
       if (!waiting && how === 'done') o.lateSaid(x.task, x.said, `[${x.said}: the user did, from the card you left open.]\n\n[From Pylon: run your pyl cloud command again, and carry on.]`);
@@ -46,15 +47,17 @@ function makeCards(o) {
     };
     const look = async () => {
       clearTimeout(next);
+      if (cards.get(k) === me && x.gone && x.gone()) { end('gone'); return; }
       if (looking || cards.get(k) !== me) return;
       looking = true;
       let ok = false; try { ok = await x.ready(); } catch (e) { /* no answer now: looked at again */ }
       looking = false;
+      if (x.gone && x.gone()) { end('gone'); return; }
       if (ok) { end('done'); return; }
       show();
       if (x.every && cards.get(k) === me) { next = setTimeout(look, x.every()); next.unref(); }
     };
-    const timer = setTimeout(() => end('later'), o.approvalWait());
+    const timer = setTimeout(() => end('later'), Math.min(x.lasts || o.approvalWait(), 2 ** 31 - 1));
     const join = (s) => { waiting++; if (s) s.addEventListener('abort', () => { waiting--; if (o.calledOff(x.task)) end('no'); }, { once: true }); };
     const me = { wait: done, join, look };
     cards.set(k, me);

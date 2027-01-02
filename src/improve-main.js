@@ -4,6 +4,7 @@ const PACKAGES = require('./packages');
 const SCR = require('./screens');
 const path = require('path');
 const { place } = require('./account');
+const ACCOUNT = require('./account-main');
 const REPORT = require('./report');
 const REMOTE = require('./remote');
 const { app } = require('electron');
@@ -215,10 +216,11 @@ async function serviceCmd([name, to], ctx, who) {
   const all = () => Object.entries(settings.get('services')).map(([k, v]) => `${k}: ${v || 'not set'}`).join('\n');
   if (!name) return { out: all(), code: 0 };
   const at = to === 'off' ? '' : place(to);
-  if (!(name in settings.get('services')) || (!at && to !== 'off')) return { out: 'pyl pylon service identity|payment|cloud <an https address, or one on this Mac>|off', code: 64 };
+  if (!Object.hasOwn(settings.get('services'), name) || (!at && to !== 'off')) return { out: 'pyl pylon service identity|payment|cloud <an https address, or one on this Mac>|off', code: 64 };
   if (settings.get('services')[name] === at) return { out: `It is already.\n${all()}`, code: 0 };
   const what = { identity: 'You sign in to your Pylon account there.', payment: 'Your Pylon account’s bills are paid there.', cloud: 'Agents rent websites and servers there.' }[name];
-  if (!await approve({ task: ctx.task, who, kind: 'danger', title: at ? `Use ${at} for your Pylon account` : `Stop using ${settings.get('services')[name]} for your Pylon account`, detail: what, yes: at ? 'Use it' : 'Stop using it' })) return { out: 'The user said no. Nothing was changed.', code: 2 };
+  const out = name === 'identity' && ACCOUNT.who() && 'You’re signed out on this Mac.';
+  if (!await approve({ task: ctx.task, who, kind: 'danger', title: at ? `Use ${at} for your Pylon account` : `Stop using ${settings.get('services')[name]} for your Pylon account`, detail: [at && what, out].filter(Boolean).join(' '), yes: at ? 'Use it' : 'Stop using it' })) return { out: 'The user said no. Nothing was changed.', code: 2 };
   settings.set(`services.${name}`, at);
   return { out: all(), code: 0 };
 }
