@@ -93,7 +93,11 @@ function makeAsks(o) {
     return help({ task }, { what: `move ${e.id} ${t.tier}`, still: true, lasts: Infinity, title: `${e.name} needs ${t.tier}, ${Number(t.month_micros) ? `${money(t.month_micros)} a month` : 'free'}`, after: 'It moves by itself once it’s done.',
       detail: `It has outgrown ${e.tier}, and ${why}. ${e.then === 'nothing_new' ? 'It takes nothing new' : 'It pauses'} from ${on(e.until)}.`, said: 'Done', done: `${e.name} goes on`, ready, gone });
   }
-  return { can, stands, bills, signedIn, open, cardPage, card, limits, setLimit, limit, buy, move };
+  // The bank wants them to confirm what a new thing costs: a card that opens that page. It runs by itself once that's done.
+  // e: { id, name, say, until }; ready(), gone(): as above, for one that no command waits for.
+  const bank = (ctx, e, ready, gone) => onPage(ctx, { what: `bank ${e.id}`, title: `Confirm the payment for ${e.name}`, doing: `Confirm the payment for ${e.name}`, after: 'It runs by itself once it’s done.', detail: `${String(e.say || 'Your bank asks you to.').slice(0, 200)} Otherwise it’s removed after an hour, and costs nothing.`,
+    label: 'Confirm', page: cardPage, said: `Confirmed the payment for ${e.name}`, done: 'You confirmed the payment', next: `${e.name} runs by itself now, so don’t order it again. pyl cloud show ${e.name} says how it is.`, lasts: Math.max(1000, Date.parse(e.until) - Date.now() || 3600000), ready, ...(gone && { gone, still: true }) });
+  return { can, bank, stands, bills, signedIn, open, cardPage, card, limits, setLimit, limit, buy, move };
 }
 
 module.exports = { makeAsks };

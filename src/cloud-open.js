@@ -6,21 +6,11 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { Refused, place } = require('./account');
+const { size } = require('./cloud-words');
+const { server, clip, LONGEST } = require('./cloud-server');
 
-const LONGEST = 10 * 60000, MOST = 200000, BIGGEST = 500 * 1048576;
+const BIGGEST = 500 * 1048576;
 const hash = (x, as = 'base64url') => crypto.createHash('sha256').update(x).digest(as);
-const clip = (s) => (s.length > MOST ? `(The first ${s.length - MOST} characters are left out.)\n${s.slice(-MOST)}` : s);
-const size = (n) => (n < 1000 ? `${n} B` : n < 1e6 ? `${(n / 1e3).toFixed(1)} kB` : `${(n / 1e6).toFixed(1)} MB`);
-
-// What's signed in a JWT, if that key signed it; else null.
-function signed(token, jwk) {
-  try {
-    const [h, b, s] = String(token).split('.');
-    if (JSON.parse(Buffer.from(h, 'base64url')).alg !== 'ES256') return null;
-    const key = crypto.createPublicKey({ key: typeof jwk === 'string' ? JSON.parse(jwk) : jwk, format: 'jwk' });
-    return crypto.verify('sha256', Buffer.from(`${h}.${b}`), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(s, 'base64url')) ? JSON.parse(Buffer.from(b, 'base64url')) : null;
-  } catch (e) { return null; }
-}
 
 // A request to storage, signed as S3 wants it (Signature Version 4), at path-style addresses.
 function s3Request(a, method, key, query, body, now = new Date()) {
@@ -38,7 +28,7 @@ function s3Request(a, method, key, query, body, now = new Date()) {
 }
 
 class Opener {
-  // o: { cloud, account, fetch, reach(file, writing, ctx): its full path, if this agent may }
+  // o: { cloud, account, fetch, reach(file, writing, ctx): its full path, if this agent may, file: where the servers' keys are kept, alarm(name): one has another key }
   constructor(o) { this.o = o; this.tickets = new Map(); }
   async ticket(name, may, agent, { signal, fresh } = {}) {
     const me = this.o.account.in(), k = JSON.stringify([me && me.iss, me && me.sub, name, may, agent]), had = this.tickets.get(k);
@@ -56,12 +46,14 @@ class Opener {
     let may = 'read', fresh = false;
     for (let n = 0; ; n++) {
       const t = await this.ticket(name, may, agent, { signal, fresh });
-      const how = { server: this.server, s3: this.storage, sql_login: this.sql, sql_ticket: this.sql }[t.with];
+      const how = { server, s3: this.storage, sql_login: this.sql, sql_ticket: this.sql }[t.with];
       if (!how) throw new Refused('newer', `This Pylon can’t open “${name}” yet (${String(t.with).slice(0, 40)}). A newer one may.`);
       if (!words.length) return { out: this.says(t), code: 0 };
       try { return await how.call(this, t, words, { signal, seconds, may, ctx }); } catch (e) {
         fresh = false;
         if (e.word === 'read_only' && may === 'read' && n < 3) may = 'write';
+        // (No answer, with a ticket from before: paused since, which Cloud says, or at another address after a restart. At the same one it isn't sent again: it may have got there.)
+        else if (e.word === 'down' && n < 2 && (await this.ticket(name, may, agent, { signal, fresh: true })).access.address !== t.access.address) continue;
         else if (e.word === 'invalid_ticket' && n < 2) fresh = true; // (cancelled, or the thing was made anew)
         else throw e;
       }
@@ -91,53 +83,6 @@ class Opener {
       if (r.status === 401 && want && !nonce) { nonce = want; await r.text(); continue; }
       return { r, jti: JSON.parse(Buffer.from(proof.split('.')[1], 'base64url')).jti };
     }
-  }
-
-  /* ---------- A server ---------- */
-  // Its daemon signs each line of its answer: what isn't signed with the key Cloud named, or isn't for this question, doesn't count.
-  async server(t, words, { signal, seconds }) {
-    const a = t.access, late = AbortSignal.timeout(seconds ? seconds * 1000 : LONGEST), both = signal ? AbortSignal.any([signal, late]) : late;
-    const not = () => new Refused('wrong_answer', 'The answer didn’t come from that server, so Pylon didn’t use it.');
-    const { r, jti } = await this.asked(t, `${String(a.address).replace(/\/+$/, '')}/run`, { command: words.join(' '), stream: true }, both);
-    const lines = /* each a signed piece */ r.status === 200 && !r.headers.get('daemon-proof');
-    let out = '', exit = null, no = null;
-    if (!lines) {
-      const text = await r.text(), p = signed(r.headers.get('daemon-proof'), a.key);
-      if (!p || p.jti !== jti || (p.aud && p.aud !== this.o.account.key().jkt) || (a.server && p.iss !== a.server) || p.content_sha256 !== hash(text)) throw not();
-      let d; try { d = JSON.parse(text); } catch (e) { throw not(); }
-      if (r.status !== 200) throw new Refused(d.error || 'refused', d.say || `The server refused (${r.status}).`);
-      out = (d.out || '') + (d.err || ''); exit = d.exit;
-    } else {
-      let n = 0, rest = '';
-      const take = (line) => {
-        if (!line.trim()) return;
-        const p = exit === null && signed(line.trim(), a.key);
-        if (!p || p.jti !== jti || p.n !== n++) throw not();
-        out = clip(out + (p.out || '') + (p.err || ''));
-        if (p.exit !== undefined) exit = p.exit;
-        if (p.error) no = new Refused(p.error, p.say); // (refused, and nothing done)
-      };
-      const reader = r.body.getReader(), words_ = new TextDecoder();
-      try {
-        for (;;) {
-          const { done, value } = await reader.read();
-          rest += done ? words_.decode() : words_.decode(value, { stream: true });
-          const l = rest.split('\n'); rest = done ? '' : l.pop();
-          l.forEach(take);
-          if (done) break;
-        }
-      } catch (e) {
-        if (e.word) { reader.cancel().catch(() => {}); throw e; }
-        if (signal && signal.aborted) throw new Refused('stopped', 'Stopped.');
-        if (!late.aborted) { /* it broke off: said below */ }
-      }
-    }
-    if (no) throw no;
-    const said = clip(out).replace(/\n$/, '');
-    if (exit === 0) return { out: said || '(It said nothing.)', code: 0 };
-    if (exit !== null) return { out: `${said}${said ? '\n' : ''}(It ended with ${exit}.)`, code: 1 };
-    if (late.aborted) return { out: `${said}${said ? '\n' : ''}(Cut off after ${seconds || LONGEST / 1000} seconds: it was still going.)`, code: seconds ? 0 : 6 };
-    return { out: `${said}${said ? '\n' : ''}(The connection broke off before it ended, so it isn't known whether it was done.)`, code: 1 };
   }
 
   /* ---------- Storage ---------- */
@@ -198,4 +143,4 @@ class Opener {
   }
 }
 
-module.exports = { Opener, signed, s3Request };
+module.exports = { Opener, s3Request };

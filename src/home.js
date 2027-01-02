@@ -171,6 +171,7 @@ class Home extends EventEmitter {
     this.seats.delete(d.id);
     if (seat.screen) this.o.gone(seat);
     seat.box.bye().catch(() => seat.box.end(true));
+    seat.link.fns.clear(); // (until it has heard that, nothing it still asks is done)
     seat.link.event('bye', {});
     setTimeout(() => seat.link.end(d.owner), 1500);
   }
