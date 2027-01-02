@@ -90,4 +90,4 @@ async function textOf(abs) {
   return [];
 }
 
-module.exports = { PACKAGE, PLAIN, SHEETS, IMAGES, TEXTUTIL, NO_TEXT, SECRET_NAME, SECRET_TEXT, KEPT_UNREAD, extOf, chunks, needsPylon, textOf };
+module.exports = { PACKAGE, PLAIN, SHEETS, IMAGES, TEXTUTIL, NO_TEXT, SECRET_NAME, SECRET_TEXT, KEPT_UNREAD, MAX_TEXT, extOf, chunks, needsPylon, textOf };
