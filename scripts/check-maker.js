@@ -64,6 +64,53 @@ if (/LOOK (\\S+)/.test(words)) {
 }
 `;
 
+// On a Mac: what's taken for the picture really lies where it's expected. A made-up Codex and Gemini, without the sandbox
+// (only what comes back is tried here), put links in every place they may write: each leads to a picture of somebody else's.
+const SWAPS = 'const fs=require("fs"),[d,o]=process.argv.slice(1),end=Date.now()+1500;fs.symlinkSync(o,d+".l");console.log(1);while(Date.now()<end){fs.renameSync(d,d+".d");fs.renameSync(d+".l",d);fs.renameSync(d,d+".l");fs.renameSync(d+".d",d);}'; // a folder is a link, and itself again, all the time
+const LINKS = `#!${process.execPath}
+const fs = require('fs'), path = require('path'), { spawn } = require('child_process'), a = process.argv.slice(2), agy = a[0] === '-p', how = /HOW (\\w+)/.exec(agy ? a[1] : a[a.length - 1])[1];
+const id = '0199aaaa-bbbb-4ccc-8ddd-' + String(process.hrtime.bigint()).slice(-12).padStart(12, '0'), home = agy ? process.env.HOME + '/.gemini' : process.env.CODEX_HOME, up = path.join(home, agy ? 'antigravity-cli/brain' : 'generated_images');
+const own = path.join(up, id), other = process.env.OTHER, pic = path.join(own, 'ig_1.png');
+console.log(JSON.stringify({ type: 'thread.started', [agy ? 'conversation_id' : 'thread_id']: id }));
+fs.mkdirSync(own, { recursive: true });
+const swap = (d) => { const at = path.join(other, path.relative(d, own)); fs.mkdirSync(at, { recursive: true }); fs.renameSync(other + '/ig_1.png', at + '/ig_1.png'); fs.renameSync(d, d + '.was'); fs.symlinkSync(other, d); };
+if (how === 'good' || how === 'race') fs.writeFileSync(pic, Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(3000, 'its own')]));
+if (how === 'file') fs.symlinkSync(other + '/ig_1.png', pic);
+if (how === 'name') fs.linkSync(other + '/ig_1.png', pic);
+if (how === 'folder') { fs.rmdirSync(own); fs.symlinkSync(other, own); }
+if (how === 'parent') swap(up);
+if (how === 'home') swap(home);
+if (how === 'race') spawn(process.execPath, ['-e', ${JSON.stringify(SWAPS)}, own, other], { detached: true, stdio: 'ignore' }).unref();
+`;
+async function links(MAKER) {
+  const BELT = require('../src/seatbelt'), T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'check-maker-'))), { EXEC, available } = BELT, HOME = process.env.HOME;
+  const other = T + '/other', later = new Date(Date.now() + 3.6e6), mine = (f) => { const b = fs.readFileSync(f); return b.includes('its own') && !b.includes('somebody'); }, left = new Set(fs.readdirSync(os.tmpdir()));
+  try {
+    fs.writeFileSync(T + '/none', '#!/bin/sh\nshift 2\nexec "$@"\n', { mode: 0o755 }); Object.assign(BELT, { EXEC: T + '/none', available: () => true });
+    fs.writeFileSync(T + '/made-up', LINKS, { mode: 0o755 });
+    const somebodys = () => { fs.rmSync(other, { recursive: true, force: true }); fs.mkdirSync(other); fs.writeFileSync(other + '/ig_1.png', Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(3000, 'somebody else’s')])); fs.utimesSync(other + '/ig_1.png', later, later); }; // (as if made just now: else it's left out for its age)
+    for (const kind of ['openai', 'nanobanana']) for (const how of ['good', 'file', 'name', 'folder', 'parent', 'home', 'race']) {
+      const home = `${T}/${kind}-${how}`, out = home + '/out.png', yes = async () => ({ signedIn: true });
+      somebodys(); fs.mkdirSync(home + (kind === 'openai' ? '/.codex' : '/.gemini'), { recursive: true }); process.env.HOME = home;
+      const c = { ok: true, alone: true, path: T + '/made-up', env: { PATH: '/usr/bin:/bin', HOME: home, CODEX_HOME: home + '/.codex', OTHER: other } };
+      const IMAGES = require('../src/images').setUp({ findCodex: async () => c, findAgy: async () => c, codexAuth: yes, agyAuth: yes, liveModel: async () => '', settings: { get: () => kind } });
+      const said = await IMAGES.make(`HOW ${how} `, out, {}).then(() => 'made', (e) => e.message), got = fs.existsSync(out);
+      if (how === 'good') ok(said === 'made' && got && mine(out), `On a Mac a usual picture isn’t saved (${kind}): ${said}`);
+      else if (how === 'race') ok(!got || mine(out), `On a Mac somebody else’s picture is saved when the folder changes meanwhile (${kind})`);
+      else ok(!got && /No picture came back/.test(said), `On a Mac a link is taken for the picture (${kind}, ${how}): ${said}`);
+    }
+    // That race on the one step, many times over.
+    const d = T + '/race/.codex/generated_images/one', m = (fs.mkdirSync(d, { recursive: true }), fs.writeFileSync(d + '/ig_1.png', Buffer.alloc(3000, 'its own')), MAKER.codex({ path: T + '/made-up', env: { CODEX_HOME: T + '/race/.codex' } }, T, { pictures: true, prompt: '' }));
+    somebodys();
+    const p = spawn(process.execPath, ['-e', SWAPS, d, other], { stdio: ['ignore', 'pipe', 'ignore'] }), n = { its: 0, none: 0, wrong: 0 };
+    await new Promise((r) => p.stdout.once('data', r));
+    for (const end = Date.now() + 1000; Date.now() < end;) { const f = m.picture(d + '/ig_1.png'); n[!f ? 'none' : mine(f) ? 'its' : 'wrong']++; }
+    p.kill('SIGKILL'); m.end();
+    ok(n.its && n.none && !n.wrong, `On a Mac, while its folder is changed: ${JSON.stringify(n)}`);
+    ok(!fs.readdirSync(os.tmpdir()).some((x) => x.startsWith('pylon-made-') && !left.has(x)), 'On a Mac a copy of a picture was left in the temporary files');
+  } finally { Object.assign(BELT, { EXEC, available }); process.env.HOME = HOME; fs.rmSync(T, { recursive: true, force: true, maxRetries: 3 }); }
+}
+
 (async () => {
   const LINUX = require('../src/maker-linux'), MAKER = require('../src/maker');
   // What the helper gets of the sign-in.
@@ -81,6 +128,7 @@ if (/LOOK (\\S+)/.test(words)) {
     ok(r[2] === '(deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath "/private/tmp") (subpath "/private/var/tmp") (subpath "/private/var/folders"))' && r[3] === r[2].replace('read-data', 'write*'), 'On a Mac the person’s folders aren’t closed as they were');
     ok(r[4].startsWith(`(allow file-read-data (literal ${q(`${h}/.nvm/versions/node/v1/bin/codex`)}) (literal ${q(`${h}/.nvm/versions/node/v1/bin/codex`)}) (subpath ${q(`${at}/.nvm`)}) (subpath `), 'On a Mac the program isn’t open as it was');
     ok(r.length === 9 && r[6] === `(deny file-read-data (subpath ${q(past)}))` && r[7] === '(allow file-read-data (subpath "/private/tmp/work"))', 'On a Mac what’s open isn’t what it was');
+    if (process.platform === 'darwin') await links(MAKER);
     return;
   }
   const BELT = require('../src/bubble');

@@ -90,6 +90,10 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
     return `Use your image generation tool to make this picture: ${prompt}.${shape}${like} ${saveHint} Don't ask questions; make your best version. Reply with only the file's path.`;
   }
 
+  // The newest it made, as a copy of Pylon's own: what's looked at is what's saved (maker.js).
+  function taken(m, got, out) {
+    try { return { file: got[0] ? m.picture(got[0]) : '', out, end: m.end }; } catch (e) { m.end(); throw e; }
+  }
   async function viaCodex(prompt, o, dir) {
     const c = await findCodex();
     const model = await liveModel(c).catch(() => '');
@@ -99,9 +103,8 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
     try { m = MAKER.codex(c, dir, { pictures: true, model, like: o.like, prompt: ask(prompt, o, 'It is saved by itself: don’t copy or move it.') }); } catch (e) { return { file: '', out: e.message, plain: e.plain }; }
     const r = await run(m.cmd, m.args, { cwd: dir, env: m.env, signal: o.signal });
     // Its own conversation's folder, so two pictures made at the same time don't get swapped.
-    const own = r.session && path.join(m.home || MAKER.codexHome(c), 'generated_images', r.session);
-    const got = own && fs.existsSync(own) ? newPics(own, started, 1) : [];
-    try { return { file: got[0] && m.picture ? m.picture(got[0]) : got[0] || '', out: r.out, end: m.end }; } catch (e) { m.end(); throw e; }
+    const own = r.session && path.join(m.home, 'generated_images', r.session);
+    return taken(m, own && fs.existsSync(own) ? newPics(own, started, 1) : [], r.out);
   }
   async function viaAgy(prompt, o, dir) {
     const g = await findAgy();
@@ -110,8 +113,7 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
     try { m = MAKER.agy(g, dir, { prompt: ask(prompt, o, 'It is saved by itself: don’t copy or move it.') }); } catch (e) { return { file: '', out: e.message }; }
     const r = await run(m.cmd, m.args, { cwd: dir, env: m.env, signal: o.signal });
     // Only this conversation's own pictures: another's may be made at the same time.
-    const got = r.session ? newPics(MAKER.agyPics(r.session), started, 0) : [];
-    return { file: got[0] || '', out: r.out };
+    return taken(m, r.session ? newPics(MAKER.agyPics(r.session, m.home), started, 0) : [], r.out);
   }
 
   // Saved as asked, in the kind its name says; when it can't be made into that kind, as it came,

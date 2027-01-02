@@ -8,6 +8,7 @@ const path = require('path');
 const seatbelt = require('./seatbelt');
 const { server } = require('./where');
 const LINUX = server ? require('./maker-linux') : null; // its box on a server
+const MAC = require('./maker-mac'); // what comes out of a Mac's
 
 const real = (p) => { try { return fs.realpathSync(p); } catch (e) { return p; } };
 const quote = (p) => JSON.stringify(String(p));
@@ -53,7 +54,7 @@ const inside = (d) => { try { return fs.readdirSync(d).map((n) => path.join(d, n
 // Codex with one tool: no shell, no files, no browser, none of the user's plugins, servers or connected apps.
 const OFF = ['shell_tool', 'unified_exec', 'view_image', 'browser_use', 'browser_use_external', 'in_app_browser', 'computer_use', 'multi_agent', 'hooks', 'tool_suggest', 'skill_mcp_dependency_install', 'goals', 'shell_snapshot', 'workspace_dependencies'];
 const codexHome = (c) => (c.env || {}).CODEX_HOME || path.join(os.homedir(), '.codex');
-// → { cmd, args, env }; on a server also home, where it keeps what it makes, picture (a picture of its, taken out) and end (maker-linux.js).
+// → { cmd, args, env, home, picture, end }: home is where it keeps what it makes, picture(file) takes one out, end() clears up (maker-mac.js, maker-linux.js).
 function codex(c, dir, o) {
   const args = ['exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '-s', 'read-only', '-C', dir,
     ...OFF.concat(o.pictures ? [] : 'image_generation').flatMap((f) => ['--disable', f]), '-c', 'apps._default.enabled=false', ...(o.app ? ['-c', `apps.${o.app}.enabled=true`] : []),
@@ -62,7 +63,7 @@ function codex(c, dir, o) {
   if (o.like) args.push('-i', o.like, '--'); // (-i takes several: -- ends them, or the prompt is read as another)
   const h = codexHome(c);
   if (LINUX) return LINUX.codex(c, args.concat(o.prompt), dir, { files: [c.path, nodeOf(c)].filter(Boolean), folders: [c.path, nodeOf(c)].filter(Boolean).flatMap(folders) }, h);
-  return shut(c, args.concat(o.prompt), dir, [h], inside(path.join(h, 'generated_images')).concat(path.join(h, 'sessions'), path.join(h, 'memories')));
+  return Object.assign(shut(c, args.concat(o.prompt), dir, [h], inside(path.join(h, 'generated_images')).concat(path.join(h, 'sessions'), path.join(h, 'memories'))), MAC.out(real(h)));
 }
 
 // Before it's started: on a server, its sign-in renewed when that's due (the box can't).
@@ -75,13 +76,13 @@ const NO_GEMINI = 'Gemini can’t make pictures on a server yet.';
 // Gemini (agy) with its picture tool: files, commands, pages and servers all refused, whatever its settings allow. In its
 // own process: a server it shares with the user's other sessions would be outside the sandbox.
 const agyHome = () => path.join(os.homedir(), '.gemini');
-const agyPics = (id) => path.join(agyHome(), 'antigravity-cli', 'brain', id || '');
+const agyPics = (id, home) => path.join(home || agyHome(), 'antigravity-cli', 'brain', id || '');
 function agy(c, dir, o) {
   if (LINUX) throw LINUX.plain(NO_GEMINI);
   if (!c.alone) throw new Error('Antigravity is too old for this: update it (agy update).');
   const set = { toolPermission: 'request-review', allowNonWorkspaceAccess: false, permissions: { allow: [], deny: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'mcp(*)'] } };
-  return shut(c, ['-p', o.prompt, '--no-server', '--output-format', 'stream-json', '--disable-slash-commands', '--settings', JSON.stringify(set)], dir,
-    [agyHome(), path.join(os.homedir(), 'Library', 'Keychains')], inside(agyPics()));
+  return Object.assign(shut(c, ['-p', o.prompt, '--no-server', '--output-format', 'stream-json', '--disable-slash-commands', '--settings', JSON.stringify(set)], dir,
+    [agyHome(), path.join(os.homedir(), 'Library', 'Keychains')], inside(agyPics())), MAC.out(real(agyHome())));
 }
 
 // What it answered, of all it printed (JSON lines): its last words and any error. '' when it gave no answer.
