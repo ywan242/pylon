@@ -101,15 +101,13 @@ class Events {
   // It needs a tier it may not have, or the bank wants its payment confirmed: the user's to settle, until it's settled or they say Not now.
   // at: the conversation it's in. That one archived meanwhile: it goes to the next.
   card(me, e, at) {
-    const k = this.on, has = async () => {
-      try { const x = await this.o.cloud.get('cloud', 'show', { name: e.name }); return x.id !== e.id || (e.what === 'confirm' ? !x.confirm : !x.move_stopped || x.move_stopped.tier !== (e.next_tier || {}).tier); } catch (x) { if (x.word === 'not_found') return true; throw x; }
-    };
-    const gone = () => this.who() !== k || (!!me.of[e.id] && (this.hears(me.of[e.id]) || {}).task !== at), w = e.what === 'confirm' ? this.o.asks.bank({ task: at }, e, has, gone) : this.o.asks.move(at, e, has, gone), s = { ...e, at };
+    const k = this.on, it = this.o.asks.about(e, (x) => (e.what === 'confirm' ? !x.confirm : !x.move_stopped || x.move_stopped.tier !== (e.next_tier || {}).tier));
+    const gone = () => it.lost() || this.who() !== k || (!!me.of[e.id] && (this.hears(me.of[e.id]) || {}).task !== at), w = e.what === 'confirm' ? this.o.asks.bank({ task: at }, e, it.ready, gone, true) : this.o.asks.move(at, e, it.ready, gone), s = { ...e, at };
     if (!w) return false;
     me.stops[e.id] = s; this.save();
     w.then((how) => {
       if (me.stops[e.id] !== s) return;
-      if (how !== 'gone') { delete me.stops[e.id]; this.save(); } else if (this.on === k && this.who() === k) this.again(me, s);
+      if (how !== 'gone' || it.lost()) { delete me.stops[e.id]; this.save(); } else if (this.on === k && this.who() === k) this.again(me, s);
     }, (x) => console.error('A move’s card:', x.message));
     return true;
   }

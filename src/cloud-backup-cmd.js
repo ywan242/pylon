@@ -11,7 +11,7 @@ const FAILED = ['backup_failed', 'restore_failed'];
 
 // o: cloud-cmd.js's; settled(name, signal, did): waits until it's no longer on its way
 function commands(o, settled) {
-  const { cloud } = o;
+  const { cloud, asks } = o;
   const list = async (name, more) => (await cloud.get('cloud', 'backups', { name }, more)).backups || [];
   // Only a copy is left of it: said how it comes back, as Cloud's own sentence speaks of its calls.
   async function change(what, content, more) {
@@ -23,10 +23,10 @@ function commands(o, settled) {
     }
   }
   // Does it and waits for how it went. which(e): the event that says it → { x: how the thing is now, e }; e is undefined as long as nothing is known
-  async function did(what, content, { ctx, more }, said, which) {
+  async function did(what, content, { ctx, more }, said, which, act = () => change(what, content, more)) {
     const name = content.name, done = o.pylons.waited.for(name);
     try {
-      const r = await change(what, content, more), x = await settled(name, ctx.signal, said(r));
+      const r = await act(), x = await settled(name, ctx.signal, said(r));
       const e = ['backing_up', 'restoring'].includes(x.state) ? undefined : ((await cloud.get('cloud', 'events', { after: 0, wait: 0 }, more)).events || []).filter((y) => y.id === r.id && which(y, r)).pop();
       if (e && FAILED.includes(e.what)) done.said(r.id, e.what); // (it's in this answer)
       return { r, e };
@@ -49,13 +49,26 @@ function commands(o, settled) {
       return { out: name ? `No backup of ${name}. One now: pyl cloud backup ${name}` : 'No backups.', code: 0 };
     },
     async restore({ words: [name, backup], agent, ...c }) {
-      const { r, e } = await did('restore', { agent, name, backup }, c, () => `${name} is being put back.`, (y, q) => (y.what === 'restored' && y.before === q.before) || (y.what === 'restore_failed' && y.backup === q.backup));
+      // Cloud keeps one backup of what was there before a restore. Another restore ends that one, and what was in it may be nowhere else.
+      const { ctx, more } = c, x = await cloud.get('cloud', 'show', { name }, more), all = await list('', more), goes = all.find((b) => b.res === x.id && b.why === 'before_restore' && b.backup !== backup);
+      const act = goes && x.state !== 'copy' && all.some((b) => b.backup === backup) ? async () => {
+        const y = await asks.sure(ctx, { what: `restore ${x.id} ${backup}`, title: `Put an older ${name} back again?`, detail: `What was in it before the last time (${day(goes.at)}) is then gone for good.`, label: 'Put it back', said: `Put ${name} back`, done: `You put ${name} back`,
+          next: `${name} is being put back, so don’t do it again. pyl cloud show ${name} says when it runs.`, no: `${name} is as it was: putting ${backup} back would end ${goes.backup}, what was there before the last restore.`, act: () => change('restore', { agent: 'You', name, backup }) });
+        return y || { id: x.id, backup };
+      } : undefined;
+      const { r, e } = await did('restore', { agent, name, backup }, c, () => `${name} is being put back.`, (y, q) => (y.what === 'restored' && y.before === q.before) || (y.what === 'restore_failed' && y.backup === q.backup), act);
       const undo = r.before ? ` What was there until now: pyl cloud restore ${name} ${flat(r.before, 60)} brings it back.` : '';
       if (!e) return { out: `${name} is being put back. pyl cloud show ${name} says when it runs; you hear it if it fails.${undo}`, code: 0 };
       return e.what === 'restored' ? { out: `${name} is as it was in ${backup}.${undo}`, code: 0 } : { out: `${name} couldn’t be put back: ${no(e.why)}. It’s as it was before. Another one: pyl cloud backups ${name}`, code: 1 };
     },
-    async 'backup-remove'({ words: [backup], agent, more }) {
-      await cloud.change('cloud', 'backup/remove', { agent, backup }, more);
+    // A Pylon's, and what's left from before a restore or a removal, may be all there is of something: gone only on the user's click.
+    async 'backup-remove'({ words: [backup], agent, ctx, more }) {
+      const all = await list('', more), b = all.find((y) => y.backup === backup), go = (who) => cloud.change('cloud', 'backup/remove', { agent: who, backup }, who === 'You' ? undefined : more);
+      if (!b || (b.kind !== 'pylon' && !['before_restore', 'last'].includes(b.why))) await go(agent);
+      else {
+        await asks.sure(ctx, { what: `backup-remove ${backup}`, title: `Delete the backup of ${flat(b.of, 60)}?`, detail: `It’s of ${day(b.at)}${all.some((y) => y.res === b.res && y !== b) ? '' : ', and the only one'}. It can’t be brought back.`, label: 'Delete it', said: `Deleted the backup of ${flat(b.of, 60)}`, done: 'You deleted the backup',
+          next: `${backup} is gone, so don’t delete it again.`, no: `${backup} is still there.`, act: () => go('You') });
+      }
       return { out: `${backup} is deleted.`, code: 0 };
     },
     // What an order begins with, as it's sent. A Pylon's key pairs go by what the old one was at Cloud (was).

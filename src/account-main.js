@@ -28,7 +28,7 @@ function setUp(o) {
   let events = null, pylons = null;
   const account = new Account({ file: file('account.sealed'), safe: o.safe, fetch: ask, open, name: deviceName, where: () => o.settings.get('services'), tell: () => { o.tell(); cards.look(); if (pylons) pylons.changed(); if (events) events.look(); }, log: o.log });
   const cloud = new Cloud({ account, file: file('cloud-orders.json'), fetch: ask });
-  const opener = new Opener({ account, cloud, fetch: ask, reach: o.reach, file: file('cloud-servers.json'), alarm: (name) => o.toast(`${name} has another key than before, so Pylon sent it nothing. Somebody may stand in between.`) });
+  const opener = new Opener({ account, cloud, fetch: ask, reach: o.reach, file: file('cloud-servers.json'), alarm: (name, why) => o.toast(why ? `Pylon’s list of your servers’ keys was damaged: the key of ${name} counts as new` : `${name} has another key than before, so Pylon sent it nothing. Somebody may stand in between.`) });
   toast = o.toast;
   const asks = makeAsks({ account, cloud, open, cards });
   events = new Events({ account, cloud, asks, file: file('cloud-events.json'), tell: o.wake, hears: o.hears, look: cards.look, also: () => pylons.also(), heard: (e) => pylons.heard(e) });

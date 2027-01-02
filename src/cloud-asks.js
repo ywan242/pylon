@@ -28,14 +28,34 @@ function makeAsks(o) {
     try { if (!account.state().step) await account.begin(); ok = await account.over(ctx.signal); } finally { if (ctx.onResume) ctx.onResume(ok); }
     if (!ok) throw new Refused('not_in', `The user isn’t signed in to their Pylon account, which this needs. ${account.state().fault || 'They stopped.'} Don’t ask again unless they want it.`);
   }
-  // Waits at a card in the agent's conversation until the user has done it, or won't.
+  // Waits at a card in the agent's conversation until the user has done it, or won't. here: the click itself does it, no page opens on this Mac.
   async function stands(ctx, x) {
     if (ctx.onWait) ctx.onWait('sign-in');
-    try { return await o.cards.wait(Object.assign({ task: ctx.task, signal: ctx.signal, ...x }, { view: () => { const v = x.view(); return Object.assign(v, { mac: `${v.title.replace(o.cards.where(), '')}, on {mac}. ${v.detail}` }); } })); } finally {
+    try { return await o.cards.wait(Object.assign({ task: ctx.task, signal: ctx.signal, ...x }, { view: () => { const v = x.view(); return Object.assign(v, { mac: x.here ? `${v.title} ${v.detail}` : `${v.title.replace(o.cards.where(), '')}, on {mac}. ${v.detail}` }); } })); } finally {
       if (ctx.onResume) ctx.onResume();
       // (Its command ran out of time: the agent hears it and runs it again, so this one may not go on and do it too.)
       if (ctx.signal && ctx.signal.aborted) throw new Refused('not_yet', 'The command was over before the user had done it.');
     }
+  }
+  // What can't be taken back is only done on the user's own click. act(): does it, and it counts as theirs; no: what an agent hears when it isn't.
+  // → act's answer, or null when a card that was there from an earlier command did it
+  async function sure(ctx, { act, title, detail, label, no, ...x }) {
+    if (!can(ctx)) throw new Refused('not_yet', `Only the user can say that, on a card in a conversation. ${no}`);
+    let r = null, busy = false, lost = null;
+    const how = await stands(ctx, { ...x, still: true, here: true, view: () => ({ title, detail, label }), ready: () => !!r, gone: () => !!lost,
+      open: async () => { if (busy || r) return; busy = true; try { r = await act(); } catch (e) { if (e.word === 'not_found') lost = e; throw e; } finally { busy = false; } } });
+    if (how === 'done') return r;
+    throw how === 'no' ? new Refused('not_in', `The user doesn’t want that. ${no} Don’t ask again.`) : lost || new Refused('not_yet', `The user hasn’t answered yet. ${no}`);
+  }
+  // Is what a card is about settled? e: { id, name }; well(x): it is, as the thing stands now. → ready() for the card, and lost(): it's gone, so
+  // nobody settled anything.
+  function about(e, well) {
+    let lost = false;
+    return { lost: () => lost, ready: async () => {
+      let x; try { x = await cloud.get('cloud', 'show', { name: e.name }); } catch (y) { if (y.word !== 'not_found') throw y; }
+      lost = !x || x.id !== e.id || x.state === 'copy';
+      return !lost && x.state !== 'removing' && well(x); // (on its way out: not settled, and not gone yet)
+    } };
   }
   // A page of Payment's only for a person. Its address isn't told: who has it can use it.
   async function open(r) {
@@ -94,10 +114,10 @@ function makeAsks(o) {
       detail: `It has outgrown ${e.tier}, and ${why}. ${e.then === 'nothing_new' ? 'It takes nothing new' : 'It pauses'} from ${on(e.until)}.`, said: 'Done', done: `${e.name} goes on`, ready, gone });
   }
   // The bank wants them to confirm what a new thing costs: a card that opens that page. It runs by itself once that's done.
-  // e: { id, name, say, until }; ready(), gone(): as above, for one that no command waits for.
-  const bank = (ctx, e, ready, gone) => onPage(ctx, { what: `bank ${e.id}`, title: `Confirm the payment for ${e.name}`, doing: `Confirm the payment for ${e.name}`, after: 'It runs by itself once it’s done.', detail: `${String(e.say || 'Your bank asks you to.').slice(0, 200)} Otherwise it’s removed after an hour, and costs nothing.`,
-    label: 'Confirm', page: cardPage, said: `Confirmed the payment for ${e.name}`, done: 'You confirmed the payment', next: `${e.name} runs by itself now, so don’t order it again. pyl cloud show ${e.name} says how it is.`, lasts: Math.max(1000, Date.parse(e.until) - Date.now() || 3600000), ready, ...(gone && { gone, still: true }) });
-  return { can, bank, stands, bills, signedIn, open, cardPage, card, limits, setLimit, limit, buy, move };
+  // e: { id, name, say, until }; gone(): as above. still: no command waits for it, so it isn't opened by itself.
+  const bank = (ctx, e, ready, gone, still) => onPage(ctx, { what: `bank ${e.id}`, title: `Confirm the payment for ${e.name}`, doing: `Confirm the payment for ${e.name}`, after: 'It runs by itself once it’s done.', detail: `${String(e.say || 'Your bank asks you to.').slice(0, 200)} Otherwise it’s removed after an hour, and costs nothing.`,
+    label: 'Confirm', page: cardPage, said: `Confirmed the payment for ${e.name}`, done: 'You confirmed the payment', next: `${e.name} runs by itself now, so don’t order it again. pyl cloud show ${e.name} says how it is.`, lasts: Math.max(1000, Date.parse(e.until) - Date.now() || 3600000), ready, gone, still });
+  return { can, bank, sure, about, stands, bills, signedIn, open, cardPage, card, limits, setLimit, limit, buy, move };
 }
 
 module.exports = { makeAsks };

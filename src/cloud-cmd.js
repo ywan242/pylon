@@ -33,8 +33,9 @@ Pylon signs in and opens them by itself: no keys, no passwords.
   pyl cloud link <website> <name> [--off]    let a website use a database or storage
   pyl cloud backup <name>                    keeps all that's in it now. Do it before you change much
   pyl cloud backups [<name>]                 the backups there are
-  pyl cloud restore <name> <backup>          puts one back; what's there until then is kept as a backup too
-  pyl cloud backup-remove <backup>           deletes one
+  pyl cloud restore <name> <backup>          puts one back; what's there until then is kept as a backup too, one
+                                             at a time: a second restore that ends the first one's asks the user
+  pyl cloud backup-remove <backup>           deletes one. A Pylon's, or what may be the last of something: the user is asked first
   pyl cloud pause <name> · go-on <name>      stop it, keep its data (its fee goes on); start it again
   pyl cloud remove <name>                    give it up: no fee from the next bill. A copy of its data is kept for a while
   pyl cloud restart <name> [--machine]       a Pylon of theirs in the cloud: start it again, or its whole machine. What its agents do stops
@@ -165,7 +166,8 @@ function commands(o) {
   const B = BACKUP.commands(o, settled);
   // Ordered, and the bank wants the user to confirm what it costs: they're asked at a card, and it runs by itself once they did.
   async function bank(y, ordered, ctx) {
-    const how = await asks.bank(ctx, { id: y.id, name: y.name, ...y.confirm }, async () => { try { return !(await cloud.get('cloud', 'show', { name: y.name })).confirm; } catch (e) { if (e.word === 'not_found') return true; throw e; } });
+    const it = asks.about(y, (x) => !x.confirm), how = await asks.bank(ctx, { ...y.confirm, id: y.id, name: y.name }, it.ready, it.lost);
+    if (how === 'gone') throw new Refused('gone', `${y.name} was removed before its payment was confirmed. It cost nothing.`);
     if (how === 'no') throw new Refused('not_in', `The user doesn’t want to confirm the payment for ${y.name} now. It’s removed by itself within the hour and costs nothing. Don’t ask again.`);
     if (how !== 'done') throw new Refused('not_yet', `The user hasn’t confirmed the payment for ${y.name} yet. Once they do, it runs by itself: don’t order it again. pyl cloud show ${y.name} says how it is.`);
     return ordered();

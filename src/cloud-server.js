@@ -2,6 +2,7 @@
 // A command on a server the account rents (docs/ACCOUNT.md; cloud-open.js gets the ticket). Cloud only passes it on: what's asked
 // is sealed to the server's own key, and the answer to a secret that went with it, so nobody on the way can read or change either.
 const crypto = require('crypto');
+const fs = require('fs');
 const KEEP = require('./keep');
 const SEAL = require('./cloud-seal');
 const { Refused } = require('./account');
@@ -15,11 +16,12 @@ const hash = (x) => crypto.createHash('sha256').update(x).digest('base64url');
 function known(o, t) {
   const a = t.access, k = `${o.account.where().cloud} ${a.server}`;
   let now; try { now = SEAL.thumb(typeof a.key === 'string' ? JSON.parse(a.key) : a.key); } catch (e) { throw new Refused('wrong_answer', 'The cloud’s answer held no key of that server, so Pylon didn’t use it.'); }
-  const all = KEEP.readJson(o.file, {}, (v) => !!v && typeof v === 'object' && !Array.isArray(v));
+  const was = fs.existsSync(o.file), read = KEEP.readJson(o.file, null, KEEP.isMap), all = read || {};
+  if (was && !read && o.alarm) o.alarm(t.name, 'damaged'); // (the keys seen before are lost: this one counts as the first, which the user hears)
   if (!Object.hasOwn(all, k)) { all[k] = now; KEEP.writeJson(o.file, all, { mode: 0o600 }); }
   if (all[k] === now) return;
   if (o.alarm) o.alarm(t.name);
-  throw new Refused('other_key', `${t.name} has another key than before, and a server never changes its own: somebody may stand between it and Pylon. Nothing was sent. Tell the user now, and don’t work on ${t.name} until they’ve settled it.`);
+  throw new Refused('other_key', `${t.name} has another key than before, and a server never changes its own: somebody may stand between it and Pylon. Nothing was sent. Tell the user now. Pylon won’t work on ${t.name} again: what was in it can go on in a new server (pyl cloud order … --from <its backup>), if they want that.`);
 }
 
 // this: the Opener. Its daemon signs each answer: what isn't signed with the key Cloud named, or isn't for this question, doesn't count.

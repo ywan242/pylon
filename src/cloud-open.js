@@ -28,7 +28,7 @@ function s3Request(a, method, key, query, body, now = new Date()) {
 }
 
 class Opener {
-  // o: { cloud, account, fetch, reach(file, writing, ctx): its full path, if this agent may, file: where the servers' keys are kept, alarm(name): one has another key }
+  // o: { cloud, account, fetch, reach(file, writing, ctx): its full path, if this agent may, file: where the servers' keys are kept, alarm(name, why): one has another key, or (damaged) the list of them couldn't be read }
   constructor(o) { this.o = o; this.tickets = new Map(); }
   async ticket(name, may, agent, { signal, fresh } = {}) {
     const me = this.o.account.in(), k = JSON.stringify([me && me.iss, me && me.sub, name, may, agent]), had = this.tickets.get(k);
