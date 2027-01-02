@@ -11,7 +11,7 @@ const { EventEmitter } = require('events');
 const { Link } = require('./link');
 const { push, cleanSub } = require('./push');
 const STEPS = require('../ui/pages/steps.js');
-const { turnsOf, aheadOf, listOf, compactedOnce } = require('../ui/pages/turns.js');
+const { turnsOf, aheadOf, listOf, compactedOnce, setsLast } = require('../ui/pages/turns.js');
 const { tail } = require('./suggested');
 const { WordsOut } = require('./words-out');
 const { mailIn, single } = require('./mailbox');
@@ -126,6 +126,7 @@ function maker(t, mac, each) {
       else if (s.kind === 'agent') out.push({ k, t: 'did', text: `Subagent: ${s.title}`, bad: s.state === 'error' ? 1 : 0, list: [], going: s.state === 'run', sign: s.state === 'run' ? 'run' : s.state === 'error' ? 'bad' : 'ok' });
       else if (s.kind === 'crew' && s.op === 'msg') out.push({ k, t: 'msg', who: s.from, text: s.text, files: [], things: [], at: s.at });
       else if (s.kind === 'signup') out.push({ k, t: 'did', text: `Signed up to ${s.name}${s.as ? ` as ${s.as}` : ''}`, bad: 0, list: [], sign: 'ok' });
+      else if (s.kind === 'setup') out.push({ k, t: 'setup', name: s.name, task: s.task, set: (t.setups || {})[s.task] || null });
       else if (s.kind === 'changed') out.push({ k, t: 'did', text: `Changed ${(s.names || []).join(', ') || 'it'}`, bad: 0, list: [], sign: 'ok' });
       else if (s.kind === 'note' && s.text) out.push({ k, t: 'meta', text: s.text, bad: s.tone === 'error' });
       else if (s.kind === 'compacted') out.push({ k, t: 'compacted', text: 'Conversation compacted', at: s.at || 0 });
@@ -152,8 +153,10 @@ function foldedOf(t, want, mac, had = -1, more = 0) {
     if (!from) w.prompt();
     // (It began with something that's in its turn's line now: with that turn, then.)
     const over = l.find((x) => x.line && x.fold.has(had)), first = over ? over.from : had;
+    const isSet = (x) => x.t === 'setup';
     for (const x of l) {
-      if (!x.line) { w.walk(x.from, x.to); continue; }
+      const at = w.out.length, last = () => { if (w.out.slice(at).some(isSet)) w.out.push(...setsLast(w.out.splice(at), isSet)); };
+      if (!x.line) { w.walk(x.from, x.to); last(); continue; }
       const head = x.from + x.head;
       w.walk(x.from, head);
       w.out.push({ k: foldK(x), t: 'fold', text: x.line, at: x.on ? 0 : x.at, ...(x.stopped ? { stop: true } : {}), ...(x.on ? { on: true } : {}), v: inOf(t, x).filter((i) => t.steps[i].state !== 'run').length });
@@ -163,6 +166,7 @@ function foldedOf(t, want, mac, had = -1, more = 0) {
       w.walk(i, x.to, (j) => !x.fold.has(j));
       const now = x.now >= 0 && w.out.find((y) => y.t === 'say' && y.k === String(x.now));
       if (now) Object.assign(now, { now: true, ...(x.keeps ? { keeps: true } : x.did ? { did: true } : {}) });
+      last();
     }
     // Many steps may be few lines: further back then, till there's enough to read.
     if (from && w.out.length < want / 2 && tries < 8) continue;
@@ -230,7 +234,9 @@ function cardOf(t, mac) {
 function nearCard(c, mac) {
   if (c.k === 'question') return cardOf({ ask: { id: c.q, type: 'question', ask: c.title, options: c.options, multi: c.multi, things: c.things, files: c.files } }, mac);
   if (c.k === 'approve') { const l = (v) => (c.opts.find((x) => x.v === v) || {}).label; return cardOf({ ask: { id: c.q, ask: c.title, detail: c.detail, mono: c.mono, risky: c.risky, yes: l('allow'), no: l('deny'), things: c.things, files: c.files, left: c.left } }, mac); }
-  return { q: c.q, k: 'mac', title: c.title, detail: '' };
+  // (A setup's sign-in says which site; that opens in its own conversation.)
+  const at = c.for && c.k === 'signin' && !c.noPage && !c.plain && c.site;
+  return { q: c.q, k: 'mac', title: c.title, detail: '', ...(at ? { site: at.name, mark: { letter: at.letter, color: at.color, fg: at.fg }, no: 'Not now' } : {}) };
 }
 // All that wait over its message box (asks-main.js, cardsOver), each with whose it is. Its own key, sign-in or step on a page says
 // what to do about it; another agent's is settled in that one's conversation.
@@ -239,7 +245,7 @@ function cardsOf(t, mac) {
     const own = c.task === t.id, is = (x) => x && x.id === c.q, one = (o) => cardOf(o, mac);
     const x = !own || c.k === 'question' || c.k === 'approve' ? nearCard(c, mac) : c.k === 'key' ? one({ key: { id: c.q, title: c.title, left: c.left } }) : c.k === 'pay' ? one({ pay: { id: c.q, title: c.title, left: c.left } })
       : c.k === 'signin' ? one({ signin: is(t.signin) ? t.signin : { id: c.q, title: c.title } }) : is(t.guide) ? one({ guide: t.guide }) : is(t.runAsk) ? one({ runAsk: t.runAsk }) : Object.assign(one({ status: 'needs' }), { q: c.q });
-    return Object.assign(x, { id: c.task, who: c.name, at: c.at });
+    return Object.assign(x, { id: c.task, who: c.name, at: c.at, ...(c.for ? { for: c.for } : {}) });
   });
 }
 function talkOf(t, want, mac, had = -1, more = 0) {

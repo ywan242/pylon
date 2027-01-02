@@ -15,7 +15,7 @@ const { AI_MARK } = require('../ui/pages/aimark.js');
 const { resetsAt, nearFull, limitBar } = require('../ui/pages/limits.js');
 const { rowMover } = require('../ui/pages/rowmove.js');
 const { sentMover } = require('../ui/pages/sentmove.js');
-const { doWord, cardEnd, didRow, FAM_ICON, attOne, attRow, attFits, msgBox, famMark, jobName } = require('../ui/pages/family.js');
+const { doWord, cardEnd, didRow, setRow, FAM_ICON, attOne, attRow, attFits, msgBox, famMark, jobName } = require('../ui/pages/family.js');
 const APPS = require('../src/app-icons.js');
 const { safely } = require('../src/typed-secret.js');
 const { runHtml, runMover, runCopied, runPicked } = require('../ui/pages/runcard.js');
@@ -661,13 +661,13 @@ function ownSend(id, q, picked, ask) {
 const NEAR = new Map(); // the question → what's ticked, in one with several to pick
 const picks = (q) => { if (!NEAR.has(q)) NEAR.set(q, new Set()); return NEAR.get(q); };
 const labels = (c) => [...picks(c.q)].sort((m, n) => m - n).map((n) => c.options[n].label);
-const detailOf = (c) => `<div class="d${c.mono ? ' mono' : ''}">${esc(c.detail)}</div>`;
+const detailOf = (c) => (c.detail && c.mono ? `<div class="d mono">${esc(c.detail)}</div>` : '') + ((l) => (l.length ? `<div class="d">${esc(l.join('\n'))}</div>` : ''))([c.mono ? '' : c.detail, c.for].filter(Boolean)); // (for: whose setup it is)
 const endOf = (detail, about, words) => (about ? detail + about + cardEnd('', words) : cardEnd(detail, words));
 const yesNo = (c, no, yes) => doWord(c.no, 'no', no) + doWord(c.yes, c.risky ? 'bad' : 'yes', yes);
 function needHtml(x) {
   const c = x.card, on = NEAR.get(x.card && x.card.q) || new Set();
   if (!c) return didRow({ cls: 'said', sign: 'ok', html: `<span><b>${esc(x.who)}</b> · ${esc(x.said)}</span>` });
-  const h = `<div class="ask near" data-q="${esc(c.q)}"><div class="in"><div class="q"><span>${esc(x.who)} · </span>${c.risky ? '<i>Risky</i><span> · </span>' : ''}${esc(c.title)}</div>`, detail = c.detail && c.k !== 'mac' ? detailOf(c) : '', about = aboutHtml(c, x.id);
+  const h = `<div class="ask near" data-q="${esc(c.q)}"><div class="in"><div class="q">${c.for ? '' : `<span>${esc(x.who)} · </span>`}${c.risky ? '<i>Risky</i><span> · </span>' : ''}${esc(c.title)}</div>`, detail = detailOf(c.k === 'mac' ? { for: c.for } : c), about = aboutHtml(c, x.id);
   if (c.k === 'question' && (c.options.length || c.own)) return `${h}${detail}${about}${opsHtml(c, x.id, on, 'data-near')}${ownHtml(c, '', 'data-near="send"')}</div></div>`;
   return h + endOf(detail, about, c.k === 'approve' ? yesNo(c, 'data-near="deny"', 'data-near="allow"') : doWord('Open', 'yes', `data-visit="${esc(x.id)}"`)) + '</div></div>';
 }
@@ -718,6 +718,7 @@ function itemHtml(x) {
     const t = `<span>${esc(x.text)}</span>${x.bad ? `<i class="bad">${x.list.length ? `${x.bad} failed` : 'failed'}</i>` : ''}`;
     return x.list.length ? `<button class="wl" data-open="${esc(x.k)}" aria-expanded="${open}">${t}</button>${open ? `<ul class="dl">${x.list.map((l) => `<li>${l.k ? itemHtml(l) : esc(l)}</li>`).join('')}</ul>` : ''}` : `<div class="wl">${t}</div>`;
   }
+  if (x.t === 'setup') return setRow(x, x.set, x.set && x.set.go ? `data-go="${esc(x.task)}"` : '');
   if (x.t === 'things') return things(x, open ? '' : `data-open="${esc(x.k)}"`);
   if (x.t === 'need') return x.card ? '' : needHtml(x); // (while it waits it's over the box: drawCard)
   return `<div class="meta${x.bad ? ' bad' : ''}">${esc(x.text)}</div>`;
@@ -1015,6 +1016,8 @@ function drawCard(quiet) {
   const { l, fold } = deckNow(), box = $('#card');
   const stays = S.done ? S.done.card : null, c = stays || (fold ? null : l[0] || null), n = stays ? null : l[1];
   S.card = c;
+  // Come from “Open …” on its card in the conversation that asked for it: that page, at once.
+  if (S.toSite === S.talk.id) { S.toSite = ''; if (signAsk()) setTimeout(() => { if (S.page === 'talk' && !S.see && signAsk()) DO.site(); }, 0); }
   // The first one, its own question: the box answers it, also while it's folded.
   S.boxQ = !stays && l[0] && l[0].id === S.talk.id && l[0].k === 'question' ? l[0] : null;
   const off = offOf(S.talk), key = JSON.stringify([c, off && off.who, S.done && S.done.by, S.busy, l.length, fold && l[0], n && [n.q, n.title, n.who]]);
@@ -1025,15 +1028,16 @@ function drawCard(quiet) {
   else if (!c) box.innerHTML = `<button class="fd" ${at1(l[0])} data-do="dopen" aria-expanded="false" aria-label="Show what waits"><span class="dot"></span><span class="t">${whose(l[0])}${asks1(l[0])}</span>${l.length > 1 ? `<i>${l.length - 1} more</i>` : ''}${I.up2}</button>`;
   else {
     const wait = S.busy === c.q || c.going ? 'disabled' : '', on = picks(c.q), { ask, rest } = c.k === 'question' ? deckSplit(c.title) : { ask: c.title, rest: '' }, long = c.k === 'question' && !rest && c.title.length > 60, more = stays ? box.querySelector('.nx') : null;
-    let h = `<div class="stk" ${at1(c)}>${more ? more.outerHTML : n ? `<button class="nx" ${at1(n)} data-do="dnext" aria-label="Show the next"><span class="t">${whose(n)}${asks1(n)}</span>${l.length > 2 ? `<i>${l.length - 2} more</i>` : ''}${I.right}</button>` : ''}<div class="ask${(c.k === 'page' || (c.page && c.k !== 'code')) && !S.done && c.id === S.talk.id ? ' turn" data-do="site' : ''}">${S.done ? '' : `<button class="fo" data-do="dfold" aria-label="Fold">${I.down}</button>`}<div class="in"><div class="q${long ? ' cut3' : ''}">${l.length > 1 || c.id !== S.talk.id ? whose(c) : ''}${c.risky ? '<i>Risky</i><span> · </span>' : ''}${long ? `<b data-full="${esc(c.title)}"></b>` : esc(ask)}</div>${rest ? `<div class="d rest"><b data-full="${esc(rest)}"></b></div>` : ''}`;
-    const detail = c.detail ? detailOf(c) : '', about = S.done ? '' : aboutHtml(c, c.id), end = (words) => { h += endOf(detail, about, words); }, stop = (label) => doWord(label, 'no', `data-do="decline" ${wait}`);
-    const site = (words, gray) => `${detail}${about}<div class="tl"><button class="tn${gray ? ' gray' : ''}" data-do="site" ${c.k === 'page' ? '' : wait}><span class="chip">${esc(((c.mark || {}).letter || c.site || '?').slice(0, 1).toUpperCase())}</span><span>Open ${esc(c.site)}</span>${I.right}</button>${words}</div>`;
+    let h = `<div class="stk" ${at1(c)}>${more ? more.outerHTML : n ? `<button class="nx" ${at1(n)} data-do="dnext" aria-label="Show the next"><span class="t">${whose(n)}${asks1(n)}</span>${l.length > 2 ? `<i>${l.length - 2} more</i>` : ''}${I.right}</button>` : ''}<div class="ask${(c.k === 'page' || (c.page && c.k !== 'code')) && !S.done && c.id === S.talk.id ? ' turn" data-do="site' : ''}">${S.done ? '' : `<button class="fo" data-do="dfold" aria-label="Fold">${I.down}</button>`}<div class="in"><div class="q${long ? ' cut3' : ''}">${!c.for && (l.length > 1 || c.id !== S.talk.id) ? whose(c) : ''}${c.risky ? '<i>Risky</i><span> · </span>' : ''}${long ? `<b data-full="${esc(c.title)}"></b>` : esc(ask)}</div>${rest ? `<div class="d rest"><b data-full="${esc(rest)}"></b></div>` : ''}`;
+    const detail = detailOf(c), about = S.done ? '' : aboutHtml(c, c.id), end = (words) => { h += endOf(detail, about, words); }, stop = (label) => doWord(label, 'no', `data-do="decline" ${wait}`);
+    const site = (words, gray, go = 'data-do="site"') => `${detail}${about}<div class="tl"><button class="tn${gray ? ' gray' : ''}" ${go} ${c.k === 'page' ? '' : wait}><span class="chip">${esc(((c.mark || {}).letter || c.site || '?').slice(0, 1).toUpperCase())}</span><span>Open ${esc(c.site)}</span>${I.right}</button>${words}</div>`;
     if (S.done) h += `${detail}<div class="done">${I.tick()}Answered on ${esc(S.done.by)}</div>`;
     else if (c.k === 'question') h += `${detail}${about}${opsHtml(c, c.id, on, 'data-op', wait)}${ownHtml(c, wait, 'data-do="picked"')}`;
     // (Its Mac can't be reached: an answer waits like a message; all else is for when it's there.)
     else if (off) h += `${detail}${about}<div class="opts nd">Answer when ${esc(off.who)} is on</div>`;
     else if (c.k === 'approve') end(yesNo(c, `data-say="deny" ${wait}`, `data-say="allow" ${wait}`));
     // (Another agent's key, payment, sign-in or step on a page: in its own conversation.)
+    else if (c.id !== S.talk.id && c.site) h += site(stop(c.no), false, `data-go="${esc(c.id)}" data-q="${esc(c.q)}" data-page`);
     else if (c.id !== S.talk.id) end(doWord('Open', 'yes', `data-go="${esc(c.id)}" data-q="${esc(c.q)}"`));
     else if (c.k === 'run') end(yesNo(c, `data-rsay="no" ${wait}`, `data-rsay="yes" ${wait}`));
     else if (c.k === 'code') h += `${detail}${about}<div class="codein otp"><input id="otp" aria-label="Code" type="text" inputmode="${c.letters ? 'text' : 'numeric'}" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="14" ${wait}>${c.n ? '<div class="boxes" aria-hidden="true"></div>' : ''}</div>${cardEnd('', stop(c.no) + doWord(S.busy === c.q ? 'Signing in…' : 'Send', 'yes', `data-do="code" ${wait}`))}`;
@@ -1832,7 +1836,7 @@ app.addEventListener('click', (e) => {
   if ((b = q('[data-do]'))) { DO[b.dataset.do](); return; }
   if ((b = q('[data-visit]'))) { visit(b.dataset.visit); return; }
   if (q('[data-more]')) { moreWords(); return; }
-  if ((b = q('[data-go]'))) { if (b.dataset.q !== undefined) S.front = { id: b.dataset.go, q: b.dataset.q }; go(b.dataset.go); return; }
+  if ((b = q('[data-go]'))) { if (b.dataset.q !== undefined) S.front = { id: b.dataset.go, q: b.dataset.q }; S.toSite = b.dataset.page !== undefined ? b.dataset.go : ''; go(b.dataset.go); return; }
   if (jobs.tap(q)) return;
   if ((b = q('[data-jobgo]'))) { const [p, j] = b.dataset.jobgo.split(':'); jobs.ask(j); goPj(p); return; }
   if ((b = q('[data-pn]'))) { seePin(b.dataset.pn, b.querySelector('b').textContent); return; }

@@ -83,9 +83,14 @@ const famMark = (name) => `<span class="fm-mark" aria-hidden="true">${famEsc(([.
 const doWord = (label, how, attrs) => `<button type="${how === 'yes' || how === 'bad' ? 'submit' : 'button'}" class="fm-do${how ? ` fm-${how}` : ''}" ${attrs}>${famEsc(label)}</button>`;
 // The end of a card: its last words, and beside them what can be done, or under them when there's no room.
 const cardEnd = (last, words) => `<div class="fm-end">${last || ''}<div class="fm-words">${words}</div></div>`;
-// What was done, one row without a frame. sign: 'ok', 'bad', 'run', or none; press: a click on it opens it.
-const famSign = (sign) => (sign ? `<span class="fm-sign ${sign === 'run' ? '' : `fm-is${sign}`}">${sign === 'run' ? '<span class="fm-spin"></span>' : FAM_ICON[sign]}</span>` : '');
+// What was done, one row without a frame. sign: 'ok', 'bad', 'run', 'wait' (for the user), or none; press: a click on it opens it.
+const famSign = (sign) => (sign ? `<span class="fm-sign ${sign === 'run' ? '' : `fm-is${sign}`}">${sign === 'run' ? '<span class="fm-spin"></span>' : sign === 'wait' ? '<i></i>' : FAM_ICON[sign]}</span>` : '');
 const didRow = (o) => (o.press ? `<button type="button" class="fm-did${o.cls ? ` ${o.cls}` : ''}" ${o.press} aria-expanded="${!!o.open}">${famSign(o.sign)}${o.html}<span class="fm-turn">${o.chev || FAM_ICON.right}</span></button>` : `<div class="fm-did${o.cls ? ` ${o.cls}` : ''}">${famSign(o.sign)}${o.html}</div>`);
 
-if (typeof module !== 'undefined') module.exports = { doWord, cardEnd, didRow, FAM_ICON, attOne, attRow, attCount, attFits, msgBox, famMark, jobName };
+// A connection an agent asked for, set up in a conversation of its own: how that stands, where it was asked. s: the step, v: how it
+// stands now (none: it's gone), press: what opens that conversation.
+const SETS = { running: 'run', needs: 'wait', stopped: 'bad', ready: 'ok' };
+const setRow = (s, v, press) => didRow({ cls: 'fm-set', sign: v ? SETS[v.state] || '' : '', press: v ? press : '', html: `<b>${famEsc((v && v.name) || s.name)}</b>${v && v.words ? `<i>${famEsc(v.words)}</i>` : ''}` });
+
+if (typeof module !== 'undefined') module.exports = { doWord, cardEnd, didRow, setRow, FAM_ICON, attOne, attRow, attCount, attFits, msgBox, famMark, jobName };
 else attFits();

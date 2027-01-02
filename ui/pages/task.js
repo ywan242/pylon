@@ -550,6 +550,7 @@ function stepHtml(s, i, t, n) {
   if (s.kind === 'you' && s.comments) return byHtml(s.who, partsHtml(s.comments, '', i));
   if (s.kind === 'changed') return changedHtml(s, t);
   if (s.kind === 'signup') return didRow({ sign: 'ok', html: `<span>Signed up to ${esc(s.name)}${s.as ? ` as ${esc(s.as)}` : ''}</span>` });
+  if (s.kind === 'setup') return setRow(s, (t.setups || {})[s.task], `data-open="${esc(s.task)}"`);
   if (s.kind === 'compacted') return `<div class="cpl"><span>${compactSays(s.at, clockAt)}</span></div>`;
   if (s.kind === 'hooknote') return `<div class="hooknote">${esc(s.text)}</div>`;
   if (s.kind === 'you' && s.from) return msgHtml(s, s.from, 'm' + i);
@@ -814,11 +815,11 @@ function asked(c, key) {
 const foldHtml = (l) => `<button type="button" class="fd" data-k="${esc(deckKey(l[0]))}" data-act="dopen" aria-expanded="false" aria-label="Show what waits: ${esc(l[0].name)}, ${asks1(l[0])}"><span class="ui-dot agent"></span><span class="t"><span>${esc(l[0].name)} · </span>${asks1(l[0])}</span>${l.length > 1 ? `<i>${l.length - 1} more</i>` : ''}<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg></button>`;
 // c: a card (src/needs.js, cardsOf). A long question: what it asks first, the rest in two lines with More.
 function dockCard(c, cur) {
-  const own = c.task === T.id, from = `<span class="askfrom">${esc(c.name)} · ${c.risky ? '<b>Risky</b> · ' : ''}</span>`;
+  const own = c.task === T.id, from = `<span class="askfrom">${c.for ? '' : `${esc(c.name)} · `}${c.risky ? '<b>Risky</b> · ' : ''}</span>`;
   const fold = `<button type="button" class="askx fo" data-act="dfold" aria-label="Fold" data-tip="Fold">${FOLD}</button>`;
   const box = (cls, inner, more) => `<div class="ask dk${cls}" role="dialog" aria-label="${esc(c.title)}" data-qid="${esc(c.q)}"${own ? '' : ` data-nt="${esc(c.task)}"`}${more || ''}>${fold}${inner[0]}<div class="in">${inner.slice(1).join('')}</div></div>`;
   const form = (id, html) => `<form class="ask dk" id="${id}" data-qid="${esc(c.q)}" role="dialog" aria-label="${esc(c.title)}">${fold}${html}</form>`;
-  const q = `<div class="askq">${from}${esc(c.title)}</div>`, detail = c.detail ? `<div class="${c.mono ? 'askcmd' : 'askwhat'}">${esc(c.detail)}</div>` : '';
+  const q = `<div class="askq">${from}${esc(c.title)}</div>`, detail = askDetail(c);
   const word = (at) => (v, label, how) => doWord(label, how, `${at}="${esc(v)}"`), off = offOf(T.task);
   // (Its Mac can't be reached: an answer waits like a message; all else is for when it's there.)
   if (off && c.k !== 'question') return box('', ['', q, `${detail}<div class="opts nd">Answer when ${esc(off.who)} is on</div>`]);
@@ -843,7 +844,7 @@ function dockCard(c, cur) {
   if (isTurn(c)) {
     const there = !!cur && ((!!c.tab && (cur.tab === c.tab || cur.parent === c.tab)) || (!!c.conn && cur.conn === c.conn)), long = c.title.length > DECK_LONG / 2 || c.title.includes('\n');
     const r = turnRow(c, there, c.acts ? 'data-guide' : 'data-signin');
-    return box(` turn${r.go ? ' go' : ''}`, ['', `<div class="askq${long ? ' cut3' : ''}">${own ? '' : from}${long ? `<span data-full="${esc(c.title)}"></span>` : esc(c.title)}</div>`, r.row]);
+    return box(` turn${r.go ? ' go' : ''}`, ['', `<div class="askq${long ? ' cut3' : ''}">${own ? '' : from}${long ? `<span data-full="${esc(c.title)}"></span>` : esc(c.title)}</div>`, detail, r.row]);
   }
   // Only its own page can settle it.
   return box('', ['', q, cardEnd(detail, word('data-dgo')(c.task, c.go || 'Open', 'yes'))]);

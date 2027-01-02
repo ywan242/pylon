@@ -43,7 +43,7 @@ function turnsOf(t, from, o = {}) {
     const s = S[i];
     if (s.sub) continue;
     if (!k || begins(s, last)) { if (k) k.to = i; out.push(k = { key: i, from: i, to: S.length }); }
-    if (s.kind !== 'made' && s.kind !== 'compacted') last = s;
+    if (!['made', 'setup', 'compacted'].includes(s.kind)) last = s;
   }
   if (out.length && o.ahead) Object.assign(out[0], { key: o.ahead.i, ahead: o.ahead });
   // Not a step yet, its first message is all there is: it's at work all the same.
@@ -118,8 +118,10 @@ function answered(S, x, said, low = 0) {
 /* The conversation was shortened ({ kind: 'compacted', at }): between two jobs a line of its own, in the middle of one a step in its
    line. Of several with nothing between them the last one shows. */
 const compactSays = (at, clock) => `Conversation compacted${at ? ` · ${clock(at)}` : ''}`;
+// A connection it asked for ({ kind: 'setup' }, family.js setRow) stands under the answer of its turn. l: what a turn shows; is(x): whether x is one.
+const setsLast = (l, is) => (l.some(is) ? l.filter((x) => !is(x)).concat(l.filter(is)) : l);
 const inWork = (S, x, i) => { for (let j = i + 1; j < x.to; j++) if (!S[j].sub && (WORK.has(S[j].kind) || S[j].kind === 'text' || S[j].kind === 'you')) return true; return false; };
-const compactedOnce = (S, i) => { let j = i + 1; while (j < S.length && (S[j].sub || S[j].kind === 'made')) j++; return !S[j] || S[j].kind !== 'compacted'; };
+const compactedOnce = (S, i) => { let j = i + 1; while (j < S.length && (S[j].sub || S[j].kind === 'made' || S[j].kind === 'setup')) j++; return !S[j] || S[j].kind !== 'compacted'; };
 function compactedIn(S, x, on) { for (let i = x.from; i < x.to; i++) if (S[i].kind === 'compacted') { if (on || inWork(S, x, i)) x.fold.add(i); else x.fold.delete(i); } }
 // What a line opens, step by step: a step is what the agent said (or was told), and what it did then is in it. Did it something before it
 // said anything, that is a step itself. head(x): whether that one begins a step; alone(x): it's one by itself, and what's done after it is
@@ -174,4 +176,4 @@ function aheadOf(steps, n, had = 0, more = null) {
   }
   return x;
 }
-if (typeof module !== 'undefined') module.exports = { turnsOf, aheadOf, names, lasted, listOf, isFull, noHash, compactSays, compactedOnce };
+if (typeof module !== 'undefined') module.exports = { turnsOf, aheadOf, names, lasted, listOf, isFull, noHash, compactSays, compactedOnce, setsLast };
