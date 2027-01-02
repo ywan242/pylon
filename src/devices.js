@@ -1,7 +1,7 @@
 'use strict';
 // This Pylon's devices: the Macs that may use it (home.js), the phones (phone.js), and the other Macs' Pylons it opens
 // (there.js). Kept in devices.json, sealed as the vault is: it holds each connection's key.
-const { Menu, Notification, powerMonitor, powerSaveBlocker, nativeTheme } = require('electron');
+const { Menu, Notification, net, powerMonitor, powerSaveBlocker, nativeTheme } = require('electron');
 const { notify } = require('./notify');
 const { EventEmitter } = require('events');
 const crypto = require('crypto');
@@ -372,7 +372,7 @@ class Devices extends EventEmitter {
   async close() { const T = this.there; this.there = null; if (!T) return; T.win.hide(); await T.end(); if (T.waits.link === T.link) T.waits.use(null); nativeTheme.themeSource = this.o.settings.get('theme'); this.watch(); }
   // The row at the bottom of the side panel: which Pylon is shown.
   menu(at, openSettings) {
-    const rows = menuRows({ shown: this.there ? this.there.home.id : '', homes: this.data.homes, cloud: this.clouds(), up: (h) => this.waitsOf(h).up(), needs: (h) => this.needs(h.id) });
+    const rows = menuRows({ shown: this.there ? this.there.home.id : '', homes: this.data.homes, cloud: this.clouds(), up: (h) => this.waitsOf(h).up(), needs: (h) => this.needs(h.id), online: net.isOnline() });
     // (The page of one in the cloud is this Mac's own, whatever is shown.)
     const page = async (id) => { await this.showHere(); this.o.page(`browser://cloud/${id ? `?id=${encodeURIComponent(id)}` : ''}`); };
     const item = (r) => (r.line ? { type: 'separator' } : { label: r.label, ...(r.on !== undefined && { type: 'radio', checked: r.on }), click: () => (r.page !== undefined ? page(r.page) : r.home ? this.show(r.home) : this.showHere()) });

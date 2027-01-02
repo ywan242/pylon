@@ -90,10 +90,11 @@ unless the three services are set and Cloud has an offer (or there is one alread
 - `browser://cloud/` is where one is ordered, `browser://cloud/?id=<number>` that one's page. From another page: `cloud-pylon-order`,
   `cloud-pylon-open {id}`, `cloud-pylon-back {id}`.
 - `cloud-pylon-state` gives what's below and more (`view()` in cloud-page.js); `cloud-pylon-do {do, id, …}` takes what's below by `id`, and:
-  `look`, `order` (with `move`: the workspaces), `open-again`, `cancel`, `ai {ai, what}`, `move {ws, dir}`, `remove`, `stay`. No agent can press it.
+  `look`, `order` (with `move`: the workspaces), `open-again`, `cancel`, `ai {ai, what}`, `move {ws, dir, keysSeen}`, `keep-here {ws}`, `remove`, `stay`. No agent can press it.
 - One press orders. What's in the way (signing in, a card, a bill, a limit) opens in the browser, and the same order goes on after it for
   half an hour: same offer, size and price. At another price, or with another account signed in, it ends and asks for a new press.
 - The ticked workspaces move by themselves once the AI their agents use is signed in there (docs/MOVING.md, "Whole workspaces").
+  One with files that may hold keys waits, the others go on: the user moves it all, or keeps it here (`keep-here`). Until then it needs them.
 - Removing brings its agents back first. Something didn't come back: it isn't removed. Agents that are only there, or a machine that
   doesn't answer: the user is asked.
 - The paper key is in the page only while it's looked at; it goes when the page leaves the screen.
@@ -105,7 +106,7 @@ unless the three services are set and Cloud has an offer (or there is one alread
 
 - `state`: `setting_up` (`step`: `system`, `pylon`, `starting`, `connecting`), `needs_key` (`keys`: how many of this device's may open it; 0: the paper),
   `restoring`, `running`, `pausing`, `paused` (`pausedFor`), `starting`, `changing`, `backing_up`, `removing`, `copy` (removed; its backup is kept until `keptUntil`).
-- `health`: `ok`, `care`, `down`, with Cloud's words in `why` and `help`. `version`, `update` (the one that's ready), `updateFailed`, `disk`, `memory` (0 to 1).
+- `health`: `ok`, `care`, `down`, with Cloud's words in `why` and `help`, since `healthSince`. `version`, `update` (the one that's ready), `updateFailed`, `disk`, `memory` (0 to 1).
 - `backup`: `{ last, bytes, failed, onlyYou }`. `onlyYou` is true once a device of theirs has a key: say "only you can open them" only then.
 - `home`: the connection here, `''` when this Mac has none. `orderedHere`. `tier`, `month` (micros), `confirm` (what the bank wants).
 - `fault`: why it isn't connected yet: `bad_link`, `used`, `has_device` (a device connected once, so it lets no other in this way: from that device, or remove it and order again), or a word of link.js. `said`: `{ do, result, why, at }` of the last thing asked (`key`: `wrong_key`).

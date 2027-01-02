@@ -263,7 +263,7 @@ class Pylons {
     return { on: !!this.who(), down: this.down, at: this.at, list: [...this.seen.values()].map((r) => this.row(r)) };
   }
   // state: 'setting_up' (step: system, pylon, starting, connecting), 'needs_key', 'restoring', 'running', 'pausing', 'paused', 'starting', 'changing',
-  // 'backing_up', 'removing', 'copy' (removed, its backup kept until keptUntil). health: ok, care, down (why, help: Cloud's words).
+  // 'backing_up', 'removing', 'copy' (removed, its backup kept until keptUntil). health: ok, care, down (why, help: Cloud's words; healthSince).
   row(r) {
     const m = this.of(r.id) || {}, c = r.machine || {}, b = c.backup || {}, said = this.said.get(r.id), coming = COMING.includes(r.state);
     const gave = this.trying(r);
@@ -272,7 +272,7 @@ class Pylons {
     const home = state === 'copy' ? '' : this.home({ ...m, id: r.id }), paper = this.o.keys.paperOf(r.id);
     return { id: r.id, name: r.name, title: shownName(r.name), state, step: state !== 'setting_up' ? '' : r.link || !['system', 'pylon', 'starting'].includes(r.setup) ? 'connecting' : r.setup,
       tier: r.tier, month: r.month_micros, pausedFor: r.paused_for || [], confirm: r.confirm || null, keptUntil: r.copy_until || '',
-      health: r.health || '', why: r.health_why || '', help: r.health_help || '',
+      health: r.health || '', why: r.health_why || '', help: r.health_help || '', healthSince: r.health_since || '',
       includes: r.includes || null, nextBill: r.next_bill || '', feeUntil: r.fee_until || '',
       version: c.version || '', update: (c.update || {}).ready || '', updateFailed: (c.update || {}).error || '', disk: c.disk, memory: c.memory, processor: c.processor,
       // onlyYou: a device of the user's has a key, so "only you can open them" is true. Before that they can't be relied on.

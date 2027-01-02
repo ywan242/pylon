@@ -92,6 +92,25 @@ const TESTS = {
     x.moves = []; x.off = true; await x.page.act({ do: 'remove', id: 'r1', keep: true }); await wait(() => x.kept.r1.off, 'no answer'); x.end();
     assert.equal(x.did.length, 0);
   },
+  async 'files that may hold keys: only the user says, either way, and the panel tells them'() {
+    const err = 'There may be keys or passwords in files that were saved earlier: .env and a.pem (in Shop); .env (in Site). Look at them first. If they may go, move again with --keys-seen.';
+    const x = mac(), w = { ws: 'w1', name: 'Mossbowl', dir: 'to', state: 'off', err, done: 0, total: 2, now: [], waits: [], missing: [], left: [], hooks: [] }; x.rows = [{ ...ROW }]; x.moves = [w];
+    assert.equal(x.page.side().list[0].needs, true);
+    const all = says(V({ moves: [w] }), 'r1');
+    assert.match(all, /Waits\. Earlier versions of Shop may hold keys: \.env and a\.pem\\nEarlier versions of Site may hold keys: \.env"/); assert.match(all, /Keep it on this Mac.*Move it all/);
+    await x.page.act({ do: 'keep-here', id: 'r1', ws: 'w1' }); assert.deepEqual(x.moved, [{ home: 'h1', names: ['Mossbowl'] }]);
+    await x.page.act({ do: 'keep-here', id: 'r1', ws: 'w9' }); x.end(); assert.equal(x.moved.length, 1);
+    x.moves = [{ ...w, err: 'Stopped.' }]; assert.equal(x.page.side().list[0].needs, false); assert.match(says(V({ moves: x.moves }), 'r1'), /It stays on this Mac/);
+    const back = says(V({ wrong: 'Not everything came back.', moves: [{ ...w, dir: 'back' }] }), 'r1'); assert.match(back, /Move it all/); assert.ok(!/Keep it on this Mac/.test(back));
+    assert.match(says(V({ moves: [{ ...w, state: 'done', err: '', missing: [{ name: 'Stripe' }, { name: 'GitHub' }], left: ['Shop/.env'], hooks: ['Newsletter: every Monday'] }] }), 'r1'), /Not connected there: Stripe, GitHub\\nLeft here, may hold keys: Shop\/\.env\\nPaused there: Newsletter, every Monday"/);
+  },
+  'down, and removed without a new backup'() {
+    const now = new Date(2027, 0, 2, 15).getTime(), at = new Date(2027, 0, 2, 14, 14).toISOString(), p = (r, ui) => JSON.stringify(cpPage(V(r), 'r1', { move: {}, tier: '', sure: '', ...ui }, now));
+    assert.match(p({ health: 'down', why: 'x', help: 'Cloud restarts it by itself.', healthSince: at }), /Down since 2:14\sPM\. It’s being restarted\./);
+    const last = p({ backup: { last: new Date(2027, 0, 2, 4).toISOString(), failed: '' } }, { sure: 'nokey' }), none = p({}, { sure: 'nokey' });
+    assert.match(last, /No new backup can be made\. The last one is from today, 4:00\sAM\./); assert.match(last, /"Cancel".*"Remove, keep that one","cls":"".*"Remove without a backup","cls":"danger"/);
+    assert.match(none, /There is no backup of it\./); assert.ok(!/keep that one/.test(none)); assert.match(none, /"Remove without a backup"/);
+  },
   'the menu of devices'() {
     const m = (o) => menuRows({ shown: '', homes: [], cloud: { offer: true, list: [] }, up: () => true, needs: () => 0, ...o }).map((r) => (r.line ? '-' : `${r.on ? '*' : ''}${r.label}${r.page !== undefined ? ' >' : ''}`));
     const c = (state, needs) => ({ cloud: { offer: true, list: [{ id: 'r1', name: 'Pylon Cloud', home: 'h1', state, needs }] }, homes: [{ id: 'h1', name: 'x', cloud: 'r1' }] });
@@ -100,7 +119,10 @@ const TESTS = {
     assert.deepEqual(m(c('', true)), ['*This Mac', 'Pylon Cloud, needs you', '-']);
     assert.deepEqual(m({ ...c(''), shown: 'h1' }), ['This Mac', '*Pylon Cloud', '-']);
     assert.deepEqual(m({ ...c('paused'), shown: 'h1' }), ['This Mac', '*Pylon Cloud, paused >', '-']);
-    assert.deepEqual(m({ ...c(''), shown: 'h1', up: () => false }), ['This Mac', '*Pylon Cloud, offline', '-']);
+    assert.deepEqual(m({ ...c(''), shown: 'h1', up: () => false }), ['This Mac', '*Pylon Cloud, down', '-']);
+    assert.deepEqual(m({ ...c(''), shown: 'h1', up: () => false, online: false }), ['This Mac', '*Pylon Cloud, offline', '-']);
+    assert.deepEqual(m({ homes: [{ id: 'h2', name: 'Studio Mac' }], shown: 'h2', up: () => false }).slice(0, 2), ['This Mac', '*Studio Mac, offline']);
+    assert.deepEqual(m(c('down')), ['*This Mac', 'Pylon Cloud, down', '-']);
     assert.deepEqual(m(c('back', true)), ['*This Mac', 'Pylon Cloud, can come back >', '-']);
     assert.deepEqual(m({ ...c('setup'), homes: [{ id: 'h2', name: 'Studio Mac' }], needs: () => 1 }), ['*This Mac', 'Studio Mac, needs you', 'Pylon Cloud, being set up >', '-']);
   },

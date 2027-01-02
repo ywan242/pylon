@@ -96,7 +96,7 @@ a few seconds shows nothing. What was last seen stays to read.
 ### When a Mac is offline, on screen
 
 Nothing lies over the window: the last screen stays, readable, and nothing in it moves (the design “When a Mac is offline”). The words
-are `ui/pages/offline.js`'s, for the Mac and the phone alike.
+are `ui/pages/offline.js`'s, for the Mac and the phone alike. A Pylon in the cloud is “down”, never “offline”, unless this Mac has no internet itself.
 
 - `src/there.js` says it to its pages (`off`: the Mac's name, since when, what waits), 15 s after the connection went (`GAP_MS`); a shorter
   gap says nothing. That it opens and nobody answers (15 s) brings this Mac's own Pylon back, with a word.

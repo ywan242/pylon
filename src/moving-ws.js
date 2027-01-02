@@ -8,7 +8,7 @@
 const path = require('path');
 const KEEP = require('./keep');
 
-const TRIES = 3, SURE = /^There may be keys/; // (that one only the user can change)
+const TRIES = 3, SURE = /^There may be keys/m; // (that one only the user can change)
 class Wants {
   constructor(dir, o) { this.o = o; this.pace = o.pace || 5000; this.file = path.join(dir, 'workspaces.json'); this.l = KEEP.readJson(this.file, [], KEEP.isList); this.timer = null; this.at = null; }
   save(w) { KEEP.writeJson(this.file, this.l.slice(-100), { mode: 0o600 }); this.o.changed(w.home); }
@@ -26,7 +26,13 @@ class Wants {
     this.soon(0);
     return w;
   }
-  stop(home, names) { for (const w of this.of(home)) if (w.state === 'on' && (!names || names.includes(w.name))) this.end(w, 'off', 'Stopped.'); }
+  // (named, also one that's over without all of it gone: it isn't to be tried again)
+  stop(home, names) {
+    for (const w of this.of(home)) {
+      if (names && !names.includes(w.name)) continue;
+      if (w.state === 'on') this.end(w, 'off', 'Stopped.'); else if (names && w.state === 'off') { w.err = 'Stopped.'; this.save(w); }
+    }
+  }
   end(w, state, err) { Object.assign(w, { state, over: Date.now(), waits: [], err: err || '' }); this.save(w); this.o.over(w); }
   again() {
     // (one that was over, or begun, just before this Pylon ended)
@@ -89,4 +95,4 @@ class Wants {
   }
 }
 
-module.exports = { Wants };
+module.exports = { Wants, SURE };
