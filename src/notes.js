@@ -154,14 +154,15 @@ class Notes extends EventEmitter {
     this.emit('change', rel);
     this.happened('note.deleted', rel, by, cause, was);
   }
+  // (Letters with their accents as one or as two, as a Mac may store them: the same.)
   search(words) {
-    const q = String(words || '').toLowerCase().split(/\s+/).filter(Boolean);
+    const q = String(words || '').normalize('NFC').toLowerCase().split(/\s+/).filter(Boolean);
     if (!q.length) return [];
     return this.list().map((n) => {
-      const text = this.read(n.rel).toLowerCase();
-      if (!q.every((w) => text.includes(w) || n.title.toLowerCase().includes(w))) return null;
+      const own = this.read(n.rel).normalize('NFC'), text = own.toLowerCase(), title = n.title.normalize('NFC').toLowerCase();
+      if (!q.every((w) => text.includes(w) || title.includes(w))) return null;
       const at = text.indexOf(q[0]);
-      return Object.assign({}, n, { hit: this.read(n.rel).slice(Math.max(0, at - 60), at + 120).replace(/\s+/g, ' ').trim() });
+      return Object.assign({}, n, { hit: own.slice(Math.max(0, at - 60), at + 120).replace(/\s+/g, ' ').trim() });
     }).filter(Boolean);
   }
   // Changes made outside Pylon (another editor, or an agent writing the file itself).
