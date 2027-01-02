@@ -1126,7 +1126,7 @@ const VALUED = new Set(['name', 'about', 'for', 'auth', 'header', 'port', 'key',
 // An option the command doesn't take is refused, with the ones it does (an agent that gets no word
 // believes it worked). Known: what its help names, and these it takes without saying (kept short).
 const QUIET_OPTS = {
-  notes: ['md'], designs: ['html', 'task-ask', 'with'], agents: ['file', 'attach', 'handover-file', 'hook', 'got'],
+  notes: ['md'], designs: ['html', 'task-ask', 'with'], agents: ['file', 'attach', 'handover-file', 'hook', 'got', 'path'],
   sheets: ['limit', 'italic', 'underline', 'no-bold'], files: ['limit', 'page', 'rel', 'count', 'pinned', 'about', 'summary'],
   browse: ['max-chars', 'links', 'screenshot'], add: [...VALUED, 'production', 'key-later'], web: ['max-chars', 'limit', 'data', 'header', 'for'],
   api: ['header', 'text', 'masks'], ssh: ['text', 'masks'], memo: ['name', 'about'], tools: ['name'], look: ['title'], crew: ['sees'], hooks: ['tell', 'goal'],
@@ -4154,11 +4154,12 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (gotAt > 0) { if (ctx.task && !ctx.crew && o.inboxGot) o.inboxGot(ctx.task, Number(argv[gotAt + 1]) || 0); return { out: '', code: 0 }; }
       // Codex says so before it shortens its conversation in the middle of a turn, and after.
       if (argv.includes('PreCompact') || argv.includes('PostCompact')) { if (ctx.task && !ctx.crew && o.codexCompacts) o.codexCompacts(ctx.task, argv.includes('PreCompact')); return { out: '', code: 0 }; }
-      const text = ctx.task && !ctx.crew && o.takeInbox ? o.takeInbox(ctx.task, false, argv.includes('PreToolUse')) : '';
+      const text = ctx.task && !ctx.crew && o.takeInbox ? o.takeInbox(ctx.task, false, argv.includes('PreToolUse')) : '', at = argv.indexOf('--path');
+      const near = at > 0 && ctx.task && !ctx.crew && o.folderNear ? o.folderNear(ctx.task, String(argv[at + 1] || ''), text ? inboxWords(text).length + 2 : 0) : ''; // (what the folder of the file it read says: src/folder-words.js)
       const got = text ? { got: o.handings() } : {};
       if (!argv.includes('--hook')) return { out: text || 'No new messages.', code: 0, ...got };
       if (argv.includes('PreInvocation')) return { out: text ? JSON.stringify({ injectSteps: [{ userMessage: inboxWords(text) }] }) : '', code: 0, ...got }; // Antigravity's
-      return { ...got, out: text ? JSON.stringify({ hookSpecificOutput: { hookEventName: argv.includes('PreToolUse') ? 'PreToolUse' : 'PostToolUse', additionalContext: inboxWords(text) } }) : '', code: 0 };
+      return { ...got, out: text || near ? JSON.stringify({ hookSpecificOutput: { hookEventName: argv.includes('PreToolUse') ? 'PreToolUse' : 'PostToolUse', additionalContext: [text && inboxWords(text), near].filter(Boolean).join('\n\n') } }) : '', code: 0 };
     }
     // A message to another task: the user's words from a script, or from a task, a job for it or
     // the result of one (it's told who sent it and answers with pyl agents message). reply: the old name.

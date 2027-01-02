@@ -14,17 +14,18 @@ const { HERE } = require('./where');
 //   ai-main: claudeDefaultModel agentName
 //   asks-main: approve
 //   ground: sendPages wsOfTask
+//   instructions-main: folderSays
 //   main: conns TEMP settings pylon images sounds setup
 //   messages-main: taskPrompt toQueue agentTools
 //   projects-main: projectOf projects
 //   run-main: newRunner taskLive taskRunners runTask
 let conns, newRunner, TEMP, settings, pylon, claudeDefaultModel, taskPrompt, taskLive, sendPages, taskRunners, toQueue, runTask,
-  images, sounds, projectOf, projects, wsOfTask, setup, agentTools, approve, agentName;
+  images, sounds, projectOf, projects, wsOfTask, setup, agentTools, approve, agentName, folderSays;
 function take(o) {
   ({ conns = conns, newRunner = newRunner, TEMP = TEMP, settings = settings, pylon = pylon,
     claudeDefaultModel = claudeDefaultModel, taskPrompt = taskPrompt, taskLive = taskLive, sendPages = sendPages,
     taskRunners = taskRunners, toQueue = toQueue, runTask = runTask, images = images, sounds = sounds, projectOf = projectOf,
-    projects = projects, wsOfTask = wsOfTask, setup = setup, agentTools = agentTools, approve = approve, agentName = agentName } = o);
+    projects = projects, wsOfTask = wsOfTask, setup = setup, agentTools = agentTools, approve = approve, agentName = agentName, folderSays = folderSays } = o);
 }
 
 // pyl crew: other agents brought into a task (src/crew.js). While a member writes, the task's page
@@ -39,7 +40,7 @@ function memberAccess(taskId, name) {
   // Nobody writes to it while it works, and its run (claude -p) stops a command 10 minutes after moving it to the background:
   // so its commands keep their agent as long as they may.
   const env = Object.assign({}, p.env, TEMP.member(taskId, name), { PYL_AGENT: `Crew member ${name}`, PYL_CREW: name, BASH_DEFAULT_TIMEOUT_MS: p.env.BASH_MAX_TIMEOUT_MS });
-  return { cwd: r.cwd, env, allow: p.allow, deny: p.deny.concat(['Bash(pyl crew:*)', 'Bash(pyl crew *)']), writable: p.writable, settings: p.settings, system: p.system };
+  return { cwd: r.cwd, env, allow: p.allow, deny: p.deny.concat(['Bash(pyl crew:*)', 'Bash(pyl crew *)']), writable: p.writable, settings: p.settings, system: p.system, folder: folderSays(conns.task(taskId)) };
 }
 function crewOn() {
   if (!crew) crew = createCrew({ conns, think, access: memberAccess, settings, taskDir: (id) => pylon.taskDir(id), dataDir: app.getPath('userData'),

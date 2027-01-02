@@ -862,6 +862,6 @@ function linkedDesign(task, to) {
 
 module.exports = { take,
   taskPrompt, sendNowAt, queueReply, saveNow, toQueue, queueNow, sendNow, takeWaiting, stopTask, youStep, sendQueued, handedOf, handingsNow,
-  HOOK_MS, GOES_ON, partOf, takeInbox, agentTools, inboxGot, inboxRead, forTurn, mayStop, again, fromOf, messageFor, THINGS,
+  HOOK_MS, HOOK_MAX, GOES_ON, partOf, takeInbox, agentTools, inboxGot, inboxRead, forTurn, mayStop, again, fromOf, messageFor, THINGS,
   openTo, askShow, fileShown, messageTask, jobOn, jobOver, awaits, heldEnds, tellConnected, thingKey, thingsNow, replyTask,
   answerTask, linkedDesign, askWhom, askStands, askLead, askBack, leadCard, NEWS };
