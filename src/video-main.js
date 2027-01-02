@@ -171,6 +171,7 @@ function setUp(o) {
   function convert(ws, item, name) {
     const S = o.bundle(ws).videos, p = S.media(item, name);
     if (!p) return Promise.reject(Object.assign(new Error(`${name} isn’t in its media folder.`), { code: 64 }));
+    if (process.platform === 'linux') return Promise.reject(Object.assign(new Error('A server can’t convert a video by itself. Make it an H.264 .mp4 with ffmpeg (pyl tools install ffmpeg), and add that one.'), { code: 1 }));
     if (converting.has(p)) return converting.get(p);
     const base = p.slice(0, p.length - path.extname(p).length);
     let to = base + '.mp4';
