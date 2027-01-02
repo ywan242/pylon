@@ -166,6 +166,8 @@ class Home extends EventEmitter {
     if (!wc || !this.mine(seat, wc)) return;
     if (name === 'loaded') this.o.fresh(wc);
     else if (name === 'title') wc.emit('page-title-updated', { preventDefault() {} }, String(a.title), true);
+    // (A website that takes the place of an app's page has none there, and here no sign-ins: in a tab of its own, as from a link to a new one.)
+    else if (name === 'nav' && /^https?:/i.test(a.url) && /^app:/.test(this.urlOf(wc))) this.o.open(String(a.url), wc);
     else if (name === 'nav') wc.loadURL(String(a.url)).catch(() => {});
     else if (name === 'open') this.o.open(String(a.url), wc);
     else if (name === 'inpage') { const st = this.nav.get(wc.id), url = String(a.url); if (st) st.url = url; const f = wc.mainFrame; if (f) f.executeJavaScript(`history.replaceState(history.state, '', ${JSON.stringify(url)})`).catch(() => {}); }

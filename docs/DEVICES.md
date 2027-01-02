@@ -35,7 +35,7 @@ Worth knowing when you change something:
   or it stays in that screen.
 - An app's page says its app and not its workspace, and what the copy here loads is asked from outside any screen. So on a
   device's screen, and an agent's, it's in a store of its own that says the workspace (`storeOf` in `src/apps-main.js`);
-  what's opened from it that's no app's page is not.
+  what's opened from it that's no app's page is not. A website's link in it opens in a tab of its own there, whatever the link says (`nav` in `src/home.js`).
 - A card that asks shows on every screen with its task. The first answer counts; the others say who
   answered (`answered`). Send the card's id with an answer (`q`), so a late click does nothing.
 - A website's tab is always the home's (`ensureWebTab`, `SCR.here.tabs`), also when a device's click is what asks:
