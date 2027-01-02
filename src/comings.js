@@ -12,7 +12,7 @@ let trace = () => {};
 const WHY = {
   none: 'this Mac didn’t learn its address from outside', farnone: 'the other device gave no address from outside', same: 'both are in the same network',
   noanswer: 'no answer came to the offer', kinds: 'one has only IPv4 from outside, the other only IPv6',
-  nothing: 'no way through: addresses exchanged, but nothing came through to this Mac', mixed: 'no way through: a router on one side gives a new port towards each device', half: 'no way through: the other device gets through to this Mac, but no answer to this Mac does', slow: 'they reached each other, but it didn’t open in time',
+  nothing: 'no way through: addresses exchanged, but nothing came through to this Mac', mixed: 'no way through: a router on one side gives a new port towards some devices, and no connection of several fitted', half: 'no way through: the other device gets through to this Mac, but no answer to this Mac does', slow: 'they reached each other, but it didn’t open in time',
   cut: 'nothing gets through any more', closed: 'the other device closed it (little to carry, or it’s gone)', rest: 'little to carry', anew: 'the other device began anew', link: 'the connection over the relay ended',
   page: 'the page for it is gone', failed: 'it failed on this Mac', farfailed: 'it failed on the other device',
 };
