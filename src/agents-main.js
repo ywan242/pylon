@@ -176,14 +176,15 @@ const AGENTS = {
   },
   async archive(t, who, ctx) {
     const all = [t].concat(agentTeam(t.id).filter((x) => !x.archived));
-    const busy = all.find((x) => ACTIVE.has(x.status) || (taskRunners.get(x.id) || {}).busy);
-    if (busy) return { out: `${busy.name} is working. It can be archived once it's done.`, code: 1 };
+    const works = () => { const x = all.find((y) => ACTIVE.has(y.status) || (taskRunners.get(y.id) || {}).busy); return x && { out: `${x.name} is working. It can be archived once it's done.`, code: 1 }; };
+    if (works()) return works();
     const more = all.length - 1;
     const talked = (t.steps || []).some((s) => s.kind === 'you' && !s.from && !s.by); // (the user's own by now)
     const own = !!ctx.task && t.madeBy === ctx.task && t.parent === ctx.task && !more && !talked; // (no card)
     const ok = own ? 'allow' : await approveWhy({ kind: 'agent', who, task: ctx.task || '', ask: `Archive the agent “${t.name}”?`, what: `It leaves the list${more ? `, with the ${more === 1 ? 'agent' : more + ' agents'} under it` : ''}. Nothing is deleted: its conversation, memory and files are kept, and it can be brought back.`, yes: 'Archive', no: 'Not now' });
     if (ok === 'none') return { out: 'No answer from the user (the card ran out of time). That isn’t a no: ask them, then try again.', code: 6 };
     if (ok !== 'allow') return { out: 'The user said no.', code: 2 };
+    if (works()) return works(); // (it got work while the card was open)
     const at = Date.now();
     for (const x of all) staysOver(x.id);
     for (const x of all) conns.updateTask(x.id, { archived: at, offBy: ctx.task || '', offYes: !own }); // offYes: the user said yes to it, so no guest brings it back
