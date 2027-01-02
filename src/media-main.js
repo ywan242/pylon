@@ -147,7 +147,7 @@ async function imageEdit(rest, flag, ctx) {
     if (path.extname(r.file).toLowerCase() === ext || (ext === '.jpeg' && /\.jpg$/i.test(r.file))) fs.copyFileSync(r.file, src);
     else {
       const fmt = /\.jpe?g$/.test(ext) ? 'jpeg' : ext === '.webp' ? 'webp' : 'png';
-      try { await CONVERT.make(r.file, src, { kind: fmt }); } catch (e) { fs.copyFileSync(r.file, stem + path.extname(r.file)); return { out: `Edited with ${r.name}, but couldn't save it as ${fmt}: it's at ${stem + path.extname(r.file)}.`, code: 1 }; }
+      try { await CONVERT.make(r.file, src, { kind: fmt }); } catch (e) { return { out: `Edited with ${r.name}, but couldn't save it as ${fmt}: it's at ${IMAGES.beside(r.file, stem)}.`, code: 1 }; }
     }
     return { out: `Edited with ${r.name} in ${Math.round(r.ms / 1000)} s, over ${src}.`, code: 0 };
   } catch (e) { return { out: e.message, code: 1 }; } finally { if (dir) PLACE.gone(dir); }

@@ -5,6 +5,7 @@
 // So that folder is off (-s), and put at the end of sys.path by hand, where only what the script imports itself is run.
 // The script notices nothing else: its arguments, its name, __main__, its own folder first. Two things differ: a package
 // that's found through a .pth (pip install -e) isn't there, and one that Python itself has too is Python's.
+// In a virtual environment it's there only where Python itself would have it: one made with --system-site-packages.
 // (A Python the script starts is its own doing, and begins as ever.)
 const BEGIN = `
 def begin():
@@ -13,7 +14,7 @@ def begin():
     f = sys.argv[0]
     if sys.path and sys.path[0] == '':
         sys.path[0] = os.path.dirname(os.path.realpath(f))
-    if sys.prefix == sys.base_prefix:
+    if sys.base_prefix in site.PREFIXES:
         own = site.getusersitepackages()
         if own and os.path.isdir(own) and own not in sys.path:
             sys.path.append(own)
