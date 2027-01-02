@@ -38,14 +38,16 @@ function makeAsks(o) {
     }
   }
   // What can't be taken back is only done on the user's own click. act(): does it, and it counts as theirs; no: what an agent hears when it isn't.
+  // detail and no may be functions: what they say can change while it stands.
   // → act's answer, or null when a card that was there from an earlier command did it
   async function sure(ctx, { act, title, detail, label, no, ...x }) {
-    if (!can(ctx)) throw new Refused('not_yet', `Only the user can say that, on a card in a conversation. ${no}`);
+    const now = (t) => (typeof t === 'function' ? t() : t);
+    if (!can(ctx)) throw new Refused('not_yet', `Only the user can say that, on a card in a conversation. ${now(no)}`);
     let r = null, busy = false, lost = null;
-    const how = await stands(ctx, { ...x, still: true, here: true, view: () => ({ title, detail, label }), ready: () => !!r, gone: () => !!lost,
+    const how = await stands(ctx, { ...x, still: true, here: true, view: () => ({ title, detail: now(detail), label }), ready: () => !!r, gone: () => !!lost,
       open: async () => { if (busy || r) return; busy = true; try { r = await act(); } catch (e) { if (e.word === 'not_found') lost = e; throw e; } finally { busy = false; } } });
     if (how === 'done') return r;
-    throw how === 'no' ? new Refused('not_in', `The user doesn’t want that. ${no} Don’t ask again.`) : lost || new Refused('not_yet', `The user hasn’t answered yet. ${no}`);
+    throw how === 'no' ? new Refused('not_in', `The user doesn’t want that. ${now(no)} Don’t ask again.`) : lost || new Refused('not_yet', `The user hasn’t answered yet. ${now(no)}`);
   }
   // Is what a card is about settled? e: { id, name }; well(x): it is, as the thing stands now. → ready() for the card, and lost(): it's gone, so
   // nobody settled anything.

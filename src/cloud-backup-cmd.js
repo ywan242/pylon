@@ -2,6 +2,7 @@
 // pyl cloud's backups (docs/ACCOUNT.md): making one, what there is, putting one back, and beginning a new thing with one.
 // cloud-cmd.js only hooks it in.
 const { Refused } = require('./account');
+const { wait } = require('./cloud');
 const { flat, day, size, no } = require('./cloud-words');
 
 const WHY = { asked: 'asked for', daily: 'made by itself', before_restore: 'what was there before a restore', copied: 'made for a copy of it', last: 'the last one' };
@@ -33,6 +34,42 @@ function commands(o, settled) {
     } finally { done(); }
   }
 
+  // Putting one back. Cloud keeps one backup of what was there before a restore. Another restore ends that one, and what was in it may be
+  // nowhere else: so each is sent only after a look at how things are once nothing is under way, one at a time for a thing, and never twice
+  // by itself. may: the one that may end, as the user said so; another would: 'ends', with it. sent: what's known of the tries before this one.
+  const going = new Map(), last = new Map(); // a thing → the restore of it that's being sent; the last one that was taken
+  async function put(id, content, sent, may, more) {
+    for (let g; (g = going.get(id));) {
+      if (g.backup === content.backup) try { return await g.p; } catch (e) { if (e.word !== 'stopped') throw e; } // (the same one, asked for twice)
+      else await g.p.catch(() => {});
+    }
+    const p = (async () => { try { return await send(id, content, sent, may, more); } finally { going.delete(id); } })();
+    going.set(id, { backup: content.backup, p });
+    return p;
+  }
+  async function send(id, content, sent, may, more = {}) {
+    const { name, backup } = content;
+    for (let n = 0; ; n++) {
+      const now = await cloud.get('cloud', 'show', { name }, more), r0 = last.get(id);
+      if (now.id === id && now.state === 'restoring' && r0 && r0.backup === backup) return r0; // (given again while it runs)
+      const x = await settled(name, more.signal, 'Nothing was done.');
+      if (x.id !== id) throw new Refused('not_found', `${name} is another one now. Nothing was put back.`);
+      if (['backing_up', 'restoring'].includes(x.state)) throw new Refused('not_yet', `${name} is still ${x.state === 'restoring' ? 'being put back' : 'being backed up'}, so nothing was done. Once pyl cloud show ${name} says it runs, do it again.`);
+      const all = await list('', more), goes = all.find((b) => b.res === id && b.why === 'before_restore' && b.backup !== backup), had = (goes || {}).backup || '';
+      if (sent.lost && had && had !== sent.had) { // did it get there after all?
+        const e = ((await cloud.get('cloud', 'events', { after: 0, wait: 0 }, more)).events || []).find((y) => y.id === id && y.what === 'restored' && y.backup === backup && y.before === had);
+        if (e) return { id, name, backup, before: had };
+      }
+      if (had && had !== may && x.state !== 'copy' && all.some((b) => b.backup === backup)) throw Object.assign(new Refused('ends', 'That ends what was kept before the last restore.'), { goes });
+      sent.had = had; sent.order = sent.order || cloud.number();
+      try { const r = await change('restore', content, { ...more, once: true, order: sent.order }); last.set(id, r); return r; } catch (e) {
+        if (e.down) sent.lost = true; else sent.order = '';
+        if (n >= cloud.pauses.length || !cloud.again(e)) throw e;
+        await wait(cloud.pauses[n], more.signal);
+      }
+    }
+  }
+
   return {
     async backup({ words: [name], agent, ...c }) {
       const { r, e } = await did('backup', { agent, name }, c, () => `The backup of ${name} was begun.`, (y, q) => y.backup === q.backup && ['backup', 'backup_failed'].includes(y.what));
@@ -49,13 +86,20 @@ function commands(o, settled) {
       return { out: name ? `No backup of ${name}. One now: pyl cloud backup ${name}` : 'No backups.', code: 0 };
     },
     async restore({ words: [name, backup], agent, ...c }) {
-      // Cloud keeps one backup of what was there before a restore. Another restore ends that one, and what was in it may be nowhere else.
-      const { ctx, more } = c, x = await cloud.get('cloud', 'show', { name }, more), all = await list('', more), goes = all.find((b) => b.res === x.id && b.why === 'before_restore' && b.backup !== backup);
-      const act = goes && x.state !== 'copy' && all.some((b) => b.backup === backup) ? async () => {
-        const y = await asks.sure(ctx, { what: `restore ${x.id} ${backup}`, title: `Put an older ${name} back again?`, detail: `What was in it before the last time (${day(goes.at)}) is then gone for good.`, label: 'Put it back', said: `Put ${name} back`, done: `You put ${name} back`,
-          next: `${name} is being put back, so don’t do it again. pyl cloud show ${name} says when it runs.`, no: `${name} is as it was: putting ${backup} back would end ${goes.backup}, what was there before the last restore.`, act: () => change('restore', { agent: 'You', name, backup }) });
-        return y || { id: x.id, backup };
-      } : undefined;
+      const { ctx, more } = c, { id } = await cloud.get('cloud', 'show', { name }, more), sent = {};
+      let goes = null;
+      const act = async () => {
+        try { return await put(id, { agent, name, backup }, sent, '', more); } catch (e) {
+          if (e.down) e.message += ` ${name} may have been put back all the same: then pyl cloud backups ${name} has a new one from before a restore.`;
+          if (e.word !== 'ends') throw e;
+          goes = e.goes;
+        }
+        const y = await asks.sure(ctx, { what: `restore ${id} ${backup}`, title: `Put an older ${name} back again?`, detail: () => `What was in it before the last time (${flat(goes.at, 16).replace('T', ' ')} UTC) is then gone for good.`, label: 'Put it back', said: `Put ${name} back`, done: `You put ${name} back`,
+          next: `${name} is being put back, so don’t do it again. pyl cloud show ${name} says when it runs.`,
+          no: () => (sent.lost ? `They had clicked, and the cloud’s answer was lost, so it may have been put back: pyl cloud backups ${name} then has a new one from before a restore.` : `${name} is as it was: putting ${backup} back would end ${goes.backup}, what was there before the last restore.`),
+          act: () => put(id, { agent: 'You', name, backup }, sent, goes.backup).catch((e) => { if (e.word === 'ends') { goes = e.goes; e.message = 'It was put back once more meanwhile.'; } throw e; }) });
+        return y || { id, backup };
+      };
       const { r, e } = await did('restore', { agent, name, backup }, c, () => `${name} is being put back.`, (y, q) => (y.what === 'restored' && y.before === q.before) || (y.what === 'restore_failed' && y.backup === q.backup), act);
       const undo = r.before ? ` What was there until now: pyl cloud restore ${name} ${flat(r.before, 60)} brings it back.` : '';
       if (!e) return { out: `${name} is being put back. pyl cloud show ${name} says when it runs; you hear it if it fails.${undo}`, code: 0 };
