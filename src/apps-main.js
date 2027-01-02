@@ -205,15 +205,15 @@ function setupApps(M) {
 
   // The seller's calls (account.js): only for an app made in this Pylon and shared with nobody, and only while its page, or a command in a job of
   // the user's own, waits for it. A page Pylon opened for a job may do that for anyone's. Whose its files are: app-seller.js.
-  const sellers = new AppSeller({ file: path.join(require('electron').app.getPath('userData'), 'seller-apps.json'), tasks: () => M.conns().tasks, prompt: M.prompt,
+  const sellers = new AppSeller({ file: path.join(require('electron').app.getPath('userData'), 'seller-apps.json'), tasks: () => M.conns().tasks, prompt: M.prompt, stale: (ws, cmd) => runner.reload(ws, cmd),
     again: (ws, cmd) => { if (ws === M.wsNow()) for (const wc of appViews(cmd)) loadAgain(wc, onShow(wc)); } });
   BEGUN.told(() => sellers.came());
   const sells = (ws, cmd) => { try { return store(ws).get(cmd).needs.includes('seller'); } catch (e) { return false; } };
-  function seller(ws, app, service, p, call) {
+  function seller(ws, app, service, p, call, code) {
     const c = call.caller || {};
     if (!['page', 'pyl'].includes(c.from)) throw new Error('The seller’s calls are for a function that its page or pyl calls, and only while it runs.');
     if (!M.madeHere || !M.madeHere(ws, app.cmd)) throw new Error('The seller’s calls are only for an app made in this Pylon, which isn’t shared.');
-    sellers.may(ws, app, store(ws).folder(app.cmd), c.from === 'page' ? String(c.page || '') : undefined);
+    sellers.may(ws, app, store(ws).folder(app.cmd), c.from === 'page' ? String(c.page || '') : undefined, code);
     return M.seller(service, p, (c.by && c.by.agent) || app.name);
   }
   // A guest's job gets nothing of an app that has them: what it read for the user may still be in it.

@@ -10,7 +10,7 @@ const KEEP = require('./keep');
 const PARTS = ['app.json', 'functions.js', 'page', 'assets']; // all it runs (not data/: nothing in there runs in such an app, apps-main.js, serve)
 
 class AppSeller {
-  // o: { file, tasks(): every agent and task, prompt: Pylon's card, again(ws, cmd): its open pages load again }
+  // o: { file, tasks(): every agent and task, prompt: Pylon's card, again(ws, cmd): its open pages load again, stale(ws, cmd): its functions load again }
   constructor(o) {
     this.o = o; this.sums = new Map(); this.asking = new Set(); this.no = new Map();
     this.d = KEEP.readJson(o.file, {}, KEEP.isMap);
@@ -23,12 +23,14 @@ class AppSeller {
     if (!this.d.others && this.o.tasks().some((t) => t.turnOf || (t.alsoOf || []).length || (t.jobs || []).some((j) => j.who))) this.came();
     return !!this.d.others;
   }
-  // Its files as one word. '': it can't be told (a link leads to files that change unseen).
+  // Its files as one word. '': it can't be told (a link leads to files that change unseen). With which file it is and when it or its folder last
+  // changed: others put there for a moment, and the old ones back, make it another word.
   print(dir) {
     const h = crypto.createHash('sha256');
     const add = (rel) => {
       const f = path.join(dir, rel); let s;
       try { s = fs.lstatSync(f); } catch (e) { return true; }
+      if (s.isDirectory() || s.isFile()) h.update(JSON.stringify([rel, s.ino, s.ctimeMs]));
       if (s.isDirectory()) return fs.readdirSync(f).sort().every((n) => add(path.join(rel, n)));
       if (!s.isFile()) return false;
       const now = [s.ino, s.size, s.mtimeMs, s.ctimeMs].join(), had = this.sums.get(f);
@@ -40,10 +42,12 @@ class AppSeller {
   }
   // Its files changed: a yes was for what they were, also when they're put back before anyone looks.
   changed(ws, cmd, dir) { const k = `${ws}:${cmd}`; if (this.d.yes[k] && this.others() && this.print(dir) !== this.d.yes[k]) { delete this.d.yes[k]; this.save(); } }
-  // Throws unless it may. page: what its files were when the page that asks was loaded (undefined: no page asks).
-  may(ws, app, dir, page) {
+  // Throws unless it may. page: what its files were when the page that asks was loaded (undefined: no page asks). code: the functions.js that runs.
+  may(ws, app, dir, page, code) {
     const k = `${ws}:${app.cmd}`, p = this.print(dir);
     if (!p) throw new Error('An app with “seller” has only plain files in its folder, no links to others.');
+    const fns = this.sums.get(path.join(dir, 'functions.js'));
+    if (!fns || fns.sum !== crypto.createHash('sha256').update(code).digest('hex')) { this.o.stale(ws, app.cmd); throw new Error('Its functions.js changed while it ran. Call it again.'); }
     if (page !== undefined && page !== p) throw new Error('Its files changed since this page was loaded. Load it again.');
     if (!this.others()) { if (this.d.yes[k] !== p) { this.d.yes[k] = p; this.save(); } return; }
     if (this.d.yes[k] === p) return;

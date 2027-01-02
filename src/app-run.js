@@ -128,7 +128,7 @@ function makeAppRunner(o) {
       if (!(h.app.needs || []).includes('seller')) throw new Error('The seller’s calls need "seller" in its needs (app.json).');
       if (!o.seller) throw new Error('No Pylon account here.');
       if (h.stale) throw new Error('Its files changed while it ran. Call it again.');
-      return o.seller(h.ws, h.app, String(a.service || ''), String(a.path || ''), c);
+      return o.seller(h.ws, h.app, String(a.service || ''), String(a.path || ''), c, h.load);
     }
     if (op === 'page') {
       if (!o.page) throw new Error('Its page can’t run jobs here.');
