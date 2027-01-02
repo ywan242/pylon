@@ -15,10 +15,9 @@ let at = null; // ('': it couldn't be made, so nothing is; null: not Pylon but a
 function setUp(data) {
   at = '';
   try {
-    const d = path.join(fs.realpathSync(data), 'maker');
-    gone(d);
-    fs.mkdirSync(d, { mode: 0o700 }); // (still there: an error, and nothing is made)
-    at = d;
+    const own = fs.realpathSync(data), d = path.join(own, 'maker');
+    for (const n of fs.readdirSync(own)) if (/^maker(-\w{6})?$/.test(n)) gone(path.join(own, n));
+    try { fs.mkdirSync(d, { mode: 0o700 }); at = d; } catch (e) { at = fs.mkdtempSync(d + '-'); } // (something in it couldn't be taken away: another)
   } catch (e) { console.error('The folder things are made in:', e.message); }
 }
 function root() {
