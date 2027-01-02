@@ -126,7 +126,7 @@ async function imageEdit(rest, flag, ctx) {
   const task = ctx.task ? conns.task(ctx.task) : null;
   const base = ctx.cwd || (task ? pylon.taskDir(task.id) : path.join(pylon.filesRoot, 'Images'));
   const src = path.isAbsolute(file) ? file : path.join(base, file);
-  pylon.mayReach(src, ctx);
+  pylon.mayReach(src, ctx, rest.includes('--in-place'));
   if (!fs.existsSync(src)) return { out: `No picture at ${src}.`, code: 64 };
   if (!/\.(png|jpe?g|webp)$/i.test(src)) return { out: 'It edits PNG, JPEG and WebP pictures.', code: 64 };
   const want = flag('with');
