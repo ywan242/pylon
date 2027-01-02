@@ -1,13 +1,16 @@
 'use strict';
 // Whole workspaces that go to another Pylon, or come back (docs/MOVING.md): what the user ticked, kept, and seen to until all
-// of it is there. What belongs together goes together, a part at a time (a trip of its own each, src/moving.js). One at work
+// of it is there. First what its apps keep (notes, designs, files …), so its agents find it there, and once more at the end,
+// for what was written meanwhile: without it no agent goes. What belongs together goes together, a part at a time (a trip of its own each, src/moving.js). One at work
 // doesn't hold up the rest: it goes once it's done. No Electron here.
 // o: units(want) → a promise of [{ agents: [id], projects: [id], names: [of the agents], busy: [names] }], what's still to go of
-//   that workspace; throws with lost when the other side can't be reached now      start(want, unit) → its trip
+//   that workspace, or null: there's no such workspace; throws with lost when the other side can't be reached now
+//   start(want, unit) → its trip; a unit with things: [the workspace's name] is what its apps keep
 //   trip(id) → that trip, or null      busy() → whether any trip is on      over(want)      changed(home)      closing()
 const path = require('path');
 const KEEP = require('./keep');
 
+const THINGS = 'things';
 const TRIES = 3, SURE = /^There may be keys/; // (that one only the user can change)
 class Wants {
   constructor(dir, o) { this.o = o; this.pace = o.pace || 5000; this.file = path.join(dir, 'workspaces.json'); this.l = KEEP.readJson(this.file, [], KEEP.isList); this.timer = null; this.at = null; }
@@ -49,13 +52,15 @@ class Wants {
       let units;
       try { units = await this.o.units(w); } catch (e) { if (w.err !== e.message) { w.err = e.message; this.save(w); } continue; }
       if (w.state !== 'on') continue;
-      const key = (u) => [...u.agents, ...u.projects].sort().join(' ');
+      if (!units) { this.end(w, 'done', ''); continue; }
+      const key = (u) => (u.things ? THINGS : [...u.agents, ...u.projects].sort().join(' '));
       // (an agent that's gone isn't in it any more; a project stays in both places, so it's remembered)
       const all = units.filter((u) => u.agents.length || !u.projects.every((id) => w.gone.includes(id))), to = all.filter((u) => !w.failed[key(u)]);
-      const waits = to.flatMap((u) => u.busy), total = w.gone.filter((id) => id[0] === 't').length + all.reduce((n, u) => n + u.agents.length, 0), fails = all.map((u) => w.failed[key(u)]).filter(Boolean), err = [...new Set(fails)].join('\n');
+      const waits = to.flatMap((u) => u.busy), total = w.gone.filter((id) => id[0] === 't').length + all.reduce((n, u) => n + u.agents.length, 0), fails = [w.failed[THINGS], ...all.map((u) => w.failed[key(u)])].filter(Boolean), err = [...new Set(fails)].join('\n');
       if (waits.join() !== w.waits.join() || total !== w.total || err !== (w.err || '')) { Object.assign(w, { waits, total, err }); this.save(w); }
-      if (!to.length) { this.end(w, fails.length ? 'off' : 'done', err); continue; }
-      const u = to.find((x) => !x.busy.length);
+      const last = !to.length && w.since && !w.failed[THINGS];
+      if (!last && (!to.length && w.had || w.failed[THINGS])) { this.end(w, fails.length ? 'off' : 'done', err); continue; }
+      const u = !w.had || last ? { agents: [], projects: [], names: [], busy: [], things: [w.name] } : to.find((x) => !x.busy.length);
       if (!u) continue;
       const t = this.o.start(w, u);
       Object.assign(w, { trip: t.id, unit: key(u), names: u.names }); this.save(w);
@@ -69,10 +74,13 @@ class Wants {
     const k = w.unit;
     w.trip = ''; w.unit = '';
     if (t.state === 'done') {
+      if (k === THINGS) Object.assign(w, { had: true, since: false }); else w.since = true;
       w.gone = [...new Set([...w.gone, ...t.what.agents, ...t.what.projects])];
       const r = t.report || {}, add = (to, l, same) => { for (const x of l || []) if (!to.some((y) => same(x, y))) to.push(x); };
       add(w.missing, (r.missing || []).map((c) => ({ name: c.name, kind: c.kind, host: c.host || '' })), (x, y) => x.name === y.name && x.host === y.host);
       add(w.left, (r.left || []).filter((x) => x.why === 'key').map((x) => `${x.in}/${x.p}`), (x, y) => x === y);
+      add(w.stays = w.stays || [], r.stays, (x, y) => x === y);
+      add(w.beside = w.beside || [], (r.beside || []).map((x) => x.to), (x, y) => x === y);
       add(w.hooks = w.hooks || [], (r.hooks || []).map((h) => `${h.agent}: ${h.name}`), (x, y) => x === y);
     } else if (w.state === 'on') {
       w.tries[k] = (w.tries[k] || 0) + 1;
@@ -83,9 +91,10 @@ class Wants {
     this.soon(t.state === 'done' ? 0 : this.pace);
     return true;
   }
-  // For a page. waits: still at work. missing: not signed in there. left: files that may hold keys, left behind.
+  // For a page. things: what its apps keep is on its way. stays: what doesn't go, in words. beside: changed in both places, so
+  // it's there twice. waits: still at work. missing: not signed in there. left: files that may hold keys, left behind.
   say(home) {
-    return this.of(home).map((w) => ({ ws: w.ws, name: w.name, dir: w.dir, done: w.gone.filter((id) => id[0] === 't').length, total: w.total, now: w.trip ? w.names : [], trip: w.trip, waits: w.waits, state: w.state, err: w.err || '', missing: w.missing, left: w.left, hooks: w.hooks || [] }));
+    return this.of(home).map((w) => ({ ws: w.ws, name: w.name, dir: w.dir, done: w.gone.filter((id) => id[0] === 't').length, total: w.total, now: w.trip ? w.names : [], things: !!w.trip && w.unit === THINGS, trip: w.trip, waits: w.waits, state: w.state, err: w.err || '', missing: w.missing, left: w.left, hooks: w.hooks || [], stays: w.stays || [], beside: w.beside || [] }));
   }
 }
 

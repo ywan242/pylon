@@ -4,6 +4,7 @@ const os = require('os');
 const path = require('path');
 const F = require('./moving-files');
 const G = require('./moving-git');
+const T = require('./moving-things');
 const { Side, Trips, VERSION, awayWords } = require('./moving');
 const { Wants } = require('./moving-ws');
 const FIND = require('./find');
@@ -19,23 +20,27 @@ const { file, trace } = require('./ground');
 //   asks-main: approve cardsWait outside
 //   ground: wsOfTask wsFor pushState isQuitting sendPages
 //   instructions-main: agentMemPath sysFile
+//   made-main: madeBy
 //   main: conns workspaces pylon devices
 //   messages-main: stopTask
 //   projectjobs-main: jobsOut jobsIn
 //   projects-main: projects projectOf onProject accessConns directBy clashed
 //   run-main: isBusy taskRunners
+//   share-main: shareNow
+//   shelf-main: shelf
 //   window-main: toast
 //   workspaces-main: bundle ofPylon buildsPylon seesEvery
 let agentsLive, agentTeam, agentStatus, approve, cardsWait, outside, wsOfTask, wsFor, pushState, isQuitting, sendPages, agentMemPath, sysFile,
   conns, workspaces, pylon, devices, stopTask, jobsOut, jobsIn, projects, projectOf, onProject, accessConns, directBy, clashed, isBusy, taskRunners,
-  toast, bundle, ofPylon, buildsPylon, seesEvery;
+  toast, bundle, ofPylon, buildsPylon, seesEvery, madeBy, shareNow, shelf;
 function take(o) {
   ({ agentsLive = agentsLive, agentTeam = agentTeam, agentStatus = agentStatus, approve = approve, cardsWait = cardsWait, outside = outside,
     wsOfTask = wsOfTask, wsFor = wsFor, pushState = pushState, isQuitting = isQuitting, sendPages = sendPages,
     agentMemPath = agentMemPath, sysFile = sysFile, conns = conns, workspaces = workspaces, pylon = pylon, devices = devices,
     stopTask = stopTask, jobsOut = jobsOut, jobsIn = jobsIn, projects = projects, projectOf = projectOf, onProject = onProject,
     accessConns = accessConns, directBy = directBy, clashed = clashed, isBusy = isBusy, taskRunners = taskRunners, toast = toast,
-    bundle = bundle, ofPylon = ofPylon, buildsPylon = buildsPylon, seesEvery = seesEvery } = o);
+    bundle = bundle, ofPylon = ofPylon, buildsPylon = buildsPylon, seesEvery = seesEvery,
+    madeBy = madeBy, shareNow = shareNow, shelf = shelf } = o);
 }
 
 // Agents and projects that go to another Pylon of the user's, and back (docs/MOVING.md): what belongs to each, and where it
@@ -59,7 +64,7 @@ function whole({ agents = [], projects: ps = [] }) {
 }
 function busy(what) {
   const now = whole(what), more = now.agents.concat(now.projects).filter((id) => !what.agents.concat(what.projects).includes(id));
-  if (!now.agents.length && !now.projects.length) return 'There’s nothing of that here to move.';
+  if (!now.agents.length && !now.projects.length && !(what.things || []).some(wsNamed)) return 'There’s nothing of that here to move.';
   if (more.length) return 'Who belongs to it changed just now. Try again.';
   for (const id of what.projects) {
     const p = projects().get(id);
@@ -149,6 +154,7 @@ const copyFile = (a, b) => { fs.mkdirSync(path.dirname(b), { recursive: true, mo
 
 async function gather(what, out, r) {
   const P = projects(), parts = {}, tasks = [], ps = [], wss = {}, cs = new Map(), hooks = {}, repos = [], hands = {}, heads = {}, since = {};
+  const things = {};
   const wsIn = (id) => { if (!wss[id]) wss[id] = { name: workspaces.of(id).name, dir: workspaces.dir(id) }; return id; };
   for (const id of what.projects) {
     const p = P.get(id);
@@ -185,8 +191,21 @@ async function gather(what, out, r) {
     tasks.push(x);
     hands[id] = t.away ? t.away.hand : (t.hand || 0) + 1;
   }
+  // A whole workspace: what its apps keep. Nothing of it rests here: it's there too, from then on.
+  for (const w of (what.things || []).map(wsNamed).filter(Boolean)) {
+    wsIn(w.id);
+    const k = w.name.toLowerCase(), B = bundle(w.id), at = path.join(out, 'cal', k.replace(/[/\\]/g, ' '));
+    await T.settled(B);
+    const held = new Set(B.files.db.prepare('select rel from files where secret > 0').all().map((f) => 'Files/' + f.rel));
+    parts['have:' + k] = await T.list(B.dir, { key: (rel) => held.has(rel) });
+    const c = T.calendar(B.calendar);
+    fs.mkdirSync(at, { recursive: true, mode: 0o700 });
+    for (const [n, s] of Object.entries(c.text)) fs.writeFileSync(path.join(at, n), s, { mode: 0o600 });
+    parts['cal:' + k] = { files: c.files, left: [], private: true };
+    things[k] = Object.assign({ stays: T.stays(B, Object.assign(knows(w.id), { share: shareNow(), pins: shelf().pins.of(w.id).length, tasks: conns.tasks.filter((t) => t.kind !== 'agent' && !t.archived && wsOfTask(t) === w.id).length })) }, T.about(B, knows(w.id)));
+  }
   for (const w of Object.values(wss)) parts['ws:' + w.name.toLowerCase()] = await F.list(w.dir, { only: ['Memory.md'] });
-  const roots = rootsOf({ tasks, projects: ps, wss });
+  const roots = rootsOf({ tasks, projects: ps, wss, things });
   for (const [k, p] of Object.entries(parts)) for (const f of Object.keys(p.files)) if (/(^|\/)\.git\/HEAD$/.test(f) && roots[k]) repos.push({ dir: path.join(roots[k], path.dirname(f)), at: path.join(nameOfPart(k, tasks, ps), path.dirname(path.dirname(f))) });
   // A file that holds a key stays by its name. In a repository's history it can't be left out: that's for the user to say.
   // (What the other Pylon has already isn't asked about again.)
@@ -197,20 +216,22 @@ async function gather(what, out, r) {
   }
   fs.rmSync(path.join(out, 'look'), { recursive: true, force: true });
   const files = Object.values(parts).reduce((n, p) => n + Object.keys(p.files).length, 0), bytes = Object.values(parts).reduce((n, p) => n + F.bytes(p.files), 0);
-  return { parts, keys: [...new Set(saved.flatMap((x) => Object.keys(x.files)))], heads, since, tasks, projects: ps, wss, conns: [...cs.values()], hooks, hands,
+  return { parts, things, keys: [...new Set(saved.flatMap((x) => Object.keys(x.files)))], heads, since, tasks, projects: ps, wss, conns: [...cs.values()], hooks, hands,
     from: { name: devices.name(), platform: process.platform, home: os.homedir(), root: workspaces.root },
-    sum: { agents: tasks.map((t) => t.name), projects: ps.map((p) => p.name), files, bytes, left: leftOf(parts, tasks, ps) } };
+    sum: { agents: tasks.map((t) => t.name), projects: ps.map((p) => p.name), files, bytes, left: leftOf(parts, tasks, ps), stays: Object.values(things).flatMap((x) => x.stays) } };
 }
+const knows = (id) => ({ id, made: madeBy() });
+const wsPart = (kind) => ['ws', 'have', 'cal'].includes(kind);
 // (One with only its headings says nothing.)
 const memoOf = (id) => { try { const s = fs.readFileSync(conns.memoPath(id), 'utf8'); return s.split('\n').some((l) => l.trim() && !/^#/.test(l)) ? s : ''; } catch (e) { return ''; } };
-const nameOfPart = (k, ts, ps) => { const [kind, id] = [k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)]; return (kind === 'ws' ? id : ((kind === 'agent' || kind === 'told' ? ts : ps).find((x) => x.id === id) || { name: id }).name); };
+const nameOfPart = (k, ts, ps) => { const [kind, id] = [k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)]; return (wsPart(kind) ? (wsNamed(id) || { name: id }).name : ((kind === 'agent' || kind === 'told' ? ts : ps).find((x) => x.id === id) || { name: id }).name); };
 const WHY = { again: 'fetched or built again there', key: 'may hold a key or password', link: 'a link to somewhere else', other: 'not a file', unread: 'couldn’t be read' };
 const leftOf = (parts, ts, ps) => Object.entries(parts).flatMap(([k, p]) => p.left.map((x) => ({ in: nameOfPart(k, ts, ps), p: x.p, b: x.b, why: x.why }))).sort((a, b) => (a.why === 'key' ? -1 : 0) - (b.why === 'key' ? -1 : 0) || b.b - a.b).slice(0, 200);
 function rootsOf(man, out) {
   const o = {};
   for (const t of man.tasks) { o['agent:' + t.id] = ROOTS.agent(t.id); if (out) o['told:' + t.id] = path.join(out, 'told', t.id); }
   for (const p of man.projects) { o['proj:' + p.id] = ROOTS.proj(p.id); if (out) o['hist:' + p.id] = out; }
-  for (const [id, w] of Object.entries(man.wss)) if (workspaces.get(id)) o['ws:' + w.name.toLowerCase()] = workspaces.dir(id);
+  for (const [id, w] of Object.entries(man.wss)) if (workspaces.get(id)) { const k = w.name.toLowerCase(); o['ws:' + k] = workspaces.dir(id); if ((man.things || {})[k]) { o['have:' + k] = workspaces.dir(id); if (out) o['cal:' + k] = path.join(out, 'cal', k.replace(/[/\\]/g, ' ')); } }
   return o;
 }
 
@@ -240,7 +261,7 @@ function fits(man, r) {
 // One it has already stays where it is here; a new one goes in the workspace of that name. Said again, it's the same.
 function places(man, r) {
   const to = {}, ws = {}, seat = r.seat = { ws: {}, tasks: {} }, taken = new Set();
-  for (const [id, w] of Object.entries(man.wss)) { ws[id] = wsNamed(w.name) || workspaces.add(w.name); bundle(ws[id].id); seat.ws[id] = ws[id].id; to['ws:' + w.name.toLowerCase()] = workspaces.dir(ws[id].id); }
+  for (const [id, w] of Object.entries(man.wss)) { ws[id] = wsNamed(w.name) || workspaces.add(w.name); bundle(ws[id].id); seat.ws[id] = ws[id].id; const k = w.name.toLowerCase(); to['ws:' + k] = workspaces.dir(ws[id].id); if ((man.things || {})[k]) to['have:' + k] = to['ws:' + k]; }
   for (const p of man.projects) { projects().take(p.id, ws[p.ws].id, p.name); to['proj:' + p.id] = projects().dir(p.id); }
   for (const t of man.tasks) {
     const had = agentOf(t.id);
@@ -255,9 +276,17 @@ function places(man, r) {
   return to;
 }
 const lacks = async (man) => { for (const [id, c] of Object.entries(man.since)) if (!projects().get(id) || !await G.has(projects(), id, c)) return true; return false; };
-const here = (man) => Object.fromEntries([...man.projects.filter((p) => projects().get(p.id)).map((p) => ['proj:' + p.id, projects().dir(p.id)]), ...man.tasks.filter((t) => agentOf(t.id)).map((t) => ['agent:' + t.id, pylon.taskDir(t.id)])]);
+const here = (man) => Object.fromEntries([...man.projects.filter((p) => projects().get(p.id)).map((p) => ['proj:' + p.id, projects().dir(p.id)]), ...man.tasks.filter((t) => agentOf(t.id)).map((t) => ['agent:' + t.id, pylon.taskDir(t.id)]), ...Object.keys(man.things || {}).filter(wsNamed).map((k) => ['have:' + k, workspaces.dir(wsNamed(k).id)])]);
+// A workspace's own things here (moving-things.js).
+const bundleNamed = (k) => { const w = wsNamed(k); return w && bundle(w.id); };
+const looks = (k) => (k.startsWith('have:') ? { list: (root) => T.list(root), unit: T.unit, loose: T.loose, main: T.main } : null);
+const now = (man, r, k) => { const B = k.startsWith('cal:') && bundleNamed(k.slice(4)); return B ? T.calendar(B.calendar).files : null; };
+const placing = (man, r, plan) => { for (const k of Object.keys(man.things || {})) { const B = bundleNamed(k); if (B) T.expect(B, plan['have:' + k] || []); } };
 // Nobody else at a project's Code while it's put together.
-const hold = (man, fn) => man.projects.reduceRight((f, p) => () => projects().inLine(p.id, f), fn)();
+async function hold(man, fn) {
+  for (const k of Object.keys(man.things || {})) { const B = bundleNamed(k); if (B) await T.settled(B); } // (a sheet that's still being saved)
+  return man.projects.reduceRight((f, p) => () => projects().inLine(p.id, f), fn)();
+}
 const encoded = (dir) => dir.replace(/[^a-zA-Z0-9]/g, '-'); // (as Claude Code names a folder's)
 // Where a conversation goes: over the one that's here (an older one of the same), else where its program looks for it.
 async function talkTo(man, r) {
@@ -297,7 +326,7 @@ async function place(man, r, blob) {
   const ai = ais.filter((k) => st[k]).map((k) => ({ agent: k, found: !!st[k].found, signedIn: !!(st[k].auth && st[k].auth.signedIn) })).filter((x) => !x.found || !x.signedIn);
   const hooks = man.tasks.flatMap((t) => (man.hooks[t.id] || []).filter((h) => !h.archived && (h.on || h.waiting)).map((h) => ({ agent: t.name, name: h.name || (h.do || {}).text || 'Keep going', lost: !!h.when.from && !map[h.when.from] && !/^agent:/.test(h.when.from) && !conns.get(h.when.from) })));
   const again = man.tasks.filter((t) => t.session && !Object.keys(man.parts['told:' + t.id].files).some((f) => f.startsWith('talk/') && f.includes(t.session))).map((t) => t.name);
-  return { both, map, missing, ai, hooks, again, left: man.sum.left };
+  return { both, map, missing, ai, hooks, again, left: man.sum.left, stays: man.sum.stays || [] };
 }
 // Their folders' names there and here, longest first, so that one in another goes first.
 function pathsFrom(man, r) {
@@ -316,8 +345,14 @@ function pathsOver(json, l) {
 const lives = (r) => { const l = (side.man(r.id).tasks || []); return l.length > 0 && l.every((t) => (agentOf(t.id) || {}).came === r.id); };
 // At work here, from now on: what goes before is the same when it's done again, and the agents come all at once, with the
 // one file that has them (tasks.json).
-function begin(man, r, rep, blob) {
+function begin(man, r, rep, blob, plan) {
   if (lives(r)) return;
+  for (const [k, came] of Object.entries(man.things || {})) {
+    const B = bundleNamed(k), files = (man.parts['cal:' + k] || { files: {} }).files;
+    if (!B) continue;
+    for (const title of T.calendarIn(B.calendar, plan['cal:' + k] || [], (p) => fs.readFileSync(blob(files[p].h), 'utf8'), r.peer.name)) if (!rep.beside.some((x) => x.to === `Calendar: ${title}`)) rep.beside.push({ part: 'cal:' + k, p: title, to: `Calendar: ${title}` });
+    T.tell(B, knows(B.id), plan['have:' + k] || [], came, r.peer.name);
+  }
   const told = (t, f) => { const x = man.parts['told:' + t.id].files[f]; return x ? fs.readFileSync(blob(x.h), 'utf8') : null; };
   for (const to of r.talks || []) if (fs.existsSync(to + '.moving')) fs.renameSync(to + '.moving', to);
   for (const p of man.projects) { projects().landed(p.id); jobsIn(p.id, p.jobs || []); }
@@ -452,7 +487,7 @@ function tellWoken() {
 
 // Once the projects, agents and devices are there, and before any agent goes on with its work.
 function movingStarts() {
-  side = new Side(file('moving'), { busy, rest, wake, gather, left, fits, lacks, here, places, hold, place, live: begin, lives, undone, roots: (man, out) => rootsOf(man, out), changed: () => pushState() });
+  side = new Side(file('moving'), { busy, rest, wake, gather, left, fits, lacks, here, looks, now, placing, places, hold, place, live: begin, lives, undone, roots: (man, out) => rootsOf(man, out), changed: () => pushState() });
   trips = new Trips(side, { far, name: () => devices.name(), closing: isQuitting, changed: () => { pushState(); }, over: (t) => { letGo(t); if (!wants.trip(t)) saidOver(t); } });
   wants = new Wants(file('moving'), { units: wantUnits, start: wantStart, over: wantOver, trip: (id) => trips.get(id), busy: () => trips.open().length > 0, closing: isQuitting, changed: (home) => sendPages('moves', home) });
   side.again();
@@ -468,7 +503,7 @@ const movesAt = (t) => t && !t.assistant && !t.hidden && !buildsPylon(t) && live
 // What goes of a workspace, in the parts that belong together.
 function unitsOf(name) {
   const w = wsNamed(name);
-  if (!w) return [];
+  if (!w) return null;
   const all = [...projects().live().filter((p) => p.ws === w.id && !ofPylon(p)).map((p) => whole({ projects: [p.id] })), ...agentsLive().filter((t) => movesAt(t) && wsOfTask(t) === w.id).map((t) => whole({ agents: [t.id] }))], out = [];
   for (let u of all) {
     for (let i = 0; i < out.length;) { const o = out[i]; if ([...o.agents, ...o.projects].some((id) => u.agents.includes(id) || u.projects.includes(id))) { u = { agents: [...new Set([...o.agents, ...u.agents])], projects: [...new Set([...o.projects, ...u.projects])] }; out.splice(i, 1); } else i++; }
@@ -478,7 +513,7 @@ function unitsOf(name) {
 }
 const wantUnits = (w) => (w.dir === 'to' ? Promise.resolve(unitsOf(w.name)) : withLink(w.peer, () => far(w.peer, { op: 'units', name: w.name }, 30)));
 function wantStart(w, u) {
-  return outside(() => { const t = trips.start(w.dir, w.peer, Object.assign({ agents: u.agents, projects: u.projects }, w.keysSeen ? { keysSeen: true } : {})); Object.assign(t, { names: u.names.length ? u.names : u.projects.map((id) => (projects().get(id) || { name: w.name }).name), ws: [w.name], want: w.name }); trips.save(); holdFor(t); return t; });
+  return outside(() => { const t = trips.start(w.dir, w.peer, Object.assign({ agents: u.agents, projects: u.projects }, u.things ? { things: u.things } : {}, w.keysSeen ? { keysSeen: true } : {})); Object.assign(t, { names: u.names.length ? u.names : u.things ? [`What ${w.name} holds`] : u.projects.map((id) => (projects().get(id) || { name: w.name }).name), ws: [w.name], want: w.name }); trips.save(); holdFor(t); return t; });
 }
 function wantOver(w) { toast(w.state === 'done' ? (w.dir === 'to' ? `${w.name} is on ${w.peer.name} now.` : `${w.name} is back from ${w.peer.name}.`) : `${w.name}: not all of it moved.`); }
 function movable() {
@@ -541,6 +576,7 @@ function reportOf(t) {
   if ((r.both || []).length) out.push(`Both histories were brought together: ${list(r.both)}.`);
   for (const x of r.renamed || []) out.push(`${x.from} is called ${x.to} ${there}: that name was taken.`);
   for (const x of r.limits || []) out.push(`Turned off for ${x.agent} before, and not ${there}: ${list(x.off)}.`);
+  if ((r.stays || []).length) out.push(`Stays ${t.dir === 'to' ? 'here' : `on ${t.peer.name}`}:\n${r.stays.map((x) => `- ${x}`).join('\n')}`);
   const l = leftWords(r.left || []);
   if (l) out.push(l);
   return out.join('\n');
