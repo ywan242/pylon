@@ -57,8 +57,9 @@ Agents and all they run are in a group with a limit: all memory minus 1700 MB, a
 the group beside it. `pylon-root start` makes them (`groups`), from the first start with this version's `pylon.service` on.
 Without them agents start all the same, with no limit together, and the log says so once.
 
-An agent's command in its sandbox can't write any of it. What runs outside one (an agent's own program, its MCP servers) can
-go to Pylon's group, where there's no limit, or give itself Pylon's number; it can't raise the limit or turn it off.
+An agent's command in its sandbox can give itself Pylon's number (-500), so it's stopped as late as Pylon. It stays in the agents'
+group, with its limit. What runs outside a sandbox (an agent's own program, its MCP servers) can do that too, and go to Pylon's
+group, where there's no limit. Neither can raise the limit or turn it off.
 
 ## Its signature
 
