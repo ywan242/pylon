@@ -966,7 +966,8 @@ class Sheets extends EventEmitter {
     if (by) this.remember(b.file, { by, at: Date.now() });
     this.emit('list');
   }
-  async flush(p) { const b = this.open.get(path.resolve(p)); if (b && !(b instanceof Promise)) { await this.saveNow(b, ''); if (b.saving) await b.saving; } }
+  // Saved now, as whoever changed it last. Fails when it can't be: it's kept, and tried again.
+  async flush(p) { const b = this.open.get(path.resolve(p)); if (b && !(b instanceof Promise)) { await this.saveNow(b, b.by); if (b.saving) await b.saving; } }
   // Before Pylon quits: whatever isn't on disk yet.
   unsaved() { return [...this.open.values()].filter((b) => !(b instanceof Promise) && (b.pending || b.saving)); }
   saveAll() { return Promise.all(this.unsaved().map((b) => this.flush(b.file).catch((e) => console.error('Saving', path.basename(b.file) + ':', e.message)))); }
