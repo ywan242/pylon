@@ -33,7 +33,7 @@ module.exports = ({ conns, who, asks }) => {
     const s = c.setup, state = stateOf(c);
     if (!state) return null;
     const t = conns.task(s.task);
-    return { state, task: s.task, who: t ? who(t) : 'An agent', agent: !!t && t.kind === 'agent', title: t && t.titled ? t.name : '', open: !!t, unseen: !!s.unseen, was: (s.works || []).length > 0, at: s.at, doneAt: s.doneAt || 0, now: s.now || '', more: s.more || '',
+    return { state, task: s.task, who: t ? who(t) : 'An agent', agent: !!t && t.kind === 'agent', title: t && t.titled ? t.name : '', open: !!t, unseen: !!s.unseen, askers: ((t && t.setup && (t.askers || (t.from && [t.from]))) || []).map((a) => a.id), was: (s.works || []).length > 0, at: s.at, doneAt: s.doneAt || 0, now: s.now || '', more: s.more || '',
       ask: state === 'needs' ? asks(t) : null, short: state === 'stopped' ? s.short || '' : '',
       aside: state === 'needs' && !!s.aside && s.aside === asked(c), // put away in the left panel
       list: ['running', 'needs'].includes(state) || (state === 'stopped' && !!s.unseen), // under Being set up on the Connections page (one that stopped: until it's opened or put away)

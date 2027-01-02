@@ -16,7 +16,7 @@ const ORDER = require('./order');
 //   instructions-main: firstOf
 //   layout-main: paneFresh awayWins paneSaid paneHands paneMine PANE_DAY paneTab
 //   made-main: notesConn designsConn appConn noteTab noteUrl designUrl designTab thingTab thingUrl
-//   main: conns workspaces pylon apps
+//   main: conns workspaces pylon apps setupAsks
 //   messages-main: thingsNow
 //   oldchanges-main: changesOfTask asksOfTask
 //   paykey-main: keyWaits payWaits
@@ -37,7 +37,7 @@ let notesConn, sheetsConn, calConn, filesConn, designsConn, dashboardsConn, vide
   taskFiles, changesOfTask, asksOfTask, paneFresh, awayWins, aiView, aiKey, thereView, guestsWith, forThem, appConn, usedThere,
   terms, signCards, termTab, localTermUrl, kindOf, sameWs, param, noteTab, noteUrl, calTab, calUrl, sheetTab, sheetUrl,
   designUrl, designTab, dashUrl, dashTab, videoUrl, videoTab, apps, thingTab, thingUrl, pageWs, viewerOf, paneSaid, paneHands,
-  isTask, paneMine, PANE_DAY, paneTab, shelf, shelfUrl, taskFilePath, fileUrl, stOf, waitsFor, openNow, openKind, projectOf, aiPaused;
+  isTask, paneMine, PANE_DAY, paneTab, shelf, shelfUrl, taskFilePath, fileUrl, stOf, waitsFor, openNow, openKind, projectOf, aiPaused, setupAsks;
 function take(o) {
   ({ notesConn = notesConn, sheetsConn = sheetsConn, calConn = calConn, filesConn = filesConn, designsConn = designsConn,
     dashboardsConn = dashboardsConn, videosConn = videosConn, conns = conns, look = look, workspaces = workspaces,
@@ -53,7 +53,8 @@ function take(o) {
     dashUrl = dashUrl, dashTab = dashTab, videoUrl = videoUrl, videoTab = videoTab, apps = apps, thingTab = thingTab,
     thingUrl = thingUrl, pageWs = pageWs, viewerOf = viewerOf, paneSaid = paneSaid, paneHands = paneHands, isTask = isTask,
     paneMine = paneMine, PANE_DAY = PANE_DAY, paneTab = paneTab, shelf = shelf, shelfUrl = shelfUrl, taskFilePath = taskFilePath,
-    fileUrl = fileUrl, stOf = stOf, waitsFor = waitsFor, openNow = openNow, openKind = openKind, projectOf = projectOf, aiPaused = aiPaused } = o);
+    fileUrl = fileUrl, stOf = stOf, waitsFor = waitsFor, openNow = openNow, openKind = openKind, projectOf = projectOf, aiPaused = aiPaused,
+    setupAsks = setupAsks } = o);
 }
 
 // The connections a task uses: the one it was started from, the ones picked or @named, and the
@@ -204,7 +205,7 @@ function taskGet(task, a, t) {
   const manual = task.waiting === 'manual' && pylon && pylon.manualOf(task.id);
   const sw = !run && atRest(task) && signWaits.get(task.id), on = manual ? conns.get(manual) : sw && sw.key ? conns.get(sw.key.term || (sw.key.tab || {}).conn) : m && conns.find(m[2]);
   const some = stepsSince(task.steps || [], a), old = new Set(some.old.map(([i]) => i));
-  return Object.assign({}, task, { steps: undefined, part: some }, { live: taskLive.get(task.id) || null, left: leftOf(task.id), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), compacting: (r && r.busy && r.compacting) || 0, ask: askShown(task.id), needsIn: near, cards: cardsOver(task, near), front: frontOf(task.id), place: placeOf(task.id),
+  return Object.assign({}, task, { steps: undefined, part: some }, { live: taskLive.get(task.id) || null, left: leftOf(task.id), name: taskName(task), agentName: AI_NAME[task.agent] || AGENT_LABEL[task.agent], working: !!(r && r.busy), compacting: (r && r.busy && r.compacting) || 0, ask: askShown(task.id), needsIn: near, setups: setupAsks.setupsIn(task), cards: cardsOver(task, near), front: frontOf(task.id), place: placeOf(task.id),
     key: waitShown(keyWaits, task) ? (({ id, fields, title, detail, create, left }) => ({ id, fields, title, detail, create, left }))(waitShown(keyWaits, task)) : null,
     pay: waitShown(payWaits, task) ? (({ id, fields, title, detail, note, left }) => ({ id, fields, title, detail, note, left }))(waitShown(payWaits, task)) : null,
     ran: ((of) => Object.fromEntries(Object.entries(runsNow(task)).map(([k, v]) => [k, { ...of(v), was: (v.was || []).map(of) }])))((v) => ({ state: v.state, code: v.code, stopped: v.stopped, asks: !!v.ask, at: v.at, ms: v.ms, said: v.said })),
@@ -254,18 +255,19 @@ function taskPages(task, o) {
       last = c;
     }
   }
-  // A site it's waiting on the user for (a sign-in), even before its steps say so.
+  // A site it's waiting on the user for (a sign-in), even before its steps say so; of a setup it asked for, while that waits.
+  const its = task.there ? new Set() : setupAsks.tabsFor(task), setups = task.there ? [] : setupAsks.setupsOf(task);
   for (const x of SCR.here.tabs.all()) {
-    const c = x.paneFor === task.id && !x.wc.isDestroyed() && x.conn && conns.get(x.conn);
+    const c = (x.paneFor === task.id || its.has(x.id)) && !x.wc.isDestroyed() && x.conn && conns.get(x.conn);
     if (c && c.kind === 'web') { if (!order.includes(c)) order.push(c); used[c.id] = Math.max(used[c.id] || 0, x.paneAt || 0); }
   }
   // What the user opened from a card or a message stays known here, also when no command names it.
   const mineOf = (kind) => (task.there && kind !== 'file' ? [] : Object.keys((task.panel || {}).mine || {})).filter((k) => k.startsWith(kind + ':')).map((k) => k.slice(kind.length + 1));
-  const asked = mineOf('conn').concat(signWaits.line(task.id).flatMap((w) => (w.key || {}).term || []));
+  const asked = mineOf('conn').concat([task].concat(setups).flatMap((t) => signWaits.line(t.id)).flatMap((w) => (w.key || {}).term || []));
   for (const id of asked) { const c = conns.get(id); if (c && !order.includes(c)) order.push(c); }
   // Websites are this Mac's, whichever screen asks: a device's panel says where the page is (paneSite).
   const tabOf = (c) => {
-    if (c.kind === 'web') return SCR.here.tabs.all().find((x) => x.conn === c.id && (x.agentTab || x.paneFor === task.id) && !x.wc.isDestroyed());
+    if (c.kind === 'web') return SCR.here.tabs.all().find((x) => x.conn === c.id && (x.agentTab || x.paneFor === task.id || its.has(x.id)) && !x.wc.isDestroyed());
     const url = `browser://term/?id=${encodeURIComponent(c.id)}`, at = (l) => l.find((x) => (x.wc.getURL() || x.wanted) === url);
     return at(tabs.all()) || (usedThere() && at(SCR.here.tabs.all()) ? tabs.open(url, { activate: false }) : undefined);
   };
@@ -466,11 +468,12 @@ function taskList(keep) {
   // A design's task is working while one of its changes is (they run as hidden tasks under it).
   const kids = new Map();
   for (const t of conns.tasks) if (t.under && (t.status === 'running' || t.status === 'needs')) kids.set(t.under, t.status === 'needs' || kids.get(t.under) === 'needs' ? 'needs' : 'running');
-  const st = (t) => (t.there ? stOf(t) : waitsFor(t) ? 'running' : t.status === 'running' || t.status === 'needs' ? t.status : openNow(t) ? 'needs' : kids.get(t.id) || t.status);
+  // What one of them had set up waits for the user (setup: which): its dot is there too.
+  const waits = setupAsks.waitingAt(), own = (t) => (t.there ? stOf(t) : waitsFor(t) ? 'running' : t.status === 'running' || t.status === 'needs' ? t.status : openNow(t) ? 'needs' : kids.get(t.id) || t.status), st = (t) => (waits.has(t.id) ? 'needs' : own(t));
   // Every live workspace's: the left panel lists each under its workspace (agents as a tree).
   const live = new Set(workspaces.list().map((w) => w.id));
   return ORDER.number(conns.tasks.filter((t) => (!t.hidden || t.id === keep) && !t.improve && !t.archived && live.has(wsOfTask(t))).sort((a, b) => rank(b) - rank(a) || b.created - a.created)
-    .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: st(t), ...(st(t) === 'waits' ? { paused: t.there ? thereView(t).paused : aiPaused(t) } : {}), waiting: t.there ? (stOf(t) === 'needs' ? 'question' : '') : t.waiting || openKind(t), unseen: !!t.unseen, updated: t.updated, created: t.created, ws: wsOfTask(t),
+    .map((t) => ({ id: t.id, title: taskName(t), prompt: t.prompt.split('\n')[0].slice(0, 200), status: st(t), ...(st(t) === 'waits' ? { paused: t.there ? thereView(t).paused : aiPaused(t) } : {}), waiting: t.there ? (stOf(t) === 'needs' ? 'question' : '') : t.waiting || openKind(t), ...(waits.has(t.id) && own(t) !== 'needs' ? { setup: waits.get(t.id) } : {}), unseen: !!t.unseen, updated: t.updated, created: t.created, ws: wsOfTask(t),
       ...(t.kind === 'agent' ? { agent: true, ...(t.assistant ? { assistant: true } : {}), project: (projectOf(t) || { id: '' }).id, parent: t.parent || '', about: t.about || '' } : t.there ? { agent: true, there: true, project: t.there.v, parent: (conns.tasks.find((x) => x.there && x.there.v === t.there.v && x.there.agent === t.there.under) || { id: '' }).id, about: t.about || '' } : {}) })));
 }
 

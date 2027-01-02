@@ -17,7 +17,7 @@ const { Waits } = require('./ground');
 //     isGoingAway calling allTabs trace
 //   guests-main: guestsAsk
 //   layout-main: paneNow signHeld awayWins
-//   main: conns devices settingUp pylon workspaces tools settings voice guests DID
+//   main: conns devices settingUp pylon workspaces tools settings voice guests DID setupAsks
 //   messages-main: sendNowAt replyTask fileShown
 //   notify-main: notifyAway awayNow allAway taskUp
 //   paykey-main: keyWaits payWaits latePays lateMakes
@@ -35,7 +35,7 @@ let cmdScope, prompts, conns, pushState, notifyAway, sendNote, pagesHere, device
   settingUp, keyWaits, payWaits, taskRunners, sendNowAt, latePays, lateMakes, replyTask, atRest, guestsAsk, thereAsk, pylon,
   runAsk, look, phoneMay, taskName, workspaces, wsOfTask, isQuitting, tools, file, signHeld, thereOn, sendPages, wsNow,
   switchWs, openTask, AGENT_LABEL, settings, agentName, fileShown, allAway, voice, voicePhoneNow, isGoingAway, guests, calling,
-  DID, terms, productsNow, videoWorkNow, awayWins, allTabs, WS, taskUp, trace;
+  DID, terms, productsNow, videoWorkNow, awayWins, allTabs, WS, taskUp, trace, setupAsks;
 function take(o) {
   ({ cmdScope = cmdScope, prompts = prompts, conns = conns, pushState = pushState, notifyAway = notifyAway, sendNote = sendNote,
     pagesHere = pagesHere, devices = devices, paneNow = paneNow, connOfTab = connOfTab, awayNow = awayNow, kindOf = kindOf,
@@ -47,7 +47,8 @@ function take(o) {
     AGENT_LABEL = AGENT_LABEL, settings = settings, agentName = agentName, fileShown = fileShown, allAway = allAway,
     voice = voice, voicePhoneNow = voicePhoneNow, isGoingAway = isGoingAway, guests = guests, calling = calling, DID = DID,
     terms = terms, productsNow = productsNow, videoWorkNow = videoWorkNow, awayWins = awayWins, allTabs = allTabs, WS = WS,
-    taskUp = taskUp, trace = trace } = o);
+    taskUp = taskUp, trace = trace,
+    setupAsks = setupAsks } = o);
 }
 
 const refusals = new Map(); // task → its latest pyl commands that ended on the user's own answer (NEEDS.theirs): no failed steps
@@ -313,6 +314,8 @@ function cardsWait(t) {
   const c = NEEDS.cardsOf({ asks: myAsks(t), signs: l(signWaits), keys: l(keyWaits), pays: l(payWaits), guide: g && !g.end ? g : null, runAsk: runAsk(t.id),
     page: on && t.waiting === 'manual' && pylon && pylon.manualOf(t.id) ? 'Waits for you to hand the page back' : '' });
   for (const x of c) { const s = x.conn && conns.get(x.conn); if (s) x.site = Object.assign({ name: s.name }, look(s)); }
+  const line = setupAsks.lineFor(t); // (whom a setup is for, and what)
+  if (line) for (const x of c) x.for = line;
   for (const x of c) if (!x.at) { const k = `${t.id} ${x.q}`; if (!openSince.has(k)) openSince.set(k, Date.now()); x.at = openSince.get(k); }
   return c;
 }
@@ -419,12 +422,14 @@ function needsIn(task) {
   }
   return out;
 }
-// The cards over the box of a conversation: its own, the oldest first, then those of the agents it speaks of (near: needsIn's).
+// The cards over the box of a conversation: its own, the oldest first, then those of what it has set up (setup-asks.js), and of
+// the agents it speaks of (near: needsIn's).
 function cardsOver(task, near) {
   const by = (l) => l.sort((a, b) => a.at - b.at), name = task.kind === 'agent' || task.there ? taskName(task) : AGENT_LABEL[task.agent] || taskName(task);
+  const its = setupAsks.cardsFor(task);
   const left = (c) => [asks, keyWaits, payWaits].some((W) => W.line(task.id).some((x) => x.id === c.q && x.left));
   return by(cardsWait(task).map((c) => Object.assign(c, { task: task.id, name, ...(left(c) ? { left: true } : {}) })))
-    .concat(by(Object.values(near || {}).flat().filter((n) => n.card).map((n) => Object.assign({}, n.card, { task: n.task, name: n.name }))));
+    .concat(by(its), by(Object.values(near || {}).flat().filter((n) => n.card && !its.some((c) => c.task === n.task && c.q === n.card.q)).map((n) => Object.assign({}, n.card, { task: n.task, name: n.name }))));
 }
 // Which card the user comes for, from Needs you or a notification: open there, whatever was (task.js, a moment long).
 const fronts = new Map(); // task → { q, at }

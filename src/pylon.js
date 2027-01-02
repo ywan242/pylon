@@ -279,7 +279,7 @@ Start with pyl list, then pyl memo <conn>. Details: pyl <command> help; pyl help
 Connections:
   pyl list [<words>] [--json]                connections and apps, with what each is for
   pyl memo <conn> [add]                      what's known about one: read it first, add as you learn
-  pyl connect <address> --for "<use>"        one you need and don't have: another agent sets it up
+  pyl connect <address> --for "<use>" --why "<to …>"   one you need and don't have: another agent sets it up
   pyl add web | api | ssh <address>          only save one; pyl remove <conn> takes it back
   pyl setup <conn> now | done | problem …    when you set one up: how it goes (pyl setup help)
 
@@ -739,7 +739,7 @@ one in your answer, and its card is under it.`,
 
   connect: `pyl connect — a website, API or server you need that isn't in pyl list, or one there that lacks what you need.
 
-  pyl connect <address> --for "<what you need it for>" [--name "<the job, in a few words>"]
+  pyl connect <address> --for "<what you need it for>" --why "<to …>" [--name "<the job, in a few words>"]
                                              starts an agent for it: it signs in (with the user),
                                              makes the key, tests it and writes the memo. Say all you
                                              need: "push code and publish releases with files"
@@ -747,7 +747,9 @@ one in your answer, and its card is under it.`,
                                              which with --account "<a connection in it>"|another.
                                              --name: what the user sees on its conversation and its
                                              cards, so say what it's for: "AWS account for the shop"
-  pyl connect <connection> --for "…"         one that's there: more access, or another address of the
+                                             --why: what it's good for, about 40 characters, which the
+                                             user reads on each card after your name: "to move the shop"
+  pyl connect <connection> --for "…" --why "…"   one that's there: more access, or another address of the
                                              same service
 It gets you in, with a key that may do everything there; it doesn't do your job. What you do there is yours:
 creating or changing things, deploying, looking whether a page works. Something the key can't do, do on the
@@ -1109,6 +1111,7 @@ function makePylon(o) {
   const wsName = (ws) => (o.wsName ? o.wsName(ws) : ws);
   // Which connections a command may use: its workspace's (Assistant's may use every one).
   const usable = (c, ctx) => (o.usable ? o.usable(c, ctx || {}) : inWs(c, wsOf(ctx)));
+  const mayTake = (ctx) => (c) => !ctx.guest && usable(c, ctx); // whose key goes along to the same service's next address without a card (src/vault-keep.js)
   // A connection name that isn't one: the nearest ones here, not the whole list. kind: web, api or
   // ssh, for the ones of that kind first; with no name, the command's own form.
   function noConn(name, ctx, kind, form) {
@@ -2324,7 +2327,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       return x;
     })();
     if (r === 'saved') return null;
-    if (r === 'create' && ctx.task && !ctx.setup) return { out: `${conn.name} ${refused ? 'refused its key' : 'has no key yet'}. Don't ask the user, and don't make one here: pyl connect ${conn.id} --for "<what you need it for>" starts an agent that does. Then end your turn; you go on when it's connected.`, code: 7, make: true };
+    if (r === 'create' && ctx.task && !ctx.setup) return { out: `${conn.name} ${refused ? 'refused its key' : 'has no key yet'}. Don't ask the user, and don't make one here: pyl connect ${conn.id} --for "<what you need it for>" --why "<to …>" starts an agent that does. Then end your turn; you go on when it's connected.`, code: 7, make: true };
     if (r === 'create') {
       // The agent makes a new key on the service's site, signed in as the user.
       const t = (conn.auth || {}).type;
@@ -2537,7 +2540,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     let head = `HTTP ${res.status} ${hide(res.statusText)} · ${ms} ms · ${buf.length} bytes${ct ? ' · ' + ct.split(';')[0] : ''}`;
     if (waited) head += `\n(The API said to slow down; waited ${Math.round(waited / 1000)} s and sent it again${throttled(res, buf) ? ', and it still says so: wait a minute before the next call' : ''}.)`;
     if (res.status === 401 && worked && still === null) head += `\nThe key worked before. It may have run out since, or it isn't allowed this one: make a call that reads, and that it's allowed, to see which.`;
-    else if ((res.status === 401 || res.status === 403) && worked) head += `\nThe key works for other calls, so it isn't allowed this one. Don't ask the user for a new key.${ctx.userTask && conn.secretId ? (ctx.setup ? ' Give the key that access yourself: open its settings on the site (its website connection) and add it, or make another in its place (pyl web <conn> save-secret … --for ' + conn.id + ').' : ` If the job needs it, do it on the service's website when that's a connection here, signed in. Or: pyl connect ${conn.id} --for "<the access you need>" gets the key that access; the job stays yours.`) : ''}`;
+    else if ((res.status === 401 || res.status === 403) && worked) head += `\nThe key works for other calls, so it isn't allowed this one. Don't ask the user for a new key.${ctx.userTask && conn.secretId ? (ctx.setup ? ' Give the key that access yourself: open its settings on the site (its website connection) and add it, or make another in its place (pyl web <conn> save-secret … --for ' + conn.id + ').' : ` If the job needs it, do it on the service's website when that's a connection here, signed in. Or: pyl connect ${conn.id} --for "<the access you need>" --why "<to …>" gets the key that access; the job stays yours.`) : ''}`;
     else if (res.status === 401 && sameKey(conn)) head += `\n${otherWay(conn, sameKey(conn))}`;
     else if (res.status === 401 || res.status === 403) head += `\nThe sign-in was refused. Tell the user ${conn.name}'s token may need replacing.`;
     if (out) { fs.writeFileSync(out, MK.hideBuf(vault, plain ? text : buf)); return { out: `${head}\nBody saved to ${out}`, code: res.ok ? 0 : 1 }; }
@@ -5067,8 +5070,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   }
   // pyl connect: a task that needs a connection gets one from an agent that sets it up, and goes on when it's there.
   async function connect(argv, who, ctx) {
-    const use = String(valueOf(argv, '--for') || ''), account = String(valueOf(argv, '--account') || ''), own = ['--for', '--account', '--name'], where = argv.filter((a, i, l) => !own.includes(a) && !own.includes(l[i - 1]));
-    if (where.length !== 1 || !use.trim()) return { out: 'Say what, and what you need it for: pyl connect <address or connection> --for "<what you need it for>" --name "<the job, in a few words>"', code: 64 };
+    const use = String(valueOf(argv, '--for') || ''), account = String(valueOf(argv, '--account') || ''), why = String(valueOf(argv, '--why') || ''), own = ['--for', '--account', '--name', '--why'], where = argv.filter((a, i, l) => !own.includes(a) && !own.includes(l[i - 1]));
+    if (where.length !== 1 || !use.trim() || (ctx.task && !why.trim())) return { out: 'Say what, what you need it for, and why in a few words, which the user reads on its cards: pyl connect <address or connection> --for "<what you need it for>" --name "<the job, in a few words>" --why "<to …, about 40 characters>"', code: 64 };
     if (ctx.setup) return { out: 'You are the one setting this up: add what it needs with pyl add (pyl add help).', code: 2 };
     if (!o.connectTask) return { out: 'Connecting isn’t available here.', code: 3 };
     const at = where[0], ws = wsOf(ctx);
@@ -5079,7 +5082,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (c && c.kind === 'app') return { out: `${c.name} is one of Pylon's apps: it's always there (pyl ${c.app} help).`, code: 0 };
     if (!c) {
       if (!/[.:@]/.test(at)) return { out: `No connection “${at}”. For a new one give its address, like github.com.`, code: 64 };
-      const kind = /^[^/\s]+@[^/\s]+$/.test(at) ? 'ssh' : /^(https?:\/\/)?api\./i.test(at) ? 'api' : 'web';
+      const kind = /^[^/\s]+@[^/\s]+$/.test(at) ? 'ssh' : /^(https?:\/\/)?api\./i.test(at) || AWS.isApi(at) ? 'api' : 'web';
       const r = await add([kind, kind === 'api' && !/^https?:/i.test(at) ? 'https://' + at : at].concat(kind === 'api' ? ['--key-later'] : [], account ? ['--account', account] : []), who, ctx);
       said = r.account || '';
       const id = (/^(?:Added|Already a connection:) ([\w-]+) \(/.exec(r.out) || [])[1];
@@ -5092,8 +5095,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // The brief goes to it whole, as written; the connection keeps its start, for the line on its page and in pyl list.
     const had = c.usedFor || '';
     if (!had) conns.update(c.id, { usedFor: startOf(use, 200) });
-    const t = o.connectTask(conns.get(c.id), ctx.task || '', ws, { use: use.trim(), had: !!had, name: String(valueOf(argv, '--name') || '') });
+    const t = o.connectTask(conns.get(c.id), ctx.task || '', ws, { use: use.trim(), had: !!had, name: String(valueOf(argv, '--name') || ''), why });
     if (fresh && !t.busy) addedIn.set(c.id, t.id); // that task's own to take back, when the address turns out wrong
+    if (t.joined) return { out: `${c.name} is being set up already, by the agent ${t.id}. You hear when it's connected too, and what it needs from the user shows in your conversation as well. Needs yours more than that one was asked for? Tell it: pyl agents message ${t.id} "…". Do what doesn't depend on it, then end your turn.`, code: 0 };
     if (t.busy) return { out: `${c.name} is being set up already, by the agent ${t.id}. Tell it what you need too, and it answers you: pyl agents message ${t.id} "…". Then end your turn.`, code: 0 };
     return { out: `Connecting ${c.name}: the agent ${t.id} does it, and asks the user to sign in if that's needed.${said ? ' ' + said : ''}${ctx.task ? ' Do what doesn\'t depend on it, then end your turn: when it\'s connected you get a message, and go on from there. Don\'t wait for it or look in between.' : ''}`, code: 0 };
   }
@@ -5231,7 +5235,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       if (!k) notes.push(`The user added its ${spec.authType === 'aws' ? 'AWS access key' : spec.authType === 'basic' ? 'username and password' : spec.authType === 'client' ? 'client ID and secret' : 'key'}; it's in the vault. Try a read to check it works.`);
       else { works = false; notes.push(k.code === 7 ? k.out : k.code === 6 ? `The user didn't answer about its key yet; calls will ask again.` : `The user chose Not now for its key; calls will ask again. Say so.`); }
     }
-    return { out: `Added ${c.id} (${c.name}).${notes.length ? '\n' + notes.join('\n') : ''}\n${ctx.setup ? `Look around with reads, test what it's for, write its memo (pyl memo ${c.id}), and report it by its own name: pyl setup ${c.id} now "…", and last pyl setup ${c.id} done --works "…"` : `Saved. To have it set up and tested: pyl connect ${c.id} --for "<what it's for>".`}`, code: works ? 0 : 5, account };
+    return { out: `Added ${c.id} (${c.name}).${notes.length ? '\n' + notes.join('\n') : ''}\n${ctx.setup ? `Look around with reads, test what it's for, write its memo (pyl memo ${c.id}), and report it by its own name: pyl setup ${c.id} now "…", and last pyl setup ${c.id} done --works "…"` : `Saved. To have it set up and tested: pyl connect ${c.id} --for "<what it's for>" --why "<to …>".`}`, code: works ? 0 : 5, account };
   }
 
   // Connections that shouldn't be there (added by mistake, a wrong or retired address): removed once the
@@ -5624,13 +5628,13 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const p = file.replace(/^~(?=$|\/)/, require('os').homedir());
       let buf;
       try { buf = fs.readFileSync(p); } catch (e) { return { out: `Can't read ${file}: ${e.code === 'ENOENT' ? 'there is no file there' : e.message}.`, code: 1 }; }
-      return keeper.keepFile({ name: path.basename(p), buf, from: 'this Mac (' + file + ')', who, task: ctx.task, asked: !!ctx.userTask, forConn: f.for, title: f.name });
+      return keeper.keepFile({ name: path.basename(p), buf, from: 'this Mac (' + file + ')', who, task: ctx.task, asked: !!ctx.userTask, may: mayTake(ctx), forConn: f.for, title: f.name });
     }
     if (sub === 'use') {
       if (!pos[1] || !f.for) return { out: VAULT_USAGE, code: 64 };
       const mk = MK.find(vault, wsOf(ctx), pos[1]), to = conns.find(f.for);
       if (mk && to && !usable(to, ctx)) return notHere(to, ctx, `pyl vault use ${pos[1]} --for ${f.for}`, who);
-      return keeper.use({ id: mk ? mk.id : pos[1], forConn: f.for, who, task: ctx.task, asked: !!ctx.userTask });
+      return keeper.use({ id: mk ? mk.id : pos[1], forConn: f.for, who, task: ctx.task, asked: !!ctx.userTask, may: mayTake(ctx) });
     }
     return { out: VAULT_USAGE, code: 64 };
   }
@@ -5651,7 +5655,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const dl = await got;
     if (!dl) return { out: `Clicking “${target}” started no download within 45 s. Read the page: it may need another step (a dialog, a confirm button), then try download on that.`, code: 1 };
     if (dl.error) return { out: `The download of ${dl.name} failed: ${dl.error}.`, code: 1 };
-    const kept = await keeper.keepFile({ name: dl.name, buf: dl.buf, from: hostOf(dl.url) || hostOf(tab.url) || conn.name, who, task: ctx.task, asked: !!ctx.userTask, forConn: toFiles ? undefined : f.for, title: f.name, keepOther: true, dir: ctx.task ? taskDir(ctx.task) : undefined });
+    const kept = await keeper.keepFile({ name: dl.name, buf: dl.buf, from: hostOf(dl.url) || hostOf(tab.url) || conn.name, who, task: ctx.task, asked: !!ctx.userTask, may: mayTake(ctx), forConn: toFiles ? undefined : f.for, title: f.name, keepOther: true, dir: ctx.task ? taskDir(ctx.task) : undefined });
     // --for files: straight on into the Files app (its own ask), sorted there like any added file.
     if (!toFiles || kept.code !== 0 || !kept.file) return kept;
     const added = await filesCmd(['add', kept.file].concat(f.into ? ['--into', f.into] : []), who, ctx);
@@ -5780,7 +5784,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     let value;
     try { value = await readSecret(tab, ref); } catch (e) { return { out: e.message, code: 1 }; }
-    return keeper.keepText({ value: String(value || ''), as, user: f.user || '', from: hostOf(tab.url) || conn.name, who, task: ctx.task, asked: !!ctx.userTask, forConn: f.for, title: f.name });
+    return keeper.keepText({ value: String(value || ''), as, user: f.user || '', from: hostOf(tab.url) || conn.name, who, task: ctx.task, asked: !!ctx.userTask, may: mayTake(ctx), forConn: f.for, title: f.name });
   }
 
   // A connection that's gone: one added again by its name starts afresh.
