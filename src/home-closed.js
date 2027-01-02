@@ -74,8 +74,9 @@ const ALL = () => [
   ...list(['.claude/CLAUDE.md', '.claude/AGENTS.md', '.claude/loop.md', 'CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md'], CLAUDE, ''), // (those in the home folder are above every agent's own; an empty loop.md is as none at /loop)
   ...list(['.claude/hooks', '.claude/skills', '.claude/agents', '.claude/commands', '.claude/plugins', '.claude/rules', '.claude/output-styles', '.claude/workflows'], CLAUDE, DIR),
   { at: '.claude.json', why: CLAUDE, make: '{}\n' },
-  // .config.json it takes in place of .claude.json, but not an empty one; .mcp.json goes for all below the home folder (run).
-  { at: '.claude/.config.json', why: CLAUDE, make: '' },
+  // .config.json it takes in place of .claude.json; up to 2.1.296 an empty one too (2.1.299 passes over it): the person's account
+  // and MCP servers were gone. So it's never made (docs/SERVER.md says what that leaves open). .mcp.json goes for all below the home folder (run).
+  { at: '.claude/.config.json', why: CLAUDE, make: null },
   { at: '.mcp.json', why: CLAUDE, make: '{"mcpServers":{}}\n' },
   // It runs the first before every command, and what's in the second for that conversation. It writes both itself, outside.
   ...list(['.claude/shell-snapshots', '.claude/session-env'], 'Claude Code runs it before its commands', DIR),

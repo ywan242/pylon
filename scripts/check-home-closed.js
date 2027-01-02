@@ -64,6 +64,10 @@ try {
     ok(/~\/\.bashrc is closed.*```sh/.test(HOME.shutWrite('echo x >> ~/.bashrc')) && HOME.shutWrite(`tee -a "$HOME/.gitconfig"`) && !HOME.shutWrite('cat ~/.bashrc > ~/copy'), 'what it says of a command about to write');
     ok(/~\/\.gitconfig is closed/.test(HOME.shutCommand('git config --global a.b c', `error: could not write config file ${home}/.gitconfig: Device or resource busy`)) && !HOME.shutCommand('cat ~/.bashrc; ls /root', 'done') && !HOME.shutCommand('ls /root', 'Permission denied'), 'what it says of a command that was refused');
   }
+  // (Not made on a server: an older Claude Code takes an empty one in place of .claude.json. Closed there once it's there.)
+  ok(!fs.existsSync(at('.claude/.config.json')) && !l.includes(at('.claude/.config.json')) && as('darwin', () => HOME.closed()).includes(at('.claude/.config.json')), 'on a server ~/.claude/.config.json was made, or on a Mac it’s open until it’s there');
+  ok(as('linux', () => HOME.refused(at('.claude/.config.json'))), 'on a server Pylon writes ~/.claude/.config.json for an agent');
+  put('.claude/.config.json', '{"mine":1}\n'); ok(as('linux', () => HOME.closed()).includes(at('.claude/.config.json')) && fs.readFileSync(at('.claude/.config.json'), 'utf8') === '{"mine":1}\n', 'on a server ~/.claude/.config.json that’s there is open, or was changed');
   // On both: an ordinary command is never taken for one that writes there, and only a line that says so makes it one that was refused.
   for (const on of ['linux', 'darwin']) as(on, () => {
     const told = (c) => (/^~\/(\S+) is closed to agents/.exec(HOME.shutWrite(c)) || ['', ''])[1];

@@ -31,6 +31,9 @@ gives it out on Linux, so its callers don't know the difference.
   guard.js's zones, for a link put in the way while Pylon is busy). All the rest of the home folder stays open. One that isn't there is made, in a
   form that changes nothing. The person's terminal, the Run button and Pylon's own installs have no box, so they write there.
   An agent that's refused is told to hand over the command (`bin/pyl.js`, by both AIs' hooks).
+  Open, to mend before servers open to others: `~/.claude/.config.json`, which Claude Code takes in place of `~/.claude.json`, is closed
+  only once it's there. Up to 2.1.296 Claude Code takes an empty one too (the person's account and MCP servers are gone), so it isn't made;
+  until it's there, an agent of Codex's in its box can put one, and the person's own Claude Code then goes by it. The mend: make it only where Claude Code is 2.1.299 or newer.
   Left: a file the person replaces while an agent works (an editor, `sed -i`) is open in that agent's box until its turn ends; one
   that's a link of theirs is closed where it leads, but its name can be given to another; `less`, `vim` and the like obey files of
   their own, run only by the person.
