@@ -612,7 +612,8 @@ function reportOf(t) {
   const r = t.report || {}, there = t.dir === 'to' ? 'there' : 'here', out = [];
   if (t.state === 'on') return lineOf(t);
   if (t.state === 'off') return t.given ? `Given up: ${list(t.names)} ${t.names.length === 1 ? 'goes' : 'go'} on here.` : `${t.err ? t.err + '\n' : ''}Nothing moved: ${list(t.names)} ${t.names.length === 1 ? 'goes' : 'go'} on where ${t.names.length === 1 ? 'it was' : 'they were'}.`;
-  out.push(`${t.late ? 'It was there already when it was stopped. ' : ''}${list(t.names)} ${t.names.length === 1 ? 'works' : 'work'} ${t.dir === 'to' ? `on ${t.peer.name}` : 'here'} now.`);
+  const one = t.names.length === 1 && !/^\d+ archived/.test(t.names[0]), rests = t.what.off || (t.what.things || []).length, does = rests ? (one ? 'is' : 'are') : one ? 'works' : 'work';
+  out.push(`${t.late ? 'It was there already when it was stopped. ' : ''}${list(t.names)} ${does} ${t.dir === 'to' ? `on ${t.peer.name}` : 'here'} now.`);
   if ((r.hooks || []).length) out.push(`Hooks paused until the user turns them on ${there}: ${r.hooks.map((h) => `“${String(h.name).slice(0, 60)}” (${h.agent})${h.lost ? ', and what it listens to isn’t there' : ''}`).join(', ')}.`);
   if ((r.missing || []).length) out.push(`Not connected ${there}, no sign-in or key went along: ${r.missing.map((c) => `${c.name} (${{ web: 'website', api: 'API', ssh: 'server' }[c.kind] || c.kind}${c.host ? `, ${c.host}` : ''})`).join(', ')}.`);
   for (const a of r.ai || []) out.push(`${{ claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' }[a.agent] || a.agent} ${a.found ? 'isn’t signed in' : 'isn’t installed'} ${there}.`);

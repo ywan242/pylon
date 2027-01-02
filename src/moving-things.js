@@ -21,8 +21,9 @@ const own = (rel) => (ours(rel) && (/^[^/]+\/\.(pylon|trash|claude|codex)(\/|$)/
 // no project has. owned: the folders that one has ('Agents/Ann'). On a Mac notes is Notes, so elsewhere it isn't another either.
 const KNOWN = new Set([...WHERE, 'Calendar', 'Agents', 'Projects', 'Tasks', 'Downloads', 'Memory.md', '.pylon', '.trash', '.claude', '.codex', '.DS_Store'].map((x) => x.toLowerCase()));
 function others(dir, owned) {
+  // (Agents/agents.json: Pylon's own list of who is here)
   const has = new Set((owned || []).map((x) => x.toLowerCase())), names = (d) => { try { return fs.readdirSync(path.join(dir, d)).filter((n) => !/^(\.DS_Store|\.localized|\.moving-.*)$/.test(n)); } catch (e) { return []; } };
-  return names('').filter((n) => !KNOWN.has(n.toLowerCase())).concat(['Agents', 'Projects'].flatMap((d) => names(d).map((n) => `${d}/${n}`).filter((p) => !has.has(p.toLowerCase())))).sort();
+  return names('').filter((n) => !KNOWN.has(n.toLowerCase())).concat(['Agents', 'Projects'].flatMap((d) => names(d).map((n) => `${d}/${n}`).filter((p) => p !== 'Agents/agents.json' && !has.has(p.toLowerCase())))).sort();
 }
 // A design, a video, a dashboard and an app are each a folder: half of each of two would be neither.
 const unit = (p) => (/^(?:Designs|Videos|Dashboards|Apps)\/[^/]+(?=\/)/.exec(p) || [''])[0];

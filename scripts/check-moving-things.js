@@ -58,7 +58,7 @@ function pylon(name, id) {
   S.calendar.add({ title: 'Server’s own', cal: 'personal', start: '2027-03-01' });
   // Other folders, loose files, a folder of an agent that's gone; comments on a design, a note and a sheet, and one not sent yet.
   write(mac, 'Photos/may/a.jpg', 'jpg'); write(mac, 'Photos/node_modules/x/i.js', 'x'); write(mac, 'Photos/.env', 'X=made-up'); write(mac, 'Photos/list.txt', 'token sk_live_madeupmadeupmadeup'); write(mac, 'Photos/.claude/own.md', 'own'); write(mac, 'Photos/x.tmp', 'tmp');
-  write(mac, 'loose.txt', 'loose'); write(mac, 'Agents/Old/Memory.md', 'old'); write(mac, 'Agents/Ann/Memory.md', 'ann'); write(mac, 'Memory.md', 'shop'); write(mac, '.pylon/workspace.json', '{}');
+  write(mac, 'loose.txt', 'loose'); write(mac, 'Agents/Old/Memory.md', 'old'); write(mac, 'Agents/Ann/Memory.md', 'ann'); write(mac, 'Memory.md', 'shop'); write(mac, 'Agents/agents.json', '[]'); write(mac, '.pylon/workspace.json', '{}');
   write(srv, 'Photos/there.txt', 'there'); write(srv, 'loose.txt', 'loose there');
   const MC = M.comments, SC = S.comments, says = (C, key) => C.draftsOf(key).map((x) => x.text).join(), sent = (C, key, text, state) => { C.draft(key, { text }); const b = C.send(key, { title: 'x', to: 't1' }); C.edit(b.id, (x) => { x.state = state || 'done'; }); return b.id; };
   const book = (P) => `sheet:${path.join(P.dir, 'Sheets', 'Stock.xlsx')}`;
@@ -88,7 +88,7 @@ function pylon(name, id) {
 
   ok(read(srv, 'Photos/may/a.jpg') === 'jpg' && read(srv, 'Photos/there.txt') === 'there' && read(srv, 'Photos/.claude/own.md') === 'own' && read(srv, 'Photos/x.tmp') === 'tmp' && read(srv, 'Agents/Old/Memory.md') === 'old', 'another folder');
   ok(read(srv, 'loose.txt') === 'loose there' && read(srv, 'loose (from Mac).txt') === 'loose', 'a loose file by the same name');
-  ok(read(srv, 'Agents/Ann/Memory.md') === null && read(srv, 'Memory.md') === null && read(srv, '.pylon/workspace.json') === null, 'what goes another way, or is Pylon’s own, went');
+  ok(read(srv, 'Agents/Ann/Memory.md') === null && read(srv, 'Agents/agents.json') === null && read(srv, 'Memory.md') === null && read(srv, '.pylon/workspace.json') === null, 'what goes another way, or is Pylon’s own, went');
   ok(read(srv, 'Photos/.env') === null && read(srv, 'Photos/list.txt') === null && read(srv, 'Photos/node_modules/x/i.js') === null && ['Photos/.env key', 'Photos/list.txt key', 'Photos/node_modules again'].every((x) => r.left.some((y) => `${y.p} ${y.why}` === x)), `keys and what’s fetched, in another folder: ${JSON.stringify(r.left)}`);
   ok((SC.get(c1) || {}).key === 'design:Cart (from Mac)' && SC.get(c4).key === 'design:Cart' && (SC.get(c2) || {}).key === book(srv), `what comments are on: ${SC.list.map((b) => b.key)}`);
   ok(!SC.get(c3) && says(SC, 'note:Ideas/Both.md') === 'Shorter' && fs.existsSync(path.join(SC.picDir, `${pic}.png`)) && SC.to['design:Home'].id === 't1' && SC.last[book(srv)] === 1, 'a draft, its picture, who was picked; one still worked on waits');
