@@ -351,7 +351,7 @@ function projectTabsShut(id, mine) {
 function projectRestore(id) {
   if (!projects().restore(String(id))) return false;
   if (guests) guests.sync();
-  for (const t of conns.tasks) if (t.archivedWith === id) {
+  for (const t of conns.tasks) if (t.archivedWith === id && !t.away) { // (one that's on another Pylon is archived there)
     let name = t.name;
     for (let n = 2; agentsLive().some((y) => y !== t && y.name.toLowerCase() === name.toLowerCase()); n++) name = `${t.name} ${n}`;
     conns.updateTask(t.id, { archived: 0, archivedWith: '', name });

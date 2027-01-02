@@ -5,6 +5,7 @@ const PIECES = require('./pieces');
 const SHARE = require('./shared');
 const { inWs } = require('./connections');
 const AS = require('./assistant');
+const { awayWords } = require('./moving');
 const BEGUN = require('./begun');
 const SCR = require('./screens');
 // Handed in (main.js, give):
@@ -195,7 +196,8 @@ const AGENTS = {
   // Back with the agents archived with it; under its agent only if that one is back too.
   // wrote: brought back by what the user, or a guest, wrote to it.
   async restore(t, who, ctx, wrote) {
-    const all = [t].concat(agentTeam(t.id).filter((x) => x.archived === t.archived)), by = ctx && ctx.task && conns.task(ctx.task);
+    if (t.away) { const why = `${awayWords(t)} Restore it there, or bring its workspace back first.`; if (!ctx) throw new Error(why); return { out: why, code: 1 }; }
+    const all = [t].concat(agentTeam(t.id).filter((x) => x.archived === t.archived && !x.away)), by = ctx && ctx.task && conns.task(ctx.task);
     // Back on Pylon it can change Pylon again, so it's the user's yes, unless one that can has it back. (Without ctx: their own click.)
     if (ctx && onPylon(t) && !buildsPylon(by)) {
       const ok = await approveWhy({ kind: 'agent', who, task: ctx.task || '', ask: `Bring back the agent “${t.name}”?`, what: `It’s on ${(projects().get(settings.get('pylonProject')) || {}).name}: it can change Pylon itself, and reads every workspace${all.length > 1 ? `; so ${all.length === 2 ? 'does' : 'do'} ${all.slice(1).map((x) => x.name).join(', ')}, under it` : ''}.`, yes: 'Bring it back', no: 'Not now' });
@@ -238,7 +240,7 @@ const pieces = new PIECES.Pieces({
   },
 });
 // An agent off the list that the user's own words bring back: not one put away with its workspace or project.
-const offMay = (id) => { const t = conns.task(id); return t && t.kind === 'agent' && t.archived && !t.archivedWith && !t.hidden && !t.there && !t.improve && workspaces.list().some((w) => w.id === wsOfTask(t)) ? t : null; };
+const offMay = (id) => { const t = conns.task(id); return t && t.kind === 'agent' && t.archived && !t.archivedWith && !t.away && !t.hidden && !t.there && !t.improve && workspaces.list().some((w) => w.id === wsOfTask(t)) ? t : null; };
 function goneNote(t, text) {
   if (!(t.gone || []).length || /^\/[\w:-]+(\s|$)/.test(text)) return ''; // (/compact and the like go as they are)
   const gone = t.gone.map((id) => conns.task(id)).filter((x) => x && x.archived);

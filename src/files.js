@@ -72,6 +72,13 @@ const SECRET_NAME = /^\.?env(\..*)?$|\.env$|^id_(rsa|dsa|ecdsa|ed25519)(?!.*\.pu
 const SECRET_TEXT = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----|PuTTY-User-Key-File|\bsecret access key\s*(?:[,|\t]|$)|\baws_secret_access_key\s*[=:]|\b(?:sk-(?:ant|proj)-|sk_live_|rk_live_|ghp_|github_pat_|glpat-|xox[abp]-|AIza)[\w-]{16,}/im;
 // Types with no text to read here.
 const NO_TEXT = new Set(['zip', 'gz', 'tar', 'dmg', 'pkg', 'mp3', 'm4a', 'wav', 'aiff', 'flac', 'mp4', 'mov', 'm4v', 'webm', 'psd', 'ai', 'sketch', 'fig', 'numbers', 'pages', 'ttf', 'otf', 'woff', 'woff2', 'glb', 'icns', 'eps', 'epub', 'rar', '7z', 'bz2', 'xz', 'avi', 'mkv', 'ogg', 'indd', 'xd', 'blend', 'stl', 'obj', 'fbx', 'usdz', 'ico', 'key']);
+// The same for a file that isn't in Files (src/moving-things.js): by its name, or how it begins. Never through a link.
+async function holdsKey(abs) {
+  if (SECRET_NAME.test(path.basename(abs))) return true;
+  if (NO_TEXT.has(path.extname(abs).slice(1).toLowerCase())) return false;
+  let f;
+  try { f = await fs.promises.open(abs, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0)); const b = Buffer.alloc(1 << 16), r = await f.read(b, 0, b.length, 0); return SECRET_TEXT.test(b.toString('utf8', 0, r.bytesRead)); } catch (e) { return false; } finally { if (f) await f.close(); }
+}
 const KEPT_UNREAD = 'Not read: it may hold a key or a password';
 // The types Files knows: a new name ending in one of these has its type already.
 const KNOWN = (ext) => PLAIN.has(ext) || SHEETS.has(ext) || IMAGES.has(ext) || TEXTUTIL.has(ext) || /^(pdf|docx|pptx|ppt|pages|key|zip|gz|tar|dmg|pkg|mp3|m4a|wav|mp4|mov|m4v|webm|svg|epub|ics|vcf|psd|ai)$/.test(ext);
@@ -786,4 +793,4 @@ class Files extends EventEmitter {
   }
 }
 
-module.exports = { Files, INBOX, META, IMAGES };
+module.exports = { Files, INBOX, META, IMAGES, holdsKey };

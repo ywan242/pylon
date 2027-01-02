@@ -18,7 +18,7 @@ const F = require('./moving-files');
 const CHUNK = 1 << 20, AT_ONCE = 4, PAGE = 2000;
 const VERSION = 1;
 // An agent that isn't at work here: task.away (src/moving-main.js). For whoever wants something of it.
-const awayWords = (t) => (t.away.sure ? `${t.name} works on ${t.away.to} now.` : `${t.name} is on its way to ${t.away.to}.`);
+const awayWords = (t) => (t.away.sure && t.away.off ? `${t.name} is on ${t.away.to} now, archived there.` : t.away.sure ? `${t.name} works on ${t.away.to} now.` : `${t.name} is on its way to ${t.away.to}.`);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const isId = (s) => /^mv[0-9a-f]{12}$/.test(String(s));
 const isHash = (s) => /^[0-9a-f]{64}$/.test(String(s));
@@ -279,11 +279,13 @@ class Side {
       plan = {};
       const split = {};
       for (const [k, p] of Object.entries(man.parts)) {
-        const base = this.base(k, r.peer), now = r.to[k] ? null : this.host.now(man, r, k);
+        const base = this.base(k, r.peer), now = r.to[k] ? null : await this.host.now(man, r, k);
         if (now) { plan[k] = F.plan(now, p.files, base, p.left, r.peer.name, { split: this.splitOf(k, r.peer) }); split[k] = F.split(plan[k], now, p.files, this.toldOf(k, r.peer)); }
         if (!r.to[k]) continue;
         const all = new Set([...Object.keys(p.files), ...Object.keys(base)]), git = [...all].some((f) => /(^|\/)\.git\//.test(f)), own = this.host.looks(k), fold = F.folds(r.to[k]);
-        const only = () => F.list(r.to[k], { only: [...all] }), here = own ? Object.assign({}, fold ? (await only()).files : {}, (await own.list(r.to[k])).files) : (await (git ? F.list(r.to[k], { all: true }) : only())).files;
+        const only = (l) => F.list(r.to[k], { only: l }), had = own && (await own.list(r.to[k])).files;
+        // (also what's here under a name that came, though a look at the folder leaves it out: built, say, or with a key in it)
+        const here = own ? Object.assign({}, (await only([...all].filter((f) => !had[f]))).files, had) : (await (git ? F.list(r.to[k], { all: true }) : only([...all]))).files;
         plan[k] = F.plan(here, p.files, base, p.left, r.peer.name, Object.assign({ fold }, own ? { unit: own.unit, loose: own.loose, main: own.main, split: this.splitOf(k, r.peer) } : {}));
         if (own) split[k] = F.split(plan[k], here, p.files, this.toldOf(k, r.peer), own.unit);
       }

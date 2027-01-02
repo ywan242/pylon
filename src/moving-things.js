@@ -1,6 +1,7 @@
 'use strict';
 // What a whole workspace takes along to another Pylon, besides its agents and projects (docs/MOVING.md): its notes, sheets,
-// designs, videos, dashboards, files, apps and calendar. All but the calendar are plain files in its folder, compared and put
+// designs, videos, dashboards, files, apps and calendar, and whatever else is in its folder (its comments: src/moving-comments.js).
+// All but the calendar are plain files in its folder, compared and put
 // in place as a project's are (src/moving-files.js). What its apps know of them beside the files (who wrote a note, which
 // agent made a design) is told after. No Electron here. B: a workspace's apps (workspaces-main.js, openBundle).
 const fs = require('fs');
@@ -8,17 +9,28 @@ const path = require('path');
 const F = require('./moving-files');
 const KEEP = require('./keep');
 const { DEFAULT_CALS } = require('./calendar');
+const { holdsKey } = require('./files');
 
 const WHERE = ['Notes', 'Sheets', 'Designs', 'Videos', 'Dashboards', 'Files', 'Apps'];
 const KIND = { Notes: 'note', Sheets: 'sheet', Designs: 'design', Videos: 'video', Dashboards: 'dashboard', Files: 'doc' };
 const MAIN = { Designs: 'design.json', Videos: 'video.json', Dashboards: 'dashboard.json' };
 // Pylon's own beside them: lists it makes again, what was deleted, which connection an app uses here.
-const own = (rel) => /^[^/]+\/\.(pylon|trash|claude|codex)(\/|$)/.test(rel) || /^Apps\/[^/]+\/\.pylon\/(?!items\.json$|work\.json$)/.test(rel) || /(\.pyl-saving|\.tmp)$|(^|\/)(~\$|\.moving-)[^/]*$/.test(rel);
+const ours = (rel) => WHERE.includes(rel.split('/')[0]);
+const own = (rel) => (ours(rel) && (/^[^/]+\/\.(pylon|trash|claude|codex)(\/|$)/.test(rel) || /^Apps\/[^/]+\/\.pylon\/(?!items\.json$|work\.json$)/.test(rel) || /(\.pyl-saving|\.tmp)$/.test(rel))) || /(^|\/)(~\$|\.moving-)[^/]*$/.test(rel);
+// Whatever else is there, made by the user or an agent: other folders, loose files, and in Agents and Projects what no agent and
+// no project has. owned: the folders that one has ('Agents/Ann'). On a Mac notes is Notes, so elsewhere it isn't another either.
+const KNOWN = new Set([...WHERE, 'Calendar', 'Agents', 'Projects', 'Tasks', 'Downloads', 'Memory.md', '.pylon', '.trash', '.claude', '.codex', '.DS_Store'].map((x) => x.toLowerCase()));
+function others(dir, owned) {
+  // (Agents/agents.json: Pylon's own list of who is here)
+  const has = new Set((owned || []).map((x) => x.toLowerCase())), names = (d) => { try { return fs.readdirSync(path.join(dir, d)).filter((n) => !/^(\.DS_Store|\.localized|\.moving-.*)$/.test(n)); } catch (e) { return []; } };
+  return names('').filter((n) => !KNOWN.has(n.toLowerCase())).concat(['Agents', 'Projects'].flatMap((d) => names(d).map((n) => `${d}/${n}`).filter((p) => p !== 'Agents/agents.json' && !has.has(p.toLowerCase())))).sort();
+}
 // A design, a video, a dashboard and an app are each a folder: half of each of two would be neither.
 const unit = (p) => (/^(?:Designs|Videos|Dashboards|Apps)\/[^/]+(?=\/)/.exec(p) || [''])[0];
 const loose = (p) => /^Dashboards\/[^/]+\/data\//.test(p); // (what its tiles read last: each Pylon reads it itself)
 const main = (p) => /^[^/]+\/[^/]+\/(design|video|dashboard)\.json$/.test(p);
-const list = (root, o) => F.list(root, Object.assign({ only: WHERE, skip: own, times: true }, o));
+// more: of others. held: what Files holds to have a key in it; of others it's looked for here, in the same way.
+const list = (root, o = {}) => F.list(root, { only: WHERE.concat(o.more || []), skip: own, times: true, key: o.held && ((rel) => (ours(rel) ? o.held.has(rel) : !/(^|\/)\.git\//.test(rel) && holdsKey(path.join(root, rel)))) });
 
 /* ---------- The calendar: one file for all of it, so it goes entry by entry ---------- */
 // → { files: as a folder's list, text: { <name>: what's in it } }
@@ -54,7 +66,7 @@ function calendarIn(C, steps, read, from) {
 }
 
 /* ---------- What's known of them beside the files ---------- */
-// o: { id: the workspace's here, made: made.js's, share: share.js's or null, pins: how many, tasks: how many one-off ones }
+// o: { id: the workspace's here, made: made.js's, share: share.js's or null, pins: how many, tasks: how many one-off ones, more: what else stays, in words }
 async function settled(B) { for (const b of B.sheets.unsaved()) await B.sheets.flush(b.file); }
 function about(B, o) {
   const notes = {}, sheets = {}, made = {}, folders = {};
@@ -69,15 +81,12 @@ function stays(B, o) {
   const out = [], has = (...p) => { try { return fs.readdirSync(path.join(B.dir, ...p)).some((n) => !n.startsWith('.')); } catch (e) { return false; } };
   const shared = o.share ? [...o.share.S.values()].filter((s) => s.ws === o.id && !s.ending).map((s) => String(s.item).replace(/\.(md|xlsx)$/i, '')) : [];
   if (shared.length) out.push(`Links to what’s shared with others: ${shared.slice(0, 8).join(', ')}${shared.length > 8 ? ` and ${shared.length - 8} more` : ''}`);
-  if (B.comments.list.length || Object.keys(B.comments.drafts).length) out.push('Comments on designs, dashboards and apps');
   if (o.pins) out.push('What’s pinned');
   if (B.dashboards.list().some((d) => { try { return B.dashboards.meta(d.item).tiles.some((t) => t.state === 'kept' && t.src); } catch (e) { return false; } })) out.push('Your yes to a dashboard’s tiles: keep them there once, and they refresh there');
   if (B.apps.cmds().some((c) => Object.keys(B.apps.local(c)).length)) out.push('Which connection an app uses: pick it there once');
   if (o.tasks) out.push(`${o.tasks === 1 ? 'A one-off job' : `${o.tasks} one-off jobs`} without an agent`);
   if (has('Downloads')) out.push('Downloads');
-  const more = fs.readdirSync(B.dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.') && ![...WHERE, 'Calendar', 'Agents', 'Projects', 'Tasks', 'Downloads'].includes(e.name) && has(e.name)).map((e) => e.name);
-  if (more.length) out.push(`Other folders in the workspace: ${more.slice(0, 8).join(', ')}${more.length > 8 ? ` and ${more.length - 8} more` : ''}`);
-  return out;
+  return out.concat(o.more || []);
 }
 // Before files are put in Notes: its own watcher would tell hooks of each, as if someone wrote it now.
 function expect(B, steps) { for (const s of steps) if (/^Notes\/.*\.md$/i.test(s.to || s.p)) { const rel = (s.to || s.p).slice(6), n = B.notes; if (s.do === 'gone') n.known.delete(rel); else { n.ours.set(rel, Date.now()); n.known.add(rel); } } }
@@ -114,4 +123,4 @@ function tell(B, o, steps, came, from) {
   B.files.soon();
 }
 
-module.exports = { list, unit, loose, main, calendar, calendarIn, settled, about, stays, expect, tell };
+module.exports = { list, others, unit, loose, main, calendar, calendarIn, settled, about, stays, expect, tell };
