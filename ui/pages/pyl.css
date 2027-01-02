@@ -169,6 +169,7 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .say { line-height: 1.6; overflow-wrap: anywhere; user-select: text; }
 .say p { margin: 0 0 var(--s-2); } .say p:last-child, .say ul:last-child, .say ol:last-child { margin-bottom: 0; }
 .say ul, .say ol { margin: 0 0 var(--s-2); padding-left: var(--s-5); }
+/* Quoted, as in a note. */ blockquote { margin: 0 0 var(--s-2); padding-left: 14px; border-left: 3px solid var(--line-strong); color: var(--text-dim); } blockquote > :last-child, .say > blockquote:last-child { margin-bottom: 0; }
 .say code { background: var(--bg-soft); box-shadow: inset 0 0 0 1px var(--line); border-radius: var(--r-sm); padding: 0 4px; }
 .say .mdtable { margin: 2px 0 10px; box-shadow: var(--e-0); border-radius: var(--r-lg); overflow-x: auto; }
 .say .mdtable table { border-collapse: collapse; width: 100%; font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
@@ -266,6 +267,7 @@ body.taskpage { min-height: 0; height: 100vh; overflow: hidden; }
 .you.parts .qf { display: flex; align-items: center; gap: var(--s-2); padding: 0 2px; font-size: var(--t-sm); color: var(--text-dim); }
 .queued { align-self: flex-end; max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-1); }
 .queued .you { max-width: 100%; }
+/* (A very long one, folded: its arrow at the top while it's read.) */ .wfold .fm-fold { float: right; margin: -1px -4px 0 var(--s-2); } .wfold .fm-cut { line-height: inherit; }
 /* Someone else's message: their face and name over it. */
 .by { align-self: flex-end; max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .by .you, .queued .by { max-width: 100%; }

@@ -4,7 +4,7 @@
 // so, stops for the user when a sign-in needs a person, and never hands a secret to the agent.
 const { watchSecrets, asksCode } = require('./phone-page');
 const SIGNING = require('./signing');
-const { asksPassword, stepOf } = require('./signed-out');
+const { asksPassword, asksName, stepOf } = require('./signed-out');
 const { whatChanged, batchChanges } = require('./web-outline');
 const { makeEnded } = require('./ended');
 const { sameName, nameIn } = require('./signed-as');
@@ -25,7 +25,7 @@ const AWS = require('./aws-sign');
 const MK = require('./made-keys');
 const { makeBoxes } = require('./mail-box');
 const { siteOf: wholeSite, SHARED_SITES } = require('./chrome'); // (of a host, shop.co.uk too)
-const { isEssential, APPS, inWs, wsOf: CWS } = require('./connections');
+const { isEssential, APPS, inWs, wsOf: CWS, serverAt } = require('./connections');
 const AS = require('./assistant');
 const SV = require('./services');
 const { makeHandover } = require('./handover');
@@ -2312,7 +2312,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const asks = await asksPassword(tab), turned = conn.url && !tab.wc.isDestroyed() ? ended.fromPage(conn, tab, tab.callsAt || 0).filter((x) => x.no && !ended.known('told ' + conn.id, x)) : [];
     tab.callsAt = since;
     turned.forEach((x) => ended.alone('told ' + conn.id, x)); // (told once: a page may make it all day)
-    const hint = turned.length ? `The site refused what the page asked it for (${turned.slice(0, 3).map((x) => `${x.method} ${x.url.split('?')[0]}`).join(', ')}).` : asks ? 'This page asks for a password.' : action === 'open' && conn.state !== 'ok' ? 'A page to sign in at?' : '';
+    const hint = turned.length ? `The site refused what the page asked it for (${turned.slice(0, 3).map((x) => `${x.method} ${x.url.split('?')[0]}`).join(', ')}).` : asks ? 'This page asks for a password.' : action === 'open' && conn.state !== 'ok' && await asksName(tab) ? 'This page asks for a sign-in.' : '';
     if (action !== 'open' && !asks && !turned.length && conn.state !== 'ok' && !r.isError) conns.setState(conn.id, { state: 'ok', note: 'Signed in' });
     // It led to the user's mail (a link, a redirect), which is closed: nothing opened.
     if (mailShut(conn, tab.wc.isDestroyed() ? '' : tab.url)) return { out: mailNo(conn, tab.url), code: 2 };
@@ -2617,6 +2617,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   /* ---------- SSH ---------- */
   const sockOf = (conn) => path.join(sshDir, hash(conn.id).slice(0, 12) + '.sock');
   const target = (conn) => (conn.user ? `${conn.user}@${conn.host}` : conn.host);
+  const sshTo = (conn) => ['--', target(conn)]; // after “--” it's never one of ssh's own options, whatever was saved
   const sshBase = (conn) => ['-S', sockOf(conn), '-p', String(conn.port || 22)];
   // input: what to send to the command (a file being copied there); raw: keep stdout as bytes.
   const run = (args, ms, input, raw) => new Promise((resolve) => {
@@ -2627,7 +2628,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   });
   const SSH_MS = 15 * 60000;
   const shq = (x) => `'${String(x).replace(/'/g, `'\\''`)}'`;
-  const sessionOpen = async (conn) => (await run([...sshBase(conn), '-O', 'check', target(conn)], 8000)).code === 0;
+  const sessionOpen = async (conn) => (await run([...sshBase(conn), '-O', 'check', ...sshTo(conn)], 8000)).code === 0;
 
   // Signed in by Pylon itself when the key (or the vault's password) is enough; else the user signs in
   // once, in its terminal tab (already showing what it asks), and agents use that. One wait for a server,
@@ -2635,6 +2636,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   // there(): it's ready for the user → false when they stopped it. → { ok, why }
   const serverWaits = new Map(); // connection id → { done, want }
   async function serverIn(conn, who, ctx, there) {
+    try { serverAt(conn); } catch (e) { return { ok: false, why: { result: 'address', note: 'Its address or user can’t be right', say: e.message } }; } // (saved before it was checked)
     if (await sessionOpen(conn)) return { ok: true };
     let w = serverWaits.get(conn.id);
     if (!w) {
@@ -2678,6 +2680,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   const noWayIn = (conn, why) => `Not signed in to ${conn.name}: ${why.say}\n` + (why.result === 'refused'
     ? `It wants a key it accepts${conn.keyId ? ', and the one this connection has isn’t it' : ', and this connection has none'}. Find it (pyl vault list, ~/.ssh, the key pair the cloud console names) and give it: pyl vault use <id> --for ${conn.id}, or pyl vault import <file> --for ${conn.id}. Then run this again. Not there: the user chooses the key file on this connection's page (Key); say so.`
     : why.result === 'unreachable' ? 'The user can’t fix that by signing in. Try once more; still so, say what is wrong: the address or port, the server being off, a firewall or a VPN.'
+      : why.result === 'address' ? 'Its address, user or port was saved wrong: change it on its page, or remove it and add it again.'
       : why.result === 'changed' ? 'The server was set up anew, or it’s another machine. Only the user can say which: tell them, and don’t touch ~/.ssh/known_hosts yourself.'
         : 'Try once more; still so, tell the user what it says.');
 
@@ -2723,7 +2726,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const byInput = !copy && sent !== cmd;
     const seen = { asked: !!ctx.asked, task: ctx.task || '', label: copy ? card.what : '' };
     if (onAgentSsh) onAgentSsh(conn, who, cmd, null, seen);
-    const r = await run([...sshBase(conn), '-o', 'ControlMaster=no', '-o', 'BatchMode=yes', target(conn), '--', byInput ? 'eval "$(cat)"' : sent], SSH_MS, byInput ? sent : data, copy === 'get');
+    const r = await run([...sshBase(conn), '-o', 'ControlMaster=no', '-o', 'BatchMode=yes', ...sshTo(conn), byInput ? 'eval "$(cat)"' : sent], SSH_MS, byInput ? sent : data, copy === 'get');
     if (masks.length && !copy) { r.stdout = handover.mask(r.stdout, masks); r.stderr = handover.mask(r.stderr, masks); }
     if (copy) r.stdout = MK.hideBuf(vault, r.stdout); else { r.stdout = MK.hide(vault, r.stdout); if (!r.code) keyed.put(); }
     r.stderr = MK.hide(vault, r.stderr);
@@ -5956,7 +5959,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
 
   // A connection that's gone: one added again by its name starts afresh.
   const forget = (id) => { freshSignIn.delete(id); signInStopped.delete(id); keyWorked.delete(id); keyGood.delete(id); otherIn.delete(id); signedInAs.delete(id); ended.forget(id); };
-  return { signedInAs: (id, as) => { signedInAs.set(id, as); }, waitForWatch, maybeIn: (id) => { const w = signInWaits.get(id); if (w) w.told = true; }, signInFirst, serverFirst, addedBy: (id, task) => addedIn.set(id, task), near, forget, letGo, mayTouch, mayReach, reach, handover, command, skillIndex, checkEdits, keyOn: (tab) => MK.onPage(vault, tab), keyless, manualOf, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, runBack, taskOfRun: (key) => ((runs.get(key) || {}).ctx || {}).task || '', tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, sockOf, target, sshDir, HELP, taskDir, connDir, filesRoot };
+  return { signedInAs: (id, as) => { signedInAs.set(id, as); }, waitForWatch, maybeIn: (id) => { const w = signInWaits.get(id); if (w) w.told = true; }, signInFirst, serverFirst, addedBy: (id, task) => addedIn.set(id, task), near, forget, letGo, mayTouch, mayReach, reach, handover, command, skillIndex, checkEdits, keyOn: (tab) => MK.onPage(vault, tab), keyless, manualOf, manualWaiting: (id) => manualWaits.has(id), guideOf: (task) => guides.get(task) || null, tokenInfo, renewToken: async (id) => { const c = conns.get(id); clientTokens.delete(id); const sec = c && c.secretId && vault.get(c.secretId); if (!sec) throw new Error('No client ID and secret yet.'); await clientToken(c, sec, true); return tokenInfo(id); }, proxy, callCmd, runEnd, runBack, taskOfRun: (key) => ((runs.get(key) || {}).ctx || {}).task || '', tileRun, appRun, eventsOf, fnList, paceOf, PACES, paceWords, sessionOpen, sockOf, target, sshTo, sshDir, HELP, taskDir, connDir, filesRoot };
 }
 
 // Everything at once (pyl help all): the map, each area's help, each app's (installed ones too).

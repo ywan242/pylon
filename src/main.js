@@ -27,7 +27,7 @@ const { Settings } = require('./settings');
 const { Vault } = require('./vault');
 const { Cards } = require('./cards');
 const MEM = require('./memory');
-const { Connections, APPS, inWs } = require('./connections');
+const { Connections, APPS, inWs, serverAt } = require('./connections');
 const { Workspaces, moveIntoFirst, FIRST } = require('./workspaces');
 const UPD = require('./updater');
 const SERVER = require('./on-server');
@@ -478,7 +478,7 @@ async function start() {
     settingUp,
     seen: () => { seenTask(); pushState(); sendPages('tasks', null); }, // a setup said how it goes
     addConn: (spec) => {
-      const keyNote = spec.kind === 'ssh' ? adoptKey(spec) : '';
+      const keyNote = spec.kind === 'ssh' && serverAt(spec) ? adoptKey(spec) : '';
       // Gmail added by an agent has a sign-in of its own: the one the user signed in to for their email isn't one of those.
       const c = conns.add(spec.kind === 'web' && mailNow().isMail(spec.url) ? Object.assign({ own: true }, spec) : spec);
       pushState();

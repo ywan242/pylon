@@ -2,7 +2,7 @@
 // “You” with a Pylon account: signing in with Google or an email address, its Macs, its ways in (docs/ACCOUNT.md has the calls;
 // you.js puts it on the first page and in Settings). Shown once the account's address is set (on); until then you.js draws
 // Google's own sign-in. The code from the email stays in its field: no state, log or HTML of this page has it.
-const A = { v: { on: false }, more: null, typed: '', code: '', was: '', other: false, proven: '', told: '', sent: 0, wrong: false, mine: false, ask: '', busy: false };
+const A = { v: { on: false }, more: null, typed: '', code: '', was: '', other: false, proven: '', told: '', sent: 0, wrong: false, about: '', resent: false, mine: false, ask: '', busy: false };
 const ACCT_USE = 'Optional. One account for all your Macs. Agents use its name and email to sign up for services and accept their terms.';
 const aico = (d, s, w) => `<svg class="ico" width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const MAIL = aico('<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M2.5 4.5L8 9l5.5-4.5"/>', 18, 1.3); // (a Mac's is settings.js's LAPTOP)
@@ -21,11 +21,16 @@ function acctWays() {
 }
 function acctCode() {
   const v = A.v, over = v.word === 'code_over', soon = A.sent > Date.now();
-  const say = A.wrong ? aBad(v.say || v.fault || 'Wrong code.') : over ? 'That code was too old. We sent a new one.' : 'Or type its code here.';
+  // (What's wrong stands by what it's about: “Send again”, or the code. A code that never got there can be sent again as it is.)
+  const mail = A.wrong && (v.word === 'too_soon' || A.about === 'again') && v.word !== 'link_only', wrong = A.wrong && !mail, stuck = wrong && whole(A.code) && ['offline', 'too_many'].includes(v.word);
+  const own = { offline: 'No internet connection.', too_soon: 'Just sent. Wait a moment.' }[v.word] || v.say || v.fault;
+  const say = wrong ? aBad(own || 'Wrong code.') : over ? 'That code was too old. We sent a new one.' : 'Or type its code here.';
   // (More than that it was sent: while accounts aren't open to everyone, an address that may not sign in gets no email.)
-  return aRow(MAIL, esc(v.address), A.told === `We sent a code to ${v.address}.` ? '' : esc(A.told), (soon ? SENT : aBtn('Send again', 'again')) + aBtn('Change', 'change'))
-    + aRow(IN, 'Open the link in the email', v.word === 'link_only' ? aBad(v.say) : say, v.word === 'link_only' ? '' : `<input class="ui-field code${A.wrong && v.word === 'wrong_code' ? ' error' : ''}" id="acctCode" inputmode="numeric" autocomplete="one-time-code" placeholder="Code" spellcheck="false" aria-label="Code"${v.step === 'checking' ? ' readonly' : ''}>`);
+  return aRow(MAIL, esc(v.address), mail ? aBad(own) : esc(shortly(A.told)), (soon ? SENT : aBtn('Send again', 'again')) + aBtn('Change', 'change'))
+    + aRow(IN, 'Open the link in the email', v.word === 'link_only' ? aBad(v.say) : say, v.word === 'link_only' ? '' : `<input class="ui-field code${wrong && v.word === 'wrong_code' ? ' error' : ''}" id="acctCode" inputmode="numeric" autocomplete="one-time-code" placeholder="Code" spellcheck="false" aria-label="Code"${v.step === 'checking' ? ' readonly' : ''}>${stuck ? aBtn('Continue', 'code') : ''}`);
 }
+// Identity's sentence when it mailed a code, without what the row says already. While accounts aren't open to everyone it's a long one.
+const shortly = (t) => { const most = /^If \S+ may sign in, we sent it a code\..* (\d+) codes an hour/.exec(t); return most ? (A.resent ? `Sent again. At most ${most[1]} an hour.` : 'Sent, if it may sign in.') : /^We sent a code to \S+\.$/.test(t) ? '' : t; };
 // Its rows, in every state. first: on the first page, where the signed-in account is one row.
 function acctRows(first) {
   const v = A.v, at = v.step === 'checking' ? A.was : v.step;
@@ -67,7 +72,11 @@ function acctMacs() {
 }
 
 /* ---------- What's typed ---------- */
-const spaced = (c) => (c.length > 3 ? `${c.slice(0, 3)} ${c.slice(3)}` : c);
+const spaced = (c) => c.replace(/(\d{3})(?=\d)/g, '$1 ');
+// A code has 6 digits, or 12 once its email had many wrong ones in a day. No one says which, so 6 typed wait for a seventh.
+const whole = (c) => c.length === 6 || c.length === 12;
+let codeT = null;
+const sendCode = () => { clearTimeout(codeT); acctDo('code').catch(() => {}); };
 // After each drawing (renderYou, renderWelcome): what's typed is put in the fields, not in the page's HTML.
 function acctDrawn() {
   const m = $('acctMail'), c = $('acctCode');
@@ -80,16 +89,19 @@ document.addEventListener('input', (e) => {
   if (f.id === 'acctMail') { const had = !!A.typed; A.typed = f.value; if (!!A.typed !== had && !e.isComposing) acctPut(); }
   if (f.id !== 'acctCode') return;
   const digits = (s) => s.replace(/\D/g, ''), at = digits(f.value.slice(0, f.selectionStart)).length, was = A.code;
-  A.code = digits(f.value).slice(0, 6);
+  A.code = digits(f.value).slice(0, 12);
   f.value = spaced(A.code);
-  const to = Math.min(at, A.code.length); f.setSelectionRange(to + (to > 3 ? 1 : 0), to + (to > 3 ? 1 : 0));
+  const to = spaced(A.code.slice(0, at)).length; f.setSelectionRange(to, to);
   if (A.wrong && A.code !== was) { A.wrong = false; acctPut(); }
-  if (A.code.length === 6 && A.code !== was) acctDo('code').catch(() => {});
+  clearTimeout(codeT);
+  if (!whole(A.code) || (A.code === was && A.v.word !== 'offline')) return; // (offline: the same one pasted again is another try)
+  const code = A.code, typed = !/paste|drop|replace/i.test(e.inputType || '') && Math.abs(code.length - was.length) < 2;
+  if (code.length === 12 || !typed) sendCode(); else codeT = setTimeout(() => { if (A.code === code && A.v.step === 'code') sendCode(); }, 1500);
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || e.isComposing) return;
   if (e.target.id === 'acctMail' && A.typed.trim()) acctDo('ask').catch(() => {});
-  if (e.target.id === 'acctCode' && A.code.length === 6) acctDo('code').catch(() => {});
+  if (e.target.id === 'acctCode' && whole(A.code) && A.v.step === 'code') sendCode();
 });
 
 /* ---------- As it goes ---------- */
@@ -104,7 +116,7 @@ function acctTook(v) {
     if (v.step === 'new') A.proven = v.address;
     if (!v.step && (v.address || A.proven)) A.typed = v.address || A.proven; // (another way left halfway: the proven address needn't be typed again)
     if (!v.step) A.proven = '';
-    if (v.step === 'code' && at !== 'code') A.sent = 0;
+    if (v.step === 'code' && at !== 'code') { A.sent = 0; A.resent = false; }
     if (v.step !== 'code') A.told = ''; else if (!v.word && v.say) A.told = v.say;
   }
   if (v.signedIn) Object.assign(A, { typed: '', code: '', other: false, proven: '' }); else Object.assign(A, { more: null, ask: '' });
@@ -131,10 +143,11 @@ async function acctDo(what, d) {
     return;
   }
   const address = A.v.address;
+  A.about = what;
   const v = await (what === 'google' ? call('account-google') : what === 'ask' ? call('account-ask', { value: A.typed.trim() }) : what === 'again' ? call('account-again') : what === 'code' ? call('account-code', { value: A.code })
     : what === 'new' ? call('account-new') : what === 'out' ? call('account-out') : what === 'ways' ? call('account-ways') : call('account-cancel'));
   if (what === 'again' && v.step === 'code' && !v.word && !v.fault) {
-    A.code = ''; A.sent = Math.max(v.resendAt || 0, Date.now() + 3000);
+    A.code = ''; A.resent = true; A.sent = Math.max(v.resendAt || 0, Date.now() + 3000);
     clearTimeout(sentT); sentT = setTimeout(acctPut, A.sent - Date.now() + 50);
   }
   if (what === 'out' && S.google && S.google.on && !S.google.inbox) await youDo('out'); // (not shown beside the account: it ends with it)
