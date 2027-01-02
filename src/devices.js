@@ -200,9 +200,11 @@ class Devices extends EventEmitter {
       return { error: ['wrong', 'old', 'no', 'busy', 'offline'].includes(e.code) ? e.message : 'Pylon’s relay can’t be reached. Check the internet connection and try again.', code: e.code || '' };
     } finally { if (this.joining === stop) this.joining = null; }
   }
-  joined(r, said) {
-    const h = { id: crypto.randomBytes(6).toString('hex'), name: r.name || 'Another Mac', key: r.key, room: r.room, relay: r.relay, added: Date.now(), last: 0 };
+  // cloud: the thing at Pylon's cloud that it is (cloud-pylon.js). Connected by itself, so it isn't put in the window.
+  joined(r, said, cloud) {
+    const h = { id: crypto.randomBytes(6).toString('hex'), name: r.name || 'Another Mac', key: r.key, room: r.room, relay: r.relay, added: Date.now(), last: 0, ...(cloud && { cloud }) };
     this.data.homes.push(h); this.save();
+    if (cloud) { this.o.changed(); return h; }
     setImmediate(() => this.show(h.id, said).catch((e) => console.error('Devices:', e)));
     return h;
   }
@@ -233,6 +235,11 @@ class Devices extends EventEmitter {
       return { fault: ['old', 'used', 'offline'].includes(e.code) ? e.code : 'net' };
     } finally { if (this.joining === stop) this.joining = null; }
   }
+  // The user's own Pylon in the cloud (cloud-pylon.js): they ordered it, so nothing is asked. It never ends a connecting of theirs. → its id here
+  async cloudJoin(L, cloud) {
+    if (this.shut || !this.o.safe.isEncryptionAvailable()) throw Object.assign(new Error('No Keychain.'), { code: 'shut' });
+    return this.joined(await joinLink(L, { name: this.name(), kind: 'mac' }), false, cloud).id;
+  }
   joinEnd() { if (this.joining) this.joining.abort(); this.joining = null; return true; }
   forget(id) {
     const h = this.homeOf(id);
@@ -253,7 +260,7 @@ class Devices extends EventEmitter {
     const bounds = (this.there ? this.there.win : win).getBounds();
     if (this.there) await this.close();
     const T = this.there = new There(Object.assign({ home: h, bounds, said, waits: this.waitsOf(h) }, this.o.there));
-    T.on('reached', (name) => { if (name) h.name = name; this.save(); });
+    T.on('reached', (name) => { if (name) h.name = name; this.save(); this.emit('reached', h); });
     T.on('bye', () => { if (this.there === T) this.byeOf(h); });
     T.on('unreached', () => { if (this.there === T) { this.showHere(true); this.o.say(`${h.name} can’t be reached.`); } });
     T.on('close', () => this.o.close());
