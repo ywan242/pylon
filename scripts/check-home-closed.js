@@ -8,7 +8,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const problems = [], ok = (v, what) => { if (!v) problems.push(what); };
-const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-home-'))), home = path.join(root, 'home');
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'home-closed-'))), home = path.join(root, 'home');
 const at = (...n) => path.join(home, ...n), put = (n, text) => { fs.mkdirSync(path.dirname(at(n)), { recursive: true }); fs.writeFileSync(at(n), text); };
 const was = process.env.HOME;
 const LINUX = process.platform === 'linux', sys = Object.getOwnPropertyDescriptor(process, 'platform');
