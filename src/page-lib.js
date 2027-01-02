@@ -395,7 +395,7 @@ function lib() {
   // (A web component's own inside is the component, not something apart from it.)
   function apart(el, n) { for (; n && n !== el; n = up(n)) { if (n.getRootNode().host === el) return false; if (n.matches && n.matches(CTL)) return true; } return false; }
   // Use the same ownership check when aiming, just before pressing and on the event itself.
-  function owns(el, hit) {
+  function owns(el, hit, layers) {
     if (within(el, hit)) return !apart(el, hit);
     for (const label of el.labels || []) if (within(label, hit)) return !apart(label, hit);
     // Some controls put the visible caption in a separate layer over the button.
@@ -412,6 +412,7 @@ function lib() {
     if (hit === box) return getComputedStyle(el).pointerEvents === 'none' && !box.matches(CONTROL + ',dialog,[role],[tabindex],[popover]');
     let layer = hit;
     for (let n = hit; n !== box; n = up(n)) {
+      if (layers) layers.push(n);
       if (n.matches(CONTROL + ',label,dialog,[role],[tabindex],[popover],[contenteditable],[jsaction]') ||
           /^(fixed|sticky)$/.test(getComputedStyle(n).position)) return false;
       layer = n;
@@ -422,11 +423,23 @@ function lib() {
     const words = clip(layer.innerText || layer.textContent, 160);
     if (field || !words) return true;
     const name = nameOf(el, role);
-    return !!name && (words === name || words.startsWith(name + ' '));
+    return !!name && (words === name || (words.startsWith(name + ' ') && !/\p{L}/u.test(words.slice(name.length))));
   }
   function ownAt(el, px, py) {
     const top = topAt(el, px, py);
     return !!top && owns(el, top);
+  }
+  // A custom checkbox can draw its tick on an unnamed sibling and toggle the
+  // native box from that sibling's listener. Keep the same hit path guard.
+  function drawnTick(el, layers) {
+    if (!el.matches('input[type=checkbox],input[type=radio]') || !layers.length) return false;
+    const mark = layers[layers.length - 1];
+    if (mark.parentElement !== el.parentElement || mark.textContent.trim()) return false;
+    const named = '[aria-label],[aria-labelledby],[title],[alt],[role],[tabindex],a[href],button,input,select,textarea';
+    if (mark.matches(named) || mark.querySelector(named)) return false;
+    const b = el.getBoundingClientRect(), r = mark.getBoundingClientRect();
+    return r.width <= 48 && r.height <= 48 && r.left >= b.left - 8 && r.right <= b.right + 8 &&
+      r.top >= b.top - 8 && r.bottom <= b.bottom + 8;
   }
   // Places to click an element, best first: on its own text (the widest runs), then across it.
   function spots(el, b) {
@@ -597,15 +610,21 @@ function lib() {
     const is = stillIs(el, sig, true);
     if (is) return is;
     const h = handle(el), o = offset(el), win = el.ownerDocument.defaultView;
-    if (!ownAt(h, x - o.x, y - o.y) || overAt(h, x - o.x, y - o.y)) return covered ? 'covered' : 'moved';
+    const layers = [], top = topAt(h, x - o.x, y - o.y);
+    if (!top || overAt(h, x - o.x, y - o.y)) return covered ? 'covered' : 'moved';
+    if (!owns(h, top, layers)) return covered ? { cover: coverOf(top, h) } : 'moved';
+    const tick = drawnTick(h, layers);
     let down = false; // it was on it when pressed: what the page does from there on is its own
     const f = (e) => {
       if (down && armed && !armed.stopped) return;
-      const hit = e.composedPath()[0], on = hit && hit.nodeType === 1 && owns(h, hit);
+      const hit = e.composedPath()[0], now = [];
+      const on = hit && hit.nodeType === 1 && owns(h, hit, now) &&
+        now.length === layers.length && now.every((n, i) => n === layers[i]) && (!tick || drawnTick(h, now));
       if (on && !(armed && armed.stopped) && stillIs(el, sig, true) !== 'other') down = true; else stop(e);
     };
     hold(win === window ? [[window, f]] : [[win, f], [window, stop]]);
-    return '';
+    // A sibling that looks passive may have its own scripted click handler.
+    return layers.length && !tick ? { layers: layers.map(ref), cover: coverOf(top, h) } : '';
   }
   // What Enter presses: the button or link that has focus, or the button that sends the form of
   // the field that has it (r: the field, else the one with focus).
