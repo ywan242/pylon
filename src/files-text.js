@@ -39,17 +39,17 @@ const SECRET_TEXT = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----|PuTTY-User-K
 // Types with no text to read here.
 const NO_TEXT = new Set(['zip', 'gz', 'tar', 'dmg', 'pkg', 'mp3', 'm4a', 'wav', 'aiff', 'flac', 'mp4', 'mov', 'm4v', 'webm', 'psd', 'ai', 'sketch', 'fig', 'numbers', 'pages', 'ttf', 'otf', 'woff', 'woff2', 'glb', 'icns', 'eps', 'epub', 'rar', '7z', 'bz2', 'xz', 'avi', 'mkv', 'ogg', 'indd', 'xd', 'blend', 'stl', 'obj', 'fbx', 'usdz', 'ico', 'key']);
 const KEPT_UNREAD = 'Not read: it may hold a key or a password';
-const MAX_BOOK = 80e6; // bytes of one spreadsheet, Word file or slides opened whole to read it
 // A folder the Mac shows as one file (an app, an older Pages document): its insides are never taken apart.
 const PACKAGE = /\.(app|bundle|framework|photoslibrary|aplibrary|musiclibrary|tvlibrary|imovielibrary|fcpbundle|band|logicx|garageband|rtfd|pages|key|numbers|graffle|sketch|xcodeproj|xcworkspace|playground|workflow|sparsebundle|plugin|prefpane|kext|appex|download|scriv|bear|epub|ooutline|vbox|vmwarevm|pvm|utm)$/i;
 // Read by another program, or by an agent who looks: what Pylon itself has to do.
 const needsPylon = (ext) => IMAGES.has(ext) || ext === 'pdf' || TEXTUTIL.has(ext);
-// Every other file's text, in parts: slides by slide, a spreadsheet by sheet, else in parts.
+// Every other file's text, in parts: slides by slide, a spreadsheet by sheet, else in parts. (Whether there's room for one that's
+// opened whole is asked before: files-room.js.)
 async function textOf(abs) {
   const ext = extOf(abs);
   try {
     const size = fs.statSync(abs).size;
-    if (!size || ext === 'pages' || (size > MAX_BOOK && (ext === 'docx' || ext === 'pptx' || SHEETS.has(ext)))) return [];
+    if (!size || ext === 'pages') return [];
     if (ext === 'docx') {
       const mammoth = require('mammoth');
       const r = await mammoth.extractRawText({ path: abs });
@@ -90,4 +90,4 @@ async function textOf(abs) {
   return [];
 }
 
-module.exports = { PACKAGE, PLAIN, SHEETS, IMAGES, TEXTUTIL, NO_TEXT, SECRET_NAME, SECRET_TEXT, KEPT_UNREAD, extOf, chunks, needsPylon, textOf };
+module.exports = { PACKAGE, PLAIN, SHEETS, IMAGES, TEXTUTIL, NO_TEXT, SECRET_NAME, SECRET_TEXT, KEPT_UNREAD, MAX_TEXT, extOf, chunks, needsPylon, textOf };

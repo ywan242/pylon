@@ -6,7 +6,9 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 const { DatabaseSync } = require('node:sqlite');
+const JSZip = require('jszip');
 const { Files } = require('../src/files');
+const ROOM = require('../src/files-room');
 const { Projects } = require('../src/projects');
 
 const problems = [], ok = (v, what) => { if (!v) problems.push(what); };
@@ -115,6 +117,36 @@ if (process.argv[2]) { new Files(process.argv[2], {}); setInterval(() => {}, 100
     const p = P.add('w', 'Shop'), put = await P.put(p.id, [`${T}/from/Prices.txt`], 't1').catch((e) => e.message), R = P.store(p.id);
     ok(put === 1 && found(R, 'papaya') === 'Prices.txt' && R.count() === 1, `An agent can’t add to a project’s Resources: ${put}`);
     R.close();
+
+    // Too much for the memory of a small server: known by its name only, whatever it says of its size; what fits is read.
+    const big = at('big'), mem = os.totalmem, all = ROOM.room();
+    os.totalmem = () => 1 << 30; // (85 MB for a file with what it unpacks to)
+    const small = ROOM.room(); os.totalmem = mem;
+    const pack = async (name, parts) => { const z = new JSZip(); for (const [k, v] of Object.entries(parts)) z.file(k, v); const b = await z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }); fs.writeFileSync(path.join(big, name), b); return b; };
+    const slide = { 'ppt/slides/slide1.xml': '<a:t>lemon</a:t>' }, zeros = Buffer.alloc(100e6);
+    const lie = await pack('packed.pptx', { ...slide, 'ppt/slides/slide2.xml': zeros });
+    for (let i = lie.indexOf('PK\x01\x02', 0, 'latin1'); i >= 0; i = lie.indexOf('PK\x01\x02', i + 4, 'latin1')) lie.writeUInt32LE(9, i + 24);
+    fs.writeFileSync(`${big}/lying.pptx`, lie); fs.writeFileSync(`${big}/broken.pptx`, lie.subarray(0, lie.length - 30));
+    // (The same with something before it, with the newer end record, and a spreadsheet that says a part is packed smaller than it is.)
+    const ends = (b) => { const e = b.lastIndexOf('PK\x05\x06', undefined, 'latin1'), r = Buffer.alloc(76), x = Buffer.from(b.subarray(e)); r.write('PK\x06\x06', 0, 'latin1'); r.writeBigUInt64LE(44n, 4); r.writeBigUInt64LE(BigInt(b.readUInt16LE(e + 10)), 24); r.writeBigUInt64LE(BigInt(b.readUInt16LE(e + 10)), 32); r.writeBigUInt64LE(BigInt(b.readUInt32LE(e + 12)), 40); r.writeBigUInt64LE(BigInt(b.readUInt32LE(e + 16)), 48);
+      r.write('PK\x06\x07', 56, 'latin1'); r.writeBigUInt64LE(BigInt(e), 64); r.writeUInt32LE(1, 72); x.fill(255, 8, 20); return Buffer.concat([b.subarray(0, e), r, x]); };
+    const noise = require('crypto').randomBytes(4e5), good = await pack('good.pptx', { ...slide, 'x.bin': noise });
+    fs.writeFileSync(`${big}/before.pptx`, Buffer.concat([Buffer.alloc(64), lie])); fs.writeFileSync(`${big}/newer.pptx`, ends(lie));
+    fs.writeFileSync(`${big}/good before.pptx`, Buffer.concat([Buffer.alloc(64), good])); fs.writeFileSync(`${big}/good newer.pptx`, ends(good));
+    const less = await pack('less.xlsx', { 'xl/media/a.bin': zeros }); for (let i = 0; (i = less.indexOf('PK\x01\x02', i, 'latin1')) >= 0; i += 4) less.writeUInt32LE(1, i + 20);
+    fs.writeFileSync(`${big}/less.xlsx`, less);
+    // (And one whose list says its parts aren't packed.)
+    const flat = await pack('flat.xlsx', { 'xl/media/a.bin': zeros }); for (let i = 0; (i = flat.indexOf('PK\x01\x02', i, 'latin1')) >= 0; i += 4) flat.writeUInt16LE(0, i + 10);
+    fs.writeFileSync(`${big}/flat.xlsx`, flat);
+    // (A list whose first column is called PK is no zip, and a very long one is read at its start.)
+    fs.writeFileSync(`${big}/keys.csv`, `PK,name\n${'1,melon\n'.repeat(4e4)}`); fs.writeFileSync(`${big}/long.tsv`, `PK\tname\n${'1\tmelon\n'.repeat(5e5)}`);
+    await pack('photos.pptx', { ...slide, 'ppt/media/a.jpg': zeros }); await pack('zeros.xlsx', { 'xl/media/a.bin': zeros });
+    const fits = {}; for (const x of fs.readdirSync(big)) fits[x] = await ROOM.fits(`${big}/${x}`, path.extname(x).slice(1), small);
+    ok(Object.keys(fits).filter((x) => fits[x]).sort().join() === 'good before.pptx,good newer.pptx,good.pptx,keys.csv,long.tsv,photos.pptx', `What fits in a small server’s memory: ${JSON.stringify(fits)}`);
+    ok(small.heap === (1 << 28) && all.heap <= 2 ** 31, `The memory for reading: ${small.heap}, ${all.heap}`);
+    f = new Files(big, {}); await f.ready;
+    ok(found(f, 'photos') === 'photos.pptx' && found(f, 'broken') === 'broken.pptx' && found(f, 'lemon').includes('photos.pptx') && !found(f, 'lemon').includes('broken') && ['good before', 'good newer'].every((x) => found(f, 'lemon').includes(x)) && ['keys.csv', 'long.tsv'].every((x) => f.read(x).includes('melon')) && whole(f), `Left unread, one isn’t found by its name: ${found(f, 'lemon')}`);
+    f.close();
 
     // Thousands added: in their place, and undone.
     const add = at('add');
