@@ -20,6 +20,7 @@ const { safely } = require('./typed-secret');
 const NEEDS = require('./needs');
 const { News } = require('./news');
 const { file } = require('./ground');
+const { mayTake } = require('../ui/pages/offline');
 // Handed in (main.js, give):
 //   agents-main: offMay AGENTS
 //   ai-main: aiOf
@@ -164,6 +165,20 @@ function sendNow(id, qid) {
   const r = taskRunners.get(id);
   if (r && r.busy) { const t = conns.task(id); if (!sameOne(personOf(t.queue.find((m) => m.id === qid)), t.turnOf)) return false; sendNowAt.set(id, qid); r.stop(true); return true; } // (never into someone else's turn: nobody's work is cut into)
   return sendQueued(id, qid);
+}
+// One that waits, taken back → { text, files }; null: it went, or its agent has it already.
+function takeWaiting(id, qid) {
+  const t = conns.task(id);
+  if (t && t.there) return visits.takeBack(t, qid);
+  const m = ((t && t.queue) || []).find((x) => x.id === qid), has = handedOf(id), h = has[qid];
+  if (!m || !mayTake(m) || sendNowAt.get(id) === qid || (h && (h.got || h.from || Date.now() - h.at <= HOOK_MS))) return null;
+  delete has[qid];
+  const queue = t.queue.filter((x) => x !== m), ai = aiOf(t), over = ai && !queue.length && ai.tasks.get(id) === 'queue';
+  if (over) ai.tasks.delete(id); // (only this waited for its AI)
+  conns.updateTask(id, Object.assign({ queue }, over && t.status === 'waits' ? { status: 'done', waiting: '' } : {}));
+  saveNow();
+  pushState();
+  return { text: m.text, files: m.files || [] };
 }
 // (Its yeses not used yet go with it: the user wants it to stop.)
 // by: who stopped it, when it's a guest.
@@ -841,7 +856,7 @@ function linkedDesign(task, to) {
 }
 
 module.exports = { take,
-  taskPrompt, sendNowAt, queueReply, saveNow, toQueue, queueNow, sendNow, stopTask, youStep, sendQueued, handedOf, handingsNow,
+  taskPrompt, sendNowAt, queueReply, saveNow, toQueue, queueNow, sendNow, takeWaiting, stopTask, youStep, sendQueued, handedOf, handingsNow,
   HOOK_MS, GOES_ON, partOf, takeInbox, agentTools, inboxGot, inboxRead, forTurn, mayStop, again, fromOf, messageFor, THINGS,
   openTo, askShow, fileShown, messageTask, jobOn, jobOver, awaits, heldEnds, tellConnected, thingKey, thingsNow, replyTask,
   answerTask, linkedDesign, askWhom, askStands, askLead, askBack, leadCard, NEWS };

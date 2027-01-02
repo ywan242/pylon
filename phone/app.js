@@ -23,7 +23,7 @@ const { FADE, takes, nearer, beat, less, still, evenPace, cardPart, fadeWords } 
 const { noHash, compactSays } = require('../ui/pages/turns.js');
 const { pictureViewer } = require('../ui/pages/pictures.js');
 const { rowUnder } = require('../ui/pages/msgrow.js');
-const { offSince, waitSays } = require('../ui/pages/offline.js');
+const { offSince, waitSays, WAIT_LINES } = require('../ui/pages/offline.js');
 const { talker } = require('./voice.js');
 const { writer } = require('./saying.js');
 const { folder } = require('./fold.js');
@@ -856,20 +856,27 @@ async function theirBack(b) {
   try {
     const r = await call('takeback', { id, mid: b.dataset.tback }), box = $('#text');
     if (r && r.text && at() === id && box) { box.value = [box.value.trim(), r.text].filter(Boolean).join('\n'); S.drafts[id] = box.value; saveDrafts(); grow(); drawSend(); }
+    if (!r) drop('It went already.');
   } catch (e) { b.disabled = false; drop(e.message); }
+}
+// The words of one that waits: a very long one folded till it's tapped.
+function waitWords(k, text) {
+  if (!isLong(text, WAIT_LINES, 42)) return esc(text);
+  const open = S.open.has(k), g = gist(text), at1 = `data-wopen="${esc(k)}"`;
+  return `<button type="button" class="fm-fold" ${at1} aria-expanded="${open}" aria-label="${open ? 'Fold' : 'Show all'}">${FAM_ICON.down}</button>${open ? esc(text) : `<p class="fm-cut" ${at1} role="button">${esc(g.first)}${g.rest ? ` <span>${esc(g.rest)}</span>` : ''}</p>`}`;
 }
 // After the conversation itself: the work going on, what waits to go, how it ended.
 function drawTail() {
   if (S.page !== 'talk' || !S.talk) return;
-  const t = S.talk, mine = S.out.filter((m) => m.id === t.id);
+  const t = S.talk, mine = S.out.filter((m) => m.id === t.id), busy = ['running', 'needs'].includes(t.status);
   let h = '';
   S.tail = []; const own = (m, text) => `data-w="${S.tail.push({ text, at: m.at }) - 1}"`;
   const had = $('#site'), kept1 = had && t.site && had.dataset.c === t.site.conn ? had : null;
   if (t.site) h += '<div id="sitehere"></div>';
   if (t.none && !mine.length) h += `<p class="opens">Opens when ${esc(mac())} is on</p>`;
   if (t.error) h += `<div class="meta bad">${esc(gist(t.error).first)}</div>`;
-  for (const m of (t.news || []).concat(t.queue)) h += `${m.files.length ? `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>` : ''}${m.text ? `<div class="you" ${own(m, m.text)}>${m.by ? `<small>${esc(m.by)}</small>` : ''}${m.who || m.re ? `<small>${esc(m.who || m.re)}</small>` : ''}${esc(m.who ? gist(m.text).first : m.text)}</div>` : ''}${m.out === 'waits' ? waitRow(m, t, 'data-tback') : `<div class="meta r1">${m.out ? 'Sending' : (t.news || []).includes(m) ? 'Not read yet: goes with its next work' : t.ai ? `Waits for ${esc(t.ai.name)}` : m.after ? `Queued after ${esc(m.after)}` : 'Goes when this step is done'}${m.after || m.by || m.out ? '' : `<button data-now="${esc(m.id)}">Send now</button>`}</div>`}`;
-  for (const m of mine) { const all = [...(m.picked || []), m.text].filter(Boolean).join('\n'), said = (m.q && safely(m.ask, m.text, all)) || all; h += `${m.files.length ? `<div class="yf">${m.files.map((f) => attOne({ name: f.name, still: true })).join('')}</div>` : ''}${said ? `<div class="you" ${own(m, said)}>${esc(said)}</div>` : ''}${S.off || m.why ? waitRow(m, t, 'data-takeback') : m.q || !['running', 'needs'].includes(t.status) ? '' : '<div class="meta r1">Goes when this step is done</div>'}`; } // (as the queue will say it, so it has its line at once)
+  for (const m of (t.news || []).concat(t.queue)) h += `${m.files.length ? `<div class="yf">${m.files.map((f, n) => fileHtml(f, m.k, n)).join('')}</div>` : ''}${m.text ? `<div class="you" ${own(m, m.text)}>${m.by ? `<small>${esc(m.by)}</small>` : ''}${m.who || m.re ? `<small>${esc(m.who || m.re)}</small>` : ''}${m.who ? esc(gist(m.text).first) : waitWords(m.k, m.text)}</div>` : ''}${m.out === 'waits' ? waitRow(m, t, 'data-tback') : `<div class="meta r1">${m.out ? 'Sending' : (t.news || []).includes(m) ? 'Not read yet: goes with its next work' : t.ai ? `Waits for ${esc(t.ai.name)}` : m.after ? `Queued after ${esc(m.after)}` : busy ? 'Goes when this step is done' : 'Queued'}${m.after || m.by || m.out ? '' : `<button data-now="${esc(m.id)}">Send now</button>`}${m.back ? `<button data-tback="${esc(m.id)}">Take back</button>` : ''}</div>`}`;
+  for (const m of mine) { const all = [...(m.picked || []), m.text].filter(Boolean).join('\n'), said = (m.q && safely(m.ask, m.text, all)) || all; h += `${m.files.length ? `<div class="yf">${m.files.map((f) => attOne({ name: f.name, still: true })).join('')}</div>` : ''}${said ? `<div class="you" ${own(m, said)}>${waitWords('q' + m.mid, said)}</div>` : ''}${S.off || m.why ? waitRow(m, t, 'data-takeback') : m.q || !busy ? '' : '<div class="meta r1">Goes when this step is done</div>'}`; } // (as the queue will say it, so it has its line at once)
   if (t.ai) h += `<div class="meta ail">${t.ai.needs ? MARK.needs : t.paused ? pauseMark(t.paused) : ''}<span>${esc(t.ai.line)}</span></div>`; // (its AI can't go on: why)
   if (t.status === 'stopped' && !(t.said && !t.cut)) h += `<div class="meta">${t.cut ? 'Stopped when Pylon restarted.' : 'Stopped.'}</div>`;
   // The row at work stands over it, always last. Once there it stays, also when the turn is over: nothing comes down (until the keyboard goes, fit).
@@ -1079,6 +1086,7 @@ function moreWords() {
 const cards = cardMover({ card: () => $('#card'), at: () => $('#dmove'), dock: () => $('.dock'), scroller: () => $('.scroll'), clip: () => $('.cvc'), over: () => [$('#rowat'), ...[$('.mc'), $('#vb:not(.at)')].filter((x) => x && x.offsetHeight)].filter(Boolean), beat, takes, nearer, fade: FADE, less });
 // The edge tapped, folded, or opened again: what's read in the conversation stays where it is.
 function deckDo(what) {
+  if (!$('#card')) return; // (the conversation was left with its card still under the finger)
   const D = deck(), a = document.activeElement;
   if (a && $('#card').contains(a)) a.blur();
   if (what === 'next') deckTurn(D); else D.fold = what === 'fold';
@@ -1878,6 +1886,12 @@ app.addEventListener('click', (e) => {
       if (words) ownRows.point(on ? at() : null);
     });
     if (!S.open.has(k)) folds.shut();
+    return;
+  }
+  if ((b = q('[data-wopen]'))) { // (what was tapped stays where it is; folded from further down, its top comes back)
+    const k = b.dataset.wopen, sc = $('.scroll'), at = () => $(`#tail [data-wopen="${CSS.escape(k)}"]`).closest('.you').getBoundingClientRect().top, was = Math.max(at(), sc.getBoundingClientRect().top + 8);
+    if (!S.open.delete(k)) S.open.add(k);
+    S.end = false; drawTail(); sc.scrollTop += at() - was;
     return;
   }
   if ((b = q('[data-try]'))) { if (!S.out.some((m) => m.id === S.talk.id)) send(b.dataset.try); return; } // (tapped twice: once)
