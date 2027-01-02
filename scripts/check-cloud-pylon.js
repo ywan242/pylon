@@ -102,7 +102,7 @@ function mac(cloud, name, { at = path.join(dir, name), cards } = {}) {
   const pylons = new Pylons({ account, cloud: api, asks: makeAsks({ account, cloud: api, open: async () => {}, cards }), kept, keys, tell() {}, toast: (t) => toasts.push(t), listen() {}, retry: 20,
     devices: { read: (t) => (/^link-/.test(t) ? t : null), has: (id) => homes.some((h) => h.id === id), by: (id) => (id && (homes.find((h) => h.cloud === id) || {}).id) || '', show() {}, needs: (id) => (homes.find((h) => h.id === id) || {}).needs || 0,
       hidden: (id) => away.some((h) => h.id === id), aside(id) { const i = homes.findIndex((h) => h.id === id); if (i >= 0) away.push(...homes.splice(i, 1)); }, back(id) { const i = away.findIndex((h) => h.id === id); if (i >= 0) homes.push(...away.splice(i, 1)); },
-      drop(id) { for (const l of [homes, away]) { const i = l.findIndex((h) => h.id === id); if (i >= 0) l.splice(i, 1); } }, mark(id, cloud) { homes.concat(away).find((h) => h.id === id).cloud = cloud; },
+      drop(id) { for (const l of [homes, away]) { const i = l.findIndex((h) => h.id === id); if (i >= 0) l.splice(i, 1); } }, mark(id, cloud, name) { Object.assign(homes.concat(away).find((h) => h.id === id), { cloud, name }); },
       async join(once, id, name) {
         if (it.noNet) throw Object.assign(new Error('no answer'), { code: 'silent' });
         const c = Object.values(cloud.machines).find((x) => x.once === once);

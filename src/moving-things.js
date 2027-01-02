@@ -19,6 +19,8 @@ const unit = (p) => (/^(?:Designs|Videos|Dashboards|Apps)\/[^/]+(?=\/)/.exec(p) 
 const loose = (p) => /^Dashboards\/[^/]+\/data\//.test(p); // (what its tiles read last: each Pylon reads it itself)
 const main = (p) => /^[^/]+\/[^/]+\/(design|video|dashboard)\.json$/.test(p);
 const list = (root, o) => F.list(root, Object.assign({ only: WHERE, skip: own, times: true }, o));
+// Whether there's anything of these in it.
+const holds = async (B) => B.calendar.entries.length > 0 || Object.keys((await list(B.dir, { quick: true })).files).length > 0;
 
 /* ---------- The calendar: one file for all of it, so it goes entry by entry ---------- */
 // → { files: as a folder's list, text: { <name>: what's in it } }
@@ -114,4 +116,4 @@ function tell(B, o, steps, came, from) {
   B.files.soon();
 }
 
-module.exports = { list, unit, loose, main, calendar, calendarIn, settled, about, stays, expect, tell };
+module.exports = { list, holds, unit, loose, main, calendar, calendarIn, settled, about, stays, expect, tell };

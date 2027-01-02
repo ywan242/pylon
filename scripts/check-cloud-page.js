@@ -14,21 +14,21 @@ const ROW = { id: 'r1', name: 'pylon-cloud', title: 'Pylon Cloud', state: 'runni
 
 // A Mac with one offer. order: what Cloud answers to each order; x.rows: what's at Cloud; x.ai: how the AIs there are.
 function mac(order = []) {
-  const x = { rows: [], ordered: [], did: [], opened: [], copied: [], asked: [], moved: [], moves: [], there: 0, projects: 0, lost: false, card: false, in: { iss: 'i', sub: 'ada' }, ai: { claude: {}, codex: {} }, kept: {} };
+  const x = { rows: [], ordered: [], did: [], opened: [], copied: [], asked: [], moved: [], moves: [], there: 0, projects: 0, back: [], ws: [{ ws: 'w1', name: 'Mossbowl', ais: ['claude'], agents: ['A'], projects: [], stays: '' }], mine: ['claude', 'codex'], lost: false, card: false, in: { iss: 'i', sub: 'ada' }, ai: { claude: {}, codex: {} }, kept: {} };
   const pylons = {
     view: () => ({ down: '', at: 1, list: x.rows }), of: (id) => x.kept[id], save() {}, look() {},
     offers: async () => [{ offer: 'pylon', rate: 'r1', tiers: [{ tier: 'Small', month_micros: 15e6, includes: SIZE }] }],
     act: async (a) => { x.did.push(a); if (a.do !== 'order') return {}; x.ordered.push(a); const word = order.shift(); return word ? { fault: { word, say: word, needs: null } } : { id: 'r1' }; },
   };
-  x.page = new CloudPage({ pylons, polls: 5, main: () => 'claude', tell() {}, side() {}, open: async (u) => { x.opened.push(u); }, copy: (t) => x.copied.push(t),
+  x.page = new CloudPage({ pylons, polls: 5, main: () => 'claude', mine: async () => x.mine, tell() {}, side() {}, open: async (u) => { x.opened.push(u); }, copy: (t) => x.copied.push(t),
     account: { in: () => x.in, key: () => ({ jkt: 'k' }), begin: async () => { x.opened.push('account'); }, cancel() {} },
     asks: { cardPage: async () => 'card', open: async (p) => { x.opened.push(p); }, setLimit: async () => ({ page: 'limit' }), allowed: async () => false, bills: async () => ({ card: x.card, state: 'fine' }) },
     ask: async (home, fn, a) => { x.asked.push(a); if (x.off) throw new Error('off'); return a.do === 'look' ? { takes: true, ais: x.ai } : a.do === 'page' ? x.link || {} : a.do === 'code' ? { took: x.took !== false } : {}; },
     move: (cmd, a) => {
-      if (cmd === 'move-able') return [{ ws: 'w1', name: 'Mossbowl', agents: ['A'], projects: [], stays: '' }];
+      if (cmd === 'move-able') return x.ws;
       if (cmd === 'moves') return x.moves;
       if (cmd === 'move-there') return Promise.resolve(x.lost ? 0 : x.there); // (as it is: only a guess without an answer)
-      if (cmd === 'move-left') return x.lost || x.off ? Promise.reject(new Error('Not ready yet.')) : Promise.resolve({ agents: x.there, projects: x.projects });
+      if (cmd === 'move-left') return x.lost || x.off ? Promise.reject(new Error('Not ready yet.')) : Promise.resolve({ agents: x.there, projects: x.projects, back: x.back });
       x.moved.push(a); return null;
     } });
   x.end = () => { clearTimeout(x.page.timer); x.page.later = () => {}; };
@@ -107,13 +107,25 @@ const TESTS = {
     const was = ended; await ask({ do: 'cancel', id: 'claude' }); assert.equal(ended, was); s.quiet = false; await ask({ do: 'cancel', id: 'claude' }); assert.equal(ended, was + 1);
   },
   async 'removing: its agents come back first, and what can’t is asked about'() {
-    const x = mac(), gone = () => x.did.filter((a) => a.do === 'remove').length; x.rows = [{ ...ROW }]; x.kept.r1 = { went: ['w1'] }; x.moves = [{ ws: 'w1', dir: 'back', state: 'on' }];
-    await x.page.act({ do: 'remove', id: 'r1', keep: true }); await rest(30); assert.equal(gone(), 0); assert.equal(x.moved[0].dir, 'back');
-    x.moves = [{ ws: 'w1', dir: 'back', state: 'done' }]; x.there = 2; await wait(() => x.kept.r1.left === 2, 'the question'); assert.equal(gone(), 0);
-    x.there = 0; await wait(() => gone() === 1, 'removed'); x.end();
+    const x = mac(), gone = () => x.did.filter((a) => a.do === 'remove').length; x.rows = [{ ...ROW }]; x.kept.r1 = {}; x.back = ['Mossbowl', 'Made there'];
+    // (Done before this: what was made there since comes all the same. Also a workspace that's only there.)
+    x.moves = [{ ws: 'w1', name: 'Mossbowl', dir: 'back', state: 'done', began: 5 }];
+    await x.page.act({ do: 'remove', id: 'r1', keep: true }); await wait(() => x.moved.length, 'the way back'); assert.deepEqual(x.moved[0], { home: 'h1', ws: [], dir: 'back', keysSeen: false, names: ['Mossbowl', 'Made there'] });
+    const at = Date.now() + 1, ways = (state, more) => ['Mossbowl', 'Made there'].map((name) => ({ ws: '', name, dir: 'back', state, began: at, now: [], ...more }));
+    x.moves = ways('on', { now: ['A'] }); await rest(30); assert.equal(gone(), 0); x.moved.length = 0;
+    x.moves = ways('done'); x.there = 2; await wait(() => x.kept.r1.left === 2, 'the question'); assert.equal(gone(), 0); assert.equal(x.moved.length, 0);
+    x.there = 0; x.moves = ways('done', { left: ['Shop/.env'] }); await wait(() => (x.kept.r1.leftFiles || []).length, 'the files'); assert.equal(gone(), 0);
+    assert.match(says(V(x.page.view().list[0]), 'r1'), /Left there, may hold keys: Shop\/\.env\.\\nIts last backup keeps it/);
+    x.moves = ways('done'); await wait(() => gone() === 1, 'removed'); x.end();
+  },
+  async 'removing: what’s still on its way there is stopped first, and waited for'() {
+    const x = mac(), to = { ws: 'w1', name: 'Mossbowl', dir: 'to', state: 'on', began: 5, now: ['A'], step: 'sending' }; x.rows = [{ ...ROW }]; x.kept.r1 = {}; x.moves = [to]; x.back = ['Mossbowl'];
+    await x.page.act({ do: 'remove', id: 'r1', keep: true }); await wait(() => x.moved.length, 'the stop'); assert.deepEqual(x.moved[0], { home: 'h1', names: ['Mossbowl'] });
+    x.moves = [{ ...to, state: 'off', err: 'Stopped.' }]; x.moved.length = 0; await rest(30); assert.equal(x.moved.length, 0); assert.equal(x.did.length, 0);
+    x.moves = [{ ...to, state: 'off', err: 'Stopped.', step: '' }]; await wait(() => x.moved.length, 'the way back'); x.end(); assert.equal(x.moved[0].dir, 'back'); assert.equal(x.did.length, 0);
   },
   async 'removing: not while something didn’t come back, nor while it doesn’t answer'() {
-    const x = mac(); x.rows = [{ ...ROW }]; x.kept.r1 = {}; x.moves = [{ ws: 'w1', dir: 'back', state: 'off', err: 'No room.' }];
+    const x = mac(); x.rows = [{ ...ROW }]; x.kept.r1 = {}; x.moves = [{ ws: 'w1', dir: 'back', state: 'off', err: 'No room.', began: Infinity }];
     await x.page.act({ do: 'remove', id: 'r1', keep: true }); await wait(() => x.page.view().list[0].wrong, 'why not');
     x.moves = []; x.off = true; await x.page.act({ do: 'remove', id: 'r1', keep: true }); await wait(() => x.kept.r1.off, 'no answer'); x.end();
     assert.equal(x.did.length, 0);
@@ -162,11 +174,19 @@ const TESTS = {
   },
   async 'set up without an AI there: it can be left, and another AI than these two waits for either'() {
     const x = mac(); x.rows = [{ ...ROW }]; x.kept.r1 = { move: ['w1'] }; x.page.changed(); await wait(() => x.page.view().list[0].ais, 'looking');
-    const all = says(x.page.view(), 'r1'); assert.match(all, /being set up.*Moves once Claude is signed in.*Keep it on this Mac.*Paper key.*Pause.*Remove…/);
+    const all = says(x.page.view(), 'r1'); assert.match(all, /being set up.*Moves once Claude is connected.*Keep it on this Mac.*Paper key.*Pause.*Remove…/);
     assert.match(JSON.stringify(cpPage(x.page.view(), 'r1', { move: {}, tier: '', sure: 'yes' }, Date.now())), /Remove Pylon Cloud\?/);
-    await x.page.act({ do: 'keep-here', id: 'r1', ws: 'w1' }); assert.deepEqual(x.kept.r1.move, []); assert.ok(!/being set up/.test(says(x.page.view(), 'r1'))); x.end(); assert.equal(x.moved.length, 0);
-    const y = mac(); y.page.o.main = () => 'antigravity'; y.rows = [{ ...ROW }]; y.kept.r1 = { move: ['w1'] }; y.page.changed(); await wait(() => y.page.view().list[0].ais, 'looking');
-    assert.match(says(y.page.view(), 'r1'), /Moves once an AI is signed in/); y.ai.codex = { signedIn: true }; await wait(() => y.moved.length === 1, 'the move'); y.end();
+    await x.page.act({ do: 'keep-here', id: 'r1', ws: 'w1' }); assert.deepEqual(x.kept.r1.move || [], []); assert.ok(!/being set up/.test(says(x.page.view(), 'r1'))); x.end(); assert.equal(x.moved.length, 0);
+    const y = mac(); y.page.o.main = () => 'antigravity'; y.ws[0].ais = ['antigravity']; y.rows = [{ ...ROW }]; y.kept.r1 = { move: ['w1'] }; y.page.changed(); await wait(() => y.page.view().list[0].ais, 'looking');
+    assert.match(says(y.page.view(), 'r1'), /Moves once Claude or ChatGPT is connected/); y.ai.codex = { signedIn: true }; await wait(() => y.moved.length === 1, 'the move'); y.end();
+  },
+  async 'each workspace waits for the AI its agents run on, and not for one that isn’t signed in here either'() {
+    const W = (ws, ...ais) => ({ ws, name: ws, ais, agents: ['A'], projects: [], stays: '' }), x = mac(); x.ws = [W('w1', 'claude'), W('w2', 'codex'), W('w3', 'claude', 'codex'), W('w4')];
+    x.rows = [{ ...ROW }]; x.kept.r1 = { move: ['w1', 'w2', 'w3', 'w4'] }; x.ai.codex = { signedIn: true }; x.page.changed(); await wait(() => x.moved.length, 'the first ones');
+    assert.deepEqual(x.moved[0].ws, ['w2', 'w4']); assert.deepEqual(x.kept.r1.move, ['w1', 'w3']); assert.equal(x.page.side().list[0].needs, true);
+    assert.match(says(x.page.view(), 'r1'), /Moves once Claude is connected.*Moves once Claude and ChatGPT are connected/);
+    x.ai.claude = { signedIn: true }; await wait(() => x.moved.length === 2, 'the rest'); x.end(); assert.deepEqual(x.moved[1].ws, ['w1', 'w3']); assert.equal(x.kept.r1.move, undefined);
+    const y = mac(); y.mine = ['codex']; y.rows = [{ ...ROW }]; y.kept.r1 = { move: ['w1'] }; y.ai.codex = { signedIn: true }; y.page.changed(); await wait(() => y.moved.length === 1, 'without Claude'); y.end();
   },
   'the menu of devices'() {
     const m = (o) => menuRows({ shown: '', homes: [], cloud: { offer: true, list: [] }, up: () => true, needs: () => 0, ...o }).map((r) => (r.line ? '-' : `${r.on ? '*' : ''}${r.label}${r.page !== undefined ? ' >' : ''}`));

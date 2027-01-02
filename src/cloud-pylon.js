@@ -21,7 +21,7 @@ class Pylons {
   // o: { account, cloud, asks: cloud-asks.js's, kept, keys: cloud-keys.js's, tell(), toast(text), listen(): Cloud's events are wanted now,
   //   open(r): a page of Payment's in the browser, retry: ms (tests),
   //   devices: { read(text) → a link or null, join(link, id, name) → the connection, throws with code, has(home), by(id): made for that thing, show(home),
-  //     aside(home): out of the list, hidden(home), back(home), drop(home): for good, mark(home, id): it's that thing } }
+  //     aside(home): out of the list, hidden(home), back(home), drop(home): for good, mark(home, id, name): it's that thing } }
   constructor(o) {
     this.o = o; this.seen = new Map(); this.said = new Map(); this.going = new Map(); this.joins = new Set(); this.waited = new Waited(); this.entries = new Entries(this);
     this.down = ''; this.at = 0; this.timer = null; this.looking = null; this.again = false; this.me = '';

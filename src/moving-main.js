@@ -439,9 +439,11 @@ async function moveAnswer(peer, a) {
   const op = a && a.op;
   if (op === 'hello') { settleHands(a.hands, peer); return { v: VERSION, hands: handsNow() }; }
   if (op === 'units') return unitsOf(a.name);
-  if (op === 'what') return { what: whole(a.what || {}), all: whatsHere() };
+  if (op === 'what') return { what: whole(a.what || {}), all: whatsHere(), ...(a.holds && { holds: await holding() }) };
   return side.answer(peer, a);
 }
+// The workspaces here whose apps keep anything, by name.
+async function holding() { const out = []; for (const w of workspaces.list()) if (await T.holds(bundle(w.id))) out.push(w.name); return out; }
 const whatsHere = () => ({ agents: agentsLive().filter((t) => !t.assistant && !t.hidden && !buildsPylon(t)).map((t) => ({ id: t.id, name: t.name, ws: workspaces.of(wsOfTask(t)).name, project: (projectOf(t) || { name: '' }).name, under: (agentOf(t.parent) || { name: '' }).name, away: t.away ? t.away.to : '', going: !!t.away && !t.away.sure, busy: isBusy(t) })),
   projects: projects().live().filter((p) => !ofPylon(p)).map((p) => ({ id: p.id, name: p.name, ws: workspaces.of(p.ws).name })) });
 const held = new Map(); // trip → what it holds the connection with
@@ -520,7 +522,7 @@ function movable() {
   return workspaces.list().map((w) => {
     const l = agentsLive().filter((t) => movesAt(t) && wsOfTask(t) === w.id), ps = projects().live().filter((p) => p.ws === w.id), mine = ps.some(ofPylon);
     const tied = l.filter((t) => ((t.access || {}).folders || []).some((f) => f && typeof f.path === 'string' && f.on !== false && !KEEP.within(f.path, workspaces.root)));
-    return { ws: w.id, name: w.name, agents: l.map((t) => t.name), projects: ps.filter((p) => !ofPylon(p)).map((p) => p.name), busy: l.filter(atWork).map((t) => t.name),
+    return { ws: w.id, name: w.name, ais: [...new Set(l.map((t) => t.agent || 'claude'))], agents: l.map((t) => t.name), projects: ps.filter((p) => !ofPylon(p)).map((p) => p.name), busy: l.filter(atWork).map((t) => t.name),
       stays: mine ? 'Changes this Pylon itself' : tied.length ? `${list(tied.map((t) => t.name))} ${tied.length === 1 ? 'uses' : 'use'} folders on this Mac` : '' };
   });
 }
@@ -529,7 +531,9 @@ function moveWs(home, ids, dir, opts) {
   const h = devices.homeOf(home), peer = h && { id: h.id, name: h.name };
   if (!wants || !peer) throw new Error('This Pylon isn’t connected with that one.');
   if (!['to', 'back'].includes(dir)) throw new Error('to or back');
-  const l = (ids || []).map((id) => workspaces.list().find((w) => w.id === id));
+  const all = workspaces.list(), l = (ids || []).map((id) => all.find((w) => w.id === id));
+  // By name, also one that's only there: it's made here as its things come.
+  if (dir === 'back') for (const n of (opts && opts.names) || []) l.push(all.find((w) => w.name.toLowerCase() === String(n).toLowerCase()) || { id: '', name: String(n) });
   if (!l.length || l.includes(undefined)) throw new Error('That workspace isn’t here.');
   for (const w of l) wants.add(home, peer, w.id, w.name, dir, !!(opts && opts.keysSeen));
   return moves(home);
@@ -543,12 +547,14 @@ async function there(home) {
   try { return (await far({ id: h.id, name: h.name }, { op: 'what', what: {} }, 8)).all.agents.filter((t) => !t.away).length; } catch (e) { return agentsLive().filter((t) => t.away && t.away.home === home && t.away.sure).length; }
 }
 
-// What would go with that Pylon: its agents, and the projects that aren't here too. Only its own answer counts: without one it throws.
+// What would go with that Pylon: its agents, and the projects that aren't here too. back: the workspaces there with anything in
+// them, by name. Only its own answer counts: without one it throws.
 async function onlyThere(home) {
   const h = devices.homeOf(home), peer = h && { id: h.id, name: h.name };
   if (!h) throw new Error('This Pylon isn’t connected with that one.');
-  const { all } = await withLink(peer, () => far(peer, { op: 'what', what: {} }, 30)), here = new Set(projects().live().map((p) => p.id));
-  return { agents: all.agents.filter((t) => !t.away).length, projects: all.projects.filter((p) => !here.has(p.id)).length };
+  const { all, holds } = await withLink(peer, () => far(peer, { op: 'what', what: {}, holds: true }, 30)), here = new Set(projects().live().map((p) => p.id)), at = all.agents.filter((t) => !t.away);
+  if (!Array.isArray(holds)) throw new Error('It didn’t say what it has.');
+  return { agents: at.length, projects: all.projects.filter((p) => !here.has(p.id)).length, back: [...new Set([...at, ...all.projects].map((x) => x.ws).concat(holds))] };
 }
 
 // What a page asks with (devices-main.js); it hears 'moves', with the other Pylon's id, when something moved on.
@@ -559,7 +565,7 @@ function movePage(cmd, arg) {
     case 'moves': return moves(String(arg || ''));
     case 'move-there': return there(String(arg || ''));
     case 'move-left': return onlyThere(String(arg || ''));
-    case 'move-ws': return moveWs(String(a.home), a.ws, a.dir, { keysSeen: !!a.keysSeen });
+    case 'move-ws': return moveWs(String(a.home), a.ws, a.dir, { keysSeen: !!a.keysSeen, names: a.names });
     case 'move-stop': return stopMoves(String(a.home), a.names);
     default: return null;
   }

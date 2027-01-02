@@ -22,7 +22,6 @@ function makeAi(o) {
     const r = await o.installed(id);
     if (!r.ok) { failed.set(id, String(r.message || 'It didn’t install.')); return; }
     if (getting.get(id) !== mine) return; // (cancelled while it was installed)
-    if (r.installing) return; // (another press is signing in already)
     const b = await o.signIns[id].start(false, true); // (pressed: if its code runs out, it says so)
     if (!b.ok) failed.set(id, String(b.message || 'It didn’t start.'));
   }

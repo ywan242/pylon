@@ -100,7 +100,7 @@ class Wants {
   // For a page. things: what its apps keep is on its way. stays: what doesn't go, in words. beside: changed in both places, so
   // it's there twice. waits: still at work. missing: not signed in there. left: files that may hold keys, left behind.
   say(home) {
-    return this.of(home).map((w) => ({ ws: w.ws, name: w.name, dir: w.dir, done: w.gone.filter((id) => id[0] === 't').length, total: w.total, now: w.trip ? w.names : [], things: !!w.trip && w.unit === THINGS, trip: w.trip, waits: w.waits, state: w.state, err: w.err || '', missing: w.missing, left: w.left, hooks: w.hooks || [], stays: w.stays || [], beside: w.beside || [] }));
+    return this.of(home).map((w) => ({ ws: w.ws, name: w.name, dir: w.dir, began: w.began, done: w.gone.filter((id) => id[0] === 't').length, total: w.total, now: w.trip ? w.names : [], things: !!w.trip && w.unit === THINGS, trip: w.trip, waits: w.waits, state: w.state, err: w.err || '', missing: w.missing, left: w.left, hooks: w.hooks || [], stays: w.stays || [], beside: w.beside || [] }));
   }
 }
 
