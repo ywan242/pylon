@@ -10,7 +10,8 @@ far it is (`c.setup`, src/settingup.js), and its page, the Connections list and 
 
 - A website's sign-in page is there a few seconds after "+", before the agent has started (`signInAtOnce`,
   src/connections-main.js; `signInFirst`, src/pylon.js), also from a front page, by its "Log in" link. The conversation comes up
-  with the page beside it if the user is still on the new connection's page; the agent's first command joins the wait.
+  with the page beside it if the user is still on the new connection's page; the agent's first command joins the wait. Not for one
+  an agent asked for: it may need no sign-in, or a new account, so the agent that sets it up reads the page first.
 - An API added without its key: its key is made on the service's website, so that one's sign-in page comes at once
   too (`keySiteAtOnce`, src/connections-main.js; src/key-site.js): the website connection there is, or a new one, when the front page
   at the API's own domain has a "Log in" link. The agent does it instead when a key in the vault may fit, the site has
@@ -45,7 +46,9 @@ far it is (`c.setup`, src/settingup.js), and its page, the Connections list and 
 
 The user signs in, or makes the account, on the site's own page beside the conversation (`waitForSignIn`,
 src/pylon.js; the card: `signInCard`, src/signin-main.js). The panel opens at it, and the agent's command goes on by itself
-once they're in. A connection task never fills in a sign-up. The card says what to do on that page, and a click on it opens the page;
+once they're in. A setup makes the account itself when its job
+says there is none yet or asks for a new one (SETUP_SYSTEM; `pyl email signup --as` for an address the user named); when nothing says so, they
+sign in or sign up on that page. An agent takes its own card back with `needs-sign-in --stop` (`takeBack`, src/pylon.js). The card says what to do on that page, and a click on it opens the page;
 with a password in the vault, its Sign in fills it in and sends it (`fillAndSend`, src/sites-main.js).
 Sign-ins are shared by all pages, so after signing in to Google once, a site's "Continue with Google" is a click.
 

@@ -353,9 +353,10 @@ Times are UTC. Long answers: > <file>, then search it.`,
   email: `pyl email — sign up for services as the user, with their own name and email address.
 
   pyl email                                  who that is, and what's on
-  pyl email signup <conn>                    before you fill in a sign-up on the connection's site
+  pyl email signup <conn> [--as <address>]   before you fill in a sign-up on the connection's site
                                              (pyl add web <address> first): the name and address to
-                                             use. Not known yet: the user signs in on a card
+                                             use. Not known yet: the user signs in on a card.
+                                             --as: the address the user wants for it, when it's another
   pyl web <conn> new-password                the form's password: Pylon makes one, types it and
                                              keeps it in the vault, unseen
   pyl email confirm <conn>                   the code or link the service emails: Pylon waits for the
@@ -577,6 +578,8 @@ The user's part:
                                              page open, this puts it to them and waits. They sign in on
                                              the page in Pylon, or in Chrome by a button on the card.
                                              Signed out half way: the same
+  pyl web <conn> needs-sign-in --stop        you don't need it after all (you make a new account, say):
+                                             takes your card back, and you go on at once
   pyl web <conn> signed-in                   they're in, by the page that command told you they're at:
                                              ends the sign-in, and you go on
   pyl web <conn> manual                     the site refuses a browser an agent drives ("your
@@ -749,6 +752,9 @@ one in your answer, and its card is under it.`,
                                              cards, so say what it's for: "AWS account for the shop"
                                              --why: what it's good for, about 40 characters, which the
                                              user reads on each card after your name: "to move the shop"
+                                             No account there yet, or the user wants a new one: say
+                                             so in --for, with the address it should have, and it
+                                             makes the account: "a new account with billing@shop.com"
   pyl connect <connection> --for "…" --why "…"   one that's there: more access, or another address of the
                                              same service
 It gets you in, with a key that may do everything there; it doesn't do your job. What you do there is yours:
@@ -1371,6 +1377,7 @@ function makePylon(o) {
   // The user wrote while a command waits for their sign-in, to an agent that can't read it until the command ends:
   // the command ends, the card and the wait stay. (It was taken for “stop waiting” once: a sign-in half done was lost.)
   const asideNow = new Map(); // task + connection → when its command ended so
+  const tookBack = new Map(); // task + connection → when that agent took its card back (needs-sign-in --stop)
   // → the tabs whose cards stay
   function letGo(task) {
     const kept = new Set();
@@ -1391,16 +1398,18 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     ? lookTold(conn, lookNow.get(`${(ctx || {}).task || ''} ${conn.id}`).page)
     : asideNow.has(`${(ctx || {}).task || ''} ${conn.id}`) && signInWaits.has(conn.id)
     ? `The user wrote to you (their message comes with this) while you waited for their sign-in to ${conn.name}. The sign-in goes on: its card is still open, and they may be in the middle of it. Answer them in a line if they asked something, then run the same command again: it waits on, or carries on at once if they're in. Not if they said to stop.`
+    : Date.now() - (tookBack.get(`${(ctx || {}).task || ''} ${conn.id}`) || 0) < 30 * 1000
+    ? `You took the card for the sign-in to ${conn.name} back, so nothing waits for it any more.`
     : userStopped(conn)
     ? `The user stopped waiting for the sign-in to ${conn.name}. Don't run it again: say in your answer that ${conn.name} needs them to sign in, and stop there.`
-    : `${conn.name} needs the user to sign in, and they haven't yet. Try again later.`);
+    : `${conn.name} needs the user to sign in, and they haven't yet. Try again later. Its card may still be open: pyl web ${conn.id} needs-sign-in --stop takes it back.`);
   // Who still wants what several commands wait for together. One the agent took back (or the user stopped) no longer does,
   // nor do that task's earlier ones; one that only ran out of time still does: the user may be signing in.
   function wanting() {
     const on = new Set();
     return {
       join(ctx) {
-        const me = { task: ctx.task || '', cut: false };
+        const me = { task: ctx.task || '', cut: false, rests: !!ctx.rests };
         on.add(me);
         if (ctx.signal) ctx.signal.addEventListener('abort', () => {
           me.cut = true;
@@ -1408,6 +1417,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         });
       },
       includes: (task) => [...on].some(x => x.task === task),
+      leave: (task) => { for (const x of [...on]) if (x.task === task && !x.rests) on.delete(x); },
       none: () => !on.size,
     };
   }
@@ -1437,7 +1447,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (Date.now() - Math.max(asideNow.get(key) || 0, (lookNow.get(key) || { at: 0 }).at) < 1500 && signInWaits.get(conn.id) && !ctx.saysIn) return false;
     asideNow.delete(key);
     lookNow.delete(key);
-    if (ctx.onWait) ctx.onWait('sign-in');
+    tookBack.delete(key);
+    if (ctx.onWait) ctx.onWait('sign-in', conn.id);
     let w = signInWaits.get(conn.id);
     if (w) { w.want.join(ctx); w.late.delete(ctx.task); w.at.proof = w.at.proof || proof; w.at.asked = w.at.asked || asked; }
     else {
@@ -1450,6 +1461,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         const g = [...w.go].find((x) => x.look);
         if (g) { w.go.delete(g); late.add(g.task); g.free('look'); }
       };
+      const was = { state: conn.state || '', note: conn.stateNote || '' }; // (its card taken back: as it was)
       ask.there = () => !!w && !!w.go && (late.size > 0 || [...w.go].some((x) => x.look)); // (late: at something else, or judging)
       w = (async () => {
         conns.setState(conn.id, { state: 'needs', note: 'Needs you to sign in' });
@@ -1519,7 +1531,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         }
         if (elsewhere && !tab.wc.isDestroyed()) await toOwnPage(conn, tab, opened);
         if (ok && tab.manual) tab.setManual(false); // signed in by hand (Manual on its bar): back to the agent
-        conns.setState(conn.id, ok ? { state: 'ok', note: 'Signed in' } : { state: 'needs', note: 'Needs you to sign in' });
+        conns.setState(conn.id, ok ? { state: 'ok', note: 'Signed in' } : w.back ? was : { state: 'needs', note: 'Needs you to sign in' });
         try {
           rememberSignIn(conn, { opened, pages: seen.pages, ok, landed: ok && !tab.wc.isDestroyed() ? bare(tab.wc.getURL()) : '', passkey: (tab.passkeyAt || 0) >= started });
         } catch (e) { /* the memo is a help, not a must */ }
@@ -1538,6 +1550,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const ok = await Promise.race([w, free].concat(left || []));
     clearTimeout(timer);
     w.go.delete(g);
+    if (ok === 'back') { if (ctx.onResume) ctx.onResume(); return false; }
     if (ok === 'aside' || ok === 'look') {
       if (ok === 'look') { lookNow.set(key, { page: w.at.page, at: Date.now() }); w.at.page = null; } else asideNow.set(key, Date.now());
       if (ctx.onResume) ctx.onResume();
@@ -1545,6 +1558,20 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     if (ctx.onResume) ctx.onResume(ok);
     return ok;
+  }
+
+  // The agent that asked for the sign-in doesn't need it after all (it makes a new account, say): its card goes, and the page is free
+  // for its next command. Another that waits for it too keeps it. (Nobody else can take it back, nor end a watch's.)
+  async function takeBack(conn, ctx) {
+    const w = signInWaits.get(conn.id), task = ctx.task || '';
+    if (!w || !(w.want.includes(task) || w.late.has(task))) return { out: w ? `The sign-in to ${conn.name} isn't yours to take back: another agent waits for it.` : `No sign-in to ${conn.name} is waited for.`, code: w ? 2 : 0 };
+    tookBack.set(`${task} ${conn.id}`, Date.now());
+    w.want.leave(task); w.late.delete(task);
+    for (const g of [...w.go]) if (g.task === task) { w.go.delete(g); g.free('back'); }
+    if (!w.want.none()) return { out: `You no longer wait for the sign-in to ${conn.name}. Its card stays: another agent waits for it, or a watch, and the page is the user's until then.`, code: 3 };
+    w.back = true;
+    if (await w) return { out: inWords(conn, await ensureWebTab(conn)), code: 0 };
+    return { out: `The card is gone and nothing waits for the sign-in to ${conn.name}. Open the page you go on with: pyl web ${conn.id} open <address>.`, code: 0 };
   }
 
   // A watch found the user signed out, or its key refused (src/watch-wait.js): asked and waited for with nobody's command
@@ -2113,6 +2140,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     let keyed = null, called = ''; // type: a key Pylon made in its text, and the field's name
     // The agent looked at the page, and can't go on without the user's sign-in. It waits; they sign in, and no agent reads the page meanwhile.
     if (action === 'needs-sign-in') {
+      if (argv[1] === '--stop') return takeBack(conn, ctx);
       const t = await ensureWebTab(conn), ok = await waitForSignIn(conn, t, who, ctx, { opened: t.askedFor && !SIGNING.samePage(t.askedFor, t.wc.getURL()) ? t.askedFor : conn.home || conn.url });
       stillHas(conn, ctx, action, who);
       return ok ? { out: inWords(conn, await ensureWebTab(conn), asOther(conn, ctx.givenAt)), code: 0 } : { out: notSignedIn(conn, ctx), code: 3 };
@@ -5567,6 +5595,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     if (verb === 'web' && name === 'pylon') return ctx.crew ? { out: 'Pylon itself is for the agent that leads the crew.', code: 64 } : logged(() => o.uiCmd(rest, who, ctx), 'pylon');
     const conn = conns.find(name);
+    // Help is words only: it never waits for a page, its turn or the user.
+    if (conn && ((rest.length === 1 && isHelp(rest[0])) || (verb === 'web' && rest.length === 2 && /^(--help|-h)$/.test(rest[1])))) return { out: AREA_HELP[verb], code: 0 };
     // pyl web text: a command of web's own where the connection goes, so no connection was named.
     const own = verb === 'web' && /^(open|read|text|find|click|type|select|key|scroll|screenshot|shot|wait|requests|request|fetch|guide|download|do|dialog|pay|save-secret)$/.test(name || '');
     if (!conn) return { out: noConn(own ? '' : name, ctx, { web: 'web', api: 'api', ssh: 'ssh' }[verb], `pyl ${verb} <conn> …`), code: 64 };
@@ -5681,6 +5711,8 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   }
   // Signing up as the user: with their name and address, confirmed from their mail (src/email.js).
   async function emailCmd(argv, who, ctx) {
+    const as_ = argv.indexOf('--as'), other = as_ >= 0 ? String(argv[as_ + 1] || '').trim().toLowerCase() : '';
+    if (as_ >= 0) { if (argv[0] !== 'signup' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(other)) return { out: 'pyl email signup <conn> --as <address>: an email address of the user’s.', code: 64 }; argv = argv.filter((a, i) => i !== as_ && i !== as_ + 1); }
     const E = o.email, [what, name] = argv, me = () => E.me(), user = () => E.who();
     const as = () => `Name: ${user().name || '(none on the Google account: ask with pyl ask)'}\nEmail: ${user().address}`;
     if (!what) {
@@ -5713,15 +5745,18 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (!user() && what !== 'signup') return { out: `Begin with pyl email signup ${conn.id}.`, code: 3 };
     if (what === 'signup') {
       if (!user()) { const no = await signIn(conn, 'who'); if (no) return no; }
-      E.begin(conn);
-      return { out: `${as()}\nSign up to ${conn.name} with these${me() ? ', or with its “Continue with Google”' : ''}. Its terms are yours to accept. Password: pyl web ${conn.id} new-password. A code or link by email: pyl email confirm ${conn.id}. Once the account works: pyl email done ${conn.id}.`, code: 0 };
+      const far = other && ![(me() || {}).address, user().address].includes(other);
+      E.begin(conn, far ? other : '');
+      return { out: `${other ? as().replace(/\nEmail: .*/, `\nEmail: ${other}`) : as()}\nSign up to ${conn.name} with these${me() && !other ? ', or with its “Continue with Google”' : ''}. Its terms are yours to accept. Password: pyl web ${conn.id} new-password. A code or link by email: pyl email confirm ${conn.id}${far ? `, or wherever mail to ${other} arrives (pyl list mail)` : ''}. Once the account works: pyl email done ${conn.id}.`, code: 0 };
     }
     if (what === 'done') { E.end(conn.id); E.signedUp(ctx.task, conn.name, conn.id); return { out: `Signed up to ${conn.name} as ${E.signedAs(conn.id) || user().address}. The user sees that line in the conversation.`, code: 0 }; }
     if (me() && !E.view().confirm) return { out: `The user confirms sign-ups themselves. Ask them for the code: pyl web ${conn.id} guide "Type the code from ${conn.name}’s email"; for a link, tell them to open it.`, code: 3 };
-    if (!me()) { const no = await signIn(conn, 'code'); if (no) return no; }
+    const far = E.signedAs(conn.id, true); // (the address the user wanted for it: its mail may come here too)
+    const there = `Look where mail to ${far} arrives (pyl list mail), or ask for the code: pyl web ${conn.id} guide "Type the code from ${conn.name}’s email to ${far}".`;
+    if (!me()) { if (far) return { out: `The user isn’t signed in to their mail here. ${there}`, code: 3 }; const no = await signIn(conn, 'code'); if (no) return no; }
     // (They signed in to another account than the one the service was told.)
     const gave = E.signedAs(conn.id);
-    if (gave && gave !== me().address) return { out: `${conn.name} writes to ${gave}, but the user signed in to the mail of ${me().address}. Ask them for the code: pyl web ${conn.id} guide "Type the code from ${conn.name}’s email"; for a link, tell them to open it.`, code: 3 };
+    if (gave && !far && gave !== me().address) return { out: `${conn.name} writes to ${gave}, but the user signed in to the mail of ${me().address}. Ask them for the code: pyl web ${conn.id} guide "Type the code from ${conn.name}’s email"; for a link, tell them to open it.`, code: 3 };
     let got;
     try { got = await E.find(conn, 90000); } catch (e) {
       if (!e.out) throw e;
@@ -5730,6 +5765,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     }
     const g = [E.gmail(), ...E.own()].find((c) => c && usable(c, ctx));
     if (got && got.other) return { out: `A message under ${conn.name}'s name came from ${got.other}, not from ${conn.name}'s site or a mail service Pylon knows, so it wasn't opened: it may be meant for another site.${g && (E.view().mail || g !== E.gmail()) ? ` See for yourself whether it belongs to this sign-up: pyl web ${g.id}.` : ' Ask the user to look at it.'}`, code: 1 };
+    if (!got && far && far !== me().address) return { out: `No new message from ${conn.name} in the mail of ${me().address}. ${there}`, code: 1 };
     if (!got) return { out: `No new message from ${conn.name} to confirm with, after 90 seconds. Check on the page that it was sent (and to ${me().address}), then run this again.${g && E.view().mail && usable(g, ctx) ? ` Or look in the mail yourself, spam too: pyl web ${g.id}.` : ''}`, code: 1 };
     if (got.odd) return { out: `${conn.name} wrote (“${got.odd}”), but Pylon found no code or link in it.${g && E.view().mail && usable(g, ctx) ? ` Read it yourself: pyl web ${g.id}.` : ' Ask the user to look at it.'}`, code: 1 };
     const tab = await ensureWebTab(conn);
@@ -5750,7 +5786,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const { pos, f } = makeUp(argv, []), own = Object.keys(f).length ? MK.random(Object.assign({ length: f.hex || f.base64 || f.digits ? undefined : 20 }, f)).value : '';
     if (pos.length) return { out: `pyl web <conn> new-password ${MAKE_UP}`, code: 64 };
     if (!vault.available()) return { out: 'The vault needs the macOS Keychain, which isn’t available.', code: 1 };
-    const tab = await ensureWebTab(conn), site = hostOf(tab.url), user = o.email.who() ? o.email.who().address : '';
+    const tab = await ensureWebTab(conn), site = hostOf(tab.url), user = o.email.signedAs(conn.id) || (o.email.who() ? o.email.who().address : '');
     if (!site) return { out: `Open the sign-up page first: pyl web ${conn.id} open <address>.`, code: 3 };
     const boxes = await tab.evalIsolated("[...document.querySelectorAll('input[type=password]')].filter((e) => e.getClientRects().length && !e.disabled && !e.readOnly).map((e) => ({ min: e.minLength, max: e.maxLength, rules: e.getAttribute('passwordrules') || '', pattern: e.pattern }))", 'pyl-new-password').catch(() => []) || [];
     const rules = MK.rulesOf(boxes);

@@ -511,7 +511,8 @@ function makeEmail(o) {
     return r;
   }
   const gave = new Map(); // … and the address it was given
-  function begin(conn) { began.set(conn.id, Date.now()); gave.set(conn.id, who().address); }
+  const wanted = new Set(); // … that the user wanted for it, another than theirs here
+  function begin(conn, as) { began.set(conn.id, Date.now()); gave.set(conn.id, as || who().address); if (as) wanted.add(conn.id); else wanted.delete(conn.id); }
   // The newest message from the service since its sign-up began, and what's in it to confirm with.
   async function find(conn, ms) {
     const since = (began.get(conn.id) || Date.now() - 10 * 60000) - 60000, service = serviceOf(conn);
@@ -531,7 +532,7 @@ function makeEmail(o) {
     }
   }
   const theirs = (conn, url) => { const s = C.siteOf(hostOf(url)); return !s || serviceOf(conn).sites.includes(s); };
-  return { shut, look, unsure, place, isMail, theirs, own, mailUrl: G.mail, view, me, who, start, renew, choose, cancel, signOut, everyOut, isGoogle, forget: () => alone(clear), mail, gone, left, begin, signedAs: (id) => gave.get(id) || '', end: (id) => began.delete(id), find, unuse: (id) => used.delete(id), again: () => (paper ? paper.show() : browser && openIn(another || (!want() && !!settings.get('emailWas')))), gmail };
+  return { shut, look, unsure, place, isMail, theirs, own, mailUrl: G.mail, view, me, who, start, renew, choose, cancel, signOut, everyOut, isGoogle, forget: () => alone(clear), mail, gone, left, begin, signedAs: (id, other) => ((!other || wanted.has(id)) && gave.get(id)) || '', end: (id) => began.delete(id), find, unuse: (id) => used.delete(id), again: () => (paper ? paper.show() : browser && openIn(another || (!want() && !!settings.get('emailWas')))), gmail };
 }
 
 module.exports = { makeEmail, accountOf, feedOf, isFrom, serviceOf, confirmOf };

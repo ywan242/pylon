@@ -273,7 +273,8 @@ function setUp(c, more, { ws, from, said } = {}) {
   if (from && from.assistant) conns.updateTask(from.id, { gave: AS.giveTo(task.id, from.reach || wsOfTask(from), from.gave) }); // (as agentNewTask)
   settingUp.begin(c, task.id);
   runTask(task, from ? messageFor(fromOf(from), task.prompt) : task.prompt, true);
-  if (['web', 'ssh'].includes(c.kind) && !more) signInAtOnce(c, task, !from);
+  // (A website an agent asked for: it may need no sign-in, or a new account. The one that sets it up reads the page, and says.)
+  if ((c.kind === 'ssh' || (c.kind === 'web' && !from)) && !more) signInAtOnce(c, task, !from);
   if (c.kind === 'api' && !more) keySiteAtOnce(c, task, !from).catch((e) => trace('sign-in ' + c.id, 'its website', e.message));
   pushState();
   return task;
@@ -316,7 +317,7 @@ async function comeForward(S, c, site, taskId, off) {
 // An API without its key: the key is made on the service's website, so that one's sign-in comes at once too. The one
 // there is, or a new one (src/key-site.js), which this setup has as if its agent had added it. Left to the agent: a key
 // in the vault that may fit, several accounts of the site, a website that can't be told from the address.
-async function keySiteAtOnce(c, task, door) { // door: from their own “+”
+async function keySiteAtOnce(c, task, door) { // door: from their own “+”; asked for by an agent, only the website is added
   if (c.secretId || !['bearer', 'header', 'client'].includes((c.auth || {}).type)) return;
   const site = SV.serviceOf(c, conns.list()), ws = wsOfTask(task), at = KEYSITE.frontOf(c.baseUrl), own = KEYSITE.isOwn(at);
   const theirs = () => conns.list().filter((x) => x.id !== c.id && SV.serviceOf(x, conns.list()) === site);
@@ -335,7 +336,7 @@ async function keySiteAtOnce(c, task, door) { // door: from their own “+”
     settingUp.begin(web, task.id);
     pushState();
   }
-  signInAtOnce(web, task, true, door ? c : null);
+  if (door) signInAtOnce(web, task, true, c);
 }
 // "Ask for more" on a connection's page: the conversation that set it up goes on, back from the
 // archive; without one, a new setup.
