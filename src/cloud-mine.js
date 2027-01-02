@@ -57,7 +57,7 @@ class Mine {
       if (!here()) return;
       Object.assign(this, { things, offer, bill, limits, at: Date.now(), tried: Date.now(), down: '' });
       this.settled();
-    } catch (e) { if (!here()) return; this.down = e.message; this.tried = Date.now(); }
+    } catch (e) { if (!here()) return; this.down = e.message; this.tried = Date.now(); if (this.waits && Date.now() > this.waits.until) this.waits = null; }
     this.o.tell();
   }
   // The list has no address, nor why something isn't well, nor what comes after its tier.
@@ -83,8 +83,10 @@ class Mine {
     if (x) return { jkt: by.jkt, agent: x.agent, more, left: Math.max(0, x.limit - x.used), limit: x.limit, to: x.used + more };
     return null;
   }
+  // Another account by the time there's an answer: its page isn't opened, and nothing is waited for.
   async setLimit({ jkt, agent, to, id }) {
-    const r = await this.o.cloud.change('payment', 'limits', { jkt, ...(agent && { agent }), limit_micros: to });
+    const k = this.who(), r = await this.o.cloud.change('payment', 'limits', { jkt, ...(agent && { agent }), limit_micros: to });
+    if (this.who() !== k) return { opened: false };
     this.waits = r.page ? { jkt, agent, to, id: id || '', until: Date.now() + PAGE } : null;
     if (r.page) await this.o.asks.open(r);
     this.look(); this.o.tell();
@@ -138,7 +140,12 @@ class Mine {
     switch (x.do) {
       case 'look': await this.look(); return {};
       case 'bill': return this.oneBill(String(x.number || ''));
-      case 'card': await this.o.asks.open(await this.o.asks.cardPage()); this.waits = { until: Date.now() + PAGE, was: this.paid() }; this.soon(); return {};
+      case 'card': {
+        const k = this.who(), p = await this.o.asks.cardPage();
+        if (this.who() === k) await this.o.asks.open(p);
+        if (this.who() !== k) return {};
+        this.waits = { until: Date.now() + PAGE, was: this.paid() }; this.soon(); return {};
+      }
       case 'limit': {
         const to = Number(x.to);
         if (!Number.isSafeInteger(to) || to < 0) throw new Refused('misuse', 'Type an amount.');

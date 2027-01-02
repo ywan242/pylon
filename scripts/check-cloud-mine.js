@@ -103,6 +103,11 @@ const one = async (kind, more, o) => SAY.cloudThing((await made('one', { ...o, t
   w.bill = BILL; await w.mine.look(); assert.strictEqual(w.mine.waits, null); assert.strictEqual(w.mine.needs(), 0);
   w.bill = { ...BILL, state: 'stopped', past }; await w.mine.look(); [a] = SAY.cloudAsks(w.mine.view(), now); assert.deepStrictEqual([a.t, a.d], ['Everything in the cloud is paused', 'Your card was refused on February 14.']);
   w.bill = { ...BILL, confirm: {} }; await w.mine.look(); [a] = SAY.cloudAsks(w.mine.view(), now); assert.strictEqual(a.label, 'Confirm'); assert.strictEqual(w.mine.needs(), 1);
+  // Its half hour is over, also while nothing answers.
+  await w.mine.act({ do: 'card' }); assert.ok(w.mine.waits); w.fault = new Refused('down', 'No answer.'); w.mine.waits.until = 0; await w.mine.look(); assert.strictEqual(w.mine.waits, null); w.fault = null;
+  // Another account signs in while a page is on its way: it isn't opened, nor waited for.
+  const x = made('meanwhile', { things: [thing('server', 'shop')] }); await x.look(); x.page = true;
+  for (const a of [{ do: 'limit', to: $(200) }, { do: 'card' }]) { x.who = 'ann'; x.mine.changed(); const on = x.mine.act(a); x.who = 'ben'; x.mine.changed(); assert.ok(!(await on).opened); assert.deepStrictEqual([x.pages, x.mine.waits], [[], null]); }
   // An earlier bill is asked for once.
   await w.mine.act({ do: 'bill', number: 'b1' }); const m = w.asked.length, b = await w.mine.act({ do: 'bill', number: 'b1' }); assert.ok(w.asked.length === m && b.bill.number === 'b1');
 
