@@ -82,12 +82,29 @@ function found(d, pattern) {
   // (A link that leads nowhere too: what it leads to could be made.)
   return at.filter((p) => { try { return fs.statSync(p).isFile(); } catch (e) { return !!there(p); } }).slice(0, FOUND);
 }
+// ~/.{path,extra} as the shell takes it: each of them, NAMES at most.
+const NAMES = 200, BRACE = /(?<!\$)\{((?:\$\{[^{}]*\}|[^{},])*,(?:\$\{[^{}]*\}|[^{}])*)\}/;
+function braces(s, out = []) {
+  const m = s.length < 5000 && BRACE.exec(s);
+  if (!m) out.push(s);
+  else for (const x of m[1].split(',')) if (out.length < NAMES) braces(s.slice(0, m.index) + x + s.slice(m.index + m[0].length), out);
+  return out;
+}
+// One named so is closed there or not, but no folder is, nor one of the wide ones that isn't there yet.
+function byName(p, env) {
+  let top = p;
+  while (!there(path.dirname(top))) top = path.dirname(top);
+  try { if (fs.statSync(p).isDirectory()) return []; } catch (e) { /* not there */ }
+  return wide(top, env) ? [] : [p, p + '.zwc'];
+}
 // What a shell's file runs in a loop (for f in ~/.zshrc.d/*, when it runs each): that folder, with what's put there later. For one
 // that's wide, or the person's work (~/projects/*/env.sh), only the files there now, and zsh's compiled ones beside them.
 function loops(text, told, env) {
   const out = [];
-  for (const m of text.matchAll(/(?:^|[\s;])for[ \t]+(\w+)[ \t]*(?:in\b|\()([^;\n)]*)/gm)) if (new RegExp(`(?:\\.|source)[ \\t]+["']?\\$\\{?${m[1]}\\b`).test(text.slice(m.index, m.index + 600))) for (const w of m[2].match(/(?:"[^"\n]*"|'[^'\n]*'|[^\s"'])+/g) || []) {
-    const s = w.replace(/["']/g, '').replace(/\(.*$/, ''), i = s.search(/[*?[]/), cut = s.lastIndexOf('/', i) + 1, d = i > 0 && cut && told(s.slice(0, cut), text).replace(/(.)\/$/, '$1');
+  for (const m of text.matchAll(/(?:^|[\s;])for[ \t]+(\w+)[ \t]*(?:in\b|\()([^;\n)]*)/gm)) if (new RegExp(`(?:\\.|source)[ \\t]+["']?\\$\\{?${m[1]}\\b`).test(text.slice(m.index, m.index + m[0].length + 600))) for (const w of m[2].match(/(?:"[^"\n]*"|'[^'\n]*'|[^\s"'])+/g) || []) for (const s of braces(w.replace(/["']/g, '').replace(/\(.*$/, ''))) {
+    const p = s !== w && !/[*?[]|\/$/.test(s) && BRACE.test(w) && told(s, text);
+    if (p && p.startsWith(home() + '/')) { out.push(...byName(p, env)); continue; }
+    const i = s.search(/[*?[]/), cut = s.lastIndexOf('/', i) + 1, d = i > 0 && cut && told(s.slice(0, cut), text).replace(/(.)\/$/, '$1');
     if (!d || !(d + '/').startsWith(home() + '/')) continue;
     const rest = s.slice(cut), whole = (!rest.includes('/') || rest.includes('**') || path.relative(home(), d)[0] === '.') && !wide(d, env);
     out.push(...(whole ? [d] : found(d, rest).flatMap((p) => [p, p + '.zwc'])));

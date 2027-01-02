@@ -97,7 +97,7 @@ outside every sandbox. `src/home-closed.js` has the one list, a server's too (do
   program runs in the box whole: its sign-in, conversations, projects and log are its own to write. What it would save to a
   closed file itself (an MCP server or plugin added by an agent's command) fails; in the person's terminal it works.
 - A file that's a link is closed where it leads, and the links on the way stay as they are. What `.zshrc` takes in from
-  the home folder (`named`, `loops`) is closed as well; what can't be told from its text isn't, nor the whole folder where agents write all day: of `for f in ~/projects/*/env.sh` and `~/.config/*/x.sh` only the files there now (at most 200, one level for each `*`).
+  the home folder (`named`, `loops`) is closed as well; what can't be told from its text isn't, nor the whole folder where agents write all day: of `for f in ~/projects/*/env.sh` and `~/.config/*/x.sh` only the files there now (at most 200, one level for each `*`). Of `for f in ~/.{path,extra}` each name is closed, there or not.
 - Claude Code's `~/.claude/shell-snapshots` and `session-env` are closed too: it runs what's there before its commands, and writes it itself, outside.
 - Codex and Antigravity have it round them whole (`src/seatbelt.js`), Claude Code round its commands (`forClaude`), with rules
   for its own Write and Edit (`denyClaude`). What Pylon writes for an agent is refused by the same list (pylon.js's `mayTouch`).
