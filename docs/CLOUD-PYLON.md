@@ -100,6 +100,7 @@ unless the three services are set and Cloud has an offer (or there is one alread
 - Removing brings everything back first, by what the machine says it has: every workspace with agents, projects, notes, files or the like in it, also one made
   there. Something didn't come back: it isn't removed. What is only there after that, files left there as they may hold keys, or a machine that doesn't say what it has (`move-left`; `move-there` may be a guess, for showing only): the user is asked.
 - The paper key is in the page only while it's looked at; it goes when the page leaves the screen. The voice never gets this page's words (`ownKeys`, screen-main.js).
+- On the phone: docs/PHONE-PYLONS.md, "The cloud's own pages".
 - A test copy never opens the browser: `test-opened` gives the addresses. `test-cloud {page, side}` shows made-up states. Ask both from a page.
 
 ## For a screen

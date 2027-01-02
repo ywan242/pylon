@@ -1881,14 +1881,16 @@ function closeSheet() { for (const x of app.querySelectorAll('.scr, .sh')) x.rem
 const linkWord = () => (S.up ? 'Connected.' : 'Not connected now. Pylon keeps trying.');
 // How much of each AI's plan is used (the Mac says it; one with an older Pylon doesn't): over Notifications, and as it changes.
 const limitsHtml = () => (S.limits || []).filter((x) => AI_MARK[x.ai]).map((x) => `<div class="lim"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true">${AI_MARK[x.ai]()}</svg><div><b>${esc(x.name)}</b>`
-  + x.rows.map((w) => `<div class="lw"><span>${esc(w.name)}</span>${limitBar(w)}<span class="un${nearFull(w) ? ' lo' : ''}">${Number(w.used)}%</span><span>${esc(resetsAt(w.resets, Date.now() - S.skew))}</span></div>`).join('') + '</div></div>').join('');
+  + x.rows.map((w) => `<div class="lw"><span>${esc(w.name)}</span>${limitBar(w).replace(/style="width:([\d.]+)%"/, 'data-w="$1"')}<span class="un${nearFull(w) ? ' lo' : ''}">${Number(w.used)}%</span><span>${esc(resetsAt(w.resets, Date.now() - S.skew))}</span></div>`).join('') + '</div></div>').join('');
+// (A style in the words of a page is refused, by the page's own rules: the bars get their width after.)
+const limitsWide = () => { for (const b of document.querySelectorAll('.sh .lims [data-w]')) b.style.width = `${b.dataset.w}%`; };
 let limitsN = 0;
 // (What came by itself meanwhile is newer than the answer.)
 const limitsAsk = () => { const n = limitsN; call('limits', {}).then((l) => { if (n === limitsN) limitsSet(l); }).catch(() => {}); };
 function limitsSet(l) {
   S.limits = Array.isArray(l) ? l : []; limitsN++;
   const b = $('.sh .lims');
-  if (b) b.innerHTML = limitsHtml();
+  if (b) { b.innerHTML = limitsHtml(); limitsWide(); }
 }
 // Which of this phone's Pylons is on screen: with more than one, or one to be had (phone/cloud.js).
 function pyRows() {
@@ -1901,6 +1903,7 @@ function sheet(sure) {
   const body = sure ? `<h3>Disconnect this phone?</h3><p>${l.length > 1 ? `It’s disconnected from ${esc(all)}. ` : ''}To use it again, show a new QR code on ${esc(first ? first.name : mac())}.</p><div class="bs"><button class="bt soft" data-do="sheetoff">Not now</button><button class="bt soft no" data-do="disconnect">Disconnect</button></div>`
     : `${rows || `<h3>${esc(mac())}</h3><p>${linkWord()}</p>`}<div class="lims">${limitsHtml()}</div>${canPush && S.vapid ? `<button class="sr" data-do="push" role="switch" aria-checked="${!!S.push}">${I.bell}<span>Notifications</span><i class="sw${S.push ? ' on' : ''}"></i></button>` : ''}<button class="sr no" data-do="sure">${I.phone(20)}<span>Disconnect this phone</span></button>`;
   upSheet(body);
+  limitsWide();
 }
 // Its Notifications switch as it stands now: the same switch, so its knob glides.
 function pushSet() {

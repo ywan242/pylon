@@ -52,6 +52,8 @@ It happens when the phone is connected with the Mac and in front. Nothing is pus
   comes after it is no news. That Pylon answers `older` then, and the Mac says it once more.
 - The Mac disconnected from the cloud Pylon and connected with it anew is another entry there, and the cloud Pylon has another number on the Mac. By `mac` (32 random
   letters of the Mac's own) the phones it brought are its own again, and by `cloud` the phone sees that it has this one already.
+- A Mac copied to another (or brought back from a backup of itself) has the same `mac`. The entry it had before gives its phones up only when nothing was heard from it
+  since the new one was added: two that both go on each keep their own.
 - Removed in the cloud while a phone is disconnected, and brought back: the Mac says its phones as soon as it's connected again.
 - The Mac itself disconnected from the cloud Pylon: its phones stay there, as with a phone that scanned a code. They're in the list. For a lost Mac, Settings,
   Devices of the cloud Pylon names the phones it brought and can disconnect them with it.
@@ -83,6 +85,21 @@ also when the other is shown by then. Never keys to anything else, sign-ins, car
 | new | old | any | `pylons` is unknown there: one Pylon, as today |
 | new | new | old | `phone-let` is unknown there: not offered until it's updated |
 | old again, after new | new | new | reads only `pylon`, so it shows the Mac; the cloud's waits untouched |
+
+## The cloud's own pages
+
+Ordering, the page of a Pylon in the cloud, the bills and bringing one back (the design's 1.9, 1.13 and 3.4) are asked of the **Mac**, also with the cloud Pylon on screen: it has
+the account and the keys. Mac off: "Opens when … is on".
+
+- The Mac makes each page as rows and words (`src/phone-cloud.js`), from what its own screens show (`ui/pages/cloud-words.js`), so both say the same. The phone only draws
+  them (`phone/cloud.js`). Words about "this Mac" name it.
+- `cloud {at, id}` opens a page (or none) and gives the sheet's rows too; `cloud-do` is a press. What changes comes by itself, as the event `cloud`, only to a phone that has asked and
+  only when it's different.
+- A press is one of a list (`mayPage`, `mayMine`), rebuilt from its known parts. Not on it: removing without any backup, a typed paper key, opening an address.
+- A card, the bank, the limit's yes and signing in to the account open in the Mac's browser; the phone says so. An AI's sign-in begun on the phone opens on the phone
+  (`far`): the Mac doesn't open it too, and gives its page and code to no phone when it was begun on the Mac.
+- The paper key is only in the answer to its own button. The phone shows it while it's looked at, and keeps it nowhere.
+- Nothing of these pages is kept on the phone. Without the three services, or signed out, none of it shows and an open page closes.
 
 ## Who may ask
 
