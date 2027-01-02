@@ -94,7 +94,7 @@ function cleanEnv(login) {
   const parts = [env.PATH, path.join(os.homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', ...managerBins()]
     .filter(Boolean).join(':').split(':');
   env.PATH = require('./git').withGit(Array.from(new Set(parts.filter(Boolean))).join(':')); // Pylon's own git, where the Mac has none
-  require('./home-closed').onPath(env.PATH); // (what's on it is closed to agents, on a server)
+  require('./home-closed').onPath(env.PATH, env); // (what's on it is closed to agents, on a server; on a Mac, where they keep their shell's files)
   return env;
 }
 

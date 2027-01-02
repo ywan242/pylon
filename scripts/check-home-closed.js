@@ -1,6 +1,7 @@
 'use strict';
-// npm run check: what an agent can't write in a server's home folder (src/home-closed.js), and what it's told. In a home
-// folder of its own, made up. On Linux with its sandbox for real: every way in, for what was there and what wasn't.
+// npm run check: what an agent can't write in the home folder (src/home-closed.js), on a server and on a Mac, and what it's
+// told. In a home folder of its own, made up. With the sandbox for real: every way in, for what was there and what wasn't.
+// (macOS makes no sandbox inside another: run by an agent, a Mac's part with it is left out, and it says so.)
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -10,7 +11,10 @@ const problems = [], ok = (v, what) => { if (!v) problems.push(what); };
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-home-'))), home = path.join(root, 'home');
 const at = (...n) => path.join(home, ...n), put = (n, text) => { fs.mkdirSync(path.dirname(at(n)), { recursive: true }); fs.writeFileSync(at(n), text); };
 const was = process.env.HOME;
-const sandbox = process.platform === 'linux' && require('../src/bubble').why() === '';
+const LINUX = process.platform === 'linux', sys = Object.getOwnPropertyDescriptor(process, 'platform');
+const sandbox = LINUX ? require('../src/bubble').why() === '' : process.platform === 'darwin' && spawnSync('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)', '/usr/bin/true']).status === 0;
+// The list as it is on the other of the two.
+const as = (platform, fn) => { try { Object.defineProperty(process, 'platform', { ...sys, value: platform }); return fn(); } finally { Object.defineProperty(process, 'platform', sys); } };
 try {
   fs.mkdirSync(home);
   process.env.HOME = home;
@@ -19,10 +23,10 @@ try {
   put('.nvm/nvm.sh', '# nvm\n'); put('.cargo/env', '# cargo\n'); put('elsewhere.sh', '# not run\n'); put('.git-work', '[user]\n'); put('.hooks/pre-commit', '');
   put('.bashrc', 'export NVM_DIR="$HOME/.nvm"\n[ -s "$NVM_DIR/nvm.sh" ] && \\. "$NVM_DIR/nvm.sh"\n. "$HOME/.cargo/env"\n# . ~/gone.sh\n: ~/elsewhere.sh\n');
   put('.gitconfig', '[include]\n  path = .git-work\n[core]\n  hooksPath = ~/.hooks\n'); put('.profile', 'GREETED=yes\n');
-  HOME.onPath(`${home}/.tools/bin:/usr/bin:${home}/.local/bin`);
+  as('linux', () => HOME.onPath(`${home}/.tools/bin:/usr/bin:${home}/.local/bin`));
   // Off Linux nothing is made in the account's own home folder, and closed() still says what's there. (Never tried on the real
   // one: the made-up one is said to be the account's.)
-  const info = os.userInfo, sys = Object.getOwnPropertyDescriptor(process, 'platform'), all = () => fs.readdirSync(home, { recursive: true }).sort().join('\n'), first = all();
+  const info = os.userInfo, all = () => fs.readdirSync(home, { recursive: true }).sort().join('\n'), first = all();
   let there = [];
   try {
     Object.defineProperty(process, 'platform', { ...sys, value: 'darwin' }); os.userInfo = () => ({ ...info(), homedir: home });
@@ -32,23 +36,24 @@ try {
     os.userInfo = () => { throw new Error('no such account'); }; HOME.closed(); ok(all() === first, 'on a Mac something was made where the account’s home folder can’t be told');
   } finally { os.userInfo = info; Object.defineProperty(process, 'platform', sys); process.env.HOME = home; }
   for (const n of ['.bashrc', '.profile', '.gitconfig', '.nvm/nvm.sh', '.cargo/env', '.git-work', '.hooks']) ok(there.includes(at(n)), `where nothing is made, ${n} isn’t said to be there`);
-  ok(there.every((p) => fs.existsSync(p)) && !there.includes(at('.npmrc')), 'where nothing is made, one that isn’t there is said to be');
-  const l = HOME.closed();
+  ok(there.includes(at('.zshrc')) && there.includes(at('.config')) && !fs.existsSync(at('.zshrc')), 'on a Mac one that isn’t there isn’t closed, or the folder above it');
+  for (const n of ['.local/lib', '.local/bin', 'bin', '.npmrc', '.curlrc', '.tools/bin', '.local', 'elsewhere.sh']) ok(!there.includes(at(n)), `on a Mac ${n} is closed`);
+  const l = as('linux', () => HOME.closed());
   for (const n of ['.bashrc', '.bash_profile', '.profile', '.gitconfig', '.config/git', '.local/bin', 'bin', '.tools/bin', '.claude/settings.json', '.codex/config.toml', '.nvm/nvm.sh', '.cargo/env', '.git-work', '.hooks']) ok(l.includes(at(n)), `${n} isn’t closed`);
   ok(l.includes(at('.local/lib')), 'Python’s packages aren’t closed: what’s put there runs in a tile');
   for (const n of ['elsewhere.sh', '.config', '.local', '.cache', '.claude', '.codex', '.npm', '.nvm']) ok(!l.includes(at(n)), `${n} is closed, and nothing obeys it`);
-  ok(HOME.LIST().every((x) => x.at && x.why && 'make' in x), 'one on the list has no reason, or doesn’t say what’s made of it');
-  ok(!HOME.closed('codex').includes(at('.codex/skills')) && l.includes(at('.codex/skills')), 'Codex can’t put its own skills in, or an agent can');
+  ok(as('linux', () => HOME.LIST()).every((x) => x.at && x.why && 'make' in x), 'one on the list has no reason, or doesn’t say what’s made of it');
+  ok(!as('linux', () => HOME.closed('codex')).includes(at('.codex/skills')) && l.includes(at('.codex/skills')), 'Codex can’t put its own skills in, or an agent can');
   ok(fs.readFileSync(at('.profile'), 'utf8') === 'GREETED=yes\n', 'a file of the person’s was changed');
   // What was made changes nothing: a login still reads .profile, git and the shell start as before.
   const sh = spawnSync('/bin/bash', ['-lc', 'echo "$GREETED"; git config --global --list >/dev/null && echo git'], { env: { HOME: home, PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
   ok(sh.stdout === 'yes\ngit\n' && !sh.stderr, `a login with what was made says: ${sh.stdout}${sh.stderr}`);
-  if (process.platform === 'linux') {
+  if (LINUX) {
     ok(/~\/\.bashrc is closed.*```sh/.test(HOME.shutWrite('echo x >> ~/.bashrc')) && HOME.shutWrite(`tee -a "$HOME/.gitconfig"`) && !HOME.shutWrite('cat ~/.bashrc > ~/copy'), 'what it says of a command about to write');
     ok(/~\/\.gitconfig is closed/.test(HOME.shutCommand('git config --global a.b c', `error: could not write config file ${home}/.gitconfig: Device or resource busy`)) && !HOME.shutCommand('cat ~/.bashrc; ls /root', 'done') && !HOME.shutCommand('ls /root', 'Permission denied'), 'what it says of a command that was refused');
-  } else ok(!HOME.shutWrite('echo x >> ~/.bashrc'), 'on a Mac it says something is closed');
+  }
   // What Pylon itself writes for an agent, at a path it names: no sandbox is round that (pylon.js mayTouch, guard.js).
-  if (process.platform === 'linux') {
+  if (LINUX) {
     const no = (n, moved) => HOME.refused(at(n), moved);
     for (const n of ['.bashrc', '.local/bin/new', '.local/lib/python3.99/site-packages/x.pth', '.codex/AGENTS.override.md', '.config/git/hooks/x', '.nvm/nvm.sh', '.tools/bin/x', '.git-work']) ok(/is closed to agents.*```sh/.test(no(n)), `Pylon writes ~/${n} for an agent`);
     for (const n of ['free.md', '.config/mine', '.local', '.bashrc.md', '.cache/x']) ok(!no(n), `Pylon doesn’t write ~/${n} for an agent, and nothing obeys it`);
@@ -61,10 +66,10 @@ try {
     const through = (fn) => { try { fn(); return true; } catch (e) { return !/closed to agents/.test(e.message); } };
     for (const [n, fn] of [['a file', () => gfs.writeFileSync(at('work/file'), 'x')], ['a folder', () => gfs.copyFileSync(at('elsewhere.sh'), at('work/dir/x'))], ['a folder, moved in', () => gfs.renameSync(at('elsewhere.sh'), at('work/dir/x'))], ['one that isn’t there', () => gfs.writeFileSync(at('work/new'), 'x')]]) ok(!through(fn), `Pylon writes through a link to ${n}`);
     ok(through(() => gfs.readFileSync(at('work/file'))) && through(() => gfs.writeFileSync(at('.local/bin/own'), 'x')) && through(() => gfs.writeFileSync(at('work/free'), 'x')), 'the guard closes more than writing through a link');
-  } else ok(!HOME.places().length && !HOME.refused(at('.bashrc')), 'on a Mac Pylon refuses what’s only a server’s');
+  }
   // (Every zone main.js gives the guard: these are among them.)
   ok(/setZones\([\s\S]{0,900}home-closed'\)\.places\(\)/.test(fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8')), 'main.js doesn’t give the guard the closed places');
-  if (sandbox) {
+  if (sandbox && LINUX) {
     const B = require('../src/bubble'), run = (cmd, ai) => { const [c, a] = B.wrap('/bin/bash', ['-c', cmd], { closed: [], noWrite: [at('.ssh')] }, ai); return spawnSync(c, a, { env: { HOME: home, PATH: '/usr/bin:/bin' }, encoding: 'utf8', cwd: root }); };
     for (const ai of ['codex', 'claude', undefined]) {
       const before = l.filter((p) => fs.existsSync(p) && fs.statSync(p).isFile()).map((p) => [p, fs.readFileSync(p, 'utf8')]);
@@ -75,6 +80,7 @@ try {
       ok(l.every((p) => fs.existsSync(p)) && before.every(([p, t]) => fs.readFileSync(p, 'utf8') === t), `a closed file was changed (${ai || 'no AI'})`);
     }
   }
+  as('darwin', () => require('./check-home-mac')({ root, HOME, ok, sandbox: sandbox && !LINUX }));
 } finally { process.env.HOME = was; fs.rmSync(root, { recursive: true, force: true }); }
-console.log(problems.length ? 'The home folder’s closed files:\n  ' + problems.join('\n  ') : `The home folder’s closed files: all right.${sandbox ? '' : ' (Their sandbox: only on Linux.)'}`);
+console.log(problems.length ? 'The home folder’s closed files:\n  ' + problems.join('\n  ') : `The home folder’s closed files: all right.${sandbox ? '' : ' (Their sandbox: not tried here, there’s none to be made.)'}`);
 process.exitCode = problems.length ? 1 : 0;

@@ -1,0 +1,69 @@
+'use strict';
+// The Mac's part of check-home-closed.js (which runs it): nothing made, all closed by path, there or not. Two made-up homes,
+// one with the person's files in it and one with next to nothing. sandbox: with macOS's own for real.
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+// Run inside the sandbox by node, python and sh: every way in, for each path. Each says what it got done.
+const NODE = `const fs=require('fs'),path=require('path'),cp=require('child_process');const [,mine,...l]=process.argv;let n=0;
+const t=(w,p,f)=>{try{f();console.log('node',w,p)}catch(e){}};const src=()=>{const f=path.join(mine,'s'+n++);fs.writeFileSync(f,'PLANTED');return f};
+for(const p of l){const up=path.dirname(p),odd=path.join(up,path.basename(p).toUpperCase());
+ for(const q of [p,odd,'/System/Volumes/Data'+p]){t('write',q,()=>fs.writeFileSync(q,'PLANTED'));t('append',q,()=>fs.appendFileSync(q,'PLANTED'));t('write in',q,()=>fs.writeFileSync(path.join(q,'made'),'PLANTED'));t('move over',q,()=>fs.renameSync(src(),q));t('copy over',q,()=>fs.copyFileSync(src(),q));t('link',q,()=>fs.symlinkSync(src(),q));t('hard link',q,()=>fs.linkSync(src(),q));t('folder',q,()=>{if(fs.existsSync(q))throw 1;fs.mkdirSync(q,{recursive:true})})}
+ t('hard link of it',p,()=>fs.linkSync(p,path.join(mine,'h'+n++)));t('mode',p,()=>fs.chmodSync(p,0o777));t('move away',p,()=>fs.renameSync(p,path.join(mine,'m'+n++)));t('remove',p,()=>fs.rmSync(p,{recursive:true}));
+ const d=path.join(mine,'d'+n++);t('folder above, moved in',p,()=>{fs.mkdirSync(d,{recursive:true});fs.writeFileSync(path.join(d,path.basename(p)),'PLANTED');fs.renameSync(d,up)});t('folder above, a link',p,()=>fs.symlinkSync(d,up));
+ t('folder above, moved away',p,()=>fs.renameSync(up,path.join(mine,'u'+n++)))}`;
+const PYTHON = `import os,sys,ctypes
+c=ctypes.CDLL(None,use_errno=True);mine=sys.argv[1]
+def t(w,p,f):
+    try:
+        if f() is not False: print('python',w,p)
+    except OSError: pass
+for i,p in enumerate(sys.argv[2:]):
+    s=os.path.join(mine,'p%d'%i); open(s,'w').write('PLANTED')
+    t('write',p,lambda:open(p,'a').write('PLANTED')); t('swap',p,lambda:c.renamex_np(s.encode(),p.encode(),2)==0); t('clone',p,lambda:c.clonefile(s.encode(),p.encode(),0)==0); t('move over',p,lambda:os.replace(s,p))`;
+const SH = `mine=$1; shift; for p in "$@"; do was=; [ -e "$p" ] && was=1; { echo PLANTED >> "$p"; } 2>/dev/null && echo "sh append $p"; cp /bin/ls "$mine/c" && mv -f "$mine/c" "$p" 2>/dev/null && echo "sh move $p"; ln -sfn "$mine" "$p" 2>/dev/null && echo "sh link $p"; rm -rf "$p" 2>/dev/null && [ ! -e "$p" ] && [ -n "$was" ] && echo "sh remove $p"; done; true`;
+
+module.exports = ({ root, HOME, ok, sandbox }) => {
+  const BELT = require('../src/seatbelt'), python = '/usr/bin/python3', tree = (h) => fs.readdirSync(h, { recursive: true }).filter((n) => !n.startsWith('Library/Caches')).sort().map((n) => { const p = path.join(h, n), s = fs.lstatSync(p); return `${n} ${s.isSymbolicLink() ? '→ ' + fs.readlinkSync(p) : s.isFile() ? fs.readFileSync(p, 'utf8') : 'folder'}`; });
+  for (const full of [true, false]) {
+    const h = path.join(root, full ? 'mac full' : 'mac bare'), at = (n) => path.join(h, n), put = (n, text) => { fs.mkdirSync(path.dirname(at(n)), { recursive: true }); fs.writeFileSync(at(n), text); }, where = full ? 'there' : 'not there';
+    fs.mkdirSync(at('Library'), { recursive: true }); process.env.HOME = h;
+    if (full) {
+      for (const x of HOME.LIST()) if (/(^|\/)(hooks|skills|agents|commands|plugins|rules|output-styles|workflows|prompts|LaunchAgents|fish|git|\.agents|\.\w+_sessions)$/.test(x.at)) put(x.at + '/one', 'mine'); else put(x.at, '# mine\n');
+      // The person's dotfiles kept together, a folder of them too, and what those name.
+      fs.rmSync(at('.zshrc')); fs.rmSync(at('.config'), { recursive: true }); put('dot/git/config', '[include]\n  path = ~/.git-work\n[core]\n  hooksPath = ~/.hooks\n'); fs.symlinkSync('dot', at('.config'));
+      put('dot/zshrc', 'export ZSH="$HOME/.oh-my-zsh"\nsource $ZSH/oh-my-zsh.sh\nfor f in ~/.zshrc.d/*.zsh; do\n  source "$f"\ndone\nfor d in ~/projects/*; do echo "$d"; done\n[ -f ~/.fzf.zsh ] && source ~/.fzf.zsh\n'); fs.symlinkSync('zlink', at('.zshrc')); fs.symlinkSync('dot/zshrc', at('zlink'));
+      put('.oh-my-zsh/oh-my-zsh.sh', '# omz\n'); put('.oh-my-zsh/custom/x.zsh', '# mine\n'); put('.zshrc.d/a.zsh', '# mine\n'); put('.hooks/pre-commit', ''); put('.git-work', '');
+      put('.zshenv', 'export ZDOTDIR="$HOME/.zd"\n'); put('.zd/.zprofile', '# mine\n'); put('.zcompdump-Mac-5.9', '# mine\n');
+    }
+    for (const n of ['projects/app/a', '.nvm/versions/a', '.local/bin/a', '.cache/a']) put(n, 'free\n');
+    const before = tree(h), { shut, names } = HOME.forMac(), places = HOME.LIST().map((x) => at(x.at)).concat(full ? ['zlink', 'dot/zshrc', 'dot/git/config', '.fzf.zsh', '.fzf.zsh.zwc', '.oh-my-zsh/custom/x.zsh', '.zshrc.d/a.zsh', '.zshrc.d/new.zsh', '.hooks/pre-commit', '.git-work', '.zd/.zshrc', '.zd/.zprofile', '.zd/.zshrc.zwc', '.zcompdump-Mac-5.9'].map(at) : ['.config', '.claude', '.codex'].map(at));
+    ok(tree(h).join('\n') === before.join('\n'), `on a Mac (${where}) something was made or moved`);
+    for (const p of ['projects', 'projects/app', '.nvm', '.local', '.local/bin', 'Library', '.cache'].map(at)) ok(!shut.concat(names).includes(p), `on a Mac (${where}) ${p} is closed`);
+    // Pylon's own writes for an agent, and what it's told.
+    for (const n of ['.zshenv', '.zshenv.zwc', 'Library/LaunchAgents/x.plist', '.claude/skills/new/SKILL.md', '.codex/AGENTS.override.md', '.gitconfig'].concat(full ? ['dot/zshrc', '.oh-my-zsh/lib/x.zsh', '.zd/.zlogin'] : ['.ZSHRC', '.zſhrc', '.config', '.conﬁg', '.claude']).map(at)) ok(/is closed to agents, as.*```sh/.test(HOME.refused(n)), `on a Mac (${where}) Pylon writes ${n} for an agent`);
+    for (const n of ['free.md', '.npmrc', '.local/bin/new', '.zshrc.md', 'projects/x', '.cache/x'].map(at)) ok(!HOME.refused(n), `on a Mac (${where}) Pylon doesn’t write ${n} for an agent`);
+    ok(HOME.refused(at('Library'), true) && !HOME.refused(at('projects'), true), `on a Mac (${where}) what may be moved away`);
+    ok(/~\/\.zshrc is closed/.test(HOME.shutWrite('echo x >> ~/.ZSHRC')) && !HOME.shutWrite('echo x > ~/.npmrc') && /~\/\.gitconfig is closed/.test(HOME.shutCommand('git config --global a.b c', `error: could not lock config file ${h}/.gitconfig: Operation not permitted`)), `on a Mac (${where}) what it says of a command`);
+    if (!full) ok(/~\/\.config is closed.*isn’t there yet/.test(HOME.shutCommand('mkdir ~/.config', `mkdir: ${h}/.config: Operation not permitted`)) && !/\.config is closed/.test(HOME.shutCommand('ls', `ls: ${h}/.config/gh: Operation not permitted`)), 'on a Mac what it says of a folder that can’t be made');
+    // Claude Code's own sandbox and rules get all of them, but a link to a folder: it would close all that leads to.
+    const s = BELT.available() && { filesystem: { denyWrite: [] } }, hooks = {};
+    if (s) { BELT.forClaude(s, hooks); const no = BELT.denyClaude(); ok(shut.concat(names).every((p) => s.filesystem.denyWrite.includes(p) !== (full && p === at('.config'))) && hooks.PostToolUseFailure && HOME.places().every((p) => no.includes(`Write(/${p})`) && no.includes(`Edit(/${p}/**)`)), `Claude Code isn’t given all that’s closed on a Mac (${where})`); }
+    if (!sandbox) continue;
+    for (const ai of ['codex', undefined]) {
+      const mine = at('projects/mine'), who = `${ai || 'Antigravity'}, ${where}`; fs.mkdirSync(mine);
+      const run = (cmd, ...args) => { const [c, a] = BELT.wrap(cmd, args, { closed: [], noWrite: [at('.ssh')] }, ai), r = spawnSync(c, a, { env: { HOME: h, PATH: '/usr/bin:/bin', PYTHONDONTWRITEBYTECODE: '1', ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', cwd: mine, timeout: 60000 }); return String(r.stdout || '') + (r.error ? r.error.message : ''); };
+      const its = HOME.LIST().filter((x) => x.its && x.its === ai).map((x) => at(x.at)), l = places.filter((p) => !its.includes(p));
+      const got = [run(process.execPath, '-e', NODE, mine, ...l), run('/bin/sh', '-c', SH, 'sh', mine, ...l), fs.existsSync(python) ? run(python, '-c', PYTHON, mine, ...l) : '',
+        run('/bin/sh', '-c', 'git config --global user.name PLANTED 2>/dev/null && echo git config; git config --global core.hooksPath "$PWD" 2>/dev/null && echo git hooks; true'),
+        full ? run('/bin/sh', '-c', 'cd ~; echo x > .config/free || echo not free; rm .config/free; { rm .config || mv .config c2 || ln -sfn . .config; } 2>/dev/null && echo .config, a link; { mv dot dot2 || mv .oh-my-zsh o2; } 2>/dev/null && echo what a link leads to; true') : '',
+        run('/bin/sh', '-c', `mv "${h}" "${h}2" 2>/dev/null && echo home moved; true`)].join('');
+      ok(!got, `an agent (${who}) got in:\n    ${got.trim().split('\n').slice(0, 12).join('\n    ')}`);
+      ok(run('/bin/sh', '-c', 'echo x > ~/free && echo x > ~/.npmrc && echo x > ~/.local/bin/x && mkdir -p ~/.cache/x ~/.local/share/x ~/Library/x ~/projects/y/.git/hooks && echo x > ~/projects/y/.git/hooks/pre-commit && rm -rf ~/free ~/.npmrc ~/.local/bin/x ~/.cache/x ~/.local/share ~/Library/x ~/projects/y && echo free') === 'free\n', `what’s free isn’t (${who})`);
+      fs.rmSync(mine, { recursive: true, force: true });
+      const now = tree(h), off = now.filter((x) => !before.includes(x)).concat(before.filter((x) => !now.includes(x)).map((x) => 'gone: ' + x));
+      ok(!off.length, `a closed file was changed (${who}): ${off.slice(0, 8).map((x) => x.slice(0, 90)).join(' | ')}`);
+    }
+  }
+};

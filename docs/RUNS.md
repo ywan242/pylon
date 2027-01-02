@@ -79,3 +79,22 @@ settings only (`--setting-sources user`: `THEIRS`, src/claude.js). Pylon's hooks
   Those in `~/.claude` do.
 - Codex and Antigravity run whole in Pylon's sandbox, so what a folder has them start is in it too. Codex also takes nothing
   that runs from a folder nobody trusted.
+
+## What starts by itself from the home folder, on a Mac
+
+What the shell, git, macOS, Claude Code and Codex run or obey in the home folder (`~/.zshrc`, `~/.gitconfig`,
+`~/Library/LaunchAgents`, `~/.claude`, `~/.codex`…) is only to be read for agents and all they start: written there, it runs
+outside every sandbox. `src/home-closed.js` has the one list, a server's too (docs/SERVER.md), `src/home-mac.js` how a Mac takes it.
+
+- Nothing is made or moved: a Mac's sandbox goes by path, so one that isn't there is closed too. So is the making of a folder
+  above it that isn't there (`~/.config`): it could be made elsewhere, with such a file in it, and get that name.
+- A file that's a link is closed where it leads, and the links on the way stay as they are. What `.zshrc` takes in from
+  the home folder (`named`, `loops`) is closed as well; what can't be told from its text isn't.
+- Codex and Antigravity have it round them whole (`src/seatbelt.js`), Claude Code round its commands (`forClaude`), with rules
+  for its own Write and Edit (`denyClaude`). What Pylon writes for an agent is refused by the same list (pylon.js's `mayTouch`).
+- The person's terminal, the Run button and Pylon's own installs have no box. A refused agent is told to hand over the command.
+- Codex's own program can't put in the skills it comes with from an agent's turn: it says so and goes on. When Pylon asks it
+  something itself, outside the box, it does.
+- Open on a Mac, closed on a server: the folders on the PATH (`~/.local/bin`, `~/bin`, `/opt/homebrew`), `~/.local/lib`, the
+  AIs' own programs, `.npmrc`, `.curlrc`. Open on both: a project's own `.git/hooks` and `.git/config`.
+- Not a file, so not closed by this: `crontab`, `launchctl submit`.

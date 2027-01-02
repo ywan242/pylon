@@ -24,7 +24,7 @@ gives it out on Linux, so its callers don't know the difference.
 - A helper's own folders are known by their number (`number`, `LOOK`): a mount follows a link put in a folder's place.
 - A path that isn't there can't be closed. `~/.ssh` is made first; others are left out until the next turn.
 - What Pylon, the person's shell or an AI runs or obeys in the home folder is only to be read for agents
-  (`src/home-closed.js`: one list, each with its reason; a Mac's sandbox could take it too): the shell's files, git's, npm's and
+  (`src/home-closed.js`: one list, each with its reason and, when not for both, where it counts; a Mac's part: docs/RUNS.md): the shell's files, git's, npm's and
   curl's settings, the folders on the PATH, the AIs' settings and programs, what Electron loads, the user's services. An agent
   that wrote there ran as Pylon, outside its box. What Pylon writes or moves for an agent, at a path it names (`--out`, a file
   put in Files), has no box round it: it's refused there by the same list (`refused` in pylon.js's `mayTouch`; `places` in

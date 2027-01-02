@@ -161,7 +161,7 @@ function newRunner(agent, task, who = (conns.task(task.id) || task).turnOf) {
   // then it doesn't run at all). pyl runs inside it too, and reaches Pylon by its socket only.
   // One rule for every agent: read and write anywhere (package caches, Downloads, other projects),
   // run any command; closed are Pylon's data, its SSH sessions and other workspaces, and writing
-  // in ~/.ssh or the Keychain.
+  // in ~/.ssh, the Keychain or what starts by itself from the home folder (home-closed.js).
   const real = (d) => { try { return fs.realpathSync(d); } catch (e) { return d; } };
   const closed = [data, pylon.sshDir, ...(readAll ? [] : others), ...acc.shut].map(real);
   const noWrite = closed.concat((readAll ? others : reads).concat(acc.readOnly).map(real), [path.join(home, '.ssh'), path.join(home, 'Library', 'Keychains')].map(real), sourcesShut(im).map(real));
@@ -188,7 +188,7 @@ function newRunner(agent, task, who = (conns.task(task.id) || task).turnOf) {
     },
   };
   const opts = { cwd: wdir, pyl: { system: taskSystem(task), env, allow: allow.concat(['Bash']), deny, writable: (as ? workspaces.list().map((w) => workspaces.dir(w.id)).filter((d) => seesEvery(conns.task(task.id)) || d === workspaces.dir(wsHome(conns.task(task.id)))).concat(dir) : [mine]).concat([cdir], imp ? [im.src, im.base] : []), home, closed, noWrite, cmds: CMDS, settings: settingsJson } };
-  SEATBELT.forClaude(settingsJson.sandbox, settingsJson.hooks); // (on Linux: Pylon's socket opened, others' places and the AIs' sign-ins closed)
+  SEATBELT.forClaude(settingsJson.sandbox, settingsJson.hooks); // (what starts by itself from the home folder; on Linux also Pylon's socket opened, others' places and the AIs' sign-ins closed)
   return Object.assign(agent === 'codex' ? new CodexRunner(opts) : agent === 'antigravity' ? new AntigravityRunner(opts) : new Runner(opts), { key });
 }
 const mentionsIn = (text, ws) => {

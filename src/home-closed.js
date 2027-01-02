@@ -2,12 +2,16 @@
 // What lies in the home folder and is run or obeyed outside every sandbox: by Pylon itself (its login shell, its git,
 // the AIs it starts, its own window) or by the person's terminal. An agent that writes there runs as Pylon, past its
 // limits, so for agents and all they start it's only to be read. Nothing else of the home folder is: what's here says
-// what obeys it. On a server only, for now (bubble.js); a Mac's sandbox can take the same list.
+// what obeys it. One list for a server (bubble.js) and a Mac (seatbelt.js, and Claude Code's own sandbox).
 // The person's own terminal, the Run button, and Pylon putting in or updating an AI have no sandbox, so they write there.
+// On a Mac, the person's own computer, only what starts by itself is closed (the shell's files, git's settings, what Claude
+// and Codex obey, launchd's), not the programs on the PATH or what npm and curl obey (on: SERVER). Nothing is made or moved there:
+// its sandbox goes by paths, so it closes one that isn't there too.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const KEEP = require('./keep');
+const MACS = require('./home-mac');
 
 const home = () => os.homedir();
 const kind = (p) => { try { const s = fs.lstatSync(p); return s.isSymbolicLink() ? 'link' : s.isDirectory() ? 'dir' : 'file'; } catch (e) { return ''; } };
@@ -22,34 +26,45 @@ const SHELL = 'the shell runs it as it starts', GIT = 'git obeys it, and can be 
 const CLAUDE = 'Claude Code obeys it (hooks, tools, what it’s told)', CODEX = 'Codex obeys it (hooks, tools, what it’s told)';
 const WINDOW = 'Pylon’s own window loads the programs named there';
 const list = (names, why, make) => names.map((at) => ({ at, why, make }));
+// on: where it counts, when not in both.
+const SERVER = 'linux', MAC = 'darwin', mac = () => process.platform === MAC;
+const only = (on, l) => l.map((x) => Object.assign(x, { on }));
+const ZSH = ['.zshenv', '.zprofile', '.zshrc', '.zlogin', '.zlogout'];
 
-const LIST = () => [
+const LIST = () => ALL().filter((x) => !x.on || (x.on === MAC) === mac());
+const ALL = () => [
   // bash reads the first of .bash_profile, .bash_login and .profile: each one made leads to the next.
   { at: '.bash_profile', why: SHELL, make: sh('[ -r ~/.bash_login ] && . ~/.bash_login\n') },
   { at: '.bash_login', why: SHELL, make: sh('[ -r ~/.profile ] && . ~/.profile\n') },
   // .bash_aliases and the completions: Ubuntu's .bashrc runs them.
   ...list(['.profile', '.bashrc', '.bash_logout', '.bash_aliases', '.bash_completion', '.config/bash_completion'], SHELL, sh()),
-  { at: '.local/share/bash-completion', why: SHELL, make: DIR },
+  ...only(SERVER, list(['.local/share/bash-completion'], SHELL, DIR)), // (run at a Tab, not at the start)
   { at: '.inputrc', why: 'the shell obeys it: what a key types', make: sh('$include /etc/inputrc\n') },
-  ...(has('/bin/zsh', '/usr/bin/zsh') ? list(['.zshenv', '.zprofile', '.zshrc', '.zlogin', '.zlogout'], SHELL, sh()) : []),
-  ...(has('/usr/bin/fish', '/usr/local/bin/fish') ? list(['.config/fish'], SHELL, DIR) : []),
+  ...(mac() || has('/bin/zsh', '/usr/bin/zsh') ? list(ZSH, SHELL, sh()) : []),
+  // zsh runs .zshrc.zwc (made by zcompile) in place of .zshrc, also when there's no .zshrc. And what it keeps of its completions.
+  // Terminal has the shell run what it kept of the window (/etc/zshrc_Apple_Terminal).
+  ...only(MAC, list([...ZSH.map((n) => n + '.zwc'), '.zcompdump', '.zcompdump.zwc', '.zsh_sessions', '.bash_sessions'], SHELL)),
+  ...only(MAC, list(['Library/LaunchAgents'], 'macOS starts the programs named there')),
+  ...(mac() || has('/usr/bin/fish', '/usr/local/bin/fish') ? list(['.config/fish'], SHELL, DIR) : []),
   // A login as Pylon's user starts that user's services, with these (run: both do).
-  ...list(['.config/systemd', '.config/environment.d', '.local/share/systemd'], 'the user’s services start from it', DIR),
+  ...only(SERVER, list(['.config/systemd', '.config/environment.d', '.local/share/systemd'], 'the user’s services start from it', DIR)),
 
   { at: '.gitconfig', why: GIT, make: sh() },
   { at: '.config/git', why: GIT, make: DIR },
-  { at: '.npmrc', why: 'npm obeys it, and Pylon installs with npm', make: `; ${MADE}\n` },
-  // (Without the first, curl reads the second.)
-  { at: '.config/curlrc', why: 'curl obeys it, and Pylon installs with curl', make: sh() },
-  { at: '.curlrc', why: 'curl obeys it, and Pylon installs with curl', make: sh(`config = "${path.join(home(), '.config', 'curlrc')}"\n`) },
+  ...only(SERVER, [
+    { at: '.npmrc', why: 'npm obeys it, and Pylon installs with npm', make: `; ${MADE}\n` },
+    // (Without the first, curl reads the second.)
+    { at: '.config/curlrc', why: 'curl obeys it, and Pylon installs with curl', make: sh() },
+    { at: '.curlrc', why: 'curl obeys it, and Pylon installs with curl', make: sh(`config = "${path.join(home(), '.config', 'curlrc')}"\n`) },
 
-  // (~/bin: Ubuntu's .profile puts it on the PATH once it's there.)
-  ...list(['.local/bin', 'bin'], PROGRAM, DIR),
-  ...list(['.local/share/claude', '.claude/local'], 'an AI’s program lies there', DIR),
-  // (npm's, and Python's: whatever Python starts runs a usercustomize.py or a .pth in its packages there, a tile or a watch too.)
-  { at: '.local/lib', why: 'programs take their parts from there, and Python runs what it finds in its packages', make: DIR },
+    // (~/bin: Ubuntu's .profile puts it on the PATH once it's there.)
+    ...list(['.local/bin', 'bin'], PROGRAM, DIR),
+    ...list(['.local/share/claude', '.claude/local'], 'an AI’s program lies there', DIR),
+    // (npm's, and Python's: whatever Python starts runs a usercustomize.py or a .pth in its packages there, a tile or a watch too.)
+    { at: '.local/lib', why: 'programs take their parts from there, and Python runs what it finds in its packages', make: DIR },
 
-  ...list(['.config/gtk-3.0', '.config/vulkan', '.local/share/vulkan'], WINDOW, DIR),
+    ...list(['.config/gtk-3.0', '.config/vulkan', '.local/share/vulkan'], WINDOW, DIR),
+  ]),
 
   ...list(['.claude/settings.json', '.claude/settings.local.json'], CLAUDE, '{}\n'),
   ...list(['.claude/CLAUDE.md', 'CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md'], CLAUDE, ''), // (those in the home folder are above every agent's own)
@@ -62,7 +77,8 @@ const LIST = () => [
   ...list(['.codex/AGENTS.override.md', 'AGENTS.override.md'], CODEX, null), // (an empty one would hide the AGENTS.md beside it)
   ...list(['.codex/rules', '.codex/agents', '.codex/plugins', '.codex/prompts', '.agents'], CODEX, DIR),
   // its: that AI's program writes there itself (Codex, the skills it comes with); its agent can't all the same (forCodex).
-  { at: '.codex/skills', why: CODEX, make: DIR, its: 'codex' },
+  // Not on a Mac, where program and agent have one box: Codex goes on without, and puts them in when Pylon asks it something, outside.
+  { at: '.codex/skills', why: CODEX, make: DIR, ...(mac() ? {} : { its: 'codex' }) },
 ];
 
 /* ---------- What those name themselves ---------- */
@@ -79,22 +95,28 @@ const inHome = (p) => p.startsWith(home() + '/');
 function named() {
   const out = new Set(), at = (n) => path.join(home(), n);
   const shell = ['.bash_profile', '.bash_login', '.profile', '.bashrc', '.bash_aliases', '.zshenv', '.zprofile', '.zshrc', '.zlogin'].map(at), git = ['.gitconfig', '.config/git/config'].map(at);
+  if (mac()) { const m = MACS.moved(['.zshenv', '.zprofile', '.zshrc', '.zlogin', '.config/git/config'], ENV, zdot()); shell.push(...m.filter((p) => !/config$/.test(p))); git.push(...m.filter((p) => /config$/.test(p))); }
   for (let i = 0; i < shell.length && i < 60; i++) {
     const text = read(shell[i]);
     for (const m of text.matchAll(/(?:^|[\s;&|({])(?:\\?\.|source)[ \t]+("[^"\n]+"|'[^'\n]+'|[^\s;&|)]+)/gm)) {
       const p = told(m[1], text);
-      if (p && inHome(p) && kind(p) && !out.has(p)) { out.add(p); shell.push(p); }
+      if (p && inHome(p) && (mac() || kind(p)) && !out.has(p)) { out.add(p); shell.push(p); if (mac()) for (const q of [p + '.zwc', ...MACS.folderOf(p)]) out.add(q); }
     }
+    if (mac()) for (const p of MACS.loops(text, told).concat(told('$ZSH_CUSTOM', text)).filter((x) => x && inHome(x))) out.add(p);
   }
   for (let i = 0; i < git.length && i < 30; i++) for (const m of read(git[i]).matchAll(/^\s*(path|hooksPath|attributesFile)\s*=\s*(.+?)\s*$/gim)) {
     const w = m[2].replace(/^"(.*)"$/, '$1'), p = told(/^[~/]/.test(w) ? w : path.join(path.dirname(git[i]), w));
-    if (p && inHome(p) && kind(p) && !out.has(p)) { out.add(p); if (/^path$/i.test(m[1])) git.push(p); }
+    if (p && inHome(p) && (mac() || kind(p)) && !out.has(p)) { out.add(p); if (/^path$/i.test(m[1])) git.push(p); }
   }
   return [...out];
 }
 // The PATH the login shell gave (claude.js says it): its folders in the home folder, with what npm puts beside them.
-let PATHS = [];
-function onPath(PATH) {
+// env: all of what it gave: a Mac's person may keep these files elsewhere (ZDOTDIR, XDG_CONFIG_HOME).
+let PATHS = [], ENV = process.env;
+const zdot = () => told('$ZDOTDIR', read(path.join(home(), '.zshenv')));
+function onPath(PATH, env) {
+  if (env) ENV = env;
+  if (mac()) return;
   const l = String(PATH || '').split(':').map((d) => path.normalize(d).replace(/\/$/, '')).filter(inHome);
   PATHS = [...new Set(l.flatMap((d) => (path.basename(d) === 'bin' && path.dirname(d) !== home() ? [d, path.join(path.dirname(d), 'lib', 'node_modules')] : [d])))];
 }
@@ -115,39 +137,52 @@ function make(p, what) {
 // All of them as they're there now, by their full path. One that leads elsewhere is closed where it leads.
 // ai: the AI whose program is to run in that sandbox.
 function closed(ai) {
+  if (mac()) return forClaudes(ai);
   const l = LIST().map((x) => Object.assign({}, x, { p: path.join(home(), x.at) })).concat(PATHS.map((p) => ({ p, make: DIR })));
   for (const x of l) if (x.make !== null && !kind(x.p)) make(x.p, x.make);
   return [...new Set(l.filter((x) => !x.its || x.its !== ai).map((x) => x.p).concat(named()))].filter(kind);
 }
 
+// A Mac's: { shut, names } (home-mac.js), there or not.
+const onMac = (ai) => { const l = LIST().filter((x) => !x.its || x.its !== ai).map((x) => x.at); return [...new Set(l.map((at) => path.join(home(), at)).concat(MACS.moved(l, ENV, zdot()), named()))]; };
+const forMac = (ai) => MACS.paths(onMac(ai));
+// Claude Code's own sandbox knows no names: it follows a link and closes all it leads to. So a link to a folder (~/.config kept
+// elsewhere) isn't told: what's closed in it is, and macOS keeps the folders above those in their place.
+const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch (e) { return false; } };
+const forClaudes = (ai) => { const m = forMac(ai); return [...new Set(onMac(ai).concat(m.shut, m.names.filter((p) => !isDir(p))))]; };
+
 /* ---------- For Pylon itself ---------- */
 // What it writes for an agent (pyl notes export --out, a file fetched) has no sandbox round it: pylon.js's mayTouch asks
 // refused() of a path an agent names, and guard.js takes places() for a link that leads there. Also those that aren't there.
-const places = () => (process.platform !== 'linux' ? [] : LIST().map((x) => x.at).concat([...PATHS, ...named()].map((p) => path.relative(home(), p))).map((at) => path.join(home(), at)));
+const places = () => (mac() ? onMac() : LIST().map((x) => x.at).concat([...PATHS, ...named()].map((p) => path.relative(home(), p))).map((at) => path.join(home(), at)));
 // p: a full path, no links in it; moved: it goes elsewhere, and what's in it too. → what the agent is told, '' when it may be.
 function refused(p, moved) {
-  const d = places().find((x) => { const r = KEEP.real(x); return p === r || p.startsWith(r + '/') || (moved && r.startsWith(p + '/')); });
+  const as = mac() ? MACS.fold : (x) => x, q = as(p);
+  const d = places().find((x) => { const r = as(KEEP.real(x)); return q === r || q.startsWith(r + '/') || (moved && r.startsWith(q + '/')); });
+  if (!d && mac()) { const n = missing().find((x) => as(path.join(KEEP.real(home()), x.at)) === q); if (n) return words(n); }
   return d ? words(inOne(d) || { at: path.relative(home(), d), why: 'what’s run or obeyed in the home folder names it' }) : '';
 }
 
 /* ---------- What an agent is told ---------- */
-const inOne = (p) => { const q = path.resolve(p); return LIST().concat(PATHS.map((d) => ({ at: path.relative(home(), d), why: PROGRAM }))).find((x) => { const d = path.join(home(), x.at); return q === d || q.startsWith(d + '/'); }); };
-const words = (x) => `~/${x.at} is closed to agents on a server, as it works outside your limits: ${x.why}. Don’t try it another way. If it’s what the user needs, give them the command, alone in a \`\`\`sh block: it gets a Run button, and runs as them. A program for your own work goes in your project’s Tools folder (pyl tools help).`;
+// A Mac's folders that aren't there, and so can't be made (home-mac.js).
+const missing = () => { const b = KEEP.real(home()); return forMac().names.filter((p) => !kind(p) && p.startsWith(b + '/')).map((p) => ({ at: path.relative(b, p), why: 'it isn’t there yet, and what would be in it is run or obeyed', above: true })); };
+const every = () => LIST().concat(PATHS.map((d) => ({ at: path.relative(home(), d), why: PROGRAM })), mac() ? onMac().filter(inHome).map((p) => ({ at: path.relative(home(), p), why: 'what’s run or obeyed in the home folder names it' })) : []);
+const inOne = (p) => { const as = mac() ? MACS.fold : (x) => x, q = as(path.resolve(p)); return every().find((x) => { const d = as(path.join(home(), x.at)); return q === d || q.startsWith(d + '/'); }); };
+const words = (x) => `~/${x.at} is closed to agents${mac() ? '' : ' on a server'}, as it works outside your limits: ${x.why}. Don’t try it another way. If it’s what the user needs, give them the command, alone in a \`\`\`sh block: it gets a Run button, and runs as them.${mac() ? '' : ' A program for your own work goes in your project’s Tools folder (pyl tools help).'}`;
 // A command about to run that writes straight into one (> ~/.bashrc): Claude Code refuses it by a rule, in words of its own.
 function shutWrite(command) {
-  if (process.platform !== 'linux') return '';
   for (const m of String(command || '').matchAll(/(?:>>?\|?|\btee(?:[ \t]+-a)?)[ \t]*("[^"\n]+"|'[^'\n]+'|[^\s;&|<>()]+)/g)) { const p = told(m[1]), x = p && inOne(p); if (x) return words(x); }
   return '';
 }
 // A command that ran, and what came back: only when that says it was refused, and one of these is named.
 const NO = /read-only file system|device or resource busy|permission denied|operation not permitted|\b(EROFS|EBUSY|EACCES|EPERM)\b|cross-device link/i;
 function shutCommand(command, back) {
-  if (process.platform !== 'linux' || !NO.test(back)) return '';
+  if (!NO.test(back)) return '';
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), lines = String(back).split('\n').filter((l) => NO.test(l)).join('\n');
-  const all = LIST().concat(PATHS.map((d) => ({ at: path.relative(home(), d), why: PROGRAM }))).sort((a, b) => b.at.length - a.at.length);
-  const named1 = (text) => all.find((x) => new RegExp(`(?:${esc(home())}|~|\\$HOME|\\$\\{HOME\\})/${esc(x.at)}(?![\\w-])`).test(text));
+  const all = every().concat(mac() ? missing() : []).sort((a, b) => b.at.length - a.at.length);
+  const named1 = (text) => all.find((x) => new RegExp(`(?:${esc(home())}|~|\\$HOME|\\$\\{HOME\\})/${esc(x.at)}${x.above ? '(?![\\w/-])' : '(?![\\w-])'}`, mac() ? 'i' : '').test(text));
   const x = named1(lines) || named1(String(command || ''));
   return x ? words(x) : '';
 }
 
-module.exports = { LIST, closed, places, refused, onPath, named, shutWrite, shutCommand, DIR };
+module.exports = { LIST, closed, forMac, places, refused, onPath, named, shutWrite, shutCommand, DIR };

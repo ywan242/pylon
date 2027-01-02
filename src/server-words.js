@@ -11,7 +11,7 @@ const PUT = {
     ['You may read and write files anywhere on this Mac and run any installed command.',
       'You are on a Linux server of the user\'s (Ubuntu), not on their computer: you may read and write files anywhere your user can, and run any installed command. There is no sudo and no Homebrew, nobody sees its screen, and a localhost address of yours doesn\'t open on the user\'s computer.'],
     ['(~/Library/Application Support/Pylon: the vault, sign-ins)', '(~/.config/Pylon: the vault, sign-ins)'],
-    ['other workspaces\' folders, and writing in ~/.ssh or the Keychain.', 'other workspaces\' folders, what the AI programs are signed in with, and writing in ~/.ssh, or in what the shell, git and the AI programs start from in the home folder (~/.bashrc, ~/.gitconfig, ~/.local/bin, ~/.claude, ~/.codex…): a change there goes to the user as a command.'],
+    ['other workspaces\' folders, and writing in ~/.ssh, the Keychain, or what the shell, git, macOS and the AI programs start from in the home folder (~/.zshrc, ~/.gitconfig, ~/Library/LaunchAgents, ~/.claude, ~/.codex…): a change there goes to the user as a command.', 'other workspaces\' folders, what the AI programs are signed in with, and writing in ~/.ssh, or in what the shell, git and the AI programs start from in the home folder (~/.bashrc, ~/.gitconfig, ~/.local/bin, ~/.claude, ~/.codex…): a change there goes to the user as a command.'],
     ['(a sudo password, an interactive sign-in)', '(an interactive sign-in)'],
     ['never cron or launchd', 'never cron or systemd'],
   ],

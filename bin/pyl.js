@@ -379,7 +379,7 @@ function also(out, more) {
     });
     try {
       const h = JSON.parse(raw || '{}');
-      // Refused in the home folder (src/home-closed.js, a server's): what to do instead, said at once.
+      // Refused in the home folder (src/home-closed.js): what to do instead, said at once.
       const { command: did } = h.tool_input || {};
       if (h.hook_event_name === 'PreToolUse' && argv[0] === 'check-edits') {
         const no = SHUT().shutWrite(did);
