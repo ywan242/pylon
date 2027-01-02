@@ -59,8 +59,8 @@ link while it's read: root once put `/etc/shadow` and the backup's own key in a 
   and repeats a bad one in its error. So root makes those patterns itself, out of names, with no variable in them.
 - With a folder for backups, nothing in there has the network. With S3, restic alone has (not what looks through the home
   folder): the machine's whole network, as restic must find the storage by name; the clouds' own addresses that hand out a
-  machine's keys are closed (`IPAddressDeny`). It also has the storage's key there, as variables, and the list of
-  authorities to trust. It runs nothing and calls only the storage; but it's restic we trust in that, not the box.
+  machine's keys are closed (`IPAddressDeny`). It also has the storage's key there, in a folder of root's in memory, and the list of
+  authorities to trust. It runs only `cat`, to read that key, and calls only the storage; but it's restic we trust in that, not the box.
 - One at a time: backup and restore hold the same lock (`lock` in its state folder), so what a cut-off one left locked in
   the backups is cleared by the next. `restore.sh` ends a backup that's at work, once its key has opened the backups.
 - `restore.sh` puts back only what's in the home folder, and is that user for all it does there. To try the vault's key,
@@ -108,8 +108,16 @@ it is, tried there, and only then is the new place the one. The old place isn't 
 system as the others are (`storage-key`); the place itself is in `/etc/pylon-backup.conf`. The same place again: a new storage key.
 Doesn't the old place answer any more, or is it empty, then only a place that has this machine's backups already will do.
 
-On a rented machine (`/etc/pylon-cloud.json`) none of this: `pylon-root storage` says the place, and gives a key for a few hours. It's
-asked for when it's needed, again when it ends within the hour, and is on no disk.
+On a rented machine (`/etc/pylon-cloud.json`) none of this: `pylon-root storage` says the place, and gives a key that
+ends soon (an hour at AWS): `until` in the answer says when, and only that counts. What it has in a folder from before it was rented
+goes there with `backups.sh place cloud`.
+
+A backup, a restore or a move may take longer than one key. Each script has a helper beside it (`keep` in `backup-lib.sh`) that asks for
+the next one when half the time is over, and puts it in the script's folder in `/run`: in memory, root's only, gone with the script. restic
+and rclone read it there again by themselves, restic when four fifths of the time are over, rclone at the end. (Both take a key that
+ends only from a program, so their settings say `cat` that file. From a variable or a plain file they'd read it once. An address on
+127.0.0.1 would do too, but everyone on the machine can call that.) None to be had until the last one ended: restic is stopped, and it's
+"not ok", with that as why. What's there already stays and is used by the next one; the older backups are as they were.
 
 ### Against someone who gets in to the machine
 
