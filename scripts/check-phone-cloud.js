@@ -24,6 +24,8 @@ const TESTS = {
     for (const a of [null, {}, { do: 'look' }, { do: 'page', url: 'https://x' }]) assert.strictEqual(mayMine(a), null, JSON.stringify(a));
     assert.deepStrictEqual(mayPage({ do: 'pause', id: 'r1', home: 'h9' }), { id: 'r1', do: 'pause' });
     assert.deepStrictEqual(mayPage({ do: 'remove', id: 'r1', keep: 'last', now: true, name: 'x' }), { id: 'r1', do: 'remove', keep: 'last', now: true });
+    assert.strictEqual(mayPage({ do: 'move', id: 'r1', dir: 'back' }), null);
+    assert.deepStrictEqual(mayPage({ do: 'move', id: 'r1', name: 'Garden', dir: 'back' }), { id: 'r1', do: 'move', ws: '', name: 'Garden', dir: 'back' });
     // (A paper key isn't typed there, and its AI's page opens there.)
     assert.deepStrictEqual(mayPage({ do: 'key', id: 'r1', paper: 'MKTR WQHB' }), { id: 'r1', do: 'key' });
     assert.deepStrictEqual(mayPage({ do: 'ai', id: 'r1', ai: 'claude', what: 'start', far: false }), { id: 'r1', do: 'ai', ai: 'claude', what: 'start', far: true });

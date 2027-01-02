@@ -94,10 +94,11 @@ unless the three services are set and Cloud has an offer (or there is one alread
 - One press orders. What's in the way (signing in, a card, a bill, a limit) opens in the browser, and the same order goes on after it for
   half an hour: same offer, size and price. At another price, or with another account signed in, it ends and asks for a new press.
   An order whose answer was lost (`lost`) opens its page once it's in the list; the next press never orders a second one.
-- The ticked workspaces move by themselves once the AI their agents use is signed in there, or either of the two when it's another one (docs/MOVING.md, "Whole workspaces").
+- The ticked workspaces move by themselves each once the AIs its agents run on are signed in there (`needs`). One that isn't signed in on this Mac either isn't
+  waited for; none left, or only another one: either of the two will do (docs/MOVING.md, "Whole workspaces").
   One with files that may hold keys waits, the others go on: the user moves it all, or keeps it here (`keep-here`). Until then it needs them.
-- Removing brings its agents back first. Something didn't come back: it isn't removed. Agents or projects that are only there, or a machine
-  that doesn't say what it has (`move-left`; `move-there` may be a guess, for showing only): the user is asked.
+- Removing brings everything back first, by what the machine says it has: every workspace with agents, projects, notes, files or the like in it, also one made
+  there. Something didn't come back: it isn't removed. What is only there after that, files left there as they may hold keys, or a machine that doesn't say what it has (`move-left`; `move-there` may be a guess, for showing only): the user is asked.
 - The paper key is in the page only while it's looked at; it goes when the page leaves the screen. The voice never gets this page's words (`ownKeys`, screen-main.js).
 - A test copy never opens the browser: `test-opened` gives the addresses. `test-cloud {page, side}` shows made-up states. Ask both from a page.
 

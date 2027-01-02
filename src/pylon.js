@@ -351,7 +351,8 @@ Left behind and named: what's fetched or built again (node_modules, build output
 Files like that in what was saved earlier (git) can't be left out: it stops and names them; --keys-seen once the user says they may go.
 Cut off (no network, a restart), it goes on by itself.
 A file changed in both places is kept twice: the one that came has “(from <Pylon>)” in its name.
-Not in it yet: notes, sheets, designs and other things of the workspace, and a project's published pages.`,
+The workspace's notes, sheets, designs, files and calendar go along when the user moves the whole workspace, with the page's own button:
+not with this command, which takes agents and projects.`,
   remote: `pyl remote — look into the Pylon on another Mac this one can open, to find out why things go wrong there.
 Only reads. For the agents that change Pylon; that Pylon shows that you look. List first, then fetch what you need.
 

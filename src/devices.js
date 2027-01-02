@@ -295,7 +295,8 @@ class Devices extends EventEmitter {
     this.waitsOf(h); this.save(); this.watch(); this.pylons.came(h); this.o.changed();
   }
   // It was connected as any Mac, and is this thing at Pylon's cloud.
-  mark(id, cloud) { const h = this.homeOf(id) || this.data.away.find((x) => x.id === id); if (h && h.cloud !== cloud) { h.cloud = cloud; this.save(); if (this.homeOf(id)) this.pylons.came(h); this.o.changed(); } }
+  // name: what it's ordered under. (A machine calls itself after its address.)
+  mark(id, cloud, name) { const h = this.homeOf(id) || this.data.away.find((x) => x.id === id); if (h && (h.cloud !== cloud || (name && h.name !== name))) { h.cloud = cloud; if (name) h.name = name; this.save(); if (this.homeOf(id)) this.pylons.came(h); this.o.changed(); } }
   forget(id) {
     const h = this.homeOf(id);
     if (!h) {

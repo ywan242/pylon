@@ -10,27 +10,30 @@ const LONG = 30 * 60000; // how long something begun in the browser is waited fo
 const PAGES = ['claude.ai', 'claude.com', 'anthropic.com', 'openai.com', 'chatgpt.com']; // where an AI's sign-in may be
 const AIS = ['claude', 'codex'];
 const NOT_THEIRS = 'That isn’t the AI’s own page, so Pylon didn’t open it.';
+const STAYS = { leaving: undefined, left: undefined, leftProjects: undefined, leftFiles: undefined, off: undefined }; // (it isn't being removed)
 const NEXT = ['setting_up', 'starting', 'restoring']; // (on its way)
 // A sign-in page that came from another machine: only ever the AI's own.
 const mayOpen = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && !x.username && !x.password && !x.port && PAGES.some((h) => x.hostname === h || x.hostname.endsWith(`.${h}`)); } catch (e) { return false; } };
 
 class CloudPage {
   // o: { pylons: cloud-pylon.js's, account, asks: cloud-asks.js's, open(url): in the browser, copy(text), ask(home, fn, arg): asks that Pylon,
-  //   main(): the AI agents here use, tell(): something changed, side(): what the left panel shows did, polls: ms (tests),
+  //   main(): the AI agents here use, mine(): a promise of the AIs signed in here, tell(): something changed, side(): what the left panel shows did, polls: ms (tests),
   //   move(cmd, arg): what carries workspaces there and back (moving-main.js, movePage) }
   constructor(o) {
     this.o = o; this.offers = null; this.offersAt = 0; this.offersFault = ''; this.want = null; this.said = ''; this.last = ''; // (the last one ordered here)
     this.ais = new Map(); this.going = new Map(); this.wrong = new Map(); this.timer = null; this.was = ''; this.stepping = false;
+    this.starting = new Map(); // '<connection> <ai>': a press that's being passed on
     this.notTheirs = new Set(); // '<connection> <ai>': its sign-in gave a page that isn't the AI's own
     this.mute = new Map(); // one being removed → since when it doesn't answer
+    this.myAis = null; this.mineAt = 0; // the AIs signed in on this Mac, once known
     this.count = new Map(); // a connection → how many agents are there
   }
   movable() { return this.o.move('move-able'); }
   moves(home) { return this.o.move('moves', home); }
-  carry(home, ids, dir, keysSeen) { return ids.length ? this.o.move('move-ws', { home, ws: ids, dir, keysSeen }) : null; }
+  carry(home, ids, dir, keysSeen, names) { return ids.length || (names || []).length ? this.o.move('move-ws', { home, ws: ids, dir, keysSeen, ...(names && { names }) }) : null; }
   async lookThere(home) { const n = await this.o.move('move-there', home); this.count.set(home, n); return n; }
-  // What is only there, by its own answer: without one it throws.
-  async leftThere(home) { const n = await this.o.move('move-left', home); if (!n || !(n.agents >= 0) || !(n.projects >= 0)) throw new Error('no answer'); return n; }
+  // What is only there, and the workspaces to bring back (back), by its own answer: without one it throws.
+  async leftThere(home) { const n = await this.o.move('move-left', home); if (!n || !(n.agents >= 0) || !(n.projects >= 0) || !Array.isArray(n.back)) throw new Error('no answer'); return n; }
   rows() { return this.o.pylons.view().list; }
   row(id) { return this.rows().find((r) => r.id === id) || null; }
   // What this Mac keeps about one (the sealed file, cloud-keys.js).
@@ -52,19 +55,21 @@ class CloudPage {
   // order: { name, from, waits: '' (on its way), 'account', 'card', 'bill' or 'limit' (to: of how much), opened }
   view() {
     const v = this.o.pylons.view(), w = this.want;
-    return { on: true, down: v.down, at: v.at, signedIn: !!this.o.account.in(), main: this.main(), any: this.any(), offers: this.offers, offersFault: this.offersFault, movable: this.movable(), said: this.said, last: this.last,
+    return { on: true, down: v.down, at: v.at, signedIn: !!this.o.account.in(), main: this.main(), offers: this.offers, offersFault: this.offersFault, movable: this.movable(), said: this.said, last: this.last,
       order: w ? { title: shownName(w.name), from: w.was || '', waits: w.waits, to: w.to ? money(w.to) : '', opened: !!w.opened } : null,
       list: v.list.map((r) => this.more(r)) };
   }
   more(r) {
     const m = this.kept(r.id) || {};
-    return { ...r, fee: money(r.month || 0), ais: this.aisOf(r), chosen: this.choice(m), moves: r.home ? this.moves(r.home) : [], there: this.count.get(r.home) || 0, leaving: m.leaving ? { left: m.left || 0, projects: m.leftProjects || 0, off: !!m.off } : null, wrong: this.wrong.get(r.id) || '' };
+    return { ...r, fee: money(r.month || 0), ais: this.aisOf(r), chosen: this.choice(m), moves: r.home ? this.moves(r.home) : [], there: this.count.get(r.home) || 0, leaving: m.leaving ? { left: m.left || 0, projects: m.leftProjects || 0, files: m.leftFiles || [], off: !!m.off } : null, wrong: this.wrong.get(r.id) || '' };
   }
-  choice(m) { if (!(m.move || []).length) return []; const l = this.movable(); return (m.move || []).map((id) => l.find((x) => x.ws === id)).filter(Boolean); }
+  choice(m) { if (!(m.move || []).length) return []; const l = this.movable(); return (m.move || []).map((id) => l.find((x) => x.ws === id)).filter(Boolean).map((w) => ({ ...w, needs: this.needs(w) })); }
   main() { const a = this.o.main(); return AIS.includes(a) ? a : 'claude'; }
-  // Their AI can't be signed in there from here: then any of the two will do.
-  any() { return !AIS.includes(this.o.main()); }
-  aiReady(home) { const x = this.ais.get(home) || {}; return (this.any() ? AIS : [this.main()]).some((id) => (x[id] || {}).signedIn); }
+  // The AIs a workspace waits for: those its agents run on. Not one that isn't signed in on this Mac either: they can't work here as
+  // it is, and the others needn't wait for that. None left (or an AI that can't be signed in there): either of the two will do.
+  needs(w) { return AIS.filter((id) => (w.ais || []).includes(id) && (!this.myAis || this.myAis.includes(id))); }
+  async lookMine() { if (Date.now() - this.mineAt < 60000) return; this.mineAt = Date.now(); try { this.myAis = await this.o.mine(); } catch (e) { /* (then all of them count) */ } }
+  aiReady(home, w) { const x = this.ais.get(home) || {}, l = this.needs(w), ok = (id) => !!(x[id] || {}).signedIn; return l.length ? l.every(ok) : AIS.some(ok); }
   aisOf(r) {
     const x = this.ais.get(r.home);
     if (!x) return null;
@@ -82,7 +87,7 @@ class CloudPage {
   }
   // Its workspaces wait for the user: to sign an AI in there, or to say whether files that may hold keys go too.
   stuck(x) { return !!x.home && x.state === 'running' && (x.moves.some((m) => m.state !== 'done' && SURE.test(m.err)) || this.unsigned(x)); }
-  unsigned(x) { return x.chosen.length > 0 && !!x.ais && !this.aiReady(x.home) && !AIS.some((id) => x.ais[id].going); }
+  unsigned(x) { return !!x.ais && x.chosen.some((w) => !this.aiReady(x.home, w)) && !AIS.some((id) => x.ais[id].going); }
   told() {
     this.o.tell();
     const s = JSON.stringify(this.side());
@@ -104,11 +109,11 @@ class CloudPage {
       if (!m || !r.home || r.state !== 'running') continue;
       if (m.leaving) { await this.leave(r, m); continue; }
       if (!(m.move || []).length) continue;
-      await this.lookAi(r.home);
-      if (!this.aiReady(r.home)) continue;
-      // (Once begun it goes on by itself, also after a new start: moving-ws.js.)
-      const ids = m.move.filter((id) => this.movable().some((x) => x.ws === id));
-      this.keep(m, { move: undefined, went: [...new Set([...(m.went || []), ...ids])] });
+      await this.lookMine(); await this.lookAi(r.home);
+      // Each one once the AIs of its agents are there. (Once begun it goes on by itself, also after a new start: moving-ws.js.)
+      const l = this.choice(m), ids = l.filter((w) => this.aiReady(r.home, w)).map((w) => w.ws), rest = l.map((w) => w.ws).filter((id) => !ids.includes(id));
+      if (l.length && !ids.length) continue;
+      this.keep(m, { move: rest.length ? rest : undefined });
       this.carry(r.home, ids, 'to');
       this.told();
     }
@@ -225,8 +230,13 @@ class CloudPage {
   }
   // Begins there, and its page opens here as soon as there is one. A code to type there is put on the clipboard.
   // far: it was begun on a phone, so the page opens there (aiPage), and not here.
-  async signIn(r, ai, far) {
+  // (Two presses at once: one sign-in, and one page.)
+  signIn(r, ai, far) {
     const k = `${r.home} ${ai}`;
+    if (!this.starting.has(k)) this.starting.set(k, this.signInNow(r, ai, k, far).finally(() => this.starting.delete(k)));
+    return this.starting.get(k);
+  }
+  async signInNow(r, ai, k, far) {
     this.notTheirs.delete(k);
     await this.o.ask(r.home, 'ai', { do: 'start', id: ai });
     this.going.set(k, { home: r.home, ai, at: Date.now(), opened: false, far: !!far, page: null });
@@ -285,24 +295,25 @@ class CloudPage {
   both(home) { this.lookAi(home); this.lookThere(home).then(() => this.told(), () => {}); }
 
   /* ---------- Removing ---------- */
-  // Its agents come back first. Only once none is there is it removed, and its last backup is kept a while.
+  // All that's there comes back first: agents, projects, and what they made. Only then is it removed, and its last backup is kept a while.
   async remove(x) {
     const r = this.row(String(x.id || '')), m = r && this.kept(r.id);
     if (!r) return this.no('It isn’t there any more.');
     this.wrong.delete(r.id);
     if (m && r.home && r.state === 'running' && x.keep === true && !x.now) {
-      const here = this.movable().map((w) => w.ws), ids = [...new Set([...(m.went || []), ...this.moves(r.home).map((w) => w.ws)])].filter((id) => here.includes(id));
-      this.keep(m, { leaving: Date.now(), move: undefined, left: undefined, leftProjects: undefined, off: undefined });
-      this.carry(r.home, ids, 'back');
+      this.keep(m, { ...STAYS, leaving: Date.now(), move: undefined });
       this.changed();
       return {};
     }
-    if (m) this.keep(m, { leaving: undefined, left: undefined, leftProjects: undefined, off: undefined });
-    this.stopBack(r.home);
+    if (m) this.keep(m, STAYS);
+    this.stopMoves(r.home, 'to'); this.stopMoves(r.home, 'back');
     return this.o.pylons.act({ do: 'remove', name: r.name, keep: x.keep });
   }
-  // left, leftProjects: agents and projects that are only there, which can't come along: the user says whether it goes all the same (now).
+  // left, leftProjects, leftFiles: agents, projects and files that may hold keys that didn't come along: the user says whether it goes all the same (now).
   async leave(r, m) {
+    // Nothing goes there any more. One under way is waited for: the two ways of one workspace can't be at once.
+    const to = this.moves(r.home).filter((y) => y.dir === 'to' && (y.state === 'on' || y.step));
+    if (to.length) { this.stopMoves(r.home, 'to'); return; }
     const on = this.moves(r.home).filter((y) => y.dir === 'back');
     const going = on.filter((y) => y.state === 'on');
     if (going.length) {
@@ -313,21 +324,25 @@ class CloudPage {
       if (m.leaving && off !== !!m.off) { this.keep(m, { off: off || undefined }); this.told(); }
       return;
     }
-    const no = on.find((y) => y.state === 'off' && y.err);
+    const no = on.find((y) => y.state === 'off' && y.err && y.began >= m.leaving);
     if (no) { this.keep(m, { leaving: undefined }); this.wrong.set(r.id, 'Not everything came back, so it wasn’t removed.'); this.told(); return; }
     // Asked of it itself: what's only known here isn't enough to remove it by.
     let n;
     try { n = await this.leftThere(r.home); } catch (e) { if (m.leaving && !m.off) this.keep(m, { off: true }); this.told(); return; }
     if (!m.leaving) return; // (stopped meanwhile)
-    if (n.agents + n.projects > 0) { this.keep(m, { left: n.agents, leftProjects: n.projects, off: undefined }); this.told(); return; }
-    this.keep(m, { leaving: undefined, left: undefined, leftProjects: undefined, off: undefined });
+    // What isn't back since then is fetched, each workspace once, also one that's only there.
+    const back = on.filter((y) => y.state === 'done' && y.began >= m.leaving), names = n.back.filter((s) => !back.some((y) => y.name.toLowerCase() === s.toLowerCase()));
+    if (names.length) { this.keep(m, { off: undefined }); this.carry(r.home, [], 'back', false, names); this.told(); return; }
+    const files = [...new Set(back.flatMap((y) => y.left || []))];
+    if (n.agents + n.projects + files.length > 0) { this.keep(m, { left: n.agents, leftProjects: n.projects, leftFiles: files, off: undefined }); this.told(); return; }
+    this.keep(m, STAYS);
     const a = await this.o.pylons.act({ do: 'remove', name: r.name, keep: true });
     if (a.fault) this.wrong.set(r.id, a.fault.say);
     this.told();
   }
-  // Nothing is brought back any more.
-  stopBack(home) { const l = home ? this.moves(home).filter((y) => y.dir === 'back' && y.state === 'on') : []; if (l.length) this.o.move('move-stop', { home, names: l.map((y) => y.name) }); }
-  stay(x) { const m = this.kept(String(x.id || '')); if (m && m.leaving) { this.keep(m, { leaving: undefined, left: undefined, leftProjects: undefined, off: undefined }); this.stopBack((this.row(String(x.id)) || {}).home); } this.told(); return {}; }
+  // Nothing moves that way any more.
+  stopMoves(home, dir) { const l = home ? this.moves(home).filter((y) => y.dir === dir && y.state === 'on') : []; if (l.length) this.o.move('move-stop', { home, names: l.map((y) => y.name) }); }
+  stay(x) { const m = this.kept(String(x.id || '')); if (m && m.leaving) { this.keep(m, STAYS); this.stopMoves((this.row(String(x.id)) || {}).home, 'back'); } this.told(); return {}; }
 
   /* ---------- What a button does ---------- */
   // → its answer, or { fault: { word, say, needs } }. What isn't here is cloud-pylon.js's act, by the thing's id. No agent can call it (operate.js).
@@ -341,7 +356,7 @@ class CloudPage {
       case 'ai': return this.ai(x);
       case 'remove': return this.remove(x);
       case 'stay': return this.stay(x);
-      case 'move': { const r = this.row(String(x.id || '')); if (r && r.home) this.carry(r.home, [String(x.ws)], x.dir === 'back' ? 'back' : 'to', x.keysSeen === true); this.told(); return {}; }
+      case 'move': { const r = this.row(String(x.id || '')); if (r && r.home) this.carry(r.home, x.ws ? [String(x.ws)] : [], x.dir === 'back' ? 'back' : 'to', x.keysSeen === true, x.ws ? undefined : [String(x.name)]); this.told(); return {}; }
       case 'keep-here': { const r = this.row(String(x.id || '')), k = r && this.kept(r.id), m = r && r.home && this.moves(r.home).find((y) => y.ws === String(x.ws) && y.dir === 'to'); if (k && (k.move || []).includes(String(x.ws))) this.keep(k, { move: k.move.filter((id) => id !== String(x.ws)) }); else if (m) this.o.move('move-stop', { home: r.home, names: [m.name] }); this.told(); return {}; }
       default: { const r = this.row(String(x.id || '')); if (!r) return { fault: { word: 'not_found', say: 'It isn’t there any more.', needs: null } }; return this.o.pylons.act({ ...x, name: r.name, id: r.id }); }
     }

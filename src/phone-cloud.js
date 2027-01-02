@@ -21,7 +21,7 @@ function mayPage(a) {
     case 'restart': return one({ do: 'restart', what: 'machine' });
     // (Without any backup only on the Mac: that can't be taken back.)
     case 'remove': return KEEPS.includes(x.keep) ? one({ do: 'remove', keep: x.keep, ...(x.now === true ? { now: true } : {}) }) : null;
-    case 'move': return one({ do: 'move', ws: s(x.ws), dir: x.dir === 'back' ? 'back' : 'to', ...(x.keysSeen === true ? { keysSeen: true } : {}) });
+    case 'move': return !x.ws && !x.name ? null : one({ do: 'move', ws: s(x.ws), ...(x.ws ? {} : { name: s(x.name) }), dir: x.dir === 'back' ? 'back' : 'to', ...(x.keysSeen === true ? { keysSeen: true } : {}) });
     case 'keep-here': return one({ do: 'keep-here', ws: s(x.ws) });
     case 'key': return one({ do: 'key', ...(x.key ? { key: s(x.key, 200) } : {}) }); // (one this Mac has: never a typed one)
     // Its page opens on the phone, as it's the one in their hand.
@@ -98,7 +98,7 @@ class PhoneCloud {
   }
 
   /* ---------- The words, for a phone ---------- */
-  here(t) { const mac = this.o.mac(); return s(t, 2000).replace(/\b[Tt]his Mac\b/g, () => mac).replace(/\b([Yy]our|the) browser\b/g, () => `the browser on ${mac}`).replace(/^(Left|Not connected|Paused) here\b/gm, (_, w) => `${w} on ${mac}`); }
+  here(t) { const mac = this.o.mac(); return s(t, 2000).replace(/\b[Tt]his Mac\b/g, () => mac).replace(/\b([Yy]our|the) browser\b/g, () => `the browser on ${mac}`).replace(/^(Left|Not connected|Paused|Stays) here\b/gm, (_, w) => `${w} on ${mac}`); }
   // (Names stay as they are: only the lines under them, and the titles of ours, speak of a place.)
   row(r) {
     const x = { ...r, t: this.here(r.t), d: this.here(r.d) };
