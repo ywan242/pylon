@@ -124,6 +124,11 @@ function makeAppRunner(o) {
       const rel = path.relative(path.join(S.folder(cmd), 'data'), r.file).split(path.sep).join('/');
       return { file: rel, url: '/_data/' + rel.split('/').map(encodeURIComponent).join('/'), by: r.name, ms: r.ms };
     }
+    if (op === 'seller') {
+      if (!(h.app.needs || []).includes('seller')) throw new Error('The seller’s calls need "seller" in its needs (app.json).');
+      if (!o.seller) throw new Error('No Pylon account here.');
+      return o.seller(h.ws, h.app, String(a.service || ''), String(a.path || ''), c);
+    }
     if (op === 'page') {
       if (!o.page) throw new Error('Its page can’t run jobs here.');
       return o.page(h.ws, h.app, String(a.name || ''), a.args || {});

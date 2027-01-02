@@ -27,6 +27,8 @@ this Mac), empty in the code: an agent on Pylon's project sets one with `pyl pyl
   written over: the next sign-in puts it aside (account.sealed.shut-…) and begins a new one. The key outlives a sign-out, so signing in again adds no second Pylon.
 - Passes (5 minutes, one service each) and tickets (an hour at most) are only in memory. Every request is signed with the key (DPoP),
   so a copied one opens nothing elsewhere. The first one, at signing in, is for Identity itself. The renewal token goes only to the address that gave it.
+- The seller's calls (`/seller…` at each service, only to look) take a pass of another kind (`scope=seller`), kept apart from the ordinary one. Only an app
+  made in this Pylon gets answers from them (`ctx.seller`, docs/APPS.md): no agent's command does by itself, and no app sees the pass.
 - An agent gets none of them, nor the address of a page that's only for a person: it says that the page is open in the browser.
 
 ## Signing in

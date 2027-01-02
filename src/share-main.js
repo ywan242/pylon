@@ -56,6 +56,8 @@ const shareNow = () => share;
 let appShare, catalog = null; // apps shared over the relay (app-share.js)
 const appShareNow = () => appShare;
 const catalogNow = () => catalog;
+// An app made in this Pylon, and nobody else's: not shared with the user, nor by them, nor from the catalog. Not known yet: no.
+const madeHere = (ws, cmd) => !!(share && appShare && catalog) && !appShare.isGuest(ws, cmd) && !catalog.mark(ws, cmd) && !share.find('apps', ws, cmd);
 const shareBy = (by) => (!by || by === 'You' ? '' : by);
 // A sheet is shared by its name in its workspace's Sheets.
 function sheetItem(B, file) { const rel = path.relative(B.sheets.dir, String(file || '')); return rel && !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.includes(path.sep) ? rel : ''; }
@@ -125,6 +127,8 @@ function noteGone(B, data) {
   const to = s && B.notes.list().find((n) => { try { return B.notes.read(n.rel) === text && !share.find('notes', B.id, n.rel); } catch (e) { return false; } });
   if (to) share.moved('notes', B.id, data.rel, to.rel);
 }
+// An app that shows what only the seller may see (docs/APPS.md): kept from sharing.
+const sells = (B, cmd) => { try { return B.apps.get(cmd).needs.includes('seller'); } catch (e) { return false; } };
 // What a share's page shows: who has it, its link. ref: a sheet's file or a note's path.
 function shareRef(appName, ref) {
   const B = bundle(wsNow());
@@ -132,7 +136,7 @@ function shareRef(appName, ref) {
   if (appName === 'notes') { try { B.notes.full(ref); return String(ref); } catch (e) { return ''; } }
   if (appName === 'designs') return B.designs.exists(ref) ? String(ref) : '';
   // An app: one of yours that's live (not one someone shared with you).
-  if (appName === 'apps') return B.apps.exists(ref) && !appShare.isGuest(B.id, ref) ? String(ref) : '';
+  if (appName === 'apps') return B.apps.exists(ref) && !appShare.isGuest(B.id, ref) && !sells(B, ref) ? String(ref) : '';
   return '';
 }
 async function shareCommand(cmd, a) {
@@ -358,6 +362,6 @@ async function theirsCommand(t, a) {
 }
 
 module.exports = { take,
-  shareNow, appShareNow, catalogNow, shareBy, sheetItem, startSharing, noteGone, shareCommand, offerShare, linksEarly,
+  shareNow, appShareNow, catalogNow, madeHere, shareBy, sheetItem, startSharing, noteGone, shareCommand, offerShare, linksEarly,
   linkOpened, connectPage, opensWhen, setOpenWhen, linkJoin, visitMove, connectedNotice, usageNotice, usageTold, theirsCopy, theirsPic,
   theirsLink, theirsCommand };

@@ -199,7 +199,18 @@ function setupApps(M) {
   function shutJob(j) { for (const [k, x] of jobPages) if (x === j) jobPages.delete(k); gpu.close(j.w); }
   function stopJobs(cmd, sp) { for (const [k, j] of jobPages) if (!cmd || k === `${sp}:${cmd}`) shutJob(j); }
 
-  const runner = makeAppRunner({ store, conn: connCall, emit, notify, log, web: M.web, ai: M.ai, image: M.image, page: pageRun });
+  // The seller's calls (account.js): only for an app made in this Pylon and shared with nobody, and only while its page, or a command in a job of
+  // the user's own, waits for it. A page Pylon opened for a job may do that for anyone's.
+  function seller(ws, app, service, p, call) {
+    const c = call.caller || {};
+    if (!['page', 'pyl'].includes(c.from)) throw new Error('The seller’s calls are for a function that its page or pyl calls, and only while it runs.');
+    if (!M.madeHere || !M.madeHere(ws, app.cmd)) throw new Error('The seller’s calls are only for an app made in this Pylon, which isn’t shared.');
+    return M.seller(service, p, (c.by && c.by.agent) || app.name);
+  }
+  // A guest's job gets nothing of an app that has them: what it read for the user may still be in it.
+  const notTheirs = (ctx, app) => (ctx.guest && app.needs.includes('seller') ? { out: `${app.name} shows what only the user may see, and this job is for ${ctx.guest}, a guest. Tell them so.`, code: 77 } : null);
+
+  const runner = makeAppRunner({ store, conn: connCall, emit, notify, log, web: M.web, ai: M.ai, image: M.image, seller, page: pageRun });
 
   // Item changes reach open pages (anyone's edit, a function's, a shared one coming in).
   function onItem(sp, ev) { if (sp === M.wsNow()) toPages(ev.cmd, { event: 'item.changed', values: { item: ev.id, values: ev.item, by: (ev.by && ev.by.name) || ev.by || '' } }); }
@@ -282,7 +293,7 @@ function setupApps(M) {
       const fn = app.functions[String(a && a.fn)];
       if (!fn) throw new Error(`${app.name} has no function “${a && a.fn}”.`);
       const args = argsOf(fn, (a && a.args) || {});
-      return runner.call(ws, cmd, a.fn, args, { by: { name: M.me() }, me: M.me(), from: 'page' });
+      return runner.call(ws, cmd, a.fn, args, { by: { name: M.me() }, me: M.me(), from: e.sender.jobPage ? 'job' : 'page' });
     }
     if (op === 'frame') {
       e.sender.appFrame = { title: String((a && a.title) || '').slice(0, 80), meta: String((a && a.meta) || '').slice(0, 80), actions: Array.isArray(a && a.actions) ? a.actions.slice(0, 6).map((x) => ({ id: String(x.id || ''), label: String(x.label || '').slice(0, 30) })) : [] };
@@ -715,6 +726,7 @@ function setupApps(M) {
     const St = store(ws);
     let app;
     try { app = St.get(cmd); } catch (e) { return { out: `${e.message}\n\nFix it, then pyl apps check ${cmd}.`, code: 1 }; }
+    if (notTheirs(ctx, app)) return notTheirs(ctx, app);
     const [fn, ...rest] = argv;
     if (!fn || /^(help|--help|-h)$/.test(fn)) return { out: helpOf(app), code: 0 };
     const f = app.functions[fn];
@@ -810,6 +822,7 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
     }
     if (!cmd) return { out: AREA, code: 64 };
     if (!St.exists(cmd)) return { out: `No app “${cmd}”. pyl apps lists them.`, code: 64 };
+    if (['files', 'shot', 'screenshot', 'play'].includes(sub)) { let no = null; try { no = notTheirs(ctx, St.get(cmd)); } catch (e) { /* its problems, below */ } if (no) return no; }
     // Direct editing of its data: the files its functions keep in data/, with any tool. Its open
     // pages show the change.
     if (sub === 'files') {

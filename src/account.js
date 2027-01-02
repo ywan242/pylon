@@ -12,6 +12,7 @@ const crypto = require('crypto');
 const KEEP = require('./keep');
 
 const CLIENT = 'pylon', SCOPE = 'openid email profile', BACK = '/signed-in', LINK = /^pylon:\/\/signed-in\/?(?:[?#]|$)/i;
+const SELLS = { identity: 'Identity', payment: 'Payment', cloud: 'Cloud' }, SELLER = /^\/seller(?:\/[\w-]+)*(?:\?[\x21\x22\x24-\x5b\x5d-\x7e]*)?$/; // (no “..”, no “%2f”, no “#”)
 const WAIT = 10 * 60000; // A browser page that's closed tells nobody: after this it's over by itself.
 const FAULTS = {
   refused: 'Cancelled in the browser.',
@@ -110,9 +111,9 @@ class Account {
     return `${t}.${crypto.sign('sha256', Buffer.from(t), { key: k.secret, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
   }
   // → { status, data }. Throws Refused 'down' when there's no answer. base: which service's. open: a call that needs no account.
-  async send(base, method, path, { form, json, pass, signal, open } = {}) {
+  async send(base, method, path, { form, json, pass, signal, open, headers: more } = {}) {
     for (let again = false; ; again = true) {
-      const nonce = this.nonces.get(base), url = base + path, headers = { accept: 'application/json', ...(!open && { DPoP: this.proof(method, url, pass, nonce) }) };
+      const nonce = this.nonces.get(base), url = base + path, headers = { accept: 'application/json', ...more, ...(!open && { DPoP: this.proof(method, url, pass, nonce) }) };
       if (pass) headers.Authorization = `DPoP ${pass}`;
       if (form) headers['content-type'] = 'application/x-www-form-urlencoded'; else if (json) headers['content-type'] = 'application/json';
       let r, text;
@@ -136,23 +137,23 @@ class Account {
   }
 
   /* ---------- Passes ---------- */
-  // One for that service, got anew a little before it ends. fresh: the one before was refused.
-  async pass(service, fresh) {
+  // One for that service, got anew a little before it ends. fresh: the one before was refused. scope: 'seller', a pass of its own kind, kept apart.
+  async pass(service, fresh, scope) {
     if (!service) throw new Refused('off', 'That service isn’t set up here.');
-    const had = this.passes.get(service);
+    const kept = scope ? `${service} ${scope}` : service, had = this.passes.get(kept);
     if (had && had.then) return had;
     if (had && !fresh && had.until > Date.now()) return had.pass;
     const i = this.in(), w = this.where();
     if (!i) throw new Refused('signed_out', 'Not signed in to a Pylon account.');
-    const p = this.send(w.identity, 'POST', '/token', { form: { grant_type: 'refresh_token', refresh_token: i.renew, client_id: CLIENT, resource: service } }).then(({ status, data }) => {
+    const p = this.send(w.identity, 'POST', '/token', { form: { grant_type: 'refresh_token', refresh_token: i.renew, client_id: CLIENT, resource: service, ...(scope && { scope }) } }).then(({ status, data }) => {
       if ((this.in() || {}).renew !== i.renew) throw new Refused('signed_out', 'Signed out.'); // (the same sign-in: more() may have noted its way meanwhile)
       if (data.error === 'invalid_grant') { this.forget('removed'); throw new Refused('signed_out', FAULTS.removed); }
       if (status !== 200 || typeof data.access_token !== 'string') throw new Refused(data.error || 'wrong_answer', data.say || `Identity gave no pass for ${service}.`);
-      this.keepPass(service, data);
+      this.keepPass(kept, data);
       return data.access_token;
     });
-    this.passes.set(service, p);
-    p.catch(() => { if (this.passes.get(service) === p) this.passes.delete(service); });
+    this.passes.set(kept, p);
+    p.catch(() => { if (this.passes.get(kept) === p) this.passes.delete(kept); });
     return p;
   }
   keepPass(service, data) { this.passes.set(service, { pass: data.access_token, until: Date.now() + Math.max(5, (Number(data.expires_in) || 300) - 30) * 1000 }); }
@@ -162,6 +163,25 @@ class Account {
       const { status, data } = await this.send(service, method, path, { json, signal, open, pass: open ? '' : await this.pass(service, again) });
       if (status === 401 && !again && !open) continue;
       if (status >= 400) throw new Refused(data.error || 'wrong_answer', data.say || `It refused (${status}).`, { again: !!data.again, needs: data.needs, data });
+      return data;
+    }
+  }
+  // What only the seller of the services may look at, for an app of theirs (docs/APPS.md, needs: ["seller"]). service: 'identity', 'payment' or 'cloud';
+  // path: /seller…, and nothing else, however it's written; agent: who looks, which the service notes. Only looking: GET. → its answer.
+  // (A refusal is told by its word alone: what an app throws is kept in its log, and nothing of an answer may be.)
+  async seller(service, path, agent) {
+    const base = (Object.hasOwn(SELLS, service) && (this.where() || {})[service]) || '', p = String(path);
+    if (!Object.hasOwn(SELLS, service)) throw new Refused('misuse', `Ask one of ${Object.keys(SELLS).join(', ')}.`);
+    if (!base) throw new Refused('off', `${SELLS[service]} isn’t set up here.`);
+    const u = SELLER.test(p) ? new URL(base + p) : null;
+    if (!u || u.href.split('?')[0] !== base + p.split('?')[0]) throw new Refused('misuse', 'The path is /seller, /seller/… or /seller?…, in plain letters; values go after the “?”, through encodeURIComponent.');
+    const headers = { 'pylon-agent': flat(agent, 60).replace(/[^\x20-\x7e\xa0-\xff]/g, '?') || 'An app' };
+    for (let again = false; ; again = true) {
+      let pass; try { pass = await this.pass(base, again, 'seller'); } catch (e) { if (e.word === 'invalid_scope') throw new Refused('invalid_scope', 'This account isn’t a seller.'); throw e; }
+      const { status, data } = await this.send(base, 'GET', u.href.slice(base.length), { pass, headers });
+      if (status === 401 && !again) continue;
+      const word = /^[a-z_]{1,40}$/.test(data.error) ? data.error : 'refused';
+      if (status !== 200) throw new Refused(word, `${SELLS[service]} refused: ${word} (${status}).`, { status });
       return data;
     }
   }
