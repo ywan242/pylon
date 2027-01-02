@@ -23,7 +23,7 @@ const MAX_TEXT = 4 * 1024 * 1024;
 
 const size = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
 // A sheet opened by its path (?sheet=, as agents open them) has the bar it has in Sheets.
-$('bar').outerHTML = pageBar(fsheet ? { app: 'sheets', back: true, title: '', kbd: false } : { title: '' });
+$('bar').outerHTML = pageBar(fsheet ? { app: 'sheets', back: true, title: '', kbd: false } : fnote ? { app: 'notes', title: '' } : { title: '' });
 let inSheets = false; // whether it's one of Sheets' own
 const view = $('view');
 // One line about it: how many pages, lines or pixels, else its size; and when it changed.
