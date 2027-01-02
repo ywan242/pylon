@@ -399,7 +399,7 @@ function lib() {
     if (within(el, hit)) return !apart(el, hit);
     for (const label of el.labels || []) if (within(label, hit)) return !apart(label, hit);
     // Some controls put the visible caption in a separate layer over the button.
-    // Accept only passive content in a tight wrapper, never a second action or a popup.
+    // Keep captions in a tight wrapper, never a second control or a popup.
     const role = roleOf(el, getComputedStyle(el));
     const field = ['textbox', 'combobox', 'checkbox', 'searchbox', 'radio', 'switch'].includes(role) || el.tagName === 'SELECT';
     if (!field && !['button', 'clickable', 'link'].includes(role)) return false;
@@ -428,6 +428,16 @@ function lib() {
   function ownAt(el, px, py) {
     const top = topAt(el, px, py);
     return !!top && owns(el, top);
+  }
+  // A scripted caption can forward the press. Match the whole name, including
+  // at event time, and keep separately actionable elements out.
+  function sameCaption(el, layers) {
+    const layer = layers[layers.length - 1];
+    if (!layer) return false;
+    const words = clip(layer.innerText || layer.textContent, 121);
+    if (!words || words.endsWith('…') || words !== nameOf(el, roleOf(el, getComputedStyle(el)))) return false;
+    const named = '[aria-label],[aria-labelledby],[title],[alt]';
+    return !layer.matches(named) && !layer.querySelector(CONTROL + ',label,dialog,[role],[tabindex],[popover],[contenteditable],[jsaction],' + named);
   }
   // A custom checkbox can draw its tick on an unnamed sibling and toggle the
   // native box from that sibling's listener. Keep the same hit path guard.
@@ -613,18 +623,19 @@ function lib() {
     const layers = [], top = topAt(h, x - o.x, y - o.y);
     if (!top || overAt(h, x - o.x, y - o.y)) return covered ? 'covered' : 'moved';
     if (!owns(h, top, layers)) return covered ? { cover: coverOf(top, h) } : 'moved';
-    const tick = drawnTick(h, layers);
+    const tick = drawnTick(h, layers), caption = sameCaption(h, layers);
     let down = false; // it was on it when pressed: what the page does from there on is its own
     const f = (e) => {
       if (down && armed && !armed.stopped) return;
       const hit = e.composedPath()[0], now = [];
       const on = hit && hit.nodeType === 1 && owns(h, hit, now) &&
-        now.length === layers.length && now.every((n, i) => n === layers[i]) && (!tick || drawnTick(h, now));
+        now.length === layers.length && now.every((n, i) => n === layers[i]) &&
+        (!tick || drawnTick(h, now)) && (!caption || sameCaption(h, now));
       if (on && !(armed && armed.stopped) && stillIs(el, sig, true) !== 'other') down = true; else stop(e);
     };
     hold(win === window ? [[window, f]] : [[win, f], [window, stop]]);
     // A sibling that looks passive may have its own scripted click handler.
-    return layers.length && !tick ? { layers: layers.map(ref), cover: coverOf(top, h) } : '';
+    return layers.length && !tick && !caption ? { layers: layers.map(ref), cover: coverOf(top, h) } : '';
   }
   // What Enter presses: the button or link that has focus, or the button that sends the form of
   // the field that has it (r: the field, else the one with focus).
