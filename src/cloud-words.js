@@ -6,6 +6,7 @@ const money = (m) => { const n = Number(m) || 0; return `${n < 0 ? '-' : ''}$${(
 // “$5”, “5” or “5.50” → millionths; NaN: not an amount.
 const micros = (s) => (/^\$?\d{1,7}(\.\d{1,2})?$/.test(String(s)) ? Math.round(Number(String(s).replace('$', '')) * 1e6) : NaN);
 const fee = (m) => (Number(m) ? `${money(m)} a month` : 'free');
+const size = (n) => (n < 1000 ? `${n} B` : n < 1e6 ? `${(n / 1e3).toFixed(1)} kB` : `${(n / 1e6).toFixed(1)} MB`);
 const day = (s) => (s ? String(s).slice(0, 10) : '');
 const number = (n) => (n > 0 && n < 0.1 ? 'under 0.1' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 1 }));
 
@@ -22,6 +23,9 @@ const PAUSED = { user: 'by hand', card: 'its bill isn’t paid', move: 'it needs
 // Why it can't have the tier it needs.
 const WHY = { limit_reached: 'the monthly limit is too low for it', no_card: 'there’s no card on the account', card_failed: 'the last bill isn’t paid' };
 const why = (w) => WHY[w] || (w ? flat(w).replace(/_/g, ' ') : 'it wasn’t allowed');
+// Why a backup couldn't be made or put back.
+const NO = { damaged: 'the backup is damaged', refused: 'its provider refused' };
+const no = (w) => NO[w] || flat(w, 80) || 'no reason was given';
 const same = (t) => !Number(t.month_micros) && /^free$/i.test(t.tier || ''); // (the tier Free is free)
 const tierAt = (t) => `${flat(t.tier, 60)}${same(t) ? '' : ` (${fee(t.month_micros)})`}`;
 
@@ -47,9 +51,9 @@ const empty = (v) => v === null || v === undefined || v === '' || (typeof v === 
 // All about it: what an agent asks for first, then what this Pylon has no words for, as it came. mine: this Pylon's jkt.
 function all(x, mine) {
   const { name, kind, state: st, health, health_why, health_help: help, paused_for, tier, month_micros, used_percent, at_next_bill, move_stopped, held, fee_until, copy_until, data_goes, // (in its line)
-    use, includes, least_tier: least, when_full: top, next_bill: bill, next_tier: next, rate, address, links, ordered_by: by, id, ...more } = x;
+    use, includes, least_tier: least, when_full: top, next_bill: bill, next_tier: next, confirm, rate, address, links, ordered_by: by, id, ...more } = x;
   const on = st !== 'copy';
-  return [line(x), on && address && `Address: ${address}${HERE_ONLY.test(address) ? ' (a trial: it opens on this Mac only, for nobody else)' : ''}`, help && `What helps: ${flat(help)}`, (links || []).length && `Linked with: ${links.map((l) => flat(typeof l === 'string' ? l : l.name)).join(', ')}`,
+  return [line(x), on && confirm && `It waits for the user: ${flat(confirm.say)} Until ${flat(confirm.until, 16).replace('T', ' ')} UTC; without it, it’s removed and costs nothing.`, on && address && `Address: ${address}${HERE_ONLY.test(address) ? ' (a trial: it opens on this Mac only, for nobody else)' : ''}`, help && `What helps: ${flat(help)}`, (links || []).length && `Linked with: ${links.map((l) => flat(typeof l === 'string' ? l : l.name)).join(', ')}`,
     on && includes && `Its tier: ${amounts(includes)}${use && Object.keys(use).length ? `. Used: ${amounts(use)}` : ''}`,
     on && (next || top) && (next ? `Next tier: ${tierAt(next)}${next.includes ? `, ${amounts(next.includes)}` : ''}` : `No higher tier. Past this one ${full(top)}`),
     on && least && used_percent !== undefined && `Never goes below: ${flat(least, 60)}`, on && bill && `Next bill: ${day(bill)}`,
@@ -85,6 +89,9 @@ function told(e, asked, by) {
   const t = { near_tier: () => [`${n} has used ${number(e.used_percent)}% of its tier`, `${it} has used ${number(e.used_percent)}% of its tier ${flat(e.tier, 60)}. ${next ? `Full, it moves to ${tierAt(next)} by itself.` : `There’s no higher one: once it’s full, ${full(e.when_full)}.`} If that isn’t wanted, see what uses it up.`],
     tier: () => (e.by_itself ? [`${n} moved to ${flat(e.tier, 60)}, ${fee(e.month_micros)}`, `${it} moved by itself from ${flat(e.from, 60)} to ${tierAt(e)}, as its use needed it. The difference until the next bill goes on that bill. At a bill it goes down again by itself, once a whole month fits a lower tier.`] : null),
     move_stopped: () => [`${n} needs ${flat(next && next.tier, 60)} and can’t have it yet`, `${it} has outgrown its tier ${flat(e.tier, 60)} and needs ${next ? tierAt(next) : 'a higher one'}, but ${why(e.why)}. Until ${day(e.until)} it goes on as it is; then ${full(e.then)}. ${asked ? 'The user has a card for it in this conversation, which asks them: ask them nothing about it yourself, with pyl ask neither. Once they’ve done it, it' : 'Once that’s settled it'} moves by itself. Needing less helps too.`],
+    confirm: () => [`${n} waits for the bank`, `${it} is there, but the bank wants the user to confirm the payment${asked ? ', and they have a card for it in this conversation: ask them nothing about it yourself' : ': pyl cloud card opens the page'}. Once they’ve done it, it runs by itself. Otherwise it’s removed after ${flat(e.until, 16).replace('T', ' ')} UTC and costs nothing.`],
+    backup_failed: () => [`${n} couldn’t be backed up`, `${it} couldn’t be backed up: ${no(e.why)}. It runs on as it was. The backups it has: pyl cloud backups ${n}.`],
+    restore_failed: () => [`The backup of ${n} couldn’t be put back`, `${it} is as it was before: a backup couldn’t be put back (${no(e.why)}). Another one: pyl cloud backups ${n}.`],
     tier_full: () => [`${n} is at the end of its top tier`, `${it} has filled its top tier${e.tier ? ` ${flat(e.tier, 60)}` : ''}: ${full(e.when_full)}. Less use helps, or what’s stored there deleted.`],
     held: () => (e.held ? [`${n}: ${HELD[e.held] || flat(e.held)}`, `${it} is held back: ${HELD[e.held] || flat(e.held)}. pyl cloud show ${n} says why.`] : [`${n} works in full again`, `${it} is no longer held back.`]),
     data_goes_soon: () => [`The data of ${n} goes on ${day(e.date)}`, `${it} has been paused for weeks as its bill isn’t paid. On ${day(e.date)} its data goes for good. Tell the user now. pyl cloud card asks them for a card; pyl cloud open ${n} can’t read it while it’s paused.`] }[e.what];
@@ -92,4 +99,4 @@ function told(e, asked, by) {
   return r && { text: r[0], full: `[From Pylon, not the user] ${r[1]}${end}` };
 }
 
-module.exports = { flat, money, micros, fee, day, amounts, tierAt, why, full, from, offer, line, all, paidNow, bill, bills, card, nextBill, limit, told };
+module.exports = { flat, size, no, money, micros, fee, day, amounts, tierAt, why, full, from, offer, line, all, paidNow, bill, bills, card, nextBill, limit, told };

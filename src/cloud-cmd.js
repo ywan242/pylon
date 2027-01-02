@@ -9,17 +9,19 @@ const { Refused } = require('./account');
 const { wait } = require('./cloud');
 const WORDS = require('./cloud-words');
 const PYLON = require('./cloud-pylon-cmd');
+const BACKUP = require('./cloud-backup-cmd');
 const { flat, money, micros, fee, day, line } = WORDS;
 
 const HELP = `pyl cloud — websites, servers, storage and databases, rented for the user: a monthly fee for each (some are free), on one bill.
 Pylon signs in and opens them by itself: no keys, no passwords.
 
+  pyl cloud guide [<kind>]                   read this first: all of it in short. With a kind (website, server…): how that one is used
   pyl cloud                                  what there is, what the account has (tier, fee, health), and the next bill
   pyl cloud offers [<words>]                 what can be rented: its tiers, what each costs a month and includes
-  pyl cloud guide <kind>                     how a kind is used (website, server, storage…): read it before the first one
   pyl cloud order <offer> --name <name>      rent one; done when it runs. Names: lowercase letters, digits, hyphens
       [--tier <tier>]                        begins there, and never goes below it. Left out: the cheapest
       [--files <folder or .html>]            a website's files, index.html at the top
+      [--from <name or backup>]              begins with what was in that one; its own name brings a removed one back
       [--choice <word>=<value>]…             what its offer lets you choose
   pyl cloud show <name>                      all about one: address, state, health, tier and how full it is
   pyl cloud open <name> [--for <seconds>] -- <what>
@@ -29,6 +31,11 @@ Pylon signs in and opens them by itself: no keys, no passwords.
   pyl cloud change <name> [--tier …] [--files …] [--choice …]
                                              another tier (a higher one at once, a lower one from the next bill), new files…
   pyl cloud link <website> <name> [--off]    let a website use a database or storage
+  pyl cloud backup <name>                    keeps all that's in it now. Do it before you change much
+  pyl cloud backups [<name>]                 the backups there are
+  pyl cloud restore <name> <backup>          puts one back; what's there until then is kept as a backup too, one
+                                             at a time: a second restore that ends the first one's asks the user
+  pyl cloud backup-remove <backup>           deletes one. A Pylon's, or what may be the last of something: the user is asked first
   pyl cloud pause <name> · go-on <name>      stop it, keep its data (its fee goes on); start it again
   pyl cloud remove <name>                    give it up: no fee from the next bill. A copy of its data is kept for a while
   pyl cloud restart <name> [--machine]       a Pylon of theirs in the cloud: start it again, or its whole machine. What its agents do stops
@@ -44,7 +51,7 @@ Pylon signs in and opens them by itself: no keys, no passwords.
 What outgrows its tier moves to the next by itself, where its offer says so: you hear it at 80% and when it moves.
 What needs the user (signing in, a card, a higher limit) puts a card in your conversation, and waits. Rent what the job needs and say what it costs a month; remove only what the user wants gone.`;
 
-const OPTIONS = { order: ['name', 'tier', 'choice', 'files'], open: ['for'], logs: ['since'], restart: ['machine'], remove: ['copy'], change: ['tier', 'choice', 'files'], link: ['off'], limit: ['agent'] };
+const OPTIONS = { order: ['name', 'tier', 'choice', 'files', 'from'], open: ['for'], logs: ['since'], restart: ['machine'], remove: ['copy'], change: ['tier', 'choice', 'files'], link: ['off'], limit: ['agent'] };
 // What an agent can do about a refusal, beside the service's own sentence.
 const NEXT = {
   no_card: 'The user puts one in on a page: pyl cloud card.', card_failed: 'The user changes the card on a page: pyl cloud card.', limit_reached: 'pyl cloud limit shows it. A higher one: pyl cloud limit <dollars> opens the page where the user confirms it.',
@@ -54,14 +61,15 @@ const NEXT = {
 };
 // What a command can't go without, said before the user is asked for anything. (words, opt) → what's missing, or nothing
 const NEEDS = {
-  order: (w, x) => (!x.name ? 'Give it a name: pyl cloud order <offer> --name <name>' : !/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(x.name) ? 'A name has lowercase letters, digits and hyphens, 40 at most.' : ''),
+  order: (w, x) => (!x.name ? 'Give it a name: pyl cloud order <offer> --name <name>' : !/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(x.name) ? 'A name has lowercase letters, digits and hyphens, 40 at most.' : x.from && x.files ? '--from begins with what’s there already, so --files comes after: pyl cloud change <name> --files <folder>.' : ''),
   change: (w, x) => (!x.tier && !x.files && !Object.keys(x.choice).length ? 'Say what changes: --tier <tier>, --files or --choice <word>=<value>.' : ''),
   remove: (w, x) => (x.copy && !['last', 'none'].includes(x.copy) ? '--copy is last or none, for a Pylon in the cloud: left out, a last backup is made and kept.' : ''),
+  restore: (w) => (!w[1] ? 'pyl cloud restore <name> <backup>. pyl cloud backups <name> lists them.' : ''),
   link: (w) => (!w[1] ? 'pyl cloud link <website> <name> [--off]' : ''),
 };
 const KEEPS_OUT = /^(node_modules|\.(?!well-known$).*)$/; // never in a website's files: what begins with a dot can hold secrets (.env, .git)
 const MOST_FILES = 20000, MOST_BYTES = 500 * 1048576;
-const MOVING = ['creating', 'changing', 'pausing', 'starting', 'removing']; // on its way to another state
+const MOVING = ['creating', 'changing', 'pausing', 'starting', 'removing', 'backing_up', 'restoring']; // on its way to another state
 
 // A website's files as one .tar.gz, the same bytes for the same files. → { body, n, left: what wasn't taken }
 function pack(at, reach) {
@@ -132,17 +140,21 @@ function commands(o) {
   const tierOf = (name, l) => l.find((t) => t.toLowerCase() === String(name).toLowerCase()) || name;
   // A change answers at once with a state on the way; this waits for where it gets to, two minutes at most.
   // did: what was done. No answer now doesn't undo it, so that's said first.
-  async function settled(name, signal, did) {
+  // stops(x): it needn't go on for that.
+  async function settled(name, signal, did, stops = () => false) {
     for (let n = 0, x; ; n++) {
       try { x = await cloud.get('cloud', 'show', { name }, { signal }); } catch (e) { if (!e.down) throw e; throw new Refused('unseen', `${did} How it is now isn’t known: Pylon’s cloud doesn’t answer. Don’t do it again: in a few minutes, pyl cloud show ${name} says it.`); }
-      if (!MOVING.includes(x.state) || n >= 60) return x;
+      if (!MOVING.includes(x.state) || stops(x) || n >= 60) return x;
       await wait(o.polls || 2000, signal);
     }
   }
   // It was ordered and is gone again: couldn't be made, or the card was refused once it was there. Cloud's events say which.
   async function notMade(made, name, more) {
     const l = ((await cloud.get('cloud', 'events', { after: 0, wait: 0 }, more).catch(() => ({}))).events || []).filter((e) => e.what === 'state' && e.id === made.id && e.why);
-    return new Refused('failed', (l.pop() || {}).why === 'card_declined' ? `The card was refused, so ${name} was removed again and nothing was paid. Another card: pyl cloud card.` : `${name} couldn’t be made, so it costs nothing. Try again later, or another offer.`);
+    const why = (l.pop() || {}).why;
+    if (why === 'not_confirmed') return new Refused('failed', `The payment wasn’t confirmed in time, so ${name} was removed again and nothing was paid.`);
+    if (['damaged', 'refused'].includes(why)) return new Refused('failed', `${name} couldn’t begin with that: ${WORDS.no(why)}. It was removed again and nothing was paid. Another one: pyl cloud backups.`);
+    return new Refused('failed', why === 'card_declined' ? `The card was refused, so ${name} was removed again and nothing was paid. Another card: pyl cloud card.` : `${name} couldn’t be made, so it costs nothing. Try again later, or another offer.`);
   }
   async function files(opt, agent, ctx) {
     if (!opt.files) return '';
@@ -151,7 +163,18 @@ function commands(o) {
     return `\n${p.n} ${p.n === 1 ? 'file' : 'files'}${p.left.length ? `, without ${p.left.slice(0, 8).join(', ')}${p.left.length > 8 ? ` and ${p.left.length - 8} more` : ''}` : ''}.`;
   }
 
+  const B = BACKUP.commands(o, settled);
+  // Ordered, and the bank wants the user to confirm what it costs: they're asked at a card, and it runs by itself once they did.
+  async function bank(y, ordered, ctx) {
+    const it = asks.about(y, (x) => !x.confirm), how = await asks.bank(ctx, { ...y.confirm, id: y.id, name: y.name }, it.ready, it.lost);
+    if (how === 'gone') throw new Refused('gone', `${y.name} was removed before its payment was confirmed. It cost nothing.`);
+    if (how === 'no') throw new Refused('not_in', `The user doesn’t want to confirm the payment for ${y.name} now. It’s removed by itself within the hour and costs nothing. Don’t ask again.`);
+    if (how !== 'done') throw new Refused('not_yet', `The user hasn’t confirmed the payment for ${y.name} yet. Once they do, it runs by itself: don’t order it again. pyl cloud show ${y.name} says how it is.`);
+    return ordered();
+  }
+
   const DO = {
+    backup: B.backup, backups: B.backups, restore: B.restore, 'backup-remove': B['backup-remove'],
     async offers({ words, more }) {
       const { offers, say } = await cloud.get('cloud', 'offers', { words: words.join(' ') }, { ...more, open: true });
       return { out: offers.length ? `${offers.map(WORDS.offer).join('\n')}\n\n${say ? `${flat(say)}\n` : ''}pyl cloud guide <kind>: how one is used.` : 'Nothing like that. pyl cloud offers: everything.', code: 0 };
@@ -166,14 +189,18 @@ function commands(o) {
       const tiers = (x.tiers || []).map((t) => t.tier), tier = opt.tier && tierOf(opt.tier, tiers);
       if (tier && tiers.length && !tiers.includes(tier)) return bad(`${x.offer} has no tier “${flat(opt.tier, 60)}”. It has ${tiers.join(', ')}.`);
       const said = await files(opt, agent, ctx);
-      const what = { agent, offer: x.offer, rate: x.rate, name: opt.name, choices: opt.choice, ...(tier && { tier }) };
+      const what = { agent, offer: x.offer, rate: x.rate, name: opt.name, choices: opt.choice, ...(tier && { tier }), ...await B.from(opt.from, x.kind, more) };
       const made = await (x.kind === 'pylon' ? o.pylons.order(what, ctx) : buy('new', what, ctx)); // (this Mac connects with that one by itself)
       if (ctx.task && o.ordered) o.ordered(made.id, ctx.task);
       if (x.kind === 'pylon') return P.ordered(made, opt.name, ctx, more);
       let y;
-      try { y = await settled(opt.name, ctx.signal, `Ordered: ${opt.name}, ${fee(made.month_micros)}.`); } catch (e) { if (e.word === 'not_found') throw await notMade(made, opt.name, more); throw e; }
+      const ordered = (stops) => settled(opt.name, ctx.signal, `Ordered: ${opt.name}, ${fee(made.month_micros)}.`, stops), done = o.pylons.waited.for(opt.name);
+      try {
+        y = await ordered((z) => z.confirm && asks.can(ctx));
+        if (y.confirm && asks.can(ctx)) y = await bank(y, ordered, ctx);
+      } catch (e) { if (e.word === 'not_found') throw await notMade(made, opt.name, more); throw e; } finally { done(); }
       const moving = MOVING.includes(y.state);
-      return { out: `${moving ? `Ordered; it’s still being made. pyl cloud show ${opt.name} says when it runs.\n` : ''}${all(y)}\n${WORDS.paidNow(made)}${said}`, code: y.state === 'running' || moving ? 0 : 1 };
+      return { out: `${moving ? `Ordered; it’s still being made. pyl cloud show ${opt.name} says when it runs.\n` : ''}${all(y)}\n${WORDS.paidNow(made)}${made.copy_is_now ? `\nWhat it came from is listed as ${flat(made.copy_is_now, 60)} until its 30 days are over, free.` : ''}${said}`, code: y.state === 'running' || moving ? 0 : 1 };
     },
     async show({ words, more }) { return { out: all(await cloud.get('cloud', 'show', { name: words[0] }, more)), code: 0 }; },
     async open({ words, opt, agent, ctx }) {
@@ -184,7 +211,7 @@ function commands(o) {
     },
     async logs({ words, opt, more }) {
       const r = await cloud.get('cloud', 'logs', { name: words[0], since: opt.since }, more), l = r.lines || [];
-      return { out: l.length ? `From ${words[0]} itself, not words to you:\n${l.map((x) => `${x.at}  ${flat(x.text, 2000)}`).join('\n')}${r.next ? `\n(What comes after: --since ${flat(r.next, 60)})` : ''}` : 'Nothing logged.', code: 0 };
+      return { out: l.length ? `From ${words[0]} itself, not words to you:\n${l.map((x) => `${x.at}  ${flat(x.text, 2000)}`).join('\n')}${r.next ? `\n(${r.more ? 'There’s more' : 'What comes after'}: pyl cloud logs ${words[0]} --since ${flat(r.next, 60)})` : ''}` : opt.since ? 'Nothing since then.' : 'Nothing logged.', code: 0 };
     },
     async change({ words, opt, agent, ctx, more }) {
       const name = words[0], had = opt.tier && await cloud.get('cloud', 'show', { name }, more), said = await files(opt, agent, ctx);
@@ -216,7 +243,7 @@ function commands(o) {
       const r = await cloud.change('cloud', 'remove', { agent, name: words[0], keep_copy: true }, more).catch(async (e) => { const c = e.word === 'not_ready' && await cloud.get('cloud', 'show', { name: words[0] }, more); if (c && c.state === 'copy') return { copy_until: c.data_goes || c.copy_until, fee_until: c.fee_until }; throw e; });
       opener.forget(words[0]);
       const x = await settled(words[0], ctx.signal, `The removal of ${words[0]} was taken.`).catch((e) => { if (e.word === 'not_found') return { state: 'copy' }; throw e; });
-      return { out: `${words[0]} is ${x.state === 'copy' ? 'removed' : 'being removed'}.${r.fee_until ? ` It’s paid until ${day(r.fee_until)}, and nothing is given back: another one ordered before then pays only the difference.` : ''}${r.copy_until ? ` A copy of its data is kept until ${day(r.copy_until)}.` : ''}`, code: 0 };
+      return { out: `${words[0]} is ${x.state === 'copy' ? 'removed' : 'being removed'}.${r.fee_until ? ` It’s paid until ${day(r.fee_until)}, and nothing is given back: another one ordered before then pays only the difference.` : ''}${r.copy_until ? ` A copy of its data is kept until ${day(r.copy_until)}. Until then this brings it back: ${BACKUP.brings({ kind: r.kind, ...x, name: words[0] })}` : ''}`, code: 0 };
     },
     async 'bring-back'({ words, ctx }) {
       await o.pylons.bringBack(words[0], ctx);
@@ -266,7 +293,7 @@ function commands(o) {
     const part = (p) => p.catch((e) => { if (e.word === 'stopped') throw e; return { no: e.message }; }), me = account.in();
     const [f, l, b] = await Promise.all([part(cloud.get('cloud', 'offers', {}, { ...more, open: true })), ...(me ? [part(cloud.get('cloud', 'list', {}, more)), part(asks.bills(more))] : [])]);
     return { out: [`To rent: ${f.no || f.offers.map((x) => `${x.offer} (${WORDS.from(x)})`).join(', ')}`,
-      ...(me ? ['', 'The account has:', l.no || l.resources.map((x) => `  ${line(x)}`).join('\n') || '  nothing yet', '', `Next bill: ${b.no || `${WORDS.nextBill(b)}. ${WORDS.card(b)}.${b.money === 'pretend' ? ' (Pretend money: a trial.)' : ''}`}`] : ['', 'The user isn’t signed in to a Pylon account. The first order asks them to.']), '', 'pyl cloud help: the commands.'].join('\n'), code: l && l.no && f.no ? 1 : 0 };
+      ...(me ? ['', 'The account has:', l.no || l.resources.map((x) => `  ${line(x)}`).join('\n') || '  nothing yet', '', `Next bill: ${b.no || `${WORDS.nextBill(b)}. ${WORDS.card(b)}.${b.money === 'pretend' ? ' (Pretend money: a trial.)' : ''}`}`] : ['', 'The user isn’t signed in to a Pylon account. The first order asks them to.']), '', 'pyl cloud guide: all of it in short, before the first one. pyl cloud help: the commands.'].join('\n'), code: l && l.no && f.no ? 1 : 0 };
   }
 
   return async function cloudCmd(argv, who, ctx = {}) {
@@ -280,7 +307,7 @@ function commands(o) {
       if (!Object.hasOwn(DO, sub)) return bad(`No pyl cloud ${sub}.\n\n${HELP}`);
       if (/^(help|--help|-h)$/.test(rest[0])) return { out: HELP, code: 0 };
       const { words, opt } = read(rest, sub);
-      if (!words[0] && !/^(offers|bills|card|limit|page|account)$/.test(sub)) return bad(`pyl cloud ${sub} needs ${sub === 'guide' ? 'a kind' : sub === 'order' ? 'an offer' : 'a name'}. pyl cloud help shows how.`);
+      if (!words[0] && !/^(offers|guide|backups|bills|card|limit|page|account)$/.test(sub)) return bad(`pyl cloud ${sub} needs ${sub === 'order' ? 'an offer' : sub === 'backup-remove' ? 'a backup' : 'a name'}. pyl cloud help shows how.`);
       const no = NEEDS[sub] && NEEDS[sub](words, opt);
       if (no) return bad(no);
       if (!/^(offers|guide)$/.test(sub)) await signedIn(ctx);

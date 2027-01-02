@@ -48,7 +48,7 @@ function told(e, by) {
 
 /* ---------- Told once ---------- */
 // What a command waits for is in its answer, so its agent isn't told it as an event too, whichever of the two comes first.
-const ONCE = ['ready', 'needs_key', 'remove_failed'], SOON = 2 * 60000; // (the event comes that much later, at most)
+const ONCE = ['ready', 'needs_key', 'remove_failed', 'backup_failed', 'restore_failed', 'confirm'], SOON = 2 * 60000; // (the event comes that much later, at most)
 class Waited {
   constructor() { this.on = new Set(); this.said = new Map(); }
   // → done(): it waits no longer. said(id, what): that's in its answer.
@@ -140,7 +140,7 @@ function commands(o) {
       } else {
         if (!asks.can(ctx)) throw new Refused('not_yet', 'Only the user can say that nothing new is kept, on a card in a conversation.');
         let gone = false;
-        const b = ((x.machine || {}).backup || {}).last, how = await asks.stands(ctx, { what: `remove ${x.id} ${opt.copy}`, still: true, said: `Removed ${name}`, done: `You removed ${name}`,
+        const b = ((x.machine || {}).backup || {}).last, how = await asks.stands(ctx, { what: `remove ${x.id} ${opt.copy}`, still: true, here: true, said: `Removed ${name}`, done: `You removed ${name}`,
           view: () => ({ title: keep ? `Remove ${name} without a new backup?` : `Remove ${name} and keep nothing?`, detail: keep ? `What changed since the last backup${b ? ` (${day(b)})` : ''} is lost.` : 'Everything in it goes, its backups too. It can’t be brought back.', label: 'Remove it' }),
           // (By its name: another may have it, when the card was open long.)
           open: async () => { const now = await show(name).catch((e) => { if (e.word === 'not_found') return {}; throw e; }); gone = now.id !== x.id || now.state === 'copy'; if (gone) throw new Refused('not_found', `${name} is gone already.`); r = await go(); }, ready: () => !!r, gone: () => gone });

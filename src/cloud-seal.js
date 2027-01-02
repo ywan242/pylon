@@ -2,7 +2,6 @@
 // What a rented machine and the Pylon that ordered it seal to each other, past Cloud (docs/CLOUD-PYLON.md): JWE with ECDH-ES on
 // P-256 and A256GCM, as the machine's own half writes it (server/daemon/signed.js). Only who has the private half opens one.
 const crypto = require('crypto');
-const { signed } = require('./cloud-open');
 
 const b64 = (v) => Buffer.from(v).toString('base64url');
 const un = (s) => Buffer.from(String(s || ''), 'base64url');
@@ -11,6 +10,15 @@ function point(k) {
   const { kty, crv, x, y } = k || {};
   if (kty !== 'EC' || crv !== 'P-256' || ![x, y].every((v) => /^[\w-]{43}$/.test(v || ''))) throw new Error('Not a P-256 key.');
   return { kty, crv, x, y };
+}
+// What's signed in a JWT, if that key signed it; else null.
+function signed(token, jwk) {
+  try {
+    const [h, b, s] = String(token).split('.');
+    if (json(h).alg !== 'ES256') return null;
+    const key = crypto.createPublicKey({ key: typeof jwk === 'string' ? JSON.parse(jwk) : jwk, format: 'jwk' });
+    return crypto.verify('sha256', Buffer.from(`${h}.${b}`), { key, dsaEncoding: 'ieee-p1363' }, un(s)) ? JSON.parse(un(b)) : null;
+  } catch (e) { return null; }
 }
 // A key's own number (RFC 7638): the same everywhere.
 const thumb = (k) => { const { crv, kty, x, y } = point(k); return crypto.createHash('sha256').update(JSON.stringify({ crv, kty, x, y })).digest('base64url'); };
@@ -43,12 +51,21 @@ function open(sealed, priv) {
   return Buffer.concat([d.update(un(body)), d.final()]).toString();
 }
 
+// An answer, closed with the secret that went with the question (`dir`) → the text. Throws like open.
+function openWith(sealed, secret) {
+  const [head, , iv, body, tag] = String(sealed).split('.'), h = json(head);
+  if (h.alg !== 'dir' || h.enc !== 'A256GCM') throw new Error('Sealed in another way.');
+  const d = crypto.createDecipheriv('aes-256-gcm', un(secret), un(iv), { authTagLength: 16 });
+  d.setAAD(Buffer.from(head)).setAuthTag(un(tag));
+  return Buffer.concat([d.update(un(body)), d.final()]).toString();
+}
+
 // What a machine says others seal to (show's key_for: { server, key, seal }) → that public key, or null: not signed by this
-// machine's own key, another machine's, or over.
-function sealOf(k) {
+// machine's own key, another machine's, or over. late: over is fine, as the machine says so itself and sends its new one.
+function sealOf(k, { late } = {}) {
   try {
     const jwk = point(k.key), s = signed(k.seal, jwk);
-    if (!s || json(String(k.seal).split('.')[0]).typ !== 'pylon-seal+jwt' || !k.server || s.iss !== k.server || !(Date.parse(s.until) > Date.now())) return null;
+    if (!s || json(String(k.seal).split('.')[0]).typ !== 'pylon-seal+jwt' || !k.server || s.iss !== k.server || (!late && !(Date.parse(s.until) > Date.now()))) return null;
     return s.seal.kid === thumb(s.seal) ? point(s.seal) : null;
   } catch (e) { return null; }
 }
@@ -63,4 +80,4 @@ function typed(s) {
   return t.length === 28 && [...t].every((c) => ABC.includes(c)) ? fours(t) : '';
 }
 
-module.exports = { pair, thumb, seal, sealedTo, open, sealOf, newKey, typed };
+module.exports = { signed, pair, thumb, seal, sealedTo, open, openWith, sealOf, newKey, typed };
