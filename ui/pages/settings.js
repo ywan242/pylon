@@ -356,7 +356,7 @@ document.addEventListener('focusout', (e) => { if (e.target.dataset && e.target.
 /* ---------- Sharing ---------- */
 function renderSharing() {
   let h = head('Sharing');
-  h += '<div class="group">' + row('Relay', 'Leave empty to use Pylon’s.', `<input class="ui-field mono" data-set-text="shareRelay" value="${esc(S.s.shareRelay)}" placeholder="https://relay.pylonapp.dev" spellcheck="false" aria-label="Relay address">`)
+  h += '<div class="group">' + row('Relay', 'Leave empty to use Pylon’s.', `<input class="ui-field mono" data-set-text="shareRelay" value="${esc(S.s.shareRelay)}" placeholder="https://relay.runpyl.com" spellcheck="false" aria-label="Relay address">`)
     + row('Open a shared link', '', btn('Paste link', 'share-paste', {}, 'small')) + '</div>';
   $('sharing').innerHTML = h;
 }

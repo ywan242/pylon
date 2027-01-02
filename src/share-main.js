@@ -8,7 +8,7 @@ const { mergeText } = require('./merge-text');
 const { makeAppShare } = require('./app-share');
 const { makeCatalog } = require('./catalog');
 const SHUT = require('./shut');
-const { parseInvite } = require('./link');
+const { parseInvite, OLD_RELAY } = require('./link');
 const SHARE = require('./shared');
 const SCR = require('./screens');
 const USE = require('./usage');
@@ -225,7 +225,7 @@ function connectPage(t, url, clicked) {
   const r = t && tabs && devices && devices.linkOpened(url);
   if (!r || devices.there || !(tabs.active === t || (clicked && paneNow() === t && t.wc.isFocused()))) return;
   const own = process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY;
-  if (!clicked && ![RELAY, own].some((x) => x.replace(/\/+$/, '') === r.L.relay)) return;
+  if (!clicked && ![RELAY, OLD_RELAY, own].some((x) => x.replace(/\/+$/, '') === r.L.relay)) return;
   offerConnect(url, true);
 }
 // An invitation to someone's project (src/visit.js), opened: asked once, and only Add uses it up. page: a page here has that
@@ -249,7 +249,7 @@ function offerVisit(link, page) {
   const L = visits && parseInvite(link), own = String(process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY).replace(/\/+$/, '');
   if (!L) return false;
   L.from = SHARE.first(L.from);
-  if ((!/^https:/.test(L.relay) || page) && ![RELAY, own].includes(L.relay)) return false;
+  if ((!/^https:/.test(L.relay) || page) && ![RELAY, OLD_RELAY, own].includes(L.relay)) return false;
   if (Date.now() - (linksOffered.get(link) || 0) < 5000) return true;
   linksOffered.set(link, Date.now());
   if (!page) bringUp();

@@ -37,7 +37,7 @@ const TRACE = [];
 function trace(what, ...a) {
   try { TRACE.push(`${new Date().toISOString().slice(5, 19).replace('T', ' ')}  [${what}] ${a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')}`.slice(0, 2000)); LOG.add('did', TRACE[TRACE.length - 1].slice(16)); if (TRACE.length > 500) TRACE.shift(); } catch (e) { /* */ }
 }
-const RELAY = 'https://relay.pylonapp.dev'; // Pylon's own relay (relay/server.js on Pylon's server)
+const RELAY = 'https://relay.runpyl.com'; // Pylon's own relay (relay/server.js on Pylon's server; its name before: OLD_RELAY, src/link.js)
 // Pylon's apps that have a page of their own (browser://<app>/?id=…), pinned like a connection's.
 const APP_PAGES = new Set(['notes', 'calendar', 'files', 'sheets', 'designs', 'dashboards', 'videos', 'cards']);
 

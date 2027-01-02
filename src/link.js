@@ -626,6 +626,8 @@ function unpack(v) {
 }
 
 // A link's address without what's after its #, for what's written down (tabs, history).
+// The same relay under the name it had until 2027: links, shares and phones from before still come by it.
+const OLD_RELAY = 'https://relay.pylonapp.dev';
 const linkBare = (url) => (parseConnect(url) || parseInvite(url) ? String(url).replace(/#.*$/, '') : url);
 
-module.exports = { linkBare, pack, unpack, Offer, join, LinkOffer, joinLink, makeLink, parseConnect, makeInvite, parseInvite, LINK_MS, Link, Room, seals: { b64u, un, rand, sha, derive, seal, open }, makeCode, cleanCode, isCode, deviceName };
+module.exports = { OLD_RELAY, linkBare, pack, unpack, Offer, join, LinkOffer, joinLink, makeLink, parseConnect, makeInvite, parseInvite, LINK_MS, Link, Room, seals: { b64u, un, rand, sha, derive, seal, open }, makeCode, cleanCode, isCode, deviceName };
