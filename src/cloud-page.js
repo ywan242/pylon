@@ -9,6 +9,7 @@ const { SURE } = require('./moving-ws');
 const LONG = 30 * 60000; // how long something begun in the browser is waited for
 const PAGES = ['claude.ai', 'claude.com', 'anthropic.com', 'openai.com', 'chatgpt.com']; // where an AI's sign-in may be
 const AIS = ['claude', 'codex'];
+const NOT_THEIRS = 'That isn’t the AI’s own page, so Pylon didn’t open it.';
 const NEXT = ['setting_up', 'starting', 'restoring']; // (on its way)
 // A sign-in page that came from another machine: only ever the AI's own.
 const mayOpen = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && !x.username && !x.password && !x.port && PAGES.some((h) => x.hostname === h || x.hostname.endsWith(`.${h}`)); } catch (e) { return false; } };
@@ -20,12 +21,16 @@ class CloudPage {
   constructor(o) {
     this.o = o; this.offers = null; this.offersAt = 0; this.offersFault = ''; this.want = null; this.said = ''; this.last = ''; // (the last one ordered here)
     this.ais = new Map(); this.going = new Map(); this.wrong = new Map(); this.timer = null; this.was = ''; this.stepping = false;
+    this.notTheirs = new Set(); // '<connection> <ai>': its sign-in gave a page that isn't the AI's own
+    this.mute = new Map(); // one being removed → since when it doesn't answer
     this.count = new Map(); // a connection → how many agents are there
   }
   movable() { return this.o.move('move-able'); }
   moves(home) { return this.o.move('moves', home); }
   carry(home, ids, dir, keysSeen) { return ids.length ? this.o.move('move-ws', { home, ws: ids, dir, keysSeen }) : null; }
   async lookThere(home) { const n = await this.o.move('move-there', home); this.count.set(home, n); return n; }
+  // What is only there, by its own answer: without one it throws.
+  async leftThere(home) { const n = await this.o.move('move-left', home); if (!n || !(n.agents >= 0) || !(n.projects >= 0)) throw new Error('no answer'); return n; }
   rows() { return this.o.pylons.view().list; }
   row(id) { return this.rows().find((r) => r.id === id) || null; }
   // What this Mac keeps about one (the sealed file, cloud-keys.js).
@@ -47,20 +52,23 @@ class CloudPage {
   // order: { name, from, waits: '' (on its way), 'account', 'card', 'bill' or 'limit' (to: of how much), opened }
   view() {
     const v = this.o.pylons.view(), w = this.want;
-    return { on: true, down: v.down, at: v.at, signedIn: !!this.o.account.in(), main: this.main(), offers: this.offers, offersFault: this.offersFault, movable: this.movable(), said: this.said, last: this.last,
+    return { on: true, down: v.down, at: v.at, signedIn: !!this.o.account.in(), main: this.main(), any: this.any(), offers: this.offers, offersFault: this.offersFault, movable: this.movable(), said: this.said, last: this.last,
       order: w ? { title: shownName(w.name), from: w.was || '', waits: w.waits, to: w.to ? money(w.to) : '', opened: !!w.opened } : null,
       list: v.list.map((r) => this.more(r)) };
   }
   more(r) {
     const m = this.kept(r.id) || {};
-    return { ...r, fee: money(r.month || 0), ais: this.aisOf(r), chosen: this.choice(m), moves: r.home ? this.moves(r.home) : [], there: this.count.get(r.home) || 0, leaving: m.leaving ? { left: m.left || 0, off: !!m.off } : null, wrong: this.wrong.get(r.id) || '' };
+    return { ...r, fee: money(r.month || 0), ais: this.aisOf(r), chosen: this.choice(m), moves: r.home ? this.moves(r.home) : [], there: this.count.get(r.home) || 0, leaving: m.leaving ? { left: m.left || 0, projects: m.leftProjects || 0, off: !!m.off } : null, wrong: this.wrong.get(r.id) || '' };
   }
   choice(m) { if (!(m.move || []).length) return []; const l = this.movable(); return (m.move || []).map((id) => l.find((x) => x.ws === id)).filter(Boolean); }
   main() { const a = this.o.main(); return AIS.includes(a) ? a : 'claude'; }
+  // Their AI can't be signed in there from here: then any of the two will do.
+  any() { return !AIS.includes(this.o.main()); }
+  aiReady(home) { const x = this.ais.get(home) || {}; return (this.any() ? AIS : [this.main()]).some((id) => (x[id] || {}).signedIn); }
   aisOf(r) {
     const x = this.ais.get(r.home);
     if (!x) return null;
-    return Object.fromEntries(AIS.map((id) => [id, { ...(x[id] || {}), here: !!this.going.get(`${r.home} ${id}`) }]));
+    return Object.fromEntries(AIS.map((id) => [id, { ...(x[id] || {}), here: !!this.going.get(`${r.home} ${id}`), ...(this.notTheirs.has(`${r.home} ${id}`) && { said: NOT_THEIRS }) }]));
   }
   // For the left panel and the menu of devices. state: '' (it runs), 'setup', 'paused', 'down' or 'back' (it waits for the key).
   side() {
@@ -74,7 +82,7 @@ class CloudPage {
   }
   // Its workspaces wait for the user: to sign an AI in there, or to say whether files that may hold keys go too.
   stuck(x) { return !!x.home && x.state === 'running' && (x.moves.some((m) => m.state !== 'done' && SURE.test(m.err)) || this.unsigned(x)); }
-  unsigned(x) { return x.chosen.length > 0 && !!x.ais && !x.ais[this.main()].signedIn && !x.ais[this.main()].going; }
+  unsigned(x) { return x.chosen.length > 0 && !!x.ais && !this.aiReady(x.home) && !AIS.some((id) => x.ais[id].going); }
   told() {
     this.o.tell();
     const s = JSON.stringify(this.side());
@@ -84,6 +92,7 @@ class CloudPage {
   /* ---------- Going on by itself ---------- */
   // Something changed at Cloud, in the account or in a move (account-main.js). What's next, if anything.
   changed() {
+    if (!this.want || !this.want.busy) this.found();
     this.told();
     if (this.stepping) return;
     this.stepping = true;
@@ -96,7 +105,7 @@ class CloudPage {
       if (m.leaving) { await this.leave(r, m); continue; }
       if (!(m.move || []).length) continue;
       await this.lookAi(r.home);
-      if (!((this.ais.get(r.home) || {})[this.main()] || {}).signedIn) continue;
+      if (!this.aiReady(r.home)) continue;
       // (Once begun it goes on by itself, also after a new start: moving-ws.js.)
       const ids = m.move.filter((id) => this.movable().some((x) => x.ws === id));
       this.keep(m, { move: undefined, went: [...new Set([...(m.went || []), ...ids])] });
@@ -127,12 +136,26 @@ class CloudPage {
   // The user pressed the button beside the price. What it needs of them first is opened in their browser, and it goes on after that.
   async order(x) {
     if (this.want && this.want.busy) return {};
+    const there = this.found(String(x.was || ''));
+    if (there) return { id: there };
     const old = x.was ? this.row(x.was) : null, o = (this.offers || []).find((y) => y.offer === x.offer), t = o && o.tiers.find((y) => y.tier === x.tier);
     if (x.was && !old) return this.no('Its backup isn’t there any more.');
     if (!t) return this.no('That isn’t offered now.');
     const free = this.freeName();
     this.want = { offer: o.offer, rate: o.rate, tier: t.tier, move: (Array.isArray(x.move) ? x.move : []).map(String), name: old ? old.name : free.s, n: free.n, from: old ? old.name : '', was: old ? old.id : '', waits: '', opened: 0 };
     return this.go(true);
+  }
+  // An order of this Mac whose answer was lost, and that is there now: its page, or the next press would order a second one. → its number
+  found(was) {
+    for (const r of this.rows()) {
+      const m = this.kept(r.id);
+      if (!m || !m.lost || (was !== undefined && (m.was || '') !== was)) continue;
+      this.keep(m, { lost: undefined });
+      if (['failed', 'gone'].includes(r.state)) continue;
+      this.last = r.id; this.said = ''; if (this.want && !this.want.busy) this.want = null;
+      return r.id;
+    }
+    return '';
   }
   no(say) { this.said = say; this.told(); return { fault: { word: 'no', say, needs: null } }; }
   // Who is signed in. An order is one person's: with another signed in meanwhile it ends, and no page of the first one's opens.
@@ -204,6 +227,7 @@ class CloudPage {
   // far: it was begun on a phone, so the page opens there (aiPage), and not here.
   async signIn(r, ai, far) {
     const k = `${r.home} ${ai}`;
+    this.notTheirs.delete(k);
     await this.o.ask(r.home, 'ai', { do: 'start', id: ai });
     this.going.set(k, { home: r.home, ai, at: Date.now(), opened: false, far: !!far, page: null });
     await this.follow(k);
@@ -217,19 +241,29 @@ class CloudPage {
       if (!g.opened) await this.openPage(g);
       await this.lookAi(g.home);
       const x = (this.ais.get(g.home) || {})[g.ai] || {};
-      if (x.signedIn || (!x.going && g.opened) || (!x.going && x.said) || Date.now() - g.at > LONG) this.going.delete(k);
+      // (It was under way there and isn't any more: over, also without a word. Another one begun there later isn't ours to open.)
+      if (x.going) g.seen = true;
+      if (x.signedIn || (!x.going && (g.opened || g.seen || x.said || Date.now() - g.at > 30000)) || Date.now() - g.at > LONG) this.going.delete(k);
     } catch (e) { if (Date.now() - g.at > LONG) this.going.delete(k); }
     this.told();
   }
-  async openPage(g) {
+  // again: the user asked for it once more.
+  async openPage(g, again) {
     const p = await this.o.ask(g.home, 'ai', { do: 'page', id: g.ai });
     if (!p || !p.url) return false;
-    if (!mayOpen(p.url)) { this.going.delete(`${g.home} ${g.ai}`); throw new Error('That isn’t the AI’s own page, so Pylon didn’t open it.'); }
+    if (!mayOpen(p.url)) {
+      const k = `${g.home} ${g.ai}`;
+      this.going.delete(k); this.notTheirs.add(k);
+      await this.o.ask(g.home, 'ai', { do: 'cancel', id: g.ai }).catch(() => {});
+      return true; // (said in its row)
+    }
     const type = /^[A-Z0-9-]{4,20}$/.test(String(p.type || '')) ? p.type : '';
     if (g.far) { g.page = { url: p.url, type }; g.opened = true; return true; }
+    if (g.opened && !again) return true;
     if (type) this.o.copy(type);
-    await this.o.open(p.url);
-    g.opened = true;
+    if (g.opening) return true; // (a press and the timer at once: one page)
+    g.opening = true;
+    try { await this.o.open(p.url); g.opened = true; } finally { g.opening = false; }
     return true;
   }
   // The page of a sign-in that was begun on a phone: { url, type: what to type there }, or null. Only for a phone that shows it.
@@ -241,8 +275,8 @@ class CloudPage {
     if (!AIS.includes(ai)) return {};
     try {
       if (x.what === 'start') return await this.signIn(r, ai, x.far === true);
-      if (x.what === 'again') { const k = `${r.home} ${ai}`, g = this.going.get(k) || { home: r.home, ai, at: Date.now() }; g.far = false; g.page = null; this.going.set(k, g); if (!await this.openPage(g)) return await this.signIn(r, ai); }
-      if (x.what === 'code') { await this.o.ask(r.home, 'ai', { do: 'code', id: ai, code: String(x.code || '') }); await this.lookAi(r.home); this.later(); }
+      if (x.what === 'again') { const k = `${r.home} ${ai}`, g = this.going.get(k) || { home: r.home, ai, at: Date.now() }; g.far = false; g.page = null; this.going.set(k, g); if (!await this.openPage(g, true)) return await this.signIn(r, ai); }
+      if (x.what === 'code') { const a = await this.o.ask(r.home, 'ai', { do: 'code', id: ai, code: String(x.code || '') }); await this.lookAi(r.home); this.later(); if (a && a.took === false) return { fault: { word: 'ended', say: 'That sign-in had ended, so the code wasn’t used. Start it again.', needs: null } }; }
       if (x.what === 'cancel') { this.going.delete(`${r.home} ${ai}`); await this.o.ask(r.home, 'ai', { do: 'cancel', id: ai }); await this.lookAi(r.home); }
     } catch (e) { return { fault: { word: 'not_reached', say: x.what === 'code' ? 'The code didn’t get there. Try again.' : e.message, needs: null } }; } // (never words that came with the code)
     return {};
@@ -258,31 +292,42 @@ class CloudPage {
     this.wrong.delete(r.id);
     if (m && r.home && r.state === 'running' && x.keep === true && !x.now) {
       const here = this.movable().map((w) => w.ws), ids = [...new Set([...(m.went || []), ...this.moves(r.home).map((w) => w.ws)])].filter((id) => here.includes(id));
-      this.keep(m, { leaving: Date.now(), move: undefined, left: undefined, off: undefined });
+      this.keep(m, { leaving: Date.now(), move: undefined, left: undefined, leftProjects: undefined, off: undefined });
       this.carry(r.home, ids, 'back');
       this.changed();
       return {};
     }
-    if (m) this.keep(m, { leaving: undefined, left: undefined, off: undefined });
+    if (m) this.keep(m, { leaving: undefined, left: undefined, leftProjects: undefined, off: undefined });
+    this.stopBack(r.home);
     return this.o.pylons.act({ do: 'remove', name: r.name, keep: x.keep });
   }
-  // left: agents of workspaces that are only there, which can't come along: the user says whether it goes all the same (now).
+  // left, leftProjects: agents and projects that are only there, which can't come along: the user says whether it goes all the same (now).
   async leave(r, m) {
     const on = this.moves(r.home).filter((y) => y.dir === 'back');
-    if (on.some((y) => y.state === 'on')) return;
+    const going = on.filter((y) => y.state === 'on');
+    if (going.length) {
+      // It may have stopped answering, and then they never come: asked about, until it answers again. (One on its way is given a minute.)
+      const ok = await this.leftThere(r.home).then(() => true, () => false), since = ok ? 0 : this.mute.get(r.id) || Date.now();
+      if (since) this.mute.set(r.id, since); else this.mute.delete(r.id);
+      const off = !ok && (!going.some((y) => (y.now || []).length) || Date.now() - since > 60000);
+      if (m.leaving && off !== !!m.off) { this.keep(m, { off: off || undefined }); this.told(); }
+      return;
+    }
     const no = on.find((y) => y.state === 'off' && y.err);
     if (no) { this.keep(m, { leaving: undefined }); this.wrong.set(r.id, 'Not everything came back, so it wasn’t removed.'); this.told(); return; }
     // Asked of it itself: what's only known here isn't enough to remove it by.
-    try { await this.o.ask(r.home, 'ai', { do: 'look' }); } catch (e) { if (!m.off) this.keep(m, { off: true }); this.told(); return; }
-    const n = await this.lookThere(r.home);
+    let n;
+    try { n = await this.leftThere(r.home); } catch (e) { if (m.leaving && !m.off) this.keep(m, { off: true }); this.told(); return; }
     if (!m.leaving) return; // (stopped meanwhile)
-    if (n > 0) { this.keep(m, { left: n, off: undefined }); this.told(); return; }
-    this.keep(m, { leaving: undefined, left: undefined, off: undefined });
+    if (n.agents + n.projects > 0) { this.keep(m, { left: n.agents, leftProjects: n.projects, off: undefined }); this.told(); return; }
+    this.keep(m, { leaving: undefined, left: undefined, leftProjects: undefined, off: undefined });
     const a = await this.o.pylons.act({ do: 'remove', name: r.name, keep: true });
     if (a.fault) this.wrong.set(r.id, a.fault.say);
     this.told();
   }
-  stay(x) { const m = this.kept(String(x.id || '')); if (m && m.leaving) { this.keep(m, { leaving: undefined, left: undefined, off: undefined }); this.o.move('move-stop', { home: this.row(x.id).home }); } this.told(); return {}; }
+  // Nothing is brought back any more.
+  stopBack(home) { const l = home ? this.moves(home).filter((y) => y.dir === 'back' && y.state === 'on') : []; if (l.length) this.o.move('move-stop', { home, names: l.map((y) => y.name) }); }
+  stay(x) { const m = this.kept(String(x.id || '')); if (m && m.leaving) { this.keep(m, { leaving: undefined, left: undefined, leftProjects: undefined, off: undefined }); this.stopBack((this.row(String(x.id)) || {}).home); } this.told(); return {}; }
 
   /* ---------- What a button does ---------- */
   // → its answer, or { fault: { word, say, needs } }. What isn't here is cloud-pylon.js's act, by the thing's id. No agent can call it (operate.js).
@@ -297,7 +342,7 @@ class CloudPage {
       case 'remove': return this.remove(x);
       case 'stay': return this.stay(x);
       case 'move': { const r = this.row(String(x.id || '')); if (r && r.home) this.carry(r.home, [String(x.ws)], x.dir === 'back' ? 'back' : 'to', x.keysSeen === true); this.told(); return {}; }
-      case 'keep-here': { const r = this.row(String(x.id || '')), m = r && r.home && this.moves(r.home).find((y) => y.ws === String(x.ws) && y.dir === 'to'); if (m) this.o.move('move-stop', { home: r.home, names: [m.name] }); this.told(); return {}; }
+      case 'keep-here': { const r = this.row(String(x.id || '')), k = r && this.kept(r.id), m = r && r.home && this.moves(r.home).find((y) => y.ws === String(x.ws) && y.dir === 'to'); if (k && (k.move || []).includes(String(x.ws))) this.keep(k, { move: k.move.filter((id) => id !== String(x.ws)) }); else if (m) this.o.move('move-stop', { home: r.home, names: [m.name] }); this.told(); return {}; }
       default: { const r = this.row(String(x.id || '')); if (!r) return { fault: { word: 'not_found', say: 'It isn’t there any more.', needs: null } }; return this.o.pylons.act({ ...x, name: r.name, id: r.id }); }
     }
   }

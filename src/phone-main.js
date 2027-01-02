@@ -229,7 +229,7 @@ const limitsPhone = (ask) => Object.entries(ask ? usageAsk() : usageNow()).map((
 const withFar = (t, far = t && farAi.of(t), card) => (far ? Object.assign(t, { far: card ? farAi.card(far) : { ai: far, name: AI_NAME[far] } }) : t);
 // The user's cloud on a phone, as this Mac's own pages show it.
 const phoneCloud = () => new PhoneCloud({ page: ACCOUNT.cloudPage, pageDo: ACCOUNT.cloudPageDo, side: ACCOUNT.cloudSide, aiPage: ACCOUNT.cloudAiPage, mine: () => ACCOUNT.mine(), mineDo: (a) => ACCOUNT.mineDo(a),
-  mac: () => devices.name(), project: (id) => (ACCOUNT.projectOf ? ACCOUNT.projectOf(id) : null), changed: () => devices.phones.cloud() });
+  mac: () => devices.name(), project: ACCOUNT.cloudProject, changed: () => devices.phones.cloud() });
 const forPhones = () => ({
   cloud: phoneCloud(),
   ai: { needs: () => farAi.needs(phoneMay), opened: farAi.opened, code: farAi.code },

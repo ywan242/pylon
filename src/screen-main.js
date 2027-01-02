@@ -181,6 +181,8 @@ async function screenShot(t) {
   if (img.getSize().width > 1600) img = img.resize({ width: 1600, quality: 'good' });
   return img.toPNG();
 }
+// The page of a Pylon in the cloud can show its paper key: its words go to no AI, whatever it shows now.
+const ownKeys = (t) => [t.url, t.wc.getURL()].some((u) => /^browser:\/\/cloud(?:[/?#]|$)/i.test(String(u || '')));
 async function onScreen(text) {
   const t = tabs && tabs.active;
   if (!t) return 'Nothing is open in Pylon.';
@@ -194,7 +196,7 @@ async function onScreen(text) {
   if (!text) return lines.join('\n');
   // A task's own words come from task_show; any other page, from the page.
   for (const [label, x] of [['The page in front says', isTask(t) ? null : t], ['The page beside it says', side]]) {
-    if (!x || x.wc.isDestroyed() || x.private) continue;
+    if (!x || x.wc.isDestroyed() || x.private || ownKeys(x)) continue;
     const s = await x.wc.executeJavaScript('document.body ? document.body.innerText : ""').catch(() => '');
     if (String(s).trim()) lines.push(`${label}:\n${String(s).replace(/\n{3,}/g, '\n\n').trim().slice(0, 6000)}`);
   }

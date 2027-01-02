@@ -501,11 +501,19 @@ function moveWs(home, ids, dir, opts) {
 }
 const moves = (home) => (wants ? wants.say(home) : []).map((w) => { const t = w.trip && trips.get(w.trip); return Object.assign(w, { trip: undefined, step: t ? lineOf(t) : '' }); });
 function stopMoves(home, names) { const on = wants.of(home).map((w) => w.trip).filter(Boolean); wants.stop(home, names); for (const id of on) if (wants.l.some((w) => w.trip === id && w.state !== 'on')) trips.stop(id); return moves(home); }
-// How many agents are there now: asked there, else what's known here.
+// How many agents are there now: asked there, else what's known here. Only for showing: nothing is removed by it (onlyThere).
 async function there(home) {
   const h = devices.homeOf(home);
   if (!h) return 0;
   try { return (await far({ id: h.id, name: h.name }, { op: 'what', what: {} }, 8)).all.agents.filter((t) => !t.away).length; } catch (e) { return agentsLive().filter((t) => t.away && t.away.home === home && t.away.sure).length; }
+}
+
+// What would go with that Pylon: its agents, and the projects that aren't here too. Only its own answer counts: without one it throws.
+async function onlyThere(home) {
+  const h = devices.homeOf(home), peer = h && { id: h.id, name: h.name };
+  if (!h) throw new Error('This Pylon isn’t connected with that one.');
+  const { all } = await withLink(peer, () => far(peer, { op: 'what', what: {} }, 30)), here = new Set(projects().live().map((p) => p.id));
+  return { agents: all.agents.filter((t) => !t.away).length, projects: all.projects.filter((p) => !here.has(p.id)).length };
 }
 
 // What a page asks with (devices-main.js); it hears 'moves', with the other Pylon's id, when something moved on.
@@ -515,6 +523,7 @@ function movePage(cmd, arg) {
     case 'move-able': return movable();
     case 'moves': return moves(String(arg || ''));
     case 'move-there': return there(String(arg || ''));
+    case 'move-left': return onlyThere(String(arg || ''));
     case 'move-ws': return moveWs(String(a.home), a.ws, a.dir, { keysSeen: !!a.keysSeen });
     case 'move-stop': return stopMoves(String(a.home), a.names);
     default: return null;

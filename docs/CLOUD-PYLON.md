@@ -93,11 +93,12 @@ unless the three services are set and Cloud has an offer (or there is one alread
   `look`, `order` (with `move`: the workspaces), `open-again`, `cancel`, `ai {ai, what}`, `move {ws, dir, keysSeen}`, `keep-here {ws}`, `remove`, `stay`. No agent can press it.
 - One press orders. What's in the way (signing in, a card, a bill, a limit) opens in the browser, and the same order goes on after it for
   half an hour: same offer, size and price. At another price, or with another account signed in, it ends and asks for a new press.
-- The ticked workspaces move by themselves once the AI their agents use is signed in there (docs/MOVING.md, "Whole workspaces").
+  An order whose answer was lost (`lost`) opens its page once it's in the list; the next press never orders a second one.
+- The ticked workspaces move by themselves once the AI their agents use is signed in there, or either of the two when it's another one (docs/MOVING.md, "Whole workspaces").
   One with files that may hold keys waits, the others go on: the user moves it all, or keeps it here (`keep-here`). Until then it needs them.
-- Removing brings its agents back first. Something didn't come back: it isn't removed. Agents that are only there, or a machine that
-  doesn't answer: the user is asked.
-- The paper key is in the page only while it's looked at; it goes when the page leaves the screen.
+- Removing brings its agents back first. Something didn't come back: it isn't removed. Agents or projects that are only there, or a machine
+  that doesn't say what it has (`move-left`; `move-there` may be a guess, for showing only): the user is asked.
+- The paper key is in the page only while it's looked at; it goes when the page leaves the screen. The voice never gets this page's words (`ownKeys`, screen-main.js).
 - A test copy never opens the browser: `test-opened` gives the addresses. `test-cloud {page, side}` shows made-up states. Ask both from a page.
 
 ## For a screen

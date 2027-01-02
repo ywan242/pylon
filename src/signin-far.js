@@ -186,4 +186,4 @@ function veil(x) {
 // The sign-in of one AI: on a Mac its page leads back by itself (signin.js); Gemini has no way for a server here yet.
 const make = ({ dir, openScript, ...o }) => (on && WAYS[o.id] ? new FarSignIn(Object.assign(o, { file: path.join(dir, `signing-in-${o.id}.json`) })) : new SignIn(Object.assign(o, { openScript })));
 
-module.exports = { on, make, FarSignIn, NAMES, needOf, veil };
+module.exports = { on, make, FarSignIn, NAMES, SAID, needOf, veil };

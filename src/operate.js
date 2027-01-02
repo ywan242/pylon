@@ -22,7 +22,7 @@ const FREE = list(`
   usage-get google-state account-state account-pylons account-cloud account-more setup-list about welcome-icon copy
   note-layout vbar-size overlay side-keys navigate back forward reload tab-select tab-close row-task-files devices-menu voice-times talk-ready site-suggest
   cloud-pylon-state cloud-pylon-open cloud-pylon-order cloud-pylon-back cloud-pylon-settings
-  ws-memory agent-memory test-log move-able moves move-there`);
+  ws-memory agent-memory test-log move-able moves move-there move-left`);
 const YES = 'That’s the user’s answer to give: Pylon asked them, not you.';
 const WORDS = 'What’s sent there counts as the user’s own words. Write to an agent with pyl agents message, or say it in your answer.';
 const SECRET = 'Passwords, keys and cards stay between the user and Pylon’s vault.';

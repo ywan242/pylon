@@ -102,4 +102,4 @@ const mine = (there) => (played ? played.mine || { on: false } : on() ? it.mine.
 const mineDo = (a, there) => (played ? (played.bills && a.do === 'bill' ? { bill: played.bills[a.number] } : {}) : on() ? it.mine.act(a, there) : { fault: 'Pylon’s cloud isn’t set up here.' });
 const mineNeeds = () => (on() ? it.mine.needs() : 0);
 
-module.exports = { cloudAiPage, cloudPage, cloudPageDo, cloudSide, play, mine, mineDo, mineNeeds, pylons, pylonsDo, setUp, on, cmd, account, who, took, view, act, opened };
+module.exports = { cloudAiPage, cloudProject: projectOf, cloudPage, cloudPageDo, cloudSide, play, mine, mineDo, mineNeeds, pylons, pylonsDo, setUp, on, cmd, account, who, took, view, act, opened };

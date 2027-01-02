@@ -102,18 +102,19 @@ function cpMove(r, m) {
   if (!m.total) return { ...row, st: cpWork('Getting ready') };
   return wait && !m.now.length ? { ...row, d: wait, st: cpWork(n) } : { ...row, d: wait, bar: m.done / m.total, num: n };
 }
-const cpWaits = (r, w, main) => ({ icon: 'box', t: w.name, ab: cpList([w.agents.length && cpN(w.agents.length, 'agent'), w.projects.length && cpN(w.projects.length, 'project')].filter(Boolean)), r: `Moves once ${CP_AI[main]} is signed in` });
+const cpWaits = (r, w, v) => ({ icon: 'box', t: w.name, ab: cpList([w.agents.length && cpN(w.agents.length, 'agent'), w.projects.length && cpN(w.projects.length, 'project')].filter(Boolean)), r: `Moves once ${v.any ? 'an AI' : CP_AI[v.main]} is signed in`, acts: r.state === 'running' ? [{ label: 'Keep it on this Mac', cls: 'quiet', x: { do: 'keep-here', id: r.id, ws: w.ws } }] : [] });
 
 /* ---------- Being set up ---------- */
 const cpTo = (r) => r.moves.filter((m) => m.dir === 'to');
 const cpSetting = (r) => ['setting_up', 'starting'].includes(r.state) || (r.state === 'running' && !r.leaving && (r.chosen.length > 0 || cpTo(r).some((m) => m.state === 'on')));
-function cpSetup(v, r, ui) {
+// (Once it runs it can be paused or removed like any: nobody has to sign in there first.)
+function cpSetup(v, r, ui, now) {
   const ready = r.state === 'running', machine = { icon: 'chip', t: 'The machine', st: ready ? cpDone('Ready') : cpWork(CP_STEP[r.step] || 'Starting') }, main = v.main, other = main === 'claude' ? 'codex' : 'claude';
   if (r.confirm) Object.assign(machine, { icon: 'card', t: 'Your bank asks you to confirm a payment', d: 'It goes on by itself after that.', st: null, acts: [{ label: 'Confirm', x: { do: 'card', id: r.id } }] });
   else if (!r.home && r.fault === 'has_device') Object.assign(machine, { d: 'Another of your devices connected with it first. Connect this Mac from there.', bad: true, st: null });
   else if (!r.home && r.fault && r.fault !== 'used') Object.assign(machine, { d: 'This Mac can’t connect with it yet. It tries again by itself.', acts: [{ label: 'Try now', x: { do: 'connect', id: r.id } }] });
   const begun = cpTo(r).filter((m) => !r.chosen.some((w) => w.ws === m.ws));
-  return { title: r.title, live: null, sections: [{ h: 'It’s being set up', rows: [machine, cpAi(r, main, ui, true), cpAi(r, other, ui), ...r.chosen.map((w) => cpWaits(r, w, main)), ...begun.map((m) => cpMove(r, m))] }], fine: ready ? [] : ['You can close this page. Pylon tells you when it’s ready.'] };
+  return { title: r.title, live: null, sections: [{ h: 'It’s being set up', rows: [machine, cpAi(r, main, ui, true), cpAi(r, other, ui), ...r.chosen.map((w) => cpWaits(r, w, v)), ...begun.map((m) => cpMove(r, m))] }, ...(ready ? [cpMachine(r, ui, now)] : [])], fine: ready ? [] : ['You can close this page. Pylon tells you when it’s ready.'] };
 }
 
 /* ---------- Its page ---------- */
@@ -128,6 +129,18 @@ function cpHealth(r, now) {
   return rows;
 }
 const cpBackup = (r, now) => (r.backup.failed ? 'The last one didn’t work. It’s made again by itself.' : r.backup.last ? `Every day, the last one ${cpWhen(r.backup.last, now).replace(/, /, ' at ')}` : 'Every day, the first one comes soon');
+// What's done with it: a payment to confirm, its backups and key, pausing and removing.
+function cpMachine(r, ui, now) {
+  const x = (o) => ({ id: r.id, ...o }), running = r.state === 'running', on = running || r.state === 'backing_up' || r.state === 'changing', paused = r.state === 'paused';
+  const rows = [], failed = r.said && r.said.result && r.said.result !== 'done' ? r.said.do : '';
+  if (r.confirm) rows.push({ icon: 'card', t: 'Your bank asks you to confirm a payment', acts: [{ label: 'Confirm', x: x({ do: 'card' }) }] });
+  if (r.updateFailed) rows.push({ icon: 'again', t: 'Update', d: 'The last one didn’t work. It runs on as it was.', bad: true, acts: [{ label: 'Try again', x: x({ do: 'update' }) }] });
+  rows.push({ icon: 'again', t: 'Backups', d: cpBackup(r, now), bad: !!r.backup.failed });
+  if (r.home) rows.push({ icon: 'key', t: 'Paper key', d: r.paperAt ? `On paper since ${cpMonths(r.paperAt)}` : 'Not on paper yet', acts: [{ label: 'Show', ui: ['paper'] }] });
+  if (on) rows.push({ icon: 'clock', t: 'Pause', d: failed === 'pause' ? 'That didn’t work.' : 'Its agents stop. The fee goes on.', bad: failed === 'pause', acts: [{ label: 'Pause', off: !running, x: x({ do: 'pause' }) }] });
+  if (!r.leaving && !ui.sure && r.state !== 'removing') rows.push({ icon: 'mac', t: 'Remove', d: [running && r.there ? 'Its agents move to this Mac.' : paused ? 'What’s there stays in its last backup.' : '', r.nextBill && !r.feeUntil ? `No fee from ${cpDay(r.nextBill)}.` : ''].filter(Boolean).join(' '), acts: [{ label: 'Remove…', off: !(running || paused), ui: ['sure', 'yes'] }] });
+  return { h: 'The machine', right: `${r.fee} a month`, rows };
+}
 function cpOwn(v, r, ui, now) {
   const sections = [], x = (o) => ({ id: r.id, ...o }), running = r.state === 'running', on = running || r.state === 'backing_up' || r.state === 'changing', paused = r.state === 'paused';
   if (paused || r.state === 'pausing') {
@@ -141,24 +154,18 @@ function cpOwn(v, r, ui, now) {
   if (on && !r.home) h.unshift({ icon: 'mac', t: 'This Mac isn’t connected with it', d: 'Connect it from a device that is.' });
   if (h.length) sections.push({ h: 'Health', rows: h, acts: on && r.home ? [{ label: 'Open', x: x({ do: 'open' }) }] : [] });
   if (running && r.home) sections.push({ h: 'AI there', rows: ['claude', 'codex'].map((id) => cpAi(r, id, ui)) });
-  const rows = [], failed = r.said && r.said.result && r.said.result !== 'done' ? r.said.do : '';
-  if (r.confirm) rows.push({ icon: 'card', t: 'Your bank asks you to confirm a payment', acts: [{ label: 'Confirm', x: x({ do: 'card' }) }] });
-  if (r.updateFailed) rows.push({ icon: 'again', t: 'Update', d: 'The last one didn’t work. It runs on as it was.', bad: true, acts: [{ label: 'Try again', x: x({ do: 'update' }) }] });
-  rows.push({ icon: 'again', t: 'Backups', d: cpBackup(r, now), bad: !!r.backup.failed });
-  if (r.home) rows.push({ icon: 'key', t: 'Paper key', d: r.paperAt ? `On paper since ${cpMonths(r.paperAt)}` : 'Not on paper yet', acts: [{ label: 'Show', ui: ['paper'] }] });
-  if (on) rows.push({ icon: 'clock', t: 'Pause', d: failed === 'pause' ? 'That didn’t work.' : 'Its agents stop. The fee goes on.', bad: failed === 'pause', acts: [{ label: 'Pause', off: !running, x: x({ do: 'pause' }) }] });
-  if (!r.leaving && !ui.sure && r.state !== 'removing') rows.push({ icon: 'mac', t: 'Remove', d: [running && r.there ? 'Its agents move to this Mac.' : paused ? 'What’s there stays in its last backup.' : '', r.nextBill && !r.feeUntil ? `No fee from ${cpDay(r.nextBill)}.` : ''].filter(Boolean).join(' '), acts: [{ label: 'Remove…', off: !(running || paused), ui: ['sure', 'yes'] }] });
-  sections.push({ h: 'The machine', right: `${r.fee} a month`, rows });
+  sections.push(cpMachine(r, ui, now));
   return { title: r.title, back: true, live: cpLive(r), sections, fine: [] };
 }
+const cpOnly = (a, p) => `${cpList([a && cpN(a, 'agent'), p && cpN(p, 'project')].filter(Boolean))} ${a + p === 1 ? 'is' : 'are'} only there and can’t move. Its last backup keeps ${a + p === 1 ? 'it' : 'them'}.`;
 // Being removed: the question, its agents on their way back, and what can go wrong with it.
 function cpLeaving(r, ui, x, now) {
   const t = `Remove ${r.title}?`, no = { label: 'Cancel', cls: 'quiet', x: x({ do: 'stay' }) }, go = (label, more) => ({ label, cls: 'danger', x: x({ do: 'remove', keep: true, ...more }) }), l = r.leaving;
-  if (l && l.left) return [{ icon: 'cloud', t, d: `${l.left === 1 ? 'One agent is' : `${l.left} agents are`} only there and can’t move. Its last backup keeps them.`, acts: [no, go('Remove', { now: true })] }];
+  if (l && (l.left || l.projects)) return [{ icon: 'cloud', t, d: cpOnly(l.left, l.projects || 0), acts: [no, go('Remove', { now: true })] }];
   if (l && l.off) return [{ icon: 'cloud', t, d: 'It doesn’t answer, so its agents can’t move. Its last backup keeps them.', acts: [no, go('Remove anyway', { now: true })] }];
   if (l) { const m = r.moves.filter((y) => y.dir === 'back' && y.state === 'on').map((y) => cpMove(r, y)); return [...m, { icon: 'cloud', t: r.title, d: 'It’s removed once its agents are back.', st: m.length ? null : cpWork('Looking'), acts: [{ label: 'Stop', x: x({ do: 'stay' }) }] }]; }
   if (ui.sure === 'nokey' || ui.sure === 'failed') return [{ icon: 'cloud', t, d: r.backup.last ? `No new backup can be made. The last one is from ${cpWhen(r.backup.last, now)}.` : 'There is no backup of it.', bad: true, acts: [{ ...no, x: null, ui: ['sure', ''] }, ...(r.backup.last ? [{ ...go('Remove, keep that one', { keep: 'last', now: true }), cls: '' }] : []), { label: 'Remove without a backup', cls: 'danger', ui: ['none'] }] }];
-  if (ui.sure) return [{ icon: 'cloud', t, d: r.state === 'paused' ? 'What’s there stays in its last backup.' : r.there ? `Its ${r.there === 1 ? 'agent moves' : `${r.there} agents move`} to this Mac first.` : 'Its last backup is kept for a while.', acts: [{ ...no, x: null, ui: ['sure', ''] }, go('Remove', r.state === 'paused' ? { now: true } : {})] }];
+  if (ui.sure) return [{ icon: 'cloud', t, d: r.state === 'paused' ? 'What’s there stays in its last backup.' : r.there ? `Its ${r.there === 1 ? 'agent moves' : `${r.there} agents move`} to this Mac first. Notes, sheets and designs made there stay in its last backup.` : 'Its last backup is kept for a while, with the notes, sheets and designs made there.', acts: [{ ...no, x: null, ui: ['sure', ''] }, go('Remove', r.state === 'paused' ? { now: true } : {})] }];
   return [...r.moves.filter((y) => y.dir === 'back' && y.state === 'off').map((y) => cpMove(r, y)), { icon: 'cloud', t: r.title, d: cpStop(r.wrong), bad: true, acts: [go('Try again')] }];
 }
 
@@ -190,7 +197,7 @@ function cpPage(v, id, ui, now) {
   if (!r || r.state === 'gone') return { title: 'Pylon Cloud', back: true, live: null, sections: [], fine: [v.at ? 'It isn’t there any more.' : ''].filter(Boolean) };
   if (r.state === 'failed') return { title: r.title, back: true, live: null, sections: [{ rows: [{ icon: 'cloud', t: r.title, d: 'It couldn’t be set up. You paid nothing.', bad: true, acts: [{ label: 'Try again', ui: ['begin'] }] }] }], fine: [] };
   if (['copy', 'needs_key', 'restoring'].includes(r.state)) return cpBack(v, r, ui, now);
-  return cpSetting(r) ? cpSetup(v, r, ui) : cpOwn(v, r, ui, now);
+  return cpSetting(r) && !ui.sure ? cpSetup(v, r, ui, now) : cpOwn(v, r, ui, now);
 }
 // For when every device is lost: the words around the key.
 const cpPaper = (title) => ({ h: 'For when every device is lost', lead: `Your Mac keeps the key to ${title}’s backups. If you lose your Mac, these 28 letters open them.`, fine: 'Keep it somewhere safe. Whoever has it can open the backups.' });
