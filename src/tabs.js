@@ -468,15 +468,14 @@ class Tab {
     });
     // A page's new window opens as a tab, still linked to its opener (window.opener): a sign-in
     // popup ("Continue with Google") hands its result back that way, then closes itself.
-    const beside = (url, activate) => this.mgr.along(this, () => this.mgr.open(url, { activate, after: this, opener: this }));
     wc.on('will-navigate', (e) => {
       if (e.defaultPrevented || !(this.ofApp || /^app:/i.test(wc.getURL())) || !this.mgr.elsewhere(this, e.url)) return;
       e.preventDefault();
       if (!OUT.may(wc, e.url, e.initiator)) return;
-      beside(e.url);
+      this.beside(e.url);
       if (/^(about:blank)?$/.test(wc.getURL())) setImmediate(() => this.mgr.close(this.id)); // (an empty window it had opened for it)
     });
-    wc.setWindowOpenHandler(({ disposition, url }) => (!OUT.may(wc, url) ? { action: 'deny' } : this.mgr.elsewhere(this, url) ? (beside(url, disposition !== 'background-tab'), { action: 'deny' }) : {
+    wc.setWindowOpenHandler(({ disposition, url }) => (!OUT.may(wc, url) ? { action: 'deny' } : this.mgr.elsewhere(this, url) ? (this.beside(url, disposition !== 'background-tab'), { action: 'deny' }) : {
       action: 'allow',
       outlivesOpener: true,
       overrideBrowserWindowOptions: { webPreferences: { ...KEYS_STAY, preload: POPUP_PRELOAD } },
@@ -590,10 +589,14 @@ class Tab {
     this.wc.reload();
     return true;
   }
-  // Back (-1) or forward (1).
+  // In a tab of its own, next to this one.
+  beside(url, activate) { return this.mgr.along(this, () => this.mgr.open(url, { activate, after: this, opener: this })); }
+  // Back (-1) or forward (1). To an app's page that is another workspace's by now: in a tab of its own, as from the address bar.
   step(n) {
     const h = this.history();
     if (n < 0 ? !h.canGoBack() : !h.canGoForward()) return false;
+    const to = h.getEntryAtIndex && h.getEntryAtIndex(h.getActiveIndex() + n);
+    if (to && this.mgr.elsewhere(this, to.url)) { this.beside(to.url); return true; }
     this.navigation = {};
     this.going = { step: n, at: Date.now() };
     if (n < 0) h.goBack(); else h.goForward();
