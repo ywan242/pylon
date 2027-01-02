@@ -190,6 +190,29 @@ const TESTS = {
     const one = { 'index.html': 'hi', 'package.json': { scripts: { start: 'node .' } } }, v = world(); assert.deepStrictEqual(Object.keys(guess(folder(one), 'x').parts), ['api']); // (all in one folder: its program answers)
     assert.match(good(await v.pyl(['online', folder({ ...one, 'cloud.json': { name: 'x', parts: { site: { kind: 'website', folder: '.' }, api: { kind: 'program', start: 'node .' } } } })]), 1), /site and api are the same folder, so anyone could read/); assert.strictEqual(v.calls.length, 0); v.close();
   },
+  async 'none is proposed that puts a program’s code on a page'() {
+    const npm = (more) => ({ scripts: { start: 'node .' }, ...more }), pages = { 'index.html': 'hi', 'app.js': 'a page’s own' }, parts = (f) => guess(folder(f), 'x').parts;
+    // Named as the disk has it, also where “server” isn't “Server” (Linux).
+    for (const [d, steps] of [['Server', 'DB'], ['API', 'Migrations'], ['server', 'db']]) { const p = parts({ ...pages, [`${d}/package.json`]: npm(), [`${d}/index.js`]: '', [`${steps}/1.SQL`]: '' }); assert.deepStrictEqual([p.site.folder, p.api.folder, p.data.steps], ['.', d, steps]); }
+    assert.strictEqual(parts({ 'Dist/index.html': 'x', 'backend/package.json': npm(), 'backend/a.js': '' }).site.folder, 'Dist'); // (built pages: the code is beside them, not in them)
+    const CODE = { backend: { 'backend/package.json': npm(), 'backend/index.js': '' }, 'packages/core': { 'packages/core/package.json': npm() }, tool: { 'tool/package.json': { dependencies: { express: '5' } } }, server: { 'server/package.json': {}, 'server/index.js': '' }, 'Api/lib': { 'Api/lib/a.ts': '' },
+      app: { 'app/main.py': '' }, shop: { 'shop/go.mod': '' }, run: { 'run/Dockerfile': '' }, 'server.js': { 'server.js': '' }, 'form.php': { 'form.php': '' }, other: { 'Server/package.json': npm(), 'other/package.json': npm() }, 'package.json': { 'server/package.json': npm(), 'package.json': npm() } };
+    for (const [say, files] of Object.entries(CODE)) {
+      const w = world(), d = folder({ ...pages, ...files }), out = good(await w.pyl(['online', d]), 1); assert(out.includes(`looks like a program’s: ${say}. Nothing was written`), `${say}: ${out}`); assert.match(out, /without asking the user/);
+      assert(!fs.existsSync(path.join(d, 'cloud.json'))); assert.deepStrictEqual([w.calls, w.cards], [[], []]); w.close();
+    }
+    assert.throws(() => parts({ 'public/index.html': 'x', 'public/server/a.js': '' }), /in public this looks like/); // (not only beside an index.html at the top)
+    assert.deepStrictEqual(Object.keys(parts({ ...pages, 'js/a.js': '', 'package.json': { devDependencies: { prettier: '3' } }, 'node_modules/a/package.json': npm(), '.venv/a.py': '' })), ['site']);
+    // Its agent says what it is: then it's on no page.
+    const w = world(); good(await w.pyl(['online', folder({ ...pages, ...CODE.backend, 'cloud.json': { name: 'shop', parts: { site: { kind: 'website', folder: '.' }, api: { kind: 'program', folder: 'backend', start: 'npm start' } } } })])); assert.deepStrictEqual(w.did('upload').map((u) => u.names), [['app.js', 'index.html'], ['index.js', 'package.json']]); w.close();
+  },
+  async 'never on a page: keys, a database or a copy of one, git’s own, node_modules, at any depth'() {
+    const never = ['.env', '.env.local', 'prod.env', 'key.pem', 'id_rsa', 'credentials.json', '.git/config', '.npmrc', 'node_modules/a/i.js', 'data.sqlite', 'data.sqlite-wal', 'App.DB', 'a.sqlite3', 'dump.sql', 'dump.sql.gz', 'old.bak', 'redis.rdb'], files = { 'index.html': 'hi', 'css/a.css': '', '.well-known/a.txt': '' };
+    for (const f of never) { files[f] = 'x'; files[`sub/${f}`] = 'x'; }
+    const w = world(), d = folder(files); assert.match(good(await w.pyl(['online', d])), /Pylon wrote one/); assert.match(good(await w.pyl(['online', d])), /Not sent: site without/); assert.deepStrictEqual(w.did('upload').map((u) => u.names), [['.well-known/a.txt', 'css/a.css', 'index.html']]);
+    fs.rmSync(path.join(d, 'cloud.json')); w.refuse = ['bad_request', 'No.']; good(await w.pyl(['change', 'shop', '--files', d]), 1); // (only what it uploads matters)
+    assert.deepStrictEqual(w.did('upload').map((u) => u.names)[1], ['.well-known/a.txt', 'css/a.css', 'index.html'], 'a website by itself'); w.close();
+  },
   async 'git’s rules at every place they’re written'() {
     const pages = { 'cloud.json': { name: 'shop', parts: { site: { kind: 'website', folder: '.' } } }, 'index.html': 'hi', 'a.csv': '1', 'sub/a.csv': '1', 'sub/b.csv': '1', 'sub/ok.html': '' }, sent = async (d) => { const w = world(); good(await w.pyl(['online', d])); w.close(); return w.did('upload')[0].names.join(); };
     const above = folder({ '.gitignore': 'work/\n*.htm\n', '.git/HEAD': '', 'work/shop/.gitignore': 'a.csv\n' }); for (const [f, t] of Object.entries(pages)) { fs.mkdirSync(path.dirname(path.join(above, 'work/shop', f)), { recursive: true }); fs.writeFileSync(path.join(above, 'work/shop', f), typeof t === 'string' ? t : JSON.stringify(t)); }

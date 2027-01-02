@@ -23,7 +23,8 @@ Nothing of it shows, on screen or in the help, while the three services aren't s
 - The user is asked once, on one card: for a fee that's new or higher, and for what's theirs in the vault. The yes holds a day, so the same command
   goes on after a card that took long. An update for the same fee asks nothing.
 - Cut off anywhere, the same command goes on: what was sent is known by its print (`sent`), so it's only waited for.
-- No `cloud.json`: one is written from what's there, and nothing goes online yet.
+- No `cloud.json`: one is written from what's there (`guess`), and nothing goes online yet. Folders are found in capitals too. With what looks like a program's code
+  among the pages (`codeIn`), none is written: the command says what it found, and the agent writes it. What it names as a program is on no page.
 - A removed one comes back with the same command: first as it was, with its data, then what's new. Of a copy Cloud doesn't say which
   programs it had, so its tier is named in the order: else Cloud would take a higher one at a fee nobody saw.
 - `order project --from` begins another one as one is. It goes the same way: the card, the secrets, the wait.
@@ -34,6 +35,7 @@ Nothing of it shows, on screen or in the help, while the three services aren't s
   what Cloud holds of it, its data and its secrets, is from then on this one's.
 - Sent files: nothing that begins with a dot, no node_modules, no files for keys, nothing git ignores (a build folder ignored as a whole goes: only the
   rule that ignores it as a whole is set aside, every other still counts in it). Git's rules count wherever they're written: each .gitignore, a repository inside, .git/info/exclude, the user's own for all of theirs.
+  Nor a database's file or a copy of one, on a page (`NO_PAGE` in cloud-cmd.js, also for a website ordered by itself).
   A website goes without the folders of the other parts; in the same folder as one of them, it's refused.
   What didn't go is said, and what of it only git keeps back: a rule for libraries (`lib/`) may hold for a build folder too.
   A value of the vault in a file stops it, with the file's name. Only values the agent may know of are looked for, so it can't try out the user's others.

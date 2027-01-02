@@ -36,12 +36,37 @@ function read(at, reach) {
   if (no) throw new Refused('bad_project', `${file}: ${no}`);
   return { name: r.name, parts: r.parts, secrets: r.secrets === undefined ? [] : r.secrets };
 }
+// Signs of a program: the code of one, or the list of what it needs. (A page's own scripts are .js too, so those only count in a folder
+// that's called like a program's, or by the name server.js.)
+const CODE = /\.(py|rb|php|go|rs|java|kt|cs|ex|exs|pl|lua)$|^server\.[cm]?[jt]s$|^(requirements.*\.txt|pyproject\.toml|pipfile|go\.mod|cargo\.toml|gemfile|config\.ru|composer\.json|pom\.xml|build\.gradle(\.kts)?|deno\.jsonc?|procfile|dockerfile.*|(docker-)?compose.*\.ya?ml)$/i;
+const SCRIPT = /\.[cm]?[jt]sx?$/i, CALLED = /^(server|api|back-?end|functions|lambdas?|workers?)$/i;
+const npm = (dir) => { try { const p = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); return plain(p) ? p : null; } catch (e) { return null; } };
+const runs = (p) => !!p && (['start', 'dev', 'serve'].some((k) => p.scripts && p.scripts[k]) || Object.keys(p.dependencies || {}).length > 0);
+// What in a folder of pages looks like a program's → the folders and files, as at has them. but: folders that are parts already.
+function codeIn(at, pages, but) {
+  const out = [], walk = (rel, called) => {
+    const l = fs.readdirSync(path.join(at, rel), { withFileTypes: true }).filter((e) => !/^(\.|node_modules$)/.test(e.name)), top = rel === path.normalize(pages);
+    const hits = l.filter((e) => e.isFile() && (CODE.test(e.name) || (called && SCRIPT.test(e.name)) || (e.name === 'package.json' && runs(npm(path.join(at, rel)))))).map((e) => path.join(rel, e.name));
+    if (hits.length && !top) { out.push(rel); return; }
+    out.push(...hits);
+    for (const e of l) if (e.isDirectory() && !but.includes(path.join(rel, e.name))) walk(path.join(rel, e.name), called || CALLED.test(e.name));
+  };
+  walk(path.normalize(pages), false);
+  return out;
+}
 // One from what's there: pages already built, a program that npm starts, steps for a database. → it, or null: nothing it knows.
+// Anyone can read all of a website's folder: with a program's code in it that isn't a part, none is proposed, and its agent says what it is.
 function guess(at, name) {
+  const dirs = (() => { try { return fs.readdirSync(at).sort(); } catch (e) { return []; } })(), called = (...l) => l.flatMap((d) => (d === '.' ? ['.'] : dirs.filter((x) => x.toLowerCase() === d))); // (as the disk has it: “Server” too)
   const parts = {}, has = (...p) => isFile(path.join(at, ...p));
-  const steps = ['db', 'migrations', 'sql'].find((d) => { try { return fs.readdirSync(path.join(at, d)).some((f) => /\.sql$/.test(f)); } catch (e) { return false; } });
-  const program = ['server', 'api', '.'].map((d) => { try { const p = JSON.parse(fs.readFileSync(path.join(at, d, 'package.json'), 'utf8')); return p.scripts && p.scripts.start ? { d, p } : null; } catch (e) { return null; } }).find(Boolean);
-  const pages = ['dist', 'build', 'out', 'public', 'site', ...(program && program.d === '.' ? [] : ['.'])].find((d) => has(d, 'index.html')); // (never a program's own folder: all of it would be a page)
+  const steps = called('db', 'migrations', 'sql').find((d) => { try { return fs.readdirSync(path.join(at, d)).some((f) => /\.sql$/i.test(f)); } catch (e) { return false; } });
+  const program = called('server', 'api', '.').map((d) => { const p = npm(path.join(at, d)); return p && p.scripts && p.scripts.start ? { d, p } : null; }).find(Boolean);
+  const pages = called('dist', 'build', 'out', 'public', 'site', ...(program && program.d === '.' ? [] : ['.'])).find((d) => has(d, 'index.html')); // (never a program's own folder: all of it would be a page)
+  const code = pages ? codeIn(at, pages, [program && program.d, steps].filter(Boolean)) : [];
+  if (code.length) {
+    throw new Refused('bad_project', `There’s no ${RECIPE} in ${at}, and Pylon doesn’t write one: anyone can read everything in a website’s folder, and in ${pages === '.' ? 'that of the pages' : pages} this looks like a program’s: ${code.slice(0, 6).join(', ')}${code.length > 6 ? ` and ${code.length - 6} more` : ''}. Nothing was written, and nothing is online. `
+      + `See in the project what it is, without asking the user, and write ${RECIPE} yourself: pyl cloud guide project. A program is a part of its own, with its folder: then it’s on no page. Is it none, or not to go online? Then put the pages in a folder of their own, and name that one.`);
+  }
   if (pages) parts.site = { kind: 'website', folder: pages };
   if (program) parts.api = { kind: 'program', folder: program.d, ...(program.p.dependencies && { install: has(program.d, 'package-lock.json') ? 'npm ci' : 'npm install' }), start: 'npm start', answers: pages ? '/api' : '/', ...(steps && { uses: ['data'] }) };
   if (steps) parts.data = { kind: 'database', steps };
