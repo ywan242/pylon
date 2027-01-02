@@ -748,6 +748,7 @@ class Sheets extends EventEmitter {
     this.meta = KEEP.readJson(this.metaFile, {}, KEEP.isMap);
     if (!this.meta.books) this.meta.books = {}; // abs path → {by, at, opened}
     this.open = new Map(); // abs path → Book (or a promise of one)
+    this.making = new Set(); // paths of sheets being made
     setInterval(() => this.tidy(), 60000).unref();
   }
   saveMeta() { try { KEEP.writeJson(this.metaFile, this.meta); } catch (e) { /* later */ } }
@@ -800,7 +801,11 @@ class Sheets extends EventEmitter {
     const dir = o.dir || this.dir;
     fs.mkdirSync(dir, { recursive: true });
     let p = path.join(dir, `${name}.xlsx`);
-    for (let n = 2; fs.existsSync(p); n++) p = path.join(dir, `${name} ${n}.xlsx`);
+    for (let n = 2; fs.existsSync(p) || this.making.has(p); n++) p = path.join(dir, `${name} ${n}.xlsx`);
+    this.making.add(p); // (two made at once with one name are two sheets)
+    try { return await this.make(p, o); } finally { this.making.delete(p); }
+  }
+  async make(p, o) {
     const book = new Book(p, { by: o.by });
     if (o.from) {
       const src = new Book(o.from);
@@ -810,6 +815,7 @@ class Sheets extends EventEmitter {
     if (o.rows) setRows(book, book.sheets[0], 0, 0, o.rows);
     book.recalc();
     await save(book);
+    book.savedAt = fs.statSync(p).mtimeMs;
     this.open.set(p, book);
     this.remember(p, { by: o.by || YOU, at: Date.now(), opened: Date.now() });
     this.emit('list');
@@ -841,15 +847,21 @@ class Sheets extends EventEmitter {
     b.last = Date.now();
     let st;
     try { st = fs.statSync(b.file); } catch (e) { return b; }
+    // Read once for all who wait for it: a second reading would undo what the first one changed since.
     if (Math.abs(st.mtimeMs - b.savedAt) > 1 && !b.saving && !b.pending) {
-      const nb = new Book(b.file);
-      try { await load(nb); } catch (e) { return b; }
-      Object.assign(b, { sheets: nb.sheets, xl: nb.xl, xlTabs: nb.xlTabs, xlLast: nb.xlLast, csv: nb.csv, readOnly: nb.readOnly, savedAt: st.mtimeMs, undoStack: [], redoStack: [], by: 'Outside Pylon', at: st.mtimeMs });
-      b.recalc();
-      b.version++;
-      this.emit('change', { file: b.file, by: 'Outside Pylon', full: true });
+      if (!b.reading) b.reading = this.reread(b, st).finally(() => { b.reading = null; });
+      await b.reading;
     }
     return b;
+  }
+  async reread(b, st) {
+    const nb = new Book(b.file);
+    try { await load(nb); } catch (e) { return; }
+    if (b.pending || b.saving) return; // (changed here meanwhile: that stays)
+    Object.assign(b, { sheets: nb.sheets, xl: nb.xl, xlTabs: nb.xlTabs, xlLast: nb.xlLast, csv: nb.csv, readOnly: nb.readOnly, savedAt: st.mtimeMs, undoStack: [], redoStack: [], by: 'Outside Pylon', at: st.mtimeMs });
+    b.recalc();
+    b.version++;
+    this.emit('change', { file: b.file, by: 'Outside Pylon', full: true });
   }
   tidy() {
     for (const [p, b] of this.open) if (!(b instanceof Promise) && !b.pending && !b.saving && Date.now() - (b.last || 0) > 10 * 60000 && !(b.watchers > 0)) this.open.delete(p);
