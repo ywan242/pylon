@@ -6,6 +6,8 @@ const SHUT = require('./shut');
 const { app } = require('electron');
 const { PARTITION } = require('./tabs');
 const PP = require('./phone-page');
+const SERVER = require('./on-server');
+const { makeKeys } = require('./on-server-keys');
 // Handed in (main.js, give):
 //   asks-main: syncCards outside setTouchedAt touched seenTask
 //   commands-main: command noteCommand
@@ -119,8 +121,8 @@ function viewsHere() {
 // The cards a page of its own shows come back with it when it loads again.
 const notesAgain = () => { inNote.clear(); for (const p of prompts.values()) if (p.said && (!p.of || p.of === SCR.now())) sendNote('prompt', p.said); syncCards(); };
 function makeDevices() {
-  const D = require('./devices');
-  return new D.Devices({
+  const D = require('./devices'), keys = SERVER.on ? makeKeys({ dir: app.getPath('userData'), root: process.env.PYLON_SERVER }) : null;
+  const all = new D.Devices({
     file: file('devices.json'), safe: sealer(), settings,
     relay: () => process.env.PYLON_RELAY || settings.get('shareRelay') || RELAY, win: () => SCR.here.win, changed: () => { pushState(); sendPages('devices', null); if (mcp) buildMenu(); },
     say: (text) => toast(text), phone: forPhones(),
@@ -163,7 +165,7 @@ function makeDevices() {
       touched: () => { setTouchedAt(Date.now()); touched(); },
       focused: (on) => { if (on) { if (keysTo !== 'side') giveKeys(tabs.active); seenTask(); shelfStale('', 'shown'); } },
       open: (url, wc) => { const t = tabs.all().find((x) => x.wc === wc); if (/^(https?|browser|app):/.test(url)) tabs.open(url, t ? { after: t, opener: t } : {}); },
-      say: (text) => toast(text), report: (name) => pylonReport(name), remote: (name, argv) => pylonRemote(name, argv),
+      say: (text) => toast(text), report: (name) => pylonReport(name), remote: (name, argv) => pylonRemote(name, argv), backupKey: (d, a) => (keys ? keys.answer(d, a) : { takes: false }),
       // Back, on the page that stands for a website: the panel closes; a tab of its own closes.
       webBack: (wc) => { const a = tabs.active, t = tabs.all().find((x) => x.wc === wc); if (t && a === t) closeTab(t.id); else if (a && isTask(a)) a.wc.send('page:pane', { act: 'hide' }); },
       pageFor: async (url) => {
@@ -177,6 +179,8 @@ function makeDevices() {
       },
     },
   });
+  if (keys) all.on('off', (d) => keys.off(d));
+  return all;
 }
 
 module.exports = { take,
