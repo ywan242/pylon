@@ -7,6 +7,8 @@ const path = require('path');
 const crypto = require('crypto');
 const KEEP = require('./keep');
 
+// A no with its fixed word, which the app gets as err.code (docs/APPS.md); the services' own have theirs (account.js, Refused).
+const no = (word, say) => Object.assign(new Error(say), { word });
 const sha = (x) => crypto.createHash('sha256').update(x).digest('hex');
 const same = (rel) => rel.normalize('NFC').toLowerCase(); // a Mac finds App.js as app.js too, and an é typed either way
 const PARTS = ['app.json', 'functions.js', 'page', 'assets']; // all it runs (not data/: nothing in there runs in such an app, apps-main.js, serve)
@@ -62,15 +64,15 @@ class AppSeller {
   // Throws unless it may. page: page()'s word when the one that asks was loaded (undefined: no page asks). code: the functions.js that runs.
   may(ws, app, dir, page, code) {
     const k = `${ws}:${app.cmd}`, now = this.print(dir), p = now.word, yes = this.d.yes[k];
-    if (!p) throw new Error('An app with “seller” has only plain files in its folder, no links to others.');
-    if (now.sums['functions.js'] !== sha(code)) { this.o.stale(ws, app.cmd); throw new Error('Its functions.js changed while it ran. Call it again.'); }
-    if (page !== undefined && page !== `${p} ${this.turn(ws, app.cmd)}`) throw new Error('Its files changed since this page was loaded. Load it again.');
+    if (!p) throw no('not_allowed', 'An app with “seller” has only plain files in its folder, no links to others.');
+    if (now.sums['functions.js'] !== sha(code)) { this.o.stale(ws, app.cmd); throw no('changed', 'Its functions.js changed while it ran. Call it again.'); }
+    if (page !== undefined && page !== `${p} ${this.turn(ws, app.cmd)}`) throw no('old_page', 'Its files changed since this page was loaded. Load it again.');
     if (!this.others()) { if (!yes || yes.word !== p) { this.d.yes[k] = now; this.save(); } return; }
     if (yes && yes.word === p) return;
-    if (this.no.get(k) === p) throw new Error(`The user didn’t let ${app.name} see what the seller sees.`);
-    if (this.o.tasks().some((t) => t.turnOf && t.status === 'running')) throw new Error(`${app.name} changed, so the user is asked first, and not while an agent works for somebody else. Try again after that.`);
+    if (this.no.get(k) === p) throw no('declined', `The user didn’t let ${app.name} see what the seller sees.`);
+    if (this.o.tasks().some((t) => t.turnOf && t.status === 'running')) throw no('busy', `${app.name} changed, so the user is asked first, and not while an agent works for somebody else. Try again after that.`);
     this.ask(ws, app, dir, k, p);
-    throw new Error(`The user is asked whether ${app.name} may see what the seller sees. It works once they say yes.`);
+    throw no('asked', `The user is asked whether ${app.name} may see what the seller sees. It works once they say yes.`);
   }
   ask(ws, app, dir, k, p) {
     if (this.asking.has(k)) return;
@@ -86,4 +88,4 @@ class AppSeller {
   }
 }
 
-module.exports = { AppSeller };
+module.exports = { AppSeller, no };

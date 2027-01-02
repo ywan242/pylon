@@ -355,7 +355,24 @@ frame rate. An app asks for the powers it needs, and the page gets only those:
 | `web` | functions may read public web pages: `ctx.web.page(url)` (title, text, links, and `pics`: each linked picture with its link) and `ctx.web.fetch(url, { from })` (bytes), in Pylon's hidden browser, several at once |
 | `image` | functions may make pictures with the person's own image sign-in (OpenAI through Codex, or Nano Banana through Antigravity; Settings › AI): `ctx.image.make(prompt, { file, size, like })` and `ctx.image.edit(file, change, { file })`. Files are in `data/` (default `images/image-<time>.png`; an edit goes next to the one edited as `<name>-edited.png`); `like` and the file edited are in `data/` too. Gives `{ file, url, by, ms }`: the page shows it at `url` (`/_data/<file>`). Tens of seconds each, on the person's plan: make one when the person asks for it, not on a schedule |
 | `ai` | functions may ask a model for one answer, with no tools: `ctx.ai.ask(prompt, { system, json, images })` (Sonnet at low effort; `json: true` parses the reply; `images`: `[{ label, data }]` with picture bytes, sent with the prompt). For choosing and judging, like which search results fit. Claude Code only |
-| `seller` | functions may look at what the seller of Pylon's own services sees: `ctx.seller.get('identity' \| 'payment' \| 'cloud', '/seller…')` gives the JSON answer (`/seller` says what there is). Looking only, signed in by Pylon with the user's Pylon account, and no function sees the pass. Any other account gets “This account isn’t a seller”. Only for an app made in this Pylon: a shared one or one from the catalog gets nothing, an app with it can't be shared, and a guest's job can't use it. Where somebody the user shares agents with has had one at work, a new or changed one first needs the user's yes, on a card. It's about people, so don't log it or keep it in `data/` |
+| `seller` | functions may look at what the seller of Pylon's own services sees: `ctx.seller.get('identity' \| 'payment' \| 'cloud', '/seller…')` gives the JSON answer (`/seller` says what there is). Looking only, signed in by Pylon with the user's Pylon account, and no function sees the pass. Any other account gets “This account isn’t a seller”. Only for an app made in this Pylon: a shared one or one from the catalog gets nothing, an app with it can't be shared, and a guest's job can't use it. Where somebody the user shares agents with has had one at work, a new or changed one first needs the user's yes, on a card. It's about people, so don't log it or keep it in `data/`. Its errors: below |
+
+**Errors of `ctx.seller`** have a fixed word, `err.code`, beside their sentence. Go by the word: a sentence may be reworded.
+Only the function gets it: to show something of its own on the page, catch the error and give back the word.
+
+| `err.code` | what it means |
+| --- | --- |
+| `signed_out` | nobody is signed in to a Pylon account |
+| `invalid_scope` | this account isn't a seller |
+| `off` | that service, or the Pylon account, isn't set up here |
+| `down` | no answer now: try again later |
+| `wrong_answer` | the answer couldn't be read |
+| `misuse` | the service or the path isn't one there is to ask |
+| `asked`, `declined`, `busy` | the user has a card for it; they said no; they're asked once no agent works for somebody else |
+| `changed`, `old_page` | its files changed: call the function again; load the page again |
+| `not_allowed` | not an app, or not a call, that may have these |
+| `failed` | something else went wrong in Pylon |
+| another one | the service's own word for its no, with `err.status` (`refused` when it gave none) |
 
 - **Assets** are the user's files: the builder asks for them, and the user drops them on the app's
   page or names a path. They're streamed with range requests. Loaders that fetch a whole file

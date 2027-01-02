@@ -11,6 +11,7 @@ const { fork } = require('child_process');
 const { checkValue } = require('./app-data');
 const { exportsOf } = require('./apps');
 const { fresh } = require('./images');
+const { no } = require('./app-seller');
 
 const HOST = path.join(__dirname, 'app-host.js');
 const CALL_MS = 180000; // a page job (a render, a video) can take a while
@@ -81,7 +82,7 @@ function makeAppRunner(o) {
       const c = h.calls.get(m.call) || {};
       let r;
       try { r = { value: await rpc(h, m.op, m.a || {}, c) }; }
-      catch (e) { r = { error: e.message || String(e) }; if (e.status !== undefined) { r.status = e.status; r.body = e.body; } }
+      catch (e) { r = { error: e.message || String(e) }; if (e.status !== undefined) { r.status = e.status; r.body = e.body; } if (m.op === 'seller') r.code = /^[a-z_]{1,40}$/.test(e.word || '') ? e.word : 'failed'; }
       if (!h.dead) h.child.send(Object.assign({ t: 'res', id: m.id }, r));
     }
   }
@@ -125,9 +126,9 @@ function makeAppRunner(o) {
       return { file: rel, url: '/_data/' + rel.split('/').map(encodeURIComponent).join('/'), by: r.name, ms: r.ms };
     }
     if (op === 'seller') {
-      if (!(h.app.needs || []).includes('seller')) throw new Error('The seller’s calls need "seller" in its needs (app.json).');
-      if (!o.seller) throw new Error('No Pylon account here.');
-      if (h.stale) throw new Error('Its files changed while it ran. Call it again.');
+      if (!(h.app.needs || []).includes('seller')) throw no('not_allowed', 'The seller’s calls need "seller" in its needs (app.json).');
+      if (!o.seller) throw no('off', 'No Pylon account here.');
+      if (h.stale) throw no('changed', 'Its files changed while it ran. Call it again.');
       return o.seller(h.ws, h.app, String(a.service || ''), String(a.path || ''), c, h.load);
     }
     if (op === 'page') {
