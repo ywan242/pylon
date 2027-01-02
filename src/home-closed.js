@@ -14,6 +14,7 @@ const path = require('path');
 const KEEP = require('./keep');
 const MACS = require('./home-mac');
 const WORDS = require('./shell-words');
+const PROJECT = require('./agy-project');
 
 const home = () => os.homedir();
 const kind = (p) => { try { const s = fs.lstatSync(p); return s.isSymbolicLink() ? 'link' : s.isDirectory() ? 'dir' : 'file'; } catch (e) { return ''; } };
@@ -92,11 +93,22 @@ const ALL = () => [
 
   // Antigravity isn't on a server yet. Each of these it ran or read in a made-up home, from both folders (agy 1.6.7; `agy
   // models`, which Pylon runs outside, starts what mcp_config.json names); of config.json, sidecars and settings.json its
-  // documentation says it. The rest of ~/.gemini is its own to write: its sign-in, what it remembers, its projects, its log.
+  // documentation says it. The rest of ~/.gemini is its own to write: its sign-in, what it remembers, its log.
   // builtin: what it comes with. An MCP server planted in its plugin swarm ran by `agy models` too, which also unpacks it, outside.
   ...only(MAC, [
     ...list(['.gemini/config', '.gemini/antigravity-cli'].flatMap((d) => ['hooks.json', 'mcp_config.json', 'plugins', 'plugins.json', 'skills', 'skills.json', 'rules', 'rules.json', 'agents'].map((n) => `${d}/${n}`)), AGY),
     ...list(['.gemini/GEMINI.md', '.gemini/AGENTS.md', '.gemini/config/GEMINI.md', '.gemini/config/AGENTS.md', '.gemini/skills', '.gemini/config/config.json', '.gemini/config/sidecars', '.gemini/antigravity-cli/builtin', '.gemini/antigravity-cli/settings.json'], AGY),
+    // First on the PATH of every command of agy's: a git put there ran in the person's own. agy itself puts one file there, anew
+    // before each command (its path in it), and no command runs when it can't: that one its own box leaves open (lets).
+    { at: '.gemini/antigravity-cli/bin', why: 'Antigravity looks for programs there first', lets: { ai: 'antigravity', name: '(agentapi|\\.agentapi\\.[0-9a-f]+\\.tmp)' } },
+    // What the person lets it do without asking, and which of those counts (agy-project.js).
+    ...list([PROJECT.PROJECTS, PROJECT.POINTER], 'Antigravity keeps there what it may do without asking').map((x) => (PROJECT.there() ? x : { ...x, its: 'antigravity' })),
+    // Only read in agy, not seen at work: where its shared server is (Pylon's turns have none), what runs its sidecars, and what
+    // its terminals and a plugin's programs start from. The last two agy may have to write in a turn: open in its own box.
+    ...list(['.gemini/antigravity-cli/daemon', '.gemini/config/node_modules'], AGY),
+    ...list(['.gemini/antigravity-cli/persistent_terminals', '.gemini/antigravity-cli/plugin_cli_shims'], AGY).map((x) => ({ ...x, its: 'antigravity' })),
+    // The Antigravity app's own folder (its names only looked at; agy never writes there).
+    ...list(['bin', 'builtin', 'lib', 'hooks.json', 'mcp_config.json', 'plugins', 'skills', 'rules', 'agents', 'settings.json'].map((n) => `.gemini/antigravity/${n}`), AGY),
   ]),
 ];
 
@@ -167,7 +179,7 @@ function closed(ai) {
 }
 
 // A folder above these that isn't there can't be made by an agent (home-mac.js). So Pylon makes ~/.config before an agent starts:
-// many Macs have none, and gh and many more keep their settings in it. And ~/.codex for Codex, ~/.gemini and its two for
+// many Macs have none, and gh and many more keep their settings in it. And ~/.codex for Codex, ~/.gemini with its two and bin for
 // Antigravity, which have the box round them whole and can't make them in it; Claude Code makes its own, outside.
 // Only where there's nothing, not even a link that leads nowhere.
 // In the account's own home folder only for the person's Pylon, which says so as it starts (theirs, main.js): no script does, nor a copy.
@@ -175,15 +187,15 @@ let THEIRS = false;
 const theirs = () => { THEIRS = true; };
 function ready(ai) {
   if (!mac() || !(THEIRS || mayMake())) return;
-  for (const n of ['.config', ...(ai === 'codex' && !ENV.CODEX_HOME ? ['.codex'] : []), ...(ai === 'antigravity' ? ['.gemini', '.gemini/config', '.gemini/antigravity-cli'] : [])]) {
+  for (const n of ['.config', ...(ai === 'codex' && !ENV.CODEX_HOME ? ['.codex'] : []), ...(ai === 'antigravity' ? ['.gemini', '.gemini/config', '.gemini/antigravity-cli', '.gemini/antigravity-cli/bin'] : [])]) {
     const p = path.join(home(), n);
     try { fs.lstatSync(p); } catch (e) { if (e.code === 'ENOENT') try { fs.mkdirSync(p, { mode: 0o700 }); } catch (x) { /* made meanwhile, or not to be made: closed, as it was */ } }
   }
 }
 
-// A Mac's: { shut, names } (home-mac.js), there or not.
+// A Mac's: { shut, names } (home-mac.js), there or not. lets: of what's shut, the files that AI's own box leaves open: [folder, name as a pattern].
 const onMac = (ai) => { const l = LIST().filter((x) => !x.its || x.its !== ai).map((x) => x.at); return [...new Set(l.map((at) => path.join(home(), at)).concat(MACS.moved(l, ENV, zdot()), named()))]; };
-const forMac = (ai) => MACS.paths(onMac(ai));
+const forMac = (ai) => Object.assign(MACS.paths(onMac(ai)), { lets: LIST().filter((x) => x.lets && x.lets.ai === ai).map((x) => [MACS.way(path.join(KEEP.real(home()), x.at)).end, x.lets.name]) });
 // Claude Code's own sandbox knows no names: it follows a link and closes all it leads to. So a link to a folder (~/.config kept
 // elsewhere) isn't told: what's closed in it is, and macOS keeps the folders above those in their place.
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch (e) { return false; } };

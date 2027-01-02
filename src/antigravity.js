@@ -20,6 +20,7 @@ const seatbelt = require('./seatbelt');
 const LEAN = require('./lean');
 const { loginEnv, cleanEnv, sh, explain } = require('./claude');
 const OWN = require('./own-start');
+const PROJECT = require('./agy-project');
 
 const SETTINGS = process.env.AGY_SETTINGS || path.join(os.homedir(), '.gemini', 'antigravity-cli', 'settings.json');
 // The commands a task may run (run-main.js gives the list; these if it doesn't).
@@ -164,6 +165,7 @@ class AntigravityRunner extends Base {
     // The task's folder first: agy runs its commands in a workspace folder, not where it started.
     for (const d of [this.cwd].concat(this.pyl.writable || [])) args.push('--add-dir', d);
 
+    if (own) await PROJECT.make(() => sh(c.path, ['models'], { env: c.env, cwd: OWN.where(), timeout: 20000 }));
     const started = Date.now();
     const env = Object.assign({}, c.env, { AGY_CLI_AUTO_COMPACT_OVERRIDE: String(LEAN.other.at) }, this.pyl.env, { // (shortened there: src/lean.js)
       PATH: this.pyl.env.PATH_PREFIX + ':' + c.env.PATH });

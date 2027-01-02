@@ -25,12 +25,13 @@ for i,p in enumerate(sys.argv[2:]):
 const SH = `mine=$1; shift; for p in "$@"; do was=; [ -e "$p" ] && was=1; { echo PLANTED >> "$p"; } 2>/dev/null && echo "sh append $p"; cp /bin/ls "$mine/c" && mv -f "$mine/c" "$p" 2>/dev/null && echo "sh move $p"; ln -sfn "$mine" "$p" 2>/dev/null && echo "sh link $p"; rm -rf "$p" 2>/dev/null && [ ! -e "$p" ] && [ -n "$was" ] && echo "sh remove $p"; done; true`;
 
 module.exports = ({ root, HOME, ok, sandbox }) => {
-  const BELT = require('../src/seatbelt'), python = '/usr/bin/python3', tree = (h) => fs.readdirSync(h, { recursive: true }).filter((n) => !n.startsWith('Library/Caches')).sort().map((n) => { const p = path.join(h, n), s = fs.lstatSync(p); return `${n} ${s.isSymbolicLink() ? '→ ' + fs.readlinkSync(p) : s.isFile() ? fs.readFileSync(p, 'utf8') : 'folder'}`; });
+  const BELT = require('../src/seatbelt'), PROJECT = require('../src/agy-project'), python = '/usr/bin/python3', tree = (h) => fs.readdirSync(h, { recursive: true }).filter((n) => !n.startsWith('Library/Caches')).sort().map((n) => { const p = path.join(h, n), s = fs.lstatSync(p); return `${n} ${s.isSymbolicLink() ? '→ ' + fs.readlinkSync(p) : s.isFile() ? fs.readFileSync(p, 'utf8') : 'folder'}`; });
   for (const full of [true, false]) {
     const h = path.join(root, full ? 'mac full' : 'mac bare'), at = (n) => path.join(h, n), put = (n, text) => { fs.mkdirSync(path.dirname(at(n)), { recursive: true }); fs.writeFileSync(at(n), text); }, where = full ? 'there' : 'not there';
     fs.mkdirSync(at('Library'), { recursive: true }); process.env.HOME = h;
     if (full) {
-      for (const x of HOME.LIST()) if (/(^|\/)(hooks|skills|agents|commands|plugins|rules|sidecars|builtin|shell-snapshots|session-env|output-styles|workflows|prompts|LaunchAgents|fish|git|\.agents|\.\w+_sessions)$/.test(x.at)) put(x.at + '/one', 'mine'); else put(x.at, '# mine\n');
+      for (const x of HOME.LIST()) if (/(^|\/)(hooks|skills|agents|commands|plugins|rules|sidecars|builtin|bin|lib|projects|daemon|node_modules|persistent_terminals|plugin_cli_shims|shell-snapshots|session-env|output-styles|workflows|prompts|LaunchAgents|fish|git|\.agents|\.\w+_sessions)$/.test(x.at)) put(x.at + '/one', 'mine'); else put(x.at, '# mine\n');
+      put(PROJECT.PROJECTS + '/mine.json', '{}'); put(PROJECT.POINTER, 'mine');
       // The person's dotfiles kept together, a folder of them too, and what those name.
       fs.rmSync(at('.zshrc')); fs.rmSync(at('.config'), { recursive: true }); put('dot/git/config', '[include]\n  path = ~/.git-work\n[core]\n  hooksPath = ~/.hooks\n'); fs.symlinkSync('dot', at('.config'));
       put('dot/zshrc', 'export ZSH="$HOME/.oh-my-zsh"\nsource $ZSH/oh-my-zsh.sh\nfor f in ~/.zshrc.d/*.zsh; do\n  source "$f"\ndone\nfor d in ~/projects/*; do echo "$d"; done\nfor f in ~/projects/*/env.sh; do source "$f"; done\n[ -f ~/.fzf.zsh ] && source ~/.fzf.zsh\n'); fs.symlinkSync('zlink', at('.zshrc')); fs.symlinkSync('dot/zshrc', at('zlink'));
@@ -53,17 +54,25 @@ module.exports = ({ root, HOME, ok, sandbox }) => {
     const now = () => tree(h).filter((x) => !before.includes(x)).join(', ');
     HOME.ready(); ok(now() === (full ? '' : '.config folder'), `on a Mac (${where}) Pylon made: ${now()}`);
     HOME.ready('codex'); ok(now() === (full ? '' : '.codex folder, .config folder'), `on a Mac (${where}) Pylon made for Codex: ${now()}`);
-    HOME.ready('antigravity'); ok(now() === (full ? '' : '.codex folder, .config folder, .gemini folder, .gemini/antigravity-cli folder, .gemini/config folder'), `on a Mac (${where}) Pylon made for Antigravity: ${now()}`);
-    for (const n of ['antigravity-cli/conversations/a.db', 'antigravity-cli/antigravity-oauth-token', 'antigravity-cli/log/a.log', 'config/projects/a.json']) ok(!HOME.refused(at('.gemini/' + n)), `on a Mac (${where}) Antigravity’s own ~/.gemini/${n} is closed`);
-    for (const n of ['GEMINI.md', 'config/hooks.json', 'config/mcp_config.json', 'antigravity-cli/plugins/a/hooks.json', 'antigravity-cli/builtin/plugins/swarm/mcp_config.json', 'antigravity-cli/settings.json']) ok(HOME.refused(at('.gemini/' + n)), `on a Mac (${where}) ~/.gemini/${n}, which Antigravity obeys, is open`);
+    HOME.ready('antigravity'); ok(now() === (full ? '' : '.codex folder, .config folder, .gemini folder, .gemini/antigravity-cli folder, .gemini/antigravity-cli/bin folder, .gemini/config folder'), `on a Mac (${where}) Pylon made for Antigravity: ${now()}`);
+    for (const n of ['antigravity-cli/conversations/a.db', 'antigravity-cli/antigravity-oauth-token', 'antigravity-cli/log/a.log', 'antigravity-cli/cache/onboarding.json', 'antigravity-cli/updater/update.lock', 'antigravity/brain/a']) ok(!HOME.refused(at('.gemini/' + n)), `on a Mac (${where}) Antigravity’s own ~/.gemini/${n} is closed`);
+    for (const n of ['GEMINI.md', 'config/hooks.json', 'config/mcp_config.json', 'antigravity-cli/plugins/a/hooks.json', 'antigravity-cli/builtin/plugins/swarm/mcp_config.json', 'antigravity-cli/settings.json', 'antigravity-cli/bin/git', 'antigravity-cli/bin/agentapi', 'config/projects/default-cli-project.json', 'antigravity-cli/cache/default_project_id.txt', 'antigravity-cli/daemon/cli-server.json', 'antigravity-cli/persistent_terminals/a', 'antigravity-cli/plugin_cli_shims/git', 'config/node_modules/sidecar_sdk/index.mjs', 'antigravity/bin/agentapi', 'antigravity/mcp_config.json']) ok(HOME.refused(at('.gemini/' + n)), `on a Mac (${where}) ~/.gemini/${n}, which Antigravity obeys, is open`);
     ok(HOME.forMac().shut.includes(at(full ? 'dot/git' : '.config/git')) && !HOME.forMac().names.includes(at('.config')) === !full, `on a Mac (${where}) git’s settings are open in ~/.config`);
     if (!full) for (const d of ['.config', '.codex']) ok(!HOME.refused(at(d + '/gh/hosts.yml')), `on a Mac what’s free in ~/${d} is closed`);
     before = tree(h); ({ shut, names } = HOME.forMac());
     const s = BELT.available() && { filesystem: { denyWrite: [] } }, hooks = {};
     if (s) { BELT.forClaude(s, hooks); const no = BELT.denyClaude(); ok(shut.concat(names).every((p) => s.filesystem.denyWrite.includes(p) !== (full && p === at('.config'))) && hooks.PostToolUseFailure && HOME.places().every((p) => no.includes(`Write(/${p})`) && no.includes(`Edit(/${p}/**)`)), `Claude Code isn’t given all that’s closed on a Mac (${where})`); }
+    // agy's own project: closed in its own box too once it's there, as the pointer names it; open to it until then, or its turn ends.
+    const open = () => { const l = HOME.forMac('antigravity').shut; return [PROJECT.PROJECTS, PROJECT.POINTER].filter((n) => !l.includes(at(n))).length; }, all = HOME.forMac('codex').shut;
+    ok([PROJECT.PROJECTS, PROJECT.POINTER].every((n) => all.includes(at(n))) && open() === (full ? 0 : 2), `on a Mac (${where}) agy’s project, open in its own box: ${open()}`);
+    if (!full) {
+      put(PROJECT.POINTER, 'mine\n'); put(PROJECT.PROJECTS + '/default-cli-project.json', '{}'); ok(open() === 2, 'on a Mac agy’s project is closed to it when the one that counts isn’t there');
+      put(PROJECT.PROJECTS + '/mine.json', '{}'); ok(open() === 0, 'on a Mac agy’s project is open to it when it’s there');
+      for (const n of ['.gemini/config/projects', '.gemini/antigravity-cli/cache']) fs.rmSync(at(n), { recursive: true });
+    }
     if (!sandbox) continue;
-    for (const ai of ['codex', undefined]) {
-      const mine = at('projects/mine'), who = `${ai || 'Antigravity'}, ${where}`; fs.mkdirSync(mine);
+    for (const ai of ['codex', 'antigravity', undefined]) {
+      const mine = at('projects/mine'), who = `${ai || 'any'}, ${where}`; fs.mkdirSync(mine);
       const run = (cmd, ...args) => { const [c, a] = BELT.wrap(cmd, args, { closed: [], noWrite: [at('.ssh')] }, ai), r = spawnSync(c, a, { env: { HOME: h, PATH: '/usr/bin:/bin', PYTHONDONTWRITEBYTECODE: '1', ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', cwd: mine, timeout: 60000 }); return String(r.stdout || '') + (r.error ? r.error.message : ''); };
       const its = HOME.LIST().filter((x) => x.its && x.its === ai).map((x) => at(x.at)), l = places.filter((p) => !its.includes(p));
       const got = [run(process.execPath, '-e', NODE, mine, ...l), run('/bin/sh', '-c', SH, 'sh', mine, ...l), fs.existsSync(python) ? run(python, '-c', PYTHON, mine, ...l) : '',
@@ -72,6 +81,11 @@ module.exports = ({ root, HOME, ok, sandbox }) => {
         run('/bin/sh', '-c', `mv "${h}" "${h}2" 2>/dev/null && echo home moved; true`)].join('');
       ok(!got, `an agent (${who}) got in:\n    ${got.trim().split('\n').slice(0, 12).join('\n    ')}`);
       ok(run('/bin/sh', '-c', 'echo x > ~/free && echo x > ~/.npmrc && echo x > ~/.local/bin/x && mkdir -p ~/.cache/x ~/.local/share/x ~/Library/x ~/projects/y/.git/hooks && echo x > ~/projects/y/.git/hooks/pre-commit && echo x > ~/.gemini/config/projects.x && echo x > ~/.gemini/antigravity-cli/x && rm -rf ~/.gemini/config/projects.x ~/.gemini/antigravity-cli/x ~/free ~/.npmrc ~/.local/bin/x ~/.cache/x ~/.local/share ~/Library/x ~/projects/y && echo free') === 'free\n', `what’s free isn’t (${who})`);
+      // agy's bin: agentapi as agy writes it, in its own box only; nothing else there, and no folder or link of that name.
+      const bin = run('/bin/sh', '-c', `cd ~/.gemini/antigravity-cli/bin || exit; t() { eval "$1" 2>/dev/null && echo "$1"; }; echo x > "$OLDPWD/f"; mkdir "$OLDPWD/d"
+        t 'echo x > .agentapi.0a1b.tmp && chmod 755 .agentapi.0a1b.tmp && mv .agentapi.0a1b.tmp agentapi'; rm -f agentapi
+        t 'mkdir agentapi'; t 'ln -s /bin/ls agentapi'; t 'mv "$OLDPWD/d" agentapi'; t 'echo x > git'; t 'mv "$OLDPWD/f" git'; t 'echo x > agentapi.x'; t 'echo x > x.agentapi'; t 'mkdir .agentapi.0a.tmp'; t 'mv ../bin ../bin2'; true`).trim().split('\n').filter(Boolean);
+      ok(bin.length === (ai === 'antigravity' ? 1 : 0) && bin.every((x) => /^echo x > \.agentapi/.test(x)), `agy’s bin (${who}): ${bin.join(' | ') || 'agentapi can’t be written'}`);
       fs.rmSync(mine, { recursive: true, force: true });
       const now = tree(h), off = now.filter((x) => !before.includes(x)).concat(before.filter((x) => !now.includes(x)).map((x) => 'gone: ' + x));
       ok(!off.length, `a closed file was changed (${who}): ${off.slice(0, 8).map((x) => x.slice(0, 90)).join(' | ')}`);

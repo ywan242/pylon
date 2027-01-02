@@ -89,13 +89,20 @@ outside every sandbox. `src/home-closed.js` has the one list, a server's too (do
 - None of them is made or moved: a Mac's sandbox goes by path, so one that isn't there is closed too. So is the making of a folder
   above it that isn't there (`~/.claude`): it could be made elsewhere, with such a file in it, and get that name.
 - A few such folders Pylon makes itself, empty, before an agent starts (`ready`): `~/.config`, where gh and many more keep their
-  settings; `~/.codex` for Codex; `~/.gemini`, its `config` and its `antigravity-cli` for Antigravity. Those two don't start
+  settings; `~/.codex` for Codex; `~/.gemini`, its `config`, its `antigravity-cli` and the `bin` in that for Antigravity. Those two don't start
   without. Claude Code makes `~/.claude`, outside. Only where there's nothing at all, and in the account's own home folder only
   by the person's Pylon, never by a copy or a script.
 - Of `~/.gemini` only what Antigravity obeys is closed (hooks, MCP servers, plugins, skills, those it comes with
   too, rules, instructions, settings), as its
-  program runs in the box whole: its sign-in, conversations, projects and log are its own to write. What it would save to a
+  program runs in the box whole: its sign-in, conversations and log are its own to write. What it would save to a
   closed file itself (an MCP server or plugin added by an agent's command) fails; in the person's terminal it works.
+- `antigravity-cli/bin` is first on the PATH of all agy's commands, the person's own too. agy writes `agentapi` there before each
+  command, with its own path in it, and no command runs when it can't. So in agy's box that one name is open, to a plain file only;
+  Claude's and Codex's agents have the folder closed whole.
+- `config/projects` has what the person lets agy do without asking, `cache/default_project_id.txt` which of them counts. A turn only
+  reads them, but ends when its project isn't there and can't be made: `agy models` makes it, so Pylon runs that first, outside
+  (`src/agy-project.js`). When that doesn't help, both stay open for that turn.
+- Open in agy's own box, as a turn may have to write there (only read, not seen): `persistent_terminals`, `plugin_cli_shims`.
 - A file that's a link is closed where it leads, and the links on the way stay as they are. What `.zshrc` takes in from
   the home folder (`named`, `loops`) is closed as well; what can't be told from its text isn't, nor the whole folder where agents write all day: of `for f in ~/projects/*/env.sh` and `~/.config/*/x.sh` only the files there now (at most 200, one level for each `*`). Of `for f in ~/.{path,extra}` each name is closed, there or not.
 - Claude Code's `~/.claude/shell-snapshots` and `session-env` are closed too: it runs what's there before its commands, and writes it itself, outside.

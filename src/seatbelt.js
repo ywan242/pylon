@@ -26,14 +26,16 @@ function helper({ closed, open, writes }) {
 }
 
 // noOpen: it can't have macOS open another app, which would run outside. names: only that name itself can't be made, moved
-// or given to another (what's in it can be written).
-function profile({ closed, noWrite, noOpen, names }) {
+// or given to another (what's in it can be written). lets: [folder, name]: in that closed folder, plain files of that name (a
+// pattern) can be written all the same: no folder, no link.
+function profile({ closed, noWrite, noOpen, names, lets }) {
   const lines = ['(version 1)', '(allow default)'];
   if (closed && closed.length) lines.push(`(deny file-read* ${paths(closed)})`);
   if (noOpen) lines.push(NO_OPEN);
   if (names && names.length) lines.push(`(deny file-write-create file-write-unlink ${names.map((p) => `(literal ${quote(p)})`).join(' ')})`);
   const w = (noWrite || []).concat(closed || []);
   if (w.length) lines.push(`(deny file-write* ${paths(w)})`, `(deny file-write-unlink ${above(w.concat(names || [])).map((p) => `(literal ${quote(p)})`).join(' ')})`);
+  for (const [d, name] of lets || []) lines.push(`(allow file-write* (require-all (regex #"^${d.replace(/[.*+?^${}()|[\]\\"]/g, (c) => (c === '"' ? '.' : '\\' + c))}/${name}$") (vnode-type REGULAR-FILE)))`);
   return lines.join('\n');
 }
 
@@ -43,8 +45,8 @@ const available = () => process.platform === 'darwin' && fs.existsSync(EXEC);
 function wrap(cmd, args, rules, ai) {
   if (!available() || !rules) return [cmd, args];
   HOME.ready(ai);
-  const { shut, names } = HOME.forMac(ai);
-  return [EXEC, ['-p', profile(Object.assign({}, rules, { noWrite: (rules.noWrite || []).concat(shut), names })), cmd, ...args]];
+  const { shut, names, lets } = HOME.forMac(ai);
+  return [EXEC, ['-p', profile(Object.assign({}, rules, { noWrite: (rules.noWrite || []).concat(shut), names, lets })), cmd, ...args]];
 }
 
 // Claude Code's own sandbox, round its commands: the same list. An agent refused there is told at once what to do (bin/pyl.js).
