@@ -117,9 +117,9 @@ function cloud({ $, S, I, page, drop, upSheet, closeSheet, call, pylons, moved, 
   const link = (a) => `<button class="cla ${a.cls === 'danger' ? 'no' : a.cls === 'quiet' ? 'q' : ''}" ${put(a)}${off(a)}>${wait(a)}${esc(a.label)}</button>`;
   const big = (a, cls) => `<button class="bt ${a.cls === 'primary' ? 'p' : a.cls === 'danger' ? 'soft no' : 'soft'} ${cls || ''}" ${put(a)}${off(a)}>${wait(a)}${esc(a.label)}</button>`;
   function row(r, k) {
-    const pick = r.box !== undefined ? 'checkbox' : r.radio !== undefined ? 'radio' : '', on = !!(r.box || r.radio), l = r.acts || [], one = l.length === 1 && l[0].cls !== 'primary' && !r.field && !r.link, tap = pick || r.ui;
+    const pick = r.box !== undefined ? 'checkbox' : r.radio !== undefined ? 'radio' : '', on = !!(r.box || r.radio), l = r.acts || [], one = l.length === 1 && l[0].cls !== 'primary' && l[0].label.length < 15 && !r.field && !r.link, tap = pick || r.ui;
     const left = pick ? `<i class="cbx ${pick}${on ? ' on' : ''}">${on && pick === 'checkbox' ? svg('<path d="M4 8.3l2.7 2.7L12 5.6"/>', 16, 1.6) : ''}</i>` : `<span class="cli">${r.icon ? ico(r.icon) : ''}</span>`;
-    const bar = typeof r.bar === 'number' ? `<span class="clb ${esc(r.barCls || '')}"><i style="width:${Math.round(Math.max(0, Math.min(1, r.bar)) * 100)}%"></i></span>` : '';
+    const bar = typeof r.bar === 'number' ? `<span class="clb ${esc(r.barCls || '')}"><i data-clw="${Math.round(Math.max(0, Math.min(1, r.bar)) * 100)}"></i></span>` : '';
     const mid = `<span class="c"><b>${esc(r.t)}</b>${st(r.st)}${r.d ? `<small${r.bad ? ' class="bad"' : ''}>${esc(r.d)}</small>` : ''}${bar}</span>`;
     const right = `${r.num || r.r ? `<span class="clr">${esc(r.num || r.r)}</span>` : ''}${r.need ? '<span class="dot" role="img" aria-label="Needs you"></span>' : ''}${one ? link(l[0]) : r.ui && !pick ? I.right : ''}`;
     const main = tap ? `<button class="r clw" ${put({ ui: r.act || r.ui, flip: pick ? r : null })}${pick ? ` role="${pick}" aria-checked="${on}"` : ''}>${left}${mid}${right}</button>` : `<div class="r clw">${left}${mid}${right}</div>`;
@@ -135,7 +135,9 @@ function cloud({ $, S, I, page, drop, upSheet, closeSheet, call, pylons, moved, 
     const s = at(), g = got && got.at === s.at && got.id === (s.id || '') ? got.page : null, title = (g && g.title) || (s.at === 'bills' ? 'Cloud bills' : '');
     acts = [];
     if (s.key) return paper ? paperView() : frame('Paper key', null, `<div class="one">${far ? away() : '<span class="spin"></span>'}</div>`, '');
-    if (!g || g.wait) return frame(title, null, `<div class="one">${far || (onMac() && S.off) ? away() : '<span class="spin"></span>'}</div>`, '');
+    const none = g && !g.sections.length && !g.pay; // (nothing to have: why, or it's still being asked)
+    if (none && g.fine.length) return frame(title, null, `<div class="one"><p>${g.fine.map(esc).join('<br>')}</p></div>`, '');
+    if (!g || g.wait || none) return frame(title, null, `<div class="one">${far || (onMac() && S.off) ? away() : '<span class="spin"></span>'}</div>`, '');
     const note = far || (onMac() && S.off) ? `Not connected to ${macName()}.` : g.off, p = g.pay, show = g.open && pylons.list().find((x) => x.id && x.at === g.open.ui[1]);
     const body = `${note ? `<p class="cln">${esc(note)}</p>` : ''}${g.sections.map((x, i) => `${head(x, i)}<div class="cll"${x.rows.some((y) => y.radio !== undefined) ? ' role="radiogroup"' : ''}>${x.rows.map((y, j) => row(y, `${i} ${j} ${y.icon || ''}`)).join('')}</div>`).join('')}${g.fine.length ? `<p class="cln clz">${g.fine.map(esc).join('<br>')}</p>` : ''}`;
     const foot = p ? `<p class="clp">${esc(p.t)}<small>${esc(p.d)}</small>${p.bad ? `<small class="bad" role="alert">${esc(p.bad)}</small>` : ''}</p>${big(p.act, 'big')}` : show ? big({ label: show.on ? 'Its agents' : g.open.label, cls: '', ui: g.open.ui }, 'big') : '';
@@ -156,6 +158,7 @@ function cloud({ $, S, I, page, drop, upSheet, closeSheet, call, pylons, moved, 
     was = k;
     const i = document.activeElement, mine = i && i.dataset && i.dataset.clf, sel = mine !== undefined && mine !== null && [i.selectionStart, i.selectionEnd];
     $('.tb').innerHTML = v.bar; $('.clv').innerHTML = v.body; $('.clx').innerHTML = v.foot; $('.clx').hidden = !v.foot;
+    for (const b of document.querySelectorAll('.clv [data-clw]')) b.style.width = `${b.dataset.clw}%`; // (a style in the words of a page is refused: the page's own rules)
     if (sel) { const b = [...document.querySelectorAll('[data-clf]')].find((x) => x.dataset.clf === mine); if (b) { b.focus(); b.setSelectionRange(...sel); } }
   }
 
@@ -221,6 +224,8 @@ function cloud({ $, S, I, page, drop, upSheet, closeSheet, call, pylons, moved, 
     },
     // One this phone has: what's said at its name, and its page where there's nothing to pick now, or something waits there. → { word, id } or null
     pick(home) { const x = ((brief() || {}).list || []).find((y) => y.home && y.home === home); return x && (x.state || x.needs) ? { word: word(x), id: x.needs || x.state !== 'down' ? x.id : '' } : null; },
+    // The sheet opens while another Pylon is on screen: what the Mac last said of its rows may be old, so it's asked.
+    fresh() { if (!onMac() && first() && brief() && !at()) ask('cloud', { at: '' }).then((r) => { if ('brief' in r) briefly(r.brief); }, () => {}).finally(() => { if (!at()) letGo(); }); },
     brief: briefly, came, went, look, draw, on: () => !!at(),
     // The Pylon on screen can't be reached, or is again.
     lost: () => { if (at()) draw(); },

@@ -1922,7 +1922,7 @@ const DO = {
   tellyes: pushOn, tellno: () => { keep('pylon-tell', 1); drawHome(); },
   push: async () => { if (!S.up) { drop(`Not connected to ${mac()}.`); return; } try { await (S.push ? pushOff() : pushOn()); } catch (e) { drop(e.message); } pushSet(); },
   pjadd: () => { picking = Date.now(); $('#pfile').click(); }, pjnew: newPjAgent,
-  back: () => history.back(), doing: running, mac: () => { sheet(); limitsAsk(); }, sheetoff: closeSheet, sure: () => sheet(true),
+  back: () => history.back(), doing: running, mac: () => { sheet(); limitsAsk(); cloud.fresh(); }, sheetoff: closeSheet, sure: () => sheet(true),
   disconnect: () => { closeSheet(); leaveAll(); },
   earlier: () => { S.end = false; S.want += MORE; look(); }, renew: () => { if (newer && !busyNow()) renew(); else drawNew(); }, attach: () => { adds = ''; picking = Date.now(); $('#file').click(); }, send, open: openFile, site: () => { history.pushState({ talk: at(), see: { site: true } }, '', location.href); moved(); }, siteback: () => handBack(true), siteback1: () => handBack(false), sitetype: siteType, code: sendOtp, pagenot: () => answer('page', { does: 'back', not: true }), rows: () => seePart(S.see.part, S.see.got.rows.length + 400),
   stop: () => call('stop', { id: S.talk.id }).catch((e) => drop(e.message)),

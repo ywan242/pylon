@@ -69,6 +69,7 @@ class PhoneCloud {
   now(p) {
     const c = p.cloud;
     if (!c) return { page: null };
+    if (!this.brief()) { p.cloud = null; return { at: c.at, id: c.id, page: null }; } // (signed out, or not offered any more)
     const to = c.at === 'page' ? this.moved(c) : '';
     if (to) Object.assign(c, { id: to, ui: { move: {}, tier: '', sure: '', which: null }, ordering: false });
     const page = c.at === 'bills' ? this.bills(c) : this.page(c), r = { at: c.at, id: c.id, page };
@@ -91,24 +92,27 @@ class PhoneCloud {
         if (p.brief !== undefined && p.brief !== t) { p.brief = t; p.link.event('cloud', { brief: b }); }
         if (!p.cloud) continue;
         const was = p.cloud.sent, r = this.now(p);
-        if (p.cloud.sent !== was) p.link.event('cloud', { brief: b, ...r });
+        if (!p.cloud || p.cloud.sent !== was) p.link.event('cloud', { brief: b, ...r });
       }
     }, 150);
   }
 
   /* ---------- The words, for a phone ---------- */
-  here(t) { const mac = this.o.mac(); return s(t, 2000).replace(/\b[Tt]his Mac\b/g, () => mac).replace(/\b([Yy]our|the) browser\b/g, () => `the browser on ${mac}`); }
+  here(t) { const mac = this.o.mac(); return s(t, 2000).replace(/\b[Tt]his Mac\b/g, () => mac).replace(/\b([Yy]our|the) browser\b/g, () => `the browser on ${mac}`).replace(/^(Left|Not connected|Paused) here\b/gm, (_, w) => `${w} on ${mac}`); }
   // (Names stay as they are: only the lines under them, and the titles of ours, speak of a place.)
   row(r) {
     const x = { ...r, t: this.here(r.t), d: this.here(r.d) };
     if (r.r) x.r = this.here(r.r);
     // (A box's words are under its name, a line each: on the Mac they're at the right.)
     if (x.r && r.box !== undefined) { x.d = [x.d, x.r].filter(Boolean).join('\n'); x.r = ''; }
-    if (x.r && !x.d && !(x.acts || []).length && !x.st && x.r.length > 14 && !r.radio && r.radio !== false) { x.d = x.r; x.r = ''; }
+    // (So is what’s too long for there; a time stays.)
+    if (x.r && x.r.length > 14 && !/\d:\d\d/.test(x.r)) { x.d = [x.d, x.r].filter(Boolean).join('\n'); x.r = ''; }
     if (r.ab) { x.d = [this.here(r.ab), x.d].filter(Boolean).join('\n'); delete x.ab; }
-    if (x.acts) x.acts = x.acts.map((a) => ({ ...a, label: this.here(a.label) }));
-    return x;
+    if (x.acts) x.acts = x.acts.map((a) => ({ ...a, label: this.here(a.label), ...(a.ui && a.ui[0] === 'sure' && a.ui[1] && { label: 'Remove', cls: 'danger' }) }));
+    return this.once(x);
   }
+  // “Down”, and under it “Down since 2:14 PM”: said once.
+  once(x) { return x.st && x.d && x.d.startsWith(`${x.st.text} `) ? { ...x, st: { ...x.st, text: x.d }, d: '' } : x; }
   page(c) {
     const v = this.o.page(), r = v.list.find((x) => x.id === c.id), last = r && r.said;
     // (Removing it didn't work: asked once more, as it then can go without a new backup.)
@@ -118,7 +122,8 @@ class PhoneCloud {
     const health = p.live && sections.find((x) => x.h === 'Health' && !x.right);
     if (health) health.live = p.live;
     const open = r && r.home && r.state === 'running' && !r.leaving ? { label: 'Open', ui: ['show', r.home] } : null;
-    return { title: p.title, live: health ? null : p.live, off, sections, open, pay: p.pay ? { t: this.here(p.pay.t), d: this.here(p.pay.d), bad: p.pay.bad || '', act: p.pay.act } : null, fine: p.fine.map((t) => this.here(t)) };
+    const said = p.live && sections.some((x) => x.rows.some((y) => y.st && y.st.text === p.live.text)); // (once is enough)
+    return { title: p.title, live: health || said ? null : p.live, off, sections, open, pay: p.pay ? { t: this.here(p.pay.t), d: this.here(p.pay.d), bad: p.pay.bad || '', act: p.pay.act } : null, fine: p.fine.map((t) => this.here(t)) };
   }
   pageRow(y, r) {
     const mac = this.o.mac(), x = this.row(y), f = x.field, acts = (x.acts || []).filter((a) => a.ui ? ['sure', 'paper', 'begin'].includes(a.ui[0]) : mayPage(a.x)), none = (x.acts || []).some((a) => a.ui && a.ui[0] === 'none');
@@ -163,7 +168,7 @@ class PhoneCloud {
   }
   thing(y) {
     const t = M.cloudThing(y), well = t.state && t.state.cls === 'ok', pj = y.kind === 'project' && this.o.project(y.id);
-    const row = { icon: { pylon: 'cloud', project: 'box', database: 'memory', storage: 'disk', website: 'globe', server: 'chip' }[y.kind] || 'box', t: t.t, d: well ? '' : this.here(t.d), st: t.state && { ...t.state, work: !t.state.cls }, r: t.fee.replace(/ a month$/, '') };
+    const row = this.once({ icon: { pylon: 'cloud', project: 'box', database: 'memory', storage: 'disk', website: 'globe', server: 'chip' }[y.kind] || 'box', t: t.t, d: well ? '' : this.here(t.d), st: t.state && { ...t.state, work: !t.state.cls }, r: t.fee.replace(/ a month$/, '') });
     if (t.used !== null) Object.assign(row, { bar: t.used / 100, barCls: 'wa', d: this.here(t.d) });
     if (t.back) return y.kind === 'pylon' ? { ...row, acts: [{ label: 'Bring it back', ui: ['page', y.id] }] } : row;
     return y.kind === 'pylon' ? { ...row, ui: ['page', y.id] } : pj ? { ...row, ui: ['project', pj.id] } : row;
