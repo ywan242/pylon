@@ -27,12 +27,19 @@ and the code mailed to it. That mail has a link too: its page opens `pylon://sig
 instead of the code; another one says it isn't for it. A command that needs the account opens the browser page by itself and waits.
 
 For a page: `account-state`, and the event `account` says look again. It gives
-`{ on, browser, signedIn, who: { name, address }, step, fault, address, say, triesLeft, resendAt, knownBy }`.
+`{ on, browser, signedIn, who: { name, address, way }, step, fault, word, address, say, triesLeft, resendAt, knownBy }`.
 
 - `on`: false: show nothing. `browser`: false on another Mac's screen: only the address and its code work there.
 - `step`: `''`; `browser` (waiting for them there); `checking`; `code` (to type; `address` is where it went); `new` (the address is theirs and has no account:
   make one, or open the one they have. `knownBy` has `google` when that address is known by Google).
 - `say`: the service's own sentence for this step (a wrong code). `fault`: how the last try ended, in words. `resendAt`: from when a new code can be asked for (ms).
+- `word`: the fixed word of the last refusal (`wrong_code`, `wrong_link`, `too_soon`, `too_many`, `bad_address`, `offline`, `refused`, `late`, `over`…), else `''`.
+  `code_over` at step `code`: the old code no longer worked and a new one went out by itself. `link_only`: after ten wrong codes
+  in a day only the email's link works.
+- After a failed `account-ask` `address` stays, with step `''`. `who.way`: `google` or `email`; `''` until `account-more` has learned it.
+- `account-more`: `{ ways: [{ kind: 'google' | 'email', address }], macs: [{ id, name, last, this }] }` (`last`: ms or `''`), or `{ fault }`.
+  `account-remove {value: id}` gives the same afterwards; this Mac's own id signs out here.
+- Agents get name and address from the account (`pyl email`), and from "Continue with Google" when there's none.
 - To do, each giving the view after it: `account-browser`, `account-google`, `account-ask {value: address}`, `account-again`, `account-code {value}`,
   `account-new`, `account-cancel`, `account-out`, and Identity's own pages `account-ways`, `account-close`.
 - At `new`, `account-google` or `account-ask` with another address adds the proven address to the account that one opens.

@@ -100,10 +100,10 @@ class Opener {
     const not = () => new Refused('wrong_answer', 'The answer didn’t come from that server, so Pylon didn’t use it.');
     const { r, jti } = await this.asked(t, `${String(a.address).replace(/\/+$/, '')}/run`, { command: words.join(' '), stream: true }, both);
     const lines = /* each a signed piece */ r.status === 200 && !r.headers.get('daemon-proof');
-    let out = '', exit = null;
+    let out = '', exit = null, no = null;
     if (!lines) {
       const text = await r.text(), p = signed(r.headers.get('daemon-proof'), a.key);
-      if (!p || p.jti !== jti || p.aud !== this.o.account.key().jkt || (a.server && p.iss !== a.server) || p.content_sha256 !== hash(text)) throw not();
+      if (!p || p.jti !== jti || (p.aud && p.aud !== this.o.account.key().jkt) || (a.server && p.iss !== a.server) || p.content_sha256 !== hash(text)) throw not();
       let d; try { d = JSON.parse(text); } catch (e) { throw not(); }
       if (r.status !== 200) throw new Refused(d.error || 'refused', d.say || `The server refused (${r.status}).`);
       out = (d.out || '') + (d.err || ''); exit = d.exit;
@@ -115,6 +115,7 @@ class Opener {
         if (!p || p.jti !== jti || p.n !== n++) throw not();
         out = clip(out + (p.out || '') + (p.err || ''));
         if (p.exit !== undefined) exit = p.exit;
+        if (p.error) no = new Refused(p.error, p.say); // (refused, and nothing done)
       };
       const reader = r.body.getReader(), words_ = new TextDecoder();
       try {
@@ -131,6 +132,7 @@ class Opener {
         if (!late.aborted) { /* it broke off: said below */ }
       }
     }
+    if (no) throw no;
     const said = clip(out).replace(/\n$/, '');
     if (exit === 0) return { out: said || '(It said nothing.)', code: 0 };
     if (exit !== null) return { out: `${said}${said ? '\n' : ''}(It ended with ${exit}.)`, code: 1 };

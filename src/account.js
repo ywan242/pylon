@@ -49,6 +49,7 @@ class Account {
     this.o = o;
     this.now = null;          // the sign-in under way (view)
     this.fault = '';          // how the last one ended, if not well
+    this.left = {};           // { word, address }: why it ended, and the address typed for it, for another try
     this.passes = new Map();  // service → { pass, until } or the promise of one
     this.nonces = new Map();  // service → the nonce it wants signed
     this.waiting = new Set(); // who waits for the sign-in's end
@@ -81,12 +82,14 @@ class Account {
   }
   // (Its renewal token goes only to the service that gave it: with another address in the setting, they're signed out there.)
   in() { const w = this.where(), i = this.kept.in; return w && i && i.iss === w.identity ? i : null; }
-  who() { const i = this.in(); return i ? { name: i.name, address: i.address } : null; }
+  // way: how they signed in, 'google' or 'email'; '' until known (more() learns it after a sign-in on Identity's own page).
+  who() { const i = this.in(); return i ? { name: i.name, address: i.address, way: i.way || '' } : null; }
+  // word: the fixed word of the last refusal (Identity's, or of FAULTS), for a page with words of its own; say and fault are sentences.
   // step: '', 'browser' (waiting for them there), 'code' (to type), 'new' (the address is right and has no account: ask), 'checking'.
   state() {
     const x = this.now;
     return { on: !!this.where(), signedIn: !!this.in(), who: this.who(), step: x ? x.step : '', fault: this.fault && (FAULTS[this.fault] || this.fault),
-      address: (x && x.address) || '', say: (x && x.say) || '', triesLeft: x ? x.tries : undefined, resendAt: x ? x.resendAt : undefined, knownBy: (x && x.knownBy) || [] };
+      address: (x ? x.address : this.left.address) || '', word: (x ? x.word : this.left.word) || '', say: (x && x.say) || '', triesLeft: x ? x.tries : undefined, resendAt: x ? x.resendAt : undefined, knownBy: (x && x.knownBy) || [] };
   }
 
   /* ---------- Asking a service ---------- */
@@ -159,15 +162,17 @@ class Account {
     const now = this.now = Object.assign({ verifier: rand(), nonce: rand(), state: rand() }, x);
     now.timer = setTimeout(() => { if (this.now === now) this.end('late'); }, WAIT * (x.step === 'browser' ? 1 : 3)); // (Identity keeps one by mail for 30 minutes)
     now.timer.unref();
-    this.fault = '';
+    this.fault = ''; this.left = {};
     return now;
   }
-  end(how) {
-    const x = this.now;
+  // how: a key of FAULTS, 'signed in', 'cancelled', or the service's sentence; word: that one's fixed word.
+  end(how, word) {
+    const x = this.now, well = how === 'signed in' || how === 'cancelled';
     if (x) { clearTimeout(x.timer); if (x.server) { x.server.close(); x.server.closeIdleConnections(); } }
     this.now = null;
-    this.fault = how === 'signed in' || how === 'cancelled' ? '' : how;
-    this.o.log(FAULTS[how] || ['signed in', 'cancelled'].includes(how) ? how : 'refused by the service');
+    this.fault = well ? '' : how;
+    this.left = well ? {} : { word: word || (FAULTS[how] ? how : 'wrong'), address: x && x.address };
+    this.o.log(FAULTS[how] || well ? how : 'refused by the service');
     this.o.tell();
     for (const f of [...this.waiting]) f();
   }
@@ -180,7 +185,7 @@ class Account {
       if (signal) signal.addEventListener('abort', f);
     });
   }
-  cancel() { if (this.now) this.end('cancelled'); this.fault = ''; return this.state(); }
+  cancel() { if (this.now) this.end('cancelled'); this.fault = ''; this.left = {}; return this.state(); }
   ask_(x, more) { return { client_id: CLIENT, response_type: 'code', scope: SCOPE, nonce: x.nonce, code_challenge: sha(x.verifier), code_challenge_method: 'S256', ...more }; }
 
   // On Identity's page. way: 'google' goes straight on there. An address proven just before (step 'new') is added to the account they open.
@@ -192,14 +197,14 @@ class Account {
     if (!x || x.step !== 'browser') {
       const add = x && x.step === 'new' ? x.session : '';
       if (x) { clearTimeout(x.timer); }
-      x = this.start({ step: 'browser' });
+      x = this.start({ step: 'browser', way });
       try {
         const jkt = this.key().jkt;
         x.server = await this.listen(x);
         if (this.now !== x) { x.server.close(); return this.state(); }
         x.back = `http://127.0.0.1:${x.server.address().port}${BACK}`;
         x.url = `${w.identity}/authorize?${new URLSearchParams(this.ask_(x, { redirect_uri: x.back, state: x.state, dpop_jkt: jkt, ...(way && { way }), ...(add && { add }) }))}`;
-      } catch (e) { if (this.now === x) this.end(this.shut ? e.message : 'unsaved'); return this.state(); }
+      } catch (e) { if (this.now === x) this.end(this.shut ? e.message : 'unsaved', 'unsaved'); return this.state(); }
       this.o.tell();
     }
     try { await this.o.open(x.url); } catch (e) { if (this.now === x && x.step === 'browser') this.end('browser'); }
@@ -226,7 +231,7 @@ class Account {
     if (!w || this.in()) return this.state();
     const was = this.now, add = was && was.step === 'new' ? was.session : '';
     if (was) { clearTimeout(was.timer); if (was.server) was.server.close(); }
-    const x = this.start({ step: 'checking', address: a });
+    const x = this.start({ step: 'checking', address: a, way: 'email' });
     return this.challenge(x, this.ask_(x, { login_hint: a, ...(add && { add }) }));
   }
   again() { const x = this.now; return x && x.step === 'code' ? this.challenge(x, { resend: 'true' }) : this.state(); }
@@ -243,14 +248,14 @@ class Account {
   makeNew() { const x = this.now; return x && x.step === 'new' ? this.challenge(x, { new_account: 'true' }) : this.state(); }
   async challenge(x, form) {
     const w = this.where(), from = x.step;
-    x.step = 'checking'; x.say = ''; this.o.tell();
+    x.step = 'checking'; x.say = x.word = ''; this.o.tell();
     let data;
     try {
       ({ data } = await this.send(w.identity, 'POST', '/authorize-challenge', { form: { client_id: CLIENT, response_type: 'code', ...(x.session && { auth_session: x.session }), ...form } }));
     } catch (e) {
       if (this.now !== x) return this.state();
-      if (!x.session || !e.down) { this.end(this.shut ? e.message : 'offline'); return this.state(); }
-      x.step = from; x.say = FAULTS.offline; this.o.tell(); // (the same step again)
+      if (!x.session || !e.down) { this.end(this.shut ? e.message : 'offline', this.shut ? 'unsaved' : ''); return this.state(); }
+      x.step = from; x.say = FAULTS.offline; x.word = 'offline'; this.o.tell(); // (the same step again)
       return this.state();
     }
     if (this.now !== x) return this.state();
@@ -258,11 +263,17 @@ class Account {
     if (Number(data.resend_in)) x.resendAt = Date.now() + data.resend_in * 1000;
     x.say = flat(data.say, 300);
     if (typeof data.authorization_code === 'string') await this.trade(x, data.authorization_code);
-    else if (data.error === 'code_required' && x.session) { x.step = 'code'; x.tries = undefined; this.o.tell(); }
+    else if (data.error === 'code_required' && x.session) { x.step = 'code'; x.tries = undefined; x.good = Date.now() + (Number(data.expires_in) || 600) * 1000; this.o.tell(); }
     else if (data.error === 'account_unknown' && x.session) { x.step = 'new'; x.knownBy = (Array.isArray(data.known_by) ? data.known_by : []).filter((k) => typeof k === 'string'); this.o.tell(); }
-    else if (['wrong_code', 'wrong_link', 'code_over', 'too_soon', 'too_many'].includes(data.error) && x.session) { x.step = from; if (data.error === 'wrong_code') x.tries = data.tries_left; this.o.tell(); }
+    // Too old, or wrong too often: another one is sent by itself. Over with tries left and time to go means something else: after ten
+    // wrong codes in a day only the email's link works, which a new code doesn't change, and `say` tells them.
+    else if (data.error === 'code_over' && x.session && !form.resend && (x.tries === 1 || Date.now() > x.good - 5000)) {
+      x.step = 'code';
+      await this.challenge(x, { resend: 'true' });
+      if (this.now === x && x.step === 'code' && !x.word) { x.word = 'code_over'; x.say = 'That code no longer worked. We sent a new one.'; this.o.tell(); }
+    } else if (['wrong_code', 'wrong_link', 'code_over', 'too_soon', 'too_many'].includes(data.error) && x.session) { x.step = from; x.word = data.error === 'code_over' ? 'link_only' : data.error; if (data.error === 'wrong_code') x.tries = data.tries_left; this.o.tell(); }
     else if (data.error === 'redirect_to_web') { this.end('cancelled'); return this.begin(); }
-    else this.end(data.error === 'invalid_session' ? 'over' : x.say || 'wrong');
+    else this.end(data.error === 'invalid_session' ? 'over' : x.say || 'wrong', data.error === 'invalid_session' ? '' : data.error);
     return this.state();
   }
   // The code for a first pass and the renewal token, both for this key alone.
@@ -277,7 +288,7 @@ class Account {
       how = 'wrong';
       if (it && typeof data.refresh_token === 'string' && typeof data.access_token === 'string') {
         how = 'unsaved';
-        this.save(Object.assign({}, this.kept, { in: Object.assign(it, { renew: data.refresh_token }) }));
+        this.save(Object.assign({}, this.kept, { in: Object.assign(it, { renew: data.refresh_token, way: x.way || '' }) }));
         this.passes.clear(); this.keepPass(w.cloud, data);
         how = 'signed in';
       }
@@ -291,12 +302,33 @@ class Account {
     return { iss, sub: c.sub, name: flat(c.name, 100), address: flat(c.email, 254) };
   }
 
+  /* ---------- Its ways in, and its Macs ---------- */
+  // → { ways: [{ kind: 'google' | 'email', address }], macs: [{ id, name, last (ms, or ''), this }] }, or { fault }.
+  async more() {
+    const i = this.in();
+    if (!i) return { fault: FAULTS[this.fault] || 'Not signed in to a Pylon account.' };
+    try {
+      const d = await this.call(i.iss, 'GET', '/account'), list = (x) => (Array.isArray(x) ? x : []);
+      const ways = list(d.ways).map((w) => ({ kind: w.kind === 'google' ? 'google' : 'email', address: flat(w.address, 254) }));
+      const mine = ways.find((w) => w.address === i.address);
+      if (!i.way && mine && this.in() === i) { this.save({ ...this.kept, in: { ...i, way: mine.kind } }); this.o.tell(); }
+      return { ways, macs: list(d.pylons).filter((p) => !p.removed).map((p) => ({ id: String(p.jkt), name: flat(p.name, 60), last: Date.parse(p.last_pass) || '', this: !!p.this })) };
+    } catch (e) { return { fault: e.down ? FAULTS.offline : e.message }; }
+  }
+  // Takes a Mac off the account → more() after it. This one: signed out.
+  async remove(id) {
+    const i = this.in();
+    if (i && id === this.key().jkt) { await this.out(); return this.more(); }
+    if (i) try { await this.call(i.iss, 'POST', '/pylons/remove', { order: rand(12), jkt: String(id) }); } catch (e) { if (e.word !== 'not_found') return { fault: e.down ? FAULTS.offline : e.message }; } // (gone already: the list shows it)
+    return this.more();
+  }
+
   /* ---------- Signing out ---------- */
   forget(how) {
     const { in: was, ...rest } = this.kept;
     this.passes.clear();
     if (was) try { this.save(rest); } catch (e) { this.kept = rest; throw e; }
-    this.fault = how === 'removed' ? how : '';
+    this.fault = how === 'removed' ? how : ''; this.left = this.fault ? { word: how } : {};
     this.o.log(how); this.o.tell();
   }
   // This Pylon goes off the account's list. Identity doesn't answer: signed out here all the same → { listed: true }: it's on the list still.
