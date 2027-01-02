@@ -58,7 +58,7 @@ class FarSignIn extends SignIn {
   clear() { Object.assign(this, { url: '', out: '', type: '', note: '', at: 0, sent: '', checking: false, opened: false }); }
   get way() { return WAYS[this.id].way; }
   // What the pages show while it's going on.
-  now() { return this.busy ? { url: this.url, way: this.way, type: this.type, note: this.note, quiet: this.quiet } : null; }
+  now() { return this.busy ? { url: this.url, way: this.way, type: this.type, note: this.note, quiet: this.quiet, away: !!this.away } : null; }
 
   // One that Pylon's last run began. Its programs may still be there, waiting for a code nobody can give them any more.
   cutOff() {
@@ -73,13 +73,14 @@ class FarSignIn extends SignIn {
   }
 
   // quiet: for a card on a phone, which has the page's address before anyone presses. Pressed on a laptop, it opens there.
-  async start(quiet) {
-    if (this.proc || this.starting) { if (!quiet && this.url) { this.quiet = false; this.emit('open', this.url); } return Object.assign({ ok: true }, this.now()); }
+  // away: pressed on the owner's Mac, in its own Pylon (home-ai.js), which opens the page itself.
+  async start(quiet, away) {
+    if (this.proc || this.starting) { if (!quiet) { this.quiet = false; this.away = !!away; if (this.url && !away) this.emit('open', this.url); } return Object.assign({ ok: true }, this.now()); }
     this.starting = true; // (two presses, on two devices: one sign-in)
     try {
       const c = await this.find();
       if (!c.ok) return { ok: false, message: `${this.name} isn’t installed.` };
-      this.clear(); this.began = Date.now(); this.quiet = !!quiet; this.said = '';
+      this.clear(); this.began = Date.now(); this.quiet = !!quiet; this.away = !!away; this.said = '';
       if (!quiet) this.end = '';
       this.run(c);
       return Object.assign({ ok: true }, this.now());

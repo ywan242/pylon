@@ -244,7 +244,7 @@ async function installed(id) {
 function onSignInOpen(id, url) {
   signInTabs[id] = { url };
   const now = signIns[id].now();
-  if (!now.type && !now.quiet) shell.openExternal(url).catch(() => {}); // (a code to type there is read first, and a phone opens it itself: a button there does)
+  if (!now.type && !now.quiet && !now.away) shell.openExternal(url).catch(() => {}); // (a code to type there is read first, and a phone or the owner's Mac opens it itself: a button there does)
   sendPages('login', Object.assign({ id, state: 'waiting', url }, now));
 }
 function onSignInDone(id, r) {
