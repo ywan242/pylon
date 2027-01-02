@@ -11,6 +11,7 @@
 #   link      the link the first device connects with
 #   join <Cloud> <code>   install, on a machine rented for someone's Pylon: Cloud hears how it goes (docs/SERVER-CLOUD.md)
 #   daemon    what talks with Cloud there
+#   storage   where its backups go, and the keys to it for the next hours
 #
 # In /opt/pylon: a folder for each version, current (a link to one), next (the version that's ready), good (the last
 # one that came up), bad (those that didn't: never tried again), state.json (what Pylon reads: src/on-server.js).
@@ -183,12 +184,16 @@ join() {
   if [ ! -s "$CLOUD" ]; then
     (umask 077; printf '{"cloud":"%s","code":"%s"}\n' "${1%/}" "$2" > "$CLOUD.new") && sync "$CLOUD.new" && mv "$CLOUD.new" "$CLOUD"
   fi
-  install || { [ ! -d "$D" ] || step failed; return 1; }
+  # In its first minute a new machine may have no network yet.
+  local i; for i in 1 2 3; do install && return 0; sleep 20; done
+  [ ! -d "$D" ] || step failed
+  return 1
 }
 daemon() {
   local v; v=$(now); v=${v:-$(word next)}
-  exec /opt/node/bin/node "$D/$v/server/daemon/main.js"
+  exec /opt/node/bin/node "$D/$v/server/daemon/main.js" ${1:+"$1"}
 }
+storage() { daemon storage; }
 
 link() {
   local l i
@@ -196,4 +201,4 @@ link() {
   say 'No link: a device is connected already, or the relay can’t be reached.'; return 1
 }
 
-case ${1:-} in install | tend | start | started | link | daemon) "$1" ;; join) join "${2:-}" "${3:-}" ;; *) sed -n '2,13p' "$0"; exit 2 ;; esac
+case ${1:-} in install | tend | start | started | link | daemon | storage) "$1" ;; join) join "${2:-}" "${3:-}" ;; *) sed -n '2,14p' "$0"; exit 2 ;; esac

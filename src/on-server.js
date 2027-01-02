@@ -4,7 +4,9 @@
 // (server/pylon-root): Pylon only reads it. They tell each other through small files:
 //   <data>/server/up     Pylon is up, and which version: the service waits for it, or goes back to the version before
 //   <data>/server/idle   a restart now cuts nothing off (new each half minute; not there while someone's at work)
-//   <data>/server/state  each half minute: { at, device (one is connected, or was) }: root's daemon tells it on (server/daemon)
+//   <data>/server/state  each half minute, for root's daemon on a rented machine (server/daemon): { at, device (it knows some),
+//                        last (when one was here last), added (when the newest was) }
+//   /opt/pylon/cloud.json   from that daemon: { server (its number), link (since when a link is wanted though devices are known) }
 //   <data>/server/link   the link the first device connects with, as long as none is connected
 //   <data>/server/look   someone clicked Check for updates: root's looks now
 //   /opt/pylon/state.json   what root's found: { at, latest, ready, error }
@@ -15,7 +17,7 @@ const path = require('path');
 
 const ROOT = process.env.PYLON_SERVER || '';
 const on = process.platform === 'linux' && !!ROOT;
-const EVERY = 30 * 1000, LOOK = 5 * 60 * 1000; // LOOK: a download is 110 MB
+const EVERY = 30 * 1000, LOOK = 5 * 60 * 1000, DAY = 24 * 3600 * 1000; // LOOK: a download is 110 MB
 
 // o: { dir (Pylon's data), busy() → something a restart would cut off, devices, changed(state) }
 function setUp({ dir, busy, devices, changed }) {
@@ -54,6 +56,7 @@ function setUp({ dir, busy, devices, changed }) {
     return state.ready ? { ok: true } : { ok: false, message: state.error || 'Pylon is up to date.' };
   }
 
+  const wanted = () => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'cloud.json'), 'utf8')) || {}; } catch (e) { return {}; } };
   // The first device's link: a new one each time one has run out, until a device is connected.
   let linking = false;
   async function link() {
@@ -61,14 +64,16 @@ function setUp({ dir, busy, devices, changed }) {
     linking = true;
     try {
       const v = devices.view();
-      if (v.devices.length) gone('link');
+      // (Put back with the key on paper, all its devices lost: one more may come in, docs/SERVER-CLOUD.md.)
+      const at = Number(wanted().link) || 0, more = at && Date.now() - at < DAY && !devices.data.devices.some((d) => d.added > at);
+      if (v.devices.length && !more) gone('link');
       else if (!v.link || !fs.existsSync(path.join(own, 'link'))) put('link', (await devices.link()).url + '\n');
     } catch (e) { console.error('The first device’s link:', e.message); } finally { linking = false; }
   }
   function tick() {
     read();
     try { if (busy()) gone('idle'); else put('idle', String(Date.now())); } catch (e) { console.error('Idle:', e.message); }
-    try { put('state', JSON.stringify({ at: Date.now(), device: devices.view().devices.length > 0 })); } catch (e) { console.error('State:', e.message); }
+    try { const l = devices.data.devices, top = (k) => Math.max(0, ...l.map((d) => Number(d[k]) || 0)); put('state', JSON.stringify({ at: Date.now(), device: l.length > 0, last: top('last'), added: top('added') })); } catch (e) { console.error('State:', e.message); }
     link();
   }
   gone('idle');

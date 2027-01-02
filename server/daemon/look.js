@@ -7,11 +7,15 @@ const { execFile } = require('child_process');
 
 const DIR = '/opt/pylon', OWN = '/home/pylon/.config/Pylon/server', BACKUP = '/var/lib/pylon-backup/last.json';
 const MIN = 60000, DAY = 24 * 60 * MIN;
-const run = (cmd, args, ms = 10000) => new Promise((done) => execFile(cmd, args, { timeout: ms, maxBuffer: 1e6 }, (e, out) => done({ ok: !e, out: String(out || '').trim() })));
+const run = (cmd, args, ms = 10000, input = '') => new Promise((done) => {
+  const c = execFile(cmd, args, { timeout: ms, maxBuffer: 1e6 }, (e, out, err) => done({ ok: !e, code: e ? e.code : 0, out: String(out || '').trim(), err: String(err || '').trim() }));
+  c.stdin.on('error', () => {}); c.stdin.end(input);
+});
 const text = (f) => { try { return fs.readFileSync(f, 'utf8').trim(); } catch (e) { return ''; } };
 const json = (s) => { try { const v = JSON.parse(s); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } };
 // Pylon's folder is read as Pylon's user: a link or a pipe put there leads root nowhere.
-const said = async (name) => (await run('runuser', ['-u', 'pylon', '--', 'head', '-c', '2000', `${OWN}/${name}`], 5000)).out;
+// (setpriv, not runuser: that writes two lines in the system's log each time.)
+const said = async (name) => (await run('setpriv', ['--reuid=pylon', '--regid=pylon', '--init-groups', '--', 'head', '-c', '2000', `${OWN}/${name}`], 5000)).out;
 const iso = (t) => { const d = new Date(t || NaN); return isNaN(d) ? '' : d.toISOString(); };
 const words = (s) => String(s || '').replace(/[^\x20-\x7e’“”…–]/g, ' ').slice(0, 300);
 
@@ -20,7 +24,7 @@ class Look {
   // How long something has been so, in ms; 0 when it isn't.
   held(what, is, now) { if (!is) { delete this.since[what]; return 0; } this.since[what] = this.since[what] || now; return now - this.since[what] + 1; }
 
-  // joined: when the machine joined. → { report, device, link }
+  // joined: when the machine joined. → { report, link, known (it has devices), last (one was here), added (the newest) }
   async all({ joined, doing = '', now = Date.now() }) {
     const [active, own, link] = await Promise.all([run('systemctl', ['show', 'pylon', '-p', 'ActiveState', '-p', 'ActiveEnterTimestamp']), said('state'), said('link')]);
     const unit = Object.fromEntries(active.out.split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
@@ -40,14 +44,14 @@ class Look {
     if (bad) why.push('update_failed');
     const round = (n) => Math.round(n * 1000) / 1000;
     return {
-      device: o.device === true,
+      known: o.device === true, last: Number(o.last) || 0, added: Number(o.added) || 0,
       link: /^https?:\/\/\S+#\S+$/.test(link) ? link : '',
       report: {
-        state: step ? 'setting_up' : doing || 'running', step: words(step), device: o.device === true, up,
+        state: step ? 'setting_up' : doing || 'running', step: words(step), up,
         version: (fs.existsSync(`${DIR}/current`) && fs.realpathSync(`${DIR}/current`).split('/').pop()) || '', since: up ? iso(unit.ActiveEnterTimestamp) : '',
         disk: round(disk), memory: round(memory), load: round(os.loadavg()[0]), processors: os.cpus().length,
         update: { ready: words(root.ready), error: words(root.error) },
-        backup: { good, error: last.ok === false ? words(last.why) : '', size: Number(last.size) || 0, key_with_user: false },
+        backup: { good, copy: words(last.good_id || (last.ok === true ? last.id : '')), error: last.ok === false ? words(last.why) : '', size: Number(last.size) || 0, key_with_user: Object.keys(json(text(`${DIR}/keys.json`))).length > 0 },
         why,
       },
     };

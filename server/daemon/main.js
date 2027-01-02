@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { sign, read, seal, sha256, fingerprint, point, pair, pem } = require('./signed');
+const { sign, read, seal, open, headerOf, sha256, fingerprint, point, pair, pem } = require('./signed');
 const { Look, run, json, text } = require('./look');
 
 const CONF = process.env.PYLON_CLOUD || '/etc/pylon-cloud.json', FOLDER = process.env.PYLON_DAEMON || '/var/lib/pylon-daemon';
@@ -15,7 +15,7 @@ const conf = json(text(CONF));
 // (http only to this machine itself: for tests.)
 if (!/^https:\/\/|^http:\/\/127\.0\.0\.1(:\d+)?$/.test(conf.cloud || '')) { console.error('No cloud to call.'); process.exit(1); }
 const FILE = path.join(FOLDER, 'state.json');
-const S = Object.assign({ key: '', server: '', cloud: '', cloudKeys: null, keys: 0, joined: 0, to: null, device: false, seals: [], done: [], results: [] }, json(text(FILE)));
+const S = Object.assign({ key: '', server: '', cloud: '', cloudKeys: null, keys: 0, joined: 0, to: null, device: false, from: '', asked: 0, seals: [], done: [], results: [] }, json(text(FILE)));
 // (On the disk before it's relied on: a power cut must not do an order twice, nor lose the key.)
 function save() {
   const f = fs.openSync(FILE + '.new', 'w', 0o600);
@@ -24,6 +24,10 @@ function save() {
 if (!S.key) { S.key = pem(pair().privateKey); save(); }
 const key = crypto.createPrivateKey(S.key), jwk = point(crypto.createPublicKey(key).export({ format: 'jwk' }));
 const look = new Look();
+// It begins with a kept copy and waits for its key: no backup is made meanwhile (server/backup.sh looks), and no link goes out.
+const WAITS = path.join(FOLDER, 'waits');
+// Who this is, for Pylon (src/on-server.js). link: one more device may come in, since then.
+const tellPylon = () => { fs.writeFileSync('/opt/pylon/cloud.json.new', JSON.stringify({ server: S.server, ...(S.asked && { link: S.asked }) }), { mode: 0o644 }); fs.renameSync('/opt/pylon/cloud.json.new', '/opt/pylon/cloud.json'); };
 let doing = ''; // what the machine is busy with, as the report says it
 
 // The key others seal to, for this machine alone: a new one each day, signed by this machine.
@@ -59,19 +63,34 @@ const orders = {
   // Which one, and whether it's ours, root's own updater finds out (pylon-root tend): Cloud only says "now".
   update: async () => { fs.rmSync('/opt/pylon/looked', { force: true }); await run('systemctl', ['start', '--no-block', 'pylon-tend']); },
   back_up: async () => {
+    if (fs.existsSync(WAITS)) return { result: 'refused' };
     const r = await run('systemctl', ['start', 'pylon-backup'], 2 * 3600000), l = json(text('/var/lib/pylon-backup/last.json'));
     return r.ok && l.ok === true ? { copy: String(l.id || ''), size: Number(l.size) || 0 } : { result: 'failed', why: String(l.why || 'It didn’t start.').slice(0, 300) };
   },
   shut_down: async () => ({ result: 'going', later: () => run('systemctl', ['poweroff']) }),
   // The first device's link once more, to another key. Never once a device has connected: Cloud could let itself in.
   link: async (o) => {
-    if (S.device || (await look.all({ joined: S.joined })).device) return { result: 'has_device' };
+    if (S.device || S.from || (await look.all({ joined: S.joined })).known) return { result: 'has_device' };
     fingerprint(o.to);
     S.to = point(o.to); save(); await report();
     return {};
   },
 };
-const SLOW = { back_up: 'backing_up' }; // these run on while it listens
+// The key to the copy this machine begins with, sealed by the user's Pylon: Cloud only carries it. Inside: { key, server, to }.
+orders.key = async (o) => {
+  if (!S.from || !fs.existsSync(WAITS)) return { result: 'refused' };
+  const s = S.seals.find((x) => x.kid === (headerOf(o.sealed) || {}).kid && x.until > Date.now());
+  if (!s) return { result: 'refused', why: 'seal_changed' };
+  const k = json(open(o.sealed, s.key));
+  if (k.server !== S.server || !/^([A-HJ-NP-Z2-9]{4}-){6}[A-HJ-NP-Z2-9]{4}$/.test(k.key || '')) return { result: 'refused' };
+  const r = await run('/opt/pylon/current/server/restore.sh', ['--over', '--which', S.from], 2 * 3600000, k.key + '\n');
+  if (!r.ok) { console.error('The copy wasn’t put back:', r.err.slice(-300)); return r.code === 3 ? { result: 'wrong_key' } : { result: 'failed' }; }
+  // Whoever gave the key and isn't one of its devices gets one link. Cloud can't ask for it: it has no key that opens a copy.
+  if (k.to) { S.to = point(k.to); S.asked = Date.now(); } else S.to = null;
+  save(); tellPylon(); fs.rmSync(WAITS, { force: true });
+  return {};
+};
+const SLOW = { back_up: 'backing_up', key: 'restoring' }; // these run on while it listens
 
 async function carryOut(t) {
   const m = read(t, S.cloudKeys), o = m && m.content;
@@ -116,12 +135,16 @@ function follow(list) {
 let told = '';
 async function report(only) {
   const a = await look.all({ joined: S.joined, doing });
-  const now = JSON.stringify([a.link, a.device, a.report.state, a.report.step, a.report.up, a.report.version, a.report.why, a.report.update, a.report.backup]);
+  const now = JSON.stringify([a.link, a.last > S.joined, a.added, doing, fs.existsSync(WAITS), a.report.state, a.report.step, a.report.up, a.report.since, a.report.version, a.report.why, a.report.update, a.report.backup]);
   if (only && now === told) return;
-  // Once one has connected, no link goes out again, whatever Pylon says later.
-  if (a.device && !S.device) { S.device = true; S.to = null; save(); }
-  if (!S.device && S.to && a.link) {
-    const until = new Date(Number(a.link.split('#')[1].split('.')[1]) || Date.now() + DAY).toISOString();
+  const waits = fs.existsSync(WAITS);
+  if (waits && !doing && a.report.state === 'running') a.report.state = 'needs_key';
+  // Only one that was really here, on this machine, counts: Cloud charges from then on. A copy brings devices it knew.
+  if (!waits && a.last > S.joined && !S.device) { S.device = true; save(); }
+  // Once a new one has come in, no link goes out again, whatever Pylon says later.
+  if (S.to && !waits && a.added > (S.asked || S.joined)) { S.to = null; if (S.asked) { S.asked = 0; tellPylon(); } save(); }
+  if (S.to && !waits && !doing && a.link && (!a.known || S.asked)) {
+    const until = new Date(parseInt(a.link.split('#')[1].split('.')[1], 36) * 1000 || Date.now() + DAY).toISOString();
     a.report.link = { sealed: seal(JSON.stringify({ link: a.link, server: S.server, until }), S.to), until };
   }
   a.report.device = S.device;
@@ -150,13 +173,14 @@ async function main() {
       if (!S.cloudKeys) {
         const a = await ask('/daemon/join', { code: conf.code, key: jwk });
         if (!a.server || !a.cloud_keys) throw new Error('/daemon/join: an answer without a place');
-        Object.assign(S, { server: a.server, cloud: a.cloud || conf.cloud, cloudKeys: a.cloud_keys, keys: a.keys || 0, to: a.to ? point(a.to) : null, joined: Date.now() });
+        Object.assign(S, { server: a.server, cloud: a.cloud || conf.cloud, cloudKeys: a.cloud_keys, keys: a.keys || 0, to: a.to ? point(a.to) : null, from: /^[0-9a-f]{8,64}$/.test(a.from || '') ? a.from : '', joined: Date.now() });
+        if (S.from) fs.writeFileSync(WAITS, '');
         save();
         console.log(`Joined as ${S.server}.`);
         // (Used up now. It goes from here too.)
         fs.writeFileSync(CONF, JSON.stringify({ cloud: conf.cloud }), { mode: 0o600 });
       }
-      if (!watching) { watching = true; watch(); }
+      if (!watching) { tellPylon(); watching = true; watch(); }
       listening = new AbortController();
       let list;
       try { list = await tell(listening.signal); } catch (e) { if (listening.signal.aborted) continue; throw e; } finally { listening = null; }
@@ -168,4 +192,6 @@ async function main() {
     }
   }
 }
-main();
+// pylon-root storage: where backups go and the keys to it, good for three hours. For server/backup.sh and restore.sh, on their way in only.
+if (process.argv[2] === 'storage') ask('/daemon/storage', {}).then((a) => { console.log(JSON.stringify(a)); }).catch((e) => { console.error(e.message); process.exitCode = 1; });
+else main();
