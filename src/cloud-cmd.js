@@ -135,7 +135,7 @@ function commands(o) {
       const how = await stands(ctx, { what: 'sign-in', said: 'Signed in to my Pylon account', done: 'You signed in',
         view: () => ({ browser: { title: `Finish signing in to Pylon in your browser${o.cards.where()}`, detail: 'The agent goes on once you’re in.', label: 'Open again' }, typed: { title: 'Finish signing in to your Pylon account', detail: 'You began with your email address.' } }[way()]
           || { title: 'Sign in to your Pylon account', detail: `${account.state().fault ? `${account.state().fault} ` : ''}Agents rent websites, servers and storage with it.`, label: 'Sign in' }),
-        open: () => (way() === 'typed' ? null : account.begin()), ready: () => !!account.in(), stopped: () => { if (way() === 'browser') account.cancel(); } });
+        open: () => (way() === 'typed' ? null : account.begin({ agent: true })), ready: () => !!account.in(), stopped: () => account.cancel({ agent: true }) });
       if (how === 'later') throw new Refused('not_yet', 'The user hasn’t signed in to their Pylon account yet. Try again later.');
       if (account.in()) return;
       throw new Refused('not_in', 'The user doesn’t want to sign in to their Pylon account now. Don’t ask again: go on without it, or say what you can’t do.');
@@ -161,12 +161,13 @@ function commands(o) {
       ready, every: () => (Date.now() - opened < 30 * 60000 ? o.polls || 3000 : 60000) }); // (its page is good for half an hour)
   }
   const free = async (more) => (await cloud.get('payment', 'balance', {}, more)).left;
+  const whole = (l) => l.free_micros + l.aside_micros; // (what's ordered meanwhile goes from free to set aside: only money that came in makes this more)
   // Until there's more money than now. missing: what an order lacks.
   async function moneyFor(ctx, { missing, amount: m, still }) {
-    const was = (await free({ signal: ctx.signal })).free_micros;
+    const had = await free({ signal: ctx.signal }), was = had.free_micros;
     return paid(ctx, { what: 'money', said: 'Added money to my Pylon account', done: 'You added money', title: 'Add money to your Pylon account', label: 'Add money', still,
       detail: missing ? `What the agent orders needs ${money(missing)} more than there is.` : `There is ${money(was)} in it now.`,
-      page: () => cloud.change('payment', 'pages', { for: 'add', ...(m && { amount_micros: m }) }), ready: async () => (await free()).free_micros > was });
+      page: () => cloud.change('payment', 'pages', { for: 'add', ...(m && { amount_micros: m }) }), ready: async () => whole(await free()) > whole(had) });
   }
   // A change that costs money. Too little there: the user is asked to add some, and it goes again.
   async function buy(path, content, ctx) {
@@ -196,9 +197,10 @@ function commands(o) {
       ...Object.entries(more).filter(([, v]) => v !== null && v !== undefined && v !== '' && !(typeof v === 'object' && !Object.keys(v).length)).map(([k, v]) => `${k.replace(/_micros$/, '').replace(/_/g, ' ')}: ${/_micros$/.test(k) ? money(v) : flat(typeof v === 'object' ? JSON.stringify(v) : v, 600)}`)].filter(Boolean).join('\n');
   }
   // A change answers at once with a state on the way; this waits for where it gets to, two minutes at most.
-  async function settled(name, signal) {
+  // did: what was done. No answer now doesn't undo it, so that's said first.
+  async function settled(name, signal, did) {
     for (let n = 0, x; ; n++) {
-      x = await cloud.get('cloud', 'show', { name }, { signal });
+      try { x = await cloud.get('cloud', 'show', { name }, { signal }); } catch (e) { if (!e.down) throw e; throw new Refused('unseen', `${did} How it is now isn’t known: Pylon’s cloud doesn’t answer. Don’t do it again: in a few minutes, pyl cloud show ${name} says it.`); }
       if (!MOVING.includes(x.state) || n >= 60) return x;
       await wait(o.polls || 2000, signal);
     }
@@ -225,7 +227,7 @@ function commands(o) {
       const said = await files(opt, agent, ctx);
       await buy('new', { agent, offer: x.offer, rate: x.rate, name: opt.name, choices: opt.choice, cap_micros: cap || x.cap_micros }, ctx);
       let r;
-      try { r = await settled(opt.name, ctx.signal); } catch (e) { if (e.word === 'not_found') throw new Refused('failed', `${opt.name} couldn’t be made, so it costs nothing. Try again later, or another offer.`); throw e; }
+      try { r = await settled(opt.name, ctx.signal, `Ordered: ${opt.name} is rented and costs from now on.`); } catch (e) { if (e.word === 'not_found') throw new Refused('failed', `${opt.name} couldn’t be made, so it costs nothing. Try again later, or another offer.`); throw e; }
       return { out: `${MOVING.includes(r.state) ? `Ordered; it’s still being made. pyl cloud show ${opt.name} says when it runs.\n` : ''}${all(r)}${said}`, code: r.state === 'running' || MOVING.includes(r.state) ? 0 : 1 };
     },
     async show({ words, more }) { return { out: all(await cloud.get('cloud', 'show', { name: words[0] }, more)), code: 0 }; },
@@ -243,27 +245,28 @@ function commands(o) {
       const cap = opt.cap && amount(opt.cap);
       const said = await files(opt, agent, ctx);
       await buy('change', { agent, name: words[0], ...(Object.keys(opt.choice).length && { choices: opt.choice }), ...(cap && { cap_micros: cap }) }, ctx);
-      return { out: all(await settled(words[0], ctx.signal)) + said, code: 0 };
+      return { out: all(await settled(words[0], ctx.signal, `The change of ${words[0]} was taken.`)) + said, code: 0 };
     },
     async cap(x) { x.opt.cap = x.words[1]; return DO.change(x); },
     async link({ words, opt, agent, ctx }) {
       await buy('link', { agent, website: words[0], to: words[1], on: !opt.off }, ctx);
-      const r = await settled(words[0], ctx.signal);
+      const r = await settled(words[0], ctx.signal, opt.off ? 'Unlinked.' : 'Linked.');
       return { out: `${opt.off ? 'Unlinked' : 'Linked'}.\n${all(r)}`, code: 0 };
     },
     async pause({ words, agent, ctx, more }) {
-      const r = await cloud.change('cloud', 'pause', { agent, name: words[0], on: true }, more), x = await settled(words[0], ctx.signal);
+      const r = await cloud.change('cloud', 'pause', { agent, name: words[0], on: true }, more), x = await settled(words[0], ctx.signal, `The pause of ${words[0]} was taken.`);
       return { out: `${words[0]} is ${x.state}. Its data is kept${r.still_costs_month_micros ? `, which costs ${money(r.still_costs_month_micros)} a month` : ''}.`, code: 0 };
     },
     async 'go-on'({ words, agent, ctx }) {
       await buy('pause', { agent, name: words[0], on: false }, ctx);
-      const x = await settled(words[0], ctx.signal);
+      const x = await settled(words[0], ctx.signal, `${words[0]} was told to go on, and costs again.`);
       return { out: all(x), code: x.state === 'paused' ? 1 : 0 };
     },
     async remove({ words, agent, ctx, more }) {
-      const r = await cloud.change('cloud', 'remove', { agent, name: words[0], keep_copy: true }, more);
+      // (Removed already, by a command whose answer was lost: its copy is there, and that's said as if it were just now.)
+      const r = await cloud.change('cloud', 'remove', { agent, name: words[0], keep_copy: true }, more).catch(async (e) => { const c = e.word === 'not_ready' && await cloud.get('cloud', 'show', { name: words[0] }, more); if (c && c.state === 'copy') return { copy_until: c.data_goes || c.copy_until }; throw e; });
       opener.forget(words[0]);
-      const x = await settled(words[0], ctx.signal).catch((e) => { if (e.word === 'not_found') return { state: 'copy' }; throw e; });
+      const x = await settled(words[0], ctx.signal, `The removal of ${words[0]} was taken.`).catch((e) => { if (e.word === 'not_found') return { state: 'copy' }; throw e; });
       return { out: `${words[0]} is ${x.state === 'copy' ? 'removed' : 'being removed'}.${r.copy_until ? ` A copy of its data is kept until ${day(r.copy_until)}.` : ''}`, code: 0 };
     },
     async cancel({ words, agent, more }) {
@@ -338,7 +341,7 @@ function commands(o) {
       if (!(e instanceof Refused)) throw e;
       if (e.word === 'misuse') return bad(e.message);
       const next = NEXT[e.word] ? ` ${NEXT[e.word].replace('<name>', rest[0] && !/^-/.test(rest[0]) && sub !== 'order' ? rest[0] : '<name>')}` : '';
-      return { out: flat(e.message, 600) + next, code: ['not_in', 'no_money'].includes(e.word) ? 2 : e.word === 'not_yet' ? 6 : e.word === 'signed_out' ? 3 : 1 };
+      return { out: flat(e.message, 600) + next, code: ['not_in', 'no_money'].includes(e.word) ? 2 : e.word === 'not_yet' ? 6 : e.word === 'signed_out' ? 3 : e.word === 'unseen' ? 0 : 1 };
     }
   };
 }

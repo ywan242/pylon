@@ -63,6 +63,12 @@ class Account {
     try { text = fs.readFileSync(this.o.file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') this.shut = true; return; }
     try { this.kept = JSON.parse(this.o.safe.decryptString(Buffer.from(text, 'base64'))); } catch (e) { this.shut = true; } // (never written over: it may open again with the Keychain)
   }
+  // Before a sign-in: a file that can't be opened would keep them out for good. Tried once more, then put aside (never deleted), and a new one begins.
+  reopen() {
+    if (this.shut) this.read();
+    if (!this.shut || !this.o.safe.isEncryptionAvailable()) return;
+    try { fs.renameSync(this.o.file, `${this.o.file}.shut-${Date.now()}`); this.read(); this.o.log('a file that couldn’t be opened was put aside'); } catch (e) { /* begin and ask say it */ }
+  }
   save(kept) {
     if (this.shut || !this.o.safe.isEncryptionAvailable()) throw new Error('Pylon can’t open its Keychain, where its account’s key is kept.');
     KEEP.write(this.o.file, this.o.safe.encryptString(JSON.stringify(kept)).toString('base64'), { mode: 0o600 });
@@ -165,10 +171,11 @@ class Account {
     this.fault = ''; this.left = {};
     return now;
   }
+  drop(x) { if (x) { clearTimeout(x.timer); if (x.server) { x.server.close(); x.server.closeIdleConnections(); } } }
   // how: a key of FAULTS, 'signed in', 'cancelled', or the service's sentence; word: that one's fixed word.
   end(how, word) {
     const x = this.now, well = how === 'signed in' || how === 'cancelled';
-    if (x) { clearTimeout(x.timer); if (x.server) { x.server.close(); x.server.closeIdleConnections(); } }
+    this.drop(x);
     this.now = null;
     this.fault = well ? '' : how;
     this.left = well ? {} : { word: word || (FAULTS[how] ? how : 'wrong'), address: x && x.address };
@@ -185,19 +192,24 @@ class Account {
       if (signal) signal.addEventListener('abort', f);
     });
   }
-  cancel() { if (this.now) this.end('cancelled'); this.fault = ''; this.left = {}; return this.state(); }
+  // agent: only one that an agent's card began: what the user began themselves goes on.
+  cancel({ agent } = {}) { if (agent && !(this.now && this.now.agent)) return this.state(); if (this.now) this.end('cancelled'); this.fault = ''; this.left = {}; return this.state(); }
   ask_(x, more) { return { client_id: CLIENT, response_type: 'code', scope: SCOPE, nonce: x.nonce, code_challenge: sha(x.verifier), code_challenge_method: 'S256', ...more }; }
 
   // On Identity's page. way: 'google' goes straight on there. An address proven just before (step 'new') is added to the account they open.
-  // Begun while one waits there: the same one, its page opened again.
-  async begin({ way = '' } = {}) {
+  // Begun while one waits there: the same one, its page opened again. While one is being finished ('checking') it's left to finish.
+  // agent: an agent's card asks for it (cancel).
+  async begin({ way = '', agent = false } = {}) {
     const w = this.where();
+    if (w && !this.now) this.reopen();
     if (!w || this.in()) return this.state();
     let x = this.now;
+    if (x && !agent) x.agent = false; // (the user wants it too)
+    if (x && x.step === 'checking') return this.state();
     if (!x || x.step !== 'browser') {
       const add = x && x.step === 'new' ? x.session : '';
-      if (x) { clearTimeout(x.timer); }
-      x = this.start({ step: 'browser', way });
+      this.drop(x);
+      x = this.start({ step: 'browser', way, agent });
       try {
         const jkt = this.key().jkt;
         x.server = await this.listen(x);
@@ -228,9 +240,10 @@ class Account {
   // With an address typed in Pylon: a code goes there. After step 'new' with another address: both open the account it finds.
   async ask(address) {
     const w = this.where(), a = flat(address, 254);
+    if (w && !this.now) this.reopen();
     if (!w || this.in()) return this.state();
     const was = this.now, add = was && was.step === 'new' ? was.session : '';
-    if (was) { clearTimeout(was.timer); if (was.server) was.server.close(); }
+    this.drop(was);
     const x = this.start({ step: 'checking', address: a, way: 'email' });
     return this.challenge(x, this.ask_(x, { login_hint: a, ...(add && { add }) }));
   }
@@ -294,6 +307,7 @@ class Account {
       }
     } catch (e) { /* how says it: the error's own words could hold what was sent */ }
     if (this.now === x) this.end(how);
+    if (how === 'signed in' && !x.way) this.more(); // (how they signed in on Identity's page)
   }
   // Who it is, or null. Straight from Identity at the address in the setting, so its signature needn't be checked (OpenID Connect, 3.1.3.7); what it says does.
   says(token, x, iss) {

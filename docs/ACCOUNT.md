@@ -16,7 +16,7 @@ this Mac). While one is empty nothing of this shows: no command, no help, no lin
 ## Secrets
 
 - This Pylon's key and the renewal token are in account.sealed, sealed as the vault is (key-place.js). A file that can't be opened is never
-  written over. The key outlives a sign-out, so signing in again adds no second Pylon.
+  written over: the next sign-in puts it aside (account.sealed.shut-…) and begins a new one. The key outlives a sign-out, so signing in again adds no second Pylon.
 - Passes (5 minutes, one service each) and tickets (an hour at most) are only in memory. Every request is signed with the key (DPoP),
   so a copied one opens nothing elsewhere. The renewal token goes only to the address that gave it.
 - An agent gets none of them, nor the address of a page that's only for a person: it says that the page is open in the browser.
@@ -40,7 +40,7 @@ For a page: `account-state`, and the event `account` says look again. It gives
 - After a failed `account-ask` `address` stays, with step `''`. `who.way`: `google` or `email`; `''` until `account-more` has learned it.
 - `account-more`: `{ ways: [{ kind: 'google' | 'email', address }], macs: [{ id, name, last, this }] }` (`last`: ms or `''`), or `{ fault }`.
   `account-remove {value: id}` gives the same afterwards; this Mac's own id signs out here.
-- Agents get name and address from the account (`pyl email`), and from "Continue with Google" when there's none.
+- Agents get name and address from the account (`pyl email`), and from "Continue with Google" when there's none. An inbox's sign-in begins with the account's address only when they signed in to it with Google.
 - To do, each giving the view after it: `account-google`, `account-ask {value: address}`, `account-again`, `account-code {value}`,
   `account-new`, `account-cancel`, `account-out`, and Identity's own page `account-ways` (the account is closed there too).
 - At `new`, `account-google` or `account-ask` with another address adds the proven address to the account that one opens.
@@ -52,6 +52,7 @@ For a page: `account-state`, and the event `account` says look again. It gives
   The card's button opens the page anew, a fresh one each time. When this Mac was touched in the last 5 minutes the page opens at once too.
 - Done in any way (on the page, in Settings, on another Mac), the card goes and the command carries on: an order that lacked money is sent again.
 - The command gone meanwhile (a time limit): the card stays, nothing is ordered behind it, and once it's done the agent hears to run it again.
+- "Not now" ends a sign-in that the card began, never one the user began in Settings.
 - "Not now": code 2. No answer in time: code 6. A command outside a conversation has no card: the page only opens.
 
 ## Guests
@@ -61,7 +62,8 @@ every `pyl cloud` is refused, looking too (code 77), and so is what the pages as
 
 ## Asking for things
 
-- Every change has an order number, kept in cloud-orders.json until its answer is there. The same command after a lost answer sends the same number.
+- Every change has an order number. A new thing's is kept in cloud-orders.json until its answer is there: the same order after a lost answer sends the same number, so nothing is rented twice. Other changes get a new number with each command: an old one would get its old answer and change nothing.
+- Done, but no answer to how it is now: the agent hears that it was done (code 0), and to look later.
 - The first order makes Cloud ask who pays: Payment signs a note, by itself, and only Payment at the address in the setting.
 - A ticket is to read first. Only when the thing says it takes one to write (it has done nothing then) Pylon gets that.
 - A server signs its answers with the key Cloud named, for this very question; any other answer is thrown away.

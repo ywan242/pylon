@@ -1,13 +1,15 @@
 'use strict';
 // What Pylon asks Payment and Cloud, as the user's account (src/account.js; docs/ACCOUNT.md). No words for an agent here:
 // those are in cloud-cmd.js, and opening a thing with a ticket is in cloud-open.js.
-// Each change has an order number, kept in a file until its answer is there. So the same command given again after an
-// answer that was lost (no internet, Pylon closed) sends the same number, and nothing is rented or paid twice.
+// Each change has an order number, the same one each time it's asked again. That of a new thing is kept in a file until its
+// answer is there: the same command given again after an answer that was lost (no internet, Pylon closed) sends the same
+// number, and nothing is rented twice. Only there: every other change says how a thing should be, so doing it twice does no
+// harm, while an old number would get its old answer and change nothing, whatever happened to the thing since.
 const crypto = require('crypto');
 const KEEP = require('./keep');
 const { Refused, place } = require('./account');
 
-const KEPT = 7 * 86400000; // as long as a change could still be given again
+const KEPT = 7 * 86400000; // as long as an order could still be given again
 const sha = (x) => crypto.createHash('sha256').update(x).digest('base64url');
 const wait = (ms, signal) => new Promise((done, no) => {
   const over = () => { clearTimeout(t); no(new Refused('stopped', 'Stopped.')); };
@@ -20,6 +22,7 @@ class Cloud {
   constructor(o) {
     this.o = o; this.account = o.account;
     this.pauses = o.pauses || [1000, 3000, 8000];
+    this.sums = new Map(); // an upload's number → what's in it: the same files sent again get another number
     this.orders = KEEP.readJson(o.file, {}, (v) => !!v && typeof v === 'object' && !Array.isArray(v));
   }
   base(which) {
@@ -46,18 +49,23 @@ class Cloud {
   }
   async change(which, path, content, more) {
     const { service } = this.base(which), me = this.account.in();
-    const k = me ? sha(JSON.stringify([me.iss, me.sub, service, path, content])) : '';
-    if (k && !this.orders[k]) { this.orders[k] = { order: `o_${crypto.randomBytes(15).toString('base64url')}`, at: Date.now() }; this.save(); }
+    const number = () => `o_${crypto.randomBytes(15).toString('base64url')}`, of = (x) => sha(JSON.stringify([me.iss, me.sub, service, x]));
+    const files = path === 'new' && content.choices && content.choices.files, as = (x) => (files ? { ...content, choices: { ...content.choices, files: x } } : content);
+    const k = me && path === 'new' ? sha(JSON.stringify([me.iss, me.sub, service, path, as(this.sums.get(files) || files)])) : '';
+    if (k && !this.orders[k]) { this.orders[k] = { order: number(), at: Date.now(), of: of(content.name), ...(files && { files }) }; this.save(); }
+    const mine = this.orders[k];
+    // (Removed, a thing by that name is a new one.)
+    if (me && path === 'remove') for (const [y, x] of Object.entries(this.orders)) if (x.of === of(content.name)) this.done(y);
     try {
-      const r = await this.ask(which, 'POST', path, { order: k ? this.orders[k].order : undefined, ...content }, more);
-      this.done(k);
+      const r = await this.ask(which, 'POST', path, { order: mine ? mine.order : me ? number() : undefined, ...(mine && mine.files ? as(mine.files) : content) }, more);
+      this.done(k, mine);
       return r;
     } catch (e) {
-      if (!e.down && !['stopped', 'try_later', 'signed_out', 'busy'].includes(e.word)) this.done(k); // (a refusal did nothing: the next one is a new order)
+      if (!e.down && !['stopped', 'try_later', 'signed_out', 'busy', 'no_payer'].includes(e.word)) this.done(k, mine); // (a refusal did nothing: the next one is a new order; after no_payer the same one goes again)
       throw e;
     }
   }
-  done(k) { if (this.orders[k]) { delete this.orders[k]; this.save(); } }
+  done(k, x = this.orders[k]) { if (x && this.orders[k] === x) { delete this.orders[k]; this.save(); } }
   save() {
     for (const [k, x] of Object.entries(this.orders)) if (!(Date.now() - x.at < KEPT)) delete this.orders[k];
     KEEP.writeJson(this.o.file, this.orders, { mode: 0o600 });
@@ -76,7 +84,8 @@ class Cloud {
   }
   // A file for a new thing (a website's .tar.gz) → its number for the order.
   async upload(body, agent, { signal } = {}) {
-    const r = await this.change('cloud', 'upload', { agent, bytes: body.length, sha256: crypto.createHash('sha256').update(body).digest('hex') }, { signal });
+    const sha256 = crypto.createHash('sha256').update(body).digest('hex'), r = await this.change('cloud', 'upload', { agent, bytes: body.length, sha256 }, { signal });
+    this.sums.set(r.upload, sha256);
     if (!place(String(r.put_to || '').split('?')[0])) throw new Refused('wrong_answer', 'The cloud gave no place for the files.');
     for (let n = 0; ; n++) {
       let status = 0;
