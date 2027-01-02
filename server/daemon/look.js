@@ -20,7 +20,15 @@ const iso = (t) => { const d = new Date(t || NaN); return isNaN(d) ? '' : d.toIS
 const words = (s) => String(s || '').replace(/[^\x20-\x7e’“”…–]/g, ' ').slice(0, 300);
 
 class Look {
-  constructor() { this.since = {}; this.began = Date.now(); }
+  constructor() { this.since = {}; this.began = Date.now(); this.cpu = []; }
+  // How busy the processors were over the last minute or so, 0 to 1: what they did between two looks.
+  busy(now) {
+    const c = os.cpus().map((x) => x.times), idle = c.reduce((n, t) => n + t.idle, 0), all = c.reduce((n, t) => n + t.user + t.nice + t.sys + t.irq + t.idle, 0);
+    while (this.cpu.length > 1 && now - this.cpu[1].now >= MIN) this.cpu.shift();
+    this.cpu.push({ now, idle, all });
+    const from = this.cpu[0];
+    return all > from.all ? 1 - (idle - from.idle) / (all - from.all) : 0;
+  }
   // How long something has been so, in ms; 0 when it isn't.
   held(what, is, now) { if (!is) { delete this.since[what]; return 0; } this.since[what] = this.since[what] || now; return now - this.since[what] + 1; }
 
@@ -49,7 +57,7 @@ class Look {
       report: {
         state: step ? 'setting_up' : doing || 'running', step: words(step), up,
         version: (fs.existsSync(`${DIR}/current`) && fs.realpathSync(`${DIR}/current`).split('/').pop()) || '', since: up ? iso(unit.ActiveEnterTimestamp) : '',
-        disk: round(disk), memory: round(memory), load: round(os.loadavg()[0]), processors: os.cpus().length,
+        disk: round(disk), memory: round(memory), load: round(os.loadavg()[0]), processor: round(this.busy(now)), processors: os.cpus().length,
         update: { ready: words(root.ready), error: words(root.error) },
         backup: { good, copy: words(last.good_id || (last.ok === true ? last.id : '')), error: last.ok === false ? words(last.why) : '', size: Number(last.size) || 0, key_with_user: Object.keys(json(text(`${DIR}/keys.json`))).length > 0 },
         why,
