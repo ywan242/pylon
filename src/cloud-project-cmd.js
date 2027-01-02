@@ -7,7 +7,7 @@ const { Refused } = require('./account');
 const { wait } = require('./cloud');
 const WORDS = require('./cloud-words');
 const { read, guess, print, RECIPE } = require('./cloud-project');
-const { packed } = require('./cloud-project-files');
+const { packed, leftWords } = require('./cloud-project-files');
 const { flat, day, fee, money, tierAt } = WORDS;
 
 const HELP = `  pyl cloud online <folder> [--check]        puts a project online, and each new version of it: pages, programs, a database, storage,
@@ -226,7 +226,7 @@ function commands(o, h) {
           const notSet = [...new Set([...(need.secrets || []), ...(gone ? secretsOf(x) : [])])], lack = notSet.filter((k) => !P.remembered(name, k)), moves = (c.parts || []).filter((p) => p.does !== 'stays');
           const costs = `${tierAt({ tier: tier.tier, month_micros: month })}${c.now && month !== was ? `, until now ${tierAt(c.now)}` : ''}`;
           const list = (c.parts || []).map((p) => `  ${flat(p.part, 40)} (${flat(p.kind, 20)}): ${DOES[p.does] || flat(p.does, 40)}`).join('\n');
-          const left = Object.entries(files).filter(([, f]) => f.left.length).map(([k, f]) => `${k} without ${f.left.slice(0, 6).join(', ')}${f.left.length > 6 ? ` and ${f.left.length - 6} more` : ''}`).join('; ');
+          const left = leftWords(files);
           if (opt.check) return { out: [`${gone ? `${name} was removed. It would come back with its data, then as it is here:` : c.new ? `${name} isn’t online yet. It would begin with:` : `A new version of ${name} would do this:`}`, list, `Tier: ${costs}. ${c.new ? nowWords(c) : ''}`.trim(), notSet.length && `Secrets it still needs: ${notSet.map((k) => (lack.includes(k) ? k : `${k} (from “${P.remembered(name, k).title}”)`)).join(', ')}.${lack.length ? ` ${secretWay(name, lack[0])}` : ''}`,
             (need.drop || []).length && `It would remove ${need.drop.join(', ')}, with everything in it. Only with --drop ${need.drop[0]}.`, left && `Not sent: ${left}.`, 'Nothing was changed.'].filter(Boolean).join('\n'), code: 0 };
           if ((need.drop || []).length) throw new Refused('drops_data', `This version no longer has ${need.drop.join(', ')}, which ${need.drop.length === 1 ? 'goes' : 'go'} with everything in it. If the user wants that: the same with ${need.drop.map((d) => `--drop ${d}`).join(' ')}. A backup is made first. Else put it back in ${RECIPE}.`);
@@ -277,7 +277,9 @@ function commands(o, h) {
         if (!from) throw new Refused('misuse', 'A project goes online with pyl cloud online <folder>. pyl cloud guide project says how.');
         const was = /^bk_/.test(from) ? null : await show(from, more), secrets = was ? secretsOf(was) : [], lack = secrets.filter((k) => !P.remembered(name, k));
         if (was && was.kind !== 'project') isProject(was);
-        await claim(name, from === name ? was : await there(name, more), ctx, { update: true }); // (named outright)
+        const x = from === name ? was : await there(name, more);
+        if (x && x.state !== 'copy') throw new Refused('name_taken', `${name} is there already, and an order never takes the place of one. Nothing was changed. Give this one another --name. A new version of ${name}: pyl cloud online <folder>.`);
+        await claim(name, x, ctx, { update: true }); // (named outright)
         if (lack.length) throw lacks(name, lack);
         const title = (P.of(name) || {}).title || name, keys = secrets.filter((k) => !P.may(name, k)), entries = keys.map((k) => P.remembered(name, k).title);
         const least = was ? runs(was, offer.tiers) : '';
