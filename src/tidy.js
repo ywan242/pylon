@@ -165,10 +165,10 @@ function put(file, now, s, { plain, write, keep }) {
   for (const [w, L] of files) {
     const f = fileOf(dir, w);
     if (fs.existsSync(f) && !plain(f)) throw new Error(`${path.basename(f)} isn’t a plain file.`);
-    let old = ''; try { old = fs.readFileSync(f, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    let old = '', is = true; try { old = fs.readFileSync(f, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; is = false; } // (is: also an empty one)
     const known = has(parse(old, true)), fresh = L.filter((b) => !allIn(b, known));
     const text = !old ? `# ${title}: ${w}\n${headed(fresh)}\n` : fresh.length ? `${old.endsWith('\n') ? '' : '\n'}${headed(fresh, undefined, true)}\n` : '';
-    if (text) adds.push({ f, old, text });
+    if (text) adds.push({ f, old, text, is });
     for (const k of has(parse(old + text, true))) found.add(k);
   }
   // Each file beside it that nothing in it names gets its line: what the agent's own line said of it, if there was one.
@@ -198,12 +198,12 @@ function put(file, now, s, { plain, write, keep }) {
   const done = [];
   try {
     for (const a of adds) {
-      if (a.old) { done.push(a); fs.appendFileSync(a.f, a.text); } else { fs.writeFileSync(a.f, a.text, { flag: 'wx' }); done.push(a); }
+      if (a.is) { done.push(a); fs.appendFileSync(a.f, a.text); } else { fs.writeFileSync(a.f, a.text, { flag: 'wx' }); done.push(a); }
     }
     write(file, next);
   } catch (e) {
     // Taken back, where nobody else wrote in it since.
-    for (const a of done) try { const x = fs.readFileSync(a.f, 'utf8'); if (x === a.old + a.text) { if (a.old) fs.writeFileSync(a.f, a.old); else fs.unlinkSync(a.f); } } catch (e2) { /* left as it is */ }
+    for (const a of done) try { const x = fs.readFileSync(a.f, 'utf8'); if (x === a.old + a.text) { if (a.is) fs.writeFileSync(a.f, a.old); else fs.unlinkSync(a.f); } } catch (e2) { /* left as it is */ }
     throw e;
   }
   return { next, more: [MORE, ...more] };

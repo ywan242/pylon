@@ -29,7 +29,7 @@ const SV = require('./services');
 //   agents-main: agentAdd agentsLive
 //   asks-main: outside
 //   comments-main: commentEdited sendComments
-//   ground: wsOfTask pushState wsFor wsByName wsShown allTabs sendPages cmdScope param wsNow kindOf ACTIVE taskName
+//   ground: wsOfTask pushState wsFor wsByName wsShown allTabs sendPages cmdScope param wsNow kindOf ACTIVE taskName isQuitting
 //   guests-main: guestPartsNow
 //   hooks-main: runHook hookAgent hookStopped
 //   improve-main: pylonPlaces
@@ -50,7 +50,7 @@ let projects, settings, workspaces, projectOf, conns, projectLead, improve, wsOf
   shareNow, shareBy, runHook, cmdScope, hookAgent, hookStopped, madeKey, madeBy, shelfStale, noteGone, notesConn, filesThink,
   filesLook, projectFile, sheetItem, sheetsConn, fileMoved, param, wsNow, shelfMoved, shelf, filesConn, commentEdited,
   designsConn, guestPartsNow, guests, videosConn, apps, sendAsks, sendComments, pagesHere, watchDesign, designChanged,
-  setTurning, kindOf, connOfTab, inNow, startPage, showSource, wsAgents, ACTIVE, taskName, USE_MS, pylCmds, settingUp;
+  setTurning, kindOf, connOfTab, inNow, startPage, showSource, wsAgents, ACTIVE, taskName, USE_MS, pylCmds, settingUp, isQuitting;
 function take(o) {
   ({ projects = projects, settings = settings, workspaces = workspaces, projectOf = projectOf, conns = conns,
     projectLead = projectLead, improve = improve, wsOfTask = wsOfTask, agentAdd = agentAdd, agentsLive = agentsLive,
@@ -64,7 +64,7 @@ function take(o) {
     guests = guests, videosConn = videosConn, apps = apps, sendAsks = sendAsks, sendComments = sendComments,
     pagesHere = pagesHere, watchDesign = watchDesign, designChanged = designChanged, setTurning = setTurning, kindOf = kindOf,
     connOfTab = connOfTab, inNow = inNow, startPage = startPage, showSource = showSource, wsAgents = wsAgents, ACTIVE = ACTIVE,
-    taskName = taskName, USE_MS = USE_MS, pylCmds = pylCmds, settingUp = settingUp } = o);
+    taskName = taskName, USE_MS = USE_MS, pylCmds = pylCmds, settingUp = settingUp, isQuitting = isQuitting } = o);
 }
 
 const WS = new Map(); // workspace id → its apps' stores
@@ -273,7 +273,7 @@ function openBundle(w) {
     // The hooks behind the turn an agent is in, so what it changes doesn't set them off again.
     startedBy: (id) => (conns.task(id) || {}).hookBy || [],
     // Its last message still waits unread: what comes meanwhile goes with the next one.
-    busy: (t) => ((conns.task(hookAgent(t)) || {}).queue || []).some((m) => m.from && m.from.hook === t.id),
+    busy: (t) => !hooksOn || isQuitting() || ((conns.task(hookAgent(t)) || {}).queue || []).some((m) => m.from && m.from.hook === t.id),
   });
   B.hooks.on('stopped', (t, why) => hookStopped(t, why));
   // Who made a note or a design (src/made.js).
@@ -356,9 +356,12 @@ function openBundle(w) {
   // Comments on designs, dashboards and apps, in Pylon's data folder too (src/comments.js).
   B.comments = new COMMENTS.Comments(path.join(app.getPath('userData'), 'comments', B.id + '.json'));
   B.comments.on('change', (key) => sendComments(B, key));
-  B.hooks.start();
+  if (hooksOn) B.hooks.start();
   return B;
 }
+// The time hooks go only once the agents left at work are taken up again and can be told (main.js).
+let hooksOn = false;
+function startHooks() { hooksOn = true; for (const B of WS.values()) B.hooks.start(); }
 function useWs(id) { SCR.now().apps = bundle(id); }
 // The pages that show one workspace's things: its apps, its tasks, Home. Websites, terminals and
 // connections' own pages stay open (a connection is shared).
@@ -458,5 +461,5 @@ function connNeeds(c) {
 module.exports = { take,
   WS, IMPROVE_WS, pylonProject, ofPylon, buildsPylon, onPylon, pylonAgent, pylonMake, pylonMoved, improverOf, sourcesShut,
   assistant, reachGone, seesEvery, wsHome, pylonFolders, placesFor, shutTo, accessOf, usable, closedFor, scriptBox, pickWs,
-  turnKeys, turnKey, beginReach, reachFrom, jobEnded, assistantView, placesIn, bundle, useWs, wsq, pageWs, sameWs, switchWs,
+  turnKeys, turnKey, beginReach, reachFrom, jobEnded, assistantView, placesIn, bundle, useWs, startHooks, wsq, pageWs, sameWs, switchWs,
   wsEmpty, removeWs, restoreWs, wsList, inUse, connNeeds };
