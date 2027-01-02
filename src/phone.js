@@ -407,6 +407,7 @@ class Phones extends EventEmitter {
     this.all.delete(d.id);
     // (Not there now: it finds on the relay that it's disconnected, and forgets what it kept of this Mac.)
     p.hush(); this.unlive(p); p.box.bye().catch(() => p.box.end(true));
+    p.link.fns.clear(); // (until it has heard that, nothing it still asks is done)
     p.link.event('bye', {});
     setTimeout(() => p.link.end(d.owner), 1500);
   }
