@@ -30,7 +30,7 @@ There's no screen yet: what one needs is below.
   paper key down (`paper-kept`).
 - Removed at Cloud, its entry leaves by itself, and is kept unseen (`away`, devices.js) while its backup is. Brought back, the same entry
   shows again once the key has opened the backup. Paused, or on a new machine, it stays. Not in Cloud's list any more: unseen at once, and
-  dropped with its key a week later, so one wrong answer loses nothing.
+  dropped a week later. Its key stays, as it can't be had back, but is never tried on a guess again.
 
 ## Keys to the backups
 
@@ -47,7 +47,7 @@ There's no screen yet: what one needs is below.
 ## Secrets
 
 - cloud-pylons.sealed, sealed as the vault is: the private halves and the keys. A file that can't be opened is never written over: the
-  next order or key puts it aside (`.shut-…`). A key goes only once what it opens has been gone for a week.
+  next order or key puts it aside (`.shut-…`). A key never goes by itself.
 - None of it is in a log, in `view()`, in an agent's answer, or in what Cloud gets. Only `paper` gives a key, to the page that asks.
 - Guests can't ask for any of it (names that begin with `account-`), and no agent can press it (NEVER in operate.js).
 

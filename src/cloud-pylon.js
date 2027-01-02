@@ -124,7 +124,7 @@ class Pylons {
       if (m) { m.id = r.id; this.save(); }
     }
     if (GONE.includes(r.state)) { if (m) this.over(m); return; }
-    if (m && m.tried && this.opened(r)) this.settle(m);
+    if (m && m.tried && this.opened(r)) this.settle(m, r).catch((e) => console.error('A Pylon in the cloud:', e.message));
     if (m && this.home(m)) {
       this.connected(m, this.home(m));
       if (r.state === 'running' && ((r.machine || {}).backup || {}).only_you_can_open === false) this.o.keys.again(this.home(m));
@@ -141,8 +141,16 @@ class Pylons {
   // It has its contents: no key is waited for, or not any more.
   opened(r) { return !!r && !r.needs_key && r.setup !== 'restoring' && r.state !== 'removing'; }
   // The key this Mac gave opened it. So it's that Pylon, and knows this Mac; its machine is another one, without this Mac's key yet.
-  settle(m) {
-    const k = this.o.keys.all.find((x) => x.id === m.tried);
+  async settle(m, r) {
+    const id = m.tried, k = this.o.keys.all.find((x) => x.id === id);
+    // (Only a guess, and another device may have given the right one since: the machine at that connection says which it is.)
+    if (k && !this.o.keys.sure([m.id, m.was]).includes(k)) {
+      if (this.asking === m.id) return;
+      this.asking = m.id; let at; try { at = await this.o.keys.server(k.home); } finally { this.asking = ''; }
+      if (m.tried !== id || !at) return; // (not there yet: at the next look)
+      if (at !== m.id && !at.startsWith(`${m.id}-`)) { delete m.tried; delete m.gave; this.save(); return; }
+      this.soon(0); // (its entry comes back with the next look)
+    }
     delete m.tried; delete m.gave;
     if (k && (this.o.devices.has(k.home) || this.o.devices.hidden(k.home))) { m.home = k.home; this.o.keys.tie(k.home, m.id); if (this.o.devices.has(k.home)) this.o.keys.again(k.home, true); }
     this.save();

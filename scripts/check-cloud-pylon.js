@@ -226,7 +226,7 @@ const TESTS = {
     t.state = 'running'; await a.pylons.look(); assert.deepStrictEqual([a.homes.length, a.away.length], [1, 0], 'Cloud was wrong');
     a.out = true; t.state = 'gone'; a.pylons.changed(); await a.pylons.look(); assert.strictEqual(a.homes.length, 1, 'signed out'); a.out = false; a.pylons.changed(); await a.pylons.look(); await a.pylons.look(); assert.strictEqual(a.away.length, 1);
     a.kept.data.machines[0].gone -= 8 * 86400000; c.off = true; await a.pylons.look(); assert.strictEqual(a.kept.data.keys.length, 1, 'no answer isn’t gone'); c.off = false;
-    await a.pylons.look(); assert.deepStrictEqual([a.homes.length, a.away.length, a.kept.data.keys.length, a.kept.data.machines.length], [0, 0, 0, 0]); a.close();
+    await a.pylons.look(); assert.deepStrictEqual([a.homes.length, a.away.length, a.kept.data.keys.length, a.kept.data.machines.length], [0, 0, 1, 0]); assert.deepStrictEqual(a.keys.fits(['r_x']), [], 'kept, and never a guess'); a.close();
   },
   async 'the wrong key says nothing about whose it is, and the right one can still be given'() {
     let card; const c = new Cloud(), a = mac(c, 'a13', { cards: { where: () => '', wait: (x) => new Promise((done) => { card = { x, done }; }) } });
@@ -239,6 +239,12 @@ const TESTS = {
     const p = a.pylons.bringBack('back', { task: 't1' }); await until(() => card, 'the card'); assert.match(card.x.view().detail, /only has the key of one/); const sent = c.calls.length;
     // Another has its name by the time it's clicked.
     t.state = 'gone'; const n = { ...t, id: 'r_new', state: 'creating' }; c.things.push(n); await assert.rejects(card.x.open(), (e) => e.word === 'changed'); assert.strictEqual(card.x.gone(), true); card.done('gone'); await assert.rejects(p, (e) => e.word === 'not_ready'); assert.strictEqual(c.calls.length, sent); a.close();
+  },
+  async 'a guess, and the right key came from elsewhere: nothing is tied to it'() {
+    const c = new Cloud(), a = mac(c, 'a17'); for (const n of ['one', 'two']) { await order(a, n); const t = c.thing(n); t.m.link(); await a.pylons.look(); await until(() => a.kept.data.keys.some((k) => k.things.includes(t.id)), 'its key'); t.m.root_(); t.state = 'running'; }
+    const one = a.kept.data.keys[0]; await order(a, 'back', { from: 'bk_9' }); const t = c.thing('back'); t.needs_key = true; await a.pylons.look(); assert.strictEqual(await word(a.pylons.act({ do: 'key', name: 'back', key: one.id })), 'fine');
+    t.needs_key = false; t.state = 'running'; await a.pylons.look(); await until(() => !a.pylons.of(t.id).tried, 'asked which machine it is'); await a.pylons.look();
+    assert.deepStrictEqual([row(a, 'back').home, one.things.includes(t.id)], ['', false]); assert.strictEqual(await word(a.pylons.act({ do: 'paper', name: 'back' })), 'not_connected'); a.close();
   },
   async 'another machine gets the keys too, and is tried again until it has them'() {
     const c = new Cloud(), a = mac(c, 'a14'); await order(a, 'home'); const t = c.thing('home'); t.m.link(); await a.pylons.look(); await until(() => a.kept.data.keys.length, 'the key'); t.m.root_(); await until(() => a.kept.data.keys[0].given === t.id, 'given'); t.state = 'running'; await a.pylons.look();

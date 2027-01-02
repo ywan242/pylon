@@ -77,18 +77,18 @@ class Keys {
   // At the start: what wasn't taken the last time.
   start() { for (const k of this.all) if (this.o.has(k.home)) this.reached({ id: k.home, name: k.name }); }
   // That connection is this thing at Cloud.
-  tie(home, id) { const k = this.at(home); if (k && id && !k.things.includes(id)) { k.things.push(id); this.o.kept.save(); } }
+  tie(home, id) { const k = this.at(home); if (k && id && (k.over || !k.things.includes(id))) { delete k.over; if (!k.things.includes(id)) k.things.push(id); this.o.kept.save(); } }
   // Whose key opens the backup that a new machine waits with. ids: what it is at Cloud, and what it came from. → the keys that may be it
   // (Cloud calls a thing's second machine <id>-2.)
   fits(ids) {
     const l = this.sure(ids);
-    return l.length ? l : this.all.slice();
+    return l.length ? l : this.all.filter((k) => !k.over);
   }
   sure(ids) { return this.all.filter((k) => ids.some((id) => id && (k.things.includes(id) || k.servers.some((s) => s === id || s.startsWith(`${id}-`))))); }
   // Which machine answers at that connection now, or ''.
   async server(home) { try { const r = await this.o.ask(home, 'backup-key', {}); return String((r && r.takes === true && r.server) || ''); } catch (e) { return ''; } }
-  // What it opens is gone for good.
-  drop(home) { this.o.kept.data.keys = this.all.filter((k) => k.home !== home); this.o.kept.save(); }
+  // What it opens is gone, as far as Cloud says. Kept all the same, as a key can't be had back, but never tried on a guess again.
+  over(home) { for (const k of this.all) if (k.home === home) k.over = Date.now(); this.o.kept.save(); }
   // The one on paper: made when it's first asked for, the same each time after. works: it opens the backups already.
   // at: when they said they wrote it down.
   paperOf(id) { return this.sure([id]).find((x) => x.things.includes(id)) || this.sure([id])[0] || this.all.find((x) => x.id === id || x.home === id); }
