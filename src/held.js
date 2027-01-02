@@ -9,7 +9,9 @@ const path = require('path');
 const { real } = require('./keep');
 
 const C = fs.constants, MAC = process.platform === 'darwin';
-const O = { openSync: fs.openSync, closeSync: fs.closeSync, fstatSync: fs.fstatSync, lstatSync: fs.lstatSync, readlinkSync: fs.readlinkSync };
+// Electron's fs takes an .asar for a folder, and then a folder with an app in it can't be copied. This is the one that doesn't.
+const plain = (own) => { try { return require('original-fs'); } catch (e) { return own; } }; // (none in Node, which needs none)
+const { openSync, closeSync, fstatSync, lstatSync, readlinkSync } = plain(fs), O = { openSync, closeSync, fstatSync, lstatSync, readlinkSync };
 // Neither has a name in Node. ANY: no link anywhere in the path. FOLDER: a folder only to go on from, so one that may not be listed
 // will do, and macOS doesn't ask the user about it.
 const ANY = MAC ? 0x20000000 : C.O_NOFOLLOW, FOLDER = MAC ? 0x40000000 | 0x100000 | ANY : 0x200000 | C.O_DIRECTORY | C.O_NOFOLLOW;
@@ -112,4 +114,4 @@ function thing(p, look) {
     } catch (e) { again(told(e, s.at, p), n, p); } finally { s.end(); }
   }
 }
-module.exports = { again, open, place, list, thing, byFd, flagsOf, refuse, told, MAC };
+module.exports = { plain, again, open, place, list, thing, byFd, flagsOf, refuse, told, MAC };
