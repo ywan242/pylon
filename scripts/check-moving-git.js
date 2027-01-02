@@ -17,13 +17,14 @@ const put = (P, id, f, text) => { const p = path.join(P.code(id), f); fs.mkdirSy
 const log = async (P, id) => (await P.git(id, ['log', '--format=%s'])).trim().split('\n');
 const clean = async (P, id) => (await P.git(id, ['status', '--porcelain'])).trim();
 // As a move does it: the files first, then the versions.
+let had = ''; // (where both stood after the last one: only what's new goes)
 async function go(A, B, id, move, files) {
-  const to = path.join(top, move + '.bundle');
-  await A.inLine(id, () => G.pack(A, id, to));
+  const at = path.join(top, move + '.bundle'), v = await A.inLine(id, () => G.pack(A, id, at, had)), to = fs.existsSync(at) ? at : '';
+  ok(v.since === had && !to === (v.head === had), `${move}: more goes than is new`); had = v.head;
   B.take(id, 'w', A.get(id).name);
   for (const f of files) put(B, id, f, fs.readFileSync(path.join(A.code(id), f), 'utf8'));
-  const r = await B.inLine(id, () => G.unpack(B, id, to, 'Mac', move)), one = (await B.git(id, ['rev-parse', 'HEAD'])).trim();
-  const again = await B.inLine(id, () => G.unpack(B, id, to, 'Mac', move)), two = (await B.git(id, ['rev-parse', 'HEAD'])).trim();
+  const r = await B.inLine(id, () => G.unpack(B, id, to, 'Mac', move, v.head)), one = (await B.git(id, ['rev-parse', 'HEAD'])).trim();
+  const again = await B.inLine(id, () => G.unpack(B, id, to, 'Mac', move, v.head)), two = (await B.git(id, ['rev-parse', 'HEAD'])).trim();
   ok(one === two && !again.both, `${move}: done twice, it isn't the same`);
   B.landed(id);
   ok(await clean(B, id) === '', `${move}: files and versions differ: ${await clean(B, id)}`);
@@ -53,8 +54,10 @@ async function go(A, B, id, move, files) {
   await git('init', '-q'); fs.writeFileSync(path.join(repo, '.env'), 'made up'); await git('add', '-A'); await git('commit', '-qm', 'x'); await git('rm', '-q', '.env'); await git('commit', '-qm', 'y', '--allow-empty');
   const look = () => G.keysIn(A, [{ dir: path.join(repo, '.git'), at: 'repo' }, { dir: A.gitDir(id), at: 'Shop' }], path.join(top, 'look'));
   const k = await look();
-  ok(k.length === 1 && k[0].at === 'repo' && k[0].names.join() === '.env', `a key saved earlier: ${JSON.stringify(k)}`);
+  ok(k.length === 1 && k[0].at === 'repo' && Object.values(k[0].files).join() === '.env', `a key saved earlier: ${JSON.stringify(k)}`);
   await git('gc', '-q'); ok((await look()).length === 1, 'a key saved earlier isn’t found once packed');
+  // (by what's in it: another key under the same name is a new one)
+  fs.writeFileSync(path.join(repo, '.env'), 'another'); await git('add', '-A'); await git('commit', '-qm', 'z'); ok(Object.keys((await look())[0].files).length === 2, 'another key under the same name isn’t told apart');
   await B.take('p12345678', 'w', 'Off'); B.untake('p12345678'); ok(!B.get('p12345678') && !fs.existsSync(path.join(top, 'b', 'ws', 'Projects', 'Off')), 'called off: something is left');
   if (bad.length) { console.error(bad.join('\n')); process.exitCode = 1; } else console.log('The versions of a move: all right.');
 })().catch((e) => { console.error(e); process.exitCode = 1; }).finally(() => fs.rmSync(top, { recursive: true, force: true }));

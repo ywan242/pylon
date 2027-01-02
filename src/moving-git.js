@@ -11,7 +11,7 @@ const yes = (p) => p.then(() => true, (e) => { if (e.code === 1) return false; t
 
 // The repositories in a part's files, and Pylon's own versions: where a name that says it holds a key was ever in one.
 // Its objects are read from an empty repository made for it (tmp), so nothing in its own settings is run.
-// → [{ at: which, names: [] }]
+// → [{ at: which, files: { the file's own number (git's): name } }]
 async function keysIn(P, repos, tmp) {
   const out = [], env = await P.o.env(), bin = GIT.own() || GIT.find(env.PATH);
   if (!bin || !repos.length) return out;
@@ -27,15 +27,16 @@ async function keysIn(P, repos, tmp) {
     try {
       await git(['init', '-q', '--bare', '--template=', at]);
       const all = await git(['-c', 'core.quotePath=false', 'rev-list', '--objects', '--ignore-missing', '--stdin'], heads.join('\n') + '\n', { GIT_ALTERNATE_OBJECT_DIRECTORIES: objects });
-      const names = [...new Set(all.split('\n').map((l) => l.slice(l.indexOf(' ') + 1)).filter((p, i, l) => p && !/^[0-9a-f]{40,64}$/.test(p) && F.mayHoldKey(path.basename(p))))];
-      if (names.length) out.push({ at: r.at, names });
+      const files = {};
+      for (const l of all.split('\n')) { const i = l.indexOf(' '), p = i < 0 ? '' : l.slice(i + 1); if (p && F.mayHoldKey(path.basename(p))) files[l.slice(0, i)] = p; }
+      if (Object.keys(files).length) out.push({ at: r.at, files });
     } finally { fs.rmSync(at, { recursive: true, force: true }); }
   }
   return out;
 }
 // What a repository's branches and tags stand at, read as files.
 function refsOf(dir) {
-  const out = new Set(), isSha = (s) => /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(s), add = (s) => { if (isSha(s)) out.add(s); };
+  const out = new Set(), add = (s) => { if (isSha(s)) out.add(s); };
   const plain = (p) => { try { const st = fs.lstatSync(p); return st.isFile() && st.size < 50e6 ? fs.readFileSync(p, 'utf8') : ''; } catch (e) { return ''; } };
   add(plain(path.join(dir, 'HEAD')).trim());
   for (const l of plain(path.join(dir, 'packed-refs')).split('\n')) add(l.replace(/^\^/, '').split(' ')[0]);
@@ -51,32 +52,40 @@ async function tracked(P, id) {
   for (const f of (await P.git(id, ['ls-files', '-z'])).split('\0')) for (let d = path.dirname(f); d !== '.' && !out.has(d); d = path.dirname(d)) out.add(d);
   return out;
 }
-// Code as it is now, kept as a version, and all its versions in one file. In the project's line (inLine).
-async function pack(P, id, to) {
+// Code as it is now, kept as a version, and its versions in one file: all, or those after `since`, which the other side has (none
+// after it: no file). In the project's line (inLine). → { head, since }
+async function pack(P, id, to, since) {
   await P.settle(id, 'Not known');
+  const head = (await P.git(id, ['rev-parse', 'HEAD'])).trim();
+  since = await has(P, id, since) && await within(P, id, since, head) ? since : '';
+  if (since === head) return { head, since };
   const at = path.join(P.gitDir(id), 'moving.bundle');
   try {
-    await P.git(id, ['bundle', 'create', '-q', at, 'HEAD']);
+    await P.git(id, ['bundle', 'create', '-q', at, 'HEAD', ...(since ? ['^' + since] : [])]);
     fs.copyFileSync(at, to);
   } finally { fs.rmSync(at, { force: true }); }
+  return { head, since };
 }
+const isSha = (s) => /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(s || '');
+const has = (P, id, c) => (isSha(c) ? P.git(id, ['cat-file', '-e', `${c}^{commit}`]).then(() => true, () => false) : Promise.resolve(false));
+const within = (P, id, a, b) => yes(P.git(id, ['merge-base', '--is-ancestor', a, b]));
 // Those versions, here, once the files are in place. Ours are in theirs: on from theirs. Theirs in ours: nothing to do. Both went on:
 // one more, on top of both. What the files have beyond that is a version of its own. Done twice, it ends the same. In its line.
-async function unpack(P, id, from, name, move) {
+// from: their file, or '' when there's nothing after what's here (head: where they stand).
+async function unpack(P, id, from, name, move, head) {
   await P.ready(id);
   const at = path.join(P.gitDir(id), 'moving.bundle');
-  let theirs;
-  try {
+  let theirs = head || '';
+  if (from) try {
     fs.copyFileSync(from, at);
     theirs = (await P.git(id, ['bundle', 'unbundle', at])).trim().split(/\s/)[0];
   } finally { fs.rmSync(at, { force: true }); }
-  if (!/^[0-9a-f]{40,64}$/.test(theirs)) throw new Error('The project’s versions didn’t arrive whole.');
+  if (!await has(P, id, theirs)) throw new Error('The project’s versions didn’t arrive whole.');
   await P.git(id, ['update-ref', `refs/moves/${move}`, theirs]);
   const ours = await P.git(id, ['rev-parse', '--verify', '--quiet', 'HEAD']).then((s) => s.trim(), () => '');
-  const within = (a, b) => yes(P.git(id, ['merge-base', '--is-ancestor', a, b]));
   let both = false;
-  if (!ours || (ours !== theirs && await within(ours, theirs))) { await P.git(id, ['update-ref', 'HEAD', theirs]); await P.git(id, ['read-tree', theirs]); }
-  else if (!(await within(theirs, ours))) {
+  if (!ours || (ours !== theirs && await within(P, id, ours, theirs))) { await P.git(id, ['update-ref', 'HEAD', theirs]); await P.git(id, ['read-tree', theirs]); }
+  else if (!(await within(P, id, theirs, ours))) {
     both = true;
     await P.gather(id);
     const tree = (await P.git(id, ['write-tree'])).trim();
@@ -88,4 +97,4 @@ async function unpack(P, id, from, name, move) {
   return { both };
 }
 
-module.exports = { keysIn, tracked, pack, unpack };
+module.exports = { keysIn, tracked, pack, unpack, has };

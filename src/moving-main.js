@@ -5,6 +5,7 @@ const path = require('path');
 const F = require('./moving-files');
 const G = require('./moving-git');
 const { Side, Trips, VERSION, awayWords } = require('./moving');
+const { Wants } = require('./moving-ws');
 const FIND = require('./find');
 const KEEP = require('./keep');
 const ACC = require('./access');
@@ -41,7 +42,7 @@ function take(o) {
 // goes here. The steps of a move are src/moving.js's. An agent that's elsewhere: task.away = { move, to: that Pylon's name,
 // home: its id, hand, at, sure: it's at work there }. Its number (hand) goes up each time it changes hands: of two that
 // say they're at work, the higher one is.
-let side = null, trips = null;
+let side = null, trips = null, wants = null;
 const list = (l) => l.slice(0, 12).join(', ') + (l.length > 12 ? ` and ${l.length - 12} more` : '');
 const quoted = (l) => l.map((x) => `“${x}”`).join(', ');
 const agentOf = (id) => { const t = conns.task(String(id)); return t && t.kind === 'agent' ? t : null; };
@@ -143,11 +144,11 @@ async function talks(t) {
   return out;
 }
 const builtKept = async (id) => { if (!fs.existsSync(path.join(projects().gitDir(id), 'HEAD'))) return () => false; const s = await projects().inLine(id, () => G.tracked(projects(), id)); return (rel) => rel.startsWith('Code/') && s.has(rel.slice(5)); };
-const projSkip = (rel) => rel === 'Copies' || rel === 'Set aside';
+const projSkip = (rel) => rel === 'Copies' || rel === 'Set aside' || /^Resources\/\.pylon\/index\.sqlite/.test(rel); // (the last: what its search reads, made again there)
 const copyFile = (a, b) => { fs.mkdirSync(path.dirname(b), { recursive: true, mode: 0o700 }); return fs.promises.copyFile(a, b, fs.constants.COPYFILE_FICLONE); };
 
 async function gather(what, out, r) {
-  const P = projects(), parts = {}, tasks = [], ps = [], wss = {}, cs = new Map(), hooks = {}, repos = [], hands = {};
+  const P = projects(), parts = {}, tasks = [], ps = [], wss = {}, cs = new Map(), hooks = {}, repos = [], hands = {}, heads = {}, since = {};
   const wsIn = (id) => { if (!wss[id]) wss[id] = { name: workspaces.of(id).name, dir: workspaces.dir(id) }; return id; };
   for (const id of what.projects) {
     const p = P.get(id);
@@ -157,7 +158,8 @@ async function gather(what, out, r) {
       const c = P.copyOf(id, t.id);
       if (c && c.held) throw new Error(`What ${t.name} made in its copy of ${p.name} isn’t joined yet: ${c.held} Ask it to save it, then move it.`);
     }
-    await P.inLine(id, () => G.pack(P, id, path.join(out, `${id}.bundle`)));
+    const v = await P.inLine(id, () => G.pack(P, id, path.join(out, `${id}.bundle`), r.whole ? '' : side.heads(r.peer)[id]));
+    heads[id] = v.head; if (v.since) since[id] = v.since;
     parts['proj:' + id] = await F.list(P.dir(id), { skip: projSkip, kept: await builtKept(id) });
     parts['hist:' + id] = await F.list(out, { only: [`${id}.bundle`] });
     repos.push({ dir: P.gitDir(id), at: `the changes of ${p.name}` });
@@ -187,17 +189,20 @@ async function gather(what, out, r) {
   const roots = rootsOf({ tasks, projects: ps, wss });
   for (const [k, p] of Object.entries(parts)) for (const f of Object.keys(p.files)) if (/(^|\/)\.git\/HEAD$/.test(f) && roots[k]) repos.push({ dir: path.join(roots[k], path.dirname(f)), at: path.join(nameOfPart(k, tasks, ps), path.dirname(path.dirname(f))) });
   // A file that holds a key stays by its name. In a repository's history it can't be left out: that's for the user to say.
+  // (What the other Pylon has already isn't asked about again.)
+  const saved = await G.keysIn(P, repos, path.join(out, 'look'));
   if (!what.keysSeen) {
-    const l = await G.keysIn(P, repos, path.join(out, 'look'));
+    const known = side.known(r.peer), l = saved.map((x) => ({ at: x.at, names: [...new Set(Object.entries(x.files).filter(([h]) => !known.has(h)).map(([h, n]) => n))] })).filter((x) => x.names.length);
     if (l.length) throw Object.assign(new Error(`There may be keys or passwords in files that were saved earlier: ${l.map((x) => `${list(x.names)} (in ${x.at})`).join('; ')}. Look at them first. If they may go, move again with --keys-seen.`), { code: 'keys' });
   }
   fs.rmSync(path.join(out, 'look'), { recursive: true, force: true });
   const files = Object.values(parts).reduce((n, p) => n + Object.keys(p.files).length, 0), bytes = Object.values(parts).reduce((n, p) => n + F.bytes(p.files), 0);
-  return { parts, tasks, projects: ps, wss, conns: [...cs.values()], hooks, hands,
+  return { parts, keys: [...new Set(saved.flatMap((x) => Object.keys(x.files)))], heads, since, tasks, projects: ps, wss, conns: [...cs.values()], hooks, hands,
     from: { name: devices.name(), platform: process.platform, home: os.homedir(), root: workspaces.root },
     sum: { agents: tasks.map((t) => t.name), projects: ps.map((p) => p.name), files, bytes, left: leftOf(parts, tasks, ps) } };
 }
-const memoOf = (id) => { try { return fs.readFileSync(conns.memoPath(id), 'utf8'); } catch (e) { return ''; } };
+// (One with only its headings says nothing.)
+const memoOf = (id) => { try { const s = fs.readFileSync(conns.memoPath(id), 'utf8'); return s.split('\n').some((l) => l.trim() && !/^#/.test(l)) ? s : ''; } catch (e) { return ''; } };
 const nameOfPart = (k, ts, ps) => { const [kind, id] = [k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)]; return (kind === 'ws' ? id : ((kind === 'agent' || kind === 'told' ? ts : ps).find((x) => x.id === id) || { name: id }).name); };
 const WHY = { again: 'fetched or built again there', key: 'may hold a key or password', link: 'a link to somewhere else', other: 'not a file', unread: 'couldn’t be read' };
 const leftOf = (parts, ts, ps) => Object.entries(parts).flatMap(([k, p]) => p.left.map((x) => ({ in: nameOfPart(k, ts, ps), p: x.p, b: x.b, why: x.why }))).sort((a, b) => (a.why === 'key' ? -1 : 0) - (b.why === 'key' ? -1 : 0) || b.b - a.b).slice(0, 200);
@@ -249,6 +254,8 @@ function places(man, r) {
   }
   return to;
 }
+const lacks = async (man) => { for (const [id, c] of Object.entries(man.since)) if (!projects().get(id) || !await G.has(projects(), id, c)) return true; return false; };
+const here = (man) => Object.fromEntries([...man.projects.filter((p) => projects().get(p.id)).map((p) => ['proj:' + p.id, projects().dir(p.id)]), ...man.tasks.filter((t) => agentOf(t.id)).map((t) => ['agent:' + t.id, pylon.taskDir(t.id)])]);
 // Nobody else at a project's Code while it's put together.
 const hold = (man, fn) => man.projects.reduceRight((f, p) => () => projects().inLine(p.id, f), fn)();
 const encoded = (dir) => dir.replace(/[^a-zA-Z0-9]/g, '-'); // (as Claude Code names a folder's)
@@ -271,7 +278,7 @@ async function place(man, r, blob) {
   const both = [];
   for (const p of man.projects) {
     const f = Object.values(man.parts['hist:' + p.id].files)[0];
-    if (f && (await G.unpack(projects(), p.id, blob(f.h), r.peer.name, r.id)).both) both.push(p.name);
+    if ((await G.unpack(projects(), p.id, f ? blob(f.h) : '', r.peer.name, r.id, man.heads[p.id])).both) both.push(p.name);
   }
   // Beside where they go; the older one is kept with the move. Named in one go once the agents are here (live).
   r.talks = [];
@@ -396,6 +403,7 @@ async function moveAnswer(peer, a) {
   if (!side) throw new Error('Not ready yet.');
   const op = a && a.op;
   if (op === 'hello') { settleHands(a.hands, peer); return { v: VERSION, hands: handsNow() }; }
+  if (op === 'units') return unitsOf(a.name);
   if (op === 'what') return { what: whole(a.what || {}), all: whatsHere() };
   return side.answer(peer, a);
 }
@@ -404,7 +412,19 @@ const whatsHere = () => ({ agents: agentsLive().filter((t) => !t.assistant && !t
 const held = new Map(); // trip → what it holds the connection with
 function holdFor(t) { const h = devices.homeOf(t.peer.id); if (h && !held.has(t.id)) { const w = devices.waitsOf(h); w.hold(true); held.set(t.id, w); } }
 function letGo(t) { const w = held.get(t.id); if (w) { held.delete(t.id); w.hold(false); } }
+// The relay lets one address send 256 MB a minute, and then nothing at all for the rest of it, the link's own word neither
+// (relay/server.js, FAIR). Files go by it a little slower than that. Straight from one to the other: as fast as it goes.
+const RELAYED = 2e6; // (a third more, sealed: 160 MB a minute, which leaves room for a screen)
+let due = 0;
+async function paced(peer, n) {
+  const h = devices.homeOf(peer.id), l = h && devices.waitsOf(h).link, now = Date.now();
+  if (!l || !l.isOpen || l.ways.on) return;
+  const at = Math.max(now, due);
+  due = at + n / RELAYED * 1000;
+  if (at > now) await new Promise((ok) => setTimeout(ok, at - now));
+}
 async function far(peer, a, secs = 120) {
+  if (a.op === 'put' || a.op === 'read') await paced(peer, a.l.reduce((n, x) => n + x.n, 0));
   const h = devices.homeOf(peer.id);
   if (!h) throw new Error(`This Pylon isn’t connected with ${peer.name} any more.`);
   const l = devices.waitsOf(h).link, lost = () => Object.assign(new Error(`${peer.name} doesn’t answer.`), { lost: true });
@@ -432,13 +452,74 @@ function tellWoken() {
 
 // Once the projects, agents and devices are there, and before any agent goes on with its work.
 function movingStarts() {
-  side = new Side(file('moving'), { busy, rest, wake, gather, left, fits, places, hold, place, live: begin, lives, undone, roots: (man, out) => rootsOf(man, out), changed: () => pushState() });
-  trips = new Trips(side, { far, name: () => devices.name(), closing: isQuitting, changed: () => { pushState(); }, over: (t) => { letGo(t); saidOver(t); } });
+  side = new Side(file('moving'), { busy, rest, wake, gather, left, fits, lacks, here, places, hold, place, live: begin, lives, undone, roots: (man, out) => rootsOf(man, out), changed: () => pushState() });
+  trips = new Trips(side, { far, name: () => devices.name(), closing: isQuitting, changed: () => { pushState(); }, over: (t) => { letGo(t); if (!wants.trip(t)) saidOver(t); } });
+  wants = new Wants(file('moving'), { units: wantUnits, start: wantStart, over: wantOver, trip: (id) => trips.get(id), busy: () => trips.open().length > 0, closing: isQuitting, changed: (home) => sendPages('moves', home) });
   side.again();
   for (const t of trips.open()) holdFor(t);
-  outside(() => { trips.again(); setInterval(tellWoken, 300000).unref(); setTimeout(tellWoken, 5000).unref(); });
+  outside(() => { trips.again(); wants.again(); setInterval(tellWoken, 300000).unref(); setTimeout(tellWoken, 5000).unref(); });
 }
 function saidOver(t) { toast(t.state === 'done' ? (t.dir === 'to' ? `${list(t.names)} now on ${t.peer.name}.` : `${list(t.names)} back from ${t.peer.name}.`) : `${list(t.names)} stayed where ${t.names.length === 1 ? 'it was' : 'they were'}.`); }
+
+/* ---------- Whole workspaces, for a page ---------- */
+// (Nothing asked: the user pressed the button. An agent that presses it gets the card, src/operate.js.)
+const atWork = (t) => isBusy(t) || t.status === 'needs' || (t.queue || []).length > 0 || cardsWait(t).length > 0;
+const movesAt = (t) => t && !t.assistant && !t.hidden && !buildsPylon(t) && live(t);
+// What goes of a workspace, in the parts that belong together.
+function unitsOf(name) {
+  const w = wsNamed(name);
+  if (!w) return [];
+  const all = [...projects().live().filter((p) => p.ws === w.id && !ofPylon(p)).map((p) => whole({ projects: [p.id] })), ...agentsLive().filter((t) => movesAt(t) && wsOfTask(t) === w.id).map((t) => whole({ agents: [t.id] }))], out = [];
+  for (let u of all) {
+    for (let i = 0; i < out.length;) { const o = out[i]; if ([...o.agents, ...o.projects].some((id) => u.agents.includes(id) || u.projects.includes(id))) { u = { agents: [...new Set([...o.agents, ...u.agents])], projects: [...new Set([...o.projects, ...u.projects])] }; out.splice(i, 1); } else i++; }
+    out.push(u);
+  }
+  return out.map((u) => { const l = u.agents.map(agentOf); return { agents: u.agents, projects: u.projects, names: l.map((t) => t.name), busy: l.filter(atWork).map((t) => t.name) }; });
+}
+const wantUnits = (w) => (w.dir === 'to' ? Promise.resolve(unitsOf(w.name)) : withLink(w.peer, () => far(w.peer, { op: 'units', name: w.name }, 30)));
+function wantStart(w, u) {
+  return outside(() => { const t = trips.start(w.dir, w.peer, Object.assign({ agents: u.agents, projects: u.projects }, w.keysSeen ? { keysSeen: true } : {})); Object.assign(t, { names: u.names.length ? u.names : u.projects.map((id) => (projects().get(id) || { name: w.name }).name), ws: [w.name], want: w.name }); trips.save(); holdFor(t); return t; });
+}
+function wantOver(w) { toast(w.state === 'done' ? (w.dir === 'to' ? `${w.name} is on ${w.peer.name} now.` : `${w.name} is back from ${w.peer.name}.`) : `${w.name}: not all of it moved.`); }
+function movable() {
+  return workspaces.list().map((w) => {
+    const l = agentsLive().filter((t) => movesAt(t) && wsOfTask(t) === w.id), ps = projects().live().filter((p) => p.ws === w.id), mine = ps.some(ofPylon);
+    const tied = l.filter((t) => ((t.access || {}).folders || []).some((f) => f && typeof f.path === 'string' && f.on !== false && !KEEP.within(f.path, workspaces.root)));
+    return { ws: w.id, name: w.name, agents: l.map((t) => t.name), projects: ps.filter((p) => !ofPylon(p)).map((p) => p.name), busy: l.filter(atWork).map((t) => t.name),
+      stays: mine ? 'Changes this Pylon itself' : tied.length ? `${list(tied.map((t) => t.name))} ${tied.length === 1 ? 'uses' : 'use'} folders on this Mac` : '' };
+  });
+}
+// opts.keysSeen: the user said that files saved earlier that may hold keys may go along.
+function moveWs(home, ids, dir, opts) {
+  const h = devices.homeOf(home), peer = h && { id: h.id, name: h.name };
+  if (!wants || !peer) throw new Error('This Pylon isn’t connected with that one.');
+  if (!['to', 'back'].includes(dir)) throw new Error('to or back');
+  const l = (ids || []).map((id) => workspaces.list().find((w) => w.id === id));
+  if (!l.length || l.includes(undefined)) throw new Error('That workspace isn’t here.');
+  for (const w of l) wants.add(home, peer, w.id, w.name, dir, !!(opts && opts.keysSeen));
+  return moves(home);
+}
+const moves = (home) => (wants ? wants.say(home) : []).map((w) => { const t = w.trip && trips.get(w.trip); return Object.assign(w, { trip: undefined, step: t ? lineOf(t) : '' }); });
+function stopMoves(home, names) { const on = wants.of(home).map((w) => w.trip).filter(Boolean); wants.stop(home, names); for (const id of on) if (wants.l.some((w) => w.trip === id && w.state !== 'on')) trips.stop(id); return moves(home); }
+// How many agents are there now: asked there, else what's known here.
+async function there(home) {
+  const h = devices.homeOf(home);
+  if (!h) return 0;
+  try { return (await far({ id: h.id, name: h.name }, { op: 'what', what: {} }, 8)).all.agents.filter((t) => !t.away).length; } catch (e) { return agentsLive().filter((t) => t.away && t.away.home === home && t.away.sure).length; }
+}
+
+// What a page asks with (devices-main.js); it hears 'moves', with the other Pylon's id, when something moved on.
+function movePage(cmd, arg) {
+  const a = arg || {};
+  switch (cmd) {
+    case 'move-able': return movable();
+    case 'moves': return moves(String(arg || ''));
+    case 'move-there': return there(String(arg || ''));
+    case 'move-ws': return moveWs(String(a.home), a.ws, a.dir, { keysSeen: !!a.keysSeen });
+    case 'move-stop': return stopMoves(String(a.home), a.names);
+    default: return null;
+  }
+}
 
 /* ---------- pyl move ---------- */
 const SIZE = (n) => (n ? F.size(n) : 'nothing');
@@ -515,10 +596,11 @@ async function movingCmd(argv, ctx, who) {
   const ask = (title, detail, yes) => (asker ? approve({ kind: 'agent', who, task: asker.id, title, detail, yes, no: 'Not now' }) : Promise.resolve(true));
   try {
     if (asker && asker.turnOf) return { out: 'Only for the user of this Pylon.', code: 77 };
-    if (verb === 'status') { const s = mine.slice(-5).reverse(); return { out: s.length ? s.map((t) => `${t.id} · ${lineOf(t)}${t.state === 'on' ? '' : '\n' + reportOf(t)}`).join('\n\n') : 'Nothing was moved yet.', code: 0 }; }
+    if (verb === 'status') { const s = mine.slice(-5).reverse(); return { out: s.length ? s.map((t) => `${t.id} · ${lineOf(t.state === 'on' ? t : Object.assign({}, t, { err: '' }))}${t.state === 'on' ? '' : '\n' + reportOf(t)}`).join('\n\n') : 'Nothing was moved yet.', code: 0 }; }
     if (verb === 'stop') {
       const t = l[1] ? mine.find((x) => x.id === l[1]) : mine.filter((x) => x.state === 'on').pop();
       if (!t || t.state !== 'on') return { out: 'Nothing is being moved.', code: 1 };
+      for (const w of wants.open()) if (w.trip === t.id) wants.stop(w.home, [w.name]);
       trips.stop(t.id); await over(t, 60000);
       return { out: reportOf(t), code: 0 };
     }
@@ -550,7 +632,8 @@ async function movingCmd(argv, ctx, who) {
       const all = to ? whatsHere() : got.all, what = Object.assign(to ? whole(pick(all, l.slice(2), may)) : got.what, flags.has('--keys-seen') ? { keysSeen: true } : {});
       const rows = all.agents.filter((x) => what.agents.includes(x.id)).concat(all.projects.filter((x) => what.projects.includes(x.id)));
       if (!rows.every(may)) return { out: 'Some of that is in another workspace.', code: 77 };
-      const why = to ? busy(what) : '';
+      const on = trips.l.find((t) => t.state === 'on' && [...t.what.agents, ...t.what.projects].some((id) => what.agents.includes(id) || what.projects.includes(id)));
+      const why = on ? `On its way already: ${lineOf(on)}.` : to ? busy(what) : '';
       if (why) return { out: why, code: 1 };
       const names = rows.map((x) => x.name), m = to ? await measure(what) : null, here = devices.name();
       const keys = flags.has('--keys-seen') ? '\nFiles saved earlier that may hold keys or passwords go along.' : '';
@@ -568,7 +651,7 @@ async function movingCmd(argv, ctx, who) {
     return { out: [homes.length ? `Pylons this one is connected with: ${quoted(homes.map((h) => h.name))}.` : 'This Pylon isn’t connected with another one yet: + › Connect a device.', ...away.map((t) => `- ${awayWords(t)}`), ...mine.filter((t) => t.state === 'on').map(lineOf), '', USAGE].join('\n'), code: 0 };
   } catch (e) { return { out: e.message, code: typeof e.code === 'number' ? e.code : 1 }; }
 }
-// (At 3 MB a second, as over an ordinary line at home; the other Pylon may be slower.)
-const forHow = (n) => { const m = Math.ceil(n / 3e6 / 60); return m <= 1 ? 'a minute' : m < 90 ? `${m} minutes` : `${Math.round(m / 60)} hours`; };
+// (At 2 MB a second, as by the relay (far); the other Pylon may be slower.)
+const forHow = (n) => { const m = Math.ceil(n / RELAYED / 60); return m <= 1 ? 'a minute' : m < 90 ? `${m} minutes` : `${Math.round(m / 60)} hours`; };
 
-module.exports = { take, movingStarts, movingCmd, moveAnswer };
+module.exports = { take, movingStarts, movingCmd, moveAnswer, movePage };

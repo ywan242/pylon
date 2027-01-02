@@ -3897,7 +3897,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const line = (t) => {
         const up = t.parent && conns.task(t.parent);
         const q = asking ? asking(t.id) : '', said = q && (!me || (t.ws || '') === (me.ws || '')), state = `${t.status === 'running' ? ' · working' : ''}${t.status === 'needs' || q ? ' · waiting for the user' + (said ? ` (asks: “${firstLine(q).slice(0, 80)}”)` : q ? ' (a question)' : '') : ''}`;
-        return `${t.name} (${t.id}) · ${o.wsName ? o.wsName(t.ws) : t.ws}${up ? ' · under ' + up.name : ''}${t.piece ? ' · temporary' : ''}${o.project && o.project.ofAgent(t) ? ' · on ' + o.project.ofAgent(t) : ''}${me && t.id !== me.id && !live.some((x) => x.parent === t.id) && every.some((x) => x.parent === t.id) ? ' · leads ' + every.filter((x) => x.parent === t.id).length : ''}${state}${t.id === ctx.task ? ' · you' : ''}\n    ${firstLine(t.about) || '(no about line)'}`;
+        return `${t.name} (${t.id}) · ${o.wsName ? o.wsName(t.ws) : t.ws}${t.away ? ` · ${t.away.sure ? 'works on' : 'on its way to'} ${t.away.to}, not here (pyl move)` : ''}${up ? ' · under ' + up.name : ''}${t.piece ? ' · temporary' : ''}${o.project && o.project.ofAgent(t) ? ' · on ' + o.project.ofAgent(t) : ''}${me && t.id !== me.id && !live.some((x) => x.parent === t.id) && every.some((x) => x.parent === t.id) ? ' · leads ' + every.filter((x) => x.parent === t.id).length : ''}${state}${t.id === ctx.task ? ' · you' : ''}\n    ${firstLine(t.about) || '(no about line)'}`;
       };
       return { out: live.map(line).join('\n') + (o.teamFile ? `\n\nTheir names, what they're for, who leads whom and their projects: ${o.teamFile.path(ctx)} (edit it to change them)` : ''), code: 0 };
     }
@@ -4074,7 +4074,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     let sub = argv[0];
     if (sub === 'list' || sub === 'ls') { argv = argv.slice(1); sub = ''; } // (the rest is words, also “new”)
     // One of someone else's shared project: it works there, and its words are theirs.
-    const elsewhere = (t) => (t.there ? ` · on ${o.thereFrom ? o.thereFrom(t) : 'someone'}’s Mac` : '');
+    const elsewhere = (t) => (t.there ? ` · on ${o.thereFrom ? o.thereFrom(t) : 'someone'}’s Mac` : t.away ? ` · ${t.away.sure ? 'works on' : 'on its way to'} ${t.away.to}, not here (pyl move)` : '');
     // Where a task is at, in a line: what it's waiting for, its last words or command, or its answer.
     const atNow = (t) => {
       if (t.status === 'needs') return t.waiting === 'sign-in' ? 'waiting for the user to sign in' : t.waiting === 'approval' ? 'waiting for the user to approve a step' : 'waiting for the user';

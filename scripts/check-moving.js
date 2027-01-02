@@ -21,6 +21,8 @@ function one(dir, name) {
     wake(r) { const v = read(); for (const a of r.what.agents || []) if (v[a] && v[a].away && v[a].away.move === r.id) delete v[a].away; write(v); },
     async gather(w) { const parts = {}; for (const a of w.agents) parts['agent:' + a] = await F.list(path.join(dir, 'agents', a)); return { parts, agents: w.agents, sum: {} }; },
     roots: (man) => Object.fromEntries(man.agents.map((a) => ['agent:' + a, path.join(dir, 'agents', a)])),
+    lacks: async () => false,
+    here: (man) => Object.fromEntries(man.agents.map((a) => ['agent:' + a, path.join(dir, 'agents', a)])),
     places: (man) => Object.fromEntries(man.agents.map((a) => ['agent:' + a, path.join(dir, 'agents', a)])),
     async place() { await sleep(3); },
     live(man, r) { const v = read(); for (const a of man.agents) if (!v[a] || v[a].came !== r.id) v[a] = { came: r.id }; write(v); },

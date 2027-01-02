@@ -56,14 +56,17 @@ const SIDES = [
 ];
 const own = new Set([...bare(main).matchAll(/(?<![\w.$])command\('([\w-]+)'/g)].map((m) => m[1])); // what main.js asks of itself
 
-const bad = [], every = new Set();
+// Moving to another Pylon, answered to the window and a page alike (devices-main.js), before either's own.
+const moves = cases('movePage');
+
+const bad = [], every = new Set(moves);
 for (const s of SIDES) {
   const has = cases(s.fn), files = [...new Set(s.html.flatMap(scripts).concat(s.more))];
   for (const f of s.also || []) for (const x of cases(f)) has.add(x);
   const js = files.map((f) => bare(read(f)));
   const said = new Set(js.flatMap((t) => [...t.matchAll(/['"`]([a-z][\w-]*)['"`]/g)].map((m) => m[1]))); // (also a name kept in a variable first)
   for (const x of has) { every.add(x); if (!x.startsWith('test-') && !said.has(x) && !(s.fn === 'command' && own.has(x))) bad.push(`main.js ${s.fn}() has a case '${x}' that ${s.what} never asks for`); }
-  files.forEach((f, i) => { for (const x of asked(js[i])) if (!has.has(x) && !s.more.includes(f) && !elsewhere(x, f, s)) bad.push(`${f} asks for '${x}', which ${s.fn}() in main.js doesn't have`); });
+  files.forEach((f, i) => { for (const x of asked(js[i])) if (!has.has(x) && !moves.has(x) && !s.more.includes(f) && !elsewhere(x, f, s)) bad.push(`${f} asks for '${x}', which ${s.fn}() in main.js doesn't have`); });
 }
 // A script that both the window and pages load asks each for its own.
 function elsewhere(x, f, s) { return SIDES.some((o) => o !== s && o.html.flatMap(scripts).includes(f) && cases(o.fn).has(x)); }

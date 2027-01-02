@@ -29,6 +29,8 @@ const no = (msg, code) => Object.assign(new Error(msg), { code: code || 'no' });
 //   gather(what, out, move) → man (its files' lists too); may write files of its own in out
 //   roots(man, out, move) → { part: its folder }, to read from
 //   left(move, man): they work there now              fits(man, move) → why they can't come, or ''
+//   lacks(man) → whether something it builds on isn't here (any more)
+//   here(man) → { part: its folder }, of what's here already
 //   places(man, move) → { part: folder } here         place(man, move, blob) what isn't plain files (git)
 //   live(man, move, report, blob): the agents are here, all at once; lives(move): they are already; undone(move): it was called off
 //   hold(man, fn): fn, with nobody else at the same folders meanwhile; changed(): something to show
@@ -57,9 +59,15 @@ class Side {
   }
   // The same file here as on the other side when they last had the same: for each part, { path: { h } }.
   base(part) { return KEEP.readJson(path.join(this.dir, 'base', encodeURIComponent(part) + '.json'), {}, KEEP.isMap); }
-  keepBase(man) {
+  // The files of earlier versions that may hold a key and went along to that Pylon, or came from it: not asked about again.
+  known(peer) { return new Set(KEEP.readJson(path.join(this.dir, 'base', `keys ${encodeURIComponent(peer.id)}.json`), [], KEEP.isList)); }
+  // Where each project's versions stood when that Pylon last had the same: the next time only what came after goes.
+  heads(peer) { return KEEP.readJson(path.join(this.dir, 'base', `heads ${encodeURIComponent(peer.id)}.json`), {}, KEEP.isMap); }
+  keepBase(man, peer) {
     fs.mkdirSync(path.join(this.dir, 'base'), { recursive: true, mode: 0o700 });
     for (const [k, p] of Object.entries(man.parts)) KEEP.write(path.join(this.dir, 'base', encodeURIComponent(k) + '.json'), JSON.stringify(Object.fromEntries(Object.entries(p.files).map(([f, x]) => [f, { h: x.h }]))), { mode: 0o600 });
+    if (man.heads && peer && peer.id) KEEP.writeJson(path.join(this.dir, 'base', `heads ${encodeURIComponent(peer.id)}.json`), Object.assign(this.heads(peer), man.heads), { mode: 0o600 });
+    if ((man.keys || []).length && peer && peer.id) KEEP.writeJson(path.join(this.dir, 'base', `keys ${encodeURIComponent(peer.id)}.json`), [...new Set([...this.known(peer), ...man.keys.filter((x) => typeof x === 'string')])], { mode: 0o600 });
   }
   man(id) { return JSON.parse(fs.readFileSync(this.in(id, 'man.json'), 'utf8')); }
 
@@ -82,15 +90,19 @@ class Side {
       this.host.rest(r.what, r); // (cut off between the two: again)
       const out = this.in(r.id, 'out');
       fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true, mode: 0o700 });
-      const man = await this.host.gather(r.what, out, r), text = JSON.stringify(Object.assign({ v: VERSION, id: r.id }, man));
-      if (r.state !== 'scanning') return;
+      let man, err;
+      try { man = await this.host.gather(r.what, out, r); } catch (e) { err = e; }
+      if (r.state !== 'scanning') { fs.rmSync(out, { recursive: true, force: true }); return; } // (called off meanwhile)
+      if (err) throw err;
+      const text = JSON.stringify(Object.assign({ v: VERSION, id: r.id }, man));
       fs.writeFileSync(this.in(r.id, 'man.json'), text, { mode: 0o600 });
       this.at.delete(r.id);
       this.save(r, { state: 'ready', err: '', n: r.n + 1, head: { h: F.hashOf(text), s: Buffer.byteLength(text) } });
     });
   }
   // Something changed while it was being sent (the user wrote in a file, say): looked at again.
-  rescan(id) { const r = this.get(id); if (!r || r.side !== 'give') throw no('No such move here.'); if (r.state === 'ready') { this.save(r, { state: 'scanning', err: '' }); } if (r.state === 'scanning') this.scan(r); return this.look(id); }
+  // whole: the other side hasn't what it had the last time, so everything goes.
+  rescan(id, whole) { const r = this.get(id); if (!r || r.side !== 'give') throw no('No such move here.'); if (whole) this.save(r, { whole: true }); if (r.state === 'ready') { this.save(r, { state: 'scanning', err: '' }); } if (r.state === 'scanning') this.scan(r); return this.look(id); }
   look(id) { const r = this.get(id); return r ? { side: r.side, state: r.state, err: this.works.has(id) ? '' : r.err || '', head: r.head, n: r.n, sum: r.sum, report: r.state === 'placed' ? r.report : undefined } : { state: 'none' }; }
   // l: [{ h, at, n }] → those bytes, one after another
   async read(id, l) {
@@ -127,7 +139,7 @@ class Side {
       if (r.state !== 'ready') throw no(`That move is ${r.state}.`);
       const man = this.man(id);
       this.host.left(r, man);
-      this.keepBase(man);
+      this.keepBase(man, r.peer);
       this.save(r, { state: 'gone' });
       fs.rmSync(this.in(id, 'out'), { recursive: true, force: true }); this.at.delete(id);
       return true;
@@ -172,6 +184,8 @@ class Side {
         const why = this.host.fits(man, r);
         if (why) throw no(why);
         fs.writeFileSync(this.in(id, 'man.json'), JSON.stringify(man), { mode: 0o600 });
+        if (await this.host.lacks(man)) return { state: r.state, need: [], whole: true };
+        await this.mine(id, man);
         this.save(r, { seen: true, sum: man.sum });
       }
       const want = new Map();
@@ -183,6 +197,24 @@ class Side {
       const need = [...want].slice(0, PAGE).map(([h, s]) => part(h, s));
       return { state: r.state, need, files: want.size, bytes: n - need.reduce((m, x) => m + x.at, 0) };
     });
+  }
+  // What's here since the last time and still the same needn't come again.
+  async mine(id, man) {
+    const at = this.host.here(man);
+    for (const [k, p] of Object.entries(man.parts)) {
+      const base = at[k] ? this.base(k) : {};
+      for (const [f, x] of Object.entries(p.files)) {
+        if (x.l !== undefined || !x.s || !base[f] || base[f].h !== x.h || this.has(id, x.h)) continue;
+        const from = path.join(at[k], f), to = this.blob(id, x.h), tmp = to + '.mine';
+        try {
+          const st = fs.lstatSync(from);
+          if (!st.isFile() || st.size !== x.s) continue;
+          await fs.promises.copyFile(from, tmp, fs.constants.COPYFILE_FICLONE); fs.chmodSync(tmp, 0o600);
+          if ((await F.sumFile(tmp)).h === x.h) fs.renameSync(tmp, to);
+        } catch (e) { /* it comes, then */ }
+        fs.rmSync(tmp, { force: true });
+      }
+    }
   }
   // l: [{ h, s, at, n }], b: their bytes. Each file grows from where it was; whole, its checksum says whether it's right.
   put(id, l, b) {
@@ -250,7 +282,7 @@ class Side {
     const more = await this.host.place(man, r, (h) => this.blob(id, h)) || {};
     const report = Object.assign({ beside: Object.entries(plan).flatMap(([k, l]) => l.filter((x) => x.do === 'beside' || x.repo).map((x) => ({ part: k, p: x.repo || x.p, to: x.repo ? x.to.slice(0, x.to.indexOf(`(from ${r.peer.name})`) + `(from ${r.peer.name})`.length) : x.to }))).filter((x, i, l) => l.findIndex((y) => y.part === x.part && y.to === x.to) === i) }, more);
     if (off()) return;
-    this.keepBase(man);
+    this.keepBase(man, r.peer);
     // Here it changes hands: nothing waits between the two, and cut off in between it's done again, to the same end.
     this.save(r, { report });
     this.host.live(man, r, report, (h) => this.blob(id, h));
@@ -288,7 +320,7 @@ class Side {
     if (op === 'put') return this.put(id, a.l, Buffer.from(String(a.b), 'base64'));
     if (op === 'give') return this.give(id, a.what, peer);
     if (op === 'offer') return this.offer(id, a.head, peer);
-    if (['look', 'rescan', 'gone', 'keep', 'commit', 'drop'].includes(op)) return this[op](id);
+    if (['look', 'rescan', 'gone', 'keep', 'commit', 'drop'].includes(op)) return this[op](id, !!a.whole);
     throw no('Not known.');
   }
 }
@@ -347,7 +379,7 @@ class Trips {
         if (!t.met) { this.step(t, 'asking'); const v = (await far({ op: 'hello' })).v; if (v !== VERSION) throw no('One of the two Pylons is too old for this. Update both.', 'old'); t.met = true; }
         this.step(t, 'looking');
         let g = await G({ op: 'give', what: t.what });
-        if (g.state === 'ready' && t.again) g = await G({ op: 'rescan' });
+        if (g.state === 'ready' && t.again) g = await G({ op: 'rescan', whole: !!t.whole });
         t.again = false;
         while (g.state === 'scanning') { if (g.err) throw no(g.err); if (t.stop) throw no('Stopped.', 'stop'); await wait(Math.min(this.pace, 400)); g = await G({ op: 'look' }); }
         if (g.state === 'kept') throw no(g.err || 'Stopped.', 'stop');
@@ -355,7 +387,8 @@ class Trips {
         if (g.state === 'gone') break;
         if (!t.offered) { t.offered = true; this.save(); }
         const sent = await this.send(t, g.head, G, T);
-        if (sent === 'changed') { if (n >= 5) throw no('Its files keep changing. Stop what writes in them, and try again.'); t.again = true; continue; }
+        if (sent === 'whole' && !t.whole) { t.again = t.whole = true; continue; }
+        if (sent === 'changed' || sent === 'whole') { if (n >= 5) throw no('Its files keep changing. Stop what writes in them, and try again.'); t.again = true; continue; }
         if (sent === 'dropped') throw no('Stopped.', 'stop');
         break;
       }
@@ -403,6 +436,7 @@ class Trips {
       const o = await T({ op: 'offer', head });
       if (o.state === 'placing' || o.state === 'placed') return '';
       if (o.state !== 'staging') return 'dropped';
+      if (o.whole) return 'whole';
       if (!o.need.length) return '';
       if (o.bytes !== undefined) { if (!t.total || t.total < o.bytes) t.total = o.bytes; t.toGo = o.bytes; }
       // Small files together, big ones in pieces; a few pieces on their way at a time, in order.
