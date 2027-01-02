@@ -20,7 +20,8 @@ const linux = {
   // setpriv: it ends when Pylon does, however that went (the service stops Pylon alone, and script outlives its input).
   open: (cmd) => ['/usr/bin/setpriv', ['--pdeathsig', 'KILL', '/usr/bin/script', '-q', '-e', '-f', '--echo', 'always', '-c', `exec /bin/sh -c ${shq(cmd)}`, '/dev/null']],
   stty: (tty, ...args) => ['/bin/stty', ['-F', tty, ...args]],
-  // What the system handed to Pylon alone: its key's place, and the screen nobody sees.
+  // Only to keep a program in the terminal from using them by chance (a window on the screen nobody sees). It shuts nothing
+  // off: the shell is Pylon's own user and can reach all three. What keeps agents from them is their sandbox (bubble.js).
   env: () => ({ CREDENTIALS_DIRECTORY: undefined, DISPLAY: undefined, XAUTHORITY: undefined }),
   shell: '/bin/bash',
   tells: () => true,
