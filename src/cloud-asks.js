@@ -93,7 +93,7 @@ function makeAsks(o) {
     return help({ task }, { what: `move ${e.id} ${t.tier}`, still: true, lasts: Infinity, title: `${e.name} needs ${t.tier}, ${Number(t.month_micros) ? `${money(t.month_micros)} a month` : 'free'}`, after: 'It moves by itself once it’s done.',
       detail: `It has outgrown ${e.tier}, and ${why}. ${e.then === 'nothing_new' ? 'It takes nothing new' : 'It pauses'} from ${on(e.until)}.`, said: 'Done', done: `${e.name} goes on`, ready, gone });
   }
-  return { can, bills, signedIn, open, cardPage, card, limits, setLimit, limit, buy, move };
+  return { can, stands, bills, signedIn, open, cardPage, card, limits, setLimit, limit, buy, move };
 }
 
 module.exports = { makeAsks };
