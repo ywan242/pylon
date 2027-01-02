@@ -49,6 +49,7 @@ const viewsInOrder = () => viewsIn(shownWin().contentView, 0, 0);
 async function testCommand(cmd, arg) {
   // Pylon held up for a while, as by heavy work: what the window does meanwhile (its menus, a click).
   if (cmd === 'test-log') return TRACE.filter((l) => !arg || l.includes(String(arg))).slice(-60); // what pyl pylon log shows of the Pylon in use
+  if (cmd === "test-eval") return eval(`((require) => (${arg}))`)(require); // TEMP
   if (cmd === 'test-panel') return panelNow();
   if (cmd === 'test-pieces') return pieces.look(Date.now() + (Number((arg || {}).later) || 0)); // who goes off the list, as if it were so much later
   if (cmd === 'test-shut') {
@@ -82,7 +83,7 @@ async function testCommand(cmd, arg) {
   // The screens of a Pylon in the cloud with made-up words, for a picture: { page: cloud-page.js's view(), side: its side() }. null ends it.
   // The pages the account and its cloud would have opened in the user's browser, for the test to go to itself.
   if (cmd === 'test-opened') return ACCOUNT.opened.slice();
-  if (cmd === 'test-cloud') { ACCOUNT.play(arg || null); sendPages('account', null); pushState(); devices.placed(); return true; }
+  if (cmd === 'test-cloud') { ACCOUNT.play(arg || null); sendPages('account', null); pushState(); devices.placed(); devices.phones.cloud(); return true; }
   if (cmd === 'test-hold') { const until = Date.now() + Math.min(5000, Number(arg) || 1000); while (Date.now() < until); return true; }
   if (cmd === 'test-fake-ai') {
     // How much of its plan is used, as ai-usage.js would say it: {claude: {plan: 'Max', windows: [{name: 'week', used: 91, resets: …}], full: false, until: 0}}.
