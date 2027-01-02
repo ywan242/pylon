@@ -107,6 +107,7 @@ are `ui/pages/offline.js`'s, for the Mac and the phone alike.
 
 ## Something needs the user on a Pylon that isn't shown
 
+The menu says “needs you” behind its name, and the row at the foot of the left panel has a dot (`src/devices-menu.js`, `elsewhere`).
 Only the number of what's in Needs you there (`src/needs-there.js`), never a word of it, for another Mac and a Pylon in the cloud alike.
 - No connection is kept for it, and no screen: a sealed note is passed at the two's place on the relay each time the number changes.
   A connection beside it isn't disturbed. The notes are all of one length, so the relay can't tell a number from none.

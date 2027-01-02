@@ -12,6 +12,7 @@ const { Home } = require('./home');
 const { There } = require('./there');
 const { Waits } = require('./waits');
 const { Asks } = require('./needs-there');
+const { menuRows } = require('./devices-menu');
 const { Phones } = require('./phone');
 const { newKeys } = require('./push');
 const { PhonePylons } = require('./phone-pylons');
@@ -319,7 +320,7 @@ class Devices extends EventEmitter {
     await this.o.leave();
     const bounds = (this.there ? this.there.win : win).getBounds();
     if (this.there) await this.close();
-    const T = this.there = new There(Object.assign({ home: h, bounds, said, waits: this.waitsOf(h), elsewhere: () => this.elsewhere(h.id) }, this.o.there));
+    const T = this.there = new There(Object.assign({ home: h, bounds, said, waits: this.waitsOf(h), elsewhere: () => this.elsewhere(h.id), paused: () => this.clouds().list.some((x) => x.home === h.id && x.state === 'paused') }, this.o.there));
     T.on('reached', (name) => { if (name && !h.cloud) h.name = name; this.save(); this.emit('reached', h); this.pylons.say(); });
     T.on('bye', () => { if (this.there === T) this.byeOf(h); });
     T.on('unreached', () => { if (this.there === T) { this.showHere(true); this.o.say(`${h.name} can’t be reached.`); } });
@@ -384,18 +385,11 @@ class Devices extends EventEmitter {
   async close() { const T = this.there; this.there = null; if (!T) return; T.win.hide(); await T.end(); if (T.waits.link === T.link) T.waits.use(null); nativeTheme.themeSource = this.o.settings.get('theme'); this.watch(); }
   // The row at the bottom of the side panel: which Pylon is shown.
   menu(at, openSettings) {
-    const shown = this.there ? this.there.home.id : '';
-    // Theirs in the cloud (cloud-page.js, side): one that can't be worked in now opens its page, on this Mac.
-    const c = this.clouds(), of = (h) => c.list.find((x) => x.home === h.id || (x.id && x.id === h.cloud)), page = (id) => async () => { await this.showHere(); this.o.page(`browser://cloud/${id ? `?id=${encodeURIComponent(id)}` : ''}`); };
-    const say = { setup: ', being set up', paused: ', paused', offline: ', offline', back: ', can come back' };
-    const item = (name, home, x) => {
-      const state = x ? x.state : '', off = home && home.id === shown && !this.waitsOf(home).up() ? ', offline' : '', on = home && (!state || state === 'offline');
-      return { label: `${name}${say[state] || off || ((x && x.needs) || (home && home.id !== shown && this.needs(home.id)) ? ', needs you' : '')}`, type: 'radio', checked: !!home && home.id === shown, click: on ? () => this.show(home.id) : page(x.id) };
-    };
-    const homes = this.data.homes, macs = homes.filter((h) => !h.cloud), clouds = homes.filter((h) => h.cloud);
-    Menu.buildFromTemplate([{ label: 'This Mac', type: 'radio', checked: !shown, click: () => this.showHere() }, ...macs.map((h) => item(h.name, h)), ...clouds.map((h) => item((of(h) || h).name, h, of(h))),
-      ...c.list.filter((x) => !clouds.some((h) => of(h) === x)).map((x) => item(x.name, null, x)), { type: 'separator' },
-      ...(c.offer && !c.list.length && !clouds.length ? [{ label: 'Run Pylon in the cloud…', click: page('') }] : []), { label: 'Devices…', click: openSettings }])
+    const rows = menuRows({ shown: this.there ? this.there.home.id : '', homes: this.data.homes, cloud: this.clouds(), up: (h) => this.waitsOf(h).up(), needs: (h) => this.needs(h.id) });
+    // (The page of one in the cloud is this Mac's own, whatever is shown.)
+    const page = async (id) => { await this.showHere(); this.o.page(`browser://cloud/${id ? `?id=${encodeURIComponent(id)}` : ''}`); };
+    const item = (r) => (r.line ? { type: 'separator' } : { label: r.label, ...(r.on !== undefined && { type: 'radio', checked: r.on }), click: () => (r.page !== undefined ? page(r.page) : r.home ? this.show(r.home) : this.showHere()) });
+    Menu.buildFromTemplate([...rows.map(item), { label: 'Devices…', click: openSettings }])
       .popup({ window: this.there ? this.there.win : this.o.win(), x: Math.round(at.x), y: Math.round(at.y), here: true });
     return true;
   }

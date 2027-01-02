@@ -127,7 +127,7 @@ function cpOwn(v, r, ui, now) {
   const sections = [], x = (o) => ({ id: r.id, ...o }), running = r.state === 'running', on = running || r.state === 'backing_up' || r.state === 'changing', paused = r.state === 'paused';
   if (paused || r.state === 'pausing') {
     const bill = r.pausedFor.includes('card');
-    sections.push({ rows: [{ icon: 'clock', t: r.title, d: bill ? 'Its bill isn’t paid. Its agents wait.' : r.pausedFor.includes('user') || !r.pausedFor.length ? 'Its agents wait. The fee goes on.' : 'Its agents wait.', st: paused ? { cls: 'off', text: 'Paused' } : cpWork('Pausing'), acts: !paused ? [] : [bill ? { label: 'Change card', x: x({ do: 'card' }) } : { label: 'Go on', x: x({ do: 'go-on' }) }] }] });
+    sections.push({ rows: [{ icon: 'cloud', t: r.title, d: bill ? 'Its bill isn’t paid. Its agents wait.' : r.pausedFor.includes('user') || !r.pausedFor.length ? 'Its agents wait. The fee goes on.' : 'Its agents wait.', st: paused ? { cls: 'off', text: 'Paused' } : cpWork('Pausing'), acts: !paused ? [] : [bill ? { label: 'Change card', x: x({ do: 'card' }) } : { label: 'Go on', x: x({ do: 'go-on' }) }] }] });
   }
   if (r.leaving || r.wrong || ui.sure) sections.push({ rows: cpLeaving(r, ui, x) });
   const moved = cpTo(r).filter((m) => !r.leaving && (m.state === 'off' || m.missing.length || m.left.length || (m.hooks || []).length));
@@ -149,12 +149,12 @@ function cpOwn(v, r, ui, now) {
 // Being removed: the question, its agents on their way back, and what can go wrong with it.
 function cpLeaving(r, ui, x) {
   const t = `Remove ${r.title}?`, no = { label: 'Cancel', cls: 'quiet', x: x({ do: 'stay' }) }, go = (label, more) => ({ label, cls: 'danger', x: x({ do: 'remove', keep: true, ...more }) }), l = r.leaving;
-  if (l && l.left) return [{ icon: 'mac', t, d: `${l.left === 1 ? 'One agent is' : `${l.left} agents are`} only there and can’t move. Its last backup keeps them.`, acts: [no, go('Remove', { now: true })] }];
-  if (l && l.off) return [{ icon: 'mac', t, d: 'It doesn’t answer, so its agents can’t move. Its last backup keeps them.', acts: [no, go('Remove anyway', { now: true })] }];
-  if (l) { const m = r.moves.filter((y) => y.dir === 'back' && y.state === 'on').map((y) => cpMove(r, y)); return [...m, { icon: 'mac', t: r.title, d: 'It’s removed once its agents are back.', st: m.length ? null : cpWork('Looking'), acts: [{ label: 'Stop', x: x({ do: 'stay' }) }] }]; }
-  if (ui.sure === 'nokey' || ui.sure === 'failed') return [{ icon: 'mac', t, d: 'No new backup can be made of it now.', bad: true, acts: [{ ...no, x: null, ui: ['sure', ''] }, ...(r.backup.last ? [go('Keep the last backup', { keep: 'last', now: true })] : []), { label: 'Keep no backup', cls: 'danger', ui: ['none'] }] }];
-  if (ui.sure) return [{ icon: 'mac', t, d: r.state === 'paused' ? 'What’s there stays in its last backup.' : r.there ? `Its ${r.there === 1 ? 'agent moves' : `${r.there} agents move`} to this Mac first.` : 'Its last backup is kept for a while.', acts: [{ ...no, x: null, ui: ['sure', ''] }, go('Remove', r.state === 'paused' ? { now: true } : {})] }];
-  return [{ icon: 'mac', t: r.title, d: cpStop(r.wrong), bad: true, acts: [go('Try again')] }];
+  if (l && l.left) return [{ icon: 'cloud', t, d: `${l.left === 1 ? 'One agent is' : `${l.left} agents are`} only there and can’t move. Its last backup keeps them.`, acts: [no, go('Remove', { now: true })] }];
+  if (l && l.off) return [{ icon: 'cloud', t, d: 'It doesn’t answer, so its agents can’t move. Its last backup keeps them.', acts: [no, go('Remove anyway', { now: true })] }];
+  if (l) { const m = r.moves.filter((y) => y.dir === 'back' && y.state === 'on').map((y) => cpMove(r, y)); return [...m, { icon: 'cloud', t: r.title, d: 'It’s removed once its agents are back.', st: m.length ? null : cpWork('Looking'), acts: [{ label: 'Stop', x: x({ do: 'stay' }) }] }]; }
+  if (ui.sure === 'nokey' || ui.sure === 'failed') return [{ icon: 'cloud', t, d: 'No new backup can be made of it now.', bad: true, acts: [{ ...no, x: null, ui: ['sure', ''] }, ...(r.backup.last ? [go('Keep the last backup', { keep: 'last', now: true })] : []), { label: 'Keep no backup', cls: 'danger', ui: ['none'] }] }];
+  if (ui.sure) return [{ icon: 'cloud', t, d: r.state === 'paused' ? 'What’s there stays in its last backup.' : r.there ? `Its ${r.there === 1 ? 'agent moves' : `${r.there} agents move`} to this Mac first.` : 'Its last backup is kept for a while.', acts: [{ ...no, x: null, ui: ['sure', ''] }, go('Remove', r.state === 'paused' ? { now: true } : {})] }];
+  return [{ icon: 'cloud', t: r.title, d: cpStop(r.wrong), bad: true, acts: [go('Try again')] }];
 }
 
 /* ---------- Bringing it back ---------- */
