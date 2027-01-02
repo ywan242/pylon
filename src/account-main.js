@@ -18,7 +18,7 @@ const test = !!(process.env.PYLON_TEST_COPY === '1' && process.env.PYLON_DATA_DI
 const opened = [];
 let it = null, toast = () => {}, open = async () => {};
 
-// o: { settings, safe, reach(file, writing, ctx), tell(), log(how), toast, wake(task, { text, full }): tells an agent, card: what account-card.js takes }
+// o: { settings, safe, reach(file, writing, ctx), tell(), log(how), toast, wake(task, { text, full }): tells an agent, hears(task): cloud-events.js's, card: what account-card.js takes }
 function setUp(o) {
   const file = (n) => path.join(app.getPath('userData'), n), ask = (...a) => net.fetch(...a);
   open = async (url) => { if (test) opened.push(url); else await shell.openExternal(url); };
@@ -29,7 +29,7 @@ function setUp(o) {
   const opener = new Opener({ account, cloud, fetch: ask, reach: o.reach });
   toast = o.toast;
   const asks = makeAsks({ account, cloud, open, cards });
-  events = new Events({ account, cloud, asks, file: file('cloud-events.json'), tell: o.wake, look: cards.look });
+  events = new Events({ account, cloud, asks, file: file('cloud-events.json'), tell: o.wake, hears: o.hears, look: cards.look });
   it = { account, cloud, opener, events, cmd: commands({ account, cloud, opener, asks, open, reach: o.reach, ordered: (id, task) => events.ordered(id, task) }) };
   setTimeout(() => events.look(), 10000).unref(); // (once Pylon is up: the conversations with a card are there then)
   o.settings.on('change', (k) => { if (String(k).startsWith('services')) { account.moved(); o.tell(); events.look(); } });

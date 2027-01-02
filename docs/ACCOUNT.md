@@ -71,11 +71,12 @@ For a page: `account-state`, and the event `account` says look again. It gives
 ## Events
 
 - Cloud is asked for news only while signed in, and only when an agent of this Pylon ordered something: one call that waits there until there's some (25 s).
-- cloud-events.json has, for each account, the last event heard, which conversation ordered what, and the moves still waiting for the user. So each is told once, to the agent that ordered it only, and a card is back after Pylon reopens.
+- cloud-events.json has, for each account, the last event heard, which conversation ordered what, and the moves still waiting for the user. So each is told once, to one agent, and a card is back after Pylon reopens.
+- The one to hear it is the agent that ordered. Archived: the agent above it or the one that made it, else Assistant, else another agent (`hears` in hooks-main.js), told whose it was. A card standing in a conversation that's archived goes to that one within a minute. With no agent at all it's kept (`left`) until there is one.
 - An order's first news can come before the order's own answer: kept (`early`) until it's known whose it is.
 - An agent at rest is woken with it, in the user's name even when its last turn was a guest's (`forWho: null`). In a guest's turn it waits for a turn of the user's.
 - A move to a higher tier that can't happen (no card, limit reached, bill not paid) is a card too. It goes once Cloud says that the thing moved or no longer needs it, at Not now, and at signing out.
-- Away for so long that Cloud no longer has the events: a stopped move is told from how things are now, the rest isn't.
+- Away for so long that Cloud no longer has the events: a stopped move is told from how things are now, the rest isn't. The new number is saved only after that look worked.
 
 ## Guests
 

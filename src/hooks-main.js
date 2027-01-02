@@ -131,6 +131,20 @@ function wake(id, { text, full }) {
   try { runTask(t, full, false, { text, by: 'pylon', forWho: null }); } catch (e) { console.error('Telling an agent:', e.message); }
   return true;
 }
+// Who hears what came of something an agent began, once that one is archived: the agent above it, the one that made it, and so on
+// up; else Assistant, else an agent of its workspace, else any. → { task, by: its name, when it's another }, or null: there's none.
+function hears(id) {
+  const t = conns.task(id), live = (x) => !!x && !x.archived && !x.hidden && !x.there;
+  if (t && !t.archived) return { task: id };
+  const seen = new Set(), up = (x) => {
+    if (!x || seen.has(x.id)) return null;
+    seen.add(x.id);
+    return live(x) ? x : up(conns.task(x.parent)) || up(conns.task(x.madeBy));
+  };
+  const all = conns.tasks.filter((x) => x.kind === 'agent' && live(x)), top = (l) => l.find((x) => !x.parent) || l[0];
+  const to = up(t) || all.find((x) => x.assistant) || (t && top(all.filter((x) => wsOfTask(x) === wsOfTask(t)))) || top(all);
+  return to ? { task: to.id, by: (t && t.name) || 'an agent' } : null;
+}
 // A connection's page: its watch, the events it sends, and the agents' hooks that listen.
 function connHooks(id) {
   const c = conns.get(id);
@@ -143,4 +157,4 @@ function connHooks(id) {
 }
 
 module.exports = { take,
-  hookAgent, hookName, runHook, hookStopped, userWrote, hooksOf, hookSet, watchOwner, tellWatch, wake, connHooks };
+  hookAgent, hookName, runHook, hookStopped, userWrote, hooksOf, hookSet, watchOwner, tellWatch, wake, hears, connHooks };

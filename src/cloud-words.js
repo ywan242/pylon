@@ -78,10 +78,10 @@ const limit = (x, mine) => `${x.jkt === mine ? 'This Pylon' : 'Another Pylon'}${
 
 /* ---------- What its agent hears ---------- */
 // An event of Cloud's → { text: a line in the conversation, full: what the agent reads }, or null when it's nothing for an agent.
-// asked: the user has a card for it.
+// asked: the user has a card for it. by: the agent that ordered it, archived since; this one hears it instead.
 const end = ' Tell the user what matters to them, in a line. Otherwise go on with what you were doing.';
-function told(e, asked) {
-  const n = flat(e.name, 60), it = `${n}, which you ordered at Pylon’s cloud,`, next = e.next_tier;
+function told(e, asked, by) {
+  const n = flat(e.name, 60), it = `${n}, which ${by ? `${flat(by, 80)} (archived, so you hear it)` : 'you'} ordered at Pylon’s cloud,`, next = e.next_tier;
   const t = { near_tier: () => [`${n} has used ${number(e.used_percent)}% of its tier`, `${it} has used ${number(e.used_percent)}% of its tier ${flat(e.tier, 60)}. ${next ? `Full, it moves to ${tierAt(next)} by itself.` : `There’s no higher one: once it’s full, ${full(e.when_full)}.`} If that isn’t wanted, see what uses it up.`],
     tier: () => (e.by_itself ? [`${n} moved to ${flat(e.tier, 60)}, ${fee(e.month_micros)}`, `${it} moved by itself from ${flat(e.from, 60)} to ${tierAt(e)}, as its use needed it. The difference until the next bill goes on that bill. At a bill it goes down again by itself, once a whole month fits a lower tier.`] : null),
     move_stopped: () => [`${n} needs ${flat(next && next.tier, 60)} and can’t have it yet`, `${it} has outgrown its tier ${flat(e.tier, 60)} and needs ${next ? tierAt(next) : 'a higher one'}, but ${why(e.why)}. Until ${day(e.until)} it goes on as it is; then ${full(e.then)}. ${asked ? 'The user has a card for it in this conversation: don’t ask them for it again. Once they’ve done it, it' : 'Once that’s settled it'} moves by itself. Needing less helps too.`],
