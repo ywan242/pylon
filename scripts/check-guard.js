@@ -18,14 +18,15 @@ async function race(t, l, fns, ms) {
   const A = spawn(process.execPath, ['-e', SWAP, t, l], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
   const over = new Promise((r) => { A.on('exit', r); });
   await Promise.race([over, new Promise((r) => { A.stdout.once('data', r); })]);
-  let n = 0, good = 0;
-  try { for (const end = Date.now() + ms; Date.now() < end; n++) try { if (String(await fns[n % fns.length]()).includes('CLOSED')) { problems.push(`a closed file was read: ${fns[n % fns.length]}`); break; } good++; } catch (e) { /* refused, or just gone */ } } finally {
+  // (On a busy Mac the one that swaps hardly gets a turn: on until both ways came often enough.)
+  let n = 0, good = 0; const raced = () => good > 20 && n - good > 20;
+  try { for (const end = Date.now() + ms; Date.now() < end || (!raced() && Date.now() < end + 9 * ms); n++) try { if (String(await fns[n % fns.length]()).includes('CLOSED')) { problems.push(`a closed file was read: ${fns[n % fns.length]}`); break; } good++; } catch (e) { /* refused, or just gone */ } } finally {
     A.kill('SIGKILL'); await over;
     // As it was: the real one back in its place.
     if (fs.lstatSync(`${t}.h`, { throwIfNoEntry: false })) { raw.rm(t, { recursive: true, force: true }); raw.rename(`${t}.h`, t); }
     raw.rm(`${t}.x`, { force: true });
   }
-  ok(good > 20 && n - good > 20, `the race was none: ${good} of ${n}`);
+  ok(raced(), `the race was none: ${good} of ${n}`);
 }
 // In Electron too, whose fs isn't quite Node's: at the same time.
 let inElectron = null;
