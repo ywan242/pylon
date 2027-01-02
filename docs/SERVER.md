@@ -26,7 +26,9 @@ gives it out on Linux, so its callers don't know the difference.
 - What Pylon, the person's shell or an AI runs or obeys in the home folder is only to be read for agents
   (`src/home-closed.js`: one list, each with its reason; a Mac's sandbox could take it too): the shell's files, git's, npm's and
   curl's settings, the folders on the PATH, the AIs' settings and programs, what Electron loads, the user's services. An agent
-  that wrote there ran as Pylon, outside its box. All the rest of the home folder stays open. One that isn't there is made, in a
+  that wrote there ran as Pylon, outside its box. What Pylon writes or moves for an agent, at a path it names (`--out`, a file
+  put in Files), has no box round it: it's refused there by the same list (`refused` in pylon.js's `mayTouch`; `places` in
+  guard.js's zones, for a link put in the way while Pylon is busy). All the rest of the home folder stays open. One that isn't there is made, in a
   form that changes nothing. The person's terminal, the Run button and Pylon's own installs have no box, so they write there.
   An agent that's refused is told to hand over the command (`bin/pyl.js`, by both AIs' hooks).
   Left: a file the person replaces while an agent works (an editor, `sed -i`) is open in that agent's box until its turn ends; one

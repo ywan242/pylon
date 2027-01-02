@@ -7,6 +7,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const KEEP = require('./keep');
 
 const home = () => os.homedir();
 const kind = (p) => { try { const s = fs.lstatSync(p); return s.isSymbolicLink() ? 'link' : s.isDirectory() ? 'dir' : 'file'; } catch (e) { return ''; } };
@@ -44,7 +45,9 @@ const LIST = () => [
 
   // (~/bin: Ubuntu's .profile puts it on the PATH once it's there.)
   ...list(['.local/bin', 'bin'], PROGRAM, DIR),
-  ...list(['.local/share/claude', '.local/lib/node_modules', '.local/lib/node', '.claude/local'], 'an AI’s program lies there', DIR),
+  ...list(['.local/share/claude', '.claude/local'], 'an AI’s program lies there', DIR),
+  // (npm's, and Python's: whatever Python starts runs a usercustomize.py or a .pth in its packages there, a tile or a watch too.)
+  { at: '.local/lib', why: 'programs take their parts from there, and Python runs what it finds in its packages', make: DIR },
 
   ...list(['.config/gtk-3.0', '.config/vulkan', '.local/share/vulkan'], WINDOW, DIR),
 
@@ -111,6 +114,16 @@ function closed(ai) {
   return [...new Set(l.filter((x) => !x.its || x.its !== ai).map((x) => x.p).concat(named()))].filter(kind);
 }
 
+/* ---------- For Pylon itself ---------- */
+// What it writes for an agent (pyl notes export --out, a file fetched) has no sandbox round it: pylon.js's mayTouch asks
+// refused() of a path an agent names, and guard.js takes places() for a link that leads there. Also those that aren't there.
+const places = () => (process.platform !== 'linux' ? [] : LIST().map((x) => x.at).concat([...PATHS, ...named()].map((p) => path.relative(home(), p))).map((at) => path.join(home(), at)));
+// p: a full path, no links in it; moved: it goes elsewhere, and what's in it too. → what the agent is told, '' when it may be.
+function refused(p, moved) {
+  const d = places().find((x) => { const r = KEEP.real(x); return p === r || p.startsWith(r + '/') || (moved && r.startsWith(p + '/')); });
+  return d ? words(inOne(d) || { at: path.relative(home(), d), why: 'what’s run or obeyed in the home folder names it' }) : '';
+}
+
 /* ---------- What an agent is told ---------- */
 const inOne = (p) => { const q = path.resolve(p); return LIST().concat(PATHS.map((d) => ({ at: path.relative(home(), d), why: PROGRAM }))).find((x) => { const d = path.join(home(), x.at); return q === d || q.startsWith(d + '/'); }); };
 const words = (x) => `~/${x.at} is closed to agents on a server, as it works outside your limits: ${x.why}. Don’t try it another way. If it’s what the user needs, give them the command, alone in a \`\`\`sh block: it gets a Run button, and runs as them. A program for your own work goes in your project’s Tools folder (pyl tools help).`;
@@ -131,4 +144,4 @@ function shutCommand(command, back) {
   return x ? words(x) : '';
 }
 
-module.exports = { LIST, closed, onPath, named, shutWrite, shutCommand, DIR };
+module.exports = { LIST, closed, places, refused, onPath, named, shutWrite, shutCommand, DIR };

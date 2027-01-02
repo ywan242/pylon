@@ -18,6 +18,7 @@ const { isUtf8 } = require('buffer');
 const KN = require('./kinds');
 const USE = require('./usage');
 const KEEP = require('./keep');
+const HOME = require('./home-closed');
 const { fileWords, jsonOf, which } = require('./file-words');
 const EW = require('./edit-watch');
 const { activity } = require('./activity');
@@ -1212,6 +1213,8 @@ function makePylon(o) {
     if (within(p, real(sshDir))) no('Pylon\'s SSH sessions');
     if (within(p, real(path.join(home, 'Library', 'Keychains')))) no('the Keychain');
     if (within(p, real(path.join(home, '.ssh'))) && (writing || !/(\.pub|known_hosts|allowed_signers)$/.test(p))) no('~/.ssh');
+    const shut = writing ? HOME.refused(p, writing === 'moved') : '';
+    if (shut) throw new Error(shut);
     return p;
   }
   // A file an agent names (from its own folder, its task's, or a full path), to read.
@@ -4294,7 +4297,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const fileOf = (q) => {
       const p = store.resolve(q, base);
       if (!p) throw Object.assign(new Error(`No sheet “${q || ''}”. pyl sheet list shows them; a path to an .xlsx or .csv works too.`), { code: 64 });
-      mayReach(p, ctx);
+      mayReach(p, ctx); mayTouch(p, true); // (most of what's done with one writes it)
       return p;
     };
     const nameOf = (p) => path.basename(p);
@@ -4696,7 +4699,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (!pos.length) return { out: 'pyl files add <path…> [--into <folder>]', code: 64 };
         const base = ctx.cwd && path.isAbsolute(ctx.cwd) ? ctx.cwd : ctx.task ? taskDir(ctx.task) : process.cwd();
         const paths = pos.map((p) => path.resolve(base, p.replace(/^~(?=$|\/)/, require('os').homedir())));
-        for (const p of paths) mayReach(p, ctx, true);
+        for (const p of paths) mayReach(p, ctx, 'moved');
         const none = paths.filter((p) => !fs.existsSync(p));
         if (none.length) return { out: `No file at ${none.join(', ')}. Nothing was added.`, code: 64 };
         const into = flag('--into') || '';

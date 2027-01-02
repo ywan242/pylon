@@ -414,7 +414,7 @@ async function start() {
   try { openPast(); } catch (e) { console.error('The history of Needs you:', e); } // (it hides what's secret with the tools)
   GUARD.setZones(() => {
     const d = app.getPath('userData'), home = os.homedir(), at = pylon && pylon.filesRoot;
-    return [{ dir: d, but: at ? [at, path.join(d, 'downloads')] : [path.join(d, 'downloads')] }, ...(pylon ? [{ dir: pylon.sshDir }] : []), { dir: path.join(home, '.ssh') }, { dir: path.join(home, 'Library', 'Keychains') },
+    return [{ dir: d, but: at ? [at, path.join(d, 'downloads')] : [path.join(d, 'downloads')] }, ...(pylon ? [{ dir: pylon.sshDir }] : []), { dir: path.join(home, '.ssh') }, { dir: path.join(home, 'Library', 'Keychains') }, ...require('./home-closed').places().map((dir) => ({ dir, view: true })),
       ...workspaces.folders().flatMap((dir) => [{ dir }, { dir: path.join(dir, 'Projects') }]), // (a project: only for those on it)
       ...(pylon ? sourcesShut(null) : []).map((x) => ({ dir: x })),
       // What the user turned off for an agent (Access): for links where that agent writes. Links elsewhere are the user's own.

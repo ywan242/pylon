@@ -22,6 +22,7 @@ try {
   HOME.onPath(`${home}/.tools/bin:/usr/bin:${home}/.local/bin`);
   const l = HOME.closed();
   for (const n of ['.bashrc', '.bash_profile', '.profile', '.gitconfig', '.config/git', '.local/bin', 'bin', '.tools/bin', '.claude/settings.json', '.codex/config.toml', '.nvm/nvm.sh', '.cargo/env', '.git-work', '.hooks']) ok(l.includes(at(n)), `${n} isn’t closed`);
+  ok(l.includes(at('.local/lib')), 'Python’s packages aren’t closed: what’s put there runs in a tile');
   for (const n of ['elsewhere.sh', '.config', '.local', '.cache', '.claude', '.codex', '.npm', '.nvm']) ok(!l.includes(at(n)), `${n} is closed, and nothing obeys it`);
   ok(HOME.LIST().every((x) => x.at && x.why && 'make' in x), 'one on the list has no reason, or doesn’t say what’s made of it');
   ok(!HOME.closed('codex').includes(at('.codex/skills')) && l.includes(at('.codex/skills')), 'Codex can’t put its own skills in, or an agent can');
@@ -33,6 +34,23 @@ try {
     ok(/~\/\.bashrc is closed.*```sh/.test(HOME.shutWrite('echo x >> ~/.bashrc')) && HOME.shutWrite(`tee -a "$HOME/.gitconfig"`) && !HOME.shutWrite('cat ~/.bashrc > ~/copy'), 'what it says of a command about to write');
     ok(/~\/\.gitconfig is closed/.test(HOME.shutCommand('git config --global a.b c', `error: could not write config file ${home}/.gitconfig: Device or resource busy`)) && !HOME.shutCommand('cat ~/.bashrc; ls /root', 'done') && !HOME.shutCommand('ls /root', 'Permission denied'), 'what it says of a command that was refused');
   } else ok(!HOME.shutWrite('echo x >> ~/.bashrc'), 'on a Mac it says something is closed');
+  // What Pylon itself writes for an agent, at a path it names: no sandbox is round that (pylon.js mayTouch, guard.js).
+  if (process.platform === 'linux') {
+    const no = (n, moved) => HOME.refused(at(n), moved);
+    for (const n of ['.bashrc', '.local/bin/new', '.local/lib/python3.99/site-packages/x.pth', '.codex/AGENTS.override.md', '.config/git/hooks/x', '.nvm/nvm.sh', '.tools/bin/x', '.git-work']) ok(/is closed to agents.*```sh/.test(no(n)), `Pylon writes ~/${n} for an agent`);
+    for (const n of ['free.md', '.config/mine', '.local', '.bashrc.md', '.cache/x']) ok(!no(n), `Pylon doesn’t write ~/${n} for an agent, and nothing obeys it`);
+    for (const n of ['.config', '.local', '.nvm', '']) ok(no(n, true), `an agent can have ~/${n} moved away, with what’s closed in it`);
+    ok(!no('.cache', true), 'a folder with nothing closed in it can’t be moved');
+    // Through a link: the guard, as main.js gives it these. One that's written as being there is Pylon's own doing.
+    const G = require('../src/guard'), gfs = Object.assign({}, fs, { promises: Object.assign({}, fs.promises) });
+    G.install(gfs); G.setZones(() => HOME.places().map((dir) => ({ dir, view: true })));
+    fs.mkdirSync(at('work')); fs.symlinkSync(at('.bashrc'), at('work/file')); fs.symlinkSync(at('.local/bin'), at('work/dir')); fs.symlinkSync(at('.codex/AGENTS.override.md'), at('work/new'));
+    const through = (fn) => { try { fn(); return true; } catch (e) { return !/closed to agents/.test(e.message); } };
+    for (const [n, fn] of [['a file', () => gfs.writeFileSync(at('work/file'), 'x')], ['a folder', () => gfs.copyFileSync(at('elsewhere.sh'), at('work/dir/x'))], ['a folder, moved in', () => gfs.renameSync(at('elsewhere.sh'), at('work/dir/x'))], ['one that isn’t there', () => gfs.writeFileSync(at('work/new'), 'x')]]) ok(!through(fn), `Pylon writes through a link to ${n}`);
+    ok(through(() => gfs.readFileSync(at('work/file'))) && through(() => gfs.writeFileSync(at('.local/bin/own'), 'x')) && through(() => gfs.writeFileSync(at('work/free'), 'x')), 'the guard closes more than writing through a link');
+  } else ok(!HOME.places().length && !HOME.refused(at('.bashrc')), 'on a Mac Pylon refuses what’s only a server’s');
+  // (Every zone main.js gives the guard: these are among them.)
+  ok(/setZones\([\s\S]{0,900}home-closed'\)\.places\(\)/.test(fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8')), 'main.js doesn’t give the guard the closed places');
   if (sandbox) {
     const B = require('../src/bubble'), run = (cmd, ai) => { const [c, a] = B.wrap('/bin/bash', ['-c', cmd], { closed: [], noWrite: [at('.ssh')] }, ai); return spawnSync(c, a, { env: { HOME: home, PATH: '/usr/bin:/bin' }, encoding: 'utf8', cwd: root }); };
     for (const ai of ['codex', 'claude', undefined]) {
