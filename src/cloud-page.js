@@ -4,6 +4,7 @@
 // ordering it, with what stands in the way done in the browser; the AIs there signed in; the chosen workspaces moved once it's ready;
 // and everything moved back before it's removed. Only what the user pressed goes on by itself, and never at another price.
 const { money, shownName } = require('./cloud-words');
+const { SURE } = require('./moving-ws');
 
 const LONG = 30 * 60000; // how long something begun in the browser is waited for
 const PAGES = ['claude.ai', 'claude.com', 'anthropic.com', 'openai.com', 'chatgpt.com']; // where an AI's sign-in may be
@@ -61,18 +62,19 @@ class CloudPage {
     if (!x) return null;
     return Object.fromEntries(AIS.map((id) => [id, { ...(x[id] || {}), here: !!this.going.get(`${r.home} ${id}`) }]));
   }
-  // For the left panel and the menu of devices. state: '' (it runs), 'setup', 'paused', 'offline' or 'back' (it waits for the key).
+  // For the left panel and the menu of devices. state: '' (it runs), 'setup', 'paused', 'down' or 'back' (it waits for the key).
   side() {
     const w = this.want;
     const list = this.rows().filter((r) => !['copy', 'removing', 'failed', 'gone'].includes(r.state)).map((r) => {
-      const x = this.more(r), state = r.state === 'needs_key' ? 'back' : r.state === 'restoring' || NEXT.includes(r.state) ? 'setup' : ['paused', 'pausing'].includes(r.state) ? 'paused' : r.health === 'down' ? 'offline' : '';
+      const x = this.more(r), state = r.state === 'needs_key' ? 'back' : r.state === 'restoring' || NEXT.includes(r.state) ? 'setup' : ['paused', 'pausing'].includes(r.state) ? 'paused' : r.health === 'down' ? 'down' : '';
       return { id: r.id, name: r.title, home: r.home, state, needs: state === 'back' || !!r.confirm || this.stuck(x) || (r.needs || 0) > 0 };
     });
     if (w && !w.was) list.push({ id: '', name: shownName(w.name), home: '', state: 'setup', needs: !!w.waits });
     return { offer: !!(this.offers && this.offers.length), list };
   }
-  // Its workspaces wait for the user to sign an AI in there.
-  stuck(x) { return !!x.home && x.state === 'running' && x.chosen.length > 0 && !!x.ais && !x.ais[this.main()].signedIn && !x.ais[this.main()].going; }
+  // Its workspaces wait for the user: to sign an AI in there, or to say whether files that may hold keys go too.
+  stuck(x) { return !!x.home && x.state === 'running' && (x.moves.some((m) => m.state !== 'done' && SURE.test(m.err)) || this.unsigned(x)); }
+  unsigned(x) { return x.chosen.length > 0 && !!x.ais && !x.ais[this.main()].signedIn && !x.ais[this.main()].going; }
   told() {
     this.o.tell();
     const s = JSON.stringify(this.side());
@@ -295,6 +297,7 @@ class CloudPage {
       case 'remove': return this.remove(x);
       case 'stay': return this.stay(x);
       case 'move': { const r = this.row(String(x.id || '')); if (r && r.home) this.carry(r.home, [String(x.ws)], x.dir === 'back' ? 'back' : 'to', x.keysSeen === true); this.told(); return {}; }
+      case 'keep-here': { const r = this.row(String(x.id || '')), m = r && r.home && this.moves(r.home).find((y) => y.ws === String(x.ws) && y.dir === 'to'); if (m) this.o.move('move-stop', { home: r.home, names: [m.name] }); this.told(); return {}; }
       default: { const r = this.row(String(x.id || '')); if (!r) return { fault: { word: 'not_found', say: 'It isn’t there any more.', needs: null } }; return this.o.pylons.act({ ...x, name: r.name, id: r.id }); }
     }
   }

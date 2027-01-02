@@ -115,7 +115,7 @@ class There extends EventEmitter {
     this.emit('change');
   }
   // It's away since then (0: back). Its last screen stays as it is; each page says what has changed for it (the event 'off', ui/app.js and
-  // ui/pages/task.js): { name ('': it's there), since, task (the agent on screen, for the left panel), waits (what was written here to that one) }
+  // ui/pages/task.js): { name ('': it's there), since, cloud (it's the user's own there), task (the agent on screen, for the left panel), waits (what was written here to that one) }
   away(since) {
     const was = this.off;
     this.off = since;
@@ -127,7 +127,7 @@ class There extends EventEmitter {
   }
   offOf(x) {
     const id = x.kind === 'page' ? taskIn(x.url) : '';
-    return { name: this.off ? this.home.name : '', since: this.off, ...(x.kind === 'shell' ? { task: this.picked || this.onTask() } : {}),
+    return { name: this.off ? this.home.name : '', since: this.off, cloud: !!this.home.cloud, ...(x.kind === 'shell' ? { task: this.picked || this.onTask() } : {}),
       waits: !id || !this.waits ? [] : this.waits.list(id).map((m) => (this.off || m.why ? m : Object.assign(m, { out: 'going' }))) }; // (in a gap it's only on its way)
   }
   onTask() { const i = this.last && this.last.list.find((y) => y.k === 'page' && isTalk(this.views.get(y.v))); return i ? taskIn(this.views.get(i.v).url) : ''; }
@@ -242,7 +242,7 @@ class There extends EventEmitter {
   // While the connection is down for a moment, what a page asks waits for it.
   async call(fn, d) { await this.ready(fn); return this.link.call(fn, d); }
   async ready(fn) {
-    for (const end = Date.now() + 60000; !this.ended && this.state !== 'taken' && Date.now() < end && !(this.link.isOpen && (this.state === 'on' || fn === 'take'));) { if (this.off) throw new Error(`${this.home.name} is offline.`); await new Promise((r) => setTimeout(r, 100)); }
+    for (const end = Date.now() + 60000; !this.ended && this.state !== 'taken' && Date.now() < end && !(this.link.isOpen && (this.state === 'on' || fn === 'take'));) { if (this.off) throw new Error(`${this.home.name} is ${this.home.cloud ? 'down' : 'offline'}.`); await new Promise((r) => setTimeout(r, 100)); }
   }
   of(wc) { for (const [v, x] of this.views) if (x.view.webContents === wc) return { v, x }; return null; }
   owns(wc) { return wc === this.over.webContents || [...this.views.values(), ...this.old].some((x) => x.view.webContents === wc); }

@@ -480,7 +480,7 @@ const wantUnits = (w) => (w.dir === 'to' ? Promise.resolve(unitsOf(w.name)) : wi
 function wantStart(w, u) {
   return outside(() => { const t = trips.start(w.dir, w.peer, Object.assign({ agents: u.agents, projects: u.projects }, w.keysSeen ? { keysSeen: true } : {})); Object.assign(t, { names: u.names.length ? u.names : u.projects.map((id) => (projects().get(id) || { name: w.name }).name), ws: [w.name], want: w.name }); trips.save(); holdFor(t); return t; });
 }
-function wantOver(w) { toast(w.state === 'done' ? (w.dir === 'to' ? `${w.name} is on ${w.peer.name} now.` : `${w.name} is back from ${w.peer.name}.`) : `${w.name}: not all of it moved.`); }
+function wantOver(w) { if (w.err !== 'Stopped.') toast(w.state === 'done' ? (w.dir === 'to' ? `${w.name} is on ${w.peer.name} now.` : `${w.name} is back from ${w.peer.name}.`) : `${w.name}: not all of it moved.`); }
 function movable() {
   return workspaces.list().map((w) => {
     const l = agentsLive().filter((t) => movesAt(t) && wsOfTask(t) === w.id), ps = projects().live().filter((p) => p.ws === w.id), mine = ps.some(ofPylon);

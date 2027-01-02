@@ -1,7 +1,7 @@
 'use strict';
 // What the page of a Pylon in the cloud says (src/cloud-page.js gives what's known), on the Mac and the phone alike: words, and
 // which row comes when. Nothing is drawn or asked here. Drawn in the design "Pylon Cloud", 1.2 to 1.12.
-// A row: { icon, t, d (the line under it), bad (d in red), st: { cls: ok, warn, bad, off, need or '', text, work (on its way), tick },
+// A row: { icon, t, d (what's under it, a line each), bad (d in red), st: { cls: ok, warn, bad, off, need or '', text, work (on its way), tick },
 //   bar (0 to 1), num, acts: [button], box: true or false (a checkbox), field: { name, ph }, act (the row itself) }
 // A button: { label, cls: '', quiet, primary or danger, x: what src/cloud-page.js's act takes, or ui: [what the page does itself, …] }
 const cpMonths = (t, utc) => new Date(t).toLocaleDateString('en-US', { month: 'long', day: 'numeric', ...(utc && { timeZone: 'UTC' }) });
@@ -84,14 +84,18 @@ function cpAi(r, id, ui, needed) {
   if (x.said) return { ...row, d: cpStop(x.said), bad: true, acts: [{ label: 'Try again', x: a('start') }] };
   return { ...row, d: needed ? 'It asks for a sign-in on each new machine.' : '', need: !!needed, acts: [{ label: needed ? 'Sign in' : 'Connect', x: a('start') }] };
 }
-const CP_KEYS = /^There may be keys or passwords in files that were saved earlier: ([\s\S]*?)\. Look at them first/;
+const CP_KEYS = /^There may be keys or passwords in files that were saved earlier: ([\s\S]*?)\. Look at them first/gm;
+// “Earlier versions of Shop may hold keys: .env”, a line for each folder.
+const cpKeys = (err) => [...String(err || '').matchAll(CP_KEYS)].flatMap((m) => m[1].split('; ')).map((x) => { const p = /^(.*) \(in (.*)\)$/.exec(x); return p ? `Earlier versions of ${p[2]} may hold keys: ${p[1]}` : `Earlier versions may hold keys: ${x}`; });
 function cpMove(r, m) {
-  const row = { icon: 'box', t: m.name }, again = (more) => ({ do: 'move', id: r.id, ws: m.ws, dir: m.dir, ...more }), n = `${m.done} of ${m.total}`, keys = CP_KEYS.exec(m.err || '');
-  if (keys) return { ...row, d: `Files saved earlier may hold keys or passwords: ${keys[1]}.`, bad: true, acts: [{ label: 'Move them too', x: again({ keysSeen: true }) }] };
-  if (m.state === 'off') return { ...row, d: cpStop(m.err), bad: m.err !== 'Stopped.', acts: [{ label: m.err === 'Stopped.' ? 'Go on' : 'Try again', x: again() }] };
+  const row = { icon: 'box', t: m.name }, back = m.dir === 'back', again = (more) => ({ do: 'move', id: r.id, ws: m.ws, dir: m.dir, ...more }), n = `${m.done} of ${m.total}`, keys = cpKeys(m.err);
+  // (On its way back there's nothing to keep here: what stays there is asked about by the removing.)
+  if (keys.length) return { ...row, d: `Waits. ${keys.join('\n')}`, need: true, acts: [...(back ? [] : [{ label: m.done ? 'Keep the rest on this Mac' : 'Keep it on this Mac', cls: 'quiet', x: { do: 'keep-here', id: r.id, ws: m.ws } }]), { label: 'Move it all', x: again({ keysSeen: true }) }] };
+  if (m.state === 'off' && m.err === 'Stopped.') return { ...row, d: m.done || back ? m.err : 'It stays on this Mac.', acts: [{ label: m.done || back ? 'Go on' : 'Move it', x: again() }] };
+  if (m.state === 'off') return { ...row, d: cpStop(m.err), bad: true, acts: [{ label: 'Try again', x: again() }] };
   if (m.state === 'done') {
-    const here = m.dir === 'back' ? 'here' : 'there', l = [m.missing.length && `Not connected ${here}: ${cpList(m.missing.map((x) => x.name))}.`, m.left.length && `May hold keys, so left behind: ${cpList(m.left)}.`, (m.hooks || []).length && `Paused ${here}: ${cpList(m.hooks)}.`].filter(Boolean);
-    return { ...row, d: l.join(' '), st: cpDone('Moved') };
+    const at = back ? 'here' : 'there', l = [m.missing.length && `Not connected ${at}: ${m.missing.map((x) => x.name).join(', ')}`, m.left.length && `Left ${back ? 'there' : 'here'}, may hold keys: ${m.left.join(', ')}`, (m.hooks || []).length && `Paused ${at}: ${m.hooks.map((h) => h.replace(': ', ', ')).join('; ')}`].filter(Boolean);
+    return { ...row, d: l.join('\n'), st: cpDone('Moved') };
   }
   const wait = m.waits.length ? `${cpList(m.waits)} ${m.waits.length === 1 ? 'moves when it’s' : 'move when they’re'} done.` : '';
   if (m.err) return { ...row, d: cpStop(m.err), bad: true, r: n };
@@ -114,9 +118,10 @@ function cpSetup(v, r, ui) {
 
 /* ---------- Its page ---------- */
 const cpPart = (x) => typeof x === 'number' && x >= 0;
-function cpHealth(r) {
+function cpHealth(r, now) {
   const rows = [], i = r.includes || {}, of = (x, gb) => (gb ? `${cpNum(x * gb)} of ${cpNum(gb)} GB` : `${Math.round(x * 100)}%`), cls = (x) => (x >= 0.95 ? 'bad' : x >= 0.85 ? 'wa' : '');
-  if (r.health === 'care' || r.health === 'down') rows.push({ icon: 'look', t: cpUp(cpStop(r.why).replace(/\.$/, '') || (r.health === 'down' ? 'It doesn’t answer' : 'Something needs a look')), d: cpStop(r.help), acts: r.health === 'down' ? [{ label: 'Restart', x: { do: 'restart', id: r.id, what: 'machine' } }] : [] });
+  const since = cpWhen(r.healthSince, now).replace(/^today, /, ''), down = [since && `Down since ${since}.`, /restarts it by itself/.test(r.help) ? 'It’s being restarted.' : cpStop(r.help)].filter(Boolean).join(' ');
+  if (r.health === 'care' || r.health === 'down') rows.push({ icon: 'look', t: cpUp(cpStop(r.why).replace(/\.$/, '') || (r.health === 'down' ? 'It doesn’t answer' : 'Something needs a look')), d: r.health === 'down' ? down : cpStop(r.help), acts: r.health === 'down' ? [{ label: 'Restart', x: { do: 'restart', id: r.id, what: 'machine' } }] : [] });
   if (cpPart(r.processor)) rows.push({ icon: 'chip', t: 'Processor', bar: r.processor, num: `${Math.round(r.processor * 100)}%` });
   if (cpPart(r.memory)) rows.push({ icon: 'memory', t: 'Memory', bar: r.memory, barCls: cls(r.memory), num: of(r.memory, i.memory_gb) });
   if (cpPart(r.disk)) rows.push({ icon: 'disk', t: 'Disk', bar: r.disk, barCls: cls(r.disk), num: of(r.disk, i.disk_gb) });
@@ -129,10 +134,10 @@ function cpOwn(v, r, ui, now) {
     const bill = r.pausedFor.includes('card');
     sections.push({ rows: [{ icon: 'cloud', t: r.title, d: bill ? 'Its bill isn’t paid. Its agents wait.' : r.pausedFor.includes('user') || !r.pausedFor.length ? 'Its agents wait. The fee goes on.' : 'Its agents wait.', st: paused ? { cls: 'off', text: 'Paused' } : cpWork('Pausing'), acts: !paused ? [] : [bill ? { label: 'Change card', x: x({ do: 'card' }) } : { label: 'Go on', x: x({ do: 'go-on' }) }] }] });
   }
-  if (r.leaving || r.wrong || ui.sure) sections.push({ rows: cpLeaving(r, ui, x) });
+  if (r.leaving || r.wrong || ui.sure) sections.push({ rows: cpLeaving(r, ui, x, now) });
   const moved = cpTo(r).filter((m) => !r.leaving && (m.state === 'off' || m.missing.length || m.left.length || (m.hooks || []).length));
   if (moved.length && on) sections.push({ h: 'What moved there', rows: moved.map((m) => cpMove(r, m)) });
-  const h = on ? cpHealth(r) : [];
+  const h = on ? cpHealth(r, now) : [];
   if (on && !r.home) h.unshift({ icon: 'mac', t: 'This Mac isn’t connected with it', d: 'Connect it from a device that is.' });
   if (h.length) sections.push({ h: 'Health', rows: h, acts: on && r.home ? [{ label: 'Open', x: x({ do: 'open' }) }] : [] });
   if (running && r.home) sections.push({ h: 'AI there', rows: ['claude', 'codex'].map((id) => cpAi(r, id, ui)) });
@@ -147,14 +152,14 @@ function cpOwn(v, r, ui, now) {
   return { title: r.title, back: true, live: cpLive(r), sections, fine: [] };
 }
 // Being removed: the question, its agents on their way back, and what can go wrong with it.
-function cpLeaving(r, ui, x) {
+function cpLeaving(r, ui, x, now) {
   const t = `Remove ${r.title}?`, no = { label: 'Cancel', cls: 'quiet', x: x({ do: 'stay' }) }, go = (label, more) => ({ label, cls: 'danger', x: x({ do: 'remove', keep: true, ...more }) }), l = r.leaving;
   if (l && l.left) return [{ icon: 'cloud', t, d: `${l.left === 1 ? 'One agent is' : `${l.left} agents are`} only there and can’t move. Its last backup keeps them.`, acts: [no, go('Remove', { now: true })] }];
   if (l && l.off) return [{ icon: 'cloud', t, d: 'It doesn’t answer, so its agents can’t move. Its last backup keeps them.', acts: [no, go('Remove anyway', { now: true })] }];
   if (l) { const m = r.moves.filter((y) => y.dir === 'back' && y.state === 'on').map((y) => cpMove(r, y)); return [...m, { icon: 'cloud', t: r.title, d: 'It’s removed once its agents are back.', st: m.length ? null : cpWork('Looking'), acts: [{ label: 'Stop', x: x({ do: 'stay' }) }] }]; }
-  if (ui.sure === 'nokey' || ui.sure === 'failed') return [{ icon: 'cloud', t, d: 'No new backup can be made of it now.', bad: true, acts: [{ ...no, x: null, ui: ['sure', ''] }, ...(r.backup.last ? [go('Keep the last backup', { keep: 'last', now: true })] : []), { label: 'Keep no backup', cls: 'danger', ui: ['none'] }] }];
+  if (ui.sure === 'nokey' || ui.sure === 'failed') return [{ icon: 'cloud', t, d: r.backup.last ? `No new backup can be made. The last one is from ${cpWhen(r.backup.last, now)}.` : 'There is no backup of it.', bad: true, acts: [{ ...no, x: null, ui: ['sure', ''] }, ...(r.backup.last ? [{ ...go('Remove, keep that one', { keep: 'last', now: true }), cls: '' }] : []), { label: 'Remove without a backup', cls: 'danger', ui: ['none'] }] }];
   if (ui.sure) return [{ icon: 'cloud', t, d: r.state === 'paused' ? 'What’s there stays in its last backup.' : r.there ? `Its ${r.there === 1 ? 'agent moves' : `${r.there} agents move`} to this Mac first.` : 'Its last backup is kept for a while.', acts: [{ ...no, x: null, ui: ['sure', ''] }, go('Remove', r.state === 'paused' ? { now: true } : {})] }];
-  return [{ icon: 'cloud', t: r.title, d: cpStop(r.wrong), bad: true, acts: [go('Try again')] }];
+  return [...r.moves.filter((y) => y.dir === 'back' && y.state === 'off').map((y) => cpMove(r, y)), { icon: 'cloud', t: r.title, d: cpStop(r.wrong), bad: true, acts: [go('Try again')] }];
 }
 
 /* ---------- Bringing it back ---------- */

@@ -53,7 +53,7 @@ a time. One at work is waited for while the rest goes. What failed three times i
 - `moves` `home` → `[{ ws, name, dir, done, total, now, waits, state, err, step, missing, left, hooks }]`. done and total: agents.
   now: on their way. waits: still at work. missing: what isn't signed in there (`{ name, kind, host }`). left: files that
   may hold keys, left behind. hooks: paused there.
-- `move-there` `home` → how many agents are at work there. `move-stop` `{ home, names }`.
+- `move-there` `home` → how many agents are at work there. `move-stop` `{ home, names }`: named, also one that's over without all of it gone stays here, and has no error any more.
 - A page hears `moves` (with the home's id) when something moved on.
 
 ## Worth knowing
