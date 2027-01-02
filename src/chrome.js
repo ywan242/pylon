@@ -146,7 +146,7 @@ function siteOf(host) {
 }
 
 // Where siteOf says one site and many own a part of it each (anna.github.io, ben.github.io): nobody's sign-in for one goes to another.
-const SHARED = new RegExp(`\\.(?:${('myshopify.com github.io gitlab.io vercel.app netlify.app pages.dev workers.dev web.app firebaseapp.com herokuapp.com onrender.com fly.dev railway.app azurewebsites.net '
+const SHARED_SITES = new RegExp(`\\.(?:${('myshopify.com github.io gitlab.io vercel.app netlify.app pages.dev workers.dev web.app firebaseapp.com herokuapp.com onrender.com fly.dev railway.app azurewebsites.net '
   + 'azurestaticapps.net windows.net cloudapp.net cloudfront.net amazonaws.com awsapps.com amazoncognito.com elasticbeanstalk.com appspot.com run.app blogspot.com wordpress.com wixsite.com wixstudio.io webflow.io squarespace.com weebly.com '
   + 'zendesk.com freshdesk.com atlassian.net notion.site replit.app replit.dev repl.co streamlit.app surge.sh glitch.me ngrok.io ngrok.app ngrok-free.app ngrok.dev trycloudflare.com bubbleapps.io framer.app framer.website '
   + 'carrd.co substack.com tumblr.com okta.com auth0.com salesforce.com force.com sharepoint.com deno.dev hf.space lovable.app supabase.co typepad.com godaddysites.com mystrikingly.com ghost.io readthedocs.io '
@@ -356,4 +356,4 @@ async function copy(b, site, ses, on) {
   return st;
 }
 
-module.exports = { pick, installed, open, reopen, trail, pagesIn, landed, samePage, told, fresh, settle, quiet, pidOf, done, doneAll, keepIn, mark, copy, siteOf, SHARED, decrypt, BROWSERS };
+module.exports = { pick, installed, open, reopen, trail, pagesIn, landed, samePage, told, fresh, settle, quiet, pidOf, done, doneAll, keepIn, mark, copy, siteOf, SHARED_SITES, decrypt, BROWSERS };

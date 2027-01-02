@@ -22,7 +22,7 @@ const path = require('path');
 const AWS = require('./aws-sign');
 const MK = require('./made-keys');
 const { makeBoxes } = require('./mail-box');
-const { siteOf: wholeSite, SHARED } = require('./chrome'); // (of a host, shop.co.uk too)
+const { siteOf: wholeSite, SHARED_SITES } = require('./chrome'); // (of a host, shop.co.uk too)
 const { isEssential, APPS, inWs, wsOf: CWS } = require('./connections');
 const AS = require('./assistant');
 const SV = require('./services');
@@ -5764,7 +5764,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const mine = [me(), user()].filter(Boolean).map((u) => u.address), far = other && !mine.includes(other) ? other : '', to = other || user().address;
       const begun = E.begin(conn, far), box = far && boxes.of(far, ctx);
       // One Pylon has a password for already, from before this sign-up.
-      const site = wholeSite(hostOf(conn.url)), had = begun && site && vault.available() ? vault.load().filter((i) => i.kind === 'login' && wholeSite(i.site || '') === site && String(i.fields.username || '').toLowerCase() === to && i.fields.password).pop() : null;
+      const site = wholeSite(hostOf(conn.url)), had = begun && site && vault.available() ? vault.load().filter((i) => i.kind === 'login' && wholeSite(i.site || '') === site && (!SHARED_SITES.test(`.${site}`) || i.site === hostOf(conn.url)) && String(i.fields.username || '').toLowerCase() === to && i.fields.password).pop() : null;
       return { out: `${user() ? as().replace(/\nEmail: .*/, '') : 'Name: as the job says, else the business or project it’s for'}\nEmail: ${to}${had ? `\nThe vault has a password for ${had.site} with this address already${had.created ? ` (${new Date(had.created).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })})` : ''}: there may be an account. If so: ${TAKEN}` : ''}\nSign up to ${conn.name} with these${me() && !other ? ', or with its “Continue with Google”' : ''}. Its terms are yours to accept. Password: pyl web ${conn.id} new-password (the same one again on a page that asks for it after). A code or link by email: pyl email confirm ${conn.id}${box ? ` (it arrives with ${box.id})` : far ? `, or wherever mail to ${far} arrives (pyl list mail)` : ''}. The page says there's an account with this address already: ${had ? 'the same' : TAKEN[0].toLowerCase() + TAKEN.slice(1)} Once the account works: pyl email done ${conn.id}.`, code: 0 };
     }
     if (what === 'done') { E.end(conn.id); E.signedUp(ctx.task, conn.name, conn.id); return { out: `Signed up to ${conn.name} as ${E.signedAs(conn.id) || user().address}. The user sees that line in the conversation.`, code: 0 }; }
@@ -5841,7 +5841,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const was = up ? up.pw : '';
     if (up) o.email.madePw(conn.id, it.id);
     // (sister: signed up at signup.shop.com, signs in at login.shop.com. Not where others have their pages beside it.)
-    const r = await tools.call('vault_fill', { tab_id: tab.id, item_id: it.id, made: true, sister: !fresh && !!up && it.id === up.pw && !SHARED.test(`.${wholeSite(site)}`) }, { who, user: true, task: ctx.task });
+    const r = await tools.call('vault_fill', { tab_id: tab.id, item_id: it.id, made: true, sister: !fresh && !!up && it.id === up.pw && !SHARED_SITES.test(`.${wholeSite(site)}`) }, { who, user: true, task: ctx.task });
     const said = (r.content || []).map((x) => x.text || '').join('\n');
     if (r.isError || !/password →/.test(said)) { if (fresh) { vault.remove(it.id); if (up) o.email.madePw(conn.id, was); } return { out: `No password box to fill in on this page. ${r.isError ? said : 'Go to the step that asks for one, then run this again.'}`, code: 1 }; }
     return { out: `A new password is in the form and in the vault (${it.id})${user ? `, with ${user}` : ''}. You don't see it. ${odd ? `The form's own rules (${rules.min ? `at least ${rules.min}, ` : ''}${rules.max ? `at most ${rules.max} characters, ` : ''}or its pattern) may not take it: when the page says so, run this again with what it wants (${MAKE_UP}).` : 'Go on with the form.'}`, code: 0 };
