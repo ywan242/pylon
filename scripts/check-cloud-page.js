@@ -10,7 +10,7 @@ const { cpPage, cpWhen, cpGroups, cpOff } = require('../ui/pages/cloud-words');
 const rest = (ms) => new Promise((r) => setTimeout(r, ms));
 const wait = async (f, what) => { for (let i = 0; i < 400; i++) { if (f()) return; await rest(5); } throw new Error(`never: ${what}`); };
 const SIZE = { processors: 2, memory_gb: 8, disk_gb: 80 };
-const ROW = { id: 'r1', name: 'pylon-cloud', title: 'Pylon Cloud', state: 'running', step: '', tier: 'Small', month: 15e6, pausedFor: [], confirm: null, health: 'ok', why: '', help: '', includes: SIZE, backup: { last: '', failed: '' }, home: 'h1', needs: 0, paperAt: 0, keys: 1, said: null, fault: '', keptUntil: '', nextBill: '', feeUntil: '' };
+const ROW = { id: 'r1', name: 'pylon-cloud', title: 'Pylon Cloud', state: 'running', step: '', tier: 'Small', month: 15e6, pausedFor: [], confirm: null, health: 'ok', why: '', help: '', includes: SIZE, backup: { last: '', failed: '' }, home: 'h1', needs: 0, paperAt: 0, keys: 1, said: null, fault: '', keptUntil: '', keepDays: 30, nextBill: '', feeUntil: '' };
 
 // A Mac with one offer. order: what Cloud answers to each order; x.rows: what's at Cloud; x.ai: how the AIs there are.
 function mac(order = []) {
@@ -116,7 +116,7 @@ const TESTS = {
     x.moves = ways('on', { now: ['A'] }); await rest(30); assert.equal(gone(), 0); x.moved.length = 0;
     x.moves = ways('done'); x.there = 2; await wait(() => x.kept.r1.left === 2, 'the question'); assert.equal(gone(), 0); assert.equal(x.moved.length, 0);
     x.there = 0; x.moves = ways('done', { left: ['Shop/.env'] }); await wait(() => (x.kept.r1.leftFiles || []).length, 'the files'); assert.equal(gone(), 0);
-    assert.match(says(V(x.page.view().list[0]), 'r1'), /Left there, may hold keys: Shop\/\.env\\nIts last backup keeps it/);
+    assert.match(says(V(x.page.view().list[0]), 'r1'), /Left there, may hold keys: Shop\/\.env\\nIts last backup keeps it for 30 days\./);
     x.moves = ways('done'); await wait(() => gone() === 1, 'removed'); x.end();
   },
   async 'removing: what’s still on its way there is stopped first, and waited for'() {
@@ -134,7 +134,8 @@ const TESTS = {
   async 'removing: what no move takes along is asked about, also when there’s nothing else'() {
     const x = mac(); x.rows = [{ ...ROW }]; x.kept.r1 = {}; x.gone = [{ ws: 'Shop', what: ['Contracts', 'comments'] }];
     await x.page.act({ do: 'remove', id: 'r1', keep: true }); await wait(() => x.kept.r1.leftLost, 'the question'); await rest(30); assert.equal(x.did.length, 0);
-    assert.match(says(V(x.page.view().list[0]), 'r1'), /Left there from Shop: Contracts, comments\\nIts last backup keeps them/);
+    assert.match(says(V(x.page.view().list[0]), 'r1'), /Left there from Shop: Contracts, comments\\nIts last backup keeps them for 30 days\./);
+    const at = x.page.view().list[0]; assert.doesNotMatch(says(V({ ...at, keepDays: 0 }), 'r1'), /last backup/); assert.match(says(V({ ...at, leaving: { off: true }, keepDays: 1 }), 'r1'), /keeps what’s there for 1 day\./); assert.match(says(V({ ...at, leaving: null, state: 'paused', keepDays: 7 }), 'r1'), /keeps what’s there for 7 days\./); // (Cloud's number, and no promise without it)
     await x.page.act({ do: 'stay', id: 'r1' }); assert.equal(x.kept.r1.leftLost, undefined); x.end();
   },
   async 'removing: not while something didn’t come back, nor while it doesn’t answer'() {
