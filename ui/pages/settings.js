@@ -699,6 +699,7 @@ document.addEventListener('click', async (e) => {
     case 'vault-copy': if (await call('vault-copy', { id: d.id, field: d.field })) toast('Copied. Clears in a minute.'); break;
     case 'share-paste': await call('share-paste', {}); break;
     case 'you-do': await youDo(d.what); break;
+    case 'cloud-do': await cloudDo(d.what, d); break;
     case 'acct-do': await acctDo(d.what, d); break;
     case 'setup-install': b.disabled = true; { const r = await call('setup-install', d.runs ? { id: d.id, runs: d.runs } : d.id); if (r && !r.ok && r.message) toast(r.message); } break;
     case 'setup-all': b.disabled = true; await call('setup-install-all'); break;
@@ -820,6 +821,7 @@ api.on('settings', (v) => { took(v); api.invoke('prefs').then(prefs); });
 api.on('google-id', () => loadYou().catch(() => {}));
 api.on('account', () => loadAcct().catch(() => {}));
 addEventListener('focus', () => { if (A.v.signedIn && !WELCOME) acctMore().catch(() => {}); }); // (back from the browser, where its ways and Macs change)
+api.on('cloud-mine', () => { if (!WELCOME) loadCloud().catch(() => {}); });
 api.on('usage', () => loadUsage().catch(() => {}));
 api.on('status', (st) => { if (st) { S.status = st; renderAgents(); renderCli(); if (S.setup) renderSetup(); } });
 api.on('ai-usage', (o) => { usedN++; if (!WELCOME) tookUsed(o); });
@@ -858,7 +860,7 @@ $('devFold').addEventListener('toggle', () => { $('devNote').hidden = $('devFold
   S.kinds = g.kinds; S.server = g.server;
   prefs(await call('prefs'));
   took(g.settings); loadYou().catch(() => {}); loadAcct().catch(() => {}); loadUsage().catch(() => {});
-  if (!WELCOME) loadLogin().catch(() => {});
+  if (!WELCOME) { loadLogin().catch(() => {}); loadCloud().catch(() => {}); }
   // Its window at once, not after the AIs are looked at (seconds); not again on a reload.
   if (location.hash === '#usage') { history.replaceState(null, '', '#privacy'); usageSee().catch(() => {}); }
   if (!WELCOME) { S.about = await call('about'); renderAbout(); loadWs(); loadVault(); loadMemos(); loadCli(); loadPrivacy(); }
