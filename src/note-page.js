@@ -20,6 +20,8 @@ function put(store, rel, a) {
 const putAll = (store, rel, list) => list.slice(0, 20).map((p) => { try { return put(store, rel, { path: p }); } catch (e) { return { error: e.message }; } });
 // One of a note's by its link, for the file viewer: its file, or ''.
 function fileIn(store, rel, link) { try { const x = NF.oneOf(store, rel, link); return (x && x.file) || ''; } catch (e) { return ''; } }
+// A note's file by where it lies: its name without what was added to keep it apart (Costs-afbddb.csv: Costs.csv). Any other's as it is.
+const bare = (p) => { const n = path.basename(p); return path.basename(path.dirname(p)) === NF.DIR ? n.replace(/-[0-9a-f]{6}(?=\.[^.]*$|$)/, '') : n; };
 const nameIn = (store, rel, link) => { const x = NF.oneOf(store, rel, link), e = path.extname((x && x.file) || ''); return !x ? '' : x.name.toLowerCase().endsWith(e.toLowerCase()) ? x.name : x.name + e; };
 const viewUrl = (rel, link, ws, task, name) => `browser://file/?${q({ note: rel, l: link, ws, task, name })}`;
 // What the file viewer is told of it.
@@ -39,4 +41,4 @@ async function pic(store, rel, link, viewable) {
   return new Response(await fs.promises.readFile(f), { headers: { 'content-type': type, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'", 'cache-control': 'private, max-age=86400' } });
 }
 
-module.exports = { get, put, putAll, fileIn, nameIn, viewUrl, info, pic };
+module.exports = { get, put, putAll, fileIn, nameIn, bare, viewUrl, info, pic };

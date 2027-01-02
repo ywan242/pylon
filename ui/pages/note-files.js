@@ -49,7 +49,7 @@ export function noteFiles({ doc, td, rel, note, edited }) {
   function open(l) {
     const x = of(l);
     if (!x) return false;
-    if (!SAY[x.state]) call('note-file-open', { rel, ws: note().ws, l, framed: Frame.framed }).catch(() => {});
+    if (!SAY[x.state]) call('note-file-open', { rel, ws: note().ws, l }).catch(() => {});
     return true;
   }
   doc.addEventListener('click', (e) => { const x = e.target.closest('[data-l]'); if (x && !e.defaultPrevented) open(x.dataset.l); });

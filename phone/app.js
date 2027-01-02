@@ -1390,16 +1390,19 @@ function drawSee() {
   if (x.site) { openSite(); return; }
   if (x.doing) { openDoing(x.doing); return; }
   if (x.out) { if (cardAt(x.out).r) openOut(x.out); return; }
+  const U = S.under;
+  if (!x.in) S.under = null;
+  if (U && !x.in && U.V.x.key === x.key && U.V.x.pin === x.pin) { S.see = U.V; app.append(U.box); $('.see .lk').scrollTop = U.top; return; }
   S.see = { x, part: 0, want: 0, n: 0 };
   app.append(el(`<div class="see" role="dialog" aria-label="${esc(x.name || 'What it shows')}"><div class="tb"><button class="ib" data-do="back" aria-label="Back">${I.back}</button><span class="t2"><b>${esc(x.name)}</b><small>${esc(x.place || '')}</small></span></div><div class="lk"><span class="spin"></span></div></div>`));
   seePart(0);
 }
 const one = (x) => { const i = x.in ? { in: x.in } : {}; if (x.pin) return { pin: x.pin, ...i }; const [a, n, what] = x.key.split(':'); return { id: x.of || at(), at: a, n: Number(n), what, to: x.to, ...i }; };
-// A picture or file in the note that's shown, on its own.
-function seeIn(to, name) { const x = S.see && S.see.x; if (x) { history.pushState({ ...(x.pin ? {} : { talk: at() }), see: { ...x, in: to, name } }, '', location.href); moved(); } }
-// Its pictures, as they come in view.
+// A picture or file in the note that's shown, on its own. The note is kept as it is meanwhile: back is where they were in it.
+function seeIn(to, name) { const x = S.see && S.see.x; if (x) { S.under = { V: S.see, box: $('.see'), top: $('.see .lk').scrollTop }; history.pushState({ ...(x.pin ? {} : { talk: at() }), see: { ...x, in: to, name } }, '', location.href); moved(); } }
+// Its pictures, as they come in view. One that can't be had: its name.
 function picsIn(box) {
-  const V = S.see, o = new IntersectionObserver((l) => { for (const e of l) if (e.isIntersecting) { o.unobserve(e.target); call('view', { ...one(V.x), in: e.target.dataset.in }).then((r) => { if (r.src) e.target.src = r.src; }).catch(() => {}); } }, { root: box, rootMargin: '600px' });
+  const V = S.see, o = new IntersectionObserver((l) => { for (const e of l) if (e.isIntersecting) { o.unobserve(e.target); call('view', { ...one(V.x), in: e.target.dataset.in }).then((r) => { if (!r.src) throw new Error(r.why); e.target.src = r.src; }).catch(() => e.target.replaceWith(e.target.alt)); } }, { root: box, rootMargin: '600px' });
   for (const i of box.querySelectorAll('img[data-in]:not([src])')) o.observe(i);
 }
 // One part of it: an artboard, a page, a tab. The one it was stays until the next has come.

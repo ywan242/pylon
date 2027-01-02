@@ -777,7 +777,7 @@ async function pageCommand(t, cmd, arg) {
     case 'note-put': return NP.put(notesOf(a.ws), String(a.rel), a);
     case 'note-pick': { const r = await dialog.showOpenDialog(win, { title: 'Add a picture or file', buttonLabel: 'Add', properties: ['openFile', 'multiSelections'] }); return r.canceled ? [] : NP.putAll(notesOf(a.ws), String(a.rel), r.filePaths); }
     case 'note-file-open': {
-      const st = notesOf(a.ws), rel = String(a.rel), l = String(a.l), p = NP.fileIn(st, rel, l), ws = workspaces.get(String(a.ws || '')) ? String(a.ws) : wsNow(), task = a.framed && conns.task(t.taskOf || '') ? t.taskOf : '';
+      const st = notesOf(a.ws), rel = String(a.rel), l = String(a.l), p = NP.fileIn(st, rel, l), ws = workspaces.get(String(a.ws || '')) ? String(a.ws) : wsNow(), own = inPane && inPane.id === t.id && pane ? tabs.get(pane.owner) : null, task = own && isTask(own) && conns.task(param(own, 'id')) ? param(own, 'id') : ''; // (the conversation it's beside, if any)
       if (!p) throw new Error('That file isn’t there any more.');
       if (/\.(xlsx|xlsm|xlsb|xls|ods|numbers|csv|tsv)$/i.test(p)) { openSheet(p, task ? { task, ws, asked: true } : {}); return true; }
       if (task) beside(await fileView(task, NP.viewUrl(rel, l, ws, task, NP.nameIn(st, rel, l))), task, true, true); else tabs.open(NP.viewUrl(rel, l, ws), { after: t });
@@ -985,7 +985,7 @@ async function pageCommand(t, cmd, arg) {
       if (param(t, 'sheet')) {
         const p = sheetPath(param(t, 'sheet'));
         if (!p) return null;
-        const st = fs.statSync(p), name = path.basename(p);
+        const st = fs.statSync(p), name = NP.bare(p);
         return { name, size: st.size, at: st.mtimeMs, ext: path.extname(name).slice(1).toLowerCase(), path: p };
       }
       if (param(t, 'f')) {
