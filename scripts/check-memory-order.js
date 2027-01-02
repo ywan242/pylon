@@ -56,6 +56,12 @@ async function answers() {
   const t = await require('../src/theirs-sheet').read({ file: at('theirs.csv'), op: 'csv' }).catch((e) => ({ data: e.message }));
   ok(/pears,41/.test(String(Buffer.from(t.data))), `someone else’s sheet: ${Buffer.from(t.data)}`);
 }
+// npm through the shell: one that isn't there is exit code 127, and so is npm's own, when a package calls a program that isn't.
+async function npm() {
+  const P = require('../src/packages'), as = async (text) => { fs.writeFileSync(at('npm'), `#!/bin/sh\n${text}\n`, { mode: 0o755 }); return (await P.npm(['install'], root, () => ({ PATH: root }))).why; };
+  const gone = await as('echo "sh: 1: exec: npm: not found" >&2; exit 127'), own = await as('echo "npm error code 127" >&2; echo "npm error sh: nosuchprogram: command not found" >&2; exit 127');
+  ok(/^npm isn’t there/.test(gone), `npm isn’t there: ${gone}`); ok(/nosuchprogram/.test(own) && !/isn’t there/.test(own), `a package’s script: ${own}`);
+}
 // → the numbers of this process's descendants whose command has this word.
 function under(pid, word) {
   const all = fs.readdirSync('/proc').filter((n) => /^\d+$/.test(n)).map((n) => { try { return { n: Number(n), up: Number(/^PPid:\s*(\d+)/m.exec(fs.readFileSync(`/proc/${n}/status`, 'utf8'))[1]), cmd: fs.readFileSync(`/proc/${n}/cmdline`, 'utf8'), score: Number(fs.readFileSync(`/proc/${n}/oom_score_adj`, 'utf8')) }; } catch (e) { return null; } }).filter(Boolean);
@@ -64,7 +70,7 @@ function under(pid, word) {
 }
 
 (async () => {
-  try { begins(); await starts(); await answers(); } catch (e) { problems.push(e.stack); }
+  try { begins(); await starts(); await answers(); await npm(); } catch (e) { problems.push(e.stack); }
   fs.rmSync(root, { recursive: true, force: true });
   if (problems.length) { console.error(`Who is stopped first without memory:\n  ${problems.join('\n  ')}`); process.exit(1); }
   console.log(`Who is stopped first without memory: all right.${skipped}`);
