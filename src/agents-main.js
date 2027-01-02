@@ -5,11 +5,12 @@ const PIECES = require('./pieces');
 const SHARE = require('./shared');
 const { inWs } = require('./connections');
 const AS = require('./assistant');
+const BEGUN = require('./begun');
 const SCR = require('./screens');
 // Handed in (main.js, give):
 //   asks-main: approveWhy cardsWait openNow takeBack asks dropAsk staysOver answer
 //   attach-main: attachedMoved DRAFTS
-//   ground: wsNow wsOfTask pushState ACTIVE sendPages wsByName wsFor trace taskName isTask param
+//   ground: cmdScope wsNow wsOfTask pushState ACTIVE sendPages wsByName wsFor trace taskName isTask param
 //   guests-main: forWhom
 //   instructions-main: agentMemPath AGENT_HEAD writeStarts
 //   made-main: seenNow
@@ -23,14 +24,14 @@ const SCR = require('./screens');
 //   tabs-main: openTask showSource
 //   voice-main: voiceToNow
 //   workspaces-main: switchWs bundle ofPylon buildsPylon seesEvery accessOf onPylon shutTo
-let conns, workspaces, settings, agentMemPath, AGENT_HEAD, wsNow, projects, wsOfTask, writeStarts, switchWs, openTask, pushState,
+let conns, cmdScope, workspaces, settings, agentMemPath, AGENT_HEAD, wsNow, projects, wsOfTask, writeStarts, switchWs, openTask, pushState,
   ACTIVE, taskRunners, pylon, attachedMoved, agentProject, projectOf, isBusy, mailNow, bundle, sendPages, wsByName, wsFor,
   projectLead, ofPylon, buildsPylon, seesEvery, approveWhy, accessOf, messageTask, onPylon, cardsWait, openNow, leftOf, awaits,
   seenNow, voiceToNow, devices, DRAFTS, trace, onProject, shutTo, sameProject, products, productPlay, taskName, forWhom,
   directBy, innerText, clashed, clashText, fileList, projectBack, projectNew, mentionsIn, fromOf, runTask, messageFor, takeBack,
   asks, dropAsk, staysOver, keyWaits, payWaits, answer, isTask, param, showSource, projJobs;
 function take(o) {
-  ({ conns = conns, workspaces = workspaces, settings = settings, agentMemPath = agentMemPath, AGENT_HEAD = AGENT_HEAD,
+  ({ conns = conns, cmdScope = cmdScope, workspaces = workspaces, settings = settings, agentMemPath = agentMemPath, AGENT_HEAD = AGENT_HEAD,
     wsNow = wsNow, projects = projects, wsOfTask = wsOfTask, writeStarts = writeStarts, switchWs = switchWs, openTask = openTask,
     pushState = pushState, ACTIVE = ACTIVE, taskRunners = taskRunners, pylon = pylon, attachedMoved = attachedMoved,
     agentProject = agentProject, projectOf = projectOf, isBusy = isBusy, mailNow = mailNow, bundle = bundle,
@@ -283,7 +284,7 @@ function agentNewTask(prompt, connId, ws, fromId, named = {}) {
   const c = conns.get(connId || '');
   const sender = fromId && conns.task(fromId);
   const task = conns.addTask({ connId: c && inWs(c, ws || wsNow()) ? c.id : '', prompt, mentions: mentionsIn(prompt), agent: settings.get('agent'), ws: ws || wsNow() });
-  const forWho = (sender && sender.turnOf) || null; // (started for a guest: theirs, as a job handed on is)
+  const forWho = (sender && BEGUN.whose(sender, cmdScope.getStore())) || null; // (started for a guest: theirs, as a job handed on is)
   if (sender) conns.updateTask(task.id, { from: fromOf(sender), ...(forWho ? { whose: forWho.id } : {}) });
   // The project's job it's part of, if any: that of whoever started it, or the one given.
   if (sender) { const c = projJobs.carry(conns.task(sender.id), conns.task(task.id), prompt, named); named.words = c.words; if (c.job) conns.updateTask(task.id, { job: c.job }); }

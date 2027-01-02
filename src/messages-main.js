@@ -5,6 +5,7 @@ const { inWs } = require('./connections');
 const crypto = require('crypto');
 const AS = require('./assistant');
 const LEAN = require('./lean');
+const BEGUN = require('./begun');
 const TH = require('./things');
 const { ran } = require('./ran');
 const fs = require('fs');
@@ -25,7 +26,7 @@ const { file } = require('./ground');
 //   asks-main: takeBack cardsWait restsOn signWaits answer asks closed askedSaid saidOn askShown answeredHere hideKeys dropAsk
 //     keepOk lateSaid cardBack passedBack keepSoon
 //   attach-main: attachLines ATT_DIR IMG_EXT attachSent attachedDir attachMove
-//   ground: AGENT_LABEL wsNow pushState trace wsOfTask taskName isQuitting sendPages
+//   ground: cmdScope AGENT_LABEL wsNow pushState trace wsOfTask taskName isQuitting sendPages
 //   guests-main: sameOne personOf guestOn
 //   hooks-main: userWrote
 //   instructions-main: setupPrompt shortNote sysAgain sysGiven
@@ -39,14 +40,14 @@ const { file } = require('./ground');
 //   state-main: thereOn thereFrom thereAsk
 //   things-main: shotDesign videoMain
 //   workspaces-main: bundle sourcesShut seesEvery wsHome reachFrom jobEnded
-let conns, AGENT_LABEL, setupPrompt, workspaces, wsNow, settings, attachLines, pushState, taskRunners, sameOne, personOf, trace,
+let conns, cmdScope, AGENT_LABEL, setupPrompt, workspaces, wsNow, settings, attachLines, pushState, taskRunners, sameOne, personOf, trace,
   visits, thereOn, takeBack, wsOfTask, runTask, shortNote, sysAgain, sysGiven, isBusy, taskName, bundle, ATT_DIR, shotDesign,
   pylon, sourcesShut, videoMain, IMG_EXT, attachSent, attachedDir, thereFrom, seesEvery, wsHome, reachFrom, jobEnded, projects,
   guestOn, busyTask, cardsWait, restsOn, isQuitting, liveCards, shelf, look, offMay, AGENTS, userWrote, signWaits,
   keyWaits, payWaits, answer, asks, aiOf, thereAsk, closed, askedSaid, saidOn, attachMove, askShown, answeredHere, hideKeys,
   dropAsk, sendPages, keepOk, lateSaid, projJobs, cardBack, passedBack, keepSoon, setupAsks;
 function take(o) {
-  ({ conns = conns, AGENT_LABEL = AGENT_LABEL, setupPrompt = setupPrompt, workspaces = workspaces, wsNow = wsNow,
+  ({ conns = conns, cmdScope = cmdScope, AGENT_LABEL = AGENT_LABEL, setupPrompt = setupPrompt, workspaces = workspaces, wsNow = wsNow,
     settings = settings, attachLines = attachLines, pushState = pushState, taskRunners = taskRunners, sameOne = sameOne,
     personOf = personOf, trace = trace, visits = visits, thereOn = thereOn, takeBack = takeBack, wsOfTask = wsOfTask,
     runTask = runTask, shortNote = shortNote, sysAgain = sysAgain, sysGiven = sysGiven, isBusy = isBusy, taskName = taskName,
@@ -428,7 +429,7 @@ async function messageTask(fromTask, task, text, sent, attach, chosen, hand, nam
     for (const x of list) if (x.copy) x.at = copyIn(task, x.copy);
   } finally { for (const x of list) fs.rmSync(x.dir, { recursive: true, force: true }); }
   const got = list.map((x) => x.thing);
-  const forWho = (conns.task(fromTask.id) || fromTask).turnOf; // (a guest's job, handed on, is still theirs: also what's asked in it)
+  const forWho = forWhom(conns.task(fromTask.id) || fromTask); // (a guest's job, handed on, is still theirs: also what's asked in it)
   const was = conns.task(fromTask.id) || fromTask; // (before this one is written down)
   const carried = projJobs.carry(conns.task(fromTask.id) || fromTask, task, text, Object.assign({ intro: hand }, named));
   named.words = carried.words;
@@ -471,9 +472,11 @@ async function askLead(id, to, q) {
   trace('asked ' + id, { of: to });
   return { name };
 }
+// Whose job what t hands on is: its turn's, or that of the turn the command was begun in.
+const forWhom = (t) => BEGUN.whose(t, cmdScope.getStore());
 // Written from one to another: its question, or its answer to what that one had asked.
 function asked(from, to, q) {
-  const f = conns.task(from), t = conns.task(to), who = f.turnOf ? { who: f.turnOf } : {};
+  const f = conns.task(from), t = conns.task(to), own = forWhom(f), who = own ? { who: own } : {};
   if (q) {
     conns.updateTask(from, { asked: (f.asked || []).concat([{ id: q.id, to, ask: q.ask, at: Date.now(), ...(q.for ? { for: q.for } : {}), ...who }]) });
     conns.updateTask(to, { owes: (t.owes || []).concat([{ id: q.id, from, ask: q.ask, at: Date.now(), via: q.via, ...who }]) });
@@ -564,7 +567,7 @@ function asksOver(id) {
    And only one for the person whose turn the lead is on: a guest never answers for the user, nor the user for them.
    say: the answer, or null to take it back. → { l: the questions the words fit, left: of those done, how many no command waited for } */
 async function leadCard(lead, id, words, say) {
-  const w = String(words || '').trim().toLowerCase(), t = conns.task(id), kept = new Set((t.open || []).filter((x) => !x.okey).map((x) => x.id)), who = (conns.task(lead.id) || lead).turnOf;
+  const w = String(words || '').trim().toLowerCase(), t = conns.task(id), kept = new Set((t.open || []).filter((x) => !x.okey).map((x) => x.id)), who = forWhom(conns.task(lead.id) || lead);
   const l = asks.line(id).filter((q) => q.type === 'question' && kept.has(q.id) && sameOne(q.who, who) && q.ask.toLowerCase().includes(w)), left = l.filter((q) => q.left).length;
   if (!l.length || (say !== null && l.length > 1)) return { l: l.map((q) => q.ask), left };
   const by = taskName(lead);

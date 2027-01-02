@@ -168,7 +168,7 @@ class Account {
 
   /* ---------- Signing in ---------- */
   start(x) {
-    const now = this.now = Object.assign({ verifier: rand(), nonce: rand(), state: rand() }, x);
+    const now = this.now = Object.assign({ verifier: rand(), nonce: rand(), state: rand(), at: this.where().identity }, x);
     now.timer = setTimeout(() => { if (this.now === now) this.end('late'); }, WAIT * (x.step === 'browser' ? 1 : 3)); // (Identity keeps one by mail for 30 minutes)
     now.timer.unref();
     this.fault = ''; this.left = {};
@@ -197,6 +197,8 @@ class Account {
   }
   // agent: only one that an agent's card began: what the user began themselves goes on.
   cancel({ agent } = {}) { if (agent && !(this.now && this.now.agent)) return this.state(); if (this.now) this.end('cancelled'); this.fault = ''; this.left = {}; return this.state(); }
+  // The setting changed: a sign-in begun at another address ends, so nothing of it (a code, its session) goes to the new one.
+  moved() { const w = this.where(); if (this.now && this.now.at !== (w && w.identity)) this.end('cancelled'); }
   ask_(x, more) { return { client_id: CLIENT, response_type: 'code', scope: SCOPE, nonce: x.nonce, code_challenge: sha(x.verifier), code_challenge_method: 'S256', ...more }; }
 
   // On Identity's page. way: 'google' goes straight on there. An address proven just before (step 'new') is added to the account they open.

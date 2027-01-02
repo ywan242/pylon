@@ -1,5 +1,6 @@
 'use strict';
 const USE = require('./usage');
+const BEGUN = require('./begun');
 const NEEDS = require('./needs');
 const { clipboard, systemPreferences } = require('electron');
 const SCR = require('./screens');
@@ -13,6 +14,7 @@ const ORDER = require('./order');
 //   instructions-main: openOwn agentSystem agentMemPath memOf memPath
 //   layout-main: placeNote stack farSite sendVbar sideHidden setSideHidden
 //   mail-main: mailNow
+//   messages-main: toQueue
 //   main: conns pylon devices settings voice workspaces settingUp visits
 //   notify-main: awayNow
 //   pins-main: shelfPin pinOpen pinPut pinDrop
@@ -42,7 +44,7 @@ let conns, answer, asksLive, refusals, cmdScope, pylon, keepOk, taskName, turnKe
   switchWs, openTask, setSideHidden, renameTask, agentFiles, openFiles, shelfPin, pinOpen, pinPut, pinDrop, bundle, deleteTask, along, giveKeys,
   agentMake, commentPage, commentPick, showBeside, paneKey, agentMove, agentUnder, agentProject, openProject, projectNew,
   projects, sendPages, openOwn, visits, projectArchive, projectAdd, agentSystem, agentMemPath, memOf, memPath, removeWs,
-  siteSuggest, mailNow, wsView, dialogShut, connAdd, accountsOf, talkOk, talkAsk, visitMove, projectList, taskList;
+  siteSuggest, mailNow, toQueue, wsView, dialogShut, connAdd, accountsOf, talkOk, talkAsk, visitMove, projectList, taskList;
 function take(o) {
   ({ conns = conns, answer = answer, asksLive = asksLive, refusals = refusals, cmdScope = cmdScope, pylon = pylon, keepOk = keepOk,
     taskName = taskName, turnKeys = turnKeys, taskRunners = taskRunners, stillWaiting = stillWaiting, runTask = runTask,
@@ -63,7 +65,7 @@ function take(o) {
     agentMove = agentMove, agentUnder = agentUnder, agentProject = agentProject, openProject = openProject,
     projectNew = projectNew, projects = projects, sendPages = sendPages, openOwn = openOwn, visits = visits,
     projectArchive = projectArchive, projectAdd = projectAdd, agentSystem = agentSystem, agentMemPath = agentMemPath,
-    memOf = memOf, memPath = memPath, removeWs = removeWs, siteSuggest = siteSuggest, mailNow = mailNow, wsView = wsView,
+    memOf = memOf, memPath = memPath, removeWs = removeWs, siteSuggest = siteSuggest, mailNow = mailNow, toQueue = toQueue, wsView = wsView,
     dialogShut = dialogShut, connAdd = connAdd, accountsOf = accountsOf, talkOk = talkOk, talkAsk = talkAsk,
     visitMove = visitMove, projectList = projectList, taskList = taskList } = o);
 }
@@ -85,14 +87,18 @@ function pylDo(body, signal, note, waits) {
   }, (e) => { USE.command(scope.task, scope.argv, { code: 1 }, e, Date.now() - began); throw e; });
 }
 function pylContext(body, note) {
-  const task = body.task ? conns.task(body.task) : null;
+  const task = body.task ? conns.task(body.task) : null, begun = task ? BEGUN.by(body.key, task, taskRunners.get(task.id)) : {}, guest = task && (begun.guest || task.turnOf), scope = cmdScope.getStore();
+  if (scope) scope.begun = begun.mixed ? null : begun.guest; // (for what it hands on: BEGUN.whose)
   return {
     // An agent's commands are its own, by its name (Assistant, Design), not its AI's (Codex): what it
     // makes says so, and comments on it go back to it.
     who: String((task && task.kind === 'agent' && taskName(task)) || body.agent || 'An agent').slice(0, 60), task: task ? task.id : '', stray: !!(task && task.assistant && body.turn !== turnKeys.get(task.id)),
     // A task the user started (not a trigger): what they asked for there needs no second OK.
     userTask: !!(task && !task.byTrigger), trigger: typeof body.trigger === 'string' ? body.trigger.slice(0, 40) : '', setup: task && task.setup ? task.connId : '', taskTitle: task && task.setup && task.name ? task.name : task ? task.prompt.split('\n')[0].slice(0, 60) : '',
-    guest: (task && task.turnOf && (task.turnOf.name || 'someone')) || '', // whose job this turn is, when it isn't the user's
+    guest: (guest && (guest.name || 'someone')) || '', // whose job this is, when it isn't the user's: this turn's, or that of the turn it was begun in
+    begun: (!begun.mixed && begun.guest) || null,
+    // The user's turn, in the program a guest's began: what's only the user's works in the next one, which this asks for.
+    ...(begun.mixed && !task.turnOf ? { ownTurn: () => { if (!(task.queue || []).some((m) => m.alone)) toQueue(task.id, { text: 'Pylon: a turn of your own begins.', full: '[From Pylon, not the user] This turn is the user’s alone: pyl cloud works in it. Go on with what you needed it for.', by: 'pylon', alone: true, forWho: null }); } } : {}),
     cwd: typeof body.cwd === 'string' ? body.cwd : '',
     files: Array.isArray(body.files) ? body.files : [], // a message's (--file), read by pyl
     attach: (Array.isArray(body.attach) ? body.attach : []).map(String), // and the designs, notes and sheets it names (--attach)

@@ -120,8 +120,30 @@ function watchOwner(c) {
 function tellWatch(c, agent, kind) {
   if (!agent) { if (kind === 'key') notifyAway(`${c.name} refused its key`, 'Its watch waits for a new one.', null); return; }
   const { text, full } = WATCHWAIT.wordsOf(c.name, kind);
-  if ((taskRunners.get(agent.id) || {}).busy) { toQueue(agent.id, { text, full, by: 'pylon' }); return; }
-  try { runTask(conns.task(agent.id), full, false, { text, by: 'pylon' }); } catch (e) { console.error('Watch, telling its agent:', e.message); }
+  wake(agent.id, { text, full });
+}
+// Pylon tells an agent something the user has a hand in: at once, or behind what it's at. → false when it's gone, or archived.
+// It's the user's own: an agent at work for a guest gets it in a turn after that.
+function wake(id, { text, full }) {
+  const t = conns.task(id);
+  if (!t || t.archived) return false;
+  if ((taskRunners.get(id) || {}).busy) { toQueue(id, { text, full, by: 'pylon', forWho: null, ...(t.turnOf && { alone: true }) }); return true; }
+  try { runTask(t, full, false, { text, by: 'pylon', forWho: null }); } catch (e) { console.error('Telling an agent:', e.message); }
+  return true;
+}
+// Who hears what came of something an agent began, once that one is archived: the agent above it, the one that made it, and so on
+// up; else Assistant, else an agent of its workspace, else any. → { task, by: its name, when it's another }, or null: there's none.
+function hears(id) {
+  const t = conns.task(id), live = (x) => !!x && !x.archived && !x.hidden && !x.there;
+  if (t && !t.archived) return { task: id };
+  const seen = new Set(), up = (x) => {
+    if (!x || seen.has(x.id)) return null;
+    seen.add(x.id);
+    return live(x) ? x : up(conns.task(x.parent)) || up(conns.task(x.madeBy));
+  };
+  const all = conns.tasks.filter((x) => x.kind === 'agent' && live(x)), top = (l) => l.find((x) => !x.parent) || l[0];
+  const to = up(t) || all.find((x) => x.assistant) || (t && top(all.filter((x) => wsOfTask(x) === wsOfTask(t)))) || top(all);
+  return to ? { task: to.id, by: (t && t.name) || 'an agent' } : null;
 }
 // A connection's page: its watch, the events it sends, and the agents' hooks that listen.
 function connHooks(id) {
@@ -135,4 +157,4 @@ function connHooks(id) {
 }
 
 module.exports = { take,
-  hookAgent, hookName, runHook, hookStopped, userWrote, hooksOf, hookSet, watchOwner, tellWatch, connHooks };
+  hookAgent, hookName, runHook, hookStopped, userWrote, hooksOf, hookSet, watchOwner, tellWatch, wake, hears, connHooks };

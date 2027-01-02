@@ -3666,7 +3666,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   async function hooksCmd(argv, who, ctx) {
     const store = o.hooks && o.hooks(ctx);
     if (!store) return { out: 'Hooks aren’t ready yet.', code: 1 };
-    const me = hookOwner(ctx);
+    const me = hookOwner(ctx), whose = ctx.begun || (me || {}).turnOf || null; // (docs/ACCOUNT.md, Guests)
     const sub = argv[0] || 'list';
     const rest = argv.slice(1);
     const pos = rest.filter((a, i) => !a.startsWith('--') && !/^--(if|name|tell|goal)$/.test(rest[i - 1] || ''));
@@ -3703,7 +3703,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         // One the user switched off isn't made again under another id.
         const same = its().find((h) => h.userOff && JSON.stringify(Object.assign({}, h.when, { next: 0 })) === JSON.stringify(Object.assign({}, when, { next: 0 })) && (!made.of || (h.of || me.ws || 'personal') === made.of));
         if (same) return { out: USER_OFF(same), code: 2 };
-        const t = store.add({ owner, when, cond, act: { kind: 'message', text: pos.slice(1).join(' ') }, name: valueOf(rest, '--name'), by: who, whose: me.turnOf, ...made });
+        const t = store.add({ owner, when, cond, act: { kind: 'message', text: pos.slice(1).join(' ') }, name: valueOf(rest, '--name'), by: who, whose, ...made });
         return { out: `Added ${t.id}: ${nameOf(t)}${cond ? ` (if ${HK.ifWords(cond)})` : ''} → ${HK.doWords(t.do)}.${t.next ? ` First: ${new Date(t.next).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}.` : ''} It comes as a message in your conversation; the user sees it under Hooks.`, code: 0 };
       }
       if (sub === 'keep-going' || sub === 'keepgoing') {
@@ -3711,9 +3711,9 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
         if (!goal) return { out: 'Say the goal: pyl hooks keep-going "<goal>"', code: 64 };
         const had = its().find((h) => h.when.event === 'done');
         if (!had && store.list(owner).some((h) => h.when.event === 'done' && h.on)) return { out: 'Keep going isn’t free in this turn.', code: 2 };
-        const t = had || store.add({ owner, when: { kind: 'event', event: 'done', from: owner }, act: { kind: 'message', text: '', goal }, by: who, whose: me.turnOf, ...made });
+        const t = had || store.add({ owner, when: { kind: 'event', event: 'done', from: owner }, act: { kind: 'message', text: '', goal }, by: who, whose, ...made });
         if (had && t.userOff) return { out: USER_OFF(t), code: 2 };
-        if (had) { store.set(t.id, Object.assign({ goal, whose: me.turnOf || null }, all ? made : {})); if (!t.on) store.set(t.id, { on: true }); }
+        if (had) { store.set(t.id, Object.assign({ goal, whose }, all ? made : {})); if (!t.on) store.set(t.id, { on: true }); }
         return { out: `Keep going is on (${t.id}): each time you finish, you're asked what more there is toward “${goal}”, up to ${HK.ROUNDS} rounds without the user. It stops when you run pyl hooks remove ${t.id}, or the user writes.`, code: 0 };
       }
       if (sub === 'on' || sub === 'change') return { out: 'Remove it, and add it anew as it should be: pyl hooks remove <hook>, then pyl hooks add.', code: 64 };

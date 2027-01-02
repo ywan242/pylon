@@ -1,7 +1,7 @@
 # The Pylon account and its cloud
 
-Three services beside Pylon: Identity (whose account it is, and its Pylons), Payment (the money in it) and Cloud (websites, servers,
-storage, databases rented for it). Their addresses are the setting `services` (`services.identity`, `.payment`, `.cloud`; https, or
+Three services beside Pylon: Identity (whose account it is, and its Pylons), Payment (its card, bills and limits) and Cloud (websites,
+servers, storage, databases rented for it, each for a monthly fee). Their addresses are the setting `services` (`services.identity`, `.payment`, `.cloud`; https, or
 this Mac), empty in the code: an agent on Pylon's project sets one with `pyl pylon service identity <address>`, and the user says yes to it.
 
 - No Identity: nothing of this shows, and the pages get `on: false`.
@@ -13,9 +13,13 @@ this Mac), empty in the code: an agent on Pylon's project sets one with `pyl pyl
 | src/account.js | the key, signing in and out, passes, signed calls |
 | src/cloud.js | what's asked of Payment and Cloud: order numbers, asking again, who pays, uploads |
 | src/cloud-open.js | tickets, and what they open: a server, storage, a database |
-| src/cloud-cmd.js | `pyl cloud`: its help and its words |
+| src/cloud-cmd.js | `pyl cloud`: its help and its commands |
+| src/cloud-words.js | how fees, tiers, bills and events are said: nothing is asked of anyone there |
+| src/cloud-asks.js | what the user is needed for: signing in, a card, a higher limit, a move to another tier |
+| src/cloud-events.js | what happens to a thing, told to the agent that ordered it |
+| src/begun.js | whom an agent's commands were begun for |
 | src/account-card.js | the card in an agent's conversation while a command waits for the user |
-| src/account-main.js | the five put together, with Electron's parts; what the pages ask |
+| src/account-main.js | all of it put together, with Electron's parts; what the pages ask |
 
 ## Secrets
 
@@ -52,17 +56,34 @@ For a page: `account-state`, and the event `account` says look again. It gives
 
 ## What needs the user
 
-- Signing in, money and a higher limit put a card in the agent's conversation, one for each: it stands at Needs you and the command waits.
+- Signing in, a card on the account and a higher limit put a card in the agent's conversation, one for each: it stands at Needs you and the command waits.
   The card's button opens the page anew, a fresh one each time. When this Mac was touched in the last 5 minutes the page opens at once too.
-- Done in any way (on the page, in Settings, on another Mac), the card goes and the command carries on: an order that lacked money is sent again.
+- Done in any way (on the page, in Settings, on another Mac), the card goes and the command carries on: the order is sent again.
 - The command gone meanwhile (a time limit): the card stays, nothing is ordered behind it, and once it's done the agent hears to run it again.
 - "Not now" ends a sign-in that the card began, never one the user began in Settings.
 - "Not now": code 2. No answer in time: code 6. A command outside a conversation has no card: the page only opens.
+
+## Monthly fees
+
+- Each thing has a tier, with a fee a month (some are free). Use moves it up by itself when its kind does that; a server changes only when it's ordered. No balance, no adding money. The word is "tier", never "plan".
+- What an order costs is Cloud's and Payment's to work out: Pylon says what they answered (`paidNow`, `bills`) and adds nothing up.
+
+## Events
+
+- Cloud is asked for news only while signed in, and only when an agent of this Pylon ordered something: one call that waits there until there's some (25 s).
+- cloud-events.json has, for each account, the last event heard, which conversation ordered what, and the moves still waiting for the user. So each is told once, to one agent, and a card is back after Pylon reopens.
+- The one to hear it is the agent that ordered. Archived: the agent above it or the one that made it, else Assistant, else another agent (`hears` in hooks-main.js), told whose it was. A card standing in a conversation that's archived goes to that one within a minute. With no agent at all it's kept (`left`) until there is one.
+- An order's first news can come before the order's own answer: kept (`early`) until it's known whose it is.
+- An agent at rest is woken with it, in the user's name even when its last turn was a guest's (`forWho: null`). In a guest's turn it waits for a turn of the user's.
+- A move to a higher tier that can't happen (no card, limit reached, bill not paid) is a card too. It goes once Cloud says that the thing moved or no longer needs it, at Not now, and at signing out.
+- Away for so long that Cloud no longer has the events: a stopped move is told from how things are now, the rest isn't. The new number is saved only after that look worked.
 
 ## Guests
 
 The account is the user's money and data. In a guest's turn (`turnOf`; also a job handed on for them, and a hook made in such a turn: `whose`)
 every `pyl cloud` is refused, looking too (code 77), and so is what the pages ask about the account (`pyl web pylon`).
+A script that a guest's turn left running stays the guest's, whoever writes next: the key pyl sends is one for each person (begun.js).
+An agent's program that began for a guest and goes on in the user's turn is refused too: which of its commands are whose can't be told.
 
 ## Asking for things
 

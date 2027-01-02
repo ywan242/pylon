@@ -150,6 +150,7 @@ class Opener {
       if (r.ok) return r;
       const code = (/<Code>([\w.]+)<\/Code>/.exec(await r.text()) || [])[1] || '';
       if (/^(ExpiredToken|InvalidAccessKeyId|InvalidToken)$/.test(code)) throw new Refused('invalid_ticket', 'The storage doesn’t take Pylon’s ticket.');
+      if (code === 'QuotaExceeded') throw new Refused('full', `${t.name} takes nothing new: its tier is full.`);
       throw new Refused('refused', code === 'NoSuchKey' || r.status === 404 ? `There’s no “${key}” in ${t.name}.` : `The storage refused (${code || r.status}).`);
     };
     if (/^(list|ls)$/.test(what)) {
