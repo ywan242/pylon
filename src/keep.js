@@ -91,12 +91,30 @@ function once(stores, fn) {
 }
 
 // Where a path really leads: links followed, and names spelled as on the disk (macOS opens ~/.SSH as
-// ~/.ssh). The end of it may not exist yet.
+// ~/.ssh). The end of it may not exist yet; nor may what a link names, and writing to that link makes it there.
 function real(p) {
   const rest = [];
   for (let d = path.resolve(String(p)); ; d = path.dirname(d)) {
-    try { return path.join(fs.realpathSync.native(d), ...rest); } catch (e) { if (path.dirname(d) === d) return path.resolve(String(p)); rest.unshift(path.basename(d)); }
+    try { return path.join(fs.realpathSync.native(d), ...rest); } catch (e) {
+      if (path.dirname(d) === d) return path.resolve(String(p));
+      if (linked(d) !== null) { const to = followed(path.join(d, ...rest)); return to ? real(to) : path.join(d, ...rest); }
+      rest.unshift(path.basename(d));
+    }
   }
+}
+const linked = (f) => { try { return fs.readlinkSync(f); } catch (e) { return null; } };
+// The same by hand, a name at a time, for a link that leads to nothing. '': it goes round in circles, so nothing opens it.
+function followed(p) {
+  let at = path.parse(p).root, n = 0;
+  const names = (s) => s.split(path.sep).filter((x) => x && x !== '.'), left = names(p.slice(at.length));
+  while (left.length) {
+    const s = left.shift(), to = s === '..' ? null : linked(path.join(at, s));
+    if (to === null) { at = path.join(at, s); continue; }
+    if (++n > 64) return '';
+    if (path.isAbsolute(to)) at = path.parse(to).root;
+    left.unshift(...names(to));
+  }
+  return at;
 }
 // p is dir, or in it, whatever the case it's written in. Both from real().
 const same = (s) => String(s).normalize('NFC').toLowerCase();
