@@ -17,9 +17,10 @@ if (!/^https:\/\/|^http:\/\/127\.0\.0\.1(:\d+)?$/.test(conf.cloud || '')) { cons
 const FILE = path.join(FOLDER, 'state.json');
 const S = Object.assign({ key: '', server: '', cloud: '', cloudKeys: null, keys: 0, joined: 0, to: null, device: false, from: '', asked: 0, seals: [], done: [], results: [] }, json(text(FILE)));
 // (On the disk before it's relied on: a power cut must not do an order twice, nor lose the key.)
-function save() {
-  const f = fs.openSync(FILE + '.new', 'w', 0o600);
-  fs.writeSync(f, JSON.stringify(S)); fs.fsyncSync(f); fs.closeSync(f); fs.renameSync(FILE + '.new', FILE);
+const save = () => whole(FILE, S);
+function whole(file, what) {
+  const f = fs.openSync(file + '.new', 'w', 0o600);
+  fs.writeSync(f, JSON.stringify(what)); fs.fsyncSync(f); fs.closeSync(f); fs.renameSync(file + '.new', file);
 }
 if (!S.key) { S.key = pem(pair().privateKey); save(); }
 const key = crypto.createPrivateKey(S.key), jwk = point(crypto.createPublicKey(key).export({ format: 'jwk' }));
@@ -179,8 +180,8 @@ async function main() {
         if (S.from) fs.writeFileSync(WAITS, '');
         save();
         console.log(`Joined as ${S.server}.`);
-        // (Used up now. It goes from here too.)
-        fs.writeFileSync(CONF, JSON.stringify({ cloud: conf.cloud }), { mode: 0o600 });
+        // (Used up now. It goes from here too: whole or not at all, as without this file it calls nobody.)
+        whole(CONF, { cloud: conf.cloud });
       }
       if (!watching) { tellPylon(); watching = true; watch(); }
       listening = new AbortController();
