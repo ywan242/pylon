@@ -46,6 +46,7 @@ of it rests here: it's in both places from then on, each with its own changes, u
   Files' index is made again there. Hooks aren't told of notes that came. Dates stay.
 - There already by the same name, and another thing: kept, ours beside it. The side that gave is told (`split`), so on the way
   back theirs doesn't come over ours either: each keeps its own under the name, and the other's beside it, once.
+- Two names that differ only in capitals are one on a Mac: there the second stands beside the first, and both keep their names on Linux.
 - Left and named as keys: also what Files holds to have a key in it.
 - Stays, said in words (`stays`): links to what's shared with others (they're this Pylon's), comments, pins, the user's yes to a
   dashboard's tiles, which connection an app uses, one-off jobs, Downloads, other folders in the workspace.

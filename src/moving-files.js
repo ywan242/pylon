@@ -124,6 +124,13 @@ function plan(here, came, base, left, from, o = {}) {
     const put = new Set(), is = new Set(Object.keys(came).map((x) => x.toLowerCase()));
     for (let i = out.length - 1; i >= 0; i--) if (out[i].do === 'gone' && is.has(out[i].p.toLowerCase())) out.splice(i, 1);
     for (const x of out) if (x.do === 'put' && !x.at) { const k = x.to.toLowerCase(); if (put.has(k)) Object.assign(x, { do: 'beside', to: '' }); put.add(k); }
+    // (and when that one stands there from before, it's enough)
+    for (let i = out.length - 1; i >= 0; i--) { const x = out[i], e = path.extname(x.p), b = `${x.p.slice(0, x.p.length - e.length)} (from ${from}`.toLowerCase(); if (x.do === 'beside' && Object.keys(came).some((q) => q !== x.p && q.toLowerCase() === x.p.toLowerCase()) && Object.keys(here).some((q) => q.toLowerCase().startsWith(b) && here[q].h === came[x.p].h)) out.splice(i, 1); }
+  } else {
+    // (a and A were both there, and where this comes from they can't be: the one that's missing was put beside, not taken out.)
+    const both = new Map();
+    for (const q of Object.keys(came)) if (base[q]) both.set(q.toLowerCase(), q);
+    for (let i = out.length - 1; i >= 0; i--) if (out[i].do === 'gone' && both.has(out[i].p.toLowerCase())) out.splice(i, 1);
   }
   for (const x of out) if (x.do === 'beside') {
     const e = path.extname(x.p), b = x.p.slice(0, x.p.length - e.length);

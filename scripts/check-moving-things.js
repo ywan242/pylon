@@ -108,5 +108,9 @@ function pylon(name, id) {
   const h = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { h: v }])), p = (...a) => F.plan(...a).map((x) => `${x.do} ${x.to || x.p}`).join(', ');
   ok(p({}, h({ 'a.md': 1, 'A.md': 2 }), {}, [], 'X', { fold: true }) === 'put a.md, beside A (from X).md', 'two names that are one here');
   ok(p(h({ 'Home.md': 1, 'home.md': 1 }), h({ 'home.md': 1 }), h({ 'Home.md': 1 }), [], 'X', { fold: true }) === '', 'a name whose case changed');
+  const twins = h({ 'a.md': 1, 'A.md': 2 }), one = h({ 'A.md': 2, 'a (from X).md': 1 }), three = h({ 'a.md': 1, 'A.md': 2, 'a (from X).md': 1 });
+  ok(p(twins, one, twins, [], 'Y') === 'put a (from X).md', 'two names that are one there: both stay here');
+  ok(p(h({ 'a.md': 2, 'A.md': 2, 'a (from X).md': 1 }), three, one, [], 'X', { fold: true }) === '', 'and back again: nothing more');
+  ok(p(h({ 'a.md': 1 }), h({ 'A.md': 1 }), h({ 'a.md': 1 }), [], 'Y') === 'put A.md, gone a.md', 'a name whose case changed there');
   if (bad.length) { console.error(bad.join('\n')); process.exitCode = 1; } else console.log('What a workspace holds, there and back: all right.');
 })().catch((e) => { console.error(e); process.exitCode = 1; }).finally(() => { fs.rmSync(top, { recursive: true, force: true }); process.exit(); });
