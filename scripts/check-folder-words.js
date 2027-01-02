@@ -25,6 +25,20 @@ const problems = [], ok = (v, what) => { if (!v) problems.push(what); };
     put('top/b/src/CLAUDE.md', 'W8'); put('top/b/src/x/a.ts', ''); put('top/b/src/a.md', '');
     const told = new Set(), near = (f) => words(F.near(b, f, told));
     ok(near(`${b}/src/a.md`) === 'W8' && near(`${b}/src/x/a.ts`) === 'W7' && near(`${b}/src/x/a.ts`) === '' && near(`${T}/top/other/secret.md`) === '', 'beside a file it read: not what’s there, or twice');
+    // What goes along with a message: only what fits, and the rest with the next step.
+    const t2 = new Set(), some = (room) => F.near(b, `${b}/src/x/a.ts`, t2, { room }); put('top/b/src/x/CLAUDE.md', 'W9 ' + 'y'.repeat(3000));
+    ok(some(100) === '' && some(600).length <= 600 && words(some(8000)).includes('W9') && some(8000) === '', 'what didn’t fit is lost, or too much came'); fs.rmSync(`${b}/src/x/CLAUDE.md`);
+    // Patterns: as Claude Code takes them.
+    for (const [g, f, want] of [['*.ts', 'src/x/a.ts', 1], ['src/*.ts', 'src/x/a.ts', 0], ['src/**/*.ts', 'src/a.ts', 1], ['src/**', 'src/x/a.ts', 1], ['src', 'src/x/a.ts', 1], ['sr', 'src/a.ts', 0], ['**/x/*', 'src/x/a.ts', 1], ['**/x/*', 'srx/a.ts', 0], ['s?c/{x,y}/a.{js,ts}', 'src/x/a.ts', 1], ['a.b', 'axb', 0], ['./src/', 'src/a.ts', 1], ['**/a', 'ba', 0], ['{a,{b,c}}.js', 'c.js', 1]]) {
+      put('g/.claude/rules/r.md', `---\npaths: "${g}"\n---\nW20`); ok(!!F.near(`${T}/g`, `${T}/g/${f}`, new Set(), { alone: true }) === !!want, `${g} and ${f}: not ${want ? 'taken' : 'left'}`);
+    }
+    for (const [t, want] of [['<!-- W1 --> W2\nW3', 'W1 W2 W3'], ['<!-- W1\nW2 -->\nW3\n<!-- W4 -->', 'W3'], ['W1\n<!-- W2 -->\n<!-- W3 -->\nW4 <!-- W5 -->', 'W1 W4 W5'], ['<!-- W1', 'W1']]) { put('g/CLAUDE.md', t); ok(words(F.start(`${T}/g`, { alone: true })) === want, `a comment: ${t}`); }
+    // Nothing in it holds Pylon up, whatever it says.
+    for (const [what, f, t] of [['stars', '.claude/rules/r.md', `---\npaths: "${'*a'.repeat(40)}.js"\n---\nx`], ['folders', '.claude/rules/r.md', `---\npaths: "${'**/'.repeat(300)}q"\n---\nx`], ['braces', '.claude/rules/r.md', `---\npaths: "${'{a,b}'.repeat(190)}"\n---\nx`], ['commas', '.claude/rules/r.md', `---\npaths: [${'{,'.repeat(18000)}]\n---\nx`],
+      ['comments', 'CLAUDE.md', '<!--\n'.repeat(7000)], ['long comments', 'CLAUDE.md', '<!--\n'.repeat(190000)], ['imports', 'CLAUDE.md', '@a\n'.repeat(13000)], ['ticks', 'CLAUDE.md', '``` `'.repeat(7900)]]) {
+      fs.rmSync(`${T}/g`, { recursive: true }); put(`g/${f}`, t); const at = Date.now(); F.start(`${T}/g`, { alone: true, tools: true }); F.near(`${T}/g`, `${T}/g/${'a/'.repeat(40)}${'a'.repeat(200)}`, new Set(), { alone: true });
+      ok(Date.now() - at < 1500, `${what}: it took ${Date.now() - at} ms`);
+    }
     put('top/b/.claude/skills/sk/SKILL.md', '---\nname: sk\ndescription: W10\nhooks: x\n---\nW95'); put('top/b/.claude/commands/c.md', 'W11'); put('top/b/.claude/agents/g.md', '---\ndescription: "W12"\n---\nW95');
     ok(says({ alone: true, tools: true }) === 'W4 W5 W6 W10 W11 W12' && says({ alone: true }) === 'W4 W5 W6', `skills: ${says({ alone: true, tools: true })}`);
     fs.rmSync(`${b}/CLAUDE.local.md`); put('top/b/CLAUDE.local.md', 'x'.repeat(50000));

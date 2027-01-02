@@ -4150,11 +4150,11 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       // Codex says so before it shortens its conversation in the middle of a turn, and after.
       if (argv.includes('PreCompact') || argv.includes('PostCompact')) { if (ctx.task && !ctx.crew && o.codexCompacts) o.codexCompacts(ctx.task, argv.includes('PreCompact')); return { out: '', code: 0 }; }
       const text = ctx.task && !ctx.crew && o.takeInbox ? o.takeInbox(ctx.task, false, argv.includes('PreToolUse')) : '', at = argv.indexOf('--path');
-      const near = at > 0 && ctx.task && !ctx.crew && o.folderNear ? o.folderNear(ctx.task, [String(argv[at + 1] || '')]) : ''; // (what the folder of the file it read says: src/folder-words.js)
+      const near = at > 0 && ctx.task && !ctx.crew && o.folderNear ? o.folderNear(ctx.task, String(argv[at + 1] || ''), text ? inboxWords(text).length + 2 : 0) : ''; // (what the folder of the file it read says: src/folder-words.js)
       const got = text ? { got: o.handings() } : {};
       if (!argv.includes('--hook')) return { out: text || 'No new messages.', code: 0, ...got };
       if (argv.includes('PreInvocation')) return { out: text ? JSON.stringify({ injectSteps: [{ userMessage: inboxWords(text) }] }) : '', code: 0, ...got }; // Antigravity's
-      return { ...got, out: text || near ? JSON.stringify({ hookSpecificOutput: { hookEventName: argv.includes('PreToolUse') ? 'PreToolUse' : 'PostToolUse', additionalContext: [near, text && inboxWords(text)].filter(Boolean).join('\n\n') } }) : '', code: 0 };
+      return { ...got, out: text || near ? JSON.stringify({ hookSpecificOutput: { hookEventName: argv.includes('PreToolUse') ? 'PreToolUse' : 'PostToolUse', additionalContext: [text && inboxWords(text), near].filter(Boolean).join('\n\n') } }) : '', code: 0 };
     }
     // A message to another task: the user's words from a script, or from a task, a job for it or
     // the result of one (it's told who sent it and answers with pyl agents message). reply: the old name.

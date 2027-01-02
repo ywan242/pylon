@@ -69,9 +69,10 @@ settings only (`--setting-sources user`: `THEIRS`, src/claude.js). Pylon's hooks
 
 - The words of the folder Pylon hands over itself (`src/folder-words.js`): `CLAUDE.md`, `CLAUDE.local.md` and
   `.claude/rules` there and in the folders above, with its instructions; a subfolder's, and rules for certain files, with the
-  step that reads such a file (the hook of `pyl tasks inbox`). Over 40,000 bytes a file is named, to be read.
+  step that reads such a file (the hook of `pyl tasks inbox`; a message goes first, and what doesn't fit comes with the next). Over 40,000 bytes a file is named, to be read.
 - Skills, commands and subagents kept there are named as files once the agent has Claude Code's own tools (`pyl tools
   workflow`). Their words work; hooks in them don't.
+- Claude Code's own subagents don't get any of it by themselves: the agent tells them.
 - A link to another folder, or an import from outside the one it starts in, isn't followed.
 - An agent that changes Pylon gets only what its copy of the source says.
 - What no longer counts for Pylon's agents: hooks, settings and allowed commands a user keeps in a project's own `.claude`.

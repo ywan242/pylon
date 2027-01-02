@@ -21,7 +21,7 @@ const FOLDER = require('./folder-words');
 //   ground: wsOfTask isSetup trace isQuitting ACTIVE FAST_MODEL sendPages
 //   improve-main: improvePrompt
 //   main: workspaces pylon conns settings
-//   messages-main: saveNow HOOK_MS partOf GOES_ON awaits
+//   messages-main: saveNow HOOK_MS HOOK_MAX partOf GOES_ON awaits
 //   pins-main: pinsSystem
 //   projects-main: projectOf projects hasCopy onProject products accessConns
 //   run-main: taskRunners thinksWith
@@ -29,12 +29,12 @@ const FOLDER = require('./folder-words');
 //   window-main: usedThere
 //   workspaces-main: buildsPylon improverOf ofPylon
 let workspaces, pylon, wsOfTask, buildsPylon, conns, isSetup, memRead, trace, taskRunners, isQuitting, saveNow, thinksWith,
-  HOOK_MS, partOf, GOES_ON, ACTIVE, memPlain, memWrite, FAST_MODEL, settings, agentTeam, usedThere, improverOf, improvePrompt,
+  HOOK_MS, HOOK_MAX, partOf, GOES_ON, ACTIVE, memPlain, memWrite, FAST_MODEL, settings, agentTeam, usedThere, improverOf, improvePrompt,
   agentsLive, projectOf, projects, hasCopy, onProject, ofPylon, products, accessConns, sendPages, cardsWait, awaits, pinsSystem;
 function take(o) {
   ({ workspaces = workspaces, pylon = pylon, wsOfTask = wsOfTask, buildsPylon = buildsPylon, conns = conns, isSetup = isSetup,
     memRead = memRead, trace = trace, taskRunners = taskRunners, isQuitting = isQuitting, saveNow = saveNow,
-    thinksWith = thinksWith, HOOK_MS = HOOK_MS, partOf = partOf, GOES_ON = GOES_ON, ACTIVE = ACTIVE, memPlain = memPlain,
+    thinksWith = thinksWith, HOOK_MS = HOOK_MS, HOOK_MAX = HOOK_MAX, partOf = partOf, GOES_ON = GOES_ON, ACTIVE = ACTIVE, memPlain = memPlain,
     memWrite = memWrite, FAST_MODEL = FAST_MODEL, settings = settings, agentTeam = agentTeam, usedThere = usedThere,
     improverOf = improverOf, improvePrompt = improvePrompt, agentsLive = agentsLive, projectOf = projectOf, projects = projects,
     hasCopy = hasCopy, onProject = onProject, ofPylon = ofPylon, products = products, accessConns = accessConns,
@@ -93,13 +93,14 @@ const startsIn = (t) => { const im = improverOf(t); return im ? im.src : t.sessi
 const folderCounts = (t) => !buildsPylon(t) || !!improverOf(t);
 function folderSays(t) { try { return !folderCounts(t) ? '' : FOLDER.start(startsIn(t), { alone: buildsPylon(t), tools: !!t.allTools }); } catch (e) { console.error('What its folder says:', e.message); return ''; } }
 const folderTold = new Map(); // task id → { of: its conversation, files: what it was told in it since it was last shortened }
-function folderNear(id, files) {
+// used: how much of what goes along with a step is taken already (a message).
+function folderNear(id, file, used) {
   const t = conns.task(id);
   if (!t || t.agent !== 'claude' || !folderCounts(t)) return '';
   let had = folderTold.get(id);
   if (!had || (had.of && had.of !== t.session)) folderTold.set(id, had = { files: new Set() });
   had.of = t.session;
-  try { return files.map((f) => FOLDER.near(startsIn(t), f, had.files, { alone: buildsPylon(t) })).filter(Boolean).join('\n\n'); } catch (e) { console.error('What its folder says:', e.message); return ''; }
+  try { return FOLDER.near(startsIn(t), file, had.files, { alone: buildsPylon(t), room: HOOK_MAX - used }); } catch (e) { console.error('What its folder says:', e.message); return ''; }
 }
 function instructions(task) {
   let idx = ''; try { idx = pylon ? pylon.skillIndex({ task: task.id, who: 'Pylon' }) : ''; } catch (e) { /* without */ }
