@@ -8,8 +8,8 @@ const path = require('path');
 const fs = require('fs');
 const SOUNDS = require('./sounds');
 const { picture } = require('./convert');
+const PLACE = require('./maker-place');
 const { HERE } = require('./where');
-const os = require('os');
 // Handed in (main.js, give):
 //   ai-main: claudeDefaultModel agentName
 //   asks-main: approve
@@ -136,8 +136,9 @@ async function imageEdit(rest, flag, ctx) {
   let out = flag('out') ? (path.isAbsolute(flag('out')) ? flag('out') : path.join(base, flag('out'))) : '';
   if (out) pylon.mayReach(out, ctx, true);
   if (!out && !inPlace) out = IMAGES.fresh(`${stem}-edited.png`);
-  if (inPlace) out = path.join(os.tmpdir(), `pylon-edit-${Date.now()}.png`);
+  let dir = '';
   try {
+    if (inPlace) { dir = PLACE.folder('pylon-edit-'); out = path.join(dir, 'edit.png'); }
     const r = await images.make(prompt, out, { like: src, edit: true, with: want, signal: ctx.signal });
     if (!inPlace) return { out: `Edited with ${r.name} in ${Math.round(r.ms / 1000)} s: ${r.file}`, code: 0 };
     // Over the original, in its own format.
@@ -148,9 +149,8 @@ async function imageEdit(rest, flag, ctx) {
       const c = require('child_process').spawnSync(...picture(r.file, src, { kind: fmt }), { encoding: 'utf8' });
       if (c.status !== 0) { fs.copyFileSync(r.file, stem + path.extname(r.file)); return { out: `Edited with ${r.name}, but couldn't save it as ${fmt}: it's at ${stem + path.extname(r.file)}.`, code: 1 }; }
     }
-    try { fs.rmSync(r.file, { force: true }); } catch (e) { /* gone */ }
     return { out: `Edited with ${r.name} in ${Math.round(r.ms / 1000)} s, over ${src}.`, code: 0 };
-  } catch (e) { return { out: e.message, code: 1 }; }
+  } catch (e) { return { out: e.message, code: 1 }; } finally { if (dir) PLACE.gone(dir); }
 }
 // What the projects' agents wrote of their tools: its own project's, and the other projects' in its workspace.
 function toolParts(id) {

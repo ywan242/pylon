@@ -9,6 +9,7 @@
 const fs = require('fs');
 const KEEP = require('./keep');
 const AS = require('./convert');
+const PLACE = require('./maker-place');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
@@ -317,7 +318,7 @@ class Files extends EventEmitter {
         // Pages that are pictures of text (a scan): looked at.
         const scans = pages.map((t, i) => (t.replace(/\s+/g, '').length < 30 ? i + 1 : 0)).filter(Boolean).slice(0, LOOK_PAGES);
         if (scans.length && this.o.look) {
-          const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'pyl-pages-'));
+          const tmp = PLACE.folder('pyl-pages-');
           try {
             const made = await AS.pdfPages(abs, tmp, scans);
             const seen = await this.see(made.map((f) => ({ src: f, ready: true })));
@@ -374,7 +375,7 @@ class Files extends EventEmitter {
   // Each is made a JPEG of at most 2000 px first (HEIC and TIFF too), unless it's ready.
   async see(list) {
     if (!this.o.look || !list.length) return list.map(() => '');
-    const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'pyl-look-'));
+    const tmp = PLACE.folder('pyl-look-');
     const out = [];
     try {
       const imgs = [];

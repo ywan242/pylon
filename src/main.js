@@ -392,6 +392,7 @@ async function start() {
   // kept where they were in the list.
   const built = conns.tasks.filter((t) => t.build && !t.under);
   if (built.length) { for (const t of built) Object.assign(t, { build: false, hidden: false }); conns.saveTasks(); }
+  require('./maker-place').setUp(app.getPath('userData')); // (on a server; before all who make something there, as it empties what was left)
   workspaces = new Workspaces(file('workspaces.json'), filesRoot);
   give({ workspaces });
   MEM.moveOld(app.getPath('userData'), workspaces.list().map((w) => memPath(w.id)));
@@ -625,7 +626,6 @@ async function start() {
   // Setup (Settings › Tools and the agents' Install): a tool installed changes what agents find.
   let agentsWere = '';
   setTimeout(() => { updateAgents(); setInterval(updateAgents, 3600 * 1000); }, 60 * 1000);
-  require('./maker-place').setUp(app.getPath('userData')); // (on a server; before either, as it empties what was left)
   sounds = SOUNDS.setUp({ findCodex, codexAuth, liveModel: codexLiveModel });
   give({ sounds });
   images = IMAGES.setUp({ findCodex, codexAuth, liveModel: codexLiveModel, findAgy, agyAuth, settings });

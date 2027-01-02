@@ -2,7 +2,6 @@
 const { loadHtml } = require('./draw-page');
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
 const { execFile } = require('child_process');
 const { dialog, app, shell } = require('electron');
 const DX = require('./design-export');
@@ -11,6 +10,7 @@ const NF = require('./note-files');
 const THEIRS = require('./theirs');
 const { shotFile } = require('./shots');
 const { toWord } = require('./convert');
+const PLACE = require('./maker-place');
 // Handed in (main.js, give):
 //   ground: safeName withCsp file
 let safeName, withCsp, file;
@@ -43,11 +43,12 @@ async function exportNote(rel, as, out, store) {
   if (as === 'html') { fs.writeFileSync(out, noteHtml(rel, store)); return out; }
   if (as === 'pdf') { const buf = await renderNote(rel, (w) => w.webContents.printToPDF({ printBackground: true, pageSize: 'A4', margins: { marginType: 'default' } }), store); fs.writeFileSync(out, buf); return out; }
   if (as === 'docx') {
-    const tmp = path.join(os.tmpdir(), `pyl-note-${process.pid}-${Date.now()}.html`);
-    const pics = require('./note-word').pictures();
-    fs.writeFileSync(tmp, noteHtml(rel, store, pics.mark));
-    try { await toWord(tmp, out); await pics.into(out); }
-    finally { try { fs.unlinkSync(tmp); } catch (e) { /* gone */ } }
+    const dir = PLACE.folder('pyl-note-'), tmp = path.join(dir, 'note.html');
+    try {
+      const pics = require('./note-word').pictures();
+      fs.writeFileSync(tmp, noteHtml(rel, store, pics.mark));
+      await toWord(tmp, out); await pics.into(out);
+    } finally { PLACE.gone(dir); }
     return out;
   }
   throw new Error('Export as pdf, docx, md or html.');

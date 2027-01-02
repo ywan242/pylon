@@ -12,6 +12,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const CONVERT = require('./convert');
+const PLACE = require('./maker-place');
 
 const DIR = 'files';
 const SIDE = 2400; // a picture's longest side here; larger is made smaller
@@ -126,7 +127,7 @@ const ran = ([cmd, args]) => spawnSync(cmd, args, { encoding: 'utf8', timeout: 6
 function look(file) { const i = CONVERT.readInfo(ran(CONVERT.info(file)).stdout); return { w: i.w, h: i.h, clear: i.alpha }; }
 // A copy of a picture as another kind, no larger than side; in a folder of its own. '': it couldn't be.
 function made(file, kind, side) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pyl-pic-')), to = path.join(dir, 'p.' + kind), { w, h } = look(file);
+  const dir = PLACE.folder('pyl-pic-'), to = path.join(dir, 'p.' + kind), { w, h } = look(file);
   const r = ran(CONVERT.picture(file, to, { ...(kind === 'jpg' ? { kind: 'jpeg', quality: 85 } : { kind: 'png' }), ...(Math.max(w, h) > side && { side }) }));
   if (!r.status && fs.existsSync(to)) return to;
   fs.rmSync(dir, { recursive: true, force: true });
@@ -145,7 +146,7 @@ function put(store, rel, src, label) {
       if (!st.size) throw new Error(`${path.basename(from)} is empty.`);
     } else {
       if (!src.bytes || !src.bytes.length) throw new Error('There’s nothing in it.');
-      temp = fs.mkdtempSync(path.join(os.tmpdir(), 'pyl-put-')); from = path.join(temp, 'in');
+      temp = PLACE.folder('pyl-put-'); from = path.join(temp, 'in');
       fs.writeFileSync(from, src.bytes);
     }
     const as = path.basename(src.name || src.file || 'Picture'), kind = picKind(headOf(from));
