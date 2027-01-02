@@ -8,6 +8,7 @@
 const path = require('path');
 const { execFile } = require('child_process');
 const { parseOut, errorOf, python } = require('./dash-run');
+const { own } = require('./python-own');
 const BELT = require('./seatbelt');
 
 const RUN_MS = 60000, MAX_OUT = 4 * 1024 * 1024;
@@ -64,7 +65,7 @@ function makeBoxes(o) {
     const r = o.run([conn.id], `mail (${conn.name}'s function)`, 'Pylon', { task: ctx.task || '' }, true);
     try {
       const env = Object.assign({ PATH: '/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin', HOME: require('os').homedir(), LANG: 'en_US.UTF-8', PYL_SINCE: String(since || 0) }, r.env, bin === process.execPath ? { ELECTRON_RUN_AS_NODE: '1' } : {});
-      const out = await new Promise((res) => execFile(...BELT.wrap(bin, [f.file, ...args], o.box(o.wsOf(ctx), ctx)), { cwd: path.dirname(f.file), env, timeout: RUN_MS, maxBuffer: MAX_OUT, killSignal: 'SIGKILL' }, (e, stdout, stderr) => res({ e, stdout: String(stdout || ''), stderr: String(stderr || '') })));
+      const out = await new Promise((res) => execFile(...BELT.wrap(bin, ext === '.py' ? own(f.file, args) : [f.file, ...args], o.box(o.wsOf(ctx), ctx)), { cwd: path.dirname(f.file), env, timeout: RUN_MS, maxBuffer: MAX_OUT, killSignal: 'SIGKILL' }, (e, stdout, stderr) => res({ e, stdout: String(stdout || ''), stderr: String(stderr || '') })));
       const used = r.end() || {};
       if (used.out) throw new Error(`${conn.name} needs the user to sign in.`);
       if (out.e) throw new Error(out.e.killed ? 'It took over a minute.' : errorOf(out.stderr) || 'It ended with an error.');

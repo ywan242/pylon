@@ -2873,7 +2873,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (!f) return { out: `${conn.name} has no function “${fn}”. It has:\n${listing}`, code: 64, nofn: true };
     if (!start) return { out: `pyl run ${conn.id} ${fn} runs ${f.file}`, code: 0 };
     const r = await runStart(conn.id, `${fn} (${conn.id}'s function)`, who, ctx);
-    if (r.run) r.run.cmd = [FN_EXT[path.extname(f.file)], f.file];
+    if (r.run) r.run.cmd = [FN_EXT[path.extname(f.file)], ...(path.extname(f.file) === '.py' ? require('./python-own').own(f.file) : [f.file])];
     return r;
   }
 

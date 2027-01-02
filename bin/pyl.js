@@ -144,6 +144,7 @@ function commandFor(args) {
   const first = args[0] || '';
   const ext = path.extname(first);
   // A script file by its kind (python3 x.py), unless the caller named the program itself.
+  if (ext === '.py' && fs.existsSync(first)) return ['python3', ...require('../src/python-own.js').own(first, args.slice(1))];
   if (RUNNERS[ext] && fs.existsSync(first)) return [...RUNNERS[ext].split(' '), ...args];
   return args;
 }
