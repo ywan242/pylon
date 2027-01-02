@@ -21,6 +21,11 @@ RestartSec=1
 TimeoutStartSec=150
 # Only Pylon is stopped: its agents work on, each under a holder (docs/RUNS.md), and the next one takes them up.
 KillMode=process
+# When memory runs out Pylon is stopped last (src/memory-order.js). Groups of its own: pylon, where it starts, and agents,
+# which pylon-root makes, with a limit.
+OOMScoreAdjust=-500
+Delegate=yes
+DelegateSubgroup=pylon
 TimeoutStopSec=40
 # An agent's program that takes all the memory is stopped alone, not Pylon with it.
 OOMPolicy=continue

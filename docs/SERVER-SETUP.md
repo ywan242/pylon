@@ -42,6 +42,24 @@ never tried again, and Settings says so. So does one that crashes.
   watched is seen when it's opened.
 - Files are written through to the disk (`sync`) before they're relied on. A power cut right after a setup left them empty.
 
+## When memory runs out
+
+The kernel stops what has the highest number first (`oom_score_adj`), and of those the biggest (`src/memory-order.js`):
+
+| Number | What |
+|---|---|
+| 600 | agents' commands, what Pylon runs of theirs (products, tiles, watches), converters, terminals in Pylon |
+| 300, 200 | websites, and Chromium's graphics process |
+| 100 | agents' programs |
+| -500 | Pylon, the holders, the watchdog, the screen |
+
+Agents and all they run are in a group with a limit: all memory minus 1700 MB, at least half, and 1 GB of swap. Pylon has
+the group beside it. `pylon-root start` makes them (`groups`), from the first start with this version's `pylon.service` on.
+Without them agents start all the same, with no limit together, and the log says so once.
+
+An agent's command in its sandbox can't write any of it. What runs outside one (an agent's own program, its MCP servers) can
+go to Pylon's group, where there's no limit, or give itself Pylon's number; it can't raise the limit or turn it off.
+
 ## Its signature
 
 A server takes only a build signed by whoever releases Pylon, for that version and that kind of machine. Without one, or

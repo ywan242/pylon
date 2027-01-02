@@ -10,5 +10,7 @@ Environment=XAUTHORITY=/run/pylon-screen/auth
 ExecStartPre=/bin/sh -c 'touch $XAUTHORITY; xauth -q add :90 . $(mcookie)'
 ExecStart=/usr/bin/Xvfb :90 -screen 0 3840x2400x24 -auth /run/pylon-screen/auth -nolisten local -nolisten tcp
 ExecStartPost=/bin/sh -c 'for i in $(seq 1 50); do [ -S /tmp/.X11-unix/X90 ] && exit 0; sleep 0.1; done; exit 1'
+# As Pylon itself: without its screen it ends.
+OOMScoreAdjust=-500
 Restart=always
 RestartSec=1
