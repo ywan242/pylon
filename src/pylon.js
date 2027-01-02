@@ -5309,7 +5309,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     if (options.length > 4) throw new Error(`Give at most four answers: the most likely ones (the user can always type their own).\n${ASK_USAGE}`);
     if (new Set(options.map((o) => o.label.toLowerCase())).size !== options.length) throw new Error('Two answers have the same words: make each one different.');
     const on = (ctx.task && o.askStands && o.askStands(ctx.task)) || {};
-    if (on.back) return { out: `${on.back} took the question back, so it needs no answer: don't ask it. Go on.`, code: 0 };
+    if (on.back) return { out: `Not asked: ${on.back} took its question back, so that one needs no answer. Is this about something else? Then ask it again. If not, go on.`, code: 0 };
     // On a job another agent gave it: that one's to answer, or to ask the user.
     const lead = ctx.task && o.askWhom ? o.askWhom(ctx.task) : '';
     if (lead) {
@@ -5325,6 +5325,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const r = await askUser({ task: ctx.task || '', who, question, options, multi, keep: !!ctx.task, things: about ? about.things : [], files: about ? about.files : [], for: on.id });
     if (ctx.onResume) ctx.onResume();
     if (r && r.none) return { out: ctx.task ? 'No answer yet. The question stays open on its card, and the answer comes to you as a message: don\'t ask again. Go on with what doesn\'t need it, or finish. No longer needed: pyl ask --cancel.' : 'No answer from the user yet (the question ran out of time). That isn\'t a no: ask again later.', code: 6 };
+    if (r && r.went) return { out: `${r.by} took its question back, so this one went too, without an answer. Was it about something else? Then ask it again. If not, go on.`, code: 0 };
     if (r && r.back) return { out: `${r.by || 'You'} took this question back, so it needs no answer: don't ask it again. Go on.`, code: 0 };
     const them = (r && r.by) || 'The user';
     if (!r || r.skipped) return { out: them + ' skipped the question. Don\'t ask it again: go on with your best judgment, and say in your reply what you assumed.', code: 0 };

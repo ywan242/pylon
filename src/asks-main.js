@@ -437,12 +437,12 @@ function cardFront(id, q) {
 const frontOf = (id) => { const f = fronts.get(id); if (f && Date.now() - f.at > 15000) fronts.delete(id); return fronts.get(id) || null; };
 const tookBack = (task, id, kind) => { if (needsPast) needsPast.went(task, id, 'back'); cardLog(task, id, kind, 'taken back'); };
 const cardBack = (task, q) => { tookBack(task, q.id, q.type); dropAsk(task, q.id); };
-// Its question to the user that stands for another agent's, which that one (by) took back. → whether there was one
-function passedBack(task, asked, by) {
-  const l = asks.line(task).filter((q) => q.for === asked);
-  for (const q of l) if (q.left) cardBack(task, q); else answer(q.id, 'back', { by });
-  if (l.length) sendPages('tasks', null);
-  return l.length > 0;
+// Its question to the user that stands for another agent's, which that one (by) took back. → whether no command waited for it
+function passedBack(task, q, by) {
+  const left = !!q.left;
+  if (left) cardBack(task, q); else answer(q.id, 'back', { by, went: true });
+  sendPages('tasks', null);
+  return left;
 }
 // pyl ask --cancel: the agent takes one back (its words), or all of its questions (an approval only by its words).
 // live: also a question a command of its still waits for (in the background, say).
@@ -612,7 +612,7 @@ function askUser({ task, who, question, options, multi, ms, auto, keep, things, 
       if (stays) { q.left = true; q.ran = false; sendPages('tasks', null); } else if (q && (!isQuitting() || c !== 'gone')) { dropAsk(task, id); sendPages('tasks', null); }
       waitDone(task, ran);
       // Who answered, when it's a guest.
-      if (c === 'back') return resolve({ back: true, by: values.by });
+      if (c === 'back') return resolve({ back: true, by: values.by, went: values.went });
       const g = q && guestsAsk(conns.task(task), q), by = values && values.by ? { by: values.by } : g ? { by: q.who.name } : {};
       if (c !== 'answer' || !values) return resolve(c === 'timeout' || c === 'gone' ? { none: true } : g ? { skipped: true, picked: [], ...by } : null);
       const names = new Set(opts.map((o) => o.label));

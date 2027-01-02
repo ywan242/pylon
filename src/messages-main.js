@@ -484,16 +484,19 @@ function askOver(l, from, to) {
   if (t) conns.updateTask(to, { asked: (t.asked || []).filter((x) => !is(x)) });
 }
 // What it asks now stands for a question it was asked, when its turn is on that alone and it owes no other answer: → { id: that one's,
-// back: whoever asked took it back since }, or null: it can't be told.
+// back: whoever asked took it back since (said once: asked again, it's about something else) }, or null: it can't be told.
 function askStands(id) {
   const t = conns.task(id) || {}, owes = t.owes || [], now = (at) => !!t.turnAt && at >= t.turnAt - 1000;
   const l = (t.steps || []).filter((s) => s.kind === 'you' && !s.news && !s.wait && !s.answer && s.by !== 'pylon' && now(s.at)), q = l[0];
   if (l.length > 1 || (q && !q.asks)) return null;
-  if (q && q.back && !owes.length) return { id: q.asks, back: q.from.name };
+  if (q && q.back === true && !owes.length) {
+    conns.updateTask(id, { steps: t.steps.map((s) => (s === q ? Object.assign({}, s, { back: 'said' }) : s)) });
+    return { id: q.asks, back: q.from.name };
+  }
   return owes.length === 1 && (q ? owes[0].id === q.asks : now(owes[0].told || 0)) ? { id: owes[0].id } : null; // (none: Pylon reminded it)
 }
 // pyl ask --cancel, of one that went to an agent: not read yet, it never comes. Passed on to the user or another agent: that one
-// goes too. → [{ ask, read: by whom, when it was, card: what it had made of it went }]
+// goes too, and the agent hears which. It asked more than one thing in that turn: which is which can't be told, so all stay. → [{ ask, read: by whom, when it was, card: what it had made of it went }]
 function askBack(id, words, one) {
   const w = String(words || '').trim().toLowerCase(), l = ((conns.task(id) || {}).asked || []).filter((x) => (one ? x.id === one : x.ask.toLowerCase().includes(w)));
   return l.map((x) => {
@@ -503,10 +506,20 @@ function askBack(id, words, one) {
     if (!a || gone) return { ask: x.ask, read: '' };
     const b = conns.task(x.to), its = (s) => (s.asks === x.id && s.kind !== 'sent' ? Object.assign({}, s, { back: true }) : s);
     conns.updateTask(x.to, { steps: (b.steps || []).map(its), queue: (b.queue || []).map(its) });
-    const on = (a.asked || []).filter((y) => y.for === x.id), card = passedBack(x.to, x.id, taskName(conns.task(id)));
-    for (const y of on) askBack(x.to, '', y.id);
-    return { ask: x.ask, read: taskName(a), card: card || !!on.length };
+    const on = (a.asked || []).concat(asks.line(x.to)).filter((y) => y.for === x.id), y = on.length === 1 && on[0];
+    if (y) {
+      if (y.to) askBack(x.to, '', y.id);
+      if (y.to || passedBack(x.to, y, taskName(conns.task(id)))) wentToo(x, y, id);
+    }
+    return { ask: x.ask, read: taskName(a), card: !!y };
   });
+}
+// No command of its waited for that one, so it's told: it may have been about something of its own.
+function wentToo(x, y, by) {
+  const a = conns.task(x.to), name = taskName(conns.task(by)), text = `Pylon: ${name} took its question back, so “${y.ask}” went too.`;
+  if (askOff(a) || guestGone(y.who, a)) return;
+  const full = `[From Pylon, not the user] “${name}” took back its question “${x.ask}”. Yours, “${y.ask}”, was taken for the same one, so it's gone too, without an answer.\n\n[Was it about something else? Ask it again. If not, there's nothing to do: say so in a few words.]`, m = { text, by: 'pylon', forWho: y.who || null };
+  try { if (busyTask(a.id)) toQueue(a.id, Object.assign({ full }, m)); else runTask(a, full, false, Object.assign(m, a.assistant ? { reach: a.reach } : {})); } catch (e) { console.error('A question that went with another:', e.message); }
 }
 // Its turn is over and a question to it has no answer: it's reminded, once. Still none: the one that asked goes on without. Not
 // while it finds out: its own question to the user or another agent is open, or one it wrote to is at it.
