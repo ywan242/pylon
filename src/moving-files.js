@@ -128,7 +128,7 @@ const safe = (p) => typeof p === 'string' && !!p && !path.isAbsolute(p) && !p.in
 
 // What came, put in root. blob(h) → the file it's kept in. asideDir: what was there goes here, under the same path.
 // Done again after it was cut off, it ends the same: what's in place already is left.
-async function put(root, steps, came, blob, asideDir, priv) {
+async function put(root, steps, came, blob, asideDir, priv, off) {
   const aside = (rel) => {
     const from = path.join(root, rel);
     let to = path.join(asideDir, rel);
@@ -140,6 +140,7 @@ async function put(root, steps, came, blob, asideDir, priv) {
   let n = 0;
   for (const x of steps) {
     if (++n % 50 === 0) await new Promise((r) => setImmediate(r)); // (Pylon goes on meanwhile)
+    if (off && off()) return;
     if (!safe(x.p) || (x.to && !safe(x.to))) throw new Error(`Not a path in the folder: ${x.p}`);
     if (x.do === 'gone') { const d = await sumAt(path.join(root, x.p)); if (d) aside(x.p); continue; }
     const f = came[x.p], to = path.join(root, x.to);
@@ -158,6 +159,15 @@ async function put(root, steps, came, blob, asideDir, priv) {
     } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
   }
 }
+// Called off: what put brought is taken out again where it's still as it came, and what was there comes back.
+async function undo(root, steps, came, asideDir) {
+  for (const x of steps.slice().reverse()) {
+    const at = path.join(root, x.to || x.p), was = path.join(asideDir, x.to || x.p);
+    if (x.do !== 'gone') { const now = await sumAt(at); if (now && now !== came[x.p].h) continue; fs.rmSync(at, { force: true }); }
+    if (!fs.existsSync(at) && await sumAt(was)) { fs.mkdirSync(path.dirname(at), { recursive: true }); fs.cpSync(was, at, { recursive: true, verbatimSymlinks: true }); }
+    for (let d = path.dirname(at); d.length > root.length; d = path.dirname(d)) { try { fs.rmdirSync(d); } catch (e) { break; } } // (folders it made, when nothing's in them)
+  }
+}
 async function sumAt(p) {
   let st;
   try { st = await fs.promises.lstat(p); } catch (e) { return ''; }
@@ -168,4 +178,4 @@ async function sumAt(p) {
 const bytes = (files) => Object.values(files).reduce((n, f) => n + f.s, 0);
 const size = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 
-module.exports = { list, plan, put, sumFile, sumAt, bytes, size, safe, mayHoldKey, hashOf, AGAIN };
+module.exports = { list, plan, put, undo, sumFile, sumAt, bytes, size, safe, mayHoldKey, hashOf, AGAIN };
