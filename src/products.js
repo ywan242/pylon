@@ -14,6 +14,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const BELT = require('./seatbelt');
+const ORDER = require('./memory-order');
 const KEEP = require('./keep');
 const { serveFile, TYPES, mediaType } = require('./serve-file');
 
@@ -252,7 +253,7 @@ class Products {
       if (l.web) l.port = await this.port(v.id.replace(/-try$/, ''));
       const env = Object.assign({}, await this.o.env(), { PYL_PRODUCT: '1' }, l.web ? { PORT: String(l.port), HOST: '127.0.0.1', BROWSER: 'none' } : {});
       if (l.stopped) throw err('Stopped.');
-      const [bin, args] = BELT.wrap('/bin/bash', ['-c', v.run], Object.assign({ noOpen: true }, this.o.rules(id)));
+      const [bin, args] = ORDER.command(BELT.wrap('/bin/bash', ['-c', v.run], Object.assign({ noOpen: true }, this.o.rules(id))));
       l.proc = spawn(bin, args, { cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) { gone(); throw e; }
     const add = (d) => { l.log = (l.log + d).slice(-8000); };

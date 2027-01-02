@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const { fork } = require('child_process');
+const ORDER = require('./memory-order');
 
 const MEMORY = 2048, TIME = 60000, UNPACKED = 400 * 1024 * 1024;
 const NOT = 'That sheet can’t be shown here.';
@@ -13,7 +14,8 @@ const NOT = 'That sheet can’t be shown here.';
 // name, title: the file's) }. → the table, or { sheet, many, data } with the file's contents, for a PDF the page it's printed from
 function read(a) {
   return new Promise((ok, no) => {
-    const kid = fork(__filename, [], { execPath: process.execPath, execArgv: [`--max-old-space-size=${MEMORY}`], env: { ELECTRON_RUN_AS_NODE: '1', TZ: process.env.TZ || '', LANG: process.env.LANG || '' }, serialization: 'advanced', stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+    const [execPath, execArgv] = ORDER.command([process.execPath, [`--max-old-space-size=${MEMORY}`]]);
+    const kid = fork(__filename, [], { execPath, execArgv, env: { ELECTRON_RUN_AS_NODE: '1', TZ: process.env.TZ || '', LANG: process.env.LANG || '' }, serialization: 'advanced', stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
     const done = (fn, x) => { clearTimeout(timer); kid.kill('SIGKILL'); fn(x); };
     const timer = setTimeout(() => done(no, new Error(NOT)), TIME);
     kid.once('message', (r) => (r.error ? done(no, new Error(NOT)) : done(ok, r.is)));

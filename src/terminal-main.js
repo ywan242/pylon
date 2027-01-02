@@ -7,6 +7,7 @@ const { spawn, execFile } = require('child_process');
 const crypto = require('crypto');
 const SAID = require('./suggested');
 const TTY = require('./terminal'); // how a terminal is opened, on a Mac and on Linux
+const ORDER = require('./memory-order');
 const { runFor, runBegun } = require('../ui/pages/steps.js');
 // Handed in (main.js, give):
 //   asks-main: needsMoved
@@ -212,7 +213,7 @@ function localTermStart(taskId, cols, rows) {
     ? `setopt no_bang_hist; __pylon_done(){ printf '\\033]7770;${tm.word};%s\\007' "$?"; }; precmd_functions=(__pylon_done $precmd_functions); __pylon_run(){ printf '\\033]7772;${tm.word}\\007'; }; preexec_functions+=(__pylon_run); setopt interactive_comments`
     : `set +H; __pylon_done(){ printf '\\033]7770;${tm.word};%s\\007' "$?"; }; PROMPT_COMMAND="__pylon_done\${PROMPT_COMMAND:+;$PROMPT_COMMAND}"${TTY.tells(sh) ? `; PS0='\\033]7772;${tm.word}\\007'` : ''}`;
   const cmd = `stty cols ${tm.cols} rows ${tm.rows} 2>/dev/null; exec ${shq(sh)} -l`;
-  const proc = spawn(...TTY.open(cmd),
+  const proc = spawn(...TTY.open(ORDER.line(cmd)),
     { cwd: pylon.taskDir(taskId), env: Object.assign({}, process.env, { TERM: 'xterm-256color' }, TTY.env()), stdio: ['pipe', 'pipe', 'pipe'] });
   tm.proc = proc;
   tm.zsh = /zsh$/.test(sh);

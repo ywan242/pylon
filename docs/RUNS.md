@@ -16,6 +16,8 @@ files in `<Pylon's data>/runs/<run>/`; the top of `holder.js` lists them. There 
   `pyl`, in Pylon's data folder, which no agent can read.
 - The program writes to pipes, not to the file: Codex's sandbox closes Pylon's folder, and node ends at once when its
   output is a file it may not look at.
+- On a server the program and all it runs are in a group with a limit on memory, and are stopped before Pylon when that runs
+  out (`src/memory-order.js`, SERVER-SETUP.md). The holder isn't in it. An agent sees a command of its end with code 137.
 - `task.run` says which run a task has. The folder goes when the turn is over.
 
 A holder ends its program by itself when its folder is gone, when no Pylon has been there for 24 hours, or when a Pylon

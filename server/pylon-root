@@ -111,23 +111,51 @@ tend() {
   if [ -n "$(word next)" ] && { quiet || old "$D/next" $WAIT; }; then say "Restarting into Pylon $(word next)."; systemctl try-restart pylon; fi
 }
 
+G=/sys/fs/cgroup/system.slice/pylon.service # its processes, and the two groups in it
+holder() { tr '\0' ' ' 2>/dev/null < "/proc/$1/cmdline" | grep -q '/src/holder\.js '; }
 # What the Pylon before left running, but for agents at work: those are each under a holder (src/holder.js).
 leftover() {
   local p c
-  for p in $(cat /sys/fs/cgroup/system.slice/pylon.service/cgroup.procs 2>/dev/null); do
+  for p in $(find $G -name cgroup.procs -exec cat {} + 2>/dev/null); do
     c=$p
     while [ "${c:-0}" -gt 1 ]; do
       [ "$c" = $$ ] && continue 2
-      tr '\0' ' ' 2>/dev/null < "/proc/$c/cmdline" | grep -q '/src/holder\.js ' && continue 2
+      holder "$c" && continue 2
       c=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$c/status" 2>/dev/null)
     done
     kill -9 "$p" 2>/dev/null
   done
 }
 
+# Agents and all they run have a limit together, so that Pylon keeps its share when they want too much (src/memory-order.js).
+# All memory but 1700 MB, and never under half: on 4 GB, the only size it was measured on, ten agents at work lost nothing by
+# it, and with one of them taking all it could Pylon still answered within half a second. Of swap 1 GB, as measured too.
+# Root's, so no agent raises it (started, too). Each start makes them again. Never in the way of a start.
+groups() {
+  local all swap most keep p i
+  # (A service from before this has no group for Pylon itself: with these there it couldn't start.)
+  [ "$(systemctl show -p DelegateSubgroup --value pylon 2>/dev/null)" = pylon ] && [ -d $G ] || return 0
+  mkdir -p $G/pylon $G/agents
+  # Agents begun under such a service are in neither, and as long as one is, there can be no limits.
+  for i in 1 2 3 4 5; do
+    [ -n "$(cat $G/cgroup.procs)" ] || break
+    for p in $(cat $G/cgroup.procs); do if holder "$p"; then echo "$p" > $G/pylon/cgroup.procs; else echo "$p" > $G/agents/cgroup.procs; fi; done
+  done 2>/dev/null
+  all=$(($(sed -n 's/^MemTotal: *\([0-9]*\).*/\1/p' /proc/meminfo) / 1024)); swap=$(($(sed -n 's/^SwapTotal: *\([0-9]*\).*/\1/p' /proc/meminfo) / 2048))
+  most=$((all - 1700)); [ $most -ge $((all / 2)) ] || most=$((all / 2))
+  [ $swap -le 1024 ] || swap=1024
+  keep=$(((all - most) * 10 / 17)) # (1000 of the 1700: what's kept for Pylon's own group; the rest is the machine's)
+  { echo '+memory +cpu' > $G/cgroup.subtree_control && echo ${most}M > $G/agents/memory.max && echo ${swap}M > $G/agents/memory.swap.max &&
+    echo ${keep}M > $G/pylon/memory.low && chown $U $G/agents/cgroup.procs &&
+    systemctl set-property --runtime pylon.service MemoryLow=${keep}M && systemctl set-property --runtime system.slice MemoryLow=${keep}M; } ||
+    say 'Agents have no memory limit: their group couldn’t be made.'
+  return 0
+}
+
 start() {
   local v n tries good
   leftover
+  groups
   runuser -u $U -- rm -rf "$SAID/up" "$SAID/idle"
   n=$(word next); v=$(now); good=$(word good)
   if [ -n "$n" ] && [ -d "$D/$n" ]; then use "$n"; v=$n; put tries 0; fi
@@ -146,6 +174,9 @@ started() {
   local v i was d; v=$(now); was=$(word good)
   for i in $(seq 1 180); do
     if [ "$(said up)" = "$v" ]; then
+      # (systemd gives Pylon all of its service's group as it starts. What it needs is to move agents' programs to theirs; with
+      # the rest whatever runs outside the sandbox could turn their limit off, or make a group without one.)
+      [ ! -d $G/agents ] || chown root $G $G/cgroup.subtree_control
       [ "$v" = "$was" ] && return 0
       put good "$v"; put tries 0; tell "$v" ''
       # The one before stays, to go back to by hand; older ones go, once no agent begun under one still uses it.

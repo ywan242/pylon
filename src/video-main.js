@@ -5,6 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const PLACE = require('./maker-place');
+const ORDER = require('./memory-order');
 const { shotFile } = require('./shots');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
@@ -148,7 +149,7 @@ function setUp(o) {
       const part = path.join(app.getPath('userData'), 'hearing', `${crypto.createHash('sha1').update(key).digest('hex')}.part`), of = S.stampOf(p);
       fs.mkdirSync(path.dirname(part), { recursive: true });
       const text = await PLACE.opened(p, (f, dir, fd) => new Promise((res, rej) => {
-        const c = spawn('uv', ['run', '--no-project', '--quiet', '--python', '3.12', ...HEAR.flatMap((x) => ['--with', x]), path.join(__dirname, 'hear.py'), f, MODELS, part, (a && a.language) || ''], { env, cwd: MODELS, stdio: ['ignore', 'pipe', 'pipe', fd] });
+        const c = spawn(...ORDER.command(['uv', ['run', '--no-project', '--quiet', '--python', '3.12', ...HEAR.flatMap((x) => ['--with', x]), path.join(__dirname, 'hear.py'), f, MODELS, part, (a && a.language) || '']]), { env, cwd: MODELS, stdio: ['ignore', 'pipe', 'pipe', fd] });
         let line = '', last = '', err = '';
         c.stdout.setEncoding('utf8');
         c.stdout.on('data', (d) => {
@@ -157,8 +158,9 @@ function setUp(o) {
           for (const s of l) if (s.startsWith('{')) last = s;
         });
         c.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
-        c.on('error', (e) => rej(e.code === 'ENOENT' ? Object.assign(new Error('It needs uv: pyl tools install uv, then run this again.'), { code: 3 }) : e));
-        c.on('close', (code) => (last ? res(last) : rej(new Error(`Writing down what’s said in ${name} didn’t work (${code}): ${err.trim().split('\n').slice(-3).join(' ')}`))));
+        const none = () => Object.assign(new Error('It needs uv: pyl tools install uv, then run this again.'), { code: 3 });
+        c.on('error', (e) => rej(e.code === 'ENOENT' ? none() : e));
+        c.on('close', (code) => (last ? res(last) : rej(code === 127 ? none() : new Error(`Writing down what’s said in ${name} didn’t work (${code}): ${err.trim().split('\n').slice(-3).join(' ')}`))));
       }));
       const d = JSON.parse(text);
       S.saveWords(item, name, Object.assign(d, { of }));
