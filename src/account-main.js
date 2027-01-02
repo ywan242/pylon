@@ -11,6 +11,8 @@ const { commands } = require('./cloud-cmd');
 const { makeCards } = require('./account-card');
 const { makeAsks } = require('./cloud-asks');
 const { Events } = require('./cloud-events');
+const { Pylons } = require('./cloud-pylon');
+const { Kept, Keys } = require('./cloud-keys');
 const { deviceName } = require('./link');
 
 // A test copy never opens the user's browser: the page's address is kept for the test, which goes there itself.
@@ -18,21 +20,26 @@ const test = !!(process.env.PYLON_TEST_COPY === '1' && process.env.PYLON_DATA_DI
 const opened = [];
 let it = null, toast = () => {}, open = async () => {};
 
-// o: { settings, safe, reach(file, writing, ctx), tell(), log(how), toast, wake(task, { text, full }): tells an agent, hears(task): cloud-events.js's, card: what account-card.js takes }
+// o: { settings, safe, reach(file, writing, ctx), tell(), log(how), toast, wake(task, { text, full }): tells an agent, hears(task): cloud-events.js's, devices, card: what account-card.js takes }
 function setUp(o) {
   const file = (n) => path.join(app.getPath('userData'), n), ask = (...a) => net.fetch(...a);
   open = async (url) => { if (test) opened.push(url); else await shell.openExternal(url); };
   const cards = makeCards(o.card);
-  let events = null;
-  const account = new Account({ file: file('account.sealed'), safe: o.safe, fetch: ask, open, name: deviceName, where: () => o.settings.get('services'), tell: () => { o.tell(); cards.look(); if (events) events.look(); }, log: o.log });
+  let events = null, pylons = null;
+  const account = new Account({ file: file('account.sealed'), safe: o.safe, fetch: ask, open, name: deviceName, where: () => o.settings.get('services'), tell: () => { o.tell(); cards.look(); if (pylons) pylons.changed(); if (events) events.look(); }, log: o.log });
   const cloud = new Cloud({ account, file: file('cloud-orders.json'), fetch: ask });
   const opener = new Opener({ account, cloud, fetch: ask, reach: o.reach });
   toast = o.toast;
   const asks = makeAsks({ account, cloud, open, cards });
-  events = new Events({ account, cloud, asks, file: file('cloud-events.json'), tell: o.wake, hears: o.hears, look: cards.look });
-  it = { account, cloud, opener, events, cmd: commands({ account, cloud, opener, asks, open, reach: o.reach, ordered: (id, task) => events.ordered(id, task) }) };
-  setTimeout(() => events.look(), 10000).unref(); // (once Pylon is up: the conversations with a card are there then)
-  o.settings.on('change', (k) => { if (String(k).startsWith('services')) { account.moved(); o.tell(); events.look(); } });
+  events = new Events({ account, cloud, asks, file: file('cloud-events.json'), tell: o.wake, hears: o.hears, look: cards.look, also: () => pylons.also(), heard: (e) => pylons.heard(e) });
+  const D = o.devices, kept = new Kept({ file: file('cloud-pylons.sealed'), safe: o.safe });
+  const keys = new Keys({ kept, tell: o.tell, has: (id) => !!D.homeOf(id), ask: async (...a) => (await D.ask(...a)).got });
+  pylons = new Pylons({ account, cloud, asks, kept, keys, tell: o.tell, toast: o.toast, listen: () => events.look(),
+    devices: { read: (text) => (D.linkOpened(text) || {}).L || null, join: (L, id) => D.cloudJoin(L, id), has: (id) => !!D.homeOf(id), by: (id) => (D.data.homes.find((h) => h.cloud === id) || {}).id || '', show: (id) => D.show(id) } });
+  D.on('reached', (h) => keys.reached(h));
+  it = { account, cloud, opener, events, pylons, cmd: commands({ pylons, account, cloud, opener, asks, open, reach: o.reach, ordered: (id, task) => events.ordered(id, task) }) };
+  setTimeout(() => { events.look(); pylons.changed(); keys.start(); }, 10000).unref(); // (once Pylon is up: the conversations with a card are there then)
+  o.settings.on('change', (k) => { if (String(k).startsWith('services')) { account.moved(); o.tell(); pylons.changed(); events.look(); } });
 }
 const at = () => it && it.account.where(); // the account's
 const on = () => { const w = at(); return !!w && !!w.payment && !!w.cloud; }; // the cloud's
@@ -65,4 +72,8 @@ async function act(what, value, there) {
   return Object.assign(view(there), more);
 }
 
-module.exports = { setUp, on, cmd, account, who, took, view, act, opened };
+// The user's Pylons in the cloud (cloud-pylon.js, view and act).
+const pylons = () => (on() ? it.pylons.view() : { on: false, down: '', at: 0, list: [] });
+const pylonsDo = (a) => (on() ? it.pylons.act(a) : { fault: { word: 'off', say: 'Pylon’s cloud isn’t set up here.', needs: null } });
+
+module.exports = { pylons, pylonsDo, setUp, on, cmd, account, who, took, view, act, opened };

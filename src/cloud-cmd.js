@@ -30,6 +30,7 @@ Pylon signs in and opens them by itself: no keys, no passwords.
   pyl cloud link <website> <name> [--off]    let a website use a database or storage
   pyl cloud pause <name> · go-on <name>      stop it, keep its data (its fee goes on); start it again
   pyl cloud remove <name>                    give it up: no fee from the next bill. A copy of its data is kept for a while
+  pyl cloud bring-back <name>                a Pylon of theirs in the cloud waits for the key to its backup: asks the user, who alone can give it
   pyl cloud cancel <name>                    cut everyone who has it open now, on every Mac
   pyl cloud bills [<number>]                 the next bill and what's on it, the card, the bills before; one of those
   pyl cloud card                             asks the user for a card, and waits. An order that needs one does so by itself
@@ -93,7 +94,8 @@ function pack(at, reach) {
 }
 
 // o: { account, cloud, opener, open(url): in the user's browser, reach(file, writing, ctx), polls: how often a new thing is looked at (tests), asks: what needs the user
-//   (cloud-asks.js), ordered(id, task): a new thing is that conversation's }
+//   (cloud-asks.js), ordered(id, task): a new thing is that conversation's,
+//   pylons: the user's Pylons in the cloud (cloud-pylon.js) }
 function commands(o) {
   const { account, cloud, opener, asks } = o, { signedIn, buy } = asks;
   const bad = (out) => ({ out, code: 64 });
@@ -160,7 +162,8 @@ function commands(o) {
       const tiers = (x.tiers || []).map((t) => t.tier), tier = opt.tier && tierOf(opt.tier, tiers);
       if (tier && tiers.length && !tiers.includes(tier)) return bad(`${x.offer} has no tier “${flat(opt.tier, 60)}”. It has ${tiers.join(', ')}.`);
       const said = await files(opt, agent, ctx);
-      const made = await buy('new', { agent, offer: x.offer, rate: x.rate, name: opt.name, choices: opt.choice, ...(tier && { tier }) }, ctx);
+      const what = { agent, offer: x.offer, rate: x.rate, name: opt.name, choices: opt.choice, ...(tier && { tier }) };
+      const made = await (x.kind === 'pylon' ? o.pylons.order(what, ctx) : buy('new', what, ctx)); // (this Mac connects with that one by itself)
       if (ctx.task && o.ordered) o.ordered(made.id, ctx.task);
       let y;
       try { y = await settled(opt.name, ctx.signal, `Ordered: ${opt.name}, ${fee(made.month_micros)}.`); } catch (e) { if (e.word === 'not_found') throw await notMade(made, opt.name, more); throw e; }
@@ -206,6 +209,10 @@ function commands(o) {
       opener.forget(words[0]);
       const x = await settled(words[0], ctx.signal, `The removal of ${words[0]} was taken.`).catch((e) => { if (e.word === 'not_found') return { state: 'copy' }; throw e; });
       return { out: `${words[0]} is ${x.state === 'copy' ? 'removed' : 'being removed'}.${r.fee_until ? ` It’s paid until ${day(r.fee_until)}, and nothing is given back: another one ordered before then pays only the difference.` : ''}${r.copy_until ? ` A copy of its data is kept until ${day(r.copy_until)}.` : ''}`, code: 0 };
+    },
+    async 'bring-back'({ words, ctx }) {
+      await o.pylons.bringBack(words[0], ctx);
+      return { out: `The user gave the new machine the key. ${words[0]} is being put back; pyl cloud show ${words[0]} says when it runs.`, code: 0 };
     },
     async cancel({ words, agent, more }) {
       const r = await cloud.change('cloud', 'cancel', { agent, name: words[0] }, more);
