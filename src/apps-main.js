@@ -11,7 +11,7 @@ const { Apps, argsOf, helpOf } = require('./apps');
 const AD = require('./app-data');
 const gpu = require('./gpu');
 const { makeAppPages } = require('./app-pages');
-const { makeAppStores } = require('./app-stores');
+const { makeAppStores, readable } = require('./app-stores');
 const OUT = require('./app-out');
 const { AppSeller, no: sellerNo } = require('./app-seller');
 const BEGUN = require('./begun');
@@ -49,8 +49,8 @@ function setupApps(M) {
   // On this Mac's own (no screen named): '', the store all pages share, or its workspace's, kept, when that one is another
   // workspace's app of that name (app-stores.js).
   const ofWs = (ws) => `persist:apps-${ws}`;
-  const spaces = () => M.workspaces.items.concat(M.workspaces.archived).map((w) => ({ id: w.id, cmds: () => new Apps(path.join(M.workspaces.dir(w.id), 'Apps')).cmds() }));
-  const stores = makeAppStores({ spaces, get: () => M.settings.get('appStores'), set: (v) => M.settings.set('appStores', v), opened: (ws, cmd) => (M.settings.get('appsOpened') || {})[`${ws}/${cmd}`] });
+  const spaces = () => M.workspaces.items.concat(M.workspaces.archived).map((w) => ({ id: w.id, cmds: () => { const d = path.join(M.workspaces.dir(w.id), 'Apps'); return readable(d) ? new Apps(d).cmds() : null; } }));
+  const stores = makeAppStores({ spaces, missing: () => M.workspaces.missing(), get: () => M.settings.get('appStores'), set: (v) => M.settings.set('appStores', v), opened: () => M.settings.get('appsOpened') || {} });
   stores.settle();
   // url → its workspace when its page has that one's store, else ''. (A device keeps them apart the same way: there.js.)
   const apart = (url) => { const cmd = hostIn(url); return cmd ? stores.apart(M.wsNow(), cmd) : ''; };
