@@ -229,16 +229,17 @@ class CloudPage {
     this.told();
   }
   // Begins there, and its page opens here as soon as there is one. A code to type there is put on the clipboard.
+  // far: it was begun on a phone, so the page opens there (aiPage), and not here.
   // (Two presses at once: one sign-in, and one page.)
-  signIn(r, ai) {
+  signIn(r, ai, far) {
     const k = `${r.home} ${ai}`;
-    if (!this.starting.has(k)) this.starting.set(k, this.signInNow(r, ai, k).finally(() => this.starting.delete(k)));
+    if (!this.starting.has(k)) this.starting.set(k, this.signInNow(r, ai, k, far).finally(() => this.starting.delete(k)));
     return this.starting.get(k);
   }
-  async signInNow(r, ai, k) {
+  async signInNow(r, ai, k, far) {
     this.notTheirs.delete(k);
     await this.o.ask(r.home, 'ai', { do: 'start', id: ai });
-    this.going.set(k, { home: r.home, ai, at: Date.now(), opened: false });
+    this.going.set(k, { home: r.home, ai, at: Date.now(), opened: false, far: !!far, page: null });
     await this.follow(k);
     this.later();
     return {};
@@ -266,21 +267,25 @@ class CloudPage {
       await this.o.ask(g.home, 'ai', { do: 'cancel', id: g.ai }).catch(() => {});
       return true; // (said in its row)
     }
+    const type = /^[A-Z0-9-]{4,20}$/.test(String(p.type || '')) ? p.type : '';
+    if (g.far) { g.page = { url: p.url, type }; g.opened = true; return true; }
     if (g.opened && !again) return true;
-    if (/^[A-Z0-9-]{4,20}$/.test(String(p.type || ''))) this.o.copy(p.type);
+    if (type) this.o.copy(type);
     if (g.opening) return true; // (a press and the timer at once: one page)
     g.opening = true;
     try { await this.o.open(p.url); g.opened = true; } finally { g.opening = false; }
     return true;
   }
+  // The page of a sign-in that was begun on a phone: { url, type: what to type there }, or null. Only for a phone that shows it.
+  aiPage(home, ai) { const g = this.going.get(`${home} ${ai}`); return (g && g.far && g.page) || null; }
   async ai(x) {
     const r = this.row(String(x.id || '')), ai = String(x.ai || '');
     if (!r || !r.home) return this.no('This Mac isn’t connected with it.');
     if (x.what === 'look') { await this.lookAi(r.home); return {}; }
     if (!AIS.includes(ai)) return {};
     try {
-      if (x.what === 'start') return await this.signIn(r, ai);
-      if (x.what === 'again') { const k = `${r.home} ${ai}`, g = this.going.get(k) || { home: r.home, ai, at: Date.now() }; this.going.set(k, g); if (!await this.openPage(g, true)) return await this.signIn(r, ai); }
+      if (x.what === 'start') return await this.signIn(r, ai, x.far === true);
+      if (x.what === 'again') { const k = `${r.home} ${ai}`, g = this.going.get(k) || { home: r.home, ai, at: Date.now() }; g.far = false; g.page = null; this.going.set(k, g); if (!await this.openPage(g, true)) return await this.signIn(r, ai); }
       if (x.what === 'code') { const a = await this.o.ask(r.home, 'ai', { do: 'code', id: ai, code: String(x.code || '') }); await this.lookAi(r.home); this.later(); if (a && a.took === false) return { fault: { word: 'ended', say: 'That sign-in had ended, so the code wasn’t used. Start it again.', needs: null } }; }
       if (x.what === 'cancel') { this.going.delete(`${r.home} ${ai}`); await this.o.ask(r.home, 'ai', { do: 'cancel', id: ai }); await this.lookAi(r.home); }
     } catch (e) { return { fault: { word: 'not_reached', say: x.what === 'code' ? 'The code didn’t get there. Try again.' : e.message, needs: null } }; } // (never words that came with the code)

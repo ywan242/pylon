@@ -539,7 +539,7 @@ async function pageCommand(t, cmd, arg) {
     case 'draft-held': return devices.home.draft(t.wc);
     case 'devices-state': return devices.view();
     case 'devices-open': send('device-dialog', { step: ['type', 'phone'].includes(a) ? a : 'code' }); return true;
-    case 'devices-disconnect': return devices.disconnect(String(a));
+    case 'devices-disconnect': { const x = a && typeof a === 'object' ? a : { id: a }; return devices.disconnect(String(x.id), false, x.phones === true); }
     case 'devices-forget': return devices.forget(String(a));
     case 'framed': return !!inPane && inPane.id === t.id;
     case 'frame-act': {

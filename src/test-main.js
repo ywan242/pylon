@@ -82,7 +82,7 @@ async function testCommand(cmd, arg) {
   // The screens of a Pylon in the cloud with made-up words, for a picture: { page: cloud-page.js's view(), side: its side() }. null ends it.
   // The pages the account and its cloud would have opened in the user's browser, for the test to go to itself.
   if (cmd === 'test-opened') return ACCOUNT.opened.slice();
-  if (cmd === 'test-cloud') { ACCOUNT.play(arg || null); sendPages('account', null); pushState(); devices.placed(); return true; }
+  if (cmd === 'test-cloud') { ACCOUNT.play(arg || null); sendPages('account', null); pushState(); devices.placed(); devices.phones.cloud(); return true; }
   // A pyl command as that agent's own, without an AI to write it: {task, argv} → { out, code }. Its cards are in its conversation as ever.
   if (cmd === 'test-pyl') { const t = conns.task(String(arg.task)); return cmdScope.run({ prompts: new Set(), task: t.id }, () => pylon.command(arg.argv, Object.assign(pylContext({ agent: 'Claude Code', task: t.id, turn: turnKeys.get(t.id) }), { userTask: true }))); }
   if (cmd === 'test-pay') return require('./account-main').pay({ play: String(arg || 'card') }); // the trial's pretend card: put in, or refused

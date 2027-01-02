@@ -109,14 +109,15 @@ const play = (v) => { played = test ? v : null; };
 const OFF = { on: false, list: [] };
 const cloudPage = () => (played ? played.page : on() ? it.page.view() : OFF);
 const cloudPageDo = (a) => (played ? {} : on() ? it.page.act(a) : pylonsDo(a));
+const cloudAiPage = (home, ai) => (played ? played.ai || null : on() ? it.page.aiPage(home, ai) : null); // (for a phone: cloud-page.js)
 const cloudSide = () => (played ? played.side : on() ? it.page.side() : { offer: false, list: [] });
 
 // All they have there, for Settings (cloud-mine.js, view and act). A project is called as it is here, a Pylon “Pylon Cloud”.
 const title = (r) => (r.kind === 'pylon' ? r.name.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') : r.kind === 'project' ? (projectOf(r.id) || {}).name || '' : '');
 const opens = (r) => (r.kind === 'pylon' ? 'cloud-pylon-open' : r.kind === 'project' && projectOf(r.id) ? 'project-online-open' : '');
-const mine = (there) => (on() ? it.mine.view(there) : { on: false });
-const mineDo = (a, there) => (on() ? it.mine.act(a, there) : { fault: 'Pylon’s cloud isn’t set up here.' });
+const mine = (there) => (played ? played.mine || { on: false } : on() ? it.mine.view(there) : { on: false });
+const mineDo = (a, there) => (played ? (played.bills && a.do === 'bill' ? { bill: played.bills[a.number] } : {}) : on() ? it.mine.act(a, there) : { fault: 'Pylon’s cloud isn’t set up here.' });
 const mineNeeds = () => (on() ? it.mine.needs() : 0);
 
 const pay = (body) => (test && on() ? it.cloud.change('payment', 'test/play', body) : null); // a test copy, with the trial's pretend money
-module.exports = { pay, online, projectOf, onlineMark, onlinePage, onlineDo, cloudPage, cloudPageDo, cloudSide, play, mine, mineDo, mineNeeds, pylons, pylonsDo, setUp, on, cmd, account, who, took, view, act, opened };
+module.exports = { cloudAiPage, pay, online, projectOf, onlineMark, onlinePage, onlineDo, cloudPage, cloudPageDo, cloudSide, play, mine, mineDo, mineNeeds, pylons, pylonsDo, setUp, on, cmd, account, who, took, view, act, opened };

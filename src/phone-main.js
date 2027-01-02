@@ -17,6 +17,8 @@ const { limitsOf } = require('../ui/pages/limits');
 const SHAPE = require('./sound-shape');
 const { withCsp } = require('./ground');
 const NP = require('./note-page');
+const ACCOUNT = require('./account-main');
+const { PhoneCloud } = require('./phone-cloud');
 // Handed in (main.js, give):
 //   agents-main: offMay agentMake
 //   ai-main: aiView aiKey AI_NAME aiPaused
@@ -235,7 +237,11 @@ async function phoneSound(id, a) {
 const limitsPhone = (ask) => Object.entries(ask ? usageAsk() : usageNow()).map(([ai, x]) => ({ ai, name: AI_NAME[ai], rows: limitsOf(x) })).filter((x) => x.rows.length);
 // (far: the AI it waits to be signed in to, on a server; its card only for the one on show.)
 const withFar = (t, far = t && farAi.of(t), card) => (far ? Object.assign(t, { far: card ? farAi.card(far) : { ai: far, name: AI_NAME[far] } }) : t);
+// The user's cloud on a phone, as this Mac's own pages show it.
+const phoneCloud = () => new PhoneCloud({ page: ACCOUNT.cloudPage, pageDo: ACCOUNT.cloudPageDo, side: ACCOUNT.cloudSide, aiPage: ACCOUNT.cloudAiPage, mine: () => ACCOUNT.mine(), mineDo: (a) => ACCOUNT.mineDo(a),
+  mac: () => devices.name(), project: ACCOUNT.projectOf, changed: () => devices.phones.cloud() });
 const forPhones = () => ({
+  cloud: phoneCloud(),
   ai: { needs: () => farAi.needs(phoneMay), opened: farAi.opened, code: farAi.code },
   name: () => devices.name(), spaces: () => workspaces.list().map((w) => ({ id: w.id, name: w.name })),
   past: (a) => pastList(a.before, a.n), pastNew: () => (needsPastNow() ? needsPastNow().newest() : ''),
