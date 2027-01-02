@@ -22,6 +22,7 @@ const SHUT = require('./shut');
 const crypto = require('crypto');
 const { VERSION } = require('./mcp');
 const CONVERT = require('./convert');
+const { hang: HANG } = require('./terminal');
 // Handed in (main.js, give):
 //   agents-main: AGENTS
 //   ai-main: aiTry agentOptions agentStatus testAuthNow installed
@@ -1054,7 +1055,7 @@ async function pageCommand(t, cmd, arg) {
     case 'term-resize': { const tm = terms.get(String(a.id)); if (tm && String(a.id).startsWith('local:')) localTermSize(tm, a.cols, a.rows); return true; }
     case 'term-input': { const tm = terms.get(a.id); if (tm && tm.proc) tm.write(a.data); return true; }
     case 'term-close': {
-      if (String(a).startsWith('local:')) { const tm = terms.get(String(a)); if (tm && tm.proc) tm.proc.kill('SIGHUP'); return true; }
+      if (String(a).startsWith('local:')) { const tm = terms.get(String(a)); if (tm && tm.proc) tm.proc.kill(HANG); return true; }
       const c = conns.get(String(a));
       await endSsh(c);
       conns.setState(c.id, { state: '', note: 'Signed out' });
