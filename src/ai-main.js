@@ -89,7 +89,10 @@ function probeClaude(c, alias) {
   probeNext();
 }
 function probeRun(c, alias, key, have, next) {
-  const args = ['-p', 'ok', '--output-format', 'stream-json', '--verbose', '--max-turns', '1'].concat(alias ? ['--model', alias] : []);
+  // It starts among the temporary files, where every agent may write, and outside their sandbox. So of settings only the
+  // user's own (they say which model is the default), no hooks, no tools and no servers: an agent's would run as Pylon.
+  const args = ['-p', 'ok', '--output-format', 'stream-json', '--verbose', '--max-turns', '1', '--setting-sources', 'user', '--settings', '{"disableAllHooks":true}',
+    '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}'].concat(alias ? ['--model', alias] : []);
   let p, buf = '', done = false;
   const finish = (v) => {
     if (done) return; done = true; probing.delete(key);
