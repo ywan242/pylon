@@ -12,6 +12,8 @@ const AD = require('./app-data');
 const gpu = require('./gpu');
 const { loadAgain } = require('./old-page');
 const OUT = require('./app-out');
+const { AppSeller } = require('./app-seller');
+const BEGUN = require('./begun');
 
 const LOG_MAX = 400;
 
@@ -53,6 +55,10 @@ function setupApps(M) {
   // Errors on an app's own pages go to its log (pyl apps logs <cmd>), wherever the page is shown.
   require('electron').app.on('web-contents-created', (e, wc) => {
     if (wc.jobPage) return;
+    // What the files of an app with the seller's calls were as its page came up: one that won't go away can't use a yes for later ones.
+    const appAt = (url) => { const m = /^app:\/\/([a-z0-9-]+)\//.exec(url), ws = m && wsOfPage(wc.session); return m ? { ws, cmd: m[1] } : null; };
+    wc.on('did-start-navigation', (ev) => { const x = ev.isMainFrame && !ev.isSameDocument && appAt(ev.url); if (x) wc.madeIn = sellers.turn(x.ws, x.cmd); });
+    wc.on('did-navigate', (ev, url) => { const x = appAt(url); wc.madeOf = x && sells(x.ws, x.cmd) ? sellers.page(store(x.ws).folder(x.cmd), wc.madeIn) : ''; });
     wc.on('console-message', (ev, level, text, line, src) => {
       if (level < 2 || wc.jobPage) return;
       const m = /^app:\/\/([a-z0-9-]+)\//.exec(String(wc.getURL() || ''));
@@ -199,7 +205,23 @@ function setupApps(M) {
   function shutJob(j) { for (const [k, x] of jobPages) if (x === j) jobPages.delete(k); gpu.close(j.w); }
   function stopJobs(cmd, sp) { for (const [k, j] of jobPages) if (!cmd || k === `${sp}:${cmd}`) shutJob(j); }
 
-  const runner = makeAppRunner({ store, conn: connCall, emit, notify, log, web: M.web, ai: M.ai, image: M.image, page: pageRun });
+  // The seller's calls (account.js): only for an app made in this Pylon and shared with nobody, and only while its page, or a command in a job of
+  // the user's own, waits for it. A page Pylon opened for a job may do that for anyone's. Whose its files are: app-seller.js.
+  const sellers = new AppSeller({ file: path.join(require('electron').app.getPath('userData'), 'seller-apps.json'), tasks: () => M.conns().tasks, prompt: M.prompt, stale: (ws, cmd) => runner.reload(ws, cmd),
+    again: (ws, cmd) => { if (ws === M.wsNow()) for (const wc of appViews(cmd)) loadAgain(wc, onShow(wc)); } });
+  BEGUN.told(() => sellers.came());
+  const sells = (ws, cmd) => { try { return store(ws).get(cmd).needs.includes('seller'); } catch (e) { return false; } };
+  function seller(ws, app, service, p, call, code) {
+    const c = call.caller || {};
+    if (!['page', 'pyl'].includes(c.from)) throw new Error('The seller’s calls are for a function that its page or pyl calls, and only while it runs.');
+    if (!M.madeHere || !M.madeHere(ws, app.cmd)) throw new Error('The seller’s calls are only for an app made in this Pylon, which isn’t shared.');
+    sellers.may(ws, app, store(ws).folder(app.cmd), c.from === 'page' ? String(c.page || '') : undefined, code);
+    return M.seller(service, p, (c.by && c.by.agent) || app.name);
+  }
+  // A guest's job gets nothing of an app that has them: what it read for the user may still be in it.
+  const notTheirs = (ctx, app) => (ctx.guest && app.needs.includes('seller') ? { out: `${app.name} shows what only the user may see, and this job is for ${ctx.guest}, a guest. Tell them so.`, code: 77 } : null);
+
+  const runner = makeAppRunner({ store, conn: connCall, emit, notify, log, web: M.web, ai: M.ai, image: M.image, seller, page: pageRun });
 
   // Item changes reach open pages (anyone's edit, a function's, a shared one coming in).
   function onItem(sp, ev) { if (sp === M.wsNow()) toPages(ev.cmd, { event: 'item.changed', values: { item: ev.id, values: ev.item, by: (ev.by && ev.by.name) || ev.by || '' } }); }
@@ -214,6 +236,7 @@ function setupApps(M) {
   const checkData = (sp, cmd, files) => runner.checkData(sp, cmd, files);
   function onFiles(sp, ev) {
     runner.reload(sp, ev.cmd);
+    sellers.changed(sp, ev.cmd, store(sp).folder(ev.cmd));
     if (/^(page[\\/]|app\.json)/.test(ev.file) || !ev.file) stopJobs(ev.cmd, sp);
     if (sp !== M.wsNow()) return;
     if (/^(page[\\/]|app\.json)/.test(ev.file) || !ev.file) for (const wc of appViews(ev.cmd)) loadAgain(wc, onShow(wc));
@@ -257,14 +280,18 @@ function setupApps(M) {
     else if (rel.startsWith('/_assets/')) f = St.inside(cmd, 'assets', rel.slice(9));
     else f = St.inside(cmd, 'page', rel === '/' ? 'index.html' : rel.slice(1));
     if (!f || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return new Response('Not found', { status: 404, headers: head });
-    const type = TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream';
+    let type = TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream';
+    const asks = sellers.allowed(sp, cmd); // (not by its needs: app.json may be another one for this moment)
+    if (rel.startsWith('/_data/') && (asks || app.needs.includes('seller')) && /script|html/.test(type)) type = 'application/octet-stream'; // (only what app-seller.js looks at runs in it)
+    const sent = () => { const b = fs.readFileSync(f); if (asks) sellers.sent(sp, cmd, path.relative(St.folder(cmd), f), b); return b; };
     if (/^\/(index\.html)?$/.test(rel)) {
       // Its page gets Pylon's design system (page.css) before its own styles.
-      let html = fs.readFileSync(f, 'utf8');
+      let html = sent().toString('utf8');
       const link = '<link rel="stylesheet" href="/_pylon/page.css">';
       html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (h) => h + link) : link + html;
       return new Response(html, { headers: Object.assign({ 'content-type': type }, head) });
     }
+    if (asks && !rel.startsWith('/_data/') && !/^(image\/(?!svg)|audio\/|video\/|font\/)/.test(type)) return new Response(sent(), { headers: Object.assign({ 'content-type': type }, head) }); // (what can run)
     // Big files (assets) stream, with ranges.
     return serveFile(f, type, req, head);
   }
@@ -282,7 +309,7 @@ function setupApps(M) {
       const fn = app.functions[String(a && a.fn)];
       if (!fn) throw new Error(`${app.name} has no function “${a && a.fn}”.`);
       const args = argsOf(fn, (a && a.args) || {});
-      return runner.call(ws, cmd, a.fn, args, { by: { name: M.me() }, me: M.me(), from: 'page' });
+      return runner.call(ws, cmd, a.fn, args, { by: { name: M.me() }, me: M.me(), from: e.sender.jobPage ? 'job' : 'page', page: e.sender.madeOf });
     }
     if (op === 'frame') {
       e.sender.appFrame = { title: String((a && a.title) || '').slice(0, 80), meta: String((a && a.meta) || '').slice(0, 80), actions: Array.isArray(a && a.actions) ? a.actions.slice(0, 6).map((x) => ({ id: String(x.id || ''), label: String(x.label || '').slice(0, 30) })) : [] };
@@ -715,6 +742,7 @@ function setupApps(M) {
     const St = store(ws);
     let app;
     try { app = St.get(cmd); } catch (e) { return { out: `${e.message}\n\nFix it, then pyl apps check ${cmd}.`, code: 1 }; }
+    if (notTheirs(ctx, app)) return notTheirs(ctx, app);
     const [fn, ...rest] = argv;
     if (!fn || /^(help|--help|-h)$/.test(fn)) return { out: helpOf(app), code: 0 };
     const f = app.functions[fn];
@@ -810,6 +838,7 @@ pyl apps check <cmd> points at colors and sizes written by hand; pyl apps shot <
     }
     if (!cmd) return { out: AREA, code: 64 };
     if (!St.exists(cmd)) return { out: `No app “${cmd}”. pyl apps lists them.`, code: 64 };
+    if (['files', 'shot', 'screenshot', 'play'].includes(sub)) { let no = null; try { no = notTheirs(ctx, St.get(cmd)); } catch (e) { /* its problems, below */ } if (no) return no; }
     // Direct editing of its data: the files its functions keep in data/, with any tool. Its open
     // pages show the change.
     if (sub === 'files') {

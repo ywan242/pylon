@@ -80,6 +80,8 @@ function ctxFor(call0) {
       make: (prompt, o) => call('image', { op: 'make', prompt: String(prompt || ''), file: String((o && o.file) || ''), size: String((o && o.size) || ''), like: String((o && o.like) || '') }),
       edit: (file, change, o) => call('image', { op: 'edit', like: String(file || ''), prompt: String(change || ''), file: String((o && o.file) || '') }),
     },
+    // needs: ["seller"]: what the seller of Pylon's own services sees, from 'identity', 'payment' or 'cloud': looking only.
+    seller: { get: (service, path) => call('seller', { service: String(service || ''), path: String(path || '') }) },
     // Work only the app's page can do (it has a GPU): a job its page answers with pylon.jobs.on.
     page: {
       run: (name, args) => call('page', { name: String(name || ''), args: args === undefined ? {} : args }),

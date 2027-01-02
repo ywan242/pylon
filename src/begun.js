@@ -4,7 +4,8 @@
 // agent's program gets that of whoever it begins for, and what it started keeps it.
 const guests = new Map(); // key → { id, name }; not here: the user's
 const guest = (key) => guests.get(key) || null;
-const of = (key, who) => { if (who && who.id) guests.set(key, { id: who.id, name: who.name || '' }); };
+let came = () => {}; // told when a program begins for somebody else (app-seller.js)
+const of = (key, who) => { if (who && who.id) { guests.set(key, { id: who.id, name: who.name || '' }); came(); } };
 const same = (key, who) => ((guest(key) || {}).id || '') === ((who || {}).id || '');
 // A command of task t with this key; r: t's program. → { guest: whose it was begun for, or null, mixed: the program itself was, and goes on in another's turn:
 // which of its commands are whose can't be told. What's the user's alone stays shut to it then; the rest goes by the turn }
@@ -15,4 +16,4 @@ function by(key, t, r) {
 // Whose job what task t's command hands on is. scope: the command's (commands-main.js, pylDo)
 const whose = (t, scope) => (scope && scope.task === t.id && scope.begun) || t.turnOf || null;
 
-module.exports = { guest, of, same, by, whose };
+module.exports = { told: (f) => { came = f; }, guest, of, same, by, whose };

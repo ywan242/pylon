@@ -64,6 +64,8 @@ const on = () => { const w = at(); return !!w && !!w.payment && !!w.cloud; }; //
 const cmd = (...a) => it.cmd(...a);
 const account = () => it && it.account;
 const who = () => (at() ? it.account.who() : null);
+// For an app of the user's (app-run.js, ctx.seller).
+function seller(service, path, agent) { if (!at()) throw new Error('No Pylon account is set up here.'); return it.account.seller(service, path, agent); }
 // A link macOS brought to Pylon → true: it was the sign-in email's.
 function took(url) {
   const how = it ? it.account.took(url) : '';
@@ -120,4 +122,4 @@ const mineDo = (a, there) => (played ? (played.bills && a.do === 'bill' ? { bill
 const mineNeeds = () => (on() ? it.mine.needs() : 0);
 
 const pay = (body) => (test && on() ? it.cloud.change('payment', 'test/play', body) : null); // a test copy, with the trial's pretend money
-module.exports = { cloudAiPage, pay, online, projectOf, onlineMark, onlinePage, onlineDo, cloudPage, cloudPageDo, cloudSide, play, mine, mineDo, mineNeeds, pylons, pylonsDo, setUp, on, cmd, account, who, took, view, act, opened };
+module.exports = { cloudAiPage, pay, online, projectOf, onlineMark, onlinePage, onlineDo, cloudPage, cloudPageDo, cloudSide, play, mine, mineDo, mineNeeds, pylons, pylonsDo, setUp, on, cmd, account, who, seller, took, view, act, opened };
