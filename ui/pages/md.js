@@ -27,15 +27,22 @@ function md(text) {
     const looks = (s) => s.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
       // A link, or an artboard (design-link). Both in one go: one written inside the other can't end up in its tag.
       .replace(/\[([^\]]+)\]\((?:(https?:(?:[^()\s"<>]|\([^()\s"<>]*\))+)|design:([^)"<>]+))\)/g, (m, t, web, design) => (web ? `<a href="${web}" data-href="${web}">${t}</a>` : `<a href="#" data-dlink="${design}">${t}</a>`));
+    const around = (ls) => (ls.length ? md(ls.join('\n')) : '');
     return b.split(/\n{2,}/).map((para) => {
       const lines = para.split('\n').filter((l) => l.trim());
       if (!lines.length) return '';
+      // "> words": quoted, with any lines around them rendered as usual.
+      const QUOTE = /^\s{0,3}>(?=[\s>]|$)\s?/, q = lines.findIndex((l) => QUOTE.test(l));
+      if (q >= 0) {
+        let end = q + 1;
+        while (end < lines.length && QUOTE.test(lines[end])) end++;
+        return around(lines.slice(0, q)) + `<blockquote>${around(lines.slice(q, end).map((l) => l.replace(QUOTE, '')))}</blockquote>` + around(lines.slice(end));
+      }
       // Tables, with any lines around them rendered as usual.
       const t = lines.findIndex((l, j) => TABLE_ROW.test(l) && lines[j + 1] && TABLE_SEP.test(lines[j + 1]));
       if (t >= 0) {
         let end = t + 2;
         while (end < lines.length && TABLE_ROW.test(lines[end])) end++;
-        const around = (ls) => (ls.length ? md(ls.join('\n')) : '');
         return around(lines.slice(0, t)) + mdTable(lines.slice(t, end), inline) + around(lines.slice(end));
       }
       // An indented line under an item is the rest of it.

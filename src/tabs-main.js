@@ -330,6 +330,8 @@ function selectTab(id) {
 // ⌘T, and the strip's + (there only among websites' pages): on a website's pages, another tab of it at its signed-in page (where you land once signed
 // in; its public address until a sign-in has been seen); on a server's, its terminal; anywhere
 // else (an API, Home, a task), a blank tab with the address ready to type.
+// Add a connection: not over Welcome, which has no left panel.
+function addConn() { if (inWelcome()) return; ui.webContents.focus(); send('add-conn', {}); }
 function newTab() {
   if (inWelcome()) { openHome(); return; } // (Welcome fills the window: a page over it had no panel and no way back)
   const c = conns.get(srcOf(tabs.active));
@@ -390,4 +392,4 @@ function showWeb(t) {
 module.exports = { take,
   pagesHere, normalize, connOfTab, srcOf, srcTabs, giveKeys, toKeys, hushed, setKeysFrom, along, quietly, dialogShut, keysBack,
   keysHere, setTurning, goneTo, onShown, holdOver, isHeld, taskDrawn, wentIn, showSource, closeTab, stripTabs, selectTab,
-  newTab, ownBeside, openPage, openSettings, agentBeside, openMemo, openTask, startPage, showWeb };
+  newTab, addConn, ownBeside, openPage, openSettings, agentBeside, openMemo, openTask, startPage, showWeb };

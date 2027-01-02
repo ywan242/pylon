@@ -231,7 +231,7 @@ async function rowAct(act) {
   if (act === 'cancel') { RM.confirm = false; renderRowMenu(); return; }
   closeMenu();
   if (act === 'files') api.invoke('row-task-files', id).catch(err);
-  else if (act === 'delete-yes') api.invoke('row-task-delete', id);
+  else if (act === 'delete-yes') api.invoke('row-task-delete', id).catch(err);
   else if (act === 'agent-memory') api.invoke('agent-memory', id);
   else if (act === 'agent-sub') { const me = (S.tasks || []).find((x) => x.id === id); if (me) newAgent(me.ws, id); }
   else if (act === 'agent-new') newAgent(id, '');
