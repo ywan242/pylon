@@ -87,4 +87,4 @@ async function toWord(html, out) {
   try { if (await run(pipe(plain, out, '/usr/bin/pandoc', ['-f', 'html', '-t', 'docx', '-o', '-'])) === null) throw new Error('The Word file couldn’t be made. Export it as PDF instead.'); } finally { fs.rmSync(plain, { force: true }); }
 }
 
-module.exports = { info, readInfo, picture, pdfText, pdfPages, wordText, toWord };
+module.exports = { kindOf, info, readInfo, picture, pdfText, pdfPages, wordText, toWord };

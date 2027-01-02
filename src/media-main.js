@@ -63,7 +63,7 @@ async function imageCmd(argv, who, ctx) {
   const flag = (n) => { const i = rest.indexOf('--' + n); return i >= 0 ? String(rest[i + 1] || '') : ''; };
   if (sub === 'status') {
     const r = await images.ready();
-    return { out: Object.entries(IMAGES.SOURCES).map(([k, s]) => `${s.name.padEnd(12)} ${r[k].signedIn ? 'ready' : r[k].installed ? `needs ${s.via} signed in with ${s.sign}` : `needs ${s.via}`} (through ${s.via})`).join('\n') + `\nSettings › Images: ${settings.get('imageWith')}`, code: 0 };
+    return { out: Object.entries(IMAGES.SOURCES).map(([k, s]) => `${s.name.padEnd(12)} ${r[k].no ? 'not on a server yet' : r[k].signedIn ? 'ready' : r[k].installed ? `needs ${s.via} signed in with ${s.sign}` : `needs ${s.via}`} (through ${s.via})`).join('\n') + `\nSettings › Images: ${settings.get('imageWith')}`, code: 0 };
   }
   if (sub === 'edit') return imageEdit(rest, flag, ctx);
   if (sub !== 'make') return { out: `No pyl image ${sub}.\n\n${AREA_HELP.image}`, code: 64 };

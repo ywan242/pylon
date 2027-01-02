@@ -136,4 +136,4 @@ function forCodex(asks) {
   return ['-c', 'approval_policy="never"', '-c', 'default_permissions="pylon"', '-c', `permissions.pylon.filesystem={${Object.entries(all).map(([k, v]) => `${q(k)}=${q(v)}`).join(',')}}`, '-c', `permissions.pylon.network={enabled=${!asks}}`];
 }
 
-module.exports = { wrap, wrapHelper, noNet, available, why, claudeWhy, forClaude, denyClaude, forCodex, EXEC: '' };
+module.exports = { LOOK, number, program: () => at(BWRAP), wrap, wrapHelper, noNet, available, why, claudeWhy, forClaude, denyClaude, forCodex, EXEC: '' };
