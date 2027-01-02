@@ -442,7 +442,7 @@ async function moveAnswer(peer, a) {
   if (op === 'what') return { what: whole(a.what || {}), all: whatsHere() };
   return side.answer(peer, a);
 }
-const whatsHere = () => ({ agents: agentsLive().filter((t) => !t.assistant && !t.hidden && !buildsPylon(t)).map((t) => ({ id: t.id, name: t.name, ws: workspaces.of(wsOfTask(t)).name, project: (projectOf(t) || { name: '' }).name, under: (agentOf(t.parent) || { name: '' }).name, away: t.away ? t.away.to : '', busy: isBusy(t) })),
+const whatsHere = () => ({ agents: agentsLive().filter((t) => !t.assistant && !t.hidden && !buildsPylon(t)).map((t) => ({ id: t.id, name: t.name, ws: workspaces.of(wsOfTask(t)).name, project: (projectOf(t) || { name: '' }).name, under: (agentOf(t.parent) || { name: '' }).name, away: t.away ? t.away.to : '', going: !!t.away && !t.away.sure, busy: isBusy(t) })),
   projects: projects().live().filter((p) => !ofPylon(p)).map((p) => ({ id: p.id, name: p.name, ws: workspaces.of(p.ws).name })) });
 const held = new Map(); // trip → what it holds the connection with
 function holdFor(t) { const h = devices.homeOf(t.peer.id); if (h && !held.has(t.id)) { const w = devices.waitsOf(h); w.hold(true); held.set(t.id, w); } }
@@ -681,7 +681,7 @@ async function movingCmd(argv, ctx, who) {
     if (l.length > 1) return { out: USAGE, code: 64 };
     if (verb) {
       const peer = peerOf(verb), x = (await withLink(peer, () => far(peer, { op: 'what', what: {} }, 30))).all, a = x.agents.filter(may), p = x.projects.filter(may);
-      return { out: [`On ${peer.name}:`, ...a.map((t) => `- ${t.name}, agent in ${t.ws}${t.project ? `, on ${t.project}` : ''}${t.away ? `: works on ${t.away} now` : t.busy ? ': at work' : ''}`), ...p.map((y) => `- ${y.name}, project in ${y.ws}`), a.length + p.length ? '' : 'Nothing yet.'].filter(Boolean).join('\n'), code: 0 };
+      return { out: [`On ${peer.name}:`, ...a.map((t) => `- ${t.name}, agent in ${t.ws}${t.project ? `, on ${t.project}` : ''}${t.away ? (t.going ? `: on its way to ${t.away}` : `: works on ${t.away} now`) : t.busy ? ': at work' : ''}`), ...p.map((y) => `- ${y.name}, project in ${y.ws}`), a.length + p.length ? '' : 'Nothing yet.'].filter(Boolean).join('\n'), code: 0 };
     }
     const homes = devices.data.homes, away = agentsLive().filter((t) => t.away && may({ ws: workspaces.of(wsOfTask(t)).name }));
     return { out: [homes.length ? `Pylons this one is connected with: ${quoted(homes.map((h) => h.name))}.` : 'This Pylon isn’t connected with another one yet: + › Connect a device.', ...away.map((t) => `- ${awayWords(t)}`), ...mine.filter((t) => t.state === 'on').map(lineOf), '', USAGE].join('\n'), code: 0 };
