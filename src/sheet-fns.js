@@ -21,6 +21,7 @@ module.exports = function sheetFns({ FormulaError, val, flat, parseInput }) {
     const p = parseInput(String(v)).v;
     return typeof p === 'number' ? p : fail(N.VALUE);
   };
+  const whole = (a) => { const v = val(a); return Array.isArray(v) && Array.isArray(v[0]) ? v : grid(a); }; // (the range itself, not a copy)
   const grid = (a) => { const v = val(a); return Array.isArray(v) ? v.map((r) => (Array.isArray(r) ? r : [r])) : [[v]]; };
   // The numbers of some ranges: blanks, text and TRUE/FALSE in them don't count; an error does.
   const nums = (...as) => {
@@ -95,16 +96,25 @@ module.exports = function sheetFns({ FormulaError, val, flat, parseInput }) {
     }
     return best;
   }
+  // A list looked through again and again (a VLOOKUP in each row) gets an index the second time.
+  const seen = new WeakMap(), at0 = (v) => (typeof v === 'string' ? 's' + v.toLowerCase() : v);
+  function find(key, G) {
+    let m = seen.get(G);
+    if (m === undefined) { seen.set(G, null); return place(key, G.map((r) => r[0]), 0); }
+    if (!m) { m = new Map(); G.forEach((r, i) => { const k = at0(r[0]); if (!m.has(k)) m.set(k, i); }); seen.set(G, m); }
+    const i = m.get(at0(blank(key) ? 0 : key));
+    return i !== undefined ? i : typeof key === 'string' && /[*?~]/.test(key) ? place(key, G.map((r) => r[0]), 0) : -1;
+  }
   const look = (key, G, at, approx) => {
     const k = one(key), n = Math.trunc(num(at));
     if (n < 1) return N.VALUE;
     if (n > G[0].length) return N.REF;
-    const i = place(k, G.map((r) => r[0]), approx !== undefined && !num(approx) ? 0 : 1);
+    const i = approx !== undefined && !num(approx) ? find(k, G) : place(k, G.map((r) => r[0]), 1);
     return i < 0 ? N.NA : G[i][n - 1];
   };
-  F.VLOOKUP = (key, t, c, approx) => look(key, grid(t), c, approx);
+  F.VLOOKUP = (key, t, c, approx) => look(key, whole(t), c, approx);
   F.HLOOKUP = (key, t, r, approx) => { const G = grid(t); return look(key, G[0].map((_, j) => G.map((x) => x[j])), r, approx); };
-  F.MATCH = (key, l, mode) => { const i = place(one(key), flat(val(l)), Math.sign(num(mode, 1))); return i < 0 ? N.NA : i + 1; };
+  F.MATCH = (key, l, mode) => { const m = Math.sign(num(mode, 1)), G = whole(l), i = !m && G[0].length === 1 ? find(one(key), G) : place(one(key), flat(G), m); return i < 0 ? N.NA : i + 1; };
   F.CHOOSE = (i, ...vs) => { const n = Math.trunc(num(i)); return n < 1 || n > vs.length ? N.VALUE : val(vs[n - 1]); };
   F.SWITCH = (x, ...p) => {
     const v = one(x);
@@ -152,6 +162,19 @@ module.exports = function sheetFns({ FormulaError, val, flat, parseInput }) {
   const inc = (l, p) => { if (!l.length || p < 0 || p > 1) throw N.NUM; const s = sorted(l), x = p * (s.length - 1), i = Math.floor(x); return i + 1 < s.length ? s[i] + (x - i) * (s[i + 1] - s[i]) : s[i]; };
   const exc = (l, p) => { const s = sorted(l), x = p * (s.length + 1) - 1, i = Math.floor(x); if (!l.length || i < 0 || x > s.length - 1) throw N.NUM; return i + 1 < s.length ? s[i] + (x - i) * (s[i + 1] - s[i]) : s[i]; };
   const nth = (l, k, big) => { const s = sorted(l), n = Math.ceil(k); if (n < 1 || n > s.length) throw N.NUM; return big ? s[s.length - n] : s[n - 1]; };
+  // Text, blanks and TRUE/FALSE count as 0; an error is the answer. (The parser's writes in the ranges it's given.)
+  F.SUMPRODUCT = (...a) => {
+    const G = a.map(whole), H = G[0].length, W = G[0][0].length;
+    if (G.some((g) => g.length !== H || g[0].length !== W)) throw N.VALUE;
+    let t = 0;
+    for (let i = 0; i < H; i++) for (let j = 0; j < W; j++) { let p = 1; for (const g of G) { const v = g[i][j]; if (isE(v)) throw v; p *= typeof v === 'number' ? v : 0; } t += p; }
+    return t;
+  };
+  F.FREQUENCY = (data, bins) => { // how many up to each limit, and how many above the last (the parser's sorts the limits as text)
+    const l = nums(data), B = nums(bins), up = sorted(B), n = new Map();
+    up.forEach((b, i) => { if (!n.has(b)) n.set(b, l.filter((v) => v <= b && (!i || v > up[i - 1])).length); });
+    return B.map((b, i) => [B.indexOf(b) === i ? n.get(b) : 0]).concat([[up.length ? l.filter((v) => v > up[up.length - 1]).length : l.length]]);
+  };
   F.MEDIAN = (...a) => inc(nums(...a), 0.5);
   F.LARGE = (r, k) => nth(nums(r), num(k), true);
   F.SMALL = (r, k) => nth(nums(r), num(k), false);
@@ -253,5 +276,5 @@ module.exports = function sheetFns({ FormulaError, val, flat, parseInput }) {
     const a = like(x, y), b = like(y, x), d = cmp(a, b);
     return op === '=' ? d === 0 : op === '<>' ? d !== 0 : op === '<' ? d < 0 : op === '>' ? d > 0 : op === '<=' ? d <= 0 : d >= 0;
   };
-  return { functions: F, context: ctx, ready, compare };
+  return { functions: F, context: ctx, ready, compare, number: (v) => { try { return num(v); } catch (e) { return e; } } };
 };
