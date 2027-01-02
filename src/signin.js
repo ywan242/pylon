@@ -11,6 +11,7 @@ const EventEmitter = require('events');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const PLACE = require('./maker-place');
 
 class SignIn extends EventEmitter {
   constructor({ id, name, args, find, openScript }) {
@@ -28,7 +29,7 @@ class SignIn extends EventEmitter {
     const c = await this.find();
     if (!c.ok) return { ok: false, message: `${this.name} isn’t installed.` };
     this.url = ''; this.out = ''; this.opened = '';
-    const file = path.join(os.tmpdir(), `pylon-open-${process.pid}-${this.id}.txt`);
+    const file = path.join(PLACE.kept('sign-in'), `${this.id}.txt`);
     try { fs.writeFileSync(file, ''); } catch (e) { /* tmp not writable: fall back to the printed address */ }
     const env = Object.assign({}, c.env, { BROWSER: this.openScript, PYLON_OPEN_FILE: file });
     const p = spawn(c.path, this.args, { env, cwd: os.homedir(), stdio: ['pipe', 'pipe', 'pipe'] });

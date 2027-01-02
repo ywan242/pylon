@@ -8,18 +8,11 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { pathToFileURL } = require('url');
+const PLACE = require('./maker-place');
 
 const open = new Set(); // the files being drawn now
-let dir = '';
-function place() {
-  if (dir) return dir;
-  const d = path.join(require('electron').app.getPath('userData'), 'drawn');
-  fs.rmSync(d, { recursive: true, force: true }); // (what a Pylon that was cut off left)
-  fs.mkdirSync(d, { mode: 0o700 });
-  return (dir = d);
-}
 async function loadHtml(w, html) {
-  const f = path.join(place(), `${crypto.randomBytes(6).toString('hex')}.html`);
+  const f = path.join(PLACE.kept('drawn'), `${crypto.randomBytes(6).toString('hex')}.html`);
   const url = pathToFileURL(f).href;
   // Its letters said outright: a file has no header to say it, as the address did.
   fs.writeFileSync(f, '\ufeff' + html, { mode: 0o600 });

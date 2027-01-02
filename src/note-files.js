@@ -10,7 +10,6 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { spawnSync } = require('child_process');
 const CONVERT = require('./convert');
 const PLACE = require('./maker-place');
 
@@ -123,15 +122,11 @@ function dataUrl(x) {
 }
 
 /* ---------- Put in ---------- */
-const ran = ([cmd, args]) => spawnSync(cmd, args, { encoding: 'utf8', timeout: 60000 });
-function look(file) { const i = CONVERT.readInfo(ran(CONVERT.info(file)).stdout); return { w: i.w, h: i.h, clear: i.alpha }; }
+function look(file) { const i = CONVERT.lookNow(file); return { w: i.w, h: i.h, clear: i.alpha }; }
 // A copy of a picture as another kind, no larger than side; in a folder of its own. '': it couldn't be.
 function made(file, kind, side) {
   const dir = PLACE.folder('pyl-pic-'), to = path.join(dir, 'p.' + kind), { w, h } = look(file);
-  const r = ran(CONVERT.picture(file, to, { ...(kind === 'jpg' ? { kind: 'jpeg', quality: 85 } : { kind: 'png' }), ...(Math.max(w, h) > side && { side }) }));
-  if (!r.status && fs.existsSync(to)) return to;
-  fs.rmSync(dir, { recursive: true, force: true });
-  return '';
+  try { CONVERT.makeNow(file, to, { ...(kind === 'jpg' ? { kind: 'jpeg', quality: 85 } : { kind: 'png' }), ...(Math.max(w, h) > side && { side }) }); return to; } catch (e) { PLACE.gone(dir); return ''; }
 }
 // Put beside the note: a copy. src: { file } or { bytes }, and the name it came under. → { link, label, pic }
 function put(store, rel, src, label) {

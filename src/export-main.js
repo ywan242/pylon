@@ -2,7 +2,6 @@
 const { loadHtml } = require('./draw-page');
 const fs = require('fs');
 const path = require('path');
-const { execFile } = require('child_process');
 const { dialog, app, shell } = require('electron');
 const DX = require('./design-export');
 const SH = require('./sheets');
@@ -47,7 +46,9 @@ async function exportNote(rel, as, out, store) {
     try {
       const pics = require('./note-word').pictures();
       fs.writeFileSync(tmp, noteHtml(rel, store, pics.mark));
-      await toWord(tmp, out); await pics.into(out);
+      const doc = path.join(dir, 'note.docx');
+      await toWord(tmp, doc); await pics.into(doc);
+      fs.copyFileSync(doc, out);
     } finally { PLACE.gone(dir); }
     return out;
   }
@@ -60,7 +61,6 @@ async function saveTo(name, ext, write) {
   shell.showItemInFolder(r.filePath);
   return { saved: r.filePath };
 }
-const runFile = (cmd, args) => new Promise((res, rej) => execFile(cmd, args, { timeout: 60000 }, (e, out, err) => (e ? rej(new Error(String(err || e.message).trim())) : res(out))));
 // A sheet as a page to print: its cells as they show, bold and aligned as set, landscape when wide.
 async function pagePdf(html, out, wide) {
   const { BrowserWindow } = require('electron');
@@ -112,4 +112,4 @@ async function shotNote(rel, store) {
 }
 
 module.exports = { take,
-  exportNote, saveTo, runFile, designOut, sheetOut, theirSheetOut, noteOut, shotNote };
+  exportNote, saveTo, designOut, sheetOut, theirSheetOut, noteOut, shotNote };

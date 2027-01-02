@@ -1,12 +1,15 @@
 'use strict';
 // One kind of file made into another, by the system's own programs: a picture's size and kind (sips), the words of a PDF
 // (PDFKit) and of an older Word file (textutil), a note as a Word file. On Linux by others: convert-linux.js.
-const { execFile } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const { execFile, spawnSync } = require('child_process');
+const PLACE = require('./maker-place');
 
 const SIPS = '/usr/bin/sips', TEXTUTIL = '/usr/bin/textutil';
 const run = (cmd, args, opts) => new Promise((resolve) => execFile(cmd, args, Object.assign({ maxBuffer: 64e6, timeout: 120000 }, opts || {}), (err, out) => resolve(err ? null : out)));
 
-/* ---------- Pictures: each gives [program, arguments], for the caller to run ---------- */
+/* ---------- Pictures: each gives [program, arguments] ---------- */
 const info = (file) => [SIPS, ['-g', 'pixelWidth', '-g', 'pixelHeight', '-g', 'hasAlpha', file]];
 // What info's program printed → { w, h, alpha }; w 0: not a picture.
 function readInfo(out) {
@@ -53,4 +56,21 @@ function run(argv) {
   return JSON.stringify(out);
 }`;
 
-module.exports = process.platform === 'linux' ? require('./convert-linux') : { info, readInfo, picture, pdfText, pdfPages, wordText, toWord };
+const AS = process.platform === 'linux' ? require('./convert-linux') : { info, readInfo, picture, pdfText, pdfPages, wordText, toWord };
+
+/* ---------- For the rest of Pylon: the program never gets the file by its own path, nor writes where it's wanted (maker-place.js, lent) ---------- */
+const LONG = 60000, why = (e, err) => new Error(String(err || (e && e.message) || 'It couldn’t be made.').trim());
+const now = ([cmd, args]) => { const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: LONG }); if (r.error || r.status) throw why(r.error, r.stderr); return r.stdout; };
+const later = ([cmd, args]) => new Promise((res, rej) => execFile(cmd, args, { timeout: LONG }, (e, out, err) => (e ? rej(why(e, err)) : res(String(out)))));
+const made = (f) => { if (!fs.existsSync(f)) throw why(); return f; }; // (sips can fail and say nothing)
+// How big a picture is: { w, h, alpha }; w 0: not one.
+const look = (file) => PLACE.lent(file, async (f) => AS.readInfo(await later(AS.info(f)))).catch(() => AS.readInfo(''));
+const lookNow = (file) => { try { return PLACE.lentNow(file, (f) => AS.readInfo(now(AS.info(f)))); } catch (e) { return AS.readInfo(''); } };
+// A picture made into another, at to. o: picture's. An error when it can't be.
+const make = (file, to, o) => PLACE.lent(file, async (f, dir) => { const out = path.join(dir, 'out.' + o.kind); await later(AS.picture(f, out, o)); await fs.promises.copyFile(made(out), to); });
+const makeNow = (file, to, o) => PLACE.lentNow(file, (f, dir) => { const out = path.join(dir, 'out.' + o.kind); now(AS.picture(f, out, o)); fs.copyFileSync(made(out), to); });
+// (.rtfd is a folder with the text in TXT.rtf.)
+const wordsIn = (file) => (fs.statSync(file).isDirectory() ? path.join(file, 'TXT.rtf') : file);
+
+module.exports = { look, lookNow, make, makeNow, toWord: AS.toWord,
+  pdfText: (file) => PLACE.lent(file, AS.pdfText), pdfPages: (file, dir, pages) => PLACE.lent(file, (f) => AS.pdfPages(f, dir, pages)), wordText: async (file) => PLACE.lent(wordsIn(file), (f) => AS.wordText(f)) };

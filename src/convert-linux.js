@@ -66,10 +66,8 @@ async function pdfPages(file, dir, pages) {
   return made;
 }
 const pandoc = (from) => ['/usr/bin/pandoc', ['--sandbox', '-f', from, '-t', 'plain', '--wrap=none']];
-// (.rtfd is a folder with the text in TXT.rtf. A web archive is a Mac's own: nothing here reads one.)
-async function wordText(file) {
-  let f = file;
-  try { if (fs.statSync(f).isDirectory()) f += '/TXT.rtf'; } catch (e) { return null; }
+// (A web archive is a Mac's own: nothing here reads one.)
+async function wordText(f) {
   const b = Buffer.alloc(8);
   try { const fd = fs.openSync(f, 'r'); try { fs.readSync(fd, b, 0, 8, 0); } finally { fs.closeSync(fd); } } catch (e) { return null; }
   const s = b.toString('latin1');

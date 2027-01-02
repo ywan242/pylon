@@ -3,8 +3,8 @@
 // put a link there in place of its picture, or of a folder on the way to it. So a picture is opened with no link allowed
 // anywhere in its path, and what's saved is what was read from that one opening, whatever is put there after. (On a server: maker-linux.js.)
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
+const PLACE = require('./maker-place');
 
 const O = fs.constants, NO_LINKS = 0x20000000, WHOLE = 64e6; // NO_LINKS: macOS's O_NOFOLLOW_ANY, which Node has no name for
 // file, when it really lies in root (where that really was before the helper began): its bytes, else null.
@@ -25,7 +25,7 @@ function out(home) {
   const picture = (file) => {
     const b = read(file, home);
     if (!b) return '';
-    own = own || fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-made-'));
+    own = own || PLACE.folder('pylon-made-');
     const to = path.join(own, `picture${path.extname(file)}`);
     fs.writeFileSync(to, b, { mode: 0o600 });
     return to;

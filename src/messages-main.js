@@ -23,7 +23,7 @@ const MOVING = require('./moving');
 const { News } = require('./news');
 const { file } = require('./ground');
 const { mayTake } = require('../ui/pages/offline');
-const { picture } = require('./convert');
+const CONVERT = require('./convert');
 // Handed in (main.js, give):
 //   agents-main: offMay AGENTS
 //   ai-main: aiOf
@@ -371,8 +371,8 @@ async function askShow(c, pics) {
   // (An iPhone's HEIC, a WebP or a GIF: made a PNG first.)
   const keep = (f) => keptFrom(f.name, Buffer.from(f.data, 'base64'), async (from, dir) => {
     const png = path.join(dir, 'as.png');
-    await new Promise((res) => require('child_process').execFile(...picture(from, png, { kind: 'png' }), { timeout: 30000 }, () => res()));
-    return fs.existsSync(png) ? THINGS.keep(png, String(f.name).slice(0, 120)) : null;
+    try { await CONVERT.make(from, png, { kind: 'png' }); } catch (e) { return null; }
+    return THINGS.keep(png, String(f.name).slice(0, 120));
   });
   for (const f of pics) { const x = await keep(f); if (!x) throw no(`${f.name} can't be read as a picture: make it a PNG or a JPEG.`); out.pics.push(x.pic); }
   for (const f of c.files || []) { const x = IMG_EXT.test(f.name) ? await keep(f) : null; if (x) out.things.push(x); else out.files.push(...attachSent(t, [f])); }

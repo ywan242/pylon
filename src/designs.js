@@ -148,8 +148,8 @@ class Designs extends EventEmitter {
     const dir = path.join(this.full(item), 'pictures');
     fs.mkdirSync(dir, { recursive: true });
     const ext0 = path.extname(src).toLowerCase().replace('.jpeg', '.jpg');
-    const AS = require('./convert'), run = (argv) => require('child_process').spawnSync(...argv, { encoding: 'utf8' });
-    const { w, h, alpha } = AS.readInfo(run(AS.info(src)).stdout), big = Math.max(w, h);
+    const AS = require('./convert');
+    const { w, h, alpha } = AS.lookNow(src), big = Math.max(w, h);
     const keep = ext0 === '.svg' || ext0 === '.gif';
     const ext = keep ? ext0 : alpha ? '.png' : '.jpg';
     const base = slug(want || path.basename(src, path.extname(src))).replace(/-?\d{8,}$/, '') || 'picture';
@@ -159,8 +159,7 @@ class Designs extends EventEmitter {
     if (keep) fs.copyFileSync(src, dest);
     else {
       for (const [side, q] of [[1800, 82], [1400, 72], [1000, 65]]) {
-        const r = run(AS.picture(src, dest, { kind: ext === '.jpg' ? 'jpeg' : 'png', quality: ext === '.jpg' ? q : 0, side: big > side ? side : 0 }));
-        if (r.status !== 0) { fs.copyFileSync(src, dest); break; }
+        try { AS.makeNow(src, dest, { kind: ext === '.jpg' ? 'jpeg' : 'png', quality: ext === '.jpg' ? q : 0, side: big > side ? side : 0 }); } catch (e) { fs.copyFileSync(src, dest); break; }
         if (fs.statSync(dest).size <= PIC_MAX) break;
       }
     }

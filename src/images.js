@@ -3,9 +3,8 @@
 // tools. Codex (signed in with ChatGPT) makes OpenAI images; Antigravity (signed in with Google)
 // makes Nano Banana images. Pylon asks one in a scratch folder, finds the picture it made, and
 // copies it where it was wanted. The images count against the person's own plans.
-const { spawn, execFile } = require('child_process');
+const { spawn } = require('child_process');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const MAKER = require('./maker');
 const PLACE = require('./maker-place');
@@ -125,9 +124,7 @@ function setUp({ findCodex, codexAuth, liveModel, findAgy, agyAuth, settings }) 
     fs.mkdirSync(path.dirname(out), { recursive: true });
     if (was === want) { const to = PICS.test(out) ? out : `${out}.${was === 'jpeg' ? 'jpg' : was}`; fs.copyFileSync(from, to); return to; }
     if (want !== 'webp') {
-      const tmp = path.join(server ? path.dirname(from) : os.tmpdir(), `pylon-as-${process.pid}-${Date.now()}.${want}`);
-      const ok = await new Promise((res) => execFile(...require('./convert').picture(from, tmp, { kind: want }), { timeout: 60000 }, (e) => res(!e && fs.existsSync(tmp))));
-      if (ok) { fs.copyFileSync(tmp, out); fs.rmSync(tmp, { force: true }); return out; }
+      try { await require('./convert').make(from, out, { kind: want }); return out; } catch (e) { /* as it came */ }
     }
     const ext = path.extname(from).toLowerCase();
     let to = stem + ext;

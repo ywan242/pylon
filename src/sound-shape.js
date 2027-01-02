@@ -5,13 +5,14 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
+const PLACE = require('./maker-place');
 
 const BARS = 60, RATE = 8000, BIG = 200 * 1024 * 1024;
 const SMALL = /\.(mp3|m4a|aac)$/i; // small already: a phone gets these as they are
 const LINUX = process.platform === 'linux' ? require('./sound-linux') : null;
 const convert = (args) => new Promise((ok, no) => execFile('/usr/bin/afconvert', args, { timeout: 30000 }, (e) => (e ? no(new Error('It can’t be read as a sound.')) : ok())));
-const wave = (file, to) => (LINUX ? LINUX.wave(file, to, RATE) : convert(['-f', 'WAVE', '-d', `LEI16@${RATE}`, '-c', '1', file, to]));
-const m4a = (file, to) => (LINUX ? LINUX.m4a(file, to, 128000) : convert(['-f', 'm4af', '-d', 'aac', '-b', '128000', file, to]).catch(() => convert(['-f', 'm4af', '-d', 'aac', file, to])));
+const wave = (f, to) => PLACE.lent(f, (file) => (LINUX ? LINUX.wave(file, to, RATE) : convert(['-f', 'WAVE', '-d', `LEI16@${RATE}`, '-c', '1', file, to])));
+const m4a = (f, to) => PLACE.lent(f, (file) => (LINUX ? LINUX.m4a(file, to, 128000) : convert(['-f', 'm4af', '-d', 'aac', '-b', '128000', file, to]).catch(() => convert(['-f', 'm4af', '-d', 'aac', file, to]))));
 // A .wav of 16-bit samples as it is, where nothing is there to convert it.
 function asIs(b) {
   const at = b.length > 44 && b.toString('latin1', 0, 4) === 'RIFF' ? b.indexOf('fmt ', 12, 'latin1') : -1;
@@ -22,7 +23,7 @@ function asIs(b) {
 
 // A folder for what's made on the way, gone after.
 async function aside(fn) {
-  const dir = require('./maker-place').folder('pylon-sound-');
+  const dir = PLACE.folder('pylon-sound-');
   try { return await fn(path.join(dir, crypto.randomBytes(6).toString('hex'))); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 // Where the samples are in a WAV file: past whatever else it says about itself.

@@ -18,6 +18,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const PLACE = require('./maker-place');
 
 const AS = path.join(os.homedir(), 'Library', 'Application Support');
 const BROWSERS = [
@@ -191,7 +192,7 @@ async function trail(b) {
 async function visits(b) {
   const src = path.join(profileDir(b), 'History');
   if (!fs.existsSync(src)) return [];
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-ck-'));
+  const dir = PLACE.folder('pylon-ck-');
   try {
     const db = path.join(dir, 'History');
     for (const ext of ['', '-wal', '-journal']) if (fs.existsSync(src + ext)) fs.copyFileSync(src + ext, db + ext);
@@ -229,7 +230,7 @@ async function rows(b, site) {
   if (!b.fresh && !mayRead()) throw blocked(b);
   const src = path.join(profileDir(b), 'Cookies');
   if (!fs.existsSync(src)) return { rows: [], version: 0 };
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-ck-'));
+  const dir = PLACE.folder('pylon-ck-');
   try {
     try {
       for (const ext of ['', '-wal', '-journal']) if (fs.existsSync(src + ext)) fs.copyFileSync(src + ext, path.join(dir, 'Cookies' + ext));
@@ -283,7 +284,7 @@ const unix = (t) => (t ? t / 1e6 - 11644473600 : 0);
 // with their values open. Asked over a pipe, which nothing else on the Mac can listen to.
 async function askBrowser(b, site) {
   site = siteOf(site);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pylon-ck-')), from = profileDir(b), to = path.join(dir, 'Default');
+  const dir = PLACE.folder('pylon-ck-'), from = profileDir(b), to = path.join(dir, 'Default');
   let p = null, timer = null;
   try {
     fs.mkdirSync(to);

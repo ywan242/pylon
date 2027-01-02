@@ -33,7 +33,9 @@ gives it out on Linux, so its callers don't know the difference.
   it is one. Gemini isn't there yet.
 - A file Pylon makes of another on its way (a note's picture made smaller, a PDF's pages to be looked at, a note for Word) is
   made in that folder too, as is an answer Codex gives Pylon, never in `/tmp`: the converter's output is written by Pylon's user, and would follow a link an
-  agent put there. `scripts/check-converted.js` is an agent that tries.
+  agent put there. A Mac has the same folder (in `~/Library/Application Support/Pylon`), for all that Pylon saves on its way: the temporary files of a Mac are open to
+  every agent too. A program Pylon runs on a file that may be an agent's (`sips`, `textutil`, `afconvert` …) gets a copy from there (`lent`), as the
+  guard (`src/guard.js`) doesn't see what another program opens. `scripts/check-converted.js` is an agent that tries, on both.
 
 ## The screen
 

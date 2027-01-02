@@ -7,6 +7,7 @@ const { app, net } = require('electron');
 const { execFile, spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const PLACE = require('./maker-place');
 const PACKAGES = require('./packages');
 
 const REPO = 'ywan242/pylon';
@@ -181,7 +182,7 @@ function setUp({ tried, prompt, feed, changed, loginEnv, comesBack, unseen, quie
     try { await fetchBuild(asset); } finally { state.downloading = false; tell(); }
   }
   async function fetchBuild(asset) {
-    const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'pylon-update-'));
+    const dir = PLACE.folder('pylon-update-');
     try {
       const all = await get(asset.browser_download_url, null, (n, of) => { state.progress = Math.min(1, n / (asset.size || of || Infinity)); });
       if (asset.size && all.length !== asset.size) throw new Error('The download broke off. Try again.');
@@ -203,7 +204,7 @@ function setUp({ tried, prompt, feed, changed, loginEnv, comesBack, unseen, quie
 
   // No card: the sidebar's Update Pylon row and Settings › About say it's ready until you act.
 
-  // macOS clears what's been in its temporary folder for days: an update that waited there is fetched again.
+  // (Gone, should someone have cleared Pylon's folder: fetched again.)
   const there = () => !!staged && fs.existsSync(path.join(staged, 'Contents', 'MacOS', 'Pylon'));
   function again() { staged = ''; swapOnQuit = false; state.ready = ''; tell(); setTimeout(check, 1000); }
   // A small script outside the app swaps it once Pylon has quit, then (on Restart) opens it.
@@ -231,11 +232,6 @@ function setUp({ tried, prompt, feed, changed, loginEnv, comesBack, unseen, quie
 
   if (installed) {
     if (tried && newer(last(), state.version)) console.error(`Updating by itself to ${last()} didn’t work: this is still ${state.version}`);
-    // Downloads left by an earlier run that quit before swapping (killed, or it crashed). Not from
-    // a second Pylon with its own data folder: the main one may have one waiting.
-    if (!process.env.PYLON_DATA_DIR) try {
-      for (const n of fs.readdirSync(app.getPath('temp'))) if (n.startsWith('pylon-update-')) fs.rmSync(path.join(app.getPath('temp'), n), { recursive: true, force: true });
-    } catch (e) { /* nothing to clear */ }
     setTimeout(check, 30 * 1000);
     setInterval(check, EVERY).unref();
     setInterval(() => byItself().catch((e) => console.error('Updating by itself:', e.message)), 60 * 1000).unref();
