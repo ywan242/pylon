@@ -32,6 +32,8 @@ const { makeHandover } = require('./handover');
 const CC = require('./cli-check');
 const PIECES = require('./pieces');
 const NF = require('./note-files');
+const WORDS = require('./server-words');
+const MACHINE = WORDS.HERE.replace('t', 'T');
 // How messages that came while it works are put to the agent.
 const inboxWords = (text) => `[New message(s) while you work. Read them now and take them into account in what you do next (change course if they ask; answer messages from agents as they say):]\n${text}`;
 // The approval's outcome, and on ctx whether it was a no or no answer (the card ran out of time).
@@ -286,7 +288,7 @@ const SKILLS = [
     how: 'A tile is a small script that reads one of their connections and prints JSON; Pylon refreshes it by itself once the user keeps it.' },
 ];
 
-const HELP = `pyl — use Pylon's connections. Pylon holds the sign-ins; you never see a password.
+const HELP = WORDS.fit('map', `pyl — use Pylon's connections. Pylon holds the sign-ins; you never see a password.
 Start with pyl list, then pyl memo <conn>. Details: pyl <command> help; pyl help <words> searches them all.
 
 Connections:
@@ -332,7 +334,7 @@ More:
   pyl remote ["<Mac>" list | show | log …]   look into the Pylon on another Mac (only for those agents)
 
 Some commands wait for the user, then carry on. Exit codes: 0 done · 1 failed · 2 the user said no · 3 needs
-something first · 4 the page changed · 5 added, not working · 6 no answer yet · 64 wrong command · 77 not allowed.`;
+something first · 4 the page changed · 5 added, not working · 6 no answer yet · 64 wrong command · 77 not allowed.`);
 
 const { HELP: CLOUD_HELP } = require('./cloud-cmd');
 const CLOUD_LINE = 'pyl cloud …                                websites, servers, storage, databases for the user (pyl cloud help)';
@@ -3245,7 +3247,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       // may write with any tool (Pylon notices each edit, shows it and names the agent).
       if (sub === 'files') {
         store.editing = { who, task: ctx.task, trigger: ctx.trigger, may: cause.may, until: Date.now() + 2 * 3600000 };
-        return { out: `${store.dir}\n\nEach note is a .md file (folders are subfolders; its title is its first # heading). Edit, add, move or rename them with any tool; Pylon shows each change as you make it. A picture or file in one lies in the folder files beside it: ![Shop front](files/shop.jpg), [Prices.pdf](files/prices.pdf). A picture from elsewhere on this Mac can be written by its path: Pylon copies it there and changes the path; or pyl notes attach puts either in. Leave .pylon/ alone (Pylon's own: the trash, who edited what), so skip it when you go through the folder. To delete one, use pyl notes delete (it goes to the trash).`, code: 0 };
+        return { out: `${store.dir}\n\nEach note is a .md file (folders are subfolders; its title is its first # heading). Edit, add, move or rename them with any tool; Pylon shows each change as you make it. A picture or file in one lies in the folder files beside it: ![Shop front](files/shop.jpg), [Prices.pdf](files/prices.pdf). A picture from elsewhere on ${WORDS.HERE} can be written by its path: Pylon copies it there and changes the path; or pyl notes attach puts either in. Leave .pylon/ alone (Pylon's own: the trash, who edited what), so skip it when you go through the folder. To delete one, use pyl notes delete (it goes to the trash).`, code: 0 };
       }
       if (sub === 'list' || sub === 'ls') {
         const folder = valueOf(rest, '--folder');
@@ -4038,7 +4040,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const v = o.access.view(t);
     if (!/^(on|off)$/.test(sub || '')) {
       const can = (x) => (!x.on ? 'off' : x.can === 'view' ? 'can view' : 'can edit'), all = (l) => (l.length ? l.map((x) => `  ${x.name}${x.on ? '' : ': off'}`).join('\n') : '  none');
-      return { out: `What ${t.name} may use. Off: pyl access off "<name>". On again asks the user.\n\nConnections\n${all(v.conns)}\n\nFolders\n  This Mac: ${can(v.mac)}${v.folders.map((f) => `\n  ${f.where}: ${can(f)}`).join('')}\n\nAgents\n${all(v.agents)}`, code: 0 };
+      return { out: `What ${t.name} may use. Off: pyl access off "<name>". On again asks the user.\n\nConnections\n${all(v.conns)}\n\nFolders\n  ${MACHINE}: ${can(v.mac)}${v.folders.map((f) => `\n  ${f.where}: ${can(f)}`).join('')}\n\nAgents\n${all(v.agents)}`, code: 0 };
     }
     const on = sub === 'on', view = argv.includes('--view'), name = argv.slice(1).filter((x, i, l) => !x.startsWith('--') && l[i - 1] !== '--for').join(' ').trim();
     if (!name) return { out: ACCESS_USAGE, code: 64 };
@@ -4047,7 +4049,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     // (A path, or a folder's own name that's on the list; else a connection, else an agent.)
     const p = /^[~/.]/.test(name) ? path.resolve(ctx.cwd || require('os').homedir(), name.replace(/^~(?=\/|$)/, require('os').homedir())) : '';
     const f = v.folders.find((x) => x.path === p || (p && x.path === real(p)) || is(x));
-    if (/^this mac$/i.test(name) || (p && !f && within(real(require('os').homedir()), real(p)))) { what = 'mac'; said = 'This Mac'; }
+    if (/^this (mac|server)$/i.test(name) || (p && !f && within(real(require('os').homedir()), real(p)))) { what = 'mac'; said = MACHINE; }
     else if (p || f) {
       const d = f ? f.path : p;
       if (!f && !(fs.existsSync(d) && fs.statSync(d).isDirectory())) return { out: `There's no folder ${name}.`, code: 64 };
@@ -4196,7 +4198,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const own = t.id === ctx.task, whose = own ? 'your conversation' : `the conversation of ${t.name || t.id}`, inIt = own ? '' : ` --in ${inId(t)}`;
       const { env } = t.agent === 'codex' ? await require('./codex').findCodex() : await require('./claude').findClaude();
       const r = t.session && !t.there ? await FIND.look({ agent: t.agent || 'claude', sessions: [...(t.sessions || []), t.session], env, ...(n ? { n } : { words }) }) : null;
-      if (!r) return { out: `What was said in ${whose} isn’t on this Mac${t.session ? '' : ' yet, or its AI no longer has it'}. pyl agents show${own ? '' : ' ' + inId(t)} --steps has its steps.`, code: 1 };
+      if (!r) return { out: `What was said in ${whose} isn’t on ${WORDS.HERE}${t.session ? '' : ' yet, or its AI no longer has it'}. pyl agents show${own ? '' : ' ' + inId(t)} --steps has its steps.`, code: 1 };
       if (n) return r.piece ? { out: `[Piece ${n} · ${day(r.piece.at)} · ${r.piece.who}]\n${r.piece.text}\n[End of piece ${n}]`, code: 0 } : { out: `No piece ${n} in ${whose}. pyl agents find "<words>"${inIt} gives the numbers.`, code: 1 };
       if (!r.hits.length) return { out: `Nothing in ${whose} has ${words.length > 1 ? 'all of these words in one piece. Try fewer, or others.' : `“${words[0]}”.`}`, code: 0 };
       return { out: `${FIND.TOP}${whose}:\n${r.hits.map((h) => `${h.n} · ${day(h.at)} · ${h.who}\n  ${h.some}`).join('\n')}\n${FIND.END}${inIt}${r.hits.length >= FIND.MOST ? ' (older ones: add a word)' : ''}`, code: 0 };
@@ -5046,7 +5048,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
     const rest = argv;
     const pos = rest.filter((a, i) => !a.startsWith('--') && !['--out', '--max-chars', '--match', '--from'].includes(rest[i - 1]));
     const url = publicUrl(pos[0] || '');
-    if (!url) return { out: pos[0] ? `${pos[0]} isn’t a public web address (http or https, not this Mac's own network).${o.project && o.project.of(ctx) ? ' Your project\'s own pages: put them on its page (pyl products add), then pyl products play "<product>" "<steps>".' : ''}` : BROWSE_USAGE, code: 64 };
+    if (!url) return { out: pos[0] ? `${pos[0]} isn’t a public web address (http or https, not ${WORDS.HERE}'s own network).${o.project && o.project.of(ctx) ? ' Your project\'s own pages: put them on its page (pyl products add), then pyl products play "<product>" "<steps>".' : ''}` : BROWSE_USAGE, code: 64 };
     const out = valueOf(rest, '--out');
     if (dl) {
       const from = valueOf(rest, '--from') ? publicUrl(valueOf(rest, '--from')) : null;
@@ -5788,7 +5790,7 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
       const p = file.replace(/^~(?=$|\/)/, require('os').homedir());
       let buf;
       try { buf = fs.readFileSync(p); } catch (e) { return { out: `Can't read ${file}: ${e.code === 'ENOENT' ? 'there is no file there' : e.message}.`, code: 1 }; }
-      return keeper.keepFile({ name: path.basename(p), buf, from: 'this Mac (' + file + ')', who, task: ctx.task, asked: !!ctx.userTask, may: mayTake(ctx), forConn: f.for, title: f.name });
+      return keeper.keepFile({ name: path.basename(p), buf, from: `${WORDS.HERE} (${file})`, who, task: ctx.task, asked: !!ctx.userTask, may: mayTake(ctx), forConn: f.for, title: f.name });
     }
     if (sub === 'use') {
       if (!pos[1] || !f.for) return { out: VAULT_USAGE, code: 64 };
@@ -5823,13 +5825,13 @@ No, or you can't tell (a code to enter, an account to choose, a public page): ru
   }
   const mailShut = (conn, url) => !!o.email && o.email.shut(conn, url);
   const mailPlace = (conn, url) => (o.email ? o.email.place(conn, url) : url);
-  const mailNo = (conn, url) => ({ later: 'Pylon couldn’t check whose mail this is, so it stays closed. Is this Mac online? Try again in a minute.', never: 'Pylon can’t tell whose mail this address shows, so it stays closed. Open the mail by its address: …/mail/u/<email>/' }[o.email.unsure(conn, url)] || MAIL_SHUT);
+  const mailNo = (conn, url) => ({ later: `Pylon couldn’t check whose mail this is, so it stays closed. Is ${WORDS.HERE} online? Try again in a minute.`, never: 'Pylon can’t tell whose mail this address shows, so it stays closed. Open the mail by its address: …/mail/u/<email>/' }[o.email.unsure(conn, url)] || MAIL_SHUT);
   const MAIL_SHUT = 'The user keeps their mail closed to agents. Codes and links that confirm a sign-up: pyl email confirm <conn>.';
   // The user's other Macs and phones on this Pylon, and letting one more in (they do, on a card).
   async function devicesCmd(argv, who, ctx) {
     const l = o.devices(), kind = (d) => (d.kind === 'phone' ? 'phone' : 'Mac');
     const homes = o.homes ? o.homes() : [];
-    if (!argv.length) return { out: (l.length ? l.map((d) => `${d.name} · ${kind(d)}${d.last ? ` · last used ${new Date(d.last).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}`).join('\n') : 'No other device is connected.') + (homes.length ? `\nThis Mac can open the Pylon on: ${homes.map((h) => h.name).join(', ')}` : ''), code: 0 };
+    if (!argv.length) return { out: (l.length ? l.map((d) => `${d.name} · ${kind(d)}${d.last ? ` · last used ${new Date(d.last).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}`).join('\n') : 'No other device is connected.') + (homes.length ? `\n${MACHINE} can open the Pylon on: ${homes.map((h) => h.name).join(', ')}` : ''), code: 0 };
     if (argv[0] !== 'connect' || argv.length > 1) return { out: AREA_HELP.devices, code: 64 };
     if (!ctx.task) return { out: 'The user connects one in Settings › Devices.', code: 3 };
     if (ctx.onWait) ctx.onWait('sign-in');
@@ -6036,6 +6038,7 @@ function commandList() {
 }
 
 // The Apps page's help is pyl apps'.
+WORDS.fitAll(APP_HELP); WORDS.fitAll(AREA_HELP); // (on a server)
 APP_HELP.builder = AREA_HELP.apps;
 APP_HELP.videos = require('./video-cmd').HELP;
 module.exports = { optionSlip, makePylon, stepWords, classifySsh, HELP, APP_HELP, AREA_HELP, commandList };

@@ -1,6 +1,7 @@
 'use strict';
 // What went wrong with a file, as an agent can use it: “No file at /x.csv.” rather than Node's ENOENT line.
-const WHY = { ENOENT: (p) => `No file at ${p}.`, EISDIR: (p) => `${p === 'it' ? 'That' : p} is a folder, not a file.`, EACCES: (p) => `The Mac doesn’t let Pylon open ${p}.`, EPERM: (p) => `The Mac doesn’t let Pylon open ${p}.`, ENOSPC: (p) => `The disk is full: ${p} wasn’t written.`, EROFS: (p) => `Nothing can be written at ${p}.` };
+const NO = (p) => `The ${require('./where').server ? 'server' : 'Mac'} doesn’t let Pylon open ${p}.`;
+const WHY = { ENOENT: (p) => `No file at ${p}.`, EISDIR: (p) => `${p === 'it' ? 'That' : p} is a folder, not a file.`, EACCES: NO, EPERM: NO, ENOSPC: (p) => `The disk is full: ${p} wasn’t written.`, EROFS: (p) => `Nothing can be written at ${p}.` };
 function fileWords(s) {
   const m = /^(E[A-Z]+): [^\n]*?, (\w+)(?: '([^'\n]*)')?(?: -> '[^'\n]*')?$/.exec(String(s));
   if (!m) return s;

@@ -4,10 +4,11 @@
 const fs = require('fs');
 const path = require('path');
 const { clock, secs } = require('../ui/pages/video-plan');
+const { server } = require('./where');
 
 const USAGE = 'pyl video list | new "<title>" [--size 1080x1920] | files <video> | check <video> [--say "<what changed>"] | look <video> [<time> …] [--every <seconds>] [--from <time>] [--to <time>] [--file media/<name>] | words <video> [<file> …] [--language en] [--again] | convert <video> <file> | export <video> [--out <file>] [--height 720] | versions <video> | restore <video> <version> | open <video> | delete <video>';
 
-const HELP = `Videos (Pylon's video editor: you edit, the user views, plays and says what to change). A video is a folder:
+const HELP = require('./server-words').fit('videos', `Videos (Pylon's video editor: you edit, the user views, plays and says what to change). A video is a folder:
 video.json says what's in it, media/ holds the recordings, pictures and sounds. Edit video.json with any tool, then check:
 the user sees each right version at once, and while it's wrong, the last right one.
 
@@ -61,7 +62,7 @@ Tracks: as many of each kind as you need. Later picture and words tracks lie ove
 what they belong to when the cut changes.
 
 A long recording: words first, read it, keep the parts that matter as clips from the same file (cut in the pauses, a tenth
-of a second before the first word and after the last), look at each with --file, then chapters.`;
+of a second before the first word and after the last), look at each with --file, then chapters.`);
 
 const ago = (t) => { const x = (Date.now() - t) / 1000; return x < 60 ? 'now' : x < 3600 ? Math.round(x / 60) + ' min ago' : x < 86400 ? Math.round(x / 3600) + ' h ago' : Math.round(x / 86400) + ' d ago'; };
 const size = (n) => (n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.ceil(n / 1000) + ' KB');
@@ -87,7 +88,7 @@ async function run(D, h, argv, who, ctx) {
       if (s !== undefined && (!m || m.slice(1).some((n) => n % 2 || n < 64 || n > 4096))) throw bad('--size is width x height, even numbers from 64 to 4096: 1080x1920 for a phone, 1920x1080 for a wide one.');
       const it = store.create(pos[0], who, ctx, m ? [Number(m[1]), Number(m[2])] : null);
       D.open(it);
-      return { out: `Added “${store.summary(it).title}”: ${store.full(it)}\nPut its files in media/ (cp -c), write video.json (pyl video help has the format), then pyl video check "${store.summary(it).title}".`, code: 0 };
+      return { out: `Added “${store.summary(it).title}”: ${store.full(it)}\nPut its files in media/ (${server ? 'cp' : 'cp -c'}), write video.json (pyl video help has the format), then pyl video check "${store.summary(it).title}".`, code: 0 };
     }
     if (sub === 'files') {
       const it = find();

@@ -13,6 +13,7 @@ const KEEP = require('./keep');
 const { execFile } = require('child_process');
 const STARTS = require('./starts');
 const ACC = require('./access');
+const WORDS = require('./server-words');
 // Handed in (main.js, give):
 //   agents-main: agentTeam agentsLive
 //   asks-main: cardsWait
@@ -43,10 +44,10 @@ function take(o) {
 // A task: a prompt under a connection, run by Claude Code or Codex with only the pyl command.
 // In a file of its own: src/instructions.md. Every call of every agent carries it, so only what each needs in every job
 // stands there; how a command works stands in its help (pylon.js).
-const TASK_SYSTEM = fs.readFileSync(path.join(__dirname, 'instructions.md'), 'utf8').trim();
+const TASK_SYSTEM = WORDS.fit('instructions', fs.readFileSync(path.join(__dirname, 'instructions.md'), 'utf8').trim());
 // A connection task's instructions, in place of TASK_SYSTEM: only what setting one up takes. Keep it short, and
 // true of any service: what holds for one goes in that connection's memo, how a command works in pyl help.
-const SETUP_SYSTEM = `You set up one connection in the user's Pylon, so that any later task can use it at once. Pylon keeps their sign-ins for websites, APIs and servers; you reach those only through the \`pyl\` command (\`pyl help\`; \`pyl web help\`, \`pyl api help\`, \`pyl add help\`, \`pyl vault help\`; \`pyl help <words>\` searches them). You are done when what it's for works, its memo says how, and its page says what it can do.
+const SETUP_SYSTEM = WORDS.fit('setup', `You set up one connection in the user's Pylon, so that any later task can use it at once. Pylon keeps their sign-ins for websites, APIs and servers; you reach those only through the \`pyl\` command (\`pyl help\`; \`pyl web help\`, \`pyl api help\`, \`pyl add help\`, \`pyl vault help\`; \`pyl help <words>\` searches them). You are done when what it's for works, its memo says how, and its page says what it can do.
 
 The user asked for a connection, not for the steps. Decide the rest yourself: which addresses, which kind of key, its name, its access. They are asked only for what nobody else can do: signing in, proving they're human, paying. (Two more: whose service it is, when neither the address, its answers nor a search say, so there's no website to make the key on: ask for the website's address, with \`pyl ask\`, before you give up; and which account or organisation, when there are several and nothing says which.) Never for a key, never whether to go on.
 
@@ -75,7 +76,7 @@ When a page gets in the way:
 
 Say at each new step what you're doing, in the user's words: \`pyl setup <conn> now "<Making the key>"\`. At the end, for every connection you added: \`pyl setup <conn> done --works "<something it can do now>" … --untested "…" …\`, or \`pyl setup <conn> problem "<why, and what would fix it>" --short "<two or three words>"\`. Never report as working what you didn't see work. One you added by mistake: \`pyl remove <conn>\`. Then answer in two or three lines: what works, what access the key has, what's missing. If a task asked for it (its message says which), send it those lines as soon as you're done, or stuck for good: \`pyl agents message <its id> "…"\`; it's waiting for them to go on.
 
-Commands that wait for the user may take hours: one that ran out of time, run again. If the user says no, stop there. Working files go in your folder, and away when you're done; Pylon's own data folder and the Keychain are closed to you.`;
+Commands that wait for the user may take hours: one that ran out of time, run again. If the user says no, stop there. Working files go in your folder, and away when you're done; Pylon's own data folder and the Keychain are closed to you.`);
 // Each workspace's memory: ~/Pylon/<Workspace>/Memory.md (src/memory.js).
 const memPath = (ws) => path.join(workspaces.dir(ws), 'Memory.md');
 const memOf = (ws) => new MEM.Memory(memPath(ws));
@@ -501,7 +502,7 @@ function setupPrompt(c) {
   return `[The connection to set up: “${c.name}” (pyl name: ${c.id}), ${c.kind === 'web' ? 'a website at ' + c.url : c.kind === 'api' ? 'an API at ' + c.baseUrl : 'a server: ' + (c.user ? c.user + '@' : '') + c.host}. ${c.about || c.usedFor ? `What it's for: ${c.about || c.usedFor}` : 'What it\'s for wasn\'t said: cover what people commonly do with it.'}]`;
 }
 
-module.exports = { take,
+module.exports = { take, TASK_SYSTEM, SETUP_SYSTEM,
   memPath, memOf, taskSystem, sysRead, sysBegin, sysGiven, sysLost, sysFrom, sysStep, sysSeen, shortNote, shortSeen, compactedIn, sysShort, shorts, sysFile,
   shortOff, shortHold, shortSoon, sysTold, sysChanges, sysAgain, tidySoon, leadNote, AGENT_HEAD, agentMemPath, openOwn, agentSystem,
   ASSISTANT_ABOUT, firstOf, writeStarts, setupPrompt };

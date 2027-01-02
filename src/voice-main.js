@@ -278,6 +278,7 @@ const setVoicePhone = (v) => { voicePhone = v; };
 const phoneLine = (t) => `${t.id} · ${taskName(t)} (${(workspaces.get(wsOfTask(t)) || {}).name || ''}) · ${needsNow(t) ? 'needs the user' : t.status}\n    ${PH.lineOf(phoneTask(t.id))}`;
 const phoneOnes = () => conns.tasks.filter((t) => phoneMay(t.id));
 const phoneOne = (a) => (a.id || voiceTo ? phoneMay(String(a.id || voiceTo)) : phoneMay(voicePhone.talk()));
+const SEEN = require('./where').server ? 'computer' : 'Mac';
 const NOT_HERE = `That can only be done on ${require('./where').server ? 'a computer' : 'the Mac'}. From the phone: the conversations, what they say, and telling an agent something.`;
 const PHONE_ACTS = {
   talk_to: (a) => voiceTalkTo(a.who),
@@ -338,7 +339,7 @@ async function phoneVoice(who, a) {
   call.begin(voiceTo);
   voiceSeen = new Map(conns.tasks.map((x) => [x.id, x.status]));
   voiceView = phoneView1();
-  return voice.start(a.sdp, `The user talks from their phone, away from the Mac. They can't see the Mac. Give work to an agent with reply_task when one fits what's asked; anything else is new_task.\nTheir agents now:\n${PHONE_ACTS.tasks_status()}\n\n${voiceView}\n${voiceSide(voiceTalks())}`, voiceToLine(voiceTalks()));
+  return voice.start(a.sdp, `The user talks from their phone, away from the ${SEEN}. They can't see the ${SEEN}. Give work to an agent with reply_task when one fits what's asked; anything else is new_task.\nTheir agents now:\n${PHONE_ACTS.tasks_status()}\n\n${voiceView}\n${voiceSide(voiceTalks())}`, voiceToLine(voiceTalks()));
 }
 const phoneView1 = () => { const t = phoneMay(voicePhone.talk()); return t ? `Open on the phone: the conversation with ${taskName(t)} (id ${t.id}).` : 'Open on the phone: the list of agents.'; };
 // Voice's show: a connection, a task or one of Pylon's pages to the front, the window too.

@@ -52,3 +52,10 @@ what kind it is by its first bytes. It needs of Ubuntu: `imagemagick libheif-plu
 
 git, python3, gh, rg and jq come with the server (`server/packages`): only root puts them in, and nobody has Homebrew
 there. A missing one says so. ffmpeg is fetched when a task needs it, as a build of its own (Ubuntu's brings 96 packages).
+
+## What agents are told: `src/server-words.js`
+
+Their instructions and pyl's helps are written for a Mac. That file has, for each place that isn't true here, the words
+it takes on a server (no Homebrew, Keychain or `open`; the data folder is `~/.config/Pylon`). On a Mac they're given out as
+they are. `scripts/check-server-words.js` (in `npm run check`) fails when one no longer fits, or a Mac's word comes
+without one. Something that begins to work here (pictures and sounds, `src/maker.js`): take its lines out there too.

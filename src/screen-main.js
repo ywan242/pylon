@@ -2,6 +2,7 @@
 const path = require('path');
 const SCREEN = require('./screen');
 const { AREA_HELP } = require('./pylon');
+const { server } = require('./where');
 const fs = require('fs');
 const { nativeImage } = require('electron');
 const SHUT = require('./shut');
@@ -111,7 +112,7 @@ async function screenCmd(argv, who, ctx) {
   const pages = await (saw ? saw.pages : screenLook());
   if (!pages.length) return { out: 'Nothing is open in Pylon.', code: 0 };
   const may = pages.map((p) => screenMay(p, ctx));
-  const when = saw ? `When they wrote “${saw.said}” (${new Date(saw.at).toLocaleString('en-US', { hour: 'numeric', minute: '2-digit', ...(new Date(saw.at).toDateString() === new Date().toDateString() ? {} : { month: 'short', day: 'numeric' }) })})` : last && last.phone ? 'They wrote from their phone. On the Mac, now' : 'Now';
+  const when = saw ? `When they wrote “${saw.said}” (${new Date(saw.at).toLocaleString('en-US', { hour: 'numeric', minute: '2-digit', ...(new Date(saw.at).toDateString() === new Date().toDateString() ? {} : { month: 'short', day: 'numeric' }) })})` : last && last.phone ? `They wrote from their phone. On the ${server ? 'server' : 'Mac'}, now` : 'Now';
   if (n > pages.length) return { out: `There are ${pages.length} pages: pyl screen lists them.`, code: 64 };
   const no = 'That page isn’t one you can see: it’s of another workspace, or private. Ask the user about it.';
   const name = 'That’s a page of Pylon’s own: which one it is is all there is to see (pyl screen). Ask the user about it.';

@@ -225,7 +225,7 @@ function setUp({ dataDir, env, changed, closed }) {
     if (!/^[A-Za-z0-9._+-]{1,40}$/.test(cmd)) throw new Error('Give the command it adds, like ffmpeg.');
     how = String(how || '').trim();
     if (how.length > 300 || /[\p{Cc}\p{Cf}]/u.test(how)) throw new Error('One line, up to 300 characters: the user reads it before it runs. Something longer goes in a folder of yours instead.');
-    if (!how) throw new Error('Say how it installs: --install "brew install ffmpeg".');
+    if (!how) throw new Error(`Say how it installs: --install "${SERVER ? 'uv tool install yt-dlp' : 'brew install ffmpeg'}".`);
     const no = SERVER && SERVER.cant(how);
     if (no) throw new Error(no);
     const v = read();

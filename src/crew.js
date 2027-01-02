@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const path = require('path');
 const os = require('os');
 const RV = require('./review');
+const { server } = require('./where');
 
 const RESERVED = new Set(['moderator', 'you', 'all', 'everyone', 'table', 'pylon', 'user']);
 const TIERS = ['work', 'talk'];
@@ -108,7 +109,7 @@ function createCrew(o) {
   function system(c, m, task) {
     const others = c.members.filter((x) => x !== m).map((x) => `${x.name} (${x.role})`).join(', ');
     const lines = [
-      `You are ${m.name}, ${m.role}. You are one member of a crew that a moderator runs inside a task in Pylon, an app on the user's Mac.`,
+      `You are ${m.name}, ${m.role}. You are one member of a crew that a moderator runs inside a task in Pylon, an app on the user's ${server ? 'server' : 'Mac'}.`,
       `The task: ${String(task.prompt || '').split('\n')[0].slice(0, 300)}`,
       others ? `The others at the table: ${others}. The moderator runs the turns and decides at the end.` : 'You are the only member. The moderator runs the turns and decides at the end.',
       `Your brief, which only you can see:\n${m.brief}`,
