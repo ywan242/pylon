@@ -194,7 +194,7 @@ function newRunner(agent, task, who = (conns.task(task.id) || task).turnOf) {
     },
   };
   const opts = { cwd: wdir, pyl: { system: taskSystem(task), env, allow: allow.concat(['Bash']), deny, writable: (as ? workspaces.list().map((w) => workspaces.dir(w.id)).filter((d) => seesEvery(conns.task(task.id)) || d === workspaces.dir(wsHome(conns.task(task.id)))).concat(dir) : [mine]).concat([cdir], imp ? [im.src, im.base] : []), home, closed, noWrite, cmds: CMDS, settings: settingsJson } };
-  SEATBELT.forClaude(settingsJson.sandbox); // (on Linux: Pylon's socket opened, others' places and the AIs' sign-ins closed)
+  SEATBELT.forClaude(settingsJson.sandbox, settingsJson.hooks); // (on Linux: Pylon's socket opened, others' places and the AIs' sign-ins closed)
   return Object.assign(agent === 'codex' ? new CodexRunner(opts) : agent === 'antigravity' ? new AntigravityRunner(opts) : new Runner(opts), { key });
 }
 const mentionsIn = (text, ws) => {

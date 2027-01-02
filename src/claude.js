@@ -56,6 +56,7 @@ let lastLogin = null;
 // Version managers' bins, for when the shell that sets them up wasn't read: nvm's default Node
 // (its alias, else the newest installed), Volta, asdf, mise, fnm.
 function managerBins() {
+  if (process.platform === 'linux') return []; // (a server's shell is read each time; an agent could make these folders)
   const home = os.homedir();
   const out = [];
   try {
@@ -87,6 +88,7 @@ function cleanEnv(login) {
   const parts = [env.PATH, path.join(os.homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', ...managerBins()]
     .filter(Boolean).join(':').split(':');
   env.PATH = require('./git').withGit(Array.from(new Set(parts.filter(Boolean))).join(':')); // Pylon's own git, where the Mac has none
+  require('./home-closed').onPath(env.PATH); // (what's on it is closed to agents, on a server)
   return env;
 }
 

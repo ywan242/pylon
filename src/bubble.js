@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const KEEP = require('./keep');
+const HOME = require('./home-closed');
 
 const BWRAP = ['/usr/bin/bwrap', '/usr/local/bin/bwrap'], SOCAT = ['/usr/bin/socat', '/usr/local/bin/socat'];
 const at = (l) => l.find((p) => fs.existsSync(p)) || '';
@@ -56,13 +57,13 @@ const OWN = ['--dev', '/dev', '--proc', '/proc'];
 const cover = (p) => (kind(p) === 'dir' ? ['--perms', '0111', '--tmpfs', p] : ['--ro-bind', '/dev/null', p]);
 const shutOff = (l) => l.filter((p) => kind(p) === 'dir').flatMap((p) => ['--remount-ro', p]);
 
-// For an agent, and what an agent made: closed to read and write, noWrite to write.
+// For an agent, and what an agent made: closed to read and write, noWrite to write, and what's run or obeyed in the home folder (home-closed.js).
 // ai: the AI that runs in it, whose own sign-in stays open to it.
 function agent({ closed, noWrite }, ai) {
   const ssh = path.join(os.homedir(), '.ssh');
   if ((noWrite || []).map(KEEP.real).includes(KEEP.real(ssh)) && !kind(ssh)) try { fs.mkdirSync(ssh, { mode: 0o700 }); } catch (e) { /* read-only: nobody else makes it either */ } // (one that isn't there can't be mounted, and an agent could make it)
   const shut = outer((closed || []).filter(Boolean).concat(signedOthers(ai)).map(KEEP.real).concat(OUT())).filter(kind);
-  const read = outer((noWrite || []).filter(Boolean).map(KEEP.real)).filter((p) => kind(p) && !shut.some((d) => inside(p, d)));
+  const read = outer((noWrite || []).filter(Boolean).concat(HOME.closed(ai)).map(KEEP.real)).filter((p) => kind(p) && !shut.some((d) => inside(p, d)));
   return [...BASE, '--bind', '/', '/', ...OWN,
     // Each folder above them is mounted on itself: one renamed would take what's closed in it to a path nobody closed, and a mounted one can't be.
     ...above(shut.concat(read)).flatMap((d) => ['--bind', d, d]),
@@ -114,15 +115,19 @@ function noNet(cmd, args) {
 }
 // Claude Code's own sandbox: on Linux it can let commands reach any socket or none, and pyl needs Pylon's. So any, and
 // the ways out are closed as folders.
-function forClaude(s) {
+// hooks: an agent whose command was refused in the home folder is told at once what to do (bin/pyl.js). Its file tools
+// refuse by a rule, before any hook: those it knows from its instructions (server-words.js).
+function forClaude(s, hooks) {
   s.network.allowAllUnixSockets = true;
   const shut = OUT().concat(signedFile('claude'), signedOthers('claude'));
   s.filesystem.denyRead = s.filesystem.denyRead.concat(shut);
-  s.filesystem.denyWrite = s.filesystem.denyWrite.concat(shut);
+  s.filesystem.denyWrite = s.filesystem.denyWrite.concat(shut, HOME.closed().map(KEEP.real));
+  if (hooks) hooks.PostToolUseFailure = [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'pyl tasks inbox --hook', timeout: 10 }] }];
   return s;
 }
 // Its own tools for files aren't in that one: refused by name.
-const denyClaude = () => [signedFile('claude'), ...signedOthers('claude').map((d) => d + '/**')].flatMap((p) => ['Read', 'Write', 'Edit'].map((t) => `${t}(/${p})`));
+const denyClaude = () => [signedFile('claude'), ...signedOthers('claude').map((d) => d + '/**')].flatMap((p) => ['Read', 'Write', 'Edit'].map((t) => `${t}(/${p})`))
+  .concat([...new Set(HOME.closed().flatMap((p) => [p, KEEP.real(p)]))].map((p) => (kind(p) === 'dir' ? p + '/**' : p)).flatMap((p) => ['Write', 'Edit'].map((t) => `${t}(/${p})`)));
 // Codex's box for what its agent does, inside Pylon's: all but its sign-in, writing where the person's own user can
 // (its home folder, temp, and disks). On a Mac there's none (codex.js). asks: one answer for Pylon itself, outside of
 // Pylon's box, by a program that has its tools all the same: nothing written, no network.
@@ -131,7 +136,10 @@ function forCodex(asks) {
   const in1 = (d) => { try { return fs.readdirSync(d).map((n) => path.join(d, n)); } catch (e) { return []; } };
   const writes = asks ? [] : [os.homedir(), os.tmpdir(), ...in1('/').filter((d) => !/^\/(proc|dev|sys|run)$/.test(d)), ...['/mnt', '/media', '/srv', '/opt', '/var'].flatMap(in1)].filter(may).map(KEEP.real);
   const shut = [signedFile('codex')].concat(asks ? [signedFile('claude'), ...require('./maker-place').closed()] : []).filter(kind).map(KEEP.real);
-  const all = Object.fromEntries([[':root', 'read'], ...writes.map((d) => [d, 'write']), ...shut.map((p) => [p, 'none'])]);
+  // All of Codex's own folder: its program writes there, its agent needs nothing in it. What else is closed in the home
+  // folder Pylon's box around this one closes. (Not named here too: Codex makes a file for one it doesn't find, and where Pylon covers a folder it can't.)
+  const keep = asks ? [] : [path.dirname(signedFile('codex'))].filter(kind).map(KEEP.real);
+  const all = Object.fromEntries([[':root', 'read'], ...writes.map((d) => [d, 'write']), ...keep.map((p) => [p, 'read']), ...shut.map((p) => [p, 'none'])]);
   const q = JSON.stringify;
   return ['-c', 'approval_policy="never"', '-c', 'default_permissions="pylon"', '-c', `permissions.pylon.filesystem={${Object.entries(all).map(([k, v]) => `${q(k)}=${q(v)}`).join(',')}}`, '-c', `permissions.pylon.network={enabled=${!asks}}`];
 }
