@@ -34,6 +34,8 @@ this Mac), empty in the code: an agent on Pylon's project sets one with `pyl pyl
 On Identity's page in the user's own browser (it answers at 127.0.0.1, at a port open only meanwhile), or with an address typed in Pylon
 and the code mailed to it. That mail has a link too: its page opens `pylon://signed-in?word=…`, and the Pylon that asked hands the word in
 instead of the code; another one says it isn't for it.
+A code has 6 digits, or 12 after ten wrong ones for its address in a day; nobody tells Pylon which. So 12 digits, or 6 pasted, go at once, and 6 typed
+after a pause of 1.5 s or with Enter.
 
 For a page: `account-state`, and the event `account` says look again. It gives
 `{ on, browser, signedIn, who: { name, address, way }, step, fault, word, address, say, triesLeft, resendAt, knownBy }`.

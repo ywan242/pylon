@@ -67,7 +67,11 @@ function acctMacs() {
 }
 
 /* ---------- What's typed ---------- */
-const spaced = (c) => (c.length > 3 ? `${c.slice(0, 3)} ${c.slice(3)}` : c);
+const spaced = (c) => c.replace(/(\d{3})(?=\d)/g, '$1 ');
+// A code has 6 digits, or 12 once its email had many wrong ones in a day. No one says which, so 6 typed wait for a seventh.
+const whole = (c) => c.length === 6 || c.length === 12;
+let codeT = null;
+const sendCode = () => { clearTimeout(codeT); acctDo('code').catch(() => {}); };
 // After each drawing (renderYou, renderWelcome): what's typed is put in the fields, not in the page's HTML.
 function acctDrawn() {
   const m = $('acctMail'), c = $('acctCode');
@@ -80,16 +84,19 @@ document.addEventListener('input', (e) => {
   if (f.id === 'acctMail') { const had = !!A.typed; A.typed = f.value; if (!!A.typed !== had && !e.isComposing) acctPut(); }
   if (f.id !== 'acctCode') return;
   const digits = (s) => s.replace(/\D/g, ''), at = digits(f.value.slice(0, f.selectionStart)).length, was = A.code;
-  A.code = digits(f.value).slice(0, 6);
+  A.code = digits(f.value).slice(0, 12);
   f.value = spaced(A.code);
-  const to = Math.min(at, A.code.length); f.setSelectionRange(to + (to > 3 ? 1 : 0), to + (to > 3 ? 1 : 0));
+  const to = spaced(A.code.slice(0, at)).length; f.setSelectionRange(to, to);
   if (A.wrong && A.code !== was) { A.wrong = false; acctPut(); }
-  if (A.code.length === 6 && (A.code !== was || A.v.word === 'offline')) acctDo('code').catch(() => {}); // (offline: the same one pasted again is another try)
+  clearTimeout(codeT);
+  if (!whole(A.code) || (A.code === was && A.v.word !== 'offline')) return; // (offline: the same one pasted again is another try)
+  const code = A.code, typed = !/paste|drop|replace/i.test(e.inputType || '') && Math.abs(code.length - was.length) < 2;
+  if (code.length === 12 || !typed) sendCode(); else codeT = setTimeout(() => { if (A.code === code && A.v.step === 'code') sendCode(); }, 1500);
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || e.isComposing) return;
   if (e.target.id === 'acctMail' && A.typed.trim()) acctDo('ask').catch(() => {});
-  if (e.target.id === 'acctCode' && A.code.length === 6) acctDo('code').catch(() => {});
+  if (e.target.id === 'acctCode' && whole(A.code) && A.v.step === 'code') sendCode();
 });
 
 /* ---------- As it goes ---------- */
