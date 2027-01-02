@@ -117,7 +117,7 @@ const TESTS = {
     x.moves = ways('done'); x.there = 2; await wait(() => x.kept.r1.left === 2, 'the question'); assert.equal(gone(), 0); assert.equal(x.moved.length, 0);
     x.there = 0; x.moves = ways('done', { left: ['Shop/.env'] }); await wait(() => (x.kept.r1.leftFiles || []).length, 'the files'); assert.equal(gone(), 0);
     assert.match(says(V(x.page.view().list[0]), 'r1'), /Left there, may hold keys: Shop\/\.env\\nIts last backup keeps it for 30 days\./);
-    x.moves = ways('done'); await wait(() => gone() === 1, 'removed'); x.end();
+    x.moves = ways('done'); await wait(() => x.moved.length, 'fetched once more'); assert.equal(gone(), 0); x.moves = ways('done', { began: Date.now() + 1 }); await wait(() => gone() === 1, 'removed'); x.end();
   },
   async 'removing: what’s still on its way there is stopped first, and waited for'() {
     const x = mac(), to = { ws: 'w1', name: 'Mossbowl', dir: 'to', state: 'on', began: 5, now: ['A'], step: 'sending' }; x.rows = [{ ...ROW }]; x.kept.r1 = {}; x.moves = [to]; x.back = ['Mossbowl'];
@@ -137,6 +137,18 @@ const TESTS = {
     assert.match(says(V(x.page.view().list[0]), 'r1'), /Left there from Shop: Contracts, comments\\nIts last backup keeps them for 30 days\./);
     const at = x.page.view().list[0]; assert.doesNotMatch(says(V({ ...at, keepDays: 0 }), 'r1'), /last backup/); assert.match(says(V({ ...at, leaving: { off: true }, keepDays: 1 }), 'r1'), /keeps what’s there for 1 day\./); assert.match(says(V({ ...at, leaving: null, state: 'paused', keepDays: 7 }), 'r1'), /keeps what’s there for 7 days\./); // (Cloud's number, and no promise without it)
     await x.page.act({ do: 'stay', id: 'r1' }); assert.equal(x.kept.r1.leftLost, undefined); x.end();
+  },
+  async 'removing: what’s made there while it’s asked about, or silent, comes too before it goes'() {
+    const start = async (o) => { const x = mac(); x.rows = [{ ...ROW }]; x.kept.r1 = {}; x.back = ['Shop']; x.fetches = 0; Object.assign(x, o); x.page.carry = (h, ids, dir, k, names) => { x.fetches++; if (x.more && x.fetches === 2) x.gone = x.more; x.moves = names.map((name) => ({ ws: '', name, dir, state: 'done', began: Date.now(), now: [] })); }; await x.page.act({ do: 'remove', id: 'r1', keep: true }); return x; };
+    const folder = [{ ws: 'Shop', what: ['Contracts'] }], gone = (x) => x.did.length === 1, yes = (x) => x.page.act({ do: 'remove', id: 'r1', keep: true, now: true });
+    // The reason for the question goes there.
+    let x = await start({ gone: folder }); await wait(() => x.kept.r1.leftLost, 'the question'); await rest(30); assert.deepEqual([x.fetches, x.did.length], [1, 0]); x.gone = []; await wait(() => gone(x), 'removed'); x.end(); assert.equal(x.fetches, 2);
+    // Yes to it: fetched once more, and the same isn't asked again.
+    x = await start({ gone: folder }); await wait(() => x.kept.r1.leftLost, 'the question'); await rest(5); await yes(x); assert.equal(x.did.length, 0); await wait(() => gone(x), 'removed after the yes'); x.end(); assert.equal(x.fetches, 2); assert.equal(x.kept.r1.agreed, undefined);
+    // There's more by then than they said yes to.
+    x = await start({ gone: folder, more: [{ ws: 'Shop', what: ['Contracts', 'comments'] }] }); await wait(() => x.kept.r1.leftLost, 'the question'); await yes(x); await wait(() => x.kept.r1.leftLost, 'asked about the rest'); assert.equal(x.kept.r1.leftLost[0].what.length, 2); await rest(30); assert.equal(x.did.length, 0); x.end();
+    // Silent for a while after it was fetched.
+    x = await start({ there: 1 }); await wait(() => x.kept.r1.left, 'the question'); x.lost = true; await wait(() => x.kept.r1.off, 'silent'); x.there = 0; x.lost = false; await wait(() => gone(x), 'removed once it answers'); x.end(); assert.equal(x.fetches, 2);
   },
   async 'removing: not while something didn’t come back, nor while it doesn’t answer'() {
     const x = mac(); x.rows = [{ ...ROW }]; x.kept.r1 = {}; x.moves = [{ ws: 'w1', dir: 'back', state: 'off', err: 'No room.', began: Infinity }];

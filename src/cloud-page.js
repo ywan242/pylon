@@ -10,10 +10,13 @@ const LONG = 30 * 60000; // how long something begun in the browser is waited fo
 const PAGES = ['claude.ai', 'claude.com', 'anthropic.com', 'openai.com', 'chatgpt.com']; // where an AI's sign-in may be
 const AIS = ['claude', 'codex'];
 const NOT_THEIRS = 'That isn’t the AI’s own page, so Pylon didn’t open it.';
-const STAYS = { leaving: undefined, left: undefined, leftProjects: undefined, leftFiles: undefined, leftLost: undefined, off: undefined }; // (it isn't being removed)
+const STAYS = { leaving: undefined, left: undefined, leftProjects: undefined, leftFiles: undefined, leftLost: undefined, off: undefined, again: undefined, agreed: undefined }; // (it isn't being removed)
 const NEXT = ['setting_up', 'starting', 'restoring']; // (on its way)
 // A sign-in page that came from another machine: only ever the AI's own.
 const mayOpen = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && !x.username && !x.password && !x.port && PAGES.some((h) => x.hostname === h || x.hostname.endsWith(`.${h}`)); } catch (e) { return false; } };
+
+// What can't come from one that's being removed, each thing by itself: what the user is asked about, and says yes to.
+const stuck = (m) => [...(m.left ? [`${m.left} agents`] : []), ...(m.leftProjects ? [`${m.leftProjects} projects`] : []), ...(m.leftFiles || []), ...(m.leftLost || []).flatMap((x) => x.what.map((w) => `${x.ws}: ${w}`))];
 
 class CloudPage {
   // o: { pylons: cloud-pylon.js's, account, asks: cloud-asks.js's, open(url): in the browser, copy(text), ask(home, fn, arg): asks that Pylon,
@@ -300,6 +303,12 @@ class CloudPage {
       this.changed();
       return {};
     }
+    // Yes to what was asked: what was made there while the question stood comes first, then it goes without asking that again.
+    if (m && m.leaving && !m.off && r.home && r.state === 'running' && x.keep === true && stuck(m).length) {
+      this.keep(m, { ...STAYS, leaving: Date.now(), agreed: stuck(m) });
+      this.changed();
+      return {};
+    }
     if (m) this.keep(m, STAYS);
     this.stopMoves(r.home, 'to'); this.stopMoves(r.home, 'back');
     const a = await this.o.pylons.act({ do: 'remove', name: r.name, keep: x.keep });
@@ -312,9 +321,10 @@ class CloudPage {
     const ok = await this.leftThere(r.home).then(() => true, () => false), since = ok ? 0 : this.mute.get(r.id) || Date.now();
     if (since) this.mute.set(r.id, since); else this.mute.delete(r.id);
     const off = !ok && (!patient || Date.now() - since > 60000);
-    if (m.leaving && off !== !!m.off) { this.keep(m, { off: off || undefined }); this.told(); }
+    if (m.leaving && off !== !!m.off) { this.keep(m, { off: off || undefined, again: true }); this.told(); }
   }
   // left, leftProjects, leftFiles, leftLost: agents, projects, files that may hold keys and what no move takes along: the user says whether it goes all the same (now).
+  // again: everything is fetched once more before it's removed. agreed: what they said yes to, not asked again.
   async leave(r, m) {
     // Nothing goes there any more. One under way is waited for: the two ways of one workspace can't be at once.
     const to = this.moves(r.home).filter((y) => y.dir === 'to' && (y.state === 'on' || y.step));
@@ -323,17 +333,20 @@ class CloudPage {
     const going = on.filter((y) => y.state === 'on');
     if (going.length) return this.heard(r, m, going.some((y) => (y.now || []).length)); // (one on its way is given a minute)
     const no = on.find((y) => y.state === 'off' && y.err && y.began >= m.leaving);
-    if (no) { this.keep(m, { leaving: undefined }); this.wrong.set(r.id, 'Not everything came back, so it wasn’t removed.'); this.told(); return; }
+    if (no) { this.keep(m, STAYS); this.wrong.set(r.id, 'Not everything came back, so it wasn’t removed.'); this.told(); return; }
     // Asked of it itself: what's only known here isn't enough to remove it by.
     let n;
-    try { n = await this.leftThere(r.home); } catch (e) { if (m.leaving && !m.off) this.keep(m, { off: true }); this.told(); return; }
+    try { n = await this.leftThere(r.home); } catch (e) { if (m.leaving && !m.off) this.keep(m, { off: true, again: true }); this.told(); return; }
     if (!m.leaving) return; // (stopped meanwhile)
     // What isn't back since then is fetched, each workspace once, also one that's only there.
     const back = on.filter((y) => y.state === 'done' && y.began >= m.leaving), names = n.back.filter((s) => !back.some((y) => y.name.toLowerCase() === s.toLowerCase()));
     if (names.length) { this.keep(m, { off: undefined }); this.carry(r.home, [], 'back', false, names); this.told(); return; }
     const files = [...new Set(back.flatMap((y) => y.left || []))];
     const lost = n.lost.concat(back.filter((y) => (y.unread || []).length).map((y) => ({ ws: y.name, what: y.unread.map((f) => `${f}, which couldn’t be read`) })));
-    if (n.agents + n.projects + files.length + lost.length > 0) { this.keep(m, { left: n.agents, leftProjects: n.projects, leftFiles: files, leftLost: lost, off: undefined }); this.told(); return; }
+    const left = { left: n.agents, leftProjects: n.projects, leftFiles: files, leftLost: lost };
+    if (stuck(left).some((y) => !(m.agreed || []).includes(y))) { this.keep(m, { ...left, off: undefined, agreed: undefined, again: true }); this.told(); return; }
+    // (again) It was asked about or silent since it was fetched, maybe for hours: what was made there meanwhile comes too, before it goes.
+    if (m.again) { this.keep(m, { ...STAYS, leaving: Date.now(), agreed: m.agreed }); this.told(); return; }
     this.keep(m, STAYS);
     const a = await this.o.pylons.act({ do: 'remove', name: r.name, keep: true });
     if (a.fault) this.wrong.set(r.id, a.fault.say);
