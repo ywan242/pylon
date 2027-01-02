@@ -124,6 +124,7 @@ class Home extends EventEmitter {
     // (these two with no window of it open there, too)
     l.handle('report', () => this.o.report(d.name));
     l.handle('remote', (a) => this.o.remote(d.name, a && Array.isArray(a.argv) ? a.argv.slice(0, 50) : []));
+    l.handle('move', (a) => this.o.move({ id: d.id, name: d.name }, a)); // (src/moving-main.js)
     l.handle('put', using((a) => this.put(a)));
     l.on('event', (name, a) => { if (seat.on) seat.screen.run(() => this.got(seat, name, a || {})); });
     l.on('open', () => {

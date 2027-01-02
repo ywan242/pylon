@@ -47,4 +47,4 @@ const farAi = {
   code: (id, code) => { const ok = !!waits(id) && signIns[id].code(code); devices.phones.tell(); return ok; },
 };
 
-module.exports = { take, farAi };
+module.exports = { take, farAi, FAR };

@@ -22,7 +22,6 @@ const SV = require('./services');
 const OUT = require('./out-of-sight');
 const { findClaude, loginEnv, cleanEnv } = require('./claude');
 const { findCodex, codexAuth, liveModel: codexLiveModel } = require('./codex');
-const FAR = require('./signin-far'); // signing in to an AI, and the same on a server
 const { Settings } = require('./settings');
 const { Vault } = require('./vault');
 const { Cards } = require('./cards');
@@ -111,7 +110,7 @@ const COMMENTS_ = require('./comments-main'), { me, commentOn, commentPins, sync
 const CONNECTIONS_ = require('./connections-main'), { connCheck, applyConnInfo, removeConn, setUp, setUpAsks } = CONNECTIONS_;
 const DEVICES_ = require('./devices-main'), { asked, makeDevices } = DEVICES_;
 const EXPORT_ = require('./export-main'), { exportNote, shotNote } = EXPORT_;
-const FARSIGN_ = require('./farsign-main'), { farAi } = FARSIGN_;
+const FARSIGN_ = require('./farsign-main'), { farAi, FAR } = FARSIGN_; // (FAR: signing in to an AI, and the same on a server)
 const GUESTS_ = require('./guests-main'), { makeGuests, makeVisits } = GUESTS_;
 const HOOKS_ = require('./hooks-main'), { watchOwner, tellWatch } = HOOKS_;
 const IMPROVE_ = require('./improve-main'), { improveAfterStart, remoteCmd, pylonCmd } = IMPROVE_;
@@ -123,6 +122,7 @@ const ACCOUNT = require('./account-main');
 const MAIL_ = require('./mail-main'), { mailNow, emailNamedNow, setEmailNamed, emailNames, makeMail, emailCard, mailCode, signedUp, deviceCard } = MAIL_;
 const MEDIA_ = require('./media-main'), { crewOn, crewCmd, imageCmd, soundCmd, toolsCmd } = MEDIA_;
 const MESSAGES_ = require('./messages-main'), { handingsNow, takeInbox, agentTools, inboxGot, forTurn, askShow, messageTask, heldEnds, replyTask } = MESSAGES_;
+const MOVING_ = require('./moving-main'), { movingStarts, movingCmd } = MOVING_;
 const NOTIFY_ = require('./notify-main'), { macIdle, watchTasks } = NOTIFY_;
 const OLDCHANGES_ = require('./oldchanges-main'), { askFocus, sendAsks, syncOld } = OLDCHANGES_;
 const OPERATE_ = require('./operate-main'), { uiCmd } = OPERATE_;
@@ -178,6 +178,7 @@ const PARTS = [
   MAIL_,
   MEDIA_,
   MESSAGES_,
+  MOVING_,
   NOTIFY_,
   OLDCHANGES_,
   OPERATE_,
@@ -457,7 +458,7 @@ async function start() {
     // A workspace's apps, for pyl check-edits; and an app's own check of its data.
     appsStores: (ctx) => { const B = bundle(wsFor(ctx)); return [{ store: B.apps, sp: B.id }]; },
     appsCheckData: (sp, cmd, files) => (apps ? apps.checkData(sp, cmd, files) : []),
-    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), screenCmd: (...a) => screenCmd(...a), uiCmd: (...a) => uiCmd(...a), remoteCmd: (...a) => remoteCmd(...a), toolsCmd: (...a) => toolsCmd(...a), imageCmd: (...a) => imageCmd(...a), soundCmd: (...a) => soundCmd(...a), cloud: ACCOUNT, crewCmd: (...a) => crewCmd(...a), pylonCmd: (...a) => pylonCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
+    appsCmd: (...a) => apps.appsCmd(...a), designCmd: (...a) => designCmd(...a), screenCmd: (...a) => screenCmd(...a), uiCmd: (...a) => uiCmd(...a), remoteCmd: (...a) => remoteCmd(...a), movingCmd: (...a) => movingCmd(...a), toolsCmd: (...a) => toolsCmd(...a), imageCmd: (...a) => imageCmd(...a), soundCmd: (...a) => soundCmd(...a), cloud: ACCOUNT, crewCmd: (...a) => crewCmd(...a), pylonCmd: (...a) => pylonCmd(...a), isUserApp: (v, c) => !!apps && apps.isUserApp(v, c), userAppCmd: (...a) => apps.userAppCmd(...a), userApps: (ctx) => (apps ? apps.userApps(ctx) : []),
     filesRoot, wsOf: wsFor, wsDir: (id) => workspaces.dir(workspaces.of(id).id), wsName: (id) => workspaces.of(id).name, wsCount: () => workspaces.list().length,
     tools: {
       call: (name, args, ctx) => {
@@ -648,7 +649,7 @@ async function start() {
   const sock = path.join(os.homedir(), 'Library', 'Caches', 'Pylon', 'pyl-' + crypto.createHash('sha256').update(app.getPath('userData')).digest('hex').slice(0, 10) + '.sock');
   projJobs = makeJobs();
   give({ projJobs });
-  takeUp();
+  movingStarts(); takeUp();
   mcp = await startMcp({ port: conf.port, sock, tokens: { [conf.token]: 'terminal' }, taskOf: (k) => taskKeys.get(k) || '', tools, onCall: onToolCall,
     // Each command runs in its own scope, so the cards it opens can be withdrawn if its caller
     // goes away: a card nobody is waiting on any more only gets in the way.
